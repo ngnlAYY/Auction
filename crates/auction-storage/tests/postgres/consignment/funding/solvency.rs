@@ -17,9 +17,7 @@ async fn main_report(
 
 #[tokio::test]
 async fn postgres_consignment_solvency_max_liability_is_price_not_seller_plus_price() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     seed(owner.postgres_pool(), Shape::STRICT).await;
 
     // 反例：成交尚未收款（无 funded 投影），Bot 没有持有买家款项，不计任何负债。

@@ -27,8 +27,7 @@ const CLOSE_DISPOSITION_DELIVERIES: &str = "UPDATE public.deliveries
 /// 挂单与 position 经真实写序终结（原件腿首派后买家确领原件）；该合同的到期提醒由提醒写端作出唯一决定。
 #[tokio::test]
 async fn postgres_consignment_lookup_probe_counts_unresolved_return_consumption() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     seed_consumed(pool, &store, Rts { n: 1 }).await;
@@ -47,9 +46,7 @@ async fn postgres_consignment_lookup_probe_counts_unresolved_return_consumption(
 /// 已售合同付款期限已过、首派已证寄出、尚无提醒，挂单与 position 已经真实写序终结：探针为真。
 #[tokio::test]
 async fn postgres_consignment_lookup_probe_counts_due_payment_reminder() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
-    let store = database.store().await.expect("运行账号");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_purchased(pool).await;
     succeeds(pool, &(original_dispatch_sql() + &buyer_claimed_original_sql())).await;

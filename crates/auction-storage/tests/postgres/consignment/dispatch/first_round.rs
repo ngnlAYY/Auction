@@ -7,12 +7,12 @@ use uuid::Uuid;
 
 use super::fixture::{PRICE, Seeded, frozen, round_key, uuid};
 use crate::consignment::contracts::fixture::{CONTRACT, OBLIGATION_1};
+use crate::support::query_ext::{FetchExt, scalar};
 
 async fn count(pool: &PgPool, table: &str) -> i64 {
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM public.{table}")))
-        .fetch_one(pool)
+        .one(pool, "读取行数")
         .await
-        .expect("读取行数")
 }
 
 #[tokio::test]
@@ -25,27 +25,23 @@ async fn postgres_consignment_dispatch_first_round_is_created_with_the_purchase(
             "SELECT contract_id, obligation_id, round, round_id, delivery_id
              FROM public.consignment_dispatch_rounds",
         )
-        .fetch_one(pool)
-        .await
-        .expect("恰一个首轮");
+        .one(pool, "恰一个首轮")
+        .await;
     assert_eq!((contract, obligation, round), (uuid(CONTRACT), uuid(OBLIGATION_1), 1));
     assert_eq!(round_id, dispatch_round_id(&round_key()));
     assert_eq!(delivery, seeded.delivery_id);
     // 投递停在 prepared，履约行指向它；起写之前没有任何尝试、冻结身份或在途 position。
-    let status: String = sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-        .bind(delivery)
-        .fetch_one(pool)
-        .await
-        .expect("投递状态");
+    let status: String =
+        scalar(pool, "SELECT status FROM public.deliveries WHERE id = $1", delivery, "投递状态")
+            .await;
     assert_eq!(status, "prepared");
     // 载荷形状（键集合，含身份摘要）与首轮冻结时一致，不随载荷构造函数的重构而变。
     let keys: Vec<String> = sqlx::query_scalar(
         "SELECT jsonb_object_keys(payload) FROM public.deliveries WHERE id = $1 ORDER BY 1",
     )
     .bind(delivery)
-    .fetch_all(pool)
-    .await
-    .expect("载荷键");
+    .all(pool, "载荷键")
+    .await;
     assert_eq!(
         keys,
         [
@@ -66,9 +62,8 @@ async fn postgres_consignment_dispatch_first_round_is_created_with_the_purchase(
          WHERE obligation_id = $1",
     )
     .bind(uuid(OBLIGATION_1))
-    .fetch_one(pool)
-    .await
-    .expect("履约行");
+    .one(pool, "履约行")
+    .await;
     assert_eq!(fulfillment, ("pending".to_owned(), None));
     assert_eq!(count(pool, "delivery_send_attempts").await, 0);
     assert_eq!(count(pool, "consignment_dispatch_attempts").await, 0);

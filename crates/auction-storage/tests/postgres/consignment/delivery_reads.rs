@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use crate::support::TestDatabase;
 use crate::support::doubles::NoCrypto;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 fn at(value: &str) -> Timestamp {
     Timestamp::parse_from_rfc3339(value).expect("固定时刻")
@@ -85,9 +86,8 @@ async fn insert_prepared_via_release(
     .bind(lease_until)
     .bind(claimed_at)
     .bind(created_at)
-    .execute(pool)
-    .await
-    .expect("写入待重试的寄售处置投递");
+    .run(pool, "写入待重试的寄售处置投递")
+    .await;
     let repository = DepositRepository::new(
         store.clone(),
         Arc::new(NoCrypto),
@@ -181,9 +181,8 @@ async fn insert_disposition(
     .bind(failure_code)
     .bind(created_at)
     .bind(updated_at)
-    .execute(pool)
-    .await
-    .expect("写入寄售处置投递");
+    .run(pool, "写入寄售处置投递")
+    .await;
     Inserted { delivery_id }
 }
 
@@ -224,9 +223,8 @@ async fn postgres_admin_delivery_reads_consignment_disposition_rows() {
         "SELECT status, claimed_at, lease_expires_at FROM public.deliveries WHERE id = $1",
     )
     .bind(prepared)
-    .fetch_one(pool)
-    .await
-    .expect("读取重试释放后的投递");
+    .one(pool, "读取重试释放后的投递")
+    .await;
     assert_eq!(prepared_state, ("prepared".to_owned(), None, None));
 
     let page = store.list(list_request()).await.expect("Admin 列表读出四种合法形状");
@@ -249,9 +247,8 @@ async fn postgres_admin_delivery_reads_consignment_disposition_rows() {
     sqlx::query("UPDATE public.deliveries SET sending_at = $2 WHERE id = $1")
         .bind(succeeded.delivery_id)
         .bind(claimed_at + Duration::seconds(1))
-        .execute(pool)
-        .await
-        .expect("注入不可能的 sending_at");
+        .run(pool, "注入不可能的 sending_at")
+        .await;
     let list_error = store.list(list_request()).await.expect_err("列表必须拒绝非法时间线");
     assert!(matches!(
         list_error,

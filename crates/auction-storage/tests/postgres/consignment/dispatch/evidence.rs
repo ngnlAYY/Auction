@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::super::contracts::fixture::OBLIGATION_2;
 use super::super::deposit::support::{fails_message, succeeds};
 use super::fixture::{Seeded, at};
+use crate::support::query_ext::FetchExt;
 
 const AUCTION_MID: &str = "9100";
 const OWN_MID: &str = "9001";
@@ -46,9 +47,8 @@ fn auction_send_sql() -> String {
 
 async fn evidence_rows(pool: &PgPool) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM public.consignment_dispatch_evidence")
-        .fetch_one(pool)
+        .one(pool, "证据行数")
         .await
-        .expect("证据行数")
 }
 
 fn input(
@@ -84,9 +84,8 @@ async fn postgres_consignment_dispatch_sent_mid_cannot_be_shared_with_an_auction
         "SELECT count(*) FROM public.delivery_sent_bindings WHERE delivery_id = $1",
     )
     .bind(seeded.delivery_id)
-    .fetch_one(pool)
-    .await
-    .expect("绑定数");
+    .one(pool, "绑定数")
+    .await;
     assert_eq!(stolen, 0);
     // 正例：未被占用的 MID 绑定成功，绑定指向本投递与起写 fence；重放不产生第二条事实。
     let own = input(&started, EvidenceCategory::SentBinding, OWN_MID, 2);
@@ -97,9 +96,8 @@ async fn postgres_consignment_dispatch_sent_mid_cannot_be_shared_with_an_auction
          WHERE world_id = 'main' AND external_mail_id = $1",
     )
     .bind(OWN_MID)
-    .fetch_one(pool)
-    .await
-    .expect("本投递的绑定");
+    .one(pool, "本投递的绑定")
+    .await;
     assert_eq!(bound, (seeded.delivery_id, 1));
     assert_eq!(evidence_rows(pool).await, 1);
 }
@@ -129,9 +127,8 @@ async fn postgres_consignment_dispatch_evidence_is_append_only_and_conflicts_on_
     assert_eq!(conflict, ConsignmentError::Deposit(DepositBusinessRejection::EvidenceConflict));
     let stored: Vec<u8> =
         sqlx::query_scalar("SELECT digest FROM public.consignment_dispatch_evidence")
-            .fetch_one(pool)
-            .await
-            .expect("证据摘要");
+            .one(pool, "证据摘要")
+            .await;
     assert_eq!(stored, vec![1; 32]);
     // 运行账号对证据只有 SELECT / INSERT：不能改、不能删。
     let runtime_pool = seeded.runtime.postgres_pool();

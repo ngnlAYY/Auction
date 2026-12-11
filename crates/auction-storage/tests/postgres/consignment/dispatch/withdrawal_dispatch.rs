@@ -35,6 +35,7 @@ use super::fixture::{
     CONTENT, Seeded, at, binding, prepare_send_credential, sale_graph, work_store,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// Sent 绑定的远端 MID（明显的假值）。
 const SENT_MID: &str = "9001";
@@ -150,11 +151,13 @@ impl World {
     }
 
     async fn position_state(&self) -> String {
-        sqlx::query_scalar("SELECT state FROM public.consignment_custody_positions WHERE id = $1")
-            .bind(uuid(POSITION))
-            .fetch_one(&self.owner)
-            .await
-            .expect("position 状态")
+        scalar(
+            &self.owner,
+            "SELECT state FROM public.consignment_custody_positions WHERE id = $1",
+            uuid(POSITION),
+            "position 状态",
+        )
+        .await
     }
 
     /// (起写数即 POST 许可数, 寄售尝试数, 撤回件首轮数)。
@@ -179,9 +182,8 @@ impl World {
                ON obligation.contract_id = contract.contract_id
              WHERE contract.kind = 'withdrawal' AND obligation.obligation_kind = 'withdrawn_return'",
         )
-        .fetch_one(&self.owner)
-        .await
-        .expect("撤回合同与返还义务");
+        .one(&self.owner, "撤回合同与返还义务")
+        .await;
         assert_eq!(self.tallies().await, (0, 0, 1), "撤回同提首轮，尚无起写");
         let now = Timestamp::now();
         let work = work_store(&self.runtime, CONTENT)
@@ -224,12 +226,13 @@ impl World {
             evidence_digest: [7; 32],
         };
         assert!(!service.record_evidence(sent).await.expect("Sent 证据").replayed);
-        let status: String =
-            sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-                .bind(delivery)
-                .fetch_one(&self.owner)
-                .await
-                .expect("投递状态");
+        let status: String = scalar(
+            &self.owner,
+            "SELECT status FROM public.deliveries WHERE id = $1",
+            delivery,
+            "投递状态",
+        )
+        .await;
         assert_eq!(status, "succeeded");
         Dispatched { contract_id, obligation_id, attempt }
     }
@@ -336,9 +339,8 @@ async fn postgres_withdrawal_dispatch_sale_cannot_borrow_the_withdrawal_edges() 
             "SELECT state FROM public.consignment_custody_positions WHERE id = $1",
         )
         .bind(uuid(POSITION))
-        .fetch_one(pool)
+        .one(pool, "position 状态")
         .await
-        .expect("position 状态")
     };
     assert_eq!(state().await, "in_transit", "前提：Sale 原件腿已起写");
     let error = sqlx::query(
@@ -364,9 +366,8 @@ async fn postgres_withdrawal_dispatch_round_rejects_a_sale_graph() {
         "SELECT (SELECT count(*) FROM public.consignment_dispatch_rounds),
                 (SELECT count(*) FROM public.deliveries)",
     )
-    .fetch_one(pool)
-    .await
-    .expect("计数");
+    .one(pool, "计数")
+    .await;
     let result =
         seeded.runtime.test_create_withdrawal_round(&sale_graph(), Arc::new(CONTENT)).await;
     assert!(result.is_err(), "Sale 图不得建撤回件首轮：{result:?}");
@@ -374,9 +375,8 @@ async fn postgres_withdrawal_dispatch_round_rejects_a_sale_graph() {
         "SELECT (SELECT count(*) FROM public.consignment_dispatch_rounds),
                 (SELECT count(*) FROM public.deliveries)",
     )
-    .fetch_one(pool)
-    .await
-    .expect("计数");
+    .one(pool, "计数")
+    .await;
     assert_eq!(after, before);
 }
 
@@ -395,16 +395,14 @@ async fn postgres_withdrawal_dispatch_missing_content_rolls_back_the_whole_withd
                     (SELECT count(*) FROM public.consignment_commands),
                     (SELECT count(*) FROM public.consignment_events)",
         )
-        .fetch_one(&world.owner)
-        .await
-        .expect("计数");
+        .one(&world.owner, "计数")
+        .await;
         let listing: (String, i64) = sqlx::query_as(
             "SELECT state, state_version FROM public.consignment_listings WHERE id = $1",
         )
         .bind(uuid(LISTING))
-        .fetch_one(&world.owner)
-        .await
-        .expect("挂单");
+        .one(&world.owner, "挂单")
+        .await;
         (counts, listing, world.position_state().await)
     };
     let before = snapshot().await;
@@ -441,9 +439,8 @@ async fn postgres_withdrawal_dispatch_sale_consumption_cannot_take_the_withdrawa
     .bind(rts.observation())
     .bind(SIGNED_VALIDATOR)
     .bind(receipt.intake_id)
-    .execute(&mut *tx)
-    .await
-    .expect("同事务精确 Take 证明");
+    .run(&mut *tx, "同事务精确 Take 证明")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_return_consumptions
             (id, intake_id, contract_id, obligation_id, original_round, leg, bot_uid, world_id,
@@ -456,9 +453,8 @@ async fn postgres_withdrawal_dispatch_sale_consumption_cannot_take_the_withdrawa
     .bind(i64::try_from(claim.fence).expect("fence"))
     .bind(proof)
     .bind(receipt.intake_id)
-    .execute(&mut *tx)
-    .await
-    .expect("同事务 Sale 原件腿消费");
+    .run(&mut *tx, "同事务 Sale 原件腿消费")
+    .await;
     let error = sqlx::query(
         "UPDATE public.consignment_custody_positions
          SET state = 'in_custody', version = version + 1, updated_at = clock_timestamp()
@@ -521,8 +517,7 @@ async fn postgres_withdrawal_dispatch_unexpected_position_state_fails_the_write_
                 (SELECT status FROM public.deliveries WHERE id = $1)",
     )
     .bind(delivery)
-    .fetch_one(pool)
-    .await
-    .expect("计数");
+    .one(pool, "计数")
+    .await;
     assert_eq!(tallies, (0, 0, "claimed".to_owned()));
 }

@@ -12,6 +12,7 @@ use super::fixture::{
 };
 use crate::support::TestDatabase;
 use crate::support::fixtures::count;
+use crate::support::query_ext::FetchExt;
 
 async fn starts(pool: &PgPool) -> i64 {
     count(pool, "SELECT count(*) FROM public.mail_disposition_write_starts WHERE work_id IN (SELECT take_work_id FROM public.consignment_return_intakes)").await
@@ -101,9 +102,8 @@ async fn postgres_consignment_returns_order_two_started_work_gives_the_new_fence
         "SELECT attempt_id FROM public.mail_disposition_write_starts
          WHERE work_id IN (SELECT take_work_id FROM public.consignment_return_intakes)",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取起写");
+    .one(pool, "读取起写")
+    .await;
     assert_eq!(attempt, claim_a.attempt, "胜出的始终是 A 的 attempt");
 }
 

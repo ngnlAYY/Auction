@@ -24,6 +24,7 @@ use super::super::returns::fixture::{
 };
 use crate::support::TestDatabase;
 use crate::support::fixtures::count;
+use crate::support::query_ext::FetchExt;
 
 const SETTING_OFF: AutoRelistSetting = AutoRelistSetting { enabled: false, config_digest: [9; 32] };
 const SETTING_ON: AutoRelistSetting = AutoRelistSetting { enabled: true, config_digest: [9; 32] };
@@ -81,9 +82,8 @@ async fn postgres_consignment_recovery_resolve_return_records_one_disposition_pe
     // `[ST-P1-21]`：同一 command_id 指向不存在的消费与接管，也必须先仲裁账本返回 CommandIdConflict。
     let committed_cmd: Uuid =
         sqlx::query_scalar("SELECT command_id FROM public.consignment_return_dispositions LIMIT 1")
-            .fetch_one(pool)
-            .await
-            .expect("已提交处置命令 ID");
+            .one(pool, "已提交处置命令 ID")
+            .await;
     let missing_conflict = ReturnDispositionStore::resolve_return(
         store.as_ref(),
         ResolveReturn {
@@ -189,9 +189,8 @@ async fn postgres_consignment_recovery_original_taken_follows_the_consumption_fa
     let contract = CONTRACT.parse().expect("合同 ID");
     let position_state: String =
         sqlx::query_scalar("SELECT state FROM public.consignment_custody_positions")
-            .fetch_one(pool)
-            .await
-            .expect("position 状态");
+            .one(pool, "position 状态")
+            .await;
     assert!(
         matches!(position_state.as_str(), "in_custody" | "committed"),
         "前提：position 看似在库，旧的代理判定会放行"

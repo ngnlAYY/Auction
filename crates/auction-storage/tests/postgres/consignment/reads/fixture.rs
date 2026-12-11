@@ -9,6 +9,7 @@ use auction_time::{Duration, Timestamp};
 use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::support::query_ext::{FetchExt, RunExt};
 use crate::support::{TestDatabase, fixtures};
 
 pub(super) const SELLER: Uuid = Uuid::from_u128(100);
@@ -35,9 +36,8 @@ impl Fixture {
         fixtures::seed_user(pool, SELLER, "FakeSeller").await;
         fixtures::seed_user(pool, OTHER, "FakeOther").await;
         let now: Timestamp = sqlx::query_scalar("SELECT date_trunc('second', clock_timestamp())")
-            .fetch_one(pool)
-            .await
-            .expect("测试数据库时刻");
+            .one(pool, "测试数据库时刻")
+            .await;
         let store = db.store().await.expect("测试运行连接");
         let fixture = Self { store, owner, now, _db: db };
         if admit {
@@ -86,9 +86,8 @@ impl Fixture {
         .bind(sequence)
         .bind(self.now)
         .bind(fixtures::policy_snapshot(self.now, 50_000, 30_000))
-        .execute(&mut *tx)
-        .await
-        .expect("测试场次");
+        .run(&mut *tx, "测试场次")
+        .await;
         let lot_id = Uuid::from_u128(90_000 + sequence as u128);
         batch(
             &mut tx,

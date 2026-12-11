@@ -38,8 +38,7 @@ fn token(session_id: &str, generation: i32, byte: &str) -> String {
 
 #[tokio::test]
 async fn postgres_consignment_right_challenge_allows_five_failures_and_one_consumption() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let command = command_ids(pool, 1).await.remove(0);
@@ -71,8 +70,7 @@ async fn postgres_consignment_right_challenge_allows_five_failures_and_one_consu
 
 #[tokio::test]
 async fn postgres_consignment_right_session_binds_real_challenge_and_never_extends() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let command = command_ids(pool, 1).await.remove(0);
@@ -136,8 +134,7 @@ async fn postgres_consignment_right_session_binds_real_challenge_and_never_exten
 
 #[tokio::test]
 async fn postgres_consignment_notice_outbox_keeps_code_sealed_and_never_reclaims_finished_work() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_notice(pool).await;
 
@@ -196,8 +193,7 @@ async fn postgres_consignment_notice_outbox_keeps_code_sealed_and_never_reclaims
 
 #[tokio::test]
 async fn postgres_consignment_payment_reminder_is_decided_once_per_contract() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let command = command_ids(pool, 1).await.remove(0);

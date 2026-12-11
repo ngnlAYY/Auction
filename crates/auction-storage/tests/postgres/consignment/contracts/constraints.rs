@@ -5,6 +5,7 @@ use super::super::deposit::support::{
 };
 use super::fixture::{CONTRACT, Graph, OBLIGATION_1, seed_main_custody};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 /// 一条形状合法的 buyer_refund 义务；调用方只改世界与合同列以构造单一违规。
 fn refund(world: &str, contract_columns: &str) -> String {
@@ -20,8 +21,7 @@ fn refund(world: &str, contract_columns: &str) -> String {
 
 #[tokio::test]
 async fn postgres_consignment_contract_obligation_has_exactly_one_origin() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
 
@@ -80,16 +80,14 @@ async fn postgres_consignment_contract_obligation_has_exactly_one_origin() {
                 count(*)
          FROM public.settlement_obligations",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取义务来源列");
+    .one(pool, "读取义务来源列")
+    .await;
     assert_eq!(counts, (3, 3));
 }
 
 #[tokio::test]
 async fn postgres_consignment_sale_amounts_conserve_fee_and_seller_amount() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
 
@@ -107,8 +105,7 @@ async fn postgres_consignment_sale_amounts_conserve_fee_and_seller_amount() {
 
 #[tokio::test]
 async fn postgres_consignment_withdrawal_cannot_carry_money_or_a_sale() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
 
@@ -126,16 +123,14 @@ async fn postgres_consignment_withdrawal_cannot_carry_money_or_a_sale() {
          FROM public.settlement_obligations WHERE contract_id = $1::uuid",
     )
     .bind(CONTRACT)
-    .fetch_one(pool)
-    .await
-    .expect("读取撤回义务");
+    .one(pool, "读取撤回义务")
+    .await;
     assert_eq!(obligations, (1, 0));
 }
 
 #[tokio::test]
 async fn postgres_consignment_obligation_origin_columns_are_immutable() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     succeeds(pool, &Graph::sale_main().sql(DECIDE)).await;

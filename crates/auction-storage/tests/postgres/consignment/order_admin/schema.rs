@@ -32,8 +32,7 @@ fn ledger_sql(command: &str, operation: &str, body: &str, status: u16) -> String
 /// 反例：没有已转换的退款，退款类处置被拒；上一轮没有已消费的原件退件接管，补寄处置被拒。
 #[tokio::test]
 async fn postgres_consignment_order_resolution_table_guards_refund_and_redispatch_preconditions() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_purchased(pool).await;
     let commands = command_ids(pool, 1).await;
@@ -75,8 +74,7 @@ async fn postgres_consignment_order_resolution_table_guards_refund_and_redispatc
 /// 账本回执形状：缺 work_id / resolution_id 的 recheck / resolve 回执被拒；形状正确的通过。
 #[tokio::test]
 async fn postgres_consignment_order_ledger_rejects_malformed_recheck_and_resolve_receipts() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_purchased(pool).await;
     let id = |n: u32| format!("7e5{n:05}-0000-4000-8000-000000000001");

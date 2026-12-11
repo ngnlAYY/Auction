@@ -41,6 +41,7 @@ use super::super::ledger136::fixture::{
 };
 use super::fixture::{BOT_UID, at, binding, prepare_send_credential, round_key, uuid};
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, scalar};
 
 /// 成交冻结的资金 UID（与合同图夹具一致）。
 pub(in crate::consignment) const UID: &str = "7001";
@@ -60,12 +61,13 @@ pub(in crate::consignment) async fn cash_evidence(
     credits: Option<i64>,
     observed: Timestamp,
 ) -> SettlementInternalEvidenceSnapshot {
-    let digest: Vec<u8> =
-        sqlx::query_scalar("SELECT request_digest FROM public.deliveries WHERE id = $1")
-            .bind(attempt.delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("投递请求摘要");
+    let digest: Vec<u8> = scalar(
+        pool,
+        "SELECT request_digest FROM public.deliveries WHERE id = $1",
+        attempt.delivery_id,
+        "投递请求摘要",
+    )
+    .await;
     let observed = observed.duration_trunc(Duration::microseconds(1)).expect("截断到微秒");
     let mut identity = MailAccountEvidenceBinding {
         credential_id: credential.credential_id,
@@ -202,9 +204,7 @@ pub(super) struct Carrier {
 
 impl Carrier {
     pub(super) async fn purchased(mode: Mode) -> Self {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("以维护账号连接");
-        let runtime = database.store().await.expect("以运行账号连接");
+        let (database, owner, runtime) = TestDatabase::owner_runtime().await;
         let pool = owner.postgres_pool();
         seed_isekai_custody(pool, "transaction_timestamp() + interval '10 days'").await;
         succeeds(pool, &available_sql()).await;
@@ -329,9 +329,8 @@ pub(super) async fn carrier(pool: &PgPool) -> Option<(String, i64, Option<Uuid>)
          WHERE uid = $1 AND purpose = 'carrier'",
     )
     .bind(UID)
-    .fetch_optional(pool)
+    .opt(pool, "载体分配")
     .await
-    .expect("载体分配")
 }
 
 pub(super) async fn own(pool: &PgPool) -> i64 {
@@ -340,9 +339,8 @@ pub(super) async fn own(pool: &PgPool) -> i64 {
          WHERE uid = $1 AND purpose = 'proprietary'",
     )
     .bind(UID)
-    .fetch_one(pool)
+    .one(pool, "自有余额")
     .await
-    .expect("自有余额")
 }
 
 /// 资金账本快照：(分录数, 来源数, 资金命令数, 分配数, 账户版本)。
@@ -355,9 +353,8 @@ pub(super) async fn ledger(pool: &PgPool) -> (i64, i64, i64, i64, i64) {
                 (SELECT state_version FROM public.settlement_funding_accounts WHERE uid = $1)",
     )
     .bind(UID)
-    .fetch_one(pool)
+    .one(pool, "资金账本")
     .await
-    .expect("资金账本")
 }
 
 /// 某类分录的 (条数, 金额合计)。
@@ -368,9 +365,8 @@ pub(super) async fn entries(pool: &PgPool, kind: &str) -> (i64, i64) {
     )
     .bind(UID)
     .bind(kind)
-    .fetch_one(pool)
+    .one(pool, "分录")
     .await
-    .expect("分录")
 }
 
 /// (冻结 Send 尝试数, 寄售起写尝试数, 起写账本命令数)：前两项即远端 POST 许可数。
@@ -382,9 +378,8 @@ pub(super) async fn send_writes(pool: &PgPool, delivery: Uuid) -> (i64, i64, i64
                  WHERE operation = 'mark_write_started')",
     )
     .bind(delivery)
-    .fetch_one(pool)
+    .one(pool, "起写计数")
     .await
-    .expect("起写计数")
 }
 
 /// 故障注入：订单阶段事件写入失败（起写与证据事务的最后一笔写入之一）。
@@ -465,20 +460,24 @@ async fn postgres_consignment_dispatch_carrier_write_start_without_own_cash_fail
     assert_eq!(send_writes(pool, seeded.delivery_id).await, (0, 0, 0));
     assert_eq!(ledger(pool).await, before);
     assert_eq!(carrier(pool).await, None);
-    let status: String = sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-        .bind(seeded.delivery_id)
-        .fetch_one(pool)
-        .await
-        .expect("投递状态");
+    let status: String = scalar(
+        pool,
+        "SELECT status FROM public.deliveries WHERE id = $1",
+        seeded.delivery_id,
+        "投递状态",
+    )
+    .await;
     assert_eq!(status, "claimed");
 
     // 暂不可用不占死命令 ID：补足自有后同一命令得到唯一许可。
     fund_own(pool, OWN).await;
-    let token: Uuid = sqlx::query_scalar("SELECT lease_token FROM public.deliveries WHERE id = $1")
-        .bind(seeded.delivery_id)
-        .fetch_one(pool)
-        .await
-        .expect("租约");
+    let token: Uuid = scalar(
+        pool,
+        "SELECT lease_token FROM public.deliveries WHERE id = $1",
+        seeded.delivery_id,
+        "租约",
+    )
+    .await;
     let evidence = fresh_evidence(pool, seeded.mode, attempt, token).await;
     let started =
         seeded.service().mark_cash_write_started(attempt, token, Some(binding()), &evidence).await;
@@ -552,9 +551,8 @@ async fn postgres_consignment_dispatch_record_only_carrier_write_start_issues_re
     )
     .bind(UID)
     .bind(seeded.delivery_id)
-    .fetch_one(pool)
-    .await
-    .expect("载体来源");
+    .one(pool, "载体来源")
+    .await;
     assert_eq!(sources, (1, 1));
     assert_eq!(entries(pool, "transfer").await, (0, 0));
     assert_eq!(carrier(pool).await, Some(("in_flight".to_owned(), 1, Some(seeded.delivery_id))));

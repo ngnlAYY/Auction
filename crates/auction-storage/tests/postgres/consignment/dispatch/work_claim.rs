@@ -15,6 +15,7 @@ use super::super::order_stage::{
     remove_stage_event_failure, right_history, stage_head,
 };
 use super::fixture::{CONTENT, PRICE, Seeded, frozen, round_key, uuid, work_store};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 async fn claim(seeded: &Seeded) -> Option<DispatchWorkClaim> {
     let now = Timestamp::now();
@@ -44,9 +45,8 @@ async fn postgres_consignment_dispatch_claim_gives_one_round_to_one_claimer_and_
          WHERE obligation_id = ANY($1) AND claim_token IS NULL",
     )
     .bind(vec![uuid(OBLIGATION_2), uuid(OBLIGATION_3)])
-    .fetch_one(pool)
-    .await
-    .expect("卖款、退款履约行");
+    .one(pool, "卖款、退款履约行")
+    .await;
     assert_eq!(untouched, 2);
 
     // 寄售领取不建、不改拍卖义务的履约行。
@@ -54,9 +54,8 @@ async fn postgres_consignment_dispatch_claim_gives_one_round_to_one_claimer_and_
         "SELECT count(*) FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(auction)
-    .fetch_one(pool)
-    .await
-    .expect("拍卖履约行");
+    .one(pool, "拍卖履约行")
+    .await;
     assert_eq!(auction_rows, 0);
 
     // 通用领取不领寄售义务，寄售义务上的 claim 原样保留。
@@ -77,17 +76,15 @@ async fn postgres_consignment_dispatch_claim_gives_one_round_to_one_claimer_and_
         "SELECT claim_fencing FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(auction)
-    .fetch_one(pool)
-    .await
-    .expect("通用领取建立的拍卖履约行");
+    .one(pool, "通用领取建立的拍卖履约行")
+    .await;
     assert_eq!(auction_fence, 1, "通用领取照旧领取拍卖义务");
     let token: Option<Uuid> = sqlx::query_scalar(
         "SELECT claim_token FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(work.obligation_id)
-    .fetch_one(pool)
-    .await
-    .expect("寄售履约行");
+    .one(pool, "寄售履约行")
+    .await;
     assert_eq!(token, Some(work.claim_token));
 }
 
@@ -108,9 +105,8 @@ async fn postgres_consignment_dispatch_claim_uses_db_clock_and_excludes_closed_o
     )
     .bind(OBLIGATION_1)
     .bind(Uuid::new_v4())
-    .execute(pool)
-    .await
-    .expect("植入过期 claim");
+    .run(pool, "植入过期 claim")
+    .await;
 
     // 即使调用方传入远早于数据库时钟的 `now`，仅取租约时长并按 PG clock_timestamp() 判过期并重领。
     let stale_caller_now = Timestamp::from_timestamp(1_000_000, 0).expect("时间");
@@ -128,9 +124,8 @@ async fn postgres_consignment_dispatch_claim_uses_db_clock_and_excludes_closed_o
          WHERE obligation_id = $1",
     )
     .bind(reclaimed.obligation_id)
-    .fetch_one(pool)
-    .await
-    .expect("校验 PG 时钟租约窗口");
+    .one(pool, "校验 PG 时钟租约窗口")
+    .await;
     assert!(in_window, "租约截止必须以 PG clock_timestamp() + 5m 计算");
 
     // 反例（[ST-P1-14]）：Sale 封闭为 cancelled_unpaid 后即使履约租约过期也不再被领取。

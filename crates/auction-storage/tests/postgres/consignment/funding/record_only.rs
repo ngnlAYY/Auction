@@ -17,9 +17,7 @@ fn record_only_command(byte: u8) -> auction_application::settlement::CertifyCod 
 }
 
 async fn env(shape: Shape) -> (TestDatabase, DatabaseStore, DatabaseStore) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let store = database.store().await.expect("以运行账号连接");
+    let (database, owner, store) = TestDatabase::owner_runtime().await;
     seed(owner.postgres_pool(), shape).await;
     (database, owner, store)
 }

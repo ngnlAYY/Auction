@@ -25,6 +25,7 @@ use super::{
     BUYER_3, Closure, PRICE, World, closure_sql, command_id, database_time, id, seller,
     unknown_refund_sql,
 };
+use crate::support::query_ext::FetchExt;
 
 /// 夹具解除止售命令（明显的假 UUIDv4）。
 const RELEASE: &str = "c7f30000-0000-4000-8000-000000000001";
@@ -96,9 +97,8 @@ async fn postgres_relist_after_a_sealed_sale_lets_a_second_buyer_purchase() {
                  JOIN public.consignment_sales new_sale ON new_sale.contract_id = new_contract.contract_id
                  WHERE new_contract.generation = 2)",
     )
-    .fetch_one(&world.pool)
-    .await
-    .expect("两代 Sale");
+    .one(&world.pool, "两代 Sale")
+    .await;
     assert_ne!(old_buyer, new_buyer);
     assert_eq!(new_buyer, BUYER_3);
     assert_eq!(world.position().await.0, "committed");
@@ -108,9 +108,8 @@ async fn postgres_relist_after_a_sealed_sale_lets_a_second_buyer_purchase() {
         "SELECT EXISTS (SELECT 1 FROM public.consignment_contracts WHERE contract_id = $1)",
     )
     .bind(id(CONTRACT))
-    .fetch_one(&world.pool)
-    .await
-    .expect("旧合同");
+    .one(&world.pool, "旧合同")
+    .await;
     assert!(old_still);
 }
 

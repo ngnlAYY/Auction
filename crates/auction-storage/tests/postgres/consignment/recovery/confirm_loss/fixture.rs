@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::super::super::deposit::support::POSITION;
 use super::super::sale_recovery::{World, id};
+use crate::support::query_ext::FetchExt;
 
 /// 管理员命令（UUIDv4）。
 pub(in crate::consignment::recovery) fn admin_command_id(seed: u128) -> CommandId {
@@ -96,9 +97,8 @@ pub(in crate::consignment::recovery) async fn buyer_side_snapshot(
             "SELECT count(*), coalesce(md5(string_agg(t::text, '|' ORDER BY t::text)), '')
              FROM public.{table} AS t"
         )))
-        .fetch_one(&world.pool)
-        .await
-        .expect("读取买方侧快照");
+        .one(&world.pool, "读取买方侧快照")
+        .await;
         snapshot.push((table.to_owned(), rows, digest));
     }
     snapshot
@@ -114,16 +114,14 @@ pub(in crate::consignment::recovery) async fn prior_receipts(
          FROM public.consignment_commands AS t WHERE t.command_id = ANY($1)",
     )
     .bind(command_ids)
-    .fetch_one(&world.pool)
+    .one(&world.pool, "读取旧回执")
     .await
-    .expect("读取旧回执")
 }
 
 pub(in crate::consignment::recovery) async fn all_command_ids(world: &World) -> Vec<Uuid> {
     sqlx::query_scalar("SELECT command_id FROM public.consignment_commands")
-        .fetch_all(&world.pool)
+        .all(&world.pool, "读取命令账本")
         .await
-        .expect("读取命令账本")
 }
 
 /// 占用该件的实物强占用是否已释放。
@@ -131,9 +129,8 @@ pub(in crate::consignment::recovery) async fn claim_released(world: &World) -> b
     let claimed: Vec<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
         "SELECT reservation_id, position_id FROM public.consignment_equipment_claims",
     )
-    .fetch_all(&world.pool)
-    .await
-    .expect("读取占用");
+    .all(&world.pool, "读取占用")
+    .await;
     claimed.iter().all(|(reservation, position)| reservation.is_none() && position.is_none())
 }
 

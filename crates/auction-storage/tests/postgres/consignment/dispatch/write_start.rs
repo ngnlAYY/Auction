@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1};
 use super::super::deposit::support::{POSITION, fails};
 use super::fixture::{PRICE, Seeded, binding, frozen, round_key};
+use crate::support::query_ext::{FetchExt, scalar};
 
 /// 冻结 Send 尝试与寄售尝试行数。
 async fn attempt_rows(pool: &PgPool, delivery: Uuid) -> (i64, i64) {
@@ -21,9 +22,8 @@ async fn attempt_rows(pool: &PgPool, delivery: Uuid) -> (i64, i64) {
                 (SELECT count(*) FROM public.consignment_dispatch_attempts WHERE delivery_id = $1)",
     )
     .bind(delivery)
-    .fetch_one(pool)
+    .one(pool, "读取尝试行数")
     .await
-    .expect("读取尝试行数")
 }
 
 #[tokio::test]
@@ -46,11 +46,13 @@ async fn postgres_consignment_dispatch_write_started_precedes_post_and_attempt_i
     // 拿到许可时，起写事实已在另一连接可见：投递 sending，冻结尝试与寄售尝试各一行。
     assert_eq!((permit.delivery_id(), permit.fence()), (seeded.delivery_id, 1));
     assert_eq!(receipt.attempt_id, dispatch_attempt_id(&attempt));
-    let status: String = sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-        .bind(seeded.delivery_id)
-        .fetch_one(pool)
-        .await
-        .expect("投递状态");
+    let status: String = scalar(
+        pool,
+        "SELECT status FROM public.deliveries WHERE id = $1",
+        seeded.delivery_id,
+        "投递状态",
+    )
+    .await;
     assert_eq!(status, "sending");
     assert_eq!(attempt_rows(pool, seeded.delivery_id).await, (1, 1));
     // 原件腿的首次起写同事务把 position 推进到 in_transit 并追加同版本事件。
@@ -58,18 +60,16 @@ async fn postgres_consignment_dispatch_write_started_precedes_post_and_attempt_i
         "SELECT state, version FROM public.consignment_custody_positions WHERE id = $1::uuid",
     )
     .bind(POSITION)
-    .fetch_one(pool)
-    .await
-    .expect("position");
+    .one(pool, "position")
+    .await;
     assert_eq!(position, ("in_transit".to_owned(), 4));
     let events: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_custody_events
          WHERE position_id = $1::uuid AND version = 4 AND event_kind = 'in_transit'",
     )
     .bind(POSITION)
-    .fetch_one(pool)
-    .await
-    .expect("事件");
+    .one(pool, "事件")
+    .await;
     assert_eq!(events, 1);
     // 反例：同 (投递, fence) 不能有第二条尝试。
     fails(

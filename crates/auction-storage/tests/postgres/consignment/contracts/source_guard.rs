@@ -22,6 +22,7 @@ use crate::settlement_returns::{evidence, insert_inbound};
 use crate::support::TestDatabase;
 use crate::support::doubles::NoCrypto;
 use crate::support::fixtures::count;
+use crate::support::query_ext::RunExt;
 
 const BOT_UID: &str = "12345";
 
@@ -92,9 +93,8 @@ pub(in crate::consignment) async fn insert_system_return(
         "asset_count": 0,
         "items": [],
     }))
-    .execute(pool)
-    .await
-    .expect("写入系统退件观察");
+    .run(pool, "写入系统退件观察")
+    .await;
     (OriginalMailKey::new(BOT_UID, SettlementWorld::Main, &mid).unwrap(), observation)
 }
 
@@ -102,8 +102,7 @@ pub(in crate::consignment) async fn insert_system_return(
 /// 都返回“非拍卖”，且不产生案件与交接行。
 #[tokio::test]
 async fn postgres_consignment_return_is_not_judged_to_an_auction_owner() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     sqlx::raw_sql(sqlx::AssertSqlSafe(Graph::sale_main().sql(DECIDE)))
@@ -135,8 +134,7 @@ async fn postgres_consignment_return_is_not_judged_to_an_auction_owner() {
 /// 直接走事务内入口时失败关闭。
 #[tokio::test]
 async fn postgres_consignment_obligation_is_not_bound_by_an_auction_return_case() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     sqlx::raw_sql(sqlx::AssertSqlSafe(Graph::sale_main().sql(DECIDE)))
@@ -215,8 +213,7 @@ async fn postgres_consignment_obligation_is_not_bound_by_an_auction_return_case(
 /// 通用领取对寄售来源零领取：就绪的寄售义务不被拍卖履约 Worker 捡走，也没有任何投递。
 #[tokio::test]
 async fn postgres_generic_fulfillment_claim_ignores_consignment_obligations() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     sqlx::raw_sql(sqlx::AssertSqlSafe(Graph::sale_main().sql(DECIDE)))

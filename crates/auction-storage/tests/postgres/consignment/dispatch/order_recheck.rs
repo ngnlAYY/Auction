@@ -25,6 +25,7 @@ use super::super::returns::fixture::{
 };
 use super::fixture::{Seeded, at};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 fn contract() -> Uuid {
     Uuid::parse_str(CONTRACT).expect("合同")
@@ -65,9 +66,8 @@ async fn write_facts(pool: &PgPool) -> (i64, i64, i64, i64, i64, String) {
                                             || COALESCE(lease_token::text, '-'), ',' ORDER BY id), '')
                  FROM public.deliveries)",
     )
-    .fetch_one(pool)
+    .one(pool, "读取外写事实")
     .await
-    .expect("读取外写事实")
 }
 
 /// 未知派发：并发领取只一个拿到，快照列出该起写尝试；完成为 `still_unknown`，同租约重放得原结果，
@@ -125,9 +125,8 @@ async fn postgres_consignment_order_recheck_claims_once_and_lists_the_unknown_di
     assert_eq!(claim_for(&runtime, Duration::minutes(5)).await, None, "已完成的工作不可再领");
     let results: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.consignment_order_recheck_results")
-            .fetch_one(pool)
-            .await
-            .expect("结果数");
+            .one(pool, "结果数")
+            .await;
     assert_eq!(results, 1);
     assert_eq!(write_facts(pool).await, before, "复核不得产生任何起写、尝试、命令或投递租约变化");
 }
@@ -181,8 +180,7 @@ async fn postgres_consignment_order_recheck_outcome_follows_the_evidence_and_rej
 /// 无证明时完成为 `still_unknown`，且不新增任何起写或 attempt。
 #[tokio::test]
 async fn postgres_consignment_order_recheck_lists_the_started_unproven_take() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     let runtime = Arc::new(database.store().await.expect("运行账号"));
     let (receipt, claim_fixture) = seed_original_started(pool, &runtime, Rts { n: 1 }).await;
@@ -280,8 +278,7 @@ async fn postgres_consignment_order_recheck_guards_reject_direct_lease_and_resul
 /// 同一租约的完成推导为 `bound`，并通过同一守卫。
 #[tokio::test]
 async fn postgres_consignment_order_recheck_take_is_bound_only_after_a_conclusive_proof() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     let runtime = Arc::new(database.store().await.expect("运行账号"));
     let rts = Rts { n: 1 };

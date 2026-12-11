@@ -11,6 +11,7 @@ use super::super::deposit::support::{
 };
 use super::fixture::{REFUND_DELIVERY, REFUND_MID, refund_dispatch_sql, seed_purchased};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const TAKE_WORK: &str = "c6a90000-0000-4000-8000-000000000001";
 const TAKE_DELIVERY: &str = "c6b90000-0000-4000-8000-000000000001";
@@ -67,8 +68,7 @@ async fn seed(pool: &PgPool) {
 
 #[tokio::test]
 async fn postgres_consignment_ledger136_release_acquire_return_requires_same_transaction_intake() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let fixture = acquire_return_release();
@@ -80,16 +80,14 @@ async fn postgres_consignment_ledger136_release_acquire_return_requires_same_tra
     succeeds(pool, &format!("{decision_part}{}", take_work_and_intake())).await;
     fails(pool, release_part, "23514", Some("c4_acquire_return_intake_required")).await;
     let released: i64 = sqlx::query_scalar("SELECT count(*) FROM public.mail_quarantine_releases")
-        .fetch_one(pool)
-        .await
-        .expect("读取解除数");
+        .one(pool, "读取解除数")
+        .await;
     assert_eq!(released, 0, "回滚后没有解除行");
 }
 
 #[tokio::test]
 async fn postgres_consignment_ledger136_release_acquire_return_commits_with_intake() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let fixture = acquire_return_release();
@@ -103,8 +101,7 @@ async fn postgres_consignment_ledger136_release_acquire_return_commits_with_inta
          WHERE id = $1::uuid AND kind = 'acquire_return'",
     )
     .bind(RELEASE)
-    .fetch_one(pool)
-    .await
-    .expect("读取解除数");
+    .one(pool, "读取解除数")
+    .await;
     assert_eq!(released, 1);
 }

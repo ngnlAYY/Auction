@@ -10,6 +10,7 @@ use super::cod_fixture::{
     certify, ledger, quarantine_amount, register, seed,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 /// 一个独立数据库：维护账号池做夹具与断言，运行账号 store 执行被测入口。
 pub(super) struct Env {
@@ -20,9 +21,7 @@ pub(super) struct Env {
 
 impl Env {
     pub(super) async fn new(shape: Shape) -> Self {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("以维护账号连接");
-        let store = database.store().await.expect("以运行账号连接");
+        let (database, owner, store) = TestDatabase::owner_runtime().await;
         seed(owner.postgres_pool(), shape).await;
         Self { _database: database, owner, store }
     }
@@ -99,9 +98,8 @@ async fn certify_case(included: i64) {
                 (result_body->>'new_issue')::bigint
          FROM public.consignment_commands WHERE operation = 'certify_cod'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取认证回执");
+    .one(pool, "读取认证回执")
+    .await;
     assert_eq!(
         (status, disposition.as_str(), target_kind.as_str(), new_issue),
         (200, "payment_funded", "obligation", GROSS - included)

@@ -45,8 +45,7 @@ pub(super) struct Env {
 impl Env {
     /// main 的“达阈值待执行处罚”存量；周期与解禁例在它上面继续追加 main 退件。
     pub(super) async fn new() -> Self {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("以维护账号连接");
+        let (database, owner) = TestDatabase::owner().await;
         let store = Arc::new(database.store().await.expect("以运行账号连接"));
         let stock = seed_pending_sanction(owner.postgres_pool(), &store).await;
         Self { database, owner, store, stock, isekai: None }
@@ -55,8 +54,7 @@ impl Env {
     /// 季界跨界头号验收例的存量：三张不同 isekai 合同的合格未付载体退回，最早一份在 t0 时为
     /// 89 天，第三份季后补证首次合格、Take 待核。
     pub(super) async fn isekai() -> Self {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("以维护账号连接");
+        let (database, owner) = TestDatabase::owner().await;
         let store = Arc::new(database.store().await.expect("以运行账号连接"));
         let mut isekai =
             seed_isekai_sanction(owner.postgres_pool(), &store, ThirdReturn::BeforeClose).await;

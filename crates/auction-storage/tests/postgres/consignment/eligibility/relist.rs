@@ -16,6 +16,7 @@ use super::production::lots::{
     insert_registration_baselines, listing_collision, unassociated_collision_lots,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, scalar};
 
 #[tokio::test]
 async fn postgres_recovery_relist_enters_difference_with_reused_submission() {
@@ -101,10 +102,8 @@ async fn postgres_recovery_relist_enters_difference_with_reused_submission() {
     );
     commit(tx).await;
 
-    let now: Timestamp = sqlx::query_scalar("SELECT clock_timestamp()")
-        .fetch_one(service)
-        .await
-        .expect("数据库时刻");
+    let now: Timestamp =
+        sqlx::query_scalar("SELECT clock_timestamp()").one(service, "数据库时刻").await;
     let result = runtime
         .advance_due_relist(now, Duration::minutes(1))
         .await
@@ -112,12 +111,13 @@ async fn postgres_recovery_relist_enters_difference_with_reused_submission() {
         .expect("取得重列结果");
     assert_eq!(result.relisted_auction_id, Some(draft));
     let new_lot = result.relisted_lot_id.expect("已提交重列 lot");
-    let new_submission: Uuid =
-        sqlx::query_scalar("SELECT submission_id FROM public.lots WHERE id=$1")
-            .bind(new_lot)
-            .fetch_one(service)
-            .await
-            .expect("重列保留投稿");
+    let new_submission: Uuid = scalar(
+        service,
+        "SELECT submission_id FROM public.lots WHERE id=$1",
+        new_lot,
+        "重列保留投稿",
+    )
+    .await;
     assert_eq!(new_submission, submission_id);
 
     let mut after = service.acquire().await.expect("重列后新快照");

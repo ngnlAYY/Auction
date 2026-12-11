@@ -28,6 +28,7 @@ use super::resolve::{
 };
 use super::{command, count, ledger_of, rejection, resolve_input, service};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 /// 卖款腿的真实预留：派发尝试、轮（Credits 为卖款 S）与 `settle_cash(reserve)` 把卖款分配置为 reserved。
 async fn reserve_the_seller_payment(database: &TestDatabase, pool: &PgPool) {
@@ -68,9 +69,8 @@ async fn postgres_consignment_order_resolve_rechecks_the_reserved_seller_payment
     )
     .bind(UID)
     .bind(id(CONTRACT))
-    .fetch_one(&pool)
-    .await
-    .expect("卖款分配");
+    .one(&pool, "卖款分配")
+    .await;
     assert_eq!(state, "reserved", "夹具应是真实的预留状态");
     // 夹具的 settle_cash 预留已同事务追加一条阶段事件；本用例只断言 resolve 不再追加。
     let events = order_events(&pool).await;
@@ -120,8 +120,7 @@ async fn postgres_consignment_order_resolve_refund_and_stage_event_commit_or_rol
 #[tokio::test]
 async fn postgres_consignment_order_resolve_cancel_unpaid_closes_the_sale_through_the_closure_writer()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_unpaid_sale(pool).await;
     seed_consumption(pool).await;
@@ -174,9 +173,8 @@ async fn postgres_consignment_order_resolve_cancel_unpaid_closes_the_sale_throug
         "SELECT closure_kind, basis_ref FROM public.consignment_sale_closures WHERE contract_id = $1",
     )
     .bind(contract())
-    .fetch_one(pool)
-    .await
-    .expect("封闭事实");
+    .one(pool, "封闭事实")
+    .await;
     assert_eq!(
         (kind.as_str(), basis),
         ("cancelled_unpaid", format!("unpaid-recovery:{DISPOSITION}"))
@@ -213,8 +211,7 @@ async fn postgres_consignment_order_resolve_cancel_unpaid_closes_the_sale_throug
 /// 反例：处置不是“关闭原买方交割”（保留合同）→ 证据不足，不封闭。
 #[tokio::test]
 async fn postgres_consignment_order_resolve_cancel_unpaid_needs_a_closing_disposition() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_unpaid_sale(pool).await;
     seed_consumption(pool).await;
@@ -246,8 +243,7 @@ fn disposition_service(store: &Arc<auction_storage::DatabaseStore>) -> ReturnDis
 /// （零重复资金）。反例：证据不是该合同的现金腿退回处置。
 #[tokio::test]
 async fn postgres_consignment_order_resolve_retain_entitlement_moves_the_returned_cash_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     let store = Arc::new(database.store().await.expect("运行账号"));
     seed_consumed(pool, &store, Rts { n: 1 }).await;
@@ -342,8 +338,7 @@ async fn postgres_consignment_order_resolve_retain_entitlement_moves_the_returne
 #[tokio::test]
 async fn postgres_consignment_order_resolve_retain_entitlement_refuses_while_the_seller_payment_is_reserved()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     let store = Arc::new(database.store().await.expect("运行账号"));
     seed_consumed(pool, &store, Rts { n: 1 }).await;

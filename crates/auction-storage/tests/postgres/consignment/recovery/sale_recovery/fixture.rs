@@ -18,6 +18,7 @@ use super::super::super::ledger136::fixture::sale_graph;
 use super::super::command_sql::{V6_AT, command, event, listing_update};
 use crate::support::TestDatabase;
 use crate::support::doubles::{FakeContent, ReadyPreflight};
+use crate::support::query_ext::FetchExt;
 
 /// 夹具止售命令：同时是存量 Sale 的来源命令（每份合同一条来源命令）。
 pub(in crate::consignment::recovery) const HOLD: &str = "c7f00000-0000-4000-8000-000000000001";
@@ -123,17 +124,15 @@ impl World {
 
     pub(in crate::consignment::recovery) async fn count(&self, table: &str) -> i64 {
         sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM public.{table}")))
-            .fetch_one(&self.pool)
+            .one(&self.pool, "计数")
             .await
-            .expect("计数")
     }
 
     pub(in crate::consignment::recovery) async fn listing(&self) -> (String, i64) {
         sqlx::query_as("SELECT state, state_version FROM public.consignment_listings WHERE id = $1")
             .bind(id(LISTING))
-            .fetch_one(&self.pool)
+            .one(&self.pool, "读取挂单")
             .await
-            .expect("读取挂单")
     }
 
     /// position 的 (状态, 当前代, 版本)。
@@ -143,9 +142,8 @@ impl World {
              FROM public.consignment_custody_positions WHERE id = $1",
         )
         .bind(id(POSITION))
-        .fetch_one(&self.pool)
+        .one(&self.pool, "读取 position")
         .await
-        .expect("读取 position")
     }
 
     /// 处分代按序号排序的 (序号, 用途, 前驱)。
@@ -158,9 +156,8 @@ impl World {
              WHERE position_id = $1 ORDER BY generation",
         )
         .bind(id(POSITION))
-        .fetch_all(&self.pool)
+        .all(&self.pool, "读取处分代")
         .await
-        .expect("读取处分代")
     }
 
     /// 挂单事件种类出现的次数。
@@ -170,9 +167,8 @@ impl World {
         )
         .bind(id(LISTING))
         .bind(kind)
-        .fetch_one(&self.pool)
+        .one(&self.pool, "读取挂单事件")
         .await
-        .expect("读取挂单事件")
     }
 }
 
@@ -181,9 +177,8 @@ pub(in crate::consignment::recovery) async fn database_time(pool: &PgPool) -> St
     sqlx::query_scalar(
         "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')",
     )
-    .fetch_one(pool)
+    .one(pool, "数据库时刻")
     .await
-    .expect("数据库时刻")
 }
 
 /// 止售（available -> held_off_market/operations_hold 版本 6；现有数据库只允许 Admin 以 operations_hold 写 hold_set，控制行不建，所以不构成“有效止售”）、Sale 占处分代 1、position 在库 -> committed（版本 3）。

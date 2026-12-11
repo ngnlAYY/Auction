@@ -39,8 +39,7 @@ fn withdraw_sql(receipt_version: Option<i32>) -> String {
 
 #[tokio::test]
 async fn postgres_consignment_ledger136_withdraw_receipt_must_carry_listing_version() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     succeeds(pool, &(users_and_key() + &listing_awaiting_deposit())).await;
 

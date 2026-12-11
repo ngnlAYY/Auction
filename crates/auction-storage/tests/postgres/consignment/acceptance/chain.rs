@@ -185,9 +185,7 @@ async fn seed_isekai_open_custody(pool: &PgPool) {
 impl Order {
     /// 代管中的件已上架（available 版本 5）、寄售闸门打开、资金账户与开户边界就绪、发信凭据就绪。
     pub(in crate::consignment) async fn available(world: World) -> Self {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("以维护账号连接");
-        let runtime = database.store().await.expect("以运行账号连接");
+        let (database, owner, runtime) = TestDatabase::owner_runtime().await;
         let pool = owner.postgres_pool();
         match world {
             World::Main => seed_main_custody(pool).await,

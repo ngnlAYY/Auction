@@ -29,6 +29,7 @@ use super::super::deposit::support::{
 };
 use crate::support::TestDatabase;
 use crate::support::doubles::PlainCrypto;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 const WINDOW: &str = "8d000000-0000-0000-0000-0000000000d6";
 const SEASON: &str = "2026-isekai-take-close";
@@ -60,9 +61,8 @@ async fn seed_awaiting(pool: &PgPool) -> Window {
     .bind(window.end)
     .bind(window.cutoff)
     .bind([0x79_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入季窗");
+    .run(pool, "写入季窗")
+    .await;
     let accepted =
         accepted_envelope().replace("'main'", "'isekai'").replace("|main|", "|isekai|").replace(
             " 'isekai', '42',\n                 NULL, 'awaiting_take'",
@@ -135,9 +135,8 @@ async fn seed_manifest(pool: &PgPool) {
     )
     .bind(DELIVERY)
     .bind(manifest)
-    .execute(pool)
-    .await
-    .expect("补冻结清单");
+    .run(pool, "补冻结清单")
+    .await;
 }
 
 async fn repository(database: &TestDatabase) -> DepositRepository {
@@ -174,20 +173,21 @@ fn close_command(seed: u128, window: &Window) -> SeasonCloseCommand {
 }
 
 async fn position_state(pool: &PgPool) -> String {
-    sqlx::query_scalar("SELECT state FROM public.consignment_custody_positions WHERE id=$1::uuid")
-        .bind(POSITION)
-        .fetch_one(pool)
-        .await
-        .expect("读取 position")
+    scalar(
+        pool,
+        "SELECT state FROM public.consignment_custody_positions WHERE id=$1::uuid",
+        POSITION,
+        "读取 position",
+    )
+    .await
 }
 
 /// 取得投递的 (状态, 围栏)。
 async fn delivery(pool: &PgPool) -> (String, i64) {
     sqlx::query_as("SELECT status, fencing_version FROM public.deliveries WHERE id=$1::uuid")
         .bind(DELIVERY)
-        .fetch_one(pool)
+        .one(pool, "读取投递")
         .await
-        .expect("读取投递")
 }
 
 async fn count(pool: &PgPool, sql: &'static str, id: &str) -> i64 {
@@ -203,8 +203,7 @@ const SEASON_END_EVENTS: &str = "SELECT count(*) FROM public.consignment_custody
 
 #[tokio::test]
 async fn postgres_consignment_season_take_close_cancels_unstarted_work_and_replays_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let window = seed_awaiting(pool).await;
     seed_readiness(pool).await;
@@ -253,8 +252,7 @@ async fn postgres_consignment_season_take_close_cancels_unstarted_work_and_repla
 
 #[tokio::test]
 async fn postgres_consignment_season_take_close_keeps_started_work_for_reconcile() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let window = seed_awaiting(pool).await;
     seed_write_started(pool).await;
@@ -270,8 +268,7 @@ async fn postgres_consignment_season_take_close_keeps_started_work_for_reconcile
 
 #[tokio::test]
 async fn postgres_consignment_season_take_close_rolls_back_everything_when_delivery_cancel_fails() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let window = seed_awaiting(pool).await;
     let repository = repository(&database).await;
@@ -280,9 +277,8 @@ async fn postgres_consignment_season_take_close_rolls_back_everything_when_deliv
         "SELECT reservation_id, position_id FROM public.consignment_equipment_claims
          WHERE world_id='isekai' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    .one(pool, "读取占用")
+    .await;
 
     // 触发器吞掉投递取消使 rows_affected 为 0：取得关闭必须整封失败，不留半截。
     sqlx::raw_sql(
@@ -306,9 +302,8 @@ async fn postgres_consignment_season_take_close_rolls_back_everything_when_deliv
         "SELECT reservation_id, position_id FROM public.consignment_equipment_claims
          WHERE world_id='isekai' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    .one(pool, "读取占用")
+    .await;
     assert_eq!(claim_after, claim_before);
 
     sqlx::raw_sql(
@@ -353,9 +348,8 @@ async fn insert_plain_failed_delivery(pool: &PgPool) -> Uuid {
     .bind(id)
     .bind(Uuid::new_v4())
     .bind(format!("p6d6-plain:{id}"))
-    .execute(pool)
-    .await
-    .expect("写入普通失败投递");
+    .run(pool, "写入普通失败投递")
+    .await;
     id
 }
 
@@ -382,8 +376,7 @@ async fn insert_season_closed(pool: &PgPool, delivery_id: Uuid, fence: i64) -> O
 
 #[tokio::test]
 async fn postgres_consignment_season_take_close_disposition_resolves_only_closed_take_delivery() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let window = seed_awaiting(pool).await;
     let plain = insert_plain_failed_delivery(pool).await;
@@ -405,9 +398,8 @@ async fn postgres_consignment_season_take_close_disposition_resolves_only_closed
          FROM public.delivery_dispositions WHERE delivery_id = $1",
     )
     .bind(take)
-    .fetch_one(pool)
-    .await
-    .expect("读取季末关闭处置");
+    .one(pool, "读取季末关闭处置")
+    .await;
     assert_eq!(
         disposition,
         ("season_closed".to_owned(), 1, true, "worker".to_owned(), Some("season_ended".to_owned()))
@@ -449,8 +441,7 @@ fn corrupt(result: Result<impl std::fmt::Debug, ApplicationError>) -> bool {
 
 #[tokio::test]
 async fn postgres_consignment_season_take_close_delivery_stays_readable_by_admin() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let window = seed_awaiting(pool).await;
     let repository = repository(&database).await;
@@ -505,8 +496,7 @@ async fn postgres_consignment_season_take_close_closes_multi_item_envelope_and_r
     const ASSET_2: &str = "83000000-0000-0000-0000-000000000002";
     const ITEM_2: &str = "89000000-0000-0000-0000-000000000002";
     const POSITION_2: &str = "8a000000-0000-0000-0000-000000000002";
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
 
     let now: auction_time::Timestamp =
@@ -528,9 +518,8 @@ async fn postgres_consignment_season_take_close_closes_multi_item_envelope_and_r
     .bind(window.end)
     .bind(window.cutoff)
     .bind([0x79_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入季窗");
+    .run(pool, "写入季窗")
+    .await;
 
     use super::super::deposit::support::{
         DECIDE, ENVELOPE, ISSUED, LATER, LISTING, OBSERVATION, REGISTER, REPLAY, SESSION, START,
@@ -712,12 +701,13 @@ async fn postgres_consignment_season_take_close_closes_multi_item_envelope_and_r
     assert_eq!(err, ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed));
     assert_eq!(count(pool, CLOSURES, WORK).await, 0);
     assert_eq!(delivery(pool).await, ("prepared".to_owned(), 0));
-    let listing_1_state: String =
-        sqlx::query_scalar("SELECT state FROM public.consignment_listings WHERE id = $1::uuid")
-            .bind(LISTING)
-            .fetch_one(pool)
-            .await
-            .expect("读取挂单1");
+    let listing_1_state: String = scalar(
+        pool,
+        "SELECT state FROM public.consignment_listings WHERE id = $1::uuid",
+        LISTING,
+        "读取挂单1",
+    )
+    .await;
     assert_eq!(listing_1_state, "deposit_accepted", "拒绝前不得改挂单状态");
 
     // 2. 反例：定向 Position(POSITION_2) 关 1 件，也必须拒绝 ActionNotAllowed。
@@ -741,9 +731,8 @@ async fn postgres_consignment_season_take_close_closes_multi_item_envelope_and_r
     )
     .bind(POSITION)
     .bind(POSITION_2)
-    .fetch_all(pool)
-    .await
-    .expect("读取两仓位状态");
+    .all(pool, "读取两仓位状态")
+    .await;
     assert_eq!(states, vec!["season_ended".to_owned(), "season_ended".to_owned()]);
     assert_eq!(count(pool, CLOSURES, WORK).await, 2, "同封两仓位各写一条关闭记录");
     assert_eq!(delivery(pool).await, ("failed".to_owned(), 1));
@@ -752,9 +741,8 @@ async fn postgres_consignment_season_take_close_closes_multi_item_envelope_and_r
          WHERE delivery_id = $1::uuid AND kind = 'season_closed'",
     )
     .bind(DELIVERY)
-    .fetch_one(pool)
-    .await
-    .expect("读取处置数");
+    .one(pool, "读取处置数")
+    .await;
     assert_eq!(disp_count, 1, "共用投递只追加一次 season_closed 处置");
     let claims_held: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_equipment_claims
@@ -762,8 +750,7 @@ async fn postgres_consignment_season_take_close_closes_multi_item_envelope_and_r
     )
     .bind(POSITION)
     .bind(POSITION_2)
-    .fetch_one(pool)
-    .await
-    .expect("读取未释放占用数");
+    .one(pool, "读取未释放占用数")
+    .await;
     assert_eq!(claims_held, 0, "两件实物占用都必须释放");
 }

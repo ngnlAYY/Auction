@@ -15,6 +15,7 @@ use super::cod_fixture::{
     GROSS, OPENING_ENTRY, QUARANTINE, Shape, UID, cash, certify, id, ledger, mutation,
 };
 use crate::support::lock_waiters::lock_wait_observed;
+use crate::support::query_ext::RunExt;
 
 fn is_conflict(error: &FundingError) -> bool {
     matches!(error, FundingError::Conflict)
@@ -172,9 +173,8 @@ async fn postgres_consignment_funding_certify_cod_locks_allocations_before_deliv
     sqlx::query("BEGIN").execute(&mut *holder).await.expect("开启外部事务");
     sqlx::query("SELECT id FROM public.settlement_funding_allocations WHERE id = $1 FOR UPDATE")
         .bind(id(QUARANTINE))
-        .execute(&mut *holder)
-        .await
-        .expect("占住 opening 原余额");
+        .run(&mut *holder, "占住 opening 原余额")
+        .await;
     let store = env.store.clone();
     let certifying =
         tokio::spawn(async move { store.test_certify_cod(certify(2, Some(sealed))).await });
@@ -268,9 +268,8 @@ async fn postgres_consignment_funding_certify_cod_locks_generation_and_credentia
     sqlx::query(
         "SELECT scope FROM public.mail_runtime_generation WHERE scope = 'mail_cookie' FOR UPDATE",
     )
-    .execute(&mut *holder)
-    .await
-    .expect("占住 mail_runtime_generation");
+    .run(&mut *holder, "占住 mail_runtime_generation")
+    .await;
     let store = env.store.clone();
     let certifying = tokio::spawn(async move { store.test_certify_cod(certify(2, None)).await });
     assert!(lock_wait_observed(env.pool()).await, "认证必须先停在 mail_runtime_generation 锁上");
@@ -356,9 +355,8 @@ async fn postgres_consignment_funding_certify_cod_locks_generation_and_credentia
     sqlx::query(
         "SELECT scope FROM public.mail_runtime_generation WHERE scope = 'mail_cookie' FOR UPDATE",
     )
-    .execute(&mut *gen_holder)
-    .await
-    .expect("占住生成锁");
+    .run(&mut *gen_holder, "占住生成锁")
+    .await;
     let store = cred_env.store.clone();
     let before = ledger(cred_env.pool()).await;
     let delayed = tokio::spawn(async move { store.test_certify_cod(short_window).await });

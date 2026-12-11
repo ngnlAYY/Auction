@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::super::deposit::support::{ASSET, DECIDE, LISTING, POSITION, USER_1, USER_2, succeeds};
 use super::fixture::{CONTRACT, WINDOW, seed_isekai_custody, seed_main_custody};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 fn uuid(text: &str) -> Uuid {
     Uuid::parse_str(text).expect("夹具 UUID")
@@ -100,9 +101,8 @@ pub(super) async fn graph_rows(pool: &PgPool) -> (i64, i64, i64, i64) {
                    ON obligation.id = fulfillment.obligation_id
                  WHERE obligation.contract_id IS NOT NULL)",
     )
-    .fetch_one(pool)
+    .one(pool, "读取合同图行数")
     .await
-    .expect("读取合同图行数")
 }
 
 #[tokio::test]
@@ -113,9 +113,7 @@ async fn postgres_consignment_graph_write_commits_whole_graph_then_replays() {
         (sale_graph(SettlementWorld::Isekai, 1000), true, (1, 1, 4, 4)),
         (withdrawal_graph(), false, (1, 1, 1, 1)),
     ] {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("以维护账号连接");
-        let runtime = database.store().await.expect("以运行账号连接");
+        let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
         let pool = owner.postgres_pool();
         if isekai {
             seed_isekai_custody(pool, "transaction_timestamp() + interval '10 days'").await;
@@ -142,9 +140,7 @@ async fn postgres_consignment_graph_write_commits_whole_graph_then_replays() {
 
 #[tokio::test]
 async fn postgres_consignment_graph_write_rejects_same_contract_with_different_terms() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     seed_funding(pool).await;
@@ -172,17 +168,14 @@ async fn postgres_consignment_graph_write_rejects_same_contract_with_different_t
     assert_eq!(error, ConsignmentError::CommandIdConflict);
     assert_eq!(graph_rows(pool).await, before);
     let price: i64 = sqlx::query_scalar("SELECT price FROM public.consignment_sales")
-        .fetch_one(pool)
-        .await
-        .expect("读取已存价格");
+        .one(pool, "读取已存价格")
+        .await;
     assert_eq!(price, 1000, "冲突不得改写既有合同");
 }
 
 #[tokio::test]
 async fn postgres_consignment_graph_write_rolls_back_every_row_on_failure() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
 
@@ -206,9 +199,7 @@ async fn postgres_consignment_graph_write_rolls_back_every_row_on_failure() {
 
 #[tokio::test]
 async fn postgres_consignment_graph_write_rejects_tampered_graph_before_any_row() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     seed_funding(pool).await;

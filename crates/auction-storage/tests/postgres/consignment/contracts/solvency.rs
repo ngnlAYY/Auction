@@ -8,12 +8,11 @@ use auction_domain::SettlementWorld;
 use super::fixture::seed_main_custody;
 use super::graph_write::{sale_graph, seed_funding};
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 #[tokio::test]
 async fn postgres_consignment_obligations_do_not_enter_auction_solvency_report() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     seed_funding(pool).await;
@@ -25,24 +24,21 @@ async fn postgres_consignment_obligations_do_not_enter_auction_solvency_report()
          WHERE obligation_id IN (SELECT id FROM public.settlement_obligations
                                  WHERE contract_id IS NOT NULL AND obligation_kind = 'buyer_refund')",
     )
-    .execute(pool)
-    .await
-    .expect("清除休眠标记");
+    .run(pool, "清除休眠标记")
+    .await;
     sqlx::query(
         "UPDATE public.settlement_obligations SET business_state = 'ready'
          WHERE contract_id IS NOT NULL AND obligation_kind = 'buyer_refund'",
     )
-    .execute(pool)
-    .await
-    .expect("激活退款义务");
+    .run(pool, "激活退款义务")
+    .await;
     let unsatisfied: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.settlement_obligations
          WHERE contract_id IS NOT NULL AND obligation_kind IN ('seller_payout', 'buyer_refund')
            AND business_state <> 'contingent'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("寄售卖款与退款数");
+    .one(pool, "寄售卖款与退款数")
+    .await;
     assert_eq!(unsatisfied, 2, "前提：两条寄售义务都未满足且非或有");
 
     let solvency = runtime.report_solvency(3_600).await.expect("生成偿付报告");

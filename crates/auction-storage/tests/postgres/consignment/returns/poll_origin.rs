@@ -26,6 +26,7 @@ use super::super::deposit::support::{SESSION, succeeds};
 use super::super::ledger136::fixture::REFUND_ROUND;
 use super::fixture::{MANIFEST, Rts, seed_main_readiness, seed_refund_rts};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 fn subject() -> String {
     format!("[RTS] Consignment buyer refund [{OBLIGATION_3}]")
@@ -189,17 +190,15 @@ async fn intakes(pool: &PgPool) -> (i64, i64) {
                 (SELECT count(*) FROM public.mail_disposition_work AS w
                  JOIN public.consignment_return_intakes AS i ON i.take_work_id = w.id)",
     )
-    .fetch_one(pool)
+    .one(pool, "读取接管计数")
     .await
-    .expect("读取接管计数")
 }
 
 /// 正例：可信寄售 RTS 经预读定位、规划与 poll 同事务决定落成 `return_acquired`，恰一个接管与 Take 工作；
 /// 反例：伪造来源（指向不存在的原轮）照样生成接管命令，但写端锁内复判不成立，整封隔离、零接管行。
 #[tokio::test]
 async fn postgres_consignment_returns_poll_acquires_trusted_rts_and_quarantines_forged_origin() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     seed_refund_rts(pool, &store, Rts { n: 1 }).await;

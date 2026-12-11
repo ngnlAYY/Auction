@@ -35,16 +35,19 @@ use super::cash_rounds::{
 };
 use super::fixture::{CONTENT, at, binding, uuid, work_store};
 use super::worker_chain::{Chain, delivery_facts};
+use crate::support::query_ext::scalar;
 
 /// 成交冻结的卖款 S（与载体夹具的 isekai Sale 图一致）。
 const SELLER_AMOUNT: i64 = 96;
 
 async fn account_status(pool: &PgPool) -> String {
-    sqlx::query_scalar("SELECT status FROM public.settlement_funding_accounts WHERE uid = $1")
-        .bind(UID)
-        .fetch_one(pool)
-        .await
-        .expect("账户状态")
+    scalar(
+        pool,
+        "SELECT status FROM public.settlement_funding_accounts WHERE uid = $1",
+        UID,
+        "账户状态",
+    )
+    .await
 }
 
 #[tokio::test]

@@ -21,6 +21,7 @@ use super::super::contracts::fixture::CONTRACT;
 use super::super::order_admin::{ADMIN, command, service};
 use super::fixture::{Seeded, at};
 use crate::support::doubles::SystemClock;
+use crate::support::query_ext::FetchExt;
 
 /// 假读取端：只计读取次数，按配置给出“查到”或“查不到”。
 struct Reader {
@@ -64,9 +65,8 @@ async fn enqueue(store: &DatabaseStore, pool: &PgPool) {
         "SELECT next_sequence - 1 FROM public.realtime_streams WHERE stream_key = $1",
     )
     .bind(format!("consignment_order:{CONTRACT}"))
-    .fetch_optional(pool)
-    .await
-    .expect("读取事件流");
+    .opt(pool, "读取事件流")
+    .await;
     service(store.clone())
         .recheck(RecheckOrderInput {
             admin_actor: ADMIN.to_owned(),
@@ -87,9 +87,8 @@ async fn write_facts(pool: &PgPool) -> (i64, i64, i64, i64) {
                 (SELECT count(*) FROM public.mail_disposition_write_starts),
                 (SELECT count(*) FROM public.mail_disposition_attempts)",
     )
-    .fetch_one(pool)
+    .one(pool, "读取外写事实")
     .await
-    .expect("读取外写事实")
 }
 
 /// （投递状态，Sent 绑定证据数）。
@@ -100,9 +99,8 @@ async fn delivery_state(pool: &PgPool, delivery_id: Uuid) -> (String, i64) {
                  WHERE category = 'sent_binding')",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
+    .one(pool, "读取投递与证据")
     .await
-    .expect("读取投递与证据")
 }
 
 #[tokio::test]

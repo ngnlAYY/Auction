@@ -12,6 +12,7 @@ use super::super::ledger136::fixture::{
     PAY_DELIVERY, PAY_ROUND, original_dispatch_sql, seed_purchased,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 fn uuid(text: &str) -> Uuid {
     text.parse().expect("夹具 UUID")
@@ -19,9 +20,8 @@ fn uuid(text: &str) -> Uuid {
 
 async fn set_time_zone(conn: &mut PgConnection, zone: &str) {
     sqlx::query(AssertSqlSafe(format!("SET TimeZone = '{zone}'")))
-        .execute(&mut *conn)
-        .await
-        .expect("切换时区");
+        .run(&mut *conn, "切换时区")
+        .await;
 }
 
 fn disposition_payload(
@@ -76,9 +76,8 @@ async fn update_take_disposition_payload(pool: &PgPool) {
     )
     .bind(DELIVERY)
     .bind(payload.to_string())
-    .execute(pool)
-    .await
-    .expect("写入寄售处置投递载荷");
+    .run(pool, "写入寄售处置投递载荷")
+    .await;
 }
 
 async fn insert_return_disposition(pool: &PgPool) {
@@ -159,9 +158,7 @@ async fn insert_return_disposition(pool: &PgPool) {
 async fn postgres_consignment_funding_asset_conflict_gate_handles_consignment_payloads() {
     // 1) consignment_disposition (schema_version=2) take / return 与 retry_at：
     //    无关装备放行，冲突装备阻断，非法载荷或缺失工单失败关闭。
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
-    let runtime = database.store().await.expect("运行账号");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
 
@@ -192,9 +189,8 @@ async fn postgres_consignment_funding_asset_conflict_gate_handles_consignment_pa
          WHERE id = $1::uuid",
     )
     .bind(DELIVERY)
-    .execute(pool)
-    .await
-    .expect("注入未知键");
+    .run(pool, "注入未知键")
+    .await;
     assert!(
         !asset_conflict_gate_passes(&runtime, "424242").await.expect("门禁查询"),
         "未知键必须失败关闭"
@@ -219,9 +215,8 @@ async fn postgres_consignment_funding_asset_conflict_gate_handles_consignment_pa
          WHERE co.id = $1::uuid",
     )
     .bind(OBLIGATION_1)
-    .fetch_one(sale_pool)
-    .await
-    .expect("读取合同与履约世界");
+    .one(sale_pool, "读取合同与履约世界")
+    .await;
 
     let base_payload = json!({
         "operation": "send",
@@ -237,9 +232,8 @@ async fn postgres_consignment_funding_asset_conflict_gate_handles_consignment_pa
     sqlx::query("UPDATE public.deliveries SET payload = $2::jsonb WHERE id = $1::uuid")
         .bind(PAY_DELIVERY)
         .bind(base_payload.to_string())
-        .execute(sale_pool)
-        .await
-        .expect("写入寄售 settlement 载荷");
+        .run(sale_pool, "写入寄售 settlement 载荷")
+        .await;
     assert!(
         asset_conflict_gate_passes(&sale_runtime, "424242").await.expect("门禁查询"),
         "寄售 settlement（无 frozen）无关装备不得阻断拍卖"
@@ -255,9 +249,8 @@ async fn postgres_consignment_funding_asset_conflict_gate_handles_consignment_pa
     sqlx::query("UPDATE public.deliveries SET payload = $2::jsonb WHERE id = $1::uuid")
         .bind(PAY_DELIVERY)
         .bind(with_frozen.to_string())
-        .execute(sale_pool)
-        .await
-        .expect("写入带 frozen 寄售载荷");
+        .run(sale_pool, "写入带 frozen 寄售载荷")
+        .await;
     assert!(
         asset_conflict_gate_passes(&sale_runtime, "424242").await.expect("门禁查询"),
         "寄售 settlement（带 frozen）无关装备不得阻断拍卖"
@@ -272,9 +265,8 @@ async fn postgres_consignment_funding_asset_conflict_gate_handles_consignment_pa
     sqlx::query("UPDATE public.deliveries SET payload = $2::jsonb WHERE id = $1::uuid")
         .bind(PAY_DELIVERY)
         .bind(tampered.to_string())
-        .execute(sale_pool)
-        .await
-        .expect("篡改寄售 settlement schema_version");
+        .run(sale_pool, "篡改寄售 settlement schema_version")
+        .await;
     assert!(
         !asset_conflict_gate_passes(&sale_runtime, "424242").await.expect("门禁查询"),
         "非法寄售 settlement 载荷必须失败关闭"
@@ -283,8 +275,7 @@ async fn postgres_consignment_funding_asset_conflict_gate_handles_consignment_pa
 
 #[tokio::test]
 async fn postgres_legacy_self_proof_strips_000135_columns_and_rejects_tampering() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_purchased(pool).await;
 
@@ -298,9 +289,8 @@ async fn postgres_legacy_self_proof_strips_000135_columns_and_rejects_tampering(
              original_snapshot jsonb NOT NULL
          )",
     )
-    .execute(&mut *conn)
-    .await
-    .expect("创建临时快照表");
+    .run(&mut *conn, "创建临时快照表")
+    .await;
     sqlx::query(
         "INSERT INTO snapshot_r (obligation_id, original_snapshot)
          SELECT o.id,
@@ -312,9 +302,8 @@ async fn postgres_legacy_self_proof_strips_000135_columns_and_rejects_tampering(
          WHERE o.id = $1",
     )
     .bind(uuid(OBLIGATION_1))
-    .execute(&mut *conn)
-    .await
-    .expect("写入缺少 000135 三列的历史义务快照");
+    .run(&mut *conn, "写入缺少 000135 三列的历史义务快照")
+    .await;
 
     let sql = format!(
         "SELECT ({equality}) IS TRUE AS trusted
@@ -325,9 +314,8 @@ async fn postgres_legacy_self_proof_strips_000135_columns_and_rejects_tampering(
     for zone in ["UTC", "Asia/Tokyo", "America/Los_Angeles"] {
         set_time_zone(&mut conn, zone).await;
         let trusted: bool = sqlx::query(AssertSqlSafe(sql.clone()))
-            .fetch_one(&mut *conn)
+            .one(&mut *conn, "求值义务快照等值")
             .await
-            .expect("求值义务快照等值")
             .get(0);
         assert!(trusted, "时区 {zone} 下剥离 000135 三列后必须匹配");
     }
@@ -337,9 +325,8 @@ async fn postgres_legacy_self_proof_strips_000135_columns_and_rejects_tampering(
         "UPDATE snapshot_r
          SET original_snapshot = jsonb_set(original_snapshot, '{obligation,amount}', '999999'::jsonb)",
     )
-    .execute(&mut *conn)
-    .await
-    .expect("篡改金额");
+    .run(&mut *conn, "篡改金额")
+    .await;
     let tampered_amount: bool =
         sqlx::query(AssertSqlSafe(sql)).fetch_one(&mut *conn).await.expect("求值篡改快照").get(0);
     assert!(!tampered_amount, "篡改金额必须被等值证明拒绝");

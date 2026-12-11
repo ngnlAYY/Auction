@@ -35,6 +35,7 @@ use super::super::ledger136::fixture::{
 };
 use super::fixture::{at, buyer, command, count, good_evidence, intake, intake_sql_at};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 /// 证据会话在收件之后换成 main 世界的凭据与会话：同类 cookie 全库只许一个 active，
 /// 旧的 isekai 凭据先停用（`disabled`），再启用 main 的。
@@ -235,9 +236,8 @@ pub(super) async fn seed_isekai_purchased_with(
              WHERE contract_id = $1::uuid AND obligation_kind = 'winner_payment_carrier_cod'",
         )
         .bind(&contract_id)
-        .fetch_one(owner)
-        .await
-        .expect("付款载体义务");
+        .one(owner, "付款载体义务")
+        .await;
         let dispatch = if carrier_round {
             carrier_dispatch_sql(&carrier.to_string())
         } else {
@@ -299,9 +299,8 @@ pub(super) async fn minutes_before_now(owner: &PgPool, days: i32, extra_minutes:
     )
     .bind(days)
     .bind(extra_minutes)
-    .fetch_one(owner)
+    .one(owner, "相对时刻")
     .await
-    .expect("相对时刻")
 }
 
 fn submission(n: u32, close: Timestamp, evidence: ReturnEvidence) -> ReturnFactSubmission {
@@ -333,10 +332,8 @@ async fn submit_isekai(
 
 #[tokio::test]
 async fn postgres_consignment_refusal_isekai_window_distinct_contracts_and_delivery_close() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let owner = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     let seeded = seed_isekai_purchased(owner, 2).await;
     switch_to_main_mail(owner).await;
 
@@ -372,9 +369,8 @@ async fn postgres_consignment_refusal_isekai_window_distinct_contracts_and_deliv
          WHERE member.sanction_id = $1 ORDER BY intake.rts_returned_at",
     )
     .bind(sanction.sanction_id)
-    .fetch_all(owner)
-    .await
-    .expect("构成项");
+    .all(owner, "构成项")
+    .await;
     assert_eq!(members.len(), 2);
     let member_intakes: Vec<(String,)> = sqlx::query_as(
         "SELECT intake.id::text FROM public.consignment_sanction_members AS member
@@ -383,9 +379,8 @@ async fn postgres_consignment_refusal_isekai_window_distinct_contracts_and_deliv
          WHERE member.sanction_id = $1 ORDER BY intake.rts_returned_at",
     )
     .bind(sanction.sanction_id)
-    .fetch_all(owner)
-    .await
-    .expect("构成项接管行");
+    .all(owner, "构成项接管行")
+    .await;
     assert_eq!(
         member_intakes.into_iter().map(|(id,)| id).collect::<Vec<_>>(),
         vec![intake(2).intake(), intake(5).intake()],
@@ -403,9 +398,8 @@ async fn postgres_consignment_refusal_isekai_window_distinct_contracts_and_deliv
              WHERE id = $1",
     )
     .bind(sanction.sanction_id)
-    .fetch_one(owner)
-    .await
-    .expect("处罚");
+    .one(owner, "处罚")
+    .await;
     assert_eq!(rule, "isekai_unpaid_carrier_returns");
     assert_eq!(threshold, 2);
     let (from, to) = (window_from.expect("窗口起点"), window_to.expect("窗口终点"));
@@ -413,9 +407,8 @@ async fn postgres_consignment_refusal_isekai_window_distinct_contracts_and_deliv
     assert_eq!(to - from, auction_time::Duration::days(90));
     let stored_close: Vec<(Option<Timestamp>,)> =
         sqlx::query_as("SELECT delivery_close_at FROM public.consignment_return_facts")
-            .fetch_all(owner)
-            .await
-            .expect("事实界点");
+            .all(owner, "事实界点")
+            .await;
     assert_eq!(stored_close.len(), 4);
     assert!(stored_close.iter().all(|(stored,)| *stored == Some(close.trunc_subsecs(6))));
     assert_eq!(count(owner, "consignment_account_work").await, 1);
@@ -423,10 +416,8 @@ async fn postgres_consignment_refusal_isekai_window_distinct_contracts_and_deliv
 
 #[tokio::test]
 async fn postgres_consignment_refusal_isekai_season_boundary_verdicts() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let owner = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     let seeded = seed_isekai_purchased(owner, 1).await;
     switch_to_main_mail(owner).await;
     let rts_text = minutes_before_now(owner, 10, 0).await;

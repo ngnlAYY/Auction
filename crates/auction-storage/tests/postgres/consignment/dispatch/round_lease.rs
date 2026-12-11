@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::super::contracts::fixture::OBLIGATION_1;
 use super::super::deposit::support::USER_1;
 use super::fixture::{PRICE, Seeded, binding, frozen, round_key};
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// 模拟寄售义务领取：在履约行写入 claim token 与 fence，返回 fence。
 async fn claim_obligation(pool: &PgPool, token: Uuid) -> i64 {
@@ -24,9 +25,8 @@ async fn claim_obligation(pool: &PgPool, token: Uuid) -> i64 {
     )
     .bind(OBLIGATION_1)
     .bind(token)
-    .fetch_one(pool)
+    .one(pool, "领取寄售义务")
     .await
-    .expect("领取寄售义务")
 }
 
 async fn write_starts(pool: &PgPool, delivery: Uuid) -> (i64, i64) {
@@ -35,9 +35,8 @@ async fn write_starts(pool: &PgPool, delivery: Uuid) -> (i64, i64) {
                 (SELECT count(*) FROM public.consignment_dispatch_attempts WHERE delivery_id = $1)",
     )
     .bind(delivery)
-    .fetch_one(pool)
+    .one(pool, "读取起写行数")
     .await
-    .expect("读取起写行数")
 }
 
 #[tokio::test]
@@ -64,9 +63,8 @@ async fn postgres_consignment_dispatch_first_round_link_leases_once_and_starts_o
          WHERE obligation_id = $1::uuid",
     )
     .bind(OBLIGATION_1)
-    .fetch_one(pool)
-    .await
-    .expect("履约行");
+    .one(pool, "履约行")
+    .await;
     assert_eq!(linked, ("enqueued".to_owned(), Some(seeded.delivery_id)));
 
     // 拿到租约的领取者起写一次；之后的领取只得到 settled，不再有任何起写。
@@ -99,11 +97,13 @@ async fn postgres_consignment_dispatch_first_round_link_rejects_a_stale_obligati
         .await
         .expect("衔接");
     assert_eq!(outcome, Err("rejected"));
-    let status: String = sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-        .bind(seeded.delivery_id)
-        .fetch_one(pool)
-        .await
-        .expect("投递状态");
+    let status: String = scalar(
+        pool,
+        "SELECT status FROM public.deliveries WHERE id = $1",
+        seeded.delivery_id,
+        "投递状态",
+    )
+    .await;
     assert_eq!(status, "prepared");
 }
 
@@ -131,9 +131,8 @@ async fn postgres_consignment_dispatch_lease_acquires_seller_and_equipment_sessi
     sqlx::query("SELECT pg_advisory_lock($1, $2)")
         .bind(eq_namespace)
         .bind(eq_key)
-        .execute(&mut *holder)
-        .await
-        .expect("持有实物会话锁");
+        .run(&mut *holder, "持有实物会话锁")
+        .await;
 
     let blocked =
         seeded.runtime.test_lease_dispatch_round(obligation, token, fencing, round_id).await;
@@ -141,9 +140,8 @@ async fn postgres_consignment_dispatch_lease_acquires_seller_and_equipment_sessi
     let released: bool = sqlx::query_scalar("SELECT pg_advisory_unlock($1, $2)")
         .bind(eq_namespace)
         .bind(eq_key)
-        .fetch_one(&mut *holder)
-        .await
-        .expect("释放实物会话锁");
+        .one(&mut *holder, "释放实物会话锁")
+        .await;
     assert!(released, "占用连接应持有实物会话锁");
     drop(holder);
 

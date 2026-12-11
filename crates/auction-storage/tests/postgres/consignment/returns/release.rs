@@ -25,6 +25,7 @@ use super::fixture::{
 };
 use crate::support::TestDatabase;
 use crate::support::fixtures::count;
+use crate::support::query_ext::FetchExt;
 
 fn release(rts: Rts, byte: u8) -> ReleaseQuarantineCommand {
     ReleaseQuarantineCommand {
@@ -43,9 +44,7 @@ fn release(rts: Rts, byte: u8) -> ReleaseQuarantineCommand {
 
 #[tokio::test]
 async fn postgres_consignment_returns_quarantine_release_acquires_through_the_same_write_end() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
-    let store = database.store().await.expect("运行账号");
+    let (database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_refund_rts(pool, &store, Rts { n: 1 }).await;
     let (good, unknown) = (Rts { n: 5 }, Rts { n: 6 });
@@ -67,9 +66,8 @@ async fn postgres_consignment_returns_quarantine_release_acquires_through_the_sa
         "SELECT take_work_id, original_round FROM public.consignment_return_intakes WHERE id = $1",
     )
     .bind(intake)
-    .fetch_one(pool)
-    .await
-    .expect("读取 intake");
+    .one(pool, "读取 intake")
+    .await;
     assert_eq!(
         (receipt.take_work_id, receipt.original_round),
         (Some(work), u32::try_from(round).ok())
@@ -124,9 +122,8 @@ async fn old_owner_snapshot(pool: &PgPool) -> (i64, i64, i64, i64, i64) {
                  WHERE state <> 'active'),
                 (SELECT count(*) FROM public.consignment_deposit_items)",
     )
-    .fetch_one(pool)
+    .one(pool, "读取旧 owner 快照")
     .await
-    .expect("读取旧 owner 快照")
 }
 
 /// 自动复判：系统 actor 的解除命令，命令 ID 取 UUIDv5（账本约束）。
@@ -185,9 +182,8 @@ async fn terminal_counts(pool: &PgPool, rts: Rts) -> (i64, i64, i64) {
                  WHERE bot_uid = '12345' AND world_id = 'main' AND external_mid = $1)",
     )
     .bind(rts.mid())
-    .fetch_one(pool)
+    .one(pool, "读取终局计数")
     .await
-    .expect("读取终局计数")
 }
 
 /// 保护不变量 2、3：同一原信键 K 只有一个终局。Admin 解除、自动复判与直接接管三方并发，
@@ -195,8 +191,7 @@ async fn terminal_counts(pool: &PgPool, rts: Rts) -> (i64, i64, i64) {
 /// 寄售退款原轮不进旧拍卖案件，也不消费预约。
 #[tokio::test]
 async fn postgres_consignment_returns_release_auto_and_direct_acquire_race_has_one_terminal() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     let rts = Rts { n: 5 };
@@ -236,9 +231,8 @@ async fn postgres_consignment_returns_release_auto_and_direct_acquire_race_has_o
     let (intake, work, decision): (Uuid, Uuid, Uuid) = sqlx::query_as(
         "SELECT id, take_work_id, decision_id FROM public.consignment_return_intakes",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取 intake");
+    .one(pool, "读取 intake")
+    .await;
     // 所有成功方指向同一个终局；解除回执的 intake 字段另见 loser 回执用例。
     for receipt in [admin, automatic].into_iter().flatten() {
         assert_eq!(receipt.decision_id, decision);
@@ -266,8 +260,7 @@ async fn postgres_consignment_returns_release_auto_and_direct_acquire_race_has_o
 #[tokio::test]
 async fn postgres_consignment_returns_release_replay_keeps_same_intake_and_first_receipt_stays_quarantined()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     let rts = Rts { n: 5 };
@@ -331,8 +324,7 @@ async fn postgres_consignment_returns_release_replay_keeps_same_intake_and_first
 /// 复现：已知生产缺陷，见报告（`release_receipt_from_existing` 不回填 intake 字段）。
 #[tokio::test]
 async fn postgres_consignment_returns_release_second_command_receipt_carries_same_intake() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     let rts = Rts { n: 5 };

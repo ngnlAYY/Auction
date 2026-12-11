@@ -8,6 +8,7 @@ use super::super::deposit::support::{
     ASSET, LISTING, POSITION, USER_1, USER_2, accepted_envelope, attempt_start_proof_and_custody,
     succeeds,
 };
+use crate::support::query_ext::FetchExt;
 
 pub const CONTRACT: &str = "c5000000-0000-4000-8000-000000000001";
 pub const WINDOW: &str = "c5500000-0000-4000-8000-000000000001";
@@ -334,8 +335,7 @@ pub async fn order_version(pool: &PgPool) -> u64 {
         "SELECT next_sequence - 1 FROM public.realtime_streams WHERE stream_key = $1",
     )
     .bind(format!("consignment_order:{CONTRACT}"))
-    .fetch_optional(pool)
-    .await
-    .expect("读取事件流");
+    .opt(pool, "读取事件流")
+    .await;
     head.map_or(1, |head| head.max(1)).cast_unsigned()
 }

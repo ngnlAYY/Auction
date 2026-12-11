@@ -5,6 +5,8 @@ use auction_storage::DatabaseStore;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::support::query_ext::FetchExt;
+
 fn stream_key(contract_id: Uuid) -> String {
     format!("consignment_order:{contract_id}")
 }
@@ -16,9 +18,8 @@ pub(in crate::consignment) async fn stage_head(pool: &PgPool, contract_id: Uuid)
              (SELECT next_sequence - 1 FROM public.realtime_streams WHERE stream_key = $1), 0)",
     )
     .bind(stream_key(contract_id))
-    .fetch_one(pool)
+    .one(pool, "读取订单阶段流头部")
     .await
-    .expect("读取订单阶段流头部")
 }
 
 /// 全库订单阶段事件的条数。
@@ -26,9 +27,8 @@ pub(in crate::consignment) async fn stage_event_count(pool: &PgPool) -> i64 {
     sqlx::query_scalar(
         "SELECT count(*) FROM public.realtime_events WHERE kind = 'consignment.order_stage_changed'",
     )
-    .fetch_one(pool)
+    .one(pool, "读取订单阶段事件条数")
     .await
-    .expect("读取订单阶段事件条数")
 }
 
 /// 合同最新一条订单阶段事件里的订单态。
@@ -38,9 +38,8 @@ async fn latest_stage_state(pool: &PgPool, contract_id: Uuid) -> Option<String> 
          WHERE stream_key = $1 ORDER BY stream_sequence DESC LIMIT 1",
     )
     .bind(stream_key(contract_id))
-    .fetch_optional(pool)
+    .opt(pool, "读取最新订单阶段事件")
     .await
-    .expect("读取最新订单阶段事件")
     .flatten()
 }
 
@@ -88,9 +87,8 @@ pub(in crate::consignment) async fn order_head(
          WHERE contract_id = $1",
     )
     .bind(contract_id)
-    .fetch_optional(pool)
+    .opt(pool, "读取订单持久行")
     .await
-    .expect("读取订单持久行")
 }
 
 /// 横向核对：库内每条订单持久行都是当前投影口径，且订单态等于即时投影；至少要有一条，不做空核对。
@@ -102,9 +100,8 @@ pub(in crate::consignment) async fn assert_order_heads_match_projection(
         "SELECT contract_id, order_state, projection_version
          FROM public.consignment_order_heads ORDER BY contract_id",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取订单持久行");
+    .all(pool, "读取订单持久行")
+    .await;
     assert!(!heads.is_empty(), "没有可核对的订单持久行");
     for (contract_id, state, version) in heads {
         assert_eq!(
@@ -132,9 +129,8 @@ pub(in crate::consignment) async fn right_history(
     )
     .bind(contract_id)
     .bind(role)
-    .fetch_all(pool)
+    .all(pool, "读取权利状态")
     .await
-    .expect("读取权利状态")
 }
 
 /// 注入订单阶段事件写入失败（维护账号执行）；`remove_stage_event_failure` 撤掉。

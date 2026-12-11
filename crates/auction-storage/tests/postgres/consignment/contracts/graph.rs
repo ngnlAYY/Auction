@@ -5,6 +5,7 @@ use sqlx::PgPool;
 use super::super::deposit::support::{DECIDE, fails, succeeds};
 use super::fixture::{Graph, seed_isekai_custody, seed_main_custody};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 async fn graph_rows(pool: &PgPool) -> (i64, i64, i64, i64) {
     sqlx::query_as(
@@ -17,9 +18,8 @@ async fn graph_rows(pool: &PgPool) -> (i64, i64, i64, i64) {
                    ON obligation.id = fulfillment.obligation_id
                  WHERE obligation.contract_id IS NOT NULL)",
     )
-    .fetch_one(pool)
+    .one(pool, "读取合同图行数")
     .await
-    .expect("读取合同图行数")
 }
 
 #[tokio::test]
@@ -30,8 +30,7 @@ async fn postgres_consignment_contract_graph_commits_each_fixed_shape() {
         (Graph::sale_isekai(), true, (1, 1, 4, 4)),
         (Graph::withdrawal(), false, (1, 1, 1, 1)),
     ] {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("以维护账号连接");
+        let (_database, owner) = TestDatabase::owner().await;
         let pool = owner.postgres_pool();
         if isekai {
             seed_isekai_custody(pool, "transaction_timestamp() + interval '10 days'").await;
@@ -45,8 +44,7 @@ async fn postgres_consignment_contract_graph_commits_each_fixed_shape() {
 
 #[tokio::test]
 async fn postgres_consignment_contract_graph_rejects_incomplete_or_mismatched_graphs() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
 

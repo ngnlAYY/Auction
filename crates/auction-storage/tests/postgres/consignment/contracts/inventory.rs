@@ -83,9 +83,7 @@ fn season_end_sql() -> String {
 
 #[tokio::test]
 async fn postgres_consignment_in_custody_position_is_expected_equipment_until_season_end() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     seed_isekai_custody(owner.postgres_pool(), FUTURE).await;
 
     // 正例：代管中的件计入 isekai 应持；Armory 没有观察到时是缺失样本，原因 consignment_in_custody。
@@ -105,9 +103,7 @@ async fn postgres_consignment_in_custody_position_is_expected_equipment_until_se
 
 #[tokio::test]
 async fn postgres_consignment_untaken_position_is_not_expected_equipment() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     // 已接受但尚未取得（awaiting_take）：实物还不在 Bot 手里。
     seed_accepted(owner.postgres_pool()).await;
 
@@ -117,9 +113,7 @@ async fn postgres_consignment_untaken_position_is_not_expected_equipment() {
 
 #[tokio::test]
 async fn postgres_consignment_contract_graph_does_not_double_count_custody() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     seed_main_custody(owner.postgres_pool()).await;
     seed_funding(owner.postgres_pool()).await;
 

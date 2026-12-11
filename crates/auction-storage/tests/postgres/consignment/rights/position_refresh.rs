@@ -10,6 +10,7 @@ use auction_domain::consignment::rights::{
 use uuid::Uuid;
 
 use super::fixture::{Rig, SeededRight, browser, challenge_command, verify_command};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const IP: &str = "198.51.100.7";
 
@@ -20,19 +21,16 @@ async fn seed_position_right(rig: &Rig, n: u8) -> SeededRight {
     let command: Uuid = sqlx::query_scalar(
         "SELECT command_id FROM public.consignment_commands ORDER BY created_at, command_id LIMIT 1",
     )
-    .fetch_one(&rig.pool)
-    .await
-    .expect("夹具应提供一条命令");
+    .one(&rig.pool, "夹具应提供一条命令")
+    .await;
     let position: Uuid =
         sqlx::query_scalar("SELECT id FROM public.consignment_custody_positions LIMIT 1")
-            .fetch_one(&rig.pool)
-            .await
-            .expect("夹具应提供一个 position");
+            .one(&rig.pool, "夹具应提供一个 position")
+            .await;
     let beneficiary: Uuid =
         sqlx::query_scalar("SELECT seller_user_id FROM public.consignment_custody_positions")
-            .fetch_one(&rig.pool)
-            .await
-            .expect("position 卖家");
+            .one(&rig.pool, "position 卖家")
+            .await;
     sqlx::query(
         "INSERT INTO public.consignment_rights
             (right_id, locator_digest, beneficiary_user_id, frozen_identity, world_id, kind,
@@ -45,17 +43,15 @@ async fn seed_position_right(rig: &Rig, n: u8) -> SeededRight {
     .bind(super::fixture::IDENTITY)
     .bind(position)
     .bind(command)
-    .execute(&rig.pool)
-    .await
-    .expect("登记权利");
+    .run(&rig.pool, "登记权利")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_right_states (right_id, version, state, allowed_actions, occurred_at)
          VALUES ($1, 1, 'active', ARRAY['withdraw_held'], '2026-01-03T00:00:00Z')",
     )
     .bind(right_id)
-    .execute(&rig.pool)
-    .await
-    .expect("登记权利状态");
+    .run(&rig.pool, "登记权利状态")
+    .await;
     SeededRight { right_id, locator }
 }
 
@@ -66,16 +62,14 @@ async fn leave_custody(rig: &Rig, state: &str) {
     sqlx::query(
         "ALTER TABLE public.consignment_custody_positions DISABLE TRIGGER c4_position_transition",
     )
-    .execute(&mut *transaction)
-    .await
-    .expect("停用触发器");
+    .run(&mut *transaction, "停用触发器")
+    .await;
     sqlx::query(
         "UPDATE public.consignment_custody_positions SET state = $1, version = version + 1",
     )
     .bind(state)
-    .execute(&mut *transaction)
-    .await
-    .expect("改写 position 状态");
+    .run(&mut *transaction, "改写 position 状态")
+    .await;
     transaction.commit().await.expect("提交");
 }
 
@@ -85,9 +79,8 @@ async fn latest_state(rig: &Rig, right: &SeededRight) -> (i64, String) {
          WHERE right_id = $1 ORDER BY version DESC LIMIT 1",
     )
     .bind(right.right_id)
-    .fetch_one(&rig.pool)
+    .one(&rig.pool, "最新权利状态")
     .await
-    .expect("最新权利状态")
 }
 
 fn claim(right: &SeededRight, session: SessionDigest, version: u64) -> ClaimRightCommand {

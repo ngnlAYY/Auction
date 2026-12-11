@@ -6,6 +6,7 @@ use sqlx::PgPool;
 
 use super::super::contracts::fixture::{CONTRACT, Graph, seed_main_custody};
 use super::super::deposit::support::{ASSET, DECIDE, LISTING, POSITION, USER_1, USER_2, succeeds};
+use crate::support::query_ext::FetchExt;
 
 pub(in crate::consignment) const T0: &str = "2026-01-03T00:00:00Z";
 pub(in crate::consignment) const T10: &str = "2026-01-03T00:10:00Z";
@@ -29,9 +30,8 @@ pub(in crate::consignment) async fn command_ids(pool: &PgPool, count: usize) -> 
          ORDER BY created_at, command_id LIMIT $1",
     )
     .bind(i64::try_from(count).expect("命令数"))
-    .fetch_all(pool)
-    .await
-    .expect("读取命令账本");
+    .all(pool, "读取命令账本")
+    .await;
     assert_eq!(ids.len(), count, "夹具应提供至少 {count} 条命令");
     ids
 }

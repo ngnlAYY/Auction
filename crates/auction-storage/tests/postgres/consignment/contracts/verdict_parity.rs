@@ -47,8 +47,7 @@ async fn postgres_consignment_contract_graph_verdicts_match_domain_fixture() {
         fixture.cases.iter().any(|case| case.valid) && fixture.cases.iter().any(|case| !case.valid)
     );
     for case in &fixture.cases {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("以维护账号连接");
+        let (_database, owner) = TestDatabase::owner().await;
         let pool = owner.postgres_pool();
         if case.world == "isekai" {
             seed_isekai_custody(pool, "transaction_timestamp() + interval '10 days'").await;

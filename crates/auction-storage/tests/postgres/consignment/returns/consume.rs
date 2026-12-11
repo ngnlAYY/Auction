@@ -22,6 +22,7 @@ use super::fixture::{
 };
 use crate::support::TestDatabase;
 use crate::support::fixtures::count;
+use crate::support::query_ext::FetchExt;
 
 /// (证明数, 消费数, 原资金回补数, 未解除阻断数)。
 async fn effects(pool: &PgPool) -> (i64, i64, i64, i64) {
@@ -178,17 +179,15 @@ async fn position_of(pool: &PgPool) -> (String, i64, i64) {
         "SELECT state, version FROM public.consignment_custody_positions WHERE id = $1::uuid",
     )
     .bind(POSITION)
-    .fetch_one(pool)
-    .await
-    .expect("读取 position");
+    .one(pool, "读取 position")
+    .await;
     let events: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_custody_events
          WHERE position_id = $1::uuid AND version > 4",
     )
     .bind(POSITION)
-    .fetch_one(pool)
-    .await
-    .expect("读取事件数");
+    .one(pool, "读取事件数")
+    .await;
     (state, version, events)
 }
 
@@ -215,9 +214,8 @@ async fn postgres_consignment_returns_consume_original_leg_restores_position_wit
          FROM public.consignment_custody_events WHERE position_id = $1::uuid AND version = 5",
     )
     .bind(POSITION)
-    .fetch_one(pool)
-    .await
-    .expect("读取回位事件");
+    .one(pool, "读取回位事件")
+    .await;
     assert_eq!(
         (kind.as_str(), from.as_str(), to.as_str()),
         ("committed", "in_transit", "committed")
@@ -309,9 +307,8 @@ async fn seller_allocation(pool: &PgPool) -> (String, Option<Uuid>, i64) {
          WHERE uid = $1 AND purpose = 'seller'",
     )
     .bind(UID)
-    .fetch_one(pool)
+    .one(pool, "读取卖款分配")
     .await
-    .expect("读取卖款分配")
 }
 
 /// 卖款腿 S：Take 起写之后、资金消费之前，本 UID 的 opening

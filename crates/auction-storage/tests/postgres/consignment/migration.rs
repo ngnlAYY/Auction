@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use auction_storage::postgres_migrate_to;
 use sqlx::{AssertSqlSafe, PgPool};
 
+use crate::support::query_ext::{FetchExt, scalar};
 use crate::support::{TestDatabase, fixtures};
 
 const USER_1: &str = "10000000-0000-0000-0000-000000000001";
@@ -311,17 +312,13 @@ async fn postgres_consignment_alias_uses_ascii_without_numeric_conversion() {
         ("42.0", None),
     ] {
         let observed: Option<String> =
-            sqlx::query_scalar("SELECT public.consignment_eid_alias($1)")
-                .bind(input)
-                .fetch_one(pool)
-                .await
-                .expect("规范化旧装备编号");
+            scalar(pool, "SELECT public.consignment_eid_alias($1)", input, "规范化旧装备编号")
+                .await;
         assert_eq!(observed.as_deref(), expected);
     }
     let sql_null: Option<String> = sqlx::query_scalar("SELECT public.consignment_eid_alias(NULL)")
-        .fetch_one(pool)
-        .await
-        .expect("规范化 SQL NULL");
+        .one(pool, "规范化 SQL NULL")
+        .await;
     assert_eq!(sql_null, None);
 }
 
@@ -720,9 +717,8 @@ async fn postgres_consignment_envelopes_validate_shape_and_cannot_be_restored_af
     let current: String = sqlx::query_scalar(
         "SELECT id::text FROM public.consignment_replay_keys WHERE write_current",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取当前比较密钥标识");
+    .one(pool, "读取当前比较密钥标识")
+    .await;
     assert_eq!(current, REPLAY_2);
 }
 
@@ -946,9 +942,8 @@ async fn assert_table_permissions(pool: &PgPool) {
                     has_table_privilege($1::text, 'TRIGGER')",
         )
         .bind(format!("public.{table}"))
-        .fetch_one(pool)
-        .await
-        .expect("读取表级授权");
+        .one(pool, "读取表级授权")
+        .await;
         assert_eq!(
             table_privileges,
             (true, can_insert, false, false, false, false, false),
@@ -960,9 +955,8 @@ async fn assert_table_permissions(pool: &PgPool) {
                AND has_column_privilege(attrelid, attname, 'UPDATE')",
         )
         .bind(format!("public.{table}"))
-        .fetch_all(pool)
-        .await
-        .expect("读取可更新列");
+        .all(pool, "读取可更新列")
+        .await;
         let mut expected = updatable.to_vec();
         actual.sort_unstable();
         expected.sort_unstable();
@@ -1018,9 +1012,8 @@ async fn assert_consignment_acl_grantees(pool: &PgPool) {
            AND acl.grantee <> relation.relowner
            AND acl.grantee <> (SELECT oid FROM pg_roles WHERE rolname = 'auction_runtime')",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取寄售表的全部授权主体");
+    .all(pool, "读取寄售表的全部授权主体")
+    .await;
     assert!(relation_grants.is_empty(), "寄售表存在额外授权主体：{relation_grants:?}");
 
     let column_grants: Vec<(String, String, String)> = sqlx::query_as(
@@ -1037,9 +1030,8 @@ async fn assert_consignment_acl_grantees(pool: &PgPool) {
            AND acl.grantee <> relation.relowner
            AND acl.grantee <> (SELECT oid FROM pg_roles WHERE rolname = 'auction_runtime')",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取寄售列的全部授权主体");
+    .all(pool, "读取寄售列的全部授权主体")
+    .await;
     assert!(column_grants.is_empty(), "寄售列存在额外授权主体：{column_grants:?}");
 
     let authorization_execute: i64 = sqlx::query_scalar(
@@ -1055,9 +1047,8 @@ async fn assert_consignment_acl_grantees(pool: &PgPool) {
            AND acl.privilege_type = 'EXECUTE'
            AND acl.grantee <> procedure.proowner",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取授权函数的执行主体");
+    .one(pool, "读取授权函数的执行主体")
+    .await;
     assert_eq!(authorization_execute, 0, "授权函数不得允许 owner 之外的执行者");
 }
 
@@ -1178,9 +1169,8 @@ async fn non_consignment_acls(pool: &PgPool) -> BTreeSet<String> {
          LEFT JOIN pg_roles AS role ON role.oid = all_acl.grantee
          ORDER BY 1, 2, 3, 4, 5, 6",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取非寄售对象的表、列、序列、函数、schema 与默认 ACL");
+    .all(pool, "读取非寄售对象的表、列、序列、函数、schema 与默认 ACL")
+    .await;
     rows.into_iter()
         .map(|(kind, object_name, detail, grantee, privilege, grantable)| {
             format!("{kind}|{object_name}|{detail}|{grantee}|{privilege}|{grantable}")
@@ -1253,8 +1243,7 @@ async fn postgres_consignment_runtime_acl_snapshot_covers_public_functions_and_d
 
 #[tokio::test]
 async fn postgres_consignment_runtime_acl_rebuild_rejects_public_write_grants() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     fails_message(
         pool,
@@ -1275,9 +1264,8 @@ async fn postgres_consignment_migration_registers_breaking_foundation_and_compat
         "SELECT version, level FROM public.schema_migration_compatibility
          WHERE version IN (132, 133) ORDER BY version",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取寄售迁移的兼容登记");
+    .all(pool, "读取寄售迁移的兼容登记")
+    .await;
     assert_eq!(levels, [(132, "breaking".to_owned()), (133, "compatible".to_owned())]);
 
     let unique: Vec<bool> = sqlx::query_scalar(
@@ -1285,9 +1273,8 @@ async fn postgres_consignment_migration_registers_breaking_foundation_and_compat
          WHERE indexrelid IN ('public.equipment_consignment_eid_alias_idx'::regclass,
                               'public.lots_equipment_id_idx'::regclass)",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取寄售访问路径");
+    .all(pool, "读取寄售访问路径")
+    .await;
     assert_eq!(unique, [false, false], "访问路径不得增加旧数据的唯一性约束");
 }
 
@@ -1309,9 +1296,8 @@ async fn postgres_consignment_history_rejects_owner_update_delete_and_truncate()
     for &(table, column, _, _) in &TABLE_PERMISSIONS[..5] {
         let row_count: i64 =
             sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM public.{table}")))
-                .fetch_one(pool)
-                .await
-                .expect("确认只追加表已有记录");
+                .one(pool, "确认只追加表已有记录")
+                .await;
         assert!(row_count > 0, "{table}");
         for statement in [
             format!("UPDATE public.{table} SET {column}={column}"),
@@ -1505,9 +1491,8 @@ async fn postgres_consignment_internal_receipts_preserve_safe_retry_and_collisio
     succeeds(pool, &reschedule).await;
     let state_version: i64 =
         sqlx::query_scalar("SELECT state_version FROM public.consignment_listings")
-            .fetch_one(pool)
-            .await
-            .expect("核对解析重排未改变版本");
+            .one(pool, "核对解析重排未改变版本")
+            .await;
     assert_eq!(state_version, 1);
     let collision_only = format!(
         r#"INSERT INTO public.consignment_commands
@@ -1553,9 +1538,8 @@ async fn postgres_consignment_registration_can_close_another_listing_for_the_sam
         "SELECT state, state_version FROM public.consignment_listings WHERE id=$1::text::uuid",
     )
     .bind(LISTING_1)
-    .fetch_one(pool)
-    .await
-    .expect("读取由外层命令清退的旧单");
+    .one(pool, "读取由外层命令清退的旧单")
+    .await;
     assert_eq!(result, ("expired".to_owned(), 2));
 }
 
@@ -1680,9 +1664,8 @@ async fn postgres_consignment_published_listings_expire_with_their_mode_reason()
              FROM public.consignment_listings WHERE id=$1::text::uuid",
         )
         .bind(listing_id)
-        .fetch_one(pool)
-        .await
-        .expect("核对到期后的快照与截止");
+        .one(pool, "核对到期后的快照与截止")
+        .await;
         assert!(preserved);
     }
 }

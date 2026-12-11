@@ -13,6 +13,7 @@ use super::super::super::ledger136::fixture::{PAY_DELIVERY, PRICE, PURCHASED_AT,
 use super::super::sale_recovery::refund_call::fund_open_sale;
 use super::super::sale_recovery::{Closure, World, id, unknown_refund_sql};
 use super::{admin_command_id, buyer_side_snapshot, confirm, record_proof, rejection};
+use crate::support::query_ext::FetchExt;
 
 /// 命令账本里的行数（拒绝回执会增加一行；回滚不增加）。
 async fn ledger_rows(world: &World) -> i64 {
@@ -32,9 +33,8 @@ async fn assert_still_held(
     let held: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_equipment_claims WHERE position_id IS NOT NULL",
     )
-    .fetch_one(&world.pool)
-    .await
-    .expect("读取占用");
+    .one(&world.pool, "读取占用")
+    .await;
     assert_eq!(held, 1);
 }
 
@@ -70,9 +70,8 @@ async fn reconcile_signals(world: &World) -> (i64, i64) {
          FROM public.operations_alert_signals
          WHERE kind = 'recovery_manual_reconcile' AND active",
     )
-    .fetch_one(&world.pool)
+    .one(&world.pool, "读取告警信号")
     .await
-    .expect("读取告警信号")
 }
 
 async fn reconcile_rows(world: &World) -> i64 {
@@ -86,9 +85,8 @@ async fn reconcile_commands(world: &World) -> Vec<Uuid> {
          WHERE position_id = $1 ORDER BY command_id",
     )
     .bind(id(POSITION))
-    .fetch_all(&world.pool)
+    .all(&world.pool, "读取核对记录")
     .await
-    .expect("读取核对记录")
 }
 
 /// 反例 + 补证后的正例：无法查清——同合同的买家退款派发已起写而结果未知（相反未知外写）。
@@ -123,9 +121,8 @@ async fn postgres_consignment_loss_confirm_keeps_occupancy_and_raises_a_signal_w
          WHERE entity_id = $1 AND action = 'consignment.confirm_position_loss'",
     )
     .bind(admin_command_id(1).as_uuid().to_string())
-    .fetch_one(&world.pool)
-    .await
-    .expect("读取审计");
+    .one(&world.pool, "读取审计")
+    .await;
     assert_eq!(audited.as_deref(), Some("fake loss reason"));
 
     // 同 ID 重放：回原拒绝，不增账本行、不再累加信号。

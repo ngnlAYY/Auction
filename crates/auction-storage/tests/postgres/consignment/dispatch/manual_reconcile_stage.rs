@@ -20,6 +20,7 @@ use super::super::order_stage::{
     remove_stage_event_failure, right_history, stage_event_count, stage_head,
 };
 use super::fixture::{Seeded, round_key, uuid};
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// 首轮衔接并领取：付款腿履约行指向轮投递（`enqueued`），投递 `claimed`；返回投递的 fence。
 async fn leased(seeded: &Seeded) -> i64 {
@@ -70,11 +71,8 @@ async fn block(store: &DatabaseStore, delivery_id: Uuid, fencing_version: i64) {
 }
 
 async fn delivery_status(pool: &PgPool, delivery_id: Uuid) -> String {
-    sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-        .bind(delivery_id)
-        .fetch_one(pool)
+    scalar(pool, "SELECT status FROM public.deliveries WHERE id = $1", delivery_id, "读取投递状态")
         .await
-        .expect("读取投递状态")
 }
 
 async fn payment_execution_state(pool: &PgPool) -> String {
@@ -83,9 +81,8 @@ async fn payment_execution_state(pool: &PgPool) -> String {
          WHERE obligation_id = $1::uuid",
     )
     .bind(OBLIGATION_1)
-    .fetch_one(pool)
+    .one(pool, "付款腿履约行")
     .await
-    .expect("付款腿履约行")
 }
 
 /// 一条不属于任何寄售轮的待发送结算投递。
@@ -101,9 +98,8 @@ async fn generic_pending(pool: &PgPool) -> Uuid {
     .bind(id)
     .bind(Uuid::new_v4())
     .bind(format!("generic:{id}"))
-    .execute(pool)
-    .await
-    .expect("写入非寄售投递");
+    .run(pool, "写入非寄售投递")
+    .await;
     id
 }
 
@@ -177,9 +173,8 @@ async fn postgres_consignment_external_recovery_quarantine_records_order_stage_i
     assert_eq!(delivery_status(pool, seeded.delivery_id).await, "claimed");
     let quarantines: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.delivery_external_quarantines")
-            .fetch_one(pool)
-            .await
-            .expect("隔离事实");
+            .one(pool, "隔离事实")
+            .await;
     assert_eq!(quarantines, 0, "隔离事实随事件一并回滚");
     assert_eq!(stage_head(pool, contract).await, head);
 
@@ -226,9 +221,8 @@ async fn postgres_consignment_admin_reconcile_retry_records_order_stage_and_righ
          WHERE obligation_id = $1::uuid",
     )
     .bind(OBLIGATION_1)
-    .execute(pool)
-    .await
-    .expect("付款腿履约行转人工");
+    .run(pool, "付款腿履约行转人工")
+    .await;
     block(&seeded.runtime, seeded.delivery_id, fence).await;
     let head = stage_head(pool, contract).await;
     let buyer = right_history(pool, contract, "buyer").await;

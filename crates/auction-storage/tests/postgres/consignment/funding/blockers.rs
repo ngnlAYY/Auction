@@ -13,6 +13,7 @@ use super::fixture::{
     refund_block, seed_refund_spent, seed_unconsumed_cash_return_block, try_reconcile,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 fn rejected_as_unproven(outcome: &Result<FundingCommitOutcome, FundingError>) -> bool {
     matches!(outcome, Ok(FundingCommitOutcome::RolledBack(FundingError::Unproven)))
@@ -22,17 +23,14 @@ async fn open_blocks(pool: &PgPool) -> i64 {
     sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_cash_return_blocks WHERE state = 'open'",
     )
-    .fetch_one(pool)
+    .one(pool, "读取阻断数")
     .await
-    .expect("读取阻断数")
 }
 
 #[tokio::test]
 async fn postgres_consignment_funding_cash_take_start_blocks_opening_until_one_full_return() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     let (intake, _) = seed_unconsumed_cash_return_block(pool, &store).await;
     assert_eq!(open_blocks(pool).await, 1, "起写同事务建立阻断");
 
@@ -61,9 +59,8 @@ async fn postgres_consignment_funding_cash_take_start_blocks_opening_until_one_f
          WHERE uid = $1 AND purpose = 'refund'",
     )
     .bind(UID)
-    .fetch_one(pool)
-    .await
-    .expect("读取退款分配");
+    .one(pool, "读取退款分配")
+    .await;
     assert_eq!((state.as_str(), delivery, amount), ("available", None, PRICE));
     assert_eq!(open_blocks(pool).await, 0);
 
@@ -88,10 +85,8 @@ async fn postgres_consignment_funding_cash_take_start_blocks_opening_until_one_f
 #[tokio::test]
 async fn postgres_consignment_funding_failed_return_keeps_block_and_unknown_return_is_not_released()
 {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     let (intake, _) = seed_unconsumed_cash_return_block(pool, &store).await;
     let ids = [id(CONTRACT), id(&intake.intake()), id(CONSUMPTION), id(REFUND_DELIVERY)];
 
@@ -124,10 +119,8 @@ async fn postgres_consignment_funding_failed_return_keeps_block_and_unknown_retu
 
 #[tokio::test]
 async fn postgres_consignment_funding_opening_committed_first_still_sees_later_take_block() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed_refund_spent(pool, &store).await;
     // opening 先提交：边界已建立，之后的现金 Take 只能发生在该边界之后。
     succeeds(
@@ -152,10 +145,8 @@ async fn postgres_consignment_funding_opening_committed_first_still_sees_later_t
 
 #[tokio::test]
 async fn postgres_consignment_funding_block_requires_same_transaction_write_start() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed_refund_spent(pool, &store).await;
     let intake = cash_refund_intake();
     succeeds(pool, &intake.sql()).await;

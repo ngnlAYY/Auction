@@ -17,6 +17,7 @@ use super::super::ledger136::fixture::{
 };
 use super::fixture::{Collector, collection_runtime};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 /// 证据写口按投递与 fence 派生尝试 ID；种子里的固定尝试 ID 换成派生值，fence 为 1。
 fn derived_attempt(delivery: &str) -> String {
@@ -29,9 +30,7 @@ const REFUND_STARTED: &str = "2026-01-01T03:00:00Z";
 
 #[tokio::test]
 async fn postgres_consignment_collection_scan_pages_through_to_the_last_round() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_purchased(pool).await;
     succeeds(
@@ -63,8 +62,7 @@ async fn postgres_consignment_collection_scan_pages_through_to_the_last_round() 
     let recorded: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_dispatch_evidence WHERE category = 'original_claim'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("证据数");
+    .one(pool, "证据数")
+    .await;
     assert_eq!(recorded, 1, "排在最后的原件 COD 轮记下领取证据");
 }

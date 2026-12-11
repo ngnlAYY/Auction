@@ -24,6 +24,7 @@ use super::super::deposit::owner_recheck::{resolver_service, round_request};
 use super::super::deposit::support::{DECIDE, SESSION};
 use crate::recovery_returns::{insert_sale, settlement_minute};
 use crate::support::TestDatabase;
+use crate::support::query_ext::RunExt;
 
 fn quarantine_command(
     key: OriginalMailKey,
@@ -59,9 +60,8 @@ async fn seed_original(pool: &PgPool, key: &OriginalMailKey) {
     .bind(key.authenticated_bot_uid())
     .bind(key.external_mid())
     .bind(Uuid::parse_str(SESSION).unwrap())
-    .execute(pool)
-    .await
-    .expect("写入原信");
+    .run(pool, "写入原信")
+    .await;
 }
 
 async fn assert_no_auction_case(pool: &PgPool) {
@@ -78,8 +78,7 @@ async fn assert_no_auction_case(pool: &PgPool) {
 /// 寄售主题的系统 RTS 经重检仍留在共享隔离，零案件零交接；同库里拍卖主题的退款退件仍被判给拍卖 owner。
 #[tokio::test]
 async fn postgres_consignment_subject_rts_stays_in_shared_quarantine() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     seed_main_custody(pool).await;
     sqlx::raw_sql(sqlx::AssertSqlSafe(Graph::sale_main().sql(DECIDE)))

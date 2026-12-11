@@ -10,6 +10,7 @@ use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1};
 use super::super::deposit::support::USER_2;
 use super::fixture::{PRICE, Seeded, binding, frozen, round_key};
 use crate::support::lock_waiters::lock_wait_observed;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// 外写面：冻结 Send 尝试与寄售尝试行数。
 async fn send_writes(pool: &PgPool, delivery: Uuid) -> (i64, i64) {
@@ -18,26 +19,23 @@ async fn send_writes(pool: &PgPool, delivery: Uuid) -> (i64, i64) {
                 (SELECT count(*) FROM public.consignment_dispatch_attempts WHERE delivery_id = $1)",
     )
     .bind(delivery)
-    .fetch_one(pool)
+    .one(pool, "读取外写面")
     .await
-    .expect("读取外写面")
 }
 
 /// 该合同的订单阶段事件数。
 async fn order_events(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM public.realtime_events WHERE stream_key = $1")
-        .bind(format!("consignment_order:{CONTRACT}"))
-        .fetch_one(pool)
-        .await
-        .expect("订单阶段事件数")
+    scalar(
+        pool,
+        "SELECT count(*) FROM public.realtime_events WHERE stream_key = $1",
+        format!("consignment_order:{CONTRACT}"),
+        "订单阶段事件数",
+    )
+    .await
 }
 
 async fn delivery_status(pool: &PgPool, delivery: Uuid) -> String {
-    sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-        .bind(delivery)
-        .fetch_one(pool)
-        .await
-        .expect("投递状态")
+    scalar(pool, "SELECT status FROM public.deliveries WHERE id = $1", delivery, "投递状态").await
 }
 
 /// 购买、领取并登记尝试，返回尝试键与领取 token。
@@ -135,9 +133,8 @@ async fn postgres_consignment_dispatch_write_start_rolls_back_with_its_order_eve
          WHERE contract.contract_id = $1::uuid",
     )
     .bind(CONTRACT)
-    .fetch_one(pool)
-    .await
-    .expect("position");
+    .one(pool, "position")
+    .await;
     assert_eq!(position, "committed");
 }
 
@@ -159,9 +156,8 @@ async fn postgres_consignment_dispatch_write_start_lock_order_matches_settlement
             "SELECT 1 FROM public.{first_lock} WHERE id = $1::uuid FOR UPDATE"
         )))
         .bind(row)
-        .execute(&mut *settlement)
-        .await
-        .expect("先锁第一行");
+        .run(&mut *settlement, "先锁第一行")
+        .await;
         let service = seeded.service();
         let write_start = tokio::spawn(async move {
             service.mark_write_started(attempt, token, Some(binding())).await
@@ -172,9 +168,8 @@ async fn postgres_consignment_dispatch_write_start_lock_order_matches_settlement
              FOR UPDATE",
         )
         .bind(OBLIGATION_1)
-        .execute(&mut *settlement)
-        .await
-        .expect("再锁履约行（起写尚未持有它）");
+        .run(&mut *settlement, "再锁履约行（起写尚未持有它）")
+        .await;
         settlement.commit().await.expect("结算提交");
 
         let started = write_start.await.expect("起写任务").expect("起写不得死锁");
@@ -203,9 +198,8 @@ async fn postgres_consignment_dispatch_start_attempt_retains_a_renamed_beneficia
     let (status, fence): (String, i64) =
         sqlx::query_as("SELECT status, fencing_version FROM public.deliveries WHERE id = $1")
             .bind(seeded.delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("投递");
+            .one(pool, "投递")
+            .await;
     assert_eq!((status.as_str(), fence), ("claimed", 1));
 }
 

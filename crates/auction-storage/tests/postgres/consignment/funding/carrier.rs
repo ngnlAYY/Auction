@@ -14,6 +14,7 @@ use super::super::ledger136::fixture::{
 };
 use super::fixture::{UID, entries_of, id, ledger_counts, mutation};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const WINDOW_END: &str = "transaction_timestamp() + interval '10 days'";
 pub(super) const CARRIER_DELIVERY: &str = "c6520000-0000-4000-8000-000000000001";
@@ -107,9 +108,8 @@ async fn carrier_allocation(pool: &PgPool) -> (String, i64) {
          WHERE uid = $1 AND purpose = 'carrier'",
     )
     .bind(UID)
-    .fetch_one(pool)
+    .one(pool, "读取载体分配")
     .await
-    .expect("读取载体分配")
 }
 
 async fn record_carrier_sources(pool: &PgPool) -> (i64, i64) {
@@ -118,17 +118,14 @@ async fn record_carrier_sources(pool: &PgPool) -> (i64, i64) {
          FROM public.settlement_funding_sources WHERE uid = $1 AND kind = 'record_carrier'",
     )
     .bind(UID)
-    .fetch_one(pool)
+    .one(pool, "读取载体来源")
     .await
-    .expect("读取载体来源")
 }
 
 #[tokio::test]
 async fn postgres_consignment_funding_record_only_carrier_principal_first_seal_issues_one() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed_record_only_carrier(pool, &Dispatch::GOOD).await;
 
     // 正例：record_only 无个人余额，首封由 record_carrier 向 carrier 发行 1，随即预留。
@@ -159,10 +156,8 @@ async fn postgres_consignment_funding_record_only_carrier_rejects_wrong_source_s
         Dispatch { payload_world: "isekai", cod: CARRIER_COD },
         Dispatch { payload_world: "main", cod: PRICE },
     ] {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("以维护账号连接");
+        let (_database, owner, store) = TestDatabase::owner_runtime().await;
         let pool = owner.postgres_pool();
-        let store = database.store().await.expect("以运行账号连接");
         seed_record_only_carrier(pool, &dispatch).await;
         let before = ledger_counts(pool, UID).await;
         let result = store.test_settle_cash(carrier_cash(1, CashPhase::Reserve)).await;
@@ -179,9 +174,8 @@ async fn carrier_allocation_count(pool: &PgPool) -> i64 {
          WHERE uid = $1 AND purpose = 'carrier'",
     )
     .bind(UID)
-    .fetch_one(pool)
+    .one(pool, "读取载体分配数")
     .await
-    .expect("读取载体分配数")
 }
 
 /// 把载体义务改成 main 世界，造出“世界与收款腿不符”的存量：库内形状约束本就不允许，
@@ -204,9 +198,7 @@ pub(super) async fn force_carrier_obligation_into_main(pool: &PgPool) {
 
 #[tokio::test]
 async fn postgres_consignment_funding_principal_fact_rejects_the_original_leg_of_main() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     seed_purchased(owner.postgres_pool()).await;
     // 反例：main 的原件付款没有载体本金；不写任何结论。
     let result = store
@@ -228,10 +220,8 @@ async fn postgres_consignment_funding_principal_fact_rejects_the_original_leg_of
 
 #[tokio::test]
 async fn postgres_consignment_funding_world_and_cod_leg_must_match_on_every_write_path() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed_record_only_carrier(pool, &Dispatch::GOOD).await;
 
     // 正例：isekai 的载体腿记本金结论；同结论重放为幂等，相反结论冲突。

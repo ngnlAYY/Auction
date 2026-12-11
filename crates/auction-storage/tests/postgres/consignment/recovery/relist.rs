@@ -22,6 +22,7 @@ use super::seed;
 use super::unpaid_recovery::{DISPOSITION as UNPAID_DISPOSITION, seed_unpaid_recovered};
 use crate::support::TestDatabase;
 use crate::support::fixtures::count;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const AUTO_COMMAND: &str = "c7e00000-0000-5000-8000-0000000000a1";
 const DISPOSITION: &str = "c7d10000-0000-4000-8000-000000000001";
@@ -60,8 +61,7 @@ fn auto_relist_sql(event_actor: &str) -> String {
 /// 账本只认 worker 的 auto_relist；重列事件必须与命令同一 actor，并带同事务的 g+1 重列代与指针推进。
 #[tokio::test]
 async fn postgres_consignment_recovery_auto_relist_binds_the_worker_command_to_the_relist_event() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     succeeds(pool, &hold_sql()).await;
@@ -107,9 +107,8 @@ async fn postgres_consignment_recovery_auto_relist_binds_the_worker_command_to_t
          JOIN public.consignment_custody_positions AS position
            ON position.listing_id = listing.id",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取挂单与指针");
+    .one(pool, "读取挂单与指针")
+    .await;
     assert_eq!((state.as_str(), generation), ("available", 2));
 }
 
@@ -129,9 +128,8 @@ async fn seed_disposition(pool: &PgPool, enabled: bool) {
     )
     .bind(DISPOSITION)
     .bind(enabled)
-    .execute(pool)
-    .await
-    .expect("写入处置");
+    .run(pool, "写入处置")
+    .await;
 }
 
 /// 止售中的存量：Sale 合同在代管 position 上，挂单因运营止售下架，另有一次已消费的退回
@@ -160,8 +158,7 @@ fn pending() -> PendingAutoRelist {
 async fn postgres_consignment_recovery_auto_relist_never_overrides_frozen_off_or_an_operations_hold()
  {
     for enabled in [false, true] {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("维护账号");
+        let (database, owner) = TestDatabase::owner().await;
         let pool = owner.postgres_pool();
         seed_held(pool, enabled).await;
         let store = Arc::new(database.store().await.expect("运行账号"));
@@ -173,9 +170,8 @@ async fn postgres_consignment_recovery_auto_relist_never_overrides_frozen_off_or
         assert_eq!(receipt.outcome, AutoRelistOutcome::NotReady);
         let (state, reason): (String, Option<String>) =
             sqlx::query_as("SELECT state, reason_code FROM public.consignment_listings")
-                .fetch_one(pool)
-                .await
-                .expect("读取挂单");
+                .one(pool, "读取挂单")
+                .await;
         assert_eq!(
             (state.as_str(), reason.as_deref()),
             ("held_off_market", Some("operations_hold"))
@@ -202,9 +198,8 @@ async fn postgres_consignment_recovery_auto_relist_never_overrides_frozen_off_or
 
 async fn listing_row(pool: &PgPool) -> (String, Option<String>, i64) {
     sqlx::query_as("SELECT state, reason_code, state_version FROM public.consignment_listings")
-        .fetch_one(pool)
+        .one(pool, "读取挂单")
         .await
-        .expect("读取挂单")
 }
 
 fn unpaid_pending() -> PendingAutoRelist {
@@ -216,9 +211,8 @@ fn unpaid_pending() -> PendingAutoRelist {
 
 async fn position_row(pool: &PgPool) -> (String, Option<i64>) {
     sqlx::query_as("SELECT state, current_generation FROM public.consignment_custody_positions")
-        .fetch_one(pool)
+        .one(pool, "读取 position")
         .await
-        .expect("读取 position")
 }
 
 /// 冻结开关是自动重列的第一道闸（核心规则）：处置里冻结为关时，即使挂单已是 unpaid_recovered 下架、
@@ -226,8 +220,7 @@ async fn position_row(pool: &PgPool) -> (String, Option<i64>) {
 /// 不变，且不进待办。与下一个测试成对：同一存量把开关改为开就得到新代，所以关闭分支确实是被开关拦下的。
 #[tokio::test]
 async fn postgres_consignment_recovery_auto_relist_frozen_off_keeps_an_unpaid_recovered_listing() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_unpaid_recovered(pool, false).await;
     let store = Arc::new(database.store().await.expect("运行账号"));
@@ -262,8 +255,7 @@ async fn postgres_consignment_recovery_auto_relist_frozen_off_keeps_an_unpaid_re
 /// relisted 事件、决定与回执；重放返回原结果。
 #[tokio::test]
 async fn postgres_consignment_recovery_auto_relist_frozen_on_relists_an_unpaid_recovered_listing() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_unpaid_recovered(pool, true).await;
     let store = Arc::new(database.store().await.expect("运行账号"));
@@ -298,29 +290,25 @@ async fn postgres_consignment_recovery_auto_relist_frozen_on_relists_an_unpaid_r
         "SELECT purpose, predecessor FROM public.consignment_disposition_generations
          WHERE generation = 2",
     )
-    .fetch_one(pool)
-    .await
-    .expect("g+1 重列代");
+    .one(pool, "g+1 重列代")
+    .await;
     assert_eq!((purpose.as_str(), predecessor), ("relist", 1));
     let (actor, kind): (String, String) = sqlx::query_as(
         "SELECT actor_kind, event_kind FROM public.consignment_events WHERE state_version = 8",
     )
-    .fetch_one(pool)
-    .await
-    .expect("relisted 事件");
+    .one(pool, "relisted 事件")
+    .await;
     assert_eq!((actor.as_str(), kind.as_str()), ("worker", "relisted"));
     let recall: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_custody_events WHERE event_kind = 'uncommitted'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("回库事件");
+    .one(pool, "回库事件")
+    .await;
     assert_eq!(recall, 1);
     let (outcome, new_generation): (String, Option<i64>) =
         sqlx::query_as("SELECT outcome, new_generation FROM public.consignment_relist_decisions")
-            .fetch_one(pool)
-            .await
-            .expect("决定");
+            .one(pool, "决定")
+            .await;
     assert_eq!((outcome.as_str(), new_generation), ("relisted", Some(2)));
     assert_eq!(
         count(

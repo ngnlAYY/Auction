@@ -29,6 +29,7 @@ use super::super::ledger136::fixture::{
 use super::super::recovery::sale_recovery::refund_call::{
     PAYOUT_ATTEMPT, PAYOUT_DELIVERY, PAYOUT_MID, PAYOUT_ROUND, fund_the_sale,
 };
+use crate::support::query_ext::FetchExt;
 
 /// 已签收验证器版本；与存储端 `test-db` 构建认的版本一致。
 pub const SIGNED_VALIDATOR: &str = "test-signed-off-validator-v1";
@@ -332,9 +333,8 @@ pub async fn take_delivery(pool: &PgPool, receipt: &AcquireReceipt) -> Uuid {
         "SELECT take_delivery_id FROM public.consignment_return_intakes WHERE id = $1",
     )
     .bind(receipt.intake_id)
-    .fetch_one(pool)
+    .one(pool, "读取 Take 投递")
     .await
-    .expect("读取 Take 投递")
 }
 
 pub async fn session_binding(pool: &PgPool) -> [u8; 32] {
@@ -342,9 +342,8 @@ pub async fn session_binding(pool: &PgPool) -> [u8; 32] {
         "SELECT binding_digest FROM public.mail_evidence_sessions WHERE id = $1",
     )
     .bind(Uuid::parse_str(SESSION).expect("会话"))
-    .fetch_one(pool)
-    .await
-    .expect("读取会话绑定");
+    .one(pool, "读取会话绑定")
+    .await;
     <[u8; 32]>::try_from(bytes.as_slice()).expect("32 字节摘要")
 }
 

@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use super::super::deposit::support::{ACCEPTED, check, succeeds};
 use super::command_sql::command;
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const COMMAND: &str = "c7f00000-0000-4000-8000-000000000001";
 const OTHER: &str = "c7f00000-0000-4000-8000-000000000002";
@@ -56,8 +57,7 @@ fn claim(id: &str) -> String {
 
 #[tokio::test]
 async fn postgres_consignment_recovery_ledger_accepts_right_actors_and_fails_closed_on_shape() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
 
     // 反例（各只违反一项）：actor_ref 不是 64 位小写十六进制；浏览器命令 ID 不是 v4；
@@ -79,9 +79,8 @@ async fn postgres_consignment_recovery_ledger_accepts_right_actors_and_fails_clo
     let wrong_kind = claim(COMMAND).replace("'right', '", "'listing', '");
     check(pool, &wrong_kind, "consignment_command_target").await;
     let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM public.consignment_commands")
-        .fetch_one(pool)
-        .await
-        .expect("读取命令数");
+        .one(pool, "读取命令数")
+        .await;
     assert_eq!(rows, 0, "全部反例回滚，账本无残留");
 
     // 正例：浏览器的找回与权利人的续办按各自的 actor、目标与回执形状入账。
@@ -97,9 +96,8 @@ async fn valid(pool: &PgPool, body: &Value, operation: &str, status: i32) -> boo
             .bind(command_id)
             .bind(operation)
             .bind(status)
-            .fetch_one(pool)
-            .await
-            .expect("调用回执校验函数");
+            .one(pool, "调用回执校验函数")
+            .await;
     result == Some(true)
 }
 
@@ -114,8 +112,7 @@ fn receipt(operation: &str, disposition: &str, extra: Value) -> Value {
 
 #[tokio::test]
 async fn postgres_consignment_recovery_receipt_shapes_for_new_operations() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     let id = |n: u8| format!("c7f30000-0000-4000-8000-0000000000{n:02}");
     let listing = json!({"listing_id": id(1), "listing_version": 6});

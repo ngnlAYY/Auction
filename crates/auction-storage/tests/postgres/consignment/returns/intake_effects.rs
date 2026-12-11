@@ -23,6 +23,7 @@ use super::super::ledger136::fixture::refund_dispatch_sql;
 use super::super::refusal::fixture::{seed_intakes, submit};
 use super::fixture::{Rts, original_facts, seed_original_rts, service};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 /// (intake 数, 返回事实数, 处罚数, open_sanction 回执数, open_sanction 审计数, 订单阶段事件数)。
 async fn footprint(pool: &PgPool) -> (i64, i64, i64, i64, i64, i64) {
@@ -57,8 +58,7 @@ async fn footprint(pool: &PgPool) -> (i64, i64, i64, i64, i64, i64) {
 /// `open_sanction` 回执与审计、订单阶段事件同事务提交。事件写入失败时整封回滚、零残留；重放不重复追加。
 #[tokio::test]
 async fn postgres_consignment_returns_acquire_commits_fact_sanction_and_event_together() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     seed_original_rts(pool, Rts { n: 1 }).await;
@@ -101,9 +101,8 @@ async fn postgres_consignment_returns_acquire_commits_fact_sanction_and_event_to
          FROM public.consignment_sanctions AS sanction
          JOIN public.consignment_commands AS command ON command.operation = 'open_sanction'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("处罚与回执");
+    .one(pool, "处罚与回执")
+    .await;
     assert_eq!(state, "pending");
     assert_eq!(receipt_sanction, sanction_id.to_string());
 
@@ -130,9 +129,7 @@ fn repository(store: &DatabaseStore) -> DepositRepository {
 /// 返回事实与订单阶段事件同提交；同命令重放返回原回执、零新增行。
 #[tokio::test]
 async fn postgres_consignment_returns_decide_envelope_hands_a_trusted_rts_to_the_acquire_writer() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
-    let store = database.store().await.expect("运行账号");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     let rts = Rts { n: 1 };
     seed_original_rts(pool, rts).await;
@@ -169,9 +166,8 @@ async fn postgres_consignment_returns_decide_envelope_hands_a_trusted_rts_to_the
     assert_eq!(receipt.disposition, ReceiptDisposition::ReturnAcquired);
     let intake = receipt.return_intake.expect("接管引用");
     let stored: Uuid = sqlx::query_scalar("SELECT id FROM public.consignment_return_intakes")
-        .fetch_one(pool)
-        .await
-        .expect("intake");
+        .one(pool, "intake")
+        .await;
     assert_eq!(intake.return_intake_id, stored);
     let after = footprint(pool).await;
     assert_eq!((after.0, after.1, after.5), (before.0 + 1, before.1 + 1, before.5 + 1));

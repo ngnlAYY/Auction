@@ -21,6 +21,7 @@ use super::super::deposit::support::{POSITION, USER_1, USER_2, succeeds};
 use super::sale_recovery::unknown_refund_sql;
 use super::{CASE, FACT, PROOF, command_ids, fact_sql, proof_sql, seed};
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 fn uuid(text: &str) -> Uuid {
     Uuid::parse_str(text).expect("夹具 UUID")
@@ -49,9 +50,8 @@ async fn scalar(pool: &PgPool, sql: &'static str) -> i64 {
 
 async fn count(pool: &PgPool, table: &str) -> i64 {
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM public.{table}")))
-        .fetch_one(pool)
+        .one(pool, "读取行数")
         .await
-        .expect("读取行数")
 }
 
 /// 损失五表之外全部基表的“行数 + 全表内容摘要”快照，另含补偿池余额与版本；
@@ -62,9 +62,8 @@ async fn non_loss_snapshot(pool: &PgPool) -> (Vec<(String, i64, String)>, Vec<(S
          WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
            AND table_name !~ '^consignment_loss_' ORDER BY table_name",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取基表");
+    .all(pool, "读取基表")
+    .await;
     let mut snapshot = Vec::new();
     for table in tables {
         let rows = count(pool, &table).await;
@@ -72,17 +71,15 @@ async fn non_loss_snapshot(pool: &PgPool) -> (Vec<(String, i64, String)>, Vec<(S
             "SELECT coalesce(md5(string_agg(t::text, '|' ORDER BY t::text)), '') \
              FROM public.{table} AS t"
         )))
-        .fetch_one(pool)
-        .await
-        .expect("读取内容摘要");
+        .one(pool, "读取内容摘要")
+        .await;
         snapshot.push((table, rows, content));
     }
     let pools = sqlx::query_as(
         "SELECT singleton::text, balance, state_version FROM public.compensation_pool",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取补偿池余额");
+    .all(pool, "读取补偿池余额")
+    .await;
     (snapshot, pools)
 }
 
@@ -113,9 +110,7 @@ async fn open_case(runtime: &DatabaseStore, pool: &PgPool, commands: &[String]) 
 
 #[tokio::test]
 async fn postgres_consignment_loss_proof_rejects_insufficient_evidence_and_appends_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let commands = command_ids(pool, 2).await;
@@ -204,9 +199,7 @@ async fn postgres_consignment_loss_proof_rejects_insufficient_evidence_and_appen
 
 #[tokio::test]
 async fn postgres_consignment_loss_proof_takes_world_and_season_from_the_position() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_isekai_custody(pool, "transaction_timestamp() + interval '10 days'").await;
     let commands = command_ids(pool, 1).await;
@@ -217,9 +210,8 @@ async fn postgres_consignment_loss_proof_takes_world_and_season_from_the_positio
         .expect("追加证据");
     let (world, season): (String, Option<String>) =
         sqlx::query_as("SELECT world_id, season_id FROM public.consignment_loss_proofs")
-            .fetch_one(pool)
-            .await
-            .expect("读取证据");
+            .one(pool, "读取证据")
+            .await;
     assert_eq!((world.as_str(), season.as_deref()), ("isekai", Some("fake-season")));
 }
 
@@ -227,9 +219,7 @@ async fn postgres_consignment_loss_proof_takes_world_and_season_from_the_positio
 /// 证据失败关闭为 `evidence_unproven`、不写行；请求里没有任何摘要字段，摘要只能来自存储推导。
 #[tokio::test]
 async fn postgres_consignment_loss_proof_cannot_exclude_an_unknown_dispatch() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let commands = command_ids(pool, 2).await;
@@ -249,9 +239,7 @@ async fn postgres_consignment_loss_proof_cannot_exclude_an_unknown_dispatch() {
 
 #[tokio::test]
 async fn postgres_consignment_loss_case_and_seller_receipt_are_created_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let commands = command_ids(pool, 3).await;
@@ -293,9 +281,7 @@ async fn postgres_consignment_loss_case_and_seller_receipt_are_created_once() {
 
 #[tokio::test]
 async fn postgres_consignment_loss_outcome_is_append_only_idempotent_and_moves_no_money() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let commands = command_ids(pool, 5).await;
@@ -328,14 +314,12 @@ async fn postgres_consignment_loss_outcome_is_append_only_idempotent_and_moves_n
     assert_eq!(non_loss_snapshot(pool).await, before);
     // 对照：快照确实能检出余额变化（维护账号可写，运行账号不可写，故在此直接制造差异）。
     sqlx::query("UPDATE public.compensation_pool SET balance = balance + 1")
-        .execute(pool)
-        .await
-        .expect("制造余额差异");
+        .run(pool, "制造余额差异")
+        .await;
     assert_ne!(non_loss_snapshot(pool).await, before, "快照必须能检出余额变化");
     sqlx::query("UPDATE public.compensation_pool SET balance = balance - 1")
-        .execute(pool)
-        .await
-        .expect("恢复余额");
+        .run(pool, "恢复余额")
+        .await;
     assert_eq!(non_loss_snapshot(pool).await, before);
 
     // 正例：同命令同请求重放返回原回执，不新增行。
@@ -451,9 +435,7 @@ async fn postgres_consignment_loss_outcome_is_append_only_idempotent_and_moves_n
 
 #[tokio::test]
 async fn postgres_consignment_loss_outcome_same_version_concurrent_appends_commit_exactly_one() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let commands = command_ids(pool, 4).await;
@@ -497,8 +479,7 @@ async fn postgres_consignment_loss_outcome_same_version_concurrent_appends_commi
 /// 伪造不存在或他人的 `proof_id` 仍被 `c7_check_command_loss_fact` 拒绝。
 #[tokio::test]
 async fn postgres_consignment_record_loss_proof_cross_command_replay_and_forged_proof_rejected() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let settings = DepositSettings::new(

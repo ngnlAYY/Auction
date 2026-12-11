@@ -22,6 +22,7 @@ use uuid::Uuid;
 use super::super::contracts::fixture::{CONTRACT, Graph, seed_main_custody};
 use super::super::deposit::support::{DECIDE, USER_2, succeeds};
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 pub(super) const IDENTITY: &str = "FakeSellerTwo";
 /// 测试时钟起点：2026-01-03T01:00:00Z。
@@ -144,8 +145,7 @@ pub(super) struct Rig {
 
 impl Rig {
     pub(super) async fn new() -> Self {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let maintenance = database.maintenance_store().await.expect("以维护账号连接");
+        let (database, maintenance) = TestDatabase::owner().await;
         let pool = maintenance.postgres_pool().clone();
         seed_main_custody(&pool).await;
         succeeds(&pool, &Graph::sale_main().sql(DECIDE)).await;
@@ -185,9 +185,8 @@ impl Rig {
         let command: Uuid = sqlx::query_scalar(
             "SELECT command_id FROM public.consignment_commands ORDER BY created_at, command_id LIMIT 1",
         )
-        .fetch_one(&self.pool)
-        .await
-        .expect("夹具应提供一条命令");
+        .one(&self.pool, "夹具应提供一条命令")
+        .await;
         let beneficiary = Uuid::parse_str(USER_2).expect("用户");
         let contract = Uuid::parse_str(CONTRACT).expect("合同");
         sqlx::query(
@@ -203,9 +202,8 @@ impl Rig {
         .bind(kind)
         .bind(contract)
         .bind(command)
-        .execute(&self.pool)
-        .await
-        .expect("登记权利");
+        .run(&self.pool, "登记权利")
+        .await;
         let allowed: Vec<String> = allowed.iter().map(|action| (*action).to_owned()).collect();
         sqlx::query(
             "INSERT INTO public.consignment_right_states (right_id, version, state, allowed_actions, occurred_at)
@@ -213,9 +211,8 @@ impl Rig {
         )
         .bind(right_id)
         .bind(&allowed)
-        .execute(&self.pool)
-        .await
-        .expect("登记权利状态");
+        .run(&self.pool, "登记权利状态")
+        .await;
         SeededRight { right_id, locator }
     }
 
@@ -240,9 +237,8 @@ impl Rig {
              WHERE o.challenge_id = $1",
         )
         .bind(challenge_id)
-        .fetch_one(&self.pool)
-        .await
-        .expect("该挑战应有 outbox 行");
+        .one(&self.pool, "该挑战应有 outbox 行")
+        .await;
         let split = payload.len() - 64;
         let sealed = SealedChallengeSecret::new(
             payload[..split].to_vec(),

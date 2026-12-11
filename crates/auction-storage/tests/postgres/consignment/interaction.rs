@@ -34,6 +34,7 @@ use uuid::Uuid;
 use super::deposit::support::{USER_1, USER_2};
 use super::purchase::fixture::{Fixture, USER_3};
 use crate::support::doubles::FakeContent;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 fn seller() -> UserId {
     UserId::from_uuid(Uuid::parse_str(USER_1).expect("卖家 UUID"))
@@ -91,9 +92,8 @@ async fn seed_displayed_direct_listing(
     let key_id: Uuid = match sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM public.consignment_replay_keys WHERE write_current LIMIT 1",
     )
-    .fetch_optional(&mut *tx)
+    .opt(&mut *tx, "查询逻辑钥")
     .await
-    .expect("查询逻辑钥")
     {
         Some(existing) => existing,
         None => {
@@ -106,9 +106,8 @@ async fn seed_displayed_direct_listing(
                          clock_timestamp(), clock_timestamp())",
             )
             .bind(new_key)
-            .execute(&mut *tx)
-            .await
-            .expect("种子逻辑钥");
+            .run(&mut *tx, "种子逻辑钥")
+            .await;
             new_key
         }
     };
@@ -141,9 +140,8 @@ async fn seed_displayed_direct_listing(
     .bind(expires_at)
     .bind(seller_note)
     .bind(allow_offers)
-    .execute(&mut *tx)
-    .await
-    .expect("插入 direct 挂单");
+    .run(&mut *tx, "插入 direct 挂单")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_commands
             (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
@@ -162,9 +160,8 @@ async fn seed_displayed_direct_listing(
     .bind(listing_id)
     .bind(price)
     .bind(reg_at)
-    .execute(&mut *tx)
-    .await
-    .expect("插入 register 回执");
+    .run(&mut *tx, "插入 register 回执")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_events
             (listing_id, state_version, command_id, actor_kind, event_kind, from_state, to_state,
@@ -176,9 +173,8 @@ async fn seed_displayed_direct_listing(
     .bind(actor_kind)
     .bind(price)
     .bind(reg_at)
-    .execute(&mut *tx)
-    .await
-    .expect("插入 registered 事件");
+    .run(&mut *tx, "插入 registered 事件")
+    .await;
     tx.commit().await.expect("提交 direct 登记事务");
 
     let mut tx = pool.begin().await.expect("开始发布事务");
@@ -196,9 +192,8 @@ async fn seed_displayed_direct_listing(
     .bind(pub_at)
     .bind(eid)
     .bind(&actor_ref)
-    .execute(&mut *tx)
-    .await
-    .expect("插入快照");
+    .run(&mut *tx, "插入快照")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_commands
             (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
@@ -216,9 +211,8 @@ async fn seed_displayed_direct_listing(
     .bind(price)
     .bind(&expires_rfc3339)
     .bind(pub_at)
-    .execute(&mut *tx)
-    .await
-    .expect("插入 publish 回执");
+    .run(&mut *tx, "插入 publish 回执")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_events
             (listing_id, state_version, command_id, actor_kind, event_kind, from_state, to_state,
@@ -229,9 +223,8 @@ async fn seed_displayed_direct_listing(
     .bind(pub_cmd)
     .bind(price)
     .bind(pub_at)
-    .execute(&mut *tx)
-    .await
-    .expect("插入 published 事件");
+    .run(&mut *tx, "插入 published 事件")
+    .await;
     sqlx::query(
         "UPDATE public.consignment_listings
          SET state = 'displayed', state_version = 2, current_snapshot_id = $2,
@@ -242,9 +235,8 @@ async fn seed_displayed_direct_listing(
     .bind(snapshot_id)
     .bind(pub_at)
     .bind(expires_at)
-    .execute(&mut *tx)
-    .await
-    .expect("更新挂单为 displayed");
+    .run(&mut *tx, "更新挂单为 displayed")
+    .await;
     tx.commit().await.expect("提交 direct 种子");
 }
 

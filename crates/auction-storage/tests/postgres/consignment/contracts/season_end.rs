@@ -9,6 +9,7 @@ use super::super::deposit::support::{
 };
 use super::fixture::{WINDOW, seed_isekai_awaiting, seed_isekai_custody};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const FUTURE: &str = "transaction_timestamp() + interval '10 days'";
 const PAST: &str = "transaction_timestamp() - interval '1 day'";
@@ -56,15 +57,13 @@ async fn state_and_holder(pool: &PgPool) -> (String, Option<String>) {
          FROM public.consignment_custody_positions AS position WHERE position.id = $1::uuid",
     )
     .bind(POSITION)
-    .fetch_one(pool)
+    .one(pool, "读取 position 与占用")
     .await
-    .expect("读取 position 与占用")
 }
 
 #[tokio::test]
 async fn postgres_consignment_season_end_requires_the_season_boundary() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_isekai_custody(pool, FUTURE).await;
 
@@ -117,8 +116,7 @@ async fn postgres_consignment_season_end_requires_the_season_boundary() {
 
 #[tokio::test]
 async fn postgres_consignment_season_end_accepts_reconcile_after_the_boundary() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_isekai_custody(pool, FUTURE).await;
     succeeds(
@@ -139,8 +137,7 @@ async fn postgres_consignment_season_end_accepts_reconcile_after_the_boundary() 
 
 #[tokio::test]
 async fn postgres_consignment_claim_release_without_proof_is_only_for_season_end() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_isekai_custody(pool, FUTURE).await;
 
@@ -170,8 +167,7 @@ async fn postgres_consignment_claim_release_without_proof_is_only_for_season_end
 
 #[tokio::test]
 async fn postgres_consignment_season_end_rejects_main_world_and_untaken_positions() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_accepted(pool).await;
 
@@ -248,8 +244,7 @@ fn write_start() -> String {
 
 #[tokio::test]
 async fn postgres_consignment_season_end_closes_untaken_work_only_when_unstarted_and_closed() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_isekai_awaiting(pool, PAST).await;
 

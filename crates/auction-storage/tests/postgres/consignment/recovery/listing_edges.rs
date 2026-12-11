@@ -16,11 +16,11 @@ use super::command_sql::{
     withdraw_command, withdraw_listing_at, withdraw_sql, withdraw_sql_at,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 #[tokio::test]
 async fn postgres_consignment_recovery_relist_edge_needs_same_transaction_command_and_event() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     succeeds(pool, &hold_sql()).await;
@@ -102,8 +102,7 @@ fn delivered_listing() -> String {
 
 #[tokio::test]
 async fn postgres_consignment_recovery_withdrawn_delivered_needs_the_withdrawn_edge() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     succeeds(pool, &available_sql()).await;
@@ -122,16 +121,14 @@ async fn postgres_consignment_recovery_withdrawn_delivered_needs_the_withdrawn_e
     // 正例：交接边、命令、事件与挂单版本同事务。
     succeeds(pool, &(withdrawn_edge() + &delivered_listing())).await;
     let state: String = sqlx::query_scalar("SELECT reason_code FROM public.consignment_listings")
-        .fetch_one(pool)
-        .await
-        .expect("读取关闭原因");
+        .one(pool, "读取关闭原因")
+        .await;
     assert_eq!(state, "withdrawn_delivered");
 }
 
 #[tokio::test]
 async fn postgres_consignment_recovery_sold_close_still_needs_handoff() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_purchased(pool).await;
     // 反例：已成交待履约的挂单没有确领（position 同事务 handed_over）就直接关闭为 sold。
@@ -146,8 +143,7 @@ async fn postgres_consignment_recovery_sold_close_still_needs_handoff() {
 
 #[tokio::test]
 async fn postgres_consignment_recovery_withdrawal_accepted_event_binds_the_withdraw_command() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     succeeds(pool, &available_sql()).await;
@@ -189,8 +185,7 @@ async fn postgres_consignment_recovery_withdrawal_accepted_event_binds_the_withd
 
 #[tokio::test]
 async fn postgres_consignment_recovery_withdrawal_accepted_edge_from_deposit_accepted() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     // 挂单停在 deposit_accepted（版本 4），position 在库：已在库而尚未上架即直接撤回。
     seed_main_custody(pool).await;
@@ -206,16 +201,14 @@ async fn postgres_consignment_recovery_withdrawal_accepted_edge_from_deposit_acc
     // 正例：deposit_accepted -> withdrawal_pending。
     succeeds(pool, &withdraw_sql_at("deposit_accepted", 5, "public_user")).await;
     let state: String = sqlx::query_scalar("SELECT state FROM public.consignment_listings")
-        .fetch_one(pool)
-        .await
-        .expect("读取挂单状态");
+        .one(pool, "读取挂单状态")
+        .await;
     assert_eq!(state, "withdrawal_pending");
 }
 
 #[tokio::test]
 async fn postgres_consignment_recovery_relist_edge_rejects_a_relist_from_an_earlier_transaction() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     succeeds(pool, &hold_sql()).await;

@@ -16,6 +16,7 @@ use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1, OBLIGATION_2};
 use super::super::deposit::support::{USER_1, USER_2};
 use super::fixture::{Rig, SeededRight, browser, challenge_command, verify_command};
 use crate::support::lock_waiters::lock_wait_observed;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const BUYER_NAME: &str = "FakeSellerTwo";
 const SELLER_NAME: &str = "FakeSellerOne";
@@ -43,9 +44,8 @@ async fn register_derived(rig: &Rig) {
         .bind(uuid(user))
         .bind(identity)
         .bind(kind)
-        .execute(&rig.pool)
-        .await
-        .expect("登记权利");
+        .run(&rig.pool, "登记权利")
+        .await;
     }
     sqlx::query(
         "INSERT INTO public.consignment_right_states (right_id, version, state, allowed_actions, occurred_at)
@@ -53,9 +53,8 @@ async fn register_derived(rig: &Rig) {
          WHERE contract_id = $1",
     )
     .bind(uuid(CONTRACT))
-    .execute(&rig.pool)
-    .await
-    .expect("登记权利状态");
+    .run(&rig.pool, "登记权利状态")
+    .await;
 }
 
 /// 生产授权点的形状：在锁定履约行的事务里核对，核对结果只在该锁保护的事务内有效。
@@ -72,9 +71,8 @@ async fn lock_fulfillment(tx: &mut sqlx::PgConnection, obligation_id: Uuid) {
         "SELECT 1 FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1 FOR UPDATE",
     )
     .bind(obligation_id)
-    .fetch_one(tx)
-    .await
-    .expect("锁履约行");
+    .one(tx, "锁履约行")
+    .await;
 }
 
 fn request(obligation: &str, user: Option<&str>, recipient: &str) -> EntitlementRequest {
@@ -109,9 +107,8 @@ async fn postgres_consignment_entitlement_authorizes_the_frozen_beneficiary_even
     // 买方被拉黑后仍授权——黑名单只阻断新购，不剥夺既有订单的权利。
     sqlx::query("UPDATE public.users SET status = 'blacklisted' WHERE id = $1")
         .bind(uuid(USER_2))
-        .execute(&rig.pool)
-        .await
-        .expect("拉黑买方");
+        .run(&rig.pool, "拉黑买方")
+        .await;
     assert_eq!(authorize(&rig, &buyer).await, EntitlementDecision::Authorized);
     assert_eq!(
         authorize(&rig, &request(OBLIGATION_2, None, SELLER_NAME)).await,
@@ -139,9 +136,8 @@ async fn postgres_consignment_entitlement_retains_the_right_and_sends_nothing_wh
     // 买方改名：冻结名可能已属于别人，站内改名不证明游戏内同一角色。
     sqlx::query("UPDATE public.users SET username = 'FakeRenamedBuyer' WHERE id = $1")
         .bind(uuid(USER_2))
-        .execute(&rig.pool)
-        .await
-        .expect("改名");
+        .run(&rig.pool, "改名")
+        .await;
     assert_eq!(
         authorize(&rig, &request(OBLIGATION_1, Some(USER_2), BUYER_NAME)).await,
         EntitlementDecision::Retain(RetainReason::IdentityContinuityUnproven)
@@ -160,9 +156,8 @@ async fn postgres_consignment_entitlement_retains_the_right_and_sends_nothing_wh
     sqlx::query("UPDATE public.users SET username = $2 WHERE id = $1")
         .bind(uuid(USER_2))
         .bind(BUYER_NAME)
-        .execute(&rig.pool)
-        .await
-        .expect("改回");
+        .run(&rig.pool, "改回")
+        .await;
     assert_eq!(
         authorize(&rig, &request(OBLIGATION_1, Some(USER_2), BUYER_NAME)).await,
         EntitlementDecision::Authorized
@@ -172,9 +167,8 @@ async fn postgres_consignment_entitlement_retains_the_right_and_sends_nothing_wh
          SELECT right_id, 2, 'revoked', ARRAY[]::text[], now() FROM public.consignment_rights
          WHERE kind = 'continue_order'",
     )
-    .execute(&rig.pool)
-    .await
-    .expect("撤销权利");
+    .run(&rig.pool, "撤销权利")
+    .await;
     assert_eq!(
         authorize(&rig, &request(OBLIGATION_1, Some(USER_2), BUYER_NAME)).await,
         EntitlementDecision::Retain(RetainReason::RightNotActive)
@@ -295,9 +289,8 @@ async fn postgres_consignment_rights_refresh_grants_only_executable_actions_and_
                  WHERE r.kind = $1 ORDER BY s.version DESC LIMIT 1",
             )
             .bind(kind)
-            .fetch_one(&pool)
+            .one(&pool, "读取动作")
             .await
-            .expect("读取动作")
         }
     };
     assert_eq!(actions("continue_order").await, vec!["continue_order".to_owned()]);
@@ -313,9 +306,8 @@ async fn postgres_consignment_rights_refresh_grants_only_executable_actions_and_
     )
     .bind(uuid(OBLIGATION_1))
     .bind(uuid(OBLIGATION_2))
-    .execute(&rig.pool)
-    .await
-    .expect("满足履约");
+    .run(&rig.pool, "满足履约")
+    .await;
     assert_eq!(rig.store.refresh_contract_rights(uuid(CONTRACT)).await.expect("刷新"), 2);
     assert!(actions("continue_order").await.is_empty());
     assert_eq!(
@@ -354,9 +346,8 @@ async fn postgres_consignment_entitlement_waits_for_an_uncommitted_rename_and_ne
     let mut renamer = rig.pool.begin().await.expect("开启改名事务");
     sqlx::query("UPDATE public.users SET username = 'FakeRenamedBuyer' WHERE id = $1")
         .bind(uuid(USER_2))
-        .execute(&mut *renamer)
-        .await
-        .expect("改名未提交");
+        .run(&mut *renamer, "改名未提交")
+        .await;
     let pool = rig.pool.clone();
     let judge = tokio::spawn(async move {
         let mut tx = pool.begin().await.expect("开启事务");

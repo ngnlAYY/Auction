@@ -6,15 +6,15 @@ use sqlx::PgPool;
 use super::super::contracts::upgrade::{LOT, legacy_rows, seed_legacy_settlement};
 use super::super::deposit::support::{fails, succeeds};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 async fn allocation_row(pool: &PgPool) -> String {
     sqlx::query_scalar(
         "SELECT (to_jsonb(row) - 'consignment_contract_id')::text
          FROM public.settlement_funding_allocations AS row WHERE lot_id IS NOT NULL",
     )
-    .fetch_one(pool)
+    .one(pool, "读取旧分配行")
     .await
-    .expect("读取旧分配行")
 }
 
 #[tokio::test]
@@ -47,9 +47,8 @@ async fn postgres_consignment_ledger136_upgrade_from_135_keeps_legacy_rows_and_a
                 (SELECT max(version) FROM public._sqlx_migrations)
          FROM public.settlement_funding_allocations WHERE lot_id IS NOT NULL",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取升级后的分配行");
+    .one(pool, "读取升级后的分配行")
+    .await;
     assert_eq!((contract_is_null, version), (true, 136));
 
     // 反例：拍卖分配的旧键 (uid, purpose, lot) 在新键下仍唯一。

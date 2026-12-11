@@ -13,6 +13,7 @@ use super::super::super::ledger136::fixture::{
     purchase_command, purchase_listing, purchase_position, sale_graph,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const RECEIPT_KEY: &str = "c7f30000-0000-4000-8000-000000000001";
 const PAYMENT_SOURCE: &str = "c7f30000-0000-4000-8000-000000000002";
@@ -76,8 +77,7 @@ pub(in crate::consignment::recovery) async fn fund_open_sale(owner: &PgPool) {
 /// 已购、原件腿已首派、且已收款（funded）的成交；返回库与门面。
 pub(in crate::consignment) async fn funded_sale()
 -> (TestDatabase, PgPool, auction_storage::DatabaseStore) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool().clone();
     let store = database.store().await.expect("以运行账号连接");
     seed_main_custody(&pool).await;
@@ -113,15 +113,13 @@ pub(in crate::consignment) async fn allocation(pool: &PgPool, purpose: &str) -> 
     .bind(UID)
     .bind(purpose)
     .bind(id(CONTRACT))
-    .fetch_optional(pool)
+    .opt(pool, "读取分配")
     .await
-    .expect("读取分配")
     .unwrap_or(0)
 }
 
 pub(in crate::consignment) async fn closures(pool: &PgPool) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM public.consignment_sale_closures")
-        .fetch_one(pool)
+        .one(pool, "封闭事实")
         .await
-        .expect("封闭事实")
 }

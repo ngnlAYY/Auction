@@ -190,9 +190,7 @@ impl Fixture {
     }
 
     async fn build(sanction_stock: bool) -> Self {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("以维护账号连接");
-        let runtime = database.store().await.expect("以运行账号连接");
+        let (database, owner, runtime) = TestDatabase::owner_runtime().await;
         let pool = owner.postgres_pool();
         if sanction_stock {
             seed_pending_sanction(pool, &runtime).await;

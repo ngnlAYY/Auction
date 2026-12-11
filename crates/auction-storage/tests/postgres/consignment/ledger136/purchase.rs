@@ -12,6 +12,7 @@ use super::fixture::{
     purchase_position, purchase_sql, seed_purchased,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 async fn states(pool: &PgPool) -> (String, String, Option<String>) {
     sqlx::query_as(
@@ -23,22 +24,19 @@ async fn states(pool: &PgPool) -> (String, String, Option<String>) {
          WHERE listing.id = $1::uuid",
     )
     .bind(LISTING)
-    .fetch_one(pool)
+    .one(pool, "读取挂单、position 与占用")
     .await
-    .expect("读取挂单、position 与占用")
 }
 
 async fn contract_count(pool: &PgPool) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM public.consignment_contracts")
-        .fetch_one(pool)
+        .one(pool, "读取合同数")
         .await
-        .expect("读取合同数")
 }
 
 #[tokio::test]
 async fn postgres_consignment_ledger136_purchase_binds_contract_position_and_listing() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     succeeds(pool, &available_sql()).await;
@@ -95,8 +93,7 @@ async fn postgres_consignment_ledger136_purchase_binds_contract_position_and_lis
 
 #[tokio::test]
 async fn postgres_consignment_ledger136_position_transit_needs_an_asset_leg_attempt() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_purchased(pool).await;
     let transit = format!(
@@ -117,9 +114,8 @@ async fn postgres_consignment_ledger136_position_transit_needs_an_asset_leg_atte
         "SELECT state FROM public.consignment_custody_positions WHERE id = $1::uuid",
     )
     .bind(POSITION)
-    .fetch_one(pool)
-    .await
-    .expect("读取 position");
+    .one(pool, "读取 position")
+    .await;
     assert_eq!(state, "in_transit");
 }
 
@@ -223,8 +219,7 @@ fn listing_sold() -> String {
 
 #[tokio::test]
 async fn postgres_consignment_ledger136_handoff_proof_releases_the_claim_and_mail_proof_cannot() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_purchased(pool).await;
     succeeds(pool, &original_dispatch_sql()).await;
@@ -326,8 +321,7 @@ fn ledger_probe(actor: &str, status: u16, code: &str, disposition: &str, extra: 
 
 #[tokio::test]
 async fn postgres_consignment_ledger136_command_ledger_closes_purchase_codes_and_actors() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
 

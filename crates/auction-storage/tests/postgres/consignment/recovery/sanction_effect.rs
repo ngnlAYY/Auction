@@ -47,10 +47,8 @@ fn work_result(work: Uuid, sanction: Uuid) -> String {
 
 #[tokio::test]
 async fn postgres_consignment_recovery_sanction_effect_follows_projections_and_account_command() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     let stock = seed_pending_sanction(pool, &store).await;
     let (sanction, work) = (stock.sanction_id, stock.account_work_id);
     succeeds(

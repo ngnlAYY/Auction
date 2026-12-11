@@ -22,19 +22,21 @@ use super::super::returns::fixture::{
 };
 use super::fixture::{CONTENT, FakeContent, binding, prepare_send_credential, uuid, work_store};
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, scalar};
 
 async fn deliveries_of(pool: &PgPool, obligation: Uuid) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM public.deliveries WHERE origin_id = $1::text")
-        .bind(obligation)
-        .fetch_one(pool)
-        .await
-        .expect("投递数")
+    scalar(
+        pool,
+        "SELECT count(*) FROM public.deliveries WHERE origin_id = $1::text",
+        obligation,
+        "投递数",
+    )
+    .await
 }
 
 #[tokio::test]
 async fn postgres_consignment_redispatch_prepares_the_new_round_delivery_once_for_the_buyer() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     let runtime = Arc::new(database.store().await.expect("以运行账号连接"));
     let source = work_store(&runtime, CONTENT);
@@ -123,9 +125,8 @@ async fn postgres_consignment_redispatch_prepares_the_new_round_delivery_once_fo
     )
     .bind(delivery_id)
     .bind(uuid(CONTRACT))
-    .fetch_one(pool)
-    .await
-    .expect("新轮投递");
+    .one(pool, "新轮投递")
+    .await;
     let digest: String =
         frozen.identity_digest().iter().map(|byte| format!("{byte:02x}")).collect();
     assert_eq!(
@@ -146,9 +147,8 @@ async fn postgres_consignment_redispatch_prepares_the_new_round_delivery_once_fo
         "SELECT payload ->> 'identity_digest' FROM public.deliveries WHERE id = $1",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
-    .await
-    .expect("载荷摘要");
+    .one(pool, "载荷摘要")
+    .await;
     assert_eq!(digest_after, digest);
 
     // 待办给出已备好的投递与原样冻结身份，交给授权即建第 2 轮；之后不再列出。
@@ -171,9 +171,8 @@ async fn postgres_consignment_redispatch_prepares_the_new_round_delivery_once_fo
          WHERE obligation_id = $1",
     )
     .bind(obligation)
-    .fetch_one(pool)
-    .await
-    .expect("履约行");
+    .one(pool, "履约行")
+    .await;
     assert_eq!(reset, ("pending".to_owned(), None), "建轮同事务放回可领取");
 
     // 补寄轮经派发领取、衔接改指新轮投递，起写恰一次。
@@ -205,8 +204,7 @@ async fn postgres_consignment_redispatch_prepares_the_new_round_delivery_once_fo
         "SELECT count(*) FROM public.delivery_send_attempts WHERE delivery_id = $1",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
-    .await
-    .expect("起写数");
+    .one(pool, "起写数")
+    .await;
     assert_eq!(send_attempts, 1);
 }

@@ -17,6 +17,7 @@ use super::super::returns::fixture::{
 };
 use super::{ADMIN, command, count, ledger_of, rejection, resolve_input, service};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 fn contract() -> Uuid {
     Uuid::parse_str(CONTRACT).expect("合同")
@@ -27,8 +28,7 @@ fn contract() -> Uuid {
 #[tokio::test]
 async fn postgres_consignment_order_redispatch_only_queues_a_new_round_after_the_previous_one_is_closed()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     let returns = Arc::new(database.store().await.expect("以运行账号连接"));
     let rts = Rts { n: 1 };
@@ -109,8 +109,7 @@ async fn postgres_consignment_order_redispatch_only_queues_a_new_round_after_the
 /// 处置为零，轮数不变。去掉“只能紧接被封闭的那一轮”的判断，补寄会指向一个已存在的轮。
 #[tokio::test]
 async fn postgres_consignment_order_redispatch_refuses_when_a_newer_round_already_exists() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     let returns = Arc::new(database.store().await.expect("以运行账号连接"));
     let rts = Rts { n: 1 };
@@ -121,9 +120,8 @@ async fn postgres_consignment_order_redispatch_refuses_when_a_newer_round_alread
         .expect("消费封闭上一轮");
     let consumption: Uuid =
         sqlx::query_scalar("SELECT id FROM public.consignment_return_consumptions")
-            .fetch_one(pool)
-            .await
-            .expect("消费");
+            .one(pool, "消费")
+            .await;
     // 其他路径已经为同一义务开了第 2 轮（引用同一接管与消费）。
     let (delivery, round) =
         ("7e800000-0000-4000-8000-000000000001", "7e810000-0000-4000-8000-000000000001");
@@ -173,8 +171,7 @@ async fn postgres_consignment_order_redispatch_refuses_when_a_newer_round_alread
 /// 订单阶段事件流不被触碰（不改任何状态）。
 #[tokio::test]
 async fn postgres_consignment_order_recheck_queues_one_durable_work_item_without_changing_state() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_purchased(pool).await;
     let service = service(database.store().await.expect("运行账号"));
@@ -208,8 +205,7 @@ async fn postgres_consignment_order_recheck_queues_one_durable_work_item_without
 #[tokio::test]
 async fn postgres_consignment_order_redispatch_rejects_cancelled_unpaid_sale_and_guard_enforces_active()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     let returns = Arc::new(database.store().await.expect("以运行账号连接"));
     let rts = Rts { n: 1 };

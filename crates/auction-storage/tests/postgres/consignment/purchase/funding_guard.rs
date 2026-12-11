@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::dispatch_gate::purchased_and_leased;
 use super::fixture::{Fixture, PRICE};
+use crate::support::query_ext::FetchExt;
 
 /// 夹具资金账户。
 const UID: &str = "7001";
@@ -28,9 +29,8 @@ async fn money_and_send_rows(pool: &PgPool) -> (i64, i64, i64, i64) {
                 (SELECT count(*) FROM public.settlement_funding_delivery_bindings),
                 (SELECT count(*) FROM public.delivery_send_attempts)",
     )
-    .fetch_one(pool)
+    .one(pool, "资金与外写计数")
     .await
-    .expect("资金与外写计数")
 }
 
 /// 已收款观察（明显的假值）：只为走到入账入口；寄售分支在任何资金写入之前拒绝。

@@ -23,6 +23,7 @@ use super::isekai::{
     MAIN_CREDENTIAL, MAIN_SESSION, minutes_before_now, seed_intake, seed_isekai_purchased_with,
     switch_to_main_mail,
 };
+use crate::support::query_ext::FetchExt;
 
 /// 成交冻结的资金 UID（严格现金）。
 pub const UID: &str = "7001";
@@ -251,9 +252,8 @@ pub async fn own(owner: &PgPool) -> i64 {
          WHERE uid = $1 AND purpose = 'proprietary'",
     )
     .bind(UID)
-    .fetch_one(owner)
+    .one(owner, "自有余额")
     .await
-    .expect("自有余额")
 }
 
 /// 第三封的本金回补事实：(资金回补数, return 分录金额合计, rts_principal 结论数, 未解除阻断数)。
@@ -267,7 +267,6 @@ pub async fn principal_effects(owner: &PgPool) -> (i64, i64, i64, i64) {
                 (SELECT count(*) FROM public.consignment_cash_return_blocks WHERE state = 'open')",
     )
     .bind(UID)
-    .fetch_one(owner)
+    .one(owner, "本金回补事实")
     .await
-    .expect("本金回补事实")
 }

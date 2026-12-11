@@ -10,6 +10,7 @@ use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1, OBLIGATION_2};
 use super::super::order_stage::{order_head, projected_state};
 use super::fixture::{Seeded, uuid};
 use crate::support::lock_waiters::lock_wait_observed;
+use crate::support::query_ext::RunExt;
 
 /// 推进一条腿：付款腿转人工（订单态变为 reconcile），卖款腿的履约行被改写但阶段不变。
 async fn advance(conn: &mut PgConnection, payment: bool) {
@@ -83,9 +84,8 @@ async fn postgres_order_head_repeatable_read_late_writer_gets_serialization_fail
     let later = tokio::spawn(async move {
         let mut tx = later_pool.begin().await.expect("开启后到者");
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            .execute(&mut *tx)
-            .await
-            .expect("可重复读");
+            .run(&mut *tx, "可重复读")
+            .await;
         advance(&mut tx, false).await;
         let conflicted = DatabaseStore::test_order_stage_change_conflicted(&mut tx, contract).await;
         tx.rollback().await.expect("回滚后到者");

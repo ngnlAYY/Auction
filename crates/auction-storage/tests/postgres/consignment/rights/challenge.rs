@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::fixture::{
     IDENTITY, Rig, TestCrypto, challenge_command, locate_command, verify_command,
 };
+use crate::support::query_ext::FetchExt;
 
 const IP: &str = "198.51.100.7";
 
@@ -157,17 +158,15 @@ async fn postgres_consignment_rights_real_virtual_and_unmatched_targets_share_on
         "SELECT (SELECT string_agg(key, ',' ORDER BY key) FROM jsonb_object_keys(result_body - 'command_id' - 'operation') AS key)
          FROM public.consignment_commands WHERE operation IN ('locate_right', 'challenge_right')",
     )
-    .fetch_all(&rig.pool)
-    .await
-    .expect("回执形状");
+    .all(&rig.pool, "回执形状")
+    .await;
     assert_eq!(shapes.iter().collect::<BTreeSet<_>>().len(), 1, "{shapes:?}");
     // 差别只在 outbox：只有真实且未被节流的目标写行。第一封（找回）占用了该身份的窗口，
     // 紧随其后的真实发码被节流，所以只有 1 行，且来自真实找回。
     let notices: Vec<Uuid> =
         sqlx::query_scalar("SELECT challenge_id FROM public.consignment_right_notice_outbox")
-            .fetch_all(&rig.pool)
-            .await
-            .expect("outbox");
+            .all(&rig.pool, "outbox")
+            .await;
     assert_eq!(notices, vec![real_locate.challenge_id]);
     for virtual_id in
         [virtual_locate.challenge_id, virtual_challenge.challenge_id, real_challenge.challenge_id]
@@ -273,9 +272,8 @@ async fn postgres_consignment_rights_virtual_target_replay_keeps_the_challenge_i
         "SELECT (SELECT string_agg(key, ',' ORDER BY key) FROM jsonb_object_keys(result_body - 'command_id' - 'operation') AS key)
          FROM public.consignment_commands WHERE operation IN ('locate_right', 'challenge_right')",
     )
-    .fetch_all(&rig.pool)
-    .await
-    .expect("回执形状");
+    .all(&rig.pool, "回执形状")
+    .await;
     assert_eq!(shapes.iter().collect::<BTreeSet<_>>().len(), 1, "{shapes:?}");
 }
 
@@ -285,9 +283,8 @@ async fn postgres_consignment_rights_every_port_notice_kind_is_accepted_by_the_d
     let definition: String = sqlx::query_scalar(
         "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'c7_notice_kind_ck'",
     )
-    .fetch_one(&rig.pool)
-    .await
-    .expect("c7_notice_kind_ck");
+    .one(&rig.pool, "c7_notice_kind_ck")
+    .await;
     for kind in RightNoticeKind::ALL {
         assert!(definition.contains(&format!("'{}'", kind.as_str())), "{kind:?}: {definition}");
     }

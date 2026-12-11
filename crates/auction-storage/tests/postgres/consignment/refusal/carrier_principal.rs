@@ -11,6 +11,7 @@ use sqlx::PgPool;
 use super::fixture::{buyer, command, count, seller};
 use super::stock::{IsekaiStock, OWN, ThirdReturn, own, principal_effects, seed_isekai_sanction};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 /// 拒收侧的不可变事实快照：(返回事实, 裁决, 拒收, 处罚, 构成项, 账号工作)。
 async fn refusal_facts(owner: &PgPool) -> [i64; 6] {
@@ -51,10 +52,8 @@ async fn assert_late_take_settles_only_the_principal(
 #[tokio::test]
 async fn postgres_consignment_refusal_isekai_late_proof_sanctions_once_while_principal_waits_for_take()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let owner = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     let stock = seed_isekai_sanction(owner, &store, ThirdReturn::BeforeClose).await;
     let sanction = stock.sanction.as_ref().expect("第三份补证应触发处罚");
 
@@ -73,9 +72,8 @@ async fn postgres_consignment_refusal_isekai_late_proof_sanctions_once_while_pri
     .bind(sanction.sanction_id)
     .bind(stock.close)
     .bind(stock.earliest_returned_at)
-    .fetch_one(owner)
-    .await
-    .expect("构成项");
+    .one(owner, "构成项")
+    .await;
     assert_eq!((members, contracts, after_close, earliest_age), (3, 3, true, true));
 
     // 新购被拒；Take 待核期间第三封本金回补为 0：无回补、阻断仍在、自有仍是借出后的余额。
@@ -92,10 +90,8 @@ async fn postgres_consignment_refusal_isekai_late_proof_sanctions_once_while_pri
 #[tokio::test]
 async fn postgres_consignment_refusal_isekai_return_at_close_never_sanctions_and_only_settles_principal()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let owner = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     let stock = seed_isekai_sanction(owner, &store, ThirdReturn::AtClose).await;
 
     assert!(stock.sanction.is_none(), "关季等号起退回不凑数");
@@ -106,9 +102,8 @@ async fn postgres_consignment_refusal_isekai_return_at_close_never_sanctions_and
          WHERE fact.intake_id = $1",
     )
     .bind(stock.third_intake_id)
-    .fetch_one(owner)
-    .await
-    .expect("第三份裁决");
+    .one(owner, "第三份裁决")
+    .await;
     assert_eq!(third, "pending:deliverability_disputed", "补证同结论不追加裁决");
     assert_eq!(count(owner, "consignment_refusals").await, 2);
     assert_eq!(count(owner, "consignment_sanctions").await, 0);

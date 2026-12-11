@@ -29,6 +29,7 @@ use super::super::refusal::fixture::{
 };
 use super::unpaid_recovery::{DISPOSITION, disposition_sql, seed_consumption};
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, scalar};
 
 const UID: &str = "7001";
 /// 原付款 Send 严格晚于 Sale 冻结的开户边界（2026-01-02）。
@@ -42,9 +43,8 @@ fn uuid(text: &str) -> Uuid {
 
 async fn closures(pool: &PgPool) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM public.consignment_sale_closures")
-        .fetch_one(pool)
+        .one(pool, "封闭数")
         .await
-        .expect("封闭数")
 }
 
 /// 原件腿（main COD）的真实 Send：激活后的 delivery、Send 尝试、Sent MID 绑定、冻结轮次与尝试、
@@ -128,9 +128,8 @@ async fn side_effects(pool: &PgPool) -> (i64, i64) {
         "SELECT (SELECT count(*) FROM public.deliveries),
                 (SELECT count(*) FROM public.consignment_commands WHERE operation = 'certify_cod')",
     )
-    .fetch_one(pool)
+    .one(pool, "外写计数")
     .await
-    .expect("外写计数")
 }
 
 /// 付款与未付取消同时到达同一张订单：两条写端都在 UID 账户锁内复验，恰一个终局——
@@ -138,8 +137,7 @@ async fn side_effects(pool: &PgPool) -> (i64, i64) {
 #[tokio::test]
 async fn postgres_consignment_sanction_orders_due_and_payment_race_has_exactly_one_terminal() {
     for _ in 0..4 {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("维护账号");
+        let (database, owner) = TestDatabase::owner().await;
         let runtime = Arc::new(database.store().await.expect("运行账号"));
         let pool = owner.postgres_pool();
         seed_due_and_payable(pool).await;
@@ -184,9 +182,7 @@ async fn postgres_consignment_sanction_orders_due_and_payment_race_has_exactly_o
 /// 确定顺序的反例：未付封闭先提交后，迟到的付款认证失败关闭，不留收据、分录、funded 与命令。
 #[tokio::test]
 async fn postgres_consignment_sanction_orders_payment_after_unpaid_closure_is_refused() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
-    let runtime = database.store().await.expect("运行账号");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_due_and_payable(pool).await;
     let ledger_before = ledger(pool).await;
@@ -208,9 +204,7 @@ async fn postgres_consignment_sanction_orders_payment_after_unpaid_closure_is_re
 /// 确定顺序的正例：付款先认证，之后的未付取消确定拒绝，收据与 funded 各一、零封闭事实。
 #[tokio::test]
 async fn postgres_consignment_sanction_orders_unpaid_closure_after_payment_is_refused() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
-    let runtime = database.store().await.expect("运行账号");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_due_and_payable(pool).await;
 
@@ -378,26 +372,23 @@ async fn order_snapshot(pool: &PgPool, chains: &[&Chain]) -> String {
          FROM public.consignment_listings AS t WHERE t.id = ANY($1)",
     )
     .bind(&listings)
-    .fetch_one(pool)
-    .await
-    .expect("挂单快照");
+    .one(pool, "挂单快照")
+    .await;
     snapshot += &sqlx::query_scalar::<_, String>(
         "SELECT coalesce(string_agg(to_jsonb(t)::text, '|' ORDER BY t.id), '')
          FROM public.consignment_custody_positions AS t WHERE t.listing_id = ANY($1)",
     )
     .bind(&listings)
-    .fetch_one(pool)
-    .await
-    .expect("代管快照");
+    .one(pool, "代管快照")
+    .await;
     for table in by_contract {
         snapshot += &sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(
             "SELECT coalesce(string_agg(to_jsonb(t)::text, '|' ORDER BY t.contract_id::text), '')
              FROM public.{table} AS t WHERE t.contract_id = ANY($1)"
         )))
         .bind(&contracts)
-        .fetch_one(pool)
-        .await
-        .expect("按合同快照");
+        .one(pool, "按合同快照")
+        .await;
     }
     for sql in [
         "SELECT coalesce(string_agg(to_jsonb(t)::text, '|' ORDER BY t.id), '')
@@ -416,9 +407,8 @@ async fn order_snapshot(pool: &PgPool, chains: &[&Chain]) -> String {
     ] {
         snapshot += &sqlx::query_scalar::<_, String>(sql)
             .bind(&contracts)
-            .fetch_one(pool)
-            .await
-            .expect("义务与资金快照");
+            .one(pool, "义务与资金快照")
+            .await;
     }
     snapshot
 }
@@ -429,9 +419,8 @@ async fn funded_contracts(pool: &PgPool, chain: &Chain) -> i64 {
         "SELECT count(*) FROM public.consignment_funded_sales WHERE contract_id = $1",
     )
     .bind(chain.shifted(CONTRACT))
-    .fetch_one(pool)
+    .one(pool, "funded 数")
     .await
-    .expect("funded 数")
 }
 
 /// 买家（被处罚者）在这张订单里的角色：合同的卖家用户。
@@ -440,9 +429,8 @@ async fn contract_seller(pool: &PgPool, chain: &Chain) -> Uuid {
         "SELECT seller_user_id FROM public.consignment_contracts WHERE contract_id = $1",
     )
     .bind(chain.shifted(CONTRACT))
-    .fetch_one(pool)
+    .one(pool, "合同卖家")
     .await
-    .expect("合同卖家")
 }
 
 /// 某订单的卖款分配金额（用途 seller）。
@@ -452,9 +440,8 @@ async fn seller_allocation(pool: &PgPool, chain: &Chain) -> i64 {
          WHERE consignment_contract_id = $1 AND purpose = 'seller'",
     )
     .bind(chain.shifted(CONTRACT))
-    .fetch_one(pool)
+    .one(pool, "卖款分配")
     .await
-    .expect("卖款分配")
 }
 
 /// 处罚接管只禁新购：买家的另一张已付待件订单、另一张未付订单与他作为卖家的已付订单，
@@ -462,8 +449,7 @@ async fn seller_allocation(pool: &PgPool, chain: &Chain) -> i64 {
 /// 接管本身不产生新的投递（零远端 POST），只多一条 apply_sanction 命令。
 #[tokio::test]
 async fn postgres_consignment_sanction_orders_takeover_keeps_existing_orders_in_flight() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let runtime = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     // A 单是处罚的来源（三份合格拒收）；B 已付待件、C 未付、D 是买家作为卖家的已付订单。
@@ -515,11 +501,13 @@ async fn postgres_consignment_sanction_orders_takeover_keeps_existing_orders_in_
     assert!(matches!(outcome, SanctionWorkOutcome::Applied { .. }), "{outcome:?}");
 
     // 处罚只禁新购：账号已不再 active，新购仍被阻断。
-    let status: String = sqlx::query_scalar("SELECT status FROM public.users WHERE id = $1")
-        .bind(buyer().as_uuid())
-        .fetch_one(pool)
-        .await
-        .expect("买家状态");
+    let status: String = scalar(
+        pool,
+        "SELECT status FROM public.users WHERE id = $1",
+        buyer().as_uuid(),
+        "买家状态",
+    )
+    .await;
     assert_ne!(status, "active");
     // 既有订单逐行不变，接管不产生新的投递，只多一条 apply_sanction 命令。
     assert_eq!(order_snapshot(pool, &all).await, orders_before);

@@ -20,6 +20,7 @@ use super::super::ledger136::fixture::{
     PAY_ATTEMPT, PAY_DELIVERY, PAY_MID, PAY_ROUND, PRICE, PURCHASE_COMMAND, PURCHASED_AT,
     available_sql, purchase_command, purchase_listing, purchase_position,
 };
+use crate::support::query_ext::FetchExt;
 
 pub const UID: &str = "7001";
 /// 原付款 Send 严格晚于 Sale 冻结的开户边界（2026-01-02）。
@@ -292,9 +293,8 @@ pub async fn ledger(pool: &PgPool) -> Ledger {
                 (SELECT count(*) FROM public.compensation_ledger)",
     )
     .bind(OPENING_SOURCE)
-    .fetch_one(pool)
-    .await
-    .expect("读取资金快照");
+    .one(pool, "读取资金快照")
+    .await;
     let payment_state = obligation_state(pool, OBLIGATION_1, true).await;
     let handoff_state = obligation_state(pool, OBLIGATION_2, false).await;
     Ledger {
@@ -336,9 +336,8 @@ pub async fn allocation_amount(pool: &PgPool, purpose: &str, contract_bound: boo
     .bind(UID)
     .bind(purpose)
     .bind(contract_bound)
-    .fetch_one(pool)
+    .one(pool, "读取分配金额")
     .await
-    .expect("读取分配金额")
 }
 
 /// 隔离用途（opening 原余额）当前金额。
@@ -347,7 +346,6 @@ pub async fn quarantine_amount(pool: &PgPool) -> i64 {
         "SELECT amount FROM public.settlement_funding_allocations WHERE id = $1::uuid",
     )
     .bind(QUARANTINE)
-    .fetch_one(pool)
+    .one(pool, "读取隔离余额")
     .await
-    .expect("读取隔离余额")
 }

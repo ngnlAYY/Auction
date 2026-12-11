@@ -85,8 +85,7 @@ fn contracts_sql(count: u32) -> String {
 
 /// 建库并造出 `count` 份合同；返回的库句柄须活到用例结束。
 pub(super) async fn seeded(count: u32) -> (TestDatabase, DatabaseStore) {
-    let database = TestDatabase::create().await.expect("临时 PG18");
-    let owner = database.maintenance_store().await.expect("维护连接");
+    let (database, owner) = TestDatabase::owner().await;
     seed_main_custody(owner.postgres_pool()).await;
     succeeds(owner.postgres_pool(), &contracts_sql(count)).await;
     let store = database.store().await.expect("运行连接");

@@ -18,6 +18,7 @@ use uuid::Uuid;
 use super::fixtures::{Listing, auction, commit, seed};
 use super::production::lots::unassociated_collision_lots;
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 fn fake_envelope() -> EquipmentKeyEnvelope {
     EquipmentKeyEnvelope::new(
@@ -48,10 +49,8 @@ async fn postgres_auction_mail_and_admin_writes_create_immediate_collision() {
     }
     commit(tx).await;
 
-    let now: Timestamp = sqlx::query_scalar("SELECT clock_timestamp()")
-        .fetch_one(service)
-        .await
-        .expect("录入数据库时刻");
+    let now: Timestamp =
+        sqlx::query_scalar("SELECT clock_timestamp()").one(service, "录入数据库时刻").await;
     let mail = MailAuctionIntakeWrite {
         command_id: CommandId::from_uuid(Uuid::new_v4()),
         aggregate_id: Uuid::new_v4(),

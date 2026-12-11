@@ -46,6 +46,7 @@ use super::resolve::{contract, funds, order_events, paid_sale_with_loss_proof, r
 use super::{command, count, ledger_of, rejection, resolve_input, service};
 use crate::support::TestDatabase;
 use crate::support::doubles::PlainCrypto;
+use crate::support::query_ext::{FetchExt, scalar};
 
 const OTHER_PROOF: &str = "7e730000-0000-4000-8000-000000000001";
 const OTHER_MARK: &str = "b";
@@ -174,9 +175,8 @@ async fn other_consumption(
         "SELECT id FROM public.consignment_return_consumptions WHERE contract_id = $1",
     )
     .bind(Uuid::parse_str(&other(CONTRACT)).expect("合同"))
-    .fetch_one(pool)
+    .one(pool, "别的合同的消费")
     .await
-    .expect("别的合同的消费")
 }
 
 /// 别的合同的真实灭失证据（第二个 position 上的损失证明）。
@@ -222,8 +222,7 @@ async fn postgres_consignment_order_resolve_refuses_loss_evidence_of_another_con
 /// 正例：退件消费证据（原件已精确收回并经真实写端消费）经资金写端全额退款；证据查询在通过路径上执行到。
 #[tokio::test]
 async fn postgres_consignment_order_resolve_refund_returned_accepts_its_own_consumption() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     let store = std::sync::Arc::new(database.store().await.expect("以运行账号连接"));
     let rts = Rts { n: 1 };
@@ -235,9 +234,8 @@ async fn postgres_consignment_order_resolve_refund_returned_accepts_its_own_cons
     fund_the_sale(pool).await;
     let consumption: Uuid =
         sqlx::query_scalar("SELECT id FROM public.consignment_return_consumptions")
-            .fetch_one(pool)
-            .await
-            .expect("消费");
+            .one(pool, "消费")
+            .await;
     let service = service(database.store().await.expect("运行账号"));
 
     // 接管与消费已追加订单阶段事件，订单版本随之前进：按当前版本提交。
@@ -291,8 +289,7 @@ async fn postgres_consignment_order_resolve_refuses_a_return_consumption_of_anot
 /// isekai 的已付成交（整条合同都在 isekai：存入、购买、原付款 Send、`certify_cod` 认证付款），季窗的交割界已过；
 /// 只激活 isekai 的邮件凭据。夹具是 `funding/cod_fixture` 的真实写法，没有任何放宽。
 async fn isekai_paid_sale() -> (crate::support::TestDatabase, PgPool) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool().clone();
     seed_isekai_sale(&pool, Shape { season_ended: true, ..Shape::STRICT }).await;
     database
@@ -448,8 +445,7 @@ async fn postgres_consignment_order_resolve_refuses_a_refund_after_the_buyer_cla
 #[tokio::test]
 async fn postgres_consignment_order_resolve_refund_returned_refuses_when_the_original_was_also_claimed()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     let store = std::sync::Arc::new(database.store().await.expect("以运行账号连接"));
     let rts = Rts { n: 1 };
@@ -462,9 +458,8 @@ async fn postgres_consignment_order_resolve_refund_returned_refuses_when_the_ori
     succeeds(pool, &buyer_claimed_original_from("committed", 6)).await;
     let consumption: Uuid =
         sqlx::query_scalar("SELECT id FROM public.consignment_return_consumptions")
-            .fetch_one(pool)
-            .await
-            .expect("消费");
+            .one(pool, "消费")
+            .await;
     let service = service(database.store().await.expect("运行账号"));
     let events = order_events(pool).await;
 
@@ -513,9 +508,8 @@ async fn load_frozen_season(pool: &PgPool) -> FrozenSeason {
          FROM public.consignment_season_windows WHERE id = $1::uuid",
     )
     .bind(WINDOW)
-    .fetch_one(pool)
-    .await
-    .expect("读取季窗");
+    .one(pool, "读取季窗")
+    .await;
     FrozenSeason {
         world: SettlementWorld::Isekai,
         season_id,
@@ -569,16 +563,16 @@ async fn postgres_isekai_season_close_ends_committed_and_in_transit_keeps_sale_p
         "SELECT state FROM public.consignment_custody_positions WHERE id = $1::uuid",
     )
     .bind(POSITION)
-    .fetch_one(&pool)
-    .await
-    .expect("读取仓位");
+    .one(&pool, "读取仓位")
+    .await;
     assert_eq!(pos_state, "season_ended");
-    let lst_state: String =
-        sqlx::query_scalar("SELECT state FROM public.consignment_listings WHERE id = $1::uuid")
-            .bind(LISTING)
-            .fetch_one(&pool)
-            .await
-            .expect("读取挂单");
+    let lst_state: String = scalar(
+        &pool,
+        "SELECT state FROM public.consignment_listings WHERE id = $1::uuid",
+        LISTING,
+        "读取挂单",
+    )
+    .await;
     assert_eq!(lst_state, "sale_pending", "sale_pending 挂单必须保持 sale_pending");
     assert!(
         !repo.season_close_pending(&season).await.expect("关后待关闭检查"),
@@ -671,16 +665,16 @@ async fn postgres_isekai_season_close_ends_committed_and_in_transit_keeps_sale_p
             "SELECT state FROM public.consignment_custody_positions WHERE id = $1::uuid",
         )
         .bind(POSITION)
-        .fetch_one(&pool2)
-        .await
-        .expect("读取仓位");
+        .one(&pool2, "读取仓位")
+        .await;
         assert_eq!(pos2, "season_ended");
-        let lst2: String =
-            sqlx::query_scalar("SELECT state FROM public.consignment_listings WHERE id = $1::uuid")
-                .bind(LISTING)
-                .fetch_one(&pool2)
-                .await
-                .expect("读取挂单");
+        let lst2: String = scalar(
+            &pool2,
+            "SELECT state FROM public.consignment_listings WHERE id = $1::uuid",
+            LISTING,
+            "读取挂单",
+        )
+        .await;
         assert_eq!(lst2, "sale_pending");
         assert!(!repo2.season_close_pending(&season2).await.expect("关后不再 pending"));
     }

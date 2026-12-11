@@ -17,6 +17,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const WORKER: &str = "consignment-guard-worker";
 
@@ -73,9 +74,8 @@ async fn insert_consignment(
     .bind(status)
     .bind(lease_token)
     .bind(lease_expires_at)
-    .execute(pool)
-    .await
-    .expect("写入寄售处置投递");
+    .run(pool, "写入寄售处置投递")
+    .await;
     delivery_id
 }
 
@@ -122,9 +122,8 @@ async fn insert_manual(pool: &PgPool, status: &str) -> Uuid {
     .bind(payload)
     .bind(status)
     .bind(lease_token)
-    .execute(pool)
-    .await
-    .expect("写入普通投递");
+    .run(pool, "写入普通投递")
+    .await;
     delivery_id
 }
 
@@ -147,9 +146,8 @@ async fn claim_due(store: &DatabaseStore) -> Vec<DeliveryWorkClaim> {
 async fn state(pool: &PgPool, delivery_id: Uuid) -> (String, i64) {
     sqlx::query_as("SELECT status, fencing_version FROM public.deliveries WHERE id = $1")
         .bind(delivery_id)
-        .fetch_one(pool)
+        .one(pool, "读取投递状态")
         .await
-        .expect("读取投递状态")
 }
 
 fn admin_command(

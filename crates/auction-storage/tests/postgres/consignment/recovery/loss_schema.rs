@@ -6,11 +6,11 @@ use super::{
     CASE, FACT, PROOF, T0, case_sql, command_ids, fact_sql, loss_chain_sql, proof_sql, seed,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 #[tokio::test]
 async fn postgres_consignment_loss_allows_one_terminal_fact_per_position() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let commands = command_ids(pool, 5).await;
@@ -21,9 +21,8 @@ async fn postgres_consignment_loss_allows_one_terminal_fact_per_position() {
         "SELECT count(*) FROM public.consignment_loss_facts WHERE position_id = $1::uuid",
     )
     .bind(POSITION)
-    .fetch_one(pool)
-    .await
-    .expect("读取损失事实");
+    .one(pool, "读取损失事实")
+    .await;
     assert_eq!(facts, 1);
 
     // 反例：同一 position 再来一份独立证据与事实，被唯一约束拒绝（不是靠应用层先查后写）。
@@ -41,8 +40,7 @@ async fn postgres_consignment_loss_allows_one_terminal_fact_per_position() {
 
 #[tokio::test]
 async fn postgres_consignment_loss_case_is_unique_per_fact_and_has_no_money_columns() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let commands = command_ids(pool, 4).await;
@@ -75,16 +73,14 @@ async fn postgres_consignment_loss_case_is_unique_per_fact_and_has_no_money_colu
          WHERE table_schema = 'public' AND table_name ~ '^consignment_loss_'
            AND column_name ~ '(amount|credit|price|fee|payment|refund|cash|issue|payout)'",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取损失表列");
+    .all(pool, "读取损失表列")
+    .await;
     assert!(money_columns.is_empty(), "损失表不得有资金列：{money_columns:?}");
 }
 
 #[tokio::test]
 async fn postgres_consignment_loss_outcomes_are_versioned_and_receipted_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let commands = command_ids(pool, 5).await;
@@ -142,8 +138,7 @@ async fn postgres_consignment_loss_outcomes_are_versioned_and_receipted_once() {
 
 #[tokio::test]
 async fn postgres_consignment_loss_proof_season_shape_follows_the_world() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let commands = command_ids(pool, 1).await;

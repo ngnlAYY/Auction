@@ -6,6 +6,7 @@ use super::super::contracts::fixture::{CONTRACT, OBLIGATION_3};
 use super::super::deposit::support::{USER_2, fails, succeeds};
 use super::fixture::{Intake, PURCHASED_AT, refund_dispatch_sql, seed_purchased};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const CYCLE: &str = "c6c00000-0000-4000-8000-000000000001";
 const SANCTION: &str = "c6c00000-0000-4000-8000-000000000002";
@@ -99,8 +100,7 @@ async fn seed(pool: &PgPool) -> (Intake, Intake) {
 
 #[tokio::test]
 async fn postgres_consignment_ledger136_sanction_commits_whole_and_blocks_new_purchases() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     let (first, second) = seed(pool).await;
     let facts = cycle_sql() + &refusal_sql(&first) + &refusal_sql(&second);
@@ -111,9 +111,8 @@ async fn postgres_consignment_ledger136_sanction_commits_whole_and_blocks_new_pu
     fails(pool, &(facts.clone() + &sanction_sql(2, false)), "23514", Some("c6_sanction_shape"))
         .await;
     let cycles: i64 = sqlx::query_scalar("SELECT count(*) FROM public.consignment_refusal_cycles")
-        .fetch_one(pool)
-        .await
-        .expect("读取周期数");
+        .one(pool, "读取周期数")
+        .await;
     assert_eq!(cycles, 0, "失败的处罚事务不留周期");
 
     // 正例：合格事实、周期、处罚、两个构成项与唯一账号工作一次提交。

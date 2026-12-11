@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::fixture::{CONTENT, PRICE, Seeded, at, binding, frozen, round_key, work_store};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const MID: &str = "9001";
 
@@ -20,9 +21,8 @@ async fn delivery_row(pool: &PgPool, delivery: Uuid) -> DeliveryRow {
          FROM public.deliveries WHERE id = $1",
     )
     .bind(delivery)
-    .fetch_one(pool)
+    .one(pool, "投递行")
     .await
-    .expect("投递行")
 }
 
 /// (成功审计数, 起写数, 证据命令数)：起写数即远端 POST 许可数。
@@ -35,9 +35,8 @@ async fn tallies(pool: &PgPool, delivery: Uuid) -> (i64, i64, i64) {
                  WHERE operation = 'record_evidence')",
     )
     .bind(delivery)
-    .fetch_one(pool)
+    .one(pool, "计数")
     .await
-    .expect("计数")
 }
 
 fn sent(attempt: AttemptKey) -> RecordEvidenceInput {
@@ -114,9 +113,8 @@ async fn postgres_consignment_dispatch_sent_evidence_does_not_overwrite_a_reconc
          WHERE id = $1 AND status = 'sending'",
     )
     .bind(seeded.delivery_id)
-    .execute(pool)
-    .await
-    .expect("模拟过期回收");
+    .run(pool, "模拟过期回收")
+    .await;
     let before = delivery_row(pool, seeded.delivery_id).await;
     assert!(!seeded.service().record_evidence(sent(started.attempt)).await.expect("证据").replayed);
     assert_eq!(delivery_row(pool, seeded.delivery_id).await, before);

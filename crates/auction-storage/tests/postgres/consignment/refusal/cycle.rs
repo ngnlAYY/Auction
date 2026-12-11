@@ -7,23 +7,21 @@ use super::fixture::{
     buyer, command, count, intake, seed_intake_at, seed_pending_sanction, seller, submit,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, scalar};
 
 async fn fact_cycle(owner: &sqlx::PgPool, intake_id: &str) -> Uuid {
     sqlx::query_scalar(
         "SELECT cycle_id FROM public.consignment_return_facts WHERE intake_id = $1::uuid",
     )
     .bind(intake_id)
-    .fetch_one(owner)
+    .one(owner, "事实周期")
     .await
-    .expect("事实周期")
 }
 
 #[tokio::test]
 async fn postgres_consignment_refusal_unblock_closes_cycle_and_late_evidence_is_cycle_closed() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let owner = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     let stock = seed_pending_sanction(owner, &store).await;
     // 解禁之后才发生的退回（未来时刻）与解禁之前发生但迟到的退回。
     seed_intakes_late(owner).await;
@@ -34,19 +32,21 @@ async fn postgres_consignment_refusal_unblock_closes_cycle_and_late_evidence_is_
     assert_eq!(transition.closed_cycle_id, Some(stock.cycle_id));
     assert_eq!(transition.closed_sanction_id, Some(stock.sanction_id));
     assert_ne!(transition.opened_cycle_id, stock.cycle_id);
-    let sanction_state: String =
-        sqlx::query_scalar("SELECT state FROM public.consignment_sanctions WHERE id = $1")
-            .bind(stock.sanction_id)
-            .fetch_one(owner)
-            .await
-            .expect("处罚状态");
+    let sanction_state: String = scalar(
+        owner,
+        "SELECT state FROM public.consignment_sanctions WHERE id = $1",
+        stock.sanction_id,
+        "处罚状态",
+    )
+    .await;
     assert_eq!(sanction_state, "cycle_closed");
-    let work_state: String =
-        sqlx::query_scalar("SELECT state FROM public.consignment_account_work WHERE id = $1")
-            .bind(stock.account_work_id)
-            .fetch_one(owner)
-            .await
-            .expect("工作状态");
+    let work_state: String = scalar(
+        owner,
+        "SELECT state FROM public.consignment_account_work WHERE id = $1",
+        stock.account_work_id,
+        "工作状态",
+    )
+    .await;
     assert_eq!(work_state, "cancelled");
     let blocked =
         store.test_purchase_gate(command(101), buyer(), seller(), None).await.expect("阻断读");

@@ -31,6 +31,7 @@ use super::carrier_funding::{
 };
 use super::fixture::{BOT_UID, at, binding, uuid};
 use crate::support::fixtures::count;
+use crate::support::query_ext::{FetchExt, scalar};
 
 /// 载体首派在 main 的 Sent MID。
 const CARRIER_MID: &str = "9101";
@@ -215,9 +216,8 @@ pub(super) async fn allocation(
     )
     .bind(UID)
     .bind(purpose)
-    .fetch_optional(pool)
+    .opt(pool, "用途分配")
     .await
-    .expect("用途分配")
 }
 
 #[tokio::test]
@@ -254,11 +254,9 @@ async fn postgres_consignment_dispatch_refund_round_reserves_and_spends_p() {
         ),
     )
     .await;
-    let token: Uuid = sqlx::query_scalar("SELECT lease_token FROM public.deliveries WHERE id = $1")
-        .bind(delivery)
-        .fetch_one(pool)
-        .await
-        .expect("租约");
+    let token: Uuid =
+        scalar(pool, "SELECT lease_token FROM public.deliveries WHERE id = $1", delivery, "租约")
+            .await;
     let service = seeded.service();
     let funded = ledger(pool).await;
     let evidence = fresh_evidence(pool, seeded.mode, attempt, token).await;
@@ -386,9 +384,8 @@ async fn carrier_rts_take_started(seeded: &Carrier) -> (ReturnService, AcquireRe
          FROM public.delivery_send_attempts WHERE delivery_id = $1",
     )
     .bind(seeded.delivery_id)
-    .fetch_one(pool)
-    .await
-    .expect("载体 Send 时刻");
+    .one(pool, "载体 Send 时刻")
+    .await;
     let rts_sql = rts
         .sql(1, PRICE + 1)
         .replace(SESSION, MAIN_SESSION)
@@ -399,12 +396,13 @@ async fn carrier_rts_take_started(seeded: &Carrier) -> (ReturnService, AcquireRe
     let returns: ReturnService = return_service(&store);
     let receipt =
         returns.acquire(carrier_rts_facts(rts, seeded.delivery_id)).await.expect("接管载体退件");
-    let leg: String =
-        sqlx::query_scalar("SELECT leg FROM public.consignment_return_intakes WHERE id = $1")
-            .bind(receipt.intake_id)
-            .fetch_one(pool)
-            .await
-            .expect("接管腿");
+    let leg: String = scalar(
+        pool,
+        "SELECT leg FROM public.consignment_return_intakes WHERE id = $1",
+        receipt.intake_id,
+        "接管腿",
+    )
+    .await;
     assert_eq!(leg, "cash_principal", "载体退件是现金本金腿，不是装备腿");
 
     // Take 起写同事务建立该 UID 的 opening 阻断（本金 1、原载体投递）。
@@ -415,9 +413,8 @@ async fn carrier_rts_take_started(seeded: &Carrier) -> (ReturnService, AcquireRe
         "SELECT binding_digest FROM public.mail_evidence_sessions WHERE id = $1",
     )
     .bind(uuid(MAIN_SESSION))
-    .fetch_one(pool)
-    .await
-    .expect("会话绑定");
+    .one(pool, "会话绑定")
+    .await;
     let take_started = returns
         .start_take(StartTakeInput {
             intake_id: receipt.intake_id,
@@ -437,9 +434,8 @@ async fn carrier_rts_take_started(seeded: &Carrier) -> (ReturnService, AcquireRe
          WHERE uid = $1 AND state = 'open'",
     )
     .bind(UID)
-    .fetch_one(pool)
-    .await
-    .expect("UID 阻断");
+    .one(pool, "UID 阻断")
+    .await;
     assert_eq!(block, ("cash_principal".to_owned(), 1, seeded.delivery_id));
     assert_eq!(return_effects(pool).await, (1, 0, (0, 0), 0, 0));
     (returns, receipt, claim, rts)
@@ -470,9 +466,8 @@ async fn postgres_consignment_dispatch_unpaid_carrier_rts_restores_principal_and
         "SELECT id FROM public.consignment_return_consumptions WHERE intake_id = $1",
     )
     .bind(receipt.intake_id)
-    .fetch_one(pool)
-    .await
-    .expect("消费行");
+    .one(pool, "消费行")
+    .await;
     let key = DispatchRoundKey {
         contract_id: uuid(CONTRACT),
         obligation_id: uuid(OBLIGATION_1),
@@ -508,9 +503,8 @@ async fn writeoff(pool: &PgPool) -> Option<(String, i64, bool)> {
     )
     .bind(UID)
     .bind(uuid(CONTRACT))
-    .fetch_optional(pool)
+    .opt(pool, "核销子账")
     .await
-    .expect("核销子账")
 }
 
 /// record_only 的未付载体 RTS：精确 Take 1 后 returned 来源回到原受限
@@ -530,9 +524,8 @@ async fn postgres_consignment_dispatch_record_only_carrier_rts_writes_principal_
          WHERE fact.intake_id = $1",
     )
     .bind(receipt.intake_id)
-    .fetch_one(pool)
-    .await
-    .expect("接管同提的返回事实");
+    .one(pool, "接管同提的返回事实")
+    .await;
     assert_eq!(verdict, "pending:deliverability_disputed");
     assert_eq!(count(pool, "SELECT count(*) FROM public.consignment_refusals").await, 0);
     assert_eq!(count(pool, "SELECT count(*) FROM public.consignment_sanctions").await, 0);

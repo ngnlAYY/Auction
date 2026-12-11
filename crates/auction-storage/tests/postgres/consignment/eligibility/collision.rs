@@ -13,6 +13,7 @@ use super::production::lots::{
     listing_collision, observed_collision_is_unassociated, unassociated_collision_lots,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 #[tokio::test]
 async fn postgres_alias_baseline_and_snapshot() {
@@ -192,9 +193,8 @@ async fn postgres_collision_tracks_committed_lots_and_associates_only_observed_f
             .bind(listing_id)
             .bind(at(LATER))
             .bind(close_command)
-            .execute(&mut *closing)
+            .run(&mut *closing, "集合追加")
             .await
-            .expect("集合追加")
             .rows_affected(),
         2
     );
@@ -239,9 +239,8 @@ async fn postgres_collision_tracks_committed_lots_and_associates_only_observed_f
                 .bind(at(LATER))
                 .bind(close_command)
                 .bind(candidate)
-                .execute(&mut *observed)
+                .run(&mut *observed, "单点追加")
                 .await
-                .expect("单点追加")
                 .rows_affected(),
             expected
         );
@@ -251,15 +250,15 @@ async fn postgres_collision_tracks_committed_lots_and_associates_only_observed_f
         "SELECT reason_code,state_version FROM public.consignment_listings WHERE id=$1",
     )
     .bind(listing_id)
-    .fetch_one(service)
-    .await
-    .expect("首次终态");
+    .one(service, "首次终态")
+    .await;
     assert_eq!(stored, ("auction_lot_created".into(), 2));
-    let current: Uuid =
-        sqlx::query_scalar("SELECT seller_user_id FROM public.consignment_listings WHERE id=$1")
-            .bind(listing_id)
-            .fetch_one(service)
-            .await
-            .expect("卖家未改变");
+    let current: Uuid = scalar(
+        service,
+        "SELECT seller_user_id FROM public.consignment_listings WHERE id=$1",
+        listing_id,
+        "卖家未改变",
+    )
+    .await;
     assert_eq!(UserId::from_uuid(current), UserId::from_uuid(SELLER));
 }

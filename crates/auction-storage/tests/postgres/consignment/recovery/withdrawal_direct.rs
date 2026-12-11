@@ -35,6 +35,7 @@ use super::super::order_stage::{
 use crate::support::TestDatabase;
 use crate::support::doubles::{FakeContent, ReadyPreflight, pause_hook};
 use crate::support::lock_waiters::lock_wait_observed;
+use crate::support::query_ext::FetchExt;
 
 const BOUNDARY_SOURCE: &str = "c7a00000-0000-4000-8000-000000000001";
 const PRICE: i64 = 101;
@@ -144,17 +145,15 @@ impl World {
 
     async fn count(&self, table: &str) -> i64 {
         sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM public.{table}")))
-            .fetch_one(&self.pool)
+            .one(&self.pool, "计数")
             .await
-            .expect("计数")
     }
 
     async fn listing(&self) -> (String, i64) {
         sqlx::query_as("SELECT state, state_version FROM public.consignment_listings WHERE id = $1")
             .bind(listing_id())
-            .fetch_one(&self.pool)
+            .one(&self.pool, "读取挂单")
             .await
-            .expect("读取挂单")
     }
 
     /// 挂单事件按版本排序的 (版本, 种类)。
@@ -164,16 +163,14 @@ impl World {
              WHERE listing_id = $1 ORDER BY state_version",
         )
         .bind(listing_id())
-        .fetch_all(&self.pool)
+        .all(&self.pool, "读取事件")
         .await
-        .expect("读取事件")
     }
 
     async fn contract_kinds(&self) -> Vec<String> {
         sqlx::query_scalar("SELECT kind FROM public.consignment_contracts ORDER BY created_at")
-            .fetch_all(&self.pool)
+            .all(&self.pool, "读取合同")
             .await
-            .expect("读取合同")
     }
 }
 
@@ -195,18 +192,16 @@ async fn postgres_withdrawal_intent_first_take_builds_withdrawal_in_the_take_tra
          FROM public.consignment_contracts c
          JOIN public.consignment_withdrawals w ON w.contract_id = c.contract_id",
     )
-    .fetch_one(&world.pool)
-    .await
-    .expect("读取 Withdrawal");
+    .one(&world.pool, "读取 Withdrawal")
+    .await;
     assert_eq!((generation, origin), (1, command_id(1).as_uuid()));
     assert_eq!(intent_id, intent.intent_id);
     let obligation: (String, i64) = sqlx::query_as(
         "SELECT obligation_kind, amount FROM public.settlement_obligations
          WHERE contract_id IS NOT NULL",
     )
-    .fetch_one(&world.pool)
-    .await
-    .expect("返还义务");
+    .one(&world.pool, "返还义务")
+    .await;
     assert_eq!(obligation, ("withdrawn_return".to_owned(), 0));
     assert_eq!(world.count("consignment_sales").await, 0);
     assert_eq!(world.listing().await, ("withdrawal_pending".to_owned(), 6));
@@ -265,25 +260,22 @@ async fn postgres_withdrawal_direct_skips_available_and_leaves_quota_and_money_u
            AND state IN ('resolving', 'displayed', 'awaiting_deposit', 'available')",
     )
     .bind(Uuid::parse_str(USER_1).expect("夹具卖家"))
-    .fetch_one(&world.pool)
-    .await
-    .expect("活动名额");
+    .one(&world.pool, "活动名额")
+    .await;
     assert_eq!(active_quota, 0, "撤回后不占活动名额");
     let amount: i64 = sqlx::query_scalar(
         "SELECT amount FROM public.settlement_obligations WHERE contract_id IS NOT NULL",
     )
-    .fetch_one(&world.pool)
-    .await
-    .expect("返还义务");
+    .one(&world.pool, "返还义务")
+    .await;
     assert_eq!(amount, 0);
     assert_eq!(world.count("consignment_sales").await, 0);
     let position: (String, Option<i64>) = sqlx::query_as(
         "SELECT state, current_generation FROM public.consignment_custody_positions WHERE id = $1",
     )
     .bind(Uuid::parse_str(POSITION).expect("夹具 position"))
-    .fetch_one(&world.pool)
-    .await
-    .expect("读取 position");
+    .one(&world.pool, "读取 position")
+    .await;
     assert_eq!(position, ("in_custody".to_owned(), Some(1)), "原代上直接绑定，不追加新代");
 
     let replay: WithdrawDepositReceipt =
@@ -391,9 +383,8 @@ async fn postgres_consignment_command_id_does_not_cross_schema_versions() {
          WHERE command_id = $1 AND schema_version = 1",
     )
     .bind(command_id(21).as_uuid())
-    .fetch_one(&world.pool)
-    .await
-    .expect("读取 v1 账本行");
+    .one(&world.pool, "读取 v1 账本行")
+    .await;
     assert_eq!(v1_rows, 1, "夹具必须先有 v1 账本行，否则本例不证明任何事");
     let reverse = world.deposit.request_withdrawal(withdraw(21, 6, 0x32)).await;
     assert!(matches!(reverse, Err(ConsignmentError::CommandIdConflict)), "{reverse:?}");

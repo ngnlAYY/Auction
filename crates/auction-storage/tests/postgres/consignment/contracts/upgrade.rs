@@ -5,6 +5,7 @@ use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
 
 use super::super::deposit::support::{fails, succeeds};
+use crate::support::query_ext::{FetchExt, RunExt};
 use crate::support::{TestDatabase, fixtures};
 
 const AUCTION: &str = "c6000000-0000-4000-8000-000000000001";
@@ -26,9 +27,8 @@ pub(crate) async fn seed_legacy_settlement(pool: &PgPool) {
     .bind(AUCTION)
     .bind(deadline)
     .bind(fixtures::policy_snapshot(deadline, 50_000, 30_000))
-    .execute(pool)
-    .await
-    .expect("写入旧场次");
+    .run(pool, "写入旧场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_commands
             (command_id, command_kind, aggregate_id, request_hash, result_code)
@@ -36,9 +36,8 @@ pub(crate) async fn seed_legacy_settlement(pool: &PgPool) {
     )
     .bind(COMMAND)
     .bind(AUCTION)
-    .execute(pool)
-    .await
-    .expect("写入旧命令");
+    .run(pool, "写入旧命令")
+    .await;
     succeeds(
         pool,
         &format!(
@@ -78,9 +77,8 @@ pub(crate) async fn legacy_rows(pool: &PgPool) -> (String, String, String) {
                 (SELECT to_jsonb(row) FROM public.settlement_obligation_fulfillments AS row)::text,
                 (SELECT to_jsonb(row) FROM public.deliveries AS row)::text",
     )
-    .fetch_one(pool)
+    .one(pool, "读取旧行")
     .await
-    .expect("读取旧行")
 }
 
 #[tokio::test]
@@ -101,9 +99,8 @@ async fn postgres_consignment_contract_upgrade_from_134_keeps_legacy_settlement_
                     AND equipment_id IS NOT NULL
          FROM public.settlement_obligations",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取升级后的来源列");
+    .one(pool, "读取升级后的来源列")
+    .await;
     assert_eq!(origin, (true, true), "旧行是纯拍卖来源");
 }
 
@@ -111,8 +108,7 @@ async fn postgres_consignment_contract_upgrade_from_134_keeps_legacy_settlement_
 /// （不变量 6：来源不明一律失败关闭）。
 #[tokio::test]
 async fn postgres_consignment_auction_obligation_rejects_an_unknown_submission() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_legacy_settlement(pool).await;
     let obligation = |submission: &str| {

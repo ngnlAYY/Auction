@@ -16,6 +16,7 @@ use auction_jobs::consignment::DispatchRound;
 use super::super::dispatch::worker_chain::delivery_facts;
 use super::super::order_stage::assert_order_heads_match_projection;
 use super::chain::{OWN, Order, World};
+use crate::support::query_ext::FetchExt;
 
 /// 购买、软关闭与首派：两条链共用的前半段，返回付款腿首轮的尝试。
 async fn purchased_and_dispatched(order: &Order) -> AttemptKey {
@@ -27,9 +28,8 @@ async fn purchased_and_dispatched(order: &Order) -> AttemptKey {
     order.purchase().await.expect("购买");
     let listing: (String, i64) =
         sqlx::query_as("SELECT state, state_version FROM public.consignment_listings")
-            .fetch_one(pool)
-            .await
-            .expect("挂单");
+            .one(pool, "挂单")
+            .await;
     assert_eq!(listing, ("sale_pending".to_owned(), 6));
     assert_eq!(order.position_state().await, "committed");
     let obligations = if world == World::Main { 3 } else { 4 };
@@ -134,9 +134,8 @@ async fn order_reaches_seller_claim(world: World) {
     // position 已交付、挂单成交关闭、funded 前进，同事务放行卖款；重跑零新增。
     let listing: (String, Option<String>) =
         sqlx::query_as("SELECT state, reason_code FROM public.consignment_listings")
-            .fetch_one(pool)
-            .await
-            .expect("挂单");
+            .one(pool, "挂单")
+            .await;
     assert_eq!(listing, ("closed".to_owned(), Some("sold".to_owned())));
     assert_eq!(order.position_state().await, "handed_over");
     assert_eq!(order.business_state("seller_payout").await, "ready");

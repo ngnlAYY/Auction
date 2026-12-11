@@ -12,6 +12,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support::TestDatabase;
+use crate::support::query_ext::RunExt;
 
 const CREDENTIAL: Uuid = Uuid::from_u128(0x8200_0000_0000_0000_0000_0000_0000_0001);
 const SESSION: Uuid = Uuid::from_u128(0x8200_0000_0000_0000_0000_0000_0000_0002);
@@ -44,16 +45,14 @@ async fn seed(pool: &PgPool) {
         sqlx::query(statement)
             .bind(CREDENTIAL)
             .bind(SESSION)
-            .execute(pool)
-            .await
-            .expect("预检夹具");
+            .run(pool, "预检夹具")
+            .await;
     }
 }
 
 #[tokio::test]
 async fn postgres_consignment_preflight_uid_comes_from_the_active_main_mail_credential() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool: &PgPool = owner.postgres_pool();
     seed(pool).await;
     let preflight = ActiveBotFundingPreflight::new(database.store().await.expect("运行账号"));
@@ -71,9 +70,8 @@ async fn postgres_consignment_preflight_uid_comes_from_the_active_main_mail_cred
          WHERE id = $1",
     )
     .bind(CREDENTIAL)
-    .execute(pool)
-    .await
-    .expect("停用凭据");
+    .run(pool, "停用凭据")
+    .await;
     let error = preflight.preflight(SettlementWorld::Main).await.expect_err("凭据失效必须失败");
     assert!(matches!(error, FundingError::Unavailable), "{error:?}");
 }

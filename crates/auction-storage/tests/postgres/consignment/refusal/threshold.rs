@@ -12,6 +12,7 @@ use super::fixture::{
     LEGS, buyer, command, count, good_evidence, seed_base, seed_intakes, seller, submission, submit,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::scalar;
 
 async fn gate(store: &DatabaseStore, n: u128) -> bool {
     store.test_purchase_gate(command(900 + n), buyer(), seller(), None).await.expect("阻断读")
@@ -19,10 +20,8 @@ async fn gate(store: &DatabaseStore, n: u128) -> bool {
 
 #[tokio::test]
 async fn postgres_consignment_refusal_threshold_commits_whole_sanction_and_counts_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let owner = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed_base(owner).await;
     seed_intakes(owner, 4).await;
 
@@ -47,12 +46,13 @@ async fn postgres_consignment_refusal_threshold_commits_whole_sanction_and_count
     assert_eq!(count(owner, "consignment_sanctions").await, 1);
     assert_eq!(count(owner, "consignment_sanction_members").await, 3);
     assert_eq!(count(owner, "consignment_account_work").await, 1);
-    let state: String =
-        sqlx::query_scalar("SELECT state FROM public.consignment_sanctions WHERE id = $1")
-            .bind(sanction.sanction_id)
-            .fetch_one(owner)
-            .await
-            .expect("处罚状态");
+    let state: String = scalar(
+        owner,
+        "SELECT state FROM public.consignment_sanctions WHERE id = $1",
+        sanction.sanction_id,
+        "处罚状态",
+    )
+    .await;
     assert_eq!(state, "pending");
     assert!(gate(&store, 3).await);
 
@@ -69,10 +69,8 @@ async fn postgres_consignment_refusal_threshold_commits_whole_sanction_and_count
 #[tokio::test]
 async fn postgres_consignment_refusal_second_crossing_in_same_cycle_is_recorded_without_second_sanction()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let owner = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed_base(owner).await;
     // 生产默认阈值 3：同一合同再借付款腿的首派建三个接管行（腿身份按义务区分），共六份合格拒收。
     succeeds(owner, &original_dispatch_sql()).await;
@@ -106,10 +104,8 @@ async fn postgres_consignment_refusal_second_crossing_in_same_cycle_is_recorded_
 
 #[tokio::test]
 async fn postgres_consignment_refusal_failed_sanction_step_rolls_back_everything() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let owner = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed_base(owner).await;
     seed_intakes(owner, 3).await;
     submit(&store, 1).await;

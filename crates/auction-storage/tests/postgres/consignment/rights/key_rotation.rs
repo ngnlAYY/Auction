@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use super::super::deposit::support::{fails, succeeds};
 use super::fixture::{IDENTITY, Rig, TestCrypto, challenge_command};
+use crate::support::query_ext::FetchExt;
 
 const OUTBOX: &str = "consignment_right_notice_outbox";
 /// 夹具密码适配器写入的旧钥标识。
@@ -53,9 +54,8 @@ async fn frozen_columns(pool: &PgPool, challenge_id: Uuid) -> serde_json::Value 
          FROM public.consignment_right_notice_outbox AS outbox WHERE challenge_id = $1",
     )
     .bind(challenge_id)
-    .fetch_one(pool)
+    .one(pool, "outbox 快照")
     .await
-    .expect("outbox 快照")
 }
 
 /// 库里的当前密文，按 `密文 ‖ 指纹` 拆开。
@@ -65,9 +65,8 @@ async fn stored_secret(pool: &PgPool, challenge_id: Uuid) -> SealedChallengeSecr
          FROM public.consignment_right_notice_outbox WHERE challenge_id = $1",
     )
     .bind(challenge_id)
-    .fetch_one(pool)
-    .await
-    .expect("outbox 密文");
+    .one(pool, "outbox 密文")
+    .await;
     let split = payload.len() - 64;
     SealedChallengeSecret::new(
         payload[..split].to_vec(),

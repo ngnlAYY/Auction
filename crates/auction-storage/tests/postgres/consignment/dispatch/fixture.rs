@@ -273,9 +273,7 @@ pub(super) struct Seeded {
 impl Seeded {
     /// 代管中的 main 件已上架（available），尚未购买。
     pub(super) async fn available() -> Self {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("以维护账号连接");
-        let runtime = database.store().await.expect("以运行账号连接");
+        let (database, owner, runtime) = TestDatabase::owner_runtime().await;
         seed_main_custody(owner.postgres_pool()).await;
         succeeds(owner.postgres_pool(), &available_sql()).await;
         prepare_send_credential(owner.postgres_pool()).await;

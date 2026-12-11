@@ -30,6 +30,7 @@ use super::super::ledger136::returns::{
 use super::command_sql::{V7_AT, command, event, listing_update};
 use crate::support::TestDatabase;
 use crate::support::fixtures::count;
+use crate::support::query_ext::FetchExt;
 
 pub(in crate::consignment) const DISPOSITION: &str = "c7d20000-0000-4000-8000-000000000001";
 const OTHER_DISPOSITION: &str = "c7d20000-0000-4000-8000-000000000002";
@@ -73,9 +74,7 @@ fn uuid(text: &str) -> Uuid {
 /// cancel_unpaid 的反例：没有处置，或处置不是“关闭原买方交割”（保留合同），都不得封闭。
 #[tokio::test]
 async fn postgres_consignment_recovery_cancel_unpaid_needs_a_closing_disposition() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
-    let runtime = database.store().await.expect("运行账号");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_refund(pool).await;
     seed_consumption(pool).await;
@@ -93,9 +92,7 @@ async fn postgres_consignment_recovery_cancel_unpaid_needs_a_closing_disposition
 /// 同处置重放幂等；别的处置 ID 不能再封闭同一 Sale。
 #[tokio::test]
 async fn postgres_consignment_recovery_cancel_unpaid_closes_the_sale_with_zero_funding() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
-    let runtime = database.store().await.expect("运行账号");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_refund(pool).await;
     seed_consumption(pool).await;
@@ -121,9 +118,8 @@ async fn postgres_consignment_recovery_cancel_unpaid_closes_the_sale_with_zero_f
          WHERE contract_id = $1",
     )
     .bind(contract)
-    .fetch_one(pool)
-    .await
-    .expect("封闭事实");
+    .one(pool, "封闭事实")
+    .await;
     assert_eq!(
         (kind.as_str(), basis),
         ("cancelled_unpaid", format!("unpaid-recovery:{DISPOSITION}"))
@@ -144,9 +140,7 @@ async fn postgres_consignment_recovery_cancel_unpaid_closes_the_sale_with_zero_f
 /// 已付款的 Sale 不能按未付取消：funded 投影与收款分录在，写端拒绝，没有封闭事实。
 #[tokio::test]
 async fn postgres_consignment_recovery_cancel_unpaid_refuses_a_paid_sale() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
-    let runtime = database.store().await.expect("运行账号");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_unpaid(pool).await;
     succeeds(pool, &refund_dispatch_sql()).await;
@@ -254,8 +248,7 @@ pub(super) async fn seed_unpaid_recovered(pool: &PgPool, enabled: bool) {
 /// cancelled_unpaid 封闭事实齐备才放行；缺任一项、原因不是 unpaid_recovered、事件 actor 不是 worker 都拒绝。
 #[tokio::test]
 async fn postgres_consignment_recovery_sale_pending_hold_needs_the_disposition_and_the_closure() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_refund(pool).await;
     seed_consumption(pool).await;
@@ -293,9 +286,8 @@ async fn postgres_consignment_recovery_sale_pending_hold_needs_the_disposition_a
     succeeds(pool, &HoldBatch::complete().sql()).await;
     let (state, reason): (String, Option<String>) =
         sqlx::query_as("SELECT state, reason_code FROM public.consignment_listings")
-            .fetch_one(pool)
-            .await
-            .expect("读取挂单");
+            .one(pool, "读取挂单")
+            .await;
     assert_eq!((state.as_str(), reason.as_deref()), ("held_off_market", Some("unpaid_recovered")));
 }
 
@@ -344,8 +336,7 @@ fn forced_command() -> ResolveReturn {
 /// 零资金分录；重放不改库；随后自动重列（冻结开关为开）先回库再得到新代。不支持的挂单效果确定拒绝、不写任何行。
 #[tokio::test]
 async fn postgres_consignment_recovery_resolve_return_applies_the_unpaid_recovery_effects() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     seed_refund(pool).await;
@@ -390,9 +381,8 @@ async fn postgres_consignment_recovery_resolve_return_applies_the_unpaid_recover
          WHERE contract_id = $1 AND closure_kind = 'cancelled_unpaid'",
     )
     .bind(uuid(CONTRACT))
-    .fetch_one(pool)
-    .await
-    .expect("未付取消封闭事实");
+    .one(pool, "未付取消封闭事实")
+    .await;
     assert_eq!(basis, format!("unpaid-recovery:{}", receipt.disposition_id));
     assert_eq!(
         listing_state(pool).await,
@@ -401,18 +391,16 @@ async fn postgres_consignment_recovery_resolve_return_applies_the_unpaid_recover
     let (actor, kind): (String, String) = sqlx::query_as(
         "SELECT actor_kind, event_kind FROM public.consignment_events WHERE state_version = 7",
     )
-    .fetch_one(pool)
-    .await
-    .expect("hold_set 事件");
+    .one(pool, "hold_set 事件")
+    .await;
     assert_eq!((actor.as_str(), kind.as_str()), ("worker", "hold_set"));
     let changes: serde_json::Value = sqlx::query_scalar(
         "SELECT result_body -> 'listing_changes' FROM public.consignment_commands
          WHERE command_id = $1",
     )
     .bind(uuid(FORCED_COMMAND))
-    .fetch_one(pool)
-    .await
-    .expect("回执里的挂单变更");
+    .one(pool, "回执里的挂单变更")
+    .await;
     assert_eq!(changes[0]["hold_reason"], "unpaid_recovered");
     assert_eq!(count(pool, funding).await, funding_before, "零资金分录、零补偿");
     assert_eq!(count(pool, stage_events).await, stages_before + 1, "订单阶段事件同事务");
@@ -420,9 +408,8 @@ async fn postgres_consignment_recovery_resolve_return_applies_the_unpaid_recover
         "SELECT public_payload FROM public.realtime_events
          WHERE kind = 'consignment.order_stage_changed' ORDER BY stream_sequence DESC LIMIT 1",
     )
-    .fetch_one(pool)
-    .await
-    .expect("订单阶段事件");
+    .one(pool, "订单阶段事件")
+    .await;
     assert_eq!(
         (&stage["order_state"], &stage["payment_stage"], &stage["payout_stage"]),
         (&json!("cancelled"), &json!("closed"), &json!("closed")),
@@ -453,7 +440,6 @@ async fn postgres_consignment_recovery_resolve_return_applies_the_unpaid_recover
 
 async fn listing_state(pool: &PgPool) -> (String, Option<String>, i64) {
     sqlx::query_as("SELECT state, reason_code, state_version FROM public.consignment_listings")
-        .fetch_one(pool)
+        .one(pool, "读取挂单")
         .await
-        .expect("读取挂单")
 }

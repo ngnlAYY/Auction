@@ -6,6 +6,7 @@ use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1};
 use super::super::deposit::support::{check, fails, succeeds};
 use super::fixture::{PAY_DELIVERY, PAY_MID, PURCHASED_AT, original_dispatch_sql, seed_purchased};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const UID: &str = "7001";
 const RECEIPT_KEY: &str = "c6900000-0000-4000-8000-000000000001";
@@ -147,15 +148,13 @@ async fn counts(pool: &PgPool) -> (i64, i64, i64) {
                 (SELECT count(*) FROM public.consignment_funded_sales)",
     )
     .bind(OPENING_ENTRY)
-    .fetch_one(pool)
+    .one(pool, "读取实收计数")
     .await
-    .expect("读取实收计数")
 }
 
 #[tokio::test]
 async fn postgres_consignment_ledger136_cod_receipt_conserves_gross_opening_and_new_issue() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
 
@@ -190,9 +189,8 @@ async fn postgres_consignment_ledger136_cod_receipt_conserves_gross_opening_and_
          WHERE kind = 'issue' AND source_id = $1::uuid",
     )
     .bind(PAYMENT_SOURCE)
-    .fetch_one(pool)
-    .await
-    .expect("读取付款 source 发行额");
+    .one(pool, "读取付款 source 发行额")
+    .await;
     assert_eq!(issued, 41);
 
     // 同一经济实收（原 UID、世界、原付款 Sent MID、COD 腿）只有一份结果。
@@ -219,8 +217,7 @@ async fn postgres_consignment_ledger136_cod_receipt_conserves_gross_opening_and_
 #[tokio::test]
 async fn postgres_consignment_ledger136_opening_slices_never_overlap_and_opening_cannot_issue_directly()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
 

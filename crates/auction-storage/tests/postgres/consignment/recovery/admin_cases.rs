@@ -15,6 +15,7 @@ use uuid::Uuid;
 use super::super::deposit::support::{POSITION, USER_1, succeeds};
 use super::{CASE, FACT, PROOF, command_ids, fact_sql, proof_sql, seed};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const BASIS: &str = "7c900000-0000-4000-8000-000000000001";
 /// 人工结果的 Admin 命令（UUIDv4，账本里原本不存在）。
@@ -70,16 +71,13 @@ async fn open_case(runtime: &DatabaseStore, pool: &PgPool, commands: &[String]) 
 
 async fn outcome_rows(pool: &PgPool) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM public.consignment_loss_case_outcomes")
-        .fetch_one(pool)
+        .one(pool, "读取行数")
         .await
-        .expect("读取行数")
 }
 
 #[tokio::test]
 async fn postgres_consignment_loss_admin_port_appends_replays_and_arbitrates_versions() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let commands = command_ids(pool, 5).await;
@@ -117,9 +115,7 @@ async fn postgres_consignment_loss_admin_port_appends_replays_and_arbitrates_ver
 
 #[tokio::test]
 async fn postgres_consignment_loss_admin_port_rejects_a_reused_command_id_with_another_request() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let commands = command_ids(pool, 5).await;

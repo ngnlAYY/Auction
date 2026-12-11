@@ -25,6 +25,7 @@ use super::super::super::deposit::support::{
 use super::super::super::ledger136::fixture::original_dispatch_sql;
 use super::{Closure, World, closure_sql, command_id, id, seller, unknown_refund_sql};
 use crate::support::doubles::FakeContent;
+use crate::support::query_ext::FetchExt;
 
 /// 同一卖家另一件占活动额度的挂单（resolving）与它的登记命令；明显的假 UUID。
 const OTHER_LISTING: &str = "c7f40000-0000-4000-8000-000000000001";
@@ -69,9 +70,8 @@ async fn postgres_sale_withdrawal_appends_withdrawal_only_generation_after_a_sea
          WHERE position_id = $1 AND version = 4",
     )
     .bind(id(POSITION))
-    .fetch_one(&world.pool)
-    .await
-    .expect("回库事件");
+    .one(&world.pool, "回库事件")
+    .await;
     assert_eq!((kind.as_str(), closure), ("uncommitted", Some(id(CONTRACT))));
     let (generation, predecessor_contract, predecessor_generation, proof_ref): (
         i64,
@@ -83,9 +83,8 @@ async fn postgres_sale_withdrawal_appends_withdrawal_only_generation_after_a_sea
          FROM public.consignment_contracts c
          JOIN public.consignment_withdrawals w ON w.contract_id = c.contract_id",
     )
-    .fetch_one(&world.pool)
-    .await
-    .expect("Withdrawal");
+    .one(&world.pool, "Withdrawal")
+    .await;
     assert_eq!(
         (generation, predecessor_contract, predecessor_generation),
         (2, Some(id(CONTRACT)), Some(1))
@@ -180,9 +179,8 @@ async fn active_quota(world: &World) -> i64 {
            AND state IN ('resolving', 'displayed', 'awaiting_deposit', 'available')",
     )
     .bind(id(USER_1))
-    .fetch_one(&world.pool)
+    .one(&world.pool, "活动额度")
     .await
-    .expect("活动额度")
 }
 
 /// 自动重列关闭（夹具不走任何自动重列）、运营止售有效、卖家额度已满时，卖家仍可从已封闭的
@@ -395,9 +393,8 @@ async fn postgres_sale_gen1_write_start_and_attempt_insert_rejected_when_gen2_in
          WHERE contract_id = $1::uuid AND obligation_kind = 'winner_equipment_cod'",
     )
     .bind(CONTRACT)
-    .fetch_one(&world.owner)
-    .await
-    .expect("读取 Gen-1 义务");
+    .one(&world.owner, "读取 Gen-1 义务")
+    .await;
     let gen1_delivery = uuid::Uuid::new_v4();
     let gen1_round = uuid::Uuid::new_v4();
     let gen1_token = uuid::Uuid::new_v4();

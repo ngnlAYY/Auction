@@ -11,6 +11,7 @@ use super::super::ledger136::returns::seed as seed_refund;
 use super::super::recovery::unpaid_recovery::{DISPOSITION, disposition_sql, seed_consumption};
 use super::fixture::UID;
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 fn uuid(text: &str) -> Uuid {
     text.parse().expect("夹具 UUID")
@@ -28,9 +29,8 @@ async fn seed_quarantine_allocation(pool: &PgPool) -> Uuid {
     )
     .bind(source_id)
     .bind(UID)
-    .execute(pool)
-    .await
-    .expect("写入对账来源");
+    .run(pool, "写入对账来源")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_funding_allocations
             (id, uid, purpose, amount)
@@ -38,9 +38,8 @@ async fn seed_quarantine_allocation(pool: &PgPool) -> Uuid {
     )
     .bind(q_alloc)
     .bind(UID)
-    .execute(pool)
-    .await
-    .expect("写入隔离分配");
+    .run(pool, "写入隔离分配")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_funding_entries
             (id, command_id, uid, credit_id, source_id, amount, kind, proof_digest)
@@ -51,9 +50,8 @@ async fn seed_quarantine_allocation(pool: &PgPool) -> Uuid {
     .bind(UID)
     .bind(q_alloc)
     .bind(source_id)
-    .execute(pool)
-    .await
-    .expect("写入隔离发行分录");
+    .run(pool, "写入隔离发行分录")
+    .await;
     q_alloc
 }
 
@@ -75,9 +73,8 @@ async fn insert_contract_allocation_transfer(
     .bind(UID)
     .bind(purpose)
     .bind(uuid(CONTRACT))
-    .execute(pool)
-    .await
-    .expect("写入合同分配");
+    .run(pool, "写入合同分配")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_funding_entries
             (id, command_id, uid, debit_id, credit_id, amount, kind, proof_digest)
@@ -88,16 +85,13 @@ async fn insert_contract_allocation_transfer(
     .bind(UID)
     .bind(debit_id)
     .bind(alloc_id)
-    .execute(pool)
-    .await
-    .expect("写入转移分录");
+    .run(pool, "写入转移分录")
+    .await;
 }
 
 #[tokio::test]
 async fn postgres_consignment_funding_cancel_unpaid_ignores_carrier_and_writeoff_entries() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
-    let runtime = database.store().await.expect("运行账号");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_refund(pool).await;
     seed_consumption(pool).await;
@@ -133,9 +127,7 @@ async fn postgres_consignment_funding_cancel_unpaid_ignores_carrier_and_writeoff
 
 #[tokio::test]
 async fn postgres_consignment_funding_cancel_unpaid_rejects_non_carrier_contract_entries() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
-    let runtime = database.store().await.expect("运行账号");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_refund(pool).await;
     seed_consumption(pool).await;
@@ -158,8 +150,7 @@ async fn postgres_consignment_funding_cancel_unpaid_rejects_non_carrier_contract
         .expect_err("存在非载体合同资金分录时必须按冲突拒绝");
     assert!(matches!(error, FundingError::Conflict), "{error:?}");
     let closures: i64 = sqlx::query_scalar("SELECT count(*) FROM public.consignment_sale_closures")
-        .fetch_one(pool)
-        .await
-        .expect("读取封闭数");
+        .one(pool, "读取封闭数")
+        .await;
     assert_eq!(closures, 0);
 }

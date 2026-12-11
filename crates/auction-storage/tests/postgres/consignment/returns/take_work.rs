@@ -17,6 +17,7 @@ use super::fixture::{
     MANIFEST, Rts, original_facts, seed_main_readiness, seed_original_rts, service, session_binding,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// (投递状态, fence, 该工作的 attempt 数, 起写事实数)
 async fn take_state(pool: &PgPool, work_id: Uuid) -> (String, i64, i64, i64) {
@@ -29,9 +30,8 @@ async fn take_state(pool: &PgPool, work_id: Uuid) -> (String, i64, i64, i64) {
          WHERE w.id = $1",
     )
     .bind(work_id)
-    .fetch_one(pool)
+    .one(pool, "读取 Take 工作")
     .await
-    .expect("读取 Take 工作")
 }
 
 async fn claim_return_take(
@@ -49,8 +49,7 @@ async fn claim_return_take(
 #[tokio::test]
 async fn postgres_consignment_returns_disposition_claim_leaves_intake_take_work_to_the_return_source()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     let rts = Rts { n: 1 };
@@ -66,9 +65,8 @@ async fn postgres_consignment_returns_disposition_claim_leaves_intake_take_work_
            AND status NOT IN ('succeeded', 'failed', 'manual_reconcile')",
     )
     .bind(receipt.work_id)
-    .execute(pool)
-    .await
-    .expect("收口寄售处置自己的工作");
+    .run(pool, "收口寄售处置自己的工作")
+    .await;
     assert_eq!(take_state(pool, receipt.work_id).await, ("prepared".to_owned(), 0, 0, 0));
 
     let now = Timestamp::now();
@@ -91,8 +89,7 @@ async fn postgres_consignment_returns_disposition_claim_leaves_intake_take_work_
 /// 领取（零新 fence、零新 attempt、起写事实仍只有一条）。
 #[tokio::test]
 async fn postgres_consignment_returns_take_source_never_reclaims_a_started_take() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     let rts = Rts { n: 2 };
@@ -132,9 +129,8 @@ async fn postgres_consignment_returns_take_source_never_reclaims_a_started_take(
          WHERE id = $1",
     )
     .bind(claim.work.delivery_id)
-    .execute(pool)
-    .await
-    .expect("让租约过期");
+    .run(pool, "让租约过期")
+    .await;
     assert_eq!(claim_return_take(&store).await, None, "已起写的 Take 不再领取");
     assert_eq!(take_state(pool, receipt.work_id).await, ("claimed".to_owned(), 1, 1, 1));
 }
@@ -142,8 +138,7 @@ async fn postgres_consignment_returns_take_source_never_reclaims_a_started_take(
 /// 退件 Take 领取同样按世界就绪选行：没有就绪行时返回空（不报错、不推进 fence），就绪后可领。
 #[tokio::test]
 async fn postgres_consignment_returns_take_claim_waits_for_world_readiness() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     let rts = Rts { n: 3 };

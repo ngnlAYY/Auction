@@ -10,6 +10,7 @@ use super::production::history_query::HISTORY_SQL;
 use super::production::lots::{LISTING_COLLISION_SQL, insert_registration_baselines};
 use super::production::occupancy::{ACTIVE_COUNT_SQL, HOURLY_COUNT_SQL};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 fn explain(sql: &str) -> AssertSqlSafe<String> {
     AssertSqlSafe(format!("EXPLAIN (ANALYZE, BUFFERS) {sql}"))
@@ -21,36 +22,32 @@ async fn check_plans(cx: &mut PgConnection, listing_id: Uuid) {
             "collision",
             sqlx::query_scalar::<_, String>(explain(LISTING_COLLISION_SQL))
                 .bind(listing_id)
-                .fetch_all(&mut *cx)
-                .await
-                .expect("碰撞执行计划"),
+                .all(&mut *cx, "碰撞执行计划")
+                .await,
         ),
         (
             "history",
             sqlx::query_scalar::<_, String>(explain(HISTORY_SQL))
                 .bind("main")
                 .bind("42")
-                .fetch_all(&mut *cx)
-                .await
-                .expect("历史执行计划"),
+                .all(&mut *cx, "历史执行计划")
+                .await,
         ),
         (
             "hourly",
             sqlx::query_scalar::<_, String>(explain(HOURLY_COUNT_SQL))
                 .bind(SELLER)
                 .bind(at(END))
-                .fetch_all(&mut *cx)
-                .await
-                .expect("小时额度执行计划"),
+                .all(&mut *cx, "小时额度执行计划")
+                .await,
         ),
         (
             "activity",
             sqlx::query_scalar::<_, String>(explain(ACTIVE_COUNT_SQL))
                 .bind(SELLER)
                 .bind(at(END))
-                .fetch_all(&mut *cx)
-                .await
-                .expect("活动额度执行计划"),
+                .all(&mut *cx, "活动额度执行计划")
+                .await,
         ),
     ];
     let mut missing = Vec::new();
@@ -136,10 +133,8 @@ async fn postgres_explain_access_paths() {
     commit(tx).await;
 
     let mut cx = pool.acquire().await.expect("计划连接");
-    let pg_version: String = sqlx::query_scalar("SHOW server_version_num")
-        .fetch_one(&mut *cx)
-        .await
-        .expect("测试服务器版本");
+    let pg_version: String =
+        sqlx::query_scalar("SHOW server_version_num").one(&mut *cx, "测试服务器版本").await;
     assert!(pg_version.starts_with("18"));
     batch(&mut cx, "ANALYZE;").await;
     check_plans(&mut cx, listing.listing_id).await;

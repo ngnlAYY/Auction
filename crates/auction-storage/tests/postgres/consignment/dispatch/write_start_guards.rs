@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::super::deposit::support::{CREDENTIAL, POSITION};
 use super::fixture::{PRICE, Seeded, frozen, round_key, uuid};
 use crate::support::lock_waiters::lock_wait_observed;
+use crate::support::query_ext::RunExt;
 
 fn binding(version: i64) -> DeliverySendCredentialBinding {
     DeliverySendCredentialBinding {
@@ -150,9 +151,8 @@ async fn postgres_consignment_dispatch_write_start_waits_on_position_without_hol
         "SELECT 1 FROM public.consignment_custody_positions WHERE id = $1::uuid FOR UPDATE",
     )
     .bind(POSITION)
-    .execute(&mut *holder)
-    .await
-    .expect("持有 position");
+    .run(&mut *holder, "持有 position")
+    .await;
     let runtime = seeded.runtime.clone();
     let start = tokio::spawn(async move {
         runtime
@@ -171,9 +171,8 @@ async fn postgres_consignment_dispatch_write_start_waits_on_position_without_hol
     // 起写正等 position：它此刻不得已持有投递行锁，否则这一步与它互等成环（只有死锁检测能解开）。
     sqlx::query("SELECT 1 FROM public.deliveries WHERE id = $1 FOR UPDATE NOWAIT")
         .bind(seeded.delivery_id)
-        .execute(&mut *holder)
-        .await
-        .expect("起写等 position 时不持有投递行锁");
+        .run(&mut *holder, "起写等 position 时不持有投递行锁")
+        .await;
     holder.commit().await.expect("释放持有事务");
     // 许可唯一：持有者放手后起写完成，恰一条冻结尝试与一条寄售尝试。
     let outcome = start.await.expect("起写任务").expect("起写完成");

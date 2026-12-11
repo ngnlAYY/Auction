@@ -25,6 +25,7 @@ use super::super::ledger136::purchase::buyer_claimed_original_sql;
 use super::super::refusal::fixture::{buyer, command};
 use super::sanction_handoff::Env;
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 fn admin_command(seed: u128) -> Uuid {
     Uuid::from_u128(0x5210_0000_0000_4000_8000_0000_0000_0000 + seed)
@@ -154,9 +155,8 @@ async fn wait_for_an_advisory_lock_wait(pool: &sqlx::PgPool) {
                             WHERE datname = current_database() AND wait_event_type = 'Lock'
                               AND wait_event = 'advisory' AND pid <> pg_backend_pid())",
         )
-        .fetch_one(pool)
-        .await
-        .expect("读取等待状态");
+        .one(pool, "读取等待状态")
+        .await;
         if waiting {
             return;
         }
@@ -199,9 +199,7 @@ async fn postgres_consignment_lookup_probe_counts_pending_sanction_work() {
 #[tokio::test]
 async fn postgres_consignment_recovery_unban_without_consignment_history_touches_no_consignment_rows()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
-    let store = database.store().await.expect("运行账号");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     let user = Uuid::from_u128(0x5211_0000_0000_4000_8000_0000_0000_0001);
     succeeds(
@@ -215,9 +213,8 @@ async fn postgres_consignment_recovery_unban_without_consignment_history_touches
     let version = || async {
         sqlx::query_scalar::<_, i64>("SELECT state_version FROM public.users WHERE id = $1")
             .bind(user)
-            .fetch_one(pool)
+            .one(pool, "用户版本")
             .await
-            .expect("用户版本")
     };
     let mut blacklist = mutation(AdminUserMutationAction::Blacklist, 4, version().await);
     blacklist.user_id = user;
@@ -237,8 +234,7 @@ async fn postgres_consignment_recovery_unban_without_consignment_history_touches
         "SELECT revoked_at IS NOT NULL FROM public.user_blacklist WHERE user_id = $1",
     )
     .bind(user)
-    .fetch_one(pool)
-    .await
-    .expect("黑名单");
+    .one(pool, "黑名单")
+    .await;
     assert!(revoked, "拍卖侧的解禁照常撤销黑名单");
 }

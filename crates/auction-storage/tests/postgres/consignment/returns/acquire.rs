@@ -15,6 +15,7 @@ use super::super::deposit::support::succeeds;
 use super::super::ledger136::fixture::{PAY_DELIVERY, PAY_MID, original_dispatch_sql};
 use super::fixture::{Rts, acquire, archived_empty_final_sql, seed_refund_rts, service};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 async fn count(pool: &PgPool, table: &str) -> i64 {
     let sql = match table {
@@ -47,8 +48,7 @@ fn rejection(error: &ConsignmentError) -> Option<DepositBusinessRejection> {
 
 #[tokio::test]
 async fn postgres_consignment_returns_rts_acquires_one_intake_one_take_work_one_final() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     seed_refund_rts(pool, &store, Rts { n: 1 }).await;
@@ -63,9 +63,8 @@ async fn postgres_consignment_returns_rts_acquires_one_intake_one_take_work_one_
     let (intake, work, decision): (Uuid, Uuid, Uuid) = sqlx::query_as(
         "SELECT id, take_work_id, decision_id FROM public.consignment_return_intakes",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取 intake");
+    .one(pool, "读取 intake")
+    .await;
     assert_eq!((receipt.intake_id, receipt.work_id, receipt.decision_id), (intake, work, decision));
 
     // 重放：同 K 同命令得原回执，零新增行。
@@ -80,8 +79,7 @@ async fn postgres_consignment_returns_rts_acquires_one_intake_one_take_work_one_
 #[tokio::test]
 async fn postgres_consignment_returns_second_mid_foreign_origin_and_unmatched_manifest_never_acquire()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     seed_refund_rts(pool, &store, Rts { n: 1 }).await;
@@ -145,8 +143,7 @@ async fn footprint(pool: &PgPool) -> (i64, i64, i64, i64, i64, i64) {
 /// K 已先以另一种终局封口：RTS 接管得 `disposition_conflict`，零 intake、零 Take 工作、零新增终局。
 #[tokio::test]
 async fn postgres_consignment_returns_k_with_opposite_final_disposition_is_a_conflict() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     seed_refund_rts(pool, &store, Rts { n: 1 }).await;
@@ -167,17 +164,15 @@ async fn postgres_consignment_returns_k_with_opposite_final_disposition_is_a_con
     let kind: String = sqlx::query_scalar(
         "SELECT kind FROM public.mail_final_dispositions WHERE external_mid = '601'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取终局");
+    .one(pool, "读取终局")
+    .await;
     assert_eq!(kind, "archived_empty");
 }
 
 /// 接管整封全有全无：Take 工作或 intake 写入失败，终局、决定、工作、账本都回滚；同命令重试成功。
 #[tokio::test]
 async fn postgres_consignment_returns_acquire_rolls_back_the_whole_envelope_on_failure() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     seed_refund_rts(pool, &store, Rts { n: 1 }).await;
@@ -221,8 +216,7 @@ async fn postgres_consignment_returns_acquire_rolls_back_the_whole_envelope_on_f
 /// 同 K 异决定参数（Sent MID、冻结清单）不是重放：同命令 ID 异摘要得 `command_id_conflict`，不改写接管。
 #[tokio::test]
 async fn postgres_consignment_returns_acquire_with_other_decision_parameters_conflicts_by_digest() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     seed_refund_rts(pool, &store, Rts { n: 1 }).await;

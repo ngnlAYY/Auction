@@ -26,6 +26,7 @@ use uuid::Uuid;
 use super::registration_fixture::ResolvingRegistration;
 use crate::support::TestDatabase;
 use crate::support::fixtures;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const OLD: &str = "fake-rotation-old";
 const CURRENT: &str = "fake-rotation-current";
@@ -63,9 +64,8 @@ async fn seed_replay(
     .bind(wrapped.wrapped_key())
     .bind(wrapped.nonce().as_slice())
     .bind(wrapped.encryption_key_id())
-    .execute(pool)
-    .await
-    .expect("写入比较钥包装");
+    .run(pool, "写入比较钥包装")
+    .await;
 }
 
 async fn seed_auction(
@@ -80,9 +80,8 @@ async fn seed_auction(
     )
     .bind(equipment_pk)
     .bind(eid)
-    .execute(pool)
-    .await
-    .expect("写入拍卖装备");
+    .run(pool, "写入拍卖装备")
+    .await;
     sqlx::query(
         "INSERT INTO public.equipment_secrets
          (equipment_id, ciphertext, nonce, encryption_key_id, fingerprint)
@@ -93,9 +92,8 @@ async fn seed_auction(
     .bind(envelope.nonce())
     .bind(envelope.encryption_key_id())
     .bind(envelope.fingerprint())
-    .execute(pool)
-    .await
-    .expect("写入拍卖装备信封");
+    .run(pool, "写入拍卖装备信封")
+    .await;
 }
 
 async fn seed_registration(
@@ -134,9 +132,8 @@ async fn seed_registration(
     .bind(envelope.nonce())
     .bind(envelope.encryption_key_id())
     .bind(envelope.fingerprint())
-    .execute(&mut *tx)
-    .await
-    .expect("写入登记信封");
+    .run(&mut *tx, "写入登记信封")
+    .await;
     tx.commit().await.expect("登记事实同事务提交");
 }
 
@@ -147,9 +144,8 @@ async fn retire_registration(pool: &PgPool) {
                 encryption_key_id = NULL, fingerprint = NULL WHERE listing_id = $1",
     )
     .bind(SHARED)
-    .execute(pool)
-    .await
-    .expect("退休登记凭证");
+    .run(pool, "退休登记凭证")
+    .await;
 }
 
 fn fake_key() -> EquipmentKey {
@@ -370,9 +366,8 @@ async fn assert_stale_cas_is_rejected(change_nonce: bool) {
         .bind(changed_key)
         .bind(&changed_nonce)
         .bind(SHARED)
-        .execute(pool)
-        .await
-        .expect("扫描后并发改动原信封");
+        .run(pool, "扫描后并发改动原信封")
+        .await;
     assert!(matches!(
         replace_key_envelope(pool, &scanned[0], &rotated_equipment(&envelope)).await,
         Err(auction_storage::KeyRotationError::Conflict)
@@ -416,9 +411,8 @@ async fn postgres_equipment_rotation_rechecks_retirement_without_reviving_envelo
     )
     .bind(REGISTRATION_AAD)
     .bind(SHARED)
-    .fetch_one(pool)
-    .await
-    .expect("读取退休事实");
+    .one(pool, "读取退休事实")
+    .await;
     assert!(erased);
     pool.close().await;
 }
@@ -440,9 +434,8 @@ async fn postgres_equipment_rotation_two_processes_only_one_cas_wins() {
     let mut lock = pool.begin().await.expect("同步事务");
     sqlx::query("SELECT id FROM public.consignment_replay_keys WHERE id = $1 FOR UPDATE")
         .bind(SHARED)
-        .execute(&mut *lock)
-        .await
-        .expect("先锁行");
+        .run(&mut *lock, "先锁行")
+        .await;
 
     let release = async {
         tokio::time::timeout(Duration::from_secs(10), async {
@@ -452,9 +445,8 @@ async fn postgres_equipment_rotation_two_processes_only_one_cas_wins() {
                      WHERE datname = current_database() AND wait_event_type = 'Lock'
                        AND query LIKE 'UPDATE public.consignment_replay_keys%'",
                 )
-                .fetch_one(pool)
-                .await
-                .expect("观察两个独立写入者");
+                .one(pool, "观察两个独立写入者")
+                .await;
                 if waiters == 2 {
                     break;
                 }
@@ -512,9 +504,8 @@ async fn postgres_equipment_rotation_preserves_both_replay_key_roles_and_macs() 
 
     let roles: Vec<(Uuid, bool)> =
         sqlx::query_as("SELECT id, write_current FROM public.consignment_replay_keys ORDER BY id")
-            .fetch_all(pool)
-            .await
-            .expect("读取轮换后所有比较钥角色");
+            .all(pool, "读取轮换后所有比较钥角色")
+            .await;
     assert_eq!(roles, [(SHARED, true), (SECOND, false)]);
     let page = StoredKeyEnvelope::scan_equipment_for_verification(pool, None, 10)
         .await
@@ -548,9 +539,8 @@ async fn postgres_equipment_rotation_rewrap_preserves_the_retired_logical_key_an
 
     sqlx::query("UPDATE public.consignment_replay_keys SET write_current = false WHERE id = $1")
         .bind(SHARED)
-        .execute(pool)
-        .await
-        .expect("逻辑钥降为只校验");
+        .run(pool, "逻辑钥降为只校验")
+        .await;
     let new_wrapped = current_only.generate_wrapped(SECOND).expect("新一代逻辑钥");
     seed_replay(pool, SECOND, &new_wrapped, true).await;
 
@@ -910,9 +900,8 @@ async fn postgres_cli_retirement_opens_replay_wrappers_and_reports_a_chinese_fai
          WHERE id = $1",
     )
     .bind(SHARED)
-    .execute(pool)
-    .await
-    .expect("篡改包装但保留当前钥 ID 和包形状");
+    .run(pool, "篡改包装但保留当前钥 ID 和包形状")
+    .await;
     assert_eq!(changed.rows_affected(), 1);
     let output = cli.retirement_check();
     assert_eq!(output.status.code(), Some(5), "打不开比较钥包装时必须拒绝退休");

@@ -22,6 +22,7 @@ use super::{
     all_command_ids, buyer_side_snapshot, claim_released, confirm, loss_rows, prior_receipts,
     record_proof, rejection,
 };
+use crate::support::query_ext::{FetchExt, scalar};
 
 /// 头号验收：见模块文档。
 #[tokio::test]
@@ -43,21 +44,21 @@ async fn postgres_consignment_loss_confirm_after_sealed_sale_keeps_pointer_and_b
     assert_eq!(world.listing().await, ("closed".to_owned(), 7));
     assert_eq!((receipt.state, receipt.listing_version.value()), (ListingState::Closed, 7));
     assert_eq!(receipt.position_version, 4);
-    let reason: Option<String> =
-        sqlx::query_scalar("SELECT reason_code FROM public.consignment_listings WHERE id = $1")
-            .bind(id(LISTING))
-            .fetch_one(&world.pool)
-            .await
-            .expect("读取关闭原因");
+    let reason: Option<String> = scalar(
+        &world.pool,
+        "SELECT reason_code FROM public.consignment_listings WHERE id = $1",
+        id(LISTING),
+        "读取关闭原因",
+    )
+    .await;
     assert_eq!(reason.as_deref(), Some("loss_confirmed"));
     assert!(claim_released(&world).await);
     // 恰一个事实、一个案件、一个开案记录、一个卖家回执、一条原身份通知；回执引用的就是这些行。
     assert_eq!(loss_rows(&world).await, [1, 1, 1, 1, 1]);
     let (case_id, receipt_id): (Uuid, Uuid) =
         sqlx::query_as("SELECT case_id, receipt_id FROM public.consignment_loss_receipts")
-            .fetch_one(&world.pool)
-            .await
-            .expect("读取案件回执");
+            .one(&world.pool, "读取案件回执")
+            .await;
     assert_eq!((receipt.loss_case_id, receipt.seller_receipt_id), (case_id, receipt_id));
     // 零退款、零新代、旧 Sale / 旧回执 / 旧买家资金逐项不变；没有产生 available 事件。
     assert_eq!(buyer_side_snapshot(&world).await, buyer_before);
@@ -72,18 +73,16 @@ async fn postgres_consignment_loss_confirm_after_sealed_sale_keeps_pointer_and_b
          WHERE entity_id = $1 AND action = 'consignment.confirm_position_loss'",
     )
     .bind(command.command_id.as_uuid().to_string())
-    .fetch_one(&world.pool)
-    .await
-    .expect("读取审计");
+    .one(&world.pool, "读取审计")
+    .await;
     assert_eq!(audited.as_deref(), Some("fake loss reason"));
     let in_receipt: bool = sqlx::query_scalar(
         "SELECT result_body::text LIKE '%fake loss reason%' FROM public.consignment_commands
          WHERE command_id = $1",
     )
     .bind(command.command_id.as_uuid())
-    .fetch_one(&world.pool)
-    .await
-    .expect("读取回执");
+    .one(&world.pool, "读取回执")
+    .await;
     assert!(!in_receipt);
 
     // 重放：同命令同请求返回原回执且不增案；同 ID 异请求为 command_id_conflict。

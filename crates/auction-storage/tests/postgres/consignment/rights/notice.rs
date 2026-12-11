@@ -12,6 +12,7 @@ use auction_domain::consignment::rights::format_challenge_code;
 use uuid::Uuid;
 
 use super::fixture::{IDENTITY, Rig, challenge_command};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const IP: &str = "198.51.100.9";
 const LEASE: Duration = Duration::from_secs(60);
@@ -93,9 +94,8 @@ async fn postgres_consignment_notice_dispatches_only_to_the_frozen_identity() {
     // 玩家之后改名：outbox 里冻结的身份不变，收件人仍是原名字。
     sqlx::query("UPDATE public.users SET username = 'RenamedFakeSeller' WHERE username = $1")
         .bind(IDENTITY)
-        .execute(&rig.pool)
-        .await
-        .expect("模拟改名");
+        .run(&rig.pool, "模拟改名")
+        .await;
     let notices = rig.notice_store();
     let claimed = notices.claim_next(LEASE).await.expect("领取").expect("有一条待发");
     assert_eq!(claimed.recipient, IDENTITY);
@@ -112,9 +112,8 @@ async fn postgres_consignment_notice_dispatches_only_to_the_frozen_identity() {
     )
     .bind(Uuid::new_v4())
     .bind(challenge_id)
-    .execute(&rig.pool)
-    .await
-    .expect("植入身份不符的工作");
+    .run(&rig.pool, "植入身份不符的工作")
+    .await;
     assert!(notices.claim_next(LEASE).await.expect("领取").is_none());
     assert_eq!(
         rig.count("SELECT count(*) FROM public.consignment_right_notice_results WHERE result = 'suppressed'")
@@ -134,9 +133,8 @@ async fn postgres_consignment_notice_outbox_holds_no_plaintext_code() {
          WHERE challenge_id = $1",
     )
     .bind(challenge_id)
-    .fetch_one(&rig.pool)
-    .await
-    .expect("outbox 行");
+    .one(&rig.pool, "outbox 行")
+    .await;
     let contains =
         |haystack: &[u8], needle: &[u8]| haystack.windows(needle.len()).any(|w| w == needle);
     assert!(!contains(&payload, code.as_bytes()), "密文里不得出现码的原始字节");

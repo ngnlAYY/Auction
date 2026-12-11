@@ -32,8 +32,7 @@ fn without_append_only(table: &str, trigger: &str, sql: &str) -> String {
 
 #[tokio::test]
 async fn postgres_consignment_recovery_custody_event_mail_proof_must_exist() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
 
@@ -47,8 +46,7 @@ async fn postgres_consignment_recovery_custody_event_mail_proof_must_exist() {
 #[tokio::test]
 async fn postgres_consignment_recovery_custody_event_proof_reference_is_kept_on_update_and_delete()
 {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     succeeds(pool, &available_sql()).await;

@@ -13,8 +13,7 @@ use crate::support::lock_waiters::lock_wait_observed;
 
 /// 两条拒收已提交、第三份尚未提交的现场，第三份一提交就触发处罚。
 async fn two_submitted() -> (TestDatabase, Arc<auction_storage::DatabaseStore>, sqlx::PgPool) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool().clone();
     let store = Arc::new(database.store().await.expect("以运行账号连接"));
     seed_base(&pool).await;

@@ -18,6 +18,7 @@ use uuid::Uuid;
 use super::super::refusal::fixture::{buyer as refusal_buyer, command as refusal_command};
 use super::fixture::{BUYER, Fixture, Funding, PRICE, USER_3, command_id, purchase};
 use crate::support::fixtures::advisory_lock_count;
+use crate::support::query_ext::RunExt;
 
 /// 只读：一条回执的 (状态码, 稳定码)。
 async fn receipt_of(fixture: &Fixture, seed: u128) -> (i16, String) {
@@ -186,9 +187,8 @@ async fn seed_main_readiness(pool: &PgPool, credential: Uuid, session: Uuid) {
          SET status = 'disabled', updated_at = clock_timestamp()
          WHERE credential_kind = 'mail_cookie' AND status = 'active'",
     )
-    .execute(pool)
-    .await
-    .expect("停用夹具既有活动凭据");
+    .run(pool, "停用夹具既有活动凭据")
+    .await;
     for statement in [
         "INSERT INTO public.credential_keys
             (id, credential_kind, scope, label, ciphertext, nonce, encryption_key_id,

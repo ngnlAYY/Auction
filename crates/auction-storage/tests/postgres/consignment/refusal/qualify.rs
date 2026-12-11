@@ -7,10 +7,8 @@ use crate::support::TestDatabase;
 
 #[tokio::test]
 async fn postgres_consignment_refusal_pending_is_reevaluated_and_not_counted_is_terminal() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let owner = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed_base(owner).await;
     seed_intakes(owner, 2).await;
 

@@ -33,13 +33,13 @@ use super::super::ledger136::fixture::{original_dispatch_sql, seed_purchased};
 use super::super::ledger136::funding::{pay, seed as seed_unpaid};
 use crate::support::TestDatabase;
 use crate::support::fixtures::count;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// 到期且已证寄出、仍未付：每合同只排一封通用投递；重放返回原结果；派出前复验通过，
 /// 投递一旦离开 pending（可能已派）就零补发。
 #[tokio::test]
 async fn postgres_consignment_recovery_reminder_is_queued_once_and_never_resent() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     seed_purchased(pool).await;
@@ -78,9 +78,8 @@ async fn postgres_consignment_recovery_reminder_is_queued_once_and_never_resent(
         "SELECT command_id FROM public.consignment_payment_reminders WHERE contract_id = $1",
     )
     .bind(contract)
-    .fetch_one(pool)
-    .await
-    .expect("提醒命令 ID");
+    .one(pool, "提醒命令 ID")
+    .await;
     let missing_conflict = PaymentReminderStore::remind(
         store.as_ref(),
         RemindContract {
@@ -154,11 +153,9 @@ async fn claim_reminder(
         .find(|claim| claim.delivery_id == delivery_id)
         .expect("提醒投递必须能被通用领取");
     assert_eq!(claim.payload["template"], "consignment_payment_reminder");
-    let status: String = sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-        .bind(delivery_id)
-        .fetch_one(pool)
-        .await
-        .expect("投递状态");
+    let status: String =
+        scalar(pool, "SELECT status FROM public.deliveries WHERE id = $1", delivery_id, "投递状态")
+            .await;
     assert_eq!(status, "claimed");
     claim
 }
@@ -178,8 +175,7 @@ fn reminder_expectation(claim: &DeliveryWorkClaim) -> DeliveryPreparedExpectatio
 
 /// 排好提醒并领取；`paid` 为真时在排队之后、围栏之前买家完成付款。
 async fn queued_reminder_fence(paid: bool) -> (DeliveryFenceOutcome, String, i64) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let runtime = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     seed_unpaid(pool).await;
@@ -198,18 +194,15 @@ async fn queued_reminder_fence(paid: bool) -> (DeliveryFenceOutcome, String, i64
         .start_sending_authorized(claim, Timestamp::now(), Some(&expectation))
         .await
         .expect("围栏必须有确定结论");
-    let status: String = sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-        .bind(delivery_id)
-        .fetch_one(pool)
-        .await
-        .expect("投递状态");
+    let status: String =
+        scalar(pool, "SELECT status FROM public.deliveries WHERE id = $1", delivery_id, "投递状态")
+            .await;
     let attempts: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.delivery_send_attempts WHERE delivery_id = $1",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
-    .await
-    .expect("尝试数");
+    .one(pool, "尝试数")
+    .await;
     (outcome, status, attempts)
 }
 
@@ -229,8 +222,7 @@ async fn postgres_consignment_recovery_reminder_fence_voids_a_paid_reminder_befo
 /// 排好一封未付合同的提醒并由通用链领取（领取前扫描已运行一次：此时未付，提醒不得被退役）。
 async fn claimed_reminder() -> (TestDatabase, DatabaseStore, Arc<DatabaseStore>, DeliveryWorkClaim)
 {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("维护账号");
+    let (database, owner) = TestDatabase::owner().await;
     let runtime = Arc::new(database.store().await.expect("运行账号"));
     seed_unpaid(owner.postgres_pool()).await;
     let port: Arc<dyn PaymentReminderStore> = runtime.clone();
@@ -267,9 +259,8 @@ async fn delivery_row(pool: &PgPool, delivery_id: Uuid) -> (String, Option<Strin
          FROM public.deliveries AS delivery WHERE delivery.id = $1",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
+    .one(pool, "投递行")
     .await
-    .expect("投递行")
 }
 
 /// 投递当前 fence 上的处置事实 (种类, 原因码, 是否解除计数)。
@@ -285,9 +276,8 @@ async fn current_dispositions(
            AND disposition.fencing_version = delivery.fencing_version",
     )
     .bind(delivery_id)
-    .fetch_all(pool)
+    .all(pool, "处置事实")
     .await
-    .expect("处置事实")
 }
 
 /// 租约过期后再领取一轮；返回是否又领到了这封提醒。
@@ -391,8 +381,7 @@ async fn postgres_consignment_recovery_reminder_excludes_closed_and_terminated_c
 
     // 1. 已有 consignment_sale_closures 的合同：退出待办队列、remind 作废、已排队提醒复验作废。
     {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("维护账号");
+        let (database, owner) = TestDatabase::owner().await;
         let runtime = Arc::new(database.store().await.expect("运行账号"));
         let pool = owner.postgres_pool();
         seed_unpaid(pool).await;
@@ -406,21 +395,18 @@ async fn postgres_consignment_recovery_reminder_excludes_closed_and_terminated_c
              VALUES ($1, 'cancelled_unpaid', 'test-closure', now())",
         )
         .bind(contract)
-        .execute(pool)
-        .await
-        .expect("写入 sale closure");
+        .run(pool, "写入 sale closure")
+        .await;
 
         assert!(service.due(None, 10).await.expect("封闭合同不得再入待办").items.is_empty());
         let outcome = service.remind(contract).await.expect("封闭合同 remind 应作废").outcome;
         assert_eq!(outcome, ReminderOutcome::Voided(ReminderDecision::VoidCancelled));
         runtime.postgres_pool().close().await;
-        owner.postgres_pool().close().await;
     }
 
     // 2. 已排提醒后才封闭：派前复验同样作废。
     {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("维护账号");
+        let (database, owner) = TestDatabase::owner().await;
         let runtime = Arc::new(database.store().await.expect("运行账号"));
         let pool = owner.postgres_pool();
         seed_unpaid(pool).await;
@@ -435,21 +421,18 @@ async fn postgres_consignment_recovery_reminder_excludes_closed_and_terminated_c
              VALUES ($1, 'cancelled_unpaid', 'test-closure-pre-dispatch', now())",
         )
         .bind(contract)
-        .execute(pool)
-        .await
-        .expect("写入 sale closure");
+        .run(pool, "写入 sale closure")
+        .await;
         assert_eq!(
             runtime.test_reminder_pre_dispatch(contract).await.expect("派前复验"),
             ReminderDecision::VoidCancelled
         );
         runtime.postgres_pool().close().await;
-        owner.postgres_pool().close().await;
     }
 
     // 3. 对应仓位处于 season_ended 或 lost：退出待办队列、remind 作废、派前复验作废。
     for terminal_state in ["season_ended", "lost"] {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("维护账号");
+        let (database, owner) = TestDatabase::owner().await;
         let runtime = Arc::new(database.store().await.expect("运行账号"));
         let pool = owner.postgres_pool();
         seed_unpaid(pool).await;
@@ -475,6 +458,5 @@ async fn postgres_consignment_recovery_reminder_excludes_closed_and_terminated_c
         let outcome = service.remind(contract).await.expect("终结仓位 remind 应作废").outcome;
         assert_eq!(outcome, ReminderOutcome::Voided(ReminderDecision::VoidCancelled));
         runtime.postgres_pool().close().await;
-        owner.postgres_pool().close().await;
     }
 }

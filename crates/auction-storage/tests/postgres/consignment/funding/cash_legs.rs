@@ -6,6 +6,7 @@ use sqlx::PgPool;
 use super::super::ledger136::fixture::PRICE;
 use super::fixture::{UID, cash, entries_of, mutation, seed_refund_ready, seed_refund_spent};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 async fn refund_allocation(pool: &PgPool) -> (String, i64) {
     sqlx::query_as(
@@ -13,18 +14,15 @@ async fn refund_allocation(pool: &PgPool) -> (String, i64) {
          WHERE uid = $1 AND purpose = 'refund'",
     )
     .bind(UID)
-    .fetch_one(pool)
+    .one(pool, "读取退款分配")
     .await
-    .expect("读取退款分配")
 }
 
 #[tokio::test]
 async fn postgres_consignment_funding_cash_leg_moves_only_forward_and_replays_without_new_entries()
 {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed_refund_ready(pool).await;
 
     // 反例：金额与冻结的派发轮不符，不预留、不写分录。
@@ -61,10 +59,8 @@ async fn postgres_consignment_funding_cash_leg_moves_only_forward_and_replays_wi
 
 #[tokio::test]
 async fn postgres_consignment_funding_no_op_cash_command_still_pins_its_request() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed_refund_spent(pool, &store).await;
     let version = account_version(pool).await;
 
@@ -77,9 +73,8 @@ async fn postgres_consignment_funding_no_op_cash_command_still_pins_its_request(
         "SELECT count(*) FROM public.settlement_funding_commands WHERE command_id = $1",
     )
     .bind(mutation(7).command_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取命令账本");
+    .one(pool, "读取命令账本")
+    .await;
     assert_eq!(ledgered, 1);
 
     // 同 ID 同请求回原结果；同 ID 异请求冲突，不能被当成成功重放。
@@ -94,17 +89,14 @@ async fn account_version(pool: &PgPool) -> i64 {
         "SELECT state_version FROM public.settlement_funding_accounts WHERE uid = $1",
     )
     .bind(UID)
-    .fetch_one(pool)
+    .one(pool, "读取账户版本")
     .await
-    .expect("读取账户版本")
 }
 
 #[tokio::test]
 async fn postgres_consignment_funding_unknown_send_keeps_the_hold() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed_refund_ready(pool).await;
     store.test_settle_cash(cash(1, CashPhase::Reserve, PRICE)).await.expect("预留");
     store.test_settle_cash(cash(2, CashPhase::InFlight, PRICE)).await.expect("起写");

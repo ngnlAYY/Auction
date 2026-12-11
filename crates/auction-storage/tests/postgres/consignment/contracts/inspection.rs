@@ -7,6 +7,7 @@ use super::super::deposit::support::succeeds;
 use super::fixture::seed_main_custody;
 use super::graph_write::{sale_graph, seed_funding};
 use crate::support::TestDatabase;
+use crate::support::query_ext::RunExt;
 
 const AUCTION: &str = "c5e00000-0000-4000-8000-000000000001";
 const LOT: &str = "c5e00000-0000-4000-8000-000000000002";
@@ -16,9 +17,7 @@ const AUCTION_OBLIGATION: &str = "c5e00000-0000-4000-8000-000000000005";
 
 #[tokio::test]
 async fn postgres_consignment_prerequisite_pointing_to_auction_obligation_is_reported() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     seed_funding(pool).await;
@@ -48,9 +47,8 @@ async fn postgres_consignment_prerequisite_pointing_to_auction_obligation_is_rep
     .bind(AUCTION)
     .bind(now)
     .bind(crate::support::fixtures::policy_snapshot(now, 50_000, 30_000))
-    .execute(pool)
-    .await
-    .expect("写入场次");
+    .run(pool, "写入场次")
+    .await;
     // 迁移 000147 起数据库层拒绝跨身份前置；这里临时禁用触发器来模拟历史遗留违规行，
     // 巡检仍必须能报告存量问题。
     succeeds(

@@ -5,20 +5,18 @@ use sqlx::PgPool;
 
 use super::cod_fixture::{OPENING_ENTRY, Shape, ledger, register, seed};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 async fn slice_rows(pool: &PgPool) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM public.consignment_opening_slices")
-        .fetch_one(pool)
+        .one(pool, "读取份额数")
         .await
-        .expect("读取份额数")
 }
 
 #[tokio::test]
 async fn postgres_consignment_funding_opening_slices_belong_to_one_receipt_key() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed(pool, Shape::STRICT).await;
 
     // 正例：封存 [0,60)；同命令与换命令重放都读原结果，不新增份额。
@@ -48,9 +46,8 @@ async fn postgres_consignment_funding_opening_slices_belong_to_one_receipt_key()
          WHERE operation = 'register_opening_attribution' AND command_id = $1",
     )
     .bind(super::cod_fixture::mutation(1).command_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取登记回执");
+    .one(pool, "读取登记回执")
+    .await;
     assert_eq!(
         (status, disposition.as_str(), target_kind.as_str(), amount),
         (200, "attribution_registered", "receipt_key", 60)

@@ -15,6 +15,7 @@ use super::super::deposit::owner_handoff::{
     release, seed_buyer_refund,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 /// 寄售侧与资产外写侧在整个流程里必须保持为 0 的计数。
 const ZERO_COUNTS: [&str; 11] = [
@@ -42,9 +43,8 @@ async fn assert_all_zero(pool: &PgPool) {
 
 async fn max_migration(pool: &PgPool) -> i64 {
     sqlx::query_scalar("SELECT max(version) FROM public._sqlx_migrations")
-        .fetch_one(pool)
+        .one(pool, "读取最高迁移号")
         .await
-        .expect("读取最高迁移号")
 }
 
 /// 一次事务解除并建拍卖原案件，随后用同一命令重放；返回案件数以便调用方继续断言。

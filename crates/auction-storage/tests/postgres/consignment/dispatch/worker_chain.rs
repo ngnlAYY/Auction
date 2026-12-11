@@ -34,6 +34,7 @@ use super::fixture::{
     CONTENT, Remote, Seeded, lease_round, prepare_send_credential, uuid, work_store,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 /// 与 Worker 装配根同一委托：领取经派发工作端口，衔接经存储的轮租约。
 pub(in crate::consignment) struct Chain {
@@ -123,9 +124,8 @@ pub(in crate::consignment) async fn delivery_facts(
                  WHERE attempt.delivery_id = $1 AND evidence.category = 'sent_binding')",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
+    .one(pool, "读取投递、起写与证据")
     .await
-    .expect("读取投递、起写与证据")
 }
 
 #[tokio::test]
@@ -154,10 +154,8 @@ async fn postgres_consignment_dispatch_executor_drives_the_first_round_to_succee
 
 #[tokio::test]
 async fn postgres_consignment_redispatch_consumer_and_executor_send_the_new_round_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let runtime = database.store().await.expect("以运行账号连接");
     // 上一轮原件 RTS 已接管并精确消费，上一轮履约行停在它的投递上，Admin 已排队补寄。
     let rts = Rts { n: 1 };
     let shared = Arc::new(runtime.clone());
@@ -222,9 +220,8 @@ async fn postgres_consignment_redispatch_consumer_and_executor_send_the_new_roun
         "SELECT delivery_id FROM public.consignment_dispatch_rounds WHERE round_id = $1",
     )
     .bind(dispatch_id)
-    .fetch_one(pool)
-    .await
-    .expect("新轮投递");
+    .one(pool, "新轮投递")
+    .await;
 
     // 派发 executor 把新轮走到 succeeded，恰一次 POST。
     let remote = Arc::new(Remote::default());

@@ -24,15 +24,15 @@ use super::fee::{fee_fact_count, funded_sql, quote, seed_sale};
 use super::fixture::{UID, cash, entries_of, id, mutation, seed_refund_ready};
 use crate::support::TestDatabase;
 use crate::support::lock_waiters::count_blocked_by;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 async fn order_events(pool: &PgPool) -> i64 {
     sqlx::query_scalar(
         "SELECT count(*) FROM public.realtime_events
          WHERE kind = 'consignment.order_stage_changed'",
     )
-    .fetch_one(pool)
+    .one(pool, "读取订单阶段事件数")
     .await
-    .expect("读取订单阶段事件数")
 }
 
 /// 注入订单阶段事件写入失败：同事务的资金事实必须随之回滚。
@@ -67,9 +67,8 @@ async fn refund_allocation_state(pool: &PgPool) -> String {
          WHERE uid = $1 AND purpose = 'refund'",
     )
     .bind(UID)
-    .fetch_one(pool)
+    .one(pool, "读取退款分配状态")
     .await
-    .expect("读取退款分配状态")
 }
 
 #[tokio::test]
@@ -103,10 +102,8 @@ async fn postgres_consignment_funding_port_certify_keeps_quote_and_leg_checks_an
 
 #[tokio::test]
 async fn postgres_consignment_funding_port_opening_attribution_replays_original_receipt() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     super::cod_fixture::seed(pool, Shape::STRICT).await;
     let port: &dyn ConsignmentFundingStore = &store;
 
@@ -136,10 +133,8 @@ async fn postgres_consignment_funding_port_opening_attribution_replays_original_
 /// 现金腿：事件写入失败时迁移整笔回滚；成功的迁移恰一条事件，重放与无变化命令不追加。
 #[tokio::test]
 async fn postgres_consignment_funding_port_settle_cash_event_commits_with_the_move() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed_refund_ready(pool).await;
     let port: &dyn ConsignmentFundingStore = &store;
 
@@ -160,10 +155,8 @@ async fn postgres_consignment_funding_port_settle_cash_event_commits_with_the_mo
 
 #[tokio::test]
 async fn postgres_consignment_funding_port_settle_cash_rejects_world_and_leg_mismatch() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed_record_only_carrier(pool, &Dispatch::GOOD).await;
     force_carrier_obligation_into_main(pool).await;
     let port: &dyn ConsignmentFundingStore = &store;
@@ -179,10 +172,8 @@ async fn postgres_consignment_funding_port_settle_cash_rejects_world_and_leg_mis
 /// 同 ID 同请求回原回执且不追加事件。
 #[tokio::test]
 async fn postgres_consignment_funding_port_convert_refund_checks_quote_and_event_is_atomic() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     let (price, quote) = quote(500);
     seed_sale(pool, 5, 500).await;
     succeeds(pool, &funded_sql(5)).await;
@@ -224,10 +215,8 @@ async fn postgres_consignment_funding_port_convert_refund_checks_quote_and_event
 /// 先者提交后败方以 `Conflict`（而非可重试的存储失败）整笔回滚，槽位只留先者的结论。
 #[tokio::test]
 async fn postgres_consignment_funding_principal_slot_race_loser_gets_conflict() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     seed_record_only_carrier(pool, &Dispatch::GOOD).await;
 
     let mut winner = pool.acquire().await.expect("取得先者连接");
@@ -243,9 +232,8 @@ async fn postgres_consignment_funding_principal_slot_race_loser_gets_conflict() 
     .bind(id(CONTRACT))
     .bind(id(OBLIGATION_1))
     .bind(id(CARRIER_DELIVERY))
-    .execute(&mut *tx)
-    .await
-    .expect("先者写入付款本金");
+    .run(&mut *tx, "先者写入付款本金")
+    .await;
 
     let loser = tokio::spawn({
         let store = store.clone();
@@ -273,8 +261,7 @@ async fn postgres_consignment_funding_principal_slot_race_loser_gets_conflict() 
     assert!(matches!(result, Err(FundingError::Conflict)), "败方必须是冲突：{result:?}");
     let facts: Vec<String> =
         sqlx::query_scalar("SELECT conclusion FROM public.consignment_principal_facts")
-            .fetch_all(pool)
-            .await
-            .expect("读取本金结论");
+            .all(pool, "读取本金结论")
+            .await;
     assert_eq!(facts, vec!["payment_principal".to_owned()]);
 }

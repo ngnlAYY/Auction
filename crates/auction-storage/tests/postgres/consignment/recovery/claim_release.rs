@@ -12,21 +12,20 @@ use super::command_sql::{
 };
 use super::{FACT, PROOF as LOSS_PROOF};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 async fn claim_holder(pool: &sqlx::PgPool) -> Option<String> {
     sqlx::query_scalar(
         "SELECT position_id::text FROM public.consignment_equipment_claims
          WHERE world_id = 'main' AND canonical_eid = '42'",
     )
-    .fetch_one(pool)
+    .one(pool, "读取占用")
     .await
-    .expect("读取占用")
 }
 
 #[tokio::test]
 async fn postgres_consignment_recovery_lost_release_needs_same_transaction_fact_and_proof() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     succeeds(pool, &available_sql()).await;
@@ -82,9 +81,8 @@ async fn postgres_consignment_recovery_lost_release_needs_same_transaction_fact_
     )
     .bind(LISTING)
     .bind(POSITION)
-    .fetch_one(pool)
-    .await
-    .expect("读取灭失结果");
+    .one(pool, "读取灭失结果")
+    .await;
     assert_eq!(
         (listing.as_str(), reason.as_deref(), position.as_str(), generation),
         ("closed", Some("loss_confirmed"), "lost", 1),
@@ -92,17 +90,15 @@ async fn postgres_consignment_recovery_lost_release_needs_same_transaction_fact_
     );
     let generations: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.consignment_disposition_generations")
-            .fetch_one(pool)
-            .await
-            .expect("读取处分代数");
+            .one(pool, "读取处分代数")
+            .await;
     assert_eq!(generations, 1, "灭失不新增处分代");
 }
 
 #[tokio::test]
 async fn postgres_consignment_recovery_lost_release_rejects_a_loss_fact_from_an_earlier_transaction()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     succeeds(pool, &available_sql()).await;

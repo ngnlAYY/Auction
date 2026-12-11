@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::super::contracts::fixture::seed_main_custody;
 use super::super::deposit::support::{ASSET, LISTING, POSITION, REGISTER, USER_1, succeeds};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const COUNT: u32 = 20_000;
 const PAGE: i64 = 50;
@@ -118,13 +119,11 @@ async fn old_form(
     let ids = sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT c.contract_id {from} ORDER BY c.created_at DESC, c.contract_id DESC LIMIT {PAGE}"
     )))
-    .fetch_all(owner)
-    .await
-    .expect("旧写法取页");
+    .all(owner, "旧写法取页")
+    .await;
     let total: i64 = sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) {from}")))
-        .fetch_one(owner)
-        .await
-        .expect("旧写法计数");
+        .one(owner, "旧写法计数")
+        .await;
     (ids, total.cast_unsigned())
 }
 
@@ -142,8 +141,7 @@ fn uses(plan: &[String], index: &str) -> bool {
 
 #[tokio::test]
 async fn postgres_order_candidates_use_indexes_and_match_the_or_form() {
-    let database = TestDatabase::create().await.expect("临时 PG18");
-    let owner = database.maintenance_store().await.expect("维护连接");
+    let (database, owner) = TestDatabase::owner().await;
     seed_main_custody(owner.postgres_pool()).await;
     succeeds(owner.postgres_pool(), &contracts_sql(COUNT)).await;
     let store: DatabaseStore = database.store().await.expect("运行连接");
@@ -224,9 +222,8 @@ async fn postgres_order_candidates_use_indexes_and_match_the_or_form() {
 /// 取 `EXPLAIN (ANALYZE)` 末行的执行毫秒数。
 async fn millis(pool: &PgPool, sql: &str) -> f64 {
     let rows: Vec<String> = sqlx::query_scalar(AssertSqlSafe(format!("EXPLAIN (ANALYZE) {sql}")))
-        .fetch_all(pool)
-        .await
-        .expect("计划");
+        .all(pool, "计划")
+        .await;
     let line = rows.iter().find(|row| row.starts_with("Execution Time:")).expect("执行时间");
     line.trim_start_matches("Execution Time:").trim().trim_end_matches(" ms").parse().expect("毫秒")
 }
@@ -242,8 +239,7 @@ fn plan_millis(plan: &[String]) -> f64 {
 #[ignore = "性能实测，显式运行"]
 async fn perf_order_read_paths() {
     const N: u32 = 100_000;
-    let database = TestDatabase::create().await.expect("临时 PG18");
-    let owner = database.maintenance_store().await.expect("维护连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     succeeds(pool, &contracts_sql(N)).await;

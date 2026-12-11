@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::super::deposit::support::{USER_1, USER_2, succeeds};
 use super::super::ledger136::fixture::{Intake, PURCHASED_AT, refund_dispatch_sql, seed_purchased};
+use crate::support::query_ext::FetchExt;
 
 /// 五条资产腿，同一合同同一原轮每腿至多一个接管行；前三条凑 main 阈值 3。
 pub const LEGS: [&str; 5] = ["cash_refund", "cash_payout", "cash_principal", "original", "carrier"];
@@ -130,7 +131,6 @@ pub async fn seed_pending_sanction(owner: &PgPool, store: &DatabaseStore) -> Pen
 
 pub async fn count(owner: &PgPool, table: &str) -> i64 {
     sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM public.{table}")))
-        .fetch_one(owner)
+        .one(owner, "计数")
         .await
-        .expect("计数")
 }

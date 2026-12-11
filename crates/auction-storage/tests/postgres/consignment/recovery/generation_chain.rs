@@ -12,6 +12,7 @@ use super::command_sql::{
     relist_listing, relist_sql, withdraw_command, withdraw_listing, withdraw_sql,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const OTHER_CONTRACT: &str = "c5000000-0000-4000-8000-0000000000b1";
 const OTHER_COD: &str = "c5100000-0000-4000-8000-0000000000b1";
@@ -20,8 +21,7 @@ const OTHER_REFUND: &str = "c5100000-0000-4000-8000-0000000000b3";
 
 #[tokio::test]
 async fn postgres_consignment_recovery_withdrawal_generation_needs_contract_and_chain() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     succeeds(pool, &available_sql()).await;
@@ -59,9 +59,8 @@ async fn postgres_consignment_recovery_withdrawal_generation_needs_contract_and_
                 (SELECT purpose FROM public.consignment_disposition_generations WHERE generation = 2),
                 (SELECT state FROM public.consignment_listings)",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取撤回结果");
+    .one(pool, "读取撤回结果")
+    .await;
     assert_eq!(
         (generations, purpose.as_str(), state.as_str()),
         (2, "withdrawal_only", "withdrawal_pending")
@@ -79,8 +78,7 @@ async fn postgres_consignment_recovery_withdrawal_generation_needs_contract_and_
 
 #[tokio::test]
 async fn postgres_consignment_recovery_relist_generation_needs_the_relist_command() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     succeeds(pool, &hold_sql()).await;
@@ -107,24 +105,21 @@ async fn postgres_consignment_recovery_relist_generation_needs_the_relist_comman
         "SELECT (SELECT count(*) FROM public.consignment_disposition_generations),
                 (SELECT state FROM public.consignment_listings)",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取重列结果");
+    .one(pool, "读取重列结果")
+    .await;
     assert_eq!((generation_count, state.as_str()), (2, "available"));
 }
 
 async fn pointer_state(pool: &sqlx::PgPool) -> (i64, i64) {
     sqlx::query_as("SELECT current_generation, version FROM public.consignment_custody_positions")
-        .fetch_one(pool)
+        .one(pool, "读取 position 指针")
         .await
-        .expect("读取 position 指针")
 }
 
 #[tokio::test]
 async fn postgres_consignment_recovery_position_pointer_only_advances_to_the_same_transaction_successor()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     succeeds(pool, &hold_sql()).await;
@@ -164,8 +159,7 @@ async fn postgres_consignment_recovery_position_pointer_only_advances_to_the_sam
 /// 提交时被合同图守卫整体拒绝；同一写序改用本合同的前置即可提交（不变量 6）。
 #[tokio::test]
 async fn postgres_consignment_obligation_prerequisite_cannot_cross_contracts() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     // 合同 A：第 1 代的 Sale 图，OBLIGATION_1 是它的付款义务。
@@ -190,9 +184,8 @@ async fn postgres_consignment_obligation_prerequisite_cannot_cross_contracts() {
     // 反例：B 的卖款与退款以 A 的付款义务（同为 winner_equipment_cod）为前置。
     fails(pool, &crossed, "23514", Some("c5_contract_graph")).await;
     let contracts: i64 = sqlx::query_scalar("SELECT count(*) FROM public.consignment_contracts")
-        .fetch_one(pool)
-        .await
-        .expect("读取合同数");
+        .one(pool, "读取合同数")
+        .await;
     assert_eq!(contracts, 1, "被拒的写序不得留下合同 B");
     // 正例：同一写序以本合同的付款义务为前置即可提交。
     succeeds(pool, &own).await;

@@ -7,6 +7,7 @@ use super::super::contracts::fixture::{CONTRACT, OBLIGATION_3};
 use super::super::deposit::support::{fails, succeeds};
 use super::fixture::{Intake, PURCHASED_AT, REFUND_DELIVERY, refund_dispatch_sql, seed_purchased};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const UID: &str = "7001";
 const OTHER_UID: &str = "7002";
@@ -87,8 +88,7 @@ fn round_sql(number: i32, authorization: Option<(&str, &str)>, round_id: &str) -
 
 #[tokio::test]
 async fn postgres_consignment_ledger136_return_intake_and_consumption_happen_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let first = Intake { n: 1, leg: "cash_refund" };
@@ -101,9 +101,8 @@ async fn postgres_consignment_ledger136_return_intake_and_consumption_happen_onc
     let finals: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.mail_final_dispositions WHERE external_mid = '558'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取终局数");
+    .one(pool, "读取终局数")
+    .await;
     assert_eq!(finals, 0, "回滚后没有终局处置");
 
     // 正例：同一 K、同一轮同一腿恰一个 intake，随终局与 Take 工作同事务提交。
@@ -129,9 +128,8 @@ async fn postgres_consignment_ledger136_return_intake_and_consumption_happen_onc
     succeeds(pool, &(proof_sql(&first) + &consumption_sql(&first, CONSUMPTION))).await;
     let consumed: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.consignment_return_consumptions")
-            .fetch_one(pool)
-            .await
-            .expect("读取消费数");
+            .one(pool, "读取消费数")
+            .await;
     assert_eq!(consumed, 1);
 
     // 轮次：同一 (合同, 义务, 轮) 只有一次；新轮必须引用已消费上轮的 intake 与消费。
@@ -211,8 +209,7 @@ fn funding_return_sql(clear: bool) -> String {
 
 #[tokio::test]
 async fn postgres_consignment_ledger136_cash_return_block_stops_opening_until_funding_return() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     let first = Intake { n: 1, leg: "cash_refund" };
@@ -269,9 +266,8 @@ async fn postgres_consignment_ledger136_cash_return_block_stops_opening_until_fu
     let open: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_cash_return_blocks WHERE state = 'open'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取阻断数");
+    .one(pool, "读取阻断数")
+    .await;
     assert_eq!(open, 1, "失败的解除不改变阻断");
 
     // 正例：证明、消费、原资金消费与解除同一事务，之后该 UID 才能建 opening。

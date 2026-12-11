@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::super::deposit::support::{USER_2, fails};
 use super::sanction_handoff::Env;
+use crate::support::query_ext::FetchExt;
 
 fn receipt(operation: &str, disposition: &str, extra: Value) -> Value {
     let mut body = json!({
@@ -33,9 +34,8 @@ async fn valid(pool: &PgPool, body: &Value, operation: &str) -> bool {
         .bind(body)
         .bind(Uuid::parse_str(COMMAND).expect("命令 ID"))
         .bind(operation)
-        .fetch_one(pool)
+        .one(pool, "回执校验函数")
         .await
-        .expect("回执校验函数")
 }
 
 /// 回执形状：applied 必带账号命令，其余状态不带；reset_cycle 的关闭字段键必在、值为 UUID 或 null。
@@ -98,9 +98,8 @@ async fn postgres_consignment_recovery_sanction_ledger_closed_sets_match_applica
                  WHERE conname = $1 AND conrelid = 'public.consignment_commands'::regclass",
             )
             .bind(name)
-            .fetch_one(&pool)
+            .one(&pool, "约束定义")
             .await
-            .expect("约束定义")
         }
     };
     let (actor, target, typed) = (

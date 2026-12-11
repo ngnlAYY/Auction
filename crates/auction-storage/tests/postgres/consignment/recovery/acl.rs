@@ -9,6 +9,7 @@ use super::super::deposit::support::{fails, fails_message, succeeds};
 use super::{PROOF, T0, WORK, command_ids, loss_chain_sql, seed_notice};
 use crate::support::TestDatabase;
 use crate::support::fixtures::{runtime_table_privileges, runtime_updatable_columns};
+use crate::support::query_ext::FetchExt;
 
 const FACT_TABLES: [&str; 20] = [
     "consignment_loss_proofs",
@@ -94,9 +95,8 @@ async fn postgres_consignment_recovery_tables_runtime_acl_is_select_insert_only(
              WHERE table_schema = 'public' AND table_name = $1 ORDER BY ordinal_position LIMIT 1",
         )
         .bind(table)
-        .fetch_one(pool)
-        .await
-        .expect("读取首列");
+        .one(pool, "读取首列")
+        .await;
         fails_message(
             pool,
             &format!("UPDATE public.{table} SET {first} = {first} WHERE false"),
@@ -116,8 +116,7 @@ async fn postgres_consignment_recovery_tables_runtime_acl_is_select_insert_only(
 
 #[tokio::test]
 async fn postgres_consignment_recovery_facts_reject_mutation_even_for_the_owner() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_notice(pool).await;
     let commands = command_ids(pool, 3).await;
@@ -160,16 +159,14 @@ async fn postgres_consignment_recovery_facts_reject_mutation_even_for_the_owner(
             .map(|table| (*table).to_owned())
             .collect::<Vec<_>>(),
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取触发器");
+    .all(pool, "读取触发器")
+    .await;
     assert!(missing.is_empty(), "缺少追加触发器：{missing:?}");
 }
 
 #[tokio::test]
 async fn postgres_consignment_recovery_runtime_can_only_move_the_outbox_lease() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     seed_notice(owner.postgres_pool()).await;
     let runtime = database.store().await.expect("以运行账号连接");
     // 正例：运行账号可领取（租约列）。
@@ -195,9 +192,7 @@ async fn postgres_consignment_recovery_runtime_can_only_move_the_outbox_lease() 
 
 #[tokio::test]
 async fn postgres_consignment_recovery_acl_replays_after_restore() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
 
     // 模拟 pg_restore --no-privileges：运行账号的表授权消失；授权链函数的收口由
     // runtime_privileges.rs 的整链用例断言。

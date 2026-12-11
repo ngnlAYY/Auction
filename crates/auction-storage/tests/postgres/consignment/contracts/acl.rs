@@ -42,9 +42,7 @@ async fn postgres_consignment_contract_tables_runtime_acl_is_select_insert_only(
 
 #[tokio::test]
 async fn postgres_consignment_contract_acl_replays_after_restore() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
 
     // 模拟 pg_restore --no-privileges：运行账号的表授权消失；授权链函数的收口由
     // runtime_privileges.rs 的整链用例断言。

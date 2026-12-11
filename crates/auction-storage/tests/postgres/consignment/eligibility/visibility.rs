@@ -16,6 +16,7 @@ use super::production::occupancy::{
     effective_activity_count, hourly_registration_count, lock_equipment_occupants,
 };
 use super::production::predicates::listing_sql;
+use crate::support::query_ext::FetchExt;
 use crate::support::{TestDatabase, fixtures};
 
 async fn view(
@@ -36,9 +37,8 @@ async fn view(
     ))
     .bind(listing_id)
     .bind(as_of)
-    .fetch_one(cx)
+    .one(cx, "查询同快照的三项谓词")
     .await
-    .expect("查询同快照的三项谓词")
 }
 
 fn rejected(reason: ListingReason) -> (bool, bool, Option<String>) {
@@ -309,9 +309,8 @@ async fn postgres_later_collision_preserves_persisted_terminal_reason() {
         "SELECT state, reason_code, state_version FROM public.consignment_listings WHERE id=$1",
     )
     .bind(listing.listing_id)
-    .fetch_one(&mut *read)
-    .await
-    .expect("首次终结事实");
+    .one(&mut *read, "首次终结事实")
+    .await;
     assert_eq!(stored, ("closed".into(), "seller_cancelled".into(), 2));
 }
 
@@ -358,11 +357,8 @@ async fn postgres_seller_eligibility_locks_only_target_account() {
 
     let mut second = service.begin().await.expect("并发资格事务");
     let lock = "SELECT id FROM public.users WHERE id=$1 FOR UPDATE NOWAIT";
-    let other: Uuid = sqlx::query_scalar(lock)
-        .bind(OTHER)
-        .fetch_one(&mut *second)
-        .await
-        .expect("其他卖家行可加锁");
+    let other: Uuid =
+        sqlx::query_scalar(lock).bind(OTHER).one(&mut *second, "其他卖家行可加锁").await;
     assert_eq!(other, OTHER);
     let result = sqlx::query_scalar::<_, Uuid>(lock).bind(SELLER).fetch_one(&mut *second).await;
     let error = result.expect_err("目标卖家行仍被第一个事务持锁");
@@ -396,9 +392,8 @@ async fn postgres_equipment_occupancy_locks_only_target_eid() {
     let lock = "SELECT id FROM public.consignment_listings WHERE id=$1 FOR UPDATE NOWAIT";
     let other: Uuid = sqlx::query_scalar(lock)
         .bind(unrelated.listing_id)
-        .fetch_one(&mut *second)
-        .await
-        .expect("其他 EID 挂单行可加锁");
+        .one(&mut *second, "其他 EID 挂单行可加锁")
+        .await;
     assert_eq!(other, unrelated.listing_id);
     let result =
         sqlx::query_scalar::<_, Uuid>(lock).bind(target.listing_id).fetch_one(&mut *second).await;

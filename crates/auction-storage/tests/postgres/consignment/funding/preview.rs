@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use super::cod_fixture::{Shape, seed};
 use super::fixture::{UID, ledger_counts, reconcile_with, seed_unconsumed_cash_return_block};
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 const OTHER_UID: &str = "7002";
 const RECORD_ONLY: Shape = Shape { record_only: true, ..Shape::STRICT };
@@ -26,17 +27,14 @@ async fn postgres_consignment_funding_preview_lists_block_for_own_uid_only() {
 }
 
 async fn preview_own_uid_only(status: &str) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool: &PgPool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     let (intake, _) = seed_unconsumed_cash_return_block(pool, &store).await;
     sqlx::query("UPDATE public.settlement_funding_accounts SET status = $2 WHERE uid = $1")
         .bind(UID)
         .bind(status)
-        .execute(pool)
-        .await
-        .expect("A 为受保护账户");
+        .run(pool, "A 为受保护账户")
+        .await;
 
     // 正例：本 UID 的预览列出这笔寄售退件阻断。
     let own = blockers(&store, UID).await;
@@ -58,17 +56,13 @@ async fn preview_own_uid_only(status: &str) {
 #[tokio::test]
 async fn postgres_consignment_funding_preview_rejects_when_record_only_account_exists() {
     // 反例：全局存在 record_only 账户（A），B 即使没有本 UID 寄售阻断，现金 opening 预览也标拒绝。
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     seed(owner.postgres_pool(), RECORD_ONLY).await;
     let other = blockers(&store, OTHER_UID).await;
     assert!(other.contains(&"record_only_account_blocks_cash_opening".to_owned()), "{other:?}");
 
     // 正例对照：没有 record_only 账户时不出现该拒绝码。
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     seed(owner.postgres_pool(), Shape::STRICT).await;
     let other = blockers(&store, OTHER_UID).await;
     assert!(!other.contains(&"record_only_account_blocks_cash_opening".to_owned()), "{other:?}");
@@ -76,11 +70,13 @@ async fn postgres_consignment_funding_preview_rejects_when_record_only_account_e
 
 /// 该 UID 的账户行数。
 async fn accounts_of(pool: &PgPool, uid: &str) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM public.settlement_funding_accounts WHERE uid = $1")
-        .bind(uid)
-        .fetch_one(pool)
-        .await
-        .expect("读取账户数")
+    scalar(
+        pool,
+        "SELECT count(*) FROM public.settlement_funding_accounts WHERE uid = $1",
+        uid,
+        "读取账户数",
+    )
+    .await
 }
 
 /// 写端：全局存在 record_only 账户时，B 即使没有本 UID 寄售阻断、持当前预览的摘要与版本，
@@ -92,10 +88,8 @@ async fn accounts_of(pool: &PgPool, uid: &str) -> i64 {
 async fn postgres_consignment_funding_cash_opening_is_rejected_while_a_record_only_account_exists()
 {
     for (shape, record_only) in [(RECORD_ONLY, true), (Shape::STRICT, false)] {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let owner = database.maintenance_store().await.expect("以维护账号连接");
+        let (_database, owner, store) = TestDatabase::owner_runtime().await;
         let pool = owner.postgres_pool();
-        let store = database.store().await.expect("以运行账号连接");
         seed(pool, shape).await;
         let preview = store.preview_funding(OTHER_UID.to_owned()).await.expect("资金预览");
         let outcome =
@@ -124,9 +118,8 @@ async fn account_snapshot(pool: &PgPool) -> Vec<(String, String, i64, String, i6
                           WHERE x.uid = a.uid), 0)::bigint
          FROM public.settlement_funding_accounts AS a ORDER BY a.uid",
     )
-    .fetch_all(pool)
+    .all(pool, "读取账户快照")
     .await
-    .expect("读取账户快照")
 }
 
 /// 断言语句被 `settlement_funding_policy_immutable` 触发器拒绝（不是 CHECK 或唯一索引）。
@@ -144,8 +137,7 @@ async fn rejected_by_policy_trigger(pool: &PgPool, sql: &'static str) {
 /// 不变量 6、10：受限本金不能借换模式成为自有现金；账户模式一经建立不可切换。
 #[tokio::test]
 async fn postgres_consignment_funding_policy_mode_cannot_be_switched_either_way() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed(pool, RECORD_ONLY).await;
     sqlx::query(
@@ -153,9 +145,8 @@ async fn postgres_consignment_funding_policy_mode_cannot_be_switched_either_way(
          VALUES ($1, 'ready', 'strict_cash')",
     )
     .bind(OTHER_UID)
-    .execute(pool)
-    .await
-    .expect("另建严格现金账户");
+    .run(pool, "另建严格现金账户")
+    .await;
     let before = account_snapshot(pool).await;
     assert_eq!(
         before.iter().map(|row| (row.0.as_str(), row.1.as_str())).collect::<Vec<_>>(),

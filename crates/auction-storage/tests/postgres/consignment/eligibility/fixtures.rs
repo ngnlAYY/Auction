@@ -6,6 +6,7 @@ use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::RunExt;
 
 pub(super) const SELLER: Uuid = Uuid::from_u128(100);
 pub(super) const OTHER: Uuid = Uuid::from_u128(200);
@@ -187,9 +188,8 @@ pub(super) async fn equip(tx: &mut PgConnection, world: &str, eid: &str) -> Uuid
     .bind(world)
     .bind(eid)
     .bind(at(START))
-    .execute(tx)
-    .await
-    .expect("写入测试装备");
+    .run(tx, "写入测试装备")
+    .await;
     equipment_id
 }
 
@@ -217,9 +217,8 @@ pub(super) async fn auction(
         )
         .bind(world)
         .bind(auction_id)
-        .execute(tx)
-        .await
-        .expect("写入草稿收件目标");
+        .run(tx, "写入草稿收件目标")
+        .await;
     }
     auction_id
 }
@@ -252,9 +251,8 @@ pub(super) async fn lot(
     .bind(status)
     .bind(submission_id)
     .bind(at(START))
-    .execute(tx)
-    .await
-    .expect("写入测试 lot");
+    .run(tx, "写入测试 lot")
+    .await;
 }
 
 pub(super) async fn submission(
@@ -290,8 +288,7 @@ pub(super) async fn submission(
     .bind(seller)
     .bind(at(received_at))
     .bind(source)
-    .execute(tx)
-    .await
-    .expect("写入测试投稿");
+    .run(tx, "写入测试投稿")
+    .await;
     submission_id
 }

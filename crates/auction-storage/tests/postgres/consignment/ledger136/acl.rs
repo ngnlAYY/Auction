@@ -6,6 +6,7 @@ use sqlx::PgPool;
 use super::super::deposit::support::{fails_message, succeeds};
 use crate::support::TestDatabase;
 use crate::support::fixtures::{runtime_table_privileges, runtime_updatable_columns};
+use crate::support::query_ext::FetchExt;
 
 const FACT_TABLES: [&str; 18] = [
     "consignment_handoff_proofs",
@@ -41,9 +42,8 @@ async fn first_column(pool: &PgPool, table: &str) -> String {
          WHERE table_schema = 'public' AND table_name = $1 ORDER BY ordinal_position LIMIT 1",
     )
     .bind(table)
-    .fetch_one(pool)
+    .one(pool, "读取首列")
     .await
-    .expect("读取首列")
 }
 
 async fn assert_matrix(pool: &PgPool) {
@@ -106,9 +106,7 @@ async fn postgres_consignment_ledger136_runtime_acl_is_append_only_plus_projecti
 
 #[tokio::test]
 async fn postgres_consignment_ledger136_acl_replays_after_restore() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
 
     // 模拟 pg_restore --no-privileges：运行账号的表授权消失；授权链函数的收口由
     // runtime_privileges.rs 的整链用例断言。

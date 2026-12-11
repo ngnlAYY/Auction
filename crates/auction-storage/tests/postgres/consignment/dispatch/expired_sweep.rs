@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::super::contracts::fixture::OBLIGATION_2;
 use super::super::deposit::support::succeeds;
 use super::fixture::Seeded;
+use crate::support::query_ext::FetchExt;
 
 const AUCTION_DELIVERY: &str = "c9200000-0000-4000-8000-000000000001";
 
@@ -16,9 +17,8 @@ const AUCTION_DELIVERY: &str = "c9200000-0000-4000-8000-000000000001";
 async fn state(pool: &PgPool, delivery: Uuid) -> (String, i64) {
     sqlx::query_as("SELECT status, fencing_version FROM public.deliveries WHERE id = $1")
         .bind(delivery)
-        .fetch_one(pool)
+        .one(pool, "投递行")
         .await
-        .expect("投递行")
 }
 
 #[tokio::test]

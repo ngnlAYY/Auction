@@ -13,6 +13,8 @@ use auction_storage::DatabaseStore;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::support::query_ext::FetchExt;
+
 pub(in crate::consignment) const ADMIN: &str = "fake-admin";
 
 /// 稳定的 UUIDv4 命令 ID：n 区分不同命令。
@@ -66,7 +68,6 @@ pub(in crate::consignment) async fn ledger_of(
          WHERE command_id = $1 AND operation IN ('resolve', 'recheck')",
     )
     .bind(command_id.as_uuid())
-    .fetch_optional(pool)
+    .opt(pool, "读取账本")
     .await
-    .expect("读取账本")
 }

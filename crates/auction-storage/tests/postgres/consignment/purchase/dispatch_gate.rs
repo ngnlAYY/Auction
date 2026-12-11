@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::super::deposit::support::CREDENTIAL;
 use super::fixture::{BUYER, Fixture, purchase};
+use crate::support::query_ext::FetchExt;
 
 /// 起写必带的凭据绑定（夹具凭据版本 1、运行时 generation 1）。
 fn binding() -> DeliverySendCredentialBinding {
@@ -85,9 +86,8 @@ async fn send_writes(pool: &PgPool, delivery: Uuid) -> (i64, i64, String) {
                 (SELECT status FROM public.deliveries WHERE id = $1)",
     )
     .bind(delivery)
-    .fetch_one(pool)
+    .one(pool, "外写面")
     .await
-    .expect("外写面")
 }
 
 #[tokio::test]

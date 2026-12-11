@@ -9,6 +9,7 @@ use super::fixtures::{
     END, LATER, OTHER, SELLER, START, auction, batch, commit, equip, gear, lot, seed, submission,
 };
 use super::production::history::read_listing_history;
+use crate::support::query_ext::scalar;
 use crate::support::{TestDatabase, fixtures};
 
 async fn verdict(cx: &mut PgConnection, eid: &str, user: Uuid) -> Result<(), ListingError> {
@@ -109,11 +110,13 @@ async fn record_return(
     let equipment_id = equip(tx, "main", eid).await;
     let submission_id = submission(tx, auction_id, "admin", seller, START).await;
     let lot_id = Uuid::new_v4();
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM public.lots WHERE auction_id=$1")
-        .bind(auction_id)
-        .fetch_one(&mut *tx)
-        .await
-        .expect("场次 lot 数");
+    let count: i64 = scalar(
+        &mut *tx,
+        "SELECT count(*) FROM public.lots WHERE auction_id=$1",
+        auction_id,
+        "场次 lot 数",
+    )
+    .await;
     lot(
         tx,
         lot_id,

@@ -28,6 +28,7 @@ use super::super::returns::fixture::{
 };
 use super::fixture::{CONTENT, PRICE, binding, frozen, prepare_send_credential, uuid, work_store};
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 fn second_round(obligation: &str) -> (DispatchRoundKey, FrozenDispatchIdentity) {
     let key =
@@ -57,9 +58,8 @@ async fn prepare_delivery(
     .bind(delivery)
     .bind(obligation)
     .bind(digest)
-    .execute(pool)
-    .await
-    .expect("备好新轮投递");
+    .run(pool, "备好新轮投递")
+    .await;
     delivery
 }
 
@@ -70,9 +70,8 @@ async fn fulfillment_of(pool: &PgPool, obligation: &str) -> (String, Option<Uuid
          FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1::uuid",
     )
     .bind(obligation)
-    .fetch_one(pool)
+    .one(pool, "履约行")
     .await
-    .expect("履约行")
 }
 
 async fn rounds_of(pool: &PgPool, obligation: &str) -> i64 {
@@ -80,16 +79,13 @@ async fn rounds_of(pool: &PgPool, obligation: &str) -> i64 {
         "SELECT count(*) FROM public.consignment_dispatch_rounds WHERE obligation_id = $1::uuid",
     )
     .bind(obligation)
-    .fetch_one(pool)
+    .one(pool, "读取轮数")
     .await
-    .expect("读取轮数")
 }
 
 #[tokio::test]
 async fn postgres_consignment_dispatch_redispatch_needs_the_closed_intake_of_the_same_obligation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     succeeds(pool, &original_dispatch_sql()).await;
@@ -129,9 +125,8 @@ async fn postgres_consignment_dispatch_redispatch_needs_the_closed_intake_of_the
          WHERE obligation_id = $1::uuid AND round = 2",
     )
     .bind(OBLIGATION_3)
-    .fetch_one(pool)
-    .await
-    .expect("第 2 轮已落库");
+    .one(pool, "第 2 轮已落库")
+    .await;
     assert_eq!(
         stored,
         (2, delivery, Some(1), Some(uuid(&intake.intake())), Some(uuid(CONSUMPTION)))
@@ -143,9 +138,7 @@ async fn postgres_consignment_dispatch_redispatch_needs_the_closed_intake_of_the
 /// 不建轮。投递已按该身份备好，只有受益人核对能挡住它。
 #[tokio::test]
 async fn postgres_consignment_dispatch_redispatch_rejects_a_holder_other_than_the_beneficiary() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     succeeds(pool, &original_dispatch_sql()).await;
@@ -168,9 +161,7 @@ async fn postgres_consignment_dispatch_redispatch_rejects_a_holder_other_than_th
 /// `[ST-P0-3]` `buyer_refund` 现金腿在 Sale 已封闭（`refund_closed`）后仍可正常授权补寄，不被原件封闭守卫阻断。
 #[tokio::test]
 async fn postgres_consignment_dispatch_buyer_refund_redispatch_succeeds_after_sale_closure() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed(pool).await;
     succeeds(pool, &original_dispatch_sql()).await;
@@ -204,8 +195,7 @@ async fn postgres_consignment_dispatch_buyer_refund_redispatch_succeeds_after_sa
 /// 全链路被拒绝，绝不向已取消买家签发 `PostPermit`。
 #[tokio::test]
 async fn postgres_consignment_dispatch_cancelled_unpaid_sale_rejected_across_full_chain() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let runtime = Arc::new(database.store().await.expect("以运行账号连接"));
     let pool = owner.postgres_pool();
     prepare_send_credential(pool).await;
@@ -315,9 +305,8 @@ async fn postgres_consignment_dispatch_cancelled_unpaid_sale_rejected_across_ful
             "SELECT count(*) FROM public.delivery_send_attempts WHERE delivery_id = $1",
         )
         .bind(prepared.delivery_id)
-        .fetch_one(pool)
-        .await
-        .expect("Send 尝试数"),
+        .one(pool, "Send 尝试数")
+        .await,
         0,
         "不得产生任何 Send 尝试或 POST 许可"
     );
