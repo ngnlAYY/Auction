@@ -403,10 +403,7 @@ impl AdminRuntimeConfigPort for RuntimeWithRestartState {
 async fn worker_restart_state_is_an_opt_in_no_store_get_projection() {
     let address = ConnectInfo("127.0.0.1:20123".parse().unwrap());
     let request = |query: &str| format!("/api/v1/admin/config{query}").parse().unwrap();
-    let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../auction-contracts/tests/fixtures/admin/runtime-config-worker-restart-state.json"
-    ))
-    .unwrap();
+    let fixture: Value = wire_fixture("admin/runtime-config-worker-restart-state");
 
     for (restart_state, wire) in [
         (WorkerRestartState::Unknown, "unknown"),

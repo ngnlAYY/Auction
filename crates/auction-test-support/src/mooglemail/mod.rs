@@ -19,6 +19,7 @@ use axum::{
 use tokio::{net::TcpListener, sync::watch, task::JoinHandle};
 use url::Url;
 
+pub use fixtures::consign_fixture;
 use lists::{end_pagination, list_overlay, scripted_read_list};
 
 mod fixtures;
@@ -281,9 +282,9 @@ async fn handle(
         && query.get("ss").map(String::as_str) == Some("eq")
     {
         let page = if uri.path() == "/isekai/" {
-            fixtures::IDENTITY_ISEKAI
+            fixtures::consign_fixture("consign-identity-isekai")
         } else {
-            fixtures::IDENTITY_MAIN
+            fixtures::consign_fixture("consign-identity-main")
         };
         return Html(page).into_response();
     }

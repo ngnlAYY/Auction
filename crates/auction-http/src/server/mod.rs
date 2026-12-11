@@ -180,12 +180,55 @@ pub(crate) mod contract_fixtures {
     }
 
     pub(crate) fn wire_fixture(name: &str) -> Value {
+        if let Some(derived) = derived_runtime_config(name) {
+            return derived;
+        }
+        read_wire_fixture(name)
+    }
+
+    fn read_wire_fixture(name: &str) -> Value {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../auction-contracts/tests/fixtures")
             .join(format!("{name}.json"));
         let body = std::fs::read_to_string(path)
             .unwrap_or_else(|error| panic!("读取契约样本 {name}：{error}"));
         serde_json::from_str(&body).expect("契约样本 JSON")
+    }
+
+    /// runtime-config 族的近重复样本不单独落文件：以 `admin/runtime-config-default` 为底，
+    /// 按（保留装备分类词典、保留收货逾期阈值、预校验响应、带 Worker 重启状态）覆盖得到。
+    /// Web 端 `runtime-config-fixture.ts` 的 `deriveRuntimeConfigVariant` 使用同一张表。
+    fn derived_runtime_config(name: &str) -> Option<Value> {
+        let (taxonomy, threshold, validated, restart) = match name {
+            "admin/config-validate" => (true, true, true, false),
+            "admin/config-validate-default" => (false, false, true, false),
+            "admin/config-validate-collection-threshold" => (false, true, true, false),
+            "admin/runtime-config-collection-threshold" => (false, true, false, false),
+            "admin/runtime-config-unextended" => (false, false, false, false),
+            "admin/runtime-config-worker-restart-state" => (false, false, false, true),
+            _ => return None,
+        };
+        let mut value = read_wire_fixture("admin/runtime-config-default");
+        let data = &mut value["data"];
+        if !taxonomy {
+            data.as_object_mut().expect("data 对象").remove("equipment_taxonomy");
+        }
+        if !threshold {
+            data["document"]["operations"]["alerts"]
+                .as_object_mut()
+                .expect("alerts 对象")
+                .remove("fulfillment_collection_overdue_age_seconds");
+        }
+        if restart {
+            data["worker_restart_state"] = "unknown".into();
+        }
+        if validated {
+            data["document"]["allow_manual_early_open"] = true.into();
+            data["fingerprint"] =
+                "sha256:bbdccfd95b479fdc8cf839670da1352861d27b5a85b089519b53b51d3407a05a".into();
+            value["message"] = "runtime 配置候选已验证".into();
+        }
+        Some(value)
     }
 
     /// 有状态码的响应先过生产 HTTP 序列化。

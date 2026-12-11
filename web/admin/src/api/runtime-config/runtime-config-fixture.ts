@@ -1,6 +1,6 @@
 // 运行配置测试的契约样本视图：只做结构与字段的运行期检查，不改写样本文件。
 
-import { jsonObject, parseJsonObject } from "../api-request-fixture";
+import { jsonObject, parseJsonObject, removeAt, setAt } from "../api-request-fixture";
 
 /** 读取、预校验与保存共用的投影；可选的扩展字段按样本是否存在区分。 */
 export interface RuntimeConfigProjection {
@@ -34,6 +34,50 @@ export interface RuntimeConfigFixtures {
   withWorkerState(state: unknown): RuntimeConfigProjection;
   /** 深拷贝样本，避免用例之间的修改互相影响。 */
   cloneProjection(projection: RuntimeConfigProjection): RuntimeConfigProjection;
+}
+
+/** 保留装备分类词典、保留收货逾期阈值、预校验响应、带 Worker 重启状态。 */
+const RUNTIME_CONFIG_VARIANTS: Readonly<
+  Record<string, readonly [boolean, boolean, boolean, boolean]>
+> = {
+  "config-validate": [true, true, true, false],
+  "config-validate-default": [false, false, true, false],
+  "config-validate-collection-threshold": [false, true, true, false],
+  "runtime-config-collection-threshold": [false, true, false, false],
+  "runtime-config-unextended": [false, false, false, false],
+  "runtime-config-worker-restart-state": [false, false, false, true],
+};
+
+/**
+ * runtime-config 族的近重复样本不单独落文件：以 runtime-config-default 为底加覆盖补丁。
+ * 与 Rust 侧 `derived_runtime_config` 同一张表；非该族的名字返回 `undefined`。
+ */
+export function deriveRuntimeConfigVariant(name: string, defaultText: string): string | undefined {
+  const variant = RUNTIME_CONFIG_VARIANTS[name];
+  if (variant === undefined) {
+    return undefined;
+  }
+  const [taxonomy, threshold, validated, restart] = variant;
+  const value = parseJsonObject(defaultText, "runtime-config-default.json");
+  if (!taxonomy) {
+    removeAt(value, "/data/equipment_taxonomy");
+  }
+  if (!threshold) {
+    removeAt(value, "/data/document/operations/alerts/fulfillment_collection_overdue_age_seconds");
+  }
+  if (restart) {
+    setAt(value, "/data/worker_restart_state", "unknown");
+  }
+  if (validated) {
+    setAt(value, "/data/document/allow_manual_early_open", true);
+    setAt(
+      value,
+      "/data/fingerprint",
+      "sha256:bbdccfd95b479fdc8cf839670da1352861d27b5a85b089519b53b51d3407a05a",
+    );
+    setAt(value, "/message", "runtime 配置候选已验证");
+  }
+  return JSON.stringify(value);
 }
 
 /** 绑定测试文件的夹具读取函数；模块本身不访问文件系统。 */

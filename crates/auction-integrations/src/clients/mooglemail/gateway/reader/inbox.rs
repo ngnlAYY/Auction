@@ -581,6 +581,7 @@ mod tests {
     use auction_application::core::{ApplicationError, ApplicationFuture};
     use auction_application::mail::{MailPollClaim, MailPollReadJournal, MailPollReadSummary};
     use auction_application::settlement::MailRuntimeBinding;
+    use auction_test_support::mooglemail::consign_fixture;
     use auction_time::Timestamp;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
@@ -599,11 +600,14 @@ mod tests {
         MoogleMailOperation, MoogleMailPageMessage, MoogleMailParser, MoogleMailWorld,
     };
 
-    const LIST: &str =
-        include_str!("../../../../../tests/fixtures/mooglemail/consign-list-main.html");
-    const DUPLICATE_DETAIL: &str = include_str!(
-        "../../../../../tests/fixtures/mooglemail/consign-detail-main-duplicate-eid.html"
-    );
+    fn list() -> &'static str {
+        consign_fixture("consign-list-main")
+    }
+
+    fn duplicate_detail() -> &'static str {
+        consign_fixture("consign-detail-main-duplicate-eid")
+    }
+
     const SINGLE_DETAIL: &str =
         include_str!("../../../../../tests/fixtures/mooglemail/consign-detail-main-single.html");
 
@@ -611,7 +615,7 @@ mod tests {
     fn disabled_gate_keeps_the_old_detail_result_for_consign_with_duplicate_eid() {
         let mut seen = HashSet::new();
         let page = MoogleMailParser
-            .scan_read_mail_page(LIST.as_bytes(), MoogleMailWorld::Main, 0, &mut seen)
+            .scan_read_mail_page(list().as_bytes(), MoogleMailWorld::Main, 0, &mut seen)
             .expect("固定列表页");
         let mut summary = page
             .summaries
@@ -622,12 +626,12 @@ mod tests {
         summary.external_mail_id = "900004".to_owned();
         assert!(list_is_candidate(&summary.sender, &summary.subject));
         assert_eq!(detail_route(&summary.sender, &summary.subject, false), DetailRoute::Legacy);
-        assert!(MoogleMailParser.parse_detail(DUPLICATE_DETAIL.as_bytes(), &summary).is_err());
+        assert!(MoogleMailParser.parse_detail(duplicate_detail().as_bytes(), &summary).is_err());
     }
 
     #[test]
     fn recovered_candidate_keeps_list_detail_consistency_and_manifest() {
-        let row = parse_consignment_list_row(LIST.as_bytes(), MoogleMailWorld::Main, "900001")
+        let row = parse_consignment_list_row(list().as_bytes(), MoogleMailWorld::Main, "900001")
             .expect("固定列表页")
             .expect("列表含候选行");
         let first = parse_consignment_detail(SINGLE_DETAIL.as_bytes(), MoogleMailWorld::Main, &row);
@@ -756,9 +760,7 @@ mod tests {
                     let body = if line.contains("mid=900004") {
                         detail
                     } else if line.contains("s=Character") {
-                        include_str!(
-                            "../../../../../tests/fixtures/mooglemail/consign-identity-main.html"
-                        )
+                        consign_fixture("consign-identity-main")
                     } else if line.contains("mid=900005") {
                         SINGLE_DETAIL
                     } else {
@@ -960,7 +962,7 @@ mod tests {
     async fn disabled_gate_fetch_keeps_generic_failure_for_duplicate_eid() {
         let _serial = ROUTE_COUNTER_LOCK.lock().await;
         CANDIDATE_ROUTE_DECISIONS.store(0, Ordering::SeqCst);
-        let server = fixture_server(DUPLICATE_DETAIL).await;
+        let server = fixture_server(duplicate_detail()).await;
         let gateway = fixture_gateway(&server).await;
         let result = fetch_with_gate(&gateway, false).await;
         let error = match result {
@@ -1033,7 +1035,7 @@ mod tests {
     async fn enabled_gate_hands_over_duplicate_eid_candidate_and_reads_following_mail() {
         let _serial = ROUTE_COUNTER_LOCK.lock().await;
         let server =
-            fixture_server_with_list(DUPLICATE_DETAIL, list_page_with_following_mail()).await;
+            fixture_server_with_list(duplicate_detail(), list_page_with_following_mail()).await;
         let gateway = identity_gateway(&server).await;
         let page = fetch_with_gate(&gateway, true).await.expect("重复 EID 候选不得让整页失败");
         assert_eq!(page.messages.len(), 2);
@@ -1260,7 +1262,7 @@ mod tests {
     /// 不变量 4、6：清单内的非寄售形状邮件不发详情 GET，而是交出 OperatorSkipped 并推进游标。
     #[tokio::test]
     async fn operator_skipped_mail_gets_no_detail_request() {
-        let server = fixture_server_with_list(DUPLICATE_DETAIL, plain_list_page()).await;
+        let server = fixture_server_with_list(duplicate_detail(), plain_list_page()).await;
         let gateway = fixture_gateway(&server).await;
         let mut journal = RecordingJournal::new(&server, Vec::new(), false);
         journal.skipped = vec!["900004".to_owned()];
@@ -1274,7 +1276,7 @@ mod tests {
     /// 不变量 6：清单查询失败整页失败关闭，不当作“没有跳过”而放行读取详情。
     #[tokio::test]
     async fn skip_list_query_failure_fails_the_page_closed() {
-        let server = fixture_server_with_list(DUPLICATE_DETAIL, plain_list_page()).await;
+        let server = fixture_server_with_list(duplicate_detail(), plain_list_page()).await;
         let gateway = fixture_gateway(&server).await;
         let mut journal = RecordingJournal::new(&server, Vec::new(), false);
         journal.skipped = vec!["900004".to_owned()];

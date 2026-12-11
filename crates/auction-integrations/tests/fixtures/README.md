@@ -22,8 +22,8 @@ main 世界 Sent 第 0 页与 Read Mail 第 2 页带有指向未采集页的 Nex
 
 ## 寄售派生件（派生，未签收）
 
-`crates/auction-integrations/tests/fixtures/mooglemail/consign-*.html` 从已脱敏的 `crates/auction-integrations/tests/fixtures/mooglemail/sentdetail-3125366.html`、`crates/auction-integrations/tests/fixtures/mooglemail/read-main.html` 与 `crates/auction-integrations/tests/fixtures/mooglemail/read-isekai.html` 派生，只替换收件人、发件人、主题、正文、附件清单、世界标记与身份页声明。它们用于两世界单件/多件、Take 前后（`consign-take-after-main-single.html` 与 `consign-take-after-main-same-name.html`）、系统 Return 回执、重复原文 EID、规范别名、未知附件、数量冲突、Credits/COD、错收件人/世界与脱敏回归。
+`crates/auction-integrations/tests/fixtures/mooglemail/consign-detail-main-single.html` 是唯一落盘的寄售派生基页，从已脱敏的 `crates/auction-integrations/tests/fixtures/mooglemail/sentdetail-3125366.html` 与 `crates/auction-integrations/tests/fixtures/mooglemail/read-main.html` 派生。其余寄售页不落文件：由 `crates/auction-test-support/src/mooglemail/fixtures.rs` 在测试期用基页加替换表生成（`read-main.html` / `read-isekai.html` 生成列表页与身份页），替换源文本必须恰好出现一次，基页漂移时测试直接失败；入口是 `auction_test_support::mooglemail::consign_fixture`。它们用于两世界单件/多件、Take 前后（`consign-take-after-main-single` 与 `consign-take-after-main-same-name`）、系统 Return 回执、重复原文 EID、规范别名、未知附件、数量冲突、Credits/COD、错收件人/世界与脱敏回归。
 
-- 这些文件不是真实采集样本，**未签收**；验证器版本标为未签收，生产上只能 `reconcile` / 隔离，不授处分权。
+- 这些页面不是真实采集样本，**未签收**；验证器版本标为未签收，生产上只能 `reconcile` / 隔离，不授处分权。
 - 玩家名、装备编号、装备 key 与预约码全部是测试假值；预约码使用 `C1-` 加 43 个 `A`/`B`，不与真实签发值对应。
-- `consign-identity-*.html` 在 `#mainpane` 注入唯一的 `let uid = 1000000;` 与 `#eqch_outer`，用于离线认证身份页；底部原有 `var uid` 不参与声明。
+- `consign-identity-main` / `consign-identity-isekai` 在 `#mainpane` 注入唯一的 `let uid = 1000000;` 与 `#eqch_outer`，用于离线认证身份页；底部原有 `var uid` 不参与声明。

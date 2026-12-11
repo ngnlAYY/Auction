@@ -29,7 +29,7 @@ use auction_integrations::mooglemail::{
     SentUnprovenReason, execute_prepared_consignment_disposition, parse_consignment_detail,
     parse_consignment_list_row,
 };
-use auction_test_support::mooglemail::{Fault, MailDouble};
+use auction_test_support::mooglemail::{Fault, MailDouble, consign_fixture};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -178,15 +178,15 @@ async fn observe(
 /// 其余采集行不变；异世界首页原样使用 `consign-list-isekai.html`。
 async fn listed_server() -> MailDouble {
     let server = MailDouble::start().await.expect("loopback");
-    let start = LIST_MAIN.find("\t\t<tr onclick=").expect("寄售行");
-    let end = start + LIST_MAIN[start..].find("</tr>\n").expect("行结束") + "</tr>\n".len();
-    let row = &LIST_MAIN[start..end];
+    let start = list_main().find("\t\t<tr onclick=").expect("寄售行");
+    let end = start + list_main()[start..].find("</tr>\n").expect("行结束") + "</tr>\n".len();
+    let row = &list_main()[start..end];
     let pair = format!("{row}{}", row.replace("mid=900001", "mid=900002"));
-    assert!(LIST_MAIN.contains(&pair), "两封寄售行应同形");
+    assert!(list_main().contains(&pair), "两封寄售行应同形");
     let rows: String =
         LISTED_MIDS.iter().map(|mid| row.replace("mid=900001", &format!("mid={mid}"))).collect();
-    server.script_read_list("main", LIST_MAIN.replacen(&pair, &rows, 1));
-    server.script_read_list("isekai", LIST_ISEKAI.to_owned());
+    server.script_read_list("main", list_main().replacen(&pair, &rows, 1));
+    server.script_read_list("isekai", list_isekai().to_owned());
     server
 }
 
@@ -443,7 +443,7 @@ fn target_for(frozen: FrozenMailManifest, fence: u64) -> DispositionTarget {
 fn behavior_row(mid: &str) -> auction_integrations::mooglemail::ConsignmentListRow {
     auction_integrations::mooglemail::ConsignmentListRow {
         external_mail_id: mid.to_owned(),
-        ..list_row(LIST_MAIN, MoogleMailWorld::Main, "900001")
+        ..list_row(list_main(), MoogleMailWorld::Main, "900001")
     }
 }
 
@@ -487,7 +487,7 @@ async fn execute_return(
 }
 
 fn take_after_with_attachment() -> String {
-    DETAIL_TAKE_AFTER
+    detail_take_after()
         .replace("0 / 10 items attached", "1 / 10 items attached")
         .replace(
             "<div id=\"mmail_attachlist\"></div>",
@@ -636,7 +636,7 @@ async fn wrong_recipient_disposition_is_refused_without_post() {
     let outcome = gateway
         .prepare_consignment_disposition(
             DispositionRequest::Take(target_for(
-                frozen_manifest(DETAIL_WRONG_RECIPIENT, "900010"),
+                frozen_manifest(detail_wrong_recipient(), "900010"),
                 17,
             )),
             Instant::now() + Duration::from_secs(3),
@@ -664,7 +664,7 @@ async fn duplicate_alias_and_same_minute_reads_are_distinct_observations() {
 #[tokio::test]
 async fn take_full_envelope_proves_and_posts_once() {
     let server = MailDouble::start().await.expect("loopback");
-    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_TAKE_AFTER.to_owned());
+    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), detail_take_after().to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let target = target_for(frozen_manifest(DETAIL_SINGLE, "900001"), 7);
@@ -688,13 +688,13 @@ async fn take_full_envelope_proves_and_posts_once() {
     assert_eq!(proof.validator_version(), CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION);
     // 替身在 POST 前的详情读取回放 DETAIL_SINGLE；写后页面独立解析，它必须与写前清单不同，但仍是
     // 该次 Take 的证明输入。
-    let before_row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
+    let before_row = list_row(list_main(), MoogleMailWorld::Main, "900001");
     let expected_before_digest =
         parse_consignment_detail(DETAIL_SINGLE.as_bytes(), MoogleMailWorld::Main, &before_row)
             .manifest_digest();
-    let after_row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
+    let after_row = list_row(list_main(), MoogleMailWorld::Main, "900001");
     let expected_after_digest =
-        parse_consignment_detail(DETAIL_TAKE_AFTER.as_bytes(), MoogleMailWorld::Main, &after_row)
+        parse_consignment_detail(detail_take_after().as_bytes(), MoogleMailWorld::Main, &after_row)
             .manifest_digest();
     assert_eq!(proof.after_page_digest(), Some(expected_after_digest));
     assert_ne!(expected_after_digest, expected_before_digest);
@@ -707,8 +707,8 @@ async fn take_full_envelope_proves_and_posts_once() {
 
 #[tokio::test]
 async fn take_proof_digest_binds_after_page_digest() {
-    let first_after = DETAIL_TAKE_AFTER.to_owned();
-    let second_after = DETAIL_TAKE_AFTER.replace(
+    let first_after = detail_take_after().to_owned();
+    let second_after = detail_take_after().replace(
         "Removed attachment: Fixture Blade",
         "Removed attachment: Fixture Blade\nfixture receipt note",
     );
@@ -752,44 +752,44 @@ async fn take_after_page_mismatches_stay_unproven() {
     let removed = "Removed attachment: Fixture Blade";
     let reservation = "C1-".to_owned() + &"A".repeat(43);
     let cases = [
-        ("missing_marker", "900001", DETAIL_SINGLE, DETAIL_TAKE_AFTER.replace(removed, "")),
+        ("missing_marker", "900001", DETAIL_SINGLE, detail_take_after().replace(removed, "")),
         (
             "extra_marker",
             "900001",
             DETAIL_SINGLE,
-            DETAIL_TAKE_AFTER
+            detail_take_after()
                 .replace("</textarea>", "\nRemoved attachment: Fixture Shield</textarea>"),
         ),
         (
             "duplicate_marker",
             "900001",
             DETAIL_SINGLE,
-            DETAIL_TAKE_AFTER.replace(removed, &format!("{removed}\n{removed}")),
+            detail_take_after().replace(removed, &format!("{removed}\n{removed}")),
         ),
         ("remaining_attachment", "900001", DETAIL_SINGLE, take_after_with_attachment()),
         (
             "changed_body",
             "900001",
             DETAIL_SINGLE,
-            DETAIL_TAKE_AFTER.replace(&reservation, &("C1-".to_owned() + &"B".repeat(43))),
+            detail_take_after().replace(&reservation, &("C1-".to_owned() + &"B".repeat(43))),
         ),
         (
             "changed_identity",
             "900001",
             DETAIL_SINGLE,
-            DETAIL_TAKE_AFTER.replace("value=\"FixtureSeller\"", "value=\"OtherSeller\""),
+            detail_take_after().replace("value=\"FixtureSeller\"", "value=\"OtherSeller\""),
         ),
         (
             "cash_direction_mismatch",
             "900001",
             DETAIL_SINGLE,
-            DETAIL_TAKE_AFTER.replace(removed, &format!("{removed}\nCoD Paid: 10 Credits")),
+            detail_take_after().replace(removed, &format!("{removed}\nCoD Paid: 10 Credits")),
         ),
         (
             "cod_amount_mismatch",
             "900009",
-            DETAIL_COD,
-            DETAIL_TAKE_AFTER.replace(removed, &format!("{removed}\nCoD Paid: 999 Credits")),
+            detail_cod(),
+            detail_take_after().replace(removed, &format!("{removed}\nCoD Paid: 999 Credits")),
         ),
         ("unparseable_after_page", "900001", DETAIL_SINGLE, DETAIL_MISSING.to_owned()),
     ];
@@ -812,14 +812,14 @@ async fn take_same_name_without_unique_eid_stays_unproven() {
     let server = MailDouble::start().await.expect("loopback");
     server.script_take_mail(
         "900012",
-        DETAIL_SAME_NAME.to_owned(),
-        DETAIL_TAKE_AFTER_SAME_NAME.to_owned(),
+        detail_same_name().to_owned(),
+        detail_take_after_same_name().to_owned(),
     );
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let prepared = gateway
         .prepare_consignment_disposition(
-            DispositionRequest::Take(target_for(frozen_manifest(DETAIL_SAME_NAME, "900012"), 5)),
+            DispositionRequest::Take(target_for(frozen_manifest(detail_same_name(), "900012"), 5)),
             Instant::now() + Duration::from_secs(3),
         )
         .await
@@ -835,7 +835,7 @@ async fn take_same_name_without_unique_eid_stays_unproven() {
 #[tokio::test]
 async fn take_manifest_change_before_post_has_zero_posts() {
     let server = MailDouble::start().await.expect("loopback");
-    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_TAKE_AFTER.to_owned());
+    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), detail_take_after().to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let prepared = gateway
@@ -848,7 +848,7 @@ async fn take_manifest_change_before_post_has_zero_posts() {
     server.script_take_mail(
         "900001",
         DETAIL_SINGLE.replace("FixtureSeller", "OtherSeller"),
-        DETAIL_TAKE_AFTER.to_owned(),
+        detail_take_after().to_owned(),
     );
     let permit = permit_for(&prepared).await;
     assert!(matches!(
@@ -862,7 +862,11 @@ async fn take_manifest_change_before_post_has_zero_posts() {
 #[tokio::test]
 async fn return_receipt_proves_and_posts_once() {
     let server = MailDouble::start().await.expect("loopback");
-    server.script_return_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_RETURN_RECEIPT.to_owned());
+    server.script_return_mail(
+        "900001",
+        DETAIL_SINGLE.to_owned(),
+        detail_return_receipt().to_owned(),
+    );
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let target = target_for(frozen_manifest(DETAIL_SINGLE, "900001"), 11);
@@ -894,7 +898,11 @@ async fn return_receipt_proves_and_posts_once() {
 #[tokio::test]
 async fn return_manifest_change_before_post_has_zero_posts() {
     let server = MailDouble::start().await.expect("loopback");
-    server.script_return_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_RETURN_RECEIPT.to_owned());
+    server.script_return_mail(
+        "900001",
+        DETAIL_SINGLE.to_owned(),
+        detail_return_receipt().to_owned(),
+    );
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let target = target_for(frozen_manifest(DETAIL_SINGLE, "900001"), 13);
@@ -908,7 +916,7 @@ async fn return_manifest_change_before_post_has_zero_posts() {
     server.script_return_mail(
         "900001",
         DETAIL_SINGLE.replace("consign", "consign-changed"),
-        DETAIL_RETURN_RECEIPT.to_owned(),
+        detail_return_receipt().to_owned(),
     );
     let permit = permit_for(&prepared).await;
     assert!(matches!(
@@ -921,9 +929,9 @@ async fn return_manifest_change_before_post_has_zero_posts() {
 
 #[tokio::test]
 async fn return_without_or_with_mismatched_system_receipt_stays_unproven() {
-    let asset_mismatch = DETAIL_RETURN_RECEIPT.replace("900001", "900002");
+    let asset_mismatch = detail_return_receipt().replace("900001", "900002");
     let sender_mismatch =
-        DETAIL_RETURN_RECEIPT.replace("value=\"MoogleMail\"", "value=\"OtherSender\"");
+        detail_return_receipt().replace("value=\"MoogleMail\"", "value=\"OtherSender\"");
     for after in [DETAIL_SINGLE.to_owned(), asset_mismatch, sender_mismatch] {
         let (server, outcome) = execute_return("900001", DETAIL_SINGLE, after).await;
         assert!(matches!(
@@ -938,7 +946,7 @@ async fn return_without_or_with_mismatched_system_receipt_stays_unproven() {
 #[tokio::test]
 async fn identity_change_between_prepare_and_execute_has_zero_posts() {
     let server = MailDouble::start().await.expect("loopback");
-    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_TAKE_AFTER.to_owned());
+    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), detail_take_after().to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
     let prepared = gateway
@@ -961,7 +969,7 @@ async fn identity_change_between_prepare_and_execute_has_zero_posts() {
 #[tokio::test]
 async fn permit_with_only_another_work_id_is_rejected_without_post() {
     let server = MailDouble::start().await.expect("loopback");
-    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_TAKE_AFTER.to_owned());
+    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), detail_take_after().to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let prepared = gateway
@@ -988,29 +996,33 @@ async fn permit_with_only_another_work_id_is_rejected_without_post() {
     assert_eq!(server.write_requests(), 0);
 }
 
-const LIST_MAIN: &str = include_str!("fixtures/mooglemail/consign-list-main.html");
-const LIST_ISEKAI: &str = include_str!("fixtures/mooglemail/consign-list-isekai.html");
 const DETAIL_SINGLE: &str = include_str!("fixtures/mooglemail/consign-detail-main-single.html");
-const DETAIL_DUPLICATE_EID: &str =
-    include_str!("fixtures/mooglemail/consign-detail-main-duplicate-eid.html");
-const DETAIL_ALIAS: &str = include_str!("fixtures/mooglemail/consign-detail-main-alias.html");
-const DETAIL_UNKNOWN: &str = include_str!("fixtures/mooglemail/consign-detail-main-unknown.html");
-const DETAIL_BAD_COUNT: &str =
-    include_str!("fixtures/mooglemail/consign-detail-main-bad-count.html");
-const DETAIL_CREDITS: &str = include_str!("fixtures/mooglemail/consign-detail-main-credits.html");
-const DETAIL_COD: &str = include_str!("fixtures/mooglemail/consign-detail-main-cod.html");
-const DETAIL_WRONG_RECIPIENT: &str =
-    include_str!("fixtures/mooglemail/consign-detail-main-wrong-recipient.html");
-const DETAIL_WRONG_WORLD: &str =
-    include_str!("fixtures/mooglemail/consign-detail-main-wrong-world.html");
-const DETAIL_TAKE_AFTER: &str =
-    include_str!("fixtures/mooglemail/consign-take-after-main-single.html");
-const DETAIL_SAME_NAME: &str =
-    include_str!("fixtures/mooglemail/consign-detail-main-same-name.html");
-const DETAIL_TAKE_AFTER_SAME_NAME: &str =
-    include_str!("fixtures/mooglemail/consign-take-after-main-same-name.html");
-const DETAIL_RETURN_RECEIPT: &str =
-    include_str!("fixtures/mooglemail/consign-return-receipt-main.html");
+/// 寄售派生页由 `auction-test-support` 在测试期从基页生成；以同名小写函数取用。
+macro_rules! derived_pages {
+    ($($function:ident => $name:literal),* $(,)?) => {
+        $(fn $function() -> &'static str {
+            consign_fixture($name)
+        })*
+    };
+}
+
+derived_pages! {
+    list_main => "consign-list-main",
+    list_isekai => "consign-list-isekai",
+    detail_duplicate_eid => "consign-detail-main-duplicate-eid",
+    detail_alias => "consign-detail-main-alias",
+    detail_unknown => "consign-detail-main-unknown",
+    detail_bad_count => "consign-detail-main-bad-count",
+    detail_credits => "consign-detail-main-credits",
+    detail_cod => "consign-detail-main-cod",
+    detail_wrong_recipient => "consign-detail-main-wrong-recipient",
+    detail_wrong_world => "consign-detail-main-wrong-world",
+    detail_take_after => "consign-take-after-main-single",
+    detail_same_name => "consign-detail-main-same-name",
+    detail_take_after_same_name => "consign-take-after-main-same-name",
+    detail_return_receipt => "consign-return-receipt-main",
+}
+
 const DETAIL_MISSING: &str = include_str!("fixtures/mooglemail/inboxdetail-missing.html");
 const READ_MAIN: &str = include_str!("fixtures/mooglemail/read-main.html");
 const READ_RTS: &str = include_str!("fixtures/mooglemail/readdetail-read-3125357.html");
@@ -1031,7 +1043,7 @@ fn list_row(
 
 #[test]
 fn main_single_observation_preserves_order_identity_and_marker_inputs() {
-    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
+    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
     assert_eq!(row.received_minute_raw, "2026-11-02 03:45");
     assert_eq!(row.sender, "FixtureSeller");
     assert_eq!(row.subject, "consign");
@@ -1077,7 +1089,7 @@ fn main_single_observation_preserves_order_identity_and_marker_inputs() {
 
 #[test]
 fn reservation_codes_remain_in_body_for_domain_ownership_matching() {
-    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
+    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
     let observation =
         parse_consignment_detail(DETAIL_SINGLE.as_bytes(), MoogleMailWorld::Main, &row);
     let tokens = auction_domain::consignment::parse_deposit_body(
@@ -1094,7 +1106,7 @@ fn reservation_codes_remain_in_body_for_domain_ownership_matching() {
 
 #[test]
 fn observation_debug_and_display_hide_reservation_and_equipment_secrets() {
-    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
+    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
     let observation =
         parse_consignment_detail(DETAIL_SINGLE.as_bytes(), MoogleMailWorld::Main, &row);
     let code = "C1-".to_owned() + &"A".repeat(43);
@@ -1110,9 +1122,9 @@ fn observation_debug_and_display_hide_reservation_and_equipment_secrets() {
 
 #[test]
 fn duplicate_raw_eid_and_canonical_alias_are_controlled_observations() {
-    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
+    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
     let duplicate = parse_consignment_detail(
-        DETAIL_DUPLICATE_EID.as_bytes(),
+        detail_duplicate_eid().as_bytes(),
         MoogleMailWorld::Main,
         &auction_integrations::mooglemail::ConsignmentListRow {
             external_mail_id: "900004".to_owned(),
@@ -1124,7 +1136,7 @@ fn duplicate_raw_eid_and_canonical_alias_are_controlled_observations() {
     assert!(duplicate.frozen_manifest().is_none());
 
     let alias = parse_consignment_detail(
-        DETAIL_ALIAS.as_bytes(),
+        detail_alias().as_bytes(),
         MoogleMailWorld::Main,
         &auction_integrations::mooglemail::ConsignmentListRow {
             external_mail_id: "900005".to_owned(),
@@ -1141,9 +1153,9 @@ fn duplicate_raw_eid_and_canonical_alias_are_controlled_observations() {
 
 #[test]
 fn unknown_attachment_count_and_amounts_are_preserved() {
-    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
+    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
     let unknown = parse_consignment_detail(
-        DETAIL_UNKNOWN.as_bytes(),
+        detail_unknown().as_bytes(),
         MoogleMailWorld::Main,
         &auction_integrations::mooglemail::ConsignmentListRow {
             external_mail_id: "900006".to_owned(),
@@ -1155,7 +1167,7 @@ fn unknown_attachment_count_and_amounts_are_preserved() {
     assert!(unknown.frozen_manifest().is_none());
 
     let bad_count = parse_consignment_detail(
-        DETAIL_BAD_COUNT.as_bytes(),
+        detail_bad_count().as_bytes(),
         MoogleMailWorld::Main,
         &auction_integrations::mooglemail::ConsignmentListRow {
             external_mail_id: "900007".to_owned(),
@@ -1166,7 +1178,7 @@ fn unknown_attachment_count_and_amounts_are_preserved() {
     assert!(bad_count.asset_count_unknown);
 
     let credits = parse_consignment_detail(
-        DETAIL_CREDITS.as_bytes(),
+        detail_credits().as_bytes(),
         MoogleMailWorld::Main,
         &auction_integrations::mooglemail::ConsignmentListRow {
             external_mail_id: "900008".to_owned(),
@@ -1179,7 +1191,7 @@ fn unknown_attachment_count_and_amounts_are_preserved() {
     assert!(credits.frozen_manifest().is_none());
 
     let cod = parse_consignment_detail(
-        DETAIL_COD.as_bytes(),
+        detail_cod().as_bytes(),
         MoogleMailWorld::Main,
         &auction_integrations::mooglemail::ConsignmentListRow {
             external_mail_id: "900009".to_owned(),
@@ -1197,7 +1209,7 @@ fn detail_with_amount(
     mid: &str,
 ) -> auction_integrations::mooglemail::ConsignmentDetailObservation {
     assert!(fixture.contains(from), "夹具应含待替换的金额文本");
-    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
+    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
     parse_consignment_detail(
         fixture.replace(from, to).as_bytes(),
         MoogleMailWorld::Main,
@@ -1247,7 +1259,7 @@ fn cod_above_recordable_limit_is_recorded_as_unproven() {
         [(MAX_OBSERVED_AMOUNT, Some(MAX_OBSERVED_AMOUNT)), (MAX_OBSERVED_AMOUNT + 1, None)]
     {
         let observation = detail_with_amount(
-            DETAIL_COD,
+            detail_cod(),
             "var attach_cod = 1234;",
             &format!("var attach_cod = {amount};"),
             "900021",
@@ -1267,7 +1279,7 @@ fn cod_above_recordable_limit_is_recorded_as_unproven() {
             assert!(observation.frozen_manifest().is_none());
         }
         let again = detail_with_amount(
-            DETAIL_COD,
+            detail_cod(),
             "var attach_cod = 1234;",
             &format!("var attach_cod = {amount};"),
             "900021",
@@ -1280,7 +1292,7 @@ fn cod_above_recordable_limit_is_recorded_as_unproven() {
 fn credits_above_recordable_limit_become_unknown_attachment() {
     for amount in [MAX_OBSERVED_AMOUNT, MAX_OBSERVED_AMOUNT + 1] {
         let text = format!("{} Credits", with_commas(amount));
-        let observation = detail_with_amount(DETAIL_CREDITS, "49,000 Credits", &text, "900022");
+        let observation = detail_with_amount(detail_credits(), "49,000 Credits", &text, "900022");
         assert_amounts_recordable(&observation);
         if amount == MAX_OBSERVED_AMOUNT {
             assert_eq!(observation.credits, Some(amount));
@@ -1293,7 +1305,7 @@ fn credits_above_recordable_limit_become_unknown_attachment() {
             assert_eq!(observation.items[0].amount, None);
             assert!(observation.unknown_attachment);
             assert!(observation.frozen_manifest().is_none());
-            let again = detail_with_amount(DETAIL_CREDITS, "49,000 Credits", &text, "900022");
+            let again = detail_with_amount(detail_credits(), "49,000 Credits", &text, "900022");
             assert_eq!(observation.manifest_digest(), again.manifest_digest());
         }
     }
@@ -1307,7 +1319,7 @@ fn detail_single_with(
         assert!(document.contains(from), "夹具应含待替换文本");
         document = document.replace(from, to);
     }
-    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
+    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
     parse_consignment_detail(document.as_bytes(), MoogleMailWorld::Main, &row)
 }
 
@@ -1418,9 +1430,9 @@ fn sender_or_recipient_with_equipment_link_fragment_is_not_stored() {
 
 #[test]
 fn recipient_and_world_conflicts_are_visible_not_dropped() {
-    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
+    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
     let wrong_recipient = parse_consignment_detail(
-        DETAIL_WRONG_RECIPIENT.as_bytes(),
+        detail_wrong_recipient().as_bytes(),
         MoogleMailWorld::Main,
         &auction_integrations::mooglemail::ConsignmentListRow {
             external_mail_id: "900010".to_owned(),
@@ -1429,7 +1441,7 @@ fn recipient_and_world_conflicts_are_visible_not_dropped() {
     );
     assert_eq!(wrong_recipient.recipient, "OtherBot");
     let wrong_world = parse_consignment_detail(
-        DETAIL_WRONG_WORLD.as_bytes(),
+        detail_wrong_world().as_bytes(),
         MoogleMailWorld::Main,
         &auction_integrations::mooglemail::ConsignmentListRow {
             external_mail_id: "900011".to_owned(),
@@ -1442,8 +1454,8 @@ fn recipient_and_world_conflicts_are_visible_not_dropped() {
 
 #[test]
 fn same_minute_messages_remain_distinct_by_mid() {
-    let first = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
-    let second = list_row(LIST_MAIN, MoogleMailWorld::Main, "900002");
+    let first = list_row(list_main(), MoogleMailWorld::Main, "900001");
+    let second = list_row(list_main(), MoogleMailWorld::Main, "900002");
     assert_eq!(first.received_minute_raw, second.received_minute_raw);
     assert_eq!(first.received_at, second.received_at);
     assert_ne!(first.external_mail_id, second.external_mail_id);
@@ -1609,7 +1621,7 @@ async fn isekai_and_main_raw_html_decide_accept_return_quarantine() {
         DETAIL_SINGLE.replace(" onclick=\"mooglemail.remove_attachment(0)\"", ""),
     ] {
         let server = listed_server().await;
-        server.script_take_mail("900001", detail, DETAIL_TAKE_AFTER.to_owned());
+        server.script_take_mail("900001", detail, detail_take_after().to_owned());
         let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
         let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
         let observed = observe(&gateway, SettlementWorld::Main, "900001").await;
@@ -1627,7 +1639,7 @@ async fn isekai_and_main_raw_html_decide_accept_return_quarantine() {
 #[tokio::test]
 async fn take_proof_is_signed_at_digest_computation() {
     let server = MailDouble::start().await.expect("loopback");
-    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_TAKE_AFTER.to_owned());
+    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), detail_take_after().to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let ring = Arc::new(
         auction_application::consignment::DispositionProofKeyRing::new(
