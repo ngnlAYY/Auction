@@ -1,10 +1,9 @@
 //! Sent 详情正文末尾的服务端回执块拆分（只读观察，不参与任何写入证明）。
 //!
-//! 收件人领取后，HV 在正文末尾追加回执行：每个附件一行 `Removed attachment: <名称>`（Credits 附件写作
-//! `Removed attachment: 49,000 Credits`），带 COD 的另有 `CoD Paid: N Credits`；已签收的原生格式里 CoD 行在前、与附件行之间隔一个空行
-//! （`CoD Paid: N Credits\n\nRemoved attachment: <名称>`），所以回执块允许回执行之间夹空行（块内空行忽略）。本模块把规范化后的正文拆成
-//! “原正文摘要 + 回执项”，附件行与 Take 证明共用 `fields.rs` 的解析，不复制第二份；`CoD Paid` 行须整行等于
-//! `CoD Paid: <规范金额> Credits`（Take 证明的宽松匹配作用于整段回执文本，不适用于逐行判定）。
+//! 收件人领取后，HV 在正文末尾追加回执行：每个附件一行 `Removed attachment: <名称>`，带 COD 的另有
+//! `CoD Paid: N Credits`；原生格式里 CoD 行在前、与附件行之间隔一个空行，所以块内空行忽略。本模块把规范化后的
+//! 正文拆成“原正文摘要 + 回执项”，附件行与 Take 证明共用 `fields.rs` 的解析；`CoD Paid` 行须整行等于
+//! `CoD Paid: <规范金额> Credits`。
 //!
 //! 不变量 6：回执块必须位于正文末尾（只含回执行与空行）、与原正文至少隔一个空行；格式不符记为 [`MoogleMailSentReceipt::Malformed`]，
 //! 只影响寄售领取判定，绝不让原有 Sent 解析失败。正文中间出现回执样式的行不算回执（原正文摘要比对自然失败）。

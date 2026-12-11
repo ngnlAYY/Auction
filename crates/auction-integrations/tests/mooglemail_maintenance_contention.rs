@@ -1,14 +1,10 @@
 //! 复现：Read Mail 完整观察与 Sent 维护共用请求门时，维护在本轮预算内超时。
 //!
-//! 使用真实 `MailboxMaintenanceService`、真实维护适配器与 MoogleMail 客户端（同一凭据、
-//! 同一个 1 容量请求门），在邮件替身上复现 Worker 的两种调度形状：
-//! - 旧路径（`poll_isolation_enabled = false`，`auction-jobs` `mail/poll/cycle.rs` 的
-//!   `tokio::join!`）：观察与维护同时开始，各自以同一个 `fetch_timeout` 为截止；
-//! - 隔离路径（`mail/maintenance/runner.rs`）：维护单独先跑，观察在其后另起截止。
+//! 在邮件替身上复现 Worker 的两种调度形状（同一凭据、1 容量请求门）：
+//! - 旧路径（`poll_isolation_enabled = false`）：观察与维护同时开始，共用同一个 `fetch_timeout` 截止；
+//! - 隔离路径：维护单独先跑，观察在其后另起截止。
 //!
-//! 覆盖限制：Worker 循环按开关选择形状的调度代码不在本文件内（`PersistentWorker` 依赖
-//! 过多持久端口）；这里证明的是两种形状在真实服务与客户端上的预算结果。替身开启
-//! `set_captured_pages_complete`，让 main 世界三页 Read Mail 与一页 Sent 成为完整枚举。
+//! 覆盖限制：Worker 循环按开关选择形状的调度代码不在本文件内；这里只证明两种形状的预算结果。
 
 // 测试夹具的固定值失败即测试失败；不对测试装配伪造回退。
 #![allow(clippy::expect_used, clippy::unwrap_used)]

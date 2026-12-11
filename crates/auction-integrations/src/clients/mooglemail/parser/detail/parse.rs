@@ -19,11 +19,9 @@ use crate::clients::mooglemail::{
 /// 寄售原观察的附件种类；与拍卖严格清单分开，未知布局也不提前报协议错误。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RawAttachmentKind {
-    /// 可识别装备。
     Equipment,
     /// Credits 附件。
     Credits,
-    /// 无法归类的附件。
     Unknown,
 }
 

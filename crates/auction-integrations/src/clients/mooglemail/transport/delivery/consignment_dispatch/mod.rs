@@ -52,7 +52,6 @@ const PREPARE_BUDGET: Duration = Duration::from_secs(25);
 
 /// 一封待发的寄售付款邮件；`Debug` 只输出世界、投递与 fence。
 pub struct ConsignmentDispatchMail {
-    /// 发信世界。
     pub world: MoogleMailWorld,
     /// 轮投递（许可必须绑定同一投递）。
     pub delivery_id: Uuid,
@@ -60,13 +59,11 @@ pub struct ConsignmentDispatchMail {
     pub fence: u64,
     /// 收件人：投递冻结的身份。
     pub recipient: String,
-    /// 冻结主题。
     pub subject: String,
     /// 按冻结身份重渲染、已核对摘要的正文。
     pub body: String,
     /// 冻结 Credits（载体 1、卖款 S、退款 P；原件轮为 0）。
     pub credits: i64,
-    /// 冻结 COD。
     pub cod: i64,
     /// 冻结的标的装备编号（规范正十进制 EID）。
     pub equipment_ids: Vec<String>,

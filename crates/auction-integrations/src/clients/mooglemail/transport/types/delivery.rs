@@ -21,7 +21,6 @@ pub struct MailDeliveryPayload {
     pub schema_version: u8,
     /// 投递动作；寄售处置只允许 `take` / `return`。
     pub operation: String,
-    /// 投递目标世界。
     pub world: String,
     /// 投递目标原信 MID。
     pub external_mail_id: String,
@@ -78,11 +77,8 @@ pub struct MailKeyPayload {
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ExpectedMailManifestPayload {
-    /// 原始发件人。
     pub sender: String,
-    /// 原始收件人。
     pub recipient: String,
-    /// 原始主题。
     pub subject: String,
     /// 64 位小写十六进制 SHA-256。
     pub body_digest: String,
@@ -90,9 +86,7 @@ pub struct ExpectedMailManifestPayload {
     pub manifest_digest: String,
     /// 附件之外的 Credits。
     pub credits: i64,
-    /// COD 金额。
     pub cod: i64,
-    /// 原始收件分钟文本。
     pub received_minute_raw: String,
     /// 按原始序号排列的附件。
     pub attachments: Vec<ExpectedAttachmentPayload>,
@@ -104,7 +98,6 @@ pub struct ExpectedMailManifestPayload {
 pub struct ExpectedAttachmentPayload {
     /// 原始附件序号，从 1 开始。
     pub ordinal: u32,
-    /// 原始附件名称。
     pub name: String,
     /// 规范装备标识；无法识别时为空。
     pub canonical_eid: Option<String>,

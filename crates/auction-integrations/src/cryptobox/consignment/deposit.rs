@@ -115,21 +115,15 @@ auction_domain::redacted_debug!(ConsignmentSecretEnvelope |v| {
 pub enum ConsignmentSecretError {
     /// 身份或 AAD 输入无效。
     InvalidInput,
-    /// 信封形状无效。
     InvalidEnvelope,
     /// 数据钥 ID 不在当前域密钥环。
     UnknownKey,
-    /// 认证标签失败。
     Decryption,
-    /// 明文指纹不符。
     FingerprintMismatch,
     /// 预约码明文字节不是 UTF-8。
     InvalidUtf8,
-    /// 预约码不规范。
     InvalidToken,
-    /// 系统随机源失败。
     RandomSource,
-    /// 加密失败。
     Encryption,
     /// 密钥环域不是寄售秘密使用的凭据域。
     WrongDomain,

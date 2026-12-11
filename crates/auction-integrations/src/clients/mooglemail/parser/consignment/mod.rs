@@ -22,9 +22,7 @@ pub const CONSIGNMENT_PARSER_VERSION: &str = "mooglemail-consignment-parser-v1";
 /// 收件列表中的一行；保留原始分钟文本和列表显示身份。
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConsignmentListRow {
-    /// 远端 MID。
     pub external_mail_id: String,
-    /// 读取世界。
     pub world: MoogleMailWorld,
     /// 列表声明的世界标记。
     pub world_marker: Option<MoogleMailWorld>,
@@ -32,7 +30,6 @@ pub struct ConsignmentListRow {
     pub sender: String,
     /// 列表主题，可能按 35 字节截断。
     pub subject: String,
-    /// 页面原始分钟文本。
     pub received_minute_raw: String,
     /// 由原始分钟文本解释出的 UTC 时刻。
     pub received_at: Timestamp,
@@ -52,9 +49,7 @@ auction_domain::redacted_debug!(ConsignmentListRow {
 pub struct ConsignmentAttachmentObservation {
     /// 原序号，从 1 开始。
     pub ordinal: u32,
-    /// 附件种类。
     pub kind: EnvelopeItemKind,
-    /// 页面原文 EID。
     pub raw_eid: Option<String>,
     /// 去前导零后的规范 EID；原文不是正十进制时为空。
     pub canonical_eid: Option<String>,
@@ -78,27 +73,17 @@ auction_domain::redacted_debug!(ConsignmentAttachmentObservation |v| {
 
 /// 详情页的一次原始观察；所有未判形状都有显式标记。
 pub struct ConsignmentDetailObservation {
-    /// 远端 MID。
     pub external_mail_id: String,
-    /// 读取世界。
     pub world: MoogleMailWorld,
-    /// 页面世界标记。
     pub world_marker: Option<MoogleMailWorld>,
-    /// 列表页世界标记。
     pub list_world_marker: Option<MoogleMailWorld>,
-    /// 完整收件人。
     pub recipient: String,
-    /// 完整发件人。
     pub sender: String,
-    /// 完整主题。
     pub subject: String,
     /// 原始正文；只在进程内用于证明，不进入展示或普通日志。
     pub body: String,
-    /// 规范正文摘要。
     pub body_digest: [u8; 32],
-    /// 主题摘要。
     pub subject_digest: [u8; 32],
-    /// 原始收件分钟文本。
     pub received_minute_raw: String,
     /// 原始收件分钟解释后的 UTC 时刻。
     pub received_at: Timestamp,
@@ -112,11 +97,9 @@ pub struct ConsignmentDetailObservation {
     pub returnable: bool,
     /// 服务器允许该封 Take。
     pub claimable: bool,
-    /// 动作按钮已证明。
     pub actions_proven: bool,
     /// 列表与详情身份一致。
     pub list_detail_consistent: bool,
-    /// 重复原文 EID。
     pub duplicate_raw_eid: bool,
     /// 不同原文 EID 规范化为同一件。
     pub canonical_alias_ambiguous: bool,
@@ -126,9 +109,7 @@ pub struct ConsignmentDetailObservation {
     pub asset_count_unknown: bool,
     /// 页面 `mail_state`；只在 1/2 时保留。
     pub mail_state: Option<u8>,
-    /// 原序附件观察。
     pub items: Vec<ConsignmentAttachmentObservation>,
-    /// 解析器版本。
     pub parser_version: &'static str,
 }
 
@@ -164,38 +145,24 @@ auction_domain::redacted_debug!(ConsignmentDetailObservation |v| {
 /// 冻结清单中的一件附件；只含证明需要的公开事实。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrozenMailAttachment {
-    /// 原序号。
     pub ordinal: u32,
-    /// 显示名。
     pub name: String,
-    /// 规范 EID。
     pub canonical_eid: Option<String>,
 }
 
 /// 可在写前逐项比较的整封冻结清单。
 #[derive(Clone, PartialEq, Eq)]
 pub struct FrozenMailManifest {
-    /// 世界。
     pub world: MoogleMailWorld,
-    /// 远端 MID。
     pub external_mail_id: String,
-    /// 完整发件人。
     pub sender: String,
-    /// 完整收件人。
     pub recipient: String,
-    /// 主题。
     pub subject: String,
-    /// 规范正文摘要。
     pub body_digest: [u8; 32],
-    /// Credits。
     pub credits: u64,
-    /// COD。
     pub cod: u64,
-    /// 原始分钟文本。
     pub received_minute_raw: String,
-    /// 原始分钟时刻。
     pub received_at: Timestamp,
-    /// 原序附件。
     pub attachments: Vec<FrozenMailAttachment>,
     /// 与观察一致的清单摘要。
     pub manifest_digest: [u8; 32],
@@ -221,13 +188,10 @@ auction_domain::redacted_debug!(FrozenMailManifest |v| {
 pub struct TakeReceiptObservation {
     /// 身份与正文前缀仍匹配。
     pub identity_body_matches: bool,
-    /// 资产已空。
     pub assets_empty: bool,
-    /// 资产不可再取。
     pub assets_unavailable: bool,
     /// 写后 Credits。
     pub credits: i64,
-    /// 写后 COD。
     pub cod: i64,
     /// 回执方向与金额相符。
     pub receipt_direction_matches: bool,

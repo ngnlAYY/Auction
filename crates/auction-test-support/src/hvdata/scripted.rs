@@ -32,9 +32,7 @@ pub enum Chunk {
 /// 对匹配请求使用的回放脚本。正文和头仅在脚本内持有。
 #[derive(Clone)]
 pub struct ResponseScript {
-    /// 状态码。
     pub status: StatusCode,
-    /// 有序分块。
     pub chunks: Vec<Chunk>,
     /// 响应头，可以用来设置内容编码、限流提示或跳转。
     pub headers: HeaderMap,

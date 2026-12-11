@@ -27,19 +27,15 @@ const MAXIMUM_CANDIDATES: usize = 16;
 
 /// 一次复核的核对目标：原 attempt 冻结的 Send 身份；`Debug` 只输出世界与时刻。
 pub struct ConsignmentDispatchRecheckTarget {
-    /// 发信世界。
     pub world: MoogleMailWorld,
     /// 起写事务冻结的 `sending_at`；只在它所在分钟及之后查找。
     pub sending_at: Timestamp,
-    /// 冻结收件人。
     pub recipient: String,
-    /// 冻结主题。
     pub subject: String,
     /// 冻结正文的规范摘要。
     pub body_digest: [u8; 32],
     /// 冻结 Credits（现金轮的载体 1、卖款 S、退款 P；原件轮为 0）。
     pub credits: i64,
-    /// 冻结 COD。
     pub cod: i64,
     /// 冻结附件（按文本升序）。
     pub equipment_ids: Vec<String>,

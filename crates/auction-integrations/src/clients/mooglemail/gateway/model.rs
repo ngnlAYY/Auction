@@ -112,7 +112,6 @@ pub enum MoogleMailPageMessage {
     ConsignmentCandidate {
         /// 同一详情文档的通用解析结果；本段仍按旧信透传。
         message: MoogleMailMessage,
-        /// 候选。
         candidate: Box<MoogleMailConsignmentCandidate>,
     },
     /// 寄售候选，但严格通用解析失败（如重复原文 EID）：只有宽容观察，没有通用解析结果。

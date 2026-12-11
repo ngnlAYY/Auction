@@ -30,9 +30,7 @@ use super::render_consignment_send;
 /// 冻结一轮付款邮件所需的合同事实；不含装备 key、URL 或任何凭据。
 #[derive(Debug, Clone, Copy)]
 pub struct FirstDispatchFacts<'a> {
-    /// 派发世界。
     pub world: SettlementWorld,
-    /// 成交价 P。
     pub price: ListingPrice,
     /// 轮引用，即轮 ID 的小写带连字符 UUID。
     pub round_ref: &'a str,
@@ -40,7 +38,6 @@ pub struct FirstDispatchFacts<'a> {
     pub payment_deadline_at: Timestamp,
     /// 装备显示名（挂单登记时的安全快照）。
     pub item_name: &'a str,
-    /// 规范装备编号。
     pub canonical_eid: &'a str,
     /// 本轮付款义务（原件 COD 或付款载体）。
     pub payment: &'a ConsignmentObligation,
@@ -55,7 +52,6 @@ pub struct WithdrawalDispatchFacts<'a> {
     pub round_ref: &'a str,
     /// 装备显示名（挂单登记时的安全快照）。
     pub item_name: &'a str,
-    /// 规范装备编号。
     pub canonical_eid: &'a str,
     /// 撤回合同唯一的返还义务。
     pub obligation: &'a ConsignmentObligation,
@@ -68,19 +64,14 @@ pub struct DownstreamDispatchFacts<'a> {
     pub round_ref: &'a str,
     /// 装备显示名（挂单登记时的安全快照）。
     pub item_name: &'a str,
-    /// 规范装备编号。
     pub canonical_eid: &'a str,
-    /// 本轮义务。
     pub obligation: &'a ConsignmentObligation,
 }
 
 /// 渲染结果：模板名、规范主题、正文与标的装备；`Debug` 不输出正文。
 pub struct RenderedDispatchMail {
-    /// 冻结模板名。
     pub template: &'static str,
-    /// 规范主题。
     pub subject: String,
-    /// 代码冻结正文。
     pub body: String,
     /// 标的装备编号（main 为规范装备，isekai 载体为空）。
     pub equipment_ids: Vec<String>,

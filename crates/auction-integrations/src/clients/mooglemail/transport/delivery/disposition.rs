@@ -35,15 +35,11 @@ auction_domain::closed_enum! {
 pub struct DispositionTarget {
     /// 最终决定 UUID。
     pub final_decision_id: Uuid,
-    /// 原工作 UUID。
     pub work_id: Uuid,
-    /// 投递 UUID。
     pub delivery_id: Uuid,
     /// 本次 attempt UUID。
     pub attempt_id: Uuid,
-    /// 起写 fence。
     pub fence: u64,
-    /// 写前冻结清单。
     pub frozen: FrozenMailManifest,
 }
 
@@ -70,9 +66,7 @@ impl DispositionTarget {
 /// 已授权的处置请求；两种动作都以目标内的同一份写前冻结清单为准。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DispositionRequest {
-    /// 领取。
     Take(DispositionTarget),
-    /// 原样退回。
     Return(DispositionTarget),
 }
 
@@ -215,19 +209,15 @@ impl SignedProof {
 /// 执行结果闭集。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DispositionOutcome {
-    /// 确定未发出。
     NotSent {
-        /// 安全原因。
         reason: NotSentReason,
     },
     /// 已发出、结果待证；不得自动重发。
     SentUnproven {
-        /// 安全原因。
         reason: SentUnprovenReason,
         /// 远端错误分类；证明不完整时为空。
         error_category: Option<MoogleMailErrorCategory>,
     },
-    /// 已证明。
     Proven(Box<DispositionProof>),
 }
 

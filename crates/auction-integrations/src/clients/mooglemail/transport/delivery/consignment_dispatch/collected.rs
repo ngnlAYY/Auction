@@ -31,21 +31,17 @@ pub const CONSIGNMENT_DISPATCH_COLLECTED_VALIDATOR_VERSION: &str =
 
 /// 一次观察的目标：已绑定的 Sent MID 与起写冻结的 Send 身份；`Debug` 只输出世界与 MID。
 pub struct ConsignmentCollectionTarget {
-    /// 发信世界。
     pub world: MoogleMailWorld,
     /// 已绑定的 Sent MID。
     pub sent_mid: String,
     /// 起写事务冻结的 `sending_at`（只用于构造详情读取的摘要，不参与判定）。
     pub sending_at: Timestamp,
-    /// 冻结收件人。
     pub recipient: String,
-    /// 冻结主题。
     pub subject: String,
     /// 冻结正文的规范摘要。
     pub body_digest: [u8; 32],
     /// 冻结 Credits。
     pub credits: i64,
-    /// 冻结 COD。
     pub cod: i64,
     /// 冻结附件（按文本升序）。
     pub equipment_ids: Vec<String>,

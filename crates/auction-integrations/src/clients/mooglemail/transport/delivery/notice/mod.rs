@@ -30,11 +30,9 @@ const PREPARE_BUDGET: Duration = Duration::from_secs(120);
 
 /// 一封零资产纯文本通知；`Debug` 只输出世界。
 pub struct PlainNoticeMail {
-    /// 发信世界。
     pub world: MoogleMailWorld,
     /// 收件人：调用方冻结的身份。
     pub recipient: String,
-    /// 主题。
     pub subject: String,
     /// 正文；可能含一次性挑战码。
     pub body: String,
@@ -50,10 +48,7 @@ pub enum PlainNoticeOutcome {
     /// 写入已开始但结果无法证明；调用方不得重发。
     Unknown,
     /// 明确没有发出；`retryable` 为真表示写入前的临时阻断，为假表示远端明确拒绝或内容无效。
-    NotSent {
-        /// 是否可稍后重试。
-        retryable: bool,
-    },
+    NotSent { retryable: bool },
 }
 
 impl MoogleMailDeliveryTransport {
