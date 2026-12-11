@@ -252,11 +252,10 @@ impl Drop for MoogleMailForm {
 }
 
 fn form_configuration(operation: MoogleMailOperation) -> MoogleMailError {
-    MoogleMailError::new(
+    MoogleMailError::terminal(
         operation,
         MoogleMailWorld::Main,
         MoogleMailErrorCategory::Configuration,
-        false,
     )
 }
 

@@ -1,7 +1,6 @@
 //! 结算退件只读核验：按 MID 读取 Bot 收件箱中的一封邮件详情，只投影发件人、主题、正文事实与
 //! 资产。不领取、不退回；正文只在本函数内解析为原收件人、摘要与派发引用后即丢弃，不进入日志。
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_application::settlement::{
     SettlementReturnMailObservation, SettlementReturnRecheckOutcome, parse_returned_settlement_body,
 };
@@ -42,14 +41,11 @@ impl MoogleMailGateway {
                     // 已确认的远程失效仍要回写；回写失败只记录，不能把原始登录失效错误
                     // 替换成凭据不可用，否则调用方会按配置问题处理。
                     if let Err(diagnostic_cause) = session.invalidate_current().await {
-                        safe_diagnostics::warn(
+                        safe_diagnostics::warn_world(
                             "mooglemail_read",
                             "returned_invalidate_session",
-                            safe_diagnostics::project(&diagnostic_cause),
-                            DiagnosticContext {
-                                world: diagnostic_world(world.as_str()),
-                                ..Default::default()
-                            },
+                            &diagnostic_cause,
+                            world.as_str(),
                         );
                     }
                     return Err(error);
@@ -83,15 +79,12 @@ impl MoogleMailGateway {
             })
         })
         .await
-        .map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "read_returned_mail_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            fetch_budget_exhausted(world, MoogleMailOperation::Detail)
-        })?;
+        .map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "read_returned_mail_timeout",
+            world.as_str(),
+            || fetch_budget_exhausted(world, MoogleMailOperation::Detail),
+        ))?;
         if tokio::time::Instant::now() >= deadline {
             return Err(fetch_budget_exhausted(world, MoogleMailOperation::Detail));
         }

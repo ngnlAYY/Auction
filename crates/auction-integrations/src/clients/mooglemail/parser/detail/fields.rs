@@ -1,6 +1,5 @@
 //! 详情页解析的字段、附件与终态证明辅助。
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_application::mail::zeroize_bytes;
 use auction_domain::consignment::RemovedMarker;
 use scraper::{ElementRef, Html, Selector};
@@ -39,90 +38,83 @@ pub(crate) fn parse_terminal_empty_detail(
     world: MoogleMailWorld,
 ) -> Result<(DetailFields, String), MoogleMailError> {
     let operation = MoogleMailOperation::Take;
-    let source = str::from_utf8(source_bytes).map_err(|diagnostic_cause| {
-        safe_diagnostics::warn(
-            "mooglemail_take",
-            "decode_terminal_detail",
-            safe_diagnostics::project(&diagnostic_cause),
-            DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-        );
-        action_proof_error(operation, world)
-    })?;
+    let source = str::from_utf8(source_bytes).map_err(safe_diagnostics::warn_map_world(
+        "mooglemail_take",
+        "decode_terminal_detail",
+        world.as_str(),
+        || action_proof_error(operation, world),
+    ))?;
     if source.trim().is_empty() {
         return Err(action_proof_error(operation, world));
     }
     let document = Html::parse_document(source);
-    if has_result_message(&document, world).map_err(|diagnostic_cause| {
-        safe_diagnostics::warn(
-            "mooglemail_take",
-            "verify_terminal_result",
-            safe_diagnostics::project(&diagnostic_cause),
-            DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-        );
-        action_proof_error(operation, world)
-    })? {
+    if has_result_message(&document, world).map_err(safe_diagnostics::warn_map_world(
+        "mooglemail_take",
+        "verify_terminal_result",
+        world.as_str(),
+        || action_proof_error(operation, world),
+    ))? {
         return Err(action_proof_error(operation, world));
     }
-    parse_token_for_operation(&document, world, operation).map_err(|diagnostic_cause| {
-        safe_diagnostics::warn(
+    parse_token_for_operation(&document, world, operation).map_err(
+        safe_diagnostics::warn_map_world(
             "mooglemail_take",
             "verify_terminal_token",
-            safe_diagnostics::project(&diagnostic_cause),
-            DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-        );
-        action_proof_error(operation, world)
-    })?;
+            world.as_str(),
+            || action_proof_error(operation, world),
+        ),
+    )?;
 
     // 常量选择器不会解析失败；万一失败，`read_selector!` 已记录 build_selector，这里只投影一次。
     let selectors = TerminalSelectors::build(operation, world).map_err(|diagnostic_cause| {
-        safe_diagnostics::error(
+        safe_diagnostics::error_world(
             "mooglemail_take",
             "build_terminal_selectors",
-            safe_diagnostics::project(&diagnostic_cause),
-            DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
+            &diagnostic_cause,
+            world.as_str(),
         );
         action_proof_error(operation, world)
     })?;
     let envelope = unique_element(document.select(selectors.envelope), operation, world).map_err(
         |diagnostic_cause| {
-            safe_diagnostics::warn(
+            safe_diagnostics::warn_world(
                 "mooglemail_take",
                 "validate_terminal_envelope",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
+                &diagnostic_cause,
+                world.as_str(),
             );
             action_proof_error(operation, world)
         },
     )?;
     let form = unique_element(document.select(selectors.form), operation, world).map_err(
         |diagnostic_cause| {
-            safe_diagnostics::warn(
+            safe_diagnostics::warn_world(
                 "mooglemail_take",
                 "validate_terminal_form",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
+                &diagnostic_cause,
+                world.as_str(),
             );
             action_proof_error(operation, world)
         },
     )?;
     unique_element(document.select(selectors.panes), operation, world).map_err(
         |diagnostic_cause| {
-            safe_diagnostics::warn(
+            safe_diagnostics::warn_world(
                 "mooglemail_take",
                 "validate_terminal_panes",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
+                &diagnostic_cause,
+                world.as_str(),
             );
             action_proof_error(operation, world)
         },
     )?;
     unique_element(document.select(selectors.buttons), operation, world).map_err(
         |diagnostic_cause| {
-            safe_diagnostics::warn(
+            safe_diagnostics::warn_world(
                 "mooglemail_take",
                 "validate_terminal_buttons",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
+                &diagnostic_cause,
+                world.as_str(),
             );
             action_proof_error(operation, world)
         },
@@ -169,22 +161,21 @@ pub(crate) fn parse_terminal_empty_detail(
         }
     }
 
-    let fields = parse_detail_fields_for(form, world, operation).map_err(|diagnostic_cause| {
-        safe_diagnostics::warn(
+    let fields = parse_detail_fields_for(form, world, operation).map_err(
+        safe_diagnostics::warn_map_world(
             "mooglemail_take",
             "parse_terminal_fields",
-            safe_diagnostics::project(&diagnostic_cause),
-            DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-        );
-        action_proof_error(operation, world)
-    })?;
+            world.as_str(),
+            || action_proof_error(operation, world),
+        ),
+    )?;
     let textarea = unique_element(form.select(selectors.textarea), operation, world).map_err(
         |diagnostic_cause| {
-            safe_diagnostics::warn(
+            safe_diagnostics::warn_world(
                 "mooglemail_take",
                 "validate_terminal_textarea",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
+                &diagnostic_cause,
+                world.as_str(),
             );
             action_proof_error(operation, world)
         },

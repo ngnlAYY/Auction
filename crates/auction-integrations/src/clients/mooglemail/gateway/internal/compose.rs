@@ -73,39 +73,21 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use auction_application::admin::{
-        AdminCredentialRuntimeOwnership, AdminCredentialRuntimeWriter,
-    };
-    use auction_application::core::ApplicationFuture;
+    use auction_application::admin::AdminCredentialRuntimeOwnership;
     use auction_application::settlement::InternalEvidenceError;
     use auction_test_support::mooglemail::MailDouble;
-    use auction_time::Timestamp;
     use uuid::Uuid;
 
     use super::CleanComposeWorlds;
+    use crate::clients::mooglemail::test_support::{NoInvalidation, loopback_client};
     use crate::clients::mooglemail::{
-        MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailCredentialSet,
-        MoogleMailGateway, MoogleMailGatewayConfig, MoogleMailOperation,
-        MoogleMailRuntimeCredential, MoogleMailWorld,
+        MoogleMailCookie, MoogleMailCredentialSet, MoogleMailGateway, MoogleMailGatewayConfig,
+        MoogleMailOperation, MoogleMailRuntimeCredential, MoogleMailWorld,
     };
     use crate::clients::owner_probe::fixture::GatedOwnership;
 
-    struct NoInvalidation;
-
-    impl AdminCredentialRuntimeWriter for NoInvalidation {
-        fn mark_invalid(&self, _credential_id: Uuid, _now: Timestamp) -> ApplicationFuture<'_, ()> {
-            Box::pin(async { Ok(()) })
-        }
-    }
-
     fn gateway(server: &MailDouble) -> MoogleMailGateway {
-        let client = MoogleMailClient::with_config(MoogleMailClientConfig {
-            endpoint: server.endpoint(),
-            maximum_response_bytes: 8 * 1024 * 1024,
-            minimum_request_interval: Duration::from_millis(1),
-            request_timeout: Duration::from_secs(5),
-        })
-        .expect("loopback client");
+        let client = loopback_client(server.endpoint(), Duration::from_secs(5));
         let owner: Arc<dyn AdminCredentialRuntimeOwnership> = Arc::new(GatedOwnership::open());
         let credentials = MoogleMailCredentialSet::from_runtime_credentials(
             vec![MoogleMailRuntimeCredential {

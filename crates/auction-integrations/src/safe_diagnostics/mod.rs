@@ -1,7 +1,7 @@
 //! 集成错误的同步安全投影；日志入口不接收错误、URL、响应、凭据或远端身份。
 
 use auction_application::core::diagnostics::{
-    DiagnosticContext, DiagnosticLevel, SafeErrorKind, record_error,
+    DiagnosticContext, DiagnosticLevel, SafeErrorKind, diagnostic_world, record_error,
 };
 
 mod projection;
@@ -79,6 +79,43 @@ pub(crate) fn debug(
     context: DiagnosticContext<'_>,
 ) {
     record(DiagnosticLevel::Debug, kind, phase, error, context);
+}
+
+/// 带世界上下文（仅 `main`/`isekai` 入闭集）的 WARN；其余上下文取默认。
+pub(crate) fn warn_world<E: IntegrationDiagnostic + ?Sized>(
+    kind: &'static str,
+    phase: &'static str,
+    cause: &E,
+    world: &str,
+) {
+    warn(kind, phase, project(cause), world_context(world));
+}
+
+/// 同 [`warn_world`]，级别为 ERROR。
+pub(crate) fn error_world<E: IntegrationDiagnostic + ?Sized>(
+    kind: &'static str,
+    phase: &'static str,
+    cause: &E,
+    world: &str,
+) {
+    error(kind, phase, project(cause), world_context(world));
+}
+
+/// 供 `map_err` 使用：同 [`warn_world`] 记录后丢弃原错误，返回 `fold` 构造的折叠错误。
+pub(crate) fn warn_map_world<E: IntegrationDiagnostic, R>(
+    kind: &'static str,
+    phase: &'static str,
+    world: &str,
+    fold: impl FnOnce() -> R,
+) -> impl FnOnce(E) -> R {
+    move |cause| {
+        warn_world(kind, phase, &cause, world);
+        fold()
+    }
+}
+
+fn world_context(world: &str) -> DiagnosticContext<'static> {
+    DiagnosticContext { world: diagnostic_world(world), ..Default::default() }
 }
 
 /// 供 `map_err` 使用：以 WARN 记录原错误的安全投影（默认上下文）后丢弃原错误，

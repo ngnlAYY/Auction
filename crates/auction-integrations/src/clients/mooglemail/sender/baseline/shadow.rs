@@ -1,6 +1,5 @@
 //! 同轮次 MID 与列表候选集合影子比较；不执行 POST，也不改写旧证明裁决。
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_application::sent_baseline::{SentBaselineEvent, SentBaselineReason};
 use tokio::time::Instant;
 
@@ -29,14 +28,11 @@ impl MoogleMailSender {
         if !valid {
             self.shadow_uncomparable(baseline, SentBaselineReason::ResponseHintConflict);
             if matches!(baseline.kind, SentBaselineKind::Watermark(_)) {
-                safe_diagnostics::warn(
+                safe_diagnostics::warn_world(
                     "mooglemail_baseline",
                     "validate_response_hint",
-                    safe_diagnostics::project(&SentBaselineReason::ResponseHintConflict),
-                    DiagnosticContext {
-                        world: diagnostic_world(baseline.world.as_str()),
-                        ..Default::default()
-                    },
+                    &SentBaselineReason::ResponseHintConflict,
+                    baseline.world.as_str(),
                 );
             }
             return Err(unavailable(baseline.world));

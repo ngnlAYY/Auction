@@ -135,7 +135,7 @@ mod tests {
     };
 
     fn read_error(category: MoogleMailErrorCategory) -> MoogleMailError {
-        MoogleMailError::new(MoogleMailOperation::Sent, MoogleMailWorld::Main, category, false)
+        MoogleMailError::terminal(MoogleMailOperation::Sent, MoogleMailWorld::Main, category)
     }
 
     fn retained(budget: &MoogleMailEvidenceBudget, error: &MoogleMailError, now: Instant) -> u32 {

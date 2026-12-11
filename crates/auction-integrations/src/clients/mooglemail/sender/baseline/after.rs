@@ -2,7 +2,6 @@
 
 use std::{collections::HashSet, sync::Arc};
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_application::sent_baseline::{
     SentBaselineBranch, SentBaselineEvent, SentBaselinePhase, SentBaselineReason,
 };
@@ -204,11 +203,11 @@ impl WatermarkFailure {
         world: crate::clients::mooglemail::MoogleMailWorld,
         reason: SentBaselineReason,
     ) -> Self {
-        safe_diagnostics::warn(
+        safe_diagnostics::warn_world(
             "mooglemail_baseline",
             "reject_after_send_premise",
-            safe_diagnostics::project(&reason),
-            DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
+            &reason,
+            world.as_str(),
         );
         Self { reason, error: unavailable(world) }
     }

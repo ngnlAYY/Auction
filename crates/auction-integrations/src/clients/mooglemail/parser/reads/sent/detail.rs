@@ -29,23 +29,18 @@ impl MoogleMailParser {
                 MoogleMailErrorCategory::Configuration,
             ));
         }
-        let source = str::from_utf8(document).map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "decode_sent_detail",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext {
-                    world: diagnostic_world(summary.world.as_str()),
-                    ..Default::default()
-                },
-            );
-
-            detail_error_for(
-                MoogleMailOperation::SentDetail,
-                summary.world,
-                MoogleMailErrorCategory::ProtocolDrift,
-            )
-        })?;
+        let source = str::from_utf8(document).map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "decode_sent_detail",
+            summary.world.as_str(),
+            || {
+                detail_error_for(
+                    MoogleMailOperation::SentDetail,
+                    summary.world,
+                    MoogleMailErrorCategory::ProtocolDrift,
+                )
+            },
+        ))?;
         if source.trim().is_empty() {
             return Err(detail_error_for(
                 MoogleMailOperation::SentDetail,

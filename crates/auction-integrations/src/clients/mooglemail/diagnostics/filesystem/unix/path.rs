@@ -13,34 +13,25 @@ use std::{
 
 use auction_application::mail::MailDiagnosticError;
 
-use crate::safe_diagnostics;
+use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
 
 /// 目录配置可相对于 Worker TOML；逐级拒绝符号链接后才规范化父目录。
 pub(super) fn normalized_target(target: &Path) -> Result<PathBuf, MailDiagnosticError> {
-    let target = std::path::absolute(target).map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
-        "resolve_absolute_path",
-        || MailDiagnosticError::Io,
-    ))?;
+    let target = std::path::absolute(target)
+        .map_err(diagnostic_failure("resolve_absolute_path", MailDiagnosticError::Io))?;
     let name = target.file_name().ok_or(MailDiagnosticError::InvalidContext)?;
     let parent = target.parent().ok_or(MailDiagnosticError::InvalidContext)?;
     let mut prefix = PathBuf::new();
     for component in parent.components() {
         prefix.push(component.as_os_str());
-        let metadata = fs::symlink_metadata(&prefix).map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "inspect_parent",
-            || MailDiagnosticError::Io,
-        ))?;
+        let metadata = fs::symlink_metadata(&prefix)
+            .map_err(diagnostic_failure("inspect_parent", MailDiagnosticError::Io))?;
         if metadata.file_type().is_symlink() || !metadata.is_dir() {
             return Err(MailDiagnosticError::Io);
         }
     }
-    let parent = fs::canonicalize(parent).map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
-        "canonicalize_parent",
-        || MailDiagnosticError::Io,
-    ))?;
+    let parent = fs::canonicalize(parent)
+        .map_err(diagnostic_failure("canonicalize_parent", MailDiagnosticError::Io))?;
     Ok(parent.join(name))
 }
 

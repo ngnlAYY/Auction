@@ -161,41 +161,30 @@ impl MoogleMailClient {
         } else {
             auction_application::external_metrics::WaitOutcome::Error
         });
-        gate_result.map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "wait_rate",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext {
-                    world: diagnostic_world(target.world.as_str()),
-                    ..Default::default()
-                },
-            );
-
-            MoogleMailError::new(
-                target.operation,
-                target.world,
-                MoogleMailErrorCategory::RemoteTemporary,
-                true,
-            )
-        })?;
+        gate_result.map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "wait_rate",
+            target.world.as_str(),
+            || {
+                MoogleMailError::transient(
+                    target.operation,
+                    target.world,
+                    MoogleMailErrorCategory::RemoteTemporary,
+                )
+            },
+        ))?;
         // 门不等待前一请求完成：慢响应期间已取得令牌的请求在在途锁上排队。按同一档位排队，
         // 前台读取插到已排队的后台读取之前；owner 复核在取得锁之后，贴近真实发出时刻。
         let in_flight = self.in_flight.lock(class).await;
 
-        let mut cookie_header =
-            header::HeaderValue::from_str(cookie.expose()).map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_read",
-                    "encode_cookie",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(target.world.as_str()),
-                        ..Default::default()
-                    },
-                );
-                self.configuration(target)
-            })?;
+        let mut cookie_header = header::HeaderValue::from_str(cookie.expose()).map_err(
+            safe_diagnostics::warn_map_world(
+                "mooglemail_read",
+                "encode_cookie",
+                target.world.as_str(),
+                || self.configuration(target),
+            ),
+        )?;
         cookie_header.set_sensitive(true);
         let request = self
             .client
@@ -204,43 +193,30 @@ impl MoogleMailClient {
             .header(header::COOKIE, cookie_header)
             .timeout(self.request_timeout)
             .build()
-            .map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_read",
-                    "build_request",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(target.world.as_str()),
-                        ..Default::default()
-                    },
-                );
-                self.configuration(target)
-            })?;
-        // 限速等待后、真正发出请求前重新证明原 session 仍持有凭据 owner。
-        self.check_ownership().await.map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
+            .map_err(safe_diagnostics::warn_map_world(
                 "mooglemail_read",
-                "check_request_owner",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext {
-                    world: diagnostic_world(target.world.as_str()),
-                    ..Default::default()
-                },
-            );
-
-            MoogleMailError::new(
-                target.operation,
-                target.world,
-                MoogleMailErrorCategory::CredentialUnavailable,
-                false,
-            )
-        })?;
+                "build_request",
+                target.world.as_str(),
+                || self.configuration(target),
+            ))?;
+        // 限速等待后、真正发出请求前重新证明原 session 仍持有凭据 owner。
+        self.check_ownership().await.map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "check_request_owner",
+            target.world.as_str(),
+            || {
+                MoogleMailError::terminal(
+                    target.operation,
+                    target.world,
+                    MoogleMailErrorCategory::CredentialUnavailable,
+                )
+            },
+        ))?;
         if !cookie.is_active() {
-            return Err(MoogleMailError::new(
+            return Err(MoogleMailError::terminal(
                 target.operation,
                 target.world,
                 MoogleMailErrorCategory::CredentialUnavailable,
-                false,
             ));
         }
         // 直到所有发出前的本地检查都通过才占用唯一的探测额度：这些检查失败时没有
@@ -283,21 +259,17 @@ impl MoogleMailClient {
                         auction_application::external_metrics::MailSignal::Timeout,
                     );
                 }
-                safe_diagnostics::warn(
+                safe_diagnostics::warn_world(
                     "mooglemail_read",
                     "fetch_page",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(target.world.as_str()),
-                        ..Default::default()
-                    },
+                    &diagnostic_cause,
+                    target.world.as_str(),
                 );
 
-                MoogleMailError::new(
+                MoogleMailError::transient(
                     target.operation,
                     target.world,
                     MoogleMailErrorCategory::RemoteTemporary,
-                    true,
                 )
             })?;
             diagnostic.status = Some(response.status().as_u16());
@@ -331,11 +303,10 @@ impl MoogleMailClient {
 
             // 名称脚本不是 HTML；避免把装备名中的登录或战斗文字当作页面状态。
             if !is_javascript && is_session_expired(status, location.as_ref(), body) {
-                return Err(MoogleMailError::new(
+                return Err(MoogleMailError::terminal(
                     target.operation,
                     target.world,
                     MoogleMailErrorCategory::SessionExpired,
-                    false,
                 ));
             }
             if !is_javascript && is_hentaiverse_battle_response(body) {
@@ -364,19 +335,17 @@ impl MoogleMailClient {
                     target.operation,
                     auction_application::external_metrics::MailSignal::RateLimited,
                 );
-                return Err(MoogleMailError::new(
+                return Err(MoogleMailError::transient(
                     target.operation,
                     target.world,
                     MoogleMailErrorCategory::RateLimited,
-                    true,
                 ));
             }
             if status.is_server_error() {
-                return Err(MoogleMailError::new(
+                return Err(MoogleMailError::transient(
                     target.operation,
                     target.world,
                     MoogleMailErrorCategory::RemoteTemporary,
-                    true,
                 ));
             }
             if target.inventory_metadata {
@@ -393,30 +362,23 @@ impl MoogleMailClient {
             } else if !status.is_success() || !is_html {
                 return Err(self.protocol(target));
             }
-            self.check_ownership().await.map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_read",
-                    "check_response_owner",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(target.world.as_str()),
-                        ..Default::default()
-                    },
-                );
-
-                MoogleMailError::new(
-                    target.operation,
-                    target.world,
-                    MoogleMailErrorCategory::CredentialUnavailable,
-                    false,
-                )
-            })?;
+            self.check_ownership().await.map_err(safe_diagnostics::warn_map_world(
+                "mooglemail_read",
+                "check_response_owner",
+                target.world.as_str(),
+                || {
+                    MoogleMailError::terminal(
+                        target.operation,
+                        target.world,
+                        MoogleMailErrorCategory::CredentialUnavailable,
+                    )
+                },
+            ))?;
             if !cookie.is_active() {
-                return Err(MoogleMailError::new(
+                return Err(MoogleMailError::terminal(
                     target.operation,
                     target.world,
                     MoogleMailErrorCategory::CredentialUnavailable,
-                    false,
                 ));
             }
             // 只有能代表当前账号的读取才结束忙碌期；候选凭据可能属于另一账号，成功不能证明
@@ -432,11 +394,10 @@ impl MoogleMailClient {
     }
 
     pub(super) fn configuration(&self, target: &MoogleMailTarget) -> MoogleMailError {
-        MoogleMailError::new(
+        MoogleMailError::terminal(
             target.operation,
             target.world,
             MoogleMailErrorCategory::Configuration,
-            false,
         )
     }
 
@@ -445,7 +406,7 @@ impl MoogleMailClient {
         operation: MoogleMailOperation,
         world: MoogleMailWorld,
     ) -> MoogleMailError {
-        MoogleMailError::new(operation, world, MoogleMailErrorCategory::Configuration, false)
+        MoogleMailError::terminal(operation, world, MoogleMailErrorCategory::Configuration)
     }
 
     /// 账号忙是临时限流分类：不表示 Cookie 失效，也不表示写入已经发生。
@@ -454,7 +415,7 @@ impl MoogleMailClient {
         operation: MoogleMailOperation,
         world: MoogleMailWorld,
     ) -> MoogleMailError {
-        MoogleMailError::new(operation, world, MoogleMailErrorCategory::AccountBusy, true)
+        MoogleMailError::transient(operation, world, MoogleMailErrorCategory::AccountBusy)
     }
 
     pub(super) fn write_unknown(
@@ -466,20 +427,18 @@ impl MoogleMailClient {
     }
 
     pub(super) fn protocol(&self, target: &MoogleMailTarget) -> MoogleMailError {
-        MoogleMailError::new(
+        MoogleMailError::terminal(
             target.operation,
             target.world,
             MoogleMailErrorCategory::ProtocolDrift,
-            false,
         )
     }
 
     pub(super) fn response_too_large(&self, target: &MoogleMailTarget) -> MoogleMailError {
-        MoogleMailError::new(
+        MoogleMailError::terminal(
             target.operation,
             target.world,
             MoogleMailErrorCategory::ResponseTooLarge,
-            false,
         )
     }
 }

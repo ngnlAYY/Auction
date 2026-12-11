@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::{collections::HashSet, mem::size_of};
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_application::mail::{MailScanAnchor, MailScanReason};
 use auction_time::Timestamp;
 
@@ -99,7 +98,7 @@ fn strict_prefix_error(world: MoogleMailWorld, reason: MailScanReason) -> Moogle
         reason = reason.label(),
         "MoogleMail Sent 严格前缀异常，回退完整扫描"
     );
-    MoogleMailError::new(MoogleMailOperation::Sent, world, category, false)
+    MoogleMailError::terminal(MoogleMailOperation::Sent, world, category)
 }
 
 /// 严格前缀失败：`reason` 是维护指标记录的闭集原因，`error` 保留原分类供预算指标使用。
@@ -135,18 +134,13 @@ impl MoogleMailClient {
         self.check_read_round(cookie, round).await?;
         validate_pages(maximum_pages, world, MoogleMailOperation::Sent)?;
         let cell = {
-            let mut cells = round.epoch.lists.sent.lock().map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
+            let mut cells =
+                round.epoch.lists.sent.lock().map_err(safe_diagnostics::warn_map_world(
                     "mooglemail_read",
                     "lock_sent_cache",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
-                );
-                read_unavailable(world)
-            })?;
+                    world.as_str(),
+                    || read_unavailable(world),
+                ))?;
             if cells.len() >= 8 && !cells.contains_key(&maximum_pages) {
                 return Err(read_unavailable(world));
             }
@@ -373,9 +367,10 @@ mod sent_prefix_tests {
     use auction_time::Timestamp;
 
     use super::{SentPrefixFailure, SentPrefixState};
+    use crate::clients::mooglemail::test_support::loopback_client;
     use crate::clients::mooglemail::{
-        MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailError,
-        MoogleMailErrorCategory, MoogleMailOperation, MoogleMailWorld,
+        MoogleMailCookie, MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation,
+        MoogleMailWorld,
     };
 
     #[test]
@@ -424,11 +419,10 @@ mod sent_prefix_tests {
 
     #[test]
     fn read_failures_are_reported_as_read_unavailable() {
-        let error = MoogleMailError::new(
+        let error = MoogleMailError::transient(
             MoogleMailOperation::Sent,
             MoogleMailWorld::Main,
             MoogleMailErrorCategory::RemoteTemporary,
-            true,
         );
         let failure = SentPrefixFailure::from(error);
         assert_eq!(failure.reason, MailScanReason::ReadUnavailable);
@@ -445,13 +439,7 @@ mod sent_prefix_tests {
     #[tokio::test]
     async fn strict_prefix_reports_page_limit_or_missing_anchor_against_the_double() {
         let server = MailDouble::start().await.expect("loopback server");
-        let client = MoogleMailClient::with_config(MoogleMailClientConfig {
-            endpoint: server.endpoint(),
-            maximum_response_bytes: 8 * 1024 * 1024,
-            minimum_request_interval: Duration::from_millis(1),
-            request_timeout: Duration::from_secs(5),
-        })
-        .expect("loopback client");
+        let client = loopback_client(server.endpoint(), Duration::from_secs(5));
         let cookie = MoogleMailCookie::new("ipb_member_id=fixture; ipb_pass_hash=fixture")
             .expect("fixture cookie");
         // 比所有采集行都旧的锚点：第 0 页全部是锚点之前的新邮件。

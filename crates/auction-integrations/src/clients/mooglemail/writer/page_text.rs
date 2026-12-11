@@ -236,5 +236,5 @@ pub(super) fn compose_error(
     world: MoogleMailWorld,
     category: MoogleMailErrorCategory,
 ) -> MoogleMailError {
-    MoogleMailError::new(MoogleMailOperation::Compose, world, category, false)
+    MoogleMailError::terminal(MoogleMailOperation::Compose, world, category)
 }

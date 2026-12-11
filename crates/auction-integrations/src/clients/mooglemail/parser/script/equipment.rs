@@ -2,7 +2,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use scraper::Html;
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserializer, de};
@@ -48,19 +47,14 @@ pub(crate) fn equipment_keys_partial(
         // 目标位置按遮罩后的括号栈定位，字段和对象仍由严格 JSON 解码器验证。
         for start in equipment_root_candidates(&source, &masked, wanted) {
             let candidate = &source[start..];
-            let (found, saw_wanted) =
-                decode_equipment_root(candidate, wanted).map_err(|diagnostic_cause| {
-                    safe_diagnostics::warn(
-                        "mooglemail_read",
-                        "decode_equipment_script",
-                        safe_diagnostics::project(&diagnostic_cause),
-                        DiagnosticContext {
-                            world: diagnostic_world(world.as_str()),
-                            ..Default::default()
-                        },
-                    );
-                    detail_error(world, MoogleMailErrorCategory::ProtocolDrift)
-                })?;
+            let (found, saw_wanted) = decode_equipment_root(candidate, wanted).map_err(
+                safe_diagnostics::warn_map_world(
+                    "mooglemail_read",
+                    "decode_equipment_script",
+                    world.as_str(),
+                    || detail_error(world, MoogleMailErrorCategory::ProtocolDrift),
+                ),
+            )?;
             if !saw_wanted {
                 continue;
             }
@@ -77,14 +71,11 @@ pub(crate) fn equipment_keys_partial(
         .iter()
         .any(|(equipment_id, key)| keys.get(equipment_id).is_some_and(|body_key| body_key != key));
     if body_contradicts_script {
-        safe_diagnostics::warn(
+        safe_diagnostics::warn_world(
             "mooglemail_read",
             "body_equipment_key_mismatch",
-            safe_diagnostics::project(&detail_error(
-                world,
-                MoogleMailErrorCategory::IdentityMismatch,
-            )),
-            DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
+            &detail_error(world, MoogleMailErrorCategory::IdentityMismatch),
+            world.as_str(),
         );
     }
     keys.extend(script_keys);

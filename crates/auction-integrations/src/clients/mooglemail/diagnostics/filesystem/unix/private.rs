@@ -11,6 +11,7 @@ use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::mail::MailDiagnosticError;
 
 use super::path::normalized_target;
+use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
 use crate::safe_diagnostics;
 
 pub(super) fn private_directory(
@@ -44,13 +45,8 @@ pub(super) fn private_directory(
             if created {
                 // umask 会削减 0o700，setgid 父目录还会带来额外位；显式设置后再走严格校验，
                 // 免得刚创建的正确目录被自己的检查拒绝并留下不合规目录。
-                fs::set_permissions(&path, Permissions::from_mode(0o700)).map_err(
-                    safe_diagnostics::error_map(
-                        "mooglemail_diagnostics",
-                        "set_directory_mode",
-                        || MailDiagnosticError::Io,
-                    ),
-                )?;
+                fs::set_permissions(&path, Permissions::from_mode(0o700))
+                    .map_err(diagnostic_failure("set_directory_mode", MailDiagnosticError::Io))?;
             }
         }
         // 只有确认不存在才算目录缺席；权限/IO 错误必须失败关闭，
@@ -68,11 +64,8 @@ pub(super) fn private_directory(
             return Err(MailDiagnosticError::Io);
         }
     }
-    let metadata = fs::symlink_metadata(&path).map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
-        "inspect_directory",
-        || MailDiagnosticError::Io,
-    ))?;
+    let metadata = fs::symlink_metadata(&path)
+        .map_err(diagnostic_failure("inspect_directory", MailDiagnosticError::Io))?;
     // Archive contents are trusted only when the service account owns their private directory.
     // SAFETY: geteuid takes no pointers and does not access Rust-managed memory.
     let owner = unsafe { libc::geteuid() };
@@ -91,11 +84,8 @@ pub(super) fn private_file(
     owner: u32,
     allow_two_links: bool,
 ) -> Result<Metadata, MailDiagnosticError> {
-    let metadata = fs::symlink_metadata(path).map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
-        "inspect_file",
-        || MailDiagnosticError::Io,
-    ))?;
+    let metadata = fs::symlink_metadata(path)
+        .map_err(diagnostic_failure("inspect_file", MailDiagnosticError::Io))?;
     if !metadata.is_file()
         || metadata.file_type().is_symlink()
         || metadata.uid() != owner

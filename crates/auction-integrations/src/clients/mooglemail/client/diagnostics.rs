@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
+use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::mail::{
     MailDiagnosticContext, MailDiagnosticOutcome, MailDiagnosticStage,
 };
@@ -121,14 +121,11 @@ impl MoogleMailClient {
                 error.evidence_failure = Some(failure.as_str());
             }
             Err(diagnostic_cause) => {
-                safe_diagnostics::warn(
+                safe_diagnostics::warn_world(
                     "mooglemail_diagnostics",
                     "retain_timeout",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(error.world.as_str()),
-                        ..Default::default()
-                    },
+                    &diagnostic_cause,
+                    error.world.as_str(),
                 );
 
                 self.evidence_budget.release(stage, &error, std::time::Instant::now());

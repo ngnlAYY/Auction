@@ -18,11 +18,10 @@ pub(crate) struct MoogleMailUrlBuilder {
 impl MoogleMailUrlBuilder {
     pub(crate) fn new(endpoint: Url) -> Result<Self, MoogleMailError> {
         if !valid_endpoint(&endpoint) {
-            return Err(MoogleMailError::new(
+            return Err(MoogleMailError::terminal(
                 MoogleMailOperation::Inbox,
                 MoogleMailWorld::Main,
                 MoogleMailErrorCategory::Configuration,
-                false,
             ));
         }
         let origin = endpoint_origin(&endpoint);
@@ -251,6 +250,6 @@ impl MoogleMailUrlBuilder {
         operation: MoogleMailOperation,
         world: MoogleMailWorld,
     ) -> MoogleMailError {
-        MoogleMailError::new(operation, world, MoogleMailErrorCategory::Configuration, false)
+        MoogleMailError::terminal(operation, world, MoogleMailErrorCategory::Configuration)
     }
 }

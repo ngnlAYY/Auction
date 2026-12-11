@@ -2,6 +2,7 @@
 
 mod archive;
 mod crypto;
+mod failure;
 mod filesystem;
 mod payload;
 

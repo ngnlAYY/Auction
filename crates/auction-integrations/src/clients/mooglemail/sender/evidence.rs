@@ -16,7 +16,7 @@ pub(super) fn write_error(
     operation: MoogleMailOperation,
     category: MoogleMailErrorCategory,
 ) -> MoogleMailError {
-    MoogleMailError::new(operation, world, category, false)
+    MoogleMailError::terminal(operation, world, category)
 }
 
 pub(super) fn staged_proof_error(

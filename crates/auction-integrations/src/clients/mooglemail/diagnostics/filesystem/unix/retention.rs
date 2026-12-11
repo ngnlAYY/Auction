@@ -19,7 +19,7 @@ use super::{
     private::private_file,
     records::{managed_name, remove_file, write_unknown_evidence},
 };
-use crate::safe_diagnostics;
+use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
 
 pub(in super::super) fn retention_snapshot(
     directory: &Path,
@@ -36,17 +36,11 @@ pub(in super::super) fn retention_snapshot(
     let owner = locked.owner;
     let mut snapshot =
         MailDiagnosticRetentionSnapshot { directory_present: true, ..Default::default() };
-    let entries = fs::read_dir(format!("/dev/fd/{}", locked.directory.as_raw_fd())).map_err(
-        safe_diagnostics::error_map("mooglemail_diagnostics", "list_retention_snapshot", || {
-            MailDiagnosticError::Io
-        }),
-    )?;
+    let entries = fs::read_dir(format!("/dev/fd/{}", locked.directory.as_raw_fd()))
+        .map_err(diagnostic_failure("list_retention_snapshot", MailDiagnosticError::Io))?;
     for entry in entries {
-        let entry = entry.map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "read_retention_entry",
-            || MailDiagnosticError::Io,
-        ))?;
+        let entry =
+            entry.map_err(diagnostic_failure("read_retention_entry", MailDiagnosticError::Io))?;
         let file_name = entry.file_name();
         let Some(name) = file_name.to_str() else {
             snapshot.unexpected_entries = snapshot.unexpected_entries.saturating_add(1);
@@ -58,11 +52,9 @@ pub(in super::super) fn retention_snapshot(
         }
         if managed_name(name, false).is_some() {
             let metadata = private_file(&entry.path(), owner, false)?;
-            let modified = metadata.modified().map_err(safe_diagnostics::error_map(
-                "mooglemail_diagnostics",
-                "read_retention_timestamp",
-                || MailDiagnosticError::Io,
-            ))?;
+            let modified = metadata
+                .modified()
+                .map_err(diagnostic_failure("read_retention_timestamp", MailDiagnosticError::Io))?;
             let age = now.duration_since(modified).unwrap_or(Duration::ZERO);
             snapshot.total_files = snapshot.total_files.saturating_add(1);
             let write_unknown = if age >= retention {
@@ -130,17 +122,11 @@ pub(in super::super) fn purge_ordinary_expired(
         ..MailDiagnosticPurgeOutcome::default()
     };
     let mut candidates: Vec<(PathBuf, SystemTime, u64)> = Vec::new();
-    let entries = fs::read_dir(format!("/dev/fd/{}", locked.directory.as_raw_fd())).map_err(
-        safe_diagnostics::error_map("mooglemail_diagnostics", "list_purge_entries", || {
-            MailDiagnosticError::Io
-        }),
-    )?;
+    let entries = fs::read_dir(format!("/dev/fd/{}", locked.directory.as_raw_fd()))
+        .map_err(diagnostic_failure("list_purge_entries", MailDiagnosticError::Io))?;
     for entry in entries {
-        let entry = entry.map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "read_purge_entry",
-            || MailDiagnosticError::Io,
-        ))?;
+        let entry =
+            entry.map_err(diagnostic_failure("read_purge_entry", MailDiagnosticError::Io))?;
         let file_name = entry.file_name();
         let Some(name) = file_name.to_str() else {
             outcome.unexpected_entries = outcome.unexpected_entries.saturating_add(1);
@@ -152,11 +138,9 @@ pub(in super::super) fn purge_ordinary_expired(
         }
         if managed_name(name, false).is_some() {
             let metadata = private_file(&entry.path(), owner, false)?;
-            let modified = metadata.modified().map_err(safe_diagnostics::error_map(
-                "mooglemail_diagnostics",
-                "read_purge_timestamp",
-                || MailDiagnosticError::Io,
-            ))?;
+            let modified = metadata
+                .modified()
+                .map_err(diagnostic_failure("read_purge_timestamp", MailDiagnosticError::Io))?;
             let age = now.duration_since(modified).unwrap_or(Duration::ZERO);
             outcome.examined_files = outcome.examined_files.saturating_add(1);
             let write_unknown = if age >= retention {

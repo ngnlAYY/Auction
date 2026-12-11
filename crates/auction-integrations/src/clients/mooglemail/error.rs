@@ -76,6 +76,24 @@ impl MoogleMailError {
         Self::new(operation, world, MoogleMailErrorCategory::ProtocolDrift, false)
     }
 
+    /// 不可重试的终态错误。
+    pub(crate) const fn terminal(
+        operation: MoogleMailOperation,
+        world: MoogleMailWorld,
+        category: MoogleMailErrorCategory,
+    ) -> Self {
+        Self::new(operation, world, category, false)
+    }
+
+    /// 允许 Worker 在边界内重试的临时错误。
+    pub(crate) const fn transient(
+        operation: MoogleMailOperation,
+        world: MoogleMailWorld,
+        category: MoogleMailErrorCategory,
+    ) -> Self {
+        Self::new(operation, world, category, true)
+    }
+
     pub(crate) const fn new(
         operation: MoogleMailOperation,
         world: MoogleMailWorld,

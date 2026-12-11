@@ -24,10 +24,10 @@ use auction_time::Timestamp;
 use tokio::time::Instant;
 
 use super::SentBaselineKind;
+use crate::clients::mooglemail::test_support::loopback_client;
 use crate::clients::mooglemail::{
-    MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailErrorCategory,
-    MoogleMailMessageFields, MoogleMailSendRequest, MoogleMailSender, MoogleMailWorld,
-    client::SentBoundary,
+    MoogleMailCookie, MoogleMailErrorCategory, MoogleMailMessageFields, MoogleMailSendRequest,
+    MoogleMailSender, MoogleMailWorld, client::SentBoundary,
 };
 
 const WORLD: MoogleMailWorld = MoogleMailWorld::Main;
@@ -64,13 +64,7 @@ fn make_sender(
     mode: SentBaselineMode,
     observer: Arc<Recorder>,
 ) -> MoogleMailSender {
-    let client = MoogleMailClient::with_config(MoogleMailClientConfig {
-        endpoint: server.endpoint(),
-        maximum_response_bytes: 8 * 1024 * 1024,
-        minimum_request_interval: Duration::from_millis(1),
-        request_timeout: Duration::from_secs(5),
-    })
-    .expect("loopback client");
+    let client = loopback_client(server.endpoint(), Duration::from_secs(5));
     // 页数上限 1：fixture 的 Sent 第 0 页还有下一页，完整枚举必然超限。
     MoogleMailSender::new(client)
         .with_send_verification(1, Duration::from_secs(10))

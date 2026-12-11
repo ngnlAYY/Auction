@@ -74,11 +74,10 @@ impl MoogleMailSender {
 }
 
 fn unavailable(world: MoogleMailWorld) -> MoogleMailError {
-    MoogleMailError::new(
+    MoogleMailError::terminal(
         crate::clients::mooglemail::MoogleMailOperation::Sent,
         world,
         crate::clients::mooglemail::MoogleMailErrorCategory::RemoteTemporary,
-        false,
     )
 }
 

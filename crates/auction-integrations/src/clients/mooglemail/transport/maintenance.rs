@@ -4,7 +4,6 @@
 //! 读取接受前重新核验当前凭据与 owner，不把共享观察升级成资金或库存授权。
 
 use auction_application::core::ApplicationFuture;
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_application::core::{ApplicationError, RepositoryError};
 use auction_application::mail::{
     MoogleMailboxComposeState, MoogleMailboxDiscard, MoogleMailboxInboxAssets,
@@ -48,14 +47,11 @@ impl MoogleMailMaintenanceAdapter {
     ) -> Result<MoogleMailCredentialSession, ApplicationError> {
         self.credentials.begin_exclusive(world, MoogleMailOperation::Compose).await.map_err(
             |diagnostic_cause| {
-                safe_diagnostics::warn(
+                safe_diagnostics::warn_world(
                     "mooglemail_maintenance",
                     "acquire_compose_session",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
+                    &diagnostic_cause,
+                    world.as_str(),
                 );
                 maintenance_error("MoogleMail 维护会话不可用")
             },
@@ -67,15 +63,14 @@ impl MoogleMailMaintenanceAdapter {
         world: MoogleMailWorld,
         operation: MoogleMailOperation,
     ) -> Result<MoogleMailCredentialSession, ApplicationError> {
-        self.credentials.begin_read(world, operation).await.map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
+        self.credentials.begin_read(world, operation).await.map_err(
+            safe_diagnostics::warn_map_world(
                 "mooglemail_maintenance",
                 "acquire_read_session",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            maintenance_error("MoogleMail 维护读取会话不可用")
-        })
+                world.as_str(),
+                || maintenance_error("MoogleMail 维护读取会话不可用"),
+            ),
+        )
     }
 }
 

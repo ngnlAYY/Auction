@@ -129,11 +129,10 @@ impl MoogleMailClient {
                 },
             );
 
-            MoogleMailError::new(
+            MoogleMailError::transient(
                 operation,
                 target.world,
                 MoogleMailErrorCategory::RemoteTemporary,
-                true,
             )
         })?;
         // 与读取共用同一在途锁：写入不与任何物理请求重叠，避免远端状态锁限流。前台登记插到

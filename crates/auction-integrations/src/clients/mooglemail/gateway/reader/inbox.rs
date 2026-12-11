@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
+use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::mail::{MailPollClaim, MailPollReadJournal};
 use auction_application::mail::{MailPollProgressStage, MailPollReadSummary};
 
@@ -157,19 +157,14 @@ impl MoogleMailGateway {
                 self.credentials.begin_read(world, MoogleMailOperation::Inbox).await
             }
         };
-        let session =
-            tokio::time::timeout_at(deadline, acquire).await.map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_read",
-                    "acquire_inbox_session_timeout",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
-                );
-                fetch_budget_exhausted(world, MoogleMailOperation::Inbox)
-            })??;
+        let session = tokio::time::timeout_at(deadline, acquire).await.map_err(
+            safe_diagnostics::warn_map_world(
+                "mooglemail_read",
+                "acquire_inbox_session_timeout",
+                world.as_str(),
+                || fetch_budget_exhausted(world, MoogleMailOperation::Inbox),
+            ),
+        )??;
         match tokio::time::timeout_at(
             deadline,
             self.fetch_with_cookie(
@@ -184,28 +179,22 @@ impl MoogleMailGateway {
         .await
         {
             Err(diagnostic_cause) => {
-                safe_diagnostics::warn(
+                safe_diagnostics::warn_world(
                     "mooglemail_read",
                     "fetch_inbox_timeout",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
+                    &diagnostic_cause,
+                    world.as_str(),
                 );
                 Err(fetch_budget_exhausted(world, MoogleMailOperation::Inbox))
             }
             Ok(Ok(page)) => {
                 tokio::time::timeout_at(deadline, session.check_current()).await.map_err(
                     |diagnostic_cause| {
-                        safe_diagnostics::warn(
+                        safe_diagnostics::warn_world(
                             "mooglemail_read",
                             "check_inbox_owner_timeout",
-                            safe_diagnostics::project(&diagnostic_cause),
-                            DiagnosticContext {
-                                world: diagnostic_world(world.as_str()),
-                                ..Default::default()
-                            },
+                            &diagnostic_cause,
+                            world.as_str(),
                         );
                         fetch_budget_exhausted(world, MoogleMailOperation::Inbox)
                     },
@@ -218,14 +207,11 @@ impl MoogleMailGateway {
             Ok(Err(error)) if error.category == MoogleMailErrorCategory::SessionExpired => {
                 tokio::time::timeout_at(deadline, session.invalidate_current()).await.map_err(
                     |diagnostic_cause| {
-                        safe_diagnostics::warn(
+                        safe_diagnostics::warn_world(
                             "mooglemail_read",
                             "invalidate_inbox_session_timeout",
-                            safe_diagnostics::project(&diagnostic_cause),
-                            DiagnosticContext {
-                                world: diagnostic_world(world.as_str()),
-                                ..Default::default()
-                            },
+                            &diagnostic_cause,
+                            world.as_str(),
                         );
                         fetch_budget_exhausted(world, MoogleMailOperation::Inbox)
                     },
@@ -577,10 +563,8 @@ mod tests {
     use std::sync::{Arc, Mutex, atomic::Ordering};
     use std::time::{Duration, Instant};
 
-    use auction_application::admin::AdminCredentialRuntimeOwnership;
     use auction_application::core::{ApplicationError, ApplicationFuture};
     use auction_application::mail::{MailPollClaim, MailPollReadJournal, MailPollReadSummary};
-    use auction_application::settlement::MailRuntimeBinding;
     use auction_test_support::mooglemail::consign_fixture;
     use auction_time::Timestamp;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -594,10 +578,11 @@ mod tests {
     use crate::clients::mooglemail::parser::{
         ConsignmentListRow, parse_consignment_detail, parse_consignment_list_row,
     };
+    use crate::clients::mooglemail::test_support::{NoInvalidation, ValidOwner, loopback_client};
     use crate::clients::mooglemail::{
-        MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailCredentialSet,
-        MoogleMailError, MoogleMailErrorCategory, MoogleMailGateway, MoogleMailGatewayConfig,
-        MoogleMailOperation, MoogleMailPageMessage, MoogleMailParser, MoogleMailWorld,
+        MoogleMailCookie, MoogleMailCredentialSet, MoogleMailError, MoogleMailErrorCategory,
+        MoogleMailGateway, MoogleMailGatewayConfig, MoogleMailOperation, MoogleMailPageMessage,
+        MoogleMailParser, MoogleMailWorld,
     };
 
     fn list() -> &'static str {
@@ -663,24 +648,6 @@ mod tests {
         assert!(first.list_detail_consistent);
         assert_eq!(first.list_detail_consistent, recovered.list_detail_consistent);
         assert_eq!(first.manifest_digest(), recovered.manifest_digest());
-    }
-
-    struct ValidOwner;
-
-    impl AdminCredentialRuntimeOwnership for ValidOwner {
-        fn check(&self) -> ApplicationFuture<'_, ()> {
-            Box::pin(async { Ok(()) })
-        }
-
-        fn is_valid(&self) -> bool {
-            true
-        }
-
-        fn mail_runtime_binding(&self) -> Option<MailRuntimeBinding> {
-            Some(MailRuntimeBinding { generation: 1 })
-        }
-
-        fn revoke_internal_use(&self) {}
     }
 
     struct EmptyJournal;
@@ -833,13 +800,7 @@ mod tests {
     }
 
     async fn fixture_gateway(server: &FixtureServer) -> MoogleMailGateway {
-        let client = MoogleMailClient::with_config(MoogleMailClientConfig {
-            endpoint: server.endpoint.clone(),
-            maximum_response_bytes: 8 * 1024 * 1024,
-            minimum_request_interval: Duration::from_millis(1),
-            request_timeout: Duration::from_secs(2),
-        })
-        .expect("回环客户端");
+        let client = loopback_client(server.endpoint.clone(), Duration::from_secs(2));
         let credentials = MoogleMailCredentialSet::from_owned_cookie(
             MoogleMailCookie::new("ipb_member_id=fixture; ipb_pass_hash=fixture")
                 .expect("夹具 Cookie"),
@@ -883,18 +844,6 @@ mod tests {
         }
     }
 
-    struct NoInvalidation;
-
-    impl auction_application::admin::AdminCredentialRuntimeWriter for NoInvalidation {
-        fn mark_invalid(
-            &self,
-            _credential_id: uuid::Uuid,
-            _now: Timestamp,
-        ) -> ApplicationFuture<'_, ()> {
-            Box::pin(async { Ok(()) })
-        }
-    }
-
     /// 具备持久凭据身份与论坛资料能力的网关：门控打开的候选才能建立会话绑定。
     async fn identity_gateway(server: &FixtureServer) -> MoogleMailGateway {
         identity_gateway_allowing(server, "FixtureSeller").await
@@ -904,13 +853,7 @@ mod tests {
         server: &FixtureServer,
         allowed_sender: &str,
     ) -> MoogleMailGateway {
-        let client = MoogleMailClient::with_config(MoogleMailClientConfig {
-            endpoint: server.endpoint.clone(),
-            maximum_response_bytes: 8 * 1024 * 1024,
-            minimum_request_interval: Duration::from_millis(1),
-            request_timeout: Duration::from_secs(2),
-        })
-        .expect("回环客户端");
+        let client = loopback_client(server.endpoint.clone(), Duration::from_secs(2));
         let credentials =
             crate::clients::mooglemail::MoogleMailCredentialSet::from_runtime_credentials(
                 vec![crate::clients::mooglemail::MoogleMailRuntimeCredential {
@@ -1299,7 +1242,7 @@ mod tests {
     }
 
     fn error(category: MoogleMailErrorCategory) -> MoogleMailError {
-        MoogleMailError::new(MoogleMailOperation::Detail, MoogleMailWorld::Main, category, false)
+        MoogleMailError::terminal(MoogleMailOperation::Detail, MoogleMailWorld::Main, category)
     }
 
     #[test]

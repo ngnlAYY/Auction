@@ -3,7 +3,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use auction_application::admin::{AdminCredentialRuntimeOwnership, AdminCredentialRuntimeWriter};
+use auction_application::admin::AdminCredentialRuntimeOwnership;
 use auction_application::core::ApplicationFuture;
 use auction_application::core::{ApplicationError, RequestHash};
 use auction_application::delivery::{
@@ -18,42 +18,18 @@ use auction_time::Timestamp;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::clients::mooglemail::test_support::{NoInvalidation, NoLoginKeys, loopback_client};
 use crate::clients::mooglemail::transport::{decode_payload, equipment_rejection_copy};
 use crate::clients::mooglemail::{
-    MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailCredentialSet,
-    MoogleMailDeliveryTransport, MoogleMailErrorCategory, MoogleMailRuntimeCredential,
-    MoogleMailWorld,
+    MoogleMailClient, MoogleMailCookie, MoogleMailCredentialSet, MoogleMailDeliveryTransport,
+    MoogleMailErrorCategory, MoogleMailRuntimeCredential, MoogleMailWorld,
 };
 use crate::clients::owner_probe::fixture::GatedOwnership;
 
 const COOKIE: &str = "ipb_member_id=fixture; ipb_pass_hash=fixture";
 
-/// 闸门判定不读取登录 key；被调用即失败关闭。
-struct NoLoginKeys;
-
-impl MailLoginKeyReader for NoLoginKeys {
-    fn read(&self, _user_id: Uuid) -> ApplicationFuture<'_, MailLoginKey> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("login key")) })
-    }
-}
-
-/// 空凭据集合没有可回写的条目；只为满足数据库来源集合的构造前提。
-struct NoInvalidation;
-
-impl AdminCredentialRuntimeWriter for NoInvalidation {
-    fn mark_invalid(&self, _credential_id: Uuid, _now: Timestamp) -> ApplicationFuture<'_, ()> {
-        Box::pin(async { Ok(()) })
-    }
-}
-
 fn client(endpoint: url::Url) -> MoogleMailClient {
-    MoogleMailClient::with_config(MoogleMailClientConfig {
-        endpoint,
-        maximum_response_bytes: 8 * 1024 * 1024,
-        minimum_request_interval: Duration::from_millis(1),
-        request_timeout: Duration::from_secs(5),
-    })
-    .expect("loopback client")
+    loopback_client(endpoint, Duration::from_secs(5))
 }
 
 fn offline_client() -> MoogleMailClient {

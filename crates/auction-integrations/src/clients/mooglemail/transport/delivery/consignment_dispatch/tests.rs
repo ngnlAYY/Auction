@@ -11,15 +11,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use auction_application::admin::{AdminCredentialRuntimeOwnership, AdminCredentialRuntimeWriter};
+use auction_application::admin::AdminCredentialRuntimeOwnership;
 use auction_application::consignment::{
     AttemptReceipt, AuthorizeDispatch, ConsignmentFuture, DispatchService, DispatchStore,
     EvidenceReceipt, MarkWriteStarted, PostPermit, RecordEvidence, RoundReceipt, StartAttempt,
     StartReceipt, WriteStart, WriteStartOutcome,
 };
-use auction_application::core::{ApplicationError, ApplicationFuture};
+use auction_application::core::ApplicationFuture;
 use auction_application::delivery::DeliverySendCredentialBinding;
-use auction_application::mail::{MailLoginKey, MailLoginKeyReader};
 use auction_application::settlement::MailRuntimeBinding;
 use auction_domain::consignment::dispatch::AttemptKey;
 use auction_test_support::mooglemail::{Fault, MailDouble};
@@ -32,24 +31,15 @@ use super::{
     ConsignmentDispatchRecheck, ConsignmentDispatchRecheckTarget,
 };
 use crate::clients::mooglemail::parser::canonical_mail_body_digest;
+use crate::clients::mooglemail::test_support::{NoInvalidation, NoLoginKeys, loopback_client};
 use crate::clients::mooglemail::{
-    MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailCredentialSet,
-    MoogleMailDeliveryTransport, MoogleMailMessageFields, MoogleMailRuntimeCredential,
-    MoogleMailSendRequest, MoogleMailWorld,
+    MoogleMailCookie, MoogleMailCredentialSet, MoogleMailDeliveryTransport,
+    MoogleMailMessageFields, MoogleMailRuntimeCredential, MoogleMailSendRequest, MoogleMailWorld,
 };
 
 const COOKIE: &str = "ipb_member_id=fixture; ipb_pass_hash=fixture";
 const DELIVERY: Uuid = Uuid::from_u128(0xd1);
 const OTHER_DELIVERY: Uuid = Uuid::from_u128(0xd2);
-
-/// 派发不读登录 key；被调用即失败关闭。
-struct NoLoginKeys;
-
-impl MailLoginKeyReader for NoLoginKeys {
-    fn read(&self, _user_id: Uuid) -> ApplicationFuture<'_, MailLoginKey> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("login key")) })
-    }
-}
 
 /// 只为铸造许可：起写总是首次提交，回执指回请求的投递与 fence。
 struct FirstStart;
@@ -92,13 +82,7 @@ async fn permit(delivery_id: Uuid, fence: u64) -> PostPermit {
 }
 
 fn transport(server: &MailDouble, request_timeout: Duration) -> MoogleMailDeliveryTransport {
-    let client = MoogleMailClient::with_config(MoogleMailClientConfig {
-        endpoint: server.endpoint(),
-        maximum_response_bytes: 8 * 1024 * 1024,
-        minimum_request_interval: Duration::from_millis(1),
-        request_timeout,
-    })
-    .expect("loopback client");
+    let client = loopback_client(server.endpoint(), request_timeout);
     server.set_captured_pages_complete(true);
     MoogleMailDeliveryTransport::new(
         client,
@@ -473,14 +457,6 @@ async fn dispatch_budgets_stay_below_60s_lease_and_deadline_bounds_prepare_and_s
     assert_eq!(slow_server.write_requests(), 1);
 }
 
-struct NoInvalidation;
-
-impl AdminCredentialRuntimeWriter for NoInvalidation {
-    fn mark_invalid(&self, _credential_id: Uuid, _now: Timestamp) -> ApplicationFuture<'_, ()> {
-        Box::pin(async { Ok(()) })
-    }
-}
-
 struct StaticOwnership(i64);
 
 impl AdminCredentialRuntimeOwnership for StaticOwnership {
@@ -505,13 +481,7 @@ fn persistent_transport(
     state_version: i64,
     runtime_generation: i64,
 ) -> MoogleMailDeliveryTransport {
-    let client = MoogleMailClient::with_config(MoogleMailClientConfig {
-        endpoint: server.endpoint(),
-        maximum_response_bytes: 8 * 1024 * 1024,
-        minimum_request_interval: Duration::from_millis(1),
-        request_timeout: Duration::from_secs(5),
-    })
-    .expect("loopback client");
+    let client = loopback_client(server.endpoint(), Duration::from_secs(5));
     server.set_captured_pages_complete(true);
     let credentials = MoogleMailCredentialSet::from_runtime_credentials(
         vec![MoogleMailRuntimeCredential {

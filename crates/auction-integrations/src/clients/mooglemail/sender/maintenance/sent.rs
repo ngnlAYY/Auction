@@ -2,7 +2,6 @@
 
 use std::fmt;
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_time::Timestamp;
 use tokio::time::{Instant, timeout_at};
 
@@ -244,11 +243,11 @@ impl MoogleMailSender {
         )
         .await
         .map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
+            safe_diagnostics::warn_world(
                 "mooglemail_maintenance",
                 "read_sent_list_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
+                &diagnostic_cause,
+                world.as_str(),
             );
             self.observe_budget(
                 world,
@@ -464,15 +463,12 @@ impl MoogleMailSender {
             })
         })
         .await
-        .map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_maintenance",
-                "read_sent_state_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            proof::scan_timeout(world)
-        })?;
+        .map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_maintenance",
+            "read_sent_state_timeout",
+            world.as_str(),
+            || proof::scan_timeout(world),
+        ))?;
         proof::check_deadline(deadline, world)?;
         result
     }

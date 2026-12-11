@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_domain::consignment::{
     EnvelopeItemKind, MAX_OBSERVED_AMOUNT, MAX_OBSERVED_ITEMS, MAX_OBSERVED_NAME_BYTES,
     MAX_OBSERVED_PARTY_BYTES, MAX_OBSERVED_RAW_EID_BYTES, valid_observation_text,
@@ -161,11 +160,11 @@ pub fn parse_consignment_detail(
             // 脚本键清单解码失败或含重复键是安全相关信号；降级为未判前留下脱敏诊断，
             // 使被篡改的键清单与单纯不可读可区分。正文链接与脚本 key 不一致不再报错，
             // 由 equipment_keys_partial 内的 body_equipment_key_mismatch 诊断留痕。
-            safe_diagnostics::warn(
+            safe_diagnostics::warn_world(
                 "mooglemail_consignment",
                 "equipment_keys_partial",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
+                &diagnostic_cause,
+                world.as_str(),
             );
             Default::default()
         }

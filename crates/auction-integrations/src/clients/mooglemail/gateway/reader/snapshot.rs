@@ -2,7 +2,6 @@
 //!
 //! 与收件读取共用只读凭据会话与抓取预算；不执行 organize/解锁/寄送等任何写操作。
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_time::Timestamp;
 
 use super::MoogleMailGateway;
@@ -60,15 +59,12 @@ impl MoogleMailGateway {
             }
         })
         .await
-        .map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "read_balance_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            fetch_budget_exhausted(world, MoogleMailOperation::Balance)
-        })?;
+        .map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "read_balance_timeout",
+            world.as_str(),
+            || fetch_budget_exhausted(world, MoogleMailOperation::Balance),
+        ))?;
         if tokio::time::Instant::now() >= deadline {
             return Err(fetch_budget_exhausted(world, MoogleMailOperation::Balance));
         }
@@ -121,15 +117,12 @@ impl MoogleMailGateway {
             }
         })
         .await
-        .map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "read_inventory_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            fetch_budget_exhausted(world, MoogleMailOperation::Inventory)
-        })?;
+        .map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "read_inventory_timeout",
+            world.as_str(),
+            || fetch_budget_exhausted(world, MoogleMailOperation::Inventory),
+        ))?;
         if tokio::time::Instant::now() >= deadline {
             return Err(fetch_budget_exhausted(world, MoogleMailOperation::Inventory));
         }

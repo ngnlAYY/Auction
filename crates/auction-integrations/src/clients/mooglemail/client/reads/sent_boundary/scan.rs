@@ -2,7 +2,6 @@
 
 use std::{collections::HashSet, mem::size_of};
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_application::sent_baseline::SentBaselineReason;
 use tokio::time::Instant;
 
@@ -39,11 +38,10 @@ impl MoogleMailClient {
         let mut minute = boundary.and_then(SentBoundary::sent_at);
         for page in 0..maximum_pages {
             if Instant::now() >= deadline {
-                return Err(MoogleMailError::new(
+                return Err(MoogleMailError::transient(
                     MoogleMailOperation::Sent,
                     world,
                     MoogleMailErrorCategory::SentScanTimeout,
-                    true,
                 ));
             }
             let target = self.sent_page(world, page)?;
@@ -75,14 +73,11 @@ impl MoogleMailClient {
                     None => Ok(()),
                 });
                 if let Err(reason) = checked {
-                    safe_diagnostics::warn(
+                    safe_diagnostics::warn_world(
                         "mooglemail_baseline",
                         "validate_page_order",
-                        safe_diagnostics::project(&reason),
-                        DiagnosticContext {
-                            world: diagnostic_world(world.as_str()),
-                            ..Default::default()
-                        },
+                        &reason,
+                        world.as_str(),
                     );
                     // 分页重叠可补齐枚举；同页后续发现身份/时间前提失效时不能降级成可恢复问题。
                     if result.issue.is_none()

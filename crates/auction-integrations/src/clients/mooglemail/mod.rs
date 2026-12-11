@@ -2,8 +2,6 @@
 //! 页面 token 只供受控写入使用，Cookie 与 token 不进入业务 DTO 或日志。
 //! 应用层仍需自行完成邮件分类、幂等入库和业务命令编排。
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
-
 use crate::safe_diagnostics;
 
 pub(crate) use auction_application::mail::zeroize_bytes as wipe_bytes;
@@ -17,6 +15,8 @@ mod parser;
 mod protocol;
 mod scan_checkpoint;
 mod sender;
+#[cfg(test)]
+mod test_support;
 mod transport;
 mod writer;
 
@@ -90,11 +90,10 @@ pub fn into_application_message(
         || mailbox_key.contains('/')
     {
         message.clear_secrets();
-        return Err(MoogleMailError::new(
+        return Err(MoogleMailError::terminal(
             MoogleMailOperation::Detail,
             message.world,
             MoogleMailErrorCategory::ProtocolDrift,
-            false,
         ));
     }
     let world_id = message.world.as_str().to_owned();
@@ -107,20 +106,16 @@ pub fn into_application_message(
             Err(cause) => {
                 attachment.key.clear();
                 message.clear_secrets();
-                safe_diagnostics::warn(
+                safe_diagnostics::warn_world(
                     "mooglemail_read",
                     "map_attachment_key",
-                    safe_diagnostics::project(&cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(message.world.as_str()),
-                        ..Default::default()
-                    },
+                    &cause,
+                    message.world.as_str(),
                 );
-                return Err(MoogleMailError::new(
+                return Err(MoogleMailError::terminal(
                     MoogleMailOperation::Detail,
                     message.world,
                     MoogleMailErrorCategory::ProtocolDrift,
-                    false,
                 ));
             }
         };

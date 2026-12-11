@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex};
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_time::Timestamp;
 use tokio::sync::OnceCell;
 use tokio::sync::OwnedSemaphorePermit;
@@ -103,24 +102,20 @@ impl MoogleMailClient {
         bytes: usize,
         world: MoogleMailWorld,
     ) -> Result<OwnedSemaphorePermit, MoogleMailError> {
-        let bytes = u32::try_from(bytes).map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "convert_body_budget",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            read_unavailable(world)
-        })?;
-        Arc::clone(&self.reads.bytes).try_acquire_many_owned(bytes).map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
+        let bytes = u32::try_from(bytes).map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "convert_body_budget",
+            world.as_str(),
+            || read_unavailable(world),
+        ))?;
+        Arc::clone(&self.reads.bytes).try_acquire_many_owned(bytes).map_err(
+            safe_diagnostics::warn_map_world(
                 "mooglemail_read",
                 "reserve_body_budget",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            read_unavailable(world)
-        })
+                world.as_str(),
+                || read_unavailable(world),
+            ),
+        )
     }
 }
 
@@ -130,11 +125,10 @@ pub(super) fn validate_pages(
     operation: MoogleMailOperation,
 ) -> Result<(), MoogleMailError> {
     if !(1..=100).contains(&maximum_pages) {
-        return Err(MoogleMailError::new(
+        return Err(MoogleMailError::terminal(
             operation,
             world,
             MoogleMailErrorCategory::Configuration,
-            false,
         ));
     }
     Ok(())

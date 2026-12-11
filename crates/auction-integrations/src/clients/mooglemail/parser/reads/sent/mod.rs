@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use scraper::Html;
 
 use crate::clients::mooglemail::parser::{
@@ -47,15 +46,12 @@ impl MoogleMailParser {
         seen: &mut HashSet<String>,
         reject_duplicates: bool,
     ) -> Result<MoogleMailSentPage, MoogleMailError> {
-        let source = str::from_utf8(document).map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "decode_sent_page",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            protocol(MoogleMailOperation::Sent, world)
-        })?;
+        let source = str::from_utf8(document).map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "decode_sent_page",
+            world.as_str(),
+            || protocol(MoogleMailOperation::Sent, world),
+        ))?;
         if source.trim().is_empty() {
             return Err(protocol(MoogleMailOperation::Sent, world));
         }

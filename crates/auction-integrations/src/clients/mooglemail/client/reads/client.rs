@@ -4,7 +4,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Instant;
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_application::mail::zeroize_bytes;
 use auction_time::Timestamp;
 use tokio::sync::{RwLock, watch};
@@ -43,15 +42,12 @@ impl MoogleMailClient {
                 .and_then(|owner| owner.mail_runtime_binding())
                 .map(|binding| binding.generation),
         };
-        let mut scopes = self.reads.scopes.lock().map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "lock_read_scopes",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            read_unavailable(world)
-        })?;
+        let mut scopes = self.reads.scopes.lock().map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "lock_read_scopes",
+            world.as_str(),
+            || read_unavailable(world),
+        ))?;
         if let Some(scope) = scopes.get(&key) {
             return Ok((key, Arc::clone(scope)));
         }
@@ -90,15 +86,12 @@ impl MoogleMailClient {
         fresh: bool,
     ) -> Result<MoogleMailReadRound, MoogleMailError> {
         let (key, scope) = self.read_scope(cookie, world)?;
-        let mut state = scope.state.lock().map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "lock_round_cache",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            read_unavailable(world)
-        })?;
+        let mut state = scope.state.lock().map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "lock_round_cache",
+            world.as_str(),
+            || read_unavailable(world),
+        ))?;
         state.touched = Instant::now();
         if fresh {
             scope.revision.fetch_add(1, Ordering::AcqRel);
@@ -132,15 +125,12 @@ impl MoogleMailClient {
         world: MoogleMailWorld,
     ) -> Result<MoogleMailReadRound, MoogleMailError> {
         let (key, scope) = self.read_scope(cookie, world)?;
-        let mut state = scope.state.lock().map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "lock_isolated_round",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            read_unavailable(world)
-        })?;
+        let mut state = scope.state.lock().map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "lock_isolated_round",
+            world.as_str(),
+            || read_unavailable(world),
+        ))?;
         state.touched = Instant::now();
         let epoch = Arc::new(ReadEpoch {
             revision: scope.revision.load(Ordering::Acquire),
@@ -170,11 +160,10 @@ impl MoogleMailClient {
                     | MoogleMailOperation::Detail
             )
         {
-            return Err(MoogleMailError::new(
+            return Err(MoogleMailError::terminal(
                 target.operation,
                 target.world,
                 MoogleMailErrorCategory::Configuration,
-                false,
             ));
         }
         self.check_read_round(cookie, round).await?;
@@ -189,18 +178,13 @@ impl MoogleMailClient {
         };
         let key = format!("{membership}:{}", target.url);
         let mut receiver = {
-            let mut requests = round.epoch.requests.lock().map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
+            let mut requests =
+                round.epoch.requests.lock().map_err(safe_diagnostics::warn_map_world(
                     "mooglemail_read",
                     "lock_requests",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(target.world.as_str()),
-                        ..Default::default()
-                    },
-                );
-                read_unavailable(target.world)
-            })?;
+                    target.world.as_str(),
+                    || read_unavailable(target.world),
+                ))?;
             // 当前等待者仍收到原错误；后续重试不复用失败结果，也不借替换条目重置请求预算。
             if let Some(receiver) = requests.entries.get(&key).filter(|receiver| {
                 let result = receiver.borrow();
@@ -214,14 +198,11 @@ impl MoogleMailClient {
                 }
                 let permit = Arc::clone(&self.reads.jobs).try_acquire_owned().map_err(
                     |diagnostic_cause| {
-                        safe_diagnostics::warn(
+                        safe_diagnostics::warn_world(
                             "mooglemail_read",
                             "reserve_job_slot",
-                            safe_diagnostics::project(&diagnostic_cause),
-                            DiagnosticContext {
-                                world: diagnostic_world(target.world.as_str()),
-                                ..Default::default()
-                            },
+                            &diagnostic_cause,
+                            target.world.as_str(),
                         );
                         read_unavailable(target.world)
                     },
@@ -252,14 +233,11 @@ impl MoogleMailClient {
                             {
                                 Ok(bytes) => Some(bytes),
                                 Err(diagnostic_cause) => {
-                                    safe_diagnostics::warn(
+                                    safe_diagnostics::warn_world(
                                         "mooglemail_read",
                                         "reserve_response_bytes",
-                                        safe_diagnostics::project(&diagnostic_cause),
-                                        DiagnosticContext {
-                                            world: diagnostic_world(target.world.as_str()),
-                                            ..Default::default()
-                                        },
+                                        &diagnostic_cause,
+                                        target.world.as_str(),
                                     );
 
                                     zeroize_bytes(&mut body.0);
@@ -284,18 +262,12 @@ impl MoogleMailClient {
             if let Some(result) = result {
                 break result;
             }
-            receiver.changed().await.map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_read",
-                    "wait_response",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(target.world.as_str()),
-                        ..Default::default()
-                    },
-                );
-                read_unavailable(target.world)
-            })?;
+            receiver.changed().await.map_err(safe_diagnostics::warn_map_world(
+                "mooglemail_read",
+                "wait_response",
+                target.world.as_str(),
+                || read_unavailable(target.world),
+            ))?;
         };
         self.check_read_round(cookie, round).await?;
         result
@@ -307,18 +279,12 @@ impl MoogleMailClient {
         round: &MoogleMailReadRound,
     ) -> Result<(), MoogleMailError> {
         round.check(cookie, round.key.world)?;
-        self.check_ownership().await.map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "check_round_owner",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext {
-                    world: diagnostic_world(round.key.world.as_str()),
-                    ..Default::default()
-                },
-            );
-            unavailable(round.key.world)
-        })?;
+        self.check_ownership().await.map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "check_round_owner",
+            round.key.world.as_str(),
+            || unavailable(round.key.world),
+        ))?;
         let generation = self
             .ownership
             .as_ref()

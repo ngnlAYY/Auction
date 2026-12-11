@@ -4,11 +4,10 @@ use crate::clients::mooglemail::error::{MoogleMailError, MoogleMailErrorCategory
 use crate::clients::mooglemail::protocol::{MoogleMailOperation, MoogleMailWorld};
 
 pub(super) fn read_journal_unavailable(world: MoogleMailWorld) -> MoogleMailError {
-    MoogleMailError::new(
+    MoogleMailError::transient(
         MoogleMailOperation::Inbox,
         world,
         MoogleMailErrorCategory::PersistenceUnavailable,
-        true,
     )
 }
 
@@ -22,5 +21,5 @@ pub(super) fn fetch_budget_exhausted(
         MoogleMailOperation::Sent => MoogleMailErrorCategory::SentScanTimeout,
         _ => MoogleMailErrorCategory::RemoteTemporary,
     };
-    MoogleMailError::new(operation, world, category, true)
+    MoogleMailError::transient(operation, world, category)
 }

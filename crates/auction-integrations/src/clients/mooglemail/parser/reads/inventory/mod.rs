@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_time::Timestamp;
 use scraper::{ElementRef, Html};
 use url::Url;
@@ -109,14 +108,11 @@ impl MoogleMailParser {
         }
         let mut base = Url::parse(&format!("https://hentaiverse.org{}", world.path())).map_err(
             |diagnostic_cause| {
-                safe_diagnostics::error(
+                safe_diagnostics::error_world(
                     "mooglemail_inventory",
                     "build_inventory_origin",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
+                    &diagnostic_cause,
+                    world.as_str(),
                 );
                 fail()
             },
@@ -127,19 +123,14 @@ impl MoogleMailParser {
             .append_pair("screen", "organize")
             .append_pair("filter", category.as_str());
         // 生产 organize 表单省略 action，按当前固定请求 URL 提交；显式 action 仍须通过下方闭集校验。
-        let action =
-            base.join(form.attr("action").unwrap_or_default()).map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_inventory",
-                    "resolve_inventory_action",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
-                );
-                fail()
-            })?;
+        let action = base.join(form.attr("action").unwrap_or_default()).map_err(
+            safe_diagnostics::warn_map_world(
+                "mooglemail_inventory",
+                "resolve_inventory_action",
+                world.as_str(),
+                fail,
+            ),
+        )?;
         let mut pairs = BTreeMap::new();
         for (key, value) in action.query_pairs() {
             if pairs.insert(key.into_owned(), value.into_owned()).is_some() {

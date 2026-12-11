@@ -91,19 +91,17 @@ pub(crate) async fn lock_incoming_segment(
 }
 
 pub(super) fn read_unavailable(world: MoogleMailWorld) -> MoogleMailError {
-    MoogleMailError::new(
+    MoogleMailError::transient(
         MoogleMailOperation::Inbox,
         world,
         MoogleMailErrorCategory::RemoteTemporary,
-        true,
     )
 }
 
 pub(super) fn unavailable(world: MoogleMailWorld) -> MoogleMailError {
-    MoogleMailError::new(
+    MoogleMailError::terminal(
         MoogleMailOperation::Inbox,
         world,
         MoogleMailErrorCategory::CredentialUnavailable,
-        false,
     )
 }

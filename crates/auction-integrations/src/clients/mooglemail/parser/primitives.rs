@@ -366,7 +366,7 @@ pub(crate) fn decode_css_glyph_label(
 }
 
 pub(crate) fn protocol(operation: MoogleMailOperation, world: MoogleMailWorld) -> MoogleMailError {
-    MoogleMailError::new(operation, world, MoogleMailErrorCategory::ProtocolDrift, false)
+    MoogleMailError::terminal(operation, world, MoogleMailErrorCategory::ProtocolDrift)
 }
 
 pub(crate) fn detail_error(
@@ -381,7 +381,7 @@ pub(crate) fn detail_error_for(
     world: MoogleMailWorld,
     category: MoogleMailErrorCategory,
 ) -> MoogleMailError {
-    MoogleMailError::new(operation, world, category, false)
+    MoogleMailError::terminal(operation, world, category)
 }
 
 pub(crate) fn action_proof_error(

@@ -189,11 +189,10 @@ impl MoogleMailCookie {
         if !valid_secret(value.trim(), MAX_COOKIE_BYTES) {
             let mut bytes = value.into_bytes();
             crate::clients::mooglemail::wipe_bytes(&mut bytes);
-            return Err(MoogleMailError::new(
+            return Err(MoogleMailError::terminal(
                 MoogleMailOperation::Inbox,
                 MoogleMailWorld::Main,
                 MoogleMailErrorCategory::CredentialUnavailable,
-                false,
             ));
         }
         // 未裁剪时直接移交原缓冲；需要裁剪时也清理含完整 Cookie 的旧分配。

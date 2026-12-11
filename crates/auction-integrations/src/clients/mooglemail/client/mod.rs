@@ -97,11 +97,10 @@ impl MoogleMailClient {
             "mooglemail_read",
             "build_http_client",
             || {
-                MoogleMailError::new(
+                MoogleMailError::terminal(
                     MoogleMailOperation::Inbox,
                     MoogleMailWorld::Main,
                     MoogleMailErrorCategory::Configuration,
-                    false,
                 )
             },
         ))?;
@@ -114,11 +113,10 @@ impl MoogleMailClient {
             "mooglemail_read",
             "validate_production_configuration",
             || {
-                MoogleMailError::new(
+                MoogleMailError::terminal(
                     MoogleMailOperation::Inbox,
                     MoogleMailWorld::Main,
                     MoogleMailErrorCategory::Configuration,
-                    false,
                 )
             },
         ))?;
@@ -139,11 +137,10 @@ impl MoogleMailClient {
             || config.minimum_request_interval.is_zero()
             || config.request_timeout.is_zero()
         {
-            return Err(MoogleMailError::new(
+            return Err(MoogleMailError::terminal(
                 MoogleMailOperation::Inbox,
                 MoogleMailWorld::Main,
                 MoogleMailErrorCategory::Configuration,
-                false,
             ));
         }
         let builder = MoogleMailUrlBuilder::new(config.endpoint)?;

@@ -42,15 +42,12 @@ impl MoogleMailGateway {
             self.credentials.begin_read(world, MoogleMailOperation::Sent),
         )
         .await
-        .map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "acquire_sent_recovery_session_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            fetch_budget_exhausted(world, MoogleMailOperation::Sent)
-        })??;
+        .map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "acquire_sent_recovery_session_timeout",
+            world.as_str(),
+            || fetch_budget_exhausted(world, MoogleMailOperation::Sent),
+        ))??;
         let result: Result<MoogleMailSentRecoveryScan, MoogleMailError> =
             tokio::time::timeout_at(deadline, async {
                 let round = self.client.read_round(session.cookie(), world, false)?;
@@ -87,18 +84,12 @@ impl MoogleMailGateway {
                 })
             })
             .await
-            .map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_read",
-                    "scan_sent_recovery_timeout",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
-                );
-                fetch_budget_exhausted(world, MoogleMailOperation::Sent)
-            })?;
+            .map_err(safe_diagnostics::warn_map_world(
+                "mooglemail_read",
+                "scan_sent_recovery_timeout",
+                world.as_str(),
+                || fetch_budget_exhausted(world, MoogleMailOperation::Sent),
+            ))?;
         settle_recovery_session(&session, deadline, world, MoogleMailOperation::Sent, result).await
     }
 
@@ -134,15 +125,12 @@ impl MoogleMailGateway {
             self.credentials.begin_read(world, MoogleMailOperation::ReadMail),
         )
         .await
-        .map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "acquire_read_mail_recovery_session_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            fetch_budget_exhausted(world, MoogleMailOperation::ReadMail)
-        })??;
+        .map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "acquire_read_mail_recovery_session_timeout",
+            world.as_str(),
+            || fetch_budget_exhausted(world, MoogleMailOperation::ReadMail),
+        ))??;
         let result: Result<MoogleMailInboundRecoveryScan, MoogleMailError> =
             tokio::time::timeout_at(deadline, async {
                 let round = self.client.read_round(session.cookie(), world, false)?;
@@ -157,18 +145,12 @@ impl MoogleMailGateway {
                 Ok(MoogleMailInboundRecoveryScan { entries, covers_cutoff, observed_at })
             })
             .await
-            .map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_read",
-                    "scan_read_mail_recovery_timeout",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
-                );
-                fetch_budget_exhausted(world, MoogleMailOperation::ReadMail)
-            })?;
+            .map_err(safe_diagnostics::warn_map_world(
+                "mooglemail_read",
+                "scan_read_mail_recovery_timeout",
+                world.as_str(),
+                || fetch_budget_exhausted(world, MoogleMailOperation::ReadMail),
+            ))?;
         settle_recovery_session(&session, deadline, world, MoogleMailOperation::ReadMail, result)
             .await
     }

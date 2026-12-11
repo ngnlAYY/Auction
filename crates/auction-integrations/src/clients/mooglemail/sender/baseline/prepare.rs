@@ -2,7 +2,6 @@
 
 use std::{collections::HashSet, sync::Arc};
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_application::mail::{
     MailScanEvent, MailScanMode, MailScanOutcome, MailScanReason, MailScanStream,
 };
@@ -283,11 +282,11 @@ impl MoogleMailSender {
         )
         .await
         .map_err(|error| {
-            safe_diagnostics::warn(
+            safe_diagnostics::warn_world(
                 "mooglemail_baseline",
                 "read_boundary",
-                safe_diagnostics::project(&error),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
+                &error,
+                world.as_str(),
             );
             error_reason(&error)
         })?;

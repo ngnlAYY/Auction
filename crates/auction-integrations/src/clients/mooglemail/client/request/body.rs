@@ -23,11 +23,10 @@ impl MoogleMailClient {
             if write_started {
                 self.write_unknown(operation, world)
             } else {
-                MoogleMailError::new(
+                MoogleMailError::transient(
                     operation,
                     world,
                     MoogleMailErrorCategory::RemoteTemporary,
-                    true,
                 )
             }
         };
@@ -67,11 +66,10 @@ impl MoogleMailClient {
                     return Err(if write_started {
                         self.write_unknown(operation, world)
                     } else {
-                        MoogleMailError::new(
+                        MoogleMailError::terminal(
                             operation,
                             world,
                             MoogleMailErrorCategory::ResponseTooLarge,
-                            false,
                         )
                     });
                 }

@@ -4,26 +4,16 @@ use std::assert_matches;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use auction_application::admin::{AdminCredentialRuntimeOwnership, AdminCredentialRuntimeWriter};
-use auction_application::core::ApplicationFuture;
+use auction_application::admin::AdminCredentialRuntimeOwnership;
 use auction_application::settlement::InternalEvidenceError;
-use auction_time::Timestamp;
 use uuid::Uuid;
 
 use super::{MoogleMailCredentialSet, MoogleMailRuntimeCredential};
+use crate::clients::mooglemail::test_support::NoInvalidation;
 use crate::clients::mooglemail::{MoogleMailCookie, MoogleMailOperation, MoogleMailWorld};
 use crate::clients::owner_probe::fixture::GatedOwnership;
 
 const COOKIE: &str = "ipb_member_id=fixture; ipb_pass_hash=fixture";
-
-/// 回写失效只在远端确认登录失效时发生；本文件的用例不应触发。
-struct NoInvalidation;
-
-impl AdminCredentialRuntimeWriter for NoInvalidation {
-    fn mark_invalid(&self, _credential_id: Uuid, _now: Timestamp) -> ApplicationFuture<'_, ()> {
-        Box::pin(async { Ok(()) })
-    }
-}
 
 fn cookie() -> MoogleMailCookie {
     MoogleMailCookie::new(COOKIE).expect("fixture cookie")

@@ -358,12 +358,9 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 
-    use auction_application::admin::{
-        AdminCredentialRuntimeOwnership, AdminCredentialRuntimeWriter,
-    };
+    use auction_application::admin::AdminCredentialRuntimeWriter;
     use auction_application::core::ApplicationFuture;
     use auction_application::mail::QuarantineMailLocator;
-    use auction_application::settlement::MailRuntimeBinding;
     use auction_domain::SettlementWorld;
     use auction_test_support::mooglemail::{Fault, MailDouble};
     use auction_time::Timestamp;
@@ -371,9 +368,10 @@ mod tests {
 
     use super::super::consignment::{ConsignmentReadOutcome, ConsignmentReadPending};
     use super::super::{MoogleMailGateway, MoogleMailGatewayConfig};
+    use crate::clients::mooglemail::test_support::{ValidOwner, loopback_client};
     use crate::clients::mooglemail::{
-        MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailCredentialSet,
-        MoogleMailOperation, MoogleMailRuntimeCredential, MoogleMailWorld,
+        MoogleMailCookie, MoogleMailCredentialSet, MoogleMailOperation,
+        MoogleMailRuntimeCredential, MoogleMailWorld,
     };
 
     struct CountingInvalidation(AtomicUsize);
@@ -385,36 +383,12 @@ mod tests {
         }
     }
 
-    struct ValidOwner;
-
-    impl AdminCredentialRuntimeOwnership for ValidOwner {
-        fn check(&self) -> ApplicationFuture<'_, ()> {
-            Box::pin(async { Ok(()) })
-        }
-
-        fn is_valid(&self) -> bool {
-            true
-        }
-
-        fn mail_runtime_binding(&self) -> Option<MailRuntimeBinding> {
-            Some(MailRuntimeBinding { generation: 1 })
-        }
-
-        fn revoke_internal_use(&self) {}
-    }
-
     fn gateway(
         server: &MailDouble,
         request_timeout: Duration,
         invalidation: Arc<CountingInvalidation>,
     ) -> (MoogleMailGateway, MoogleMailCredentialSet) {
-        let client = MoogleMailClient::with_config(MoogleMailClientConfig {
-            endpoint: server.endpoint(),
-            maximum_response_bytes: 8 * 1024 * 1024,
-            minimum_request_interval: Duration::from_millis(1),
-            request_timeout,
-        })
-        .expect("loopback client");
+        let client = loopback_client(server.endpoint(), request_timeout);
         let credentials = MoogleMailCredentialSet::from_runtime_credentials(
             vec![MoogleMailRuntimeCredential {
                 credential_id: Uuid::from_u128(0xd001),

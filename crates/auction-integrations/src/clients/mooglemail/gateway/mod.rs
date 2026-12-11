@@ -38,5 +38,5 @@ fn operation_error(
     world: MoogleMailWorld,
     category: MoogleMailErrorCategory,
 ) -> MoogleMailError {
-    MoogleMailError::new(operation, world, category, false)
+    MoogleMailError::terminal(operation, world, category)
 }

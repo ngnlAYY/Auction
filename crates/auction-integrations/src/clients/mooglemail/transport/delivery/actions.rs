@@ -68,11 +68,10 @@ impl MoogleMailDeliveryTransport {
                 if claim.origin_kind == "settlement_return_action" =>
             {
                 return Err(transport_error(
-                    MoogleMailError::new(
+                    MoogleMailError::terminal(
                         MoogleMailOperation::Take,
                         world,
                         MoogleMailErrorCategory::CredentialUnavailable,
-                        false,
                     ),
                     false,
                 ));
@@ -88,11 +87,10 @@ impl MoogleMailDeliveryTransport {
                 );
 
                 return Err(transport_error(
-                    MoogleMailError::new(
+                    MoogleMailError::terminal(
                         MoogleMailOperation::Take,
                         world,
                         MoogleMailErrorCategory::CredentialUnavailable,
-                        false,
                     ),
                     false,
                 ));
@@ -126,11 +124,10 @@ impl MoogleMailDeliveryTransport {
                     .map_err(|error| transport_error(error, false))?;
                 // 单 Cookie 撤销后即无可用凭据，保持原动作前置失败分类，不尝试换号。
                 return Err(transport_error(
-                    MoogleMailError::new(
+                    MoogleMailError::terminal(
                         operation,
                         world,
                         MoogleMailErrorCategory::CredentialUnavailable,
-                        false,
                     ),
                     false,
                 ));

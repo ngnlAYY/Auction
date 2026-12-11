@@ -172,11 +172,10 @@ impl MoogleMailSender {
             safe_diagnostics::category(SafeErrorKind::SENT_SCAN_PAGE_LIMIT),
             DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
         );
-        MoogleMailError::new(
+        MoogleMailError::transient(
             MoogleMailOperation::Sent,
             world,
             MoogleMailErrorCategory::SentScanPageLimit,
-            true,
         )
     }
 }
@@ -189,20 +188,18 @@ pub(super) fn check_deadline(
 }
 
 pub(super) fn scan_timeout(world: MoogleMailWorld) -> MoogleMailError {
-    MoogleMailError::new(
+    MoogleMailError::transient(
         MoogleMailOperation::Sent,
         world,
         MoogleMailErrorCategory::SentScanTimeout,
-        true,
     )
 }
 
 fn verification_unavailable(world: MoogleMailWorld) -> MoogleMailError {
-    MoogleMailError::new(
+    MoogleMailError::terminal(
         MoogleMailOperation::Sent,
         world,
         MoogleMailErrorCategory::RemoteTemporary,
-        false,
     )
 }
 

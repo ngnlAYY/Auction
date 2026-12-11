@@ -5,38 +5,20 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use auction_application::core::{ApplicationError, ApplicationFuture};
-use auction_application::mail::{MailLoginKey, MailLoginKeyReader};
 use auction_test_support::mooglemail::{Fault, MailDouble};
-use uuid::Uuid;
 
 use super::{PlainNoticeMail, PlainNoticeOutcome, plain_notice_outcome};
+use crate::clients::mooglemail::test_support::{NoLoginKeys, loopback_client};
 use crate::clients::mooglemail::{
-    MoogleMailClient, MoogleMailClientConfig, MoogleMailCredentialSet, MoogleMailDeliveryTransport,
-    MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation, MoogleMailSendOutcome,
-    MoogleMailSendReceipt, MoogleMailWorld,
+    MoogleMailCredentialSet, MoogleMailDeliveryTransport, MoogleMailError, MoogleMailErrorCategory,
+    MoogleMailOperation, MoogleMailSendOutcome, MoogleMailSendReceipt, MoogleMailWorld,
 };
 
 const COOKIE: &str = "ipb_member_id=fixture; ipb_pass_hash=fixture";
 const FAKE_CODE: &str = "FAKE-CODE-0000";
 
-/// 纯文本通知不读登录 key；被调用即失败关闭。
-struct NoLoginKeys;
-
-impl MailLoginKeyReader for NoLoginKeys {
-    fn read(&self, _user_id: Uuid) -> ApplicationFuture<'_, MailLoginKey> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("login key")) })
-    }
-}
-
 fn transport(server: &MailDouble, request_timeout: Duration) -> MoogleMailDeliveryTransport {
-    let client = MoogleMailClient::with_config(MoogleMailClientConfig {
-        endpoint: server.endpoint(),
-        maximum_response_bytes: 8 * 1024 * 1024,
-        minimum_request_interval: Duration::from_millis(1),
-        request_timeout,
-    })
-    .expect("loopback client");
+    let client = loopback_client(server.endpoint(), request_timeout);
     // 已采集的末页按真实末页结构回放，写前完整 Sent 基线可在已采集页内取得。
     server.set_captured_pages_complete(true);
     MoogleMailDeliveryTransport::new(

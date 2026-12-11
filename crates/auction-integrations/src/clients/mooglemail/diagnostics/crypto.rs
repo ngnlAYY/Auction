@@ -8,7 +8,7 @@ use ring::{
 
 use super::payload::SensitiveBytes;
 use crate::DataKey;
-use crate::safe_diagnostics;
+use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
 
 pub const MAGIC: &[u8] = b"auction/mooglemail-diagnostic/v2\0";
 const NONCE: usize = 12;
@@ -20,17 +20,13 @@ pub fn seal(
     plaintext: &[u8],
 ) -> Result<Vec<u8>, MailDiagnosticError> {
     let mut nonce = [0u8; NONCE];
-    SystemRandom::new().fill(&mut nonce).map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
-        "generate_nonce",
-        || MailDiagnosticError::Encryption,
-    ))?;
+    SystemRandom::new()
+        .fill(&mut nonce)
+        .map_err(diagnostic_failure("generate_nonce", MailDiagnosticError::Encryption))?;
     let derived = derive(key, source, b"encrypt");
     let aead =
         aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_256_GCM, &derived.0).map_err(
-            safe_diagnostics::error_map("mooglemail_diagnostics", "prepare_encryption_key", || {
-                MailDiagnosticError::Encryption
-            }),
+            diagnostic_failure("prepare_encryption_key", MailDiagnosticError::Encryption),
         )?);
     let sealed_len = plaintext.len() + aead::AES_256_GCM.tag_len();
     // 在最终信封的正文区原地加密，避免另建并复制整份密文；出错仍清理明文缓冲。
@@ -43,11 +39,7 @@ pub fn seal(
             aead::Aad::from(aad),
             &mut output.0[NONCE..],
         )
-        .map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "encrypt_payload",
-            || MailDiagnosticError::Encryption,
-        ))?;
+        .map_err(diagnostic_failure("encrypt_payload", MailDiagnosticError::Encryption))?;
     output.0.extend_from_slice(tag.as_ref());
     Ok(std::mem::take(&mut output.0))
 }
@@ -66,9 +58,7 @@ pub fn open(
     let derived = derive(key, source, b"encrypt");
     let aead =
         aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_256_GCM, &derived.0).map_err(
-            safe_diagnostics::error_map("mooglemail_diagnostics", "prepare_decryption_key", || {
-                MailDiagnosticError::Authentication
-            }),
+            diagnostic_failure("prepare_decryption_key", MailDiagnosticError::Authentication),
         )?);
     let mut plain = SensitiveBytes(ciphertext[NONCE..].to_vec());
     let opened = aead
@@ -77,11 +67,7 @@ pub fn open(
             aead::Aad::from(aad),
             &mut plain.0,
         )
-        .map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "decrypt_payload",
-            || MailDiagnosticError::Authentication,
-        ))?;
+        .map_err(diagnostic_failure("decrypt_payload", MailDiagnosticError::Authentication))?;
     let length = opened.len();
     zeroize_bytes(&mut plain.0[length..]);
     plain.0.truncate(length);

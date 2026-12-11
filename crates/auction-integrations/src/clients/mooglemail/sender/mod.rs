@@ -161,11 +161,10 @@ impl MoogleMailSender {
         budget: Duration,
     ) -> Result<Self, MoogleMailError> {
         if maximum_pages == 0 || maximum_pages > 100 || budget.is_zero() {
-            return Err(MoogleMailError::new(
+            return Err(MoogleMailError::terminal(
                 MoogleMailOperation::Send,
                 MoogleMailWorld::Main,
                 MoogleMailErrorCategory::Configuration,
-                false,
             ));
         }
         self.verification_pages = maximum_pages;

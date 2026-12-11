@@ -14,7 +14,7 @@ use super::{
     MoogleMailDiagnosticArchiveConfig,
     payload::{self, PublicHeader},
 };
-use crate::safe_diagnostics;
+use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
 
 #[cfg(unix)]
 mod unix;
@@ -245,11 +245,8 @@ pub(super) fn persist(
 ) -> Result<(), MailDiagnosticError> {
     validate_config(config)?;
     payload::validate_header(header, header.evidence_id)?;
-    let mut encoded = serde_json::to_string(header).map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
-        "encode_record_header",
-        || MailDiagnosticError::Serialization,
-    ))?;
+    let mut encoded = serde_json::to_string(header)
+        .map_err(diagnostic_failure("encode_record_header", MailDiagnosticError::Serialization))?;
     if encoded.len() > MAX_HEADER_BYTES || ciphertext.len() > MAX_CIPHERTEXT_BYTES {
         return Err(MailDiagnosticError::PayloadTooLarge);
     }
@@ -276,16 +273,12 @@ pub(super) fn read(
         .position(|byte| *byte == b'\n')
         .filter(|split| *split <= MAX_HEADER_BYTES)
         .ok_or(MailDiagnosticError::Authentication)?;
-    let header: PublicHeader = serde_json::from_slice(&encoded[..split]).map_err(
-        safe_diagnostics::error_map("mooglemail_diagnostics", "decode_record_header", || {
-            MailDiagnosticError::Authentication
-        }),
-    )?;
+    let header: PublicHeader = serde_json::from_slice(&encoded[..split])
+        .map_err(diagnostic_failure("decode_record_header", MailDiagnosticError::Authentication))?;
     payload::validate_header(&header, id)?;
-    let ciphertext = BASE64.decode(&encoded[split + 1..]).map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
+    let ciphertext = BASE64.decode(&encoded[split + 1..]).map_err(diagnostic_failure(
         "decode_record_ciphertext",
-        || MailDiagnosticError::Authentication,
+        MailDiagnosticError::Authentication,
     ))?;
     if ciphertext.len() > MAX_CIPHERTEXT_BYTES {
         return Err(MailDiagnosticError::PayloadTooLarge);

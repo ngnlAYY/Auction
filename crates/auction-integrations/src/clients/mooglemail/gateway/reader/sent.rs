@@ -5,7 +5,6 @@
 
 use std::collections::HashSet;
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_application::mail::mail_recipient_is_list_projection;
 use auction_time::Timestamp;
 
@@ -70,15 +69,12 @@ impl MoogleMailGateway {
             }
         })
         .await
-        .map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "read_sent_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            fetch_budget_exhausted(world, MoogleMailOperation::Sent)
-        })?;
+        .map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "read_sent_timeout",
+            world.as_str(),
+            || fetch_budget_exhausted(world, MoogleMailOperation::Sent),
+        ))?;
         // timeout_at 不抢占同步解析，也可能直接接受已就绪的缓存结果。
         if tokio::time::Instant::now() >= deadline {
             return Err(fetch_budget_exhausted(world, MoogleMailOperation::Sent));
@@ -108,18 +104,12 @@ impl MoogleMailGateway {
             self.credentials.begin_read(request.world, MoogleMailOperation::Sent),
         )
         .await
-        .map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "acquire_sent_session_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext {
-                    world: diagnostic_world(request.world.as_str()),
-                    ..Default::default()
-                },
-            );
-            fetch_budget_exhausted(request.world, MoogleMailOperation::Sent)
-        })??;
+        .map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "acquire_sent_session_timeout",
+            request.world.as_str(),
+            || fetch_budget_exhausted(request.world, MoogleMailOperation::Sent),
+        ))??;
         tokio::time::timeout_at(deadline, async {
             match self.lookup_sent_with_cookie(&request, session.cookie(), deadline).await {
                 Ok(report) => {
@@ -141,18 +131,12 @@ impl MoogleMailGateway {
             }
         })
         .await
-        .map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "lookup_sent_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext {
-                    world: diagnostic_world(request.world.as_str()),
-                    ..Default::default()
-                },
-            );
-            fetch_budget_exhausted(request.world, MoogleMailOperation::Sent)
-        })?
+        .map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "lookup_sent_timeout",
+            request.world.as_str(),
+            || fetch_budget_exhausted(request.world, MoogleMailOperation::Sent),
+        ))?
     }
 
     async fn lookup_sent_with_cookie(
@@ -167,18 +151,12 @@ impl MoogleMailGateway {
             self.client.observe_sent_list(cookie, &round, request.maximum_pages),
         )
         .await
-        .map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "read_sent_list_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext {
-                    world: diagnostic_world(request.world.as_str()),
-                    ..Default::default()
-                },
-            );
-            fetch_budget_exhausted(request.world, MoogleMailOperation::Sent)
-        })??;
+        .map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "read_sent_list_timeout",
+            request.world.as_str(),
+            || fetch_budget_exhausted(request.world, MoogleMailOperation::Sent),
+        ))??;
         let mut candidates = Vec::new();
         for summary in list.summaries.iter().filter(|summary| {
             mail_recipient_is_list_projection(&summary.recipient, &request.recipient)
@@ -191,18 +169,12 @@ impl MoogleMailGateway {
                 self.client.get_in_round(&detail_target, cookie, &round),
             )
             .await
-            .map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_read",
-                    "read_sent_detail_timeout",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(request.world.as_str()),
-                        ..Default::default()
-                    },
-                );
-                fetch_budget_exhausted(request.world, MoogleMailOperation::Sent)
-            })??;
+            .map_err(safe_diagnostics::warn_map_world(
+                "mooglemail_read",
+                "read_sent_detail_timeout",
+                request.world.as_str(),
+                || fetch_budget_exhausted(request.world, MoogleMailOperation::Sent),
+            ))??;
             let snapshot = self
                 .client
                 .diagnose_parse(
@@ -377,14 +349,11 @@ impl MoogleMailGateway {
             Ok(snapshot)
         })
         .await
-        .map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "build_sent_snapshot_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            fetch_budget_exhausted(world, MoogleMailOperation::Sent)
-        })?
+        .map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "build_sent_snapshot_timeout",
+            world.as_str(),
+            || fetch_budget_exhausted(world, MoogleMailOperation::Sent),
+        ))?
     }
 }

@@ -1,6 +1,6 @@
 //! 发送编排：空草稿证明、装备与资产分步暂存、send POST 以及写后 Sent/compose 证明。
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
+use auction_application::core::diagnostics::DiagnosticContext;
 
 use super::evidence::{preserve_write_unknown, staged_proof_error, write_error, write_unknown};
 use super::{
@@ -145,14 +145,11 @@ impl MoogleMailSender {
         let mut state = match self.client.diagnose_parse(&compose, &initial, initial_parse).await {
             Ok(state) => state,
             Err(diagnostic_cause) => {
-                safe_diagnostics::warn(
+                safe_diagnostics::warn_world(
                     "mooglemail_send",
                     "parse_compose_state",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(request.world.as_str()),
-                        ..Default::default()
-                    },
+                    &diagnostic_cause,
+                    request.world.as_str(),
                 );
                 return Ok(MoogleMailSendOutcome::PreflightUnproven { dirty });
             }
@@ -214,18 +211,12 @@ impl MoogleMailSender {
         for (index, equipment_id) in request.equipment_ids.iter().enumerate() {
             let form =
                 MoogleMailForm::attach_equipment(state.token(), &request.message, equipment_id)
-                    .map_err(|diagnostic_cause| {
-                        safe_diagnostics::warn(
-                            "mooglemail_send",
-                            "build_equipment_form",
-                            safe_diagnostics::project(&diagnostic_cause),
-                            DiagnosticContext {
-                                world: diagnostic_world(request.world.as_str()),
-                                ..Default::default()
-                            },
-                        );
-                        write_unknown(request.world, MoogleMailOperation::AttachAdd)
-                    })?;
+                    .map_err(safe_diagnostics::warn_map_world(
+                        "mooglemail_send",
+                        "build_equipment_form",
+                        request.world.as_str(),
+                        || write_unknown(request.world, MoogleMailOperation::AttachAdd),
+                    ))?;
             let response = self.client.post(&compose, cookie, form).await?;
             *write_started = true;
             state = self
@@ -248,18 +239,12 @@ impl MoogleMailSender {
 
         if request.cod > 0 {
             let form = MoogleMailForm::attach_cod(state.token(), &request.message, request.cod)
-                .map_err(|diagnostic_cause| {
-                    safe_diagnostics::warn(
-                        "mooglemail_send",
-                        "build_cod_form",
-                        safe_diagnostics::project(&diagnostic_cause),
-                        DiagnosticContext {
-                            world: diagnostic_world(request.world.as_str()),
-                            ..Default::default()
-                        },
-                    );
-                    write_unknown(request.world, MoogleMailOperation::AttachCod)
-                })?;
+                .map_err(safe_diagnostics::warn_map_world(
+                    "mooglemail_send",
+                    "build_cod_form",
+                    request.world.as_str(),
+                    || write_unknown(request.world, MoogleMailOperation::AttachCod),
+                ))?;
             let response = self.client.post(&compose, cookie, form).await?;
             *write_started = true;
             state = self
@@ -284,14 +269,11 @@ impl MoogleMailSender {
             request.credits > 0 || request.cod > 0 || !request.equipment_ids.is_empty();
         let form =
             MoogleMailForm::send(state.token(), &request.message).map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
+                safe_diagnostics::warn_world(
                     "mooglemail_send",
                     "build_send_form",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(request.world.as_str()),
-                        ..Default::default()
-                    },
+                    &diagnostic_cause,
+                    request.world.as_str(),
                 );
 
                 if assets_staged {

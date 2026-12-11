@@ -3,8 +3,6 @@
 use std::sync::{Arc, atomic::Ordering};
 use std::{collections::HashSet, mem::size_of};
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
-
 use super::super::scope::{lock_incoming_segment, read_unavailable};
 use super::segments::SegmentPlan;
 use super::{
@@ -37,18 +35,13 @@ impl MoogleMailClient {
         let membership = round.scope.membership_revision.load(Ordering::Acquire);
         let key = (read_mail, maximum_pages, membership);
         let cell = {
-            let mut cells = round.epoch.lists.incoming.lock().map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
+            let mut cells =
+                round.epoch.lists.incoming.lock().map_err(safe_diagnostics::warn_map_world(
                     "mooglemail_read",
                     "lock_inbox_cache",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
-                );
-                read_unavailable(world)
-            })?;
+                    world.as_str(),
+                    || read_unavailable(world),
+                ))?;
             cells.retain(|(_, _, revision), _| *revision == membership);
             if cells.len() >= 8 && !cells.contains_key(&key) {
                 return Err(read_unavailable(world));
@@ -147,11 +140,10 @@ impl MoogleMailClient {
             if read_mail { MoogleMailOperation::ReadMail } else { MoogleMailOperation::Inbox };
         validate_pages(maximum_pages, world, operation)?;
         if !anchor.validate() {
-            return Err(MoogleMailError::new(
+            return Err(MoogleMailError::terminal(
                 MoogleMailOperation::Inbox,
                 world,
                 MoogleMailErrorCategory::Configuration,
-                false,
             ));
         }
         let membership = round.scope.membership_revision.load(Ordering::Acquire);
@@ -290,9 +282,8 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
-    use crate::clients::mooglemail::{
-        MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailWorld,
-    };
+    use crate::clients::mooglemail::test_support::loopback_client;
+    use crate::clients::mooglemail::{MoogleMailCookie, MoogleMailWorld};
 
     fn read_page_html(rows: &[(&str, &str)], next_page: Option<usize>) -> String {
         let mut body = String::from(
@@ -361,13 +352,7 @@ mod tests {
             None,
         );
         let endpoint = serve_pages(page0.clone(), ok_page1).await;
-        let client = MoogleMailClient::with_config(MoogleMailClientConfig {
-            endpoint,
-            maximum_response_bytes: 8 * 1024 * 1024,
-            minimum_request_interval: Duration::from_millis(1),
-            request_timeout: Duration::from_secs(5),
-        })
-        .expect("client");
+        let client = loopback_client(endpoint, Duration::from_secs(5));
         let round = client.read_round(&cookie, MoogleMailWorld::Main, true).expect("round");
         let prefix = client
             .observe_incoming_prefix(&cookie, &round, 4, true, &anchor)
@@ -384,13 +369,7 @@ mod tests {
         // 反例：第 0 页末尾同分钟命中锚点、第 1 页紧跟同分钟更大 MID 时必须继续翻页并捕获断层回退。
         let bad_page1 = read_page_html(&[("3123878", "2026-10-30 01:46")], None);
         let endpoint = serve_pages(page0, bad_page1).await;
-        let client = MoogleMailClient::with_config(MoogleMailClientConfig {
-            endpoint,
-            maximum_response_bytes: 8 * 1024 * 1024,
-            minimum_request_interval: Duration::from_millis(1),
-            request_timeout: Duration::from_secs(5),
-        })
-        .expect("client");
+        let client = loopback_client(endpoint, Duration::from_secs(5));
         let round = client.read_round(&cookie, MoogleMailWorld::Main, true).expect("round");
         let prefix = client
             .observe_incoming_prefix(&cookie, &round, 4, true, &anchor)

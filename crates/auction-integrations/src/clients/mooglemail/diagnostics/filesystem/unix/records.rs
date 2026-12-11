@@ -19,7 +19,7 @@ use super::{
     lock::LockedDirectory,
     path::{openat_file, same_file, unlinkat},
 };
-use crate::safe_diagnostics;
+use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
 
 /// 目录内受管文件数（证据 + 临时）的硬上限，超出视为容量异常。
 pub(super) const HARD_MAX_FILES: usize = 1024;
@@ -45,15 +45,10 @@ pub(super) fn remove_file(
         libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
         0,
     )
-    .map_err(safe_diagnostics::error_map("mooglemail_diagnostics", "inspect_file", || {
-        MailDiagnosticError::Io
-    }))?;
+    .map_err(diagnostic_failure("inspect_file", MailDiagnosticError::Io))?;
     validate_file(&file, directory.owner, false)?;
-    let metadata = file.metadata().map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
-        "inspect_file",
-        || MailDiagnosticError::Io,
-    ))?;
+    let metadata =
+        file.metadata().map_err(diagnostic_failure("inspect_file", MailDiagnosticError::Io))?;
     unlink_file_if_same(directory, name, &metadata, false)
 }
 
@@ -68,15 +63,9 @@ fn private_file_at(
         libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
         0,
     )
-    .map_err(safe_diagnostics::error_map("mooglemail_diagnostics", "open_file", || {
-        MailDiagnosticError::Io
-    }))?;
+    .map_err(diagnostic_failure("open_file", MailDiagnosticError::Io))?;
     validate_file(&file, directory.owner, allow_two_links)?;
-    file.metadata().map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
-        "inspect_open_file",
-        || MailDiagnosticError::Io,
-    ))
+    file.metadata().map_err(diagnostic_failure("inspect_open_file", MailDiagnosticError::Io))
 }
 
 fn unlink_file_if_same(
@@ -89,11 +78,8 @@ fn unlink_file_if_same(
     if !same_file(expected, &current) {
         return Err(MailDiagnosticError::Io);
     }
-    unlinkat(&directory.directory, name).map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
-        "remove_record",
-        || MailDiagnosticError::Io,
-    ))
+    unlinkat(&directory.directory, name)
+        .map_err(diagnostic_failure("remove_record", MailDiagnosticError::Io))
 }
 
 fn validate_file(
@@ -102,11 +88,9 @@ fn validate_file(
     allow_two_links: bool,
 ) -> Result<(), MailDiagnosticError> {
     use std::os::unix::fs::PermissionsExt;
-    let metadata = file.metadata().map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
-        "inspect_open_file",
-        || MailDiagnosticError::Io,
-    ))?;
+    let metadata = file
+        .metadata()
+        .map_err(diagnostic_failure("inspect_open_file", MailDiagnosticError::Io))?;
     if !metadata.is_file()
         || metadata.uid() != owner
         || metadata.permissions().mode() & 0o7777 != 0o600
@@ -128,36 +112,28 @@ fn validated_header_id(
         libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
         0,
     )
-    .map_err(safe_diagnostics::error_map("mooglemail_diagnostics", "open_record", || {
-        MailDiagnosticError::Io
-    }))?;
+    .map_err(diagnostic_failure("open_record", MailDiagnosticError::Io))?;
     validate_file(&file, directory.owner, true)?;
     if !same_file(
         expected,
-        &file.metadata().map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "inspect_record_header",
-            || MailDiagnosticError::Io,
-        ))?,
+        &file
+            .metadata()
+            .map_err(diagnostic_failure("inspect_record_header", MailDiagnosticError::Io))?,
     ) {
         return Err(MailDiagnosticError::Io);
     }
     let mut header = Vec::new();
-    file.by_ref().take((MAX_HEADER_BYTES + 1) as u64).read_to_end(&mut header).map_err(
-        safe_diagnostics::error_map("mooglemail_diagnostics", "read_record_header", || {
-            MailDiagnosticError::Io
-        }),
-    )?;
+    file.by_ref()
+        .take((MAX_HEADER_BYTES + 1) as u64)
+        .read_to_end(&mut header)
+        .map_err(diagnostic_failure("read_record_header", MailDiagnosticError::Io))?;
     let split = header
         .iter()
         .position(|byte| *byte == b'\n')
         .filter(|split| *split <= MAX_HEADER_BYTES)
         .ok_or(MailDiagnosticError::Io)?;
-    let parsed: PublicHeader = serde_json::from_slice(&header[..split]).map_err(
-        safe_diagnostics::error_map("mooglemail_diagnostics", "decode_record_header", || {
-            MailDiagnosticError::Io
-        }),
-    )?;
+    let parsed: PublicHeader = serde_json::from_slice(&header[..split])
+        .map_err(diagnostic_failure("decode_record_header", MailDiagnosticError::Io))?;
     payload::validate_header(&parsed, parsed.evidence_id)?;
     Ok(parsed.evidence_id)
 }
@@ -168,17 +144,11 @@ pub(super) fn collect_records(
 ) -> Result<Vec<RecordEntry>, MailDiagnosticError> {
     let mut temporary = Vec::new();
     let mut records: Vec<(String, fs::Metadata)> = Vec::new();
-    let entries = fs::read_dir(format!("/dev/fd/{}", directory.directory.as_raw_fd())).map_err(
-        safe_diagnostics::error_map("mooglemail_diagnostics", "list_records", || {
-            MailDiagnosticError::Io
-        }),
-    )?;
+    let entries = fs::read_dir(format!("/dev/fd/{}", directory.directory.as_raw_fd()))
+        .map_err(diagnostic_failure("list_records", MailDiagnosticError::Io))?;
     for entry in entries {
-        let entry = entry.map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "read_record_entry",
-            || MailDiagnosticError::Io,
-        ))?;
+        let entry =
+            entry.map_err(diagnostic_failure("read_record_entry", MailDiagnosticError::Io))?;
         let Ok(name) = entry.file_name().into_string() else {
             return Err(MailDiagnosticError::Io);
         };
@@ -227,11 +197,10 @@ pub(super) fn collect_records(
     }
     drop(finals);
     if had_temporary {
-        directory.directory.sync_all().map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "sync_temporary_cleanup",
-            || MailDiagnosticError::Io,
-        ))?;
+        directory
+            .directory
+            .sync_all()
+            .map_err(diagnostic_failure("sync_temporary_cleanup", MailDiagnosticError::Io))?;
     }
 
     let mut result = Vec::with_capacity(records.len());
@@ -242,11 +211,9 @@ pub(super) fn collect_records(
         }
         result.push(RecordEntry {
             path: directory.path.join(name),
-            modified: metadata.modified().map_err(safe_diagnostics::error_map(
-                "mooglemail_diagnostics",
-                "read_record_timestamp",
-                || MailDiagnosticError::Io,
-            ))?,
+            modified: metadata
+                .modified()
+                .map_err(diagnostic_failure("read_record_timestamp", MailDiagnosticError::Io))?,
             size: metadata.len(),
             write_unknown: false,
         });

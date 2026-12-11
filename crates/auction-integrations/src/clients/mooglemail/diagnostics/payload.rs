@@ -8,7 +8,7 @@ use auction_application::mail::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::safe_diagnostics;
+use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
 
 pub const MAX_PAYLOAD: usize = 8 * 1024 * 1024;
 pub const FORMAT_VERSION: u8 = 2;
@@ -180,15 +180,13 @@ pub fn parsed_message(message: &MailMessage) -> Result<SensitiveBytes, MailDiagn
         let key = attachment
             .key
             .with_bytes(|raw| std::str::from_utf8(raw).map(str::to_owned))
-            .map_err(safe_diagnostics::error_map(
-                "mooglemail_diagnostics",
+            .map_err(diagnostic_failure(
                 "open_attachment_key",
-                || MailDiagnosticError::InvalidMessage,
+                MailDiagnosticError::InvalidMessage,
             ))?
-            .map_err(safe_diagnostics::error_map(
-                "mooglemail_diagnostics",
+            .map_err(diagnostic_failure(
                 "decode_attachment_key",
-                || MailDiagnosticError::InvalidMessage,
+                MailDiagnosticError::InvalidMessage,
             ))?;
         value.attachments.push((attachment.external_equipment_id.clone(), key));
     }

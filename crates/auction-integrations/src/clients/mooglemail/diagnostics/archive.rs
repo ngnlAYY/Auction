@@ -15,8 +15,8 @@ use super::{
     crypto, filesystem,
     payload::{self, SensitiveBytes},
 };
+use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
 use crate::keyring::Keyring;
-use crate::safe_diagnostics;
 
 /// 本地加密证据的目录、清理预算和父密钥来源。
 #[derive(Debug, Clone)]
@@ -179,11 +179,7 @@ impl MailDiagnosticRecorder for MoogleMailDiagnosticArchive {
         Box::pin(async move {
             tokio::task::spawn_blocking(move || archive.retain_blocking(prepared, outcome))
                 .await
-                .map_err(safe_diagnostics::error_map(
-                    "mooglemail_diagnostics",
-                    "retain_join",
-                    || MailDiagnosticError::Io,
-                ))?
+                .map_err(diagnostic_failure("retain_join", MailDiagnosticError::Io))?
         })
     }
 
@@ -210,11 +206,7 @@ impl MailDiagnosticRecorder for MoogleMailDiagnosticArchive {
                 archive.retain_blocking(prepared, outcome)
             })
             .await
-            .map_err(safe_diagnostics::error_map(
-                "mooglemail_diagnostics",
-                "retain_response_join",
-                || MailDiagnosticError::Io,
-            ))?
+            .map_err(diagnostic_failure("retain_response_join", MailDiagnosticError::Io))?
         })
     }
 
@@ -266,11 +258,10 @@ pub fn export_mooglemail_diagnostic(
         payload_base64,
         payload_text,
     };
-    let bytes = SensitiveBytes(serde_json::to_vec_pretty(&export).map_err(
-        safe_diagnostics::error_map("mooglemail_diagnostics", "encode_export", || {
-            MailDiagnosticError::Serialization
-        }),
-    )?);
+    let bytes = SensitiveBytes(
+        serde_json::to_vec_pretty(&export)
+            .map_err(diagnostic_failure("encode_export", MailDiagnosticError::Serialization))?,
+    );
     filesystem::write_private_export(&output, &bytes.0)
 }
 
@@ -315,10 +306,9 @@ fn unpack_prepared_ciphertext(value: &[u8]) -> Result<(&str, &[u8]), MailDiagnos
 }
 
 fn authenticated_header(header: &payload::PublicHeader) -> Result<Vec<u8>, MailDiagnosticError> {
-    let encoded = serde_json::to_vec(header).map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
+    let encoded = serde_json::to_vec(header).map_err(diagnostic_failure(
         "encode_authenticated_header",
-        || MailDiagnosticError::Serialization,
+        MailDiagnosticError::Serialization,
     ))?;
     Ok(crypto::aad(&encoded))
 }

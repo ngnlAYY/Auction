@@ -4,7 +4,6 @@
 
 use std::fmt;
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_application::mail::{MoogleMailboxReturnTake, MoogleMailboxReturnTakeIdentity};
 use tokio::time::{Instant, timeout_at};
 
@@ -131,11 +130,11 @@ impl MoogleMailSender {
         })
         .await
         .map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
+            safe_diagnostics::warn_world(
                 "mooglemail_maintenance",
                 "read_inbox_assets_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
+                &diagnostic_cause,
+                world.as_str(),
             );
             self.observe_budget(
                 world,

@@ -139,29 +139,26 @@ impl MoogleMailCredentialSet {
                     })
             })
         {
-            return Err(MoogleMailError::new(
+            return Err(MoogleMailError::terminal(
                 MoogleMailOperation::Inbox,
                 MoogleMailWorld::Main,
                 MoogleMailErrorCategory::CredentialUnavailable,
-                false,
             ));
         }
         if candidates.iter().any(|candidate| candidate.persistent_id.is_some())
             && invalidator.is_none()
         {
-            return Err(MoogleMailError::new(
+            return Err(MoogleMailError::terminal(
                 MoogleMailOperation::Inbox,
                 MoogleMailWorld::Main,
                 MoogleMailErrorCategory::CredentialUnavailable,
-                false,
             ));
         }
         if ownership.is_some() && candidates.is_empty() {
-            return Err(MoogleMailError::new(
+            return Err(MoogleMailError::terminal(
                 MoogleMailOperation::Inbox,
                 MoogleMailWorld::Main,
                 MoogleMailErrorCategory::CredentialUnavailable,
-                false,
             ));
         }
         // 只有数据库来源同时具备持久 ID 与版本；检查点作用域不得使用进程内观测 UUID。

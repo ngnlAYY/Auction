@@ -18,7 +18,7 @@ use super::{
     records::{HARD_MAX_FILES, collect_records, remove_file, write_unknown_evidence},
 };
 use crate::clients::mooglemail::diagnostics::MoogleMailDiagnosticArchiveConfig;
-use crate::safe_diagnostics;
+use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
 
 pub(in super::super) fn persist(
     config: &MoogleMailDiagnosticArchiveConfig,
@@ -62,11 +62,10 @@ pub(in super::super) fn persist(
         remove_file(&directory, &record.path)?;
     }
     if evicted > 0 {
-        directory.directory.sync_all().map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "sync_evicted_records",
-            || MailDiagnosticError::Io,
-        ))?;
+        directory
+            .directory
+            .sync_all()
+            .map_err(diagnostic_failure("sync_evicted_records", MailDiagnosticError::Io))?;
     }
     let temporary_name = format!(".{}.tmp", Uuid::new_v4());
     publish_private(
@@ -95,18 +94,11 @@ pub(in super::super) fn read(
             return Err(MailDiagnosticError::NotFound);
         }
         Err(error) => {
-            return Err(safe_diagnostics::error_map(
-                "mooglemail_diagnostics",
-                "open_record",
-                || MailDiagnosticError::Io,
-            )(error));
+            return Err(diagnostic_failure("open_record", MailDiagnosticError::Io)(error));
         }
     };
-    let metadata = file.metadata().map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
-        "inspect_record",
-        || MailDiagnosticError::Io,
-    ))?;
+    let metadata =
+        file.metadata().map_err(diagnostic_failure("inspect_record", MailDiagnosticError::Io))?;
     if !metadata.is_file()
         || metadata.uid() != directory.owner
         || metadata.permissions().mode() & 0o7777 != 0o600
@@ -118,11 +110,9 @@ pub(in super::super) fn read(
         return Err(MailDiagnosticError::PayloadTooLarge);
     }
     let mut bytes = Vec::new();
-    file.take((MAX_FILE_BYTES + 1) as u64).read_to_end(&mut bytes).map_err(
-        safe_diagnostics::error_map("mooglemail_diagnostics", "read_record", || {
-            MailDiagnosticError::Io
-        }),
-    )?;
+    file.take((MAX_FILE_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(diagnostic_failure("read_record", MailDiagnosticError::Io))?;
     if bytes.len() > MAX_FILE_BYTES {
         return Err(MailDiagnosticError::PayloadTooLarge);
     }
@@ -144,16 +134,10 @@ fn publish_private(
         libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
         0o600,
     )
-    .map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
-        "create_private_file",
-        || MailDiagnosticError::Io,
-    ))?;
-    let metadata = file.metadata().map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
-        "inspect_private_file",
-        || MailDiagnosticError::Io,
-    ))?;
+    .map_err(diagnostic_failure("create_private_file", MailDiagnosticError::Io))?;
+    let metadata = file
+        .metadata()
+        .map_err(diagnostic_failure("inspect_private_file", MailDiagnosticError::Io))?;
     let mut published = false;
     let result = (|| {
         if owner.is_some_and(|owner| metadata.uid() != owner)
@@ -161,21 +145,11 @@ fn publish_private(
         {
             return Err(MailDiagnosticError::Io);
         }
-        file.write_all(bytes).map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "write_record",
-            || MailDiagnosticError::Io,
-        ))?;
-        file.sync_all().map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "sync_record",
-            || MailDiagnosticError::Io,
-        ))?;
-        linkat(directory, temporary, destination).map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "publish_record",
-            || MailDiagnosticError::Io,
-        ))?;
+        file.write_all(bytes)
+            .map_err(diagnostic_failure("write_record", MailDiagnosticError::Io))?;
+        file.sync_all().map_err(diagnostic_failure("sync_record", MailDiagnosticError::Io))?;
+        linkat(directory, temporary, destination)
+            .map_err(diagnostic_failure("publish_record", MailDiagnosticError::Io))?;
         published = true;
         let published_file = openat_file(
             directory,
@@ -183,16 +157,10 @@ fn publish_private(
             libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
             0,
         )
-        .map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "verify_record_link",
-            || MailDiagnosticError::Io,
-        ))?;
-        let published_metadata = published_file.metadata().map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "inspect_published_record",
-            || MailDiagnosticError::Io,
-        ))?;
+        .map_err(diagnostic_failure("verify_record_link", MailDiagnosticError::Io))?;
+        let published_metadata = published_file
+            .metadata()
+            .map_err(diagnostic_failure("inspect_published_record", MailDiagnosticError::Io))?;
         if !same_file(&metadata, &published_metadata)
             || published_metadata.nlink() != 2
             || published_metadata.uid() != metadata.uid()
@@ -201,21 +169,12 @@ fn publish_private(
             return Err(MailDiagnosticError::Io);
         }
         drop(published_file);
-        directory.sync_all().map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "sync_parent_after_link",
-            || MailDiagnosticError::Io,
-        ))?;
-        unlinkat(directory, temporary).map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "remove_temporary_record",
-            || MailDiagnosticError::Io,
-        ))?;
-        directory.sync_all().map_err(safe_diagnostics::error_map(
-            "mooglemail_diagnostics",
-            "sync_parent",
-            || MailDiagnosticError::Io,
-        ))
+        directory
+            .sync_all()
+            .map_err(diagnostic_failure("sync_parent_after_link", MailDiagnosticError::Io))?;
+        unlinkat(directory, temporary)
+            .map_err(diagnostic_failure("remove_temporary_record", MailDiagnosticError::Io))?;
+        directory.sync_all().map_err(diagnostic_failure("sync_parent", MailDiagnosticError::Io))
     })();
     if result.is_err() {
         for name in [Some(temporary), published.then_some(destination)].into_iter().flatten() {
@@ -239,11 +198,8 @@ pub(in super::super) fn write_private_export(
     let output = normalized_target(output)?;
     let parent = output.parent().ok_or(MailDiagnosticError::InvalidContext)?;
     let destination = output.file_name().ok_or(MailDiagnosticError::InvalidContext)?;
-    let chain = open_directory_chain(parent).map_err(safe_diagnostics::error_map(
-        "mooglemail_diagnostics",
-        "pin_export_directory_chain",
-        || MailDiagnosticError::Io,
-    ))?;
+    let chain = open_directory_chain(parent)
+        .map_err(diagnostic_failure("pin_export_directory_chain", MailDiagnosticError::Io))?;
     let directory = chain.last().ok_or(MailDiagnosticError::Io)?;
     let temporary = format!(".auction-mail-export-{}.tmp", Uuid::new_v4());
     publish_private(directory, &temporary, destination, bytes, None)

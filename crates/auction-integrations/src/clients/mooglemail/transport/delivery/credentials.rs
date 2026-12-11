@@ -69,11 +69,10 @@ impl MoogleMailDeliveryTransport {
     ) -> Result<MoogleMailSendOutcome, MoogleMailError> {
         // fence 后只消费一次基线；不换 Cookie、不重新扫描基线，也不释放后重获 guard。
         let baseline = prepared.baseline.take().ok_or_else(|| {
-            MoogleMailError::new(
+            MoogleMailError::terminal(
                 MoogleMailOperation::Send,
                 request.world,
                 MoogleMailErrorCategory::Configuration,
-                false,
             )
         })?;
         let result = self.sender.send_prepared(prepared.session.cookie(), request, baseline).await;
