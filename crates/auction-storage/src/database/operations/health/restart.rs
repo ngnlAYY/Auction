@@ -7,7 +7,8 @@ use auction_application::core::ApplicationFuture;
 use serde_json::Value;
 use sqlx::types::Json;
 
-use crate::database::{DatabaseStore, storage_error_from};
+use crate::database::DatabaseStore;
+use crate::database::SqlContext;
 
 impl WorkerColdConfigReader for DatabaseStore {
     fn live_worker_cold_configs(
@@ -18,7 +19,7 @@ impl WorkerColdConfigReader for DatabaseStore {
                 .pool()
                 .begin_read_snapshot()
                 .await
-                .map_err(|error| storage_error_from(error, "开启 Worker 冷配置读取事务失败"))?;
+                .sql_context("开启 Worker 冷配置读取事务失败")?;
             // starting 只证明有实例正在装配；stopping 已退出比较范围。持久序列围栏保证每实例只读最新观察。
             let rows: Vec<Option<Json<Value>>> = sqlx::query_scalar(
                 "SELECT CASE WHEN status IN ('ready', 'degraded') THEN details -> $1::text END
@@ -30,11 +31,8 @@ impl WorkerColdConfigReader for DatabaseStore {
             .bind(WORKER_COLD_CONFIG_HEARTBEAT_KEY)
             .fetch_all(&mut *transaction)
             .await
-            .map_err(|error| storage_error_from(error, "读取 Worker 冷配置摘要失败"))?;
-            transaction
-                .commit()
-                .await
-                .map_err(|error| storage_error_from(error, "结束 Worker 冷配置读取事务失败"))?;
+            .sql_context("读取 Worker 冷配置摘要失败")?;
+            transaction.commit().await.sql_context("结束 Worker 冷配置读取事务失败")?;
             Ok(rows
                 .into_iter()
                 .map(|digest| digest.and_then(|Json(value)| serde_json::from_value(value).ok()))

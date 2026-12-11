@@ -9,6 +9,8 @@ use sqlx::postgres::PgArguments;
 use sqlx::query::Query;
 use sqlx::{Postgres, Row, types::Json};
 
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
 
@@ -83,11 +85,8 @@ pub(super) async fn list_postgres(
     store: &crate::database::DatabaseStore,
     request: AdminAuditListRequest,
 ) -> Result<AdminAuditPage, ApplicationError> {
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 Admin 审计读取事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启 Admin 审计读取事务失败")?;
 
     let (rows, total, has_more) = if let Some(offset) = request.offset() {
         let total: i64 = filtered(sqlx::query(COUNT_SQL), &request)
@@ -107,7 +106,7 @@ pub(super) async fn list_postgres(
         .bind(offset)
         .fetch_all(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取 Admin 审计数字页失败"))?;
+        .sql_context("读取 Admin 审计数字页失败")?;
         (rows, Some(total), false)
     } else {
         let query_limit = request
@@ -140,40 +139,18 @@ pub(super) async fn list_postgres(
         .into_iter()
         .take(request.page_size as usize)
         .map(|row| {
-            let metadata: Json<Value> = row
-                .try_get("metadata")
-                .map_err(|error| storage_error_from(error, "读取 Admin 审计 metadata 失败"))?;
+            let metadata: Json<Value> = row.field("metadata", "读取 Admin 审计 metadata 失败")?;
             let record = AdminAuditRecord {
-                id: row
-                    .try_get("id")
-                    .map_err(|error| storage_error_from(error, "读取 Admin 审计标识失败"))?,
-                occurred_at: row
-                    .try_get::<Timestamp, _>("occurred_at")
-                    .map_err(|error| storage_error_from(error, "读取 Admin 审计时间失败"))?,
-                actor_type: row
-                    .try_get("actor_type")
-                    .map_err(|error| storage_error_from(error, "读取 Admin 审计 actor 类型失败"))?,
-                actor_id: row
-                    .try_get("actor_id")
-                    .map_err(|error| storage_error_from(error, "读取 Admin 审计 actor 标识失败"))?,
-                action: row
-                    .try_get("action")
-                    .map_err(|error| storage_error_from(error, "读取 Admin 审计动作失败"))?,
-                entity_type: row
-                    .try_get("entity_type")
-                    .map_err(|error| storage_error_from(error, "读取 Admin 审计实体类型失败"))?,
-                entity_id: row
-                    .try_get("entity_id")
-                    .map_err(|error| storage_error_from(error, "读取 Admin 审计实体标识失败"))?,
-                result: row
-                    .try_get("result")
-                    .map_err(|error| storage_error_from(error, "读取 Admin 审计结果失败"))?,
-                request_id: row
-                    .try_get("request_id")
-                    .map_err(|error| storage_error_from(error, "读取 Admin 审计请求标识失败"))?,
-                source: row
-                    .try_get("source")
-                    .map_err(|error| storage_error_from(error, "读取 Admin 审计来源失败"))?,
+                id: row.field("id", "读取 Admin 审计标识失败")?,
+                occurred_at: row.field::<Timestamp>("occurred_at", "读取 Admin 审计时间失败")?,
+                actor_type: row.field("actor_type", "读取 Admin 审计 actor 类型失败")?,
+                actor_id: row.field("actor_id", "读取 Admin 审计 actor 标识失败")?,
+                action: row.field("action", "读取 Admin 审计动作失败")?,
+                entity_type: row.field("entity_type", "读取 Admin 审计实体类型失败")?,
+                entity_id: row.field("entity_id", "读取 Admin 审计实体标识失败")?,
+                result: row.field("result", "读取 Admin 审计结果失败")?,
+                request_id: row.field("request_id", "读取 Admin 审计请求标识失败")?,
+                source: row.field("source", "读取 Admin 审计来源失败")?,
                 metadata: metadata.0,
             };
             if record.validate() {
@@ -184,10 +161,7 @@ pub(super) async fn list_postgres(
         })
         .collect::<Result<Vec<_>, _>>()?;
 
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 Admin 审计读取事务失败"))?;
+    transaction.commit().await.sql_context("提交 Admin 审计读取事务失败")?;
     let next_cursor = has_more
         .then(|| {
             entries

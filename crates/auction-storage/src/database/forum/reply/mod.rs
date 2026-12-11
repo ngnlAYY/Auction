@@ -11,8 +11,8 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use super::super::DatabaseStore;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 mod commands;
 mod fixed_posts;
@@ -345,7 +345,7 @@ impl ForumReplyStore for DatabaseStore {
             .bind(i32::try_from(page_limit).unwrap_or(i32::MAX))
             .execute(self.pool())
             .await
-            .map_err(|error| storage_error_from(error, "写入论坛远端分页页数失败"))?;
+            .sql_context("写入论坛远端分页页数失败")?;
             Ok(())
         })
     }

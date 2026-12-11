@@ -14,7 +14,6 @@ use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::forum::sync::validation::valid_decimal_id;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 pub(super) async fn claim_published_topics_postgres(
     store: &DatabaseStore,
@@ -219,7 +218,7 @@ pub(super) async fn earliest_live_lot_deadline_postgres(
     .bind(auction_id.as_uuid())
     .fetch_one(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取论坛回帖最早 lot 截止失败"))
+    .sql_context("读取论坛回帖最早 lot 截止失败")
 }
 
 pub(super) async fn reply_commands_open_postgres(
@@ -232,7 +231,7 @@ pub(super) async fn reply_commands_open_postgres(
     .bind(auction_id.as_uuid())
     .fetch_one(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取论坛回帖接收状态失败"))
+    .sql_context("读取论坛回帖接收状态失败")
 }
 
 pub(super) async fn command_outcomes_postgres(

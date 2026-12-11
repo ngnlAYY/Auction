@@ -17,6 +17,8 @@ use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::public::lot_code::public_lot_code_sql;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
@@ -52,11 +54,8 @@ pub(super) async fn list(
     store: &DatabaseStore,
     request: PublicFulfillmentRequest,
 ) -> Result<Option<PublicFulfillmentPage>, ApplicationError> {
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启公开履约进度读取事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启公开履约进度读取事务失败")?;
 
     // 读取时刻取快照事务的 now()：逾期判定与本页事实出自同一时刻。
     let auction = sqlx::query(
@@ -71,27 +70,16 @@ pub(super) async fn list(
     .bind(request.world_id.as_deref())
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取公开履约进度场次失败"))?;
+    .sql_context("读取公开履约进度场次失败")?;
     let Some(auction) = auction else {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交公开履约进度空结果事务失败"))?;
+        transaction.commit().await.sql_context("提交公开履约进度空结果事务失败")?;
         return Ok(None);
     };
-    let read_at: Timestamp = auction
-        .try_get("read_at")
-        .map_err(|error| storage_error_from(error, "读取公开履约进度读取时刻失败"))?;
+    let read_at: Timestamp = auction.field("read_at", "读取公开履约进度读取时刻失败")?;
     let auction = PublicFulfillmentAuction {
-        auction_id: auction
-            .try_get("id")
-            .map_err(|error| storage_error_from(error, "读取公开履约进度场次标识失败"))?,
-        world_id: auction
-            .try_get("world_id")
-            .map_err(|error| storage_error_from(error, "读取公开履约进度场次世界失败"))?,
-        sequence: auction
-            .try_get("sequence")
-            .map_err(|error| storage_error_from(error, "读取公开履约进度场次序号失败"))?,
+        auction_id: auction.field("id", "读取公开履约进度场次标识失败")?,
+        world_id: auction.field("world_id", "读取公开履约进度场次世界失败")?,
+        sequence: auction.field("sequence", "读取公开履约进度场次序号失败")?,
     };
 
     let total = sqlx::query_scalar::<_, i64>(concat!(
@@ -104,7 +92,7 @@ pub(super) async fn list(
     .bind(request.lot_code.as_deref())
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "统计公开履约进度 lot 失败"))?;
+    .sql_context("统计公开履约进度 lot 失败")?;
 
     let rows = sqlx::query(concat!(
         "SELECT
@@ -145,7 +133,7 @@ pub(super) async fn list(
     .bind(request.offset)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取公开履约进度 lot 失败"))?;
+    .sql_context("读取公开履约进度 lot 失败")?;
 
     let lot_ids = rows
         .iter()
@@ -172,11 +160,8 @@ pub(super) async fn list(
     .bind(&lot_ids)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取公开履约进度义务失败"))?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交公开履约进度读取事务失败"))?;
+    .sql_context("读取公开履约进度义务失败")?;
+    transaction.commit().await.sql_context("提交公开履约进度读取事务失败")?;
 
     let mut obligations = HashMap::<Uuid, Vec<PublicFulfillmentObligation>>::new();
     for row in &obligation_rows {
@@ -201,24 +186,14 @@ pub(super) async fn list(
 }
 
 fn map_obligation(row: &PgRow) -> Result<(Uuid, PublicFulfillmentObligation), ApplicationError> {
-    let lot_id = row
-        .try_get("lot_id")
-        .map_err(|error| storage_error_from(error, "读取公开履约义务 lot 标识失败"))?;
+    let lot_id = row.field("lot_id", "读取公开履约义务 lot 标识失败")?;
     Ok((
         lot_id,
         PublicFulfillmentObligation {
-            kind: row
-                .try_get("obligation_kind")
-                .map_err(|error| storage_error_from(error, "读取公开履约义务种类失败"))?,
-            business_state: row
-                .try_get("business_state")
-                .map_err(|error| storage_error_from(error, "读取公开履约义务业务状态失败"))?,
-            execution_state: row
-                .try_get("execution_state")
-                .map_err(|error| storage_error_from(error, "读取公开履约执行状态失败"))?,
-            delivery_status: row
-                .try_get("delivery_status")
-                .map_err(|error| storage_error_from(error, "读取公开履约投递状态失败"))?,
+            kind: row.field("obligation_kind", "读取公开履约义务种类失败")?,
+            business_state: row.field("business_state", "读取公开履约义务业务状态失败")?,
+            execution_state: row.field("execution_state", "读取公开履约执行状态失败")?,
+            delivery_status: row.field("delivery_status", "读取公开履约投递状态失败")?,
         },
     ))
 }
@@ -230,30 +205,14 @@ fn map_lot(
 ) -> Result<PublicFulfillmentLot, ApplicationError> {
     Ok(PublicFulfillmentLot {
         lot_id,
-        lot_number: row
-            .try_get("lot_number")
-            .map_err(|error| storage_error_from(error, "读取公开履约 lot 序号失败"))?,
-        equipment_name: row
-            .try_get("equipment_name")
-            .map_err(|error| storage_error_from(error, "读取公开履约装备名称失败"))?,
-        equipment_category: row
-            .try_get("equipment_category")
-            .map_err(|error| storage_error_from(error, "读取公开履约装备分类失败"))?,
-        seller_name: row
-            .try_get("seller_name")
-            .map_err(|error| storage_error_from(error, "读取公开履约卖家失败"))?,
-        lot_status: row
-            .try_get("lot_status")
-            .map_err(|error| storage_error_from(error, "读取公开履约 lot 状态失败"))?,
-        buyer_name: row
-            .try_get("buyer_name")
-            .map_err(|error| storage_error_from(error, "读取公开履约买家失败"))?,
-        final_price: row
-            .try_get("final_price")
-            .map_err(|error| storage_error_from(error, "读取公开履约成交价失败"))?,
-        equipment_lost: row
-            .try_get("equipment_lost")
-            .map_err(|error| storage_error_from(error, "读取公开履约装备损失标记失败"))?,
+        lot_number: row.field("lot_number", "读取公开履约 lot 序号失败")?,
+        equipment_name: row.field("equipment_name", "读取公开履约装备名称失败")?,
+        equipment_category: row.field("equipment_category", "读取公开履约装备分类失败")?,
+        seller_name: row.field("seller_name", "读取公开履约卖家失败")?,
+        lot_status: row.field("lot_status", "读取公开履约 lot 状态失败")?,
+        buyer_name: row.field("buyer_name", "读取公开履约买家失败")?,
+        final_price: row.field("final_price", "读取公开履约成交价失败")?,
+        equipment_lost: row.field("equipment_lost", "读取公开履约装备损失标记失败")?,
         recovery: map_recovery(row)?,
         obligations,
     })
@@ -261,21 +220,16 @@ fn map_lot(
 
 /// recovery 由 LEFT JOIN 取得：阶段为空即没有 recovery 行；有行时其余必填列都必须存在。
 fn map_recovery(row: &PgRow) -> Result<Option<PublicFulfillmentRecovery>, ApplicationError> {
-    let stage: Option<String> = row
-        .try_get("recovery_stage")
-        .map_err(|error| storage_error_from(error, "读取公开履约 recovery 阶段失败"))?;
+    let stage: Option<String> = row.field("recovery_stage", "读取公开履约 recovery 阶段失败")?;
     let Some(stage) = stage else {
         return Ok(None);
     };
-    let payment_deadline_at: Option<Timestamp> = row
-        .try_get("recovery_payment_deadline_at")
-        .map_err(|error| storage_error_from(error, "读取公开履约付款期限失败"))?;
-    let cod_return_count: Option<i32> = row
-        .try_get("recovery_cod_return_count")
-        .map_err(|error| storage_error_from(error, "读取公开履约 COD 退回次数失败"))?;
-    let cod_return_limit: Option<i32> = row
-        .try_get("recovery_cod_return_limit")
-        .map_err(|error| storage_error_from(error, "读取公开履约 COD 退回上限失败"))?;
+    let payment_deadline_at: Option<Timestamp> =
+        row.field("recovery_payment_deadline_at", "读取公开履约付款期限失败")?;
+    let cod_return_count: Option<i32> =
+        row.field("recovery_cod_return_count", "读取公开履约 COD 退回次数失败")?;
+    let cod_return_limit: Option<i32> =
+        row.field("recovery_cod_return_limit", "读取公开履约 COD 退回上限失败")?;
     let (Some(payment_deadline_at), Some(cod_return_count), Some(cod_return_limit)) =
         (payment_deadline_at, cod_return_count, cod_return_limit)
     else {
@@ -283,20 +237,12 @@ fn map_recovery(row: &PgRow) -> Result<Option<PublicFulfillmentRecovery>, Applic
     };
     Ok(Some(PublicFulfillmentRecovery {
         stage,
-        resolution: row
-            .try_get("recovery_resolution")
-            .map_err(|error| storage_error_from(error, "读取公开履约撤销结论失败"))?,
+        resolution: row.field("recovery_resolution", "读取公开履约撤销结论失败")?,
         payment_deadline_at,
         cod_return_count,
         cod_return_limit,
-        blocking_code: row
-            .try_get("recovery_blocking_code")
-            .map_err(|error| storage_error_from(error, "读取公开履约 recovery 阻断失败"))?,
-        manual_reconcile: row
-            .try_get("recovery_manual_reconcile")
-            .map_err(|error| storage_error_from(error, "读取公开履约人工对账标记失败"))?,
-        relisted: row
-            .try_get("recovery_relisted")
-            .map_err(|error| storage_error_from(error, "读取公开履约重挂标记失败"))?,
+        blocking_code: row.field("recovery_blocking_code", "读取公开履约 recovery 阻断失败")?,
+        manual_reconcile: row.field("recovery_manual_reconcile", "读取公开履约人工对账标记失败")?,
+        relisted: row.field("recovery_relisted", "读取公开履约重挂标记失败")?,
     }))
 }

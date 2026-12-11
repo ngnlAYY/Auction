@@ -7,14 +7,14 @@ use auction_application::auction::{
 use auction_application::core::ApplicationError;
 use auction_time::Timestamp;
 use serde_json::Value;
-use sqlx::Row;
 
 use super::mapping::{
     cursor_values, entry_cursor, equipment_level, history_name_patterns, storage_error,
     validate_entries,
 };
 use crate::database::DatabaseStore;
-use crate::database::storage_error_from;
+use crate::database::RowField;
+use crate::database::SqlContext;
 
 /// 成交价格历史的公开范围与筛选（$1 名称模式、$2 世界、$3/$4 成交时间、$5/$6 价格、$7 买家、
 /// $8 卖家）；游标页与编号页共用，保证两种分页的可见集合一致。
@@ -101,11 +101,8 @@ pub(super) async fn list_postgres(
     // 仅额外探测行采用饱和加法；i64::MAX 已覆盖可表示行数，不改变请求及响应数量。
     let query_limit = request.limit.saturating_add(1);
 
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启公开价格历史读取事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启公开价格历史读取事务失败")?;
     let rows = sqlx::query(cursor_query_sql())
         .bind(name_patterns)
         .bind(request.world_id.as_deref())
@@ -123,7 +120,7 @@ pub(super) async fn list_postgres(
         .bind(query_limit)
         .fetch_all(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 公开价格历史失败"))?;
+        .sql_context("读取 PostgreSQL 公开价格历史失败")?;
     let mut entries = rows.into_iter().map(map_postgres_entry).collect::<Result<Vec<_>, _>>()?;
     validate_entries(&entries)?;
     let entry_count =
@@ -143,58 +140,30 @@ pub(super) async fn list_postgres(
         has_more,
     };
     page.validate(&request).map_err(storage_error)?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交公开价格历史读取事务失败"))?;
+    transaction.commit().await.sql_context("提交公开价格历史读取事务失败")?;
     Ok(page)
 }
 
 fn map_postgres_entry(
     row: sqlx::postgres::PgRow,
 ) -> Result<PublicPriceHistoryEntry, ApplicationError> {
-    let level: sqlx::types::Json<Value> = row
-        .try_get("equipment_level")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史装备属性失败"))?;
+    let level: sqlx::types::Json<Value> =
+        row.field("equipment_level", "读取 PostgreSQL 历史装备属性失败")?;
     Ok(PublicPriceHistoryEntry {
-        lot_id: row
-            .try_get("lot_id")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史 lot 标识失败"))?,
-        auction_id: row
-            .try_get("auction_id")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史拍卖标识失败"))?,
-        world_id: row
-            .try_get("world_id")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史世界标识失败"))?,
-        auction_sequence: row
-            .try_get("auction_sequence")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史拍卖序号失败"))?,
+        lot_id: row.field("lot_id", "读取 PostgreSQL 历史 lot 标识失败")?,
+        auction_id: row.field("auction_id", "读取 PostgreSQL 历史拍卖标识失败")?,
+        world_id: row.field("world_id", "读取 PostgreSQL 历史世界标识失败")?,
+        auction_sequence: row.field("auction_sequence", "读取 PostgreSQL 历史拍卖序号失败")?,
         ordering_lot_number: i64::from(
-            row.try_get::<i32, _>("ordering_lot_number")
-                .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史内部顺序失败"))?,
+            row.field::<i32>("ordering_lot_number", "读取 PostgreSQL 历史内部顺序失败")?,
         ),
-        lot_number: i64::from(
-            row.try_get::<i32, _>("lot_number")
-                .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史 lot 序号失败"))?,
-        ),
-        equipment_name: row
-            .try_get("equipment_name")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史装备名称失败"))?,
-        equipment_category: row
-            .try_get("equipment_category")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史装备分类失败"))?,
+        lot_number: i64::from(row.field::<i32>("lot_number", "读取 PostgreSQL 历史 lot 序号失败")?),
+        equipment_name: row.field("equipment_name", "读取 PostgreSQL 历史装备名称失败")?,
+        equipment_category: row.field("equipment_category", "读取 PostgreSQL 历史装备分类失败")?,
         equipment_level: equipment_level(level.0),
-        buyer_name: row
-            .try_get("buyer_name")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史买家名称失败"))?,
-        seller_name: row
-            .try_get("seller_name")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史卖家名称失败"))?,
-        price: row
-            .try_get("price")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史成交价失败"))?,
-        closed_at: row
-            .try_get::<Timestamp, _>("closed_at")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史结束时间失败"))?,
+        buyer_name: row.field("buyer_name", "读取 PostgreSQL 历史买家名称失败")?,
+        seller_name: row.field("seller_name", "读取 PostgreSQL 历史卖家名称失败")?,
+        price: row.field("price", "读取 PostgreSQL 历史成交价失败")?,
+        closed_at: row.field::<Timestamp>("closed_at", "读取 PostgreSQL 历史结束时间失败")?,
     })
 }

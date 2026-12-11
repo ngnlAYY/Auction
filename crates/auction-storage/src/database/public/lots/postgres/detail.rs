@@ -4,29 +4,23 @@ use auction_application::auction::{PublicAuctionProjection, PublicLiveLotDetail,
 use auction_application::core::ApplicationError;
 use auction_application::forum::EquipmentColorRule;
 use auction_domain::EquipmentId;
-use sqlx::Row;
 use uuid::Uuid;
 
 use super::mapping::{map_postgres_live, map_postgres_preview_detail, map_postgres_projection};
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 pub(in crate::database::public::lots) async fn detail_postgres(
     store: &DatabaseStore,
     lot_id: Uuid,
     colors: &[EquipmentColorRule],
 ) -> Result<Option<PublicLotDetail>, ApplicationError> {
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启公开 lot 详情事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启公开 lot 详情事务失败")?;
     let Some(projection) = postgres_detail_projection(&mut transaction, lot_id).await? else {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交公开 lot 详情事务失败"))?;
+        transaction.commit().await.sql_context("提交公开 lot 详情事务失败")?;
         return Ok(None);
     };
     let detail = if projection.projection_kind == "preview" {
@@ -34,18 +28,13 @@ pub(in crate::database::public::lots) async fn detail_postgres(
             .bind(lot_id)
             .fetch_optional(&mut *transaction)
             .await
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 预览 lot 详情失败"))?;
+            .sql_context("读取 PostgreSQL 预览 lot 详情失败")?;
         let Some(row) = row else {
-            transaction
-                .commit()
-                .await
-                .map_err(|error| storage_error_from(error, "提交公开 lot 详情事务失败"))?;
+            transaction.commit().await.sql_context("提交公开 lot 详情事务失败")?;
             return Ok(None);
         };
-        let equipment_id = EquipmentId::from_uuid(
-            row.try_get("equipment_id")
-                .map_err(|error| storage_error_from(error, "读取 PostgreSQL 预览装备标识失败"))?,
-        );
+        let equipment_id =
+            EquipmentId::from_uuid(row.field("equipment_id", "读取 PostgreSQL 预览装备标识失败")?);
         let world_id = projection.world_id.clone();
         PublicLotDetail {
             equipment_id,
@@ -58,18 +47,13 @@ pub(in crate::database::public::lots) async fn detail_postgres(
             .bind(lot_id)
             .fetch_optional(&mut *transaction)
             .await
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 正式 lot 详情失败"))?;
+            .sql_context("读取 PostgreSQL 正式 lot 详情失败")?;
         let Some(row) = row else {
-            transaction
-                .commit()
-                .await
-                .map_err(|error| storage_error_from(error, "提交公开 lot 详情事务失败"))?;
+            transaction.commit().await.sql_context("提交公开 lot 详情事务失败")?;
             return Ok(None);
         };
-        let equipment_id = EquipmentId::from_uuid(
-            row.try_get("equipment_id")
-                .map_err(|error| storage_error_from(error, "读取 PostgreSQL 正式装备标识失败"))?,
-        );
+        let equipment_id =
+            EquipmentId::from_uuid(row.field("equipment_id", "读取 PostgreSQL 正式装备标识失败")?);
         let summary = map_postgres_live(row, &projection.world_id, colors)?;
         PublicLotDetail {
             equipment_id,
@@ -79,10 +63,7 @@ pub(in crate::database::public::lots) async fn detail_postgres(
         }
     };
     detail.validate(lot_id).map_err(storage_error)?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交公开 lot 详情事务失败"))?;
+    transaction.commit().await.sql_context("提交公开 lot 详情事务失败")?;
     Ok(Some(detail))
 }
 
@@ -112,7 +93,6 @@ async fn postgres_detail_projection(
     ))
     .bind(lot_id)
     .fetch_optional(&mut **transaction)
-    .await
-    .map_err(|error| storage_error_from(error, "解析 PostgreSQL lot projection 失败"))?;
+    .await.sql_context("解析 PostgreSQL lot projection 失败")?;
     row.map(map_postgres_projection).transpose()
 }

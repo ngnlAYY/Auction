@@ -49,11 +49,7 @@ pub(super) fn map_postgres_preview(
     map_preview_fields(
         world_id,
         row.field("id", "读取 PostgreSQL 预览 lot 标识失败")?,
-        EquipmentId::from_uuid(
-            row.try_get("equipment_id").map_err(|error| {
-                storage_error_from(error, "读取 PostgreSQL 预览装备 owner 失败")
-            })?,
-        ),
+        EquipmentId::from_uuid(row.field("equipment_id", "读取 PostgreSQL 预览装备 owner 失败")?),
         row.field("auction_id", "读取 PostgreSQL 预览拍卖标识失败")?,
         i64::from(row.field::<i32>("lot_number", "读取 PostgreSQL 预览 lot 序号失败")?),
         row.field("status", "读取 PostgreSQL 预览 lot 状态失败")?,
@@ -91,9 +87,9 @@ pub(super) fn map_postgres_preview_detail(
     let primary_attribute_initials = equipment.primary_attribute_initials();
     let summary = PublicPreviewLotSummary {
         id,
-        equipment_id: EquipmentId::from_uuid(row.try_get("equipment_id").map_err(|error| {
-            storage_error_from(error, "读取 PostgreSQL 预览详情装备 owner 失败")
-        })?),
+        equipment_id: EquipmentId::from_uuid(
+            row.field("equipment_id", "读取 PostgreSQL 预览详情装备 owner 失败")?,
+        ),
         auction_id,
         code: lot_code(&category, lot_number),
         status,
@@ -120,11 +116,7 @@ pub(super) fn map_postgres_live(
     map_live_fields(
         world_id,
         row.field("id", "读取 PostgreSQL 正式 lot 标识失败")?,
-        EquipmentId::from_uuid(
-            row.try_get("equipment_id").map_err(|error| {
-                storage_error_from(error, "读取 PostgreSQL 正式装备 owner 失败")
-            })?,
-        ),
+        EquipmentId::from_uuid(row.field("equipment_id", "读取 PostgreSQL 正式装备 owner 失败")?),
         row.field("auction_id", "读取 PostgreSQL 正式拍卖标识失败")?,
         i64::from(row.field::<i32>("lot_number", "读取 PostgreSQL 正式 lot 序号失败")?),
         row.field("status", "读取 PostgreSQL 正式 lot 状态失败")?,

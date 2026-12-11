@@ -25,9 +25,7 @@ pub(crate) async fn replay_postgres(
     command: RealtimeReplayCommand,
 ) -> Result<RealtimeReplayResult, ApplicationError> {
     let mut transaction =
-        store.pool().begin().await.map_err(|error| {
-            storage_error_from(error, "打开 PostgreSQL realtime replay 事务失败")
-        })?;
+        store.pool().begin().await.sql_context("打开 PostgreSQL realtime replay 事务失败")?;
     let result = replay_postgres_inner(&mut transaction, &command).await;
     match result {
         Ok(result) => {
@@ -110,36 +108,26 @@ async fn replay_postgres_inner(
     .bind(command.failure_id)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| {
-        storage_error_from(error, "读取 PostgreSQL realtime failure replay 原记录失败")
-    })?
+    .sql_context("读取 PostgreSQL realtime failure replay 原记录失败")?
     .ok_or_else(|| admin_error(RealtimeAdminError::NotFound))?;
-    let resolved_at: Option<Timestamp> = failure.try_get("resolved_at").map_err(|error| {
-        storage_error_from(error, "读取 PostgreSQL realtime failure 解决时间失败")
-    })?;
-    let existing_replay: Option<Uuid> = failure.try_get("replay_event_id").map_err(|error| {
-        storage_error_from(error, "读取 PostgreSQL realtime failure replay 引用失败")
-    })?;
+    let resolved_at: Option<Timestamp> =
+        failure.field("resolved_at", "读取 PostgreSQL realtime failure 解决时间失败")?;
+    let existing_replay: Option<Uuid> =
+        failure.field("replay_event_id", "读取 PostgreSQL realtime failure replay 引用失败")?;
     if resolved_at.is_some() || existing_replay.is_some() {
         return Err(admin_error(RealtimeAdminError::AlreadyResolved));
     }
-    let consumer_key: String = failure.try_get("consumer_key").map_err(|error| {
-        storage_error_from(error, "读取 PostgreSQL realtime failure consumer 失败")
-    })?;
+    let consumer_key: String =
+        failure.field("consumer_key", "读取 PostgreSQL realtime failure consumer 失败")?;
 
     let original = PublicRealtimeEvent {
-        event_id: failure.try_get("event_id").map_err(|error| {
-            storage_error_from(error, "读取 PostgreSQL 原 realtime event ID 失败")
-        })?,
-        stream_key: failure.try_get("stream_key").map_err(|error| {
-            storage_error_from(error, "读取 PostgreSQL 原 realtime stream 失败")
-        })?,
+        event_id: failure.field("event_id", "读取 PostgreSQL 原 realtime event ID 失败")?,
+        stream_key: failure.field("stream_key", "读取 PostgreSQL 原 realtime stream 失败")?,
         stream_sequence: failure
             .field("stream_sequence", "读取 PostgreSQL 原 realtime 序号失败")?,
         kind: failure.field("kind", "读取 PostgreSQL 原 realtime 类型失败")?,
-        schema_version: failure.try_get("schema_version").map_err(|error| {
-            storage_error_from(error, "读取 PostgreSQL 原 realtime schema 失败")
-        })?,
+        schema_version: failure
+            .field("schema_version", "读取 PostgreSQL 原 realtime schema 失败")?,
         payload: failure
             .try_get::<sqlx::types::Json<Value>, _>("public_payload")
             .map_err(|error| storage_error_from(error, "读取 PostgreSQL 原 realtime 负载失败"))?

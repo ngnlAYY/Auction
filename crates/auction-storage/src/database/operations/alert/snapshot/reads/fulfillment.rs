@@ -13,6 +13,8 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::age_seconds;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
 
@@ -290,70 +292,45 @@ pub(super) async fn fulfillment_snapshot(
         .bind(COLLECTION_OVERDUE_LIMIT_SQL)
         .fetch_one(pool)
         .await
-        .map_err(|error| storage_error_from(error, "读取 operations alert 履约水位失败"))?;
+        .sql_context("读取 operations alert 履约水位失败")?;
     let snapshot = OperationsAlertFulfillmentSnapshot {
-        pending: row
-            .try_get("pending")
-            .map_err(|error| storage_error_from(error, "读取履约待处理计数失败"))?,
-        blocked: row
-            .try_get("blocked")
-            .map_err(|error| storage_error_from(error, "读取履约阻塞计数失败"))?,
-        failed: row
-            .try_get("failed")
-            .map_err(|error| storage_error_from(error, "读取履约失败计数失败"))?,
-        manual_reconcile: row
-            .try_get("manual_reconcile")
-            .map_err(|error| storage_error_from(error, "读取履约人工对账计数失败"))?,
-        waiting_payment: row
-            .try_get("waiting_payment")
-            .map_err(|error| storage_error_from(error, "读取履约等待付款计数失败"))?,
-        waiting_prerequisite: row
-            .try_get("waiting_prerequisite")
-            .map_err(|error| storage_error_from(error, "读取履约等待前置计数失败"))?,
-        awaiting_collection: row
-            .try_get("awaiting_collection")
-            .map_err(|error| storage_error_from(error, "读取履约等待领取计数失败"))?,
+        pending: row.field("pending", "读取履约待处理计数失败")?,
+        blocked: row.field("blocked", "读取履约阻塞计数失败")?,
+        failed: row.field("failed", "读取履约失败计数失败")?,
+        manual_reconcile: row.field("manual_reconcile", "读取履约人工对账计数失败")?,
+        waiting_payment: row.field("waiting_payment", "读取履约等待付款计数失败")?,
+        waiting_prerequisite: row.field("waiting_prerequisite", "读取履约等待前置计数失败")?,
+        awaiting_collection: row.field("awaiting_collection", "读取履约等待领取计数失败")?,
         awaiting_collection_unreadable: row
-            .try_get("awaiting_collection_unreadable")
-            .map_err(|error| storage_error_from(error, "读取履约等待领取读取失败计数失败"))?,
+            .field("awaiting_collection_unreadable", "读取履约等待领取读取失败计数失败")?,
         oldest_backlog_age_seconds: age_seconds(
             now,
-            row.try_get("oldest_backlog")
-                .map_err(|error| storage_error_from(error, "读取履约积压时间失败"))?,
+            row.field("oldest_backlog", "读取履约积压时间失败")?,
         ),
         oldest_prerequisite_wait_age_seconds: age_seconds(
             now,
-            row.try_get("oldest_waiting_prerequisite")
-                .map_err(|error| storage_error_from(error, "读取履约等待前置时间失败"))?,
+            row.field("oldest_waiting_prerequisite", "读取履约等待前置时间失败")?,
         ),
         oldest_awaiting_collection_age_seconds: age_seconds(
             now,
-            row.try_get("oldest_awaiting_collection")
-                .map_err(|error| storage_error_from(error, "读取履约等待领取时间失败"))?,
+            row.field("oldest_awaiting_collection", "读取履约等待领取时间失败")?,
         ),
         oldest_awaiting_collection_backlog_age_seconds: age_seconds(
             now,
-            row.try_get("oldest_awaiting_collection_backlog")
-                .map_err(|error| storage_error_from(error, "读取履约等待领取积压时间失败"))?,
+            row.field("oldest_awaiting_collection_backlog", "读取履约等待领取积压时间失败")?,
         ),
-        collection_overdue: row
-            .try_get("collection_overdue")
-            .map_err(|error| storage_error_from(error, "读取履约长期未领取计数失败"))?,
+        collection_overdue: row.field("collection_overdue", "读取履约长期未领取计数失败")?,
         settlement_return_pending: row
-            .try_get("settlement_return_pending")
-            .map_err(|error| storage_error_from(error, "读取结算退件待处理计数失败"))?,
+            .field("settlement_return_pending", "读取结算退件待处理计数失败")?,
         oldest_settlement_return_pending_age_seconds: age_seconds(
             now,
-            row.try_get("oldest_settlement_return_pending")
-                .map_err(|error| storage_error_from(error, "读取结算退件待处理时间失败"))?,
+            row.field("oldest_settlement_return_pending", "读取结算退件待处理时间失败")?,
         ),
         settlement_return_quarantined: row
-            .try_get("settlement_return_quarantined")
-            .map_err(|error| storage_error_from(error, "读取结算退件隔离计数失败"))?,
+            .field("settlement_return_quarantined", "读取结算退件隔离计数失败")?,
         oldest_settlement_return_quarantined_age_seconds: age_seconds(
             now,
-            row.try_get("oldest_settlement_return_quarantined")
-                .map_err(|error| storage_error_from(error, "读取结算退件隔离时间失败"))?,
+            row.field("oldest_settlement_return_quarantined", "读取结算退件隔离时间失败")?,
         ),
         settlement_return_take_unknown: take_unknown_watermarks(&row, now)?,
     };

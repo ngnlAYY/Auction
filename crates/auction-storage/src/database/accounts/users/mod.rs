@@ -6,11 +6,11 @@ use auction_application::core::ApplicationFuture;
 use auction_application::core::{ApplicationError, SessionError};
 use auction_application::public::{PublicLoginAuthenticator, PublicLoginIdentity};
 use sha2::{Digest, Sha256};
-use sqlx::Row;
 
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 mod admin;
 mod envelope;
@@ -37,38 +37,26 @@ async fn authenticate_postgres(
     )
     .bind(key_hash.as_slice())
     .fetch_optional(store.pool())
-    .await
-    .map_err(|error| storage_error_from(error, "读取 Public 登录身份失败"))?;
+    .await.sql_context("读取 Public 登录身份失败")?;
 
     let Some(row) = row else {
         return Err(SessionError::InvalidCredentials.into());
     };
-    let key_status: String = row
-        .try_get("key_status")
-        .map_err(|error| storage_error_from(error, "读取登录密钥状态失败"))?;
+    let key_status: String = row.field("key_status", "读取登录密钥状态失败")?;
     if key_status != "active" {
         return Err(SessionError::InvalidCredentials.into());
     }
-    let status: String =
-        row.try_get("status").map_err(|error| storage_error_from(error, "读取用户状态失败"))?;
+    let status: String = row.field("status", "读取用户状态失败")?;
     let active = match status.as_str() {
         "active" => true,
         "blacklisted" => false,
         _ => return Err(storage_error("用户状态不在允许集合内")),
     };
     Ok(PublicLoginIdentity {
-        user_id: row
-            .try_get("id")
-            .map_err(|error| storage_error_from(error, "读取用户标识失败"))?,
-        user_state_version: row
-            .try_get("state_version")
-            .map_err(|error| storage_error_from(error, "读取用户认证版本失败"))?,
-        username: row
-            .try_get("username")
-            .map_err(|error| storage_error_from(error, "读取用户名失败"))?,
+        user_id: row.field("id", "读取用户标识失败")?,
+        user_state_version: row.field("state_version", "读取用户认证版本失败")?,
+        username: row.field("username", "读取用户名失败")?,
         active,
-        public_reason: row
-            .try_get("public_reason")
-            .map_err(|error| storage_error_from(error, "读取公开封禁原因失败"))?,
+        public_reason: row.field("public_reason", "读取公开封禁原因失败")?,
     })
 }

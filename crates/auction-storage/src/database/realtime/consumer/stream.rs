@@ -2,8 +2,8 @@
 
 use auction_application::core::ApplicationError;
 
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 pub(super) fn validate_stream_directory_query(
     prefix: &str,
     after: &str,
@@ -53,5 +53,5 @@ pub(super) async fn list_pending_streams_postgres(
     .bind(i64::from(limit))
     .fetch_all(connection)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时 stream 目录失败"))
+    .sql_context("读取 PostgreSQL 实时 stream 目录失败")
 }

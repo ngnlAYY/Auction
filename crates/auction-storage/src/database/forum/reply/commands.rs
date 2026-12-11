@@ -5,6 +5,7 @@ use auction_application::forum::{ForumBidCommandRecord, ForumCommandStart, Forum
 use uuid::Uuid;
 
 use super::super::super::DatabaseStore;
+use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
@@ -13,8 +14,6 @@ pub(super) async fn begin_command_postgres(
     store: &DatabaseStore,
     record: ForumBidCommandRecord,
 ) -> Result<ForumCommandStart, ApplicationError> {
-    use sqlx::Row;
-
     let mut transaction = store.pool().begin().await.sql_context("开启论坛命令账本事务失败")?;
     // 与生命周期锁串行：扫描中并发进入 Settling/Settled 后不创建或重试论坛命令。
     // 竞价应用事务仍独立复核状态；这里不建立第二套状态机。
@@ -87,37 +86,17 @@ pub(super) async fn begin_command_postgres(
     let [row] = rows.as_slice() else {
         return Err(storage_error("论坛命令账本冲突记录不存在或不唯一"));
     };
-    let existing_command_id: Uuid = row
-        .try_get("command_id")
-        .map_err(|error| storage_error_from(error, "读取论坛命令标识失败"))?;
-    let existing_auction_id: Uuid = row
-        .try_get("auction_id")
-        .map_err(|error| storage_error_from(error, "读取论坛命令拍卖标识失败"))?;
-    let existing_world: String = row
-        .try_get("world_id")
-        .map_err(|error| storage_error_from(error, "读取论坛命令世界失败"))?;
-    let existing_thread_id: String = row
-        .try_get("thread_id")
-        .map_err(|error| storage_error_from(error, "读取论坛命令主题标识失败"))?;
-    let existing_post_id: String = row
-        .try_get("post_id")
-        .map_err(|error| storage_error_from(error, "读取论坛命令帖子标识失败"))?;
-    let existing_line_number: i32 = row
-        .try_get("line_number")
-        .map_err(|error| storage_error_from(error, "读取论坛命令行号失败"))?;
-    let existing_lot_code: String = row
-        .try_get("lot_code")
-        .map_err(|error| storage_error_from(error, "读取论坛命令 lot 编码失败"))?;
-    let existing_actor: String = row
-        .try_get("actor")
-        .map_err(|error| storage_error_from(error, "读取论坛命令操作者失败"))?;
-    let existing_kind: String = row
-        .try_get("command_kind")
-        .map_err(|error| storage_error_from(error, "读取论坛命令类型失败"))?;
-    let existing_amount: i64 =
-        row.try_get("amount").map_err(|error| storage_error_from(error, "读取论坛命令金额失败"))?;
-    let stored_status: String =
-        row.try_get("status").map_err(|error| storage_error_from(error, "读取论坛命令状态失败"))?;
+    let existing_command_id: Uuid = row.field("command_id", "读取论坛命令标识失败")?;
+    let existing_auction_id: Uuid = row.field("auction_id", "读取论坛命令拍卖标识失败")?;
+    let existing_world: String = row.field("world_id", "读取论坛命令世界失败")?;
+    let existing_thread_id: String = row.field("thread_id", "读取论坛命令主题标识失败")?;
+    let existing_post_id: String = row.field("post_id", "读取论坛命令帖子标识失败")?;
+    let existing_line_number: i32 = row.field("line_number", "读取论坛命令行号失败")?;
+    let existing_lot_code: String = row.field("lot_code", "读取论坛命令 lot 编码失败")?;
+    let existing_actor: String = row.field("actor", "读取论坛命令操作者失败")?;
+    let existing_kind: String = row.field("command_kind", "读取论坛命令类型失败")?;
+    let existing_amount: i64 = row.field("amount", "读取论坛命令金额失败")?;
+    let stored_status: String = row.field("status", "读取论坛命令状态失败")?;
     // post_id 与原业务负载决定身份；全主题重新编号不是负载变化，不能阻断已完成命令。
     let same = existing_auction_id == record.auction_id.as_uuid()
         && existing_world == record.world.as_str()

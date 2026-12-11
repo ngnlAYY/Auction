@@ -4,7 +4,6 @@ use auction_application::auction::{
     PublicPriceHistoryListRequest, PublicPriceHistoryPage, PublicPriceHistoryStats,
 };
 use auction_application::core::ApplicationError;
-use sqlx::Row;
 use uuid::Uuid;
 
 use super::super::mapping::{
@@ -12,7 +11,8 @@ use super::super::mapping::{
 };
 use super::map_postgres_entry;
 use crate::database::DatabaseStore;
-use crate::database::storage_error_from;
+use crate::database::RowField;
+use crate::database::SqlContext;
 
 /// 编号页生产查询原文；`test-db` 基准夹具也读同一份文本。
 pub fn numbered_query_sql() -> &'static str {
@@ -79,11 +79,8 @@ pub(super) async fn list(
     store: &DatabaseStore,
     request: PublicPriceHistoryListRequest,
 ) -> Result<PublicPriceHistoryPage, ApplicationError> {
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启公开价格历史读取事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启公开价格历史读取事务失败")?;
 
     // 编号页仍需返回同一快照内的完整统计；仅物化筛选、排序和金额所需的窄行，避免两次
     // 执行完整过滤联表。装备等级只为当前页读取，空页通过统计行保留 total/stats。
@@ -104,15 +101,13 @@ pub(super) async fn list(
         .bind(request.sort.as_str())
         .fetch_all(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 公开价格历史编号页失败"))?;
+        .sql_context("读取 PostgreSQL 公开价格历史编号页失败")?;
 
     let stats =
         map_stats(rows.first().ok_or_else(|| storage_error("公开价格历史缺少编号页统计"))?)?;
     let mut entries = Vec::with_capacity(rows.len());
     for row in rows {
-        let lot_id: Option<Uuid> = row
-            .try_get("lot_id")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史 lot 标识失败"))?;
+        let lot_id: Option<Uuid> = row.field("lot_id", "读取 PostgreSQL 历史 lot 标识失败")?;
         if lot_id.is_some() {
             entries.push(map_postgres_entry(row)?);
         }
@@ -128,29 +123,16 @@ pub(super) async fn list(
         has_more: false,
     };
     page.validate(&request).map_err(storage_error)?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交公开价格历史读取事务失败"))?;
+    transaction.commit().await.sql_context("提交公开价格历史读取事务失败")?;
     Ok(page)
 }
 
 fn map_stats(row: &sqlx::postgres::PgRow) -> Result<PublicPriceHistoryStats, ApplicationError> {
     validate_stats(PublicPriceHistoryStats {
-        count: row
-            .try_get("total")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史总数失败"))?,
-        minimum: row
-            .try_get("minimum_price")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史最低价失败"))?,
-        maximum: row
-            .try_get("maximum_price")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史最高价失败"))?,
-        median: row
-            .try_get("median_price")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史中位价失败"))?,
-        median_exact: row
-            .try_get("median_exact")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 历史精确中位价失败"))?,
+        count: row.field("total", "读取 PostgreSQL 历史总数失败")?,
+        minimum: row.field("minimum_price", "读取 PostgreSQL 历史最低价失败")?,
+        maximum: row.field("maximum_price", "读取 PostgreSQL 历史最高价失败")?,
+        median: row.field("median_price", "读取 PostgreSQL 历史中位价失败")?,
+        median_exact: row.field("median_exact", "读取 PostgreSQL 历史精确中位价失败")?,
     })
 }

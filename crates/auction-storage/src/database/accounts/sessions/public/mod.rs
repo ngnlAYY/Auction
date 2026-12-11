@@ -11,9 +11,10 @@ use auction_time::Timestamp;
 use sqlx::{Row, postgres::PgRow};
 
 use crate::database::DatabaseStore;
+use crate::database::PostgresCompetitionTransaction;
+use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::{PostgresCompetitionTransaction, storage_error_from};
 
 mod preference;
 
@@ -64,9 +65,7 @@ async fn create_locked(
     };
     // 用户行锁一直持有到会话提交；凭据撤销/重签也锁定同一行并永久撤销旧会话。
     // 因此轮换先提交时旧认证不能创建新会话，登录先提交时新会话会被轮换事务撤销。
-    let current_user_version: i64 = user
-        .try_get("state_version")
-        .map_err(|error| storage_error_from(error, "读取 Public 会话认证版本失败"))?;
+    let current_user_version: i64 = user.field("state_version", "读取 Public 会话认证版本失败")?;
     if record.authenticated_user_version <= 0
         || record.authenticated_user_version != current_user_version
     {
@@ -147,9 +146,7 @@ async fn create_locked(
 
     Ok(PublicSessionIdentity {
         user_id: record.user_id,
-        username: user
-            .try_get("username")
-            .map_err(|error| storage_error_from(error, "读取 Public 会话用户名失败"))?,
+        username: user.field("username", "读取 Public 会话用户名失败")?,
         expires_at: session.try_get("expires_at").map_err(map_session_sql_error)?,
         absolute_expires_at: session
             .try_get("absolute_expires_at")

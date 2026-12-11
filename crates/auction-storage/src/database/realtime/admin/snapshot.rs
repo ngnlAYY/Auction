@@ -9,17 +9,16 @@ use auction_time::Timestamp;
 use sqlx::Row;
 
 use super::lag::read_lag_entries_postgres;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
 pub(super) async fn dashboard_snapshot_postgres(
     store: &crate::database::DatabaseStore,
 ) -> Result<RealtimeDashboardSnapshot, ApplicationError> {
     // 全量积压、有界明细和失败水位共用只读快照；第 201 条之后的 lag 也必须影响健康。
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 realtime dashboard 快照失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启 realtime dashboard 快照失败")?;
     let total_lag = total_lag_postgres(&mut transaction).await?;
     let lags = read_lag_entries_postgres(
         &mut transaction,
@@ -32,10 +31,7 @@ pub(super) async fn dashboard_snapshot_postgres(
     )
     .await?;
     let failure = failure_water_postgres(&mut transaction).await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 realtime dashboard 快照失败"))?;
+    transaction.commit().await.sql_context("提交 realtime dashboard 快照失败")?;
     let snapshot =
         RealtimeDashboardSnapshot { observed_at: Timestamp::now(), total_lag, lags, failure };
     if snapshot.validate() {
@@ -63,11 +59,8 @@ async fn total_lag_postgres(
     ))
     .fetch_one(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL realtime 全量 lag 失败"))?;
-    if !row
-        .try_get::<bool, _>("valid")
-        .map_err(|error| storage_error_from(error, "读取 realtime lag 有效性失败"))?
-    {
+    .sql_context("读取 PostgreSQL realtime 全量 lag 失败")?;
+    if !row.field::<bool>("valid", "读取 realtime lag 有效性失败")? {
         return Err(storage_error("PostgreSQL realtime lag 水位无效"));
     }
     row.try_get("total_lag")
@@ -92,17 +85,11 @@ async fn failure_water_postgres(
     )
     .fetch_one(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL realtime failure 水位失败"))?;
+    .sql_context("读取 PostgreSQL realtime failure 水位失败")?;
     let water = RealtimeFailureWater {
-        count: row
-            .try_get("count")
-            .map_err(|error| storage_error_from(error, "读取 realtime failure 数量失败"))?,
-        oldest_at: row
-            .try_get("oldest_at")
-            .map_err(|error| storage_error_from(error, "读取 realtime failure 最早时间失败"))?,
-        latest_code: row
-            .try_get("latest_code")
-            .map_err(|error| storage_error_from(error, "读取 realtime failure 最新代码失败"))?,
+        count: row.field("count", "读取 realtime failure 数量失败")?,
+        oldest_at: row.field("oldest_at", "读取 realtime failure 最早时间失败")?,
+        latest_code: row.field("latest_code", "读取 realtime failure 最新代码失败")?,
     };
     if water.validate() {
         Ok(water)

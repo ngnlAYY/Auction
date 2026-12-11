@@ -9,6 +9,7 @@ use auction_domain::{AuctionId, LotId, UserId};
 use uuid::Uuid;
 
 use super::super::super::DatabaseStore;
+use crate::database::SqlContext;
 use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
@@ -38,11 +39,7 @@ pub(super) async fn subscribe_notify_postgres(
     {
         return Err(storage_error("论坛订阅参数无效"));
     }
-    let mut transaction = store
-        .pool()
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启论坛订阅事务失败"))?;
+    let mut transaction = store.pool().begin().await.sql_context("开启论坛订阅事务失败")?;
     // 每帖上限与每账号每场上限分别由稳定的 advisory xact 锁串行；仅锁当前 user/lot 行
     // 无法覆盖同帖其它命令或同账号其它 lot 的并发计数。两把锁按固定顺序取得，避免互相等待。
     let post_lock = format!("auction/forum-notify-post/v1/{post_id}");
@@ -50,7 +47,7 @@ pub(super) async fn subscribe_notify_postgres(
         .bind(&post_lock)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "锁定论坛帖订阅上限失败"))?;
+        .sql_context("锁定论坛帖订阅上限失败")?;
     let account_lock = format!(
         "auction/forum-notify-account-auction/v1/{}:{}",
         user_id.as_uuid(),
@@ -60,7 +57,7 @@ pub(super) async fn subscribe_notify_postgres(
         .bind(&account_lock)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "锁定账号订阅上限失败"))?;
+        .sql_context("锁定账号订阅上限失败")?;
     // 当前命令行在 begin_command 已提交，计数包含自身；超过上限才拒绝。串行后同一帖的
     // 第 9 条 notify 命令稳定看到 9 行，不会因为排除自身而让两个并发订阅都通过。
     let in_post: i64 = sqlx::query_scalar(
@@ -70,12 +67,9 @@ pub(super) async fn subscribe_notify_postgres(
     .bind(post_id)
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取论坛帖订阅数量失败"))?;
+    .sql_context("读取论坛帖订阅数量失败")?;
     if in_post > MAX_SUBSCRIPTIONS_PER_POST {
-        transaction
-            .rollback()
-            .await
-            .map_err(|error| storage_error_from(error, "回滚论坛订阅事务失败"))?;
+        transaction.rollback().await.sql_context("回滚论坛订阅事务失败")?;
         return Ok(NotifySubscription::Capped("post_limit"));
     }
     let existing = sqlx::query(
@@ -85,14 +79,11 @@ pub(super) async fn subscribe_notify_postgres(
     .bind(lot_id.as_uuid())
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取论坛订阅现状失败"))?;
+    .sql_context("读取论坛订阅现状失败")?;
     let already =
         existing.as_ref().is_some_and(|row| row.try_get::<bool, _>("watched").unwrap_or(false));
     if already {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交论坛订阅事务失败"))?;
+        transaction.commit().await.sql_context("提交论坛订阅事务失败")?;
         return Ok(NotifySubscription::AlreadySubscribed);
     }
     let watched: i64 = sqlx::query_scalar(
@@ -104,12 +95,9 @@ pub(super) async fn subscribe_notify_postgres(
     .bind(auction_id.as_uuid())
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取账号订阅数量失败"))?;
+    .sql_context("读取账号订阅数量失败")?;
     if watched >= MAX_SUBSCRIPTIONS_PER_ACCOUNT_AUCTION {
-        transaction
-            .rollback()
-            .await
-            .map_err(|error| storage_error_from(error, "回滚论坛订阅事务失败"))?;
+        transaction.rollback().await.sql_context("回滚论坛订阅事务失败")?;
         return Ok(NotifySubscription::Capped("account_limit"));
     }
     let version: Option<i64> = sqlx::query_scalar(
@@ -124,12 +112,9 @@ pub(super) async fn subscribe_notify_postgres(
     .bind(lot_id.as_uuid())
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "写入论坛订阅失败"))?;
+    .sql_context("写入论坛订阅失败")?;
     let Some(version) = version else {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交论坛订阅重放事务失败"))?;
+        transaction.commit().await.sql_context("提交论坛订阅重放事务失败")?;
         return Ok(NotifySubscription::AlreadySubscribed);
     };
     sqlx::query(
@@ -150,9 +135,6 @@ pub(super) async fn subscribe_notify_postgres(
     .await
     .record_audit_failure()
     .map_err(|error| storage_error_from(error, "写入论坛订阅审计失败"))?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交论坛订阅事务失败"))?;
+    transaction.commit().await.sql_context("提交论坛订阅事务失败")?;
     Ok(NotifySubscription::Subscribed)
 }

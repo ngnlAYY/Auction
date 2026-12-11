@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::operations::alert::{MAX_ATTEMPTS, MAX_ATTEMPTS_SQL};
 use crate::database::storage_error;
@@ -78,27 +79,20 @@ pub(crate) async fn claim_due_webhook_postgres(
     .sql_context("读取 webhook 待投递失败")?;
 
     let dispatch = if let Some(row) = pending {
-        let id: Uuid =
-            row.try_get("id").map_err(|error| storage_error_from(error, "webhook id"))?;
-        let command_id: Uuid = row
-            .try_get("command_id")
-            .map_err(|error| storage_error_from(error, "webhook command id"))?;
+        let id: Uuid = row.field("id", "webhook id")?;
+        let command_id: Uuid = row.field("command_id", "webhook command id")?;
         let claim_token = Uuid::new_v4();
         let fencing: i64 = row
-            .try_get::<i64, _>("claim_fencing")
-            .map_err(|error| storage_error_from(error, "webhook fencing"))?
+            .field::<i64>("claim_fencing", "webhook fencing")?
             .checked_add(1)
             .ok_or_else(|| storage_error("webhook fencing 溢出"))?;
         let payload = payload_for(&row)?;
-        let previous_attempts: i32 = row
-            .try_get("attempt_count")
-            .map_err(|error| storage_error_from(error, "webhook attempt_count"))?;
+        let previous_attempts: i32 = row.field("attempt_count", "webhook attempt_count")?;
         let attempt_count = u32::try_from(previous_attempts)
             .ok()
             .and_then(|value| value.checked_add(1))
             .ok_or_else(|| storage_error("webhook attempt_count 溢出"))?;
-        let kind_text: String =
-            row.try_get("kind").map_err(|error| storage_error_from(error, "webhook kind"))?;
+        let kind_text: String = row.field("kind", "webhook kind")?;
         let kind = webhook_kind(&kind_text)?;
         let updated = sqlx::query(
             "UPDATE public.operations_alert_webhook_deliveries
@@ -157,27 +151,15 @@ pub(crate) async fn claim_due_webhook_postgres(
             transaction.commit().await.sql_context("提交空 webhook 领取事务失败")?;
             return Ok(None);
         };
-        let fingerprint: Vec<u8> = row
-            .try_get("fingerprint")
-            .map_err(|error| storage_error_from(error, "webhook fingerprint"))?;
-        let kind_text: String =
-            row.try_get("kind").map_err(|error| storage_error_from(error, "webhook kind"))?;
+        let fingerprint: Vec<u8> = row.field("fingerprint", "webhook fingerprint")?;
+        let kind_text: String = row.field("kind", "webhook kind")?;
         let kind = webhook_kind(&kind_text)?;
-        let scope: String =
-            row.try_get("scope").map_err(|error| storage_error_from(error, "webhook scope"))?;
-        let source: String =
-            row.try_get("source").map_err(|error| storage_error_from(error, "webhook source"))?;
-        let count: i64 = row
-            .try_get("count_value")
-            .map_err(|error| storage_error_from(error, "webhook count"))?;
-        let age: i64 =
-            row.try_get("age_seconds").map_err(|error| storage_error_from(error, "webhook age"))?;
-        let signal_version: i64 = row
-            .try_get("state_version")
-            .map_err(|error| storage_error_from(error, "webhook version"))?;
-        let signal_generation: i64 = row
-            .try_get("webhook_generation")
-            .map_err(|error| storage_error_from(error, "webhook generation"))?;
+        let scope: String = row.field("scope", "webhook scope")?;
+        let source: String = row.field("source", "webhook source")?;
+        let count: i64 = row.field("count_value", "webhook count")?;
+        let age: i64 = row.field("age_seconds", "webhook age")?;
+        let signal_version: i64 = row.field("state_version", "webhook version")?;
+        let signal_generation: i64 = row.field("webhook_generation", "webhook generation")?;
         if count < 0 || age < 0 || signal_version <= 0 || signal_generation <= 0 {
             let _ = transaction.rollback().await;
             return Err(storage_error("webhook signal 投影无效"));
@@ -217,9 +199,7 @@ pub(crate) async fn claim_due_webhook_postgres(
             let _ = transaction.rollback().await;
             return Err(storage_error("webhook 投递已存在"));
         }
-        let signal_state_version: i64 = row
-            .try_get("state_version")
-            .map_err(|error| storage_error_from(error, "webhook state_version"))?;
+        let signal_state_version: i64 = row.field("state_version", "webhook state_version")?;
         let updated = sqlx::query(
             "UPDATE public.operations_alert_signals
              SET next_webhook_at = NULL, state_version = state_version + 1

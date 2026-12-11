@@ -5,11 +5,11 @@ use auction_application::core::ApplicationFuture;
 use auction_application::public::{
     PublicBlacklistEntry, PublicBlacklistPage, PublicBlacklistReader, PublicBlacklistRequest,
 };
-use sqlx::Row;
 
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 impl PublicBlacklistReader for DatabaseStore {
     fn list_public_blacklist(
@@ -28,11 +28,8 @@ async fn list_postgres(
     request: PublicBlacklistRequest,
 ) -> Result<PublicBlacklistPage, ApplicationError> {
     // 页数据与总数共享只读快照，避免并发封禁/解封使同一响应自相矛盾。
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启公开黑名单快照失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启公开黑名单快照失败")?;
     let rows = sqlx::query(
         "SELECT u.username, b.public_reason, b.created_at AS blacklisted_at
          FROM public.user_blacklist AS b
@@ -45,7 +42,7 @@ async fn list_postgres(
     .bind(request.offset)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 公开黑名单失败"))?;
+    .sql_context("读取 PostgreSQL 公开黑名单失败")?;
     let total: i64 = sqlx::query_scalar(
         "SELECT count(*)
          FROM public.user_blacklist AS b
@@ -54,25 +51,16 @@ async fn list_postgres(
     )
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "统计 PostgreSQL 公开黑名单失败"))?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交公开黑名单快照失败"))?;
+    .sql_context("统计 PostgreSQL 公开黑名单失败")?;
+    transaction.commit().await.sql_context("提交公开黑名单快照失败")?;
 
     let entries = rows
         .into_iter()
         .map(|row| {
             Ok(PublicBlacklistEntry {
-                username: row
-                    .try_get("username")
-                    .map_err(|error| storage_error_from(error, "读取黑名单玩家名称失败"))?,
-                public_reason: row
-                    .try_get("public_reason")
-                    .map_err(|error| storage_error_from(error, "读取黑名单公开原因失败"))?,
-                blacklisted_at: row
-                    .try_get("blacklisted_at")
-                    .map_err(|error| storage_error_from(error, "读取黑名单时间失败"))?,
+                username: row.field("username", "读取黑名单玩家名称失败")?,
+                public_reason: row.field("public_reason", "读取黑名单公开原因失败")?,
+                blacklisted_at: row.field("blacklisted_at", "读取黑名单时间失败")?,
             })
         })
         .collect::<Result<Vec<_>, ApplicationError>>()?;

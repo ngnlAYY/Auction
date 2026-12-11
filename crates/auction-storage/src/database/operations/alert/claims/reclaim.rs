@@ -5,26 +5,22 @@ use auction_application::operations::{
     OperationsAlertBatchClaim, OperationsAlertClaimRequest, OperationsAlertError, body_digest,
     canonical_summary,
 };
-use sqlx::Row;
 use uuid::Uuid;
 
 use super::mapping::{digest_from_bytes, map_batch_items, request_hash_from_bytes};
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::operations::alert::MAX_ATTEMPTS;
 use crate::database::operations::alert::delivery::terminalize_prepared_delivery;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 pub(super) async fn reclaim_batch(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     row: &sqlx::postgres::PgRow,
     request: &OperationsAlertClaimRequest,
 ) -> Result<Option<OperationsAlertBatchClaim>, ApplicationError> {
-    let batch_id: Uuid = row
-        .try_get("id")
-        .map_err(|error| storage_error_from(error, "读取 operations alert 批次 ID 失败"))?;
-    let attempt_count: i32 = row
-        .try_get("attempt_count")
-        .map_err(|error| storage_error_from(error, "读取 operations alert 尝试次数失败"))?;
+    let batch_id: Uuid = row.field("id", "读取 operations alert 批次 ID 失败")?;
+    let attempt_count: i32 = row.field("attempt_count", "读取 operations alert 尝试次数失败")?;
     if attempt_count < 1 {
         return Err(storage_error("operations alert 尝试次数无效"));
     }
@@ -40,37 +36,26 @@ pub(super) async fn reclaim_batch(
         .bind(request.now)
         .execute(&mut **transaction)
         .await
-        .map_err(|error| storage_error_from(error, "写入 operations alert 重试耗尽状态失败"))?;
-        let delivery_id: Uuid = row
-            .try_get("delivery_id")
-            .map_err(|error| storage_error_from(error, "读取 operations alert delivery ID 失败"))?;
+        .sql_context("写入 operations alert 重试耗尽状态失败")?;
+        let delivery_id: Uuid =
+            row.field("delivery_id", "读取 operations alert delivery ID 失败")?;
         terminalize_prepared_delivery(transaction, delivery_id, request.now, "retry_exhausted")
             .await?;
         return Ok(None);
     }
-    let command_id: Uuid = row
-        .try_get("command_id")
-        .map_err(|error| storage_error_from(error, "读取 operations alert 命令 ID 失败"))?;
-    let delivery_id: Uuid = row
-        .try_get("delivery_id")
-        .map_err(|error| storage_error_from(error, "读取 operations alert delivery ID 失败"))?;
-    let request_digest: Vec<u8> = row
-        .try_get("request_digest")
-        .map_err(|error| storage_error_from(error, "读取 operations alert 请求摘要失败"))?;
-    let body_digest_value: Vec<u8> = row
-        .try_get("body_digest")
-        .map_err(|error| storage_error_from(error, "读取 operations alert 正文摘要失败"))?;
-    let claim_fencing: i64 = row
-        .try_get("claim_fencing")
-        .map_err(|error| storage_error_from(error, "读取 operations alert fencing 失败"))?;
+    let command_id: Uuid = row.field("command_id", "读取 operations alert 命令 ID 失败")?;
+    let delivery_id: Uuid = row.field("delivery_id", "读取 operations alert delivery ID 失败")?;
+    let request_digest: Vec<u8> =
+        row.field("request_digest", "读取 operations alert 请求摘要失败")?;
+    let body_digest_value: Vec<u8> =
+        row.field("body_digest", "读取 operations alert 正文摘要失败")?;
+    let claim_fencing: i64 = row.field("claim_fencing", "读取 operations alert fencing 失败")?;
     let delivery_target: Option<(String, serde_json::Value)> =
         sqlx::query_as("SELECT recipient, payload FROM public.deliveries WHERE id = $1")
             .bind(delivery_id)
             .fetch_optional(&mut **transaction)
             .await
-            .map_err(|error| {
-                storage_error_from(error, "读取 operations alert delivery 目标失败")
-            })?;
+            .sql_context("读取 operations alert delivery 目标失败")?;
     let (recipient, payload) =
         delivery_target.ok_or_else(|| storage_error("operations alert delivery 不存在"))?;
     let payload_world = payload.get("world").and_then(serde_json::Value::as_str);
@@ -88,7 +73,7 @@ pub(super) async fn reclaim_batch(
         .bind(request.now)
         .execute(&mut **transaction)
         .await
-        .map_err(|error| storage_error_from(error, "收口 operations alert target 变更批次失败"))?;
+        .sql_context("收口 operations alert target 变更批次失败")?;
         terminalize_prepared_delivery(transaction, delivery_id, request.now, "dependency_mismatch")
             .await?;
         return Ok(None);
@@ -101,7 +86,7 @@ pub(super) async fn reclaim_batch(
     .bind(batch_id)
     .fetch_all(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 operations alert 批次条目失败"))?;
+    .sql_context("读取 operations alert 批次条目失败")?;
     let items = map_batch_items(item_rows)?;
     let summary =
         canonical_summary(&items, auction_application::operations::MAX_OPERATIONS_ALERT_BODY_BYTES)
@@ -134,7 +119,7 @@ pub(super) async fn reclaim_batch(
     .bind(i32::try_from(next_attempt).map_err(|_| OperationsAlertError::Invalid)?)
     .execute(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "更新 operations alert 重试租约失败"))?;
+    .sql_context("更新 operations alert 重试租约失败")?;
     if updated.rows_affected() != 1 {
         return Err(ApplicationError::OperationsAlert(OperationsAlertError::StaleClaim));
     }

@@ -5,32 +5,20 @@ use auction_application::operations::{
     OperationsAlertBatchItem, OperationsAlertError, OperationsAlertKind, OperationsAlertSignal,
     OperationsAlertSource,
 };
-use sqlx::Row;
 
+use crate::database::RowField;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 pub(super) fn signal_from_row(
     row: &sqlx::postgres::PgRow,
 ) -> Result<OperationsAlertSignal, ApplicationError> {
-    let fingerprint: Vec<u8> = row.try_get("fingerprint").map_err(|error| {
-        storage_error_from(error, "读取 operations alert signal fingerprint 失败")
-    })?;
-    let kind: String = row
-        .try_get("kind")
-        .map_err(|error| storage_error_from(error, "读取 operations alert signal 类型失败"))?;
-    let scope: String = row
-        .try_get("scope")
-        .map_err(|error| storage_error_from(error, "读取 operations alert signal 作用域失败"))?;
-    let source: String = row
-        .try_get("source")
-        .map_err(|error| storage_error_from(error, "读取 operations alert signal 来源失败"))?;
-    let count: i64 = row
-        .try_get("count_value")
-        .map_err(|error| storage_error_from(error, "读取 operations alert signal 计数失败"))?;
-    let age_seconds: i64 = row
-        .try_get("age_seconds")
-        .map_err(|error| storage_error_from(error, "读取 operations alert signal 年龄失败"))?;
+    let fingerprint: Vec<u8> =
+        row.field("fingerprint", "读取 operations alert signal fingerprint 失败")?;
+    let kind: String = row.field("kind", "读取 operations alert signal 类型失败")?;
+    let scope: String = row.field("scope", "读取 operations alert signal 作用域失败")?;
+    let source: String = row.field("source", "读取 operations alert signal 来源失败")?;
+    let count: i64 = row.field("count_value", "读取 operations alert signal 计数失败")?;
+    let age_seconds: i64 = row.field("age_seconds", "读取 operations alert signal 年龄失败")?;
     let kind =
         parse_kind(&kind).ok_or_else(|| storage_error("operations alert signal 类型未知"))?;
     let source =
@@ -48,20 +36,14 @@ pub(super) fn map_batch_items(
 ) -> Result<Vec<OperationsAlertBatchItem>, ApplicationError> {
     let mut result = Vec::with_capacity(rows.len());
     for row in rows {
-        let fingerprint = digest_from_bytes(row.try_get("fingerprint").map_err(|error| {
-            storage_error_from(error, "读取 operations alert 条目 fingerprint 失败")
-        })?)?;
+        let fingerprint = digest_from_bytes(
+            row.field("fingerprint", "读取 operations alert 条目 fingerprint 失败")?,
+        )?;
         result.push(OperationsAlertBatchItem {
             fingerprint,
-            signal_version: row
-                .try_get("signal_version")
-                .map_err(|error| storage_error_from(error, "读取 operations alert 条目版本失败"))?,
-            ordinal: row
-                .try_get("ordinal")
-                .map_err(|error| storage_error_from(error, "读取 operations alert 条目序号失败"))?,
-            summary: row
-                .try_get("rendered_summary")
-                .map_err(|error| storage_error_from(error, "读取 operations alert 条目摘要失败"))?,
+            signal_version: row.field("signal_version", "读取 operations alert 条目版本失败")?,
+            ordinal: row.field("ordinal", "读取 operations alert 条目序号失败")?,
+            summary: row.field("rendered_summary", "读取 operations alert 条目摘要失败")?,
         });
     }
     if result.is_empty() {

@@ -7,15 +7,15 @@ use auction_application::auction::{
 use auction_application::core::ApplicationError;
 use auction_application::public::SettledAuctionSummary;
 use auction_time::Timestamp;
-use sqlx::Row;
 use uuid::Uuid;
 
 use super::mapping::{
     map_postgres_current, map_postgres_summary, map_realtime_status, validate_list_request,
 };
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 目录和按 ID 摘要对停用世界采用同一门禁，已结算历史仍可公开读取。
 macro_rules! public_auction_world_visibility_sql {
@@ -52,11 +52,8 @@ pub(super) async fn list(
     // 仅额外探测行采用饱和加法；i64::MAX 已覆盖可表示行数，不改变请求及响应数量。
     let query_limit = if use_cursor { request.limit.saturating_add(1) } else { request.limit };
     // 数字页总数与条目共享 MVCC 快照；越界空页仍返回完整筛选集的总数。
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开始公开拍卖列表快照失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开始公开拍卖列表快照失败")?;
     let total = if use_cursor {
         None
     } else {
@@ -74,7 +71,7 @@ pub(super) async fn list(
             .bind(request.world_id.as_deref())
             .fetch_one(&mut *transaction)
             .await
-            .map_err(|error| storage_error_from(error, "读取公开拍卖列表总数失败"))?,
+            .sql_context("读取公开拍卖列表总数失败")?,
         )
     };
     // 先确定当前页拍卖，再聚合其 lot；历史页不必为页外场次重复扫描和汇总全部装备。
@@ -141,12 +138,8 @@ pub(super) async fn list(
     .bind(if use_cursor { 0 } else { request.offset })
     .bind(request.include_forum_thread_url)
     .fetch_all(&mut *transaction)
-    .await
-    .map_err(|error| storage_error_from(error, "读取公开拍卖列表失败"))?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "结束公开拍卖列表快照失败"))?;
+    .await.sql_context("读取公开拍卖列表失败")?;
+    transaction.commit().await.sql_context("结束公开拍卖列表快照失败")?;
     let mut entries = rows.into_iter().map(map_postgres_summary).collect::<Result<Vec<_>, _>>()?;
     let entry_count =
         i64::try_from(entries.len()).map_err(|_| storage_error("公开拍卖页大小溢出"))?;
@@ -177,11 +170,8 @@ pub(super) async fn settled_summary(
     store: &DatabaseStore,
     auction_id: Uuid,
 ) -> Result<Option<SettledAuctionSummary>, ApplicationError> {
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开始公开结算场次摘要快照失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开始公开结算场次摘要快照失败")?;
     let row = sqlx::query_as::<_, (Uuid, String, i64, Option<Timestamp>)>(concat!(
         "SELECT a.id, a.world_id, a.sequence, ",
         public_auction_effective_end_sql!(),
@@ -199,11 +189,8 @@ pub(super) async fn settled_summary(
     .bind(auction_id)
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取公开结算场次摘要失败"))?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "结束公开结算场次摘要快照失败"))?;
+    .sql_context("读取公开结算场次摘要失败")?;
+    transaction.commit().await.sql_context("结束公开结算场次摘要快照失败")?;
     Ok(row.map(|(id, world_id, sequence, effective_end_at)| SettledAuctionSummary {
         id,
         world_id,
@@ -237,7 +224,7 @@ pub(super) async fn current(
     .bind(world_id)
     .fetch_optional(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取当前公开拍卖失败"))?;
+    .sql_context("读取当前公开拍卖失败")?;
 
     row.map(map_postgres_current).transpose()
 }
@@ -266,12 +253,10 @@ pub(super) async fn realtime_status(
     .bind(auction_id)
     .fetch_optional(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取 Public realtime 拍卖状态失败"))?;
+    .sql_context("读取 Public realtime 拍卖状态失败")?;
 
     row.map(|row| {
-        let status: String = row
-            .try_get("status")
-            .map_err(|error| storage_error_from(error, "读取 Public realtime 拍卖状态失败"))?;
+        let status: String = row.field("status", "读取 Public realtime 拍卖状态失败")?;
         if status == "settled" {
             return map_realtime_status(&status);
         }

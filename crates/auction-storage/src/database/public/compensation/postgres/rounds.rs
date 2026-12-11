@@ -7,13 +7,14 @@ use auction_application::public::{
 };
 use auction_domain::SettlementMode;
 use auction_time::Timestamp;
+use sqlx::PgConnection;
 use sqlx::postgres::PgRow;
-use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 在调用方的只读快照中读取单场已结算批次摘要；未结算或不存在时返回 `None`。
 pub(super) async fn load_round(
@@ -36,54 +37,28 @@ pub(super) async fn load_round(
     .bind(auction_id)
     .fetch_optional(connection)
     .await
-    .map_err(|error| storage_error_from(error, "读取公开补偿池批次失败"))?
+    .sql_context("读取公开补偿池批次失败")?
     .map(|row| map_round(&row))
     .transpose()
 }
 
 fn map_round(row: &PgRow) -> Result<PublicCompensationRound, ApplicationError> {
-    let policy_mode: String = row
-        .try_get("policy_mode")
-        .map_err(|error| storage_error_from(error, "读取补偿池结算策略失败"))?;
+    let policy_mode: String = row.field("policy_mode", "读取补偿池结算策略失败")?;
     Ok(PublicCompensationRound {
-        auction_id: row
-            .try_get("auction_id")
-            .map_err(|error| storage_error_from(error, "读取补偿池拍卖标识失败"))?,
-        world_id: row
-            .try_get("world_id")
-            .map_err(|error| storage_error_from(error, "读取补偿池世界标识失败"))?,
-        auction_sequence: row
-            .try_get("auction_sequence")
-            .map_err(|error| storage_error_from(error, "读取补偿池拍卖序号失败"))?,
+        auction_id: row.field("auction_id", "读取补偿池拍卖标识失败")?,
+        world_id: row.field("world_id", "读取补偿池世界标识失败")?,
+        auction_sequence: row.field("auction_sequence", "读取补偿池拍卖序号失败")?,
         policy_mode: SettlementMode::from_name(&policy_mode)
             .ok_or_else(|| storage_error("补偿池结算策略不在公开闭集内"))?,
-        opening_balance: row
-            .try_get("opening_balance")
-            .map_err(|error| storage_error_from(error, "读取补偿池期初余额失败"))?,
-        tax_income: row
-            .try_get("tax_income")
-            .map_err(|error| storage_error_from(error, "读取补偿池税收失败"))?,
-        discount_demand: row
-            .try_get("discount_demand")
-            .map_err(|error| storage_error_from(error, "读取补偿池折扣需求失败"))?,
-        compensation_out: row
-            .try_get("compensation_out")
-            .map_err(|error| storage_error_from(error, "读取补偿池支出失败"))?,
-        closing_balance: row
-            .try_get("closing_balance")
-            .map_err(|error| storage_error_from(error, "读取补偿池期末余额失败"))?,
-        movement_count: row
-            .try_get("movement_count")
-            .map_err(|error| storage_error_from(error, "读取补偿池账本笔数失败"))?,
-        reversal_count: row
-            .try_get("reversal_count")
-            .map_err(|error| storage_error_from(error, "读取补偿池冲正笔数失败"))?,
-        reversal_amount: row
-            .try_get("reversal_amount")
-            .map_err(|error| storage_error_from(error, "读取补偿池冲正金额失败"))?,
-        settled_at: row
-            .try_get("settled_at")
-            .map_err(|error| storage_error_from(error, "读取补偿池结算时间失败"))?,
+        opening_balance: row.field("opening_balance", "读取补偿池期初余额失败")?,
+        tax_income: row.field("tax_income", "读取补偿池税收失败")?,
+        discount_demand: row.field("discount_demand", "读取补偿池折扣需求失败")?,
+        compensation_out: row.field("compensation_out", "读取补偿池支出失败")?,
+        closing_balance: row.field("closing_balance", "读取补偿池期末余额失败")?,
+        movement_count: row.field("movement_count", "读取补偿池账本笔数失败")?,
+        reversal_count: row.field("reversal_count", "读取补偿池冲正笔数失败")?,
+        reversal_amount: row.field("reversal_amount", "读取补偿池冲正金额失败")?,
+        settled_at: row.field("settled_at", "读取补偿池结算时间失败")?,
     })
 }
 
@@ -100,11 +75,8 @@ pub(crate) async fn list(
     // 仅额外探测行采用饱和加法；i64::MAX 已覆盖可表示行数，不改变请求及响应数量。
     let query_limit = if use_cursor { request.limit.saturating_add(1) } else { request.limit };
 
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启公开补偿池读取事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启公开补偿池读取事务失败")?;
 
     // 先按原游标或编号页选定批次，再读取账本合计，避免页外场次重复执行 LATERAL 聚合。
     let rows = sqlx::query(concat!(
@@ -140,7 +112,7 @@ pub(crate) async fn list(
     .bind(if use_cursor { 0 } else { request.offset })
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取公开补偿池批次失败"))?;
+    .sql_context("读取公开补偿池批次失败")?;
 
     let mut entries = rows.iter().map(map_round).collect::<Result<Vec<_>, ApplicationError>>()?;
 
@@ -174,7 +146,7 @@ pub(crate) async fn list(
             )
             .fetch_one(&mut *transaction)
             .await
-            .map_err(|error| storage_error_from(error, "统计公开补偿池批次失败"))?,
+            .sql_context("统计公开补偿池批次失败")?,
         )
     };
 
@@ -182,13 +154,9 @@ pub(crate) async fn list(
     let state = sqlx::query("SELECT balance, updated_at FROM public.compensation_pool")
         .fetch_one(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取公开补偿池余额失败"))?;
-    let balance: i64 = state
-        .try_get("balance")
-        .map_err(|error| storage_error_from(error, "读取公开补偿池余额字段失败"))?;
-    let updated_at: Timestamp = state
-        .try_get("updated_at")
-        .map_err(|error| storage_error_from(error, "读取公开补偿池更新时间失败"))?;
+        .sql_context("读取公开补偿池余额失败")?;
+    let balance: i64 = state.field("balance", "读取公开补偿池余额字段失败")?;
+    let updated_at: Timestamp = state.field("updated_at", "读取公开补偿池更新时间失败")?;
 
     let page = PublicCompensationPage {
         entries,
@@ -200,10 +168,7 @@ pub(crate) async fn list(
         next_cursor,
         has_more,
     };
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交公开补偿池读取事务失败"))?;
+    transaction.commit().await.sql_context("提交公开补偿池读取事务失败")?;
     page.validate().map_err(storage_error)?;
     Ok(page)
 }

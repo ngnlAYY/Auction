@@ -11,6 +11,8 @@ use uuid::Uuid;
 
 use super::rounds::load_round;
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::settlement::holding::leader_held_nanos;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
@@ -21,17 +23,11 @@ pub(crate) async fn movements(
     auction_id: Uuid,
     request: PublicCompensationMovementRequest,
 ) -> Result<Option<PublicCompensationMovementPage>, ApplicationError> {
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启公开补偿账本读取事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启公开补偿账本读取事务失败")?;
 
     let Some(round) = load_round(&mut transaction, auction_id).await? else {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交公开补偿账本空结果事务失败"))?;
+        transaction.commit().await.sql_context("提交公开补偿账本空结果事务失败")?;
         return Ok(None);
     };
 
@@ -68,50 +64,31 @@ pub(crate) async fn movements(
     .bind(request.offset)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取公开补偿账本条目失败"))?;
+    .sql_context("读取公开补偿账本条目失败")?;
 
     let entries = rows
         .into_iter()
         .map(|row| {
-            let kind: String = row
-                .try_get("movement_kind")
-                .map_err(|error| storage_error_from(error, "读取补偿账本类型失败"))?;
+            let kind: String = row.field("movement_kind", "读取补偿账本类型失败")?;
             let kind = PublicCompensationMovementKind::parse(&kind)
                 .ok_or_else(|| storage_error("补偿账本类型不在公开闭集内"))?;
-            let created_at: Timestamp = row
-                .try_get("created_at")
-                .map_err(|error| storage_error_from(error, "读取补偿账本时间失败"))?;
+            let created_at: Timestamp = row.field("created_at", "读取补偿账本时间失败")?;
             Ok(PublicCompensationMovement {
-                auction_id: row
-                    .try_get("auction_id")
-                    .map_err(|error| storage_error_from(error, "读取补偿账本条目拍卖标识失败"))?,
-                sequence: row
-                    .try_get("entry_sequence")
-                    .map_err(|error| storage_error_from(error, "读取补偿账本序号失败"))?,
-                lot_id: row
-                    .try_get("lot_id")
-                    .map_err(|error| storage_error_from(error, "读取补偿账本 lot 标识失败"))?,
-                lot_number: row
-                    .try_get("lot_number")
-                    .map_err(|error| storage_error_from(error, "读取补偿账本 lot 序号失败"))?,
-                equipment_name: row
-                    .try_get("equipment_name")
-                    .map_err(|error| storage_error_from(error, "读取补偿账本装备名称失败"))?,
-                equipment_category: row
-                    .try_get("equipment_category")
-                    .map_err(|error| storage_error_from(error, "读取补偿账本装备分类失败"))?,
+                auction_id: row.field("auction_id", "读取补偿账本条目拍卖标识失败")?,
+                sequence: row.field("entry_sequence", "读取补偿账本序号失败")?,
+                lot_id: row.field("lot_id", "读取补偿账本 lot 标识失败")?,
+                lot_number: row.field("lot_number", "读取补偿账本 lot 序号失败")?,
+                equipment_name: row.field("equipment_name", "读取补偿账本装备名称失败")?,
+                equipment_category: row.field("equipment_category", "读取补偿账本装备分类失败")?,
                 equipment_id: row
                     .try_get::<Option<Uuid>, _>("equipment_id")
                     .map_err(|error| storage_error_from(error, "读取补偿账本装备标识失败"))?
                     .map(auction_domain::EquipmentId::from_uuid),
                 projected_game_equipment_url: {
-                    let world: Option<String> = row
-                        .try_get("equipment_world_id")
-                        .map_err(|error| storage_error_from(error, "读取补偿账本装备世界失败"))?;
+                    let world: Option<String> =
+                        row.field("equipment_world_id", "读取补偿账本装备世界失败")?;
                     let external_id: Option<String> =
-                        row.try_get("external_equipment_id").map_err(|error| {
-                            storage_error_from(error, "读取补偿账本装备外部标识失败")
-                        })?;
+                        row.field("external_equipment_id", "读取补偿账本装备外部标识失败")?;
                     match (world.as_deref(), external_id.as_deref()) {
                         (Some("main"), Some(id)) => {
                             Some(format!("https://hentaiverse.org/equip/{id}"))
@@ -140,12 +117,8 @@ pub(crate) async fn movements(
                     .try_get::<Option<i64>, _>("leader_held_nanos")
                     .map_err(|error| storage_error_from(error, "读取补偿账本累计领先时长失败"))?,
                 kind,
-                amount: row
-                    .try_get("amount")
-                    .map_err(|error| storage_error_from(error, "读取补偿账本金额失败"))?,
-                balance_after: row
-                    .try_get("balance_after")
-                    .map_err(|error| storage_error_from(error, "读取补偿账本余额失败"))?,
+                amount: row.field("amount", "读取补偿账本金额失败")?,
+                balance_after: row.field("balance_after", "读取补偿账本余额失败")?,
                 created_at,
             })
         })
@@ -158,10 +131,7 @@ pub(crate) async fn movements(
         limit: request.limit,
         offset: request.offset,
     };
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交公开补偿账本读取事务失败"))?;
+    transaction.commit().await.sql_context("提交公开补偿账本读取事务失败")?;
     page.validate().map_err(storage_error)?;
     Ok(Some(page))
 }

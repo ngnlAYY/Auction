@@ -7,6 +7,7 @@ use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
 
 use crate::database::DatabaseStore;
+use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
@@ -72,27 +73,13 @@ async fn list_postgres(
         .into_iter()
         .map(|row| {
             let record = AdminRenameRecord {
-                id: row
-                    .try_get("id")
-                    .map_err(|error| storage_error_from(error, "读取改名记录标识失败"))?,
-                user_id: row
-                    .try_get("user_id")
-                    .map_err(|error| storage_error_from(error, "读取改名用户标识失败"))?,
-                user_state_version: row
-                    .try_get("user_state_version")
-                    .map_err(|error| storage_error_from(error, "读取改名用户版本失败"))?,
-                previous_username: row
-                    .try_get("previous_username")
-                    .map_err(|error| storage_error_from(error, "读取改名前用户名失败"))?,
-                next_username: row
-                    .try_get("next_username")
-                    .map_err(|error| storage_error_from(error, "读取改名后用户名失败"))?,
-                actor: row
-                    .try_get("actor")
-                    .map_err(|error| storage_error_from(error, "读取改名 actor 失败"))?,
-                created_at: row
-                    .try_get::<Timestamp, _>("created_at")
-                    .map_err(|error| storage_error_from(error, "读取改名时间失败"))?,
+                id: row.field("id", "读取改名记录标识失败")?,
+                user_id: row.field("user_id", "读取改名用户标识失败")?,
+                user_state_version: row.field("user_state_version", "读取改名用户版本失败")?,
+                previous_username: row.field("previous_username", "读取改名前用户名失败")?,
+                next_username: row.field("next_username", "读取改名后用户名失败")?,
+                actor: row.field("actor", "读取改名 actor 失败")?,
+                created_at: row.field::<Timestamp>("created_at", "读取改名时间失败")?,
                 reverted_at: row
                     .try_get::<Option<Timestamp>, _>("reverted_at")
                     .map_err(|error| storage_error_from(error, "读取改名回滚时间失败"))?,

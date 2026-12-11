@@ -6,10 +6,10 @@ use auction_application::operations::{
     OperationsAlertNotificationSnapshot,
 };
 use auction_time::Timestamp;
-use sqlx::Row;
 
 use super::UNDISPOSED;
-use crate::database::storage_error_from;
+use crate::database::RowField;
+use crate::database::SqlContext;
 
 pub(super) async fn mail_snapshot(
     pool: &crate::database::TrackedPool<sqlx::Postgres>,
@@ -55,21 +55,12 @@ pub(super) async fn mail_snapshot(
     )
     .bind(now)
     .fetch_one(pool)
-    .await
-    .map_err(|error| storage_error_from(error, "读取 operations alert 收件轮询水位失败"))?;
+    .await.sql_context("读取 operations alert 收件轮询水位失败")?;
     Ok(OperationsAlertMailSnapshot {
-        last_poll_age_seconds: row
-            .try_get("last_poll_age")
-            .map_err(|error| storage_error_from(error, "读取收件轮询时间失败"))?,
-        consecutive_failures: row
-            .try_get("consecutive_failures")
-            .map_err(|error| storage_error_from(error, "读取收件轮询失败次数失败"))?,
-        sent_pages_scanned: row
-            .try_get("sent_pages_scanned")
-            .map_err(|error| storage_error_from(error, "读取 Sent 完整枚举页数失败"))?,
-        sent_page_limit: row
-            .try_get("sent_page_limit")
-            .map_err(|error| storage_error_from(error, "读取 Sent 完整枚举页数上限失败"))?,
+        last_poll_age_seconds: row.field("last_poll_age", "读取收件轮询时间失败")?,
+        consecutive_failures: row.field("consecutive_failures", "读取收件轮询失败次数失败")?,
+        sent_pages_scanned: row.field("sent_pages_scanned", "读取 Sent 完整枚举页数失败")?,
+        sent_page_limit: row.field("sent_page_limit", "读取 Sent 完整枚举页数上限失败")?,
     })
 }
 
@@ -90,14 +81,10 @@ pub(super) async fn credential_snapshot(
     )
     .fetch_one(pool)
     .await
-    .map_err(|error| storage_error_from(error, "读取 operations alert 凭据状态失败"))?;
+    .sql_context("读取 operations alert 凭据状态失败")?;
     Ok(OperationsAlertCredentialSnapshot {
-        invalid_mail_cookie: row
-            .try_get("invalid_mail_cookie")
-            .map_err(|error| storage_error_from(error, "读取邮件凭据失效计数失败"))?,
-        invalid_external_api: row
-            .try_get("invalid_external_api")
-            .map_err(|error| storage_error_from(error, "读取外部凭据失效计数失败"))?,
+        invalid_mail_cookie: row.field("invalid_mail_cookie", "读取邮件凭据失效计数失败")?,
+        invalid_external_api: row.field("invalid_external_api", "读取外部凭据失效计数失败")?,
     })
 }
 
@@ -145,26 +132,15 @@ pub(super) async fn forum_snapshot(
     .bind(now)
     .fetch_one(pool)
     .await
-    .map_err(|error| storage_error_from(error, "读取 operations alert 论坛失败水位失败"))?;
+    .sql_context("读取 operations alert 论坛失败水位失败")?;
     Ok(OperationsAlertForumSnapshot {
-        sync_failed_count: row
-            .try_get("sync_failed")
-            .map_err(|error| storage_error_from(error, "读取论坛发布失败计数失败"))?,
-        oldest_sync_failed_age_seconds: row
-            .try_get("oldest_sync_age")
-            .map_err(|error| storage_error_from(error, "读取论坛发布失败时间失败"))?,
-        message_failed_count: row
-            .try_get("message_failed")
-            .map_err(|error| storage_error_from(error, "读取论坛私信失败计数失败"))?,
+        sync_failed_count: row.field("sync_failed", "读取论坛发布失败计数失败")?,
+        oldest_sync_failed_age_seconds: row.field("oldest_sync_age", "读取论坛发布失败时间失败")?,
+        message_failed_count: row.field("message_failed", "读取论坛私信失败计数失败")?,
         oldest_message_failed_age_seconds: row
-            .try_get("oldest_message_age")
-            .map_err(|error| storage_error_from(error, "读取论坛私信失败时间失败"))?,
-        remote_page_count: row
-            .try_get("remote_page_count")
-            .map_err(|error| storage_error_from(error, "读取论坛远端分页页数失败"))?,
-        remote_page_limit: row
-            .try_get("remote_page_limit")
-            .map_err(|error| storage_error_from(error, "读取论坛远端分页页数上限失败"))?,
+            .field("oldest_message_age", "读取论坛私信失败时间失败")?,
+        remote_page_count: row.field("remote_page_count", "读取论坛远端分页页数失败")?,
+        remote_page_limit: row.field("remote_page_limit", "读取论坛远端分页页数上限失败")?,
     })
 }
 
@@ -201,19 +177,11 @@ pub(super) async fn notification_snapshot(
         .bind(now)
         .fetch_one(pool)
         .await
-        .map_err(|error| storage_error_from(error, "读取 operations alert 通知失败水位失败"))?;
+        .sql_context("读取 operations alert 通知失败水位失败")?;
     Ok(OperationsAlertNotificationSnapshot {
-        failed_count: row
-            .try_get("failed")
-            .map_err(|error| storage_error_from(error, "读取通知失败计数失败"))?,
-        oldest_failed_age_seconds: row
-            .try_get("oldest_failed_age")
-            .map_err(|error| storage_error_from(error, "读取通知失败时间失败"))?,
-        postage_insufficient_count: row
-            .try_get("postage")
-            .map_err(|error| storage_error_from(error, "读取邮资不足计数失败"))?,
-        oldest_postage_age_seconds: row
-            .try_get("oldest_postage_age")
-            .map_err(|error| storage_error_from(error, "读取邮资不足时间失败"))?,
+        failed_count: row.field("failed", "读取通知失败计数失败")?,
+        oldest_failed_age_seconds: row.field("oldest_failed_age", "读取通知失败时间失败")?,
+        postage_insufficient_count: row.field("postage", "读取邮资不足计数失败")?,
+        oldest_postage_age_seconds: row.field("oldest_postage_age", "读取邮资不足时间失败")?,
     })
 }

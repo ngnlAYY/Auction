@@ -6,6 +6,8 @@ use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
 
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::auction::snapshot::{auction_snapshot_columns, decode_auction_snapshot};
 use crate::database::storage_error;
 use crate::database::storage_error_from;
@@ -28,13 +30,8 @@ async fn list_postgres(
     store: &crate::database::DatabaseStore,
     request: &AdminAuctionListRequest,
 ) -> Result<AdminAuctionPage, ApplicationError> {
-    use sqlx::Row;
-
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 Admin 拍卖列表读取事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启 Admin 拍卖列表读取事务失败")?;
 
     let total: i64 = sqlx::query_scalar(
         "SELECT count(*)
@@ -46,7 +43,7 @@ async fn list_postgres(
     .bind(request.status.as_deref())
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 Admin 拍卖列表总数失败"))?;
+    .sql_context("读取 Admin 拍卖列表总数失败")?;
 
     // 计数保持完整筛选集；lot 汇总只处理当前页，避免历史场次越多每页扫描越重。
     let rows = sqlx::query(concat!(
@@ -80,7 +77,7 @@ async fn list_postgres(
     .bind(request.offset)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 Admin 拍卖列表失败"))?;
+    .sql_context("读取 Admin 拍卖列表失败")?;
 
     let entries = rows
         .into_iter()
@@ -89,12 +86,9 @@ async fn list_postgres(
                 .map_err(|(context, error)| storage_error_from(error, context))?;
             let summary = AdminAuctionSummary {
                 auction,
-                scheduled_ends_at: row.try_get("scheduled_ends_at").map_err(|error| {
-                    storage_error_from(error, "读取 Admin 拍卖预计结束时间失败")
-                })?,
-                lot_count: row
-                    .try_get("lot_count")
-                    .map_err(|error| storage_error_from(error, "读取 Admin 拍卖 lot 数量失败"))?,
+                scheduled_ends_at: row
+                    .field("scheduled_ends_at", "读取 Admin 拍卖预计结束时间失败")?,
+                lot_count: row.field("lot_count", "读取 Admin 拍卖 lot 数量失败")?,
             };
             if !summary.validate()
                 || request
@@ -109,10 +103,7 @@ async fn list_postgres(
         })
         .collect::<Result<Vec<_>, ApplicationError>>()?;
 
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 Admin 拍卖列表读取事务失败"))?;
+    transaction.commit().await.sql_context("提交 Admin 拍卖列表读取事务失败")?;
     let page = AdminAuctionPage { entries, total, limit: request.limit, offset: request.offset };
     if !page.validate(request) {
         return Err(storage_error("Admin 拍卖列表存储返回不变量失败"));

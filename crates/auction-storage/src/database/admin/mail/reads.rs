@@ -13,6 +13,8 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::mapping::{map_intake_delivery, map_intake_summary, map_mail_poller, map_poll_state};
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error_from;
 
 pub(super) async fn get_poll_state_postgres(
@@ -27,7 +29,7 @@ pub(super) async fn get_poll_state_postgres(
     .bind(request.mailbox_key)
     .fetch_optional(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 邮件轮询状态失败"))?;
+    .sql_context("读取 PostgreSQL 邮件轮询状态失败")?;
     let Some(row) = row else {
         return Err(ApplicationError::AdminMailTransaction(AdminMailTransactionError::NotFound));
     };
@@ -68,7 +70,7 @@ pub(super) async fn dashboard_snapshot_postgres(
     .bind(POLLER_SENTINEL_ROWS)
     .fetch_all(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 邮件轮询器 dashboard 摘要失败"))?;
+    .sql_context("读取 PostgreSQL 邮件轮询器 dashboard 摘要失败")?;
     if rows.len() > MAX_ADMIN_MAIL_POLLER_COUNT {
         return Err(ApplicationError::AdminMail(AdminMailError::InvalidProjection));
     }
@@ -97,11 +99,8 @@ pub(super) async fn list_intakes_postgres(
     request: AdminMailIntakeFilter,
 ) -> Result<AdminMailIntakePage, ApplicationError> {
     // 与 delivery 列表共用只读一致快照，保留 total/当前页原子投影，不参与写事务的 SSI。
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启邮件入站读取事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启邮件入站读取事务失败")?;
 
     // 可选空串与省略具有相同筛选语义，不能绑定为 column = ''。
     let mailbox_key = request.mailbox_key.as_deref().filter(|value| !value.is_empty());
@@ -130,7 +129,7 @@ pub(super) async fn list_intakes_postgres(
     .bind(received_to)
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "统计邮件入站记录失败"))?;
+    .sql_context("统计邮件入站记录失败")?;
     let rows = sqlx::query(
         "SELECT id, mailbox_key, external_mail_id, world_id, mail_kind, status,
                 decision_code, received_at, processed_at, sender, subject,
@@ -157,13 +156,10 @@ pub(super) async fn list_intakes_postgres(
     .bind(request.offset())
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取邮件入站列表失败"))?;
+    .sql_context("读取邮件入站列表失败")?;
     let items =
         rows.into_iter().map(|row| map_intake_summary(&row)).collect::<Result<Vec<_>, _>>()?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交邮件入站读取事务失败"))?;
+    transaction.commit().await.sql_context("提交邮件入站读取事务失败")?;
     let page =
         AdminMailIntakePage { items, total, page: request.page, page_size: request.page_size };
     if page.validate(&request) {
@@ -178,11 +174,8 @@ pub(super) async fn get_intake_postgres(
     intake_id: Uuid,
 ) -> Result<Option<AdminMailIntakeDetail>, ApplicationError> {
     // Intake metadata and delivery references must describe one committed database snapshot.
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启邮件入站详情读取事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启邮件入站详情读取事务失败")?;
     let row = sqlx::query(
         "SELECT id, mailbox_key, external_mail_id, world_id, mail_kind, status,
                 decision_code, received_at, processed_at, sender, subject,
@@ -193,18 +186,14 @@ pub(super) async fn get_intake_postgres(
     .bind(intake_id)
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 邮件入站详情失败"))?;
+    .sql_context("读取 PostgreSQL 邮件入站详情失败")?;
     let Some(row) = row else {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交邮件入站详情空快照事务失败"))?;
+        transaction.commit().await.sql_context("提交邮件入站详情空快照事务失败")?;
         return Ok(None);
     };
     let summary = map_intake_summary(&row)?;
-    let decision_metadata: Json<Value> = row
-        .try_get("decision_metadata")
-        .map_err(|error| storage_error_from(error, "读取邮件决定元数据失败"))?;
+    let decision_metadata: Json<Value> =
+        row.field("decision_metadata", "读取邮件决定元数据失败")?;
     let metadata = super::mapping::decode_metadata(decision_metadata.0)?;
     if !summary.validate() || !metadata.validate() {
         return Err(ApplicationError::AdminMail(AdminMailError::InvalidProjection));
@@ -221,12 +210,8 @@ pub(super) async fn get_intake_postgres(
         Vec::new()
     } else {
         // 原行标识才是关联依据，摘要里的占位不能匹配其他邮件的投递。
-        let world_id: &str = row
-            .try_get("world_id")
-            .map_err(|error| storage_error_from(error, "读取邮件世界标识失败"))?;
-        let external_mail_id: &str = row
-            .try_get("external_mail_id")
-            .map_err(|error| storage_error_from(error, "读取外部邮件标识失败"))?;
+        let world_id: &str = row.field("world_id", "读取邮件世界标识失败")?;
+        let external_mail_id: &str = row.field("external_mail_id", "读取外部邮件标识失败")?;
         let rows = sqlx::query(
             "SELECT id, payload_operation AS operation, recipient, status,
                     fencing_version, attempt_count, failure_code, external_reference,
@@ -253,7 +238,7 @@ pub(super) async fn get_intake_postgres(
         .bind(external_mail_id)
         .fetch_all(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取邮件关联 delivery 失败"))?;
+        .sql_context("读取邮件关联 delivery 失败")?;
         let returned_ids = rows
             .iter()
             .map(|row| {
@@ -282,10 +267,7 @@ pub(super) async fn get_intake_postgres(
     if deliveries.iter().any(|value| !value.validate()) {
         return Err(ApplicationError::AdminMail(AdminMailError::InvalidProjection));
     }
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交邮件入站详情读取事务失败"))?;
+    transaction.commit().await.sql_context("提交邮件入站详情读取事务失败")?;
     Ok(Some(AdminMailIntakeDetail {
         summary,
         metadata,

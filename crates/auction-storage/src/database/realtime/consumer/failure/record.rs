@@ -5,8 +5,8 @@ use auction_time::Timestamp;
 use sqlx::Connection;
 use uuid::Uuid;
 
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 pub(crate) async fn record_failure_postgres(
     connection: &mut sqlx::PgConnection,
@@ -17,17 +17,15 @@ pub(crate) async fn record_failure_postgres(
     safe_detail: &str,
     failed_at: Timestamp,
 ) -> Result<(), ApplicationError> {
-    let mut transaction = connection
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "打开 PostgreSQL 实时失败记录事务失败"))?;
+    let mut transaction =
+        connection.begin().await.sql_context("打开 PostgreSQL 实时失败记录事务失败")?;
     let result = async {
         let event_stream: Option<String> =
             sqlx::query_scalar("SELECT stream_key FROM public.realtime_events WHERE event_id = $1")
                 .bind(event_id)
                 .fetch_optional(&mut *transaction)
                 .await
-                .map_err(|error| storage_error_from(error, "校验 PostgreSQL 实时失败事件失败"))?;
+                .sql_context("校验 PostgreSQL 实时失败事件失败")?;
         if event_stream.as_deref() != Some(stream_key) {
             return Err(storage_error("PostgreSQL 实时失败事件不属于指定 stream"));
         }
@@ -49,15 +47,12 @@ pub(crate) async fn record_failure_postgres(
         .bind(failed_at)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "写入 PostgreSQL 实时失败记录失败"))?;
+        .sql_context("写入 PostgreSQL 实时失败记录失败")?;
         Ok::<(), ApplicationError>(())
     }
     .await;
     match result {
-        Ok(()) => transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交 PostgreSQL 实时失败记录事务失败")),
+        Ok(()) => transaction.commit().await.sql_context("提交 PostgreSQL 实时失败记录事务失败"),
         Err(error) => {
             let _ = transaction.rollback().await;
             Err(error)

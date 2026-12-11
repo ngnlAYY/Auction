@@ -5,8 +5,8 @@ use auction_application::forum::{ForumRenderedPost, ForumRenderedThread, ForumRe
 use auction_time::Timestamp;
 
 use super::super::super::DatabaseStore;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 首楼加续页的目录总页数；超出存储列范围时失败关闭。
 fn catalog_page_count(topic: &ForumReplyTopic) -> Result<i32, ApplicationError> {
@@ -28,11 +28,7 @@ pub(super) async fn record_fixed_posts_update_postgres(
     next_scan_at: Timestamp,
 ) -> Result<(), ApplicationError> {
     let catalog_page_count = catalog_page_count(topic)?;
-    let mut transaction = store
-        .pool()
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启论坛分页正文证明事务失败"))?;
+    let mut transaction = store.pool().begin().await.sql_context("开启论坛分页正文证明事务失败")?;
     lock_terminal_version(&mut transaction, topic).await?;
     lock_content_claim(&mut transaction, topic).await?;
     let result = sqlx::query(
@@ -84,16 +80,12 @@ pub(super) async fn record_fixed_posts_update_postgres(
     .bind(catalog_page_count)
     .bind(topic.confirmed_terminal_version)
     .execute(&mut *transaction)
-    .await
-    .map_err(|error| storage_error_from(error, "写入论坛固定楼层正文证明失败"))?;
+    .await.sql_context("写入论坛固定楼层正文证明失败")?;
     if result.rows_affected() != 1 {
         return Err(storage_error("论坛固定楼层正文版本已变化"));
     }
     super::super::catalog::update_pages(&mut transaction, topic, catalog).await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交论坛分页正文证明失败"))?;
+    transaction.commit().await.sql_context("提交论坛分页正文证明失败")?;
     Ok(())
 }
 
@@ -106,11 +98,7 @@ pub(super) async fn record_fixed_posts_progress_postgres(
     updated_at: Timestamp,
 ) -> Result<(), ApplicationError> {
     let catalog_page_count = catalog_page_count(topic)?;
-    let mut transaction = store
-        .pool()
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启论坛分页进度事务失败"))?;
+    let mut transaction = store.pool().begin().await.sql_context("开启论坛分页进度事务失败")?;
     lock_content_claim(&mut transaction, topic).await?;
     let result = sqlx::query(
         "UPDATE public.auction_forum_sync
@@ -151,15 +139,12 @@ pub(super) async fn record_fixed_posts_progress_postgres(
     .bind(catalog_page_count)
     .execute(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "写入论坛固定楼层暂存进度失败"))?;
+    .sql_context("写入论坛固定楼层暂存进度失败")?;
     if result.rows_affected() != 1 {
         return Err(storage_error("论坛固定楼层暂存进度 claim 已失效"));
     }
     super::super::catalog::update_pages(&mut transaction, topic, catalog).await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交论坛分页进度失败"))?;
+    transaction.commit().await.sql_context("提交论坛分页进度失败")?;
     Ok(())
 }
 
@@ -171,11 +156,7 @@ pub(super) async fn finish_topic_scan_postgres(
     next_scan_at: Timestamp,
 ) -> Result<(), ApplicationError> {
     let catalog_page_count = catalog_page_count(topic)?;
-    let mut transaction = store
-        .pool()
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启论坛扫描完成事务失败"))?;
+    let mut transaction = store.pool().begin().await.sql_context("开启论坛扫描完成事务失败")?;
     lock_terminal_version(&mut transaction, topic).await?;
     lock_content_claim(&mut transaction, topic).await?;
     let result = sqlx::query(
@@ -218,15 +199,11 @@ pub(super) async fn finish_topic_scan_postgres(
     .bind(catalog_page_count)
     .bind(topic.confirmed_terminal_version)
     .execute(&mut *transaction)
-    .await
-    .map_err(|error| storage_error_from(error, "完成论坛固定楼层扫描失败"))?;
+    .await.sql_context("完成论坛固定楼层扫描失败")?;
     if result.rows_affected() != 1 {
         return Err(storage_error("论坛固定楼层扫描 claim 已失效"));
     }
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交论坛扫描完成事务失败"))?;
+    transaction.commit().await.sql_context("提交论坛扫描完成事务失败")?;
     Ok(())
 }
 
@@ -241,7 +218,7 @@ async fn lock_content_claim(
     .bind(topic.auction_id.as_uuid())
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "锁定论坛内容租约失败"))?;
+    .sql_context("锁定论坛内容租约失败")?;
     Ok(())
 }
 
@@ -262,7 +239,7 @@ async fn lock_terminal_version(
     .bind(version)
     .fetch_one(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "锁定论坛终态版本失败"))?;
+    .sql_context("锁定论坛终态版本失败")?;
     if !matched {
         return Err(storage_error("论坛终态快照版本已变化"));
     }
@@ -273,7 +250,7 @@ async fn lock_terminal_version(
     .bind(topic.auction_id.as_uuid())
     .fetch_one(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "核对论坛终态 pending 边界失败"))?;
+    .sql_context("核对论坛终态 pending 边界失败")?;
     if pending {
         return Err(storage_error("论坛终态仍有 pending 命令，不能完成"));
     }
@@ -326,7 +303,7 @@ pub(super) async fn fail_topic_scan_postgres(
     .bind(catalog_page_count)
     .execute(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "记录论坛固定楼层扫描失败状态失败"))?;
+    .sql_context("记录论坛固定楼层扫描失败状态失败")?;
     if result.rows_affected() != 1 {
         return Err(storage_error("论坛固定楼层扫描失败 claim 已失效"));
     }

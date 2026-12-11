@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::errors::admin_error;
 use super::mapping::{map_postgres_credential, map_storage_error, parse_command, world_scopes};
-use crate::database::storage_error_from;
+use crate::database::SqlContext;
 
 pub(super) async fn list_postgres(
     store: &crate::database::DatabaseStore,
@@ -18,11 +18,8 @@ pub(super) async fn list_postgres(
     store
         .pool()
         .observe_transaction(auction_observability::DatabaseTransactionOwner::Admin, async {
-            let mut transaction = store
-                .pool()
-                .begin_read_snapshot()
-                .await
-                .map_err(|error| storage_error_from(error, "开启凭据列表事务失败"))?;
+            let mut transaction =
+                store.pool().begin_read_snapshot().await.sql_context("开启凭据列表事务失败")?;
 
             let kind = request.kind.map(AdminCredentialKind::as_str);
             let (mail_scope, forum_scope) = world_scopes(request.world, request.kind);
@@ -43,7 +40,7 @@ pub(super) async fn list_postgres(
             .bind(status)
             .fetch_one(&mut *transaction)
             .await
-            .map_err(|error| storage_error_from(error, "统计 Admin 凭据失败"))?;
+            .sql_context("统计 Admin 凭据失败")?;
             let rows = sqlx::query(
                 "SELECT id, credential_kind, scope, label, player_name, status, state_version,
                 created_at, rotated_at, updated_at
@@ -63,11 +60,8 @@ pub(super) async fn list_postgres(
             .bind(request.offset)
             .fetch_all(&mut *transaction)
             .await
-            .map_err(|error| storage_error_from(error, "读取 Admin 凭据列表失败"))?;
-            transaction
-                .commit()
-                .await
-                .map_err(|error| storage_error_from(error, "提交 Admin 凭据列表事务失败"))?;
+            .sql_context("读取 Admin 凭据列表失败")?;
+            transaction.commit().await.sql_context("提交 Admin 凭据列表事务失败")?;
 
             let credentials =
                 rows.iter().map(map_postgres_credential).collect::<Result<Vec<_>, _>>()?;

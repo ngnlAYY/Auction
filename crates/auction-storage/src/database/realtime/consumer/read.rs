@@ -6,27 +6,23 @@ use auction_application::realtime::{
 };
 use sqlx::Connection;
 
-use crate::database::{realtime::event_from_postgres_row, storage_error_from};
+use crate::database::SqlContext;
+use crate::database::realtime::event_from_postgres_row;
 
 pub(super) async fn read_postgres(
     connection: &mut sqlx::PgConnection,
     request: RealtimeConsumerRequest,
 ) -> Result<Option<RealtimeConsumerBatch>, ApplicationError> {
-    let mut transaction = connection
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "打开 PostgreSQL 实时消费快照失败"))?;
+    let mut transaction =
+        connection.begin().await.sql_context("打开 PostgreSQL 实时消费快照失败")?;
     let stream_exists: Option<i32> =
         sqlx::query_scalar("SELECT 1 FROM public.realtime_streams WHERE stream_key = $1")
             .bind(&request.stream_key)
             .fetch_optional(&mut *transaction)
             .await
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时 stream 目录失败"))?;
+            .sql_context("读取 PostgreSQL 实时 stream 目录失败")?;
     if stream_exists.is_none() {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交 PostgreSQL 实时 stream 快照失败"))?;
+        transaction.commit().await.sql_context("提交 PostgreSQL 实时 stream 快照失败")?;
         return Ok(None);
     }
 
@@ -39,7 +35,7 @@ pub(super) async fn read_postgres(
     .bind(&request.stream_key)
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时消费游标失败"))?
+    .sql_context("读取 PostgreSQL 实时消费游标失败")?
     .unwrap_or(0);
     let rows = sqlx::query(
         "SELECT event_id, stream_key, stream_sequence, kind, schema_version,
@@ -54,11 +50,8 @@ pub(super) async fn read_postgres(
     .bind(i64::from(request.batch_size))
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时消费事件失败"))?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 PostgreSQL 实时消费快照失败"))?;
+    .sql_context("读取 PostgreSQL 实时消费事件失败")?;
+    transaction.commit().await.sql_context("提交 PostgreSQL 实时消费快照失败")?;
 
     let events = rows.iter().map(event_from_postgres_row).collect::<Result<Vec<_>, _>>()?;
     Ok(Some(batch(request, after, events)))

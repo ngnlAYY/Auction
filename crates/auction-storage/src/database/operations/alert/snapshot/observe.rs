@@ -4,13 +4,13 @@ use std::collections::HashSet;
 
 use auction_application::core::ApplicationError;
 use auction_application::operations::OperationsAlertObserveCommand;
-use sqlx::Row;
 
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::TrackedPool;
 use crate::database::operations::alert::errors::chrono_duration;
 use crate::database::operations::alert::errors::rollback_operations_alert;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 pub(crate) async fn observe_postgres(
     pool: &TrackedPool<sqlx::Postgres>,
@@ -59,10 +59,7 @@ async fn observe_observations(
     let next_notify_at = now
         .checked_add_signed(batch_window)
         .ok_or_else(|| storage_error("operations alert 首次通知时间溢出"))?;
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 operations alert 观察事务失败"))?;
+    let mut transaction = pool.begin().await.sql_context("开启 operations alert 观察事务失败")?;
 
     if watermark == Watermark::Host {
         // 主机侧报告没有 Worker 的扫描水位可用，必须在事务内确认告警功能仍然启用；
@@ -74,7 +71,7 @@ async fn observe_observations(
         )
         .fetch_optional(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取 operations alert 运行状态失败"))?;
+        .sql_context("读取 operations alert 运行状态失败")?;
         if enabled != Some(true) {
             return rollback_operations_alert(transaction, "operations alert 运行状态未启用").await;
         }
@@ -142,7 +139,7 @@ async fn observe_observations(
             .bind(signal.age_seconds)
             .fetch_one(&mut *transaction)
             .await
-            .map_err(|error| storage_error_from(error, "写入 operations alert signal 失败"))?;
+            .sql_context("写入 operations alert signal 失败")?;
             if state_version <= 0 {
                 return rollback_operations_alert(transaction, "operations alert signal 版本无效")
                     .await;
@@ -165,15 +162,12 @@ async fn observe_observations(
         .bind(observation.source.as_str())
         .fetch_all(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取 operations alert 当前 signal 失败"))?;
+        .sql_context("读取 operations alert 当前 signal 失败")?;
         let mut resolved = Vec::new();
         for row in active_rows {
-            let fingerprint: Vec<u8> = row.try_get("fingerprint").map_err(|error| {
-                storage_error_from(error, "读取 operations alert fingerprint 失败")
-            })?;
-            let kind: String = row
-                .try_get("kind")
-                .map_err(|error| storage_error_from(error, "读取 operations alert kind 失败"))?;
+            let fingerprint: Vec<u8> =
+                row.field("fingerprint", "读取 operations alert fingerprint 失败")?;
+            let kind: String = row.field("kind", "读取 operations alert kind 失败")?;
             if !fingerprints.contains(fingerprint.as_slice()) && !unchecked.contains(&kind.as_str())
             {
                 resolved.push(fingerprint);
@@ -192,9 +186,7 @@ async fn observe_observations(
             .bind(now)
             .execute(&mut *transaction)
             .await
-            .map_err(|error| {
-                storage_error_from(error, "关闭已恢复 operations alert signal 失败")
-            })?;
+            .sql_context("关闭已恢复 operations alert signal 失败")?;
         }
     }
 
@@ -207,14 +199,11 @@ async fn observe_observations(
         .bind(now)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "更新 operations alert 扫描水位失败"))?;
+        .sql_context("更新 operations alert 扫描水位失败")?;
         if runtime_update.rows_affected() != 1 {
             return rollback_operations_alert(transaction, "operations alert 运行状态未启用").await;
         }
     }
 
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 operations alert 观察事务失败"))
+    transaction.commit().await.sql_context("提交 operations alert 观察事务失败")
 }

@@ -17,6 +17,7 @@ use sqlx::{Row, postgres::PgRow};
 use uuid::Uuid;
 
 use super::DatabaseStore;
+use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
@@ -141,27 +142,15 @@ fn stream_key(auction_id: Uuid) -> String {
 /// 实时事件公开投影的行映射；公开读取与 relay 消费共用同一组列。
 fn event_from_postgres_row(row: &PgRow) -> Result<PublicRealtimeEvent, ApplicationError> {
     Ok(PublicRealtimeEvent {
-        event_id: row
-            .try_get("event_id")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时事件标识失败"))?,
-        stream_key: row
-            .try_get("stream_key")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时事件流名失败"))?,
-        stream_sequence: row
-            .try_get("stream_sequence")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时事件序号失败"))?,
-        kind: row
-            .try_get("kind")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时事件类型失败"))?,
-        schema_version: row
-            .try_get("schema_version")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时事件版本失败"))?,
+        event_id: row.field("event_id", "读取 PostgreSQL 实时事件标识失败")?,
+        stream_key: row.field("stream_key", "读取 PostgreSQL 实时事件流名失败")?,
+        stream_sequence: row.field("stream_sequence", "读取 PostgreSQL 实时事件序号失败")?,
+        kind: row.field("kind", "读取 PostgreSQL 实时事件类型失败")?,
+        schema_version: row.field("schema_version", "读取 PostgreSQL 实时事件版本失败")?,
         payload: row
             .try_get::<sqlx::types::Json<Value>, _>("public_payload")
             .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时事件负载失败"))?
             .0,
-        created_at: row
-            .try_get("created_at")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时事件时间失败"))?,
+        created_at: row.field("created_at", "读取 PostgreSQL 实时事件时间失败")?,
     })
 }

@@ -7,12 +7,12 @@ use auction_application::operations::{
 use auction_application::reconciliation::AssetReconciliationStore;
 use auction_observability::{HeartbeatStatus, HeartbeatStore, ServiceName, TracingStatus};
 use auction_time::Timestamp;
-use sqlx::Row;
 
 use super::age_seconds;
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 pub(super) async fn process_snapshot(
     heartbeat_store: &DatabaseStore,
@@ -121,23 +121,15 @@ pub(super) async fn lifecycle_snapshot(
     .bind(now)
     .fetch_one(pool)
     .await
-    .map_err(|error| storage_error_from(error, "读取 operations alert 生命周期水位失败"))?;
+    .sql_context("读取 operations alert 生命周期水位失败")?;
     Ok(OperationsAlertLifecycleSnapshot {
-        phase_overdue_count: row
-            .try_get("phase_overdue")
-            .map_err(|error| storage_error_from(error, "读取场次逾期计数失败"))?,
-        oldest_phase_overdue_age_seconds: row
-            .try_get("oldest_phase_age")
-            .map_err(|error| storage_error_from(error, "读取场次逾期时间失败"))?,
-        proxy_expiry_overdue_count: row
-            .try_get("proxy_overdue")
-            .map_err(|error| storage_error_from(error, "读取慢速代理逾期计数失败"))?,
+        phase_overdue_count: row.field("phase_overdue", "读取场次逾期计数失败")?,
+        oldest_phase_overdue_age_seconds: row.field("oldest_phase_age", "读取场次逾期时间失败")?,
+        proxy_expiry_overdue_count: row.field("proxy_overdue", "读取慢速代理逾期计数失败")?,
         oldest_proxy_overdue_age_seconds: row
-            .try_get("oldest_proxy_age")
-            .map_err(|error| storage_error_from(error, "读取慢速代理逾期时间失败"))?,
+            .field("oldest_proxy_age", "读取慢速代理逾期时间失败")?,
         season_obligations_pending: row
-            .try_get("season_obligations_pending")
-            .map_err(|error| storage_error_from(error, "读取换季未完成义务计数失败"))?,
+            .field("season_obligations_pending", "读取换季未完成义务计数失败")?,
     })
 }
 

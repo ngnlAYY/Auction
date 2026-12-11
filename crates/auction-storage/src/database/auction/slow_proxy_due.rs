@@ -7,12 +7,12 @@ use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
 use auction_domain::{LotId, ProxyAuthorizationId};
 use auction_time::Timestamp;
-use sqlx::Row;
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 impl SlowProxyDueReader for DatabaseStore {
     fn list_due_slow_proxies(&self, limit: u16) -> ApplicationFuture<'_, Vec<SlowProxyDue>> {
@@ -49,7 +49,7 @@ async fn next_due_postgres(
     .bind(now)
     .fetch_optional(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 慢速代理下次到期失败"))
+    .sql_context("读取 PostgreSQL 慢速代理下次到期失败")
 }
 
 async fn list_postgres(
@@ -79,25 +79,18 @@ async fn list_postgres(
     .bind(i64::from(limit))
     .fetch_all(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "扫描 PostgreSQL 慢速代理失败"))?;
+    .sql_context("扫描 PostgreSQL 慢速代理失败")?;
 
     rows.into_iter().map(map_postgres_row).collect()
 }
 
 fn map_postgres_row(row: sqlx::postgres::PgRow) -> Result<SlowProxyDue, ApplicationError> {
-    let lot_id: Uuid = row
-        .try_get("lot_id")
-        .map_err(|error| storage_error_from(error, "慢速代理 lot 标识损坏"))?;
+    let lot_id: Uuid = row.field("lot_id", "慢速代理 lot 标识损坏")?;
     // 单行损坏会中止整批扫描并被 Worker 原样重试；错误必须带上 lot 标识，
     // 否则运维无法定位持续挡住后续候选的坏行。
-    let authorization_id: Uuid = row
-        .try_get("authorization_id")
-        .map_err(|error| storage_error_from(error, "慢速代理授权标识损坏"))?;
-    let generation: i64 = row
-        .try_get("slow_generation")
-        .map_err(|error| storage_error_from(error, "慢速代理世代损坏"))?;
-    let due_at =
-        row.try_get("due_at").map_err(|error| storage_error_from(error, "慢速代理到期时间损坏"))?;
+    let authorization_id: Uuid = row.field("authorization_id", "慢速代理授权标识损坏")?;
+    let generation: i64 = row.field("slow_generation", "慢速代理世代损坏")?;
+    let due_at = row.field("due_at", "慢速代理到期时间损坏")?;
     let due = SlowProxyDue {
         lot_id: LotId::from_uuid(lot_id),
         authorization_id: ProxyAuthorizationId::from_uuid(authorization_id),

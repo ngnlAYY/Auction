@@ -21,6 +21,7 @@ use auction_application::shadow_run::{record_comparison, record_uncomparable};
 use auction_time::Timestamp;
 use sqlx::Row;
 
+use crate::database::SqlContext;
 use crate::database::storage_error_from;
 use crate::database::{DatabaseStore, TrackedPool};
 
@@ -240,11 +241,11 @@ async fn paired_counts(
         .bind(now)
         .fetch_one(pool)
         .await
-        .map_err(|error| storage_error_from(error, "读取处置读侧配对口径失败"))?;
+        .sql_context("读取处置读侧配对口径失败")?;
     let fulfillment = sqlx::query(sqlx::AssertSqlSafe(PAIRED_FULFILLMENT_COUNTS.as_str()))
         .fetch_one(pool)
         .await
-        .map_err(|error| storage_error_from(error, "读取履约终态配对口径失败"))?;
+        .sql_context("读取履约终态配对口径失败")?;
     let column = |row: &sqlx::postgres::PgRow, name: &str| -> Result<i64, ApplicationError> {
         row.try_get(name).map_err(|error| storage_error_from(error, "读取处置读侧配对计数失败"))
     };

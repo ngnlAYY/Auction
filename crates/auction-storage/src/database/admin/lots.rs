@@ -7,6 +7,8 @@ use auction_application::core::ApplicationFuture;
 use auction_domain::{AuctionId, EquipmentId, LotId, ProxyAuthorizationId, SubmissionId, UserId};
 
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::auction::snapshot::{auction_snapshot_columns, decode_auction_snapshot};
 use crate::database::storage_error;
 use crate::database::storage_error_from;
@@ -32,11 +34,8 @@ async fn list_postgres(
     use serde_json::Value;
     use sqlx::Row;
 
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 Admin lot 读取事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启 Admin lot 读取事务失败")?;
 
     let auction_row = sqlx::query(concat!(
         "SELECT ",
@@ -48,12 +47,9 @@ async fn list_postgres(
     .bind(request.auction_id.as_uuid())
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 Admin lot 所属拍卖失败"))?;
+    .sql_context("读取 Admin lot 所属拍卖失败")?;
     let Some(auction_row) = auction_row else {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交 Admin lot 空结果失败"))?;
+        transaction.commit().await.sql_context("提交 Admin lot 空结果失败")?;
         return Ok(None);
     };
 
@@ -64,7 +60,7 @@ async fn list_postgres(
         .bind(request.auction_id.as_uuid())
         .fetch_one(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取 Admin lot 总数失败"))?;
+        .sql_context("读取 Admin lot 总数失败")?;
 
     let rows = sqlx::query(
         "SELECT
@@ -90,110 +86,68 @@ async fn list_postgres(
     .bind(request.offset)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 Admin lot 页面失败"))?;
+    .sql_context("读取 Admin lot 页面失败")?;
 
     let entries = rows
         .into_iter()
         .map(|row| {
-            let attributes: sqlx::types::Json<Value> = row
-                .try_get("equipment_attributes")
-                .map_err(|error| storage_error_from(error, "读取 Admin lot 装备属性失败"))?;
+            let attributes: sqlx::types::Json<Value> =
+                row.field("equipment_attributes", "读取 Admin lot 装备属性失败")?;
             Ok(AdminLotSummary {
-                id: LotId::from_uuid(
-                    row.try_get("id")
-                        .map_err(|error| storage_error_from(error, "读取 Admin lot 标识失败"))?,
-                ),
+                id: LotId::from_uuid(row.field("id", "读取 Admin lot 标识失败")?),
                 auction_id: AuctionId::from_uuid(
-                    row.try_get("auction_id").map_err(|error| {
-                        storage_error_from(error, "读取 Admin lot 拍卖归属失败")
-                    })?,
+                    row.field("auction_id", "读取 Admin lot 拍卖归属失败")?,
                 ),
                 equipment_id: EquipmentId::from_uuid(
-                    row.try_get("equipment_id").map_err(|error| {
-                        storage_error_from(error, "读取 Admin lot 装备归属失败")
-                    })?,
+                    row.field("equipment_id", "读取 Admin lot 装备归属失败")?,
                 ),
                 submission_id: row
                     .try_get::<Option<uuid::Uuid>, _>("submission_id")
                     .map_err(|error| storage_error_from(error, "读取 Admin lot 投稿归属失败"))?
                     .map(SubmissionId::from_uuid),
-                lot_number: row
-                    .try_get("lot_number")
-                    .map_err(|error| storage_error_from(error, "读取 Admin lot 序号失败"))?,
-                status: row
-                    .try_get("status")
-                    .map_err(|error| storage_error_from(error, "读取 Admin lot 状态失败"))?,
-                start_price: row
-                    .try_get("start_price")
-                    .map_err(|error| storage_error_from(error, "读取 Admin lot 起始价失败"))?,
-                current_price: row
-                    .try_get("current_price")
-                    .map_err(|error| storage_error_from(error, "读取 Admin lot 当前价失败"))?,
+                lot_number: row.field("lot_number", "读取 Admin lot 序号失败")?,
+                status: row.field("status", "读取 Admin lot 状态失败")?,
+                start_price: row.field("start_price", "读取 Admin lot 起始价失败")?,
+                current_price: row.field("current_price", "读取 Admin lot 当前价失败")?,
                 leader_user_id: row
                     .try_get::<Option<uuid::Uuid>, _>("leader_user_id")
                     .map_err(|error| storage_error_from(error, "读取 Admin lot 领先用户失败"))?
                     .map(UserId::from_uuid),
-                effective_end_at: row.try_get("effective_end_at").map_err(|error| {
-                    storage_error_from(error, "读取 Admin lot 有效结束时间失败")
-                })?,
-                slow_due_at: row.try_get("slow_due_at").map_err(|error| {
-                    storage_error_from(error, "读取 Admin lot 慢速代理时间失败")
-                })?,
-                slow_generation: row.try_get("slow_generation").map_err(|error| {
-                    storage_error_from(error, "读取 Admin lot 慢速代理代数失败")
-                })?,
+                effective_end_at: row
+                    .field("effective_end_at", "读取 Admin lot 有效结束时间失败")?,
+                slow_due_at: row.field("slow_due_at", "读取 Admin lot 慢速代理时间失败")?,
+                slow_generation: row.field("slow_generation", "读取 Admin lot 慢速代理代数失败")?,
                 slow_authorization_id: row
                     .try_get::<Option<uuid::Uuid>, _>("slow_authorization_id")
                     .map_err(|error| storage_error_from(error, "读取 Admin lot 慢速代理授权失败"))?
                     .map(ProxyAuthorizationId::from_uuid),
-                state_version: row
-                    .try_get("state_version")
-                    .map_err(|error| storage_error_from(error, "读取 Admin lot 状态版本失败"))?,
-                created_at: row
-                    .try_get("created_at")
-                    .map_err(|error| storage_error_from(error, "读取 Admin lot 创建时间失败"))?,
-                updated_at: row
-                    .try_get("updated_at")
-                    .map_err(|error| storage_error_from(error, "读取 Admin lot 更新时间失败"))?,
-                external_equipment_id: row.try_get("external_equipment_id").map_err(|error| {
-                    storage_error_from(error, "读取 Admin lot 外部装备标识失败")
-                })?,
-                equipment_name: row
-                    .try_get("equipment_name")
-                    .map_err(|error| storage_error_from(error, "读取 Admin lot 装备名称失败"))?,
+                state_version: row.field("state_version", "读取 Admin lot 状态版本失败")?,
+                created_at: row.field("created_at", "读取 Admin lot 创建时间失败")?,
+                updated_at: row.field("updated_at", "读取 Admin lot 更新时间失败")?,
+                external_equipment_id: row
+                    .field("external_equipment_id", "读取 Admin lot 外部装备标识失败")?,
+                equipment_name: row.field("equipment_name", "读取 Admin lot 装备名称失败")?,
                 equipment_category: row
-                    .try_get("equipment_category")
-                    .map_err(|error| storage_error_from(error, "读取 Admin lot 装备分类失败"))?,
+                    .field("equipment_category", "读取 Admin lot 装备分类失败")?,
                 equipment_attributes: attributes.0,
-                equipment_collected_at: row.try_get("equipment_collected_at").map_err(|error| {
-                    storage_error_from(error, "读取 Admin lot 装备采集时间失败")
-                })?,
-                seller: row
-                    .try_get("seller")
-                    .map_err(|error| storage_error_from(error, "读取 Admin lot 卖家失败"))?,
-                submission_source_kind: row.try_get("submission_source_kind").map_err(|error| {
-                    storage_error_from(error, "读取 Admin lot 投稿来源类型失败")
-                })?,
+                equipment_collected_at: row
+                    .field("equipment_collected_at", "读取 Admin lot 装备采集时间失败")?,
+                seller: row.field("seller", "读取 Admin lot 卖家失败")?,
+                submission_source_kind: row
+                    .field("submission_source_kind", "读取 Admin lot 投稿来源类型失败")?,
                 submission_source_reference: row.try_get("submission_source_reference").map_err(
                     |error| storage_error_from(error, "读取 Admin lot 投稿来源引用失败"),
                 )?,
-                mailbox_key: row
-                    .try_get("mailbox_key")
-                    .map_err(|error| storage_error_from(error, "读取 Admin lot 邮箱标识失败"))?,
-                external_mail_id: row.try_get("external_mail_id").map_err(|error| {
-                    storage_error_from(error, "读取 Admin lot 外部邮件标识失败")
-                })?,
-                submission_received_at: row.try_get("submission_received_at").map_err(|error| {
-                    storage_error_from(error, "读取 Admin lot 投稿接收时间失败")
-                })?,
+                mailbox_key: row.field("mailbox_key", "读取 Admin lot 邮箱标识失败")?,
+                external_mail_id: row
+                    .field("external_mail_id", "读取 Admin lot 外部邮件标识失败")?,
+                submission_received_at: row
+                    .field("submission_received_at", "读取 Admin lot 投稿接收时间失败")?,
             })
         })
         .collect::<Result<Vec<_>, ApplicationError>>()?;
 
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 Admin lot 读取事务失败"))?;
+    transaction.commit().await.sql_context("提交 Admin lot 读取事务失败")?;
 
     let page =
         AdminLotPage { auction, entries, total, limit: request.limit, offset: request.offset };

@@ -17,7 +17,7 @@ use super::mapping::map_postgres_proxy_bid;
 use super::mapping::map_postgres_transition;
 use super::mapping::validate_page;
 use crate::database::DatabaseStore;
-use crate::database::storage_error_from;
+use crate::database::SqlContext;
 
 /// 本人出价、代理读取及其总数共用的场次与 lot 状态范围：进行中、结算中与已结算场次的公开 lot。
 /// 这些查询只引用这一份，结算窗口内出价与代理一并显示，同一响应里两类记录口径一致；世界停用
@@ -85,11 +85,8 @@ pub(super) async fn list_postgres(
     user_id: Uuid,
     request: PublicMyBidsRequest,
 ) -> Result<PublicMyBidsPage, ApplicationError> {
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 PostgreSQL 账户读取事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启 PostgreSQL 账户读取事务失败")?;
 
     let bid_rows = sqlx::query(concat!(
         "SELECT
@@ -121,8 +118,7 @@ pub(super) async fn list_postgres(
     .bind(request.bids.limit)
     .bind(request.bids.offset)
     .fetch_all(&mut *transaction)
-    .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 用户竞价失败"))?;
+    .await.sql_context("读取 PostgreSQL 用户竞价失败")?;
     let bids = bid_rows.into_iter().map(map_postgres_bid).collect::<Result<Vec<_>, _>>()?;
 
     let bid_total = sqlx::query_scalar::<_, i64>(concat!(
@@ -138,7 +134,7 @@ pub(super) async fn list_postgres(
     .bind(user_id)
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "统计 PostgreSQL 用户竞价失败"))?;
+    .sql_context("统计 PostgreSQL 用户竞价失败")?;
 
     let proxy_rows = sqlx::query(proxy_projection_sql!(
         "p.user_id = $1
@@ -150,7 +146,7 @@ pub(super) async fn list_postgres(
     .bind(request.proxies.offset)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 用户代理历史失败"))?;
+    .sql_context("读取 PostgreSQL 用户代理历史失败")?;
 
     let bases =
         proxy_rows.into_iter().map(map_postgres_proxy_base).collect::<Result<Vec<_>, _>>()?;
@@ -178,12 +174,9 @@ pub(super) async fn list_postgres(
     .bind(user_id)
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "统计 PostgreSQL 用户代理历史失败"))?;
+    .sql_context("统计 PostgreSQL 用户代理历史失败")?;
 
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 PostgreSQL 账户读取事务失败"))?;
+    transaction.commit().await.sql_context("提交 PostgreSQL 账户读取事务失败")?;
     let page = PublicMyBidsPage { bids, proxies, bid_total, proxy_total };
     validate_page(page, request)
 }
@@ -197,7 +190,7 @@ pub(super) async fn proxy_postgres(
         .pool()
         .begin_read_snapshot()
         .await
-        .map_err(|error| storage_error_from(error, "开启 PostgreSQL 用户代理读取事务失败"))?;
+        .sql_context("开启 PostgreSQL 用户代理读取事务失败")?;
     let row = sqlx::query(proxy_projection_sql!(
         "p.lot_id = $1 AND p.user_id = $2
          ORDER BY p.usage_number DESC
@@ -207,12 +200,9 @@ pub(super) async fn proxy_postgres(
     .bind(user_id)
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 用户代理失败"))?;
+    .sql_context("读取 PostgreSQL 用户代理失败")?;
     let Some(row) = row else {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交 PostgreSQL 用户代理事务失败"))?;
+        transaction.commit().await.sql_context("提交 PostgreSQL 用户代理事务失败")?;
         return Ok(None);
     };
     let base = map_postgres_proxy_base(row)?;
@@ -225,10 +215,7 @@ pub(super) async fn proxy_postgres(
         .await?
         .remove(&base.authorization_id);
     let proxy = build_proxy(base, transitions, bid)?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 PostgreSQL 用户代理事务失败"))?;
+    transaction.commit().await.sql_context("提交 PostgreSQL 用户代理事务失败")?;
     Ok(Some(proxy))
 }
 
@@ -260,10 +247,7 @@ async fn load_postgres_transitions(
     )
     .bind(authorization_ids)
     .fetch(&mut **transaction);
-    while let Some(row) = rows
-        .try_next()
-        .await
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 代理转换历史失败"))?
+    while let Some(row) = rows.try_next().await.sql_context("读取 PostgreSQL 代理转换历史失败")?
     {
         let authorization_id =
             get_pg(&row, "authorization_id", "读取 PostgreSQL 代理授权标识失败")?;
@@ -328,10 +312,7 @@ async fn load_postgres_proxy_bids(
     )
     .bind(authorization_ids)
     .fetch(&mut **transaction);
-    while let Some(row) = rows
-        .try_next()
-        .await
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 代理最近竞价失败"))?
+    while let Some(row) = rows.try_next().await.sql_context("读取 PostgreSQL 代理最近竞价失败")?
     {
         let authorization_id =
             get_pg(&row, "authorization_id", "读取 PostgreSQL 代理授权标识失败")?;

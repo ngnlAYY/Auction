@@ -7,27 +7,24 @@ use auction_application::operations::{
     canonical_summary_prefix, fit_first_summary, request_hash,
 };
 use serde_json::json;
-use sqlx::Row;
 use uuid::Uuid;
 
 use super::mapping::signal_from_row;
 use super::reclaim::reclaim_batch;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::TrackedPool;
 use crate::database::delivery::audit::{DeliveryAudit, PREPARE, append as append_delivery_audit};
 use crate::database::operations::alert::MAX_ATTEMPTS_SQL;
 use crate::database::operations::alert::delivery::terminalize_prepared_delivery;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 pub(crate) async fn claim_postgres(
     pool: &TrackedPool<sqlx::Postgres>,
     notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
     request: &OperationsAlertClaimRequest,
 ) -> Result<Option<OperationsAlertBatchClaim>, ApplicationError> {
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 operations alert 领取事务失败"))?;
+    let mut transaction = pool.begin().await.sql_context("开启 operations alert 领取事务失败")?;
 
     let expired_rows = sqlx::query(
         "SELECT id, delivery_id
@@ -41,14 +38,11 @@ pub(crate) async fn claim_postgres(
     .bind(MAX_ATTEMPTS_SQL)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 operations alert 过期重试批次失败"))?;
+    .sql_context("读取 operations alert 过期重试批次失败")?;
     for row in expired_rows {
-        let batch_id: Uuid = row
-            .try_get("id")
-            .map_err(|error| storage_error_from(error, "读取 operations alert 过期批次 ID 失败"))?;
-        let delivery_id: Uuid = row.try_get("delivery_id").map_err(|error| {
-            storage_error_from(error, "读取 operations alert 过期 delivery ID 失败")
-        })?;
+        let batch_id: Uuid = row.field("id", "读取 operations alert 过期批次 ID 失败")?;
+        let delivery_id: Uuid =
+            row.field("delivery_id", "读取 operations alert 过期 delivery ID 失败")?;
         sqlx::query(
             "UPDATE public.operations_alert_batches
              SET status = 'failed', claim_token = NULL, claimed_at = NULL,
@@ -61,7 +55,7 @@ pub(crate) async fn claim_postgres(
         .bind(MAX_ATTEMPTS_SQL)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "收口 operations alert 过期重试批次失败"))?;
+        .sql_context("收口 operations alert 过期重试批次失败")?;
         terminalize_prepared_delivery(
             &mut transaction,
             delivery_id,
@@ -92,14 +86,12 @@ pub(crate) async fn claim_postgres(
     )
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 operations alert prepared 孤儿失败"))?;
+    .sql_context("读取 operations alert prepared 孤儿失败")?;
     for row in orphan_rows {
-        let delivery_id: Uuid = row.try_get("delivery_id").map_err(|error| {
-            storage_error_from(error, "读取 operations alert 孤儿 delivery ID 失败")
-        })?;
-        let failure_code: String = row.try_get("delivery_error_code").map_err(|error| {
-            storage_error_from(error, "读取 operations alert 孤儿批次错误码失败")
-        })?;
+        let delivery_id: Uuid =
+            row.field("delivery_id", "读取 operations alert 孤儿 delivery ID 失败")?;
+        let failure_code: String =
+            row.field("delivery_error_code", "读取 operations alert 孤儿批次错误码失败")?;
         terminalize_prepared_delivery(&mut transaction, delivery_id, request.now, &failure_code)
             .await?;
     }
@@ -119,14 +111,11 @@ pub(crate) async fn claim_postgres(
     .bind(MAX_ATTEMPTS_SQL)
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 operations alert 重试批次失败"))?;
+    .sql_context("读取 operations alert 重试批次失败")?;
     if let Some(row) = reclaim_row
         && let Some(claim) = reclaim_batch(&mut transaction, &row, request).await?
     {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交 operations alert 重试领取事务失败"))?;
+        transaction.commit().await.sql_context("提交 operations alert 重试领取事务失败")?;
         return Ok(Some(claim));
     }
 
@@ -174,7 +163,7 @@ pub(crate) async fn claim_postgres(
     .bind(&digest_kinds)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 operations alert due signal 失败"))?;
+    .sql_context("读取 operations alert due signal 失败")?;
 
     let mut resolved_rows = Vec::new();
     if urgent_rows.is_empty() {
@@ -183,7 +172,7 @@ pub(crate) async fn claim_postgres(
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('operations-alert-digest', 0))")
             .execute(&mut *transaction)
             .await
-            .map_err(|error| storage_error_from(error, "锁定 operations alert 摘要窗口失败"))?;
+            .sql_context("锁定 operations alert 摘要窗口失败")?;
         // 摘要窗口：最近 24 小时内已有摘要批次入队/成功时，本轮不再生成第二封摘要。
         let digest_due = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (
@@ -202,7 +191,7 @@ pub(crate) async fn claim_postgres(
         .bind(&digest_kinds)
         .fetch_one(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取 operations alert 摘要窗口失败"))?;
+        .sql_context("读取 operations alert 摘要窗口失败")?;
         if !digest_due {
             let digest_rows = sqlx::query(
                 "SELECT signal.fingerprint, signal.kind, signal.scope, signal.source,
@@ -228,7 +217,7 @@ pub(crate) async fn claim_postgres(
             .bind(&digest_kinds)
             .fetch_all(&mut *transaction)
             .await
-            .map_err(|error| storage_error_from(error, "读取 operations alert 摘要 signal 失败"))?;
+            .sql_context("读取 operations alert 摘要 signal 失败")?;
             let remaining = request.max_items.saturating_sub(digest_rows.len());
             if remaining > 0 {
                 // 已恢复项只在生成摘要批次时附带一次；领取即标记，避免批次失败后同一
@@ -253,43 +242,31 @@ pub(crate) async fn claim_postgres(
                 )
                 .fetch_all(&mut *transaction)
                 .await
-                .map_err(|error| {
-                    storage_error_from(error, "读取 operations alert 已恢复 signal 失败")
-                })?;
+                .sql_context("读取 operations alert 已恢复 signal 失败")?;
             }
             let mut lines = digest_rows;
             let digest_row_start = lines.len();
             lines.append(&mut resolved_rows);
             let rows = lines;
             if rows.is_empty() {
-                transaction.commit().await.map_err(|error| {
-                    storage_error_from(error, "提交 operations alert 空领取事务失败")
-                })?;
+                transaction.commit().await.sql_context("提交 operations alert 空领取事务失败")?;
                 return Ok(None);
             }
             let claim = create_batch(&mut transaction, request, rows, digest_row_start).await?;
-            transaction.commit().await.map_err(|error| {
-                storage_error_from(error, "提交 operations alert 摘要领取事务失败")
-            })?;
+            transaction.commit().await.sql_context("提交 operations alert 摘要领取事务失败")?;
             observe_created(notifications, claim.as_ref());
             return Ok(claim);
         }
     }
     if urgent_rows.is_empty() {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交 operations alert 空领取事务失败"))?;
+        transaction.commit().await.sql_context("提交 operations alert 空领取事务失败")?;
         return Ok(None);
     }
     // 紧急批次全部是活动信号：已恢复项的起始下标必须等于行数，否则每行都会落进
     // “已恢复：…”分支，把仍在发生的故障误报为恢复。
     let resolved_from = urgent_rows.len();
     let claim = create_batch(&mut transaction, request, urgent_rows, resolved_from).await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 operations alert 领取事务失败"))?;
+    transaction.commit().await.sql_context("提交 operations alert 领取事务失败")?;
     observe_created(notifications, claim.as_ref());
     Ok(claim)
 }
@@ -317,25 +294,17 @@ async fn create_batch(
     let mut items = Vec::with_capacity(rows.len());
     let mut resolved_fingerprints = Vec::new();
     for (index, row) in rows.iter().enumerate() {
-        let signal_version: i64 = row
-            .try_get("state_version")
-            .map_err(|error| storage_error_from(error, "读取 operations alert signal 版本失败"))?;
-        let fingerprint: Vec<u8> = row.try_get("fingerprint").map_err(|error| {
-            storage_error_from(error, "读取 operations alert signal fingerprint 失败")
-        })?;
+        let signal_version: i64 =
+            row.field("state_version", "读取 operations alert signal 版本失败")?;
+        let fingerprint: Vec<u8> =
+            row.field("fingerprint", "读取 operations alert signal fingerprint 失败")?;
         let summary = if index < resolved_from {
             signal_from_row(row)?.render_summary().map_err(ApplicationError::from)?
         } else {
             // 已恢复项只出现在下一封摘要，正文明确标注恢复，不触发新的阈值评估。
-            let kind: String = row
-                .try_get("kind")
-                .map_err(|error| storage_error_from(error, "读取已恢复告警种类失败"))?;
-            let scope: String = row
-                .try_get("scope")
-                .map_err(|error| storage_error_from(error, "读取已恢复告警范围失败"))?;
-            let source: String = row
-                .try_get("source")
-                .map_err(|error| storage_error_from(error, "读取已恢复告警来源失败"))?;
+            let kind: String = row.field("kind", "读取已恢复告警种类失败")?;
+            let scope: String = row.field("scope", "读取已恢复告警范围失败")?;
+            let source: String = row.field("source", "读取已恢复告警来源失败")?;
             let anchor = auction_application::operations::OperationsAlertSource::parse(&source)
                 .ok_or(ApplicationError::OperationsAlert(
                     OperationsAlertError::StoredResultCorrupt,
@@ -413,7 +382,7 @@ async fn create_batch(
     .bind(request.now)
     .execute(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "写入 operations alert delivery 失败"))?;
+    .sql_context("写入 operations alert delivery 失败")?;
     sqlx::query(
         "INSERT INTO public.operations_alert_batches
             (id, command_id, delivery_id, request_digest, status, claim_token,
@@ -437,7 +406,7 @@ async fn create_batch(
     .bind(body_digest.as_slice())
     .execute(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "写入 operations alert 批次失败"))?;
+    .sql_context("写入 operations alert 批次失败")?;
     // 正文前缀已保证 1–64 项，最多 320 个参数；与 batch/delivery 同事务追加。
     let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(
         "INSERT INTO public.operations_alert_batch_items
@@ -456,7 +425,7 @@ async fn create_batch(
         .persistent(false)
         .execute(&mut **transaction)
         .await
-        .map_err(|error| storage_error_from(error, "写入 operations alert 批次条目失败"))?;
+        .sql_context("写入 operations alert 批次条目失败")?;
     if !resolved_fingerprints.is_empty() {
         sqlx::query(
             "UPDATE public.operations_alert_signals
@@ -468,7 +437,7 @@ async fn create_batch(
         .bind(request.now)
         .execute(&mut **transaction)
         .await
-        .map_err(|error| storage_error_from(error, "标记 operations alert 已恢复项进入摘要失败"))?;
+        .sql_context("标记 operations alert 已恢复项进入摘要失败")?;
     }
     let request_id = command_id.to_string();
     append_delivery_audit(
@@ -488,7 +457,7 @@ async fn create_batch(
         },
     )
     .await
-    .map_err(|error| storage_error_from(error, "追加 operations alert delivery 准备审计失败"))?;
+    .sql_context("追加 operations alert delivery 准备审计失败")?;
     Ok(Some(OperationsAlertBatchClaim {
         batch_id,
         command_id,

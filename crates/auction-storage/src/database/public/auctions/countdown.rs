@@ -2,12 +2,12 @@
 
 use auction_application::auction::PublicAuctionCountdown;
 use auction_application::core::ApplicationError;
-use sqlx::Row;
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 pub(super) async fn read(
     store: &DatabaseStore,
@@ -32,21 +32,13 @@ pub(super) async fn read(
     .bind(auction_id)
     .fetch_optional(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取公开倒计时失败"))?;
+    .sql_context("读取公开倒计时失败")?;
     let Some(row) = row else { return Ok(None) };
     let snapshot = PublicAuctionCountdown {
-        auction_id: row
-            .try_get("id")
-            .map_err(|error| storage_error_from(error, "读取倒计时拍卖标识失败"))?,
-        intake_closes_at: row
-            .try_get("intake_closes_at")
-            .map_err(|error| storage_error_from(error, "读取倒计时收件截止失败"))?,
-        scheduled_end_at: row
-            .try_get("scheduled_end_at")
-            .map_err(|error| storage_error_from(error, "读取倒计时计划截止失败"))?,
-        observed_at: row
-            .try_get("observed_at")
-            .map_err(|error| storage_error_from(error, "读取倒计时观测时间失败"))?,
+        auction_id: row.field("id", "读取倒计时拍卖标识失败")?,
+        intake_closes_at: row.field("intake_closes_at", "读取倒计时收件截止失败")?,
+        scheduled_end_at: row.field("scheduled_end_at", "读取倒计时计划截止失败")?,
+        observed_at: row.field("observed_at", "读取倒计时观测时间失败")?,
     };
     snapshot.validate().map_err(storage_error)?;
     Ok(Some(snapshot))

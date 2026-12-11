@@ -8,8 +8,9 @@ use auction_application::forum::{
     MAX_FORUM_CATALOG_PAGES,
 };
 
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 所有固定帖身份必须互异且为规范十进制；续页顺序由数组位置表示，不能按 ID 排楼。
 pub(super) fn valid_page_ids<'a>(
@@ -59,8 +60,6 @@ pub(super) async fn read_pages(
     auction_id: uuid::Uuid,
     page_count: i32,
 ) -> Result<Vec<ForumCatalogPage>, ApplicationError> {
-    use sqlx::Row;
-
     if !(1..=MAX_FORUM_CATALOG_PAGES as i32).contains(&page_count) {
         return Err(storage_error("论坛目录页数超出范围"));
     }
@@ -71,25 +70,19 @@ pub(super) async fn read_pages(
     .bind(auction_id)
     .fetch_all(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取论坛目录续页失败"))?;
+    .sql_context("读取论坛目录续页失败")?;
     if rows.len() + 1 != page_count as usize {
         return Err(storage_error("论坛目录续页数量与发布证明不一致"));
     }
     let mut pages = Vec::with_capacity(rows.len());
     for (index, row) in rows.into_iter().enumerate() {
-        let post_number: i32 = row
-            .try_get("post_number")
-            .map_err(|error| storage_error_from(error, "读取论坛目录续页楼层失败"))?;
+        let post_number: i32 = row.field("post_number", "读取论坛目录续页楼层失败")?;
         if post_number as usize != index + 2 {
             return Err(storage_error("论坛目录续页楼层不连续"));
         }
         pages.push(ForumCatalogPage {
-            post_id: row
-                .try_get("post_id")
-                .map_err(|error| storage_error_from(error, "读取论坛目录续页身份失败"))?,
-            body: row
-                .try_get("body")
-                .map_err(|error| storage_error_from(error, "读取论坛目录续页正文失败"))?,
+            post_id: row.field("post_id", "读取论坛目录续页身份失败")?,
+            body: row.field("body", "读取论坛目录续页正文失败")?,
         });
     }
     Ok(pages)
@@ -119,8 +112,7 @@ pub(super) async fn publish_pages(
         .bind(post_id)
         .bind(&page.body)
         .execute(&mut **transaction)
-        .await
-        .map_err(|error| storage_error_from(error, "写入论坛目录续页发布证明失败"))?;
+        .await.sql_context("写入论坛目录续页发布证明失败")?;
         if result.rows_affected() != 1 {
             return Err(storage_error("论坛目录续页身份已变化"));
         }
@@ -150,7 +142,7 @@ pub(super) async fn update_pages(
         .bind(&page.body)
         .execute(&mut **transaction)
         .await
-        .map_err(|error| storage_error_from(error, "更新论坛目录续页正文证明失败"))?;
+        .sql_context("更新论坛目录续页正文证明失败")?;
         if result.rows_affected() != 1 {
             return Err(storage_error("论坛目录续页身份或楼层已变化"));
         }

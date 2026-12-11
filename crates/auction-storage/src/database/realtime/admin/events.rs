@@ -5,12 +5,12 @@ use auction_application::realtime::{
     RealtimeEventListRequest, RealtimeEventPage, RealtimeEventSnapshot,
 };
 use auction_time::Timestamp;
-use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 // payload 与内部来源字段不进入 SELECT，从 SQL 投影上保证 Admin 端无法误返回它们。
 // 页与计数分别规划，避免双重引用让全量元数据物化后再排序；两者仍属于同一语句快照。
@@ -46,12 +46,11 @@ pub(super) async fn list_events_postgres(
         .bind(request.offset)
         .fetch_all(store.pool())
         .await
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL realtime 事件元数据失败"))?;
+        .sql_context("读取 PostgreSQL realtime 事件元数据失败")?;
     let total = rows
         .first()
         .ok_or_else(|| storage_error("PostgreSQL realtime 事件摘要缺失"))?
-        .try_get("total")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL realtime 事件总数失败"))?;
+        .field("total", "读取 PostgreSQL realtime 事件总数失败")?;
     let entries = rows
         .into_iter()
         .filter_map(|row| event_from_postgres_page_row(row).transpose())
@@ -63,24 +62,16 @@ pub(super) async fn list_events_postgres(
 fn event_from_postgres_page_row(
     row: PgRow,
 ) -> Result<Option<RealtimeEventSnapshot>, ApplicationError> {
-    let event_id: Option<Uuid> = row
-        .try_get("event_id")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL realtime 事件 ID 失败"))?;
-    let stream_key: Option<String> = row
-        .try_get("stream_key")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL realtime 事件流失败"))?;
-    let stream_sequence: Option<i64> = row
-        .try_get("stream_sequence")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL realtime 事件序号失败"))?;
-    let kind: Option<String> = row
-        .try_get("kind")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL realtime 事件类型失败"))?;
-    let schema_version: Option<i32> = row
-        .try_get("schema_version")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL realtime schema 版本失败"))?;
-    let created_at: Option<Timestamp> = row
-        .try_get("created_at")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL realtime 事件时间失败"))?;
+    let event_id: Option<Uuid> = row.field("event_id", "读取 PostgreSQL realtime 事件 ID 失败")?;
+    let stream_key: Option<String> =
+        row.field("stream_key", "读取 PostgreSQL realtime 事件流失败")?;
+    let stream_sequence: Option<i64> =
+        row.field("stream_sequence", "读取 PostgreSQL realtime 事件序号失败")?;
+    let kind: Option<String> = row.field("kind", "读取 PostgreSQL realtime 事件类型失败")?;
+    let schema_version: Option<i32> =
+        row.field("schema_version", "读取 PostgreSQL realtime schema 版本失败")?;
+    let created_at: Option<Timestamp> =
+        row.field("created_at", "读取 PostgreSQL realtime 事件时间失败")?;
     match (event_id, stream_key, stream_sequence, kind, schema_version, created_at) {
         (None, None, None, None, None, None) => Ok(None),
         (

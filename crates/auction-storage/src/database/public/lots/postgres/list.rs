@@ -11,8 +11,8 @@ use super::mapping::{
     map_postgres_counts, map_postgres_live, map_postgres_preview, map_postgres_projection,
 };
 use crate::database::DatabaseStore;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 零个或一个分类的列表页过滤：$2 规范装备大类名（由公开分类键在 Rust 侧解析）、
 /// $5 预筛选 lot 集合，按全局 lot 序号稳定排序后以 $3/$4 分页。既有热路径的文本与绑定保持不变。
@@ -43,16 +43,10 @@ pub(in crate::database::public::lots) async fn list_postgres(
     request: PublicLotListRequest,
     colors: &[EquipmentColorRule],
 ) -> Result<Option<PublicLotPage>, ApplicationError> {
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启公开 lot 读取事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启公开 lot 读取事务失败")?;
     let page = list_postgres_transaction(&mut transaction, auction_id, request, colors).await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交公开 lot 读取事务失败"))?;
+    transaction.commit().await.sql_context("提交公开 lot 读取事务失败")?;
     Ok(page)
 }
 
@@ -121,7 +115,7 @@ async fn list_postgres_transaction(
                 .bind(page_ids.as_deref())
                 .fetch_all(&mut **transaction)
                 .await
-                .map_err(|error| storage_error_from(error, "读取 PostgreSQL 预览 lot 列表失败"))?,
+                .sql_context("读取 PostgreSQL 预览 lot 列表失败")?,
             Some(categories) => sqlx::query(preview_lot_sql!(lot_page_filter_sql_multi!()))
                 .bind(auction_id)
                 .bind(categories)
@@ -130,7 +124,7 @@ async fn list_postgres_transaction(
                 .bind(page_ids.as_deref())
                 .fetch_all(&mut **transaction)
                 .await
-                .map_err(|error| storage_error_from(error, "读取 PostgreSQL 预览 lot 列表失败"))?,
+                .sql_context("读取 PostgreSQL 预览 lot 列表失败")?,
         }
     } else {
         match category_names.as_deref() {
@@ -142,7 +136,7 @@ async fn list_postgres_transaction(
                 .bind(page_ids.as_deref())
                 .fetch_all(&mut **transaction)
                 .await
-                .map_err(|error| storage_error_from(error, "读取 PostgreSQL 正式 lot 列表失败"))?,
+                .sql_context("读取 PostgreSQL 正式 lot 列表失败")?,
             Some(categories) => sqlx::query(live_lot_sql!(lot_page_filter_sql_multi!()))
                 .bind(auction_id)
                 .bind(categories)
@@ -151,7 +145,7 @@ async fn list_postgres_transaction(
                 .bind(page_ids.as_deref())
                 .fetch_all(&mut **transaction)
                 .await
-                .map_err(|error| storage_error_from(error, "读取 PostgreSQL 正式 lot 列表失败"))?,
+                .sql_context("读取 PostgreSQL 正式 lot 列表失败")?,
         }
     };
     if preview {
@@ -219,7 +213,7 @@ async fn postgres_list_projection(
     .bind(auction_id)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL lot projection 失败"))?;
+    .sql_context("读取 PostgreSQL lot projection 失败")?;
     let Some(row) = row else { return Ok(None) };
     let counts = map_postgres_counts(&row)?;
     Ok(Some((map_postgres_projection(row)?, counts)))

@@ -5,8 +5,8 @@ use auction_application::core::ApplicationError;
 use sqlx::Connection;
 use uuid::Uuid;
 
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 pub(super) async fn acknowledge_postgres(
     connection: &mut sqlx::PgConnection,
     consumer_key: &str,
@@ -14,10 +14,7 @@ pub(super) async fn acknowledge_postgres(
     event_id: Uuid,
     stream_sequence: i64,
 ) -> Result<(), ApplicationError> {
-    let transaction = connection
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "打开 PostgreSQL 实时游标事务失败"))?;
+    let transaction = connection.begin().await.sql_context("打开 PostgreSQL 实时游标事务失败")?;
     let mut transaction = crate::database::TrackedTransaction::borrowed(transaction);
     let result = acknowledge_postgres_inner(
         &mut transaction,
@@ -28,10 +25,7 @@ pub(super) async fn acknowledge_postgres(
     )
     .await;
     match result {
-        Ok(()) => transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交 PostgreSQL 实时游标事务失败")),
+        Ok(()) => transaction.commit().await.sql_context("提交 PostgreSQL 实时游标事务失败"),
         Err(error) => {
             let _ = transaction.rollback().await;
             Err(error)
@@ -57,7 +51,7 @@ async fn acknowledge_postgres_inner(
     .bind(event_id)
     .execute(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "解决 PostgreSQL 实时消费失败记录失败"))?;
+    .sql_context("解决 PostgreSQL 实时消费失败记录失败")?;
     let current = sqlx::query_scalar::<_, i64>(
         "SELECT last_sequence
          FROM public.realtime_consumer_offsets
@@ -68,7 +62,7 @@ async fn acknowledge_postgres_inner(
     .bind(stream_key)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "锁定 PostgreSQL 实时消费游标失败"))?
+    .sql_context("锁定 PostgreSQL 实时消费游标失败")?
     .unwrap_or(0);
     let stored_event_id: Option<Uuid> = sqlx::query_scalar(
         "SELECT event_id
@@ -79,7 +73,7 @@ async fn acknowledge_postgres_inner(
     .bind(stream_sequence)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "校验 PostgreSQL 实时事件序号失败"))?;
+    .sql_context("校验 PostgreSQL 实时事件序号失败")?;
     if stored_event_id != Some(event_id) {
         return Err(storage_error("PostgreSQL 实时事件不存在或 stream 不匹配"));
     }
@@ -101,7 +95,7 @@ async fn acknowledge_postgres_inner(
         .bind(stream_sequence)
         .execute(&mut **transaction)
         .await
-        .map_err(|error| storage_error_from(error, "写入 PostgreSQL 实时消费游标失败"))?;
+        .sql_context("写入 PostgreSQL 实时消费游标失败")?;
     }
     Ok(())
 }

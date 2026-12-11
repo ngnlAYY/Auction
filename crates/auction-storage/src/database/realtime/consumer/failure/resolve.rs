@@ -2,11 +2,11 @@
 
 use auction_application::core::ApplicationError;
 use auction_time::Timestamp;
-use sqlx::Row;
 use uuid::Uuid;
 
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 复用调用方事务，先锁 failure 再锁对应 consumer 游标；只越过原事件，不跳到替代事件。
 /// 重复绑定同一 replay 仍复核游标边界，可收口旧版仅标记 resolved、未推进游标的窗口。
@@ -30,25 +30,21 @@ pub(crate) async fn resolve_failure_postgres_tx(
     .bind(event_id)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时失败记录失败"))?;
+    .sql_context("读取 PostgreSQL 实时失败记录失败")?;
     let Some(failure) = failure else {
         return Err(storage_error("PostgreSQL 实时失败记录不存在"));
     };
-    let original_stream: String = failure
-        .try_get("stream_key")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 原实时 stream 失败"))?;
-    let original_sequence: i64 = failure
-        .try_get("stream_sequence")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 原实时序号失败"))?;
+    let original_stream: String =
+        failure.field("stream_key", "读取 PostgreSQL 原实时 stream 失败")?;
+    let original_sequence: i64 =
+        failure.field("stream_sequence", "读取 PostgreSQL 原实时序号失败")?;
     if original_stream != stream_key {
         return Err(storage_error("PostgreSQL 原实时事件不属于指定 stream"));
     }
-    let existing_replay: Option<Uuid> = failure
-        .try_get("replay_event_id")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 重放事件引用失败"))?;
-    let already_resolved: Option<Timestamp> = failure
-        .try_get("resolved_at")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 失败解决时间失败"))?;
+    let existing_replay: Option<Uuid> =
+        failure.field("replay_event_id", "读取 PostgreSQL 重放事件引用失败")?;
+    let already_resolved: Option<Timestamp> =
+        failure.field("resolved_at", "读取 PostgreSQL 失败解决时间失败")?;
     if existing_replay.is_some_and(|existing_replay| existing_replay != replay_event_id) {
         return Err(storage_error("PostgreSQL 实时失败记录已有其他重放事件"));
     }
@@ -62,17 +58,12 @@ pub(crate) async fn resolve_failure_postgres_tx(
     .bind(replay_event_id)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 重放事件失败"))?
+    .sql_context("读取 PostgreSQL 重放事件失败")?
     .ok_or_else(|| storage_error("PostgreSQL 重放事件不存在"))?;
-    let replay_stream: String = replay
-        .try_get("stream_key")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 重放 stream 失败"))?;
-    let replay_sequence: i64 = replay
-        .try_get("stream_sequence")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 重放序号失败"))?;
-    let replay_of_event_id: Option<Uuid> = replay
-        .try_get("replay_of_event_id")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 重放原事件引用失败"))?;
+    let replay_stream: String = replay.field("stream_key", "读取 PostgreSQL 重放 stream 失败")?;
+    let replay_sequence: i64 = replay.field("stream_sequence", "读取 PostgreSQL 重放序号失败")?;
+    let replay_of_event_id: Option<Uuid> =
+        replay.field("replay_of_event_id", "读取 PostgreSQL 重放原事件引用失败")?;
     if replay_stream != stream_key
         || replay_sequence <= original_sequence
         || replay_of_event_id != Some(event_id)
@@ -91,7 +82,7 @@ pub(crate) async fn resolve_failure_postgres_tx(
     .bind(stream_key)
     .execute(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "初始化 PostgreSQL 重放消费游标失败"))?;
+    .sql_context("初始化 PostgreSQL 重放消费游标失败")?;
     let current = sqlx::query_scalar::<_, i64>(
         "SELECT last_sequence
          FROM public.realtime_consumer_offsets
@@ -102,7 +93,7 @@ pub(crate) async fn resolve_failure_postgres_tx(
     .bind(stream_key)
     .fetch_one(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "锁定 PostgreSQL 重放消费游标失败"))?;
+    .sql_context("锁定 PostgreSQL 重放消费游标失败")?;
     let predecessor = original_sequence
         .checked_sub(1)
         .ok_or_else(|| storage_error("PostgreSQL 原实时序号无效"))?;
@@ -120,7 +111,7 @@ pub(crate) async fn resolve_failure_postgres_tx(
         .bind(original_sequence)
         .execute(&mut **transaction)
         .await
-        .map_err(|error| storage_error_from(error, "推进 PostgreSQL 重放消费游标失败"))?;
+        .sql_context("推进 PostgreSQL 重放消费游标失败")?;
     }
     sqlx::query(
         "UPDATE public.realtime_failures
@@ -133,6 +124,6 @@ pub(crate) async fn resolve_failure_postgres_tx(
     .bind(replay_event_id)
     .execute(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "解决 PostgreSQL 实时重放失败记录失败"))?;
+    .sql_context("解决 PostgreSQL 实时重放失败记录失败")?;
     Ok(())
 }

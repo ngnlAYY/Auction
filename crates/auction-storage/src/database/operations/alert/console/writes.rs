@@ -6,9 +6,9 @@ use auction_application::operations::{
     OperationsAlertSilenceCommand,
 };
 use auction_time::Timestamp;
-use sqlx::Row;
 use uuid::Uuid;
 
+use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::{TrackedPool, lock_command_id, storage_error_from};
 
@@ -106,15 +106,11 @@ pub(super) async fn write_operator_fact_postgres(
     .await
     .sql_context("读取告警水位失败")?
     .ok_or(ApplicationError::OperationsAlert(OperationsAlertError::Invalid))?;
-    let incident_generation: i64 = signal
-        .try_get("webhook_generation")
-        .map_err(|error| storage_error_from(error, "读取告警事件代数失败"))?;
+    let incident_generation: i64 = signal.field("webhook_generation", "读取告警事件代数失败")?;
     if incident_generation != command.incident_generation {
         return Err(ApplicationError::OperationsAlert(OperationsAlertError::StaleClaim));
     }
-    let active: bool = signal
-        .try_get("active")
-        .map_err(|error| storage_error_from(error, "读取告警活动状态失败"))?;
+    let active: bool = signal.field("active", "读取告警活动状态失败")?;
     if !active {
         return Err(ApplicationError::OperationsAlert(OperationsAlertError::Invalid));
     }
@@ -180,17 +176,11 @@ async fn replay_postgres(
     .await
     .sql_context("读取告警确认重放失败")?;
     let Some(row) = row else { return Ok(None) };
-    let stored_fingerprint: Vec<u8> = row
-        .try_get("fingerprint")
-        .map_err(|error| storage_error_from(error, "读取告警重放标识失败"))?;
-    let stored_digest: Vec<u8> = row
-        .try_get("request_digest")
-        .map_err(|error| storage_error_from(error, "读取告警重放摘要失败"))?;
-    let stored_action: String =
-        row.try_get("action").map_err(|error| storage_error_from(error, "读取告警重放动作失败"))?;
-    let silenced_until: Option<Timestamp> = row
-        .try_get("silenced_until")
-        .map_err(|error| storage_error_from(error, "读取告警重放静默时间失败"))?;
+    let stored_fingerprint: Vec<u8> = row.field("fingerprint", "读取告警重放标识失败")?;
+    let stored_digest: Vec<u8> = row.field("request_digest", "读取告警重放摘要失败")?;
+    let stored_action: String = row.field("action", "读取告警重放动作失败")?;
+    let silenced_until: Option<Timestamp> =
+        row.field("silenced_until", "读取告警重放静默时间失败")?;
     if stored_fingerprint.as_slice() != command.fingerprint
         || stored_digest.as_slice() != command.request_digest
         || stored_action != command.action.name()

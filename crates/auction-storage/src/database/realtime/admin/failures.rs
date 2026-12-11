@@ -5,22 +5,19 @@ use auction_application::realtime::{
     RealtimeFailureListRequest, RealtimeFailurePage, RealtimeFailureSnapshot,
 };
 use auction_time::Timestamp;
-use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 pub(super) async fn list_failures_postgres(
     store: &crate::database::DatabaseStore,
     request: RealtimeFailureListRequest,
 ) -> Result<RealtimeFailurePage, ApplicationError> {
     // failure 可在读取期间被追加或解决；计数与页面必须来自同一快照。
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 realtime failure 快照失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启 realtime failure 快照失败")?;
     let total: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)
          FROM public.realtime_failures AS failure
@@ -36,7 +33,7 @@ pub(super) async fn list_failures_postgres(
     .bind(request.resolved)
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL realtime failure 总数失败"))?;
+    .sql_context("读取 PostgreSQL realtime failure 总数失败")?;
     let rows = sqlx::query(
         "SELECT failure.id, failure.event_id, event.stream_key, failure.consumer_key,
                 failure.failure_code, failure.safe_detail, failure.failed_at,
@@ -58,11 +55,8 @@ pub(super) async fn list_failures_postgres(
     .bind(request.offset)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL realtime failures 失败"))?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 realtime failure 快照失败"))?;
+    .sql_context("读取 PostgreSQL realtime failures 失败")?;
+    transaction.commit().await.sql_context("提交 realtime failure 快照失败")?;
     let entries = rows.into_iter().map(failure_from_postgres_row).collect::<Result<Vec<_>, _>>()?;
     validate_failure_page(&entries, total, &request)?;
     Ok(RealtimeFailurePage { entries, total, limit: request.limit, offset: request.offset })
@@ -70,30 +64,14 @@ pub(super) async fn list_failures_postgres(
 
 fn failure_from_postgres_row(row: PgRow) -> Result<RealtimeFailureSnapshot, ApplicationError> {
     Ok(RealtimeFailureSnapshot {
-        id: row
-            .try_get("id")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL failure ID 失败"))?,
-        event_id: row
-            .try_get("event_id")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL failure event ID 失败"))?,
-        stream_key: row
-            .try_get("stream_key")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL failure stream 失败"))?,
-        consumer_key: row
-            .try_get("consumer_key")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL failure consumer 失败"))?,
-        code: row
-            .try_get("failure_code")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL failure code 失败"))?,
-        safe_detail: row
-            .try_get("safe_detail")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL failure detail 失败"))?,
-        failed_at: row
-            .try_get("failed_at")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL failure time 失败"))?,
-        resolved_at: row.try_get("resolved_at").map_err(|error| {
-            storage_error_from(error, "读取 PostgreSQL failure resolved time 失败")
-        })?,
+        id: row.field("id", "读取 PostgreSQL failure ID 失败")?,
+        event_id: row.field("event_id", "读取 PostgreSQL failure event ID 失败")?,
+        stream_key: row.field("stream_key", "读取 PostgreSQL failure stream 失败")?,
+        consumer_key: row.field("consumer_key", "读取 PostgreSQL failure consumer 失败")?,
+        code: row.field("failure_code", "读取 PostgreSQL failure code 失败")?,
+        safe_detail: row.field("safe_detail", "读取 PostgreSQL failure detail 失败")?,
+        failed_at: row.field("failed_at", "读取 PostgreSQL failure time 失败")?,
+        resolved_at: row.field("resolved_at", "读取 PostgreSQL failure resolved time 失败")?,
     })
 }
 

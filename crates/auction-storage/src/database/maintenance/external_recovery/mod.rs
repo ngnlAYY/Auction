@@ -19,11 +19,13 @@ use auction_application::recovery::{
     MAX_EXTERNAL_RECOVERY_DELIVERIES,
 };
 use auction_time::Timestamp;
-use sqlx::{Postgres, Row};
+use sqlx::Postgres;
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
-use crate::database::{TrackedPool, storage_error, storage_error_from};
+use crate::database::RowField;
+use crate::database::SqlContext;
+use crate::database::{TrackedPool, storage_error};
 
 mod quarantine;
 
@@ -97,15 +99,11 @@ impl ExternalRecoveryStore for DatabaseStore {
             .bind(&mail_ids)
             .fetch_all(store.pool())
             .await
-            .map_err(|error| storage_error_from(error, "读取已知入站邮件失败"))?;
+            .sql_context("读取已知入站邮件失败")?;
             let mut known = Vec::with_capacity(rows.len());
             for row in rows {
-                let world: String = row
-                    .try_get("world_id")
-                    .map_err(|error| storage_error_from(error, "读取已知入站邮件世界失败"))?;
-                let mail_id: String = row
-                    .try_get("external_mail_id")
-                    .map_err(|error| storage_error_from(error, "读取已知入站邮件标识失败"))?;
+                let world: String = row.field("world_id", "读取已知入站邮件世界失败")?;
+                let mail_id: String = row.field("external_mail_id", "读取已知入站邮件标识失败")?;
                 known.push((world, mail_id));
             }
             Ok(known)
@@ -136,27 +134,22 @@ impl ExternalRecoveryStore for DatabaseStore {
             .bind(i64::from(limit))
             .fetch_all(store.pool())
             .await
-            .map_err(|error| storage_error_from(error, "读取已发布论坛主题失败"))?;
+            .sql_context("读取已发布论坛主题失败")?;
             let mut threads = Vec::with_capacity(rows.len());
             for row in rows {
-                let thread = ExternalRecoveryForumThread {
-                    auction_id: row
-                        .try_get("auction_id")
-                        .map_err(|error| storage_error_from(error, "读取论坛主题拍卖标识失败"))?,
-                    world_id: row
-                        .try_get("world_id")
-                        .map_err(|error| storage_error_from(error, "读取论坛主题世界失败"))?,
-                    thread_id: row
-                        .try_get("thread_id")
-                        .map_err(|error| storage_error_from(error, "读取论坛主题标识失败"))?,
-                    after_post_number: u32::try_from(
-                        row.try_get::<i32, _>("processed_through_post_number")
-                            .map_err(|error| storage_error_from(error, "读取论坛已处理楼层失败"))?,
-                    )
-                    .map_err(|_: std::num::TryFromIntError| {
-                        storage_error("论坛已处理楼层超出范围")
-                    })?,
-                };
+                let thread =
+                    ExternalRecoveryForumThread {
+                        auction_id: row.field("auction_id", "读取论坛主题拍卖标识失败")?,
+                        world_id: row.field("world_id", "读取论坛主题世界失败")?,
+                        thread_id: row.field("thread_id", "读取论坛主题标识失败")?,
+                        after_post_number: u32::try_from(row.field::<i32>(
+                            "processed_through_post_number",
+                            "读取论坛已处理楼层失败",
+                        )?)
+                        .map_err(|_: std::num::TryFromIntError| {
+                            storage_error("论坛已处理楼层超出范围")
+                        })?,
+                    };
                 if !thread.validate() {
                     return Err(storage_error("已发布论坛主题投影无效"));
                 }
@@ -200,7 +193,7 @@ impl ExternalRecoveryStore for DatabaseStore {
                 .pool()
                 .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
                 .await
-                .map_err(|error| storage_error_from(error, "开启恢复隔离事务失败"))?;
+                .sql_context("开启恢复隔离事务失败")?;
             let mut outcomes = Vec::with_capacity(matches.len());
             let mut consignment_contracts = BTreeSet::new();
             for candidate in matches {
@@ -216,10 +209,7 @@ impl ExternalRecoveryStore for DatabaseStore {
                 outcomes.push(outcome);
             }
             record_consignment_order_stages(&mut transaction, consignment_contracts).await?;
-            transaction
-                .commit()
-                .await
-                .map_err(|error| storage_error_from(error, "提交恢复隔离事务失败"))?;
+            transaction.commit().await.sql_context("提交恢复隔离事务失败")?;
             Ok(outcomes)
         })
     }
@@ -258,7 +248,7 @@ impl ExternalRecoveryStore for DatabaseStore {
                 .pool()
                 .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
                 .await
-                .map_err(|error| storage_error_from(error, "开启恢复阻塞事务失败"))?;
+                .sql_context("开启恢复阻塞事务失败")?;
             let mut outcomes = Vec::with_capacity(blocks.len());
             let mut consignment_contracts = BTreeSet::new();
             for block in blocks {
@@ -274,10 +264,7 @@ impl ExternalRecoveryStore for DatabaseStore {
                 outcomes.push(outcome);
             }
             record_consignment_order_stages(&mut transaction, consignment_contracts).await?;
-            transaction
-                .commit()
-                .await
-                .map_err(|error| storage_error_from(error, "提交恢复阻塞事务失败"))?;
+            transaction.commit().await.sql_context("提交恢复阻塞事务失败")?;
             Ok(outcomes)
         })
     }
@@ -291,7 +278,7 @@ async fn read_expectations(
         .bind(i64::try_from(MAX_EXTERNAL_RECOVERY_DELIVERIES + 1).unwrap_or(i64::MAX))
         .fetch_all(pool)
         .await
-        .map_err(|error| storage_error_from(error, "读取待核对投递发送身份失败"))?;
+        .sql_context("读取待核对投递发送身份失败")?;
     if rows.len() > MAX_EXTERNAL_RECOVERY_DELIVERIES {
         return Err(storage_error("待核对投递超过单次恢复上限；存在未读取候选"));
     }
@@ -308,7 +295,7 @@ pub(super) async fn load_expectation(
         .bind(delivery_id)
         .fetch_optional(&mut **transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取投递恢复发送身份失败"))?;
+        .sql_context("读取投递恢复发送身份失败")?;
     row.as_ref().map(expectation_from_row).transpose()
 }
 
@@ -369,19 +356,12 @@ fn expectation_sql(tail: &str) -> String {
 fn expectation_from_row(
     row: &sqlx::postgres::PgRow,
 ) -> Result<ExternalRecoveryDeliveryExpectation, ApplicationError> {
-    let delivery_id: Uuid =
-        row.try_get("id").map_err(|error| storage_error_from(error, "读取投递标识失败"))?;
-    let fencing_version: i64 = row
-        .try_get("fencing_version")
-        .map_err(|error| storage_error_from(error, "读取投递 fence 失败"))?;
-    let recipient: String = row
-        .try_get("recipient")
-        .map_err(|error| storage_error_from(error, "读取投递收件人失败"))?;
-    let world_id: String =
-        row.try_get("world_id").map_err(|error| storage_error_from(error, "读取投递世界失败"))?;
-    let frozen: Option<serde_json::Value> = row
-        .try_get("frozen_expectation")
-        .map_err(|error| storage_error_from(error, "读取投递发送预期失败"))?;
+    let delivery_id: Uuid = row.field("id", "读取投递标识失败")?;
+    let fencing_version: i64 = row.field("fencing_version", "读取投递 fence 失败")?;
+    let recipient: String = row.field("recipient", "读取投递收件人失败")?;
+    let world_id: String = row.field("world_id", "读取投递世界失败")?;
+    let frozen: Option<serde_json::Value> =
+        row.field("frozen_expectation", "读取投递发送预期失败")?;
     let (evidence, subject, credits, cod, equipment_ids) = match frozen {
         Some(value) => {
             let expectation: DeliverySendExpectation = serde_json::from_value(value)
@@ -403,18 +383,14 @@ fn expectation_from_row(
             )
         }
         None => {
-            let payload_credits: Option<i64> = row
-                .try_get("payload_credits")
-                .map_err(|error| storage_error_from(error, "读取投递恢复金额失败"))?;
-            let payload_cod: Option<i64> = row
-                .try_get("payload_cod")
-                .map_err(|error| storage_error_from(error, "读取投递恢复 COD 失败"))?;
+            let payload_credits: Option<i64> =
+                row.field("payload_credits", "读取投递恢复金额失败")?;
+            let payload_cod: Option<i64> = row.field("payload_cod", "读取投递恢复 COD 失败")?;
             let (Some(payload_credits), Some(payload_cod)) = (payload_credits, payload_cod) else {
                 return Err(storage_error("投递恢复金额缺失或非法"));
             };
-            let payload_equipment: serde_json::Value = row
-                .try_get("payload_equipment_ids")
-                .map_err(|error| storage_error_from(error, "读取投递恢复装备身份失败"))?;
+            let payload_equipment: serde_json::Value =
+                row.field("payload_equipment_ids", "读取投递恢复装备身份失败")?;
             (
                 ExternalRecoverySendEvidence::RestoredPayload,
                 None,

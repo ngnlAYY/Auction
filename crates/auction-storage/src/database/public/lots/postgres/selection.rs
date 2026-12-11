@@ -8,13 +8,13 @@ use auction_application::forum::EquipmentColorRule;
 use auction_domain::equipment::taxonomy::EquipmentCategory;
 use futures_util::TryStreamExt;
 use serde_json::Value;
-use sqlx::Row;
 use uuid::Uuid;
 
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::public::lots::mapping::map_counts;
 use crate::database::public::lots::mapping::matches_equipment_filters;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 零个或一个分类的候选扫描原文；必须与改动前的公开请求逐字节一致，避免改变既有查询计划。
 const LEGACY_CANDIDATE_SQL: &str =
@@ -71,20 +71,12 @@ pub(super) async fn select_filtered_page(
     let mut counts = [0_i64; 8];
     let mut matched_count = 0_i64;
     let mut lot_ids = Vec::new();
-    while let Some(row) = rows
-        .try_next()
-        .await
-        .map_err(|error| storage_error_from(error, "读取公开装备分组候选失败"))?
+    while let Some(row) = rows.try_next().await.sql_context("读取公开装备分组候选失败")?
     {
-        let name: &str = row
-            .try_get("name")
-            .map_err(|error| storage_error_from(error, "读取分组装备名称失败"))?;
-        let category: &str = row
-            .try_get("category")
-            .map_err(|error| storage_error_from(error, "读取分组装备类型失败"))?;
-        let attributes: sqlx::types::Json<Value> = row
-            .try_get("identity_attributes")
-            .map_err(|error| storage_error_from(error, "读取分组装备身份失败"))?;
+        let name: &str = row.field("name", "读取分组装备名称失败")?;
+        let category: &str = row.field("category", "读取分组装备类型失败")?;
+        let attributes: sqlx::types::Json<Value> =
+            row.field("identity_attributes", "读取分组装备身份失败")?;
         if !matches_equipment_filters(name, category, attributes.0, colors, request)? {
             continue;
         }
@@ -97,8 +89,7 @@ pub(super) async fn select_filtered_page(
             counts[index + 1] = increment_count(counts[index + 1])?;
         }
         let selected = if multi_category_names.is_some() {
-            row.try_get("category_selected")
-                .map_err(|error| storage_error_from(error, "读取公开 lot 分类筛选结果失败"))?
+            row.field("category_selected", "读取公开 lot 分类筛选结果失败")?
         } else {
             selected_categories.is_empty()
                 || category.is_some_and(|category| selected_categories.contains(&category))
@@ -107,10 +98,7 @@ pub(super) async fn select_filtered_page(
             continue;
         }
         if matched_count >= request.offset && (lot_ids.len() as u64) < request.limit as u64 {
-            lot_ids.push(
-                row.try_get("id")
-                    .map_err(|error| storage_error_from(error, "读取分组 lot 标识失败"))?,
-            );
+            lot_ids.push(row.field("id", "读取分组 lot 标识失败")?);
         }
         matched_count = increment_count(matched_count)?;
     }

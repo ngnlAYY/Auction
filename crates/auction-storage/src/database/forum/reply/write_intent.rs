@@ -10,8 +10,8 @@ use auction_time::Timestamp;
 use serde_json::{Value, json};
 
 use super::super::super::DatabaseStore;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 意图 jsonb 的序列化；`kind=contents` 保存完整渲染。
 pub(super) fn encode_intent(intent: &ForumFixedPostContents) -> Result<String, ApplicationError> {
@@ -68,11 +68,7 @@ pub(super) async fn register_content_write_intent_postgres(
     registered_at: Timestamp,
 ) -> Result<(), ApplicationError> {
     let encoded = encode_intent(intent)?;
-    let mut transaction = store
-        .pool()
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启论坛写前意图事务失败"))?;
+    let mut transaction = store.pool().begin().await.sql_context("开启论坛写前意图事务失败")?;
     lock_row(&mut transaction, topic).await?;
     let result = sqlx::query(
         "UPDATE public.auction_forum_sync
@@ -104,14 +100,11 @@ pub(super) async fn register_content_write_intent_postgres(
     .bind(&encoded)
     .execute(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "写入论坛固定楼层写前意图失败"))?;
+    .sql_context("写入论坛固定楼层写前意图失败")?;
     if result.rows_affected() != 1 {
         return Err(storage_error("论坛固定楼层写前意图 claim 已失效"));
     }
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交论坛写前意图失败"))?;
+    transaction.commit().await.sql_context("提交论坛写前意图失败")?;
     Ok(())
 }
 
@@ -125,11 +118,7 @@ pub(super) async fn clear_content_write_gate_postgres(
     proven_system_log: &ForumRenderedPost,
     cleared_at: Timestamp,
 ) -> Result<(), ApplicationError> {
-    let mut transaction = store
-        .pool()
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启论坛未知写入对账事务失败"))?;
+    let mut transaction = store.pool().begin().await.sql_context("开启论坛未知写入对账事务失败")?;
     lock_row(&mut transaction, topic).await?;
     let result = sqlx::query(
         "UPDATE public.auction_forum_sync
@@ -168,15 +157,12 @@ pub(super) async fn clear_content_write_gate_postgres(
     .bind(&proven_system_log.body)
     .execute(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "清除论坛未知写入门禁失败"))?;
+    .sql_context("清除论坛未知写入门禁失败")?;
     if result.rows_affected() != 1 {
         return Err(storage_error("论坛未知写入门禁 claim 已失效"));
     }
     super::super::catalog::update_pages(&mut transaction, topic, proven_catalog).await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交论坛未知写入对账失败"))?;
+    transaction.commit().await.sql_context("提交论坛未知写入对账失败")?;
     Ok(())
 }
 
@@ -210,7 +196,7 @@ async fn lock_row(
     .bind(topic.auction_id.as_uuid())
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "锁定论坛内容租约失败"))?;
+    .sql_context("锁定论坛内容租约失败")?;
     Ok(())
 }
 

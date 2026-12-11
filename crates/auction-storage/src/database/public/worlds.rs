@@ -3,10 +3,10 @@
 use auction_application::auction::{WorldReader, WorldSnapshot};
 use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
-use sqlx::Row;
 
 use crate::database::DatabaseStore;
-use crate::database::storage_error_from;
+use crate::database::RowField;
+use crate::database::SqlContext;
 
 impl WorldReader for DatabaseStore {
     fn list_worlds(&self) -> ApplicationFuture<'_, Vec<WorldSnapshot>> {
@@ -24,23 +24,15 @@ async fn list_postgres(
     )
     .fetch_all(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取世界目录失败"))?;
+    .sql_context("读取世界目录失败")?;
 
     rows.into_iter()
         .map(|row| {
             Ok(WorldSnapshot {
-                id: row
-                    .try_get("id")
-                    .map_err(|error| storage_error_from(error, "读取世界目录失败"))?,
-                enabled: row
-                    .try_get("enabled")
-                    .map_err(|error| storage_error_from(error, "读取世界目录失败"))?,
-                availability: row
-                    .try_get("availability")
-                    .map_err(|error| storage_error_from(error, "读取世界目录失败"))?,
-                policy_revision: row
-                    .try_get("policy_revision")
-                    .map_err(|error| storage_error_from(error, "读取世界目录失败"))?,
+                id: row.field("id", "读取世界目录失败")?,
+                enabled: row.field("enabled", "读取世界目录失败")?,
+                availability: row.field("availability", "读取世界目录失败")?,
+                policy_revision: row.field("policy_revision", "读取世界目录失败")?,
             })
         })
         .collect()

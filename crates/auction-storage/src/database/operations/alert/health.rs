@@ -3,11 +3,11 @@
 use auction_application::core::ApplicationError;
 use auction_application::operations::{OperationsAlertHealth, OperationsAlertRuntimeStatus};
 use auction_time::Timestamp;
-use sqlx::Row;
 
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::TrackedPool;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 pub(super) async fn publish_runtime_status_postgres(
     pool: &TrackedPool<sqlx::Postgres>,
@@ -31,7 +31,7 @@ pub(super) async fn publish_runtime_status_postgres(
     .bind(status.updated_at)
     .execute(pool)
     .await
-    .map_err(|error| storage_error_from(error, "发布 operations alert 运行状态失败"))?;
+    .sql_context("发布 operations alert 运行状态失败")?;
     if result.rows_affected() != 1 {
         return Err(storage_error("operations alert 运行状态发布时间倒退"));
     }
@@ -48,19 +48,16 @@ pub(super) async fn health_postgres(
     )
     .fetch_optional(pool)
     .await
-    .map_err(|error| storage_error_from(error, "读取 operations alert 运行状态失败"))?;
+    .sql_context("读取 operations alert 运行状态失败")?;
     let Some(runtime_row) = runtime_row else {
         return Ok(OperationsAlertHealth::disabled());
     };
-    let enabled: bool = runtime_row
-        .try_get("enabled")
-        .map_err(|error| storage_error_from(error, "读取 operations alert 启用状态失败"))?;
+    let enabled: bool = runtime_row.field("enabled", "读取 operations alert 启用状态失败")?;
     if !enabled {
         return Ok(OperationsAlertHealth::disabled());
     }
-    let last_observed_at: Option<Timestamp> = runtime_row
-        .try_get("last_observed_at")
-        .map_err(|error| storage_error_from(error, "读取 operations alert 扫描水位失败"))?;
+    let last_observed_at: Option<Timestamp> =
+        runtime_row.field("last_observed_at", "读取 operations alert 扫描水位失败")?;
     let signal_row = sqlx::query(
         "SELECT
             COUNT(*) FILTER (WHERE active) AS active_signal_count,
@@ -70,7 +67,7 @@ pub(super) async fn health_postgres(
     )
     .fetch_one(pool)
     .await
-    .map_err(|error| storage_error_from(error, "读取 operations alert signal 健康失败"))?;
+    .sql_context("读取 operations alert signal 健康失败")?;
     let batch_row = sqlx::query(
         "SELECT
             COUNT(*) FILTER (WHERE status = 'claimed') AS claimed_batch_count,
@@ -84,7 +81,7 @@ pub(super) async fn health_postgres(
     )
     .fetch_one(pool)
     .await
-    .map_err(|error| storage_error_from(error, "读取 operations alert 批次健康失败"))?;
+    .sql_context("读取 operations alert 批次健康失败")?;
     let webhook_row = sqlx::query(
         "SELECT
             COUNT(*) FILTER (WHERE status = 'pending') AS pending_count,
@@ -95,7 +92,7 @@ pub(super) async fn health_postgres(
     )
     .fetch_one(pool)
     .await
-    .map_err(|error| storage_error_from(error, "读取 webhook 健康失败"))?;
+    .sql_context("读取 webhook 健康失败")?;
     let last_error_code: Option<String> = sqlx::query_scalar(
         "SELECT delivery_error_code
          FROM public.operations_alert_batches
@@ -105,46 +102,31 @@ pub(super) async fn health_postgres(
     )
     .fetch_optional(pool)
     .await
-    .map_err(|error| storage_error_from(error, "读取 operations alert 最近错误失败"))?;
+    .sql_context("读取 operations alert 最近错误失败")?;
     let health = OperationsAlertHealth {
         enabled,
         active_signal_count: signal_row
-            .try_get("active_signal_count")
-            .map_err(|error| storage_error_from(error, "读取 operations alert 活跃计数失败"))?,
+            .field("active_signal_count", "读取 operations alert 活跃计数失败")?,
         due_signal_count: signal_row
-            .try_get("due_signal_count")
-            .map_err(|error| storage_error_from(error, "读取 operations alert due 计数失败"))?,
+            .field("due_signal_count", "读取 operations alert due 计数失败")?,
         claimed_batch_count: batch_row
-            .try_get("claimed_batch_count")
-            .map_err(|error| storage_error_from(error, "读取 operations alert claim 计数失败"))?,
+            .field("claimed_batch_count", "读取 operations alert claim 计数失败")?,
         succeeded_batch_count: batch_row
-            .try_get("succeeded_batch_count")
-            .map_err(|error| storage_error_from(error, "读取 operations alert 成功计数失败"))?,
+            .field("succeeded_batch_count", "读取 operations alert 成功计数失败")?,
         failed_batch_count: batch_row
-            .try_get("failed_batch_count")
-            .map_err(|error| storage_error_from(error, "读取 operations alert 失败计数失败"))?,
+            .field("failed_batch_count", "读取 operations alert 失败计数失败")?,
         manual_reconcile_count: batch_row
-            .try_get("manual_reconcile_count")
-            .map_err(|error| storage_error_from(error, "读取 operations alert 人工对账计数失败"))?,
-        webhook_pending_count: webhook_row
-            .try_get("pending_count")
-            .map_err(|error| storage_error_from(error, "读取 webhook 待重试计数失败"))?,
-        webhook_sending_count: webhook_row
-            .try_get("sending_count")
-            .map_err(|error| storage_error_from(error, "读取 webhook 发送中计数失败"))?,
-        webhook_failed_count: webhook_row
-            .try_get("failed_count")
-            .map_err(|error| storage_error_from(error, "读取 webhook 失败计数失败"))?,
+            .field("manual_reconcile_count", "读取 operations alert 人工对账计数失败")?,
+        webhook_pending_count: webhook_row.field("pending_count", "读取 webhook 待重试计数失败")?,
+        webhook_sending_count: webhook_row.field("sending_count", "读取 webhook 发送中计数失败")?,
+        webhook_failed_count: webhook_row.field("failed_count", "读取 webhook 失败计数失败")?,
         webhook_manual_reconcile_count: webhook_row
-            .try_get("manual_reconcile_count")
-            .map_err(|error| storage_error_from(error, "读取 webhook 人工对账计数失败"))?,
+            .field("manual_reconcile_count", "读取 webhook 人工对账计数失败")?,
         last_observed_at,
         last_success_at: batch_row
-            .try_get("last_success_at")
-            .map_err(|error| storage_error_from(error, "读取 operations alert 最近成功时间失败"))?,
+            .field("last_success_at", "读取 operations alert 最近成功时间失败")?,
         last_failure_at: batch_row
-            .try_get("last_failure_at")
-            .map_err(|error| storage_error_from(error, "读取 operations alert 最近失败时间失败"))?,
+            .field("last_failure_at", "读取 operations alert 最近失败时间失败")?,
         last_error_code: last_error_code.unwrap_or_default(),
     };
     health.validate().map_err(ApplicationError::from).map(|_| health)

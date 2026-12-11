@@ -5,11 +5,11 @@ use auction_application::operations::{
     OperationsAlertDeliverySnapshot, OperationsAlertRecoverySnapshot, OperationsAlertRecoveryWorld,
 };
 use auction_time::Timestamp;
-use sqlx::Row;
 
 use super::{UNDISPOSED, age_seconds};
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 投递水位只统计投递台自己负责的投递：运维告警投递与结算退件 Take 投递各有 owner。
 const DELIVERY_OWNED: &str = "origin_kind NOT IN ('operations_alert', 'settlement_return_action')";
@@ -62,51 +62,35 @@ pub(super) async fn delivery_snapshot(
     let row = sqlx::query(sqlx::AssertSqlSafe(QUERY.as_str()))
         .fetch_one(pool)
         .await
-        .map_err(|error| storage_error_from(error, "读取 operations alert delivery 水位失败"))?;
-    let pending: i64 = row
-        .try_get("pending")
-        .map_err(|error| storage_error_from(error, "读取 delivery 积压计数失败"))?;
-    let failed: i64 = row
-        .try_get("failed")
-        .map_err(|error| storage_error_from(error, "读取 delivery 失败计数失败"))?;
-    let manual_reconcile: i64 = row
-        .try_get("manual_reconcile")
-        .map_err(|error| storage_error_from(error, "读取 delivery 人工对账计数失败"))?;
-    let returned_mail_manual_reconcile: i64 = row
-        .try_get("returned_mail_manual_reconcile")
-        .map_err(|error| storage_error_from(error, "读取 MoogleMail 退信人工对账计数失败"))?;
+        .sql_context("读取 operations alert delivery 水位失败")?;
+    let pending: i64 = row.field("pending", "读取 delivery 积压计数失败")?;
+    let failed: i64 = row.field("failed", "读取 delivery 失败计数失败")?;
+    let manual_reconcile: i64 = row.field("manual_reconcile", "读取 delivery 人工对账计数失败")?;
+    let returned_mail_manual_reconcile: i64 =
+        row.field("returned_mail_manual_reconcile", "读取 MoogleMail 退信人工对账计数失败")?;
     Ok(OperationsAlertDeliverySnapshot {
         pending,
         failed,
         manual_reconcile,
         returned_mail_manual_reconcile,
-        claimed: row
-            .try_get("claimed")
-            .map_err(|error| storage_error_from(error, "读取 delivery 已领取计数失败"))?,
+        claimed: row.field("claimed", "读取 delivery 已领取计数失败")?,
         oldest_pending_age_seconds: age_seconds(
             now,
-            row.try_get("oldest_pending")
-                .map_err(|error| storage_error_from(error, "读取 delivery 积压时间失败"))?,
+            row.field("oldest_pending", "读取 delivery 积压时间失败")?,
         ),
         oldest_claimed_age_seconds: age_seconds(
             now,
-            row.try_get("oldest_claimed")
-                .map_err(|error| storage_error_from(error, "读取 delivery 领取时间失败"))?,
+            row.field("oldest_claimed", "读取 delivery 领取时间失败")?,
         ),
         oldest_manual_reconcile_age_seconds: age_seconds(
             now,
-            row.try_get("oldest_manual")
-                .map_err(|error| storage_error_from(error, "读取 delivery 人工对账时间失败"))?,
+            row.field("oldest_manual", "读取 delivery 人工对账时间失败")?,
         ),
         oldest_returned_mail_age_seconds: age_seconds(
             now,
-            row.try_get("oldest_returned_mail").map_err(|error| {
-                storage_error_from(error, "读取 MoogleMail 退信人工对账时间失败")
-            })?,
+            row.field("oldest_returned_mail", "读取 MoogleMail 退信人工对账时间失败")?,
         ),
-        last_update_at: row
-            .try_get("last_update")
-            .map_err(|error| storage_error_from(error, "读取 delivery 更新时间失败"))?,
+        last_update_at: row.field("last_update", "读取 delivery 更新时间失败")?,
     })
 }
 
@@ -125,7 +109,7 @@ pub(super) async fn recovery_snapshot(
     )
     .fetch_all(pool)
     .await
-    .map_err(|error| storage_error_from(error, "读取 operations alert recovery 水位失败"))?;
+    .sql_context("读取 operations alert recovery 水位失败")?;
     let mut snapshot = OperationsAlertRecoverySnapshot {
         payment_overdue_count: 0,
         payment_mail_unsent_count: 0,
@@ -137,21 +121,15 @@ pub(super) async fn recovery_snapshot(
         worlds: Vec::with_capacity(rows.len()),
     };
     for row in rows {
-        let world: String = row
-            .try_get("world_id")
-            .map_err(|error| storage_error_from(error, "读取 recovery 世界失败"))?;
-        let payment_overdue_count: i64 = row
-            .try_get("payment_overdue_count")
-            .map_err(|error| storage_error_from(error, "读取 recovery 逾期计数失败"))?;
-        let relist_pending_count: i64 = row
-            .try_get("relist_pending_count")
-            .map_err(|error| storage_error_from(error, "读取 recovery 重挂计数失败"))?;
-        let failed_action_count: i64 = row
-            .try_get("failed_action_count")
-            .map_err(|error| storage_error_from(error, "读取 recovery 失败计数失败"))?;
-        let manual_reconcile_count: i64 = row
-            .try_get("manual_reconcile_count")
-            .map_err(|error| storage_error_from(error, "读取 recovery 人工对账计数失败"))?;
+        let world: String = row.field("world_id", "读取 recovery 世界失败")?;
+        let payment_overdue_count: i64 =
+            row.field("payment_overdue_count", "读取 recovery 逾期计数失败")?;
+        let relist_pending_count: i64 =
+            row.field("relist_pending_count", "读取 recovery 重挂计数失败")?;
+        let failed_action_count: i64 =
+            row.field("failed_action_count", "读取 recovery 失败计数失败")?;
+        let manual_reconcile_count: i64 =
+            row.field("manual_reconcile_count", "读取 recovery 人工对账计数失败")?;
         snapshot.payment_overdue_count = snapshot
             .payment_overdue_count
             .checked_add(payment_overdue_count)
@@ -168,37 +146,25 @@ pub(super) async fn recovery_snapshot(
             .manual_reconcile_count
             .checked_add(manual_reconcile_count)
             .ok_or_else(|| storage_error("recovery 人工对账计数溢出"))?;
-        let oldest_overdue_age_seconds: i64 = row
-            .try_get("oldest_overdue_age_seconds")
-            .map_err(|error| storage_error_from(error, "读取 recovery 逾期时间失败"))?;
+        let oldest_overdue_age_seconds: i64 =
+            row.field("oldest_overdue_age_seconds", "读取 recovery 逾期时间失败")?;
         snapshot.oldest_overdue_age_seconds =
             snapshot.oldest_overdue_age_seconds.max(oldest_overdue_age_seconds);
-        let balance_observed_at: Option<Timestamp> = row
-            .try_get("balance_observed_at")
-            .map_err(|error| storage_error_from(error, "读取 recovery 余额时间失败"))?;
+        let balance_observed_at: Option<Timestamp> =
+            row.field("balance_observed_at", "读取 recovery 余额时间失败")?;
         let evidence_last_success_at: Option<Timestamp> =
-            row.try_get("evidence_last_success_at")
-                .map_err(|error| storage_error_from(error, "读取 recovery 证据时间失败"))?;
-        let updated_at: Timestamp = row
-            .try_get("updated_at")
-            .map_err(|error| storage_error_from(error, "读取 recovery 更新时间失败"))?;
+            row.field("evidence_last_success_at", "读取 recovery 证据时间失败")?;
+        let updated_at: Timestamp = row.field("updated_at", "读取 recovery 更新时间失败")?;
         snapshot.worlds.push(OperationsAlertRecoveryWorld {
             world,
-            balance_credits: row
-                .try_get("balance_credits")
-                .map_err(|error| storage_error_from(error, "读取 recovery 余额失败"))?,
-            balance_status: row
-                .try_get("balance_status")
-                .map_err(|error| storage_error_from(error, "读取 recovery 余额状态失败"))?,
-            evidence_status: row
-                .try_get("evidence_status")
-                .map_err(|error| storage_error_from(error, "读取 recovery 证据状态失败"))?,
+            balance_credits: row.field("balance_credits", "读取 recovery 余额失败")?,
+            balance_status: row.field("balance_status", "读取 recovery 余额状态失败")?,
+            evidence_status: row.field("evidence_status", "读取 recovery 证据状态失败")?,
             evidence_age_seconds: age_seconds(now, evidence_last_success_at.or(Some(updated_at))),
             balance_stall_age_seconds: {
                 // 只有“忙/不可用”状态才累计停滞时间；最后一次成功余额观测越久越危险。
-                let balance_status: String = row
-                    .try_get("balance_status")
-                    .map_err(|error| storage_error_from(error, "读取 recovery 余额状态失败"))?;
+                let balance_status: String =
+                    row.field("balance_status", "读取 recovery 余额状态失败")?;
                 if matches!(balance_status.as_str(), "busy" | "unavailable" | "unknown") {
                     age_seconds(now, balance_observed_at.or(Some(updated_at)))
                 } else {
@@ -234,12 +200,10 @@ pub(super) async fn recovery_snapshot(
     .bind(now)
     .fetch_one(pool)
     .await
-    .map_err(|error| storage_error_from(error, "读取付款邮件未寄出水位失败"))?;
-    snapshot.payment_mail_unsent_count = unsent
-        .try_get("payment_mail_unsent_count")
-        .map_err(|error| storage_error_from(error, "读取付款邮件未寄出计数失败"))?;
-    snapshot.oldest_payment_mail_unsent_age_seconds = unsent
-        .try_get("oldest_payment_mail_unsent_age_seconds")
-        .map_err(|error| storage_error_from(error, "读取付款邮件未寄出时间失败"))?;
+    .sql_context("读取付款邮件未寄出水位失败")?;
+    snapshot.payment_mail_unsent_count =
+        unsent.field("payment_mail_unsent_count", "读取付款邮件未寄出计数失败")?;
+    snapshot.oldest_payment_mail_unsent_age_seconds =
+        unsent.field("oldest_payment_mail_unsent_age_seconds", "读取付款邮件未寄出时间失败")?;
     Ok(snapshot)
 }

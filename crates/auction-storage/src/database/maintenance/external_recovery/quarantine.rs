@@ -12,7 +12,7 @@ use auction_application::recovery::{
     ExternalRecoverySendEvidence, ExternalRecoveryUnresolvedBlock,
 };
 use auction_time::Timestamp;
-use sqlx::{Postgres, Row};
+use sqlx::Postgres;
 use uuid::Uuid;
 
 use super::{
@@ -20,11 +20,13 @@ use super::{
     EXTERNAL_RECOVERY_QUARANTINE_ACTION, EXTERNAL_RECOVERY_QUARANTINE_FAILURE_CODE,
     EXTERNAL_RECOVERY_UNRESOLVED_FAILURE_CODE, load_expectation,
 };
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::reads::orders::record_order_stage_change_in_tx;
 use crate::database::delivery::audit::{self as delivery_audit, DeliveryAudit};
-use crate::database::{storage_error, storage_error_from};
+use crate::database::storage_error;
 
 pub(super) async fn quarantine_one(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
@@ -40,18 +42,15 @@ pub(super) async fn quarantine_one(
     .bind(candidate.delivery_id)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "锁定恢复隔离投递失败"))?;
+    .sql_context("锁定恢复隔离投递失败")?;
     let Some(row) = row else {
         return Ok(ExternalRecoveryQuarantineOutcome::skipped(
             candidate.delivery_id,
             "delivery_missing",
         ));
     };
-    let status: String =
-        row.try_get("status").map_err(|error| storage_error_from(error, "读取投递状态失败"))?;
-    let fencing_version: i64 = row
-        .try_get("fencing_version")
-        .map_err(|error| storage_error_from(error, "读取投递 fence 失败"))?;
+    let status: String = row.field("status", "读取投递状态失败")?;
+    let fencing_version: i64 = row.field("fencing_version", "读取投递 fence 失败")?;
     if !matches!(status.as_str(), "pending" | "claimed") {
         return Ok(ExternalRecoveryQuarantineOutcome::skipped(
             candidate.delivery_id,
@@ -126,7 +125,7 @@ pub(super) async fn quarantine_one(
     .bind(candidate.observed_at)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "写入投递外部隔离事实失败"))?;
+    .sql_context("写入投递外部隔离事实失败")?;
     if inserted.is_none() {
         return Ok(ExternalRecoveryQuarantineOutcome::skipped(
             candidate.delivery_id,
@@ -177,17 +176,13 @@ pub(super) async fn quarantine_one(
     .bind(evidence_label)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "隔离恢复投递失败"))?;
+    .sql_context("隔离恢复投递失败")?;
     let Some(updated) = updated else {
         // 已插入隔离事实但状态未推进；整体回滚，避免留下无状态变化的孤证。
         return Err(storage_error("隔离投递时状态在事务内发生变化"));
     };
-    let next_fencing: i64 = updated
-        .try_get("fencing_version")
-        .map_err(|error| storage_error_from(error, "读取隔离后 fence 失败"))?;
-    let attempt_count: i32 = updated
-        .try_get("attempt_count")
-        .map_err(|error| storage_error_from(error, "读取隔离后尝试次数失败"))?;
+    let next_fencing: i64 = updated.field("fencing_version", "读取隔离后 fence 失败")?;
+    let attempt_count: i32 = updated.field("attempt_count", "读取隔离后尝试次数失败")?;
     collect_consignment_contract(transaction, candidate.delivery_id, consignment_contracts).await?;
 
     delivery_audit::append(
@@ -216,7 +211,7 @@ pub(super) async fn quarantine_one(
         },
     )
     .await
-    .map_err(|error| storage_error_from(error, "写入恢复隔离审计失败"))?;
+    .sql_context("写入恢复隔离审计失败")?;
     Ok(ExternalRecoveryQuarantineOutcome::quarantined(candidate.delivery_id, next_fencing))
 }
 
@@ -236,18 +231,15 @@ pub(super) async fn block_unresolved_one(
     .bind(block.delivery_id)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "锁定恢复阻塞投递失败"))?;
+    .sql_context("锁定恢复阻塞投递失败")?;
     let Some(row) = row else {
         return Ok(ExternalRecoveryQuarantineOutcome::skipped(
             block.delivery_id,
             "delivery_missing",
         ));
     };
-    let status: String =
-        row.try_get("status").map_err(|error| storage_error_from(error, "读取投递状态失败"))?;
-    let fencing_version: i64 = row
-        .try_get("fencing_version")
-        .map_err(|error| storage_error_from(error, "读取投递 fence 失败"))?;
+    let status: String = row.field("status", "读取投递状态失败")?;
+    let fencing_version: i64 = row.field("fencing_version", "读取投递 fence 失败")?;
     if !matches!(status.as_str(), "pending" | "claimed") {
         return Ok(ExternalRecoveryQuarantineOutcome::skipped(
             block.delivery_id,
@@ -300,16 +292,12 @@ pub(super) async fn block_unresolved_one(
     .bind(block.fencing_version)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "阻塞未决恢复投递失败"))?;
+    .sql_context("阻塞未决恢复投递失败")?;
     let Some(updated) = updated else {
         return Err(storage_error("阻塞未决投递时状态在事务内发生变化"));
     };
-    let next_fencing: i64 = updated
-        .try_get("fencing_version")
-        .map_err(|error| storage_error_from(error, "读取阻塞后 fence 失败"))?;
-    let attempt_count: i32 = updated
-        .try_get("attempt_count")
-        .map_err(|error| storage_error_from(error, "读取阻塞后尝试次数失败"))?;
+    let next_fencing: i64 = updated.field("fencing_version", "读取阻塞后 fence 失败")?;
+    let attempt_count: i32 = updated.field("attempt_count", "读取阻塞后尝试次数失败")?;
     collect_consignment_contract(transaction, block.delivery_id, consignment_contracts).await?;
     delivery_audit::append(
         transaction,
@@ -335,7 +323,7 @@ pub(super) async fn block_unresolved_one(
         },
     )
     .await
-    .map_err(|error| storage_error_from(error, "写入恢复阻塞审计失败"))?;
+    .sql_context("写入恢复阻塞审计失败")?;
     Ok(ExternalRecoveryQuarantineOutcome::blocked(block.delivery_id, next_fencing))
 }
 
@@ -351,7 +339,7 @@ async fn collect_consignment_contract(
     .bind(delivery_id)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取恢复投递所属寄售合同失败"))?;
+    .sql_context("读取恢复投递所属寄售合同失败")?;
     consignment_contracts.extend(contract_id);
     Ok(())
 }

@@ -16,7 +16,7 @@ use super::mapping::{
     lock_command, map_delete_error, map_postgres_credential, map_storage_error, map_write_error,
     parse_command, validate_delete_write, validate_import_write, validate_mutation_write,
 };
-use crate::database::retryable_storage_error;
+use crate::database::SqlContext;
 
 pub(super) async fn import_postgres(
     store: &crate::database::DatabaseStore,
@@ -33,7 +33,7 @@ pub(super) async fn import_postgres(
                 .pool()
                 .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
                 .await
-                .map_err(|error| retryable_storage_error(error, "开启凭据导入事务失败"))?;
+                .retryable_context("开启凭据导入事务失败")?;
             lock_command(&mut transaction, write.command_id).await?;
             if let Some(result) = find_command_in_transaction(
                 &mut transaction,
@@ -43,10 +43,7 @@ pub(super) async fn import_postgres(
             )
             .await?
             {
-                transaction
-                    .commit()
-                    .await
-                    .map_err(|error| retryable_storage_error(error, "提交凭据导入重放事务失败"))?;
+                transaction.commit().await.retryable_context("提交凭据导入重放事务失败")?;
                 return Ok(result);
             }
 
@@ -106,10 +103,7 @@ pub(super) async fn import_postgres(
                 },
             )
             .await?;
-            transaction
-                .commit()
-                .await
-                .map_err(|error| retryable_storage_error(error, "提交凭据导入事务失败"))?;
+            transaction.commit().await.retryable_context("提交凭据导入事务失败")?;
             Ok(result)
         },
     )
@@ -131,7 +125,7 @@ pub(super) async fn mutate_postgres(
                 .pool()
                 .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
                 .await
-                .map_err(|error| retryable_storage_error(error, "开启凭据修改事务失败"))?;
+                .retryable_context("开启凭据修改事务失败")?;
             lock_command(&mut transaction, write.command_id).await?;
             if let Some(result) = find_command_in_transaction(
                 &mut transaction,
@@ -141,10 +135,7 @@ pub(super) async fn mutate_postgres(
             )
             .await?
             {
-                transaction
-                    .commit()
-                    .await
-                    .map_err(|error| retryable_storage_error(error, "提交凭据修改重放事务失败"))?;
+                transaction.commit().await.retryable_context("提交凭据修改重放事务失败")?;
                 return Ok(result);
             }
             let before = load_credential_for_update(&mut transaction, write.credential_id).await?;
@@ -214,10 +205,7 @@ pub(super) async fn mutate_postgres(
                 },
             )
             .await?;
-            transaction
-                .commit()
-                .await
-                .map_err(|error| retryable_storage_error(error, "提交凭据修改事务失败"))?;
+            transaction.commit().await.retryable_context("提交凭据修改事务失败")?;
             Ok(result)
         },
     )
@@ -239,7 +227,7 @@ pub(super) async fn delete_postgres(
                 .pool()
                 .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
                 .await
-                .map_err(|error| retryable_storage_error(error, "开启凭据删除事务失败"))?;
+                .retryable_context("开启凭据删除事务失败")?;
             lock_command(&mut transaction, write.command_id).await?;
             if let Some(result) = find_command_in_transaction(
                 &mut transaction,
@@ -249,10 +237,7 @@ pub(super) async fn delete_postgres(
             )
             .await?
             {
-                transaction
-                    .commit()
-                    .await
-                    .map_err(|error| retryable_storage_error(error, "提交凭据删除重放事务失败"))?;
+                transaction.commit().await.retryable_context("提交凭据删除重放事务失败")?;
                 return Ok(result);
             }
             let before = load_credential_for_update(&mut transaction, write.credential_id).await?;
@@ -304,10 +289,7 @@ pub(super) async fn delete_postgres(
             if deleted_rows != 1 {
                 return Err(admin_error(AdminCredentialError::StoredResultCorrupt));
             }
-            transaction
-                .commit()
-                .await
-                .map_err(|error| retryable_storage_error(error, "提交凭据删除事务失败"))?;
+            transaction.commit().await.retryable_context("提交凭据删除事务失败")?;
             Ok(result)
         },
     )

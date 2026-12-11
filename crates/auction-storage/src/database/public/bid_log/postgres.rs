@@ -5,7 +5,6 @@ use auction_application::auction::{
     PublicDefeatedProxy,
 };
 use auction_application::core::ApplicationError;
-use sqlx::Row;
 
 use super::cursor::{cursor_values, entry_cursor, validate_entries};
 use crate::database::DatabaseStore;
@@ -13,7 +12,6 @@ use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::public::lot_code::public_lot_code_sql;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 竞价日志明细与 total 共用的可见性连接；total 必须复用明细的可见性规则，避免页数和游标投影错位。
 macro_rules! bid_log_joins {
@@ -264,9 +262,8 @@ fn map_defeated_proxy(
     match count {
         0 => Ok(None),
         1 => Ok(Some(PublicDefeatedProxy {
-            bidder_name: row.try_get("defeated_bidder_name").map_err(|error| {
-                storage_error_from(error, "读取 PostgreSQL 落败代理用户名称失败")
-            })?,
+            bidder_name: row
+                .field("defeated_bidder_name", "读取 PostgreSQL 落败代理用户名称失败")?,
             maximum_amount: row
                 .field("defeated_maximum_amount", "读取 PostgreSQL 落败代理上限失败")?,
         })),

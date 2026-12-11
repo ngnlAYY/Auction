@@ -7,11 +7,11 @@ use auction_application::core::ApplicationFuture;
 use auction_application::public::{
     PublicRulesDocument, PublicRulesReader, PublicRulesRequest, SiteDocumentKind,
 };
-use sqlx::Row;
 
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 impl PublicRulesReader for DatabaseStore {
     fn get_public_rules(
@@ -50,27 +50,15 @@ async fn get_admin_postgres(
     .bind(locale)
     .fetch_optional(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL Admin 规则文档失败"))?;
+    .sql_context("读取 PostgreSQL Admin 规则文档失败")?;
     row.map(|row| {
         Ok(AdminRulesDocument {
-            locale: row
-                .try_get("locale")
-                .map_err(|error| storage_error_from(error, "读取规则语言失败"))?,
-            revision: row
-                .try_get("revision")
-                .map_err(|error| storage_error_from(error, "读取规则版本失败"))?,
-            title: row
-                .try_get("title")
-                .map_err(|error| storage_error_from(error, "读取规则标题失败"))?,
-            markdown: row
-                .try_get("markdown")
-                .map_err(|error| storage_error_from(error, "读取规则正文失败"))?,
-            published_by: row
-                .try_get("published_by")
-                .map_err(|error| storage_error_from(error, "读取规则发布者失败"))?,
-            published_at: row
-                .try_get("published_at")
-                .map_err(|error| storage_error_from(error, "读取规则发布时间失败"))?,
+            locale: row.field("locale", "读取规则语言失败")?,
+            revision: row.field("revision", "读取规则版本失败")?,
+            title: row.field("title", "读取规则标题失败")?,
+            markdown: row.field("markdown", "读取规则正文失败")?,
+            published_by: row.field("published_by", "读取规则发布者失败")?,
+            published_at: row.field("published_at", "读取规则发布时间失败")?,
         })
     })
     .transpose()
@@ -90,25 +78,15 @@ async fn get_postgres(
     .bind(locale)
     .fetch_optional(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 规则文档失败"))?;
+    .sql_context("读取 PostgreSQL 规则文档失败")?;
 
     row.map(|row| {
         Ok(PublicRulesDocument {
-            locale: row
-                .try_get("locale")
-                .map_err(|error| storage_error_from(error, "读取规则语言失败"))?,
-            revision: row
-                .try_get("revision")
-                .map_err(|error| storage_error_from(error, "读取规则版本失败"))?,
-            title: row
-                .try_get("title")
-                .map_err(|error| storage_error_from(error, "读取规则标题失败"))?,
-            markdown: row
-                .try_get("markdown")
-                .map_err(|error| storage_error_from(error, "读取规则正文失败"))?,
-            published_at: row
-                .try_get("published_at")
-                .map_err(|error| storage_error_from(error, "读取规则发布时间失败"))?,
+            locale: row.field("locale", "读取规则语言失败")?,
+            revision: row.field("revision", "读取规则版本失败")?,
+            title: row.field("title", "读取规则标题失败")?,
+            markdown: row.field("markdown", "读取规则正文失败")?,
+            published_at: row.field("published_at", "读取规则发布时间失败")?,
         })
     })
     .transpose()
