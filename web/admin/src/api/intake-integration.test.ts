@@ -14,32 +14,28 @@ function prepare(text: string) {
 
 async function expectRejectedBeforeFetch(text: string): Promise<void> {
   const harness = createAdminRequestHarness();
-  try {
-    harness.installBrowserRequest();
-    const { host } = harness.registerHost();
-    const requests = harness.installFetch([]);
-    const command = prepare(text);
-    const result = await addAdminIntake(
-      host,
-      COMMAND_ID,
-      "main",
-      1000,
-      "Player",
-      command,
-      new AbortController().signal,
-    );
-    expect(command(COMMAND_ID)).toEqual<unknown>({
-      ok: false,
-      error: { kind: "not-sent", code: "invalid_request" },
-    });
-    expect(result).toEqual<unknown>({
-      ok: false,
-      error: { kind: "not-sent", code: "invalid_request" },
-    });
-    expect(requests).toEqual([]);
-  } finally {
-    harness.cleanup();
-  }
+  harness.installBrowserRequest();
+  const { host } = harness.registerHost();
+  const requests = harness.installFetch([]);
+  const command = prepare(text);
+  const result = await addAdminIntake(
+    host,
+    COMMAND_ID,
+    "main",
+    1000,
+    "Player",
+    command,
+    new AbortController().signal,
+  );
+  expect(command(COMMAND_ID)).toEqual<unknown>({
+    ok: false,
+    error: { kind: "not-sent", code: "invalid_request" },
+  });
+  expect(result).toEqual<unknown>({
+    ok: false,
+    error: { kind: "not-sent", code: "invalid_request" },
+  });
+  expect(requests).toEqual([]);
 }
 
 test.each([

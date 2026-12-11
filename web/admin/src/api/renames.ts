@@ -11,7 +11,6 @@ import type {
 } from "@auction/contracts/dto/admin/users";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { integer, optionalNullable, requiredNullable, struct } from "@auction/contracts/wire";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
@@ -22,20 +21,14 @@ import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
-  decodeAdminReceipt,
+  getAdminReceipt,
   invalidResponseError,
-  responseError,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
 import { validate as validatePagination, validPageEcho, validResponse } from "./pagination";
 import type { AdminSessionHost } from "./session";
-import {
-  type PreparedJsonCommand,
-  prepareJsonCommand,
-  sendGet,
-  sendPreparedJsonWrite,
-} from "./transport";
+import { type PreparedJsonCommand, prepareJsonCommand, sendPreparedJsonWrite } from "./transport";
 import type { AdminUser } from "./users";
 import { decodeUserMutation, matchesUserMutationTarget } from "./users/decode";
 import { MAX_JSON_SAFE_INTEGER, validAdminTime, validTrimmedText } from "./validation";
@@ -118,18 +111,12 @@ export async function fetchAdminRenames(
   if (nameValue !== "") {
     query.append("name", nameValue);
   }
-  const response = await sendGet(host, `/api/v1/admin/renames?${query.toString()}`, signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
-  const payload = decodeAdminReceipt(
-    received,
+  const payload = await getAdminReceipt(
+    host,
+    `/api/v1/admin/renames?${query.toString()}`,
     apiResponseSchema(StrictRenameListSchema),
     ADMIN_RENAME_LIST_RESPONSE_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
     return err(payload.error);

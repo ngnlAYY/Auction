@@ -4,6 +4,7 @@ import { expect, jest, test } from "bun:test";
 import { setImmediate } from "node:timers";
 import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transport";
 import { err } from "@auction/web-shared/result";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 
 import {
   hangUntilAbort,
@@ -56,72 +57,62 @@ function preparedCommand(): PreparedJsonCommand {
 
 test("自定义预算决定写请求的超时时刻", async () => {
   jest.useFakeTimers();
+  cleanupAfterTest(() => jest.useRealTimers());
   const host = registerTestHost();
   const memory = installMemoryWriteFetch(hangUntilAbort);
-  try {
-    const pending = sendPreparedJsonWrite(
-      host.host,
-      WRITE_OPERATION,
-      preparedCommand(),
-      new AbortController().signal,
-      3_000,
-    );
-    let done = false;
-    void pending.then(
-      () => {
-        done = true;
-      },
-      () => {
-        done = true;
-      },
-    );
-    await memory.writeStarted;
-    jest.advanceTimersByTime(2_999);
-    await expectStillPending(() => done);
-    jest.advanceTimersByTime(1);
-    expect(await pending).toEqual(
-      err({ kind: "outcome-unknown", code: "request_timeout", responseStatus: null }),
-    );
-    expect(memory.requests).toEqual([SESSION_PATH, WRITE_PATH]);
-  } finally {
-    memory.restore();
-    host.release();
-    jest.useRealTimers();
-  }
+  const pending = sendPreparedJsonWrite(
+    host.host,
+    WRITE_OPERATION,
+    preparedCommand(),
+    new AbortController().signal,
+    3_000,
+  );
+  let done = false;
+  void pending.then(
+    () => {
+      done = true;
+    },
+    () => {
+      done = true;
+    },
+  );
+  await memory.writeStarted;
+  jest.advanceTimersByTime(2_999);
+  await expectStillPending(() => done);
+  jest.advanceTimersByTime(1);
+  expect(await pending).toEqual(
+    err({ kind: "outcome-unknown", code: "request_timeout", responseStatus: null }),
+  );
+  expect(memory.requests).toEqual([SESSION_PATH, WRITE_PATH]);
 });
 
 test("缺省预算仍是共享层的默认值", async () => {
   jest.useFakeTimers();
+  cleanupAfterTest(() => jest.useRealTimers());
   const host = registerTestHost();
   const memory = installMemoryWriteFetch(hangUntilAbort);
-  try {
-    const pending = sendPreparedJsonWrite(
-      host.host,
-      WRITE_OPERATION,
-      preparedCommand(),
-      new AbortController().signal,
-    );
-    let done = false;
-    void pending.then(
-      () => {
-        done = true;
-      },
-      () => {
-        done = true;
-      },
-    );
-    await memory.writeStarted;
-    jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MILLIS - 1);
-    await expectStillPending(() => done);
-    jest.advanceTimersByTime(1);
-    expect(await pending).toEqual(
-      err({ kind: "outcome-unknown", code: "request_timeout", responseStatus: null }),
-    );
-  } finally {
-    memory.restore();
-    host.release();
-    jest.useRealTimers();
-  }
+  const pending = sendPreparedJsonWrite(
+    host.host,
+    WRITE_OPERATION,
+    preparedCommand(),
+    new AbortController().signal,
+  );
+  let done = false;
+  void pending.then(
+    () => {
+      done = true;
+    },
+    () => {
+      done = true;
+    },
+  );
+  await memory.writeStarted;
+  jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MILLIS - 1);
+  await expectStillPending(() => done);
+  jest.advanceTimersByTime(1);
+  expect(await pending).toEqual(
+    err({ kind: "outcome-unknown", code: "request_timeout", responseStatus: null }),
+  );
 });
 
 test("没有登记的副本仍被内核拒绝且不发出请求", async () => {
@@ -129,16 +120,11 @@ test("没有登记的副本仍被内核拒绝且不发出请求", async () => {
   const memory = installMemoryWriteFetch(() => {
     throw new Error("不应发出请求");
   });
-  try {
-    const copy = { ...preparedCommand() } as PreparedJsonCommand;
-    expect(
-      await sendPreparedJsonWrite(host.host, WRITE_OPERATION, copy, new AbortController().signal),
-    ).toEqual(err({ kind: "not-sent", code: "invalid_request" }));
-    expect(memory.requests).toEqual([]);
-  } finally {
-    memory.restore();
-    host.release();
-  }
+  const copy = { ...preparedCommand() } as PreparedJsonCommand;
+  expect(
+    await sendPreparedJsonWrite(host.host, WRITE_OPERATION, copy, new AbortController().signal),
+  ).toEqual(err({ kind: "not-sent", code: "invalid_request" }));
+  expect(memory.requests).toEqual([]);
 });
 
 test("发出前取消不会发送会话或业务请求", async () => {
@@ -146,17 +132,12 @@ test("发出前取消不会发送会话或业务请求", async () => {
   const memory = installMemoryWriteFetch(() => {
     throw new Error("不应发出请求");
   });
-  try {
-    const controller = new AbortController();
-    controller.abort();
-    expect(
-      await sendPreparedJsonWrite(host.host, WRITE_OPERATION, preparedCommand(), controller.signal),
-    ).toEqual(err({ kind: "not-sent", code: "network_error" }));
-    expect(memory.requests).toEqual([]);
-  } finally {
-    memory.restore();
-    host.release();
-  }
+  const controller = new AbortController();
+  controller.abort();
+  expect(
+    await sendPreparedJsonWrite(host.host, WRITE_OPERATION, preparedCommand(), controller.signal),
+  ).toEqual(err({ kind: "not-sent", code: "network_error" }));
+  expect(memory.requests).toEqual([]);
 });
 
 test("CSRF 等待期间撤回写许可时不发送业务写入", async () => {
@@ -166,20 +147,15 @@ test("CSRF 等待期间撤回写许可时不发送业务写入", async () => {
     allowed = false;
     return Response.json(TEST_SESSION_BODY);
   });
-  try {
-    expect(
-      await sendPreparedJsonWrite(
-        host.host,
-        WRITE_OPERATION,
-        preparedCommand(),
-        new AbortController().signal,
-      ),
-    ).toEqual(err({ kind: "not-sent", code: "unauthenticated" }));
-    expect(memory.requests).toEqual([SESSION_PATH]);
-  } finally {
-    memory.restore();
-    host.release();
-  }
+  expect(
+    await sendPreparedJsonWrite(
+      host.host,
+      WRITE_OPERATION,
+      preparedCommand(),
+      new AbortController().signal,
+    ),
+  ).toEqual(err({ kind: "not-sent", code: "unauthenticated" }));
+  expect(memory.requests).toEqual([SESSION_PATH]);
 });
 
 test("返回后宿主已注销时结果未知", async () => {
@@ -188,20 +164,15 @@ test("返回后宿主已注销时结果未知", async () => {
     host.release();
     return Response.json({ code: "ok", message: "", data: {} });
   });
-  try {
-    expect(
-      await sendPreparedJsonWrite(
-        host.host,
-        WRITE_OPERATION,
-        preparedCommand(),
-        new AbortController().signal,
-      ),
-    ).toEqual(err({ kind: "outcome-unknown", code: "network_error", responseStatus: null }));
-    expect(memory.requests).toEqual([SESSION_PATH, WRITE_PATH]);
-  } finally {
-    memory.restore();
-    host.release();
-  }
+  expect(
+    await sendPreparedJsonWrite(
+      host.host,
+      WRITE_OPERATION,
+      preparedCommand(),
+      new AbortController().signal,
+    ),
+  ).toEqual(err({ kind: "outcome-unknown", code: "network_error", responseStatus: null }));
+  expect(memory.requests).toEqual([SESSION_PATH, WRITE_PATH]);
 });
 
 test("只从完整收到的畸形正文观察 HTTP 409，两种失败均保留未决", async () => {
@@ -261,60 +232,55 @@ test("宿主只采信本发送器登记的原始写回执", async () => {
       { status: 409 },
     ),
   );
-  try {
-    const signal = new AbortController().signal;
-    const original = await sendPreparedJsonWrite(
-      host.host,
-      WRITE_OPERATION,
-      preparedCommand(),
-      signal,
-    );
-    const preparedElsewhere = isolated.prepareJsonCommand({
-      command_id: "00000000-0000-4000-8000-000000000001",
-    });
-    if (!preparedElsewhere.ok) throw new Error("独立发送器未能准备命令");
-    const foreign = await isolated.sendPreparedJsonWrite(
-      host.host,
-      WRITE_OPERATION,
-      preparedElsewhere.value,
-      signal,
-    );
-    expect(memory.requests).toEqual([SESSION_PATH, WRITE_PATH, SESSION_PATH, WRITE_PATH]);
-    if (original.ok || original.error.kind !== "verified-http") {
-      throw new Error("原发送器未返回可裁定的回执");
-    }
-    if (foreign.ok || foreign.error.kind !== "verified-http") {
-      throw new Error("独立发送器未返回自己的回执");
-    }
+  const signal = new AbortController().signal;
+  const original = await sendPreparedJsonWrite(
+    host.host,
+    WRITE_OPERATION,
+    preparedCommand(),
+    signal,
+  );
+  const preparedElsewhere = isolated.prepareJsonCommand({
+    command_id: "00000000-0000-4000-8000-000000000001",
+  });
+  if (!preparedElsewhere.ok) throw new Error("独立发送器未能准备命令");
+  const foreign = await isolated.sendPreparedJsonWrite(
+    host.host,
+    WRITE_OPERATION,
+    preparedElsewhere.value,
+    signal,
+  );
+  expect(memory.requests).toEqual([SESSION_PATH, WRITE_PATH, SESSION_PATH, WRITE_PATH]);
+  if (original.ok || original.error.kind !== "verified-http") {
+    throw new Error("原发送器未返回可裁定的回执");
+  }
+  if (foreign.ok || foreign.error.kind !== "verified-http") {
+    throw new Error("独立发送器未返回自己的回执");
+  }
 
-    expect(observedResponseStatus(original.error)).toBe(409);
-    await runHistoryCase(original.error, {
-      display: "mail_template_conflict",
-      scope: "replay_checked",
-    });
-    const untrustedCases = [
-      [
-        "未登记的同形对象",
-        {
-          ...original.error.receipt,
-          status: 409,
-          endpoint: "general",
-          protocolCode: "mail_template_conflict",
-        },
-      ],
-      ["展开副本", { ...original.error.receipt }],
-      ["结构化克隆", structuredClone(original.error.receipt)],
-      ["另一发送器的原始回执", foreign.error.receipt],
-    ] as const;
-    for (const [label, receipt] of untrustedCases) {
-      const failure: AdminWriteFailure = { kind: "verified-http", receipt };
-      expect(classifyAdminWriteFailure(failure), label).toBe("unknown");
-      expect(adminWriteFailureDisplayCode(failure), label).toBe("invalid_response");
-      expect(observedResponseStatus(failure), label).toBeNull();
-      await runHistoryCase(failure, { display: "invalid_response", scope: "unknown" });
-    }
-  } finally {
-    memory.restore();
-    host.release();
+  expect(observedResponseStatus(original.error)).toBe(409);
+  await runHistoryCase(original.error, {
+    display: "mail_template_conflict",
+    scope: "replay_checked",
+  });
+  const untrustedCases = [
+    [
+      "未登记的同形对象",
+      {
+        ...original.error.receipt,
+        status: 409,
+        endpoint: "general",
+        protocolCode: "mail_template_conflict",
+      },
+    ],
+    ["展开副本", { ...original.error.receipt }],
+    ["结构化克隆", structuredClone(original.error.receipt)],
+    ["另一发送器的原始回执", foreign.error.receipt],
+  ] as const;
+  for (const [label, receipt] of untrustedCases) {
+    const failure: AdminWriteFailure = { kind: "verified-http", receipt };
+    expect(classifyAdminWriteFailure(failure), label).toBe("unknown");
+    expect(adminWriteFailureDisplayCode(failure), label).toBe("invalid_response");
+    expect(observedResponseStatus(failure), label).toBeNull();
+    await runHistoryCase(failure, { display: "invalid_response", scope: "unknown" });
   }
 });

@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { createAdminRequestHarness } from "./api-request-fixture";
 import { jsonObject } from "./json-fixture";
 import type { AdminSessionHostRegistration } from "./session";
@@ -82,12 +83,9 @@ describe("Admin 就绪探针", () => {
     // 公开入口把 not_ready 折叠为 false；经已导出的 ok 观察内部三态，证明 503 样本确实归为未就绪。
     const result = await import("@auction/web-shared/result");
     const ok = spyOn(result, "ok");
-    try {
-      installBody(503, adminFixtureText("readiness-unavailable"));
-      expect(await fetchAdminReadiness(host().host, signal())).toEqual({ ok: true, value: false });
-      expect(ok.mock.calls.some(([value]) => value === "not_ready")).toBe(true);
-    } finally {
-      ok.mockRestore();
-    }
+    cleanupAfterTest(() => ok.mockRestore());
+    installBody(503, adminFixtureText("readiness-unavailable"));
+    expect(await fetchAdminReadiness(host().host, signal())).toEqual({ ok: true, value: false });
+    expect(ok.mock.calls.some(([value]) => value === "not_ready")).toBe(true);
   });
 });

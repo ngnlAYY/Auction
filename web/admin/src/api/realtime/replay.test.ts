@@ -27,35 +27,31 @@ function receipt(fields: object): string {
 
 async function exchange(reply: Reply | null, draft = '{"checked":true}') {
   const harness = createAdminRequestHarness();
-  try {
-    harness.installBrowserRequest();
-    const requests = harness.installFetch(
-      reply === null ? [] : [{ body: JSON.stringify(TEST_SESSION_BODY) }, reply],
-    );
-    const { host } = harness.registerHost();
-    const result = await replayRealtimeFailure(
-      host,
-      TARGET,
-      COMMAND_ID,
-      prepareRealtimeReplay(3, draft),
-      new AbortController().signal,
-    );
-    expect(requests).toEqual(
-      reply === null
-        ? []
-        : [
-            { method: "GET", url: "/api/v1/admin/session?include=server_time", body: "" },
-            {
-              method: "POST",
-              url: `/api/v1/admin/realtime/failures/${TARGET.id}/replay`,
-              body: '{"command_id":"00000000-0000-4000-8000-000000000029","schema_version":3,"public_payload":{"checked":true}}',
-            },
-          ],
-    );
-    return result;
-  } finally {
-    harness.cleanup();
-  }
+  harness.installBrowserRequest();
+  const requests = harness.installFetch(
+    reply === null ? [] : [{ body: JSON.stringify(TEST_SESSION_BODY) }, reply],
+  );
+  const { host } = harness.registerHost();
+  const result = await replayRealtimeFailure(
+    host,
+    TARGET,
+    COMMAND_ID,
+    prepareRealtimeReplay(3, draft),
+    new AbortController().signal,
+  );
+  expect(requests).toEqual(
+    reply === null
+      ? []
+      : [
+          { method: "GET", url: "/api/v1/admin/session?include=server_time", body: "" },
+          {
+            method: "POST",
+            url: `/api/v1/admin/realtime/failures/${TARGET.id}/replay`,
+            body: '{"command_id":"00000000-0000-4000-8000-000000000029","schema_version":3,"public_payload":{"checked":true}}',
+          },
+        ],
+  );
+  return result;
 }
 
 test("realtime_replay_accepts_only_matching_original_event_stream_and_submitted_schema", async () => {

@@ -9,7 +9,6 @@ import {
   AdminMailTemplateUpdateResponseSchema,
 } from "@auction/contracts/dto/admin/mail-templates";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 
@@ -18,19 +17,14 @@ import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
   decodeAdminReceipt,
+  getAdminReceipt,
   invalidRequestError,
   invalidResponseError,
-  responseError,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
 import type { AdminSessionHost } from "./session";
-import {
-  type PreparedJsonCommand,
-  prepareJsonCommand,
-  sendGet,
-  sendPreparedJsonWrite,
-} from "./transport";
+import { type PreparedJsonCommand, prepareJsonCommand, sendPreparedJsonWrite } from "./transport";
 
 /** 单个模板正文的字节上限，与服务端一致。 */
 const MAX_TEMPLATE_BODY_BYTES = 64 * 1024;
@@ -44,18 +38,12 @@ export async function fetchMailTemplates(
   host: AdminSessionHost,
   signal: AbortSignal,
 ): Promise<Result<readonly AdminMailTemplateDto[], string>> {
-  const response = await sendGet(host, "/api/v1/admin/mail-templates", signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
-  const payload = decodeAdminReceipt(
-    received,
+  const payload = await getAdminReceipt(
+    host,
+    "/api/v1/admin/mail-templates",
     apiResponseSchema(AdminMailTemplateListResponseSchema),
     ADMIN_MAIL_TEMPLATE_LIST_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
     return err(payload.error);

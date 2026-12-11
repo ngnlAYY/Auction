@@ -56,15 +56,11 @@ async function exchange<T>(
   run: (host: AdminSessionHost, signal: AbortSignal) => Promise<T>,
 ) {
   const harness = createAdminRequestHarness();
-  try {
-    harness.installBrowserRequest();
-    const requests = harness.installFetch(replies);
-    const { host } = harness.registerHost();
-    const result = await run(host, new AbortController().signal);
-    return { result, requests };
-  } finally {
-    harness.cleanup();
-  }
+  harness.installBrowserRequest();
+  const requests = harness.installFetch(replies);
+  const { host } = harness.registerHost();
+  const result = await run(host, new AbortController().signal);
+  return { result, requests };
 }
 
 async function readAlerts(body: string, status: string, page = 1, size = 50) {

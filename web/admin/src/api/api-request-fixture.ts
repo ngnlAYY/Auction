@@ -3,6 +3,7 @@
 import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err } from "@auction/web-shared/result";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { cleanupScope, preserveProperty } from "../test-scope-fixture";
 
 import {
@@ -154,16 +155,18 @@ export function createAdminRequestHarness(): AdminRequestHarness {
   };
 }
 
-/** 登记写许可开启、会话为 `TEST_SESSION` 的宿主；用例按需覆盖单项能力，自行注销。 */
+/** 登记写许可开启、会话为 `TEST_SESSION` 的宿主；用例按需覆盖单项能力，用例结束时自动注销。 */
 export function registerTestHost(
   capabilities: Partial<AdminSessionHostCapabilities> = {},
 ): AdminSessionHostRegistration {
-  return registerAdminSessionHost({
+  const registration = registerAdminSessionHost({
     check() {},
     writesAllowed: () => true,
     confirmed: () => TEST_SESSION,
     ...capabilities,
   });
+  cleanupAfterTest(registration.release);
+  return registration;
 }
 
 /** 会话复核 GET 由固定回执应答、业务请求交给用例决定的内存 fetch。 */
@@ -191,6 +194,7 @@ export function installMemoryWriteFetch(
     started.resolve();
     return await write(init);
   });
+  cleanupAfterTest(restore);
   return { requests, writeStarted: started.promise, restore };
 }
 

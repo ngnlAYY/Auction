@@ -9,14 +9,13 @@ import type {
   AdminRealtimeFailureResponse,
   AdminRealtimeLagListResponse,
 } from "@auction/contracts/dto/admin/realtime";
-import { isResponseOk, type TransportResponse } from "@auction/web-shared/net/transport";
+import type { TransportResponse } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
 
-import { invalidResponseError, responseError } from "../failure";
+import { getOkResponse, invalidResponseError } from "../failure";
 import { validate as validatePagination } from "../pagination";
 import type { AdminSessionHost } from "../session";
-import { sendGet } from "../transport";
 import {
   decodeRealtimeEventPage,
   decodeRealtimeFailurePage,
@@ -193,12 +192,9 @@ async function requestPage<TPage>(
   signal: AbortSignal,
   decodePage: (received: TransportResponse) => Result<TPage, string>,
 ): Promise<Result<TPage, string>> {
-  const response = await sendGet(host, url, signal);
+  const response = await getOkResponse(host, url, signal);
   if (!response.ok) {
     return err(response.error);
-  }
-  if (!isResponseOk(response.value.status)) {
-    return err(await responseError(response.value, signal, host));
   }
   return decodePage(response.value);
 }

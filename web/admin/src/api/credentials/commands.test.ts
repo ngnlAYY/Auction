@@ -46,28 +46,24 @@ async function withReply<T>(
   body: object,
 ): Promise<T> {
   const harness = createAdminRequestHarness();
-  try {
-    harness.installBrowserRequest();
-    const { host } = harness.registerHost();
-    const requests = harness.installFetch([
-      { body: JSON.stringify(TEST_SESSION_BODY) },
-      { body: JSON.stringify({ code: "ok", message: "", data }) },
-    ]);
-    const result = await send(host);
-    expect(requests.map(({ method, url }) => [method, url])).toEqual([
-      ["GET", "/api/v1/admin/session?include=server_time"],
-      [method, PATH],
-    ]);
-    expect(parseJsonObject(requests[1]?.body ?? "", "凭据命令正文")).toEqual({
-      command_id: COMMAND_ID,
-      credential_id: TARGET,
-      expected_state_version: 7,
-      ...body,
-    });
-    return result;
-  } finally {
-    harness.cleanup();
-  }
+  harness.installBrowserRequest();
+  const { host } = harness.registerHost();
+  const requests = harness.installFetch([
+    { body: JSON.stringify(TEST_SESSION_BODY) },
+    { body: JSON.stringify({ code: "ok", message: "", data }) },
+  ]);
+  const result = await send(host);
+  expect(requests.map(({ method, url }) => [method, url])).toEqual([
+    ["GET", "/api/v1/admin/session?include=server_time"],
+    [method, PATH],
+  ]);
+  expect(parseJsonObject(requests[1]?.body ?? "", "凭据命令正文")).toEqual({
+    command_id: COMMAND_ID,
+    credential_id: TARGET,
+    expected_state_version: 7,
+    ...body,
+  });
+  return result;
 }
 
 test("credential_mutation_requires_matching_version_target_and_action_projection", async () => {

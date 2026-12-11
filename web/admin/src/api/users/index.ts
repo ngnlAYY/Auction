@@ -8,15 +8,14 @@ import type {
   AdminUserMutationRequest,
   AdminUserUnblacklistRequest,
 } from "@auction/contracts/dto/admin/users";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
 
 import { parseRustUuid } from "../credentials/decode";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
+  getOkResponse,
   invalidResponseError,
-  responseError,
   writeNotSent,
   writeOutcomeUnknown,
 } from "../failure";
@@ -25,7 +24,6 @@ import type { AdminSessionHost } from "../session";
 import {
   type PreparedJsonCommand,
   prepareJsonCommandOnce,
-  sendGet,
   sendPreparedJsonWrite,
 } from "../transport";
 import { decodeUserList, decodeUserMutation, matchesUserMutationTarget } from "./decode";
@@ -87,12 +85,9 @@ export async function fetchAdminUsers(
   if (statusValue !== null) {
     query.append("status", statusValue);
   }
-  const response = await sendGet(host, `/api/v1/admin/users?${query.toString()}`, signal);
+  const response = await getOkResponse(host, `/api/v1/admin/users?${query.toString()}`, signal);
   if (!response.ok) {
     return err(response.error);
-  }
-  if (!isResponseOk(response.value.status)) {
-    return err(await responseError(response.value, signal, host));
   }
   const pageResult = decodeUserList(response.value);
   if (!pageResult.ok) {

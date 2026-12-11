@@ -1,6 +1,7 @@
 // 从结算目录 GET 验证跨世界微秒排序、同刻次键和后端样本。
 
 import { expect, spyOn, test } from "bun:test";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 
 import { jsonObjectAt, parseJsonObject } from "./api-request-fixture";
 import { fetchAdminSettlementCatalog } from "./settlement-catalog";
@@ -46,15 +47,12 @@ test("cross_world_catalog_keeps_submillisecond_order", async () => {
 
   // 公开 GET 会把目录校验原因归一为 invalid_response；同时观察既有的诊断入口。
   const error = spyOn(await import("./failure"), "invalidResponseError");
-  try {
-    expect(await readCatalog(body(data), "all", 10)).toEqual({
-      ok: false,
-      error: "invalid_response",
-    });
-    expect(error.mock.calls).toEqual([["settlement_catalog_order"]]);
-  } finally {
-    error.mockRestore();
-  }
+  cleanupAfterTest(() => error.mockRestore());
+  expect(await readCatalog(body(data), "all", 10)).toEqual({
+    ok: false,
+    error: "invalid_response",
+  });
+  expect(error.mock.calls).toEqual([["settlement_catalog_order"]]);
 });
 
 test("cross_world_catalog_breaks_exact_time_ties_by_world", async () => {
@@ -65,18 +63,15 @@ test("cross_world_catalog_breaks_exact_time_ties_by_world", async () => {
   }
   isekai.settled_at = main.settled_at;
   const error = spyOn(await import("./failure"), "invalidResponseError");
-  try {
-    expect(await readCatalog(body(data), "all", 10)).toEqual({
-      ok: false,
-      error: "invalid_response",
-    });
-    expect(error.mock.calls).toEqual([["settlement_catalog_order"]]);
-    data.auctions.reverse();
-    expect((await readCatalog(body(data), "all", 10)).ok).toBe(true);
-    expect(error.mock.calls).toEqual([["settlement_catalog_order"]]);
-  } finally {
-    error.mockRestore();
-  }
+  cleanupAfterTest(() => error.mockRestore());
+  expect(await readCatalog(body(data), "all", 10)).toEqual({
+    ok: false,
+    error: "invalid_response",
+  });
+  expect(error.mock.calls).toEqual([["settlement_catalog_order"]]);
+  data.auctions.reverse();
+  expect((await readCatalog(body(data), "all", 10)).ok).toBe(true);
+  expect(error.mock.calls).toEqual([["settlement_catalog_order"]]);
 });
 
 test("catalog_decodes_backend_contract_fixtures_at_microsecond_precision", async () => {

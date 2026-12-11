@@ -13,7 +13,7 @@ import { err, ok, type Result } from "@auction/web-shared/result";
 import { utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
-import { decodeAdminReceipt, invalidResponseError, responseError } from "./failure";
+import { decodeAdminReceipt, getOkResponse, invalidResponseError, responseError } from "./failure";
 import type { AdminSessionHost } from "./session";
 import { sendGet } from "./transport";
 import { validAdminTime, validSuccessCode } from "./validation";
@@ -39,12 +39,9 @@ export async function fetchAdminForumStatus(
   if (!validUuid(auctionId)) {
     return err("invalid_request");
   }
-  const syncResponse = await sendGet(host, "/api/v1/admin/forum/sync-status", signal);
+  const syncResponse = await getOkResponse(host, "/api/v1/admin/forum/sync-status", signal);
   if (!syncResponse.ok) {
     return err(syncResponse.error);
-  }
-  if (!isResponseOk(syncResponse.value.status)) {
-    return err(await responseError(syncResponse.value, signal, host));
   }
   const enabled = decodeSyncStatus(syncResponse.value);
   if (!enabled.ok) {

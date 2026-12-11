@@ -22,7 +22,6 @@ import {
 } from "@auction/contracts/dto/admin/mail";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
@@ -30,8 +29,9 @@ import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
   decodeAdminReceipt,
+  getAdminReceipt,
+  getOkResponse,
   invalidResponseError,
-  responseError,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
@@ -47,7 +47,6 @@ import type { AdminSessionHost } from "./session";
 import {
   type PreparedJsonCommand,
   prepareJsonCommandOnce,
-  sendGet,
   sendPreparedJsonWrite,
 } from "./transport";
 
@@ -87,22 +86,12 @@ export async function fetchMailState(
   signal: AbortSignal,
 ): Promise<Result<AdminMailPolling, string>> {
   const encoded = encodeQuery(mailboxKey);
-  const response = await sendGet(
+  const payload = await getAdminReceipt(
     host,
     `/api/v1/admin/mail?mailbox_key=${encoded}&include_diagnostics=true`,
-    signal,
-  );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
-  const payload = decodeAdminReceipt(
-    received,
     apiResponseSchema(StrictMailStateSchema),
     ADMIN_MAIL_STATE_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
     return err(payload.error);
@@ -146,14 +135,11 @@ export async function fetchMailIntakes(
   url = appendQuery(url, "world_id", filter.worldId);
   url = appendQuery(url, "kind", filter.kind);
   url = appendQuery(url, "status", filter.status);
-  const response = await sendGet(host, url, signal);
+  const response = await getOkResponse(host, url, signal);
   if (!response.ok) {
     return err(response.error);
   }
   const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
   const parsed = received.json();
   if (!parsed.ok) {
     return err(invalidResponseError(parsed.error));
@@ -185,22 +171,12 @@ export async function fetchMailIntakeDetail(
   if (!validUuid(intakeId)) {
     return err("invalid_request");
   }
-  const response = await sendGet(
+  const payload = await getAdminReceipt(
     host,
     `/api/v1/admin/mail/intake/${encodeURIComponent(intakeId)}`,
-    signal,
-  );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
-  const payload = decodeAdminReceipt(
-    received,
     apiResponseSchema(AdminMailIntakeDetailResponseSchema),
     ADMIN_MAIL_INTAKE_DETAIL_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
     return err(payload.error);

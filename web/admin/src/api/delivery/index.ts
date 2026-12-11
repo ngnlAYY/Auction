@@ -23,7 +23,6 @@ import {
   AdminPlayerSupportBundleResponseSchema,
   adminDeliveryDigest32,
 } from "@auction/contracts/dto/admin/delivery";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -34,8 +33,8 @@ import {
   type AdminWriteNotSent,
   adminApiFailureClient,
   decodeAdminReceipt,
+  getAdminReceipt,
   invalidResponseError,
-  responseError,
   writeNotSent,
   writeOutcomeUnknown,
 } from "../failure";
@@ -44,7 +43,6 @@ import { parseStrictRfc3339 } from "../session-time";
 import {
   type PreparedJsonCommand,
   prepareJsonCommandOnce,
-  sendGet,
   sendJsonPreview,
   sendPreparedJsonWrite,
 } from "../transport";
@@ -203,17 +201,12 @@ export async function fetchDeliveryDetail(
   if (!validUuid(deliveryId)) {
     return err("invalid_delivery_id");
   }
-  const response = await sendGet(host, deliveryDetailUrl(deliveryId), signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  if (!isResponseOk(response.value.status)) {
-    return err(await responseError(response.value, signal, host));
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
+  const payload = await getAdminReceipt(
+    host,
+    deliveryDetailUrl(deliveryId),
     strictDeliveryEnvelopeSchema(AdminDeliveryDetailWithActionsResponseSchema),
     ADMIN_DELIVERY_DECISION_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
     return err(payload.error);
@@ -380,17 +373,12 @@ export async function fetchPlayerSupport(
   if (key === "user" && /\p{Cc}/u.test(value)) {
     return err("invalid_player_support_query");
   }
-  const response = await sendGet(host, playerSupportUrl(key, value), signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  if (!isResponseOk(response.value.status)) {
-    return err(await responseError(response.value, signal, host));
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
+  const payload = await getAdminReceipt(
+    host,
+    playerSupportUrl(key, value),
     strictDeliveryEnvelopeSchema(AdminPlayerSupportBundleResponseSchema),
     ADMIN_DELIVERY_LIST_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
     return err(payload.error);

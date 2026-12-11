@@ -18,7 +18,6 @@ import {
   type AdminAuctionResponse,
 } from "@auction/contracts/dto/admin/settlement";
 import { type ApiResponse, apiResponseSchema } from "@auction/contracts/dto/response";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -28,8 +27,8 @@ import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
   decodeAdminReceipt,
+  getAdminReceipt,
   invalidResponseError,
-  responseError,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
@@ -39,7 +38,6 @@ import {
   type PreparedJsonCommand,
   preparedCommandFields,
   prepareJsonCommandOnce,
-  sendGet,
   sendPreparedJsonWrite,
 } from "./transport";
 import {
@@ -90,18 +88,12 @@ export async function fetchAdminAuctions(
     query.append("world_id", worldId);
   }
   const url = `/api/v1/admin/auctions?${query.toString()}`;
-  const response = await sendGet(host, url, signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
-  const payload = decodeAdminReceipt(
-    received,
+  const payload = await getAdminReceipt(
+    host,
+    url,
     apiResponseSchema(AdminAuctionListResponseSchema),
     ADMIN_AUCTION_LIST_RESPONSE_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
     return err(payload.error);

@@ -74,14 +74,10 @@ async function withReplies<T>(
   ) => Promise<T>,
 ): Promise<T> {
   const harness = createAdminRequestHarness();
-  try {
-    const { host } = harness.registerHost();
-    harness.installBrowserRequest();
-    const requests = harness.installFetch(bodies.map((body) => ({ body })));
-    return await run(host, new AbortController().signal, requests);
-  } finally {
-    harness.cleanup();
-  }
+  const { host } = harness.registerHost();
+  harness.installBrowserRequest();
+  const requests = harness.installFetch(bodies.map((body) => ({ body })));
+  return await run(host, new AbortController().signal, requests);
 }
 
 function readAdminFixture<T>(body: string, path: string, read: Run<T>): Promise<T> {

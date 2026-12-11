@@ -12,7 +12,6 @@ import {
 } from "@auction/contracts/dto/admin/lot";
 import type { AdminAuctionResponse } from "@auction/contracts/dto/admin/settlement";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -23,14 +22,14 @@ import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
   decodeAdminReceipt,
+  getOkResponse,
   invalidResponseError,
-  responseError,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
 import { validate, validPageEcho } from "./pagination";
 import type { AdminSessionHost } from "./session";
-import { type PreparedJsonCommand, prepareJsonCommandOnce, sendGet } from "./transport";
+import { type PreparedJsonCommand, prepareJsonCommandOnce } from "./transport";
 import {
   MAX_JSON_SAFE_INTEGER,
   validAdminTime,
@@ -288,12 +287,9 @@ export async function fetchAdminLots(
     return err("invalid_auction_id");
   }
   const url = `/api/v1/admin/auctions/${auctionId}/lots?page=${page}&page_size=${pageSize}`;
-  const response = await sendGet(host, url, signal);
+  const response = await getOkResponse(host, url, signal);
   if (!response.ok) {
     return err(response.error);
-  }
-  if (!isResponseOk(response.value.status)) {
-    return err(await responseError(response.value, signal, host));
   }
   const manualIntake = response.value.headers.get("x-auction-capability-manual-intake") === "true";
   const receipt = decodeAdminReceipt(

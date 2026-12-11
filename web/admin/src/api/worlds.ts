@@ -8,7 +8,6 @@ import {
   AdminWorldSetEnabledResponseSchema,
 } from "@auction/contracts/dto/admin/worlds";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
@@ -16,8 +15,8 @@ import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
   decodeAdminReceipt,
+  getAdminReceipt,
   invalidResponseError,
-  responseError,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
@@ -25,7 +24,6 @@ import type { AdminSessionHost } from "./session";
 import {
   type PreparedJsonCommand,
   prepareJsonCommandOnce,
-  sendGet,
   sendPreparedJsonWrite,
 } from "./transport";
 import { MAX_JSON_SAFE_INTEGER } from "./validation";
@@ -57,18 +55,12 @@ export async function fetchAdminBusinessWorlds(
   host: AdminSessionHost,
   signal: AbortSignal,
 ): Promise<Result<readonly AdminBusinessWorld[], string>> {
-  const response = await sendGet(host, "/api/v1/admin/worlds", signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
-  const payload = decodeAdminReceipt(
-    received,
+  const payload = await getAdminReceipt(
+    host,
+    "/api/v1/admin/worlds",
     apiResponseSchema(AdminWorldListResponseSchema),
     ADMIN_WORLD_LIST_RESPONSE_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
     return err(payload.error);

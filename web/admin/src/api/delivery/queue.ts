@@ -10,7 +10,6 @@ import {
   AdminDeliveryCommandResponseSchema,
   AdminDeliveryListResponseSchema,
 } from "@auction/contracts/dto/admin/delivery";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -19,8 +18,8 @@ import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
   decodeAdminReceipt,
+  getAdminReceipt,
   invalidResponseError,
-  responseError,
   writeNotSent,
   writeOutcomeUnknown,
 } from "../failure";
@@ -29,7 +28,6 @@ import type { AdminSessionHost } from "../session";
 import {
   type PreparedJsonCommand,
   prepareJsonCommandOnce,
-  sendGet,
   sendPreparedJsonWrite,
 } from "../transport";
 import { MAX_JSON_SAFE_INTEGER, validTrimmedText } from "../validation";
@@ -248,17 +246,12 @@ export async function fetchDeliveries(
     return err("invalid_delivery_filter");
   }
   const url = deliveryListUrl(normalizedStatus, filters, page, pageSize);
-  const response = await sendGet(host, url, signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  if (!isResponseOk(response.value.status)) {
-    return err(await responseError(response.value, signal, host));
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
+  const payload = await getAdminReceipt(
+    host,
+    url,
     strictDeliveryEnvelopeSchema(AdminDeliveryListResponseSchema),
     ADMIN_DELIVERY_LIST_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
     return err(payload.error);

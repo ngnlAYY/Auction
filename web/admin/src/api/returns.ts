@@ -36,7 +36,6 @@ import {
 } from "@auction/contracts/dto/admin/returns";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
@@ -45,8 +44,8 @@ import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
   decodeAdminReceipt,
+  getOkResponse,
   invalidResponseError,
-  responseError,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
@@ -55,7 +54,6 @@ import type { AdminSessionHost } from "./session";
 import {
   type PreparedJsonCommand,
   prepareJsonCommandOnce,
-  sendGet,
   sendPreparedJsonWrite,
 } from "./transport";
 import {
@@ -147,14 +145,11 @@ export async function fetchSettlementReturns(
   if (url === null) {
     return err("invalid_request");
   }
-  const response = await sendGet(host, url, signal);
+  const response = await getOkResponse(host, url, signal);
   if (!response.ok) {
     return err(response.error);
   }
   const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
   const parsed = received.json(ADMIN_SETTLEMENT_RETURN_LIST_FIELD_POLICY);
   if (!parsed.ok) {
     return err(invalidResponseError(parsed.error));
@@ -181,14 +176,15 @@ export async function fetchSettlementReturn(
   if (!validUuid(returnId)) {
     return err("invalid_settlement_return_id");
   }
-  const response = await sendGet(host, `/api/v1/admin/settlement-returns/${returnId}`, signal);
+  const response = await getOkResponse(
+    host,
+    `/api/v1/admin/settlement-returns/${returnId}`,
+    signal,
+  );
   if (!response.ok) {
     return err(response.error);
   }
   const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
   const parsed = received.json(ADMIN_SETTLEMENT_RETURN_DETAIL_FIELD_POLICY);
   if (!parsed.ok) {
     return err(invalidResponseError(parsed.error));

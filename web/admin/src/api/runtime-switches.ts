@@ -12,7 +12,6 @@ import {
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { timestamp } from "@auction/contracts/wire/timestamp";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
@@ -22,8 +21,8 @@ import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
   decodeAdminReceipt,
+  getAdminReceipt,
   invalidResponseError,
-  responseError,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
@@ -31,7 +30,6 @@ import type { AdminSessionHost } from "./session";
 import {
   type PreparedJsonCommand,
   prepareJsonCommandOnce,
-  sendGet,
   sendPreparedJsonWrite,
 } from "./transport";
 import { validSafeText } from "./validation";
@@ -67,18 +65,12 @@ export async function fetchRuntimeSwitches(
   host: AdminSessionHost,
   signal: AbortSignal,
 ): Promise<Result<RuntimeSwitchListResponse, string>> {
-  const response = await sendGet(host, "/api/v1/admin/runtime-switches", signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
-  const payload = decodeAdminReceipt(
-    received,
+  const payload = await getAdminReceipt(
+    host,
+    "/api/v1/admin/runtime-switches",
     apiResponseSchema(RuntimeSwitchListResponseSchema),
     RUNTIME_SWITCH_LIST_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
     return err(payload.error);

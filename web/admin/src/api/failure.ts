@@ -3,7 +3,7 @@
 // 单独保留，供 404、409 等需改变交互流程的页面判断。
 
 import { decode } from "@auction/contracts/wire";
-import type { TransportResponse } from "@auction/web-shared/net/transport";
+import { isResponseOk, type TransportResponse } from "@auction/web-shared/net/transport";
 import { type JsonFieldPolicy, jsonExactObject, parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
 import { reportBrowserError } from "@auction/web-shared/ui/bootstrap";
@@ -20,7 +20,7 @@ import {
   adminSessionHostLive,
   reportAdminSessionInvalidation,
 } from "./session";
-import { readVerifiedWriteReceipt, type VerifiedWriteReceipt } from "./transport";
+import { readVerifiedWriteReceipt, sendGet, type VerifiedWriteReceipt } from "./transport";
 import { serdeJsonNumbersFitF64 } from "./validation";
 
 // 仅浏览器构造，供仍使用 String 的调用方区分「业务请求未发送」和发送后的传输故障。
@@ -449,6 +449,39 @@ export function decodeAdminReceipt<TSchema extends v.GenericSchema>(
   }
   const decoded = decode(schema, parsed.value);
   return decoded.ok ? ok(decoded.value) : err(invalidResponseError(decoded));
+}
+
+/** 发送 GET；传输失败与非 2xx 响应（经 `responseError` 投影）都以稳定 code 返回。 */
+export async function getOkResponse(
+  host: AdminSessionHost,
+  url: string,
+  signal: AbortSignal,
+): Promise<Result<TransportResponse, string>> {
+  const response = await sendGet(host, url, signal);
+  if (!response.ok) {
+    return err(response.error);
+  }
+  return isResponseOk(response.value.status)
+    ? response
+    : err(await responseError(response.value, signal, host));
+}
+
+/** 发送 GET 并解码成功回执；失败顺序为传输、HTTP 错误、回执解码。 */
+export async function getAdminReceipt<TSchema extends v.GenericSchema>(
+  host: AdminSessionHost,
+  url: string,
+  schema: TSchema,
+  policy: JsonFieldPolicy,
+  signal: AbortSignal,
+): Promise<Result<v.InferOutput<TSchema>, string>> {
+  const response = await sendGet(host, url, signal);
+  if (!response.ok) {
+    return response;
+  }
+  if (!isResponseOk(response.value.status)) {
+    return err(await responseError(response.value, signal, host));
+  }
+  return decodeAdminReceipt(response.value, schema, policy);
 }
 
 /** 请求构造失败只暴露稳定业务 code；底层构建错误不进入页面。 */

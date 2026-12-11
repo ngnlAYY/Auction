@@ -4,14 +4,12 @@
 // （值可为 `null`）；类型表达不了的跨字段语义由 `valid` 子模块在解码后校验。
 
 import { apiResponseSchema } from "@auction/contracts/dto/response";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, type Result } from "@auction/web-shared/result";
 import * as v from "valibot";
 
-import { decodeAdminReceipt, responseError } from "../failure";
+import { decodeAdminReceipt, getOkResponse } from "../failure";
 import type { AdminSessionHost } from "../session";
-import { sendGet } from "../transport";
 import { decodeDashboardResponse } from "./decode";
 import type { AdminDashboardSnapshot } from "./types";
 
@@ -41,14 +39,11 @@ export async function fetchDashboard(
   host: AdminSessionHost,
   signal: AbortSignal,
 ): Promise<Result<AdminDashboardSnapshot, string>> {
-  const response = await sendGet(host, DASHBOARD_URL, signal);
+  const response = await getOkResponse(host, DASHBOARD_URL, signal);
   if (!response.ok) {
     return err(response.error);
   }
   const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
   // 与 Rust 的 `ApiResponse<Value>` 一致：信封只校验 code/message/data 外壳，
   // 分区闭集与跨字段语义由 `decodeDashboardResponse` 统一解码一次，避免重复校验同一载荷。
   const payload = decodeAdminReceipt(

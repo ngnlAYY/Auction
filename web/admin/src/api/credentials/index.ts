@@ -15,7 +15,7 @@ import {
   AdminCredentialMutationResponseSchema,
 } from "@auction/contracts/dto/admin/credentials";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
-import { DEFAULT_REQUEST_TIMEOUT_MILLIS, isResponseOk } from "@auction/web-shared/net/transport";
+import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
@@ -24,18 +24,13 @@ import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
   decodeAdminReceipt,
+  getAdminReceipt,
   invalidResponseError,
-  responseError,
   writeOutcomeUnknown,
 } from "../failure";
 import { validate as validatePagination } from "../pagination";
 import type { AdminSessionHost } from "../session";
-import {
-  prepareJsonCommand,
-  sendGet,
-  sendPreparedJsonPreview,
-  sendPreparedJsonWrite,
-} from "../transport";
+import { prepareJsonCommand, sendPreparedJsonPreview, sendPreparedJsonWrite } from "../transport";
 import { MAX_JSON_SAFE_INTEGER } from "../validation";
 import {
   type AdminCredential,
@@ -183,18 +178,12 @@ export async function fetchAdminCredentials(
   if (statusValue !== "") {
     query.append("status", statusValue);
   }
-  const response = await sendGet(host, `/api/v1/admin/credentials?${query.toString()}`, signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
-  const payload = decodeAdminReceipt(
-    received,
+  const payload = await getAdminReceipt(
+    host,
+    `/api/v1/admin/credentials?${query.toString()}`,
     apiResponseSchema(AdminCredentialListResponseSchema),
     ADMIN_CREDENTIAL_LIST_RESPONSE_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
     return err(payload.error);
