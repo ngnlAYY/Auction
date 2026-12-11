@@ -155,13 +155,13 @@ AUCTION_CONFIG_FILE="$dir/public.toml" target/debug/auction-public-api
 
 ```bash
 mise run test            # cargo test --locked --workspace --all-targets，再 --doc（默认 feature）
-mise run test-web-embed  # web-embed 的 #[ignore] 用例；前置 mise run web-build，不并入 test 与 CI
+mise run test-web-embed  # web-embed 的 #[ignore] 用例；前置页面产物（mise run web-build 或 bash ci/release/web-bundle.sh admin）；CI 的 test 作业在 web-test 之后运行，不并入 mise run test
 mise run web-test        # web/ 行为测试（cd web && bun run test）
 mise run test-db         # 真实 PostgreSQL 18 集成测试
 mise run test-db-compat  # 只验证迁移 compatible 声明（真实 PG18，沿迁移链）
 ```
 
-`mise run test-web-embed` 运行两个带 `#[cfg(feature = "web-embed")]` 与 `#[ignore]` 的用例（`apps/auction-server` 的 `combined_setup_serves_the_selected_admin_web_stack`、`apps/auction-admin-api` 的 `split_setup_serves_the_selected_admin_web_stack`），验证内嵌的 Admin 页面产物经首次设置入口提供。前置条件是先运行 `mise run web-build` 生成 `target/web/admin/public/index.html`（缺失时任务以退出码 2 提示）；两个用例串行运行，共用回环端口 8091，端口被占用时失败。现有 CI 作业都没有页面产物，并入会新增页面构建成本，故保持为显式入口，不并入 `mise run test`、`mise run verify` 或 CI。
+`mise run test-web-embed` 运行两个带 `#[cfg(feature = "web-embed")]` 与 `#[ignore]` 的用例（`apps/auction-server` 的 `combined_setup_serves_the_selected_admin_web_stack`、`apps/auction-admin-api` 的 `split_setup_serves_the_selected_admin_web_stack`），验证内嵌的 Admin 页面产物经首次设置入口提供。前置条件是先运行 `mise run web-build` 生成 `target/web/admin/public/index.html`（缺失时任务以退出码 2 提示）；两条命令串行运行，各经 [ci/checks/require-tests.sh](../ci/checks/require-tests.sh) 包装（过滤器失效、合计 0 个用例时失败）；`split` 用例占用回环端口 8091（被占用时失败），`combined` 用例使用临时端口。CI 的 `test` 作业在 `mise run web-test` 之后只构建 Admin 页面产物（`bash ci/release/web-bundle.sh admin`，不构建 Public）并运行该任务；它仍不并入 `mise run test` 与 `mise run verify`。
 
 `mise run test-db` 可带一个分片参数：`consignment` 只运行主套件里 `consignment::` 前缀下的用例，`rest` 跳过同一前缀并运行其余目标（审计套件、密钥轮换 CLI 用例与源码内的临时表用例）。两片合起来等于不带参数的全量，CI 用两个并行作业各跑一片；新模块自动落入 `rest`。每个 `cargo test` 过滤调用都经 [ci/checks/require-tests.sh](../ci/checks/require-tests.sh) 包装：命令成功但 libtest 合计通过 0 个用例（如过滤器因改名或挪模块失效）时以 1 失败，被包装命令的退出码与输出原样透传。
 

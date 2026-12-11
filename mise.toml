@@ -83,7 +83,7 @@ cargo test --locked --workspace --doc
 '''
 
 [tasks.test-web-embed]
-description = "web-embed 的 #[ignore] 用例（Admin 页面产物经内嵌资源提供）；前置 mise run web-build，不并入 test 与 CI"
+description = "web-embed 的 #[ignore] 用例（Admin 页面产物经内嵌资源提供）；前置页面产物（mise run web-build 或 bash ci/release/web-bundle.sh admin）；CI 的 test 作业在 web-test 之后运行，不并入 mise run test"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -91,9 +91,9 @@ if [[ ! -f target/web/admin/public/index.html ]]; then
   printf '缺少 target/web/admin/public/index.html：请先运行 mise run web-build\n' >&2
   exit 2
 fi
-# 两个用例共用回环端口 8091，必须串行。
-cargo test --locked -p auction-server --features web-embed -- --ignored combined_setup_serves_the_selected_admin_web_stack
-cargo test --locked -p auction-admin-api --features web-embed -- --ignored split_setup_serves_the_selected_admin_web_stack
+# split 用例占用固定回环端口 8091，两条命令串行运行；每条经 require-tests.sh 包装，过滤器失效（0 个用例）时失败。
+bash ci/checks/require-tests.sh -- cargo test --locked -p auction-server --features web-embed -- --ignored combined_setup_serves_the_selected_admin_web_stack
+bash ci/checks/require-tests.sh -- cargo test --locked -p auction-admin-api --features web-embed -- --ignored split_setup_serves_the_selected_admin_web_stack
 '''
 
 [tasks.test-db]

@@ -62,7 +62,7 @@ bash ci/checks/check.sh <检查项>...
 | --- | --- | --- |
 | `docs` | 所有分支 push / PR / 手动 | 策略门禁与格式（`ci/checks/check.sh all fmt`）；完整历史与 tag 用于 `published-migrations`；同一提交已有 PR 时跳过重复的分支 push。tag 推送只运行发布工作流，不重复普通 CI |
 | `verify` | push / PR / 手动，`docs` 通过后 | 经 mise 安装 bun 并执行 `mise run web-prepare` 后运行 `ci/checks/check.sh check dependency-versions lint rustdoc web`（工具链 1.100.1） |
-| `test` | push / PR / 手动，`docs` 通过后 | 经 mise 安装 bun 并执行 `mise run web-prepare`；依次运行 `mise run test`（`--all-targets` 与文档测试 `--doc` 两步）与 `mise run web-test`；web-embed 的 `#[ignore]` 用例需要页面产物，不在其中，由 `mise run test-web-embed` 显式运行（前置 `mise run web-build`，见[docs/development.md](../docs/development.md#测试)）。这些测试均不并入默认 `mise run verify`。测试构建以 `CARGO_PROFILE_DEV_DEBUG=0` 关闭调试信息，缩小构建缓存 |
+| `test` | push / PR / 手动，`docs` 通过后 | 经 mise 安装 bun 并执行 `mise run web-prepare`；依次运行 `mise run test`（`--all-targets` 与文档测试 `--doc` 两步）与 `mise run web-test`；随后在同一作业里构建 Admin 页面产物（`bash ci/release/web-bundle.sh admin`）并运行 `mise run test-web-embed`（web-embed 的两个 `#[ignore]` 用例，见[docs/development.md](../docs/development.md#测试)）。这些测试均不并入默认 `mise run verify`。测试构建以 `CARGO_PROFILE_DEV_DEBUG=0` 关闭调试信息，缩小构建缓存 |
 | `test-db` | push / PR / 手动，`docs` 通过后，与 `test` 并行 | 按 `mise run test-db` 的两个分片（`consignment`、`rest`）分成两个并行作业，一片失败不取消另一片。[ci/tools/test-postgres.sh](tools/test-postgres.sh)安装 PostgreSQL 18、关闭测试集群的 `fsync` 并建立维护角色，随后运行 `mise run test-db <分片>`（PostgreSQL 18 集成测试，每个过滤调用经[ci/checks/require-tests.sh](checks/require-tests.sh)包装，合计运行 0 个用例即失败）；迁移兼容声明用例（即 `mise run test-db-compat` 的范围）随 `rest` 片运行。两片共用一个 Rust 编译缓存，只由 `rest` 片保存。同样不并入默认 `mise run verify`，构建同样关闭调试信息 |
 | `security-audit` | push / PR / 手动中 `docs` 通过后；每周一 04:17 UTC 独立调度 | `dependency-audit`（cargo-audit 由 mise 安装）与 `web-dependency-audit`（bun 由 mise 安装）相互独立执行；定时与手动运行另以完整历史执行 `release-dependency-audit`；非定时事件另执行 `dependency-unused`，见[ci/checks/README.md#每周依赖审计](checks/README.md#每周依赖审计) |
 | `msrv` | push / PR / 手动，`docs` 通过后 | `ci/checks/check.sh rust-version`：MSRV 等于固定工具链，编译已由 `verify` 覆盖，这里只核对版本声明；作业名是 `main` 的必需检查 |
@@ -79,7 +79,7 @@ bash ci/checks/check.sh <检查项>...
 只由 `v<版本>` 形式的 tag 推送触发（tag 必须等于 `Cargo.toml` 的 workspace version）。流程：
 
 1. `guard`：校验 tag 名与工作区版本一致；完整 checkout 后确认 tag 提交是 `origin/main` 的祖先；运行 `published-migrations`，任何已发布迁移被改写或删除都拒绝发布。
-2. `verify`、`test`、`test-db`：三个作业在 `guard` 通过后并行，在 tag 上重跑完整门禁。`verify` 运行 `ci/checks/check.sh all fmt check dependency-versions lint rustdoc web`；`test` 运行 `mise run gate-self-test`、`mise run test`（含文档测试）与 `mise run web-test`；`test-db` 按两个分片运行 PostgreSQL 18 的 `mise run test-db <分片>`。步骤、测试入口与 PostgreSQL 18 准备方式分别与 `ci.yml` 的同名作业一致。
+2. `verify`、`test`、`test-db`：三个作业在 `guard` 通过后并行，在 tag 上重跑完整门禁。`verify` 运行 `ci/checks/check.sh all fmt check dependency-versions lint rustdoc web`；`test` 运行 `mise run gate-self-test`、`mise run test`（含文档测试）与 `mise run web-test`；`test-db` 按两个分片运行 PostgreSQL 18 的 `mise run test-db <分片>`。步骤、测试入口与 PostgreSQL 18 准备方式分别与 `ci.yml` 的同名作业一致，只有一处差别：`ci.yml` 的 `test` 作业另外构建 Admin 页面产物并运行 `mise run test-web-embed`，发布流程不重复这两步。
 3. `build`：上述三个作业全部通过后，复用 `.github/workflows/release-build.yml`，显式传入 `release_kind: formal`，执行与普通 CI 相同的发布构建、缓存与门禁并产出正式包。
 4. `publish`：复核正式包 SHA-256，用 `actions/attest-build-provenance` 生成绑定本仓库、本工作流、tag 与构建提交的 SLSA 来源证明，再用部署端同一脚本自检，最后 `gh release create --verify-tag` 创建 GitHub Release 并附带 `*.tar.gz`、`SHA256SUMS`、`DEPENDENCIES.md`。
 
