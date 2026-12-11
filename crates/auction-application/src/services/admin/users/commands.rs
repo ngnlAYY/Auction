@@ -117,6 +117,7 @@ where
                 username: command.username,
                 forum_account_id: command.forum_account_id,
                 public_reason: command.public_reason,
+                refuse_open_obligations: command.refuse_open_obligations,
                 key,
                 actor_id: command.actor_id,
                 request_id: command.request_id,

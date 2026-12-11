@@ -5,8 +5,9 @@ mod postgres;
 use auction_application::admin::{
     AdminRenameRevertWrite, AdminUser, AdminUserCommandKind, AdminUserCommandResult,
     AdminUserCreateWrite, AdminUserError, AdminUserKeyWrite, AdminUserListRequest,
-    AdminUserMutationAction, AdminUserMutationWrite, AdminUserPage, AdminUserStore,
-    RecoveryBuyerBlacklistCommand, RecoveryBuyerBlacklistResult, RecoveryBuyerBlacklister,
+    AdminUserMutationAction, AdminUserMutationWrite, AdminUserPage, AdminUserRenamePreview,
+    AdminUserStore, RecoveryBuyerBlacklistCommand, RecoveryBuyerBlacklistResult,
+    RecoveryBuyerBlacklister,
 };
 use auction_application::core::ApplicationFuture;
 use auction_application::core::{ApplicationError, RequestHash};
@@ -73,6 +74,19 @@ impl AdminUserStore for DatabaseStore {
         write: AdminRenameRevertWrite,
     ) -> ApplicationFuture<'_, AdminUserCommandResult> {
         Box::pin(async move { postgres::revert_postgres(self, write).await })
+    }
+
+    fn preview_rename(
+        &self,
+        user_id: Uuid,
+        next_username: String,
+    ) -> ApplicationFuture<'_, AdminUserRenamePreview> {
+        Box::pin(async move {
+            if user_id.is_nil() || !valid_text(&next_username, 256) {
+                return Err(admin_error(AdminUserError::InvalidRequest));
+            }
+            postgres::preview_rename_postgres(self, user_id, next_username).await
+        })
     }
 }
 

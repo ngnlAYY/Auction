@@ -150,6 +150,28 @@ fn valid_forum_account_id(value: &str) -> bool {
     auction_domain::valid_positive_decimal(value, 32)
 }
 
+/// 按状态分组的未完结计数，状态取自 execution_state 或 delivery status 的闭集；尚无履约行的
+/// 义务记为 `no_fulfillment`。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AdminUserOpenCount {
+    pub state: String,
+    pub count: i64,
+}
+
+/// 改名只读预演；各计数仅供参考，写入事务会在行锁内重新检查。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AdminUserRenamePreview {
+    pub user: AdminUser,
+    pub name_available: bool,
+    /// 以该用户为收件人且未完结的结算义务：履约不是 satisfied，且不是从未激活的或有退款，
+    /// 也不是已被恢复收口终结的 failed。
+    pub open_settlement_obligations: Vec<AdminUserOpenCount>,
+    /// 收件人为旧用户名且未终结的投递。
+    pub open_deliveries: Vec<AdminUserOpenCount>,
+    /// 该用户当前领先的未结（pending/live）lot 数；不阻止改名。
+    pub leading_open_lots: i64,
+}
+
 /// Admin 用户列表中展示的黑名单历史安全投影。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdminUserBlacklistHistoryEntry {

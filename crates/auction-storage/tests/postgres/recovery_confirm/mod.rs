@@ -18,7 +18,7 @@ mod admin_retry;
 mod attribution;
 mod attribution_report;
 mod binding;
-mod fixture;
+pub(crate) mod fixture;
 mod funding_preview;
 mod isekai;
 mod migration;

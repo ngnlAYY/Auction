@@ -41,6 +41,7 @@ fn mutation(action: AdminUserMutationAction, seed: u128, version: i64) -> AdminU
         forum_account_id: None,
         public_reason: (action == AdminUserMutationAction::Blacklist)
             .then(|| "fake admin reason".to_owned()),
+        refuse_open_obligations: false,
         key: None,
         actor_id: "fake-admin".to_owned(),
         request_id: None,

@@ -150,6 +150,8 @@ pub(crate) async fn mutate(
             username: input.username,
             forum_account_id: input.forum_account_id,
             public_reason: None,
+            // HTTP 改名不受义务门禁约束（既有契约不变），门禁只在 CLI 路径生效。
+            refuse_open_obligations: false,
             actor_id: identity.actor,
             request_id: request_id(&headers),
             now: Timestamp::now(),

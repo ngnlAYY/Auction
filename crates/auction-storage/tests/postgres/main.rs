@@ -19,6 +19,7 @@ mod auction_write_queue;
 mod bid_cross_lot;
 mod bid_log_proxies;
 mod bidder_identity_name_conflict;
+mod bidder_name_release;
 mod collection_cod;
 mod collection_wait;
 mod credential_commands;

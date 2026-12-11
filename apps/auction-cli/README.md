@@ -56,6 +56,7 @@ cargo build --locked --release -p auction-cli
 | `credential` | `list`、`import` | import 写入 |
 | `keys` | `status`、`reencrypt` | reencrypt 默认演练；`--apply` 写入信封并追加审计 |
 | `forum` | `recovery`、`authorize-retry` | authorize-retry 写入 |
+| `user` | `rename-preview`、`rename` | rename 写入；见[论坛撞名后释放旧名](#论坛撞名后释放旧名) |
 | `pm` | `list`、`reconcile` | reconcile 写入 |
 | `mail` | `export-evidence`、`inspect-sent` | 导出只读本地归档；Sent 核查还读取数据库与远端邮件，结果写入本地文件 |
 | `funds` | `preview`、`open-record-only`、`reconcile` | 后两者写入 |
@@ -559,6 +560,26 @@ auction-cli forum authorize-retry --auction-id <拍卖UUID> --command-id <UUID> 
 
 `recovery` 只读列出主题写入结果未知、只读对账中或等待人工授权的拍卖。Worker 对未知写入先按精确标题只读查找主题；未命中时停在 `write_authorization_required`，此时才可用 `authorize-retry` 以稳定命令 ID、逐字确认与追加审计授权下一次创建尝试。同一命令 ID 换参数即冲突。
 
+### 论坛撞名后释放旧名
+
+论坛回帖出价者的显示名（按用户名与游戏角色 ID 比对，不区分大小写）已被其他用户占用时，该楼层按身份不可用跳过且不补录（见[docs/guide/forum.md#身份](../../docs/guide/forum.md#身份)）。由运维人工判断占名记录是否为旧名后，用改名释放该名字：
+
+```bash
+auction-cli user rename-preview --user-id <占名用户UUID> --new-name <新名字>
+auction-cli user rename --user-id <占名用户UUID> --new-name <新名字> --expected-state-version <N> \
+  --command-id <UUID> --actor ops --confirm 'RENAME USER <占名用户UUID> TO <新名字>'
+```
+
+- `rename-preview` 只读：输出用户安全投影（用户名、论坛账号数字 ID、`key_status`、`state_version`，不含 Key 与 Cookie）、`name_available`（新名字是否未被其他用户的用户名或游戏角色 ID 占用）、未完结结算义务与在途投递（按 `execution_state`、投递状态分组计数）与对象当前领先的未结 lot 数（不阻止改名）。
+- `rename` 与 Admin 改名共用同一存储事务与命令账本：`username` 与 `game_player_id` 同改为新名字（数据库约束要求二者相同，不能只改其一），`state_version` 栅栏、`user_renames` 与 `audit_records`（`user.rename`）同事务写入。不改论坛账号绑定与论坛身份映射，不合并用户、不迁移出价与结算、不补录被跳过的楼层；出价人在名字释放后重新发帖即可登记。
+- 拒绝条件（失败关闭，不写任何行）：版本与 `--expected-state-version` 不符；新名字与当前名相同或已被其他用户占用；对象仍有未完结结算义务或以旧名为收件人的在途投递（`prepared`、`pending`、`claimed`、`sending`、`manual_reconcile`）。原因是买方成交与退款义务的收件人在履约时读取当前用户名，改名会改变货款与装备的去向；错误信息按状态分项给出计数。
+  - 未完结结算义务指以该用户为收件人、履约状态不是 `satisfied` 的义务，以及还没有履约行的非或有义务（计数里记为 `no_fulfillment`）。两类永久存在的行不算：每个成交 lot 留给买家的、从未激活的或有退款（没有待寄的邮件，日后被激活时按届时的用户名寄出）；已被恢复收口终结的 `failed`（Admin 确认收回或取消、COD 退回达到上限、装备收回，以对应的处置事实为证）。
+  - `pending`、`prepared`、`enqueued` 等待其自然完成或先用 `settlement` 等命令处置完再改名。其余停在 `failed`、`manual_reconcile` 的履约同样拒绝（例如结算退件代管、装备损失后的线下补偿、结果未知的投递），这些状态不会自行解除；确需改名时由维护者人工核对去向后改走 Admin 改名接口。
+- 幂等：`--command-id` 必填；同 ID 同参数重放已提交结果（输出 `replayed: true`，不重做检查），同 ID 不同参数冲突。输出的 `rename_id` 等于命令 ID，可在 Admin 改名历史页回滚；回滚时旧名若已被占用则返回冲突。
+- 审计 actor 落为 `cli:<--actor>`；与 `forum authorize-retry` 等写命令不同，这里不记录 CLI 主机身份（沿用 Admin 改名的账本，没有对应列）。
+- 风险：命令只保证新名字在本库唯一，不证明它属于被改名的人；若恰是他人的 HV 角色名，改名后该记录的 MoogleMail 身份会指向他人。`key_status` 为 `active` 的 MM 注册用户改名后，原玩家用旧名发邮件会被当作新玩家，需要 `rebind` 或重新 `register`。
+- Admin 的 `PATCH /api/v1/admin/users`（`action=rename`）不受未完结义务门禁约束，门禁只在本命令路径生效。
+
 ### 装备 PM 对账
 
 ```bash
@@ -770,7 +791,7 @@ CLI 始终显式选择维护用途，读取 Worker 敏感目标不代表使用 W
 | `apps/auction-cli/src/backup/scheduled/` | 定时编排、磁盘门禁、独占锁/回执、保留清理与打卡装配；私有目录句柄由 `apps/auction-cli/src/support/files/` 提供 |
 | `apps/auction-cli/src/backup/scheduled/offsite/` | age、同盘暂存、待上传检查点、日/月副本编排与追加完成事实 |
 | `apps/auction-cli/src/backup/wal/` | WAL 归档与每周 `pg_basebackup`（zstd+age+fsync 暂存）、暂存 manifest 与重复判定、R2 `wal/`+`base/` 上传器与本地保留 |
-| `apps/auction-cli/src/operations/` | 业务与主机运维：`apps/auction-cli/src/operations/alerts.rs`（主机侧运维告警报告）、`apps/auction-cli/src/operations/credentials.rs`（凭据）、`apps/auction-cli/src/operations/keys/`（数据密钥环）、`apps/auction-cli/src/operations/forum.rs`（论坛写入恢复）、`apps/auction-cli/src/operations/watch_pm.rs`（装备 PM 对账）、`apps/auction-cli/src/operations/mail.rs`（邮件证据）、`apps/auction-cli/src/operations/funds/`（Bot 资金）、`apps/auction-cli/src/operations/settlement/`（结算异常）、`apps/auction-cli/src/operations/recovery/`（恢复后外部核对）、`apps/auction-cli/src/operations/consignment.rs`（寄售权利补刷）、`apps/auction-cli/src/operations/switches.rs`（运行时开关）与 `apps/auction-cli/src/operations/operator_identity.rs`（CLI 主机审计身份采集） |
+| `apps/auction-cli/src/operations/` | 业务与主机运维：`apps/auction-cli/src/operations/alerts.rs`（主机侧运维告警报告）、`apps/auction-cli/src/operations/credentials.rs`（凭据）、`apps/auction-cli/src/operations/keys/`（数据密钥环）、`apps/auction-cli/src/operations/forum.rs`（论坛写入恢复）、`apps/auction-cli/src/operations/watch_pm.rs`（装备 PM 对账）、`apps/auction-cli/src/operations/mail.rs`（邮件证据）、`apps/auction-cli/src/operations/funds/`（Bot 资金）、`apps/auction-cli/src/operations/settlement/`（结算异常）、`apps/auction-cli/src/operations/recovery/`（恢复后外部核对）、`apps/auction-cli/src/operations/consignment.rs`（寄售权利补刷）、`apps/auction-cli/src/operations/switches.rs`（运行时开关）、`apps/auction-cli/src/operations/user.rs`（用户改名）与 `apps/auction-cli/src/operations/operator_identity.rs`（CLI 主机审计身份采集） |
 | `apps/auction-cli/src/web/` | 页面静态挂载（`apps/auction-cli/src/web/materialize/` 与 `apps/auction-cli/src/web/drill/`）：正式包核对、旧壳物化、只读 build 安装、入口指针与页面栈回执、冷回切演练回执核对 |
 | `apps/auction-cli/src/support/` | 命令共用的本地边界，不含业务规则：`apps/auction-cli/src/support/files/` 负责私有目录、锁文件、有界普通文件读取、一次性证据、`PrivateDirectory`、祖先目录信任与文件系统容量；`apps/auction-cli/src/support/digest.rs` 负责 SHA-256 与小写十六进制判定；`apps/auction-cli/src/support/process.rs` 负责子进程有界 stderr 捕获、退出状态描述与暂存/临时文件清理；`apps/auction-cli/src/support/text.rs` 负责单行文本、操作者、命令 ID、确认短语与摘要校验 |
 

@@ -4,10 +4,12 @@
 mod blacklist;
 mod create;
 mod mutation;
+mod rename_guard;
 mod revert;
 mod unblacklist;
 
 pub(crate) use blacklist::{ensure_recovery_blacklist_in_tx, ensure_recovery_blacklist_postgres};
 pub(crate) use create::create_postgres;
 pub(crate) use mutation::mutate_postgres;
+pub(crate) use rename_guard::preview_rename_postgres;
 pub(crate) use revert::revert_postgres;
