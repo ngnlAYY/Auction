@@ -112,7 +112,7 @@ description: 更新 Auction 云端分体部署：取 GitHub Release 资产并校
 ## 7. 部署后核对（任一项不符即按失败处理）
 
 - 三个角色的 `/proc/<pid>/exe` 与制品摘要一致，`NRestarts=0`，`service … status` 返回 0 且三者 ready；`<程序目录>` 中四个程序为 root:root 0755。
-- `service receipt show <id>`：`outcome=succeeded`，`deploy.roles`/`deploy.cli` 指向本次 Release、`deploy.database_version` 是部署前的版本，程序摘要、迁移版本、停机备份与演练回执都符合预期。
+- `service receipt show <id>`：`outcome=succeeded`，`deploy.roles`/`deploy.cli` 指向本次 Release、`deploy.database_version` 是部署前的版本，程序摘要、迁移版本、停机备份与演练回执都符合预期；`deploy.source_verification.receipt_sha256` 等于保存的验证回执文件（`VERIFICATION_RECEIPT`）的 sha256、`archive_sha256` 等于 `VERIFIED_RELEASE_TARBALL_SHA256`（失败回执不带该字段）。
 - `db status` 为 schema_current，没有待执行迁移。
 - 两个站点外部返回 200；`verify-live-assets.py` 显示内容寻址资源与 payload 逐项一致（Public 与 Admin 均为纯 CSR SPA，入口 `index.html` 为静态字节直出，不执行服务端渲染）。
 - 配置文件的内容、属主与权限不变；表行数只允许运行态差异（`_sqlx_migrations`、`schema_migration_compatibility`、迁移与巡检审计、心跳）；部署后 journal 没有 ERROR/WARN。

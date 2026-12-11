@@ -129,6 +129,13 @@ impl DeploymentReceipt {
                     anyhow::bail!("部署回执的 deploy 段版本与回执格式不一致");
                 }
                 section.validate(self.action)?;
+                // 失败回执不得带来源验证身份：它是 rollback 的输入，而换回会把旧 CLI 装回。
+                if self.outcome == Outcome::Failed
+                    && matches!(section, DeploySection::Current(record)
+                        if record.source_verification.is_some())
+                {
+                    anyhow::bail!("失败的部署回执不能记录来源验证身份");
+                }
             }
             (Action::Deploy | Action::Rollback, Outcome::Failed, None) => {}
             (Action::Deploy | Action::Rollback, _, None) => {
@@ -238,6 +245,7 @@ mod tests {
     };
     use crate::receipt::deploy::{
         CliIdentity, DeployRecord, DeploySection, LegacyDeployRecord, RoleIdentity,
+        SourceVerification,
     };
 
     fn receipt() -> DeploymentReceipt {
@@ -351,6 +359,7 @@ mod tests {
             backup_archive: Some("/var/backups/auction/a.dump".to_owned()),
             backup_manifest: Some("/var/backups/auction/a.dump.manifest".to_owned()),
             rollback_record_id: Some(uuid::Uuid::new_v4()),
+            source_verification: None,
         }
     }
 
@@ -438,6 +447,44 @@ mod tests {
             value.artifacts[0].path = None;
             value.validate().expect("历史 service 回执可只记录进程摘要与大小");
         }
+    }
+
+    /// 来源验证身份只允许出现在成功类 deploy 回执；失败回执是 rollback 的输入，旧 CLI 读不了新键。
+    #[test]
+    fn source_verification_is_accepted_only_on_successful_deploy_receipts() {
+        let mut record = deploy_record();
+        record.source_verification = Some(SourceVerification {
+            receipt_sha256: "a".repeat(64),
+            archive_sha256: "b".repeat(64),
+            tag: "v0.1.9".to_owned(),
+            verified_at: auction_time::Timestamp::parse_from_rfc3339("2026-12-10T00:00:00Z")
+                .expect("固定时刻"),
+        });
+        let mut value = receipt();
+        value.action = Action::Deploy;
+        value.deploy = Some(DeploySection::Current(record));
+        value.validate().expect("成功回执可记录身份");
+        value.outcome = Outcome::AlreadyRunning;
+        value.validate().expect("already_running 同属成功类");
+        value.outcome = Outcome::Failed;
+        value.failure = Some("启动失败".to_owned());
+        assert!(value.validate().is_err(), "失败回执不得记录身份");
+    }
+
+    /// 不含 source_verification 键的历史 v2 回执仍可解析并通过校验。
+    #[test]
+    fn historical_v2_deploy_receipt_without_source_verification_still_parses() {
+        let mut value = receipt();
+        value.action = Action::Deploy;
+        value.deploy = Some(DeploySection::Current(deploy_record()));
+        let json = serde_json::to_string(&value).expect("序列化");
+        assert!(!json.contains("source_verification"));
+        let parsed: DeploymentReceipt = serde_json::from_str(&json).expect("旧格式可解析");
+        parsed.validate().expect("可校验");
+        let Some(DeploySection::Current(record)) = parsed.deploy else {
+            panic!("应为 v2 deploy 段");
+        };
+        assert!(record.source_verification.is_none());
     }
 
     /// deploy 段版本必须与回执格式一致：v1 回执只能带平铺段，v2 回执只能带分段身份。

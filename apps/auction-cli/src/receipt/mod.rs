@@ -19,7 +19,9 @@ mod store;
 
 #[cfg(test)]
 pub(crate) use deploy::LegacyDeployRecord;
-pub(crate) use deploy::{CliIdentity, DeployRecord, DeploySection, RoleIdentity};
+pub(crate) use deploy::{
+    CliIdentity, DeployRecord, DeploySection, RoleIdentity, SourceVerification,
+};
 pub(crate) use model::{
     Action, Artifact, DeploymentReceipt, MAX_FAILURE_CHARS, MigrationRecord, Outcome,
     validate_actor, validate_backup_id,

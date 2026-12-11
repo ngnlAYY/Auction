@@ -20,7 +20,9 @@ use super::{artifact, gates, install};
 use crate::app::progress;
 use crate::cli::UnitArgs;
 use crate::config_dir::{ConfigDir, Deployment};
-use crate::receipt::{Action, CliIdentity, DeployRecord, Outcome, ReceiptContext, RoleIdentity};
+use crate::receipt::{
+    Action, CliIdentity, DeployRecord, Outcome, ReceiptContext, RoleIdentity, SourceVerification,
+};
 use crate::service::Systemctl;
 use crate::support::files::PrivateDirectory;
 use crate::{receipt, service};
@@ -43,6 +45,8 @@ pub(super) struct DeployPlan<'a> {
     /// 制品程序内嵌的期望迁移版本；四个程序同属一个制品。
     pub(super) expected_version: i64,
     pub(super) migration_drill_id: Option<&'a str>,
+    /// 停机前核对的验证回执身份；旧格式包无回执时为 None。
+    pub(super) source_verification: Option<&'a SourceVerification>,
     pub(super) startup_timeout: Duration,
     pub(super) started_at: Timestamp,
 }
@@ -225,6 +229,8 @@ fn deploy_record(
         backup_archive: Some(archive.display().to_string()),
         backup_manifest: Some(manifest.display().to_string()),
         rollback_record_id: Some(rollback_record_id),
+        // 只有成功回执保留；失败回执在 FailedReceipt::publish 清除（旧 CLI 读不了该键）。
+        source_verification: plan.source_verification.cloned(),
     }
 }
 

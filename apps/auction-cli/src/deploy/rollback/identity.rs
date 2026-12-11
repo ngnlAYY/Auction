@@ -35,6 +35,8 @@ pub(super) fn rollback_deploy_record(
         backup_archive: None,
         backup_manifest: None,
         rollback_record_id: Some(reverse_receipt_id),
+        // 回退不接收发布包，也不核对验证回执。
+        source_verification: None,
     }
 }
 

@@ -6,7 +6,7 @@
 //! 信任与执行权限门禁（含部署执行账号能执行停机后要用的旧 CLI）→ 时段门禁 → 迁移版本与演练
 //! 回执 → 磁盘空间门禁 → 在途发送门禁 → 复核状态目录未被替换 → 停机 → 停机备份并由新旧 CLI
 //! 各校验一次 → 保留旧程序 → 逐个原子替换程序（root:root 0755）→ 迁移与顺序启动 → 运行程序摘要
-//! 复核 → 部署回执。任一门禁失败都在停机前拒绝；停机后每次调用最多追加一条回执（写不进去时
+//! 复核 → 部署回执（成功回执记录所核对验证回执的身份）。任一门禁失败都在停机前拒绝；停机后每次调用最多追加一条回执（写不进去时
 //! 错误注明），安装后启动失败只停止本次启动的 unit，并把回退指引写入回执。
 
 use std::path::Path;
@@ -74,7 +74,7 @@ async fn run_inspected(
     } = args;
     // 本地参数门禁先于任何锁、systemctl 与数据库访问，dry-run 同样执行。
     // 不变量：新格式包的解压目录必须经来源验证回执与外层摘要绑定，失败发生在停机与任何写入之前。
-    package_receipt::require_source_binding(
+    let source_verification = package_receipt::require_source_binding(
         artifact,
         verification_receipt.as_deref(),
         package_sha256.as_deref(),
@@ -176,6 +176,9 @@ async fn run_inspected(
         "artifact": artifact_projection(artifact),
         "install_directory": install_dir,
         "backup_directory": backup_dir,
+        // 只随演练与成功路径的 stdout 输出，不落盘。失败的 deploy 不打印本报告、回执里也不留
+        // 该身份，追溯以演练输出与操作员保存的验证回执为准。
+        "source_verification": source_verification,
         "gates": {
             "shutdown": gate,
             "versions": versions,
@@ -220,6 +223,7 @@ async fn run_inspected(
         current_version,
         expected_version,
         migration_drill_id: drill.as_ref().map(|drill| drill.drill_id.as_str()),
+        source_verification: source_verification.as_ref(),
         startup_timeout: Duration::from_secs(startup_timeout_seconds),
         started_at,
     };

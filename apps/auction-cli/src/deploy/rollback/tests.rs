@@ -112,6 +112,7 @@ fn deploy_record(roles: RoleIdentity, cli: CliIdentity) -> DeployRecord {
         backup_archive: Some("/var/backups/auction/a.dump".to_owned()),
         backup_manifest: Some("/var/backups/auction/a.dump.manifest".to_owned()),
         rollback_record_id: Some(Uuid::new_v4()),
+        source_verification: None,
     }
 }
 
@@ -504,6 +505,7 @@ impl Site {
             backup_archive: None,
             backup_manifest: None,
             rollback_record_id: Some(id),
+            source_verification: None,
         };
         match (installed, fault) {
             (Ok(()), DeployFault::None) => {

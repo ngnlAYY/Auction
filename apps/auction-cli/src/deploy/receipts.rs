@@ -67,7 +67,9 @@ impl FailedReceipt<'_> {
                 self.context,
                 migration,
                 artifacts,
-                self.deploy.clone(),
+                // 不变量：失败回执不带来源验证身份。失败回执是 rollback 的输入，且换回会把旧 CLI
+                // 装回安装目录，旧 CLI 因 deny_unknown_fields 读不了该键；身份以 deploy 的 stdout 为准。
+                DeployRecord { source_verification: None, ..self.deploy.clone() },
                 Some(receipt::failure_text(&failure)),
             )
         });
@@ -193,7 +195,8 @@ mod tests {
     use crate::receipt::{
         Action, Artifact, CliIdentity, DeployRecord, DeploySection, DeploymentReceipt,
         LEGACY_FORMAT, LegacyDeployRecord, MigrationRecord, Outcome, ReceiptContext, RoleIdentity,
-        append, list as list_receipts, read as read_receipt, receipts_dir, record_deploy,
+        SourceVerification, append, list as list_receipts, read as read_receipt, receipts_dir,
+        record_deploy,
     };
     use crate::service::Systemctl;
     use crate::support::files::PrivateDirectory;
@@ -267,6 +270,7 @@ mod tests {
             backup_archive: Some("/var/backups/auction/auction-deploy.dump".to_owned()),
             backup_manifest: Some("/var/backups/auction/auction-deploy.dump.manifest".to_owned()),
             rollback_record_id: Some(rollback_record_id),
+            source_verification: None,
         }
     }
 
@@ -367,6 +371,39 @@ mod tests {
         assert_eq!(receipt_files(&state.path), 1);
     }
 
+    /// 失败回执不带来源验证身份：它是 rollback 的输入，旧 CLI 读不了该键。
+    #[test]
+    fn failure_receipt_drops_the_source_verification_identity() {
+        let root = TempRoot::new("deploy-receipts", 0o700);
+        let install = install_dir(&root);
+        let state = pin(&root.path().join("state"));
+        let record = retain_unknown(&state, &install);
+        let context = ReceiptContext::resolve(None, Some("operator")).expect("上下文");
+        let mut deploy = deploy_record(&install, record.record_id);
+        deploy.source_verification = Some(SourceVerification {
+            receipt_sha256: "a".repeat(64),
+            archive_sha256: "b".repeat(64),
+            tag: "v0.1.9".to_owned(),
+            verified_at: Timestamp::now(),
+        });
+        let failed = FailedReceipt {
+            state: &state,
+            receipt_id: record.deploy_receipt_id,
+            action: Action::Deploy,
+            started_at: Timestamp::now(),
+            context: &context,
+            deploy: &deploy,
+        };
+        let failure = failed.publish(anyhow::anyhow!("启动失败"), None, Ok(Vec::new()));
+        assert!(failure.recorded);
+        let read = read_receipt(&state, record.record_id).expect("失败回执可读");
+        assert_eq!(read.outcome, Outcome::Failed);
+        let Some(DeploySection::Current(published)) = read.deploy else {
+            panic!("应为 v2 deploy 段");
+        };
+        assert!(published.source_verification.is_none());
+    }
+
     /// 保留旧程序之前的失败没有回滚记录：入口追加一条通用失败回执（无 deploy 段）。
     #[tokio::test]
     async fn unrecorded_failure_appends_one_generic_receipt() {
@@ -446,6 +483,7 @@ mod tests {
                 backup_archive: None,
                 backup_manifest: None,
                 rollback_record_id: Some(Uuid::new_v4()),
+                source_verification: None,
             })
         });
         let migration = if action == Action::Deploy && outcome == Outcome::Succeeded {

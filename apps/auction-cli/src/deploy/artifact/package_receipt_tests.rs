@@ -9,6 +9,7 @@ use super::package_receipt::{
 };
 use super::web_stack_tests::Fixture;
 use super::{Artifact, WebStackIdentity, inspect_at};
+use crate::support::digest::sha256_bytes;
 
 type Mutation = Box<dyn Fn(&mut PackageVerification)>;
 
@@ -126,7 +127,15 @@ fn deploy_gate_requires_receipt_and_digest_for_new_format_package() {
     let fixture = Fixture::solid();
     let (artifact, root) = artifact(&fixture);
     let path = write_receipt(root.path(), &receipt(&artifact, fixture.version));
-    require_source_binding(&artifact, Some(&path), Some(OUTER), now()).expect("齐全且匹配应通过");
+    let identity = require_source_binding(&artifact, Some(&path), Some(OUTER), now())
+        .expect("齐全且匹配应通过")
+        .expect("给了回执就返回其身份");
+    // 记录的摘要必须是被核对的那份回执字节的摘要，而不是外层包摘要。
+    let bytes = std::fs::read(&path).expect("读回回执");
+    assert_eq!(identity.receipt_sha256, sha256_bytes(&bytes));
+    assert_ne!(identity.receipt_sha256, identity.archive_sha256);
+    assert_eq!(identity.archive_sha256, OUTER);
+    assert_eq!(identity.tag, format!("v{}", fixture.version));
     assert!(require_source_binding(&artifact, None, Some(OUTER), now()).is_err(), "缺回执");
     assert!(require_source_binding(&artifact, Some(&path), None, now()).is_err(), "缺摘要");
     let other = "2".repeat(64);
@@ -139,8 +148,11 @@ fn deploy_gate_requires_receipt_and_digest_for_new_format_package() {
 fn deploy_gate_keeps_old_format_package_without_receipt_allowed() {
     let legacy = Fixture::legacy();
     let (artifact, root) = artifact(&legacy);
-    require_source_binding(&artifact, None, None, now()).expect("旧格式包两者皆缺放行");
+    let none = require_source_binding(&artifact, None, None, now()).expect("旧格式包两者皆缺放行");
+    assert!(none.is_none(), "无回执不得伪造来源验证身份");
     let path = write_receipt(root.path(), &receipt(&artifact, legacy.version));
     assert!(require_source_binding(&artifact, Some(&path), None, now()).is_err(), "给回执缺摘要");
-    require_source_binding(&artifact, Some(&path), Some(OUTER), now()).expect("给了且对上");
+    let given =
+        require_source_binding(&artifact, Some(&path), Some(OUTER), now()).expect("给了且对上");
+    assert!(given.is_some());
 }
