@@ -1,6 +1,7 @@
 // 从实际提示链接定位目录或只读抽屉，并在 HTTP 边界区分拍品不存在与暂时失败。
 
 import { expect, test } from "bun:test";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import { invalidateAll } from "../../../api/swr-cache";
@@ -69,56 +70,48 @@ test.each(["row", "round-unavailable", "directory-unavailable"] as const)(
   "提示区链接按冻结世界和场次打开目标抽屉（%s）",
   async (destination) => {
     const page = await mountCompetition("isekai");
-    try {
-      await record(page);
-      page.go("/login");
-      if (destination === "round-unavailable") {
-        page.server.currentEmpty = true;
-        invalidateAll();
-      } else if (destination === "directory-unavailable") {
-        page.server.directoryFailed = true;
-      }
-      viewCommandLot(page);
-      const drawer = await openedDrawer(page, "Legendary Cotton Robe");
-      expect(page.location.pathname).toBe("/");
-      expect(page.location.searchParams.get("world")).toBe("isekai");
-      expect(page.location.searchParams.get("auction")).toBe(AUCTION_ID);
-      const recovery = page.find(
-        (element) => hasClass(element, "public-catalog-detail__bid"),
-        drawer,
+    cleanupAfterTest(page.dispose);
+    await record(page);
+    page.go("/login");
+    if (destination === "round-unavailable") {
+      page.server.currentEmpty = true;
+      invalidateAll();
+    } else if (destination === "directory-unavailable") {
+      page.server.directoryFailed = true;
+    }
+    viewCommandLot(page);
+    const drawer = await openedDrawer(page, "Legendary Cotton Robe");
+    expect(page.location.pathname).toBe("/");
+    expect(page.location.searchParams.get("world")).toBe("isekai");
+    expect(page.location.searchParams.get("auction")).toBe(AUCTION_ID);
+    const recovery = page.find(
+      (element) => hasClass(element, "public-catalog-detail__bid"),
+      drawer,
+    );
+    if (destination === "row") {
+      expect(recovery).not.toBeNull();
+    } else {
+      expect(recovery).toBeNull();
+      await waitFor(
+        () => page.find((element) => hasClass(element, "ui-async-state--error")) !== null,
       );
-      if (destination === "row") {
-        expect(recovery).not.toBeNull();
-      } else {
-        expect(recovery).toBeNull();
-        await waitFor(
-          () => page.find((element) => hasClass(element, "ui-async-state--error")) !== null,
-        );
-        expect(page.find((element) => hasClass(element, "ui-async-state--error"))).not.toBeNull();
-      }
-    } finally {
-      page.dispose();
+      expect(page.find((element) => hasClass(element, "ui-async-state--error"))).not.toBeNull();
     }
   },
 );
 
 test("普通深链从空看板交给只读抽屉", async () => {
   const page = await mountCompetition("main", true);
-  try {
-    page.go(`/lots/${LOT_ID}`);
-    const drawer = await openedDrawer(page, "Legendary Cotton Robe");
-    expect(page.location.pathname).toBe("/");
-    expect(page.location.searchParams.has("auction")).toBe(false);
-    await waitFor(
-      () => page.find((element) => hasClass(element, "ui-async-state--empty")) !== null,
-    );
-    expect(page.find((element) => hasClass(element, "ui-async-state--empty"))).not.toBeNull();
-    expect(
-      page.find((element) => hasClass(element, "public-catalog-detail__bid"), drawer),
-    ).toBeNull();
-  } finally {
-    page.dispose();
-  }
+  cleanupAfterTest(page.dispose);
+  page.go(`/lots/${LOT_ID}`);
+  const drawer = await openedDrawer(page, "Legendary Cotton Robe");
+  expect(page.location.pathname).toBe("/");
+  expect(page.location.searchParams.has("auction")).toBe(false);
+  await waitFor(() => page.find((element) => hasClass(element, "ui-async-state--empty")) !== null);
+  expect(page.find((element) => hasClass(element, "ui-async-state--empty"))).not.toBeNull();
+  expect(
+    page.find((element) => hasClass(element, "public-catalog-detail__bid"), drawer),
+  ).toBeNull();
 });
 
 test("首次打开拍品深链时，延迟交付的页面通过外壳上下文打开看板抽屉", async () => {
@@ -180,52 +173,44 @@ test("拍品分块加载失败后尝试重载目标地址，返回重进可重�
 
 test.each([404, 410])("真实 HTTP %s 在普通直达和提示入口都显示拍品不存在", async (status) => {
   const page = await mountCompetition();
-  try {
-    await record(page);
-    page.server.readLot = () => reject("not_found", status);
-    page.go(`/lots/${LOT_ID}`);
-    const missing = () =>
-      page.find((element) => renderedText(element) === t("catalog-detail-not-found"));
-    await waitFor(() => missing() !== null);
-    expect(page.find((element) => hasClass(element, "ui-async-state--error"))).toBeNull();
-    const reads = page.reads.filter((path) => path === `/api/v1/lots/${LOT_ID}`).length;
-    viewCommandLot(page);
-    await waitFor(
-      () => page.reads.filter((path) => path === `/api/v1/lots/${LOT_ID}`).length > reads,
-    );
-    await waitFor(() => missing() !== null);
-    expect(page.find((element) => hasClass(element, "public-catalog-detail"))).toBeNull();
-    expect(page.find((element) => hasClass(element, "ui-async-state--error"))).toBeNull();
-  } finally {
-    page.dispose();
-  }
+  cleanupAfterTest(page.dispose);
+  await record(page);
+  page.server.readLot = () => reject("not_found", status);
+  page.go(`/lots/${LOT_ID}`);
+  const missing = () =>
+    page.find((element) => renderedText(element) === t("catalog-detail-not-found"));
+  await waitFor(() => missing() !== null);
+  expect(page.find((element) => hasClass(element, "ui-async-state--error"))).toBeNull();
+  const reads = page.reads.filter((path) => path === `/api/v1/lots/${LOT_ID}`).length;
+  viewCommandLot(page);
+  await waitFor(
+    () => page.reads.filter((path) => path === `/api/v1/lots/${LOT_ID}`).length > reads,
+  );
+  await waitFor(() => missing() !== null);
+  expect(page.find((element) => hasClass(element, "public-catalog-detail"))).toBeNull();
+  expect(page.find((element) => hasClass(element, "ui-async-state--error"))).toBeNull();
 });
 
 test("A 的失败页切换到 B，B 交付后普通直达重新定位", async () => {
   const page = await mountCompetition("isekai");
-  try {
-    await record(page);
-    await record(page, "Clo02");
-    const originalRead = page.server.readLot;
-    page.server.readLot = (id) =>
-      id === LOT_ID ? reject("temporarily_unavailable", 503) : originalRead(id);
-    page.go("/login");
-    viewCommandLot(page);
-    await waitFor(
-      () => page.find((element) => hasClass(element, "ui-async-state--error")) !== null,
-    );
-    expect(page.location.pathname).toBe(`/lots/${LOT_ID}`);
-    viewCommandLot(page, SECOND_LOT_ID);
-    await openedDrawer(page, "Magnificent Cotton Robe");
-    expect(page.location.searchParams.get("auction")).toBe(AUCTION_ID);
+  cleanupAfterTest(page.dispose);
+  await record(page);
+  await record(page, "Clo02");
+  const originalRead = page.server.readLot;
+  page.server.readLot = (id) =>
+    id === LOT_ID ? reject("temporarily_unavailable", 503) : originalRead(id);
+  page.go("/login");
+  viewCommandLot(page);
+  await waitFor(() => page.find((element) => hasClass(element, "ui-async-state--error")) !== null);
+  expect(page.location.pathname).toBe(`/lots/${LOT_ID}`);
+  viewCommandLot(page, SECOND_LOT_ID);
+  await openedDrawer(page, "Magnificent Cotton Robe");
+  expect(page.location.searchParams.get("auction")).toBe(AUCTION_ID);
 
-    page.go(`/lots/${SECOND_LOT_ID}`);
-    await openedDrawer(page, "Magnificent Cotton Robe");
-    expect(page.location.searchParams.get("world")).toBe("isekai");
-    expect(page.location.searchParams.has("auction")).toBe(false);
-  } finally {
-    page.dispose();
-  }
+  page.go(`/lots/${SECOND_LOT_ID}`);
+  await openedDrawer(page, "Magnificent Cotton Robe");
+  expect(page.location.searchParams.get("world")).toBe("isekai");
+  expect(page.location.searchParams.has("auction")).toBe(false);
 });
 
 test.each([200, 404, 410, 503] as const)(
@@ -318,66 +303,63 @@ test.each([200, 404, 410, 503] as const)(
     const page = await mountCompetition("isekai");
     const drawer = () => page.find((element) => hasClass(element, "public-catalog-detail"));
     const detailReads = () => page.reads.filter((url) => url === `/api/v1/lots/${LOT_ID}`);
-    try {
-      await record(page);
-      page.go("/login");
-      page.server.readDirectory = (url) =>
-        url.searchParams.has("category") ? reject("not_found", 404) : null;
-      const notice = page.need((element) => hasClass(element, "public-command-notices"));
-      dispatch(
-        page.need(
-          (element) => element.tag === "button" && renderedText(element) === t("data-retry"),
-          notice,
-        ),
-        "Click",
-      );
-      await waitFor(() => page.commands.length === 2);
-      expect(page.commands[1]?.body).toBe(page.commands[0]?.body);
-      viewCommandLot(page);
-      const opened = await openedDrawer(page, "Legendary Cotton Robe");
-      expect(renderedText(opened)).toContain(formatCreditAmount(1500));
-      expect(renderedText(opened)).toContain("Leader");
-      expect(detailReads()).toHaveLength(1);
-      const targetAddress = page.location.href;
+    cleanupAfterTest(page.dispose);
+    await record(page);
+    page.go("/login");
+    page.server.readDirectory = (url) =>
+      url.searchParams.has("category") ? reject("not_found", 404) : null;
+    const notice = page.need((element) => hasClass(element, "public-command-notices"));
+    dispatch(
+      page.need(
+        (element) => element.tag === "button" && renderedText(element) === t("data-retry"),
+        notice,
+      ),
+      "Click",
+    );
+    await waitFor(() => page.commands.length === 2);
+    expect(page.commands[1]?.body).toBe(page.commands[0]?.body);
+    viewCommandLot(page);
+    const opened = await openedDrawer(page, "Legendary Cotton Robe");
+    expect(renderedText(opened)).toContain(formatCreditAmount(1500));
+    expect(renderedText(opened)).toContain("Leader");
+    expect(detailReads()).toHaveLength(1);
+    const targetAddress = page.location.href;
 
-      page.server.readLot = (id) =>
-        status === 200
-          ? lotDetailReceipt(id, 4000, "Current bidder")
-          : reject(status === 503 ? "temporarily_unavailable" : "not_found", status);
-      page.commands[1]?.respond(bidReceipt(LOT_ID, 3500));
-      await waitFor(() => detailReads().length === 2);
-      await settle();
-      expect(page.location.href).toBe(targetAddress);
-      if (status !== 200) {
-        expect(drawer()).toBeNull();
-        const missing = status === 404 || status === 410;
-        const feedback = page.need(
-          (element) =>
-            hasClass(element, missing ? "ui-async-state--empty" : "ui-async-state--error") &&
-            renderedText(element).includes(t("catalog-view-lot", { code: "Clo01" })),
-        );
-        expect(renderedText(feedback)).toContain(
-          t(missing ? "catalog-detail-not-found" : "data-error"),
-        );
-        const retry = (element: DomElement) => hasClass(element, "ui-async-state__retry");
-        if (missing) {
-          expect(page.find(retry, feedback)).toBeNull();
-          return;
-        }
-        const beforeRetry = page.reads.length;
-        page.server.readLot = (id) => lotDetailReceipt(id, 4000, "Current bidder");
-        dispatch(page.need(retry, feedback), "Click");
-        await openedDrawer(page, "Legendary Cotton Robe");
-        expect(page.reads.slice(beforeRetry).filter((url) => url.includes("/lots?"))).toEqual([]);
-        expect(detailReads()).toHaveLength(3);
+    page.server.readLot = (id) =>
+      status === 200
+        ? lotDetailReceipt(id, 4000, "Current bidder")
+        : reject(status === 503 ? "temporarily_unavailable" : "not_found", status);
+    page.commands[1]?.respond(bidReceipt(LOT_ID, 3500));
+    await waitFor(() => detailReads().length === 2);
+    await settle();
+    expect(page.location.href).toBe(targetAddress);
+    if (status !== 200) {
+      expect(drawer()).toBeNull();
+      const missing = status === 404 || status === 410;
+      const feedback = page.need(
+        (element) =>
+          hasClass(element, missing ? "ui-async-state--empty" : "ui-async-state--error") &&
+          renderedText(element).includes(t("catalog-view-lot", { code: "Clo01" })),
+      );
+      expect(renderedText(feedback)).toContain(
+        t(missing ? "catalog-detail-not-found" : "data-error"),
+      );
+      const retry = (element: DomElement) => hasClass(element, "ui-async-state__retry");
+      if (missing) {
+        expect(page.find(retry, feedback)).toBeNull();
+        return;
       }
-      expect(page.commands).toHaveLength(2);
-      expect(renderedText(drawer())).toContain(formatCreditAmount(4000));
-      expect(renderedText(drawer())).toContain("Current bidder");
-      expect(renderedText(drawer())).not.toContain(formatCreditAmount(1500));
-    } finally {
-      page.dispose();
+      const beforeRetry = page.reads.length;
+      page.server.readLot = (id) => lotDetailReceipt(id, 4000, "Current bidder");
+      dispatch(page.need(retry, feedback), "Click");
+      await openedDrawer(page, "Legendary Cotton Robe");
+      expect(page.reads.slice(beforeRetry).filter((url) => url.includes("/lots?"))).toEqual([]);
+      expect(detailReads()).toHaveLength(3);
     }
+    expect(page.commands).toHaveLength(2);
+    expect(renderedText(drawer())).toContain(formatCreditAmount(4000));
+    expect(renderedText(drawer())).toContain("Current bidder");
+    expect(renderedText(drawer())).not.toContain(formatCreditAmount(1500));
   },
 );
 
@@ -504,23 +486,20 @@ test("地址完全相同时，深链只读抽屉仍只属于交付的历史条�
   const href = "/?page_size=10&movement_page_size=10";
   const page = await mountCompetition("main", true, { href });
   const drawer = () => page.find((element) => hasClass(element, "public-catalog-detail"));
-  try {
-    const previousAddress = page.location.href;
-    page.go(`/lots/${LOT_ID}`);
-    await openedDrawer(page, "Legendary Cotton Robe");
-    expect(page.location.href).toBe(previousAddress);
-    page.back();
-    await settle();
-    expect(page.location.href).toBe(previousAddress);
-    expect(drawer()).toBeNull();
-    page.forward();
-    await settle();
-    expect(page.location.href).toBe(previousAddress);
-    expect(drawer()).toBeNull();
-    expect(page.reads.filter((url) => url === `/api/v1/lots/${LOT_ID}`)).toHaveLength(1);
-  } finally {
-    page.dispose();
-  }
+  cleanupAfterTest(page.dispose);
+  const previousAddress = page.location.href;
+  page.go(`/lots/${LOT_ID}`);
+  await openedDrawer(page, "Legendary Cotton Robe");
+  expect(page.location.href).toBe(previousAddress);
+  page.back();
+  await settle();
+  expect(page.location.href).toBe(previousAddress);
+  expect(drawer()).toBeNull();
+  page.forward();
+  await settle();
+  expect(page.location.href).toBe(previousAddress);
+  expect(drawer()).toBeNull();
+  expect(page.reads.filter((url) => url === `/api/v1/lots/${LOT_ID}`)).toHaveLength(1);
 });
 
 test.each([true, false])("冷加载期间替换导航后，普通深链重新定位（中途离页 %s）", async (leave) => {

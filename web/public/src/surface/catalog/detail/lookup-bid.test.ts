@@ -5,6 +5,7 @@ import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/c
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok } from "@auction/web-shared/result";
 import { RouterContext } from "@auction/web-shared/router";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import {
   type Context,
   children,
@@ -143,24 +144,21 @@ function mount(row: CatalogRow, auction: CurrentAuctionItemResponse | null) {
 
 test("lookup_drawer_offers_the_catalog_bid_entry_for_a_biddable_live_lot：可出价的进行中拍品给出目录同款命令入口", () => {
   const mounted = mount(ROW, AUCTION);
-  try {
-    const bid = mounted.detail.peek()?.bid;
-    if (bid?.kind !== "command") throw new Error("抽屉没有出价命令入口");
-    expect(bid.disabled).toBe(false);
-    expect(bid.input).toMatchObject({
-      lotId: LOT_ID,
-      action: "bid",
-      canBid: true,
-      nextBid: 126_000,
-      allowSlow: true,
-      proxyDefaultMode: "fast",
-    });
-    // 点击入口写入页面级命令弹窗信号，由共享命令作用域承接提交。
-    mounted.dialog.set(bid.input);
-    expect(mounted.dialog.peek()?.lotId).toBe(LOT_ID);
-  } finally {
-    mounted.dispose();
-  }
+  cleanupAfterTest(mounted.dispose);
+  const bid = mounted.detail.peek()?.bid;
+  if (bid?.kind !== "command") throw new Error("抽屉没有出价命令入口");
+  expect(bid.disabled).toBe(false);
+  expect(bid.input).toMatchObject({
+    lotId: LOT_ID,
+    action: "bid",
+    canBid: true,
+    nextBid: 126_000,
+    allowSlow: true,
+    proxyDefaultMode: "fast",
+  });
+  // 点击入口写入页面级命令弹窗信号，由共享命令作用域承接提交。
+  mounted.dialog.set(bid.input);
+  expect(mounted.dialog.peek()?.lotId).toBe(LOT_ID);
 });
 
 test("lookup_drawer_hides_the_bid_entry_when_the_lot_cannot_be_bid：不可出价时不提供入口", () => {

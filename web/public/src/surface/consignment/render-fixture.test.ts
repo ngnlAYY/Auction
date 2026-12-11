@@ -31,6 +31,7 @@ const load = solidRenderer({
   sources: [
     "./capability.ts",
     "./columns.tsx",
+    "../catalog/columns/index.tsx",
     "./filters.tsx",
     "./preview-drawer.tsx",
     "./pending-view.tsx",

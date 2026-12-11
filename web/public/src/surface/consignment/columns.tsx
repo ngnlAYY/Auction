@@ -1,17 +1,14 @@
 // 寄售目录列设置：9 列闭集身份、权重归一化、浏览器本地偏好与弹出设置面板。
 // 只控制本地列的显隐与比例，不修改目录查询、URL 或任何交易状态。
 
-import { focusElementById } from "@auction/web-shared/platform/a11y";
-import { usePagePanelEscape } from "@auction/web-shared/platform/a11y/escape";
 import { getItem, setItem } from "@auction/web-shared/platform/storage";
 import type { Cell } from "@auction/web-shared/reactive/cell";
-import { createCell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { unreachable } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Show } from "solid-js";
+
+import { ColumnsMenu } from "../catalog/columns";
+import { countBits, parseColumnBits } from "../catalog/columns/state";
 
 /** 寄售目录表格的 9 个固定列身份；位序属于 v1 本地偏好格式，不可重排。 */
 export type ConsignmentColumn =
@@ -42,6 +39,8 @@ const CONSIGNMENT_COLUMNS: readonly (readonly [ConsignmentColumn, number])[] = [
   ["actions", 13],
 ];
 
+const COLUMN_IDS = CONSIGNMENT_COLUMNS.map(([column]) => column);
+
 const COLUMN_BITS: Readonly<Record<ConsignmentColumn, number>> = {
   item: 1 << 0,
   category: 1 << 1,
@@ -56,11 +55,6 @@ const COLUMN_BITS: Readonly<Record<ConsignmentColumn, number>> = {
 
 const ALL_COLUMNS = 0b1_1111_1111;
 const STORAGE_KEY = "hv.public.consignment-columns.v1";
-
-const TOGGLE_ID = "public-consignment-columns-toggle";
-const PANEL_ID = "public-consignment-columns-panel";
-const TITLE_ID = "public-consignment-columns-title";
-const ALL_ID = "public-consignment-column-all";
 
 /** 默认全部 9 列可见，保证首次进入与既有表格视图一致。 */
 export function consignmentColumnsDefault(): ConsignmentColumnVisibility {
@@ -81,30 +75,12 @@ export function consignmentColumnsSave(visibility: ConsignmentColumnVisibility):
 }
 
 function fromStored(value: string): ConsignmentColumnVisibility | null {
-  if (
-    value.length === 0 ||
-    utf8ByteLength(value) > 3 ||
-    value.startsWith("0") ||
-    !asciiDigits(value)
-  ) {
-    return null;
-  }
-  const bits = Number(value);
-  if ((bits & ~ALL_COLUMNS) !== 0 || bits === 0) {
+  const bits = parseColumnBits(value, 3);
+  if (bits === null || (bits & ~ALL_COLUMNS) !== 0) {
     return null;
   }
   // 装备列不可隐藏；旧值或手动改动若未含 item 位，则兜底保留 item。
   return { bits: bits | COLUMN_BITS.item };
-}
-
-function asciiDigits(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code < 0x30 || code > 0x39) {
-      return false;
-    }
-  }
-  return true;
 }
 
 function effectiveVisibility(visibility: ConsignmentColumnVisibility): ConsignmentColumnVisibility {
@@ -135,13 +111,7 @@ export function consignmentColumnVisible(
 
 /** 统计当前可见列数量（至少为 1）。 */
 export function consignmentColumnsVisibleCount(visibility: ConsignmentColumnVisibility): number {
-  let bits = effectiveVisibility(visibility).bits;
-  let count = 0;
-  while (bits !== 0) {
-    bits &= bits - 1;
-    count += 1;
-  }
-  return count;
+  return countBits(effectiveVisibility(visibility).bits);
 }
 
 /** 切换单列可见性；`item` 列与最后一列不允许被取消。 */
@@ -227,147 +197,32 @@ export function consignmentVisibleWidths(visibility: ConsignmentColumnVisibility
 export function ConsignmentColumnsMenu(props: {
   readonly visibility: Cell<ConsignmentColumnVisibility>;
 }): JSX.Element {
-  const open = createCell(false);
-  const visible = createValueMemo(() => effectiveVisibility(props.visibility()));
-  const shown = createValueMemo(() => consignmentColumnsVisibleCount(visible()));
-  const all = createValueMemo(() => shown() === CONSIGNMENT_COLUMNS.length);
-  const lastColumn = createValueMemo(() => shown() === 1);
-
-  const close = (): void => {
-    open.set(false);
-    if (typeof document !== "undefined" && typeof document.getElementById === "function") {
-      focusElementById(TOGGLE_ID);
+  const apply = (next: (current: ConsignmentColumnVisibility) => ConsignmentColumnVisibility) => {
+    const current = props.visibility();
+    const updated = next(current);
+    if (updated.bits !== current.bits) {
+      props.visibility.set(updated);
+      consignmentColumnsSave(updated);
     }
   };
-  usePagePanelEscape(open, { triggerId: TOGGLE_ID, panelId: PANEL_ID, dismiss: close });
-
   return (
-    <div class="public-consignment-columns-menu">
-      <button
-        id={TOGGLE_ID}
-        class="public-consignment-columns__toggle"
-        type="button"
-        aria-controls={PANEL_ID}
-        aria-expanded={open() ? "true" : "false"}
-        aria-label={t("catalog-columns-settings")}
-        title={t("catalog-columns-settings")}
-        onClick={() => open.set(!open())}
-      >
-        <ColumnsIcon />
-      </button>
-      <Show when={open()} fallback={<div id={PANEL_ID} hidden={true} />}>
-        {/* 透明遮罩接住面板外的点击；勾选立即生效，点外面即关闭。 */}
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: 遮罩只承担关闭点击，键盘关闭由文档监听处理。 */}
-        {/* biome-ignore lint/a11y/useKeyWithClickEvents: 遮罩不单独接收键盘，文档监听处理 Escape。 */}
-        <div class="public-consignment-columns__backdrop" onClick={() => close()} />
-        {/* biome-ignore lint/a11y/useSemanticElements: 保留 div role=group；改成 fieldset 会改变布局与样式选择器。 */}
-        <div
-          id={PANEL_ID}
-          class="public-consignment-columns"
-          role="group"
-          aria-labelledby={TITLE_ID}
-          aria-description={t("catalog-columns-hint")}
-        >
-          <strong id={TITLE_ID} class="public-consignment-columns__title">
-            {t("catalog-columns")}
-          </strong>
-          <label for={ALL_ID} class="public-consignment-columns__option">
-            <input
-              id={ALL_ID}
-              type="checkbox"
-              checked={all()}
-              aria-checked={all() ? "true" : "mixed"}
-              onChange={(event) => {
-                const current = props.visibility();
-                const next = event.currentTarget.checked
-                  ? consignmentColumnsWithAll(current)
-                  : consignmentColumnsWithOnlyItem(current);
-                if (next.bits !== current.bits) {
-                  props.visibility.set(next);
-                  consignmentColumnsSave(next);
-                }
-              }}
-            />
-            <span>{t("catalog-columns-all")}</span>
-          </label>
-          <For each={CONSIGNMENT_COLUMNS} keyed={(entry) => columnInputId(entry[0])}>
-            {(entry) => {
-              const column = () => entry()[0];
-              return (
-                <label for={columnInputId(column())} class="public-consignment-columns__option">
-                  <input
-                    id={columnInputId(column())}
-                    type="checkbox"
-                    checked={consignmentColumnVisible(visible(), column())}
-                    disabled={
-                      column() === "item" ||
-                      (lastColumn() && consignmentColumnVisible(visible(), column()))
-                    }
-                    onChange={(event) => {
-                      const current = props.visibility();
-                      const next = consignmentColumnsWithColumn(
-                        current,
-                        column(),
-                        event.currentTarget.checked,
-                      );
-                      if (next.bits !== current.bits) {
-                        props.visibility.set(next);
-                        consignmentColumnsSave(next);
-                      }
-                    }}
-                  />
-                  <span>{columnLabel(column())}</span>
-                </label>
-              );
-            }}
-          </For>
-        </div>
-      </Show>
-    </div>
+    <ColumnsMenu
+      prefix="consignment"
+      columns={COLUMN_IDS}
+      shownCount={() => consignmentColumnsVisibleCount(props.visibility())}
+      isShown={(column) => consignmentColumnVisible(props.visibility(), column)}
+      locked={(column) => column === "item"}
+      label={columnLabel}
+      onAll={(checked) =>
+        apply((current) =>
+          checked ? consignmentColumnsWithAll(current) : consignmentColumnsWithOnlyItem(current),
+        )
+      }
+      onColumn={(column, checked) =>
+        apply((current) => consignmentColumnsWithColumn(current, column, checked))
+      }
+    />
   );
-}
-
-/** 列表图标；与拍卖目录列设置图标保持 1.5px 描边风格一致。 */
-function ColumnsIcon(): JSX.Element {
-  return (
-    <svg
-      class="public-consignment-columns__icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.5"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
-    </svg>
-  );
-}
-
-function columnInputId(column: ConsignmentColumn): string {
-  switch (column) {
-    case "item":
-      return "public-consignment-column-item";
-    case "category":
-      return "public-consignment-column-category";
-    case "level":
-      return "public-consignment-column-level";
-    case "world":
-      return "public-consignment-column-world";
-    case "mode":
-      return "public-consignment-column-mode";
-    case "seller":
-      return "public-consignment-column-seller";
-    case "price":
-      return "public-consignment-column-price";
-    case "status":
-      return "public-consignment-column-status";
-    case "actions":
-      return "public-consignment-column-actions";
-    default:
-      return unreachable(column);
-  }
 }
 
 function columnLabel(column: ConsignmentColumn): string {

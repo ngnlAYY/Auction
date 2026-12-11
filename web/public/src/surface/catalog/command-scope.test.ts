@@ -8,6 +8,7 @@ import { createTaskResource, type ResourceState } from "@auction/web-shared/reac
 import { err, ok } from "@auction/web-shared/result";
 import { RouterContext } from "@auction/web-shared/router";
 import { openRouter } from "@auction/web-shared/router/test-window";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import {
   type Context,
@@ -289,79 +290,73 @@ test("已有生效代理时直接出价标签带悬停说明，没有代理时�
 
 test("合法地址打开实际竞价弹窗，后退到非法场次后旧确认不能发请求", async () => {
   const mounted = mountBidBoard();
-  try {
-    const form = await mounted.openFromCurrent();
-    form.submit();
-    flush();
-    expect(mounted.requests).toHaveLength(0);
-    const confirm = findElement(
-      form,
-      (element) => element.tag === "button" && element.attributes.type === "submit",
-    );
-    expect(confirm?.attributes.autofocus).toBe(true);
-    expect(confirm?.attributes.disabled).toBe(false);
-    mounted.back();
-    expect(mounted.router.currentLocationString()).toBe("/?auction=truncated");
-    expect(confirm?.attributes.disabled).toBe(true);
-    // 即使旧 DOM 的提交事件已排队，实际表单处理器仍须失败关闭。
-    form.submit();
-    flush();
-    expect(mounted.requests).toHaveLength(0);
-  } finally {
-    mounted.close();
-  }
+  cleanupAfterTest(mounted.close);
+  const form = await mounted.openFromCurrent();
+  form.submit();
+  flush();
+  expect(mounted.requests).toHaveLength(0);
+  const confirm = findElement(
+    form,
+    (element) => element.tag === "button" && element.attributes.type === "submit",
+  );
+  expect(confirm?.attributes.autofocus).toBe(true);
+  expect(confirm?.attributes.disabled).toBe(false);
+  mounted.back();
+  expect(mounted.router.currentLocationString()).toBe("/?auction=truncated");
+  expect(confirm?.attributes.disabled).toBe(true);
+  // 即使旧 DOM 的提交事件已排队，实际表单处理器仍须失败关闭。
+  form.submit();
+  flush();
+  expect(mounted.requests).toHaveLength(0);
 });
 
 test("实际宿主跨后退保留在途竞价和原样重试入口", async () => {
   const mounted = mountBidBoard();
-  try {
-    const form = await mounted.openFromCurrent();
-    form.submit();
-    flush();
-    form.submit();
-    await Bun.sleep(0);
-    const first = mounted.requests[0];
-    expect(first?.body).toMatch(/"command_id":"[0-9a-f-]+"/u);
-    expect(first?.body).toContain('"amount":2000');
-    mounted.back();
-    expect(mounted.router.currentLocationString()).toBe("/?auction=truncated");
-    expect(first?.signal.aborted).toBe(false);
-    first?.respond(new Response(null, { status: 503 }));
-    await Bun.sleep(0);
-    flush();
-    expect(mounted.refreshes).toBe(1);
+  cleanupAfterTest(mounted.close);
+  const form = await mounted.openFromCurrent();
+  form.submit();
+  flush();
+  form.submit();
+  await Bun.sleep(0);
+  const first = mounted.requests[0];
+  expect(first?.body).toMatch(/"command_id":"[0-9a-f-]+"/u);
+  expect(first?.body).toContain('"amount":2000');
+  mounted.back();
+  expect(mounted.router.currentLocationString()).toBe("/?auction=truncated");
+  expect(first?.signal.aborted).toBe(false);
+  first?.respond(new Response(null, { status: 503 }));
+  await Bun.sleep(0);
+  flush();
+  expect(mounted.refreshes).toBe(1);
 
-    const retry = mounted.retry();
-    if (retry === null) {
-      throw new Error("非法场次的实际命令宿主丢失了重试按钮");
-    }
-    retry.click();
-    await Bun.sleep(0);
-    const replayed = mounted.requests[1];
-    expect(mounted.requests).toHaveLength(2);
-    expect(replayed?.body).toBe(first?.body);
-    replayed?.respond(
-      Response.json({
-        code: "ok",
-        message: "ok",
-        data: {
-          bid: {
-            lot_id: LOT_ID,
-            current_price: 2000,
-            effective_end_at: "2026-11-18T01:00:00Z",
-            state_version: 2,
-            leading: true,
-          },
-        },
-      }),
-    );
-    await Bun.sleep(0);
-    flush();
-    expect(mounted.refreshes).toBe(2);
-    expect(mounted.form()).toBeNull();
-  } finally {
-    mounted.close();
+  const retry = mounted.retry();
+  if (retry === null) {
+    throw new Error("非法场次的实际命令宿主丢失了重试按钮");
   }
+  retry.click();
+  await Bun.sleep(0);
+  const replayed = mounted.requests[1];
+  expect(mounted.requests).toHaveLength(2);
+  expect(replayed?.body).toBe(first?.body);
+  replayed?.respond(
+    Response.json({
+      code: "ok",
+      message: "ok",
+      data: {
+        bid: {
+          lot_id: LOT_ID,
+          current_price: 2000,
+          effective_end_at: "2026-11-18T01:00:00Z",
+          state_version: 2,
+          leading: true,
+        },
+      },
+    }),
+  );
+  await Bun.sleep(0);
+  flush();
+  expect(mounted.refreshes).toBe(2);
+  expect(mounted.form()).toBeNull();
 });
 
 test("同身份复核时保留命令表单，复核成功后恢复新提交", () => {

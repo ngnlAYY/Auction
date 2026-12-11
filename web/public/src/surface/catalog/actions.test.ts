@@ -5,6 +5,7 @@ import { PUBLIC_EXPECTED_USER_ID_HEADER } from "@auction/contracts/dto/public/co
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { err, ok } from "@auction/web-shared/result";
 import { RouterContext } from "@auction/web-shared/router";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import {
   type Context,
@@ -378,85 +379,76 @@ async function settleProxyRead(): Promise<void> {
 
 test("关闭详情与翻回本页时保留等待反击授权、禁用与说明，新结果无授权后恢复", async () => {
   const actions = mountActions();
-  try {
-    flush();
-    expect(actions.requests).toHaveLength(0);
-    expect(actions.action()).toEqual([false, ""]);
-    actions.open();
-    await settleProxyRead();
-    expect(actions.requests.map((request) => request.userId)).toEqual([FIRST_USER]);
-    actions.requests[0]?.reply(WAITING_PROXY_WIRE);
-    await settleProxyRead();
-    const blocked = [true, ""];
-    expect(actions.action()).toEqual(blocked);
+  cleanupAfterTest(actions.dispose);
+  flush();
+  expect(actions.requests).toHaveLength(0);
+  expect(actions.action()).toEqual([false, ""]);
+  actions.open();
+  await settleProxyRead();
+  expect(actions.requests.map((request) => request.userId)).toEqual([FIRST_USER]);
+  actions.requests[0]?.reply(WAITING_PROXY_WIRE);
+  await settleProxyRead();
+  const blocked = [true, ""];
+  expect(actions.action()).toEqual(blocked);
 
-    actions.close();
-    await settleProxyRead();
-    expect(actions.action()).toEqual(blocked);
-    actions.page.set(2);
-    flush();
-    expect(actions.detailBid.peek()).toEqual({ kind: "unavailable" });
-    actions.page.set(1);
-    flush();
-    expect(actions.action()).toEqual(blocked);
-    expect(actions.requests).toHaveLength(1);
+  actions.close();
+  await settleProxyRead();
+  expect(actions.action()).toEqual(blocked);
+  actions.page.set(2);
+  flush();
+  expect(actions.detailBid.peek()).toEqual({ kind: "unavailable" });
+  actions.page.set(1);
+  flush();
+  expect(actions.action()).toEqual(blocked);
+  expect(actions.requests).toHaveLength(1);
 
-    actions.open();
-    await settleProxyRead();
-    expect(actions.requests).toHaveLength(2);
-    actions.requests[1]?.reply(null);
-    await settleProxyRead();
-    expect(actions.action()).toEqual([false, ""]);
-  } finally {
-    actions.dispose();
-  }
+  actions.open();
+  await settleProxyRead();
+  expect(actions.requests).toHaveLength(2);
+  actions.requests[1]?.reply(null);
+  await settleProxyRead();
+  expect(actions.action()).toEqual([false, ""]);
 });
 
 test("没有生效授权时，其他原因的说明仍然显示", async () => {
   const limited = mountActions({ nextBid: 1_000_000_001 });
-  try {
-    flush();
-    limited.open();
-    await settleProxyRead();
-    limited.requests[0]?.reply(null);
-    await settleProxyRead();
-    expect(limited.action()).toEqual([true, t("bid-limit-note")]);
-  } finally {
-    limited.dispose();
-  }
+  cleanupAfterTest(limited.dispose);
+  flush();
+  limited.open();
+  await settleProxyRead();
+  limited.requests[0]?.reply(null);
+  await settleProxyRead();
+  expect(limited.action()).toEqual([true, t("bid-limit-note")]);
 });
 
 test("换号销毁旧快照，场次之间隔离同一账号读取到的授权", async () => {
   const actions = mountActions();
-  try {
-    flush();
-    actions.open();
-    await settleProxyRead();
-    actions.requests[0]?.reply(WAITING_PROXY_WIRE);
-    await settleProxyRead();
-    expect(actions.action()).toEqual([true, ""]);
-    actions.close();
-    actions.changeUser(SECOND_USER);
-    flush();
-    expect(actions.action()).toEqual([false, ""]);
-    expect(actions.requests).toHaveLength(1);
+  cleanupAfterTest(actions.dispose);
+  flush();
+  actions.open();
+  await settleProxyRead();
+  actions.requests[0]?.reply(WAITING_PROXY_WIRE);
+  await settleProxyRead();
+  expect(actions.action()).toEqual([true, ""]);
+  actions.close();
+  actions.changeUser(SECOND_USER);
+  flush();
+  expect(actions.action()).toEqual([false, ""]);
+  expect(actions.requests).toHaveLength(1);
 
-    actions.open();
-    await settleProxyRead();
-    expect(actions.requests.map((request) => request.userId)).toEqual([FIRST_USER, SECOND_USER]);
-    actions.requests[1]?.reply(WAITING_PROXY_WIRE);
-    await settleProxyRead();
-    expect(actions.action()).toEqual([true, ""]);
-    actions.close();
-    actions.auction.set(OTHER_AUCTION_ID);
-    flush();
-    expect(actions.action()).toEqual([false, ""]);
-    expect(actions.requests).toHaveLength(2);
-    actions.auction.set(AUCTION_ID);
-    flush();
-    expect(actions.action()).toEqual([true, ""]);
-    expect(actions.requests).toHaveLength(2);
-  } finally {
-    actions.dispose();
-  }
+  actions.open();
+  await settleProxyRead();
+  expect(actions.requests.map((request) => request.userId)).toEqual([FIRST_USER, SECOND_USER]);
+  actions.requests[1]?.reply(WAITING_PROXY_WIRE);
+  await settleProxyRead();
+  expect(actions.action()).toEqual([true, ""]);
+  actions.close();
+  actions.auction.set(OTHER_AUCTION_ID);
+  flush();
+  expect(actions.action()).toEqual([false, ""]);
+  expect(actions.requests).toHaveLength(2);
+  actions.auction.set(AUCTION_ID);
+  flush();
+  expect(actions.action()).toEqual([true, ""]);
+  expect(actions.requests).toHaveLength(2);
 });

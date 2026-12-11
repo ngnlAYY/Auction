@@ -4,7 +4,6 @@
 
 import { getItem, setItem } from "@auction/web-shared/platform/storage";
 import { unreachable } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
 
 /** 目录列的稳定身份；顺序对应当前 v1 本地偏好位集，不能重排。 */
 export type CatalogColumn =
@@ -153,26 +152,22 @@ export function catalogVisibilityLoad(): CatalogVisibility {
 
 /** 严格接受本版本写出的非零十进制位集；空白、未知位和全隐藏均视为损坏。 */
 function catalogVisibilityFromStored(value: string): CatalogVisibility | null {
-  if (
-    value.length === 0 ||
-    utf8ByteLength(value) > 4 ||
-    value.startsWith("0") ||
-    !asciiDigits(value)
-  ) {
-    return null;
-  }
-  const bits = Number(value);
-  return (bits & ~ALL_COLUMNS) === 0 ? { bits } : null;
+  const bits = parseColumnBits(value, 4);
+  return bits !== null && (bits & ~ALL_COLUMNS) === 0 ? { bits } : null;
 }
 
-function asciiDigits(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code < 0x30 || code > 0x39) {
-      return false;
-    }
+/** 严格解析本地位集：无前导零的 ASCII 十进制且不超过 `maxLength` 字节，其余一律 `null`。 */
+export function parseColumnBits(value: string, maxLength: number): number | null {
+  return value.length <= maxLength && /^[1-9][0-9]*$/.test(value) ? Number(value) : null;
+}
+
+/** 位集中置位的个数。 */
+export function countBits(bits: number): number {
+  let count = 0;
+  for (let rest = bits; rest !== 0; rest &= rest - 1) {
+    count += 1;
   }
-  return true;
+  return count;
 }
 
 /** 模式切换不得出现空表；只在派生视图临时补上装备列，不覆盖已保存偏好。 */
@@ -214,13 +209,7 @@ export function catalogVisibilityVisibleCount(
   visibility: CatalogVisibility,
   layout: CatalogLayout,
 ): number {
-  let bits = visibility.bits & catalogLayoutMask(layout);
-  let count = 0;
-  while (bits !== 0) {
-    bits &= bits - 1;
-    count += 1;
-  }
-  return count;
+  return countBits(visibility.bits & catalogLayoutMask(layout));
 }
 
 /** 原生 disabled 之外再守住最后一列；用户明确修改时才把有效布局写回偏好。 */

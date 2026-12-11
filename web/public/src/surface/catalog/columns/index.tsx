@@ -1,4 +1,4 @@
-// 目录列设置：类型工具栏右端的图标按钮与下拉面板（标题、全选、逐列勾选）。
+// 目录与寄售目录共用的列设置：类型工具栏右端的图标按钮与下拉面板（标题、全选、逐列勾选）。
 // 只改写本地列偏好，不改变目录查询、URL 或竞价状态；隐藏列不卸载表格命令宿主。
 
 import { focusElementById } from "@auction/web-shared/platform/a11y";
@@ -25,114 +25,104 @@ import {
   catalogVisibilityWithOnlyItem,
 } from "./state";
 
-const TOGGLE_ID = "public-catalog-columns-toggle";
-const PANEL_ID = "public-catalog-columns-panel";
-const TITLE_ID = "public-catalog-columns-title";
-const ALL_ID = "public-catalog-column-all";
-
-/** 列设置入口与下拉面板。展开状态只属于本组件：勾选立即生效并写入本地偏好，
- * 没有待提交的输入，所以点面板外或按 Escape 直接关闭。 */
-export function CatalogColumnsMenu(props: {
-  readonly visibility: Cell<CatalogVisibility>;
-  readonly layout: CatalogLayout;
+/** 列设置面板；`prefix` 决定 DOM id 与样式类前缀（`public-<prefix>-columns*`），位集与存储由调用方负责。 */
+export function ColumnsMenu<Column extends string>(props: {
+  readonly prefix: "catalog" | "consignment";
+  readonly columns: readonly Column[];
+  readonly shownCount: () => number;
+  readonly isShown: (column: Column) => boolean;
+  /** 恒不可取消的列（寄售的装备列）。 */
+  readonly locked?: (column: Column) => boolean;
+  readonly label: (column: Column) => string;
+  readonly onAll: (checked: boolean) => void;
+  readonly onColumn: (column: Column, checked: boolean) => void;
 }): JSX.Element {
   const open = createCell(false);
-  const visible = createValueMemo(() =>
-    catalogVisibilityForLayout(props.visibility(), props.layout),
-  );
-  const shown = createValueMemo(() => catalogVisibilityVisibleCount(visible(), props.layout));
-  const all = createValueMemo(() => shown() === catalogLayoutColumns(props.layout).length);
-  const lastColumn = createValueMemo(() => shown() === 1);
+  const all = createValueMemo(() => props.shownCount() === props.columns.length);
+  const lastColumn = createValueMemo(() => props.shownCount() === 1);
+  const base = `public-${props.prefix}-column`;
+  const toggleId = `${base}s-toggle`;
+  const panelId = `${base}s-panel`;
+  const titleId = `${base}s-title`;
+  const allId = `${base}-all`;
+  const inputId = (column: Column): string => `${base}-${column.replaceAll("_", "-")}`;
 
   const close = (): void => {
     open.set(false);
-    focusElementById(TOGGLE_ID);
+    if (typeof document !== "undefined" && typeof document.getElementById === "function") {
+      focusElementById(toggleId);
+    }
   };
-  usePagePanelEscape(open, { triggerId: TOGGLE_ID, panelId: PANEL_ID, dismiss: close });
+  usePagePanelEscape(open, { triggerId: toggleId, panelId, dismiss: close });
 
   return (
-    <div class="public-catalog-columns-menu">
+    <div class={`${base}s-menu`}>
       <button
-        id={TOGGLE_ID}
-        class="public-catalog-columns__toggle"
+        id={toggleId}
+        class={`${base}s__toggle`}
         type="button"
-        aria-controls={PANEL_ID}
+        aria-controls={panelId}
         aria-expanded={open() ? "true" : "false"}
         aria-label={t("catalog-columns-settings")}
         title={t("catalog-columns-settings")}
         onClick={() => open.set(!open())}
       >
-        <ColumnsIcon />
+        <svg
+          class={`${base}s__icon`}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+        </svg>
       </button>
-      <Show when={open()} fallback={<div id={PANEL_ID} hidden={true} />}>
-        {/* 透明遮罩接住面板外的点击。 */}
+      <Show when={open()} fallback={<div id={panelId} hidden={true} />}>
+        {/* 透明遮罩接住面板外的点击；勾选立即生效，点外面即关闭。 */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: 遮罩只承担关闭点击，键盘关闭由文档监听处理。 */}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: 遮罩不单独接收键盘，文档监听处理 Escape。 */}
-        <div class="public-catalog-columns__backdrop" onClick={() => close()} />
+        <div class={`${base}s__backdrop`} onClick={() => close()} />
         {/* biome-ignore lint/a11y/useSemanticElements: 保留 div role=group；改成 fieldset 会改变布局与样式选择器。 */}
         <div
-          id={PANEL_ID}
-          class="public-catalog-columns"
+          id={panelId}
+          class={`${base}s`}
           role="group"
-          aria-labelledby={TITLE_ID}
+          aria-labelledby={titleId}
           aria-description={t("catalog-columns-hint")}
         >
-          <strong id={TITLE_ID} class="public-catalog-columns__title">
+          <strong id={titleId} class={`${base}s__title`}>
             {t("catalog-columns")}
           </strong>
-          <label for={ALL_ID} class="public-catalog-columns__option">
+          <label for={allId} class={`${base}s__option`}>
             <input
-              id={ALL_ID}
+              id={allId}
               type="checkbox"
               checked={all()}
-              // 目录至少保留一列，所以“全选”只有全部与部分两种状态；部分可见是混合态。
+              // 至少保留一列，所以“全选”只有全部与部分两种状态；部分可见是混合态。
               // 原生 indeterminate 只能由脚本设置，这里用 aria-checked 表达并由样式绘制。
               aria-checked={all() ? "true" : "mixed"}
-              onChange={(event) => {
-                const current = props.visibility();
-                // 勾选显示当前布局的全部列；取消时只保留装备列。
-                const next = event.currentTarget.checked
-                  ? catalogVisibilityWithAllColumns(current, props.layout)
-                  : catalogVisibilityWithOnlyItem(current, props.layout);
-                if (next.bits !== current.bits) {
-                  props.visibility.set(next);
-                  catalogVisibilitySave(next);
-                }
-              }}
+              onChange={(event) => props.onAll(event.currentTarget.checked)}
             />
             <span>{t("catalog-columns-all")}</span>
           </label>
-          <For
-            each={catalogLayoutColumns(props.layout)}
-            keyed={(entry) => catalogColumnInputId(entry[0])}
-          >
-            {(entry) => {
-              const column = () => entry()[0];
-              return (
-                <label for={catalogColumnInputId(column())} class="public-catalog-columns__option">
-                  <input
-                    id={catalogColumnInputId(column())}
-                    type="checkbox"
-                    checked={catalogVisibilityContains(visible(), column())}
-                    disabled={lastColumn() && catalogVisibilityContains(visible(), column())}
-                    onChange={(event) => {
-                      const current = props.visibility();
-                      const next = catalogVisibilityWithColumn(
-                        current,
-                        props.layout,
-                        column(),
-                        event.currentTarget.checked,
-                      );
-                      if (next.bits !== current.bits) {
-                        props.visibility.set(next);
-                        catalogVisibilitySave(next);
-                      }
-                    }}
-                  />
-                  <span>{catalogColumnLabel(column(), props.layout)}</span>
-                </label>
-              );
-            }}
+          <For each={props.columns} keyed={(column) => column}>
+            {(column) => (
+              <label for={inputId(column())} class={`${base}s__option`}>
+                <input
+                  id={inputId(column())}
+                  type="checkbox"
+                  checked={props.isShown(column())}
+                  disabled={
+                    props.locked?.(column()) === true || (lastColumn() && props.isShown(column()))
+                  }
+                  onChange={(event) => props.onColumn(column(), event.currentTarget.checked)}
+                />
+                <span>{props.label(column())}</span>
+              </label>
+            )}
           </For>
         </div>
       </Show>
@@ -140,55 +130,42 @@ export function CatalogColumnsMenu(props: {
   );
 }
 
-/** 列表图标；1.5px stroke 与目录行操作图标一致。 */
-function ColumnsIcon(): JSX.Element {
-  return (
-    <svg
-      class="public-catalog-columns__icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.5"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
-    </svg>
+/** 目录列设置入口与下拉面板：勾选立即生效并写入本地偏好，没有待提交的输入。 */
+export function CatalogColumnsMenu(props: {
+  readonly visibility: Cell<CatalogVisibility>;
+  readonly layout: CatalogLayout;
+}): JSX.Element {
+  const visible = createValueMemo(() =>
+    catalogVisibilityForLayout(props.visibility(), props.layout),
   );
-}
-
-function catalogColumnInputId(column: CatalogColumn): string {
-  switch (column) {
-    case "code":
-      return "public-catalog-column-code";
-    case "item":
-      return "public-catalog-column-item";
-    case "group":
-      return "public-catalog-column-group";
-    case "average_roll":
-      return "public-catalog-column-average-roll";
-    case "level":
-      return "public-catalog-column-level";
-    case "attributes":
-      return "public-catalog-column-attributes";
-    case "seller":
-      return "public-catalog-column-seller";
-    case "price":
-      return "public-catalog-column-price";
-    case "next_bid":
-      return "public-catalog-column-next-bid";
-    case "leader":
-      return "public-catalog-column-leader";
-    case "remaining":
-      return "public-catalog-column-remaining";
-    case "status":
-      return "public-catalog-column-status";
-    case "actions":
-      return "public-catalog-column-actions";
-    default:
-      return unreachable(column);
-  }
+  const apply = (next: (current: CatalogVisibility) => CatalogVisibility): void => {
+    const current = props.visibility();
+    const updated = next(current);
+    if (updated.bits !== current.bits) {
+      props.visibility.set(updated);
+      catalogVisibilitySave(updated);
+    }
+  };
+  return (
+    <ColumnsMenu
+      prefix="catalog"
+      columns={catalogLayoutColumns(props.layout).map(([column]) => column)}
+      shownCount={() => catalogVisibilityVisibleCount(visible(), props.layout)}
+      isShown={(column) => catalogVisibilityContains(visible(), column)}
+      label={(column) => catalogColumnLabel(column, props.layout)}
+      // 勾选显示当前布局的全部列；取消时只保留装备列。
+      onAll={(checked) =>
+        apply((current) =>
+          checked
+            ? catalogVisibilityWithAllColumns(current, props.layout)
+            : catalogVisibilityWithOnlyItem(current, props.layout),
+        )
+      }
+      onColumn={(column, checked) =>
+        apply((current) => catalogVisibilityWithColumn(current, props.layout, column, checked))
+      }
+    />
+  );
 }
 
 function catalogColumnLabel(column: CatalogColumn, layout: CatalogLayout): string {

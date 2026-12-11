@@ -3,6 +3,8 @@
 import { expect, test } from "bun:test";
 
 const {
+  countBits,
+  parseColumnBits,
   catalogLayoutColumns,
   catalogVisibilityContains,
   catalogVisibilityDefault,
@@ -33,4 +35,24 @@ test("clearing_select_all_preserves_columns_outside_the_layout：取消全选保
   const cleared = catalogVisibilityWithOnlyItem(all, "preview");
   expect(catalogVisibilityContains(cleared, "next_bid")).toBe(true);
   expect(catalogVisibilityVisibleCount(cleared, "preview")).toBe(1);
+});
+
+test("parse_column_bits_accepts_only_strict_decimal_within_the_length：位集只接受长度内的严格十进制", () => {
+  const cases: readonly [string, number, number | null][] = [
+    ["1", 3, 1],
+    ["511", 3, 511],
+    ["5111", 3, null],
+    ["", 3, null],
+    ["0", 3, null],
+    ["01", 3, null],
+    [" 5", 3, null],
+    ["5\n", 3, null],
+    ["+5", 3, null],
+    ["1e2", 3, null],
+    ["５", 3, null],
+  ];
+  for (const [value, maxLength, expected] of cases) {
+    expect(parseColumnBits(value, maxLength), JSON.stringify(value)).toBe(expected);
+  }
+  expect(countBits(0b1010_0110)).toBe(4);
 });

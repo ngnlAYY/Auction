@@ -1,6 +1,7 @@
 // 真实目录行在场次读取失败、路由切换与账号更换后的代理快照生命周期。
 
 import { expect, test } from "bun:test";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import { requestPublicSessionCheck } from "../../api/session";
 import { invalidateAll } from "../../api/swr-cache";
@@ -117,54 +118,51 @@ test("同一拍品授权重读两次失败仍限制普通出价，确认无授�
       "Click",
     );
   const blocked = () => page.find(bid)?.attributes.disabled === true;
-  try {
-    page.server.activeProxy = true;
-    page.server.waitingProxy = true;
-    await waitFor(() => page.find(bid)?.attributes.disabled === false);
-    open();
-    await waitFor(blocked);
-    close();
+  cleanupAfterTest(page.dispose);
+  page.server.activeProxy = true;
+  page.server.waitingProxy = true;
+  await waitFor(() => page.find(bid)?.attributes.disabled === false);
+  open();
+  await waitFor(blocked);
+  close();
 
-    page.server.readProxy = () => reject("internal_error", 500);
-    open();
-    await waitFor(() => countProxy() === 3);
-    await settle();
-    expect(blocked()).toBe(true);
-    dispatch(
-      page.need((element) => hasClass(element, "public-catalog-detail__bid")),
-      "Click",
-    );
-    expect(
-      page.find(
-        (element) =>
-          element.getAttribute("role") === "alert" &&
-          renderedText(element).includes(t("proxy-load-error")),
-      ),
-    ).not.toBeNull();
-    expect(
-      page.need(
-        (element) => element.tag === "button" && renderedText(element) === t("proxy-lower-submit"),
-      ).attributes.disabled,
-    ).toBe(true);
-    dispatch(
-      page.need((element) => hasClass(element, "ui-dialog__close")),
-      "Click",
-    );
-    close();
-    await settle();
-    expect(blocked()).toBe(true);
-    // 已有生效代理时行内不渲染说明节点。
-    expect(page.find((element) => element.attributes.id === reasonId)).toBeNull();
+  page.server.readProxy = () => reject("internal_error", 500);
+  open();
+  await waitFor(() => countProxy() === 3);
+  await settle();
+  expect(blocked()).toBe(true);
+  dispatch(
+    page.need((element) => hasClass(element, "public-catalog-detail__bid")),
+    "Click",
+  );
+  expect(
+    page.find(
+      (element) =>
+        element.getAttribute("role") === "alert" &&
+        renderedText(element).includes(t("proxy-load-error")),
+    ),
+  ).not.toBeNull();
+  expect(
+    page.need(
+      (element) => element.tag === "button" && renderedText(element) === t("proxy-lower-submit"),
+    ).attributes.disabled,
+  ).toBe(true);
+  dispatch(
+    page.need((element) => hasClass(element, "ui-dialog__close")),
+    "Click",
+  );
+  close();
+  await settle();
+  expect(blocked()).toBe(true);
+  // 已有生效代理时行内不渲染说明节点。
+  expect(page.find((element) => element.attributes.id === reasonId)).toBeNull();
 
-    page.server.readProxy = () => null;
-    page.server.activeProxy = false;
-    open();
-    await waitFor(() => page.find(bid)?.attributes.disabled === false);
-    expect(countProxy()).toBe(4);
-    expect(blocked()).toBe(false);
-  } finally {
-    page.dispose();
-  }
+  page.server.readProxy = () => null;
+  page.server.activeProxy = false;
+  open();
+  await waitFor(() => page.find(bid)?.attributes.disabled === false);
+  expect(countProxy()).toBe(4);
+  expect(blocked()).toBe(false);
 });
 
 test("等待反击的代理在同场恢复后仍拦普通出价，换号后销毁原快照", async () => {
@@ -172,55 +170,51 @@ test("等待反击的代理在同场恢复后仍拦普通出价，换号后销�
   const countProxy = () =>
     page.reads.filter((read) => read.endsWith("/proxy-authorizations/mine")).length;
   const blocked = () => page.find(bid)?.attributes.disabled === true;
-  try {
-    page.server.activeProxy = true;
-    page.server.waitingProxy = true;
-    await waitFor(() => page.find(bid)?.attributes.disabled === false);
-    dispatch(
-      page.need(
-        (element) =>
-          element.getAttribute("aria-label") === t("catalog-view-lot", { code: "Clo01" }),
-      ),
-      "Click",
-    );
-    await waitFor(blocked);
-    dispatch(
-      page.need((element) => hasClass(element, "public-catalog-detail__close")),
-      "Click",
-    );
-    expect(blocked()).toBe(true);
-    expect(countProxy()).toBe(1);
+  cleanupAfterTest(page.dispose);
+  page.server.activeProxy = true;
+  page.server.waitingProxy = true;
+  await waitFor(() => page.find(bid)?.attributes.disabled === false);
+  dispatch(
+    page.need(
+      (element) => element.getAttribute("aria-label") === t("catalog-view-lot", { code: "Clo01" }),
+    ),
+    "Click",
+  );
+  await waitFor(blocked);
+  dispatch(
+    page.need((element) => hasClass(element, "public-catalog-detail__close")),
+    "Click",
+  );
+  expect(blocked()).toBe(true);
+  expect(countProxy()).toBe(1);
 
-    page.server.readCurrent = () => reject("internal_error", 500);
-    // 生产外壳复查会话后刷新公开读缓存，使当前场次真的走到 500 分支。
-    invalidateAll();
-    requestPublicSessionCheck("cookie_changed");
-    const retry = (element: DomElement) => hasClass(element, "ui-async-state__retry");
-    await waitFor(() => page.find(retry) !== null && page.find(bid) === null);
-    page.server.readCurrent = () => null;
-    dispatch(page.need(retry), "Click");
-    await waitFor(() => page.find(bid) !== null);
-    expect(blocked()).toBe(true);
-    // 按钮不引用不存在的说明，页面上也没有这句话。
-    expect(page.need(bid).getAttribute("aria-describedby") ?? "").not.toContain(reasonId);
+  page.server.readCurrent = () => reject("internal_error", 500);
+  // 生产外壳复查会话后刷新公开读缓存，使当前场次真的走到 500 分支。
+  invalidateAll();
+  requestPublicSessionCheck("cookie_changed");
+  const retry = (element: DomElement) => hasClass(element, "ui-async-state__retry");
+  await waitFor(() => page.find(retry) !== null && page.find(bid) === null);
+  page.server.readCurrent = () => null;
+  dispatch(page.need(retry), "Click");
+  await waitFor(() => page.find(bid) !== null);
+  expect(blocked()).toBe(true);
+  // 按钮不引用不存在的说明，页面上也没有这句话。
+  expect(page.need(bid).getAttribute("aria-describedby") ?? "").not.toContain(reasonId);
+  expect(page.find((element) => element.attributes.id === reasonId)).toBeNull();
+  expect(page.find((element) => renderedText(element) === t("proxy-active-exists"))).toBeNull();
+  expect(countProxy()).toBe(1);
+
+  page.go("/rules");
+  await settle();
+  page.go("/");
+  await waitFor(blocked);
+  expect(countProxy()).toBe(1);
+  for (const user of [BOB, ALICE]) {
+    page.server.identity = user;
+    requestPublicSessionCheck("refresh");
+    await waitFor(() => page.find((element) => renderedText(element) === user.username) !== null);
+    expect(blocked()).toBe(false);
     expect(page.find((element) => element.attributes.id === reasonId)).toBeNull();
-    expect(page.find((element) => renderedText(element) === t("proxy-active-exists"))).toBeNull();
-    expect(countProxy()).toBe(1);
-
-    page.go("/rules");
-    await settle();
-    page.go("/");
-    await waitFor(blocked);
-    expect(countProxy()).toBe(1);
-    for (const user of [BOB, ALICE]) {
-      page.server.identity = user;
-      requestPublicSessionCheck("refresh");
-      await waitFor(() => page.find((element) => renderedText(element) === user.username) !== null);
-      expect(blocked()).toBe(false);
-      expect(page.find((element) => element.attributes.id === reasonId)).toBeNull();
-    }
-    expect(countProxy()).toBe(1);
-  } finally {
-    page.dispose();
   }
+  expect(countProxy()).toBe(1);
 });
