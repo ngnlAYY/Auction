@@ -137,7 +137,7 @@ pub(crate) async fn detail_intake(
 }
 
 fn parse_time(value: Option<&String>) -> Result<Option<Timestamp>, ()> {
-    value.map(|value| Timestamp::parse_from_rfc3339(value).map_err(drop)).transpose()
+    value.map(|value| Timestamp::parse_from_rfc3339(value).map_err(|_| ())).transpose()
 }
 
 fn map_summary(summary: AdminMailIntakeSummary) -> AdminMailIntakeSummaryResponse {

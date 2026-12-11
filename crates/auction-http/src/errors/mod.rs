@@ -75,7 +75,10 @@ pub(crate) fn require_empty_query(uri: &Uri, message: &'static str) -> Result<()
 
 /// 把请求正文解码为命令 DTO；任何解码失败都按稳定 400 `invalid_json` 拒绝，不回显原因。
 pub(crate) fn decode_json<T: DeserializeOwned>(body: &[u8]) -> Result<T, Reject> {
-    serde_json::from_slice(body).map_err(|_| invalid_json().into())
+    match serde_json::from_slice(body) {
+        Ok(value) => Ok(value),
+        Err(_) => Err(invalid_json().into()),
+    }
 }
 
 /// 稳定 400：查询参数或筛选值不合法，使用通用提示。需要更具体的提示时改用 [`invalid_query`]。

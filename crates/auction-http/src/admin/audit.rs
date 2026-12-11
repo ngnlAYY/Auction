@@ -181,7 +181,7 @@ fn parse_optional_time(
 
 fn parse_time(value: Option<&String>) -> Result<Timestamp, ()> {
     let value = value.ok_or(())?;
-    Timestamp::parse_from_rfc3339(value).map_err(drop)
+    Timestamp::parse_from_rfc3339(value).map_err(|_| ())
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -204,8 +204,8 @@ fn decode_cursor(value: &str) -> Result<AdminAuditCursor, ()> {
     if value.is_empty() || value.len() > 512 {
         return Err(());
     }
-    let payload = URL_SAFE_NO_PAD.decode(value).map_err(drop)?;
-    let token: CursorToken = serde_json::from_slice(&payload).map_err(drop)?;
+    let payload = URL_SAFE_NO_PAD.decode(value).map_err(|_| ())?;
+    let token: CursorToken = serde_json::from_slice(&payload).map_err(|_| ())?;
     if token.v != CURSOR_VERSION || token.id.is_nil() {
         return Err(());
     }

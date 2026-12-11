@@ -5,8 +5,8 @@ jobs:Err(_) 1
 jobs:map_err(|_|) 9
 application:Err(_) 6
 application:map_err(|_|) 11
-http:Err(_) 15
-http:map_err(|_|) 27
+http:Err(_) 16
+http:map_err(|_|) 31
 storage:Err(_) 3
 storage:map_err(|_|) 267
 integrations:Err(_) 1

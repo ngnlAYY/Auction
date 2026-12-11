@@ -123,7 +123,7 @@ pub(crate) async fn replay(
 }
 
 fn decode_json<T: DeserializeOwned>(body: &[u8]) -> Result<T, ()> {
-    serde_json::from_slice(body).map_err(drop)
+    serde_json::from_slice(body).map_err(|_| ())
 }
 
 #[derive(Debug, Serialize)]
