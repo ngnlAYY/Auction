@@ -33,6 +33,8 @@ bash ci/checks/check.sh <检查项>...
 | `ratchet-counts` | 仅输出全部计数项的当前值，不修改基线；供人工审阅下调 |
 | `audit-writes` | `crates/auction-storage/src` 生产源码中每条写入 `audit_records` 的 SQL 字面量，须在同一执行语句内以 `.await.record_audit_failure()` 接入审计失败分类，口径见[ci/checks/README.md#审计写入失败分类](checks/README.md#审计写入失败分类) |
 | `sql-clock` | [ci/checks/sql-clock.pl](checks/sql-clock.pl)扫描 `crates/auction-storage/src` 的字符串字面量，每个字面量最多调用一次 `clock_timestamp()`，口径见[ci/checks/README.md#sql-时钟](checks/README.md#sql-时钟) |
+| `runtime-grants` | [ci/checks/runtime-grants.pl](checks/runtime-grants.pl)扫描 `crates/auction-storage/src` 的 SQL 字面量，对照[ci/checks/runtime-privileges.manifest](checks/runtime-privileges.manifest)核对行锁与写语句所需的运行账号权限，口径见[ci/checks/README.md#运行账号权限](checks/README.md#运行账号权限) |
+| `db-test-selection` | [ci/checks/db-test-selection.pl](checks/db-test-selection.pl)核对每个数据库用例都会被 `mise run test-db` 选中（完整路径含 `postgres_`，`#[ignore]` 除外），并核对 `mise.toml` 的过滤字面量未变，口径见[ci/checks/README.md#数据库用例选择](checks/README.md#数据库用例选择) |
 | `work-item-ids` | 仓库内未被 `.gitignore` 忽略的文本文件（含 `.github/`、`docs/`、`migrations/` 的文档）不得引用已删除计划台账的工作项编号（`W<数字>.<数字>`）或决策编号（`决策 <数字>`、`D-W<数字>…`）；不扫描已发布迁移 SQL（`migrations/postgres/*.sql`）、`Cargo.lock`、`mise.lock` 与测试夹具（`tests/fixtures/`、`tests/assets-fixture/`）。只豁免迁移演练回执的协议固定值 `W11.4`。Rust 源码与 Markdown 文档（测试夹具与列出词表的本文件除外）另不得出现台账措辞“本切片”“按决策”；“本批”在源码中另有运行期批次含义，不列入 |
 | `test-module-paths` | `apps/*/tests` 与 `crates/*/tests` 不得出现 `#[path]`：`src` 部分已由计数棘轮 `all:#[path]`（基线 0）覆盖，本项只兜底测试树；规则见[ci/checks/README.md#模块层级门禁](checks/README.md#模块层级门禁) |
 | `port-coverage` | 只读报告 `crates/auction-storage` 中存储端口方法的测试调用覆盖与未覆盖清单；不并入 `all`/`mise run verify`，不使命令失败，见[ci/checks/README.md#存储端口覆盖率报告不并入-mise-run-verify](checks/README.md#存储端口覆盖率报告不并入-mise-run-verify) |
@@ -40,7 +42,7 @@ bash ci/checks/check.sh <检查项>...
 | `migration-compatibility` | 075 起每个迁移末尾恰好登记自身一次，闭集等级、版本及事务规范见[ci/checks/README.md#迁移兼容登记](checks/README.md#迁移兼容登记) |
 | `published-migrations` | 每个发布 tag（`v<版本>`）中存在的 `migrations/postgres/*.up.sql` 必须在当前工作树逐字节不变；禁止修改、重命名或删除已发布文件，只允许追加新编号 |
 | `web` | 在 `web/` 下运行 `bun run typecheck`、`bun run lint` 与包边界检查（`web/tooling/check-boundaries.ts`，用 TypeScript 编译器解析语法树；说明符按闭集分类，退出码 1 为越界、2 为工具/配置/依赖/解析失败；别名只能在 `web/tsconfig.base.json` 登记，源码与目标符号链接失败关闭）；调用 Bun 前确认本地 `tsc` 与 `biome` 是普通可执行文件，`web/node_modules` 缺失或不完整时立即失败并提示 `mise run web-prepare`，门禁自己不安装依赖、不联网。不在 `all` 组内，由 `mise run verify` 末尾显式运行，见[ci/checks/README.md#web-包边界](checks/README.md#web-包边界) |
-| `all` | `repository rust-version public-redaction layout import-groups module-docs hot-fields config systemd-templates i18n equipment-contract ratchet audit-writes sql-clock test-module-paths work-item-ids markdown-links migration-compatibility published-migrations`；各项互不依赖，并发执行后按此顺序输出，失败项不中止其余各项。重复墙钟调用检查见[ci/checks/README.md#sql-时钟](checks/README.md#sql-时钟) |
+| `all` | `repository rust-version public-redaction layout import-groups module-docs hot-fields config systemd-templates i18n equipment-contract ratchet audit-writes sql-clock runtime-grants db-test-selection test-module-paths work-item-ids markdown-links migration-compatibility published-migrations`；各项互不依赖，并发执行后按此顺序输出，失败项不中止其余各项。重复墙钟调用检查见[ci/checks/README.md#sql-时钟](checks/README.md#sql-时钟) |
 | `fmt` | `cargo fmt --all -- --check` |
 | `check` | `cargo check --locked --workspace --all-targets` |
 | `lint` | `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` |

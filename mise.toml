@@ -108,7 +108,7 @@ set -euo pipefail
 require=(bash ci/checks/require-tests.sh --)
 suite=("${require[@]}" cargo test --locked -p auction-storage --features test-db --test postgres --)
 # 主套件按模块前缀分成两片：consignment 片只运行该前缀下的用例，rest 片跳过同一前缀并承担其余目标。
-# 两片用同一个前缀，合起来恒等于全量；新模块自动落入 rest。
+# 两片用同一个前缀，合起来恒等于全量（用例路径都含 postgres_，由 db-test-selection 门禁保证）；新模块自动落入 rest。
 case "${usage_part?}" in
 all) "${suite[@]}" postgres_ ;;
 consignment)

@@ -33,7 +33,7 @@ fn version(value: u64) -> ListingVersion {
 /// 不变量 1、3、8：回执外键无法引用不存在的挂单，确定拒绝不入账；
 /// 重放重新求值仍得同一拒绝，任意 UUID 不向只追加账本灌行。
 #[tokio::test]
-async fn missing_listing_controls_reject_without_ledger_row() {
+async fn postgres_missing_listing_controls_reject_without_ledger_row() {
     let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let repository = repository(&database).await;
@@ -87,7 +87,7 @@ async fn missing_listing_controls_reject_without_ledger_row() {
 
 /// 对照：挂单存在时的确定拒绝（过期版本）仍照常留回执与审计各一行。
 #[tokio::test]
-async fn existing_listing_rejection_still_records_ledger_row() {
+async fn postgres_existing_listing_rejection_still_records_ledger_row() {
     let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     support::seed_accepted(pool).await;
