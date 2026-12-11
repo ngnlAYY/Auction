@@ -206,6 +206,4 @@ async fn postgres_mail_template_events_reject_rewrites_at_the_trigger_level() {
             "{sql}"
         );
     }
-
-    store.postgres_pool().close().await;
 }

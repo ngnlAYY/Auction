@@ -34,6 +34,7 @@ use sqlx::{AssertSqlSafe, PgPool, Row};
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 合成历史的场次数量；每个场次固定 20 件成交装备（全部 Cloth，复用既有分类编号约束）。
 const SEED_AUCTIONS: i64 = 500;
@@ -557,10 +558,8 @@ async fn perf_price_history_index_and_plans() {
     seed(&pool, &owner_pool).await.expect("写入合成历史");
 
     let tail = first_page_tail(&store).await.expect("取 boundary 行");
-    let lots: i64 = sqlx::query_scalar("SELECT count(*) FROM public.lots")
-        .fetch_one(&pool)
-        .await
-        .expect("统计合成 lot");
+    let lots: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM public.lots").one(&pool, "统计合成 lot").await;
     assert_eq!(lots, SEED_AUCTIONS * SEED_LOTS_PER_AUCTION, "合成历史规模应与配置一致");
 
     let mut scenarios = BTreeMap::new();
@@ -586,9 +585,8 @@ async fn perf_price_history_index_and_plans() {
 
     // 去掉索引再测同一批查询，得到可控的前后对比（只在这份一次性克隆库里执行）。
     sqlx::query(AssertSqlSafe(format!("DROP INDEX {PRICE_HISTORY_INDEX}")))
-        .execute(&owner_pool)
-        .await
-        .expect("删除价格历史索引以取基线");
+        .run(&owner_pool, "删除价格历史索引以取基线")
+        .await;
     sqlx::query("ANALYZE public.lots").execute(&owner_pool).await.expect("重新统计 lot");
     for scenario in CursorScenario::ALL {
         let summary = explain(&pool, cursor_sql, &cursor_arguments(scenario, Some(&tail)))
@@ -620,9 +618,8 @@ async fn perf_price_history_index_and_plans() {
              INCLUDE (auction_id, current_price, lot_number)
              WHERE status = 'sold' AND leader_user_id IS NOT NULL"
     )))
-    .execute(&owner_pool)
-    .await
-    .expect("恢复价格历史索引");
+    .run(&owner_pool, "恢复价格历史索引")
+    .await;
     sqlx::query("ANALYZE public.lots").execute(&owner_pool).await.expect("恢复后统计 lot");
 
     println!(
@@ -954,17 +951,15 @@ async fn perf_bid_hotspot_and_notify_commit() {
     // 一个场次的全部 lot 作为热点集合；并发的每个事务都写同一个 auction 流序号。
     let auction_id: String =
         sqlx::query_scalar("SELECT id::text FROM public.auctions WHERE title = 'Perf auction 1'")
-            .fetch_one(&pool)
-            .await
-            .expect("读取热点场次");
+            .one(&pool, "读取热点场次")
+            .await;
     let lot_ids: Vec<String> = sqlx::query_scalar(
         "SELECT l.id::text FROM public.lots l JOIN public.auctions a ON a.id = l.auction_id
          WHERE a.id = $1::uuid ORDER BY l.lot_number",
     )
     .bind(&auction_id)
-    .fetch_all(&pool)
-    .await
-    .expect("读取热点 lot");
+    .all(&pool, "读取热点 lot")
+    .await;
     assert_eq!(lot_ids.len(), usize::try_from(SEED_LOTS_PER_AUCTION).unwrap_or(20));
     let lot_ids = Arc::new(lot_ids);
 
@@ -976,9 +971,8 @@ async fn perf_bid_hotspot_and_notify_commit() {
         "SELECT state_version FROM public.lots WHERE auction_id = $1::uuid ORDER BY lot_number",
     )
     .bind(&auction_id)
-    .fetch_all(&pool)
-    .await
-    .expect("读取 lot 版本基线");
+    .all(&pool, "读取 lot 版本基线")
+    .await;
 
     let fixed = run_contention(
         &pool,
@@ -1054,9 +1048,8 @@ async fn perf_bid_hotspot_and_notify_commit() {
         "SELECT state_version FROM public.lots WHERE auction_id = $1::uuid ORDER BY lot_number",
     )
     .bind(&auction_id)
-    .fetch_all(&pool)
-    .await
-    .expect("读取 lot 版本终点");
+    .all(&pool, "读取 lot 版本终点")
+    .await;
 
     // `attempts` 只记录成功提交所耗尝试次数，因此求和即成功事务数。
     let committed = |stats: &LoadStats| -> usize { stats.attempts.values().copied().sum() };
@@ -1161,17 +1154,15 @@ async fn perf_anonymous_read_burst_does_not_starve_bids() {
 
     let auction_id: String =
         sqlx::query_scalar("SELECT id::text FROM public.auctions WHERE title = 'Perf auction 2'")
-            .fetch_one(&pool)
-            .await
-            .expect("读取热点场次");
+            .one(&pool, "读取热点场次")
+            .await;
     let lot_ids: Vec<String> = sqlx::query_scalar(
         "SELECT l.id::text FROM public.lots l JOIN public.auctions a ON a.id = l.auction_id
          WHERE a.id = $1::uuid ORDER BY l.lot_number",
     )
     .bind(&auction_id)
-    .fetch_all(&pool)
-    .await
-    .expect("读取热点 lot");
+    .all(&pool, "读取热点 lot")
+    .await;
     let lot_ids = Arc::new(lot_ids);
 
     // 两档匿名读突发共用同一物理池（`DatabaseStore` 的旧式语义），因此这组测量回答的是

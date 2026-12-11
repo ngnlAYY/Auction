@@ -40,6 +40,7 @@ use crate::support::doubles::SystemClock;
 use crate::support::fixtures::{
     advisory_lock_count, policy_snapshot, seed_user, stable_id, wait_for_condition,
 };
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 const START_PRICE: i64 = 50_000;
 const BID_STEP: i64 = 1_000;
@@ -86,9 +87,8 @@ async fn seed_auction(
     .bind(deadline)
     .bind(opened_live)
     .bind(policy_snapshot(deadline, START_PRICE, BID_STEP))
-    .execute(&mut *transaction)
-    .await
-    .expect("写入测试场次");
+    .run(&mut *transaction, "写入测试场次")
+    .await;
 
     if status == "draft" {
         sqlx::query(
@@ -97,17 +97,15 @@ async fn seed_auction(
         )
         .bind(world_id)
         .bind(auction_id)
-        .execute(&mut *transaction)
-        .await
-        .expect("写入 draft 场次的 intake target");
+        .run(&mut *transaction, "写入 draft 场次的 intake target")
+        .await;
     }
     transaction.commit().await.expect("提交场次写入事务");
 
     sqlx::query("INSERT INTO public.realtime_streams (stream_key, next_sequence) VALUES ($1, 1)")
         .bind(format!("auction:{auction_id}"))
-        .execute(pool)
-        .await
-        .expect("写入测试 stream");
+        .run(pool, "写入测试 stream")
+        .await;
 
     let mut seeded_lots = Vec::with_capacity(lots);
     let mut bidders = Vec::with_capacity(lots);
@@ -127,9 +125,8 @@ async fn seed_auction(
         .bind(format!("{seed}-eid-{index}"))
         .bind(format!("{seed} equipment {index}"))
         .bind(opened)
-        .execute(pool)
-        .await
-        .expect("写入测试装备");
+        .run(pool, "写入测试装备")
+        .await;
 
         // `pending` lot 必须挂在一条 submission 上；Admin 来源需要命令、来源引用与指纹。
         let submission_id = if lot_status == "pending" {
@@ -146,9 +143,8 @@ async fn seed_auction(
             .bind(command_id)
             .bind(auction_id)
             .bind(fingerprint.as_slice())
-            .execute(pool)
-            .await
-            .expect("写入 submission 来源命令");
+            .run(pool, "写入 submission 来源命令")
+            .await;
             sqlx::query(
                 "INSERT INTO public.auction_submissions
                     (id, source_command_id, auction_id, seller, received_at,
@@ -161,9 +157,8 @@ async fn seed_auction(
             .bind(opened)
             .bind(format!("{seed}-submission-{index}"))
             .bind(fingerprint.as_slice())
-            .execute(pool)
-            .await
-            .expect("写入测试 submission");
+            .run(pool, "写入测试 submission")
+            .await;
             Some(submission_id)
         } else {
             None
@@ -183,9 +178,8 @@ async fn seed_auction(
         .bind(START_PRICE)
         .bind(deadline)
         .bind(submission_id)
-        .execute(pool)
-        .await
-        .expect("写入测试 lot");
+        .run(pool, "写入测试 lot")
+        .await;
 
         seeded_lots.push(lot_id);
         bidders.push(bidder);
@@ -263,9 +257,8 @@ async fn admin_lot_commands(store: &DatabaseStore) -> Arc<dyn AdminLotUpdatePort
 /// 本库累计死锁检测次数；用于区分 `40P01` 与普通 40001。
 async fn deadlock_count(pool: &sqlx::PgPool) -> i64 {
     sqlx::query_scalar("SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()")
-        .fetch_one(pool)
+        .one(pool, "读取死锁计数")
         .await
-        .expect("读取死锁计数")
 }
 
 /// 同一场次的 Admin 最终阶段迁移与 Final 并发出价必须由同一把场次门串行化。
@@ -317,18 +310,21 @@ async fn postgres_auction_queue_serializes_lifecycle_against_final_bids() {
         }
     }
 
-    let status: String = sqlx::query_scalar("SELECT status FROM public.auctions WHERE id = $1")
-        .bind(seeded.auction_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取场次状态");
+    let status: String = scalar(
+        pool,
+        "SELECT status FROM public.auctions WHERE id = $1",
+        seeded.auction_id,
+        "读取场次状态",
+    )
+    .await;
     assert_eq!(status, "final", "最终阶段迁移必须提交");
-    let bids_written: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM public.bids WHERE lot_id = ANY($1)")
-            .bind(&seeded.lots[..])
-            .fetch_one(pool)
-            .await
-            .expect("读取竞价事实");
+    let bids_written: i64 = scalar(
+        pool,
+        "SELECT count(*) FROM public.bids WHERE lot_id = ANY($1)",
+        &seeded.lots[..],
+        "读取竞价事实",
+    )
+    .await;
     assert_eq!(
         bids_written,
         i64::try_from(seeded.lots.len()).expect("lot 数"),
@@ -342,8 +338,6 @@ async fn postgres_auction_queue_serializes_lifecycle_against_final_bids() {
         .await,
         "队列凭证必须在全部命令结束后释放"
     );
-
-    store.postgres_pool().close().await;
 }
 
 /// Admin draft lot 修改按**场次**排队：同场次不同 lot 串行，另一世界不受影响。
@@ -364,9 +358,8 @@ async fn postgres_admin_lot_queue_serializes_same_auction_and_leaves_others_free
     sqlx::query("BEGIN").execute(&mut *blocker).await.expect("开启阻塞事务");
     sqlx::query("SELECT id FROM public.lots WHERE id = $1 FOR UPDATE")
         .bind(busy.lots[0])
-        .execute(&mut *blocker)
-        .await
-        .expect("锁定 lot0");
+        .run(&mut *blocker, "锁定 lot0")
+        .await;
 
     let first = {
         let admin = Arc::clone(&admin);
@@ -413,15 +406,16 @@ async fn postgres_admin_lot_queue_serializes_same_auction_and_leaves_others_free
         "SELECT start_price FROM public.lots WHERE id = ANY($1) ORDER BY lot_number",
     )
     .bind(&busy.lots[..])
-    .fetch_all(pool)
-    .await
-    .expect("读取同场次 lot 起拍价");
+    .all(pool, "读取同场次 lot 起拍价")
+    .await;
     assert_eq!(busy_prices, vec![55_000, 56_000], "同场次两个 lot 都按顺序写入");
-    let other_price: i64 = sqlx::query_scalar("SELECT start_price FROM public.lots WHERE id = $1")
-        .bind(other.lots[0])
-        .fetch_one(pool)
-        .await
-        .expect("读取无关场次 lot 起拍价");
+    let other_price: i64 = scalar(
+        pool,
+        "SELECT start_price FROM public.lots WHERE id = $1",
+        other.lots[0],
+        "读取无关场次 lot 起拍价",
+    )
+    .await;
     assert_eq!(other_price, 57_000, "无关场次的修改必须独立生效");
     assert!(
         wait_for_condition(StdDuration::from_secs(5), || async {
@@ -430,8 +424,6 @@ async fn postgres_admin_lot_queue_serializes_same_auction_and_leaves_others_free
         .await,
         "全部修改结束后会话锁必须归零"
     );
-
-    store.postgres_pool().close().await;
 }
 
 /// 生命周期命令被取消（客户端断连 / Worker 任务被丢弃）后必须归还场次门。
@@ -446,9 +438,8 @@ async fn postgres_auction_queue_releases_lifecycle_when_canceled() {
     sqlx::query("BEGIN").execute(&mut *blocker).await.expect("开启阻塞事务");
     sqlx::query("SELECT id FROM public.auctions WHERE id = $1 FOR UPDATE")
         .bind(seeded.auction_id)
-        .execute(&mut *blocker)
-        .await
-        .expect("锁定场次行");
+        .run(&mut *blocker, "锁定场次行")
+        .await;
 
     let task = {
         let lifecycle = Arc::clone(&lifecycle);
@@ -479,14 +470,14 @@ async fn postgres_auction_queue_releases_lifecycle_when_canceled() {
         .execute(final_phase_command("queue-lifecycle-cancel-retry", seeded.auction_id))
         .await
         .expect("取消后同场次必须仍能完成迁移");
-    let status: String = sqlx::query_scalar("SELECT status FROM public.auctions WHERE id = $1")
-        .bind(seeded.auction_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取场次状态");
+    let status: String = scalar(
+        pool,
+        "SELECT status FROM public.auctions WHERE id = $1",
+        seeded.auction_id,
+        "读取场次状态",
+    )
+    .await;
     assert_eq!(status, "final", "取消后的重试必须真实提交");
-
-    store.postgres_pool().close().await;
 }
 
 /// 历史发现流计数行的头部；迁移 000011 建立该行后不再推进。
@@ -494,9 +485,8 @@ async fn discovery_head(pool: &sqlx::PgPool) -> i64 {
     sqlx::query_scalar(
         "SELECT next_sequence FROM public.realtime_streams WHERE stream_key = 'auction:discovery'",
     )
-    .fetch_one(pool)
+    .one(pool, "读取历史发现流计数行")
     .await
-    .expect("读取历史发现流计数行")
 }
 
 /// 不变量 3：预览事件与生命周期事实同事务写入本拍卖流；公开实时没有跨拍卖的派生流，
@@ -509,9 +499,8 @@ async fn postgres_preview_realtime_event_stays_on_the_auction_stream() {
     // 录入路径会推进预览修订号；夹具直接写入 lot，补上首个修订号，物化条目才有合法来源修订。
     sqlx::query("UPDATE public.auctions SET preview_revision = 1 WHERE id = $1")
         .bind(seeded.auction_id)
-        .execute(pool)
-        .await
-        .expect("设置测试场次的预览修订号");
+        .run(pool, "设置测试场次的预览修订号")
+        .await;
     let head_before = discovery_head(pool).await;
 
     let command = AuctionLifecycleCommand {
@@ -534,20 +523,16 @@ async fn postgres_preview_realtime_event_stays_on_the_auction_stream() {
          WHERE stream_key = $1 ORDER BY stream_sequence",
     )
     .bind(format!("auction:{}", seeded.auction_id))
-    .fetch_all(pool)
-    .await
-    .expect("读取场次实时事件");
+    .all(pool, "读取场次实时事件")
+    .await;
     assert_eq!(events, [(1, "auction.preview_updated".to_owned())]);
     let discovery_events: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.realtime_events WHERE stream_key = 'auction:discovery'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("统计历史发现流事件");
+    .one(pool, "统计历史发现流事件")
+    .await;
     assert_eq!(discovery_events, 0, "进入预览不得写入历史发现流");
     assert_eq!(discovery_head(pool).await, head_before, "历史发现流计数行不得推进");
-
-    store.postgres_pool().close().await;
 }
 
 /// 夹具自检：`Draft` 场次的 Admin 修改确实推进 `auctions.state_version`，且与出价共用同一
@@ -564,9 +549,8 @@ async fn postgres_admin_lot_queue_shares_auction_key_with_bids() {
     sqlx::query("BEGIN").execute(&mut *blocker).await.expect("开启阻塞事务");
     sqlx::query("SELECT id FROM public.lots WHERE id = $1 FOR UPDATE")
         .bind(seeded.lots[0])
-        .execute(&mut *blocker)
-        .await
-        .expect("锁定 lot");
+        .run(&mut *blocker, "锁定 lot")
+        .await;
 
     let bid = {
         let bids = Arc::new(bids);
@@ -610,8 +594,6 @@ async fn postgres_admin_lot_queue_shares_auction_key_with_bids() {
         ),
         "同场次 Admin 修改必须按状态/版本门禁失败：{error:?}"
     );
-
-    store.postgres_pool().close().await;
 }
 
 /// 慢速代理耗尽场景：`leader` 以 50000 领先，慢用户持有同额、已到期的慢速代理并以 MM 关注该
@@ -626,12 +608,13 @@ async fn seed_slow_proxy_contest(
     let recipient = format!("{seed}-slow-user");
     seed_user(pool, slow_user, &recipient).await;
 
-    let deadline: Timestamp =
-        sqlx::query_scalar("SELECT effective_end_at FROM public.lots WHERE id = $1")
-            .bind(lot_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取 lot 截止时间");
+    let deadline: Timestamp = scalar(
+        pool,
+        "SELECT effective_end_at FROM public.lots WHERE id = $1",
+        lot_id,
+        "读取 lot 截止时间",
+    )
+    .await;
     let bid_command = Uuid::new_v4();
     let proxy_command = Uuid::new_v4();
     for command in [bid_command, proxy_command] {
@@ -643,9 +626,8 @@ async fn seed_slow_proxy_contest(
         .bind(command)
         .bind(lot_id)
         .bind(vec![0_u8; 32])
-        .execute(pool)
-        .await
-        .expect("写入测试命令");
+        .run(pool, "写入测试命令")
+        .await;
     }
 
     let bid_id = Uuid::new_v4();
@@ -660,9 +642,8 @@ async fn seed_slow_proxy_contest(
     .bind(lot_id)
     .bind(leader)
     .bind(deadline)
-    .execute(pool)
-    .await
-    .expect("写入领先竞价");
+    .run(pool, "写入领先竞价")
+    .await;
 
     let mut proxy_transaction = pool.begin().await.expect("开启代理 fixture 事务");
     let proxy_id = Uuid::new_v4();
@@ -677,9 +658,8 @@ async fn seed_slow_proxy_contest(
     .bind(lot_id)
     .bind(slow_user)
     .bind(proxy_command)
-    .execute(&mut *proxy_transaction)
-    .await
-    .expect("写入慢速代理授权");
+    .run(&mut *proxy_transaction, "写入慢速代理授权")
+    .await;
 
     sqlx::query(
         "INSERT INTO public.bid_proxy_authorization_transitions
@@ -690,9 +670,8 @@ async fn seed_slow_proxy_contest(
     )
     .bind(proxy_id)
     .bind(proxy_command)
-    .execute(&mut *proxy_transaction)
-    .await
-    .expect("写入代理创建转换");
+    .run(&mut *proxy_transaction, "写入代理创建转换")
+    .await;
     proxy_transaction.commit().await.expect("提交代理及创建转换");
 
     sqlx::query(
@@ -705,9 +684,8 @@ async fn seed_slow_proxy_contest(
     .bind(leader)
     .bind(proxy_id)
     .bind(lot_id)
-    .execute(pool)
-    .await
-    .expect("更新慢速代理 lot");
+    .run(pool, "更新慢速代理 lot")
+    .await;
 
     sqlx::query(
         "INSERT INTO public.lot_watch_leadership (lot_id, leader_user_id, cycle)
@@ -717,9 +695,8 @@ async fn seed_slow_proxy_contest(
     )
     .bind(lot_id)
     .bind(leader)
-    .execute(pool)
-    .await
-    .expect("写入领先周期");
+    .run(pool, "写入领先周期")
+    .await;
 
     sqlx::query(
         "INSERT INTO public.lot_watches (user_id, lot_id, watched, channel, version)
@@ -727,9 +704,8 @@ async fn seed_slow_proxy_contest(
     )
     .bind(slow_user)
     .bind(lot_id)
-    .execute(pool)
-    .await
-    .expect("写入关注");
+    .run(pool, "写入关注")
+    .await;
 
     sqlx::query(
         "INSERT INTO public.lot_watch_pending_notifications
@@ -742,9 +718,8 @@ async fn seed_slow_proxy_contest(
     .bind(lot_id)
     .bind(bid_id)
     .bind(recipient)
-    .execute(pool)
-    .await
-    .expect("写入待定提醒");
+    .run(pool, "写入待定提醒")
+    .await;
 
     (slow_user, proxy_id)
 }
@@ -767,9 +742,8 @@ async fn postgres_final_phase_exhausts_slow_proxy_and_enqueues_pending_reminder(
     sqlx::query("UPDATE public.users SET username = $1 WHERE id = $2")
         .bind("final-exhaustion-renamed")
         .bind(slow_user)
-        .execute(pool)
-        .await
-        .expect("更新测试用户名称");
+        .run(pool, "更新测试用户名称")
+        .await;
 
     lifecycle_commands(&store)
         .execute(final_phase_command("final-exhaustion", seeded.auction_id))
@@ -780,9 +754,8 @@ async fn postgres_final_phase_exhausts_slow_proxy_and_enqueues_pending_reminder(
         "SELECT status FROM public.bid_proxy_authorizations WHERE authorization_id = $1",
     )
     .bind(proxy_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取代理状态");
+    .one(pool, "读取代理状态")
+    .await;
     assert_eq!(proxy_status, "exhausted");
 
     let (pending_status, reason): (String, Option<String>) = sqlx::query_as(
@@ -790,9 +763,8 @@ async fn postgres_final_phase_exhausts_slow_proxy_and_enqueues_pending_reminder(
          FROM public.lot_watch_pending_notifications WHERE lot_id = $1",
     )
     .bind(lot_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取 pending 状态");
+    .one(pool, "读取 pending 状态")
+    .await;
     assert_eq!(pending_status, "enqueued");
     assert_eq!(reason.as_deref(), Some("slow_proxy_exhausted"));
     let resolved_audits: i64 = sqlx::query_scalar(
@@ -800,30 +772,25 @@ async fn postgres_final_phase_exhausts_slow_proxy_and_enqueues_pending_reminder(
          WHERE action = 'lot_watch.pending_resolved' AND entity_id = $1",
     )
     .bind(lot_id.to_string())
-    .fetch_one(pool)
-    .await
-    .expect("读取 pending 解析审计");
+    .one(pool, "读取 pending 解析审计")
+    .await;
     assert_eq!(resolved_audits, 1, "Final 迁移后 pending 解析审计仍恰好 1 条");
 
     let deliveries: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.deliveries WHERE origin_kind = 'lot_watch'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取 lot_watch 投递");
+    .one(pool, "读取 lot_watch 投递")
+    .await;
     assert_eq!(deliveries, 1, "耗尽后必须入队一条提醒");
     let delivery_recipient: String = sqlx::query_scalar(
         "SELECT recipient FROM public.deliveries WHERE origin_kind = 'lot_watch'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取提醒收件人");
+    .one(pool, "读取提醒收件人")
+    .await;
     assert_eq!(
         delivery_recipient, "final-exhaustion-slow-user",
         "待定提醒必须保留入队时冻结的 MM 收件人"
     );
-
-    store.postgres_pool().close().await;
 }
 
 /// 普通出价在本事务内耗尽慢速代理时，必须同步解析 pending，
@@ -860,20 +827,16 @@ async fn postgres_ordinary_bid_exhausts_slow_proxy_and_enqueues_pending_in_trans
          WHERE lot_id = $1",
     )
     .bind(lot_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取 pending 状态");
+    .one(pool, "读取 pending 状态")
+    .await;
     assert_eq!(status, "enqueued");
     assert_eq!(reason.as_deref(), Some("slow_proxy_exhausted"));
     let deliveries: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.deliveries WHERE origin_kind = 'lot_watch'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取提醒投递");
+    .one(pool, "读取提醒投递")
+    .await;
     assert_eq!(deliveries, 1);
-
-    store.postgres_pool().close().await;
 }
 
 /// 汇总一个计数器族中同时带有全部给定标签的样本值；标签顺序由编码器决定，因此按子串匹配。
@@ -910,17 +873,15 @@ async fn postgres_final_bid_metrics_exclude_post_commit_work() {
          FROM public.realtime_events WHERE stream_key = $1",
     )
     .bind(format!("auction:{}", seeded.auction_id))
-    .fetch_one(pool)
-    .await
-    .expect("读取实时事件序号");
+    .one(pool, "读取实时事件序号")
+    .await;
     assert!(sequenced > 0 && pending == 0, "提交后补号必须已执行：{sequenced}/{pending}");
     let processed_events: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.lot_watch_events WHERE lot_id = $1 AND status = 'done'",
     )
     .bind(seeded.lots[0])
-    .fetch_one(pool)
-    .await
-    .expect("读取标记事件");
+    .one(pool, "读取标记事件")
+    .await;
     assert_eq!(processed_events, 1, "提交后标记事件处理必须已执行");
 
     let exposition = String::from_utf8(metrics.encode().expect("编码指标")).expect("指标为 UTF-8");
@@ -940,5 +901,4 @@ async fn postgres_final_bid_metrics_exclude_post_commit_work() {
         1.0,
         "提交后工作不得计入出价尝试：{exposition}"
     );
-    store.postgres_pool().close().await;
 }

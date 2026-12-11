@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, seed_user};
+use crate::support::query_ext::RunExt;
 
 const WINDOW_MINUTES: u32 = 60;
 
@@ -37,9 +38,8 @@ async fn seed_auction(
     .bind(deadline)
     .bind(policy_snapshot(deadline, 50_000, 1_000))
     .bind(world_id)
-    .execute(pool)
-    .await
-    .expect("写入测试场次");
+    .run(pool, "写入测试场次")
+    .await;
     auction_id
 }
 
@@ -62,9 +62,8 @@ async fn seed_lot(
     .bind(format!("shutdown-{auction_id}-{number}"))
     .bind(format!("shutdown equipment {number}"))
     .bind(effective_end_at - Duration::hours(5))
-    .execute(pool)
-    .await
-    .expect("写入测试装备");
+    .run(pool, "写入测试装备")
+    .await;
     sqlx::query(
         "INSERT INTO public.lots
             (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
@@ -79,16 +78,14 @@ async fn seed_lot(
     .bind(leader.map(|_| 120_000_i64))
     .bind(leader)
     .bind(effective_end_at)
-    .execute(pool)
-    .await
-    .expect("写入测试 lot");
+    .run(pool, "写入测试 lot")
+    .await;
     lot_id
 }
 
 #[tokio::test]
 async fn postgres_shutdown_window_protects_final_and_lots_ending_inside_the_window() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("以维护账号写入夹具");
+    let (database, maintenance) = support::TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let now = Timestamp::now();
 
@@ -126,7 +123,4 @@ async fn postgres_shutdown_window_protects_final_and_lots_ending_inside_the_wind
     assert!(!lots.contains(&later), "窗口外截止不阻挡");
     assert!(!lots.contains(&closed), "非 live 的 lot 不阻挡");
     assert!(window.ending_lots.iter().all(|lot| lot.auction_id == live_auction));
-
-    runtime.postgres_pool().close().await;
-    maintenance.postgres_pool().close().await;
 }

@@ -20,6 +20,7 @@ use uuid::Uuid;
 use crate::recovery_confirm::fixture::{SaleSpec, exhausted_sale, insert_reclaiming_sale};
 use crate::support;
 use crate::support::fixtures::{seed_user, stable_id};
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 const SEED: &str = "forum-name-release";
 
@@ -46,11 +47,8 @@ fn rename_command(
 }
 
 async fn version(pool: &PgPool, user_id: Uuid) -> i64 {
-    sqlx::query_scalar("SELECT state_version FROM public.users WHERE id = $1")
-        .bind(user_id)
-        .fetch_one(pool)
+    scalar(pool, "SELECT state_version FROM public.users WHERE id = $1", user_id, "读取用户版本")
         .await
-        .expect("读取用户版本")
 }
 
 /// 用户行状态与改名账本、审计、命令账本的行数。
@@ -63,9 +61,8 @@ async fn footprint(pool: &PgPool, user_id: Uuid) -> (String, Option<String>, i64
          FROM public.users u WHERE u.id = $1",
     )
     .bind(user_id)
-    .fetch_one(pool)
+    .one(pool, "读取改名足迹")
     .await
-    .expect("读取改名足迹")
 }
 
 #[tokio::test]
@@ -78,9 +75,8 @@ async fn postgres_release_name_then_forum_identity_registers() {
     // 占名者已绑定另一个论坛账号，否则同名未绑定用户会被直接复用而不是撞名。
     sqlx::query("UPDATE public.users SET forum_account_id = '111' WHERE id = $1")
         .bind(owner)
-        .execute(pool)
-        .await
-        .expect("绑定论坛账号");
+        .run(pool, "绑定论坛账号")
+        .await;
     let rejected =
         store.resolve_bidder(SettlementWorld::Main, "222".to_owned(), "takenname".to_owned()).await;
     assert!(matches!(rejected, Err(ApplicationError::ForumIdentityRejected(_))), "{rejected:?}");
@@ -94,10 +90,8 @@ async fn postgres_release_name_then_forum_identity_registers() {
     assert_eq!(after_rename.0, "TakenNameOld");
     assert_eq!(after_rename.1.as_deref(), Some("TakenNameOld"), "game_player_id 与 username 同改");
     assert_eq!((after_rename.3, after_rename.4, after_rename.5), (1, 1, 1));
-    let actor: String = sqlx::query_scalar("SELECT actor FROM public.user_renames")
-        .fetch_one(pool)
-        .await
-        .expect("改名 actor");
+    let actor: String =
+        sqlx::query_scalar("SELECT actor FROM public.user_renames").one(pool, "改名 actor").await;
     assert_eq!(actor, "cli:ops");
 
     // 同 command_id 同请求重放原结果，行数不再增加。
@@ -113,25 +107,24 @@ async fn postgres_release_name_then_forum_identity_registers() {
     let (new_name, forum_account_id): (String, Option<String>) =
         sqlx::query_as("SELECT username, forum_account_id FROM public.users WHERE id = $1")
             .bind(registered.user_id.as_uuid())
-            .fetch_one(pool)
-            .await
-            .expect("读取新用户");
+            .one(pool, "读取新用户")
+            .await;
     assert_eq!((new_name.as_str(), forum_account_id.as_deref()), ("takenname", Some("222")));
     // 改名不触碰论坛身份映射与论坛账号绑定。
-    let owner_forum: Option<String> =
-        sqlx::query_scalar("SELECT forum_account_id FROM public.users WHERE id = $1")
-            .bind(owner)
-            .fetch_one(pool)
-            .await
-            .expect("读取原用户论坛账号");
+    let owner_forum: Option<String> = scalar(
+        pool,
+        "SELECT forum_account_id FROM public.users WHERE id = $1",
+        owner,
+        "读取原用户论坛账号",
+    )
+    .await;
     assert_eq!(owner_forum.as_deref(), Some("111"));
     let identities: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.forum_bidder_identities WHERE user_id = $1",
     )
     .bind(owner)
-    .fetch_one(pool)
-    .await
-    .expect("统计原用户论坛身份");
+    .one(pool, "统计原用户论坛身份")
+    .await;
     assert_eq!(identities, 0);
 }
 
@@ -146,9 +139,8 @@ async fn postgres_release_name_to_taken_name_is_rejected_atomically() {
     seed_user(pool, taken, "TakenOne").await;
     sqlx::query("UPDATE public.users SET game_player_id = username WHERE id = $1")
         .bind(taken)
-        .execute(pool)
-        .await
-        .expect("补齐 game_player_id");
+        .run(pool, "补齐 game_player_id")
+        .await;
     let before = footprint(pool, target).await;
 
     for (seed, name) in [(1, "tAKENoNE"), (2, "TAKENONE")] {
@@ -226,11 +218,13 @@ async fn postgres_release_name_with_open_obligation_is_rejected() {
 }
 
 async fn winner_of(pool: &PgPool, refund: Uuid) -> Uuid {
-    sqlx::query_scalar("SELECT recipient_user_id FROM public.settlement_obligations WHERE id = $1")
-        .bind(refund)
-        .fetch_one(pool)
-        .await
-        .expect("读取买家")
+    scalar(
+        pool,
+        "SELECT recipient_user_id FROM public.settlement_obligations WHERE id = $1",
+        refund,
+        "读取买家",
+    )
+    .await
 }
 
 /// 成交买家已付款：COD 付款履约以实收证明满足，只剩从未激活的或有退款。
@@ -254,9 +248,8 @@ async fn paid_sale_winner(pool: &PgPool, sequence: i64) -> (Uuid, Uuid) {
          WHERE obligation_id = $1",
     )
     .bind(sale.payment)
-    .execute(pool)
-    .await
-    .expect("付款履约改为已满足");
+    .run(pool, "付款履约改为已满足")
+    .await;
     (winner_of(pool, sale.refund).await, sale.refund)
 }
 
@@ -303,9 +296,8 @@ async fn postgres_release_name_ignores_never_activated_contingent_refund() {
          WHERE o.id = $1",
     )
     .bind(refund)
-    .fetch_one(pool)
-    .await
-    .expect("读取或有退款");
+    .one(pool, "读取或有退款")
+    .await;
     assert_eq!(refund_row, ("contingent".to_owned(), "pending".to_owned(), true));
     assert_eq!(open_work(&store, winner).await, (vec![], vec![]));
 
@@ -329,17 +321,15 @@ async fn postgres_release_name_counts_activated_refund_and_missing_fulfillment()
     // 或有义务没有履约行：仍不是待寄的邮件，不计入。
     sqlx::query("DELETE FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1")
         .bind(refund)
-        .execute(pool)
-        .await
-        .expect("删除或有退款的履约行");
+        .run(pool, "删除或有退款的履约行")
+        .await;
     assert_eq!(open_work(&store, winner).await, (vec![], vec![]));
 
     // 退款被激活但还没有履约行：Worker 下一轮领取时会按当前用户名寄出，必须拒绝。
     sqlx::query("UPDATE public.settlement_obligations SET business_state = 'ready' WHERE id = $1")
         .bind(refund)
-        .execute(pool)
-        .await
-        .expect("激活退款");
+        .run(pool, "激活退款")
+        .await;
     assert_eq!(rejected_detail(&store, pool, winner, 1).await, "结算义务[no_fulfillment=1] 投递[]");
 
     // 已激活退款的履约行（不带或有未激活标记）同样计入。
@@ -349,9 +339,8 @@ async fn postgres_release_name_counts_activated_refund_and_missing_fulfillment()
          VALUES ($1, 'pending', 'main', 'send')",
     )
     .bind(refund)
-    .execute(pool)
-    .await
-    .expect("写入已激活退款的履约");
+    .run(pool, "写入已激活退款的履约")
+    .await;
     assert_eq!(open_work(&store, winner).await, (vec!["pending=1".to_owned()], vec![]));
     assert_eq!(rejected_detail(&store, pool, winner, 2).await, "结算义务[pending=1] 投递[]");
     assert_eq!(footprint(pool, winner).await, before, "拒绝时无半截写入");
@@ -390,9 +379,8 @@ async fn postgres_release_name_with_in_transit_delivery_is_rejected() {
         .bind(format!("seller_summary:{delivery_id}"))
         .bind(recipient)
         .bind(payload.to_string())
-        .execute(pool)
-        .await
-        .expect("写入待发送投递");
+        .run(pool, "写入待发送投递")
+        .await;
     };
 
     // 收件人是别人的投递不影响改名门禁。
@@ -411,9 +399,8 @@ async fn payment_fulfillment(pool: &PgPool, payment: Uuid) -> (String, Option<St
          FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(payment)
-    .fetch_one(pool)
+    .one(pool, "读取付款履约")
     .await
-    .expect("读取付款履约")
 }
 
 /// 违约买家的成交经 Admin 确认收回后，付款履约按业务收口为 failed 且永不再变；它不是在途的
@@ -480,8 +467,7 @@ async fn postgres_release_name_counts_failed_fulfillment_without_recovery_closur
          WHERE obligation_id = $1",
     )
     .bind(sale.payment)
-    .execute(pool)
-    .await
-    .expect("直接写入没有处置事实的失败履约");
+    .run(pool, "直接写入没有处置事实的失败履约")
+    .await;
     assert_eq!(rejected_detail(&store, pool, winner, 1).await, "结算义务[failed=1] 投递[]");
 }

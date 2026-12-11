@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::seed_user;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 fn policy_snapshot(now: auction_time::Timestamp) -> serde_json::Value {
     json!({
@@ -69,9 +70,8 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
     .bind(json!({"type":"Two-Handed","quality":"Legendary","prefix":"Ethereal",
                  "suffix":"of the Vampire","tradeable":true,"level":100,"stats":{}}))
     .bind(now - TimeDelta::days(20))
-    .execute(pool)
-    .await
-    .expect("equipment");
+    .run(pool, "equipment")
+    .await;
     sqlx::query(
         "INSERT INTO public.equipment_secrets
             (equipment_id, ciphertext, nonce, encryption_key_id, fingerprint)
@@ -81,9 +81,8 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
     .bind(vec![1_u8; 32])
     .bind(vec![0_u8; 12])
     .bind(fingerprint)
-    .execute(pool)
-    .await
-    .expect("equipment secret");
+    .run(pool, "equipment secret")
+    .await;
     sqlx::query(
         "INSERT INTO public.auctions
             (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
@@ -93,9 +92,8 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
     .bind(old_auction)
     .bind(now - TimeDelta::days(20))
     .bind(&policy)
-    .execute(pool)
-    .await
-    .expect("old auction");
+    .run(pool, "old auction")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_commands
             (command_id, command_kind, aggregate_id, request_hash, result_code)
@@ -104,9 +102,8 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
     .bind(old_command)
     .bind(old_auction)
     .bind([1_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("old command");
+    .run(pool, "old command")
+    .await;
     sqlx::query(
         "INSERT INTO public.lots
             (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
@@ -118,9 +115,8 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
     .bind(equipment)
     .bind(winner)
     .bind(now - TimeDelta::days(20))
-    .execute(pool)
-    .await
-    .expect("old lot");
+    .run(pool, "old lot")
+    .await;
     sqlx::query(
         "INSERT INTO public.deliveries
             (id, command_id, request_digest, origin_kind, origin_id, recipient, payload,
@@ -132,9 +128,8 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
     .bind(Uuid::new_v4())
     .bind([2_u8; 32].as_slice())
     .bind(now - TimeDelta::days(20))
-    .execute(pool)
-    .await
-    .expect("old delivery");
+    .run(pool, "old delivery")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_obligations
             (id, auction_id, lot_id, world_id, origin_command_id, policy_version,
@@ -148,16 +143,14 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
     .bind(old_command)
     .bind(winner)
     .bind(equipment)
-    .execute(pool)
-    .await
-    .expect("old obligation");
+    .run(pool, "old obligation")
+    .await;
     let old_obligation: Uuid = sqlx::query_scalar(
         "SELECT id FROM public.settlement_obligations WHERE lot_id=$1 AND obligation_kind='winner_equipment_cod'",
     )
     .bind(old_lot)
-    .fetch_one(pool)
-    .await
-    .expect("read old obligation");
+    .one(pool, "read old obligation")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_obligation_fulfillments
             (obligation_id, execution_state, dispatch_world, delivery_operation, delivery_id, completed_at)
@@ -166,9 +159,8 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
     .bind(old_obligation)
     .bind(delivery)
     .bind(now - TimeDelta::days(20))
-    .execute(pool)
-    .await
-    .expect("old fulfillment");
+    .run(pool, "old fulfillment")
+    .await;
 
     let mut target_tx = pool.begin().await.expect("target tx");
     sqlx::query(
@@ -180,17 +172,15 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
     .bind(target_auction)
     .bind(now)
     .bind(&policy)
-    .execute(&mut *target_tx)
-    .await
-    .expect("target auction");
+    .run(&mut *target_tx, "target auction")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_intake_targets (world_id, auction_id, target_status)
          VALUES ('main', $1, 'draft')",
     )
     .bind(target_auction)
-    .execute(&mut *target_tx)
-    .await
-    .expect("target row");
+    .run(&mut *target_tx, "target row")
+    .await;
     target_tx.commit().await.expect("target commit");
 
     sqlx::query(
@@ -201,15 +191,13 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
     .bind(target_command)
     .bind(old_auction)
     .bind([3_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("intake command placeholder");
+    .run(pool, "intake command placeholder")
+    .await;
     // 删除占位行，让 owner 事务走自己的命令账本写入。
     sqlx::query("DELETE FROM public.auction_commands WHERE command_id=$1")
         .bind(target_command)
-        .execute(pool)
-        .await
-        .expect("remove placeholder");
+        .run(pool, "remove placeholder")
+        .await;
 
     let write = MailAuctionIntakeWrite {
         command_id: CommandId::from_uuid(target_command),
@@ -292,17 +280,12 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
          WHERE lot.id = $1",
     )
     .bind(result.lot_ids[0])
-    .fetch_one(pool)
-    .await
-    .expect("new lot");
+    .one(pool, "new lot")
+    .await;
     assert_eq!(new_lot.1, target_auction);
     assert_eq!(new_lot.2, equipment, "resale must reuse old equipment id");
     assert_eq!(new_lot.3, "pending");
-    let old_still_sold: String = sqlx::query_scalar("SELECT status FROM public.lots WHERE id=$1")
-        .bind(old_lot)
-        .fetch_one(pool)
-        .await
-        .expect("old lot");
+    let old_still_sold: String =
+        scalar(pool, "SELECT status FROM public.lots WHERE id=$1", old_lot, "old lot").await;
     assert_eq!(old_still_sold, "sold");
-    store.postgres_pool().close().await;
 }

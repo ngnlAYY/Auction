@@ -47,6 +47,7 @@ use crate::support::fixtures::stable_id;
 use crate::support::live_auction::{
     BID_STEP, LiveAuction, LiveAuctionSpec, START_PRICE, bid, final_phase, seed_live_auction,
 };
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const SEED: &str = "public-fulfillment";
 const SELLER: &str = "fulfillment-seller";
@@ -140,9 +141,8 @@ async fn obligation_id(pool: &PgPool, lot_id: Uuid, kind: &str) -> Uuid {
     )
     .bind(lot_id)
     .bind(kind)
-    .fetch_one(pool)
+    .one(pool, "读取结算义务")
     .await
-    .expect("读取结算义务")
 }
 
 /// 维护账号写入一条已成功的结算投递，并把义务履约改为已入队：对外即“已寄出、待对方领取”。
@@ -155,9 +155,8 @@ async fn mark_sent(pool: &PgPool, obligation_id: Uuid, external_mail_id: u32) {
          WHERE obligation_id = $1",
     )
     .bind(obligation_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取履约派发世界");
+    .one(pool, "读取履约派发世界")
+    .await;
     let delivery_id = stable_id(SEED, &format!("delivery-{obligation_id}"));
     let payload = json!({
         "schema_version": 1,
@@ -182,9 +181,8 @@ async fn mark_sent(pool: &PgPool, obligation_id: Uuid, external_mail_id: u32) {
     .bind(obligation_id.to_string())
     .bind(payload.to_string())
     .bind(format!("mooglemail:{world}:send:{external_mail_id}"))
-    .execute(pool)
-    .await
-    .expect("写入已成功的结算投递");
+    .run(pool, "写入已成功的结算投递")
+    .await;
     sqlx::query(
         "UPDATE public.settlement_obligation_fulfillments
          SET execution_state = 'enqueued', delivery_id = $2,
@@ -193,9 +191,8 @@ async fn mark_sent(pool: &PgPool, obligation_id: Uuid, external_mail_id: u32) {
     )
     .bind(obligation_id)
     .bind(delivery_id)
-    .execute(pool)
-    .await
-    .expect("履约改为已入队");
+    .run(pool, "履约改为已入队")
+    .await;
 }
 
 /// 维护账号把义务履约改为已满足（对方已领取）。
@@ -207,9 +204,8 @@ async fn mark_satisfied(pool: &PgPool, obligation_id: Uuid) {
          WHERE obligation_id = $1",
     )
     .bind(obligation_id)
-    .execute(pool)
-    .await
-    .expect("履约改为已满足");
+    .run(pool, "履约改为已满足")
+    .await;
 }
 
 /// 写入一封已接受的系统 COD 退件：附件是原装备，没有 Credits 与 COD。入站展示快照记录系统
@@ -239,9 +235,8 @@ async fn insert_return_mail(
         "attachment_ids": [external_equipment_id],
     }))
     .bind(format!("[RTS] Auction equipment delivery [{payment_obligation_id}]"))
-    .execute(pool)
-    .await
-    .expect("写入 COD 退件");
+    .run(pool, "写入 COD 退件")
+    .await;
 }
 
 /// 写入一封证据相符的 COD 退件，并经生产端口记录：recovery 进入退件阶段，退回次数加一。返回
@@ -277,9 +272,8 @@ async fn unblock(pool: &PgPool, lot_id: Uuid, kind: &str) {
     )
     .bind(lot_id)
     .bind(kind)
-    .execute(pool)
-    .await
-    .expect("义务随前置满足解锁");
+    .run(pool, "义务随前置满足解锁")
+    .await;
     assert_eq!(updated.rows_affected(), 1, "{kind} 应处于等待前置");
 }
 
@@ -314,9 +308,8 @@ async fn complete_recovery_action(pool: &PgPool, lot_id: Uuid, kind: &str, obser
     .bind(digest.as_slice())
     .bind(observed_at)
     .bind(proof_kind)
-    .execute(pool)
-    .await
-    .expect("恢复动作改为已满足");
+    .run(pool, "恢复动作改为已满足")
+    .await;
     assert_eq!(completed.rows_affected(), 1, "{kind} 应有一项待执行动作");
     if reclaim {
         sqlx::query(
@@ -332,9 +325,8 @@ async fn complete_recovery_action(pool: &PgPool, lot_id: Uuid, kind: &str, obser
         .bind(lot_id)
         .bind(digest.as_slice())
         .bind(observed_at)
-        .execute(pool)
-        .await
-        .expect("写入 recovery 保管证明");
+        .run(pool, "写入 recovery 保管证明")
+        .await;
     }
 }
 
@@ -356,9 +348,8 @@ async fn mark_resent(pool: &PgPool, obligation_id: Uuid, external_mail_id: u32) 
     )
     .bind(obligation_id)
     .bind(format!("mooglemail:main:send:{external_mail_id}"))
-    .execute(pool)
-    .await
-    .expect("重寄投递改为已成功");
+    .run(pool, "重寄投递改为已成功")
+    .await;
     assert_eq!(updated.rows_affected(), 1, "重寄后应有一条待发送的原投递");
 }
 
@@ -371,9 +362,8 @@ async fn insert_pending_fulfillment(pool: &PgPool, obligation_id: Uuid) {
          FROM public.settlement_obligations WHERE id = $1",
     )
     .bind(obligation_id)
-    .execute(pool)
-    .await
-    .expect("补写撤拍寄回履约行");
+    .run(pool, "补写撤拍寄回履约行")
+    .await;
 }
 
 async fn recovery_deadline(pool: &PgPool, lot_id: Uuid) -> Timestamp {
@@ -381,9 +371,8 @@ async fn recovery_deadline(pool: &PgPool, lot_id: Uuid) -> Timestamp {
         "SELECT payment_deadline_at FROM public.settlement_recoveries WHERE lot_id = $1",
     )
     .bind(lot_id)
-    .fetch_one(pool)
+    .one(pool, "读取付款期限")
     .await
-    .expect("读取付款期限")
 }
 
 /// 按 lot UUID 筛选读取单件的公开状态与附带字段。
@@ -401,9 +390,7 @@ async fn lot_view(
 
 #[tokio::test]
 async fn postgres_public_fulfillment_reads_settled_lots_from_settlement_facts() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let pool = admin.postgres_pool();
     let seeded = seed(&admin, "main").await;
 
@@ -511,9 +498,8 @@ async fn postgres_public_fulfillment_reads_settled_lots_from_settlement_facts() 
         "SELECT cod_return_limit FROM public.settlement_recoveries WHERE lot_id = $1",
     )
     .bind(seeded.lots[1])
-    .fetch_one(pool)
-    .await
-    .expect("读取退回上限");
+    .one(pool, "读取退回上限")
+    .await;
 
     let page = read(&service, request(seeded.auction_id)).await;
     assert_eq!(
@@ -527,17 +513,12 @@ async fn postgres_public_fulfillment_reads_settled_lots_from_settlement_facts() 
     let views = page.views().expect("可判定");
     assert_eq!(views[1].cod_returns, Some(PublicFulfillmentCodReturns { count: 1, limit }));
     assert_eq!(views[1].payment_deadline_at, None, "退件阶段不公开付款期限");
-
-    service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 /// 异世界成交：主世界寄出的载体 COD 收口后，异世界交付装备，再由主世界发放货款，逐步推进到完成。
 #[tokio::test]
 async fn postgres_public_fulfillment_follows_the_isekai_carrier_handoff_and_payout() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let pool = admin.postgres_pool();
     let seeded = seed(&admin, "isekai").await;
     settle_through_ports(&service, &seeded).await;
@@ -606,18 +587,13 @@ async fn postgres_public_fulfillment_follows_the_isekai_carrier_handoff_and_payo
         statuses(&page)[1..],
         [PublicFulfillmentStatus::PaymentMailPending, PublicFulfillmentStatus::UnsoldReturnPending]
     );
-
-    service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 /// COD 被退回、装备收回后，生产端口按冻结策略重寄原 COD：待重新寄出 → 已重寄、待确认收款，
 /// 付款期限从重寄时刻重新起算，退回次数一路成对公开。
 #[tokio::test]
 async fn postgres_public_fulfillment_reports_the_cod_resend_after_a_return() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let pool = admin.postgres_pool();
     let seeded = seed(&admin, "main").await;
     let settled_at = settle_through_ports(&service, &seeded).await;
@@ -633,9 +609,8 @@ async fn postgres_public_fulfillment_reports_the_cod_resend_after_a_return() {
         "SELECT cod_return_limit FROM public.settlement_recoveries WHERE lot_id = $1",
     )
     .bind(lot)
-    .fetch_one(pool)
-    .await
-    .expect("读取退回上限");
+    .one(pool, "读取退回上限")
+    .await;
     assert!(limit > 1, "默认上限允许重寄");
     let returns = Some(PublicFulfillmentCodReturns { count: 1, limit });
     let view = lot_view(&service, auction_id, lot).await;
@@ -672,18 +647,13 @@ async fn postgres_public_fulfillment_reports_the_cod_resend_after_a_return() {
     assert_eq!(view.status, PublicFulfillmentStatus::CodResentAwaitingPayment);
     assert_eq!(view.payment_deadline_at, Some(deadline));
     assert_eq!(view.cod_returns, returns);
-
-    service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 /// COD 退回达到冻结上限：退件处理中显示达上限；装备收回、买家拉黑后，生产端口撤销成交并建立
 /// 撤拍寄回义务，公开状态随寄回推进：待寄回 → 已寄回待卖家领取 → 卖家已取回。
 #[tokio::test]
 async fn postgres_public_fulfillment_follows_the_return_to_seller_after_the_cod_limit() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let pool = admin.postgres_pool();
     let seeded = seed(&admin, "main").await;
     let settled_at = settle_through_ports(&service, &seeded).await;
@@ -692,9 +662,8 @@ async fn postgres_public_fulfillment_follows_the_return_to_seller_after_the_cod_
     // 夹具把这件成交冻结的退回上限改为 1：第一次退件即达上限，生产端口随之建立拉黑动作。
     sqlx::query("UPDATE public.settlement_recoveries SET cod_return_limit = 1 WHERE lot_id = $1")
         .bind(lot)
-        .execute(pool)
-        .await
-        .expect("冻结退回上限为 1");
+        .run(pool, "冻结退回上限为 1")
+        .await;
     let cod = obligation_id(pool, lot, "winner_equipment_cod").await;
     mark_sent(pool, cod, 773_001).await;
 
@@ -737,7 +706,4 @@ async fn postgres_public_fulfillment_follows_the_return_to_seller_after_the_cod_
         lot_view(&service, auction_id, lot).await.status,
         PublicFulfillmentStatus::VoidedReturned
     );
-
-    service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }

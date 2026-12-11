@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::seed_user;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 捕获影子样本的测试记录器；记录器只累加，不改变调用点控制流。
 #[derive(Default)]
@@ -108,9 +109,8 @@ async fn insert_delivery(pool: &PgPool, shape: DeliveryShape) -> (Uuid, i64) {
     .bind(sending_at)
     .bind(failure_code)
     .bind(result_metadata)
-    .execute(pool)
-    .await
-    .expect("写入通知投递");
+    .run(pool, "写入通知投递")
+    .await;
     match shape {
         DeliveryShape::Plain => {}
         DeliveryShape::LotWatchInvalidated => {
@@ -123,9 +123,8 @@ async fn insert_delivery(pool: &PgPool, shape: DeliveryShape) -> (Uuid, i64) {
             )
             .bind(id)
             .bind(fencing_version)
-            .execute(pool)
-            .await
-            .expect("写入预检退役处置");
+            .run(pool, "写入预检退役处置")
+            .await;
         }
         DeliveryShape::Acknowledged => {
             let audit_id = Uuid::new_v4();
@@ -138,9 +137,8 @@ async fn insert_delivery(pool: &PgPool, shape: DeliveryShape) -> (Uuid, i64) {
             )
             .bind(audit_id)
             .bind(id.to_string())
-            .execute(pool)
-            .await
-            .expect("写入确认审计");
+            .run(pool, "写入确认审计")
+            .await;
             sqlx::query(
                 "INSERT INTO public.delivery_dispositions
                     (delivery_id, fencing_version, kind, command_id, request_digest,
@@ -152,9 +150,8 @@ async fn insert_delivery(pool: &PgPool, shape: DeliveryShape) -> (Uuid, i64) {
             .bind(fencing_version)
             .bind(Uuid::new_v4())
             .bind(audit_id)
-            .execute(pool)
-            .await
-            .expect("写入确认处置");
+            .run(pool, "写入确认处置")
+            .await;
         }
     }
     (id, fencing_version)
@@ -208,7 +205,6 @@ async fn postgres_disposition_reads_modes_differ_only_by_the_switch() {
     let only_classified_store = store_with_mode(&store, DispositionReadMode::Classified);
     let again = snapshot(&only_classified_store).await;
     assert_eq!(again.delivery.expect("投递水位").failed, classified_delivery);
-    store.postgres_pool().close().await;
 }
 
 /// 履约终态的种类；`CodReturned` 是当前仍缺少统一处置的终态。
@@ -249,9 +245,8 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
     .bind(equipment_id)
     .bind(format!("w2-6-eid-{equipment_id}"))
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入测试装备");
+    .run(pool, "写入测试装备")
+    .await;
     sqlx::query(
         "INSERT INTO public.auctions
             (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
@@ -279,9 +274,8 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
         "recovery": {"version": 2, "payment_timeout_seconds": 86400, "mode": "remind_v1"},
         "bidding_version": 2
     }))
-    .execute(pool)
-    .await
-    .expect("写入测试场次");
+    .run(pool, "写入测试场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.lots
             (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
@@ -292,9 +286,8 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
     .bind(auction_id)
     .bind(equipment_id)
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入测试 lot");
+    .run(pool, "写入测试 lot")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_commands
             (command_id, command_kind, aggregate_id, request_hash, result_code)
@@ -303,9 +296,8 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
     .bind(command_id)
     .bind(auction_id)
     .bind([6_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入测试命令");
+    .run(pool, "写入测试命令")
+    .await;
     if is_loss {
         sqlx::query(
             "INSERT INTO public.lot_settlements
@@ -314,16 +306,14 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
              VALUES ($1, 100, 90, 100, 90, 10, 0, 0, 0)",
         )
         .bind(lot_id)
-        .execute(pool)
-        .await
-        .expect("写入 lot settlement");
+        .run(pool, "写入 lot settlement")
+        .await;
         sqlx::query(
             "INSERT INTO public.settlement_funding_accounts (uid, status) VALUES ($1, 'ready')",
         )
         .bind(uid)
-        .execute(pool)
-        .await
-        .expect("写入资金账号");
+        .run(pool, "写入资金账号")
+        .await;
     }
     for (id, kind, state, amount, recipient_user, recipient_name, prerequisite) in [
         (payment_obligation, "winner_equipment_cod", "ready", 100, Some(user_id), None, None),
@@ -364,9 +354,8 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
         .bind(amount)
         .bind(equipment_id)
         .bind(prerequisite)
-        .execute(pool)
-        .await
-        .expect("写入义务");
+        .run(pool, "写入义务")
+        .await;
     }
     if !is_loss {
         sqlx::query(
@@ -377,9 +366,8 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
         )
         .bind(refund_obligation)
         .bind(now)
-        .execute(pool)
-        .await
-        .expect("写入 COD 退回终态");
+        .run(pool, "写入 COD 退回终态")
+        .await;
         if kind == TerminalKind::CodReturnedWithDisposition {
             sqlx::query(
                 "INSERT INTO public.deliveries
@@ -395,9 +383,8 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
             .bind(payment_obligation.to_string())
             .bind(format!("cod-return-player-{delivery_id}"))
             .bind(now)
-            .execute(pool)
-            .await
-            .expect("写入 COD 投递");
+            .run(pool, "写入 COD 投递")
+            .await;
             sqlx::query(
                 "INSERT INTO public.settlement_recoveries
                     (id, auction_id, lot_id, world_id, equipment_id, winner_user_id,
@@ -416,9 +403,8 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
             .bind(seller_obligation)
             .bind(refund_obligation)
             .bind(now)
-            .execute(pool)
-            .await
-            .expect("写入 COD 恢复终态");
+            .run(pool, "写入 COD 恢复终态")
+            .await;
             sqlx::query(
                 "INSERT INTO public.delivery_dispositions
                     (delivery_id, fencing_version, kind, settlement_recovery_id, actor_source,
@@ -430,9 +416,8 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
             )
             .bind(delivery_id)
             .bind(recovery_id)
-            .execute(pool)
-            .await
-            .expect("写入 COD 退回处置");
+            .run(pool, "写入 COD 退回处置")
+            .await;
         }
         return;
     }
@@ -450,9 +435,8 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
     .bind(payment_obligation.to_string())
     .bind(format!("loss-player-{delivery_id}"))
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入装备投递");
+    .run(pool, "写入装备投递")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recoveries
             (id, auction_id, lot_id, world_id, equipment_id, winner_user_id,
@@ -470,9 +454,8 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
     .bind(refund_obligation)
     .bind(now)
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入恢复事实");
+    .run(pool, "写入恢复事实")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_obligation_fulfillments
             (obligation_id, execution_state, state_version, dispatch_world, delivery_operation,
@@ -485,9 +468,8 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
     .bind(refund_obligation)
     .bind(format!("operator_equipment_loss_v1:{loss_command_id}"))
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入履约终态");
+    .run(pool, "写入履约终态")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_equipment_losses
             (command_id, lot_id, recovery_id, payment_obligation_id, delivery_id,
@@ -506,9 +488,8 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
     .bind(seller_obligation)
     .bind(refund_obligation)
     .bind(uid)
-    .execute(pool)
-    .await
-    .expect("写入损失事实");
+    .run(pool, "写入损失事实")
+    .await;
     if kind == TerminalKind::LossWithDisposition {
         sqlx::query(
             "INSERT INTO public.delivery_dispositions
@@ -521,9 +502,8 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
         .bind(delivery_id)
         .bind(loss_command_id)
         .bind(refund_obligation.to_string())
-        .execute(pool)
-        .await
-        .expect("写入装备损失处置");
+        .run(pool, "写入装备损失处置")
+        .await;
     }
 }
 
@@ -563,8 +543,6 @@ async fn postgres_fulfillment_terminal_is_resolved_only_by_its_disposition() {
         }),
         "履约终态差异必须进入影子样本"
     );
-
-    store.postgres_pool().close().await;
 }
 
 /// 旧口径读不到时，Legacy/Shadow 不能把分类口径冒充成裁决值。
@@ -607,8 +585,6 @@ async fn postgres_disposition_reads_paired_failure_never_shows_classified_author
             assert_eq!(recorder.samples().len(), 6, "六个字段都必须留下不可比较样本");
         }
     }
-
-    store.postgres_pool().close().await;
 }
 
 /// 构造 COD 退回次数达到冻结上限（`limit` 次）时可领取的恢复事实，供 `advance_due_cod_return`
@@ -638,9 +614,8 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
     .bind(equipment_id)
     .bind(format!("cod-reclaim-eid-{equipment_id}"))
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入 COD 装备");
+    .run(pool, "写入 COD 装备")
+    .await;
     sqlx::query(
         "INSERT INTO public.auctions
             (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
@@ -675,9 +650,8 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
         },
         "bidding_version": 2
     }))
-    .execute(pool)
-    .await
-    .expect("写入 COD 场次");
+    .run(pool, "写入 COD 场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.lots
             (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
@@ -688,9 +662,8 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
     .bind(auction_id)
     .bind(equipment_id)
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入 COD lot");
+    .run(pool, "写入 COD lot")
+    .await;
     for id in [command_id, settlement_command_id] {
         sqlx::query(
             "INSERT INTO public.auction_commands
@@ -700,9 +673,8 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
         .bind(id)
         .bind(auction_id)
         .bind([3_u8; 32].as_slice())
-        .execute(pool)
-        .await
-        .expect("写入 COD 命令");
+        .run(pool, "写入 COD 命令")
+        .await;
     }
     for (id, kind, state, recipient_user, recipient_name, amount, prerequisite) in [
         (payment_obligation, "winner_equipment_cod", "ready", Some(user_id), None, 100, None),
@@ -743,9 +715,8 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
         .bind(amount)
         .bind(equipment_id)
         .bind(prerequisite)
-        .execute(pool)
-        .await
-        .expect("写入 COD 义务");
+        .run(pool, "写入 COD 义务")
+        .await;
     }
     sqlx::query(
         "INSERT INTO public.deliveries
@@ -762,9 +733,8 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
     .bind(format!("cod-reclaim-player-{delivery_id}"))
     .bind(now)
     .bind(now - auction_time::Duration::minutes(50))
-    .execute(pool)
-    .await
-    .expect("写入 COD 投递");
+    .run(pool, "写入 COD 投递")
+    .await;
     for (obligation, delivery, error) in [
         (payment_obligation, Some(delivery_id), "cod_returned_three_times"),
         (seller_obligation, None, "equipment_returned_to_seller"),
@@ -779,9 +749,8 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
         .bind(delivery)
         .bind(error)
         .bind(now)
-        .execute(pool)
-        .await
-        .expect("写入 COD fulfillment");
+        .run(pool, "写入 COD fulfillment")
+        .await;
     }
     sqlx::query(
         "INSERT INTO public.auction_settlements
@@ -793,9 +762,8 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
     .bind(auction_id)
     .bind(settlement_command_id)
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入 COD 结算");
+    .run(pool, "写入 COD 结算")
+    .await;
     sqlx::query(
         "INSERT INTO public.lot_settlements
             (lot_id, end_price, listed_price, buyer_amount, seller_amount, tax_amount,
@@ -803,9 +771,8 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
          VALUES ($1, 0, 0, 0, 0, 0, 0, 0, 0)",
     )
     .bind(lot_id)
-    .execute(pool)
-    .await
-    .expect("写入 COD lot 结算");
+    .run(pool, "写入 COD lot 结算")
+    .await;
     sqlx::query(
         "INSERT INTO public.inbound_mail
             (id, mailbox_key, external_mail_id, world_id, mail_kind, content_digest,
@@ -821,9 +788,8 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
     .bind(now)
     .bind(payment_obligation.to_string())
     .bind(format!("[RTS] Auction equipment delivery [{payment_obligation}]"))
-    .execute(pool)
-    .await
-    .expect("写入 COD 退回邮件");
+    .run(pool, "写入 COD 退回邮件")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recoveries
             (id, auction_id, lot_id, world_id, equipment_id, winner_user_id,
@@ -850,9 +816,8 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
     .bind(now - auction_time::Duration::minutes(30))
     .bind(now - auction_time::Duration::hours(2))
     .bind(limit)
-    .execute(pool)
-    .await
-    .expect("写入 COD 恢复");
+    .run(pool, "写入 COD 恢复")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recovery_return_consumptions
             (return_mail_id, recovery_id, recorded_at) VALUES ($1, $2, $3)",
@@ -860,9 +825,8 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
     .bind(return_mail_id)
     .bind(recovery_id)
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入 COD 退件消费事实");
+    .run(pool, "写入 COD 退件消费事实")
+    .await;
     for (index, kind) in ["reclaim_equipment_take", "buyer_blacklist"].into_iter().enumerate() {
         sqlx::query(
             r#"INSERT INTO public.settlement_recovery_actions
@@ -884,9 +848,8 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
                 u32::try_from(limit).expect("positive COD return limit"),
             )
         }))
-        .execute(pool)
-        .await
-        .expect("写入 COD 恢复动作");
+        .run(pool, "写入 COD 恢复动作")
+        .await;
     }
     (recovery_id, payment_obligation, seller_obligation, delivery_id)
 }
@@ -909,9 +872,8 @@ async fn postgres_real_cod_return_writes_one_terminal_disposition_and_retry_is_i
     let (stage, resolution): (String, Option<String>) =
         sqlx::query_as("SELECT stage, resolution FROM public.settlement_recoveries WHERE id = $1")
             .bind(recovery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取 COD 恢复终态");
+            .one(pool, "读取 COD 恢复终态")
+            .await;
     assert_eq!(stage, "completed");
     assert_eq!(resolution.as_deref(), Some("returned_after_three_cod_returns"));
 
@@ -920,9 +882,8 @@ async fn postgres_real_cod_return_writes_one_terminal_disposition_and_retry_is_i
             "SELECT execution_state FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
         )
         .bind(obligation)
-        .fetch_one(pool)
-        .await
-        .expect("读取 COD 义务终态");
+        .one(pool, "读取 COD 义务终态")
+        .await;
         assert_eq!(state, "failed");
     }
 
@@ -933,9 +894,8 @@ async fn postgres_real_cod_return_writes_one_terminal_disposition_and_retry_is_i
     )
     .bind(delivery_id)
     .bind(recovery_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取 COD 处置");
+    .one(pool, "读取 COD 处置")
+    .await;
     assert_eq!(dispositions, 1);
 
     // 真实写入链路也必须让分类读侧解除同一恢复记录的两个失败义务。
@@ -951,9 +911,8 @@ async fn postgres_real_cod_return_writes_one_terminal_disposition_and_retry_is_i
          WHERE delivery_id = $1 AND kind = 'cod_returned'",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
-    .await
-    .expect("重复读取 COD 处置");
+    .one(pool, "重复读取 COD 处置")
+    .await;
     assert_eq!(dispositions_after, 1);
     assert_eq!(
         cod_disposition_reason(pool, delivery_id).await,
@@ -962,8 +921,6 @@ async fn postgres_real_cod_return_writes_one_terminal_disposition_and_retry_is_i
             "cod_returned_three_times".to_owned()
         )
     );
-
-    store.postgres_pool().close().await;
 }
 
 async fn cod_disposition_reason(pool: &PgPool, delivery_id: Uuid) -> (String, String) {
@@ -972,9 +929,8 @@ async fn cod_disposition_reason(pool: &PgPool, delivery_id: Uuid) -> (String, St
          WHERE delivery_id = $1 AND kind = 'cod_returned'",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
+    .one(pool, "读取 COD 处置理由")
     .await
-    .expect("读取 COD 处置理由")
 }
 
 /// 冻结上限不是三次时，收口沿用稳定码，但理由必须写实际退回次数与冻结上限。
@@ -1000,6 +956,4 @@ async fn postgres_cod_return_reason_records_the_frozen_limit() {
         ),
         "处置理由不得把上限 2 写成三次"
     );
-
-    store.postgres_pool().close().await;
 }

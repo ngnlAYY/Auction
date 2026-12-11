@@ -1127,8 +1127,6 @@ async fn postgres_bid_queue_serializes_cross_lot_across_instances() {
     )
     .await;
     assert_eq!(bids, 2, "跨实例串行后两笔出价各写一条事实");
-
-    instance_one.postgres_pool().close().await;
 }
 
 /// 被拒绝的命令同样要归还队列：业务错误不得把同一场次永久锁死。

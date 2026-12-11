@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 #[tokio::test]
 async fn postgres_mailbox_sweep_queries_run_through_tracked_pool() {
@@ -59,8 +60,6 @@ async fn postgres_mailbox_sweep_queries_run_through_tracked_pool() {
         .expect("写入 Sent 目击");
     assert!(!written, "投递不存在时影响零行");
     assert!(acquires() > before, "Sent 目击写入必须经受观测池取连接");
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -89,9 +88,8 @@ async fn postgres_sent_sweep_preserves_observed_equipment_after_collection() {
         "cod": 0,
         "equipment_secret_refs": [{"kind": "auction_equipment_key", "id": Uuid::new_v4()}],
     }))
-    .execute(pool)
-    .await
-    .expect("写入待核对的结算投递");
+    .run(pool, "写入待核对的结算投递")
+    .await;
 
     for (kind, mid) in [("mailbox_sweep", "7000001"), ("sent_reference_sighting", "7000002")] {
         let store = &store;
@@ -109,9 +107,8 @@ async fn postgres_sent_sweep_preserves_observed_equipment_after_collection() {
                 "SELECT result_metadata FROM public.deliveries WHERE id=$1",
             )
             .bind(delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取投递观察")[kind]
+            .one(pool, "读取投递观察")
+            .await[kind]
                 .clone()
         };
         let ids = json!(["100", "20"]);
@@ -173,12 +170,13 @@ async fn postgres_sent_sweep_preserves_observed_equipment_after_collection() {
             .await
             .expect("同一 MID 领取后由目击观察")
     );
-    let metadata: Value =
-        sqlx::query_scalar("SELECT result_metadata FROM public.deliveries WHERE id=$1")
-            .bind(delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取目击");
+    let metadata: Value = scalar(
+        pool,
+        "SELECT result_metadata FROM public.deliveries WHERE id=$1",
+        delivery_id,
+        "读取目击",
+    )
+    .await;
     assert_eq!(metadata["sent_reference_sighting"]["pre_collection_equipment_ids"], json!(["100"]));
     pool.close().await;
 }

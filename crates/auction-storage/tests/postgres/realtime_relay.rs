@@ -14,6 +14,7 @@ use auction_storage::{RealtimeConsumerOwnershipError, RealtimeOwnershipRecovery}
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// 以立即取号的形状追加一条已分配序号的事件：同一夹具事务内推进计数行并写入事件，返回其序号。
 async fn append_committed_event(pool: &sqlx::PgPool, stream_key: &str) -> i64 {
@@ -25,9 +26,8 @@ async fn append_committed_event(pool: &sqlx::PgPool, stream_key: &str) -> i64 {
          RETURNING next_sequence - 1",
     )
     .bind(stream_key)
-    .fetch_one(&mut *transaction)
-    .await
-    .expect("推进测试 stream 计数行");
+    .one(&mut *transaction, "推进测试 stream 计数行")
+    .await;
     sqlx::query(
         "INSERT INTO public.realtime_events
             (event_id, stream_key, stream_sequence, kind, schema_version, public_payload)
@@ -36,9 +36,8 @@ async fn append_committed_event(pool: &sqlx::PgPool, stream_key: &str) -> i64 {
     .bind(Uuid::new_v4())
     .bind(stream_key)
     .bind(sequence)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入测试事件");
+    .run(&mut *transaction, "写入测试事件")
+    .await;
     transaction.commit().await.expect("提交夹具事务");
     sequence
 }
@@ -54,9 +53,8 @@ async fn append_lagging_offset(pool: &sqlx::PgPool, consumer_key: &str, stream_k
     .bind(consumer_key)
     .bind(stream_key)
     .bind(first)
-    .execute(pool)
-    .await
-    .expect("写入落后头部的测试游标");
+    .run(pool, "写入落后头部的测试游标")
+    .await;
 }
 
 fn lag_request(stream_prefix: Option<&str>) -> RealtimeLagListRequest {
@@ -151,26 +149,23 @@ async fn lock_holder_pid(pool: &sqlx::PgPool, consumer_key: &str) -> Option<i32>
            AND ((classid::bigint << 32) | objid::bigint) = hashtextextended($1, 0)",
     )
     .bind(format!("auction/public-realtime/v1/{consumer_key}"))
-    .fetch_optional(pool)
+    .opt(pool, "查询持锁会话")
     .await
-    .expect("查询持锁会话")
 }
 
 async fn terminate(pool: &sqlx::PgPool, pid: i32) {
-    let terminated: bool = sqlx::query_scalar("SELECT pg_terminate_backend($1)")
-        .bind(pid)
-        .fetch_one(pool)
-        .await
-        .expect("终止持锁会话");
+    let terminated: bool =
+        scalar(pool, "SELECT pg_terminate_backend($1)", pid, "终止持锁会话").await;
     assert!(terminated);
     // 终止是异步的：等 advisory lock 随会话释放后再继续。
     for _ in 0..100 {
-        let held: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1)")
-                .bind(pid)
-                .fetch_one(pool)
-                .await
-                .expect("查询会话是否存活");
+        let held: bool = scalar(
+            pool,
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1)",
+            pid,
+            "查询会话是否存活",
+        )
+        .await;
         if !held {
             return;
         }
@@ -246,11 +241,13 @@ async fn postgres_realtime_ownership_recover_fails_while_lock_held_elsewhere() {
 
     // 另一方抢先占用同名锁：重取必须失败，且期间不得发生任何消费。
     let mut rival = pool.acquire().await.expect("取得对手连接");
-    let taken: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(hashtextextended($1, 0))")
-        .bind(format!("auction/public-realtime/v1/{consumer_key}"))
-        .fetch_one(&mut *rival)
-        .await
-        .expect("对手取锁");
+    let taken: bool = scalar(
+        &mut *rival,
+        "SELECT pg_try_advisory_lock(hashtextextended($1, 0))",
+        format!("auction/public-realtime/v1/{consumer_key}"),
+        "对手取锁",
+    )
+    .await;
     assert!(taken);
     append_committed_event(&pool, &stream_key).await;
 
@@ -267,17 +264,18 @@ async fn postgres_realtime_ownership_recover_fails_while_lock_held_elsewhere() {
         "SELECT count(*) FROM public.realtime_consumer_offsets WHERE consumer_key = $1",
     )
     .bind(consumer_key)
-    .fetch_one(&pool)
-    .await
-    .expect("读取游标");
+    .one(&pool, "读取游标")
+    .await;
     assert_eq!(cursors, 0);
 
     // 对手释放后重取成功并恢复消费。
-    let released: bool = sqlx::query_scalar("SELECT pg_advisory_unlock(hashtextextended($1, 0))")
-        .bind(format!("auction/public-realtime/v1/{consumer_key}"))
-        .fetch_one(&mut *rival)
-        .await
-        .expect("对手释放锁");
+    let released: bool = scalar(
+        &mut *rival,
+        "SELECT pg_advisory_unlock(hashtextextended($1, 0))",
+        format!("auction/public-realtime/v1/{consumer_key}"),
+        "对手释放锁",
+    )
+    .await;
     assert!(released);
     drop(rival);
     let recovered = ownership.recover(&store).await.expect("释放后重取");

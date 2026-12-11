@@ -29,6 +29,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::seed_user;
+use crate::support::query_ext::{FetchExt, RunExt};
 use crate::support::retention::{
     insert_admin_session, insert_event, insert_failure, insert_heartbeat, insert_public_session,
 };
@@ -174,9 +175,8 @@ async fn postgres_retention_purge_deletes_only_candidates_and_is_idempotent() {
 
     // 实时事件：两条超过 30 天且被失败/重放引用（阻断），一条可删，一条新鲜。
     sqlx::query("INSERT INTO public.realtime_streams (stream_key) VALUES ('events:main')")
-        .execute(pool)
-        .await
-        .expect("插入流");
+        .run(pool, "插入流")
+        .await;
     let blocked_by_failure =
         insert_event(store.postgres_pool(), "events:main", 1, old(31), None).await;
     let blocked_by_replay =
@@ -768,9 +768,8 @@ async fn postgres_retention_purge_keeps_consistency_inspection_passing() {
         "INSERT INTO public.realtime_streams (stream_key, next_sequence)
          VALUES ('auction:retention-inspect', 9), ('auction:retention-emptied', 4)",
     )
-    .execute(pool)
-    .await
-    .expect("插入流");
+    .run(pool, "插入流")
+    .await;
     let mut window_events = Vec::new();
     for sequence in 1..=8 {
         let created_at = if sequence <= 5 {
@@ -829,9 +828,8 @@ async fn postgres_retention_purge_keeps_consistency_inspection_passing() {
     let remaining: Vec<i64> = sqlx::query_scalar(
         "SELECT stream_sequence FROM public.realtime_events ORDER BY stream_key, stream_sequence",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取剩余事件");
+    .all(pool, "读取剩余事件")
+    .await;
     assert_eq!(remaining, vec![5, 6, 7, 8]);
 
     let after = store.inspect_consistency(&database_name).await.expect("清理后巡检");
@@ -853,8 +851,6 @@ async fn postgres_retention_purge_keeps_consistency_inspection_passing() {
             "realtime_sequence_gap_or_tail_mismatch".to_owned()
         )]
     );
-    maintenance.postgres_pool().close().await;
-    store.postgres_pool().close().await;
 }
 
 /// 删除批次失败后，剩余计数常因同一原因（权限、连接中断）一并失败；回执与审计必须保留删除
@@ -902,5 +898,4 @@ async fn postgres_retention_purge_keeps_first_failure_when_remaining_count_fails
     assert_eq!(audits.len(), 1);
     assert_eq!(audits[0].0, "failure");
     assert_eq!(audits[0].1["failure_code"], "delete_batch_failed");
-    store.postgres_pool().close().await;
 }

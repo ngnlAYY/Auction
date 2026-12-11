@@ -369,8 +369,6 @@ async fn postgres_settlement_claims_settles_replays_and_completes_as_runtime_acc
         .await
         .expect("再次领取");
     assert!(again.is_empty(), "已完成的结算不得再次领取");
-
-    service.postgres_pool().close().await;
 }
 
 /// 场次当前的结算尝试次数与最近失败码。
@@ -446,8 +444,6 @@ async fn postgres_settlement_failure_records_safe_detail_in_retry_audit() {
     assert_eq!(audits[0]["safe_detail"], detail);
     assert_eq!(audits[0]["attempt_count"], initial_attempts + 1);
     assert_eq!(audits[0]["automatic_retry"], true);
-
-    service.postgres_pool().close().await;
 }
 
 /// 结算窗口（领取后、结算提交前）内，本人出价及总数与同一响应里的代理按同一范围照常显示；
@@ -542,8 +538,6 @@ async fn postgres_my_bids_keep_bids_and_proxies_visible_while_settling() {
         (0, 0, 0, 0),
         "世界停用后未结算场次的出价与代理一并隐藏"
     );
-
-    service.postgres_pool().close().await;
 }
 
 /// 结算报告在一个可重复读只读快照内读取（运行账号）：结算前没有摘要与明细，不存在的场次
@@ -669,8 +663,6 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
     assert_eq!(unsold.status, "unsold");
     assert_eq!(unsold.winner, None);
     assert_eq!(unsold.leader_held_nanos, 0);
-
-    service.postgres_pool().close().await;
 }
 
 async fn recovery_row(
@@ -765,8 +757,6 @@ async fn postgres_recovery_defers_overdue_reminder_without_payment_mail_proof_as
         .expect("窗口后再次处理");
     assert_eq!(again.stage, "awaiting_payment");
     assert_eq!(deferred_audits(pool, recovery_id).await, 2);
-
-    service.postgres_pool().close().await;
 }
 
 fn manual_evidence() -> ManualSentEvidence {
@@ -865,8 +855,6 @@ async fn postgres_manual_sent_confirmation_rejects_inadmissible_delivery_as_runt
         .await;
         assert_eq!(count, 0, "{table} 不得追加");
     }
-
-    service.postgres_pool().close().await;
 }
 
 /// 装备损失命令以运行账号依次取得 generation 行锁、全部 world、只记账资金账户与完整财务责任
@@ -914,8 +902,6 @@ async fn postgres_equipment_loss_takes_funding_lock_order_then_rejects_inadmissi
     .one(pool, "读取损失事实")
     .await;
     assert_eq!(losses, 0, "失败关闭不得追加损失事实");
-
-    service.postgres_pool().close().await;
 }
 
 /// 本场次各义务种类的或有未激活标记。
@@ -998,8 +984,6 @@ async fn postgres_settlement_marks_only_contingent_refund_dormant_and_guards_the
     .one(pool, "读取或有退款")
     .await;
     assert_eq!((state.as_str(), dormant), ("contingent", true), "失败关闭不留下改动");
-
-    service.postgres_pool().close().await;
 }
 
 /// 经付款履约与投递端口推进首寄，夹具只补入历史库存读取失败结果。
@@ -1295,6 +1279,4 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
     .await;
     assert!(refund_clock, "退款履约的证明、完成与更新必须共用一个时刻");
     crate::alert_entry_equivalence::assert_alert_reads_match_full_scan(pool).await;
-
-    service.postgres_pool().close().await;
 }

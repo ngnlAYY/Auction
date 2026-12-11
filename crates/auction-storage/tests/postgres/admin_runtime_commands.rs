@@ -142,8 +142,6 @@ async fn postgres_admin_runtime_command_ledger_walks_the_full_lifecycle() {
             .any(|unresolved| unresolved.command_id == command_id),
         "已应用命令离开未完成列表"
     );
-
-    store.postgres_pool().close().await;
 }
 
 /// 内存 runtime 文件：替换按指纹 fence 校验并计数，供断言重放不回写文件。

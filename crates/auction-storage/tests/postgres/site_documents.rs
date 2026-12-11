@@ -96,7 +96,6 @@ async fn postgres_fresh_database_has_preset_rules_in_every_public_locale() {
     }
     // 只预置规则；“关于”仍由运营者编写。
     assert_eq!(public_markdown(&store, SiteDocumentKind::About).await, None);
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -162,7 +161,6 @@ async fn postgres_site_documents_are_independent_per_kind() {
         format!("{stale:?}").contains("current_revision: 2"),
         "应报告关于文档的当前版本，实际：{stale:?}"
     );
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -200,7 +198,6 @@ async fn postgres_site_document_command_replays_only_within_its_kind() {
     let rules = public_markdown(&store, SiteDocumentKind::Rules).await.expect("预置规则");
     assert_eq!(rules.0, 1);
     assert_ne!(rules.1, "hello");
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -238,5 +235,4 @@ async fn postgres_site_document_publish_audits_by_kind() {
             ("rules.publish".to_owned(), "rules_document".to_owned(), "en".to_owned()),
         ]
     );
-    store.postgres_pool().close().await;
 }

@@ -26,6 +26,7 @@ use auction_storage::{
 use sqlx::{AssertSqlSafe, PgPool};
 
 use crate::support;
+use crate::support::query_ext::FetchExt;
 
 /// 只由迁移/运维入口调用的函数：compatible 迁移会反复 `CREATE OR REPLACE` 它，
 /// 旧程序的运行路径不依赖其函数体，因此只比较存在性与返回类型。
@@ -196,9 +197,8 @@ async fn postgres_compatible_declarations_preserve_previous_version_contract() {
     // 001–074 不回填；075 建立登记表并登记自身为 breaking。
     let legacy_registrations: i64 =
         sqlx::query_scalar("SELECT count(*)::bigint FROM public.schema_migration_compatibility")
-            .fetch_one(pool)
-            .await
-            .expect("读取起点登记");
+            .one(pool, "读取起点登记")
+            .await;
     assert_eq!(legacy_registrations, 1, "075 之前不得出现兼容登记");
     assert_eq!(
         registration_level(pool, COMPATIBILITY_BASELINE_VERSION).await.as_deref(),
@@ -302,18 +302,16 @@ async fn postgres_compatible_declarations_preserve_previous_version_contract() {
     }
 
     let applied: i64 = sqlx::query_scalar("SELECT max(version) FROM public._sqlx_migrations")
-        .fetch_one(pool)
-        .await
-        .expect("读取最终迁移版本");
+        .one(pool, "读取最终迁移版本")
+        .await;
     assert_eq!(applied, max_version, "逐级迁移必须完成全部内嵌迁移");
 
     // 登记覆盖与逐级验证集合必须与数据库事实完全一致，防止夹具悄悄跳过某一级。
     let registered: Vec<i64> = sqlx::query_scalar(
         "SELECT version FROM public.schema_migration_compatibility ORDER BY version",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取最终兼容登记");
+    .all(pool, "读取最终兼容登记")
+    .await;
     assert_eq!(
         registered,
         (COMPATIBILITY_BASELINE_VERSION..=max_version).collect::<Vec<_>>(),
@@ -323,9 +321,8 @@ async fn postgres_compatible_declarations_preserve_previous_version_contract() {
         "SELECT version FROM public.schema_migration_compatibility
          WHERE level = 'compatible' ORDER BY version",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取 compatible 登记");
+    .all(pool, "读取 compatible 登记")
+    .await;
     assert_eq!(
         compatible_registered, verified_compatible,
         "每个 compatible 登记都必须经过本次比较，不能有未验证的声明"
@@ -460,8 +457,6 @@ async fn postgres_compat_rollback_suffix_uses_real_registrations() {
         check_compatible_suffix(&unregistered.entries, 0, unregistered.current_version),
         Err(CompatibleSuffixViolation::Incompatible(1))
     );
-
-    store.postgres_pool().close().await;
 }
 
 async fn registration_level(pool: &PgPool, version: i64) -> Option<String> {

@@ -1718,8 +1718,6 @@ async fn postgres_operations_alert_new_batch_counts_created_once_and_reclaim_doe
         .expect("租约到期的批次必须可重新领取");
     assert_eq!(reclaimed.delivery_id, first.delivery_id);
     assert_eq!(counter.created.lock().expect("计数锁").len(), 1);
-
-    service.postgres_pool().close().await;
 }
 
 /// 写入一条到期的 Take 结果未知信号（session_changed 原因，摘要约 325 字节，超过 256 的正文下限）

@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 const SEED: &str = "forum-sync-preview";
 
@@ -57,9 +58,8 @@ async fn seed_auction_with_lot(pool: &sqlx::PgPool, seed: AuctionSeed<'_>) -> Uu
     .bind(cancelled_reason)
     .bind(cancelled_by)
     .bind(policy_snapshot(end_at, 50_000, 10_000))
-    .execute(&mut *tx)
-    .await
-    .expect("写入测试拍卖");
+    .run(&mut *tx, "写入测试拍卖")
+    .await;
 
     if matches!(status, "draft" | "preview") {
         sqlx::query(
@@ -71,9 +71,8 @@ async fn seed_auction_with_lot(pool: &sqlx::PgPool, seed: AuctionSeed<'_>) -> Uu
         .bind(auction_id)
         .bind(status)
         .bind(now)
-        .execute(&mut *tx)
-        .await
-        .expect("写入收件目标投影");
+        .run(&mut *tx, "写入收件目标投影")
+        .await;
     }
 
     let equipment_id = stable_id(SEED, &format!("equip-{suffix}"));
@@ -88,9 +87,8 @@ async fn seed_auction_with_lot(pool: &sqlx::PgPool, seed: AuctionSeed<'_>) -> Uu
     .bind(external_id)
     .bind(format!("{SEED} sword {suffix}"))
     .bind(now - Duration::days(1))
-    .execute(&mut *tx)
-    .await
-    .expect("写入测试装备");
+    .run(&mut *tx, "写入测试装备")
+    .await;
 
     let command_id = stable_id(SEED, &format!("intake-cmd-{suffix}"));
     let submission_id = stable_id(SEED, &format!("submission-{suffix}"));
@@ -105,9 +103,8 @@ async fn seed_auction_with_lot(pool: &sqlx::PgPool, seed: AuctionSeed<'_>) -> Uu
     .bind(command_id)
     .bind(auction_id)
     .bind(fingerprint.as_slice())
-    .execute(&mut *tx)
-    .await
-    .expect("写入入场命令");
+    .run(&mut *tx, "写入入场命令")
+    .await;
 
     sqlx::query(
         "INSERT INTO public.auction_submissions
@@ -122,9 +119,8 @@ async fn seed_auction_with_lot(pool: &sqlx::PgPool, seed: AuctionSeed<'_>) -> Uu
     .bind(now - Duration::days(1))
     .bind(format!("{SEED}-sub-{suffix}"))
     .bind(fingerprint.as_slice())
-    .execute(&mut *tx)
-    .await
-    .expect("写入寄售投稿记录");
+    .run(&mut *tx, "写入寄售投稿记录")
+    .await;
 
     let lot_id = stable_id(SEED, &format!("lot-{suffix}"));
     sqlx::query(
@@ -139,9 +135,8 @@ async fn seed_auction_with_lot(pool: &sqlx::PgPool, seed: AuctionSeed<'_>) -> Uu
     .bind(submission_id)
     .bind(lot_status)
     .bind(end_at)
-    .execute(&mut *tx)
-    .await
-    .expect("写入测试 lot");
+    .run(&mut *tx, "写入测试 lot")
+    .await;
     tx.commit().await.expect("提交测试场次事务");
     auction_id
 }
@@ -215,12 +210,13 @@ async fn postgres_visible_preview_seeds_claims_publishes_and_transitions() {
     assert!(claimed_ids.contains(&preview_id));
     assert!(claimed_ids.contains(&isekai_live_id));
 
-    let draft_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM public.auction_forum_sync WHERE auction_id = $1")
-            .bind(isekai_draft_id)
-            .fetch_one(pool)
-            .await
-            .expect("检查 draft 未建帖");
+    let draft_count: i64 = scalar(
+        pool,
+        "SELECT count(*) FROM public.auction_forum_sync WHERE auction_id = $1",
+        isekai_draft_id,
+        "检查 draft 未建帖",
+    )
+    .await;
     assert_eq!(draft_count, 0, "draft 场次不应建立 auction_forum_sync 行");
 
     let preview_claim = claims
@@ -300,19 +296,16 @@ async fn postgres_visible_preview_seeds_claims_publishes_and_transitions() {
     )
     .bind(preview_id)
     .bind(now + Duration::seconds(2))
-    .execute(&mut *cancel_tx)
-    .await
-    .expect("将 Preview 场次转为 cancelled");
+    .run(&mut *cancel_tx, "将 Preview 场次转为 cancelled")
+    .await;
     sqlx::query("DELETE FROM public.auction_intake_targets WHERE auction_id = $1")
         .bind(preview_id)
-        .execute(&mut *cancel_tx)
-        .await
-        .expect("清理取消场次的收件目标");
+        .run(&mut *cancel_tx, "清理取消场次的收件目标")
+        .await;
     sqlx::query("UPDATE public.lots SET status = 'withdrawn' WHERE auction_id = $1")
         .bind(preview_id)
-        .execute(&mut *cancel_tx)
-        .await
-        .expect("将取消场次 lot 转为 withdrawn");
+        .run(&mut *cancel_tx, "将取消场次 lot 转为 withdrawn")
+        .await;
     sqlx::query(
         "UPDATE public.auction_forum_sync
          SET content_claim_token = NULL, content_claim_owner = NULL, content_lease_expires_at = NULL,
@@ -321,9 +314,8 @@ async fn postgres_visible_preview_seeds_claims_publishes_and_transitions() {
     )
     .bind(preview_id)
     .bind(now + Duration::seconds(2))
-    .execute(&mut *cancel_tx)
-    .await
-    .expect("释放内容租约以便测试取消终态刷新");
+    .run(&mut *cancel_tx, "释放内容租约以便测试取消终态刷新")
+    .await;
     cancel_tx.commit().await.expect("提交取消测试事务");
 
     let cancelled_claims = ForumReplyStore::claim_published_topics(
@@ -396,9 +388,8 @@ async fn postgres_unopened_preview_final_and_prepublish_cancelled_are_never_clai
         "INSERT INTO public.auction_forum_sync (auction_id, source_revision) VALUES ($1, 2)",
     )
     .bind(cancelled_prepublish_id)
-    .execute(pool)
-    .await
-    .expect("预置已取消场次的 pending sync 行");
+    .run(pool, "预置已取消场次的 pending sync 行")
+    .await;
 
     let claim_now = Timestamp::now() + Duration::seconds(1);
     let claims = ForumSyncStore::claim_due(
@@ -419,17 +410,15 @@ async fn postgres_unopened_preview_final_and_prepublish_cancelled_are_never_clai
             "SELECT count(*) FROM public.auction_forum_sync WHERE auction_id = $1",
         )
         .bind(excluded)
-        .fetch_one(pool)
-        .await
-        .expect("检查未建帖场次");
+        .one(pool, "检查未建帖场次")
+        .await;
         assert_eq!(count, 0, "场次 {excluded} 不应建立 auction_forum_sync 行");
     }
 
     let sync_row =
         sqlx::query("SELECT status FROM public.auction_forum_sync WHERE auction_id = $1")
             .bind(cancelled_prepublish_id)
-            .fetch_one(pool)
-            .await
-            .expect("查询未发布已取消场次同步行");
+            .one(pool, "查询未发布已取消场次同步行")
+            .await;
     assert_eq!(sync_row.try_get::<String, _>("status").expect("status"), "pending");
 }

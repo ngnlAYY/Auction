@@ -36,8 +36,7 @@ fn sort_nodes(plan: &[String]) -> Vec<&str> {
 
 #[tokio::test]
 async fn postgres_audit_list_uses_the_time_index_and_keyset_matches_total_order() {
-    let database = TestDatabase::create().await.expect("临时 PG18");
-    let owner = database.maintenance_store().await.expect("维护连接");
+    let (database, owner) = TestDatabase::owner().await;
     sqlx::raw_sql(AssertSqlSafe(format!(
         "INSERT INTO public.audit_records
             (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result, source)
@@ -100,8 +99,7 @@ async fn perf_audit_list() {
 
     const N: i64 = 1_000_000;
     const SINGLES: i64 = 3_000;
-    let database = TestDatabase::create().await.expect("临时 PG18");
-    let owner = database.maintenance_store().await.expect("维护连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     let insert = |from: i64, to: i64| {
         format!(

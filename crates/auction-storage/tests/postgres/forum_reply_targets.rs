@@ -10,6 +10,7 @@ use auction_time::{Duration, Timestamp};
 
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
+use crate::support::query_ext::RunExt;
 
 const SEED: &str = "forum-reply-targets";
 
@@ -31,17 +32,15 @@ async fn postgres_forum_lot_targets_carry_authoritative_start_prices() {
     .bind(now - Duration::hours(1))
     .bind(deadline)
     .bind(policy_snapshot(deadline, 50_000, 30_000))
-    .execute(pool)
-    .await
-    .expect("写入 live 场次");
+    .run(pool, "写入 live 场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_forum_sync (auction_id, status, thread_id, thread_url, title, body)
          VALUES ($1, 'published', '301', 'https://example.invalid/thread/301', 't', 'b')",
     )
     .bind(auction_id)
-    .execute(pool)
-    .await
-    .expect("写入已发布论坛主题");
+    .run(pool, "写入已发布论坛主题")
+    .await;
 
     let leader = stable_id(SEED, "leader");
     seed_user(pool, leader, "ForumTargetLeader").await;
@@ -66,9 +65,8 @@ async fn postgres_forum_lot_targets_carry_authoritative_start_prices() {
         .bind(format!("{SEED} equipment {index}"))
         .bind(*category)
         .bind(now - Duration::days(1))
-        .execute(pool)
-        .await
-        .expect("写入测试装备");
+        .run(pool, "写入测试装备")
+        .await;
         let lot_id = stable_id(SEED, &format!("lot-{index}"));
         sqlx::query(
             "INSERT INTO public.lots
@@ -87,9 +85,8 @@ async fn postgres_forum_lot_targets_carry_authoritative_start_prices() {
         .bind(deadline)
         .bind(*category)
         .bind(*category_number)
-        .execute(pool)
-        .await
-        .expect("写入测试 lot");
+        .run(pool, "写入测试 lot")
+        .await;
         lot_ids.push(LotId::from_uuid(lot_id));
     }
 
@@ -109,9 +106,6 @@ async fn postgres_forum_lot_targets_carry_authoritative_start_prices() {
             ("Sta01", lot_ids[2], price(70_000)),
         ]
     );
-
-    store.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 /// `P2` 回归：同一帖子允许满额 8 条 `notify` 订阅，第 9 条才因 `post_limit` 被拒绝。
@@ -137,9 +131,8 @@ async fn postgres_forum_notify_allows_eight_per_post_and_rejects_ninth() {
     .bind(now - Duration::hours(1))
     .bind(deadline)
     .bind(policy_snapshot(deadline, 50_000, 30_000))
-    .execute(pool)
-    .await
-    .expect("写入 live 场次");
+    .run(pool, "写入 live 场次")
+    .await;
 
     let watcher = stable_id("forum-notify-limit", "watcher");
     seed_user(pool, watcher, "ForumNotifyWatcher").await;
@@ -155,9 +148,8 @@ async fn postgres_forum_notify_allows_eight_per_post_and_rejects_ninth() {
         .bind(format!("{}", 42_000 + index))
         .bind(format!("Notify Equipment {index}"))
         .bind(now - Duration::days(1))
-        .execute(pool)
-        .await
-        .expect("写入装备");
+        .run(pool, "写入装备")
+        .await;
         let lot_id = stable_id("forum-notify-limit", &format!("lot-{index}"));
         sqlx::query(
             "INSERT INTO public.lots
@@ -170,9 +162,8 @@ async fn postgres_forum_notify_allows_eight_per_post_and_rejects_ninth() {
         .bind(equipment_id)
         .bind(i32::try_from(index + 1).unwrap())
         .bind(deadline)
-        .execute(pool)
-        .await
-        .expect("写入 lot");
+        .run(pool, "写入 lot")
+        .await;
         lots.push((LotId::from_uuid(lot_id), format!("One0{}", index + 1)));
     }
 
@@ -212,7 +203,4 @@ async fn postgres_forum_notify_allows_eight_per_post_and_rejects_ninth() {
             assert_eq!(result, NotifySubscription::Capped("post_limit"), "第 9 条应拒绝");
         }
     }
-
-    store.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }

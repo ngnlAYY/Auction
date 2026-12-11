@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::{assert_rejected, seed_user};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 async fn seed_stream(pool: &sqlx::PgPool, stream_key: &str) {
     sqlx::query("INSERT INTO public.realtime_streams (stream_key, next_sequence) VALUES ($1, 1)")
@@ -43,9 +44,8 @@ async fn ordered_sequences(pool: &sqlx::PgPool, stream_key: &str) -> Vec<(Uuid, 
          WHERE stream_key = $1 ORDER BY created_at, event_id",
     )
     .bind(stream_key)
-    .fetch_all(pool)
+    .all(pool, "读取事件序号")
     .await
-    .expect("读取事件序号")
     .into_iter()
     .map(|row| (row.get("event_id"), row.get("stream_sequence")))
     .collect()
@@ -76,9 +76,8 @@ async fn postgres_deferred_sequences_are_contiguous_and_idempotent() {
         "SELECT next_sequence FROM public.realtime_streams WHERE stream_key = $1",
     )
     .bind(&stream_key)
-    .fetch_one(&pool)
-    .await
-    .expect("读取计数行");
+    .one(&pool, "读取计数行")
+    .await;
     assert_eq!(next_sequence, 4, "计数行只推进已分配条数");
 
     // 幂等：没有待定事件时不再推进计数行。
@@ -88,9 +87,8 @@ async fn postgres_deferred_sequences_are_contiguous_and_idempotent() {
         "SELECT next_sequence FROM public.realtime_streams WHERE stream_key = $1",
     )
     .bind(&stream_key)
-    .fetch_one(&pool)
-    .await
-    .expect("读取计数行");
+    .one(&pool, "读取计数行")
+    .await;
     assert_eq!(next_sequence, 4);
 
     pool.close().await;
@@ -116,9 +114,8 @@ async fn postgres_deferred_bid_events_do_not_abort_under_serializable() {
             let mut transaction =
                 connection.begin().await.map_err(|error| error.to_string()).expect("开始事务");
             sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
-                .execute(&mut *transaction)
-                .await
-                .expect("设置隔离级别");
+                .run(&mut *transaction, "设置隔离级别")
+                .await;
             // 与竞价事务相同的写入形状：只 INSERT 事件行（stream_sequence 为 NULL）。
             sqlx::query(
                 "INSERT INTO public.realtime_events
@@ -175,9 +172,8 @@ async fn postgres_deferred_sequence_only_assigns_once() {
 
     sqlx::query("UPDATE public.realtime_events SET stream_sequence = 1 WHERE event_id = $1")
         .bind(event_id)
-        .execute(&pool)
-        .await
-        .expect("首次分配序号");
+        .run(&pool, "首次分配序号")
+        .await;
     let reassign =
         sqlx::query("UPDATE public.realtime_events SET stream_sequence = 2 WHERE event_id = $1")
             .bind(event_id)
@@ -229,9 +225,8 @@ async fn postgres_deferred_sequences_keep_the_accepted_bid_fact_order() {
          WHERE stream_key = $1 ORDER BY stream_sequence",
     )
     .bind(&stream_key)
-    .fetch_all(&pool)
+    .all(&pool, "读取事件序号")
     .await
-    .expect("读取事件序号")
     .into_iter()
     .map(|row| (row.get("origin_fact_index"), row.get("stream_sequence")))
     .collect();
@@ -292,9 +287,8 @@ async fn seed_bid_facts(pool: &sqlx::PgPool) -> BidFacts {
     .bind(auction_id)
     .bind(format!("{seed} auction"))
     .bind(&policy)
-    .execute(pool)
-    .await
-    .expect("写入测试场次");
+    .run(pool, "写入测试场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.equipment
             (id, world_id, external_equipment_id, name, category, collected_at)
@@ -303,9 +297,8 @@ async fn seed_bid_facts(pool: &sqlx::PgPool) -> BidFacts {
     .bind(equipment_id)
     .bind(format!("{seed}-eid"))
     .bind(format!("{seed} equipment"))
-    .execute(pool)
-    .await
-    .expect("写入测试装备");
+    .run(pool, "写入测试装备")
+    .await;
     sqlx::query(
         "INSERT INTO public.lots
             (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
@@ -317,9 +310,8 @@ async fn seed_bid_facts(pool: &sqlx::PgPool) -> BidFacts {
     .bind(auction_id)
     .bind(equipment_id)
     .bind(user_id)
-    .execute(pool)
-    .await
-    .expect("写入测试 lot");
+    .run(pool, "写入测试 lot")
+    .await;
 
     let command_id = Uuid::new_v4();
     sqlx::query(
@@ -330,9 +322,8 @@ async fn seed_bid_facts(pool: &sqlx::PgPool) -> BidFacts {
     .bind(command_id)
     .bind(auction_id)
     .bind([7_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入测试命令");
+    .run(pool, "写入测试命令")
+    .await;
 
     let first_bid = Uuid::new_v4();
     let second_bid = Uuid::new_v4();
@@ -351,9 +342,8 @@ async fn seed_bid_facts(pool: &sqlx::PgPool) -> BidFacts {
         .bind(user_id)
         .bind(120_000_i64 + i64::from(fact_index))
         .bind(i64::from(fact_index))
-        .execute(pool)
-        .await
-        .expect("写入测试出价事实");
+        .run(pool, "写入测试出价事实")
+        .await;
     }
 
     BidFacts { command_id, first_bid, second_bid }

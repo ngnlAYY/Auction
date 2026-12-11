@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::assert_rejected;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 async fn repeatable_read_issue(
     pool: sqlx::PgPool,
@@ -23,9 +24,8 @@ async fn repeatable_read_issue(
         "SELECT issued_amount FROM public.settlement_funding_sources WHERE id = $1",
     )
     .bind(source_id)
-    .fetch_one(&mut *transaction)
-    .await
-    .expect("建立一致快照");
+    .one(&mut *transaction, "建立一致快照")
+    .await;
     assert_eq!(issued, 0);
     barrier.wait().await;
     let inserted = sqlx::query(
@@ -98,9 +98,8 @@ async fn insert_alert_batch(
     .bind(terminal.then_some(now))
     .bind(terminal.then(|| "mooglemail:main:send:910001".to_owned()))
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入告警 delivery fixture");
+    .run(pool, "写入告警 delivery fixture")
+    .await;
     let claimed = status == "claimed";
     sqlx::query(
         "INSERT INTO public.operations_alert_batches
@@ -120,9 +119,8 @@ async fn insert_alert_batch(
     .bind((!claimed).then_some(now + Duration::minutes(1)))
     .bind([0x41_u8; 32].as_slice())
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入告警批次 fixture");
+    .run(pool, "写入告警批次 fixture")
+    .await;
     batch_id
 }
 
@@ -146,9 +144,8 @@ async fn postgres_migration_127_rejects_identity_mismatch_and_keeps_prepared_bat
          WHERE id = (SELECT delivery_id FROM public.operations_alert_batches WHERE id = $1)",
     )
     .bind(claimed_batch)
-    .execute(pool)
-    .await
-    .expect("修正 delivery 身份");
+    .run(pool, "修正 delivery 身份")
+    .await;
 
     let pending_batch = insert_alert_batch(pool, "pending", "prepared", true).await;
     let terminal_batch = insert_alert_batch(pool, "claimed", "succeeded", true).await;
@@ -157,15 +154,15 @@ async fn postgres_migration_127_rejects_identity_mismatch_and_keeps_prepared_bat
     for (batch, expected) in
         [(pending_batch, "pending"), (claimed_batch, "claimed"), (terminal_batch, "succeeded")]
     {
-        let status: String =
-            sqlx::query_scalar("SELECT status FROM public.operations_alert_batches WHERE id = $1")
-                .bind(batch)
-                .fetch_one(pool)
-                .await
-                .expect("读取批次状态");
+        let status: String = scalar(
+            pool,
+            "SELECT status FROM public.operations_alert_batches WHERE id = $1",
+            batch,
+            "读取批次状态",
+        )
+        .await;
         assert_eq!(status, expected);
     }
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -184,9 +181,8 @@ async fn postgres_migration_131_backfills_and_atomically_caps_split_funding_issu
          VALUES ($1, 'strict_cash', 'ready', 1)",
     )
     .bind(uid)
-    .execute(maintenance_pool)
-    .await
-    .expect("写入资金账户");
+    .run(maintenance_pool, "写入资金账户")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_funding_allocations
             (id, uid, purpose, amount, state, state_version)
@@ -194,9 +190,8 @@ async fn postgres_migration_131_backfills_and_atomically_caps_split_funding_issu
     )
     .bind(allocation_id)
     .bind(uid)
-    .execute(maintenance_pool)
-    .await
-    .expect("写入资金分配");
+    .run(maintenance_pool, "写入资金分配")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_funding_sources
             (id, uid, kind, source_key, amount, proof_digest)
@@ -205,9 +200,8 @@ async fn postgres_migration_131_backfills_and_atomically_caps_split_funding_issu
     .bind(source_id)
     .bind(uid)
     .bind(Uuid::new_v4())
-    .execute(maintenance_pool)
-    .await
-    .expect("写入待迁移资金来源");
+    .run(maintenance_pool, "写入待迁移资金来源")
+    .await;
     for amount in [30_i64, 20] {
         sqlx::query(
             "INSERT INTO public.settlement_funding_entries
@@ -220,23 +214,20 @@ async fn postgres_migration_131_backfills_and_atomically_caps_split_funding_issu
         .bind(allocation_id)
         .bind(source_id)
         .bind(amount)
-        .execute(maintenance_pool)
-        .await
-        .expect("写入既有拆分发行");
+        .run(maintenance_pool, "写入既有拆分发行")
+        .await;
     }
     postgres_migrate_to(maintenance_pool, 131).await.expect("迁移 131");
     sqlx::query("SELECT public.apply_auction_runtime_privileges()")
-        .fetch_one(maintenance_pool)
-        .await
-        .expect("重放权限授权后仍收紧 funding sources");
+        .one(maintenance_pool, "重放权限授权后仍收紧 funding sources")
+        .await;
 
     let tracked: i64 = sqlx::query_scalar(
         "SELECT issued_amount FROM public.settlement_funding_sources WHERE id = $1",
     )
     .bind(source_id)
-    .fetch_one(maintenance_pool)
-    .await
-    .expect("读取迁移回填累计额");
+    .one(maintenance_pool, "读取迁移回填累计额")
+    .await;
     assert_eq!(tracked, 50);
 
     let runtime = database.store().await.expect("连接运行账号");
@@ -271,17 +262,15 @@ async fn postgres_migration_131_backfills_and_atomically_caps_split_funding_issu
         .bind(allocation_id)
         .bind(source_id)
         .bind(amount)
-        .execute(runtime_pool)
-        .await
-        .expect("允许同一来源的合法拆分发行");
+        .run(runtime_pool, "允许同一来源的合法拆分发行")
+        .await;
     }
     let runtime_tracked: i64 = sqlx::query_scalar(
         "SELECT issued_amount FROM public.settlement_funding_sources WHERE id = $1",
     )
     .bind(source_id)
-    .fetch_one(runtime_pool)
-    .await
-    .expect("运行账号读取累计发行额");
+    .one(runtime_pool, "运行账号读取累计发行额")
+    .await;
     assert_eq!(runtime_tracked, 100, "来源分录触发器必须推进受保护的计数器");
     let over_cap = sqlx::query(
         "INSERT INTO public.settlement_funding_entries
@@ -307,9 +296,8 @@ async fn postgres_migration_131_backfills_and_atomically_caps_split_funding_issu
         "SELECT issued_amount FROM public.settlement_funding_sources WHERE id = $1",
     )
     .bind(source_id)
-    .fetch_one(maintenance_pool)
-    .await
-    .expect("读取累计发行");
+    .one(maintenance_pool, "读取累计发行")
+    .await;
     assert_eq!(tracked, 100);
     let race_source_id = Uuid::new_v4();
     sqlx::query(
@@ -320,9 +308,8 @@ async fn postgres_migration_131_backfills_and_atomically_caps_split_funding_issu
     .bind(race_source_id)
     .bind(uid)
     .bind(Uuid::new_v4())
-    .execute(maintenance_pool)
-    .await
-    .expect("写入并发发行来源");
+    .run(maintenance_pool, "写入并发发行来源")
+    .await;
     let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(2));
     let (first, second) = tokio::join!(
         repeatable_read_issue(
@@ -344,9 +331,8 @@ async fn postgres_migration_131_backfills_and_atomically_caps_split_funding_issu
          GROUP BY source.issued_amount",
     )
     .bind(race_source_id)
-    .fetch_one(maintenance_pool)
-    .await
-    .expect("读取并发发行结果");
+    .one(maintenance_pool, "读取并发发行结果")
+    .await;
     assert_eq!(race_totals, (60, 1));
     runtime_pool.close().await;
     maintenance_pool.close().await;
@@ -367,9 +353,8 @@ async fn postgres_migration_131_preserves_record_opening_quarantine_issues() {
          VALUES ($1, 'record_only', 'ready', 1)",
     )
     .bind(uid)
-    .execute(pool)
-    .await
-    .expect("写入只记账账户");
+    .run(pool, "写入只记账账户")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_funding_allocations (id, uid, purpose, amount)
          VALUES ($1, $3, 'quarantine', 40), ($2, $3, 'proprietary', 0)",
@@ -377,9 +362,8 @@ async fn postgres_migration_131_preserves_record_opening_quarantine_issues() {
     .bind(quarantine)
     .bind(proprietary)
     .bind(uid)
-    .execute(pool)
-    .await
-    .expect("写入开账用途余额");
+    .run(pool, "写入开账用途余额")
+    .await;
     let create_source = |source_id, command_id, amount| {
         sqlx::query(
             "INSERT INTO public.settlement_funding_sources
@@ -408,13 +392,11 @@ async fn postgres_migration_131_preserves_record_opening_quarantine_issues() {
     let historical_source = Uuid::new_v4();
     let historical_command = Uuid::new_v4();
     create_source(historical_source, historical_command, 40_i64)
-        .execute(pool)
-        .await
-        .expect("写入历史开账来源");
+        .run(pool, "写入历史开账来源")
+        .await;
     issue(historical_source, historical_command, quarantine, 40_i64, [0x32; 32])
-        .execute(pool)
-        .await
-        .expect("写入保留旧命令摘要的开账分录");
+        .run(pool, "写入保留旧命令摘要的开账分录")
+        .await;
     postgres_migrate_to(pool, 131).await.expect("非零历史开账可升级到 131");
 
     let runtime = database.store().await.expect("连接运行账号");
@@ -428,9 +410,8 @@ async fn postgres_migration_131_preserves_record_opening_quarantine_issues() {
         "issue 来源必须匹配冻结结算与 record_only 责任事实",
     );
     issue(source, command, quarantine, 60, [0x31; 32])
-        .execute(runtime_pool)
-        .await
-        .expect("新开账仍可记录非零隔离责任");
+        .run(runtime_pool, "新开账仍可记录非零隔离责任")
+        .await;
     assert_rejected(
         issue(source, command, quarantine, 1, [0x31; 32]).execute(runtime_pool).await,
         "23514",
@@ -440,9 +421,8 @@ async fn postgres_migration_131_preserves_record_opening_quarantine_issues() {
         "SELECT issued_amount FROM public.settlement_funding_sources WHERE uid = $1 ORDER BY amount",
     )
     .bind(uid)
-    .fetch_all(runtime_pool)
-    .await
-    .expect("读取历史回填与新发行的累计额度");
+    .all(runtime_pool, "读取历史回填与新发行的累计额度")
+    .await;
     assert_eq!(issued, [40, 60]);
     runtime_pool.close().await;
     pool.close().await;

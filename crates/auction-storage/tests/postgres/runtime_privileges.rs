@@ -174,9 +174,6 @@ async fn postgres_runtime_account_cannot_run_ddl_truncate_or_rewrite_append_only
         None
     );
     assert_eq!(sqlstate(&maintenance, "DROP TABLE public.w99_runtime_probe").await, None);
-
-    runtime.postgres_pool().close().await;
-    maintenance.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -225,9 +222,6 @@ async fn postgres_runtime_privileges_replay_closes_entire_function_chain() {
             "{statement}"
         );
     }
-
-    runtime.postgres_pool().close().await;
-    maintenance.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -267,15 +261,11 @@ async fn postgres_runtime_privileges_replay_keeps_funding_source_write_limits() 
         .as_deref(),
         Some(INSUFFICIENT_PRIVILEGE)
     );
-
-    runtime.postgres_pool().close().await;
-    maintenance.postgres_pool().close().await;
 }
 
 #[tokio::test]
 async fn postgres_000155_append_only_triggers_reject_owner_mutation_and_allow_credential_delete() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, maintenance) = support::TestDatabase::owner().await;
 
     // 即使作为表 owner，12 张新增只追加表的 TRUNCATE（含 CASCADE）也会被语句级触发器（55000）拒绝。
     for table in &APPEND_ONLY_TABLES[11..] {
@@ -363,14 +353,11 @@ async fn postgres_000155_append_only_triggers_reject_owner_mutation_and_allow_cr
         .as_deref(),
         Some("55000")
     );
-
-    maintenance.postgres_pool().close().await;
 }
 
 #[tokio::test]
 async fn postgres_000155_append_only_and_frozen_tables_reject_owner_truncate() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, maintenance) = support::TestDatabase::owner().await;
 
     let protected_tables = [
         "auction_settlements",
@@ -403,8 +390,6 @@ async fn postgres_000155_append_only_and_frozen_tables_reject_owner_truncate() {
             "{statement} 即使以 owner 执行也必须被 BEFORE TRUNCATE 触发器拒绝"
         );
     }
-
-    maintenance.postgres_pool().close().await;
 }
 
 // 运行账号写权限清单与目录的漂移校验：`ci/checks/runtime-privileges.manifest` 是静态门禁

@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::{seed_user, stable_id};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const SEED: &str = "forum-identity-name-conflict";
 
@@ -20,9 +21,8 @@ async fn counts(pool: &PgPool) -> (i64, i64, i64) {
                 (SELECT count(*) FROM public.forum_bidder_identities),
                 (SELECT count(*) FROM public.forum_identity_history)",
     )
-    .fetch_one(pool)
+    .one(pool, "统计身份相关行数")
     .await
-    .expect("统计身份相关行数")
 }
 
 async fn user_snapshot(pool: &PgPool, user_id: Uuid) -> (String, Option<String>, i64) {
@@ -30,18 +30,16 @@ async fn user_snapshot(pool: &PgPool, user_id: Uuid) -> (String, Option<String>,
         "SELECT username, forum_account_id, state_version FROM public.users WHERE id = $1",
     )
     .bind(user_id)
-    .fetch_one(pool)
+    .one(pool, "读取用户快照")
     .await
-    .expect("读取用户快照")
 }
 
 async fn bind_forum_account(pool: &PgPool, user_id: Uuid, forum_account_id: &str) {
     sqlx::query("UPDATE public.users SET forum_account_id = $2 WHERE id = $1")
         .bind(user_id)
         .bind(forum_account_id)
-        .execute(pool)
-        .await
-        .expect("绑定论坛账号");
+        .run(pool, "绑定论坛账号")
+        .await;
 }
 
 #[tokio::test]

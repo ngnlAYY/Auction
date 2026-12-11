@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const SEED: &str = "bid-log-proxies";
 const START_PRICE: i64 = 50_000;
@@ -54,14 +55,12 @@ async fn seed(admin: &DatabaseStore) -> Seeded {
     .bind(opened)
     .bind(deadline)
     .bind(policy_snapshot(deadline, START_PRICE, BID_STEP))
-    .execute(pool)
-    .await
-    .expect("写入测试场次");
+    .run(pool, "写入测试场次")
+    .await;
     sqlx::query("INSERT INTO public.realtime_streams (stream_key, next_sequence) VALUES ($1, 1)")
         .bind(format!("auction:{auction_id}"))
-        .execute(pool)
-        .await
-        .expect("写入测试 stream");
+        .run(pool, "写入测试 stream")
+        .await;
     let players = PLAYERS.map(|player| stable_id(SEED, player));
     for (player, user_id) in PLAYERS.iter().zip(players) {
         seed_user(pool, user_id, &player_name(player)).await;
@@ -74,9 +73,8 @@ async fn seed(admin: &DatabaseStore) -> Seeded {
     )
     .bind(equipment_id)
     .bind(opened)
-    .execute(pool)
-    .await
-    .expect("写入测试装备");
+    .run(pool, "写入测试装备")
+    .await;
     let lot_id = stable_id(SEED, "lot");
     sqlx::query(
         "INSERT INTO public.lots
@@ -89,9 +87,8 @@ async fn seed(admin: &DatabaseStore) -> Seeded {
     .bind(equipment_id)
     .bind(START_PRICE)
     .bind(deadline)
-    .execute(pool)
-    .await
-    .expect("写入测试 lot");
+    .run(pool, "写入测试 lot")
+    .await;
     Seeded { auction_id, lot_id, players }
 }
 
@@ -206,9 +203,7 @@ async fn first_page_plan(pool: &PgPool, auction_id: Uuid) -> String {
 
 #[tokio::test]
 async fn postgres_bid_log_shows_proxies_defeated_by_proxies_including_slow_ones() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let Seeded { auction_id, lot_id, players } = seed(&admin).await;
     let [slow_a, ordinary_b, fast_c, slow_e, fast_f] = players;
     let commands = DatabaseCompetitionCommands::new(Arc::new(service.clone()));
@@ -302,17 +297,12 @@ async fn postgres_bid_log_shows_proxies_defeated_by_proxies_including_slow_ones(
         plan.contains("bid_proxy_transitions_ranked_below_origin_idx"),
         "落败查找没有走部分索引：{plan}"
     );
-
-    service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 #[tokio::test]
 async fn postgres_proxy_history_partitions_same_timestamp_bids_by_creation_fact() {
     for (second_maximum, second_bid) in [(400_000, None), (600_000, Some(530_000))] {
-        let database = support::TestDatabase::create().await.expect("克隆模板库");
-        let admin = database.maintenance_store().await.expect("以维护账号连接");
-        let service = database.store().await.expect("以运行账号连接");
+        let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
         let Seeded { lot_id, players, .. } = seed(&admin).await;
         let [slow_a, ordinary_b, fast_c, ..] = players;
 
@@ -375,9 +365,7 @@ async fn postgres_proxy_history_partitions_same_timestamp_bids_by_creation_fact(
 
 #[tokio::test]
 async fn postgres_proxy_history_uses_legacy_time_boundary_without_creation_bid() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let Seeded { lot_id, players, .. } = seed(&admin).await;
     let [actor, challenger, ..] = players;
     let commands = DatabaseCompetitionCommands::new(Arc::new(service.clone()));
@@ -406,9 +394,8 @@ async fn postgres_proxy_history_uses_legacy_time_boundary_without_creation_bid()
     )
     .bind(lot_id)
     .bind(actor)
-    .fetch_one(&mut *tx)
-    .await
-    .expect("写入历史领先投影");
+    .one(&mut *tx, "写入历史领先投影")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_commands
             (command_id, command_kind, aggregate_id, request_hash, result_code, created_at)
@@ -420,9 +407,8 @@ async fn postgres_proxy_history_uses_legacy_time_boundary_without_creation_bid()
     .bind(lot_id)
     .bind([7_u8; 32].as_slice())
     .bind(created_at)
-    .execute(&mut *tx)
-    .await
-    .expect("写入分离的历史命令");
+    .run(&mut *tx, "写入分离的历史命令")
+    .await;
     sqlx::query(
         "WITH inserted_authorization AS (
             INSERT INTO public.bid_proxy_authorizations
@@ -444,9 +430,8 @@ async fn postgres_proxy_history_uses_legacy_time_boundary_without_creation_bid()
     .bind(actor)
     .bind(creation_command_id)
     .bind(created_at)
-    .execute(&mut *tx)
-    .await
-    .expect("写入历史授权与创建转换");
+    .run(&mut *tx, "写入历史授权与创建转换")
+    .await;
     sqlx::query(
         "INSERT INTO public.bids
             (id, command_id, fact_index, lot_id, bidder_user_id, amount, mechanism,
@@ -460,9 +445,8 @@ async fn postgres_proxy_history_uses_legacy_time_boundary_without_creation_bid()
     .bind(deadline)
     .bind(version)
     .bind(created_at)
-    .execute(&mut *tx)
-    .await
-    .expect("写入与历史授权同时刻的代理出价");
+    .run(&mut *tx, "写入与历史授权同时刻的代理出价")
+    .await;
     tx.commit().await.expect("提交历史代理夹具");
 
     let mut page = service
@@ -473,17 +457,12 @@ async fn postgres_proxy_history_uses_legacy_time_boundary_without_creation_bid()
     page.proxies.sort_unstable_by_key(|proxy| proxy.usage_number);
     assert_eq!(page.proxies[0].bid.as_ref().map(|bid| bid.amount), Some(START_PRICE));
     assert_eq!(page.proxies[1].bid.as_ref().map(|bid| bid.id), Some(bid_id));
-
-    service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 /// 历史超 1B 活动代理在持久化加载后可降额至 1B 上限内并可幂等重放，但降成仍超 1B 的目标额必须被拒。
 #[tokio::test]
 async fn postgres_persisted_over_cap_proxy_can_lower_within_cap() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let Seeded { lot_id, players, .. } = seed(&admin).await;
     let [actor, rival, ..] = players;
     let pool = admin.postgres_pool();
@@ -503,9 +482,8 @@ async fn postgres_persisted_over_cap_proxy_can_lower_within_cap() {
     .bind(lot_id)
     .bind([9_u8; 32].as_slice())
     .bind(created_at)
-    .execute(&mut *tx)
-    .await
-    .expect("写入超 1B 代理创建账本");
+    .run(&mut *tx, "写入超 1B 代理创建账本")
+    .await;
     sqlx::query(
         "INSERT INTO public.bid_proxy_authorizations
             (authorization_id, lot_id, user_id, authorization_sequence, usage_number,
@@ -518,9 +496,8 @@ async fn postgres_persisted_over_cap_proxy_can_lower_within_cap() {
     .bind(actor)
     .bind(creation_command_id)
     .bind(created_at)
-    .execute(&mut *tx)
-    .await
-    .expect("写入超 1B 活动代理");
+    .run(&mut *tx, "写入超 1B 活动代理")
+    .await;
     sqlx::query(
         "INSERT INTO public.bid_proxy_authorization_transitions
             (authorization_id, transition_number, transition_kind, origin_command_id,
@@ -530,9 +507,8 @@ async fn postgres_persisted_over_cap_proxy_can_lower_within_cap() {
     .bind(authorization_id)
     .bind(creation_command_id)
     .bind(created_at)
-    .execute(&mut *tx)
-    .await
-    .expect("写入超 1B 代理创建转换");
+    .run(&mut *tx, "写入超 1B 代理创建转换")
+    .await;
     sqlx::query(
         "INSERT INTO public.bids
             (id, command_id, fact_index, lot_id, bidder_user_id, amount, mechanism,
@@ -545,9 +521,8 @@ async fn postgres_persisted_over_cap_proxy_can_lower_within_cap() {
     .bind(actor)
     .bind(deadline)
     .bind(created_at)
-    .execute(&mut *tx)
-    .await
-    .expect("写入初始代理出价");
+    .run(&mut *tx, "写入初始代理出价")
+    .await;
     sqlx::query(
         "UPDATE public.lots
          SET current_price = 900000000,
@@ -561,9 +536,8 @@ async fn postgres_persisted_over_cap_proxy_can_lower_within_cap() {
     .bind(lot_id)
     .bind(actor)
     .bind(created_at)
-    .execute(&mut *tx)
-    .await
-    .expect("更新 lot 领先状态");
+    .run(&mut *tx, "更新 lot 领先状态")
+    .await;
     tx.commit().await.expect("提交超 1B 代理夹具");
 
     let commands = DatabaseCompetitionCommands::new(Arc::new(service.clone()));
@@ -609,7 +583,4 @@ async fn postgres_persisted_over_cap_proxy_can_lower_within_cap() {
         .place_bid(place_bid("over-cap-rival-bid", lot_id, rival, 980_000_000))
         .await
         .expect("竞对出价");
-
-    service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }

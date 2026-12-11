@@ -18,8 +18,7 @@ async fn database_name(store: &DatabaseStore) -> String {
 
 #[tokio::test]
 async fn postgres_maintenance_evidence_reads_schema_identity_and_current_history() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, store) = support::TestDatabase::owner().await;
     let name = database_name(&store).await;
 
     let inventory = store.collect_retention_inventory(&name).await.expect("保留盘点");
@@ -53,8 +52,6 @@ async fn postgres_maintenance_evidence_reads_schema_identity_and_current_history
         store.collect_recovery_preflight(&name).await,
         Err(RecoveryPreflightError::SchemaIdentityInvalid)
     );
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -70,8 +67,6 @@ async fn postgres_maintenance_evidence_reports_missing_migration_history_on_empt
     let preflight = store.collect_recovery_preflight(&name).await.expect("空库恢复预检");
     assert!(!preflight.schema_identity_present && preflight.schema_identity.is_none());
     assert!(!preflight.migration_history_present && preflight.migration.is_none());
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -115,6 +110,4 @@ async fn postgres_recovery_preflight_counts_database_local_foreign_objects() {
     let mapping = store.collect_recovery_preflight(&name).await.expect("mapping 恢复预检");
     assert_eq!(mapping.user_object_count, 3, "user mapping 的 catalog identity 必须计数");
     assert!(!mapping.restore_preflight_passed, "含 user mapping 的目标必须拒绝");
-
-    store.postgres_pool().close().await;
 }

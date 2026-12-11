@@ -12,6 +12,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 use crate::support::retention::{
     insert_admin_session, insert_event, insert_failure, insert_heartbeat, insert_public_session,
 };
@@ -50,9 +51,8 @@ async fn postgres_retention_dry_run_counts_runtime_candidates_without_mutation()
     // 实时事件：三条超过 30 天。第一条被失败记录引用、第二条被新事件重放引用，
     // 第三条无引用；新事件排除。
     sqlx::query("INSERT INTO public.realtime_streams (stream_key) VALUES ('events:main')")
-        .execute(&mut *connection)
-        .await
-        .expect("插入流");
+        .run(&mut *connection, "插入流")
+        .await;
     let blocked_by_failure = insert_event(&mut *connection, "events:main", 1, old(31), None).await;
     let blocked_by_replay = insert_event(&mut *connection, "events:main", 2, old(31), None).await;
     let deletable = insert_event(&mut *connection, "events:main", 3, old(31), None).await;
@@ -71,9 +71,8 @@ async fn postgres_retention_dry_run_counts_runtime_candidates_without_mutation()
     )
     .bind(user)
     .bind(vec![7_u8; 32])
-    .execute(&mut *connection)
-    .await
-    .expect("插入用户");
+    .run(&mut *connection, "插入用户")
+    .await;
     insert_public_session(&mut *connection, user, 1, old(60), None, Some(old(1))).await;
     insert_public_session(&mut *connection, user, 2, old(60), Some(old(31)), None).await;
     insert_public_session(
@@ -102,9 +101,8 @@ async fn postgres_retention_dry_run_counts_runtime_candidates_without_mutation()
     insert_admin_session(&mut *connection, 13, "grace", old(60), old(1), None).await;
 
     let database_name: String = sqlx::query("SELECT current_database() AS name")
-        .fetch_one(&mut *connection)
+        .one(&mut *connection, "读取数据库名")
         .await
-        .expect("读取数据库名")
         .try_get("name")
         .expect("数据库名列");
     drop(connection);
@@ -174,9 +172,8 @@ async fn postgres_retention_dry_run_counts_runtime_candidates_without_mutation()
               + (SELECT COUNT(*) FROM public.public_sessions)
               + (SELECT COUNT(*) FROM public.admin_sessions) AS total",
     )
-    .fetch_one(pool)
+    .one(pool, "统计行数")
     .await
-    .expect("统计行数")
     .try_get("total")
     .expect("total 列");
     assert_eq!(remaining, 3 + 4 + 4 + 5 + 4);
@@ -186,8 +183,7 @@ async fn postgres_retention_dry_run_counts_runtime_candidates_without_mutation()
         "SELECT EXISTS (SELECT 1 FROM public.realtime_events WHERE event_id = $1)",
     )
     .bind(deletable)
-    .fetch_one(pool)
-    .await
-    .expect("读取事件");
+    .one(pool, "读取事件")
+    .await;
     assert!(exists);
 }

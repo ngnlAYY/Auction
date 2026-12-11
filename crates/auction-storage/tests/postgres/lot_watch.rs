@@ -29,6 +29,7 @@ use uuid::Uuid;
 use crate::support;
 use crate::support::fixtures::{seed_user, wait_for_condition};
 use crate::support::lock_waiters::lock_wait_observed;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 const WORKER: &str = "lot-watch-deadline-test";
 const PM_SENDER: &str = "424242";
@@ -94,9 +95,8 @@ async fn seed_watch(
     .bind(opened)
     .bind(deadline)
     .bind(&policy)
-    .execute(pool)
-    .await
-    .expect("写入测试场次");
+    .run(pool, "写入测试场次")
+    .await;
 
     sqlx::query(
         "INSERT INTO public.equipment
@@ -108,9 +108,8 @@ async fn seed_watch(
     .bind(format!("{seed} equipment"))
     .bind(opened)
     .bind(world)
-    .execute(pool)
-    .await
-    .expect("写入测试装备");
+    .run(pool, "写入测试装备")
+    .await;
 
     sqlx::query(
         "INSERT INTO public.lots
@@ -123,9 +122,8 @@ async fn seed_watch(
     .bind(equipment_id)
     .bind(leader_id)
     .bind(deadline)
-    .execute(pool)
-    .await
-    .expect("写入测试 lot");
+    .run(pool, "写入测试 lot")
+    .await;
 
     sqlx::query(
         "INSERT INTO public.lot_watches (user_id, lot_id, watched, channel, version)
@@ -133,9 +131,8 @@ async fn seed_watch(
     )
     .bind(watcher_id)
     .bind(lot_id)
-    .execute(pool)
-    .await
-    .expect("写入测试标记");
+    .run(pool, "写入测试标记")
+    .await;
 
     // 迁移 000090 起 lot 创建事务会写入初始领先周期（cycle = 首次状态版本）；
     // 测试需要显式的第 2 周期，因此覆盖同一行而不是再插入一行。
@@ -147,9 +144,8 @@ async fn seed_watch(
     )
     .bind(lot_id)
     .bind(leader_id)
-    .execute(pool)
-    .await
-    .expect("写入领先周期");
+    .run(pool, "写入领先周期")
+    .await;
 
     // 被超越的出价事实：只用于冻结通知来源，不参与本次退役判定。
     let bid_command = Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{seed}-command").as_bytes());
@@ -162,9 +158,8 @@ async fn seed_watch(
     .bind(bid_command)
     .bind(auction_id)
     .bind([2_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入测试命令");
+    .run(pool, "写入测试命令")
+    .await;
     sqlx::query(
         "INSERT INTO public.bids
             (id, command_id, fact_index, lot_id, bidder_user_id, amount, mechanism,
@@ -176,9 +171,8 @@ async fn seed_watch(
     .bind(lot_id)
     .bind(leader_id)
     .bind(deadline)
-    .execute(pool)
-    .await
-    .expect("写入测试出价");
+    .run(pool, "写入测试出价")
+    .await;
 
     if channel == "pm" {
         let notification = lot_watch_pm_notification(
@@ -211,16 +205,14 @@ async fn seed_watch(
         .bind(&notification.recipient)
         .bind(&notification.payload)
         .bind(Timestamp::now())
-        .execute(pool)
-        .await
-        .expect("写入 PM 提醒来源");
+        .run(pool, "写入 PM 提醒来源")
+        .await;
         sqlx::query(
             "INSERT INTO public.lot_watch_pm_deliveries (notification_id, status) VALUES ($1, 'pending')",
         )
         .bind(notification.notification_id)
-        .execute(pool)
-        .await
-        .expect("写入 PM 队列");
+        .run(pool, "写入 PM 队列")
+        .await;
         return WatchFixture {
             lot_id,
             notification_id: notification.notification_id,
@@ -269,9 +261,8 @@ async fn seed_watch(
     .bind(&command.origin_id)
     .bind(&command.recipient)
     .bind(&payload)
-    .execute(pool)
-    .await
-    .expect("写入提醒投递");
+    .run(pool, "写入提醒投递")
+    .await;
     sqlx::query(
         "INSERT INTO public.lot_watch_notifications
             (id, user_id, lot_id, leadership_cycle, displaced_bid_id, watch_version, delivery_id,
@@ -288,9 +279,8 @@ async fn seed_watch(
     .bind(&command.recipient)
     .bind(&payload)
     .bind(Timestamp::now())
-    .execute(pool)
-    .await
-    .expect("写入提醒来源");
+    .run(pool, "写入提醒来源")
+    .await;
     WatchFixture { lot_id, notification_id, delivery_id: Some(notification_id) }
 }
 
@@ -446,23 +436,21 @@ async fn postgres_lot_watch_mail_gate_uses_authoritative_lot_leader() {
     )
     .await;
     let pool = store.postgres_pool();
-    let watcher: Uuid =
-        sqlx::query_scalar("SELECT user_id FROM public.lot_watch_notifications WHERE id = $1")
-            .bind(fixture.notification_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取提醒收件人");
+    let watcher: Uuid = scalar(
+        pool,
+        "SELECT user_id FROM public.lot_watch_notifications WHERE id = $1",
+        fixture.notification_id,
+        "读取提醒收件人",
+    )
+    .await;
     sqlx::query("UPDATE public.lot_watch_leadership SET leader_user_id = $2 WHERE lot_id = $1")
         .bind(fixture.lot_id)
         .bind(watcher)
-        .execute(pool)
-        .await
-        .expect("模拟滞后的领先投影");
+        .run(pool, "模拟滞后的领先投影")
+        .await;
 
     let claims = claim_mail(&store).await;
     assert_eq!(claims.len(), 1, "权威 lot 领先者不是收件人时提醒仍应可领取");
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -534,8 +522,6 @@ async fn postgres_lot_watch_mail_reminder_fence_starts_sending_before_the_deadli
     );
     let cadence_after = outbid_cadence(&store).await;
     assert!(cadence_after > cadence_before, "进入 sending 必须推进出价提醒的发送节奏");
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -802,19 +788,19 @@ async fn postgres_lot_watch_pm_gate_uses_authoritative_lot_leader() {
     )
     .await;
     let pool = store.postgres_pool();
-    let watcher: Uuid =
-        sqlx::query_scalar("SELECT user_id FROM public.lot_watch_notifications WHERE id = $1")
-            .bind(fixture.notification_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取提醒收件人");
+    let watcher: Uuid = scalar(
+        pool,
+        "SELECT user_id FROM public.lot_watch_notifications WHERE id = $1",
+        fixture.notification_id,
+        "读取提醒收件人",
+    )
+    .await;
     // 收件人已重新领先：权威 lot 行在出价事务内更新，领先投影仍停在旧领先者。
     sqlx::query("UPDATE public.lots SET leader_user_id = $2 WHERE id = $1")
         .bind(fixture.lot_id)
         .bind(watcher)
-        .execute(pool)
-        .await
-        .expect("更新权威 lot 领先者");
+        .run(pool, "更新权威 lot 领先者")
+        .await;
 
     let claim = pm_claim(&store).await.expect("PM 提醒仍可被领取");
     assert_eq!(claim.message.notification_id, fixture.notification_id);
@@ -838,17 +824,20 @@ async fn postgres_lot_watch_outbox_serializes_with_explicit_unwatch() {
         seed_watch(&store, "outbox-unwatch", "main", "mm", Timestamp::now() + Duration::minutes(5))
             .await;
     let pool = store.postgres_pool().clone();
-    let watcher: Uuid =
-        sqlx::query_scalar("SELECT user_id FROM public.lot_watch_notifications WHERE id = $1")
-            .bind(fixture.notification_id)
-            .fetch_one(&pool)
-            .await
-            .expect("读取提醒收件人");
-    let auction_id: Uuid = sqlx::query_scalar("SELECT auction_id FROM public.lots WHERE id = $1")
-        .bind(fixture.lot_id)
-        .fetch_one(&pool)
-        .await
-        .expect("读取测试场次");
+    let watcher: Uuid = scalar(
+        &pool,
+        "SELECT user_id FROM public.lot_watch_notifications WHERE id = $1",
+        fixture.notification_id,
+        "读取提醒收件人",
+    )
+    .await;
+    let auction_id: Uuid = scalar(
+        &pool,
+        "SELECT auction_id FROM public.lots WHERE id = $1",
+        fixture.lot_id,
+        "读取测试场次",
+    )
+    .await;
 
     // 收件人重新领先后又被新的挑战者反超：outbox 会尝试为收件人再创建一条被超提醒。
     let challenger = Uuid::new_v4();
@@ -856,15 +845,13 @@ async fn postgres_lot_watch_outbox_serializes_with_explicit_unwatch() {
     sqlx::query("UPDATE public.lot_watch_leadership SET leader_user_id = $2 WHERE lot_id = $1")
         .bind(fixture.lot_id)
         .bind(watcher)
-        .execute(&pool)
-        .await
-        .expect("收件人重新领先");
+        .run(&pool, "收件人重新领先")
+        .await;
     sqlx::query("UPDATE public.lots SET leader_user_id = $2 WHERE id = $1")
         .bind(fixture.lot_id)
         .bind(watcher)
-        .execute(&pool)
-        .await
-        .expect("同步权威领先者");
+        .run(&pool, "同步权威领先者")
+        .await;
 
     let command_id = Uuid::new_v4();
     sqlx::query(
@@ -875,9 +862,8 @@ async fn postgres_lot_watch_outbox_serializes_with_explicit_unwatch() {
     .bind(command_id)
     .bind(auction_id)
     .bind([9_u8; 32].as_slice())
-    .execute(&pool)
-    .await
-    .expect("写入挑战命令");
+    .run(&pool, "写入挑战命令")
+    .await;
     let bid_id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO public.bids
@@ -890,9 +876,8 @@ async fn postgres_lot_watch_outbox_serializes_with_explicit_unwatch() {
     .bind(fixture.lot_id)
     .bind(challenger)
     .bind(Timestamp::now() + Duration::minutes(5))
-    .execute(&pool)
-    .await
-    .expect("写入挑战出价");
+    .run(&pool, "写入挑战出价")
+    .await;
     sqlx::query(
         "INSERT INTO public.lot_watch_events
             (event_id, event_kind, lot_id, user_id, bid_id, state_version,
@@ -903,18 +888,16 @@ async fn postgres_lot_watch_outbox_serializes_with_explicit_unwatch() {
     .bind(fixture.lot_id)
     .bind(challenger)
     .bind(bid_id)
-    .execute(&pool)
-    .await
-    .expect("写入待处理标记事件");
+    .run(&pool, "写入待处理标记事件")
+    .await;
 
     // 模拟显式取消命令：先取 lot 行锁，再写标记与撤销，提交前保持未决。
     let mut connection = pool.acquire().await.expect("取得取消事务连接");
     let mut unwatch = connection.begin().await.expect("开始取消事务");
     sqlx::query("SELECT id FROM public.lots WHERE id = $1 FOR UPDATE")
         .bind(fixture.lot_id)
-        .execute(&mut *unwatch)
-        .await
-        .expect("锁定 lot 行");
+        .run(&mut *unwatch, "锁定 lot 行")
+        .await;
     sqlx::query(
         "UPDATE public.lot_watches SET watched = false, version = version + 1,
              updated_at = clock_timestamp()
@@ -922,9 +905,8 @@ async fn postgres_lot_watch_outbox_serializes_with_explicit_unwatch() {
     )
     .bind(watcher)
     .bind(fixture.lot_id)
-    .execute(&mut *unwatch)
-    .await
-    .expect("写入取消标记");
+    .run(&mut *unwatch, "写入取消标记")
+    .await;
     sqlx::query(
         "UPDATE public.lot_watch_notifications
          SET invalidated_at = clock_timestamp(), invalidation_reason = 'unwatched'
@@ -932,9 +914,8 @@ async fn postgres_lot_watch_outbox_serializes_with_explicit_unwatch() {
     )
     .bind(watcher)
     .bind(fixture.lot_id)
-    .execute(&mut *unwatch)
-    .await
-    .expect("撤销既有提醒");
+    .run(&mut *unwatch, "撤销既有提醒")
+    .await;
 
     let worker_store = store.clone();
     let processing =
@@ -945,9 +926,8 @@ async fn postgres_lot_watch_outbox_serializes_with_explicit_unwatch() {
             "SELECT status FROM public.lot_watch_events WHERE lot_id = $1",
         )
         .bind(fixture.lot_id)
-        .fetch_one(&pool)
+        .one(&pool, "读取事件领取状态")
         .await
-        .expect("读取事件领取状态")
             == "processing"
     })
     .await;
@@ -965,9 +945,8 @@ async fn postgres_lot_watch_outbox_serializes_with_explicit_unwatch() {
     )
     .bind(watcher)
     .bind(fixture.lot_id)
-    .fetch_one(&pool)
-    .await
-    .expect("读取提醒条数");
+    .one(&pool, "读取提醒条数")
+    .await;
     assert_eq!(total, 1, "取消提交后不得再插入新的提醒");
     let live: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.lot_watch_notifications
@@ -975,9 +954,8 @@ async fn postgres_lot_watch_outbox_serializes_with_explicit_unwatch() {
     )
     .bind(watcher)
     .bind(fixture.lot_id)
-    .fetch_one(&pool)
-    .await
-    .expect("读取有效提醒条数");
+    .one(&pool, "读取有效提醒条数")
+    .await;
     assert_eq!(live, 0, "已取消的标记不得留下可发送的提醒");
     pool.close().await;
 }
@@ -1027,7 +1005,6 @@ async fn postgres_unwatch_retires_pending_slow_proxy_reminder() {
     .expect("读取待定提醒状态");
     assert_eq!(status, "retired");
     assert_eq!(reason.as_deref(), Some("watch_removed"));
-    store.postgres_pool().close().await;
 }
 
 /// 设置收件人的渠道偏好，让其重新领先后被新的挑战者反超，并处理这条标记事件。
@@ -1038,17 +1015,20 @@ async fn outbid_watcher_with_preference(
     preference: &str,
 ) -> Uuid {
     let pool = store.postgres_pool().clone();
-    let watcher: Uuid =
-        sqlx::query_scalar("SELECT user_id FROM public.lot_watch_notifications WHERE id = $1")
-            .bind(fixture.notification_id)
-            .fetch_one(&pool)
-            .await
-            .expect("读取提醒收件人");
-    let auction_id: Uuid = sqlx::query_scalar("SELECT auction_id FROM public.lots WHERE id = $1")
-        .bind(fixture.lot_id)
-        .fetch_one(&pool)
-        .await
-        .expect("读取测试场次");
+    let watcher: Uuid = scalar(
+        &pool,
+        "SELECT user_id FROM public.lot_watch_notifications WHERE id = $1",
+        fixture.notification_id,
+        "读取提醒收件人",
+    )
+    .await;
+    let auction_id: Uuid = scalar(
+        &pool,
+        "SELECT auction_id FROM public.lots WHERE id = $1",
+        fixture.lot_id,
+        "读取测试场次",
+    )
+    .await;
     sqlx::query(
         "UPDATE public.users SET lot_watch_channel = $2,
              lot_watch_channel_version = lot_watch_channel_version + 1
@@ -1056,24 +1036,21 @@ async fn outbid_watcher_with_preference(
     )
     .bind(watcher)
     .bind(preference)
-    .execute(&pool)
-    .await
-    .expect("写入渠道偏好");
+    .run(&pool, "写入渠道偏好")
+    .await;
 
     let challenger = Uuid::new_v4();
     seed_user(&pool, challenger, &format!("challenger-{challenger}")).await;
     sqlx::query("UPDATE public.lot_watch_leadership SET leader_user_id = $2 WHERE lot_id = $1")
         .bind(fixture.lot_id)
         .bind(watcher)
-        .execute(&pool)
-        .await
-        .expect("收件人重新领先");
+        .run(&pool, "收件人重新领先")
+        .await;
     sqlx::query("UPDATE public.lots SET leader_user_id = $2 WHERE id = $1")
         .bind(fixture.lot_id)
         .bind(watcher)
-        .execute(&pool)
-        .await
-        .expect("同步权威领先者");
+        .run(&pool, "同步权威领先者")
+        .await;
 
     let command_id = Uuid::new_v4();
     sqlx::query(
@@ -1084,9 +1061,8 @@ async fn outbid_watcher_with_preference(
     .bind(command_id)
     .bind(auction_id)
     .bind([9_u8; 32].as_slice())
-    .execute(&pool)
-    .await
-    .expect("写入挑战命令");
+    .run(&pool, "写入挑战命令")
+    .await;
     let bid_id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO public.bids
@@ -1099,9 +1075,8 @@ async fn outbid_watcher_with_preference(
     .bind(fixture.lot_id)
     .bind(challenger)
     .bind(Timestamp::now() + Duration::minutes(5))
-    .execute(&pool)
-    .await
-    .expect("写入挑战出价");
+    .run(&pool, "写入挑战出价")
+    .await;
     sqlx::query(
         "INSERT INTO public.lot_watch_events
             (event_id, event_kind, lot_id, user_id, bid_id, state_version,
@@ -1112,9 +1087,8 @@ async fn outbid_watcher_with_preference(
     .bind(fixture.lot_id)
     .bind(challenger)
     .bind(bid_id)
-    .execute(&pool)
-    .await
-    .expect("写入待处理标记事件");
+    .run(&pool, "写入待处理标记事件")
+    .await;
 
     let batch = store.process_due(WORKER.to_owned(), 60, 10).await.expect("标记事件处理成功");
     assert_eq!(batch.completed, 1);
@@ -1164,7 +1138,6 @@ async fn postgres_lot_watch_both_channels_create_one_source_per_channel() {
     // 测试账号没有绑定论坛账号：PM 来源照常建立，但投递按缺收件人收口，不影响 MM。
     let (status, failure, _) = pm_state(&store, *pm_id).await;
     assert_eq!((status.as_str(), failure.as_deref()), ("suppressed", Some("recipient_missing")));
-    store.postgres_pool().close().await;
 }
 
 /// 迁移 000105：两个渠道都关闭时标记只作收藏，被超不产生任何来源或待定事实；
@@ -1195,7 +1168,6 @@ async fn postgres_lot_watch_no_channel_creates_no_source() {
             .await
             .expect("读取领先周期");
     assert_eq!(cycle, 3, "不发提醒也要推进领先周期");
-    store.postgres_pool().close().await;
 }
 
 /// 渠道偏好闭集 none/mm/pm/both：none 可保存并推进版本；启用 PM 但渠道不可用时拒绝；
@@ -1237,7 +1209,6 @@ async fn postgres_lot_watch_preference_accepts_the_channel_set() {
     assert_matches!(invalid, Err(LotWatchError::Invalid));
     let stored = LotWatchPreferencePort::get(&store, watcher).await.expect("重读偏好");
     assert_eq!((stored.channel.as_str(), stored.version), ("none", 2));
-    store.postgres_pool().close().await;
 }
 
 /// 回归：持续失败的标记事件在 attempts 很大时释放租约不得整数溢出；事件必须回到 pending、
@@ -1264,9 +1235,8 @@ async fn postgres_lot_watch_poison_event_release_keeps_error_and_capped_backoff(
     .bind(target.lot_id)
     .bind(bidder)
     .bind(foreign_bid)
-    .execute(pool)
-    .await
-    .expect("写入租约已过期的毒事件");
+    .run(pool, "写入租约已过期的毒事件")
+    .await;
 
     let batch = store.process_due(WORKER.to_owned(), 60, 1).await.expect("处理标记事件");
     assert_eq!((batch.claimed, batch.completed, batch.retried), (1, 0, 1));
@@ -1276,16 +1246,14 @@ async fn postgres_lot_watch_poison_event_release_keeps_error_and_capped_backoff(
          FROM public.lot_watch_events WHERE event_id = $1",
     )
     .bind(event_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取毒事件");
+    .one(pool, "读取毒事件")
+    .await;
     assert_eq!(row.get::<String, _>("status"), "pending");
     assert_eq!(row.get::<Option<String>, _>("last_error_code").as_deref(), Some("bid_missing"));
     assert_eq!(row.get::<i32, _>("attempts"), 41);
     assert_eq!(row.get::<Option<String>, _>("lease_owner"), None);
     let delay = row.get::<f64, _>("delay_seconds");
     assert!((50.0..=60.0).contains(&delay), "退避应封顶 60 秒：{delay}");
-    store.postgres_pool().close().await;
 }
 
 /// `[ST-P1-15]` 回归：场次处于 `final` 阶段时，未到截止时间的待定被超提醒不得被预检退役或事件处理退役；
@@ -1306,9 +1274,8 @@ async fn postgres_lot_watch_final_phase_keeps_pending_notifications() {
          WHERE id = (SELECT auction_id FROM public.lots WHERE id = $1)",
     )
     .bind(fixture.lot_id)
-    .execute(pool)
-    .await
-    .expect("将场次置为 final");
+    .run(pool, "将场次置为 final")
+    .await;
     sqlx::query(
         "WITH inserted_authorization AS (
             INSERT INTO public.bid_proxy_authorizations
@@ -1330,9 +1297,8 @@ async fn postgres_lot_watch_final_phase_keeps_pending_notifications() {
     .bind(fixture.lot_id)
     .bind(watcher)
     .bind(Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{seed}-command").as_bytes()))
-    .execute(pool)
-    .await
-    .expect("写入有效 slow 代理");
+    .run(pool, "写入有效 slow 代理")
+    .await;
     sqlx::query(
         "INSERT INTO public.lot_watch_pending_notifications
             (id, user_id, lot_id, leadership_cycle, displaced_bid_id, watch_version,
@@ -1344,9 +1310,8 @@ async fn postgres_lot_watch_final_phase_keeps_pending_notifications() {
     .bind(fixture.lot_id)
     .bind(bid_id)
     .bind(format!("{seed}-w"))
-    .execute(pool)
-    .await
-    .expect("写入待定被超提醒");
+    .run(pool, "写入待定被超提醒")
+    .await;
     sqlx::query(
         "INSERT INTO public.lot_watch_events
             (event_id, event_kind, lot_id, user_id, bid_id, state_version, occurred_at,
@@ -1357,9 +1322,8 @@ async fn postgres_lot_watch_final_phase_keeps_pending_notifications() {
     .bind(fixture.lot_id)
     .bind(Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{seed}-leader").as_bytes()))
     .bind(bid_id)
-    .execute(pool)
-    .await
-    .expect("写入标记事件驱动 resolve_pending");
+    .run(pool, "写入标记事件驱动 resolve_pending")
+    .await;
 
     let now = Timestamp::now();
     let grace = std::time::Duration::from_secs(60);
@@ -1370,25 +1334,22 @@ async fn postgres_lot_watch_final_phase_keeps_pending_notifications() {
         "SELECT status FROM public.lot_watch_pending_notifications WHERE id = $1",
     )
     .bind(pending_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取 final 阶段待定提醒");
+    .one(pool, "读取 final 阶段待定提醒")
+    .await;
     assert_eq!(status_in_final, "pending", "final 阶段不得把待定被超提醒退役");
 
     let mut tx = pool.begin().await.expect("开启结拍事务");
     sqlx::query("UPDATE public.lots SET status = 'sold' WHERE id = $1")
         .bind(fixture.lot_id)
-        .execute(&mut *tx)
-        .await
-        .expect("将 lot 置为 sold");
+        .run(&mut *tx, "将 lot 置为 sold")
+        .await;
     sqlx::query(
         "UPDATE public.auctions SET status = 'settled'
          WHERE id = (SELECT auction_id FROM public.lots WHERE id = $1)",
     )
     .bind(fixture.lot_id)
-    .execute(&mut *tx)
-    .await
-    .expect("将场次置为 settled");
+    .run(&mut *tx, "将场次置为 settled")
+    .await;
     tx.commit().await.expect("提交结拍状态");
     store.begin_claim_cycle(Timestamp::now(), grace).await.expect("settled 阶段运行投递预检");
 
@@ -1397,10 +1358,8 @@ async fn postgres_lot_watch_final_phase_keeps_pending_notifications() {
          WHERE id = $1",
     )
     .bind(pending_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取 settled 阶段待定提醒");
+    .one(pool, "读取 settled 阶段待定提醒")
+    .await;
     assert_eq!(status_settled, "retired");
     assert_eq!(reason_settled.as_deref(), Some("lot_closed"));
-    store.postgres_pool().close().await;
 }

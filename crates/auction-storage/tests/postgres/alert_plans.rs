@@ -25,6 +25,7 @@ use crate::alert_entry_equivalence::{legacy_paired_sql, legacy_snapshot_sql, res
 use crate::perf::{PlanSummary, explain, seed, write_report};
 use crate::settlement_returns::plans::seed_returns;
 use crate::support;
+use crate::support::query_ext::FetchExt;
 
 /// 迁移 000110 的两个部分索引；改名前必须同步此处。
 const OPEN_INDEX: &str = "settlement_obligation_fulfillments_open_idx";
@@ -148,9 +149,8 @@ async fn index_definitions(pool: &PgPool) -> Vec<String> {
     )
     .bind(format!("public.{OPEN_INDEX}"))
     .bind(format!("public.{BLOCKED_INDEX}"))
-    .fetch_all(pool)
-    .await
-    .expect("读取现行部分索引定义");
+    .all(pool, "读取现行部分索引定义")
+    .await;
     assert_eq!(definitions.len(), 2, "现行部分索引应都存在");
     definitions
 }

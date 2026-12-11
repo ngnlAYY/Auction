@@ -32,6 +32,7 @@ use super::recovery_returns::{
 };
 use crate::support;
 use crate::support::doubles::FixedClock;
+use crate::support::query_ext::FetchExt;
 
 const MAILBOX: &str = "mooglemail:main";
 
@@ -309,17 +310,14 @@ async fn postgres_processor_return_evidence_is_consumed_by_recovery() {
              WHERE recovery_id = $1 AND kind = 'reclaim_equipment_take'",
         )
         .bind(recovery_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取收回动作");
+        .one(pool, "读取收回动作")
+        .await;
         assert_eq!(attachments, vec![sale.external_equipment_id.clone()]);
     }
     assert!(
         store.record_due_return(Timestamp::now()).await.expect("队列排空不报错").is_none(),
         "两封退件都已消费"
     );
-
-    store.postgres_pool().close().await;
 }
 
 /// 恢复记录的付款义务只有首寄：证据带派发引用时不能证明退回的是本记录那次发送，按内容不符隔离
@@ -355,6 +353,4 @@ async fn postgres_recovery_return_with_dispatch_reference_is_isolated() {
     assert_eq!(advance.blocking_code.as_deref(), Some("evidence_mismatch"));
     assert!(advance.action_kinds.is_empty());
     assert_eq!(consumed_returns(pool, recovery_id).await, 1);
-
-    store.postgres_pool().close().await;
 }

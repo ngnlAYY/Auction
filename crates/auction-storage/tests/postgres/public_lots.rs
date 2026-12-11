@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
+use crate::support::query_ext::{RunExt, scalar};
 
 /// 写入一场指定状态的场次与若干（装备分类, lot 状态）拍品；装备默认 300 级。
 async fn seed_auction(
@@ -70,9 +71,8 @@ async fn seed_auction_with_levels(
     .bind(opens_at)
     .bind(deadline)
     .bind(policy_snapshot(deadline, 50_000, 30_000))
-    .execute(&mut *transaction)
-    .await
-    .expect("写入测试场次");
+    .run(&mut *transaction, "写入测试场次")
+    .await;
     if status == "preview" {
         sqlx::query(
             "INSERT INTO public.auction_intake_targets (world_id, auction_id, target_status)
@@ -80,9 +80,8 @@ async fn seed_auction_with_levels(
         )
         .bind(world)
         .bind(auction_id)
-        .execute(&mut *transaction)
-        .await
-        .expect("写入预览收件目标");
+        .run(&mut *transaction, "写入预览收件目标")
+        .await;
     }
     transaction.commit().await.expect("提交种子事务");
     for (index, (category, lot_status, level)) in lots.iter().enumerate() {
@@ -104,9 +103,8 @@ async fn seed_auction_with_levels(
         .bind(*category)
         .bind(attributes)
         .bind(now - Duration::days(1))
-        .execute(pool)
-        .await
-        .expect("写入测试装备");
+        .run(pool, "写入测试装备")
+        .await;
         let number = i32::try_from(index + 1).expect("lot number");
         // 待定拍品必须挂在一条投稿上（`lots_pending_submission_check`），投稿又引用命令账本；
         // 进行中场次的正式行映射要求卖家，因此 live 场次也为所有 lot 写入投稿。邮箱按场次
@@ -124,9 +122,8 @@ async fn seed_auction_with_levels(
             .bind(command_id)
             .bind(auction_id)
             .bind(request_hash.as_slice())
-            .execute(pool)
-            .await
-            .expect("写入测试投稿命令");
+            .run(pool, "写入测试投稿命令")
+            .await;
             let submission_id = stable_id(seed, &format!("submission-{index}"));
             sqlx::query(
                 "INSERT INTO public.auction_submissions
@@ -140,9 +137,8 @@ async fn seed_auction_with_levels(
             .bind(format!("mooglemail:{world}"))
             .bind(format!("{}-{world}-{index}", 2_000 + sequence * 100))
             .bind(now - Duration::days(1))
-            .execute(pool)
-            .await
-            .expect("写入测试投稿");
+            .run(pool, "写入测试投稿")
+            .await;
             Some(submission_id)
         } else {
             None
@@ -161,9 +157,8 @@ async fn seed_auction_with_levels(
         .bind(deadline)
         .bind(*category)
         .bind(submission_id)
-        .execute(pool)
-        .await
-        .expect("写入测试 lot");
+        .run(pool, "写入测试 lot")
+        .await;
     }
     auction_id
 }
@@ -209,8 +204,7 @@ fn expected(pairs: &[(&str, i64)]) -> BTreeMap<String, i64> {
 
 #[tokio::test]
 async fn postgres_public_settled_auction_summary_uses_directory_visibility_and_deadline() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let seed_store = database.maintenance_store().await.expect("维护账号连接");
+    let (database, seed_store) = support::TestDatabase::owner().await;
     let pool = seed_store.postgres_pool();
     let settled = seed_auction(
         pool,
@@ -224,16 +218,16 @@ async fn postgres_public_settled_auction_summary_uses_directory_visibility_and_d
     let disabled = seed_auction(pool, "summary-disabled", "isekai", 2, "settled", &[]).await;
     let live = seed_auction(pool, "summary-live", "main", 3, "live", &[]).await;
     sqlx::query("UPDATE public.worlds SET enabled = false WHERE id = 'isekai'")
-        .execute(pool)
-        .await
-        .expect("停用异世界");
+        .run(pool, "停用异世界")
+        .await;
 
-    let scheduled: Timestamp =
-        sqlx::query_scalar("SELECT scheduled_end_at FROM public.auctions WHERE id = $1")
-            .bind(settled)
-            .fetch_one(pool)
-            .await
-            .expect("场次计划截止时间");
+    let scheduled: Timestamp = scalar(
+        pool,
+        "SELECT scheduled_end_at FROM public.auctions WHERE id = $1",
+        settled,
+        "场次计划截止时间",
+    )
+    .await;
     let deadline = scheduled + Duration::hours(1);
     // 撤拍 lot 的截止更晚，场次表的截止也与公开 lot 不同。
     sqlx::query(
@@ -243,9 +237,8 @@ async fn postgres_public_settled_auction_summary_uses_directory_visibility_and_d
     )
     .bind(settled)
     .bind(deadline)
-    .execute(pool)
-    .await
-    .expect("设置各 lot 的不同截止时间");
+    .run(pool, "设置各 lot 的不同截止时间")
+    .await;
 
     let store = database.store().await.expect("运行账号连接");
     let directory = store
@@ -286,8 +279,7 @@ async fn postgres_public_settled_auction_summary_uses_directory_visibility_and_d
 
 #[tokio::test]
 async fn postgres_public_lot_counts_follow_the_auction_status_in_one_query() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let seed_store = database.maintenance_store().await.expect("维护账号连接");
+    let (database, seed_store) = support::TestDatabase::owner().await;
     let pool = seed_store.postgres_pool();
 
     // 进行中：live/sold/unsold 计入，pending 不计入。
@@ -368,8 +360,7 @@ async fn postgres_public_lot_counts_follow_the_auction_status_in_one_query() {
 
 #[tokio::test]
 async fn postgres_public_live_lot_multi_category_first_page_filters_before_paging() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let seed_store = database.maintenance_store().await.expect("维护账号连接");
+    let (database, seed_store) = support::TestDatabase::owner().await;
     let live = seed_auction(
         seed_store.postgres_pool(),
         "multi-category-live",
@@ -419,17 +410,15 @@ async fn set_proxy_default_mode(pool: &PgPool, auction_id: Uuid, value: &Value) 
     )
     .bind(auction_id)
     .bind(value.to_string())
-    .execute(pool)
-    .await
-    .expect("改写冻结策略的代理默认模式");
+    .run(pool, "改写冻结策略的代理默认模式")
+    .await;
 }
 
 /// 当前场次快照（含预览场次）带出该场冻结策略的代理默认模式；该字段被带外改成 JSON null 时
 /// 当前场次与实时预检都失败关闭，不以 fast 兜底，恢复后照常读取。
 #[tokio::test]
 async fn postgres_current_auction_carries_the_frozen_proxy_default_mode() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let seed_store = database.maintenance_store().await.expect("维护账号连接");
+    let (database, seed_store) = support::TestDatabase::owner().await;
     let pool = seed_store.postgres_pool();
     let live = seed_auction(pool, "current-live", "main", 1, "live", &[("Cloth", "live")]).await;
     let preview =
@@ -494,8 +483,7 @@ fn assert_seeded_lot(seeded: &BTreeMap<Uuid, (&str, i64)>, lot: &PublicPreviewLo
 
 #[tokio::test]
 async fn postgres_public_lot_categories_follow_the_domain_mapping() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let seed_store = database.maintenance_store().await.expect("维护账号连接");
+    let (database, seed_store) = support::TestDatabase::owner().await;
     let samples = category_samples();
     let lots: Vec<(&str, &str)> = samples.iter().map(|category| (*category, "pending")).collect();
     let auction_id =
@@ -559,8 +547,7 @@ async fn postgres_public_lot_categories_follow_the_domain_mapping() {
 
 #[tokio::test]
 async fn postgres_public_lot_multi_category_pages_stay_continuous() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let seed_store = database.maintenance_store().await.expect("维护账号连接");
+    let (database, seed_store) = support::TestDatabase::owner().await;
     // 所选分类在全局顺序里交错，另混入未选分类；无等级与超过等级上限各一件，确保预筛选真的排除行。
     let lots: &[(&str, Option<i64>)] = &[
         ("One-Handed", Some(300)),
@@ -713,9 +700,8 @@ async fn seed_bid_log(pool: &PgPool, seed: &str, lots: &[(&str, i32)]) -> (Uuid,
     .bind(now - Duration::hours(4))
     .bind(deadline)
     .bind(policy_snapshot(deadline, 50_000, 30_000))
-    .execute(pool)
-    .await
-    .expect("写入测试场次");
+    .run(pool, "写入测试场次")
+    .await;
     let mut lot_ids = Vec::with_capacity(lots.len());
     for (index, (category, category_number)) in lots.iter().enumerate() {
         let equipment_id = stable_id(seed, &format!("equipment-{index}"));
@@ -729,9 +715,8 @@ async fn seed_bid_log(pool: &PgPool, seed: &str, lots: &[(&str, i32)]) -> (Uuid,
         .bind(format!("{seed} equipment {index}"))
         .bind(*category)
         .bind(now - Duration::days(1))
-        .execute(pool)
-        .await
-        .expect("写入测试装备");
+        .run(pool, "写入测试装备")
+        .await;
         let lot_id = stable_id(seed, &format!("lot-{index}"));
         sqlx::query(
             "INSERT INTO public.lots
@@ -747,9 +732,8 @@ async fn seed_bid_log(pool: &PgPool, seed: &str, lots: &[(&str, i32)]) -> (Uuid,
         .bind(deadline)
         .bind(*category)
         .bind(*category_number)
-        .execute(pool)
-        .await
-        .expect("写入测试 lot");
+        .run(pool, "写入测试 lot")
+        .await;
         let command_id = stable_id(seed, &format!("command-{index}"));
         let mut request_hash = [0_u8; 32];
         request_hash[..16].copy_from_slice(command_id.as_bytes());
@@ -761,9 +745,8 @@ async fn seed_bid_log(pool: &PgPool, seed: &str, lots: &[(&str, i32)]) -> (Uuid,
         .bind(command_id)
         .bind(lot_id)
         .bind(request_hash.as_slice())
-        .execute(pool)
-        .await
-        .expect("写入测试竞价命令");
+        .run(pool, "写入测试竞价命令")
+        .await;
         sqlx::query(
             "INSERT INTO public.bids
                 (id, command_id, fact_index, lot_id, bidder_user_id, amount, mechanism,
@@ -775,9 +758,8 @@ async fn seed_bid_log(pool: &PgPool, seed: &str, lots: &[(&str, i32)]) -> (Uuid,
         .bind(lot_id)
         .bind(bidder)
         .bind(deadline)
-        .execute(pool)
-        .await
-        .expect("写入测试竞价事实");
+        .run(pool, "写入测试竞价事实")
+        .await;
         lot_ids.push(lot_id);
     }
     (auction_id, lot_ids)
@@ -797,8 +779,7 @@ fn bid_log_request(auction_id: Uuid, lot_code: &str) -> PublicBidLogListRequest 
 
 #[tokio::test]
 async fn postgres_bid_log_lot_code_search_matches_rust_lot_codes() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let seed_store = database.maintenance_store().await.expect("维护账号连接");
+    let (database, seed_store) = support::TestDatabase::owner().await;
     // 类别内序号覆盖一位、两位与三位，检验两位补零；未知分类回退为 `Lot` 前缀。
     let lots = [
         ("One-Handed", 1),

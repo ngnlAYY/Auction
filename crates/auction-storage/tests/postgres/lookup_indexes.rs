@@ -7,13 +7,16 @@ use serde_json::Value;
 use sqlx::{AssertSqlSafe, PgPool, Row};
 
 use crate::support;
+use crate::support::query_ext::scalar;
 
 async fn index_def(pool: &PgPool, name: &str) -> String {
-    sqlx::query_scalar("SELECT pg_get_indexdef(c.oid) FROM pg_class c WHERE c.relname = $1")
-        .bind(name)
-        .fetch_one(pool)
-        .await
-        .expect("索引应存在")
+    scalar(
+        pool,
+        "SELECT pg_get_indexdef(c.oid) FROM pg_class c WHERE c.relname = $1",
+        name,
+        "索引应存在",
+    )
+    .await
 }
 
 /// 禁用顺序扫描后取 JSON 计划文本；语句与生产同形，仅把参数换成字面量。
@@ -30,8 +33,7 @@ async fn plan_of(pool: &PgPool, statement: &str) -> String {
 
 #[tokio::test]
 async fn postgres_retention_lookup_indexes_lead_with_referencing_columns() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, store) = support::TestDatabase::owner().await;
     let pool = store.postgres_pool();
 
     let replay = index_def(pool, "realtime_events_replay_of_event_idx").await;
@@ -70,8 +72,7 @@ async fn postgres_retention_lookup_indexes_lead_with_referencing_columns() {
 
 #[tokio::test]
 async fn postgres_retention_artifact_replay_probe_uses_partial_indexes() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, store) = support::TestDatabase::owner().await;
     let pool = store.postgres_pool();
 
     let consumed = index_def(pool, "audit_records_retention_artifact_consumed_idx").await;

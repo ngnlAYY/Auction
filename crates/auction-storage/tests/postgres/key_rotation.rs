@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::seed_user;
+use crate::support::query_ext::RunExt;
 
 #[tokio::test]
 async fn postgres_key_reference_inventory_and_rotation_cover_admin_command_responses() {
@@ -45,8 +46,6 @@ async fn postgres_key_reference_inventory_and_rotation_cover_admin_command_respo
         .await
         .expect("替换后扫描命令响应信封");
     assert!(remaining.is_empty());
-
-    store.postgres_pool().close().await;
 }
 
 async fn seed_command_response(pool: &PgPool, command_id: Uuid, user_id: Uuid, key_id: &str) {
@@ -63,7 +62,6 @@ async fn seed_command_response(pool: &PgPool, command_id: Uuid, user_id: Uuid, k
     .bind([1_u8; 8].as_slice())
     .bind([2_u8; 12].as_slice())
     .bind(key_id)
-    .execute(pool)
-    .await
-    .expect("写入命令响应信封");
+    .run(pool, "写入命令响应信封")
+    .await;
 }

@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, stable_id};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const SEED: &str = "forum-content-write-intent";
 
@@ -35,9 +36,8 @@ async fn seed_published_topic(pool: &PgPool, name: &str, sequence: i32) -> Uuid 
     .bind(sequence)
     // 每个世界同时只允许一场活跃拍卖，奇偶序号分别落在两个世界。
     .bind(if sequence % 2 == 1 { "main" } else { "isekai" })
-    .execute(pool)
-    .await
-    .expect("写入 live 场次");
+    .run(pool, "写入 live 场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_forum_sync
             (auction_id, status, thread_id, thread_url, title, body, catalog_post_id,
@@ -47,9 +47,8 @@ async fn seed_published_topic(pool: &PgPool, name: &str, sequence: i32) -> Uuid 
                  '401', '402', 'log', 1, now(), 2)",
     )
     .bind(auction_id)
-    .execute(pool)
-    .await
-    .expect("写入已发布论坛主题");
+    .run(pool, "写入已发布论坛主题")
+    .await;
     auction_id
 }
 
@@ -72,9 +71,8 @@ async fn make_stale_claim(
     .bind(auction_id)
     .bind(intent)
     .bind(error_code)
-    .execute(pool)
-    .await
-    .expect("构造陈旧 claim");
+    .run(pool, "构造陈旧 claim")
+    .await;
 }
 
 async fn claim(store: &impl ForumReplyStore, offset_seconds: i64) -> ForumReplyTopic {
@@ -98,9 +96,8 @@ async fn state(pool: &PgPool, auction_id: Uuid) -> (Option<String>, Option<Strin
          FROM public.auction_forum_sync WHERE auction_id = $1",
     )
     .bind(auction_id)
-    .fetch_one(pool)
+    .one(pool, "读取行状态")
     .await
-    .expect("读取行状态")
 }
 
 fn contents() -> ForumFixedPostContents {
@@ -135,9 +132,6 @@ async fn postgres_forum_stale_claim_without_intent_is_not_marked_write_unknown()
     let topic = claim(&store, 0).await;
     assert_eq!(topic.content_last_error_code.as_deref(), Some("write_unknown"));
     assert_eq!(state(pool, gated).await.0.as_deref(), Some("write_unknown"));
-
-    store.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -159,9 +153,6 @@ async fn postgres_forum_stale_claim_with_intent_is_marked_write_unknown() {
     let topic = claim(&store, 0).await;
     assert_eq!(topic.content_last_error_code.as_deref(), Some("write_unknown"));
     assert_eq!(topic.content_write_intent, None);
-
-    store.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -247,9 +238,6 @@ async fn postgres_forum_write_intent_is_fenced_and_cleared_by_outcomes() {
         .await
         .expect("记录镜像");
     assert_eq!(state(pool, auction_id).await, (None, None));
-
-    store.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 fn proven_thread(pages: Vec<&str>) -> ForumRenderedThread {
@@ -282,9 +270,8 @@ async fn mirror(pool: &PgPool, auction_id: Uuid) -> Mirror {
          FROM public.auction_forum_sync AS sync WHERE sync.auction_id = $1",
     )
     .bind(auction_id)
-    .fetch_one(pool)
+    .one(pool, "读取镜像快照")
     .await
-    .expect("读取镜像快照")
 }
 
 #[tokio::test]
@@ -300,17 +287,15 @@ async fn postgres_forum_proof_clear_adopts_mirror_and_pages_only_under_fence() {
          WHERE auction_id = $1",
     )
     .bind(auction_id)
-    .execute(pool)
-    .await
-    .expect("改为两页布局");
+    .run(pool, "改为两页布局")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_forum_catalog_pages (auction_id, post_number, post_id, body)
          VALUES ($1, 2, '402', 'old page')",
     )
     .bind(auction_id)
-    .execute(pool)
-    .await
-    .expect("写入续页");
+    .run(pool, "写入续页")
+    .await;
     make_stale_claim(pool, auction_id, Some(CONTENTS_JSON), None).await;
     let topic = claim(&store, 0).await;
     assert_eq!(topic.content_last_error_code.as_deref(), Some("write_unknown"));
@@ -361,9 +346,6 @@ async fn postgres_forum_proof_clear_adopts_mirror_and_pages_only_under_fence() {
     let other = proven_thread(vec!["other page"]);
     assert!(store.clear_content_write_gate(topic, other, proven_log(), now).await.is_err());
     assert_eq!(mirror(pool, auction_id).await, after);
-
-    store.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -382,9 +364,8 @@ async fn postgres_migration_159_marks_in_flight_claims_as_legacy_unknown() {
          WHERE auction_id = $1",
     )
     .bind(claimed)
-    .execute(pool)
-    .await
-    .expect("构造旧版在途 claim");
+    .run(pool, "构造旧版在途 claim")
+    .await;
 
     postgres_migrate_to(pool, 159).await.expect("迁移到 159");
 
@@ -398,6 +379,4 @@ async fn postgres_migration_159_marks_in_flight_claims_as_legacy_unknown() {
     .execute(pool)
     .await;
     assert!(invalid.is_err(), "CHECK 必须拒绝闭集之外的 kind");
-
-    admin.postgres_pool().close().await;
 }

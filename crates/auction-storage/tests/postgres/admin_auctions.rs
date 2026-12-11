@@ -136,6 +136,4 @@ async fn postgres_admin_auction_snapshot_matches_across_schedule_and_lists() {
     let expected = serde_json::to_value(&scheduled.auction).expect("序列化排期快照");
     assert_eq!(serde_json::to_value(&entry.auction).expect("序列化列表快照"), expected);
     assert_eq!(serde_json::to_value(&lots.auction).expect("序列化 lot 页快照"), expected);
-
-    store.postgres_pool().close().await;
 }

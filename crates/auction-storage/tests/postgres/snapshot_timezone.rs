@@ -11,6 +11,7 @@ use sqlx::{AssertSqlSafe, PgConnection, Row};
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// UTC、跨日期变更线正偏移、负偏移、非整点偏移与使用夏令时的地区。
 const ZONES: [&str; 5] =
@@ -19,16 +20,14 @@ const ZONES: [&str; 5] =
 /// 时区名只来自本文件的固定常量，不接受外部输入。
 async fn set_time_zone(connection: &mut PgConnection, zone: &str) {
     sqlx::query(AssertSqlSafe(format!("SET TimeZone = '{zone}'")))
-        .execute(&mut *connection)
-        .await
-        .expect("切换会话时区");
+        .run(&mut *connection, "切换会话时区")
+        .await;
 }
 
 async fn evaluate(connection: &mut PgConnection, sql: &str) -> bool {
     sqlx::query(AssertSqlSafe(sql.to_owned()))
-        .fetch_one(&mut *connection)
+        .one(&mut *connection, "求值快照证明")
         .await
-        .expect("求值快照证明")
         .get::<bool, _>(0)
 }
 
@@ -61,9 +60,8 @@ async fn seed(connection: &mut PgConnection) -> Fixture {
     .bind(digest.as_slice())
     .bind(fixture.obligation_id.to_string())
     .bind(fixture.command_id)
-    .execute(&mut *connection)
-    .await
-    .expect("写入失败投递");
+    .run(&mut *connection, "写入失败投递")
+    .await;
 
     // 义务用临时表承载：证明比较式只依赖行本身，不需要完整结算夹具。
     sqlx::query(
@@ -74,17 +72,15 @@ async fn seed(connection: &mut PgConnection) -> Fixture {
              amount bigint NOT NULL,
              created_at timestamptz NOT NULL)",
     )
-    .execute(&mut *connection)
-    .await
-    .expect("创建义务临时表");
+    .run(&mut *connection, "创建义务临时表")
+    .await;
     sqlx::query(
         "INSERT INTO snapshot_o (id, policy_version, obligation_kind, amount, created_at)
          VALUES ($1, 1, 'winner_equipment_cod', 300000, '2026-11-02 12:34:56.123456+00')",
     )
     .bind(fixture.obligation_id)
-    .execute(&mut *connection)
-    .await
-    .expect("写入义务快照行");
+    .run(&mut *connection, "写入义务快照行")
+    .await;
 
     sqlx::query(
         "CREATE TEMP TABLE snapshot_r (
@@ -97,9 +93,8 @@ async fn seed(connection: &mut PgConnection) -> Fixture {
              original_snapshot jsonb NOT NULL,
              evidence jsonb NOT NULL)",
     )
-    .execute(&mut *connection)
-    .await
-    .expect("创建自寄修复临时表");
+    .run(&mut *connection, "创建自寄修复临时表")
+    .await;
     // 快照按历史写入语义生成：`to_jsonb(行)` 在 UTC 会话下渲染时间列。
     sqlx::query(
         "INSERT INTO snapshot_r
@@ -122,9 +117,8 @@ async fn seed(connection: &mut PgConnection) -> Fixture {
     .bind(fixture.delivery_id)
     .bind(fixture.obligation_id)
     .bind(fixture.command_id)
-    .execute(&mut *connection)
-    .await
-    .expect("写入自寄修复快照");
+    .run(&mut *connection, "写入自寄修复快照")
+    .await;
 
     sqlx::query(
         "CREATE TEMP TABLE snapshot_x AS
@@ -137,9 +131,8 @@ async fn seed(connection: &mut PgConnection) -> Fixture {
          FROM public.deliveries d WHERE d.id = $1",
     )
     .bind(fixture.delivery_id)
-    .execute(&mut *connection)
-    .await
-    .expect("写入装备损失快照");
+    .run(&mut *connection, "写入装备损失快照")
+    .await;
     fixture
 }
 
@@ -229,9 +222,8 @@ async fn postgres_row_snapshot_proofs_ignore_session_time_zone() {
                         'YYYY-MM-DD\"T\"HH24:MI:SS.US') || '+09:00')) AS original_snapshot
          FROM snapshot_r",
     )
-    .execute(&mut *connection)
-    .await
-    .expect("生成带偏移时间文本的快照");
+    .run(&mut *connection, "生成带偏移时间文本的快照")
+    .await;
     let offset_legacy = legacy_predicate("snapshot_r_offset");
     for zone in ["America/Los_Angeles", "Asia/Kathmandu", "Europe/Berlin"] {
         set_time_zone(&mut connection, zone).await;
@@ -246,9 +238,8 @@ async fn postgres_row_snapshot_proofs_ignore_session_time_zone() {
         "UPDATE public.deliveries SET created_at = created_at - interval '1 second' WHERE id = $1",
     )
     .bind(fixture.delivery_id)
-    .execute(&mut *connection)
-    .await
-    .expect("改动实际行时间列");
+    .run(&mut *connection, "改动实际行时间列")
+    .await;
     for zone in ["UTC", "Pacific/Kiritimati", "Asia/Kathmandu"] {
         set_time_zone(&mut connection, zone).await;
         assert!(
@@ -266,9 +257,8 @@ async fn postgres_row_snapshot_proofs_ignore_session_time_zone() {
         "UPDATE public.deliveries SET created_at = created_at + interval '1 second' WHERE id = $1",
     )
     .bind(fixture.delivery_id)
-    .execute(&mut *connection)
-    .await
-    .expect("恢复实际行时间列");
+    .run(&mut *connection, "恢复实际行时间列")
+    .await;
     sqlx::query(
         "UPDATE snapshot_r
          SET original_snapshot = jsonb_set(
@@ -277,9 +267,8 @@ async fn postgres_row_snapshot_proofs_ignore_session_time_zone() {
              to_jsonb(((original_snapshot#>>'{delivery,created_at}')::timestamptz
                        + interval '1 second') AT TIME ZONE 'UTC'))",
     )
-    .execute(&mut *connection)
-    .await
-    .expect("改动快照时间文本");
+    .run(&mut *connection, "改动快照时间文本")
+    .await;
     for zone in ["UTC", "Pacific/Kiritimati", "America/Los_Angeles"] {
         set_time_zone(&mut connection, zone).await;
         assert!(
@@ -289,7 +278,6 @@ async fn postgres_row_snapshot_proofs_ignore_session_time_zone() {
     }
 
     drop(connection);
-    store.postgres_pool().close().await;
 }
 
 /// 归一化清单必须覆盖两张表中参与整行比较的每个 `timestamptz` 列；新增时间列而漏改
@@ -386,8 +374,6 @@ async fn postgres_snapshot_normalization_covers_every_timestamptz_column() {
         "deliveries 列清单已变化：须同步 delivery::row_snapshot 的整行比较（时间列归一化或两侧剔除键）\
          以及 legacy 自寄与装备损失两处证明的剔除列，确认历史快照仍成立后再更新本清单"
     );
-
-    store.postgres_pool().close().await;
 }
 
 /// `deliveries` 的完整列清单（按字节序）；变化时见上方断言的同步要求。

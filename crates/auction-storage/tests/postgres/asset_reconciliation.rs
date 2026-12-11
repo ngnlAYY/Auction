@@ -15,6 +15,7 @@ use auction_time::{Duration, Timestamp};
 
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, stable_id};
+use crate::support::query_ext::RunExt;
 
 const SEED: &str = "asset-reconciliation";
 /// 投稿来源引用的外部装备 ID：应持但未被观察到。
@@ -40,9 +41,8 @@ async fn seed(pool: &sqlx::PgPool) {
     .bind(opened)
     .bind(deadline)
     .bind(policy_snapshot(deadline, 50_000, 30_000))
-    .execute(pool)
-    .await
-    .expect("写入测试场次");
+    .run(pool, "写入测试场次")
+    .await;
 
     let command_id = stable_id(SEED, "submission-command");
     let submission_id = stable_id(SEED, "submission");
@@ -57,9 +57,8 @@ async fn seed(pool: &sqlx::PgPool) {
     .bind(command_id)
     .bind(auction_id)
     .bind(fingerprint.as_slice())
-    .execute(pool)
-    .await
-    .expect("写入投稿来源命令");
+    .run(pool, "写入投稿来源命令")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_submissions
             (id, source_command_id, auction_id, seller, received_at,
@@ -72,9 +71,8 @@ async fn seed(pool: &sqlx::PgPool) {
     .bind(opened)
     .bind(format!("hentaiverse-equipment-v1:{MISSING_EQUIPMENT}"))
     .bind(fingerprint.as_slice())
-    .execute(pool)
-    .await
-    .expect("写入投稿记录");
+    .run(pool, "写入投稿记录")
+    .await;
 
     sqlx::query(
         "INSERT INTO public.equipment
@@ -84,9 +82,8 @@ async fn seed(pool: &sqlx::PgPool) {
     .bind(stable_id(SEED, "stock-equipment"))
     .bind(STOCK_EQUIPMENT)
     .bind(opened)
-    .execute(pool)
-    .await
-    .expect("写入普通库存装备");
+    .run(pool, "写入普通库存装备")
+    .await;
 }
 
 fn observation(world: SettlementWorld, equipment_ids: &[&str]) -> AssetArmoryObservation {
@@ -158,6 +155,4 @@ async fn postgres_asset_reports_run_on_migrated_schema_as_runtime_account() {
     let latest = store.latest_asset_reports().await.expect("读取最近报告");
     assert_eq!(latest.custody, Some(custody));
     assert_eq!(latest.solvency, Some(solvency));
-
-    store.postgres_pool().close().await;
 }

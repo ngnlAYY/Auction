@@ -36,6 +36,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::{alert_policy, policy_snapshot, seed_user, stable_id};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const SEED: &str = "collection-wait";
 const SELLER: &str = "collection-seller";
@@ -70,9 +71,8 @@ async fn seed_auction(pool: &PgPool, now: Timestamp) -> Auction {
     .bind(auction.id)
     .bind(ended)
     .bind(policy_snapshot(ended, 1_000, 100))
-    .execute(pool)
-    .await
-    .expect("写入已结算场次");
+    .run(pool, "写入已结算场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_commands
             (command_id, command_kind, aggregate_id, request_hash, result_code)
@@ -81,9 +81,8 @@ async fn seed_auction(pool: &PgPool, now: Timestamp) -> Auction {
     .bind(auction.command_id)
     .bind(auction.id)
     .bind([5_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入结算命令");
+    .run(pool, "写入结算命令")
+    .await;
     auction
 }
 
@@ -127,9 +126,8 @@ async fn seed_categorized_lot(
     .bind(external_equipment_id)
     .bind(format!("Collection wait equipment {lot_number}"))
     .bind(category)
-    .execute(pool)
-    .await
-    .expect("写入测试装备");
+    .run(pool, "写入测试装备")
+    .await;
     sqlx::query(
         "INSERT INTO public.lots
             (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
@@ -144,9 +142,8 @@ async fn seed_categorized_lot(
     .bind(sold.then_some(1_000_i64))
     .bind(category)
     .bind(category_number)
-    .execute(pool)
-    .await
-    .expect("写入测试 lot");
+    .run(pool, "写入测试 lot")
+    .await;
     lot
 }
 
@@ -194,9 +191,8 @@ async fn seed_obligation_in_state(
     .bind(lot.equipment_id)
     .bind(prerequisite)
     .bind(business_state)
-    .execute(pool)
-    .await
-    .expect("写入测试义务");
+    .run(pool, "写入测试义务")
+    .await;
     id
 }
 
@@ -240,9 +236,8 @@ async fn seed_delivery(
     .bind(sent_at.map(|_| format!("mooglemail:main:send:{external_mail_id}")))
     .bind(created_at)
     .bind(stable_id(SEED, &format!("activate-{obligation_id}")))
-    .execute(pool)
-    .await
-    .expect("写入测试投递");
+    .run(pool, "写入测试投递")
+    .await;
     id
 }
 
@@ -273,9 +268,8 @@ async fn seed_queued_equipment_delivery(pool: &PgPool, obligation_id: Uuid, lot:
     .bind(obligation_id.to_string())
     .bind(payload)
     .bind(stable_id(SEED, &format!("queued-activate-{obligation_id}")))
-    .execute(pool)
-    .await
-    .expect("写入队列中的装备投递");
+    .run(pool, "写入队列中的装备投递")
+    .await;
     id
 }
 
@@ -308,9 +302,8 @@ async fn seed_fulfillment(
     .bind(terminal.then(|| Timestamp::now() - Duration::days(9)))
     .bind(delivery_id.map(|_| stable_id(SEED, &format!("prepare-{obligation_id}"))))
     .bind(delivery_id.map(|_| stable_id(SEED, &format!("activate-{obligation_id}"))))
-    .execute(pool)
-    .await
-    .expect("写入测试履约");
+    .run(pool, "写入测试履约")
+    .await;
 }
 
 /// 货款寄出时资金分配记为 `spent`（与发送事务同一 owner 写入），这里直接写入终态事实。
@@ -325,9 +318,8 @@ async fn seed_spent_allocation(
         "INSERT INTO public.settlement_funding_accounts (uid, status) VALUES ('7001', 'ready')
          ON CONFLICT (uid) DO NOTHING",
     )
-    .execute(pool)
-    .await
-    .expect("写入资金账户");
+    .run(pool, "写入资金账户")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_funding_allocations
             (id, uid, purpose, lot_id, obligation_id, amount, state, delivery_id)
@@ -338,9 +330,8 @@ async fn seed_spent_allocation(
     .bind(obligation_id)
     .bind(amount)
     .bind(delivery_id)
-    .execute(pool)
-    .await
-    .expect("写入已支出的资金分配");
+    .run(pool, "写入已支出的资金分配")
+    .await;
 }
 
 /// 已结算场次里的各类履约：
@@ -477,8 +468,6 @@ async fn postgres_collection_wait_snapshot_separates_awaiting_from_backlog() {
         .find(|signal| signal.kind == OperationsAlertKind::FulfillmentBacklog)
         .expect("仍有未寄出的积压");
     assert_eq!(backlog.count, 2);
-
-    store.postgres_pool().close().await;
 }
 
 /// 履约水位只读活动义务：已满足的历史与从未激活的或有退款不计入任何分组；缺少履约行的受阻
@@ -637,9 +626,8 @@ async fn postgres_collection_wait_reports_sent_assets_in_transit() {
              evidence_last_success_at = now(), evidence_status = 'fresh', updated_at = now()
          WHERE world_id = 'main'",
     )
-    .execute(pool)
-    .await
-    .expect("写入新鲜余额");
+    .run(pool, "写入新鲜余额")
+    .await;
 
     let solvency = store.report_solvency(3_600).await.expect("生成偿付报告");
     assert_eq!(solvency.format, "auction-solvency-report.v2");
@@ -744,9 +732,8 @@ async fn observe_balance(
     .bind(credits)
     .bind(observed_at)
     .bind(delivery_id)
-    .execute(pool)
-    .await
-    .expect("写入余额观察");
+    .run(pool, "写入余额观察")
+    .await;
 }
 
 /// 一笔已支出的卖方货款：结算 COD 已满足，货款按 `sent_at` 寄出（None 时仍在队列）。
@@ -1005,9 +992,8 @@ async fn postgres_collection_wait_overdue_alert_triggers_and_resolves() {
                  WHERE kind = 'fulfillment_collection_overdue'
                    AND source = 'fulfillment' AND scope = 'auction'",
             )
-            .fetch_optional(&pool)
+            .opt(&pool, "读取长期未领取信号")
             .await
-            .expect("读取长期未领取信号")
         }
     };
 
@@ -1026,9 +1012,8 @@ async fn postgres_collection_wait_overdue_alert_triggers_and_resolves() {
          WHERE obligation_id = $1",
     )
     .bind(payout)
-    .execute(pool)
-    .await
-    .expect("模拟货款已领取");
+    .run(pool, "模拟货款已领取")
+    .await;
     scan(Timestamp::now()).await;
     let (active, _, _) = overdue().await.expect("信号行保留历史");
     assert!(!active, "回落到阈值以下后告警解除");

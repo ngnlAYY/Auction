@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::recovery_returns::{insert_sale, settlement_minute};
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 async fn insert_pending_fulfillment(pool: &PgPool, obligation_id: Uuid) {
     sqlx::query(
@@ -18,9 +19,8 @@ async fn insert_pending_fulfillment(pool: &PgPool, obligation_id: Uuid) {
          VALUES ($1, 'pending', 'main', 'send')",
     )
     .bind(obligation_id)
-    .execute(pool)
-    .await
-    .expect("写入待执行履约");
+    .run(pool, "写入待执行履约")
+    .await;
 }
 
 #[tokio::test]
@@ -55,9 +55,8 @@ async fn postgres_internal_identity_mismatch_moves_the_obligation_to_manual_reco
          FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(sale.payment_obligation)
-    .fetch_one(pool)
-    .await
-    .expect("读取履约");
+    .one(pool, "读取履约")
+    .await;
     assert_eq!(state, "manual_reconcile");
     assert_eq!(code.as_deref(), Some("internal_identity_mismatch"));
 

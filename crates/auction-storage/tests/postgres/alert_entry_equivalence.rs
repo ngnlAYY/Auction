@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 水位查询的入口限制；换成 `WHERE true` 即不限入口、分类全部义务。
 const SNAPSHOT_ENTRY_FILTER: &str =
@@ -207,9 +208,8 @@ async fn seed_matrix(pool: &PgPool) {
     .bind(auction)
     .bind(ended)
     .bind(policy_snapshot(ended, 1_000, 100))
-    .execute(pool)
-    .await
-    .expect("写入已结算场次");
+    .run(pool, "写入已结算场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_commands
             (command_id, command_kind, aggregate_id, request_hash, result_code)
@@ -218,9 +218,8 @@ async fn seed_matrix(pool: &PgPool) {
     .bind(command)
     .bind(auction)
     .bind([7_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入结算命令");
+    .run(pool, "写入结算命令")
+    .await;
 
     for (number, kind, state, execution, dormant, delivery_status, error, prerequisite, hours) in
         CASES
@@ -237,9 +236,8 @@ async fn seed_matrix(pool: &PgPool) {
         .bind(format!("{}", 7_700_000 + number))
         .bind(format!("Alert entry equipment {number}"))
         .bind(ended - Duration::days(1))
-        .execute(pool)
-        .await
-        .expect("写入装备");
+        .run(pool, "写入装备")
+        .await;
         sqlx::query(
             "INSERT INTO public.lots
                 (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
@@ -251,9 +249,8 @@ async fn seed_matrix(pool: &PgPool) {
         .bind(equipment)
         .bind(number)
         .bind(ended)
-        .execute(pool)
-        .await
-        .expect("写入 lot");
+        .run(pool, "写入 lot")
+        .await;
         let to_user = matches!(kind, "winner_equipment_cod" | "buyer_refund");
         // 前置义务必须与本义务同场次/同 lot/同装备（迁移 000147）；为每个带前置的用例
         // 先写一条同身份的 winner_equipment_cod，作为可满足的前置根。
@@ -274,9 +271,8 @@ async fn seed_matrix(pool: &PgPool) {
             .bind(buyer)
             .bind(equipment)
             .bind(ended)
-            .execute(pool)
-            .await
-            .expect("写入前置义务");
+            .run(pool, "写入前置义务")
+            .await;
             // 只有被引用用例已满足时才补履约行：缺失履约等于“未满足”，既保持那一例
             // 等待前置的语义，也不会给待办计数凭空加一行。
             let satisfied = prerequisite.is_some_and(|referenced| {
@@ -291,9 +287,8 @@ async fn seed_matrix(pool: &PgPool) {
                 )
                 .bind(parent)
                 .bind(ended)
-                .execute(pool)
-                .await
-                .expect("写入前置履约");
+                .run(pool, "写入前置履约")
+                .await;
             }
         }
         sqlx::query(
@@ -316,9 +311,8 @@ async fn seed_matrix(pool: &PgPool) {
         .bind(equipment)
         .bind(prerequisite_id)
         .bind(ended)
-        .execute(pool)
-        .await
-        .expect("写入义务");
+        .run(pool, "写入义务")
+        .await;
         let sent_at = now - Duration::hours(hours) - Duration::minutes(1);
         let delivery = delivery_status.map(|_| case_id("delivery", number));
         if let (Some(delivery), Some(status)) = (delivery, delivery_status) {
@@ -346,9 +340,8 @@ async fn seed_matrix(pool: &PgPool) {
             )
             .bind((status == "manual_reconcile").then_some("send_outcome_unknown"))
             .bind(sent_at)
-            .execute(pool)
-            .await
-            .expect("写入投递");
+            .run(pool, "写入投递")
+            .await;
         }
         if execution == "none" {
             continue;
@@ -373,9 +366,8 @@ async fn seed_matrix(pool: &PgPool) {
         .bind(terminal.then_some(now - Duration::minutes(30)))
         .bind(ended)
         .bind(now - Duration::minutes(10))
-        .execute(pool)
-        .await
-        .expect("写入履约");
+        .run(pool, "写入履约")
+        .await;
     }
 }
 
@@ -392,9 +384,8 @@ async fn postgres_alert_entry_reads_match_full_scan_across_states() {
         "SELECT obligation_id FROM public.settlement_obligation_fulfillments
          WHERE execution_state <> 'satisfied' AND NOT dormant ORDER BY obligation_id",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取活动入口");
+    .all(pool, "读取活动入口")
+    .await;
     assert!(!entry.contains(&case_id("obligation", 12)), "带标记的或有退款不进入活动入口");
     assert!(entry.contains(&case_id("obligation", 13)), "未带标记的或有退款仍在入口内");
 
@@ -424,8 +415,6 @@ async fn postgres_alert_entry_reads_match_full_scan_across_states() {
         vec![case_id("obligation", 16), case_id("obligation", 8)],
         "超期清单按寄出最早优先"
     );
-
-    store.postgres_pool().close().await;
 }
 
 /// 计划里出现的表与索引名（`Relation Name`/`Index Name`），只解析 `EXPLAIN (FORMAT JSON)`。
@@ -507,6 +496,4 @@ async fn postgres_alert_entries_use_partial_indexes_and_paired_skips_obligations
         !paired.iter().any(|name| name == "settlement_obligations"),
         "配对口径不应读取义务表：{paired:?}"
     );
-
-    store.postgres_pool().close().await;
 }

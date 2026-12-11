@@ -18,6 +18,7 @@ use auction_time::{Duration, Timestamp};
 
 use crate::support;
 use crate::support::fixtures::seed_user;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 模板库由空库执行全部内嵌迁移得到（见 `support::prepare_template`）；在其克隆上核对最高版本、
 /// 经世界目录端口读取迁移种子，并验证重复迁移幂等。
@@ -69,7 +70,6 @@ async fn postgres_migrates_empty_database_and_reads_worlds() {
 
     // 重复执行迁移必须是幂等的，不能再次改写已应用的历史。
     store.migrate().await.expect("重复执行迁移保持幂等");
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -122,7 +122,6 @@ async fn postgres_admin_session_inspect_leaves_activity_unchanged_and_touch_caps
     assert_matches!(checked, Err(ApplicationError::Session(SessionError::Unauthenticated)));
     assert_matches!(touched, Err(ApplicationError::Session(SessionError::Unauthenticated)));
     assert_eq!(activity().await.unwrap(), at(200));
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -176,7 +175,6 @@ async fn postgres_admin_session_cannot_be_validated_or_renewed_after_waiting_pas
         let (result, ()) = tokio::join!(operation, release);
         assert_matches!(result, Err(ApplicationError::Session(SessionError::Unauthenticated)));
     }
-    store.postgres_pool().close().await;
 }
 
 /// 上限内的登录不注销任何已有会话。
@@ -220,8 +218,6 @@ async fn postgres_public_login_keeps_sessions_below_the_limit() {
     .expect("统计有效会话");
     assert_eq!(active, 3);
     assert!(first != second);
-
-    store.postgres_pool().close().await;
 }
 
 /// 满额登录注销最久未活动的会话，保留记录并成功建立新会话；用户行锁内串行化。
@@ -315,8 +311,6 @@ async fn postgres_public_login_evicts_least_recently_active_session_at_the_limit
     .expect("读取第二次注销结果");
     assert_eq!(revoked_second.len(), 2);
     assert!(revoked_second.contains(&tokens[8].clone()), "第二旧的活动会话应被注销");
-
-    store.postgres_pool().close().await;
 }
 
 fn session_token_hash(seed: &str) -> [u8; 32] {
@@ -429,8 +423,6 @@ async fn postgres_rekey_revokes_old_key_and_sessions_as_runtime_account() {
     assert_eq!(replay.code, MailUserResultCode::Rekeyed);
     assert!(store.authenticate(old_key).await.is_err());
     assert_eq!(store.authenticate(new_key).await.expect("重放后新 key 仍可登录").user_id, user_id);
-
-    store.postgres_pool().close().await;
 }
 
 /// 同账号并发满额登录：用户行锁串行化，两个新会话都成功且有效会话不超上限。
@@ -448,13 +440,10 @@ async fn postgres_public_login_serializes_concurrent_evictions_under_user_lock()
     let mut blocker = store.postgres_pool().begin().await.expect("开启用户锁事务");
     sqlx::query("SELECT id FROM public.users WHERE id = $1 FOR UPDATE")
         .bind(user_id)
-        .fetch_one(&mut *blocker)
-        .await
-        .expect("持有用户行锁");
-    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut *blocker)
-        .await
-        .expect("读取锁持有会话");
+        .one(&mut *blocker, "持有用户行锁")
+        .await;
+    let blocker_pid: i32 =
+        sqlx::query_scalar("SELECT pg_backend_pid()").one(&mut *blocker, "读取锁持有会话").await;
     let first_store = store.clone();
     let first = tokio::spawn(async move {
         first_store
@@ -502,8 +491,6 @@ async fn postgres_public_login_serializes_concurrent_evictions_under_user_lock()
     .expect("统计并发登录后的会话");
     assert_eq!(active, 10, "并发登录后有效会话仍等于上限");
     assert_eq!(revoked, 2, "两次满额登录各注销一个最久未活动的会话");
-
-    store.postgres_pool().close().await;
 }
 
 /// 迁移 000084 的价格历史索引必须与查询里恒定的可见集合条件一致：只覆盖已成交且有买家的
@@ -580,9 +567,8 @@ async fn postgres_price_history_index_matches_owner_predicate() {
         "settlement": {"version": 0, "mode": "legacy_zero_v0", "anchors": []},
         "recovery": {"version": 1, "mode": "remind_v1", "payment_timeout_seconds": 604800}
     }))
-    .execute(pool)
-    .await
-    .expect("写入价格历史场次");
+    .run(pool, "写入价格历史场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_commands
             (command_id, command_kind, aggregate_id, request_hash, result_code)
@@ -590,9 +576,8 @@ async fn postgres_price_history_index_matches_owner_predicate() {
     )
     .bind(command_id)
     .bind(auction_id)
-    .execute(pool)
-    .await
-    .expect("写入价格历史结算命令");
+    .run(pool, "写入价格历史结算命令")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_settlements
             (auction_id, command_id, policy_version, policy_mode, pool_enabled,
@@ -602,9 +587,8 @@ async fn postgres_price_history_index_matches_owner_predicate() {
     .bind(auction_id)
     .bind(command_id)
     .bind(closed_at)
-    .execute(pool)
-    .await
-    .expect("写入价格历史场次结算");
+    .run(pool, "写入价格历史场次结算")
+    .await;
     for (id, external_id, name) in [
         (sold_equipment_id, "price-history-sold", "Sold history staff"),
         (unsold_equipment_id, "price-history-unsold", "Unsold history staff"),
@@ -618,9 +602,8 @@ async fn postgres_price_history_index_matches_owner_predicate() {
         .bind(external_id)
         .bind(name)
         .bind(closed_at)
-        .execute(pool)
-        .await
-        .expect("写入价格历史装备");
+        .run(pool, "写入价格历史装备")
+        .await;
     }
     sqlx::query(
         "INSERT INTO public.lots
@@ -636,9 +619,8 @@ async fn postgres_price_history_index_matches_owner_predicate() {
     .bind(closed_at)
     .bind(unsold_lot_id)
     .bind(unsold_equipment_id)
-    .execute(pool)
-    .await
-    .expect("写入价格历史成交与流拍 lot");
+    .run(pool, "写入价格历史成交与流拍 lot")
+    .await;
     sqlx::query(
         "INSERT INTO public.lot_settlements
             (lot_id, end_price, listed_price, buyer_amount, seller_amount, tax_amount,
@@ -646,9 +628,8 @@ async fn postgres_price_history_index_matches_owner_predicate() {
          VALUES ($1, 500, 500, 500, 500, 0, 0, 0, 0)",
     )
     .bind(sold_lot_id)
-    .execute(pool)
-    .await
-    .expect("写入价格历史 lot 结算");
+    .run(pool, "写入价格历史 lot 结算")
+    .await;
 
     let (definition, predicate): (String, Option<String>) = sqlx::query_as(
         "SELECT pg_get_indexdef(i.indexrelid), pg_get_expr(i.indpred, i.indrelid)
@@ -712,18 +693,13 @@ async fn postgres_price_history_index_matches_owner_predicate() {
     assert_eq!(past_end.stats, page.stats);
 
     let mut transaction = pool.begin().await.expect("开启无索引扫描对照事务");
-    sqlx::query("SET LOCAL enable_indexscan = off")
-        .execute(&mut *transaction)
-        .await
-        .expect("关闭 index scan");
+    sqlx::query("SET LOCAL enable_indexscan = off").run(&mut *transaction, "关闭 index scan").await;
     sqlx::query("SET LOCAL enable_indexonlyscan = off")
-        .execute(&mut *transaction)
-        .await
-        .expect("关闭 index-only scan");
+        .run(&mut *transaction, "关闭 index-only scan")
+        .await;
     sqlx::query("SET LOCAL enable_bitmapscan = off")
-        .execute(&mut *transaction)
-        .await
-        .expect("关闭 bitmap scan");
+        .run(&mut *transaction, "关闭 bitmap scan")
+        .await;
     let rows = sqlx::query(auction_storage::benchmark_sql::numbered_query_sql())
         .bind(None::<Vec<String>>)
         .bind(None::<&str>)
@@ -736,17 +712,14 @@ async fn postgres_price_history_index_matches_owner_predicate() {
         .bind(25_i64)
         .bind(0_i64)
         .bind("closed_desc")
-        .fetch_all(&mut *transaction)
-        .await
-        .expect("无索引扫描价格历史查询");
+        .all(&mut *transaction, "无索引扫描价格历史查询")
+        .await;
     let sequential_ids = rows
         .iter()
         .filter_map(|row| row.try_get::<Option<Uuid>, _>("lot_id").expect("读取 lot id"))
         .collect::<Vec<_>>();
     assert_eq!(sequential_ids, indexed_ids, "索引开关不得改变可见历史集合");
     transaction.commit().await.expect("提交无索引扫描对照事务");
-
-    store.postgres_pool().close().await;
 }
 
 /// readiness 必须区分“真实依赖故障”和暂时饱和：池关闭后不得仍报告就绪。
