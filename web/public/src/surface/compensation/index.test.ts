@@ -46,70 +46,62 @@ test.each([
         element.getAttribute("role") === "alert" &&
         renderedText(element) === t("auction-invalid-link"),
     );
-  try {
-    page.server.readPage = (url) => {
-      const requestedPage = Number(url.searchParams.get("page"));
-      const pageSize = Number(url.searchParams.get("page_size"));
-      if (url.pathname === ENDPOINT) {
-        return success({
-          balance: 0,
-          updated_at: ROUND.settled_at,
-          rounds: requestedPage === 1 ? [ROUND] : [],
-          page: requestedPage,
-          page_size: pageSize,
-          total: 1,
-        });
-      }
-      if (url.pathname !== `${ENDPOINT}/${AUCTION_ID}/lots`) return null;
-      auctionAtDetailRead.push(page.location.searchParams.getAll("auction"));
+  page.server.readPage = (url) => {
+    const requestedPage = Number(url.searchParams.get("page"));
+    const pageSize = Number(url.searchParams.get("page_size"));
+    if (url.pathname === ENDPOINT) {
       return success({
-        round: ROUND,
-        lots: [],
+        balance: 0,
+        updated_at: ROUND.settled_at,
+        rounds: requestedPage === 1 ? [ROUND] : [],
         page: requestedPage,
         page_size: pageSize,
-        total: 0,
+        total: 1,
       });
-    };
-    page.go(`/compensation-pool${fields}&page=2`);
-    await waitFor(() => batches().length === 2);
-    await settle();
-    expect(batches()).toEqual([
-      `${ENDPOINT}?page=2&page_size=10`,
-      `${ENDPOINT}?page=1&page_size=10`,
-    ]);
-    expect(page.location.search).toBe(fields);
-    expect(details()).toEqual([]);
-    expect(alert()).not.toBeNull();
-    const recover = page.need(
-      (element) =>
-        element.tag === "button" && renderedText(element) === t("auction-clear-selection"),
-    );
-    const expand = () => page.need((element) => hasClass(element, "public-compensation-expand"));
-    const apply = () => dispatch(action === "clear" ? recover : expand(), "Click");
-    page.rejectWrites("push");
-    apply();
-    await settle();
-    expect(page.location.search).toBe(fields);
-    expect(alert()).not.toBeNull();
-    expect(details()).toEqual([]);
-
-    page.rejectWrites(false);
-    apply();
-    await settle();
-    expect(alert()).toBeNull();
-    expect(page.location.search).toContain("keep=%2b%20x");
-    if (action === "clear") {
-      expect(page.location.searchParams.has("auction")).toBe(false);
-      expect(details()).toEqual([]);
-      dispatch(expand(), "Click");
     }
-    await waitFor(() => details().length !== 0);
-    expect(page.location.searchParams.getAll("auction")).toEqual([AUCTION_ID]);
-    expect(page.location.searchParams.has("movement_page")).toBe(false);
-    expect(details()).toEqual([`${ENDPOINT}/${AUCTION_ID}/lots?page=1&page_size=10`]);
-    expect(auctionAtDetailRead).toEqual([[AUCTION_ID]]);
-    expect(batches()).toHaveLength(2);
-  } finally {
-    page.dispose();
+    if (url.pathname !== `${ENDPOINT}/${AUCTION_ID}/lots`) return null;
+    auctionAtDetailRead.push(page.location.searchParams.getAll("auction"));
+    return success({
+      round: ROUND,
+      lots: [],
+      page: requestedPage,
+      page_size: pageSize,
+      total: 0,
+    });
+  };
+  page.go(`/compensation-pool${fields}&page=2`);
+  await waitFor(() => batches().length === 2);
+  await settle();
+  expect(batches()).toEqual([`${ENDPOINT}?page=2&page_size=10`, `${ENDPOINT}?page=1&page_size=10`]);
+  expect(page.location.search).toBe(fields);
+  expect(details()).toEqual([]);
+  expect(alert()).not.toBeNull();
+  const recover = page.need(
+    (element) => element.tag === "button" && renderedText(element) === t("auction-clear-selection"),
+  );
+  const expand = () => page.need((element) => hasClass(element, "public-compensation-expand"));
+  const apply = () => dispatch(action === "clear" ? recover : expand(), "Click");
+  page.rejectWrites("push");
+  apply();
+  await settle();
+  expect(page.location.search).toBe(fields);
+  expect(alert()).not.toBeNull();
+  expect(details()).toEqual([]);
+
+  page.rejectWrites(false);
+  apply();
+  await settle();
+  expect(alert()).toBeNull();
+  expect(page.location.search).toContain("keep=%2b%20x");
+  if (action === "clear") {
+    expect(page.location.searchParams.has("auction")).toBe(false);
+    expect(details()).toEqual([]);
+    dispatch(expand(), "Click");
   }
+  await waitFor(() => details().length !== 0);
+  expect(page.location.searchParams.getAll("auction")).toEqual([AUCTION_ID]);
+  expect(page.location.searchParams.has("movement_page")).toBe(false);
+  expect(details()).toEqual([`${ENDPOINT}/${AUCTION_ID}/lots?page=1&page_size=10`]);
+  expect(auctionAtDetailRead).toEqual([[AUCTION_ID]]);
+  expect(batches()).toHaveLength(2);
 });

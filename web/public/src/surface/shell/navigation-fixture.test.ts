@@ -3,6 +3,7 @@
 import { ThemeStateContext, useThemeEffects } from "@auction/web-shared/platform/theme";
 import { createRouter, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { type LocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n";
 import { ref as browserRef } from "@solidjs/web";
 import {
@@ -179,14 +180,16 @@ export async function deferPublicPage(name: "LotDetail" | "AuctionIndex") {
       },
     },
   });
+  const restore = (): void => {
+    release.resolve(true);
+    Object.assign(PUBLIC_PAGES, { [name]: page });
+  };
+  cleanupAfterTest(restore);
   return {
     started: started.promise,
     release: () => release.resolve(true),
     fail: () => release.resolve(false),
-    restore() {
-      release.resolve(true);
-      Object.assign(PUBLIC_PAGES, { [name]: page });
-    },
+    restore,
   };
 }
 
@@ -276,6 +279,7 @@ export async function mountPublicPagerForDiagnostics(
             }),
       );
     });
+    cleanupAfterTest(dispose);
     return { find, dispose };
   } catch (error) {
     dispose();
@@ -294,7 +298,7 @@ export async function mountPublicApp(
   installed.fake.rejectWrites(rejectHistoryWrites);
   for (const [key, value] of storage) installed.storage.set(key, value);
   const mounted = createRoot((dispose) => ({ dispose, find: observeNodes(() => mount(App, {})) }));
-  return {
+  const app = {
     find: mounted.find,
     storage: installed.storage,
     location: installed.fake.location,
@@ -319,6 +323,8 @@ export async function mountPublicApp(
       installed.restore();
     },
   };
+  cleanupAfterTest(app.dispose);
+  return app;
 }
 
 /** 实际 PublicShell 及其 RouteOutlet 共用同一窗口替身和路由。 */
@@ -363,7 +369,7 @@ export async function mountNavigation(initialUrl: string) {
     initial.expire();
     return { dispose, router, find };
   });
-  return {
+  const navigation = {
     ...mounted,
     location: installed.fake.location,
     focus: () => installed.fake.dispatchEvent(new Event("focus")),
@@ -373,4 +379,6 @@ export async function mountNavigation(initialUrl: string) {
       installed.restore();
     },
   };
+  cleanupAfterTest(navigation.dispose);
+  return navigation;
 }

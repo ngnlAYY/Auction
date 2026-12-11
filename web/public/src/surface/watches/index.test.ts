@@ -5,6 +5,7 @@ import type { PublicSetLotWatchRequest } from "@auction/contracts/dto/public/wat
 import { createCell } from "@auction/web-shared/reactive/cell";
 import type { ResourceState } from "@auction/web-shared/reactive/resource";
 import { err, ok } from "@auction/web-shared/result";
+import { cleanupAfterTest, overrideContext } from "@auction/web-shared/testing/cleanup-fixture";
 import { createRoot, flush } from "solid-js";
 
 import type { CommandError } from "../../api/commands";
@@ -29,64 +30,58 @@ test.each([false, true])(
       await Bun.sleep(0);
       flush();
     };
-    const oldOwner = PublicCommandOwnerContext.defaultValue;
-    const oldSession = PublicSessionResourceContext.defaultValue;
-    PublicCommandOwnerContext.defaultValue = mounted.commandOwner;
-    PublicSessionResourceContext.defaultValue = mounted.session;
+    const restoreOwner = overrideContext(PublicCommandOwnerContext, mounted.commandOwner);
+    const restoreSession = overrideContext(PublicSessionResourceContext, mounted.session);
     const watch = createRoot((dispose) => ({
       owner: useWatchCommandOwner(ALICE.user_id),
       dispose,
     }));
-    PublicCommandOwnerContext.defaultValue = oldOwner;
-    PublicSessionResourceContext.defaultValue = oldSession;
+    cleanupAfterTest(watch.dispose);
+    restoreSession();
+    restoreOwner();
     const pendingRead = Promise.withResolvers<Response>();
+    cleanupAfterTest(() => pendingRead.resolve(success(ALICE)));
     const payload = { ...command("auction-7", null).payload, command_id: ALICE.user_id };
     const writes: unknown[] = [];
     const submit = (body = payload) => watch.owner.submit("auction-7", "lot-1", "Clo16", body);
-    try {
-      await settle();
-      mounted.server.mutate = (_path, _method, init) => {
-        writes.push(init?.body);
-        return reject("temporarily_unavailable", 503);
-      };
-      submit();
-      await settle();
-      expect(writes).toHaveLength(1);
-      expect(watch.owner.commands.peek().get("lot-1")?.uncertain).toBe(true);
+    await settle();
+    mounted.server.mutate = (_path, _method, init) => {
+      writes.push(init?.body);
+      return reject("temporarily_unavailable", 503);
+    };
+    submit();
+    await settle();
+    expect(writes).toHaveLength(1);
+    expect(watch.owner.commands.peek().get("lot-1")?.uncertain).toBe(true);
 
-      mounted.server.read = () => pendingRead.promise;
-      if (revisionFirst) {
-        mounted.browser.storage.set(PUBLIC_SESSION_CHANGE_STORAGE_KEY, BOB.user_id);
-        expect(mounted.session.state()).toBe("ready");
-        submit();
-        watch.owner.submit("auction-7", "lot-2", "Clo17", { ...payload, command_id: BOB.user_id });
-      } else {
-        watch.owner.submit("auction-7", "lot-2", "Clo17", { ...payload, command_id: BOB.user_id });
-        mounted.checkSession("cookie_changed");
-        submit();
-        watch.owner.submit("auction-7", "lot-3", "Clo18", payload);
-      }
-      await settle();
-      expect(writes).toHaveLength(1);
-      expect(watch.owner.commands.peek().get("lot-1")?.payload).toEqual(payload);
-      if (revisionFirst) {
-        expect(watch.owner.commands.peek().get("lot-2")?.error?.code).toBe("command_not_sent");
-        expect(mounted.requests.at(-1)?.path).toBe("/api/v1/session");
-      } else {
-        expect(watch.owner.commands.peek().has("lot-2")).toBe(false);
-      }
-      expect(watch.owner.commands.peek().has("lot-3")).toBe(false);
-      pendingRead.resolve(success(ALICE));
-      await settle();
-      expect(writes).toHaveLength(1);
-      submit({ ...payload, expected_version: 999 });
-      await settle();
-      expect(writes).toEqual([writes[0], writes[0]]);
-    } finally {
-      pendingRead.resolve(success(ALICE));
-      watch.dispose();
-      mounted.dispose();
+    mounted.server.read = () => pendingRead.promise;
+    if (revisionFirst) {
+      mounted.browser.storage.set(PUBLIC_SESSION_CHANGE_STORAGE_KEY, BOB.user_id);
+      expect(mounted.session.state()).toBe("ready");
+      submit();
+      watch.owner.submit("auction-7", "lot-2", "Clo17", { ...payload, command_id: BOB.user_id });
+    } else {
+      watch.owner.submit("auction-7", "lot-2", "Clo17", { ...payload, command_id: BOB.user_id });
+      mounted.checkSession("cookie_changed");
+      submit();
+      watch.owner.submit("auction-7", "lot-3", "Clo18", payload);
     }
+    await settle();
+    expect(writes).toHaveLength(1);
+    expect(watch.owner.commands.peek().get("lot-1")?.payload).toEqual(payload);
+    if (revisionFirst) {
+      expect(watch.owner.commands.peek().get("lot-2")?.error?.code).toBe("command_not_sent");
+      expect(mounted.requests.at(-1)?.path).toBe("/api/v1/session");
+    } else {
+      expect(watch.owner.commands.peek().has("lot-2")).toBe(false);
+    }
+    expect(watch.owner.commands.peek().has("lot-3")).toBe(false);
+    pendingRead.resolve(success(ALICE));
+    await settle();
+    expect(writes).toHaveLength(1);
+    submit({ ...payload, expected_version: 999 });
+    await settle();
+    expect(writes).toEqual([writes[0], writes[0]]);
   },
 );
 

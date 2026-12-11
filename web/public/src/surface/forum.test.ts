@@ -8,6 +8,11 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { ok } from "@auction/web-shared/result";
 import { RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import {
+  cleanupAfterTest,
+  stubFetch,
+  stubGlobal,
+} from "@auction/web-shared/testing/cleanup-fixture";
 import { settleMicrotasks } from "@auction/web-shared/testing/settle-fixture";
 import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
 import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
@@ -130,25 +135,14 @@ function errorJson(status: number, code: string): Response {
 }
 
 async function mountForumPage(handle: (path: string) => Response) {
-  const installed = installFakeWindow("/forum");
-  const doc = Object.assign(new EventTarget(), { hidden: false });
-  const prevDoc = Object.getOwnPropertyDescriptor(globalThis, "document");
-  Object.defineProperty(globalThis, "document", {
-    configurable: true,
-    writable: true,
-    value: doc,
-  });
-
+  installFakeWindow("/forum");
+  stubGlobal("document", Object.assign(new EventTarget(), { hidden: false }));
   const paths: string[] = [];
-  const oldFetch = globalThis.fetch;
-  globalThis.fetch = Object.assign(
-    async (input: RequestInfo | URL) => {
-      const url = new URL(input.toString(), "https://auction.test");
-      paths.push(url.pathname);
-      return handle(url.pathname);
-    },
-    { preconnect: oldFetch.preconnect },
-  );
+  stubFetch((input) => {
+    const url = new URL(input.toString(), "https://auction.test");
+    paths.push(url.pathname);
+    return handle(url.pathname);
+  });
 
   const enText = await Bun.file(`${import.meta.dir}/../../i18n/en.ftl`).text();
   const bundle = buildBundle("en", enText, "en", null);
@@ -227,18 +221,12 @@ async function mountForumPage(handle: (path: string) => Response) {
     return stop;
   });
 
+  cleanupAfterTest(dispose);
   await settleMicrotasks(32);
   return {
     paths,
     text: () => untrack(() => renderText(mountedTree())),
     elements: () => untrack(() => collectElements(mountedTree())),
-    cleanup() {
-      dispose();
-      globalThis.fetch = oldFetch;
-      if (prevDoc === undefined) Reflect.deleteProperty(globalThis, "document");
-      else Object.defineProperty(globalThis, "document", prevDoc);
-      installed.restore();
-    },
   };
 }
 
@@ -265,16 +253,12 @@ test("Preview 场次已生成论坛帖子时直接展示同步状态与论坛链
     }
     return errorJson(404, "not_found");
   });
-  try {
-    expect(view.paths).toContain("/api/v1/forum/sync-status");
-    expect(view.paths).toContain(`/api/v1/auctions/${PREVIEW_AUCTION.id}/forum`);
-    expect(view.text()).toContain("Forum auction thread has been synchronized.");
-    expect(view.text()).not.toContain("Forum synchronization has not started.");
-    const link = view.elements().find((node) => node.tag === "a");
-    expect(link?.attributes.href).toBe(threadUrl);
-  } finally {
-    view.cleanup();
-  }
+  expect(view.paths).toContain("/api/v1/forum/sync-status");
+  expect(view.paths).toContain(`/api/v1/auctions/${PREVIEW_AUCTION.id}/forum`);
+  expect(view.text()).toContain("Forum auction thread has been synchronized.");
+  expect(view.text()).not.toContain("Forum synchronization has not started.");
+  const link = view.elements().find((node) => node.tag === "a");
+  expect(link?.attributes.href).toBe(threadUrl);
 });
 
 test("Preview 场次尚未建帖（404）时显示等待提示而非错误告警", async () => {
@@ -282,16 +266,12 @@ test("Preview 场次尚未建帖（404）时显示等待提示而非错误告警
     if (pathname === "/api/v1/forum/sync-status") return okJson({ enabled: true });
     return errorJson(404, "not_found");
   });
-  try {
-    expect(view.paths).toContain(`/api/v1/auctions/${PREVIEW_AUCTION.id}/forum`);
-    expect(view.text()).toContain("Forum synchronization has not started.");
-    expect(view.text()).toContain(
-      "The forum thread becomes available once the current auction enters preview.",
-    );
-    expect(view.text()).not.toContain("The forum projection could not be read.");
-    const alerts = view.elements().filter((node) => node.attributes.role === "alert");
-    expect(alerts).toEqual([]);
-  } finally {
-    view.cleanup();
-  }
+  expect(view.paths).toContain(`/api/v1/auctions/${PREVIEW_AUCTION.id}/forum`);
+  expect(view.text()).toContain("Forum synchronization has not started.");
+  expect(view.text()).toContain(
+    "The forum thread becomes available once the current auction enters preview.",
+  );
+  expect(view.text()).not.toContain("The forum projection could not be read.");
+  const alerts = view.elements().filter((node) => node.attributes.role === "alert");
+  expect(alerts).toEqual([]);
 });

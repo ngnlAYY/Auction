@@ -52,19 +52,22 @@ const COMPENSATION_ROUND = {
 };
 
 function installAccountSession(): void {
-  PublicSessionResourceContext.defaultValue = Object.assign(
-    createCell<PublicSessionResult>(
-      ok({
-        authenticated: true,
-        user_id: USER,
-        username: "viewer",
-        expires_at: null,
-        absolute_expires_at: null,
-      }),
+  overrideContext(
+    PublicSessionResourceContext,
+    Object.assign(
+      createCell<PublicSessionResult>(
+        ok({
+          authenticated: true,
+          user_id: USER,
+          username: "viewer",
+          expires_at: null,
+          absolute_expires_at: null,
+        }),
+      ),
+      { state: () => "ready" as const, restart() {}, cancel() {}, clear() {} },
     ),
-    { state: () => "ready" as const, restart() {}, cancel() {}, clear() {} },
   );
-  PublicCommandOwnerContext.defaultValue = createCell<string | null>(null);
+  overrideContext(PublicCommandOwnerContext, createCell<string | null>(null));
 }
 
 const LIST_PAGES = [
@@ -206,21 +209,15 @@ test.each(LIST_PAGES)(
   "$name 总数只剩一页时回显已应用页码并可重试纠偏",
   ({ address, render, branch, read }) => {
     const probe = mountClampPage(address, render);
-    try {
-      probe.mounted.rejectWrites(true);
-      showResult(probe.mounted, branch, read);
-      expectRejectedClamp(probe, 0, "page");
-    } finally {
-      probe.dispose();
-    }
+    probe.mounted.rejectWrites(true);
+    showResult(probe.mounted, branch, read);
+    expectRejectedClamp(probe, 0, "page");
   },
 );
 
 test.each(["bid_page", "proxy_page"] as const)(
   "账户 %s 单页时保留纠偏重试，另一表页码独立",
   (key) => {
-    const previousSession = PublicSessionResourceContext.defaultValue;
-    const previousOwner = PublicCommandOwnerContext.defaultValue;
     const bid = key === "bid_page" ? 3 : 7;
     const proxy = key === "proxy_page" ? 3 : 7;
     const raw = "keep=%2b%20x&keep=%7e";
@@ -233,27 +230,21 @@ test.each(["bid_page", "proxy_page"] as const)(
         accountPage();
       },
     );
-    try {
-      probe.mounted.rejectWrites(true);
-      showResult(probe.mounted, Match, {
-        bids: [],
-        proxies: [],
-        page_size: 10,
-        bid_total: bid === 3 ? 1 : 100,
-        proxy_total: proxy === 3 ? 1 : 100,
-      });
-      expect(
-        probe.mounted.elements.filter(({ tag, props }) => tag === "div" && props.hidden === true),
-      ).toHaveLength(0);
-      expectRejectedClamp(probe, key === "bid_page" ? 0 : 1, key);
-      expect(probe.mounted.location.search).toBe(
-        `?${key === "bid_page" ? "proxy" : "bid"}_%70age=0007&${raw}`,
-      );
-    } finally {
-      probe.dispose();
-      PublicSessionResourceContext.defaultValue = previousSession;
-      PublicCommandOwnerContext.defaultValue = previousOwner;
-    }
+    probe.mounted.rejectWrites(true);
+    showResult(probe.mounted, Match, {
+      bids: [],
+      proxies: [],
+      page_size: 10,
+      bid_total: bid === 3 ? 1 : 100,
+      proxy_total: proxy === 3 ? 1 : 100,
+    });
+    expect(
+      probe.mounted.elements.filter(({ tag, props }) => tag === "div" && props.hidden === true),
+    ).toHaveLength(0);
+    expectRejectedClamp(probe, key === "bid_page" ? 0 : 1, key);
+    expect(probe.mounted.location.search).toBe(
+      `?${key === "bid_page" ? "proxy" : "bid"}_%70age=0007&${raw}`,
+    );
   },
 );
 
@@ -330,39 +321,31 @@ test.each([
   const initial = `${pathname}?${raw}&${originalPage}`;
   const previousAddress = `${pathname}?${raw}&${restoredPage}`;
   const nextAddress = `${pathname}?${raw}&${parameter}=3`;
-  const previousSession = PublicSessionResourceContext.defaultValue;
-  const previousOwner = PublicCommandOwnerContext.defaultValue;
   const query: { state?: ReturnType<typeof usePublicQueryState>["state"] } = {};
   const probe = mountClampPage(initial, () => {
     query.state = usePublicQueryState().state;
     render();
   });
-  try {
-    const { mounted } = probe;
-    showResult(mounted, Match, read);
-    const next = mounted
-      .visible(probe.pagers[0])
-      .find(({ tag, props }) => tag === "button" && props["aria-label"] === t("catalog-next"))
-      ?.props.onClick;
-    if (typeof next !== "function") throw new Error(`${name}未装配下一页控件`);
-    const expectApplied = (address: string, page: number) => {
-      expect(mounted.location.href).toBe(`https://auction.test${address}`);
-      expect(mounted.router.currentLocationString()).toBe(address);
-      expect(query.state?.peek()).toMatchObject({ ...other, [pageField]: page });
-    };
+  const { mounted } = probe;
+  showResult(mounted, Match, read);
+  const next = mounted
+    .visible(probe.pagers[0])
+    .find(({ tag, props }) => tag === "button" && props["aria-label"] === t("catalog-next"))
+    ?.props.onClick;
+  if (typeof next !== "function") throw new Error(`${name}未装配下一页控件`);
+  const expectApplied = (address: string, page: number) => {
+    expect(mounted.location.href).toBe(`https://auction.test${address}`);
+    expect(mounted.router.currentLocationString()).toBe(address);
+    expect(query.state?.peek()).toMatchObject({ ...other, [pageField]: page });
+  };
 
-    expectApplied(previousAddress, 2);
-    next();
-    expect(mounted.router.currentLocationString()).toBe(nextAddress);
-    flush();
-    expectApplied(nextAddress, 3);
-    mounted.back();
-    expectApplied(previousAddress, 2);
-    mounted.forward();
-    expectApplied(nextAddress, 3);
-  } finally {
-    probe.dispose();
-    PublicSessionResourceContext.defaultValue = previousSession;
-    PublicCommandOwnerContext.defaultValue = previousOwner;
-  }
+  expectApplied(previousAddress, 2);
+  next();
+  expect(mounted.router.currentLocationString()).toBe(nextAddress);
+  flush();
+  expectApplied(nextAddress, 3);
+  mounted.back();
+  expectApplied(previousAddress, 2);
+  mounted.forward();
+  expectApplied(nextAddress, 3);
 });

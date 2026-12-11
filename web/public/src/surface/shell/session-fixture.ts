@@ -2,6 +2,7 @@
 
 import { PUBLIC_EXPECTED_USER_ID_HEADER } from "@auction/contracts/dto/public/commands";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { createEffect, createRoot, flush } from "solid-js";
 
 import { PUBLIC_SESSION_CHANGE_STORAGE_KEY, type PublicSession } from "../../api/session";
@@ -232,7 +233,7 @@ export function fixture(
       return { ...shellSession, owners, dispose };
     });
     disposeShell = shell.dispose;
-    return {
+    const mounted = {
       ...shell,
       browser,
       server,
@@ -248,6 +249,8 @@ export function fixture(
         resetStoreForTest();
       },
     };
+    cleanupAfterTest(mounted.dispose);
+    return mounted;
   } catch (failure) {
     disposeShell?.();
     restoreFetch?.();

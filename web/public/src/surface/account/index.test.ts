@@ -3,6 +3,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok } from "@auction/web-shared/result";
+import { cleanupAfterTest, overrideContext } from "@auction/web-shared/testing/cleanup-fixture";
 import { createRoot, For, flush, mapArray } from "solid-js";
 
 import {
@@ -23,26 +24,23 @@ test.each([
   const replacement = { ...FIRST_ROW, id: "bid-3", authorization_id: "proxy-3" };
   const rows = createCell([FIRST_ROW]);
   createRoot((dispose) => {
-    try {
-      const view = mapArray(rows, (row) => ({ viewLotId: () => row().lot_id }), { keyed });
-      const [focused] = view();
-      expect(focused?.viewLotId()).toBe("lot-1");
+    cleanupAfterTest(dispose);
+    const view = mapArray(rows, (row) => ({ viewLotId: () => row().lot_id }), { keyed });
+    const [focused] = view();
+    expect(focused?.viewLotId()).toBe("lot-1");
 
-      rows.set([newer, { ...FIRST_ROW }]);
-      flush();
-      const [newRow, oldRow] = view();
-      expect(oldRow).toBe(focused);
-      expect(focused?.viewLotId()).toBe("lot-1");
-      expect(newRow?.viewLotId()).toBe("lot-2");
+    rows.set([newer, { ...FIRST_ROW }]);
+    flush();
+    const [newRow, oldRow] = view();
+    expect(oldRow).toBe(focused);
+    expect(focused?.viewLotId()).toBe("lot-1");
+    expect(newRow?.viewLotId()).toBe("lot-2");
 
-      rows.set([newer, replacement]);
-      flush();
-      expect(view()[0]).toBe(newRow);
-      expect(view()[1]).not.toBe(focused);
-      expect(view()[1]?.viewLotId()).toBe("lot-1");
-    } finally {
-      dispose();
-    }
+    rows.set([newer, replacement]);
+    flush();
+    expect(view()[0]).toBe(newRow);
+    expect(view()[1]).not.toBe(focused);
+    expect(view()[1]?.viewLotId()).toBe("lot-1");
   });
 });
 
@@ -52,8 +50,6 @@ test.each([
   [7, 1002, 7, 1001],
 ])("账户入口双表第 %i、%i 页只发一次有效 GET", async (bidPage, proxyPage, bid, proxy) => {
   const user = "00000000-0000-4000-8000-000000000002";
-  const originalSession = PublicSessionResourceContext.defaultValue;
-  const originalCommandOwner = PublicCommandOwnerContext.defaultValue;
   const session = Object.assign(
     createCell<PublicSessionResult>(
       ok({
@@ -91,11 +87,12 @@ test.each([
       { preconnect() {} },
     ),
   );
+  cleanupAfterTest(() => fetcher.mockRestore());
   const mounted = mountReadPage(
     `/me?bid_page=${bidPage}&proxy_page=${proxyPage}`,
     () => {
-      PublicSessionResourceContext.defaultValue = session;
-      PublicCommandOwnerContext.defaultValue = createCell<string | null>(null);
+      overrideContext(PublicSessionResourceContext, session);
+      overrideContext(PublicCommandOwnerContext, createCell<string | null>(null));
       accountPage();
     },
     ({ tag, props, children }) => {
@@ -112,19 +109,12 @@ test.each([
       }
     },
   );
-  try {
-    await Bun.sleep(0);
-    flush();
-    const urls = fetcher.mock.calls.map(([input]) => new URL(String(input), mounted.location));
-    expect(
-      urls.filter((url) => url.pathname === "/api/v1/me/bids").map((url) => url.search),
-    ).toEqual([`?bid_page=${bid}&page_size=10&proxy_page=${proxy}`]);
-    expect(mounted.location.searchParams.get("bid_page")).toBe(String(bid));
-    expect(mounted.location.searchParams.get("proxy_page")).toBe(String(proxy));
-  } finally {
-    mounted.dispose();
-    PublicSessionResourceContext.defaultValue = originalSession;
-    PublicCommandOwnerContext.defaultValue = originalCommandOwner;
-    fetcher.mockRestore();
-  }
+  await Bun.sleep(0);
+  flush();
+  const urls = fetcher.mock.calls.map(([input]) => new URL(String(input), mounted.location));
+  expect(urls.filter((url) => url.pathname === "/api/v1/me/bids").map((url) => url.search)).toEqual(
+    [`?bid_page=${bid}&page_size=10&proxy_page=${proxy}`],
+  );
+  expect(mounted.location.searchParams.get("bid_page")).toBe(String(bid));
+  expect(mounted.location.searchParams.get("proxy_page")).toBe(String(proxy));
 });

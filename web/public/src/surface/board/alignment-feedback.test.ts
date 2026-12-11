@@ -1,6 +1,7 @@
 // 看板在生产目录的自动对齐重读用尽后，同时显示旧预览和重试。
 
 import { expect, test } from "bun:test";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import {
   AUCTION_ID,
@@ -79,45 +80,41 @@ test.each([true, false])("旧预览保留，只有对齐重读用尽才提示（
       return readCount === 3 ? reread.promise : previewDirectory(readCount >= 4 ? 2 : 1);
     },
   });
+  cleanupAfterTest(() => reread.resolve(previewDirectory(1)));
   const feedback = () =>
     page.find(
       (element) =>
         element.getAttribute("role") === "alert" &&
         renderedText(element).includes(t("catalog-preview-stale")),
     );
-  try {
-    await waitFor(() => tableName(oldTitle) !== null);
-    expect(feedback()).toBeNull();
-    const address = page.location.href;
-    revision = 2;
+  await waitFor(() => tableName(oldTitle) !== null);
+  expect(feedback()).toBeNull();
+  const address = page.location.href;
+  revision = 2;
+  dispatch(
+    page.need((element) => hasClass(element, "public-connection-refresh")),
+    "Click",
+  );
+  await waitFor(() => readCount === 3);
+  expect(tableName(oldTitle)).not.toBeNull();
+  expect(feedback()).toBeNull();
+
+  reread.resolve(previewDirectory(aligned ? 2 : 1));
+  if (!aligned) {
+    await waitFor(() => feedback() !== null);
+    const banner = feedback();
+    if (banner === null) throw new Error("未挂载预览过期提示");
+    expect(tableName(oldTitle)).not.toBeNull();
     dispatch(
-      page.need((element) => hasClass(element, "public-connection-refresh")),
+      page.need((element) => hasClass(element, "ui-async-state__retry"), banner),
       "Click",
     );
-    await waitFor(() => readCount === 3);
-    expect(tableName(oldTitle)).not.toBeNull();
-    expect(feedback()).toBeNull();
-
-    reread.resolve(previewDirectory(aligned ? 2 : 1));
-    if (!aligned) {
-      await waitFor(() => feedback() !== null);
-      const banner = feedback();
-      if (banner === null) throw new Error("未挂载预览过期提示");
-      expect(tableName(oldTitle)).not.toBeNull();
-      dispatch(
-        page.need((element) => hasClass(element, "ui-async-state__retry"), banner),
-        "Click",
-      );
-    }
-    await waitFor(() => tableName(newTitle) !== null);
-    expect(feedback()).toBeNull();
-    expect(tableName(oldTitle)).toBeNull();
-    expect(
-      page.reads.filter((path) => path.startsWith(`/api/v1/auctions/${AUCTION_ID}/lots?`)),
-    ).toHaveLength(aligned ? 3 : 4);
-    expect(page.location.href).toBe(address);
-  } finally {
-    reread.resolve(previewDirectory(1));
-    page.dispose();
   }
+  await waitFor(() => tableName(newTitle) !== null);
+  expect(feedback()).toBeNull();
+  expect(tableName(oldTitle)).toBeNull();
+  expect(
+    page.reads.filter((path) => path.startsWith(`/api/v1/auctions/${AUCTION_ID}/lots?`)),
+  ).toHaveLength(aligned ? 3 : 4);
+  expect(page.location.href).toBe(address);
 });

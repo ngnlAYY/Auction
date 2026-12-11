@@ -3,6 +3,7 @@
 import { expect } from "bun:test";
 import { createRouter, type Router, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { cleanupAfterTest, overrideContext } from "@auction/web-shared/testing/cleanup-fixture";
 import { createEffect, createRoot, flush } from "solid-js";
 
 import { type PublicQueryState, usePublicQueryState } from "./state";
@@ -24,7 +25,7 @@ interface MountedQueryStates {
 
 /** 挂载使用同一地址的两个 Public 查询实例及列表替身。 */
 export function mountQueryStates(initialUrl = "/"): MountedQueryStates {
-  const { fake, restore } = installFakeWindow(initialUrl);
+  const { fake } = installFakeWindow(initialUrl);
   let first!: PublicQueryState;
   let second!: PublicQueryState;
   let router!: Router;
@@ -32,7 +33,6 @@ export function mountQueryStates(initialUrl = "/"): MountedQueryStates {
   let snapshotUpdates = 0;
   const rows = Array.from({ length: 100 }, (_, index) => index + 1);
   let visibleRows: readonly number[] = [];
-  const previousRouterDefault = RouterContext.defaultValue;
   let disposeRoot = (): void => {};
   createRoot((dispose) => {
     disposeRoot = dispose;
@@ -52,8 +52,8 @@ export function mountQueryStates(initialUrl = "/"): MountedQueryStates {
         snapshotUpdates += 1;
       },
     );
-    // 测试没有渲染树，直接以上下文默认值提供路由；关闭时恢复，避免影响其他用例。
-    RouterContext.defaultValue = router;
+    // 测试没有渲染树，直接以上下文默认值提供路由；用例结束时恢复，避免影响其他用例。
+    overrideContext(RouterContext, router);
     const Harness = (): null => {
       first = usePublicQueryState();
       second = usePublicQueryState();
@@ -71,6 +71,11 @@ export function mountQueryStates(initialUrl = "/"): MountedQueryStates {
     // 初次 effect 要在 root 内刷新；测试没有渲染器替我们安排提交阶段。
     flush();
   });
+  const close = (): void => {
+    disposeRoot();
+    flush();
+  };
+  cleanupAfterTest(close);
   return {
     first,
     second,
@@ -89,12 +94,7 @@ export function mountQueryStates(initialUrl = "/"): MountedQueryStates {
       flush();
     },
     visibleRows: () => visibleRows,
-    close() {
-      disposeRoot();
-      flush();
-      RouterContext.defaultValue = previousRouterDefault;
-      restore();
-    },
+    close,
   };
 }
 

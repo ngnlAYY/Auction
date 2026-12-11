@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import type { PublicLotWatchesResponse } from "@auction/contracts/dto/public/watch";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok } from "@auction/web-shared/result";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import { createRoot, For, flush } from "solid-js";
 import { object } from "../../api/decoder";
@@ -95,6 +96,7 @@ function mountWatchView(mounted: ReturnType<typeof fixture>) {
   });
   try {
     return createRoot((dispose) => {
+      cleanupAfterTest(dispose);
       const commands = useWatchCommandOwner(ALICE.user_id);
       WatchCommandOwnerContext.defaultValue = commands;
       LotWatchScope({ auctionId: AUCTION_ID, children: null });
@@ -126,61 +128,53 @@ function mountWatchView(mounted: ReturnType<typeof fixture>) {
 test.each([false, true])("普通会话复核后在途标记 GET 照常交付（写入后 %s）", async (afterWrite) => {
   const mounted = fixture(ALICE);
   const delayed = Promise.withResolvers<Response>();
+  cleanupAfterTest(() => delayed.resolve(success(PAGE)));
   const initial = { ...PAGE, watches: [] };
   let reads = 0;
-  try {
-    await settleTurns();
-    mounted.server.mutate = (path, method) => {
-      if (path === `/api/v1/lots/${LOT_ID}/watch` && method === "PUT") {
-        return success({ user_id: ALICE.user_id, auction_id: AUCTION_ID, watch: PAGE.watches[0] });
-      }
-      if (path !== `/api/v1/me/lot-watches?auction_id=${AUCTION_ID}` || method !== "GET") {
-        throw new Error(`意外请求 ${method} ${path}`);
-      }
-      reads += 1;
-      return afterWrite && reads === 1 ? success(initial) : delayed.promise;
-    };
-    const view = mountWatchView(mounted);
-    try {
-      await settleTurns();
-      expect(reads).toBe(1);
-      if (afterWrite) {
-        expect(view.toggle()).toEqual({ disabled: false, snapshot: [false, 0] });
-        view.commands.submit(AUCTION_ID, LOT_ID, "Clo16", {
-          command_id: BOB.user_id,
-          watched: true,
-          channel: "mm",
-          expected_version: 0,
-        });
-        await settleTurns();
-        expect(view.commands.commands.peek().get(LOT_ID)?.awaitingRefresh).toBe(1);
-        expect(reads).toBe(2);
-      }
-      expect(view.toggle()).toEqual({ disabled: true });
-
-      const identityRevision = publicSessionIdentityRevision();
-      const primaryRevision = publicSessionPrimaryRevision();
-      mounted.browser.focus();
-      await settleTurns();
-      expect(publicSessionIdentityRevision()).toBeGreaterThan(identityRevision);
-      expect(publicSessionPrimaryRevision()).toBe(primaryRevision);
-      expect(mounted.session()).toEqual(ok(ALICE));
-      expect(reads).toBe(afterWrite ? 2 : 1);
-
-      delayed.resolve(success(PAGE));
-      await settleTurns();
-      expect(view.toggle()).toEqual({ disabled: false, snapshot: [true, 1] });
-      expect(view.commands.commands.peek().has(LOT_ID)).toBe(false);
-      expect(view.displayed()).toBe(true);
-      expect(load(ALICE.user_id, AUCTION_ID)).toEqual(PAGE);
-      expect(reads).toBe(afterWrite ? 2 : 1);
-    } finally {
-      view.dispose();
+  await settleTurns();
+  mounted.server.mutate = (path, method) => {
+    if (path === `/api/v1/lots/${LOT_ID}/watch` && method === "PUT") {
+      return success({ user_id: ALICE.user_id, auction_id: AUCTION_ID, watch: PAGE.watches[0] });
     }
-  } finally {
-    delayed.resolve(success(PAGE));
-    mounted.dispose();
+    if (path !== `/api/v1/me/lot-watches?auction_id=${AUCTION_ID}` || method !== "GET") {
+      throw new Error(`意外请求 ${method} ${path}`);
+    }
+    reads += 1;
+    return afterWrite && reads === 1 ? success(initial) : delayed.promise;
+  };
+  const view = mountWatchView(mounted);
+  await settleTurns();
+  expect(reads).toBe(1);
+  if (afterWrite) {
+    expect(view.toggle()).toEqual({ disabled: false, snapshot: [false, 0] });
+    view.commands.submit(AUCTION_ID, LOT_ID, "Clo16", {
+      command_id: BOB.user_id,
+      watched: true,
+      channel: "mm",
+      expected_version: 0,
+    });
+    await settleTurns();
+    expect(view.commands.commands.peek().get(LOT_ID)?.awaitingRefresh).toBe(1);
+    expect(reads).toBe(2);
   }
+  expect(view.toggle()).toEqual({ disabled: true });
+
+  const identityRevision = publicSessionIdentityRevision();
+  const primaryRevision = publicSessionPrimaryRevision();
+  mounted.browser.focus();
+  await settleTurns();
+  expect(publicSessionIdentityRevision()).toBeGreaterThan(identityRevision);
+  expect(publicSessionPrimaryRevision()).toBe(primaryRevision);
+  expect(mounted.session()).toEqual(ok(ALICE));
+  expect(reads).toBe(afterWrite ? 2 : 1);
+
+  delayed.resolve(success(PAGE));
+  await settleTurns();
+  expect(view.toggle()).toEqual({ disabled: false, snapshot: [true, 1] });
+  expect(view.commands.commands.peek().has(LOT_ID)).toBe(false);
+  expect(view.displayed()).toBe(true);
+  expect(load(ALICE.user_id, AUCTION_ID)).toEqual(PAGE);
+  expect(reads).toBe(afterWrite ? 2 : 1);
 });
 
 const CHANGED_SESSION_RESPONSES = [
@@ -209,52 +203,48 @@ test.each(
       return reads === 1 ? oldRead.promise : newRead.promise;
     };
     const view = mountWatchView(mounted);
-    try {
-      await settleTurns();
-      expect(reads).toBe(1);
-      if (change === "重登") {
-        expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(ALICE));
-      } else if (change === "外壳重新登记") {
-        unregister = registerPublicSessionCheckTrigger(
-          () => {
-            effectsOnNewShell += 1;
-          },
-          () => {
-            effectsOnNewShell += 1;
-            return false;
-          },
-        );
-      } else {
-        mounted.server.identity = change === "换号" ? BOB : null;
-        mounted.browser.focus();
-      }
-      await settleTurns();
-      const identity = change === "换号" ? BOB : change === "退出" ? null : ALICE;
-      expect(mounted.commandOwner()).toBe(identity?.user_id ?? null);
-      expect(mounted.session()).toEqual(ok(identity));
-      expect(reads).toBe(change === "重登" ? 2 : 1);
-      const requestCount = mounted.requests.length;
-      const revision = publicSessionPrimaryRevision();
+    await settleTurns();
+    expect(reads).toBe(1);
+    if (change === "重登") {
+      expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(ALICE));
+    } else if (change === "外壳重新登记") {
+      unregister = registerPublicSessionCheckTrigger(
+        () => {
+          effectsOnNewShell += 1;
+        },
+        () => {
+          effectsOnNewShell += 1;
+          return false;
+        },
+      );
+    } else {
+      mounted.server.identity = change === "换号" ? BOB : null;
+      mounted.browser.focus();
+    }
+    await settleTurns();
+    const identity = change === "换号" ? BOB : change === "退出" ? null : ALICE;
+    expect(mounted.commandOwner()).toBe(identity?.user_id ?? null);
+    expect(mounted.session()).toEqual(ok(identity));
+    expect(reads).toBe(change === "重登" ? 2 : 1);
+    const requestCount = mounted.requests.length;
+    const revision = publicSessionPrimaryRevision();
 
-      oldRead.resolve(response());
+    oldRead.resolve(response());
+    await settleTurns();
+    expect(effectsOnNewShell).toBe(0);
+    expect(mounted.requests).toHaveLength(requestCount);
+    expect(publicSessionPrimaryRevision()).toBe(revision);
+    expect(mounted.commandOwner()).toBe(identity?.user_id ?? null);
+    expect(mounted.session()).toEqual(ok(identity));
+    expect(view.displayed()).toBe(false);
+    expect(view.toggle()).toEqual({ disabled: true });
+    expect(mounted.browser.storage.has(STORAGE_KEY)).toBe(false);
+    expect(load(OTHER_USER_ID, AUCTION_ID)).toBeNull();
+    if (change === "重登") {
+      newRead.resolve(success(fresh));
       await settleTurns();
-      expect(effectsOnNewShell).toBe(0);
-      expect(mounted.requests).toHaveLength(requestCount);
-      expect(publicSessionPrimaryRevision()).toBe(revision);
-      expect(mounted.commandOwner()).toBe(identity?.user_id ?? null);
-      expect(mounted.session()).toEqual(ok(identity));
-      expect(view.displayed()).toBe(false);
-      expect(view.toggle()).toEqual({ disabled: true });
-      expect(mounted.browser.storage.has(STORAGE_KEY)).toBe(false);
-      expect(load(OTHER_USER_ID, AUCTION_ID)).toBeNull();
-      if (change === "重登") {
-        newRead.resolve(success(fresh));
-        await settleTurns();
-        expect(view.toggle()).toEqual({ disabled: false, snapshot: [false, 0] });
-        expect(load(ALICE.user_id, AUCTION_ID)).toEqual(fresh);
-      }
-    } finally {
-      view.dispose();
+      expect(view.toggle()).toEqual({ disabled: false, snapshot: [false, 0] });
+      expect(load(ALICE.user_id, AUCTION_ID)).toEqual(fresh);
     }
   } finally {
     unregister?.();
@@ -270,50 +260,42 @@ test.each([
 ] as const)("普通复核后同代标记 GET 的%s触发会话复核", async (_name, response, next) => {
   const mounted = fixture(ALICE);
   const delayed = Promise.withResolvers<Response>();
+  cleanupAfterTest(() => delayed.resolve(response()));
   const sessionRead = Promise.withResolvers<Response>();
+  cleanupAfterTest(() => sessionRead.resolve(success(next)));
   const sessionReads = () =>
     mounted.requests.filter(({ path, method }) => path === "/api/v1/session" && method === "GET")
       .length;
-  try {
-    await settleTurns();
-    mounted.server.mutate = () => delayed.promise;
-    const view = mountWatchView(mounted);
-    try {
-      await settleTurns();
-      const identityRevision = publicSessionIdentityRevision();
-      const revision = publicSessionPrimaryRevision();
-      mounted.browser.focus();
-      await settleTurns();
-      expect(publicSessionIdentityRevision()).toBeGreaterThan(identityRevision);
-      expect(publicSessionPrimaryRevision()).toBe(revision);
-      expect(mounted.session()).toEqual(ok(ALICE));
-      const before = sessionReads();
+  await settleTurns();
+  mounted.server.mutate = () => delayed.promise;
+  const view = mountWatchView(mounted);
+  await settleTurns();
+  const identityRevision = publicSessionIdentityRevision();
+  const revision = publicSessionPrimaryRevision();
+  mounted.browser.focus();
+  await settleTurns();
+  expect(publicSessionIdentityRevision()).toBeGreaterThan(identityRevision);
+  expect(publicSessionPrimaryRevision()).toBe(revision);
+  expect(mounted.session()).toEqual(ok(ALICE));
+  const before = sessionReads();
 
-      mounted.server.identity = next;
-      mounted.server.read = () => sessionRead.promise;
-      delayed.resolve(response());
-      await settleTurns();
-      expect(sessionReads()).toBe(before + 1);
-      expect(mounted.session.state()).toBe("pending");
-      expect(mounted.session.peek()).toBeUndefined();
-      expect(mounted.commandOwner()).toBe(next?.user_id ?? ALICE.user_id);
-      expect(view.displayed()).toBe(false);
-      expect(view.toggle()).toEqual({ disabled: true });
-      expect(mounted.browser.storage.has(STORAGE_KEY)).toBe(false);
-      expect(load(BOB.user_id, AUCTION_ID)).toBeNull();
+  mounted.server.identity = next;
+  mounted.server.read = () => sessionRead.promise;
+  delayed.resolve(response());
+  await settleTurns();
+  expect(sessionReads()).toBe(before + 1);
+  expect(mounted.session.state()).toBe("pending");
+  expect(mounted.session.peek()).toBeUndefined();
+  expect(mounted.commandOwner()).toBe(next?.user_id ?? ALICE.user_id);
+  expect(view.displayed()).toBe(false);
+  expect(view.toggle()).toEqual({ disabled: true });
+  expect(mounted.browser.storage.has(STORAGE_KEY)).toBe(false);
+  expect(load(BOB.user_id, AUCTION_ID)).toBeNull();
 
-      sessionRead.resolve(success(next));
-      await settleTurns();
-      expect(mounted.session()).toEqual(ok(next));
-      expect(mounted.commandOwner()).toBe(next?.user_id ?? null);
-    } finally {
-      view.dispose();
-    }
-  } finally {
-    delayed.resolve(response());
-    sessionRead.resolve(success(next));
-    mounted.dispose();
-  }
+  sessionRead.resolve(success(next));
+  await settleTurns();
+  expect(mounted.session()).toEqual(ok(next));
+  expect(mounted.commandOwner()).toBe(next?.user_id ?? null);
 });
 
 test.each([true, false])(
@@ -321,214 +303,182 @@ test.each([true, false])(
   async (logoutFailed) => {
     const mounted = fixture(ALICE);
     const nextWatches = Promise.withResolvers<Response>();
+    cleanupAfterTest(() => nextWatches.resolve(success(fresh)));
     const fresh = { ...PAGE, watches: [] };
-    try {
+    await settleTurns();
+    const readPublic = () => fetchCurrentAuction("main", mounted.signal);
+    expect(await readPublic()).toEqual(ok(null));
+    mounted.server.mutate = () => success(PAGE);
+    const view = mountWatchView(mounted);
+    await settleTurns();
+    expect(view.displayed()).toBe(true);
+    expect(view.toggle()).toEqual({ disabled: false, snapshot: [true, 1] });
+    if (logoutFailed) {
+      mounted.server.mutate = () => {
+        mounted.server.identity = null;
+        return brokenBody();
+      };
+      mounted.server.read = () => reject("storage_unavailable", 503);
+      expect(await logoutPublic(ALICE.user_id, mounted.signal)).toEqual(err("network_error"));
       await settleTurns();
-      const readPublic = () => fetchCurrentAuction("main", mounted.signal);
-      expect(await readPublic()).toEqual(ok(null));
-      mounted.server.mutate = () => success(PAGE);
-      const view = mountWatchView(mounted);
-      try {
-        await settleTurns();
-        expect(view.displayed()).toBe(true);
-        expect(view.toggle()).toEqual({ disabled: false, snapshot: [true, 1] });
-        if (logoutFailed) {
-          mounted.server.mutate = () => {
-            mounted.server.identity = null;
-            return brokenBody();
-          };
-          mounted.server.read = () => reject("storage_unavailable", 503);
-          expect(await logoutPublic(ALICE.user_id, mounted.signal)).toEqual(err("network_error"));
-          await settleTurns();
-          expect(mounted.commandOwner()).toBe(ALICE.user_id);
-        }
-        mounted.server.mutate = (_path, method) => {
-          if (method === "POST") {
-            mounted.server.identity = ALICE;
-            return loginReceipt(ALICE);
-          }
-          return nextWatches.promise;
-        };
-        mounted.server.read = () => success(mounted.server.identity);
-        expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(ALICE));
-        await settleTurns();
-        expect(mounted.session()).toEqual(ok(ALICE));
-        expect(mounted.owners).toEqual([null, ALICE.user_id]);
-        expect(view.displayed()).toBe(true);
-        expect(view.toggle()).toEqual({ disabled: true });
-        expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
-        expect(await readPublic()).toEqual(ok(null));
-        expect(
-          mounted.requests.filter(({ path }) => path.startsWith("/api/v1/auctions/current?")),
-        ).toHaveLength(1);
-        expect(
-          mounted.requests.filter(({ path }) => path.startsWith("/api/v1/me/lot-watches?")),
-        ).toHaveLength(2);
-        nextWatches.resolve(success(fresh));
-        await settleTurns();
-        expect(view.displayed()).toBe(false);
-        expect(view.toggle()).toEqual({ disabled: false, snapshot: [false, 0] });
-        expect(load(ALICE.user_id, AUCTION_ID)).toEqual(fresh);
-      } finally {
-        view.dispose();
-      }
-    } finally {
-      nextWatches.resolve(success(fresh));
-      mounted.dispose();
+      expect(mounted.commandOwner()).toBe(ALICE.user_id);
     }
+    mounted.server.mutate = (_path, method) => {
+      if (method === "POST") {
+        mounted.server.identity = ALICE;
+        return loginReceipt(ALICE);
+      }
+      return nextWatches.promise;
+    };
+    mounted.server.read = () => success(mounted.server.identity);
+    expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(ALICE));
+    await settleTurns();
+    expect(mounted.session()).toEqual(ok(ALICE));
+    expect(mounted.owners).toEqual([null, ALICE.user_id]);
+    expect(view.displayed()).toBe(true);
+    expect(view.toggle()).toEqual({ disabled: true });
+    expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
+    expect(await readPublic()).toEqual(ok(null));
+    expect(
+      mounted.requests.filter(({ path }) => path.startsWith("/api/v1/auctions/current?")),
+    ).toHaveLength(1);
+    expect(
+      mounted.requests.filter(({ path }) => path.startsWith("/api/v1/me/lot-watches?")),
+    ).toHaveLength(2);
+    nextWatches.resolve(success(fresh));
+    await settleTurns();
+    expect(view.displayed()).toBe(false);
+    expect(view.toggle()).toEqual({ disabled: false, snapshot: [false, 0] });
+    expect(load(ALICE.user_id, AUCTION_ID)).toEqual(fresh);
   },
 );
 
 test("登录回执解码失败时只做会话对账，旧代次的持久快照视为缺失", async () => {
   const mounted = fixture(ALICE);
-  try {
-    await settleTurns();
-    save(PAGE, publicWatchCacheRevision());
-    mounted.server.mutate = () => success(null);
-    expect(await loginPublic("one-use", mounted.signal)).toMatchObject({
-      ok: false,
-      error: { code: "invalid_response" },
-    });
-    await settleTurns();
-    expect(mounted.owners).toEqual([null, ALICE.user_id]);
-    expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
-  } finally {
-    mounted.dispose();
-  }
+  await settleTurns();
+  save(PAGE, publicWatchCacheRevision());
+  mounted.server.mutate = () => success(null);
+  expect(await loginPublic("one-use", mounted.signal)).toMatchObject({
+    ok: false,
+    error: { code: "invalid_response" },
+  });
+  await settleTurns();
+  expect(mounted.owners).toEqual([null, ALICE.user_id]);
+  expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
 });
 
 test("同账号退出再登录，标记读取在权威结果前无法恢复旧快照", async () => {
   const mounted = fixture(ALICE);
   const watchRead = Promise.withResolvers<Response>();
-  try {
-    await settleTurns();
-    const otherAuction = { ...PAGE, auction_id: OTHER_AUCTION_ID };
-    const otherUser = { ...PAGE, user_id: BOB.user_id };
-    save(PAGE, publicWatchCacheRevision());
-    save(otherAuction, publicWatchCacheRevision());
-    save(otherUser, publicWatchCacheRevision());
-    expect(load(ALICE.user_id, AUCTION_ID)).toEqual(PAGE);
+  cleanupAfterTest(() => watchRead.resolve(success({ ...PAGE, watches: [] })));
+  await settleTurns();
+  const otherAuction = { ...PAGE, auction_id: OTHER_AUCTION_ID };
+  const otherUser = { ...PAGE, user_id: BOB.user_id };
+  save(PAGE, publicWatchCacheRevision());
+  save(otherAuction, publicWatchCacheRevision());
+  save(otherUser, publicWatchCacheRevision());
+  expect(load(ALICE.user_id, AUCTION_ID)).toEqual(PAGE);
 
-    mounted.server.mutate = () => {
-      mounted.server.identity = null;
-      return success(null);
-    };
-    expect(await logoutPublic(ALICE.user_id, mounted.signal)).toEqual(ok(null));
-    await settleTurns();
-    mounted.server.mutate = () => {
-      mounted.server.identity = ALICE;
-      return loginReceipt(ALICE);
-    };
-    expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(ALICE));
-    await settleTurns();
+  mounted.server.mutate = () => {
+    mounted.server.identity = null;
+    return success(null);
+  };
+  expect(await logoutPublic(ALICE.user_id, mounted.signal)).toEqual(ok(null));
+  await settleTurns();
+  mounted.server.mutate = () => {
+    mounted.server.identity = ALICE;
+    return loginReceipt(ALICE);
+  };
+  expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(ALICE));
+  await settleTurns();
 
-    mounted.server.mutate = (path, method) => {
-      expect(path).toBe(`/api/v1/me/lot-watches?auction_id=${AUCTION_ID}`);
-      expect(method).toBe("GET");
-      return watchRead.promise;
-    };
-    const read = fetchLotWatches(ALICE.user_id, AUCTION_ID, mounted.signal);
-    expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
-    expect(load(ALICE.user_id, OTHER_AUCTION_ID)).toBeNull();
-    expect(load(BOB.user_id, AUCTION_ID)).toBeNull();
-    const fresh = { ...PAGE, watches: [] };
-    watchRead.resolve(success(fresh));
-    const result = await read;
-    expect(result).toEqual(ok(fresh));
-    if (result.ok) {
-      save(result.value, publicWatchCacheRevision());
-    }
-    expect(load(ALICE.user_id, AUCTION_ID)).toEqual(fresh);
-  } finally {
-    watchRead.resolve(success({ ...PAGE, watches: [] }));
-    mounted.dispose();
+  mounted.server.mutate = (path, method) => {
+    expect(path).toBe(`/api/v1/me/lot-watches?auction_id=${AUCTION_ID}`);
+    expect(method).toBe("GET");
+    return watchRead.promise;
+  };
+  const read = fetchLotWatches(ALICE.user_id, AUCTION_ID, mounted.signal);
+  expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
+  expect(load(ALICE.user_id, OTHER_AUCTION_ID)).toBeNull();
+  expect(load(BOB.user_id, AUCTION_ID)).toBeNull();
+  const fresh = { ...PAGE, watches: [] };
+  watchRead.resolve(success(fresh));
+  const result = await read;
+  expect(result).toEqual(ok(fresh));
+  if (result.ok) {
+    save(result.value, publicWatchCacheRevision());
   }
+  expect(load(ALICE.user_id, AUCTION_ID)).toEqual(fresh);
 });
 
 test("共用标记缓存只接受第 2 版和发起读取时的十进制会话修订", async () => {
   const mounted = fixture(ALICE);
   const { storage, writes } = mounted.browser;
-  try {
-    await settleTurns();
-    storage.set(PUBLIC_SESSION_CHANGE_STORAGE_KEY, ALICE.user_id);
-    storage.set(STORAGE_KEY, JSON.stringify(PAGE));
-    expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
+  await settleTurns();
+  storage.set(PUBLIC_SESSION_CHANGE_STORAGE_KEY, ALICE.user_id);
+  storage.set(STORAGE_KEY, JSON.stringify(PAGE));
+  expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
 
-    const sample = await Bun.file(CACHE_FIXTURE).text();
-    save(PAGE, publicWatchCacheRevision());
-    expect(storage.get(STORAGE_KEY)).toBe(sample);
-    storage.set(STORAGE_KEY, sample);
-    expect(load(ALICE.user_id, AUCTION_ID)).toEqual(PAGE);
-    const decoded = parseJson(sample);
-    const entry = decoded.ok ? object(decoded.value) : null;
-    if (entry === null) throw new Error("标记缓存样本损坏");
-    storage.set(STORAGE_KEY, JSON.stringify({ ...entry, version: 1 }));
-    expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
-    const missingRevision = { ...entry };
-    delete missingRevision.session_revision;
-    storage.set(STORAGE_KEY, JSON.stringify(missingRevision));
-    expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
+  const sample = await Bun.file(CACHE_FIXTURE).text();
+  save(PAGE, publicWatchCacheRevision());
+  expect(storage.get(STORAGE_KEY)).toBe(sample);
+  storage.set(STORAGE_KEY, sample);
+  expect(load(ALICE.user_id, AUCTION_ID)).toEqual(PAGE);
+  const decoded = parseJson(sample);
+  const entry = decoded.ok ? object(decoded.value) : null;
+  if (entry === null) throw new Error("标记缓存样本损坏");
+  storage.set(STORAGE_KEY, JSON.stringify({ ...entry, version: 1 }));
+  expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
+  const missingRevision = { ...entry };
+  delete missingRevision.session_revision;
+  storage.set(STORAGE_KEY, JSON.stringify(missingRevision));
+  expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
 
-    const oldRevision = publicWatchCacheRevision();
-    storage.set(PUBLIC_SESSION_CHANGE_STORAGE_KEY, BOB.user_id);
-    // 另一标签页更换修订以后，才到达原读取所启动的写入。
-    storage.set(STORAGE_KEY, sample);
-    expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
-    const before = writes.length;
-    save(PAGE, oldRevision);
-    expect(writes).toHaveLength(before);
-    save(PAGE, publicWatchCacheRevision());
-    expect(writes.length).toBeGreaterThan(before);
-    expect(load(ALICE.user_id, AUCTION_ID)).toEqual(PAGE);
-  } finally {
-    mounted.dispose();
-  }
+  const oldRevision = publicWatchCacheRevision();
+  storage.set(PUBLIC_SESSION_CHANGE_STORAGE_KEY, BOB.user_id);
+  // 另一标签页更换修订以后，才到达原读取所启动的写入。
+  storage.set(STORAGE_KEY, sample);
+  expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
+  const before = writes.length;
+  save(PAGE, oldRevision);
+  expect(writes).toHaveLength(before);
+  save(PAGE, publicWatchCacheRevision());
+  expect(writes.length).toBeGreaterThan(before);
+  expect(load(ALICE.user_id, AUCTION_ID)).toEqual(PAGE);
 });
 
 test("广播前已发出的整场读取不会回填内存或持久快照", async () => {
   const mounted = fixture(ALICE);
   const previous = Promise.withResolvers<Response>();
-  try {
-    await settleTurns();
-    mounted.server.mutate = () => previous.promise;
-    const view = mountWatchView(mounted);
-    try {
-      await settleTurns();
-      mounted.browser.storage.set(PUBLIC_SESSION_CHANGE_STORAGE_KEY, ALICE.user_id);
-      previous.resolve(success(PAGE));
-      await settleTurns();
-      expect(view.displayed()).toBe(false);
-      expect(mounted.browser.storage.has(STORAGE_KEY)).toBe(false);
+  cleanupAfterTest(() => previous.resolve(success(PAGE)));
+  await settleTurns();
+  mounted.server.mutate = () => previous.promise;
+  const view = mountWatchView(mounted);
+  await settleTurns();
+  mounted.browser.storage.set(PUBLIC_SESSION_CHANGE_STORAGE_KEY, ALICE.user_id);
+  previous.resolve(success(PAGE));
+  await settleTurns();
+  expect(view.displayed()).toBe(false);
+  expect(mounted.browser.storage.has(STORAGE_KEY)).toBe(false);
 
-      mounted.server.mutate = () => success(PAGE);
-      mounted.browser.notifySessionRevision();
-      await settleTurns();
-      expect(view.displayed()).toBe(true);
-      expect(load(ALICE.user_id, AUCTION_ID)).toEqual(PAGE);
-    } finally {
-      view.dispose();
-    }
-  } finally {
-    previous.resolve(success(PAGE));
-    mounted.dispose();
-  }
+  mounted.server.mutate = () => success(PAGE);
+  mounted.browser.notifySessionRevision();
+  await settleTurns();
+  expect(view.displayed()).toBe(true);
+  expect(load(ALICE.user_id, AUCTION_ID)).toEqual(PAGE);
 });
 
 test.each([BOB, null])("权威身份变化清除旧账号标记，普通同账号复核保留快照 %j", async (next) => {
   const mounted = fixture(ALICE);
-  try {
-    await settleTurns();
-    save(PAGE, publicWatchCacheRevision());
-    mounted.browser.focus();
-    await settleTurns();
-    expect(load(ALICE.user_id, AUCTION_ID)).toEqual(PAGE);
+  await settleTurns();
+  save(PAGE, publicWatchCacheRevision());
+  mounted.browser.focus();
+  await settleTurns();
+  expect(load(ALICE.user_id, AUCTION_ID)).toEqual(PAGE);
 
-    mounted.server.identity = next;
-    mounted.browser.focus();
-    await settleTurns();
-    expect(mounted.session()).toEqual(ok(next));
-    expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
-  } finally {
-    mounted.dispose();
-  }
+  mounted.server.identity = next;
+  mounted.browser.focus();
+  await settleTurns();
+  expect(mounted.session()).toEqual(ok(next));
+  expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
 });

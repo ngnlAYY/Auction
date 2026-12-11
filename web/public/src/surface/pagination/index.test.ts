@@ -59,27 +59,23 @@ test("failed_page_size_write_keeps_preference：页长写入失败时不保存�
     ["hv.public.movement-page-size", "20"],
   ]);
   const mounted = installPageSizeWindow("/", storage);
-  try {
-    const queryState = createCell(publicBoardQueryDefault());
-    expect(queryState.peek().pageSize).toBe(20);
+  const queryState = createCell(publicBoardQueryDefault());
+  expect(queryState.peek().pageSize).toBe(20);
 
-    mounted.fake.rejectWrites(true);
-    expect(
-      commitPublicPageSizeChoice(50, false, (size) => updatePublicPageSize(queryState, size)),
-    ).toBe(false);
-    expect(queryState.peek().pageSize).toBe(20);
-    expect(mounted.fake.storageValue("hv.public.page-size")).toBe("20");
+  mounted.fake.rejectWrites(true);
+  expect(
+    commitPublicPageSizeChoice(50, false, (size) => updatePublicPageSize(queryState, size)),
+  ).toBe(false);
+  expect(queryState.peek().pageSize).toBe(20);
+  expect(mounted.fake.storageValue("hv.public.page-size")).toBe("20");
 
-    mounted.fake.rejectWrites(false);
-    expect(
-      commitPublicPageSizeChoice(50, false, (size) => updatePublicPageSize(queryState, size)),
-    ).toBe(true);
-    expect(queryState.peek().pageSize).toBe(50);
-    expect(mounted.fake.storageValue("hv.public.page-size")).toBe("50");
-    expect(new URLSearchParams(mounted.fake.location.search).get("page_size")).toBe("50");
-  } finally {
-    mounted.restore();
-  }
+  mounted.fake.rejectWrites(false);
+  expect(
+    commitPublicPageSizeChoice(50, false, (size) => updatePublicPageSize(queryState, size)),
+  ).toBe(true);
+  expect(queryState.peek().pageSize).toBe(50);
+  expect(mounted.fake.storageValue("hv.public.page-size")).toBe("50");
+  expect(new URLSearchParams(mounted.fake.location.search).get("page_size")).toBe("50");
 });
 
 test.each([false, true])(
@@ -98,28 +94,20 @@ test.each([false, true])(
         // 旧页面从更新函数丢弃失败结果，调用方须以地址栏为准。
       }
     };
-    try {
-      mounted.fake.rejectWrites(true);
-      expect(commitPublicPageSizeChoice(50, movement, write)).toBe(false);
-      expect(mounted.fake.storageValue(key)).toBe("20");
-      mounted.fake.rejectWrites(false);
-      expect(commitPublicPageSizeChoice(50, movement, write)).toBe(true);
-      expect(mounted.fake.storageValue(key)).toBe("50");
-    } finally {
-      mounted.restore();
-    }
+    mounted.fake.rejectWrites(true);
+    expect(commitPublicPageSizeChoice(50, movement, write)).toBe(false);
+    expect(mounted.fake.storageValue(key)).toBe("20");
+    mounted.fake.rejectWrites(false);
+    expect(commitPublicPageSizeChoice(50, movement, write)).toBe(true);
+    expect(mounted.fake.storageValue(key)).toBe("50");
   },
 );
 
 test("地址里的页长恰好相同不能证明旧回调成功重置页码", () => {
   const storage = new Map([["hv.public.page-size", "50"]]);
   const mounted = installPageSizeWindow("/compensation-pool?page_size=20&page=3", storage);
-  try {
-    expect(commitPublicPageSizeChoice(20, false, () => {})).toBe(false);
-    expect(mounted.fake.storageValue("hv.public.page-size")).toBe("50");
-  } finally {
-    mounted.restore();
-  }
+  expect(commitPublicPageSizeChoice(20, false, () => {})).toBe(false);
+  expect(mounted.fake.storageValue("hv.public.page-size")).toBe("50");
 });
 
 test("page_level_marker_is_opt_in：页面级标记只在调用方显式传入时出现", async () => {
@@ -187,13 +175,9 @@ test("account_pager_is_numbered_with_range_without_size_picker：账户页列表
     classic.dispose();
   }
   const single = await mountAccountPager(8, true);
-  try {
-    expect(
-      single.find((node) => node.tag === "div" && node.attributes.hidden === true),
-    ).not.toBeNull();
-  } finally {
-    single.dispose();
-  }
+  expect(
+    single.find((node) => node.tag === "div" && node.attributes.hidden === true),
+  ).not.toBeNull();
 });
 
 test("分页器的跳页被拒后恢复输入，冻结旧页长成功但提交新页长被拒时恢复下拉框", () => {
@@ -218,54 +202,50 @@ test("分页器的跳页被拒后恢复输入，冻结旧页长成功但提交�
       }
     },
   );
-  try {
-    const page = mounted.elements.find(
-      ({ tag, props }) => tag === "input" && props.name === "page",
-    )?.props;
-    const submit = mounted.elements.find(
-      ({ tag, props }) => tag === "form" && props.class === "ui-pager__jump",
-    )?.props.onSubmit;
-    const change = mounted.elements.find(
-      ({ tag, props }) => tag === "select" && props.name === "page_size",
-    )?.props.onChange;
-    if (
-      typeof page?.onInput !== "function" ||
-      typeof page.ref !== "function" ||
-      typeof submit !== "function" ||
-      typeof change !== "function"
-    ) {
-      throw new Error("未挂载分页控件");
-    }
-    mounted.storage.set("hv.public.page-size", "10");
-    mounted.rejectWrites("push");
-    const pageInput = { value: "4" };
-    page.ref(pageInput);
-    page.onInput({ currentTarget: pageInput });
-    flush();
-    submit({ preventDefault() {} });
-    expect(pageInput.value).toBe("3");
-
-    const before = mounted.writes.length;
-    const select = { value: "50" };
-    change({ currentTarget: select });
-    flush();
-    expect(mounted.writes.slice(before).map(({ mode }) => mode)).toEqual(["replace"]);
-    expect(mounted.location.search).toBe("?page=3&extra=%2f&page_size=10&movement_page_size=10");
-    expect(probe.state?.peek()).toMatchObject({ page: 3, pageSize: 10 });
-    expect(select.value).toBe("10");
-    expect(mounted.storage.get("hv.public.page-size")).toBe("10");
-
-    mounted.rejectWrites(false);
-    select.value = "50";
-    change({ currentTarget: select });
-    flush();
-    expect(probe.state?.peek()).toMatchObject({ page: 1, pageSize: 50 });
-    expect(mounted.location.searchParams.has("page")).toBe(false);
-    expect(select.value).toBe("50");
-    expect(mounted.storage.get("hv.public.page-size")).toBe("50");
-  } finally {
-    mounted.dispose();
+  const page = mounted.elements.find(
+    ({ tag, props }) => tag === "input" && props.name === "page",
+  )?.props;
+  const submit = mounted.elements.find(
+    ({ tag, props }) => tag === "form" && props.class === "ui-pager__jump",
+  )?.props.onSubmit;
+  const change = mounted.elements.find(
+    ({ tag, props }) => tag === "select" && props.name === "page_size",
+  )?.props.onChange;
+  if (
+    typeof page?.onInput !== "function" ||
+    typeof page.ref !== "function" ||
+    typeof submit !== "function" ||
+    typeof change !== "function"
+  ) {
+    throw new Error("未挂载分页控件");
   }
+  mounted.storage.set("hv.public.page-size", "10");
+  mounted.rejectWrites("push");
+  const pageInput = { value: "4" };
+  page.ref(pageInput);
+  page.onInput({ currentTarget: pageInput });
+  flush();
+  submit({ preventDefault() {} });
+  expect(pageInput.value).toBe("3");
+
+  const before = mounted.writes.length;
+  const select = { value: "50" };
+  change({ currentTarget: select });
+  flush();
+  expect(mounted.writes.slice(before).map(({ mode }) => mode)).toEqual(["replace"]);
+  expect(mounted.location.search).toBe("?page=3&extra=%2f&page_size=10&movement_page_size=10");
+  expect(probe.state?.peek()).toMatchObject({ page: 3, pageSize: 10 });
+  expect(select.value).toBe("10");
+  expect(mounted.storage.get("hv.public.page-size")).toBe("10");
+
+  mounted.rejectWrites(false);
+  select.value = "50";
+  change({ currentTarget: select });
+  flush();
+  expect(probe.state?.peek()).toMatchObject({ page: 1, pageSize: 50 });
+  expect(mounted.location.searchParams.has("page")).toBe(false);
+  expect(select.value).toBe("50");
+  expect(mounted.storage.get("hv.public.page-size")).toBe("50");
 });
 
 test.each([2, 120])("总数已缩减或随后缩减时，拒绝纠偏保留第 3 页（初始总数 %i）", (total) => {
@@ -301,49 +281,45 @@ test.each([2, 120])("总数已缩减或随后缩减时，拒绝纠偏保留第 3
       },
     });
   });
-  try {
-    const input = mounted.elements.find(
-      ({ tag, props }) => tag === "input" && props.name === "page",
-    )?.props;
-    const submit = mounted.elements.find(
-      ({ tag, props }) => tag === "form" && props.class === "ui-pager__jump",
-    )?.props.onSubmit;
-    if (typeof input?.ref !== "function" || typeof submit !== "function") {
-      throw new Error("未挂载跳页控件");
-    }
-    expect(input.value).toBe("3");
-    const nativeInput = { value: String(input.value) };
-    input.ref(nativeInput);
-    if (total === 2) {
-      expect(input.max).toBe("1");
-      expect(
-        mounted.elements.find(({ props }) => props.class === "ui-pager__status")?.children,
-      ).toEqual(["3/1"]);
-    }
-
-    count.set(2);
-    flush();
-    expect(attempted).toEqual([1]);
-    expect(nativeInput.value).toBe("3");
-    expect(mounted.location.searchParams.get("page")).toBe("3");
-    submit({ preventDefault() {} });
-    expect(submitted).toEqual([]);
-
-    const retry = mounted
-      .visible(tree)
-      .find(({ tag, children }) => tag === "button" && children.includes("重试调整页码"))
-      ?.props.onClick;
-    if (typeof retry !== "function") throw new Error("未挂载纠偏重试");
-    canWrite = true;
-    retry();
-    flush();
-    expect(attempted).toEqual([1, 1]);
-    expect(mounted.location.searchParams.has("page")).toBe(false);
-    expect(mounted.writes.at(-1)?.mode).toBe("replace");
-    expect(nativeInput.value).toBe("1");
-  } finally {
-    mounted.dispose();
+  const input = mounted.elements.find(
+    ({ tag, props }) => tag === "input" && props.name === "page",
+  )?.props;
+  const submit = mounted.elements.find(
+    ({ tag, props }) => tag === "form" && props.class === "ui-pager__jump",
+  )?.props.onSubmit;
+  if (typeof input?.ref !== "function" || typeof submit !== "function") {
+    throw new Error("未挂载跳页控件");
   }
+  expect(input.value).toBe("3");
+  const nativeInput = { value: String(input.value) };
+  input.ref(nativeInput);
+  if (total === 2) {
+    expect(input.max).toBe("1");
+    expect(
+      mounted.elements.find(({ props }) => props.class === "ui-pager__status")?.children,
+    ).toEqual(["3/1"]);
+  }
+
+  count.set(2);
+  flush();
+  expect(attempted).toEqual([1]);
+  expect(nativeInput.value).toBe("3");
+  expect(mounted.location.searchParams.get("page")).toBe("3");
+  submit({ preventDefault() {} });
+  expect(submitted).toEqual([]);
+
+  const retry = mounted
+    .visible(tree)
+    .find(({ tag, children }) => tag === "button" && children.includes("重试调整页码"))
+    ?.props.onClick;
+  if (typeof retry !== "function") throw new Error("未挂载纠偏重试");
+  canWrite = true;
+  retry();
+  flush();
+  expect(attempted).toEqual([1, 1]);
+  expect(mounted.location.searchParams.has("page")).toBe(false);
+  expect(mounted.writes.at(-1)?.mode).toBe("replace");
+  expect(nativeInput.value).toBe("1");
 });
 
 test("开发模式下 Public 分页输入随页码和页长更新且不报非跟踪读取", async () => {

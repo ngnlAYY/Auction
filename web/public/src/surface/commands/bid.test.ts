@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { useConfirmCommand } from "@auction/web-shared/net/commands";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { children, createRoot, Show, untrack } from "solid-js";
 
 import { PublicRefreshGenerationContext } from "../board/refresh";
@@ -118,86 +119,78 @@ function renderForm(input: BidFormInput): CapturedElement[] {
 
 test("二次确认时晚到的活动授权禁用确认按钮，并关联两个实际提示节点", () => {
   createRoot((dispose) => {
-    try {
-      const command = useConfirmCommand<PendingBidCommand>();
-      const blockedReason = createCell<string | null>(null);
-      const render = () =>
-        renderForm({
-          lotId: "lot-1",
-          nextBid: 126_000,
-          lotStatus: "live",
-          canBid: true,
-          canSubmit: true,
-          blocked: blockedReason.peek() !== null,
-          blockedReason: blockedReason.peek() ?? "",
-          command,
-          onSubmit: () => {},
-          onClose: () => {},
-        });
-      const isSubmitButton = (node: CapturedElement) =>
-        node.tag === "button" && node.attributes.type === "submit";
+    cleanupAfterTest(dispose);
+    const command = useConfirmCommand<PendingBidCommand>();
+    const blockedReason = createCell<string | null>(null);
+    const render = () =>
+      renderForm({
+        lotId: "lot-1",
+        nextBid: 126_000,
+        lotStatus: "live",
+        canBid: true,
+        canSubmit: true,
+        blocked: blockedReason.peek() !== null,
+        blockedReason: blockedReason.peek() ?? "",
+        command,
+        onSubmit: () => {},
+        onClose: () => {},
+      });
+    const isSubmitButton = (node: CapturedElement) =>
+      node.tag === "button" && node.attributes.type === "submit";
 
-      const edit = render();
-      const submit = edit.find((node) => node.tag === "form")?.attributes.onSubmit;
-      if (typeof submit !== "function") {
-        throw new Error("表单未绑定第一次提交事件");
-      }
-      submit({ preventDefault() {} });
-      const pending = command.confirmation.peek();
-      expect(pending?.amount).toBe(126_000);
-      const confirming = render().find(isSubmitButton);
-      expect(confirming?.attributes.disabled).toBe(false);
-      expect(confirming?.attributes["aria-describedby"]).toBe("public-bid-confirmation");
-
-      blockedReason.set("bid-limit-note");
-      const locked = render();
-      const button = locked.find(isSubmitButton);
-      expect(command.confirmation.peek()).toBe(pending);
-      expect(button?.attributes.disabled).toBe(true);
-      const description = button?.attributes["aria-describedby"];
-      expect(description).toBe("public-bid-confirmation public-bid-blocked-reason");
-      if (typeof description !== "string") {
-        throw new Error("禁用的确认按钮未绑定提示");
-      }
-      const targets = description
-        .split(" ")
-        .map((id) => locked.find((node) => node.attributes.id === id));
-      expect(targets.map((node) => node?.tag)).toEqual(["p", "p"]);
-      expect(targets[1]?.children).toEqual(["bid-limit-note"]);
-    } finally {
-      dispose();
+    const edit = render();
+    const submit = edit.find((node) => node.tag === "form")?.attributes.onSubmit;
+    if (typeof submit !== "function") {
+      throw new Error("表单未绑定第一次提交事件");
     }
+    submit({ preventDefault() {} });
+    const pending = command.confirmation.peek();
+    expect(pending?.amount).toBe(126_000);
+    const confirming = render().find(isSubmitButton);
+    expect(confirming?.attributes.disabled).toBe(false);
+    expect(confirming?.attributes["aria-describedby"]).toBe("public-bid-confirmation");
+
+    blockedReason.set("bid-limit-note");
+    const locked = render();
+    const button = locked.find(isSubmitButton);
+    expect(command.confirmation.peek()).toBe(pending);
+    expect(button?.attributes.disabled).toBe(true);
+    const description = button?.attributes["aria-describedby"];
+    expect(description).toBe("public-bid-confirmation public-bid-blocked-reason");
+    if (typeof description !== "string") {
+      throw new Error("禁用的确认按钮未绑定提示");
+    }
+    const targets = description
+      .split(" ")
+      .map((id) => locked.find((node) => node.attributes.id === id));
+    expect(targets.map((node) => node?.tag)).toEqual(["p", "p"]);
+    expect(targets[1]?.children).toEqual(["bid-limit-note"]);
   });
 });
 
 test("已有生效代理时普通出价被禁用，但不渲染空的说明节点，确认按钮也不引用它", () => {
   createRoot((dispose) => {
-    try {
-      const command = useConfirmCommand<PendingBidCommand>();
-      const render = () =>
-        renderForm({
-          lotId: "lot-1",
-          nextBid: 126_000,
-          lotStatus: "live",
-          canBid: true,
-          canSubmit: true,
-          blocked: true,
-          blockedReason: "",
-          command,
-          onSubmit: () => {},
-          onClose: () => {},
-        });
-      const isSubmitButton = (node: CapturedElement) =>
-        node.tag === "button" && node.attributes.type === "submit";
+    cleanupAfterTest(dispose);
+    const command = useConfirmCommand<PendingBidCommand>();
+    const render = () =>
+      renderForm({
+        lotId: "lot-1",
+        nextBid: 126_000,
+        lotStatus: "live",
+        canBid: true,
+        canSubmit: true,
+        blocked: true,
+        blockedReason: "",
+        command,
+        onSubmit: () => {},
+        onClose: () => {},
+      });
+    const isSubmitButton = (node: CapturedElement) =>
+      node.tag === "button" && node.attributes.type === "submit";
 
-      const edit = render();
-      expect(edit.find(isSubmitButton)?.attributes.disabled).toBe(true);
-      expect(
-        edit.find((node) => node.attributes.id === "public-bid-blocked-reason"),
-      ).toBeUndefined();
-      expect(edit.find(isSubmitButton)?.attributes["aria-describedby"]).toBeUndefined();
-    } finally {
-      dispose();
-    }
+    const edit = render();
+    expect(edit.find(isSubmitButton)?.attributes.disabled).toBe(true);
+    expect(edit.find((node) => node.attributes.id === "public-bid-blocked-reason")).toBeUndefined();
+    expect(edit.find(isSubmitButton)?.attributes["aria-describedby"]).toBeUndefined();
   });
 });

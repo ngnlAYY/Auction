@@ -2,6 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { err, ok } from "@auction/web-shared/result";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import { loginPublic } from "../../api/session";
 import { publicWatchCacheRevision } from "../../api/session/revision";
@@ -39,23 +40,19 @@ test.each([
   ["登录时长偏好", fetchSessionPreference, sessionPreference],
 ] as const)("%s 读到换号证据后，数据不交给旧账号", async (_name, read, payload) => {
   const mounted = fixture(ALICE);
-  try {
-    await settleTurns();
-    save(watches(ALICE.user_id), publicWatchCacheRevision());
-    mounted.server.identity = BOB;
-    mounted.server.read = () => reject("storage_unavailable", 503);
-    mounted.server.mutate = () => success(payload(BOB.user_id));
-    expect(await read(ALICE.user_id, mounted.signal)).toEqual(
-      err({ code: "invalid_response", status: 200 }),
-    );
-    expect(mounted.commandOwner.peek()).toBe(BOB.user_id);
-    expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
-    await settleTurns();
-    expect(mounted.session()).toEqual(err("storage_unavailable"));
-    expect(mounted.owners).toEqual([null, ALICE.user_id, BOB.user_id]);
-  } finally {
-    mounted.dispose();
-  }
+  await settleTurns();
+  save(watches(ALICE.user_id), publicWatchCacheRevision());
+  mounted.server.identity = BOB;
+  mounted.server.read = () => reject("storage_unavailable", 503);
+  mounted.server.mutate = () => success(payload(BOB.user_id));
+  expect(await read(ALICE.user_id, mounted.signal)).toEqual(
+    err({ code: "invalid_response", status: 200 }),
+  );
+  expect(mounted.commandOwner.peek()).toBe(BOB.user_id);
+  expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
+  await settleTurns();
+  expect(mounted.session()).toEqual(err("storage_unavailable"));
+  expect(mounted.owners).toEqual([null, ALICE.user_id, BOB.user_id]);
 });
 
 test.each([
@@ -106,72 +103,59 @@ test.each([
   ],
 ] as const)("%s 的有效命令回执也确认归属", async (_name, write, payload) => {
   const mounted = fixture(ALICE);
-  try {
-    await settleTurns();
-    mounted.server.identity = BOB;
-    mounted.server.read = () => reject("storage_unavailable", 503);
-    mounted.server.mutate = () => success(payload(BOB.user_id));
-    const receipt = await write(BOB.user_id, mounted.signal);
-    expect(receipt.ok && receipt.value).toEqual(payload(BOB.user_id));
-    expect(mounted.commandOwner.peek()).toBe(BOB.user_id);
-    await settleTurns();
-    expect(mounted.session()).toEqual(err("storage_unavailable"));
-    expect(mounted.owners).toEqual([null, ALICE.user_id, BOB.user_id]);
-  } finally {
-    mounted.dispose();
-  }
+  await settleTurns();
+  mounted.server.identity = BOB;
+  mounted.server.read = () => reject("storage_unavailable", 503);
+  mounted.server.mutate = () => success(payload(BOB.user_id));
+  const receipt = await write(BOB.user_id, mounted.signal);
+  expect(receipt.ok && receipt.value).toEqual(payload(BOB.user_id));
+  expect(mounted.commandOwner.peek()).toBe(BOB.user_id);
+  await settleTurns();
+  expect(mounted.session()).toEqual(err("storage_unavailable"));
+  expect(mounted.owners).toEqual([null, ALICE.user_id, BOB.user_id]);
 });
 
 test("登录已确认新账号后，旧标记响应晚到也不能恢复旧归属", async () => {
   const mounted = fixture(ALICE);
   const old = Promise.withResolvers<Response>();
-  try {
-    await settleTurns();
-    mounted.server.mutate = (_path, method) =>
-      method === "POST" ? loginReceipt(BOB) : old.promise;
-    const reading = fetchLotWatches(ALICE.user_id, AUCTION_ID, mounted.signal);
-    await settleTurns();
-    expect(mounted.requests.at(-1)?.path).toBe(`/api/v1/me/lot-watches?auction_id=${AUCTION_ID}`);
-    mounted.server.identity = BOB;
-    mounted.server.read = () => reject("storage_unavailable", 503);
-    expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(BOB));
-    await settleTurns();
-    expect(mounted.commandOwner()).toBe(BOB.user_id);
+  cleanupAfterTest(() => old.resolve(success(watches(ALICE.user_id))));
+  await settleTurns();
+  mounted.server.mutate = (_path, method) => (method === "POST" ? loginReceipt(BOB) : old.promise);
+  const reading = fetchLotWatches(ALICE.user_id, AUCTION_ID, mounted.signal);
+  await settleTurns();
+  expect(mounted.requests.at(-1)?.path).toBe(`/api/v1/me/lot-watches?auction_id=${AUCTION_ID}`);
+  mounted.server.identity = BOB;
+  mounted.server.read = () => reject("storage_unavailable", 503);
+  expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(BOB));
+  await settleTurns();
+  expect(mounted.commandOwner()).toBe(BOB.user_id);
 
-    old.resolve(success(watches(ALICE.user_id)));
-    expect((await reading).ok).toBe(false);
-    await settleTurns();
-    expect(mounted.session()).toEqual(err("storage_unavailable"));
-    expect(mounted.owners).toEqual([null, ALICE.user_id, BOB.user_id]);
-  } finally {
-    old.resolve(success(watches(ALICE.user_id)));
-    mounted.dispose();
-  }
+  old.resolve(success(watches(ALICE.user_id)));
+  expect((await reading).ok).toBe(false);
+  await settleTurns();
+  expect(mounted.session()).toEqual(err("storage_unavailable"));
+  expect(mounted.owners).toEqual([null, ALICE.user_id, BOB.user_id]);
 });
 
 test("锁内读回同账号后，较早发出的锁外读取不能覆盖确认结果", async () => {
   const mounted = fixture(ALICE);
   const old = Promise.withResolvers<Response>();
-  try {
-    await settleTurns();
-    mounted.server.identity = BOB;
-    mounted.server.mutate = () => old.promise;
-    const reading = fetchSessionPreference(ALICE.user_id, mounted.signal);
-    await settleTurns();
+  cleanupAfterTest(() => old.resolve(success(sessionPreference(BOB.user_id))));
+  await settleTurns();
+  mounted.server.identity = BOB;
+  mounted.server.mutate = () => old.promise;
+  const reading = fetchSessionPreference(ALICE.user_id, mounted.signal);
+  await settleTurns();
 
-    mounted.server.identity = ALICE;
-    mounted.checkSession("refresh");
-    await settleTurns();
-    expect(mounted.session()).toEqual(ok(ALICE));
-    old.resolve(success(sessionPreference(BOB.user_id)));
-    expect(await reading).toEqual(err({ code: "invalid_response", status: 200 }));
-    await settleTurns();
-    expect(mounted.session()).toEqual(ok(ALICE));
-    expect(mounted.owners).toEqual([null, ALICE.user_id]);
-  } finally {
-    old.resolve(success(sessionPreference(BOB.user_id)));
-    mounted.dispose();
-  }
+  mounted.server.identity = ALICE;
+  mounted.checkSession("refresh");
+  await settleTurns();
+  expect(mounted.session()).toEqual(ok(ALICE));
+  old.resolve(success(sessionPreference(BOB.user_id)));
+  expect(await reading).toEqual(err({ code: "invalid_response", status: 200 }));
+  await settleTurns();
+  expect(mounted.session()).toEqual(ok(ALICE));
+  expect(mounted.owners).toEqual([null, ALICE.user_id]);
 });
 
 test.each([
@@ -188,16 +172,12 @@ test.each([
   ],
 ] as const)("%s 的会话读回不构成匿名证据", async (_name, read, code) => {
   const mounted = fixture(ALICE);
-  try {
-    await settleTurns();
-    save(watches(ALICE.user_id), publicWatchCacheRevision());
-    mounted.server.read = read;
-    mounted.checkSession("refresh");
-    await settleTurns();
-    expect(mounted.session()).toEqual(err(code));
-    expect(mounted.commandOwner()).toBe(ALICE.user_id);
-    expect(load(ALICE.user_id, AUCTION_ID)).toEqual(watches(ALICE.user_id));
-  } finally {
-    mounted.dispose();
-  }
+  await settleTurns();
+  save(watches(ALICE.user_id), publicWatchCacheRevision());
+  mounted.server.read = read;
+  mounted.checkSession("refresh");
+  await settleTurns();
+  expect(mounted.session()).toEqual(err(code));
+  expect(mounted.commandOwner()).toBe(ALICE.user_id);
+  expect(load(ALICE.user_id, AUCTION_ID)).toEqual(watches(ALICE.user_id));
 });

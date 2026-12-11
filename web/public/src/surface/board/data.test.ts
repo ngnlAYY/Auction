@@ -110,42 +110,37 @@ test.each(["type=unknown", "type=one,one", "type=clo&type=sta"])(
       href: `/?${filter}&external=kept`,
       storage: STORED_AUCTION,
     });
-    try {
-      await settle();
-      expect(lotReads(page.reads)).toHaveLength(0);
-      const invalid = page.need(
-        (element) =>
-          element.getAttribute("aria-live") === "polite" &&
-          renderedText(element).includes(
-            t(filter.includes("&") ? "filter-error-duplicate" : "filter-category-invalid"),
-          ),
-      );
-      for (const value of new URLSearchParams(filter).getAll("type")) {
-        expect(renderedText(invalid)).toContain(value);
-      }
-      expect(page.location.searchParams.getAll("type")).toEqual(
-        new URLSearchParams(filter).getAll("type"),
-      );
-      const clear = page.need(
-        (element) =>
-          element.tag === "button" && renderedText(element) === t("filter-category-clear"),
-      );
-      page.rejectWrites("push");
-      dispatch(clear, "Click");
-      await settle();
-      expect(page.location.searchParams.getAll("type")).toEqual(
-        new URLSearchParams(filter).getAll("type"),
-      );
-      expect(lotReads(page.reads)).toHaveLength(0);
-      page.rejectWrites(false);
-      dispatch(clear, "Click");
-      await waitFor(() => lotReads(page.reads).length !== 0);
-      expect(page.location.searchParams.has("type")).toBe(false);
-      expect(page.location.searchParams.get("external")).toBe("kept");
-      expect(lotReads(page.reads).map((url) => url.searchParams.get("category"))).toEqual([null]);
-    } finally {
-      page.dispose();
+    await settle();
+    expect(lotReads(page.reads)).toHaveLength(0);
+    const invalid = page.need(
+      (element) =>
+        element.getAttribute("aria-live") === "polite" &&
+        renderedText(element).includes(
+          t(filter.includes("&") ? "filter-error-duplicate" : "filter-category-invalid"),
+        ),
+    );
+    for (const value of new URLSearchParams(filter).getAll("type")) {
+      expect(renderedText(invalid)).toContain(value);
     }
+    expect(page.location.searchParams.getAll("type")).toEqual(
+      new URLSearchParams(filter).getAll("type"),
+    );
+    const clear = page.need(
+      (element) => element.tag === "button" && renderedText(element) === t("filter-category-clear"),
+    );
+    page.rejectWrites("push");
+    dispatch(clear, "Click");
+    await settle();
+    expect(page.location.searchParams.getAll("type")).toEqual(
+      new URLSearchParams(filter).getAll("type"),
+    );
+    expect(lotReads(page.reads)).toHaveLength(0);
+    page.rejectWrites(false);
+    dispatch(clear, "Click");
+    await waitFor(() => lotReads(page.reads).length !== 0);
+    expect(page.location.searchParams.has("type")).toBe(false);
+    expect(page.location.searchParams.get("external")).toBe("kept");
+    expect(lotReads(page.reads).map((url) => url.searchParams.get("category"))).toEqual([null]);
   },
 );
 
@@ -163,22 +158,18 @@ test.each([
       return liveDirectory(url, 10_001);
     },
   });
-  try {
-    await settle();
-    await waitFor(() => lotReads(page.reads).length > 0);
-    await settle();
-    expect(pagesAtGet).toEqual([expected]);
-    expect(page.location.searchParams.get("page")).toBe(expected);
-    expect(
-      lotReads(page.reads).map((url) => [
-        url.searchParams.get("page"),
-        url.searchParams.get("page_size"),
-        url.searchParams.get("category"),
-      ]),
-    ).toEqual([[expected, size, "clo"]]);
-  } finally {
-    page.dispose();
-  }
+  await settle();
+  await waitFor(() => lotReads(page.reads).length > 0);
+  await settle();
+  expect(pagesAtGet).toEqual([expected]);
+  expect(page.location.searchParams.get("page")).toBe(expected);
+  expect(
+    lotReads(page.reads).map((url) => [
+      url.searchParams.get("page"),
+      url.searchParams.get("page_size"),
+      url.searchParams.get("category"),
+    ]),
+  ).toEqual([[expected, size, "clo"]]);
 });
 
 test("目录越界页码的 replace 被拒时预取与正文均不发 GET", async () => {
@@ -187,15 +178,11 @@ test("目录越界页码的 replace 被拒时预取与正文均不发 GET", asyn
     storage: STORED_AUCTION,
     rejectHistoryWrites: true,
   });
-  try {
-    await waitFor(
-      () => page.find((element) => renderedText(element) === t("pagination-clamp-error")) !== null,
-    );
-    expect(page.location.searchParams.get("page")).toBe("202");
-    expect(lotReads(page.reads)).toEqual([]);
-  } finally {
-    page.dispose();
-  }
+  await waitFor(
+    () => page.find((element) => renderedText(element) === t("pagination-clamp-error")) !== null,
+  );
+  expect(page.location.searchParams.get("page")).toBe("202");
+  expect(lotReads(page.reads)).toEqual([]);
 });
 
 test("显式场次纠偏只替换世界，目录仍按原分类读取", async () => {
@@ -204,18 +191,14 @@ test("显式场次纠偏只替换世界，目录仍按原分类读取", async ()
     href: `/?world=isekai&${query}#lots`,
     readDirectory: liveDirectory,
   });
-  try {
-    await waitFor(() => lotReads(page.reads).some((url) => url.searchParams.has("category")));
-    await settle();
-    expect(page.location.search).toBe(`?${query}&world=main`);
-    expect(page.location.hash).toBe("#lots");
-    expect(lotReads(page.reads).map((url) => url.searchParams.get("category"))).toEqual([
-      null,
-      "clo",
-    ]);
-  } finally {
-    page.dispose();
-  }
+  await waitFor(() => lotReads(page.reads).some((url) => url.searchParams.has("category")));
+  await settle();
+  expect(page.location.search).toBe(`?${query}&world=main`);
+  expect(page.location.hash).toBe("#lots");
+  expect(lotReads(page.reads).map((url) => url.searchParams.get("category"))).toEqual([
+    null,
+    "clo",
+  ]);
 });
 
 test("目录总数收缩时只纠正页码，保留原始分类和查询片段", async () => {
@@ -224,22 +207,18 @@ test("目录总数收缩时只纠正页码，保留原始分类和查询片段",
     href: `/?${query}&page=2`,
     readDirectory: (url) => liveDirectory(url, 1),
   });
-  try {
-    await waitFor(() => lotReads(page.reads).length === 2);
-    await settle();
-    expect(page.location.search).toBe(`?${query}`);
-    expect(
-      lotReads(page.reads).map((url) => [
-        url.searchParams.get("page"),
-        url.searchParams.get("category"),
-      ]),
-    ).toEqual([
-      ["2", "clo"],
-      ["1", "clo"],
-    ]);
-  } finally {
-    page.dispose();
-  }
+  await waitFor(() => lotReads(page.reads).length === 2);
+  await settle();
+  expect(page.location.search).toBe(`?${query}`);
+  expect(
+    lotReads(page.reads).map((url) => [
+      url.searchParams.get("page"),
+      url.searchParams.get("category"),
+    ]),
+  ).toEqual([
+    ["2", "clo"],
+    ["1", "clo"],
+  ]);
 });
 
 test.each(["waiting", "late"] as const)("同 URL 的预取 Retry-After 约束 %s 正文", async (order) => {
@@ -255,39 +234,35 @@ test.each(["waiting", "late"] as const)("同 URL 的预取 Retry-After 约束 %s
       return sent.length === 1 ? first.promise : liveDirectory(url);
     },
   });
-  try {
-    await settle();
-    expect(sent).toHaveLength(1);
-    if (order === "waiting") {
-      expect(page.find((element) => hasClass(element, "public-auction-page"))).not.toBeNull();
-    }
-    jest.useFakeTimers();
-    onTestFinished(() => jest.useRealTimers());
-    const failureAt = performance.now();
-    first.resolve(
-      Response.json(
-        { code: "rate_limited", message: "", data: null },
-        { status: 429, headers: { "Retry-After": "4" } },
-      ),
-    );
-    await settleTimedReads();
-    jest.advanceTimersByTime(1_000);
-    current.resolve(success({ auction: CURRENT }));
-    await settleTimedReads();
+  await settle();
+  expect(sent).toHaveLength(1);
+  if (order === "waiting") {
     expect(page.find((element) => hasClass(element, "public-auction-page"))).not.toBeNull();
-    jest.advanceTimersByTime(2_999);
-    await settleTimedReads();
-    expect(sent).toHaveLength(1);
-    jest.advanceTimersByTime(1);
-    await settleTimedReads();
-    expect(sent).toHaveLength(2);
-    expect((sent[1] ?? 0) - failureAt).toBe(4_000);
-    expect(lotReads(page.reads).map((url) => url.pathname + url.search)).toEqual(
-      Array(2).fill(`/api/v1/auctions/${AUCTION_ID}/lots?page=1&page_size=10&fields=summary`),
-    );
-  } finally {
-    page.dispose();
   }
+  jest.useFakeTimers();
+  onTestFinished(() => jest.useRealTimers());
+  const failureAt = performance.now();
+  first.resolve(
+    Response.json(
+      { code: "rate_limited", message: "", data: null },
+      { status: 429, headers: { "Retry-After": "4" } },
+    ),
+  );
+  await settleTimedReads();
+  jest.advanceTimersByTime(1_000);
+  current.resolve(success({ auction: CURRENT }));
+  await settleTimedReads();
+  expect(page.find((element) => hasClass(element, "public-auction-page"))).not.toBeNull();
+  jest.advanceTimersByTime(2_999);
+  await settleTimedReads();
+  expect(sent).toHaveLength(1);
+  jest.advanceTimersByTime(1);
+  await settleTimedReads();
+  expect(sent).toHaveLength(2);
+  expect((sent[1] ?? 0) - failureAt).toBe(4_000);
+  expect(lotReads(page.reads).map((url) => url.pathname + url.search)).toEqual(
+    Array(2).fill(`/api/v1/auctions/${AUCTION_ID}/lots?page=1&page_size=10&fields=summary`),
+  );
 });
 
 test.each([false, true])("隐藏页交付目录前复核旧快照资格（命令失效 %s）", async (command) => {
@@ -300,44 +275,39 @@ test.each([false, true])("隐藏页交付目录前复核旧快照资格（命令
         element.getAttribute("role") === "alert" &&
         renderedText(element).includes(t("common-load-error")),
     );
-  try {
-    dom.attach(page.find);
-    await waitFor(() => table() !== null);
-    page.server.readDirectory = () =>
-      Response.json(
-        { code: "rate_limited", message: "", data: null },
-        { status: 429, headers: { "Retry-After": "4" } },
-      );
-    jest.useFakeTimers();
-    onTestFinished(() => jest.useRealTimers());
-    dispatch(
-      page.need((element) => hasClass(element, "public-connection-refresh")),
-      "Click",
+  dom.attach(page.find);
+  await waitFor(() => table() !== null);
+  page.server.readDirectory = () =>
+    Response.json(
+      { code: "rate_limited", message: "", data: null },
+      { status: 429, headers: { "Retry-After": "4" } },
     );
-    jest.advanceTimersByTime(80);
-    await settleTimedReads();
-    const lotsPath = `/api/v1/auctions/${AUCTION_ID}/lots?page=1&page_size=10&fields=summary`;
-    expect(lotReads(page.reads).map((url) => url.pathname + url.search)).toEqual([
-      lotsPath,
-      lotsPath,
-    ]);
-    expect(readError()).toBeNull();
+  jest.useFakeTimers();
+  onTestFinished(() => jest.useRealTimers());
+  dispatch(
+    page.need((element) => hasClass(element, "public-connection-refresh")),
+    "Click",
+  );
+  jest.advanceTimersByTime(80);
+  await settleTimedReads();
+  const lotsPath = `/api/v1/auctions/${AUCTION_ID}/lots?page=1&page_size=10&fields=summary`;
+  expect(lotReads(page.reads).map((url) => url.pathname + url.search)).toEqual([
+    lotsPath,
+    lotsPath,
+  ]);
+  expect(readError()).toBeNull();
 
-    if (command) invalidateAfterCommand();
-    Object.assign(document, { hidden: true });
-    document.dispatchEvent(new Event("visibilitychange"));
-    jest.advanceTimersByTime(4_000);
-    await settleTimedReads();
-    expect(lotReads(page.reads).map((url) => url.pathname + url.search)).toEqual([
-      lotsPath,
-      lotsPath,
-    ]);
-    expect(readError() !== null).toBe(command);
-    expect(table() !== null).toBe(!command);
-  } finally {
-    page.dispose();
-    dom.restore();
-  }
+  if (command) invalidateAfterCommand();
+  Object.assign(document, { hidden: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+  jest.advanceTimersByTime(4_000);
+  await settleTimedReads();
+  expect(lotReads(page.reads).map((url) => url.pathname + url.search)).toEqual([
+    lotsPath,
+    lotsPath,
+  ]);
+  expect(readError() !== null).toBe(command);
+  expect(table() !== null).toBe(!command);
 });
 
 test.each(["visible", "hidden", "revoked"] as const)(
@@ -413,86 +383,79 @@ test.each(["empty", "live", "preview", "preview-error"] as const)(
   "往期看板仅在当前场次允许切换时读取所属世界的结算目录（%s）",
   async (current) => {
     const page = await mountCompetition();
-    try {
-      await waitFor(
-        () => page.find((element) => hasClass(element, "public-auction-catalog__table")) !== null,
-      );
-      const round = {
-        id: AUCTION_ID,
-        world_id: "main",
-        status: "settled",
-        sequence: 12,
-        scheduled_open_at: OPEN_AT,
-        effective_end_at: END_AT,
-        lot_count: 0,
-        sold_count: 0,
-        unsold_count: 0,
-        sold_amount: 0,
-        state_version: 5,
-      };
-      page.server.currentEmpty = current === "empty";
-      const preview = current === "preview" || current === "preview-error";
-      if (preview) {
-        page.server.readCurrent = () =>
-          success({
-            auction: {
-              id: "0190f2b4-1c2d-4e5f-8a6b-000000000000",
-              world: "main",
-              status: "preview",
-              number: 13,
-              opens_at: OPEN_AT,
-              scheduled_ends_at: null,
-              presentation_mode: "preview",
-              bidding_open: false,
-              preview_revision: 0,
-              proxy_default_mode: "fast",
-            },
-          });
-      }
-      page.server.readDirectory = (url) =>
+    await waitFor(
+      () => page.find((element) => hasClass(element, "public-auction-catalog__table")) !== null,
+    );
+    const round = {
+      id: AUCTION_ID,
+      world_id: "main",
+      status: "settled",
+      sequence: 12,
+      scheduled_open_at: OPEN_AT,
+      effective_end_at: END_AT,
+      lot_count: 0,
+      sold_count: 0,
+      unsold_count: 0,
+      sold_amount: 0,
+      state_version: 5,
+    };
+    page.server.currentEmpty = current === "empty";
+    const preview = current === "preview" || current === "preview-error";
+    if (preview) {
+      page.server.readCurrent = () =>
         success({
-          auction_id: AUCTION_ID,
-          auction_status: "settled",
-          projection_kind: "live",
-          presentation_mode: "live",
-          bidding_open: false,
-          opens_at: OPEN_AT,
-          preview_revision: 0,
-          lots: [],
-          total: 0,
-          page: Number(url.searchParams.get("page")),
-          page_size: Number(url.searchParams.get("page_size")),
-          category_counts: {
-            all: 0,
-            ...Object.fromEntries(EQUIPMENT_CATEGORY_CODES.map(([key]) => [key, 0])),
+          auction: {
+            id: "0190f2b4-1c2d-4e5f-8a6b-000000000000",
+            world: "main",
+            status: "preview",
+            number: 13,
+            opens_at: OPEN_AT,
+            scheduled_ends_at: null,
+            presentation_mode: "preview",
+            bidding_open: false,
+            preview_revision: 0,
+            proxy_default_mode: "fast",
           },
         });
-      page.server.readRounds = (url) =>
-        url.searchParams.has("world") && current !== "preview"
-          ? reject("internal_error", 500)
-          : success({ auctions: [round], page: 1, page_size: 200, total: 1 });
-      invalidateAll();
-      page.go(`/?auction=${AUCTION_ID}`);
-      await settle();
-      await waitFor(
-        () => page.find((element) => hasClass(element, "public-auction-page")) !== null,
-      );
-      await settle();
-      const switchReads = page.reads.filter(
-        (path) =>
-          path.startsWith("/api/v1/auctions?") && path.includes("status=settled&world=main"),
-      );
-      const switcher = page.find((element) => hasClass(element, "public-auction-view-switch"));
-      expect(switchReads).toHaveLength(preview ? 1 : 0);
-      if (current === "preview-error") {
-        expect(renderedText(switcher)).toContain(t("data-error"));
-      } else if (current === "preview") {
-        expect(renderedText(switcher)).toContain(t("auction-history-current"));
-      } else {
-        expect(switcher).toBeNull();
-      }
-    } finally {
-      page.dispose();
+    }
+    page.server.readDirectory = (url) =>
+      success({
+        auction_id: AUCTION_ID,
+        auction_status: "settled",
+        projection_kind: "live",
+        presentation_mode: "live",
+        bidding_open: false,
+        opens_at: OPEN_AT,
+        preview_revision: 0,
+        lots: [],
+        total: 0,
+        page: Number(url.searchParams.get("page")),
+        page_size: Number(url.searchParams.get("page_size")),
+        category_counts: {
+          all: 0,
+          ...Object.fromEntries(EQUIPMENT_CATEGORY_CODES.map(([key]) => [key, 0])),
+        },
+      });
+    page.server.readRounds = (url) =>
+      url.searchParams.has("world") && current !== "preview"
+        ? reject("internal_error", 500)
+        : success({ auctions: [round], page: 1, page_size: 200, total: 1 });
+    invalidateAll();
+    page.go(`/?auction=${AUCTION_ID}`);
+    await settle();
+    await waitFor(() => page.find((element) => hasClass(element, "public-auction-page")) !== null);
+    await settle();
+    const switchReads = page.reads.filter(
+      (path) => path.startsWith("/api/v1/auctions?") && path.includes("status=settled&world=main"),
+    );
+    const switcher = page.find((element) => hasClass(element, "public-auction-view-switch"));
+    expect(switchReads).toHaveLength(preview ? 1 : 0);
+    if (current === "preview-error") {
+      expect(renderedText(switcher)).toContain(t("data-error"));
+    } else if (current === "preview") {
+      expect(renderedText(switcher)).toContain(t("auction-history-current"));
+    } else {
+      expect(switcher).toBeNull();
     }
   },
 );
@@ -502,22 +465,18 @@ test("离开看板路由后迟到的等级提交不会回写 URL", async () => {
     href: "/?max_level=300",
     readDirectory: (url) => liveDirectory(url, 1),
   });
-  try {
-    await waitFor(
-      () =>
-        page.find((element) => element.getAttribute("id") === "public-catalog-max-level") !== null,
-    );
-    const input = page.need((element) => element.getAttribute("id") === "public-catalog-max-level");
-    Object.assign(input, { value: "400" });
-    dispatch(input, "Input");
-    dispatch(input, "Blur");
-    // 失焦已排队微任务，立即导航离开看板后再等微任务运行：不得把 max_level=400 写到新路由地址。
-    page.go("/rules");
-    await Promise.resolve();
-    await settle();
-    expect(page.location.pathname).toBe("/rules");
-    expect(page.location.search).toBe("");
-  } finally {
-    page.dispose();
-  }
+  await waitFor(
+    () =>
+      page.find((element) => element.getAttribute("id") === "public-catalog-max-level") !== null,
+  );
+  const input = page.need((element) => element.getAttribute("id") === "public-catalog-max-level");
+  Object.assign(input, { value: "400" });
+  dispatch(input, "Input");
+  dispatch(input, "Blur");
+  // 失焦已排队微任务，立即导航离开看板后再等微任务运行：不得把 max_level=400 写到新路由地址。
+  page.go("/rules");
+  await Promise.resolve();
+  await settle();
+  expect(page.location.pathname).toBe("/rules");
+  expect(page.location.search).toBe("");
 });

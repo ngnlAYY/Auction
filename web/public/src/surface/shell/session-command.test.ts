@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { err, ok } from "@auction/web-shared/result";
 import { openRouter } from "@auction/web-shared/router/test-window";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import {
   children,
@@ -45,6 +46,7 @@ const {
 function mountBid(mounted: ReturnType<typeof fixture>) {
   // 该宿主和看板共用同一身份键；用实际表单提交与重试。
   return createRoot((dispose) => {
+    cleanupAfterTest(dispose);
     const tree = children(() =>
       createComponent(PublicSessionResourceContext, {
         value: mounted.session,
@@ -142,6 +144,7 @@ test.each([false, true])(
     Object.assign(opened.fake, { isSecureContext: true, localStorage: storage });
     const bodies: string[] = [];
     const stop = otherTab ? registerPublicSessionCheckTrigger(() => {}) : () => {};
+    cleanupAfterTest(stop);
     mounted.server.mutate = (path, method, init) => {
       if (path === "/api/v1/session" && method === "POST") {
         return loginReceipt(ALICE);
@@ -152,40 +155,29 @@ test.each([false, true])(
       }
       throw new Error(`意外的请求 ${method} ${path}`);
     };
-    try {
-      await settleTurns();
-      const bid = mountBid(mounted);
-      try {
-        const retry = await submitUncertainBid(bid);
-        expect(bodies).toHaveLength(1);
-        const first = bodies[0];
-        if (first === undefined) throw new Error("未发出竞价请求");
-        expect(first).toMatch(/"command_id":"[0-9a-f-]+"/u);
+    await settleTurns();
+    const bid = mountBid(mounted);
+    const retry = await submitUncertainBid(bid);
+    expect(bodies).toHaveLength(1);
+    const first = bodies[0];
+    if (first === undefined) throw new Error("未发出竞价请求");
+    expect(first).toMatch(/"command_id":"[0-9a-f-]+"/u);
 
-        expect(await loginPublic("one-use", mounted.signal)).toMatchObject({ ok: true });
-        if (otherTab) {
-          mounted.browser.notifySessionRevision();
-        }
-        await settleTurns();
-        expect(mounted.owners).toEqual([null, ALICE.user_id]);
-        expect(bid.retry()).toBe(retry);
-        bid.retry()?.click();
-        await settleTurns();
-        expect(bodies).toEqual([first, first]);
-
-        mounted.server.identity = otherTab ? null : BOB;
-        mounted.checkSession("refresh");
-        await settleTurns();
-        expect(bid.retry()).toBeNull();
-      } finally {
-        bid.dispose();
-      }
-    } finally {
-      stop();
-      opened.disposeRouter();
-      opened.restore();
-      mounted.dispose();
+    expect(await loginPublic("one-use", mounted.signal)).toMatchObject({ ok: true });
+    if (otherTab) {
+      mounted.browser.notifySessionRevision();
     }
+    await settleTurns();
+    expect(mounted.owners).toEqual([null, ALICE.user_id]);
+    expect(bid.retry()).toBe(retry);
+    bid.retry()?.click();
+    await settleTurns();
+    expect(bodies).toEqual([first, first]);
+
+    mounted.server.identity = otherTab ? null : BOB;
+    mounted.checkSession("refresh");
+    await settleTurns();
+    expect(bid.retry()).toBeNull();
   },
 );
 
@@ -199,51 +191,41 @@ test.each([
   const opened = openRouter("/");
   Object.assign(opened.fake, { isSecureContext: true, localStorage: storage });
   const failed = Promise.withResolvers<Response>();
+  cleanupAfterTest(() => failed.resolve(unavailable()));
   const unavailable = () => reject("storage_unavailable", 503);
   const expectedCache = next === ALICE ? WATCHES : null;
-  try {
-    await settleTurns();
-    expect(mounted.session()).toEqual(ok(ALICE));
-    save(WATCHES, publicWatchCacheRevision());
-    mounted.server.mutate = (path, method) => {
-      if (path === `/api/v1/lots/${LOT_ID}/bids` && method === "POST") return unavailable();
-      if (path === "/api/v1/session" && method === "POST") return loginReceipt(next);
-      throw new Error(`意外请求 ${method} ${path}`);
-    };
-    const bid = mountBid(mounted);
-    try {
-      const retry = await submitUncertainBid(bid);
-      const from = mounted.requests.length;
-      mounted.server.identity = next;
-      if (firstMethod === "POST") {
-        mounted.server.read = () => failed.promise;
-        expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(next));
-      } else {
-        invalidateCookieSync();
-        mounted.server.synchronize = () => failed.promise;
-        mounted.checkSession("refresh");
-      }
-      await settleTurns();
-      expect(mounted.requests.slice(from).map(({ method }) => method)).toEqual(
-        firstMethod === "POST" ? ["POST", "GET"] : ["GET", "PUT"],
-      );
-      expect(mounted.commandOwner()).toBe(next.user_id);
-      expect(bid.retry()).toBe(next === ALICE ? retry : null);
-      expect(load(ALICE.user_id, AUCTION_ID)).toEqual(expectedCache);
-
-      failed.resolve(unavailable());
-      await settleTurns();
-      expect(mounted.session()).toEqual(err("storage_unavailable"));
-      expect(mounted.commandOwner()).toBe(next.user_id);
-      expect(bid.retry()).toBe(next === ALICE ? retry : null);
-      expect(load(ALICE.user_id, AUCTION_ID)).toEqual(expectedCache);
-    } finally {
-      bid.dispose();
-    }
-  } finally {
-    failed.resolve(unavailable());
-    opened.disposeRouter();
-    opened.restore();
-    mounted.dispose();
+  await settleTurns();
+  expect(mounted.session()).toEqual(ok(ALICE));
+  save(WATCHES, publicWatchCacheRevision());
+  mounted.server.mutate = (path, method) => {
+    if (path === `/api/v1/lots/${LOT_ID}/bids` && method === "POST") return unavailable();
+    if (path === "/api/v1/session" && method === "POST") return loginReceipt(next);
+    throw new Error(`意外请求 ${method} ${path}`);
+  };
+  const bid = mountBid(mounted);
+  const retry = await submitUncertainBid(bid);
+  const from = mounted.requests.length;
+  mounted.server.identity = next;
+  if (firstMethod === "POST") {
+    mounted.server.read = () => failed.promise;
+    expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(next));
+  } else {
+    invalidateCookieSync();
+    mounted.server.synchronize = () => failed.promise;
+    mounted.checkSession("refresh");
   }
+  await settleTurns();
+  expect(mounted.requests.slice(from).map(({ method }) => method)).toEqual(
+    firstMethod === "POST" ? ["POST", "GET"] : ["GET", "PUT"],
+  );
+  expect(mounted.commandOwner()).toBe(next.user_id);
+  expect(bid.retry()).toBe(next === ALICE ? retry : null);
+  expect(load(ALICE.user_id, AUCTION_ID)).toEqual(expectedCache);
+
+  failed.resolve(unavailable());
+  await settleTurns();
+  expect(mounted.session()).toEqual(err("storage_unavailable"));
+  expect(mounted.commandOwner()).toBe(next.user_id);
+  expect(bid.retry()).toBe(next === ALICE ? retry : null);
+  expect(load(ALICE.user_id, AUCTION_ID)).toEqual(expectedCache);
 });

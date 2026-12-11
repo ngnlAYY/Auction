@@ -51,117 +51,101 @@ function bidForm(page: CompetitionPage): DomElement {
 
 test("在途竞价经过兜底路由时看板卸载，外壳照常收取回执", async () => {
   const page = await mountCompetition();
-  try {
-    await openBid(page);
-    const first = await confirm(page, bidForm(page));
-    const board = page.need(boardRoot);
-    const shell = page.need((element) => element.attributes.id === "public-content");
-    page.go("/unmatched-command-route");
-    await waitFor(
-      () => page.location.pathname === "/" && page.find((element) => element === board) === null,
-    );
-    expect(page.find((element) => element === shell)).toBe(shell);
-    expect(first.signal.aborted).toBe(false);
+  await openBid(page);
+  const first = await confirm(page, bidForm(page));
+  const board = page.need(boardRoot);
+  const shell = page.need((element) => element.attributes.id === "public-content");
+  page.go("/unmatched-command-route");
+  await waitFor(
+    () => page.location.pathname === "/" && page.find((element) => element === board) === null,
+  );
+  expect(page.find((element) => element === shell)).toBe(shell);
+  expect(first.signal.aborted).toBe(false);
 
-    first.respond(bidReceipt());
-    await waitFor(() => page.find((element) => hasClass(element, RECEIPT)) !== null);
-    expect(renderedText(page.need((element) => hasClass(element, RECEIPT)))).toContain(
-      t("bid-success"),
-    );
-    expect(page.find((element) => hasClass(element, NOTICE))).toBeNull();
-  } finally {
-    page.dispose();
-  }
+  first.respond(bidReceipt());
+  await waitFor(() => page.find((element) => hasClass(element, RECEIPT)) !== null);
+  expect(renderedText(page.need((element) => hasClass(element, RECEIPT)))).toContain(
+    t("bid-success"),
+  );
+  expect(page.find((element) => hasClass(element, NOTICE))).toBeNull();
 });
 
 test("活动行确认放弃后恢复当前资格，可以立即提交新出价", async () => {
   const page = await mountCompetition();
-  try {
-    const original = await openBid(page);
-    const first = await confirm(page, bidForm(page));
-    first.respond(reject("storage_unavailable", 503));
-    await waitFor(() => page.find((element) => hasClass(element, NOTICE)) !== null);
-    const close = () =>
-      dispatch(
-        page.need((element) => hasClass(element, "ui-dialog__close")),
-        "Click",
-      );
-    close();
-    const recovery = page.need(
-      (element) =>
-        element.tag === "button" &&
-        (element === original ||
-          element.attributes["aria-label"] === t("command-recovery-open", { code: "Clo01" })),
+  const original = await openBid(page);
+  const first = await confirm(page, bidForm(page));
+  first.respond(reject("storage_unavailable", 503));
+  await waitFor(() => page.find((element) => hasClass(element, NOTICE)) !== null);
+  const close = () =>
+    dispatch(
+      page.need((element) => hasClass(element, "ui-dialog__close")),
+      "Click",
     );
-    dispatch(recovery, "Click");
-    const dialogEntry = page
-      .need((element) => element.attributes.id === `public-command-dialog-${LOT_ID}`)
-      .getAttribute("id");
-    expect(dialogEntry).toBe(`public-command-dialog-${LOT_ID}`);
-    const dialog = page.need((element) => element.attributes.role === "dialog");
-    dispatch(button(page, "command-abandon", dialog), "Click");
-    const confirmation = page.need((element) =>
-      hasClass(element, "public-command-notices__confirmation"),
-    );
-    dispatch(button(page, "command-abandon", confirmation), "Click");
+  close();
+  const recovery = page.need(
+    (element) =>
+      element.tag === "button" &&
+      (element === original ||
+        element.attributes["aria-label"] === t("command-recovery-open", { code: "Clo01" })),
+  );
+  dispatch(recovery, "Click");
+  const dialogEntry = page
+    .need((element) => element.attributes.id === `public-command-dialog-${LOT_ID}`)
+    .getAttribute("id");
+  expect(dialogEntry).toBe(`public-command-dialog-${LOT_ID}`);
+  const dialog = page.need((element) => element.attributes.role === "dialog");
+  dispatch(button(page, "command-abandon", dialog), "Click");
+  const confirmation = page.need((element) =>
+    hasClass(element, "public-command-notices__confirmation"),
+  );
+  dispatch(button(page, "command-abandon", confirmation), "Click");
 
-    const form = bidForm(page);
-    const submit = page.need(
-      (element) => element.tag === "button" && element.attributes.type === "submit",
-      form,
-    );
-    expect(submit.attributes.disabled).toBe(false);
-    expect(recovery).toBe(original);
-    expect(page.find((element) => element === original)).toBe(original);
-    const next = await confirm(page, form);
-    expect(next.body).not.toBe(first.body);
-    expect(next.path).toBe(first.path);
-    next.respond(bidReceipt());
-  } finally {
-    page.dispose();
-  }
+  const form = bidForm(page);
+  const submit = page.need(
+    (element) => element.tag === "button" && element.attributes.type === "submit",
+    form,
+  );
+  expect(submit.attributes.disabled).toBe(false);
+  expect(recovery).toBe(original);
+  expect(page.find((element) => element === original)).toBe(original);
+  const next = await confirm(page, form);
+  expect(next.body).not.toBe(first.body);
+  expect(next.path).toBe(first.path);
+  next.respond(bidReceipt());
 });
 
 test.each([false, true])("关闭在途更新过的竞价弹窗后恢复焦点（原行卸载 %s）", async (removed) => {
   const focus = installDialogFocus();
-  try {
-    const page = await mountCompetition();
-    try {
-      focus.attach(page.find);
-      const bid = (element: DomElement) =>
-        element.tag === "button" &&
-        element.attributes["aria-label"] === t("catalog-bid-lot", { code: "Clo01" });
-      await waitFor(() => page.find(bid) !== null);
-      const opener = page.need(bid);
-      focus.captureClick(opener);
-      dispatch(opener, "Click");
-      focus.commit();
-      expect(focus.activeElement()).not.toBeNull();
-      expect(focus.activeElement()).not.toBe(opener);
-      const first = await confirm(page, bidForm(page));
-      focus.commit();
-      page.server.lotEnded = removed;
-      first.respond(reject("storage_unavailable", 503));
-      await waitFor(() => page.find((element) => hasClass(element, NOTICE)) !== null);
-      if (removed) {
-        await waitFor(() => page.find((element) => element === opener) === null);
-      } else {
-        expect(page.find((element) => element === opener)).toBe(opener);
-      }
-      const close = page.need((element) => hasClass(element, "ui-dialog__close"));
-      focus.captureClick(close);
-      dispatch(close, "Click");
-      focus.commit();
-      expect(page.find((element) => element.attributes.role === "dialog")).toBeNull();
-      expect(focus.activeElement()).toBe(
-        removed ? page.need((element) => element.attributes.id === "public-content") : opener,
-      );
-    } finally {
-      page.dispose();
-    }
-  } finally {
-    focus.restore();
+  const page = await mountCompetition();
+  focus.attach(page.find);
+  const bid = (element: DomElement) =>
+    element.tag === "button" &&
+    element.attributes["aria-label"] === t("catalog-bid-lot", { code: "Clo01" });
+  await waitFor(() => page.find(bid) !== null);
+  const opener = page.need(bid);
+  focus.captureClick(opener);
+  dispatch(opener, "Click");
+  focus.commit();
+  expect(focus.activeElement()).not.toBeNull();
+  expect(focus.activeElement()).not.toBe(opener);
+  const first = await confirm(page, bidForm(page));
+  focus.commit();
+  page.server.lotEnded = removed;
+  first.respond(reject("storage_unavailable", 503));
+  await waitFor(() => page.find((element) => hasClass(element, NOTICE)) !== null);
+  if (removed) {
+    await waitFor(() => page.find((element) => element === opener) === null);
+  } else {
+    expect(page.find((element) => element === opener)).toBe(opener);
   }
+  const close = page.need((element) => hasClass(element, "ui-dialog__close"));
+  focus.captureClick(close);
+  dispatch(close, "Click");
+  focus.commit();
+  expect(page.find((element) => element.attributes.role === "dialog")).toBeNull();
+  expect(focus.activeElement()).toBe(
+    removed ? page.need((element) => element.attributes.id === "public-content") : opener,
+  );
 });
 
 test("401 响应头即启动复核，正文超时后继续暂停未知命令的重试", async () => {

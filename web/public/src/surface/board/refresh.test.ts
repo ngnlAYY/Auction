@@ -10,6 +10,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource, type ResourceState } from "@auction/web-shared/reactive/resource";
 import { ok } from "@auction/web-shared/result";
 import { RouterContext } from "@auction/web-shared/router";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import {
   type Context,
   children,
@@ -166,6 +167,7 @@ function interceptLots(): LotRequest[] {
 function mountCatalog(initialQuery = publicBoardQueryDefault()) {
   const requests = interceptLots();
   return createRoot((dispose) => {
+    cleanupAfterTest(dispose);
     const owners: (string | null)[] = [];
     const displayedReadiness = createCell(false);
     const lotsReady = createCell(false);
@@ -250,67 +252,59 @@ async function settleCatalog(): Promise<void> {
 
 test("非法场次不加载当前可出价目录，显式恢复当前场次后才读取", async () => {
   const board = mountCatalog(parsePublicQuery("/", "?world=main&auction=truncated"));
-  try {
-    flush();
-    await settleCatalog();
-    expect(board.requests).toHaveLength(0);
+  flush();
+  await settleCatalog();
+  expect(board.requests).toHaveLength(0);
 
-    board.query.set({ ...publicBoardQueryDefault(), pageSize: 100 });
-    await settleCatalog();
-    expect(board.requests).toHaveLength(1);
+  board.query.set({ ...publicBoardQueryDefault(), pageSize: 100 });
+  await settleCatalog();
+  expect(board.requests).toHaveLength(1);
 
-    board.query.set(parsePublicQuery("/", "?auction="));
-    await settleCatalog();
-    expect(board.requests[0]?.signal.aborted).toBe(true);
-    expect(board.requests).toHaveLength(1);
-    expect(board.lotsReady.peek()).toBe(false);
-  } finally {
-    board.dispose();
-  }
+  board.query.set(parsePublicQuery("/", "?auction="));
+  await settleCatalog();
+  expect(board.requests[0]?.signal.aborted).toBe(true);
+  expect(board.requests).toHaveLength(1);
+  expect(board.lotsReady.peek()).toBe(false);
 });
 
 test("匿名晚到、登录确认和退出复用在途 lots，分页、筛选、刷新仍发起新读", async () => {
   const board = mountCatalog();
-  try {
-    flush();
-    await settleCatalog();
-    expect(board.requests).toHaveLength(1);
-    expect(board.displayedReadiness.peek()).toBe(false);
-    board.session.set(ok(null));
-    flush();
-    expect(board.displayedReadiness.peek()).toBe(true);
-    expect(board.requests).toHaveLength(1);
-    expect(board.requests[0]?.signal.aborted).toBe(false);
+  flush();
+  await settleCatalog();
+  expect(board.requests).toHaveLength(1);
+  expect(board.displayedReadiness.peek()).toBe(false);
+  board.session.set(ok(null));
+  flush();
+  expect(board.displayedReadiness.peek()).toBe(true);
+  expect(board.requests).toHaveLength(1);
+  expect(board.requests[0]?.signal.aborted).toBe(false);
 
-    board.session.set(authenticated(FIRST_USER));
-    flush();
-    expect(board.owners).toEqual([null, FIRST_USER]);
-    expect(board.requests).toHaveLength(1);
-    expect(board.requests[0]?.signal.aborted).toBe(false);
+  board.session.set(authenticated(FIRST_USER));
+  flush();
+  expect(board.owners).toEqual([null, FIRST_USER]);
+  expect(board.requests).toHaveLength(1);
+  expect(board.requests[0]?.signal.aborted).toBe(false);
 
-    board.session.set(ok(null));
-    flush();
-    expect(board.owners).toEqual([null, FIRST_USER, null]);
-    expect(board.requests).toHaveLength(1);
-    expect(board.requests[0]?.signal.aborted).toBe(false);
+  board.session.set(ok(null));
+  flush();
+  expect(board.owners).toEqual([null, FIRST_USER, null]);
+  expect(board.requests).toHaveLength(1);
+  expect(board.requests[0]?.signal.aborted).toBe(false);
 
-    board.query.update((query) => ({ ...query, page: 2 }));
-    await settleCatalog();
-    expect(board.requests.map((request) => request.page)).toEqual([1, 2]);
-    expect(board.requests[0]?.signal.aborted).toBe(true);
+  board.query.update((query) => ({ ...query, page: 2 }));
+  await settleCatalog();
+  expect(board.requests.map((request) => request.page)).toEqual([1, 2]);
+  expect(board.requests[0]?.signal.aborted).toBe(true);
 
-    board.query.update((query) => ({ ...query, category: "shield" }));
-    await settleCatalog();
-    expect(board.requests.at(-1)?.category).toBe("shield");
-    expect(board.requests).toHaveLength(3);
+  board.query.update((query) => ({ ...query, category: "shield" }));
+  await settleCatalog();
+  expect(board.requests.at(-1)?.category).toBe("shield");
+  expect(board.requests).toHaveLength(3);
 
-    refreshPublicReads(board.refresh);
-    await settleCatalog();
-    expect(board.requests.at(-1)?.category).toBe("shield");
-    expect(board.requests).toHaveLength(4);
-  } finally {
-    board.dispose();
-  }
+  refreshPublicReads(board.refresh);
+  await settleCatalog();
+  expect(board.requests.at(-1)?.category).toBe("shield");
+  expect(board.requests).toHaveLength(4);
 });
 
 test("换号保留已排定的竞价补读，换号后的单条通知也只补读一次", async () => {
@@ -319,43 +313,39 @@ test("换号保留已排定的竞价补读，换号后的单条通知也只补�
     jest.useRealTimers();
   });
   const board = mountCatalog();
-  try {
-    flush();
-    await settleCatalog();
-    board.requests[0]?.complete();
-    await settleCatalog();
-    expect(board.lotsReady.peek()).toBe(true);
-    board.session.set(authenticated(FIRST_USER));
-    flush();
-    board.notify();
-    flush();
-    expect(jest.getTimerCount()).toBe(1);
-    board.session.set(authenticated(SECOND_USER));
-    flush();
-    expect(board.owners).toEqual([null, FIRST_USER, SECOND_USER]);
-    expect(board.requests).toHaveLength(1);
-    expect(jest.getTimerCount()).toBe(1);
+  flush();
+  await settleCatalog();
+  board.requests[0]?.complete();
+  await settleCatalog();
+  expect(board.lotsReady.peek()).toBe(true);
+  board.session.set(authenticated(FIRST_USER));
+  flush();
+  board.notify();
+  flush();
+  expect(jest.getTimerCount()).toBe(1);
+  board.session.set(authenticated(SECOND_USER));
+  flush();
+  expect(board.owners).toEqual([null, FIRST_USER, SECOND_USER]);
+  expect(board.requests).toHaveLength(1);
+  expect(jest.getTimerCount()).toBe(1);
 
-    const window = BID_REFRESH_COALESCE_MILLIS + BID_REFRESH_JITTER_MILLIS;
-    jest.advanceTimersByTime(window);
-    await settleCatalog();
-    expect(board.requests).toHaveLength(2);
+  const window = BID_REFRESH_COALESCE_MILLIS + BID_REFRESH_JITTER_MILLIS;
+  jest.advanceTimersByTime(window);
+  await settleCatalog();
+  expect(board.requests).toHaveLength(2);
 
-    board.requests[1]?.complete();
-    await settleCatalog();
-    board.notify();
-    flush();
-    jest.advanceTimersByTime(window);
-    await settleCatalog();
-    expect(board.requests).toHaveLength(3);
-    board.requests[2]?.complete();
-    await settleCatalog();
-    jest.advanceTimersByTime(window);
-    await settleCatalog();
-    expect(board.requests).toHaveLength(3);
-  } finally {
-    board.dispose();
-  }
+  board.requests[1]?.complete();
+  await settleCatalog();
+  board.notify();
+  flush();
+  jest.advanceTimersByTime(window);
+  await settleCatalog();
+  expect(board.requests).toHaveLength(3);
+  board.requests[2]?.complete();
+  await settleCatalog();
+  jest.advanceTimersByTime(window);
+  await settleCatalog();
+  expect(board.requests).toHaveLength(3);
 });
 
 test("看板目录换场时取消旧窗口，并等新场目录就绪后再排定补读", async () => {
@@ -367,38 +357,34 @@ test("看板目录换场时取消旧窗口，并等新场目录就绪后再排�
   });
   const board = mountCatalog();
   const requestedAuctions = () => board.requests.map(({ auctionId }) => auctionId);
-  try {
-    await settleCatalog();
-    board.requests[0]?.complete();
-    await settleCatalog();
-    board.notify();
-    flush();
-    expect(jest.getTimerCount()).toBe(1);
+  await settleCatalog();
+  board.requests[0]?.complete();
+  await settleCatalog();
+  board.notify();
+  flush();
+  expect(jest.getTimerCount()).toBe(1);
 
-    jest.advanceTimersByTime(90);
-    board.changeAuction(NEXT_AUCTION);
-    await settleCatalog();
-    expect(requestedAuctions()).toEqual([AUCTION.id, NEXT_AUCTION.id]);
-    // 首次目录 GET 未返回时，通知只留修订号，不取消该请求。
-    board.notify();
-    await settleCatalog();
-    expect(board.requests[1]?.signal.aborted).toBe(false);
-    board.requests[1]?.complete();
-    await settleCatalog();
-    expect(board.lotsReady.peek()).toBe(true);
+  jest.advanceTimersByTime(90);
+  board.changeAuction(NEXT_AUCTION);
+  await settleCatalog();
+  expect(requestedAuctions()).toEqual([AUCTION.id, NEXT_AUCTION.id]);
+  // 首次目录 GET 未返回时，通知只留修订号，不取消该请求。
+  board.notify();
+  await settleCatalog();
+  expect(board.requests[1]?.signal.aborted).toBe(false);
+  board.requests[1]?.complete();
+  await settleCatalog();
+  expect(board.lotsReady.peek()).toBe(true);
 
-    jest.advanceTimersByTime(10);
-    await settleCatalog();
-    expect(requestedAuctions()).toEqual([AUCTION.id, NEXT_AUCTION.id]);
-    jest.advanceTimersByTime(89);
-    await settleCatalog();
-    expect(requestedAuctions()).toEqual([AUCTION.id, NEXT_AUCTION.id]);
-    jest.advanceTimersByTime(1);
-    await settleCatalog();
-    expect(requestedAuctions()).toEqual([AUCTION.id, NEXT_AUCTION.id, NEXT_AUCTION.id]);
-  } finally {
-    board.dispose();
-  }
+  jest.advanceTimersByTime(10);
+  await settleCatalog();
+  expect(requestedAuctions()).toEqual([AUCTION.id, NEXT_AUCTION.id]);
+  jest.advanceTimersByTime(89);
+  await settleCatalog();
+  expect(requestedAuctions()).toEqual([AUCTION.id, NEXT_AUCTION.id]);
+  jest.advanceTimersByTime(1);
+  await settleCatalog();
+  expect(requestedAuctions()).toEqual([AUCTION.id, NEXT_AUCTION.id, NEXT_AUCTION.id]);
 });
 
 test("隐藏看板不因待处理或新到的竞价通知重读，恢复可见后权威刷新一次", async () => {

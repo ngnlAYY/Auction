@@ -1,7 +1,7 @@
 // 竞价回归使用生产外壳、路由、目录和表单；仅替换 DOM、时钟等待和 HTTP。
 
-import { spyOn } from "bun:test";
 import { PUBLIC_EXPECTED_USER_ID_HEADER } from "@auction/contracts/dto/public/commands";
+import { cleanupAfterTest, stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import { flush } from "solid-js";
 import { invalidateCookieSync, type PublicSession } from "../../api/session";
@@ -229,134 +229,129 @@ export async function mountCompetition(
     readLot: (id: string, _signal?: AbortSignal | null): Response | Promise<Response> =>
       lotDetailReceipt(id),
   };
-  const fetcher = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(
-      async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-        const url = new URL(String(input), "https://auction.test");
-        const method = init?.method ?? "GET";
-        if (method === "POST" && url.pathname.startsWith("/api/v1/lots/")) {
-          const signal = init?.signal;
-          if (typeof init?.body !== "string" || signal == null) {
-            throw new Error("竞价请求缺少正文或取消信号");
+  stubFetch(async (input, init) => {
+    const url = new URL(String(input), "https://auction.test");
+    const method = init?.method ?? "GET";
+    if (method === "POST" && url.pathname.startsWith("/api/v1/lots/")) {
+      const signal = init?.signal;
+      if (typeof init?.body !== "string" || signal == null) {
+        throw new Error("竞价请求缺少正文或取消信号");
+      }
+      const { promise, resolve, reject } = Promise.withResolvers<Response>();
+      const abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      commands.push({
+        path: url.pathname,
+        body: init.body,
+        signal,
+        expectedUser: new Headers(init.headers).get(PUBLIC_EXPECTED_USER_ID_HEADER),
+        respond(response) {
+          signal.removeEventListener("abort", abort);
+          resolve(response);
+        },
+      });
+      return promise;
+    }
+    reads.push(url.pathname + url.search);
+    switch (url.pathname) {
+      case "/health/ready":
+        return success({ ready: true });
+      case "/api/v1/session":
+        if (method === "POST") {
+          if (server.login !== null) {
+            return server.login();
           }
-          const { promise, resolve, reject } = Promise.withResolvers<Response>();
-          const abort = () => reject(signal.reason);
-          signal.addEventListener("abort", abort, { once: true });
-          commands.push({
-            path: url.pathname,
-            body: init.body,
-            signal,
-            expectedUser: new Headers(init.headers).get(PUBLIC_EXPECTED_USER_ID_HEADER),
-            respond(response) {
-              signal.removeEventListener("abort", abort);
-              resolve(response);
-            },
-          });
-          return promise;
+          server.identity = server.nextLogin;
+          return loginReceipt(server.nextLogin);
         }
-        reads.push(url.pathname + url.search);
-        switch (url.pathname) {
-          case "/health/ready":
-            return success({ ready: true });
-          case "/api/v1/session":
-            if (method === "POST") {
-              if (server.login !== null) {
-                return server.login();
-              }
-              server.identity = server.nextLogin;
-              return loginReceipt(server.nextLogin);
-            }
-            if (method === "DELETE") {
-              return server.logout();
-            }
-            return method === "PUT" ? server.syncSession() : server.readSession();
-          case "/api/v1/worlds":
-            return success({ worlds: { main: { enabled: true }, isekai: { enabled: true } } });
-          case "/api/v1/auctions/current":
-            return (
-              server.readCurrent(url) ??
-              success({
-                auction:
-                  !server.currentEmpty && url.searchParams.get("world") === server.currentWorld
-                    ? {
-                        id: AUCTION_ID,
-                        world: server.currentWorld,
-                        number: 12,
-                        status: "live",
-                        opens_at: OPEN_AT,
-                        scheduled_ends_at: END_AT,
-                        presentation_mode: "live",
-                        bidding_open: true,
-                        preview_revision: 0,
-                        proxy_default_mode: "fast",
-                      }
-                    : null,
-              })
-            );
-          case `/api/v1/auctions/${AUCTION_ID}/lots`: {
-            const response = server.readDirectory(url);
-            if (response !== null) return response;
-            if (server.directoryFailed && url.searchParams.has("category")) {
-              return reject("temporarily_unavailable", 503);
-            }
-            return success({
-              ...envelope(),
-              lots: [lot(LOT_ID, server.lotEnded, false), lot(SECOND_LOT_ID, false, false)],
-              total: 2,
-              page: 1,
-              page_size: Number(url.searchParams.get("page_size")),
-              category_counts: { all: 2, one: 0, two: 0, sta: 0, shd: 0, clo: 2, lig: 0, hea: 0 },
-            });
-          }
-          case `/api/v1/lots/${LOT_ID}`:
-          case `/api/v1/lots/${SECOND_LOT_ID}`:
-            return server.readLot(url.pathname.split("/").at(-1) ?? "", init?.signal);
-          case `/api/v1/auctions/${AUCTION_ID}/summary`:
-            return server.readSummary();
-          case "/api/v1/auctions":
-            return (
-              server.readRounds(url, init) ??
-              success({
-                auctions: [],
-                page: 1,
-                page_size: Number(url.searchParams.get("page_size")),
-                total: 0,
-              })
-            );
-          case "/api/v1/events":
-            return server.readEvents(url) ?? reject("not_found", 404);
-          case `/api/v1/lots/${LOT_ID}/proxy-authorizations/mine`:
-          case `/api/v1/lots/${SECOND_LOT_ID}/proxy-authorizations/mine`:
-            return (
-              server.readProxy(url) ??
-              success({
-                authorization:
-                  server.activeProxy && url.pathname.includes(LOT_ID)
-                    ? ownedProxy(server.waitingProxy)
-                    : null,
-              })
-            );
-          case "/api/v1/me/lot-watches":
-            return success({
-              user_id: server.identity?.user_id,
-              auction_id: AUCTION_ID,
-              watches: [],
-            });
-          default:
-            if (url.pathname.endsWith("/bid-log"))
-              return server.readBidLog(url) ?? reject("not_found", 404);
-            return server.readPage(url, init) ?? reject("not_found", 404);
+        if (method === "DELETE") {
+          return server.logout();
         }
-      },
-      { preconnect: () => {} },
-    ),
-  );
+        return method === "PUT" ? server.syncSession() : server.readSession();
+      case "/api/v1/worlds":
+        return success({ worlds: { main: { enabled: true }, isekai: { enabled: true } } });
+      case "/api/v1/auctions/current":
+        return (
+          server.readCurrent(url) ??
+          success({
+            auction:
+              !server.currentEmpty && url.searchParams.get("world") === server.currentWorld
+                ? {
+                    id: AUCTION_ID,
+                    world: server.currentWorld,
+                    number: 12,
+                    status: "live",
+                    opens_at: OPEN_AT,
+                    scheduled_ends_at: END_AT,
+                    presentation_mode: "live",
+                    bidding_open: true,
+                    preview_revision: 0,
+                    proxy_default_mode: "fast",
+                  }
+                : null,
+          })
+        );
+      case `/api/v1/auctions/${AUCTION_ID}/lots`: {
+        const response = server.readDirectory(url);
+        if (response !== null) return response;
+        if (server.directoryFailed && url.searchParams.has("category")) {
+          return reject("temporarily_unavailable", 503);
+        }
+        return success({
+          ...envelope(),
+          lots: [lot(LOT_ID, server.lotEnded, false), lot(SECOND_LOT_ID, false, false)],
+          total: 2,
+          page: 1,
+          page_size: Number(url.searchParams.get("page_size")),
+          category_counts: { all: 2, one: 0, two: 0, sta: 0, shd: 0, clo: 2, lig: 0, hea: 0 },
+        });
+      }
+      case `/api/v1/lots/${LOT_ID}`:
+      case `/api/v1/lots/${SECOND_LOT_ID}`:
+        return server.readLot(url.pathname.split("/").at(-1) ?? "", init?.signal);
+      case `/api/v1/auctions/${AUCTION_ID}/summary`:
+        return server.readSummary();
+      case "/api/v1/auctions":
+        return (
+          server.readRounds(url, init) ??
+          success({
+            auctions: [],
+            page: 1,
+            page_size: Number(url.searchParams.get("page_size")),
+            total: 0,
+          })
+        );
+      case "/api/v1/events":
+        return server.readEvents(url) ?? reject("not_found", 404);
+      case `/api/v1/lots/${LOT_ID}/proxy-authorizations/mine`:
+      case `/api/v1/lots/${SECOND_LOT_ID}/proxy-authorizations/mine`:
+        return (
+          server.readProxy(url) ??
+          success({
+            authorization:
+              server.activeProxy && url.pathname.includes(LOT_ID)
+                ? ownedProxy(server.waitingProxy)
+                : null,
+          })
+        );
+      case "/api/v1/me/lot-watches":
+        return success({
+          user_id: server.identity?.user_id,
+          auction_id: AUCTION_ID,
+          watches: [],
+        });
+      default:
+        if (url.pathname.endsWith("/bid-log"))
+          return server.readBidLog(url) ?? reject("not_found", 404);
+        return server.readPage(url, init) ?? reject("not_found", 404);
+    }
+  });
   const mounted = await mountPublicApp(
     initial?.href ?? (world === "main" ? "/" : `/?world=${world}`),
     initial?.storage,
     initial?.rejectHistoryWrites,
   );
-  return {
+  const page = {
     ...mounted,
     commands,
     reads,
@@ -370,11 +365,12 @@ export async function mountCompetition(
     },
     dispose() {
       mounted.dispose();
-      fetcher.mockRestore();
       invalidateCookieSync();
       resetStoreForTest();
     },
   };
+  cleanupAfterTest(page.dispose);
+  return page;
 }
 
 /** 给编译后的实际 DOM 元素分发可取消事件。 */

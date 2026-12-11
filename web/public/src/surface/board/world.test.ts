@@ -353,81 +353,69 @@ const DIRECTORY_TTL = 300_000;
 
 test("可见时世界目录新鲜期内不取数，周期到达后再验证并更新选项", async () => {
   jest.useFakeTimers();
+  cleanupAfterTest(() => jest.useRealTimers());
   const mounted = mountWorldSwitch({ worlds: ONLY_MAIN });
-  try {
-    await waitFor(() => !mounted.controller.selectable());
-    mounted.respondWith(() => worldsReply(BOTH_WORLDS));
-    jest.advanceTimersByTime(DIRECTORY_TTL - 1);
-    mounted.show(false);
-    mounted.show(true);
-    await flushWorlds();
-    expect(mounted.requests).toHaveLength(1);
-    expect(mounted.controller.options()).toEqual([{ value: "main", disabled: false }]);
+  await waitFor(() => !mounted.controller.selectable());
+  mounted.respondWith(() => worldsReply(BOTH_WORLDS));
+  jest.advanceTimersByTime(DIRECTORY_TTL - 1);
+  mounted.show(false);
+  mounted.show(true);
+  await flushWorlds();
+  expect(mounted.requests).toHaveLength(1);
+  expect(mounted.controller.options()).toEqual([{ value: "main", disabled: false }]);
 
-    jest.advanceTimersByTime(1);
-    await flushWorlds();
-    expect(mounted.requests).toHaveLength(2);
-    expect(mounted.requests.at(-1)).toBe("no-cache");
-    expect(mounted.controller.options()).toEqual([
-      { value: "main", disabled: false },
-      { value: "isekai", disabled: false },
-    ]);
-  } finally {
-    mounted.dispose();
-    jest.useRealTimers();
-  }
+  jest.advanceTimersByTime(1);
+  await flushWorlds();
+  expect(mounted.requests).toHaveLength(2);
+  expect(mounted.requests.at(-1)).toBe("no-cache");
+  expect(mounted.controller.options()).toEqual([
+    { value: "main", disabled: false },
+    { value: "isekai", disabled: false },
+  ]);
 });
 
 test("世界目录在后台超过周期时，恢复可见只补读一次", async () => {
   jest.useFakeTimers();
+  cleanupAfterTest(() => jest.useRealTimers());
   const mounted = mountWorldSwitch({ worlds: ONLY_MAIN });
-  try {
-    await waitFor(() => !mounted.controller.selectable());
-    mounted.respondWith(() => worldsReply(BOTH_WORLDS));
-    mounted.show(false);
-    jest.advanceTimersByTime(DIRECTORY_TTL);
-    await flushWorlds();
-    expect(mounted.requests).toHaveLength(1);
+  await waitFor(() => !mounted.controller.selectable());
+  mounted.respondWith(() => worldsReply(BOTH_WORLDS));
+  mounted.show(false);
+  jest.advanceTimersByTime(DIRECTORY_TTL);
+  await flushWorlds();
+  expect(mounted.requests).toHaveLength(1);
 
-    mounted.show(true);
-    mounted.show(true);
-    await flushWorlds();
-    expect(mounted.requests).toHaveLength(2);
-    expect(mounted.requests.at(-1)).toBe("no-cache");
-    expect(mounted.controller.selectable()).toBe(true);
-  } finally {
-    mounted.dispose();
-    jest.useRealTimers();
-  }
+  mounted.show(true);
+  mounted.show(true);
+  await flushWorlds();
+  expect(mounted.requests).toHaveLength(2);
+  expect(mounted.requests.at(-1)).toBe("no-cache");
+  expect(mounted.controller.selectable()).toBe(true);
 });
 
 test.each([true, false])(
   "失败的世界目录恢复可见时提前重读（首次失败 %s）",
   async (firstReadFails) => {
     jest.useFakeTimers();
+    cleanupAfterTest(() => jest.useRealTimers());
     const mounted = mountWorldSwitch({ worlds: ONLY_MAIN, firstReadFails });
-    try {
+    await flushWorlds();
+    expect(mounted.requests).toHaveLength(1);
+    if (!firstReadFails) {
+      mounted.respondWith(worldsUnavailable);
+      jest.advanceTimersByTime(DIRECTORY_TTL);
       await flushWorlds();
-      expect(mounted.requests).toHaveLength(1);
-      if (!firstReadFails) {
-        mounted.respondWith(worldsUnavailable);
-        jest.advanceTimersByTime(DIRECTORY_TTL);
-        await flushWorlds();
-        expect(mounted.requests).toHaveLength(2);
-        expect(mounted.controller.options()).toEqual([{ value: "main", disabled: false }]);
-      }
-      const beforeVisible = mounted.requests.length;
-      mounted.respondWith(() => worldsReply(firstReadFails ? ONLY_MAIN : BOTH_WORLDS));
-      mounted.show(false);
-      mounted.show(true);
-      await flushWorlds();
-      expect(mounted.requests).toHaveLength(beforeVisible + 1);
-      expect(mounted.requests.at(-1)).toBe("no-cache");
-      expect(mounted.controller.options()).toHaveLength(firstReadFails ? 1 : 2);
-    } finally {
-      mounted.dispose();
-      jest.useRealTimers();
+      expect(mounted.requests).toHaveLength(2);
+      expect(mounted.controller.options()).toEqual([{ value: "main", disabled: false }]);
     }
+    const beforeVisible = mounted.requests.length;
+    mounted.respondWith(() => worldsReply(firstReadFails ? ONLY_MAIN : BOTH_WORLDS));
+    mounted.show(false);
+    mounted.show(true);
+    await flushWorlds();
+    expect(mounted.requests).toHaveLength(beforeVisible + 1);
+    expect(mounted.requests.at(-1)).toBe("no-cache");
+    expect(mounted.controller.options()).toHaveLength(firstReadFails ? 1 : 2);
   },
 );
 
@@ -449,38 +437,35 @@ function mobileHref(mounted: ReturnType<typeof mountWorldSwitch>, target: string
   const previousSession = PublicSessionResourceContext.defaultValue;
   try {
     createRoot((dispose) => {
-      try {
-        const snapshot = createCell<PublicSessionResult | undefined>(
-          ok({
-            authenticated: true,
-            user_id: "00000000-0000-4000-8000-000000000031",
-            username: "viewer",
-            expires_at: null,
-            absolute_expires_at: null,
-          }),
-        );
-        const session: PublicSessionResource = Object.assign(snapshot, {
-          state: (): "ready" => "ready",
-          restart() {},
-          cancel() {},
-          clear: () => snapshot.set(undefined),
-        });
-        PublicSessionResourceContext.defaultValue = session;
-        const route = mounted.router.current();
-        const world = worldScopeNavigationWorld(
-          mounted.query.peek(),
-          route.kind === "matched" ? route.name : null,
-        );
-        NavigationLinks({
-          auctionHomeHref: worldScopeHref("/", world),
-          currentRoute: route,
-          scopedHref: (path) => worldScopeHref(path, world),
-          resetHomeQuery: false,
-          onHome() {},
-        });
-      } finally {
-        dispose();
-      }
+      cleanupAfterTest(dispose);
+      const snapshot = createCell<PublicSessionResult | undefined>(
+        ok({
+          authenticated: true,
+          user_id: "00000000-0000-4000-8000-000000000031",
+          username: "viewer",
+          expires_at: null,
+          absolute_expires_at: null,
+        }),
+      );
+      const session: PublicSessionResource = Object.assign(snapshot, {
+        state: (): "ready" => "ready",
+        restart() {},
+        cancel() {},
+        clear: () => snapshot.set(undefined),
+      });
+      PublicSessionResourceContext.defaultValue = session;
+      const route = mounted.router.current();
+      const world = worldScopeNavigationWorld(
+        mounted.query.peek(),
+        route.kind === "matched" ? route.name : null,
+      );
+      NavigationLinks({
+        auctionHomeHref: worldScopeHref("/", world),
+        currentRoute: route,
+        scopedHref: (path) => worldScopeHref(path, world),
+        resetHomeQuery: false,
+        onHome() {},
+      });
     });
   } finally {
     PublicSessionResourceContext.defaultValue = previousSession;
@@ -522,12 +507,9 @@ test("手机从显式异世界进入我的及账户别名，再进入履约进�
   }
   const renderAlias = await account.load();
   createRoot((dispose) => {
-    try {
-      renderAlias({ params: {}, query: {} });
-      flush();
-    } finally {
-      dispose();
-    }
+    cleanupAfterTest(dispose);
+    renderAlias({ params: {}, query: {} });
+    flush();
   });
   expect(mounted.router.currentLocationString()).toBe("/me?world=isekai");
   mounted.router.push(mobileHref(mounted, "/fulfillment"));

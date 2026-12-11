@@ -1,6 +1,7 @@
 // 在生产外壳的焦点陷阱下提供 DOM 查询、捕获阶段和提交后的 MutationObserver。
 
 import { expect } from "bun:test";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { flush, untrack } from "solid-js";
 import {
   dispatch,
@@ -106,6 +107,13 @@ export function installDialogFocus() {
   for (const [key, value] of Object.entries(globals)) {
     Object.defineProperty(globalThis, key, { configurable: true, value });
   }
+  const restore = (): void => {
+    for (const [key, descriptor] of previous) {
+      if (descriptor === undefined) Reflect.deleteProperty(globalThis, key);
+      else Object.defineProperty(globalThis, key, descriptor);
+    }
+  };
+  cleanupAfterTest(restore);
   return {
     attach(lookup: Find) {
       // 浏览器查询已提交的 DOM。替身读取对应 Solid 节点时也不建立订阅。
@@ -133,54 +141,42 @@ export function installDialogFocus() {
       for (const observer of observers) observer([]);
     },
     activeElement,
-    restore() {
-      for (const [key, descriptor] of previous) {
-        if (descriptor === undefined) Reflect.deleteProperty(globalThis, key);
-        else Object.defineProperty(globalThis, key, descriptor);
-      }
-    },
+    restore,
   };
 }
 
 /** 在实际页面上验证面板关闭、还焦以及把按键留给前景模态。 */
 export async function checkPagePanelEscape(id: string): Promise<void> {
   const dom = installDialogFocus();
-  let mounted: Awaited<ReturnType<typeof mountCompetition>> | null = null;
-  try {
-    const page = await mountCompetition();
-    mounted = page;
-    const findTrigger = () => page.find((element) => element.getAttribute("id") === id);
-    dom.attach(page.find);
-    await waitFor(() => findTrigger() !== null);
-    const trigger = findTrigger();
-    if (trigger === null) throw new Error("缺少面板入口");
-    const outside = page.need((element) => hasClass(element, "public-connection-refresh"));
-    dispatch(trigger, "Click");
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    dom.focus(outside);
-    expect(dom.keydown(outside, "Tab")).toBe(false);
-    expect(dom.keydown(outside, "Escape", true)).toBe(false);
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(dom.activeElement()).toBe(outside);
+  const page = await mountCompetition();
+  const findTrigger = () => page.find((element) => element.getAttribute("id") === id);
+  dom.attach(page.find);
+  await waitFor(() => findTrigger() !== null);
+  const trigger = findTrigger();
+  if (trigger === null) throw new Error("缺少面板入口");
+  const outside = page.need((element) => hasClass(element, "public-connection-refresh"));
+  dispatch(trigger, "Click");
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  dom.focus(outside);
+  expect(dom.keydown(outside, "Tab")).toBe(false);
+  expect(dom.keydown(outside, "Escape", true)).toBe(false);
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(dom.activeElement()).toBe(outside);
 
-    expect(dom.keydown(outside, "Escape")).toBe(true);
-    flush();
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    expect(dom.activeElement()).toBe(trigger);
-    dom.focus(outside);
-    expect(dom.keydown(outside, "Escape")).toBe(false);
-    expect(dom.activeElement()).toBe(outside);
+  expect(dom.keydown(outside, "Escape")).toBe(true);
+  flush();
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  expect(dom.activeElement()).toBe(trigger);
+  dom.focus(outside);
+  expect(dom.keydown(outside, "Escape")).toBe(false);
+  expect(dom.activeElement()).toBe(outside);
 
-    dispatch(trigger, "Click");
-    await openBid(page);
-    dom.commit();
-    const focused = dom.activeElement();
-    if (focused === null) throw new Error("未把焦点交给前景弹窗");
-    expect(dom.keydown(focused, "Escape")).toBe(false);
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(page.commands).toEqual([]);
-  } finally {
-    mounted?.dispose();
-    dom.restore();
-  }
+  dispatch(trigger, "Click");
+  await openBid(page);
+  dom.commit();
+  const focused = dom.activeElement();
+  if (focused === null) throw new Error("未把焦点交给前景弹窗");
+  expect(dom.keydown(focused, "Escape")).toBe(false);
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(page.commands).toEqual([]);
 }

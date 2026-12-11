@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { children, createRoot, Match, untrack } from "solid-js";
 
 import type { PublicSession } from "../../api/session";
@@ -45,26 +46,21 @@ function accountMenuLinks(world: NormalizedWorldQuery, identity: PublicSession |
   });
   try {
     createRoot((dispose) => {
-      try {
-        const snapshot = createCell<PublicSessionResult | undefined>(ok(identity));
-        const session: PublicSessionResource = Object.assign(snapshot, {
-          state: (): "ready" => "ready",
-          restart() {},
-          cancel() {},
-          clear: () => snapshot.set(undefined),
-        });
-        const fixture = PublicSessionResourceContext({
-          value: session,
-          get children() {
-            return untrack(() =>
-              SessionMenu({ scopedHref: (path) => worldScopeHref(path, world) }),
-            );
-          },
-        });
-        children(() => fixture)();
-      } finally {
-        dispose();
-      }
+      cleanupAfterTest(dispose);
+      const snapshot = createCell<PublicSessionResult | undefined>(ok(identity));
+      const session: PublicSessionResource = Object.assign(snapshot, {
+        state: (): "ready" => "ready",
+        restart() {},
+        cancel() {},
+        clear: () => snapshot.set(undefined),
+      });
+      const fixture = PublicSessionResourceContext({
+        value: session,
+        get children() {
+          return untrack(() => SessionMenu({ scopedHref: (path) => worldScopeHref(path, world) }));
+        },
+      });
+      children(() => fixture)();
     });
     return links;
   } finally {

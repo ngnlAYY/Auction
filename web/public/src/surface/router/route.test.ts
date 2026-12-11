@@ -14,19 +14,15 @@ test.each([
   const find = ({ className }: typeof STATUS) =>
     page.find((element) => hasClass(element, className));
 
-  try {
-    await waitFor(() => find(initial) !== null);
-    expect(find(next)).toBeNull();
+  await waitFor(() => find(initial) !== null);
+  expect(find(next)).toBeNull();
 
-    page.go(next.path);
-    await waitFor(() => find(next) !== null);
-    expect(find(initial)).toBeNull();
+  page.go(next.path);
+  await waitFor(() => find(next) !== null);
+  expect(find(initial)).toBeNull();
 
-    page.back();
-    await waitFor(() => find(initial) !== null);
-    expect(page.location.pathname).toBe(initial.path);
-    expect(find(next)).toBeNull();
-  } finally {
-    page.dispose();
-  }
+  page.back();
+  await waitFor(() => find(initial) !== null);
+  expect(page.location.pathname).toBe(initial.path);
+  expect(find(next)).toBeNull();
 });

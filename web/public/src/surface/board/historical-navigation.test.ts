@@ -58,44 +58,38 @@ test("生产外壳等到 world 写入成功才发布场次与筛选目录", asyn
       .map((path) => new URL(path, page.location));
   const categoryReads = () => lotReads().filter((url) => url.searchParams.has("category"));
   const title = t("ticker-auction-title", { number: 12 });
-  try {
-    await waitFor(() => page.reads.some((url) => url.includes("/current?world=isekai")));
-    await settle();
-    expect(page.location.search).toBe(`?world=main&${query}`);
-    expect(categoryReads()).toHaveLength(0);
-    expect(board()).toBeNull();
-    expect(tickerTitle()).toBe(t("nav-auctions"));
-    expect(activeWorld()).toBe(t("auction-world-main"));
-    expect(
-      renderedText(page.find((element) => hasClass(element, "console-ticker__world"))),
-    ).toContain(t("auction-world-main"));
-    const feedback = page.need(
-      (element) =>
-        element.getAttribute("role") === "alert" &&
-        renderedText(element).includes(t("world-correction-error")),
-    );
+  await waitFor(() => page.reads.some((url) => url.includes("/current?world=isekai")));
+  await settle();
+  expect(page.location.search).toBe(`?world=main&${query}`);
+  expect(categoryReads()).toHaveLength(0);
+  expect(board()).toBeNull();
+  expect(tickerTitle()).toBe(t("nav-auctions"));
+  expect(activeWorld()).toBe(t("auction-world-main"));
+  expect(
+    renderedText(page.find((element) => hasClass(element, "console-ticker__world"))),
+  ).toContain(t("auction-world-main"));
+  const feedback = page.need(
+    (element) =>
+      element.getAttribute("role") === "alert" &&
+      renderedText(element).includes(t("world-correction-error")),
+  );
 
-    const retry = page.need((element) => hasClass(element, "ui-async-state__retry"), feedback);
-    dispatch(retry, "Click");
-    expect(page.location.search).toBe(`?world=main&${query}`);
-    expect(addressesAtCatalogRead).toEqual([]);
-    page.rejectWrites(false);
-    dispatch(retry, "Click");
-    await waitFor(
-      () => board() !== null && tickerTitle() === title && categoryReads().length === 1,
-    );
-    expect(page.location.search).toBe(`?${query}&world=isekai`);
-    expect(page.location.hash).toBe("#lots");
-    expect(activeWorld()).toBe(t("auction-world-isekai"));
-    expect(
-      renderedText(page.find((element) => hasClass(element, "console-ticker__world"))),
-    ).toContain(t("auction-world-isekai"));
-    expect(board()?.getAttribute("aria-label")).toBe(t("auction-header-title", { number: 12 }));
-    expect(categoryReads().map((url) => url.searchParams.get("category"))).toEqual(["clo"]);
-    expect(addressesAtCatalogRead).toEqual([`?${query}&world=isekai#lots`]);
-  } finally {
-    page.dispose();
-  }
+  const retry = page.need((element) => hasClass(element, "ui-async-state__retry"), feedback);
+  dispatch(retry, "Click");
+  expect(page.location.search).toBe(`?world=main&${query}`);
+  expect(addressesAtCatalogRead).toEqual([]);
+  page.rejectWrites(false);
+  dispatch(retry, "Click");
+  await waitFor(() => board() !== null && tickerTitle() === title && categoryReads().length === 1);
+  expect(page.location.search).toBe(`?${query}&world=isekai`);
+  expect(page.location.hash).toBe("#lots");
+  expect(activeWorld()).toBe(t("auction-world-isekai"));
+  expect(
+    renderedText(page.find((element) => hasClass(element, "console-ticker__world"))),
+  ).toContain(t("auction-world-isekai"));
+  expect(board()?.getAttribute("aria-label")).toBe(t("auction-header-title", { number: 12 }));
+  expect(categoryReads().map((url) => url.searchParams.get("category"))).toEqual(["clo"]);
+  expect(addressesAtCatalogRead).toEqual([`?${query}&world=isekai#lots`]);
 });
 
 test.each(["listed", "summary", "missing", "unavailable"] as const)(
@@ -119,72 +113,68 @@ test.each(["listed", "summary", "missing", "unavailable"] as const)(
       sold_amount: 0,
       state_version: 1,
     };
-    try {
-      page.server.readDirectory = (url) =>
-        success({
-          auction_id: AUCTION_ID,
-          auction_status: "settled",
-          projection_kind: "live",
-          presentation_mode: "live",
-          bidding_open: false,
-          opens_at: OPEN_AT,
-          preview_revision: 0,
-          lots: [],
-          total: 0,
-          page: 1,
-          page_size: Number(url.searchParams.get("page_size")),
-          category_counts: {
-            all: 0,
-            ...Object.fromEntries(EQUIPMENT_CATEGORY_CODES.map(([key]) => [key, 0])),
-          },
-        });
-      page.server.readRounds = (url) => {
-        if (url.pathname + url.search !== directoryPath) return null;
-        return success({
-          auctions: listed ? [summary] : [],
-          page: 1,
-          page_size: 200,
-          total: listed ? 1 : 0,
-        });
-      };
-      if (status === "summary") page.server.readSummary = summaryResponse;
-      if (status === "unavailable") {
-        page.server.readSummary = () => reject("storage_unavailable", 503);
-      }
-      const target = `/?auction=${AUCTION_ID}&world=main`;
-      page.go(target);
-      const board = () => page.find((element) => hasClass(element, "public-auction-page"));
-      const error = () => page.find((element) => hasClass(element, "ui-async-state--error"));
-      await waitFor(() => board() !== null || error() !== null);
-      expect(page.reads.filter((url) => url.startsWith("/api/v1/auctions?"))).toEqual([
-        directoryPath,
-      ]);
-      expect(summaryReads()).toHaveLength(listed ? 0 : 1);
-      const hasRound = listed || status === "summary";
-      expect(board() !== null).toBe(hasRound);
-      expect(error() !== null).toBe(!hasRound);
+    page.server.readDirectory = (url) =>
+      success({
+        auction_id: AUCTION_ID,
+        auction_status: "settled",
+        projection_kind: "live",
+        presentation_mode: "live",
+        bidding_open: false,
+        opens_at: OPEN_AT,
+        preview_revision: 0,
+        lots: [],
+        total: 0,
+        page: 1,
+        page_size: Number(url.searchParams.get("page_size")),
+        category_counts: {
+          all: 0,
+          ...Object.fromEntries(EQUIPMENT_CATEGORY_CODES.map(([key]) => [key, 0])),
+        },
+      });
+    page.server.readRounds = (url) => {
+      if (url.pathname + url.search !== directoryPath) return null;
+      return success({
+        auctions: listed ? [summary] : [],
+        page: 1,
+        page_size: 200,
+        total: listed ? 1 : 0,
+      });
+    };
+    if (status === "summary") page.server.readSummary = summaryResponse;
+    if (status === "unavailable") {
+      page.server.readSummary = () => reject("storage_unavailable", 503);
+    }
+    const target = `/?auction=${AUCTION_ID}&world=main`;
+    page.go(target);
+    const board = () => page.find((element) => hasClass(element, "public-auction-page"));
+    const error = () => page.find((element) => hasClass(element, "ui-async-state--error"));
+    await waitFor(() => board() !== null || error() !== null);
+    expect(page.reads.filter((url) => url.startsWith("/api/v1/auctions?"))).toEqual([
+      directoryPath,
+    ]);
+    expect(summaryReads()).toHaveLength(listed ? 0 : 1);
+    const hasRound = listed || status === "summary";
+    expect(board() !== null).toBe(hasRound);
+    expect(error() !== null).toBe(!hasRound);
+    expect(page.location.pathname + page.location.search).toBe(target);
+    if (hasRound) {
+      expect(board()?.getAttribute("aria-label")).toBe(
+        t("auction-header-title", { number: listed ? 12 : 5 }),
+      );
+    } else {
+      expect(error()?.getAttribute("role")).toBe("alert");
+      expect(renderedText(error())).toContain(t("data-error"));
+    }
+    if (status === "unavailable") {
+      const feedback = page.need((element) => hasClass(element, "ui-async-state--error"));
+      const retry = page.need((element) => hasClass(element, "ui-async-state__retry"), feedback);
+      expect(renderedText(retry)).toBe(t("data-retry"));
+      page.server.readSummary = summaryResponse;
+      dispatch(retry, "Click");
+      await waitFor(() => board() !== null);
+      expect(error()).toBeNull();
+      expect(summaryReads()).toHaveLength(2);
       expect(page.location.pathname + page.location.search).toBe(target);
-      if (hasRound) {
-        expect(board()?.getAttribute("aria-label")).toBe(
-          t("auction-header-title", { number: listed ? 12 : 5 }),
-        );
-      } else {
-        expect(error()?.getAttribute("role")).toBe("alert");
-        expect(renderedText(error())).toContain(t("data-error"));
-      }
-      if (status === "unavailable") {
-        const feedback = page.need((element) => hasClass(element, "ui-async-state--error"));
-        const retry = page.need((element) => hasClass(element, "ui-async-state__retry"), feedback);
-        expect(renderedText(retry)).toBe(t("data-retry"));
-        page.server.readSummary = summaryResponse;
-        dispatch(retry, "Click");
-        await waitFor(() => board() !== null);
-        expect(error()).toBeNull();
-        expect(summaryReads()).toHaveLength(2);
-        expect(page.location.pathname + page.location.search).toBe(target);
-      }
-    } finally {
-      page.dispose();
     }
   },
 );
