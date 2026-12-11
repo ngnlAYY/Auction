@@ -23,17 +23,12 @@ use crate::services::consignment::DepositCommandService;
 /// 隔离重检需要重读的原信定位；由隔离写端从原始观察持久化。
 #[derive(Clone, PartialEq, Eq)]
 pub struct QuarantineMailLocator {
-    /// 世界。
     pub world: SettlementWorld,
-    /// 远端 MID。
     pub external_mail_id: String,
-    /// 列表发件人投影。
     pub sender: String,
-    /// 列表主题投影。
     pub subject: String,
     /// 原始收件分钟文本。
     pub received_minute_raw: String,
-    /// 原始收件时刻。
     pub received_at: Timestamp,
 }
 
@@ -48,15 +43,11 @@ auction_domain::redacted_debug!(QuarantineMailLocator {
 /// 已领取的隔离重检工作。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuarantineRecheckClaim {
-    /// 工作 UUID。
     pub work_id: Uuid,
-    /// 隔离 UUID。
     pub quarantine_id: Uuid,
     /// 领取时的隔离版本。
     pub quarantine_version: u64,
-    /// 稳定原信键。
     pub mail_key: OriginalMailKey,
-    /// 用来重读详情。
     pub locator: QuarantineMailLocator,
     /// 隔离内最新观察；重读结果必须与它同摘要，追加时复用该观察行。
     pub previous_observation_id: Uuid,
@@ -66,9 +57,7 @@ pub struct QuarantineRecheckClaim {
     pub claim_token: Uuid,
     /// 该工作第几次被领取；用于计算重试到期时间。
     pub attempt_count: u32,
-    /// 工作 fence。
     pub fence: u64,
-    /// 租约截止。
     pub lease_until: Timestamp,
 }
 
@@ -93,11 +82,9 @@ impl QuarantineRecheckClaim {
 pub struct QuarantineReobservation {
     /// 远端观察身份；同内容重放必须稳定。
     pub remote_observation_id: String,
-    /// 观察时刻。
     pub observed_at: Timestamp,
     /// 适配器观察经应用层补齐后的领域观察。
     pub observation: EnvelopeObservation,
-    /// 受控证据引用。
     pub evidence_ref: Option<String>,
 }
 
@@ -108,7 +95,6 @@ pub enum QuarantineRecheckReadError {
     TemporaryUnavailable,
     /// 原读取 claim 已失效。
     LeaseLost,
-    /// 观察形状不可用。
     InvalidObservation,
 }
 
@@ -168,20 +154,16 @@ pub trait QuarantineRecheckStore: Send + Sync {
 /// 单轮隔离重检结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuarantineRecheckRound {
-    /// 没有 due 工作。
     Idle,
-    /// 已追加观察。
     Appended {
         /// 追加后的隔离版本。
         quarantine_version: u64,
-        /// 观察 UUID。
         observation_id: Uuid,
     },
     /// 临时读取失败，稍后重试。
     Retried,
     /// 观察冲突或不可用，留核对。
     Reconciled,
-    /// 租约或围栏失效。
     LeaseLost,
 }
 

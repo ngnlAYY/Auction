@@ -17,13 +17,9 @@ use crate::services::consignment::deposit::encoding::CommandEncoding;
 pub struct LocateRightInput {
     /// 浏览器 UUIDv4。
     pub command_id: Uuid,
-    /// 浏览器绑定。
     pub browser: BrowserBinding,
-    /// 可信客户端 IP。
     pub client_ip: IpAddr,
-    /// 游戏身份原文。
     pub game_identity: String,
-    /// 世界。
     pub world: SettlementWorld,
 }
 

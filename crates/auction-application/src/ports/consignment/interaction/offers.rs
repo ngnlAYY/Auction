@@ -15,43 +15,28 @@ use crate::ports::core::RequestHash;
 /// 读侧展示的一条砍价记录。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListingOffer {
-    /// 砍价记录 ID。
     pub offer_id: Uuid,
-    /// 挂单 ID。
     pub listing_id: Uuid,
-    /// 挂单所在世界。
     pub world_id: String,
-    /// 装备外部编号。
     pub external_equipment_id: String,
-    /// 装备名称。
     pub equipment_name: String,
     /// 挂单模式（`direct` / `consigned`）。
     pub listing_mode: ListingMode,
-    /// 挂单当前标价。
     pub listing_price: ListingPrice,
-    /// 买家账户 ID。
     pub buyer_user_id: UserId,
-    /// 买家游戏名。
     pub buyer_name: String,
-    /// 卖家账户 ID。
     pub seller_user_id: UserId,
-    /// 卖家游戏名。
     pub seller_name: String,
     /// 买家提出的议价总额。
     pub offered_price: ListingPrice,
-    /// 买家附言。
     pub note: Option<String>,
     /// 有效状态（含到期投影为 `expired`）。
     pub state: OfferState,
-    /// 卖家拒绝理由。
     pub decision_note: Option<String>,
-    /// 自动取消原因。
     pub cancel_reason: Option<OfferCancelReason>,
     /// 寄售单被同意后生成的 `Sale` 合同 ID。
     pub contract_id: Option<Uuid>,
-    /// 截止时刻。
     pub expires_at: Timestamp,
-    /// 创建时刻。
     pub created_at: Timestamp,
     /// 终结时刻（未决为 `None`）。
     pub decided_at: Option<Timestamp>,

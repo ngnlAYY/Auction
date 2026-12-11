@@ -29,7 +29,6 @@ pub struct RegisterListingInput<'a> {
     pub price: i64,
     /// 待领域校验的预期费率。
     pub expected_fee_bps: i64,
-    /// 可选挂单公开备注。
     pub note: Option<&'a str>,
     /// 单件是否允许砍价（已登录默认 true）。
     pub allow_offers: bool,
@@ -45,7 +44,6 @@ pub struct AnonymousRegisterListingInput<'a> {
     pub equipment_url: &'a str,
     /// 待领域校验的整型标价。
     pub price: i64,
-    /// 可选挂单公开备注。
     pub note: Option<&'a str>,
 }
 

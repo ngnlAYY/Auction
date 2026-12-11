@@ -42,50 +42,37 @@ pub struct OrderRecheckLease {
 /// 已起写、无 Sent 绑定的派发尝试：按原 attempt 核对所需的冻结事实。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecheckDispatchAttempt {
-    /// 尝试 ID。
     pub attempt_id: Uuid,
-    /// 轮 ID。
     pub round_id: Uuid,
-    /// 被履行的义务。
     pub obligation_id: Uuid,
-    /// 轮次号。
     pub round: u32,
     /// 派发腿持久码（`original`、`carrier`、`cash_payout`、`cash_refund`）。
     pub leg: String,
-    /// 投递。
     pub delivery_id: Uuid,
     /// 起写时的 fence。
     pub fence: u64,
-    /// 发件 Bot UID。
     pub bot_uid: String,
-    /// 世界。
     pub world: SettlementWorld,
     /// 起写时冻结的 Send 身份（收件人、主题、正文摘要、金额、装备与凭据绑定）。
     pub expectation: DeliverySendExpectation,
     /// Sent 核对基线：起写事务冻结的 `sending_at`，Sent 列表只在它之后查找。
     pub sending_at: Timestamp,
-    /// 起写时刻。
     pub started_at: Timestamp,
 }
 
 /// 已起写、无结论性证明的 Take：按原 attempt 核对所需的事实。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecheckReturnTake {
-    /// 退件接管 ID。
     pub intake_id: Uuid,
     /// 接管的首次决定 ID。
     pub decision_id: Uuid,
-    /// 退回腿。
     pub leg: ReturnLeg,
     /// 被接管的原信键 K（RTS 来信）。
     pub mail_key: OriginalMailKey,
-    /// Take 工作。
     pub work_id: Uuid,
-    /// Take 投递。
     pub delivery_id: Uuid,
     /// 原起写 attempt。
     pub attempt_id: Uuid,
-    /// 原起写 fence。
     pub fence: u64,
     /// 原 attempt 的凭据绑定。
     pub credential: DeliverySendCredentialBinding,
@@ -95,16 +82,13 @@ pub struct RecheckReturnTake {
     pub expected_digest: [u8; 32],
     /// Take 工作冻结的清单摘要。
     pub manifest_digest: [u8; 32],
-    /// 起写时刻。
     pub started_at: Timestamp,
 }
 
 /// 一次领取：订单、租约与领取时冻结的待核对项快照。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrderRecheckClaim {
-    /// 租约身份。
     pub lease: OrderRecheckLease,
-    /// 目标合同。
     pub contract_id: Uuid,
     /// 排队时的合同版本。
     pub contract_version: u64,

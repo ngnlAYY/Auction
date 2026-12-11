@@ -75,26 +75,19 @@ pub trait DispositionWorkStore: Send + Sync {
 pub struct DispositionRoundRequest {
     /// Worker 实例名。
     pub worker_id: String,
-    /// 锁后时钟。
     pub now: Timestamp,
-    /// 本次租约截止。
     pub lease_until: Timestamp,
-    /// 外部操作截止。
     pub deadline: Instant,
 }
 
 /// 单轮处置结果；只用于调度，不携带秘密。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DispositionRound {
-    /// 没有 due 工作。
     Idle,
-    /// 证明已签收并应用。
     Applied,
-    /// 留在核对态。
     Reconciled,
     /// 写前安全释放，稍后重试。
     Retried,
-    /// 领取或围栏已失效。
     LeaseLost,
 }
 

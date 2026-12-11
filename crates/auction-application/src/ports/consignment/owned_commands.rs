@@ -19,7 +19,6 @@ use crate::ports::consignment::recovery::RelistReceipt;
 /// 收件族命令入账的首次决定：成功回执或确定拒绝。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnedDepositDecision<T> {
-    /// 首次成功回执。
     Accepted(T),
     /// 首次确定拒绝，只带安全码。
     Rejected(DepositBusinessRejection),
@@ -30,23 +29,16 @@ pub enum OwnedDepositDecision<T> {
 pub enum OwnedCommandV2 {
     /// 买家购买；拒绝沿用购买自身的拒绝闭集。
     Purchase(PurchaseOutcome),
-    /// 卖家重列。
     Relist(OwnedDepositDecision<RelistReceipt>),
     /// 卖家 v2 撤回。
     Withdraw(OwnedDepositDecision<WithdrawDepositReceipt>),
-    /// 卖家签发寄件预约。
     IssueReservation(OwnedDepositDecision<ReservationReceipt>),
     /// 卖家编辑挂单备注或允许砍价开关。
     UpdateDetails(Result<UpdateListingDetailsReceipt, ListingBusinessRejection>),
-    /// 挂单留言。
     CreateComment(CreateCommentOutcome),
-    /// 发起砍价。
     CreateOffer(OfferDecisionOutcome<CreateOfferReceipt>),
-    /// 买家撤回砍价。
     WithdrawOffer(OfferDecisionOutcome<OfferTransitionReceipt>),
-    /// 卖家拒绝砍价。
     RejectOffer(OfferDecisionOutcome<OfferTransitionReceipt>),
-    /// 卖家同意砍价。
     AcceptOffer(OfferDecisionOutcome<AcceptOfferReceipt>),
 }
 

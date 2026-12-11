@@ -22,7 +22,6 @@ pub struct RecheckOrderInput {
     pub admin_actor: String,
     /// Admin 会话 UUIDv4。
     pub command_id: CommandId,
-    /// 目标合同。
     pub contract_id: Uuid,
     /// 已提交合同版本。
     pub expected_version: u64,
@@ -36,13 +35,10 @@ pub struct ResolveOrderInput {
     pub admin_actor: String,
     /// Admin 会话 UUIDv4。
     pub command_id: CommandId,
-    /// 目标合同。
     pub contract_id: Uuid,
     /// 已提交合同版本。
     pub expected_version: u64,
-    /// 处置动作。
     pub action: OrderResolveAction,
-    /// 证据 UUID。
     pub evidence_id: Uuid,
     /// 仅审计关联。
     pub request_id: Option<String>,

@@ -37,7 +37,6 @@ auction_domain::closed_enum! {
         AttributesInvalid => "attributes_invalid",
         /// 收件目标在新赛季开始前拒收装备。
         SeasonIntakeClosed => "season_intake_closed",
-        /// 装备不可交易。
         TradeableRequired => "tradeable_required",
     }
 }

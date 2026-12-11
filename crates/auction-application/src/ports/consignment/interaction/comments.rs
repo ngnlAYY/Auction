@@ -22,11 +22,9 @@ auction_domain::closed_enum! {
 /// 发送挂单留言的操作者身份：已认证站内玩家或未登录访客。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommentActor {
-    /// 已认证的站内用户。
     Authenticated(UserId),
     /// 未登录访客（称呼可选，留空由展示层渲染为匿名访客）。
     Anonymous {
-        /// 访客选填称呼。
         guest_name: Option<CommentGuestName>,
     },
 }
@@ -34,9 +32,7 @@ pub enum CommentActor {
 /// 一条已提交的挂单留言。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListingComment {
-    /// 留言 ID。
     pub comment_id: Uuid,
-    /// 所属挂单 ID。
     pub listing_id: Uuid,
     /// 所属问答线程 ID（登录买家线程等于其 `buyer_user_id`，未登录访客线程等于首条提问 `comment_id`）。
     pub thread_id: Uuid,
@@ -54,9 +50,7 @@ pub struct ListingComment {
     pub author_verified: bool,
     /// 发布者在线程内的角色。
     pub author_role: CommentAuthorRole,
-    /// 安全留言正文。
     pub body: String,
-    /// 写入时刻。
     pub created_at: Timestamp,
 }
 
@@ -67,15 +61,12 @@ pub struct CreateCommentCommand {
     pub command_id: CommandId,
     /// canonical SHA-256 摘要。
     pub request_hash: RequestHash,
-    /// 挂单 ID。
     pub listing_id: Uuid,
     /// 发送者身份（已认证账号或匿名访客）。
     pub actor: CommentActor,
     /// 卖家回复时必须指定目标问答线程；已登录买家可传本人用户 ID 或省略；未登录访客必须为 `None`。
     pub target_thread_id: Option<Uuid>,
-    /// 安全留言正文。
     pub body: CommentBody,
-    /// 请求追踪号。
     pub request_id: Option<String>,
 }
 
@@ -116,19 +107,13 @@ impl CreateCommentRejection {
 /// 创建留言成功回执。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreateCommentReceipt {
-    /// 原始命令 ID。
     pub command_id: CommandId,
-    /// 挂单 ID。
     pub listing_id: Uuid,
-    /// 留言 ID。
     pub comment_id: Uuid,
-    /// 归属问答线程 ID。
     pub thread_id: Uuid,
     /// 归属买家线程的账户 ID；访客线程为 `None`。
     pub buyer_user_id: Option<UserId>,
-    /// 发布者角色。
     pub author_role: CommentAuthorRole,
-    /// 创建时刻。
     pub created_at: Timestamp,
 }
 
@@ -137,7 +122,6 @@ pub struct CreateCommentReceipt {
 pub enum CreateCommentOutcome {
     /// 新建成功或同命令重放。
     Accepted(CreateCommentReceipt),
-    /// 确定业务拒绝。
     Rejected(CreateCommentRejection),
 }
 

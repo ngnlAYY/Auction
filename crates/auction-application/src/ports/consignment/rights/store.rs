@@ -29,7 +29,6 @@ pub enum RightsStoreError {
     /// 虚拟、错误、过期、已消费或失败用尽；各原因同形。
     #[error("挑战无效")]
     ChallengeInvalid,
-    /// 会话或权利已过期。
     #[error("权利已过期")]
     RightExpired,
     /// 动作不在服务端核准的范围。
@@ -127,13 +126,9 @@ impl GameIdentity {
 pub struct LocateRightCommand {
     /// 浏览器 UUIDv4。
     pub command_id: CommandId,
-    /// 浏览器绑定。
     pub browser: BrowserBinding,
-    /// 可信客户端 IP。
     pub client_ip: IpAddr,
-    /// 游戏身份。
     pub game_identity: GameIdentity,
-    /// 世界。
     pub world: SettlementWorld,
     /// 规范摘要，绑定浏览器与全部输入。
     pub request_hash: RequestHash,
@@ -144,13 +139,9 @@ pub struct LocateRightCommand {
 pub struct ChallengeRightCommand {
     /// 浏览器 UUIDv4。
     pub command_id: CommandId,
-    /// 浏览器绑定。
     pub browser: BrowserBinding,
-    /// 可信客户端 IP。
     pub client_ip: IpAddr,
-    /// 定位符摘要。
     pub locator_digest: LocatorDigest,
-    /// 规范摘要。
     pub request_hash: RequestHash,
 }
 
@@ -176,9 +167,7 @@ auction_domain::redacted_debug!(ChallengeRightCommand |v| {
 pub struct VerifyRightCommand {
     /// 浏览器 UUIDv4。
     pub command_id: CommandId,
-    /// 浏览器绑定。
     pub browser: BrowserBinding,
-    /// 挑战 UUID。
     pub challenge_id: Uuid,
     /// 挑战码；`Debug` 打码。
     pub code: ChallengeCode,
@@ -195,13 +184,10 @@ pub struct ClaimRightCommand {
     pub command_id: CommandId,
     /// 会话对应的权利；摘要绑定它，不绑定会话令牌。
     pub right_id: Uuid,
-    /// 会话令牌摘要。
     pub session: SessionDigest,
-    /// 浏览器绑定。
     pub browser: BrowserBinding,
     /// 已读到的权利版本。
     pub expected_version: u64,
-    /// 请求动作。
     pub action: RightAction,
     /// 规范摘要，绑定 `right_id`、版本与动作，不含会话令牌。
     pub request_hash: RequestHash,
@@ -212,20 +198,17 @@ pub struct ClaimRightCommand {
 pub struct ChallengeIssued {
     /// 挑战 UUID（虚拟目标也有，形状相同）。
     pub challenge_id: Uuid,
-    /// 截止。
     pub expires_at: Timestamp,
 }
 
 /// 核验成功：新授予的会话。令牌只给 cookie，`Debug` 打码。
 #[derive(Debug, Clone)]
 pub struct RightVerified {
-    /// 权利 UUID。
     pub right_id: Uuid,
     /// 权利版本。
     pub right_version: u64,
     /// 会话截止（原截止，轮换不延寿）。
     pub expires_at: Timestamp,
-    /// 会话令牌。
     pub session_token: RightSessionToken,
 }
 
@@ -233,11 +216,8 @@ auction_domain::closed_enum! {
     /// 续办处置。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum ClaimDisposition {
-        /// 本命令受理。
         ClaimAccepted => "claim_accepted",
-        /// 另一命令已在履约。
         AlreadyFulfilling => "already_fulfilling",
-        /// 已完成。
         AlreadyCompleted => "already_completed",
     }
 }
@@ -255,9 +235,7 @@ impl ClaimDisposition {
 /// 续办结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClaimOutcome {
-    /// 处置。
     pub disposition: ClaimDisposition,
-    /// 权利 UUID。
     pub right_id: Uuid,
     /// 权利版本。
     pub right_version: u64,
@@ -266,11 +244,8 @@ pub struct ClaimOutcome {
 /// 续办命令回执；原受益人重新验权后可查旧回执。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RightReceipt {
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 权利 UUID。
     pub right_id: Uuid,
-    /// 处置。
     pub disposition: ClaimDisposition,
 }
 

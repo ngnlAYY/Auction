@@ -45,13 +45,10 @@ pub struct RecordLossProofCommand {
     /// Admin 会话 UUIDv4。
     pub command_id: CommandId,
     pub position_id: Uuid,
-    /// 独立证据来源。
     pub source_kind: String,
-    /// 来源侧的观察身份。
     pub observation_ref: String,
     pub last_known_ref: LossLastKnownRef,
     pub private_note: ListingDelistReason,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     /// 仅审计关联。
     pub request_id: Option<String>,
@@ -79,11 +76,8 @@ pub struct ConfirmPositionLossCommand {
     pub position_id: Uuid,
     /// 已提交 position 版本。
     pub expected_version: u64,
-    /// 独立证据 UUID。
     pub proof_id: Uuid,
-    /// 规范私有说明。
     pub reason: ListingDelistReason,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     /// 仅审计关联。
     pub request_id: Option<String>,
@@ -93,9 +87,7 @@ auction_domain::closed_enum! {
     /// 损失案件的人工结果种类；只读状态，无付款能力。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum LossCaseOutcome {
-        /// 复核中。
         Reviewing => "reviewing",
-        /// 已办结。
         Closed => "closed",
     }
 }
@@ -113,9 +105,7 @@ pub struct RecordLossCaseOutcomeCommand {
     pub expected_case_version: u64,
     pub outcome: LossCaseOutcome,
     pub basis_id: Uuid,
-    /// 规范私有说明。
     pub private_note: ListingDelistReason,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     /// 仅审计关联。
     pub request_id: Option<String>,

@@ -113,7 +113,6 @@ pub struct WorkerDeliveryHotConfig {
     pub jitter_seconds: u64,
     /// 单次完整投递请求的总超时。
     pub request_timeout_seconds: u64,
-    /// 结果写回的超时。
     pub finalize_timeout_seconds: u64,
 }
 

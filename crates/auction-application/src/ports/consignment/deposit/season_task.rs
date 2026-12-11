@@ -33,18 +33,15 @@ pub const CONSIGNMENT_SEASON_NOTICE_RESULT_CODE: &str = "season_preclose";
 pub struct SeasonNoticeTarget {
     /// 代管 position。
     pub position_id: Uuid,
-    /// 卖家。
     pub seller_user_id: UserId,
 }
 
 /// 已有季前通知但尚未建立 Send 投递的卖家。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeasonNoticeDelivery {
-    /// 通知 UUID。
     pub notice_id: Uuid,
     /// 代管 position。
     pub position_id: Uuid,
-    /// 卖家。
     pub seller_user_id: UserId,
     /// isekai 角色名，作为收件人。
     pub seller_name: String,
@@ -55,7 +52,6 @@ pub struct SeasonNoticeDelivery {
 pub struct SeasonNoticeDeliveryCommand {
     /// 通用投递命令；投递 ID 由 [`season_notice_delivery_id`] 显式给出。
     pub delivery: MailDeliveryCommand,
-    /// 通知 UUID。
     pub notice_id: Uuid,
     /// `mail_disposition_work.id`。
     pub work_id: Uuid,

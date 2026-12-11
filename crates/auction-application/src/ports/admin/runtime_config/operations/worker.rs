@@ -18,11 +18,8 @@ pub struct AdminRuntimeWorkerConfig {
     pub jitter_seconds: u64,
     pub item_timeout_seconds: u64,
     pub recovery_retry_delay_seconds: u64,
-    /// 投递循环候选。
     pub delivery: AdminRuntimeDeliveryConfig,
-    /// 履约循环候选。
     pub fulfillment: AdminRuntimeFulfillmentConfig,
-    /// 恢复循环候选。
     pub recovery: AdminRuntimeRecoveryConfig,
 }
 

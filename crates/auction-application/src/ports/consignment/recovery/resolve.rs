@@ -62,7 +62,6 @@ pub struct AutoRelistSetting {
 pub struct ResolveReturn {
     /// 系统命令 UUIDv5。
     pub command_id: CommandId,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     /// 被处置的精确 Take 消费。
     pub consumption_id: Uuid,
@@ -75,26 +74,18 @@ pub struct ResolveReturn {
 /// 退回处置回执：`disposition_recorded`。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolveReceipt {
-    /// 命令 ID。
     pub command_id: CommandId,
-    /// 合同。
     pub contract_id: Uuid,
-    /// 被处置的消费。
     pub consumption_id: Uuid,
-    /// 处置 ID。
     pub disposition_id: Uuid,
-    /// 矩阵的决定。
     pub decision: ReturnDispositionDecision,
-    /// 是否重放。
     pub replayed: bool,
 }
 
 /// 尚无处置的消费。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PendingResolution {
-    /// 消费 ID。
     pub consumption_id: Uuid,
-    /// 接管 ID。
     pub intake_id: Uuid,
 }
 

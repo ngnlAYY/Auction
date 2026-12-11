@@ -22,38 +22,26 @@ pub(crate) fn disposition_retry_at(now: Timestamp, attempt_count: u32) -> Timest
 /// 冻结清单中的一件附件；不含正文或装备 key。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DispositionManifestAttachment {
-    /// 原序号。
     pub ordinal: u32,
     /// 页面显示名；用于逐项配对系统 marker。
     pub name: String,
-    /// 规范 EID。
     pub canonical_eid: Option<String>,
 }
 
 /// 冻结清单的应用层副本；由隔离写端持久化、处置适配器转换成其严格请求。
 #[derive(Clone, PartialEq, Eq)]
 pub struct DispositionManifest {
-    /// 世界。
     pub world: SettlementWorld,
-    /// 远端 MID。
     pub external_mail_id: String,
-    /// 完整发件人。
     pub sender: String,
-    /// 完整收件人。
     pub recipient: String,
-    /// 主题。
     pub subject: String,
-    /// 正文摘要。
     pub body_digest: [u8; 32],
-    /// Credits。
     pub credits: u64,
-    /// COD。
     pub cod: u64,
     /// 原始收件分钟文本。
     pub received_minute_raw: String,
-    /// 原始收件时刻。
     pub received_at: Timestamp,
-    /// 原序附件。
     pub attachments: Vec<DispositionManifestAttachment>,
     /// 清单摘要；写前逐项比较与领域证明共用。
     pub manifest_digest: [u8; 32],
@@ -88,25 +76,18 @@ auction_domain::redacted_debug!(DispositionManifest |v| {
 /// 已领取的 Take / Return 持久工作及其 fence。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DispositionWorkClaim {
-    /// 原工作 UUID。
     pub work_id: Uuid,
-    /// 最终决定 UUID。
     pub final_decision_id: Uuid,
-    /// 投递 UUID。
     pub delivery_id: Uuid,
-    /// 资产动作。
     pub action: DispositionAction,
     /// 本次 attempt UUID。
     pub attempt_id: Uuid,
-    /// 起写 fence。
     pub fence: u64,
     /// 当前 claim token。
     pub claim_token: Uuid,
     /// 该工作第几次被领取；用于计算重试到期时间。
     pub attempt_count: u32,
-    /// 持久租约截止。
     pub lease_until: Timestamp,
-    /// 写前冻结清单。
     pub manifest: DispositionManifest,
     /// 创建处置工作时锁定的预期观察 ID（真实写入 `mail_envelope_observations` 的记录）。
     pub expected_observation_id: Uuid,
@@ -133,9 +114,7 @@ impl DispositionWorkClaim {
 pub struct DispositionObservationEvidence {
     /// 观察身份；证明路径用 适配器的真实观察 ID，失败路径用由工作与清单派生的本地证据 ID。
     pub observation_id: Uuid,
-    /// 观察到的清单摘要。
     pub manifest_digest: [u8; 32],
-    /// 认证会话绑定摘要。
     pub session_binding_digest: [u8; 32],
 }
 
@@ -149,9 +128,7 @@ auction_domain::closed_enum! {
         IdentityChanged => "identity_changed",
         /// 远端不再允许该动作。
         ActionUnavailable => "action_unavailable",
-        /// 准备的截止已过。
         DeadlineExpired => "deadline_expired",
-        /// 请求形状无效。
         RequestInvalid => "request_invalid",
         /// 该工作已有成功起写；本次不得再 POST。
         AlreadyCommitted => "already_committed",
@@ -165,7 +142,6 @@ auction_domain::closed_enum! {
         ProofUnsigned => "proof_unsigned",
         /// 起写提交结果未知；只能查账本或核对。
         StartOutcomeUnknown => "start_outcome_unknown",
-        /// 起写被确定拒绝。
         StartRejected => "start_rejected",
         /// 证明应用结果不足或冲突。
         EvidenceConflict => "evidence_conflict",
@@ -188,21 +164,13 @@ auction_domain::closed_enum! {
 /// 写前失败原因的稳定闭集。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConsignmentNotSentReason {
-    /// 清单变化。
     ManifestChanged,
-    /// 身份变化。
     IdentityChanged,
-    /// 动作不可用。
     ActionUnavailable,
-    /// 截止已过。
     DeadlineExpired,
-    /// 许可与目标不匹配。
     PermitMismatch,
-    /// POST 尚未开始。
     WriteNotStarted,
-    /// 请求形状无效。
     RequestInvalid,
-    /// 临时不可用。
     TemporaryUnavailable,
 }
 
@@ -249,7 +217,6 @@ impl ConsignmentSentUnprovenReason {
 /// 写前失败；观察摘要只在确实重读过页面时提供。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConsignmentNotSent {
-    /// 安全原因。
     pub reason: ConsignmentNotSentReason,
     /// 本次重读的清单摘要。
     pub observed_manifest_digest: Option<[u8; 32]>,
@@ -258,19 +225,12 @@ pub struct ConsignmentNotSent {
 /// 处置请求；适配器负责转换到 适配器的严格 `DispositionRequest`。
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConsignmentDispositionRequest {
-    /// 动作。
     pub action: DispositionAction,
-    /// 最终决定。
     pub final_decision_id: Uuid,
-    /// 工作。
     pub work_id: Uuid,
-    /// 投递。
     pub delivery_id: Uuid,
-    /// attempt。
     pub attempt_id: Uuid,
-    /// fence。
     pub fence: u64,
-    /// 冻结清单。
     pub manifest: DispositionManifest,
     /// 处置工作关联的预期观察 ID。
     pub expected_observation_id: Uuid,

@@ -49,16 +49,12 @@ pub trait ConsignmentDispositionTransport: Send + Sync {
 /// 写后结果闭集。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConsignmentDispositionExecution {
-    /// 确定未发出。
     NotSent {
-        /// 原因。
         reason: ConsignmentNotSentReason,
-        /// 本次重读摘要。
         observed_manifest_digest: Option<[u8; 32]>,
     },
     /// 已发出但结果待证；不得自动重发。
     SentUnproven {
-        /// 原因。
         reason: ConsignmentSentUnprovenReason,
     },
     /// 已证明；只有 `into_signed()` 返回 `Some` 才可授权。

@@ -42,7 +42,6 @@ pub struct MailTemplateEvent {
     pub body: Option<String>,
     /// 操作者，Admin 使用会话身份。
     pub actor_id: String,
-    /// 数据库接收时间。
     pub recorded_at: Timestamp,
 }
 

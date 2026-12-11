@@ -13,7 +13,6 @@ use crate::ports::consignment::scan::{ScanCursor, ScanPage};
 pub struct SanctionWorkRef {
     /// 待执行账号工作 ID。
     pub work_id: Uuid,
-    /// 所属处罚。
     pub sanction_id: Uuid,
     /// 被处罚买家；执行时与工作行核对，不符失败关闭。
     pub buyer_user_id: Uuid,

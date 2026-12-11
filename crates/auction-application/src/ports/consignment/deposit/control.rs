@@ -17,13 +17,10 @@ use crate::ports::core::RequestHash;
 pub struct WithdrawDepositCommand {
     /// 玩家 UUIDv4。
     pub command_id: CommandId,
-    /// 已认证卖家。
     pub seller_user_id: UserId,
-    /// 目标挂单。
     pub listing_id: Uuid,
     /// 已提交挂单版本。
     pub expected_version: ListingVersion,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     /// 仅审计关联。
     pub request_id: Option<String>,
@@ -33,9 +30,7 @@ auction_domain::closed_enum! {
     /// 撤回操作的两种处置；wire 码统一由 [`ReceiptDisposition`] 表达。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum WithdrawDisposition {
-        /// 代管件登记意愿。
         WithdrawalRequested => "withdrawal_requested",
-        /// 未代管件关闭。
         Closed => "closed",
     }
 }
@@ -45,17 +40,12 @@ auction_domain::closed_enum! {
 pub struct WithdrawDepositReceipt {
     /// 固定 v2。
     pub schema_version: u16,
-    /// 操作。
     pub operation: DepositOperation,
-    /// 处置。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 挂单 UUID。
     pub listing_id: Uuid,
     /// 提交后版本。
     pub listing_version: ListingVersion,
-    /// 提交后状态。
     pub state: ListingState,
     /// 意愿 UUID；仅 `withdrawal_requested` 必有。
     pub intent_id: Option<Uuid>,
@@ -167,11 +157,9 @@ pub struct SetOperationsHoldCommand {
     pub admin_actor: String,
     /// 玩家 Admin 会话 UUIDv4。
     pub command_id: CommandId,
-    /// 目标挂单。
     pub listing_id: Uuid,
     /// 已提交挂单版本。
     pub expected_version: ListingVersion,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     /// 仅审计关联。
     pub request_id: Option<String>,
@@ -186,13 +174,10 @@ pub struct ReleaseOperationsHoldCommand {
     pub admin_actor: String,
     /// 玩家 Admin 会话 UUIDv4。
     pub command_id: CommandId,
-    /// 目标挂单。
     pub listing_id: Uuid,
     /// 已提交挂单版本。
     pub expected_version: ListingVersion,
-    /// 原止售 UUID。
     pub hold_id: Uuid,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     /// 仅审计关联。
     pub request_id: Option<String>,
@@ -204,9 +189,7 @@ auction_domain::closed_enum! {
     pub enum OperationsHoldDisposition {
         /// 未代管件按原有规则关闭。
         Closed => "closed",
-        /// 设置止售。
         HoldSet => "hold_set",
-        /// 解除指定止售。
         HoldReleased => "hold_released",
     }
 }
@@ -216,17 +199,12 @@ auction_domain::closed_enum! {
 pub struct OperationsHoldReceipt {
     /// 固定 v2。
     pub schema_version: u16,
-    /// 操作。
     pub operation: DepositOperation,
-    /// 处置。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 挂单 UUID。
     pub listing_id: Uuid,
     /// 提交后版本。
     pub listing_version: ListingVersion,
-    /// 提交后状态。
     pub state: ListingState,
     /// 止售 UUID；`closed` 必无，`hold_set` / `hold_released` 必有。
     pub hold_id: Option<Uuid>,

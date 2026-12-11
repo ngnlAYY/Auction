@@ -57,7 +57,6 @@ pub struct ConsignmentMailInput<'a> {
     pub mail_key: Option<OriginalMailKey>,
     /// 适配器绑定的原始观察，`observation_id` 必须是本次真实观察身份。
     pub observation: EnvelopeObservation,
-    /// 锁内预约快照。
     pub reservations: Vec<ReservationBinding>,
     /// 发件人对应的唯一卖家。
     pub envelope_seller_user_id: Option<UserId>,

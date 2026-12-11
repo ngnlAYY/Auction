@@ -16,9 +16,7 @@ auction_domain::closed_enum! {
         LocatorGuidance => "locator_guide",
         /// 挑战码（`challenge`）：专用密文，传输边界解封。
         Challenge => "challenge",
-        /// 损失回执。
         LossReceipt => "loss_receipt",
-        /// 原权利通知。
         RightNotice => "right_notice",
     }
 }
@@ -33,7 +31,6 @@ auction_domain::closed_enum! {
     /// `deliver_right_notice` 的处置闭集。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum RightNoticeDisposition {
-        /// 已发送。
         Sent => "notice_sent",
         /// 发送结果未知；绝不自动重发，转人工对账。
         Unknown => "notice_unknown",
@@ -45,15 +42,11 @@ auction_domain::closed_enum! {
 /// 写入专用 outbox 的通知请求；只向冻结身份派发。
 #[derive(Clone, PartialEq, Eq)]
 pub struct RightNoticeRequest {
-    /// 唯一工作 ID。
     pub work_id: Uuid,
-    /// 种类。
     pub kind: RightNoticeKind,
     /// 冻结身份摘要；传输边界据此取回原冻结身份，改名后不发给新名字。
     pub identity_digest: [u8; 32],
-    /// 关联挑战。
     pub challenge_id: Option<Uuid>,
-    /// 关联权利。
     pub right_id: Option<Uuid>,
     /// 损失案件；`loss_receipt` 的目标列（outbox 要求三目标列至少一个非空）。
     pub loss_case_id: Option<Uuid>,

@@ -12,13 +12,11 @@ use crate::ports::consignment::work::MAX_LISTING_LOOKUP_ATTEMPTS;
 /// 本人/Admin 共用的安全工作进度。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListingLookupProgress {
-    /// 已提交的领取次数。
     attempts: u8,
     /// 排队时的下次可执行时刻。
     pub next_attempt_at: Option<Timestamp>,
     /// 最近一次暂时失败的安全分类。
     pub last_reason: Option<LookupTransientReason>,
-    /// 当前外部访问暂停。
     pub paused: bool,
     /// 登记时冻结的解析总截止。
     pub deadline_at: Timestamp,
@@ -52,7 +50,6 @@ pub enum PrivateListingViewKind {
     Resolving(ListingLookupProgress),
     /// 解析失败，无可信完整快照。
     LookupFailed {
-        /// 挂单主拒绝原因。
         reason: ListingReason,
         /// 耗尽时保留的最后暂时分类。
         last_lookup_reason: Option<LookupTransientReason>,
@@ -61,23 +58,18 @@ pub enum PrivateListingViewKind {
     Ineligible {
         /// 可私有展示的安全装备信息。
         equipment: ListingEquipmentDetails,
-        /// 私有拒绝原因。
         reason: ListingReason,
     },
-    /// 非寄售公开展示。
     Displayed(ListingEquipmentDetails),
-    /// 等待寄送装备。
     AwaitingDeposit(ListingEquipmentDetails),
     /// 有效关闭，保留已取得的安全快照。
     Closed {
-        /// 有效关闭原因。
         reason: ListingReason,
         /// 关闭前已取得的快照，可能没有。
         equipment: Option<ListingEquipmentDetails>,
     },
     /// 有效到期，保留已取得的安全快照。
     Expired {
-        /// 有效到期原因。
         reason: ListingReason,
         /// 到期前已取得的快照，可能没有。
         equipment: Option<ListingEquipmentDetails>,

@@ -16,13 +16,11 @@ use crate::services::consignment::deposit::encoding::{CommandEncoding, CommandTa
 pub struct ClaimRightInput {
     /// 受限人 UUIDv4。
     pub command_id: Uuid,
-    /// 浏览器绑定。
     pub browser: BrowserBinding,
     /// `hv_right` cookie 文本；`Debug` 打码。
     pub session_token: String,
     /// 已读到的权利版本。
     pub expected_version: u64,
-    /// 动作 wire 码。
     pub action: String,
 }
 

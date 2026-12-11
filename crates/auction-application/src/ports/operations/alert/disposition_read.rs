@@ -1,15 +1,11 @@
 //! 处置读侧的运行时口径与影子比对。
 //!
-//! 读侧只有两种事实来源：迁移前的专用排除谓词（`legacy`）与统一处置事实
-//! `delivery_dispositions.resolves_alert`（`classified`）。本模块只做纯选择与逐项比较，
-//! 不含 SQL、不读取配置，也不改变任何告警阈值、投递、资金或履约结果。
+//! 纯选择与逐项比较，不含 SQL、不读配置，不改变告警阈值、投递、资金或履约结果。
 //!
-//! 三种模式的含义固定为（切换顺序与审批见 `ops/README.md` 的“运行时开关”一节）：
-//! - `legacy`：只用迁移前按来源拼接的排除谓词，等价于迁移前的读侧；
-//! - `shadow`：**可见值仍是旧口径**（`legacy` 权威），另外逐项比对分类口径，差异只进
-//!   结构化日志与影子指标，绝不改变告警可见值；这是本版缺省模式；
-//! - `classified`：直接用统一处置事实的 `resolves_alert` 过滤“未处置”，只有在影子期
-//!   差异经过观察与批准后由操作者显式切换。
+//! 模式（切换顺序见 `ops/README.md` 的“运行时开关”）：
+//! - `legacy`：只用迁移前的排除谓词；
+//! - `shadow`：**可见值仍是旧口径**，差异只进结构化日志与影子指标；本版缺省；
+//! - `classified`：用 `delivery_dispositions.resolves_alert` 过滤，影子期批准后由操作者显式切换。
 //!
 //! 影子样本的分支标签就是 [`DispositionReadField`] 的闭集标签，因此每个被比较的字段
 //! 都必须在 [`crate::ports::observability::shadow_run::ShadowOwner::DispositionReads`] 登记；未登记的分支

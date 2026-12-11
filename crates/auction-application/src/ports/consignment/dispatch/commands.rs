@@ -22,7 +22,6 @@ auction_domain::closed_enum! {
         StartAttempt => "start_attempt",
         /// 提交 `write_started`。
         MarkWriteStarted => "mark_write_started",
-        /// 追加证据。
         RecordEvidence => "record_evidence",
         /// 证明买家已确领原件（原件腿），同事务放行卖款。
         ProveHandoff => "prove_handoff",
@@ -32,71 +31,50 @@ auction_domain::closed_enum! {
 /// 建首轮或合法新轮。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthorizeDispatch {
-    /// 命令 ID。
     pub command_id: CommandId,
-    /// 规范摘要。
     pub request_hash: RequestHash,
-    /// 轮业务键。
     pub key: DispatchRoundKey,
     /// 来源；新轮必须引用已封闭上一轮的接管。
     pub origin: RoundOrigin,
-    /// 本轮的投递。
     pub delivery_id: Uuid,
-    /// 冻结身份。
     pub frozen: FrozenDispatchIdentity,
 }
 
 /// 授权回执。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RoundReceipt {
-    /// 命令 ID。
     pub command_id: CommandId,
-    /// 轮 ID。
     pub round_id: Uuid,
-    /// 轮次号。
     pub round: u32,
-    /// 投递。
     pub delivery_id: Uuid,
-    /// 是否重放。
     pub replayed: bool,
 }
 
 /// 登记一次尝试；冻结身份必须与轮一致。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartAttempt {
-    /// 命令 ID。
     pub command_id: CommandId,
-    /// 规范摘要。
     pub request_hash: RequestHash,
-    /// 轮 ID。
     pub round_id: Uuid,
-    /// 尝试键。
     pub attempt: AttemptKey,
     /// 当前 claim token。
     pub claim_token: Uuid,
-    /// 冻结身份。
     pub frozen: FrozenDispatchIdentity,
 }
 
 /// 尝试回执。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AttemptReceipt {
-    /// 命令 ID。
     pub command_id: CommandId,
-    /// 尝试 ID。
     pub attempt_id: Uuid,
-    /// 是否重放。
     pub replayed: bool,
 }
 
 /// 提交起写；只有首次提交的执行者可 POST。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarkWriteStarted {
-    /// 命令 ID。
     pub command_id: CommandId,
-    /// 规范摘要。
     pub request_hash: RequestHash,
-    /// 尝试键。
     pub attempt: AttemptKey,
     /// 当前 claim token。
     pub claim_token: Uuid,
@@ -107,28 +85,20 @@ pub struct MarkWriteStarted {
 /// 追加一条证据。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordEvidence {
-    /// 命令 ID。
     pub command_id: CommandId,
-    /// 规范摘要。
     pub request_hash: RequestHash,
-    /// 尝试键。
     pub attempt: AttemptKey,
-    /// 证据类别。
     pub category: EvidenceCategory,
-    /// 远端观察 ID。
     pub remote_observation_id: String,
-    /// 观察时刻。
     pub observed_at: Timestamp,
     /// 产出该证据的验证器版本；持久列 `validator_version` 非空，不由存储端臆造。
     pub validator_version: String,
-    /// 证据摘要。
     pub evidence_digest: [u8; 32],
 }
 
 /// 证据回执。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EvidenceReceipt {
-    /// 命令 ID。
     pub command_id: CommandId,
     /// 是否重放（同键证据已存在）。
     pub replayed: bool,
@@ -140,11 +110,8 @@ pub struct EvidenceReceipt {
 pub struct ProveHandoff {
     /// 命令 ID（应用层按原物义务加原轮派生的 UUIDv5）。
     pub command_id: CommandId,
-    /// 规范摘要。
     pub request_hash: RequestHash,
-    /// 原件腿的轮业务键。
     pub key: DispatchRoundKey,
-    /// 该轮已起写的尝试。
     pub attempt: AttemptKey,
     /// 确领证据（`original_claim` 类）的远端观察 ID。
     pub remote_observation_id: String,
@@ -155,14 +122,10 @@ pub struct ProveHandoff {
 /// 确领回执：确领证明与成交关闭后的挂单版本。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HandoffReceipt {
-    /// 命令 ID。
     pub command_id: CommandId,
-    /// 确领证明 ID。
     pub proof_id: Uuid,
-    /// 挂单。
     pub listing_id: Uuid,
     /// 成交关闭后的挂单版本。
     pub listing_version: u64,
-    /// 是否重放。
     pub replayed: bool,
 }

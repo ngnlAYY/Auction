@@ -13,31 +13,20 @@ auction_domain::closed_enum! {
     /// 全部操作；wire 与持久账本闭集必须逐项对应。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum DepositOperation {
-        /// 签发或换发预约。
         IssueReservation => "issue_reservation",
-        /// 退休预约。
         ExpireReservation => "expire_reservation",
-        /// 首次整封决定。
         DecideEnvelope => "decide_envelope",
-        /// 追加隔离观察。
         AppendQuarantineObservation => "append_quarantine_observation",
-        /// 排队隔离重检。
         RecheckQuarantine => "recheck_quarantine",
-        /// 解除隔离。
         ReleaseQuarantine => "release_quarantine",
         /// 提交一次资产外写起写。
         StartDispositionWrite => "start_disposition_write",
-        /// 应用邮件证明。
         ApplyMailProof => "apply_mail_proof",
-        /// 卖家登记撤回意愿。
         Withdraw => "withdraw",
         /// Admin 下架代管件或未代管件。
         AdminDelist => "admin_delist",
-        /// 解除指定运营止售。
         ReleaseOperationsHold => "release_hold",
-        /// 季前撤回通知。
         SeasonNotice => "season_notice",
-        /// 关闭旧季。
         SeasonClose => "season_close",
         /// 卖家重列：把已止售的原件重新上架，新增 g+1 处分代。
         Relist => "relist",
@@ -45,7 +34,6 @@ auction_domain::closed_enum! {
         ConfirmPositionLoss => "confirm_position_loss",
         /// Admin 追加损失案件的人工结果。
         RecordLossCaseOutcome => "record_loss_case_outcome",
-        /// 系统追加灭失证据。
         RecordPositionLossProof => "record_position_loss_proof",
         /// 系统履行取得之前登记的撤回意愿。
         FulfillWithdrawIntent => "fulfill_withdraw_intent",
@@ -64,43 +52,27 @@ auction_domain::closed_enum! {
     /// CASE 分支逐字一致。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ReceiptDisposition {
-        /// 预约已签发。
         ReservationIssued => "reservation_issued",
-        /// 已登记撤回意愿。
         WithdrawalRequested => "withdrawal_requested",
-        /// 未代管件已关闭。
         Closed => "closed",
-        /// 运营止售已设置。
         HoldSet => "hold_set",
-        /// 运营止售已解除。
         HoldReleased => "hold_released",
         /// 隔离重查工作已排入。
         RecheckQueued => "recheck_queued",
         /// 隔离已解除并交给唯一 owner。
         QuarantineReleased => "quarantine_released",
-        /// 隔离观察已追加。
         ObservationAppended => "observation_appended",
-        /// 预约已退休。
         ReservationRetired => "reservation_retired",
-        /// 整封接受。
         Accepted => "accepted",
-        /// 整封退回。
         ReturnDecided => "return_decided",
-        /// 空信归档。
         ArchivedEmpty => "archived_empty",
-        /// 持久隔离。
         Quarantined => "quarantined",
-        /// 资产起写已提交。
         WriteStarted => "write_started",
-        /// 取得已证明。
         TakeProven => "take_proven",
-        /// 退回已证明。
         ReturnProven => "return_proven",
         /// 证据不足或冲突，转隔离或核对。
         EvidenceQuarantined => "evidence_quarantined",
-        /// 季前通知已排队。
         NoticeQueued => "notice_queued",
-        /// 旧季已关闭。
         SeasonClosed => "season_closed",
         /// 直接撤回已被接受，合同与装备已绑定。
         WithdrawalAccepted => "withdrawal_accepted",
@@ -110,7 +82,6 @@ auction_domain::closed_enum! {
         PositionLossRecorded => "position_loss_recorded",
         /// 损失案件的人工结果已追加。
         CaseOutcomeRecorded => "case_outcome_recorded",
-        /// 灭失证据已追加。
         LossProofRecorded => "loss_proof_recorded",
         /// 可信寄售 RTS 已被接管：intake、唯一 Take 工作与终局同提交（整封首次决定的接管分支）。
         ReturnAcquired => "return_acquired",
@@ -134,10 +105,7 @@ pub enum DepositActor {
         binding_digest: [u8; 32],
     },
     /// 已验证的受限权利人；稳定引用是 `right_id`。
-    RightHolder {
-        /// 权利 UUID。
-        right_id: Uuid,
-    },
+    RightHolder { right_id: Uuid },
 }
 
 impl DepositActor {
@@ -225,10 +193,8 @@ mod tests {
 /// 挂单在成功回执中的最小变化。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListingStateChange {
-    /// 挂单 UUID。
     pub listing_id: Uuid,
     /// 提交后的版本。
     pub listing_version: u64,
-    /// 提交后的持久状态。
     pub state: auction_domain::consignment::ListingState,
 }

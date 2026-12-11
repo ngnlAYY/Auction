@@ -79,13 +79,11 @@ pub enum DepositBusinessRejection {
     /// 邮箱或证明能力确定不可用。
     #[error("寄售收件能力暂不可用")]
     MailUnavailable,
-    /// 来源与操作不匹配。
     #[error("来源与本操作不匹配")]
     SourceMismatch,
     /// 缺少完成动作所需的证明。
     #[error("缺少完成动作所需的证明")]
     EvidenceUnproven,
-    /// 可靠证据互相矛盾。
     #[error("可靠证据互相矛盾")]
     EvidenceConflict,
     /// 已存在相反或不同的最终处置。
@@ -109,7 +107,6 @@ pub enum DepositBusinessRejection {
     /// 独立运营止售阻止本动作。
     #[error("运营止售阻止该动作")]
     OperationsHold,
-    /// 活动挂单额度已满。
     #[error("活动挂单数已达上限")]
     ListingLimitReached,
     /// 相反方向的付款（卖款）可能已发，退款类处置不得转换。
@@ -231,10 +228,8 @@ pub enum ConsignmentError {
     /// 同一命令 ID 对应不同请求。
     #[error("命令编号已用于不同请求")]
     CommandIdConflict,
-    /// 新业务当前关闭。
     #[error("一口价服务已关闭")]
     Disabled,
-    /// 命令 UUID 无效。
     #[error("命令编号无效")]
     InvalidCommandId,
     /// 路径中的挂单 UUID 无效。
@@ -249,10 +244,8 @@ pub enum ConsignmentError {
     /// 装备 URL 或其身份、读取凭证无效。
     #[error("装备链接无效")]
     InvalidEquipmentUrl,
-    /// 标价无效。
     #[error("挂单标价无效")]
     InvalidPrice,
-    /// 运营下架说明无效。
     #[error("下架说明无效")]
     InvalidReason,
     /// 查询筛选或分页不符合约束。

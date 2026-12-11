@@ -24,7 +24,6 @@ pub struct ListingMaintenancePage {
 pub struct ListingAdmission {
     /// 工作和挂单从属的启用代次。
     pub service_epoch: u64,
-    /// 持久准入是否开放。
     pub admitting: bool,
 }
 

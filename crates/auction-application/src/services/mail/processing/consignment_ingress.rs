@@ -35,31 +35,20 @@ fn invalid_candidate<E: Display>(error: E) -> ConsignmentError {
 /// `Debug` 隐去发件人、原始主题、认证账号绑定及退件证据里的身份/主题原文。
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConsignmentMailCandidate {
-    /// 收件世界。
     pub world_id: String,
-    /// 邮件 MID。
     pub external_mail_id: String,
-    /// 完整发件人显示名。
     pub sender: String,
     /// 完整主题；只用于分类与旧路由判据，不进入观察投影。
     pub subject: String,
     /// 列表原始收件分钟。
     pub received_minute_raw: String,
-    /// 列表收件时刻。
     pub received_at: Timestamp,
-    /// 领域观察。
     pub observation: EnvelopeObservation,
-    /// 认证会话绑定。
     pub binding: MailAccountEvidenceBinding,
-    /// 远端观察身份。
     pub remote_observation_id: Uuid,
-    /// 观察时刻。
     pub observed_at: Timestamp,
-    /// 主题摘要。
     pub subject_digest: [u8; 32],
-    /// 正文摘要。
     pub body_digest: [u8; 32],
-    /// 原始附件数。
     pub raw_count: Option<u32>,
     /// 系统 RTS 的旧退件证据。
     pub legacy_evidence: LegacyReturnEvidence,
@@ -121,11 +110,8 @@ pub struct ConsignmentIngressRequest<'a> {
     pub message: Option<&'a MailMessage>,
     /// 同一详情文档上的 寄售候选。
     pub candidate: &'a ConsignmentMailCandidate,
-    /// 当前轮询租约。
     pub claim: &'a MailPollClaim,
-    /// 本次轮询时刻。
     pub polled_at: Timestamp,
-    /// 下一次调度时刻。
     pub next_poll_at: Timestamp,
 }
 

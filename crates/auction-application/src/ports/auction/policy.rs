@@ -24,11 +24,8 @@ pub struct AuctionPolicyTemplate {
     pub start_price: i64,
     /// 旧版经济策略使用的百万分比增量。
     pub bid_increment_ppm: i64,
-    /// 软截止触发窗口。
     pub soft_close_window: Duration,
-    /// 软截止延长时长。
     pub soft_close_extension: Duration,
-    /// 是否允许代理竞价。
     pub proxy_enabled: bool,
     /// 新代理授权的默认模式，只允许 `fast` 或 `slow`。
     pub proxy_default_mode: String,

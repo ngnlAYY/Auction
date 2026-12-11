@@ -12,9 +12,7 @@ use crate::ports::runtime_switches::{RuntimeSwitchError, RuntimeSwitchName};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RuntimeSwitchOperation {
-    /// 设置覆盖。
     Set,
-    /// 清除覆盖。
     Clear,
     /// 对已到期的最新设置追加收口事实。
     Expire,
@@ -37,7 +35,6 @@ impl RuntimeSwitchOperation {
 pub struct RuntimeSwitchEvent {
     /// 非零命令身份。
     pub command_id: Uuid,
-    /// 已知开关名。
     pub name: RuntimeSwitchName,
     /// 单名称递增版本。
     pub revision: i64,
@@ -50,11 +47,8 @@ pub struct RuntimeSwitchEvent {
     pub expired_command_id: Option<Uuid>,
     /// 操作者声明；Admin 使用会话身份。
     pub actor_id: String,
-    /// 实际命令入口。
     pub entrypoint: String,
-    /// 单行非敏感原因。
     pub reason: String,
-    /// 数据库接收时间。
     pub recorded_at: Timestamp,
 }
 
@@ -100,7 +94,6 @@ pub struct RuntimeSwitchCommand {
     /// 预期最新版本；不存在时为零。
     pub expected_revision: i64,
     pub operation: RuntimeSwitchOperation,
-    /// set 值。
     pub value: Option<Value>,
     /// 绝对期限，不在重试时重新计算。
     pub expires_at: Option<Timestamp>,
@@ -112,7 +105,6 @@ pub struct RuntimeSwitchCommand {
     pub operator_identity: Option<crate::ports::core::CliOperatorIdentity>,
     /// 实际入口，加入摘要防止重放时篡改来源。
     pub entrypoint: String,
-    /// 必填原因。
     pub reason: String,
 }
 

@@ -88,18 +88,14 @@ pub fn payment_reminder_delivery_command(
 pub struct RemindContract {
     /// 系统命令 UUIDv5。
     pub command_id: CommandId,
-    /// 规范摘要。
     pub request_hash: RequestHash,
-    /// 成交合同。
     pub contract_id: Uuid,
 }
 
 /// 提醒的结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReminderOutcome {
-    /// 已排一封投递。
     Queued {
-        /// 通用投递。
         delivery_id: Uuid,
     },
     /// 已作废：不排投递，决定即终局。
@@ -111,11 +107,8 @@ pub enum ReminderOutcome {
 /// 提醒回执。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReminderReceipt {
-    /// 命令 ID。
     pub command_id: CommandId,
-    /// 结果。
     pub outcome: ReminderOutcome,
-    /// 是否重放。
     pub replayed: bool,
 }
 

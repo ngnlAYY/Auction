@@ -17,7 +17,6 @@ use crate::ports::consignment::scan::{ScanCursor, ScanPage};
 /// `Debug` 隐去租约 `claim_token`，避免通过日志泄露领取令牌。
 #[derive(Clone, PartialEq, Eq)]
 pub struct DispatchWorkClaim {
-    /// 被派发的寄售义务。
     pub obligation_id: Uuid,
     /// 领取写在履约行上的 token。
     pub claim_token: Uuid,
@@ -41,11 +40,9 @@ auction_domain::redacted_debug!(DispatchWorkClaim |v| {
 /// `Debug` 不输出收件人与资金 UID（PII / 现金会话认证身份）。
 #[derive(Clone, PartialEq, Eq)]
 pub struct DispatchSendRequest {
-    /// 轮的投递。
     pub delivery_id: Uuid,
     /// 轮业务键（合同、义务与轮次）。
     pub key: DispatchRoundKey,
-    /// 投递冻结的收件人。
     pub recipient: String,
     /// 轮上冻结的派发身份：世界、Bot UID、主题、模板、正文摘要、轮引用、D0、Credits、COD 与附件装备。
     pub frozen: FrozenDispatchIdentity,

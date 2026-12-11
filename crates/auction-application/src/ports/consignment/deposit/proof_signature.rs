@@ -61,17 +61,12 @@ fn invalid_signature(error: impl std::fmt::Debug) -> DispositionProofSignatureEr
 /// 被签名的规范元组；所有字段都来自适配器写后证明的同一份事实。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DispositionProofTuple<'a> {
-    /// 工作 UUID。
     pub work_id: Uuid,
-    /// 最终决定 UUID。
     pub decision_id: Uuid,
-    /// 投递 UUID。
     pub delivery_id: Uuid,
-    /// 原起写 fence。
     pub fence: u64,
     /// 原 attempt UUID。
     pub attempt_id: Uuid,
-    /// 资产动作。
     pub action: DispositionAction,
     /// 验证器版本。
     pub validator_version: &'a str,

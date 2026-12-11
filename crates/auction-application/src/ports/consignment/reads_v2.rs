@@ -28,7 +28,6 @@ use crate::ports::consignment::reads::{
 pub struct PositionSummary {
     /// position UUID。
     pub position_id: Uuid,
-    /// 当前状态。
     pub state: PositionState,
     /// position 版本。
     pub version: u64,
@@ -41,7 +40,6 @@ pub struct PositionSummary {
 pub struct ActiveHold {
     /// `hold_set` 控制行 UUID。
     pub hold_id: Uuid,
-    /// 设止售时刻。
     pub set_at: Timestamp,
 }
 
@@ -50,7 +48,6 @@ pub struct ActiveHold {
 pub struct CustodyFacts {
     /// 挂单的 position；从未代管为空。
     pub position: Option<PositionSummary>,
-    /// 未解除的运营止售。
     pub hold: Option<ActiveHold>,
     /// 存在撤回意愿控制行。
     pub withdrawal_intent_registered: bool,
@@ -67,15 +64,11 @@ pub enum PrivateListingViewV2 {
     Legacy(PrivateListingView),
     /// 整封已接受，等待原 Take。
     DepositAccepted(ListingEquipmentDetails),
-    /// 已代管并上架。
     Available(ListingEquipmentDetails),
     /// 已成立 Sale，正在履约。
     SalePending(ListingEquipmentDetails),
-    /// 在库下架。
     HeldOffMarket {
-        /// 安全装备快照。
         equipment: ListingEquipmentDetails,
-        /// 在库下架原因。
         reason: HeldOffMarketReason,
     },
     /// 撤回意愿或 Withdrawal 正在履行。
@@ -127,31 +120,21 @@ impl PrivateListingViewV2 {
 /// 本人 / Admin 共用的 v2 挂单事实。
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrivateListingV2 {
-    /// 挂单身份。
     pub listing_id: Uuid,
     /// 持久版本。
     pub version: ListingVersion,
-    /// 规范世界和 EID。
     pub identity: ListingEquipmentIdentity,
-    /// 当前标价。
     pub price: ListingPrice,
     /// 冻结定价算法版本。
     pub pricing_version: u16,
-    /// 登记时冻结的费率。
     pub fee_bps: FeeBps,
-    /// 创建时刻。
     pub created_at: Timestamp,
-    /// 最近持久变化。
     pub updated_at: Timestamp,
-    /// 当前态冻结截止。
     pub expires_at: Timestamp,
-    /// 有效视图。
     pub view: PrivateListingViewV2,
     /// 卖家经站内账户登记；匿名非寄售挂单为否，只能由同名账户撤回。
     pub seller_verified: bool,
-    /// 代管事实。
     pub custody: CustodyFacts,
-    /// 卖家公开备注。
     pub seller_note: Option<String>,
     /// 是否允许买家砍价（匿名挂单恒为 `false`）。
     pub allow_offers: bool,
@@ -272,7 +255,6 @@ pub struct AdminListingRecordV2 {
     pub listing: PrivateListingV2,
     /// 真正的本地卖家；匿名非寄售挂单没有本站账户。
     pub seller_user_id: Option<UserId>,
-    /// 当前本站卖家名。
     pub seller_name: String,
     /// 仅运营会话可查看的下架说明。
     pub admin_delist_reason: Option<ListingDelistReason>,
@@ -281,11 +263,9 @@ pub struct AdminListingRecordV2 {
 /// Admin 详情，含最近 50 条碰撞。
 #[derive(Debug, Clone, PartialEq)]
 pub struct AdminListingDetailV2 {
-    /// 管理员读投影。
     pub record: AdminListingRecordV2,
     /// 按 `detected_at DESC,lot_id DESC` 排序。
     pub conflicts: Vec<ListingAuctionConflict>,
-    /// 尚有更早的关联。
     pub conflicts_truncated: bool,
 }
 

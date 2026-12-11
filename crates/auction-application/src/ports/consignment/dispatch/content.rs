@@ -22,7 +22,6 @@ pub struct FirstDispatchRequest<'a> {
     pub payment_deadline_at: Timestamp,
     /// 装备显示名，来自登记时的安全快照。
     pub item_name: &'a str,
-    /// 规范装备编号。
     pub canonical_eid: &'a str,
     /// 首轮付款义务（COD 原件或付款载体）。
     pub payment: &'a ConsignmentObligation,
@@ -41,13 +40,11 @@ pub struct FirstDispatchContent {
 /// 冻结撤回件首轮内容所需的合同事实；不含装备 key、URL 或任何凭据。
 #[derive(Debug, Clone, Copy)]
 pub struct WithdrawalDispatchRequest<'a> {
-    /// 原件所在世界。
     pub world: SettlementWorld,
     /// 轮引用，即轮 ID 的小写带连字符 UUID。
     pub round_ref: &'a str,
     /// 装备显示名，来自登记时的安全快照。
     pub item_name: &'a str,
-    /// 规范装备编号。
     pub canonical_eid: &'a str,
     /// 撤回合同唯一的返还义务（零金额、零载体）。
     pub obligation: &'a ConsignmentObligation,
@@ -62,7 +59,6 @@ pub struct DownstreamDispatchRequest<'a> {
     pub round_ref: &'a str,
     /// 装备显示名，来自登记时的安全快照。
     pub item_name: &'a str,
-    /// 规范装备编号。
     pub canonical_eid: &'a str,
     /// 本轮义务（原件交割、卖款或退款）。
     pub obligation: &'a ConsignmentObligation,

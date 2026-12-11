@@ -57,41 +57,28 @@ pub struct ConsignmentRtsLocator {
 /// 首次观察在本事务内写入所需的原始字段。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PollRawObservation {
-    /// 稳定原信键。
     pub mail_key: OriginalMailKey,
-    /// 认证证据会话。
     pub session_id: Uuid,
     /// 邮箱键；只用于待读定位。
     pub mailbox_key: String,
-    /// 远端观察身份。
     pub remote_observation_id: String,
-    /// 观察时刻。
     pub observed_at: Timestamp,
     /// 解析器版本。
     pub parser_version: String,
-    /// 受控证据引用。
     pub evidence_ref: Option<String>,
-    /// 主题摘要。
     pub subject_digest: [u8; 32],
-    /// 正文摘要。
     pub body_digest: [u8; 32],
-    /// 完整发件人显示名。
     pub sender: Option<String>,
-    /// 完整收件人显示名。
     pub recipient: Option<String>,
     /// 原始附件数；读不出时为空。
     pub raw_count: Option<u32>,
-    /// 领域观察。
     pub observation: EnvelopeObservation,
     /// 系统 RTS 上按旧路径口径拆出的退件证据。
     pub legacy_evidence: LegacyReturnEvidence,
     /// 原始收件分钟文本。
     pub received_minute_raw: String,
-    /// 原始收件时区解释。
     pub received_timezone: String,
-    /// 首次收件时刻。
     pub first_seen_at: Timestamp,
-    /// 冻结季。
     pub season_window_id: Option<Uuid>,
 }
 
@@ -101,7 +88,6 @@ pub struct PollRawObservation {
 /// 为空。`cursor_mid` 是本次要越过的邮件；其决定、观察与命令回执在同一事务内提交。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PollEnvelopeWrite {
-    /// 稳定原信键。
     pub mail_key: OriginalMailKey,
     /// 命令 UUID；已有决定时取其原命令 UUID。
     pub command_id: CommandId,
@@ -109,11 +95,8 @@ pub struct PollEnvelopeWrite {
     pub command: Option<DecideEnvelopeCommand>,
     /// 首次观察的原始字段；已有决定时为空。
     pub raw: Option<PollRawObservation>,
-    /// 当前轮询租约。
     pub claim: MailPollClaim,
-    /// 本次轮询时刻。
     pub polled_at: Timestamp,
-    /// 下一次调度时刻。
     pub next_poll_at: Timestamp,
     /// 本次要推进到的邮件 MID。
     pub cursor_mid: String,

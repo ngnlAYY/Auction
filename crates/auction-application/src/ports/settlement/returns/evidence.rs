@@ -195,7 +195,6 @@ pub struct SettlementReturnObligation {
     pub execution_state: Option<String>,
     /// 按证据请求解析出的原派发投递；解析不唯一或不存在时为空。
     pub delivery: Option<SettlementReturnDelivery>,
-    /// 派发解析结果。
     pub dispatch_lookup: SettlementReturnDispatchLookup,
 }
 
@@ -226,7 +225,6 @@ pub struct SettlementReturnDelivery {
     pub dispatch_no: u32,
     /// 是否为履约当前派发。
     pub current: bool,
-    /// 冻结收件人。
     pub recipient: String,
     /// 该派发历次发送围栏冻结的正文摘要。
     pub body_digests: Vec<[u8; 32]>,
@@ -272,7 +270,6 @@ auction_domain::closed_enum! {
         SourceUnproven => "source_unproven",
         /// 证据对象损坏，或证据义务与主题义务不一致，或派发引用不是规范编码。
         EvidenceInvalid => "evidence_invalid",
-        /// 证据义务不存在。
         ObligationUnknown => "obligation_unknown",
         /// 主题不是该义务种类的 canonical 主题。
         SubjectKindMismatch => "subject_kind_mismatch",

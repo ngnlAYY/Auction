@@ -16,9 +16,7 @@ use crate::services::consignment::deposit::encoding::CommandEncoding;
 pub struct ChallengeRightInput {
     /// 浏览器 UUIDv4。
     pub command_id: Uuid,
-    /// 浏览器绑定。
     pub browser: BrowserBinding,
-    /// 可信客户端 IP。
     pub client_ip: IpAddr,
     /// 定位符文本；`Debug` 打码，也不入摘要原文。
     pub right_locator: String,

@@ -36,7 +36,6 @@ auction_domain::closed_enum! {
         PaymentOnHold => "payment_on_hold",
         /// COD 被买家退回，退件处理中；不指明资产：异世界的载体 COD 只有 Credits，没有装备。
         ReturnedByBuyer => "returned_by_buyer",
-        /// 退件核对中。
         ReturnedOnHold => "returned_on_hold",
         /// COD 被退回后待重新寄出。
         CodResendPending => "cod_resend_pending",
@@ -56,7 +55,6 @@ auction_domain::closed_enum! {
         PayoutPending => "payout_pending",
         /// 货款已寄出，等待卖家领取。
         PayoutSent => "payout_sent",
-        /// 货款发放处理中。
         PayoutOnHold => "payout_on_hold",
         /// 卖家已领取货款，流程完成。
         Completed => "completed",
@@ -312,7 +310,6 @@ enum Phase {
     Pending,
     /// 已寄出待对方领取：履约已入队且投递成功。
     Sent,
-    /// 已完成：履约已满足。
     Done,
     /// 处理中：履约失败或待人工核对，或已入队而投递失败、待人工核对。
     Hold,

@@ -14,11 +14,9 @@ use crate::ports::consignment::{ConsignmentError, HandoffReceipt, ProveHandoff};
 pub struct ProveHandoffInput {
     /// 原件腿的轮业务键（main 原件 COD 腿、isekai 原件交割腿）。
     pub key: DispatchRoundKey,
-    /// 该轮已起写的尝试。
     pub attempt: AttemptKey,
     /// 已追加的 `original_claim` 证据的远端观察 ID。
     pub remote_observation_id: String,
-    /// 该证据的摘要。
     pub evidence_digest: [u8; 32],
 }
 

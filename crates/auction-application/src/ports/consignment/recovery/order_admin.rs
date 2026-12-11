@@ -14,7 +14,6 @@ auction_domain::closed_enum! {
     /// 订单级 Admin 命令的账本操作名闭集。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum OrderAdminOperation {
-        /// 排入订单复核工作。
         Recheck => "recheck",
         /// 记录处置或排队补寄。
         Resolve => "resolve",
@@ -48,11 +47,9 @@ pub struct RecheckOrderCommand {
     pub admin_actor: String,
     /// Admin 会话 UUIDv4。
     pub command_id: CommandId,
-    /// 目标合同。
     pub contract_id: Uuid,
     /// 已提交合同版本。
     pub expected_version: u64,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     /// 仅审计关联。
     pub request_id: Option<String>,
@@ -65,15 +62,12 @@ pub struct ResolveOrderCommand {
     pub admin_actor: String,
     /// Admin 会话 UUIDv4。
     pub command_id: CommandId,
-    /// 目标合同。
     pub contract_id: Uuid,
     /// 已提交合同版本。
     pub expected_version: u64,
-    /// 处置动作。
     pub action: OrderResolveAction,
     /// 证据 UUID；含义随动作而定（退件消费、损失证据、季末证明或封闭上一轮的退件接管）。
     pub evidence_id: Uuid,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     /// 仅审计关联。
     pub request_id: Option<String>,
@@ -82,13 +76,10 @@ pub struct ResolveOrderCommand {
 /// 复核已排队：`recheck_queued`。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecheckOrderReceipt {
-    /// 命令 ID。
     pub command_id: CommandId,
-    /// 合同 UUID。
     pub contract_id: Uuid,
     /// 回执时的合同版本。
     pub contract_version: u64,
-    /// 复核工作 UUID。
     pub work_id: Uuid,
 }
 
@@ -97,22 +88,17 @@ pub struct RecheckOrderReceipt {
 pub enum OrderResolveReceipt {
     /// `resolution_recorded`。
     ResolutionRecorded {
-        /// 命令 ID。
         command_id: CommandId,
-        /// 合同 UUID。
         contract_id: Uuid,
         /// 回执时的合同版本。
         contract_version: u64,
         /// 处置动作（非补寄）。
         action: OrderResolveAction,
-        /// 处置记录 UUID。
         resolution_id: Uuid,
     },
     /// `redispatch_queued`：动作固定为补寄。
     RedispatchQueued {
-        /// 命令 ID。
         command_id: CommandId,
-        /// 合同 UUID。
         contract_id: Uuid,
         /// 回执时的合同版本。
         contract_version: u64,

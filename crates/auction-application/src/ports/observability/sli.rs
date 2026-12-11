@@ -68,7 +68,6 @@ impl SliBidCapacity {
 /// 当前持久化到期调度的积压；不猜测失败或已清除世代。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SliPending {
-    /// 当前到期条目数。
     pub count: u64,
     /// 最老到期时间至数据库快照时间的秒数。
     pub oldest_seconds: f64,
@@ -203,7 +202,6 @@ pub struct SliOutbidMargin {
 /// 一轮只读事务内取得的数值快照；不含任何玩家或业务主键。
 #[derive(Debug, Clone)]
 pub struct SliSnapshot {
-    /// 数据库快照时刻。
     pub observed_at: Timestamp,
     /// 槽位依次对应 SliWorld::ALL 与 SliBidKind::ALL。
     pub final_bids: [[SliBidCapacity; SliBidKind::ALL.len()]; SliWorld::ALL.len()],

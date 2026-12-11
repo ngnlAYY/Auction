@@ -15,11 +15,9 @@ use uuid::Uuid;
 /// 虚拟目标没有权利，`right_id` 为 `None`；换任一字段都不得通过 MAC 或解封。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChallengeAad {
-    /// 挑战 UUID。
     pub challenge_id: Uuid,
     /// 权利 UUID；虚拟或未匹配目标为空。
     pub right_id: Option<Uuid>,
-    /// 冻结身份摘要。
     pub identity_digest: [u8; 32],
     /// 权利版本。
     pub right_version: u64,

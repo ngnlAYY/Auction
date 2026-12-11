@@ -15,11 +15,8 @@ use crate::ports::core::RequestHash;
 pub struct AutoRelist {
     /// 系统命令 UUIDv5。
     pub command_id: CommandId,
-    /// 规范摘要。
     pub request_hash: RequestHash,
-    /// 未付收回处置。
     pub disposition_id: Uuid,
-    /// 目标挂单；账本目标。
     pub listing_id: Uuid,
     /// 额度上限；由应用配置冻结值传入，存储只按锁内有效活动数判断，不进摘要。
     /// 不变量：必须 `>= 1`；`0`/负数属于配置错误，适配器失败关闭而不是视为无限制。
@@ -31,16 +28,13 @@ pub struct AutoRelist {
 pub enum AutoRelistOutcome {
     /// 已建 g+1 重列代，挂单回到 `available`。
     Relisted {
-        /// 挂单。
         listing_id: Uuid,
         /// 提交后挂单版本。
         listing_version: u64,
-        /// 新处分代序号。
         generation: u64,
     },
     /// 前置条件未满足，留库不动；每个处置只作一次决定。
     Held {
-        /// 挂单。
         listing_id: Uuid,
         /// 挂单当前版本（未变）。
         listing_version: u64,
@@ -52,20 +46,15 @@ pub enum AutoRelistOutcome {
 /// 自动重列回执。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AutoRelistReceipt {
-    /// 命令 ID。
     pub command_id: CommandId,
-    /// 结果。
     pub outcome: AutoRelistOutcome,
-    /// 是否重放。
     pub replayed: bool,
 }
 
 /// 待自动重列的处置。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PendingAutoRelist {
-    /// 处置。
     pub disposition_id: Uuid,
-    /// 挂单。
     pub listing_id: Uuid,
 }
 

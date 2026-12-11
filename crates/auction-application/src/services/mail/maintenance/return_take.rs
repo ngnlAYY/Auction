@@ -15,7 +15,6 @@ use crate::ports::consignment::{ConsignmentFuture, DispositionAction};
 /// 一次退件 Take 领取：接管 ID 与沿用寄售处置形状的工作领取（冻结清单即 RTS 观察清单）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReturnTakeClaim {
-    /// 退件接管 ID。
     pub intake_id: Uuid,
     /// 该接管唯一 Take 工作的当前领取。
     pub work: DispositionWorkClaim,
@@ -33,7 +32,6 @@ impl ReturnTakeClaim {
 /// 重读一次领取所需的身份；存储据此核对它仍是当前领取。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReturnTakeLease {
-    /// 退件接管 ID。
     pub intake_id: Uuid,
     /// 本次 attempt。
     pub attempt_id: Uuid,

@@ -13,9 +13,7 @@ auction_domain::closed_enum! {
     pub enum LossCaseState {
         /// 已开案，尚无人工结果。
         Opened => "opened",
-        /// 复核中。
         Reviewing => "reviewing",
-        /// 已办结。
         Closed => "closed",
     }
 }
@@ -23,17 +21,14 @@ auction_domain::closed_enum! {
 /// 案件的一条追加记录（开案或人工结果）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdminLossOutcomeRecord {
-    /// 结果记录 UUID。
     pub outcome_id: Uuid,
     /// 该记录对应的案件版本。
     pub case_version: u64,
-    /// 该记录的状态。
     pub state: LossCaseState,
     /// 依据 UUID；开案记录为空。
     pub basis_id: Option<Uuid>,
     /// 私有说明；开案记录为空。
     pub private_note: Option<String>,
-    /// 记录时刻。
     pub occurred_at: Timestamp,
     /// 随该记录写下的卖家回执 UUID。
     pub seller_receipt_id: Uuid,
@@ -44,17 +39,13 @@ pub struct AdminLossOutcomeRecord {
 pub struct AdminLossCaseRecord {
     /// position UUID。
     pub position_id: Uuid,
-    /// 案件 UUID。
     pub case_id: Uuid,
     /// 唯一损失事实 UUID。
     pub loss_fact_id: Uuid,
     /// 支撑损失事实的证据 UUID。
     pub proof_id: Uuid,
-    /// 证据来源。
     pub proof_source_kind: String,
-    /// 证据摘要。
     pub proof_digest: [u8; 32],
-    /// 挂单 UUID。
     pub listing_id: Uuid,
     /// 卖家本地用户 UUID。
     pub seller_user_id: Uuid,
@@ -62,7 +53,6 @@ pub struct AdminLossCaseRecord {
     pub generation: u64,
     /// 最新案件版本。
     pub case_version: u64,
-    /// 当前状态。
     pub state: LossCaseState,
     /// 按版本升序的全部记录。
     pub outcomes: Vec<AdminLossOutcomeRecord>,

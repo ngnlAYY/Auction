@@ -27,19 +27,13 @@ pub const COMMAND_PREFIX_V2: &[u8] = b"auction.consignment.command.v2\0";
 /// 规范编码目标；目标字段不再在 operation inputs 中重复。
 #[derive(Debug, Clone, Copy)]
 pub enum CommandTarget<'a> {
-    /// 挂单 UUID。
     Listing(Uuid),
-    /// 隔离 UUID。
     Quarantine(Uuid),
-    /// 预约 UUID。
     Reservation(Uuid),
-    /// 最终决定 UUID。
     FinalDecision(Uuid),
     /// 原 attempt UUID。
     OriginalAttempt(Uuid),
-    /// 稳定原信键。
     MailKey(&'a OriginalMailKey),
-    /// 受限权利 UUID。
     Right(Uuid),
     /// 代管 position UUID（灭失命令）。
     Position(Uuid),
@@ -47,19 +41,13 @@ pub enum CommandTarget<'a> {
     Contract(Uuid),
     /// 浏览器绑定摘要；编码为小写十六进制文本，与 actor 引用同形。
     Browser([u8; 32]),
-    /// 冻结季窗头。
     Season {
-        /// 季身份。
         season_id: &'a str,
-        /// 赛季开始。
         start_utc: Timestamp,
-        /// 赛季结束。
         end_utc: Timestamp,
-        /// 预停截止。
         admission_cutoff_utc: Timestamp,
         /// 日历版本。
         calendar_version: CalendarVersion,
-        /// 提前本地日历日数。
         preclose_days: u8,
     },
 }

@@ -60,11 +60,9 @@ pub struct RuntimeSwitchStatus {
     pub role: RuntimeSwitchRole,
     /// 最后成功刷新年龄，读取失败不更新。
     pub last_success_age_seconds: Option<f64>,
-    /// 成功刷新累计。
     pub refresh_successes: u64,
     /// 失败刷新累计。
     pub refresh_failures: u64,
-    /// 本版全部已知开关。
     pub switches: Vec<RuntimeSwitchView>,
 }
 

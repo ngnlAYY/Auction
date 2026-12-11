@@ -21,7 +21,6 @@ pub struct AdminRuntimeEconomicsConfig {
     pub soft_close_window_seconds: i64,
     pub soft_close_extension_seconds: i64,
     pub cancel_cutoff_seconds: i64,
-    /// 是否允许代理竞价。
     pub proxy_enabled: bool,
     /// 新代理授权在 Public 表单中的默认选项（冻结进场次策略），只允许 fast 或 slow。
     pub proxy_default_mode: String,

@@ -21,7 +21,6 @@ pub const LISTING_EQUIPMENT_SOURCE: &str = "hvdata-equip-v1";
 /// 登记 URL 经规范化后唯一保留的身份与短生命周期凭证。
 #[derive(Debug)]
 pub struct ListingEquipmentReference {
-    /// 规范世界和 EID。
     pub identity: ListingEquipmentIdentity,
     /// 装备读取凭证，调试输出脱敏且退出时尽力擦除。
     pub key: EquipmentKey,
@@ -36,35 +35,25 @@ pub trait ListingEquipmentUrlValidator: Send + Sync {
 /// 安全装备等级。数字量在组成白名单装备信息时校验。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListingEquipmentLevel {
-    /// 已分配等级。
     Assigned(u32),
-    /// 未分配等级。
     Unassigned,
-    /// 魂绑且不可交易。
     Soulbound,
 }
 
 /// 装备快照允许采集的身份描述字段。
 #[derive(Clone, PartialEq, Eq)]
 pub struct ListingEquipmentLabel {
-    /// 装备主名称。
     pub name: String,
-    /// 可选装备别名。
     pub alt_name: Option<String>,
-    /// 装备分类。
     pub category: String,
-    /// 等级语义。
     pub level: ListingEquipmentLevel,
-    /// 已确认的可交易性。
     pub tradeable: bool,
 }
 
 /// 一个白名单装备属性。
 #[derive(Clone, PartialEq)]
 pub struct ListingEquipmentStat {
-    /// 属性名。
     pub name: String,
-    /// 展示数值。
     pub value: f64,
     /// 来源可省略的基础数值。
     pub base: Option<f64>,
@@ -73,9 +62,7 @@ pub struct ListingEquipmentStat {
 /// 白名单装备属性的一个分组。
 #[derive(Clone, PartialEq)]
 pub struct ListingEquipmentStatGroup {
-    /// 分组名。
     pub name: String,
-    /// 本组的属性。
     pub stats: Vec<ListingEquipmentStat>,
 }
 
@@ -236,16 +223,13 @@ pub enum LookupPermanentReason {
     /// 装备或读取 key 未找到。
     #[error("来源未找到装备")]
     EquipmentNotFound,
-    /// 已知拒绝请求响应。
     #[error("来源拒绝装备读取请求")]
     SourceRequestRejected,
     /// 状态码或 HTTP 响应不符合合同。
     #[error("装备来源 HTTP 响应无效")]
     SourceHttpInvalid,
-    /// 正文或字段无效。
     #[error("装备来源字段无效")]
     SourceSchemaInvalid,
-    /// 来源响应超出预算。
     #[error("装备来源响应超限")]
     SourceTooLarge,
     /// 来源成功字段的形态尚未确认。
@@ -254,7 +238,6 @@ pub enum LookupPermanentReason {
     /// 响应的世界、EID 或 key 与请求不符。
     #[error("装备来源身份不符")]
     SourceIdentityMismatch,
-    /// 缺少持有人信息。
     #[error("装备来源缺少持有人")]
     OwnerMissing,
 }
@@ -280,7 +263,6 @@ auction_domain::closed_enum! {
     pub enum LookupTransientReason {
         /// DNS、TLS、连接中断或 5xx。
         SourceUnavailable => "source_unavailable",
-        /// 总预算已耗尽。
         SourceTimeout => "source_timeout",
         /// 上游返回 429。
         SourceRateLimited => "source_rate_limited",
@@ -312,7 +294,6 @@ pub enum ListingEquipmentLookupError {
     /// DNS、TLS、连接中断或 5xx。
     #[error("装备来源暂不可用")]
     SourceUnavailable,
-    /// 总预算耗尽。
     #[error("装备来源读取超时")]
     SourceTimeout,
     /// 上游 429，可携带经过裁剪的等待提示。

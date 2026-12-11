@@ -13,38 +13,29 @@ use crate::ports::consignment::{
 /// Take 起写的输入：执行者当前领取的身份与写前冻结事实。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StartTakeInput {
-    /// 接管 ID。
     pub intake_id: Uuid,
-    /// 唯一 Take 工作。
     pub work_id: Uuid,
     /// 该工作的 Take 投递。
     pub delivery_id: Uuid,
     /// 本次 attempt。
     pub attempt_id: Uuid,
-    /// 当前 fence。
     pub fence: u64,
     /// 当前 claim token。
     pub claim_token: Uuid,
-    /// 证据会话绑定摘要。
     pub session_binding_digest: [u8; 32],
-    /// 写前冻结清单摘要。
     pub expected_manifest_digest: [u8; 32],
 }
 
 /// 消费的输入：引用原起写 attempt 与精确 Take 证明。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConsumeReturnInput {
-    /// 接管 ID。
     pub intake_id: Uuid,
     /// 原起写 attempt。
     pub original_attempt_id: Uuid,
-    /// 原起写 fence。
     pub fence: u64,
-    /// 证明观察。
     pub observation_id: Uuid,
     /// 验证器版本。
     pub validator_version: String,
-    /// 证明摘要。
     pub proof_digest: [u8; 32],
 }
 

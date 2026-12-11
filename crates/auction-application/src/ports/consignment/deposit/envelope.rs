@@ -19,11 +19,8 @@ use crate::ports::core::RequestHash;
 pub struct DecideEnvelopeCommand {
     /// 应用层派生的 UUIDv5。
     pub command_id: CommandId,
-    /// 规范摘要。
     pub request_hash: RequestHash,
-    /// 稳定原信键。
     pub mail_key: OriginalMailKey,
-    /// 锁内重读后的事实。
     pub facts: LockedEnvelopeFacts,
     /// 由同一事实得到的整封决定。
     pub decision: EnvelopeDecision,
@@ -32,13 +29,9 @@ pub struct DecideEnvelopeCommand {
 /// 整封决定的五种处置；wire 码统一由 [`ReceiptDisposition`] 表达。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnvelopeDisposition {
-    /// 整封接受。
     Accepted,
-    /// 整封退回。
     ReturnDecided,
-    /// 空信归档。
     ArchivedEmpty,
-    /// 持久隔离。
     Quarantined,
     /// 可信寄售 RTS 已被接管（intake 与唯一 Take 工作同提交）。
     ReturnAcquired,
@@ -56,11 +49,8 @@ pub struct QuarantineReference {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReturnIntakeReference {
     pub return_intake_id: Uuid,
-    /// 被退回的原轮。
     pub original_round: u32,
-    /// 唯一 Take 工作。
     pub take_work_id: Uuid,
-    /// Take 投递。
     pub take_delivery_id: Uuid,
 }
 
@@ -75,9 +65,7 @@ pub struct EnvelopeReceipt {
     pub decision_id: Uuid,
     /// 接受时按原序号列出的逐件 L；其他处置为空。
     pub listing_changes: Vec<ListingStateChange>,
-    /// 隔离时必有的引用。
     pub quarantine: Option<QuarantineReference>,
-    /// 接管时必有的引用。
     pub return_intake: Option<ReturnIntakeReference>,
 }
 
@@ -166,9 +154,7 @@ impl EnvelopeReceipt {
 pub struct QuarantineRecheckFence {
     /// `mail_quarantine_rechecks.id`。
     pub work_id: Uuid,
-    /// 当前领取令牌。
     pub claim_token: Uuid,
-    /// 当前领取围栏。
     pub fence: u64,
 }
 
@@ -177,14 +163,11 @@ pub struct QuarantineRecheckFence {
 pub struct AppendQuarantineObservationCommand {
     /// 应用层派生的 UUIDv5。
     pub command_id: CommandId,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     pub quarantine_id: Uuid,
-    /// 远端观察身份。
     pub remote_observation_id: String,
     pub observed_at: Timestamp,
     pub observation: EnvelopeObservation,
-    /// 受控证据引用。
     pub evidence_ref: Option<String>,
     /// 本次追加所依据的重检领取。
     pub recheck: QuarantineRecheckFence,
@@ -203,7 +186,6 @@ pub struct ObservationReceipt {
     /// 追加后的隔离版本；同观察重放保持原值。
     pub quarantine_version: u64,
     pub observation_id: Uuid,
-    /// 观察清单摘要。
     pub digest: [u8; 32],
 }
 
@@ -239,7 +221,6 @@ pub struct RecheckQuarantineCommand {
     pub quarantine_id: Uuid,
     /// 预期隔离版本。
     pub expected_version: u64,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     /// 仅审计关联。
     pub request_id: Option<String>,
@@ -275,7 +256,6 @@ impl RecheckReceipt {
 /// 自动复判变体额外冻结的观察摘要与来源引用。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AutoReleaseBinding {
-    /// 所引观察摘要。
     pub observation_digest: [u8; 32],
     /// 锁内复判所用来源引用。
     pub source_ref: String,
@@ -293,9 +273,7 @@ pub struct ReleaseQuarantineCommand {
     pub expected_version: u64,
     /// 所引新观察 UUID。
     pub observation_id: Uuid,
-    /// 拟定结果。
     pub proposed_kind: ReleaseKind,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     /// 仅审计关联。
     pub request_id: Option<String>,
@@ -318,7 +296,6 @@ pub struct ReleaseReceipt {
     pub release_id: Uuid,
     pub decision_id: Uuid,
     pub decision_kind: ReleaseKind,
-    /// 普通接受的逐件 L。
     pub listing_changes: Vec<ListingStateChange>,
     /// 旧拍卖案件的可空义务 UUID；允许为空。
     pub obligation_id: Option<Uuid>,

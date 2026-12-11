@@ -258,7 +258,6 @@ pub enum SentDetailMatch {
     Exact,
     /// 世界、收件人、标题一致但资产不再一致；未领取邮件视为不匹配。
     AssetMismatch,
-    /// 完整身份不一致。
     IdentityMismatch,
     /// 候选不唯一；不得隔离。
     Ambiguous,

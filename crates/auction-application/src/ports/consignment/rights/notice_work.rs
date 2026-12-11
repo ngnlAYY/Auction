@@ -32,7 +32,6 @@ pub enum RightNoticeStoreError {
 /// 一次领取的租约身份：令牌与单调围栏共同证明持有权。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RightNoticeLease {
-    /// 工作 ID。
     pub work_id: Uuid,
     /// 本次领取的随机令牌。
     pub claim_token: Uuid,
@@ -42,7 +41,6 @@ pub struct RightNoticeLease {
 
 /// 解封所需的密文与 AAD；AAD 取自挑战行，绑定 challenge、权利、冻结身份与权利版本。
 pub struct RightNoticeSecret {
-    /// 解封用 AAD。
     pub aad: ChallengeAad,
     /// 专用 outbox 里的密文。
     pub sealed: SealedChallengeSecret,
@@ -56,15 +54,12 @@ impl fmt::Debug for RightNoticeSecret {
 
 /// 已领取、可以投递的通知。
 pub struct ClaimedRightNotice {
-    /// 租约。
     pub lease: RightNoticeLease,
     /// 种类（只会是携带挑战码的 `LocatorGuidance` 与 `Challenge`）。
     pub kind: RightNoticeKind,
-    /// 收件世界。
     pub world: SettlementWorld,
     /// 收件人：入 outbox 时冻结的游戏身份，不随之后的改名变化。
     pub recipient: String,
-    /// 密文与 AAD。
     pub secret: RightNoticeSecret,
     /// 上一次领取没有留下结果也没有释放：不得再发，只能记 `Unknown`。
     pub reclaimed: bool,

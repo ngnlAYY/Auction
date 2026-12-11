@@ -15,9 +15,7 @@ auction_domain::closed_enum! {
     /// 可起写的资产动作。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum DispositionAction {
-        /// 领取原信附件。
         Take => "take",
-        /// 原样退回。
         Return => "return",
     }
 }
@@ -27,9 +25,7 @@ auction_domain::closed_enum! {
     /// 证明种类。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum MailProofKind {
-        /// 整封精确领取。
         ExactTake => "exact_take",
-        /// 整封原样退回。
         ExactReturn => "exact_return",
     }
 }
@@ -39,25 +35,17 @@ auction_domain::closed_enum! {
 pub struct StartDispositionWriteCommand {
     /// 应用层派生的 UUIDv5。
     pub command_id: CommandId,
-    /// 规范摘要。
     pub request_hash: RequestHash,
-    /// 最终决定 UUID。
     pub final_decision_id: Uuid,
-    /// 资产动作。
     pub action: DispositionAction,
-    /// 投递 UUID。
     pub delivery_id: Uuid,
-    /// 当前 fence。
     pub fence: u64,
-    /// 原工作 UUID。
     pub work_id: Uuid,
     /// 本次 attempt UUID。
     pub attempt_id: Uuid,
     /// 当前 claim token。
     pub claim_token: Uuid,
-    /// 证据会话绑定摘要。
     pub session_binding_digest: [u8; 32],
-    /// 写前冻结清单摘要。
     pub expected_manifest_digest: [u8; 32],
 }
 
@@ -66,19 +54,14 @@ pub struct StartDispositionWriteCommand {
 pub struct StartReceipt {
     /// 固定 v2。
     pub schema_version: u16,
-    /// 操作。
     pub operation: DepositOperation,
     /// `write_started`。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 最终决定 UUID。
     pub decision_id: Uuid,
-    /// 原工作 UUID。
     pub work_id: Uuid,
     /// 本次 attempt UUID。
     pub attempt_id: Uuid,
-    /// 原 fence。
     pub fence: u64,
 }
 
@@ -183,12 +166,7 @@ pub enum WriteStartOutcome {
 #[derive(Debug)]
 pub enum WriteStart {
     /// 本次提交首次成功，可执行一次 POST。
-    FirstCommitted {
-        /// 回执。
-        receipt: StartReceipt,
-        /// 一次性许可。
-        permit: PostPermit,
-    },
+    FirstCommitted { receipt: StartReceipt, permit: PostPermit },
     /// 该工作已有成功起写；不得再次 POST。
     AlreadyCommitted(StartReceipt),
 }
@@ -198,25 +176,17 @@ pub enum WriteStart {
 pub struct ApplyMailProofCommand {
     /// 应用层派生的 UUIDv5。
     pub command_id: CommandId,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     /// 原起写 attempt UUID。
     pub original_attempt_id: Uuid,
-    /// 证明种类。
     pub proof_kind: MailProofKind,
-    /// 最终决定 UUID。
     pub final_decision_id: Uuid,
-    /// 原资产动作。
     pub action: DispositionAction,
-    /// 原投递 UUID。
     pub delivery_id: Uuid,
-    /// 原 fence。
     pub fence: u64,
-    /// 证明观察 UUID。
     pub observation_id: Uuid,
     /// 验证器版本。
     pub validator_version: String,
-    /// 证明摘要。
     pub proof_digest: [u8; 32],
     /// 适配器签名 key ID；未签名时为空。
     pub signature_key_id: String,
@@ -228,9 +198,7 @@ auction_domain::closed_enum! {
     /// 证明应用的三种处置；wire 码统一由 [`ReceiptDisposition`] 表达。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ProofDisposition {
-        /// 取得已证明。
         TakeProven => "take_proven",
-        /// 退回已证明。
         ReturnProven => "return_proven",
         /// 证据不足或冲突，转隔离/核对。
         EvidenceQuarantined => "evidence_quarantined",
@@ -240,13 +208,10 @@ auction_domain::closed_enum! {
 /// 取得后逐件应用的挂牌结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CustodyListingChange {
-    /// 挂单 UUID。
     pub listing_id: Uuid,
     /// 提交后的挂单版本。
     pub listing_version: u64,
-    /// 提交后的挂单状态。
     pub state: ListingState,
-    /// 留库下架原因。
     pub held_reason: Option<HeldOffMarketReason>,
     /// position UUID。
     pub position_id: Uuid,
@@ -259,15 +224,10 @@ pub struct CustodyListingChange {
 pub struct ProofReceipt {
     /// 固定 v2。
     pub schema_version: u16,
-    /// 操作。
     pub operation: DepositOperation,
-    /// 处置。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 最终决定 UUID。
     pub decision_id: Uuid,
-    /// 证明 UUID。
     pub proof_id: Uuid,
     /// 取得后逐件变化；其他处置为空。
     pub listing_changes: Vec<ListingStateChange>,

@@ -17,7 +17,6 @@ pub struct DeliverySendIntervals {
     pub settlement_seconds: u64,
     /// 装备交付、重新寄送和流拍寄回。
     pub equipment_seconds: u64,
-    /// 运维告警。
     pub operations_seconds: u64,
     /// 手工及未归入其他业务组的发送。
     pub manual_seconds: u64,

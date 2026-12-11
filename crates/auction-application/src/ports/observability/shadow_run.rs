@@ -70,7 +70,6 @@ impl ShadowOwner {
 /// 一次影子样本的结论。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShadowOutcome {
-    /// 新旧判定一致。
     Match,
     /// 新旧判定不一致，属于必须解释的差异。
     Mismatch,

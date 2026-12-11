@@ -20,9 +20,7 @@ auction_domain::closed_enum! {
     /// 寄售查询的世界闭集。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum ListingWorld {
-        /// 常驻世界。
         Main => "main",
-        /// 赛季世界。
         Isekai => "isekai",
     }
 }
@@ -45,9 +43,7 @@ auction_domain::closed_enum! {
     pub enum PublicListingStateFilter {
         /// 已代管上架，可直接购买。
         Available => "available",
-        /// 寄售待寄件。
         AwaitingDeposit => "awaiting_deposit",
-        /// 直售展示中。
         Displayed => "displayed",
     }
 }
@@ -123,9 +119,7 @@ impl ListingMaxLevel {
 /// 当前允许登记的世界集。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct ListingWorlds {
-    /// 常驻世界可登记。
     pub main: bool,
-    /// 赛季世界可登记。
     pub isekai: bool,
 }
 
@@ -255,11 +249,8 @@ impl ListingNameQuery {
 /// 公开目录的查询条件。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicListingQuery {
-    /// 页窗口。
     pub window: ListingPageWindow,
-    /// 可选的世界筛选。
     pub world: Option<ListingWorld>,
-    /// 可选的模式筛选。
     pub mode: Option<ListingMode>,
     /// 可选的公开状态筛选。
     pub state: Option<PublicListingStateFilter>,
@@ -280,13 +271,9 @@ pub struct PublicListingQuery {
 /// 本人与 Admin 共用的私有查询条件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PrivateListingQuery {
-    /// 页窗口。
     pub window: ListingPageWindow,
-    /// 可选的世界筛选。
     pub world: Option<ListingWorld>,
-    /// 可选的模式筛选。
     pub mode: Option<ListingMode>,
-    /// 按有效态筛选。
     pub state: Option<ListingState>,
 }
 
@@ -306,30 +293,23 @@ pub struct ListingReadPage<T> {
     pub items: Vec<T>,
     /// 同筛选集下跨页总数。
     pub total: u64,
-    /// 返回窗口。
     pub window: ListingPageWindow,
 }
 
 /// 权限化私有读投影的共同事实，无动作授权。
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrivateListing {
-    /// 挂单身份。
     pub listing_id: Uuid,
     /// 持久版本，有效读不增加版本。
     pub version: ListingVersion,
-    /// 规范世界和 EID。
     pub identity: ListingEquipmentIdentity,
-    /// 当前标价。
     pub price: ListingPrice,
     /// 冻结定价算法版本。
     pub pricing_version: u16,
     /// 登记时冻结的费率，应用层用领域报价函数计算预计金额。
     pub fee_bps: FeeBps,
-    /// 创建时刻。
     pub created_at: Timestamp,
-    /// 最近持久变化。
     pub updated_at: Timestamp,
-    /// 当前态冻结截止。
     pub expires_at: Timestamp,
     /// 同快照的登记模式、持久状态及有效视图。
     pub view: PrivateListingView,
@@ -338,9 +318,7 @@ pub struct PrivateListing {
 /// Admin 详情的一条实际拍卖碰撞。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListingAuctionConflict {
-    /// 已提交的 lot。
     pub lot_id: LotId,
-    /// 检知时刻。
     pub detected_at: Timestamp,
 }
 

@@ -37,9 +37,7 @@ const COLLECTION_WAIT_SLOW_INTERVAL: Duration = Duration::hours(6);
 
 /// 计算履约证据下一次轮询的间隔。
 ///
-/// 证据等待（delivery 未到终态、Sent 回执未观察、买家/卖家尚未在 MoogleMail 领取）
-/// 可能持续数天，而每次延期都会持久化递增 `retry_count`。这里以该持久化次数作为
-/// 义务的年龄步数逐步翻倍：
+/// 以持久化的 `retry_count` 作为义务的年龄步数逐步翻倍：
 ///
 /// ```text
 /// delay = min(上限, max(1s, base) × 2^retry_count)

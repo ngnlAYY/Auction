@@ -24,7 +24,6 @@ pub struct ConsignmentSanctionAccountWork {
     pub sanction_id: Uuid,
     /// 待执行账号工作 ID；只回显，不进命令 ID 与摘要，工作重建不会产生第二条命令。
     pub work_id: Uuid,
-    /// 被处罚买家。
     pub buyer_user_id: Uuid,
     /// 处罚规则，决定账号理由码。
     pub rule: SanctionRule,

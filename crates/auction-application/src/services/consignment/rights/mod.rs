@@ -56,13 +56,9 @@ auction_domain::closed_enum! {
     /// 权利命令在 v2 账本里的操作名；不进入拍卖 `DepositOperation` 闭集。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(super) enum RightOperation {
-        /// 找回。
         Locate => "locate_right",
-        /// 发码。
         Challenge => "challenge_right",
-        /// 核验。
         Verify => "verify_right",
-        /// 续办。
         Claim => "claim_right",
     }
 }

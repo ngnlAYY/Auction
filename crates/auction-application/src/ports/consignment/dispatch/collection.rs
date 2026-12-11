@@ -42,18 +42,15 @@ impl CollectionLeg {
 pub struct CollectedEvidence {
     /// 远端观察 ID（被领取的那封 Sent 的 MID）。
     pub remote_observation_id: String,
-    /// 证据摘要。
     pub evidence_digest: [u8; 32],
 }
 
 /// 认证 COD 实收所需的冻结事实：全部取自原派发与成交，Worker 不推算金额。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CertifyCodFacts {
-    /// Sale 合同。
     pub contract_id: Uuid,
     /// 原付款义务（main 原件 COD、isekai 载体 COD）。
     pub payment_obligation_id: Uuid,
-    /// 原付款投递。
     pub original_delivery_id: Uuid,
     /// 实收业务键：成交冻结的资金 UID、原付款 Sent MID 与收款腿。
     pub receipt: ReceiptKey,
@@ -61,24 +58,19 @@ pub struct CertifyCodFacts {
     pub world: SettlementWorld,
     /// 成交冻结的资金模式。
     pub mode: FundingMode,
-    /// 成交价 P。
     pub price: ListingPrice,
-    /// 成交冻结的 S 与 F。
     pub quote: ListingQuote,
     /// 原派发冻结的 COD 毛额（main 为 P，isekai 载体为 P + 1）。
     pub gross: i64,
-    /// 原派发的冻结身份。
     pub freeze: DispatchFreeze,
 }
 
 /// 一轮待推进的收款或确领。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingCollection {
-    /// 轮业务键。
     pub key: DispatchRoundKey,
     /// 该轮已绑定 Sent 的起写尝试。
     pub attempt: AttemptKey,
-    /// 派发腿。
     pub leg: CollectionLeg,
     /// 发信世界（isekai 载体与现金轮在 main 发出）。
     pub send_world: SettlementWorld,
@@ -98,9 +90,7 @@ pub struct PendingCollection {
 /// 不跨轮、不持久，不作为任何事实来源；被跳过的行同样推进游标，异常行不会占住后面的待办。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CollectionCursor {
-    /// 起写时刻。
     pub started_at: Timestamp,
-    /// 尝试 ID。
     pub attempt_id: Uuid,
 }
 

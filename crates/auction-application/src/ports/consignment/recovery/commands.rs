@@ -15,13 +15,10 @@ use crate::ports::core::RequestHash;
 pub struct RelistCommand {
     /// 玩家 UUIDv4。
     pub command_id: CommandId,
-    /// 已认证卖家。
     pub seller_user_id: UserId,
-    /// 目标挂单。
     pub listing_id: Uuid,
     /// 已提交挂单版本。
     pub expected_version: ListingVersion,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     /// 仅审计关联。
     pub request_id: Option<String>,
@@ -36,15 +33,12 @@ pub struct RelistReceipt {
     pub operation: DepositOperation,
     /// 固定 `relisted`。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 挂单 UUID。
     pub listing_id: Uuid,
     /// 提交后版本。
     pub listing_version: ListingVersion,
     /// 提交后状态，固定 `Available`。
     pub state: ListingState,
-    /// 重列沿用的价格。
     pub price: ListingPrice,
     /// 新处分代序号（上代 + 1）。
     pub generation: u64,

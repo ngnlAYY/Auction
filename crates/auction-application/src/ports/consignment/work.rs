@@ -156,7 +156,6 @@ pub struct ListingLookupClaim {
     fence: LookupFence,
     /// 从持久行得到的装备身份。
     identity: ListingEquipmentIdentity,
-    /// 本次准入代次。
     service_epoch: u64,
     /// 领取后已提交的尝试次数，范围 1–6。
     attempt: u8,
@@ -230,7 +229,6 @@ pub struct LookupPermitStatus {
     pub as_of: Timestamp,
     /// 抓取许可所处的持久代次。
     pub service_epoch: u64,
-    /// 持久准入开关。
     pub admitting: bool,
     /// 下一起始许可的下界。
     pub next_allowed_at: Timestamp,
@@ -270,7 +268,6 @@ pub enum LookupAbandonment {
 pub enum LookupLeaseUpdate<T> {
     /// 匹配原工作和许可围栏并已提交。
     Applied(T),
-    /// 围栏失效，无改动。
     Lost,
 }
 

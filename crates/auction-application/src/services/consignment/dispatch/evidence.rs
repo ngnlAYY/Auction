@@ -10,17 +10,13 @@ use crate::ports::consignment::{ConsignmentError, EvidenceReceipt, RecordEvidenc
 /// 追加证据的输入。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordEvidenceInput {
-    /// 尝试键。
     pub attempt: AttemptKey,
-    /// 证据类别。
     pub category: EvidenceCategory,
     /// 远端观察 ID；Sent 绑定类即 Sent MID。
     pub remote_observation_id: String,
-    /// 观察时刻。
     pub observed_at: Timestamp,
     /// 验证器版本。
     pub validator_version: String,
-    /// 证据摘要。
     pub evidence_digest: [u8; 32],
 }
 

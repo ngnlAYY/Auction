@@ -29,17 +29,11 @@ auction_domain::closed_enum! {
     /// 寄售命令账本中的稳定操作闭集。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum ListingOperation {
-        /// 新登记。
         Register => "register",
-        /// 卖家改价。
         Reprice => "reprice",
-        /// 卖家取消。
         Withdraw => "withdraw",
-        /// 提交一次解析观察。
         ApplyLookup => "apply_lookup",
-        /// 自动清退。
         AutoClose => "auto_close",
-        /// 管理员下架。
         AdminDelist => "admin_delist",
     }
 }
@@ -58,15 +52,11 @@ pub enum RegistrationSeller<'a> {
 pub struct RegistrationInput<'a> {
     /// 登记卖家；账户登记沿用 v1 MAC 编码，自填名另用独立前缀并纳入名称。
     pub seller: RegistrationSeller<'a>,
-    /// 规范世界和 EID。
     pub identity: &'a ListingEquipmentIdentity,
     /// 已规范化的读取凭证。
     pub key: &'a EquipmentKey,
-    /// 不可变的登记模式。
     pub mode: ListingMode,
-    /// 整数标价。
     pub price: ListingPrice,
-    /// 卖家确认过的费率。
     pub expected_fee_bps: FeeBps,
     /// 挂单公开备注（仅安全文本，不进入日志/快照外敏感区）。
     pub seller_note: Option<&'a ListingNote>,
@@ -120,7 +110,6 @@ pub struct SellerListingTarget {
     pub command_id: CommandId,
     /// 唯一授权读取该命令或触碰目标的会话用户。
     pub seller_user_id: UserId,
-    /// 目标挂单。
     pub listing_id: Uuid,
     /// 客户端最后确认的已提交版本。
     pub expected_version: ListingVersion,
@@ -136,7 +125,6 @@ pub struct RepriceListingCommand {
     /// 仅用于审计关联，不参与摘要、MAC 或重放比较，重放保留首次审计关联号。
     /// 关联标识，不是秘密，会进入日志与审计；不得把业务输入写进它。
     pub request_id: Option<String>,
-    /// 确认的新标价。
     pub price: ListingPrice,
     /// 本地配置开关，仅用于首次受理。
     pub enabled: bool,
@@ -241,11 +229,9 @@ pub struct AdminDelistListingCommand {
     /// 仅用于审计关联，不参与摘要、MAC 或重放比较，重放保留首次审计关联号。
     /// 关联标识，不是秘密，会进入日志与审计；不得把业务输入写进它。
     pub request_id: Option<String>,
-    /// 目标挂单。
     pub listing_id: Uuid,
     /// 运营确认的已提交版本。
     pub expected_version: ListingVersion,
-    /// 私有运营说明。
     pub reason: ListingDelistReason,
 }
 
@@ -269,7 +255,6 @@ pub enum AutoCloseEvidence {
 /// 维护扫描获得的候选。写入事务必须重查证据与强制终止优先序。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AutoCloseCandidate {
-    /// 目标挂单。
     pub listing_id: Uuid,
     /// 唤醒本次清退的证据。
     pub evidence: AutoCloseEvidence,
@@ -282,7 +267,6 @@ pub struct AutoCloseListingCommand {
     pub request_hash: RequestHash,
     /// 应用层按规范证据派生的稳定 UUIDv5，防止玩家或 Admin 抢占清退命令 ID。
     pub command_id: CommandId,
-    /// 目标及证据。
     pub candidate: AutoCloseCandidate,
 }
 
@@ -326,7 +310,6 @@ pub enum ListingCommandOutcome<T> {
     Accepted(T),
     /// 已提交原决定的原样回放。
     Replayed(StoredListingDecision<T>),
-    /// 首次确定性拒绝。
     Rejected(ListingCommandRejection),
 }
 
@@ -347,9 +330,7 @@ impl<T> ListingCommandOutcome<T> {
 /// 202 登记回执，其状态和版本固定为 `resolving`、1。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListingRegistered {
-    /// 新挂单 UUID。
     listing_id: Uuid,
-    /// 登记时标价。
     pub price: ListingPrice,
 }
 
@@ -390,11 +371,9 @@ pub enum ListingPriceDisposition {
 /// 200 改价回执，包含原决定时的活动态和标价。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListingPriceReceipt {
-    /// 目标挂单。
     listing_id: Uuid,
     /// 原回执中的已提交版本。
     pub version: ListingVersion,
-    /// 原回执中的状态。
     state: ListingState,
     /// 原回执中的当前标价。
     pub price: ListingPrice,
@@ -431,7 +410,6 @@ impl ListingPriceReceipt {
 /// 200 主动关闭回执，其状态固定为 `closed`。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListingClosed {
-    /// 目标挂单。
     listing_id: Uuid,
     /// 关闭时的已提交版本。
     pub version: ListingVersion,
@@ -472,7 +450,6 @@ pub enum ListingLookupEffect {
     Rescheduled {
         /// 下一次可领的数据库时刻。
         next_attempt_at: Timestamp,
-        /// 本次安全分类。
         reason: LookupTransientReason,
     },
 }
@@ -529,7 +506,6 @@ impl OwnedListingDecision {
 pub struct OwnedListingCommandReceipt {
     /// 账本中的原命令 UUID。
     pub command_id: CommandId,
-    /// 操作及原业务决定。
     pub decision: OwnedListingDecision,
 }
 

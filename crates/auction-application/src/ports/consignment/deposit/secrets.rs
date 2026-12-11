@@ -11,11 +11,8 @@ use uuid::Uuid;
 /// 预约密文绑定的稳定 AAD。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReservationSecretAad {
-    /// 预约 UUID。
     pub reservation_id: Uuid,
-    /// 预约代。
     pub generation: u64,
-    /// 卖家 UUID。
     pub seller_user_id: Uuid,
 }
 

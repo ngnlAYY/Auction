@@ -17,12 +17,10 @@ use crate::ports::core::RequestHash;
 pub struct IssueReservationCommand {
     /// 玩家 UUIDv4。
     pub command_id: CommandId,
-    /// 已认证卖家。
     pub seller_user_id: UserId,
     pub listing_id: Uuid,
     /// 已提交挂单版本。
     pub expected_version: ListingVersion,
-    /// 规范摘要。
     pub request_hash: RequestHash,
     /// 仅审计关联，不参与摘要。
     pub request_id: Option<String>,
@@ -40,7 +38,6 @@ pub struct ReservationReceipt {
     pub listing_id: Uuid,
     /// 提交后的挂单版本。
     pub listing_version: ListingVersion,
-    /// 提交后的挂单状态。
     pub state: ListingState,
     pub reservation_id: Uuid,
     pub expires_at: Timestamp,
@@ -79,17 +76,14 @@ impl ReservationReceipt {
 pub enum ReservationInvalidation {
     /// 到达签发时冻结的截止。
     Expired {
-        /// 原截止时刻。
         expires_at: Timestamp,
     },
-    /// 卖家取消命令。
-    Cancelled { command_id: CommandId },
-    /// 身份失效事实。
+    Cancelled {
+        command_id: CommandId,
+    },
     IdentityLost {
-        /// 稳定证据 UUID。
         fact_id: Uuid,
     },
-    /// 服务停用代次。
     ServiceDisabled {
         /// 递增后的服务代次。
         service_epoch: u64,
@@ -113,10 +107,8 @@ pub struct ExpireReservationCommand {
     /// 应用层派生的 UUIDv5。
     pub command_id: CommandId,
     pub reservation_id: Uuid,
-    /// 预约代。
     pub generation: u64,
     pub invalidation: ReservationInvalidation,
-    /// 规范摘要。
     pub request_hash: RequestHash,
 }
 

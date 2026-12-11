@@ -28,7 +28,6 @@ use crate::ports::consignment::{
 /// 发送挂单留言的操作者输入（已登录账户或未登录访客）。
 #[derive(Debug, Clone, Copy)]
 pub enum CommentActorInput<'a> {
-    /// 已认证的站内用户。
     Authenticated(UserId),
     /// 未登录访客及选填称呼。
     Anonymous {
@@ -40,25 +39,20 @@ pub enum CommentActorInput<'a> {
 /// 发送一条挂单留言的输入参数。
 #[derive(Debug, Clone, Copy)]
 pub struct CreateCommentInput<'a> {
-    /// 发送者身份。
     pub actor: CommentActorInput<'a>,
     /// 客户端提交的 UUIDv4 命令 ID。
     pub command_id: CommandId,
-    /// 目标挂单 ID。
     pub listing_id: Uuid,
     /// 目标问答线程 ID（卖家回复必传）。
     pub target_thread_id: Option<Uuid>,
-    /// 留言正文。
     pub body: &'a str,
 }
 /// 卖家编辑挂单公开备注与允许砍价开关的输入参数。
 #[derive(Debug, Clone, Copy)]
 pub struct UpdateListingDetailsInput<'a> {
-    /// 当前认证卖家。
     pub seller_user_id: UserId,
     /// 客户端提交的 UUIDv4 命令 ID。
     pub command_id: CommandId,
-    /// 目标挂单 ID。
     pub listing_id: Uuid,
     /// 卖家看到的挂单持久版本。
     pub expected_version: u64,

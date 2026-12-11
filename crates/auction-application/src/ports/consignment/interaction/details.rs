@@ -14,9 +14,7 @@ pub struct UpdateListingDetailsCommand {
     pub command_id: CommandId,
     /// 同 ID 不同语义输入的 canonical SHA-256 摘要。
     pub request_hash: RequestHash,
-    /// 目标挂单 ID。
     pub listing_id: Uuid,
-    /// 当前认证卖家。
     pub seller_user_id: UserId,
     /// 卖家看到的挂单持久版本。
     pub expected_version: ListingVersion,
@@ -31,17 +29,13 @@ pub struct UpdateListingDetailsCommand {
 /// 编辑挂单详情成功回执。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateListingDetailsReceipt {
-    /// 原始命令 ID。
     pub command_id: CommandId,
-    /// 挂单 ID。
     pub listing_id: Uuid,
     /// 更新后或保持不变的持久版本。
     pub listing_version: ListingVersion,
-    /// 当前持久状态。
     pub state: ListingState,
     /// 是否实际写入了变化。
     pub changed: bool,
-    /// 落库后的公开备注。
     pub seller_note: Option<String>,
     /// 落库后的允许砍价开关。
     pub allow_offers: bool,

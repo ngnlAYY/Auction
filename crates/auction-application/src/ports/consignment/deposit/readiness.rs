@@ -14,7 +14,6 @@ use crate::ports::consignment::errors::ConsignmentFuture;
 pub struct MailEvidenceSessionDraft {
     /// 会话 UUID；同一凭据绑定重放时必须保持同一值。
     pub session_id: Uuid,
-    /// 收件世界。
     pub world: SettlementWorld,
     /// 认证 Bot 的游戏 UID。
     pub bot_uid: String,
@@ -24,18 +23,15 @@ pub struct MailEvidenceSessionDraft {
     pub credential_id: Uuid,
     /// 凭据版本；必须与 `credential_keys.state_version` 相等。
     pub credential_version: u64,
-    /// 运行时代次。
     pub runtime_generation: u64,
     /// 证据协议版本。
     pub protocol_version: String,
-    /// 会话绑定摘要。
     pub binding_digest: [u8; 32],
 }
 
 /// 世界收件能力投影；与具体邮件无关。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MailReadinessPolicy {
-    /// 策略摘要。
     pub policy_digest: [u8; 32],
     /// `enforced` 或 `disabled`。
     pub allowlist_mode: String,
@@ -54,11 +50,8 @@ pub struct MailReadinessPolicy {
 /// 一次就绪续期；会话与就绪在同一顶层事务内按此顺序写入。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MailEvidenceReadinessRecord {
-    /// 证据会话。
     pub session: MailEvidenceSessionDraft,
-    /// 世界能力。
     pub policy: MailReadinessPolicy,
-    /// 当前寄售服务代次。
     pub service_epoch: u64,
     /// 就绪有效秒数；适配器接受 1..=86_400，越界在写入时失败关闭。
     pub valid_for_seconds: u32,
@@ -69,7 +62,6 @@ pub struct MailEvidenceReadinessRecord {
 pub struct MailReadinessReceipt {
     /// 单调递增的世界就绪版本。
     pub version: u64,
-    /// 数据库检查时刻。
     pub checked_at: Timestamp,
     /// 数据库计算的有效期。
     pub valid_until: Timestamp,

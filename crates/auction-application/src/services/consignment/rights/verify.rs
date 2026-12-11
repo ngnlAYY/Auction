@@ -14,11 +14,8 @@ use crate::services::consignment::deposit::encoding::CommandEncoding;
 pub struct VerifyRightInput {
     /// 浏览器 UUIDv4。
     pub command_id: Uuid,
-    /// 浏览器绑定。
     pub browser: BrowserBinding,
-    /// 挑战 UUID。
     pub challenge_id: Uuid,
-    /// 用户输入的挑战码。
     pub code: String,
 }
 

@@ -27,13 +27,10 @@ pub struct RecordLossOutcomeInput {
     pub command_id: CommandId,
     /// 目标 position。
     pub position_id: Uuid,
-    /// 案件 UUID。
     pub case_id: Uuid,
     /// 已提交案件版本。
     pub expected_case_version: u64,
-    /// 结果种类。
     pub outcome: LossCaseOutcome,
-    /// 依据 UUID。
     pub basis_id: Uuid,
     /// 私有说明原文，经统一校验后入摘要。
     pub private_note: String,
@@ -94,7 +91,6 @@ pub struct ConfirmPositionLossInput {
     pub position_id: Uuid,
     /// 已提交 position 版本。
     pub expected_version: u64,
-    /// 独立证据 UUID。
     pub proof_id: Uuid,
     /// 私有说明原文，经统一校验后入摘要；只进审计，不进 DTO 与回执。
     pub reason: String,

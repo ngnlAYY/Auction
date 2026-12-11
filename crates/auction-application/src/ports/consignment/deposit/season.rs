@@ -26,15 +26,11 @@ auction_domain::closed_enum! {
 pub struct SeasonNoticeCommand {
     /// 应用层派生的 UUIDv5。
     pub command_id: CommandId,
-    /// 冻结季窗。
     pub season: FrozenSeason,
     /// position UUID。
     pub position_id: Uuid,
-    /// 卖家。
     pub seller_user_id: UserId,
-    /// 通知种类。
     pub notice_kind: SeasonNoticeKind,
-    /// 规范摘要。
     pub request_hash: RequestHash,
 }
 
@@ -43,17 +39,13 @@ pub struct SeasonNoticeCommand {
 pub struct SeasonNoticeReceipt {
     /// 固定 v2。
     pub schema_version: u16,
-    /// 操作。
     pub operation: DepositOperation,
     /// `notice_queued`。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 季身份。
     pub season_id: String,
     /// position UUID。
     pub position_id: Uuid,
-    /// 卖家。
     pub seller_user_id: UserId,
     /// 季通知行 UUID（`consignment_season_notices.id`），不是邮件 work id；
     /// 邮件 work id 由 `season_notice_work_id(notice_id)` 另行派生。
@@ -87,7 +79,6 @@ impl SeasonNoticeReceipt {
 pub enum SeasonCloseTarget {
     /// 关闭该世界的旧季市场。
     World(SettlementWorld),
-    /// 关闭指定挂单。
     Listing(Uuid),
     /// 关闭指定 position 对应的挂单。
     Position(Uuid),
@@ -117,11 +108,8 @@ impl SeasonCloseTarget {
 pub struct SeasonCloseCommand {
     /// 应用层派生的 UUIDv5。
     pub command_id: CommandId,
-    /// 冻结季窗。
     pub season: FrozenSeason,
-    /// 关闭目标。
     pub target: SeasonCloseTarget,
-    /// 规范摘要。
     pub request_hash: RequestHash,
 }
 
@@ -130,17 +118,12 @@ pub struct SeasonCloseCommand {
 pub struct SeasonCloseReceipt {
     /// 固定 v2。
     pub schema_version: u16,
-    /// 操作。
     pub operation: DepositOperation,
     /// `season_closed`。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 季身份。
     pub season_id: String,
-    /// 关闭目标。
     pub target: SeasonCloseTarget,
-    /// 本次关闭的挂单。
     pub closed_listing_ids: Vec<Uuid>,
 }
 

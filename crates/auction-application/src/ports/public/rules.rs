@@ -12,9 +12,7 @@ auction_domain::closed_enum! {
     /// 版本、发布命令与读取互不影响。存储层的表名沿用 `rules_documents`，种类是其中一列。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum SiteDocumentKind {
-        /// 竞拍规则。
         Rules => "rules",
-        /// 关于本系统。
         About => "about",
     }
 }

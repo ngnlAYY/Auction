@@ -30,11 +30,9 @@ auction_domain::closed_enum! {
         NotPaused => "external_access_not_paused",
         /// Worker control 未启用、socket 不存在或对端明确不可用。
         Unavailable => "worker_control_unavailable",
-        /// 超过有界超时。
         Timeout => "worker_control_timeout",
         /// 对端协议版本或响应形状不受支持。
         Incompatible => "worker_control_incompatible",
-        /// 目标或参数无效。
         Invalid => "invalid_remote_read_request",
     }
 }

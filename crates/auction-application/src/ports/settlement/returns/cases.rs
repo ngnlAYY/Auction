@@ -38,7 +38,6 @@ auction_domain::closed_enum! {
         TakeInProgress => "take_in_progress",
         /// Take 结果未知：位置未知，等待系统可验证证明。
         LocationUnknown => "location_unknown",
-        /// 已领回，等待补寄。
         TakenAwaitingResend => "taken_awaiting_resend",
         /// 已领回，替原权利人代管。
         TakenInCustody => "taken_in_custody",
