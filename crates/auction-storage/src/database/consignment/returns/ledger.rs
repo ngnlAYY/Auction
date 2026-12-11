@@ -7,8 +7,7 @@ use auction_application::consignment::{
     ConsignmentError, DepositActor, DepositBusinessRejection, ReturnOperation,
 };
 use auction_application::core::RequestHash;
-use auction_domain::consignment::OriginalMailKey;
-use auction_domain::consignment::settlement_world_code;
+use auction_domain::consignment::{OriginalMailKey, settlement_world_code};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use subtle::ConstantTimeEq;

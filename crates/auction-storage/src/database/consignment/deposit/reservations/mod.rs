@@ -15,19 +15,16 @@ use auction_application::consignment::{
     IssueReservationCommand, ReservationReceipt, ReservationRetired, ReservationStore,
 };
 use auction_application::core::RequestHash;
-use auction_domain::CommandId;
-use auction_domain::SettlementWorld;
-use auction_domain::UserId;
 use auction_domain::consignment::ListingEquipmentIdentity;
+use auction_domain::{CommandId, SettlementWorld, UserId};
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::outcome::{FirstOutcome, PortOutcome, replay};
 use super::primitives::{database_now, pre_read_identity};
 use super::repository::DepositRepository;
+use super::transaction::deposit_command;
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
-use crate::database::consignment::commands::session::{LockKeys, with_deposit_transaction};
+use crate::database::consignment::commands::ledger::DepositTarget;
 use crate::database::consignment::listings::projection::ListingLockIdentity;
 
 impl ReservationStore for DepositRepository {
@@ -52,50 +49,18 @@ impl ReservationStore for DepositRepository {
             let sellers: Vec<_> = sellers.into_iter().collect();
             let equipment: Vec<_> =
                 identity.iter().map(|identity| identity.equipment.clone()).collect();
-            let input = (self, command, sellers, equipment);
-            let keys = LockKeys {
-                command_id: input.1.command_id.as_uuid(),
-                sellers: &input.2,
-                equipment: &input.3,
-            };
-            with_deposit_transaction(
-                self.store(),
-                keys,
-                &[],
-                &input,
-                |(repository, command, sellers, equipment), tx| {
-                    Box::pin(async move {
-                        tx.ensure_lock_set(sellers, equipment, &[])?;
-                        match tx
-                            .arbitrate(
-                                DepositActor::PublicUser(command.seller_user_id),
-                                DepositOperation::IssueReservation,
-                                DepositTarget::Listing(command.listing_id),
-                                command.request_hash,
-                                command.request_id.as_deref(),
-                            )
-                            .await?
-                        {
-                            DepositArbitration::Replay(stored) => replay(&stored),
-                            DepositArbitration::First(mut writer) => {
-                                let now = database_now(writer.connection()).await?;
-                                match issue_stage(repository, command, writer, now).await? {
-                                    FirstOutcome::Rejected(rejection) => {
-                                        Ok(PortOutcome::Rejected(rejection))
-                                    }
-                                    FirstOutcome::Accepted { receipt, children } => {
-                                        issue_children(tx.connection(), children).await?;
-                                        Ok(PortOutcome::Accepted(receipt))
-                                    }
-                                }
-                            }
-                        }
-                    })
+            deposit_command!(
+                self, command, sellers, equipment,
+                actor: DepositActor::PublicUser(command.seller_user_id),
+                op: DepositOperation::IssueReservation,
+                target: DepositTarget::Listing(command.listing_id),
+                request_id: command.request_id.as_deref(),
+                stage: |repository, mut writer| {
+                    let now = database_now(writer.connection()).await?;
+                    issue_stage(repository, command, writer, now)
                 },
+                children: issue_children,
             )
-            .await
-            .map_err(WriteError::into_application)?
-            .into_result()
         })
     }
 
@@ -114,50 +79,18 @@ impl ReservationStore for DepositRepository {
                 identity.iter().map(|(_, identity)| identity.seller_user_id).collect();
             let equipment: Vec<_> =
                 identity.iter().map(|(_, identity)| identity.equipment.clone()).collect();
-            let input = (self, command, sellers, equipment);
-            let keys = LockKeys {
-                command_id: input.1.command_id.as_uuid(),
-                sellers: &input.2,
-                equipment: &input.3,
-            };
-            with_deposit_transaction(
-                self.store(),
-                keys,
-                &[],
-                &input,
-                |(repository, command, sellers, equipment), tx| {
-                    Box::pin(async move {
-                        tx.ensure_lock_set(sellers, equipment, &[])?;
-                        match tx
-                            .arbitrate(
-                                DepositActor::Worker,
-                                DepositOperation::ExpireReservation,
-                                DepositTarget::Reservation(command.reservation_id),
-                                command.request_hash,
-                                None,
-                            )
-                            .await?
-                        {
-                            DepositArbitration::Replay(stored) => replay(&stored),
-                            DepositArbitration::First(mut writer) => {
-                                let now = database_now(writer.connection()).await?;
-                                match expire_stage(repository, command, writer, now).await? {
-                                    FirstOutcome::Rejected(rejection) => {
-                                        Ok(PortOutcome::Rejected(rejection))
-                                    }
-                                    FirstOutcome::Accepted { receipt, children } => {
-                                        expire_children(tx.connection(), children).await?;
-                                        Ok(PortOutcome::Accepted(receipt))
-                                    }
-                                }
-                            }
-                        }
-                    })
+            deposit_command!(
+                self, command, sellers, equipment,
+                actor: DepositActor::Worker,
+                op: DepositOperation::ExpireReservation,
+                target: DepositTarget::Reservation(command.reservation_id),
+                request_id: None,
+                stage: |repository, mut writer| {
+                    let now = database_now(writer.connection()).await?;
+                    expire_stage(repository, command, writer, now)
                 },
+                children: expire_children,
             )
-            .await
-            .map_err(WriteError::into_application)?
-            .into_result()
         })
     }
 

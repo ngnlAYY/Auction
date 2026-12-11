@@ -18,6 +18,7 @@ mod seasons;
 mod take_season_close;
 #[cfg(feature = "test-db")]
 pub mod test_access;
+mod transaction;
 
 pub(crate) use crate::database::consignment::custody::apply_take_custody_in_tx;
 pub use auction_application::consignment::{

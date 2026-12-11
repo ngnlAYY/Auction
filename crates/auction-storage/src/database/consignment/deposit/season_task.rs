@@ -13,8 +13,10 @@ use uuid::Uuid;
 use super::primitives::database_now;
 use super::repository::DepositRepository;
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::mail::delivery::MailDeliveryTransactionError;
-use crate::database::mail::delivery::enqueue_in_transaction_with_id;
+use crate::database::consignment::reads::storage_error;
+use crate::database::mail::delivery::{
+    MailDeliveryTransactionError, enqueue_in_transaction_with_id,
+};
 
 impl SeasonTaskStore for DepositRepository {
     fn freeze_season_window<'a>(
@@ -294,10 +296,6 @@ impl SeasonTaskStore for DepositRepository {
             Ok(pending)
         })
     }
-}
-
-fn storage_error(error: sqlx::Error) -> ConsignmentError {
-    WriteError::from(error).into_application()
 }
 
 fn season_from_row(row: sqlx::postgres::PgRow) -> Result<FrozenSeason, WriteError> {

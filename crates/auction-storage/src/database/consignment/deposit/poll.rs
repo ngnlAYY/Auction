@@ -10,19 +10,17 @@ use auction_application::consignment::{
     EnvelopeReceipt, MailReadinessGate, PollEnvelopeStore, PollEnvelopeWrite,
 };
 use auction_application::core::ApplicationFuture;
-use auction_domain::SettlementWorld;
-use auction_domain::UserId;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
     EnvelopeCapabilities, EnvelopeObservation, ReservationBinding,
 };
+use auction_domain::{SettlementWorld, UserId};
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
-use crate::database::backend::is_serialization_conflict;
-use crate::database::backend::observed_serialization_conflict;
+use crate::database::backend::{is_serialization_conflict, observed_serialization_conflict};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{
     DepositArbitration, DepositTarget, StoredReceipt,

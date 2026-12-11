@@ -3,8 +3,7 @@
 //! 预读只用来决定取哪些会话锁，不具授权含义；锁内由各写端按同一事实重读重判。
 
 use auction_application::consignment::{ConsignmentError, DepositBusinessRejection};
-use auction_domain::consignment::ListingEquipmentIdentity;
-use auction_domain::consignment::OriginalMailKey;
+use auction_domain::consignment::{ListingEquipmentIdentity, OriginalMailKey};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 

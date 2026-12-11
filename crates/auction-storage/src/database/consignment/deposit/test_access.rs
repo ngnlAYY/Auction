@@ -15,11 +15,11 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use super::repository::DepositRepository;
+use super::transaction::deposit_command;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::custody::apply_take_custody_in_tx;
-use crate::database::consignment::deposit::outcome::{FirstOutcome, PortOutcome, replay};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::reservations::{
     expire_children, expire_stage, issue_children, issue_stage, pre_read_reservation,
@@ -359,49 +359,15 @@ impl DepositRepository {
         let sellers: Vec<_> = sellers.into_iter().collect();
         let equipment: Vec<_> =
             identity.iter().map(|identity| identity.equipment.clone()).collect();
-        let input = (self, command, sellers, equipment, at);
-        let keys = LockKeys {
-            command_id: input.1.command_id.as_uuid(),
-            sellers: &input.2,
-            equipment: &input.3,
-        };
-        with_deposit_transaction(
-            self.store(),
-            keys,
-            &[],
-            &input,
-            |(repository, command, sellers, equipment, at), tx| {
-                Box::pin(async move {
-                    tx.ensure_lock_set(sellers, equipment, &[])?;
-                    match tx
-                        .arbitrate(
-                            DepositActor::PublicUser(command.seller_user_id),
-                            DepositOperation::IssueReservation,
-                            DepositTarget::Listing(command.listing_id),
-                            command.request_hash,
-                            command.request_id.as_deref(),
-                        )
-                        .await?
-                    {
-                        DepositArbitration::Replay(stored) => replay(&stored),
-                        DepositArbitration::First(writer) => {
-                            match issue_stage(repository, command, writer, *at).await? {
-                                FirstOutcome::Rejected(rejection) => {
-                                    Ok(PortOutcome::Rejected(rejection))
-                                }
-                                FirstOutcome::Accepted { receipt, children } => {
-                                    issue_children(tx.connection(), children).await?;
-                                    Ok(PortOutcome::Accepted(receipt))
-                                }
-                            }
-                        }
-                    }
-                })
-            },
+        deposit_command!(
+            self, command, sellers, equipment, extra at = at,
+            actor: DepositActor::PublicUser(command.seller_user_id),
+            op: DepositOperation::IssueReservation,
+            target: DepositTarget::Listing(command.listing_id),
+            request_id: command.request_id.as_deref(),
+            stage: |repository, writer| issue_stage(repository, command, writer, *at),
+            children: issue_children,
         )
-        .await
-        .map_err(WriteError::into_application)?
-        .into_result()
     }
 }
 
@@ -420,48 +386,14 @@ impl DepositRepository {
             identity.iter().map(|(_, identity)| identity.seller_user_id).collect();
         let equipment: Vec<_> =
             identity.iter().map(|(_, identity)| identity.equipment.clone()).collect();
-        let input = (self, command, sellers, equipment, at);
-        let keys = LockKeys {
-            command_id: input.1.command_id.as_uuid(),
-            sellers: &input.2,
-            equipment: &input.3,
-        };
-        with_deposit_transaction(
-            self.store(),
-            keys,
-            &[],
-            &input,
-            |(repository, command, sellers, equipment, at), tx| {
-                Box::pin(async move {
-                    tx.ensure_lock_set(sellers, equipment, &[])?;
-                    match tx
-                        .arbitrate(
-                            DepositActor::Worker,
-                            DepositOperation::ExpireReservation,
-                            DepositTarget::Reservation(command.reservation_id),
-                            command.request_hash,
-                            None,
-                        )
-                        .await?
-                    {
-                        DepositArbitration::Replay(stored) => replay(&stored),
-                        DepositArbitration::First(writer) => {
-                            match expire_stage(repository, command, writer, *at).await? {
-                                FirstOutcome::Rejected(rejection) => {
-                                    Ok(PortOutcome::Rejected(rejection))
-                                }
-                                FirstOutcome::Accepted { receipt, children } => {
-                                    expire_children(tx.connection(), children).await?;
-                                    Ok(PortOutcome::Accepted(receipt))
-                                }
-                            }
-                        }
-                    }
-                })
-            },
+        deposit_command!(
+            self, command, sellers, equipment, extra at = at,
+            actor: DepositActor::Worker,
+            op: DepositOperation::ExpireReservation,
+            target: DepositTarget::Reservation(command.reservation_id),
+            request_id: None,
+            stage: |repository, writer| expire_stage(repository, command, writer, *at),
+            children: expire_children,
         )
-        .await
-        .map_err(WriteError::into_application)?
-        .into_result()
     }
 }

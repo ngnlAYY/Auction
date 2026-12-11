@@ -14,7 +14,7 @@ use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use super::rights::RightRow;
+use super::rights::{RightRow, parse_kind};
 use super::{PgRightsStore, TxError, lock_key};
 use crate::database::consignment::commands::errors::WriteError;
 
@@ -41,18 +41,6 @@ const fn obligation_kinds(kind: RightKind) -> &'static [&'static str] {
         RightKind::ClaimEquipment => &["withdrawn_return"],
         RightKind::WithdrawHeld | RightKind::LossCase => &[],
     }
-}
-
-fn parse_kind(text: &str) -> Option<RightKind> {
-    [
-        RightKind::ContinueOrder,
-        RightKind::ClaimEquipment,
-        RightKind::ClaimPayment,
-        RightKind::WithdrawHeld,
-        RightKind::LossCase,
-    ]
-    .into_iter()
-    .find(|kind| kind.as_str() == text)
 }
 
 async fn contract_counts(

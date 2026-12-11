@@ -4,10 +4,9 @@ use auction_application::consignment::{ConsignmentError, DepositBusinessRejectio
 use auction_domain::consignment::deposit::DepositError;
 use serde_json::Value;
 
-use crate::database::consignment::commands::DepositReceipt;
-use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
+use crate::database::consignment::commands::{DepositReceipt, DepositWriter};
 
 /// 同一事务内已落库的成功回执或确定拒绝。
 pub(super) enum PortOutcome<T> {

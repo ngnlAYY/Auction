@@ -1,19 +1,16 @@
 //! 寄售留言命令回执的幂等重放与本人命令回执解码。
 
-use auction_application::consignment::CommentAuthorRole;
-use auction_application::consignment::CreateCommentOutcome;
-use auction_application::consignment::CreateCommentReceipt;
-use auction_application::consignment::CreateCommentRejection;
-use auction_domain::CommandId;
-use auction_domain::UserId;
+use auction_application::consignment::{
+    CommentAuthorRole, CreateCommentOutcome, CreateCommentReceipt, CreateCommentRejection,
+};
+use auction_domain::{CommandId, UserId};
 use auction_time::Timestamp;
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
-use crate::database::consignment::interaction::ledger::receipt_str;
-use crate::database::consignment::interaction::ledger::receipt_uuid;
+use crate::database::consignment::interaction::ledger::{receipt_str, receipt_uuid};
 
 pub(super) fn decode_replay(
     stored: &StoredReceipt,

@@ -78,7 +78,7 @@ fn corrupt() -> TxError {
     TxError::Store(RightsStoreError::Unavailable)
 }
 
-fn parse_kind(text: &str) -> Option<RightKind> {
+pub(super) fn parse_kind(text: &str) -> Option<RightKind> {
     [
         RightKind::ContinueOrder,
         RightKind::ClaimEquipment,

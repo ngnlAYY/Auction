@@ -14,18 +14,16 @@ use auction_domain::{CommandId, UserId};
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::super::outcome::{FirstOutcome, domain, domain_write};
+use super::super::outcome::{FirstOutcome, domain, domain_write, reject};
 use super::super::primitives::{active_hold, database_now, lock_listing, transition};
 use super::super::repository::DepositRepository;
 use super::children::{
     active_intent, insert_hold_controls, insert_intent_controls, listing_positions,
     release_hold_group,
 };
-use crate::database::consignment::commands::DepositReceipt;
-use crate::database::consignment::commands::DepositWriter;
-use crate::database::consignment::commands::close_resources;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
+use crate::database::consignment::commands::{DepositReceipt, DepositWriter, close_resources};
 use crate::database::consignment::eligibility::claims::cancel_active_reservations;
 use crate::database::consignment::interaction::cancel_pending_offers_in_tx;
 use crate::database::consignment::listings::projection::ListingLockIdentity;
@@ -526,13 +524,4 @@ pub(super) async fn release_children(
         children.now,
     )
     .await
-}
-
-async fn reject<T, C>(
-    writer: DepositWriter<'_, '_, '_>,
-    rejection: DepositBusinessRejection,
-    now: auction_time::Timestamp,
-) -> Result<FirstOutcome<T, C>, WriteError> {
-    writer.finish_rejection(rejection, now).await?;
-    Ok(FirstOutcome::Rejected(rejection))
 }

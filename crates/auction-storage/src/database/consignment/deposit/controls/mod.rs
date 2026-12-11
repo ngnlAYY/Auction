@@ -12,12 +12,11 @@ use auction_application::core::RequestHash;
 use auction_domain::CommandId;
 use uuid::Uuid;
 
-use super::outcome::{FirstOutcome, PortOutcome, replay};
 use super::primitives::pre_read_identity;
 use super::repository::DepositRepository;
+use super::transaction::deposit_command;
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
-use crate::database::consignment::commands::session::{LockKeys, with_deposit_transaction};
+use crate::database::consignment::commands::ledger::DepositTarget;
 use stages::{
     hold_children, hold_stage, release_children, release_stage, withdrawal_children,
     withdrawal_stage,
@@ -37,49 +36,15 @@ impl CustodyControlStore for DepositRepository {
                 .map_err(WriteError::into_application)?;
             let sellers: Vec<_> = identity.iter().map(|id| id.seller_user_id).collect();
             let equipment: Vec<_> = identity.iter().map(|id| id.equipment.clone()).collect();
-            let input = (self, command, sellers, equipment);
-            let keys = LockKeys {
-                command_id: input.1.command_id.as_uuid(),
-                sellers: &input.2,
-                equipment: &input.3,
-            };
-            with_deposit_transaction(
-                self.store(),
-                keys,
-                &[],
-                &input,
-                |(repository, command, sellers, equipment), tx| {
-                    Box::pin(async move {
-                        tx.ensure_lock_set(sellers, equipment, &[])?;
-                        match tx
-                            .arbitrate(
-                                DepositActor::PublicUser(command.seller_user_id),
-                                DepositOperation::Withdraw,
-                                DepositTarget::Listing(command.listing_id),
-                                command.request_hash,
-                                command.request_id.as_deref(),
-                            )
-                            .await?
-                        {
-                            DepositArbitration::Replay(stored) => replay(&stored),
-                            DepositArbitration::First(writer) => {
-                                match withdrawal_stage(repository, command, writer).await? {
-                                    FirstOutcome::Rejected(rejection) => {
-                                        Ok(PortOutcome::Rejected(rejection))
-                                    }
-                                    FirstOutcome::Accepted { receipt, children } => {
-                                        withdrawal_children(tx.connection(), children).await?;
-                                        Ok(PortOutcome::Accepted(receipt))
-                                    }
-                                }
-                            }
-                        }
-                    })
-                },
+            deposit_command!(
+                self, command, sellers, equipment,
+                actor: DepositActor::PublicUser(command.seller_user_id),
+                op: DepositOperation::Withdraw,
+                target: DepositTarget::Listing(command.listing_id),
+                request_id: command.request_id.as_deref(),
+                stage: |repository, writer| withdrawal_stage(repository, command, writer),
+                children: withdrawal_children,
             )
-            .await
-            .map_err(WriteError::into_application)?
-            .into_result()
         })
     }
 
@@ -96,49 +61,15 @@ impl CustodyControlStore for DepositRepository {
                 .map_err(WriteError::into_application)?;
             let sellers: Vec<_> = identity.iter().map(|id| id.seller_user_id).collect();
             let equipment: Vec<_> = identity.iter().map(|id| id.equipment.clone()).collect();
-            let input = (self, command, sellers, equipment);
-            let keys = LockKeys {
-                command_id: input.1.command_id.as_uuid(),
-                sellers: &input.2,
-                equipment: &input.3,
-            };
-            with_deposit_transaction(
-                self.store(),
-                keys,
-                &[],
-                &input,
-                |(repository, command, sellers, equipment), tx| {
-                    Box::pin(async move {
-                        tx.ensure_lock_set(sellers, equipment, &[])?;
-                        match tx
-                            .arbitrate(
-                                DepositActor::Admin(command.admin_actor.clone()),
-                                DepositOperation::AdminDelist,
-                                DepositTarget::Listing(command.listing_id),
-                                command.request_hash,
-                                command.request_id.as_deref(),
-                            )
-                            .await?
-                        {
-                            DepositArbitration::Replay(stored) => replay(&stored),
-                            DepositArbitration::First(writer) => {
-                                match hold_stage(repository, command, writer).await? {
-                                    FirstOutcome::Rejected(rejection) => {
-                                        Ok(PortOutcome::Rejected(rejection))
-                                    }
-                                    FirstOutcome::Accepted { receipt, children } => {
-                                        hold_children(tx.connection(), children).await?;
-                                        Ok(PortOutcome::Accepted(receipt))
-                                    }
-                                }
-                            }
-                        }
-                    })
-                },
+            deposit_command!(
+                self, command, sellers, equipment,
+                actor: DepositActor::Admin(command.admin_actor.clone()),
+                op: DepositOperation::AdminDelist,
+                target: DepositTarget::Listing(command.listing_id),
+                request_id: command.request_id.as_deref(),
+                stage: |repository, writer| hold_stage(repository, command, writer),
+                children: hold_children,
             )
-            .await
-            .map_err(WriteError::into_application)?
-            .into_result()
         })
     }
 
@@ -155,49 +86,15 @@ impl CustodyControlStore for DepositRepository {
                 .map_err(WriteError::into_application)?;
             let sellers: Vec<_> = identity.iter().map(|id| id.seller_user_id).collect();
             let equipment: Vec<_> = identity.iter().map(|id| id.equipment.clone()).collect();
-            let input = (self, command, sellers, equipment);
-            let keys = LockKeys {
-                command_id: input.1.command_id.as_uuid(),
-                sellers: &input.2,
-                equipment: &input.3,
-            };
-            with_deposit_transaction(
-                self.store(),
-                keys,
-                &[],
-                &input,
-                |(repository, command, sellers, equipment), tx| {
-                    Box::pin(async move {
-                        tx.ensure_lock_set(sellers, equipment, &[])?;
-                        match tx
-                            .arbitrate(
-                                DepositActor::Admin(command.admin_actor.clone()),
-                                DepositOperation::ReleaseOperationsHold,
-                                DepositTarget::Listing(command.listing_id),
-                                command.request_hash,
-                                command.request_id.as_deref(),
-                            )
-                            .await?
-                        {
-                            DepositArbitration::Replay(stored) => replay(&stored),
-                            DepositArbitration::First(writer) => {
-                                match release_stage(repository, command, writer).await? {
-                                    FirstOutcome::Rejected(rejection) => {
-                                        Ok(PortOutcome::Rejected(rejection))
-                                    }
-                                    FirstOutcome::Accepted { receipt, children } => {
-                                        release_children(tx.connection(), children).await?;
-                                        Ok(PortOutcome::Accepted(receipt))
-                                    }
-                                }
-                            }
-                        }
-                    })
-                },
+            deposit_command!(
+                self, command, sellers, equipment,
+                actor: DepositActor::Admin(command.admin_actor.clone()),
+                op: DepositOperation::ReleaseOperationsHold,
+                target: DepositTarget::Listing(command.listing_id),
+                request_id: command.request_id.as_deref(),
+                stage: |repository, writer| release_stage(repository, command, writer),
+                children: release_children,
             )
-            .await
-            .map_err(WriteError::into_application)?
-            .into_result()
         })
     }
 

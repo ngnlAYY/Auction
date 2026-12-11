@@ -1,8 +1,6 @@
 //! 挂单公开问答与非公开可见留言的只读查询适配。
 
-use auction_application::consignment::CommentAuthorRole;
-use auction_application::consignment::ConsignmentError;
-use auction_application::consignment::ListingComment;
+use auction_application::consignment::{CommentAuthorRole, ConsignmentError, ListingComment};
 use auction_domain::UserId;
 use sqlx::Row;
 use sqlx::postgres::PgRow;

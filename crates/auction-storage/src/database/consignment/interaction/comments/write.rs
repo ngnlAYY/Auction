@@ -1,18 +1,12 @@
 //! 挂单公开问答与买卖双方留言的事务写入、资格检查、账本落盘与 MM 通知。
 
-use auction_application::consignment::CommentActor;
-use auction_application::consignment::CommentAuthorRole;
-use auction_application::consignment::ConsignmentError;
-use auction_application::consignment::CreateCommentCommand;
-use auction_application::consignment::CreateCommentOutcome;
-use auction_application::consignment::CreateCommentReceipt;
-use auction_application::consignment::CreateCommentRejection;
-use auction_application::consignment::INTERACTION_RESULT_COMMENT_RECEIVED;
-use auction_application::consignment::format_comment_received_body;
+use auction_application::consignment::{
+    CommentActor, CommentAuthorRole, ConsignmentError, CreateCommentCommand, CreateCommentOutcome,
+    CreateCommentReceipt, CreateCommentRejection, INTERACTION_RESULT_COMMENT_RECEIVED,
+    format_comment_received_body,
+};
 use auction_domain::UserId;
-use auction_domain::consignment::CommentGuestName;
-use auction_domain::consignment::ListingState;
-use auction_domain::consignment::parse_settlement_world;
+use auction_domain::consignment::{CommentGuestName, ListingState, parse_settlement_world};
 use auction_time::Timestamp;
 use serde_json::json;
 use sqlx::Row;
@@ -23,21 +17,17 @@ use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 use crate::database::consignment::commands::session::DepositTransaction;
-use crate::database::consignment::deposit::primitives::active_hold;
-use crate::database::consignment::deposit::primitives::database_now;
-use crate::database::consignment::deposit::primitives::mail_readiness;
-use crate::database::consignment::deposit::primitives::seller_name;
-use crate::database::consignment::deposit::primitives::service_control;
+use crate::database::consignment::deposit::primitives::{
+    active_hold, database_now, mail_readiness, seller_name, service_control,
+};
 use crate::database::consignment::eligibility::accounts::lock_seller_eligibility;
-use crate::database::consignment::interaction::ledger::InteractionActor;
-use crate::database::consignment::interaction::ledger::InteractionArbitration;
-use crate::database::consignment::interaction::ledger::InteractionCommandIdentity;
-use crate::database::consignment::interaction::ledger::InteractionOperation;
-use crate::database::consignment::interaction::ledger::arbitrate_interaction;
-use crate::database::consignment::interaction::ledger::insert_interaction_receipt;
-use crate::database::consignment::interaction::ledger::interaction_rejection_receipt;
-use crate::database::consignment::interaction::notify::ConsignmentNoticeCategory;
-use crate::database::consignment::interaction::notify::maybe_enqueue_interaction_notice_in_tx;
+use crate::database::consignment::interaction::ledger::{
+    InteractionActor, InteractionArbitration, InteractionCommandIdentity, InteractionOperation,
+    arbitrate_interaction, insert_interaction_receipt, interaction_rejection_receipt,
+};
+use crate::database::consignment::interaction::notify::{
+    ConsignmentNoticeCategory, maybe_enqueue_interaction_notice_in_tx,
+};
 use crate::database::consignment::listings::projection::lock_listings;
 use crate::database::consignment::refusal::buyer_sanction_pending;
 

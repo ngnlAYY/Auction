@@ -12,29 +12,20 @@ use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 use crate::database::operations::audit_health::AuditWriteResult as _;
 
-/// 互动写命令的 v2 账本操作码；对应 `000157` 扩展后的 CHECK 与回执约束。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::database::consignment) enum InteractionOperation {
-    UpdateDetails,
-    CreateComment,
-    CreateOffer,
-    WithdrawOffer,
-    AcceptOffer,
-    RejectOffer,
+auction_domain::closed_enum! {
+    /// 互动写命令的 v2 账本操作码；对应 `000157` 扩展后的 CHECK 与回执约束。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(in crate::database::consignment) enum InteractionOperation {
+        UpdateDetails => "update_details",
+        CreateComment => "create_comment",
+        CreateOffer => "create_offer",
+        WithdrawOffer => "withdraw_offer",
+        AcceptOffer => "accept_offer",
+        RejectOffer => "reject_offer",
+    }
 }
 
 impl InteractionOperation {
-    pub(in crate::database::consignment) const fn as_str(self) -> &'static str {
-        match self {
-            Self::UpdateDetails => "update_details",
-            Self::CreateComment => "create_comment",
-            Self::CreateOffer => "create_offer",
-            Self::WithdrawOffer => "withdraw_offer",
-            Self::AcceptOffer => "accept_offer",
-            Self::RejectOffer => "reject_offer",
-        }
-    }
-
     pub(in crate::database::consignment) const fn target_kind(self) -> &'static str {
         match self {
             Self::UpdateDetails | Self::CreateComment | Self::CreateOffer => "listing",

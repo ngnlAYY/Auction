@@ -4,20 +4,16 @@ mod read;
 mod replay;
 mod write;
 
-use auction_application::consignment::CommentActor;
-use auction_application::consignment::ConsignmentError;
-use auction_application::consignment::ConsignmentFuture;
-use auction_application::consignment::CreateCommentCommand;
-use auction_application::consignment::CreateCommentOutcome;
-use auction_application::consignment::ListingComment;
-use auction_application::consignment::ListingCommentStore;
+use auction_application::consignment::{
+    CommentActor, ConsignmentError, ConsignmentFuture, CreateCommentCommand, CreateCommentOutcome,
+    ListingComment, ListingCommentStore,
+};
 use auction_domain::UserId;
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::consignment::commands::session::LockKeys;
-use crate::database::consignment::commands::session::with_deposit_transaction_hooked;
+use crate::database::consignment::commands::session::{LockKeys, with_deposit_transaction_hooked};
 use crate::database::consignment::interaction::notify::wake_delivery_after_commit;
 use crate::database::consignment::listings::projection::pre_read_listing_identity;
 

@@ -12,16 +12,15 @@ use auction_domain::consignment::{ListingReason, ListingState};
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::outcome::{FirstOutcome, PortOutcome, conflict, replay};
+use super::outcome::{FirstOutcome, conflict, reject};
 use super::primitives::{database_now, transition};
 use super::repository::DepositRepository;
 use super::season_end::end_season_positions;
 use super::take_season_close::{close_unstarted_take_work, has_sibling_unstarted_take};
-use crate::database::consignment::commands::DepositWriter;
-use crate::database::consignment::commands::close_resources;
+use super::transaction::{deposit_command, no_children};
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
-use crate::database::consignment::commands::session::{LockKeys, with_deposit_transaction};
+use crate::database::consignment::commands::ledger::DepositTarget;
+use crate::database::consignment::commands::{DepositWriter, close_resources};
 use crate::database::consignment::listings::projection::{
     LockedListing, anonymous_seller_lock_key, lock_listings,
 };
@@ -35,52 +34,22 @@ impl SeasonStore for DepositRepository {
             if command.command_id.as_uuid().is_nil() {
                 return Err(ConsignmentError::InvalidCommandId);
             }
-            let keys = LockKeys {
-                command_id: command.command_id.as_uuid(),
-                sellers: &[command.seller_user_id.as_uuid()],
-                equipment: &[],
-            };
-            let input = (self, command);
-            with_deposit_transaction(
-                self.store(),
-                keys,
-                &[],
-                &input,
-                |(repository, command), tx| {
-                    Box::pin(async move {
-                        tx.ensure_lock_set(&[command.seller_user_id.as_uuid()], &[], &[])?;
-                        match tx
-                            .arbitrate(
-                                DepositActor::Worker,
-                                DepositOperation::SeasonNotice,
-                                DepositTarget::Season {
-                                    season_id: command.season.season_id.clone(),
-                                    calendar_version: command.season.calendar_version.as_bytes(),
-                                },
-                                command.request_hash,
-                                None,
-                            )
-                            .await?
-                        {
-                            DepositArbitration::Replay(stored) => replay(&stored),
-                            DepositArbitration::First(writer) => {
-                                match notice_stage(repository, command, writer).await? {
-                                    FirstOutcome::Rejected(rejection) => {
-                                        Ok(PortOutcome::Rejected(rejection))
-                                    }
-                                    FirstOutcome::Accepted { receipt, children } => {
-                                        notice_children(tx.connection(), children).await?;
-                                        Ok(PortOutcome::Accepted(receipt))
-                                    }
-                                }
-                            }
-                        }
-                    })
+            let sellers = [command.seller_user_id.as_uuid()];
+            deposit_command!(
+                self,
+                command,
+                sellers,
+                [],
+                actor: DepositActor::Worker,
+                op: DepositOperation::SeasonNotice,
+                target: DepositTarget::Season {
+                    season_id: command.season.season_id.clone(),
+                    calendar_version: command.season.calendar_version.as_bytes(),
                 },
+                request_id: None,
+                stage: |repository, writer| notice_stage(repository, command, writer),
+                children: notice_children,
             )
-            .await
-            .map_err(WriteError::into_application)?
-            .into_result()
         })
     }
 
@@ -95,52 +64,21 @@ impl SeasonStore for DepositRepository {
             let (sellers, equipment) = close_lock_keys(self.store(), command.target)
                 .await
                 .map_err(WriteError::into_application)?;
-            let input = (self, command, sellers, equipment);
-            let keys = LockKeys {
-                command_id: input.1.command_id.as_uuid(),
-                sellers: &input.2,
-                equipment: &input.3,
-            };
-            with_deposit_transaction(
-                self.store(),
-                keys,
-                &[],
-                &input,
-                |(repository, command, sellers, equipment), tx| {
-                    Box::pin(async move {
-                        tx.ensure_lock_set(sellers, equipment, &[])?;
-                        match tx
-                            .arbitrate(
-                                DepositActor::Worker,
-                                DepositOperation::SeasonClose,
-                                DepositTarget::Season {
-                                    season_id: command.season.season_id.clone(),
-                                    calendar_version: command.season.calendar_version.as_bytes(),
-                                },
-                                command.request_hash,
-                                None,
-                            )
-                            .await?
-                        {
-                            DepositArbitration::Replay(stored) => replay(&stored),
-                            DepositArbitration::First(mut writer) => {
-                                let now = database_now(writer.connection()).await?;
-                                match close_stage(repository, command, writer, now).await? {
-                                    FirstOutcome::Rejected(rejection) => {
-                                        Ok(PortOutcome::Rejected(rejection))
-                                    }
-                                    FirstOutcome::Accepted { receipt, .. } => {
-                                        Ok(PortOutcome::Accepted(receipt))
-                                    }
-                                }
-                            }
-                        }
-                    })
+            deposit_command!(
+                self, command, sellers, equipment,
+                actor: DepositActor::Worker,
+                op: DepositOperation::SeasonClose,
+                target: DepositTarget::Season {
+                    season_id: command.season.season_id.clone(),
+                    calendar_version: command.season.calendar_version.as_bytes(),
                 },
+                request_id: None,
+                stage: |repository, mut writer| {
+                    let now = database_now(writer.connection()).await?;
+                    close_stage(repository, command, writer, now)
+                },
+                children: no_children,
             )
-            .await
-            .map_err(WriteError::into_application)?
-            .into_result()
         })
     }
 }
@@ -520,59 +458,17 @@ impl DepositRepository {
         let (sellers, equipment) = close_lock_keys(self.store(), command.target)
             .await
             .map_err(WriteError::into_application)?;
-        let input = (self, command, sellers, equipment, at);
-        let keys = LockKeys {
-            command_id: input.1.command_id.as_uuid(),
-            sellers: &input.2,
-            equipment: &input.3,
-        };
-        with_deposit_transaction(
-            self.store(),
-            keys,
-            &[],
-            &input,
-            |(repository, command, sellers, equipment, at), tx| {
-                Box::pin(async move {
-                    tx.ensure_lock_set(sellers, equipment, &[])?;
-                    match tx
-                        .arbitrate(
-                            DepositActor::Worker,
-                            DepositOperation::SeasonClose,
-                            DepositTarget::Season {
-                                season_id: command.season.season_id.clone(),
-                                calendar_version: command.season.calendar_version.as_bytes(),
-                            },
-                            command.request_hash,
-                            None,
-                        )
-                        .await?
-                    {
-                        DepositArbitration::Replay(stored) => replay(&stored),
-                        DepositArbitration::First(writer) => {
-                            match close_stage(repository, command, writer, *at).await? {
-                                FirstOutcome::Rejected(rejection) => {
-                                    Ok(PortOutcome::Rejected(rejection))
-                                }
-                                FirstOutcome::Accepted { receipt, .. } => {
-                                    Ok(PortOutcome::Accepted(receipt))
-                                }
-                            }
-                        }
-                    }
-                })
+        deposit_command!(
+            self, command, sellers, equipment, extra at = at,
+            actor: DepositActor::Worker,
+            op: DepositOperation::SeasonClose,
+            target: DepositTarget::Season {
+                season_id: command.season.season_id.clone(),
+                calendar_version: command.season.calendar_version.as_bytes(),
             },
+            request_id: None,
+            stage: |repository, writer| close_stage(repository, command, writer, *at),
+            children: no_children,
         )
-        .await
-        .map_err(WriteError::into_application)?
-        .into_result()
     }
-}
-
-async fn reject<T, C>(
-    writer: DepositWriter<'_, '_, '_>,
-    rejection: DepositBusinessRejection,
-    now: auction_time::Timestamp,
-) -> Result<FirstOutcome<T, C>, WriteError> {
-    writer.finish_rejection(rejection, now).await?;
-    Ok(FirstOutcome::Rejected(rejection))
 }
