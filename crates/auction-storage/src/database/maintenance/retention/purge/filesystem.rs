@@ -199,6 +199,7 @@ pub(super) async fn consume_filesystem_artifact(
         .execute(&mut *transaction)
         .await
         .map_err(|source| RetentionPurgeError::Query { stage: "artifact_lock", source })?;
+    // 两个 OR 臂的谓词须与迁移 000160 的表达式部分索引逐字一致；改写查询必须同步新迁移。
     let consumed: bool = sqlx::query_scalar(
         "SELECT EXISTS (
              SELECT 1 FROM public.audit_records

@@ -29,6 +29,7 @@ mod forum_reply_targets;
 mod forum_sync_preview;
 mod fulfillment;
 mod key_rotation;
+mod lookup_indexes;
 mod lot_watch;
 mod mail_intake_resale;
 mod mail_templates;
