@@ -5,7 +5,8 @@
 //! `reconcile`。保护不变量 6、9：持久行只是候选入口，缺行或旧口径时回退为逐份投影，页内与投影不一致时失败关闭。
 
 use auction_application::consignment::{
-    AdminOrderQuery, AdminOrderRead, ConsignmentError, ListingPageWindow,
+    AdminOrder, AdminOrderQuery, AdminOrderRead, ConsignmentError, ListingPageWindow,
+    ListingReadPage, ListingWorld,
 };
 use auction_domain::consignment::OrderState;
 use auction_storage::{DatabaseStore, OrderHeadsRefresh};
@@ -102,6 +103,49 @@ async fn postgres_admin_orders_state_filter_uses_heads_only_when_all_are_current
     .await;
     assert_order_heads_match_projection(owner, &store).await;
     assert_eq!(both_states(&store).await, scanned, "持久行索引与扫描逐页一致");
+}
+
+/// 带世界范围的订单态筛选：范围内缺持久行时回退扫描，齐全时走持久行索引；两条路径的总数一致，且范围外的世界
+/// 没有合同时得到空页（范围判定只看范围内的合同，不被其它世界的缺行拖回扫描）。保护不变量 6、9。
+#[tokio::test]
+async fn postgres_admin_orders_state_filter_is_scoped_by_world_on_both_paths() {
+    let (database, store) = seeded(6).await;
+    let owner = database.maintenance_store().await.expect("维护连接");
+    let owner = owner.postgres_pool();
+    let scoped = |world: ListingWorld, state: OrderState| AdminOrderQuery {
+        world: Some(world),
+        ..query(1, state)
+    };
+    let withdrawing_count = (1..=6).filter(|n| withdrawing(*n)).count() as u64;
+
+    // 没有任何持久行：范围内缺行，回退扫描，仍按世界过滤。
+    let scanned = store
+        .list_admin_orders(scoped(ListingWorld::Main, OrderState::Withdrawing))
+        .await
+        .expect("扫描路径");
+    assert_eq!(scanned.total, withdrawing_count);
+    let other = store
+        .list_admin_orders(scoped(ListingWorld::Isekai, OrderState::Withdrawing))
+        .await
+        .expect("其它世界");
+    assert_eq!((other.total, other.items.len()), (0, 0));
+
+    // 持久行齐全：走持久行索引，结果与扫描一致。
+    put_heads_except(owner, 0).await;
+    let indexed = store
+        .list_admin_orders(scoped(ListingWorld::Main, OrderState::Withdrawing))
+        .await
+        .expect("索引路径");
+    assert_eq!(indexed.total, scanned.total);
+    let ids = |page: &ListingReadPage<AdminOrder>| -> Vec<Uuid> {
+        page.items.iter().map(|order| order.core.contract_id).collect()
+    };
+    assert_eq!(ids(&indexed), ids(&scanned));
+    let other = store
+        .list_admin_orders(scoped(ListingWorld::Isekai, OrderState::Reconcile))
+        .await
+        .expect("其它世界索引路径");
+    assert_eq!(other.total, 0);
 }
 
 /// 持久行齐全时页内任何一条投影与请求的订单态不一致（持久行过期）：整页失败关闭为不可用，不静默丢弃；

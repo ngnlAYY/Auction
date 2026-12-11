@@ -18,7 +18,7 @@ pub(crate) mod orders;
 pub(crate) mod quarantine;
 mod routes;
 #[cfg(test)]
-mod tests;
+pub(in crate::admin) mod tests;
 
 /// 正式 Admin 的寄售能力。命令仲裁在停用时仍可用。
 #[derive(Clone, Default)]

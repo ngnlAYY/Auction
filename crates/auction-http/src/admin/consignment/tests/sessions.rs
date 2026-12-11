@@ -22,7 +22,7 @@ use crate::middleware::security::{AdminHttpSecurity, HttpSecurityOptions};
 use crate::state::{AdminApiState, AdminPorts};
 
 /// 寄售处理器测试的 Admin 安全策略：只允许 [`ORIGIN`] 写入，写额度为 `mutation_limit`。
-pub(in crate::admin::consignment) fn admin_security(mutation_limit: u32) -> AdminHttpSecurity {
+pub(in crate::admin) fn admin_security(mutation_limit: u32) -> AdminHttpSecurity {
     AdminHttpSecurity::new(HttpSecurityOptions {
         cookie_secure: true,
         origins_enabled: true,
@@ -40,7 +40,7 @@ pub(in crate::admin::consignment) fn admin_security(mutation_limit: u32) -> Admi
 }
 
 /// 只注入 [`PlaceholderSessions`] 的 Admin state，写额度 100。
-pub(in crate::admin::consignment) fn placeholder_state() -> AdminApiState {
+pub(in crate::admin) fn placeholder_state() -> AdminApiState {
     AdminApiState::new(
         AdminPorts { session: Some(Arc::new(PlaceholderSessions)), ..Default::default() },
         admin_security(100),
@@ -48,7 +48,7 @@ pub(in crate::admin::consignment) fn placeholder_state() -> AdminApiState {
 }
 
 /// 带 Origin、JSON 类型与 CSRF 头的请求头；`authenticated` 为假时只缺会话 Cookie。
-pub(in crate::admin::consignment) fn admin_headers(authenticated: bool) -> HeaderMap {
+pub(in crate::admin) fn admin_headers(authenticated: bool) -> HeaderMap {
     let mut headers = HeaderMap::from_iter([
         (header::ORIGIN, HeaderValue::from_static(ORIGIN)),
         (header::CONTENT_TYPE, HeaderValue::from_static("application/json")),
@@ -68,7 +68,7 @@ pub(in crate::admin::consignment) fn admin_headers(authenticated: bool) -> Heade
 }
 
 /// 以 [`admin_headers`] 构造请求，并附上固定的对端地址。
-pub(in crate::admin::consignment) fn admin_request(
+pub(in crate::admin) fn admin_request(
     method: Method,
     uri: &str,
     body: Body,
@@ -80,23 +80,27 @@ pub(in crate::admin::consignment) fn admin_request(
     request
 }
 
-pub(in crate::admin::consignment) async fn send(app: &Router, request: Request<Body>) -> Response {
+pub(in crate::admin) async fn send(app: &Router, request: Request<Body>) -> Response {
     app.clone().oneshot(request).await.expect("HTTP 响应")
 }
 
 /// 断言状态码与 `no-store`，返回 JSON 正文。
-pub(in crate::admin::consignment) async fn json_body(
-    response: Response,
-    status: StatusCode,
-) -> Value {
+pub(in crate::admin) async fn json_body(response: Response, status: StatusCode) -> Value {
     assert_eq!(response.status(), status);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     let bytes = to_bytes(response.into_body(), 1 << 20).await.expect("HTTP 正文");
     serde_json::from_slice(&bytes).expect("HTTP JSON")
 }
 
+/// 只读状态码与 JSON 正文，不断言缓存头；缓存头由中间件添加，直接挂处理器的测试没有它。
+pub(in crate::admin) async fn status_and_json(response: Response) -> (StatusCode, Value) {
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 1 << 20).await.expect("HTTP 正文");
+    (status, serde_json::from_slice(&bytes).expect("HTTP JSON"))
+}
+
 /// 占位会话与 CSRF 都匹配时返回固定操作者，其余一律未认证；不支持登录。
-pub(in crate::admin::consignment) struct PlaceholderSessions;
+pub(in crate::admin) struct PlaceholderSessions;
 
 impl PlaceholderSessions {
     fn authenticate(

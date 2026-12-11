@@ -239,6 +239,28 @@ mod tests {
             );
         }
         assert_eq!(parse_optional_reference(&query(&[]), "reference"), Ok(None));
+        // 空字符串等同未提供筛选，而不是非法值。
+        assert_eq!(parse_optional_reference(&query(&[("reference", "")]), "reference"), Ok(None));
+        assert_eq!(parse_optional_timestamp(&query(&[("since", "")]), "since"), Ok(None));
+        assert_eq!(parse_optional_timestamp(&query(&[]), "since"), Ok(None));
+        assert!(parse_optional_timestamp(&query(&[("since", "2026-01-01")]), "since").is_err());
+        assert!(
+            parse_optional_timestamp(&query(&[("since", "2026-01-01T00:00:00Z")]), "since")
+                .is_ok_and(|value| value.is_some())
+        );
+    }
+
+    /// 非交付错误与非能力缺失错误统一退化为可重试的 503，不泄露原因。
+    #[tokio::test]
+    async fn non_delivery_errors_fall_back_to_temporarily_unavailable() {
+        let response = map_delivery_error(ApplicationError::FulfillmentDependencyUnavailable);
+        let status = response.status();
+        let body = to_bytes(response.into_body(), usize::MAX).await.expect("读取错误响应体");
+        let body: serde_json::Value = serde_json::from_slice(&body).expect("错误响应是 JSON");
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::SERVICE_UNAVAILABLE, Some("temporarily_unavailable"))
+        );
     }
 
     #[tokio::test]

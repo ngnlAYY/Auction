@@ -213,3 +213,88 @@ pub(crate) fn response_error(status: StatusCode, code: Option<&'static str>) {
     };
     record(level, "http_response", phase, safe_kind, DiagnosticContext::default());
 }
+
+#[cfg(test)]
+mod tests {
+    use auction_application::core::diagnostics::{DiagnosticContext, SafeErrorKind};
+    use auction_observability::HealthError;
+    use axum::http::{HeaderValue, StatusCode};
+    use axum::response::IntoResponse;
+
+    use super::{
+        connection_kind, debug, error_plain, health_kind, invalid_header, invalid_state, io_kind,
+        join_kind, mapped_response, panic_kind, repository_kind, response_error, response_status,
+        scope, timeout_kind, warn_plain,
+    };
+
+    /// 各类原因只投影为固定闭集类别，不读取原错误内容。
+    #[tokio::test]
+    async fn cause_projections_map_to_the_fixed_safe_kinds() {
+        assert_eq!(invalid_state(&"任意"), SafeErrorKind::DOMAIN_REJECTED);
+        assert_eq!(connection_kind(&"任意"), SafeErrorKind::REMOTE_TRANSPORT_ERROR);
+        assert_eq!(repository_kind(&"任意"), SafeErrorKind::REPOSITORY_FAILED);
+        assert_eq!(io_kind(&std::io::Error::other("x")), SafeErrorKind::IO_ERROR);
+        let header = HeaderValue::from_str("a\nb").expect_err("含换行的头值非法");
+        assert_eq!(invalid_header(&header), SafeErrorKind::REQUEST_ENCODING_ERROR);
+        let elapsed = tokio::time::timeout(std::time::Duration::ZERO, std::future::pending::<()>())
+            .await
+            .expect_err("永不完成的 future 必超时");
+        assert_eq!(timeout_kind(&elapsed), SafeErrorKind::TIMEOUT);
+        let joined = tokio::spawn(async { panic!("夹具 panic") }).await.expect_err("任务 panic");
+        assert_eq!(join_kind(&joined), SafeErrorKind::TASK_JOIN);
+        assert_eq!(panic_kind(&*joined.into_panic()), SafeErrorKind::TASK_PANIC);
+
+        for (error, expected) in [
+            (HealthError::InvalidCommand, SafeErrorKind::DOMAIN_REJECTED),
+            (HealthError::InvalidData, SafeErrorKind::DOMAIN_REJECTED),
+            (HealthError::StaleObservation, SafeErrorKind::EVIDENCE_EXPIRED),
+            (HealthError::Storage { message: "x".to_owned() }, SafeErrorKind::REPOSITORY_FAILED),
+        ] {
+            assert_eq!(health_kind(&error), expected);
+        }
+    }
+
+    /// 记录入口在请求作用域内外都不 panic；5xx 响应在同一请求内只去重记录一次，4xx 不记录。
+    #[tokio::test]
+    async fn record_helpers_work_inside_and_outside_a_request_scope() {
+        warn_plain("diagnostics_test", "outside", SafeErrorKind::DOMAIN_REJECTED);
+        error_plain("diagnostics_test", "outside", SafeErrorKind::DOMAIN_REJECTED);
+        scope(None, async {
+            warn_plain("diagnostics_test", "inside", SafeErrorKind::DOMAIN_REJECTED);
+            error_plain("diagnostics_test", "inside", SafeErrorKind::DOMAIN_REJECTED);
+            debug(
+                "diagnostics_test",
+                "inside",
+                SafeErrorKind::DOMAIN_REJECTED,
+                DiagnosticContext::default(),
+            );
+            for status in [
+                StatusCode::BAD_REQUEST,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                StatusCode::NOT_IMPLEMENTED,
+                StatusCode::BAD_GATEWAY,
+                StatusCode::SERVICE_UNAVAILABLE,
+                StatusCode::GATEWAY_TIMEOUT,
+                StatusCode::INSUFFICIENT_STORAGE,
+            ] {
+                response_status(status);
+            }
+            response_error(StatusCode::SERVICE_UNAVAILABLE, Some("feature_unavailable"));
+            response_error(StatusCode::BAD_GATEWAY, Some("feature_not_supported"));
+            for status in
+                [StatusCode::OK, StatusCode::INTERNAL_SERVER_ERROR, StatusCode::NOT_IMPLEMENTED]
+            {
+                let response = mapped_response(
+                    "diagnostics_test",
+                    "map",
+                    SafeErrorKind::DOMAIN_REJECTED,
+                    status.into_response(),
+                );
+                assert_eq!(response.status(), status, "映射不改变响应");
+            }
+        })
+        .await;
+        response_status(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+}

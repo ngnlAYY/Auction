@@ -118,3 +118,16 @@ test("transport decodes the success shell strictly per status", async () => {
     expect([index, await call({ statuses: [200, 202] })]).toEqual([index, expected]);
   }
 });
+
+// 不变量 6：带身份的 GET 收到 401 直接失败关闭为 unauthenticated，不进入响应外壳解码；
+// 同一 401 在无身份（userId 为 null）的读取上仍走外壳解码。
+test("transport maps an identity-bound GET 401 to unauthenticated without decoding", async () => {
+  stubFetch(() => new Response("not a shell", { status: 401 }));
+  expect(await call({ request: { method: "GET" } })).toEqual({
+    ok: false,
+    error: { status: 401, code: "unauthenticated" },
+  });
+  stubFetch(() => failureShell("unauthenticated", 401));
+  const anonymous = await call({ userId: null, request: { method: "GET" } });
+  expect(!anonymous.ok && anonymous.error.code).toBe("unauthenticated");
+});

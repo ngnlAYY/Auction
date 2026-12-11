@@ -184,7 +184,7 @@ mod tests {
     use auction_application::core::diagnostics::SafeErrorKind;
 
     use super::recording::records;
-    use super::{error_map, warn_map};
+    use super::{error_cause, error_map, error_world, warn_cause, warn_map, warn_world};
 
     /// 映射闭包只在出错时记录一次：级别、固定 kind/phase 与原错误的安全分类；成功值原样通过。
     #[test]
@@ -211,6 +211,28 @@ mod tests {
             vec![
                 ("warn", "map_helpers_test", "warn_phase", SafeErrorKind::CRYPTOGRAPHIC_ERROR),
                 ("error", "map_helpers_test", "error_phase", SafeErrorKind::DOMAIN_REJECTED),
+            ]
+        );
+    }
+
+    /// 默认上下文与带世界上下文的 cause 入口：WARN/ERROR 级别各自落在对应入口，
+    /// 安全类别都来自原错误的投影，且不论世界字符串是否在闭集内都只记录一次。
+    #[test]
+    fn cause_and_world_helpers_record_level_and_projection() {
+        records("cause_helpers_test");
+        warn_cause("cause_helpers_test", "warn_cause", &ring::error::Unspecified);
+        error_cause("cause_helpers_test", "error_cause", &ring::error::Unspecified);
+        warn_world("cause_helpers_test", "warn_world", &ring::error::Unspecified, "main");
+        error_world("cause_helpers_test", "error_world", &ring::error::Unspecified, "unknown");
+
+        let crypto = SafeErrorKind::CRYPTOGRAPHIC_ERROR;
+        assert_eq!(
+            records("cause_helpers_test"),
+            vec![
+                ("warn", "cause_helpers_test", "warn_cause", crypto),
+                ("error", "cause_helpers_test", "error_cause", crypto),
+                ("warn", "cause_helpers_test", "warn_world", crypto),
+                ("error", "cause_helpers_test", "error_world", crypto),
             ]
         );
     }

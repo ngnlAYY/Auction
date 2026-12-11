@@ -38,12 +38,6 @@ impl Deref for TempRoot {
     }
 }
 
-impl AsRef<Path> for TempRoot {
-    fn as_ref(&self) -> &Path {
-        &self.0
-    }
-}
-
 impl Drop for TempRoot {
     fn drop(&mut self) {
         // 用例可能收紧过根目录或封存过子目录，先递归恢复权限再删除。

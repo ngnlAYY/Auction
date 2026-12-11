@@ -118,3 +118,61 @@ pub(crate) fn storage_unavailable(message: &'static str) -> Response {
 pub(crate) fn not_found_error() -> (StatusCode, Json<ApiErrorResponse>) {
     api_error(StatusCode::NOT_FOUND, "not_found", "请求的资源不存在")
 }
+
+#[cfg(test)]
+mod tests {
+    use axum::Json;
+    use axum::body::to_bytes;
+    use axum::http::{StatusCode, Uri};
+    use axum::response::{IntoResponse, Response};
+    use serde_json::Value;
+
+    use super::{Reject, decode_json, not_found_error, require_empty_query, storage_unavailable};
+
+    async fn code_of(response: Response) -> (StatusCode, Value) {
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 1 << 16).await.expect("读取错误响应体");
+        (status, serde_json::from_slice(&body).expect("错误响应是 JSON"))
+    }
+
+    /// 三种 `Reject` 来源（整响应、状态码加信封、已装箱响应）都原样转回响应，不改状态码与正文。
+    #[tokio::test]
+    async fn reject_conversions_return_the_original_response() {
+        let from_pair = Reject::from(not_found_error());
+        assert_eq!(code_of(from_pair.into_response()).await.1["code"], "not_found");
+        let from_response = Reject::from(storage_unavailable("存储不可用"));
+        let (status, body) = code_of(from_response.into_response()).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::SERVICE_UNAVAILABLE, Some("storage_unavailable"))
+        );
+        let boxed = Reject::from(Box::new(StatusCode::IM_A_TEAPOT.into_response()));
+        assert_eq!(boxed.into_response().status(), StatusCode::IM_A_TEAPOT);
+        let json_pair: (StatusCode, Json<auction_contracts::ApiErrorResponse>) = not_found_error();
+        assert_eq!(Reject::from(json_pair).into_response().status(), StatusCode::NOT_FOUND);
+    }
+
+    /// 命令正文解码失败一律是不回显原因的稳定 400；查询串非空即拒绝，空查询与无查询放行。
+    #[tokio::test]
+    async fn decoders_reject_with_stable_codes() {
+        assert_eq!(decode_json::<u8>(b"7").ok(), Some(7));
+        let Err(rejected) = decode_json::<u8>(b"not json") else {
+            panic!("非法 JSON 应被拒绝")
+        };
+        let (status, body) = code_of(rejected.into_response()).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_json"))
+        );
+
+        let plain: Uri = "/x".parse().expect("URI");
+        let empty: Uri = "/x?".parse().expect("URI");
+        let query: Uri = "/x?a=1".parse().expect("URI");
+        assert!(require_empty_query(&plain, "提示").is_ok());
+        assert!(require_empty_query(&empty, "提示").is_ok());
+        let Err(rejected) = require_empty_query(&query, "提示") else {
+            panic!("带查询串应被拒绝")
+        };
+        assert_eq!(code_of(rejected.into_response()).await.1["code"], "invalid_query");
+    }
+}

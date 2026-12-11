@@ -3,5 +3,5 @@
 mod commands;
 mod fixture;
 mod guards;
-pub(in crate::admin::consignment) mod sessions;
+pub(in crate::admin) mod sessions;
 mod trace;

@@ -53,6 +53,8 @@ struct FakeState {
     calls: usize,
     corrupt_receipt: bool,
     wrong_command: bool,
+    /// 读取永不完成，用于验证读取超时。
+    hang_reads: bool,
 }
 
 type RecordLossCaseOutcomeCommandKey = (Uuid, u64, &'static str, Uuid, String);
@@ -66,6 +68,7 @@ impl FakeCases {
                 calls: 0,
                 corrupt_receipt: false,
                 wrong_command: false,
+                hang_reads: false,
             }),
         }
     }
@@ -87,8 +90,12 @@ impl LossCaseAdmin for FakeCases {
         let mut state = self.state.lock().expect("端口状态");
         state.calls += 1;
         let version = state.version;
+        let hang = state.hang_reads;
         drop(state);
         Box::pin(async move {
+            if hang {
+                std::future::pending::<()>().await;
+            }
             if position_id != POSITION {
                 return Ok(None);
             }
@@ -587,4 +594,35 @@ async fn loss_proof_replays_the_original_receipt_without_echoing_the_note() {
     assert_eq!(error["code"], "command_id_conflict");
     assert_eq!(confirms.proofs.lock().expect("账本").len(), 1);
     assert_eq!(*confirms.proof_calls.lock().expect("调用数"), 3);
+}
+
+/// 损失案件与灭失确认服务都没装配时，读写入口一律 503 `consignment_unavailable`，不触达任何端口；
+/// 请求体合法才会走到端口缺失分支。
+#[tokio::test]
+async fn missing_loss_services_fail_closed_as_unavailable() {
+    let app = mount(Router::new()).with_state(placeholder_state());
+    let get = admin_request(Method::GET, &case_path(POSITION), Body::empty(), true);
+    let reply = json_body(send(&app, get).await, StatusCode::SERVICE_UNAVAILABLE).await;
+    assert_eq!(reply["code"], "consignment_unavailable");
+    for (path, body) in [
+        (outcome_path(POSITION), outcome_body(COMMAND, 1)),
+        (proof_path(POSITION), proof_body(COMMAND, "fake-source")),
+        (confirm_path(POSITION), confirm_body(COMMAND, 1)),
+    ] {
+        let request = admin_request(Method::POST, &path, Body::from(body.to_string()), true);
+        let reply = json_body(send(&app, request).await, StatusCode::SERVICE_UNAVAILABLE).await;
+        assert_eq!(reply["code"], "consignment_unavailable", "{path}");
+    }
+}
+
+/// 案件读取超时是依赖不可用（503），而不是 404 或其它业务拒绝；超时只可原样重读。
+#[tokio::test(start_paused = true)]
+async fn case_read_timeout_maps_to_unavailable() {
+    let port = Arc::new(FakeCases::new());
+    port.state.lock().expect("端口状态").hang_reads = true;
+    let app = setup(&port);
+    let get = admin_request(Method::GET, &case_path(POSITION), Body::empty(), true);
+    let reply = json_body(send(&app, get).await, StatusCode::SERVICE_UNAVAILABLE).await;
+    assert_eq!(reply["code"], "consignment_unavailable");
+    assert_eq!(port.calls(), 1);
 }

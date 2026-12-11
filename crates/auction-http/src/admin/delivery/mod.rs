@@ -11,6 +11,8 @@ mod mapping;
 mod projection;
 mod sent_proof;
 mod support;
+#[cfg(test)]
+mod tests;
 
 pub(crate) use boundary::{
     feature_unavailable, map_delivery_error, parse_optional_filter, parse_optional_reference,

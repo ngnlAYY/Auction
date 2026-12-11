@@ -73,3 +73,83 @@ impl ReturnTransactionError {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use auction_application::core::{ApplicationError, RepositoryError};
+    use auction_application::settlement::{FundingError, SettlementReturnError};
+
+    use super::ReturnTransactionError;
+    use crate::database::mail::delivery::MailDeliveryTransactionError;
+
+    /// 每个来源错误都落入对应分类，邮箱巡检事务的两种错误折叠为 SQL 失败或仓储拒绝。
+    #[test]
+    fn conversions_land_in_the_matching_variant() {
+        assert!(matches!(
+            ReturnTransactionError::from(sqlx::Error::RowNotFound),
+            ReturnTransactionError::Sqlx(sqlx::Error::RowNotFound)
+        ));
+        assert!(matches!(
+            ReturnTransactionError::from(SettlementReturnError::Stale),
+            ReturnTransactionError::Business(SettlementReturnError::Stale)
+        ));
+        assert!(matches!(
+            ReturnTransactionError::from(FundingError::Conflict),
+            ReturnTransactionError::Funding(FundingError::Conflict)
+        ));
+        assert!(matches!(
+            ReturnTransactionError::from(RepositoryError::Timeout),
+            ReturnTransactionError::Repository(RepositoryError::Timeout)
+        ));
+        assert!(matches!(
+            ReturnTransactionError::from(MailDeliveryTransactionError::Sqlx(
+                sqlx::Error::PoolTimedOut
+            )),
+            ReturnTransactionError::Sqlx(sqlx::Error::PoolTimedOut)
+        ));
+        assert!(matches!(
+            ReturnTransactionError::from(MailDeliveryTransactionError::Rejected(
+                RepositoryError::Unavailable
+            )),
+            ReturnTransactionError::Repository(RepositoryError::Unavailable)
+        ));
+    }
+
+    /// 有界重试闭集只含资金 owner 的序列化冲突与 SQL 层观察到的冲突；业务结论、其它资金错误、
+    /// 仓储拒绝与非冲突 SQL 失败一律不重跑整次事务。
+    #[test]
+    fn only_serialization_conflicts_are_retryable() {
+        assert!(ReturnTransactionError::Funding(FundingError::SerializationConflict).retryable());
+        for error in [
+            ReturnTransactionError::Funding(FundingError::Conflict),
+            ReturnTransactionError::Business(SettlementReturnError::Stale),
+            ReturnTransactionError::Repository(RepositoryError::Unavailable),
+            ReturnTransactionError::Sqlx(sqlx::Error::RowNotFound),
+        ] {
+            assert!(!error.retryable(), "{error:?}");
+        }
+    }
+
+    /// 离开存储层：业务与仓储错误保留类型化分类，资金失败只暴露不可用，SQL 失败只暴露安全分类。
+    #[test]
+    fn into_application_keeps_typed_classes_and_hides_funding_and_sql_detail() {
+        assert!(matches!(
+            ReturnTransactionError::Business(SettlementReturnError::Stale).into_application(),
+            ApplicationError::SettlementReturn(SettlementReturnError::Stale)
+        ));
+        assert!(matches!(
+            ReturnTransactionError::Funding(FundingError::Storage).into_application(),
+            ApplicationError::SettlementReturn(SettlementReturnError::Unavailable)
+        ));
+        assert!(matches!(
+            ReturnTransactionError::Repository(RepositoryError::Timeout).into_application(),
+            ApplicationError::Repository(RepositoryError::Timeout)
+        ));
+        for error in [sqlx::Error::RowNotFound, sqlx::Error::PoolTimedOut] {
+            assert!(matches!(
+                ReturnTransactionError::Sqlx(error).into_application(),
+                ApplicationError::Repository(_)
+            ));
+        }
+    }
+}

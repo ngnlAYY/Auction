@@ -149,12 +149,147 @@ fn map_recovery_confirmation(
 
 #[cfg(test)]
 mod tests {
-    use auction_application::core::ApplicationError;
-    use auction_application::recovery::RecoveryCommandError;
-    use axum::body::to_bytes;
-    use axum::http::StatusCode;
+    use std::sync::Arc;
 
+    use auction_application::core::{ApplicationError, ApplicationFuture};
+    use auction_application::recovery::{
+        RecoveryCommandError, RecoveryCommandPort, RecoveryConfirmationCommand,
+        RecoveryConfirmationResult,
+    };
+    use axum::Router;
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Method, StatusCode, header};
+    use axum::routing::post;
+    use serde_json::{Value, json};
+
+    use super::admin_confirm_recovery;
+    use crate::admin::consignment::tests::sessions::{
+        PlaceholderSessions, admin_request, admin_security, send, status_and_json,
+    };
     use crate::session::map_recovery_command_error;
+    use crate::state::{AdminApiState, AdminPorts};
+
+    const RECOVERY: &str = "00000000-0000-4000-8000-0000000000e1";
+    const COMMAND: &str = "00000000-0000-4000-8000-0000000000c2";
+
+    /// 回显命令的端口替身；`bump` 是结果版本相对期望版本的增量，0 模拟存储返回未推进的版本。
+    struct EchoRecovery {
+        bump: i64,
+    }
+
+    impl RecoveryCommandPort for EchoRecovery {
+        fn confirm_recovery(
+            &self,
+            command: RecoveryConfirmationCommand,
+        ) -> ApplicationFuture<'_, RecoveryConfirmationResult> {
+            let result = RecoveryConfirmationResult {
+                recovery_id: command.recovery_id,
+                action: command.action,
+                stage: "resolved".to_owned(),
+                resolution: "ok".to_owned(),
+                state_version: command.expected_state_version + self.bump,
+                relisted_auction_id: None,
+                relisted_lot_id: None,
+            };
+            Box::pin(async move { Ok(result) })
+        }
+    }
+
+    fn router(port: Option<Arc<dyn RecoveryCommandPort>>) -> Router {
+        let ports = AdminPorts {
+            session: Some(Arc::new(PlaceholderSessions)),
+            recovery_commands: port,
+            ..Default::default()
+        };
+        Router::new()
+            .route("/recoveries/{recovery_id}/confirm", post(admin_confirm_recovery))
+            .with_state(AdminApiState::new(ports, admin_security(100)))
+    }
+
+    fn body(version: i64, action: &str, reason: &str) -> String {
+        json!({"command_id": COMMAND, "expected_state_version": version, "action": action, "reason": reason})
+            .to_string()
+    }
+
+    async fn post_body(app: &Router, path: &str, body: String) -> (StatusCode, Value) {
+        let response = send(app, admin_request(Method::POST, path, Body::from(body), true)).await;
+        status_and_json(response).await
+    }
+
+    /// 确认入口的全部请求校验在触达端口之前失败关闭：ID、查询串、媒体类型、JSON 形状、
+    /// 命令 ID、版本 fence 与动作都有独立的稳定错误码；校验全过但端口缺失为 501。
+    #[tokio::test]
+    async fn confirm_validates_the_request_before_the_port() {
+        let app = router(None);
+        let path = format!("/recoveries/{RECOVERY}/confirm");
+        let code = |(status, value): (StatusCode, Value)| {
+            (status, value["code"].as_str().unwrap_or_default().to_owned())
+        };
+        let bad = StatusCode::BAD_REQUEST;
+        assert_eq!(
+            code(post_body(&app, "/recoveries/nope/confirm", body(1, "reclaimed", "")).await),
+            (bad, "invalid_recovery_command".into())
+        );
+        assert_eq!(
+            code(post_body(&app, &format!("{path}?x=1"), body(1, "reclaimed", "")).await),
+            (bad, "invalid_query".into())
+        );
+        assert_eq!(code(post_body(&app, &path, "{".into()).await), (bad, "invalid_json".into()));
+        // 未知字段被 deny_unknown_fields 拒绝。
+        assert_eq!(
+            code(post_body(&app, &path, r#"{"x":1}"#.into()).await),
+            (bad, "invalid_json".into())
+        );
+        // 整体 null 解码为零值，再由命令边界拒绝。
+        assert_eq!(
+            code(post_body(&app, &path, "null".into()).await),
+            (bad, "invalid_recovery_command".into())
+        );
+        let bad_command =
+            json!({"command_id": "x", "expected_state_version": 1, "action": "reclaimed"});
+        assert_eq!(
+            code(post_body(&app, &path, bad_command.to_string()).await),
+            (bad, "invalid_recovery_command".into())
+        );
+        assert_eq!(
+            code(post_body(&app, &path, body(0, "reclaimed", "")).await),
+            (bad, "invalid_recovery_command".into())
+        );
+        assert_eq!(
+            code(post_body(&app, &path, body(1, "explode", "")).await),
+            (bad, "invalid_recovery_command".into())
+        );
+        assert_eq!(
+            code(post_body(&app, &path, body(1, "reclaimed", "")).await),
+            (StatusCode::NOT_IMPLEMENTED, "feature_not_supported".into())
+        );
+
+        let mut request =
+            admin_request(Method::POST, &path, Body::from(body(1, "reclaimed", "")), true);
+        request.headers_mut().insert(header::CONTENT_TYPE, "text/plain".parse().expect("头值"));
+        let response = send(&app, request).await;
+        let (status, value) = status_and_json(response).await;
+        assert_eq!(value["code"], "unsupported_media_type");
+        assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+
+    /// 端口成功时投影结果；结果版本未越过期望版本（存储违约）按内部错误失败关闭，不把假成功交给浏览器。
+    #[tokio::test]
+    async fn confirm_projects_the_result_and_rejects_a_stale_version_echo() {
+        let path = format!("/recoveries/{RECOVERY}/confirm");
+        let ok = router(Some(Arc::new(EchoRecovery { bump: 1 })));
+        let (status, value) = post_body(&ok, &path, body(4, "cancelled", "原因")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(value["data"]["recovery"]["state_version"], 5);
+        assert_eq!(value["data"]["recovery"]["action"], "cancelled");
+
+        let stale = router(Some(Arc::new(EchoRecovery { bump: 0 })));
+        let (status, value) = post_body(&stale, &path, body(4, "cancelled", "原因")).await;
+        assert_eq!(
+            (status, value["code"].as_str()),
+            (StatusCode::INTERNAL_SERVER_ERROR, Some("internal_error"))
+        );
+    }
 
     async fn mapped(error: RecoveryCommandError) -> (StatusCode, serde_json::Value) {
         let response = map_recovery_command_error(ApplicationError::RecoveryCommand(error));

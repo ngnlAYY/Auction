@@ -1371,3 +1371,38 @@ async fn v2_listing_detail_with_invalid_collision_shape_fails_closed() {
         failure(response, StatusCode::SERVICE_UNAVAILABLE, "consignment_unavailable").await;
     }
 }
+
+/// 隔离与止售的读写端口都没装配时失败关闭：启用态返回 503，停用态的下架返回 404 停用错误；
+/// 请求体先通过校验，才会走到端口缺失分支。
+#[tokio::test]
+async fn missing_deposit_ports_fail_closed_with_unavailable_or_disabled() {
+    let version = |extra: Value| {
+        let mut base = json!({"command_id": COMMAND, "expected_version": 3});
+        base.as_object_mut().expect("对象").extend(extra.as_object().expect("对象").clone());
+        base
+    };
+    let calls = [
+        (DETAIL, format!("{QUARANTINE}"), "", None),
+        (DETAIL, format!("{QUARANTINE}"), "/recheck", Some(version(json!({})))),
+        (
+            DETAIL,
+            format!("{QUARANTINE}"),
+            "/release-quarantine",
+            Some(version(json!({"observation_id": fixture_uuid(0x81), "proposed_kind": "accept"}))),
+        ),
+        (LISTINGS, format!("{LISTING}"), "/release-hold", Some(version(json!({"hold_id": HOLD})))),
+        (LISTINGS, format!("{LISTING}"), "/delist", Some(version(json!({"reason": REASON})))),
+    ];
+    let enabled = router(placeholder_state().with_deposit(true, None, None));
+    for (base, id, suffix, body) in &calls {
+        let uri = format!("{base}/{id}{suffix}");
+        let request = body.clone().map_or_else(|| get(&uri), |body| post(&uri, body));
+        let response = send(&enabled, request).await;
+        failure(response, StatusCode::SERVICE_UNAVAILABLE, "consignment_unavailable").await;
+    }
+    // 停用且没有命令服务：下架是明确的停用错误，而不是可重试的不可用。
+    let disabled = router(placeholder_state().with_deposit(false, None, None));
+    let (base, id, suffix, body) = &calls[4];
+    let request = post(&format!("{base}/{id}{suffix}"), body.clone().expect("下架请求体"));
+    failure(send(&disabled, request).await, StatusCode::NOT_FOUND, "consignment_disabled").await;
+}
