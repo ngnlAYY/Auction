@@ -12,7 +12,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
 use crate::diagnostics;
-use crate::errors::api_error;
+use crate::errors::api_response;
 use crate::middleware::boundary::request_id;
 use crate::middleware::strict_json;
 use crate::query::parse_public_uuid;
@@ -40,23 +40,20 @@ pub(crate) async fn place_bid(
             Err(response) => return *response,
         };
     let Ok(command_uuid) = parse_public_uuid(&input.command_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效")
-            .into_response();
+        return api_response(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效");
     };
     let amount = match BidAmount::new(input.amount) {
         Ok(amount) => amount,
         Err(DomainError::InvalidAmount { .. }) if input.amount <= 0 => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid_amount", "出价金额无效")
-                .into_response();
+            return api_response(StatusCode::BAD_REQUEST, "invalid_amount", "出价金额无效");
         }
         // 旧 v1 只在 HTTP 层拒绝非正数；正数的网格错误由命令 owner 返回通用依赖外壳。
         Err(DomainError::InvalidAmount { .. }) => {
-            return api_error(
+            return api_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "temporarily_unavailable",
                 "服务暂时不可用",
-            )
-            .into_response();
+            );
         }
         Err(diagnostic_cause) => {
             diagnostics::warn(

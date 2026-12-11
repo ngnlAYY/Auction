@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use super::mapping::map_proxy_command_response;
 use crate::diagnostics;
-use crate::errors::{api_error, not_found_error};
+use crate::errors::{api_response, not_found_error};
 use crate::middleware::boundary::request_id;
 use crate::middleware::strict_json;
 use crate::query::parse_public_uuid;
@@ -46,19 +46,16 @@ pub(crate) async fn create_proxy_authorization(
             Err(response) => return *response,
         };
     let Ok(command_uuid) = parse_public_uuid(&input.command_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效")
-            .into_response();
+        return api_response(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效");
     };
     if input.maximum_amount <= 0 {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_maximum_amount", "代理上限无效")
-            .into_response();
+        return api_response(StatusCode::BAD_REQUEST, "invalid_maximum_amount", "代理上限无效");
     }
     let mode = match input.mode.as_str() {
         "fast" => ProxyMode::Fast,
         "slow" => ProxyMode::Slow,
         _ => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid_proxy_mode", "代理模式无效")
-                .into_response();
+            return api_response(StatusCode::BAD_REQUEST, "invalid_proxy_mode", "代理模式无效");
         }
     };
     // 旧 v1 在正数网格校验前先确认 lot 对当前 Public projection 可见。
@@ -69,12 +66,11 @@ pub(crate) async fn create_proxy_authorization(
         Ok(amount) => amount,
         // 兼容旧 v1 的两阶段分类：正数网格错误失败关闭为依赖不可用，不进入竞价事务。
         Err(DomainError::InvalidAmount { .. }) => {
-            return api_error(
+            return api_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "temporarily_unavailable",
                 "服务暂时不可用",
-            )
-            .into_response();
+            );
         }
         Err(diagnostic_cause) => {
             diagnostics::warn(
@@ -156,8 +152,11 @@ pub(crate) async fn lower_proxy_authorization(
             Err(response) => return *response,
         };
     let Ok(authorization_uuid) = parse_public_uuid(&authorization_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_authorization_id", "代理授权 ID 无效")
-            .into_response();
+        return api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_authorization_id",
+            "代理授权 ID 无效",
+        );
     };
     let input: LowerProxyAuthorizationRequest =
         match strict_json::decode_after_guard(&headers, body, 4 << 10).await {
@@ -165,12 +164,10 @@ pub(crate) async fn lower_proxy_authorization(
             Err(response) => return *response,
         };
     let Ok(command_uuid) = parse_public_uuid(&input.command_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效")
-            .into_response();
+        return api_response(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效");
     };
     if input.maximum_amount <= 0 {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_maximum_amount", "代理上限无效")
-            .into_response();
+        return api_response(StatusCode::BAD_REQUEST, "invalid_maximum_amount", "代理上限无效");
     }
     // lower 与创建代理保持相同的旧边界：隐藏 lot 优先于正数但非信用网格的金额。
     if let Some(response) = require_visible_proxy_lot(&state, lot_uuid).await {
@@ -180,12 +177,11 @@ pub(crate) async fn lower_proxy_authorization(
         Ok(amount) => amount,
         // 降低上限沿用代理创建的旧 wire 分类，且不因兼容外壳放宽领域网格。
         Err(DomainError::InvalidAmount { .. }) => {
-            return api_error(
+            return api_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "temporarily_unavailable",
                 "服务暂时不可用",
-            )
-            .into_response();
+            );
         }
         Err(diagnostic_cause) => {
             diagnostics::warn(
@@ -264,10 +260,11 @@ pub(crate) async fn lower_proxy_authorization(
 /// 旧 v1 只允许对当前公开 projection 中可见的 lot 创建或降低代理授权。
 async fn require_visible_proxy_lot(state: &PublicApiState, lot_id: Uuid) -> Option<Response> {
     let Some(reader) = state.lots() else {
-        return Some(
-            api_error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
-                .into_response(),
-        );
+        return Some(api_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "temporarily_unavailable",
+            "服务暂时不可用",
+        ));
     };
     match reader.public_lot(lot_id).await {
         Ok(Some(_)) => None,
@@ -279,14 +276,11 @@ async fn require_visible_proxy_lot(state: &PublicApiState, lot_id: Uuid) -> Opti
                 DiagnosticError::diagnostic_kind(&diagnostic_cause),
                 DiagnosticContext::default(),
             );
-            Some(
-                api_error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "temporarily_unavailable",
-                    "服务暂时不可用",
-                )
-                .into_response(),
-            )
+            Some(api_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "temporarily_unavailable",
+                "服务暂时不可用",
+            ))
         }
     }
 }

@@ -6,6 +6,9 @@ use auction_observability::ProcessMetrics;
 
 use crate::middleware::HttpBoundary;
 
+#[macro_use]
+mod port_macros;
+
 mod admin;
 mod public;
 

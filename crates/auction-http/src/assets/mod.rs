@@ -212,6 +212,7 @@ mod tests {
     use super::{
         IMF_FIXDATE, serve, serve_admin_asset, serve_admin_setup_asset, serve_public_asset,
     };
+    use crate::server::contract_fixtures::NoAssets;
     use crate::server::public_router_with_web_script_policy;
     use crate::{PublicApiState, WebScriptPolicy};
 
@@ -359,18 +360,6 @@ mod tests {
             ]
             .into_iter()
             .map(Cow::Borrowed)
-        }
-    }
-
-    struct NoAssets;
-
-    impl rust_embed::RustEmbed for NoAssets {
-        fn get(_path: &str) -> Option<EmbeddedFile> {
-            None
-        }
-
-        fn iter() -> impl Iterator<Item = Cow<'static, str>> {
-            std::iter::empty()
         }
     }
 

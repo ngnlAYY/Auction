@@ -11,7 +11,7 @@ use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 
-use crate::errors::{api_error, query_rejection};
+use crate::errors::{api_response, query_rejection};
 use crate::query::parse_query;
 use crate::server::build_identity::build_id;
 use crate::session::rate_limited_response;
@@ -117,7 +117,7 @@ fn valid_build_id(value: &str) -> bool {
 }
 
 fn unexpected_body() -> Response {
-    api_error(StatusCode::BAD_REQUEST, "unexpected_body", "该接口不接受请求体").into_response()
+    api_response(StatusCode::BAD_REQUEST, "unexpected_body", "该接口不接受请求体")
 }
 
 #[cfg(test)]

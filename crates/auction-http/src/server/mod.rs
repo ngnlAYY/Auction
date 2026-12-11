@@ -339,6 +339,11 @@ pub(crate) mod contract_fixtures {
         }
     }
 
+    /// 以固定 v4 前缀与后缀构造稳定的测试 UUID，供各寄售 HTTP 测试共用。
+    pub(crate) const fn fixture_uuid(suffix: u128) -> Uuid {
+        Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0000 + suffix)
+    }
+
     pub(crate) fn admin_state() -> AdminApiState {
         admin_state_with(AdminPorts::default())
     }
@@ -351,7 +356,8 @@ pub(crate) mod contract_fixtures {
         )
     }
 
-    struct NoAssets;
+    /// 不带任何嵌入资源的 `RustEmbed` 替身，供只验证路由与协议边界的测试共用。
+    pub(crate) struct NoAssets;
 
     impl rust_embed::RustEmbed for NoAssets {
         fn get(_path: &str) -> Option<rust_embed::EmbeddedFile> {

@@ -119,15 +119,6 @@ impl AdminApiState {
         self.runtime_switches.as_ref()
     }
 
-    /// 注入出站通知模板的修订读写端口。
-    pub fn with_mail_templates(
-        mut self,
-        store: Arc<dyn auction_application::mail_templates::MailTemplateStore>,
-    ) -> Self {
-        self.mail_templates = Some(store);
-        self
-    }
-
     pub(crate) fn mail_templates(
         &self,
     ) -> Option<&Arc<dyn auction_application::mail_templates::MailTemplateStore>> {
@@ -183,24 +174,12 @@ impl AdminApiState {
         self
     }
 
-    /// 注入进程本地 Prometheus 指标注册表；指标不读取 Admin 业务状态。
-    pub fn with_metrics(mut self, metrics: Arc<ProcessMetrics>) -> Self {
-        self.metrics = Some(metrics);
-        self
-    }
-
     /// 注入进程共享的运行时开关快照，供指标边界在请求入口读取。
     pub fn with_runtime_switch_snapshot(
         mut self,
         switches: auction_application::runtime_switches::RuntimeSwitches,
     ) -> Self {
         self.runtime_switch_snapshot = Some(switches);
-        self
-    }
-
-    /// 注入只读 readiness 检查；未注入时 `/health/ready` 明确返回未就绪。
-    pub fn with_readiness(mut self, readiness: Arc<dyn ProcessReadinessPort>) -> Self {
-        self.readiness = Some(readiness);
         self
     }
 
@@ -214,42 +193,64 @@ impl AdminApiState {
         self
     }
 
-    pub(crate) fn credential_check(&self) -> Option<&dyn AdminCredentialCheckPort> {
-        self.credential_check.as_deref()
+    port_injectors! {
+        /// 注入出站通知模板的修订读写端口。
+        with_mail_templates => mail_templates: dyn auction_application::mail_templates::MailTemplateStore;
+        /// 注入进程本地 Prometheus 指标注册表；指标不读取 Admin 业务状态。
+        with_metrics => metrics: ProcessMetrics;
+        /// 注入只读 readiness 检查；未注入时 `/health/ready` 明确返回未就绪。
+        with_readiness => readiness: dyn ProcessReadinessPort;
+        /// 注入论坛本地安全投影；Admin 刷新只读状态，不授权或触发远端重写。
+        with_forum_reader => forum_reader: dyn PublicForumReader;
+        /// 注入正式开拍前的计划结束时间修改端口。
+        with_auction_schedule => auction_schedule: dyn AdminAuctionSchedulePort;
+        /// 注入数据库权威的业务世界读取与启停端口。
+        with_admin_worlds => admin_worlds: dyn AdminWorldPort;
+        /// 注入结算报表专用的已结算拍卖目录。
+        with_settlement_catalog => settlement_catalog: dyn SettlementCatalogReader;
+        /// 注入结算退件案件的列表、详情与处理命令端口；未注入时路由明确返回能力不可用。
+        with_settlement_returns => settlement_returns: dyn SettlementReturnAdminPort;
+        /// 注入人工 Sent 证明服务；未注入时相关路由明确返回能力不可用。
+        with_delivery_sent_proof => delivery_sent_proof: auction_application::admin::DeliverySentProofService;
     }
 
-    /// 注入论坛本地安全投影；Admin 刷新只读状态，不授权或触发远端重写。
-    pub fn with_forum_reader(mut self, reader: Arc<dyn PublicForumReader>) -> Self {
-        self.forum_reader = Some(reader);
-        self
-    }
-
-    pub(crate) fn forum_reader(&self) -> Option<&dyn PublicForumReader> {
-        self.forum_reader.as_deref()
-    }
-
-    /// 注入正式开拍前的计划结束时间修改端口。
-    pub fn with_auction_schedule(mut self, schedule: Arc<dyn AdminAuctionSchedulePort>) -> Self {
-        self.auction_schedule = Some(schedule);
-        self
-    }
-
-    /// 注入数据库权威的业务世界读取与启停端口。
-    pub fn with_admin_worlds(mut self, worlds: Arc<dyn AdminWorldPort>) -> Self {
-        self.admin_worlds = Some(worlds);
-        self
-    }
-
-    /// 注入结算报表专用的已结算拍卖目录。
-    pub fn with_settlement_catalog(mut self, catalog: Arc<dyn SettlementCatalogReader>) -> Self {
-        self.settlement_catalog = Some(catalog);
-        self
-    }
-
-    /// 注入结算退件案件的列表、详情与处理命令端口；未注入时路由明确返回能力不可用。
-    pub fn with_settlement_returns(mut self, port: Arc<dyn SettlementReturnAdminPort>) -> Self {
-        self.settlement_returns = Some(port);
-        self
+    port_accessors! {
+        credential_check: credential_check => dyn AdminCredentialCheckPort;
+        forum_reader: forum_reader => dyn PublicForumReader;
+        session: ports.session => dyn AdminSessionPort;
+        lifecycle: ports.lifecycle => dyn AuctionLifecycleCommandPort;
+        auction_create: ports.auction_create => dyn AdminAuctionCreatePort;
+        auction_schedule: auction_schedule => dyn AdminAuctionSchedulePort;
+        admin_audit: ports.admin_audit => dyn AdminAuditPort;
+        health: ports.health => dyn HealthReader;
+        metrics: metrics => ProcessMetrics;
+        readiness: readiness => dyn ProcessReadinessPort;
+        admin_intake: ports.admin_intake => dyn AdminIntakePort;
+        admin_mail: ports.admin_mail => dyn AdminMailPort;
+        admin_rules: ports.admin_rules => dyn AdminRulesPort;
+        admin_runtime: ports.admin_runtime => dyn AdminRuntimeConfigPort;
+        admin_credentials: ports.admin_credentials => dyn AdminCredentialPort;
+        admin_renames: ports.admin_renames => dyn AdminRenameReader;
+        admin_users: ports.admin_users => dyn AdminUserPort;
+        admin_worlds: admin_worlds => dyn AdminWorldPort;
+        recovery_commands: ports.recovery_commands => dyn RecoveryCommandPort;
+        settlement_report: ports.settlement_report => dyn SettlementReportReader;
+        settlement_catalog: settlement_catalog => dyn SettlementCatalogReader;
+        settlement_returns: settlement_returns => dyn SettlementReturnAdminPort;
+        recovery_report: ports.recovery_report => dyn RecoveryReportReader;
+        admin_auctions: ports.admin_auctions => dyn AdminAuctionReader;
+        admin_lots: ports.admin_lots => dyn AdminLotReader;
+        admin_lot_update: ports.admin_lot_update => dyn AdminLotUpdatePort;
+        admin_proxy_events: ports.admin_proxy_events => dyn AdminProxyEventReader;
+        delivery_admin: ports.delivery_admin => dyn DeliveryAdminPort;
+        delivery_disposition: delivery_disposition => dyn auction_application::delivery::DeliveryDispositionPort;
+        delivery_sent_proof: delivery_sent_proof => auction_application::admin::DeliverySentProofService;
+        operations_alert: ports.operations_alert => dyn OperationsAlertStore;
+        operations_alert_source: ports.operations_alert_source => dyn OperationsAlertSourceReader;
+        operations_alert_console: operations_alert_console => dyn OperationsAlertConsole;
+        credential_health: ports.credential_health => dyn AdminCredentialHealthReader;
+        realtime_admin: ports.realtime_admin => dyn RealtimeAdminPort;
+        worker_control: ports.worker_control => dyn WorkerControlPort;
     }
 
     /// 返回与本 state 同源的协议边界，供路由装配时建立全局 middleware。
@@ -274,110 +275,6 @@ impl AdminApiState {
         self
     }
 
-    pub(crate) fn session(&self) -> Option<&dyn AdminSessionPort> {
-        self.ports.session.as_deref()
-    }
-
-    pub(crate) fn lifecycle(&self) -> Option<&dyn AuctionLifecycleCommandPort> {
-        self.ports.lifecycle.as_deref()
-    }
-
-    pub(crate) fn auction_create(&self) -> Option<&dyn AdminAuctionCreatePort> {
-        self.ports.auction_create.as_deref()
-    }
-
-    pub(crate) fn auction_schedule(&self) -> Option<&dyn AdminAuctionSchedulePort> {
-        self.auction_schedule.as_deref()
-    }
-
-    pub(crate) fn admin_audit(&self) -> Option<&dyn AdminAuditPort> {
-        self.ports.admin_audit.as_deref()
-    }
-
-    pub(crate) fn health(&self) -> Option<&dyn HealthReader> {
-        self.ports.health.as_deref()
-    }
-
-    pub(crate) fn metrics(&self) -> Option<&ProcessMetrics> {
-        self.metrics.as_deref()
-    }
-
-    pub(crate) fn readiness(&self) -> Option<&dyn ProcessReadinessPort> {
-        self.readiness.as_deref()
-    }
-
-    pub(crate) fn admin_intake(&self) -> Option<&dyn AdminIntakePort> {
-        self.ports.admin_intake.as_deref()
-    }
-
-    pub(crate) fn admin_mail(&self) -> Option<&dyn AdminMailPort> {
-        self.ports.admin_mail.as_deref()
-    }
-
-    pub(crate) fn admin_rules(&self) -> Option<&dyn AdminRulesPort> {
-        self.ports.admin_rules.as_deref()
-    }
-
-    pub(crate) fn admin_runtime(&self) -> Option<&dyn AdminRuntimeConfigPort> {
-        self.ports.admin_runtime.as_deref()
-    }
-
-    pub(crate) fn admin_credentials(&self) -> Option<&dyn AdminCredentialPort> {
-        self.ports.admin_credentials.as_deref()
-    }
-
-    pub(crate) fn admin_renames(&self) -> Option<&dyn AdminRenameReader> {
-        self.ports.admin_renames.as_deref()
-    }
-
-    pub(crate) fn admin_users(&self) -> Option<&dyn AdminUserPort> {
-        self.ports.admin_users.as_deref()
-    }
-
-    pub(crate) fn admin_worlds(&self) -> Option<&dyn AdminWorldPort> {
-        self.admin_worlds.as_deref()
-    }
-
-    pub(crate) fn recovery_commands(&self) -> Option<&dyn RecoveryCommandPort> {
-        self.ports.recovery_commands.as_deref()
-    }
-
-    pub(crate) fn settlement_report(&self) -> Option<&dyn SettlementReportReader> {
-        self.ports.settlement_report.as_deref()
-    }
-
-    pub(crate) fn settlement_catalog(&self) -> Option<&dyn SettlementCatalogReader> {
-        self.settlement_catalog.as_deref()
-    }
-
-    pub(crate) fn settlement_returns(&self) -> Option<&dyn SettlementReturnAdminPort> {
-        self.settlement_returns.as_deref()
-    }
-
-    pub(crate) fn recovery_report(&self) -> Option<&dyn RecoveryReportReader> {
-        self.ports.recovery_report.as_deref()
-    }
-
-    pub(crate) fn admin_auctions(&self) -> Option<&dyn AdminAuctionReader> {
-        self.ports.admin_auctions.as_deref()
-    }
-
-    pub(crate) fn admin_lots(&self) -> Option<&dyn AdminLotReader> {
-        self.ports.admin_lots.as_deref()
-    }
-
-    pub(crate) fn admin_lot_update(&self) -> Option<&dyn AdminLotUpdatePort> {
-        self.ports.admin_lot_update.as_deref()
-    }
-
-    pub(crate) fn admin_proxy_events(&self) -> Option<&dyn AdminProxyEventReader> {
-        self.ports.admin_proxy_events.as_deref()
-    }
-
-    pub(crate) fn delivery_admin(&self) -> Option<&dyn DeliveryAdminPort> {
-        self.ports.delivery_admin.as_deref()
-    }
-
     /// 注入统一处置端口；未注入时确认已处置路由明确返回能力不可用。
     pub fn with_delivery_disposition(
         mut self,
@@ -385,35 +282,6 @@ impl AdminApiState {
     ) -> Self {
         self.delivery_disposition = port;
         self
-    }
-
-    pub(crate) fn delivery_disposition(
-        &self,
-    ) -> Option<&dyn auction_application::delivery::DeliveryDispositionPort> {
-        self.delivery_disposition.as_deref()
-    }
-
-    /// 注入人工 Sent 证明服务；未注入时相关路由明确返回能力不可用。
-    pub fn with_delivery_sent_proof(
-        mut self,
-        service: Arc<auction_application::admin::DeliverySentProofService>,
-    ) -> Self {
-        self.delivery_sent_proof = Some(service);
-        self
-    }
-
-    pub(crate) fn delivery_sent_proof(
-        &self,
-    ) -> Option<&auction_application::admin::DeliverySentProofService> {
-        self.delivery_sent_proof.as_deref()
-    }
-
-    pub(crate) fn operations_alert(&self) -> Option<&dyn OperationsAlertStore> {
-        self.ports.operations_alert.as_deref()
-    }
-
-    pub(crate) fn operations_alert_source(&self) -> Option<&dyn OperationsAlertSourceReader> {
-        self.ports.operations_alert_source.as_deref()
     }
 
     /// 注入告警台读写端口；未注入时告警台明确报告存储不可用。
@@ -435,28 +303,12 @@ impl AdminApiState {
         self.operations_alert_policy.as_ref()
     }
 
-    pub(crate) fn operations_alert_console(&self) -> Option<&dyn OperationsAlertConsole> {
-        self.operations_alert_console.as_deref()
-    }
-
-    pub(crate) fn credential_health(&self) -> Option<&dyn AdminCredentialHealthReader> {
-        self.ports.credential_health.as_deref()
-    }
-
     pub(crate) fn dashboard_worlds(&self) -> &[AdminCredentialWorld] {
         &self.dashboard_worlds
     }
 
     pub(crate) fn dashboard_mailbox_keys(&self) -> &[String] {
         &self.dashboard_mailbox_keys
-    }
-
-    pub(crate) fn realtime_admin(&self) -> Option<&dyn RealtimeAdminPort> {
-        self.ports.realtime_admin.as_deref()
-    }
-
-    pub(crate) fn worker_control(&self) -> Option<&dyn WorkerControlPort> {
-        self.ports.worker_control.as_deref()
     }
 
     pub(crate) fn security(&self) -> &AdminHttpSecurity {

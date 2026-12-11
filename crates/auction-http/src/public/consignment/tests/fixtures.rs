@@ -57,9 +57,7 @@ pub(super) const EXPIRED_COOKIE: &str = "auction_public_session=fixture-expired"
 const GOOD_COOKIE: &str = "auction_public_session=fixture-seller";
 const REQUEST_ID: &str = "consignment-fixture";
 
-pub(super) const fn fixture_uuid(suffix: u128) -> Uuid {
-    Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0000 + suffix)
-}
+pub(super) use crate::server::contract_fixtures::fixture_uuid;
 
 pub(super) fn price(amount: i64) -> ListingPrice {
     ListingPrice::new(amount).expect("夹具标价")

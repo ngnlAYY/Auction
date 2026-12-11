@@ -227,11 +227,7 @@ fn public_feature_routes(
                 .post(login_session)
                 .put(refresh_session_cookie)
                 .delete(logout_session)
-                .layer(DefaultBodyLimit::max(4 << 10))
-                .layer(middleware::from_fn_with_state(
-                    strict_json::post(4 << 10),
-                    strict_json::enforce,
-                ))
+                .strict_body(strict_json::post(4 << 10))
                 .strict_methods("DELETE, GET, POST, PUT"),
         )
         .route("/api/v1/me/bids", get(list_my_bids))
@@ -311,18 +307,12 @@ fn admin_feature_routes(router: Router<AdminApiState>) -> Router<AdminApiState> 
             "/api/v1/admin/auctions",
             axum::routing::get(admin_handlers::auctions::list)
                 .post(admin_handlers::auctions::create)
-                .layer(DefaultBodyLimit::max(4 << 10))
-                .layer(middleware::from_fn_with_state(
-                    strict_json::post(4 << 10),
-                    strict_json::enforce,
-                ))
+                .strict_body(strict_json::post(4 << 10))
                 .strict_methods("GET, POST"),
         )
         .route(
             "/api/v1/admin/worlds/{world_id}/auction-intake/items",
-            post(admin_handlers::intake::add_item).layer(DefaultBodyLimit::max(72 << 10)).layer(
-                middleware::from_fn_with_state(strict_json::post(72 << 10), strict_json::enforce),
-            ),
+            post(admin_handlers::intake::add_item).strict_body(strict_json::post(72 << 10)),
         )
         .route("/api/v1/admin/forum/sync-status", get(admin_handlers::forum::sync_status))
         .route("/api/v1/admin/auctions/{auction_id}/forum", get(admin_handlers::forum::get))
@@ -337,11 +327,7 @@ fn admin_feature_routes(router: Router<AdminApiState>) -> Router<AdminApiState> 
         .route(
             "/api/v1/admin/auctions/{auction_id}/schedule",
             patch(admin_handlers::auctions::update_schedule)
-                .layer(DefaultBodyLimit::max(4 << 10))
-                .layer(middleware::from_fn_with_state(
-                    strict_json::patch(4 << 10),
-                    strict_json::enforce,
-                )),
+                .strict_body(strict_json::patch(4 << 10)),
         )
         .route("/api/v1/admin/auctions/{auction_id}/open", post(admin_open_auction))
         .route("/api/v1/admin/auctions/{auction_id}/cancel", post(admin_cancel_auction))
@@ -352,9 +338,7 @@ fn admin_feature_routes(router: Router<AdminApiState>) -> Router<AdminApiState> 
         )
         .route(
             "/api/v1/admin/lots/{lot_id}",
-            patch(admin_handlers::lot_update::update).layer(DefaultBodyLimit::max(8 << 10)).layer(
-                middleware::from_fn_with_state(strict_json::patch(8 << 10), strict_json::enforce),
-            ),
+            patch(admin_handlers::lot_update::update).strict_body(strict_json::patch(8 << 10)),
         )
         .route(
             "/api/v1/admin/recoveries/{recovery_id}/confirm",
@@ -366,26 +350,19 @@ fn admin_feature_routes(router: Router<AdminApiState>) -> Router<AdminApiState> 
         .route("/api/v1/admin/mail/intake/{intake_id}", get(admin_handlers::mail::detail_intake))
         .route(
             "/api/v1/admin/mail/polling",
-            put(admin_handlers::mail::set_paused).layer(DefaultBodyLimit::max(4 << 10)).layer(
-                middleware::from_fn_with_state(strict_json::put(4 << 10), strict_json::enforce),
-            ),
+            put(admin_handlers::mail::set_paused).strict_body(strict_json::put(4 << 10)),
         )
         .route(
             "/api/v1/admin/mail/polls:trigger",
-            post(admin_handlers::mail::trigger_poll).layer(DefaultBodyLimit::max(4 << 10)).layer(
-                middleware::from_fn_with_state(strict_json::post(4 << 10), strict_json::enforce),
-            ),
+            post(admin_handlers::mail::trigger_poll).strict_body(strict_json::post(4 << 10)),
         )
         .route("/api/v1/admin/realtime/events", get(admin_handlers::realtime::list_events))
         .route("/api/v1/admin/realtime/lag", get(admin_handlers::realtime::list_lag))
         .route("/api/v1/admin/realtime/failures", get(admin_handlers::realtime::list_failures))
         .route(
             "/api/v1/admin/realtime/failures/{failure_id}/replay",
-            post(admin_handlers::realtime::replay).layer(DefaultBodyLimit::max(64 << 10)).layer(
-                middleware::from_fn_with_state(
-                    strict_json::post_with_invalid_json(64 << 10, "invalid_replay", "重放参数无效"),
-                    strict_json::enforce,
-                ),
+            post(admin_handlers::realtime::replay).strict_body(
+                strict_json::post_with_invalid_json(64 << 10, "invalid_replay", "重放参数无效"),
             ),
         )
         // 规则与关于的 1 MiB 请求体上限由 handler 在鉴权后解码（先限流、Origin、CSRF 与会话，
@@ -412,20 +389,12 @@ fn admin_feature_routes(router: Router<AdminApiState>) -> Router<AdminApiState> 
         .route(
             "/api/v1/admin/runtime-switches/external-access-paused",
             post(admin_runtime_switches::pause_external_access)
-                .layer(DefaultBodyLimit::max(4 << 10))
-                .layer(middleware::from_fn_with_state(
-                    strict_json::post(4 << 10),
-                    strict_json::enforce,
-                )),
+                .strict_body(strict_json::post(4 << 10)),
         )
         .route(
             "/api/v1/admin/runtime-switches/consignment-mm-notifications",
             post(admin_runtime_switches::set_consignment_mm_notifications)
-                .layer(DefaultBodyLimit::max(4 << 10))
-                .layer(middleware::from_fn_with_state(
-                    strict_json::post(4 << 10),
-                    strict_json::enforce,
-                )),
+                .strict_body(strict_json::post(4 << 10)),
         )
         .route(
             "/api/v1/admin/mail-templates",
@@ -434,12 +403,7 @@ fn admin_feature_routes(router: Router<AdminApiState>) -> Router<AdminApiState> 
         // 单个模板正文上限 64 KiB；请求体另含命令 ID 与版本，放宽到 96 KiB。
         .route(
             "/api/v1/admin/mail-templates/{template_key}",
-            put(admin_handlers::mail_templates::update)
-                .layer(DefaultBodyLimit::max(96 << 10))
-                .layer(middleware::from_fn_with_state(
-                    strict_json::put(96 << 10),
-                    strict_json::enforce,
-                )),
+            put(admin_handlers::mail_templates::update).strict_body(strict_json::put(96 << 10)),
         )
         // runtime 配置的 4 MiB 请求体上限同样由 handler 在鉴权后解码，未鉴权请求不会提前缓冲正文。
         .route(
@@ -454,29 +418,19 @@ fn admin_feature_routes(router: Router<AdminApiState>) -> Router<AdminApiState> 
             axum::routing::get(admin_handlers::users::list)
                 .post(admin_handlers::users::create)
                 .patch(admin_handlers::users::mutate)
-                .layer(DefaultBodyLimit::max(16 << 10))
-                .layer(middleware::from_fn_with_state(
-                    strict_json::post_patch(16 << 10),
-                    strict_json::enforce,
-                ))
+                .strict_body(strict_json::post_patch(16 << 10))
                 .strict_methods("GET, PATCH, POST"),
         )
         .route("/api/v1/admin/renames", get(admin_handlers::renames::list))
         .route(
             "/api/v1/admin/renames/{rename_id}/revert",
-            post(admin_handlers::users::revert_rename).layer(DefaultBodyLimit::max(8 << 10)).layer(
-                middleware::from_fn_with_state(strict_json::post(8 << 10), strict_json::enforce),
-            ),
+            post(admin_handlers::users::revert_rename).strict_body(strict_json::post(8 << 10)),
         )
         .route(
             "/api/v1/admin/users/{user_id}/blacklist",
             axum::routing::put(admin_handlers::users::blacklist)
                 .delete(admin_handlers::users::unblacklist)
-                .layer(DefaultBodyLimit::max(8 << 10))
-                .layer(middleware::from_fn_with_state(
-                    strict_json::put_delete(8 << 10),
-                    strict_json::enforce,
-                ))
+                .strict_body(strict_json::put_delete(8 << 10))
                 .strict_methods("DELETE, PUT"),
         )
         .route(
@@ -485,18 +439,12 @@ fn admin_feature_routes(router: Router<AdminApiState>) -> Router<AdminApiState> 
                 .post(admin_handlers::credentials::create)
                 .patch(admin_handlers::credentials::mutate)
                 .delete(admin_handlers::credentials::delete)
-                .layer(DefaultBodyLimit::max(128 << 10))
-                .layer(middleware::from_fn_with_state(
-                    strict_json::post_patch_delete(128 << 10),
-                    strict_json::enforce,
-                ))
+                .strict_body(strict_json::post_patch_delete(128 << 10))
                 .strict_methods("DELETE, GET, PATCH, POST"),
         )
         .route(
             "/api/v1/admin/credentials/{credential_id}/check",
-            post(admin_handlers::credentials::check).layer(DefaultBodyLimit::max(4 << 10)).layer(
-                middleware::from_fn_with_state(strict_json::post(4 << 10), strict_json::enforce),
-            ),
+            post(admin_handlers::credentials::check).strict_body(strict_json::post(4 << 10)),
         )
         .route("/api/v1/admin/alerts", get(admin_alerts::list))
         .route("/api/v1/admin/alerts/webhooks", get(admin_alerts::webhooks))
@@ -504,15 +452,11 @@ fn admin_feature_routes(router: Router<AdminApiState>) -> Router<AdminApiState> 
         .route("/api/v1/admin/audit", get(admin_handlers::audit::list))
         .route(
             "/api/v1/admin/alerts/{alert_id}/acknowledge",
-            post(admin_alerts::acknowledge).layer(DefaultBodyLimit::max(13 << 10)).layer(
-                middleware::from_fn_with_state(strict_json::post(13 << 10), strict_json::enforce),
-            ),
+            post(admin_alerts::acknowledge).strict_body(strict_json::post(13 << 10)),
         )
         .route(
             "/api/v1/admin/alerts/{alert_id}/silence",
-            post(admin_alerts::silence).layer(DefaultBodyLimit::max(13 << 10)).layer(
-                middleware::from_fn_with_state(strict_json::post(13 << 10), strict_json::enforce),
-            ),
+            post(admin_alerts::silence).strict_body(strict_json::post(13 << 10)),
         )
         .route("/api/v1/admin/settlement-returns", get(admin_handlers::settlement_returns::list))
         .route(
@@ -522,20 +466,12 @@ fn admin_feature_routes(router: Router<AdminApiState>) -> Router<AdminApiState> 
         .route(
             "/api/v1/admin/settlement-returns/{return_id}/recheck",
             post(admin_handlers::settlement_returns::recheck)
-                .layer(DefaultBodyLimit::max(4 << 10))
-                .layer(middleware::from_fn_with_state(
-                    strict_json::post(4 << 10),
-                    strict_json::enforce,
-                )),
+                .strict_body(strict_json::post(4 << 10)),
         )
         .route(
             "/api/v1/admin/settlement-returns/{return_id}/handle",
             post(admin_handlers::settlement_returns::handle)
-                .layer(DefaultBodyLimit::max(4 << 10))
-                .layer(middleware::from_fn_with_state(
-                    strict_json::post(4 << 10),
-                    strict_json::enforce,
-                )),
+                .strict_body(strict_json::post(4 << 10)),
         )
         .route("/api/v1/admin/deliveries", get(admin_handlers::delivery::list))
         .route("/api/v1/admin/player-support", get(admin_handlers::delivery::player_support))
@@ -543,47 +479,28 @@ fn admin_feature_routes(router: Router<AdminApiState>) -> Router<AdminApiState> 
         .route(
             "/api/v1/admin/deliveries/{delivery_id}/sent-proof/preview",
             post(admin_handlers::delivery::sent_proof_preview)
-                .layer(DefaultBodyLimit::max(16 << 10))
-                .layer(middleware::from_fn_with_state(
-                    strict_json::post(16 << 10),
-                    strict_json::enforce,
-                )),
+                .strict_body(strict_json::post(16 << 10)),
         )
         .route(
             "/api/v1/admin/deliveries/{delivery_id}/sent-proof/confirm",
             post(admin_handlers::delivery::sent_proof_confirm)
-                .layer(DefaultBodyLimit::max(16 << 10))
-                .layer(middleware::from_fn_with_state(
-                    strict_json::post(16 << 10),
-                    strict_json::enforce,
-                )),
+                .strict_body(strict_json::post(16 << 10)),
         )
         .route(
             "/api/v1/admin/deliveries/{delivery_id}/release",
-            post(admin_handlers::delivery::release).layer(DefaultBodyLimit::max(4 << 10)).layer(
-                middleware::from_fn_with_state(strict_json::post(4 << 10), strict_json::enforce),
-            ),
+            post(admin_handlers::delivery::release).strict_body(strict_json::post(4 << 10)),
         )
         .route(
             "/api/v1/admin/deliveries/{delivery_id}/retry",
-            post(admin_handlers::delivery::retry).layer(DefaultBodyLimit::max(4 << 10)).layer(
-                middleware::from_fn_with_state(strict_json::post(4 << 10), strict_json::enforce),
-            ),
+            post(admin_handlers::delivery::retry).strict_body(strict_json::post(4 << 10)),
         )
         .route(
             "/api/v1/admin/deliveries/{delivery_id}/reconcile",
-            post(admin_handlers::delivery::reconcile).layer(DefaultBodyLimit::max(4 << 10)).layer(
-                middleware::from_fn_with_state(strict_json::post(4 << 10), strict_json::enforce),
-            ),
+            post(admin_handlers::delivery::reconcile).strict_body(strict_json::post(4 << 10)),
         )
         .route(
             "/api/v1/admin/deliveries/{delivery_id}/acknowledge",
-            post(admin_handlers::delivery::acknowledge)
-                .layer(DefaultBodyLimit::max(4 << 10))
-                .layer(middleware::from_fn_with_state(
-                    strict_json::post(4 << 10),
-                    strict_json::enforce,
-                )),
+            post(admin_handlers::delivery::acknowledge).strict_body(strict_json::post(4 << 10)),
         );
     let router = router.merge(
         routes
@@ -600,7 +517,6 @@ fn admin_feature_routes(router: Router<AdminApiState>) -> Router<AdminApiState> 
 
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
     use std::sync::{Arc, Mutex};
 
     use auction_application::auction::{
@@ -649,7 +565,7 @@ mod tests {
     use crate::middleware::response_cache::SETTLED_CACHE_CONTROL;
     use crate::middleware::security::PublicHttpSecurity;
     use crate::server::contract_fixtures::{
-        AUCTION_ID, admin_address, admin_get, admin_request, admin_state, assert_http,
+        AUCTION_ID, NoAssets, admin_address, admin_get, admin_request, admin_state, assert_http,
         response_json,
     };
     use crate::state::{AdminApiState, PublicApiState, PublicPorts};
@@ -668,16 +584,12 @@ mod tests {
             .expect("response")
     }
 
-    struct NoAssets;
-
-    impl rust_embed::RustEmbed for NoAssets {
-        fn get(_path: &str) -> Option<rust_embed::EmbeddedFile> {
-            None
-        }
-
-        fn iter() -> impl Iterator<Item = Cow<'static, str>> {
-            std::iter::empty()
-        }
+    /// 对路由克隆发起无正文 GET，失败信息带上路径。
+    async fn get_uri(app: &Router, uri: &str) -> axum::response::Response {
+        app.clone()
+            .oneshot(Request::builder().uri(uri).body(Body::empty()).expect("GET 请求"))
+            .await
+            .unwrap_or_else(|error| panic!("GET {uri} 响应失败：{error}"))
     }
 
     /// v2 收件路由必须接入总路由；没有数据库骨架时 status 返回 503 而不是 404。
@@ -690,15 +602,7 @@ mod tests {
             state.anonymous_read_gate(),
         )
         .with_state(state);
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri("/api/v2/consignment/status")
-                    .body(Body::empty())
-                    .expect("v2 状态请求"),
-            )
-            .await
-            .expect("v2 状态响应");
+        let response = get_uri(&app, "/api/v2/consignment/status").await;
         assert_eq!(
             consignment_json(StatusCode::SERVICE_UNAVAILABLE, response).await["code"],
             "consignment_unavailable",
@@ -723,11 +627,7 @@ mod tests {
             "/api/v2/consignment/listings".to_owned(),
             format!("/api/v2/consignment/listings/{id}"),
         ] {
-            let response = app
-                .clone()
-                .oneshot(Request::builder().uri(&path).body(Body::empty()).expect("匿名读请求"))
-                .await
-                .expect("匿名读响应");
+            let response = get_uri(&app, &path).await;
             assert_eq!(
                 consignment_json(StatusCode::TOO_MANY_REQUESTS, response).await["code"],
                 "read_busy",
@@ -763,15 +663,7 @@ mod tests {
 
         // 归还许可后匿名读恢复放行。
         drop(permits);
-        let recovered = app
-            .oneshot(
-                Request::builder()
-                    .uri("/api/v1/consignment/status")
-                    .body(Body::empty())
-                    .expect("恢复请求"),
-            )
-            .await
-            .expect("恢复响应");
+        let recovered = get_uri(&app, "/api/v1/consignment/status").await;
         assert_eq!(recovered.status(), StatusCode::OK);
     }
 
@@ -834,22 +726,10 @@ mod tests {
             "/api/v2/me/consignment/orders".to_owned(),
             format!("/api/v2/me/consignment/orders/{id}"),
         ] {
-            let response = app
-                .clone()
-                .oneshot(Request::builder().uri(&path).body(Body::empty()).expect("订单请求"))
-                .await
-                .expect("订单响应");
+            let response = get_uri(&app, &path).await;
             assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
         }
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri("/api/v2/consignment/listings")
-                    .body(Body::empty())
-                    .expect("目录请求"),
-            )
-            .await
-            .expect("目录响应");
+        let response = get_uri(&app, "/api/v2/consignment/listings").await;
         assert_eq!(
             consignment_json(StatusCode::NOT_FOUND, response).await["code"],
             "consignment_disabled",
@@ -862,15 +742,7 @@ mod tests {
             state.anonymous_read_gate(),
         )
         .with_state(state);
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri("/api/v2/consignment/listings")
-                    .body(Body::empty())
-                    .expect("目录请求"),
-            )
-            .await
-            .expect("目录响应");
+        let response = get_uri(&app, "/api/v2/consignment/listings").await;
         assert_eq!(
             consignment_json(StatusCode::SERVICE_UNAVAILABLE, response).await["code"],
             "consignment_unavailable",
@@ -1169,16 +1041,12 @@ mod tests {
         use tower::ServiceExt;
         use uuid::Uuid;
 
-        use super::{
-            NoAssets, consignment_json, public_consignment_catalog_json, public_state_with_session,
+        use super::{consignment_json, public_consignment_catalog_json, public_state_with_session};
+        use crate::server::contract_fixtures::{
+            NoAssets, admin_request, admin_state, assert_wire, fixture_uuid,
         };
-        use crate::server::contract_fixtures::{admin_request, admin_state, assert_wire};
         use crate::server::surfaces::public_router;
         use crate::{AdminConsignmentCapabilities, ConsignmentCapabilities};
-
-        const fn fixture_uuid(suffix: u64) -> Uuid {
-            Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0000 + suffix as u128)
-        }
 
         const ADMIN_LISTING_ID: Uuid = fixture_uuid(8);
 
@@ -1365,7 +1233,7 @@ mod tests {
                         anonymous_resolving_limit: 50,
                     },
                     true,
-                    move || fixture_uuid(next_uuid.fetch_add(1, Ordering::Relaxed)),
+                    move || fixture_uuid(u128::from(next_uuid.fetch_add(1, Ordering::Relaxed))),
                 ))),
                 manage: None,
                 registration_sealer_available: true,
@@ -2533,6 +2401,150 @@ mod tests {
                 .insert(ConnectInfo(std::net::SocketAddr::from(([192, 0, 2, 21], 3000))));
             let response = app.clone().oneshot(request).await.expect("代理响应");
             assert_http(name, StatusCode::BAD_REQUEST, response).await;
+        }
+    }
+
+    /// 竞价命令端口替身：三类命令都返回同一领域/应用错误，用于验证 HTTP 层的错误码映射。
+    struct FailingCommands(fn() -> ApplicationError);
+
+    impl auction_application::auction::CompetitionCommandPort for FailingCommands {
+        fn place_bid(
+            &self,
+            _command: auction_application::auction::PlaceBidCommand,
+        ) -> ApplicationFuture<'_, auction_application::auction::CompetitionCommandOutcome>
+        {
+            Box::pin(async move { Err((self.0)()) })
+        }
+
+        fn create_proxy(
+            &self,
+            _command: auction_application::auction::CreateProxyCommand,
+        ) -> ApplicationFuture<'_, auction_application::auction::CompetitionCommandOutcome>
+        {
+            Box::pin(async move { Err((self.0)()) })
+        }
+
+        fn lower_proxy(
+            &self,
+            _command: auction_application::auction::LowerProxyCommand,
+        ) -> ApplicationFuture<'_, auction_application::auction::CompetitionCommandOutcome>
+        {
+            Box::pin(async move { Err((self.0)()) })
+        }
+    }
+
+    // 不变量 6：竞价请求的非法输入、身份变化与领域拒绝一律失败关闭为稳定的状态码与 code，
+    // 且输入拒绝发生在命令端口之前（端口缺失时仍得到 400 而不是 503）。
+    #[tokio::test]
+    async fn bid_requests_fail_closed_with_stable_codes() {
+        use auction_domain::{BidAmount, DomainError};
+        use axum::extract::ConnectInfo;
+        use axum::http::Method;
+
+        const VALID: &str = "00000000-0000-4000-8000-000000000031";
+        type Case = (
+            &'static str,
+            &'static str,
+            i64,
+            Option<fn() -> ApplicationError>,
+            &'static str,
+            StatusCode,
+            &'static str,
+        );
+        let cases: [Case; 7] = [
+            (
+                "坏命令 ID",
+                "not-a-uuid",
+                1_000,
+                None,
+                "",
+                StatusCode::BAD_REQUEST,
+                "invalid_command_id",
+            ),
+            ("非正金额", VALID, 0, None, "", StatusCode::BAD_REQUEST, "invalid_amount"),
+            (
+                "身份不符",
+                VALID,
+                1_000,
+                None,
+                "00000000-0000-4000-8000-000000000099",
+                StatusCode::CONFLICT,
+                "session_changed",
+            ),
+            (
+                "端口缺失",
+                VALID,
+                1_000,
+                None,
+                "",
+                StatusCode::SERVICE_UNAVAILABLE,
+                "temporarily_unavailable",
+            ),
+            (
+                "出价过低",
+                VALID,
+                1_000,
+                Some(|| {
+                    ApplicationError::Domain(DomainError::BidTooLow {
+                        minimum: BidAmount::new(1_000).expect("最低价"),
+                    })
+                }),
+                "",
+                StatusCode::CONFLICT,
+                "bid_too_low",
+            ),
+            (
+                "已经领先",
+                VALID,
+                1_000,
+                Some(|| ApplicationError::Domain(DomainError::AlreadyLeading)),
+                "",
+                StatusCode::CONFLICT,
+                "already_leading",
+            ),
+            (
+                "拍卖关闭",
+                VALID,
+                1_000,
+                Some(|| ApplicationError::Domain(DomainError::AuctionClosed)),
+                "",
+                StatusCode::CONFLICT,
+                "auction_not_open",
+            ),
+        ];
+        for (label, command_id, amount, failure, expected_user, status, code) in cases {
+            let commands = failure.map(|failure| {
+                Arc::new(FailingCommands(failure))
+                    as Arc<dyn auction_application::auction::CompetitionCommandPort>
+            });
+            let state = PublicApiState::new(
+                PublicPorts {
+                    session: Some(Arc::new(AnyCookieSession)),
+                    commands,
+                    ..Default::default()
+                },
+                PublicHttpSecurity::default(),
+            );
+            let app =
+                public_feature_routes(Router::<PublicApiState>::new(), state.anonymous_read_gate())
+                    .with_state(state);
+            let mut request = Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/v1/lots/{CONTRACT_LOT}/bids"))
+                .header(header::COOKIE, "auction_public_session=fixture-placeholder")
+                .header(header::CONTENT_TYPE, "application/json");
+            if !expected_user.is_empty() {
+                request = request
+                    .header(auction_contracts::PUBLIC_EXPECTED_USER_ID_HEADER, expected_user);
+            }
+            let body = serde_json::json!({ "command_id": command_id, "amount": amount });
+            let mut request = request.body(Body::from(body.to_string())).expect("竞价请求");
+            request
+                .extensions_mut()
+                .insert(ConnectInfo(std::net::SocketAddr::from(([192, 0, 2, 21], 3000))));
+            let response = app.oneshot(request).await.expect("竞价响应");
+            let json = response_json(status, response).await;
+            assert_eq!(json["code"], code, "{label}");
         }
     }
 }

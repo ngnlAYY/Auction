@@ -27,13 +27,12 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{ConnectInfo, Path, Request, State};
 use axum::http::{StatusCode, Uri};
 use axum::middleware;
-use axum::response::IntoResponse;
 
 use super::ConsignmentState;
 use super::input;
 use super::mapping;
 use super::response::{self, RouteResult};
-use crate::errors::api_error;
+use crate::errors::api_response;
 use crate::errors::consignment::{invalid_listing, invalid_price, outcome_unknown, unavailable};
 use crate::mapping::{equipment_level, equipment_view, wire_code};
 use crate::middleware::method_strict;
@@ -152,7 +151,7 @@ fn rejected(rejection: PurchaseRejection) -> RouteResult {
         return Err(ConsignmentError::OutcomeUnknown.into());
     }
     let status = StatusCode::from_u16(status).map_err(outcome_unknown)?;
-    Ok(api_error(status, rejection.code(), rejection_message(rejection)).into_response())
+    Ok(api_response(status, rejection.code(), rejection_message(rejection)))
 }
 
 const fn rejection_message(rejection: PurchaseRejection) -> &'static str {

@@ -13,7 +13,7 @@ use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use uuid::Uuid;
 
-use crate::errors::{api_error, query_rejection};
+use crate::errors::{api_response, query_rejection};
 use crate::query::parse_public_uuid;
 use crate::session::{
     authenticated_public_competition_identity, business_outcome_for_competition_error,
@@ -47,10 +47,11 @@ async fn command_entry(
         return Err(Box::new(query_rejection().into_response()));
     }
     let Ok(lot_uuid) = parse_public_uuid(lot_id) else {
-        return Err(Box::new(
-            api_error(StatusCode::BAD_REQUEST, "invalid_lot_id", "拍卖批次 ID 无效")
-                .into_response(),
-        ));
+        return Err(Box::new(api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_lot_id",
+            "拍卖批次 ID 无效",
+        )));
     };
     Ok((identity, lot_uuid))
 }

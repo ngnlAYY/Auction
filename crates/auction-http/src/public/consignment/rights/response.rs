@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
 use super::cookie::{BrowserCookie, session_set_cookie};
-use crate::errors::api_error;
+use crate::errors::api_response;
 use crate::public::consignment::response::RouteError;
 
 /// 权利处理器的路由错误。
@@ -61,7 +61,7 @@ impl IntoResponse for RightsRouteError {
                 (status, code, message(error))
             }
         };
-        api_error(status, code, message).into_response()
+        api_response(status, code, message)
     }
 }
 

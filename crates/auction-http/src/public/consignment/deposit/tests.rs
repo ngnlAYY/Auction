@@ -42,6 +42,7 @@ use super::mount;
 use crate::middleware::boundary::{HttpBoundary, enforce};
 use crate::public::consignment::tests::sessions::{TokenSessions, public_state};
 use crate::public::consignment::{ConsignmentCapabilities, mount as mount_v1};
+use crate::server::contract_fixtures::fixture_uuid;
 use crate::state::PublicApiState;
 
 const STATUS: &str = "/api/v2/consignment/status";
@@ -56,10 +57,6 @@ const COMMAND: Uuid = fixture_uuid(0x10);
 const OTHER_COMMAND: Uuid = fixture_uuid(0x11);
 const ORIGIN: &str = "https://fixture.invalid";
 const CODE: &str = "C1-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-
-const fn fixture_uuid(suffix: u128) -> Uuid {
-    Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0000 + suffix)
-}
 
 fn time() -> Timestamp {
     Timestamp::parse_from_rfc3339("2026-11-21T00:00:00Z").expect("夹具时刻")

@@ -27,16 +27,13 @@ use crate::middleware::boundary::{HttpBoundary, enforce};
 use crate::public::consignment::tests::sessions::{
     TokenSessions, public_state, send_no_store, session_request,
 };
+use crate::server::contract_fixtures::fixture_uuid;
 
 const SELLER: Uuid = fixture_uuid(0xa1);
 const OTHER: Uuid = fixture_uuid(0xc1);
 const LISTING: Uuid = fixture_uuid(0x01);
 const POSITION: Uuid = fixture_uuid(0x30);
 const COMMAND: Uuid = fixture_uuid(0x10);
-
-const fn fixture_uuid(suffix: u128) -> Uuid {
-    Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0000 + suffix)
-}
 
 /// 内存重列写端：按命令 ID 记账，摘要相同重放原回执、不同冲突；只有挂单卖家能重列。
 #[derive(Default)]

@@ -14,7 +14,7 @@ use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 
 use crate::diagnostics;
-use crate::errors::{api_error, query_rejection};
+use crate::errors::{api_response, query_rejection};
 use crate::middleware::strict_json;
 use crate::query::parse_public_uuid;
 use crate::session::{
@@ -68,8 +68,7 @@ pub(crate) async fn set_watch_preference(
             Err(response) => return *response,
         };
     let Ok(command_id) = parse_public_uuid(&input.command_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效")
-            .into_response();
+        return api_response(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效");
     };
     // 渠道偏好闭集 none/mm/pm/both；其余取值在进入用例前失败关闭。
     if auction_domain::LotWatchChannels::preference(&input.channel).is_none()
@@ -147,7 +146,7 @@ fn failure(error: LotWatchError) -> Response {
             ),
             _ => (StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "警告渠道暂不可用"),
         };
-        api_error(status, code, message).into_response()
+        api_response(status, code, message)
     };
     let response = body();
     diagnostics::mapped_response(

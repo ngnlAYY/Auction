@@ -45,11 +45,10 @@ use axum::extract::rejection::PathRejection;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::Uri;
-use axum::response::IntoResponse;
 use uuid::Uuid;
 
 use super::InteractionState;
-use crate::errors::api_error;
+use crate::errors::api_response;
 use crate::errors::consignment::outcome_unknown;
 use crate::errors::consignment::unavailable;
 use crate::mapping::wire_code;
@@ -396,7 +395,7 @@ const fn cancel_reason_dto(reason: OfferCancelReason) -> auction_contracts::Offe
 
 fn offer_rejection(rejection: OfferRejection) -> RouteResult {
     let status = StatusCode::from_u16(rejection.http_status()).map_err(outcome_unknown)?;
-    Ok(api_error(status, rejection.code(), offer_rejection_message(rejection)).into_response())
+    Ok(api_response(status, rejection.code(), offer_rejection_message(rejection)))
 }
 
 const fn offer_rejection_message(rejection: OfferRejection) -> &'static str {

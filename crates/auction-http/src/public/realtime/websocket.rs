@@ -24,7 +24,7 @@ use super::target::{
 };
 use crate::diagnostics;
 use crate::diagnostics::RequestDiagnostics;
-use crate::errors::{api_error, not_found_error, query_rejection};
+use crate::errors::{api_response, not_found_error, query_rejection};
 use crate::query::parse_query;
 use crate::realtime_hub::{ObservedFrame, RealtimeSubscription, RealtimeSubscriptionError};
 use crate::server::build_identity::{BuildReport, build_hello_frame};
@@ -82,12 +82,11 @@ pub(crate) async fn websocket(
     };
 
     let Some(reader) = state.auctions() else {
-        return api_error(
+        return api_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "storage_unavailable",
             "实时事件暂不可用",
-        )
-        .into_response();
+        );
     };
     match reader.public_realtime_auction_status(auction_id).await {
         Ok(Some(PublicRealtimeAuctionStatus::Settled)) | Ok(None) => {
@@ -102,36 +101,36 @@ pub(crate) async fn websocket(
                 DiagnosticContext::default(),
             );
 
-            return api_error(
+            return api_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "storage_unavailable",
                 "实时事件暂不可用",
-            )
-            .into_response();
+            );
         }
     }
 
     let Some(hub) = state.realtime_hub() else {
-        return api_error(
+        return api_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "realtime_unavailable",
             "实时连接暂不可用",
-        )
-        .into_response();
+        );
     };
     let subscription = match hub.subscribe(auction_stream_key(auction_id), identity.user_id) {
         Ok(subscription) => subscription,
         Err(RealtimeSubscriptionError::Capacity) => {
-            return api_error(StatusCode::TOO_MANY_REQUESTS, "realtime_busy", "实时连接数已达上限")
-                .into_response();
+            return api_response(
+                StatusCode::TOO_MANY_REQUESTS,
+                "realtime_busy",
+                "实时连接数已达上限",
+            );
         }
         Err(RealtimeSubscriptionError::Unavailable) => {
-            return api_error(
+            return api_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "realtime_unavailable",
                 "实时连接暂不可用",
-            )
-            .into_response();
+            );
         }
     };
     let realtime_shutdown = state.realtime_shutdown();

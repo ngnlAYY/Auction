@@ -161,74 +161,12 @@ impl PublicApiState {
         self
     }
 
-    pub(crate) fn registration_info(&self) -> Option<&PublicRegistrationInfoResponse> {
-        self.registration_info.as_deref()
-    }
-
-    /// 注入已结算场次的履约进度只读端口；缺失时接口明确返回 503。
-    pub fn with_fulfillment(mut self, fulfillment: Arc<dyn PublicFulfillmentReader>) -> Self {
-        self.fulfillment = Some(fulfillment);
-        self
-    }
-
-    /// 注入已结算场次摘要的只读端口；缺失时接口返回 503。
-    pub fn with_auction_summary(mut self, reader: Arc<dyn PublicAuctionSummaryReader>) -> Self {
-        self.auction_summary = Some(reader);
-        self
-    }
-
-    /// 注入当前用户的权威装备标记端口；缺失时明确返回 503。
-    pub fn with_lot_watches(
-        mut self,
-        watches: Arc<dyn auction_application::public::LotWatchPort>,
-    ) -> Self {
-        self.watches = Some(watches);
-        self
-    }
-
-    /// 注入账号级警告渠道；不影响旧标记兼容字段。
-    pub fn with_lot_watch_preference(
-        mut self,
-        port: Arc<dyn auction_application::public::LotWatchPreferencePort>,
-    ) -> Self {
-        self.watch_preference = Some(port);
-        self
-    }
-
-    pub(crate) fn watch_preference(
-        &self,
-    ) -> Option<&dyn auction_application::public::LotWatchPreferencePort> {
-        self.watch_preference.as_deref()
-    }
-
-    pub(crate) fn watches(&self) -> Option<&dyn auction_application::public::LotWatchPort> {
-        self.watches.as_deref()
-    }
-
-    /// 注入进程本地 Prometheus 指标注册表；指标不属于任何业务端口。
-    pub fn with_metrics(mut self, metrics: Arc<ProcessMetrics>) -> Self {
-        self.metrics = Some(metrics);
-        self
-    }
-
     /// 注入进程共享的运行时开关快照，供指标边界在请求入口读取。
     pub fn with_runtime_switch_snapshot(
         mut self,
         switches: auction_application::runtime_switches::RuntimeSwitches,
     ) -> Self {
         self.runtime_switch_snapshot = Some(switches);
-        self
-    }
-
-    /// 注入只读 readiness 检查；未注入时 `/health/ready` 明确返回未就绪。
-    pub fn with_readiness(mut self, readiness: Arc<dyn ProcessReadinessPort>) -> Self {
-        self.readiness = Some(readiness);
-        self
-    }
-
-    /// 注入 Public 进程内 realtime Hub；未注入时 WebSocket 明确报告依赖不可用。
-    pub fn with_realtime_hub(mut self, hub: Arc<RealtimeHub>) -> Self {
-        self.realtime_hub = Some(hub);
         self
     }
 
@@ -249,6 +187,47 @@ impl PublicApiState {
         Ok(())
     }
 
+    port_injectors! {
+        /// 注入已结算场次的履约进度只读端口；缺失时接口明确返回 503。
+        with_fulfillment => fulfillment: dyn PublicFulfillmentReader;
+        /// 注入已结算场次摘要的只读端口；缺失时接口返回 503。
+        with_auction_summary => auction_summary: dyn PublicAuctionSummaryReader;
+        /// 注入当前用户的权威装备标记端口；缺失时明确返回 503。
+        with_lot_watches => watches: dyn auction_application::public::LotWatchPort;
+        /// 注入账号级警告渠道；不影响旧标记兼容字段。
+        with_lot_watch_preference => watch_preference: dyn auction_application::public::LotWatchPreferencePort;
+        /// 注入进程本地 Prometheus 指标注册表；指标不属于任何业务端口。
+        with_metrics => metrics: ProcessMetrics;
+        /// 注入只读 readiness 检查；未注入时 `/health/ready` 明确返回未就绪。
+        with_readiness => readiness: dyn ProcessReadinessPort;
+        /// 注入 Public 进程内 realtime Hub；未注入时 WebSocket 明确报告依赖不可用。
+        with_realtime_hub => realtime_hub: RealtimeHub;
+    }
+
+    port_accessors! {
+        registration_info: registration_info => PublicRegistrationInfoResponse;
+        watch_preference: watch_preference => dyn auction_application::public::LotWatchPreferencePort;
+        watches: watches => dyn auction_application::public::LotWatchPort;
+        worlds: ports.worlds => dyn WorldReader;
+        auctions: ports.auctions => dyn AuctionReader;
+        auction_summary: auction_summary => dyn PublicAuctionSummaryReader;
+        rules: ports.rules => dyn PublicRulesReader;
+        blacklist: ports.blacklist => dyn PublicBlacklistReader;
+        compensation: ports.compensation => dyn PublicCompensationReader;
+        fulfillment: fulfillment => dyn PublicFulfillmentReader;
+        forum: ports.forum => dyn PublicForumReader;
+        lots: ports.lots => dyn PublicLotReader;
+        equipment_links: ports.equipment_links => dyn PublicEquipmentLinkResolver;
+        bid_log: ports.bid_log => dyn PublicBidLogReader;
+        price_history: ports.price_history => dyn PublicPriceHistoryReader;
+        realtime: ports.realtime => dyn PublicRealtimeReader;
+        account: ports.account => dyn PublicAccountReader;
+        session: ports.session => dyn PublicSessionPort;
+        commands: ports.commands => dyn CompetitionCommandPort;
+        metrics: metrics => ProcessMetrics;
+        readiness: readiness => dyn ProcessReadinessPort;
+    }
+
     /// 返回与本 state 同源的协议边界，供路由装配时建立全局 middleware。
     pub fn http_boundary(&self) -> HttpBoundary {
         super::http_boundary(
@@ -258,73 +237,9 @@ impl PublicApiState {
         )
     }
 
-    pub(crate) fn worlds(&self) -> Option<&dyn WorldReader> {
-        self.ports.worlds.as_deref()
-    }
-
-    pub(crate) fn auctions(&self) -> Option<&dyn AuctionReader> {
-        self.ports.auctions.as_deref()
-    }
-
-    pub(crate) fn auction_summary(&self) -> Option<&dyn PublicAuctionSummaryReader> {
-        self.auction_summary.as_deref()
-    }
-
-    pub(crate) fn rules(&self) -> Option<&dyn PublicRulesReader> {
-        self.ports.rules.as_deref()
-    }
-
-    pub(crate) fn blacklist(&self) -> Option<&dyn PublicBlacklistReader> {
-        self.ports.blacklist.as_deref()
-    }
-
-    pub(crate) fn compensation(&self) -> Option<&dyn PublicCompensationReader> {
-        self.ports.compensation.as_deref()
-    }
-
-    pub(crate) fn fulfillment(&self) -> Option<&dyn PublicFulfillmentReader> {
-        self.fulfillment.as_deref()
-    }
-
-    pub(crate) fn forum(&self) -> Option<&dyn PublicForumReader> {
-        self.ports.forum.as_deref()
-    }
-
-    pub(crate) fn lots(&self) -> Option<&dyn PublicLotReader> {
-        self.ports.lots.as_deref()
-    }
-
-    pub(crate) fn equipment_links(&self) -> Option<&dyn PublicEquipmentLinkResolver> {
-        self.ports.equipment_links.as_deref()
-    }
-
-    pub(crate) fn bid_log(&self) -> Option<&dyn PublicBidLogReader> {
-        self.ports.bid_log.as_deref()
-    }
-
-    pub(crate) fn price_history(&self) -> Option<&dyn PublicPriceHistoryReader> {
-        self.ports.price_history.as_deref()
-    }
-
-    pub(crate) fn realtime(&self) -> Option<&dyn PublicRealtimeReader> {
-        self.ports.realtime.as_deref()
-    }
-
-    pub(crate) fn account(&self) -> Option<&dyn PublicAccountReader> {
-        self.ports.account.as_deref()
-    }
-
-    pub(crate) fn session(&self) -> Option<&dyn PublicSessionPort> {
-        self.ports.session.as_deref()
-    }
-
     /// 将同一会话服务交给长连接；连接只读复核，不持有整个 HTTP state。
     pub(crate) fn session_handle(&self) -> Option<Arc<dyn PublicSessionPort>> {
         self.ports.session.clone()
-    }
-
-    pub(crate) fn commands(&self) -> Option<&dyn CompetitionCommandPort> {
-        self.ports.commands.as_deref()
     }
 
     pub(crate) fn security(&self) -> &PublicHttpSecurity {
@@ -339,14 +254,6 @@ impl PublicApiState {
             Some(metrics) => gate.with_metrics(metrics.http()),
             None => gate,
         }
-    }
-
-    pub(crate) fn metrics(&self) -> Option<&ProcessMetrics> {
-        self.metrics.as_deref()
-    }
-
-    pub(crate) fn readiness(&self) -> Option<&dyn ProcessReadinessPort> {
-        self.readiness.as_deref()
     }
 
     pub(crate) fn realtime_hub(&self) -> Option<Arc<RealtimeHub>> {

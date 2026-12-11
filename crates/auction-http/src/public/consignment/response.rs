@@ -6,7 +6,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
-use crate::errors::api_error;
+use crate::errors::api_response;
 
 pub(super) type RouteResult = Result<Response, RouteError>;
 
@@ -51,7 +51,7 @@ impl IntoResponse for RouteError {
                 (status, code, message)
             }
         };
-        api_error(status, code, message).into_response()
+        api_response(status, code, message)
     }
 }
 

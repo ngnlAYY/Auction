@@ -43,6 +43,7 @@ use super::orders::mount as mount_orders;
 use super::purchase::mount as mount_purchase;
 use crate::middleware::boundary::{HttpBoundary, enforce};
 use crate::public::consignment::tests::sessions::{TokenSessions, public_state};
+use crate::server::contract_fixtures::fixture_uuid;
 
 const ORIGIN: &str = "https://fixture.invalid";
 const BUYER: Uuid = fixture_uuid(0xb1);
@@ -53,10 +54,6 @@ const LISTING: Uuid = fixture_uuid(0x01);
 const EQUIPMENT: Uuid = fixture_uuid(0x60);
 const COMMAND: Uuid = fixture_uuid(0x10);
 const PRICE: i64 = 101;
-
-const fn fixture_uuid(suffix: u128) -> Uuid {
-    Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0000 + suffix)
-}
 
 fn core() -> OrderCore {
     OrderCore {

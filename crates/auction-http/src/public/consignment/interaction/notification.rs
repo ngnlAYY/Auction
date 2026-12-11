@@ -16,10 +16,9 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::Uri;
-use axum::response::IntoResponse;
 
 use super::InteractionState;
-use crate::errors::api_error;
+use crate::errors::api_response;
 use crate::errors::consignment::unavailable;
 use crate::public::consignment::input;
 use crate::public::consignment::response;
@@ -96,12 +95,11 @@ pub(super) async fn set_preference<S: InteractionState>(
                 },
             )
         }
-        Err(ConsignmentNotificationPreferenceError::VersionConflict) => Ok(api_error(
+        Err(ConsignmentNotificationPreferenceError::VersionConflict) => Ok(api_response(
             StatusCode::CONFLICT,
             "version_conflict",
             "通知偏好版本已变化，请刷新后重试",
-        )
-        .into_response()),
+        )),
         Err(ConsignmentNotificationPreferenceError::CommandConflict) => {
             Err(ConsignmentError::CommandIdConflict.into())
         }

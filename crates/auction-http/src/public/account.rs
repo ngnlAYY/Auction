@@ -18,7 +18,7 @@ use axum::response::{IntoResponse, Response};
 use uuid::Uuid;
 
 use crate::diagnostics;
-use crate::errors::{api_error, not_found_error, query_rejection};
+use crate::errors::{api_response, not_found_error, query_rejection};
 use crate::mapping::public_timestamp;
 use crate::query::{
     page_offset, parse_positive_i64, parse_public_page_size, parse_public_uuid, parse_query,
@@ -85,12 +85,11 @@ pub(crate) async fn list_my_bids(
         return query_rejection().into_response();
     }
     let Some(reader) = state.account() else {
-        return api_error(
+        return api_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "storage_unavailable",
             "账户竞价暂不可用",
-        )
-        .into_response();
+        );
     };
     let page = match reader.list_public_user_bids(identity.user_id, request).await {
         Ok(page) => page,
@@ -102,21 +101,19 @@ pub(crate) async fn list_my_bids(
                 DiagnosticContext::default(),
             );
 
-            return api_error(
+            return api_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "storage_unavailable",
                 "账户竞价暂不可用",
-            )
-            .into_response();
+            );
         }
     };
     if !valid_account_page(&page, identity.user_id, &request) {
-        return api_error(
+        return api_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "storage_unavailable",
             "账户竞价暂不可用",
-        )
-        .into_response();
+        );
     }
     let data = PublicMyBidsResponse {
         bids: page.bids.into_iter().map(map_owned_bid).collect(),
@@ -147,20 +144,21 @@ pub(crate) async fn get_my_proxy_authorization(
         return *response;
     }
     if uri.query().is_some_and(|query| !query.is_empty()) {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_query", "代理授权查询不接受查询参数")
-            .into_response();
+        return api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_query",
+            "代理授权查询不接受查询参数",
+        );
     }
     let Ok(lot_uuid) = parse_public_uuid(&lot_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_lot_id", "拍卖批次 ID 无效")
-            .into_response();
+        return api_response(StatusCode::BAD_REQUEST, "invalid_lot_id", "拍卖批次 ID 无效");
     };
     let Some(lots) = state.lots() else {
-        return api_error(
+        return api_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "storage_unavailable",
             "公开 lot 目录暂不可用",
-        )
-        .into_response();
+        );
     };
     match lots.public_lot(lot_uuid).await {
         Ok(Some(_)) => {}
@@ -173,21 +171,19 @@ pub(crate) async fn get_my_proxy_authorization(
                 DiagnosticContext::default(),
             );
 
-            return api_error(
+            return api_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "storage_unavailable",
                 "公开 lot 目录暂不可用",
-            )
-            .into_response();
+            );
         }
     }
     let Some(reader) = state.account() else {
-        return api_error(
+        return api_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "storage_unavailable",
             "账户代理暂不可用",
-        )
-        .into_response();
+        );
     };
     let authorization = match reader.public_user_proxy(lot_uuid, identity.user_id).await {
         Ok(authorization) => authorization,
@@ -199,24 +195,22 @@ pub(crate) async fn get_my_proxy_authorization(
                 DiagnosticContext::default(),
             );
 
-            return api_error(
+            return api_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "storage_unavailable",
                 "账户代理暂不可用",
-            )
-            .into_response();
+            );
         }
     };
     if authorization
         .as_ref()
         .is_some_and(|proxy| proxy.lot_id != lot_uuid || proxy.user_id != identity.user_id)
     {
-        return api_error(
+        return api_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "storage_unavailable",
             "账户代理暂不可用",
-        )
-        .into_response();
+        );
     }
     let data = PublicMyProxyResponse { authorization: authorization.map(map_owned_proxy) };
     let message = if data.authorization.is_some() {

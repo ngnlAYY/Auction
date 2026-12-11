@@ -28,10 +28,9 @@ use axum::extract::rejection::PathRejection;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::Uri;
-use axum::response::IntoResponse;
 
 use super::InteractionState;
-use crate::errors::api_error;
+use crate::errors::api_response;
 use crate::errors::consignment::outcome_unknown;
 use crate::errors::consignment::unavailable;
 use crate::middleware::boundary;
@@ -121,8 +120,7 @@ pub(super) async fn create_comment<S: InteractionState>(
         }
         CreateCommentOutcome::Rejected(rejection) => {
             let status = StatusCode::from_u16(rejection.http_status()).map_err(outcome_unknown)?;
-            Ok(api_error(status, rejection.code(), comment_rejection_message(rejection))
-                .into_response())
+            Ok(api_response(status, rejection.code(), comment_rejection_message(rejection)))
         }
     }
 }

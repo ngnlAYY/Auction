@@ -85,12 +85,12 @@ pub(crate) fn query_rejection() -> (StatusCode, Json<ApiErrorResponse>) {
 
 /// 稳定 400：请求正文不是合法 JSON 或不符合命令形状。
 pub(crate) fn invalid_json() -> Response {
-    api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into_response()
+    api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效")
 }
 
 /// 稳定 400：查询参数或筛选值不合法，`message` 为该路由的固定提示。
 pub(crate) fn invalid_query(message: &'static str) -> Response {
-    api_error(StatusCode::BAD_REQUEST, "invalid_query", message).into_response()
+    api_response(StatusCode::BAD_REQUEST, "invalid_query", message)
 }
 
 /// [`feature_unavailable`] 的通用原因：未配置数据库时进程以运行期骨架启动，依赖数据库的端口
@@ -103,12 +103,12 @@ pub(crate) const CAPABILITY_NOT_PROVIDED: &str = "当前部署未提供该能力
 /// 稳定 501：当前进程不提供该能力。`message` 按原因取固定提示（缺少的配置项，或
 /// [`CAPABILITY_NOT_PROVIDED`]），只供运维排障；客户端只依据 code 分支。
 pub(crate) fn feature_unavailable(message: &'static str) -> Response {
-    api_error(StatusCode::NOT_IMPLEMENTED, "feature_not_supported", message).into_response()
+    api_response(StatusCode::NOT_IMPLEMENTED, "feature_not_supported", message)
 }
 
 /// 稳定 503：数据库或依赖暂时不可用。
 pub(crate) fn storage_unavailable(message: &'static str) -> Response {
-    api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", message).into_response()
+    api_response(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", message)
 }
 
 /// 稳定 404：请求的资源不存在或对当前调用方不可见。

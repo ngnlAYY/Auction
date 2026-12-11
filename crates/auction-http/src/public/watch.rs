@@ -16,7 +16,7 @@ use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 
 use crate::diagnostics;
-use crate::errors::{api_error, query_rejection};
+use crate::errors::{api_response, query_rejection};
 use crate::middleware::strict_json;
 use crate::query::{parse_public_uuid, parse_query};
 use crate::session::{
@@ -78,8 +78,7 @@ pub(crate) async fn set_lot_watch(
         return query_rejection().into_response();
     }
     let Ok(lot_id) = parse_public_uuid(&lot_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_lot_id", "拍卖批次 ID 无效")
-            .into_response();
+        return api_response(StatusCode::BAD_REQUEST, "invalid_lot_id", "拍卖批次 ID 无效");
     };
     let input: PublicSetLotWatchRequest =
         match strict_json::decode_after_guard(&parts.headers, body, 4 << 10).await {
@@ -87,8 +86,7 @@ pub(crate) async fn set_lot_watch(
             Err(response) => return *response,
         };
     let Ok(command_id) = parse_public_uuid(&input.command_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效")
-            .into_response();
+        return api_response(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效");
     };
     if input.channel != "mm" || input.expected_version < 0 {
         return watch_error(LotWatchError::Invalid);
@@ -153,7 +151,7 @@ fn watch_error(error: LotWatchError) -> Response {
             LotWatchError::NotFound => (StatusCode::NOT_FOUND, "not_found", "公开拍卖或标的不存在"),
             _ => (StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "装备标记暂不可用"),
         };
-        api_error(status, code, message).into_response()
+        api_response(status, code, message)
     };
     let response = body();
     diagnostics::mapped_response("lot_watch", "respond_command_failure", diagnostic_kind, response)

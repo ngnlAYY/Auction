@@ -14,7 +14,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
 use crate::diagnostics;
-use crate::errors::{CAPABILITY_NOT_PROVIDED, api_error, feature_unavailable, not_found_error};
+use crate::errors::{CAPABILITY_NOT_PROVIDED, api_response, feature_unavailable, not_found_error};
 
 macro_rules! map_temporarily_unavailable {
     () => {
@@ -59,17 +59,19 @@ pub(crate) fn map_login_error(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
     let body = || match error {
         ApplicationError::Session(SessionError::InvalidLoginKey) => {
-            api_error(StatusCode::BAD_REQUEST, "invalid_key", "登录凭据格式无效").into_response()
+            api_response(StatusCode::BAD_REQUEST, "invalid_key", "登录凭据格式无效")
         }
         ApplicationError::Session(SessionError::InvalidCredentials)
         | ApplicationError::Session(SessionError::InvalidIdentity) => {
-            api_error(StatusCode::UNAUTHORIZED, "invalid_credentials", "登录凭据无效")
-                .into_response()
+            api_response(StatusCode::UNAUTHORIZED, "invalid_credentials", "登录凭据无效")
         }
         ApplicationError::Session(SessionError::AccountInactive { public_reason }) => {
             let Some(public_reason) = public_reason else {
-                return api_error(StatusCode::UNAUTHORIZED, "invalid_credentials", "登录凭据无效")
-                    .into_response();
+                return api_response(
+                    StatusCode::UNAUTHORIZED,
+                    "invalid_credentials",
+                    "登录凭据无效",
+                );
             };
             (
                 StatusCode::FORBIDDEN,
@@ -83,7 +85,7 @@ pub(crate) fn map_login_error(error: ApplicationError) -> Response {
                 .into_response()
         }
         ApplicationError::Session(SessionError::SessionLimit) => {
-            api_error(StatusCode::CONFLICT, "session_limit", "并发会话数量已达上限").into_response()
+            api_response(StatusCode::CONFLICT, "session_limit", "并发会话数量已达上限")
         }
         _ => session_unavailable(),
     };
@@ -102,8 +104,7 @@ pub(crate) fn map_admin_session_error(error: ApplicationError) -> Response {
         match error {
             ApplicationError::Session(SessionError::InvalidCredentials)
             | ApplicationError::Session(SessionError::InvalidIdentity) => {
-                api_error(StatusCode::UNAUTHORIZED, "invalid_credentials", "登录凭据无效")
-                    .into_response()
+                api_response(StatusCode::UNAUTHORIZED, "invalid_credentials", "登录凭据无效")
             }
             ApplicationError::Session(SessionError::Unauthenticated) => authentication_error(),
             // 配置无效、令牌生成失败及其余错误统一返回会话不可用。
@@ -128,12 +129,11 @@ pub(crate) fn map_admin_lifecycle_error(
         ApplicationError::CapabilityUnavailable(_)
             if action == AuctionLifecycleAction::EarlySettlement =>
         {
-            api_error(
+            api_response(
                 StatusCode::FORBIDDEN,
                 "manual_early_settlement_disabled",
                 "人工提前结算功能未启用",
             )
-            .into_response()
         }
         ApplicationError::CapabilityUnavailable(_) => feature_unavailable(CAPABILITY_NOT_PROVIDED),
         ApplicationError::Domain(DomainError::InvalidTransition { .. })
@@ -141,20 +141,18 @@ pub(crate) fn map_admin_lifecycle_error(
         | ApplicationError::Domain(DomainError::InvalidCancellationMetadata)
         | ApplicationError::CompetitionTransaction(CompetitionTransactionError::Conflict)
         | ApplicationError::CompetitionTransaction(CompetitionTransactionError::InvalidState) => {
-            api_error(StatusCode::CONFLICT, "invalid_auction_state", "拍卖状态不允许当前命令")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "invalid_auction_state", "拍卖状态不允许当前命令")
         }
         ApplicationError::CompetitionTransaction(CompetitionTransactionError::NotFound) => {
-            api_error(StatusCode::NOT_FOUND, "not_found", "拍卖或关联资源不存在").into_response()
+            api_response(StatusCode::NOT_FOUND, "not_found", "拍卖或关联资源不存在")
         }
         ApplicationError::CompetitionTransaction(CompetitionTransactionError::StaleState) => {
-            api_error(StatusCode::CONFLICT, "stale_auction_state", "拍卖版本已变化").into_response()
+            api_response(StatusCode::CONFLICT, "stale_auction_state", "拍卖版本已变化")
         }
         ApplicationError::CommandLedger(CommandLedgerError::Conflict)
         | ApplicationError::CompetitionTransaction(CompetitionTransactionError::CommandLedger(
             CommandLedgerError::Conflict,
-        )) => api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-            .into_response(),
+        )) => api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突"),
         _ => competition_unavailable(),
     };
     let response = body();
@@ -174,79 +172,75 @@ pub(crate) fn map_competition_error(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
     let body = || match error {
         ApplicationError::AdminLotUpdate(AdminLotUpdateError::InvalidCommand) => {
-            api_error(StatusCode::BAD_REQUEST, "invalid_lot_command", "后台拍品修改参数无效")
-                .into_response()
+            api_response(StatusCode::BAD_REQUEST, "invalid_lot_command", "后台拍品修改参数无效")
         }
         ApplicationError::Domain(DomainError::InvalidAmount { .. }) => {
-            api_error(StatusCode::BAD_REQUEST, "invalid_amount", "出价金额无效").into_response()
+            api_response(StatusCode::BAD_REQUEST, "invalid_amount", "出价金额无效")
         }
         ApplicationError::Domain(DomainError::BidTooLow { .. }) => {
-            api_error(StatusCode::CONFLICT, "bid_too_low", "出价未达到当前最低价").into_response()
+            api_response(StatusCode::CONFLICT, "bid_too_low", "出价未达到当前最低价")
         }
         ApplicationError::Domain(DomainError::AlreadyLeading) => {
-            api_error(StatusCode::CONFLICT, "already_leading", "当前账户已经领先").into_response()
+            api_response(StatusCode::CONFLICT, "already_leading", "当前账户已经领先")
         }
-        ApplicationError::Domain(DomainError::ActiveProxyExists) => {
-            api_error(StatusCode::CONFLICT, "active_proxy_exists", "当前账户已有生效中的代理授权")
-                .into_response()
-        }
-        ApplicationError::Domain(DomainError::ProxyAuthorizationNotActive) => api_error(
+        ApplicationError::Domain(DomainError::ActiveProxyExists) => api_response(
+            StatusCode::CONFLICT,
+            "active_proxy_exists",
+            "当前账户已有生效中的代理授权",
+        ),
+        ApplicationError::Domain(DomainError::ProxyAuthorizationNotActive) => api_response(
             StatusCode::CONFLICT,
             "proxy_authorization_not_active",
             "代理授权当前不可降低",
-        )
-        .into_response(),
-        ApplicationError::Domain(DomainError::ProxyMaximumNotLower) => {
-            api_error(StatusCode::CONFLICT, "proxy_maximum_not_lower", "新的代理上限必须严格降低")
-                .into_response()
-        }
-        ApplicationError::Domain(DomainError::ProxyMaximumBelowBinding) => api_error(
+        ),
+        ApplicationError::Domain(DomainError::ProxyMaximumNotLower) => api_response(
+            StatusCode::CONFLICT,
+            "proxy_maximum_not_lower",
+            "新的代理上限必须严格降低",
+        ),
+        ApplicationError::Domain(DomainError::ProxyMaximumBelowBinding) => api_response(
             StatusCode::CONFLICT,
             "proxy_maximum_below_binding",
             "新的代理上限低于当前绑定价格",
-        )
-        .into_response(),
-        ApplicationError::Domain(DomainError::ProxyReentryMaximumNotHigher) => api_error(
+        ),
+        ApplicationError::Domain(DomainError::ProxyReentryMaximumNotHigher) => api_response(
             StatusCode::CONFLICT,
             "proxy_reentry_maximum_not_higher",
             "重新建立授权时必须提高上一次上限",
-        )
-        .into_response(),
+        ),
         ApplicationError::Domain(DomainError::ProxyDisabled) => {
-            api_error(StatusCode::CONFLICT, "proxy_disabled", "代理竞价已禁用").into_response()
+            api_response(StatusCode::CONFLICT, "proxy_disabled", "代理竞价已禁用")
         }
         ApplicationError::Domain(DomainError::ProxyOutbidLimit) => {
-            api_error(StatusCode::CONFLICT, "proxy_outbid_limit", "代理出价次数已达上限")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "proxy_outbid_limit", "代理出价次数已达上限")
         }
         ApplicationError::Domain(DomainError::ProxySlowFinal) => {
-            api_error(StatusCode::CONFLICT, "proxy_slow_final", "最终阶段不允许新建慢速代理")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "proxy_slow_final", "最终阶段不允许新建慢速代理")
         }
         ApplicationError::Domain(DomainError::InvalidRules(_))
         | ApplicationError::Domain(DomainError::InvalidSchedule(_)) => {
-            api_error(StatusCode::CONFLICT, "invalid_policy", "竞价策略无效").into_response()
+            api_response(StatusCode::CONFLICT, "invalid_policy", "竞价策略无效")
         }
         ApplicationError::CompetitionTransaction(CompetitionTransactionError::BidderIneligible) => {
-            api_error(StatusCode::FORBIDDEN, "bidder_ineligible", "当前账户没有竞价资格")
-                .into_response()
+            api_response(StatusCode::FORBIDDEN, "bidder_ineligible", "当前账户没有竞价资格")
         }
         ApplicationError::Domain(DomainError::AuctionClosed)
         | ApplicationError::CompetitionTransaction(CompetitionTransactionError::InvalidState) => {
-            api_error(StatusCode::CONFLICT, "auction_not_open", "当前拍卖不接受竞价")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "auction_not_open", "当前拍卖不接受竞价")
         }
         ApplicationError::Domain(DomainError::InvalidBidState(_))
         | ApplicationError::CompetitionTransaction(CompetitionTransactionError::Failed(_)) => {
-            api_error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
-                .into_response()
+            api_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "temporarily_unavailable",
+                "服务暂时不可用",
+            )
         }
         ApplicationError::CommandLedger(CommandLedgerError::Conflict)
         | ApplicationError::CompetitionTransaction(CompetitionTransactionError::Conflict)
         | ApplicationError::CompetitionTransaction(CompetitionTransactionError::CommandLedger(
             CommandLedgerError::Conflict,
-        )) => api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-            .into_response(),
+        )) => api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突"),
         ApplicationError::CompetitionTransaction(CompetitionTransactionError::NotFound) => {
             not_found_error().into_response()
         }
@@ -273,37 +267,30 @@ pub(crate) fn map_recovery_command_error(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
     let body = || match error {
         ApplicationError::AdminLotUpdate(AdminLotUpdateError::InvalidCommand) => {
-            api_error(StatusCode::BAD_REQUEST, "invalid_lot_command", "后台拍品修改参数无效")
-                .into_response()
+            api_response(StatusCode::BAD_REQUEST, "invalid_lot_command", "后台拍品修改参数无效")
         }
         ApplicationError::RecoveryCommand(RecoveryCommandError::InvalidCommand) => {
-            api_error(StatusCode::BAD_REQUEST, "invalid_recovery_command", "恢复确认参数无效")
-                .into_response()
+            api_response(StatusCode::BAD_REQUEST, "invalid_recovery_command", "恢复确认参数无效")
         }
         ApplicationError::RecoveryCommand(RecoveryCommandError::NotFound) => {
-            api_error(StatusCode::NOT_FOUND, "not_found", "恢复记录不存在").into_response()
+            api_response(StatusCode::NOT_FOUND, "not_found", "恢复记录不存在")
         }
         ApplicationError::RecoveryCommand(RecoveryCommandError::StaleState) => {
-            api_error(StatusCode::CONFLICT, "stale_recovery_state", "恢复状态版本已变化")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "stale_recovery_state", "恢复状态版本已变化")
         }
         ApplicationError::RecoveryCommand(RecoveryCommandError::NotConfirmable) => {
-            api_error(StatusCode::CONFLICT, "recovery_not_confirmable", "恢复状态不允许当前确认")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "recovery_not_confirmable", "恢复状态不允许当前确认")
         }
         ApplicationError::RecoveryCommand(RecoveryCommandError::EvidenceUnresolved) => {
-            api_error(StatusCode::CONFLICT, "recovery_evidence_unresolved", "恢复证据尚未解决")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "recovery_evidence_unresolved", "恢复证据尚未解决")
         }
-        ApplicationError::RecoveryCommand(RecoveryCommandError::SendUnattributed) => api_error(
+        ApplicationError::RecoveryCommand(RecoveryCommandError::SendUnattributed) => api_response(
             StatusCode::CONFLICT,
             "recovery_send_unattributed",
             "退件无法唯一归属到原投递的一次发送，需人工核对",
-        )
-        .into_response(),
+        ),
         ApplicationError::RecoveryCommand(RecoveryCommandError::CommandConflict) => {
-            api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
         }
         ApplicationError::CapabilityUnavailable(_) => feature_unavailable(CAPABILITY_NOT_PROVIDED),
         // 玩家通知扫描只在 Worker 内运行，不会从 HTTP 命令路径到达；保守映射为暂时不可用。
@@ -324,22 +311,20 @@ pub(crate) fn map_recovery_command_error(error: ApplicationError) -> Response {
 pub(crate) fn authentication_error() -> Response {
     // 所有会话认证失败的 401 都经此处记账，供会话失败限流使用；只记账，不决定会话有效性。
     crate::middleware::session_probe::note_session_rejected();
-    api_error(StatusCode::UNAUTHORIZED, "unauthenticated", "会话无效或已过期").into_response()
+    api_response(StatusCode::UNAUTHORIZED, "unauthenticated", "会话无效或已过期")
 }
 
 pub(crate) fn session_unavailable() -> Response {
-    api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "会话服务暂不可用")
-        .into_response()
+    api_response(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "会话服务暂不可用")
 }
 
 /// Public 竞价命令依赖失败沿用旧 v1 的统一 503 外壳。
 pub(crate) fn competition_unavailable() -> Response {
-    api_error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
-        .into_response()
+    api_response(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
 }
 
 pub(crate) fn internal_error() -> Response {
-    api_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "服务内部错误").into_response()
+    api_response(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "服务内部错误")
 }
 
 #[cfg(test)]

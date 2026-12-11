@@ -12,7 +12,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 use crate::diagnostics;
-use crate::errors::api_error;
+use crate::errors::api_response;
 use crate::mapping::public_timestamp;
 use crate::middleware::session_probe::note_session_rejected;
 use crate::session::{
@@ -40,8 +40,7 @@ pub(crate) async fn login_session(
     let input: PublicLoginRequest = match serde_json::from_slice(&body) {
         Ok(input) => input,
         Err(_) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效")
-                .into_response();
+            return api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效");
         }
     };
     let now = Timestamp::now();
@@ -115,8 +114,7 @@ pub(crate) async fn refresh_session_cookie(
         return response;
     }
     if parts.uri.query().is_some() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_query", "会话同步不接受查询参数")
-            .into_response();
+        return api_response(StatusCode::BAD_REQUEST, "invalid_query", "会话同步不接受查询参数");
     }
     let Some(session) = state.session() else {
         return session_unavailable();
@@ -125,8 +123,7 @@ pub(crate) async fn refresh_session_cookie(
         return authentication_error();
     };
     if axum::body::to_bytes(body, 0).await.is_err() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_body", "会话同步只接受空请求体")
-            .into_response();
+        return api_response(StatusCode::BAD_REQUEST, "invalid_body", "会话同步只接受空请求体");
     }
     let now = Timestamp::now();
     let identity = match session.inspect(raw_token.clone(), now).await {

@@ -48,6 +48,10 @@ impl Policy {
         self
     }
 
+    pub(crate) const fn limit(self) -> usize {
+        self.limit
+    }
+
     fn applies_to(self, method: &Method) -> bool {
         let method = if *method == Method::POST {
             POST

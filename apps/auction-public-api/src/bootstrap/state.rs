@@ -9,22 +9,17 @@ use std::time::Duration;
 
 use anyhow::Context;
 use auction_application::admin::EquipmentKeySealerPort;
-use auction_application::auction::{
-    AuctionReader, CompetitionCommandPort, PublicAccountReader, PublicBidLogReader,
-    PublicLotReader, PublicPriceHistoryReader, WorldReader,
-};
+use auction_application::auction::{CompetitionCommandPort, PublicLotReader, WorldReader};
 use auction_application::consignment::{
     DepositCommandService, DepositRead, ListingCommandStore, ManageListingService,
     OwnedListingRead, PublicListingRead, RegisterListingService, RegistrationReplayCrypto,
 };
 use auction_application::core::ApplicationFuture;
 use auction_application::core::{ApplicationError, RepositoryError};
-use auction_application::forum::PublicForumReader;
 use auction_application::operations::ProcessReadinessPort;
 use auction_application::public::{
-    PublicBlacklistReader, PublicCompensationReader, PublicEquipmentLinkResolver,
-    PublicEquipmentLinkSecretReader, PublicFulfillmentReader, PublicLoginAuthenticator,
-    PublicRulesReader, PublicSessionConfig, PublicSessionPort, PublicSessionStore,
+    PublicEquipmentLinkResolver, PublicEquipmentLinkSecretReader, PublicFulfillmentReader,
+    PublicLoginAuthenticator, PublicSessionConfig, PublicSessionPort, PublicSessionStore,
 };
 use auction_application::realtime::{
     PublicRealtimeReader, RealtimeConsumerStore, RealtimeEventSink, RealtimeRelay,
@@ -358,12 +353,7 @@ pub(super) async fn configure_state(
         tracing::warn!(error = %error, "发布 Public starting 心跳失败");
     }
     let worlds: Arc<dyn WorldReader> = store.clone();
-    let rules: Arc<dyn PublicRulesReader> = store.clone();
-    let blacklist: Arc<dyn PublicBlacklistReader> = store.clone();
-    let compensation: Arc<dyn PublicCompensationReader> = store.clone();
     let fulfillment: Arc<dyn PublicFulfillmentReader> = store.clone();
-    let forum: Arc<dyn PublicForumReader> = store.clone();
-    let auctions: Arc<dyn AuctionReader> = store.clone();
     let lots: Arc<dyn PublicLotReader> =
         Arc::new(store.public_lot_reader(config.equipment_colors.clone()));
     let keyring = equipment_keyring(config)?;
@@ -388,10 +378,7 @@ pub(super) async fn configure_state(
     {
         tracing::warn!(error = %error, "Public 启动时未能确认寄售登记比较密钥");
     }
-    let bid_log: Arc<dyn PublicBidLogReader> = store.clone();
-    let price_history: Arc<dyn PublicPriceHistoryReader> = store.clone();
     let realtime: Arc<dyn PublicRealtimeReader> = store.clone();
-    let account: Arc<dyn PublicAccountReader> = store.clone();
     let commands: Arc<dyn CompetitionCommandPort> =
         Arc::new(DatabaseCompetitionCommands::new(store.clone()));
     let authenticator: Arc<dyn PublicLoginAuthenticator> = store.clone();
@@ -453,17 +440,17 @@ pub(super) async fn configure_state(
     let state = PublicApiState::new(
         PublicPorts {
             worlds: Some(worlds),
-            rules: Some(rules),
-            blacklist: Some(blacklist),
-            compensation: Some(compensation),
-            forum: Some(forum),
-            auctions: Some(auctions),
+            rules: Some(store.clone()),
+            blacklist: Some(store.clone()),
+            compensation: Some(store.clone()),
+            forum: Some(store.clone()),
+            auctions: Some(store.clone()),
             lots: Some(lots),
             equipment_links,
-            bid_log: Some(bid_log),
-            price_history: Some(price_history),
+            bid_log: Some(store.clone()),
+            price_history: Some(store.clone()),
             realtime: Some(realtime),
-            account: Some(account),
+            account: Some(store.clone()),
             commands: Some(commands),
             session: Some(session),
         },

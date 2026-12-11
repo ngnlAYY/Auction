@@ -20,7 +20,7 @@ use super::{
 };
 use crate::admin::{ADMIN_CSRF_COOKIE, ADMIN_SESSION_COOKIE};
 use crate::diagnostics;
-use crate::errors::api_error;
+use crate::errors::api_response;
 use crate::query::parse_public_uuid;
 use crate::session::valid_admin_csrf_header;
 use crate::state::{AdminApiState, PublicApiState};
@@ -47,10 +47,7 @@ pub(crate) fn session_guard(
         return Some(rate_limited_response(retry_after));
     }
     if !state.security().allows_origin(headers) {
-        return Some(
-            api_error(StatusCode::FORBIDDEN, "origin_forbidden", "请求来源不受信任")
-                .into_response(),
-        );
+        return Some(api_response(StatusCode::FORBIDDEN, "origin_forbidden", "请求来源不受信任"));
     }
     None
 }
@@ -68,10 +65,7 @@ pub(crate) fn realtime_connection_guard(
         return Some(rate_limited_response(retry_after));
     }
     if !state.security().allows_websocket_origin(headers) {
-        return Some(
-            api_error(StatusCode::FORBIDDEN, "origin_forbidden", "请求来源不受信任")
-                .into_response(),
-        );
+        return Some(api_response(StatusCode::FORBIDDEN, "origin_forbidden", "请求来源不受信任"));
     }
     None
 }
@@ -98,10 +92,7 @@ pub(crate) fn admin_session_guard(
         return Some(rate_limited_response(retry_after));
     }
     if !state.security().allows_origin(headers) {
-        return Some(
-            api_error(StatusCode::FORBIDDEN, "origin_forbidden", "请求来源不受信任")
-                .into_response(),
-        );
+        return Some(api_response(StatusCode::FORBIDDEN, "origin_forbidden", "请求来源不受信任"));
     }
     None
 }
@@ -180,14 +171,10 @@ pub(crate) async fn authenticated_admin_mutation(
         return Err(Box::new(response));
     }
     let Some(raw_csrf) = read_admin_cookie(headers, ADMIN_CSRF_COOKIE) else {
-        return Err(Box::new(
-            api_error(StatusCode::FORBIDDEN, "csrf_invalid", "CSRF 校验失败").into_response(),
-        ));
+        return Err(Box::new(api_response(StatusCode::FORBIDDEN, "csrf_invalid", "CSRF 校验失败")));
     };
     if !valid_admin_csrf_header(headers, &raw_csrf) {
-        return Err(Box::new(
-            api_error(StatusCode::FORBIDDEN, "csrf_invalid", "CSRF 校验失败").into_response(),
-        ));
+        return Err(Box::new(api_response(StatusCode::FORBIDDEN, "csrf_invalid", "CSRF 校验失败")));
     }
     authenticated_admin_session_with_csrf(state, headers, Some(raw_csrf)).await
 }
@@ -261,16 +248,18 @@ pub(crate) fn check_public_expected_user(
     };
     let expected = value.to_str().ok().and_then(|value| parse_public_uuid(value).ok());
     if values.next().is_some() || expected.is_none() {
-        return Err(Box::new(
-            api_error(StatusCode::BAD_REQUEST, "invalid_expected_user_id", "预期会话身份无效")
-                .into_response(),
-        ));
+        return Err(Box::new(api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_expected_user_id",
+            "预期会话身份无效",
+        )));
     }
     if expected != Some(user_id) {
-        return Err(Box::new(
-            api_error(StatusCode::CONFLICT, "session_changed", "会话身份已变化，请重新确认操作")
-                .into_response(),
-        ));
+        return Err(Box::new(api_response(
+            StatusCode::CONFLICT,
+            "session_changed",
+            "会话身份已变化，请重新确认操作",
+        )));
     }
     Ok(())
 }

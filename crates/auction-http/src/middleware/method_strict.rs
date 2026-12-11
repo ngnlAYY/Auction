@@ -8,15 +8,22 @@ use std::convert::Infallible;
 use auction_contracts::ApiErrorResponse;
 use axum::{
     Json,
+    extract::DefaultBodyLimit,
     handler::Handler,
     http::{HeaderValue, StatusCode, header},
+    middleware,
     response::{IntoResponse, Response},
     routing::MethodRouter,
 };
 
+use super::strict_json::{self, Policy};
+
 /// 给含多种方法的业务路由补齐旧版 HEAD 与 405 契约。
 pub(crate) trait MethodRouterExt<S> {
     fn strict_methods(self, allow: &'static str) -> Self;
+
+    /// 成对挂上路由级 `DefaultBodyLimit`（取自策略上限）与严格 JSON 前置层，顺序固定先限长后校验。
+    fn strict_body(self, policy: Policy) -> Self;
 }
 
 impl<S> MethodRouterExt<S> for MethodRouter<S, Infallible>
@@ -26,6 +33,11 @@ where
     fn strict_methods(self, allow: &'static str) -> Self {
         self.head(move || async move { method_not_allowed(allow) })
             .fallback(move || async move { method_not_allowed(allow) })
+    }
+
+    fn strict_body(self, policy: Policy) -> Self {
+        self.layer(DefaultBodyLimit::max(policy.limit()))
+            .layer(middleware::from_fn_with_state(policy, strict_json::enforce))
     }
 }
 

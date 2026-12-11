@@ -35,10 +35,7 @@ use crate::public::consignment::command_receipts;
 use crate::public::consignment::tests::sessions::{
     TokenSessions, public_state, public_state_with_comment_limit, send_no_store, session_request,
 };
-
-const fn fixture_uuid(tail: u128) -> Uuid {
-    Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0000 | tail)
-}
+use crate::server::contract_fixtures::fixture_uuid;
 
 const SELLER: Uuid = fixture_uuid(0xa1);
 const BUYER: Uuid = fixture_uuid(0xb1);

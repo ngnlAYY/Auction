@@ -17,7 +17,7 @@ use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 
 use crate::diagnostics;
-use crate::errors::{api_error, query_rejection};
+use crate::errors::{api_response, query_rejection};
 use crate::mapping::public_timestamp;
 use crate::middleware::strict_json;
 use crate::query::parse_public_uuid;
@@ -71,8 +71,7 @@ pub(crate) async fn set_session_preference(
             Err(response) => return *response,
         };
     let Ok(command_id) = parse_public_uuid(&input.command_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效")
-            .into_response();
+        return api_response(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效");
     };
     let Some(session) = state.session() else {
         return session_unavailable();
@@ -146,16 +145,16 @@ fn success(value: PublicSessionPreferenceResult) -> Response {
 fn failure(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
     let body = || match error {
-        ApplicationError::Session(SessionError::InvalidPreference) => api_error(
+        ApplicationError::Session(SessionError::InvalidPreference) => api_response(
             StatusCode::UNPROCESSABLE_ENTITY,
             "invalid_session_preference",
             "登录时长或版本无效",
-        )
-        .into_response(),
-        ApplicationError::Session(SessionError::PreferenceConflict) => {
-            api_error(StatusCode::CONFLICT, "session_preference_conflict", "登录时长命令或版本冲突")
-                .into_response()
-        }
+        ),
+        ApplicationError::Session(SessionError::PreferenceConflict) => api_response(
+            StatusCode::CONFLICT,
+            "session_preference_conflict",
+            "登录时长命令或版本冲突",
+        ),
         error if is_unauthenticated(&error) => authentication_error(),
         _ => session_unavailable(),
     };

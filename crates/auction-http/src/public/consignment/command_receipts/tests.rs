@@ -26,16 +26,13 @@ use crate::public::consignment::recovery;
 use crate::public::consignment::tests::sessions::{
     TokenSessions, public_state, send_no_store, session_request,
 };
+use crate::server::contract_fixtures::fixture_uuid;
 
 const SELLER: Uuid = fixture_uuid(0xa1);
 const OTHER: Uuid = fixture_uuid(0xc1);
 const LISTING: Uuid = fixture_uuid(0x01);
 const RELIST_COMMAND: Uuid = fixture_uuid(0x10);
 const REJECTED_PURCHASE: Uuid = fixture_uuid(0x11);
-
-const fn fixture_uuid(suffix: u128) -> Uuid {
-    Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0000 + suffix)
-}
 
 /// 内存命令账本：重列写入与回执读取共用，按 actor 隔离；读调用记录会话用户与命令 ID。
 #[derive(Default)]

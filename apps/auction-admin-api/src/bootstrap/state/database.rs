@@ -4,14 +4,12 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use auction_application::admin::{
-    AdminAuctionCreatePort, AdminAuctionCreateService, AdminAuctionReader,
-    AdminAuctionSchedulePort, AdminAuctionScheduleService, AdminAuditPort,
-    AdminCredentialCheckPort, AdminCredentialCheckService, AdminCredentialHealthReader,
+    AdminAuctionCreatePort, AdminAuctionCreateService, AdminAuctionSchedulePort,
+    AdminAuctionScheduleService, AdminCredentialCheckPort, AdminCredentialCheckService,
     AdminCredentialOpener, AdminCredentialPort, AdminCredentialService, AdminIntakePort,
-    AdminIntakeService, AdminLotReader, AdminLotUpdatePort, AdminLotUpdateService, AdminMailPort,
-    AdminProxyEventReader, AdminRenameReader, AdminRulesPort, AdminRuntimeConfigPort,
-    AdminRuntimeConfigService, AdminUserPort, AdminUserService, AdminWorldPort, AdminWorldService,
-    DeliverySentProofService, SettlementCatalogReader,
+    AdminIntakeService, AdminLotUpdatePort, AdminLotUpdateService, AdminMailPort, AdminRulesPort,
+    AdminRuntimeConfigPort, AdminRuntimeConfigService, AdminUserPort, AdminUserService,
+    AdminWorldPort, AdminWorldService, DeliverySentProofService, SettlementCatalogReader,
 };
 use auction_application::auction::{AuctionLifecycleCommandPort, AuctionLifecyclePolicy};
 use auction_application::consignment::{
@@ -19,16 +17,10 @@ use auction_application::consignment::{
     OrderAdminService, PositionLossConfirmService,
 };
 use auction_application::delivery::{DeliveryAdminPort, DeliverySentConfirmationPort};
-use auction_application::operations::{
-    OperationsAlertConsole, OperationsAlertSourceReader, OperationsAlertStore,
-};
+use auction_application::operations::OperationsAlertStore;
 use auction_application::public::{AdminSessionConfig, AdminSessionPort, AdminSessionStore};
-use auction_application::realtime::RealtimeAdminPort;
-use auction_application::recovery::{
-    RecoveryCommandPort, RecoveryCommandService, RecoveryReportReader,
-};
+use auction_application::recovery::{RecoveryCommandPort, RecoveryCommandService};
 use auction_application::sessions::AdminSessionService;
-use auction_application::settlement::SettlementReportReader;
 use auction_config::{AppConfig, ConsignmentActivation, TomlRuntimeFileStore};
 use auction_http::{AdminApiState, AdminConsignmentCapabilities, AdminPorts};
 use auction_integrations::mooglemail::FrozenFirstDispatchContent;
@@ -188,8 +180,6 @@ pub(super) async fn configure_state(
         }
         None => None,
     };
-    let admin_audit: Arc<dyn AdminAuditPort> = store.clone();
-    let admin_renames: Arc<dyn AdminRenameReader> = store.clone();
     let user_login_keyring = build_keyring(
         auction_config::DataKeyDomain::UserLogin,
         config.data_key_inputs(auction_config::DataKeyDomain::UserLogin),
@@ -275,18 +265,13 @@ pub(super) async fn configure_state(
         tracing_health,
     ));
     let session_store: Arc<dyn AdminSessionStore> = store.clone();
-    let settlement_report: Arc<dyn SettlementReportReader> = store.clone();
     let settlement_catalog: Arc<dyn SettlementCatalogReader> = store.clone();
-    let recovery_report: Arc<dyn RecoveryReportReader> = store.clone();
-    let admin_auctions: Arc<dyn AdminAuctionReader> = store.clone();
     let admin_worlds: Arc<dyn AdminWorldPort> =
         Arc::new(AdminWorldService::new(Arc::clone(&store)));
-    let admin_lots: Arc<dyn AdminLotReader> = store.clone();
     let admin_lot_update: Arc<dyn AdminLotUpdatePort> =
         Arc::new(AdminLotUpdateService::new(Arc::clone(&store), Arc::new(SystemClock)));
     let admin_mail: Arc<dyn AdminMailPort> =
         Arc::new(DatabaseAdminMailCommands::new(Arc::clone(&store), Arc::new(SystemClock)));
-    let admin_proxy_events: Arc<dyn AdminProxyEventReader> = store.clone();
     let delivery_admin: Arc<dyn DeliveryAdminPort> = store.clone();
     let delivery_disposition: Arc<dyn auction_application::delivery::DeliveryDispositionPort> =
         store.clone();
@@ -296,10 +281,6 @@ pub(super) async fn configure_state(
         delivery_sent_confirmation,
     ));
     let operations_alert: Arc<dyn OperationsAlertStore> = store.clone();
-    let operations_alert_source: Arc<dyn OperationsAlertSourceReader> = store.clone();
-    let operations_alert_console: Arc<dyn OperationsAlertConsole> = store.clone();
-    let credential_health: Arc<dyn AdminCredentialHealthReader> = store.clone();
-    let realtime_admin: Arc<dyn RealtimeAdminPort> = store.clone();
     let recovery_command_store = Arc::clone(&store);
     let auction_config::RoleSessionConfig::Timed(session_settings) = config.session else {
         anyhow::bail!("Admin 会话配置不可用");
@@ -347,32 +328,32 @@ pub(super) async fn configure_state(
             session: Some(session),
             lifecycle: Some(lifecycle),
             auction_create: Some(auction_create),
-            admin_audit: Some(admin_audit),
+            admin_audit: Some(store.clone()),
             health: Some(health),
             admin_intake,
             admin_mail: Some(admin_mail),
             admin_rules: Some(admin_rules),
             admin_runtime,
             admin_credentials,
-            admin_renames: Some(admin_renames),
+            admin_renames: Some(store.clone()),
             admin_users,
             recovery_commands: Some(recovery_commands),
-            settlement_report: Some(settlement_report),
-            recovery_report: Some(recovery_report),
-            admin_auctions: Some(admin_auctions),
-            admin_lots: Some(admin_lots),
+            settlement_report: Some(store.clone()),
+            recovery_report: Some(store.clone()),
+            admin_auctions: Some(store.clone()),
+            admin_lots: Some(store.clone()),
             admin_lot_update: Some(admin_lot_update),
-            admin_proxy_events: Some(admin_proxy_events),
+            admin_proxy_events: Some(store.clone()),
             delivery_admin: Some(delivery_admin),
             operations_alert: Some(operations_alert),
-            operations_alert_source: Some(operations_alert_source),
-            credential_health: Some(credential_health),
-            realtime_admin: Some(realtime_admin),
+            operations_alert_source: Some(store.clone()),
+            credential_health: Some(store.clone()),
+            realtime_admin: Some(store.clone()),
             worker_control,
         },
         security,
     )
-    .with_operations_alert_console(Some(operations_alert_console))
+    .with_operations_alert_console(Some(store.clone()))
     .with_operations_alert_policy(config.worker.operations_alert.policy())
     .with_forum_reader(store.clone())
     .with_delivery_disposition(Some(delivery_disposition))
