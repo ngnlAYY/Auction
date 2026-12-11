@@ -1,22 +1,13 @@
 //! Public 履约进度读取的 PostgreSQL 18 用例，被测读取全程以运行账号执行。
 //!
-//! 夹具只用 SQL 写入场次、寄售来源、装备、lot 与用户；出价、进入 Final、领取与结算走生产端口，
-//! 得到真实写入的成交与流拍事实（含一件撤拍 lot）。之后用维护账号推进少量履约事实（投递成功、
-//! 履约满足、前置满足后的解锁、回收动作成功），并经 `RecoveryWorkStore::record_due_return` 记录
-//! COD 退件、经 `RecoveryResolutionStore::advance_due_cod_return` 重寄或撤销，覆盖已寄出、已完成、
-//! 退件、重寄与撤销寄回各类分支。
-//!
-//! 覆盖：
-//! - 未结算场次、世界不符与不存在的场次都返回 `None`；
-//! - 可见集合只有成交与流拍 lot，撤拍 lot 不出现；排序、分页、total 与 lot 筛选同口径；
-//! - 刚结算时成交 lot 为 `payment_mail_pending`、流拍 lot 为 `unsold_return_pending`，买家、
-//!   成交价与卖家取自结算事实；
-//! - 推进后依次得到 `awaiting_payment`（含付款期限）、`returned_by_buyer`（含退回次数与上限）、
-//!   `payout_pending`、`unsold_return_sent` 与 `unsold_returned`；
-//! - 异世界成交沿主世界载体 COD → 异世界交付 → 主世界货款推进到 `completed`；
-//! - COD 退回后重寄：`cod_resend_pending` → `cod_resent_awaiting_payment`（期限按重寄时刻重新起算）；
-//! - 退回达到冻结上限：`cod_return_limit_reached` → 成交撤销后的 `voided_return_pending` →
-//!   `voided_return_sent` → `voided_returned`。
+//! 夹具用 SQL 写入场次、来源、装备、lot 与用户；出价、进入 Final、领取与结算走生产端口，再用维护账号
+//! 推进少量履约事实，并经 `RecoveryWorkStore::record_due_return` 与 `RecoveryResolutionStore::advance_due_cod_return`
+//! 记录退件、重寄或撤销。覆盖：
+//! - 未结算场次、世界不符与不存在的场次返回 `None`；可见集合只有成交与流拍 lot，排序、分页、total
+//!   与 lot 筛选同口径；
+//! - 各阶段状态：`payment_mail_pending`、`awaiting_payment`、`returned_by_buyer`、`payout_pending`、
+//!   `unsold_return_sent`、`unsold_returned`，异世界成交沿主世界载体 COD → 异世界交付 → 主世界货款到 `completed`；
+//! - COD 重寄期限按重寄时刻重新起算；退回达到冻结上限后经撤销到 `voided_returned`。
 
 use std::sync::Arc;
 

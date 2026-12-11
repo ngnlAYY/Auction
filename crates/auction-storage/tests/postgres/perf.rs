@@ -1,10 +1,8 @@
 //! 数据库热点的可重复基准与负载夹具（`test-db` feature，默认不参与 `mise run test-db`）。
 //!
-//! 目标：把（同场序列号热点）、（价格历史读路径）、（出价/投递提交后唤醒的开销）从"估计"
-//! 变成可复现的测量。所有 SQL 都取自生产 owner：价格历史两条查询经
-//! `auction_storage::benchmark_sql` 读同一份原文，序列号分配与通知语句在 `benchmark` 模块内
-//! 复制自 `database/realtime/sequence.rs` 与迁移 `000093` 的提交后唤醒语义，测试里不再另写一份
-//! "看起来差不多"的查询。
+//! 把同场序列号热点、价格历史读路径、出价/投递提交后唤醒的开销变成可复现的测量。SQL 取自生产 owner：
+//! 价格历史两条查询经 `auction_storage::benchmark_sql` 读同一份原文，序列号分配与通知语句在
+//! `benchmark` 模块内复制自 `database/realtime/sequence.rs` 与迁移 `000093` 的提交后唤醒语义。
 //!
 //! 运行（显式、耗时、需要本机 PostgreSQL 18 二进制）：
 //!
@@ -12,10 +10,8 @@
 //! cargo test -p auction-storage --features test-db --test postgres -- --ignored perf --nocapture
 //! ```
 //!
-//! 报告写入 `AUCTION_PERF_REPORT_DIR`（默认 `target/perf/<unix 秒>`），包含每个场景的
-//! EXPLAIN 摘要、缓冲区、执行时间与并发延迟分位。夹具只写合成数据到一次性克隆库，
-//! 不接触真实数据、不启动应用服务、不访问外部网络。结算退件的偿付与 Admin 列表计划基准在
-//! `settlement_returns::plans`，复用这里的合成历史、EXPLAIN 摘要与报告出口。
+//! 报告写入 `AUCTION_PERF_REPORT_DIR`（默认 `target/perf/<unix 秒>`）；夹具只写合成数据到一次性克隆库。
+//! 结算退件的偿付与 Admin 列表计划基准在 `settlement_returns::plans`，复用这里的合成历史与报告出口。
 
 use std::{
     collections::BTreeMap,
@@ -52,9 +48,7 @@ enum CursorScenario {
     FirstPage,
     /// 第二页：带上一页末行的 boundary 条件。
     BoundaryPage,
-    /// 只看一个世界。
     WorldFilter,
-    /// 价格区间过滤。
     PriceRange,
 }
 

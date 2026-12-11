@@ -1,13 +1,10 @@
 //! 结算退件新增读路径的执行计划基准（`--ignored`，运行方式同 `crate::perf`）：偿付分类查询与 Admin
-//! 退件列表在合成历史上的 `EXPLAIN (ANALYZE, BUFFERS)`。SQL 经
-//! `auction_storage::solvency_benchmark_sql` 与 `auction_storage::settlement_return_benchmark_sql`
-//! 读取生产原文，测量与运行不产生副本。
+//! 退件列表在合成历史上的 `EXPLAIN (ANALYZE, BUFFERS)`。SQL 经 `auction_storage::solvency_benchmark_sql` 与
+//! `auction_storage::settlement_return_benchmark_sql` 读取生产原文。
 //!
-//! 合成历史在 `crate::perf::seed` 的 1 万条成交 lot 上补齐结算义务、投递、资金分配、恢复收口、
-//! 入站邮件与退件案件/领回事实：义务 3.5 万、投递约 5.6 万、入站邮件 5 万余、退件案件 2,200（未结案
-//! 592）、领回 1,068、恢复 200，远高于生产规模。每条查询同时测自定义计划与通用计划（sqlx 复用预备
-//! 语句后可能切换），并测一次“现金领回证明晚于余额观察”的窗口。只写一次性克隆库，不接触真实数据或
-//! 外部服务。
+//! 合成历史在 `crate::perf::seed` 的 1 万条成交 lot 上补齐结算义务、投递、资金分配、恢复收口、入站邮件
+//! 与退件案件/领回事实，规模远高于生产。每条查询同时测自定义计划与通用计划（sqlx 复用预备语句后可能
+//! 切换），并测一次“现金领回证明晚于余额观察”的窗口。只写一次性克隆库。
 
 use std::collections::BTreeMap;
 

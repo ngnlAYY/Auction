@@ -1,8 +1,7 @@
 //! 多个用例共用的种子与观测夹具：冻结策略快照、运维告警策略、稳定标识、测试用户、场次回收、
 //! advisory 锁计数、运行账号表权限、单值计数查询、服务端拒绝断言与条件等待。
 //!
-//! 冻结策略经生产模板 `AuctionPolicyTemplate::snapshot` 生成，夹具随生产快照形状演进，
-//! 不再各自手写可能过时的 JSON。
+//! 冻结策略经生产模板 `AuctionPolicyTemplate::snapshot` 生成，随生产快照形状演进。
 
 use std::future::Future;
 use std::time::{Duration, Instant};

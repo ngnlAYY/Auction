@@ -1,14 +1,11 @@
 //! 结算退件案件的导航待办计数与运维告警（迁移 000114、000116）在 PostgreSQL 18 上的用例，以运行
 //! 账号执行：
-//! - 导航待办 `settlement_returns` 按未结案案件计数（含隔离、待核验与 Take 结果未知），不要求存在
-//!   义务，结案后回落；
-//! - `settlement_return_pending`（已绑定待处理）、`settlement_return_quarantined`（隔离或待核验）与
-//!   `settlement_return_take_unknown`（Take 结果未知，作用域为具体原因）由扫描按未结案案件写入；
-//!   告警确认不改变案件，案件全部结案后由下一轮扫描关闭；
-//! - 案件读取失败时履约来源不可用：已有退件告警保持活动，不当作零件关闭，待办计数读取直接失败。
+//! - 导航待办 `settlement_returns` 按未结案案件计数（含隔离、待核验与 Take 结果未知），结案后回落；
+//! - `settlement_return_pending`、`settlement_return_quarantined`、`settlement_return_take_unknown` 由扫描按
+//!   未结案案件写入；告警确认不改变案件，案件全部结案后由下一轮扫描关闭；
+//! - 案件读取失败时履约来源不可用：已有退件告警保持活动，待办计数读取直接失败。
 //!
-//! Worker 一轮扫描以 `snapshot` → `evaluate_snapshot` → `observe` 模拟；Take 的外部执行以直接 SQL
-//! 模拟终态。不发外部请求。
+//! Worker 一轮扫描以 `snapshot` → `evaluate_snapshot` → `observe` 模拟；Take 终态以直接 SQL 模拟。
 
 use std::time::Duration as StdDuration;
 

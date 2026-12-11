@@ -1,14 +1,12 @@
 //! 现金 sending 围栏对邮件证据拒绝原因的分类（PostgreSQL 18，运行账号）。
 //!
-//! 证据 owner 把“凭据或运行时 owner 在观察之后正常推进”（凭据删除、停用、改版本，generation 被
-//! 新 owner 推进）与证据结构、generation、绑定、时间异常区分为类型化原因：前者在围栏里是业务
-//! 延期 Deferred，后者回滚后带安全分类返回 Faulted，Worker 据此保留错误信号与计数。第一条用例
-//! 直接调用证据 owner 的三个入口核对类型化原因；第二条经 `start_sending_authorized_until` 驱动
-//! 真实现金围栏，核对 Deferred 与 Faulted 都不留任何写入，再用一条合法证据进入 sending 作对照。
+//! 证据 owner 把“凭据或运行时 owner 在观察之后正常推进”与证据结构、generation、绑定、时间异常区分为
+//! 类型化原因：前者在围栏里是业务延期 Deferred，后者回滚后带安全分类返回 Faulted。第一条用例直接
+//! 调用证据 owner 的三个入口；第二条经 `start_sending_authorized_until` 驱动真实现金围栏，核对
+//! Deferred 与 Faulted 都不留写入，再用合法证据进入 sending 作对照。
 //!
-//! 证据快照由测试按生产形状合成（各级摘要用生产 `compute_digest`），不是真实 MoogleMail 会话的
-//! 观察；“未来观测”用观察时刻晚于数据库时钟的快照代替真实的应用与数据库时钟偏差，“已过期”用
-//! 早于数据库时钟的时窗代替事务等待越过证据寿命。
+//! 证据快照由测试按生产形状合成（摘要用生产 `compute_digest`）；“未来观测”与“已过期”用快照时刻相对
+//! 数据库时钟的偏移代替真实时钟偏差。
 
 use std::sync::Arc;
 use std::time::{Duration as StdDuration, Instant};

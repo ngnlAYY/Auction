@@ -1,11 +1,8 @@
 //! 资产对账与偿付报告在迁移后的真实 schema 上以运行账号执行。
 //!
-//! 源码内的 `postgres_*` 用例把报告 SQL 改写到 `pg_temp` 影子表，覆盖难以在真实约束下构造的
-//! 异常态；这里只用真实表与生产入口，证明报告 SQL 与当前列、约束和 `auction_runtime` 权限一致：
-//! - 一件经投稿进入 live 场次的应持装备未被 Armory 观察到，计为缺失并给出样本；
-//! - 一件数据库已知的普通库存与一件未知个人装备不构成差异；
-//! - 余额证据从未刷新时偿付结论为 `unknown`，不声称充足；
-//! - 两份报告都追加到 `audit_records`，并能经最近报告投影原样读回。
+//! 源码内的 `postgres_*` 用例用 `pg_temp` 影子表覆盖异常态；这里只用真实表与生产入口，证明报告 SQL
+//! 与当前列、约束和 `auction_runtime` 权限一致：应持装备未被观察到计为缺失；余额证据从未刷新时偿付
+//! 结论为 `unknown`，不声称充足；两份报告都追加到 `audit_records` 并能原样读回。
 
 use auction_application::reconciliation::{
     AssetArmoryObservation, AssetReconciliationStore, CustodyMissingSample,

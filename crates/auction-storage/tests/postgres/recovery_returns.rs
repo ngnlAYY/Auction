@@ -1,16 +1,13 @@
 //! 恢复退件记录与 COD 重发的 PostgreSQL 18 用例。
 //!
-//! - 退件时间下界：收件箱时间只有分钟精度，recovery 创建时间却是亚秒级的结算时刻；下界取结算
-//!   所在分钟再减 2 分钟时钟余量，余量内的合法退件必须被记录。仍早于下界的退件按证据不符隔离
-//!   （消费、`evidence_mismatch` 阻断、不建动作、追加审计），队列继续处理后续退件。
-//! - COD 重发：未达冻结上限的退回按 recovery 冻结的恢复策略版本从本次时刻重新起算付款窗口。
-//! - 自动重寄与退回卖家同样要求退件能把原 COD 每一次可能外达的发送逐一归属：截止之前另有一次
-//!   可能外达的发送时以阻断码 `send_unattributed` 转人工，不重寄、不撤销成交，也不留在队头。
-//! - 恢复流程接管退件之后，投递 Worker 的领取与发送围栏（零 Credits 的 COD 走无证据围栏）都不
-//!   再放行原 COD；恢复 owner 自己的重寄清空当前退件与收回证明，照常领取与发送。
+//! - 退件时间下界：收件箱时间只有分钟精度，下界取结算所在分钟再减 2 分钟时钟余量；仍早于下界的退件
+//!   按证据不符隔离（`evidence_mismatch` 阻断、不建动作、追加审计），队列继续处理后续退件。
+//! - COD 重发：未达冻结上限的退回按冻结恢复策略版本从本次时刻重新起算付款窗口。
+//! - 自动重寄与退回卖家同样要求退件把原 COD 每一次可能外达的发送逐一归属：另有可能外达的发送时以
+//!   `send_unattributed` 转人工，不重寄、不撤销成交，也不留在队头。
+//! - 恢复流程接管退件后，投递 Worker 的领取与发送围栏都不再放行原 COD；恢复 owner 自己的重寄照常。
 //!
-//! 只用直接 SQL 构造事实，经 `RecoveryWorkStore`、`RecoveryResolutionStore` 与
-//! `DeliveryWorkStore` 端口驱动，不发外部请求。
+//! 只用直接 SQL 构造事实，经 `RecoveryWorkStore`、`RecoveryResolutionStore`、`DeliveryWorkStore` 驱动。
 
 use std::assert_matches;
 use std::sync::Arc;
@@ -811,11 +808,10 @@ async fn postgres_cod_advance_blocks_returns_that_cannot_be_attributed() {
     }
 }
 
-/// 原 COD 在退件到达前经 Admin 重试改回 pending（被退回的那次发送留作冻结尝试），恢复接管后投递
-/// 门禁把它一直留在待发：它当前 fence 从未进入发送围栏，是确定未外写的意图，不再阻断归属，自动
-/// 重寄以新 fence 接替它（审计 `superseded_queued_intent=true`），不以重寄失败的错误占住队头。
-/// 反例：原 COD 已进入发送围栏（`sending`）时外部写入未解决，仍以 `send_unattributed` 阻断（原因
-/// `send_in_flight`）并提交，其后到期的恢复记录照常重寄。
+/// 原 COD 经 Admin 重试改回 pending 后恢复接管：它当前 fence 从未进入发送围栏，是确定未外写的意图，
+/// 不再阻断归属，自动重寄以新 fence 接替它（审计 `superseded_queued_intent=true`）。
+/// 反例：原 COD 已进入发送围栏（`sending`）时外部写入未解决，仍以 `send_unattributed`（原因
+/// `send_in_flight`）阻断并提交，其后到期的恢复记录照常重寄。
 #[tokio::test]
 async fn postgres_cod_resend_supersedes_a_queued_original_but_not_a_sending_one() {
     let (_database, store) = support::TestDatabase::runtime().await;
@@ -955,7 +951,6 @@ async fn postgres_cod_resend_restarts_a_manual_reconcile_payment() {
     assert_eq!(delivery, ("pending".to_owned(), fence_before + 1));
 }
 
-/// 领取一轮到期投递。
 async fn claim_deliveries(store: &DatabaseStore) -> Vec<DeliveryWorkClaim> {
     let now = Timestamp::now();
     let grace = StdDuration::from_secs(60);

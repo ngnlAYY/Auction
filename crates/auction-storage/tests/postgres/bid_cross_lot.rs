@@ -1,12 +1,9 @@
 //! Final 阶段同一场次不同 lot 的重叠出价不得因 Serializable 误报冲突而耗尽重试。
 //!
-//! 夹具只通过公开端口驱动：`DatabaseCompetitionCommands::place_bid` 就是 Public 出价的
-//! 同一事务 owner。SQL 只用于写入测试场次/装备/lot/用户与读取结果，不复制出价事务。
-//!
-//! 覆盖：
-//! - 同一 `final` 场次、不同 lot、不同用户的并发出价全部被接受，且没有 40001/40P01 耗尽；
-//! - 出价事实、实时事件、提醒与 lot 最终状态保持一致（每条竞价各一次，价格/领先者正确）；
-//! - 提醒与自动标记来自提交后的 `lot_watch_events` 处理，不在 Serializable 出价事务内写入；
+//! 夹具只通过公开端口 `DatabaseCompetitionCommands::place_bid` 驱动，SQL 只写种子与读结果。覆盖：
+//! - 同 `final` 场次、不同 lot、不同用户的并发出价全部被接受，无 40001/40P01 耗尽；
+//! - 出价事实、实时事件、提醒与 lot 最终状态一致；提醒与自动标记来自提交后的 `lot_watch_events`
+//!   处理，不在 Serializable 出价事务内写入；
 //! - 首次竞价触发 `lot_watch_leadership` 懒初始化时同样不因跨 lot 误报中止。
 
 use std::assert_matches;

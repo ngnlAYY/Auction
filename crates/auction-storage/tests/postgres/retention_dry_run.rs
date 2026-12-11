@@ -1,10 +1,8 @@
 //! 运行态数据族保留清理的只读演练（政策 v2）。
 //!
-//! 在临时 PostgreSQL 18 模板库（全部内嵌迁移已执行）插入边界夹具，验证：
-//!   1. 进程心跳、realtime 事件/已解决失败、会话的候选计数与边界；
-//!   2. 有效（含永久）会话被排除，已注销会话成为候选，宽限期内会话不是候选；
-//!   3. 被失败记录或重放关系引用的事件计入 `blocked_rows`，不被假装可删；
-//!   4. 报告恒为 `mutation_executed=false`、`deletion_authorized=false`，且确实运行在只读事务。
+//! 在临时模板库插入边界夹具，验证：进程心跳、realtime 事件/已解决失败、会话的候选计数与边界；有效
+//! （含永久）会话被排除；被失败记录或重放关系引用的事件计入 `blocked_rows`；报告恒为
+//! `mutation_executed=false`、`deletion_authorized=false`，且运行在只读事务。
 
 use auction_storage::{RETENTION_DRY_RUN_FORMAT, RetentionDryRunReport, RetentionTableDryRun};
 use auction_time::{TimeDelta, Timestamp};

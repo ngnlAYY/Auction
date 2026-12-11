@@ -1,20 +1,10 @@
 //! 发送围栏的确定结论经真实 Worker 运行时收口的贯通用例（PostgreSQL 18，运行账号）。
 //!
-//! 每条用例在同一次运行里走完：`PersistentWorker::run_with_consignment_until_shutdown` 启动的
-//! 投递循环从真实存储领取投递 → 只读准备（脚本传输）→ 真实发送围栏事务 → 存储层给出确定结论 →
-//! Worker 释放 claim、结束本轮并上报轮次结果与未持久化错误：
-//! - SQL 失败：收回运行账号对 Send 尝试表的 INSERT（42501），围栏回滚后返回 Faulted，Worker 记错误
-//!   轮次与 `repository_failed` 未持久化计数。此前这条链路只有两段边界测试：存储用例证明回滚后
-//!   返回 Faulted，Worker 用例由假存储直接返回 Faulted；
-//! - 证据异常：现金证据的认证玩家名不是凭据登记的预期名，围栏回滚后返回 Faulted，Worker 记错误
-//!   轮次与 `dependency_mismatch`；
-//! - 正常失效：运行时 generation 已被新 owner 推进，围栏返回 Deferred，Worker 记成功轮次、不计
-//!   未持久化错误。
-//!
-//! 三例都不 poll 外部发送、不撤销原会话，投递按原 fence 释放回 pending，不冻结尝试、不写 sending
-//! 审计。替身边界：MoogleMail 传输是脚本替身（只读准备直接给出冻结 Send 身份与按生产形状合成的
-//! 证据，发送 future 被 poll 即记录）；拍卖周计划与生命周期端口是失败关闭的惰性替身。领取、续租、
-//! 围栏、释放、Worker 调度、诊断作用域与指标归属都是生产代码。不连接真实账号，不代表远端行为。
+//! 投递循环从真实存储领取 → 只读准备（脚本传输）→ 真实发送围栏事务 → 确定结论 → Worker 释放 claim 并上报
+//! 轮次结果与未持久化错误：SQL 失败（收回 Send 尝试表 INSERT，42501）与证据异常（认证玩家名不符）回滚
+//! 后返回 Faulted，Worker 记错误轮次与 `repository_failed`/`dependency_mismatch`；正常失效（generation 已被
+//! 推进）返回 Deferred，记成功轮次、不计未持久化错误。三例都不 poll 外部发送，投递按原 fence 释放回
+//! pending，不冻结尝试、不写 sending 审计。MoogleMail 传输与周计划/生命周期端口是替身，其余为生产代码。
 
 use std::future::Future;
 use std::pin::Pin;

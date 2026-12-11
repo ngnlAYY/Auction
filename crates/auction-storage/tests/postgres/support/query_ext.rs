@@ -1,9 +1,7 @@
 //! sqlx 查询的收尾扩展：把 `.fetch_one(执行器).await.expect("说明")` 三行样板收成 `.one(执行器, "说明").await`。
 //!
-//! 带绑定参数的单值读回另有 [`scalar`]。
-//!
-//! 失败时 panic 文本为“调用点位置：说明：sqlx 错误”；`#[track_caller]` 在同步外壳上取调用点位置，
-//! 因此 async 返回的 future 出错时仍能定位到测试里的那一行。
+//! 带绑定参数的单值读回另有 [`scalar`]。失败时 panic 文本为“调用点位置：说明：sqlx 错误”；
+//! `#[track_caller]` 在同步外壳上取调用点位置，async future 出错时仍能定位到测试里的那一行。
 
 use std::future::Future;
 use std::panic::Location;

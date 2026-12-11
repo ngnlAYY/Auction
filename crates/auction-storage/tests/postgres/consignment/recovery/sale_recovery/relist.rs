@@ -1,9 +1,9 @@
 //! 重列：Sale 已封闭、原件在库的止售件手动重列为 g+1 `relist` 代；之后第二位买家可购买，旧 Sale 的外键
 //! 与封闭事实仍可查，不产生虚构的订单或资金分录。未封闭的 Sale 不能重列。
 //!
-//! 本人详情的重列入口（`relist_allowed`）与写端同一判据：可重列时宣告且写端接受，不可重列时不宣告且写端拒绝。
+//! 本人详情的重列入口（`relist_allowed`）与写端同一判据。
 //!
-//! 保护的不变量：1（命令幂等）、2（唯一后继与购买竞争由 (position, 代) 兜底）、3（代、事件、回执同提）、6。
+//! 保护的不变量：1、2（唯一后继与购买竞争由 (position, 代) 兜底）、3、6。
 
 use auction_application::consignment::{
     ConsignmentError, CustodyRelistStore, DepositBusinessRejection, OwnedListingReadV2,

@@ -1,10 +1,8 @@
 //! Admin 投递列表与玩家支持投递分区的缺省投影与扩展投影（`include=settlement_returns`）的
 //! PostgreSQL 18 用例。
 //!
-//! 缺省响应要能被升级前已发布的 Admin 页面按闭集解码：结算退件 Take（来源
-//! `settlement_return_action`）不在缺省投影内。排除必须在 SQL 里与计数、行数上限同一条件，不能在
-//! 页内事后过滤，否则总数、分页与截断对不上。旧页面的闭集是独立抄录的成员断言，不是旧 decoder 的
-//! 贯通执行。
+//! 缺省响应要能被升级前已发布的 Admin 页面按闭集解码：结算退件 Take（来源 `settlement_return_action`）
+//! 不在缺省投影内。排除必须在 SQL 里与计数、行数上限同一条件，不能在页内事后过滤。
 
 use std::assert_matches;
 

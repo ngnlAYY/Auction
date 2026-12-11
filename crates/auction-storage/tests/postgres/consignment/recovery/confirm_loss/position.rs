@@ -1,9 +1,8 @@
 //! 灭失确认（头号验收）：当前指针仍在已签 Sale 的代 g，Sale 已封闭、原件已收回，Admin 直接
-//! `confirm_position_loss`——position `lost`、挂单 `closed/loss_confirmed`、一个案件一个回执，指针始终留在 g，
-//! 零退款零新代，旧 Sale、旧回执与旧买家资金逐项不变；重放不增案。另验从未成交的件同样按 position 办结。
+//! `confirm_position_loss`——position `lost`、挂单 `closed/loss_confirmed`、一个案件一个回执，指针始终留在
+//! g，零退款零新代，旧 Sale、旧回执与旧买家资金逐项不变；重放不增案。另验从未成交的件同样按 position 办结。
 //!
-//! 保护的不变量：1（同命令重放原回执、同 ID 异请求冲突）、2（指针不动）、3（事实、迁移、释放、建案、
-//! 挂单关闭与回执同提）、6（终局只有一次）。
+//! 保护的不变量：1、2（指针不动）、3（事实、迁移、释放、建案、挂单关闭与回执同提）、6。
 
 use auction_application::consignment::{
     ConfirmPositionLossCommand, ConsignmentError, CustodyRelistStore, DepositBusinessRejection,

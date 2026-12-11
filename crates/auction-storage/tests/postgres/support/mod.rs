@@ -1,20 +1,15 @@
 //! PostgreSQL 18 集成测试夹具：临时集群、已迁移模板库与逐测试克隆库。
 //!
-//! 设置 `AUCTION_TEST_DATABASE_URL` 时复用该 URL 所在服务器的维护连接（只建库/删库，
-//! 不改写 URL 指向的库）；否则用本机 PostgreSQL 18 二进制启动一次性集群。二进制目录
-//! 依次取 `AUCTION_TEST_PG_BIN`、`PATH`、`/usr/lib/postgresql/18/bin`。
+//! 设置 `AUCTION_TEST_DATABASE_URL` 时复用该 URL 所在服务器的维护连接（只建库/删库，不改写 URL 指向的库）；
+//! 否则用本机 PostgreSQL 18 二进制启动一次性集群，二进制目录依次取 `AUCTION_TEST_PG_BIN`、`PATH`、
+//! `/usr/lib/postgresql/18/bin`。
 //!
-//! 夹具先在新建的空库里执行全部内嵌迁移得到模板库，再由每个测试 `CREATE DATABASE ...
-//! TEMPLATE` 克隆独立库。测试库在 `TestDatabase` 析构时 `DROP DATABASE ... WITH (FORCE)`；
-//! 临时集群在最后一个测试释放共享句柄后停止服务并删除数据目录。并发测试各自持有一个
-//! 强引用，因此集群不会被先完成的测试提前回收。
+//! 模板库执行全部内嵌迁移，每个测试 `CREATE DATABASE ... TEMPLATE` 克隆独立库，析构时强制删除；并发
+//! 测试各持强引用，集群不会被先完成的测试提前回收。
 //!
-//! `TestDatabase::store` 默认以一次性登录角色连接克隆库。该角色只是固定运行账号
-//! `auction_runtime` 的成员、继承其授权，没有 superuser/CREATEDB/CREATEROLE，也不拥有任何对象，
-//! 因此能证明被测事务在生产运行账号的最小权限下可以提交。随机密码只存在于进程内存。迁移与
-//! DDL 夹具改用 `TestDatabase::maintenance_store`。
-//!
-//! 多个用例共用的种子与插行夹具在 `fixtures`、`live_auction`、`retention` 子模块。
+//! `TestDatabase::store` 默认以一次性登录角色连接，它只是 `auction_runtime` 的成员（无 superuser/CREATEDB/
+//! CREATEROLE、不拥有对象），因此证明被测事务在生产最小权限下可提交；迁移与 DDL 夹具改用
+//! `TestDatabase::maintenance_store`。
 
 pub mod delivery_rows;
 pub mod disposition;
@@ -403,11 +398,8 @@ async fn bootstrap(external_url: Option<String>, with_template: bool) -> Result<
     Ok(cluster)
 }
 
-/// 按服务器的耐久性设置选择克隆策略。
-///
-/// `fsync=off`（本夹具的临时集群与 CI 的测试集群）时用 `FILE_COPY`：模板文件直接复制，不经共享
-/// 缓冲区，每个用例结束时 `DROP DATABASE` 强制的检查点也就几乎没有脏页可写。`fsync` 开启时
-/// `FILE_COPY` 前后的两次检查点都要真实刷盘，远慢于默认的 `WAL_LOG`，因此保持默认策略。
+/// 按服务器的耐久性设置选择克隆策略：`fsync=off` 时用 `FILE_COPY`（不经共享缓冲区，`DROP DATABASE`
+/// 的检查点几乎无脏页）；`fsync` 开启时 `FILE_COPY` 的两次检查点要真实刷盘，保持默认 `WAL_LOG`。
 async fn clone_strategy(connection: &mut PgConnection) -> Result<&'static str, String> {
     let fsync: String = sqlx::query_scalar("SELECT current_setting('fsync')")
         .fetch_one(connection)

@@ -1,12 +1,10 @@
 //! 发送围栏之后的收口：成功证明绑定唯一 Sent MID、同一成功事实重放、MID 冲突、远端结果未知
 //! 转人工、未过围栏的领取不得写回外部结果，以及过期租约不得续租或释放；另覆盖围栏事务内的
-//! SQL 故障（权限错误、锁等待超时）确定回滚后返回带分类的 Faulted，而不是业务延期 Deferred。
+//! SQL 故障确定回滚后返回带分类的 Faulted，而不是业务延期 Deferred。
 //!
-//! 只经 `DeliveryWorkStore` 端口按 Worker 的真实顺序驱动：领取 → `start_sending_authorized`
-//! （无现金证据、带冻结 Send 身份）→ `succeed`/`fail`，或领取后的 `renew`/`release`。保护的
-//! 不变量：外部结果只在本地 sending 提交后写回；一个 world/MID 只证明一个 delivery/fence；
-//! 同一成功事实重放不追加审计；结果未知只转人工核对；过期租约不复活；确定回滚的内部故障
-//! 不留任何写入、领取仍可安全释放，且不被当作正常延期掩盖。
+//! 只经 `DeliveryWorkStore` 按 Worker 的真实顺序驱动。保护的不变量：外部结果只在本地 sending 提交后
+//! 写回；一个 world/MID 只证明一个 delivery/fence；同一成功事实重放不追加审计；结果未知只转人工核对；
+//! 过期租约不复活；确定回滚的内部故障不留写入，领取仍可安全释放。
 
 use std::assert_matches;
 use std::sync::Arc;

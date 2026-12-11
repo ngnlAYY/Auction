@@ -1,8 +1,7 @@
 //! 行快照证明的时区无关性。
 //!
-//! 历史 legacy 自寄与装备损失快照由 `to_jsonb(行)` 在 `TimeZone=UTC` 会话下写入。旧整行
-//! 比较把时间戳渲染成会话时区的文本，因此只有 UTC 会话下相等；本测试固定同一批行，
-//! 切换会话 `TimeZone` 反复求值新的比较式，并同时证明旧式在非 UTC 会话下翻转。
+//! 历史 legacy 自寄与装备损失快照由 `to_jsonb(行)` 在 `TimeZone=UTC` 会话下写入；旧整行比较把时间戳渲染成
+//! 会话时区文本，只有 UTC 会话下相等。本测试切换会话 `TimeZone` 求值新比较式，并证明旧式在非 UTC 下翻转。
 
 use auction_storage::{
     delivery_snapshot_equality_sql, trusted_delivery_predicate_sql, trusted_obligation_equality_sql,

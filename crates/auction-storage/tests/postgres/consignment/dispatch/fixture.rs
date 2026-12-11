@@ -354,7 +354,6 @@ impl Seeded {
 pub(super) struct Started {
     /// 起写所在的尝试键。
     pub(super) attempt: AttemptKey,
-    /// 尝试 ID。
     pub(super) attempt_receipt: AttemptReceipt,
     /// 起写时的领取 token；首次起写携带的许可已被消费，存量只保留事实。
     pub(super) claim_token: Uuid,

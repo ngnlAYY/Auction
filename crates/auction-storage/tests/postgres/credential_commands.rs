@@ -1,8 +1,7 @@
 //! Admin 凭据导入、改名、启停、删除命令在运行账号权限下的 PostgreSQL 18 用例。
 //!
-//! `credential_admin_commands` 对运行账号只追加（只有 INSERT、SELECT）；命令查重若对它加行锁
-//! （`FOR UPDATE`）会报 42501。用例经 `DatabaseStore` 的生产入口，连接必须是受该权限约束的
-//! 运行账号，才能拦住这类回归；同 `command_id` 同请求重放返回原结果，不同请求按命令冲突拒绝。
+//! `credential_admin_commands` 对运行账号只追加（只有 INSERT、SELECT）；命令查重若加行锁
+//! （`FOR UPDATE`）会报 42501。同 `command_id` 同请求重放返回原结果，不同请求按命令冲突拒绝。
 
 use auction_application::admin::{
     AdminCredentialCommandKind, AdminCredentialDeleteWrite, AdminCredentialEnvelope,

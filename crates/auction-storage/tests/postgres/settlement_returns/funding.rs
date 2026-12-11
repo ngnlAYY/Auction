@@ -1,15 +1,12 @@
 //! 结算退件补寄的资金守恒与派发换代保护（PostgreSQL 18，运行账号），全部经真实端口推进：
-//! - 首寄：履约领取 → prepare/activate → 投递领取 → 现金门（同 session 证据；strict_cash 附 Main
-//!   余额观察）预留与外发 → Sent 证明收口为 spent；
+//! - 首寄：履约领取 → prepare/activate → 投递领取 → 现金门预留与外发 → Sent 证明收口为 spent；
 //! - 系统退回 → Admin 领回补寄 → 持久 Take 成功 → 原分配 spent → available（金额仍为 M）；
-//! - 补寄：新派发编号与身份经同一现金门再支出 M；货款与退款 × strict_cash/record_only 全程净
-//!   流出恰为 M，没有转移分录（退款不再做 seller→refund 转换）、没有第二个返还来源
-//!   （`postgres_return_cash_resend_conserves_funding`；退款的 prepare/activate 附同 session 的
-//!   装备在库证据）；
-//! - 换代后旧派发的迟到成功/失败回调、人工 Sent 准入与投递台对账、以及旧派发的迟到退件都不能
-//!   扣减或恢复新一轮资金（`postgres_old_dispatch_cannot_mutate_new_funding`）：首寄原样保存的
-//!   成功结果重放是幂等成功（资金、来源与审计都不增加），拼接了其他派发冻结身份的结果被拒绝；
-//! - 补寄派发写出结果未知时，经人工 Sent 准入确认后 spent，并按冻结证明结束本案
+//! - 补寄：新派发经同一现金门再支出 M；货款与退款 × strict_cash/record_only 全程净流出恰为 M，
+//!   没有转移分录、没有第二个返还来源（`postgres_return_cash_resend_conserves_funding`）；
+//! - 换代后旧派发的迟到成功/失败回调、人工 Sent 准入、投递台对账与迟到退件都不能扣减或恢复新一轮资金
+//!   （`postgres_old_dispatch_cannot_mutate_new_funding`）：原样保存的成功结果重放幂等，拼接了其他
+//!   派发冻结身份的结果被拒绝；
+//! - 补寄结果未知时，经人工 Sent 准入确认后 spent 并结束本案
 //!   （`postgres_return_resend_manual_sent_admission`）。
 
 use std::assert_matches;
@@ -597,7 +594,6 @@ pub(super) async fn ledger(pool: &PgPool) -> (i64, i64, i64, i64, i64) {
     .await
 }
 
-/// 补寄成功后收口本案。
 async fn finish_resend(store: &DatabaseStore, resending: &Resending) {
     store
         .succeed(

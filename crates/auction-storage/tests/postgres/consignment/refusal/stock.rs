@@ -1,9 +1,8 @@
-//! isekai 处罚存量构造器：拒收写端造出的“同一买家、同一有效周期、三张不同 isekai 合同的未付载体退回”，
-//! 最早一份 `returned_at` 为 t0−89 天；第三份在季界前退回、季后才补证，补证提交即首次合格（t0），其 Take 已起写、
-//! 待核未消费。isekai 处罚与本金例、季界跨界例共用。
+//! isekai 处罚存量构造器：同一买家、同一有效周期、三张不同 isekai 合同的未付载体退回，最早一份
+//! `returned_at` 为 t0−89 天；第三份在季界前退回、季后才补证，补证提交即首次合格（t0），其 Take 已起写、
+//! 待核未消费。
 //!
 //! 合同经合同图写端、返回事实经获证写端、载体本金经资金端口的测试入口造出，不卸触发器、不放宽约束。
-//! 接管入口对 isekai 只得待判事实（可交付性目前无可读事实），所以第三份先以接管同款证据提交、再以补证重裁。
 
 use auction_application::settlement::{CashLeg, CashPhase, FundingError, SettleCash};
 use auction_domain::consignment::funding::{BlockedLeg, FundingMode, OpeningBlock};

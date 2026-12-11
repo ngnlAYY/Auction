@@ -1,9 +1,7 @@
 //! 结算出站投递的正文变量形状与资产冲突门的 PostgreSQL 18 用例。
 //!
-//! 冲突门扫描全库未满足的结算投递并按模板核对变量键集合，无法识别的形状无法证明与目标装备
-//! 无关，按冲突失败关闭。回归：生成方给竞得装备 COD 与载体付款加入 `payment_deadline`、给
-//! 载体付款、卖方货款与买方退款加入 `item_name` 后冲突门未同步，库里一有新形状投递，全部
-//! 内部履约与装备损失都判冲突。
+//! 冲突门扫描全库未满足的结算投递并按模板核对变量键集合，无法识别的形状无法证明与目标装备无关，
+//! 按冲突失败关闭；生成方新增的 `payment_deadline`、`item_name` 变量必须与冲突门同步。
 
 use auction_storage::{DatabaseStore, asset_conflict_gate_passes};
 use serde_json::{Value, json};

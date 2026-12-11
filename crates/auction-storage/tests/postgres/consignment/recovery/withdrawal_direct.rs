@@ -1,9 +1,8 @@
 //! 撤回意愿兑现与无 Sale 直接撤回的 PG18 测试：取得事务同提建 Withdrawal、取得先到时旧版本过期、
 //! 直接撤回不产生 `available` 事件且不碰名额与金额、并发撤回与购买至多一方获权。
 //!
-//! 夹具：main 世界已接受未取得的件（挂单版本 4）；取得后上架为 `available` 版本 5。购买侧用已合入的
-//! 写端（`PurchaseRepository`）。直接撤回的回执处置 `withdrawal_accepted` 与事件种类需要 000137 的共享替换段
-//! 放开账本与挂单事件约束，之前这些用例会被数据库拒绝。
+//! 夹具：main 世界已接受未取得的件（挂单版本 4）；取得后上架为 `available` 版本 5。购买侧用 `PurchaseRepository`。
+//! 回执处置 `withdrawal_accepted` 与事件种类依赖 000137 对账本与挂单事件约束的放开。
 
 use std::sync::Arc;
 

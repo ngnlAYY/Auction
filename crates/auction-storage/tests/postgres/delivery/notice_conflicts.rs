@@ -1,10 +1,8 @@
 //! 零资产通知（卖方汇总、换季提醒、投稿回执）与资产冲突门的 PostgreSQL 18 用例。
 //!
-//! 内部履约与装备损失放行前会扫描全库出站投递，只有经闭集校验证明与目标装备无关的载荷
-//! 才能排除。回归：扫描曾漏掉卖方汇总与换季提醒两类来源，投稿回执又因携带冻结正文被当作
-//! 无法识别的普通通知；库里只要有一封这类通知，内部履约就判 `Unproven`、装备损失快照被
-//! `conflicting_asset_operation` 阻断。三类通知经真实入队校验落库后必须被排除；载荷被改成
-//! 非规范写法时无法证明无关，仍按冲突失败关闭。
+//! 内部履约与装备损失放行前会扫描全库出站投递，只有经闭集校验证明与目标装备无关的载荷才能排除。
+//! 三类通知经真实入队校验落库后必须被排除，否则内部履约判 `Unproven`、装备损失被
+//! `conflicting_asset_operation` 阻断；载荷被改成非规范写法时无法证明无关，仍失败关闭。
 
 use auction_application::core::{ApplicationError, RepositoryError, RequestHash};
 use auction_application::mail::{

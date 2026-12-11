@@ -1,18 +1,15 @@
-//! Admin 恢复确认收口原付款履约、isekai 取消规则（见 `isekai`）、成交撤销后 Admin 投递台的
-//! 重新激活门（见 `admin_retry`）、确认端把退件绑定到被收回的那次发送（见 `binding`）、
-//! `equipment_recovered` 的依赖收口（见 `recovered`）、成交撤销后资产对账按恢复去向计数（见
-//! `reconciliation`）、funding 预览识别撤销收口（见 `funding_preview`）、发送归属阻断的机器解除、
-//! 被接管原投递的收口（见 `attribution`）与报告里的归属原因（见 `attribution_report`）的
-//! PostgreSQL 18 用例。
+//! Admin 恢复确认的 PostgreSQL 18 用例：原付款履约收口、isekai 取消（`isekai`）、成交撤销后 Admin 投递台
+//! 的重新激活门（`admin_retry`）、退件绑定到被收回的发送（`binding`）、`equipment_recovered` 依赖收口
+//! （`recovered`）、资产对账按恢复去向计数（`reconciliation`）、funding 预览（`funding_preview`）、
+//! 发送归属阻断的机器解除（`attribution`、`attribution_report`）。
 //!
-//! - `reclaimed` 在确认事务内把原付款履约与不再可执行的依赖履约收口为 `failed`，追加
-//!   `cod_returned` 处置与审计；确认前领取的旧 claim 之后不能再推进，撤销后的义务不再被领取，
-//!   命令重放不重复收口。
+//! - `reclaimed` 在确认事务内把原付款履约与不再可执行的依赖履约收口为 `failed`，追加 `cod_returned`
+//!   处置与审计；确认前领取的旧 claim 不能再推进，命令重放不重复收口。
 //! - 原付款投递仍可能外发、依赖履约已开始执行时拒绝确认，什么都不改。
-//! - 领取资格按 resolution 与义务角色判定：撤销后付款与货款不再领取，`equipment_recovered`
-//!   后的买方退款照常领取。
+//! - 领取资格按 resolution 与义务角色判定：撤销后付款与货款不再领取，`equipment_recovered` 后的买方
+//!   退款照常领取。
 //!
-//! 夹具只用直接 SQL，被测路径全部走生产端口并以运行账号提交。
+//! 夹具只用直接 SQL，被测路径走生产端口并以运行账号提交。
 
 mod admin_retry;
 mod attribution;

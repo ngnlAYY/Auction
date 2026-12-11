@@ -1,10 +1,9 @@
-//! 待 Admin 确认 `equipment_recovered` 的 isekai 成交夹具，以及退款资金转换所需的资金账户、邮件
-//! 运行时与 opaque 证据。
+//! 待 Admin 确认 `equipment_recovered` 的 isekai 成交夹具，以及退款资金转换所需的资金账户、邮件运行时与
+//! opaque 证据。
 //!
-//! 在 isekai 回收夹具之上改写为：载体付款已满足（Sent 领取证明）、交付已在 isekai 寄出并有可信
-//! Sent 证明、交付被系统退回且退件已被本恢复记录消费、本轮 Take 已按退件 MID 在 isekai 取回装备、
-//! 恢复记录停在 `reclaiming` 并带同一 custody 证明。另建 isekai 草稿接收场次，使确认可以直接重列
-//! 并进入 `refunding`。只用直接 SQL 写事实，被测路径全部走生产端口。
+//! 在 isekai 回收夹具之上改写为：载体付款已满足、交付已在 isekai 寄出并有可信 Sent 证明、交付被系统
+//! 退回且退件已被本恢复记录消费、本轮 Take 已取回装备、恢复记录停在 `reclaiming` 并带同一 custody
+//! 证明；另建 isekai 草稿接收场次使确认可直接重列。只用直接 SQL 写事实。
 
 use auction_application::settlement::{
     INTERNAL_EVIDENCE_PROTOCOL, InternalEvidencePurpose, MailAccountEvidenceBinding,

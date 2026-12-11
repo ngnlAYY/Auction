@@ -15,7 +15,6 @@ use self::fixture::{Collector, UNSIGNED_COLLECTION_VALIDATOR};
 use super::acceptance::chain::{Order, World};
 use super::returns::fixture::UNSIGNED_VALIDATOR;
 
-/// 本合同某类证据的条数。
 async fn evidence(order: &Order, category: &str) -> i64 {
     order
         .scalar(format!(

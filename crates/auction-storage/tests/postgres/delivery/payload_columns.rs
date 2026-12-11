@@ -1,12 +1,9 @@
 //! `deliveries.payload` 的 world/operation/template 热键列化（迁移 `000094`）。
 //!
-//! 三类断言：
-//!   1. 生成列只从 `payload` 派生，不存在第二份可写入的事实：插入覆盖缺失键、JSON null 与
-//!      普通字符串的 payload 后，列值与 `payload ->> …` 逐行相等；更新 `payload` 后列随之
-//!      重算；直接写生成列被数据库拒绝；全表漂移计数为 0。
-//!   2. 整行证据比较不受派生列影响：按升级前形状（不含三列）构造的冻结快照仍然匹配，
-//!      而不剔除三列的整行比较必然失败，证明剔除语句确实生效。
-//!   3. 维护扫描的部分索引在新的列形式上可被使用（`EXPLAIN` 断言），且两种写法给出同一集合。
+//! 1. 生成列只从 `payload` 派生，不存在第二份可写入的事实：列值与 `payload ->> …` 逐行相等，更新随之
+//!    重算，直接写生成列被拒绝，全表漂移计数为 0。
+//! 2. 整行证据比较不受派生列影响：按升级前形状构造的冻结快照仍然匹配，不剔除三列的比较必然失败。
+//! 3. 维护扫描的部分索引在列形式上可被使用（`EXPLAIN` 断言），且两种写法给出同一集合。
 
 use auction_application::recovery::{
     EXTERNAL_RECOVERY_AMBIGUOUS_REASON, ExternalRecoverySendEvidence, ExternalRecoveryStore,

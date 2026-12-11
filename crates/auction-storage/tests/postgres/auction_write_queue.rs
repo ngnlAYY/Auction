@@ -1,16 +1,10 @@
 //! 跟进：按场次的写队列覆盖生命周期迁移与 Admin 排期/lot 写入。
 //!
-//! 夹具只通过公开端口驱动：`DatabaseCompetitionCommands::place_bid`、
-//! `DatabaseAuctionLifecycleCommands::execute` 与经 `AdminLotUpdatePort` 调用的
-//! `AdminLotUpdateService` 就是 Public/Admin/Worker 使用的同一批事务 owner。SQL 只用于写入
-//! 测试场次、lot、用户并读取结果。
-//!
-//! 覆盖：
-//! - 同一 `live` 场次的 Admin 最终阶段迁移与 Final 并发出价共用一把按场次的门：全部成功、
-//!   零 40001/40P01 耗尽，竞价事实与场次状态一致；
-//! - 同一 draft 场次的两个 lot 的 Admin 修改互相串行（不是按 lot 排队），而另一世界的 draft
-//!   场次不被牵连——队列不串行化无关场次；
-//! - 生命周期命令被取消后凭证必须归还：会话 advisory lock 归零，同场次随后可以继续迁移；
+//! 夹具只通过公开端口驱动（`place_bid`、`DatabaseAuctionLifecycleCommands::execute`、`AdminLotUpdateService`），
+//! SQL 只用于写入测试场次、lot、用户并读取结果。覆盖：
+//! - 同场次 Admin 最终阶段迁移与 Final 并发出价共用按场次的门：全部成功、零 40001/40P01 耗尽；
+//! - 同 draft 场次两个 lot 的 Admin 修改互相串行，另一世界的场次不被牵连；
+//! - 生命周期命令被取消后凭证必须归还（会话 advisory lock 归零）；
 //! - Admin 进入预览只向本拍卖流追加实时事件，迁移 000011 的历史发现流不再写入。
 
 use std::assert_matches;

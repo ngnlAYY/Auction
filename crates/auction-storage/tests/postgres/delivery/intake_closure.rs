@@ -1,10 +1,8 @@
 //! 邮件投稿的 take 与回执并存时，资产冲突门仍能以投稿事实闭合已完成的 take。
 //!
-//! 接受投稿后入站决定的 `delivery_ids` 是 [take, 投稿回执]（回执只在场次未开拍时入队）。
-//! 闭合查询曾用 jsonb 相等比较，数组含回执时不命中，已完成的 take 被当成未闭合出站动作，
-//! 装备损失预览以 `conflicting_asset_operation` 阻断。用例经结算端到端夹具的装备损失预览
-//! 验证：回执未发送与已成功时放行；`delivery_ids` 不含 take、只含回执、take 证明不成立时
-//! 仍按冲突失败关闭。
+//! 接受投稿后入站决定的 `delivery_ids` 是 [take, 投稿回执]。闭合查询不能用 jsonb 相等比较，否则数组含
+//! 回执时不命中，已完成的 take 被当成未闭合出站动作，装备损失预览以 `conflicting_asset_operation` 阻断。
+//! 回执未发送与已成功时放行；`delivery_ids` 不含 take、只含回执、take 证明不成立时仍失败关闭。
 
 use auction_application::core::RequestHash;
 use auction_application::mail::{
