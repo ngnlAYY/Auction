@@ -167,9 +167,9 @@ async fn detail_once(
     let mut allowed_actions = Vec::new();
     let mut blockers = Vec::new();
     for action in SettlementReturnAction::ALL {
-        match context.admission.check(*action) {
-            Ok(()) => allowed_actions.push(*action),
-            Err(blocker) => blockers.push((*action, blocker)),
+        match context.admission.check(action) {
+            Ok(()) => allowed_actions.push(action),
+            Err(blocker) => blockers.push((action, blocker)),
         }
     }
     let events = read_events(&mut tx, return_mail_id).await?;

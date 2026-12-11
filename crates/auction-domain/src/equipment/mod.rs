@@ -73,11 +73,7 @@ impl Drop for EquipmentKey {
     }
 }
 
-impl fmt::Debug for EquipmentKey {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+crate::redacted_debug!(EquipmentKey);
 
 impl fmt::Display for EquipmentKey {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -150,11 +146,7 @@ impl EquipmentKeyEnvelope {
     }
 }
 
-impl fmt::Debug for EquipmentKeyEnvelope {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+crate::redacted_debug!(EquipmentKeyEnvelope);
 
 impl fmt::Display for EquipmentKeyEnvelope {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

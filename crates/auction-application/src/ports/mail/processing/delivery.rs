@@ -4,7 +4,6 @@ use auction_domain::CommandId;
 use auction_time::{SecondsFormat, Timestamp};
 use uuid::Uuid;
 
-use super::closed_names::closed_names;
 use super::rejection::EquipmentRejectionReason;
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::RequestHash;
@@ -35,7 +34,8 @@ impl MailDeliveryOperation {
     }
 }
 
-closed_names! {
+auction_domain::closed_enum! {
+    [all]
     /// MoogleMail delivery 的业务 owner 闭集；稳定名称即 `deliveries.origin_kind`。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum MailDeliveryOrigin {
@@ -63,7 +63,8 @@ impl MailDeliveryOrigin {
     }
 }
 
-closed_names! {
+auction_domain::closed_enum! {
+    [all]
     /// MoogleMail 通知模板闭集；正文不能由入站邮件任意注入。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum MailNotificationTemplate {

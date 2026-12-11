@@ -6,32 +6,16 @@ use serde::{Deserialize, Serialize};
 use crate::ports::admin::MAX_RULE_MARKDOWN_BYTES;
 use crate::ports::core::ApplicationFuture;
 
-/// 站点文档的种类闭集。规则与关于共用同一套多语言发布机制，按（种类，语言）各自独立：
-/// 版本、发布命令与读取互不影响。存储层的表名沿用 `rules_documents`，种类是其中一列。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SiteDocumentKind {
-    /// 竞拍规则。
-    Rules,
-    /// 关于本系统。
-    About,
-}
-
-impl SiteDocumentKind {
-    /// 数据库与审计使用的稳定标识。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Rules => "rules",
-            Self::About => "about",
-        }
-    }
-
-    /// 解析存储中的标识；未知值失败关闭。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "rules" => Some(Self::Rules),
-            "about" => Some(Self::About),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// 站点文档的种类闭集。规则与关于共用同一套多语言发布机制，按（种类，语言）各自独立：
+    /// 版本、发布命令与读取互不影响。存储层的表名沿用 `rules_documents`，种类是其中一列。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum SiteDocumentKind {
+        /// 竞拍规则。
+        Rules => "rules",
+        /// 关于本系统。
+        About => "about",
     }
 }
 

@@ -2,8 +2,6 @@
 //! 论坛帖子只是外部输入。Worker 必须先通过身份和 lot 投影解析，再使用现有竞价命令端口；
 //! 本模块不允许论坛适配器直接写拍卖状态。
 
-use std::fmt;
-
 use auction_domain::{AuctionId, BidAmount, LotId, SettlementWorld, UserId};
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -120,19 +118,14 @@ impl ForumTopicScan {
     }
 }
 
-impl fmt::Debug for ForumTopicScan {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ForumTopicScan")
-            .field("preview", &self.preview)
-            .field("fixed_post_count", &self.fixed_post_numbers.len())
-            .field("post_count", &self.post_numbers.len())
-            .field("first_post_number", &self.post_numbers.first())
-            .field("last_post_number", &self.post_numbers.last())
-            .field("mode", &self.mode)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ForumTopicScan |v| {
+    preview,
+    "fixed_post_count" => v.fixed_post_numbers.len(),
+    "post_count" => v.post_numbers.len(),
+    "first_post_number" => v.post_numbers.first(),
+    "last_post_number" => v.post_numbers.last(),
+    mode,
+});
 
 /// 领取主题时观察到的拍卖阶段；跨阶段样本不能作为严格 Final SLA 证明。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,42 +190,32 @@ pub struct ForumFixedPostContents {
     pub system_log_body: String,
 }
 
-impl fmt::Debug for ForumFixedPostContents {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ForumFixedPostContents")
-            .field("continuation_pages", &self.continuation_bodies.len())
-            .field("bodies", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ForumFixedPostContents |v| {
+    "continuation_pages" => v.continuation_bodies.len(),
+    "bodies" => "[REDACTED]",
+});
 
-impl fmt::Debug for ForumReplyTopic {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ForumReplyTopic")
-            .field("auction_id", &self.auction_id)
-            .field("world", &self.world)
-            .field("reply_phase", &self.reply_phase)
-            .field("thread_id", &self.thread_id)
-            .field("catalog_post_id", &self.catalog_post_id)
-            .field("catalog_layout", &self.catalog_layout)
-            .field("catalog_continuation", &self.catalog_continuation)
-            .field("system_log_post_id", &self.system_log_post_id)
-            .field("title", &self.title)
-            .field("catalog_body", &"[REDACTED]")
-            .field("system_log_body", &"[REDACTED]")
-            .field("content_revision", &self.content_revision)
-            .field("processed_through_post_number", &self.processed_through_post_number)
-            .field("content_claim_token", &"[REDACTED]")
-            .field("content_claim_owner", &self.content_claim_owner)
-            .field("content_claim_fencing", &self.content_claim_fencing)
-            .field("content_lease_until", &self.content_lease_until)
-            .field("content_last_error_code", &self.content_last_error_code)
-            .field("has_content_write_intent", &self.content_write_intent.is_some())
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ForumReplyTopic |v| {
+    auction_id,
+    world,
+    reply_phase,
+    thread_id,
+    catalog_post_id,
+    catalog_layout,
+    catalog_continuation,
+    system_log_post_id,
+    title,
+    "catalog_body" => "[REDACTED]",
+    "system_log_body" => "[REDACTED]",
+    content_revision,
+    processed_through_post_number,
+    "content_claim_token" => "[REDACTED]",
+    content_claim_owner,
+    content_claim_fencing,
+    content_lease_until,
+    content_last_error_code,
+    "has_content_write_intent" => v.content_write_intent.is_some(),
+});
 
 /// 已取得远端证明的目录续页；正文可能包含公开装备 URL，调试输出必须脱敏。
 #[derive(Clone, PartialEq, Eq)]
@@ -241,15 +224,7 @@ pub struct ForumCatalogPage {
     pub body: String,
 }
 
-impl fmt::Debug for ForumCatalogPage {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ForumCatalogPage")
-            .field("post_id", &self.post_id)
-            .field("body", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ForumCatalogPage |v| { post_id, "body" => "[REDACTED]" });
 
 impl ForumReplyTopic {
     /// 目录页之后的系统日志楼层，也是尚未处理用户回帖时的安全水位。

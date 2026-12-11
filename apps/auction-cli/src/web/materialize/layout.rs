@@ -23,21 +23,16 @@ pub(super) const MAX_TOTAL_BYTES: u64 = 512 << 20;
 const ENTRY_SCHEMA: &str = "auction-web-entry/1";
 const MANIFEST_SCHEMA: &str = "auction-web-build/1";
 
-/// 页面 surface；两端目录互不引用。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub(crate) enum Surface {
-    Public,
-    Admin,
+auction_domain::closed_enum! {
+    /// 页面 surface；两端目录互不引用。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+    pub(crate) enum Surface {
+        Public => "public",
+        Admin => "admin",
+    }
 }
 
 impl Surface {
-    pub(super) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Public => "public",
-            Self::Admin => "admin",
-        }
-    }
-
     /// 发布包 `docs/WEB-<SURFACE>-*` 文件名里的大写形式。
     pub(super) const fn upper(self) -> &'static str {
         match self {
@@ -47,21 +42,16 @@ impl Surface {
     }
 }
 
-/// 页面技术栈；入口的脚本策略由它推出，不是自由输入。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Stack {
-    Dioxus,
-    Solid,
+auction_domain::closed_enum! {
+    /// 页面技术栈；入口的脚本策略由它推出，不是自由输入。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum Stack {
+        Dioxus => "dioxus",
+        Solid => "solid",
+    }
 }
 
 impl Stack {
-    pub(super) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Dioxus => "dioxus",
-            Self::Solid => "solid",
-        }
-    }
-
     fn parse(value: &str) -> anyhow::Result<Self> {
         match value {
             "dioxus" => Ok(Self::Dioxus),

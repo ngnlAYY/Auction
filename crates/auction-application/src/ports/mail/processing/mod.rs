@@ -5,7 +5,6 @@
 
 mod acceptance;
 mod auction;
-mod closed_names;
 mod decision;
 mod delivery;
 mod delivery_shape;

@@ -15,24 +15,16 @@ use uuid::Uuid;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::operations::audit_health::AuditWriteResult as _;
 
-/// 账本目标种类；与 000136 的 `target_kind` 逐项对应。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TargetKind {
-    /// 派发轮：`authorize_dispatch`、`start_attempt`。
-    Round,
-    /// 派发尝试：`mark_write_started`、`record_evidence`。
-    Attempt,
-    /// 原件腿义务：`prove_handoff`。
-    Obligation,
-}
-
-impl TargetKind {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Round => "dispatch_round",
-            Self::Attempt => "dispatch_attempt",
-            Self::Obligation => "obligation",
-        }
+auction_domain::closed_enum! {
+    /// 账本目标种类；与 000136 的 `target_kind` 逐项对应。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum TargetKind {
+        /// 派发轮：`authorize_dispatch`、`start_attempt`。
+        Round => "dispatch_round",
+        /// 派发尝试：`mark_write_started`、`record_evidence`。
+        Attempt => "dispatch_attempt",
+        /// 原件腿义务：`prove_handoff`。
+        Obligation => "obligation",
     }
 }
 

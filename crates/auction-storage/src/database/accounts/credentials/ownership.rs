@@ -1,9 +1,6 @@
 //! 外部 Cookie 的 Worker 进程生命周期所有权。
 
-use std::{
-    fmt,
-    sync::atomic::{AtomicBool, Ordering},
-};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use auction_application::admin::{AdminCredentialKind, AdminCredentialRuntimeOwnership};
 use auction_application::core::ApplicationFuture;
@@ -120,11 +117,7 @@ impl Drop for CredentialRuntimeOwnership {
     }
 }
 
-impl fmt::Debug for CredentialRuntimeOwnership {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("CredentialRuntimeOwnership").finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(CredentialRuntimeOwnership { .. });
 
 /// 外部 Cookie 运行时所有权获取失败。
 #[derive(Debug, Error)]

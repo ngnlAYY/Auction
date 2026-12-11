@@ -13,22 +13,14 @@ pub const DEFAULT_DISPLAY_TTL_DAYS: i64 = 30;
 /// 寄售默认待寄天数，可由配置调整。
 pub const DEFAULT_DEPOSIT_TTL_DAYS: i64 = 7;
 
-/// 登记时确定的挂单模式。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ListingMode {
-    /// 非寄售，由卖家持有装备并与买家自行交易。
-    Direct,
-    /// 寄售，核验通过后进入待寄。
-    Consigned,
-}
-
-impl ListingMode {
-    /// 返回数据库和 DTO 共用的稳定模式码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Direct => "direct",
-            Self::Consigned => "consigned",
-        }
+crate::closed_enum! {
+    /// 登记时确定的挂单模式。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ListingMode {
+        /// 非寄售，由卖家持有装备并与买家自行交易。
+        Direct => "direct",
+        /// 寄售，核验通过后进入待寄。
+        Consigned => "consigned",
     }
 }
 
@@ -45,51 +37,36 @@ impl FromStr for ListingMode {
     }
 }
 
-/// 一口价挂单状态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ListingState {
-    /// 登记已受理，等待装备核验。
-    Resolving,
-    /// 非寄售挂单已通过核验并展示。
-    Displayed,
-    /// 寄售挂单已通过核验，平台尚未代管装备。
-    AwaitingDeposit,
-    /// 整封接受已完成，平台承担取得或核对责任。
-    DepositAccepted,
-    /// 唯一可购买态；已取得实物并完成上架决策。
-    Available,
-    /// 已有成交合同，履行中。
-    SalePending,
-    /// 已取得实物但暂不上架，原因见 `HeldOffMarketReason`。
-    HeldOffMarket,
-    /// 卖家已登记撤回意愿，等待后期 Withdrawal 合同执行。
-    WithdrawalPending,
-    /// 核验或解析失败，永久终结。
-    Rejected,
-    /// 达到本态截止，永久终结。
-    Expired,
-    /// 主动或系统关闭，永久终结。
-    Closed,
+crate::closed_enum! {
+    /// 一口价挂单状态。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ListingState {
+        /// 登记已受理，等待装备核验。
+        Resolving => "resolving",
+        /// 非寄售挂单已通过核验并展示。
+        Displayed => "displayed",
+        /// 寄售挂单已通过核验，平台尚未代管装备。
+        AwaitingDeposit => "awaiting_deposit",
+        /// 整封接受已完成，平台承担取得或核对责任。
+        DepositAccepted => "deposit_accepted",
+        /// 唯一可购买态；已取得实物并完成上架决策。
+        Available => "available",
+        /// 已有成交合同，履行中。
+        SalePending => "sale_pending",
+        /// 已取得实物但暂不上架，原因见 `HeldOffMarketReason`。
+        HeldOffMarket => "held_off_market",
+        /// 卖家已登记撤回意愿，等待后期 Withdrawal 合同执行。
+        WithdrawalPending => "withdrawal_pending",
+        /// 核验或解析失败，永久终结。
+        Rejected => "rejected",
+        /// 达到本态截止，永久终结。
+        Expired => "expired",
+        /// 主动或系统关闭，永久终结。
+        Closed => "closed",
+    }
 }
 
 impl ListingState {
-    /// 返回数据库和 DTO 共用的稳定状态码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Resolving => "resolving",
-            Self::Displayed => "displayed",
-            Self::AwaitingDeposit => "awaiting_deposit",
-            Self::DepositAccepted => "deposit_accepted",
-            Self::Available => "available",
-            Self::SalePending => "sale_pending",
-            Self::HeldOffMarket => "held_off_market",
-            Self::WithdrawalPending => "withdrawal_pending",
-            Self::Rejected => "rejected",
-            Self::Expired => "expired",
-            Self::Closed => "closed",
-        }
-    }
-
     /// 判断持久记录是否处于活动态，有效状态还须结合强制终止事实。
     pub const fn is_active(self) -> bool {
         !matches!(self, Self::Rejected | Self::Expired | Self::Closed)

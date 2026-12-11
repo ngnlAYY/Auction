@@ -10,35 +10,15 @@ use crate::errors::diagnostics::{
     DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
 };
 
-/// 补偿账本允许公开的 movement 类型。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PublicCompensationMovementKind {
-    Opening,
-    Tax,
-    Compensation,
-    Closing,
-}
-
-impl PublicCompensationMovementKind {
-    /// 返回冻结的 JSON 字符串。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Opening => "opening",
-            Self::Tax => "tax",
-            Self::Compensation => "compensation",
-            Self::Closing => "closing",
-        }
-    }
-
-    /// 将数据库中的闭集字符串映射为安全枚举。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "opening" => Some(Self::Opening),
-            "tax" => Some(Self::Tax),
-            "compensation" => Some(Self::Compensation),
-            "closing" => Some(Self::Closing),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// 补偿账本允许公开的 movement 类型。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum PublicCompensationMovementKind {
+        Opening => "opening",
+        Tax => "tax",
+        Compensation => "compensation",
+        Closing => "closing",
     }
 }
 

@@ -5,67 +5,37 @@ use std::fmt;
 use auction_application::core::ApplicationError;
 use auction_application::forum::ForumRemoteError;
 
-/// 论坛操作名称，用于安全错误分类和日志字段。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EhentaiOperation {
-    CheckSession,
-    CreateTopic,
-    ReconcileTopic,
-    FetchTopic,
-    ReplyTopic,
-    EditPost,
-    ReadPost,
-}
-
-impl EhentaiOperation {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::CheckSession => "check_session",
-            Self::CreateTopic => "create_topic",
-            Self::ReconcileTopic => "reconcile_topic",
-            Self::FetchTopic => "fetch_topic",
-            Self::ReplyTopic => "reply_topic",
-            Self::EditPost => "edit_post",
-            Self::ReadPost => "read_post",
-        }
+auction_domain::closed_enum! {
+    /// 论坛操作名称，用于安全错误分类和日志字段。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum EhentaiOperation {
+        CheckSession => "check_session",
+        CreateTopic => "create_topic",
+        ReconcileTopic => "reconcile_topic",
+        FetchTopic => "fetch_topic",
+        ReplyTopic => "reply_topic",
+        EditPost => "edit_post",
+        ReadPost => "read_post",
     }
 }
 
-/// 论坛适配器对外暴露的稳定错误分类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EhentaiErrorCategory {
-    Configuration,
-    CredentialUnavailable,
-    SessionExpired,
-    RateLimited,
-    RemoteTemporary,
-    Cloudflare,
-    TopicLocked,
-    PermissionDenied,
-    ResponseTooLarge,
-    ProtocolDrift,
-    /// 发现的主题远端页数超过配置上限；扫描失败，但页数仍需用于告警。
-    TopicPageLimit,
-    WriteUnknown,
-}
-
-impl EhentaiErrorCategory {
-    /// 返回不包含远端正文和凭据的稳定错误码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Configuration => "configuration",
-            Self::CredentialUnavailable => "credential_unavailable",
-            Self::SessionExpired => "session_expired",
-            Self::RateLimited => "rate_limited",
-            Self::RemoteTemporary => "remote_temporary",
-            Self::Cloudflare => "cloudflare",
-            Self::TopicLocked => "topic_locked",
-            Self::PermissionDenied => "permission_denied",
-            Self::ResponseTooLarge => "response_too_large",
-            Self::ProtocolDrift => "protocol_drift",
-            Self::TopicPageLimit => "topic_page_limit",
-            Self::WriteUnknown => "write_unknown",
-        }
+auction_domain::closed_enum! {
+    /// 论坛适配器对外暴露的稳定错误分类。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum EhentaiErrorCategory {
+        Configuration => "configuration",
+        CredentialUnavailable => "credential_unavailable",
+        SessionExpired => "session_expired",
+        RateLimited => "rate_limited",
+        RemoteTemporary => "remote_temporary",
+        Cloudflare => "cloudflare",
+        TopicLocked => "topic_locked",
+        PermissionDenied => "permission_denied",
+        ResponseTooLarge => "response_too_large",
+        ProtocolDrift => "protocol_drift",
+        /// 发现的主题远端页数超过配置上限；扫描失败，但页数仍需用于告警。
+        TopicPageLimit => "topic_page_limit",
+        WriteUnknown => "write_unknown",
     }
 }
 

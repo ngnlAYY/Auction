@@ -1,7 +1,5 @@
 //! Admin 凭据管理的命令闭集与写入计划。
 
-use std::fmt;
-
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -49,21 +47,16 @@ pub struct AdminCredentialImportCommand {
     pub now: Timestamp,
 }
 
-impl fmt::Debug for AdminCredentialImportCommand {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AdminCredentialImportCommand")
-            .field("command_id", &self.command_id)
-            .field("kind", &self.kind)
-            .field("world", &self.world)
-            .field("label", &self.label)
-            .field("source", &self.source)
-            .field("actor_id", &self.actor_id)
-            .field("request_id", &self.request_id)
-            .field("now", &self.now)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(AdminCredentialImportCommand {
+    command_id,
+    kind,
+    world,
+    label,
+    source,
+    actor_id,
+    request_id,
+    now,
+});
 
 /// 凭据标签修改命令。
 #[derive(Debug, Clone)]

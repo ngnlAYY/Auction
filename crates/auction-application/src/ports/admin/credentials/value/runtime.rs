@@ -1,7 +1,5 @@
 //! Worker 使用的凭据运行时安全记录。
 
-use std::fmt;
-
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -21,18 +19,13 @@ pub struct AdminCredentialRuntimeRecord {
     pub created_at: Timestamp,
 }
 
-impl fmt::Debug for AdminCredentialRuntimeRecord {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AdminCredentialRuntimeRecord")
-            .field("id", &self.id)
-            .field("kind", &self.kind)
-            .field("scope", &self.scope)
-            .field("envelope", &self.envelope)
-            .field("created_at", &self.created_at)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(AdminCredentialRuntimeRecord {
+    id,
+    kind,
+    scope,
+    envelope,
+    created_at,
+});
 
 impl AdminCredentialRuntimeRecord {
     /// 校验 Worker 读取的内部 scope、密文信封和稳定排序字段。

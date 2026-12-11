@@ -59,111 +59,97 @@ pub enum ListingError {
     InvalidComment,
 }
 
-/// 挂单终态原因的闭集，稳定名称用于数据库和 DTO。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ListingReason {
-    /// 装备不可交易。
-    NotTradeable,
-    /// 解析所得的当前持有人与登记人不符。
-    OwnerMismatch,
-    /// 本站最后已证持有人与登记人不符。
-    HistoryOwnerMismatch,
-    /// 装备历史别名的证据相互冲突。
-    HistoryAliasConflict,
-    /// 装备历史缺少足够证明。
-    HistoryUnproven,
-    /// 装备已被占用或仍有未结清的拍卖责任。
-    EquipmentBusy,
-    /// 来源找不到装备或读取凭证不匹配。
-    EquipmentNotFound,
-    /// 来源拒绝请求。
-    SourceRequestRejected,
-    /// 来源返回不支持的 HTTP 响应。
-    SourceHttpInvalid,
-    /// 来源响应不符合结构要求。
-    SourceSchemaInvalid,
-    /// 来源响应超出读取预算。
-    SourceTooLarge,
-    /// 来源返回尚未确认的字段形态。
-    SourceShapeUnconfirmed,
-    /// 来源回显的装备身份与请求不符。
-    SourceIdentityMismatch,
-    /// 来源未提供完整的持有人信息。
-    OwnerMissing,
-    /// 登记凭证不可用。
-    CredentialUnavailable,
-    /// 解析在总期限内耗尽尝试次数。
-    LookupExhausted,
-    /// 解析期限已到。
-    LookupDeadline,
-    /// 展示期限已到。
-    DisplayExpired,
-    /// 待寄期限已到。
-    DepositExpired,
-    /// 已提交的拍卖 lot 不在登记基线中。
-    AuctionLotCreated,
-    /// 卖家已失去资格或出现登记后的新拉黑事实。
-    SellerIneligible,
-    /// 寄售服务已停用。
-    ServiceDisabled,
-    /// 卖家主动取消挂单。
-    SellerCancelled,
-    /// 管理员下架挂单。
-    AdminDelisted,
-    /// 已成交并由合同收口。
-    Sold,
-    /// 撤回原件已交付原卖家。
-    WithdrawnDelivered,
-    /// 旧季关闭。
-    SeasonClosed,
-    /// 已确认损失并转入案件。
-    LossConfirmed,
+crate::closed_enum! {
+    [all]
+    /// 挂单终态原因的闭集，稳定名称用于数据库和 DTO。
+    ///
+    /// 全部终态原因；持久化与旧版读模型的闭集比对以它为准。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ListingReason {
+        /// 装备不可交易。
+        NotTradeable => "not_tradeable",
+        /// 解析所得的当前持有人与登记人不符。
+        OwnerMismatch => "owner_mismatch",
+        /// 本站最后已证持有人与登记人不符。
+        HistoryOwnerMismatch => "history_owner_mismatch",
+        /// 装备历史别名的证据相互冲突。
+        HistoryAliasConflict => "history_alias_conflict",
+        /// 装备历史缺少足够证明。
+        HistoryUnproven => "history_unproven",
+        /// 装备已被占用或仍有未结清的拍卖责任。
+        EquipmentBusy => "equipment_busy",
+        /// 来源找不到装备或读取凭证不匹配。
+        EquipmentNotFound => "equipment_not_found",
+        /// 来源拒绝请求。
+        SourceRequestRejected => "source_request_rejected",
+        /// 来源返回不支持的 HTTP 响应。
+        SourceHttpInvalid => "source_http_invalid",
+        /// 来源响应不符合结构要求。
+        SourceSchemaInvalid => "source_schema_invalid",
+        /// 来源响应超出读取预算。
+        SourceTooLarge => "source_too_large",
+        /// 来源返回尚未确认的字段形态。
+        SourceShapeUnconfirmed => "source_shape_unconfirmed",
+        /// 来源回显的装备身份与请求不符。
+        SourceIdentityMismatch => "source_identity_mismatch",
+        /// 来源未提供完整的持有人信息。
+        OwnerMissing => "owner_missing",
+        /// 登记凭证不可用。
+        CredentialUnavailable => "credential_unavailable",
+        /// 解析在总期限内耗尽尝试次数。
+        LookupExhausted => "lookup_exhausted",
+        /// 解析期限已到。
+        LookupDeadline => "lookup_deadline",
+        /// 展示期限已到。
+        DisplayExpired => "display_expired",
+        /// 待寄期限已到。
+        DepositExpired => "deposit_expired",
+        /// 已提交的拍卖 lot 不在登记基线中。
+        AuctionLotCreated => "auction_lot_created",
+        /// 卖家已失去资格或出现登记后的新拉黑事实。
+        SellerIneligible => "seller_ineligible",
+        /// 寄售服务已停用。
+        ServiceDisabled => "service_disabled",
+        /// 卖家主动取消挂单。
+        SellerCancelled => "seller_cancelled",
+        /// 管理员下架挂单。
+        AdminDelisted => "admin_delisted",
+        /// 已成交并由合同收口。
+        Sold => "sold",
+        /// 撤回原件已交付原卖家。
+        WithdrawnDelivered => "withdrawn_delivered",
+        /// 旧季关闭。
+        SeasonClosed => "season_closed",
+        /// 已确认损失并转入案件。
+        LossConfirmed => "loss_confirmed",
+    }
 }
 
-/// `held_off_market` 的原因闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum HeldOffMarketReason {
-    /// 未付款的成交原件已收回。
-    UnpaidRecovered,
-    /// 已付款但交付退回并收回原件。
-    PaidReturned,
-    /// 卖家失去资格。
-    SellerIneligible,
-    /// 寄售服务停用。
-    ServiceDisabled,
-    /// 活动名额已满。
-    QuotaBlocked,
-    /// 运营止售。
-    OperationsHold,
-    /// 等待复核或后期处置。
-    Review,
+crate::closed_enum! {
+    [all]
+    /// `held_off_market` 的原因闭集。
+    ///
+    /// 全部原因；持久化闭集必须逐项对应。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum HeldOffMarketReason {
+        /// 未付款的成交原件已收回。
+        UnpaidRecovered => "unpaid_recovered",
+        /// 已付款但交付退回并收回原件。
+        PaidReturned => "paid_returned",
+        /// 卖家失去资格。
+        SellerIneligible => "seller_ineligible",
+        /// 寄售服务停用。
+        ServiceDisabled => "service_disabled",
+        /// 活动名额已满。
+        QuotaBlocked => "quota_blocked",
+        /// 运营止售。
+        OperationsHold => "operations_hold",
+        /// 等待复核或后期处置。
+        Review => "review",
+    }
 }
 
 impl HeldOffMarketReason {
-    /// 全部原因；持久化闭集必须逐项对应。
-    pub const ALL: [Self; 7] = [
-        Self::UnpaidRecovered,
-        Self::PaidReturned,
-        Self::SellerIneligible,
-        Self::ServiceDisabled,
-        Self::QuotaBlocked,
-        Self::OperationsHold,
-        Self::Review,
-    ];
-
-    /// 稳定 wire 与数据库码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::UnpaidRecovered => "unpaid_recovered",
-            Self::PaidReturned => "paid_returned",
-            Self::SellerIneligible => "seller_ineligible",
-            Self::ServiceDisabled => "service_disabled",
-            Self::QuotaBlocked => "quota_blocked",
-            Self::OperationsHold => "operations_hold",
-            Self::Review => "review",
-        }
-    }
-
     /// 闭集解析，未知值失败关闭。
     pub fn parse(value: &str) -> Result<Self, UnknownHeldOffMarketReason> {
         Self::ALL
@@ -184,72 +170,6 @@ pub struct UnknownHeldOffMarketReason;
 pub struct UnknownListingReason;
 
 impl ListingReason {
-    /// 全部终态原因；持久化与旧版读模型的闭集比对以它为准。
-    pub const ALL: [Self; 28] = [
-        Self::NotTradeable,
-        Self::OwnerMismatch,
-        Self::HistoryOwnerMismatch,
-        Self::HistoryAliasConflict,
-        Self::HistoryUnproven,
-        Self::EquipmentBusy,
-        Self::EquipmentNotFound,
-        Self::SourceRequestRejected,
-        Self::SourceHttpInvalid,
-        Self::SourceSchemaInvalid,
-        Self::SourceTooLarge,
-        Self::SourceShapeUnconfirmed,
-        Self::SourceIdentityMismatch,
-        Self::OwnerMissing,
-        Self::CredentialUnavailable,
-        Self::LookupExhausted,
-        Self::LookupDeadline,
-        Self::DisplayExpired,
-        Self::DepositExpired,
-        Self::AuctionLotCreated,
-        Self::SellerIneligible,
-        Self::ServiceDisabled,
-        Self::SellerCancelled,
-        Self::AdminDelisted,
-        Self::Sold,
-        Self::WithdrawnDelivered,
-        Self::SeasonClosed,
-        Self::LossConfirmed,
-    ];
-
-    /// 返回数据库和 DTO 共用的稳定原因码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::NotTradeable => "not_tradeable",
-            Self::OwnerMismatch => "owner_mismatch",
-            Self::HistoryOwnerMismatch => "history_owner_mismatch",
-            Self::HistoryAliasConflict => "history_alias_conflict",
-            Self::HistoryUnproven => "history_unproven",
-            Self::EquipmentBusy => "equipment_busy",
-            Self::EquipmentNotFound => "equipment_not_found",
-            Self::SourceRequestRejected => "source_request_rejected",
-            Self::SourceHttpInvalid => "source_http_invalid",
-            Self::SourceSchemaInvalid => "source_schema_invalid",
-            Self::SourceTooLarge => "source_too_large",
-            Self::SourceShapeUnconfirmed => "source_shape_unconfirmed",
-            Self::SourceIdentityMismatch => "source_identity_mismatch",
-            Self::OwnerMissing => "owner_missing",
-            Self::CredentialUnavailable => "credential_unavailable",
-            Self::LookupExhausted => "lookup_exhausted",
-            Self::LookupDeadline => "lookup_deadline",
-            Self::DisplayExpired => "display_expired",
-            Self::DepositExpired => "deposit_expired",
-            Self::AuctionLotCreated => "auction_lot_created",
-            Self::SellerIneligible => "seller_ineligible",
-            Self::ServiceDisabled => "service_disabled",
-            Self::SellerCancelled => "seller_cancelled",
-            Self::AdminDelisted => "admin_delisted",
-            Self::Sold => "sold",
-            Self::WithdrawnDelivered => "withdrawn_delivered",
-            Self::SeasonClosed => "season_closed",
-            Self::LossConfirmed => "loss_confirmed",
-        }
-    }
-
     /// 精确解析稳定原因码，未知值失败关闭且错误不回显输入。
     pub fn parse(value: &str) -> Result<Self, UnknownListingReason> {
         // 不变量 6：暂时性来源错误属于工作进度，只有耗尽才写入挂单终态原因。

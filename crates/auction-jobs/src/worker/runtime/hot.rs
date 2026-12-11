@@ -51,22 +51,13 @@ impl MailReplyPolicySource for WorkerHotRuntime {
     }
 }
 
-/// 热读取的参数组；名称与 runtime 文档热字段表的分组一致，用作告警字段。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkerHotGroup {
-    Mail,
-    Forum,
-    Delivery,
-}
-
-impl WorkerHotGroup {
-    /// 告警 `group` 字段使用的组名：`mail`、`forum` 或 `worker.delivery`。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Mail => "mail",
-            Self::Forum => "forum",
-            Self::Delivery => "worker.delivery",
-        }
+auction_domain::closed_enum! {
+    /// 热读取的参数组；名称与 runtime 文档热字段表的分组一致，用作告警字段。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum WorkerHotGroup {
+        Mail => "mail",
+        Forum => "forum",
+        Delivery => "worker.delivery",
     }
 }
 

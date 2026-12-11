@@ -3,7 +3,6 @@
 //! 真实、虚拟与未匹配目标必须走同一段写路径并回同形结果；存储适配器负责事务、
 //! 计数行唯一约束与持久化，业务规则留在 `auction-domain` 的 `rights`。
 
-use std::fmt;
 use std::net::IpAddr;
 
 use auction_domain::consignment::rights::{
@@ -97,11 +96,7 @@ impl From<RightCryptoError> for RightsStoreError {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BrowserBinding(pub [u8; 32]);
 
-impl fmt::Debug for BrowserBinding {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(BrowserBinding);
 
 /// 已校验的游戏角色名（冻结身份的输入形式）。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -159,32 +154,22 @@ pub struct ChallengeRightCommand {
     pub request_hash: RequestHash,
 }
 
-impl fmt::Debug for LocateRightCommand {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("LocateRightCommand")
-            .field("command_id", &self.command_id)
-            .field("browser", &self.browser)
-            .field("world", &self.world)
-            .field("request_hash", &self.request_hash)
-            .field("client_ip", &"[REDACTED]")
-            .field("game_identity", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(LocateRightCommand |v| {
+    command_id,
+    browser,
+    world,
+    request_hash,
+    "client_ip" => "[REDACTED]",
+    "game_identity" => "[REDACTED]",
+});
 
-impl fmt::Debug for ChallengeRightCommand {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ChallengeRightCommand")
-            .field("command_id", &self.command_id)
-            .field("browser", &self.browser)
-            .field("locator_digest", &self.locator_digest)
-            .field("request_hash", &self.request_hash)
-            .field("client_ip", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ChallengeRightCommand |v| {
+    command_id,
+    browser,
+    locator_digest,
+    request_hash,
+    "client_ip" => "[REDACTED]",
+});
 
 /// 核验命令。
 #[derive(Debug, Clone)]

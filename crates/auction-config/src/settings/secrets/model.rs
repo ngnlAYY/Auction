@@ -104,11 +104,7 @@ impl SecretString {
     }
 }
 
-impl fmt::Debug for SecretString {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(SecretString);
 
 /// 维护 PostgreSQL 同集群 `postgres` 数据库所需的独立敏感模型。
 #[derive(Deserialize)]

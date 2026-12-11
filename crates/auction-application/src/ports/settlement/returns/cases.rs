@@ -459,7 +459,7 @@ mod tests {
     fn asset_location_follows_status_and_binding() {
         for status in SettlementReturnCaseStatus::ALL {
             assert_eq!(
-                SettlementReturnAssetLocation::of(*status, false),
+                SettlementReturnAssetLocation::of(status, false),
                 SettlementReturnAssetLocation::Unverified
             );
         }

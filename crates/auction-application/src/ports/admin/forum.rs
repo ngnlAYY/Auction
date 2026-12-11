@@ -2,8 +2,6 @@
 //! 由 `auction-integrations` 的论坛客户端解析已读取的主题页面后产出，供回帖导入与目录核对
 //! 使用；不写数据库，也不把解析成功当作已经发布的论坛事实。
 
-use std::fmt;
-
 use auction_domain::valid_text;
 use thiserror::Error;
 
@@ -29,19 +27,14 @@ pub struct AdminForumLot {
     pub current_price: Option<i64>,
 }
 
-impl fmt::Debug for AdminForumLot {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AdminForumLot")
-            .field("description_bytes", &self.description.len())
-            .field("seller_present", &self.seller.is_some())
-            .field("start_price", &self.start_price)
-            .field("material", &self.material)
-            .field("current_bidder_present", &self.current_bidder.is_some())
-            .field("current_price", &self.current_price)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(AdminForumLot |v| {
+    "description_bytes" => v.description.len(),
+    "seller_present" => v.seller.is_some(),
+    start_price,
+    material,
+    "current_bidder_present" => v.current_bidder.is_some(),
+    current_price,
+});
 
 /// 解析后的论坛目录。
 #[derive(Clone)]
@@ -51,16 +44,11 @@ pub struct AdminForumCatalog {
     pub warnings: Vec<AdminForumWarning>,
 }
 
-impl fmt::Debug for AdminForumCatalog {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AdminForumCatalog")
-            .field("category_count", &self.categories.len())
-            .field("lot_count", &self.lots.len())
-            .field("warning_count", &self.warnings.len())
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(AdminForumCatalog |v| {
+    "category_count" => v.categories.len(),
+    "lot_count" => v.lots.len(),
+    "warning_count" => v.warnings.len(),
+});
 
 /// 解析后的论坛帖子。
 #[derive(Clone)]
@@ -72,17 +60,12 @@ pub struct AdminForumPost {
     pub edited: bool,
 }
 
-impl fmt::Debug for AdminForumPost {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AdminForumPost")
-            .field("author_id_present", &self.author_id.is_some())
-            .field("author_present", &self.author.is_some())
-            .field("text_bytes", &self.text.len())
-            .field("edited", &self.edited)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(AdminForumPost |v| {
+    "author_id_present" => v.author_id.is_some(),
+    "author_present" => v.author.is_some(),
+    "text_bytes" => v.text.len(),
+    edited,
+});
 
 #[derive(Clone)]
 pub struct AdminForumCommand {
@@ -95,19 +78,14 @@ pub struct AdminForumCommand {
     pub notify: Option<String>,
 }
 
-impl fmt::Debug for AdminForumCommand {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AdminForumCommand")
-            .field("line", &self.line)
-            .field("text_bytes", &self.text.len())
-            .field("actor_present", &self.actor.is_some())
-            .field("lot_count", &self.lot_codes.len())
-            .field("amount", &self.amount)
-            .field("notify_present", &self.notify.is_some())
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(AdminForumCommand |v| {
+    line,
+    "text_bytes" => v.text.len(),
+    "actor_present" => v.actor.is_some(),
+    "lot_count" => v.lot_codes.len(),
+    amount,
+    "notify_present" => v.notify.is_some(),
+});
 
 /// 解析后的帖子命令集合。
 #[derive(Clone)]
@@ -118,17 +96,12 @@ pub struct AdminForumBidPost {
     pub ignored: bool,
 }
 
-impl fmt::Debug for AdminForumBidPost {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AdminForumBidPost")
-            .field("post", &self.post)
-            .field("command_count", &self.commands.len())
-            .field("warning_count", &self.warnings.len())
-            .field("ignored", &self.ignored)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(AdminForumBidPost |v| {
+    post,
+    "command_count" => v.commands.len(),
+    "warning_count" => v.warnings.len(),
+    ignored,
+});
 
 /// 解析警告；文本只保留有界的原始行，便于管理员定位问题。
 #[derive(Clone)]
@@ -140,16 +113,11 @@ pub struct AdminForumWarning {
     pub post_id: Option<String>,
 }
 
-impl fmt::Debug for AdminForumWarning {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AdminForumWarning")
-            .field("line", &self.line)
-            .field("text_bytes", &self.text.as_ref().map(String::len))
-            .field("post_id_present", &self.post_id.is_some())
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(AdminForumWarning |v| {
+    line,
+    "text_bytes" => v.text.as_ref().map(String::len),
+    "post_id_present" => v.post_id.is_some(),
+});
 
 #[derive(Clone)]
 pub struct AdminForumPreviewResult {
@@ -163,17 +131,12 @@ pub struct AdminForumPreviewResult {
 }
 
 // 论坛输入可能含装备 URL 和 key；调试输出只展示结构与长度，不输出任何原始文本。
-impl fmt::Debug for AdminForumPreviewResult {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AdminForumPreviewResult")
-            .field("catalog_post_text_bytes", &self.catalog_post_text.len())
-            .field("catalog", &self.catalog)
-            .field("post_count", &self.posts.len())
-            .field("warning_count", &self.warnings.len())
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(AdminForumPreviewResult |v| {
+    "catalog_post_text_bytes" => v.catalog_post_text.len(),
+    catalog,
+    "post_count" => v.posts.len(),
+    "warning_count" => v.warnings.len(),
+});
 
 impl AdminForumPreviewResult {
     /// 校验解析器返回的边界，防止异常输入生成无法安全输出的投影。

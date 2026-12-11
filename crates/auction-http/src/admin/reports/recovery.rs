@@ -18,36 +18,20 @@ pub(super) enum RecoveryReportMappingError {
     UnknownErrorCode,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PublicRecoveryErrorCode {
-    InvalidFact,
-    RecipientUnavailable,
-    DeliveryConflict,
-    DeliveryUnavailable,
-    DeliveryFailed,
-    StaleClaim,
-    EvidenceNotObserved,
-    EvidenceUnavailable,
-    EvidenceMismatch,
-    OutcomeUnknown,
-    RelistUnavailable,
-}
-
-impl PublicRecoveryErrorCode {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::InvalidFact => "invalid_recovery_fact",
-            Self::RecipientUnavailable => "recovery_recipient_unavailable",
-            Self::DeliveryConflict => "recovery_delivery_conflict",
-            Self::DeliveryUnavailable => "recovery_delivery_unavailable",
-            Self::DeliveryFailed => "recovery_delivery_failed",
-            Self::StaleClaim => "stale_recovery_claim",
-            Self::EvidenceNotObserved => "recovery_evidence_not_observed",
-            Self::EvidenceUnavailable => "recovery_evidence_unavailable",
-            Self::EvidenceMismatch => "recovery_evidence_mismatch",
-            Self::OutcomeUnknown => "recovery_outcome_unknown",
-            Self::RelistUnavailable => "recovery_relist_unavailable",
-        }
+auction_domain::closed_enum! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum PublicRecoveryErrorCode {
+        InvalidFact => "invalid_recovery_fact",
+        RecipientUnavailable => "recovery_recipient_unavailable",
+        DeliveryConflict => "recovery_delivery_conflict",
+        DeliveryUnavailable => "recovery_delivery_unavailable",
+        DeliveryFailed => "recovery_delivery_failed",
+        StaleClaim => "stale_recovery_claim",
+        EvidenceNotObserved => "recovery_evidence_not_observed",
+        EvidenceUnavailable => "recovery_evidence_unavailable",
+        EvidenceMismatch => "recovery_evidence_mismatch",
+        OutcomeUnknown => "recovery_outcome_unknown",
+        RelistUnavailable => "recovery_relist_unavailable",
     }
 }
 

@@ -6,219 +6,114 @@ use uuid::Uuid;
 /// v2 回执的固定版本。
 pub const DEPOSIT_SCHEMA_VERSION: u16 = 2;
 
-/// 新增操作的稳定闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DepositOperation {
-    /// 签发或换发预约。
-    IssueReservation,
-    /// 退休预约。
-    ExpireReservation,
-    /// 首次整封决定。
-    DecideEnvelope,
-    /// 追加隔离观察。
-    AppendQuarantineObservation,
-    /// 排队隔离重检。
-    RecheckQuarantine,
-    /// 解除隔离。
-    ReleaseQuarantine,
-    /// 提交一次资产外写起写。
-    StartDispositionWrite,
-    /// 应用邮件证明。
-    ApplyMailProof,
-    /// 卖家登记撤回意愿。
-    Withdraw,
-    /// Admin 下架代管件或未代管件。
-    AdminDelist,
-    /// 解除指定运营止售。
-    ReleaseOperationsHold,
-    /// 季前撤回通知。
-    SeasonNotice,
-    /// 关闭旧季。
-    SeasonClose,
-    /// 卖家重列：把已止售的原件重新上架，新增 g+1 处分代。
-    Relist,
-    /// Admin 确认代管件灭失。
-    ConfirmPositionLoss,
-    /// Admin 追加损失案件的人工结果。
-    RecordLossCaseOutcome,
-    /// 系统追加灭失证据。
-    RecordPositionLossProof,
-    /// 系统履行取得之前登记的撤回意愿。
-    FulfillWithdrawIntent,
-}
-
-impl DepositOperation {
+auction_domain::closed_enum! {
+    [all, parse = parse]
+    /// 新增操作的稳定闭集。
+    ///
     /// 全部操作；wire 与持久账本闭集必须逐项对应。
-    pub const ALL: [Self; 18] = [
-        Self::IssueReservation,
-        Self::ExpireReservation,
-        Self::DecideEnvelope,
-        Self::AppendQuarantineObservation,
-        Self::RecheckQuarantine,
-        Self::ReleaseQuarantine,
-        Self::StartDispositionWrite,
-        Self::ApplyMailProof,
-        Self::Withdraw,
-        Self::AdminDelist,
-        Self::ReleaseOperationsHold,
-        Self::SeasonNotice,
-        Self::SeasonClose,
-        Self::Relist,
-        Self::ConfirmPositionLoss,
-        Self::RecordLossCaseOutcome,
-        Self::RecordPositionLossProof,
-        Self::FulfillWithdrawIntent,
-    ];
-
-    /// 稳定 wire 与账本码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::IssueReservation => "issue_reservation",
-            Self::ExpireReservation => "expire_reservation",
-            Self::DecideEnvelope => "decide_envelope",
-            Self::AppendQuarantineObservation => "append_quarantine_observation",
-            Self::RecheckQuarantine => "recheck_quarantine",
-            Self::ReleaseQuarantine => "release_quarantine",
-            Self::StartDispositionWrite => "start_disposition_write",
-            Self::ApplyMailProof => "apply_mail_proof",
-            Self::Withdraw => "withdraw",
-            Self::AdminDelist => "admin_delist",
-            Self::ReleaseOperationsHold => "release_hold",
-            Self::SeasonNotice => "season_notice",
-            Self::SeasonClose => "season_close",
-            Self::Relist => "relist",
-            Self::ConfirmPositionLoss => "confirm_position_loss",
-            Self::RecordLossCaseOutcome => "record_loss_case_outcome",
-            Self::RecordPositionLossProof => "record_position_loss_proof",
-            Self::FulfillWithdrawIntent => "fulfill_withdraw_intent",
-        }
-    }
-
-    /// 闭集解析，未知值失败关闭。
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|operation| operation.as_str() == value)
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum DepositOperation {
+        /// 签发或换发预约。
+        IssueReservation => "issue_reservation",
+        /// 退休预约。
+        ExpireReservation => "expire_reservation",
+        /// 首次整封决定。
+        DecideEnvelope => "decide_envelope",
+        /// 追加隔离观察。
+        AppendQuarantineObservation => "append_quarantine_observation",
+        /// 排队隔离重检。
+        RecheckQuarantine => "recheck_quarantine",
+        /// 解除隔离。
+        ReleaseQuarantine => "release_quarantine",
+        /// 提交一次资产外写起写。
+        StartDispositionWrite => "start_disposition_write",
+        /// 应用邮件证明。
+        ApplyMailProof => "apply_mail_proof",
+        /// 卖家登记撤回意愿。
+        Withdraw => "withdraw",
+        /// Admin 下架代管件或未代管件。
+        AdminDelist => "admin_delist",
+        /// 解除指定运营止售。
+        ReleaseOperationsHold => "release_hold",
+        /// 季前撤回通知。
+        SeasonNotice => "season_notice",
+        /// 关闭旧季。
+        SeasonClose => "season_close",
+        /// 卖家重列：把已止售的原件重新上架，新增 g+1 处分代。
+        Relist => "relist",
+        /// Admin 确认代管件灭失。
+        ConfirmPositionLoss => "confirm_position_loss",
+        /// Admin 追加损失案件的人工结果。
+        RecordLossCaseOutcome => "record_loss_case_outcome",
+        /// 系统追加灭失证据。
+        RecordPositionLossProof => "record_position_loss_proof",
+        /// 系统履行取得之前登记的撤回意愿。
+        FulfillWithdrawIntent => "fulfill_withdraw_intent",
     }
 }
 
-/// v2 回执的成功处置闭集。
-///
-/// 逐字对齐 `migrations/postgres/000134_consignment_deposit_custody.up.sql` 的
-/// `c4_valid_v2_receipt`：公开处置由 HTTP 回执返回，内部处置只进持久账本，不对外。
-/// 失败回执的 `rejected` 由共同错误路径表达，不在此成功处置闭集内。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ReceiptDisposition {
-    /// 预约已签发。
-    ReservationIssued,
-    /// 已登记撤回意愿。
-    WithdrawalRequested,
-    /// 未代管件已关闭。
-    Closed,
-    /// 运营止售已设置。
-    HoldSet,
-    /// 运营止售已解除。
-    HoldReleased,
-    /// 隔离重查工作已排入。
-    RecheckQueued,
-    /// 隔离已解除并交给唯一 owner。
-    QuarantineReleased,
-    /// 隔离观察已追加。
-    ObservationAppended,
-    /// 预约已退休。
-    ReservationRetired,
-    /// 整封接受。
-    Accepted,
-    /// 整封退回。
-    ReturnDecided,
-    /// 空信归档。
-    ArchivedEmpty,
-    /// 持久隔离。
-    Quarantined,
-    /// 资产起写已提交。
-    WriteStarted,
-    /// 取得已证明。
-    TakeProven,
-    /// 退回已证明。
-    ReturnProven,
-    /// 证据不足或冲突，转隔离或核对。
-    EvidenceQuarantined,
-    /// 季前通知已排队。
-    NoticeQueued,
-    /// 旧季已关闭。
-    SeasonClosed,
-    /// 直接撤回已被接受，合同与装备已绑定。
-    WithdrawalAccepted,
-    /// 重列完成，新处分代已上架。
-    Relisted,
-    /// 代管件灭失已按 position 办结。
-    PositionLossRecorded,
-    /// 损失案件的人工结果已追加。
-    CaseOutcomeRecorded,
-    /// 灭失证据已追加。
-    LossProofRecorded,
-    /// 可信寄售 RTS 已被接管：intake、唯一 Take 工作与终局同提交（整封首次决定的接管分支）。
-    ReturnAcquired,
-}
-
-impl ReceiptDisposition {
+auction_domain::closed_enum! {
+    [all]
+    /// v2 回执的成功处置闭集。
+    ///
+    /// 逐字对齐 `migrations/postgres/000134_consignment_deposit_custody.up.sql` 的
+    /// `c4_valid_v2_receipt`：公开处置由 HTTP 回执返回，内部处置只进持久账本，不对外。
+    /// 失败回执的 `rejected` 由共同错误路径表达，不在此成功处置闭集内。
+    ///
     /// 全部成功处置；顺序为本闭集的稳定声明顺序，取值与 `c4_valid_v2_receipt` 的
     /// CASE 分支逐字一致。
-    pub const ALL: [Self; 25] = [
-        Self::ReservationIssued,
-        Self::WithdrawalRequested,
-        Self::Closed,
-        Self::HoldSet,
-        Self::HoldReleased,
-        Self::RecheckQueued,
-        Self::QuarantineReleased,
-        Self::ObservationAppended,
-        Self::ReservationRetired,
-        Self::Accepted,
-        Self::ReturnDecided,
-        Self::ArchivedEmpty,
-        Self::Quarantined,
-        Self::WriteStarted,
-        Self::TakeProven,
-        Self::ReturnProven,
-        Self::EvidenceQuarantined,
-        Self::NoticeQueued,
-        Self::SeasonClosed,
-        Self::WithdrawalAccepted,
-        Self::Relisted,
-        Self::PositionLossRecorded,
-        Self::CaseOutcomeRecorded,
-        Self::LossProofRecorded,
-        Self::ReturnAcquired,
-    ];
-
-    /// 稳定 wire 与账本码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ReservationIssued => "reservation_issued",
-            Self::WithdrawalRequested => "withdrawal_requested",
-            Self::Closed => "closed",
-            Self::HoldSet => "hold_set",
-            Self::HoldReleased => "hold_released",
-            Self::RecheckQueued => "recheck_queued",
-            Self::QuarantineReleased => "quarantine_released",
-            Self::ObservationAppended => "observation_appended",
-            Self::ReservationRetired => "reservation_retired",
-            Self::Accepted => "accepted",
-            Self::ReturnDecided => "return_decided",
-            Self::ArchivedEmpty => "archived_empty",
-            Self::Quarantined => "quarantined",
-            Self::WriteStarted => "write_started",
-            Self::TakeProven => "take_proven",
-            Self::ReturnProven => "return_proven",
-            Self::EvidenceQuarantined => "evidence_quarantined",
-            Self::NoticeQueued => "notice_queued",
-            Self::SeasonClosed => "season_closed",
-            Self::WithdrawalAccepted => "withdrawal_accepted",
-            Self::Relisted => "relisted",
-            Self::PositionLossRecorded => "position_loss_recorded",
-            Self::CaseOutcomeRecorded => "case_outcome_recorded",
-            Self::LossProofRecorded => "loss_proof_recorded",
-            Self::ReturnAcquired => "return_acquired",
-        }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ReceiptDisposition {
+        /// 预约已签发。
+        ReservationIssued => "reservation_issued",
+        /// 已登记撤回意愿。
+        WithdrawalRequested => "withdrawal_requested",
+        /// 未代管件已关闭。
+        Closed => "closed",
+        /// 运营止售已设置。
+        HoldSet => "hold_set",
+        /// 运营止售已解除。
+        HoldReleased => "hold_released",
+        /// 隔离重查工作已排入。
+        RecheckQueued => "recheck_queued",
+        /// 隔离已解除并交给唯一 owner。
+        QuarantineReleased => "quarantine_released",
+        /// 隔离观察已追加。
+        ObservationAppended => "observation_appended",
+        /// 预约已退休。
+        ReservationRetired => "reservation_retired",
+        /// 整封接受。
+        Accepted => "accepted",
+        /// 整封退回。
+        ReturnDecided => "return_decided",
+        /// 空信归档。
+        ArchivedEmpty => "archived_empty",
+        /// 持久隔离。
+        Quarantined => "quarantined",
+        /// 资产起写已提交。
+        WriteStarted => "write_started",
+        /// 取得已证明。
+        TakeProven => "take_proven",
+        /// 退回已证明。
+        ReturnProven => "return_proven",
+        /// 证据不足或冲突，转隔离或核对。
+        EvidenceQuarantined => "evidence_quarantined",
+        /// 季前通知已排队。
+        NoticeQueued => "notice_queued",
+        /// 旧季已关闭。
+        SeasonClosed => "season_closed",
+        /// 直接撤回已被接受，合同与装备已绑定。
+        WithdrawalAccepted => "withdrawal_accepted",
+        /// 重列完成，新处分代已上架。
+        Relisted => "relisted",
+        /// 代管件灭失已按 position 办结。
+        PositionLossRecorded => "position_loss_recorded",
+        /// 损失案件的人工结果已追加。
+        CaseOutcomeRecorded => "case_outcome_recorded",
+        /// 灭失证据已追加。
+        LossProofRecorded => "loss_proof_recorded",
+        /// 可信寄售 RTS 已被接管：intake、唯一 Take 工作与终局同提交（整封首次决定的接管分支）。
+        ReturnAcquired => "return_acquired",
     }
 }
 

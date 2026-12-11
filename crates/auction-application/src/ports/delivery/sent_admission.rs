@@ -4,8 +4,6 @@
 //! 存储层按固定锁序读取并投影成本结构；本模块只做纯判定，不访问数据库、不写日志。
 //! 阻断项文案是 CLI 与运维契约，不能被静默改写。
 
-use std::fmt;
-
 use auction_time::Timestamp;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -80,18 +78,15 @@ pub struct SentDelivery {
     pub payload: Option<SentPayload>,
 }
 
-impl fmt::Debug for SentDelivery {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SentDelivery")
-            .field("id", &self.id)
-            .field("status", &self.status)
-            .field("fencing_version", &self.fencing_version)
-            .field("origin_kind", &self.origin_kind)
-            .field("lease_token", &self.lease_token.as_ref().map(|_| "[REDACTED]"))
-            .field("recipient", &"[REDACTED]")
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(SentDelivery |v| {
+    id,
+    status,
+    fencing_version,
+    origin_kind,
+    "lease_token" => v.lease_token.as_ref().map(|_| "[REDACTED]"),
+    "recipient" => "[REDACTED]",
+    ..
+});
 
 /// 宽松投影冻结载荷：形状不符时返回 `None`，准入判定据此给出闭集阻断项。
 fn settlement_payload<'de, D>(deserializer: D) -> Result<Option<SentPayload>, D::Error>
@@ -119,18 +114,12 @@ pub struct SentObligation {
     pub prerequisite_obligation_id: Option<Uuid>,
 }
 
-impl fmt::Debug for SentObligation {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SentObligation")
-            .field("id", &self.id)
-            .field("obligation_kind", &self.obligation_kind)
-            .field(
-                "recipient_game_identity",
-                &self.recipient_game_identity.as_ref().map(|_| "[REDACTED]"),
-            )
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(SentObligation |v| {
+    id,
+    obligation_kind,
+    "recipient_game_identity" => v.recipient_game_identity.as_ref().map(|_| "[REDACTED]"),
+    ..
+});
 
 /// 原义务的履约状态；两种准入只接受各自的状态组合。
 #[derive(Clone, PartialEq, Eq, Deserialize)]
@@ -152,15 +141,12 @@ pub struct SentFulfillment {
     pub activate_request_digest: Option<String>,
 }
 
-impl fmt::Debug for SentFulfillment {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SentFulfillment")
-            .field("execution_state", &self.execution_state)
-            .field("delivery_id", &self.delivery_id)
-            .field("claim_token", &self.claim_token.as_ref().map(|_| "[REDACTED]"))
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(SentFulfillment |v| {
+    execution_state,
+    delivery_id,
+    "claim_token" => v.claim_token.as_ref().map(|_| "[REDACTED]"),
+    ..
+});
 
 /// 恢复 case 的并存处置。
 #[derive(Clone, PartialEq, Eq, Deserialize)]
@@ -172,14 +158,11 @@ pub struct SentRecovery {
     pub claim_token: Option<String>,
 }
 
-impl fmt::Debug for SentRecovery {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SentRecovery")
-            .field("stage", &self.stage)
-            .field("claim_token", &self.claim_token.as_ref().map(|_| "[REDACTED]"))
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(SentRecovery |v| {
+    stage,
+    "claim_token" => v.claim_token.as_ref().map(|_| "[REDACTED]"),
+    ..
+});
 
 /// Admin 失败对账命令的结果 fence；只用于确认“失败结论之后投递再无变化”。
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -204,16 +187,13 @@ pub struct SentFundingAllocation {
     pub amount: i64,
 }
 
-impl fmt::Debug for SentFundingAllocation {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SentFundingAllocation")
-            .field("id", &self.id)
-            .field("uid", &"[REDACTED]")
-            .field("purpose", &self.purpose)
-            .field("state", &self.state)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(SentFundingAllocation |v| {
+    id,
+    "uid" => "[REDACTED]",
+    purpose,
+    state,
+    ..
+});
 
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct SentFundingLot {
@@ -224,15 +204,12 @@ pub struct SentFundingLot {
     pub payment_obligation_id: Option<Uuid>,
 }
 
-impl fmt::Debug for SentFundingLot {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SentFundingLot")
-            .field("lot_id", &self.lot_id)
-            .field("uid", &"[REDACTED]")
-            .field("source_kind", &self.source_kind)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(SentFundingLot |v| {
+    lot_id,
+    "uid" => "[REDACTED]",
+    source_kind,
+    ..
+});
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct SentLot {
@@ -273,14 +250,7 @@ pub struct SentFundingAccount {
     pub status: String,
 }
 
-impl fmt::Debug for SentFundingAccount {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SentFundingAccount")
-            .field("uid", &"[REDACTED]")
-            .field("status", &self.status)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(SentFundingAccount |v| { "uid" => "[REDACTED]", status });
 
 /// 已按锁序读取的人工 Sent 准入快照。
 #[derive(Clone, PartialEq, Eq, Deserialize)]
@@ -309,21 +279,18 @@ pub struct SentAdmissionSnapshot {
     pub observed_attachments: SentObservedAttachments,
 }
 
-impl fmt::Debug for SentAdmissionSnapshot {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SentAdmissionSnapshot")
-            .field("delivery", &self.delivery)
-            .field("obligation", &self.obligation)
-            .field("fulfillment", &self.fulfillment)
-            .field("recovery", &self.recovery)
-            .field("funding_allocation", &self.funding_allocation)
-            .field("funding_lot", &self.funding_lot)
-            .field("accounts", &self.accounts)
-            .field("player_name", &self.player_name.as_ref().map(|_| "[REDACTED]"))
-            .field("expectation", &self.expectation.as_ref().map(|_| "[REDACTED]"))
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(SentAdmissionSnapshot |v| {
+    delivery,
+    obligation,
+    fulfillment,
+    recovery,
+    funding_allocation,
+    funding_lot,
+    accounts,
+    "player_name" => v.player_name.as_ref().map(|_| "[REDACTED]"),
+    "expectation" => v.expectation.as_ref().map(|_| "[REDACTED]"),
+    ..
+});
 
 /// 准入阻断项闭集。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -19,28 +19,16 @@ use crate::SettlementWorld;
 /// 默认砍价有效时长（72 小时）。
 pub const OFFER_TTL: Duration = Duration::hours(72);
 
-/// 砍价记录的持久状态闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum OfferState {
-    Pending,
-    Accepted,
-    Rejected,
-    Withdrawn,
-    Expired,
-    Cancelled,
-}
-
-impl OfferState {
-    /// 返回数据库和 DTO 共用的稳定状态码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Accepted => "accepted",
-            Self::Rejected => "rejected",
-            Self::Withdrawn => "withdrawn",
-            Self::Expired => "expired",
-            Self::Cancelled => "cancelled",
-        }
+crate::closed_enum! {
+    /// 砍价记录的持久状态闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum OfferState {
+        Pending => "pending",
+        Accepted => "accepted",
+        Rejected => "rejected",
+        Withdrawn => "withdrawn",
+        Expired => "expired",
+        Cancelled => "cancelled",
     }
 }
 
@@ -63,24 +51,14 @@ impl FromStr for OfferState {
     }
 }
 
-/// 砍价被系统自动取消的原因闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum OfferCancelReason {
-    ListingSold,
-    ListingInactive,
-    OffersDisabled,
-    PriceChanged,
-}
-
-impl OfferCancelReason {
-    /// 稳定状态码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ListingSold => "listing_sold",
-            Self::ListingInactive => "listing_inactive",
-            Self::OffersDisabled => "offers_disabled",
-            Self::PriceChanged => "price_changed",
-        }
+crate::closed_enum! {
+    /// 砍价被系统自动取消的原因闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum OfferCancelReason {
+        ListingSold => "listing_sold",
+        ListingInactive => "listing_inactive",
+        OffersDisabled => "offers_disabled",
+        PriceChanged => "price_changed",
     }
 }
 

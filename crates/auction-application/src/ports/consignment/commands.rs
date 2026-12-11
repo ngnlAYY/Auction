@@ -1,7 +1,5 @@
 //! 六类写入的规范输入、事务边界和不含秘密的回执。
 
-use std::fmt;
-
 use auction_domain::consignment::deposit::TOKEN_PREFIX;
 use auction_domain::consignment::rights::{LOCATOR_PREFIX, SESSION_TOKEN_PREFIX};
 use auction_domain::consignment::{
@@ -241,11 +239,7 @@ impl ListingDelistReason {
     }
 }
 
-impl fmt::Debug for ListingDelistReason {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(ListingDelistReason);
 
 /// 已认证管理员的下架命令。账本绑定固定的 `admin_actor`。
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -14,19 +14,12 @@ use uuid::Uuid;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::operations::audit_health::AuditWriteResult as _;
 
-/// 账本操作码；与 000136 的 `operation` CHECK 逐项对应。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Operation {
-    Purchase,
-    Reprice,
-}
-
-impl Operation {
-    pub(super) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Purchase => "purchase",
-            Self::Reprice => "reprice",
-        }
+auction_domain::closed_enum! {
+    /// 账本操作码；与 000136 的 `operation` CHECK 逐项对应。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum Operation {
+        Purchase => "purchase",
+        Reprice => "reprice",
     }
 }
 

@@ -32,30 +32,14 @@ impl SettlementFulfillmentState {
     }
 }
 
-/// 结算义务交给 delivery owner 时使用的操作闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettlementFulfillmentOperation {
-    Send,
-    /// 仅为读取并隔离旧执行记录保留；不得用于新的结算履约。
-    Return,
-}
-
-impl SettlementFulfillmentOperation {
-    /// 返回迁移表使用的稳定操作名。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Send => "send",
-            Self::Return => "return",
-        }
-    }
-
-    /// 只接受闭集取值；未知操作失败关闭。
-    pub fn from_name(value: &str) -> Option<Self> {
-        match value {
-            "send" => Some(Self::Send),
-            "return" => Some(Self::Return),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = from_name]
+    /// 结算义务交给 delivery owner 时使用的操作闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SettlementFulfillmentOperation {
+        Send => "send",
+        /// 仅为读取并隔离旧执行记录保留；不得用于新的结算履约。
+        Return => "return",
     }
 }
 

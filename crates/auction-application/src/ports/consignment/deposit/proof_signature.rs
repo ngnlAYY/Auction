@@ -8,7 +8,6 @@
 //! validator_version, proof_digest)`，不覆盖观察 UUID；观察身份仍由摘要与签收状态派生。
 
 use std::collections::HashSet;
-use std::fmt;
 
 use auction_domain::valid_key_id;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
@@ -139,11 +138,7 @@ impl Drop for DispositionProofKey {
     }
 }
 
-impl fmt::Debug for DispositionProofKey {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("DispositionProofKey").field("id", &self.id).finish()
-    }
-}
+auction_domain::redacted_debug!(DispositionProofKey { id });
 
 /// 当前签名密钥 + 轮换期内保留的旧密钥。
 #[derive(Clone)]
@@ -231,18 +226,10 @@ impl DispositionProofKeyRing {
     }
 }
 
-impl fmt::Debug for DispositionProofKeyRing {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("DispositionProofKeyRing")
-            .field("current_key_id", &self.current.id)
-            .field(
-                "previous_key_ids",
-                &self.previous.iter().map(DispositionProofKey::id).collect::<Vec<_>>(),
-            )
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(DispositionProofKeyRing |v| {
+    "current_key_id" => v.current.id,
+    "previous_key_ids" => v.previous.iter().map(DispositionProofKey::id).collect::<Vec<_>>(),
+});
 
 /// 适配器产出的签名；与 `proof_digest` 一起进入证明投影。
 /// `Debug` 只展示非秘密 `key_id`，隐去 32 字节 HMAC 标签。
@@ -252,15 +239,7 @@ pub struct DispositionProofSignature {
     mac: [u8; DISPOSITION_PROOF_SIGNATURE_BYTES],
 }
 
-impl fmt::Debug for DispositionProofSignature {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("DispositionProofSignature")
-            .field("key_id", &self.key_id)
-            .field("mac", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(DispositionProofSignature |v| { key_id, "mac" => "[REDACTED]" });
 
 impl DispositionProofSignature {
     /// 构造已知签名，供适配器投影与测试；材料校验由密钥环负责。

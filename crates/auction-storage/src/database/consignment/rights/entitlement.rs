@@ -8,8 +8,6 @@
 //! 身份连续性只认“当前用户名与冻结身份逐字相同”。改名后冻结名可能已属于别人，站内改名记录不能
 //! 证明游戏内同一角色，所以改名一律判未证：保留权利、不授权任何发送，转人工核对（失败关闭）。
 
-use std::fmt;
-
 use auction_domain::consignment::rights::{RightRole, right_id};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -25,16 +23,11 @@ pub struct EntitlementRequest {
     pub frozen_recipient: String,
 }
 
-impl fmt::Debug for EntitlementRequest {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("EntitlementRequest")
-            .field("obligation_id", &self.obligation_id)
-            .field("beneficiary_user_id", &self.beneficiary_user_id)
-            .field("frozen_recipient", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(EntitlementRequest |v| {
+    obligation_id,
+    beneficiary_user_id,
+    "frozen_recipient" => "[REDACTED]",
+});
 
 /// 保留权利、不予授权的原因（只含固定分类，不含任何身份文本）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -4,7 +4,6 @@
 //! `consignment_reservation_secrets`、`mail_evidence_envelopes` 一致：密文含 16 字节标签、
 //! 12 字节随机 nonce、数据钥 ID 与小写十六进制明文指纹。
 
-use std::fmt;
 use std::sync::Arc;
 
 use auction_application::consignment::{
@@ -114,17 +113,12 @@ impl ConsignmentSecretEnvelope {
     }
 }
 
-impl fmt::Debug for ConsignmentSecretEnvelope {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ConsignmentSecretEnvelope")
-            .field("ciphertext_bytes", &self.ciphertext.len())
-            .field("nonce", &"[REDACTED]")
-            .field("encryption_key_id", &"[REDACTED]")
-            .field("fingerprint", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ConsignmentSecretEnvelope |v| {
+    "ciphertext_bytes" => v.ciphertext.len(),
+    "nonce" => "[REDACTED]",
+    "encryption_key_id" => "[REDACTED]",
+    "fingerprint" => "[REDACTED]",
+});
 
 /// 加解密失败闭集；不携带明文、密钥或信封内容。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,11 +234,7 @@ impl ConsignmentSecretSealer {
     }
 }
 
-impl fmt::Debug for ConsignmentSecretSealer {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("ConsignmentSecretSealer").finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(ConsignmentSecretSealer { .. });
 
 /// 信封读取器；只接受凭据域密钥环。
 pub struct ConsignmentSecretOpener {
@@ -326,14 +316,7 @@ impl ConsignmentSecretOpener {
     }
 }
 
-impl fmt::Debug for ConsignmentSecretOpener {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ConsignmentSecretOpener")
-            .field("key_count", &self.keys.len())
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ConsignmentSecretOpener |v| { "key_count" => v.keys.len() });
 
 /// 预约令牌密码适配器：组合现有封装备与读取器，实现应用层端口。
 pub struct ConsignmentReservationCrypto {
@@ -430,11 +413,7 @@ impl From<ConsignmentSecretError> for ReservationSecretCryptoError {
     }
 }
 
-impl fmt::Debug for ConsignmentReservationCrypto {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("ConsignmentReservationCrypto").finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(ConsignmentReservationCrypto { .. });
 
 struct SensitiveBytes(Vec<u8>);
 

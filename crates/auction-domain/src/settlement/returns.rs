@@ -113,34 +113,10 @@ pub const fn cash_return(kind: SettlementObligationKind) -> bool {
     matches!(kind, SettlementObligationKind::SellerPayout | SettlementObligationKind::BuyerRefund)
 }
 
-macro_rules! closed_names {
-    (
-        $(#[$meta:meta])*
-        pub enum $name:ident { $($(#[$variant_meta:meta])* $variant:ident => $value:literal,)+ }
-    ) => {
-        $(#[$meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-        pub enum $name { $($(#[$variant_meta])* $variant,)+ }
-
-        impl $name {
-            /// 全部取值，按声明顺序。
-            pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
-
-            /// 持久化与契约使用的稳定名称。
-            pub const fn as_str(self) -> &'static str {
-                match self { $(Self::$variant => $value,)+ }
-            }
-
-            /// 只接受闭集名称；未知值返回 `None`，由调用方失败关闭。
-            pub fn from_name(value: &str) -> Option<Self> {
-                Self::ALL.iter().copied().find(|item| item.as_str() == value)
-            }
-        }
-    };
-}
-
-closed_names! {
+crate::closed_enum! {
+    [all, parse = from_name]
     /// 退件案件状态闭集，即 `settlement_return_cases.status`。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum SettlementReturnCaseStatus {
         /// 来源未证明（`untrusted`）或未唯一绑定原派发（`unbound`）：隔离待核对。
         Quarantined => "quarantined",
@@ -172,8 +148,10 @@ impl SettlementReturnCaseStatus {
     }
 }
 
-closed_names! {
+crate::closed_enum! {
+    [all, parse = from_name]
     /// Admin 处理动作闭集；资产、金额与收件人都由服务端冻结事实决定，不接收任意载荷。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum SettlementReturnAction {
         /// 领回后在原义务上补寄给原冻结收件人。
         ReclaimAndResend => "reclaim_and_resend",
@@ -193,16 +171,20 @@ closed_names! {
     }
 }
 
-closed_names! {
+crate::closed_enum! {
+    [all, parse = from_name]
     /// 领回后的处理计划，即 `settlement_return_cases.plan`。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum SettlementReturnPlan {
         Resend => "resend",
         Hold => "hold",
     }
 }
 
-closed_names! {
+crate::closed_enum! {
+    [all, parse = from_name]
     /// 动作被拒绝的类型化原因；HTTP 映射为各自的 409 错误码。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum SettlementReturnBlocker {
         /// 来源未证明：只能标记已核对。
         Untrusted => "untrusted",
@@ -228,10 +210,12 @@ closed_names! {
     }
 }
 
-closed_names! {
+crate::closed_enum! {
+    [all, parse = from_name]
     /// Take 结果未知（`take_unknown`）的具体原因闭集：前五项是邮箱维护在原 Take 会话里观察到、
     /// 以案件事件 `take_observed` 持久化的事实；后四项没有新观察，由持久事实推出。详情与告警
     /// 共用同一组名称（告警作用域）。只有 [`Self::AssetsClaimable`] 是机器证明，其余都保持未知。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum SettlementReturnTakeUnknownReason {
         /// 原退件的完整冻结资产仍挂在原邮件上、可以领取，自动重排已用满。
         AssetsClaimable => "assets_claimable",
@@ -723,17 +707,14 @@ mod tests {
     #[test]
     fn closed_names_round_trip() {
         for status in SettlementReturnCaseStatus::ALL {
-            assert_eq!(SettlementReturnCaseStatus::from_name(status.as_str()), Some(*status));
+            assert_eq!(SettlementReturnCaseStatus::from_name(status.as_str()), Some(status));
         }
         for action in SettlementReturnAction::ALL {
-            assert_eq!(SettlementReturnAction::from_name(action.as_str()), Some(*action));
+            assert_eq!(SettlementReturnAction::from_name(action.as_str()), Some(action));
         }
         assert_eq!(SettlementReturnAction::from_name("force_bind"), None);
         for reason in SettlementReturnTakeUnknownReason::ALL {
-            assert_eq!(
-                SettlementReturnTakeUnknownReason::from_name(reason.as_str()),
-                Some(*reason)
-            );
+            assert_eq!(SettlementReturnTakeUnknownReason::from_name(reason.as_str()), Some(reason));
         }
         let observed = SettlementReturnTakeUnknownReason::ALL
             .iter()

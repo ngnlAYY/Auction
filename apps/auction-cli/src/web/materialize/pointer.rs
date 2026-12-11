@@ -22,23 +22,17 @@ use super::verify::{
 };
 use crate::support::files;
 
-/// 切换端选择：单端或双端同切（用于 Solid `B1 -> B2` 升级时保持两端 `build_id` 一致）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub(crate) enum SwitchSurface {
-    Public,
-    Admin,
-    All,
+auction_domain::closed_enum! {
+    /// 切换端选择：单端或双端同切（用于 Solid `B1 -> B2` 升级时保持两端 `build_id` 一致）。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+    pub(crate) enum SwitchSurface {
+        Public => "public",
+        Admin => "admin",
+        All => "all",
+    }
 }
 
 impl SwitchSurface {
-    pub(super) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Public => "public",
-            Self::Admin => "admin",
-            Self::All => "all",
-        }
-    }
-
     pub(super) const fn surfaces(self) -> &'static [Surface] {
         match self {
             Self::Public => &[Surface::Public],

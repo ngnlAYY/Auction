@@ -4,7 +4,6 @@
 //! 错误或回执；收件人只取领取时带出的冻结身份（`ClaimedRightNotice::recipient`），本文件不读取
 //! 任何“当前名字”。发信失败只返回结论，不重试、不重发；是否未知由发信传输按“写入是否已开始”判定。
 
-use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -29,14 +28,7 @@ pub struct RightNoticeMail {
     pub body: String,
 }
 
-impl fmt::Debug for RightNoticeMail {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("RightNoticeMail")
-            .field("world", &self.world)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(RightNoticeMail { world, .. });
 
 /// 发信传输：把一封纯文本邮件写给指定收件人，返回是否发出。
 ///

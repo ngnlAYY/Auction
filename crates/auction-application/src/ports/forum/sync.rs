@@ -2,7 +2,6 @@
 //! 论坛是外部投影，不是拍卖事实来源。Worker 只能领取已持久化的同步任务，读取同一数据库
 //! 快照后提交远端证明；远端发帖、回帖解析和竞价命令导入均不得直接修改拍卖状态。
 
-use std::fmt;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -176,22 +175,17 @@ pub struct ForumSyncClaim {
     pub previous_failure_code: Option<String>,
 }
 
-impl fmt::Debug for ForumSyncClaim {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ForumSyncClaim")
-            .field("auction_id", &self.auction_id)
-            .field("claim_token", &"[REDACTED]")
-            .field("claim_fencing", &self.claim_fencing)
-            .field("worker_id", &self.worker_id)
-            .field("claimed_at", &self.claimed_at)
-            .field("lease_until", &self.lease_until)
-            .field("source_revision", &self.source_revision)
-            .field("existing_thread_id", &self.existing_thread_id)
-            .field("previous_failure_code", &self.previous_failure_code)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ForumSyncClaim |v| {
+    auction_id,
+    "claim_token" => "[REDACTED]",
+    claim_fencing,
+    worker_id,
+    claimed_at,
+    lease_until,
+    source_revision,
+    existing_thread_id,
+    previous_failure_code,
+});
 
 /// 论坛目录中当前领先事实的可证明来源。
 /// 论坛来源只携带真实主题、帖子和楼层身份；代理只保留统一标记，不暴露 fast/slow 模式。
@@ -294,24 +288,15 @@ pub struct ForumRenderedPost {
     pub body: String,
 }
 
-impl fmt::Debug for ForumRenderedPost {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("ForumRenderedPost").field("body", &"[REDACTED]").finish()
-    }
-}
+auction_domain::redacted_debug!(ForumRenderedPost |v| { "body" => "[REDACTED]" });
 
-impl fmt::Debug for ForumRenderedThread {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ForumRenderedThread")
-            .field("title", &self.title)
-            .field("description", &self.description)
-            .field("reconciliation_titles", &self.reconciliation_titles)
-            .field("body", &"[REDACTED]")
-            .field("catalog_continuation", &self.catalog_continuation)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ForumRenderedThread |v| {
+    title,
+    description,
+    reconciliation_titles,
+    "body" => "[REDACTED]",
+    catalog_continuation,
+});
 
 /// 远端论坛主题的稳定身份。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -362,15 +347,7 @@ impl ForumReadPost {
     }
 }
 
-impl fmt::Debug for ForumReadPost {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ForumReadPost")
-            .field("body", &"[REDACTED]")
-            .field("metadata", &self.metadata)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ForumReadPost |v| { "body" => "[REDACTED]", metadata });
 
 /// 远端论坛单个帖子的稳定身份。
 #[derive(Debug, Clone, PartialEq, Eq)]

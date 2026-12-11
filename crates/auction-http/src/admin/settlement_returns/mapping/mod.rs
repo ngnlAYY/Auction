@@ -642,7 +642,7 @@ mod tests {
         }
         for status in SettlementReturnCaseStatus::ALL {
             for bound in [false, true] {
-                let location = SettlementReturnAssetLocation::of(*status, bound).as_str();
+                let location = SettlementReturnAssetLocation::of(status, bound).as_str();
                 assert!(ADMIN_SETTLEMENT_RETURN_ASSET_LOCATIONS.contains(&location), "{location}");
             }
         }

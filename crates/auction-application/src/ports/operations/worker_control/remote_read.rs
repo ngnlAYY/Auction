@@ -63,15 +63,10 @@ pub struct WorkerEquipmentReadRequest {
     pub equipment_url: String,
 }
 
-impl std::fmt::Debug for WorkerEquipmentReadRequest {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("WorkerEquipmentReadRequest")
-            .field("world_id", &self.world_id)
-            .field("equipment_url", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(WorkerEquipmentReadRequest |v| {
+    world_id,
+    "equipment_url" => "[REDACTED]",
+});
 
 impl WorkerEquipmentReadRequest {
     /// 世界闭集与 URL 长度边界；与 control 请求体上限一起保证有界。
@@ -99,22 +94,17 @@ pub struct WorkerEquipmentReadResponse {
     pub key: String,
 }
 
-impl std::fmt::Debug for WorkerEquipmentReadResponse {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("WorkerEquipmentReadResponse")
-            .field("adapter", &self.adapter)
-            .field("source_fingerprint", &self.source_fingerprint)
-            .field("external_equipment_id", &self.external_equipment_id)
-            .field("name", &self.name)
-            .field("category", &self.category)
-            .field("level", &self.level)
-            .field("tradeable", &self.tradeable)
-            .field("collected_at", &self.collected_at)
-            .field("key", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(WorkerEquipmentReadResponse |v| {
+    adapter,
+    source_fingerprint,
+    external_equipment_id,
+    name,
+    category,
+    level,
+    tradeable,
+    collected_at,
+    "key" => "[REDACTED]",
+});
 
 impl WorkerEquipmentReadResponse {
     /// 从 Worker 侧解析结果建立传输投影。
@@ -221,23 +211,18 @@ impl WorkerSentLookupCandidate {
     }
 }
 
-impl std::fmt::Debug for WorkerSentLookupCandidate {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("WorkerSentLookupCandidate")
-            .field("external_mail_id", &self.external_mail_id)
-            .field("recipient", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("sent_at", &self.sent_at)
-            .field("remaining_credits", &self.remaining_credits)
-            .field("cod_pending", &self.cod_pending)
-            .field("remaining_equipment_ids", &self.remaining_equipment_ids)
-            .field("collected", &self.collected)
-            .field("observed_at", &self.observed_at)
-            .field("world", &self.world)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(WorkerSentLookupCandidate |v| {
+    external_mail_id,
+    "recipient" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    sent_at,
+    remaining_credits,
+    cod_pending,
+    remaining_equipment_ids,
+    collected,
+    observed_at,
+    world,
+});
 
 /// Sent 核查的有界结果；每个候选都绑定请求 world，`status` 使用既有闭集名称。
 #[derive(Debug, Clone, Serialize, Deserialize)]

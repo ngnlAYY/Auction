@@ -30,54 +30,37 @@ pub(super) const SEND_UNATTRIBUTED_CODE: &str = "send_unattributed";
 /// 复核频率，复核仍在锁内按持久事实判定。
 const SEND_ATTRIBUTION_RECHECK_MINUTES: i64 = 10;
 
-/// 归属成立所依据的规则。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SendAttributionRule {
-    /// 计数相等且没有发送晚于当前退件截止。
-    Count,
-    /// 每次可能外达的发送都有 Sent 观察到的远端 MID，与已消费退件一一对应。
-    SentMid,
-}
-
-impl SendAttributionRule {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Count => "count",
-            Self::SentMid => "sent_mid",
-        }
+auction_domain::closed_enum! {
+    /// 归属成立所依据的规则。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum SendAttributionRule {
+        /// 计数相等且没有发送晚于当前退件截止。
+        Count => "count",
+        /// 每次可能外达的发送都有 Sent 观察到的远端 MID，与已消费退件一一对应。
+        SentMid => "sent_mid",
     }
 }
 
-/// 归属不成立的具体原因（闭集，恢复报告按原值输出）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SendAttributionBlocker {
-    /// 当前退件不在已消费退件中或出现多次：持久事实不一致。
-    ReturnNotCurrent,
-    /// 义务的结算投递仍在准备或发送中，或当前派发之外仍有排队的投递。
-    SendInFlight,
-    /// 每次发送都有 Sent MID，但多于已消费的退件：至少一封邮件仍在对方手里。
-    SendsExceedReturns,
-    /// 发送多于已消费的退件，且有发送没有 Sent 观察到的 MID，无法证明它未到达远端。
-    SendWithoutSentMid,
-    /// 发送少于退件，或第一轮退件之前看不到发送：发送记录不完整。
-    SendRecordsIncomplete,
-    /// 有发送不早于当前退件的截止，且没有完整的 Sent MID 可以代替时间比较。
-    SendAfterReturn,
+auction_domain::closed_enum! {
+    /// 归属不成立的具体原因（闭集，恢复报告按原值输出）。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum SendAttributionBlocker {
+        /// 当前退件不在已消费退件中或出现多次：持久事实不一致。
+        ReturnNotCurrent => "return_not_current",
+        /// 义务的结算投递仍在准备或发送中，或当前派发之外仍有排队的投递。
+        SendInFlight => "send_in_flight",
+        /// 每次发送都有 Sent MID，但多于已消费的退件：至少一封邮件仍在对方手里。
+        SendsExceedReturns => "sends_exceed_returns",
+        /// 发送多于已消费的退件，且有发送没有 Sent 观察到的 MID，无法证明它未到达远端。
+        SendWithoutSentMid => "send_without_sent_mid",
+        /// 发送少于退件，或第一轮退件之前看不到发送：发送记录不完整。
+        SendRecordsIncomplete => "send_records_incomplete",
+        /// 有发送不早于当前退件的截止，且没有完整的 Sent MID 可以代替时间比较。
+        SendAfterReturn => "send_after_return",
+    }
 }
 
 impl SendAttributionBlocker {
-    /// 恢复报告使用的稳定名称。
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::ReturnNotCurrent => "return_not_current",
-            Self::SendInFlight => "send_in_flight",
-            Self::SendsExceedReturns => "sends_exceed_returns",
-            Self::SendWithoutSentMid => "send_without_sent_mid",
-            Self::SendRecordsIncomplete => "send_records_incomplete",
-            Self::SendAfterReturn => "send_after_return",
-        }
-    }
-
     fn parse(value: &str) -> Option<Self> {
         [
             Self::ReturnNotCurrent,

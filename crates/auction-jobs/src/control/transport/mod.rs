@@ -141,12 +141,14 @@ const CONTROL_DEGRADED: u8 = 2;
 const CONTROL_FORUM_DEGRADED: u8 = 4;
 const CONTROL_DRAINING: u8 = 8;
 
-#[derive(Clone, Copy)]
-enum WorkerControlState {
-    Starting,
-    Serving,
-    Degraded,
-    Draining,
+auction_domain::closed_enum! {
+    #[derive(Clone, Copy)]
+    enum WorkerControlState {
+        Starting => "starting",
+        Serving => "serving",
+        Degraded => "degraded",
+        Draining => "draining",
+    }
 }
 
 impl WorkerControlState {
@@ -159,15 +161,6 @@ impl WorkerControlState {
             Self::Serving
         } else {
             Self::Starting
-        }
-    }
-
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Starting => "starting",
-            Self::Serving => "serving",
-            Self::Degraded => "degraded",
-            Self::Draining => "draining",
         }
     }
 }

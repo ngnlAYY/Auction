@@ -11,6 +11,7 @@ pub mod equipment;
 mod errors;
 mod identity;
 mod keys;
+mod macros;
 mod proxy;
 mod scheduling;
 mod settlement;

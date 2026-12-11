@@ -53,25 +53,17 @@ pub struct MailPollFetchedMessage {
     pub business: Option<MailMessage>,
 }
 
-/// 因远端消息无法安全转换为业务 envelope 而保留的隔离原因。
-///
-/// 隔离消息仍携带可用身份与内容摘要；处理方必须先随同一批次写入 rejected 入站事实，
-/// 才能推进游标。正文和附件 key 不进入该记录。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MailPollQuarantine {
-    /// 消息身份可用，但业务 envelope 无法安全转换（协议漂移）。
-    EnvelopeProtocolDrift,
-    /// 操作员经 CLI 登记的人工跳过：详情未读取，没有任何业务信息，只留 rejected 入站事实。
-    OperatorSkipped,
-}
-
-impl MailPollQuarantine {
-    /// 持久化与日志使用的稳定原因码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::EnvelopeProtocolDrift => "mooglemail_envelope_protocol_drift",
-            Self::OperatorSkipped => "operator_skipped",
-        }
+auction_domain::closed_enum! {
+    /// 因远端消息无法安全转换为业务 envelope 而保留的隔离原因。
+    ///
+    /// 隔离消息仍携带可用身份与内容摘要；处理方必须先随同一批次写入 rejected 入站事实，
+    /// 才能推进游标。正文和附件 key 不进入该记录。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum MailPollQuarantine {
+        /// 消息身份可用，但业务 envelope 无法安全转换（协议漂移）。
+        EnvelopeProtocolDrift => "mooglemail_envelope_protocol_drift",
+        /// 操作员经 CLI 登记的人工跳过：详情未读取，没有任何业务信息，只留 rejected 入站事实。
+        OperatorSkipped => "operator_skipped",
     }
 }
 
@@ -111,31 +103,23 @@ impl MailPollConsignmentCandidate {
     }
 }
 
-impl std::fmt::Debug for MailPollFetchedMessage {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("MailPollFetchedMessage")
-            .field("external_mail_id", &self.external_mail_id)
-            .field("world_id", &self.world_id)
-            .field("received_at", &self.received_at)
-            .field("sender", &self.sender.as_deref().map(|_| "[PRESENT]"))
-            .field("subject", &"[REDACTED]")
-            .field("message_display", &self.message_display.as_ref().map(|_| "[PRESENT]"))
-            .field("content_digest", &self.content_digest)
-            .field("attachment_count", &self.attachment_count)
-            .field("credits", &self.credits)
-            .field("cod", &self.cod)
-            .field("returnable", &self.returnable)
-            .field("claimable", &self.claimable)
-            .field(
-                "consignment_candidate",
-                &self.consignment_candidate.as_ref().map(|_| "[PRESENT]"),
-            )
-            .field("business", &self.business.as_ref().map(|_| "[PRESENT]"))
-            .field("quarantine", &self.quarantine)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MailPollFetchedMessage |v| {
+    external_mail_id,
+    world_id,
+    received_at,
+    "sender" => v.sender.as_deref().map(|_| "[PRESENT]"),
+    "subject" => "[REDACTED]",
+    "message_display" => v.message_display.as_ref().map(|_| "[PRESENT]"),
+    content_digest,
+    attachment_count,
+    credits,
+    cod,
+    returnable,
+    claimable,
+    "consignment_candidate" => v.consignment_candidate.as_ref().map(|_| "[PRESENT]"),
+    "business" => v.business.as_ref().map(|_| "[PRESENT]"),
+    quarantine,
+});
 
 #[derive(Debug)]
 pub struct MailPollPage {

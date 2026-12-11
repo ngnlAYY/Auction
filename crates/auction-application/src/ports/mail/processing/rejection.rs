@@ -1,8 +1,7 @@
 //! 装备投稿整封退回时写入拒收说明的原因闭集。
 
-use super::closed_names::closed_names;
-
-closed_names! {
+auction_domain::closed_enum! {
+    [all]
     /// 装备投稿被整封退回的原因闭集。
     ///
     /// 过滤器、起拍价解析与入站处理器只产出本枚举，入队时经 [`Self::as_str`] 写成

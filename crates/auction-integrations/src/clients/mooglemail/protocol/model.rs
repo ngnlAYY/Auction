@@ -256,11 +256,7 @@ impl Drop for MoogleMailCookieValue {
     }
 }
 
-impl fmt::Debug for MoogleMailCookie {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(MoogleMailCookie);
 
 impl fmt::Display for MoogleMailCookie {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -289,11 +285,7 @@ impl Drop for MoogleMailToken {
     }
 }
 
-impl fmt::Debug for MoogleMailToken {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(MoogleMailToken);
 
 impl fmt::Display for MoogleMailToken {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -335,11 +327,7 @@ impl Drop for MoogleMailEquipmentKey {
     }
 }
 
-impl fmt::Debug for MoogleMailEquipmentKey {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(MoogleMailEquipmentKey);
 
 impl fmt::Display for MoogleMailEquipmentKey {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -368,15 +356,7 @@ impl MoogleMailTarget {
     }
 }
 
-impl fmt::Debug for MoogleMailTarget {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailTarget")
-            .field("operation", &self.operation)
-            .field("world", &self.world)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailTarget { operation, world });
 
 impl fmt::Display for MoogleMailTarget {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -6,35 +6,17 @@ use uuid::Uuid;
 use crate::ports::consignment::errors::ConsignmentFuture;
 use crate::ports::consignment::recovery::{LossCaseOutcomeReceipt, RecordLossCaseOutcomeCommand};
 
-/// 损失案件的状态；只读状态，不授予付款或发行能力（决定 22）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LossCaseState {
-    /// 已开案，尚无人工结果。
-    Opened,
-    /// 复核中。
-    Reviewing,
-    /// 已办结。
-    Closed,
-}
-
-impl LossCaseState {
-    /// 稳定 wire 与存储码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Opened => "opened",
-            Self::Reviewing => "reviewing",
-            Self::Closed => "closed",
-        }
-    }
-
-    /// 解析存储码；未知值返回 `None`，调用方失败关闭。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "opened" => Some(Self::Opened),
-            "reviewing" => Some(Self::Reviewing),
-            "closed" => Some(Self::Closed),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// 损失案件的状态；只读状态，不授予付款或发行能力（决定 22）。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum LossCaseState {
+        /// 已开案，尚无人工结果。
+        Opened => "opened",
+        /// 复核中。
+        Reviewing => "reviewing",
+        /// 已办结。
+        Closed => "closed",
     }
 }
 

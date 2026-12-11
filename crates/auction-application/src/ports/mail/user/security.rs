@@ -94,11 +94,7 @@ impl Drop for MailLoginKey {
     }
 }
 
-impl fmt::Debug for MailLoginKey {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(MailLoginKey);
 
 impl fmt::Display for MailLoginKey {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -172,11 +168,7 @@ impl Drop for MailLoginKeyEnvelope {
     }
 }
 
-impl fmt::Debug for MailLoginKeyEnvelope {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(MailLoginKeyEnvelope);
 
 /// 注册事务所需的密钥摘要和密文材料，不含登录 key 明文。
 pub struct MailLoginKeyIssue {
@@ -184,8 +176,4 @@ pub struct MailLoginKeyIssue {
     pub envelope: MailLoginKeyEnvelope,
 }
 
-impl fmt::Debug for MailLoginKeyIssue {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(MailLoginKeyIssue);

@@ -1,7 +1,5 @@
 //! 密钥轮换的分页位置、信封 CAS 与旧钥引用统计。
 
-use std::fmt;
-
 use auction_application::consignment::ChallengeAad;
 use auction_application::mail::zeroize_bytes;
 use auction_domain::DataKeyDomain;
@@ -23,45 +21,32 @@ pub use stored_keys::stored_key_ids;
 /// 单页扫描上限；离线维护命令逐页推进，避免一次性持有全部密文。
 pub const KEY_ROTATION_PAGE_SIZE: i64 = 200;
 
-/// 信封来源。装备域的顺序同时用于跨表分页。
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum KeyEnvelopeSource {
-    /// 拍卖装备信封。
-    Equipment,
-    /// 活动登记信封。
-    Registration,
-    /// 逻辑比较钥的包装。
-    ReplayKey,
-    /// 玩家登录信封。
-    UserLogin,
-    /// 外部凭据信封。
-    Credential,
-    /// 寄售预约码密文。
-    ReservationSecret,
-    /// 寄售受保护证据密文。
-    EvidenceEnvelope,
-    /// Admin 用户命令的响应信封。
-    AdminCommand,
-    /// 权利通知 outbox 的挑战码密文。
-    RightNotice,
+auction_domain::closed_enum! {
+    /// 信封来源。装备域的顺序同时用于跨表分页。
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    pub enum KeyEnvelopeSource {
+        /// 拍卖装备信封。
+        Equipment => "equipment_secrets",
+        /// 活动登记信封。
+        Registration => "consignment_registration_secrets",
+        /// 逻辑比较钥的包装。
+        ReplayKey => "consignment_replay_keys",
+        /// 玩家登录信封。
+        UserLogin => "user_login_key_envelopes",
+        /// 外部凭据信封。
+        Credential => "credential_keys",
+        /// 寄售预约码密文。
+        ReservationSecret => "consignment_reservation_secrets",
+        /// 寄售受保护证据密文。
+        EvidenceEnvelope => "mail_evidence_envelopes",
+        /// Admin 用户命令的响应信封。
+        AdminCommand => "user_admin_commands",
+        /// 权利通知 outbox 的挑战码密文。
+        RightNotice => "consignment_right_notice_outbox",
+    }
 }
 
 impl KeyEnvelopeSource {
-    /// 轮换回执里的稳定来源名。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Equipment => "equipment_secrets",
-            Self::Registration => "consignment_registration_secrets",
-            Self::ReplayKey => "consignment_replay_keys",
-            Self::UserLogin => "user_login_key_envelopes",
-            Self::Credential => "credential_keys",
-            Self::ReservationSecret => "consignment_reservation_secrets",
-            Self::EvidenceEnvelope => "mail_evidence_envelopes",
-            Self::AdminCommand => "user_admin_commands",
-            Self::RightNotice => "consignment_right_notice_outbox",
-        }
-    }
-
     const fn primary_key(self) -> &'static str {
         match self {
             Self::Equipment => "equipment_id",
@@ -215,14 +200,7 @@ impl Drop for StoredKeyEnvelope {
     }
 }
 
-impl fmt::Debug for StoredKeyEnvelope {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("StoredKeyEnvelope")
-            .field("source", &self.source.as_str())
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(StoredKeyEnvelope |v| { "source" => v.source.as_str(), .. });
 
 /// 重加密后的信封，退出作用域时清理密文缓冲。
 pub struct RotatedKeyEnvelope {

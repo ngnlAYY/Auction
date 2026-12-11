@@ -14,109 +14,72 @@ use super::facts::{PublicFulfillmentLot, PublicFulfillmentObligation, PublicFulf
 /// 重新上架因赛季已结束而永久停止时写入 recovery 的阻断码。
 const RELIST_SEASON_CLOSED: &str = "relist_season_closed";
 
-/// 履约进度的闭集公开状态；wire 字符串一经发布不可改名。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PublicFulfillmentStatus {
-    /// 流拍，装备待寄回卖家。
-    UnsoldReturnPending,
-    /// 流拍，装备已寄回，等待卖家领取。
-    UnsoldReturnSent,
-    /// 流拍，卖家已取回装备。
-    UnsoldReturned,
-    /// 流拍，寄回处理中（失败或待人工核对）。
-    UnsoldReturnOnHold,
-    /// 已成交，付款邮件（COD）尚未寄出。
-    PaymentMailPending,
-    /// COD 已寄出，系统尚未确认收款。
-    AwaitingPayment,
-    /// 已过付款期限，系统仍未确认收款；只表示付款义务尚未收口，不断言买家没有付款。
-    PaymentOverdue,
-    /// 付款邮件处理中：投递失败、待人工核对，或期限已过仍无寄出证明。
-    PaymentOnHold,
-    /// COD 被买家退回，退件处理中；不指明资产：异世界的载体 COD 只有 Credits，没有装备。
-    ReturnedByBuyer,
-    /// 退件核对中。
-    ReturnedOnHold,
-    /// COD 被退回后待重新寄出。
-    CodResendPending,
-    /// COD 已重新寄出，系统尚未确认收款。
-    CodResentAwaitingPayment,
-    /// COD 退回次数已达上限，成交即将撤销。
-    CodReturnLimitReached,
-    /// 异世界：买家已付款，装备待交付。
-    HandoffPending,
-    /// 异世界：装备已寄出，等待买家领取。
-    HandoffSent,
-    /// 异世界：装备交付处理中。
-    HandoffOnHold,
-    /// 异世界：交付的装备被买家退回，处理中。
-    HandoffReturnedByBuyer,
-    /// 买家已付款（异世界已交付），货款待发给卖家。
-    PayoutPending,
-    /// 货款已寄出，等待卖家领取。
-    PayoutSent,
-    /// 货款发放处理中。
-    PayoutOnHold,
-    /// 卖家已领取货款，流程完成。
-    Completed,
-    /// 装备在寄出前损失，已人工处置；不表示买家已获补偿。
-    EquipmentLost,
-    /// 成交已撤销（COD 退回达上限），装备待寄回卖家。
-    VoidedReturnPending,
-    /// 成交已撤销，装备已寄回，等待卖家领取。
-    VoidedReturnSent,
-    /// 成交已撤销，卖家已取回装备。
-    VoidedReturned,
-    /// 成交已撤销，后续处理中。
-    VoidedOnHold,
-    /// 成交已撤销，待退款给买家。
-    VoidedRefundPending,
-    /// 成交已撤销，装备已重新上架。
-    VoidedRelisted,
-    /// 成交已撤销，等待重新上架。
-    VoidedRelistPending,
-    /// 成交已撤销，旧赛季装备不再上架。
-    VoidedRelistUnavailable,
-    /// 事实不足以判定（例如缺少结算明细或必需的义务）。
-    Unknown,
-}
-
-impl PublicFulfillmentStatus {
-    /// 返回冻结的 JSON 字符串。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::UnsoldReturnPending => "unsold_return_pending",
-            Self::UnsoldReturnSent => "unsold_return_sent",
-            Self::UnsoldReturned => "unsold_returned",
-            Self::UnsoldReturnOnHold => "unsold_return_on_hold",
-            Self::PaymentMailPending => "payment_mail_pending",
-            Self::AwaitingPayment => "awaiting_payment",
-            Self::PaymentOverdue => "payment_overdue",
-            Self::PaymentOnHold => "payment_on_hold",
-            Self::ReturnedByBuyer => "returned_by_buyer",
-            Self::ReturnedOnHold => "returned_on_hold",
-            Self::CodResendPending => "cod_resend_pending",
-            Self::CodResentAwaitingPayment => "cod_resent_awaiting_payment",
-            Self::CodReturnLimitReached => "cod_return_limit_reached",
-            Self::HandoffPending => "handoff_pending",
-            Self::HandoffSent => "handoff_sent",
-            Self::HandoffOnHold => "handoff_on_hold",
-            Self::HandoffReturnedByBuyer => "handoff_returned_by_buyer",
-            Self::PayoutPending => "payout_pending",
-            Self::PayoutSent => "payout_sent",
-            Self::PayoutOnHold => "payout_on_hold",
-            Self::Completed => "completed",
-            Self::EquipmentLost => "equipment_lost",
-            Self::VoidedReturnPending => "voided_return_pending",
-            Self::VoidedReturnSent => "voided_return_sent",
-            Self::VoidedReturned => "voided_returned",
-            Self::VoidedOnHold => "voided_on_hold",
-            Self::VoidedRefundPending => "voided_refund_pending",
-            Self::VoidedRelisted => "voided_relisted",
-            Self::VoidedRelistPending => "voided_relist_pending",
-            Self::VoidedRelistUnavailable => "voided_relist_unavailable",
-            Self::Unknown => "unknown",
-        }
+auction_domain::closed_enum! {
+    /// 履约进度的闭集公开状态；wire 字符串一经发布不可改名。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum PublicFulfillmentStatus {
+        /// 流拍，装备待寄回卖家。
+        UnsoldReturnPending => "unsold_return_pending",
+        /// 流拍，装备已寄回，等待卖家领取。
+        UnsoldReturnSent => "unsold_return_sent",
+        /// 流拍，卖家已取回装备。
+        UnsoldReturned => "unsold_returned",
+        /// 流拍，寄回处理中（失败或待人工核对）。
+        UnsoldReturnOnHold => "unsold_return_on_hold",
+        /// 已成交，付款邮件（COD）尚未寄出。
+        PaymentMailPending => "payment_mail_pending",
+        /// COD 已寄出，系统尚未确认收款。
+        AwaitingPayment => "awaiting_payment",
+        /// 已过付款期限，系统仍未确认收款；只表示付款义务尚未收口，不断言买家没有付款。
+        PaymentOverdue => "payment_overdue",
+        /// 付款邮件处理中：投递失败、待人工核对，或期限已过仍无寄出证明。
+        PaymentOnHold => "payment_on_hold",
+        /// COD 被买家退回，退件处理中；不指明资产：异世界的载体 COD 只有 Credits，没有装备。
+        ReturnedByBuyer => "returned_by_buyer",
+        /// 退件核对中。
+        ReturnedOnHold => "returned_on_hold",
+        /// COD 被退回后待重新寄出。
+        CodResendPending => "cod_resend_pending",
+        /// COD 已重新寄出，系统尚未确认收款。
+        CodResentAwaitingPayment => "cod_resent_awaiting_payment",
+        /// COD 退回次数已达上限，成交即将撤销。
+        CodReturnLimitReached => "cod_return_limit_reached",
+        /// 异世界：买家已付款，装备待交付。
+        HandoffPending => "handoff_pending",
+        /// 异世界：装备已寄出，等待买家领取。
+        HandoffSent => "handoff_sent",
+        /// 异世界：装备交付处理中。
+        HandoffOnHold => "handoff_on_hold",
+        /// 异世界：交付的装备被买家退回，处理中。
+        HandoffReturnedByBuyer => "handoff_returned_by_buyer",
+        /// 买家已付款（异世界已交付），货款待发给卖家。
+        PayoutPending => "payout_pending",
+        /// 货款已寄出，等待卖家领取。
+        PayoutSent => "payout_sent",
+        /// 货款发放处理中。
+        PayoutOnHold => "payout_on_hold",
+        /// 卖家已领取货款，流程完成。
+        Completed => "completed",
+        /// 装备在寄出前损失，已人工处置；不表示买家已获补偿。
+        EquipmentLost => "equipment_lost",
+        /// 成交已撤销（COD 退回达上限），装备待寄回卖家。
+        VoidedReturnPending => "voided_return_pending",
+        /// 成交已撤销，装备已寄回，等待卖家领取。
+        VoidedReturnSent => "voided_return_sent",
+        /// 成交已撤销，卖家已取回装备。
+        VoidedReturned => "voided_returned",
+        /// 成交已撤销，后续处理中。
+        VoidedOnHold => "voided_on_hold",
+        /// 成交已撤销，待退款给买家。
+        VoidedRefundPending => "voided_refund_pending",
+        /// 成交已撤销，装备已重新上架。
+        VoidedRelisted => "voided_relisted",
+        /// 成交已撤销，等待重新上架。
+        VoidedRelistPending => "voided_relist_pending",
+        /// 成交已撤销，旧赛季装备不再上架。
+        VoidedRelistUnavailable => "voided_relist_unavailable",
+        /// 事实不足以判定（例如缺少结算明细或必需的义务）。
+        Unknown => "unknown",
     }
 }
 

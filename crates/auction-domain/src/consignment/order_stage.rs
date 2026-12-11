@@ -23,141 +23,91 @@ pub enum OrderOutcome {
     Cancelled,
 }
 
-/// 订单态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OrderState {
-    /// 等待买家付款。
-    AwaitingPayment,
-    /// 已付款，等待原件确领。
-    AwaitingHandoff,
-    /// 原件已确领，等待卖款付出。
-    AwaitingPayout,
-    /// 退款进行中。
-    Refunding,
-    /// 撤回进行中。
-    Withdrawing,
-    /// 已完成。
-    Completed,
-    /// 已取消。
-    Cancelled,
-    /// 证据矛盾或未知。
-    Reconcile,
-}
-
-impl OrderState {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::AwaitingPayment => "awaiting_payment",
-            Self::AwaitingHandoff => "awaiting_handoff",
-            Self::AwaitingPayout => "awaiting_payout",
-            Self::Refunding => "refunding",
-            Self::Withdrawing => "withdrawing",
-            Self::Completed => "completed",
-            Self::Cancelled => "cancelled",
-            Self::Reconcile => "reconcile",
-        }
+crate::closed_enum! {
+    /// 订单态。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum OrderState {
+        /// 等待买家付款。
+        AwaitingPayment => "awaiting_payment",
+        /// 已付款，等待原件确领。
+        AwaitingHandoff => "awaiting_handoff",
+        /// 原件已确领，等待卖款付出。
+        AwaitingPayout => "awaiting_payout",
+        /// 退款进行中。
+        Refunding => "refunding",
+        /// 撤回进行中。
+        Withdrawing => "withdrawing",
+        /// 已完成。
+        Completed => "completed",
+        /// 已取消。
+        Cancelled => "cancelled",
+        /// 证据矛盾或未知。
+        Reconcile => "reconcile",
     }
 }
 
-/// 原件或载体的交割阶段。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OrderDeliveryStage {
-    /// 尚未开始。
-    NotStarted,
-    /// 已准备，未起写。
-    Prepared,
-    /// 已起写，结果未证。
-    InFlight,
-    /// 已证发出。
-    Sent,
-    /// 已证确领。
-    Claimed,
-    /// 已证退回。
-    Returned,
-    /// 已封闭。
-    Closed,
-    /// 结果未知。
-    Unknown,
-}
-
-impl OrderDeliveryStage {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::NotStarted => "not_started",
-            Self::Prepared => "prepared",
-            Self::InFlight => "in_flight",
-            Self::Sent => "sent",
-            Self::Claimed => "claimed",
-            Self::Returned => "returned",
-            Self::Closed => "closed",
-            Self::Unknown => "unknown",
-        }
+crate::closed_enum! {
+    /// 原件或载体的交割阶段。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum OrderDeliveryStage {
+        /// 尚未开始。
+        NotStarted => "not_started",
+        /// 已准备，未起写。
+        Prepared => "prepared",
+        /// 已起写，结果未证。
+        InFlight => "in_flight",
+        /// 已证发出。
+        Sent => "sent",
+        /// 已证确领。
+        Claimed => "claimed",
+        /// 已证退回。
+        Returned => "returned",
+        /// 已封闭。
+        Closed => "closed",
+        /// 结果未知。
+        Unknown => "unknown",
     }
 }
 
-/// 买家付款阶段。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OrderPaymentStage {
-    /// 不适用。
-    NotApplicable,
-    /// 未付款。
-    Unpaid,
-    /// 实收已认证。
-    Certified,
-    /// 已封闭，未认证付款。
-    Closed,
-    /// 结果未知。
-    Unknown,
-}
-
-impl OrderPaymentStage {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::NotApplicable => "not_applicable",
-            Self::Unpaid => "unpaid",
-            Self::Certified => "certified",
-            Self::Closed => "closed",
-            Self::Unknown => "unknown",
-        }
+crate::closed_enum! {
+    /// 买家付款阶段。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum OrderPaymentStage {
+        /// 不适用。
+        NotApplicable => "not_applicable",
+        /// 未付款。
+        Unpaid => "unpaid",
+        /// 实收已认证。
+        Certified => "certified",
+        /// 已封闭，未认证付款。
+        Closed => "closed",
+        /// 结果未知。
+        Unknown => "unknown",
     }
 }
 
-/// 卖款与退款两条资金腿的阶段。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OrderLegStage {
-    /// 不适用。
-    NotApplicable,
-    /// 被阻断。
-    Blocked,
-    /// 可付出。
-    Ready,
-    /// 已预留。
-    Reserved,
-    /// 已证发出。
-    Sent,
-    /// 已证确领。
-    Claimed,
-    /// 已证退回。
-    Returned,
-    /// 已封闭。
-    Closed,
-    /// 结果未知。
-    Unknown,
-}
-
-impl OrderLegStage {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::NotApplicable => "not_applicable",
-            Self::Blocked => "blocked",
-            Self::Ready => "ready",
-            Self::Reserved => "reserved",
-            Self::Sent => "sent",
-            Self::Claimed => "claimed",
-            Self::Returned => "returned",
-            Self::Closed => "closed",
-            Self::Unknown => "unknown",
-        }
+crate::closed_enum! {
+    /// 卖款与退款两条资金腿的阶段。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum OrderLegStage {
+        /// 不适用。
+        NotApplicable => "not_applicable",
+        /// 被阻断。
+        Blocked => "blocked",
+        /// 可付出。
+        Ready => "ready",
+        /// 已预留。
+        Reserved => "reserved",
+        /// 已证发出。
+        Sent => "sent",
+        /// 已证确领。
+        Claimed => "claimed",
+        /// 已证退回。
+        Returned => "returned",
+        /// 已封闭。
+        Closed => "closed",
+        /// 结果未知。
+        Unknown => "unknown",
     }
 }
 
