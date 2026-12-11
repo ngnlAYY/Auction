@@ -178,6 +178,11 @@ jobs:
         run: mise run test
       - name: Run web behavior tests
         run: mise run web-test
+      # web-embed 用例只读取 Admin 页面产物，不构建 Public 以省时间。
+      - name: Build Admin web payload for embed tests
+        run: bash ci/release/web-bundle.sh admin
+      - name: Run web-embed tests
+        run: mise run test-web-embed
 
   test-db:
     # 与 test 并行：数据库集成测试耗时最长，独立成作业后不再排在纯逻辑测试之后。
