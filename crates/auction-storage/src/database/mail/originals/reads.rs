@@ -94,6 +94,11 @@ pub(crate) async fn release_facts(
             && observation.items.iter().all(|item| item.kind != EnvelopeItemKind::Unknown),
         archive_empty_proven,
         return_safe,
+        // 只填事实；缺收件人的退回由 domain 的 classify_return 判为 EvidenceUnproven。
+        observation_has_recipient: observation
+            .recipient
+            .as_deref()
+            .is_some_and(|recipient| !recipient.is_empty()),
         matched_items: matched.into_iter().map(|(item, _)| item).collect(),
         return_manifest: Some(ReturnManifest {
             items: observation

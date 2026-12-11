@@ -7,7 +7,8 @@ use auction_application::settlement::{
 };
 use auction_domain::consignment::{
     EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation, LegacyAuctionOwner,
-    LegacyReturnEvidence, SenderIdentity, is_consign_subject, is_system_rts,
+    LegacyReturnEvidence, MAX_OBSERVED_NAME_BYTES, MAX_OBSERVED_RAW_EID_BYTES, SenderIdentity,
+    is_consign_subject, is_system_rts, valid_observation_text,
 };
 use sha2::{Digest, Sha256};
 
@@ -188,8 +189,13 @@ impl ConsignmentDetailObservation {
                 .map(|item| EnvelopeItemObservation {
                     ordinal: item.ordinal,
                     kind: item.kind,
-                    display_name: Some(item.name.clone()),
-                    raw_eid: item.raw_eid.clone(),
+                    // 第二道防线：不可存的名称与原文 EID 写 NULL（c4_valid_manifest 放行 null），
+                    // 原值仍在 manifest_digest 里；Equipment 项的名称在解析层已保证可存。
+                    display_name: valid_observation_text(&item.name, MAX_OBSERVED_NAME_BYTES)
+                        .then(|| item.name.clone()),
+                    raw_eid: item.raw_eid.clone().filter(|raw_eid| {
+                        valid_observation_text(raw_eid, MAX_OBSERVED_RAW_EID_BYTES)
+                    }),
                     canonical_eid: item.canonical_eid.clone(),
                     amount: item.amount,
                     world: Some(self.world.into()),

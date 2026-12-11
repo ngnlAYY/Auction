@@ -1,7 +1,7 @@
 //! 观察行的唯一写入路径：首次观察、隔离复制、追加观察与实物身份登记。
 
 use auction_application::consignment::DepositBusinessRejection;
-use auction_domain::consignment::deposit::EnvelopeItemKind;
+use auction_domain::consignment::deposit::{EnvelopeItemKind, MAX_OBSERVED_ITEMS};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -25,6 +25,7 @@ pub(crate) async fn write_observation_in_tx(
                 {
                     return Err(invariant("consignment_observation_display_name"));
                 }
+                // 纵深防御：解析层已把不可存名称降级，此处只会被绕过解析层的调用方触发。
                 if item.display_name.as_deref().is_some_and(|name| name.len() > 256) {
                     return Err(invariant("consignment_observation_display_name_length"));
                 }
@@ -32,9 +33,13 @@ pub(crate) async fn write_observation_in_tx(
             if raw.received_minute_raw.len() > 64 {
                 return Err(invariant("consignment_observation_received_minute"));
             }
-            let raw_count = raw
-                .raw_count
-                .and_then(|value| (value > 0).then(|| i32::try_from(value).ok()).flatten());
+            // c4_observation_amount_ck 只收 1..=200（与清单项数上限同值）；超出的上报数不可存，
+            // 写 NULL（上报数仍在清单摘要里，解析层已置 unknown_attachment，不变量 6）。
+            let raw_count = raw.raw_count.and_then(|value| {
+                let storable = usize::try_from(value)
+                    .is_ok_and(|count| (1..=MAX_OBSERVED_ITEMS).contains(&count));
+                storable.then(|| i32::try_from(value).ok()).flatten()
+            });
             let manifest = manifest_json(raw.observation);
             let derived = derived_facts_json(
                 raw.observation,

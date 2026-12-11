@@ -184,6 +184,8 @@ pub struct LockedReleaseFacts {
     pub archive_empty_proven: bool,
     /// 服务器允许原样 Return 且不扣款。
     pub return_safe: bool,
+    /// 被选观察带有收件人；缺收件人时无法建立 Take/Return 工作。
+    pub observation_has_recipient: bool,
     /// 普通接受所需的逐件映射。
     pub matched_items: Vec<MatchedDepositItem>,
     /// 普通退回清单。
@@ -295,7 +297,13 @@ fn classify_return(facts: &LockedReleaseFacts) -> Result<ReleasePlan, DepositErr
     if facts.observation_contradicts_manifest {
         return Err(DepositError::EvidenceConflict);
     }
-    if !facts.assets_clear || !facts.return_safe || facts.return_manifest.is_none() {
+    // 不变量 6：被选观察缺收件人时无法建立退回工作，只有重检追加的新观察才可能补上；
+    // 退回在此失败关闭为确定的业务拒绝，而不是到建工作时才以存储错误回滚。
+    if !facts.assets_clear
+        || !facts.return_safe
+        || !facts.observation_has_recipient
+        || facts.return_manifest.is_none()
+    {
         return Err(DepositError::EvidenceUnproven);
     }
     Ok(plan(facts, ReleaseKind::Return))
@@ -417,6 +425,7 @@ mod tests {
             assets_clear: true,
             archive_empty_proven: false,
             return_safe: true,
+            observation_has_recipient: true,
             matched_items: vec![matched()],
             return_manifest: None,
             accept_deadline: Some(NOW + Duration::hours(1)),
@@ -599,5 +608,18 @@ mod tests {
         let plan = classify_release(&returned, ReleaseKind::Return).expect("完整退回");
         assert_eq!(plan.kind, ReleaseKind::Return);
         assert_eq!(plan.return_manifest.as_ref().map(|manifest| manifest.items.len()), Some(1));
+    }
+
+    #[test]
+    fn return_without_observed_recipient_is_rejected_as_unproven() {
+        let mut returned = base(ReleaseSource::Consignment);
+        returned.return_manifest = Some(ReturnManifest { items: Vec::new() });
+        returned.observation_has_recipient = false;
+        assert_eq!(
+            classify_release(&returned, ReleaseKind::Return),
+            Err(DepositError::EvidenceUnproven)
+        );
+        returned.observation_has_recipient = true;
+        assert!(classify_release(&returned, ReleaseKind::Return).is_ok());
     }
 }

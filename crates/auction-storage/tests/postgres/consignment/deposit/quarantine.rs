@@ -83,8 +83,27 @@ async fn append_release_observation_with(
     repository: &auction_storage::DepositRepository,
     pool: &sqlx::PgPool,
     quarantine_id: Uuid,
+    quarantine_version: u64,
+    empty: bool,
+) -> Uuid {
+    append_release_observation_for(
+        repository,
+        pool,
+        quarantine_id,
+        quarantine_version,
+        empty,
+        Some("FakeBot"),
+    )
+    .await
+}
+
+async fn append_release_observation_for(
+    repository: &auction_storage::DepositRepository,
+    pool: &sqlx::PgPool,
+    quarantine_id: Uuid,
     _quarantine_version: u64,
     empty: bool,
+    recipient: Option<&str>,
 ) -> Uuid {
     // 首次隔离已在同一事务自动排入系统重检；补证测试直接领取该工作。
     let _claim = repository
@@ -156,7 +175,7 @@ async fn append_release_observation_with(
          VALUES ($1, '12345', 'main', '555', 'release-observation', $2, 'fake-mailbox',
                  NULL, NULL, '2026-01-01T05:00:00Z', 'parser-release', NULL,
                  decode(repeat('72', 32), 'hex'), decode(repeat('73', 32), 'hex'),
-                 decode(repeat('6a', 32), 'hex'), 'FakeSellerOne', 'FakeBot',
+                 decode(repeat('6a', 32), 'hex'), 'FakeSellerOne', $6,
                  true, true, 0, 0, $3, $4, $5,
                  NULL)",
     )
@@ -165,6 +184,7 @@ async fn append_release_observation_with(
     .bind(raw_count)
     .bind(&manifest)
     .bind(&derived)
+    .bind(recipient)
     .execute(pool)
     .await
     .expect("写入补证观察");
@@ -584,6 +604,46 @@ async fn postgres_admin_recheck_is_idempotent() {
     .await
     .expect("读取排队重检");
     assert_eq!(queued_works, 1);
+}
+
+/// 缺收件人的隔离经 Admin 退回解除：domain 判为确定的 evidence_unproven，
+/// 而不是建工作时的存储不可用；隔离保持 active，没有 return 工作。
+#[tokio::test]
+async fn postgres_release_return_without_recipient_is_rejected_as_unproven() {
+    let (database, runtime) = TestDatabase::runtime().await;
+    let pool = runtime.postgres_pool();
+    seed_base(pool).await;
+    let repository = repository(&database).await;
+    let first = repository
+        .decide_envelope(quarantine_command(worker_command("quarantine-without-recipient")))
+        .await
+        .expect("首次隔离");
+    let quarantine = first.quarantine.expect("隔离引用");
+    let observation_id =
+        append_release_observation_for(&repository, pool, quarantine.quarantine_id, 1, false, None)
+            .await;
+    let error = repository
+        .release_quarantine(release_request(
+            CommandId::from_uuid(Uuid::new_v4()),
+            quarantine.quarantine_id,
+            ReleaseKind::Return,
+            2,
+            observation_id,
+            DepositActor::Admin("fake-admin".to_owned()),
+            RequestHash::new([46; 32]),
+        ))
+        .await
+        .expect_err("缺收件人的退回必须被拒绝");
+    assert_eq!(error, ConsignmentError::Deposit(DepositBusinessRejection::EvidenceUnproven));
+    let (state, works): (String, i64) = sqlx::query_as(
+        "SELECT q.state, (SELECT count(*) FROM public.mail_disposition_work)
+         FROM public.mail_quarantines q WHERE q.id = $1",
+    )
+    .bind(quarantine.quarantine_id)
+    .fetch_one(pool)
+    .await
+    .expect("读取隔离与工作");
+    assert_eq!((state.as_str(), works), ("active", 0));
 }
 
 #[tokio::test]
