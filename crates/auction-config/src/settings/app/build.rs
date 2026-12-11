@@ -264,10 +264,11 @@ impl AppConfig {
         if let Some(runtime) = &admin_runtime {
             let deployment = http_security.clone();
             http_security = runtime_http_security(runtime);
-            // 这三个字段不在 runtime 文档模型中，部署值不能被运行时投影静默重置。
+            // 这四个字段不在 runtime 文档模型中，部署值不能被运行时投影静默重置。
             http_security.anonymous_read_concurrency = deployment.anonymous_read_concurrency;
             http_security.anonymous_read_rate_limit = deployment.anonymous_read_rate_limit;
             http_security.anonymous_listing_rate_limit = deployment.anonymous_listing_rate_limit;
+            http_security.session_failure_rate_limit = deployment.session_failure_rate_limit;
             resolve_http_security_origins(&mut http_security, listen_addr)?;
             validate_http_security(&http_security)?;
         }

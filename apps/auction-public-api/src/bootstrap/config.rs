@@ -28,6 +28,11 @@ pub(super) fn configure_security(config: &AppConfig) -> anyhow::Result<PublicHtt
     .and_then(|security| {
         security.with_anonymous_listing_limit(config.http_security.anonymous_listing_rate_limit)
     })
+    // 省略时保持账本沿用 mutation 上限；显式值才替换上限。
+    .and_then(|security| match config.http_security.session_failure_rate_limit {
+        Some(limit) => security.with_session_failure_limit(limit),
+        None => Ok(security),
+    })
     .map_err(anyhow::Error::msg)
 }
 

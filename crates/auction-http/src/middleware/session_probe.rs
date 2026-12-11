@@ -6,6 +6,7 @@
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use auction_observability::HttpRateLimitKind;
 use axum::{
     Router,
     extract::{ConnectInfo, Request, State},
@@ -54,6 +55,8 @@ async fn enforce(State(gate): State<AnonymousReadGate>, request: Request, next: 
         return next.run(request).await;
     }
     if let Some(retry_after) = gate.session_failures_exhausted(address) {
+        // 只在已决定拒绝后计数，不影响额度、窗口与 Retry-After（不变量 9）。
+        gate.metrics().observe_rate_limit_rejection(HttpRateLimitKind::SessionFailure);
         return rate_limited_response(retry_after);
     }
     let (response, rejected) = SESSION_REJECTED
@@ -75,6 +78,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
+    use auction_observability::{HttpRecorder, ProcessMetrics};
     use axum::{
         Router,
         body::Body,
@@ -103,6 +107,10 @@ mod tests {
     }
 
     fn app(calls: Arc<AtomicUsize>) -> Router {
+        router(calls, security(None), None)
+    }
+
+    fn security(session_failure_limit: Option<u32>) -> PublicHttpSecurity {
         let security = PublicHttpSecurity::new(HttpSecurityOptions {
             cookie_secure: false,
             origins_enabled: false,
@@ -117,12 +125,27 @@ mod tests {
             trusted_unix_proxy: false,
         })
         .unwrap();
+        match session_failure_limit {
+            Some(limit) => security.with_session_failure_limit(limit).unwrap(),
+            None => security,
+        }
+    }
+
+    fn router(
+        calls: Arc<AtomicUsize>,
+        security: PublicHttpSecurity,
+        metrics: Option<HttpRecorder>,
+    ) -> Router {
+        let gate = match metrics {
+            Some(metrics) => security.anonymous_read_gate().with_metrics(metrics),
+            None => security.anonymous_read_gate(),
+        };
         Router::new()
             .route("/api/v1/session", get(probe).post(probe))
             .route("/api/v1/me/bids", get(probe))
             .route("/api/v1/other", post(probe))
             .with_state(calls)
-            .route_layer(middleware::from_fn_with_state(security.anonymous_read_gate(), enforce))
+            .route_layer(middleware::from_fn_with_state(gate, enforce))
     }
 
     async fn send(
@@ -156,6 +179,47 @@ mod tests {
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
         // 被拒绝的请求没有到达处理器，即没有再查库。
         assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn explicit_session_failure_limit_replaces_the_mutation_limit() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let app = router(Arc::clone(&calls), security(Some(3)), None);
+        for _ in 0..3 {
+            let status =
+                send(&app, Method::GET, "/api/v1/me/bids", Some("forged"), [192, 0, 2, 1]).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+        }
+        let status =
+            send(&app, Method::GET, "/api/v1/me/bids", Some("forged"), [192, 0, 2, 1]).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+    }
+
+    fn rejection_count(metrics: &ProcessMetrics) -> Option<f64> {
+        let text = String::from_utf8(metrics.encode().unwrap()).unwrap();
+        text.lines()
+            .find(|line| {
+                line.starts_with("auction_http_rate_limit_rejections_total")
+                    && line.contains("kind=\"session_failure\"")
+            })
+            .and_then(|line| line.rsplit(' ').next())
+            .and_then(|value| value.parse().ok())
+    }
+
+    #[tokio::test]
+    async fn session_probe_counts_rejections_in_metrics() {
+        let metrics = ProcessMetrics::new(true, "auction-public-api", "public", "0.1.0").unwrap();
+        let app = router(Arc::new(AtomicUsize::new(0)), security(None), Some(metrics.http()));
+        for _ in 0..2 {
+            send(&app, Method::GET, "/api/v1/me/bids", Some("forged"), [192, 0, 2, 1]).await;
+        }
+        // 401 失败本身不是 429 拒绝，不计数。
+        assert_eq!(rejection_count(&metrics), Some(0.0));
+        let status =
+            send(&app, Method::GET, "/api/v1/me/bids", Some("forged"), [192, 0, 2, 1]).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(rejection_count(&metrics), Some(1.0));
     }
 
     #[tokio::test]

@@ -18,6 +18,12 @@ pub(crate) fn validate_http_security(config: &HttpSecurityConfig) -> Result<(), 
     if config.mutation_rate_limit == 0 || config.mutation_rate_limit > 10_000 {
         return Err(ConfigError::InvalidHttpSecurity("mutation_rate_limit 必须位于 1 至 10000"));
     }
+    // 不变量 6：显式值越界（含 0）加载期失败关闭；省略表示沿用 mutation 上限，不在此处替换。
+    if config.session_failure_rate_limit.is_some_and(|value| !(1..=10_000).contains(&value)) {
+        return Err(ConfigError::InvalidHttpSecurity(
+            "session_failure_rate_limit 必须位于 1 至 10000",
+        ));
+    }
     if config.anonymous_read_rate_limit == 0 || config.anonymous_read_rate_limit > 10_000 {
         return Err(ConfigError::InvalidHttpSecurity(
             "anonymous_read_rate_limit 必须位于 1 至 10000",
@@ -196,6 +202,22 @@ mod tests {
         }
         config.trusted_proxy_cidrs = vec!["127.0.0.1/32".to_owned(), "173.245.48.0/20".to_owned()];
         assert!(validate_http_security(&config).is_ok());
+    }
+
+    #[test]
+    fn session_failure_limit_defaults_to_none_and_is_bounded() {
+        let mut config =
+            HttpSecurityConfig { allowed_origins_enabled: false, ..HttpSecurityConfig::default() };
+        assert_eq!(config.session_failure_rate_limit, None);
+        assert!(validate_http_security(&config).is_ok());
+        for valid in [1, 10_000] {
+            config.session_failure_rate_limit = Some(valid);
+            assert!(validate_http_security(&config).is_ok());
+        }
+        for invalid in [0, 10_001] {
+            config.session_failure_rate_limit = Some(invalid);
+            assert!(validate_http_security(&config).is_err());
+        }
     }
 
     #[test]
