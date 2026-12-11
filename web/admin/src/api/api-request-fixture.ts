@@ -65,7 +65,20 @@ export interface RecordedRequest {
   readonly body: string;
 }
 
-/** 模拟浏览器按同源基址构造 Request；还原时保留原属性描述符。 */
+/** 只执行一次的还原函数，并登记为用例结束时的收尾；用例可提前手动调用。 */
+export function restoreAfterTest(restore: () => void): () => void {
+  let pending = true;
+  const once = (): void => {
+    if (pending) {
+      pending = false;
+      restore();
+    }
+  };
+  cleanupAfterTest(once);
+  return once;
+}
+
+/** 模拟浏览器按同源基址构造 Request；还原时保留原属性描述符，用例结束时自动还原。 */
 export function installBrowserRequest(): () => void {
   const restore = preserveProperty(globalThis, "Request");
   const original = globalThis.Request;
@@ -75,7 +88,7 @@ export function installBrowserRequest(): () => void {
     }
   }
   globalThis.Request = BrowserRequest;
-  return restore;
+  return restoreAfterTest(restore);
 }
 
 /** 记录原始请求地址与正文，URL 规范化留给需要比较地址的用例。 */
@@ -99,11 +112,11 @@ export function fixtureFetch(handler: FetchHandler): typeof fetch {
   });
 }
 
-/** 在用例内安装内存请求，退出时按原属性描述符恢复。 */
+/** 在用例内安装内存请求，用例结束时（或提前手动调用返回值）按原属性描述符恢复。 */
 export function installFixtureFetch(handler: FetchHandler): () => void {
   const restore = preserveProperty(globalThis, "fetch");
   globalThis.fetch = fixtureFetch(handler);
-  return restore;
+  return restoreAfterTest(restore);
 }
 
 /** 每个测试文件自己的替身生命周期；用例结束后由 afterEach 统一恢复。 */
@@ -194,7 +207,6 @@ export function installMemoryWriteFetch(
     started.resolve();
     return await write(init);
   });
-  cleanupAfterTest(restore);
   return { requests, writeStarted: started.promise, restore };
 }
 
@@ -251,7 +263,7 @@ export function installWriteFetch(reply: WriteReply): {
     writes.push(request);
     return reply(request, init, writes.length - 1);
   });
-  return { writes, restore };
+  return { writes, restore: restoreAfterTest(restore) };
 }
 
 /** 用共享 `parseJson` 解析样本文本，并按运行期检查收窄成普通对象。 */

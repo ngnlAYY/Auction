@@ -57,29 +57,25 @@ test("manual_refresh_rechecks_the_shared_readiness_while_polling_only_reloads_th
     }
   });
   const clock = await installT11Clock();
-  try {
-    await withT11AdminPage("/?poll=10", Page, async ({ tree, readiness }) => {
-      expect(readiness()).toEqual(ok(true));
-      expect(urls(fetch.requests, READY_URL)).toEqual(["GET"]);
-      expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET"]);
+  await withT11AdminPage("/?poll=10", Page, async ({ tree, readiness }) => {
+    expect(readiness()).toEqual(ok(true));
+    expect(urls(fetch.requests, READY_URL)).toEqual(["GET"]);
+    expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET"]);
 
-      ready = false;
-      for (let second = 0; second < 10; second += 1) {
-        await clock.advance(1_000);
-      }
-      expect(readiness()).toEqual(ok(true));
-      expect(urls(fetch.requests, READY_URL)).toEqual(["GET"]);
-      expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET", "GET"]);
+    ready = false;
+    for (let second = 0; second < 10; second += 1) {
+      await clock.advance(1_000);
+    }
+    expect(readiness()).toEqual(ok(true));
+    expect(urls(fetch.requests, READY_URL)).toEqual(["GET"]);
+    expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET", "GET"]);
 
-      clickEnabledButton(tree, "刷新快照");
-      await settleT11View();
-      expect(readiness()).toEqual(ok(false));
-      expect(urls(fetch.requests, READY_URL)).toEqual(["GET", "GET"]);
-      expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET", "GET", "GET"]);
-    });
-  } finally {
-    clock.restore();
-  }
+    clickEnabledButton(tree, "刷新快照");
+    await settleT11View();
+    expect(readiness()).toEqual(ok(false));
+    expect(urls(fetch.requests, READY_URL)).toEqual(["GET", "GET"]);
+    expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET", "GET", "GET"]);
+  });
 });
 
 test("dashboard_poll_receipt_survives_the_failed_aggregate_read", async () => {
@@ -178,14 +174,10 @@ test("dashboard_poll_receipt_survives_the_failed_aggregate_read", async () => {
       expectPollingReceipt(tree);
     });
   } finally {
-    try {
-      // 即使用例提前失败，也让已发出的写入和聚合读取离开等待并完成传输层清理。
-      written.resolve(writeReply);
-      unavailable.resolve(unavailableReply);
-      reloaded.resolve(reloadedReply);
-      await settleT11View();
-    } finally {
-      fetch.restore();
-    }
+    // 即使用例提前失败，也让已发出的写入和聚合读取离开等待并完成传输层清理。
+    written.resolve(writeReply);
+    unavailable.resolve(unavailableReply);
+    reloaded.resolve(reloadedReply);
+    await settleT11View();
   }
 });

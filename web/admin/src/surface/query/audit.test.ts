@@ -112,15 +112,11 @@ test("旧本地审计链接改写为绝对时间", () => {
   // Rust 宿主测试的本地时区固定为 UTC；浏览器沿用同一换算规则。
   withTimeZone("UTC", () => {
     const mounted = mountQueryState("/admin/audit?from=2026-11-18T09%3A05", useAuditQueryState);
-    try {
-      const query = mounted.state.state.peek();
-      const request = auditQueryPageRequest(query);
-      expect(request?.[1].occurredFrom).toBe("2026-11-18T09:05:00Z");
-      mounted.state.set(query, "push");
-      expect([...mounted.fake.location.searchParams]).toEqual([["from", "2026-11-18T09:05:00Z"]]);
-    } finally {
-      mounted.dispose();
-    }
+    const query = mounted.state.state.peek();
+    const request = auditQueryPageRequest(query);
+    expect(request?.[1].occurredFrom).toBe("2026-11-18T09:05:00Z");
+    mounted.state.set(query, "push");
+    expect([...mounted.fake.location.searchParams]).toEqual([["from", "2026-11-18T09:05:00Z"]]);
   });
 });
 
@@ -191,21 +187,18 @@ test("审计恢复保留重复键与控制字符", () => {
       [[key, `${valid}\n`]],
     ] as const) {
       const mounted = mountQueryState(`/admin/audit?${encode(pairs)}`, useAuditQueryState);
-      try {
-        const query = mounted.state.state.peek();
-        expectInvalidState(
-          query,
-          key,
-          pairs.map(([, value]) => value),
-        );
-        expect(auditQueryPageRequest(query)).toBeNull();
-        mounted.state.set(query, "push");
-        expect(mounted.fake.writes.map(({ mode, url }) => [mode, [...url.searchParams]])).toEqual([
-          ["push", pairs.map(([name, value]): [string, string] => [name, value])],
-        ]);
-      } finally {
-        mounted.dispose();
-      }
+      const query = mounted.state.state.peek();
+      expectInvalidState(
+        query,
+        key,
+        pairs.map(([, value]) => value),
+      );
+      expect(auditQueryPageRequest(query)).toBeNull();
+      mounted.state.set(query, "push");
+      expect(mounted.fake.writes.map(({ mode, url }) => [mode, [...url.searchParams]])).toEqual([
+        ["push", pairs.map(([name, value]): [string, string] => [name, value])],
+      ]);
+      mounted.dispose();
     }
   }
 });

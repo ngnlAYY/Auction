@@ -196,27 +196,20 @@ test("只从完整收到的畸形正文观察 HTTP 409，两种失败均保留�
     ["中途失败的正文流", new Response(truncatedBody, { status: 409 }), null, "network_error"],
   ] as const;
   const host = registerTestHost();
-  try {
-    for (const [label, response, status, display] of cases) {
-      const memory = installMemoryWriteFetch(() => response);
-      try {
-        const result = await sendPreparedJsonWrite(
-          host.host,
-          WRITE_OPERATION,
-          preparedCommand(),
-          new AbortController().signal,
-        );
-        expect(memory.requests, label).toEqual([SESSION_PATH, WRITE_PATH]);
-        if (result.ok) throw new Error(`异常正文被当成成功：${label}`);
-        expect(result.error.kind, label).toBe("outcome-unknown");
-        expect(observedResponseStatus(result.error), label).toBe(status);
-        await runHistoryCase(result.error, { display, scope: "unknown" });
-      } finally {
-        memory.restore();
-      }
-    }
-  } finally {
-    host.release();
+  for (const [label, response, status, display] of cases) {
+    const memory = installMemoryWriteFetch(() => response);
+    const result = await sendPreparedJsonWrite(
+      host.host,
+      WRITE_OPERATION,
+      preparedCommand(),
+      new AbortController().signal,
+    );
+    expect(memory.requests, label).toEqual([SESSION_PATH, WRITE_PATH]);
+    if (result.ok) throw new Error(`异常正文被当成成功：${label}`);
+    expect(result.error.kind, label).toBe("outcome-unknown");
+    expect(observedResponseStatus(result.error), label).toBe(status);
+    await runHistoryCase(result.error, { display, scope: "unknown" });
+    memory.restore();
   }
 });
 

@@ -1,8 +1,9 @@
 // 凭据导入的服务端错误归属、编辑离焦规则和字段播报。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { flush } from "solid-js";
 import { createAdminRequestHarness } from "../../api/api-request-fixture";
+import { spyOnAfterTest } from "../../test-scope-fixture";
 import type { TestDocument, TestElement } from "../solid-dom-fixture";
 import { settle } from "../solid-dom-fixture";
 import {
@@ -151,10 +152,8 @@ test("label_blur_validates_only_after_input_with_the_submit_rule", async () => {
 test("correcting_cookie_keeps_the_pending_label_announcement", async () => {
   const timer = await import("@auction/web-shared/platform/timer");
   const pending = Promise.withResolvers<boolean>();
-  let restoreSleep: (() => void) | undefined;
   try {
-    const sleep = spyOn(timer, "sleep");
-    restoreSleep = () => sleep.mockRestore();
+    const sleep = spyOnAfterTest(timer, "sleep");
     // 零延时是渲染后的移焦，只有播报等待由用例唤醒。
     sleep.mockImplementation((delay, signal) =>
       delay === 0 ? Promise.resolve(signal?.aborted !== true) : pending.promise,
@@ -197,6 +196,5 @@ test("correcting_cookie_keeps_the_pending_label_announcement", async () => {
     });
   } finally {
     pending.resolve(false);
-    restoreSleep?.();
   }
 });

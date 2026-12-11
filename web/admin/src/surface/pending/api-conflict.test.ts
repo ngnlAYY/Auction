@@ -52,52 +52,48 @@ test("首次用户 API 版本冲突释放实体", async () => {
       '{"code":"state_conflict","message":"用户版本已变化","data":{"current_state_version":6},"request_id":null}',
     ),
   );
-  try {
-    const observed: { value: string | null } = { value: null };
-    let successCalls = 0;
-    const prepare = prepareAdminUserMutationOnce(USER, "rename", "玩家乙", null);
-    let submittedId = "";
-    expect(
-      harness.origin.commands.submit(
-        "first",
-        "test",
-        async (commandId, signal) => {
-          submittedId = commandId;
-          return mutateAdminUser(harness.host.sessionHost, commandId, prepare, signal);
-        },
-        () => {
-          successCalls += 1;
-          throw new Error("版本冲突不能交付成功结果");
-        },
-        (code) => {
-          observed.value = code;
-        },
-      ),
-    ).toBe(true);
-    expect(harness.origin.commands.contains("first")).toBe(true);
-    await settleApi();
-    expect(observed.value).toBe("state_conflict");
-    expect(successCalls).toBe(0);
-    expect(harness.origin.commands.contains("first")).toBe(false);
+  const observed: { value: string | null } = { value: null };
+  let successCalls = 0;
+  const prepare = prepareAdminUserMutationOnce(USER, "rename", "玩家乙", null);
+  let submittedId = "";
+  expect(
+    harness.origin.commands.submit(
+      "first",
+      "test",
+      async (commandId, signal) => {
+        submittedId = commandId;
+        return mutateAdminUser(harness.host.sessionHost, commandId, prepare, signal);
+      },
+      () => {
+        successCalls += 1;
+        throw new Error("版本冲突不能交付成功结果");
+      },
+      (code) => {
+        observed.value = code;
+      },
+    ),
+  ).toBe(true);
+  expect(harness.origin.commands.contains("first")).toBe(true);
+  await settleApi();
+  expect(observed.value).toBe("state_conflict");
+  expect(successCalls).toBe(0);
+  expect(harness.origin.commands.contains("first")).toBe(false);
 
-    expect(fetch.writes).toHaveLength(1);
-    const request = fetch.writes[0];
-    if (request === undefined) throw new Error("缺少用户写入");
-    expect(request.method).toBe("PATCH");
-    expect(request.url).toBe("https://auction.test/api/v1/admin/users");
-    const body = parseJson(request.body);
-    if (!body.ok) throw new Error("用户写入不是 JSON");
-    expect(body.value).toEqual({
-      command_id: submittedId,
-      user_id: USER.id,
-      expected_state_version: 5,
-      action: "rename",
-      username: "玩家乙",
-      forum_account_id: null,
-    });
-  } finally {
-    fetch.restore();
-  }
+  expect(fetch.writes).toHaveLength(1);
+  const request = fetch.writes[0];
+  if (request === undefined) throw new Error("缺少用户写入");
+  expect(request.method).toBe("PATCH");
+  expect(request.url).toBe("https://auction.test/api/v1/admin/users");
+  const body = parseJson(request.body);
+  if (!body.ok) throw new Error("用户写入不是 JSON");
+  expect(body.value).toEqual({
+    command_id: submittedId,
+    user_id: USER.id,
+    expected_state_version: 5,
+    action: "rename",
+    username: "玩家乙",
+    forum_account_id: null,
+  });
 });
 
 test("首次规则与关于文档版本冲突释放实体", async () => {
@@ -106,66 +102,63 @@ test("首次规则与关于文档版本冲突释放实体", async () => {
     ["about", "/api/v1/admin/about"],
   ] as const) {
     const harness = createPendingHarness();
+    const fetch = installWriteFetch(() =>
+      conflict(
+        '{"code":"state_conflict","message":"文档版本已变化","data":{"current_revision":6},"request_id":null}',
+      ),
+    );
     try {
-      const fetch = installWriteFetch(() =>
-        conflict(
-          '{"code":"state_conflict","message":"文档版本已变化","data":{"current_revision":6},"request_id":null}',
+      const observed: { value: string | null } = { value: null };
+      let successCalls = 0;
+      const prepare = prepareAdminRulesPublish(5, "zh-CN", "标题", "正文");
+      let submittedId = "";
+      expect(
+        harness.origin.commands.submit(
+          "first",
+          "test",
+          async (commandId, signal) => {
+            submittedId = commandId;
+            const result = await publishAdminRules(
+              harness.host.sessionHost,
+              kind,
+              commandId,
+              prepare,
+              signal,
+            );
+            return result;
+          },
+          () => {
+            successCalls += 1;
+            throw new Error("版本冲突不能交付成功结果");
+          },
+          (code) => {
+            observed.value = code;
+          },
         ),
-      );
-      try {
-        const observed: { value: string | null } = { value: null };
-        let successCalls = 0;
-        const prepare = prepareAdminRulesPublish(5, "zh-CN", "标题", "正文");
-        let submittedId = "";
-        expect(
-          harness.origin.commands.submit(
-            "first",
-            "test",
-            async (commandId, signal) => {
-              submittedId = commandId;
-              const result = await publishAdminRules(
-                harness.host.sessionHost,
-                kind,
-                commandId,
-                prepare,
-                signal,
-              );
-              return result;
-            },
-            () => {
-              successCalls += 1;
-              throw new Error("版本冲突不能交付成功结果");
-            },
-            (code) => {
-              observed.value = code;
-            },
-          ),
-        ).toBe(true);
-        expect(harness.origin.commands.contains("first")).toBe(true);
-        await settleApi();
-        expect(observed.value).toBe("state_conflict");
-        expect(successCalls).toBe(0);
-        expect(harness.origin.commands.contains("first")).toBe(false);
+      ).toBe(true);
+      expect(harness.origin.commands.contains("first")).toBe(true);
+      await settleApi();
+      expect(observed.value).toBe("state_conflict");
+      expect(successCalls).toBe(0);
+      expect(harness.origin.commands.contains("first")).toBe(false);
 
-        expect(fetch.writes).toHaveLength(1);
-        const request = fetch.writes[0];
-        if (request === undefined) throw new Error("缺少文档写入");
-        expect(request.method).toBe("PUT");
-        expect(request.url).toBe(`https://auction.test${path}`);
-        const body = parseJson(request.body);
-        if (!body.ok) throw new Error("文档写入不是 JSON");
-        expect(body.value).toEqual({
-          command_id: submittedId,
-          expected_revision: 5,
-          locale: "zh-CN",
-          title: "标题",
-          markdown: "正文",
-        });
-      } finally {
-        fetch.restore();
-      }
+      expect(fetch.writes).toHaveLength(1);
+      const request = fetch.writes[0];
+      if (request === undefined) throw new Error("缺少文档写入");
+      expect(request.method).toBe("PUT");
+      expect(request.url).toBe(`https://auction.test${path}`);
+      const body = parseJson(request.body);
+      if (!body.ok) throw new Error("文档写入不是 JSON");
+      expect(body.value).toEqual({
+        command_id: submittedId,
+        expected_revision: 5,
+        locale: "zh-CN",
+        title: "标题",
+        markdown: "正文",
+      });
     } finally {
-      harness.dispose();
+      fetch.restore();
     }
+    harness.dispose();
   }
 });

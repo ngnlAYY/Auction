@@ -1,9 +1,10 @@
 // 在实际投递详情页验证跨来源占用、失败重读回执与 stale fence。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { useRouter } from "@auction/web-shared/router";
 import { createComponent } from "solid-js";
 import { setAt } from "../../../api/api-request-fixture";
+import { spyOnAfterTest } from "../../../test-scope-fixture";
 import {
   DELIVERY_RENDER,
   type DeliveryDocument,
@@ -112,77 +113,69 @@ test("sent_proof_receipt_survives_the_failed_delivery_read", async () => {
   let reads = 0;
   const commandId = "01010101-0101-0101-0101-010101010101";
   const uuid = await import("@auction/web-shared/platform/uuid");
-  const commandUuid = spyOn(uuid, "createUuidV4").mockReturnValue(commandId);
-  try {
-    await withTestTimezone("UTC", () =>
-      withHttp(
-        (request) => {
-          if (request.path === DETAIL_GET) {
-            reads += 1;
-            return reads === 2 ? unavailableReply() : jsonReply(wire);
-          }
-          if (request.path === PREVIEW_POST)
-            return previewReply(previewData(DELIVERY_ID, 4, "7000001"));
-          if (request.path === CONFIRM_POST) return confirm.promise;
-          throw new Error(`未预期的请求 ${request.path}`);
-        },
-        async (requests) =>
-          withDeliveryDom(PAGE, async (dom, mount) => {
-            mount(() => detailPage(DELIVERY_ID));
-            await settle();
-            expect(businessRequests(requests)).toEqual([`GET ${DETAIL_GET}`]);
-            const form = await openReviewedProof(dom);
-            form.submit();
-            await settle();
-            const beforeReply = [
-              `GET ${DETAIL_GET}`,
-              `POST ${PREVIEW_POST}`,
-              `POST ${CONFIRM_POST}`,
-            ];
-            expect(businessRequests(requests)).toEqual(beforeReply);
-            const command = requests.find((request) => request.path === CONFIRM_POST);
-            if (command === undefined) throw new Error("未发送确认证明");
-            const body = bodyOf(command);
-            expect(body).toMatchObject({
-              command_id: commandId,
-              expected_fencing_version: 4,
-              evidence_reference: "mailbox_sweep:7000001",
-              reason: "已核对 Sent 实见",
-            });
-            expect(body).not.toHaveProperty("accept_collected_assets");
-            expect(body).not.toHaveProperty("accept_attempt_history");
-            confirm.resolve(
-              jsonReply({
-                code: "ok",
-                message: "人工 Sent 证明已提交",
-                data: {
-                  command_id: commandId,
-                  delivery_id: DELIVERY_ID,
-                  external_reference: "mooglemail:main:send:7000001",
-                  replayed: false,
-                },
-              }),
-            );
-            await settle();
-            expect(businessRequests(requests)).toEqual([...beforeReply, `GET ${DETAIL_GET}`]);
-            expect(dom.hasExactText(UNAVAILABLE)).toBe(true);
-            expect(dom.hasExactText(SENT_RECEIPT)).toBe(true);
-            expect(dom.findButton(OPEN)).toBeNull();
-            dom.button("重试").click();
-            await settle();
-            expect(businessRequests(requests)).toEqual([
-              ...beforeReply,
-              `GET ${DETAIL_GET}`,
-              `GET ${DETAIL_GET}`,
-            ]);
-            expect(dom.hasExactText(UNAVAILABLE)).toBe(false);
-            expect(dom.hasExactText(SENT_RECEIPT)).toBe(true);
-          }),
-      ),
-    );
-  } finally {
-    commandUuid.mockRestore();
-  }
+  spyOnAfterTest(uuid, "createUuidV4").mockReturnValue(commandId);
+  await withTestTimezone("UTC", () =>
+    withHttp(
+      (request) => {
+        if (request.path === DETAIL_GET) {
+          reads += 1;
+          return reads === 2 ? unavailableReply() : jsonReply(wire);
+        }
+        if (request.path === PREVIEW_POST)
+          return previewReply(previewData(DELIVERY_ID, 4, "7000001"));
+        if (request.path === CONFIRM_POST) return confirm.promise;
+        throw new Error(`未预期的请求 ${request.path}`);
+      },
+      async (requests) =>
+        withDeliveryDom(PAGE, async (dom, mount) => {
+          mount(() => detailPage(DELIVERY_ID));
+          await settle();
+          expect(businessRequests(requests)).toEqual([`GET ${DETAIL_GET}`]);
+          const form = await openReviewedProof(dom);
+          form.submit();
+          await settle();
+          const beforeReply = [`GET ${DETAIL_GET}`, `POST ${PREVIEW_POST}`, `POST ${CONFIRM_POST}`];
+          expect(businessRequests(requests)).toEqual(beforeReply);
+          const command = requests.find((request) => request.path === CONFIRM_POST);
+          if (command === undefined) throw new Error("未发送确认证明");
+          const body = bodyOf(command);
+          expect(body).toMatchObject({
+            command_id: commandId,
+            expected_fencing_version: 4,
+            evidence_reference: "mailbox_sweep:7000001",
+            reason: "已核对 Sent 实见",
+          });
+          expect(body).not.toHaveProperty("accept_collected_assets");
+          expect(body).not.toHaveProperty("accept_attempt_history");
+          confirm.resolve(
+            jsonReply({
+              code: "ok",
+              message: "人工 Sent 证明已提交",
+              data: {
+                command_id: commandId,
+                delivery_id: DELIVERY_ID,
+                external_reference: "mooglemail:main:send:7000001",
+                replayed: false,
+              },
+            }),
+          );
+          await settle();
+          expect(businessRequests(requests)).toEqual([...beforeReply, `GET ${DETAIL_GET}`]);
+          expect(dom.hasExactText(UNAVAILABLE)).toBe(true);
+          expect(dom.hasExactText(SENT_RECEIPT)).toBe(true);
+          expect(dom.findButton(OPEN)).toBeNull();
+          dom.button("重试").click();
+          await settle();
+          expect(businessRequests(requests)).toEqual([
+            ...beforeReply,
+            `GET ${DETAIL_GET}`,
+            `GET ${DETAIL_GET}`,
+          ]);
+          expect(dom.hasExactText(UNAVAILABLE)).toBe(false);
+          expect(dom.hasExactText(SENT_RECEIPT)).toBe(true);
+        }),
+    ),
+  );
 });
 
 test("stale_fence_on_confirmation_reloads_detail_and_removes_old_evidence", async () => {

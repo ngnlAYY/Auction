@@ -1,12 +1,13 @@
 // 手工录入对 canonical 装备 JSON 的校验。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
   equipmentJson,
   equipmentJsonWithBase,
   OVERWRITTEN_INVALID_STATS,
 } from "../../api/intake-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
+import { spyOnAfterTest } from "../../test-scope-fixture";
 import {
   type EditorTest,
   editField,
@@ -84,26 +85,22 @@ test("重复装备字段通过表单校验，再显示录入 API 拒绝", () =>
   withJsonIntake(equipmentJson(undefined, '"prefix":"旧","prefix":""'), async (page) => {
     const field = page.field("auction-intake-json");
     const intakeApi = await import("../../api/intake");
-    const add = spyOn(intakeApi, "addAdminIntake");
-    try {
-      await submitForm(page.form());
-      expect(page.takeWrites()).toEqual([]);
-      expect(field.getAttribute("aria-invalid")).toBeNull();
-      expect(field.getAttribute("aria-describedby")).toBe("auction-intake-json-hint");
-      expect(add).toHaveBeenCalledTimes(1);
-      expect(await add.mock.results[0]?.value).toEqual({
-        ok: false,
-        error: { kind: "not-sent", code: "invalid_request" },
-      });
-      expect(page.hasText("请输入有效的规范装备 JSON 对象。")).toBe(false);
-      const alerts = page.find(
-        (node) => node.getAttribute("role") === "alert" && node.matches(".action-feedback--error"),
-      );
-      expect(alerts).toHaveLength(1);
-      const alert = present(alerts[0], "录入失败提示");
-      expect(alert.querySelector("strong")?.textContent).toBe("装备录入失败");
-      expect(alert.querySelector("span")?.textContent).toBe("请求参数无效。请检查输入内容后重试。");
-    } finally {
-      add.mockRestore();
-    }
+    const add = spyOnAfterTest(intakeApi, "addAdminIntake");
+    await submitForm(page.form());
+    expect(page.takeWrites()).toEqual([]);
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(field.getAttribute("aria-describedby")).toBe("auction-intake-json-hint");
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(await add.mock.results[0]?.value).toEqual({
+      ok: false,
+      error: { kind: "not-sent", code: "invalid_request" },
+    });
+    expect(page.hasText("请输入有效的规范装备 JSON 对象。")).toBe(false);
+    const alerts = page.find(
+      (node) => node.getAttribute("role") === "alert" && node.matches(".action-feedback--error"),
+    );
+    expect(alerts).toHaveLength(1);
+    const alert = present(alerts[0], "录入失败提示");
+    expect(alert.querySelector("strong")?.textContent).toBe("装备录入失败");
+    expect(alert.querySelector("span")?.textContent).toBe("请求参数无效。请检查输入内容后重试。");
   }));

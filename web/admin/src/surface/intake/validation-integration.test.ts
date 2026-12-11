@@ -1,9 +1,10 @@
 // 用真实录入表单检查 JSON 字段提示、聚焦与请求边界。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { fixtureText } from "../../api/auction-contract-fixture.test";
 import { equipmentJson, equipmentJsonWithBase } from "../../api/intake-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
+import { spyOnAfterTest } from "../../test-scope-fixture";
 import {
   type EditorTest,
   editField,
@@ -86,18 +87,14 @@ test("重复根字段 level 通过表单校验，由接口准备阶段返回整�
   const text = equipmentJson(undefined, undefined, '5,"level":7');
   await withJsonIntake(text, async (page) => {
     page.field("auction-intake-player").focus();
-    const fetch = spyOn(globalThis, "fetch");
-    try {
-      await submitForm(page.form());
-      expect(page.field("auction-intake-json").hasAttribute("aria-invalid")).toBe(false);
-      expect(document.activeElement?.id).toBe("auction-intake-player");
-      expect(page.hasText("请输入有效的规范装备 JSON 对象。")).toBe(false);
-      expect(page.hasText("装备录入失败")).toBe(true);
-      expect(page.hasText("请求参数无效。请检查输入内容后重试。")).toBe(true);
-      expect(fetch).not.toHaveBeenCalled();
-    } finally {
-      fetch.mockRestore();
-    }
+    const fetch = spyOnAfterTest(globalThis, "fetch");
+    await submitForm(page.form());
+    expect(page.field("auction-intake-json").hasAttribute("aria-invalid")).toBe(false);
+    expect(document.activeElement?.id).toBe("auction-intake-player");
+    expect(page.hasText("请输入有效的规范装备 JSON 对象。")).toBe(false);
+    expect(page.hasText("装备录入失败")).toBe(true);
+    expect(page.hasText("请求参数无效。请检查输入内容后重试。")).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 

@@ -40,43 +40,39 @@ function fillSender(dom: DeliveryDocument): void {
 
 test("invalid_field_leaves_preview_idle_with_a_local_issue", async () => {
   const session = registerTestHost({ confirmed: () => null });
-  try {
-    await withPreviewApi(
-      () => {
-        throw new Error("本地校验失败不得发出预览请求");
-      },
-      async (requests) => {
-        createRoot((dispose) => {
-          try {
-            const value = detail();
-            const draft = createCell({ ...filledDraft(value), senderUid: "" });
-            const review = createCell(sentProofReviewDefault());
-            runPreview(
-              session.host,
-              createTaskScope(),
-              value,
-              false,
-              draft,
-              review,
-              () => {},
-              () => {},
-            );
-            expect(review.peek().pending).toBe(false);
-            expect(review.peek().outcome).toEqual({
-              ok: false,
-              error: { kind: "local", issue: { kind: "sender-uid" } },
-            });
-          } finally {
-            dispose();
-          }
-        });
-        await settle();
-        expect(requests).toEqual([]);
-      },
-    );
-  } finally {
-    session.release();
-  }
+  await withPreviewApi(
+    () => {
+      throw new Error("本地校验失败不得发出预览请求");
+    },
+    async (requests) => {
+      createRoot((dispose) => {
+        try {
+          const value = detail();
+          const draft = createCell({ ...filledDraft(value), senderUid: "" });
+          const review = createCell(sentProofReviewDefault());
+          runPreview(
+            session.host,
+            createTaskScope(),
+            value,
+            false,
+            draft,
+            review,
+            () => {},
+            () => {},
+          );
+          expect(review.peek().pending).toBe(false);
+          expect(review.peek().outcome).toEqual({
+            ok: false,
+            error: { kind: "local", issue: { kind: "sender-uid" } },
+          });
+        } finally {
+          dispose();
+        }
+      });
+      await settle();
+      expect(requests).toEqual([]);
+    },
+  );
 });
 
 test("repeated_wall_minute_keeps_each_prefilled_utc_in_the_preview_request", async () => {

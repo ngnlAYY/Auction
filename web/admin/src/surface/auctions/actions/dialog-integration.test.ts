@@ -1,6 +1,6 @@
 // 在内存中控制秒级节拍，核对开拍按钮与真实未决集合的订阅时机。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { AdminAuctionResponseSchema } from "@auction/contracts/dto/admin/settlement";
 import { decode } from "@auction/contracts/wire";
 import { SecondTickerContext, useSecondTicker } from "@auction/web-shared/platform/clock";
@@ -8,6 +8,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { err } from "@auction/web-shared/result";
 import { writeOutcomeUnknown } from "../../../api/failure";
 import { loadRenderModule } from "../../../solid-render-fixture.test";
+import { spyOnAfterTest } from "../../../test-scope-fixture";
 import type { PendingCommands } from "../../pending";
 import { createComponent } from "../../solid-dom-fixture";
 import { present, settleEditor, withEditor } from "../editor-fixture.test";
@@ -42,7 +43,7 @@ test.each([
   let tick: (() => void) | undefined;
   let owner: PendingCommands | undefined;
   let restoreIntervals = (): void => {};
-  const time = spyOn(Date, "now").mockImplementation(() => now);
+  spyOnAfterTest(Date, "now").mockImplementation(() => now);
   try {
     await withEditor(
       (scope) => {
@@ -133,6 +134,5 @@ test.each([
     );
   } finally {
     restoreIntervals();
-    time.mockRestore();
   }
 });

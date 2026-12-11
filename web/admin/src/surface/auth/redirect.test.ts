@@ -64,13 +64,10 @@ test("冷启动规范化丢掉裸问号、裸片段和被路径规范化应丢�
   ] as const;
   for (const [initial, expected] of cases) {
     const opened = installFakeWindow(initial);
-    try {
-      normalizeColdStartAdminLocation();
-      expect(opened.fake.location.href).toBe(new URL(expected, "https://auction.test").href);
-      expect(opened.fake.writes).toHaveLength(initial === expected ? 0 : 1);
-    } finally {
-      opened.restore();
-    }
+    normalizeColdStartAdminLocation();
+    expect(opened.fake.location.href).toBe(new URL(expected, "https://auction.test").href);
+    expect(opened.fake.writes).toHaveLength(initial === expected ? 0 : 1);
+    opened.restore();
   }
 });
 
@@ -100,15 +97,12 @@ test("return 参数的解析、路径边界与登录页拒绝规则", () => {
   for (const [initial, expected] of cases) {
     const opened = installFakeWindow(initial);
     const calls: string[] = [];
-    try {
-      mountWithRouter(
-        fakeRouter((href) => calls.push(href)),
-        AdminReturnRedirect,
-      );
-      expect(calls).toEqual([expected]);
-    } finally {
-      opened.restore();
-    }
+    mountWithRouter(
+      fakeRouter((href) => calls.push(href)),
+      AdminReturnRedirect,
+    );
+    expect(calls).toEqual([expected]);
+    opened.restore();
   }
 });
 
@@ -179,15 +173,12 @@ test("admin_login_return_accepts_local_query_and_fragment：登录回跳接受�
   for (const [query, expected] of cases) {
     const opened = installFakeWindow(`https://admin.example.test/login${query}`);
     const calls: string[] = [];
-    try {
-      mountWithRouter(
-        fakeRouter((href) => calls.push(href)),
-        AdminReturnRedirect,
-      );
-      expect(calls).toEqual([expected]);
-    } finally {
-      opened.restore();
-    }
+    mountWithRouter(
+      fakeRouter((href) => calls.push(href)),
+      AdminReturnRedirect,
+    );
+    expect(calls).toEqual([expected]);
+    opened.restore();
   }
 });
 
@@ -209,14 +200,11 @@ test("admin_login_return_rejects_login_variants_and_external_targets：登录回
   for (const query of queries) {
     const opened = installFakeWindow(`https://admin.example.test/login${query}`);
     const calls: string[] = [];
-    try {
-      mountWithRouter(
-        fakeRouter((href) => calls.push(href)),
-        AdminReturnRedirect,
-      );
-      expect(calls).toEqual(["/"]);
-    } finally {
-      opened.restore();
-    }
+    mountWithRouter(
+      fakeRouter((href) => calls.push(href)),
+      AdminReturnRedirect,
+    );
+    expect(calls).toEqual(["/"]);
+    opened.restore();
   }
 });

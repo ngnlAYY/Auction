@@ -101,43 +101,39 @@ test.each(["匹配", "错误状态", "错误命令 ID", "写入 503"] as const)(
         }),
       };
     });
-    try {
-      await withT11AdminPage("/?poll=0", Page, async ({ tree }) => {
-        await click(tree, POLL);
-        const original = fetch.requests.find((request) => request.url === TRIGGER);
-        if (original === undefined) throw new Error("缺少立即轮询 POST");
-        expect(original.method).toBe("POST");
-        expect(parseJsonObject(original.body, "立即轮询请求")).toEqual({
-          command_id: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u),
-        });
-        if (variant !== "匹配") {
-          expect(tree.textContent).not.toContain(COUNT);
-          expect(t11Buttons(tree, "关闭回执")).toHaveLength(0);
-          expect(oneT11Element(t11Buttons(tree, POLL), POLL).attributes.disabled).toBe(true);
-          expect(fetch.requests.filter(({ url }) => url === DASHBOARD)).toHaveLength(1);
-          await retry(tree);
-        }
-        const live = findAll(
-          tree,
-          (node) => node.tag === "div" && node.getAttribute("role") === "status",
-        );
-        const notices = findAll(oneT11Element(live, "回执播报区域"), (node) => node.tag === "p");
-        expect(notices.map((node) => node.textContent)).toEqual([
-          `${POLL}（mail-poll-trigger）已成功。 ${COUNT}`,
-        ]);
-        expect(t11Buttons(tree, "关闭回执")).toHaveLength(1);
-        expect(t11Buttons(tree, "原样重试")).toHaveLength(0);
-        const commandRequests = fetch.requests.filter(
-          ({ url }) => url === SESSION || url === TRIGGER,
-        );
-        const csrf = { url: SESSION, method: "GET", body: "" };
-        expect(commandRequests).toEqual(
-          variant === "匹配" ? [csrf, original] : [csrf, original, csrf, original],
-        );
+    await withT11AdminPage("/?poll=0", Page, async ({ tree }) => {
+      await click(tree, POLL);
+      const original = fetch.requests.find((request) => request.url === TRIGGER);
+      if (original === undefined) throw new Error("缺少立即轮询 POST");
+      expect(original.method).toBe("POST");
+      expect(parseJsonObject(original.body, "立即轮询请求")).toEqual({
+        command_id: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u),
       });
-    } finally {
-      fetch.restore();
-    }
+      if (variant !== "匹配") {
+        expect(tree.textContent).not.toContain(COUNT);
+        expect(t11Buttons(tree, "关闭回执")).toHaveLength(0);
+        expect(oneT11Element(t11Buttons(tree, POLL), POLL).attributes.disabled).toBe(true);
+        expect(fetch.requests.filter(({ url }) => url === DASHBOARD)).toHaveLength(1);
+        await retry(tree);
+      }
+      const live = findAll(
+        tree,
+        (node) => node.tag === "div" && node.getAttribute("role") === "status",
+      );
+      const notices = findAll(oneT11Element(live, "回执播报区域"), (node) => node.tag === "p");
+      expect(notices.map((node) => node.textContent)).toEqual([
+        `${POLL}（mail-poll-trigger）已成功。 ${COUNT}`,
+      ]);
+      expect(t11Buttons(tree, "关闭回执")).toHaveLength(1);
+      expect(t11Buttons(tree, "原样重试")).toHaveLength(0);
+      const commandRequests = fetch.requests.filter(
+        ({ url }) => url === SESSION || url === TRIGGER,
+      );
+      const csrf = { url: SESSION, method: "GET", body: "" };
+      expect(commandRequests).toEqual(
+        variant === "匹配" ? [csrf, original] : [csrf, original, csrf, original],
+      );
+    });
   },
 );
 
@@ -184,37 +180,33 @@ test.each(["完整坏正文", "完整坏正文 503", "写前 GET", "写响应截
           }
         : undefined,
     );
-    try {
-      await withT11AdminPage("/?poll=0", Page, async ({ tree }) => {
-        await click(tree, paused ? RESUME : PAUSE);
-        if (variant === "写前 GET") {
-          await retry(tree);
-        }
-        const write = fetch.requests.filter(({ url }) => url === POLLING);
-        expect(
-          fetch.requests.filter(({ url }) => url === SESSION).map(({ method }) => method),
-        ).toEqual(variant === "写前 GET" ? ["GET", "GET"] : ["GET"]);
-        expect(write).toHaveLength(1);
-        if (write[0] !== undefined) {
-          expect(write[0].method).toBe("PUT");
-          expect(parseJsonObject(write[0].body, "暂停或恢复请求")).toEqual({
-            command_id: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u),
-            mailbox_key: "main",
-            expected_state_version: 1,
-            paused: !paused,
-          });
-        }
-        expect(
-          fetch.requests.filter(({ url }) => url === DASHBOARD).map(({ method }) => method),
-        ).toEqual(variant === "完整坏正文" ? ["GET", "GET"] : ["GET"]);
-        expect(t11Buttons(tree, "关闭回执")).toHaveLength(0);
-        expect(t11Buttons(tree, "原样重试")).toHaveLength(2);
-        const action = paused ? RESUME : PAUSE;
-        expect(oneT11Element(t11Buttons(tree, action), action).attributes.disabled).toBe(true);
-        expect(tree.textContent).not.toContain("轮询状态已更新。");
-      });
-    } finally {
-      fetch.restore();
-    }
+    await withT11AdminPage("/?poll=0", Page, async ({ tree }) => {
+      await click(tree, paused ? RESUME : PAUSE);
+      if (variant === "写前 GET") {
+        await retry(tree);
+      }
+      const write = fetch.requests.filter(({ url }) => url === POLLING);
+      expect(
+        fetch.requests.filter(({ url }) => url === SESSION).map(({ method }) => method),
+      ).toEqual(variant === "写前 GET" ? ["GET", "GET"] : ["GET"]);
+      expect(write).toHaveLength(1);
+      if (write[0] !== undefined) {
+        expect(write[0].method).toBe("PUT");
+        expect(parseJsonObject(write[0].body, "暂停或恢复请求")).toEqual({
+          command_id: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u),
+          mailbox_key: "main",
+          expected_state_version: 1,
+          paused: !paused,
+        });
+      }
+      expect(
+        fetch.requests.filter(({ url }) => url === DASHBOARD).map(({ method }) => method),
+      ).toEqual(variant === "完整坏正文" ? ["GET", "GET"] : ["GET"]);
+      expect(t11Buttons(tree, "关闭回执")).toHaveLength(0);
+      expect(t11Buttons(tree, "原样重试")).toHaveLength(2);
+      const action = paused ? RESUME : PAUSE;
+      expect(oneT11Element(t11Buttons(tree, action), action).attributes.disabled).toBe(true);
+      expect(tree.textContent).not.toContain("轮询状态已更新。");
+    });
   },
 );

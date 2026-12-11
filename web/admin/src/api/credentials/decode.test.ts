@@ -97,27 +97,24 @@ test("credentials_decode_backend_contract_fixtures", async () => {
     ["credentials-forum", "forum_cookie", "shared", "disabled"],
   ] as const) {
     const harness = createAdminRequestHarness();
-    try {
-      harness.installBrowserRequest();
-      const requests = harness.installFetch([{ body: adminFixtureText(name) }]);
-      const { host } = harness.registerHost();
-      const page = mustSucceed(
-        await fetchAdminCredentials(host, kind, world, status, 1, 50, new AbortController().signal),
-      );
-      expect(requests).toEqual([
-        {
-          method: "GET",
-          url: `/api/v1/admin/credentials?page=1&page_size=50&kind=${kind}&world=${world}&status=${status}`,
-          body: "",
-        },
-      ]);
-      const first = page.credentials[0];
-      if (first === undefined) throw new Error(`样本 ${name} 没有首条凭据`);
-      expect(first.player_name !== null).toBe(kind === "mail_cookie");
-      expect(page.restart_required).toBe(true);
-    } finally {
-      harness.cleanup();
-    }
+    harness.installBrowserRequest();
+    const requests = harness.installFetch([{ body: adminFixtureText(name) }]);
+    const { host } = harness.registerHost();
+    const page = mustSucceed(
+      await fetchAdminCredentials(host, kind, world, status, 1, 50, new AbortController().signal),
+    );
+    expect(requests).toEqual([
+      {
+        method: "GET",
+        url: `/api/v1/admin/credentials?page=1&page_size=50&kind=${kind}&world=${world}&status=${status}`,
+        body: "",
+      },
+    ]);
+    const first = page.credentials[0];
+    if (first === undefined) throw new Error(`样本 ${name} 没有首条凭据`);
+    expect(first.player_name !== null).toBe(kind === "mail_cookie");
+    expect(page.restart_required).toBe(true);
+    harness.cleanup();
   }
 });
 

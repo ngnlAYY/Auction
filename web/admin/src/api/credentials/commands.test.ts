@@ -1,7 +1,8 @@
 // 凭据变更与删除的 HTTP 正文和回执核对。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { spyOnAfterTest } from "../../test-scope-fixture";
 import {
   createAdminRequestHarness,
   parseJsonObject,
@@ -143,10 +144,10 @@ test("credential_deletion_requires_matching_target_and_frozen_version", async ()
 test("credential_import_reports_malformed_receipts_without_payload_or_persistence", async () => {
   const secret = "fake-test-cookie=telemetry-placeholder";
   const request = createAdminRequestHarness();
-  const { fake, restore } = installFakeWindow("/cookies");
+  const { fake } = installFakeWindow("/cookies");
   const storageWrites: unknown[] = [];
   const diagnostics: unknown[] = [];
-  const log = spyOn(console, "error").mockImplementation((...args) => diagnostics.push(...args));
+  spyOnAfterTest(console, "error").mockImplementation((...args) => diagnostics.push(...args));
   const storage = {
     getItem: () => null,
     setItem(key: string, value: string) {
@@ -157,37 +158,31 @@ test("credential_import_reports_malformed_receipts_without_payload_or_persistenc
     localStorage: { value: storage },
     sessionStorage: { value: storage },
   });
-  try {
-    request.installBrowserRequest();
-    const { host } = request.registerHost();
-    const requests = request.installFetch([
-      { body: JSON.stringify(TEST_SESSION_BODY) },
-      // 成功状态下携带错误形状，且正文包含合成秘密，验证报告路径也不回显它。
-      { status: 201, body: JSON.stringify({ code: "ok", message: secret, data: null }) },
-      { body: "{}" },
-    ]);
-    const prepared = prepareAdminCredentialCreate({
-      command_id: COMMAND_ID,
-      kind: "mail_cookie",
-      world: "main",
-      label: "Worker",
-      secret,
-    });
-    expect(await createAdminCredential(host, prepared, new AbortController().signal)).toEqual(
-      UNKNOWN,
-    );
-    const beacon = requests[2];
-    if (beacon === undefined) throw new Error("缺少凭据回执解码错误信标");
-    expect(beacon.method).toBe("POST");
-    expect(beacon.url.includes("class=dto_decode")).toBe(true);
-    expect(beacon.url.includes(secret)).toBe(false);
-    expect(beacon.body === "").toBe(true);
-    expect(requests).toHaveLength(3);
-    expect(storageWrites).toHaveLength(0);
-    expect(diagnostics).toHaveLength(0);
-  } finally {
-    log.mockRestore();
-    request.cleanup();
-    restore();
-  }
+  request.installBrowserRequest();
+  const { host } = request.registerHost();
+  const requests = request.installFetch([
+    { body: JSON.stringify(TEST_SESSION_BODY) },
+    // 成功状态下携带错误形状，且正文包含合成秘密，验证报告路径也不回显它。
+    { status: 201, body: JSON.stringify({ code: "ok", message: secret, data: null }) },
+    { body: "{}" },
+  ]);
+  const prepared = prepareAdminCredentialCreate({
+    command_id: COMMAND_ID,
+    kind: "mail_cookie",
+    world: "main",
+    label: "Worker",
+    secret,
+  });
+  expect(await createAdminCredential(host, prepared, new AbortController().signal)).toEqual(
+    UNKNOWN,
+  );
+  const beacon = requests[2];
+  if (beacon === undefined) throw new Error("缺少凭据回执解码错误信标");
+  expect(beacon.method).toBe("POST");
+  expect(beacon.url.includes("class=dto_decode")).toBe(true);
+  expect(beacon.url.includes(secret)).toBe(false);
+  expect(beacon.body === "").toBe(true);
+  expect(requests).toHaveLength(3);
+  expect(storageWrites).toHaveLength(0);
+  expect(diagnostics).toHaveLength(0);
 });

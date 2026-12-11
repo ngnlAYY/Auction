@@ -1,6 +1,6 @@
 // 凭据行写入的回执裁定、导入隔离与列表世代。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok, type Result } from "@auction/web-shared/result";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
@@ -12,6 +12,7 @@ import {
 } from "../../api/api-request-fixture";
 import type { AdminCredential, AdminCredentialPage } from "../../api/credentials";
 import { loadRenderModule } from "../../solid-render-fixture.test";
+import { spyOnAfterTest } from "../../test-scope-fixture";
 import { settle, type TestDocument } from "../solid-dom-fixture";
 import {
   button,
@@ -102,7 +103,7 @@ function replyAt(...replies: readonly (() => Response | Promise<Response>)[]): W
 for (const method of ["PATCH", "DELETE"] as const) {
   test(`credential_${method}_version_mismatch_keeps_the_command_and_entity_locked`, async () => {
     const credentials = await import("../../api/credentials");
-    const read = spyOn(credentials, "fetchAdminCredentials");
+    const read = spyOnAfterTest(credentials, "fetchAdminCredentials");
     read.mockResolvedValueOnce(ok(projection()));
     const refreshed = Promise.withResolvers<Result<AdminCredentialPage, string>>();
     read.mockImplementationOnce(() => refreshed.promise);
@@ -120,76 +121,69 @@ for (const method of ["PATCH", "DELETE"] as const) {
       ),
     );
     const writes = () => transport.writes.filter(({ path }) => path === ENDPOINT);
-    try {
-      await withCredentials(async (document) => {
-        if (method === "PATCH") {
-          await clickButton(document, "停用");
-        } else {
-          await clickButton(document, "删除");
-          const confirm = onlyElement(document, '[role="dialog"]').querySelector(
-            ".admin-btn-danger",
-          );
-          if (confirm === null) throw new Error("缺少删除确认按钮");
-          confirm.click();
-          await settle();
-        }
-        expect(read).toHaveBeenCalledTimes(1);
-        expect(hasText(document, RESTART)).toBe(false);
-        expect(writes().map((request) => [request.method, request.path])).toEqual([
-          [method, ENDPOINT],
-        ]);
-        const first = writes()[0];
-        if (first === undefined) throw new Error("缺少首次写入");
-        const command = parseJsonObject(first.body, "凭据操作");
-        const commandId = command.command_id;
-        if (typeof commandId !== "string") throw new Error("缺少命令 ID");
-        expect(pendingId(document)).toBe(commandId);
-        for (const name of ["停用", "改名", "删除"]) {
-          const control = button(document, name);
-          expect(control.hasAttribute("disabled")).toBe(true);
-          control.dispatchClick();
-        }
+    await withCredentials(async (document) => {
+      if (method === "PATCH") {
+        await clickButton(document, "停用");
+      } else {
+        await clickButton(document, "删除");
+        const confirm = onlyElement(document, '[role="dialog"]').querySelector(".admin-btn-danger");
+        if (confirm === null) throw new Error("缺少删除确认按钮");
+        confirm.click();
         await settle();
-        expect(writes()).toHaveLength(1);
+      }
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(hasText(document, RESTART)).toBe(false);
+      expect(writes().map((request) => [request.method, request.path])).toEqual([
+        [method, ENDPOINT],
+      ]);
+      const first = writes()[0];
+      if (first === undefined) throw new Error("缺少首次写入");
+      const command = parseJsonObject(first.body, "凭据操作");
+      const commandId = command.command_id;
+      if (typeof commandId !== "string") throw new Error("缺少命令 ID");
+      expect(pendingId(document)).toBe(commandId);
+      for (const name of ["停用", "改名", "删除"]) {
+        const control = button(document, name);
+        expect(control.hasAttribute("disabled")).toBe(true);
+        control.dispatchClick();
+      }
+      await settle();
+      expect(writes()).toHaveLength(1);
 
-        await clickButton(document, "原样重试");
-        expect(writes()).toHaveLength(2);
-        const retry = writes()[1];
-        expect(retry?.method).toBe(method);
-        expect(retry?.path).toBe(ENDPOINT);
-        expect(retry?.body === first.body).toBe(true);
-        expect(pendingId(document)).toBe(commandId);
-        expect(read).toHaveBeenCalledTimes(1);
+      await clickButton(document, "原样重试");
+      expect(writes()).toHaveLength(2);
+      const retry = writes()[1];
+      expect(retry?.method).toBe(method);
+      expect(retry?.path).toBe(ENDPOINT);
+      expect(retry?.body === first.body).toBe(true);
+      expect(pendingId(document)).toBe(commandId);
+      expect(read).toHaveBeenCalledTimes(1);
 
-        accepted.resolve(
-          receipt(method === "PATCH" ? { credential: DISABLED, restart_required: true } : deletion),
-        );
-        await settle();
-        expect(hasText(document, RESTART)).toBe(true);
-        expect(document.querySelector("[data-command-id]")).toBeNull();
-        expect(findButton(document, "原样重试")).toBeNull();
-        expect(read).toHaveBeenCalledTimes(2);
-        refreshed.resolve(
-          ok(method === "PATCH" ? projection(DISABLED) : { ...projection(), credentials: [] }),
-        );
-        await settle();
-        if (method === "PATCH") {
-          expect(button(document, "停用").hasAttribute("disabled")).toBe(true);
-          expect(button(document, "启用").hasAttribute("disabled")).toBe(false);
-        } else {
-          expect(findButton(document, "停用") === null).toBe(true);
-        }
-      });
-    } finally {
-      read.mockRestore();
-      transport.restore();
-    }
+      accepted.resolve(
+        receipt(method === "PATCH" ? { credential: DISABLED, restart_required: true } : deletion),
+      );
+      await settle();
+      expect(hasText(document, RESTART)).toBe(true);
+      expect(document.querySelector("[data-command-id]")).toBeNull();
+      expect(findButton(document, "原样重试")).toBeNull();
+      expect(read).toHaveBeenCalledTimes(2);
+      refreshed.resolve(
+        ok(method === "PATCH" ? projection(DISABLED) : { ...projection(), credentials: [] }),
+      );
+      await settle();
+      if (method === "PATCH") {
+        expect(button(document, "停用").hasAttribute("disabled")).toBe(true);
+        expect(button(document, "启用").hasAttribute("disabled")).toBe(false);
+      } else {
+        expect(findButton(document, "停用") === null).toBe(true);
+      }
+    });
   });
 }
 
 test("credential_rename_submits_only_its_own_fields_while_import_is_unknown", async () => {
   const credentials = await import("../../api/credentials");
-  const read = spyOn(credentials, "fetchAdminCredentials");
+  const read = spyOnAfterTest(credentials, "fetchAdminCredentials");
   const renamed = { ...CREDENTIAL, label: "新标签", state_version: 2 };
   read.mockResolvedValueOnce(ok(projection()));
   read.mockResolvedValueOnce(ok(projection(renamed)));
@@ -205,101 +199,91 @@ test("credential_rename_submits_only_its_own_fields_while_import_is_unknown", as
       unavailable,
     ),
   );
-  try {
-    await withCredentials(async (document) => {
-      submitImport(document);
-      await settle();
-      const importId = pendingId(document);
-      const first = transport.writes[0];
-      if (first === undefined || importId === null) throw new Error("缺少未决导入");
+  await withCredentials(async (document) => {
+    submitImport(document);
+    await settle();
+    const importId = pendingId(document);
+    const first = transport.writes[0];
+    if (first === undefined || importId === null) throw new Error("缺少未决导入");
 
-      await clickButton(document, "改名");
-      field(document, `label-${CREDENTIAL.id}`).input("新标签");
-      await settle();
-      const form = onlyElement(document, '[role="dialog"]').querySelector("form");
-      if (form === null) throw new Error("缺少改名表单");
-      submitForm(form);
-      await settle();
+    await clickButton(document, "改名");
+    field(document, `label-${CREDENTIAL.id}`).input("新标签");
+    await settle();
+    const form = onlyElement(document, '[role="dialog"]').querySelector("form");
+    if (form === null) throw new Error("缺少改名表单");
+    submitForm(form);
+    await settle();
 
-      const patch = transport.writes[1];
-      expect([patch?.method, patch?.path]).toEqual(["PATCH", ENDPOINT]);
-      const body = parseJsonObject(patch?.body ?? "", "凭据改名");
-      expect(Object.keys(body).sort()).toEqual([
-        "action",
-        "command_id",
-        "credential_id",
-        "expected_state_version",
-        "label",
-        "status",
-      ]);
-      expect(
-        body.credential_id === CREDENTIAL.id &&
-          body.expected_state_version === 1 &&
-          body.action === "rename" &&
-          body.label === "新标签" &&
-          body.status === null &&
-          typeof body.command_id === "string" &&
-          body.command_id !== importId,
-      ).toBe(true);
-      expect(read).toHaveBeenCalledTimes(2);
-      expect(hasText(document, "新标签")).toBe(true);
-      expect(pendingId(document)).toBe(importId);
-      await clickButton(document, "原样重试");
-      expect(transport.writes.map(({ method, path }) => [method, path])).toEqual([
-        ["POST", ENDPOINT],
-        ["PATCH", ENDPOINT],
-        ["POST", ENDPOINT],
-      ]);
-      expect(transport.writes[2]?.body === first.body).toBe(true);
-      expect(pendingId(document)).toBe(importId);
-    });
-  } finally {
-    read.mockRestore();
-    transport.restore();
-  }
+    const patch = transport.writes[1];
+    expect([patch?.method, patch?.path]).toEqual(["PATCH", ENDPOINT]);
+    const body = parseJsonObject(patch?.body ?? "", "凭据改名");
+    expect(Object.keys(body).sort()).toEqual([
+      "action",
+      "command_id",
+      "credential_id",
+      "expected_state_version",
+      "label",
+      "status",
+    ]);
+    expect(
+      body.credential_id === CREDENTIAL.id &&
+        body.expected_state_version === 1 &&
+        body.action === "rename" &&
+        body.label === "新标签" &&
+        body.status === null &&
+        typeof body.command_id === "string" &&
+        body.command_id !== importId,
+    ).toBe(true);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(hasText(document, "新标签")).toBe(true);
+    expect(pendingId(document)).toBe(importId);
+    await clickButton(document, "原样重试");
+    expect(transport.writes.map(({ method, path }) => [method, path])).toEqual([
+      ["POST", ENDPOINT],
+      ["PATCH", ENDPOINT],
+      ["POST", ENDPOINT],
+    ]);
+    expect(transport.writes[2]?.body === first.body).toBe(true);
+    expect(pendingId(document)).toBe(importId);
+  });
 });
 
 test("credential_late_empty_read_cannot_replace_the_new_generation_page", async () => {
   const credentials = await import("../../api/credentials");
-  const read = spyOn(credentials, "fetchAdminCredentials");
+  const read = spyOnAfterTest(credentials, "fetchAdminCredentials");
   const older = Promise.withResolvers<Result<AdminCredentialPage, string>>();
   const newer = Promise.withResolvers<Result<AdminCredentialPage, string>>();
   read.mockImplementationOnce(() => older.promise);
   read.mockImplementationOnce(() => newer.promise);
-  const transport = installWriteFetch(
+  installWriteFetch(
     replyAt(() =>
       receipt({ credential: { ...CREDENTIAL, label: "新的凭据" }, restart_required: true }),
     ),
   );
-  try {
-    await withCredentials(async (document, browser) => {
-      browser.writes.splice(0);
-      expect(read).toHaveBeenCalledTimes(1);
-      submitImport(document);
-      await settle();
-      expect(read.mock.calls.map(([, , , , page, size]) => [page, size])).toEqual([
-        [2, 10],
-        [2, 10],
-      ]);
-      newer.resolve(ok(projection()));
-      await settle();
-      expect(hasText(document, CREDENTIAL.label)).toBe(true);
-      older.resolve(ok({ ...projection(), credentials: [], total: 10 }));
-      await settle();
+  await withCredentials(async (document, browser) => {
+    browser.writes.splice(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    submitImport(document);
+    await settle();
+    expect(read.mock.calls.map(([, , , , page, size]) => [page, size])).toEqual([
+      [2, 10],
+      [2, 10],
+    ]);
+    newer.resolve(ok(projection()));
+    await settle();
+    expect(hasText(document, CREDENTIAL.label)).toBe(true);
+    older.resolve(ok({ ...projection(), credentials: [], total: 10 }));
+    await settle();
 
-      expect(hasText(document, CREDENTIAL.label)).toBe(true);
-      expect(browser.location.pathname + browser.location.search).toBe(PAGE_URL);
-      expect(browser.writes).toHaveLength(0);
-      expect(read).toHaveBeenCalledTimes(2);
-      browser.history.back();
-      expect(browser.location.pathname).toBe("/audit");
-      browser.history.forward();
-      expect(browser.location.pathname + browser.location.search).toBe(PAGE_URL);
-    });
-  } finally {
-    read.mockRestore();
-    transport.restore();
-  }
+    expect(hasText(document, CREDENTIAL.label)).toBe(true);
+    expect(browser.location.pathname + browser.location.search).toBe(PAGE_URL);
+    expect(browser.writes).toHaveLength(0);
+    expect(read).toHaveBeenCalledTimes(2);
+    browser.history.back();
+    expect(browser.location.pathname).toBe("/audit");
+    browser.history.forward();
+    expect(browser.location.pathname + browser.location.search).toBe(PAGE_URL);
+  });
 });
 
 test("credential_page_rejects_a_stale_empty_projection_at_the_correction_boundary", async () => {
@@ -311,33 +295,28 @@ test("credential_page_rejects_a_stale_empty_projection_at_the_correction_boundar
   const credentialsPagination: {
     useVersionedAdminPage: typeof pagination.useVersionedAdminPage<bigint, AdminCredentialPage>;
   } = pagination;
-  const versioned = spyOn(credentialsPagination, "useVersionedAdminPage");
+  const versioned = spyOnAfterTest(credentialsPagination, "useVersionedAdminPage");
   // 只替换这一页的资源交付，独立验证真实页面的最后一道世代门禁。
   versioned.mockImplementationOnce(() => page);
-  const transport = installWriteFetch(
+  installWriteFetch(
     replyAt(() =>
       receipt({ credential: { ...CREDENTIAL, label: "新的凭据" }, restart_required: true }),
     ),
   );
-  try {
-    await withCredentials(async (document, browser) => {
-      browser.writes.splice(0);
-      submitImport(document);
-      await settle();
-      page.set(ok([1, projection()]));
-      await settle();
-      expect(hasText(document, CREDENTIAL.label)).toBe(true);
-      page.set(ok([0, { ...projection(), credentials: [], total: 10 }]));
-      await settle();
-      expect(browser.location.pathname + browser.location.search).toBe(PAGE_URL);
-      expect(browser.writes).toHaveLength(0);
-      page.set(ok([1, { ...projection(), credentials: [], total: 10 }]));
-      await settle();
-      expect(browser.location.search).toBe("?page_size=10");
-      expect(browser.writes.map(({ mode }) => mode)).toEqual(["replace"]);
-    });
-  } finally {
-    versioned.mockRestore();
-    transport.restore();
-  }
+  await withCredentials(async (document, browser) => {
+    browser.writes.splice(0);
+    submitImport(document);
+    await settle();
+    page.set(ok([1, projection()]));
+    await settle();
+    expect(hasText(document, CREDENTIAL.label)).toBe(true);
+    page.set(ok([0, { ...projection(), credentials: [], total: 10 }]));
+    await settle();
+    expect(browser.location.pathname + browser.location.search).toBe(PAGE_URL);
+    expect(browser.writes).toHaveLength(0);
+    page.set(ok([1, { ...projection(), credentials: [], total: 10 }]));
+    await settle();
+    expect(browser.location.search).toBe("?page_size=10");
+    expect(browser.writes.map(({ mode }) => mode)).toEqual(["replace"]);
+  });
 });

@@ -93,7 +93,7 @@ for (const outcome of ["写入拒绝", "写前网络失败", "无效成功回执
     await withAdminTree(`/settlement-returns/${CASE}`, async (tree) => {
       tree.requests.installBrowserRequest();
       const requests: ReturnType<typeof recordRequest>[] = [];
-      const restore = installFixtureFetch(async (input, init) => {
+      installFixtureFetch(async (input, init) => {
         const request = recordRequest(input, init);
         requests.push(request);
         switch (address(request)) {
@@ -169,7 +169,6 @@ for (const outcome of ["写入拒绝", "写前网络失败", "无效成功回执
         }
       } finally {
         jest.useRealTimers();
-        restore();
       }
     });
   });

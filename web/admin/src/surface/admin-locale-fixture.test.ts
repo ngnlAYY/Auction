@@ -2,6 +2,7 @@
 
 import { type Mock, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { buildBundle, DEFAULT_ADMIN_LOCALE, type LocaleCode } from "@auction/web-shared/ui/i18n";
 import {
   type LocaleSession,
@@ -66,14 +67,14 @@ export function createAdminTranslator(current = (): LocaleCode => DEFAULT_ADMIN_
   };
 }
 
-/** 让最后安装且未释放的译文生效，最后一层释放时恢复生产入口。 */
+/** 让最后安装且未释放的译文生效，最后一层释放时恢复生产入口；用例结束时自动释放。 */
 export function installAdminTranslation(translate = createAdminTranslator()): () => void {
   const replacement = translationSpy ?? spyOn(translations, "t");
   replacement.mockImplementation(translate);
   translationSpy = replacement;
   const layer = { translate };
   translationLayers.push(layer);
-  return () => {
+  const restore = (): void => {
     const index = translationLayers.indexOf(layer);
     if (index < 0) return;
     translationLayers.splice(index, 1);
@@ -85,4 +86,6 @@ export function installAdminTranslation(translate = createAdminTranslator()): ()
       translationSpy = null;
     }
   };
+  cleanupAfterTest(restore);
+  return restore;
 }

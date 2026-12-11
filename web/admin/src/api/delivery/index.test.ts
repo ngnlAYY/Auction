@@ -1,12 +1,13 @@
 // Rust `delivery/tests.rs` 的详情 URL 与解除告警回执路径回归。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
   AdminDeliveryAcknowledgeResponseSchema,
   AdminDeliverySentProofPreviewResponseSchema,
 } from "@auction/contracts/dto/admin/delivery";
 import { decode } from "@auction/contracts/wire";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { spyOnAfterTest } from "../../test-scope-fixture";
 
 import {
   createAdminRequestHarness,
@@ -120,41 +121,33 @@ test("default_sent_preview_and_acknowledgement_contract_fixtures", async () => {
   expect(decodePreview(payload, DELIVERY_ID).ok).toBe(false);
 
   const bootstrap = await import("@auction/web-shared/ui/bootstrap");
-  const window = installFakeWindow("/deliveries");
-  try {
-    const report = spyOn(bootstrap, "reportBrowserError");
-    try {
-      // 在存在窗口的环境中观察解码上报，保留对业务请求的精确计数。
-      report.mockImplementation(() => undefined);
-      const body = adminFixtureText("delivery-acknowledge-command");
-      const receipt = requireDecoded(
-        await postAcknowledgement(body, ACKNOWLEDGE_ID, 2),
-        "解除告警回执",
-      );
-      expect(receipt.delivery_id).toBe(ACKNOWLEDGE_ID);
-      expect(receipt.fencing_version).toBe(2);
-      expect(receipt.kind).toBe("operator_acknowledged");
-      expect(report).toHaveBeenCalledTimes(0);
+  installFakeWindow("/deliveries");
+  const report = spyOnAfterTest(bootstrap, "reportBrowserError");
+  // 在存在窗口的环境中观察解码上报，保留对业务请求的精确计数。
+  report.mockImplementation(() => undefined);
+  const body = adminFixtureText("delivery-acknowledge-command");
+  const receipt = requireDecoded(
+    await postAcknowledgement(body, ACKNOWLEDGE_ID, 2),
+    "解除告警回执",
+  );
+  expect(receipt.delivery_id).toBe(ACKNOWLEDGE_ID);
+  expect(receipt.fencing_version).toBe(2);
+  expect(receipt.kind).toBe("operator_acknowledged");
+  expect(report).toHaveBeenCalledTimes(0);
 
-      const missingKind = withoutField(parseFixture(body), "data", "kind");
-      const receiptSchema = strictDeliveryEnvelopeSchema(AdminDeliveryAcknowledgeResponseSchema);
-      expect(decode(receiptSchema, missingKind).ok).toBe(false);
-      for (const [response, deliveryId, fencingVersion] of [
-        [JSON.stringify(missingKind), ACKNOWLEDGE_ID, 2],
-        [body, DELIVERY_ID, 2],
-        [body, ACKNOWLEDGE_ID, 3],
-      ] as const) {
-        expect(await postAcknowledgement(response, deliveryId, fencingVersion)).toEqual<unknown>({
-          ok: false,
-          error: { kind: "outcome-unknown", responseStatus: null, code: "invalid_response" },
-        });
-        expect(report.mock.calls).toEqual([["dto_decode"]]);
-        report.mockClear();
-      }
-    } finally {
-      report.mockRestore();
-    }
-  } finally {
-    window.restore();
+  const missingKind = withoutField(parseFixture(body), "data", "kind");
+  const receiptSchema = strictDeliveryEnvelopeSchema(AdminDeliveryAcknowledgeResponseSchema);
+  expect(decode(receiptSchema, missingKind).ok).toBe(false);
+  for (const [response, deliveryId, fencingVersion] of [
+    [JSON.stringify(missingKind), ACKNOWLEDGE_ID, 2],
+    [body, DELIVERY_ID, 2],
+    [body, ACKNOWLEDGE_ID, 3],
+  ] as const) {
+    expect(await postAcknowledgement(response, deliveryId, fencingVersion)).toEqual<unknown>({
+      ok: false,
+      error: { kind: "outcome-unknown", responseStatus: null, code: "invalid_response" },
+    });
+    expect(report.mock.calls).toEqual([["dto_decode"]]);
+    report.mockClear();
   }
 });

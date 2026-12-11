@@ -13,6 +13,7 @@ import {
 } from "../../api/api-request-fixture";
 import type { AdminCredential, AdminCredentialPage } from "../../api/credentials";
 import { mustSucceed } from "../../api/t10-contract-fixture.test";
+import { spyOnAfterTest } from "../../test-scope-fixture";
 import { adminLocaleSession } from "../admin-locale-fixture.test";
 import type { TestDocument } from "../solid-dom-fixture";
 import { createComponent, settle } from "../solid-dom-fixture";
@@ -90,13 +91,9 @@ test("credential_restart_receipt_survives_the_failed_list_read", async () => {
   const refreshed = Promise.withResolvers<Result<AdminCredentialPage, string>>();
   const deliverWriteReceipt = Promise.withResolvers<void>();
   const requests = createAdminRequestHarness();
-  let restoreRead: (() => void) | undefined;
-  let restoreMutation: (() => void) | undefined;
   try {
-    const read = spyOn(credentials, "fetchAdminCredentials");
-    restoreRead = () => read.mockRestore();
-    const mutation = spyOn(credentials, "mutateAdminCredential");
-    restoreMutation = () => mutation.mockRestore();
+    const read = spyOnAfterTest(credentials, "fetchAdminCredentials");
+    const mutation = spyOnAfterTest(credentials, "mutateAdminCredential");
     read.mockImplementationOnce(() => initial.promise);
     read.mockImplementationOnce(() => failed.promise);
     read.mockImplementationOnce(() => refreshed.promise);
@@ -167,15 +164,6 @@ test("credential_restart_receipt_survives_the_failed_list_read", async () => {
     });
   } finally {
     deliverWriteReceipt.resolve();
-    try {
-      restoreMutation?.();
-    } finally {
-      try {
-        restoreRead?.();
-      } finally {
-        requests.cleanup();
-      }
-    }
   }
 });
 
@@ -183,44 +171,34 @@ test("credential_actions_wait_for_the_new_version_while_the_old_row_stays_visibl
   const credentials = await import("../../api/credentials");
   const updated = Promise.withResolvers<Result<AdminCredential, string>>();
   const writes = createAdminRequestHarness();
-  let restoreMutation: (() => void) | undefined;
-  try {
-    const mutation = spyOn(credentials, "mutateAdminCredential");
-    restoreMutation = () => mutation.mockRestore();
-    const reply =
-      Promise.withResolvers<Awaited<ReturnType<typeof credentials.mutateAdminCredential>>>();
-    mutation.mockImplementation(() => reply.promise);
-    const readVersion = mock(() => updated.promise);
-    const requests = writes.installFetch([]);
-    await withCredentials({ initial: CREDENTIAL, read: readVersion }, async (document) => {
-      expect(button(document, "停用").hasAttribute("disabled")).toBe(false);
-      await clickButton(document, "使凭据投影失效");
-      expect(readVersion).toHaveBeenCalledTimes(1);
-      const stale = button(document, "停用");
-      expect(stale.hasAttribute("disabled")).toBe(true);
-      expect(typeof stale.attributes.onClick).toBe("function");
-      stale.dispatchClick();
-      await settle();
-      expect(hasText(document, "已经发送凭据写入")).toBe(false);
-      expect(mutation).toHaveBeenCalledTimes(0);
-      expect(requests).toHaveLength(0);
+  const mutation = spyOnAfterTest(credentials, "mutateAdminCredential");
+  const reply =
+    Promise.withResolvers<Awaited<ReturnType<typeof credentials.mutateAdminCredential>>>();
+  mutation.mockImplementation(() => reply.promise);
+  const readVersion = mock(() => updated.promise);
+  const requests = writes.installFetch([]);
+  await withCredentials({ initial: CREDENTIAL, read: readVersion }, async (document) => {
+    expect(button(document, "停用").hasAttribute("disabled")).toBe(false);
+    await clickButton(document, "使凭据投影失效");
+    expect(readVersion).toHaveBeenCalledTimes(1);
+    const stale = button(document, "停用");
+    expect(stale.hasAttribute("disabled")).toBe(true);
+    expect(typeof stale.attributes.onClick).toBe("function");
+    stale.dispatchClick();
+    await settle();
+    expect(hasText(document, "已经发送凭据写入")).toBe(false);
+    expect(mutation).toHaveBeenCalledTimes(0);
+    expect(requests).toHaveLength(0);
 
-      updated.resolve(ok(UPDATED));
-      await settle();
-      await clickButton(document, "启用");
-      expect(hasText(document, "已经发送凭据写入")).toBe(true);
-      expect(mutation).toHaveBeenCalledTimes(1);
-      const prepared = mutation.mock.calls[0]?.[1];
-      if (prepared === undefined) throw new Error("缺少启用命令");
-      expect(mustSucceed(prepared).previous.state_version).toBe(2);
-    });
-  } finally {
-    try {
-      restoreMutation?.();
-    } finally {
-      writes.cleanup();
-    }
-  }
+    updated.resolve(ok(UPDATED));
+    await settle();
+    await clickButton(document, "启用");
+    expect(hasText(document, "已经发送凭据写入")).toBe(true);
+    expect(mutation).toHaveBeenCalledTimes(1);
+    const prepared = mutation.mock.calls[0]?.[1];
+    if (prepared === undefined) throw new Error("缺少启用命令");
+    expect(mustSucceed(prepared).previous.state_version).toBe(2);
+  });
 });
 
 test("a_removed_credential_row_still_delivers_the_restart_warning", async () => {
@@ -265,82 +243,72 @@ test("rename_rejects_invalid_labels_before_submitting_and_accepts_corrections", 
   const requests = createAdminRequestHarness();
   const renamed = { ...CREDENTIAL, label: "新标签", state_version: 2 };
   const submissions: (readonly [entity: string, action: string])[] = [];
-  let restoreMutation: (() => void) | undefined;
-  try {
-    const mutation = spyOn(credentials, "mutateAdminCredential");
-    restoreMutation = () => mutation.mockRestore();
-    requests.installBrowserRequest();
-    const writes = requests.installFetch([
-      { body: JSON.stringify(TEST_SESSION_BODY) },
-      { body: mutationReply(renamed) },
-    ]);
-    await withCredentials(
-      {
-        initial: { ...CREDENTIAL, label: "旧标签" },
-        read: async () => ok(renamed),
-        onSubmitWithReceipt: (entity, action) => submissions.push([entity, action]),
-      },
-      async (document) => {
-        await clickButton(document, "改名");
-        const inputId = "label-0f8fad5b-d9cb-469f-a165-70867728950e";
-        const input = field(document, inputId);
-        const form = document
-          .querySelectorAll("form")
-          .find((node) => node.querySelectorAll("input").includes(input));
-        if (form === undefined) throw new Error("找不到改名输入框所属表单");
-        const errorId = "label-0f8fad5b-d9cb-469f-a165-70867728950e-error";
-        expect(input.value).toBe("旧标签");
+  const mutation = spyOnAfterTest(credentials, "mutateAdminCredential");
+  requests.installBrowserRequest();
+  const writes = requests.installFetch([
+    { body: JSON.stringify(TEST_SESSION_BODY) },
+    { body: mutationReply(renamed) },
+  ]);
+  await withCredentials(
+    {
+      initial: { ...CREDENTIAL, label: "旧标签" },
+      read: async () => ok(renamed),
+      onSubmitWithReceipt: (entity, action) => submissions.push([entity, action]),
+    },
+    async (document) => {
+      await clickButton(document, "改名");
+      const inputId = "label-0f8fad5b-d9cb-469f-a165-70867728950e";
+      const input = field(document, inputId);
+      const form = document
+        .querySelectorAll("form")
+        .find((node) => node.querySelectorAll("input").includes(input));
+      if (form === undefined) throw new Error("找不到改名输入框所属表单");
+      const errorId = "label-0f8fad5b-d9cb-469f-a165-70867728950e-error";
+      expect(input.value).toBe("旧标签");
 
-        input.input(" ");
-        await settle();
-        submitForm(form);
-        await settle();
-        expect(submissions).toEqual([]);
-        expect(writes).toHaveLength(0);
-        expect(input.getAttribute("aria-invalid")).toBe("true");
-        expect(input.getAttribute("aria-describedby")).toBe(errorId);
-        expect(field(document, errorId).textContent).toBe("请填写此字段。");
+      input.input(" ");
+      await settle();
+      submitForm(form);
+      await settle();
+      expect(submissions).toEqual([]);
+      expect(writes).toHaveLength(0);
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(input.getAttribute("aria-describedby")).toBe(errorId);
+      expect(field(document, errorId).textContent).toBe("请填写此字段。");
 
-        input.input("仍含空白 ");
-        await settle();
-        expect(input.getAttribute("aria-invalid")).toBe("true");
-        submitForm(form);
-        await settle();
-        expect(submissions).toEqual([]);
-        expect(writes).toHaveLength(0);
+      input.input("仍含空白 ");
+      await settle();
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      submitForm(form);
+      await settle();
+      expect(submissions).toEqual([]);
+      expect(writes).toHaveLength(0);
 
-        input.input("新标签");
-        await settle();
-        expect(input.getAttribute("aria-invalid")).toBe("false");
-        submitForm(form);
-        await settle();
-        expect(submissions).toEqual([["credential:0f8fad5b-d9cb-469f-a165-70867728950e", "改名"]]);
-        const result = mutation.mock.results[0];
-        if (result?.type !== "return") throw new Error("改名写入未启动");
-        expect(mustSucceed(await result.value).credential.label).toBe("新标签");
-        await settle();
-        expect(writes.map(({ method, url }) => [method, url])).toEqual([
-          ["GET", SESSION_PATH],
-          ["PATCH", "/api/v1/admin/credentials"],
-        ]);
-        const sent = writes[1];
-        if (sent === undefined) throw new Error("缺少改名请求");
-        expect(parseJsonObject(sent.body, "改名请求")).toMatchObject({
-          credential_id: "0f8fad5b-d9cb-469f-a165-70867728950e",
-          expected_state_version: 1,
-          action: "rename",
-          label: "新标签",
-          status: null,
-        });
-      },
-    );
-  } finally {
-    try {
-      restoreMutation?.();
-    } finally {
-      requests.cleanup();
-    }
-  }
+      input.input("新标签");
+      await settle();
+      expect(input.getAttribute("aria-invalid")).toBe("false");
+      submitForm(form);
+      await settle();
+      expect(submissions).toEqual([["credential:0f8fad5b-d9cb-469f-a165-70867728950e", "改名"]]);
+      const result = mutation.mock.results[0];
+      if (result?.type !== "return") throw new Error("改名写入未启动");
+      expect(mustSucceed(await result.value).credential.label).toBe("新标签");
+      await settle();
+      expect(writes.map(({ method, url }) => [method, url])).toEqual([
+        ["GET", SESSION_PATH],
+        ["PATCH", "/api/v1/admin/credentials"],
+      ]);
+      const sent = writes[1];
+      if (sent === undefined) throw new Error("缺少改名请求");
+      expect(parseJsonObject(sent.body, "改名请求")).toMatchObject({
+        credential_id: "0f8fad5b-d9cb-469f-a165-70867728950e",
+        expected_state_version: 1,
+        action: "rename",
+        label: "新标签",
+        status: null,
+      });
+    },
+  );
 });
 
 test("credential_pagination_pushes_navigation_and_replaces_only_the_invalid_page", async () => {

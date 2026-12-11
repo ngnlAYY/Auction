@@ -391,25 +391,22 @@ test("新命令替换同一实体的旧拒绝通知", async () => {
 test("首次确定失败可以关闭", async () => {
   for (const rejection of [writeNotSent("network_error"), await failure(409, "stale_lot_state")]) {
     const harness = createPendingHarness();
-    try {
-      expect(
-        harness.origin.commands.submit(
-          "first",
-          "test",
-          async () => err(rejection),
-          () => {},
-          () => {},
-        ),
-      ).toBe(true);
-      await settlePending();
-      expect(harness.host.entries.peek()).toEqual([]);
-      const commandId = harness.origin.rejections.peek()[0]?.identity.commandId;
-      if (commandId === undefined) throw new Error("未保留首次拒绝");
-      harness.origin.commands.dismiss(commandId);
-      expect(harness.origin.rejections.peek()).toEqual([]);
-    } finally {
-      harness.dispose();
-    }
+    expect(
+      harness.origin.commands.submit(
+        "first",
+        "test",
+        async () => err(rejection),
+        () => {},
+        () => {},
+      ),
+    ).toBe(true);
+    await settlePending();
+    expect(harness.host.entries.peek()).toEqual([]);
+    const commandId = harness.origin.rejections.peek()[0]?.identity.commandId;
+    if (commandId === undefined) throw new Error("未保留首次拒绝");
+    harness.origin.commands.dismiss(commandId);
+    expect(harness.origin.rejections.peek()).toEqual([]);
+    harness.dispose();
   }
 });
 

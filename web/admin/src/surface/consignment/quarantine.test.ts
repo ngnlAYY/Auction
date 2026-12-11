@@ -332,7 +332,7 @@ test("下架命令把 v2 closed 回执识别为关闭", async () => {
   const harness = createAdminRequestHarness();
   harness.installBrowserRequest();
   const { host } = harness.registerHost();
-  const { restore } = installWriteFetch((request) => {
+  installWriteFetch((request) => {
     if (!request.path.endsWith("/delist")) {
       throw new Error(`未预期的 Admin 写入 ${request.path}`);
     }
@@ -350,14 +350,10 @@ test("下架命令把 v2 closed 回执识别为关闭", async () => {
       },
     });
   });
-  try {
-    const command = await prepareAdminHold(host, LISTING, 3, "运营夹具");
-    const result = await command(COMMAND, new AbortController().signal);
-    expect(result.ok && result.value.kind).toBe("closed");
-    expect(result.ok && result.value.receipt.disposition).toBe("closed");
-  } finally {
-    restore();
-  }
+  const command = await prepareAdminHold(host, LISTING, 3, "运营夹具");
+  const result = await command(COMMAND, new AbortController().signal);
+  expect(result.ok && result.value.kind).toBe("closed");
+  expect(result.ok && result.value.receipt.disposition).toBe("closed");
 });
 
 // 不变量 1、6：回执的命令、挂单或版本与本次请求不符时不能当作成功了结，只能判为结果未知、原样重试。
@@ -370,7 +366,7 @@ for (const [label, mismatch] of [
     const harness = createAdminRequestHarness();
     harness.installBrowserRequest();
     const { host } = harness.registerHost();
-    const { restore } = installWriteFetch((request) =>
+    installWriteFetch((request) =>
       Response.json({
         code: "ok",
         message: "",
@@ -386,14 +382,10 @@ for (const [label, mismatch] of [
         },
       }),
     );
-    try {
-      const command = await prepareAdminHold(host, LISTING, 3, "运营夹具");
-      const result = await command(COMMAND, new AbortController().signal);
-      expect(result.ok).toBe(false);
-      expect(!result.ok && result.error.kind).toBe("outcome-unknown");
-    } finally {
-      restore();
-    }
+    const command = await prepareAdminHold(host, LISTING, 3, "运营夹具");
+    const result = await command(COMMAND, new AbortController().signal);
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.error.kind).toBe("outcome-unknown");
   });
 }
 

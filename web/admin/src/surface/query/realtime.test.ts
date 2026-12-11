@@ -29,17 +29,14 @@ test("恢复的筛选拒绝控制字符、失败码空格与未知状态", () =>
       `/admin/realtime?${encode([pair])}`,
       () => useRealtimeQueryState().location,
     );
-    try {
-      const query = mounted.state.state.peek();
-      expect(realtimeQueryEventPageRequest(query) === null).toBe(key.startsWith("event_"));
-      expect(realtimeQueryFailurePageRequest(query) === null).toBe(key.startsWith("failure_"));
-      mounted.state.set(query, "push");
-      expect(mounted.fake.writes.map(({ mode, url }) => [mode, [...url.searchParams]])).toEqual([
-        ["push", [[key, value]]],
-      ]);
-    } finally {
-      mounted.dispose();
-    }
+    const query = mounted.state.state.peek();
+    expect(realtimeQueryEventPageRequest(query) === null).toBe(key.startsWith("event_"));
+    expect(realtimeQueryFailurePageRequest(query) === null).toBe(key.startsWith("failure_"));
+    mounted.state.set(query, "push");
+    expect(mounted.fake.writes.map(({ mode, url }) => [mode, [...url.searchParams]])).toEqual([
+      ["push", [[key, value]]],
+    ]);
+    mounted.dispose();
   }
 
   const mounted = mountQueryState(
@@ -75,16 +72,13 @@ test("恢复的重复键即使每个值合法也阻止对应列表", () => {
       `/admin/realtime?${encode(repeated)}`,
       () => useRealtimeQueryState().location,
     );
-    try {
-      const query = mounted.state.state.peek();
-      expect(realtimeQueryEventPageRequest(query) === null).toBe(key.startsWith("event_"));
-      expect(realtimeQueryFailurePageRequest(query) === null).toBe(key.startsWith("failure_"));
-      mounted.state.set(query, "push");
-      expect(mounted.fake.writes.map(({ mode, url }) => [mode, [...url.searchParams]])).toEqual([
-        ["push", repeated],
-      ]);
-    } finally {
-      mounted.dispose();
-    }
+    const query = mounted.state.state.peek();
+    expect(realtimeQueryEventPageRequest(query) === null).toBe(key.startsWith("event_"));
+    expect(realtimeQueryFailurePageRequest(query) === null).toBe(key.startsWith("failure_"));
+    mounted.state.set(query, "push");
+    expect(mounted.fake.writes.map(({ mode, url }) => [mode, [...url.searchParams]])).toEqual([
+      ["push", repeated],
+    ]);
+    mounted.dispose();
   }
 });
