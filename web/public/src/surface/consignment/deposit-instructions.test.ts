@@ -1,35 +1,16 @@
 // 寄件指引页：none/active、复制、过期刷新、签发重放与结果未知。
 
 import { expect, jest, onTestFinished, test } from "bun:test";
-import { SecondTickerContext, useSecondTicker } from "@auction/web-shared/platform/clock";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { ok } from "@auction/web-shared/result";
-import { createRouter, RouterContext } from "@auction/web-shared/router";
-import { installFakeWindow } from "@auction/web-shared/router/test-window";
-import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
-import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
-import { children, createComponent, createEffect, createRoot, flush } from "solid-js";
+import { createComponent } from "solid-js";
 import { solidRenderer } from "../../../../tooling/test-solid-render";
 import { depositWriteRejected } from "../../api/consignment-deposit";
 import { publicSessionPrimaryRevision } from "../../api/session/revision";
-import { findElement, type TestElement } from "../catalog/command-scope-fixture.test";
-import {
-  PublicCommandOwnerContext,
-  type PublicSessionResource,
-  PublicSessionResourceContext,
-  type PublicSessionResult,
-} from "../index";
+import type { TestElement } from "../catalog/command-scope-fixture.test";
 import { ALICE } from "../shell/session-fixture";
+import { mountPublicPage, nativeIntervals, settle, withSecondTicker } from "./page-mount-fixture";
 import { listing, RECEIPT_V2_PATH } from "./private-fixture.test";
-import {
-  controlEvent,
-  DOMText,
-  failure,
-  fakeFetch,
-  LISTING_A,
-  response,
-  settle,
-} from "./read-fixture.test";
+import { controlEvent, failure, fakeFetch, LISTING_A, response } from "./read-fixture.test";
 
 const PATH = `/consignment/me/${LISTING_A}/deposit-instructions`;
 const OWNED = `/api/v2/me/consignment/listings/${LISTING_A}`;
@@ -87,125 +68,31 @@ interface Harness {
 }
 
 async function mount(storage = new Map<string, string>()): Promise<Harness> {
-  const installed = installFakeWindow(PATH);
   const clipboard: string[] = [];
-  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-  const before = Object.getOwnPropertyDescriptor(globalThis, "document");
-  try {
-    Object.defineProperty(globalThis, "navigator", {
-      configurable: true,
-      value: { clipboard: { writeText: async (text: string) => clipboard.push(text) } },
-    });
-    const fakeStorage = {
-      getItem: (key: string) => storage.get(key) ?? null,
-      setItem: (key: string, value: string) => storage.set(key, value),
-      removeItem: (key: string) => storage.delete(key),
-    };
-    Object.assign(installed.fake, {
-      isSecureContext: true,
-      localStorage: fakeStorage,
-      sessionStorage: fakeStorage,
-      setInterval: globalThis.setInterval.bind(globalThis),
-      clearInterval: globalThis.clearInterval.bind(globalThis),
-    });
-    Object.defineProperty(globalThis, "document", {
-      configurable: true,
-      value: Object.assign(new EventTarget(), { hidden: false }),
-    });
-    const ftl = await Bun.file(`${import.meta.dir}/../../../i18n/en.ftl`).text();
-    const bundle = buildBundle("en", ftl, "en", null);
-    if (!bundle.ok) throw new Error("夹具译文加载失败");
-    const session = createCell<PublicSessionResult | undefined>(ok(ALICE));
-    const owner = createCell<string | null>(ALICE.user_id);
-    const confirmation = createCell<{ readonly revision: string | null } | null>({
-      revision: null,
-    });
-    const authority: PublicSessionResource & {
-      confirmation: () => { readonly revision: string | null } | null;
-    } = Object.assign(session, {
-      state: () => "ready" as const,
-      restart() {},
-      cancel() {},
-      clear: () => session.set(undefined),
-      confirmation: () => confirmation(),
-    });
-    const pageModule: typeof import("./deposit-instructions") = await load(
-      "./deposit-instructions.tsx",
-    );
-    const page = createRoot((dispose) => {
-      const { DepositInstructionsPage } = pageModule;
-      const locale = createLocaleSession(bundle.value, "en");
-      const router = createRouter({ routes: [] });
-      const tree = children(() =>
-        createComponent(LocaleSessionContext, {
-          value: locale,
-          get children() {
-            return createComponent(RouterContext, {
-              value: router,
-              get children() {
-                return createComponent(PublicSessionResourceContext, {
-                  value: authority,
-                  get children() {
-                    return createComponent(PublicCommandOwnerContext, {
-                      value: owner,
-                      get children() {
-                        return createComponent(SecondTickerContext, {
-                          value: useSecondTicker(),
-                          get children() {
-                            return createComponent(DepositInstructionsPage, {
-                              params: { listing_id: LISTING_A },
-                              query: {},
-                            });
-                          },
-                        });
-                      },
-                    });
-                  },
-                });
-              },
-            });
-          },
-        }),
-      );
-      createEffect(
-        () => DOMText(tree()),
-        () => {},
-      );
-      flush();
-      return { dispose, tree };
-    });
-    const restoreEnv = () => {
-      if (before === undefined) Reflect.deleteProperty(globalThis, "document");
-      else Object.defineProperty(globalThis, "document", before);
-      if (previousNavigator === undefined) Reflect.deleteProperty(globalThis, "navigator");
-      else Object.defineProperty(globalThis, "navigator", previousNavigator);
-      installed.restore();
-    };
-    const find = (match: (node: TestElement) => boolean) => findElement(page.tree(), match);
-    return {
-      find,
-      text: () => DOMText(page.tree()),
-      button: (text: string) => find((node) => node.tag === "button" && DOMText(node) === text),
-      storage,
-      location: installed.fake.location,
-      clipboard,
-      reconfirm() {
-        confirmation.set({ revision: publicSessionPrimaryRevision() });
-      },
-      dispose() {
-        page.dispose();
-        flush();
-        restoreEnv();
-      },
-    };
-  } catch (error) {
-    if (before === undefined) Reflect.deleteProperty(globalThis, "document");
-    else Object.defineProperty(globalThis, "document", before);
-    if (previousNavigator === undefined) Reflect.deleteProperty(globalThis, "navigator");
-    else Object.defineProperty(globalThis, "navigator", previousNavigator);
-    installed.restore();
-    throw error;
-  }
+  const confirmation = createCell<{ readonly revision: string | null } | null>({ revision: null });
+  const { DepositInstructionsPage }: typeof import("./deposit-instructions") = await load(
+    "./deposit-instructions.tsx",
+  );
+  const page = await mountPublicPage({
+    url: PATH,
+    user: ALICE,
+    localStorage: storage,
+    sessionStorage: storage,
+    window: { isSecureContext: true, ...nativeIntervals() },
+    navigator: { clipboard: { writeText: async (text: string) => clipboard.push(text) } },
+    confirmation: () => confirmation(),
+    wrap: withSecondTicker,
+    render: () =>
+      createComponent(DepositInstructionsPage, { params: { listing_id: LISTING_A }, query: {} }),
+  });
+  return {
+    ...page,
+    storage,
+    clipboard,
+    reconfirm() {
+      confirmation.set({ revision: publicSessionPrimaryRevision() });
+    },
+  };
 }
 
 function write(request: { readonly init: RequestInit | undefined }): Record<string, unknown> {
@@ -216,7 +103,7 @@ function write(request: { readonly init: RequestInit | undefined }): Record<stri
 
 test("none 签发后读取 active，并只把预约码留在页面内存", async () => {
   let current: unknown = { state: "none" };
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     if (request.url.pathname === OWNED) {
       return response(
         listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
@@ -252,40 +139,35 @@ test("none 签发后读取 active，并只把预约码留在页面内存", async
     throw new Error(`未期望请求 ${request.url.pathname}`);
   });
   const page = await mount();
-  try {
-    await settle();
-    const issue = page.button("Create delivery instructions");
-    expect(issue).not.toBeNull();
-    controlEvent(issue, "onClick");
-    await settle();
-    expect(page.text()).toContain(CODE);
-    expect(page.text()).toContain("FixtureBot");
-    expect(page.text()).toContain("consign");
-    expect(page.location.href.includes(CODE)).toBe(false);
-    expect([...page.storage.values()].join("").includes(CODE)).toBe(false);
-    const copy = page.button("Copy code");
-    expect(copy).not.toBeNull();
-    controlEvent(copy, "onClick");
-    await settle();
-    expect(page.clipboard).toEqual([CODE]);
-    expect(page.text()).toContain("Reservation code copied.");
-    controlEvent(page.button("Copy recipient"), "onClick");
-    await settle();
-    expect(page.clipboard).toEqual([CODE, "FixtureBot"]);
-    expect(page.text()).toContain("Recipient copied.");
-    controlEvent(page.button("Copy subject"), "onClick");
-    await settle();
-    expect(page.clipboard).toEqual([CODE, "FixtureBot", "consign"]);
-    expect(page.text()).toContain("Subject copied.");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  const issue = page.button("Create delivery instructions");
+  expect(issue).not.toBeNull();
+  controlEvent(issue, "onClick");
+  await settle();
+  expect(page.text()).toContain(CODE);
+  expect(page.text()).toContain("FixtureBot");
+  expect(page.text()).toContain("consign");
+  expect(page.location.href.includes(CODE)).toBe(false);
+  expect([...page.storage.values()].join("").includes(CODE)).toBe(false);
+  const copy = page.button("Copy code");
+  expect(copy).not.toBeNull();
+  controlEvent(copy, "onClick");
+  await settle();
+  expect(page.clipboard).toEqual([CODE]);
+  expect(page.text()).toContain("Reservation code copied.");
+  controlEvent(page.button("Copy recipient"), "onClick");
+  await settle();
+  expect(page.clipboard).toEqual([CODE, "FixtureBot"]);
+  expect(page.text()).toContain("Recipient copied.");
+  controlEvent(page.button("Copy subject"), "onClick");
+  await settle();
+  expect(page.clipboard).toEqual([CODE, "FixtureBot", "consign"]);
+  expect(page.text()).toContain("Subject copied.");
 });
 
 test("过期后刷新回到 none，不再显示旧预约码", async () => {
   let current: unknown = active("2000-01-01T00:00:00Z");
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     if (request.url.pathname === OWNED) {
       return response(
         listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
@@ -295,25 +177,20 @@ test("过期后刷新回到 none，不再显示旧预约码", async () => {
     throw new Error(`未期望请求 ${request.url.pathname}`);
   });
   const page = await mount();
-  try {
-    await settle();
-    expect(page.text()).toContain("The deadline for sending the equipment has passed.");
-    current = { state: "none" };
-    controlEvent(page.button("Refresh instructions"), "onClick");
-    await settle();
-    expect(page.text()).toContain("No active delivery reservation.");
-    expect(page.text().includes(CODE)).toBe(false);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.text()).toContain("The deadline for sending the equipment has passed.");
+  current = { state: "none" };
+  controlEvent(page.button("Refresh instructions"), "onClick");
+  await settle();
+  expect(page.text()).toContain("No active delivery reservation.");
+  expect(page.text().includes(CODE)).toBe(false);
 });
 
 test("outcome_unknown 保留同一命令与正文，只允许原样重送", async () => {
   let current: unknown = { state: "none" };
   let writes = 0;
   const bodies: string[] = [];
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     if (request.url.pathname === OWNED) {
       return response(
         listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
@@ -350,30 +227,25 @@ test("outcome_unknown 保留同一命令与正文，只允许原样重送", asyn
     throw new Error(`未期望请求 ${request.url.pathname}`);
   });
   const page = await mount();
-  try {
-    await settle();
-    controlEvent(page.button("Create delivery instructions"), "onClick");
-    await settle();
-    expect(page.text()).toContain("Checking the result of your last submission");
-    const retry = page.button("Retry original request");
-    expect(retry).not.toBeNull();
-    controlEvent(retry, "onClick");
-    await settle();
-    expect(writes).toBe(2);
-    expect(bodies[1]).toBe(bodies[0]);
-    expect(page.text()).toContain(CODE);
-    expect(page.storage.get(`hv.consignment.pending.${ALICE.user_id}`)).toBe("null");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  controlEvent(page.button("Create delivery instructions"), "onClick");
+  await settle();
+  expect(page.text()).toContain("Checking the result of your last submission");
+  const retry = page.button("Retry original request");
+  expect(retry).not.toBeNull();
+  controlEvent(retry, "onClick");
+  await settle();
+  expect(writes).toBe(2);
+  expect(bodies[1]).toBe(bodies[0]);
+  expect(page.text()).toContain(CODE);
+  expect(page.storage.get(`hv.consignment.pending.${ALICE.user_id}`)).toBe("null");
 });
 
 test("非可信 5xx 仍只允许原命令原样重送", async () => {
   let current: unknown = { state: "none" };
   let writes = 0;
   const bodies: string[] = [];
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     if (request.url.pathname === OWNED) {
       return response(
         listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
@@ -409,24 +281,19 @@ test("非可信 5xx 仍只允许原命令原样重送", async () => {
     throw new Error(`未期望请求 ${request.url.pathname}`);
   });
   const page = await mount();
-  try {
-    await settle();
-    controlEvent(page.button("Create delivery instructions"), "onClick");
-    await settle();
-    expect(page.text()).toContain("Retry original request");
-    controlEvent(page.button("Retry original request"), "onClick");
-    await settle();
-    expect(writes).toBe(2);
-    expect(bodies[1]).toBe(bodies[0]);
-    expect(page.text()).toContain(CODE);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  controlEvent(page.button("Create delivery instructions"), "onClick");
+  await settle();
+  expect(page.text()).toContain("Retry original request");
+  controlEvent(page.button("Retry original request"), "onClick");
+  await settle();
+  expect(writes).toBe(2);
+  expect(bodies[1]).toBe(bodies[0]);
+  expect(page.text()).toContain(CODE);
 });
 
 test("可信 mail_unavailable 结束首次提交，不保留伪未决", async () => {
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     if (request.url.pathname === OWNED) {
       return response(
         listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
@@ -437,17 +304,12 @@ test("可信 mail_unavailable 结束首次提交，不保留伪未决", async ()
     throw new Error(`未期望请求 ${request.url.pathname}`);
   });
   const page = await mount();
-  try {
-    await settle();
-    controlEvent(page.button("Create delivery instructions"), "onClick");
-    await settle();
-    expect(page.text()).toContain("The mail account cannot accept consignments right now.");
-    expect(page.storage.get(`hv.consignment.pending.${ALICE.user_id}`)).toBe("null");
-    expect(page.button("Retry original request")).toBeNull();
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  controlEvent(page.button("Create delivery instructions"), "onClick");
+  await settle();
+  expect(page.text()).toContain("The mail account cannot accept consignments right now.");
+  expect(page.storage.get(`hv.consignment.pending.${ALICE.user_id}`)).toBe("null");
+  expect(page.button("Retry original request")).toBeNull();
 });
 
 test("depositWriteRejected 在重放期间不把前置守卫拒绝误判结案", () => {
@@ -474,7 +336,7 @@ test("预约重放遇 429 rate_limited 或 409 session_changed 时保留原 comm
   let current: unknown = { state: "none" };
   let writes = 0;
   const bodies: string[] = [];
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     if (request.url.pathname === OWNED) {
       return response(
         listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
@@ -512,44 +374,39 @@ test("预约重放遇 429 rate_limited 或 409 session_changed 时保留原 comm
     throw new Error(`未期望请求 ${request.url.pathname}`);
   });
   const page = await mount();
-  try {
-    await settle();
-    controlEvent(page.button("Create delivery instructions"), "onClick");
-    await settle();
-    const pendingKey = `hv.consignment.pending.${ALICE.user_id}`;
-    const frozen = page.storage.get(pendingKey);
-    expect(frozen).toBeTruthy();
+  await settle();
+  controlEvent(page.button("Create delivery instructions"), "onClick");
+  await settle();
+  const pendingKey = `hv.consignment.pending.${ALICE.user_id}`;
+  const frozen = page.storage.get(pendingKey);
+  expect(frozen).toBeTruthy();
 
-    // 第二次（重放）遇 429 rate_limited：保留未决与原 command_id。
-    controlEvent(page.button("Retry original request"), "onClick");
-    await settle();
-    expect(page.storage.get(pendingKey)).toBe(frozen);
-    expect(page.button("Retry original request")).not.toBeNull();
+  // 第二次（重放）遇 429 rate_limited：保留未决与原 command_id。
+  controlEvent(page.button("Retry original request"), "onClick");
+  await settle();
+  expect(page.storage.get(pendingKey)).toBe(frozen);
+  expect(page.button("Retry original request")).not.toBeNull();
 
-    // 第三次（重放）遇 409 session_changed：保留未决与原 command_id，暂停至会话复核同一账号后继续重放。
-    controlEvent(page.button("Retry original request"), "onClick");
-    await settle();
-    expect(page.storage.get(pendingKey)).toBe(frozen);
-    expect(page.text()).toContain("Retry is paused until your session and identity are confirmed.");
-    page.reconfirm();
-    await settle();
+  // 第三次（重放）遇 409 session_changed：保留未决与原 command_id，暂停至会话复核同一账号后继续重放。
+  controlEvent(page.button("Retry original request"), "onClick");
+  await settle();
+  expect(page.storage.get(pendingKey)).toBe(frozen);
+  expect(page.text()).toContain("Retry is paused until your session and identity are confirmed.");
+  page.reconfirm();
+  await settle();
 
-    // 第四次（重放）成功。
-    controlEvent(page.button("Retry original request"), "onClick");
-    await settle();
-    expect(writes).toBe(4);
-    expect(new Set(bodies).size).toBe(1);
-    expect(page.storage.get(pendingKey)).toBe("null");
-    expect(page.text()).toContain(CODE);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  // 第四次（重放）成功。
+  controlEvent(page.button("Retry original request"), "onClick");
+  await settle();
+  expect(writes).toBe(4);
+  expect(new Set(bodies).size).toBe(1);
+  expect(page.storage.get(pendingKey)).toBe("null");
+  expect(page.text()).toContain(CODE);
 });
 
 test("allowed_actions 不含 issue_reservation 时不渲染签发或重签按钮", async () => {
   let current: unknown = { state: "none" };
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     if (request.url.pathname === OWNED) {
       return response(listing("awaiting_deposit", { version: 3, allowed_actions: [] }));
     }
@@ -557,18 +414,13 @@ test("allowed_actions 不含 issue_reservation 时不渲染签发或重签按钮
     throw new Error(`未期望请求 ${request.url.pathname}`);
   });
   const page = await mount();
-  try {
-    await settle();
-    expect(page.button("Create delivery instructions")).toBeNull();
-    current = active();
-    window.dispatchEvent(new Event("focus"));
-    await settle();
-    expect(page.text()).toContain(CODE);
-    expect(page.button("Issue a new reservation")).toBeNull();
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.button("Create delivery instructions")).toBeNull();
+  current = active();
+  window.dispatchEvent(new Event("focus"));
+  await settle();
+  expect(page.text()).toContain(CODE);
+  expect(page.button("Issue a new reservation")).toBeNull();
 });
 
 test("活跃指引订阅 SecondTickerContext 与 estimatedNow：到点后无需刷新即切换为已过期", async () => {
@@ -577,7 +429,7 @@ test("活跃指引订阅 SecondTickerContext 与 estimatedNow：到点后无需�
   const start = Date.parse("2026-11-20T00:00:00Z");
   jest.setSystemTime(start);
   const expiresAt = "2026-11-20T00:00:02Z";
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     if (request.url.pathname === OWNED) {
       return response(
         listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
@@ -587,17 +439,12 @@ test("活跃指引订阅 SecondTickerContext 与 estimatedNow：到点后无需�
     throw new Error(`未期望请求 ${request.url.pathname}`);
   });
   const page = await mount();
-  try {
-    await settle();
-    expect(page.text()).toContain(CODE);
-    jest.advanceTimersByTime(2_000);
-    await settle();
-    expect(page.text()).toContain("The deadline for sending the equipment has passed.");
-    expect(page.text().includes(CODE)).toBe(false);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.text()).toContain(CODE);
+  jest.advanceTimersByTime(2_000);
+  await settle();
+  expect(page.text()).toContain("The deadline for sending the equipment has passed.");
+  expect(page.text().includes(CODE)).toBe(false);
 });
 
 test("窗口恢复焦点后台刷新不清空已显示的寄件指引", async () => {

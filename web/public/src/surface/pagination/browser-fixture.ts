@@ -3,6 +3,11 @@
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createRouter, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import {
+  cleanupAfterTest,
+  overrideContext,
+  stubGlobal,
+} from "@auction/web-shared/testing/cleanup-fixture";
 import { createRoot, flush, getOwner, runWithOwner, Show } from "solid-js";
 
 import { PublicPageRealtimeTargetContext } from "../board/realtime";
@@ -29,7 +34,7 @@ export function mountReadPage(
   mountElement?: (element: ReadPageElement) => void,
   rejectInitialWrites = false,
 ) {
-  const { fake, restore } = installFakeWindow(initialUrl);
+  const { fake } = installFakeWindow(initialUrl);
   fake.rejectWrites(rejectInitialWrites);
   const { location, writes } = fake;
   const storage = new Map<string, string>();
@@ -39,42 +44,34 @@ export function mountReadPage(
       setItem: (key: string, value: string) => storage.set(key, value),
     },
   });
-  const previousJsx = Object.getOwnPropertyDescriptor(globalThis, "jsx");
   const elements: ReadPageElement[] = [];
-  Object.defineProperty(globalThis, "jsx", {
-    configurable: true,
-    value: (tag: unknown, props: Record<string, unknown> | null, ...children: unknown[]) => {
+  stubGlobal(
+    "jsx",
+    (tag: unknown, props: Record<string, unknown> | null, ...children: unknown[]) => {
       const element = { tag, props: props ?? {}, children };
       elements.push(element);
       mountElement?.(element);
       return element;
     },
-  });
-  const oldRouter = RouterContext.defaultValue;
-  const oldInitial = InitialPublicLocationContext.defaultValue;
-  const oldRefresh = PublicRefreshGenerationContext.defaultValue;
-  const oldBidRefresh = PublicBidRefreshContext.defaultValue;
-  const oldPageTarget = PublicPageRealtimeTargetContext.defaultValue;
-  const oldLoading = PublicContentLoadingContext.defaultValue;
-  const oldWorld = WorldSwitchContext.defaultValue;
+  );
   const loading = createCell<ReadonlySet<number>>(new Set());
   const initial = initialPublicLocation();
   const root = createRoot((dispose) => {
     const owner = getOwner();
     const router = createRouter({ routes: PUBLIC_ROUTES });
     writes.length = 0;
-    RouterContext.defaultValue = router;
-    InitialPublicLocationContext.defaultValue = initial;
-    PublicRefreshGenerationContext.defaultValue = createCell(0);
-    PublicBidRefreshContext.defaultValue = createPublicBidRefresh();
-    PublicPageRealtimeTargetContext.defaultValue = createCell(null);
-    PublicContentLoadingContext.defaultValue = loading;
-    WorldSwitchContext.defaultValue = {
+    overrideContext(RouterContext, router);
+    overrideContext(InitialPublicLocationContext, initial);
+    overrideContext(PublicRefreshGenerationContext, createCell(0));
+    overrideContext(PublicBidRefreshContext, createPublicBidRefresh());
+    overrideContext(PublicPageRealtimeTargetContext, createCell(null));
+    overrideContext(PublicContentLoadingContext, loading);
+    overrideContext(WorldSwitchContext, {
       options: () => ["all", "main", "isekai"].map((value) => ({ value, disabled: false })),
       current: () => "all",
       choose: () => {},
       selectable: () => true,
-    };
+    });
     render();
     flush();
     // 与 Public 启动一致，交互开始前首次地址不再作为查询回退。
@@ -109,7 +106,8 @@ export function mountReadPage(
       return visibleElements;
     });
 
-  return {
+  let disposed = false;
+  const page = {
     location,
     writes,
     elements,
@@ -128,18 +126,12 @@ export function mountReadPage(
       flush();
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
       root.dispose();
       flush();
-      RouterContext.defaultValue = oldRouter;
-      InitialPublicLocationContext.defaultValue = oldInitial;
-      PublicRefreshGenerationContext.defaultValue = oldRefresh;
-      PublicBidRefreshContext.defaultValue = oldBidRefresh;
-      PublicPageRealtimeTargetContext.defaultValue = oldPageTarget;
-      PublicContentLoadingContext.defaultValue = oldLoading;
-      WorldSwitchContext.defaultValue = oldWorld;
-      restore();
-      if (previousJsx === undefined) Reflect.deleteProperty(globalThis, "jsx");
-      else Object.defineProperty(globalThis, "jsx", previousJsx);
     },
   };
+  cleanupAfterTest(page.dispose);
+  return page;
 }

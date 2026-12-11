@@ -2,7 +2,7 @@
 
 import { RouterContext } from "@auction/web-shared/router/context";
 import { openRouter } from "@auction/web-shared/router/test-window";
-import { LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
+import { LocaleSessionContext, type t } from "@auction/web-shared/ui/i18n/session";
 import type { JSX } from "@solidjs/web";
 import { createRoot, flush } from "solid-js";
 
@@ -30,10 +30,11 @@ interface TreeFixture {
   elements(predicate: (node: TestElement) => boolean): TestElement[];
 }
 
-/** 在内存历史和真实 Solid owner 内运行用例；使用译文 bundle 的局部替身。 */
+/** 在内存历史和真实 Solid owner 内运行用例；使用译文 bundle 的局部替身。`browserRequest` 让相对地址能构造 Request。 */
 export async function withAdminTree(
   href: string,
   run: (tree: TreeFixture) => void | Promise<void>,
+  options: { readonly browserRequest?: boolean; readonly translate?: typeof t } = {},
 ): Promise<void> {
   const { AdminSessionHostContext } = await loadRenderModule<
     Pick<typeof import("../auth/shell"), "AdminSessionHostContext">
@@ -42,7 +43,8 @@ export async function withAdminTree(
   const scope = cleanupScope();
   scope.defer(requests.cleanup);
   try {
-    scope.defer(installAdminTranslation());
+    if (options.browserRequest) requests.installBrowserRequest();
+    scope.defer(installAdminTranslation(options.translate));
     const document = installTestDocument();
     scope.defer(document.restore);
     scope.defer(preserveProperty(globalThis, "window"));

@@ -18,11 +18,15 @@ import { requireElement, withAdminTree } from "../settlement/settlement-tree-fix
 import { settle } from "../solid-dom-fixture";
 import {
   adminDetail,
+  button,
+  commandIdOf,
   DETAIL,
   DETAIL_PAGE,
   failure,
   heldListing,
   LISTING_ID,
+  present,
+  reply,
   success,
 } from "./consignment-fixture";
 
@@ -74,23 +78,7 @@ function confirmReceipt(commandId: string) {
   };
 }
 
-function commandId(body: string): string {
-  const id = parseJsonObject(body, "灭失命令").command_id;
-  if (typeof id !== "string") throw new Error("内存命令没有 ID");
-  return id;
-}
-
-function reply(value: { readonly status?: number; readonly body: string }): Response {
-  return new Response(value.body, { status: value.status ?? 200 });
-}
-
-function button(tree: View, text: string) {
-  return tree.find((node) => node.tag === "button" && node.textContent === text);
-}
-
-function present(tree: View, text: string): boolean {
-  return tree.find((node) => node.textContent.includes(text)) !== null;
-}
+const commandId = (body: string): string => commandIdOf(body, "灭失命令");
 
 function byId(tree: View, id: string) {
   return requireElement(

@@ -1,22 +1,10 @@
 // 购买确认页与订单详情页：金额口径、结果未知只原样重放、金额按角色显示、非本人 404。
 
 import { expect, test } from "bun:test";
-import { createCell } from "@auction/web-shared/reactive/cell";
-import { ok } from "@auction/web-shared/result";
-import { createRouter, RouterContext } from "@auction/web-shared/router";
-import { installFakeWindow } from "@auction/web-shared/router/test-window";
-import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
-import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
-import { children, createComponent, createEffect, createRoot, type Element, flush } from "solid-js";
+import { createComponent, type Element } from "solid-js";
 
 import { solidRenderer } from "../../../../tooling/test-solid-render";
-import { findElement, type TestElement } from "../catalog/command-scope-fixture.test";
-import {
-  PublicCommandOwnerContext,
-  type PublicSessionResource,
-  PublicSessionResourceContext,
-  type PublicSessionResult,
-} from "../index";
+import type { TestElement } from "../catalog/command-scope-fixture.test";
 import { ALICE } from "../shell/session-fixture";
 import {
   buyerOrder,
@@ -27,9 +15,9 @@ import {
   ORDERS_PATH,
   sellerOrder,
 } from "./order-fixture.test";
+import { mountPublicPage } from "./page-mount-fixture";
 import {
   controlEvent,
-  DOMText,
   failure,
   fakeFetch,
   LISTING_A,
@@ -83,82 +71,16 @@ async function mount(
   file: string,
   storage = new Map<string, string>(),
 ): Promise<Harness> {
-  const installed = installFakeWindow(path);
-  const fakeStorage = {
-    getItem: (key: string) => storage.get(key) ?? null,
-    setItem: (key: string, value: string) => storage.set(key, value),
-    removeItem: (key: string) => storage.delete(key),
-  };
-  Object.assign(installed.fake, {
-    isSecureContext: true,
-    localStorage: fakeStorage,
-    sessionStorage: fakeStorage,
-  });
-  const before = Object.getOwnPropertyDescriptor(globalThis, "document");
-  Object.defineProperty(globalThis, "document", {
-    configurable: true,
-    value: Object.assign(new EventTarget(), { hidden: false }),
-  });
-  const ftl = await Bun.file(`${import.meta.dir}/../../../i18n/en.ftl`).text();
-  const bundle = buildBundle("en", ftl, "en", null);
-  if (!bundle.ok) throw new Error("夹具译文加载失败");
-  const session = createCell<PublicSessionResult | undefined>(ok(ALICE));
-  const owner = createCell<string | null>(ALICE.user_id);
-  const authority: PublicSessionResource = Object.assign(session, {
-    state: () => "ready" as const,
-    restart() {},
-    cancel() {},
-    clear: () => session.set(undefined),
-    confirmation: () => ({ revision: null }),
-  });
   const module = await load(file);
-  const mounted = createRoot((dispose) => {
-    const locale = createLocaleSession(bundle.value, "en");
-    const router = createRouter({ routes: [] });
-    const tree = children(() =>
-      createComponent(LocaleSessionContext, {
-        value: locale,
-        get children() {
-          return createComponent(RouterContext, {
-            value: router,
-            get children() {
-              return createComponent(PublicSessionResourceContext, {
-                value: authority,
-                get children() {
-                  return createComponent(PublicCommandOwnerContext, {
-                    value: owner,
-                    get children() {
-                      return page(module);
-                    },
-                  });
-                },
-              });
-            },
-          });
-        },
-      }),
-    );
-    createEffect(
-      () => DOMText(tree()),
-      () => {},
-    );
-    flush();
-    return { dispose, tree };
+  const mounted = await mountPublicPage({
+    url: path,
+    user: ALICE,
+    localStorage: storage,
+    sessionStorage: storage,
+    window: { isSecureContext: true },
+    render: () => page(module),
   });
-  return {
-    text: () => DOMText(mounted.tree()),
-    button: (text: string) =>
-      findElement(mounted.tree(), (node) => node.tag === "button" && DOMText(node) === text),
-    storage,
-    location: installed.fake.location,
-    dispose() {
-      mounted.dispose();
-      flush();
-      if (before === undefined) Reflect.deleteProperty(globalThis, "document");
-      else Object.defineProperty(globalThis, "document", before);
-      installed.restore();
-    },
-  };
+  return { ...mounted, storage };
 }
 
 type PurchaseModule = typeof import("./purchase-confirm");
@@ -228,20 +150,13 @@ test.each([
 ] as const)("确认页显示标价 P；%s 的 COD 口径与载体本金", async (world, cod, carrier) => {
   const listing = detail(LISTING_A, true);
   const shown = { ...listing, summary: { ...listing.summary, world_id: world, price: 101 } };
-  const transport = fakeFetch(({ url }) =>
-    url.pathname === STATUS_PATH ? purchasableStatus() : response(shown),
-  );
+  fakeFetch(({ url }) => (url.pathname === STATUS_PATH ? purchasableStatus() : response(shown)));
   const page = await purchasePage();
-  try {
-    await settle();
-    expect(page.text()).toContain("Asking price (Credits)101");
-    expect(page.text()).toContain(cod);
-    expect(page.text().includes("Carrier Credits included1")).toBe(carrier);
-    expect(page.button("Buy now")?.attributes.disabled).toBe(false);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.text()).toContain("Asking price (Credits)101");
+  expect(page.text()).toContain(cod);
+  expect(page.text().includes("Carrier Credits included1")).toBe(carrier);
+  expect(page.button("Buy now")?.attributes.disabled).toBe(false);
 });
 
 test.each([
@@ -256,7 +171,7 @@ test.each([
 ] as const)("购买遇 %s 只能原样重放同一命令，不另起新命令", async (_name, firstReply) => {
   let writes = 0;
   const bodies: string[] = [];
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     const { pathname } = request.url;
     if (pathname === STATUS_PATH) return purchasableStatus();
     // 回执查询 404 只代表当次未见，才放行原样重放。
@@ -270,53 +185,43 @@ test.each([
     return response(detail(LISTING_A, true));
   });
   const page = await purchasePage();
-  try {
-    await settle();
-    controlEvent(page.button("Buy now"), "onClick");
-    await settle();
-    expect(writes).toBe(1);
-    expect(page.text()).toContain("The result of your purchase is unknown");
-    // 未决期间不能发起新购买：按钮禁用，点击不产生第二条命令。
-    expect(page.button("Buy now")?.attributes.disabled).toBe(true);
-    controlEvent(page.button("Buy now"), "onClick");
-    await settle();
-    expect(writes).toBe(1);
-    controlEvent(page.button("Retry the same purchase"), "onClick");
-    await settle();
-    expect(writes).toBe(2);
-    expect(bodies[1]).toBe(bodies[0]);
-    expect(page.location.pathname).toBe(`/consignment/orders/${CONTRACT_A}`);
-    expect([...page.storage.values()]).toEqual(["null"]);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  controlEvent(page.button("Buy now"), "onClick");
+  await settle();
+  expect(writes).toBe(1);
+  expect(page.text()).toContain("The result of your purchase is unknown");
+  // 未决期间不能发起新购买：按钮禁用，点击不产生第二条命令。
+  expect(page.button("Buy now")?.attributes.disabled).toBe(true);
+  controlEvent(page.button("Buy now"), "onClick");
+  await settle();
+  expect(writes).toBe(1);
+  controlEvent(page.button("Retry the same purchase"), "onClick");
+  await settle();
+  expect(writes).toBe(2);
+  expect(bodies[1]).toBe(bodies[0]);
+  expect(page.location.pathname).toBe(`/consignment/orders/${CONTRACT_A}`);
+  expect([...page.storage.values()]).toEqual(["null"]);
 });
 
 for (const verified of [false, true]) {
   test(`购买确认的卖家一栏${verified ? "不标" : "标注"}卖家自填、未验证`, async () => {
     const listing = detail(LISTING_A, true);
-    const transport = fakeFetch(({ url }) =>
+    fakeFetch(({ url }) =>
       url.pathname === STATUS_PATH
         ? purchasableStatus()
         : response({ ...listing, summary: { ...listing.summary, seller_verified: verified } }),
     );
     const page = await purchasePage();
-    try {
-      await settle();
-      expect(page.text()).toContain("Buy now");
-      expect(page.text().includes("Self-reported by the seller, not verified")).toBe(!verified);
-    } finally {
-      page.dispose();
-      transport.restore();
-    }
+    await settle();
+    expect(page.text()).toContain("Buy now");
+    expect(page.text().includes("Self-reported by the seller, not verified")).toBe(!verified);
   });
 }
 
 test("确定拒绝 price_changed 结案并允许重新确认，旧命令不再重放", async () => {
   let writes = 0;
   const commands: unknown[] = [];
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     const { pathname } = request.url;
     if (pathname === STATUS_PATH) return purchasableStatus();
     if (pathname === PURCHASE) {
@@ -327,21 +232,16 @@ test("确定拒绝 price_changed 结案并允许重新确认，旧命令不再�
     return response(detail(LISTING_A, true));
   });
   const page = await purchasePage();
-  try {
-    await settle();
-    controlEvent(page.button("Buy now"), "onClick");
-    await settle();
-    expect(page.text()).toContain("The asking price changed");
-    expect([...page.storage.values()]).toEqual(["null"]);
-    expect(page.button("Retry the same purchase")).toBeNull();
-    controlEvent(page.button("Buy now"), "onClick");
-    await settle();
-    expect(writes).toBe(2);
-    expect(commands[1]).not.toBe(commands[0]);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  controlEvent(page.button("Buy now"), "onClick");
+  await settle();
+  expect(page.text()).toContain("The asking price changed");
+  expect([...page.storage.values()]).toEqual(["null"]);
+  expect(page.button("Retry the same purchase")).toBeNull();
+  controlEvent(page.button("Buy now"), "onClick");
+  await settle();
+  expect(writes).toBe(2);
+  expect(commands[1]).not.toBe(commands[0]);
 });
 
 test("会话里留有未决购买时刷新页面只给原样重放，不开新购买", async () => {
@@ -356,7 +256,7 @@ test("会话里留有未决购买时刷新页面只给原样重放，不开新�
     [`hv.consignment.purchase.pending.${ALICE.user_id}`, JSON.stringify(record)],
   ]);
   const bodies: string[] = [];
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     const { pathname } = request.url;
     if (pathname === STATUS_PATH) return purchasableStatus();
     if (pathname.startsWith(RECEIPTS)) return failure(404, "command_not_found");
@@ -367,20 +267,15 @@ test("会话里留有未决购买时刷新页面只给原样重放，不开新�
     return response(detail(LISTING_A, true));
   });
   const page = await purchasePage(storage);
-  try {
-    await settle();
-    expect(page.button("Buy now")?.attributes.disabled).toBe(true);
-    controlEvent(page.button("Retry the same purchase"), "onClick");
-    await settle();
-    expect(JSON.parse(bodies[0] ?? "{}")).toEqual({
-      command_id: COMMAND_A,
-      expected_version: 5,
-      expected_price: 101,
-    });
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.button("Buy now")?.attributes.disabled).toBe(true);
+  controlEvent(page.button("Retry the same purchase"), "onClick");
+  await settle();
+  expect(JSON.parse(bodies[0] ?? "{}")).toEqual({
+    command_id: COMMAND_A,
+    expected_version: 5,
+    expected_price: 101,
+  });
 });
 
 test("本人订单页按角色显示金额：买方只见 P 与 COD，卖方另见 F 与 S", async () => {
@@ -390,33 +285,25 @@ test("本人订单页按角色显示金额：买方只见 P 与 COD，卖方另�
   ] as const) {
     const transport = fakeFetch(() => response(order));
     const page = await orderPage();
-    try {
-      await settle();
-      expect(page.text()).toContain("Asking price (Credits)101");
-      expect(page.text().includes("Fee (Credits)5")).toBe(seesSplit);
-      expect(page.text().includes("Seller proceeds (Credits)96")).toBe(seesSplit);
-      // 买方在 isekai 的 COD 是 P + 1；卖方不付款，不显示 COD。
-      expect(page.text().includes("COD you pay in game (Credits)102")).toBe(!seesSplit);
-    } finally {
-      page.dispose();
-      transport.restore();
-    }
+    await settle();
+    expect(page.text()).toContain("Asking price (Credits)101");
+    expect(page.text().includes("Fee (Credits)5")).toBe(seesSplit);
+    expect(page.text().includes("Seller proceeds (Credits)96")).toBe(seesSplit);
+    // 买方在 isekai 的 COD 是 P + 1；卖方不付款，不显示 COD。
+    expect(page.text().includes("COD you pay in game (Credits)102")).toBe(!seesSplit);
+    page.dispose();
+    transport.restore();
   }
 });
 
 test("非本人订单（404 listing_not_found）只显示未找到，不显示任何订单内容", async () => {
-  const transport = fakeFetch((request) =>
+  fakeFetch((request) =>
     request.url.pathname === `${ORDERS_PATH}/${CONTRACT_A}`
       ? failure(404, "listing_not_found")
       : response(buyerOrder()),
   );
   const page = await orderPage();
-  try {
-    await settle();
-    expect(page.text()).toContain("This order does not exist.");
-    expect(page.text().includes("Asking price")).toBe(false);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.text()).toContain("This order does not exist.");
+  expect(page.text().includes("Asking price")).toBe(false);
 });

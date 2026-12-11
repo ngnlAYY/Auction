@@ -15,7 +15,15 @@ import {
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
 import { settle } from "../solid-dom-fixture";
-import { failure, success } from "./consignment-fixture";
+import {
+  button,
+  commandIdOf,
+  failure,
+  present,
+  reply,
+  requestPath,
+  success,
+} from "./consignment-fixture";
 
 type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];
 
@@ -39,14 +47,6 @@ function receipt(commandId: string) {
   };
 }
 
-function path(request: ReturnType<typeof recordRequest>): string {
-  return new URL(request.url, "https://auction.test").pathname;
-}
-
-function reply(value: { readonly status?: number; readonly body: string }): Response {
-  return new Response(value.body, { status: value.status ?? 200 });
-}
-
 /** 202 accepted 回执；`contractVersion` 让用例构造与请求不符的回执。 */
 function accepted(commandIdValue: string, data: Record<string, unknown>, contractVersion: number) {
   return reply({
@@ -65,19 +65,7 @@ function accepted(commandIdValue: string, data: Record<string, unknown>, contrac
   });
 }
 
-function commandId(body: string): string {
-  const id = parseJsonObject(body, "订单处置命令").command_id;
-  if (typeof id !== "string") throw new Error("内存命令没有 ID");
-  return id;
-}
-
-function button(tree: Pick<Tree, "find">, text: string) {
-  return tree.find((node) => node.tag === "button" && node.textContent === text);
-}
-
-function present(tree: Pick<Tree, "find">, text: string): boolean {
-  return tree.find((node) => node.textContent.includes(text)) !== null;
-}
+const commandId = (body: string): string => commandIdOf(body, "订单处置命令");
 
 async function withPanel(run: (tree: Tree, mount: () => void) => Promise<void>): Promise<void> {
   await withAdminTree(`/consignment/orders/${CONTRACT}`, async (tree) => {
@@ -121,7 +109,7 @@ test("未知写：保留原命令 ID 与原正文，只能原样重试", async (
     const posts: string[] = [];
     const restore = installFixtureFetch(async (input, init) => {
       const request = recordRequest(input, init);
-      switch (path(request)) {
+      switch (requestPath(request)) {
         case SESSION:
           return Response.json(TEST_SESSION_BODY);
         case RESOLVE:
@@ -167,7 +155,7 @@ test("相反付款未了结：确定拒绝，显示专用提示且不提供重�
     let posts = 0;
     const restore = installFixtureFetch(async (input, init) => {
       const request = recordRequest(input, init);
-      switch (path(request)) {
+      switch (requestPath(request)) {
         case SESSION:
           return Response.json(TEST_SESSION_BODY);
         case RESOLVE:
@@ -196,7 +184,7 @@ test("表单动作是 wire 闭集的子集，且每个动作都能组成合法�
     tree.requests.installBrowserRequest();
     const restore = installFixtureFetch(async (input, init) => {
       const request = recordRequest(input, init);
-      if (path(request) === SESSION) return Response.json(TEST_SESSION_BODY);
+      if (requestPath(request) === SESSION) return Response.json(TEST_SESSION_BODY);
       throw new Error("未预期的内存请求");
     });
     try {
@@ -235,7 +223,7 @@ test("证据 ID 输入遵循 rustTrim：不吞 \\uFEFF 且阻止发送（WS-13�
     const posts: string[] = [];
     const restore = installFixtureFetch(async (input, init) => {
       const request = recordRequest(input, init);
-      switch (path(request)) {
+      switch (requestPath(request)) {
         case SESSION:
           return Response.json(TEST_SESSION_BODY);
         case RESOLVE:
@@ -281,8 +269,8 @@ test.each([
     const posts: string[] = [];
     const restore = installFixtureFetch(async (input, init) => {
       const request = recordRequest(input, init);
-      if (path(request) === SESSION) return Response.json(TEST_SESSION_BODY);
-      if (path(request) !== target) throw new Error("未预期的内存请求");
+      if (requestPath(request) === SESSION) return Response.json(TEST_SESSION_BODY);
+      if (requestPath(request) !== target) throw new Error("未预期的内存请求");
       posts.push(request.body);
       const version = posts.length === 1 ? 9 : 3;
       return kind === "recheck"

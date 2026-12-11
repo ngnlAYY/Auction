@@ -1,6 +1,7 @@
 // 出价、履约页面的目录门禁、按需翻页与地址写入失败恢复。
 
 import { expect, jest, onTestFinished, spyOn, test } from "bun:test";
+import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import { flush } from "solid-js";
 
@@ -82,13 +83,6 @@ function directoryPage(
   });
 }
 
-async function settleRead() {
-  for (let turn = 0; turn < 3; turn += 1) {
-    await Bun.sleep(0);
-    flush();
-  }
-}
-
 test("履约进度页在目录确认为空时不渲染场次下拉框，有场次时渲染", async () => {
   for (const [auctions, rendered] of [
     [[], false],
@@ -97,7 +91,7 @@ test("履约进度页在目录确认为空时不渲染场次下拉框，有场�
     const reads = mockReadRequests(auctions, undefined, auctions.length);
     const page = await mountRoundPage("/fulfillment", false);
     try {
-      await settleRead();
+      await settleTurns(3);
       const select = page.find(
         (element) => element.tag === "select" && element.attributes.name === "auction",
       );
@@ -132,14 +126,14 @@ test.each(
     expect(mounted.loading.peek().size).toBe(0);
   };
   try {
-    await settleRead();
+    await settleTurns(3);
     expectBlocked();
     mounted.rejectWrites(false);
     mounted.router.push(`${path}?world=also-bad`);
     expect(mounted.location.pathname).toBe(path);
     mounted.rejectWrites(true);
     mounted.back();
-    await settleRead();
+    await settleTurns(3);
     expectBlocked();
   } finally {
     mounted.dispose();
@@ -163,7 +157,7 @@ test.each(
   const directory = () => reads.urls.filter((url) => url.pathname === "/api/v1/auctions");
   const body = () => reads.urls.filter((url) => url.pathname.endsWith(`/${api}`));
   try {
-    await settleRead();
+    await settleTurns(3);
     const error = () => page.find(({ attributes }) => attributes.id === "public-read-world-error");
     expect(renderedText(error())).toContain(
       t(world.includes("&") ? "filter-error-duplicate" : "world-invalid-link"),
@@ -182,7 +176,7 @@ test.each(
     if (choose === null) throw new Error("未挂载世界修正按钮");
     page.rejectWrites(true);
     choose.click();
-    await settleRead();
+    await settleTurns(3);
     expect(directory()).toEqual([]);
     expect(body()).toEqual([]);
     expect(page.location.search).toBe(search);
@@ -190,7 +184,7 @@ test.each(
 
     page.rejectWrites(false);
     choose.click();
-    await settleRead();
+    await settleTurns(3);
     expect(error()).toBeNull();
     expect(page.location.searchParams.getAll("world")).toEqual(selected === null ? [] : [selected]);
     expect(page.location.search).toContain("keep=%2b%20x");
@@ -376,7 +370,7 @@ test.each(pages.flatMap((entry) => [3, 1002].map((page) => [...entry, page] as c
     const search = `?world=main&page=${page}&page_size=10`;
     const mounted = mountReadPage(`${path}${search}`, render);
     try {
-      await settleRead();
+      await settleTurns(3);
       const body = reads.urls.filter(
         (url) => url.pathname === `/api/v1/auctions/${LATEST.id}/${api}`,
       );
@@ -400,7 +394,7 @@ test.each(pages)(
     const reads = mockReadRequests([LATEST], undefined, 1);
     const mounted = mountReadPage(`${path}?auction=${LATEST.id}&lot=One%0A12`, render);
     try {
-      await settleRead();
+      await settleTurns(3);
       const input = mounted.elements.find(
         ({ tag, props }) => tag === "input" && props.name === "lot",
       );
@@ -459,7 +453,7 @@ test.each(pages)(
     const mounted = mountReadPage(`${path}?world=main`, render);
     const body = `/api/v1/auctions/${LATEST.id}/${api}`;
     try {
-      await settleRead();
+      await settleTurns(3);
       expect(mounted.location.searchParams.get("auction")).toBe(LATEST.id);
       expect(reads.urls.map((url) => url.pathname)).toContain(body);
       expect(
@@ -473,17 +467,17 @@ test.each(pages)(
       )?.props.onFocus;
       if (typeof focus !== "function") throw new Error("未挂载场次下拉框");
       focus();
-      await settleRead();
+      await settleTurns(3);
       expect(
         reads.urls.filter(
           (url) => url.pathname === "/api/v1/auctions" && url.searchParams.get("page") === "2",
         ),
       ).toHaveLength(1);
       continuation.resolve(directoryPage([OLDER], 2, 201));
-      await settleRead();
+      await settleTurns(3);
       expect(reads.urls.filter((url) => url.pathname === body)).toHaveLength(1);
       focus();
-      await settleRead();
+      await settleTurns(3);
       expect(
         reads.urls.filter(
           (url) => url.pathname === "/api/v1/auctions" && url.searchParams.get("page") === "2",
@@ -503,12 +497,12 @@ test("全部世界中的异世界首页不能提前确认为默认场次", async
   const reads = mockReadRequests(isekai, () => continuation.promise);
   const mounted = mountReadPage("/fulfillment", Fulfillment);
   try {
-    await settleRead();
+    await settleTurns(3);
     expect(reads.urls.some((url) => url.searchParams.get("page") === "2")).toBe(true);
     expect(reads.urls.some((url) => url.pathname.endsWith("/fulfillment"))).toBe(false);
 
     continuation.resolve(directoryPage([OLDER], 2, 201));
-    await settleRead();
+    await settleTurns(3);
     expect(mounted.location.searchParams.get("auction")).toBe(OLDER.id);
     const body = reads.urls.find((url) => url.pathname.endsWith("/fulfillment"));
     expect(body?.pathname).toBe(`/api/v1/auctions/${OLDER.id}/fulfillment`);
@@ -525,14 +519,14 @@ test.each(pages)("%s 切换到非法世界后，旧目录迟到也不续读或�
   const reads = mockReadRequests(FIRST_PAGE, () => latePage.promise);
   const mounted = mountReadPage(`${path}?world=main&auction=${OLDER.id}`, render);
   try {
-    await settleRead();
+    await settleTurns(3);
     const before = reads.urls.filter((url) => url.pathname === "/api/v1/auctions").length;
     expect(reads.urls.some((url) => url.searchParams.get("page") === "2")).toBe(true);
     const search = `?world=bad&auction=${OLDER.id}`;
     mounted.router.push(`${path}${search}`);
-    await settleRead();
+    await settleTurns(3);
     latePage.resolve(directoryPage([OLDER], 2, 201));
-    await settleRead();
+    await settleTurns(3);
     expect(mounted.location.search).toBe(search);
     expect(reads.urls.filter((url) => url.pathname === "/api/v1/auctions")).toHaveLength(before);
     expect(reads.urls.some((url) => url.pathname.endsWith(`/${api}`))).toBe(false);
@@ -553,13 +547,13 @@ test.each(pages)(
       render,
     );
     try {
-      await settleRead();
+      await settleTurns(3);
       expect(reads.urls.some((url) => url.pathname.endsWith(`/${api}`))).toBe(false);
       expect(reads.urls.some((url) => url.searchParams.get("page") === "2")).toBe(true);
       const expectedPage = path === "/fulfillment" ? "101" : "51";
       expect(mounted.location.searchParams.get("page")).toBe(expectedPage);
       continuation.resolve(directoryPage([OLDER], 2, 201));
-      await settleRead();
+      await settleTurns(3);
       const body = reads.urls.find((url) => url.pathname.endsWith(`/${api}`));
       expect(body?.pathname).toBe(`/api/v1/auctions/${OLDER.id}/${api}`);
       expect(body?.searchParams.get("page")).toBe(expectedPage);
@@ -578,7 +572,7 @@ test.each(pages)("%s 单场自动替换被拒后结束加载，手动选择可�
   const mounted = mountReadPage(path, render);
   mounted.rejectWrites(true);
   try {
-    await settleRead();
+    await settleTurns(3);
     expect(mounted.location.searchParams.has("auction")).toBe(false);
     expect(mounted.loading.peek().size).toBe(0);
     expect(reads.urls.some((url) => url.pathname.endsWith(`/${api}`))).toBe(false);
@@ -594,7 +588,7 @@ test.each(pages)("%s 单场自动替换被拒后结束加载，手动选择可�
     mounted.rejectWrites(false);
     select.value = LATEST.id;
     change({ currentTarget: select });
-    await settleRead();
+    await settleTurns(3);
     expect(mounted.location.searchParams.get("auction")).toBe(LATEST.id);
     expect(reads.urls.some((url) => url.pathname === `/api/v1/auctions/${LATEST.id}/${api}`)).toBe(
       true,

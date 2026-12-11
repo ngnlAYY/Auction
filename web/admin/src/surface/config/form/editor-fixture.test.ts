@@ -7,7 +7,7 @@ import { createRoot, flush } from "solid-js";
 import { fetchAdminRuntimeConfig } from "../../../api/runtime-config";
 import { cleanupScope } from "../../../test-scope-fixture";
 import { createElement, installTestDocument, required, setProp } from "../../solid-dom-fixture";
-import { configPage } from "../config-page-fixture.test";
+import { configPage } from "../config-page-fixture";
 import {
   accepted,
   CONFIG_PROJECTION_QUERY,

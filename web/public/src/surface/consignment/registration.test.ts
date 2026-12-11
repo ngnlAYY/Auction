@@ -47,32 +47,27 @@ const WITHDRAW = "Cancel listing";
 test("匿名选择寄售时沿用登录后返回原页，不启动本人请求", async () => {
   const transport = fakeFetch(() => response(status(true)));
   const page = await mountPrivate(NEW, null);
-  try {
-    await settle();
-    expect(page.errors).toEqual([]);
-    expect(page.find((node) => node.tag === "h1")?.attributes).toBeDefined();
-    expect(page.text()).toContain("Register equipment");
-    expect(page.text()).toContain("Open worlds: Main · Isekai");
-    expect(page.find((node) => node.attributes.href === "/consignment")).not.toBeNull();
-    controlEvent(
-      page.find(
-        (node) =>
-          node.tag === "input" &&
-          node.attributes.type === "radio" &&
-          node.attributes.value === "consigned",
-      ),
-      "onChange",
-      "consigned",
-    );
-    expect(
-      page.find((node) => node.attributes.href === "/login?return_to=%2Fconsignment%2Fnew"),
-    ).not.toBeNull();
-    expect(page.input("password")).toBeNull();
-    expect(transport.requests.map(({ url }) => url.pathname)).toEqual([STATUS_PATH]);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.errors).toEqual([]);
+  expect(page.find((node) => node.tag === "h1")?.attributes).toBeDefined();
+  expect(page.text()).toContain("Register equipment");
+  expect(page.text()).toContain("Open worlds: Main · Isekai");
+  expect(page.find((node) => node.attributes.href === "/consignment")).not.toBeNull();
+  controlEvent(
+    page.find(
+      (node) =>
+        node.tag === "input" &&
+        node.attributes.type === "radio" &&
+        node.attributes.value === "consigned",
+    ),
+    "onChange",
+    "consigned",
+  );
+  expect(
+    page.find((node) => node.attributes.href === "/login?return_to=%2Fconsignment%2Fnew"),
+  ).not.toBeNull();
+  expect(page.input("password")).toBeNull();
+  expect(transport.requests.map(({ url }) => url.pathname)).toEqual([STATUS_PATH]);
 });
 
 test("formatFeeRatePercent 与页面辅助函数格式化基点费率", () => {
@@ -89,35 +84,30 @@ test("formatFeeRatePercent 与页面辅助函数格式化基点费率", () => {
 });
 
 test("合法装备链接只投影世界和字符串编号，报价为预计值并向下取整", async () => {
-  const transport = fakeFetch(() => response({ ...status(true), fee_bps: 5000 }));
+  fakeFetch(() => response({ ...status(true), fee_bps: 5000 }));
   const page = await mountPrivate(NEW);
-  try {
-    await settle();
-    expect(page.errors).toEqual([]);
-    expect(page.find((node) => node.attributes.href === "/consignment")).not.toBeNull();
-    expect(page.find((node) => node.attributes.href === "/consignment/me")).not.toBeNull();
-    expect(page.text()).toContain("Choose a listing mode first.");
-    expect(page.text()).toContain("50% fee");
-    expect(page.text()).toContain("No fee");
-    expect(page.button(SUBMIT)?.attributes.disabled).toBe(true);
-    fill(page, "consigned", `<${ISEKAI_URL}>。`);
-    await settle();
-    expect(page.text()).toContain("Equipment ID42");
-    expect(page.text()).toContain("Isekai");
-    expect(page.text()).toContain("Estimated fee50c");
-    expect(page.text()).toContain("Estimated seller proceeds51c");
-    expect(page.text()).toContain("hvdata.gisadan.dev");
-    expect(page.text().includes(FIXTURE_KEY)).toBe(false);
-    expect(page.button(SUBMIT)?.attributes.disabled).toBe(false);
-    assertNoSecret(page);
-    fill(page, "direct");
-    expect(page.text()).toContain("Estimated fee0K");
-    expect(page.text()).toContain("Estimated seller proceeds101c");
-    expect(page.button(SUBMIT)?.attributes.disabled).toBe(false);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.errors).toEqual([]);
+  expect(page.find((node) => node.attributes.href === "/consignment")).not.toBeNull();
+  expect(page.find((node) => node.attributes.href === "/consignment/me")).not.toBeNull();
+  expect(page.text()).toContain("Choose a listing mode first.");
+  expect(page.text()).toContain("50% fee");
+  expect(page.text()).toContain("No fee");
+  expect(page.button(SUBMIT)?.attributes.disabled).toBe(true);
+  fill(page, "consigned", `<${ISEKAI_URL}>。`);
+  await settle();
+  expect(page.text()).toContain("Equipment ID42");
+  expect(page.text()).toContain("Isekai");
+  expect(page.text()).toContain("Estimated fee50c");
+  expect(page.text()).toContain("Estimated seller proceeds51c");
+  expect(page.text()).toContain("hvdata.gisadan.dev");
+  expect(page.text().includes(FIXTURE_KEY)).toBe(false);
+  expect(page.button(SUBMIT)?.attributes.disabled).toBe(false);
+  assertNoSecret(page);
+  fill(page, "direct");
+  expect(page.text()).toContain("Estimated fee0K");
+  expect(page.text()).toContain("Estimated seller proceeds101c");
+  expect(page.button(SUBMIT)?.attributes.disabled).toBe(false);
 });
 
 test("不可登记的模式、世界、链接与价格不能绕过提交处理器", async () => {
@@ -125,50 +115,45 @@ test("不可登记的模式、世界、链接与价格不能绕过提交处理�
     response({ ...status(true), registration_modes: ["direct"], registration_worlds: ["main"] }),
   );
   const page = await mountPrivate(NEW);
-  try {
-    await settle();
-    expect(
-      page.find(
-        (node) =>
-          node.tag === "input" &&
-          node.attributes.type === "radio" &&
-          node.attributes.value === "consigned",
-      ),
-    ).toBeNull();
-    const invalid = [
-      ["consigned", EQUIPMENT_URL, "101"],
-      ["direct", ISEKAI_URL, "101"],
-      ["direct", EQUIPMENT_URL.replace("/42/", "/00042/"), "101"],
-      ["direct", EQUIPMENT_URL.replace("hentaiverse.org", "fake.invalid"), "101"],
-      ["direct", EQUIPMENT_URL.replace(FIXTURE_KEY, "not-a-key"), "101"],
-      ...["", "0", "01", "1e2", "1.1", "-1", "1000000001", "１０"].map((price) => [
-        "direct",
-        EQUIPMENT_URL,
-        price,
-      ]),
-    ];
-    for (const [mode, url, price] of invalid) {
-      fill(page, mode, url, price);
-      expect(page.button(SUBMIT)?.attributes.disabled).toBe(true);
-      submitRegistration(page);
-    }
-    expect(
-      page.find((node) => node.tag === "input" && node.attributes.inputmode === "numeric")
-        ?.attributes["aria-invalid"],
-    ).toBe("true");
-    await settle();
-    expect(transport.requests.filter(isWrite)).toHaveLength(0);
-    fill(page, "direct", EQUIPMENT_URL, "1000000000");
-    expect(page.button(SUBMIT)?.attributes.disabled).toBe(false);
-    expect(page.input("password")?.attributes["aria-invalid"]).toBe("false");
-    expect(
-      page.find((node) => node.tag === "input" && node.attributes.inputmode === "numeric")
-        ?.attributes["aria-invalid"],
-    ).toBe("false");
-  } finally {
-    page.dispose();
-    transport.restore();
+  await settle();
+  expect(
+    page.find(
+      (node) =>
+        node.tag === "input" &&
+        node.attributes.type === "radio" &&
+        node.attributes.value === "consigned",
+    ),
+  ).toBeNull();
+  const invalid = [
+    ["consigned", EQUIPMENT_URL, "101"],
+    ["direct", ISEKAI_URL, "101"],
+    ["direct", EQUIPMENT_URL.replace("/42/", "/00042/"), "101"],
+    ["direct", EQUIPMENT_URL.replace("hentaiverse.org", "fake.invalid"), "101"],
+    ["direct", EQUIPMENT_URL.replace(FIXTURE_KEY, "not-a-key"), "101"],
+    ...["", "0", "01", "1e2", "1.1", "-1", "1000000001", "１０"].map((price) => [
+      "direct",
+      EQUIPMENT_URL,
+      price,
+    ]),
+  ];
+  for (const [mode, url, price] of invalid) {
+    fill(page, mode, url, price);
+    expect(page.button(SUBMIT)?.attributes.disabled).toBe(true);
+    submitRegistration(page);
   }
+  expect(
+    page.find((node) => node.tag === "input" && node.attributes.inputmode === "numeric")
+      ?.attributes["aria-invalid"],
+  ).toBe("true");
+  await settle();
+  expect(transport.requests.filter(isWrite)).toHaveLength(0);
+  fill(page, "direct", EQUIPMENT_URL, "1000000000");
+  expect(page.button(SUBMIT)?.attributes.disabled).toBe(false);
+  expect(page.input("password")?.attributes["aria-invalid"]).toBe("false");
+  expect(
+    page.find((node) => node.tag === "input" && node.attributes.inputmode === "numeric")
+      ?.attributes["aria-invalid"],
+  ).toBe("false");
 });
 
 test.each([
@@ -182,33 +167,23 @@ test.each([
 ] as const)("能力%s显示原因并且不提交", async (_name, capability, message) => {
   const transport = fakeFetch(capability);
   const page = await mountPrivate(NEW);
-  try {
-    await settle();
-    expect(page.text()).toContain(message);
-    expect(page.button(SUBMIT)).toBeNull();
-    expect(transport.requests.filter(isWrite)).toHaveLength(0);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.text()).toContain(message);
+  expect(page.button(SUBMIT)).toBeNull();
+  expect(transport.requests.filter(isWrite)).toHaveLength(0);
 });
 
 test("首读能力未完成时不暴露写入口，完成后可填写", async () => {
   const capability = Promise.withResolvers<Response>();
   const transport = fakeFetch(() => capability.promise);
   const page = await mountPrivate(NEW);
-  try {
-    await settle();
-    expect(page.text()).toContain("Loading");
-    expect(page.button(SUBMIT)).toBeNull();
-    capability.resolve(response(status(true)));
-    await settle();
-    expect(page.button(SUBMIT)?.attributes.disabled).toBe(true);
-    expect(transport.requests.filter(isWrite)).toHaveLength(0);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.text()).toContain("Loading");
+  expect(page.button(SUBMIT)).toBeNull();
+  capability.resolve(response(status(true)));
+  await settle();
+  expect(page.button(SUBMIT)?.attributes.disabled).toBe(true);
+  expect(transport.requests.filter(isWrite)).toHaveLength(0);
 });
 
 test.each([
@@ -287,98 +262,88 @@ test.each([
     return response(withdrawReceipt(String(body.command_id), fixture.listing.version));
   });
   const page = await mountPrivate(NEW);
-  try {
-    await settle();
-    fill(page, mode, url);
-    assertNoSecret(page);
-    submitRegistration(page);
-    assertNoSecret(page);
-    await settle();
-    expect(page.location.pathname).toBe(`/consignment/me/${LISTING_A}`);
-    expect(transport.requests.at(-1)?.url.pathname).toBe(detailPath);
-    expect(expectedUser(transport.requests.find(isWrite))).toBe(ALICE.user_id);
-    expect(page.text()).toContain("Loading");
-    assertNoSecret(page);
-    const current = fixture.listing;
-    if (current === null) throw new Error("首读前缺少登记记录");
-    lookup.resolve(response(current));
-    await settle();
-    expect(page.text()).toContain("Looking up equipment");
-    expect(page.text()).toContain(`World${worldLabel}`);
-    expect(page.text()).toContain(`Listing mode${modeLabel}`);
+  await settle();
+  fill(page, mode, url);
+  assertNoSecret(page);
+  submitRegistration(page);
+  assertNoSecret(page);
+  await settle();
+  expect(page.location.pathname).toBe(`/consignment/me/${LISTING_A}`);
+  expect(transport.requests.at(-1)?.url.pathname).toBe(detailPath);
+  expect(expectedUser(transport.requests.find(isWrite))).toBe(ALICE.user_id);
+  expect(page.text()).toContain("Loading");
+  assertNoSecret(page);
+  const current = fixture.listing;
+  if (current === null) throw new Error("首读前缺少登记记录");
+  lookup.resolve(response(current));
+  await settle();
+  expect(page.text()).toContain("Looking up equipment");
+  expect(page.text()).toContain(`World${worldLabel}`);
+  expect(page.text()).toContain(`Listing mode${modeLabel}`);
 
-    fixture.listing = {
-      ...current,
-      version: 2,
-      stored_state: active,
-      effective_state: active,
-      allowed_actions: ["reprice", "withdraw"],
-      view: listing(active).view,
-    };
-    await clock.advance(30_000);
-    expect(page.text()).toContain(mode === "direct" ? "Listed" : "Awaiting equipment delivery");
-    expect(page.text().includes("Do not send equipment")).toBe(mode === "consigned");
-    expect(page.text()).toContain(`World${worldLabel}`);
-    expect(page.text()).toContain(`Listing mode${modeLabel}`);
-    expect(page.text()).toContain("101c");
-    expect(page.button(REPRICE)?.attributes.disabled).toBe(false);
-    expect(page.button(WITHDRAW)?.attributes.disabled).toBe(false);
+  fixture.listing = {
+    ...current,
+    version: 2,
+    stored_state: active,
+    effective_state: active,
+    allowed_actions: ["reprice", "withdraw"],
+    view: listing(active).view,
+  };
+  await clock.advance(30_000);
+  expect(page.text()).toContain(mode === "direct" ? "Listed" : "Awaiting equipment delivery");
+  expect(page.text().includes("Do not send equipment")).toBe(mode === "consigned");
+  expect(page.text()).toContain(`World${worldLabel}`);
+  expect(page.text()).toContain(`Listing mode${modeLabel}`);
+  expect(page.text()).toContain("101c");
+  expect(page.button(REPRICE)?.attributes.disabled).toBe(false);
+  expect(page.button(WITHDRAW)?.attributes.disabled).toBe(false);
 
-    controlEvent(page.button(REPRICE), "onClick");
-    controlEvent(
-      page.find((node) => node.attributes.inputmode === "numeric"),
-      "onInput",
-      "203",
-    );
-    controlEvent(page.form(REPRICE), "onSubmit");
-    await settle();
-    expect(reads.map((row) => row.version)).toEqual([1, 2, 3]);
-    expect(page.text()).toContain("203c");
-    expect(page.text()).toContain(`Estimated seller proceeds${fee === 0 ? 203 : 193}c`);
-    expect(page.text()).toContain(`World${worldLabel}`);
-    expect(page.text()).toContain(`Listing mode${modeLabel}`);
-    expect(page.text().includes("Do not send equipment")).toBe(mode === "consigned");
+  controlEvent(page.button(REPRICE), "onClick");
+  controlEvent(
+    page.find((node) => node.attributes.inputmode === "numeric"),
+    "onInput",
+    "203",
+  );
+  controlEvent(page.form(REPRICE), "onSubmit");
+  await settle();
+  expect(reads.map((row) => row.version)).toEqual([1, 2, 3]);
+  expect(page.text()).toContain("203c");
+  expect(page.text()).toContain(`Estimated seller proceeds${fee === 0 ? 203 : 193}c`);
+  expect(page.text()).toContain(`World${worldLabel}`);
+  expect(page.text()).toContain(`Listing mode${modeLabel}`);
+  expect(page.text().includes("Do not send equipment")).toBe(mode === "consigned");
 
-    controlEvent(page.button(WITHDRAW), "onClick");
-    expect(page.text()).toContain("Cancel this listing?");
-    controlEvent(page.form(WITHDRAW), "onSubmit");
-    await settle();
-    expect(page.text()).toContain("The seller cancelled the listing.");
-    expect(page.text()).toContain(`World${worldLabel}`);
-    expect(page.text()).toContain(`Listing mode${modeLabel}`);
-    expect(page.text()).toContain("203c");
-    expect(page.button(REPRICE)).toBeNull();
-    expect(page.button(WITHDRAW)).toBeNull();
-    expect(page.find((node) => node.attributes.href === NEW)).not.toBeNull();
-    expect(page.location.pathname).toBe(`/consignment/me/${LISTING_A}`);
-    expect(
-      reads.map((row) => [row.listing_id, row.world_id, row.mode, row.version, row.view.kind]),
-    ).toEqual([
-      [LISTING_A, world, mode, 1, "resolving"],
-      [LISTING_A, world, mode, 2, active],
-      [LISTING_A, world, mode, 3, active],
-      [LISTING_A, world, mode, 4, "closed"],
-    ]);
-    const writes = transport.requests.filter(isWrite);
-    expect(writes.map((request) => request.url.pathname)).toEqual([
-      LISTINGS_PATH,
-      `${LISTINGS_PATH}/${LISTING_A}/price`,
-      `${WITHDRAW_PATH}/${LISTING_A}/withdraw`,
-    ]);
-    expect(writes.map((request) => requestBody(request).expected_version)).toEqual([
-      undefined,
-      2,
-      3,
-    ]);
-    expect(new Set(writes.map((request) => requestBody(request).command_id)).size).toBe(3);
-    expect(writes.map(expectedUser)).toEqual([ALICE.user_id, ALICE.user_id, ALICE.user_id]);
-    expect(page.errors).toEqual([]);
-    assertNoSecret(page);
-  } finally {
-    page.dispose();
-    transport.restore();
-    clock.restore();
-  }
+  controlEvent(page.button(WITHDRAW), "onClick");
+  expect(page.text()).toContain("Cancel this listing?");
+  controlEvent(page.form(WITHDRAW), "onSubmit");
+  await settle();
+  expect(page.text()).toContain("The seller cancelled the listing.");
+  expect(page.text()).toContain(`World${worldLabel}`);
+  expect(page.text()).toContain(`Listing mode${modeLabel}`);
+  expect(page.text()).toContain("203c");
+  expect(page.button(REPRICE)).toBeNull();
+  expect(page.button(WITHDRAW)).toBeNull();
+  expect(page.find((node) => node.attributes.href === NEW)).not.toBeNull();
+  expect(page.location.pathname).toBe(`/consignment/me/${LISTING_A}`);
+  expect(
+    reads.map((row) => [row.listing_id, row.world_id, row.mode, row.version, row.view.kind]),
+  ).toEqual([
+    [LISTING_A, world, mode, 1, "resolving"],
+    [LISTING_A, world, mode, 2, active],
+    [LISTING_A, world, mode, 3, active],
+    [LISTING_A, world, mode, 4, "closed"],
+  ]);
+  const writes = transport.requests.filter(isWrite);
+  expect(writes.map((request) => request.url.pathname)).toEqual([
+    LISTINGS_PATH,
+    `${LISTINGS_PATH}/${LISTING_A}/price`,
+    `${WITHDRAW_PATH}/${LISTING_A}/withdraw`,
+  ]);
+  expect(writes.map((request) => requestBody(request).expected_version)).toEqual([undefined, 2, 3]);
+  expect(new Set(writes.map((request) => requestBody(request).command_id)).size).toBe(3);
+  expect(writes.map(expectedUser)).toEqual([ALICE.user_id, ALICE.user_id, ALICE.user_id]);
+  expect(page.errors).toEqual([]);
+  assertNoSecret(page);
 });
 
 test("费率已变时先重读能力，再显示新报价并由玩家重新提交", async () => {
@@ -392,29 +357,24 @@ test("费率已变时先重读能力，再显示新报价并由玩家重新提�
     return failure(409, "fee_changed");
   });
   const page = await mountPrivate(NEW, ALICE, memory());
-  try {
-    await settle();
-    fill(page);
-    submitRegistration(page);
-    await settle();
-    expect(page.text()).toContain("The fee rate changed");
-    expect(page.button(SUBMIT)).toBeNull();
-    expect(transport.requests.filter(isWrite)).toHaveLength(1);
-    refreshed.resolve(response({ ...status(true), fee_bps: 5000 }));
-    await settle();
-    expect(page.text()).toContain("Estimated fee50c");
-    expect(page.button(SUBMIT)?.attributes.disabled).toBe(true);
-    fill(page);
-    submitRegistration(page);
-    await settle();
-    const [original, reviewed] = transport.requests.filter(isWrite);
-    expect(requestBody(original).expected_fee_bps).toBe(500);
-    expect(requestBody(reviewed).expected_fee_bps).toBe(5000);
-    expect(requestBody(original).command_id).not.toBe(requestBody(reviewed).command_id);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  fill(page);
+  submitRegistration(page);
+  await settle();
+  expect(page.text()).toContain("The fee rate changed");
+  expect(page.button(SUBMIT)).toBeNull();
+  expect(transport.requests.filter(isWrite)).toHaveLength(1);
+  refreshed.resolve(response({ ...status(true), fee_bps: 5000 }));
+  await settle();
+  expect(page.text()).toContain("Estimated fee50c");
+  expect(page.button(SUBMIT)?.attributes.disabled).toBe(true);
+  fill(page);
+  submitRegistration(page);
+  await settle();
+  const [original, reviewed] = transport.requests.filter(isWrite);
+  expect(requestBody(original).expected_fee_bps).toBe(500);
+  expect(requestBody(reviewed).expected_fee_bps).toBe(5000);
+  expect(requestBody(original).command_id).not.toBe(requestBody(reviewed).command_id);
 });
 
 test.each([
@@ -448,21 +408,16 @@ test.each([
   [503, "outcome_unknown", "Checking the result of your last submission"],
   [503, "storage_unavailable", "Auction data is temporarily unavailable"],
 ] as const)("登记响应 %i %s 只显示本地译文", async (http, code, text) => {
-  const transport = fakeFetch(({ url }) =>
+  fakeFetch(({ url }) =>
     url.pathname === STATUS_PATH ? response(status(true)) : failure(http, code),
   );
   const page = await mountPrivate(NEW);
-  try {
-    await settle();
-    fill(page);
-    submitRegistration(page);
-    await settle();
-    expect(page.text()).toContain(text);
-    expect(page.text()).not.toContain("fake server message");
-    expect(page.location.pathname).toBe(NEW);
-    assertNoSecret(page);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  fill(page);
+  submitRegistration(page);
+  await settle();
+  expect(page.text()).toContain(text);
+  expect(page.text()).not.toContain("fake server message");
+  expect(page.location.pathname).toBe(NEW);
+  assertNoSecret(page);
 });

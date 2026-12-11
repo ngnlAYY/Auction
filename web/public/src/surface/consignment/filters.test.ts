@@ -218,49 +218,40 @@ test("Filters 触发状态/可砍价/等级/排序/搜索清除回调与结果�
       },
     }),
   );
-  try {
-    await settle();
-    expect(page.text()).toContain("12 listings");
-    expect(
-      page.find((node) => node.attributes.class === "public-consignment-filter-bar"),
-    ).not.toBeNull();
+  await settle();
+  expect(page.text()).toContain("12 listings");
+  expect(
+    page.find((node) => node.attributes.class === "public-consignment-filter-bar"),
+  ).not.toBeNull();
 
-    // 切换状态、可砍价、排序与快速清除搜索词。
-    const stateBtn = page.find(
-      (node) => node.tag === "button" && DOMText(node) === "Awaiting equipment delivery",
-    );
-    controlEvent(stateBtn, "onClick");
-    expect(applied.at(-1)?.state).toBe("awaiting_deposit");
+  // 切换状态、可砍价、排序与快速清除搜索词。
+  const stateBtn = page.find(
+    (node) => node.tag === "button" && DOMText(node) === "Awaiting equipment delivery",
+  );
+  controlEvent(stateBtn, "onClick");
+  expect(applied.at(-1)?.state).toBe("awaiting_deposit");
 
-    const offersBtn = page.find(
-      (node) => node.tag === "button" && DOMText(node) === "Offers open only",
-    );
-    expect(offersBtn?.attributes["aria-pressed"]).toBe("true");
-    controlEvent(offersBtn, "onClick");
-    expect(applied.at(-1)?.allowOffers).toBe(false);
+  const offersBtn = page.find(
+    (node) => node.tag === "button" && DOMText(node) === "Offers open only",
+  );
+  expect(offersBtn?.attributes["aria-pressed"]).toBe("true");
+  controlEvent(offersBtn, "onClick");
+  expect(applied.at(-1)?.allowOffers).toBe(false);
 
-    const sortSelect = page.find(
-      (node) => node.tag === "select" && node.attributes.name === "sort",
-    );
-    controlEvent(sortSelect, "onChange", "level_desc");
-    expect(applied.at(-1)?.sort).toBe("level_desc");
+  const sortSelect = page.find((node) => node.tag === "select" && node.attributes.name === "sort");
+  controlEvent(sortSelect, "onChange", "level_desc");
+  expect(applied.at(-1)?.sort).toBe("level_desc");
 
-    const searchClear = page.find(
-      (node) =>
-        node.tag === "button" && node.attributes.class === "public-consignment-search__clear",
-    );
-    controlEvent(searchClear, "onClick");
-    expect(applied.at(-1)?.q).toBe("");
+  const searchClear = page.find(
+    (node) => node.tag === "button" && node.attributes.class === "public-consignment-search__clear",
+  );
+  controlEvent(searchClear, "onClick");
+  expect(applied.at(-1)?.q).toBe("");
 
-    // 点击一键重置触发 onClearAll。
-    const resetBtn = page.find(
-      (node) => node.tag === "button" && DOMText(node) === "Reset filters",
-    );
-    controlEvent(resetBtn, "onClick");
-    expect(clearedAll).toBe(1);
-  } finally {
-    page.dispose();
-  }
+  // 点击一键重置触发 onClearAll。
+  const resetBtn = page.find((node) => node.tag === "button" && DOMText(node) === "Reset filters");
+  controlEvent(resetBtn, "onClick");
+  expect(clearedAll).toBe(1);
 });
 
 test("单拍卖世界下 WorldSwitchContext.selectable 为 false 时渲染跨世界兜底按钮组并更新 world 与清除页码", async () => {
@@ -353,52 +344,46 @@ test("Filters 等级上限校验/微任务失焦防冲突、标签逐项移除�
       onReject: () => {},
     }),
   );
-  try {
-    await settle();
-    const maxInput = page.find(
-      (node) => node.tag === "input" && node.attributes.name === "max_level",
-    );
-    const unleveledCheck = page.find(
-      (node) => node.tag === "input" && node.attributes.name === "include_unleveled",
-    );
-    expect(maxInput?.attributes.value).toBe("200");
+  await settle();
+  const maxInput = page.find(
+    (node) => node.tag === "input" && node.attributes.name === "max_level",
+  );
+  const unleveledCheck = page.find(
+    (node) => node.tag === "input" && node.attributes.name === "include_unleveled",
+  );
+  expect(maxInput?.attributes.value).toBe("200");
 
-    // 非法等级（如 "0"）拒绝调用 onApply 并显示错误提示。
-    controlEvent(maxInput, "onInput", "0");
-    controlEvent(maxInput, "onBlur");
-    await Promise.resolve();
-    flush();
-    expect(applied).toHaveLength(0);
-    expect(
-      page.find((node) => node.attributes.id === "public-consignment-level-error"),
-    ).not.toBeNull();
+  // 非法等级（如 "0"）拒绝调用 onApply 并显示错误提示。
+  controlEvent(maxInput, "onInput", "0");
+  controlEvent(maxInput, "onBlur");
+  await Promise.resolve();
+  flush();
+  expect(applied).toHaveLength(0);
+  expect(
+    page.find((node) => node.attributes.id === "public-consignment-level-error"),
+  ).not.toBeNull();
 
-    // 合法等级失焦后接复选框切换，只在 change 合并提交一次。
-    controlEvent(maxInput, "onInput", "350");
-    controlEvent(maxInput, "onBlur");
-    controlEvent(unleveledCheck, "onChange", true);
-    await Promise.resolve();
-    flush();
-    expect(applied).toHaveLength(1);
-    expect(applied[0]).toMatchObject({ maxLevel: 350, includeUnleveled: true, page: 1 });
+  // 合法等级失焦后接复选框切换，只在 change 合并提交一次。
+  controlEvent(maxInput, "onInput", "350");
+  controlEvent(maxInput, "onBlur");
+  controlEvent(unleveledCheck, "onChange", true);
+  await Promise.resolve();
+  flush();
+  expect(applied).toHaveLength(1);
+  expect(applied[0]).toMatchObject({ maxLevel: 350, includeUnleveled: true, page: 1 });
 
-    // 逐项移除标签：点击 max_level 芯片的移除按钮。
-    const removeMax = page.find(
-      (node) =>
-        node.tag === "button" &&
-        node.attributes.class === "public-history-filter-chip__remove" &&
-        node.attributes["aria-label"] === "Remove filter: Level limit",
-    );
-    controlEvent(removeMax, "onClick");
-    expect(applied.at(-1)?.maxLevel).toBeNull();
+  // 逐项移除标签：点击 max_level 芯片的移除按钮。
+  const removeMax = page.find(
+    (node) =>
+      node.tag === "button" &&
+      node.attributes.class === "public-history-filter-chip__remove" &&
+      node.attributes["aria-label"] === "Remove filter: Level limit",
+  );
+  controlEvent(removeMax, "onClick");
+  expect(applied.at(-1)?.maxLevel).toBeNull();
 
-    // 未传 onClearAll 时点击重置按钮应回退调用 onApply(DEFAULT_CONSIGNMENT_QUERY)。
-    const resetBtn = page.find(
-      (node) => node.tag === "button" && DOMText(node) === "Reset filters",
-    );
-    controlEvent(resetBtn, "onClick");
-    expect(applied.at(-1)).toEqual(DEFAULT_CONSIGNMENT_QUERY);
-  } finally {
-    page.dispose();
-  }
+  // 未传 onClearAll 时点击重置按钮应回退调用 onApply(DEFAULT_CONSIGNMENT_QUERY)。
+  const resetBtn = page.find((node) => node.tag === "button" && DOMText(node) === "Reset filters");
+  controlEvent(resetBtn, "onClick");
+  expect(applied.at(-1)).toEqual(DEFAULT_CONSIGNMENT_QUERY);
 });

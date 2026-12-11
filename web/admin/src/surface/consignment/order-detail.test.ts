@@ -12,7 +12,7 @@ import { adminFixtureText } from "../../api/t11-contract-fixture.test";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
 import { settle } from "../solid-dom-fixture";
-import { failure, success } from "./consignment-fixture";
+import { button, failure, present, reply, requestPath, success } from "./consignment-fixture";
 
 type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];
 
@@ -25,22 +25,6 @@ const SESSION = "/api/v1/admin/session";
 const ORDER = `/api/v2/admin/consignment/orders/${CONTRACT}`;
 const EVIDENCE = `${ORDER}/evidence`;
 const RESOLVE = `${ORDER}/resolve`;
-
-function path(request: ReturnType<typeof recordRequest>): string {
-  return new URL(request.url, "https://auction.test").pathname;
-}
-
-function reply(value: { readonly status?: number; readonly body: string }): Response {
-  return new Response(value.body, { status: value.status ?? 200 });
-}
-
-function button(tree: Pick<Tree, "find">, text: string) {
-  return tree.find((node) => node.tag === "button" && node.textContent === text);
-}
-
-function present(tree: Pick<Tree, "find">, text: string): boolean {
-  return tree.find((node) => node.textContent.includes(text)) !== null;
-}
 
 function emptyEvidence() {
   return { items: [], total: 0, page: 1, page_size: 20 };
@@ -89,7 +73,7 @@ test.each([
       const secondRead = Promise.withResolvers<Response>();
       const restore = installFixtureFetch(async (input, init) => {
         const request = recordRequest(input, init);
-        switch (path(request)) {
+        switch (requestPath(request)) {
           case SESSION:
             return Response.json(TEST_SESSION_BODY);
           case ORDER:
@@ -117,7 +101,7 @@ test.each([
             );
           }
           default:
-            throw new Error(`未预期请求 ${path(request)}`);
+            throw new Error(`未预期请求 ${requestPath(request)}`);
         }
       });
       try {
@@ -148,7 +132,7 @@ test("未知写后手动刷新订单详情时，未决命令面板仍保留在�
     let resolves = 0;
     const restore = installFixtureFetch(async (input, init) => {
       const request = recordRequest(input, init);
-      switch (path(request)) {
+      switch (requestPath(request)) {
         case SESSION:
           return Response.json(TEST_SESSION_BODY);
         case ORDER:
@@ -159,7 +143,7 @@ test("未知写后手动刷新订单详情时，未决命令面板仍保留在�
           resolves += 1;
           return reply(failure(503, "outcome_unknown"));
         default:
-          throw new Error(`未预期请求 ${path(request)}`);
+          throw new Error(`未预期请求 ${requestPath(request)}`);
       }
     });
     try {
@@ -215,7 +199,7 @@ test("重复类型的证据条目无键碰撞，且同键条目刷新后响应�
     };
     const restore = installFixtureFetch(async (input, init) => {
       const request = recordRequest(input, init);
-      switch (path(request)) {
+      switch (requestPath(request)) {
         case SESSION:
           return Response.json(TEST_SESSION_BODY);
         case ORDER:
@@ -224,7 +208,7 @@ test("重复类型的证据条目无键碰撞，且同键条目刷新后响应�
           evidenceReads += 1;
           return reply(success(evidenceReads === 1 ? firstPage : secondPage));
         default:
-          throw new Error(`未预期请求 ${path(request)}`);
+          throw new Error(`未预期请求 ${requestPath(request)}`);
       }
     });
     try {

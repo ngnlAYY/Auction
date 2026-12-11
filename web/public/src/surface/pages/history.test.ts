@@ -3,6 +3,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import { Pager } from "@auction/web-shared/ui/components/pager";
 import { t } from "@auction/web-shared/ui/i18n";
 import { createRoot, flush, useContext } from "solid-js";
@@ -73,15 +74,10 @@ function mountHistory(initialResponse: Response) {
   };
 }
 
-async function settleRead(): Promise<void> {
-  await Bun.sleep(0);
-  flush();
-}
-
 test("外壳刷新对同一查询条件重读，列表能收到新结算场次", async () => {
   const mounted = mountHistory(auctionPage([], '"empty"'));
   try {
-    await settleRead();
+    await settleTurns();
     expect(mounted.currentResult()).toMatchObject({ ok: true, value: { auctions: [] } });
     expect(mounted.fetcher).toHaveBeenCalledTimes(1);
 
@@ -93,7 +89,7 @@ test("外壳刷新对同一查询条件重读，列表能收到新结算场次",
     refreshPublicReads(mounted.refresh);
     flush();
     expect(mounted.currentResult()).toMatchObject({ ok: true, value: { auctions: [] } });
-    await settleRead();
+    await settleTurns();
     expect(mounted.fetcher).toHaveBeenCalledTimes(2);
     const [initial, refreshed] = mounted.fetcher.mock.calls;
     expect(refreshed?.[0]).toBe(initial?.[0]);
@@ -112,12 +108,12 @@ test("错误重试只刷新本页，切换世界时旧查询的列表暂不展�
     Response.json({ code: "service_unavailable", message: "Unavailable" }, { status: 503 }),
   );
   try {
-    await settleRead();
+    await settleTurns();
     expect(mounted.currentResult()).toMatchObject({ ok: false });
 
     mounted.fetcher.mockResolvedValueOnce(auctionPage([SETTLED_AUCTION], '"settled"'));
     mounted.retry();
-    await settleRead();
+    await settleTurns();
     expect(mounted.fetcher).toHaveBeenCalledTimes(2);
     expect(mounted.refresh.peek()).toBe(0);
     expect(mounted.currentResult()).toMatchObject({
@@ -129,7 +125,7 @@ test("错误重试只刷新本页，切换世界时旧查询的列表暂不展�
     mounted.query.set(["isekai", "settled", 1, 10]);
     flush();
     expect(mounted.currentResult()).toBeNull();
-    await settleRead();
+    await settleTurns();
     expect(mounted.fetcher).toHaveBeenCalledTimes(3);
     expect(mounted.currentResult()).toMatchObject({ ok: true, value: { auctions: [] } });
   } finally {
@@ -148,7 +144,7 @@ test.each([1001, 1002])("往期拍卖第 %i 页在 GET 前收敛到后端偏移�
   );
   const mounted = mountReadPage(`/auctions?page=${page}&page_size=10`, AuctionList);
   try {
-    await settleRead();
+    await settleTurns();
     const reads = fetcher.mock.calls
       .map(([input]) => new URL(String(input), mounted.location))
       .filter((url) => url.pathname === "/api/v2/auctions");
@@ -172,7 +168,7 @@ test("往期列表只清除旧状态筛选，照常读取已结算场次", async
     AuctionList,
   );
   try {
-    await settleRead();
+    await settleTurns();
     expect(mounted.location.search).toBe(`?${raw}`);
     expect(mounted.location.hash).toBe("#rounds");
     expect(fetcher.mock.calls.map(([input]) => String(input))).toEqual([
@@ -250,7 +246,7 @@ test("往期列表刷新缩减总数后，纠偏被拒才显示可点击的重�
     },
   );
   try {
-    await settleRead();
+    await settleTurns();
     const page = currentPage();
     const { state, refresh, onPageClamp } = probe;
     if (
@@ -285,7 +281,7 @@ test("往期列表刷新缩减总数后，纠偏被拒才显示可点击的重�
 
     mounted.rejectWrites(true);
     refreshPublicReads(refresh);
-    await settleRead();
+    await settleTurns();
     expect(currentPage()?.total).toBe(1);
     expect(mounted.location.searchParams.get("page")).toBe("3");
     expect(requests).toEqual(["3", "3"]);
@@ -300,7 +296,7 @@ test("往期列表刷新缩减总数后，纠偏被拒才显示可点击的重�
 
     mounted.rejectWrites(false);
     retry();
-    await settleRead();
+    await settleTurns();
     expect(mounted.writes.at(-1)?.mode).toBe("replace");
     expect(mounted.location.searchParams.has("page")).toBe(false);
     expect(requests).toEqual(["3", "3", "1"]);

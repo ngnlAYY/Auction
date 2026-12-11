@@ -15,6 +15,8 @@ import { requireElement, withAdminTree } from "../settlement/settlement-tree-fix
 import { settle } from "../solid-dom-fixture";
 import {
   adminDetail,
+  button,
+  commandIdOf,
   DETAIL,
   DETAIL_PAGE,
   HOLD_ID,
@@ -22,6 +24,7 @@ import {
   holdReleasedReceipt,
   LISTING_ID,
   RELEASE_HOLD,
+  requestPath,
   success,
 } from "./consignment-fixture";
 
@@ -40,23 +43,11 @@ function withDetail(run: (tree: Tree, mount: () => void) => Promise<void>): Prom
   });
 }
 
-function button(tree: Pick<Tree, "find">, text: string) {
-  return tree.find((node) => node.tag === "button" && node.textContent === text);
-}
-
-function path(request: ReturnType<typeof recordRequest>): string {
-  return new URL(request.url, "https://auction.test").pathname;
-}
-
 function reply(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
 }
 
-function commandId(body: string): string {
-  const id = parseJsonObject(body, "解除止售命令").command_id;
-  if (typeof id !== "string") throw new Error("内存命令没有 ID");
-  return id;
-}
+const commandId = (body: string): string => commandIdOf(body, "解除止售命令");
 
 function confirmRelease(tree: Tree): void {
   requireElement(button(tree, "解除止售"), "解除止售").click();
@@ -89,8 +80,8 @@ test("解除止售提交 hold_id 与读到的版本，成功后重读详情", as
     const calls: string[] = [];
     const restore = installFixtureFetch(async (input, init) => {
       const request = recordRequest(input, init);
-      calls.push(path(request));
-      switch (path(request)) {
+      calls.push(requestPath(request));
+      switch (requestPath(request)) {
         case DETAIL:
           return reply(JSON.parse(success(adminDetail(heldListing())).body));
         case SESSION:
@@ -134,7 +125,7 @@ for (const [label, version, holdId] of [
       const posts: string[] = [];
       const restore = installFixtureFetch(async (input, init) => {
         const request = recordRequest(input, init);
-        switch (path(request)) {
+        switch (requestPath(request)) {
           case DETAIL:
             return reply(JSON.parse(success(adminDetail(heldListing())).body));
           case SESSION:
@@ -180,7 +171,7 @@ test("准备解除止售期间禁用取消按钮；刷新或卸载后不再提�
       const posts: string[] = [];
       const restore = installFixtureFetch(async (input, init) => {
         const request = recordRequest(input, init);
-        switch (path(request)) {
+        switch (requestPath(request)) {
           case DETAIL:
             return reply(JSON.parse(success(adminDetail(heldListing())).body));
           case SESSION:
@@ -189,7 +180,7 @@ test("准备解除止售期间禁用取消按钮；刷新或卸载后不再提�
             posts.push(request.body);
             return reply(JSON.parse(success(holdReleasedReceipt(commandId(request.body))).body));
           default:
-            throw new Error(`未预期的内存请求 ${path(request)}`);
+            throw new Error(`未预期的内存请求 ${requestPath(request)}`);
         }
       });
       const mounted = createCell(true);

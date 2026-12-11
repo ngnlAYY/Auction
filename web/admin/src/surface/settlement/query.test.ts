@@ -22,61 +22,36 @@ function fragmentEntryKey(state: unknown): string {
 }
 
 test("带片段的同地址 push 创建条目并继续等待片段挂载", () => {
-  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-  let disposeRouter: (() => void) | null = null;
-  let restoreDocument: (() => void) | null = null;
-  try {
-    const { router, fake, disposeRouter: dispose } = openRouter("/#report");
-    disposeRouter = dispose;
-    const dom = installScrollDocument();
-    restoreDocument = dom.restore;
-    const pushes = fake.writes.filter(({ mode }) => mode === "push");
-    const firstKey = fragmentEntryKey(fake.history.state);
+  const { router, fake } = openRouter("/#report");
+  const dom = installScrollDocument();
+  const pushes = fake.writes.filter(({ mode }) => mode === "push");
+  const firstKey = fragmentEntryKey(fake.history.state);
 
-    pushSettlementQuery(settlementQueryDefault());
+  pushSettlementQuery(settlementQueryDefault());
 
-    expect(fake.location.href).toBe("https://auction.test/#report");
-    expect(
-      fake.writes
-        .filter(({ mode }) => mode === "push")
-        .slice(pushes.length)
-        .map(({ url }) => url.href),
-    ).toEqual(["https://auction.test/#report"]);
-    expect(fragmentEntryKey(fake.history.state)).not.toBe(firstKey);
+  expect(fake.location.href).toBe("https://auction.test/#report");
+  expect(
+    fake.writes
+      .filter(({ mode }) => mode === "push")
+      .slice(pushes.length)
+      .map(({ url }) => url.href),
+  ).toEqual(["https://auction.test/#report"]);
+  expect(fragmentEntryKey(fake.history.state)).not.toBe(firstKey);
 
-    router.restoreScrollAfterCommit();
-    fake.commitFrame();
-    expect(dom.observers()).toBe(1);
-    expect(dom.seen).toEqual([]);
-    dom.mount("report");
-    fake.commitFrame();
-    expect(dom.seen).toEqual(["report"]);
-  } finally {
-    try {
-      disposeRouter?.();
-    } finally {
-      try {
-        restoreDocument?.();
-      } finally {
-        if (previousWindow === undefined) {
-          Reflect.deleteProperty(globalThis, "window");
-        } else {
-          Object.defineProperty(globalThis, "window", previousWindow);
-        }
-      }
-    }
-  }
+  router.restoreScrollAfterCommit();
+  fake.commitFrame();
+  expect(dom.observers()).toBe(1);
+  expect(dom.seen).toEqual([]);
+  dom.mount("report");
+  fake.commitFrame();
+  expect(dom.seen).toEqual(["report"]);
 });
 
 const UUID = "12345678-1234-4abc-8000-123456789012";
 
 function read(search: string) {
-  const { restore } = installFakeWindow(`/settlement?${search}`);
-  try {
-    return readSettlementQuery();
-  } finally {
-    restore();
-  }
+  installFakeWindow(`/settlement?${search}`);
+  return readSettlementQuery();
 }
 
 test("sequence_only_links_require_an_absent_auction_parameter", () => {

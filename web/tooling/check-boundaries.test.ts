@@ -188,6 +188,9 @@ describe("包方向与目标归属", () => {
     expect(
       isTestFile(resolve(repositoryRoot, "web/public/src/other.test.ts"), repositoryRoot),
     ).toBe(true);
+    expect(
+      isTestFile(resolve(repositoryRoot, "web/public/src/page-fixture.ts"), repositoryRoot),
+    ).toBe(true);
     expect(isTestFile(resolve(repositoryRoot, "web/public/src/other.ts"), repositoryRoot)).toBe(
       false,
     );

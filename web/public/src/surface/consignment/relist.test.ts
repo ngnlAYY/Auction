@@ -73,17 +73,11 @@ test.each([
   async (actions, shown) => {
     const transport = fakeFetch(() => response(recovered(actions)));
     const page = await mountPrivate(DETAIL);
-    try {
-      await settle();
-      expect(
-        page.find((node) => node.attributes.href === `/consignment/me/${LISTING_A}/relist`) !==
-          null,
-      ).toBe(shown);
-      expect(transport.requests.filter(isWrite)).toHaveLength(0);
-    } finally {
-      page.dispose();
-      transport.restore();
-    }
+    await settle();
+    expect(
+      page.find((node) => node.attributes.href === `/consignment/me/${LISTING_A}/relist`) !== null,
+    ).toBe(shown);
+    expect(transport.requests.filter(isWrite)).toHaveLength(0);
   },
 );
 
@@ -102,14 +96,9 @@ test("服务端未给出 relist 时页面没有提交按钮，也不发写请求
     url.pathname === `${OWNED_PATH}/${LISTING_A}` ? response(recovered([])) : failure(404, "x"),
   );
   const page = await openRelist();
-  try {
-    await settle();
-    expect(page.button(RELIST)).toBeNull();
-    expect(transport.requests.filter(isWrite)).toHaveLength(0);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.button(RELIST)).toBeNull();
+  expect(transport.requests.filter(isWrite)).toHaveLength(0);
 });
 
 test("重列遇 503 结果未知：保留原记录，只原样重放同一命令，成功后清除", async () => {
@@ -122,27 +111,22 @@ test("重列遇 503 结果未知：保留原记录，只原样重放同一命令
     return writes === 1 ? failure(503, "outcome_unknown") : relisted(request);
   });
   const page = await openRelist();
-  try {
-    await settle();
-    controlEvent(page.button(RELIST), "onClick");
-    await settle();
-    const first = requestBody(transport.requests.find(isWrite));
-    expect(transport.requests.find(isWrite)?.url.pathname).toBe(RELIST_PATH);
-    expect(first.expected_version).toBe(3);
-    expect(JSON.parse(page.storage.get(PENDING_KEY) ?? "null").command_id).toBe(first.command_id);
-    // 未决期间不能再发新命令。
-    expect(page.button(RELIST)?.attributes.disabled).toBe(true);
-    controlEvent(page.button(RETRY), "onClick");
-    await settle();
-    const sent = transport.requests.filter(isWrite);
-    expect(sent).toHaveLength(2);
-    expect(requestBody(sent[1])).toEqual(first);
-    expect(page.text()).toContain("The item is on sale again.");
-    expect(page.storage.get(PENDING_KEY)).toBe("null");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  controlEvent(page.button(RELIST), "onClick");
+  await settle();
+  const first = requestBody(transport.requests.find(isWrite));
+  expect(transport.requests.find(isWrite)?.url.pathname).toBe(RELIST_PATH);
+  expect(first.expected_version).toBe(3);
+  expect(JSON.parse(page.storage.get(PENDING_KEY) ?? "null").command_id).toBe(first.command_id);
+  // 未决期间不能再发新命令。
+  expect(page.button(RELIST)?.attributes.disabled).toBe(true);
+  controlEvent(page.button(RETRY), "onClick");
+  await settle();
+  const sent = transport.requests.filter(isWrite);
+  expect(sent).toHaveLength(2);
+  expect(requestBody(sent[1])).toEqual(first);
+  expect(page.text()).toContain("The item is on sale again.");
+  expect(page.storage.get(PENDING_KEY)).toBe("null");
 });
 
 async function afterUnknown(replyToRetry: (request: RequestRecord) => Response) {
@@ -172,25 +156,20 @@ test.each([
   const { page, transport, first } = await afterUnknown((request) =>
     guarded ? failure(status, code) : relisted(request),
   );
-  try {
-    expect(JSON.parse(page.storage.get(PENDING_KEY) ?? "null").command_id).toBe(first.command_id);
-    guarded = false;
-    controlEvent(page.button(RETRY), "onClick");
-    await settle();
-    const sent = transport.requests.filter(isWrite);
-    expect(sent.map(requestBody).map(({ command_id }) => command_id)).toEqual([
-      first.command_id,
-      first.command_id,
-      first.command_id,
-    ]);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  expect(JSON.parse(page.storage.get(PENDING_KEY) ?? "null").command_id).toBe(first.command_id);
+  guarded = false;
+  controlEvent(page.button(RETRY), "onClick");
+  await settle();
+  const sent = transport.requests.filter(isWrite);
+  expect(sent.map(requestBody).map(({ command_id }) => command_id)).toEqual([
+    first.command_id,
+    first.command_id,
+    first.command_id,
+  ]);
 });
 
 test("200 回执的 command_id 不符按 invalid_response：记录保留，不当作成功", async () => {
-  const { page, transport, first } = await afterUnknown((request) => {
+  const { page, first } = await afterUnknown((request) => {
     const reply = relisted(request);
     return reply.clone().status === 200
       ? Response.json({
@@ -210,13 +189,8 @@ test("200 回执的 command_id 不符按 invalid_response：记录保留，不�
         })
       : reply;
   });
-  try {
-    expect(page.text()).not.toContain("The item is on sale again.");
-    expect(JSON.parse(page.storage.get(PENDING_KEY) ?? "null").command_id).toBe(first.command_id);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  expect(page.text()).not.toContain("The item is on sale again.");
+  expect(JSON.parse(page.storage.get(PENDING_KEY) ?? "null").command_id).toBe(first.command_id);
 });
 
 test("重列在置位前抛异常判未发送，fetch 之后抛异常判结果未知，都不越过判定拒绝调用方", async () => {
@@ -233,14 +207,10 @@ test("重列在置位前抛异常判未发送，fetch 之后抛异常判结果�
     unsent.restore();
   }
   const sent = fakeFetch(() => throwingHeaders(response({})));
-  try {
-    const result = await relist();
-    expect(result).toEqual({ ok: false, error: { status: 0, code: "invalid_response" } });
-    expect(sent.requests).toHaveLength(1);
-    if (!result.ok) expect(relistRejected(result.error, false)).toBe(false);
-  } finally {
-    sent.restore();
-  }
+  const result = await relist();
+  expect(result).toEqual({ ok: false, error: { status: 0, code: "invalid_response" } });
+  expect(sent.requests).toHaveLength(1);
+  if (!result.ok) expect(relistRejected(result.error, false)).toBe(false);
 });
 
 test("relistRejected 正确区分 404 consignment_disabled 与写前外壳码的首次和重放", () => {
@@ -310,18 +280,13 @@ test("重放遇写前 400 invalid_listing_request 保留原未决命令，首次
     transport.restore();
   }
 
-  const transportFirst = fakeFetch((request) =>
+  fakeFetch((request) =>
     isWrite(request) ? failure(400, "invalid_listing_request") : response(recovered(["relist"])),
   );
   const firstPage = await openRelist();
-  try {
-    await settle();
-    controlEvent(firstPage.button(RELIST), "onClick");
-    await settle();
-    expect(firstPage.storage.get(PENDING_KEY)).toBe("null");
-    expect(firstPage.button(RETRY)).toBeNull();
-  } finally {
-    firstPage.dispose();
-    transportFirst.restore();
-  }
+  await settle();
+  controlEvent(firstPage.button(RELIST), "onClick");
+  await settle();
+  expect(firstPage.storage.get(PENDING_KEY)).toBe("null");
+  expect(firstPage.button(RETRY)).toBeNull();
 });

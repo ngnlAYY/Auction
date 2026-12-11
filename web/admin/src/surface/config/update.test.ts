@@ -6,7 +6,7 @@ import { flush } from "solid-js";
 import { cleanupScope, preserveProperty } from "../../test-scope-fixture";
 import { required } from "../solid-dom-fixture";
 import { configDocumentPage } from "./config-document-fixture.test";
-import { clickButton, deferredReply, maybeButton, settle } from "./config-page-fixture.test";
+import { clickButton, deferredReply, maybeButton, settle } from "./config-page-fixture";
 import {
   accepted,
   apiFailure,

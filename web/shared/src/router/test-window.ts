@@ -2,6 +2,7 @@
 
 import { createRoot } from "solid-js";
 
+import { cleanupAfterTest, stubGlobal } from "../testing/cleanup-fixture";
 import type { Router } from "./context";
 import { createRouter } from "./index";
 
@@ -147,7 +148,7 @@ interface InstalledWindow {
   restore(): void;
 }
 
-/** 安装共用的窗口替身，供各页面装配自己的路由表。 */
+/** 安装共用的窗口替身，供各页面装配自己的路由表；用例结束后自动还原，手动 restore 可提前还原。 */
 export function installFakeWindow(
   initialUrl: string,
   initialState: unknown = null,
@@ -159,16 +160,15 @@ export function installFakeWindow(
     writable: true,
     value: fake,
   });
-  return {
-    fake,
-    restore() {
-      if (previous === undefined) {
-        Reflect.deleteProperty(globalThis, "window");
-        return;
-      }
-      Object.defineProperty(globalThis, "window", previous);
-    },
+  const restore = (): void => {
+    if (previous === undefined) {
+      Reflect.deleteProperty(globalThis, "window");
+      return;
+    }
+    Object.defineProperty(globalThis, "window", previous);
   };
+  cleanupAfterTest(restore);
+  return { fake, restore };
 }
 
 interface OpenRouter extends InstalledWindow {
@@ -176,36 +176,27 @@ interface OpenRouter extends InstalledWindow {
   disposeRouter(): void;
 }
 
-/** 装配能模拟同文档历史导航的路由替身。 */
+/** 装配能模拟同文档历史导航的路由替身；窗口与路由在用例结束后自动还原释放。 */
 export function openRouter(initialUrl: string, initialState: unknown = null): OpenRouter {
   const installed = installFakeWindow(initialUrl, initialState);
   let dispose = (): void => {};
   let disposed = false;
-  let router: Router;
-  try {
-    router = createRoot((disposeRoot) => {
-      dispose = disposeRoot;
-      return createRouter({ routes: ROUTES });
-    });
-  } catch (error) {
-    // 装配失败时立即还原全局 window，避免把假替身留给后续用例。
-    installed.restore();
-    throw error;
-  }
-  return {
-    router,
-    ...installed,
-    disposeRouter() {
-      if (disposed) {
-        return;
-      }
-      disposed = true;
-      dispose();
-    },
+  const router = createRoot((disposeRoot) => {
+    dispose = disposeRoot;
+    return createRouter({ routes: ROUTES });
+  });
+  const disposeRouter = (): void => {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    dispose();
   };
+  cleanupAfterTest(disposeRouter);
+  return { router, ...installed, disposeRouter };
 }
 
-/** 提供可延迟挂载章节和调整文档高度的观察器替身。 */
+/** 提供可延迟挂载章节和调整文档高度的观察器替身；全局替身在用例结束后自动还原。 */
 export function installScrollDocument() {
   const mutations = new Set<() => void>();
   const seen: string[] = [];
@@ -229,11 +220,7 @@ export function installScrollDocument() {
       }
     },
   };
-  const saved = Object.entries(properties).map(([name, value]) => {
-    const original = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, value });
-    return { name, original };
-  });
+  for (const [name, value] of Object.entries(properties)) stubGlobal(name, value);
   const notify = () => {
     for (const mutation of [...mutations]) {
       mutation();
@@ -252,15 +239,6 @@ export function installScrollDocument() {
     resize(maxScroll: number) {
       scrollRoot.scrollHeight = maxScroll + scrollRoot.clientHeight;
       notify();
-    },
-    restore() {
-      for (const { name, original } of saved) {
-        if (original === undefined) {
-          Reflect.deleteProperty(globalThis, name);
-        } else {
-          Object.defineProperty(globalThis, name, original);
-        }
-      }
     },
   };
 }

@@ -6,7 +6,7 @@ import { parseJson } from "@auction/web-shared/net/wire";
 import { flush } from "solid-js";
 
 import { findElement, required } from "../solid-dom-fixture";
-import { configPage, maybeButton, settle } from "./config-page-fixture.test";
+import { configPage, maybeButton, settle } from "./config-page-fixture";
 import { accepted, jsonObject } from "./config-projection-fixture.test";
 import { loadConfigFixture } from "./config-render-fixture.test";
 

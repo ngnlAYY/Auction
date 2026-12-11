@@ -22,6 +22,7 @@ import { settle } from "../solid-dom-fixture";
 import {
   adminDetail,
   adminListing,
+  button,
   CONSIGNED_QUOTE,
   DELIST,
   DETAIL,
@@ -53,10 +54,6 @@ function withDetail(run: (tree: Tree, mount: () => void) => Promise<void>): Prom
   });
 }
 
-function findButton(tree: View, text: string) {
-  return tree.find((node) => node.tag === "button" && node.textContent === text);
-}
-
 function present(tree: View, text: string): boolean {
   return tree.find((node) => node.textContent === text) !== null;
 }
@@ -73,7 +70,7 @@ function dialogForm(tree: View) {
 }
 
 function confirm(tree: View, reason = REASON): void {
-  requireElement(findButton(tree, "下架"), "下架").click();
+  requireElement(button(tree, "下架"), "下架").click();
   const dialog = dialogForm(tree);
   dialog.reason.input(reason);
   dialog.form.submit();
@@ -133,9 +130,9 @@ test("已记录与有效状态同时显示；乱序 lot 原样、50 条截断标
     const rendered = tree.elements((node) => node.tag === "code").map((node) => node.textContent);
     expect(rendered).toEqual(conflicts.map((conflict) => conflict.lot_id));
     expect(present(tree, "仅显示最近 50 条")).toBe(true);
-    expect(findButton(tree, "下架")).toBeNull();
+    expect(button(tree, "下架")).toBeNull();
 
-    requireElement(findButton(tree, "刷新记录"), "刷新记录").click();
+    requireElement(button(tree, "刷新记录"), "刷新记录").click();
     await settle();
     expect(present(tree, "仅显示最近 50 条")).toBe(false);
     expect(tree.elements((node) => node.tag === "code")).toHaveLength(50);
@@ -223,7 +220,7 @@ for (const scenario of REASONS) {
       expect(present(tree, scenario.text)).toBe(true);
       if (scenario.otherExpiry !== undefined)
         expect(present(tree, scenario.otherExpiry)).toBe(false);
-      expect(findButton(tree, "下架")).toBeNull();
+      expect(button(tree, "下架")).toBeNull();
       expect(present(tree, "Fixture sword")).toBe(
         "equipment" in scenario.view && scenario.view.equipment !== null,
       );
@@ -255,7 +252,7 @@ test("待寄详情的已记录状态和有效状态都显示等待寄来装备�
     ).toHaveLength(2);
     expect(present(tree, "已展示")).toBe(false);
     expect(present(tree, "Fixture sword")).toBe(true);
-    expect(findButton(tree, "下架")).toBeNull();
+    expect(button(tree, "下架")).toBeNull();
     expect(tree.elements((node) => node.tag === "form")).toHaveLength(0);
     expect(requests.map(address)).toEqual([DETAIL]);
   });
@@ -285,7 +282,7 @@ test("有效活动但 admin_actions 为空时仍没有下架入口", async () =>
     mount();
     await settle();
     expect(present(tree, "外部读取已暂停")).toBe(true);
-    expect(findButton(tree, "下架")).toBeNull();
+    expect(button(tree, "下架")).toBeNull();
     expect(tree.find((node) => node.tag === "textarea")).toBeNull();
   });
 });
@@ -344,7 +341,7 @@ test("下架表单拒绝空、超出 UTF-8 字节上限、换行和装备链接"
     const requests = tree.requests.installFetch([success(adminDetail(adminListing()))]);
     mount();
     await settle();
-    requireElement(findButton(tree, "下架"), "下架").click();
+    requireElement(button(tree, "下架"), "下架").click();
     const dialog = dialogForm(tree);
     dialog.form.submit();
     await settle();
@@ -361,9 +358,9 @@ test("下架表单拒绝空、超出 UTF-8 字节上限、换行和装备链接"
       expect(dialog.reason.getAttribute("aria-invalid")).toBe("true");
       expect(requests.map(address)).toEqual([DETAIL]);
     }
-    requireElement(findButton(tree, "取消"), "取消").click();
+    requireElement(button(tree, "取消"), "取消").click();
     expect(tree.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
-    requireElement(findButton(tree, "下架"), "下架").click();
+    requireElement(button(tree, "下架"), "下架").click();
     expect(dialogForm(tree).reason.value).toBe("");
   });
 });
@@ -414,12 +411,12 @@ for (const outcome of ["success", "stale_version", "listing_not_active"] as cons
           expected_version: 3,
           reason: REASON,
         });
-        expect(findButton(tree, "原样重试")).toBeNull();
+        expect(button(tree, "原样重试")).toBeNull();
         expect(tree.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
         if (outcome === "stale_version") {
           expect(present(tree, "挂单已变化，请刷新后确认")).toBe(true);
           expect(posts).toHaveLength(1);
-          requireElement(findButton(tree, "下架"), "新版本下架").click();
+          requireElement(button(tree, "下架"), "新版本下架").click();
           const dialog = dialogForm(tree);
           expect(dialog.reason.value).toBe("");
           dialog.reason.input(REASON);
@@ -433,7 +430,7 @@ for (const outcome of ["success", "stale_version", "listing_not_active"] as cons
         if (outcome === "listing_not_active")
           expect(present(tree, "挂单已停止接受操作")).toBe(true);
         expect(present(tree, REASON)).toBe(true);
-        expect(findButton(tree, "下架")).toBeNull();
+        expect(button(tree, "下架")).toBeNull();
         expect(present(tree, "Fixture server message")).toBe(false);
       } finally {
         restore();
@@ -478,18 +475,18 @@ for (const unknown of ["timeout", "outcome_unknown"] as const) {
         await settle();
         expect(reads).toBe(1);
         expect(posts).toHaveLength(1);
-        const action = requireElement(findButton(tree, "下架"), "禁用的下架");
+        const action = requireElement(button(tree, "下架"), "禁用的下架");
         expect(action.disabled).toBe(true);
         action.dispatchClick();
         expect(tree.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
-        requireElement(findButton(tree, "原样重试"), "原样重试").click();
+        requireElement(button(tree, "原样重试"), "原样重试").click();
         await settle();
         expect(posts).toHaveLength(2);
         expect(posts[1]).toBe(posts[0]);
         expect(reviews).toBe(2);
         expect(reads).toBe(2);
         expect(present(tree, REASON)).toBe(true);
-        expect(findButton(tree, "原样重试")).toBeNull();
+        expect(button(tree, "原样重试")).toBeNull();
       } finally {
         restore();
       }
@@ -522,7 +519,7 @@ for (const code of ["unauthenticated", "csrf_invalid"] as const) {
             : "当前操作不被允许。请重新加载页面并核对权限。",
         ),
       ).toBe(true);
-      expect(findButton(tree, "原样重试")).toBeNull();
+      expect(button(tree, "原样重试")).toBeNull();
     });
   });
 }
@@ -546,18 +543,18 @@ test("首次依赖 503 保留未决；再次 503 与 CSRF 拒绝也不能解除�
     await settle();
     confirm(tree);
     await settle();
-    expect(requireElement(findButton(tree, "下架"), "下架").disabled).toBe(true);
+    expect(requireElement(button(tree, "下架"), "下架").disabled).toBe(true);
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      requireElement(findButton(tree, "原样重试"), "原样重试").click();
+      requireElement(button(tree, "原样重试"), "原样重试").click();
       await settle();
-      expect(requireElement(findButton(tree, "下架"), "下架").disabled).toBe(true);
+      expect(requireElement(button(tree, "下架"), "下架").disabled).toBe(true);
     }
     const posts = requests.filter((request) => address(request) === DELIST);
     expect(posts).toHaveLength(3);
     expect(posts[1]).toEqual(posts[0]);
     expect(posts[2]).toEqual(posts[0]);
     expect(requests.filter((request) => address(request) === DETAIL)).toHaveLength(1);
-    expect(findButton(tree, "原样重试")).not.toBeNull();
+    expect(button(tree, "原样重试")).not.toBeNull();
   });
 });
 
@@ -581,9 +578,9 @@ test("旧未知结果不会被错误状态或非空错误 data 的 409 了结", 
     confirm(tree);
     await settle();
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      requireElement(findButton(tree, "原样重试"), "原样重试").click();
+      requireElement(button(tree, "原样重试"), "原样重试").click();
       await settle();
-      expect(requireElement(findButton(tree, "下架"), "下架").disabled).toBe(true);
+      expect(requireElement(button(tree, "下架"), "下架").disabled).toBe(true);
     }
     expect(requests.map(address).filter((path) => path !== "/api/v1/browser-errors")).toEqual([
       DETAIL,
@@ -594,7 +591,7 @@ test("旧未知结果不会被错误状态或非空错误 data 的 409 了结", 
       SESSION,
       DELIST,
     ]);
-    expect(findButton(tree, "原样重试")).not.toBeNull();
+    expect(button(tree, "原样重试")).not.toBeNull();
   });
 });
 
@@ -615,13 +612,13 @@ test("旧未知收到通用 409 conflict 后仍只允许原样重试", async () 
     await settle();
     confirm(tree);
     await settle();
-    requireElement(findButton(tree, "原样重试"), "原样重试").click();
+    requireElement(button(tree, "原样重试"), "原样重试").click();
     await settle();
 
     expect(requests.map(address)).toEqual([DETAIL, SESSION, DELIST, SESSION, DELIST]);
     expect(requests[4]?.body).toBe(requests[2]?.body);
-    expect(findButton(tree, "原样重试")).not.toBeNull();
-    const blocked = requireElement(findButton(tree, "下架"), "仍未决的下架");
+    expect(button(tree, "原样重试")).not.toBeNull();
+    const blocked = requireElement(button(tree, "下架"), "仍未决的下架");
     expect(blocked.disabled).toBe(true);
     blocked.dispatchClick();
     expect(tree.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
@@ -660,8 +657,8 @@ for (const [status, code, message, refreshed] of [
         await settle();
         if (retry) {
           expect(requests.map(address)).toEqual([DETAIL, SESSION, DELIST]);
-          expect(requireElement(findButton(tree, "下架"), "仍未决的下架").disabled).toBe(true);
-          requireElement(findButton(tree, "原样重试"), "原样重试").click();
+          expect(requireElement(button(tree, "下架"), "仍未决的下架").disabled).toBe(true);
+          requireElement(button(tree, "原样重试"), "原样重试").click();
           await settle();
           expect(requests[4]?.body).toBe(requests[2]?.body);
         }
@@ -672,7 +669,7 @@ for (const [status, code, message, refreshed] of [
           ...(retry ? [SESSION, DELIST] : []),
           DETAIL,
         ]);
-        expect(findButton(tree, "原样重试")).toBeNull();
+        expect(button(tree, "原样重试")).toBeNull();
         expect(present(tree, "请求已明确拒绝。可在原处发起新操作。")).toBe(true);
         expect(
           tree.find(
@@ -683,10 +680,10 @@ for (const [status, code, message, refreshed] of [
           ),
         ).not.toBeNull();
         if (status === 404) {
-          expect(findButton(tree, "下架")).toBeNull();
+          expect(button(tree, "下架")).toBeNull();
         } else {
           expect(present(tree, "2,000")).toBe(true);
-          expect(requireElement(findButton(tree, "下架"), "重读后的下架").disabled).toBe(false);
+          expect(requireElement(button(tree, "下架"), "重读后的下架").disabled).toBe(false);
         }
       });
     });
@@ -742,27 +739,27 @@ for (const [code, message] of [
         confirm(document);
         await settle();
 
-        const abandon = () => requireElement(findButton(document, "放弃"), "外壳放弃");
-        const blocked = requireElement(findButton(document, "下架"), "未决时的下架");
+        const abandon = () => requireElement(button(document, "放弃"), "外壳放弃");
+        const blocked = requireElement(button(document, "下架"), "未决时的下架");
         expect(blocked.disabled).toBe(true);
         blocked.dispatchClick();
         expect(document.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
         abandon().click();
-        requireElement(findButton(document, "保留未决操作"), "保留未决操作").click();
+        requireElement(button(document, "保留未决操作"), "保留未决操作").click();
         await settle();
         expect(blocked.disabled).toBe(true);
         expect(posts).toHaveLength(1);
-        requireElement(findButton(document, "原样重试"), "原样重试").click();
+        requireElement(button(document, "原样重试"), "原样重试").click();
         await settle();
         expect(posts).toHaveLength(2);
         expect(posts[1]).toBe(posts[0]);
         expect(reads).toBe(1);
 
         abandon().click();
-        requireElement(findButton(document, "确认放弃"), "确认放弃").click();
+        requireElement(button(document, "确认放弃"), "确认放弃").click();
         await settle();
-        expect(findButton(document, "原样重试")).toBeNull();
-        expect(requireElement(findButton(document, "下架"), "放弃后的下架").disabled).toBe(false);
+        expect(button(document, "原样重试")).toBeNull();
+        expect(requireElement(button(document, "下架"), "放弃后的下架").disabled).toBe(false);
         const newReason = "Reviewed again";
         confirm(document, newReason);
         await settle();
@@ -777,8 +774,8 @@ for (const [code, message] of [
         expect(next.command_id).not.toBe(original.command_id);
         expect(reads).toBe(2);
         expect(present(document, message)).toBe(true);
-        expect(findButton(document, "原样重试")).toBeNull();
-        expect(findButton(document, "放弃")).toBeNull();
+        expect(button(document, "原样重试")).toBeNull();
+        expect(button(document, "放弃")).toBeNull();
       } finally {
         scope.dispose();
       }
@@ -821,11 +818,11 @@ test("准备下架期间刷新或卸载后，不再提交已冻结的下架命�
         await settle();
         confirm(tree);
 
-        const cancel = requireElement(findButton(tree, "取消"), "下架取消按钮");
+        const cancel = requireElement(button(tree, "取消"), "下架取消按钮");
         expect(cancel.disabled).toBe(true);
 
         if (scenario === "refresh") {
-          requireElement(findButton(tree, "刷新记录"), "刷新记录").click();
+          requireElement(button(tree, "刷新记录"), "刷新记录").click();
         } else {
           mounted.set(false);
         }

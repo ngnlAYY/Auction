@@ -220,42 +220,38 @@ function press(tree: TestElement, text: string): TestElement {
 
 test("在途命令跨导航后由外壳用相同字节重试", async () => {
   const page = mountSession({ delayedWrite: true, replies: [ok(undefined)] });
-  try {
-    press(page.tree, SUBMIT);
-    await page.settle();
-    expect(page.writes).toHaveLength(1);
-    expect(page.submissions).toEqual([[SOURCE_ENTITY, true]]);
-    const source = page.source();
-    expect(buttonByTextOrNull(page.tree, "原样重试")).toBeNull();
+  press(page.tree, SUBMIT);
+  await page.settle();
+  expect(page.writes).toHaveLength(1);
+  expect(page.submissions).toEqual([[SOURCE_ENTITY, true]]);
+  const source = page.source();
+  expect(buttonByTextOrNull(page.tree, "原样重试")).toBeNull();
 
-    press(page.tree, NAVIGATE);
-    expect(buttonByTextOrNull(page.tree, SUBMIT)).toBeNull();
-    expect(
-      page.host.host.entries.peek().find((entry) => entry.identity.entity === SOURCE_ENTITY)?.busy,
-    ).toBe(true);
-    expect(page.host.host.sources.peek()).toEqual([]);
-    expect(liveSource(page.host.host, new WeakRef(source))).toBeNull();
+  press(page.tree, NAVIGATE);
+  expect(buttonByTextOrNull(page.tree, SUBMIT)).toBeNull();
+  expect(
+    page.host.host.entries.peek().find((entry) => entry.identity.entity === SOURCE_ENTITY)?.busy,
+  ).toBe(true);
+  expect(page.host.host.sources.peek()).toEqual([]);
+  expect(liveSource(page.host.host, new WeakRef(source))).toBeNull();
 
-    page.completeWrite(err(await failure(503, "storage_unavailable")));
-    await page.settle();
-    expect(hasText(page.tree, "结果未知的操作")).toBe(true);
-    expect(buttonByTextOrNull(page.tree, "原样重试")).not.toBeNull();
+  page.completeWrite(err(await failure(503, "storage_unavailable")));
+  await page.settle();
+  expect(hasText(page.tree, "结果未知的操作")).toBe(true);
+  expect(buttonByTextOrNull(page.tree, "原样重试")).not.toBeNull();
 
-    press(page.tree, "原样重试");
-    await page.settle();
-    expect(buttonByTextOrNull(page.tree, "原样重试")).toBeNull();
-    expect(hasText(page.tree, "已成功。")).toBe(true);
-    expect(page.host.host.entries.peek()).toEqual([]);
-    expect(page.host.host.notices.peek()).toHaveLength(1);
-    expect(page.delivered()).toBe(0);
-    expect(page.writes).toHaveLength(2);
-    expect(page.writes[1]).toBe(page.writes[0]);
+  press(page.tree, "原样重试");
+  await page.settle();
+  expect(buttonByTextOrNull(page.tree, "原样重试")).toBeNull();
+  expect(hasText(page.tree, "已成功。")).toBe(true);
+  expect(page.host.host.entries.peek()).toEqual([]);
+  expect(page.host.host.notices.peek()).toHaveLength(1);
+  expect(page.delivered()).toBe(0);
+  expect(page.writes).toHaveLength(2);
+  expect(page.writes[1]).toBe(page.writes[0]);
 
-    press(page.tree, "关闭回执");
-    expect(page.host.host.notices.peek()).toEqual([]);
-  } finally {
-    page.dispose();
-  }
+  press(page.tree, "关闭回执");
+  expect(page.host.host.notices.peek()).toEqual([]);
 });
 
 test("来源页卸载后外壳接收一条原命令的重放拒绝", async () => {
@@ -265,118 +261,102 @@ test("来源页卸载后外壳接收一条原命令的重放拒绝", async () =>
       err(await failure(409, "alert_stale")),
     ],
   });
-  try {
-    const { host } = page.host;
-    const source = page.source();
-    const waitForWrite = () =>
-      waitForAttempt(() =>
-        host.entries().some((entry) => entry.identity.entity === SOURCE_ENTITY && entry.busy),
-      );
+  const { host } = page.host;
+  const source = page.source();
+  const waitForWrite = () =>
+    waitForAttempt(() =>
+      host.entries().some((entry) => entry.identity.entity === SOURCE_ENTITY && entry.busy),
+    );
 
-    press(page.tree, SUBMIT);
-    await waitForWrite();
-    expect(host.entries.peek()).toHaveLength(1);
-    const pending = host.entries.peek()[0];
-    if (pending === undefined) throw new Error("未登记告警命令");
-    const { commandId } = pending.identity;
-    expect(pending.unknown).toBe(true);
-    expect(host.notices.peek()).toEqual([]);
+  press(page.tree, SUBMIT);
+  await waitForWrite();
+  expect(host.entries.peek()).toHaveLength(1);
+  const pending = host.entries.peek()[0];
+  if (pending === undefined) throw new Error("未登记告警命令");
+  const { commandId } = pending.identity;
+  expect(pending.unknown).toBe(true);
+  expect(host.notices.peek()).toEqual([]);
 
-    press(page.tree, NAVIGATE);
-    expect(buttonByTextOrNull(page.tree, SUBMIT)).toBeNull();
-    expect(liveSource(host, new WeakRef(source))).toBeNull();
-    press(page.tree, "原样重试");
-    await waitForWrite();
+  press(page.tree, NAVIGATE);
+  expect(buttonByTextOrNull(page.tree, SUBMIT)).toBeNull();
+  expect(liveSource(host, new WeakRef(source))).toBeNull();
+  press(page.tree, "原样重试");
+  await waitForWrite();
 
-    expect(host.entries.peek()).toEqual([]);
-    expect(source.rejections.peek()).toEqual([]);
-    expect(host.notices.peek()).toEqual([
-      {
-        identity: { entity: SOURCE_ENTITY, action: "测试静默", commandId },
-        result: err("alert_stale"),
-        keySource: null,
-      },
-    ]);
-    expect(page.writes).toHaveLength(2);
-    expect(page.writes[1]).toBe(page.writes[0]);
-  } finally {
-    page.dispose();
-  }
+  expect(host.entries.peek()).toEqual([]);
+  expect(source.rejections.peek()).toEqual([]);
+  expect(host.notices.peek()).toEqual([
+    {
+      identity: { entity: SOURCE_ENTITY, action: "测试静默", commandId },
+      result: err("alert_stale"),
+      keySource: null,
+    },
+  ]);
+  expect(page.writes).toHaveLength(2);
+  expect(page.writes[1]).toBe(page.writes[0]);
 });
 
 test("放弃未知命令不会再次发送", async () => {
   const page = mountSession({ replies: [err(await failure(503, "storage_unavailable"))] });
-  try {
-    press(page.tree, SUBMIT);
-    await page.settle();
-    press(page.tree, NAVIGATE);
+  press(page.tree, SUBMIT);
+  await page.settle();
+  press(page.tree, NAVIGATE);
 
-    press(page.tree, "放弃");
-    expect(hasText(page.tree, "可能已经生效")).toBe(true);
-    expect(page.writes).toHaveLength(1);
-    press(page.tree, "保留未决操作");
-    expect(buttonByTextOrNull(page.tree, "原样重试")).not.toBeNull();
-    expect(buttonByTextOrNull(page.tree, "确认放弃")).toBeNull();
+  press(page.tree, "放弃");
+  expect(hasText(page.tree, "可能已经生效")).toBe(true);
+  expect(page.writes).toHaveLength(1);
+  press(page.tree, "保留未决操作");
+  expect(buttonByTextOrNull(page.tree, "原样重试")).not.toBeNull();
+  expect(buttonByTextOrNull(page.tree, "确认放弃")).toBeNull();
 
-    press(page.tree, "放弃");
-    press(page.tree, "确认放弃");
-    expect(buttonByTextOrNull(page.tree, "原样重试")).toBeNull();
-    expect(page.host.host.entries.peek()).toEqual([]);
-    expect(page.writes).toHaveLength(1);
+  press(page.tree, "放弃");
+  press(page.tree, "确认放弃");
+  expect(buttonByTextOrNull(page.tree, "原样重试")).toBeNull();
+  expect(page.host.host.entries.peek()).toEqual([]);
+  expect(page.writes).toHaveLength(1);
 
-    press(page.tree, NAVIGATE);
-    const submit = buttonByText(page.tree, SUBMIT);
-    expect(submit.disabled).toBe(false);
-  } finally {
-    page.dispose();
-  }
+  press(page.tree, NAVIGATE);
+  const submit = buttonByText(page.tree, SUBMIT);
+  expect(submit.disabled).toBe(false);
 });
 
 test("已了结命令刷新仍挂载的来源页且不投递外壳回执", async () => {
   const page = mountSession({ replies: [ok(undefined), err(await failure(409, "alert_stale"))] });
-  try {
-    const source = page.source();
-    press(page.tree, SUBMIT);
-    await page.settle();
-    expect(hasText(page.tree, "来源页收到回执")).toBe(true);
-    expect(source.reload.peek()).toBe(1);
-    expect(page.host.host.entries.peek()).toEqual([]);
-    expect(page.host.host.notices.peek()).toEqual([]);
+  const source = page.source();
+  press(page.tree, SUBMIT);
+  await page.settle();
+  expect(hasText(page.tree, "来源页收到回执")).toBe(true);
+  expect(source.reload.peek()).toBe(1);
+  expect(page.host.host.entries.peek()).toEqual([]);
+  expect(page.host.host.notices.peek()).toEqual([]);
 
-    press(page.tree, SUBMIT);
-    await page.settle();
-    expect(source.reload.peek()).toBe(2);
-    expect(page.host.host.entries.peek()).toEqual([]);
-    expect(page.host.host.notices.peek()).toEqual([]);
-    expect(buttonByTextOrNull(page.tree, "关闭已拒绝操作")).not.toBeNull();
-    expect(buttonByTextOrNull(page.tree, "原样重试")).toBeNull();
-    expect(page.delivered()).toBe(1);
-  } finally {
-    page.dispose();
-  }
+  press(page.tree, SUBMIT);
+  await page.settle();
+  expect(source.reload.peek()).toBe(2);
+  expect(page.host.host.entries.peek()).toEqual([]);
+  expect(page.host.host.notices.peek()).toEqual([]);
+  expect(buttonByTextOrNull(page.tree, "关闭已拒绝操作")).not.toBeNull();
+  expect(buttonByTextOrNull(page.tree, "原样重试")).toBeNull();
+  expect(page.delivered()).toBe(1);
 });
 
 test("已卸载命令既不占用也不释放另一页的一次性结果门禁", async () => {
   const page = mountSession({ delayedWrite: true, replies: [], gatedDestination: true });
-  try {
-    press(page.tree, SUBMIT);
-    press(page.tree, NAVIGATE);
-    press(page.tree, "交付一次性结果");
-    expect(page.submissions).toEqual([
-      [SOURCE_ENTITY, true],
-      ["world:fixture", true],
-    ]);
-    expect(buttonByText(page.tree, "交付一次性结果").disabled).toBe(true);
+  press(page.tree, SUBMIT);
+  press(page.tree, NAVIGATE);
+  press(page.tree, "交付一次性结果");
+  expect(page.submissions).toEqual([
+    [SOURCE_ENTITY, true],
+    ["world:fixture", true],
+  ]);
+  expect(buttonByText(page.tree, "交付一次性结果").disabled).toBe(true);
 
-    page.completeWrite(ok(undefined));
-    await page.settle();
-    expect(buttonByText(page.tree, "交付一次性结果").disabled).toBe(true);
-    press(page.tree, "确认已查看");
-    expect(buttonByText(page.tree, "交付一次性结果").disabled).toBe(false);
-    expect(page.delivered()).toBe(0);
-  } finally {
-    page.dispose();
-  }
+  page.completeWrite(ok(undefined));
+  await page.settle();
+  expect(buttonByText(page.tree, "交付一次性结果").disabled).toBe(true);
+  press(page.tree, "确认已查看");
+  expect(buttonByText(page.tree, "交付一次性结果").disabled).toBe(false);
+  expect(page.delivered()).toBe(0);
 });
 
 test("来源卸载后外壳立即接管未知命令的重试与生成 Key", async () => {
@@ -384,67 +364,59 @@ test("来源卸载后外壳立即接管未知命令的重试与生成 Key", asyn
   const page = mountSession({
     replies: [err(await failure(503, "storage_unavailable")), ok(undefined)],
   });
-  try {
-    press(page.tree, SUBMIT);
-    await page.settle();
-    expectKeyHidden(page.tree, key);
-    press(page.tree, "生成待确认 Key");
-    await page.settle();
-    expect(page.submissions).toEqual([
-      [SOURCE_ENTITY, true],
-      ["user:fixture", true],
-    ]);
-    expect(page.keySourceAlive).toEqual([true]);
-    expectOneTimeKeyDialog(page.tree, key);
-    expect(buttonByTextOrNull(page.tree, "查看生成的 Key")).toBeNull();
-    expect(buttonByText(page.tree, "原样重试").disabled).toBe(true);
+  press(page.tree, SUBMIT);
+  await page.settle();
+  expectKeyHidden(page.tree, key);
+  press(page.tree, "生成待确认 Key");
+  await page.settle();
+  expect(page.submissions).toEqual([
+    [SOURCE_ENTITY, true],
+    ["user:fixture", true],
+  ]);
+  expect(page.keySourceAlive).toEqual([true]);
+  expectOneTimeKeyDialog(page.tree, key);
+  expect(buttonByTextOrNull(page.tree, "查看生成的 Key")).toBeNull();
+  expect(buttonByText(page.tree, "原样重试").disabled).toBe(true);
 
-    press(page.tree, NAVIGATE);
-    expect(hasText(page.tree, "只读页面")).toBe(true);
-    expect(buttonByText(page.tree, "原样重试").disabled).toBe(false);
-    expect(page.host.host.sources.peek()).toEqual([]);
-    expectKeyHidden(page.tree, key);
-    expect(buttonByTextOrNull(page.tree, "查看生成的 Key")).not.toBeNull();
+  press(page.tree, NAVIGATE);
+  expect(hasText(page.tree, "只读页面")).toBe(true);
+  expect(buttonByText(page.tree, "原样重试").disabled).toBe(false);
+  expect(page.host.host.sources.peek()).toEqual([]);
+  expectKeyHidden(page.tree, key);
+  expect(buttonByTextOrNull(page.tree, "查看生成的 Key")).not.toBeNull();
 
-    press(page.tree, "原样重试");
-    await page.settle();
-    expectKeyHidden(page.tree, key);
-    press(page.tree, "查看生成的 Key");
-    expectOneTimeKeyDialog(page.tree, key);
-    press(page.tree, "关闭");
-    expect(buttonByTextOrNull(page.tree, "查看生成的 Key")).toBeNull();
-    expectKeyHidden(page.tree, key);
-    expect(page.writes).toHaveLength(2);
-    expect(page.writes[1]).toBe(page.writes[0]);
-  } finally {
-    page.dispose();
-  }
+  press(page.tree, "原样重试");
+  await page.settle();
+  expectKeyHidden(page.tree, key);
+  press(page.tree, "查看生成的 Key");
+  expectOneTimeKeyDialog(page.tree, key);
+  press(page.tree, "关闭");
+  expect(buttonByTextOrNull(page.tree, "查看生成的 Key")).toBeNull();
+  expectKeyHidden(page.tree, key);
+  expect(page.writes).toHaveLength(2);
+  expect(page.writes[1]).toBe(page.writes[0]);
 });
 
 test("已卸载来源的生成 Key 只在一次性对话框中展示", async () => {
   const key = "仅供测试的生成 Key";
   const page = mountSession({ delayedKey: true, replies: [] });
-  try {
-    expect(page.source().gate).toBeNull();
-    press(page.tree, SUBMIT);
-    expect(page.submissions).toEqual([["create-user", true]]);
-    await page.settle();
-    press(page.tree, NAVIGATE);
-    expect(page.host.host.sources.peek()).toEqual([]);
-    page.completeKey(ok(key));
-    await page.settle();
-    expect(page.keySourceAlive).toEqual([false]);
+  expect(page.source().gate).toBeNull();
+  press(page.tree, SUBMIT);
+  expect(page.submissions).toEqual([["create-user", true]]);
+  await page.settle();
+  press(page.tree, NAVIGATE);
+  expect(page.host.host.sources.peek()).toEqual([]);
+  page.completeKey(ok(key));
+  await page.settle();
+  expect(page.keySourceAlive).toEqual([false]);
 
-    expectKeyHidden(page.tree, key);
-    expect(buttonByTextOrNull(page.tree, "查看生成的 Key")).not.toBeNull();
-    press(page.tree, "查看生成的 Key");
-    expectOneTimeKeyDialog(page.tree, key);
-    press(page.tree, "关闭");
-    expectKeyHidden(page.tree, key);
-    expect(buttonByTextOrNull(page.tree, "查看生成的 Key")).toBeNull();
-  } finally {
-    page.dispose();
-  }
+  expectKeyHidden(page.tree, key);
+  expect(buttonByTextOrNull(page.tree, "查看生成的 Key")).not.toBeNull();
+  press(page.tree, "查看生成的 Key");
+  expectOneTimeKeyDialog(page.tree, key);
+  press(page.tree, "关闭");
+  expectKeyHidden(page.tree, key);
+  expect(buttonByTextOrNull(page.tree, "查看生成的 Key")).toBeNull();
 });
 
 function buttonByTextOrNull(tree: TestElement, text: string): TestElement | null {

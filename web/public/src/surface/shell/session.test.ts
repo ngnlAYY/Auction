@@ -2,7 +2,7 @@
 
 import { expect, spyOn, test } from "bun:test";
 import { err, ok } from "@auction/web-shared/result";
-import { flush } from "solid-js";
+import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 
 import { fetchCurrentAuction } from "../../api/queries/current";
 import {
@@ -20,11 +20,6 @@ import { ALICE, BOB, brokenBody, fixture, loginReceipt, reject, success } from "
 const SESSION_PATH = "/api/v1/session";
 const PREFERENCE_PATH = "/api/v1/me/session-preference";
 
-async function settle(): Promise<void> {
-  await Bun.sleep(0);
-  flush();
-}
-
 const durationChange = { command_id: BOB.user_id, duration_seconds: 60, expected_version: 0 };
 const FINITE: PublicSession = {
   ...ALICE,
@@ -37,7 +32,7 @@ test.each(["POST", "DELETE", "PUT"])(
   async (method) => {
     const mounted = fixture(method === "POST" ? null : ALICE);
     try {
-      await settle();
+      await settleTurns();
       const start = mounted.requests.length;
       const next = method === "DELETE" ? null : method === "POST" ? ALICE : FINITE;
       mounted.server.mutate = (path, sentMethod) => {
@@ -53,7 +48,7 @@ test.each(["POST", "DELETE", "PUT"])(
             ? await logoutPublic(ALICE.user_id, mounted.signal)
             : await setSessionPreference(ALICE.user_id, durationChange, mounted.signal);
       expect(result.ok).toBe(false);
-      await settle();
+      await settleTurns();
       expect(mounted.session()).toEqual(ok(next));
       expect(mounted.sessionEndedElsewhere()).toBe(false);
       const mutation = mounted.requests.slice(start);
@@ -72,20 +67,20 @@ test.each(["POST", "DELETE", "PUT"])(
 test("未收到响应头的登录保持命令失败，外壳仍复核 Cookie；明确拒绝无需读回", async () => {
   const mounted = fixture(null);
   try {
-    await settle();
+    await settleTurns();
     const start = mounted.requests.length;
     mounted.server.mutate = () => {
       mounted.server.identity = ALICE;
       throw new Error("连接中断");
     };
     expect(await loginPublic("one-use", mounted.signal)).toMatchObject({ ok: false });
-    await settle();
+    await settleTurns();
     expect(mounted.requests.slice(start).map((request) => request.method)).toEqual(["POST", "GET"]);
     expect(mounted.session()).toEqual(ok(ALICE));
 
     mounted.server.mutate = () => reject("invalid_credentials", 401);
     expect(await loginPublic("rejected", mounted.signal)).toMatchObject({ ok: false });
-    await settle();
+    await settleTurns();
     expect(mounted.requests.slice(start).map((request) => request.method)).toEqual([
       "POST",
       "GET",
@@ -100,7 +95,7 @@ test("未收到响应头的登录保持命令失败，外壳仍复核 Cookie；�
 test("请求发出后登录页取消，外壳仍完成对账；发送前取消不启动对账", async () => {
   const mounted = fixture(null);
   try {
-    await settle();
+    await settleTurns();
     const start = mounted.requests.length;
     const cancelled = new AbortController();
     cancelled.abort();
@@ -115,7 +110,7 @@ test("请求发出后登录页取消，外壳仍完成对账；发送前取消�
     };
     expect((await loginPublic("one-use", inFlight.signal)).ok).toBe(false);
     mounted.browser.focus();
-    await settle();
+    await settleTurns();
     expect(mounted.requests.slice(start).map((request) => request.method)).toEqual(["POST", "GET"]);
     expect(mounted.session()).toEqual(ok(ALICE));
   } finally {
@@ -126,7 +121,7 @@ test("请求发出后登录页取消，外壳仍完成对账；发送前取消�
 test("登录时长的完整回执只唤醒一次会话读取，明确版本冲突无需对账", async () => {
   const mounted = fixture(ALICE);
   try {
-    await settle();
+    await settleTurns();
     const start = mounted.requests.length;
     const receipt = {
       user_id: ALICE.user_id,
@@ -141,7 +136,7 @@ test("登录时长的完整回执只唤醒一次会话读取，明确版本冲�
     expect(await setSessionPreference(ALICE.user_id, durationChange, mounted.signal)).toEqual(
       ok(receipt),
     );
-    await settle();
+    await settleTurns();
     expect(mounted.session()).toEqual(ok(FINITE));
     expect(mounted.requests.slice(start).map((request) => request.method)).toEqual(["PUT", "GET"]);
 
@@ -149,7 +144,7 @@ test("登录时长的完整回执只唤醒一次会话读取，明确版本冲�
     expect(await setSessionPreference(ALICE.user_id, durationChange, mounted.signal)).toEqual(
       err({ code: "session_preference_conflict", status: 409 }),
     );
-    await settle();
+    await settleTurns();
     expect(mounted.requests.slice(start).map((request) => request.method)).toEqual([
       "PUT",
       "GET",
@@ -163,15 +158,15 @@ test("登录时长的完整回执只唤醒一次会话读取，明确版本冲�
 test("退出收到明确拒绝后正文中断，不掩盖之后真正的非本地会话结束", async () => {
   const mounted = fixture(ALICE);
   try {
-    await settle();
+    await settleTurns();
     const start = mounted.requests.length;
     mounted.server.mutate = () => brokenBody(403);
     expect(await logoutPublic(ALICE.user_id, mounted.signal)).toEqual(err("network_error"));
-    await settle();
+    await settleTurns();
     expect(mounted.requests.slice(start).map((request) => request.method)).toEqual(["DELETE"]);
     mounted.server.identity = null;
     mounted.browser.focus();
-    await settle();
+    await settleTurns();
     expect(mounted.sessionEndedElsewhere()).toBe(true);
   } finally {
     mounted.dispose();
@@ -181,23 +176,23 @@ test("退出收到明确拒绝后正文中断，不掩盖之后真正的非本�
 test("例行复核确认未到期会话已匿名，只提示一次；临时读错不丢确认对象", async () => {
   const mounted = fixture(FINITE);
   try {
-    await settle();
+    await settleTurns();
     mounted.server.read = () => reject("storage_unavailable", 503);
     mounted.browser.focus();
-    await settle();
+    await settleTurns();
     expect(mounted.session()).toEqual(err("storage_unavailable"));
     expect(mounted.commandOwner()).toBe(ALICE.user_id);
     expect(mounted.sessionEndedElsewhere()).toBe(false);
 
     mounted.server.read = () => success(null);
     mounted.browser.focus();
-    await settle();
+    await settleTurns();
     expect(mounted.session()).toEqual(ok(null));
     expect(mounted.commandOwner()).toBeNull();
     expect(mounted.sessionEndedElsewhere()).toBe(true);
     mounted.sessionEndedElsewhere.set(false);
     mounted.browser.focus();
-    await settle();
+    await settleTurns();
     expect(mounted.sessionEndedElsewhere()).toBe(false);
   } finally {
     mounted.dispose();
@@ -207,12 +202,12 @@ test("例行复核确认未到期会话已匿名，只提示一次；临时读�
 test("认证错误只触发复核，读到先前身份时不提示会话结束", async () => {
   const mounted = fixture(ALICE);
   try {
-    await settle();
+    await settleTurns();
     observePublicSessionFailure(409, "session_changed");
     expect(mounted.commandOwner.peek()).toBe(ALICE.user_id);
     expect(mounted.session.peek()).toBeUndefined();
     expect(mounted.sessionEndedElsewhere.peek()).toBe(false);
-    await settle();
+    await settleTurns();
     expect(mounted.session()).toEqual(ok(ALICE));
     expect(mounted.owners).toEqual([null, ALICE.user_id]);
     expect(mounted.sessionEndedElsewhere()).toBe(false);
@@ -227,7 +222,7 @@ test.each([false, true])(
     const mounted = fixture(ALICE);
     const stop = otherTab ? registerPublicSessionCheckTrigger(() => {}) : () => {};
     try {
-      await settle();
+      await settleTurns();
       mounted.server.mutate = () => {
         mounted.server.identity = null;
         return success(null);
@@ -236,7 +231,7 @@ test.each([false, true])(
       if (otherTab) {
         mounted.browser.notifySessionRevision();
       }
-      await settle();
+      await settleTurns();
       expect(mounted.session()).toEqual(ok(null));
       expect(mounted.commandOwner()).toBeNull();
       expect(mounted.sessionEndedElsewhere()).toBe(false);
@@ -253,7 +248,7 @@ test("另一标签页退出期间先收到聚焦，再收到修订，不会误�
   const finish = Promise.withResolvers<void>();
   const started = Promise.withResolvers<void>();
   try {
-    await settle();
+    await settleTurns();
     const start = mounted.requests.length;
     mounted.server.mutate = () => {
       mounted.server.identity = null;
@@ -270,16 +265,16 @@ test("另一标签页退出期间先收到聚焦，再收到修订，不会误�
     const logout = logoutPublic(ALICE.user_id, mounted.signal);
     await started.promise;
     mounted.browser.focus();
-    await settle();
+    await settleTurns();
     expect(mounted.requests.slice(start).map((request) => request.method)).toEqual(["DELETE"]);
 
     finish.resolve();
     expect(await logout).toEqual(err("network_error"));
-    await settle();
+    await settleTurns();
     expect(mounted.session()).toEqual(ok(null));
     expect(mounted.sessionEndedElsewhere()).toBe(false);
     mounted.browser.notifySessionRevision();
-    await settle();
+    await settleTurns();
     expect(mounted.sessionEndedElsewhere()).toBe(false);
   } finally {
     finish.resolve();
@@ -292,11 +287,11 @@ test("有限会话自然到期后复核为匿名时不提示会话在别处结�
   const now = spyOn(Date, "now").mockReturnValue(Date.parse("2090-01-01T12:00:00Z"));
   const mounted = fixture(FINITE);
   try {
-    await settle();
+    await settleTurns();
     now.mockReturnValue(Date.parse("2090-01-01T12:01:00Z"));
     mounted.server.identity = null;
     mounted.browser.focus();
-    await settle();
+    await settleTurns();
     expect(mounted.session()).toEqual(ok(null));
     expect(mounted.sessionEndedElsewhere()).toBe(false);
   } finally {
@@ -309,7 +304,7 @@ test("登录、换号和退出保留公开缓存命中，并替换身份隔离�
   const mounted = fixture(null);
   const read = () => fetchCurrentAuction("main", mounted.signal);
   try {
-    await settle();
+    await settleTurns();
     expect(await read()).toEqual(ok(null));
     for (const identity of [ALICE, BOB]) {
       mounted.server.mutate = () => {
@@ -317,7 +312,7 @@ test("登录、换号和退出保留公开缓存命中，并替换身份隔离�
         return loginReceipt(identity);
       };
       expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(identity));
-      await settle();
+      await settleTurns();
       expect(mounted.commandOwner()).toBe(identity.user_id);
       expect(await read()).toEqual(ok(null));
     }
@@ -326,7 +321,7 @@ test("登录、换号和退出保留公开缓存命中，并替换身份隔离�
       return success(null);
     };
     expect(await logoutPublic(BOB.user_id, mounted.signal)).toEqual(ok(null));
-    await settle();
+    await settleTurns();
     expect(await read()).toEqual(ok(null));
     expect(mounted.owners).toEqual([null, ALICE.user_id, BOB.user_id, null]);
     expect(
@@ -340,7 +335,7 @@ test("登录、换号和退出保留公开缓存命中，并替换身份隔离�
 test("已登录冷启动在同一 Cookie 锁内只读一次，随后同步持久期", async () => {
   const mounted = fixture(ALICE);
   try {
-    await settle();
+    await settleTurns();
     expect(mounted.session()).toEqual(ok(ALICE));
     expect(mounted.requests.map((request) => request.method)).toEqual(["GET", "PUT"]);
     expect(mounted.requests[0]?.lock).not.toBeNull();
@@ -356,12 +351,12 @@ test.each([BOB, null])(
     const unlock = Promise.withResolvers<void>();
     const mounted = fixture(ALICE, { waitForLock: unlock.promise });
     try {
-      await settle();
+      await settleTurns();
       expect(mounted.requests).toHaveLength(0);
       mounted.server.identity = next;
       unlock.resolve();
       await mounted.priorLock;
-      await settle();
+      await settleTurns();
       expect(mounted.session()).toEqual(ok(next));
       expect(mounted.requests.map((request) => request.method)).toEqual(
         next === null ? ["GET"] : ["GET", "PUT"],
@@ -378,7 +373,7 @@ test.each([null, ALICE])(
   async (identity) => {
     const mounted = fixture(identity, { locksAvailable: false });
     try {
-      await settle();
+      await settleTurns();
       expect(mounted.session()).toEqual(
         identity === null ? ok(null) : err("session_lock_unavailable"),
       );

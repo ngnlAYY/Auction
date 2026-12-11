@@ -55,28 +55,24 @@ test("list_url_accepts_only_contract_filters", async () => {
   const defaults = DEFAULT_FILTERS;
   expect(listUrl(defaults, 1n, 20)).toBe("/api/v1/admin/settlement-returns?page=1&page_size=20");
   const fixture = createAdminRequestHarness();
-  try {
-    const { host } = fixture.registerHost();
-    const requests = fixture.installFetch([]);
-    for (const invalid of [
-      { ...defaults, status: "open" },
-      { ...defaults, world: "other" },
-      { ...defaults, matchState: "bound" },
-    ]) {
-      expect(listUrl(invalid, 1n, 20)).toBeNull();
-      const result = await fetchSettlementReturns(
-        host,
-        invalid,
-        1n,
-        20,
-        new AbortController().signal,
-      );
-      expect(result).toEqual({ ok: false, error: "invalid_request" });
-    }
-    expect(requests).toEqual([]);
-  } finally {
-    fixture.cleanup();
+  const { host } = fixture.registerHost();
+  const requests = fixture.installFetch([]);
+  for (const invalid of [
+    { ...defaults, status: "open" },
+    { ...defaults, world: "other" },
+    { ...defaults, matchState: "bound" },
+  ]) {
+    expect(listUrl(invalid, 1n, 20)).toBeNull();
+    const result = await fetchSettlementReturns(
+      host,
+      invalid,
+      1n,
+      20,
+      new AbortController().signal,
+    );
+    expect(result).toEqual({ ok: false, error: "invalid_request" });
   }
+  expect(requests).toEqual([]);
 });
 
 function summary(value: unknown) {
@@ -465,35 +461,31 @@ test("settlement_return_read_and_command_contract_fixtures", async () => {
   checkedContract(body, AdminSettlementReturnCommandResponseSchema, "/data", "command_id");
   const commandId = "00000000-0000-4000-8000-000000000007";
   const fixture = createAdminRequestHarness();
-  try {
-    fixture.installBrowserRequest();
-    const { host } = fixture.registerHost();
-    const requests = fixture.installFetch([{ body: JSON.stringify(TEST_SESSION_BODY) }, { body }]);
-    const submission = prepareSettlementReturnActionOnce({
-      returnId,
-      expectedVersion: 1,
-      action: "acknowledge",
-    });
-    const result = await submitSettlementReturnAction(
-      host,
-      commandId,
-      submission,
-      new AbortController().signal,
-    );
-    expect(
-      requests.map(({ method, url }) => [method, new URL(url, "https://auction.test").href]),
-    ).toEqual([
-      ["GET", "https://auction.test/api/v1/admin/session?include=server_time"],
-      [
-        "POST",
-        "https://auction.test/api/v1/admin/settlement-returns/00000000-0000-4000-8000-000000000024/handle",
-      ],
-    ]);
-    expect(requests[1]?.body).toBe(
-      '{"command_id":"00000000-0000-4000-8000-000000000007","expected_version":1,"action":"acknowledge"}',
-    );
-    expect(requireOk(result).status).toBe("reviewed");
-  } finally {
-    fixture.cleanup();
-  }
+  fixture.installBrowserRequest();
+  const { host } = fixture.registerHost();
+  const requests = fixture.installFetch([{ body: JSON.stringify(TEST_SESSION_BODY) }, { body }]);
+  const submission = prepareSettlementReturnActionOnce({
+    returnId,
+    expectedVersion: 1,
+    action: "acknowledge",
+  });
+  const result = await submitSettlementReturnAction(
+    host,
+    commandId,
+    submission,
+    new AbortController().signal,
+  );
+  expect(
+    requests.map(({ method, url }) => [method, new URL(url, "https://auction.test").href]),
+  ).toEqual([
+    ["GET", "https://auction.test/api/v1/admin/session?include=server_time"],
+    [
+      "POST",
+      "https://auction.test/api/v1/admin/settlement-returns/00000000-0000-4000-8000-000000000024/handle",
+    ],
+  ]);
+  expect(requests[1]?.body).toBe(
+    '{"command_id":"00000000-0000-4000-8000-000000000007","expected_version":1,"action":"acknowledge"}',
+  );
+  expect(requireOk(result).status).toBe("reviewed");
 });

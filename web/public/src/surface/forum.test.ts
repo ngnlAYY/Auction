@@ -8,6 +8,7 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { ok } from "@auction/web-shared/result";
 import { RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { settleMicrotasks } from "@auction/web-shared/testing/settle-fixture";
 import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
 import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
 import { children, createComponent, createEffect, createRoot, flush, untrack } from "solid-js";
@@ -128,14 +129,6 @@ function errorJson(status: number, code: string): Response {
   return Response.json({ code, message: code, data: null, request_id: null }, { status });
 }
 
-async function settle(): Promise<void> {
-  for (let round = 0; round < 32; round += 1) {
-    flush();
-    await Promise.resolve();
-  }
-  flush();
-}
-
 async function mountForumPage(handle: (path: string) => Response) {
   const installed = installFakeWindow("/forum");
   const doc = Object.assign(new EventTarget(), { hidden: false });
@@ -234,7 +227,7 @@ async function mountForumPage(handle: (path: string) => Response) {
     return stop;
   });
 
-  await settle();
+  await settleMicrotasks(32);
   return {
     paths,
     text: () => untrack(() => renderText(mountedTree())),

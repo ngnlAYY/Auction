@@ -11,7 +11,15 @@ import {
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
 import { settle } from "../solid-dom-fixture";
-import { failure, success } from "./consignment-fixture";
+import {
+  button,
+  commandIdOf,
+  failure,
+  present,
+  reply,
+  requestPath,
+  success,
+} from "./consignment-fixture";
 
 type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];
 
@@ -71,27 +79,7 @@ function receipt(commandId: string) {
   };
 }
 
-function path(request: ReturnType<typeof recordRequest>): string {
-  return new URL(request.url, "https://auction.test").pathname;
-}
-
-function reply(value: { readonly status?: number; readonly body: string }): Response {
-  return new Response(value.body, { status: value.status ?? 200 });
-}
-
-function commandId(body: string): string {
-  const id = parseJsonObject(body, "人工结果命令").command_id;
-  if (typeof id !== "string") throw new Error("内存命令没有 ID");
-  return id;
-}
-
-function button(tree: Pick<Tree, "find">, text: string) {
-  return tree.find((node) => node.tag === "button" && node.textContent === text);
-}
-
-function present(tree: Pick<Tree, "find">, text: string): boolean {
-  return tree.find((node) => node.textContent.includes(text)) !== null;
-}
+const commandId = (body: string): string => commandIdOf(body, "人工结果命令");
 
 async function withCase(run: (tree: Tree, mount: () => void) => Promise<void>): Promise<void> {
   await withAdminTree(`/consignment/positions/${POSITION}/loss-case`, async (tree) => {
@@ -127,7 +115,7 @@ test("版本落后：提示刷新并重读案件，不用旧版本重放", async
     let reads = 0;
     const restore = installFixtureFetch(async (input, init) => {
       const request = recordRequest(input, init);
-      switch (path(request)) {
+      switch (requestPath(request)) {
         case CASE_PATH:
           reads += 1;
           return reply(success(lossCase(reads === 1 ? 1 : 2)));
@@ -169,7 +157,7 @@ test("未知写：保留原命令 ID 与原正文，只能原样重试", async (
     const posts: string[] = [];
     const restore = installFixtureFetch(async (input, init) => {
       const request = recordRequest(input, init);
-      switch (path(request)) {
+      switch (requestPath(request)) {
         case CASE_PATH:
           return reply(success(lossCase(posts.length < 2 ? 1 : 2)));
         case SESSION:
@@ -211,7 +199,7 @@ test("依据 ID 输入遵循 rustTrim：不吞 \\uFEFF 且阻止发送（WS-13�
     const posts: string[] = [];
     const restore = installFixtureFetch(async (input, init) => {
       const request = recordRequest(input, init);
-      switch (path(request)) {
+      switch (requestPath(request)) {
         case CASE_PATH:
           return reply(success(lossCase(1)));
         case SESSION:

@@ -15,7 +15,7 @@ import {
   deferredReply,
   maybeButton,
   settle,
-} from "./config-page-fixture.test";
+} from "./config-page-fixture";
 import { accepted, apiFailure, jsonObject } from "./config-projection-fixture.test";
 import { loadConfigFixture } from "./config-render-fixture.test";
 import { beginConfigTestLock, endConfigTestLock } from "./config-test-scope-fixture.test";

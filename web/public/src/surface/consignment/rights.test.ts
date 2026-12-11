@@ -80,27 +80,22 @@ function server(claim: (request: RequestRecord) => Response | Promise<Response>)
 test("定位符与挑战码只进请求正文；提交后输入清空，页面与存储都不留", async () => {
   const transport = server(() => failure(503, "outcome_unknown"));
   const page = await openPage();
-  try {
-    await verified(page);
-    const [challenge] = posts(transport.requests, "/challenges");
-    const [verify] = posts(transport.requests, "/verify");
-    expect(body(challenge).right_locator).toBe(LOCATOR);
-    expect(body(verify).code).toBe(CODE);
-    for (const { url, init } of transport.requests) {
-      expect(url.href).not.toContain(LOCATOR);
-      expect(url.href).not.toContain(CODE);
-      expect(new Headers(init?.headers).has("x-expected-user-id")).toBe(false);
-    }
-    expect(page.text()).not.toContain(LOCATOR);
-    expect(page.text()).not.toContain(CODE);
-    expect(page.storage.size).toBe(0);
-    // 视图只来自服务端的权利视图：种类与动作，没有邮件正文。
-    expect(page.text()).toContain("Payment claim");
-    expect(page.button("Claim payment")).not.toBeNull();
-  } finally {
-    page.dispose();
-    transport.restore();
+  await verified(page);
+  const [challenge] = posts(transport.requests, "/challenges");
+  const [verify] = posts(transport.requests, "/verify");
+  expect(body(challenge).right_locator).toBe(LOCATOR);
+  expect(body(verify).code).toBe(CODE);
+  for (const { url, init } of transport.requests) {
+    expect(url.href).not.toContain(LOCATOR);
+    expect(url.href).not.toContain(CODE);
+    expect(new Headers(init?.headers).has("x-expected-user-id")).toBe(false);
   }
+  expect(page.text()).not.toContain(LOCATOR);
+  expect(page.text()).not.toContain(CODE);
+  expect(page.storage.size).toBe(0);
+  // 视图只来自服务端的权利视图：种类与动作，没有邮件正文。
+  expect(page.text()).toContain("Payment claim");
+  expect(page.button("Claim payment")).not.toBeNull();
 });
 
 test.each([
@@ -125,51 +120,41 @@ test.each([
         });
   });
   const page = await openPage();
-  try {
-    await verified(page);
-    controlEvent(page.button("Claim payment"), "onClick");
-    await settle();
-    const first = body(posts(transport.requests, "/current/claim")[0]);
-    // 记录只含命令、权利、版本与动作，不含任何秘密。
-    expect(Object.keys(JSON.parse(page.storage.get(CLAIM_KEY) ?? "{}")).sort()).toEqual([
-      "action",
-      "command_id",
-      "expected_version",
-      "right_id",
-    ]);
-    // 未知结果期间不能再发起新的续办。
-    expect(page.button("Claim payment")?.attributes.disabled).toBe(true);
-    controlEvent(page.button("Retry original request"), "onClick");
-    await settle();
-    const claims = posts(transport.requests, "/current/claim");
-    expect(claims).toHaveLength(2);
-    expect(body(claims[1])).toEqual(first);
-    expect(page.text()).toContain("Your request was accepted.");
-    expect(page.storage.get(CLAIM_KEY)).toBe("null");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await verified(page);
+  controlEvent(page.button("Claim payment"), "onClick");
+  await settle();
+  const first = body(posts(transport.requests, "/current/claim")[0]);
+  // 记录只含命令、权利、版本与动作，不含任何秘密。
+  expect(Object.keys(JSON.parse(page.storage.get(CLAIM_KEY) ?? "{}")).sort()).toEqual([
+    "action",
+    "command_id",
+    "expected_version",
+    "right_id",
+  ]);
+  // 未知结果期间不能再发起新的续办。
+  expect(page.button("Claim payment")?.attributes.disabled).toBe(true);
+  controlEvent(page.button("Retry original request"), "onClick");
+  await settle();
+  const claims = posts(transport.requests, "/current/claim");
+  expect(claims).toHaveLength(2);
+  expect(body(claims[1])).toEqual(first);
+  expect(page.text()).toContain("Your request was accepted.");
+  expect(page.storage.get(CLAIM_KEY)).toBe("null");
 });
 
 test("会话失效（401）回到验权：视图消失、输入验证码的表单不再保留，且无令牌痕迹", async () => {
-  const transport = server(() => failure(401, "unauthenticated"));
+  server(() => failure(401, "unauthenticated"));
   const page = await openPage();
-  try {
-    await verified(page);
-    controlEvent(page.button("Claim payment"), "onClick");
-    await settle();
-    expect(page.text()).toContain("Your verification has ended");
-    expect(page.button("Claim payment")).toBeNull();
-    expect(page.form("Send verification code")).not.toBeNull();
-    expect(page.form("Verify")).toBeNull();
-    const stored = page.storage.get(CLAIM_KEY) ?? "";
-    expect(stored).not.toMatch(/token|hv_right|cookie/iu);
-    expect(page.text()).not.toMatch(/token|hv_right/iu);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await verified(page);
+  controlEvent(page.button("Claim payment"), "onClick");
+  await settle();
+  expect(page.text()).toContain("Your verification has ended");
+  expect(page.button("Claim payment")).toBeNull();
+  expect(page.form("Send verification code")).not.toBeNull();
+  expect(page.form("Verify")).toBeNull();
+  const stored = page.storage.get(CLAIM_KEY) ?? "";
+  expect(stored).not.toMatch(/token|hv_right|cookie/iu);
+  expect(page.text()).not.toMatch(/token|hv_right/iu);
 });
 
 test.each([
@@ -193,25 +178,20 @@ test.each([
         : failure(404, "command_not_found");
     });
     const page = await openPage();
-    try {
-      controlEvent(page.input("password"), "onInput", LOCATOR);
-      controlEvent(page.form("Send verification code"), "onSubmit");
+    controlEvent(page.input("password"), "onInput", LOCATOR);
+    controlEvent(page.form("Send verification code"), "onSubmit");
+    await settle();
+    if (step === "verify") {
+      controlEvent(page.input("password"), "onInput", CODE);
+      controlEvent(page.form(submit), "onSubmit");
       await settle();
-      if (step === "verify") {
-        controlEvent(page.input("password"), "onInput", CODE);
-        controlEvent(page.form(submit), "onSubmit");
-        await settle();
-      }
-      const first = body(posts(transport.requests, suffix)[0]);
-      controlEvent(page.button("Retry original request"), "onClick");
-      await settle();
-      const sent = posts(transport.requests, suffix);
-      expect(sent).toHaveLength(2);
-      expect(body(sent[1])).toEqual(first);
-    } finally {
-      page.dispose();
-      transport.restore();
     }
+    const first = body(posts(transport.requests, suffix)[0]);
+    controlEvent(page.button("Retry original request"), "onClick");
+    await settle();
+    const sent = posts(transport.requests, suffix);
+    expect(sent).toHaveLength(2);
+    expect(body(sent[1])).toEqual(first);
   },
 );
 
@@ -230,15 +210,11 @@ test.each([
 ] as const)(
   "当前权利读取与写入同样要求外壳顶层键精确：%s 判响应无效",
   async (_label, reply, status) => {
-    const transport = fakeFetch(reply);
-    try {
-      expect(await fetchCurrentRight(new AbortController().signal)).toEqual({
-        ok: false,
-        error: { status, code: "invalid_response" },
-      });
-    } finally {
-      transport.restore();
-    }
+    fakeFetch(reply);
+    expect(await fetchCurrentRight(new AbortController().signal)).toEqual({
+      ok: false,
+      error: { status, code: "invalid_response" },
+    });
   },
 );
 
@@ -275,31 +251,26 @@ test("续办重放遇 429 rate_limited 时保留 CLAIM_KEY 与原 command_id", a
     });
   });
   const page = await openPage();
-  try {
-    await verified(page);
-    controlEvent(page.button("Claim payment"), "onClick");
-    await settle();
-    const first = body(posts(transport.requests, "/current/claim")[0]);
-    const saved = page.storage.get(CLAIM_KEY);
-    expect(saved).toBeTruthy();
+  await verified(page);
+  controlEvent(page.button("Claim payment"), "onClick");
+  await settle();
+  const first = body(posts(transport.requests, "/current/claim")[0]);
+  const saved = page.storage.get(CLAIM_KEY);
+  expect(saved).toBeTruthy();
 
-    // 首次重试（重放）遇到 429 rate_limited：不能销毁 CLAIM_KEY。
-    controlEvent(page.button("Retry original request"), "onClick");
-    await settle();
-    expect(page.storage.get(CLAIM_KEY)).toBe(saved);
-    expect(page.button("Claim payment")?.attributes.disabled).toBe(true);
+  // 首次重试（重放）遇到 429 rate_limited：不能销毁 CLAIM_KEY。
+  controlEvent(page.button("Retry original request"), "onClick");
+  await settle();
+  expect(page.storage.get(CLAIM_KEY)).toBe(saved);
+  expect(page.button("Claim payment")?.attributes.disabled).toBe(true);
 
-    // 再次重试仍用同一个 command_id。
-    controlEvent(page.button("Retry original request"), "onClick");
-    await settle();
-    const claims = posts(transport.requests, "/current/claim");
-    expect(claims).toHaveLength(3);
-    expect(body(claims[2])).toEqual(first);
-    expect(page.storage.get(CLAIM_KEY)).toBe("null");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  // 再次重试仍用同一个 command_id。
+  controlEvent(page.button("Retry original request"), "onClick");
+  await settle();
+  const claims = posts(transport.requests, "/current/claim");
+  expect(claims).toHaveLength(3);
+  expect(body(claims[2])).toEqual(first);
+  expect(page.storage.get(CLAIM_KEY)).toBe("null");
 });
 
 test("损坏存储与切换另一权利均不得覆盖已占用的未决续办槽", async () => {
@@ -356,15 +327,10 @@ test("损坏存储与切换另一权利均不得覆盖已占用的未决续办�
     null,
     switchStorage,
   );
-  try {
-    await verified(page2);
-    expect(page2.button("Claim payment")?.attributes.disabled).toBe(true);
-    controlEvent(page2.button("Claim payment"), "onClick");
-    await settle();
-    expect(posts(transport2.requests, "/current/claim")).toHaveLength(0);
-    expect(page2.storage.get(CLAIM_KEY)).toBe(pendingForRightA);
-  } finally {
-    page2.dispose();
-    transport2.restore();
-  }
+  await verified(page2);
+  expect(page2.button("Claim payment")?.attributes.disabled).toBe(true);
+  controlEvent(page2.button("Claim payment"), "onClick");
+  await settle();
+  expect(posts(transport2.requests, "/current/claim")).toHaveLength(0);
+  expect(page2.storage.get(CLAIM_KEY)).toBe(pendingForRightA);
 });

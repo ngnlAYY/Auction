@@ -1,19 +1,14 @@
-// 公开寄售的离线响应、响应式挂载、可控时钟和浏览器事件替身。
+// 公开寄售的离线响应、可控时钟与浏览器事件替身；挂载见 page-mount-fixture.ts。
 
 import { spyOn } from "bun:test";
 import type { ConsignmentStatus } from "@auction/contracts/dto/public/consignment/catalog";
-import { createCell } from "@auction/web-shared/reactive/cell";
-import { ok } from "@auction/web-shared/result";
-import { createRouter, RouterContext } from "@auction/web-shared/router";
-import { installFakeWindow } from "@auction/web-shared/router/test-window";
-import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
-import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
-import { children, createComponent, createEffect, createRoot, type Element, flush } from "solid-js";
+import { stubFetch, stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
+import { createComponent, type Element, flush } from "solid-js";
 
-import { PublicSessionResourceContext, type PublicSessionResult } from "..";
-import { findElement, TestElement } from "../catalog/command-scope-fixture.test";
+import type { TestElement } from "../catalog/command-scope-fixture.test";
 import { PUBLIC_ROUTES } from "../router/route";
 import { WorldSwitchContext } from "../shell/contexts";
+import { DOMText, mountPublicPage, settle } from "./page-mount-fixture";
 
 export const LISTING_A = "00000000-0000-4000-8000-0000000000a1";
 export const LISTING_B = "00000000-0000-4000-8000-0000000000b2";
@@ -51,24 +46,15 @@ export interface RequestRecord {
   readonly init: RequestInit | undefined;
 }
 
+/** 记录请求并按 handle 应答；用例结束后自动还原 fetch，restore 可提前还原。 */
 export function fakeFetch(handle: (request: RequestRecord) => Response | Promise<Response>) {
-  const old = globalThis.fetch;
   const requests: RequestRecord[] = [];
-  globalThis.fetch = Object.assign(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(input.toString(), "https://auction.test");
-      const request = { url, init };
-      requests.push(request);
-      return handle(request);
-    },
-    { preconnect: old.preconnect },
-  );
-  return {
-    requests,
-    restore: () => {
-      globalThis.fetch = old;
-    },
-  };
+  const restore = stubFetch((input, init) => {
+    const request = { url: new URL(input.toString(), "https://auction.test"), init };
+    requests.push(request);
+    return handle(request);
+  });
+  return { requests, restore };
 }
 
 /** 读取响应头即抛异常：请求已交给 fetch，异常发生在观测阶段。 */
@@ -93,40 +79,16 @@ export async function withStringifyFailure<T>(run: () => Promise<T>): Promise<T>
   }
 }
 
-// 首个用例要等 RouteOutlet 的懒加载页缓存和 createTaskResource 的微任务启动，
-// 20 轮会在结果写入后的最终刷新前结束；后续用例命中页缓存只需一半左右。
-const SETTLE_ROUNDS = 48;
-
-export async function settle(): Promise<void> {
-  for (let step = 0; step < SETTLE_ROUNDS; step += 1) {
-    flush();
-    await Promise.resolve();
-  }
-  flush();
-}
-
-function replaceGlobal(
-  key: "document" | "setTimeout" | "clearTimeout",
-  value: unknown,
-): () => void {
-  const previous = Object.getOwnPropertyDescriptor(globalThis, key);
-  Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-  return () => {
-    if (previous === undefined) Reflect.deleteProperty(globalThis, key);
-    else Object.defineProperty(globalThis, key, previous);
-  };
-}
-
 export function fakeClock() {
   let now = 0;
   let nextId = 0;
   const pending = new Map<number, { at: number; callback: () => void }>();
-  const restoreTimeout = replaceGlobal("setTimeout", (callback: () => void, delay = 0) => {
+  const restoreTimeout = stubGlobal("setTimeout", (callback: () => void, delay = 0) => {
     nextId += 1;
     pending.set(nextId, { at: now + delay, callback });
     return nextId;
   });
-  const restoreClear = replaceGlobal("clearTimeout", (timerId: number) => pending.delete(timerId));
+  const restoreClear = stubGlobal("clearTimeout", (timerId: number) => pending.delete(timerId));
   return {
     async advance(millis: number) {
       const until = now + millis;
@@ -159,131 +121,43 @@ export function mountConsignment(
   authenticated = false,
   localStorageValues = new Map<string, string>(),
 ) {
-  const installed = installFakeWindow(initialUrl);
-  Object.assign(installed.fake, {
-    localStorage: {
-      getItem: (key: string) => localStorageValues.get(key) ?? null,
-      setItem: (key: string, value: string) => localStorageValues.set(key, value),
-      removeItem: (key: string) => localStorageValues.delete(key),
-    },
-  });
-  const doc = Object.assign(new EventTarget(), { hidden: false });
-  const restoreDocument = replaceGlobal("document", doc);
-  const session = createCell<PublicSessionResult | undefined>(
-    ok(
-      authenticated
-        ? {
-            authenticated: true,
-            username: "Fake Seller",
-            user_id: "00000000-0000-4000-8000-000000000012",
-            expires_at: TIME,
-            absolute_expires_at: TIME,
-          }
-        : null,
-    ),
-  );
-
-  const ftl = Bun.file(`${import.meta.dir}/../../../i18n/en.ftl`);
-  const mount = async () => {
-    const bundle = buildBundle("en", await ftl.text(), "en", null);
-    if (!bundle.ok) throw new Error("测试译文加载失败");
-    return createRoot((dispose) => {
-      const locale = createLocaleSession(bundle.value, "en");
-      const router = createRouter({ routes: PUBLIC_ROUTES });
-      const tree = children(() =>
-        createComponent(LocaleSessionContext, {
-          value: locale,
-          get children() {
-            return createComponent(RouterContext, {
-              value: router,
-              get children() {
-                return createComponent(WorldSwitchContext, {
-                  // 世界按钮组由外壳装配；寄售目录测试只需要它存在。
-                  value: {
-                    options: () =>
-                      ["all", "main", "isekai"].map((value) => ({ value, disabled: false })),
-                    current: () => "all",
-                    choose() {},
-                    selectable: () => true,
-                  },
-                  get children() {
-                    return createComponent(PublicSessionResourceContext, {
-                      value: Object.assign(session, {
-                        state: () => "ready" as const,
-                        restart() {},
-                        cancel() {},
-                        clear: () => session.set(undefined),
-                      }),
-                      get children() {
-                        return render();
-                      },
-                    });
-                  },
-                });
-              },
-            });
-          },
-        }),
-      );
-      createEffect(
-        () => DOMText(tree()),
-        () => {},
-      );
-      flush();
-      return { dispose, router, tree };
-    });
-  };
-
-  let disposed = false;
-  return mount().then(
-    ({ dispose, router, tree }) => ({
-      router,
-      location: installed.fake.location,
-      historyWrites: installed.fake.writes,
-      storage: localStorageValues,
-      rejectWrites: installed.fake.rejectWrites,
-      go(href: string) {
-        router.push(href);
-        flush();
-      },
-      back() {
-        installed.fake.history.back();
-        flush();
-      },
-      focus() {
-        installed.fake.dispatchEvent(new Event("focus"));
-      },
-      setHidden(hidden: boolean) {
-        doc.hidden = hidden;
-        doc.dispatchEvent(new Event("visibilitychange"));
-      },
-      text: () => DOMText(tree()),
-      find: (match: (node: TestElement) => boolean) => findElement(tree(), match),
-      dispose() {
-        if (disposed) return;
-        disposed = true;
-        dispose();
-        flush();
-        restoreDocument();
-        installed.restore();
-      },
-    }),
-    (error: unknown) => {
-      restoreDocument();
-      installed.restore();
-      throw error;
-    },
-  );
+  return mountPublicPage({
+    url: initialUrl,
+    render,
+    routes: PUBLIC_ROUTES,
+    commandOwner: false,
+    user: authenticated
+      ? {
+          authenticated: true,
+          username: "Fake Seller",
+          user_id: "00000000-0000-4000-8000-000000000012",
+          expires_at: TIME,
+          absolute_expires_at: TIME,
+        }
+      : null,
+    localStorage: localStorageValues,
+    // 世界按钮组由外壳装配；寄售目录测试只需要它存在。
+    wrap: (inner) =>
+      createComponent(WorldSwitchContext, {
+        value: {
+          options: () => ["all", "main", "isekai"].map((value) => ({ value, disabled: false })),
+          current: () => "all",
+          choose() {},
+          selectable: () => true,
+        },
+        get children() {
+          return inner();
+        },
+      }),
+  }).then((page) => ({
+    ...page,
+    historyWrites: page.writes,
+    storage: localStorageValues,
+    rejectWrites: page.fake.rejectWrites,
+  }));
 }
 
-export function DOMText(node: unknown): string {
-  if (typeof node === "function") return DOMText(node());
-  if (Array.isArray(node)) return node.map(DOMText).join("");
-  if (node instanceof TestElement) {
-    return node.tag === "#text" ? String(node.attributes.text) : node.nodes.map(DOMText).join("");
-  }
-  return typeof node === "string" || typeof node === "number" ? String(node) : "";
-}
+export { DOMText, settle };
 
 export function controlEvent(
   node: TestElement | null,

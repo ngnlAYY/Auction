@@ -7,6 +7,12 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok } from "@auction/web-shared/result";
 import { createRouter, Link, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import {
+  cleanupAfterTest,
+  overrideContext,
+  stubFetch,
+  stubGlobal,
+} from "@auction/web-shared/testing/cleanup-fixture";
 import { createEffect, createRoot, flush } from "solid-js";
 
 import {
@@ -64,33 +70,24 @@ function mountWorldSwitch(options: {
   readonly failHistoryWrites?: boolean;
   readonly firstReadFails?: boolean;
 }) {
-  const { fake, restore } = installFakeWindow(options.initialUrl ?? "/");
+  const { fake } = installFakeWindow(options.initialUrl ?? "/");
   const visibilityDocument = Object.assign(new EventTarget(), {
     hidden: false,
     scrollingElement: null,
     getElementById: () => null,
   });
-  const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
-  Object.defineProperty(globalThis, "document", {
-    configurable: true,
-    value: visibilityDocument,
-  });
-  const previousFetch = globalThis.fetch;
+  stubGlobal("document", visibilityDocument);
   const requests: (RequestCache | undefined)[] = [];
   let respond =
     options.firstReadFails === true ? worldsUnavailable : () => worldsReply(options.worlds);
-  globalThis.fetch = Object.assign(
-    async (input: URL | RequestInfo, init?: RequestInit) => {
-      expect(input).toBe("/api/v1/worlds");
-      requests.push(init?.cache);
-      return respond();
-    },
-    { preconnect: previousFetch.preconnect },
-  );
-  const previousRouterDefault = RouterContext.defaultValue;
+  stubFetch(async (input, init) => {
+    expect(input).toBe("/api/v1/worlds");
+    requests.push(init?.cache);
+    return respond();
+  });
   const mounted = createRoot((disposeRoot) => {
     const router = createRouter({ routes: PUBLIC_ROUTES });
-    RouterContext.defaultValue = router;
+    overrideContext(RouterContext, router);
     fake.rejectWrites(options.failHistoryWrites === true);
     const query = usePublicQueryState().state;
     const selected = createCell(readPublicQuery().world === "isekai" ? "isekai" : "main");
@@ -116,7 +113,7 @@ function mountWorldSwitch(options: {
       pageVisibility,
     };
   });
-  return {
+  const mountedWorld = {
     ...mounted,
     requests,
     location: fake.location,
@@ -134,16 +131,10 @@ function mountWorldSwitch(options: {
       mounted.pageVisibility.cleanup();
       mounted.disposeRoot();
       flush();
-      RouterContext.defaultValue = previousRouterDefault;
-      globalThis.fetch = previousFetch;
-      if (previousDocument === undefined) {
-        Reflect.deleteProperty(globalThis, "document");
-      } else {
-        Object.defineProperty(globalThis, "document", previousDocument);
-      }
-      restore();
     },
   };
+  cleanupAfterTest(mountedWorld.dispose);
+  return mountedWorld;
 }
 
 async function waitFor(predicate: () => boolean): Promise<void> {
@@ -188,16 +179,12 @@ test("world_switch_controller_filters_disabled_worlds_and_orders_main_first：�
       },
     },
   });
-  try {
-    await flushWorlds();
-    expect(both.controller.options()).toEqual([
-      { value: "main", disabled: false },
-      { value: "isekai", disabled: false },
-    ]);
-    expect(both.controller.selectable()).toBe(true);
-  } finally {
-    both.dispose();
-  }
+  await flushWorlds();
+  expect(both.controller.options()).toEqual([
+    { value: "main", disabled: false },
+    { value: "isekai", disabled: false },
+  ]);
+  expect(both.controller.selectable()).toBe(true);
 });
 
 test("world_switch_choose_keeps_the_old_world_when_history_write_fails：写入失败不提交选择且可重试", async () => {
@@ -209,27 +196,23 @@ test("world_switch_choose_keeps_the_old_world_when_history_write_fails：写入�
       },
     },
   });
-  try {
-    await flushWorlds();
-    const before = mounted.query.peek();
-    mounted.failHistoryWrites(true);
-    mounted.controller.choose("isekai");
-    flush();
-    expect(mounted.selected.peek()).toBe("main");
-    expect(mounted.query.peek()).toBe(before);
-    expect(mounted.controller.current()).toBe("main");
-    expect(new URLSearchParams(mounted.browserSearch()).get("world")).toBeNull();
+  await flushWorlds();
+  const before = mounted.query.peek();
+  mounted.failHistoryWrites(true);
+  mounted.controller.choose("isekai");
+  flush();
+  expect(mounted.selected.peek()).toBe("main");
+  expect(mounted.query.peek()).toBe(before);
+  expect(mounted.controller.current()).toBe("main");
+  expect(new URLSearchParams(mounted.browserSearch()).get("world")).toBeNull();
 
-    mounted.failHistoryWrites(false);
-    mounted.controller.choose("isekai");
-    flush();
-    expect(mounted.selected.peek()).toBe("isekai");
-    expect(mounted.query.peek().world).toBe("isekai");
-    expect(mounted.controller.current()).toBe("isekai");
-    expect(new URLSearchParams(mounted.browserSearch()).get("world")).toBe("isekai");
-  } finally {
-    mounted.dispose();
-  }
+  mounted.failHistoryWrites(false);
+  mounted.controller.choose("isekai");
+  flush();
+  expect(mounted.selected.peek()).toBe("isekai");
+  expect(mounted.query.peek().world).toBe("isekai");
+  expect(mounted.controller.current()).toBe("isekai");
+  expect(new URLSearchParams(mounted.browserSearch()).get("world")).toBe("isekai");
 });
 
 test("非法场次的地址不会被自动改成开放世界", async () => {
@@ -251,12 +234,8 @@ test("非法场次的地址不会被自动改成开放世界", async () => {
     worlds,
     initialUrl: "/?world=isekai",
   });
-  try {
-    await waitFor(() => current.selected.peek() === "main");
-    expect(new URLSearchParams(current.browserSearch()).has("world")).toBe(false);
-  } finally {
-    current.dispose();
-  }
+  await waitFor(() => current.selected.peek() === "main");
+  expect(new URLSearchParams(current.browserSearch()).has("world")).toBe(false);
 });
 
 test("世界自动纠偏只删 world，保留其他查询片段的字节", async () => {
@@ -269,13 +248,9 @@ test("世界自动纠偏只删 world，保留其他查询片段的字节", async
       ["isekai", false],
     ]),
   });
-  try {
-    await waitFor(() => mounted.selected.peek() === "main");
-    expect(mounted.browserSearch()).toBe(`?${retained}`);
-    expect(mounted.query.peek().invalidCategory).toEqual(["bad"]);
-  } finally {
-    mounted.dispose();
-  }
+  await waitFor(() => mounted.selected.peek() === "main");
+  expect(mounted.browserSearch()).toBe(`?${retained}`);
+  expect(mounted.query.peek().invalidCategory).toEqual(["bad"]);
 });
 
 test("world_switch_choose_does_not_notify_an_unchanged_single_world：全部与主世界之间切换不重复通知", async () => {
@@ -288,20 +263,16 @@ test("world_switch_choose_does_not_notify_an_unchanged_single_world：全部与�
       },
     },
   });
-  try {
-    await flushWorlds();
-    const updates = mounted.selectedUpdates();
-    mounted.controller.choose("main");
-    flush();
-    expect(mounted.query.peek().world).toBe("main");
-    mounted.controller.choose("all");
-    flush();
-    expect(mounted.query.peek().world).toBeNull();
-    expect(mounted.controller.current()).toBe("all");
-    expect(mounted.selectedUpdates()).toBe(updates);
-  } finally {
-    mounted.dispose();
-  }
+  await flushWorlds();
+  const updates = mounted.selectedUpdates();
+  mounted.controller.choose("main");
+  flush();
+  expect(mounted.query.peek().world).toBe("main");
+  mounted.controller.choose("all");
+  flush();
+  expect(mounted.query.peek().world).toBeNull();
+  expect(mounted.controller.current()).toBe("all");
+  expect(mounted.selectedUpdates()).toBe(updates);
 });
 
 test("world_switch_choose_on_consignment_catalog_resets_only_its_page：切换世界只改 world 并回到寄售第一页", async () => {
@@ -315,24 +286,20 @@ test("world_switch_choose_on_consignment_catalog_resets_only_its_page：切换�
       },
     },
   });
-  try {
-    await flushWorlds();
-    mounted.controller.choose("isekai");
-    flush();
-    // 其余寄售筛选与每页条数原样保留，外壳的分页键不被写进地址。
-    expect(Object.fromEntries(new URLSearchParams(mounted.browserSearch()))).toEqual({
-      world: "isekai",
-      mode: "direct",
-      type: "sta",
-      name: "oak",
-      consignment_page_size: "50",
-    });
-    mounted.controller.choose("all");
-    flush();
-    expect(new URLSearchParams(mounted.browserSearch()).has("world")).toBe(false);
-  } finally {
-    mounted.dispose();
-  }
+  await flushWorlds();
+  mounted.controller.choose("isekai");
+  flush();
+  // 其余寄售筛选与每页条数原样保留，外壳的分页键不被写进地址。
+  expect(Object.fromEntries(new URLSearchParams(mounted.browserSearch()))).toEqual({
+    world: "isekai",
+    mode: "direct",
+    type: "sta",
+    name: "oak",
+    consignment_page_size: "50",
+  });
+  mounted.controller.choose("all");
+  flush();
+  expect(new URLSearchParams(mounted.browserSearch()).has("world")).toBe(false);
 });
 
 test("forum_correction_failure_can_retry_on_the_same_controller：论坛纠偏失败后同一实例可重试", async () => {
@@ -349,33 +316,29 @@ test("forum_correction_failure_can_retry_on_the_same_controller：论坛纠偏�
     initialUrl,
     failHistoryWrites: true,
   });
-  try {
-    await waitFor(
-      () =>
-        !mounted.controller.selectable() &&
-        mounted.controller.options().some((option) => option.disabled),
-    );
-    // 写入失败后当前项仍是地址里的异世界；开放的主世界可作为重试入口。
-    expect(mounted.selected.peek()).toBe("isekai");
-    expect(mounted.query.peek().world).toBe("isekai");
-    expect(new URLSearchParams(mounted.browserSearch()).get("world")).toBe("isekai");
-    expect(mounted.controller.current()).toBe("isekai");
-    expect(mounted.controller.options()).toEqual([
-      { value: "main", disabled: false },
-      { value: "isekai", disabled: true },
-    ]);
+  await waitFor(
+    () =>
+      !mounted.controller.selectable() &&
+      mounted.controller.options().some((option) => option.disabled),
+  );
+  // 写入失败后当前项仍是地址里的异世界；开放的主世界可作为重试入口。
+  expect(mounted.selected.peek()).toBe("isekai");
+  expect(mounted.query.peek().world).toBe("isekai");
+  expect(new URLSearchParams(mounted.browserSearch()).get("world")).toBe("isekai");
+  expect(mounted.controller.current()).toBe("isekai");
+  expect(mounted.controller.options()).toEqual([
+    { value: "main", disabled: false },
+    { value: "isekai", disabled: true },
+  ]);
 
-    mounted.failHistoryWrites(false);
-    mounted.controller.choose("main");
-    await waitFor(() => mounted.controller.current() === "main");
-    expect(mounted.selected.peek()).toBe("main");
-    expect(mounted.query.peek().world).toBe("main");
-    expect(new URLSearchParams(mounted.browserSearch()).get("world")).toBe("main");
-    // 主动选回开放世界后恢复“只有一个可选项时隐藏”的规则。
-    expect(mounted.controller.options()).toEqual([{ value: "main", disabled: false }]);
-  } finally {
-    mounted.dispose();
-  }
+  mounted.failHistoryWrites(false);
+  mounted.controller.choose("main");
+  await waitFor(() => mounted.controller.current() === "main");
+  expect(mounted.selected.peek()).toBe("main");
+  expect(mounted.query.peek().world).toBe("main");
+  expect(new URLSearchParams(mounted.browserSearch()).get("world")).toBe("main");
+  // 主动选回开放世界后恢复“只有一个可选项时隐藏”的规则。
+  expect(mounted.controller.options()).toEqual([{ value: "main", disabled: false }]);
 });
 
 const ONLY_MAIN = worldsResponse([
@@ -535,50 +498,42 @@ test.each([
   "/?world=isekai&auction=67e55044-10b1-426f-9247-bb680e5fe0c8&page=3",
 ])("主动从异世界切回主世界后，进入出价记录时保留范围 %s", async (initialUrl) => {
   const mounted = mountWorldSwitch({ initialUrl, worlds: BOTH_WORLDS });
-  try {
-    await flushWorlds();
-    mounted.controller.choose("main");
-    flush();
-    expect(mounted.location.searchParams.get("world")).toBe("main");
-    expect(mounted.query.peek().auction.kind).toBe("unspecified");
-    expect(mounted.query.peek().page).toBe(1);
-    mounted.router.push(mobileHref(mounted, "/bidlog"));
-    flush();
-    expect(mounted.router.currentLocationString()).toBe("/bidlog?world=main");
-    expect(mounted.controller.current()).toBe("main");
-  } finally {
-    mounted.dispose();
-  }
+  await flushWorlds();
+  mounted.controller.choose("main");
+  flush();
+  expect(mounted.location.searchParams.get("world")).toBe("main");
+  expect(mounted.query.peek().auction.kind).toBe("unspecified");
+  expect(mounted.query.peek().page).toBe(1);
+  mounted.router.push(mobileHref(mounted, "/bidlog"));
+  flush();
+  expect(mounted.router.currentLocationString()).toBe("/bidlog?world=main");
+  expect(mounted.controller.current()).toBe("main");
 });
 
 test("手机从显式异世界进入我的及账户别名，再进入履约进度时继承世界", async () => {
   const mounted = mountWorldSwitch({ initialUrl: "/forum?world=isekai", worlds: BOTH_WORLDS });
-  try {
-    await flushWorlds();
-    mounted.router.push(mobileHref(mounted, "/account"));
-    flush();
-    expect(mounted.router.currentLocationString()).toBe("/account?world=isekai");
-    const account = PUBLIC_PAGES.Account;
-    if (account?.kind !== "lazy") {
-      throw new Error("账户别名路由未装配");
-    }
-    const renderAlias = await account.load();
-    createRoot((dispose) => {
-      try {
-        renderAlias({ params: {}, query: {} });
-        flush();
-      } finally {
-        dispose();
-      }
-    });
-    expect(mounted.router.currentLocationString()).toBe("/me?world=isekai");
-    mounted.router.push(mobileHref(mounted, "/fulfillment"));
-    flush();
-    expect(mounted.router.currentLocationString()).toBe("/fulfillment?world=isekai");
-    expect(mounted.controller.current()).toBe("isekai");
-  } finally {
-    mounted.dispose();
+  await flushWorlds();
+  mounted.router.push(mobileHref(mounted, "/account"));
+  flush();
+  expect(mounted.router.currentLocationString()).toBe("/account?world=isekai");
+  const account = PUBLIC_PAGES.Account;
+  if (account?.kind !== "lazy") {
+    throw new Error("账户别名路由未装配");
   }
+  const renderAlias = await account.load();
+  createRoot((dispose) => {
+    try {
+      renderAlias({ params: {}, query: {} });
+      flush();
+    } finally {
+      dispose();
+    }
+  });
+  expect(mounted.router.currentLocationString()).toBe("/me?world=isekai");
+  mounted.router.push(mobileHref(mounted, "/fulfillment"));
+  flush();
+  expect(mounted.router.currentLocationString()).toBe("/fulfillment?world=isekai");
+  expect(mounted.controller.current()).toBe("isekai");
 });
 
 test.each([
@@ -592,15 +547,11 @@ test.each([
       [disabled, false],
     ]),
   });
-  try {
-    await waitFor(() => mounted.selected.peek() === enabled);
-    expect(mounted.location.pathname).toBe("/forum");
-    expect(mounted.location.searchParams.has("world")).toBe(false);
-    mounted.router.push(mobileHref(mounted, "/bidlog"));
-    flush();
-    expect(mounted.router.currentLocationString()).toBe("/bidlog");
-    expect(mounted.query.peek().world).toBeNull();
-  } finally {
-    mounted.dispose();
-  }
+  await waitFor(() => mounted.selected.peek() === enabled);
+  expect(mounted.location.pathname).toBe("/forum");
+  expect(mounted.location.searchParams.has("world")).toBe(false);
+  mounted.router.push(mobileHref(mounted, "/bidlog"));
+  flush();
+  expect(mounted.router.currentLocationString()).toBe("/bidlog");
+  expect(mounted.query.peek().world).toBeNull();
 });

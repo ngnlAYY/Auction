@@ -1,6 +1,7 @@
 // 价格历史页面对深链校验、修正后请求，以及拒绝写入后的表单恢复。
 
 import { expect, spyOn, test } from "bun:test";
+import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import { For, flush } from "solid-js";
 
@@ -114,13 +115,6 @@ test("日期失焦后的提示回显本次校验的端点", () => {
   }
 });
 
-async function settleRead() {
-  await Bun.sleep(0);
-  flush();
-  await Bun.sleep(0);
-  flush();
-}
-
 test.each([
   [`buyer=${"甲".repeat(86)}`, "buyer", "Alice"],
   ["buyer=Alice&buyer=Other", "buyer", "Alice"],
@@ -136,14 +130,14 @@ test.each([
       .map(([input]) => new URL(String(input), mounted.location))
       .filter((url) => url.pathname === "/api/v1/price-history");
   try {
-    await settleRead();
+    await settleTurns(2);
     expect(requests()).toHaveLength(0);
     expect(mounted.location.searchParams.get("name")).toBe("Robe");
 
     const corrected = new URL(mounted.location);
     corrected.searchParams.set(key, fixed);
     mounted.router.replace(corrected.pathname + corrected.search);
-    await settleRead();
+    await settleTurns(2);
 
     expect(requests()).toHaveLength(1);
     const request = requests()[0];
@@ -216,7 +210,7 @@ test("成交历史分组、排序、翻页各自修改地址键并保持查询�
     },
   );
   try {
-    await settleRead();
+    await settleTurns(2);
     expect(requests).toEqual(["?name=Robe&buyer=+&sort=closed_desc&page=3&page_size=10"]);
     const group = mounted.elements.find(
       ({ tag, props }) => tag === "select" && props.name === "history_group",
@@ -235,19 +229,19 @@ test("成交历史分组、排序、翻页各自修改地址键并保持查询�
     expect(groupSelect.value).toBe("flat");
     expect(sortSelect.value).toBe("closed_desc");
     expect(mounted.location.search).toBe(`?${raw}&page=3&page_size=10`);
-    await settleRead();
+    await settleTurns(2);
     expect(requests).toHaveLength(1);
 
     mounted.rejectWrites(false);
     groupSelect.value = "buyer";
     group({ currentTarget: groupSelect });
-    await settleRead();
+    await settleTurns(2);
     expect(mounted.location.search).toBe(`?${raw}&page=3&page_size=10&history_group=buyer`);
     expect(requests).toHaveLength(1);
 
     sortSelect.value = "price_desc";
     sort({ currentTarget: sortSelect });
-    await settleRead();
+    await settleTurns(2);
     expect(mounted.location.search).toBe(
       `?${raw}&page_size=10&history_group=buyer&history_sort=price_desc`,
     );
@@ -258,7 +252,7 @@ test("成交历史分组、排序、翻页各自修改地址键并保持查询�
     const next = mounted.elements.find(({ tag }) => tag === PriceHistoryTable)?.props.onPageChange;
     if (typeof next !== "function") throw new Error("未挂载成交分页");
     next(4);
-    await settleRead();
+    await settleTurns(2);
     expect(mounted.location.search).toBe(
       `?${raw}&page_size=10&history_group=buyer&history_sort=price_desc&page=4`,
     );
@@ -348,21 +342,21 @@ test("仅有空格买家的原始筛选也需要写址才能清除", async () =>
       fetcher.mock.calls
         .map(([input]) => String(input))
         .filter((path) => path.startsWith("/api/v1/price-history?"));
-    await settleRead();
+    await settleTurns(2);
     expect(draft()).toMatchObject({ buyer: " " });
     expect(priceReads()).toEqual([
       "/api/v1/price-history?buyer=+&sort=closed_desc&page=1&page_size=10",
     ]);
     mounted.rejectWrites("push");
     clear();
-    await settleRead();
+    await settleTurns(2);
     expect(draft()).toMatchObject({ buyer: " " });
     expect(mounted.location.search).toBe("?buyer=+&other=%2f");
     expect(priceReads()).toHaveLength(1);
 
     mounted.rejectWrites(false);
     clear();
-    await settleRead();
+    await settleTurns(2);
     expect(draft()).toMatchObject({ buyer: "" });
     expect(mounted.location.search).toBe("?other=%2f");
     // 清空后没有任何有效筛选条件，页面回到默认未搜索引导态，不再发起全量查询。
@@ -503,7 +497,7 @@ test("没有任何筛选条件时默认不发起查询并展示引导态，应�
   try {
     // 默认无筛选条件时不发起接口读取，也不点亮顶栏加载态。
     expect(mounted.loading.peek().size).toBe(0);
-    await settleRead();
+    await settleTurns(2);
     expect(requests()).toEqual([]);
     expect(mounted.location.search).toBe("");
     const idleVisible = mounted.visible(historySection());
@@ -512,7 +506,7 @@ test("没有任何筛选条件时默认不发起查询并展示引导态，应�
 
     // 写入有效筛选条件后才发起首次查询并渲染结果控件与表格。
     mounted.router.push("/history?name=Legendary+Staff");
-    await settleRead();
+    await settleTurns(2);
     expect(requests()).toEqual(["?name=Legendary+Staff&sort=closed_desc&page=1&page_size=10"]);
     expect(mounted.loading.peek().size).toBe(0);
     mounted.run(renderPage);
@@ -530,14 +524,14 @@ test("没有任何筛选条件时默认不发起查询并展示引导态，应�
 
     // 处于第 3 页时切换排序，必须清空 page 回到第 1 页。
     mounted.router.push("/history?name=Legendary+Staff&page=3");
-    await settleRead();
+    await settleTurns(2);
     mounted.run(renderPage);
     const pagedControls = mounted.elements.findLast(
       ({ tag }) => tag === HistoryResultControls,
     )?.props;
     if (typeof pagedControls?.onSortChange !== "function") throw new Error("未装配排序回调");
     pagedControls.onSortChange("price_desc");
-    await settleRead();
+    await settleTurns(2);
     expect(mounted.location.searchParams.get("history_sort")).toBe("price_desc");
     expect(mounted.location.searchParams.get("page")).toBeNull();
   } finally {

@@ -14,7 +14,7 @@ import {
   maybeButton,
   noticeLine,
   settle,
-} from "./config-page-fixture.test";
+} from "./config-page-fixture";
 import {
   accepted,
   apiFailure,

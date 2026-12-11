@@ -56,38 +56,30 @@ function request(): { command_id: string; expected_version: number; expected_pri
 test("购买回执与原请求逐字相符才算成功，请求体即冻结的三个字段", async () => {
   const command = request();
   const transport = fakeFetch(() => json(createdReceipt(), 201));
-  try {
-    const result = await purchaseConsignmentListing(ALICE.user_id, LISTING, command, SIGNAL());
-    expect(result.ok).toBe(true);
-    expect(transport.requests[0]?.url.pathname).toBe(PURCHASE);
-    expect(JSON.parse(String(transport.requests[0]?.init?.body))).toEqual(command);
-  } finally {
-    transport.restore();
-  }
+  const result = await purchaseConsignmentListing(ALICE.user_id, LISTING, command, SIGNAL());
+  expect(result.ok).toBe(true);
+  expect(transport.requests[0]?.url.pathname).toBe(PURCHASE);
+  expect(JSON.parse(String(transport.requests[0]?.init?.body))).toEqual(command);
 });
 
 test("回执答非所问（价格不同或版本未前进）按结果未知，保留原命令重放", async () => {
   const command = request();
-  const transport = fakeFetch(() => json(createdReceipt(), 201));
-  try {
-    const priced = await purchaseConsignmentListing(
-      ALICE.user_id,
-      LISTING,
-      { ...command, expected_price: command.expected_price + 1 },
-      SIGNAL(),
-    );
-    const stale = await purchaseConsignmentListing(
-      ALICE.user_id,
-      LISTING,
-      { ...command, expected_version: 6 },
-      SIGNAL(),
-    );
-    for (const result of [priced, stale]) {
-      expect(result).toEqual({ ok: false, error: { status: 201, code: "invalid_response" } });
-      if (!result.ok) expect(purchaseWriteRejected(result.error)).toBe(false);
-    }
-  } finally {
-    transport.restore();
+  fakeFetch(() => json(createdReceipt(), 201));
+  const priced = await purchaseConsignmentListing(
+    ALICE.user_id,
+    LISTING,
+    { ...command, expected_price: command.expected_price + 1 },
+    SIGNAL(),
+  );
+  const stale = await purchaseConsignmentListing(
+    ALICE.user_id,
+    LISTING,
+    { ...command, expected_version: 6 },
+    SIGNAL(),
+  );
+  for (const result of [priced, stale]) {
+    expect(result).toEqual({ ok: false, error: { status: 201, code: "invalid_response" } });
+    if (!result.ok) expect(purchaseWriteRejected(result.error)).toBe(false);
   }
 });
 
@@ -104,14 +96,10 @@ test("下单在置位前抛异常判未发送，fetch 之后抛异常判结果�
     unsent.restore();
   }
   const sent = fakeFetch(() => throwingHeaders(json(createdReceipt(), 201)));
-  try {
-    const result = await purchaseConsignmentListing(ALICE.user_id, LISTING, request(), SIGNAL());
-    expect(result).toEqual({ ok: false, error: { status: 0, code: "invalid_response" } });
-    expect(sent.requests).toHaveLength(1);
-    if (!result.ok) expect(purchaseWriteRejected(result.error)).toBe(false);
-  } finally {
-    sent.restore();
-  }
+  const result = await purchaseConsignmentListing(ALICE.user_id, LISTING, request(), SIGNAL());
+  expect(result).toEqual({ ok: false, error: { status: 0, code: "invalid_response" } });
+  expect(sent.requests).toHaveLength(1);
+  if (!result.ok) expect(purchaseWriteRejected(result.error)).toBe(false);
 });
 
 test("只有契约配对的确定拒绝可结案；outcome_unknown、504、断线与解码失败都不可", () => {
@@ -150,36 +138,28 @@ test("本人订单列表与详情解码；筛选或合同身份与请求不符�
   } finally {
     transport.restore();
   }
-  const single = fakeFetch(() => json(fixture("consignment-order-v2-buyer.json")));
-  try {
-    const other = await fetchOwnedOrder(
-      ALICE.user_id,
-      "00000000-0000-4000-8000-0000000000ee",
-      SIGNAL(),
-    );
-    expect(other).toEqual({ ok: false, error: { status: 200, code: "invalid_response" } });
-  } finally {
-    single.restore();
-  }
+  fakeFetch(() => json(fixture("consignment-order-v2-buyer.json")));
+  const other = await fetchOwnedOrder(
+    ALICE.user_id,
+    "00000000-0000-4000-8000-0000000000ee",
+    SIGNAL(),
+  );
+  expect(other).toEqual({ ok: false, error: { status: 200, code: "invalid_response" } });
 });
 
 test("非本人订单的 404 listing_not_found 原样传出，不当作空订单", async () => {
-  const transport = fakeFetch(() =>
+  fakeFetch(() =>
     json(
       JSON.stringify({ code: "listing_not_found", message: "", data: null, request_id: null }),
       404,
     ),
   );
-  try {
-    const result = await fetchOwnedOrder(
-      ALICE.user_id,
-      "00000000-0000-4000-8000-000000000501",
-      SIGNAL(),
-    );
-    expect(result).toEqual({ ok: false, error: { status: 404, code: "listing_not_found" } });
-  } finally {
-    transport.restore();
-  }
+  const result = await fetchOwnedOrder(
+    ALICE.user_id,
+    "00000000-0000-4000-8000-000000000501",
+    SIGNAL(),
+  );
+  expect(result).toEqual({ ok: false, error: { status: 404, code: "listing_not_found" } });
 });
 
 test.each([
@@ -202,17 +182,13 @@ test.each([
 ] as const)(
   "本人订单读取与写入同样要求外壳顶层键精确：%s 判响应无效",
   async (_label, reply, status) => {
-    const transport = fakeFetch(reply);
-    try {
-      const result = await fetchOwnedOrder(
-        ALICE.user_id,
-        "00000000-0000-4000-8000-000000000501",
-        SIGNAL(),
-      );
-      expect(result).toEqual({ ok: false, error: { status, code: "invalid_response" } });
-    } finally {
-      transport.restore();
-    }
+    fakeFetch(reply);
+    const result = await fetchOwnedOrder(
+      ALICE.user_id,
+      "00000000-0000-4000-8000-000000000501",
+      SIGNAL(),
+    );
+    expect(result).toEqual({ ok: false, error: { status, code: "invalid_response" } });
   },
 );
 

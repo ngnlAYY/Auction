@@ -5,7 +5,7 @@ import { createRoot, flush } from "solid-js";
 import { cleanupScope } from "../../../test-scope-fixture";
 import { adminBundle, adminFtl } from "../../admin-locale-fixture.test";
 import { removeNode } from "../../solid-dom-fixture";
-import { settle } from "../config-page-fixture.test";
+import { settle } from "../config-page-fixture";
 import { defaultProjection } from "../config-projection-fixture.test";
 import { acquireConfigTranslation, setConfigLocale } from "../config-test-scope-fixture.test";
 import { readEditorForm, renderEditor } from "./editor-fixture.test";

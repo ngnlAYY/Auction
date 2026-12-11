@@ -1,8 +1,13 @@
 // 各读取页的实际分页控件处理纠偏重试与历史导航。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok } from "@auction/web-shared/result";
+import {
+  cleanupAfterTest,
+  overrideContext,
+  stubFetch,
+} from "@auction/web-shared/testing/cleanup-fixture";
 import { Pager } from "@auction/web-shared/ui/components/pager";
 import { LocaleSessionContext, t } from "@auction/web-shared/ui/i18n";
 import { For, flush, Match } from "solid-js";
@@ -114,18 +119,16 @@ const TABLES = new Set<unknown>([
 
 function mountClampPage(address: string, render: () => void) {
   resetStoreForTest();
-  const previousLocale = LocaleSessionContext.defaultValue;
-  LocaleSessionContext.defaultValue = {
+  cleanupAfterTest(resetStoreForTest);
+  overrideContext(LocaleSessionContext, {
     current: () => "en",
     selected: () => "en",
     isReady: () => true,
     error: () => null,
     bootstrap() {},
     switch() {},
-  };
-  const fetcher = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(async () => new Response("{}", { status: 503 }), { preconnect() {} }),
-  );
+  });
+  stubFetch(async () => new Response("{}", { status: 503 }));
   const pagers: unknown[] = [];
   const mounted = mountReadPage(address, render, (element) => {
     const { tag, props, children } = element;
@@ -156,9 +159,6 @@ function mountClampPage(address: string, render: () => void) {
     pagers,
     dispose() {
       mounted.dispose();
-      LocaleSessionContext.defaultValue = previousLocale;
-      fetcher.mockRestore();
-      resetStoreForTest();
     },
   };
 }
@@ -261,25 +261,21 @@ test("补偿池明细纠偏写入失败可重试，保留所选场次", () => {
   const outer = `a%75ction=${AUCTION}&page=%30%31&movement_page_size=10&keep=%2b%20x`;
   const address = `/compensation-pool?${outer}&movement_page=3`;
   const probe = mountClampPage(address, poolPage);
-  try {
-    const { mounted } = probe;
-    mounted.rejectWrites(true);
-    const poolStart = mounted.elements.length;
-    showResult(mounted, Match, {
-      ...SHORT_PAGE,
-      page: 1,
-      rounds: [COMPENSATION_ROUND],
-      balance: 0,
-      updated_at: COMPENSATION_ROUND.settled_at,
-    });
-    const detailsStart = mounted.elements.length;
-    showResult(mounted, For, COMPENSATION_ROUND, poolStart);
-    showResult(mounted, Match, { ...SHORT_PAGE, lots: [] }, detailsStart);
-    expectRejectedClamp(probe, 1, "movement_page");
-    expect(mounted.location.search).toBe(`?${outer}`);
-  } finally {
-    probe.dispose();
-  }
+  const { mounted } = probe;
+  mounted.rejectWrites(true);
+  const poolStart = mounted.elements.length;
+  showResult(mounted, Match, {
+    ...SHORT_PAGE,
+    page: 1,
+    rounds: [COMPENSATION_ROUND],
+    balance: 0,
+    updated_at: COMPENSATION_ROUND.settled_at,
+  });
+  const detailsStart = mounted.elements.length;
+  showResult(mounted, For, COMPENSATION_ROUND, poolStart);
+  showResult(mounted, Match, { ...SHORT_PAGE, lots: [] }, detailsStart);
+  expectRejectedClamp(probe, 1, "movement_page");
+  expect(mounted.location.search).toBe(`?${outer}`);
 });
 
 test.each([

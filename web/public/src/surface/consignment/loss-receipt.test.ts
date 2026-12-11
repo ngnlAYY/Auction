@@ -33,28 +33,18 @@ async function openLoss() {
 test("案件回执只读展示状态，没有付款或领取入口", async () => {
   const transport = fakeFetch(() => response(CASE));
   const page = await openLoss();
-  try {
-    await settle();
-    expect(page.text()).toContain("Under review");
-    expect(page.find((node) => node.tag === "button")).toBeNull();
-    expect(transport.requests[0]?.url.pathname).toBe(
-      `/api/v2/me/consignment/positions/${POSITION}/loss-case`,
-    );
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.text()).toContain("Under review");
+  expect(page.find((node) => node.tag === "button")).toBeNull();
+  expect(transport.requests[0]?.url.pathname).toBe(
+    `/api/v2/me/consignment/positions/${POSITION}/loss-case`,
+  );
 });
 
 test("回执夹带金额字段时失败关闭，不展示任何案件内容", async () => {
-  const transport = fakeFetch(() => response({ ...CASE, payout_amount: 1000 }));
+  fakeFetch(() => response({ ...CASE, payout_amount: 1000 }));
   const page = await openLoss();
-  try {
-    await settle();
-    expect(page.text()).not.toContain("Under review");
-    expect(page.text()).not.toContain("1000");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.text()).not.toContain("Under review");
+  expect(page.text()).not.toContain("1000");
 });

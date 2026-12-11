@@ -45,33 +45,28 @@ test("登记页默认开启砍价并随备注一起提交，凭据碎片备注�
     return response(listing("resolving"));
   });
   const page = await mountPrivate(NEW);
-  try {
-    await settle();
-    fill(page, "consigned");
-    const textarea = page.find((node) => node.tag === "textarea");
-    expect(textarea).not.toBeNull();
-    controlEvent(textarea, "onInput", "https://hentaiverse.org/equip/42/0123456789");
-    expect(page.button("Submit registration")?.attributes.disabled).toBe(true);
-    expect(page.text()).toContain("Note is invalid");
+  await settle();
+  fill(page, "consigned");
+  const textarea = page.find((node) => node.tag === "textarea");
+  expect(textarea).not.toBeNull();
+  controlEvent(textarea, "onInput", "https://hentaiverse.org/equip/42/0123456789");
+  expect(page.button("Submit registration")?.attributes.disabled).toBe(true);
+  expect(page.text()).toContain("Note is invalid");
 
-    controlEvent(textarea, "onInput", "可小刀\n现货直发");
-    expect(page.button("Submit registration")?.attributes.disabled).toBe(false);
-    submitRegistration(page);
-    await settle();
-    const sent = requestBody(transport.requests.find(isWrite));
-    expect(sent.note).toBe("可小刀\n现货直发");
-    expect(sent.allow_offers).toBe(true);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  controlEvent(textarea, "onInput", "可小刀\n现货直发");
+  expect(page.button("Submit registration")?.attributes.disabled).toBe(false);
+  submitRegistration(page);
+  await settle();
+  const sent = requestBody(transport.requests.find(isWrite));
+  expect(sent.note).toBe("可小刀\n现货直发");
+  expect(sent.allow_offers).toBe(true);
 });
 
 test("目录列表行显示可砍价徽章与截断备注预览", async () => {
   const { ConsignmentCatalog } = await loadCatalog();
   const base = detail().summary;
   const item = { ...base, allow_offers: true, note: "满配可小刀" };
-  const transport = fakeFetch(({ url }) =>
+  fakeFetch(({ url }) =>
     url.pathname === STATUS_PATH
       ? response(status(true))
       : response({ items: [item], total: 1, page: 1, page_size: 10 }),
@@ -79,16 +74,11 @@ test("目录列表行显示可砍价徽章与截断备注预览", async () => {
   const page = await mountConsignment("/consignment", () =>
     createComponent(ConsignmentCatalog, {}),
   );
-  try {
-    await settle();
-    const row = page.find((node) => node.tag === "tr" && DOMText(node).includes(base.name));
-    expect(row).not.toBeNull();
-    expect(DOMText(row)).toContain("Offers open");
-    expect(DOMText(row)).toContain("满配可小刀");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  const row = page.find((node) => node.tag === "tr" && DOMText(node).includes(base.name));
+  expect(row).not.toBeNull();
+  expect(DOMText(row)).toContain("Offers open");
+  expect(DOMText(row)).toContain("满配可小刀");
 });
 
 test("本人详情可编辑备注与砍价开关，并展开砍价与留言区回复买家", async () => {
@@ -202,36 +192,31 @@ test("本人详情可编辑备注与砍价开关，并展开砍价与留言区�
   });
 
   const page = await mountPrivate(DETAIL);
-  try {
-    await settle();
-    controlEvent(page.button("Edit note & offer setting"), "onClick");
-    const editArea = page.find((node) => node.tag === "textarea");
-    controlEvent(editArea, "onInput", "可议价");
-    controlEvent(page.input("checkbox"), "onChange", true);
-    controlEvent(page.form("Save details"), "onSubmit");
-    await settle();
-    expect(page.text()).toContain("可议价");
-    expect(page.text()).toContain("Allowed");
+  await settle();
+  controlEvent(page.button("Edit note & offer setting"), "onClick");
+  const editArea = page.find((node) => node.tag === "textarea");
+  controlEvent(editArea, "onInput", "可议价");
+  controlEvent(page.input("checkbox"), "onChange", true);
+  controlEvent(page.form("Save details"), "onSubmit");
+  await settle();
+  expect(page.text()).toContain("可议价");
+  expect(page.text()).toContain("Allowed");
 
-    controlEvent(page.button("Offers & public Q&A"), "onClick");
-    await settle();
-    expect(page.text()).toContain("诚心要");
-    expect(page.text()).toContain("最低多少出？");
-    const replyBox = page.find((node) => node.tag === "textarea");
-    controlEvent(replyBox, "onInput", "95c 可出");
-    controlEvent(page.form("Send reply"), "onSubmit");
-    await settle();
-    expect(
-      transport.requests.some(
-        ({ url, init }) =>
-          url.pathname === `/api/v2/consignment/listings/${LISTING_A}/comments` &&
-          init?.method === "POST",
-      ),
-    ).toBe(true);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  controlEvent(page.button("Offers & public Q&A"), "onClick");
+  await settle();
+  expect(page.text()).toContain("诚心要");
+  expect(page.text()).toContain("最低多少出？");
+  const replyBox = page.find((node) => node.tag === "textarea");
+  controlEvent(replyBox, "onInput", "95c 可出");
+  controlEvent(page.form("Send reply"), "onSubmit");
+  await settle();
+  expect(
+    transport.requests.some(
+      ({ url, init }) =>
+        url.pathname === `/api/v2/consignment/listings/${LISTING_A}/comments` &&
+        init?.method === "POST",
+    ),
+  ).toBe(true);
 });
 
 test("/consignment/offers 展示我的砍价与保存 MM 通知开关", async () => {
@@ -242,7 +227,7 @@ test("/consignment/offers 展示我的砍价与保存 MM 通知开关", async ()
     sales: false,
     version: 1,
   };
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     const { pathname } = request.url;
     if (pathname === "/api/v2/me/consignment/offers") {
       return response({
@@ -290,32 +275,26 @@ test("/consignment/offers 展示我的砍价与保存 MM 通知开关", async ()
   });
 
   const page = await mountPrivate("/consignment/offers");
-  try {
-    await settle();
-    await settle();
-    expect(page.text()).toContain("Fake Iron Shield");
-    expect(page.text()).toContain("求带走");
-    expect(page.text()).toContain("disabled by admins");
+  await settle();
+  await settle();
+  expect(page.text()).toContain("Fake Iron Shield");
+  expect(page.text()).toContain("求带走");
+  expect(page.text()).toContain("disabled by admins");
 
-    const offersCheck = page.find((node) => node.attributes.id === "mm-notify-offers");
-    controlEvent(offersCheck, "onChange", true);
-    controlEvent(page.form("Save notification settings"), "onSubmit");
-    await settle();
-    expect(savedPref.offers).toBe(true);
-    expect(savedPref.version).toBe(2);
-    expect(page.text()).toContain("Notification preferences saved.");
-    expect(
-      DOMText(
-        page.find(
-          (node) =>
-            node.tag === "a" && node.attributes.href === `/consignment/listings/${LISTING_B}`,
-        ),
+  const offersCheck = page.find((node) => node.attributes.id === "mm-notify-offers");
+  controlEvent(offersCheck, "onChange", true);
+  controlEvent(page.form("Save notification settings"), "onSubmit");
+  await settle();
+  expect(savedPref.offers).toBe(true);
+  expect(savedPref.version).toBe(2);
+  expect(page.text()).toContain("Notification preferences saved.");
+  expect(
+    DOMText(
+      page.find(
+        (node) => node.tag === "a" && node.attributes.href === `/consignment/listings/${LISTING_B}`,
       ),
-    ).toBe("Fake Iron Shield");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+    ),
+  ).toBe("Fake Iron Shield");
 });
 
 test("未登录访客可在公开详情页查看全部问答并发送匿名或带称呼留言", async () => {
@@ -398,59 +377,54 @@ test("未登录访客可在公开详情页查看全部问答并发送匿名或�
     () => createComponent(PublicDetail, { params: { listing_id: LISTING_A }, query: {} }),
     false,
   );
-  try {
-    await settle();
-    expect(page.text()).toContain("Sign in to submit price offers on this listing.");
-    expect(page.text()).toContain("实名买家前置提问");
+  await settle();
+  expect(page.text()).toContain("Sign in to submit price offers on this listing.");
+  expect(page.text()).toContain("实名买家前置提问");
 
-    const sendForm = () =>
-      page.find((node) => node.tag === "form" && DOMText(node).includes("Send message"));
-    const commentBox = page.find((node) => node.tag === "textarea");
-    controlEvent(commentBox, "onInput", "未填称呼匿名留言");
-    controlEvent(sendForm(), "onSubmit");
-    await settle();
+  const sendForm = () =>
+    page.find((node) => node.tag === "form" && DOMText(node).includes("Send message"));
+  const commentBox = page.find((node) => node.tag === "textarea");
+  controlEvent(commentBox, "onInput", "未填称呼匿名留言");
+  controlEvent(sendForm(), "onSubmit");
+  await settle();
 
-    const firstPost = transport.requests.find(
-      (req) =>
-        req.url.pathname === `/api/v2/consignment/listings/${LISTING_A}/comments` &&
-        req.init?.method === "POST",
-    );
-    expect(requestBody(firstPost).guest_name).toBeNull();
-    expect(page.text()).toContain("未填称呼匿名留言");
-    expect(page.text()).toContain("Anonymous visitor");
-    expect(page.text()).toContain("Unverified");
+  const firstPost = transport.requests.find(
+    (req) =>
+      req.url.pathname === `/api/v2/consignment/listings/${LISTING_A}/comments` &&
+      req.init?.method === "POST",
+  );
+  expect(requestBody(firstPost).guest_name).toBeNull();
+  expect(page.text()).toContain("未填称呼匿名留言");
+  expect(page.text()).toContain("Anonymous visitor");
+  expect(page.text()).toContain("Unverified");
 
-    const guestInput = page.find((node) => node.attributes.id === `comment-guest-${LISTING_A}`);
-    expect(guestInput?.attributes["aria-invalid"]).toBe("false");
-    expect(guestInput?.attributes["aria-describedby"]).toBeUndefined();
-    controlEvent(guestInput, "onInput", "https://hentaiverse.org/equip/42/0123456789");
-    const invalidGuestInput = page.find(
-      (node) => node.attributes.id === `comment-guest-${LISTING_A}`,
-    );
-    expect(invalidGuestInput?.attributes["aria-invalid"]).toBe("true");
-    expect(invalidGuestInput?.attributes["aria-describedby"]).toBe(
-      `comment-guest-${LISTING_A}-error`,
-    );
+  const guestInput = page.find((node) => node.attributes.id === `comment-guest-${LISTING_A}`);
+  expect(guestInput?.attributes["aria-invalid"]).toBe("false");
+  expect(guestInput?.attributes["aria-describedby"]).toBeUndefined();
+  controlEvent(guestInput, "onInput", "https://hentaiverse.org/equip/42/0123456789");
+  const invalidGuestInput = page.find(
+    (node) => node.attributes.id === `comment-guest-${LISTING_A}`,
+  );
+  expect(invalidGuestInput?.attributes["aria-invalid"]).toBe("true");
+  expect(invalidGuestInput?.attributes["aria-describedby"]).toBe(
+    `comment-guest-${LISTING_A}-error`,
+  );
 
-    controlEvent(invalidGuestInput, "onInput", "GuestNick");
-    controlEvent(
-      page.find((node) => node.tag === "textarea"),
-      "onInput",
-      "带称呼游客留言",
-    );
-    controlEvent(sendForm(), "onSubmit");
-    await settle();
-    expect(page.text()).toContain("GuestNick");
-    expect(page.text()).toContain("带称呼游客留言");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  controlEvent(invalidGuestInput, "onInput", "GuestNick");
+  controlEvent(
+    page.find((node) => node.tag === "textarea"),
+    "onInput",
+    "带称呼游客留言",
+  );
+  controlEvent(sendForm(), "onSubmit");
+  await settle();
+  expect(page.text()).toContain("GuestNick");
+  expect(page.text()).toContain("带称呼游客留言");
 });
 
 test("NoteField 超限/非法时更新计数器错误类，OfferPrice 关联提示与错误描述", async () => {
   const { ListingOffersPanel } = await loadOffersPanel();
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     const { pathname } = request.url;
     if (pathname === `/api/v2/consignment/listings/${LISTING_A}/offers`) {
       return response({ listing_id: LISTING_A, offers: [] });
@@ -473,25 +447,20 @@ test("NoteField 超限/非法时更新计数器错误类，OfferPrice 关联提�
       }),
     true,
   );
-  try {
-    await settle();
-    const priceInput = () => page.find((node) => node.attributes.id === `offer-price-${LISTING_A}`);
-    expect(priceInput()?.attributes["aria-describedby"]).toBe(`offer-price-${LISTING_A}-hint`);
-    controlEvent(priceInput(), "onInput", "300");
-    expect(priceInput()?.attributes["aria-invalid"]).toBe("true");
-    expect(priceInput()?.attributes["aria-describedby"]).toBe(
-      `offer-price-${LISTING_A}-hint offer-price-${LISTING_A}-error`,
-    );
+  await settle();
+  const priceInput = () => page.find((node) => node.attributes.id === `offer-price-${LISTING_A}`);
+  expect(priceInput()?.attributes["aria-describedby"]).toBe(`offer-price-${LISTING_A}-hint`);
+  controlEvent(priceInput(), "onInput", "300");
+  expect(priceInput()?.attributes["aria-invalid"]).toBe("true");
+  expect(priceInput()?.attributes["aria-describedby"]).toBe(
+    `offer-price-${LISTING_A}-hint offer-price-${LISTING_A}-error`,
+  );
 
-    const noteArea = page.find((node) => node.attributes.id === `offer-note-${LISTING_A}`);
-    controlEvent(noteArea, "onInput", "https://hentaiverse.org/equip/42/0123456789");
-    expect(
-      page.find((node) =>
-        String(node.attributes.class).includes("public-consignment-note__counter--invalid"),
-      ),
-    ).not.toBeNull();
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  const noteArea = page.find((node) => node.attributes.id === `offer-note-${LISTING_A}`);
+  controlEvent(noteArea, "onInput", "https://hentaiverse.org/equip/42/0123456789");
+  expect(
+    page.find((node) =>
+      String(node.attributes.class).includes("public-consignment-note__counter--invalid"),
+    ),
+  ).not.toBeNull();
 });

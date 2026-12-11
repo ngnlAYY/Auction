@@ -1,6 +1,7 @@
 // 登录页注册名单的加载、失败与成功状态。
 
 import { expect, spyOn, test } from "bun:test";
+import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import { createRoot, flush } from "solid-js";
 
@@ -35,18 +36,13 @@ function mountRegistration(initialResponse: Response) {
   };
 }
 
-async function settleRead(): Promise<void> {
-  await Bun.sleep(0);
-  flush();
-}
-
 test("注册名单失败后单独重试，等待期间显示加载并按接口顺序展示成功名单", async () => {
   const mounted = mountRegistration(
     Response.json({ code: "service_unavailable", message: "Unavailable" }, { status: 503 }),
   );
   try {
     expect(mounted.view()).toEqual({ kind: "loading" });
-    await settleRead();
+    await settleTurns();
     expect(mounted.view()).toEqual({ kind: "error" });
     expect(mounted.fetcher).toHaveBeenCalledTimes(1);
 
@@ -54,7 +50,7 @@ test("注册名单失败后单独重试，等待期间显示加载并按接口�
     mounted.retry();
     flush();
     expect(mounted.view()).toEqual({ kind: "loading" });
-    await settleRead();
+    await settleTurns();
     expect(mounted.view()).toEqual({ kind: "ready", accounts: "First, Second" });
     expect(mounted.fetcher).toHaveBeenCalledTimes(2);
     for (const [url, request] of mounted.fetcher.mock.calls) {
@@ -70,7 +66,7 @@ test("成功空名单与加载及失败状态区分", async () => {
   const mounted = mountRegistration(registrationInfo([]));
   try {
     expect(mounted.view()).toEqual({ kind: "loading" });
-    await settleRead();
+    await settleTurns();
     expect(mounted.view()).toEqual({ kind: "ready", accounts: "" });
     expect(mounted.fetcher).toHaveBeenCalledTimes(1);
   } finally {

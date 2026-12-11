@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { err, ok } from "@auction/web-shared/result";
 import { openRouter } from "@auction/web-shared/router/test-window";
+import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import {
   children,
   createComponent,
@@ -119,18 +120,13 @@ function mountBid(mounted: ReturnType<typeof fixture>) {
   });
 }
 
-async function settle(): Promise<void> {
-  await Bun.sleep(0);
-  flush();
-}
-
 async function submitUncertainBid(bid: ReturnType<typeof mountBid>) {
   const form = bid.form();
   if (form === null) throw new Error("实际宿主未挂载竞价表单");
   form.submit();
   flush();
   form.submit();
-  await settle();
+  await settleTurns();
   const retry = bid.retry();
   expect(retry).not.toBeNull();
   expect(retry).not.toBe(form);
@@ -157,7 +153,7 @@ test.each([false, true])(
       throw new Error(`意外的请求 ${method} ${path}`);
     };
     try {
-      await settle();
+      await settleTurns();
       const bid = mountBid(mounted);
       try {
         const retry = await submitUncertainBid(bid);
@@ -170,16 +166,16 @@ test.each([false, true])(
         if (otherTab) {
           mounted.browser.notifySessionRevision();
         }
-        await settle();
+        await settleTurns();
         expect(mounted.owners).toEqual([null, ALICE.user_id]);
         expect(bid.retry()).toBe(retry);
         bid.retry()?.click();
-        await settle();
+        await settleTurns();
         expect(bodies).toEqual([first, first]);
 
         mounted.server.identity = otherTab ? null : BOB;
         mounted.checkSession("refresh");
-        await settle();
+        await settleTurns();
         expect(bid.retry()).toBeNull();
       } finally {
         bid.dispose();
@@ -206,7 +202,7 @@ test.each([
   const unavailable = () => reject("storage_unavailable", 503);
   const expectedCache = next === ALICE ? WATCHES : null;
   try {
-    await settle();
+    await settleTurns();
     expect(mounted.session()).toEqual(ok(ALICE));
     save(WATCHES, publicWatchCacheRevision());
     mounted.server.mutate = (path, method) => {
@@ -227,7 +223,7 @@ test.each([
         mounted.server.synchronize = () => failed.promise;
         mounted.checkSession("refresh");
       }
-      await settle();
+      await settleTurns();
       expect(mounted.requests.slice(from).map(({ method }) => method)).toEqual(
         firstMethod === "POST" ? ["POST", "GET"] : ["GET", "PUT"],
       );
@@ -236,7 +232,7 @@ test.each([
       expect(load(ALICE.user_id, AUCTION_ID)).toEqual(expectedCache);
 
       failed.resolve(unavailable());
-      await settle();
+      await settleTurns();
       expect(mounted.session()).toEqual(err("storage_unavailable"));
       expect(mounted.commandOwner()).toBe(next.user_id);
       expect(bid.retry()).toBe(next === ALICE ? retry : null);

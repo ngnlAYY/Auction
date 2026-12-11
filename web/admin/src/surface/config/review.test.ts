@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { required } from "../solid-dom-fixture";
-import { configPage, settle } from "./config-page-fixture.test";
+import { configPage, settle } from "./config-page-fixture";
 import { loadConfigFixture } from "./config-render-fixture.test";
 import { beginConfigTestLock, endConfigTestLock } from "./config-test-scope-fixture.test";
 import { configChangeNeedsRestart, configChanges } from "./review";

@@ -112,52 +112,48 @@ test("详情编辑、留言与通知偏好读写验证路径与回执身份", as
     return response(null);
   });
 
-  try {
-    // 挂单 ID 不匹配判 invalid_response
-    const mismatched = await updateListingDetails(
-      ALICE.user_id,
-      LISTING_A,
-      { command_id: COMMAND_ID, expected_version: 1, allow_offers: true, note: "可小刀" },
-      SIGNAL(),
-    );
-    expect(mismatched).toEqual({ ok: false, error: { status: 200, code: "invalid_response" } });
+  // 挂单 ID 不匹配判 invalid_response
+  const mismatched = await updateListingDetails(
+    ALICE.user_id,
+    LISTING_A,
+    { command_id: COMMAND_ID, expected_version: 1, allow_offers: true, note: "可小刀" },
+    SIGNAL(),
+  );
+  expect(mismatched).toEqual({ ok: false, error: { status: 200, code: "invalid_response" } });
 
-    const comments = await fetchListingComments(ALICE.user_id, LISTING_A, SIGNAL());
-    expect(comments.ok).toBe(true);
+  const comments = await fetchListingComments(ALICE.user_id, LISTING_A, SIGNAL());
+  expect(comments.ok).toBe(true);
 
-    const created = await createListingComment(
-      ALICE.user_id,
-      LISTING_A,
-      { command_id: COMMAND_ID, body: " 请问还在吗 ", target_thread_id: null },
-      SIGNAL(),
-    );
-    expect(created.ok).toBe(true);
-    const sentRequest = transport.requests[0];
-    expect(sentRequest ? expectedUser(sentRequest) : null).toBe(ALICE.user_id);
+  const created = await createListingComment(
+    ALICE.user_id,
+    LISTING_A,
+    { command_id: COMMAND_ID, body: " 请问还在吗 ", target_thread_id: null },
+    SIGNAL(),
+  );
+  expect(created.ok).toBe(true);
+  const sentRequest = transport.requests[0];
+  expect(sentRequest ? expectedUser(sentRequest) : null).toBe(ALICE.user_id);
 
-    // 已登录用户不允许传入 guest_name。
-    const signedGuestRejected = await createListingComment(
-      ALICE.user_id,
-      LISTING_A,
-      { command_id: COMMAND_ID, body: "hello", guest_name: "Guest" },
-      SIGNAL(),
-    );
-    expect(signedGuestRejected).toEqual({
-      ok: false,
-      error: { status: 400, code: "invalid_listing_request" },
-    });
+  // 已登录用户不允许传入 guest_name。
+  const signedGuestRejected = await createListingComment(
+    ALICE.user_id,
+    LISTING_A,
+    { command_id: COMMAND_ID, body: "hello", guest_name: "Guest" },
+    SIGNAL(),
+  );
+  expect(signedGuestRejected).toEqual({
+    ok: false,
+    error: { status: 400, code: "invalid_listing_request" },
+  });
 
-    const pref = await fetchConsignmentNotificationPreference(ALICE.user_id, SIGNAL());
-    expect(pref.ok).toBe(true);
-    const updatedPref = await updateConsignmentNotificationPreference(
-      ALICE.user_id,
-      { command_id: COMMAND_ID, expected_version: 1, offers: true, comments: false, sales: false },
-      SIGNAL(),
-    );
-    expect(updatedPref.ok && updatedPref.value.version).toBe(2);
-  } finally {
-    transport.restore();
-  }
+  const pref = await fetchConsignmentNotificationPreference(ALICE.user_id, SIGNAL());
+  expect(pref.ok).toBe(true);
+  const updatedPref = await updateConsignmentNotificationPreference(
+    ALICE.user_id,
+    { command_id: COMMAND_ID, expected_version: 1, offers: true, comments: false, sales: false },
+    SIGNAL(),
+  );
+  expect(updatedPref.ok && updatedPref.value.version).toBe(2);
 });
 
 test("未登录访客留言读写使用 credentials: omit 且校验可选称呼", async () => {
@@ -189,33 +185,29 @@ test("未登录访客留言读写使用 credentials: omit 且校验可选称呼"
     return response(null);
   });
 
-  try {
-    const loaded = await fetchListingComments(null, LISTING_A, SIGNAL());
-    expect(loaded.ok).toBe(true);
-    expect(transport.requests[0]?.init?.credentials).toBe("omit");
-    expect(expectedUser(transport.requests[0])).toBeNull();
+  const loaded = await fetchListingComments(null, LISTING_A, SIGNAL());
+  expect(loaded.ok).toBe(true);
+  expect(transport.requests[0]?.init?.credentials).toBe("omit");
+  expect(expectedUser(transport.requests[0])).toBeNull();
 
-    const guestSent = await createListingComment(
-      null,
-      LISTING_A,
-      { command_id: COMMAND_ID, body: " 请问还有货吗 ", guest_name: " VisitorOne " },
-      SIGNAL(),
-    );
-    expect(guestSent.ok && guestSent.value.buyer_user_id === null).toBe(true);
-    const postReq = transport.requests[1];
-    expect(postReq?.init?.credentials).toBe("omit");
-    expect(expectedUser(postReq)).toBeNull();
-    expect(JSON.parse(String(postReq?.init?.body))).toEqual({
-      command_id: COMMAND_ID,
-      body: "请问还有货吗",
-      target_thread_id: null,
-      guest_name: "VisitorOne",
-    });
+  const guestSent = await createListingComment(
+    null,
+    LISTING_A,
+    { command_id: COMMAND_ID, body: " 请问还有货吗 ", guest_name: " VisitorOne " },
+    SIGNAL(),
+  );
+  expect(guestSent.ok && guestSent.value.buyer_user_id === null).toBe(true);
+  const postReq = transport.requests[1];
+  expect(postReq?.init?.credentials).toBe("omit");
+  expect(expectedUser(postReq)).toBeNull();
+  expect(JSON.parse(String(postReq?.init?.body))).toEqual({
+    command_id: COMMAND_ID,
+    body: "请问还有货吗",
+    target_thread_id: null,
+    guest_name: "VisitorOne",
+  });
 
-    expect(CONSIGNMENT_NOTE_MAX_BYTES).toBe(500);
-  } finally {
-    transport.restore();
-  }
+  expect(CONSIGNMENT_NOTE_MAX_BYTES).toBe(500);
 });
 
 test("砍价读取与创建/撤回/拒绝/同意回执校验 integerPaths 与拒绝口径", async () => {
@@ -241,7 +233,7 @@ test("砍价读取与创建/撤回/拒绝/同意回执校验 integerPaths 与拒
     created_at: TS,
     decided_at: null,
   };
-  const transport = fakeFetch(({ url, init }) => {
+  fakeFetch(({ url, init }) => {
     if (url.pathname === `/api/v2/consignment/listings/${LISTING_A}/offers`) {
       if (init?.method === "POST") {
         return new Response(
@@ -310,44 +302,39 @@ test("砍价读取与创建/撤回/拒绝/同意回执校验 integerPaths 与拒
     return response(null);
   });
 
-  try {
-    expect((await fetchListingOffers(ALICE.user_id, LISTING_A, SIGNAL())).ok).toBe(true);
-    expect((await fetchMyOffers(ALICE.user_id, SIGNAL())).ok).toBe(true);
-    expect(
-      (
-        await createListingOffer(
-          ALICE.user_id,
-          LISTING_A,
-          { command_id: COMMAND_ID, offered_price: 900, note: "诚心收" },
-          SIGNAL(),
-        )
-      ).ok,
-    ).toBe(true);
-    expect(
-      (await withdrawListingOffer(ALICE.user_id, OFFER_ID, { command_id: COMMAND_ID }, SIGNAL()))
-        .ok,
-    ).toBe(true);
-    expect(
-      (
-        await rejectListingOffer(
-          ALICE.user_id,
-          OFFER_ID,
-          { command_id: COMMAND_ID, decision_note: "不议价" },
-          SIGNAL(),
-        )
-      ).ok,
-    ).toBe(true);
-    const accepted = await acceptListingOffer(
-      ALICE.user_id,
-      OFFER_ID,
-      { command_id: COMMAND_ID },
-      SIGNAL(),
-    );
-    expect(accepted.ok && accepted.value.disposition === "offer_accepted").toBe(true);
-    expect(interactionWriteRejected({ status: 409, code: "offers_disabled" })).toBe(true);
-    expect(interactionWriteRejected({ status: 503, code: "funding_unavailable" })).toBe(true);
-    expect(interactionWriteRejected({ status: 503, code: "consignment_unavailable" })).toBe(false);
-  } finally {
-    transport.restore();
-  }
+  expect((await fetchListingOffers(ALICE.user_id, LISTING_A, SIGNAL())).ok).toBe(true);
+  expect((await fetchMyOffers(ALICE.user_id, SIGNAL())).ok).toBe(true);
+  expect(
+    (
+      await createListingOffer(
+        ALICE.user_id,
+        LISTING_A,
+        { command_id: COMMAND_ID, offered_price: 900, note: "诚心收" },
+        SIGNAL(),
+      )
+    ).ok,
+  ).toBe(true);
+  expect(
+    (await withdrawListingOffer(ALICE.user_id, OFFER_ID, { command_id: COMMAND_ID }, SIGNAL())).ok,
+  ).toBe(true);
+  expect(
+    (
+      await rejectListingOffer(
+        ALICE.user_id,
+        OFFER_ID,
+        { command_id: COMMAND_ID, decision_note: "不议价" },
+        SIGNAL(),
+      )
+    ).ok,
+  ).toBe(true);
+  const accepted = await acceptListingOffer(
+    ALICE.user_id,
+    OFFER_ID,
+    { command_id: COMMAND_ID },
+    SIGNAL(),
+  );
+  expect(accepted.ok && accepted.value.disposition === "offer_accepted").toBe(true);
+  expect(interactionWriteRejected({ status: 409, code: "offers_disabled" })).toBe(true);
+  expect(interactionWriteRejected({ status: 503, code: "funding_unavailable" })).toBe(true);
+  expect(interactionWriteRejected({ status: 503, code: "consignment_unavailable" })).toBe(false);
 });

@@ -69,136 +69,124 @@ test("六条请求绑定用户、方法、无缓存及正确回执", async () =>
       );
     return acceptedReceipt();
   });
-  try {
-    expect((await fetchOwnedConsignmentListingsV2(USER, QUERY, SIGNAL())).ok).toBe(true);
-    expect((await fetchOwnedConsignmentListingV2(USER, LISTING_A, SIGNAL())).ok).toBe(true);
-    expect((await fetchConsignmentCommand(USER, COMMAND_ID, SIGNAL())).ok).toBe(true);
-    expect((await registerConsignmentListing(USER, REGISTER, SIGNAL())).ok).toBe(true);
-    expect((await repriceConsignmentListing(USER, LISTING_A, REPRICE, SIGNAL())).ok).toBe(true);
-    expect((await withdrawConsignmentListing(USER, LISTING_A, WITHDRAW, SIGNAL())).ok).toBe(true);
-    expect(transport.requests.map(({ init, url }) => [init?.method, url.pathname])).toEqual([
-      ["GET", OWNED_PATH],
-      ["GET", `${OWNED_PATH}/${LISTING_A}`],
-      ["GET", `${COMMAND_PATH}/${COMMAND_ID}`],
-      ["POST", LISTINGS_PATH],
-      ["PATCH", `${LISTINGS_PATH}/${LISTING_A}/price`],
-      ["POST", `${LISTINGS_PATH}/${LISTING_A}/withdraw`],
-    ]);
-    for (const request of transport.requests) {
-      expect(expectedUser(request)).toBe(USER);
-      expect(request.init?.cache).toBe("no-store");
-      expect(request.init?.credentials).toBe("same-origin");
-      expect(request.url.href.includes(FIXTURE_FRAGMENT)).toBe(false);
-    }
-  } finally {
-    transport.restore();
+  expect((await fetchOwnedConsignmentListingsV2(USER, QUERY, SIGNAL())).ok).toBe(true);
+  expect((await fetchOwnedConsignmentListingV2(USER, LISTING_A, SIGNAL())).ok).toBe(true);
+  expect((await fetchConsignmentCommand(USER, COMMAND_ID, SIGNAL())).ok).toBe(true);
+  expect((await registerConsignmentListing(USER, REGISTER, SIGNAL())).ok).toBe(true);
+  expect((await repriceConsignmentListing(USER, LISTING_A, REPRICE, SIGNAL())).ok).toBe(true);
+  expect((await withdrawConsignmentListing(USER, LISTING_A, WITHDRAW, SIGNAL())).ok).toBe(true);
+  expect(transport.requests.map(({ init, url }) => [init?.method, url.pathname])).toEqual([
+    ["GET", OWNED_PATH],
+    ["GET", `${OWNED_PATH}/${LISTING_A}`],
+    ["GET", `${COMMAND_PATH}/${COMMAND_ID}`],
+    ["POST", LISTINGS_PATH],
+    ["PATCH", `${LISTINGS_PATH}/${LISTING_A}/price`],
+    ["POST", `${LISTINGS_PATH}/${LISTING_A}/withdraw`],
+  ]);
+  for (const request of transport.requests) {
+    expect(expectedUser(request)).toBe(USER);
+    expect(request.init?.cache).toBe("no-store");
+    expect(request.init?.credentials).toBe("same-origin");
+    expect(request.url.href.includes(FIXTURE_FRAGMENT)).toBe(false);
   }
 });
 const FIXTURE_FRAGMENT = EQUIPMENT_URL.split("/").at(-1) ?? "";
 
 test("查询边界、非法身份、UUID、金额和版本在发包前失败关闭", async () => {
   const transport = fakeFetch(({ url }) => response(pageData(url, [], 0)));
-  try {
-    for (const [page, pageSize] of [
-      [10_001, 1],
-      [51, 200],
-      [2, 37],
-    ] as const) {
-      expect(
-        (await fetchOwnedConsignmentListingsV2(USER, { ...QUERY, page, pageSize }, SIGNAL())).ok,
-      ).toBe(true);
-    }
-    for (const [page, pageSize] of [
-      [10_002, 1],
-      [1, 201],
-      [1, 0],
-      [0, 37],
-      [1.5, 20],
-    ] as const) {
-      expect(
-        await fetchOwnedConsignmentListingsV2(USER, { ...QUERY, page, pageSize }, SIGNAL()),
-      ).toEqual({ ok: false, error: { status: 400, code: "invalid_query" } });
-    }
-    expect((await fetchOwnedConsignmentListingV2(USER, `${LISTING_A}/extra`, SIGNAL())).ok).toBe(
-      false,
-    );
+  for (const [page, pageSize] of [
+    [10_001, 1],
+    [51, 200],
+    [2, 37],
+  ] as const) {
     expect(
-      (await fetchConsignmentCommand(USER, "00000000-0000-0000-0000-000000000000", SIGNAL())).ok,
-    ).toBe(false);
-    expect((await fetchOwnedConsignmentListingsV2("invalid", QUERY, SIGNAL())).ok).toBe(false);
-    expect((await registerConsignmentListing(USER, { ...REGISTER, price: 0 }, SIGNAL())).ok).toBe(
-      false,
-    );
-    expect(
-      (
-        await repriceConsignmentListing(
-          USER,
-          LISTING_A,
-          { ...REPRICE, expected_version: 0 },
-          SIGNAL(),
-        )
-      ).ok,
-    ).toBe(false);
-    expect(
-      (
-        await withdrawConsignmentListing(
-          USER,
-          LISTING_A,
-          { ...WITHDRAW, command_id: "bad" },
-          SIGNAL(),
-        )
-      ).ok,
-    ).toBe(false);
-    expect(transport.requests).toHaveLength(3);
-  } finally {
-    transport.restore();
+      (await fetchOwnedConsignmentListingsV2(USER, { ...QUERY, page, pageSize }, SIGNAL())).ok,
+    ).toBe(true);
   }
+  for (const [page, pageSize] of [
+    [10_002, 1],
+    [1, 201],
+    [1, 0],
+    [0, 37],
+    [1.5, 20],
+  ] as const) {
+    expect(
+      await fetchOwnedConsignmentListingsV2(USER, { ...QUERY, page, pageSize }, SIGNAL()),
+    ).toEqual({ ok: false, error: { status: 400, code: "invalid_query" } });
+  }
+  expect((await fetchOwnedConsignmentListingV2(USER, `${LISTING_A}/extra`, SIGNAL())).ok).toBe(
+    false,
+  );
+  expect(
+    (await fetchConsignmentCommand(USER, "00000000-0000-0000-0000-000000000000", SIGNAL())).ok,
+  ).toBe(false);
+  expect((await fetchOwnedConsignmentListingsV2("invalid", QUERY, SIGNAL())).ok).toBe(false);
+  expect((await registerConsignmentListing(USER, { ...REGISTER, price: 0 }, SIGNAL())).ok).toBe(
+    false,
+  );
+  expect(
+    (
+      await repriceConsignmentListing(
+        USER,
+        LISTING_A,
+        { ...REPRICE, expected_version: 0 },
+        SIGNAL(),
+      )
+    ).ok,
+  ).toBe(false);
+  expect(
+    (
+      await withdrawConsignmentListing(
+        USER,
+        LISTING_A,
+        { ...WITHDRAW, command_id: "bad" },
+        SIGNAL(),
+      )
+    ).ok,
+  ).toBe(false);
+  expect(transport.requests).toHaveLength(3);
 });
 
 test("严格解码拒绝含额外字段、错误筛选、错误目标、命令或成功外壳的响应", async () => {
   let next = () => response(listing("displayed", { listing_id: LISTING_B }));
-  const transport = fakeFetch(() => next());
-  try {
-    expect((await fetchOwnedConsignmentListingV2(USER, LISTING_A, SIGNAL())).ok).toBe(false);
-    next = () => response({ ...listing("displayed"), equipment_url: EQUIPMENT_URL });
-    expect((await fetchOwnedConsignmentListingV2(USER, LISTING_A, SIGNAL())).ok).toBe(false);
-    next = () => response({ items: [listing("displayed")], total: 1, page: 1, page_size: 37 });
-    expect(
-      (await fetchOwnedConsignmentListingsV2(USER, { ...QUERY, state: "closed" }, SIGNAL())).ok,
-    ).toBe(false);
-    next = () => response({ http_status: 202, code: "accepted", receipt: receipt(LISTING_B) });
-    expect((await fetchConsignmentCommand(USER, COMMAND_ID, SIGNAL())).ok).toBe(false);
-    next = () => response(receipt());
-    expect((await registerConsignmentListing(USER, REGISTER, SIGNAL())).ok).toBe(false);
-    next = () => acceptedReceipt(receipt(LISTING_B));
-    expect((await registerConsignmentListing(USER, REGISTER, SIGNAL())).ok).toBe(false);
-    next = () =>
-      new Response(
-        '{"code":"ok","message":"","data":{"items":[],"total":0,"page":1,"page":1,"page_size":37}}',
-        { headers: { "content-type": "application/json" } },
-      );
-    expect((await fetchOwnedConsignmentListingsV2(USER, QUERY, SIGNAL())).ok).toBe(false);
-    next = () => acceptedReceipt(receipt(COMMAND_ID, { price: 102 }));
-    expect((await registerConsignmentListing(USER, REGISTER, SIGNAL())).ok).toBe(false);
-    next = () =>
-      response(
-        receipt(COMMAND_ID, { operation: "reprice", listing_version: 99, disposition: "repriced" }),
-      );
-    expect((await repriceConsignmentListing(USER, LISTING_A, REPRICE, SIGNAL())).ok).toBe(false);
-    next = () =>
-      response(
-        receipt(COMMAND_ID, {
-          operation: "withdraw",
-          listing_id: LISTING_B,
-          listing_version: 4,
-          state: "closed",
-          disposition: "closed",
-        }),
-      );
-    expect((await withdrawConsignmentListing(USER, LISTING_A, WITHDRAW, SIGNAL())).ok).toBe(false);
-  } finally {
-    transport.restore();
-  }
+  fakeFetch(() => next());
+  expect((await fetchOwnedConsignmentListingV2(USER, LISTING_A, SIGNAL())).ok).toBe(false);
+  next = () => response({ ...listing("displayed"), equipment_url: EQUIPMENT_URL });
+  expect((await fetchOwnedConsignmentListingV2(USER, LISTING_A, SIGNAL())).ok).toBe(false);
+  next = () => response({ items: [listing("displayed")], total: 1, page: 1, page_size: 37 });
+  expect(
+    (await fetchOwnedConsignmentListingsV2(USER, { ...QUERY, state: "closed" }, SIGNAL())).ok,
+  ).toBe(false);
+  next = () => response({ http_status: 202, code: "accepted", receipt: receipt(LISTING_B) });
+  expect((await fetchConsignmentCommand(USER, COMMAND_ID, SIGNAL())).ok).toBe(false);
+  next = () => response(receipt());
+  expect((await registerConsignmentListing(USER, REGISTER, SIGNAL())).ok).toBe(false);
+  next = () => acceptedReceipt(receipt(LISTING_B));
+  expect((await registerConsignmentListing(USER, REGISTER, SIGNAL())).ok).toBe(false);
+  next = () =>
+    new Response(
+      '{"code":"ok","message":"","data":{"items":[],"total":0,"page":1,"page":1,"page_size":37}}',
+      { headers: { "content-type": "application/json" } },
+    );
+  expect((await fetchOwnedConsignmentListingsV2(USER, QUERY, SIGNAL())).ok).toBe(false);
+  next = () => acceptedReceipt(receipt(COMMAND_ID, { price: 102 }));
+  expect((await registerConsignmentListing(USER, REGISTER, SIGNAL())).ok).toBe(false);
+  next = () =>
+    response(
+      receipt(COMMAND_ID, { operation: "reprice", listing_version: 99, disposition: "repriced" }),
+    );
+  expect((await repriceConsignmentListing(USER, LISTING_A, REPRICE, SIGNAL())).ok).toBe(false);
+  next = () =>
+    response(
+      receipt(COMMAND_ID, {
+        operation: "withdraw",
+        listing_id: LISTING_B,
+        listing_version: 4,
+        state: "closed",
+        disposition: "closed",
+      }),
+    );
+  expect((await withdrawConsignmentListing(USER, LISTING_A, WITHDRAW, SIGNAL())).ok).toBe(false);
 });
 
 const ERRORS = [
@@ -234,57 +222,45 @@ const ERRORS = [
 ] as const;
 
 test.each(ERRORS)("HTTP %i %s 单独保留安全分类", async (status, code) => {
-  const transport = fakeFetch(() => failure(status, code));
-  try {
-    expect(await registerConsignmentListing(USER, REGISTER, SIGNAL())).toEqual({
-      ok: false,
-      error: { status, code },
-    });
-  } finally {
-    transport.restore();
-  }
+  fakeFetch(() => failure(status, code));
+  expect(await registerConsignmentListing(USER, REGISTER, SIGNAL())).toEqual({
+    ok: false,
+    error: { status, code },
+  });
 });
 
 test("未知错误字符串与来源正文无回显", async () => {
-  const transport = fakeFetch(() =>
+  fakeFetch(() =>
     Response.json(
       { code: FIXTURE_FRAGMENT, message: EQUIPMENT_URL, data: null, request_id: null },
       { status: 409 },
     ),
   );
-  try {
-    expect(await registerConsignmentListing(USER, REGISTER, SIGNAL())).toEqual({
-      ok: false,
-      error: { status: 409, code: "unknown_error" },
-    });
-  } finally {
-    transport.restore();
-  }
+  expect(await registerConsignmentListing(USER, REGISTER, SIGNAL())).toEqual({
+    ok: false,
+    error: { status: 409, code: "unknown_error" },
+  });
 });
 
 test("发送前取消由共享传输确认未发送，三条写路由均未发包", async () => {
   const transport = fakeFetch(() => failure(503, "outcome_unknown"));
   const signal = AbortSignal.abort();
-  try {
-    for (const send of [
-      () => registerConsignmentListing(USER, REGISTER, signal),
-      () => repriceConsignmentListing(USER, LISTING_A, REPRICE, signal),
-      () => withdrawConsignmentListing(USER, LISTING_A, WITHDRAW, signal),
-    ]) {
-      expect(await send()).toEqual({
-        ok: false,
-        error: { status: 0, code: "command_not_sent" },
-      });
-    }
-    expect(transport.requests).toHaveLength(0);
-  } finally {
-    transport.restore();
+  for (const send of [
+    () => registerConsignmentListing(USER, REGISTER, signal),
+    () => repriceConsignmentListing(USER, LISTING_A, REPRICE, signal),
+    () => withdrawConsignmentListing(USER, LISTING_A, WITHDRAW, signal),
+  ]) {
+    expect(await send()).toEqual({
+      ok: false,
+      error: { status: 0, code: "command_not_sent" },
+    });
   }
+  expect(transport.requests).toHaveLength(0);
 });
 
 test("同价改价 unchanged 以原版本结案，递增版本的回执无效", async () => {
   let version = 3;
-  const transport = fakeFetch(() =>
+  fakeFetch(() =>
     response(
       receipt(COMMAND_ID, {
         operation: "reprice",
@@ -294,19 +270,15 @@ test("同价改价 unchanged 以原版本结案，递增版本的回执无效", 
       }),
     ),
   );
-  try {
-    const first = await repriceConsignmentListing(USER, LISTING_A, REPRICE, SIGNAL());
-    expect(first.ok && first.value.disposition === "unchanged" && first.value.listing_version).toBe(
-      3,
-    );
-    version = 4;
-    expect(await repriceConsignmentListing(USER, LISTING_A, REPRICE, SIGNAL())).toEqual({
-      ok: false,
-      error: { status: 200, code: "invalid_response" },
-    });
-  } finally {
-    transport.restore();
-  }
+  const first = await repriceConsignmentListing(USER, LISTING_A, REPRICE, SIGNAL());
+  expect(first.ok && first.value.disposition === "unchanged" && first.value.listing_version).toBe(
+    3,
+  );
+  version = 4;
+  expect(await repriceConsignmentListing(USER, LISTING_A, REPRICE, SIGNAL())).toEqual({
+    ok: false,
+    error: { status: 200, code: "invalid_response" },
+  });
 });
 
 function rawInteger(data: unknown, field: string): Response {
@@ -341,48 +313,40 @@ test("私有详情和列表逐个拒绝舍入为合法值的整数词法，保�
     "value",
   ];
   let field: string | null = null;
-  const transport = fakeFetch(({ url }) => {
+  fakeFetch(({ url }) => {
     const row = field === null || field === "value" ? published : resolving;
     const data = url.pathname === OWNED_PATH ? pageData(url, [row]) : row;
     return field === null ? response(data) : rawInteger(data, field);
   });
-  try {
-    for (const read of [
-      () => fetchOwnedConsignmentListingV2(USER, LISTING_A, SIGNAL()),
-      () => fetchOwnedConsignmentListingsV2(USER, QUERY, SIGNAL()),
-    ]) {
-      field = null;
-      expect((await read()).ok).toBe(true);
-      for (field of fields) {
-        expect(await read()).toEqual({
-          ok: false,
-          error: { status: 200, code: "invalid_response" },
-        });
-      }
-    }
-    for (field of ["total", "page", "page_size"]) {
-      expect(await fetchOwnedConsignmentListingsV2(USER, QUERY, SIGNAL())).toEqual({
+  for (const read of [
+    () => fetchOwnedConsignmentListingV2(USER, LISTING_A, SIGNAL()),
+    () => fetchOwnedConsignmentListingsV2(USER, QUERY, SIGNAL()),
+  ]) {
+    field = null;
+    expect((await read()).ok).toBe(true);
+    for (field of fields) {
+      expect(await read()).toEqual({
         ok: false,
         error: { status: 200, code: "invalid_response" },
       });
     }
-  } finally {
-    transport.restore();
+  }
+  for (field of ["total", "page", "page_size"]) {
+    expect(await fetchOwnedConsignmentListingsV2(USER, QUERY, SIGNAL())).toEqual({
+      ok: false,
+      error: { status: 200, code: "invalid_response" },
+    });
   }
 });
 
 test("账本读取拒绝原状态码、版本和标价的非整数词法", async () => {
   const stored = { http_status: 202, code: "accepted", receipt: receipt() };
   let field = "http_status";
-  const transport = fakeFetch(() => rawInteger(stored, field));
-  try {
-    for (field of ["http_status", "listing_version", "price"]) {
-      expect(await fetchConsignmentCommand(USER, COMMAND_ID, SIGNAL())).toEqual({
-        ok: false,
-        error: { status: 200, code: "invalid_response" },
-      });
-    }
-  } finally {
-    transport.restore();
+  fakeFetch(() => rawInteger(stored, field));
+  for (field of ["http_status", "listing_version", "price"]) {
+    expect(await fetchConsignmentCommand(USER, COMMAND_ID, SIGNAL())).toEqual({
+      ok: false,
+      error: { status: 200, code: "invalid_response" },
+    });
   }
 });

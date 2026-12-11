@@ -6,33 +6,14 @@ import type {
   ListingViewV2,
   OwnedListingV2,
 } from "@auction/contracts/dto/public/consignment/listing-v2";
-import { createCell } from "@auction/web-shared/reactive/cell";
-import { ok } from "@auction/web-shared/result";
-import { createRouter, RouterContext } from "@auction/web-shared/router";
-import { installFakeWindow } from "@auction/web-shared/router/test-window";
-import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
-import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
-import { children, createComponent, createEffect, createRoot, flush } from "solid-js";
+import { createComponent } from "solid-js";
 
 import { solidRenderer } from "../../../../tooling/test-solid-render";
-import { findElement, type TestElement } from "../catalog/command-scope-fixture.test";
-import {
-  PublicCommandOwnerContext,
-  type PublicSessionResource,
-  PublicSessionResourceContext,
-  type PublicSessionResult,
-} from "../index";
 import type { createPublicShellSession } from "../shell/session";
 import { ALICE, BOB } from "../shell/session-fixture";
 import { detail } from "./order-fixture.test";
-import {
-  controlEvent,
-  DOMText,
-  LISTING_A,
-  LISTINGS_PATH,
-  type RequestRecord,
-  settle,
-} from "./read-fixture.test";
+import { mountPublicPage, settle } from "./page-mount-fixture";
+import { controlEvent, LISTING_A, LISTINGS_PATH, type RequestRecord } from "./read-fixture.test";
 
 export { createEffect as effect, createMemo as memo } from "solid-js";
 export {
@@ -268,14 +249,6 @@ export function memory() {
   return { local: new Map<string, string>(), session: new Map<string, string>() };
 }
 
-function store(values: Map<string, string>) {
-  return {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => values.set(key, value),
-    removeItem: (key: string) => values.delete(key),
-  };
-}
-
 /** 用生产路由挂载本人页，可接入真实会话外壳验证卸载边界。 */
 export async function mountPrivate(
   initialUrl: string,
@@ -301,98 +274,29 @@ export async function mountPrivate(
       return route.load();
     }),
   );
-  const ftl = await Bun.file(`${import.meta.dir}/../../../i18n/en.ftl`).text();
-  const bundle = buildBundle("en", ftl, "en", null);
-  if (!bundle.ok) throw new Error("本人页夹具加载译文失败");
-
-  const installed = installFakeWindow(initialUrl);
-  Object.assign(installed.fake, {
-    isSecureContext: shell !== undefined,
-    localStorage: store(storage.local),
-    sessionStorage: store(storage.session),
-  });
-  const before = Object.getOwnPropertyDescriptor(globalThis, "document");
-  Object.defineProperty(globalThis, "document", {
-    configurable: true,
-    value: Object.assign(new EventTarget(), { hidden: false }),
-  });
-
-  const session = createCell<PublicSessionResult | undefined>(ok(initialUser));
-  const owner = createCell<string | null>(initialUser?.user_id ?? null);
   const errors: unknown[] = [];
-  const authority: PublicSessionResource & { confirmation: () => { revision: null } } =
-    Object.assign(session, {
-      state: () => "ready" as const,
-      restart() {},
-      cancel() {},
-      clear: () => session.set(undefined),
-      confirmation: () => ({ revision: null }),
-    });
-  const page = createRoot((dispose) => {
-    const locale = createLocaleSession(bundle.value, "en");
-    const router = createRouter({ routes: PUBLIC_ROUTES });
-    const tree = children(() =>
-      createComponent(LocaleSessionContext, {
-        value: locale,
-        get children() {
-          return createComponent(RouterContext, {
-            value: router,
-            get children() {
-              return createComponent(PublicSessionResourceContext, {
-                value: shell?.session ?? authority,
-                get children() {
-                  return createComponent(PublicCommandOwnerContext, {
-                    value: shell?.commandOwner ?? owner,
-                    get children() {
-                      return createComponent(RouteOutlet, {
-                        pages: PUBLIC_PAGES,
-                        notFound: null,
-                        onLoadError: (error) => errors.push(error),
-                      });
-                    },
-                  });
-                },
-              });
-            },
-          });
-        },
+  const page = await mountPublicPage({
+    url: initialUrl,
+    routes: PUBLIC_ROUTES,
+    user: initialUser,
+    localStorage: storage.local,
+    sessionStorage: storage.session,
+    window: { isSecureContext: shell !== undefined },
+    shell,
+    render: () =>
+      createComponent(RouteOutlet, {
+        pages: PUBLIC_PAGES,
+        notFound: null,
+        onLoadError: (error) => errors.push(error),
       }),
-    );
-    createEffect(
-      () => DOMText(tree()),
-      () => {},
-    );
-    flush();
-    return { router, tree, dispose };
   });
-  const find = (match: (node: TestElement) => boolean) => findElement(page.tree(), match);
-  const location = installed.fake.location;
   return {
-    find,
+    ...page,
     errors,
-    location,
     storage,
-    writes: installed.fake.writes,
-    text: () => DOMText(page.tree()),
-    button: (text: string) => find((node) => node.tag === "button" && DOMText(node) === text),
-    form: (button: string) => find((node) => node.tag === "form" && DOMText(node).includes(button)),
-    input: (type: string) => find((node) => node.tag === "input" && node.attributes.type === type),
-    focus: () => installed.fake.dispatchEvent(new Event("focus")),
     async go(href: string) {
       page.router.push(href);
       await settle();
-    },
-    async identify(identity: typeof ALICE | null) {
-      owner.set(identity?.user_id ?? null);
-      session.set(ok(identity));
-      await settle();
-    },
-    dispose() {
-      page.dispose();
-      flush();
-      if (before === undefined) Reflect.deleteProperty(globalThis, "document");
-      else Object.defineProperty(globalThis, "document", before);
-      installed.restore();
     },
   };
 }

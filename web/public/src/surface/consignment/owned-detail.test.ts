@@ -83,26 +83,19 @@ test.each(CASES)("本人详情 %s 只展示本视图的数据与原因", async (
   );
   const transport = fakeFetch(() => response(row));
   const page = await mountPrivate(DETAIL);
-  try {
-    await settle();
-    expect(page.errors).toEqual([]);
-    expect(expectedUser(transport.requests[0])).toBe(ALICE.user_id);
-    for (const label of labels) expect(page.text()).toContain(label);
-    expect(page.text().includes("Fake Oak Staff")).toBe(hasEquipment);
-    expect(page.text().includes("Register again")).toBe(view === "closed" || view === "expired");
-    expect(page.text().includes("Do not send equipment")).toBe(view === "awaiting_deposit");
-    expect(page.button(REPRICE)).toBeNull();
-    expect(page.button(WITHDRAW)).toBeNull();
-    expect(page.find((node) => node.attributes.href === "/consignment/new") !== null).toBe(
-      view === "closed" || view === "expired",
-    );
-    expect(transport.requests.map(({ url }) => url.pathname)).toEqual([
-      `${OWNED_PATH}/${LISTING_A}`,
-    ]);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.errors).toEqual([]);
+  expect(expectedUser(transport.requests[0])).toBe(ALICE.user_id);
+  for (const label of labels) expect(page.text()).toContain(label);
+  expect(page.text().includes("Fake Oak Staff")).toBe(hasEquipment);
+  expect(page.text().includes("Register again")).toBe(view === "closed" || view === "expired");
+  expect(page.text().includes("Do not send equipment")).toBe(view === "awaiting_deposit");
+  expect(page.button(REPRICE)).toBeNull();
+  expect(page.button(WITHDRAW)).toBeNull();
+  expect(page.find((node) => node.attributes.href === "/consignment/new") !== null).toBe(
+    view === "closed" || view === "expired",
+  );
+  expect(transport.requests.map(({ url }) => url.pathname)).toEqual([`${OWNED_PATH}/${LISTING_A}`]);
 });
 
 test.each([
@@ -123,15 +116,10 @@ test.each([
 ])[])("动作由 %s 的 allowed_actions 单独决定", async (view, actions, reprice, withdraw) => {
   const transport = fakeFetch(() => response(listing(view, { allowed_actions: [...actions] })));
   const page = await mountPrivate(DETAIL);
-  try {
-    await settle();
-    expect(page.button(REPRICE) !== null).toBe(reprice);
-    expect(page.button(WITHDRAW) !== null).toBe(withdraw);
-    expect(transport.requests.filter(isWrite)).toHaveLength(0);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.button(REPRICE) !== null).toBe(reprice);
+  expect(page.button(WITHDRAW) !== null).toBe(withdraw);
+  expect(transport.requests.filter(isWrite)).toHaveLength(0);
 });
 
 test("改价遇 stale_version 立即撤下旧动作，重读后用新版本和新确认", async () => {
@@ -171,47 +159,42 @@ test("改价遇 stale_version 立即撤下旧动作，重读后用新版本和�
       "onInput",
       value,
     );
-  try {
-    await settle();
-    controlEvent(page.button(REPRICE), "onClick");
-    typePrice("1e2");
-    controlEvent(page.form(REPRICE), "onSubmit");
-    expect(transport.requests.filter(isWrite)).toHaveLength(0);
-    typePrice("111");
-    controlEvent(page.form(REPRICE), "onSubmit");
-    await settle();
-    expect(page.button(REPRICE)).toBeNull();
-    expect(page.form(REPRICE)).toBeNull();
-    expect(page.text()).toContain("The listing changed");
+  await settle();
+  controlEvent(page.button(REPRICE), "onClick");
+  typePrice("1e2");
+  controlEvent(page.form(REPRICE), "onSubmit");
+  expect(transport.requests.filter(isWrite)).toHaveLength(0);
+  typePrice("111");
+  controlEvent(page.form(REPRICE), "onSubmit");
+  await settle();
+  expect(page.button(REPRICE)).toBeNull();
+  expect(page.form(REPRICE)).toBeNull();
+  expect(page.text()).toContain("The listing changed");
 
-    refreshed.resolve(
-      response(
-        listing("displayed", {
-          version: 4,
-          price: 110,
-          estimated_seller_amount: 110,
-          allowed_actions: ["reprice"],
-        }),
-      ),
-    );
-    await settle();
-    expect(page.text()).toContain("110c");
-    expect(page.form(REPRICE)).toBeNull();
-    expect(transport.requests.filter(isWrite)).toHaveLength(1);
-    controlEvent(page.button(REPRICE), "onClick");
-    typePrice("115");
-    controlEvent(page.form(REPRICE), "onSubmit");
-    await settle();
-    const attempts = transport.requests.filter(isWrite);
-    expect(attempts).toHaveLength(2);
-    expect(requestBody(attempts[0]).expected_version).toBe(3);
-    expect(requestBody(attempts[1]).expected_version).toBe(4);
-    expect(requestBody(attempts[0]).command_id).not.toBe(requestBody(attempts[1]).command_id);
-    expect(page.text()).toContain("115c");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  refreshed.resolve(
+    response(
+      listing("displayed", {
+        version: 4,
+        price: 110,
+        estimated_seller_amount: 110,
+        allowed_actions: ["reprice"],
+      }),
+    ),
+  );
+  await settle();
+  expect(page.text()).toContain("110c");
+  expect(page.form(REPRICE)).toBeNull();
+  expect(transport.requests.filter(isWrite)).toHaveLength(1);
+  controlEvent(page.button(REPRICE), "onClick");
+  typePrice("115");
+  controlEvent(page.form(REPRICE), "onSubmit");
+  await settle();
+  const attempts = transport.requests.filter(isWrite);
+  expect(attempts).toHaveLength(2);
+  expect(requestBody(attempts[0]).expected_version).toBe(3);
+  expect(requestBody(attempts[1]).expected_version).toBe(4);
+  expect(requestBody(attempts[0]).command_id).not.toBe(requestBody(attempts[1]).command_id);
+  expect(page.text()).toContain("115c");
 });
 
 test("取消打开既有确认对话框，返回不发包；确认后以原版本关闭", async () => {
@@ -226,25 +209,20 @@ test("取消打开既有确认对话框，返回不发包；确认后以原版�
     );
   });
   const page = await mountPrivate(DETAIL);
-  try {
-    await settle();
-    controlEvent(page.button(WITHDRAW), "onClick");
-    expect(page.text()).toContain("Cancel this listing?");
-    expect(transport.requests.filter(isWrite)).toHaveLength(0);
-    controlEvent(page.button("Cancel"), "onClick");
-    expect(page.form(WITHDRAW)).toBeNull();
-    expect(transport.requests.filter(isWrite)).toHaveLength(0);
-    controlEvent(page.button(WITHDRAW), "onClick");
-    controlEvent(page.form(WITHDRAW), "onSubmit");
-    await settle();
-    expect(transport.requests.filter(isWrite)).toHaveLength(1);
-    expect(requestBody(transport.requests.find(isWrite)).expected_version).toBe(3);
-    expect(page.text()).toContain("Closed");
-    expect(page.button(WITHDRAW)).toBeNull();
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  controlEvent(page.button(WITHDRAW), "onClick");
+  expect(page.text()).toContain("Cancel this listing?");
+  expect(transport.requests.filter(isWrite)).toHaveLength(0);
+  controlEvent(page.button("Cancel"), "onClick");
+  expect(page.form(WITHDRAW)).toBeNull();
+  expect(transport.requests.filter(isWrite)).toHaveLength(0);
+  controlEvent(page.button(WITHDRAW), "onClick");
+  controlEvent(page.form(WITHDRAW), "onSubmit");
+  await settle();
+  expect(transport.requests.filter(isWrite)).toHaveLength(1);
+  expect(requestBody(transport.requests.find(isWrite)).expected_version).toBe(3);
+  expect(page.text()).toContain("Closed");
+  expect(page.button(WITHDRAW)).toBeNull();
 });
 
 test("解析中每 30 秒重读，离开时取消请求与后续定时器", async () => {
@@ -257,34 +235,28 @@ test("解析中每 30 秒重读，离开时取消请求与后续定时器", asyn
     return reads === 1 ? response(listing("resolving")) : delayed.promise;
   });
   const page = await mountPrivate(DETAIL);
-  try {
-    await settle();
-    expect(clock.activeIn(30_000)).toBe(1);
-    await clock.advance(29_999);
-    expect(reads).toBe(1);
-    await clock.advance(1);
-    expect(reads).toBe(2);
-    const pending = transport.requests.at(-1);
-    await page.go("/consignment/new");
-    expect(pending?.init?.signal?.aborted).toBe(true);
-    delayed.resolve(response(listing("displayed")));
-    await clock.advance(60_000);
-    expect(reads).toBe(2);
-    expect(page.text()).toContain("consignment market is disabled");
-    expect(page.button("Submit registration")).toBeNull();
-    expect(page.text()).not.toContain("Fake Oak Staff");
-  } finally {
-    page.dispose();
-    transport.restore();
-    clock.restore();
-  }
+  await settle();
+  expect(clock.activeIn(30_000)).toBe(1);
+  await clock.advance(29_999);
+  expect(reads).toBe(1);
+  await clock.advance(1);
+  expect(reads).toBe(2);
+  const pending = transport.requests.at(-1);
+  await page.go("/consignment/new");
+  expect(pending?.init?.signal?.aborted).toBe(true);
+  delayed.resolve(response(listing("displayed")));
+  await clock.advance(60_000);
+  expect(reads).toBe(2);
+  expect(page.text()).toContain("consignment market is disabled");
+  expect(page.button("Submit registration")).toBeNull();
+  expect(page.text()).not.toContain("Fake Oak Staff");
 });
 
 test("已完成详情不轮询；撤回未决后每 30 秒重读，原样重送的回执落定后停止", async () => {
   const clock = fakeClock();
   let writes = 0;
   let reads = 0;
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     if (isWrite(request)) {
       writes += 1;
       // 首次结果未知：重送前先查 v2 回执，查不到才原样重送同一条命令。
@@ -300,49 +272,38 @@ test("已完成详情不轮询；撤回未决后每 30 秒重读，原样重送�
     );
   });
   const page = await mountPrivate(DETAIL);
-  try {
-    await settle();
-    expect(clock.activeIn(30_000)).toBe(0);
-    await clock.advance(30_000);
-    expect(reads).toBe(1);
-    controlEvent(page.button(WITHDRAW), "onClick");
-    controlEvent(page.form(WITHDRAW), "onSubmit");
-    await settle();
-    expect(clock.activeIn(30_000)).toBe(1);
-    await clock.advance(30_000);
-    expect(reads).toBeGreaterThan(1);
-    expect(writes).toBe(1);
-    controlEvent(page.button("Retry original request"), "onClick");
-    await settle();
-    expect(writes).toBe(2);
-    expect(page.text()).toContain("Closed");
-    expect(clock.activeIn(30_000)).toBe(0);
-  } finally {
-    page.dispose();
-    transport.restore();
-    clock.restore();
-  }
+  await settle();
+  expect(clock.activeIn(30_000)).toBe(0);
+  await clock.advance(30_000);
+  expect(reads).toBe(1);
+  controlEvent(page.button(WITHDRAW), "onClick");
+  controlEvent(page.form(WITHDRAW), "onSubmit");
+  await settle();
+  expect(clock.activeIn(30_000)).toBe(1);
+  await clock.advance(30_000);
+  expect(reads).toBeGreaterThan(1);
+  expect(writes).toBe(1);
+  controlEvent(page.button("Retry original request"), "onClick");
+  await settle();
+  expect(writes).toBe(2);
+  expect(page.text()).toContain("Closed");
+  expect(clock.activeIn(30_000)).toBe(0);
 });
 
 test("更换详情目标立即撤下旧投影，非本人或不存在的 404 只显示通用提示", async () => {
   const delayed = Promise.withResolvers<Response>();
-  const transport = fakeFetch(({ url }) =>
+  fakeFetch(({ url }) =>
     url.pathname.endsWith(LISTING_A) ? response(listing("displayed")) : delayed.promise,
   );
   const page = await mountPrivate(DETAIL);
-  try {
-    await settle();
-    expect(page.text()).toContain("Fake Oak Staff");
-    await page.go(`/consignment/me/${LISTING_B}`);
-    expect(page.text()).not.toContain("Fake Oak Staff");
-    delayed.resolve(failure(404, "listing_not_found"));
-    await settle();
-    expect(page.text()).toContain("This listing does not exist");
-    expect(page.text()).not.toContain("Fake Oak Staff");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.text()).toContain("Fake Oak Staff");
+  await page.go(`/consignment/me/${LISTING_B}`);
+  expect(page.text()).not.toContain("Fake Oak Staff");
+  delayed.resolve(failure(404, "listing_not_found"));
+  await settle();
+  expect(page.text()).toContain("This listing does not exist");
+  expect(page.text()).not.toContain("Fake Oak Staff");
 });
 
 test("代管件撤回走 v2 路由登记意愿，回执后重读为撤回处理中且不再出现撤回入口", async () => {
@@ -368,24 +329,19 @@ test("代管件撤回走 v2 路由登记意愿，回执后重读为撤回处理�
     );
   });
   const page = await mountPrivate(DETAIL);
-  try {
-    await settle();
-    controlEvent(page.button(WITHDRAW), "onClick");
-    controlEvent(page.form(WITHDRAW), "onSubmit");
-    await settle();
-    const writes = transport.requests.filter(isWrite);
-    expect(writes).toHaveLength(1);
-    expect(writes[0]?.url.pathname).toBe(`${WITHDRAW_PATH}/${LISTING_A}/withdraw`);
-    expect(requestBody(writes[0])).toEqual({
-      command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
-      expected_version: 3,
-    });
-    expect(page.text()).toContain("Withdrawal pending");
-    expect(page.button(WITHDRAW)).toBeNull();
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  controlEvent(page.button(WITHDRAW), "onClick");
+  controlEvent(page.form(WITHDRAW), "onSubmit");
+  await settle();
+  const writes = transport.requests.filter(isWrite);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]?.url.pathname).toBe(`${WITHDRAW_PATH}/${LISTING_A}/withdraw`);
+  expect(requestBody(writes[0])).toEqual({
+    command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+    expected_version: 3,
+  });
+  expect(page.text()).toContain("Withdrawal pending");
+  expect(page.button(WITHDRAW)).toBeNull();
 });
 
 /** 已在库件直接建撤回代的 202 回执；合同与装备 ID 是固定假值。 */
@@ -412,7 +368,7 @@ function acceptedWithdrawal(commandId: string): Response {
 
 test("已在库件撤回得 202 withdrawal_accepted：只写一次，提示已受理并重读为撤回处理中", async () => {
   let writes = 0;
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     if (isWrite(request)) {
       writes += 1;
       return acceptedWithdrawal(String(requestBody(request).command_id));
@@ -424,25 +380,20 @@ test("已在库件撤回得 202 withdrawal_accepted：只写一次，提示已�
     );
   });
   const page = await mountPrivate(DETAIL);
-  try {
-    await settle();
-    controlEvent(page.button(WITHDRAW), "onClick");
-    controlEvent(page.form(WITHDRAW), "onSubmit");
-    await settle();
-    expect(writes).toBe(1);
-    expect(page.text()).toContain("Withdrawal accepted. The equipment will be mailed back to you.");
-    expect(page.text()).toContain("Withdrawal pending");
-    expect(page.button(WITHDRAW)).toBeNull();
-    expect(page.button("Retry original request")).toBeNull();
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  controlEvent(page.button(WITHDRAW), "onClick");
+  controlEvent(page.form(WITHDRAW), "onSubmit");
+  await settle();
+  expect(writes).toBe(1);
+  expect(page.text()).toContain("Withdrawal accepted. The equipment will be mailed back to you.");
+  expect(page.text()).toContain("Withdrawal pending");
+  expect(page.button(WITHDRAW)).toBeNull();
+  expect(page.button("Retry original request")).toBeNull();
 });
 
 test("202 回执与命令不符按结果未知：不提示受理，只开放原样重送且请求体逐字节相同", async () => {
   const bodies: string[] = [];
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     if (isWrite(request)) {
       bodies.push(String(request.init?.body));
       const commandId = String(requestBody(request).command_id);
@@ -459,55 +410,36 @@ test("202 回执与命令不符按结果未知：不提示受理，只开放原�
     );
   });
   const page = await mountPrivate(DETAIL);
-  try {
-    await settle();
-    controlEvent(page.button(WITHDRAW), "onClick");
-    controlEvent(page.form(WITHDRAW), "onSubmit");
-    await settle();
-    expect(bodies).toHaveLength(1);
-    expect(page.text()).not.toContain("Withdrawal accepted");
-    controlEvent(page.button("Retry original request"), "onClick");
-    await settle();
-    expect(bodies).toHaveLength(2);
-    expect(bodies[1]).toBe(bodies[0]);
-    expect(page.text()).toContain("Withdrawal accepted. The equipment will be mailed back to you.");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  controlEvent(page.button(WITHDRAW), "onClick");
+  controlEvent(page.form(WITHDRAW), "onSubmit");
+  await settle();
+  expect(bodies).toHaveLength(1);
+  expect(page.text()).not.toContain("Withdrawal accepted");
+  controlEvent(page.button("Retry original request"), "onClick");
+  await settle();
+  expect(bodies).toHaveLength(2);
+  expect(bodies[1]).toBe(bodies[0]);
+  expect(page.text()).toContain("Withdrawal accepted. The equipment will be mailed back to you.");
 });
 
 test("本人视图不展示止售 hold_id", async () => {
-  const transport = fakeFetch(() =>
-    response(listing("held_off_market", { allowed_actions: ["withdraw"] })),
-  );
+  fakeFetch(() => response(listing("held_off_market", { allowed_actions: ["withdraw"] })));
   const page = await mountPrivate(DETAIL);
-  try {
-    await settle();
-    expect(page.text()).toContain("Held off market");
-    expect(page.text().toLowerCase()).not.toContain("hold id");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.text()).toContain("Held off market");
+  expect(page.text().toLowerCase()).not.toContain("hold id");
 });
 
 test.each([
   ["有损失案件", LOSS_CASE, true],
   ["没有损失案件", null, false],
 ] as const)("本人详情%s时损失回执链接是否出现", async (_name, lossCaseId, linked) => {
-  const transport = fakeFetch(() =>
-    response(listing("closed", { position_id: POSITION, loss_case_id: lossCaseId })),
-  );
+  fakeFetch(() => response(listing("closed", { position_id: POSITION, loss_case_id: lossCaseId })));
   const page = await mountPrivate(DETAIL);
-  try {
-    await settle();
-    expect(page.errors).toEqual([]);
-    const link = page.find((node) => node.attributes.href === `/consignment/loss/${POSITION}`);
-    expect(link !== null).toBe(linked);
-    expect(page.text().includes("Loss case")).toBe(linked);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(page.errors).toEqual([]);
+  const link = page.find((node) => node.attributes.href === `/consignment/loss/${POSITION}`);
+  expect(link !== null).toBe(linked);
+  expect(page.text().includes("Loss case")).toBe(linked);
 });

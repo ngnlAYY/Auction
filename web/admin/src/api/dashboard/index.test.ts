@@ -7,22 +7,16 @@ import { fetchDashboard } from "./index";
 
 test("dashboard_url_requests_the_collection_wait_projection", async () => {
   const harness = createAdminRequestHarness();
-  try {
-    harness.installBrowserRequest();
-    const requests = harness.installFetch([
-      { body: adminFixtureText("dashboard-collection-wait") },
-    ]);
-    const { host } = harness.registerHost();
-    const result = await fetchDashboard(host, new AbortController().signal);
-    expect(result.ok).toBe(true);
-    expect(requests).toEqual([
-      {
-        method: "GET",
-        url: "/api/v1/admin/dashboard?include=collection_wait",
-        body: "",
-      },
-    ]);
-  } finally {
-    harness.cleanup();
-  }
+  harness.installBrowserRequest();
+  const requests = harness.installFetch([{ body: adminFixtureText("dashboard-collection-wait") }]);
+  const { host } = harness.registerHost();
+  const result = await fetchDashboard(host, new AbortController().signal);
+  expect(result.ok).toBe(true);
+  expect(requests).toEqual([
+    {
+      method: "GET",
+      url: "/api/v1/admin/dashboard?include=collection_wait",
+      body: "",
+    },
+  ]);
 });

@@ -83,9 +83,9 @@ export function packageOfPath(path: string, repositoryRoot: string): PackageName
   return undefined;
 }
 
-/** 测试文件按现有命名约定识别，内置模块只在这里放行。 */
+/** 测试文件与测试夹具（`-fixture` 后缀）按现有命名约定识别，内置模块只在这里放行。 */
 export function isTestFile(path: string, repositoryRoot: string): boolean {
-  return /\.test\.tsx?$/.test(normalizeRepositoryPath(path, repositoryRoot));
+  return /(\.test|-fixture)\.tsx?$/.test(normalizeRepositoryPath(path, repositoryRoot));
 }
 
 /** 测试虚拟模块例外按仓库相对路径点名，不能按目录或后缀泛化。 */

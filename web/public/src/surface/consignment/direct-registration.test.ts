@@ -71,61 +71,56 @@ test("未登录选寄售只提示登录；非寄售填角色名后不带会话�
     return failure(404, "not_found");
   });
   const page = await mountPrivate(NEW, null, storage);
-  try {
-    await settle();
-    expect(page.text()).not.toContain("Sign in with your bidding key first");
-    expect(
-      page.find(
-        (node) =>
-          node.tag === "input" &&
-          node.attributes.type === "radio" &&
-          node.attributes.value === "direct",
-      )?.attributes.checked,
-    ).toBe(true);
-    expect(page.input("password")).not.toBeNull();
-    expect(page.text()).toContain("No fee");
-    expect(page.text()).toContain("No sign-in required");
-    expect(page.text()).toContain("Sign-in required");
-    controlEvent(
-      page.find(
-        (node) =>
-          node.tag === "input" &&
-          node.attributes.type === "radio" &&
-          node.attributes.value === "consigned",
-      ),
-      "onChange",
-      "consigned",
-    );
-    expect(page.text()).toContain("Consigned listings require signing in.");
-    expect(page.button("Submit registration")).toBeNull();
+  await settle();
+  expect(page.text()).not.toContain("Sign in with your bidding key first");
+  expect(
+    page.find(
+      (node) =>
+        node.tag === "input" &&
+        node.attributes.type === "radio" &&
+        node.attributes.value === "direct",
+    )?.attributes.checked,
+  ).toBe(true);
+  expect(page.input("password")).not.toBeNull();
+  expect(page.text()).toContain("No fee");
+  expect(page.text()).toContain("No sign-in required");
+  expect(page.text()).toContain("Sign-in required");
+  controlEvent(
+    page.find(
+      (node) =>
+        node.tag === "input" &&
+        node.attributes.type === "radio" &&
+        node.attributes.value === "consigned",
+    ),
+    "onChange",
+    "consigned",
+  );
+  expect(page.text()).toContain("Consigned listings require signing in.");
+  expect(page.button("Submit registration")).toBeNull();
 
-    fill(page, "direct");
-    fillName(page, "Fake Seller");
-    submitRegistration(page);
-    await settle();
-    assertNoSecret(page);
-    const writes = transport.requests.filter(isWrite);
-    expect(writes.map(({ url }) => url.pathname)).toEqual([DIRECT_PATH]);
-    expect(expectedUser(writes[0])).toBeNull();
-    const body = requestBody(writes[0]);
-    expect(Object.keys(body).sort()).toEqual([
-      "command_id",
-      "equipment_url",
-      "price",
-      "seller_game_name",
-    ]);
-    expect(body.seller_game_name).toBe("Fake Seller");
-    expect(storage.session.get(DIRECT_KEY)).toBe("null");
-    expect(page.text()).toContain("Registration accepted.");
+  fill(page, "direct");
+  fillName(page, "Fake Seller");
+  submitRegistration(page);
+  await settle();
+  assertNoSecret(page);
+  const writes = transport.requests.filter(isWrite);
+  expect(writes.map(({ url }) => url.pathname)).toEqual([DIRECT_PATH]);
+  expect(expectedUser(writes[0])).toBeNull();
+  const body = requestBody(writes[0]);
+  expect(Object.keys(body).sort()).toEqual([
+    "command_id",
+    "equipment_url",
+    "price",
+    "seller_game_name",
+  ]);
+  expect(body.seller_game_name).toBe("Fake Seller");
+  expect(storage.session.get(DIRECT_KEY)).toBe("null");
+  expect(page.text()).toContain("Registration accepted.");
 
-    controlEvent(page.button("Check progress"), "onClick");
-    await settle();
-    expect(transport.requests.at(-1)?.url.pathname).toBe(`${DIRECT_COMMANDS}/${body.command_id}`);
-    expect(page.text()).toContain("Looking up equipment");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  controlEvent(page.button("Check progress"), "onClick");
+  await settle();
+  expect(transport.requests.at(-1)?.url.pathname).toBe(`${DIRECT_COMMANDS}/${body.command_id}`);
+  expect(page.text()).toContain("Looking up equipment");
 });
 
 test("免登录登记超时后锁住命令；刷新查 404 后只能用同一装备原样重送", async () => {
@@ -152,49 +147,43 @@ test("免登录登记超时后锁住命令；刷新查 404 后只能用同一装
     return failure(404, "not_found");
   });
   let page = await mountPrivate(NEW, null, storage);
-  try {
-    await settle();
-    fill(page, "direct");
-    fillName(page, "Fake Seller");
-    submitRegistration(page);
-    const marker = JSON.parse(storage.session.get(DIRECT_KEY) ?? "null");
-    expect(marker).toEqual({
-      command_id: requestBody(transport.requests.find(isWrite)).command_id,
-      seller_game_name: "Fake Seller",
-      world_id: "main",
-      eid: "42",
-      price: 101,
-    });
-    await clock.advance(10_000);
-    expect(page.text()).toContain("timed out");
-    submitRegistration(page);
-    expect(transport.requests.filter(isWrite)).toHaveLength(1);
+  await settle();
+  fill(page, "direct");
+  fillName(page, "Fake Seller");
+  submitRegistration(page);
+  const marker = JSON.parse(storage.session.get(DIRECT_KEY) ?? "null");
+  expect(marker).toEqual({
+    command_id: requestBody(transport.requests.find(isWrite)).command_id,
+    seller_game_name: "Fake Seller",
+    world_id: "main",
+    eid: "42",
+    price: 101,
+  });
+  await clock.advance(10_000);
+  expect(page.text()).toContain("timed out");
+  submitRegistration(page);
+  expect(transport.requests.filter(isWrite)).toHaveLength(1);
 
-    page.dispose();
-    page = await mountPrivate(NEW, null, storage);
-    await settle();
-    expect(transport.requests.map(({ url }) => url.pathname)).toContain(
-      `${DIRECT_COMMANDS}/${marker.command_id}`,
-    );
-    controlEvent(page.input("password"), "onInput", EQUIPMENT_URL.replace("/42/", "/43/"));
-    controlEvent(page.form(RETRY), "onSubmit");
-    await settle();
-    expect(transport.requests.filter(isWrite)).toHaveLength(1);
+  page.dispose();
+  page = await mountPrivate(NEW, null, storage);
+  await settle();
+  expect(transport.requests.map(({ url }) => url.pathname)).toContain(
+    `${DIRECT_COMMANDS}/${marker.command_id}`,
+  );
+  controlEvent(page.input("password"), "onInput", EQUIPMENT_URL.replace("/42/", "/43/"));
+  controlEvent(page.form(RETRY), "onSubmit");
+  await settle();
+  expect(transport.requests.filter(isWrite)).toHaveLength(1);
 
-    controlEvent(page.input("password"), "onInput", EQUIPMENT_URL);
-    controlEvent(page.form(RETRY), "onSubmit");
-    await settle();
-    const attempts = transport.requests.filter(isWrite);
-    expect(attempts).toHaveLength(2);
-    expect(attempts[0]?.init?.body === attempts[1]?.init?.body).toBe(true);
-    expect(storage.session.get(DIRECT_KEY)).toBe("null");
-    expect(page.text()).toContain("Registration accepted.");
-    assertNoSecret(page);
-  } finally {
-    page.dispose();
-    transport.restore();
-    clock.restore();
-  }
+  controlEvent(page.input("password"), "onInput", EQUIPMENT_URL);
+  controlEvent(page.form(RETRY), "onSubmit");
+  await settle();
+  const attempts = transport.requests.filter(isWrite);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0]?.init?.body === attempts[1]?.init?.body).toBe(true);
+  expect(storage.session.get(DIRECT_KEY)).toBe("null");
+  expect(page.text()).toContain("Registration accepted.");
+  assertNoSecret(page);
 });
 
 const OUTCOME_KEY = "hv.consignment.direct.outcome";
@@ -209,47 +198,42 @@ test("受理后刷新仍回到进度视图并按原命令 ID 查询；再登记�
     return failure(404, "not_found");
   });
   let page = await mountPrivate(NEW, null, storage);
-  try {
-    await settle();
-    fill(page, "direct");
-    fillName(page, "Fake Seller");
-    submitRegistration(page);
-    await settle();
-    const commandId = requestBody(transport.requests.find(isWrite)).command_id;
-    // 不变量 7：结案记录只有命令 ID 与挂单 ID，不含自填名与链接。
-    const outcome = JSON.parse(storage.session.get(OUTCOME_KEY) ?? "null");
-    expect(Object.keys(outcome).sort()).toEqual(["command_id", "kind", "listing_id"]);
-    expect(outcome.command_id).toBe(commandId);
-    expect(storage.session.get(OUTCOME_KEY)).not.toContain("Fake Seller");
+  await settle();
+  fill(page, "direct");
+  fillName(page, "Fake Seller");
+  submitRegistration(page);
+  await settle();
+  const commandId = requestBody(transport.requests.find(isWrite)).command_id;
+  // 不变量 7：结案记录只有命令 ID 与挂单 ID，不含自填名与链接。
+  const outcome = JSON.parse(storage.session.get(OUTCOME_KEY) ?? "null");
+  expect(Object.keys(outcome).sort()).toEqual(["command_id", "kind", "listing_id"]);
+  expect(outcome.command_id).toBe(commandId);
+  expect(storage.session.get(OUTCOME_KEY)).not.toContain("Fake Seller");
 
-    page.dispose();
-    page = await mountPrivate(NEW, null, storage);
-    await settle();
-    expect(page.text()).toContain("Registration accepted.");
-    controlEvent(page.button("Check progress"), "onClick");
-    await settle();
-    expect(transport.requests.at(-1)?.url.pathname).toBe(`${DIRECT_COMMANDS}/${commandId}`);
-    expect(page.text()).toContain("Looking up equipment");
-    expect(transport.requests.filter(isWrite)).toHaveLength(1);
+  page.dispose();
+  page = await mountPrivate(NEW, null, storage);
+  await settle();
+  expect(page.text()).toContain("Registration accepted.");
+  controlEvent(page.button("Check progress"), "onClick");
+  await settle();
+  expect(transport.requests.at(-1)?.url.pathname).toBe(`${DIRECT_COMMANDS}/${commandId}`);
+  expect(page.text()).toContain("Looking up equipment");
+  expect(transport.requests.filter(isWrite)).toHaveLength(1);
 
-    controlEvent(page.button("Register another item"), "onClick");
-    await settle();
-    expect(storage.session.get(OUTCOME_KEY)).toBe("null");
-    expect(page.text()).not.toContain("Registration accepted.");
-    page.dispose();
-    page = await mountPrivate(NEW, null, storage);
-    await settle();
-    expect(page.text()).not.toContain("Registration accepted.");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  controlEvent(page.button("Register another item"), "onClick");
+  await settle();
+  expect(storage.session.get(OUTCOME_KEY)).toBe("null");
+  expect(page.text()).not.toContain("Registration accepted.");
+  page.dispose();
+  page = await mountPrivate(NEW, null, storage);
+  await settle();
+  expect(page.text()).not.toContain("Registration accepted.");
 });
 
 test("首次决定的拒绝刷新后仍可见，开始新登记时清除", async () => {
   const storage = memory();
   let writes = 0;
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     const { pathname } = request.url;
     if (pathname === STATUS_PATH) return response(status(true));
     if (isWrite(request)) {
@@ -261,39 +245,34 @@ test("首次决定的拒绝刷新后仍可见，开始新登记时清除", async
     return failure(404, "not_found");
   });
   let page = await mountPrivate(NEW, null, storage);
-  try {
-    await settle();
-    fill(page, "direct");
-    fillName(page, "Fake Seller");
-    submitRegistration(page);
-    await settle();
-    expect(page.text()).toContain("limit for active listings");
-    expect(JSON.parse(storage.session.get(OUTCOME_KEY) ?? "null")).toEqual({
-      kind: "rejected",
-      status: 429,
-      code: "listing_limit_reached",
-    });
+  await settle();
+  fill(page, "direct");
+  fillName(page, "Fake Seller");
+  submitRegistration(page);
+  await settle();
+  expect(page.text()).toContain("limit for active listings");
+  expect(JSON.parse(storage.session.get(OUTCOME_KEY) ?? "null")).toEqual({
+    kind: "rejected",
+    status: 429,
+    code: "listing_limit_reached",
+  });
 
-    page.dispose();
-    page = await mountPrivate(NEW, null, storage);
-    await settle();
-    expect(page.text()).toContain("limit for active listings");
-    fill(page, "direct");
-    fillName(page, "Fake Seller");
-    submitRegistration(page);
-    await settle();
-    expect(page.text()).not.toContain("limit for active listings");
-    expect(page.text()).toContain("Registration accepted.");
-    expect(JSON.parse(storage.session.get(OUTCOME_KEY) ?? "null").kind).toBe("accepted");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  page.dispose();
+  page = await mountPrivate(NEW, null, storage);
+  await settle();
+  expect(page.text()).toContain("limit for active listings");
+  fill(page, "direct");
+  fillName(page, "Fake Seller");
+  submitRegistration(page);
+  await settle();
+  expect(page.text()).not.toContain("limit for active listings");
+  expect(page.text()).toContain("Registration accepted.");
+  expect(JSON.parse(storage.session.get(OUTCOME_KEY) ?? "null").kind).toBe("accepted");
 });
 
 test("sellerGameName 遵循 rustTrim：不吞 \\uFEFF 零宽字符（WS-13）", async () => {
   const writes: string[] = [];
-  const transport = fakeFetch((request) => {
+  fakeFetch((request) => {
     const { pathname } = request.url;
     if (pathname === STATUS_PATH) return response(status(true));
     if (isWrite(request)) {
@@ -303,16 +282,11 @@ test("sellerGameName 遵循 rustTrim：不吞 \\uFEFF 零宽字符（WS-13）", 
     return failure(404, "not_found");
   });
   const page = await mountPrivate(NEW, null, memory());
-  try {
-    await settle();
-    fill(page, "direct");
-    fillName(page, "\uFEFFFakeSeller");
-    submitRegistration(page);
-    await settle();
-    expect(writes).toHaveLength(1);
-    expect(JSON.parse(writes[0] ?? "").seller_game_name).toBe("\uFEFFFakeSeller");
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  fill(page, "direct");
+  fillName(page, "\uFEFFFakeSeller");
+  submitRegistration(page);
+  await settle();
+  expect(writes).toHaveLength(1);
+  expect(JSON.parse(writes[0] ?? "").seller_game_name).toBe("\uFEFFFakeSeller");
 });

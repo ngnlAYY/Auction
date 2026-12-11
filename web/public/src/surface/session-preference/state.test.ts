@@ -3,15 +3,11 @@
 import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
-import { createRoot, flush } from "solid-js";
+import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
+import { createRoot } from "solid-js";
 import { PUBLIC_SESSION_CHANGE_STORAGE_KEY } from "../../api/session";
 import { ALICE, BOB, fixture, reject, success } from "../shell/session-fixture";
 import { preferenceOwnerSubmit, preferenceStateDefault } from "./state";
-
-async function settle(): Promise<void> {
-  await Bun.sleep(0);
-  flush();
-}
 
 test.each([
   ["复核开始", false],
@@ -42,7 +38,7 @@ test.each([
   };
   const bodies: unknown[] = [];
   try {
-    await settle();
+    await settleTurns();
     const hold = mounted.browser.hold(lock.promise);
     mounted.server.mutate = (_path, _method, init) => {
       bodies.push(init?.body);
@@ -54,7 +50,7 @@ test.each([
     }
     preferenceOwnerSubmit(owner);
     expect(state.peek().busy).toBe(true);
-    await settle();
+    await settleTurns();
     expect(bodies).toEqual([]);
     mounted.server.identity = boundary === "跨页修订先于提交" ? ALICE : BOB;
     mounted.server.read = () => reject("storage_unavailable", 503);
@@ -66,7 +62,7 @@ test.each([
     }
     lock.resolve();
     await hold;
-    await settle();
+    await settleTurns();
     expect(bodies).toEqual([]);
     expect(state.peek().busy).toBe(false);
     expect(state.peek().pending).toEqual(retry ? payload : null);
@@ -77,10 +73,10 @@ test.each([
     mounted.server.identity = ALICE;
     mounted.server.read = () => success(ALICE);
     mounted.checkSession("cookie_changed");
-    await settle();
+    await settleTurns();
     expect(bodies).toEqual([]);
     preferenceOwnerSubmit(owner);
-    await settle();
+    await settleTurns();
     expect(bodies).toHaveLength(1);
     if (retry) expect(JSON.parse(String(bodies[0]))).toEqual(payload);
   } finally {

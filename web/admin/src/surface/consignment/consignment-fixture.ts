@@ -7,7 +7,7 @@ import type {
 import type { EquipmentView } from "@auction/contracts/dto/public/consignment";
 import type { OwnedListingV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 
-import type { Reply } from "../../api/api-request-fixture";
+import { parseJsonObject, type RecordedRequest, type Reply } from "../../api/api-request-fixture";
 
 /** 测试中的规范 UUID，与实际玩家无关。 */
 export const LISTING_ID = "10000000-0000-4000-8000-000000000001";
@@ -236,4 +236,41 @@ export function holdReleasedReceipt(
     state: "held_off_market",
     hold_id: holdId,
   };
+}
+
+interface TextNode {
+  readonly tag: string;
+  readonly textContent: string;
+}
+
+/** 只要求能按条件查找节点的渲染树。 */
+interface NodeFinder<Node extends TextNode> {
+  find(match: (node: Node) => boolean): Node | null;
+}
+
+/** 按文本整体匹配查找按钮。 */
+export function button<Node extends TextNode>(tree: NodeFinder<Node>, text: string) {
+  return tree.find((node) => node.tag === "button" && node.textContent === text);
+}
+
+/** 渲染树中是否有文本包含 `text` 的节点。 */
+export function present(tree: NodeFinder<TextNode>, text: string): boolean {
+  return tree.find((node) => node.textContent.includes(text)) !== null;
+}
+
+/** 请求地址的路径部分，忽略查询串。 */
+export function requestPath(request: RecordedRequest): string {
+  return new URL(request.url, "https://auction.test").pathname;
+}
+
+/** 把内存回执转成 Response；状态缺省为 200。 */
+export function reply(value: Reply): Response {
+  return new Response(value.body, { status: value.status ?? 200 });
+}
+
+/** 取 JSON 命令正文里的 command_id；`label` 写进错误信息以便定位。 */
+export function commandIdOf(body: string, label: string): string {
+  const id = parseJsonObject(body, label).command_id;
+  if (typeof id !== "string") throw new Error("内存命令没有 ID");
+  return id;
 }

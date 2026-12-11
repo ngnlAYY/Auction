@@ -1,19 +1,10 @@
 // Admin 隔离页：观察总数提示、重检、六种解除回执与止售命令。
 
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { parseJson } from "@auction/web-shared/net/wire";
-import { RouterContext } from "@auction/web-shared/router/context";
-import { openRouter } from "@auction/web-shared/router/test-window";
-import { buildBundle, DEFAULT_ADMIN_LOCALE } from "@auction/web-shared/ui/i18n";
-import { LocaleSessionContext, withoutFluentIsolation } from "@auction/web-shared/ui/i18n/session";
-import { transform } from "@solidjs/compiler";
-import type { JSX } from "@solidjs/web";
-import { createRoot, flush } from "solid-js";
 
 import {
-  type AdminRequestHarness,
   createAdminRequestHarness,
   installFixtureFetch,
   installWriteFetch,
@@ -22,70 +13,12 @@ import {
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
 import { prepareAdminHold, prepareAdminReleaseHold } from "../../api/consignment/quarantine";
-import { isRenderSource, loadRenderModule } from "../../solid-render-fixture.test";
-import { cleanupScope, preserveProperty } from "../../test-scope-fixture";
-import { adminFtl, installAdminTranslation } from "../admin-locale-fixture.test";
-import { PendingCommandHostContext, usePendingCommandHost } from "../pending";
-import {
-  createComponent,
-  findAll,
-  installTestDocument,
-  mountNode,
-  settle,
-  type TestElement,
-} from "../solid-dom-fixture";
+import { loadRenderModule } from "../../solid-render-fixture.test";
+import { createAdminTranslator } from "../admin-locale-fixture.test";
+import { withAdminTree } from "../settlement/settlement-tree-fixture.test";
+import { settle } from "../solid-dom-fixture";
 
-const RENDER_NAMESPACE = "auction-admin-quarantine-render";
-const SHARED_NAMESPACE = "auction-admin-render";
-const ADMIN_ROOT = resolve(import.meta.dir, "../..");
-const RUNTIME = resolve(ADMIN_ROOT, "surface/solid-dom-fixture.ts");
 const PAGE = resolve(import.meta.dir, "quarantine.tsx");
-const stripTypes = new Bun.Transpiler({ loader: "ts" });
-let rendererRegistered = false;
-
-function registerRenderer(): void {
-  if (rendererRegistered) return;
-  Bun.plugin({
-    name: RENDER_NAMESPACE,
-    setup(build) {
-      build.onResolve({ filter: /.*/u, namespace: RENDER_NAMESPACE }, ({ path }) => ({
-        path,
-        namespace: RENDER_NAMESPACE,
-      }));
-      build.onLoad({ filter: /.*/u, namespace: RENDER_NAMESPACE }, ({ path }) => {
-        if (path !== PAGE) {
-          throw new Error(`未登记 Admin 隔离页源码 ${path}`);
-        }
-        const source = readFileSync(path, "utf8");
-        const { code } = transform(source, {
-          filename: path,
-          generate: "universal",
-          moduleName: RUNTIME,
-        });
-        const contents = stripTypes
-          .transformSync(code)
-          .replace(
-            /(\bfrom\s+|\bimport\()("(?:[^"\\\n]|\\.)*")/gu,
-            (_, prefix: string, raw: string) => {
-              const specifier = parseJson(raw);
-              if (!specifier.ok || typeof specifier.value !== "string") {
-                throw new Error(`无法解析隔离页导入 ${raw}`);
-              }
-              const dependency = Bun.resolveSync(specifier.value, dirname(path));
-              return (
-                prefix +
-                JSON.stringify(
-                  isRenderSource(dependency) ? `${SHARED_NAMESPACE}:${dependency}` : dependency,
-                )
-              );
-            },
-          );
-        return { contents, loader: "js" };
-      });
-    },
-  });
-  rendererRegistered = true;
-}
 
 const ID = "00000000-0000-4000-8000-0000000000d1";
 const OBSERVATION = "00000000-0000-4000-8000-0000000000d2";
@@ -94,28 +27,7 @@ const COMMAND = "00000000-0000-4000-8000-0000000000d4";
 const LISTING = "00000000-0000-4000-8000-0000000000d5";
 const HOLD = "00000000-0000-4000-8000-0000000000d6";
 const TIME = "2026-11-21T00:00:00Z";
-interface TreeFixture {
-  readonly requests: AdminRequestHarness;
-  mount(render: () => JSX.Element): void;
-  find(predicate: (node: TestElement) => boolean): TestElement | null;
-  elements(predicate: (node: TestElement) => boolean): TestElement[];
-}
-
-function quarantineTranslator() {
-  const built = buildBundle("en", adminFtl("en"), "en", null);
-  if (!built.ok) throw new Error("隔离页译文装配失败");
-  return (id: string, args?: Record<string, unknown>) => {
-    const pattern = built.value.getMessage(id)?.value;
-    if (pattern == null) throw new Error(`缺少隔离页译文 ${id}`);
-    const variables = Object.fromEntries(
-      Object.entries(args ?? {}).map(([key, value]) => [key, String(value)]),
-    );
-    const errors: Error[] = [];
-    const text = built.value.formatPattern(pattern, variables, errors);
-    if (errors[0] !== undefined) throw errors[0];
-    return withoutFluentIsolation(text);
-  };
-}
+type TreeFixture = Parameters<Parameters<typeof withAdminTree>[1]>[0];
 
 /** 一条观察：`ordinals` 必须是从 1 开始的连续序号，数量与 `attachment_count` 一致。 */
 function observation(id: string, ordinals: readonly number[]) {
@@ -225,79 +137,12 @@ function releaseReceipt(kind: string, commandId: string) {
   }
 }
 
-async function loadPage(): Promise<typeof import("./quarantine")> {
-  registerRenderer();
-  return import(`${RENDER_NAMESPACE}:${PAGE}`) as Promise<typeof import("./quarantine")>;
+function loadPage() {
+  return loadRenderModule<typeof import("./quarantine")>(PAGE, "quarantinePage");
 }
 
-async function withQuarantineTree(
-  href: string,
-  run: (tree: TreeFixture) => Promise<void>,
-): Promise<void> {
-  const { AdminSessionHostContext } = await loadRenderModule<
-    Pick<typeof import("../auth/shell"), "AdminSessionHostContext">
-  >(new URL("../auth/shell.tsx", import.meta.url).pathname, "AdminSessionHostContext");
-  const requests = createAdminRequestHarness();
-  const scope = cleanupScope();
-  scope.defer(requests.cleanup);
-  try {
-    requests.installBrowserRequest();
-    scope.defer(installAdminTranslation(quarantineTranslator()));
-    const document = installTestDocument();
-    scope.defer(document.restore);
-    scope.defer(preserveProperty(globalThis, "window"));
-    const { router, disposeRouter } = openRouter(href);
-    scope.defer(disposeRouter);
-    const { host } = requests.registerHost();
-    await run({
-      requests,
-      mount(render) {
-        createRoot((dispose) => {
-          scope.defer(dispose);
-          const pendingHost = usePendingCommandHost(host);
-          const tree = createComponent(RouterContext, {
-            value: router,
-            get children() {
-              return createComponent(AdminSessionHostContext, {
-                value: host,
-                get children() {
-                  return createComponent(PendingCommandHostContext, {
-                    value: pendingHost,
-                    get children() {
-                      return createComponent(LocaleSessionContext, {
-                        value: {
-                          current: () => DEFAULT_ADMIN_LOCALE,
-                          selected: () => DEFAULT_ADMIN_LOCALE,
-                          isReady: () => true,
-                          error: () => null,
-                          bootstrap() {},
-                          switch() {},
-                        },
-                        get children() {
-                          return createComponent(render, {});
-                        },
-                      });
-                    },
-                  });
-                },
-              });
-            },
-          });
-          mountNode(document, tree);
-        });
-        flush();
-      },
-      find: (predicate) => document.find(predicate),
-      elements: (predicate) => findAll(document.roots, predicate),
-    });
-  } finally {
-    try {
-      await settle();
-    } finally {
-      scope.dispose();
-    }
-  }
-}
+const withQuarantineTree = (href: string, run: (tree: TreeFixture) => Promise<void>) =>
+  withAdminTree(href, run, { browserRequest: true, translate: createAdminTranslator(() => "en") });
 
 async function withPage(
   route: PageRoute,

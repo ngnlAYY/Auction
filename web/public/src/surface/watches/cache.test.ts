@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import type { PublicLotWatchesResponse } from "@auction/contracts/dto/public/watch";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok } from "@auction/web-shared/result";
+import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import { createRoot, For, flush } from "solid-js";
 import { object } from "../../api/decoder";
 import { fetchCurrentAuction } from "../../api/queries/current";
@@ -42,11 +43,6 @@ const PAGE: PublicLotWatchesResponse = {
   auction_id: AUCTION_ID,
   watches: [{ lot_id: LOT_ID, watched: true, channel: "mm", version: 1 }],
 };
-
-async function settle(): Promise<void> {
-  await Bun.sleep(0);
-  flush();
-}
 
 function mountWatchView(mounted: ReturnType<typeof fixture>) {
   const jsx = Object.getOwnPropertyDescriptor(globalThis, "jsx");
@@ -133,7 +129,7 @@ test.each([false, true])("普通会话复核后在途标记 GET 照常交付（�
   const initial = { ...PAGE, watches: [] };
   let reads = 0;
   try {
-    await settle();
+    await settleTurns();
     mounted.server.mutate = (path, method) => {
       if (path === `/api/v1/lots/${LOT_ID}/watch` && method === "PUT") {
         return success({ user_id: ALICE.user_id, auction_id: AUCTION_ID, watch: PAGE.watches[0] });
@@ -146,7 +142,7 @@ test.each([false, true])("普通会话复核后在途标记 GET 照常交付（�
     };
     const view = mountWatchView(mounted);
     try {
-      await settle();
+      await settleTurns();
       expect(reads).toBe(1);
       if (afterWrite) {
         expect(view.toggle()).toEqual({ disabled: false, snapshot: [false, 0] });
@@ -156,7 +152,7 @@ test.each([false, true])("普通会话复核后在途标记 GET 照常交付（�
           channel: "mm",
           expected_version: 0,
         });
-        await settle();
+        await settleTurns();
         expect(view.commands.commands.peek().get(LOT_ID)?.awaitingRefresh).toBe(1);
         expect(reads).toBe(2);
       }
@@ -165,14 +161,14 @@ test.each([false, true])("普通会话复核后在途标记 GET 照常交付（�
       const identityRevision = publicSessionIdentityRevision();
       const primaryRevision = publicSessionPrimaryRevision();
       mounted.browser.focus();
-      await settle();
+      await settleTurns();
       expect(publicSessionIdentityRevision()).toBeGreaterThan(identityRevision);
       expect(publicSessionPrimaryRevision()).toBe(primaryRevision);
       expect(mounted.session()).toEqual(ok(ALICE));
       expect(reads).toBe(afterWrite ? 2 : 1);
 
       delayed.resolve(success(PAGE));
-      await settle();
+      await settleTurns();
       expect(view.toggle()).toEqual({ disabled: false, snapshot: [true, 1] });
       expect(view.commands.commands.peek().has(LOT_ID)).toBe(false);
       expect(view.displayed()).toBe(true);
@@ -206,7 +202,7 @@ test.each(
   let effectsOnNewShell = 0;
   let unregister: (() => void) | null = null;
   try {
-    await settle();
+    await settleTurns();
     mounted.server.mutate = (_path, method) => {
       if (method === "POST") return loginReceipt(ALICE);
       reads += 1;
@@ -214,7 +210,7 @@ test.each(
     };
     const view = mountWatchView(mounted);
     try {
-      await settle();
+      await settleTurns();
       expect(reads).toBe(1);
       if (change === "重登") {
         expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(ALICE));
@@ -232,7 +228,7 @@ test.each(
         mounted.server.identity = change === "换号" ? BOB : null;
         mounted.browser.focus();
       }
-      await settle();
+      await settleTurns();
       const identity = change === "换号" ? BOB : change === "退出" ? null : ALICE;
       expect(mounted.commandOwner()).toBe(identity?.user_id ?? null);
       expect(mounted.session()).toEqual(ok(identity));
@@ -241,7 +237,7 @@ test.each(
       const revision = publicSessionPrimaryRevision();
 
       oldRead.resolve(response());
-      await settle();
+      await settleTurns();
       expect(effectsOnNewShell).toBe(0);
       expect(mounted.requests).toHaveLength(requestCount);
       expect(publicSessionPrimaryRevision()).toBe(revision);
@@ -253,7 +249,7 @@ test.each(
       expect(load(OTHER_USER_ID, AUCTION_ID)).toBeNull();
       if (change === "重登") {
         newRead.resolve(success(fresh));
-        await settle();
+        await settleTurns();
         expect(view.toggle()).toEqual({ disabled: false, snapshot: [false, 0] });
         expect(load(ALICE.user_id, AUCTION_ID)).toEqual(fresh);
       }
@@ -279,15 +275,15 @@ test.each([
     mounted.requests.filter(({ path, method }) => path === "/api/v1/session" && method === "GET")
       .length;
   try {
-    await settle();
+    await settleTurns();
     mounted.server.mutate = () => delayed.promise;
     const view = mountWatchView(mounted);
     try {
-      await settle();
+      await settleTurns();
       const identityRevision = publicSessionIdentityRevision();
       const revision = publicSessionPrimaryRevision();
       mounted.browser.focus();
-      await settle();
+      await settleTurns();
       expect(publicSessionIdentityRevision()).toBeGreaterThan(identityRevision);
       expect(publicSessionPrimaryRevision()).toBe(revision);
       expect(mounted.session()).toEqual(ok(ALICE));
@@ -296,7 +292,7 @@ test.each([
       mounted.server.identity = next;
       mounted.server.read = () => sessionRead.promise;
       delayed.resolve(response());
-      await settle();
+      await settleTurns();
       expect(sessionReads()).toBe(before + 1);
       expect(mounted.session.state()).toBe("pending");
       expect(mounted.session.peek()).toBeUndefined();
@@ -307,7 +303,7 @@ test.each([
       expect(load(BOB.user_id, AUCTION_ID)).toBeNull();
 
       sessionRead.resolve(success(next));
-      await settle();
+      await settleTurns();
       expect(mounted.session()).toEqual(ok(next));
       expect(mounted.commandOwner()).toBe(next?.user_id ?? null);
     } finally {
@@ -327,13 +323,13 @@ test.each([true, false])(
     const nextWatches = Promise.withResolvers<Response>();
     const fresh = { ...PAGE, watches: [] };
     try {
-      await settle();
+      await settleTurns();
       const readPublic = () => fetchCurrentAuction("main", mounted.signal);
       expect(await readPublic()).toEqual(ok(null));
       mounted.server.mutate = () => success(PAGE);
       const view = mountWatchView(mounted);
       try {
-        await settle();
+        await settleTurns();
         expect(view.displayed()).toBe(true);
         expect(view.toggle()).toEqual({ disabled: false, snapshot: [true, 1] });
         if (logoutFailed) {
@@ -343,7 +339,7 @@ test.each([true, false])(
           };
           mounted.server.read = () => reject("storage_unavailable", 503);
           expect(await logoutPublic(ALICE.user_id, mounted.signal)).toEqual(err("network_error"));
-          await settle();
+          await settleTurns();
           expect(mounted.commandOwner()).toBe(ALICE.user_id);
         }
         mounted.server.mutate = (_path, method) => {
@@ -355,7 +351,7 @@ test.each([true, false])(
         };
         mounted.server.read = () => success(mounted.server.identity);
         expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(ALICE));
-        await settle();
+        await settleTurns();
         expect(mounted.session()).toEqual(ok(ALICE));
         expect(mounted.owners).toEqual([null, ALICE.user_id]);
         expect(view.displayed()).toBe(true);
@@ -369,7 +365,7 @@ test.each([true, false])(
           mounted.requests.filter(({ path }) => path.startsWith("/api/v1/me/lot-watches?")),
         ).toHaveLength(2);
         nextWatches.resolve(success(fresh));
-        await settle();
+        await settleTurns();
         expect(view.displayed()).toBe(false);
         expect(view.toggle()).toEqual({ disabled: false, snapshot: [false, 0] });
         expect(load(ALICE.user_id, AUCTION_ID)).toEqual(fresh);
@@ -386,14 +382,14 @@ test.each([true, false])(
 test("登录回执解码失败时只做会话对账，旧代次的持久快照视为缺失", async () => {
   const mounted = fixture(ALICE);
   try {
-    await settle();
+    await settleTurns();
     save(PAGE, publicWatchCacheRevision());
     mounted.server.mutate = () => success(null);
     expect(await loginPublic("one-use", mounted.signal)).toMatchObject({
       ok: false,
       error: { code: "invalid_response" },
     });
-    await settle();
+    await settleTurns();
     expect(mounted.owners).toEqual([null, ALICE.user_id]);
     expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
   } finally {
@@ -405,7 +401,7 @@ test("同账号退出再登录，标记读取在权威结果前无法恢复旧�
   const mounted = fixture(ALICE);
   const watchRead = Promise.withResolvers<Response>();
   try {
-    await settle();
+    await settleTurns();
     const otherAuction = { ...PAGE, auction_id: OTHER_AUCTION_ID };
     const otherUser = { ...PAGE, user_id: BOB.user_id };
     save(PAGE, publicWatchCacheRevision());
@@ -418,13 +414,13 @@ test("同账号退出再登录，标记读取在权威结果前无法恢复旧�
       return success(null);
     };
     expect(await logoutPublic(ALICE.user_id, mounted.signal)).toEqual(ok(null));
-    await settle();
+    await settleTurns();
     mounted.server.mutate = () => {
       mounted.server.identity = ALICE;
       return loginReceipt(ALICE);
     };
     expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(ALICE));
-    await settle();
+    await settleTurns();
 
     mounted.server.mutate = (path, method) => {
       expect(path).toBe(`/api/v1/me/lot-watches?auction_id=${AUCTION_ID}`);
@@ -453,7 +449,7 @@ test("共用标记缓存只接受第 2 版和发起读取时的十进制会话�
   const mounted = fixture(ALICE);
   const { storage, writes } = mounted.browser;
   try {
-    await settle();
+    await settleTurns();
     storage.set(PUBLIC_SESSION_CHANGE_STORAGE_KEY, ALICE.user_id);
     storage.set(STORAGE_KEY, JSON.stringify(PAGE));
     expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
@@ -493,20 +489,20 @@ test("广播前已发出的整场读取不会回填内存或持久快照", async
   const mounted = fixture(ALICE);
   const previous = Promise.withResolvers<Response>();
   try {
-    await settle();
+    await settleTurns();
     mounted.server.mutate = () => previous.promise;
     const view = mountWatchView(mounted);
     try {
-      await settle();
+      await settleTurns();
       mounted.browser.storage.set(PUBLIC_SESSION_CHANGE_STORAGE_KEY, ALICE.user_id);
       previous.resolve(success(PAGE));
-      await settle();
+      await settleTurns();
       expect(view.displayed()).toBe(false);
       expect(mounted.browser.storage.has(STORAGE_KEY)).toBe(false);
 
       mounted.server.mutate = () => success(PAGE);
       mounted.browser.notifySessionRevision();
-      await settle();
+      await settleTurns();
       expect(view.displayed()).toBe(true);
       expect(load(ALICE.user_id, AUCTION_ID)).toEqual(PAGE);
     } finally {
@@ -521,15 +517,15 @@ test("广播前已发出的整场读取不会回填内存或持久快照", async
 test.each([BOB, null])("权威身份变化清除旧账号标记，普通同账号复核保留快照 %j", async (next) => {
   const mounted = fixture(ALICE);
   try {
-    await settle();
+    await settleTurns();
     save(PAGE, publicWatchCacheRevision());
     mounted.browser.focus();
-    await settle();
+    await settleTurns();
     expect(load(ALICE.user_id, AUCTION_ID)).toEqual(PAGE);
 
     mounted.server.identity = next;
     mounted.browser.focus();
-    await settle();
+    await settleTurns();
     expect(mounted.session()).toEqual(ok(next));
     expect(load(ALICE.user_id, AUCTION_ID)).toBeNull();
   } finally {

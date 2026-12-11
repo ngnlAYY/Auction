@@ -44,6 +44,12 @@ Public 与 Admin 两个浏览器应用的 TypeScript 源码、构建配置与编
 
 除 `test` 外，脚本用 bun 直接执行 `node_modules/.bin/` 下的 `tsc`、`biome` 与 `vite`；本地工具缺失时立即以“找不到模块”失败，不经 `bun x` 临时解析或下载，也不额外要求 Node。`bunfig.toml` 的 `install.auto = "disable"` 关闭自动安装，工具或其传递依赖缺失时都不会联网补装。
 
+## 测试支撑
+
+- 测试文件与被测模块同目录，以 `.test.ts` 结尾；测试夹具以 `-fixture.ts` 结尾（需要被 bun 当作测试加载的夹具仍用 `-fixture.test.ts`），包边界检查把两者都按测试文件处理，可导入 `bun:` 内置模块与 `TEST_TOOLING_MODULES` 点名的辅助。
+- 用例收尾只有一种机制：[web/shared/src/testing/cleanup-fixture.ts](shared/src/testing/cleanup-fixture.ts)的 `cleanupAfterTest`，登记的还原函数挂在 bun 的 `onTestFinished` 上、后进先出执行，用例通过、断言失败、抛错或超时都会执行。`stubGlobal`、`stubFetch`、`overrideContext`、`installFakeWindow`、`openRouter`、`mountReadPage`、`mountPublicPage`、`fakeFetch` 与 Admin 的 `cleanupScope().defer` 都在创建时自行登记，用例体不再写 `try/finally`；收尾函数必须幂等，用例体可以提前手动释放。同一用例内需要“每轮独立释放”的循环仍在循环体内显式释放。
+- 等待异步落定用 [web/shared/src/testing/settle-fixture.ts](shared/src/testing/settle-fixture.ts)的 `settleTurns`（宏任务）与 `settleMicrotasks`（微任务）。Public 寄售页挂载用 `web/public/src/surface/consignment/page-mount-fixture.ts` 的 `mountPublicPage`。
+
 ## 构建与发布
 
 生产构建的输入只有仓库源码、样式与译文，根 `Cargo.toml` 的 `workspace.package.version`，以及调用方显式传入的 `AUCTION_BUILD_ID`（取值合法时作为构建号，否则退回工作区版本）。构建在入口 `index.html` 的 `<meta charset="utf-8">` 后注入 `<meta name="auction-build-id">` 与 `<meta name="auction-package-version">`（避免经 JS `define` 内联导致全站分块哈希随构建号级联变化），并经插件剥离内嵌默认 `.ftl?raw` 中的注释行与空行。构建不读取 `.env*`：`bunfig.toml` 的 `env = false` 同时关闭外层 `bun run` 与脚本内层 Bun 的自动加载，Vite 配置再以 `envDir: false` 关闭 Vite 自己的加载（Vite 8 中 `envFile: false` 已弃用）；环境文件里的 `AUCTION_BUILD_ID` 与 `VITE_` 变量都不会进入产物。发布入口固定以 `NODE_ENV=production` 调用 Vite，外部同名变量不能改变 `import.meta.env.DEV`。

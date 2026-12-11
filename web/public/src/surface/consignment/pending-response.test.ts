@@ -35,34 +35,29 @@ async function assertWriteRelease(
     return response(listing("displayed", { allowed_actions: ["reprice", "withdraw"] }));
   });
   const page = await mountPrivate(operation === "register" ? NEW : DETAIL, ALICE, storage);
-  try {
-    await settle();
-    attemptWrite(page, operation);
-    const recorded = storage.session.get(PENDING_KEY);
-    // v2 撤回在发包前要先动态加载解码模块，请求不是同步发出的。
-    await settle();
-    const firstId = requestBody(transport.requests.find(isWrite)).command_id;
-    const marker = parseJson(recorded ?? "");
-    expect(marker).toMatchObject({
-      ok: true,
-      value: { operation: STORED_OPERATION[operation], command_id: firstId },
-    });
-    expect(typeof firstId).toBe("string");
-    await settle();
-    expect(storage.session.get(PENDING_KEY)).toBe(releases ? "null" : recorded);
-    if (pausesSession) {
-      expect(transport.requests.filter(isWrite)).toHaveLength(1);
-      return;
-    }
-    attemptWrite(page, operation);
-    await settle();
-    const writes = transport.requests.filter(isWrite);
-    expect(writes.map((request) => requestBody(request).command_id)).toHaveLength(releases ? 2 : 1);
-    if (releases) expect(requestBody(writes[1]).command_id).not.toBe(firstId);
-  } finally {
-    page.dispose();
-    transport.restore();
+  await settle();
+  attemptWrite(page, operation);
+  const recorded = storage.session.get(PENDING_KEY);
+  // v2 撤回在发包前要先动态加载解码模块，请求不是同步发出的。
+  await settle();
+  const firstId = requestBody(transport.requests.find(isWrite)).command_id;
+  const marker = parseJson(recorded ?? "");
+  expect(marker).toMatchObject({
+    ok: true,
+    value: { operation: STORED_OPERATION[operation], command_id: firstId },
+  });
+  expect(typeof firstId).toBe("string");
+  await settle();
+  expect(storage.session.get(PENDING_KEY)).toBe(releases ? "null" : recorded);
+  if (pausesSession) {
+    expect(transport.requests.filter(isWrite)).toHaveLength(1);
+    return;
   }
+  attemptWrite(page, operation);
+  await settle();
+  const writes = transport.requests.filter(isWrite);
+  expect(writes.map((request) => requestBody(request).command_id)).toHaveLength(releases ? 2 : 1);
+  if (releases) expect(requestBody(writes[1]).command_id).not.toBe(firstId);
 }
 
 for (const operation of OPERATIONS) {

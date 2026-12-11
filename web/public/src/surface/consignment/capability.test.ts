@@ -143,41 +143,34 @@ test.each([
       ] satisfies Element;
     });
     const entry = () => page.find((node) => node.attributes.href === "/consignment");
-    try {
-      await settle();
-      expect(page.find((node) => node.attributes["data-auction-page"] === "loaded")).not.toBeNull();
-      expect(transport.requests.map(({ url }) => url.pathname)).toEqual([STATUS_PATH]);
-      expect(entry()).toBeNull();
-      expect(requestsSinceStart()).toEqual([]);
-      expect(clock.activeIn(30_000)).toBe(0);
-      pending.resolve(answer());
-      await settle();
-      expect(requestsSinceStart()).toEqual([]);
+    await settle();
+    expect(page.find((node) => node.attributes["data-auction-page"] === "loaded")).not.toBeNull();
+    expect(transport.requests.map(({ url }) => url.pathname)).toEqual([STATUS_PATH]);
+    expect(entry()).toBeNull();
+    expect(requestsSinceStart()).toEqual([]);
+    expect(clock.activeIn(30_000)).toBe(0);
+    pending.resolve(answer());
+    await settle();
+    expect(requestsSinceStart()).toEqual([]);
 
-      for (const surface of ["desktop", "mobile", "console"]) {
-        const nav = page.find((node) => node.attributes["data-navigation"] === surface);
-        expect(nav).not.toBeNull();
-        expect(findElement(nav, (node) => node.attributes.href === "/consignment") !== null).toBe(
-          enabled,
-        );
+    for (const surface of ["desktop", "mobile", "console"]) {
+      const nav = page.find((node) => node.attributes["data-navigation"] === surface);
+      expect(nav).not.toBeNull();
+      expect(findElement(nav, (node) => node.attributes.href === "/consignment") !== null).toBe(
+        enabled,
+      );
+    }
+    // 最后一组才打开目录，避免已缓存的页面掩盖其他状态的提前加载。
+    if (kind === "read-only") {
+      expect(entry()).not.toBeNull();
+      controlEvent(entry(), "onClick");
+      for (let step = 0; step < 10 && !page.text().includes("Fake Oak Staff"); step += 1) {
+        await Bun.sleep(0);
+        await settle();
       }
-      // 最后一组才打开目录，避免已缓存的页面掩盖其他状态的提前加载。
-      if (kind === "read-only") {
-        expect(entry()).not.toBeNull();
-        controlEvent(entry(), "onClick");
-        for (let step = 0; step < 10 && !page.text().includes("Fake Oak Staff"); step += 1) {
-          await Bun.sleep(0);
-          await settle();
-        }
-        expect(page.text()).toContain("Fake Oak Staff");
-        expect(requestsSinceStart()).toEqual(["catalog"]);
-        expect(transport.requests.filter(({ url }) => url.pathname === STATUS_PATH)).toHaveLength(
-          1,
-        );
-      }
-    } finally {
-      page.dispose();
-      transport.restore();
+      expect(page.text()).toContain("Fake Oak Staff");
+      expect(requestsSinceStart()).toEqual(["catalog"]);
+      expect(transport.requests.filter(({ url }) => url.pathname === STATUS_PATH)).toHaveLength(1);
     }
   } finally {
     clock.restore();
