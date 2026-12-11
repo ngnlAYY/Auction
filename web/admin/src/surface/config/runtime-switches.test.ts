@@ -171,164 +171,152 @@ afterEach(endConfigTestLock);
 
 test("an_open_pause_confirmation_rejects_clicks_until_its_read_is_current", async () => {
   const scope = cleanupScope();
+  const commandSources = await import("../pending/sources");
+  const cells = await import("@auction/web-shared/reactive/cell");
+  const card = pauseCard();
+  scope.defer(card.dispose);
+  const createReload = commandSources.createCommandReload;
+  const generations: Cell<number>[] = [];
+  const reload = spyOn(commandSources, "createCommandReload");
+  scope.defer(() => reload.mockRestore());
+  reload.mockImplementation(() => {
+    const cell = createReload();
+    generations.push(cell);
+    return cell;
+  });
+
+  // 记录实际卡片的状态读取句柄，逐次核对界面未完整展示的冻结草稿。
+  const readers: (() => unknown)[] = [];
+  const createCell = cells.createCell;
+  const observeCells = spyOn(cells, "createCell");
   try {
-    const commandSources = await import("../pending/sources");
-    const cells = await import("@auction/web-shared/reactive/cell");
-    const card = pauseCard();
-    scope.defer(card.dispose);
-    const createReload = commandSources.createCommandReload;
-    const generations: Cell<number>[] = [];
-    const reload = spyOn(commandSources, "createCommandReload");
-    scope.defer(() => reload.mockRestore());
-    reload.mockImplementation(() => {
-      const cell = createReload();
-      generations.push(cell);
+    observeCells.mockImplementation((initial) => {
+      const cell = createCell(initial);
+      readers.push(cell.peek);
       return cell;
     });
+    card.mountCard();
+    await settle();
+  } finally {
+    observeCells.mockRestore();
+  }
 
-    // 记录实际卡片的状态读取句柄，逐次核对界面未完整展示的冻结草稿。
-    const readers: (() => unknown)[] = [];
-    const createCell = cells.createCell;
-    const observeCells = spyOn(cells, "createCell");
-    try {
-      observeCells.mockImplementation((initial) => {
-        const cell = createCell(initial);
-        readers.push(cell.peek);
-        return cell;
-      });
-      card.mountCard();
-      await settle();
-    } finally {
-      observeCells.mockRestore();
-    }
-
-    expect(generations).toHaveLength(1);
-    const clock = spyOn(Date, "now");
-    scope.defer(() => clock.mockRestore());
-    clock.mockReturnValue(Date.parse(DB_TIME));
-    openConfirmation(card, "演练");
-    const readConfirmation = required(
-      readers.find((read) => {
-        const value = read();
-        return value !== null && typeof value === "object" && "expectedRevision" in value;
-      }),
-      "暂停确认草稿",
-    );
-    const frozen = {
-      expectedRevision: 7,
-      paused: true,
-      expiresAt: 1_795_053_600_000_000_000n,
-      reason: "演练",
-    };
-    expect(readConfirmation()).toEqual(frozen);
-    const oldConfirm = button(card.root, "确认");
-    expect(oldConfirm.hasAttribute("disabled")).toBe(false);
-    const dispatchOldConfirm = captureEvent(oldConfirm, "onClick");
-    clock.mockReturnValue(Date.parse("2026-11-19T00:01:00Z"));
-    required(generations[0], "卡片命令世代").set(1);
+  expect(generations).toHaveLength(1);
+  const clock = spyOn(Date, "now");
+  scope.defer(() => clock.mockRestore());
+  clock.mockReturnValue(Date.parse(DB_TIME));
+  openConfirmation(card, "演练");
+  const readConfirmation = required(
+    readers.find((read) => {
+      const value = read();
+      return value !== null && typeof value === "object" && "expectedRevision" in value;
+    }),
+    "暂停确认草稿",
+  );
+  const frozen = {
+    expectedRevision: 7,
+    paused: true,
+    expiresAt: 1_795_053_600_000_000_000n,
+    reason: "演练",
+  };
+  expect(readConfirmation()).toEqual(frozen);
+  const oldConfirm = button(card.root, "确认");
+  expect(oldConfirm.hasAttribute("disabled")).toBe(false);
+  const dispatchOldConfirm = captureEvent(oldConfirm, "onClick");
+  clock.mockReturnValue(Date.parse("2026-11-19T00:01:00Z"));
+  required(generations[0], "卡片命令世代").set(1);
+  await settle();
+  expect(card.readCount()).toBe(2);
+  const disabledConfirm = button(card.root, "确认");
+  expect(disabledConfirm.hasAttribute("disabled")).toBe(true);
+  for (const dispatch of [dispatchOldConfirm, captureEvent(disabledConfirm, "onClick")]) {
+    dispatch();
     await settle();
     expect(card.readCount()).toBe(2);
-    const disabledConfirm = button(card.root, "确认");
-    expect(disabledConfirm.hasAttribute("disabled")).toBe(true);
-    for (const dispatch of [dispatchOldConfirm, captureEvent(disabledConfirm, "onClick")]) {
-      dispatch();
-      await settle();
-      expect(card.readCount()).toBe(2);
-      expect(card.sent).toHaveLength(0);
-      expect(readConfirmation()).toEqual(frozen);
-    }
-
-    card.finishRefresh(false, 7);
-    await settle();
-    expect(button(card.root, "确认")).toBe(disabledConfirm);
-    await click(card.root, "确认");
-    expect(card.sent).toHaveLength(1);
-    const request = jsonObject(accepted(parseJson(required(card.sent[0], "首次请求"))));
-    expect(request).toEqual({
-      command_id: expect.stringMatching(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
-      ),
-      expected_revision: 7,
-      paused: true,
-      expires_at: "2026-11-19T02:00:00Z",
-      reason: "演练",
-    });
-  } finally {
-    scope.dispose();
+    expect(card.sent).toHaveLength(0);
+    expect(readConfirmation()).toEqual(frozen);
   }
+
+  card.finishRefresh(false, 7);
+  await settle();
+  expect(button(card.root, "确认")).toBe(disabledConfirm);
+  await click(card.root, "确认");
+  expect(card.sent).toHaveLength(1);
+  const request = jsonObject(accepted(parseJson(required(card.sent[0], "首次请求"))));
+  expect(request).toEqual({
+    command_id: expect.stringMatching(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
+    ),
+    expected_revision: 7,
+    paused: true,
+    expires_at: "2026-11-19T02:00:00Z",
+    reason: "演练",
+  });
 });
 
 test("ordinary_refresh_keeps_the_form_draft_and_validation_until_reply", async () => {
   const card = pauseCard();
-  try {
-    card.mountCard();
-    await settle();
-    const field = card.reason();
-    field.input(TOO_LONG);
-    flush();
-    field.blur();
-    flush();
-    expect(utf8ByteLength(TOO_LONG)).toBe(1026);
-    expect(field.getAttribute("aria-invalid")).toBe("true");
-    expect(card.root.textContent).toContain(INVALID_REASON);
-    await click(card.root, "刷新");
-    expect(card.readCount()).toBe(2);
-    expect(card.reason()).toBe(field);
-    expect(field.value).toBe(TOO_LONG);
-    expect(field.hasAttribute("disabled")).toBe(false);
-    expect(field.hasAttribute("readonly")).toBe(false);
-    expect(field.getAttribute("aria-invalid")).toBe("true");
-    expect(card.root.textContent).toContain(INVALID_REASON);
-    expect(button(card.root, "暂停外部访问…")).not.toBeNull();
+  card.mountCard();
+  await settle();
+  const field = card.reason();
+  field.input(TOO_LONG);
+  flush();
+  field.blur();
+  flush();
+  expect(utf8ByteLength(TOO_LONG)).toBe(1026);
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(card.root.textContent).toContain(INVALID_REASON);
+  await click(card.root, "刷新");
+  expect(card.readCount()).toBe(2);
+  expect(card.reason()).toBe(field);
+  expect(field.value).toBe(TOO_LONG);
+  expect(field.hasAttribute("disabled")).toBe(false);
+  expect(field.hasAttribute("readonly")).toBe(false);
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(card.root.textContent).toContain(INVALID_REASON);
+  expect(button(card.root, "暂停外部访问…")).not.toBeNull();
 
-    openConfirmation(card, "演练");
-    expect(button(card.root, "确认").hasAttribute("disabled")).toBe(false);
-    await click(card.root, "返回");
-    expect(maybeButton(card.root, "确认")).toBeNull();
-    card.finishRefresh();
-    await settle();
-    expect(button(card.root, "恢复外部访问…")).not.toBeNull();
-    expect(card.sent).toEqual([]);
-  } finally {
-    card.dispose();
-  }
+  openConfirmation(card, "演练");
+  expect(button(card.root, "确认").hasAttribute("disabled")).toBe(false);
+  await click(card.root, "返回");
+  expect(maybeButton(card.root, "确认")).toBeNull();
+  card.finishRefresh();
+  await settle();
+  expect(button(card.root, "恢复外部访问…")).not.toBeNull();
+  expect(card.sent).toEqual([]);
 });
 
 test("pause_retries_verbatim_until_a_ledger_checked_conflict_then_rereads", async () => {
   const card = pauseCard();
-  try {
-    card.mountCard();
-    await settle();
-    openConfirmation(card, "演练");
-    await click(card.root, "确认");
-    expect(card.root.textContent).toContain(UNRESOLVED);
-    await click(card.root, "原样重试");
-    expect(button(card.root, "原样重试")).not.toBeNull();
-    expect(card.readCount()).toBe(1);
+  card.mountCard();
+  await settle();
+  openConfirmation(card, "演练");
+  await click(card.root, "确认");
+  expect(card.root.textContent).toContain(UNRESOLVED);
+  await click(card.root, "原样重试");
+  expect(button(card.root, "原样重试")).not.toBeNull();
+  expect(card.readCount()).toBe(1);
 
-    await click(card.root, "原样重试");
-    expect(card.sent).toHaveLength(3);
-    expect(card.sent[1]).toBe(card.sent[0]);
-    expect(card.sent[2]).toBe(card.sent[0]);
-    expect(maybeButton(card.root, "原样重试")).toBeNull();
-    expect(card.root.textContent).toContain(CONFLICT);
-    expect(card.readCount()).toBe(2);
-    expect(button(card.root, "暂停外部访问…").hasAttribute("disabled")).toBe(true);
-    expect(card.form().submit()).toBe(true);
-    await settle();
-    expect(maybeButton(card.root, "确认")).toBeNull();
-    expect(card.sent).toHaveLength(3);
+  await click(card.root, "原样重试");
+  expect(card.sent).toHaveLength(3);
+  expect(card.sent[1]).toBe(card.sent[0]);
+  expect(card.sent[2]).toBe(card.sent[0]);
+  expect(maybeButton(card.root, "原样重试")).toBeNull();
+  expect(card.root.textContent).toContain(CONFLICT);
+  expect(card.readCount()).toBe(2);
+  expect(button(card.root, "暂停外部访问…").hasAttribute("disabled")).toBe(true);
+  expect(card.form().submit()).toBe(true);
+  await settle();
+  expect(maybeButton(card.root, "确认")).toBeNull();
+  expect(card.sent).toHaveLength(3);
 
-    card.finishRefresh();
-    await settle();
-    expect(button(card.root, "恢复外部访问…").hasAttribute("disabled")).toBe(false);
-    expect(card.form().submit()).toBe(true);
-    await settle();
-    await click(card.root, "确认");
-    assertNewResume(card.sent);
-  } finally {
-    card.dispose();
-  }
+  card.finishRefresh();
+  await settle();
+  expect(button(card.root, "恢复外部访问…").hasAttribute("disabled")).toBe(false);
+  expect(card.form().submit()).toBe(true);
+  await settle();
+  await click(card.root, "确认");
+  assertNewResume(card.sent);
 });
 
 test("pause_keeps_unknown_until_a_valid_ledger_conflict", async () => {
@@ -338,29 +326,25 @@ test("pause_keeps_unknown_until_a_valid_ledger_conflict", async () => {
       status: 409,
     }),
   ]);
-  try {
-    card.mountCard();
-    await settle();
-    openConfirmation(card, "演练");
-    await click(card.root, "确认");
-    for (let attempt = 2; attempt <= 4; attempt += 1) {
-      await click(card.root, "原样重试");
-      expect(card.sent).toHaveLength(attempt);
-      expect(card.sent[attempt - 1]).toBe(card.sent[0]);
-      expect(card.readCount()).toBe(1);
-      expect(maybeButton(card.root, "原样重试")).not.toBeNull();
-    }
+  card.mountCard();
+  await settle();
+  openConfirmation(card, "演练");
+  await click(card.root, "确认");
+  for (let attempt = 2; attempt <= 4; attempt += 1) {
     await click(card.root, "原样重试");
-    expect(card.sent).toHaveLength(5);
-    expect(new Set(card.sent).size).toBe(1);
-    expect(maybeButton(card.root, "原样重试")).toBeNull();
-    expect(card.readCount()).toBe(2);
-    card.finishRefresh();
-    await settle();
-    expect(button(card.root, "恢复外部访问…").hasAttribute("disabled")).toBe(false);
-  } finally {
-    card.dispose();
+    expect(card.sent).toHaveLength(attempt);
+    expect(card.sent[attempt - 1]).toBe(card.sent[0]);
+    expect(card.readCount()).toBe(1);
+    expect(maybeButton(card.root, "原样重试")).not.toBeNull();
   }
+  await click(card.root, "原样重试");
+  expect(card.sent).toHaveLength(5);
+  expect(new Set(card.sent).size).toBe(1);
+  expect(maybeButton(card.root, "原样重试")).toBeNull();
+  expect(card.readCount()).toBe(2);
+  card.finishRefresh();
+  await settle();
+  expect(button(card.root, "恢复外部访问…").hasAttribute("disabled")).toBe(false);
 });
 
 test("resume_keeps_the_original_command_when_the_success_receipt_has_the_wrong_revision", async () => {
@@ -386,65 +370,57 @@ test("resume_keeps_the_original_command_when_the_success_receipt_has_the_wrong_r
       },
     });
   });
-  try {
-    page.mount(() => fixture.createComponent(fixture.runtimeSwitches.RuntimeSwitchCard, {}));
-    await settle();
-    const reason = required(page.document.getElementById("admin-pause-reason"), "恢复原因");
-    const form = required(page.root.querySelector("form"), "恢复表单");
-    reason.input("resume regular polling");
-    flush();
-    expect(form.submit()).toBe(true);
-    await click(page.root, "确认");
-    expect(page.root.textContent).toContain(INVALID_RESPONSE);
-    expect(page.root.textContent).not.toContain(DONE);
-    expect(reads).toBe(1);
+  page.mount(() => fixture.createComponent(fixture.runtimeSwitches.RuntimeSwitchCard, {}));
+  await settle();
+  const reason = required(page.document.getElementById("admin-pause-reason"), "恢复原因");
+  const form = required(page.root.querySelector("form"), "恢复表单");
+  reason.input("resume regular polling");
+  flush();
+  expect(form.submit()).toBe(true);
+  await click(page.root, "确认");
+  expect(page.root.textContent).toContain(INVALID_RESPONSE);
+  expect(page.root.textContent).not.toContain(DONE);
+  expect(reads).toBe(1);
 
-    await click(page.root, "原样重试");
-    expect(page.requests.map(({ method }) => method)).toEqual(["GET", "POST", "POST", "GET"]);
-    const first = required(page.requests[1], "原恢复命令").body;
-    expect(page.requests[2]?.body).toBe(first);
-    expect(JSON.parse(first)).toEqual({
-      command_id: expect.stringMatching(/^[\da-f-]{36}$/u),
-      expected_revision: 1,
-      paused: false,
-      expires_at: null,
-      reason: "resume regular polling",
-    });
-    expect(maybeButton(page.root, "原样重试")).toBeNull();
-    expect(page.root.textContent).toContain(DONE);
-  } finally {
-    page.dispose();
-  }
+  await click(page.root, "原样重试");
+  expect(page.requests.map(({ method }) => method)).toEqual(["GET", "POST", "POST", "GET"]);
+  const first = required(page.requests[1], "原恢复命令").body;
+  expect(page.requests[2]?.body).toBe(first);
+  expect(JSON.parse(first)).toEqual({
+    command_id: expect.stringMatching(/^[\da-f-]{36}$/u),
+    expected_revision: 1,
+    paused: false,
+    expires_at: null,
+    reason: "resume regular polling",
+  });
+  expect(maybeButton(page.root, "原样重试")).toBeNull();
+  expect(page.root.textContent).toContain(DONE);
 });
 
 test("pause_cannot_replace_unknown_after_leaving_and_returning", async () => {
   const card = pauseCard();
-  try {
-    card.mountNotices();
-    const leave = card.mountCard();
-    await settle();
-    openConfirmation(card, "演练");
-    await click(card.root, "确认");
-    expect(card.sent).toHaveLength(1);
-    leave();
-    expect(card.root.querySelector("form")).toBeNull();
-    card.mountCard();
-    await settle();
-    expect(card.readCount()).toBe(2);
-    card.finishRefresh();
-    await settle();
-    expect(card.readCount()).toBe(2);
-    openConfirmation(card, "重新输入的原因");
-    expect(maybeButton(card.root, "确认")).toBeNull();
-    expect(button(card.root, "原样重试")).not.toBeNull();
-    expect(card.sent).toHaveLength(1);
+  card.mountNotices();
+  const leave = card.mountCard();
+  await settle();
+  openConfirmation(card, "演练");
+  await click(card.root, "确认");
+  expect(card.sent).toHaveLength(1);
+  leave();
+  expect(card.root.querySelector("form")).toBeNull();
+  card.mountCard();
+  await settle();
+  expect(card.readCount()).toBe(2);
+  card.finishRefresh();
+  await settle();
+  expect(card.readCount()).toBe(2);
+  openConfirmation(card, "重新输入的原因");
+  expect(maybeButton(card.root, "确认")).toBeNull();
+  expect(button(card.root, "原样重试")).not.toBeNull();
+  expect(card.sent).toHaveLength(1);
 
-    await click(card.root, "原样重试");
-    expect(card.sent).toHaveLength(2);
-    expect(card.sent[1]).toBe(card.sent[0]);
-  } finally {
-    card.dispose();
-  }
+  await click(card.root, "原样重试");
+  expect(card.sent).toHaveLength(2);
+  expect(card.sent[1]).toBe(card.sent[0]);
 });
 
 test("remounted_pause_waits_for_the_read_after_the_original_command_settles", async () => {

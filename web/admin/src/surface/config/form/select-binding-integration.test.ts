@@ -32,9 +32,10 @@ import {
   runtimeConfigFormInput,
   runtimeConfigFormSetInput,
 } from "../model";
+import type { RuntimeConfigFieldReaders } from "./fields";
 
 const [
-  { SelectField },
+  { RuntimeConfigFieldContext, SelectField },
   { AdminSessionHostContext },
   {
     document: { RuntimeConfigDocument },
@@ -225,16 +226,28 @@ function mountSelect(initial: string, initialOptions: Options) {
     runtimeConfigFormSetInput(runtimeConfigFormDefault(), LISTENER_MODE, initial),
   );
   const options = createCell(initialOptions);
+  // 单独挂载字段时补上整表上下文：读取器直接读草稿。
+  const readers: RuntimeConfigFieldReaders = {
+    readInput: (path) => runtimeConfigFormInput(form(), path),
+    readSourceInput: () => null,
+    readBoolean: () => false,
+    hasIssue: () => false,
+    form,
+    disabled: () => false,
+    onDirty() {},
+  };
   const root = mount(() =>
-    createComponent(SelectField, {
-      form,
-      path: LISTENER_MODE,
-      label: "监听器模式",
-      disabled: false,
-      get options() {
-        return options();
+    createComponent(RuntimeConfigFieldContext, {
+      value: readers,
+      get children() {
+        return createComponent(SelectField, {
+          path: LISTENER_MODE,
+          label: "监听器模式",
+          get options() {
+            return options();
+          },
+        });
       },
-      onDirty() {},
     }),
   );
   return { form, options, select: select(root, LISTENER_MODE) };

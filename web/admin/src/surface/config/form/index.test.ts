@@ -45,51 +45,41 @@ test("submitted_color_level_summary_retranslates_without_resubmitting", async ()
   const projection = defaultProjection();
   objectAt(projection.data.document, "equipment_colors").rules = [colorRule(0)];
   const editor = renderEditor(await readEditorForm(projection));
-  try {
-    const input = editor.field(colorLevelPath(0, "min"));
-    input.input("1001");
-    flush();
-    expect(input.getAttribute("aria-invalid")).toBe("false");
-    editor.submit();
-    const row = editor.summaryRow();
-    const mutations = editor.document.watchMounts(row);
-    expect(row.textContent).toBe("规则 1 / 最低等级: 请输入 0 至 1000 之间的整数。");
-    setConfigLocale("ja");
-    flush();
-    expect(editor.summaryRow()).toBe(row);
-    expect(mutations).toEqual([]);
-    expect(row.textContent).toBe(
-      "ルール 1 / 最小レベル: 0 から 1000 までの整数を入力してください。",
-    );
-    expect(input.getAttribute("aria-invalid")).toBe("true");
-  } finally {
-    editor.close();
-  }
+  const input = editor.field(colorLevelPath(0, "min"));
+  input.input("1001");
+  flush();
+  expect(input.getAttribute("aria-invalid")).toBe("false");
+  editor.submit();
+  const row = editor.summaryRow();
+  const mutations = editor.document.watchMounts(row);
+  expect(row.textContent).toBe("规则 1 / 最低等级: 请输入 0 至 1000 之间的整数。");
+  setConfigLocale("ja");
+  flush();
+  expect(editor.summaryRow()).toBe(row);
+  expect(mutations).toEqual([]);
+  expect(row.textContent).toBe("ルール 1 / 最小レベル: 0 から 1000 までの整数を入力してください。");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
 });
 
 test("static_number_summary_starts_with_the_displayed_label_and_retranslates", async () => {
   const path = "equipment_filter.level.min";
   const editor = renderEditor(await readEditorForm(defaultProjection()));
-  try {
-    const input = editor.field(path);
-    input.input("1001");
-    flush();
-    expect(input.getAttribute("aria-invalid")).toBe("false");
-    editor.submit();
-    const row = editor.summaryRow();
-    const mutations = editor.document.watchMounts(row);
-    expect(row.textContent).toBe("装备收录 / 装备过滤 / 最低等级: 请输入 0 至 1000 之间的整数。");
-    expect(row.textContent).not.toContain(path);
-    setConfigLocale("ja");
-    flush();
-    expect(editor.summaryRow()).toBe(row);
-    expect(mutations).toEqual([]);
-    expect(row.textContent).toBe(
-      "装備受付 / 装備フィルター / 最小レベル: 0 から 1000 までの整数を入力してください。",
-    );
-  } finally {
-    editor.close();
-  }
+  const input = editor.field(path);
+  input.input("1001");
+  flush();
+  expect(input.getAttribute("aria-invalid")).toBe("false");
+  editor.submit();
+  const row = editor.summaryRow();
+  const mutations = editor.document.watchMounts(row);
+  expect(row.textContent).toBe("装备收录 / 装备过滤 / 最低等级: 请输入 0 至 1000 之间的整数。");
+  expect(row.textContent).not.toContain(path);
+  setConfigLocale("ja");
+  flush();
+  expect(editor.summaryRow()).toBe(row);
+  expect(mutations).toEqual([]);
+  expect(row.textContent).toBe(
+    "装備受付 / 装備フィルター / 最小レベル: 0 から 1000 までの整数を入力してください。",
+  );
 });
 
 test("negative_threshold_is_rendered_with_a_field_error_and_round_trips_unedited", async () => {
@@ -99,26 +89,18 @@ test("negative_threshold_is_rendered_with_a_field_error_and_round_trips_unedited
   alerts.delivery_pending_count_threshold = -1;
   const path = "operations.alerts.delivery_pending_count_threshold";
   const editor = renderEditor(await readEditorForm(projection));
-  try {
-    editor.expectHistoricalError(path, "-1");
-    checkUnrelatedEdit(editor, projection.data.document);
-    editor.form.update((model) => runtimeConfigFormSetInput(model, path, "12"));
-    expect(valueAt(accepted(runtimeConfigFormToDocument(editor.form.peek())), path)).toBe(12);
-  } finally {
-    editor.close();
-  }
+  editor.expectHistoricalError(path, "-1");
+  checkUnrelatedEdit(editor, projection.data.document);
+  editor.form.update((model) => runtimeConfigFormSetInput(model, path, "12"));
+  expect(valueAt(accepted(runtimeConfigFormToDocument(editor.form.peek())), path)).toBe(12);
 });
 
 test("nonnegative_historical_number_outside_the_range_is_marked_and_preserved", async () => {
   const projection = defaultProjection();
   objectAt(projection.data.document, "tracing").queue_capacity = 0;
   const editor = renderEditor(await readEditorForm(projection));
-  try {
-    editor.expectHistoricalError("tracing.queue_capacity", "0");
-    checkUnrelatedEdit(editor, projection.data.document);
-  } finally {
-    editor.close();
-  }
+  editor.expectHistoricalError("tracing.queue_capacity", "0");
+  checkUnrelatedEdit(editor, projection.data.document);
 });
 
 test("conflicting_color_selections_and_extra_mailboxes_open_with_repair_controls", async () => {
@@ -134,21 +116,15 @@ test("conflicting_color_selections_and_extra_mailboxes_open_with_repair_controls
   const model = await readEditorForm(projection);
   expect<unknown>(accepted(runtimeConfigFormToDocument(model))).toEqual(projection.data.document);
   const editor = renderEditor(model);
-  try {
-    for (const expected of [
-      "旧单值和新数组同时存在",
-      "保留旧单值",
-      "保留新数组",
-      "仪表盘邮箱超过允许的",
-    ]) {
-      expect(editor.root.textContent).toContain(expected);
-    }
-    expect(editor.root.querySelectorAll("input").map((element) => element.value)).toContain(
-      "mail-3",
-    );
-  } finally {
-    editor.close();
+  for (const expected of [
+    "旧单值和新数组同时存在",
+    "保留旧单值",
+    "保留新数组",
+    "仪表盘邮箱超过允许的",
+  ]) {
+    expect(editor.root.textContent).toContain(expected);
   }
+  expect(editor.root.querySelectorAll("input").map((element) => element.value)).toContain("mail-3");
 });
 
 test("clearing_an_edited_level_waits_for_blur_or_submit_and_valid_input_clears_the_error", async () => {

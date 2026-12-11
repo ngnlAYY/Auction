@@ -2,12 +2,7 @@
 
 import { expect, test } from "bun:test";
 
-import {
-  installFixtureFetch,
-  parseJsonObject,
-  recordRequest,
-  TEST_SESSION_BODY,
-} from "../../api/api-request-fixture";
+import { parseJsonObject, recordRequest, TEST_SESSION_BODY } from "../../api/api-request-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
 import { settle } from "../solid-dom-fixture";
@@ -113,7 +108,7 @@ test("版本落后：提示刷新并重读案件，不用旧版本重放", async
     tree.requests.installBrowserRequest();
     const posts: string[] = [];
     let reads = 0;
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const request = recordRequest(input, init);
       switch (requestPath(request)) {
         case CASE_PATH:
@@ -128,26 +123,22 @@ test("版本落后：提示刷新并重读案件，不用旧版本重放", async
           throw new Error("未预期的内存请求");
       }
     });
-    try {
-      mount();
-      await settle();
-      submitForm(tree);
-      await settle();
-      expect(posts).toHaveLength(1);
-      expect(parseJsonObject(posts[0] ?? "", "人工结果命令")).toEqual({
-        command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
-        case_id: CASE,
-        expected_case_version: 1,
-        outcome: "reviewing",
-        basis_id: BASIS,
-        private_note: NOTE,
-      });
-      expect(present(tree, "案件版本已变化，请刷新后确认。")).toBe(true);
-      expect(button(tree, "原样重试")).toBeNull();
-      expect(reads).toBe(2);
-    } finally {
-      restore();
-    }
+    mount();
+    await settle();
+    submitForm(tree);
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(parseJsonObject(posts[0] ?? "", "人工结果命令")).toEqual({
+      command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+      case_id: CASE,
+      expected_case_version: 1,
+      outcome: "reviewing",
+      basis_id: BASIS,
+      private_note: NOTE,
+    });
+    expect(present(tree, "案件版本已变化，请刷新后确认。")).toBe(true);
+    expect(button(tree, "原样重试")).toBeNull();
+    expect(reads).toBe(2);
   });
 });
 
@@ -155,7 +146,7 @@ test("未知写：保留原命令 ID 与原正文，只能原样重试", async (
   await withCase(async (tree, mount) => {
     tree.requests.installBrowserRequest();
     const posts: string[] = [];
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const request = recordRequest(input, init);
       switch (requestPath(request)) {
         case CASE_PATH:
@@ -170,26 +161,22 @@ test("未知写：保留原命令 ID 与原正文，只能原样重试", async (
           throw new Error("未预期的内存请求");
       }
     });
-    try {
-      mount();
-      await settle();
-      submitForm(tree);
-      await settle();
-      expect(posts).toHaveLength(1);
-      // 未决期间不能提交新命令，只能原样重试。
-      const submit = tree.find(
-        (node) => node.tag === "button" && node.getAttribute("type") === "submit",
-      );
-      expect(submit?.disabled).toBe(true);
-      requireElement(button(tree, "原样重试"), "原样重试").click();
-      await settle();
-      expect(posts).toHaveLength(2);
-      expect(posts[1]).toEqual(posts[0]);
-      expect(button(tree, "原样重试")).toBeNull();
-      expect(present(tree, "人工结果已记录，案件版本 2。")).toBe(true);
-    } finally {
-      restore();
-    }
+    mount();
+    await settle();
+    submitForm(tree);
+    await settle();
+    expect(posts).toHaveLength(1);
+    // 未决期间不能提交新命令，只能原样重试。
+    const submit = tree.find(
+      (node) => node.tag === "button" && node.getAttribute("type") === "submit",
+    );
+    expect(submit?.disabled).toBe(true);
+    requireElement(button(tree, "原样重试"), "原样重试").click();
+    await settle();
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toEqual(posts[0]);
+    expect(button(tree, "原样重试")).toBeNull();
+    expect(present(tree, "人工结果已记录，案件版本 2。")).toBe(true);
   });
 });
 
@@ -197,7 +184,7 @@ test("依据 ID 输入遵循 rustTrim：不吞 \\uFEFF 且阻止发送（WS-13�
   await withCase(async (tree, mount) => {
     tree.requests.installBrowserRequest();
     const posts: string[] = [];
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const request = recordRequest(input, init);
       switch (requestPath(request)) {
         case CASE_PATH:
@@ -211,37 +198,33 @@ test("依据 ID 输入遵循 rustTrim：不吞 \\uFEFF 且阻止发送（WS-13�
           throw new Error("未预期的内存请求");
       }
     });
-    try {
-      mount();
-      await settle();
+    mount();
+    await settle();
+    requireElement(
+      tree.find((node) => node.getAttribute("id") === "loss-basis"),
+      "原因输入框",
+    ).input(`\uFEFF${BASIS}`);
+    requireElement(
+      tree.find((node) => node.getAttribute("id") === "loss-note"),
+      "备注输入框",
+    ).input(NOTE);
+    requireElement(
+      tree.find((node) => node.tag === "form"),
+      "人工结果表单",
+    ).submit();
+    await settle();
+    expect(posts).toHaveLength(0);
+    expect(
       requireElement(
         tree.find((node) => node.getAttribute("id") === "loss-basis"),
         "原因输入框",
-      ).input(`\uFEFF${BASIS}`);
+      ).getAttribute("aria-invalid"),
+    ).toBe("true");
+    expect(
       requireElement(
-        tree.find((node) => node.getAttribute("id") === "loss-note"),
-        "备注输入框",
-      ).input(NOTE);
-      requireElement(
-        tree.find((node) => node.tag === "form"),
-        "人工结果表单",
-      ).submit();
-      await settle();
-      expect(posts).toHaveLength(0);
-      expect(
-        requireElement(
-          tree.find((node) => node.getAttribute("id") === "loss-basis"),
-          "原因输入框",
-        ).getAttribute("aria-invalid"),
-      ).toBe("true");
-      expect(
-        requireElement(
-          tree.find((node) => node.getAttribute("id") === "loss-basis"),
-          "原因输入框",
-        ).getAttribute("aria-describedby"),
-      ).toBe("loss-form-error");
-    } finally {
-      restore();
-    }
+        tree.find((node) => node.getAttribute("id") === "loss-basis"),
+        "原因输入框",
+      ).getAttribute("aria-describedby"),
+    ).toBe("loss-form-error");
   });
 });

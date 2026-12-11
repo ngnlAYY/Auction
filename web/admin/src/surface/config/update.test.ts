@@ -124,60 +124,56 @@ test("配置保存结果未知后收到 409 state_conflict 仍可原样重试", 
   const canUnload = () => tab.dispatchEvent(new Event("beforeunload", { cancelable: true }));
   const unsaved = "有未保存的修改。";
   scope.defer(preserveProperty(globalThis, "window"));
-  try {
-    Object.defineProperty(globalThis, "window", { configurable: true, value: tab });
-    const page = configDocumentPage((request) => {
-      if (request.method === "GET") return configReadReply(original);
-      expect([request.method, request.path]).toEqual(["PUT", "/api/v1/admin/config"]);
-      writes += 1;
-      return writes === 2
-        ? apiFailure(409, "state_conflict", "配置命令冲突")
-        : apiFailure(503, "storage_unavailable", "暂不可用");
-    });
-    scope.defer(page.dispose);
-    page.mount();
-    await settle();
-    expect(page.root.textContent).not.toContain(unsaved);
-    expect(canUnload()).toBe(true);
-    const lease = required(
-      page.root
-        .querySelectorAll("[data-runtime-number]")
-        .find((input) => input.getAttribute("data-runtime-number") === LEASE),
-      "租约时长",
-    );
-    lease.input("600");
-    flush();
-    page.draft.checkedSignature.set(accepted(runtimeConfigFormSignature(page.draft.form.peek())));
-    flush();
-    clickButton(page.root, "写入配置");
-    await settle();
-    clickButton(page.root, "确认");
-    await settle();
-    expect(page.root.textContent).toContain(unsaved);
-    expect(canUnload()).toBe(false);
+  Object.defineProperty(globalThis, "window", { configurable: true, value: tab });
+  const page = configDocumentPage((request) => {
+    if (request.method === "GET") return configReadReply(original);
+    expect([request.method, request.path]).toEqual(["PUT", "/api/v1/admin/config"]);
+    writes += 1;
+    return writes === 2
+      ? apiFailure(409, "state_conflict", "配置命令冲突")
+      : apiFailure(503, "storage_unavailable", "暂不可用");
+  });
+  scope.defer(page.dispose);
+  page.mount();
+  await settle();
+  expect(page.root.textContent).not.toContain(unsaved);
+  expect(canUnload()).toBe(true);
+  const lease = required(
+    page.root
+      .querySelectorAll("[data-runtime-number]")
+      .find((input) => input.getAttribute("data-runtime-number") === LEASE),
+    "租约时长",
+  );
+  lease.input("600");
+  flush();
+  page.draft.checkedSignature.set(accepted(runtimeConfigFormSignature(page.draft.form.peek())));
+  flush();
+  clickButton(page.root, "写入配置");
+  await settle();
+  clickButton(page.root, "确认");
+  await settle();
+  expect(page.root.textContent).toContain(unsaved);
+  expect(canUnload()).toBe(false);
 
-    clickButton(page.root, "原样重试");
-    await settle();
-    expect(writes).toBe(2);
-    expect(maybeButton(page.root, "原样重试")).not.toBeNull();
-    expect(page.draft.fingerprint.peek()).toBe(fingerprint);
-    expect(lease.value).toBe("600");
-    expect(page.root.textContent).not.toContain(SAVED);
-    expect(page.root.textContent).toContain(unsaved);
-    expect(canUnload()).toBe(false);
+  clickButton(page.root, "原样重试");
+  await settle();
+  expect(writes).toBe(2);
+  expect(maybeButton(page.root, "原样重试")).not.toBeNull();
+  expect(page.draft.fingerprint.peek()).toBe(fingerprint);
+  expect(lease.value).toBe("600");
+  expect(page.root.textContent).not.toContain(SAVED);
+  expect(page.root.textContent).toContain(unsaved);
+  expect(canUnload()).toBe(false);
 
-    clickButton(page.root, "原样重试");
-    await settle();
-    const requests = page.requests;
-    expect(requests.map(({ method }) => method)).toEqual(["GET", "PUT", "PUT", "PUT"]);
-    const first = required(requests[1], "原配置命令").body;
-    expect(requests.slice(1).map(({ body }) => body)).toEqual([first, first, first]);
-    expect(JSON.parse(first)).toMatchObject({
-      command_id: expect.stringMatching(/^[\da-f-]{36}$/u),
-      expected_fingerprint: fingerprint,
-      document: { operations: { forum: { lease_duration_seconds: 600 } } },
-    });
-  } finally {
-    scope.dispose();
-  }
+  clickButton(page.root, "原样重试");
+  await settle();
+  const requests = page.requests;
+  expect(requests.map(({ method }) => method)).toEqual(["GET", "PUT", "PUT", "PUT"]);
+  const first = required(requests[1], "原配置命令").body;
+  expect(requests.slice(1).map(({ body }) => body)).toEqual([first, first, first]);
+  expect(JSON.parse(first)).toMatchObject({
+    command_id: expect.stringMatching(/^[\da-f-]{36}$/u),
+    expected_fingerprint: fingerprint,
+    document: { operations: { forum: { lease_duration_seconds: 600 } } },
+  });
 });

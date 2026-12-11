@@ -104,66 +104,58 @@ test("刷新后的列表不能改写仍在编辑的草稿版本", async () => {
   const page = configPage(() => {
     throw new Error("草稿测试不应发送请求");
   });
-  try {
-    const { latest, state } = editState(page);
-    await settle();
-    draftAt(state, 5, "管理员的草稿");
-    expect(state.beginSave(published(5))).toBeNull();
-    expect(state.confirmation.peek()).toEqual({
-      key: KEY,
-      expectedRevision: 5,
-      body: "管理员的草稿",
-    });
+  const { latest, state } = editState(page);
+  await settle();
+  draftAt(state, 5, "管理员的草稿");
+  expect(state.beginSave(published(5))).toBeNull();
+  expect(state.confirmation.peek()).toEqual({
+    key: KEY,
+    expectedRevision: 5,
+    body: "管理员的草稿",
+  });
 
-    state.confirmation.set(null);
-    for (const revision of [6, 0]) {
-      latest.set(published(revision));
-      await settle();
-      expect(state.listReady()).toBe(true);
-      expect(state.currentRevision(KEY)).toBe(revision);
-      expect(state.canEdit(KEY, revision)).toBe(true);
-      expect(state.beginSave(published(revision))).toBeNull();
-      expect(state.confirmation.peek()).toBeNull();
-      expect(state.drafts.peek().get(KEY)).toEqual({ revision: 5, body: "管理员的草稿" });
-    }
-
-    latest.set(published(6));
+  state.confirmation.set(null);
+  for (const revision of [6, 0]) {
+    latest.set(published(revision));
     await settle();
-    draftAt(state, 6, "最新版本");
-    expect(state.beginSave(published(6))).toBeNull();
-    expect(state.confirmation.peek()).toEqual({ key: KEY, expectedRevision: 6, body: "最新版本" });
-    expect(page.requests).toEqual([]);
-  } finally {
-    page.dispose();
+    expect(state.listReady()).toBe(true);
+    expect(state.currentRevision(KEY)).toBe(revision);
+    expect(state.canEdit(KEY, revision)).toBe(true);
+    expect(state.beginSave(published(revision))).toBeNull();
+    expect(state.confirmation.peek()).toBeNull();
+    expect(state.drafts.peek().get(KEY)).toEqual({ revision: 5, body: "管理员的草稿" });
   }
+
+  latest.set(published(6));
+  await settle();
+  draftAt(state, 6, "最新版本");
+  expect(state.beginSave(published(6))).toBeNull();
+  expect(state.confirmation.peek()).toEqual({ key: KEY, expectedRevision: 6, body: "最新版本" });
+  expect(page.requests).toEqual([]);
 });
 
 test("版本冲突在刷新前就阻止保存", async () => {
   const page = configPage(() => {
     throw new Error("草稿测试不应发送请求");
   });
-  try {
-    const { state } = editState(page);
-    await settle();
-    const template = published(5);
-    expect(state.currentRevision(KEY)).toBe(5);
-    expect(state.listReady()).toBe(true);
-    draftAt(state, 5, "仍未保存的草稿");
-    state.conflicts.set(new Set([KEY]));
-    expect(state.beginSave(template)).toBeNull();
-    expect(state.confirmation.peek()).toBeNull();
+  const { state } = editState(page);
+  await settle();
+  const template = published(5);
+  expect(state.currentRevision(KEY)).toBe(5);
+  expect(state.listReady()).toBe(true);
+  draftAt(state, 5, "仍未保存的草稿");
+  state.conflicts.set(new Set([KEY]));
+  expect(state.beginSave(template)).toBeNull();
+  expect(state.confirmation.peek()).toBeNull();
 
-    state.conflicts.set(new Set());
-    expect(state.beginSave(template)).toBeNull();
-    expect(state.confirmation.peek()).toEqual({
-      key: KEY,
-      expectedRevision: 5,
-      body: "仍未保存的草稿",
-    });
-    expect(page.requests).toEqual([]);
-  } finally {
-    page.dispose();
-  }
+  state.conflicts.set(new Set());
+  expect(state.beginSave(template)).toBeNull();
+  expect(state.confirmation.peek()).toEqual({
+    key: KEY,
+    expectedRevision: 5,
+    body: "仍未保存的草稿",
+  });
+  expect(page.requests).toEqual([]);
 });
 
 test("首次保存模板仅在完整 413 后释放实体", async () => {
@@ -251,106 +243,102 @@ test("模板重试发送冻结的修订直到账本核对冲突后才允许重�
     return new Response(required(conflicts[index - 6], "冲突回执"), { status: 409 });
   });
   scope.defer(page.dispose);
+  const mailApi = await import("../../api/notification-templates");
+  const submit = mailApi.submitMailTemplate;
+  const outcomes: [number | null, string][] = [];
+  const observe = spyOn(mailApi, "submitMailTemplate");
+  scope.defer(() => observe.mockRestore());
+  observe.mockImplementation(async (...args) => {
+    const result = await submit(...args);
+    outcomes.push(
+      result.ok
+        ? [null, "accepted"]
+        : [observedResponseStatus(result.error), adminWriteFailureDisplayCode(result.error)],
+    );
+    return result;
+  });
+  const { latest, state } = editState(page);
+  await settle();
+  const original = published(5);
+  draftAt(state, 5, '"'.repeat(50_000));
+  expect(state.beginSave(original)).toBe("request_too_large");
+  expect(state.confirmation.peek()).toBeNull();
+  expect(page.requests).toEqual([]);
+
+  draftAt(state, 5, "保留草稿");
+  expect(state.beginSave(original)).toBeNull();
+  jest.useFakeTimers();
   try {
-    const mailApi = await import("../../api/notification-templates");
-    const submit = mailApi.submitMailTemplate;
-    const outcomes: [number | null, string][] = [];
-    const observe = spyOn(mailApi, "submitMailTemplate");
-    scope.defer(() => observe.mockRestore());
-    observe.mockImplementation(async (...args) => {
-      const result = await submit(...args);
-      outcomes.push(
-        result.ok
-          ? [null, "accepted"]
-          : [observedResponseStatus(result.error), adminWriteFailureDisplayCode(result.error)],
-      );
-      return result;
-    });
-    const { latest, state } = editState(page);
+    state.submit(required(state.confirmation.peek(), "首次确认"));
     await settle();
-    const original = published(5);
-    draftAt(state, 5, '"'.repeat(50_000));
-    expect(state.beginSave(original)).toBe("request_too_large");
-    expect(state.confirmation.peek()).toBeNull();
-    expect(page.requests).toEqual([]);
-
-    draftAt(state, 5, "保留草稿");
-    expect(state.beginSave(original)).toBeNull();
-    jest.useFakeTimers();
-    try {
-      state.submit(required(state.confirmation.peek(), "首次确认"));
-      await settle();
-      expect(page.requests).toHaveLength(1);
-      expect(timedOut).toBe(false);
-      jest.advanceTimersByTime(10_000);
-      await settle();
-      expect(timedOut).toBe(true);
-      expect(state.pending.contains(ENTITY)).toBe(true);
-    } finally {
-      jest.useRealTimers();
-    }
-    const firstBytes = required(page.requests[0], "首次请求").body;
-    const first = jsonObject(accepted(parseJson(firstBytes)));
-    const { command_id: commandId } = first;
-    if (typeof commandId !== "string") {
-      throw new Error("冻结请求缺少命令 ID");
-    }
-    expect(commandId).toMatch(COMMAND_ID_V4);
-    expect(first.expected_revision).toBe(5);
-    expect(first.body).toBe("保留草稿");
-
-    latest.set(published(6));
+    expect(page.requests).toHaveLength(1);
+    expect(timedOut).toBe(false);
+    jest.advanceTimersByTime(10_000);
     await settle();
-    expect(state.currentRevision(KEY)).toBe(6);
-    for (let count = 2; count <= 10; count += 1) {
-      page.pending.host.retry(commandId);
-      await settle();
-      expect(page.requests).toHaveLength(count);
-      expect(required(page.requests[count - 1], "重试请求").body).toBe(firstBytes);
-      if (count < 10) {
-        expect(state.pending.contains(ENTITY)).toBe(true);
-        expect(state.conflicts.peek().has(KEY)).toBe(false);
-        state.discard(KEY, true);
-        expect(state.drafts.peek().get(KEY)?.body).toBe("保留草稿");
-      }
-    }
-    expect(state.pending.contains(ENTITY)).toBe(false);
-    expect(state.conflicts.peek().has(KEY)).toBe(true);
-    expect(state.drafts.peek().get(KEY)?.body).toBe("保留草稿");
-
-    state.discard(KEY, true);
-    await settle();
-    expect(state.drafts.peek().has(KEY)).toBe(false);
-    expect(state.conflicts.peek().has(KEY)).toBe(false);
-    expect(state.currentRevision(KEY)).toBe(6);
-    draftAt(state, 6, "以最新版本编辑");
-    expect(state.beginSave(published(6))).toBeNull();
-    state.submit(required(state.confirmation.peek(), "重新加载后的确认"));
-    await settle();
-    expect(page.requests).toHaveLength(11);
-    const next = jsonObject(accepted(parseJson(required(page.requests[10], "第十一次请求").body)));
-    expect(next.expected_revision).toBe(6);
-    expect(next.body).toBe("以最新版本编辑");
-    expect(next.command_id).not.toBe(first.command_id);
-    expect(outcomes).toEqual([
-      [null, "request_timeout"],
-      [401, "unauthenticated"],
-      [429, "rate_limited"],
-      [null, "network_error"],
-      [413, "body_too_large"],
-      [413, "http_413"],
-      [409, "http_409"],
-      [409, "http_409"],
-      [409, "http_409"],
-      [409, "mail_template_conflict"],
-      [null, "accepted"],
-    ]);
-    expect(state.accepted.peek()).toBe(KEY);
-    expect(state.drafts.peek().has(KEY)).toBe(false);
-    expect(state.pending.contains(ENTITY)).toBe(false);
+    expect(timedOut).toBe(true);
+    expect(state.pending.contains(ENTITY)).toBe(true);
   } finally {
-    scope.dispose();
+    jest.useRealTimers();
   }
+  const firstBytes = required(page.requests[0], "首次请求").body;
+  const first = jsonObject(accepted(parseJson(firstBytes)));
+  const { command_id: commandId } = first;
+  if (typeof commandId !== "string") {
+    throw new Error("冻结请求缺少命令 ID");
+  }
+  expect(commandId).toMatch(COMMAND_ID_V4);
+  expect(first.expected_revision).toBe(5);
+  expect(first.body).toBe("保留草稿");
+
+  latest.set(published(6));
+  await settle();
+  expect(state.currentRevision(KEY)).toBe(6);
+  for (let count = 2; count <= 10; count += 1) {
+    page.pending.host.retry(commandId);
+    await settle();
+    expect(page.requests).toHaveLength(count);
+    expect(required(page.requests[count - 1], "重试请求").body).toBe(firstBytes);
+    if (count < 10) {
+      expect(state.pending.contains(ENTITY)).toBe(true);
+      expect(state.conflicts.peek().has(KEY)).toBe(false);
+      state.discard(KEY, true);
+      expect(state.drafts.peek().get(KEY)?.body).toBe("保留草稿");
+    }
+  }
+  expect(state.pending.contains(ENTITY)).toBe(false);
+  expect(state.conflicts.peek().has(KEY)).toBe(true);
+  expect(state.drafts.peek().get(KEY)?.body).toBe("保留草稿");
+
+  state.discard(KEY, true);
+  await settle();
+  expect(state.drafts.peek().has(KEY)).toBe(false);
+  expect(state.conflicts.peek().has(KEY)).toBe(false);
+  expect(state.currentRevision(KEY)).toBe(6);
+  draftAt(state, 6, "以最新版本编辑");
+  expect(state.beginSave(published(6))).toBeNull();
+  state.submit(required(state.confirmation.peek(), "重新加载后的确认"));
+  await settle();
+  expect(page.requests).toHaveLength(11);
+  const next = jsonObject(accepted(parseJson(required(page.requests[10], "第十一次请求").body)));
+  expect(next.expected_revision).toBe(6);
+  expect(next.body).toBe("以最新版本编辑");
+  expect(next.command_id).not.toBe(first.command_id);
+  expect(outcomes).toEqual([
+    [null, "request_timeout"],
+    [401, "unauthenticated"],
+    [429, "rate_limited"],
+    [null, "network_error"],
+    [413, "body_too_large"],
+    [413, "http_413"],
+    [409, "http_409"],
+    [409, "http_409"],
+    [409, "http_409"],
+    [409, "mail_template_conflict"],
+    [null, "accepted"],
+  ]);
+  expect(state.accepted.peek()).toBe(KEY);
+  expect(state.drafts.peek().has(KEY)).toBe(false);
+  expect(state.pending.contains(ENTITY)).toBe(false);
 });
 
 test("保存回执在随后的列表读取失败后仍然保留", async () => {
@@ -370,24 +358,20 @@ test("保存回执在随后的列表读取失败后仍然保留", async () => {
       ? apiFailure(503, "storage_unavailable", "暂不可用")
       : list(index === 0 ? 5 : 6);
   });
-  try {
-    page.mount(() => fixture.createComponent(fixture.mailTemplates.MailTemplateCard, {}));
-    await settle();
-    expect(page.root.textContent).not.toContain(SAVED);
-    submitCard(page, "已更新正文");
-    await settle();
-    clickButton(page.root, "确认");
-    await settle();
-    expect(noticeLine(page.root, "alert", ".ui-async-state__title", UNAVAILABLE)).not.toBeNull();
-    expect(noticeLine(page.root, "status", ".admin-shell__banner", SAVED_BANNER)).not.toBeNull();
-    clickButton(page.root, "刷新");
-    await settle();
-    expect(page.root.textContent).not.toContain(UNAVAILABLE);
-    expect(noticeLine(page.root, "status", ".admin-shell__banner", SAVED_BANNER)).not.toBeNull();
-    expect(page.requests.map(({ method }) => method)).toEqual(["GET", "PUT", "GET", "GET"]);
-  } finally {
-    page.dispose();
-  }
+  page.mount(() => fixture.createComponent(fixture.mailTemplates.MailTemplateCard, {}));
+  await settle();
+  expect(page.root.textContent).not.toContain(SAVED);
+  submitCard(page, "已更新正文");
+  await settle();
+  clickButton(page.root, "确认");
+  await settle();
+  expect(noticeLine(page.root, "alert", ".ui-async-state__title", UNAVAILABLE)).not.toBeNull();
+  expect(noticeLine(page.root, "status", ".admin-shell__banner", SAVED_BANNER)).not.toBeNull();
+  clickButton(page.root, "刷新");
+  await settle();
+  expect(page.root.textContent).not.toContain(UNAVAILABLE);
+  expect(noticeLine(page.root, "status", ".admin-shell__banner", SAVED_BANNER)).not.toBeNull();
+  expect(page.requests.map(({ method }) => method)).toEqual(["GET", "PUT", "GET", "GET"]);
 });
 
 test("离开再返回的模板不能替换结果未知的命令", async () => {
@@ -402,37 +386,33 @@ test("离开再返回的模板不能替换结果未知的命令", async () => {
   });
   const mount = () =>
     page.mount(() => fixture.createComponent(fixture.mailTemplates.MailTemplateCard, {}));
-  try {
-    page.mount(() =>
-      fixture.createComponent(fixture.pendingPanel.PendingCommandNotices, {
-        host: page.pending.host,
-      }),
-    );
-    const leave = mount();
-    await settle();
-    submitCard(page, "第一次正文");
-    await settle();
-    clickButton(page.root, "确认");
-    await settle();
-    expect(page.requests.map(({ method }) => method)).toEqual(["GET", "PUT"]);
-    const firstBytes = required(page.requests[1], "首发请求").body;
-    const first = jsonObject(accepted(parseJson(firstBytes)));
-    expect(first).toMatchObject({ expected_revision: 5, body: "第一次正文" });
-    expect(first.command_id).toMatch(COMMAND_ID_V4);
+  page.mount(() =>
+    fixture.createComponent(fixture.pendingPanel.PendingCommandNotices, {
+      host: page.pending.host,
+    }),
+  );
+  const leave = mount();
+  await settle();
+  submitCard(page, "第一次正文");
+  await settle();
+  clickButton(page.root, "确认");
+  await settle();
+  expect(page.requests.map(({ method }) => method)).toEqual(["GET", "PUT"]);
+  const firstBytes = required(page.requests[1], "首发请求").body;
+  const first = jsonObject(accepted(parseJson(firstBytes)));
+  expect(first).toMatchObject({ expected_revision: 5, body: "第一次正文" });
+  expect(first.command_id).toMatch(COMMAND_ID_V4);
 
-    leave();
-    expect(page.root.querySelector("form")).toBeNull();
-    mount();
-    await settle();
-    submitCard(page, "第二次正文");
-    await settle();
-    expect(maybeButton(page.root, "确认")).toBeNull();
-    expect(page.requests.map(({ method }) => method)).toEqual(["GET", "PUT", "GET"]);
-    clickButton(page.root, "原样重试");
-    await settle();
-    expect(page.requests.map(({ method }) => method)).toEqual(["GET", "PUT", "GET", "PUT"]);
-    expect(required(page.requests[3], "重试请求").body).toBe(firstBytes);
-  } finally {
-    page.dispose();
-  }
+  leave();
+  expect(page.root.querySelector("form")).toBeNull();
+  mount();
+  await settle();
+  submitCard(page, "第二次正文");
+  await settle();
+  expect(maybeButton(page.root, "确认")).toBeNull();
+  expect(page.requests.map(({ method }) => method)).toEqual(["GET", "PUT", "GET"]);
+  clickButton(page.root, "原样重试");
+  await settle();
+  expect(page.requests.map(({ method }) => method)).toEqual(["GET", "PUT", "GET", "PUT"]);
+  expect(required(page.requests[3], "重试请求").body).toBe(firstBytes);
 });

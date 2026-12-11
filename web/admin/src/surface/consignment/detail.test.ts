@@ -295,7 +295,7 @@ for (const [disposition, feedbackText] of [
     await withDetail(async (tree, mount) => {
       tree.requests.installBrowserRequest();
       const posts: string[] = [];
-      const restore = installFixtureFetch(async (input, init) => {
+      tree.requests.installFetchHandler(async (input, init) => {
         const request = recordRequest(input, init);
         switch (address(request)) {
           case DETAIL:
@@ -316,22 +316,18 @@ for (const [disposition, feedbackText] of [
             throw new Error("未预期的内存请求");
         }
       });
-      try {
-        mount();
-        await settle();
-        confirm(tree);
-        await settle();
-        expect(posts).toHaveLength(1);
-        expect(parseJsonObject(posts[0] ?? "", "v2 下架命令")).toMatchObject({
-          command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
-          expected_version: 3,
-          reason: REASON,
-        });
-        expect(present(tree, feedbackText)).toBe(true);
-        expect(tree.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
-      } finally {
-        restore();
-      }
+      mount();
+      await settle();
+      confirm(tree);
+      await settle();
+      expect(posts).toHaveLength(1);
+      expect(parseJsonObject(posts[0] ?? "", "v2 下架命令")).toMatchObject({
+        command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+        expected_version: 3,
+        reason: REASON,
+      });
+      expect(present(tree, feedbackText)).toBe(true);
+      expect(tree.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
     });
   });
 }
@@ -372,7 +368,7 @@ for (const outcome of ["success", "stale_version", "listing_not_active"] as cons
       const calls: string[] = [];
       const posts: string[] = [];
       let reads = 0;
-      const restore = installFixtureFetch(async (input, init) => {
+      tree.requests.installFetchHandler(async (input, init) => {
         const request = recordRequest(input, init);
         const url = address(request);
         calls.push(url);
@@ -399,42 +395,37 @@ for (const outcome of ["success", "stale_version", "listing_not_active"] as cons
             throw new Error("未预期的内存请求");
         }
       });
-      try {
-        mount();
+      mount();
+      await settle();
+      confirm(tree);
+      await settle();
+      expect(calls).toEqual([DETAIL, SESSION, DELIST, DETAIL]);
+      const first = parseJsonObject(posts[0] ?? "", "首次命令");
+      expect(first).toEqual({
+        command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+        expected_version: 3,
+        reason: REASON,
+      });
+      expect(button(tree, "原样重试")).toBeNull();
+      expect(tree.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
+      if (outcome === "stale_version") {
+        expect(present(tree, "挂单已变化，请刷新后确认")).toBe(true);
+        expect(posts).toHaveLength(1);
+        requireElement(button(tree, "下架"), "新版本下架").click();
+        const dialog = dialogForm(tree);
+        expect(dialog.reason.value).toBe("");
+        dialog.reason.input(REASON);
+        dialog.form.submit();
         await settle();
-        confirm(tree);
-        await settle();
-        expect(calls).toEqual([DETAIL, SESSION, DELIST, DETAIL]);
-        const first = parseJsonObject(posts[0] ?? "", "首次命令");
-        expect(first).toEqual({
-          command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
-          expected_version: 3,
-          reason: REASON,
-        });
-        expect(button(tree, "原样重试")).toBeNull();
-        expect(tree.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
-        if (outcome === "stale_version") {
-          expect(present(tree, "挂单已变化，请刷新后确认")).toBe(true);
-          expect(posts).toHaveLength(1);
-          requireElement(button(tree, "下架"), "新版本下架").click();
-          const dialog = dialogForm(tree);
-          expect(dialog.reason.value).toBe("");
-          dialog.reason.input(REASON);
-          dialog.form.submit();
-          await settle();
-          expect(calls).toEqual([DETAIL, SESSION, DELIST, DETAIL, SESSION, DELIST, DETAIL]);
-          const second = parseJsonObject(posts[1] ?? "", "重新确认命令");
-          expect(second.expected_version).toBe(4);
-          expect(second.command_id).not.toBe(first.command_id);
-        }
-        if (outcome === "listing_not_active")
-          expect(present(tree, "挂单已停止接受操作")).toBe(true);
-        expect(present(tree, REASON)).toBe(true);
-        expect(button(tree, "下架")).toBeNull();
-        expect(present(tree, "Fixture server message")).toBe(false);
-      } finally {
-        restore();
+        expect(calls).toEqual([DETAIL, SESSION, DELIST, DETAIL, SESSION, DELIST, DETAIL]);
+        const second = parseJsonObject(posts[1] ?? "", "重新确认命令");
+        expect(second.expected_version).toBe(4);
+        expect(second.command_id).not.toBe(first.command_id);
       }
+      if (outcome === "listing_not_active") expect(present(tree, "挂单已停止接受操作")).toBe(true);
+      expect(present(tree, REASON)).toBe(true);
+      expect(button(tree, "下架")).toBeNull();
+      expect(present(tree, "Fixture server message")).toBe(false);
     });
   });
 }
@@ -446,7 +437,7 @@ for (const unknown of ["timeout", "outcome_unknown"] as const) {
       const posts: string[] = [];
       let reads = 0;
       let reviews = 0;
-      const restore = installFixtureFetch(async (input, init) => {
+      tree.requests.installFetchHandler(async (input, init) => {
         const request = recordRequest(input, init);
         switch (address(request)) {
           case DETAIL:
@@ -468,28 +459,24 @@ for (const unknown of ["timeout", "outcome_unknown"] as const) {
             throw new Error("未预期的内存请求");
         }
       });
-      try {
-        mount();
-        await settle();
-        confirm(tree);
-        await settle();
-        expect(reads).toBe(1);
-        expect(posts).toHaveLength(1);
-        const action = requireElement(button(tree, "下架"), "禁用的下架");
-        expect(action.disabled).toBe(true);
-        action.dispatchClick();
-        expect(tree.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
-        requireElement(button(tree, "原样重试"), "原样重试").click();
-        await settle();
-        expect(posts).toHaveLength(2);
-        expect(posts[1]).toBe(posts[0]);
-        expect(reviews).toBe(2);
-        expect(reads).toBe(2);
-        expect(present(tree, REASON)).toBe(true);
-        expect(button(tree, "原样重试")).toBeNull();
-      } finally {
-        restore();
-      }
+      mount();
+      await settle();
+      confirm(tree);
+      await settle();
+      expect(reads).toBe(1);
+      expect(posts).toHaveLength(1);
+      const action = requireElement(button(tree, "下架"), "禁用的下架");
+      expect(action.disabled).toBe(true);
+      action.dispatchClick();
+      expect(tree.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
+      requireElement(button(tree, "原样重试"), "原样重试").click();
+      await settle();
+      expect(posts).toHaveLength(2);
+      expect(posts[1]).toBe(posts[0]);
+      expect(reviews).toBe(2);
+      expect(reads).toBe(2);
+      expect(present(tree, REASON)).toBe(true);
+      expect(button(tree, "原样重试")).toBeNull();
     });
   });
 }
@@ -702,83 +689,77 @@ for (const [code, message] of [
     );
     await withLayout(DETAIL_PAGE, async ({ document, stubs }) => {
       const scope = cleanupScope();
-      try {
-        // 路由外壳与未决面板均走生产组件。内存 JSX 编译入口替代浏览器的懒加载。
-        scope.defer(preserveProperty(ADMIN_PAGES, "ConsignmentListing"));
-        Object.defineProperty(ADMIN_PAGES, "ConsignmentListing", {
-          value: pageComponent(detailPage),
-        });
-        const posts: string[] = [];
-        let reads = 0;
-        const refreshed =
-          code === "stale_version" ? adminListing({ version: 4 }) : delistedListing(REASON);
-        const session = sessionBody();
-        if (session.kind !== "response") throw new Error("缺少认证会话回执");
-        const shellFetch = globalThis.fetch;
-        scope.defer(
-          installFixtureFetch(async (input, init) => {
-            const request = recordRequest(input, init);
-            switch (address(request)) {
-              case DETAIL:
-                reads += 1;
-                return emit(success(adminDetail(reads === 1 ? adminListing() : refreshed)));
-              case SESSION:
-                return new Response(session.body, { status: session.status });
-              case DELIST:
-                posts.push(request.body);
-                return emit(
-                  posts.length <= 2 ? failure(503, "outcome_unknown") : failure(409, code),
-                );
-              default:
-                return shellFetch(input, init);
-            }
-          }),
-        );
-        stubs.get.finish(session);
-        await settle();
-        confirm(document);
-        await settle();
+      // 路由外壳与未决面板均走生产组件。内存 JSX 编译入口替代浏览器的懒加载。
+      scope.defer(preserveProperty(ADMIN_PAGES, "ConsignmentListing"));
+      Object.defineProperty(ADMIN_PAGES, "ConsignmentListing", {
+        value: pageComponent(detailPage),
+      });
+      const posts: string[] = [];
+      let reads = 0;
+      const refreshed =
+        code === "stale_version" ? adminListing({ version: 4 }) : delistedListing(REASON);
+      const session = sessionBody();
+      if (session.kind !== "response") throw new Error("缺少认证会话回执");
+      const shellFetch = globalThis.fetch;
+      scope.defer(
+        installFixtureFetch(async (input, init) => {
+          const request = recordRequest(input, init);
+          switch (address(request)) {
+            case DETAIL:
+              reads += 1;
+              return emit(success(adminDetail(reads === 1 ? adminListing() : refreshed)));
+            case SESSION:
+              return new Response(session.body, { status: session.status });
+            case DELIST:
+              posts.push(request.body);
+              return emit(posts.length <= 2 ? failure(503, "outcome_unknown") : failure(409, code));
+            default:
+              return shellFetch(input, init);
+          }
+        }),
+      );
+      stubs.get.finish(session);
+      await settle();
+      confirm(document);
+      await settle();
 
-        const abandon = () => requireElement(button(document, "放弃"), "外壳放弃");
-        const blocked = requireElement(button(document, "下架"), "未决时的下架");
-        expect(blocked.disabled).toBe(true);
-        blocked.dispatchClick();
-        expect(document.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
-        abandon().click();
-        requireElement(button(document, "保留未决操作"), "保留未决操作").click();
-        await settle();
-        expect(blocked.disabled).toBe(true);
-        expect(posts).toHaveLength(1);
-        requireElement(button(document, "原样重试"), "原样重试").click();
-        await settle();
-        expect(posts).toHaveLength(2);
-        expect(posts[1]).toBe(posts[0]);
-        expect(reads).toBe(1);
+      const abandon = () => requireElement(button(document, "放弃"), "外壳放弃");
+      const blocked = requireElement(button(document, "下架"), "未决时的下架");
+      expect(blocked.disabled).toBe(true);
+      blocked.dispatchClick();
+      expect(document.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
+      abandon().click();
+      requireElement(button(document, "保留未决操作"), "保留未决操作").click();
+      await settle();
+      expect(blocked.disabled).toBe(true);
+      expect(posts).toHaveLength(1);
+      requireElement(button(document, "原样重试"), "原样重试").click();
+      await settle();
+      expect(posts).toHaveLength(2);
+      expect(posts[1]).toBe(posts[0]);
+      expect(reads).toBe(1);
 
-        abandon().click();
-        requireElement(button(document, "确认放弃"), "确认放弃").click();
-        await settle();
-        expect(button(document, "原样重试")).toBeNull();
-        expect(requireElement(button(document, "下架"), "放弃后的下架").disabled).toBe(false);
-        const newReason = "Reviewed again";
-        confirm(document, newReason);
-        await settle();
-        expect(posts).toHaveLength(3);
-        const original = parseJsonObject(posts[0] ?? "", "原命令");
-        const next = parseJsonObject(posts[2] ?? "", "放弃后的新命令");
-        expect(next).toEqual({
-          command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
-          expected_version: 3,
-          reason: newReason,
-        });
-        expect(next.command_id).not.toBe(original.command_id);
-        expect(reads).toBe(2);
-        expect(present(document, message)).toBe(true);
-        expect(button(document, "原样重试")).toBeNull();
-        expect(button(document, "放弃")).toBeNull();
-      } finally {
-        scope.dispose();
-      }
+      abandon().click();
+      requireElement(button(document, "确认放弃"), "确认放弃").click();
+      await settle();
+      expect(button(document, "原样重试")).toBeNull();
+      expect(requireElement(button(document, "下架"), "放弃后的下架").disabled).toBe(false);
+      const newReason = "Reviewed again";
+      confirm(document, newReason);
+      await settle();
+      expect(posts).toHaveLength(3);
+      const original = parseJsonObject(posts[0] ?? "", "原命令");
+      const next = parseJsonObject(posts[2] ?? "", "放弃后的新命令");
+      expect(next).toEqual({
+        command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+        expected_version: 3,
+        reason: newReason,
+      });
+      expect(next.command_id).not.toBe(original.command_id);
+      expect(reads).toBe(2);
+      expect(present(document, message)).toBe(true);
+      expect(button(document, "原样重试")).toBeNull();
+      expect(button(document, "放弃")).toBeNull();
     });
   });
 }
@@ -789,7 +770,7 @@ test("准备下架期间刷新或卸载后，不再提交已冻结的下架命�
       const { detailPage } = await loadDetail();
       tree.requests.installBrowserRequest();
       const posts: string[] = [];
-      const restore = installFixtureFetch(async (input, init) => {
+      tree.requests.installFetchHandler(async (input, init) => {
         const request = recordRequest(input, init);
         switch (address(request)) {
           case DETAIL:
@@ -804,33 +785,29 @@ test("准备下架期间刷新或卸载后，不再提交已冻结的下架命�
         }
       });
       const mounted = createCell(true);
-      try {
-        tree.mount(() =>
-          Show({
-            get when() {
-              return mounted();
-            },
-            get children() {
-              return detailPage({ params: { listing_id: LISTING_ID }, query: {} });
-            },
-          }),
-        );
-        await settle();
-        confirm(tree);
+      tree.mount(() =>
+        Show({
+          get when() {
+            return mounted();
+          },
+          get children() {
+            return detailPage({ params: { listing_id: LISTING_ID }, query: {} });
+          },
+        }),
+      );
+      await settle();
+      confirm(tree);
 
-        const cancel = requireElement(button(tree, "取消"), "下架取消按钮");
-        expect(cancel.disabled).toBe(true);
+      const cancel = requireElement(button(tree, "取消"), "下架取消按钮");
+      expect(cancel.disabled).toBe(true);
 
-        if (scenario === "refresh") {
-          requireElement(button(tree, "刷新记录"), "刷新记录").click();
-        } else {
-          mounted.set(false);
-        }
-        await settle();
-        expect(posts).toHaveLength(0);
-      } finally {
-        restore();
+      if (scenario === "refresh") {
+        requireElement(button(tree, "刷新记录"), "刷新记录").click();
+      } else {
+        mounted.set(false);
       }
+      await settle();
+      expect(posts).toHaveLength(0);
     });
   }
 });

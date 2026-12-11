@@ -277,94 +277,86 @@ for (const [kind, label, expected] of BRANCHES) {
 
 test("止售与解除止售复用 Admin 写宿主并核对原命令", async () => {
   const harness = createAdminRequestHarness();
-  try {
-    harness.installBrowserRequest();
-    const { host } = harness.registerHost();
-    const { writes, restore } = installWriteFetch((request) => {
-      const commandId = commandIdOf(request);
-      if (request.path.endsWith("/delist")) {
-        return Response.json({
-          code: "ok",
-          message: "",
-          data: {
-            schema_version: 2,
-            operation: "admin_delist",
-            disposition: "hold_set",
-            command_id: commandId,
-            listing_id: LISTING,
-            listing_version: 4,
-            state: "held_off_market",
-            hold_id: HOLD,
-          },
-        });
-      }
-      if (request.path.endsWith("/release-hold")) {
-        return Response.json({
-          code: "ok",
-          message: "",
-          data: {
-            schema_version: 2,
-            operation: "release_hold",
-            disposition: "hold_released",
-            command_id: commandId,
-            listing_id: LISTING,
-            listing_version: 4,
-            state: "held_off_market",
-            hold_id: HOLD,
-          },
-        });
-      }
-      throw new Error(`未预期的 Admin 写入 ${request.path}`);
-    });
-    const holdCommand = await prepareAdminHold(host, LISTING, 3, "运营夹具");
-    const hold = await holdCommand(COMMAND, new AbortController().signal);
-    expect(hold.ok && hold.value.kind).toBe("hold");
-    const releaseCommand = await prepareAdminReleaseHold(host, LISTING, 3, HOLD);
-    const release = await releaseCommand(COMMAND, new AbortController().signal);
-    expect(release.ok && release.value.disposition).toBe("hold_released");
-    expect(writes.map((request) => request.path)).toEqual([
-      `/api/v2/admin/consignment/listings/${LISTING}/delist`,
-      `/api/v2/admin/consignment/listings/${LISTING}/release-hold`,
-    ]);
-    restore();
-  } finally {
-    harness.cleanup();
-  }
-});
-
-test("下架命令把 v2 closed 回执识别为关闭", async () => {
-  const harness = createAdminRequestHarness();
-  try {
-    harness.installBrowserRequest();
-    const { host } = harness.registerHost();
-    const { restore } = installWriteFetch((request) => {
-      if (!request.path.endsWith("/delist")) {
-        throw new Error(`未预期的 Admin 写入 ${request.path}`);
-      }
+  harness.installBrowserRequest();
+  const { host } = harness.registerHost();
+  const { writes, restore } = installWriteFetch((request) => {
+    const commandId = commandIdOf(request);
+    if (request.path.endsWith("/delist")) {
       return Response.json({
         code: "ok",
         message: "",
         data: {
           schema_version: 2,
           operation: "admin_delist",
-          disposition: "closed",
-          command_id: commandIdOf(request),
+          disposition: "hold_set",
+          command_id: commandId,
           listing_id: LISTING,
           listing_version: 4,
-          state: "closed",
+          state: "held_off_market",
+          hold_id: HOLD,
         },
       });
-    });
-    try {
-      const command = await prepareAdminHold(host, LISTING, 3, "运营夹具");
-      const result = await command(COMMAND, new AbortController().signal);
-      expect(result.ok && result.value.kind).toBe("closed");
-      expect(result.ok && result.value.receipt.disposition).toBe("closed");
-    } finally {
-      restore();
     }
+    if (request.path.endsWith("/release-hold")) {
+      return Response.json({
+        code: "ok",
+        message: "",
+        data: {
+          schema_version: 2,
+          operation: "release_hold",
+          disposition: "hold_released",
+          command_id: commandId,
+          listing_id: LISTING,
+          listing_version: 4,
+          state: "held_off_market",
+          hold_id: HOLD,
+        },
+      });
+    }
+    throw new Error(`未预期的 Admin 写入 ${request.path}`);
+  });
+  const holdCommand = await prepareAdminHold(host, LISTING, 3, "运营夹具");
+  const hold = await holdCommand(COMMAND, new AbortController().signal);
+  expect(hold.ok && hold.value.kind).toBe("hold");
+  const releaseCommand = await prepareAdminReleaseHold(host, LISTING, 3, HOLD);
+  const release = await releaseCommand(COMMAND, new AbortController().signal);
+  expect(release.ok && release.value.disposition).toBe("hold_released");
+  expect(writes.map((request) => request.path)).toEqual([
+    `/api/v2/admin/consignment/listings/${LISTING}/delist`,
+    `/api/v2/admin/consignment/listings/${LISTING}/release-hold`,
+  ]);
+  restore();
+});
+
+test("下架命令把 v2 closed 回执识别为关闭", async () => {
+  const harness = createAdminRequestHarness();
+  harness.installBrowserRequest();
+  const { host } = harness.registerHost();
+  const { restore } = installWriteFetch((request) => {
+    if (!request.path.endsWith("/delist")) {
+      throw new Error(`未预期的 Admin 写入 ${request.path}`);
+    }
+    return Response.json({
+      code: "ok",
+      message: "",
+      data: {
+        schema_version: 2,
+        operation: "admin_delist",
+        disposition: "closed",
+        command_id: commandIdOf(request),
+        listing_id: LISTING,
+        listing_version: 4,
+        state: "closed",
+      },
+    });
+  });
+  try {
+    const command = await prepareAdminHold(host, LISTING, 3, "运营夹具");
+    const result = await command(COMMAND, new AbortController().signal);
+    expect(result.ok && result.value.kind).toBe("closed");
+    expect(result.ok && result.value.receipt.disposition).toBe("closed");
   } finally {
-    harness.cleanup();
+    restore();
   }
 });
 
@@ -376,35 +368,31 @@ for (const [label, mismatch] of [
 ] as const) {
   test(`下架回执的 ${label} 不符时判为结果未知`, async () => {
     const harness = createAdminRequestHarness();
+    harness.installBrowserRequest();
+    const { host } = harness.registerHost();
+    const { restore } = installWriteFetch((request) =>
+      Response.json({
+        code: "ok",
+        message: "",
+        data: {
+          schema_version: 2,
+          operation: "admin_delist",
+          disposition: "closed",
+          command_id: commandIdOf(request),
+          listing_id: LISTING,
+          listing_version: 4,
+          state: "closed",
+          ...mismatch,
+        },
+      }),
+    );
     try {
-      harness.installBrowserRequest();
-      const { host } = harness.registerHost();
-      const { restore } = installWriteFetch((request) =>
-        Response.json({
-          code: "ok",
-          message: "",
-          data: {
-            schema_version: 2,
-            operation: "admin_delist",
-            disposition: "closed",
-            command_id: commandIdOf(request),
-            listing_id: LISTING,
-            listing_version: 4,
-            state: "closed",
-            ...mismatch,
-          },
-        }),
-      );
-      try {
-        const command = await prepareAdminHold(host, LISTING, 3, "运营夹具");
-        const result = await command(COMMAND, new AbortController().signal);
-        expect(result.ok).toBe(false);
-        expect(!result.ok && result.error.kind).toBe("outcome-unknown");
-      } finally {
-        restore();
-      }
+      const command = await prepareAdminHold(host, LISTING, 3, "运营夹具");
+      const result = await command(COMMAND, new AbortController().signal);
+      expect(result.ok).toBe(false);
+      expect(!result.ok && result.error.kind).toBe("outcome-unknown");
     } finally {
-      harness.cleanup();
+      restore();
     }
   });
 }

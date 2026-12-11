@@ -4,12 +4,7 @@ import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { Show } from "solid-js";
 
-import {
-  installFixtureFetch,
-  parseJsonObject,
-  recordRequest,
-  TEST_SESSION_BODY,
-} from "../../api/api-request-fixture";
+import { parseJsonObject, recordRequest, TEST_SESSION_BODY } from "../../api/api-request-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
 import { settle } from "../solid-dom-fixture";
@@ -78,7 +73,7 @@ test("解除止售提交 hold_id 与读到的版本，成功后重读详情", as
     tree.requests.installBrowserRequest();
     const posts: string[] = [];
     const calls: string[] = [];
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const request = recordRequest(input, init);
       calls.push(requestPath(request));
       switch (requestPath(request)) {
@@ -93,22 +88,18 @@ test("解除止售提交 hold_id 与读到的版本，成功后重读详情", as
           throw new Error("未预期的内存请求");
       }
     });
-    try {
-      mount();
-      await settle();
-      confirmRelease(tree);
-      await settle();
-      expect(posts).toHaveLength(1);
-      expect(parseJsonObject(posts[0] ?? "", "解除止售命令")).toEqual({
-        command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
-        expected_version: 3,
-        hold_id: HOLD_ID,
-      });
-      expect(calls).toEqual([DETAIL, SESSION, RELEASE_HOLD, DETAIL]);
-      expect(tree.find((node) => node.textContent === "已解除运营止售")).not.toBeNull();
-    } finally {
-      restore();
-    }
+    mount();
+    await settle();
+    confirmRelease(tree);
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(parseJsonObject(posts[0] ?? "", "解除止售命令")).toEqual({
+      command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+      expected_version: 3,
+      hold_id: HOLD_ID,
+    });
+    expect(calls).toEqual([DETAIL, SESSION, RELEASE_HOLD, DETAIL]);
+    expect(tree.find((node) => node.textContent === "已解除运营止售")).not.toBeNull();
   });
 });
 
@@ -123,7 +114,7 @@ for (const [label, version, holdId] of [
     await withDetail(async (tree, mount) => {
       tree.requests.installBrowserRequest();
       const posts: string[] = [];
-      const restore = installFixtureFetch(async (input, init) => {
+      tree.requests.installFetchHandler(async (input, init) => {
         const request = recordRequest(input, init);
         switch (requestPath(request)) {
           case DETAIL:
@@ -141,21 +132,17 @@ for (const [label, version, holdId] of [
             throw new Error("未预期的内存请求");
         }
       });
-      try {
-        mount();
-        await settle();
-        confirmRelease(tree);
-        await settle();
-        expect(tree.find((node) => node.textContent === "已解除运营止售")).toBeNull();
-        expect(button(tree, "解除止售")?.disabled).toBe(true);
-        requireElement(button(tree, "原样重试"), "原样重试").click();
-        await settle();
-        expect(posts).toHaveLength(2);
-        expect(posts[1]).toEqual(posts[0]);
-        expect(button(tree, "原样重试")).not.toBeNull();
-      } finally {
-        restore();
-      }
+      mount();
+      await settle();
+      confirmRelease(tree);
+      await settle();
+      expect(tree.find((node) => node.textContent === "已解除运营止售")).toBeNull();
+      expect(button(tree, "解除止售")?.disabled).toBe(true);
+      requireElement(button(tree, "原样重试"), "原样重试").click();
+      await settle();
+      expect(posts).toHaveLength(2);
+      expect(posts[1]).toEqual(posts[0]);
+      expect(button(tree, "原样重试")).not.toBeNull();
     });
   });
 }
@@ -169,7 +156,7 @@ test("准备解除止售期间禁用取消按钮；刷新或卸载后不再提�
       );
       tree.requests.installBrowserRequest();
       const posts: string[] = [];
-      const restore = installFixtureFetch(async (input, init) => {
+      tree.requests.installFetchHandler(async (input, init) => {
         const request = recordRequest(input, init);
         switch (requestPath(request)) {
           case DETAIL:
@@ -184,33 +171,29 @@ test("准备解除止售期间禁用取消按钮；刷新或卸载后不再提�
         }
       });
       const mounted = createCell(true);
-      try {
-        tree.mount(() =>
-          Show({
-            get when() {
-              return mounted();
-            },
-            get children() {
-              return detailPage({ params: { listing_id: LISTING_ID }, query: {} });
-            },
-          }),
-        );
-        await settle();
-        confirmRelease(tree);
+      tree.mount(() =>
+        Show({
+          get when() {
+            return mounted();
+          },
+          get children() {
+            return detailPage({ params: { listing_id: LISTING_ID }, query: {} });
+          },
+        }),
+      );
+      await settle();
+      confirmRelease(tree);
 
-        const cancel = requireElement(button(tree, "取消"), "解除止售取消按钮");
-        expect(cancel.disabled).toBe(true);
+      const cancel = requireElement(button(tree, "取消"), "解除止售取消按钮");
+      expect(cancel.disabled).toBe(true);
 
-        if (scenario === "refresh") {
-          requireElement(button(tree, "刷新记录"), "刷新记录").click();
-        } else {
-          mounted.set(false);
-        }
-        await settle();
-        expect(posts).toHaveLength(0);
-      } finally {
-        restore();
+      if (scenario === "refresh") {
+        requireElement(button(tree, "刷新记录"), "刷新记录").click();
+      } else {
+        mounted.set(false);
       }
+      await settle();
+      expect(posts).toHaveLength(0);
     });
   }
 });

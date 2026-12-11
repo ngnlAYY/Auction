@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { createRouter, type Router, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { cleanupAfterTest, overrideContext } from "@auction/web-shared/testing/cleanup-fixture";
 import { type Component, createComponent, createRoot, flush } from "solid-js";
 
 import { ADMIN_ROUTES } from "../router/route";
@@ -25,17 +26,12 @@ function fakeRouter(replace: (href: string) => void): Router {
 }
 
 function mountWithRouter(router: Router, component: Component): void {
-  const previous = RouterContext.defaultValue;
-  RouterContext.defaultValue = router;
-  try {
-    createRoot((dispose) => {
-      createComponent(component, {});
-      flush();
-      dispose();
-    });
-  } finally {
-    RouterContext.defaultValue = previous;
-  }
+  overrideContext(RouterContext, router);
+  createRoot((dispose) => {
+    createComponent(component, {});
+    flush();
+    dispose();
+  });
 }
 
 function openAdminRouter(initialUrl: string, normalize = false) {
@@ -44,12 +40,13 @@ function openAdminRouter(initialUrl: string, normalize = false) {
     normalizeColdStartAdminLocation();
   }
   const normalizationWrites = opened.fake.writes.length;
-  let dispose = (): void => {};
+  let disposeRouter = (): void => {};
   const router = createRoot((disposeRoot) => {
-    dispose = disposeRoot;
+    disposeRouter = disposeRoot;
     return createRouter({ routes: ADMIN_ROUTES });
   });
-  return { ...opened, router, normalizationWrites, disposeRouter: dispose };
+  cleanupAfterTest(disposeRouter);
+  return { ...opened, router, normalizationWrites, disposeRouter };
 }
 
 test("冷启动规范化丢掉裸问号、裸片段和被路径规范化应丢弃的后缀", () => {
@@ -79,27 +76,18 @@ test("冷启动规范化丢掉裸问号、裸片段和被路径规范化应丢�
 
 test("Setup 冷启动在一次决策里丢弃后缀，重复初始化不再写历史", () => {
   const opened = installFakeWindow("/setup/?x=1#step");
-  try {
-    normalizeColdStartAdminLocation();
-    expect(opened.fake.writes).toHaveLength(1);
-    expect(opened.fake.location.href).toBe(new URL("/setup", "https://auction.test").href);
-    normalizeColdStartAdminLocation();
-    expect(opened.fake.writes).toHaveLength(1);
-  } finally {
-    opened.restore();
-  }
+  normalizeColdStartAdminLocation();
+  expect(opened.fake.writes).toHaveLength(1);
+  expect(opened.fake.location.href).toBe(new URL("/setup", "https://auction.test").href);
+  normalizeColdStartAdminLocation();
+  expect(opened.fake.writes).toHaveLength(1);
 });
 
 test("Setup 冷启动接入路由后仍停在 /setup", () => {
   const opened = openAdminRouter("/setup/?x=1#step", true);
-  try {
-    expect(opened.normalizationWrites).toBe(1);
-    expect(opened.router.current()).toMatchObject({ kind: "matched", name: "Setup" });
-    expect(opened.router.currentLocationString()).toBe("/setup");
-  } finally {
-    opened.disposeRouter();
-    opened.restore();
-  }
+  expect(opened.normalizationWrites).toBe(1);
+  expect(opened.router.current()).toMatchObject({ kind: "matched", name: "Setup" });
+  expect(opened.router.currentLocationString()).toBe("/setup");
 });
 
 test("return 参数的解析、路径边界与登录页拒绝规则", () => {
@@ -127,36 +115,27 @@ test("return 参数的解析、路径边界与登录页拒绝规则", () => {
 test("登录链接编码完整站内地址，登录页自身回到根路径", () => {
   const opened = installFakeWindow("/audit/?page=2#audit");
   const calls: string[] = [];
-  try {
-    mountWithRouter(
-      fakeRouter((href) => calls.push(href)),
-      AdminLoginRedirect,
-    );
-    expect(calls).toEqual(["/login?return=%2Faudit%2F%3Fpage%3D2%23audit"]);
-    opened.fake.location.href = new URL("/login", opened.fake.location).href;
-    calls.length = 0;
-    mountWithRouter(
-      fakeRouter((href) => calls.push(href)),
-      AdminLoginRedirect,
-    );
-    expect(calls).toEqual(["/login?return=%2F"]);
-  } finally {
-    opened.restore();
-  }
+  mountWithRouter(
+    fakeRouter((href) => calls.push(href)),
+    AdminLoginRedirect,
+  );
+  expect(calls).toEqual(["/login?return=%2Faudit%2F%3Fpage%3D2%23audit"]);
+  opened.fake.location.href = new URL("/login", opened.fake.location).href;
+  calls.length = 0;
+  mountWithRouter(
+    fakeRouter((href) => calls.push(href)),
+    AdminLoginRedirect,
+  );
+  expect(calls).toEqual(["/login?return=%2F"]);
 });
 
 test("共享 replace 保留历史条目键并同步路由匹配", () => {
   const opened = openAdminRouter("/login?return=%2Faudit%3Fpage%3D2");
-  try {
-    const key = opened.router.currentEntryKey();
-    mountWithRouter(opened.router, AdminReturnRedirect);
-    expect(opened.router.current()).toMatchObject({ kind: "matched", name: "Audit" });
-    expect(opened.router.currentLocationString()).toBe("/audit?page=2");
-    expect(opened.router.currentEntryKey()).toBe(key);
-  } finally {
-    opened.disposeRouter();
-    opened.restore();
-  }
+  const key = opened.router.currentEntryKey();
+  mountWithRouter(opened.router, AdminReturnRedirect);
+  expect(opened.router.current()).toMatchObject({ kind: "matched", name: "Audit" });
+  expect(opened.router.currentLocationString()).toBe("/audit?page=2");
+  expect(opened.router.currentEntryKey()).toBe(key);
 });
 
 test("共享 replace 保留条目键，但会去掉尾斜杠与裸问号", () => {
@@ -180,21 +159,16 @@ test("共享 replace 保留条目键，但会去掉尾斜杠与裸问号", () =>
 
 test("冷启动 return 不覆盖之后的会话失效回跳", () => {
   const opened = openAdminRouter("/alerts?return=%2Faudit", true);
-  try {
-    expect(opened.normalizationWrites).toBe(0);
-    opened.router.push("/audit");
-    expect(opened.router.currentLocationString()).toBe("/audit");
-    const key = opened.router.currentEntryKey();
-    opened.router.replace("/login?return=%2Faudit");
-    expect(opened.router.currentEntryKey()).toBe(key);
-    mountWithRouter(opened.router, AdminReturnRedirect);
-    expect(opened.router.currentLocationString()).toBe("/audit");
-    expect(opened.router.current()).toMatchObject({ kind: "matched", name: "Audit" });
-    expect(opened.router.currentEntryKey()).toBe(key);
-  } finally {
-    opened.disposeRouter();
-    opened.restore();
-  }
+  expect(opened.normalizationWrites).toBe(0);
+  opened.router.push("/audit");
+  expect(opened.router.currentLocationString()).toBe("/audit");
+  const key = opened.router.currentEntryKey();
+  opened.router.replace("/login?return=%2Faudit");
+  expect(opened.router.currentEntryKey()).toBe(key);
+  mountWithRouter(opened.router, AdminReturnRedirect);
+  expect(opened.router.currentLocationString()).toBe("/audit");
+  expect(opened.router.current()).toMatchObject({ kind: "matched", name: "Audit" });
+  expect(opened.router.currentEntryKey()).toBe(key);
 });
 
 test("admin_login_return_accepts_local_query_and_fragment：登录回跳接受本地查询与片段", () => {

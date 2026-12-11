@@ -77,39 +77,35 @@ test("寄售 MM 通知总开关默认为关闭，填写原因并确认后开启�
     });
   });
 
-  try {
-    page.mount(() => fixture.createComponent(fixture.runtimeSwitches.RuntimeSwitchCard, {}));
-    await settle();
-    expect(page.root.textContent).toContain("admin-mm-notify-disabled");
+  page.mount(() => fixture.createComponent(fixture.runtimeSwitches.RuntimeSwitchCard, {}));
+  await settle();
+  expect(page.root.textContent).toContain("admin-mm-notify-disabled");
 
-    const reasonInput = required(
-      page.document.getElementById("admin-mm-notify-reason"),
-      "寄售 MM 通知原因输入框",
-    );
-    reasonInput.input("按维护要求开启寄售邮件通知");
-    flush();
+  const reasonInput = required(
+    page.document.getElementById("admin-mm-notify-reason"),
+    "寄售 MM 通知原因输入框",
+  );
+  reasonInput.input("按维护要求开启寄售邮件通知");
+  flush();
 
-    const form = required(
-      findElement(page.root, (element) => element.getAttribute("action") === WRITE_PATH),
-      "寄售 MM 通知表单",
-    );
-    expect(maybeButton(page.root, "admin-mm-notify-enable")).not.toBeNull();
-    expect(form.submit()).toBe(true);
-    flush();
-    expect(page.root.textContent).toContain("admin-mm-notify-confirm-enable");
+  const form = required(
+    findElement(page.root, (element) => element.getAttribute("action") === WRITE_PATH),
+    "寄售 MM 通知表单",
+  );
+  expect(maybeButton(page.root, "admin-mm-notify-enable")).not.toBeNull();
+  expect(form.submit()).toBe(true);
+  flush();
+  expect(page.root.textContent).toContain("admin-mm-notify-confirm-enable");
 
-    const confirmBtn = maybeButton(page.root, "admin-pause-confirm");
-    expect(confirmBtn).not.toBeNull();
-    confirmBtn?.click();
-    await settle();
+  const confirmBtn = maybeButton(page.root, "admin-pause-confirm");
+  expect(confirmBtn).not.toBeNull();
+  confirmBtn?.click();
+  await settle();
 
-    expect(sent).toHaveLength(1);
-    const posted = jsonObject(accepted(parseJson(sent[0] ?? "")));
-    expect(posted.enabled).toBe(true);
-    expect(posted.expected_revision).toBe(0);
-    expect(posted.reason).toBe("按维护要求开启寄售邮件通知");
-    expect(page.root.textContent).toContain("admin-mm-notify-enabled");
-  } finally {
-    page.dispose();
-  }
+  expect(sent).toHaveLength(1);
+  const posted = jsonObject(accepted(parseJson(sent[0] ?? "")));
+  expect(posted.enabled).toBe(true);
+  expect(posted.expected_revision).toBe(0);
+  expect(posted.reason).toBe("按维护要求开启寄售邮件通知");
+  expect(page.root.textContent).toContain("admin-mm-notify-enabled");
 });

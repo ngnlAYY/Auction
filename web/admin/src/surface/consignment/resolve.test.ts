@@ -6,12 +6,7 @@ import { ResolveOrderRequestSchema } from "@auction/contracts/dto/admin/consignm
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { is } from "valibot";
 
-import {
-  installFixtureFetch,
-  parseJsonObject,
-  recordRequest,
-  TEST_SESSION_BODY,
-} from "../../api/api-request-fixture";
+import { parseJsonObject, recordRequest, TEST_SESSION_BODY } from "../../api/api-request-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
 import { settle } from "../solid-dom-fixture";
@@ -107,7 +102,7 @@ test("未知写：保留原命令 ID 与原正文，只能原样重试", async (
   await withPanel(async (tree, mount) => {
     tree.requests.installBrowserRequest();
     const posts: string[] = [];
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const request = recordRequest(input, init);
       switch (requestPath(request)) {
         case SESSION:
@@ -120,32 +115,28 @@ test("未知写：保留原命令 ID 与原正文，只能原样重试", async (
           throw new Error("未预期的内存请求");
       }
     });
-    try {
-      mount();
-      await settle();
-      submitForm(tree, "refund_lost");
-      await settle();
-      expect(posts).toHaveLength(1);
-      expect(parseJsonObject(posts[0] ?? "", "订单处置命令")).toEqual({
-        command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
-        expected_version: 3,
-        action: "refund_lost",
-        evidence_id: EVIDENCE,
-      });
-      // 未决期间不能提交新命令（包括排入复核），只能原样重试。
-      const submit = tree.find(
-        (node) => node.tag === "button" && node.getAttribute("type") === "submit",
-      );
-      expect(submit?.disabled).toBe(true);
-      requireElement(button(tree, "原样重试"), "原样重试").click();
-      await settle();
-      expect(posts).toHaveLength(2);
-      expect(posts[1]).toEqual(posts[0]);
-      expect(button(tree, "原样重试")).toBeNull();
-      expect(present(tree, "处置已记录，订单版本 4。")).toBe(true);
-    } finally {
-      restore();
-    }
+    mount();
+    await settle();
+    submitForm(tree, "refund_lost");
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(parseJsonObject(posts[0] ?? "", "订单处置命令")).toEqual({
+      command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+      expected_version: 3,
+      action: "refund_lost",
+      evidence_id: EVIDENCE,
+    });
+    // 未决期间不能提交新命令（包括排入复核），只能原样重试。
+    const submit = tree.find(
+      (node) => node.tag === "button" && node.getAttribute("type") === "submit",
+    );
+    expect(submit?.disabled).toBe(true);
+    requireElement(button(tree, "原样重试"), "原样重试").click();
+    await settle();
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toEqual(posts[0]);
+    expect(button(tree, "原样重试")).toBeNull();
+    expect(present(tree, "处置已记录，订单版本 4。")).toBe(true);
   });
 });
 
@@ -153,7 +144,7 @@ test("相反付款未了结：确定拒绝，显示专用提示且不提供重�
   await withPanel(async (tree, mount) => {
     tree.requests.installBrowserRequest();
     let posts = 0;
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const request = recordRequest(input, init);
       switch (requestPath(request)) {
         case SESSION:
@@ -165,54 +156,46 @@ test("相反付款未了结：确定拒绝，显示专用提示且不提供重�
           throw new Error("未预期的内存请求");
       }
     });
-    try {
-      mount();
-      await settle();
-      submitForm(tree, "refund_returned");
-      await settle();
-      expect(posts).toBe(1);
-      expect(present(tree, "相反方向的付款仍未了结，不能转为退款。")).toBe(true);
-      expect(button(tree, "原样重试")).toBeNull();
-    } finally {
-      restore();
-    }
+    mount();
+    await settle();
+    submitForm(tree, "refund_returned");
+    await settle();
+    expect(posts).toBe(1);
+    expect(present(tree, "相反方向的付款仍未了结，不能转为退款。")).toBe(true);
+    expect(button(tree, "原样重试")).toBeNull();
   });
 });
 
 test("表单动作是 wire 闭集的子集，且每个动作都能组成合法请求", async () => {
   await withPanel(async (tree, mount) => {
     tree.requests.installBrowserRequest();
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const request = recordRequest(input, init);
       if (requestPath(request) === SESSION) return Response.json(TEST_SESSION_BODY);
       throw new Error("未预期的内存请求");
     });
-    try {
-      mount();
-      await settle();
-      const actions = tree
-        .elements((node) => node.tag === "option")
-        .map((node) => node.getAttribute("value"));
-      expect(actions).toEqual([
-        "cancel_unpaid",
-        "refund_returned",
-        "refund_lost",
-        "refund_season",
-        "retain_entitlement",
-        "redispatch_original",
-      ]);
-      for (const action of actions) {
-        expect(
-          is(ResolveOrderRequestSchema, {
-            command_id: "30000000-0000-4000-8000-0000000000aa",
-            expected_version: 1,
-            action,
-            evidence_id: EVIDENCE,
-          }),
-        ).toBe(true);
-      }
-    } finally {
-      restore();
+    mount();
+    await settle();
+    const actions = tree
+      .elements((node) => node.tag === "option")
+      .map((node) => node.getAttribute("value"));
+    expect(actions).toEqual([
+      "cancel_unpaid",
+      "refund_returned",
+      "refund_lost",
+      "refund_season",
+      "retain_entitlement",
+      "redispatch_original",
+    ]);
+    for (const action of actions) {
+      expect(
+        is(ResolveOrderRequestSchema, {
+          command_id: "30000000-0000-4000-8000-0000000000aa",
+          expected_version: 1,
+          action,
+          evidence_id: EVIDENCE,
+        }),
+      ).toBe(true);
     }
   });
 });
@@ -221,7 +204,7 @@ test("证据 ID 输入遵循 rustTrim：不吞 \\uFEFF 且阻止发送（WS-13�
   await withPanel(async (tree, mount) => {
     tree.requests.installBrowserRequest();
     const posts: string[] = [];
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const request = recordRequest(input, init);
       switch (requestPath(request)) {
         case SESSION:
@@ -233,28 +216,24 @@ test("证据 ID 输入遵循 rustTrim：不吞 \\uFEFF 且阻止发送（WS-13�
           throw new Error("未预期的内存请求");
       }
     });
-    try {
-      mount();
-      await settle();
-      const input = requireElement(
-        tree.find((node) => node.getAttribute("id") === "resolve-evidence"),
-        "证据 ID 输入",
-      );
-      input.input(`\uFEFF${EVIDENCE}`);
-      requireElement(
-        tree.find((node) => node.tag === "form"),
-        "订单处置表单",
-      ).submit();
-      await settle();
-      expect(posts).toHaveLength(0);
-      expect(input.getAttribute("aria-invalid")).toBe("true");
-      expect(input.getAttribute("aria-describedby")).toBe("resolve-evidence-error");
-      expect(
-        tree.find((node) => node.getAttribute("id") === "resolve-evidence-error"),
-      ).not.toBeNull();
-    } finally {
-      restore();
-    }
+    mount();
+    await settle();
+    const input = requireElement(
+      tree.find((node) => node.getAttribute("id") === "resolve-evidence"),
+      "证据 ID 输入",
+    );
+    input.input(`\uFEFF${EVIDENCE}`);
+    requireElement(
+      tree.find((node) => node.tag === "form"),
+      "订单处置表单",
+    ).submit();
+    await settle();
+    expect(posts).toHaveLength(0);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).toBe("resolve-evidence-error");
+    expect(
+      tree.find((node) => node.getAttribute("id") === "resolve-evidence-error"),
+    ).not.toBeNull();
   });
 });
 
@@ -267,7 +246,7 @@ test.each([
   await withPanel(async (tree, mount) => {
     tree.requests.installBrowserRequest();
     const posts: string[] = [];
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const request = recordRequest(input, init);
       if (requestPath(request) === SESSION) return Response.json(TEST_SESSION_BODY);
       if (requestPath(request) !== target) throw new Error("未预期的内存请求");
@@ -285,26 +264,22 @@ test.each([
             version,
           );
     });
-    try {
-      mount();
-      await settle();
-      if (kind === "recheck") requireElement(button(tree, "排入复核"), "排入复核").click();
-      else submitForm(tree, "redispatch_original");
-      await settle();
-      expect(posts).toHaveLength(1);
-      expect(parseJsonObject(posts[0] ?? "", "排队命令")).toMatchObject({
-        command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
-        expected_version: 3,
-      });
-      expect(button(tree, "排入复核")?.disabled).toBe(true);
-      expect(present(tree, done)).toBe(false);
-      requireElement(button(tree, "原样重试"), "原样重试").click();
-      await settle();
-      expect(posts).toHaveLength(2);
-      expect(posts[1]).toEqual(posts[0]);
-      expect(present(tree, done)).toBe(true);
-    } finally {
-      restore();
-    }
+    mount();
+    await settle();
+    if (kind === "recheck") requireElement(button(tree, "排入复核"), "排入复核").click();
+    else submitForm(tree, "redispatch_original");
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(parseJsonObject(posts[0] ?? "", "排队命令")).toMatchObject({
+      command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+      expected_version: 3,
+    });
+    expect(button(tree, "排入复核")?.disabled).toBe(true);
+    expect(present(tree, done)).toBe(false);
+    requireElement(button(tree, "原样重试"), "原样重试").click();
+    await settle();
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toEqual(posts[0]);
+    expect(present(tree, done)).toBe(true);
   });
 });

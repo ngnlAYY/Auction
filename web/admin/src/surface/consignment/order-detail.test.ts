@@ -130,7 +130,7 @@ test("未知写后手动刷新订单详情时，未决命令面板仍保留在�
   await withOrderDetail(async (tree, mount) => {
     tree.requests.installBrowserRequest();
     let resolves = 0;
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const request = recordRequest(input, init);
       switch (requestPath(request)) {
         case SESSION:
@@ -146,20 +146,16 @@ test("未知写后手动刷新订单详情时，未决命令面板仍保留在�
           throw new Error(`未预期请求 ${requestPath(request)}`);
       }
     });
-    try {
-      mount();
-      await settle();
-      submitResolve(tree);
-      await settle();
-      expect(resolves).toBe(1);
-      expect(button(tree, "原样重试")).not.toBeNull();
+    mount();
+    await settle();
+    submitResolve(tree);
+    await settle();
+    expect(resolves).toBe(1);
+    expect(button(tree, "原样重试")).not.toBeNull();
 
-      requireElement(button(tree, "刷新记录"), "刷新记录").click();
-      await settle();
-      expect(button(tree, "原样重试")).not.toBeNull();
-    } finally {
-      restore();
-    }
+    requireElement(button(tree, "刷新记录"), "刷新记录").click();
+    await settle();
+    expect(button(tree, "原样重试")).not.toBeNull();
   });
 });
 
@@ -197,7 +193,7 @@ test("重复类型的证据条目无键碰撞，且同键条目刷新后响应�
       page: 1,
       page_size: 20,
     };
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const request = recordRequest(input, init);
       switch (requestPath(request)) {
         case SESSION:
@@ -211,26 +207,22 @@ test("重复类型的证据条目无键碰撞，且同键条目刷新后响应�
           throw new Error(`未预期请求 ${requestPath(request)}`);
       }
     });
-    try {
-      mount();
-      await settle();
-      const rows = tree.elements(
-        (node) =>
-          node.getAttribute("class")?.includes("admin-consignment-detail__evidence-item") ?? false,
-      );
-      expect(rows).toHaveLength(3);
-      expect(rows[2]?.textContent).toContain("否");
+    mount();
+    await settle();
+    const rows = tree.elements(
+      (node) =>
+        node.getAttribute("class")?.includes("admin-consignment-detail__evidence-item") ?? false,
+    );
+    expect(rows).toHaveLength(3);
+    expect(rows[2]?.textContent).toContain("否");
 
-      requireElement(button(tree, "刷新记录"), "刷新记录").click();
-      await settle();
-      const updatedRows = tree.elements(
-        (node) =>
-          node.getAttribute("class")?.includes("admin-consignment-detail__evidence-item") ?? false,
-      );
-      expect(updatedRows).toHaveLength(3);
-      expect(updatedRows[2]?.textContent).toContain("是");
-    } finally {
-      restore();
-    }
+    requireElement(button(tree, "刷新记录"), "刷新记录").click();
+    await settle();
+    const updatedRows = tree.elements(
+      (node) =>
+        node.getAttribute("class")?.includes("admin-consignment-detail__evidence-item") ?? false,
+    );
+    expect(updatedRows).toHaveLength(3);
+    expect(updatedRows[2]?.textContent).toContain("是");
   });
 });

@@ -125,7 +125,7 @@ async function withEntry(
     );
     tree.requests.installBrowserRequest();
     const server: Server = { proofs: [], confirms: [] };
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const request = recordRequest(input, init);
       switch (new URL(request.url, "https://auction.test").pathname) {
         case DETAIL:
@@ -144,13 +144,9 @@ async function withEntry(
           throw new Error("未预期的内存请求");
       }
     });
-    try {
-      tree.mount(() => detailPage({ params: { listing_id: LISTING_ID }, query: {} }));
-      await settle();
-      await run(tree, server);
-    } finally {
-      restore();
-    }
+    tree.mount(() => detailPage({ params: { listing_id: LISTING_ID }, query: {} }));
+    await settle();
+    await run(tree, server);
   });
 }
 

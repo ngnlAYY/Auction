@@ -138,33 +138,29 @@ afterEach(endConfigTestLock);
 test("keyed_config_editor_reports_a_new_snapshot_historical_number_immediately", async () => {
   const snapshot = workerProjection();
   const page = configDocumentPage(() => configReadReply(snapshot), "重读测试快照");
-  try {
-    page.mount();
-    await settle();
-    const input = inputAt(page.root, PATH);
-    input.input("0");
-    flush();
-    input.blur();
-    flush();
-    expect(input.getAttribute("aria-invalid")).toBe("true");
-    input.input("60");
-    flush();
-    expect(input.getAttribute("aria-invalid")).toBe("false");
+  page.mount();
+  await settle();
+  const input = inputAt(page.root, PATH);
+  input.input("0");
+  flush();
+  input.blur();
+  flush();
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  input.input("60");
+  flush();
+  expect(input.getAttribute("aria-invalid")).toBe("false");
 
-    objectAt(snapshot.data.document, "operations.worker").poll_interval_seconds = 0;
-    snapshot.data.fingerprint = fingerprint("2");
-    clickButton(page.root, "重读测试快照");
-    await settle();
-    const rebuilt = inputAt(page.root, PATH);
-    expect(rebuilt).not.toBe(input);
-    expect(rebuilt.value).toBe("0");
-    expect(rebuilt.getAttribute("aria-invalid")).toBe("true");
-    const description = required(rebuilt.getAttribute("aria-describedby"), "字段错误关联");
-    expect(page.document.getElementById(description)).not.toBeNull();
-    expect(page.requests.map(({ method }) => method)).toEqual(["GET", "GET"]);
-  } finally {
-    page.dispose();
-  }
+  objectAt(snapshot.data.document, "operations.worker").poll_interval_seconds = 0;
+  snapshot.data.fingerprint = fingerprint("2");
+  clickButton(page.root, "重读测试快照");
+  await settle();
+  const rebuilt = inputAt(page.root, PATH);
+  expect(rebuilt).not.toBe(input);
+  expect(rebuilt.value).toBe("0");
+  expect(rebuilt.getAttribute("aria-invalid")).toBe("true");
+  const description = required(rebuilt.getAttribute("aria-describedby"), "字段错误关联");
+  expect(page.document.getElementById(description)).not.toBeNull();
+  expect(page.requests.map(({ method }) => method)).toEqual(["GET", "GET"]);
 });
 
 test("background_reads_keep_the_edited_field_and_its_error", async () => {
@@ -176,71 +172,67 @@ test("background_reads_keep_the_edited_field_and_its_error", async () => {
     (_request, _init, index) => required(reads[index], "读取回执")(),
     "后台重读",
   );
-  try {
-    page.mount();
-    await settle();
-    const initial = inputAt(page.root, PATH);
-    const region = statusRegion(page.root, WORKER_UNKNOWN, false);
-    const statusMutations = page.document.watchMounts(region);
-    const fieldMutations = page.document.watchMounts(initial);
-    initial.input("0");
-    flush();
-    initial.blur();
-    flush();
-    const description = required(initial.getAttribute("aria-describedby"), "字段错误关联");
-    const expectFieldKept = () => {
-      expect(inputAt(page.root, PATH)).toBe(initial);
-      expect(initial.value).toBe("0");
-      expect(initial.hasAttribute("disabled")).toBe(false);
-      expect(initial.hasAttribute("readonly")).toBe(false);
-      expect(initial.getAttribute("aria-invalid")).toBe("true");
-      expect(initial.getAttribute("aria-describedby")).toBe(description);
-      expect(fieldMutations).toEqual([]);
-    };
-    expectFieldKept();
-    clickButton(page.root, "后台重读");
-    await settle();
-    expect(page.requests).toHaveLength(2);
-    expect(noticeLine(page.root, "status", ".ui-async-state__title", LOADING)).not.toBeNull();
-    expect(statusRegion(page.root, WORKER_UNKNOWN, false)).toBe(region);
-    expect(statusMutations).toEqual([]);
-    expectFieldKept();
-    expect(button(page.root, "校验候选配置").hasAttribute("disabled")).toBe(true);
+  page.mount();
+  await settle();
+  const initial = inputAt(page.root, PATH);
+  const region = statusRegion(page.root, WORKER_UNKNOWN, false);
+  const statusMutations = page.document.watchMounts(region);
+  const fieldMutations = page.document.watchMounts(initial);
+  initial.input("0");
+  flush();
+  initial.blur();
+  flush();
+  const description = required(initial.getAttribute("aria-describedby"), "字段错误关联");
+  const expectFieldKept = () => {
+    expect(inputAt(page.root, PATH)).toBe(initial);
+    expect(initial.value).toBe("0");
+    expect(initial.hasAttribute("disabled")).toBe(false);
+    expect(initial.hasAttribute("readonly")).toBe(false);
+    expect(initial.getAttribute("aria-invalid")).toBe("true");
+    expect(initial.getAttribute("aria-describedby")).toBe(description);
+    expect(fieldMutations).toEqual([]);
+  };
+  expectFieldKept();
+  clickButton(page.root, "后台重读");
+  await settle();
+  expect(page.requests).toHaveLength(2);
+  expect(noticeLine(page.root, "status", ".ui-async-state__title", LOADING)).not.toBeNull();
+  expect(statusRegion(page.root, WORKER_UNKNOWN, false)).toBe(region);
+  expect(statusMutations).toEqual([]);
+  expectFieldKept();
+  expect(button(page.root, "校验候选配置").hasAttribute("disabled")).toBe(true);
 
-    jsonObject(snapshot.data.equipment_taxonomy).revision = "test-2";
-    snapshot.data.worker_restart_state = "consistent";
-    same.respond(configReadReply(snapshot));
-    await settle();
-    expect(page.root.textContent).not.toContain(WORKER_UNKNOWN);
-    expect(statusRegion(page.root, WORKER_CONSISTENT, false)).toBe(region);
-    expect(statusMutations).toEqual([]);
-    expectFieldKept();
-    expect(button(page.root, "校验候选配置").hasAttribute("disabled")).toBe(false);
-    expect(page.draft.form.peek().equipmentTaxonomy?.revision).toBe("test-2");
-    expect(page.draft.dirty()).toBe(true);
+  jsonObject(snapshot.data.equipment_taxonomy).revision = "test-2";
+  snapshot.data.worker_restart_state = "consistent";
+  same.respond(configReadReply(snapshot));
+  await settle();
+  expect(page.root.textContent).not.toContain(WORKER_UNKNOWN);
+  expect(statusRegion(page.root, WORKER_CONSISTENT, false)).toBe(region);
+  expect(statusMutations).toEqual([]);
+  expectFieldKept();
+  expect(button(page.root, "校验候选配置").hasAttribute("disabled")).toBe(false);
+  expect(page.draft.form.peek().equipmentTaxonomy?.revision).toBe("test-2");
+  expect(page.draft.dirty()).toBe(true);
 
-    snapshot.data.fingerprint = fingerprint("2");
-    clickButton(page.root, "后台重读");
-    await settle();
-    expect(page.requests).toHaveLength(3);
-    expect(statusRegion(page.root, WORKER_CONSISTENT, false)).toBe(region);
-    expect(statusMutations).toEqual([]);
-    changed.respond(configReadReply(snapshot));
-    await settle();
-    expect(statusRegion(page.root, WORKER_CONSISTENT, false)).toBe(region);
-    expect(statusMutations).toEqual([]);
-    expect(noticeLine(page.root, "alert", ".action-feedback--error", CONFLICT)).not.toBeNull();
-    expectFieldKept();
-    expect(button(page.root, "校验候选配置").hasAttribute("disabled")).toBe(true);
-    expect(button(page.root, "写入配置").hasAttribute("disabled")).toBe(true);
-    initial.input("60");
-    flush();
-    expect(initial.getAttribute("aria-invalid")).toBe("false");
-    expect(noticeLine(page.root, "alert", ".action-feedback--error", CONFLICT)).not.toBeNull();
-    expect(page.requests.map(({ method }) => method)).toEqual(["GET", "GET", "GET"]);
-  } finally {
-    page.dispose();
-  }
+  snapshot.data.fingerprint = fingerprint("2");
+  clickButton(page.root, "后台重读");
+  await settle();
+  expect(page.requests).toHaveLength(3);
+  expect(statusRegion(page.root, WORKER_CONSISTENT, false)).toBe(region);
+  expect(statusMutations).toEqual([]);
+  changed.respond(configReadReply(snapshot));
+  await settle();
+  expect(statusRegion(page.root, WORKER_CONSISTENT, false)).toBe(region);
+  expect(statusMutations).toEqual([]);
+  expect(noticeLine(page.root, "alert", ".action-feedback--error", CONFLICT)).not.toBeNull();
+  expectFieldKept();
+  expect(button(page.root, "校验候选配置").hasAttribute("disabled")).toBe(true);
+  expect(button(page.root, "写入配置").hasAttribute("disabled")).toBe(true);
+  initial.input("60");
+  flush();
+  expect(initial.getAttribute("aria-invalid")).toBe("false");
+  expect(noticeLine(page.root, "alert", ".action-feedback--error", CONFLICT)).not.toBeNull();
+  expect(page.requests.map(({ method }) => method)).toEqual(["GET", "GET", "GET"]);
 });
 
 test("stale_config_callbacks_cannot_validate_or_write_until_the_baseline_is_current", async () => {
@@ -269,122 +261,118 @@ test("stale_config_callbacks_cannot_validate_or_write_until_the_baseline_is_curr
   const validation = () => button(page.root, "校验候选配置");
   const save = () => button(page.root, "写入配置");
   const confirm = () => button(page.root, "确认");
-  try {
-    page.mount();
-    await settle();
-    const form = formOf(page.root);
-    const dispatchOldSubmit = captureEvent(form, "onSubmit");
-    inputAt(page.root, LEASE).input("600");
-    flush();
-    const signature = setChecked(page.draft);
-    const oldSave = save();
-    expect(oldSave.hasAttribute("disabled")).toBe(false);
-    const dispatchOldSave = captureEvent(oldSave, "onClick");
-    const original = required(page.draft.fingerprint.peek(), "原指纹");
-    page.draft.fingerprint.set(fingerprint("2"));
-    expect(dispatchOldSubmit()).toBe(true);
-    dispatchOldSave();
+  page.mount();
+  await settle();
+  const form = formOf(page.root);
+  const dispatchOldSubmit = captureEvent(form, "onSubmit");
+  inputAt(page.root, LEASE).input("600");
+  flush();
+  const signature = setChecked(page.draft);
+  const oldSave = save();
+  expect(oldSave.hasAttribute("disabled")).toBe(false);
+  const dispatchOldSave = captureEvent(oldSave, "onClick");
+  const original = required(page.draft.fingerprint.peek(), "原指纹");
+  page.draft.fingerprint.set(fingerprint("2"));
+  expect(dispatchOldSubmit()).toBe(true);
+  dispatchOldSave();
+  expect(page.draft.validating.peek()).toBe(false);
+  expect(page.draft.command.peek()).toBeNull();
+  expect(page.draft.checkedSignature.peek()).toBe(signature);
+  page.draft.fingerprint.set(original);
+  await settle();
+  expect(page.requests.map(({ method }) => method)).toEqual(["GET"]);
+
+  clickButton(page.root, "写入配置");
+  await settle();
+  const oldConfirm = confirm();
+  expect(oldConfirm.hasAttribute("disabled")).toBe(false);
+  const dispatchOldConfirm = captureEvent(oldConfirm, "onClick");
+  const frozen = structuredClone(required(page.draft.command.peek(), "冻结命令"));
+  refreshConfigDraft(page.draft);
+  expect(dispatchOldSubmit()).toBe(true);
+  dispatchOldConfirm();
+  expect(page.draft.validating.peek()).toBe(false);
+  expect(page.draft.checkedSignature.peek()).toBe(signature);
+  await settle();
+  expect(readsStarted).toBe(2);
+
+  for (const reason of [LOADING, UNAVAILABLE]) {
+    expectDialogStatus(page.root, reason);
+    expect(validation().hasAttribute("disabled")).toBe(true);
+    expect(save().hasAttribute("disabled")).toBe(true);
+    expect(confirm().hasAttribute("disabled")).toBe(true);
+    expect(captureEvent(form, "onSubmit")()).toBe(true);
+    captureEvent(save(), "onClick")();
+    captureEvent(confirm(), "onClick")();
     expect(page.draft.validating.peek()).toBe(false);
-    expect(page.draft.command.peek()).toBeNull();
-    expect(page.draft.checkedSignature.peek()).toBe(signature);
-    page.draft.fingerprint.set(original);
     await settle();
-    expect(page.requests.map(({ method }) => method)).toEqual(["GET"]);
-
-    clickButton(page.root, "写入配置");
-    await settle();
-    const oldConfirm = confirm();
-    expect(oldConfirm.hasAttribute("disabled")).toBe(false);
-    const dispatchOldConfirm = captureEvent(oldConfirm, "onClick");
-    const frozen = structuredClone(required(page.draft.command.peek(), "冻结命令"));
-    refreshConfigDraft(page.draft);
-    expect(dispatchOldSubmit()).toBe(true);
-    dispatchOldConfirm();
-    expect(page.draft.validating.peek()).toBe(false);
-    expect(page.draft.checkedSignature.peek()).toBe(signature);
-    await settle();
-    expect(readsStarted).toBe(2);
-
-    for (const reason of [LOADING, UNAVAILABLE]) {
-      expectDialogStatus(page.root, reason);
-      expect(validation().hasAttribute("disabled")).toBe(true);
-      expect(save().hasAttribute("disabled")).toBe(true);
-      expect(confirm().hasAttribute("disabled")).toBe(true);
-      expect(captureEvent(form, "onSubmit")()).toBe(true);
-      captureEvent(save(), "onClick")();
-      captureEvent(confirm(), "onClick")();
-      expect(page.draft.validating.peek()).toBe(false);
+    expect(page.requests.filter(({ method }) => method !== "GET")).toEqual([]);
+    expect(page.draft.command.peek()).toEqual(frozen);
+    if (reason === LOADING) {
+      pending.respond(apiFailure(503, "storage_unavailable", "暂不可用"));
       await settle();
-      expect(page.requests.filter(({ method }) => method !== "GET")).toEqual([]);
-      expect(page.draft.command.peek()).toEqual(frozen);
-      if (reason === LOADING) {
-        pending.respond(apiFailure(503, "storage_unavailable", "暂不可用"));
-        await settle();
-      }
     }
-    clickButton(page.root, "取消");
-    await settle();
-    expect(maybeButton(page.root, "确认")).toBeNull();
-    clickButton(page.root, "重试");
-    await settle();
-    expect(readsStarted).toBe(3);
-    retried.respond(configReadReply(snapshot));
-    await settle();
-    expect(validation().hasAttribute("disabled")).toBe(false);
-    clickButton(page.root, "写入配置");
-    await settle();
-    clickButton(page.root, "确认");
-    await settle();
-    expect(page.requests.filter(({ method }) => method === "PUT")).toHaveLength(1);
-    expect(page.draft.fingerprint.peek()).toBe(fingerprint("1"));
-    expect(readsStarted).toBe(4);
-    afterSave.respond(configReadReply(snapshot));
-    await settle();
-
-    inputAt(page.root, LEASE).input("900");
-    flush();
-    setChecked(page.draft);
-    clickButton(page.root, "写入配置");
-    await settle();
-    const externalConfirm = confirm();
-    expect(externalConfirm.hasAttribute("disabled")).toBe(false);
-    const dispatchExternalConfirm = captureEvent(externalConfirm, "onClick");
-    const externalFrozen = structuredClone(required(page.draft.command.peek(), "第二次冻结命令"));
-    expect(externalFrozen.fingerprint).toBe(fingerprint("1"));
-    expect(valueAt(externalFrozen.document, LEASE)).toBe(900);
-    snapshot.data.fingerprint = fingerprint("3");
-    refreshConfigDraft(page.draft);
-    await settle();
-    expect(readsStarted).toBe(5);
-    external.respond(configReadReply(snapshot));
-    await settle();
-    expectDialogStatus(page.root, CONFLICT);
-    const disabledConfirm = confirm();
-    expect(disabledConfirm.hasAttribute("disabled")).toBe(true);
-    for (const dispatch of [dispatchExternalConfirm, captureEvent(disabledConfirm, "onClick")]) {
-      dispatch();
-      await settle();
-      expect(page.requests).toHaveLength(6);
-      expect(page.requests.filter(({ method }) => method === "PUT")).toHaveLength(1);
-      expect(page.draft.command.peek()).toEqual(externalFrozen);
-    }
-    clickButton(page.root, "取消");
-    await settle();
-    expect(maybeButton(page.root, "确认")).toBeNull();
-    clickButton(page.root, "重新加载当前配置");
-    await settle();
-    expect(button(page.root, "放弃修改并重新加载").hasAttribute("disabled")).toBe(false);
-    expect(page.requests.map(({ method }) => method)).toEqual([
-      "GET",
-      "GET",
-      "GET",
-      "PUT",
-      "GET",
-      "GET",
-    ]);
-  } finally {
-    page.dispose();
   }
+  clickButton(page.root, "取消");
+  await settle();
+  expect(maybeButton(page.root, "确认")).toBeNull();
+  clickButton(page.root, "重试");
+  await settle();
+  expect(readsStarted).toBe(3);
+  retried.respond(configReadReply(snapshot));
+  await settle();
+  expect(validation().hasAttribute("disabled")).toBe(false);
+  clickButton(page.root, "写入配置");
+  await settle();
+  clickButton(page.root, "确认");
+  await settle();
+  expect(page.requests.filter(({ method }) => method === "PUT")).toHaveLength(1);
+  expect(page.draft.fingerprint.peek()).toBe(fingerprint("1"));
+  expect(readsStarted).toBe(4);
+  afterSave.respond(configReadReply(snapshot));
+  await settle();
+
+  inputAt(page.root, LEASE).input("900");
+  flush();
+  setChecked(page.draft);
+  clickButton(page.root, "写入配置");
+  await settle();
+  const externalConfirm = confirm();
+  expect(externalConfirm.hasAttribute("disabled")).toBe(false);
+  const dispatchExternalConfirm = captureEvent(externalConfirm, "onClick");
+  const externalFrozen = structuredClone(required(page.draft.command.peek(), "第二次冻结命令"));
+  expect(externalFrozen.fingerprint).toBe(fingerprint("1"));
+  expect(valueAt(externalFrozen.document, LEASE)).toBe(900);
+  snapshot.data.fingerprint = fingerprint("3");
+  refreshConfigDraft(page.draft);
+  await settle();
+  expect(readsStarted).toBe(5);
+  external.respond(configReadReply(snapshot));
+  await settle();
+  expectDialogStatus(page.root, CONFLICT);
+  const disabledConfirm = confirm();
+  expect(disabledConfirm.hasAttribute("disabled")).toBe(true);
+  for (const dispatch of [dispatchExternalConfirm, captureEvent(disabledConfirm, "onClick")]) {
+    dispatch();
+    await settle();
+    expect(page.requests).toHaveLength(6);
+    expect(page.requests.filter(({ method }) => method === "PUT")).toHaveLength(1);
+    expect(page.draft.command.peek()).toEqual(externalFrozen);
+  }
+  clickButton(page.root, "取消");
+  await settle();
+  expect(maybeButton(page.root, "确认")).toBeNull();
+  clickButton(page.root, "重新加载当前配置");
+  await settle();
+  expect(button(page.root, "放弃修改并重新加载").hasAttribute("disabled")).toBe(false);
+  expect(page.requests.map(({ method }) => method)).toEqual([
+    "GET",
+    "GET",
+    "GET",
+    "PUT",
+    "GET",
+    "GET",
+  ]);
 });
 
 test("config_save_and_restart_receipt_remain_visible_when_the_read_after_save_fails", async () => {
@@ -402,46 +390,38 @@ test("config_save_and_restart_receipt_remain_visible_when_the_read_after_save_fa
   });
   const saved = "运行时配置已写入 TOML 文件。";
   const restart = "请重启受影响的进程，以应用尚未生效的配置。";
-  try {
-    page.mount();
-    await settle();
-    expect(page.root.textContent).not.toContain(saved);
-    expect(page.root.textContent).not.toContain(restart);
-    const region = statusRegion(page.root, WORKER_RESTART, true);
-    const statusMutations = page.document.watchMounts(region);
-    inputAt(page.root, LEASE).input("600");
-    flush();
-    setChecked(page.draft);
-    clickButton(page.root, "写入配置");
-    await settle();
-    clickButton(page.root, "确认");
-    await settle();
-    expect(reads).toBe(2);
-    expect(noticeLine(page.root, "alert", ".ui-async-state__title", UNAVAILABLE)).not.toBeNull();
-    expect(noticeLine(page.root, "status", ".action-feedback--success", saved)).not.toBeNull();
-    expect(
-      noticeLine(page.root, "status", ".admin-runtime-config__restart", restart),
-    ).not.toBeNull();
-    expect(button(page.root, "写入配置").hasAttribute("disabled")).toBe(true);
-    expect(statusRegion(page.root, WORKER_RESTART, true)).toBe(region);
-    expect(statusMutations).toEqual([]);
+  page.mount();
+  await settle();
+  expect(page.root.textContent).not.toContain(saved);
+  expect(page.root.textContent).not.toContain(restart);
+  const region = statusRegion(page.root, WORKER_RESTART, true);
+  const statusMutations = page.document.watchMounts(region);
+  inputAt(page.root, LEASE).input("600");
+  flush();
+  setChecked(page.draft);
+  clickButton(page.root, "写入配置");
+  await settle();
+  clickButton(page.root, "确认");
+  await settle();
+  expect(reads).toBe(2);
+  expect(noticeLine(page.root, "alert", ".ui-async-state__title", UNAVAILABLE)).not.toBeNull();
+  expect(noticeLine(page.root, "status", ".action-feedback--success", saved)).not.toBeNull();
+  expect(noticeLine(page.root, "status", ".admin-runtime-config__restart", restart)).not.toBeNull();
+  expect(button(page.root, "写入配置").hasAttribute("disabled")).toBe(true);
+  expect(statusRegion(page.root, WORKER_RESTART, true)).toBe(region);
+  expect(statusMutations).toEqual([]);
 
-    snapshot.data.worker_restart_state = "consistent";
-    clickButton(page.root, "重试");
-    await settle();
-    expect(reads).toBe(3);
-    expect(page.root.textContent).not.toContain(UNAVAILABLE);
-    expect(noticeLine(page.root, "status", ".action-feedback--success", saved)).not.toBeNull();
-    expect(
-      noticeLine(page.root, "status", ".admin-runtime-config__restart", restart),
-    ).not.toBeNull();
-    expect(statusRegion(page.root, WORKER_CONSISTENT, false)).toBe(region);
-    expect(statusMutations).toEqual([]);
-    expect(page.root.textContent).not.toContain(WORKER_RESTART);
-    expect(page.requests.map(({ method }) => method)).toEqual(["GET", "PUT", "GET", "GET"]);
-  } finally {
-    page.dispose();
-  }
+  snapshot.data.worker_restart_state = "consistent";
+  clickButton(page.root, "重试");
+  await settle();
+  expect(reads).toBe(3);
+  expect(page.root.textContent).not.toContain(UNAVAILABLE);
+  expect(noticeLine(page.root, "status", ".action-feedback--success", saved)).not.toBeNull();
+  expect(noticeLine(page.root, "status", ".admin-runtime-config__restart", restart)).not.toBeNull();
+  expect(statusRegion(page.root, WORKER_CONSISTENT, false)).toBe(region);
+  expect(statusMutations).toEqual([]);
+  expect(page.root.textContent).not.toContain(WORKER_RESTART);
+  expect(page.requests.map(({ method }) => method)).toEqual(["GET", "PUT", "GET", "GET"]);
 });
 
 test("config_validation_receipt_follows_the_session_draft_across_navigation", async () => {
@@ -538,49 +518,45 @@ test("config_validation_receipt_follows_the_session_draft_across_navigation", as
 test("hot_forum_timeout_save_preserves_the_previous_lease_restart_notice", () => {
   const initial = decodeConfigData(forumProjection().data);
   const scope = cleanupScope();
-  try {
-    const draft = createRoot((stop) => {
-      scope.defer(stop);
-      return useConfigDraft();
-    });
-    const startup = accepted(runtimeConfigFormFromResponse(initial));
-    draft.baseline.set(startup);
-    draft.form.set(startup);
-    draft.fingerprint.set(initial.fingerprint);
-    for (const [field, value, needsRestart, digit] of [
-      ["lease_duration_seconds", 600, true, "1"],
-      ["item_timeout_seconds", 360, false, "2"],
-    ] as const) {
-      expect(draft.restartRequired.peek()).toBe(!needsRestart);
-      const source = runtimeConfigFormSourceDocument(required(draft.baseline.peek(), "基线"));
-      const next = structuredClone(source);
-      objectAt(next, "operations.forum")[field] = value;
-      const document = documentValue(next);
-      const changed = configChanges(source, document);
-      expect(changed).toHaveLength(1);
-      expect(changed.some(configChangeNeedsRestart)).toBe(needsRestart);
-      const result = {
-        ...initial,
-        equipment_taxonomy: initial.equipment_taxonomy ?? null,
-        document,
-        fingerprint: fingerprint(digit),
-        restart_required: true,
-        worker_restart_state: null,
-      };
-      draft.checkedSignature.set("已校验的候选");
-      draft.command.set({ fingerprint: required(draft.fingerprint.peek()), document });
-      draft.applySavedConfig(result, accepted(runtimeConfigFormFromResponse(result)), needsRestart);
-      expect(draft.restartRequired.peek()).toBe(true);
-      expect(runtimeConfigFormSourceDocument(required(draft.baseline.peek()))).toEqual(document);
-      expect(runtimeConfigFormSourceDocument(draft.form.peek())).toEqual(document);
-      expect(draft.fingerprint.peek()).toBe(fingerprint(digit));
-      expect(draft.checkedSignature.peek()).toBe("");
-      expect(draft.command.peek()).toBeNull();
-      expect(draft.notice.peek()).toBeNull();
-    }
-    draft.rememberRestartNotice(false);
+  const draft = createRoot((stop) => {
+    scope.defer(stop);
+    return useConfigDraft();
+  });
+  const startup = accepted(runtimeConfigFormFromResponse(initial));
+  draft.baseline.set(startup);
+  draft.form.set(startup);
+  draft.fingerprint.set(initial.fingerprint);
+  for (const [field, value, needsRestart, digit] of [
+    ["lease_duration_seconds", 600, true, "1"],
+    ["item_timeout_seconds", 360, false, "2"],
+  ] as const) {
+    expect(draft.restartRequired.peek()).toBe(!needsRestart);
+    const source = runtimeConfigFormSourceDocument(required(draft.baseline.peek(), "基线"));
+    const next = structuredClone(source);
+    objectAt(next, "operations.forum")[field] = value;
+    const document = documentValue(next);
+    const changed = configChanges(source, document);
+    expect(changed).toHaveLength(1);
+    expect(changed.some(configChangeNeedsRestart)).toBe(needsRestart);
+    const result = {
+      ...initial,
+      equipment_taxonomy: initial.equipment_taxonomy ?? null,
+      document,
+      fingerprint: fingerprint(digit),
+      restart_required: true,
+      worker_restart_state: null,
+    };
+    draft.checkedSignature.set("已校验的候选");
+    draft.command.set({ fingerprint: required(draft.fingerprint.peek()), document });
+    draft.applySavedConfig(result, accepted(runtimeConfigFormFromResponse(result)), needsRestart);
     expect(draft.restartRequired.peek()).toBe(true);
-  } finally {
-    scope.dispose();
+    expect(runtimeConfigFormSourceDocument(required(draft.baseline.peek()))).toEqual(document);
+    expect(runtimeConfigFormSourceDocument(draft.form.peek())).toEqual(document);
+    expect(draft.fingerprint.peek()).toBe(fingerprint(digit));
+    expect(draft.checkedSignature.peek()).toBe("");
+    expect(draft.command.peek()).toBeNull();
+    expect(draft.notice.peek()).toBeNull();
   }
+  draft.rememberRestartNotice(false);
+  expect(draft.restartRequired.peek()).toBe(true);
 });

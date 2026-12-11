@@ -9,7 +9,6 @@ import { createContext, For, Show, useContext } from "solid-js";
 import { isHot } from "../hot-fields";
 import {
   type RuntimeConfigForm,
-  runtimeConfigFormInput,
   runtimeConfigFormSetBoolean,
   runtimeConfigFormSetInput,
 } from "../model";
@@ -22,9 +21,13 @@ export interface RuntimeConfigFieldReaders {
   readSourceInput(path: string): string | null;
   readBoolean(path: string): boolean;
   hasIssue(path: string): boolean;
+  /** 草稿单元格、整表禁用状态与变更回调：各字段共用，不再逐个传 props。 */
+  readonly form: Cell<RuntimeConfigForm>;
+  disabled(): boolean;
+  onDirty(): void;
 }
 
-/** 由 `RuntimeConfigFields` 向下层字段提供按路径订阅的读取器；仅单独测试 `SelectField` 与 `NumberInput` 时为 null。 */
+/** 由 `RuntimeConfigFields` 向下层字段提供按路径订阅的读取器；仅单独测试 `NumberInput` 时为 null。 */
 export const RuntimeConfigFieldContext = createContext<RuntimeConfigFieldReaders | null>(null);
 
 /** 获取表单级按路径细分读取器；未包裹 `RuntimeConfigFields` 时立即报错。 */
@@ -66,13 +69,7 @@ export function RuntimeGroup(props: {
 }
 
 /** 布尔开关字段。 */
-export function SwitchField(props: {
-  readonly form: Cell<RuntimeConfigForm>;
-  readonly disabled: boolean;
-  readonly path: string;
-  readonly label: string;
-  readonly onDirty: () => void;
-}): JSX.Element {
+export function SwitchField(props: { readonly path: string; readonly label: string }): JSX.Element {
   const readers = useRuntimeConfigFieldReaders();
   // 整份草稿会随每次输入变化；走按路径拆分的读取器，避免唤醒无关字段。
   const checked = createValueMemo(() => readers.readBoolean(props.path));
@@ -83,12 +80,12 @@ export function SwitchField(props: {
         name={props.path}
         data-runtime-label={props.label}
         type="checkbox"
-        disabled={props.disabled}
+        disabled={readers.disabled()}
         checked={checked()}
         onChange={(event) => {
           const value = event.currentTarget.checked;
-          props.form.update((current) => runtimeConfigFormSetBoolean(current, props.path, value));
-          props.onDirty();
+          readers.form.update((current) => runtimeConfigFormSetBoolean(current, props.path, value));
+          readers.onDirty();
         }}
       />
       <span class="admin-runtime-switch__track" aria-hidden="true" />
@@ -105,13 +102,7 @@ export function SwitchField(props: {
 }
 
 /** 文本字段。 */
-export function TextField(props: {
-  readonly form: Cell<RuntimeConfigForm>;
-  readonly disabled: boolean;
-  readonly path: string;
-  readonly label: string;
-  readonly onDirty: () => void;
-}): JSX.Element {
+export function TextField(props: { readonly path: string; readonly label: string }): JSX.Element {
   const readers = useRuntimeConfigFieldReaders();
   const value = createValueMemo(() => readers.readInput(props.path));
   return (
@@ -132,12 +123,12 @@ export function TextField(props: {
         spellcheck="false"
         data-runtime-label={props.label}
         type="text"
-        disabled={props.disabled}
+        disabled={readers.disabled()}
         value={value()}
         onInput={(event) => {
           const next = event.currentTarget.value;
-          props.form.update((current) => runtimeConfigFormSetInput(current, props.path, next));
-          props.onDirty();
+          readers.form.update((current) => runtimeConfigFormSetInput(current, props.path, next));
+          readers.onDirty();
         }}
       />
     </label>
@@ -146,13 +137,10 @@ export function TextField(props: {
 
 /** 数值字段；原始值的范围错误由 `NumberInput` 就地标出。 */
 export function NumberField(props: {
-  readonly form: Cell<RuntimeConfigForm>;
-  readonly disabled: boolean;
   readonly path: string;
   readonly label: string;
   readonly minimum: string;
   readonly maximum: string;
-  readonly onDirty: () => void;
 }): JSX.Element {
   const readers = useRuntimeConfigFieldReaders();
   // 由控件报告原始值的范围错误，未编辑的候选字段仍保留原值。
@@ -166,23 +154,17 @@ export function NumberField(props: {
       maximum={props.maximum}
       original={original()}
       value={value()}
-      disabled={props.disabled}
+      disabled={readers.disabled()}
       onInput={(next) => {
-        props.form.update((current) => runtimeConfigFormSetInput(current, props.path, next));
-        props.onDirty();
+        readers.form.update((current) => runtimeConfigFormSetInput(current, props.path, next));
+        readers.onDirty();
       }}
     />
   );
 }
 
 /** 以换行分隔的列表字段。 */
-export function ListField(props: {
-  readonly form: Cell<RuntimeConfigForm>;
-  readonly disabled: boolean;
-  readonly path: string;
-  readonly label: string;
-  readonly onDirty: () => void;
-}): JSX.Element {
+export function ListField(props: { readonly path: string; readonly label: string }): JSX.Element {
   const readers = useRuntimeConfigFieldReaders();
   const value = createValueMemo(() => readers.readInput(props.path));
   return (
@@ -195,13 +177,13 @@ export function ListField(props: {
         autocapitalize="none"
         spellcheck="false"
         data-runtime-label={props.label}
-        disabled={props.disabled}
+        disabled={readers.disabled()}
         rows="3"
         value={value()}
         onInput={(event) => {
           const next = event.currentTarget.value;
-          props.form.update((current) => runtimeConfigFormSetInput(current, props.path, next));
-          props.onDirty();
+          readers.form.update((current) => runtimeConfigFormSetInput(current, props.path, next));
+          readers.onDirty();
         }}
       />
       <small>{t("admin-runtime-list-hint")}</small>
@@ -211,19 +193,12 @@ export function ListField(props: {
 
 /** 下拉选择字段。 */
 export function SelectField(props: {
-  readonly form: Cell<RuntimeConfigForm>;
-  readonly disabled: boolean;
   readonly path: string;
   readonly label: string;
   readonly options: readonly (readonly [value: string, label: string])[];
-  readonly onDirty: () => void;
 }): JSX.Element {
-  const readers = useContext(RuntimeConfigFieldContext);
-  const value = createValueMemo(() =>
-    readers !== null
-      ? readers.readInput(props.path)
-      : runtimeConfigFormInput(props.form(), props.path),
-  );
+  const readers = useRuntimeConfigFieldReaders();
+  const value = createValueMemo(() => readers.readInput(props.path));
   // Solid 在插入选项后绑定 value；没有匹配项时沿用首次挂载的首项占位。
   const displayedValue = (): string => {
     const current = value();
@@ -238,12 +213,12 @@ export function SelectField(props: {
         name={props.path}
         autocomplete="off"
         data-runtime-label={props.label}
-        disabled={props.disabled}
+        disabled={readers.disabled()}
         value={displayedValue()}
         onChange={(event) => {
           const next = event.currentTarget.value;
-          props.form.update((current) => runtimeConfigFormSetInput(current, props.path, next));
-          props.onDirty();
+          readers.form.update((current) => runtimeConfigFormSetInput(current, props.path, next));
+          readers.onDirty();
         }}
       >
         <For each={props.options} keyed={(option) => option[0]}>

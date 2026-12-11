@@ -49,69 +49,62 @@ test("reopened_world_card_awaits_a_current_policy_after_replay", async () => {
   const writes: string[] = [];
   const panel = () =>
     page.mount(() => fixture.createComponent(fixture.worlds.AdminBusinessWorlds, {}));
-  try {
-    page.mount(() =>
-      fixture.createComponent(fixture.pendingPanel.PendingCommandNotices, {
-        host: page.pending.host,
-      }),
-    );
-    const leave = panel();
-    await settle();
-    expect(button(page.root, "关闭业务世界").hasAttribute("disabled")).toBe(false);
+  page.mount(() =>
+    fixture.createComponent(fixture.pendingPanel.PendingCommandNotices, {
+      host: page.pending.host,
+    }),
+  );
+  const leave = panel();
+  await settle();
+  expect(button(page.root, "关闭业务世界").hasAttribute("disabled")).toBe(false);
 
-    // Rust 原卡片的请求替身只交给会话宿主，切换时不把来源页保留到新卡片。
-    expect(
-      page.pending.origin.commands.submit(
-        "world:main",
-        "关闭业务世界",
-        async (commandId) => {
-          writes.push(commandId);
-          return writes.length === 1
-            ? { ok: false, error: writeOutcomeUnknown("storage_unavailable") }
-            : { ok: true, value: undefined };
-        },
-        () => {},
-        () => {},
-      ),
-    ).toBe(true);
-    await settle();
-    expect(writes).toHaveLength(1);
-    leave();
-    page.pending.origin.detach();
-    expect(
-      findElement(
-        page.root,
-        (node) => node.tag === "button" && node.textContent === "关闭业务世界",
-      ),
-    ).toBeNull();
-    panel();
-    await settle();
-    expect(reads).toBe(2);
-    clickButton(page.root, "原样重试");
-    await settle();
-    expect(reads).toBe(3);
-    const original = required(writes[0], "原命令");
-    expect(writes).toEqual([original, original]);
+  // Rust 原卡片的请求替身只交给会话宿主，切换时不把来源页保留到新卡片。
+  expect(
+    page.pending.origin.commands.submit(
+      "world:main",
+      "关闭业务世界",
+      async (commandId) => {
+        writes.push(commandId);
+        return writes.length === 1
+          ? { ok: false, error: writeOutcomeUnknown("storage_unavailable") }
+          : { ok: true, value: undefined };
+      },
+      () => {},
+      () => {},
+    ),
+  ).toBe(true);
+  await settle();
+  expect(writes).toHaveLength(1);
+  leave();
+  page.pending.origin.detach();
+  expect(
+    findElement(page.root, (node) => node.tag === "button" && node.textContent === "关闭业务世界"),
+  ).toBeNull();
+  panel();
+  await settle();
+  expect(reads).toBe(2);
+  clickButton(page.root, "原样重试");
+  await settle();
+  expect(reads).toBe(3);
+  const original = required(writes[0], "原命令");
+  expect(writes).toEqual([original, original]);
 
-    const duringRead = button(page.root, "关闭业务世界");
-    expect(duringRead.hasAttribute("disabled")).toBe(true);
-    captureEvent(duringRead, "onClick")();
-    flush();
-    expect(findElement(page.root, (node) => node.getAttribute("role") === "dialog")).toBeNull();
+  const duringRead = button(page.root, "关闭业务世界");
+  expect(duringRead.hasAttribute("disabled")).toBe(true);
+  captureEvent(duringRead, "onClick")();
+  flush();
+  expect(findElement(page.root, (node) => node.getAttribute("role") === "dialog")).toBeNull();
 
-    refreshed.respond(worlds(false, 8));
-    await settle();
-    clickButton(page.root, "开放业务世界");
-    await settle();
-    const dialog = required(
-      findElement(page.root, (node) => node.getAttribute("role") === "dialog"),
-      "世界政策确认框",
-    );
-    expect(dialog.querySelector("h2")?.textContent).toBe("确认开放业务世界");
-    expect(page.requests.map(({ method }) => method)).toEqual(["GET", "GET", "GET"]);
-  } finally {
-    page.dispose();
-  }
+  refreshed.respond(worlds(false, 8));
+  await settle();
+  clickButton(page.root, "开放业务世界");
+  await settle();
+  const dialog = required(
+    findElement(page.root, (node) => node.getAttribute("role") === "dialog"),
+    "世界政策确认框",
+  );
+  expect(dialog.querySelector("h2")?.textContent).toBe("确认开放业务世界");
+  expect(page.requests.map(({ method }) => method)).toEqual(["GET", "GET", "GET"]);
 });
 
 test("world_stale_rejection_reloads_without_discarding_earlier_unknown", async () => {
@@ -138,39 +131,35 @@ test("world_stale_rejection_reloads_without_discarding_earlier_unknown", async (
         throw new Error("额外的世界写入");
     }
   });
-  try {
-    page.mount(() => fixture.createComponent(fixture.worlds.AdminBusinessWorlds, {}));
-    await settle();
-    clickButton(page.root, "关闭业务世界");
-    await settle();
-    clickButton(page.root, "确认");
-    await settle();
-    clickButton(page.root, "原样重试");
-    await settle();
-    expect(reads).toBe(1);
-    expect(maybeButton(page.root, "原样重试")).not.toBeNull();
-    clickButton(page.root, "原样重试");
-    await settle();
-    expect(reads).toBeGreaterThan(1);
-    expect(maybeButton(page.root, "原样重试")).not.toBeNull();
-    expect(button(page.root, "开放业务世界").hasAttribute("disabled")).toBe(true);
-    expect(page.root.textContent).toContain(CONFLICT);
-    clickButton(page.root, "原样重试");
-    await settle();
-    expect(writes).toHaveLength(4);
-    expect(new Set(writes).size).toBe(1);
-    expect(JSON.parse(required(writes[0], "原启停命令"))).toEqual({
-      command_id: expect.stringMatching(/^[\da-f-]{36}$/u),
-      enabled: false,
-      expected_policy_revision: 7,
-    });
-    expect(maybeButton(page.root, "原样重试")).toBeNull();
-    expect(button(page.root, "开放业务世界").hasAttribute("disabled")).toBe(false);
-    expect(page.root.textContent).toContain(DISABLED);
-    expect(page.root.textContent).not.toContain(CONFLICT);
-  } finally {
-    page.dispose();
-  }
+  page.mount(() => fixture.createComponent(fixture.worlds.AdminBusinessWorlds, {}));
+  await settle();
+  clickButton(page.root, "关闭业务世界");
+  await settle();
+  clickButton(page.root, "确认");
+  await settle();
+  clickButton(page.root, "原样重试");
+  await settle();
+  expect(reads).toBe(1);
+  expect(maybeButton(page.root, "原样重试")).not.toBeNull();
+  clickButton(page.root, "原样重试");
+  await settle();
+  expect(reads).toBeGreaterThan(1);
+  expect(maybeButton(page.root, "原样重试")).not.toBeNull();
+  expect(button(page.root, "开放业务世界").hasAttribute("disabled")).toBe(true);
+  expect(page.root.textContent).toContain(CONFLICT);
+  clickButton(page.root, "原样重试");
+  await settle();
+  expect(writes).toHaveLength(4);
+  expect(new Set(writes).size).toBe(1);
+  expect(JSON.parse(required(writes[0], "原启停命令"))).toEqual({
+    command_id: expect.stringMatching(/^[\da-f-]{36}$/u),
+    enabled: false,
+    expected_policy_revision: 7,
+  });
+  expect(maybeButton(page.root, "原样重试")).toBeNull();
+  expect(button(page.root, "开放业务世界").hasAttribute("disabled")).toBe(false);
+  expect(page.root.textContent).toContain(DISABLED);
+  expect(page.root.textContent).not.toContain(CONFLICT);
 });
 
 test("world_receipt_mismatches_keep_the_command_for_verbatim_retry", async () => {
@@ -194,30 +183,26 @@ test("world_receipt_mismatches_keep_the_command_for_verbatim_retry", async () =>
     writes.push(request.body);
     return Response.json({ code: "ok", message: "", data: { world: receipt } });
   });
-  try {
-    page.mount(() => fixture.createComponent(fixture.worlds.AdminBusinessWorlds, {}));
+  page.mount(() => fixture.createComponent(fixture.worlds.AdminBusinessWorlds, {}));
+  await settle();
+  clickButton(page.root, "关闭业务世界");
+  await settle();
+  clickButton(page.root, "确认");
+  await settle();
+  for (const mismatch of ["世界", "目标状态", "修订号"]) {
+    expect(reads, mismatch).toBe(1);
+    expect(page.root.textContent, mismatch).not.toContain(DISABLED);
+    expect(maybeButton(page.root, "原样重试"), mismatch).not.toBeNull();
+    clickButton(page.root, "原样重试");
     await settle();
-    clickButton(page.root, "关闭业务世界");
-    await settle();
-    clickButton(page.root, "确认");
-    await settle();
-    for (const mismatch of ["世界", "目标状态", "修订号"]) {
-      expect(reads, mismatch).toBe(1);
-      expect(page.root.textContent, mismatch).not.toContain(DISABLED);
-      expect(maybeButton(page.root, "原样重试"), mismatch).not.toBeNull();
-      clickButton(page.root, "原样重试");
-      await settle();
-    }
-    const first = required(writes[0], "原启停命令");
-    expect(writes).toEqual([first, first, first, first]);
-    expect(JSON.parse(first)).toEqual({
-      command_id: expect.stringMatching(/^[\da-f-]{36}$/u),
-      enabled: false,
-      expected_policy_revision: 7,
-    });
-    expect(maybeButton(page.root, "原样重试")).toBeNull();
-    expect(page.root.textContent).toContain(DISABLED);
-  } finally {
-    page.dispose();
   }
+  const first = required(writes[0], "原启停命令");
+  expect(writes).toEqual([first, first, first, first]);
+  expect(JSON.parse(first)).toEqual({
+    command_id: expect.stringMatching(/^[\da-f-]{36}$/u),
+    enabled: false,
+    expected_policy_revision: 7,
+  });
+  expect(maybeButton(page.root, "原样重试")).toBeNull();
+  expect(page.root.textContent).toContain(DISABLED);
 });
