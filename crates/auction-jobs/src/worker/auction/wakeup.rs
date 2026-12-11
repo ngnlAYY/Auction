@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use auction_application::core::Clock;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_time::Timestamp;
 use tokio::time::Instant;
 
@@ -32,7 +32,6 @@ where
                 "auction_wakeup",
                 "read_hints_timeout",
                 diagnostics::timeout_kind(&error),
-                DiagnosticContext::default(),
             );
 
             None
@@ -50,12 +49,7 @@ where
     let database_now = match worker.schedule.database_now().await {
         Ok(now) => Some(now),
         Err(error) => {
-            diagnostics::debug(
-                "auction_wakeup",
-                "read_database_clock",
-                error.diagnostic_kind(),
-                DiagnosticContext::default(),
-            );
+            diagnostics::debug("auction_wakeup", "read_database_clock", error.diagnostic_kind());
             None
         }
     };
@@ -98,12 +92,7 @@ fn hint(
     phase: &'static str,
 ) -> Option<Timestamp> {
     result.unwrap_or_else(|error| {
-        diagnostics::debug(
-            "auction_wakeup",
-            phase,
-            error.diagnostic_kind(),
-            DiagnosticContext::default(),
-        );
+        diagnostics::debug("auction_wakeup", phase, error.diagnostic_kind());
         None
     })
 }

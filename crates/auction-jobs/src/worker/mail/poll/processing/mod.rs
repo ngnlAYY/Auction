@@ -123,7 +123,7 @@ where
                         lease_deadline = renewed_deadline;
                     }
                     Ok(Err(error)) => {
-                        worker_diagnostics::error(
+                        worker_diagnostics::error_with(
                             "mail_poll",
                             "lease_renew",
                             error.diagnostic_kind(),
@@ -135,12 +135,7 @@ where
                         return WorkerResult::Error;
                     }
                     Err(error) => {
-                        worker_diagnostics::unpersisted_error(
-                            "mail_poll",
-                            "lease_renew_timeout",
-                            worker_diagnostics::timeout_kind(&error),
-                            DiagnosticContext::default(),
-                        );
+                        worker_diagnostics::unpersisted_error("mail_poll", "lease_renew_timeout", worker_diagnostics::timeout_kind(&error));
 
                         return WorkerResult::Error;
                     }

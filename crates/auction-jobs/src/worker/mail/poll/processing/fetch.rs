@@ -1,6 +1,5 @@
 //! MoogleMail 远程读取的有界超时、临时错误重试和指标记录。
 
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::mail::MailPollClaim;
 use auction_observability::WorkerRetryKind;
 
@@ -59,7 +58,6 @@ pub(super) async fn fetch_with_retry(
                     "mail_poll",
                     "retry_fetch_timeout",
                     diagnostics::timeout_kind(&error),
-                    DiagnosticContext::default(),
                 );
 
                 metric_context
@@ -79,12 +77,7 @@ pub(super) async fn fetch_with_retry(
                     auction_application::external_metrics::MailPhase::PollFetch,
                     auction_application::external_metrics::MailBudget::Time,
                 );
-                diagnostics::warn(
-                    "mail_poll",
-                    "fetch_timeout",
-                    diagnostics::timeout_kind(&error),
-                    DiagnosticContext::default(),
-                );
+                diagnostics::warn("mail_poll", "fetch_timeout", diagnostics::timeout_kind(&error));
 
                 return Err(MailPollGatewayError {
                     failure_code: "fetch_timeout".to_owned(),

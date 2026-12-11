@@ -120,7 +120,6 @@ where
                     "settlement_fulfillment",
                     "claim_wave",
                     error.diagnostic_kind(),
-                    DiagnosticContext::default(),
                 );
                 batch_result = WorkerResult::Error;
                 break;
@@ -130,7 +129,6 @@ where
                     "settlement_fulfillment",
                     "claim_wave_timeout",
                     diagnostics::timeout_kind(&error),
-                    DiagnosticContext::default(),
                 );
 
                 batch_result = WorkerResult::Error;
@@ -169,7 +167,7 @@ where
                 {
                     Ok(result) => result,
                     Err(error) => {
-                        diagnostics::unpersisted_error(
+                        diagnostics::unpersisted_error_with(
                             "settlement_fulfillment",
                             "item_timeout",
                             diagnostics::timeout_kind(&error),

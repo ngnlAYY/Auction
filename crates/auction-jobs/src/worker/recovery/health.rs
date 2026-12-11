@@ -1,7 +1,7 @@
 //! Recovery health projection 阶段。
 
 use auction_application::core::Clock;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_observability::WorkerResult;
 
 use crate::worker::diagnostics;
@@ -28,7 +28,6 @@ where
                 "recovery_health",
                 "refresh_projection",
                 error.diagnostic_kind(),
-                DiagnosticContext::default(),
             );
             merge_worker_result(batch_result, WorkerResult::Error);
         }
@@ -37,7 +36,6 @@ where
                 "recovery_health",
                 "refresh_projection_timeout",
                 diagnostics::timeout_kind(&error),
-                DiagnosticContext::default(),
             );
 
             merge_worker_result(batch_result, WorkerResult::Error);

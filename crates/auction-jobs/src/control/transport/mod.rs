@@ -325,7 +325,7 @@ impl WorkerControlHandle {
             return Err(TriggerError::InvalidCommand);
         }
         let mut history = self.inner.trigger_history.lock().map_err(|error| {
-            diagnostics::warn(
+            diagnostics::warn_with(
                 "control_trigger",
                 "lock_history",
                 error.diagnostic_kind(),

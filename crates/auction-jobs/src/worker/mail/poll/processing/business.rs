@@ -1,7 +1,7 @@
 //! MoogleMail 单封业务 envelope 的有界重试与安全失败分类。
 
 use auction_application::core::MailProcessingRetryability;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::mail::{
     MailMessage, MailProcessingDecision, MailProcessingRoute, MailProcessor,
 };
@@ -139,12 +139,7 @@ async fn retry_loop(
         match result {
             Ok(Ok(decision)) => return Ok(RoutedMail::Legacy(decision)),
             Ok(Err(error)) => {
-                diagnostics::warn(
-                    "mail_poll",
-                    "process_business",
-                    error.diagnostic_kind(),
-                    DiagnosticContext::default(),
-                );
+                diagnostics::warn("mail_poll", "process_business", error.diagnostic_kind());
                 match error.mail_processing_retryability() {
                     MailProcessingRetryability::Retryable if attempt < config.process_attempts => {
                         metric_context
@@ -176,7 +171,6 @@ async fn retry_loop(
                     "mail_poll",
                     "retry_business_timeout",
                     diagnostics::timeout_kind(&error),
-                    DiagnosticContext::default(),
                 );
 
                 metric_context
@@ -194,7 +188,6 @@ async fn retry_loop(
                     "mail_poll",
                     "business_timeout",
                     diagnostics::timeout_kind(&error),
-                    DiagnosticContext::default(),
                 );
 
                 return Err(MailProcessFailure {

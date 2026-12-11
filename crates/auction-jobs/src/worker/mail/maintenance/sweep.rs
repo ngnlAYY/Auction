@@ -72,7 +72,7 @@ async fn run_maintenance_inner(
                 auction_application::external_metrics::MailPhase::Maintenance,
                 auction_application::external_metrics::MailBudget::Time,
             );
-            diagnostics::unpersisted_error(
+            diagnostics::unpersisted_error_with(
                 "mail_maintenance",
                 "sweep_timeout",
                 diagnostics::timeout_kind(&error),
@@ -89,7 +89,7 @@ async fn run_maintenance_inner(
                 auction_application::external_metrics::MailPhase::Maintenance,
                 auction_application::external_metrics::MailBudget::Time,
             );
-            diagnostics::unpersisted_error(
+            diagnostics::unpersisted_error_with(
                 "mail_maintenance",
                 "sweep_deadline",
                 error.diagnostic_kind(),
@@ -103,7 +103,7 @@ async fn run_maintenance_inner(
         }
         Ok(Err(error)) => {
             // 维护失败不撤销已获证据；原游标、租约和未知状态仍由持久端口恢复。
-            diagnostics::unpersisted_error(
+            diagnostics::unpersisted_error_with(
                 "mail_maintenance",
                 "sweep_mailbox",
                 error.diagnostic_kind(),

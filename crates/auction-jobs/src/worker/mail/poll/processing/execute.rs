@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use auction_application::core::Clock;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::mail::{
     MailPollBatch, MailPollClaim, MailPollCompletion, MailPollProgressStage,
 };
@@ -115,7 +115,6 @@ where
                 "mail_poll",
                 "fetch_batch_timeout",
                 worker_diagnostics::timeout_kind(&error),
-                DiagnosticContext::default(),
             );
 
             record_failure(
@@ -201,7 +200,6 @@ where
                     "mail_poll",
                     "lookup_completion_timeout",
                     worker_diagnostics::timeout_kind(&error),
-                    DiagnosticContext::default(),
                 );
 
                 budget_exhausted = true;
@@ -218,7 +216,6 @@ where
                     "mail_poll",
                     "lookup_completion",
                     error.diagnostic_kind(),
-                    DiagnosticContext::default(),
                 );
                 suffix_failure = Some((
                     "completion_lookup_failed".to_owned(),
@@ -268,7 +265,6 @@ where
                         "mail_poll",
                         "commit_before_consignment",
                         error.diagnostic_kind(),
-                        DiagnosticContext::default(),
                     );
                     record_failure(
                         store,
@@ -438,7 +434,6 @@ where
                             "mail_poll",
                             "process_batch_timeout",
                             worker_diagnostics::timeout_kind(&error),
-                            DiagnosticContext::default(),
                         );
                         (
                             Err(MailProcessFailure {
@@ -524,12 +519,7 @@ where
         observer.update(&claim, MailPollProgressStage::Committing, None);
     }
     if let Err(error) = store.commit(claim.clone(), batch).await {
-        worker_diagnostics::error(
-            "mail_poll",
-            "commit_batch",
-            error.diagnostic_kind(),
-            DiagnosticContext::default(),
-        );
+        worker_diagnostics::error("mail_poll", "commit_batch", error.diagnostic_kind());
         record_failure(
             store,
             clock,

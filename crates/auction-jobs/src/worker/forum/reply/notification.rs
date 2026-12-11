@@ -48,7 +48,7 @@ pub(super) async fn process_notification(
     let start = match runtime.store.begin_command(record).await {
         Ok(value) => value,
         Err(error) => {
-            diagnostics::error(
+            diagnostics::error_with(
                 "forum_notification",
                 "begin_command",
                 error.diagnostic_kind(),
@@ -102,7 +102,7 @@ pub(super) async fn process_notification(
             finish(runtime, command_id, "rejected", "subscription_cap", detail).await?;
         }
         Err(error) if is_retryable(&error) => {
-            diagnostics::warn(
+            diagnostics::warn_with(
                 "forum_notification",
                 "retry_command",
                 error.diagnostic_kind(),

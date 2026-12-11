@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use auction_application::admin::WorkerForumHotConfig;
 use auction_application::core::Clock;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_observability::{WorkerLoop, WorkerResult};
 
 use crate::worker::diagnostics;
@@ -84,12 +84,7 @@ pub(crate) async fn run_loop<C>(
                 if let Err(error) = result {
                     cycle_result = WorkerResult::Error;
                     cycle_healthy = false;
-                    diagnostics::warn(
-                        "forum_sync",
-                        "poll_topics",
-                        error.diagnostic_kind(),
-                        DiagnosticContext::default(),
-                    );
+                    diagnostics::warn("forum_sync", "poll_topics", error.diagnostic_kind());
                 }
             }
 
@@ -109,12 +104,7 @@ pub(crate) async fn run_loop<C>(
                 if let Err(error) = outcome.result {
                     cycle_result = WorkerResult::Error;
                     cycle_healthy = false;
-                    diagnostics::warn(
-                        "forum_reply",
-                        "poll_replies",
-                        error.diagnostic_kind(),
-                        DiagnosticContext::default(),
-                    );
+                    diagnostics::warn("forum_reply", "poll_replies", error.diagnostic_kind());
                 }
             }
             worker.control.mark_forum_cycle(cycle_healthy);

@@ -62,7 +62,7 @@ impl DeliveryLease {
         {
             Ok(Ok(())) => {}
             Ok(Err(error)) => {
-                diagnostics::error(
+                diagnostics::error_with(
                     "delivery",
                     "lease_renew",
                     error.diagnostic_kind(),
@@ -78,7 +78,6 @@ impl DeliveryLease {
                     "delivery",
                     "lease_renew_timeout",
                     diagnostics::timeout_kind(&error),
-                    DiagnosticContext::default(),
                 );
                 return Err("lease_renewal_timeout");
             }

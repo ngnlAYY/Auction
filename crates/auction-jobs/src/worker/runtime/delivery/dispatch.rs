@@ -191,7 +191,7 @@ where
                 // 围栏事务因内部故障（SQL 错误、冲突重试耗尽等）确定回滚：同样尚未外部写入、可以
                 // 安全释放 claim，但这是真实故障，按存储层给出的分类保留 Worker 错误与未持久化计数，
                 // 不能混同正常延期；SQLSTATE 等原因已由存储层脱敏记录。
-                diagnostics::error(
+                diagnostics::error_with(
                     "delivery",
                     "sending_fence_rolled_back",
                     kind,
@@ -266,12 +266,7 @@ where
                     Ok(Ok(())) => continue,
                     Ok(Err(stage)) => stage,
                     Err(error) => {
-                        diagnostics::warn(
-                            "delivery",
-                            "lease_request_timeout",
-                            diagnostics::timeout_kind(&error),
-                            DiagnosticContext::default(),
-                        );
+                        diagnostics::warn("delivery", "lease_request_timeout", diagnostics::timeout_kind(&error));
                         "request_timeout"
                     }
                 };
@@ -327,7 +322,7 @@ where
                     })
                 }
                 Ok(Err(error)) => {
-                    diagnostics::error(
+                    diagnostics::error_with(
                         "delivery",
                         "persist_completion",
                         error.diagnostic_kind(),
@@ -340,7 +335,7 @@ where
                     DeliveryTaskResult::completed(WorkerResult::Error)
                 }
                 Err(error) => {
-                    diagnostics::unpersisted_error(
+                    diagnostics::unpersisted_error_with(
                         "delivery",
                         "persist_completion_timeout",
                         diagnostics::timeout_kind(&error),
@@ -384,7 +379,7 @@ where
                     if lease_failed { WorkerResult::Error } else { WorkerResult::Success }
                 }
                 Ok(Err(persist_error)) => {
-                    diagnostics::error(
+                    diagnostics::error_with(
                         "delivery",
                         "persist_send_failure",
                         persist_error.diagnostic_kind(),
@@ -397,7 +392,7 @@ where
                     WorkerResult::Error
                 }
                 Err(error) => {
-                    diagnostics::unpersisted_error(
+                    diagnostics::unpersisted_error_with(
                         "delivery",
                         "persist_send_failure_timeout",
                         diagnostics::timeout_kind(&error),

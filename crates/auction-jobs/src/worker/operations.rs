@@ -135,12 +135,7 @@ impl OperationsAlertRuntime {
         let snapshot = match source_result {
             Ok(Ok(snapshot)) => snapshot,
             Ok(Err(error)) => {
-                diagnostics::warn(
-                    "operations_alert",
-                    "read_sources",
-                    error.diagnostic_kind(),
-                    DiagnosticContext::default(),
-                );
+                diagnostics::warn("operations_alert", "read_sources", error.diagnostic_kind());
                 return unavailable_observations();
             }
             Err(error) => {
@@ -148,7 +143,6 @@ impl OperationsAlertRuntime {
                     "operations_alert",
                     "read_sources_timeout",
                     diagnostics::timeout_kind(&error),
-                    DiagnosticContext::default(),
                 );
 
                 return unavailable_observations();
@@ -157,12 +151,7 @@ impl OperationsAlertRuntime {
         match evaluate_snapshot(&snapshot, &self.policy) {
             Ok(observations) => observations,
             Err(error) => {
-                diagnostics::warn(
-                    "operations_alert",
-                    "evaluate_sources",
-                    error.diagnostic_kind(),
-                    DiagnosticContext::default(),
-                );
+                diagnostics::warn("operations_alert", "evaluate_sources", error.diagnostic_kind());
                 unavailable_observations()
             }
         }
@@ -218,12 +207,7 @@ impl OperationsAlertRuntime {
                     .await?;
             }
             Err(error) => {
-                diagnostics::warn(
-                    "operations_alert",
-                    "enqueue_delivery",
-                    error.diagnostic_kind(),
-                    DiagnosticContext::default(),
-                );
+                diagnostics::warn("operations_alert", "enqueue_delivery", error.diagnostic_kind());
                 self.fail_claim(claim, OperationsAlertDispatchErrorCode::Persistence).await?;
             }
         }
@@ -266,12 +250,7 @@ impl OperationsAlertRuntime {
             // 发送调用本身未返回结论时，是否已送达未知；立即持久化人工对账，
             // 而不是等租约过期后由下一次领取改判。
             Ok(Err(error)) => {
-                diagnostics::warn(
-                    "operations_alert",
-                    "send_webhook",
-                    error.diagnostic_kind(),
-                    DiagnosticContext::default(),
-                );
+                diagnostics::warn("operations_alert", "send_webhook", error.diagnostic_kind());
                 OperationsAlertWebhookOutcome::Unknown
             }
             Ok(Ok(outcome)) => outcome,
@@ -359,7 +338,7 @@ fn unavailable_observations()
             ) {
                 Ok(observation) => Some(observation),
                 Err(error) => {
-                    diagnostics::error(
+                    diagnostics::error_with(
                         "operations_alert",
                         "build_unavailable_observation",
                         error.diagnostic_kind(),

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use auction_application::core::Clock;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_observability::RateLimitedLog;
 use auction_observability::{WorkerLoop, WorkerRecorder};
 use tokio::task::JoinSet;
@@ -299,12 +299,7 @@ async fn run_persistent<C: Clock + 'static>(
                         if tracing::enabled!(tracing::Level::WARN)
                             && delivery_failure_log.should_log(tracing::Level::WARN)
                         {
-                            diagnostics::warn(
-                                "worker_runtime",
-                                "poll_delivery",
-                                error.diagnostic_kind(),
-                                DiagnosticContext::default(),
-                            );
+                            diagnostics::warn("worker_runtime", "poll_delivery", error.diagnostic_kind());
                         }
                     }
                     Some(Err(error)) => {
@@ -529,7 +524,6 @@ async fn run_persistent<C: Clock + 'static>(
                     "worker_runtime",
                     "drain_shutdown",
                     drain_error.diagnostic_kind(),
-                    DiagnosticContext::default(),
                 );
             }
             Err(error)

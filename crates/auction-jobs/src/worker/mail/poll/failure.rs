@@ -74,7 +74,7 @@ pub(super) async fn record_failure_with_prefix<C>(
             .metrics
             .observe_retry(metric_context.loop_kind, WorkerRetryKind::Persisted),
         Err(error) => {
-            diagnostics::error(
+            diagnostics::error_with(
                 "mail_poll",
                 "record_failure",
                 error.diagnostic_kind(),

@@ -3,7 +3,7 @@
 //! 只读核验只读取 Bot 收件箱，不领取、不退回。
 
 use auction_application::core::Clock;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::settlement::SettlementReturnProgress;
 use auction_observability::WorkerResult;
 use auction_time::TimeDelta;
@@ -121,7 +121,6 @@ where
                     "settlement_return_recheck",
                     "recheck_return",
                     error.diagnostic_kind(),
-                    DiagnosticContext::default(),
                 );
                 phase_result = WorkerResult::Error;
                 break;
@@ -131,7 +130,6 @@ where
                     "settlement_return_recheck",
                     "recheck_return_timeout",
                     diagnostics::timeout_kind(&error),
-                    DiagnosticContext::default(),
                 );
                 phase_result = WorkerResult::Error;
                 break;

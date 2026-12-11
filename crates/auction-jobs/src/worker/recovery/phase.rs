@@ -2,7 +2,7 @@
 
 use auction_application::core::ApplicationFuture;
 use auction_application::core::Clock;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_observability::{WorkerLoop, WorkerResult};
 use auction_time::Timestamp;
 
@@ -38,7 +38,6 @@ pub(super) async fn run_phase<'a, C, T>(
                     "recovery_resolution",
                     phase.0,
                     error.diagnostic_kind(),
-                    DiagnosticContext::default(),
                 );
                 phase_result = WorkerResult::Error;
                 break;
@@ -48,7 +47,6 @@ pub(super) async fn run_phase<'a, C, T>(
                     "recovery_resolution",
                     phase.1,
                     diagnostics::timeout_kind(&error),
-                    DiagnosticContext::default(),
                 );
 
                 phase_result = WorkerResult::Error;

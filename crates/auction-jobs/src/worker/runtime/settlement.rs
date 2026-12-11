@@ -110,7 +110,7 @@ where
                         }
                     }
                     Err(error) => {
-                        diagnostics::unpersisted_error(
+                        diagnostics::unpersisted_error_with(
                             "settlement_fulfillment",
                             "prepare_obligation",
                             error.diagnostic_kind(),
@@ -177,7 +177,7 @@ where
                         return WorkerResult::Success;
                     }
                     Err(error) => {
-                        diagnostics::unpersisted_error(
+                        diagnostics::unpersisted_error_with(
                             "settlement_fulfillment",
                             "activate_delivery",
                             error.diagnostic_kind(),
@@ -257,7 +257,7 @@ where
                         // reconcile 的 dependency/证据错误若已被应用服务识别，会以 Deferred、
                         // Failed 或 ManualReconcile 返回；这里只处理未完成持久迁移的错误。
                         // 安全分类只补充诊断，保留失败关闭、原 claim 租约与重试，不记录错误正文。
-                        diagnostics::unpersisted_error(
+                        diagnostics::unpersisted_error_with(
                             "settlement_fulfillment",
                             "reconcile_obligation",
                             error.diagnostic_kind(),
@@ -285,7 +285,7 @@ where
             WorkerResult::Success
         }
         Err(error) => {
-            diagnostics::error(
+            diagnostics::error_with(
                 "settlement_fulfillment",
                 "persist_advance_limit",
                 error.diagnostic_kind(),
@@ -320,7 +320,6 @@ async fn bounded_fulfillment<T>(
             "settlement_fulfillment",
             "phase_timeout",
             diagnostics::timeout_kind(&error),
-            DiagnosticContext::default(),
         );
         auction_application::core::ApplicationError::FulfillmentDependencyUnavailable
     })?
@@ -414,7 +413,7 @@ where
 {
     if claim.completion_only {
         if let Err(error) = settlement_store.complete(claim, clock.now()).await {
-            diagnostics::error(
+            diagnostics::error_with(
                 "settlement",
                 "complete_replayed_claim",
                 error.diagnostic_kind(),
@@ -458,7 +457,7 @@ where
     match settlement_commands.settle(command).await {
         Ok(_) => {
             if let Err(error) = settlement_store.complete(claim, clock.now()).await {
-                diagnostics::error(
+                diagnostics::error_with(
                     "settlement",
                     "complete_claim",
                     error.diagnostic_kind(),
@@ -516,7 +515,7 @@ pub(crate) async fn record_settlement_failure(
 ) {
     // 退避间隔由存储按尝试次数决定；这里只提交失败分类与已脱敏说明。
     if let Err(error) = settlement_store.fail(claim, failure_code.to_owned(), safe_detail).await {
-        diagnostics::error(
+        diagnostics::error_with(
             "settlement",
             "record_failure",
             error.diagnostic_kind(),
@@ -525,5 +524,175 @@ pub(crate) async fn record_settlement_failure(
                 ..Default::default()
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use auction_application::core::{
+        ApplicationError, ApplicationFuture, CommandLedgerError, RepositoryError,
+        TransactionPolicyError,
+    };
+    use auction_domain::{AuctionId, CommandId, DomainError, SettlementPlan};
+    use uuid::Uuid;
+
+    use super::{
+        Arc, SettleAuctionCommand, SettlementCommandPort, SettlementTransactionError,
+        SettlementWorkClaim, SettlementWorkStore, TimeDelta, Timestamp, WorkerResult,
+        bounded_fulfillment, process_settlement_claim, settlement_failure_code,
+    };
+    use crate::worker::runtime::test_fixture::{PausedClock, base_time};
+
+    /// 失败分类决定持久退避与人工处置的口径；每个错误族与 `_` 兜底各取代表，标签即定位信息。
+    #[test]
+    fn settlement_failure_code_classifies_every_error_family() {
+        let ledger = |error| SettlementTransactionError::CommandLedger(error);
+        let cases: Vec<(&str, ApplicationError, &str)> = vec![
+            ("domain", DomainError::InvalidAmount { value: 1 }.into(), "settlement_mismatch"),
+            ("ledger conflict", CommandLedgerError::Conflict.into(), "settlement_mismatch"),
+            ("ledger storage", CommandLedgerError::Storage.into(), "internal"),
+            ("repository", RepositoryError::Unavailable.into(), "persistence"),
+            ("policy", TransactionPolicyError::NoAttempts.into(), "persistence"),
+            ("serialization", serde_json::from_str::<()>("x").unwrap_err().into(), "persistence"),
+            ("tx not found", SettlementTransactionError::NotFound.into(), "invalid_state"),
+            ("tx conflict", SettlementTransactionError::Conflict.into(), "settlement_mismatch"),
+            (
+                "tx ledger conflict",
+                ledger(CommandLedgerError::Conflict).into(),
+                "settlement_mismatch",
+            ),
+            ("tx failed", SettlementTransactionError::Failed("x".into()).into(), "persistence"),
+            (
+                "tx serialization",
+                SettlementTransactionError::SerializationConflict.into(),
+                "persistence",
+            ),
+            ("tx ledger other", ledger(CommandLedgerError::Storage).into(), "internal"),
+            ("other", ApplicationError::CapabilityUnavailable("x"), "internal"),
+        ];
+        for (label, error, expected) in cases {
+            assert_eq!(settlement_failure_code(&error), expected, "{label}");
+        }
+    }
+
+    /// 零预算不得启动远端证据读取；超预算销毁原 future 并按依赖不可用失败关闭。
+    #[tokio::test(start_paused = true)]
+    async fn bounded_fulfillment_never_starts_zero_budget_and_times_out() {
+        let started = AtomicBool::new(false);
+        let zero = bounded_fulfillment(std::time::Duration::ZERO, async {
+            started.store(true, Ordering::SeqCst);
+            Ok(())
+        })
+        .await;
+        assert!(matches!(zero, Err(ApplicationError::FulfillmentDependencyUnavailable)));
+        assert!(!started.load(Ordering::SeqCst));
+        let slow = bounded_fulfillment(std::time::Duration::from_secs(1), async {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            Ok(())
+        })
+        .await;
+        assert!(matches!(slow, Err(ApplicationError::FulfillmentDependencyUnavailable)));
+    }
+
+    #[derive(Default)]
+    struct RecordingStore(Mutex<Vec<String>>);
+
+    impl SettlementWorkStore for RecordingStore {
+        fn claim_due(
+            &self,
+            _: String,
+            _: Timestamp,
+            _: Timestamp,
+            _: u16,
+        ) -> ApplicationFuture<'_, Vec<SettlementWorkClaim>> {
+            panic!("处理单个 claim 不应再领取")
+        }
+
+        fn next_claimable_at(&self, _: Timestamp) -> ApplicationFuture<'_, Option<Timestamp>> {
+            panic!("处理单个 claim 不应读唤醒时刻")
+        }
+
+        fn complete(&self, _: SettlementWorkClaim, _: Timestamp) -> ApplicationFuture<'_, ()> {
+            self.0.lock().unwrap().push("complete".to_owned());
+            Box::pin(async { Ok(()) })
+        }
+
+        fn fail(
+            &self,
+            _: SettlementWorkClaim,
+            failure_code: String,
+            _: String,
+        ) -> ApplicationFuture<'_, ()> {
+            self.0.lock().unwrap().push(format!("fail:{failure_code}"));
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// 结算命令替身：`Err(error)` 返回固定错误，`None` 模拟未知故障 panic。
+    struct StubSettle(Option<fn() -> ApplicationError>);
+
+    impl SettlementCommandPort for StubSettle {
+        fn settle(&self, _: SettleAuctionCommand) -> ApplicationFuture<'_, SettlementPlan> {
+            let Some(error) = self.0 else { panic!("结算工作项 panic") };
+            Box::pin(async move { Err(error()) })
+        }
+    }
+
+    async fn process(
+        claim: SettlementWorkClaim,
+        settle: StubSettle,
+    ) -> (WorkerResult, Vec<String>) {
+        let store = Arc::new(RecordingStore::default());
+        let clock = Arc::new(PausedClock::new(base_time()));
+        let result = process_settlement_claim(store.clone(), Arc::new(settle), clock, claim).await;
+        let calls = store.0.lock().unwrap().clone();
+        (result, calls)
+    }
+
+    /// 回放（completion_only）只补完成 fence 而不再结算；结算失败按分类持久化；
+    /// 未知 panic 以终态失败码停止自动执行，三条路径各自只写一条持久记录。
+    #[tokio::test]
+    async fn process_settlement_claim_persists_exactly_one_outcome_per_path() {
+        let domain: fn() -> ApplicationError = || DomainError::InvalidAmount { value: 1 }.into();
+        let cases = [
+            ("completion only", claim(true), StubSettle(None), WorkerResult::Success, "complete"),
+            (
+                "settle error",
+                claim(false),
+                StubSettle(Some(domain)),
+                WorkerResult::Error,
+                "fail:settlement_mismatch",
+            ),
+            (
+                "settle panic",
+                claim(false),
+                StubSettle(None),
+                WorkerResult::Error,
+                "fail:task_panic_terminal",
+            ),
+        ];
+        for (label, claim, settle, expected, call) in cases {
+            let (result, calls) = process(claim, settle).await;
+            assert_eq!(result, expected, "{label}");
+            assert_eq!(calls, [call], "{label}");
+        }
+    }
+
+    fn claim(completion_only: bool) -> SettlementWorkClaim {
+        let id = |n: u128| Uuid::from_u128(n);
+        SettlementWorkClaim {
+            auction_id: AuctionId::from_uuid(id(1)),
+            workflow_id: id(2),
+            claim_command_id: CommandId::from_uuid(id(3)),
+            settlement_command_id: CommandId::from_uuid(id(4)),
+            due_at: base_time(),
+            completion_only,
+            worker_id: "worker".to_owned(),
+            lease_until: base_time() + TimeDelta::seconds(60),
+            attempt_count: 0,
+        }
     }
 }

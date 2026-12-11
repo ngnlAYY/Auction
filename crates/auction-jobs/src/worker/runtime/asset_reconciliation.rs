@@ -6,7 +6,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
+use auction_application::core::diagnostics::{DiagnosticError, SafeErrorKind};
 use auction_application::core::{ApplicationError, RepositoryError};
 use auction_application::reconciliation::AssetReconciliationService;
 use auction_time::{TimeDelta, Timestamp};
@@ -61,12 +61,7 @@ impl AssetReconciliationRuntime {
         })?;
         let should_run = {
             let mut scheduled = self.next_run_at.lock().map_err(|error| {
-                diagnostics::warn(
-                    "asset_reconciliation",
-                    "lock_schedule",
-                    error.diagnostic_kind(),
-                    DiagnosticContext::default(),
-                );
+                diagnostics::warn("asset_reconciliation", "lock_schedule", error.diagnostic_kind());
                 ApplicationError::Repository(RepositoryError::Failed(
                     "资产对账调度状态锁损坏".to_owned(),
                 ))
@@ -88,7 +83,6 @@ impl AssetReconciliationRuntime {
                     "asset_reconciliation",
                     "reconcile_timeout",
                     SafeErrorKind::TIMEOUT,
-                    DiagnosticContext::default(),
                 );
                 ApplicationError::Repository(RepositoryError::Failed(
                     "资产对账超出单轮预算".to_owned(),

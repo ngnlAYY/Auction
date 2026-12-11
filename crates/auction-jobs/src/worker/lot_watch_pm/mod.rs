@@ -4,7 +4,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::forum::ForumPmSender;
 use auction_application::lot_watch_pm::{LotWatchPmClaimRequest, LotWatchPmWorkStore};
 use auction_application::runtime_switches::RuntimeSwitches;
@@ -194,7 +194,6 @@ impl LotWatchPmRuntime {
                                 "forum_pm",
                                 "deliver_notifications",
                                 error.diagnostic_kind(),
-                                DiagnosticContext::default(),
                             );
                         }
                         None => {
@@ -212,7 +211,6 @@ impl LotWatchPmRuntime {
                                 "forum_pm",
                                 "deliver_notifications_timeout",
                                 auction_application::core::diagnostics::SafeErrorKind::TIMEOUT,
-                                DiagnosticContext::default(),
                             );
                         }
                     }

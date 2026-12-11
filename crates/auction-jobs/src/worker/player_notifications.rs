@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::core::{ApplicationError, Clock};
 use auction_application::player_notifications::{
     PlayerNotificationError, PlayerNotificationService,
@@ -86,12 +86,7 @@ pub(super) async fn run_loop<C>(
             {
                 Ok(Ok(_)) => WorkerResult::Success,
                 Ok(Err(error)) => {
-                    diagnostics::warn(
-                        "player_notifications",
-                        "scan",
-                        error.diagnostic_kind(),
-                        DiagnosticContext::default(),
-                    );
+                    diagnostics::warn("player_notifications", "scan", error.diagnostic_kind());
                     WorkerResult::Error
                 }
                 Err(elapsed) => {
@@ -99,7 +94,6 @@ pub(super) async fn run_loop<C>(
                         "player_notifications",
                         "scan_timeout",
                         diagnostics::timeout_kind(&elapsed),
-                        DiagnosticContext::default(),
                     );
                     WorkerResult::Error
                 }

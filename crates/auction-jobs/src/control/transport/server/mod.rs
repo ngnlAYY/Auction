@@ -159,7 +159,7 @@ where
                     match tokio::time::timeout(budget, next.run(request)).await {
                         Ok(http_response) => http_response,
                         Err(error) => {
-                            diagnostics::warn(
+                            diagnostics::warn_with(
                                 "control_server",
                                 "request_timeout",
                                 diagnostics::timeout_kind(&error),

@@ -36,7 +36,6 @@ where
                 "slow_proxy",
                 "scan_candidates",
                 error.diagnostic_kind(),
-                DiagnosticContext::default(),
             );
             return WorkerResult::Error;
         }
@@ -45,7 +44,6 @@ where
                 "slow_proxy",
                 "scan_candidates_timeout",
                 diagnostics::timeout_kind(&error),
-                DiagnosticContext::default(),
             );
 
             return WorkerResult::Error;
@@ -71,7 +69,7 @@ where
                 match tokio::time::timeout(item_timeout, execute_candidate(commands, due)).await {
                     Ok(result) => result,
                     Err(error) => {
-                        diagnostics::unpersisted_error(
+                        diagnostics::unpersisted_error_with(
                             "slow_proxy",
                             "item_timeout",
                             diagnostics::timeout_kind(&error),
@@ -100,7 +98,7 @@ async fn execute_candidate(
     let command = match due.into_command() {
         Ok(command) => command,
         Err(error) => {
-            diagnostics::unpersisted_error(
+            diagnostics::unpersisted_error_with(
                 "slow_proxy",
                 "build_command",
                 error.diagnostic_kind(),
@@ -137,7 +135,7 @@ async fn execute_candidate(
             WorkerResult::Success
         }
         Err(error) => {
-            diagnostics::unpersisted_error(
+            diagnostics::unpersisted_error_with(
                 "slow_proxy",
                 "execute_command",
                 error.diagnostic_kind(),

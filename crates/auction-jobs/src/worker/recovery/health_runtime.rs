@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::core::{ApplicationError, RepositoryError};
 use auction_application::recovery::RecoveryHealthService;
 use auction_time::{TimeDelta, Timestamp};
@@ -57,12 +57,7 @@ impl RecoveryHealthRuntime {
         })?;
         {
             let mut state = self.state.lock().map_err(|error| {
-                diagnostics::warn(
-                    "recovery_health",
-                    "lock_schedule",
-                    error.diagnostic_kind(),
-                    DiagnosticContext::default(),
-                );
+                diagnostics::warn("recovery_health", "lock_schedule", error.diagnostic_kind());
                 ApplicationError::Repository(RepositoryError::Failed(
                     "recovery health 刷新状态锁损坏".to_owned(),
                 ))

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use auction_application::core::Clock;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::recovery::{RecoveryActionOutcome, RecoveryWorkStore};
 use auction_observability::WorkerResult;
 use auction_time::TimeDelta;
@@ -60,12 +60,7 @@ where
             WorkerResult::Success
         }
         Err(error) => {
-            diagnostics::warn(
-                "recovery_observation",
-                "observe_action",
-                error.diagnostic_kind(),
-                DiagnosticContext::default(),
-            );
+            diagnostics::warn("recovery_observation", "observe_action", error.diagnostic_kind());
             release_recovery_action(store, clock, claim, retry_delay, "recovery_observation_failed")
                 .await
         }

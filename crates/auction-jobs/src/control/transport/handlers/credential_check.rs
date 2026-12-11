@@ -17,8 +17,11 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 
 use super::super::protocol::ResponseCode;
+use super::super::protocol::invalid_request_id_response;
+use super::super::protocol::reject;
+use super::super::protocol::request_id;
 use super::super::protocol::response;
-use super::{json_request, request_id_or_response};
+use super::json_request;
 use crate::worker::diagnostics;
 
 /// 未装配时（未启用邮件、或 Worker 没有凭据数据密钥）明确返回能力不可用，Admin 不得改为直连。
@@ -27,9 +30,8 @@ pub(in crate::control::transport) async fn mail_credential_check(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let request_id = match request_id_or_response(&headers) {
-        Ok(request_id) => request_id,
-        Err(response) => return *response,
+    let Ok(request_id) = request_id(&headers) else {
+        return invalid_request_id_response();
     };
     let request: WorkerMailCredentialCheckRequest = match json_request(&headers, &body, &request_id)
     {
@@ -37,20 +39,18 @@ pub(in crate::control::transport) async fn mail_credential_check(
         Err(response) => return *response,
     };
     if !request.validate() {
-        return response(
+        return reject(
             StatusCode::BAD_REQUEST,
             ResponseCode::Invalid,
             "凭据检查请求无效",
-            Option::<()>::None,
             &request_id,
         );
     }
     let Some(checks) = checks else {
-        return response(
+        return reject(
             StatusCode::NOT_IMPLEMENTED,
             ResponseCode::CapabilityUnavailable,
             "Worker 未装配邮件凭据检查能力",
-            Option::<WorkerMailCredentialCheckResponse>::None,
             &request_id,
         );
     };
@@ -82,29 +82,20 @@ fn check_error_response(error: ApplicationError, request_id: &str) -> Response {
             Some(WorkerMailCredentialCheckConflict { current_version }),
             request_id,
         ),
-        ApplicationError::AdminCredential(AdminCredentialError::NotFound) => response(
-            StatusCode::NOT_FOUND,
-            ResponseCode::NotFound,
-            "凭据不存在",
-            Option::<()>::None,
-            request_id,
-        ),
-        ApplicationError::AdminCredential(AdminCredentialError::InvalidRequest) => response(
-            StatusCode::BAD_REQUEST,
-            ResponseCode::Invalid,
-            "凭据检查请求无效",
-            Option::<()>::None,
-            request_id,
-        ),
-        ApplicationError::AdminCredential(AdminCredentialError::CheckBusy) => response(
+        ApplicationError::AdminCredential(AdminCredentialError::NotFound) => {
+            reject(StatusCode::NOT_FOUND, ResponseCode::NotFound, "凭据不存在", request_id)
+        }
+        ApplicationError::AdminCredential(AdminCredentialError::InvalidRequest) => {
+            reject(StatusCode::BAD_REQUEST, ResponseCode::Invalid, "凭据检查请求无效", request_id)
+        }
+        ApplicationError::AdminCredential(AdminCredentialError::CheckBusy) => reject(
             StatusCode::TOO_MANY_REQUESTS,
             ResponseCode::Busy,
             "凭据检查繁忙，请稍后重试",
-            Option::<()>::None,
             request_id,
         ),
         error => {
-            diagnostics::warn(
+            diagnostics::warn_with(
                 "control_credential_check",
                 "check",
                 error.diagnostic_kind(),
@@ -113,11 +104,10 @@ fn check_error_response(error: ApplicationError, request_id: &str) -> Response {
                     ..Default::default()
                 },
             );
-            response(
+            reject(
                 StatusCode::SERVICE_UNAVAILABLE,
                 ResponseCode::CapabilityUnavailable,
                 "邮件凭据检查暂不可用",
-                Option::<()>::None,
                 request_id,
             )
         }

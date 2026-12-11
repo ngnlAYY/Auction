@@ -214,12 +214,7 @@ where
         let request_hash = match request_hash {
             Ok(hash) => hash,
             Err(error) => {
-                diagnostics::error(
-                    "recovery_dispatch",
-                    "hash_command",
-                    error.diagnostic_kind(),
-                    DiagnosticContext::default(),
-                );
+                diagnostics::error("recovery_dispatch", "hash_command", error.diagnostic_kind());
                 return release_recovery_action(
                     store,
                     clock,
@@ -253,7 +248,6 @@ where
                         "recovery_dispatch",
                         "read_legacy_delivery",
                         error.diagnostic_kind(),
-                        DiagnosticContext::default(),
                     );
                     return release_recovery_action(
                         store,
@@ -279,12 +273,7 @@ where
                 .await;
             }
             Err(error) => {
-                diagnostics::warn(
-                    "recovery_dispatch",
-                    "prepare_delivery",
-                    error.diagnostic_kind(),
-                    DiagnosticContext::default(),
-                );
+                diagnostics::warn("recovery_dispatch", "prepare_delivery", error.diagnostic_kind());
                 return release_recovery_action(
                     store,
                     clock,
@@ -301,12 +290,7 @@ where
         {
             Ok(claim) => claim,
             Err(error) => {
-                diagnostics::error(
-                    "recovery_dispatch",
-                    "link_delivery",
-                    error.diagnostic_kind(),
-                    DiagnosticContext::default(),
-                );
+                diagnostics::error("recovery_dispatch", "link_delivery", error.diagnostic_kind());
                 return release_recovery_action(
                     store,
                     clock,

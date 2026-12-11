@@ -106,7 +106,7 @@ where
     match lifecycle.execute(command).await {
         Ok(_) => {
             if let Err(error) = schedule.complete(claim, clock.now()).await {
-                diagnostics::error(
+                diagnostics::error_with(
                     "auction_lifecycle",
                     "complete_claim",
                     error.diagnostic_kind(),
@@ -143,7 +143,7 @@ pub(super) async fn record_failure<C>(
         return;
     };
     if let Err(error) = schedule.fail(claim, retry_at, failure_code.to_owned(), safe_detail).await {
-        diagnostics::error(
+        diagnostics::error_with(
             "auction_lifecycle",
             "record_failure",
             error.diagnostic_kind(),

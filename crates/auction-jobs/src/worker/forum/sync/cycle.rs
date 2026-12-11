@@ -37,7 +37,6 @@ where
                 "forum_sync",
                 "convert_lease_duration",
                 error.diagnostic_kind(),
-                DiagnosticContext::default(),
             );
         })?;
     let mut processed = 0_u16;
@@ -59,7 +58,6 @@ where
                 "forum_sync",
                 "require_credential",
                 SafeErrorKind::CAPABILITY_UNAVAILABLE,
-                DiagnosticContext::default(),
             );
             first_error.get_or_insert(WorkerError::ForumTopicProcessingFailed);
         }
@@ -72,7 +70,6 @@ where
                     "forum_sync",
                     "check_item_deadline",
                     error.diagnostic_kind(),
-                    DiagnosticContext::default(),
                 );
             })?;
         let now = worker.clock.now();
@@ -86,7 +83,6 @@ where
                     "forum_sync",
                     "check_lease_deadline",
                     error.diagnostic_kind(),
-                    DiagnosticContext::default(),
                 );
             })?;
         // 只领取即将执行的一条；空世界集合仍初始化 live 投影，但不占租约或发起外呼。
@@ -113,7 +109,6 @@ where
                     "forum_sync",
                     "claim_topic_timeout",
                     diagnostics::timeout_kind(&timeout),
-                    DiagnosticContext::default(),
                 );
                 WorkerError::ForumTopicProcessingFailed
             })?
@@ -122,7 +117,6 @@ where
                     "forum_sync",
                     "claim_topic",
                     error.diagnostic_kind(),
-                    DiagnosticContext::default(),
                 );
             })?;
         let Some(claim) = claims.pop() else {
@@ -144,7 +138,7 @@ where
         .await
         .inspect_err(|error| {
             if !matches!(error, WorkerError::ForumTopicProcessingFailed) {
-                diagnostics::unpersisted_error(
+                diagnostics::unpersisted_error_with(
                     "forum_sync",
                     "process_claim",
                     error.diagnostic_kind(),

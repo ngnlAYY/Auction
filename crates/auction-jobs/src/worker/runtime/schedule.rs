@@ -37,7 +37,6 @@ where
                 "auction_schedule",
                 "bootstrap_expired",
                 SafeErrorKind::LEASE_EXPIRED,
-                DiagnosticContext::default(),
             );
             WorkerResult::Error
         }
@@ -46,7 +45,6 @@ where
                 "auction_schedule",
                 "bootstrap_timeout",
                 diagnostics::timeout_kind(&elapsed),
-                DiagnosticContext::default(),
             );
             WorkerResult::Error
         }
@@ -98,7 +96,6 @@ where
                 "auction_schedule",
                 "read_worlds",
                 error.diagnostic_kind(),
-                DiagnosticContext::default(),
             );
             return WorkerResult::Error;
         }
@@ -131,7 +128,7 @@ where
                 match calendar.current_session(world_id, &generation.times, now) {
                     Ok(slot) => slot,
                     Err(error) => {
-                        diagnostics::error(
+                        diagnostics::error_with(
                             "auction_schedule",
                             "resolve_calendar",
                             error.diagnostic_kind(),
@@ -156,7 +153,6 @@ where
                             "auction_schedule",
                             "load_round",
                             error.diagnostic_kind(),
-                            DiagnosticContext::default(),
                         );
                         result = WorkerResult::Error;
                         continue;
@@ -186,7 +182,6 @@ where
                             "auction_schedule",
                             "reconcile_mail_gate",
                             error.diagnostic_kind(),
-                            DiagnosticContext::default(),
                         );
                         result = WorkerResult::Error;
                         continue;
@@ -210,7 +205,6 @@ where
                 "auction_schedule",
                 "reconcile_mail",
                 error.diagnostic_kind(),
-                DiagnosticContext::default(),
             );
             result = WorkerResult::Error;
         }
@@ -543,12 +537,7 @@ fn generation(
 ) -> Result<AuctionScheduleSlot, ()> {
     let weekly = &config.weekly;
     weekly.slot(weekly.week_start(now)).map_err(|error| {
-        diagnostics::warn(
-            "auction_schedule",
-            "resolve_weekly_slot",
-            error.diagnostic_kind(),
-            DiagnosticContext::default(),
-        );
+        diagnostics::warn("auction_schedule", "resolve_weekly_slot", error.diagnostic_kind());
     })
 }
 

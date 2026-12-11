@@ -4,7 +4,7 @@
 //! 领取使用租约与 `SKIP LOCKED`，崩溃后由过期租约回收；失败事件退避重试且永不删除。
 //! 阶段不建立业务状态机，只复用域层已提交事实与既有标记/提醒写入。
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_observability::{WorkerLoop, WorkerResult};
 
 use crate::worker::diagnostics;
@@ -58,7 +58,6 @@ where
                 "lot_watch_reminders",
                 "process_due",
                 error.diagnostic_kind(),
-                DiagnosticContext::default(),
             );
             WorkerResult::Error
         }
@@ -67,7 +66,6 @@ where
                 "lot_watch_reminders",
                 "process_due_timeout",
                 diagnostics::timeout_kind(&error),
-                DiagnosticContext::default(),
             );
             WorkerResult::Error
         }

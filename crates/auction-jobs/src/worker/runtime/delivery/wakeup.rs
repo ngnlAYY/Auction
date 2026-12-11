@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use auction_application::core::ApplicationError;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::delivery::DeliveryWorkStore;
 use tokio::sync::{Notify, watch};
 
@@ -47,12 +47,7 @@ pub(in crate::worker::runtime) async fn run(
                             match result {
                                 Ok(()) => wakeup.notify_one(),
                                 Err(error) => {
-                                    diagnostics::warn(
-                                        "delivery_wakeup",
-                                        "wait_notifications",
-                                        error.diagnostic_kind(),
-                                        DiagnosticContext::default(),
-                                    );
+                                    diagnostics::warn("delivery_wakeup", "wait_notifications", error.diagnostic_kind());
                                     break;
                                 }
                             }
@@ -71,7 +66,6 @@ pub(in crate::worker::runtime) async fn run(
                     "delivery_wakeup",
                     "subscribe_notifications",
                     error.diagnostic_kind(),
-                    DiagnosticContext::default(),
                 );
             }
         }

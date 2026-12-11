@@ -72,7 +72,7 @@ pub(super) async fn process_command(
     let start = match runtime.store.begin_command(record).await {
         Ok(start) => start,
         Err(error) => {
-            diagnostics::error(
+            diagnostics::error_with(
                 "forum_reply",
                 "begin_command",
                 error.diagnostic_kind(),
@@ -113,7 +113,7 @@ pub(super) async fn process_command(
     match result {
         Ok(()) => finish(runtime, command_id, "applied", "", "论坛竞价命令已应用").await?,
         Err(error) if is_retryable(&error) => {
-            diagnostics::warn(
+            diagnostics::warn_with(
                 "forum_reply",
                 "retry_command",
                 error.diagnostic_kind(),

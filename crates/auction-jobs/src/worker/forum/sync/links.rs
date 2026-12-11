@@ -1,7 +1,7 @@
 //! 公开地址门禁：基址 origin 校验与相对引用解析。
 
 use auction_application::core::ApplicationError;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use url::Url;
 
 use crate::worker::diagnostics;
@@ -33,12 +33,7 @@ pub(crate) fn resolve_public_url(
         return Ok(None);
     };
     let base = Url::parse(base_url).map_err(|error| {
-        diagnostics::warn(
-            "forum_sync",
-            "parse_public_base_url",
-            error.diagnostic_kind(),
-            DiagnosticContext::default(),
-        );
+        diagnostics::warn("forum_sync", "parse_public_base_url", error.diagnostic_kind());
 
         ApplicationError::Repository(auction_application::core::RepositoryError::Failed(
             "论坛公开地址配置无效".to_owned(),
@@ -57,12 +52,7 @@ pub(crate) fn resolve_public_url(
         ));
     }
     let resolved = base.join(reference).map_err(|error| {
-        diagnostics::warn(
-            "forum_sync",
-            "join_public_url",
-            error.diagnostic_kind(),
-            DiagnosticContext::default(),
-        );
+        diagnostics::warn("forum_sync", "join_public_url", error.diagnostic_kind());
 
         ApplicationError::Repository(auction_application::core::RepositoryError::Failed(
             "论坛公开地址引用无效".to_owned(),

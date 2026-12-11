@@ -98,12 +98,7 @@ where
             Some(Ok(Err(error))) => claim_error = Some(error),
             Some(Err(elapsed)) => {
                 tracing::warn!(error = %elapsed, "delivery 领取前清理超时");
-                diagnostics::warn(
-                    "delivery",
-                    "preclaim_cleanup_timeout",
-                    SafeErrorKind::TIMEOUT,
-                    DiagnosticContext::default(),
-                );
+                diagnostics::warn("delivery", "preclaim_cleanup_timeout", SafeErrorKind::TIMEOUT);
                 claim_error = Some(ApplicationError::Repository(
                     auction_application::core::RepositoryError::Failed(
                         "delivery 领取前清理未在预算内完成".to_owned(),
@@ -181,7 +176,6 @@ where
                         "delivery",
                         "claim_wave_expired",
                         SafeErrorKind::LEASE_EXPIRED,
-                        DiagnosticContext::default(),
                     );
                     claim_error = Some(unconfirmed_claim_error());
                     break;
@@ -191,7 +185,6 @@ where
                         "delivery",
                         "claim_wave_timeout",
                         diagnostics::timeout_kind(&elapsed),
-                        DiagnosticContext::default(),
                     );
                     claim_error = Some(unconfirmed_claim_error());
                     break;
@@ -231,7 +224,7 @@ where
                 match release {
                     Ok(Ok(())) => {}
                     Ok(Err(error)) => {
-                        diagnostics::error(
+                        diagnostics::error_with(
                             "delivery",
                             "release_drain_claim",
                             error.diagnostic_kind(),
@@ -244,7 +237,7 @@ where
                         merge_worker_result(&mut delivery_result, WorkerResult::Error);
                     }
                     Err(error) => {
-                        diagnostics::unpersisted_error(
+                        diagnostics::unpersisted_error_with(
                             "delivery",
                             "release_drain_claim_timeout",
                             diagnostics::timeout_kind(&error),

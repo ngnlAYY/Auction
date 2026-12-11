@@ -34,7 +34,7 @@ pub(in crate::worker::mail) async fn run_read_observation(
                 auction_application::external_metrics::MailPhase::ReadObservation,
                 auction_application::external_metrics::MailBudget::Time,
             );
-            diagnostics::unpersisted_error(
+            diagnostics::unpersisted_error_with(
                 "mail_observation",
                 "read_mail_deadline",
                 error.diagnostic_kind(),
@@ -47,7 +47,7 @@ pub(in crate::worker::mail) async fn run_read_observation(
             WorkerResult::Error
         }
         Ok(Err(error)) => {
-            diagnostics::unpersisted_error(
+            diagnostics::unpersisted_error_with(
                 "mail_observation",
                 "read_mail",
                 error.diagnostic_kind(),
@@ -63,7 +63,7 @@ pub(in crate::worker::mail) async fn run_read_observation(
                 auction_application::external_metrics::MailPhase::ReadObservation,
                 auction_application::external_metrics::MailBudget::Time,
             );
-            diagnostics::unpersisted_error(
+            diagnostics::unpersisted_error_with(
                 "mail_observation",
                 "read_mail_timeout",
                 diagnostics::timeout_kind(&error),

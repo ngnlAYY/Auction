@@ -115,7 +115,7 @@ async fn renew_before_write<C: Clock>(
         Ok(Ok(())) => true,
         Ok(Err(ApplicationError::DeliveryAdmin(DeliveryAdminError::RecipientRenamed))) => false,
         Ok(Err(error)) => {
-            diagnostics::error(
+            diagnostics::error_with(
                 "delivery",
                 "lease_renew",
                 error.diagnostic_kind(),
@@ -127,12 +127,7 @@ async fn renew_before_write<C: Clock>(
             return Err("lease_renewal");
         }
         Err(error) => {
-            diagnostics::warn(
-                "delivery",
-                "lease_renew_timeout",
-                diagnostics::timeout_kind(&error),
-                DiagnosticContext::default(),
-            );
+            diagnostics::warn("delivery", "lease_renew_timeout", diagnostics::timeout_kind(&error));
             return Err("lease_renewal_timeout");
         }
     };
@@ -282,7 +277,7 @@ pub(super) async fn confirm_delivery_handoff<C: Clock>(
                 }
             }
             Err(error) => {
-                diagnostics::warn(
+                diagnostics::warn_with(
                     "delivery",
                     "confirm_fence",
                     error.diagnostic_kind(),

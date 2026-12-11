@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::mail::{
     MailDiagnosticContext, MailDiagnosticOutcome, MailDiagnosticReceipt, MailDiagnosticRecorder,
     MailDiagnosticStage, MailMessage, MailProcessingDecision, PreparedMailEvidence,
@@ -141,7 +141,6 @@ impl MailMessageDiagnostic {
                     "mail_poll",
                     "retain_diagnostic_timeout",
                     diagnostics::timeout_kind(&error),
-                    DiagnosticContext::default(),
                 );
 
                 None

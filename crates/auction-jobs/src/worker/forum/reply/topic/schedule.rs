@@ -64,7 +64,7 @@ pub(in crate::worker::forum::reply) async fn retry_scan_at(
     match next_scan_at(runtime, topic, failed_at, poll_interval).await {
         Ok(next_scan_at) => Some(next_scan_at),
         Err(error) => {
-            diagnostics::warn(
+            diagnostics::warn_with(
                 "forum_reply",
                 "read_final_retry_deadline",
                 error.diagnostic_kind(),

@@ -46,7 +46,7 @@ fn record_item_panic(kind: &'static str) {
     };
     let _ =
         CONTEXT.try_with(|context| context.metrics.observe_task_panic(context.loop_kind, owner));
-    self::error(kind, "item_panic", SafeErrorKind::TASK_PANIC, DiagnosticContext::default());
+    self::error(kind, "item_panic", SafeErrorKind::TASK_PANIC);
 }
 
 /// 仅隔离已有工作项边界；取消仍直接 drop，不触发失败写入。
@@ -66,8 +66,13 @@ pub(crate) async fn catch_item_panic<F: Future>(
     .await
 }
 
-/// 依赖、超时和未确认结果的固定 WARN 入口。
-pub(crate) fn warn(
+/// 依赖、超时和未确认结果的固定 WARN 入口；带 ID 等上下文的调用用 [`warn_with`]。
+pub(crate) fn warn(kind: &'static str, phase: &'static str, safe_kind: SafeErrorKind) {
+    warn_with(kind, phase, safe_kind, DiagnosticContext::default());
+}
+
+/// [`warn`] 的带上下文形式。
+pub(crate) fn warn_with(
     kind: &'static str,
     phase: &'static str,
     safe_kind: SafeErrorKind,
@@ -76,8 +81,13 @@ pub(crate) fn warn(
     record_error(DiagnosticLevel::Warn, safe_kind, kind, phase, context);
 }
 
-/// 持久处置失败或内部不变量的固定 ERROR 入口。
-pub(crate) fn error(
+/// 持久处置失败或内部不变量的固定 ERROR 入口；带 ID 等上下文的调用用 [`error_with`]。
+pub(crate) fn error(kind: &'static str, phase: &'static str, safe_kind: SafeErrorKind) {
+    error_with(kind, phase, safe_kind, DiagnosticContext::default());
+}
+
+/// [`error`] 的带上下文形式。
+pub(crate) fn error_with(
     kind: &'static str,
     phase: &'static str,
     safe_kind: SafeErrorKind,
@@ -97,24 +107,24 @@ pub(crate) fn info(
 }
 
 /// 可丢弃提示回退的固定 DEBUG 入口。
-pub(crate) fn debug(
-    kind: &'static str,
-    phase: &'static str,
-    safe_kind: SafeErrorKind,
-    context: DiagnosticContext<'_>,
-) {
-    record_error(DiagnosticLevel::Debug, safe_kind, kind, phase, context);
+pub(crate) fn debug(kind: &'static str, phase: &'static str, safe_kind: SafeErrorKind) {
+    record_error(DiagnosticLevel::Debug, safe_kind, kind, phase, DiagnosticContext::default());
 }
 
 /// 未确认持久处置的 WARN；指标由 sink 在过滤与去重前累计。
-pub(crate) fn unpersisted_error(
+pub(crate) fn unpersisted_error(kind: &'static str, phase: &'static str, safe_kind: SafeErrorKind) {
+    unpersisted_error_with(kind, phase, safe_kind, DiagnosticContext::default());
+}
+
+/// [`unpersisted_error`] 的带上下文形式。
+pub(crate) fn unpersisted_error_with(
     kind: &'static str,
     phase: &'static str,
     safe_kind: SafeErrorKind,
     mut context: DiagnosticContext<'_>,
 ) {
     context.disposition = Some(DiagnosticDisposition::Unpersisted);
-    warn(kind, phase, safe_kind, context);
+    warn_with(kind, phase, safe_kind, context);
 }
 
 #[derive(Clone)]

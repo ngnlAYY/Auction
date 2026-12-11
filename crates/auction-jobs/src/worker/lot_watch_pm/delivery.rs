@@ -36,7 +36,7 @@ pub(super) async fn process(
         let receipt = match runtime.sender.reconcile(claim.world, &claim.message, sender).await {
             Ok(receipt) => receipt,
             Err(error) => {
-                diagnostics::warn(
+                diagnostics::warn_with(
                     "forum_pm",
                     "read_sent_receipt",
                     error.diagnostic_kind(),
@@ -76,12 +76,7 @@ pub(super) async fn process(
         // prepare 契约保证只有 GET，只有这阶段才允许安全延期。
         Err(error) => {
             let diagnostic_kind = error.diagnostic_kind();
-            diagnostics::warn(
-                "forum_pm",
-                "prepare_message",
-                error.diagnostic_kind(),
-                DiagnosticContext::default(),
-            );
+            diagnostics::warn("forum_pm", "prepare_message", error.diagnostic_kind());
             return runtime
                 .store
                 .release_unsent(claim)
@@ -115,7 +110,7 @@ pub(super) async fn process(
         .send()
         .await
         .inspect_err(|error| {
-            diagnostics::warn(
+            diagnostics::warn_with(
                 "forum_pm",
                 "send_message",
                 error.diagnostic_kind(),

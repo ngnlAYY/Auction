@@ -33,7 +33,7 @@ where
         return WorkerResult::Error;
     };
     if let Err(error) = store.release_action(claim, retry_at, failure_code.to_owned()).await {
-        diagnostics::error(
+        diagnostics::error_with(
             "recovery_dispatch",
             "release_action",
             error.diagnostic_kind(),
@@ -59,7 +59,7 @@ pub(in crate::worker::runtime) async fn mark_manual_reconcile(
     match store.mark_action_manual_reconcile(claim, failure_code.to_owned()).await {
         Ok(()) => WorkerResult::Success,
         Err(error) => {
-            diagnostics::error(
+            diagnostics::error_with(
                 kind,
                 phase,
                 error.diagnostic_kind(),

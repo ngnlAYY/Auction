@@ -29,7 +29,7 @@ pub(super) fn merge_delivery_task_result(
         }
         Err(error) => {
             diagnostics::observe_task_panic("delivery", &error);
-            diagnostics::error(
+            diagnostics::error_with(
                 "delivery",
                 "item_join",
                 diagnostics::join_kind(&error),

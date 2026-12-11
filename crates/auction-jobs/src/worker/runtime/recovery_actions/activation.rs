@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::core::{Clock, RequestHash};
 use auction_application::mail::{MailDeliveryActivation, MailDeliveryEnqueuer};
 use auction_application::recovery::RecoveryWorkStore;
@@ -65,12 +65,7 @@ where
     ) {
         Ok(hash) => hash,
         Err(error) => {
-            diagnostics::error(
-                "recovery_activation",
-                "hash_activation",
-                error.diagnostic_kind(),
-                DiagnosticContext::default(),
-            );
+            diagnostics::error("recovery_activation", "hash_activation", error.diagnostic_kind());
             return mark_manual_reconcile(
                 store.as_ref(),
                 claim,
@@ -103,12 +98,7 @@ where
             .await;
         }
         Err(error) => {
-            diagnostics::warn(
-                "recovery_activation",
-                "activate_delivery",
-                error.diagnostic_kind(),
-                DiagnosticContext::default(),
-            );
+            diagnostics::warn("recovery_activation", "activate_delivery", error.diagnostic_kind());
             return release_recovery_action(
                 store,
                 clock,
@@ -125,12 +115,7 @@ where
     {
         Ok(claim) => claim,
         Err(error) => {
-            diagnostics::warn(
-                "recovery_activation",
-                "persist_enqueued",
-                error.diagnostic_kind(),
-                DiagnosticContext::default(),
-            );
+            diagnostics::warn("recovery_activation", "persist_enqueued", error.diagnostic_kind());
             return release_recovery_action(
                 store,
                 clock,

@@ -135,7 +135,6 @@ where
                 "forum_reply",
                 "convert_lease_duration",
                 error.diagnostic_kind(),
-                DiagnosticContext::default(),
             );
         })?;
     let poll_interval = Duration::from_std(poll_interval)
@@ -145,7 +144,6 @@ where
                 "forum_reply",
                 "convert_poll_interval",
                 error.diagnostic_kind(),
-                DiagnosticContext::default(),
             );
         })?;
     let mut seen_auctions = HashSet::new();
@@ -168,7 +166,6 @@ where
                 "forum_reply",
                 "require_credential",
                 SafeErrorKind::CAPABILITY_UNAVAILABLE,
-                DiagnosticContext::default(),
             );
             // 本轮没有发起领取；凭据可能在本轮中途失效，不能沿用上一轮的 Topic 结果，
             // 否则 finish_cycle 会按“刚领到主题”保留全部已到期提示并按下限空转。
@@ -185,7 +182,6 @@ where
                     "forum_reply",
                     "check_item_deadline",
                     error.diagnostic_kind(),
-                    DiagnosticContext::default(),
                 );
             })?;
         let now = worker.clock.now();
@@ -197,7 +193,6 @@ where
                     "forum_reply",
                     "check_lease_deadline",
                     error.diagnostic_kind(),
-                    DiagnosticContext::default(),
                 );
             })?;
         // 领取有结果之前按失败处理：出错、超时或被排空取消都不能证明主题已不可领取。
@@ -225,7 +220,6 @@ where
                     "forum_reply",
                     "claim_topic_timeout",
                     diagnostics::timeout_kind(&timeout),
-                    DiagnosticContext::default(),
                 );
                 WorkerError::ForumTopicProcessingFailed
             })?
@@ -234,7 +228,6 @@ where
                     "forum_reply",
                     "claim_topic",
                     error.diagnostic_kind(),
-                    DiagnosticContext::default(),
                 );
             })?;
         let Some(mut topic) = topics.pop() else {
@@ -251,7 +244,7 @@ where
                 topic.world,
                 auction_application::external_metrics::ForumBudgetPhase::TopicItem,
             );
-            diagnostics::unpersisted_error(
+            diagnostics::unpersisted_error_with(
                 "forum_reply",
                 "check_claim_deadline",
                 SafeErrorKind::LEASE_EXPIRED,
@@ -288,7 +281,6 @@ where
                             "forum_reply",
                             "check_next_scan_time",
                             error.diagnostic_kind(),
-                            DiagnosticContext::default(),
                         );
                     })?;
             let processed_through_post_number = topic.processed_through_post_number;
@@ -299,7 +291,7 @@ where
                     .fail_topic_scan(topic, scanned_at, next_scan_at, failure_code)
                     .await
                     .inspect_err(|error| {
-                        diagnostics::unpersisted_error(
+                        diagnostics::unpersisted_error_with(
                             "forum_reply",
                             "persist_duplicate_failure",
                             error.diagnostic_kind(),
@@ -321,7 +313,7 @@ where
                     )
                     .await
                     .inspect_err(|error| {
-                        diagnostics::unpersisted_error(
+                        diagnostics::unpersisted_error_with(
                             "forum_reply",
                             "finish_duplicate_scan",
                             error.diagnostic_kind(),
@@ -368,7 +360,7 @@ where
                     if revision_advanced {
                         topic.content_revision = topic.content_revision.saturating_add(1);
                     }
-                    diagnostics::warn(
+                    diagnostics::warn_with(
                         "forum_reply",
                         "process_topic",
                         error.diagnostic_kind(),
@@ -387,7 +379,7 @@ where
                     )
                     .await
                     .inspect_err(|error| {
-                        diagnostics::unpersisted_error(
+                        diagnostics::unpersisted_error_with(
                             "forum_reply",
                             "record_topic_failure",
                             error.diagnostic_kind(),
@@ -405,7 +397,7 @@ where
                         topic.world,
                         auction_application::external_metrics::ForumBudgetPhase::TopicItem,
                     );
-                    diagnostics::warn(
+                    diagnostics::warn_with(
                         "forum_reply",
                         "process_topic_timeout",
                         diagnostics::timeout_kind(&error),
@@ -425,7 +417,7 @@ where
                     )
                     .await
                     .inspect_err(|error| {
-                        diagnostics::unpersisted_error(
+                        diagnostics::unpersisted_error_with(
                             "forum_reply",
                             "record_topic_timeout",
                             error.diagnostic_kind(),

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use auction_application::core::Clock;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::operations::ExternalWriteLifecycle;
 use auction_observability::{WorkerLoop, WorkerRecorder, WorkerResult};
 
@@ -209,7 +209,6 @@ fn observe_dispatch_channel(
                 "operations_alert",
                 "dispatch_alert",
                 error.diagnostic_kind(),
-                DiagnosticContext::default(),
             );
             WorkerResult::Error
         }
@@ -218,7 +217,6 @@ fn observe_dispatch_channel(
                 "operations_alert",
                 "dispatch_alert_timeout",
                 diagnostics::timeout_kind(&error),
-                DiagnosticContext::default(),
             );
             WorkerResult::Error
         }
@@ -250,7 +248,6 @@ fn record_attempt_outcome(
                 "operations_alert",
                 action.diagnostic_phases().0,
                 error.diagnostic_kind(),
-                DiagnosticContext::default(),
             );
             WorkerResult::Error
         }
@@ -259,7 +256,6 @@ fn record_attempt_outcome(
                 "operations_alert",
                 action.diagnostic_phases().1,
                 diagnostics::timeout_kind(&error),
-                DiagnosticContext::default(),
             );
             WorkerResult::Error
         }

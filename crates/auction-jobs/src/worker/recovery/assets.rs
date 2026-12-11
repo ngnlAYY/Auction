@@ -1,7 +1,7 @@
 //! 资产对账阶段：外部只读观察与报告追加。
 
 use auction_application::core::Clock;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_observability::WorkerResult;
 
 use crate::worker::diagnostics;
@@ -29,7 +29,6 @@ pub(super) async fn reconcile_assets<C>(
                 "asset_reconciliation",
                 "run_once",
                 error.diagnostic_kind(),
-                DiagnosticContext::default(),
             );
             merge_worker_result(batch_result, WorkerResult::Error);
         }

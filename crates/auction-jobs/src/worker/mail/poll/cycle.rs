@@ -115,7 +115,7 @@ pub(crate) async fn run_loop<C>(
             if let Err(error) =
                 run_cycle(worker.as_ref(), &runtime, force, isolated, schedule, &mut shutdown).await
             {
-                diagnostics::unpersisted_error(
+                diagnostics::unpersisted_error_with(
                     "mail_poll",
                     "poll_mailbox",
                     error.diagnostic_kind(),
@@ -226,12 +226,7 @@ where
     {
         Ok(Ok(claims)) if tokio::time::Instant::now() < lease_deadline => claims,
         Ok(Ok(_)) => {
-            diagnostics::warn(
-                "mail_poll",
-                "claim_mailbox_expired",
-                SafeErrorKind::LEASE_EXPIRED,
-                DiagnosticContext::default(),
-            );
+            diagnostics::warn("mail_poll", "claim_mailbox_expired", SafeErrorKind::LEASE_EXPIRED);
             return Ok(WorkerResult::Error);
         }
         Err(elapsed) => {
@@ -239,7 +234,6 @@ where
                 "mail_poll",
                 "claim_mailbox_timeout",
                 diagnostics::timeout_kind(&elapsed),
-                DiagnosticContext::default(),
             );
             return Ok(WorkerResult::Error);
         }

@@ -79,7 +79,6 @@ pub(super) async fn process_actions<C>(
                         "recovery_dispatch",
                         "claim_action",
                         error.diagnostic_kind(),
-                        DiagnosticContext::default(),
                     );
                     phase_result = WorkerResult::Error;
                     exhausted = true;
@@ -90,7 +89,6 @@ pub(super) async fn process_actions<C>(
                         "recovery_dispatch",
                         "claim_action_timeout",
                         diagnostics::timeout_kind(&error),
-                        DiagnosticContext::default(),
                     );
 
                     phase_result = WorkerResult::Error;
@@ -139,7 +137,7 @@ pub(super) async fn process_actions<C>(
                 {
                     Ok(result) => result,
                     Err(error) => {
-                        diagnostics::unpersisted_error(
+                        diagnostics::unpersisted_error_with(
                             "recovery_dispatch",
                             "item_timeout",
                             diagnostics::timeout_kind(&error),

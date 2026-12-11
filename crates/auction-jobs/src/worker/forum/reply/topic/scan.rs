@@ -52,7 +52,7 @@ pub(in crate::worker::forum::reply) async fn process_topic(
                     .record_topic_page_count(topic.auction_id, page_count, page_limit)
                     .await
             {
-                diagnostics::warn(
+                diagnostics::warn_with(
                     "forum_reply",
                     "record_topic_page_limit",
                     record_error.diagnostic_kind(),
@@ -78,7 +78,7 @@ pub(in crate::worker::forum::reply) async fn process_topic(
         && let Err(error) =
             runtime.store.record_topic_page_count(topic.auction_id, page_count, page_limit).await
     {
-        diagnostics::warn(
+        diagnostics::warn_with(
             "forum_reply",
             "record_topic_page_count",
             error.diagnostic_kind(),
@@ -182,7 +182,7 @@ pub(in crate::worker::forum::reply) async fn process_topic(
             {
                 Ok(bidder) => bidder,
                 Err(error @ ApplicationError::ForumIdentityRejected(_)) => {
-                    diagnostics::warn(
+                    diagnostics::warn_with(
                         "forum_reply",
                         "reject_bidder_identity",
                         error.diagnostic_kind(),
@@ -202,7 +202,7 @@ pub(in crate::worker::forum::reply) async fn process_topic(
                 }
                 Err(error) => {
                     // 只有权威身份拒绝允许跳过；暂时存储失败不能让较晚楼层先接受竞价。
-                    diagnostics::warn(
+                    diagnostics::warn_with(
                         "forum_reply",
                         "resolve_bidder_identity",
                         error.diagnostic_kind(),

@@ -76,6 +76,16 @@ pub(super) fn response<T: Serialize>(
     response
 }
 
+/// 无数据载荷的错误响应；省去调用点的 `Option::<T>::None` 类型标注。
+pub(super) fn reject(
+    status: StatusCode,
+    code: ResponseCode,
+    message: &'static str,
+    request_id: &str,
+) -> Response {
+    response(status, code, message, Option::<()>::None, request_id)
+}
+
 pub(super) fn request_id(headers: &HeaderMap) -> Result<String, ()> {
     let values = headers.get_all(HEADER_REQUEST_ID);
     let mut iter = values.iter();
@@ -99,11 +109,10 @@ pub(super) fn request_id(headers: &HeaderMap) -> Result<String, ()> {
 }
 
 pub(super) fn invalid_request_id_response() -> Response {
-    response(
+    reject(
         StatusCode::BAD_REQUEST,
         ResponseCode::Invalid,
         "请求标识无效",
-        Option::<()>::None,
         &Uuid::new_v4().to_string(),
     )
 }

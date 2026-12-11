@@ -1,7 +1,7 @@
 //! 固定楼层刷新：目录、目录续页与系统日志的渲染、发布和提交。
 
 use auction_application::core::ApplicationError;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::forum::{
     ForumRenderedPost, ForumSystemLogEntry, ForumTopicMetadata, ForumWriteProgress,
     forum_post_bodies_match,
@@ -51,12 +51,7 @@ pub(super) async fn refresh_fixed_posts(
     let TopicScanProgress { processed_through_post_number, system_entries, scan_completed } = scan;
     let processed_through_post_number_i32 =
         i32::try_from(processed_through_post_number).map_err(|error| {
-            diagnostics::warn(
-                "forum_reply",
-                "convert_post_number",
-                error.diagnostic_kind(),
-                DiagnosticContext::default(),
-            );
+            diagnostics::warn("forum_reply", "convert_post_number", error.diagnostic_kind());
             repository_error("论坛已处理楼层超出持久化范围")
         })?;
     // 这是完整主题快照的派生水位，不是历史命令楼层；删帖或未解决 pending 可使当前边界下降。

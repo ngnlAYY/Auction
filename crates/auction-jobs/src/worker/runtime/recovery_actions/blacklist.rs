@@ -69,12 +69,7 @@ where
         match RequestHash::from_request("users_recovery_buyer_blacklist", action_id, &request) {
             Ok(hash) => hash,
             Err(error) => {
-                diagnostics::error(
-                    "recovery_blacklist",
-                    "hash_command",
-                    error.diagnostic_kind(),
-                    DiagnosticContext::default(),
-                );
+                diagnostics::error("recovery_blacklist", "hash_command", error.diagnostic_kind());
                 return mark_manual_reconcile(
                     store.as_ref(),
                     claim,
@@ -113,7 +108,6 @@ where
                         "recovery_blacklist",
                         "build_result_proof",
                         error.diagnostic_kind(),
-                        DiagnosticContext::default(),
                     );
                     return mark_manual_reconcile(
                         store.as_ref(),
@@ -137,7 +131,7 @@ where
             {
                 Ok(()) => WorkerResult::Success,
                 Err(error) => {
-                    diagnostics::error(
+                    diagnostics::error_with(
                         "recovery_blacklist",
                         "persist_completion",
                         error.diagnostic_kind(),
@@ -161,12 +155,7 @@ where
             .await
         }
         Err(error) => {
-            diagnostics::warn(
-                "recovery_blacklist",
-                "execute_blacklist",
-                error.diagnostic_kind(),
-                DiagnosticContext::default(),
-            );
+            diagnostics::warn("recovery_blacklist", "execute_blacklist", error.diagnostic_kind());
             release_recovery_action(
                 store,
                 clock,

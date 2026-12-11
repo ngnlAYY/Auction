@@ -112,7 +112,7 @@ pub(crate) async fn merge_tasks(
             Ok(item_result) => merge_worker_result(phase_result, item_result),
             Err(error) => {
                 diagnostics::observe_task_panic(kind, &error);
-                diagnostics::error(
+                diagnostics::error_with(
                     kind,
                     "item_join",
                     diagnostics::join_kind(&error),

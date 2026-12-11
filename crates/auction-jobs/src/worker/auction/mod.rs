@@ -156,7 +156,6 @@ where
                     "auction_lifecycle",
                     "read_database_clock_expired",
                     SafeErrorKind::LEASE_EXPIRED,
-                    DiagnosticContext::default(),
                 );
                 phase_result = WorkerResult::Error;
                 break;
@@ -166,7 +165,6 @@ where
                     "auction_lifecycle",
                     "read_database_clock_timeout",
                     diagnostics::timeout_kind(&elapsed),
-                    DiagnosticContext::default(),
                 );
                 phase_result = WorkerResult::Error;
                 break;
@@ -176,7 +174,6 @@ where
                     "auction_lifecycle",
                     "read_database_clock",
                     error.diagnostic_kind(),
-                    DiagnosticContext::default(),
                 );
                 phase_result = WorkerResult::Error;
                 break;
@@ -202,7 +199,6 @@ where
                     "auction_lifecycle",
                     "claim_wave",
                     error.diagnostic_kind(),
-                    DiagnosticContext::default(),
                 );
                 phase_result = WorkerResult::Error;
                 break;
@@ -212,7 +208,6 @@ where
                     "auction_lifecycle",
                     "claim_wave_timeout",
                     diagnostics::timeout_kind(&error),
-                    DiagnosticContext::default(),
                 );
 
                 phase_result = WorkerResult::Error;
@@ -249,7 +244,7 @@ where
                 {
                     Ok(result) => result,
                     Err(error) => {
-                        diagnostics::unpersisted_error(
+                        diagnostics::unpersisted_error_with(
                             "auction_lifecycle",
                             "item_timeout",
                             diagnostics::timeout_kind(&error),
@@ -321,12 +316,7 @@ where
         {
             Ok(Ok(claims)) => claims,
             Ok(Err(error)) => {
-                diagnostics::unpersisted_error(
-                    "settlement",
-                    "claim_wave",
-                    error.diagnostic_kind(),
-                    DiagnosticContext::default(),
-                );
+                diagnostics::unpersisted_error("settlement", "claim_wave", error.diagnostic_kind());
                 phase_result = WorkerResult::Error;
                 break;
             }
@@ -335,7 +325,6 @@ where
                     "settlement",
                     "claim_wave_timeout",
                     diagnostics::timeout_kind(&error),
-                    DiagnosticContext::default(),
                 );
 
                 phase_result = WorkerResult::Error;
@@ -376,7 +365,7 @@ where
                 {
                     Ok(result) => result,
                     Err(error) => {
-                        diagnostics::warn(
+                        diagnostics::warn_with(
                             "settlement",
                             "item_timeout",
                             diagnostics::timeout_kind(&error),

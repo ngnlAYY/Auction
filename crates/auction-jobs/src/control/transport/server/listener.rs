@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use axum::serve::Listener;
 
 use crate::worker::diagnostics;
@@ -50,7 +50,6 @@ where
                         "control_listener",
                         "read_peer_credentials",
                         error.diagnostic_kind(),
-                        DiagnosticContext::default(),
                     );
                 }
             }
