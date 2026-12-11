@@ -9,6 +9,7 @@ mod effects;
 mod evidence;
 mod fixture;
 mod head_acl;
+mod read_plans;
 mod redispatch;
 mod resolve;
 mod schema;

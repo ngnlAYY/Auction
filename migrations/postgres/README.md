@@ -49,7 +49,7 @@ VALUES (76, 'breaking');
 
 ## 索引
 
-当前 head 为 `000161`，与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
+当前 head 为 `000162`，与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
 
 | 版本 | 主题 |
 | --- | --- |
@@ -214,3 +214,4 @@ VALUES (76, 'breaking');
 | 000159 | 论坛固定楼层写前意图：`auction_forum_sync.content_write_intent`（jsonb，可空，`kind` 闭集 `contents`/`legacy_unknown`）；迁移把 `content_claim_token` 非空的旧版在途领取保守标记为 `legacy_unknown`；登记 breaking |
 | 000160 | 保留期清理查找索引：`realtime_events.replay_of_event_id`（部分）、`realtime_failures.event_id` 与 `replay_event_id`（部分）三个外键列索引，以及 `audit_records` 上服务文件回执判重的两个表达式部分索引；纯新增索引，登记 compatible |
 | 000161 | 邮件轮询人工单封跳过清单：新增只追加表 `mail_poll_operator_skips`（`(mailbox_key, world_id, external_mail_id)` 与 `command_id` 各唯一，带请求摘要、原因码闭集、操作者与主机身份；行触发器拒绝 UPDATE/DELETE，语句触发器拒绝 TRUNCATE）；沿用改名包装链为运行账号授予 SELECT、INSERT；纯新增表，登记 compatible |
+| 000162 | 读路径排序索引：`consignment_contracts` 的 `(created_at DESC, contract_id DESC)` 与 `(world_id, created_at DESC, contract_id DESC)`、`consignment_listings` 的 `(updated_at DESC, id DESC)`、`audit_records` 的 `(occurred_at DESC, id DESC)`，使 Admin 订单 / 挂单 / 审计列表的无筛选页与 keyset 页按索引顺序读到页大小即停；纯新增普通索引，登记 compatible；线上已有数据量的建索引耗时无实测 |

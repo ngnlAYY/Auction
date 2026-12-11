@@ -8,6 +8,9 @@ use thiserror::Error;
 mod purpose;
 pub use purpose::DatabaseConnectionPurpose;
 
+/// 连接空闲超过该时长才在取出前 ping。
+const PING_IDLE_AFTER: Duration = Duration::from_secs(10);
+
 /// 启用前由配置 owner 校验且显式填写的服务限界。
 #[derive(Debug, Clone, Copy)]
 pub struct DatabaseConnectionTimeouts {
@@ -94,9 +97,17 @@ impl DatabaseConnectionProfile {
     }
 
     pub(crate) fn pool_options(self) -> sqlx::postgres::PgPoolOptions {
+        // 取连接不再逐次 ping（省一次往返）：只对空闲超过 `PING_IDLE_AFTER` 的连接探活，失败则丢弃换一条。
+        // 短空闲窗口内被服务器掐断的连接，第一次使用会失败一次；写事务只重试序列化冲突与死锁，不重试此类错误。
         let options = sqlx::postgres::PgPoolOptions::new()
             .max_connections(self.max_connections)
-            .acquire_timeout(Duration::from_millis(self.acquire_millis));
+            .acquire_timeout(Duration::from_millis(self.acquire_millis))
+            .test_before_acquire(false)
+            .before_acquire(|connection, meta| {
+                Box::pin(async move {
+                    Ok(meta.idle_for < PING_IDLE_AFTER || connection.ping().await.is_ok())
+                })
+            });
         if self.purpose.is_none() {
             return options;
         }

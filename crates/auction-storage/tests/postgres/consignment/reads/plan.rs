@@ -80,12 +80,27 @@ async fn postgres_read_access_paths_with_large_history() {
     }
     let admin_seller =
         plans.iter().find(|(name, _)| *name == "admin_seller").map(|(_, rows)| rows).unwrap();
-    assert!(admin_seller.iter().any(|row| row.contains("consignment_listings_seller_idx")));
+    // 卖家筛选取页：规划器可按卖家索引取全部再排序，也可沿全局 (updated_at, id) 索引带过滤读到页大小即停
+    // （占比 1% 时预计读约 2000 行）；两者都不是整表读后排序。
+    assert!(
+        admin_seller.iter().any(|row| {
+            row.contains("consignment_listings_seller_idx")
+                || row.contains("consignment_listings_updated_idx")
+        }),
+        "Admin 卖家筛选页应走卖家索引或全局时间索引"
+    );
     // 本人取页与计数：账户支与匿名同名支各走卖家索引，不整表扫描挂单。
     for name in ["owned_page", "owned_count"] {
         let plan = plans.iter().find(|(plan, _)| *plan == name).map(|(_, rows)| rows).unwrap();
+        // 取页带 LIMIT 时规划器也可沿全局 (updated_at, id) 索引带过滤读到页大小即停，不整表读后排序。
+        let by_time = name == "owned_page"
+            && plan.iter().any(|row| {
+                row.contains("consignment_listings_updated_idx") && !row.contains("never executed")
+            });
         for index in
             ["consignment_listings_seller_idx", "consignment_listings_anonymous_seller_idx"]
+                .into_iter()
+                .filter(|_| !by_time)
         {
             assert!(
                 plan.iter().any(|row| row.contains(index) && !row.contains("never executed")),
@@ -97,4 +112,29 @@ async fn postgres_read_access_paths_with_large_history() {
             "{name} 整表扫描了挂单"
         );
     }
+    // Admin 无筛选页按 (updated_at, id) 倒序读到页大小即停：走全局排序索引、没有 Sort 节点。
+    let admin_unfiltered =
+        plans.iter().find(|(name, _)| *name == "admin_unfiltered").map(|(_, rows)| rows).unwrap();
+    assert!(
+        admin_unfiltered.iter().any(|row| row.contains("consignment_listings_updated_idx")
+            && !row.contains("never executed")),
+        "Admin 无筛选页缺少索引 consignment_listings_updated_idx"
+    );
+    // 根 Limit 的直接子节点不能是 Sort（各行内 LATERAL 里的 Sort 只排单个挂单的几行，不计入）。
+    let first_child = admin_unfiltered
+        .iter()
+        .find(|row| row.trim_start().starts_with("->"))
+        .expect("计划应有子节点");
+    assert!(!first_child.contains("Sort"), "Admin 无筛选页不应先排序再取页：{first_child}");
+    // 无有效态筛选的计数免连接：只数挂单表，不触碰账户与准入连接。
+    let admin_count =
+        plans.iter().find(|(name, _)| *name == "admin_count").map(|(_, rows)| rows).unwrap();
+    assert!(
+        !admin_count
+            .iter()
+            .any(|row| row.contains(" on users ") || row.contains("consignment_lookup_control")),
+        "Admin 无筛选计数不应连接账户与准入"
+    );
+    let count_text = admin_count.iter().find(|row| row.contains("rows=30000")).is_some();
+    assert!(count_text, "计数应扫过全部 30000 条挂单：{admin_count:?}");
 }

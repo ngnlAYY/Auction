@@ -25,7 +25,7 @@ pub(super) struct Scope {
     pub(super) world: Option<auction_application::consignment::ListingWorld>,
 }
 
-fn candidates(select: &str, scope: &Scope) -> QueryBuilder<Postgres> {
+pub(super) fn candidates(select: &str, scope: &Scope) -> QueryBuilder<Postgres> {
     let mut sql = QueryBuilder::new(select);
     sql.push(
         " FROM public.consignment_contracts c
@@ -39,12 +39,20 @@ fn candidates(select: &str, scope: &Scope) -> QueryBuilder<Postgres> {
             Some(OrderRole::Seller) => {
                 sql.push(" AND c.seller_user_id = ").push_bind(user_id);
             }
+            // 买卖双方键集合并：两支各走 `c5_sale_buyer_idx` 与 `c5_contract_seller_idx`，取代跨两张表的 OR
+            // （OR 无法 BitmapOr，只能整表扫描）。UNION（非 ALL）去重，同一用户兼任买卖双方的历史数据也只算一份。
             None => {
-                sql.push(" AND (s.buyer_user_id = ")
-                    .push_bind(user_id)
-                    .push(" OR c.seller_user_id = ")
-                    .push_bind(user_id)
-                    .push(")");
+                sql.push(
+                    " AND c.contract_id IN (
+                        SELECT contract_id FROM public.consignment_sales WHERE buyer_user_id = ",
+                )
+                .push_bind(user_id)
+                .push(
+                    " UNION SELECT contract_id FROM public.consignment_contracts
+                        WHERE seller_user_id = ",
+                )
+                .push_bind(user_id)
+                .push(")");
             }
         }
     }
@@ -54,7 +62,7 @@ fn candidates(select: &str, scope: &Scope) -> QueryBuilder<Postgres> {
     sql
 }
 
-const ORDERING: &str = " ORDER BY c.created_at DESC, c.contract_id DESC";
+pub(super) const ORDERING: &str = " ORDER BY c.created_at DESC, c.contract_id DESC";
 
 /// 分页加载订单。无状态筛选时由 SQL 分页并给出精确总数；有状态筛选时，范围内每份合同都有当前投影口径的
 /// 订单持久行则按持久行在 SQL 里筛选、计数与分页（`index_state`），否则回退为扫描全部候选、在投影后的
@@ -117,6 +125,18 @@ async fn sql_page(
 
 /// 范围内是否每份合同都有当前投影口径的持久行；缺行（历史合同未补齐）或旧口径（口径升级后未重算）都不算。
 async fn heads_complete(conn: &mut PgConnection, scope: &Scope) -> Result<bool, ConsignmentError> {
+    if scope.user_id.is_none() && scope.world.is_none() {
+        // 全局范围：持久行主键即 `contract_id` 且外键引用合同，当前口径的行数等于合同数当且仅当每份合同
+        // 都有当前口径的行；两个计数同属调用方的可重复读快照，免去逐合同反连接。
+        return sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM public.consignment_contracts)
+                  = (SELECT count(*) FROM public.consignment_order_heads WHERE projection_version = $1)",
+        )
+        .bind(ORDER_PROJECTION_VERSION)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(storage_error);
+    }
     let mut sql = candidates("SELECT NOT EXISTS (SELECT 1", scope);
     sql.push(
         " AND NOT EXISTS (SELECT 1 FROM public.consignment_order_heads h

@@ -16,6 +16,7 @@ mod alert_entry_equivalence;
 mod alert_plans;
 mod asset_reconciliation;
 mod auction_write_queue;
+mod audit_list_plans;
 mod bid_cross_lot;
 mod bid_log_proxies;
 mod bidder_identity_name_conflict;

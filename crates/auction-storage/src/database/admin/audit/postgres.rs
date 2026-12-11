@@ -39,6 +39,28 @@ macro_rules! audit_columns_sql {
     };
 }
 
+pub(super) const COUNT_SQL: &str = concat!("SELECT count(*) ", audit_filter_sql!());
+/// 数字页：`$10` 页大小、`$11` 偏移。
+pub(super) const PAGE_SQL: &str = concat!(
+    audit_columns_sql!(),
+    audit_filter_sql!(),
+    " ORDER BY occurred_at DESC, id DESC LIMIT $10 OFFSET $11"
+);
+/// keyset 首页（无游标）：`$10` 取数上限。
+pub(super) const KEYSET_FIRST_SQL: &str = concat!(
+    audit_columns_sql!(),
+    audit_filter_sql!(),
+    " ORDER BY occurred_at DESC, id DESC LIMIT $10"
+);
+/// keyset 后续页：行值比较与 `audit_records_occurred_idx`（occurred_at DESC, id DESC）同序，可直接作索引边界，
+/// 且与 `occurred_at < c OR (occurred_at = c AND id < c_id)` 逐行等价；`$10`/`$11` 游标，`$12` 取数上限。
+pub(super) const KEYSET_NEXT_SQL: &str = concat!(
+    audit_columns_sql!(),
+    audit_filter_sql!(),
+    " AND (occurred_at, id) < ($10::timestamptz, $11::uuid)
+      ORDER BY occurred_at DESC, id DESC LIMIT $12"
+);
+
 /// 按 `audit_filter_sql!` 的参数序号绑定前 9 个过滤值。
 fn filtered<'q>(
     query: Query<'q, Postgres, PgArguments>,
@@ -68,12 +90,11 @@ pub(super) async fn list_postgres(
         .map_err(|error| storage_error_from(error, "开启 Admin 审计读取事务失败"))?;
 
     let (rows, total, has_more) = if let Some(offset) = request.offset() {
-        let total: i64 =
-            filtered(sqlx::query(concat!("SELECT count(*) ", audit_filter_sql!())), &request)
-                .fetch_one(&mut *transaction)
-                .await
-                .and_then(|row| row.try_get(0))
-                .map_err(|error| storage_error_from(error, "统计 Admin 审计记录失败"))?;
+        let total: i64 = filtered(sqlx::query(COUNT_SQL), &request)
+            .fetch_one(&mut *transaction)
+            .await
+            .and_then(|row| row.try_get(0))
+            .map_err(|error| storage_error_from(error, "统计 Admin 审计记录失败"))?;
         let rows = filtered(
             sqlx::query(concat!(
                 audit_columns_sql!(),
@@ -93,26 +114,23 @@ pub(super) async fn list_postgres(
             .page_size
             .checked_add(1)
             .ok_or_else(|| storage_error("Admin 审计 keyset 页大小溢出"))?;
-        let cursor_time = request.cursor.map(|cursor| cursor.occurred_at);
-        let cursor_id = request.cursor.map(|cursor| cursor.id);
-        let rows = filtered(
-            sqlx::query(concat!(
-                audit_columns_sql!(),
-                audit_filter_sql!(),
-                "
-               AND ($10::timestamptz IS NULL
-                    OR occurred_at < $10
-                    OR (occurred_at = $10 AND id < $11::uuid))
-             ORDER BY occurred_at DESC, id DESC
-             LIMIT $12"
-            )),
-            &request,
-        )
-        .bind(cursor_time)
-        .bind(cursor_id)
-        .bind(query_limit)
-        .fetch_all(&mut *transaction)
-        .await
+        // 有 / 无游标是两条静态 SQL，见 `KEYSET_NEXT_SQL` 的等价说明。
+        let rows = match request.cursor {
+            Some(cursor) => {
+                filtered(sqlx::query(KEYSET_NEXT_SQL), &request)
+                    .bind(cursor.occurred_at)
+                    .bind(cursor.id)
+                    .bind(query_limit)
+                    .fetch_all(&mut *transaction)
+                    .await
+            }
+            None => {
+                filtered(sqlx::query(KEYSET_FIRST_SQL), &request)
+                    .bind(query_limit)
+                    .fetch_all(&mut *transaction)
+                    .await
+            }
+        }
         .map_err(|error| storage_error_from(error, "读取 Admin 审计 keyset 页面失败"))?;
         let has_more = rows.len() > request.page_size as usize;
         (rows, None, has_more)

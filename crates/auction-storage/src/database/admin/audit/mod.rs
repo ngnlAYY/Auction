@@ -7,6 +7,8 @@ use auction_application::core::ApplicationFuture;
 use crate::database::DatabaseStore;
 
 mod postgres;
+#[cfg(feature = "test-db")]
+mod test_access;
 
 impl AdminAuditPort for DatabaseStore {
     fn list(&self, request: AdminAuditListRequest) -> ApplicationFuture<'_, AdminAuditPage> {

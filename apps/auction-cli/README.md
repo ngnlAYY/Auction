@@ -726,7 +726,7 @@ auction-cli --config-dir /etc/auction recovery external-reconcile \
 auction-cli --config-dir /etc/auction consignment refresh-rights
 ```
 
-读取 Worker 角色的数据库配置，经 Admin 订单读口逐页（每页 200）列出全部寄售合同，对每个合同按当前订单事实补刷买卖双方的权利状态；随后补刷以代管 position 为目标的 `withdraw_held` 权利（position 已是 `handed_over` / `season_ended` / `lost` 而权利仍 active 的，追加 `fulfilled` / `expired` 版本）。只追加状态版本，与续办共用权利锁；已与事实一致的权利不追加，重复执行安全。补刷不发码、不需要挑战码密钥。stdout 输出 JSON 字段 `orders_total`、`contracts_refreshed`、`states_appended`、`position_states_appended`、`complete`；遍历超出订单分页上限时 `complete=false` 并以非零退出，不静默跳过。何时执行见[ops/README.md#升级](../../ops/README.md#升级)，状态刷新规则见[docs/contracts/database.md#寄售损失受限权利与通知迁移-000137](../../docs/contracts/database.md#寄售损失受限权利与通知迁移-000137)。
+读取 Worker 角色的数据库配置，按合同 ID 键集分批（每批 500）遍历全部寄售合同（不受订单读口分页上限约束），对每个合同按当前订单事实补刷买卖双方的权利状态；随后补刷以代管 position 为目标的 `withdraw_held` 权利（position 已是 `handed_over` / `season_ended` / `lost` 而权利仍 active 的，追加 `fulfilled` / `expired` 版本）。只追加状态版本，与续办共用权利锁；已与事实一致的权利不追加，重复执行安全。补刷不发码、不需要挑战码密钥。stdout 输出 JSON 字段 `orders_total`、`contracts_refreshed`、`states_appended`、`position_states_appended`、`complete`；已补刷合同数少于开始时的 `orders_total` 时 `complete=false` 并以非零退出，不静默跳过。何时执行见[ops/README.md#升级](../../ops/README.md#升级)，状态刷新规则见[docs/contracts/database.md#寄售损失受限权利与通知迁移-000137](../../docs/contracts/database.md#寄售损失受限权利与通知迁移-000137)。
 
 ### 寄售订单持久行重算
 

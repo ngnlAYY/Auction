@@ -298,19 +298,20 @@ pub(crate) fn quote_identifier(value: &str) -> String {
     format!("\"{}\"", value.replace('"', "\"\""))
 }
 
+/// 只读快照的语句与锁等待上限（事务内）；寄售读的 `snapshot` 把同取值并入首条时钟查询。
+const READ_ONLY_LIMITS_SQL: &str =
+    "SELECT set_config('statement_timeout', '5s', true), set_config('lock_timeout', '1s', true)";
+
 /// 为 `begin_read_snapshot` 开启的运维只读快照设置语句与锁等待上限（5s/1s）；
 /// 恢复预检与保留盘点共用同一阈值。失败时返回对应设置名，由调用方映射为自身错误。
 pub(crate) async fn set_read_only_limits(
     connection: &mut sqlx::PgConnection,
 ) -> Result<(), (&'static str, sqlx::Error)> {
-    sqlx::query("SET LOCAL statement_timeout = '5s'")
-        .execute(&mut *connection)
-        .await
-        .map_err(|source| ("statement_timeout", source))?;
-    sqlx::query("SET LOCAL lock_timeout = '1s'")
+    // `set_config(.., true)` 与 `SET LOCAL` 同作用域（事务内），两项合成一次往返。
+    sqlx::query(READ_ONLY_LIMITS_SQL)
         .execute(connection)
         .await
-        .map_err(|source| ("lock_timeout", source))?;
+        .map_err(|source| ("read_only_limits", source))?;
     Ok(())
 }
 

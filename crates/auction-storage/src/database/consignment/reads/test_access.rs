@@ -25,6 +25,7 @@ impl DatabaseStore {
             ("admin_seller", list_query(as_of, listings, seller, true, true, EXPLAIN)),
             ("admin_filtered", list_query(as_of, filtered, None, true, true, EXPLAIN)),
             ("admin_unfiltered", list_query(as_of, listings, None, true, true, EXPLAIN)),
+            ("admin_count", list_query(as_of, listings, None, true, false, EXPLAIN)),
         ] {
             let plan = sql.build_query_scalar().fetch_all(&mut *tx).await.map_err(storage_error)?;
             results.push((name, plan));

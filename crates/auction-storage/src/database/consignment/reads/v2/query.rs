@@ -97,7 +97,15 @@ pub(in crate::database::consignment::reads) fn list_query(
     page_rows: bool,
     prefix: &str,
 ) -> QueryBuilder<Postgres> {
-    let mut sql = listing_query(as_of, page_rows, admin, prefix);
+    // 无有效态筛选的计数不引用有效原因：账户 / 匿名卖家支至多一行、合同单例、有效态是单行 LATERAL，
+    // 连接都不改变行数，只数挂单表本身（与页查询共用下面同一组 owner / world / mode 过滤）。
+    let mut sql = if !page_rows && query.state.is_none() {
+        let mut sql = QueryBuilder::new(prefix);
+        sql.push("SELECT count(*) FROM public.consignment_listings l");
+        sql
+    } else {
+        listing_query(as_of, page_rows, admin, prefix)
+    };
     sql.push(" WHERE true");
     owner_filter(&mut sql, seller, admin);
     if let Some(world) = query.world {

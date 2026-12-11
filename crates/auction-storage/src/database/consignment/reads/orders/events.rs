@@ -189,24 +189,14 @@ impl DatabaseStore {
     /// 某份合同重算失败（锁等待超时、订单事实不自洽等）时在该合同处停下，返回已处理的计数并在
     /// `failed_contract_id` 报出它，不跳过它继续；列出合同本身失败时返回错误。重跑从头遍历，已一致的行不变。
     pub async fn refresh_order_heads(&self) -> Result<OrderHeadsRefresh, ConsignmentError> {
-        let total: i64 = sqlx::query_scalar("SELECT count(*) FROM public.consignment_contracts")
-            .fetch_one(self.pool())
-            .await
-            .map_err(storage_error)?;
-        let mut report =
-            OrderHeadsRefresh { contracts_total: total.cast_unsigned(), ..Default::default() };
+        let mut report = OrderHeadsRefresh {
+            contracts_total: self.contract_total().await?,
+            ..Default::default()
+        };
         // 合同 ID 都是非零 UUID，nil 小于全部合同。
         let mut after = Uuid::nil();
         loop {
-            let contract_ids: Vec<Uuid> = sqlx::query_scalar(
-                "SELECT contract_id FROM public.consignment_contracts
-                 WHERE contract_id > $1 ORDER BY contract_id LIMIT $2",
-            )
-            .bind(after)
-            .bind(REFRESH_BATCH)
-            .fetch_all(self.pool())
-            .await
-            .map_err(storage_error)?;
+            let contract_ids = self.contract_ids_after(after, REFRESH_BATCH).await?;
             let Some(last) = contract_ids.last() else { break };
             after = *last;
             for contract_id in contract_ids {
@@ -228,6 +218,32 @@ impl DatabaseStore {
             }
         }
         Ok(report)
+    }
+
+    /// 合同总数；运维遍历（订单持久行重算、权利补刷）在开始时取一次作基线。
+    pub async fn contract_total(&self) -> Result<u64, ConsignmentError> {
+        let total: i64 = sqlx::query_scalar("SELECT count(*) FROM public.consignment_contracts")
+            .fetch_one(self.pool())
+            .await
+            .map_err(storage_error)?;
+        Ok(total.cast_unsigned())
+    }
+
+    /// 按 `contract_id` 升序的键集遍历：返回大于 `after` 的至多 `limit` 个合同 ID，不受订单读口分页窗口约束。
+    pub async fn contract_ids_after(
+        &self,
+        after: Uuid,
+        limit: i64,
+    ) -> Result<Vec<Uuid>, ConsignmentError> {
+        sqlx::query_scalar(
+            "SELECT contract_id FROM public.consignment_contracts
+             WHERE contract_id > $1 ORDER BY contract_id LIMIT $2",
+        )
+        .bind(after)
+        .bind(limit)
+        .fetch_all(self.pool())
+        .await
+        .map_err(storage_error)
     }
 
     /// 一份合同的占行 + 投影 + 写持久行，独立事务。

@@ -19,7 +19,6 @@ use auction_time::Timestamp;
 use sqlx::{Postgres, QueryBuilder};
 
 use crate::database::DatabaseStore;
-use crate::database::backend::set_read_only_limits;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::pool::TrackedTransaction;
 
@@ -36,13 +35,17 @@ pub(in crate::database::consignment) async fn snapshot(
     require_admission: bool,
 ) -> Result<(TrackedTransaction<'static, Postgres>, Timestamp), ConsignmentError> {
     let mut tx = store.pool().begin_read_snapshot().await.map_err(storage_error)?;
-    set_read_only_limits(&mut tx).await.map_err(|(_, source)| storage_error(source))?;
-    // 第一条读语句固定 MVCC 快照及同页、总数共用的截止比较时刻。
+    // 第一条读语句固定 MVCC 快照及同页、总数共用的截止比较时刻，并在同一次往返里设置事务内的语句 / 锁
+    // 等待上限（`set_config(.., true)`，与 `set_read_only_limits` 同取值）；上限对本语句自身不生效，
+    // 但它只读一行单例。
     let sql = if require_admission {
-        // 单例应由迁移创建。公开端口将依赖缺失和合法的空目录区分开。
-        "SELECT clock_timestamp() FROM public.consignment_lookup_control WHERE id = 1"
+        // 单例应由迁移创建；缺行即无结果、报错失败关闭。公开端口将依赖缺失和合法的空目录区分开。
+        "SELECT clock_timestamp(), set_config('statement_timeout', '5s', true),
+                set_config('lock_timeout', '1s', true)
+         FROM public.consignment_lookup_control WHERE id = 1"
     } else {
-        "SELECT clock_timestamp()"
+        "SELECT clock_timestamp(), set_config('statement_timeout', '5s', true),
+                set_config('lock_timeout', '1s', true)"
     };
     let as_of = sqlx::query_scalar(sql).fetch_one(&mut *tx).await.map_err(storage_error)?;
     Ok((tx, as_of))
