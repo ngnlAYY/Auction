@@ -99,17 +99,13 @@ test("提交与恢复的文本筛选共享同一 URL 身份", () => {
     `/admin/audit?${encode([["actor", " invalid\0actor "]])}`,
     useAuditQueryState,
   );
-  try {
-    const query = invalid.state.state.peek();
-    expectInvalidState(query, "actor", [" invalid\0actor "]);
-    expect(auditQueryPageRequest(query)).toBeNull();
-    invalid.state.set(query, "push");
-    expect(invalid.fake.writes.map(({ mode, url }) => [mode, [...url.searchParams]])).toEqual([
-      ["push", [["actor", " invalid\0actor "]]],
-    ]);
-  } finally {
-    invalid.dispose();
-  }
+  const query = invalid.state.state.peek();
+  expectInvalidState(query, "actor", [" invalid\0actor "]);
+  expect(auditQueryPageRequest(query)).toBeNull();
+  invalid.state.set(query, "push");
+  expect(invalid.fake.writes.map(({ mode, url }) => [mode, [...url.searchParams]])).toEqual([
+    ["push", [["actor", " invalid\0actor "]]],
+  ]);
 });
 
 test("旧本地审计链接改写为绝对时间", () => {
@@ -149,27 +145,19 @@ test("带偏移的审计链接往返且不改变时刻", () => {
   }
 
   const restored = mountQueryState(writtenAddress, useAuditQueryState);
-  try {
-    expect(restored.state.state.peek()).toEqual(before);
-  } finally {
-    restored.dispose();
-  }
+  expect(restored.state.state.peek()).toEqual(before);
 });
 
 test("畸形时间不会变成无界筛选", () => {
   const value = "2026-11-31T09:05:00+08:00";
   const mounted = mountQueryState(`/admin/audit?${encode([["from", value]])}`, useAuditQueryState);
-  try {
-    const query = mounted.state.state.peek();
-    expectInvalidState(query, "from", [value]);
-    expect(auditQueryPageRequest(query)).toBeNull();
-    mounted.state.set(query, "push");
-    expect(mounted.fake.writes.map(({ mode, url }) => [mode, [...url.searchParams]])).toEqual([
-      ["push", [["from", value]]],
-    ]);
-  } finally {
-    mounted.dispose();
-  }
+  const query = mounted.state.state.peek();
+  expectInvalidState(query, "from", [value]);
+  expect(auditQueryPageRequest(query)).toBeNull();
+  mounted.state.set(query, "push");
+  expect(mounted.fake.writes.map(({ mode, url }) => [mode, [...url.searchParams]])).toEqual([
+    ["push", [["from", value]]],
+  ]);
 });
 
 test("审计恢复保留重复键与控制字符", () => {

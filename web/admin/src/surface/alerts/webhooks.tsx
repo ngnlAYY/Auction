@@ -8,9 +8,9 @@ import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch } from "solid-js";
-
 import { type AdminAlertWebhook, fetchAdminWebhooks } from "../../api/alerts";
 import { useAdminSessionHost } from "../auth/shell";
+import { tableValue } from "../label-table";
 
 type WebhookView =
   | { readonly kind: "loading" }
@@ -120,22 +120,17 @@ export function WebhookTable(props: { readonly refresh: Cell<number> }): JSX.Ele
   );
 }
 
+const WEBHOOK_STATUS_LABELS: Readonly<Record<string, () => string>> = {
+  pending: () => t("delivery-status-pending"),
+  sending: () => t("delivery-status-sending"),
+  succeeded: () => t("delivery-status-succeeded"),
+  failed: () => t("delivery-status-failed"),
+  manual_reconcile: () => t("delivery-status-manual"),
+};
+
 /** Webhook 状态是数据库闭集；界面复用投递状态译文，未知值保留原码供诊断。 */
 function webhookStatusLabel(status: string): string {
-  switch (status) {
-    case "pending":
-      return t("delivery-status-pending");
-    case "sending":
-      return t("delivery-status-sending");
-    case "succeeded":
-      return t("delivery-status-succeeded");
-    case "failed":
-      return t("delivery-status-failed");
-    case "manual_reconcile":
-      return t("delivery-status-manual");
-    default:
-      return status;
-  }
+  return tableValue(WEBHOOK_STATUS_LABELS, status)?.() ?? status;
 }
 
 /** `Option<T>` 的非空视图；避免把空字符串当成缺失值。 */

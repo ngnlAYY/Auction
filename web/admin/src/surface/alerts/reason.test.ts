@@ -18,31 +18,27 @@ test("alert_reason_limit_counts_utf8_bytes_of_the_trimmed_payload", () => {
 
 test("reason_error_is_cleared_only_when_the_draft_is_corrected", async () => {
   const clock = await installT11Clock();
-  try {
-    await withAlertsPage(async (page) => {
-      const input = page.reason();
-      for (const announced of [false, true]) {
-        fireT11Event(input, "onInput", "😀".repeat(513));
-        fireT11Event(input, "onBlur");
-        await settleT11View();
-        if (announced) {
-          await clock.advance(500);
-        }
-        expectReasonFeedback(page.tree, true, announced);
-        fireT11Event(input, "onInput", "😀".repeat(513));
-        await settleT11View();
-        expect(input.getAttribute("aria-invalid")).toBe("true");
-        expectReasonFeedback(page.tree, true, announced);
-        fireT11Event(input, "onInput", "😀".repeat(512));
-        await settleT11View();
-        expect(input.getAttribute("aria-invalid")).toBe("false");
-        expectReasonFeedback(page.tree, false, false);
-        expect(clock.pending(500)).toBe(0);
+  await withAlertsPage(async (page) => {
+    const input = page.reason();
+    for (const announced of [false, true]) {
+      fireT11Event(input, "onInput", "😀".repeat(513));
+      fireT11Event(input, "onBlur");
+      await settleT11View();
+      if (announced) {
+        await clock.advance(500);
       }
-    });
-  } finally {
-    clock.restore();
-  }
+      expectReasonFeedback(page.tree, true, announced);
+      fireT11Event(input, "onInput", "😀".repeat(513));
+      await settleT11View();
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expectReasonFeedback(page.tree, true, announced);
+      fireT11Event(input, "onInput", "😀".repeat(512));
+      await settleT11View();
+      expect(input.getAttribute("aria-invalid")).toBe("false");
+      expectReasonFeedback(page.tree, false, false);
+      expect(clock.pending(500)).toBe(0);
+    }
+  });
 });
 
 test("blocked_submit_moves_focus_or_uses_the_announcement", async () => {

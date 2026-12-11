@@ -1,6 +1,7 @@
 // 邮件详情的历史恢复、投递归属与原样重试。
 
 import { expect, spyOn, test } from "bun:test";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { setAt } from "../../api/api-request-fixture";
 import { parseFixture } from "../../api/delivery/delivery-fixture.test";
 import { adminFixtureText } from "../../api/t11-contract-fixture.test";
@@ -113,105 +114,102 @@ test("mail_retry_replaces_only_its_own_notice_and_reports_after_panel_unmount", 
     expire = () => forced.resolve();
     return { promise: Promise.race([scheduled.promise, forced.promise]), cancel: scheduled.cancel };
   });
+  cleanupAfterTest(() => timeout.mockRestore());
   let writesA = 0;
-  try {
-    await withHttp(
-      (request) => {
-        const url = new URL(request.path, "https://auction.test");
-        if (url.pathname === PATH) return listReply(url.searchParams);
-        if (url.pathname === `${PATH}/${A}`) return intakeReply(A);
-        if (url.pathname === `${PATH}/${B}`) return intakeReply(B);
-        if (request.method === "GET") {
-          return deliveryReply(url.pathname.endsWith(DELIVERY_ID) ? DELIVERY_ID : SECOND_DELIVERY);
-        }
-        if (url.pathname === "/api/v1/browser-errors") return new Response(null, { status: 204 });
-        if (url.pathname.endsWith(`/${SECOND_DELIVERY}/reconcile`)) return staleDeliveryReply();
-        writesA += 1;
-        if (writesA === 1) {
-          if (expire === null) throw new Error("缺少写请求的超时计时器");
-          expire();
-          return new Promise<Response>(() => {});
-        }
-        const wire = parseFixture(adminFixtureText("delivery-release-command"));
-        setAt(wire, "/data/delivery/id", writesA === 2 ? SECOND_DELIVERY : DELIVERY_ID);
-        return jsonReply(wire);
-      },
-      (requests) =>
-        withDeliveryDom("https://auction.test/mails?page_size=10", async (dom, mount) => {
-          mount(MailPageFixture);
-          await settle();
-          selectIntake(dom, "9002");
-          await settle();
-          await queueDelivery(dom, DELIVERY_ID);
-          expect(dom.findButton("原样重试")).not.toBeNull();
-          expect(
-            dom.hasExactText(
-              `${DELIVERY_ID} · 请求超时，服务端结果可能尚未返回。表单内容已保留，请在当前页面再次提交；相同命令不会重复录入。`,
-            ),
-          ).toBe(true);
+  await withHttp(
+    (request) => {
+      const url = new URL(request.path, "https://auction.test");
+      if (url.pathname === PATH) return listReply(url.searchParams);
+      if (url.pathname === `${PATH}/${A}`) return intakeReply(A);
+      if (url.pathname === `${PATH}/${B}`) return intakeReply(B);
+      if (request.method === "GET") {
+        return deliveryReply(url.pathname.endsWith(DELIVERY_ID) ? DELIVERY_ID : SECOND_DELIVERY);
+      }
+      if (url.pathname === "/api/v1/browser-errors") return new Response(null, { status: 204 });
+      if (url.pathname.endsWith(`/${SECOND_DELIVERY}/reconcile`)) return staleDeliveryReply();
+      writesA += 1;
+      if (writesA === 1) {
+        if (expire === null) throw new Error("缺少写请求的超时计时器");
+        expire();
+        return new Promise<Response>(() => {});
+      }
+      const wire = parseFixture(adminFixtureText("delivery-release-command"));
+      setAt(wire, "/data/delivery/id", writesA === 2 ? SECOND_DELIVERY : DELIVERY_ID);
+      return jsonReply(wire);
+    },
+    (requests) =>
+      withDeliveryDom("https://auction.test/mails?page_size=10", async (dom, mount) => {
+        mount(MailPageFixture);
+        await settle();
+        selectIntake(dom, "9002");
+        await settle();
+        await queueDelivery(dom, DELIVERY_ID);
+        expect(dom.findButton("原样重试")).not.toBeNull();
+        expect(
+          dom.hasExactText(
+            `${DELIVERY_ID} · 请求超时，服务端结果可能尚未返回。表单内容已保留，请在当前页面再次提交；相同命令不会重复录入。`,
+          ),
+        ).toBe(true);
 
-          selectIntake(dom, "9001");
-          await settle();
-          await queueDelivery(dom, SECOND_DELIVERY);
-          const noticeB = `${SECOND_DELIVERY} · 投递状态或证据已变化，请核对最新详情后重试。提交 Sent 证明时请重新选择证据。`;
-          expect(dom.hasExactText(noticeB)).toBe(true);
-          expect(dom.findButton("关闭回执")).toBeNull();
-          expect(dom.hasExactText(`${DELIVERY_ID} · ${INVALID}`)).toBe(false);
+        selectIntake(dom, "9001");
+        await settle();
+        await queueDelivery(dom, SECOND_DELIVERY);
+        const noticeB = `${SECOND_DELIVERY} · 投递状态或证据已变化，请核对最新详情后重试。提交 Sent 证明时请重新选择证据。`;
+        expect(dom.hasExactText(noticeB)).toBe(true);
+        expect(dom.findButton("关闭回执")).toBeNull();
+        expect(dom.hasExactText(`${DELIVERY_ID} · ${INVALID}`)).toBe(false);
 
-          dom.button("原样重试").click();
-          await settle();
-          expect(dom.hasExactText(noticeB)).toBe(true);
-          expect(dom.findButton("关闭回执")).toBeNull();
-          selectIntake(dom, "9002");
-          await settle();
-          expect(dom.hasExactText(`${DELIVERY_ID} · ${INVALID}`)).toBe(true);
-          expect(dom.hasExactText(noticeB)).toBe(false);
+        dom.button("原样重试").click();
+        await settle();
+        expect(dom.hasExactText(noticeB)).toBe(true);
+        expect(dom.findButton("关闭回执")).toBeNull();
+        selectIntake(dom, "9002");
+        await settle();
+        expect(dom.hasExactText(`${DELIVERY_ID} · ${INVALID}`)).toBe(true);
+        expect(dom.hasExactText(noticeB)).toBe(false);
 
-          selectIntake(dom, "9001");
-          await settle();
-          expect(dom.hasExactText(noticeB)).toBe(true);
-          dom.button("原样重试").click();
-          await settle();
-          expect(dom.hasExactText(noticeB)).toBe(true);
-          expect(dom.hasExactText(SUCCESS)).toBe(true);
-          expect(
-            dom.root.querySelectorAll("button").filter((node) => node.textContent === "关闭回执"),
-          ).toHaveLength(1);
-          expect(dom.findButton("原样重试")).toBeNull();
-          selectIntake(dom, "9002");
-          await settle();
-          expect(dom.hasExactText(`${DELIVERY_ID} · ${SUCCESS}`)).toBe(true);
-          expect(dom.hasExactText(`${DELIVERY_ID} · ${INVALID}`)).toBe(false);
-          dom.button("关闭详情").click();
-          await settle();
-          selectIntake(dom, "9002");
-          await settle();
-          expect(dom.hasExactText(`${DELIVERY_ID} · ${SUCCESS}`)).toBe(false);
-          selectIntake(dom, "9001");
-          await settle();
-          expect(dom.hasExactText(noticeB)).toBe(true);
+        selectIntake(dom, "9001");
+        await settle();
+        expect(dom.hasExactText(noticeB)).toBe(true);
+        dom.button("原样重试").click();
+        await settle();
+        expect(dom.hasExactText(noticeB)).toBe(true);
+        expect(dom.hasExactText(SUCCESS)).toBe(true);
+        expect(
+          dom.root.querySelectorAll("button").filter((node) => node.textContent === "关闭回执"),
+        ).toHaveLength(1);
+        expect(dom.findButton("原样重试")).toBeNull();
+        selectIntake(dom, "9002");
+        await settle();
+        expect(dom.hasExactText(`${DELIVERY_ID} · ${SUCCESS}`)).toBe(true);
+        expect(dom.hasExactText(`${DELIVERY_ID} · ${INVALID}`)).toBe(false);
+        dom.button("关闭详情").click();
+        await settle();
+        selectIntake(dom, "9002");
+        await settle();
+        expect(dom.hasExactText(`${DELIVERY_ID} · ${SUCCESS}`)).toBe(false);
+        selectIntake(dom, "9001");
+        await settle();
+        expect(dom.hasExactText(noticeB)).toBe(true);
 
-          const writes = requests.filter(
-            ({ method, path }) => method === "POST" && path.endsWith("/reconcile"),
-          );
-          expect(writes.map(({ path }) => path)).toEqual([
-            `/api/v1/admin/deliveries/${DELIVERY_ID}/reconcile`,
-            `/api/v1/admin/deliveries/${SECOND_DELIVERY}/reconcile`,
-            `/api/v1/admin/deliveries/${DELIVERY_ID}/reconcile`,
-            `/api/v1/admin/deliveries/${DELIVERY_ID}/reconcile`,
-          ]);
-          const first = firstOf(writes);
-          expect(bodyOf(first)).toEqual({
-            command_id: expect.any(String),
-            expected_fencing_version: 4,
-            action: "retry",
-          });
-          expect(writes.slice(2)).toEqual([first, first]);
-        }),
-    );
-  } finally {
-    timeout.mockRestore();
-  }
+        const writes = requests.filter(
+          ({ method, path }) => method === "POST" && path.endsWith("/reconcile"),
+        );
+        expect(writes.map(({ path }) => path)).toEqual([
+          `/api/v1/admin/deliveries/${DELIVERY_ID}/reconcile`,
+          `/api/v1/admin/deliveries/${SECOND_DELIVERY}/reconcile`,
+          `/api/v1/admin/deliveries/${DELIVERY_ID}/reconcile`,
+          `/api/v1/admin/deliveries/${DELIVERY_ID}/reconcile`,
+        ]);
+        const first = firstOf(writes);
+        expect(bodyOf(first)).toEqual({
+          command_id: expect.any(String),
+          expected_fencing_version: 4,
+          action: "retry",
+        });
+        expect(writes.slice(2)).toEqual([first, first]);
+      }),
+  );
 });
 
 test("mail_filter_history_discards_late_detail_and_open_dialog", async () => {

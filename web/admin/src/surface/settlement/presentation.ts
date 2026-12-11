@@ -2,34 +2,27 @@
 
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
-
 import type { AdminRecoveryAction } from "../../api/recovery";
 import type { AdminSettlementLot } from "../../api/settlement";
+import { tableValue } from "../label-table";
 
 const I64_MIN = -9_223_372_036_854_775_808n;
 const I64_MAX = 9_223_372_036_854_775_807n;
 const MAX_SAFE_INTEGER = BigInt(Number.MAX_SAFE_INTEGER);
 
+const RECOVERY_STAGE_LABELS: Readonly<Record<string, () => string>> = {
+  awaiting_payment: () => t("admin-recovery-stage-awaiting-payment"),
+  payment_overdue: () => t("admin-recovery-stage-payment-overdue"),
+  delivering_equipment: () => t("admin-recovery-stage-delivering"),
+  reclaiming: () => t("admin-recovery-stage-reclaiming"),
+  relist_pending: () => t("admin-recovery-stage-relist-pending"),
+  refunding: () => t("admin-recovery-stage-refunding"),
+  completed: () => t("admin-recovery-stage-completed"),
+};
+
 /** 履约阶段标签；未知阶段原样显示。 */
 export function recoveryStageLabel(stage: string): string {
-  switch (stage) {
-    case "awaiting_payment":
-      return t("admin-recovery-stage-awaiting-payment");
-    case "payment_overdue":
-      return t("admin-recovery-stage-payment-overdue");
-    case "delivering_equipment":
-      return t("admin-recovery-stage-delivering");
-    case "reclaiming":
-      return t("admin-recovery-stage-reclaiming");
-    case "relist_pending":
-      return t("admin-recovery-stage-relist-pending");
-    case "refunding":
-      return t("admin-recovery-stage-refunding");
-    case "completed":
-      return t("admin-recovery-stage-completed");
-    default:
-      return stage;
-  }
+  return tableValue(RECOVERY_STAGE_LABELS, stage)?.() ?? stage;
 }
 
 /** 把恢复操作列表拼成“操作: 状态”，无操作时显示空值文案。 */
@@ -61,78 +54,58 @@ export function priceAdjustmentLabel(lot: AdminSettlementLot): string {
   return t("value-empty");
 }
 
+const RECOVERY_ACTION_KIND_LABELS: Readonly<Record<string, () => string>> = {
+  payment_reminder: () => t("admin-recovery-action-payment-reminder"),
+  reclaim_equipment_take: () => t("admin-recovery-action-reclaim"),
+  cancel_carrier_take: () => t("admin-recovery-action-cancel-carrier"),
+  recover_equipment_take: () => t("admin-recovery-action-recover-equipment"),
+  buyer_blacklist: () => t("admin-recovery-action-buyer-blacklist"),
+};
+
 /** 恢复操作类型标签；未知值原样显示。 */
 function recoveryActionKindLabel(kind: string): string {
-  switch (kind) {
-    case "payment_reminder":
-      return t("admin-recovery-action-payment-reminder");
-    case "reclaim_equipment_take":
-      return t("admin-recovery-action-reclaim");
-    case "cancel_carrier_take":
-      return t("admin-recovery-action-cancel-carrier");
-    case "recover_equipment_take":
-      return t("admin-recovery-action-recover-equipment");
-    case "buyer_blacklist":
-      return t("admin-recovery-action-buyer-blacklist");
-    default:
-      return kind;
-  }
+  return tableValue(RECOVERY_ACTION_KIND_LABELS, kind)?.() ?? kind;
 }
+
+const RECOVERY_ACTION_STATE_LABELS: Readonly<Record<string, () => string>> = {
+  pending: () => t("admin-recovery-state-pending"),
+  prepared: () => t("admin-recovery-state-prepared"),
+  enqueued: () => t("admin-recovery-state-enqueued"),
+  satisfied: () => t("admin-recovery-state-satisfied"),
+  failed: () => t("admin-recovery-state-failed"),
+  manual_reconcile: () => t("admin-recovery-state-manual"),
+};
 
 /** 恢复操作状态标签；未知值原样显示。 */
 function recoveryActionStateLabel(state: string): string {
-  switch (state) {
-    case "pending":
-      return t("admin-recovery-state-pending");
-    case "prepared":
-      return t("admin-recovery-state-prepared");
-    case "enqueued":
-      return t("admin-recovery-state-enqueued");
-    case "satisfied":
-      return t("admin-recovery-state-satisfied");
-    case "failed":
-      return t("admin-recovery-state-failed");
-    case "manual_reconcile":
-      return t("admin-recovery-state-manual");
-    default:
-      return state;
-  }
+  return tableValue(RECOVERY_ACTION_STATE_LABELS, state)?.() ?? state;
 }
+
+const SEND_ATTRIBUTION_BLOCKER_LABELS: Readonly<Record<string, () => string>> = {
+  return_not_current: () => t("admin-recovery-attribution-return-not-current"),
+  send_in_flight: () => t("admin-recovery-attribution-send-in-flight"),
+  sends_exceed_returns: () => t("admin-recovery-attribution-sends-exceed-returns"),
+  send_without_sent_mid: () => t("admin-recovery-attribution-send-without-sent-mid"),
+  send_records_incomplete: () => t("admin-recovery-attribution-send-records-incomplete"),
+  send_after_return: () => t("admin-recovery-attribution-send-after-return"),
+};
 
 /** 发送归属不成立的具体原因说明；未知值原样显示（报告校验已按闭集拒绝）。 */
 export function sendAttributionBlockerLabel(blocker: string): string {
-  switch (blocker) {
-    case "return_not_current":
-      return t("admin-recovery-attribution-return-not-current");
-    case "send_in_flight":
-      return t("admin-recovery-attribution-send-in-flight");
-    case "sends_exceed_returns":
-      return t("admin-recovery-attribution-sends-exceed-returns");
-    case "send_without_sent_mid":
-      return t("admin-recovery-attribution-send-without-sent-mid");
-    case "send_records_incomplete":
-      return t("admin-recovery-attribution-send-records-incomplete");
-    case "send_after_return":
-      return t("admin-recovery-attribution-send-after-return");
-    default:
-      return blocker;
-  }
+  return tableValue(SEND_ATTRIBUTION_BLOCKER_LABELS, blocker)?.() ?? blocker;
 }
+
+const RECOVERY_COMMAND_LABELS: Readonly<Record<string, () => string>> = {
+  reclaimed: () => t("admin-recovery-command-reclaimed"),
+  cancelled: () => t("admin-recovery-command-cancelled"),
+  equipment_recovered: () => t("admin-recovery-command-equipment-recovered"),
+  returned_after_three_cod_returns: () =>
+    t("admin-recovery-command-returned-after-three-cod-returns"),
+};
 
 /** 恢复命令标签；未知命令原样显示。 */
 export function recoveryCommandLabel(action: string): string {
-  switch (action) {
-    case "reclaimed":
-      return t("admin-recovery-command-reclaimed");
-    case "cancelled":
-      return t("admin-recovery-command-cancelled");
-    case "equipment_recovered":
-      return t("admin-recovery-command-equipment-recovered");
-    case "returned_after_three_cod_returns":
-      return t("admin-recovery-command-returned-after-three-cod-returns");
-    default:
-      return action;
-  }
+  return tableValue(RECOVERY_COMMAND_LABELS, action)?.() ?? action;
 }
 
 /** 只对完整权威报告切片；先做有界整数转换，不按用户数量分配内存。 */

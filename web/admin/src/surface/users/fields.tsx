@@ -1,6 +1,5 @@
 // Admin 用户字段校验与字段级错误展示。
 
-import { unreachable } from "@auction/web-shared/result";
 import { utf8ByteLength } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -20,24 +19,18 @@ export type UserFieldIssue =
   | "blacklist_reason"
   | "username_conflict";
 
+const USER_FIELD_ISSUE_MESSAGES: Record<UserFieldIssue, () => string> = {
+  required: () => t("admin-field-required"),
+  name: () => t("admin-users-field-username-invalid"),
+  forum_account: () => t("admin-users-field-forum-account-id-invalid"),
+  manual_key: () => t("admin-users-field-manual-key-short"),
+  blacklist_reason: () => t("admin-users-field-blacklist-reason-invalid"),
+  username_conflict: () => t("admin-users-field-username-conflict"),
+};
+
 /** 字段问题对应的界面文案键。 */
 export function userFieldIssueMessage(issue: UserFieldIssue): string {
-  switch (issue) {
-    case "required":
-      return t("admin-field-required");
-    case "name":
-      return t("admin-users-field-username-invalid");
-    case "forum_account":
-      return t("admin-users-field-forum-account-id-invalid");
-    case "manual_key":
-      return t("admin-users-field-manual-key-short");
-    case "blacklist_reason":
-      return t("admin-users-field-blacklist-reason-invalid");
-    case "username_conflict":
-      return t("admin-users-field-username-conflict");
-    default:
-      return unreachable(issue);
-  }
+  return USER_FIELD_ISSUE_MESSAGES[issue]();
 }
 
 /** 必填用户名：空值优先报 required，再检查安全文本与字节上限。 */

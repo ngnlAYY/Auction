@@ -2,9 +2,10 @@
 
 import type { QueryState } from "@auction/web-shared/net/query";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { createRoot, flush } from "solid-js";
 
-/** 在内存地址栏上挂载 query hook；返回值包含地址替身、状态句柄和拆卸入口。 */
+/** 在内存地址栏上挂载 query hook；用例结束时自动拆卸，返回值的 dispose 可提前调用。 */
 export function mountQueryState<T>(
   initialUrl: string,
   factory: () => QueryState<T>,
@@ -26,6 +27,7 @@ export function mountQueryState<T>(
       }
     }
   };
+  cleanupAfterTest(dispose);
   try {
     const state = createRoot((disposeCurrentRoot) => {
       disposeRoot = disposeCurrentRoot;

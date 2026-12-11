@@ -1,6 +1,32 @@
 // 邮件审查的本地化说明；只消费安全代码，不改业务结果、重试策略或持久化诊断。
 
 import { t } from "@auction/web-shared/ui/i18n";
+import { tableValue } from "../label-table";
+
+const PROCESSING_CODE_MESSAGES: Readonly<Record<string, () => string>> = {
+  auction_equipment_rejected: () => t("admin-mail-result-equipment-rejected"),
+  auction_assets_rejected: () => t("admin-mail-result-assets-rejected"),
+  auction_no_attachments: () => t("admin-mail-result-no-attachments"),
+  auction_accepted: () => t("admin-mail-result-auction-accepted"),
+  unknown_assets_rejected: () => t("admin-mail-result-unknown-assets"),
+  user_assets_rejected: () => t("admin-mail-result-user-assets"),
+  registration_accepted: () => t("admin-mail-result-registration-accepted"),
+  registration_rejected: () => t("admin-mail-result-registration-rejected"),
+  rebind_accepted: () => t("admin-mail-result-rebind-accepted"),
+  rebind_rejected: () => t("admin-mail-result-rebind-rejected"),
+  rekey_accepted: () => t("admin-mail-result-rekey-accepted"),
+  rekey_rejected: () => t("admin-mail-result-rekey-rejected"),
+  archived: () => t("admin-mail-result-archived"),
+  settlement_recovery_returned: () => t("admin-mail-result-recovery-returned"),
+  mail_operator_skipped: () => t("admin-mail-result-operator-skipped"),
+  start_price_invalid: () => t("admin-mail-reason-price-invalid"),
+  start_price_missing: () => t("admin-mail-reason-price-missing"),
+  start_price_duplicate: () => t("admin-mail-reason-price-duplicate"),
+  start_price_identity_mismatch: () => t("admin-mail-reason-price-identity"),
+  start_price_attachment_not_found: () => t("admin-mail-reason-price-attachment"),
+  season_intake_closed: () => t("admin-mail-reason-season-intake-closed"),
+  auction_equipment_conflict: () => t("admin-mail-reason-equipment-conflict"),
+};
 
 /** 显示已有处理决定与业务原因；未知代码保留原值，不推测失败原因。 */
 export function processingCodeMessage(code: string): string {
@@ -8,97 +34,38 @@ export function processingCodeMessage(code: string): string {
     return t("value-empty");
   }
   const message = (() => {
-    switch (code) {
-      case "auction_equipment_rejected":
-        return t("admin-mail-result-equipment-rejected");
-      case "auction_assets_rejected":
-        return t("admin-mail-result-assets-rejected");
-      case "auction_no_attachments":
-        return t("admin-mail-result-no-attachments");
-      case "auction_accepted":
-        return t("admin-mail-result-auction-accepted");
-      case "unknown_assets_rejected":
-        return t("admin-mail-result-unknown-assets");
-      case "user_assets_rejected":
-        return t("admin-mail-result-user-assets");
-      case "registration_accepted":
-        return t("admin-mail-result-registration-accepted");
-      case "registration_rejected":
-        return t("admin-mail-result-registration-rejected");
-      case "rebind_accepted":
-        return t("admin-mail-result-rebind-accepted");
-      case "rebind_rejected":
-        return t("admin-mail-result-rebind-rejected");
-      case "rekey_accepted":
-        return t("admin-mail-result-rekey-accepted");
-      case "rekey_rejected":
-        return t("admin-mail-result-rekey-rejected");
-      case "archived":
-        return t("admin-mail-result-archived");
-      case "settlement_recovery_returned":
-        return t("admin-mail-result-recovery-returned");
-      case "mail_operator_skipped":
-        return t("admin-mail-result-operator-skipped");
-      case "start_price_invalid":
-        return t("admin-mail-reason-price-invalid");
-      case "start_price_missing":
-        return t("admin-mail-reason-price-missing");
-      case "start_price_duplicate":
-        return t("admin-mail-reason-price-duplicate");
-      case "start_price_identity_mismatch":
-        return t("admin-mail-reason-price-identity");
-      case "start_price_attachment_not_found":
-        return t("admin-mail-reason-price-attachment");
-      case "season_intake_closed":
-        return t("admin-mail-reason-season-intake-closed");
-      case "auction_equipment_conflict":
-        return t("admin-mail-reason-equipment-conflict");
-      default:
-        return detailMessage(code) ?? t("admin-mail-code-unknown");
-    }
+    return (
+      tableValue(PROCESSING_CODE_MESSAGES, code)?.() ??
+      detailMessage(code) ??
+      t("admin-mail-code-unknown")
+    );
   })();
   return withCode(code, message);
 }
 
+const EQUIPMENT_CATEGORY_MESSAGES: Readonly<Record<string, () => string>> = {
+  configuration: () => t("admin-mail-category-configuration"),
+  credential_unavailable: () => t("admin-mail-category-credential-unavailable"),
+  session_expired: () => t("admin-mail-category-session-expired"),
+  timeout: () => t("admin-mail-category-timeout"),
+  network: () => t("admin-mail-category-network"),
+  redirect: () => t("admin-mail-category-redirect"),
+  response_too_large: () => t("admin-mail-category-response-too-large"),
+  content_encoding: () => t("admin-mail-category-content-encoding"),
+  rate_limited: () => t("admin-mail-category-rate-limited"),
+  server_error: () => t("admin-mail-category-server-error"),
+  http_status: () => t("admin-mail-category-http-status"),
+  content_type: () => t("admin-mail-category-content-type"),
+  protocol_drift: () => t("admin-mail-category-protocol-drift"),
+  identity_mismatch: () => t("admin-mail-category-identity-mismatch"),
+  snapshot_invalid: () => t("admin-mail-category-snapshot-invalid"),
+  filter_rejected: () => t("admin-mail-category-filter-rejected"),
+};
+
 /** 装备读取的闭集分类说明，不把响应失败或快照错误归咎于装备品质。 */
 export function equipmentCategoryMessage(code: string): string {
   const message = (() => {
-    switch (code) {
-      case "configuration":
-        return t("admin-mail-category-configuration");
-      case "credential_unavailable":
-        return t("admin-mail-category-credential-unavailable");
-      case "session_expired":
-        return t("admin-mail-category-session-expired");
-      case "timeout":
-        return t("admin-mail-category-timeout");
-      case "network":
-        return t("admin-mail-category-network");
-      case "redirect":
-        return t("admin-mail-category-redirect");
-      case "response_too_large":
-        return t("admin-mail-category-response-too-large");
-      case "content_encoding":
-        return t("admin-mail-category-content-encoding");
-      case "rate_limited":
-        return t("admin-mail-category-rate-limited");
-      case "server_error":
-        return t("admin-mail-category-server-error");
-      case "http_status":
-        return t("admin-mail-category-http-status");
-      case "content_type":
-        return t("admin-mail-category-content-type");
-      case "protocol_drift":
-        return t("admin-mail-category-protocol-drift");
-      case "identity_mismatch":
-        return t("admin-mail-category-identity-mismatch");
-      case "snapshot_invalid":
-        return t("admin-mail-category-snapshot-invalid");
-      case "filter_rejected":
-        return t("admin-mail-category-filter-rejected");
-      default:
-        return t("admin-mail-code-unknown");
-    }
+    return tableValue(EQUIPMENT_CATEGORY_MESSAGES, code)?.() ?? t("admin-mail-code-unknown");
   })();
   return withCode(code, message);
 }

@@ -6,8 +6,8 @@ import { unreachable } from "@auction/web-shared/result";
 import { currentLanguage, formatLocalizedTimeForLanguage, t } from "@auction/web-shared/ui/i18n";
 import type { Accessor } from "solid-js";
 import { createEffect, onCleanup, untrack } from "solid-js";
-
 import { adminApiFailureDisplayCode } from "../api/failure";
+import { tableValue } from "./label-table";
 
 /**
  * 直接订阅当前 I18n 语言，避免 `<html lang>` 的同步 effect 使时间文案滞后一轮。
@@ -32,22 +32,17 @@ export function adminWorldLabel(worldId: string): string {
   }
 }
 
+const LOT_STATUS_LABELS: Readonly<Record<string, () => string>> = {
+  pending: () => t("admin-lots-status-pending"),
+  live: () => t("admin-lots-status-live"),
+  sold: () => t("admin-lots-status-sold"),
+  unsold: () => t("admin-lots-status-unsold"),
+  withdrawn: () => t("admin-lots-status-withdrawn"),
+};
+
 /** 拍品状态的当前语言展示名；拍品列表与玩家支持共用，未知值按原文显示。 */
 export function lotStatusLabel(status: string): string {
-  switch (status) {
-    case "pending":
-      return t("admin-lots-status-pending");
-    case "live":
-      return t("admin-lots-status-live");
-    case "sold":
-      return t("admin-lots-status-sold");
-    case "unsold":
-      return t("admin-lots-status-unsold");
-    case "withdrawn":
-      return t("admin-lots-status-withdrawn");
-    default:
-      return status;
-  }
+  return tableValue(LOT_STATUS_LABELS, status)?.() ?? status;
 }
 
 /**

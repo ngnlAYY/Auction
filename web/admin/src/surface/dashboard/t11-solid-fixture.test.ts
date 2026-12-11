@@ -1,6 +1,7 @@
 // 仪表盘、告警及未决面板的译文、真实控件事件与可控轮询时钟。
 
 import { expect, spyOn } from "bun:test";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { LocaleSessionContext } from "@auction/web-shared/ui/i18n";
 import { createComponent, createRoot } from "solid-js";
 import { adminLocaleSession, installAdminTranslation } from "../admin-locale-fixture.test";
@@ -108,6 +109,16 @@ export async function installT11Clock() {
       signal?.addEventListener("abort", abort, { once: true });
     });
   });
+  const restore = (): void => {
+    try {
+      for (const waiter of waiting) {
+        waiter.finish(false);
+      }
+    } finally {
+      sleep.mockRestore();
+    }
+  };
+  cleanupAfterTest(restore);
   return {
     pending(milliseconds: number): number {
       return [...waiting].filter((waiter) => waiter.milliseconds === milliseconds).length;
@@ -120,14 +131,6 @@ export async function installT11Clock() {
       }
       await settleT11View();
     },
-    restore() {
-      try {
-        for (const waiter of waiting) {
-          waiter.finish(false);
-        }
-      } finally {
-        sleep.mockRestore();
-      }
-    },
+    restore,
   };
 }

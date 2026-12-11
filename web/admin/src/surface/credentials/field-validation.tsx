@@ -250,24 +250,18 @@ export type CredentialFieldIssue =
   /** 论坛密码超出长度或字符边界。 */
   | "password_invalid";
 
+const CREDENTIAL_FIELD_ISSUE_MESSAGES: Record<CredentialFieldIssue, () => string> = {
+  required: () => t("admin-field-required"),
+  label_invalid: () => t("admin-credentials-field-label-invalid"),
+  player_name_invalid: () => t("admin-credentials-field-player-name-invalid"),
+  secret_invalid: () => t("admin-credentials-field-secret-invalid"),
+  username_invalid: () => t("admin-credentials-field-username-invalid"),
+  password_invalid: () => t("admin-credentials-field-password-invalid"),
+};
+
 /** 字段错误的当前语言文案。 */
 export function credentialFieldIssueMessage(issue: CredentialFieldIssue): string {
-  switch (issue) {
-    case "required":
-      return t("admin-field-required");
-    case "label_invalid":
-      return t("admin-credentials-field-label-invalid");
-    case "player_name_invalid":
-      return t("admin-credentials-field-player-name-invalid");
-    case "secret_invalid":
-      return t("admin-credentials-field-secret-invalid");
-    case "username_invalid":
-      return t("admin-credentials-field-username-invalid");
-    case "password_invalid":
-      return t("admin-credentials-field-password-invalid");
-    default:
-      return unreachable(issue);
-  }
+  return CREDENTIAL_FIELD_ISSUE_MESSAGES[issue]();
 }
 
 /** 字段错误的行内提示。 */

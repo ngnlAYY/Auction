@@ -36,6 +36,7 @@ import {
   realtimeQueryWithFailureFilters,
   useRealtimeQueryState,
 } from "../query/realtime";
+import { useSectionReads } from "../section-reads";
 import { RealtimeEventTable } from "./event";
 import { RealtimeFailureTable } from "./failure";
 import { fetchFiltered, filterValueFromText } from "./filter-field";
@@ -52,7 +53,7 @@ import {
   metricCard,
   metricValue,
 } from "./overview";
-import { bumpRefresh, paginationPage, useSectionReads } from "./page-support";
+import { bumpRefresh, paginationPage } from "./page-support";
 import { RealtimeReplayDialog } from "./replay-dialog";
 
 /** Outbox 路由展示已持久化事件元数据与 realtime failure/lag/replay 安全投影；未冻结的

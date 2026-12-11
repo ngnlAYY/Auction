@@ -50,15 +50,11 @@ test("恢复的筛选拒绝控制字符、失败码空格与未知状态", () =>
     ])}`,
     () => useRealtimeQueryState().location,
   );
-  try {
-    const query = mounted.state.state.peek();
-    expect(realtimeQueryEventPageRequest(query)?.[2]).toBe("状态 更新");
-    const failure = realtimeQueryFailurePageRequest(query);
-    expect(failure?.[3]).toBe("transient_error");
-    expect(failure?.[4]).toBe("completed");
-  } finally {
-    mounted.dispose();
-  }
+  const query = mounted.state.state.peek();
+  expect(realtimeQueryEventPageRequest(query)?.[2]).toBe("状态 更新");
+  const failure = realtimeQueryFailurePageRequest(query);
+  expect(failure?.[3]).toBe("transient_error");
+  expect(failure?.[4]).toBe("completed");
 });
 
 test("恢复的重复键即使每个值合法也阻止对应列表", () => {

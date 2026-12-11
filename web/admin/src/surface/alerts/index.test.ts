@@ -261,55 +261,51 @@ test("silence_cannot_replace_unknown_after_leaving_and_returning", async () => {
 
 test("reason_announcement_survives_empty_filter_until_the_draft_is_corrected", async () => {
   const clock = await installT11Clock();
-  try {
-    await withAlertsPage(async (page) => {
-      const tooLong = "告".repeat(683);
-      fireT11Event(page.reason(), "onInput", tooLong);
-      await settleT11View();
-      expectReasonFeedback(page.tree, false, false);
-      fireT11Event(page.reason(), "onBlur");
-      await settleT11View();
-      expectReasonFeedback(page.tree, true, false);
-      expect(clock.pending(500)).toBe(1);
-      await clock.advance(500);
-      expectReasonFeedback(page.tree, true, true);
+  await withAlertsPage(async (page) => {
+    const tooLong = "告".repeat(683);
+    fireT11Event(page.reason(), "onInput", tooLong);
+    await settleT11View();
+    expectReasonFeedback(page.tree, false, false);
+    fireT11Event(page.reason(), "onBlur");
+    await settleT11View();
+    expectReasonFeedback(page.tree, true, false);
+    expect(clock.pending(500)).toBe(1);
+    await clock.advance(500);
+    expectReasonFeedback(page.tree, true, true);
 
-      await page.filter("resolved");
-      expect(textStartingWith(page.tree, "没有符合条件的告警")).toBe(1);
-      expect(findAll(page.tree, (element) => element.id === "alert-console-reason")).toEqual([]);
-      expect(reasonLiveRegions(page.tree)).toEqual([]);
-      await page.filter("active");
-      const reason = page.reason();
-      expect(reason.value).toBe(tooLong);
-      expectReasonFeedback(page.tree, true, false);
-      reason.focus();
-      expect(page.document.activeElement).toBe(reason);
-      fireT11Event(reason, "onBlur");
-      await settleT11View();
-      expectReasonFeedback(page.tree, true, false);
-      expect(clock.pending(500)).toBe(0);
+    await page.filter("resolved");
+    expect(textStartingWith(page.tree, "没有符合条件的告警")).toBe(1);
+    expect(findAll(page.tree, (element) => element.id === "alert-console-reason")).toEqual([]);
+    expect(reasonLiveRegions(page.tree)).toEqual([]);
+    await page.filter("active");
+    const reason = page.reason();
+    expect(reason.value).toBe(tooLong);
+    expectReasonFeedback(page.tree, true, false);
+    reason.focus();
+    expect(page.document.activeElement).toBe(reason);
+    fireT11Event(reason, "onBlur");
+    await settleT11View();
+    expectReasonFeedback(page.tree, true, false);
+    expect(clock.pending(500)).toBe(0);
 
-      fireT11Event(page.rowActions(false)[0], "onClick");
-      await settleT11View();
-      expect(page.writes).toEqual([]);
-      expectReasonFeedback(page.tree, true, false);
-      await clock.advance(500);
-      expectReasonFeedback(page.tree, true, true);
+    fireT11Event(page.rowActions(false)[0], "onClick");
+    await settleT11View();
+    expect(page.writes).toEqual([]);
+    expectReasonFeedback(page.tree, true, false);
+    await clock.advance(500);
+    expectReasonFeedback(page.tree, true, true);
 
-      fireT11Event(reason, "onInput", "已经修正");
-      await settleT11View();
-      expectReasonFeedback(page.tree, false, false);
-      fireT11Event(reason, "onInput", tooLong);
-      fireT11Event(reason, "onBlur");
-      await settleT11View();
-      await clock.advance(500);
-      expectReasonFeedback(page.tree, true, true);
-      fireT11Event(reason, "onBlur");
-      await settleT11View();
-      expectReasonFeedback(page.tree, true, true);
-      expect(clock.pending(500)).toBe(0);
-    });
-  } finally {
-    clock.restore();
-  }
+    fireT11Event(reason, "onInput", "已经修正");
+    await settleT11View();
+    expectReasonFeedback(page.tree, false, false);
+    fireT11Event(reason, "onInput", tooLong);
+    fireT11Event(reason, "onBlur");
+    await settleT11View();
+    await clock.advance(500);
+    expectReasonFeedback(page.tree, true, true);
+    fireT11Event(reason, "onBlur");
+    await settleT11View();
+    expectReasonFeedback(page.tree, true, true);
+    expect(clock.pending(500)).toBe(0);
+  });
 });

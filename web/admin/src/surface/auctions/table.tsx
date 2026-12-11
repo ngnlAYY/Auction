@@ -9,13 +9,13 @@ import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch } from "solid-js";
-
 import type { AdminAuction, AdminAuctionPage } from "../../api/auctions";
 import { AdminIntakeForm } from "../intake";
 import { AdminPager, type AdminPagination } from "../pagination";
 import { requirePendingCommands } from "../pending";
 import { adminWorldLabel } from "../presentation";
 import type { AuctionsQuery } from "../query/auctions";
+import { useSectionReads } from "../section-reads";
 import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "../sort";
 import { type AdminAuctionNotice, auctionNoticeLabel } from "./actions/model";
 import { AdminAuctionRow } from "./actions/row";
@@ -37,33 +37,15 @@ export interface AdminAuctionTableProps {
   readonly notice: Cell<AdminAuctionNotice | null>;
 }
 
-type AuctionsView =
-  | { readonly kind: "loading" }
-  | { readonly kind: "error"; readonly code: string }
-  | { readonly kind: "ready"; readonly page: AdminAuctionPage };
-
 export function AdminAuctionTable(props: AdminAuctionTableProps): JSX.Element {
   const owner = requirePendingCommands();
   // 秒级时钟只在行内就绪与动作叶子单元格订阅（见 row.tsx/dialog.tsx），整表不随秒针重渲染。
   const intakeBusy = () => owner.isBusy(`intake:${props.world}`);
-  const view = createValueMemo((): AuctionsView => {
-    const state = props.state;
-    if (state === null) {
-      return { kind: "loading" };
-    }
-    if (!state.ok) {
-      return { kind: "error", code: state.error };
-    }
-    return { kind: "ready", page: state.value };
-  });
-  const readyPage = createValueMemo(() => {
-    const current = view();
-    return current.kind === "ready" ? current.page : null;
-  });
-  const loadError = createValueMemo(() => {
-    const current = view();
-    return current.kind === "error" ? current : null;
-  });
+  const {
+    view,
+    page: readyPage,
+    error: loadError,
+  } = useSectionReads(() => props.state, createValueMemo);
   return (
     <section class="admin-auction-page" aria-labelledby="auction-title">
       <h1 id="auction-title">{t("page-auctions-title")}</h1>

@@ -5,6 +5,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch } from "solid-js";
+import { tableValue } from "../label-table";
 
 import { formatAdminTime } from "../presentation";
 
@@ -134,24 +135,17 @@ export function MailPollingProgress(props: MailPollingProgressProps): JSX.Elemen
   );
 }
 
+const STAGE_LABELS: Readonly<Record<string, () => string>> = {
+  fetching: () => t("admin-mail-progress-fetching"),
+  reading_detail: () => t("admin-mail-progress-reading-detail"),
+  processing: () => t("admin-mail-progress-processing"),
+  committing: () => t("admin-mail-progress-committing"),
+  idle: () => t("admin-mail-progress-idle"),
+  failed: () => t("admin-mail-progress-failed"),
+  canceled: () => t("admin-mail-progress-canceled"),
+};
+
 /** 入站阶段说明；未知阶段按「暂不可用」展示。 */
 function stageLabel(stage: string): string {
-  switch (stage) {
-    case "fetching":
-      return t("admin-mail-progress-fetching");
-    case "reading_detail":
-      return t("admin-mail-progress-reading-detail");
-    case "processing":
-      return t("admin-mail-progress-processing");
-    case "committing":
-      return t("admin-mail-progress-committing");
-    case "idle":
-      return t("admin-mail-progress-idle");
-    case "failed":
-      return t("admin-mail-progress-failed");
-    case "canceled":
-      return t("admin-mail-progress-canceled");
-    default:
-      return t("admin-mail-progress-unavailable");
-  }
+  return tableValue(STAGE_LABELS, stage)?.() ?? t("admin-mail-progress-unavailable");
 }

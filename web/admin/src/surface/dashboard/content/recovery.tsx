@@ -4,8 +4,8 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
-
 import type { AdminDashboardSnapshot } from "../../../api/dashboard";
+import { tableValue } from "../../label-table";
 import { adminWorldLabel } from "../../presentation";
 import type { DashboardDerived, DashboardTone } from "./derived";
 import { Badge, Card } from "./widgets";
@@ -133,36 +133,32 @@ function recoveryEvidenceTone(status: string): DashboardTone {
   }
 }
 
+const RECOVERY_BALANCE_STATUS_LABELS: Readonly<Record<string, () => string>> = {
+  not_applicable: () => t("dashboard-legacy-recovery-balance-not-applicable"),
+  ok: () => t("dashboard-legacy-recovery-balance-ok"),
+  low: () => t("dashboard-legacy-recovery-balance-low"),
+  stale: () => t("dashboard-legacy-recovery-balance-stale"),
+  busy: () => t("dashboard-legacy-recovery-balance-busy"),
+  unavailable: () => t("dashboard-legacy-recovery-balance-unavailable"),
+};
+
 function recoveryBalanceStatus(status: string): string {
-  switch (status) {
-    case "not_applicable":
-      return t("dashboard-legacy-recovery-balance-not-applicable");
-    case "ok":
-      return t("dashboard-legacy-recovery-balance-ok");
-    case "low":
-      return t("dashboard-legacy-recovery-balance-low");
-    case "stale":
-      return t("dashboard-legacy-recovery-balance-stale");
-    case "busy":
-      return t("dashboard-legacy-recovery-balance-busy");
-    case "unavailable":
-      return t("dashboard-legacy-recovery-balance-unavailable");
-    default:
-      return t("dashboard-legacy-recovery-balance-unknown");
-  }
+  return (
+    tableValue(RECOVERY_BALANCE_STATUS_LABELS, status)?.() ??
+    t("dashboard-legacy-recovery-balance-unknown")
+  );
 }
 
+const RECOVERY_EVIDENCE_STATUS_LABELS: Readonly<Record<string, () => string>> = {
+  not_applicable: () => t("dashboard-legacy-recovery-evidence-not-applicable"),
+  fresh: () => t("dashboard-legacy-recovery-evidence-fresh"),
+  stale: () => t("dashboard-legacy-recovery-evidence-stale"),
+  unavailable: () => t("dashboard-legacy-recovery-evidence-unavailable"),
+};
+
 function recoveryEvidenceStatus(status: string): string {
-  switch (status) {
-    case "not_applicable":
-      return t("dashboard-legacy-recovery-evidence-not-applicable");
-    case "fresh":
-      return t("dashboard-legacy-recovery-evidence-fresh");
-    case "stale":
-      return t("dashboard-legacy-recovery-evidence-stale");
-    case "unavailable":
-      return t("dashboard-legacy-recovery-evidence-unavailable");
-    default:
-      return t("dashboard-legacy-recovery-evidence-unknown");
-  }
+  return (
+    tableValue(RECOVERY_EVIDENCE_STATUS_LABELS, status)?.() ??
+    t("dashboard-legacy-recovery-evidence-unknown")
+  );
 }

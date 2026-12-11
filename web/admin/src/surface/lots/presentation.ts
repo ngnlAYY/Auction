@@ -4,8 +4,8 @@ import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/
 import { unreachable } from "@auction/web-shared/result";
 import { compareText, rustTrim } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
-
 import { equipmentAttributesSource } from "../../api/lots";
+import { tableValue } from "../label-table";
 import type { LotUpdateNotice } from "./state";
 
 /** 镜像 auction-domain 的 MAX_BID_AMOUNT，已存起拍价的读取边界独立保留。 */
@@ -84,22 +84,17 @@ export function proxyModeLabel(mode: string): string {
   }
 }
 
+const PROXY_STATUS_LABELS: Readonly<Record<string, () => string>> = {
+  active: () => t("admin-lots-proxy-status-active"),
+  final_fast: () => t("admin-lots-proxy-status-final-fast"),
+  exhausted: () => t("admin-lots-proxy-status-exhausted"),
+  frozen: () => t("admin-lots-proxy-status-frozen"),
+  closed: () => t("admin-lots-proxy-status-closed"),
+};
+
 /** 代理授权状态的展示文案；未知状态保留服务端原值。 */
 export function proxyStatusLabel(status: string): string {
-  switch (status) {
-    case "active":
-      return t("admin-lots-proxy-status-active");
-    case "final_fast":
-      return t("admin-lots-proxy-status-final-fast");
-    case "exhausted":
-      return t("admin-lots-proxy-status-exhausted");
-    case "frozen":
-      return t("admin-lots-proxy-status-frozen");
-    case "closed":
-      return t("admin-lots-proxy-status-closed");
-    default:
-      return status;
-  }
+  return tableValue(PROXY_STATUS_LABELS, status)?.() ?? status;
 }
 
 /** 装备名称与属性详情；属性优先复用响应原文，保留 `serde_json` 的数值词法与键序。 */

@@ -9,8 +9,7 @@ import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, onCleanup, Show, Switch, untrack } from "solid-js";
-
-import { type AdminLot, type AdminLotPage, fetchAdminLots } from "../../api/lots";
+import { type AdminLot, fetchAdminLots } from "../../api/lots";
 import { draftReadIsReady, useDraftPage } from "../auctions/editor";
 import { useAdminSessionHost } from "../auth/shell";
 import { useAdminPagination } from "../pagination";
@@ -19,16 +18,12 @@ import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminApiErrorMessage } from "../presentation";
 import { useLotsQueryState } from "../query/lots";
+import { useSectionReads } from "../section-reads";
 import type { SortDirection } from "../sort";
 import { AdminLotEditDialog, type LotEdit, lotEditLotId } from "./edit";
 import { lotUpdateNoticeLabel } from "./presentation";
 import type { LotUpdateNotice } from "./state";
 import { AdminLotTable } from "./table";
-
-type LotsView =
-  | { readonly kind: "loading" }
-  | { readonly kind: "error"; readonly code: string }
-  | { readonly kind: "ready"; readonly page: AdminLotPage };
 
 /** 加载并展示一个拍卖的 Admin lot 安全投影。 */
 export function page(auctionId: string): JSX.Element {
@@ -144,24 +139,11 @@ function AdminAuctionLotsPage(props: { readonly auctionId: string }): JSX.Elemen
     const entity = `lot:${lotId}`;
     return pending.contains(entity) && !pending.isBusy(entity);
   });
-  const lotsView = createValueMemo((): LotsView => {
-    const current = lots();
-    if (current === null) {
-      return { kind: "loading" };
-    }
-    if (!current.ok) {
-      return { kind: "error", code: current.error };
-    }
-    return { kind: "ready", page: current.value };
-  });
-  const readyPage = createValueMemo(() => {
-    const current = lotsView();
-    return current.kind === "ready" ? current.page : null;
-  });
-  const loadError = createValueMemo(() => {
-    const current = lotsView();
-    return current.kind === "error" ? current : null;
-  });
+  const {
+    view: lotsView,
+    page: readyPage,
+    error: loadError,
+  } = useSectionReads(lots, createValueMemo);
 
   return (
     <PendingCommandsContext value={pending}>

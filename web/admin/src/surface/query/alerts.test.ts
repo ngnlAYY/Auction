@@ -47,16 +47,12 @@ test("闭集状态和正页码往返", () => {
 
 test("缺省值不写入地址栏", () => {
   const mounted = mountQueryState("/admin/alerts?status=all&page=3", useAlertsQueryState);
-  try {
-    mounted.state.set(DEFAULT_QUERY, "push");
-    expect(mounted.fake.location.search).toBe("");
+  mounted.state.set(DEFAULT_QUERY, "push");
+  expect(mounted.fake.location.search).toBe("");
 
-    mounted.state.set({ status: "resolved", page: 2n }, "push");
-    expect(mounted.fake.location.search).toBe("?status=resolved&page=2");
+  mounted.state.set({ status: "resolved", page: 2n }, "push");
+  expect(mounted.fake.location.search).toBe("?status=resolved&page=2");
 
-    mounted.state.set({ status: "active", page: 4n }, "push");
-    expect(mounted.fake.location.search).toBe("?page=4");
-  } finally {
-    mounted.dispose();
-  }
+  mounted.state.set({ status: "active", page: 4n }, "push");
+  expect(mounted.fake.location.search).toBe("?page=4");
 });

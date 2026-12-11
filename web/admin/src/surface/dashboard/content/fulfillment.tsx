@@ -6,8 +6,8 @@ import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
-
 import type { AdminCollectionOverdueItem, AdminDashboardSnapshot } from "../../../api/dashboard";
+import { tableValue } from "../../label-table";
 import { adminLotCodeFor } from "../../lots/presentation";
 import { adminWorldLabel } from "../../presentation";
 import type { DashboardDerived } from "./derived";
@@ -248,22 +248,17 @@ function overdueLotCode(item: AdminCollectionOverdueItem): string {
   return adminLotCodeFor(item.equipment_category, item.lot_number);
 }
 
+const OVERDUE_KIND_LABELS: Readonly<Record<string, () => string>> = {
+  seller_payout: () => t("dashboard-fulfillment-overdue-kind-seller-payout"),
+  buyer_refund: () => t("dashboard-fulfillment-overdue-kind-buyer-refund"),
+  unsold_return: () => t("dashboard-fulfillment-overdue-kind-unsold-return"),
+  withdrawn_return: () => t("dashboard-fulfillment-overdue-kind-withdrawn-return"),
+  winner_equipment_handoff: () => t("dashboard-fulfillment-overdue-kind-handoff"),
+};
+
 /** 等待领取义务类别的当前语言名称；解码已拒绝闭集外的值，这里只兜底原样显示。 */
 function overdueKindLabel(kind: string): string {
-  switch (kind) {
-    case "seller_payout":
-      return t("dashboard-fulfillment-overdue-kind-seller-payout");
-    case "buyer_refund":
-      return t("dashboard-fulfillment-overdue-kind-buyer-refund");
-    case "unsold_return":
-      return t("dashboard-fulfillment-overdue-kind-unsold-return");
-    case "withdrawn_return":
-      return t("dashboard-fulfillment-overdue-kind-withdrawn-return");
-    case "winner_equipment_handoff":
-      return t("dashboard-fulfillment-overdue-kind-handoff");
-    default:
-      return kind;
-  }
+  return tableValue(OVERDUE_KIND_LABELS, kind)?.() ?? kind;
 }
 
 function fulfillmentStatus(state: string): string {

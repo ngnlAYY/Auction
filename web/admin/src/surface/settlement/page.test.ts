@@ -3,6 +3,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { AdminSettlementReportResponseSchema } from "@auction/contracts/dto/admin/settlement";
 import { decode } from "@auction/contracts/wire";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { requireOk } from "../../api/settlement-fixture.test";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { settle } from "../solid-dom-fixture";
@@ -32,44 +33,41 @@ test("duplicate_page_size_mounts_only_the_invalid_link_view", async () => {
   const query = await import("./query");
   await withAdminTree("/settlement?sequence=7&page_size=10&page_size=20", async (tree) => {
     const normal = spyOn(pagination, "useAdminPagination");
+    cleanupAfterTest(() => normal.mockRestore());
+    const read = spyOn(query, "readSettlementQuery");
     try {
-      const read = spyOn(query, "readSettlementQuery");
-      try {
-        const requests = tree.requests.installFetch([]);
-        const baseline = [...tree.fake.writes];
-        tree.mount(page);
-        await settle();
-        const assertInvalidView = () => {
-          expect(
-            tree.elements((node) => node.tag === "h1").map((node) => node.textContent),
-          ).toEqual(["结算报表"]);
-          expect(
-            tree
-              .elements((node) => node.getAttribute("role") === "alert")
-              .map((node) => node.textContent),
-          ).toEqual(["此结算链接的参数无效，请核对地址后重试。"]);
-        };
-        assertInvalidView();
-        expect(read).toHaveBeenCalledTimes(1);
-        tree.fake.dispatchEvent(new Event("popstate"));
-        await settle();
-        expect(read).toHaveBeenCalledTimes(1);
-        assertInvalidView();
+      const requests = tree.requests.installFetch([]);
+      const baseline = [...tree.fake.writes];
+      tree.mount(page);
+      await settle();
+      const assertInvalidView = () => {
+        expect(tree.elements((node) => node.tag === "h1").map((node) => node.textContent)).toEqual([
+          "结算报表",
+        ]);
         expect(
-          tree.elements((node) => Object.keys(node.attributes).some((key) => key.startsWith("on"))),
-        ).toEqual([]);
-        expect(
-          tree.elements((node) => ["button", "select", "table", "form"].includes(node.tag)),
-        ).toEqual([]);
-        expect(normal).not.toHaveBeenCalled();
-        expect(requests).toEqual([]);
-        expect(tree.fake.writes).toEqual(baseline);
-        expect(tree.fake.location.search).toBe("?sequence=7&page_size=10&page_size=20");
-      } finally {
-        read.mockRestore();
-      }
+          tree
+            .elements((node) => node.getAttribute("role") === "alert")
+            .map((node) => node.textContent),
+        ).toEqual(["此结算链接的参数无效，请核对地址后重试。"]);
+      };
+      assertInvalidView();
+      expect(read).toHaveBeenCalledTimes(1);
+      tree.fake.dispatchEvent(new Event("popstate"));
+      await settle();
+      expect(read).toHaveBeenCalledTimes(1);
+      assertInvalidView();
+      expect(
+        tree.elements((node) => Object.keys(node.attributes).some((key) => key.startsWith("on"))),
+      ).toEqual([]);
+      expect(
+        tree.elements((node) => ["button", "select", "table", "form"].includes(node.tag)),
+      ).toEqual([]);
+      expect(normal).not.toHaveBeenCalled();
+      expect(requests).toEqual([]);
+      expect(tree.fake.writes).toEqual(baseline);
+      expect(tree.fake.location.search).toBe("?sequence=7&page_size=10&page_size=20");
     } finally {
-      normal.mockRestore();
+      read.mockRestore();
     }
   });
 });

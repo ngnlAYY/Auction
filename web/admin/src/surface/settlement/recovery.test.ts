@@ -4,6 +4,7 @@ import { expect, spyOn, test } from "bun:test";
 import { AdminRecoveryResponseSchema } from "@auction/contracts/dto/admin/recovery";
 import { decode } from "@auction/contracts/wire";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { flush, createComponent as mountComponent } from "solid-js";
 import {
   installFixtureFetch,
@@ -295,170 +296,167 @@ for (const scenario of [
         if (url.pathname === "/api/v1/browser-errors") return new Response(null, { status: 204 });
         throw new Error(`未预期的请求 ${request.url}`);
       });
+      cleanupAfterTest(restore);
       tree.requests.installBrowserRequest();
       const warn = spyOn(console, "warn");
-      try {
-        const host: { current: PendingCommandHost | null } = { current: null };
-        const close = createCell(false);
-        tree.mount(() => {
-          const pending = usePendingCommands(createCell(0), () => false);
-          host.current = pending.host;
-          return createComponent(PendingCommandsContext, {
-            value: pending,
-            get children() {
-              return close()
-                ? null
-                : mountComponent(AdminRecoveryDialog, {
-                    draft: {
-                      auctionId: AUCTION_ID,
-                      recoveryId: RECOVERY_ID,
-                      stateVersion: 2,
-                      action,
-                      equipmentName: "Phase Robe",
-                      lotCode: "C1",
-                    },
-                    confirmation: draft,
-                    reason,
-                    busy: () => pending.anyBusy(),
-                    feedback,
-                    selectedAuctionId: selected,
-                    selectionGeneration: generation,
-                    recoveryRead: { reload, recoveryReload, generation: [0, 0], alive: () => true },
-                    recoveryReloadGeneration: recoveryReload,
-                  });
-            },
-          });
+      cleanupAfterTest(() => warn.mockRestore());
+      const host: { current: PendingCommandHost | null } = { current: null };
+      const close = createCell(false);
+      tree.mount(() => {
+        const pending = usePendingCommands(createCell(0), () => false);
+        host.current = pending.host;
+        return createComponent(PendingCommandsContext, {
+          value: pending,
+          get children() {
+            return close()
+              ? null
+              : mountComponent(AdminRecoveryDialog, {
+                  draft: {
+                    auctionId: AUCTION_ID,
+                    recoveryId: RECOVERY_ID,
+                    stateVersion: 2,
+                    action,
+                    equipmentName: "Phase Robe",
+                    lotCode: "C1",
+                  },
+                  confirmation: draft,
+                  reason,
+                  busy: () => pending.anyBusy(),
+                  feedback,
+                  selectedAuctionId: selected,
+                  selectionGeneration: generation,
+                  recoveryRead: { reload, recoveryReload, generation: [0, 0], alive: () => true },
+                  recoveryReloadGeneration: recoveryReload,
+                });
+          },
         });
-        await settle();
-        const pending = host.current;
-        if (pending === null) throw new Error("未挂载命令宿主");
-        const form = requireElement(
-          tree.find((node) => node.tag === "form"),
-          "恢复确认表单",
+      });
+      await settle();
+      const pending = host.current;
+      if (pending === null) throw new Error("未挂载命令宿主");
+      const form = requireElement(
+        tree.find((node) => node.tag === "form"),
+        "恢复确认表单",
+      );
+      expect(
+        tree.find((node) => node.tag === "p" && node.textContent.includes("Phase Robe")),
+      ).not.toBeNull();
+      expect(
+        warn.mock.calls.filter(([message]) => String(message).includes("STRICT_READ_UNTRACKED")),
+      ).toEqual([]);
+      if (scenario === "确认打开后选择世代已变") {
+        generation.set(2);
+      }
+      expect(form.submit()).toBe(true);
+      await settle();
+      if (scenario === "缺少原因" || scenario === "确认打开后选择世代已变") {
+        expect(requests).toEqual([]);
+        expect(draft.peek()).not.toBeNull();
+        expect(tree.find((node) => node.tag === "form")).toBe(form);
+        if (scenario === "缺少原因") {
+          expect(tree.find((node) => node.tag === "textarea")?.getAttribute("aria-invalid")).toBe(
+            "true",
+          );
+        }
+        return;
+      }
+      expect(draft.peek()).toBeNull();
+      const posts = () =>
+        requests.filter(
+          (request) => new URL(request.url, "https://auction.test").pathname === CONFIRM_PATH,
         );
-        expect(
-          tree.find((node) => node.tag === "p" && node.textContent.includes("Phase Robe")),
-        ).not.toBeNull();
-        expect(
-          warn.mock.calls.filter(([message]) => String(message).includes("STRICT_READ_UNTRACKED")),
-        ).toEqual([]);
-        if (scenario === "确认打开后选择世代已变") {
-          generation.set(2);
-        }
-        expect(form.submit()).toBe(true);
-        await settle();
-        if (scenario === "缺少原因" || scenario === "确认打开后选择世代已变") {
-          expect(requests).toEqual([]);
-          expect(draft.peek()).not.toBeNull();
-          expect(tree.find((node) => node.tag === "form")).toBe(form);
-          if (scenario === "缺少原因") {
-            expect(tree.find((node) => node.tag === "textarea")?.getAttribute("aria-invalid")).toBe(
-              "true",
-            );
-          }
-          return;
-        }
-        expect(draft.peek()).toBeNull();
-        const posts = () =>
-          requests.filter(
-            (request) => new URL(request.url, "https://auction.test").pathname === CONFIRM_PATH,
-          );
-        if (scenario === "写前收到 409") {
-          expect(posts()).toEqual([]);
-          expect(recoveryReload.peek()).toBe(0);
-          expect(pending.entries.peek()).toEqual([]);
-          return;
-        }
-        const [post] = posts();
-        if (post === undefined) throw new Error("未提交恢复确认");
-        const commandId = pending.entries.peek()[0]?.identity.commandId;
-        if (commandId === undefined) throw new Error("宿主未登记命令标识");
-        expect(post).toEqual({
-          url: CONFIRM_PATH,
-          method: "POST",
-          body: JSON.stringify({
-            command_id: commandId,
-            expected_state_version: 2,
-            action,
-            reason: "",
-          }),
-        });
-        close.set(true);
-        if (scenario === "重新选择同一场次后收到坏 409") {
-          selected.set(RECOVERY_ID);
-          generation.set(1);
-          selected.set(AUCTION_ID);
-          generation.set(2);
-        } else if (scenario === "换址后收到成功回执") {
-          tree.router.push(`/settlement?sequence=1&auction=${RECOVERY_ID}`);
-          selected.set(RECOVERY_ID);
-          generation.set(1);
-        }
-        if (scenario === "当前选择收到完整 422") {
-          waiting.resolve(
-            Response.json(
-              {
-                code: "invalid_recovery_command",
-                message: "恢复命令无效",
-                data: null,
-                request_id: null,
-              },
-              { status: 422 },
-            ),
-          );
-          await settle();
-          expect(recoveryReload.peek()).toBe(0);
-          expect(
-            pending.entries.peek().map((entry) => [entry.identity.commandId, entry.unknown]),
-          ).toEqual([[commandId, true]]);
-          expect(feedback.peek()).toEqual({ kind: "error", code: "http_422" });
-          expect(posts()).toEqual([post]);
-          return;
-        }
-        if (scenario === "当前选择收到 409 响应头后正文中断") {
-          const readStarted = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
-          const body = new ReadableStream<Uint8Array>(
+      if (scenario === "写前收到 409") {
+        expect(posts()).toEqual([]);
+        expect(recoveryReload.peek()).toBe(0);
+        expect(pending.entries.peek()).toEqual([]);
+        return;
+      }
+      const [post] = posts();
+      if (post === undefined) throw new Error("未提交恢复确认");
+      const commandId = pending.entries.peek()[0]?.identity.commandId;
+      if (commandId === undefined) throw new Error("宿主未登记命令标识");
+      expect(post).toEqual({
+        url: CONFIRM_PATH,
+        method: "POST",
+        body: JSON.stringify({
+          command_id: commandId,
+          expected_state_version: 2,
+          action,
+          reason: "",
+        }),
+      });
+      close.set(true);
+      if (scenario === "重新选择同一场次后收到坏 409") {
+        selected.set(RECOVERY_ID);
+        generation.set(1);
+        selected.set(AUCTION_ID);
+        generation.set(2);
+      } else if (scenario === "换址后收到成功回执") {
+        tree.router.push(`/settlement?sequence=1&auction=${RECOVERY_ID}`);
+        selected.set(RECOVERY_ID);
+        generation.set(1);
+      }
+      if (scenario === "当前选择收到完整 422") {
+        waiting.resolve(
+          Response.json(
             {
-              pull(controller) {
-                readStarted.resolve(controller);
-              },
+              code: "invalid_recovery_command",
+              message: "恢复命令无效",
+              data: null,
+              request_id: null,
             },
-            { highWaterMark: 0 },
-          );
-          waiting.resolve(new Response(body, { status: 409 }));
-          const controller = await readStarted.promise;
-          expect(recoveryReload.peek()).toBe(0);
-          controller.error(new TypeError("内存响应正文传输中断"));
-        } else {
-          waiting.resolve(
-            scenario.includes("409") ? new Response("{", { status: 409 }) : confirmationReply(),
-          );
-        }
+            { status: 422 },
+          ),
+        );
         await settle();
-        expect(recoveryReload.peek()).toBe(scenario === "当前选择收到坏 409" ? 1 : 0);
-        if (scenario.includes("409")) {
+        expect(recoveryReload.peek()).toBe(0);
+        expect(
+          pending.entries.peek().map((entry) => [entry.identity.commandId, entry.unknown]),
+        ).toEqual([[commandId, true]]);
+        expect(feedback.peek()).toEqual({ kind: "error", code: "http_422" });
+        expect(posts()).toEqual([post]);
+        return;
+      }
+      if (scenario === "当前选择收到 409 响应头后正文中断") {
+        const readStarted = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+        const body = new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              readStarted.resolve(controller);
+            },
+          },
+          { highWaterMark: 0 },
+        );
+        waiting.resolve(new Response(body, { status: 409 }));
+        const controller = await readStarted.promise;
+        expect(recoveryReload.peek()).toBe(0);
+        controller.error(new TypeError("内存响应正文传输中断"));
+      } else {
+        waiting.resolve(
+          scenario.includes("409") ? new Response("{", { status: 409 }) : confirmationReply(),
+        );
+      }
+      await settle();
+      expect(recoveryReload.peek()).toBe(scenario === "当前选择收到坏 409" ? 1 : 0);
+      if (scenario.includes("409")) {
+        expect(pending.notices.peek()).toEqual([]);
+        expect(
+          pending.entries.peek().map((entry) => [entry.identity.commandId, entry.unknown]),
+        ).toEqual([[commandId, true]]);
+        pending.retry(commandId);
+        await settle();
+        expect(posts()).toEqual([post, post]);
+      } else {
+        expect(pending.entries.peek()).toEqual([]);
+        if (scenario === "当前选择收到成功回执") {
+          expect(feedback.peek()).toEqual({ kind: "success" });
           expect(pending.notices.peek()).toEqual([]);
-          expect(
-            pending.entries.peek().map((entry) => [entry.identity.commandId, entry.unknown]),
-          ).toEqual([[commandId, true]]);
-          pending.retry(commandId);
-          await settle();
-          expect(posts()).toEqual([post, post]);
         } else {
-          expect(pending.entries.peek()).toEqual([]);
-          if (scenario === "当前选择收到成功回执") {
-            expect(feedback.peek()).toEqual({ kind: "success" });
-            expect(pending.notices.peek()).toEqual([]);
-          } else {
-            expect(feedback.peek()).toBeNull();
-            expect(
-              pending.notices.peek().map(({ identity, result }) => [identity.commandId, result]),
-            ).toEqual([[commandId, { ok: true, value: null }]]);
-          }
+          expect(feedback.peek()).toBeNull();
+          expect(
+            pending.notices.peek().map(({ identity, result }) => [identity.commandId, result]),
+          ).toEqual([[commandId, { ok: true, value: null }]]);
         }
-      } finally {
-        warn.mockRestore();
-        restore();
       }
     });
   });

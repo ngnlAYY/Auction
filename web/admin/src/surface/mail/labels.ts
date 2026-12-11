@@ -1,6 +1,7 @@
 // Admin 邮件入站列表的状态和闭集标签映射。
 
 import { t } from "@auction/web-shared/ui/i18n";
+import { tableValue } from "../label-table";
 
 /** 列表状态对应的徽标类名；未知状态按待处理样式显示。 */
 export function mailStatusClass(status: string): string {
@@ -15,26 +16,19 @@ export function mailStatusClass(status: string): string {
   }
 }
 
+const MAIL_KIND_LABELS: Readonly<Record<string, () => string>> = {
+  equipment: () => t("admin-mail-kind-equipment"),
+  bid: () => t("admin-mail-kind-bid"),
+  delivery: () => t("admin-mail-kind-delivery"),
+  registration: () => t("admin-mail-kind-registration"),
+  rebind: () => t("admin-mail-kind-rebind"),
+  rekey: () => t("admin-mail-kind-rekey"),
+  unknown: () => t("admin-mail-kind-unknown"),
+};
+
 /** 邮件类别的中文标签；未知值原样显示。 */
 export function mailKindLabel(kind: string): string {
-  switch (kind) {
-    case "equipment":
-      return t("admin-mail-kind-equipment");
-    case "bid":
-      return t("admin-mail-kind-bid");
-    case "delivery":
-      return t("admin-mail-kind-delivery");
-    case "registration":
-      return t("admin-mail-kind-registration");
-    case "rebind":
-      return t("admin-mail-kind-rebind");
-    case "rekey":
-      return t("admin-mail-kind-rekey");
-    case "unknown":
-      return t("admin-mail-kind-unknown");
-    default:
-      return kind;
-  }
+  return tableValue(MAIL_KIND_LABELS, kind)?.() ?? kind;
 }
 
 /** 邮件处理状态的中文标签；未知值原样显示。 */

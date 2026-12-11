@@ -20,7 +20,6 @@ import { t } from "@auction/web-shared/ui/i18n";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch } from "solid-js";
-
 import { fetchSettlementReturns } from "../../api/returns";
 import { useAdminSessionHost } from "../auth/shell";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
@@ -28,6 +27,7 @@ import { PendingCommandsContext } from "../pending";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminApiErrorMessage, adminWorldLabel } from "../presentation";
 import { type ReturnsQuery, returnsQueryFilters, useReturnsQueryState } from "../query/returns";
+import { useSectionReads } from "../section-reads";
 import { useFocusField } from "../validation";
 import {
   kindKey,
@@ -38,11 +38,6 @@ import {
   showsAssetLocation,
   statusKey,
 } from "./labels";
-
-type ReturnsView =
-  | { readonly kind: "loading" }
-  | { readonly kind: "error"; readonly code: string }
-  | { readonly kind: "ready"; readonly page: AdminSettlementReturnListResponse };
 
 /** 结算退件只读列表的入口；案件处理动作在详情页确认后提交。 */
 export function page(): JSX.Element {
@@ -76,23 +71,7 @@ export function page(): JSX.Element {
     (request, size, signal) =>
       fetchSettlementReturns(host, returnsQueryFilters(request), request.page, size, signal),
   );
-  const returnsView = createValueMemo((): ReturnsView => {
-    const loaded = returns();
-    if (loaded === null) {
-      return { kind: "loading" };
-    }
-    return loaded.ok
-      ? { kind: "ready", page: loaded.value }
-      : { kind: "error", code: loaded.error };
-  });
-  const readyPage = createValueMemo(() => {
-    const view = returnsView();
-    return view.kind === "ready" ? view.page : null;
-  });
-  const loadError = createValueMemo(() => {
-    const view = returnsView();
-    return view.kind === "error" ? view : null;
-  });
+  const { page: readyPage, error: loadError } = useSectionReads(returns, createValueMemo);
   const current = createValueMemo(() => queryState());
 
   return (

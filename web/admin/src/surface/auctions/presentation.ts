@@ -3,29 +3,22 @@
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
 import { utf8ByteLength } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
-
 import { parseStrictRfc3339 } from "../../api/session-time";
 import { type LocalTimeError, parseLocalDatetime } from "../../api/validation";
+import { tableValue } from "../label-table";
+
+const ADMIN_AUCTION_STATUS_LABELS: Readonly<Record<string, () => string>> = {
+  draft: () => t("admin-auctions-status-draft"),
+  preview: () => t("admin-auctions-status-preview"),
+  live: () => t("admin-auctions-status-live"),
+  final: () => t("admin-auctions-status-final"),
+  settling: () => t("admin-auctions-status-settling"),
+  settled: () => t("admin-auctions-status-settled"),
+  cancelled: () => t("admin-auctions-status-cancelled"),
+};
 
 export function adminAuctionStatusLabel(status: string): string {
-  switch (status) {
-    case "draft":
-      return t("admin-auctions-status-draft");
-    case "preview":
-      return t("admin-auctions-status-preview");
-    case "live":
-      return t("admin-auctions-status-live");
-    case "final":
-      return t("admin-auctions-status-final");
-    case "settling":
-      return t("admin-auctions-status-settling");
-    case "settled":
-      return t("admin-auctions-status-settled");
-    case "cancelled":
-      return t("admin-auctions-status-cancelled");
-    default:
-      return status;
-  }
+  return tableValue(ADMIN_AUCTION_STATUS_LABELS, status)?.() ?? status;
 }
 
 export function currentTimeMillis(): number {
@@ -56,27 +49,19 @@ export type ScheduleIssue =
   | "open_not_future"
   | "end_not_after_open";
 
+const SCHEDULE_ISSUE_MESSAGES: Record<ScheduleIssue, () => string> = {
+  required: () => t("admin-field-required"),
+  invalid_time: () => t("admin-auctions-invalid-local-time"),
+  nonexistent_local_time: () => t("admin-auctions-nonexistent-local-time"),
+  ambiguous_local_time: () => t("admin-auctions-ambiguous-local-time"),
+  preview_not_future: () => t("admin-auctions-create-field-preview-past"),
+  open_before_preview: () => t("admin-auctions-create-field-open-before-preview"),
+  open_not_future: () => t("admin-auctions-schedule-field-open-past"),
+  end_not_after_open: () => t("admin-auctions-create-field-end-after-open"),
+};
+
 export function scheduleIssueMessage(issue: ScheduleIssue): string {
-  switch (issue) {
-    case "required":
-      return t("admin-field-required");
-    case "invalid_time":
-      return t("admin-auctions-invalid-local-time");
-    case "nonexistent_local_time":
-      return t("admin-auctions-nonexistent-local-time");
-    case "ambiguous_local_time":
-      return t("admin-auctions-ambiguous-local-time");
-    case "preview_not_future":
-      return t("admin-auctions-create-field-preview-past");
-    case "open_before_preview":
-      return t("admin-auctions-create-field-open-before-preview");
-    case "open_not_future":
-      return t("admin-auctions-schedule-field-open-past");
-    case "end_not_after_open":
-      return t("admin-auctions-create-field-end-after-open");
-    default:
-      return unreachable(issue);
-  }
+  return SCHEDULE_ISSUE_MESSAGES[issue]();
 }
 
 /** 只在操作员提交时解析本地分钟。用户输入必须在浏览器时区内有唯一的 UTC 对应。 */

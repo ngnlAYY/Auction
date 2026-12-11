@@ -76,22 +76,17 @@ export function pendingOpenMillis(
   return scheduled !== null && scheduled > currentTimeMillis ? scheduled : null;
 }
 
+const LIFECYCLE_ACTION_LABELS: Record<AdminAuctionLifecycleAction, () => string> = {
+  preview: () => t("admin-auctions-action-preview"),
+  open: () => t("admin-auctions-action-open"),
+  cancel: () => t("admin-auctions-action-cancel"),
+  "final-phase": () => t("admin-auctions-action-final"),
+  "early-settlement": () => t("admin-auctions-action-early-settlement"),
+};
+
 /** 动作按钮的文案。 */
 export function lifecycleActionLabel(action: AdminAuctionLifecycleAction): string {
-  switch (action) {
-    case "preview":
-      return t("admin-auctions-action-preview");
-    case "open":
-      return t("admin-auctions-action-open");
-    case "cancel":
-      return t("admin-auctions-action-cancel");
-    case "final-phase":
-      return t("admin-auctions-action-final");
-    case "early-settlement":
-      return t("admin-auctions-action-early-settlement");
-    default:
-      return unreachable(action);
-  }
+  return LIFECYCLE_ACTION_LABELS[action]();
 }
 
 /** 动作按钮的样式类：开拍类动作用主按钮，取消与结算类用危险按钮。 */
@@ -163,22 +158,17 @@ export function lifecycleActionConfirmTitle(
   }
 }
 
+const LIFECYCLE_ACTION_CONFIRM_NOTE_LABELS: Record<AdminAuctionLifecycleAction, () => string> = {
+  preview: () => t("admin-auctions-confirm-preview-note"),
+  open: () => t("admin-auctions-confirm-open-note"),
+  cancel: () => t("admin-auctions-confirm-cancel-note"),
+  "final-phase": () => t("admin-auctions-confirm-final-note"),
+  "early-settlement": () => t("admin-auctions-confirm-early-settlement-note"),
+};
+
 /** 确认对话框的说明文案。 */
 export function lifecycleActionConfirmNote(action: AdminAuctionLifecycleAction): string {
-  switch (action) {
-    case "preview":
-      return t("admin-auctions-confirm-preview-note");
-    case "open":
-      return t("admin-auctions-confirm-open-note");
-    case "cancel":
-      return t("admin-auctions-confirm-cancel-note");
-    case "final-phase":
-      return t("admin-auctions-confirm-final-note");
-    case "early-settlement":
-      return t("admin-auctions-confirm-early-settlement-note");
-    default:
-      return unreachable(action);
-  }
+  return LIFECYCLE_ACTION_CONFIRM_NOTE_LABELS[action]();
 }
 
 // 镜像 Admin 生命周期 HTTP 入口的原因约束，长度按 UTF-8 字节计算。
@@ -218,22 +208,17 @@ export function validateLifecycleReason(reason: string): Result<string, Lifecycl
   return ok(trimmed);
 }
 
+const LIFECYCLE_ACTION_SUCCESS_LABELS: Record<AdminAuctionLifecycleAction, () => string> = {
+  preview: () => t("admin-auctions-action-preview-success"),
+  open: () => t("admin-auctions-action-open-success"),
+  cancel: () => t("admin-auctions-action-cancel-success"),
+  "final-phase": () => t("admin-auctions-action-final-success"),
+  "early-settlement": () => t("admin-auctions-action-early-settlement-success"),
+};
+
 /** 动作成功后的顶部提示文案。 */
 function lifecycleActionSuccessLabel(action: AdminAuctionLifecycleAction): string {
-  switch (action) {
-    case "preview":
-      return t("admin-auctions-action-preview-success");
-    case "open":
-      return t("admin-auctions-action-open-success");
-    case "cancel":
-      return t("admin-auctions-action-cancel-success");
-    case "final-phase":
-      return t("admin-auctions-action-final-success");
-    case "early-settlement":
-      return t("admin-auctions-action-early-settlement-success");
-    default:
-      return unreachable(action);
-  }
+  return LIFECYCLE_ACTION_SUCCESS_LABELS[action]();
 }
 
 /** 列表顶部唯一成功提示的文案。 */

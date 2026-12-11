@@ -12,7 +12,6 @@ import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch } from "solid-js";
-
 import {
   type AdminProxyEvent,
   type AdminProxyEventPage,
@@ -22,6 +21,7 @@ import { useAdminSessionHost } from "../auth/shell";
 import { AdminPager, type AdminPagination, useAdminPage, useAdminPagination } from "../pagination";
 import { advanceCommandReload } from "../pending/sources";
 import { adminApiErrorMessage } from "../presentation";
+import { useSectionReads } from "../section-reads";
 import { proxyModeLabel, proxyStatusLabel } from "./presentation";
 
 /** 代理历史弹窗的拍品身份、页面共享的选择状态与重读世代。 */
@@ -31,11 +31,6 @@ export interface AdminProxyHistoryProps {
   readonly selectedLot: Cell<readonly [string, string] | null>;
   readonly reloadGeneration: Cell<number>;
 }
-
-type ProxyView =
-  | { readonly kind: "loading" }
-  | { readonly kind: "error"; readonly code: string }
-  | { readonly kind: "ready"; readonly page: AdminProxyEventPage };
 
 /** 拍品的代理竞价历史；弹窗打开期间按页读取并允许重试。 */
 export function AdminProxyHistory(props: AdminProxyHistoryProps): JSX.Element {
@@ -50,24 +45,7 @@ export function AdminProxyHistory(props: AdminProxyHistoryProps): JSX.Element {
     },
     (request, size, signal) => fetchAdminProxyEvents(host, request[0], request[1], size, signal),
   );
-  const view = createValueMemo((): ProxyView => {
-    const current = events();
-    if (current === null) {
-      return { kind: "loading" };
-    }
-    if (!current.ok) {
-      return { kind: "error", code: current.error };
-    }
-    return { kind: "ready", page: current.value };
-  });
-  const loadError = createValueMemo(() => {
-    const current = view();
-    return current.kind === "error" ? current : null;
-  });
-  const readyPage = createValueMemo(() => {
-    const current = view();
-    return current.kind === "ready" ? current.page : null;
-  });
+  const { view, page: readyPage, error: loadError } = useSectionReads(events, createValueMemo);
 
   return (
     // 外壳（遮罩/标题栏/关闭守卫）由共享 Dialog 接管；.admin-auction-proxy 内容网格

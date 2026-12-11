@@ -7,6 +7,7 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, onCleanup, Show } from "solid-js";
 import type { AdminMailIntakeDetail } from "../../api/mail";
+import { tableValue } from "../label-table";
 import { adminApiErrorMessage, adminWorldLabel, formatAdminTime } from "../presentation";
 import { MailDeliveriesPanel, type MailDeliveryNoticeWriter } from "./deliveries";
 import { mailKindLabel, mailStatusClass, mailStatusLabel } from "./labels";
@@ -335,38 +336,28 @@ function MailIntakeDetailContent(props: MailIntakeDetailContentProps): JSX.Eleme
   );
 }
 
+const EQUIPMENT_DIAGNOSTIC_STAGE_LABELS: Readonly<Record<string, () => string>> = {
+  request: () => t("admin-mail-diagnostic-stage-request"),
+  response: () => t("admin-mail-diagnostic-stage-response"),
+  parse: () => t("admin-mail-diagnostic-stage-parse"),
+  validate: () => t("admin-mail-diagnostic-stage-validate"),
+};
+
 /** 装备诊断阶段标签；未知值原样显示。 */
 function equipmentDiagnosticStageLabel(value: string): string {
-  switch (value) {
-    case "request":
-      return t("admin-mail-diagnostic-stage-request");
-    case "response":
-      return t("admin-mail-diagnostic-stage-response");
-    case "parse":
-      return t("admin-mail-diagnostic-stage-parse");
-    case "validate":
-      return t("admin-mail-diagnostic-stage-validate");
-    default:
-      return value;
-  }
+  return tableValue(EQUIPMENT_DIAGNOSTIC_STAGE_LABELS, value)?.() ?? value;
 }
+
+const EQUIPMENT_EVIDENCE_STATUS_LABELS: Readonly<Record<string, () => string>> = {
+  retained: () => t("admin-mail-diagnostic-evidence-retained"),
+  body_unavailable: () => t("admin-mail-diagnostic-evidence-body-unavailable"),
+  save_failed: () => t("admin-mail-diagnostic-evidence-save-failed"),
+  completion_unconfirmed: () => t("admin-mail-diagnostic-evidence-completion-unconfirmed"),
+  prepare_failed: () => t("admin-mail-diagnostic-evidence-prepare-failed"),
+  disabled: () => t("admin-mail-diagnostic-evidence-disabled"),
+};
 
 /** 装备诊断证据状态标签；未知值原样显示。 */
 function equipmentEvidenceStatusLabel(value: string): string {
-  switch (value) {
-    case "retained":
-      return t("admin-mail-diagnostic-evidence-retained");
-    case "body_unavailable":
-      return t("admin-mail-diagnostic-evidence-body-unavailable");
-    case "save_failed":
-      return t("admin-mail-diagnostic-evidence-save-failed");
-    case "completion_unconfirmed":
-      return t("admin-mail-diagnostic-evidence-completion-unconfirmed");
-    case "prepare_failed":
-      return t("admin-mail-diagnostic-evidence-prepare-failed");
-    case "disabled":
-      return t("admin-mail-diagnostic-evidence-disabled");
-    default:
-      return value;
-  }
+  return tableValue(EQUIPMENT_EVIDENCE_STATUS_LABELS, value)?.() ?? value;
 }

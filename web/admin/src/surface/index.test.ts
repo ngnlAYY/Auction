@@ -1,6 +1,7 @@
 // 默认译文损坏时，根组件只挂载错误容器，不初始化正常外壳。
 
 import { expect, spyOn, test } from "bun:test";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { type Component, createComponent, createRoot, flush, Show } from "solid-js";
 
 class CapturedElement {
@@ -92,72 +93,69 @@ test("invalid_default_locale_keeps_the_fallback_through_root_rerenders：默认�
     application.factory = factory;
     return () => {};
   });
+  cleanupAfterTest(() => renderSpy.mockRestore());
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { getElementById: () => ({}) },
+  });
   try {
-    Object.defineProperty(globalThis, "document", {
-      configurable: true,
-      value: { getElementById: () => ({}) },
-    });
+    const { ADMIN_LOCALE_CATALOG, run } = await import("./index");
+    const { InitialAdminLocationContext } = await import("./router");
+    const originalFtl = ADMIN_LOCALE_CATALOG.defaultFtl;
+    const i18n = await import("@auction/web-shared/ui/i18n");
+    const createLocaleSession = spyOn(i18n, "createLocaleSession");
+    let dispose = (): void => {};
+    const createdComponents: string[] = [];
     try {
-      const { ADMIN_LOCALE_CATALOG, run } = await import("./index");
-      const { InitialAdminLocationContext } = await import("./router");
-      const originalFtl = ADMIN_LOCALE_CATALOG.defaultFtl;
-      const i18n = await import("@auction/web-shared/ui/i18n");
-      const createLocaleSession = spyOn(i18n, "createLocaleSession");
-      let dispose = (): void => {};
-      const createdComponents: string[] = [];
-      try {
-        expect(Reflect.set(ADMIN_LOCALE_CATALOG, "defaultFtl", "broken = {")).toBe(true);
-        Object.defineProperty(globalThis, "jsx", {
-          ...previousJsx,
-          value: (...args: Parameters<typeof captureJsx>) => {
-            const [tag] = args;
-            if (typeof tag === "function") createdComponents.push(tag.name);
-            return captureJsx(...args);
-          },
-        });
-        run();
-        expect(renderSpy).toHaveBeenCalledTimes(1);
-        const renderApp = application.factory;
-        if (renderApp === undefined) throw new Error("根组件未交给渲染入口");
+      expect(Reflect.set(ADMIN_LOCALE_CATALOG, "defaultFtl", "broken = {")).toBe(true);
+      Object.defineProperty(globalThis, "jsx", {
+        ...previousJsx,
+        value: (...args: Parameters<typeof captureJsx>) => {
+          const [tag] = args;
+          if (typeof tag === "function") createdComponents.push(tag.name);
+          return captureJsx(...args);
+        },
+      });
+      run();
+      expect(renderSpy).toHaveBeenCalledTimes(1);
+      const renderApp = application.factory;
+      if (renderApp === undefined) throw new Error("根组件未交给渲染入口");
 
-        // 失败分支没有响应式依赖，同一次挂载内没有可触发的更新。
-        let mountCount = 0;
-        const tree = createRoot((disposeRoot) => {
-          dispose = disposeRoot;
-          const root = renderApp();
-          if (!(root instanceof CapturedElement) || typeof root.tag !== "function") {
-            throw new Error("根组件元素缺失");
-          }
-          mountCount += 1;
-          // JSX 入口已确认根节点是可调用的组件。
-          return createComponent(root.tag as Component<Record<string, unknown>>, root.attributes);
-        });
+      // 失败分支没有响应式依赖，同一次挂载内没有可触发的更新。
+      let mountCount = 0;
+      const tree = createRoot((disposeRoot) => {
+        dispose = disposeRoot;
+        const root = renderApp();
+        if (!(root instanceof CapturedElement) || typeof root.tag !== "function") {
+          throw new Error("根组件元素缺失");
+        }
+        mountCount += 1;
+        // JSX 入口已确认根节点是可调用的组件。
+        return createComponent(root.tag as Component<Record<string, unknown>>, root.attributes);
+      });
+      flush();
+      expect(mountCount).toBe(1);
+      assertFallback(tree, InitialAdminLocationContext);
+      expect(createdComponents).not.toContain("LocalizedApp");
+      expect(createLocaleSession).not.toHaveBeenCalled();
+    } finally {
+      try {
+        dispose();
         flush();
-        expect(mountCount).toBe(1);
-        assertFallback(tree, InitialAdminLocationContext);
-        expect(createdComponents).not.toContain("LocalizedApp");
-        expect(createLocaleSession).not.toHaveBeenCalled();
       } finally {
         try {
-          dispose();
-          flush();
+          createLocaleSession.mockRestore();
         } finally {
           try {
-            createLocaleSession.mockRestore();
+            Object.defineProperty(globalThis, "jsx", previousJsx);
           } finally {
-            try {
-              Object.defineProperty(globalThis, "jsx", previousJsx);
-            } finally {
-              expect(Reflect.set(ADMIN_LOCALE_CATALOG, "defaultFtl", originalFtl)).toBe(true);
-            }
+            expect(Reflect.set(ADMIN_LOCALE_CATALOG, "defaultFtl", originalFtl)).toBe(true);
           }
         }
       }
-    } finally {
-      if (previousDocument === undefined) Reflect.deleteProperty(globalThis, "document");
-      else Object.defineProperty(globalThis, "document", previousDocument);
     }
   } finally {
-    renderSpy.mockRestore();
+    if (previousDocument === undefined) Reflect.deleteProperty(globalThis, "document");
+    else Object.defineProperty(globalThis, "document", previousDocument);
   }
 });

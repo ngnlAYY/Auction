@@ -14,7 +14,6 @@ import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text"
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, onCleanup, Show, Switch } from "solid-js";
-
 import { writeNotSent } from "../api/failure";
 import type { AdminRename, AdminRenamePage, AdminRenameRevertCommand } from "../api/renames";
 import { fetchAdminRenames, prepareAdminRenameRevert, revertAdminRename } from "../api/renames";
@@ -34,13 +33,9 @@ import {
 } from "./pending/sources";
 import { type AdminActionFeedback, adminApiErrorMessage } from "./presentation";
 import { useRenamesQueryState } from "./query/renames";
+import { useSectionReads } from "./section-reads";
 import { SortableTh, type SortDirection, sortRows } from "./sort";
 import { userCommandEntity } from "./users";
-
-type RenamesView =
-  | { readonly kind: "loading" }
-  | { readonly kind: "error"; readonly code: string }
-  | { readonly kind: "ready"; readonly page: AdminRenamePage };
 
 /** 加载并展示改名历史安全投影；名称筛选与排序跟地址栏双向同步。 */
 export function page(): JSX.Element {
@@ -123,24 +118,7 @@ export function page(): JSX.Element {
     }
   };
 
-  const view = createValueMemo((): RenamesView => {
-    const state = renames();
-    if (state === null) {
-      return { kind: "loading" };
-    }
-    if (!state.ok) {
-      return { kind: "error", code: state.error };
-    }
-    return { kind: "ready", page: state.value };
-  });
-  const readyPage = createValueMemo(() => {
-    const current = view();
-    return current.kind === "ready" ? current.page : null;
-  });
-  const loadError = createValueMemo(() => {
-    const current = view();
-    return current.kind === "error" ? current : null;
-  });
+  const { view, page: readyPage, error: loadError } = useSectionReads(renames, createValueMemo);
   const revertError = createValueMemo(() => {
     const feedback = notice();
     return feedback?.kind === "error" ? feedback : null;

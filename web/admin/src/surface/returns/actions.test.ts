@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { AdminSettlementReturnDetailResponseSchema } from "@auction/contracts/dto/admin/returns";
 import { decode } from "@auction/contracts/wire";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 
 import {
   installFixtureFetch,
@@ -80,43 +81,40 @@ for (const scenario of ["写入拒绝", "写前网络失败"] as const) {
         }
         throw new Error(`未预期的请求 ${request.url}`);
       });
-      try {
-        tree.mount(() => {
-          // 分别观察退件动作和宿主广播的读取世代。
-          const owner = usePendingCommands(sourceGeneration, () => true);
-          return createComponent(PendingCommandsContext, {
-            value: owner,
-            get children() {
-              return createComponent(ActionSection, {
-                detail,
-                notice,
-                refresh,
-                loadedGeneration: 0,
-                restoreFocus() {},
-              });
-            },
-          });
+      cleanupAfterTest(restore);
+      tree.mount(() => {
+        // 分别观察退件动作和宿主广播的读取世代。
+        const owner = usePendingCommands(sourceGeneration, () => true);
+        return createComponent(PendingCommandsContext, {
+          value: owner,
+          get children() {
+            return createComponent(ActionSection, {
+              detail,
+              notice,
+              refresh,
+              loadedGeneration: 0,
+              restoreFocus() {},
+            });
+          },
         });
+      });
+      await settle();
+      for (const label of ["领回并补寄", "确认提交"]) {
+        requireElement(
+          tree.find((node) => node.tag === "button" && node.textContent === label),
+          label,
+        ).click();
         await settle();
-        for (const label of ["领回并补寄", "确认提交"]) {
-          requireElement(
-            tree.find((node) => node.tag === "button" && node.textContent === label),
-            label,
-          ).click();
-          await settle();
-        }
-        expect(requests.map(({ method }) => method)).toEqual(
-          scenario === "写入拒绝" ? ["GET", "POST"] : ["GET"],
-        );
-        expect(refresh.peek()).toBe(scenario === "写入拒绝" ? 1 : 0);
-        expect(sourceGeneration.peek()).toBe(1);
-        expect(notice.peek()).toEqual({
-          kind: "error",
-          code: scenario === "写入拒绝" ? "stale_settlement_return_state" : "network_error",
-        });
-      } finally {
-        restore();
       }
+      expect(requests.map(({ method }) => method)).toEqual(
+        scenario === "写入拒绝" ? ["GET", "POST"] : ["GET"],
+      );
+      expect(refresh.peek()).toBe(scenario === "写入拒绝" ? 1 : 0);
+      expect(sourceGeneration.peek()).toBe(1);
+      expect(notice.peek()).toEqual({
+        kind: "error",
+        code: scenario === "写入拒绝" ? "stale_settlement_return_state" : "network_error",
+      });
     });
   });
 }

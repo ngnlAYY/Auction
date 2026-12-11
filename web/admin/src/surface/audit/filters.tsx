@@ -186,29 +186,20 @@ function AuditFilterControl(props: {
   );
 }
 
+const AUDIT_FIELD_LABELS: Record<AuditField, () => string> = {
+  actor: () => t("admin-audit-actor-id"),
+  entity: () => t("admin-audit-entity-identity"),
+  action: () => t("admin-audit-action"),
+  request_id: () => t("admin-audit-request-id"),
+  actor_type: () => t("admin-audit-actor-type"),
+  source: () => t("admin-audit-source"),
+  result: () => t("admin-audit-result"),
+  from: () => t("admin-audit-from"),
+  to: () => t("admin-audit-to"),
+};
+
 function auditFieldLabel(field: AuditField): string {
-  switch (field) {
-    case "actor":
-      return t("admin-audit-actor-id");
-    case "entity":
-      return t("admin-audit-entity-identity");
-    case "action":
-      return t("admin-audit-action");
-    case "request_id":
-      return t("admin-audit-request-id");
-    case "actor_type":
-      return t("admin-audit-actor-type");
-    case "source":
-      return t("admin-audit-source");
-    case "result":
-      return t("admin-audit-result");
-    case "from":
-      return t("admin-audit-from");
-    case "to":
-      return t("admin-audit-to");
-    default:
-      return unreachable(field);
-  }
+  return AUDIT_FIELD_LABELS[field]();
 }
 
 function auditFieldChoiceLabel(field: AuditField, value: string): string {

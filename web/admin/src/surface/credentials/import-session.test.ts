@@ -4,6 +4,7 @@ import { expect, spyOn, test } from "bun:test";
 import { inspect } from "node:util";
 import { sleep } from "@auction/web-shared/platform/timer";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import type { LocaleCode } from "@auction/web-shared/ui/i18n";
 import { createRoot, onCleanup } from "solid-js";
 import {
@@ -271,43 +272,40 @@ test("import_success_clears_the_mounted_draft", async () => {
     drafts.push(draft);
     return draft;
   });
-  try {
-    for (const [index, source] of (["cookie", "forum_login"] as const).entries()) {
-      const reply = Promise.withResolvers<Response>();
-      await withImport([() => reply.promise], async (document, writes) => {
-        await submitImport(document, source);
-        const draft = drafts[index];
-        if (draft === undefined) throw new Error("未捕获挂载表单的凭据草稿");
-        expect(writes).toHaveLength(1);
-        if (source === "forum_login") {
-          expect(draft.username.peek() === USERNAME).toBe(true);
-          expect(draft.password.peek() === PASSWORD).toBe(true);
-        } else {
-          expect(draft.secret.peek() === COOKIE).toBe(true);
-        }
+  cleanupAfterTest(() => observer.mockRestore());
+  for (const [index, source] of (["cookie", "forum_login"] as const).entries()) {
+    const reply = Promise.withResolvers<Response>();
+    await withImport([() => reply.promise], async (document, writes) => {
+      await submitImport(document, source);
+      const draft = drafts[index];
+      if (draft === undefined) throw new Error("未捕获挂载表单的凭据草稿");
+      expect(writes).toHaveLength(1);
+      if (source === "forum_login") {
+        expect(draft.username.peek() === USERNAME).toBe(true);
+        expect(draft.password.peek() === PASSWORD).toBe(true);
+      } else {
+        expect(draft.secret.peek() === COOKIE).toBe(true);
+      }
 
-        reply.resolve(success());
+      reply.resolve(success());
+      await settle();
+      expect(field(document, "import-label").value).toBe("");
+      expect(field(document, "import-secret").value === "").toBe(true);
+      expect(document.getElementById("current-password")).toBeNull();
+      expect(field(document, "credential-fixture-reload").textContent).toBe("1");
+      expect(findButton(document, "原样重试")).toBeNull();
+      expect(writes).toHaveLength(1);
+      if (source === "forum_login") {
+        // 来源切换也会清理草稿，须先观察成功回执处理完毕时的隐藏字段。
+        expect(draft.isAlive()).toBe(true);
+        expect(draft.username.peek() === "").toBe(true);
+        expect(draft.password.peek() === "").toBe(true);
+        field(document, "import-source").change("forum_login");
         await settle();
-        expect(field(document, "import-label").value).toBe("");
-        expect(field(document, "import-secret").value === "").toBe(true);
-        expect(document.getElementById("current-password")).toBeNull();
-        expect(field(document, "credential-fixture-reload").textContent).toBe("1");
-        expect(findButton(document, "原样重试")).toBeNull();
-        expect(writes).toHaveLength(1);
-        if (source === "forum_login") {
-          // 来源切换也会清理草稿，须先观察成功回执处理完毕时的隐藏字段。
-          expect(draft.isAlive()).toBe(true);
-          expect(draft.username.peek() === "").toBe(true);
-          expect(draft.password.peek() === "").toBe(true);
-          field(document, "import-source").change("forum_login");
-          await settle();
-          expect(field(document, "import-username").value === "").toBe(true);
-          expect(field(document, "current-password").value === "").toBe(true);
-        }
-      });
-    }
-  } finally {
-    observer.mockRestore();
+        expect(field(document, "import-username").value === "").toBe(true);
+        expect(field(document, "current-password").value === "").toBe(true);
+      }
+    });
   }
 });
 

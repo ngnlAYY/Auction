@@ -1,6 +1,7 @@
 // 审计页的历史草稿、精确时间边界与读失败重试。
 
 import { expect, spyOn, test } from "bun:test";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { adminAuditFilterAbsoluteTime } from "../../api/audit";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { withUtc } from "../auctions/auction-time-fixture.test";
@@ -196,45 +197,42 @@ test("draft_tracks_history_filter_changes_and_preserves_edits_on_page_and_sort_c
 test("returning_from_a_sort_preserves_the_draft_after_applying_a_padded_actor", async () => {
   const auditQuery = await import("../query/audit");
   const observeQuery = spyOn(auditQuery, "useAuditQueryState");
-  try {
-    await withAudit("actor=first", async (page) => {
-      const mounted = observeQuery.mock.results[0];
-      if (mounted?.type !== "return") {
-        throw new Error("审计页未挂载查询状态");
-      }
-      const { state } = mounted.value;
-      const actor = byId(page.document, "audit-actor");
-      const form = auditForm(page.document);
-      expect(actor.value).toBe("first");
-      page.takeRequests();
-      await inputAndExpectValueUpdate(actor, " alice ");
-      await submit(form);
-      expect(oneGet(page).get("actor")).toBe("alice");
-      const sorted = new URLSearchParams(page.address());
-      sorted.set("sort", "actor");
-      await inputAndExpectValueUpdate(actor, "unsaved");
-      const draftWrites = valueUpdates(actor);
-      await page.restore(sorted);
-      expect(state.peek().sort).toBe("actor");
-      expect(actor.value).toBe("unsaved");
-      expect(valueUpdates(actor)).toEqual(draftWrites);
+  cleanupAfterTest(() => observeQuery.mockRestore());
+  await withAudit("actor=first", async (page) => {
+    const mounted = observeQuery.mock.results[0];
+    if (mounted?.type !== "return") {
+      throw new Error("审计页未挂载查询状态");
+    }
+    const { state } = mounted.value;
+    const actor = byId(page.document, "audit-actor");
+    const form = auditForm(page.document);
+    expect(actor.value).toBe("first");
+    page.takeRequests();
+    await inputAndExpectValueUpdate(actor, " alice ");
+    await submit(form);
+    expect(oneGet(page).get("actor")).toBe("alice");
+    const sorted = new URLSearchParams(page.address());
+    sorted.set("sort", "actor");
+    await inputAndExpectValueUpdate(actor, "unsaved");
+    const draftWrites = valueUpdates(actor);
+    await page.restore(sorted);
+    expect(state.peek().sort).toBe("actor");
+    expect(actor.value).toBe("unsaved");
+    expect(valueUpdates(actor)).toEqual(draftWrites);
 
-      await page.back();
-      expect(observeQuery).toHaveBeenCalledTimes(1);
-      const restored = state.peek();
-      expect(restored.sort).toBe("");
-      expect(auditQuery.auditQueryPageRequest(restored)?.[1].actor).toBe("alice");
-      expect(byId(page.document, "audit-actor")).toBe(actor);
-      expect(actor.value).toBe("unsaved");
-      expect(page.address()).toContainEqual(["actor", "alice"]);
-      expect(valueUpdates(actor)).toEqual(draftWrites);
+    await page.back();
+    expect(observeQuery).toHaveBeenCalledTimes(1);
+    const restored = state.peek();
+    expect(restored.sort).toBe("");
+    expect(auditQuery.auditQueryPageRequest(restored)?.[1].actor).toBe("alice");
+    expect(byId(page.document, "audit-actor")).toBe(actor);
+    expect(actor.value).toBe("unsaved");
+    expect(page.address()).toContainEqual(["actor", "alice"]);
+    expect(valueUpdates(actor)).toEqual(draftWrites);
 
-      await submit(form);
-      expect(oneGet(page).get("actor")).toBe("unsaved");
-    });
-  } finally {
-    observeQuery.mockRestore();
-  }
+    await submit(form);
+    expect(oneGet(page).get("actor")).toBe("unsaved");
+  });
 });
 
 test("prefill_displays_browser_local_minutes_and_keeps_the_exact_time_on_submit", () =>

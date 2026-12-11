@@ -2,6 +2,7 @@
 
 import { expect, spyOn, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { installFixtureFetch, recordRequest } from "../../api/api-request-fixture";
 import { adminContract } from "../../api/settlement-fixture.test";
 import { loadRenderModule } from "../../solid-render-fixture.test";
@@ -183,35 +184,32 @@ test("后退和前进后迟到的目录响应不能选中旧场次或覆盖地�
         { preconnect: queuedFetch.preconnect },
       ),
     );
-    try {
-      tree.mount(page);
-      await settle();
-      expect(fetch).toHaveBeenCalledTimes(1);
-      tree.fake.history.back();
-      await settle();
-      expect(fetch).toHaveBeenCalledTimes(2);
+    cleanupAfterTest(() => fetch.mockRestore());
+    tree.mount(page);
+    await settle();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    tree.fake.history.back();
+    await settle();
+    expect(fetch).toHaveBeenCalledTimes(2);
 
-      oldIsekai.resolve(new Response(catalogReply("isekai", 1, 1, OLD_AUCTION_ID).body));
-      await settle();
-      expect(select(tree, "settlement-world").value).toBe("main");
-      expect(select(tree, "settlement-period").value).toBe("");
-      expect(tree.fake.location.search).toBe("?world=main&page_size=10");
+    oldIsekai.resolve(new Response(catalogReply("isekai", 1, 1, OLD_AUCTION_ID).body));
+    await settle();
+    expect(select(tree, "settlement-world").value).toBe("main");
+    expect(select(tree, "settlement-period").value).toBe("");
+    expect(tree.fake.location.search).toBe("?world=main&page_size=10");
 
-      tree.fake.history.forward();
-      oldMain.resolve(new Response(catalogReply("main", 1, 1, OLD_AUCTION_ID).body));
-      await settle();
-      expect(select(tree, "settlement-world").value).toBe("isekai");
-      await expectReport(tree);
-      expect(tree.fake.location.searchParams.get("world")).toBe("isekai");
-      expect(tree.fake.location.searchParams.get("auction")).toBe(AUCTION_ID);
-      expect(requests.map((request) => request.url)).toEqual([
-        `${CATALOG}?page=1&page_size=10&world_id=isekai`,
-        REPORT,
-        RECOVERY,
-      ]);
-    } finally {
-      fetch.mockRestore();
-    }
+    tree.fake.history.forward();
+    oldMain.resolve(new Response(catalogReply("main", 1, 1, OLD_AUCTION_ID).body));
+    await settle();
+    expect(select(tree, "settlement-world").value).toBe("isekai");
+    await expectReport(tree);
+    expect(tree.fake.location.searchParams.get("world")).toBe("isekai");
+    expect(tree.fake.location.searchParams.get("auction")).toBe(AUCTION_ID);
+    expect(requests.map((request) => request.url)).toEqual([
+      `${CATALOG}?page=1&page_size=10&world_id=isekai`,
+      REPORT,
+      RECOVERY,
+    ]);
   });
 });
 
@@ -267,39 +265,36 @@ for (const [read, path, heading] of [
         }
         return new Response(body);
       });
-      try {
-        tree.mount(page);
-        await settle();
-        const id = `settlement-${read}-retry`;
-        const retry = byId(tree, id);
-        const request = { url: path, method: "GET", body: "" };
-        expect(requests.filter(({ url }) => url === path)).toEqual([request]);
-        const before = requests.length;
-        retry.focus();
-        retry.click();
-        retry.dispatchClick();
-        await settle();
-        expect(byId(tree, id)).toBe(retry);
-        expect(retry.getAttribute("aria-disabled")).toBe("true");
-        expect(currentTestDocument()?.activeElement).toBe(retry);
-        expect(requests.slice(before)).toEqual([request]);
+      cleanupAfterTest(restore);
+      tree.mount(page);
+      await settle();
+      const id = `settlement-${read}-retry`;
+      const retry = byId(tree, id);
+      const request = { url: path, method: "GET", body: "" };
+      expect(requests.filter(({ url }) => url === path)).toEqual([request]);
+      const before = requests.length;
+      retry.focus();
+      retry.click();
+      retry.dispatchClick();
+      await settle();
+      expect(byId(tree, id)).toBe(retry);
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      expect(currentTestDocument()?.activeElement).toBe(retry);
+      expect(requests.slice(before)).toEqual([request]);
 
-        pending.resolve(serviceFailure());
-        await settle();
-        expect(byId(tree, id)).toBe(retry);
-        expect(retry.getAttribute("aria-disabled")).toBeNull();
-        retry.click();
-        await settle();
-        expect(requests.filter(({ url }) => url === path)).toEqual([request, request, request]);
-        expect(tree.find((node) => node.id === id)).toBeNull();
-        expect(currentTestDocument()?.activeElement).toBe(byId(tree, heading));
-        await expectReport(tree);
-        expect(
-          tree.find((node) => node.tag === "button" && node.textContent === "确认已回收"),
-        ).not.toBeNull();
-      } finally {
-        restore();
-      }
+      pending.resolve(serviceFailure());
+      await settle();
+      expect(byId(tree, id)).toBe(retry);
+      expect(retry.getAttribute("aria-disabled")).toBeNull();
+      retry.click();
+      await settle();
+      expect(requests.filter(({ url }) => url === path)).toEqual([request, request, request]);
+      expect(tree.find((node) => node.id === id)).toBeNull();
+      expect(currentTestDocument()?.activeElement).toBe(byId(tree, heading));
+      await expectReport(tree);
+      expect(
+        tree.find((node) => node.tag === "button" && node.textContent === "确认已回收"),
+      ).not.toBeNull();
     });
   });
 }
@@ -416,43 +411,40 @@ for (const custom of [false, true]) {
         }
         throw new Error(`未预期的请求 ${request.url}`);
       });
+      cleanupAfterTest(restore);
       const preference = spyOn(pageSizePreference, "save");
-      try {
-        tree.mount(page);
-        await settle();
-        await expectReport(tree);
-        const region = requireElement(
-          tree.find((node) => node.getAttribute("aria-label") === "已结算拍卖分页"),
-          "目录分页",
-        );
-        const selectSize = requireElement(region.querySelector("select"), "每页数量");
-        const customForm = requireElement(
-          region.querySelector(".ui-pager__custom"),
-          "自定义页长表单",
-        );
-        const field = requireElement(customForm.querySelector("input"), "自定义页长");
-        if (custom) field.input("30");
-        const apply = () => {
-          if (custom) customForm.submit();
-          else selectSize.change("20");
-        };
+      cleanupAfterTest(() => preference.mockRestore());
+      tree.mount(page);
+      await settle();
+      await expectReport(tree);
+      const region = requireElement(
+        tree.find((node) => node.getAttribute("aria-label") === "已结算拍卖分页"),
+        "目录分页",
+      );
+      const selectSize = requireElement(region.querySelector("select"), "每页数量");
+      const customForm = requireElement(
+        region.querySelector(".ui-pager__custom"),
+        "自定义页长表单",
+      );
+      const field = requireElement(customForm.querySelector("input"), "自定义页长");
+      if (custom) field.input("30");
+      const apply = () => {
+        if (custom) customForm.submit();
+        else selectSize.change("20");
+      };
 
-        tree.router.push(ISEKAI);
-        const previous = [...tree.fake.writes];
-        apply();
-        expect(tree.fake.writes).toEqual(previous);
-        expect(preference).not.toHaveBeenCalled();
-        expect(tree.fake.location.searchParams.get("page_size")).toBe("10");
-        expect(tree.fake.location.searchParams.get("world")).toBe("isekai");
-        await settle();
-        expect(select(tree, "settlement-world").value).toBe("isekai");
-        expect(
-          requests.some(({ url }) => url.includes("page_size=30") || url.includes("page_size=20")),
-        ).toBe(false);
-      } finally {
-        preference.mockRestore();
-        restore();
-      }
+      tree.router.push(ISEKAI);
+      const previous = [...tree.fake.writes];
+      apply();
+      expect(tree.fake.writes).toEqual(previous);
+      expect(preference).not.toHaveBeenCalled();
+      expect(tree.fake.location.searchParams.get("page_size")).toBe("10");
+      expect(tree.fake.location.searchParams.get("world")).toBe("isekai");
+      await settle();
+      expect(select(tree, "settlement-world").value).toBe("isekai");
+      expect(
+        requests.some(({ url }) => url.includes("page_size=30") || url.includes("page_size=20")),
+      ).toBe(false);
     });
   });
 }
@@ -539,33 +531,30 @@ test("空尾页只替换一次页码并保留深链接，迟到的旧空页不�
             throw new Error(`未预期的请求 ${url}`);
         }
       });
-      try {
-        tree.mount(page);
-        await settle();
-        const before = tree.fake.writes.length;
-        tail.resolve(new Response(catalogReply("main", 3, 11, null).body));
-        if (moveFirst) tree.router.push(ISEKAI);
-        await settle();
-        const changes = tree.fake.writes.slice(before);
-        if (moveFirst) {
-          expect(select(tree, "settlement-world").value).toBe("isekai");
-          expect(tree.fake.location.search).toBe("?world=isekai&page_size=10");
-          expect(changes.map(({ mode }) => mode)).toEqual(["push"]);
-          expect(paths).not.toContain(`${CATALOG}?page=2&page_size=10&world_id=main`);
-        } else {
-          const clamps = changes.filter(
-            ({ url }, index) =>
-              url.searchParams.get("page") === "2" &&
-              changes[index - 1]?.url.searchParams.get("page") !== "2",
-          );
-          expect(clamps.map(({ mode }) => mode)).toEqual(["replace"]);
-          expect(clamps[0]?.url.searchParams.get("auction")).toBe(AUCTION_ID);
-          expect(clamps[0]?.url.searchParams.get("sequence")).toBe("5");
-          expect(changes.some(({ mode }) => mode === "push")).toBe(false);
-          await expectReport(tree);
-        }
-      } finally {
-        restore();
+      cleanupAfterTest(restore);
+      tree.mount(page);
+      await settle();
+      const before = tree.fake.writes.length;
+      tail.resolve(new Response(catalogReply("main", 3, 11, null).body));
+      if (moveFirst) tree.router.push(ISEKAI);
+      await settle();
+      const changes = tree.fake.writes.slice(before);
+      if (moveFirst) {
+        expect(select(tree, "settlement-world").value).toBe("isekai");
+        expect(tree.fake.location.search).toBe("?world=isekai&page_size=10");
+        expect(changes.map(({ mode }) => mode)).toEqual(["push"]);
+        expect(paths).not.toContain(`${CATALOG}?page=2&page_size=10&world_id=main`);
+      } else {
+        const clamps = changes.filter(
+          ({ url }, index) =>
+            url.searchParams.get("page") === "2" &&
+            changes[index - 1]?.url.searchParams.get("page") !== "2",
+        );
+        expect(clamps.map(({ mode }) => mode)).toEqual(["replace"]);
+        expect(clamps[0]?.url.searchParams.get("auction")).toBe(AUCTION_ID);
+        expect(clamps[0]?.url.searchParams.get("sequence")).toBe("5");
+        expect(changes.some(({ mode }) => mode === "push")).toBe(false);
+        await expectReport(tree);
       }
     });
   }

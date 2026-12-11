@@ -3,6 +3,7 @@
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createRouter, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import type { JSX } from "@solidjs/web";
 import { createComponent, Show } from "solid-js";
 import {
@@ -41,6 +42,7 @@ export function installT11Fetch(
       ? response
       : new Response(response.body, { status: response.status ?? 200 });
   });
+  cleanupAfterTest(restore);
   return { requests, restore };
 }
 

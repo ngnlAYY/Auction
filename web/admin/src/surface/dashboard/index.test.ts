@@ -56,33 +56,29 @@ test("manual_refresh_rechecks_the_shared_readiness_while_polling_only_reloads_th
         throw new Error(`意外请求：${request.url}`);
     }
   });
+  const clock = await installT11Clock();
   try {
-    const clock = await installT11Clock();
-    try {
-      await withT11AdminPage("/?poll=10", Page, async ({ tree, readiness }) => {
-        expect(readiness()).toEqual(ok(true));
-        expect(urls(fetch.requests, READY_URL)).toEqual(["GET"]);
-        expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET"]);
+    await withT11AdminPage("/?poll=10", Page, async ({ tree, readiness }) => {
+      expect(readiness()).toEqual(ok(true));
+      expect(urls(fetch.requests, READY_URL)).toEqual(["GET"]);
+      expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET"]);
 
-        ready = false;
-        for (let second = 0; second < 10; second += 1) {
-          await clock.advance(1_000);
-        }
-        expect(readiness()).toEqual(ok(true));
-        expect(urls(fetch.requests, READY_URL)).toEqual(["GET"]);
-        expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET", "GET"]);
+      ready = false;
+      for (let second = 0; second < 10; second += 1) {
+        await clock.advance(1_000);
+      }
+      expect(readiness()).toEqual(ok(true));
+      expect(urls(fetch.requests, READY_URL)).toEqual(["GET"]);
+      expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET", "GET"]);
 
-        clickEnabledButton(tree, "刷新快照");
-        await settleT11View();
-        expect(readiness()).toEqual(ok(false));
-        expect(urls(fetch.requests, READY_URL)).toEqual(["GET", "GET"]);
-        expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET", "GET", "GET"]);
-      });
-    } finally {
-      clock.restore();
-    }
+      clickEnabledButton(tree, "刷新快照");
+      await settleT11View();
+      expect(readiness()).toEqual(ok(false));
+      expect(urls(fetch.requests, READY_URL)).toEqual(["GET", "GET"]);
+      expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET", "GET", "GET"]);
+    });
   } finally {
-    fetch.restore();
+    clock.restore();
   }
 });
 
