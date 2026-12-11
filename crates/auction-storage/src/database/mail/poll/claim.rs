@@ -4,15 +4,15 @@ use auction_application::admin::AdminMailPollState;
 use auction_application::core::ApplicationError;
 use auction_application::mail::{MailPollBatch, MailPollClaim};
 use auction_time::Timestamp;
-use sqlx::{Postgres, Row};
+use sqlx::Postgres;
 use uuid::Uuid;
 
 use super::inbound::{insert_or_verify_intake, insert_or_verify_mail_command};
 use super::state::map;
+use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::TrackedPool;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 pub(crate) async fn claim(
     pool: &TrackedPool<Postgres>,
@@ -47,21 +47,11 @@ pub(crate) async fn claim(
 
     let mut claims = Vec::with_capacity(rows.len());
     for row in rows {
-        let mailbox_key: String = row
-            .try_get("mailbox_key")
-            .map_err(|error| storage_error_from(error, "读取 MoogleMail 邮箱标识失败"))?;
-        let cursor_value: Option<String> = row
-            .try_get("cursor_value")
-            .map_err(|error| storage_error_from(error, "读取 MoogleMail 游标失败"))?;
-        let failures: i32 = row
-            .try_get("consecutive_failures")
-            .map_err(|error| storage_error_from(error, "读取 MoogleMail 失败次数失败"))?;
-        let paused: bool = row
-            .try_get("paused")
-            .map_err(|error| storage_error_from(error, "读取 MoogleMail 暂停状态失败"))?;
-        let state_version: i64 = row
-            .try_get("state_version")
-            .map_err(|error| storage_error_from(error, "读取 MoogleMail 状态版本失败"))?;
+        let mailbox_key: String = row.field("mailbox_key", "读取 MoogleMail 邮箱标识失败")?;
+        let cursor_value: Option<String> = row.field("cursor_value", "读取 MoogleMail 游标失败")?;
+        let failures: i32 = row.field("consecutive_failures", "读取 MoogleMail 失败次数失败")?;
+        let paused: bool = row.field("paused", "读取 MoogleMail 暂停状态失败")?;
+        let state_version: i64 = row.field("state_version", "读取 MoogleMail 状态版本失败")?;
         let attempt_count = failures
             .checked_add(1)
             .and_then(|value| u32::try_from(value).ok())
@@ -137,18 +127,13 @@ pub(crate) async fn commit(
     .fetch_one(&mut *transaction)
     .await
     .sql_context("核对 MoogleMail 租约时限失败")?;
-    let stored_token: Option<Uuid> = state
-        .try_get("claim_token")
-        .map_err(|error| storage_error_from(error, "读取 MoogleMail claim token 失败"))?;
-    let stored_owner: Option<String> = state
-        .try_get("claim_owner")
-        .map_err(|error| storage_error_from(error, "读取 MoogleMail claim owner 失败"))?;
-    let expires_at: Option<Timestamp> = state
-        .try_get("claim_expires_at")
-        .map_err(|error| storage_error_from(error, "读取 MoogleMail 租约过期时间失败"))?;
-    let current_version: i64 = state
-        .try_get("state_version")
-        .map_err(|error| storage_error_from(error, "读取 MoogleMail 提交版本失败"))?;
+    let stored_token: Option<Uuid> =
+        state.field("claim_token", "读取 MoogleMail claim token 失败")?;
+    let stored_owner: Option<String> =
+        state.field("claim_owner", "读取 MoogleMail claim owner 失败")?;
+    let expires_at: Option<Timestamp> =
+        state.field("claim_expires_at", "读取 MoogleMail 租约过期时间失败")?;
+    let current_version: i64 = state.field("state_version", "读取 MoogleMail 提交版本失败")?;
     if stored_token != Some(claim.claim_token)
         || stored_owner.as_deref() != Some(claim.worker_id.as_str())
         || current_version != claim.state_version

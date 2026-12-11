@@ -6,8 +6,8 @@ use auction_application::core::{ApplicationError, RepositoryError};
 use auction_application::recovery::{RecoveryHealthStore, RecoveryHealthUpdate};
 
 use crate::database::DatabaseStore;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 impl RecoveryHealthStore for DatabaseStore {
     fn refresh_world_health(&self, update: RecoveryHealthUpdate) -> ApplicationFuture<'_, ()> {
@@ -80,7 +80,7 @@ async fn refresh_postgres(
     .bind(world)
     .fetch_optional(pool)
     .await
-    .map_err(|error| storage_error_from(error, "刷新 recovery health 失败"))?;
+    .sql_context("刷新 recovery health 失败")?;
 
     if row.is_none() {
         return Err(storage_error("recovery health world 行不存在"));

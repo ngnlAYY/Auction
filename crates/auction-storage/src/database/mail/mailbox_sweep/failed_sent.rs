@@ -14,6 +14,7 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use super::candidates::record_sweep_attempt;
+use crate::database::SqlContext;
 use crate::database::delivery::sent_confirmation::snapshot::admission_rows;
 use crate::database::delivery::sent_confirmation::{
     SENT_OBSERVATION_KINDS, decode_sent_observation,
@@ -55,7 +56,7 @@ pub(super) async fn read_slots(
     .bind(start.map(|position| position.delivery_id))
     .fetch_all(pool)
     .await
-    .map_err(|error| storage_error_from(error, "MoogleMail 失败投递轮转查询失败"))?;
+    .sql_context("MoogleMail 失败投递轮转查询失败")?;
     if positions.is_empty() {
         return Ok(Vec::new());
     }
@@ -64,7 +65,7 @@ pub(super) async fn read_slots(
     for row in admission_rows(&delivery_ids, "main", None, None)
         .fetch_all(pool)
         .await
-        .map_err(|error| storage_error_from(error, "MoogleMail 失败投递取证准入查询失败"))?
+        .sql_context("MoogleMail 失败投递取证准入查询失败")?
     {
         let snapshot: SentAdmissionSnapshot =
             serde_json::from_value(row).map_err(ApplicationError::Serialization)?;

@@ -11,6 +11,7 @@ use auction_application::player_notifications::{
 use auction_time::Timestamp;
 
 use crate::database::DatabaseStore;
+use crate::database::SqlContext;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
 
@@ -90,17 +91,14 @@ async fn seller_summary_facts_postgres(
 ) -> Result<Vec<SellerSummaryLotFact>, ApplicationError> {
     use sqlx::Row;
 
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启卖方汇总扫描事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启卖方汇总扫描事务失败")?;
     let rows = sqlx::query(SELLER_SUMMARY_FACTS_SQL)
         .bind(settled_since)
         .bind(i64::from(limit))
         .fetch_all(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取卖方汇总事实失败"))?;
+        .sql_context("读取卖方汇总事实失败")?;
 
     let mut facts = Vec::with_capacity(rows.len());
     for row in rows {
@@ -203,18 +201,15 @@ async fn season_reminder_facts_postgres(
 ) -> Result<Vec<SeasonReminderFact>, ApplicationError> {
     use sqlx::Row;
 
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启换季提醒扫描事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启换季提醒扫描事务失败")?;
     let rows = sqlx::query(SEASON_REMINDER_FACTS_SQL)
         .bind(now)
         .bind(lead_seconds)
         .bind(i64::from(limit))
         .fetch_all(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取换季提醒事实失败"))?;
+        .sql_context("读取换季提醒事实失败")?;
 
     let mut facts = Vec::with_capacity(rows.len());
     for row in rows {
@@ -248,28 +243,35 @@ mod tests {
 
     use super::{SEASON_REMINDER_FACTS_SQL, SELLER_SUMMARY_FACTS_SQL};
 
+    async fn connect() -> Result<sqlx::PgConnection, Box<dyn std::error::Error>> {
+        let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
+        Ok(sqlx::PgConnection::connect(&url).await?)
+    }
+
+    /// 卖方汇总扫描共用的最小来源表与一场已结算拍卖；提交与义务由各用例插入。
+    const SELLER_TABLES: &str = "CREATE TEMP TABLE auctions (
+            id uuid, status text, settled_at timestamptz, world_id text, sequence bigint
+        );
+        CREATE TEMP TABLE auction_submissions (id uuid, seller text);
+        CREATE TEMP TABLE lots (
+            auction_id uuid, submission_id uuid, lot_number integer,
+            category_number integer, status text, current_price bigint, equipment_id uuid
+        );
+        CREATE TEMP TABLE equipment (id uuid, category text, name text);
+        CREATE TEMP TABLE deliveries (origin_kind text, origin_id text);
+        INSERT INTO pg_temp.auctions
+            VALUES ('00000000-0000-0000-0000-000000000001', 'settled', now(), 'isekai', 1);";
+
     /// 限额只限制组；选中一个卖方后必须取回该组全部 4001 条 lot，不能按行截断。
     #[tokio::test]
     #[ignore = "需要 AUCTION_TEST_DATABASE_URL 指向隔离的 PostgreSQL 18"]
     async fn postgres_seller_summary_returns_complete_selected_group()
     -> Result<(), Box<dyn std::error::Error>> {
-        let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
-        let mut connection = sqlx::PgConnection::connect(&url).await?;
+        let mut connection = connect().await?;
         let mut tx = connection.begin().await?;
+        tx.execute(SELLER_TABLES).await?;
         tx.execute(
-            "CREATE TEMP TABLE auctions (
-                id uuid, status text, settled_at timestamptz, world_id text, sequence bigint
-             );
-             CREATE TEMP TABLE auction_submissions (id uuid, seller text);
-             CREATE TEMP TABLE lots (
-                auction_id uuid, submission_id uuid, lot_number integer,
-                category_number integer, status text, current_price bigint, equipment_id uuid
-             );
-             CREATE TEMP TABLE equipment (id uuid, category text, name text);
-             CREATE TEMP TABLE deliveries (origin_kind text, origin_id text);
-             INSERT INTO pg_temp.auctions
-                VALUES ('00000000-0000-0000-0000-000000000001', 'settled', now(), 'isekai', 1);
-             INSERT INTO pg_temp.auction_submissions
+            "             INSERT INTO pg_temp.auction_submissions
                 VALUES ('00000000-0000-0000-0000-000000000002', 'alice');
              INSERT INTO pg_temp.equipment
                 VALUES ('00000000-0000-0000-0000-000000000003', 'Claw', 'Item');
@@ -299,23 +301,11 @@ mod tests {
     #[ignore = "需要 AUCTION_TEST_DATABASE_URL 指向隔离的 PostgreSQL 18"]
     async fn postgres_seller_summary_limit_counts_groups_not_rows()
     -> Result<(), Box<dyn std::error::Error>> {
-        let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
-        let mut connection = sqlx::PgConnection::connect(&url).await?;
+        let mut connection = connect().await?;
         let mut tx = connection.begin().await?;
+        tx.execute(SELLER_TABLES).await?;
         tx.execute(
-            "CREATE TEMP TABLE auctions (
-                id uuid, status text, settled_at timestamptz, world_id text, sequence bigint
-             );
-             CREATE TEMP TABLE auction_submissions (id uuid, seller text);
-             CREATE TEMP TABLE lots (
-                auction_id uuid, submission_id uuid, lot_number integer,
-                category_number integer, status text, current_price bigint, equipment_id uuid
-             );
-             CREATE TEMP TABLE equipment (id uuid, category text, name text);
-             CREATE TEMP TABLE deliveries (origin_kind text, origin_id text);
-             INSERT INTO pg_temp.auctions
-                VALUES ('00000000-0000-0000-0000-000000000001', 'settled', now(), 'isekai', 1);
-             INSERT INTO pg_temp.auction_submissions VALUES
+            "             INSERT INTO pg_temp.auction_submissions VALUES
                 ('00000000-0000-0000-0000-0000000000a1', 'alice'),
                 ('00000000-0000-0000-0000-0000000000b1', 'bob'),
                 ('00000000-0000-0000-0000-0000000000c1', 'carol');
@@ -400,8 +390,7 @@ mod tests {
     #[ignore = "需要 AUCTION_TEST_DATABASE_URL 指向隔离的 PostgreSQL 18"]
     async fn postgres_season_reminder_returns_complete_selected_group()
     -> Result<(), Box<dyn std::error::Error>> {
-        let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
-        let mut connection = sqlx::PgConnection::connect(&url).await?;
+        let mut connection = connect().await?;
         let mut tx = connection.begin().await?;
         tx.execute(SEASON_TABLES).await?;
         tx.execute(
@@ -434,8 +423,7 @@ mod tests {
     #[ignore = "需要 AUCTION_TEST_DATABASE_URL 指向隔离的 PostgreSQL 18"]
     async fn postgres_season_reminder_limit_counts_groups_not_rows()
     -> Result<(), Box<dyn std::error::Error>> {
-        let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
-        let mut connection = sqlx::PgConnection::connect(&url).await?;
+        let mut connection = connect().await?;
         let mut tx = connection.begin().await?;
         tx.execute(SEASON_TABLES).await?;
         tx.execute(
@@ -484,8 +472,7 @@ mod tests {
     #[ignore = "需要 AUCTION_TEST_DATABASE_URL 指向隔离的 PostgreSQL 18"]
     async fn postgres_season_reminder_excludes_contingent_refund()
     -> Result<(), Box<dyn std::error::Error>> {
-        let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
-        let mut connection = sqlx::PgConnection::connect(&url).await?;
+        let mut connection = connect().await?;
         let mut tx = connection.begin().await?;
         tx.execute(SEASON_TABLES).await?;
         tx.execute(

@@ -12,6 +12,7 @@ use sqlx::postgres::PgRow;
 use sqlx::{FromRow, Postgres, Row};
 use uuid::Uuid;
 
+use crate::database::SqlContext;
 use crate::database::TrackedPool;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
@@ -467,6 +468,6 @@ pub(super) async fn record_sweep_attempt<'e>(
     .bind(oldest_visible)
     .execute(executor)
     .await
-    .map_err(|error| storage_error_from(error, "MoogleMail 维护轮转提交未确认"))?;
+    .sql_context("MoogleMail 维护轮转提交未确认")?;
     Ok(result.rows_affected() == 1)
 }

@@ -8,6 +8,7 @@ use auction_application::mail::{
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row};
 
+use crate::database::SqlContext;
 use crate::database::TrackedPool;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::storage_error;
@@ -22,10 +23,7 @@ pub(super) async fn pending(
     world_id: &str,
     limit: u16,
 ) -> Result<Vec<MailPollReadSummary>, ApplicationError> {
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 MoogleMail 待读事务失败"))?;
+    let mut transaction = pool.begin().await.sql_context("开启 MoogleMail 待读事务失败")?;
     lock_claim(&mut transaction, claim, world_id).await?;
     let rows = sqlx::query(
         "SELECT external_mail_id, world_id, sender, subject, received_at,
@@ -39,7 +37,7 @@ pub(super) async fn pending(
     .bind(i64::from(limit))
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 MoogleMail 待读队列失败"))?;
+    .sql_context("读取 MoogleMail 待读队列失败")?;
     let summaries = rows
         .into_iter()
         .map(|row| {
@@ -60,10 +58,7 @@ pub(super) async fn pending(
         return Err(storage_error("MoogleMail 待读身份无效"));
     }
     check_live_claim(&mut transaction, claim).await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 MoogleMail 待读事务失败"))?;
+    transaction.commit().await.sql_context("提交 MoogleMail 待读事务失败")?;
     Ok(summaries)
 }
 
@@ -93,10 +88,7 @@ pub(super) async fn stage(
         summaries.iter().map(|summary| summary.list_world_marker.as_deref()).collect::<Vec<_>>();
     let received_minute_raw =
         summaries.iter().map(|summary| summary.received_minute_raw.as_deref()).collect::<Vec<_>>();
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 MoogleMail 待读登记事务失败"))?;
+    let mut transaction = pool.begin().await.sql_context("开启 MoogleMail 待读登记事务失败")?;
     lock_claim(&mut transaction, claim, world_id).await?;
     // 按原列表位置分配 read_sequence，恢复仍读取同一完成前缀；冲突只校验原身份，
     // 不覆盖第一次 GET 前已提交的依据。任一项不匹配即回滚整批，不能提交其余项。
@@ -135,8 +127,7 @@ pub(super) async fn stage(
     .bind(&received_minute_raw)
     .bind(SUBJECT_DIGEST_PREFIX)
     .execute(&mut *transaction)
-    .await
-    .map_err(|error| storage_error_from(error, "登记 MoogleMail 待读身份失败"))?;
+    .await.sql_context("登记 MoogleMail 待读身份失败")?;
     if verified.rows_affected() != summaries.len() as u64 {
         return Err(storage_error("MoogleMail 待读身份冲突"));
     }
@@ -155,10 +146,7 @@ pub(super) async fn skipped(
     world_id: &str,
     external_mail_ids: &[String],
 ) -> Result<Vec<String>, ApplicationError> {
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 MoogleMail 人工跳过查询事务失败"))?;
+    let mut transaction = pool.begin().await.sql_context("开启 MoogleMail 人工跳过查询事务失败")?;
     check_live_claim(&mut transaction, claim).await?;
     let skipped: Vec<String> = sqlx::query_scalar(
         "SELECT external_mail_id FROM public.mail_poll_operator_skips
@@ -169,11 +157,8 @@ pub(super) async fn skipped(
     .bind(external_mail_ids)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 MoogleMail 人工跳过清单失败"))?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 MoogleMail 人工跳过查询失败"))?;
+    .sql_context("读取 MoogleMail 人工跳过清单失败")?;
+    transaction.commit().await.sql_context("提交 MoogleMail 人工跳过查询失败")?;
     Ok(skipped)
 }
 
@@ -194,7 +179,7 @@ async fn lock_claim(
     .bind(claim.state_version)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 MoogleMail 待读租约失败"))?;
+    .sql_context("读取 MoogleMail 待读租约失败")?;
     if valid.is_none() {
         return Err(storage_error("MoogleMail 待读租约已失效"));
     }
@@ -208,7 +193,7 @@ async fn lock_claim(
     .bind(world_id)
     .fetch_one(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "核验 MoogleMail 待读世界失败"))?;
+    .sql_context("核验 MoogleMail 待读世界失败")?;
     if other_world {
         return Err(storage_error("MoogleMail 待读邮箱世界冲突"));
     }
@@ -230,7 +215,7 @@ async fn check_live_claim(
     .bind(claim.state_version)
     .fetch_one(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "核验 MoogleMail 待读租约失败"))?;
+    .sql_context("核验 MoogleMail 待读租约失败")?;
     if !valid {
         return Err(storage_error("MoogleMail 待读租约已失效"));
     }

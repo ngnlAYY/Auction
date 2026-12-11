@@ -35,11 +35,8 @@ mod tests {
 
     use super::*;
 
-    fn receipt_command(
-        template: MailNotificationTemplate,
-        result_code: &str,
-        body: Option<&str>,
-    ) -> MailDeliveryCommand {
+    /// 各构造器共用的基线：主世界、来自邮件入站的发送命令，无模板、无资产。
+    fn base() -> MailDeliveryCommand {
         MailDeliveryCommand {
             command_id: CommandId::from_uuid(Uuid::new_v4()),
             request_hash: auction_application::core::RequestHash::new([7; 32]),
@@ -48,14 +45,28 @@ mod tests {
             operation: MailDeliveryOperation::Send,
             world_id: "main".to_owned(),
             external_mail_id: "123".to_owned(),
-            recipient: "Clo16".to_owned(),
-            template: Some(template),
-            result_code: Some(result_code.to_owned()),
+            recipient: "alice".to_owned(),
+            template: None,
+            result_code: None,
             user_key_user_id: None,
             credits: 0,
             cod: 0,
             attachment_ids: Vec::new(),
+            notification_body: None,
+        }
+    }
+
+    fn receipt_command(
+        template: MailNotificationTemplate,
+        result_code: &str,
+        body: Option<&str>,
+    ) -> MailDeliveryCommand {
+        MailDeliveryCommand {
+            recipient: "Clo16".to_owned(),
+            template: Some(template),
+            result_code: Some(result_code.to_owned()),
             notification_body: body.map(str::to_owned),
+            ..base()
         }
     }
 
@@ -126,21 +137,14 @@ mod tests {
         external_mail_id: String,
     ) -> MailDeliveryCommand {
         MailDeliveryCommand {
-            command_id: CommandId::from_uuid(Uuid::new_v4()),
-            request_hash: auction_application::core::RequestHash::new([9; 32]),
             origin,
             origin_id,
-            operation: MailDeliveryOperation::Send,
             world_id: world.to_owned(),
             external_mail_id,
-            recipient: "alice".to_owned(),
             template: Some(template),
             result_code: Some(result_code.to_owned()),
-            user_key_user_id: None,
-            credits: 0,
-            cod: 0,
-            attachment_ids: Vec::new(),
             notification_body: Some("Frozen body".to_owned()),
+            ..base()
         }
     }
 
@@ -222,22 +226,17 @@ mod tests {
         };
         MailDeliveryCommand {
             command_id: CommandId::from_uuid(command_id),
-            request_hash: auction_application::core::RequestHash::new([3; 32]),
             origin,
             origin_id,
-            operation: MailDeliveryOperation::Send,
             world_id: binding.world.unwrap_or("main").to_owned(),
             external_mail_id,
-            recipient: "alice".to_owned(),
             template: Some(template),
             result_code: Some(result_code.to_owned()),
             user_key_user_id: (binding.user_key == MailNotificationField::Required)
                 .then(Uuid::new_v4),
-            credits: 0,
-            cod: 0,
-            attachment_ids: Vec::new(),
             notification_body: (binding.body == MailNotificationField::Required)
                 .then(|| "Frozen notice body".to_owned()),
+            ..base()
         }
     }
 
@@ -286,21 +285,12 @@ mod tests {
         attachment_ids: &[&str],
     ) -> MailDeliveryCommand {
         MailDeliveryCommand {
-            command_id: CommandId::from_uuid(Uuid::new_v4()),
-            request_hash: auction_application::core::RequestHash::new([5; 32]),
             origin,
             origin_id,
             operation,
-            world_id: "main".to_owned(),
             external_mail_id: external_mail_id.to_owned(),
-            recipient: "alice".to_owned(),
-            template: None,
-            result_code: None,
-            user_key_user_id: None,
-            credits: 0,
-            cod: 0,
             attachment_ids: attachment_ids.iter().map(|value| (*value).to_owned()).collect(),
-            notification_body: None,
+            ..base()
         }
     }
 

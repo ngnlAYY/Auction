@@ -9,10 +9,12 @@ use auction_application::mail::{
     MailScanCheckpoint, MailScanCheckpointKey, MailScanCheckpointStore, MailScanStream,
     MailScanWatermark,
 };
-use sqlx::{Postgres, Row};
+use sqlx::Postgres;
 
 use crate::database::DatabaseStore;
-use crate::database::{TrackedPool, storage_error, storage_error_from};
+use crate::database::RowField;
+use crate::database::SqlContext;
+use crate::database::{TrackedPool, storage_error};
 
 fn stream_label(stream: MailScanStream) -> Option<&'static str> {
     match stream {
@@ -58,19 +60,14 @@ async fn load(
     .bind(&key.endpoint_scope)
     .fetch_optional(pool)
     .await
-    .map_err(|error| storage_error_from(error, "读取 MoogleMail 扫描检查点失败"))?;
+    .sql_context("读取 MoogleMail 扫描检查点失败")?;
     let Some(row) = row else {
         return Ok(None);
     };
-    let mail_id: Option<String> = row
-        .try_get("watermark_mail_id")
-        .map_err(|error| storage_error_from(error, "读取 MoogleMail 扫描水位 MID 失败"))?;
-    let observed_at = row
-        .try_get("watermark_observed_at")
-        .map_err(|error| storage_error_from(error, "读取 MoogleMail 扫描水位时间失败"))?;
-    let last_full_scan_at = row
-        .try_get("last_full_scan_at")
-        .map_err(|error| storage_error_from(error, "读取 MoogleMail 完整校验时间失败"))?;
+    let mail_id: Option<String> =
+        row.field("watermark_mail_id", "读取 MoogleMail 扫描水位 MID 失败")?;
+    let observed_at = row.field("watermark_observed_at", "读取 MoogleMail 扫描水位时间失败")?;
+    let last_full_scan_at = row.field("last_full_scan_at", "读取 MoogleMail 完整校验时间失败")?;
     let watermark = match (mail_id, observed_at) {
         (None, None) => None,
         (Some(mail_id), Some(observed_at)) => Some(MailScanWatermark { mail_id, observed_at }),
@@ -141,7 +138,7 @@ async fn save(
     .bind(checkpoint.last_full_scan_at)
     .execute(pool)
     .await
-    .map_err(|error| storage_error_from(error, "写入 MoogleMail 扫描检查点失败"))?;
+    .sql_context("写入 MoogleMail 扫描检查点失败")?;
     Ok(())
 }
 

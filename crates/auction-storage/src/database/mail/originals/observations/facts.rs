@@ -141,6 +141,29 @@ pub(super) fn derived_facts_json(
     })
 }
 
+/// 可选的受限文本：缺省或 null 为 `None`；非字符串、空串、超长、含控制字符（及要求时首尾带空白）
+/// 一律失败关闭。
+fn optional_text(
+    value: &Value,
+    key: &str,
+    max_bytes: usize,
+    require_trimmed: bool,
+    code: &'static str,
+) -> Result<Option<String>, WriteError> {
+    match value.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text))
+            if !text.is_empty()
+                && text.len() <= max_bytes
+                && (!require_trimmed || text.trim() == text)
+                && !text.chars().any(char::is_control) =>
+        {
+            Ok(Some(text.clone()))
+        }
+        Some(_) => Err(invariant(code)),
+    }
+}
+
 /// 解析派生事实；键集合、类型与闭集码不合法时失败关闭。
 pub(super) fn parse_derived_facts(value: &Value) -> Result<DerivedFacts, WriteError> {
     let object = value.as_object().ok_or_else(|| invariant("consignment_derived_object"))?;
@@ -177,31 +200,14 @@ pub(super) fn parse_derived_facts(value: &Value) -> Result<DerivedFacts, WriteEr
         ),
         Some(_) => return Err(invariant("consignment_derived_legacy_obligation")),
     };
-    let legacy_subject = match value.get("legacy_subject") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(text))
-            if legacy_obligation_id.is_some()
-                && !text.is_empty()
-                && text.len() <= 512
-                && text.trim() == text
-                && !text.chars().any(char::is_control) =>
-        {
-            Some(text.clone())
-        }
-        Some(_) => return Err(invariant("consignment_derived_legacy_subject")),
-    };
-    let legacy_returned_from = match value.get("returned_from") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(text))
-            if !text.is_empty()
-                && text.len() <= 256
-                && text.trim() == text
-                && !text.chars().any(char::is_control) =>
-        {
-            Some(text.clone())
-        }
-        Some(_) => return Err(invariant("consignment_derived_returned_from")),
-    };
+    let legacy_subject =
+        optional_text(value, "legacy_subject", 512, true, "consignment_derived_legacy_subject")?;
+    // 旧主题只允许伴随旧义务出现。
+    if legacy_subject.is_some() && legacy_obligation_id.is_none() {
+        return Err(invariant("consignment_derived_legacy_subject"));
+    }
+    let legacy_returned_from =
+        optional_text(value, "returned_from", 256, true, "consignment_derived_returned_from")?;
     let legacy_body_digest = match value.get("body_digest") {
         None | Some(Value::Null) => None,
         Some(Value::String(text)) => Some(
@@ -210,15 +216,13 @@ pub(super) fn parse_derived_facts(value: &Value) -> Result<DerivedFacts, WriteEr
         ),
         Some(_) => return Err(invariant("consignment_derived_legacy_body_digest")),
     };
-    let legacy_dispatch_reference = match value.get("dispatch_reference") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(text))
-            if !text.is_empty() && text.len() <= 128 && !text.chars().any(char::is_control) =>
-        {
-            Some(text.clone())
-        }
-        Some(_) => return Err(invariant("consignment_derived_dispatch_reference")),
-    };
+    let legacy_dispatch_reference = optional_text(
+        value,
+        "dispatch_reference",
+        128,
+        false,
+        "consignment_derived_dispatch_reference",
+    )?;
     let received_minute_raw = value
         .get("received_minute_raw")
         .and_then(Value::as_str)

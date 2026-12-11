@@ -14,7 +14,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
-use crate::database::retryable_storage_error;
+use crate::database::SqlContext;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
 
@@ -70,15 +70,12 @@ async fn record(
         .pool()
         .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
         .await
-        .map_err(|error| retryable_storage_error(error, "开启人工跳过事务失败"))?;
+        .retryable_context("开启人工跳过事务失败")?;
     crate::database::lock_command_id(&mut transaction, command.command_id)
         .await
-        .map_err(|error| retryable_storage_error(error, "锁定人工跳过命令失败"))?;
+        .retryable_context("锁定人工跳过命令失败")?;
     let outcome = decide(&mut transaction, command, request_hash).await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| retryable_storage_error(error, "提交人工跳过事务失败"))?;
+    transaction.commit().await.retryable_context("提交人工跳过事务失败")?;
     Ok(outcome)
 }
 
@@ -93,7 +90,7 @@ async fn decide(
     .bind(command.command_id)
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| retryable_storage_error(error, "读取人工跳过命令失败"))?;
+    .retryable_context("读取人工跳过命令失败")?;
     if let Some(digest) = existing {
         return Ok(if digest == request_hash {
             MailPollSkipOutcome::Replayed
@@ -110,7 +107,7 @@ async fn decide(
     .bind(&command.external_mail_id)
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| retryable_storage_error(error, "核验入站完成事实失败"))?;
+    .retryable_context("核验入站完成事实失败")?;
     if completed {
         return Ok(MailPollSkipOutcome::AlreadyCompleted);
     }
@@ -123,7 +120,7 @@ async fn decide(
     .bind(&command.external_mail_id)
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| retryable_storage_error(error, "核验既有人工跳过失败"))?;
+    .retryable_context("核验既有人工跳过失败")?;
     if skipped {
         return Ok(MailPollSkipOutcome::AlreadySkipped);
     }
@@ -137,7 +134,7 @@ async fn decide(
     .bind(&command.external_mail_id)
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| retryable_storage_error(error, "核验待读窗口失败"))?;
+    .retryable_context("核验待读窗口失败")?;
     if !staged {
         return Ok(MailPollSkipOutcome::NotStaged);
     }
@@ -164,7 +161,7 @@ async fn decide(
     .bind(operator_identity)
     .execute(&mut *transaction)
     .await
-    .map_err(|error| retryable_storage_error(error, "写入人工跳过清单失败"))?;
+    .retryable_context("写入人工跳过清单失败")?;
     Ok(MailPollSkipOutcome::Recorded)
 }
 
@@ -181,7 +178,7 @@ async fn status(
     .bind(mailbox_key)
     .fetch_optional(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取 MoogleMail 轮询状态失败"))?
+    .sql_context("读取 MoogleMail 轮询状态失败")?
     else {
         return Ok(None);
     };
@@ -213,7 +210,7 @@ async fn status(
     .bind(STATUS_PENDING_LIMIT)
     .fetch_all(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取 MoogleMail 待读窗口失败"))?;
+    .sql_context("读取 MoogleMail 待读窗口失败")?;
     let pending = pending_rows
         .into_iter()
         .map(|pending| {

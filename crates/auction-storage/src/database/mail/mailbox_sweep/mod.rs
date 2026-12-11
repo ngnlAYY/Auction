@@ -19,8 +19,8 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
+use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 mod candidates;
 mod error;
@@ -198,7 +198,7 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
             .bind(i32::try_from(observation.page_limit).unwrap_or(i32::MAX))
             .execute(self.pool())
             .await
-            .map_err(|error| storage_error_from(error, "写入 MoogleMail Sent 页数观察失败"))?;
+            .sql_context("写入 MoogleMail Sent 页数观察失败")?;
             Ok(())
         })
     }
