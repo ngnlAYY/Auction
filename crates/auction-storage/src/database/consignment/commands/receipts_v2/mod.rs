@@ -7,6 +7,9 @@
 mod control;
 mod envelope;
 mod loss;
+mod meta;
+
+pub(crate) use meta::receipt_meta;
 
 use auction_application::consignment::{
     DEPOSIT_SCHEMA_VERSION, DepositOperation, ListingStateChange, ReceiptDisposition,
@@ -43,11 +46,11 @@ pub(crate) trait DepositReceipt: Sized {
     fn decode(stored: &StoredReceipt) -> Result<Self, WriteError>;
 }
 
-fn corrupt() -> WriteError {
+pub(crate) fn corrupt() -> WriteError {
     WriteError::invariant("consignment_v2_receipt")
 }
 
-fn corrupt_from<T>(_: T) -> WriteError {
+pub(crate) fn corrupt_from<T>(_: T) -> WriteError {
     corrupt()
 }
 
@@ -161,21 +164,7 @@ fn decode_listing_changes(value: Option<Value>) -> Result<Vec<ListingStateChange
 }
 
 impl DepositReceipt for ReservationReceipt {
-    fn operation(&self) -> DepositOperation {
-        DepositOperation::IssueReservation
-    }
-
-    fn status(&self) -> i16 {
-        201
-    }
-
-    fn disposition(&self) -> ReceiptDisposition {
-        ReceiptDisposition::ReservationIssued
-    }
-
-    fn command_id(&self) -> CommandId {
-        self.command_id
-    }
+    receipt_meta!(DepositOperation::IssueReservation, 201, ReceiptDisposition::ReservationIssued);
 
     fn body(&self) -> Value {
         let mut body = common(self.operation(), self.disposition(), self.command_id);
@@ -220,21 +209,7 @@ impl DepositReceipt for ReservationReceipt {
 }
 
 impl DepositReceipt for ReservationRetired {
-    fn operation(&self) -> DepositOperation {
-        DepositOperation::ExpireReservation
-    }
-
-    fn status(&self) -> i16 {
-        200
-    }
-
-    fn disposition(&self) -> ReceiptDisposition {
-        ReceiptDisposition::ReservationRetired
-    }
-
-    fn command_id(&self) -> CommandId {
-        self.command_id
-    }
+    receipt_meta!(DepositOperation::ExpireReservation, 200, ReceiptDisposition::ReservationRetired);
 
     fn body(&self) -> Value {
         let mut body = common(self.operation(), self.disposition(), self.command_id);
@@ -258,21 +233,7 @@ impl DepositReceipt for ReservationRetired {
 }
 
 impl DepositReceipt for SeasonNoticeReceipt {
-    fn operation(&self) -> DepositOperation {
-        DepositOperation::SeasonNotice
-    }
-
-    fn status(&self) -> i16 {
-        202
-    }
-
-    fn disposition(&self) -> ReceiptDisposition {
-        ReceiptDisposition::NoticeQueued
-    }
-
-    fn command_id(&self) -> CommandId {
-        self.command_id
-    }
+    receipt_meta!(DepositOperation::SeasonNotice, 202, ReceiptDisposition::NoticeQueued);
 
     fn body(&self) -> Value {
         let mut body = common(self.operation(), self.disposition(), self.command_id);
@@ -347,21 +308,7 @@ fn decode_season_target(value: Value) -> Result<SeasonCloseTarget, WriteError> {
 }
 
 impl DepositReceipt for SeasonCloseReceipt {
-    fn operation(&self) -> DepositOperation {
-        DepositOperation::SeasonClose
-    }
-
-    fn status(&self) -> i16 {
-        200
-    }
-
-    fn disposition(&self) -> ReceiptDisposition {
-        ReceiptDisposition::SeasonClosed
-    }
-
-    fn command_id(&self) -> CommandId {
-        self.command_id
-    }
+    receipt_meta!(DepositOperation::SeasonClose, 200, ReceiptDisposition::SeasonClosed);
 
     fn body(&self) -> Value {
         let mut body = common(self.operation(), self.disposition(), self.command_id);

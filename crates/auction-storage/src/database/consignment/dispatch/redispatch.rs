@@ -111,7 +111,7 @@ impl DatabaseStore {
         dispatch_id: Uuid,
         content: &Arc<dyn FirstDispatchContentSource>,
     ) -> Result<Option<RedispatchPrepared>, WriteError> {
-        let keys = LockKeys { command_id: dispatch_id, sellers: &[], equipment: &[] };
+        let keys = LockKeys::command_only(dispatch_id);
         let input = (dispatch_id, Arc::clone(content));
         with_deposit_transaction(self, keys, &[], &input, |input, tx| {
             Box::pin(prepare_in_tx(input, tx))

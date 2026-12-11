@@ -35,11 +35,7 @@ impl DatabaseStore {
         frozen: &FrozenDispatchIdentity,
         after_sql: &str,
     ) -> Result<(Uuid, Uuid), ConsignmentError> {
-        let keys = LockKeys {
-            command_id: graph.contract.core().origin_command_id.as_uuid(),
-            sellers: &[],
-            equipment: &[],
-        };
+        let keys = LockKeys::command_only(graph.contract.core().origin_command_id.as_uuid());
         let input = Input { before: before_sql, graph, frozen, after: after_sql };
         with_deposit_transaction(self, keys, &[], &input, |input, tx| {
             Box::pin(async move {
@@ -64,11 +60,7 @@ impl DatabaseStore {
         graph: &ConsignmentObligationGraph,
         content: Arc<dyn FirstDispatchContentSource>,
     ) -> Result<(), ConsignmentError> {
-        let keys = LockKeys {
-            command_id: graph.contract.core().origin_command_id.as_uuid(),
-            sellers: &[],
-            equipment: &[],
-        };
+        let keys = LockKeys::command_only(graph.contract.core().origin_command_id.as_uuid());
         let input = (graph, content);
         with_deposit_transaction(self, keys, &[], &input, |input, tx| {
             Box::pin(async move {
@@ -86,7 +78,7 @@ impl DatabaseStore {
         &self,
         contract_id: Uuid,
     ) -> Result<(), ConsignmentError> {
-        let keys = LockKeys { command_id: contract_id, sellers: &[], equipment: &[] };
+        let keys = LockKeys::command_only(contract_id);
         with_deposit_transaction(self, keys, &[], &contract_id, |contract_id, tx| {
             Box::pin(async move {
                 let now = database_now(tx.connection()).await?;

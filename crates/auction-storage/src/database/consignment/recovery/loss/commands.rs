@@ -83,8 +83,7 @@ impl PositionLossStore for DepositRepository {
                 return Err(ConsignmentError::InvalidCommandId);
             }
             // 证据追加只对 position 行加共享锁，不碰挂单与实物互斥：只需命令锁。
-            let keys =
-                LockKeys { command_id: command.command_id.as_uuid(), sellers: &[], equipment: &[] };
+            let keys = LockKeys::command_only(command.command_id.as_uuid());
             with_deposit_transaction(self.store(), keys, &[], &command, |command, tx| {
                 Box::pin(async move {
                     tx.ensure_lock_set(&[], &[], &[])?;

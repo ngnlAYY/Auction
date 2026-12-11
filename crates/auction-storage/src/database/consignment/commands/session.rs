@@ -46,6 +46,13 @@ pub(crate) struct LockKeys<'a> {
     pub(crate) equipment: &'a [ListingEquipmentIdentity],
 }
 
+impl LockKeys<'static> {
+    /// 只持命令锁的集合：无卖家、无实物身份。
+    pub(crate) const fn command_only(command_id: Uuid) -> Self {
+        Self { command_id, sellers: &[], equipment: &[] }
+    }
+}
+
 impl LockKeys<'_> {
     fn ordered(&self) -> BTreeSet<(i32, i32)> {
         // 不变量 1、2：命令不按 actor/目标分片，业务键按各层实际锁键全集排序去重。

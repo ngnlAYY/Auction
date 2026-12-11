@@ -7,7 +7,7 @@ use auction_application::core::RequestHash;
 
 use super::super::errors::WriteError;
 use super::super::ledger::DepositArbitration;
-use super::super::session::{LockKeys, with_deposit_transaction};
+use super::super::session::with_deposit_transaction;
 use super::TestDepositLocks;
 use super::TestDepositOutcome;
 use super::TestDepositTarget;
@@ -25,11 +25,7 @@ impl DatabaseStore {
         request_hash: [u8; 32],
         rejection: DepositBusinessRejection,
     ) -> Result<TestDepositOutcome, ConsignmentError> {
-        let keys = LockKeys {
-            command_id: locks.command_id,
-            sellers: &locks.sellers,
-            equipment: &locks.equipment,
-        };
+        let keys = locks.lock_keys();
         let target: super::super::ledger::DepositTarget = target.into();
         let input = (actor, operation, target, request_hash, rejection);
         with_deposit_transaction(self, keys, &locks.mail_keys, &input, |input, tx| {

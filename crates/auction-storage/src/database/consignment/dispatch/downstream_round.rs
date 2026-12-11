@@ -151,7 +151,7 @@ impl DownstreamRoundRepository {
     ) -> Result<Option<PreparedDownstreamRound>, WriteError> {
         let round_id =
             dispatch_round_id(&DispatchRoundKey { contract_id, obligation_id, round: 1 });
-        let keys = LockKeys { command_id: round_id, sellers: &[], equipment: &[] };
+        let keys = LockKeys::command_only(round_id);
         let input = (obligation_id, Arc::clone(&self.content));
         with_deposit_transaction(&self.store, keys, &[], &input, |input, tx| {
             Box::pin(prepare_in_tx(input, tx))

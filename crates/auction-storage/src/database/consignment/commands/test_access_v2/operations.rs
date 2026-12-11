@@ -18,7 +18,6 @@ use super::TestDepositOutcome;
 use super::TestDepositReceipt;
 use super::TestDepositTarget;
 use super::primitives::{error_text, fixture_now, tracked_marker};
-use super::receipt::any;
 use crate::database::DatabaseStore;
 use crate::database::operations::audit_health::AuditWriteResult as _;
 
@@ -38,11 +37,7 @@ impl DatabaseStore {
         if receipt.operation() != operation {
             return Err(ConsignmentError::InvalidDepositRequest);
         }
-        let keys = LockKeys {
-            command_id: locks.command_id,
-            sellers: &locks.sellers,
-            equipment: &locks.equipment,
-        };
+        let keys = locks.lock_keys();
         let target: DepositTarget = target.into();
         with_deposit_transaction(
             self,
@@ -75,7 +70,7 @@ impl DatabaseStore {
                                     )
                                     .await?;
                             }
-                            let stored = writer.finish(any(receipt), now).await?;
+                            let stored = writer.finish(receipt.clone(), now).await?;
                             Ok(TestDepositOutcome::First(stored.into()))
                         }
                     }
@@ -143,7 +138,7 @@ impl DatabaseStore {
                                 code: row.try_get("result_code")?,
                                 body: row.try_get("result_body")?,
                             };
-                            TestDepositReceipt::decode(&stored)
+                            TestDepositReceipt::decode_stored(&stored)
                         }
                     }
                 })
@@ -155,11 +150,7 @@ impl DatabaseStore {
 
     /// 返回规范锁序的命名空间标签，用于断言命令、用户、实物、K 的顺序。
     pub fn test_deposit_lock_order(locks: &TestDepositLocks) -> Vec<&'static str> {
-        let keys = LockKeys {
-            command_id: locks.command_id,
-            sellers: &locks.sellers,
-            equipment: &locks.equipment,
-        };
+        let keys = locks.lock_keys();
         keys.ordered_with_mail_keys(&locks.mail_keys)
             .into_iter()
             .map(|(namespace, _)| match namespace {
@@ -178,11 +169,7 @@ impl DatabaseStore {
         locks: TestDepositLocks,
         barrier: Arc<Barrier>,
     ) -> Result<(), String> {
-        let keys = LockKeys {
-            command_id: locks.command_id,
-            sellers: &locks.sellers,
-            equipment: &locks.equipment,
-        };
+        let keys = locks.lock_keys();
         let input = (locks.sellers.clone(), locks.equipment.clone(), locks.mail_keys.clone());
         barrier.wait().await;
         with_deposit_transaction(self, keys, &locks.mail_keys, &input, move |input, tx| {
@@ -203,11 +190,7 @@ impl DatabaseStore {
         acquired: Arc<Barrier>,
         committed: Arc<Barrier>,
     ) -> Result<u64, String> {
-        let keys = LockKeys {
-            command_id: locks.command_id,
-            sellers: &locks.sellers,
-            equipment: &locks.equipment,
-        };
+        let keys = locks.lock_keys();
         let hook: Box<AfterLockHook> = Box::new(move || {
             let acquired = Arc::clone(&acquired);
             let committed = Arc::clone(&committed);
@@ -246,11 +229,7 @@ impl DatabaseStore {
         business_marker: Uuid,
         commit: bool,
     ) -> Result<(), String> {
-        let keys = LockKeys {
-            command_id: locks.command_id,
-            sellers: &locks.sellers,
-            equipment: &locks.equipment,
-        };
+        let keys = locks.lock_keys();
         let markers = (tracked_id, business_marker);
         with_deposit_transaction(self, keys, &locks.mail_keys, &markers, |markers, tx| {
             Box::pin(async move {

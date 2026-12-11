@@ -27,10 +27,6 @@ use crate::database::consignment::commands::session::{
 };
 use crate::database::consignment::listings::projection::lock_listings;
 
-fn bare(command_id: Uuid) -> LockKeys<'static> {
-    LockKeys { command_id, sellers: &[], equipment: &[] }
-}
-
 fn digest() -> RequestProof<'static> {
     RequestProof::Digest(RequestHash::new([71; 32]))
 }
@@ -299,16 +295,21 @@ pub(super) async fn session_cleanup(
         let task_entered = entered.clone();
         let task_store = store.clone();
         let task = tokio::spawn(async move {
-            with_command_transaction(&task_store, bare(COMMAND), &task_entered, |entered, _tx| {
-                Box::pin(async move {
-                    entered.notify_one();
-                    match mode {
-                        "error" => Err(WriteError::from(ConsignmentError::Disabled)),
-                        "panic" => panic!("寄售锁清理测试的预定 panic"),
-                        _ => pending::<Result<(), WriteError>>().await,
-                    }
-                })
-            })
+            with_command_transaction(
+                &task_store,
+                LockKeys::command_only(COMMAND),
+                &task_entered,
+                |entered, _tx| {
+                    Box::pin(async move {
+                        entered.notify_one();
+                        match mode {
+                            "error" => Err(WriteError::from(ConsignmentError::Disabled)),
+                            "panic" => panic!("寄售锁清理测试的预定 panic"),
+                            _ => pending::<Result<(), WriteError>>().await,
+                        }
+                    })
+                },
+            )
             .await
         });
         timeout(Duration::from_secs(5), entered.notified())
@@ -325,7 +326,7 @@ pub(super) async fn session_cleanup(
         }
         timeout(
             Duration::from_secs(2),
-            with_command_transaction(store, bare(COMMAND), &(), |_, _tx| {
+            with_command_transaction(store, LockKeys::command_only(COMMAND), &(), |_, _tx| {
                 Box::pin(async { Ok(()) })
             }),
         )

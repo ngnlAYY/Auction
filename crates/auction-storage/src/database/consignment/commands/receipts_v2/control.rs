@@ -20,26 +20,13 @@ use super::corrupt_from;
 use super::decode_listing_changes;
 use super::finish_body;
 use super::listing_changes;
+use super::receipt_meta;
 use super::require_status;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 
 impl DepositReceipt for StartReceipt {
-    fn operation(&self) -> DepositOperation {
-        DepositOperation::StartDispositionWrite
-    }
-
-    fn status(&self) -> i16 {
-        200
-    }
-
-    fn disposition(&self) -> ReceiptDisposition {
-        ReceiptDisposition::WriteStarted
-    }
-
-    fn command_id(&self) -> CommandId {
-        self.command_id
-    }
+    receipt_meta!(DepositOperation::StartDispositionWrite, 200, ReceiptDisposition::WriteStarted);
 
     fn body(&self) -> Value {
         let mut body = common(self.operation(), self.disposition(), self.command_id);
@@ -86,21 +73,7 @@ fn custody_change(change: &CustodyListingChange) -> Value {
 }
 
 impl DepositReceipt for ProofReceipt {
-    fn operation(&self) -> DepositOperation {
-        DepositOperation::ApplyMailProof
-    }
-
-    fn status(&self) -> i16 {
-        200
-    }
-
-    fn disposition(&self) -> ReceiptDisposition {
-        self.disposition
-    }
-
-    fn command_id(&self) -> CommandId {
-        self.command_id
-    }
+    receipt_meta!(DepositOperation::ApplyMailProof, 200, .disposition);
 
     fn body(&self) -> Value {
         let mut body = common(self.operation(), self.disposition, self.command_id);

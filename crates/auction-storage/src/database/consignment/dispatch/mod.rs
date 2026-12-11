@@ -163,5 +163,5 @@ async fn write_start(
 
 /// 登记尝试与追加证据只需全局命令锁；授权与起写另取卖家与规范实物会话锁（见 `lock_order`）。
 const fn command_lock(command_id: uuid::Uuid) -> LockKeys<'static> {
-    LockKeys { command_id, sellers: &[], equipment: &[] }
+    LockKeys::command_only(command_id)
 }

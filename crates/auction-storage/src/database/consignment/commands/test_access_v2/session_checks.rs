@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use sqlx::Row;
 
 use super::super::errors::WriteError;
-use super::super::session::{LockKeys, with_deposit_transaction};
+use super::super::session::with_deposit_transaction;
 use super::TestDepositLocks;
 use super::primitives::error_text;
 use crate::database::DatabaseStore;
@@ -13,11 +13,7 @@ use crate::database::DatabaseStore;
 impl DatabaseStore {
     /// 返回规范锁序的实际 `(namespace,key)`，供测试在另一连接上占住某个 K。
     pub fn test_deposit_lock_keys(locks: &TestDepositLocks) -> Vec<(i32, i32)> {
-        let keys = LockKeys {
-            command_id: locks.command_id,
-            sellers: &locks.sellers,
-            equipment: &locks.equipment,
-        };
+        let keys = locks.lock_keys();
         keys.ordered_with_mail_keys(&locks.mail_keys).into_iter().collect()
     }
 
@@ -27,11 +23,7 @@ impl DatabaseStore {
         locks: TestDepositLocks,
     ) -> Result<(), String> {
         let expected = Self::test_deposit_lock_keys(&locks);
-        let keys = LockKeys {
-            command_id: locks.command_id,
-            sellers: &locks.sellers,
-            equipment: &locks.equipment,
-        };
+        let keys = locks.lock_keys();
         with_deposit_transaction(self, keys, &locks.mail_keys, &expected, |expected, tx| {
             Box::pin(async move {
                 let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
@@ -69,11 +61,7 @@ impl DatabaseStore {
 
     /// 只按规范顺序取锁，用于另一连接占住 K 时的阻塞用例。
     pub async fn test_deposit_attempt_locks(&self, locks: TestDepositLocks) -> Result<(), String> {
-        let keys = LockKeys {
-            command_id: locks.command_id,
-            sellers: &locks.sellers,
-            equipment: &locks.equipment,
-        };
+        let keys = locks.lock_keys();
         with_deposit_transaction(self, keys, &locks.mail_keys, &(), |(), _tx| {
             Box::pin(async { Ok(()) })
         })
@@ -83,11 +71,7 @@ impl DatabaseStore {
 
     /// 在事务内读取后端 pid；命令结束后该 pid 必须离开 `pg_stat_activity`。
     pub async fn test_deposit_backend_pid(&self, locks: TestDepositLocks) -> Result<i32, String> {
-        let keys = LockKeys {
-            command_id: locks.command_id,
-            sellers: &locks.sellers,
-            equipment: &locks.equipment,
-        };
+        let keys = locks.lock_keys();
         with_deposit_transaction(self, keys, &locks.mail_keys, &(), |(), tx| {
             Box::pin(async move {
                 let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")

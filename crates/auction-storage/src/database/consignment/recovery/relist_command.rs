@@ -34,7 +34,8 @@ use crate::database::consignment::commands::ledger::{
     DepositArbitration, DepositTarget, StoredReceipt,
 };
 use crate::database::consignment::commands::{
-    DepositReceipt, DepositWriter, LockKeys, with_deposit_transaction,
+    DepositReceipt, DepositWriter, LockKeys, corrupt, corrupt_from, receipt_meta,
+    with_deposit_transaction,
 };
 use crate::database::consignment::deposit::decode_rejection;
 use crate::database::consignment::deposit::primitives::{
@@ -65,31 +66,8 @@ impl RelistOutcome {
     }
 }
 
-/// 已存回执损坏：固定机器码，不回显任何内容。
-fn corrupt() -> WriteError {
-    WriteError::invariant("consignment_v2_receipt")
-}
-
-fn corrupt_from<E>(_: E) -> WriteError {
-    corrupt()
-}
-
 impl DepositReceipt for RelistReceipt {
-    fn operation(&self) -> DepositOperation {
-        DepositOperation::Relist
-    }
-
-    fn status(&self) -> i16 {
-        200
-    }
-
-    fn disposition(&self) -> ReceiptDisposition {
-        ReceiptDisposition::Relisted
-    }
-
-    fn command_id(&self) -> CommandId {
-        self.command_id
-    }
+    receipt_meta!(DepositOperation::Relist, 200, ReceiptDisposition::Relisted);
 
     fn body(&self) -> Value {
         json!({

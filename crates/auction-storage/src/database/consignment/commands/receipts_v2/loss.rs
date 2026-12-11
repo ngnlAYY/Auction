@@ -21,26 +21,17 @@ use super::corrupt;
 use super::corrupt_from;
 use super::finish_body;
 use super::parse_digest;
+use super::receipt_meta;
 use super::require_status;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 
 impl DepositReceipt for LossProofReceipt {
-    fn operation(&self) -> DepositOperation {
-        DepositOperation::RecordPositionLossProof
-    }
-
-    fn status(&self) -> i16 {
-        200
-    }
-
-    fn disposition(&self) -> ReceiptDisposition {
+    receipt_meta!(
+        DepositOperation::RecordPositionLossProof,
+        200,
         ReceiptDisposition::LossProofRecorded
-    }
-
-    fn command_id(&self) -> CommandId {
-        self.command_id
-    }
+    );
 
     fn body(&self) -> Value {
         let mut body = common(self.operation(), self.disposition(), self.command_id);
@@ -73,21 +64,11 @@ impl DepositReceipt for LossProofReceipt {
 }
 
 impl DepositReceipt for PositionLossReceipt {
-    fn operation(&self) -> DepositOperation {
-        DepositOperation::ConfirmPositionLoss
-    }
-
-    fn status(&self) -> i16 {
-        200
-    }
-
-    fn disposition(&self) -> ReceiptDisposition {
+    receipt_meta!(
+        DepositOperation::ConfirmPositionLoss,
+        200,
         ReceiptDisposition::PositionLossRecorded
-    }
-
-    fn command_id(&self) -> CommandId {
-        self.command_id
-    }
+    );
 
     fn body(&self) -> Value {
         let mut body = common(self.operation(), self.disposition(), self.command_id);
@@ -154,21 +135,11 @@ impl DepositReceipt for PositionLossReceipt {
 }
 
 impl DepositReceipt for LossCaseOutcomeReceipt {
-    fn operation(&self) -> DepositOperation {
-        DepositOperation::RecordLossCaseOutcome
-    }
-
-    fn status(&self) -> i16 {
-        200
-    }
-
-    fn disposition(&self) -> ReceiptDisposition {
+    receipt_meta!(
+        DepositOperation::RecordLossCaseOutcome,
+        200,
         ReceiptDisposition::CaseOutcomeRecorded
-    }
-
-    fn command_id(&self) -> CommandId {
-        self.command_id
-    }
+    );
 
     fn body(&self) -> Value {
         let mut body = common(self.operation(), self.disposition(), self.command_id);

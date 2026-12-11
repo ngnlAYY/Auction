@@ -29,10 +29,6 @@ use crate::database::consignment::listings::projection::{
     lock_listings, pre_read_listing_identity,
 };
 
-fn command_keys(command_id: Uuid) -> LockKeys<'static> {
-    LockKeys { command_id, sellers: &[], equipment: &[] }
-}
-
 fn next_version(version: u64) -> ListingVersion {
     ListingVersion::new(version).unwrap_or_else(|error| panic!("夹具版本：{error}"))
 }
@@ -71,8 +67,11 @@ pub(super) async fn retry_policy(
         let command_id = client_command_id(1000 + offset);
         let attempts = AtomicUsize::new(0);
         let proof = RequestHash::new([55; 32]);
-        let result =
-            with_command_transaction(store, command_keys(command_id), &attempts, |attempts, tx| {
+        let result = with_command_transaction(
+            store,
+            LockKeys::command_only(command_id),
+            &attempts,
+            |attempts, tx| {
                 Box::pin(async move {
                     let (replayed, receipt) = reject(tx, SELLER, LISTING, proof).await?;
                     assert!(!replayed, "上一尝试中的回执必须回滚");
@@ -81,8 +80,9 @@ pub(super) async fn retry_policy(
                     }
                     Ok(receipt)
                 })
-            })
-            .await;
+            },
+        )
+        .await;
         let result_is_expected = match offset {
             0 => result.is_ok_and(|receipt| receipt.body["command_id"] == command_id.to_string()),
             1 => {
@@ -177,7 +177,7 @@ pub(super) async fn compare_all_fields(
     ] {
         let result = with_command_transaction(
             store,
-            command_keys(COMMAND),
+            LockKeys::command_only(COMMAND),
             &request,
             |&(actor, operation, target, proof), tx| {
                 Box::pin(async move {
@@ -204,7 +204,7 @@ pub(super) async fn compare_all_fields(
     let repriced_id = client_command_id(555);
     let different_hash = RequestHash::new([126; 32]);
     if !is_conflict(
-        with_command_transaction(store, command_keys(repriced_id), &(), |_, tx| {
+        with_command_transaction(store, LockKeys::command_only(repriced_id), &(), |_, tx| {
             Box::pin(reject(tx, SELLER, LISTING, different_hash))
         })
         .await,
@@ -368,7 +368,7 @@ pub(super) async fn missing_fact_rejected(
     seed(maintenance).await?;
     assert_eq!(register(store, COMMAND, LISTING, SELLER, "42").await?.status, 202);
     // SQL 写成功才抵达断言；遗漏的事件/命令由提交阶段的延迟约束拒绝。
-    let result = with_command_transaction(store, command_keys(Uuid::from_u128(12345)), &(), |_, tx| Box::pin(async move {
+    let result = with_command_transaction(store, LockKeys::command_only(Uuid::from_u128(12345)), &(), |_, tx| Box::pin(async move {
         sqlx::query("UPDATE public.consignment_listings SET price = 102, state_version = 2 WHERE id = $1")
             .bind(LISTING).execute(&mut *tx.connection).await?;
         Ok(())
@@ -376,7 +376,7 @@ pub(super) async fn missing_fact_rejected(
     assert_constraint(result, "consignment_listing_version_event");
 
     let evidence = AtomicUsize::new(0);
-    let result = with_command_transaction(store, command_keys(client_command_id(12346)), &evidence, |evidence, tx| {
+    let result = with_command_transaction(store, LockKeys::command_only(client_command_id(12346)), &evidence, |evidence, tx| {
         Box::pin(async move {
             sqlx::query(
                 "INSERT INTO public.consignment_commands

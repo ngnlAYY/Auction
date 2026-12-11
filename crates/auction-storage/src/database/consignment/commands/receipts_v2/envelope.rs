@@ -20,26 +20,13 @@ use super::digest;
 use super::finish_body;
 use super::listing_changes;
 use super::parse_digest;
+use super::receipt_meta;
 use super::require_status;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 
 impl DepositReceipt for EnvelopeReceipt {
-    fn operation(&self) -> DepositOperation {
-        DepositOperation::DecideEnvelope
-    }
-
-    fn status(&self) -> i16 {
-        200
-    }
-
-    fn disposition(&self) -> ReceiptDisposition {
-        self.disposition
-    }
-
-    fn command_id(&self) -> CommandId {
-        self.command_id
-    }
+    receipt_meta!(DepositOperation::DecideEnvelope, 200, .disposition);
 
     fn body(&self) -> Value {
         let mut body = common(self.operation(), self.disposition, self.command_id);
@@ -138,21 +125,11 @@ impl DepositReceipt for EnvelopeReceipt {
 }
 
 impl DepositReceipt for ObservationReceipt {
-    fn operation(&self) -> DepositOperation {
-        DepositOperation::AppendQuarantineObservation
-    }
-
-    fn status(&self) -> i16 {
-        200
-    }
-
-    fn disposition(&self) -> ReceiptDisposition {
+    receipt_meta!(
+        DepositOperation::AppendQuarantineObservation,
+        200,
         ReceiptDisposition::ObservationAppended
-    }
-
-    fn command_id(&self) -> CommandId {
-        self.command_id
-    }
+    );
 
     fn body(&self) -> Value {
         let mut body = common(self.operation(), self.disposition(), self.command_id);
@@ -188,21 +165,7 @@ impl DepositReceipt for ObservationReceipt {
 }
 
 impl DepositReceipt for RecheckReceipt {
-    fn operation(&self) -> DepositOperation {
-        DepositOperation::RecheckQuarantine
-    }
-
-    fn status(&self) -> i16 {
-        202
-    }
-
-    fn disposition(&self) -> ReceiptDisposition {
-        ReceiptDisposition::RecheckQueued
-    }
-
-    fn command_id(&self) -> CommandId {
-        self.command_id
-    }
+    receipt_meta!(DepositOperation::RecheckQuarantine, 202, ReceiptDisposition::RecheckQueued);
 
     fn body(&self) -> Value {
         let mut body = common(self.operation(), self.disposition(), self.command_id);
@@ -228,21 +191,7 @@ impl DepositReceipt for RecheckReceipt {
 }
 
 impl DepositReceipt for ReleaseReceipt {
-    fn operation(&self) -> DepositOperation {
-        DepositOperation::ReleaseQuarantine
-    }
-
-    fn status(&self) -> i16 {
-        200
-    }
-
-    fn disposition(&self) -> ReceiptDisposition {
-        ReceiptDisposition::QuarantineReleased
-    }
-
-    fn command_id(&self) -> CommandId {
-        self.command_id
-    }
+    receipt_meta!(DepositOperation::ReleaseQuarantine, 200, ReceiptDisposition::QuarantineReleased);
 
     fn body(&self) -> Value {
         let mut body = common(self.operation(), self.disposition(), self.command_id);

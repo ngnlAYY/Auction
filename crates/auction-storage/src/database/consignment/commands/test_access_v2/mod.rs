@@ -27,7 +27,7 @@ use uuid::Uuid;
 use super::errors::WriteError;
 use super::ledger::{DepositTarget, StoredReceipt};
 use super::receipts_v2::DepositReceipt;
-use receipt::any;
+use super::session::LockKeys;
 
 type TriggerEvent =
     (Uuid, u64, Option<ListingState>, ListingState, &'static str, Option<&'static str>);
@@ -43,6 +43,13 @@ pub struct TestDepositLocks {
     pub equipment: Vec<ListingEquipmentIdentity>,
     /// K 锁集合。
     pub mail_keys: Vec<OriginalMailKey>,
+}
+
+impl TestDepositLocks {
+    /// 借用为会话锁入参。
+    fn lock_keys(&self) -> LockKeys<'_> {
+        LockKeys { command_id: self.command_id, sellers: &self.sellers, equipment: &self.equipment }
+    }
 }
 
 /// 测试用的类型化目标，与 `DepositTarget` 一一对应。
@@ -143,20 +150,20 @@ pub enum TestDepositReceipt {
 impl TestDepositReceipt {
     /// 测试回执绑定的命令 UUID。
     pub fn command_id(&self) -> auction_domain::CommandId {
-        any(self).command_id()
+        DepositReceipt::command_id(self)
     }
 
     fn operation(&self) -> DepositOperation {
-        any(self).operation()
+        DepositReceipt::operation(self)
     }
 
     fn status(&self) -> i16 {
-        any(self).status()
+        DepositReceipt::status(self)
     }
 
     /// 应用层回执经真实 `receipts_v2` 序列化后的账本体；跨层对齐测试不得再维护平行线格式。
     pub fn body(&self) -> Value {
-        any(self).body()
+        DepositReceipt::body(self)
     }
 
     fn trigger_event(&self) -> Option<TriggerEvent> {
@@ -213,7 +220,7 @@ impl TestDepositReceipt {
         }
     }
 
-    fn decode(stored: &StoredReceipt) -> Result<Self, WriteError> {
+    fn decode_stored(stored: &StoredReceipt) -> Result<Self, WriteError> {
         match test_operation(stored)? {
             DepositOperation::IssueReservation => {
                 Ok(Self::Reservation(ReservationReceipt::decode(stored)?))

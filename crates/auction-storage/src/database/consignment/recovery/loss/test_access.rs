@@ -41,10 +41,6 @@ struct OutcomeRequest<'a> {
     private_note: &'a ListingDelistReason,
 }
 
-fn lock(command_id: Uuid) -> LockKeys<'static> {
-    LockKeys { command_id, sellers: &[], equipment: &[] }
-}
-
 impl DatabaseStore {
     /// 在一个顶层事务里追加灭失证据。
     pub async fn test_append_loss_proof(
@@ -52,20 +48,26 @@ impl DatabaseStore {
         command_id: CommandId,
         proof: &TestLossProof<'_>,
     ) -> Result<LossProofReceipt, ConsignmentError> {
-        with_deposit_transaction(self, lock(command_id.as_uuid()), &[], proof, |proof, tx| {
-            Box::pin(async move {
-                let now = database_now(tx.connection()).await?;
-                let input = LossProofInput {
-                    position_id: proof.position_id,
-                    source_kind: proof.source_kind,
-                    observation_ref: proof.observation_ref,
-                    last_known_ref: proof.last_known_ref,
-                    command_id,
-                    now,
-                };
-                append_loss_proof(tx.connection(), &input).await
-            })
-        })
+        with_deposit_transaction(
+            self,
+            LockKeys::command_only(command_id.as_uuid()),
+            &[],
+            proof,
+            |proof, tx| {
+                Box::pin(async move {
+                    let now = database_now(tx.connection()).await?;
+                    let input = LossProofInput {
+                        position_id: proof.position_id,
+                        source_kind: proof.source_kind,
+                        observation_ref: proof.observation_ref,
+                        last_known_ref: proof.last_known_ref,
+                        command_id,
+                        now,
+                    };
+                    append_loss_proof(tx.connection(), &input).await
+                })
+            },
+        )
         .await
         .map_err(WriteError::into_application)
     }
@@ -80,12 +82,18 @@ impl DatabaseStore {
         ids: OpenedLossCase,
     ) -> Result<OpenedLossCase, ConsignmentError> {
         let fact = LossFactRef { loss_fact_id, position_id, seller_user_id };
-        with_deposit_transaction(self, lock(command_id.as_uuid()), &[], &fact, |fact, tx| {
-            Box::pin(async move {
-                let now = database_now(tx.connection()).await?;
-                open_loss_case(tx.connection(), fact, command_id, ids, now).await
-            })
-        })
+        with_deposit_transaction(
+            self,
+            LockKeys::command_only(command_id.as_uuid()),
+            &[],
+            &fact,
+            |fact, tx| {
+                Box::pin(async move {
+                    let now = database_now(tx.connection()).await?;
+                    open_loss_case(tx.connection(), fact, command_id, ids, now).await
+                })
+            },
+        )
         .await
         .map_err(WriteError::into_application)
     }
@@ -114,24 +122,30 @@ impl DatabaseStore {
             basis_id,
             private_note,
         };
-        with_deposit_transaction(self, lock(command_id.as_uuid()), &[], &request, |request, tx| {
-            Box::pin(async move {
-                let now = database_now(tx.connection()).await?;
-                let input = LossOutcomeInput {
-                    outcome_id: request.outcome_id,
-                    seller_receipt_id: request.seller_receipt_id,
-                    case_id: request.case_id,
-                    position_id: request.position_id,
-                    expected_case_version: request.expected_case_version,
-                    outcome: request.outcome,
-                    basis_id: request.basis_id,
-                    private_note: request.private_note.as_str(),
-                    command_id,
-                    now,
-                };
-                append_loss_case_outcome(tx.connection(), &input).await
-            })
-        })
+        with_deposit_transaction(
+            self,
+            LockKeys::command_only(command_id.as_uuid()),
+            &[],
+            &request,
+            |request, tx| {
+                Box::pin(async move {
+                    let now = database_now(tx.connection()).await?;
+                    let input = LossOutcomeInput {
+                        outcome_id: request.outcome_id,
+                        seller_receipt_id: request.seller_receipt_id,
+                        case_id: request.case_id,
+                        position_id: request.position_id,
+                        expected_case_version: request.expected_case_version,
+                        outcome: request.outcome,
+                        basis_id: request.basis_id,
+                        private_note: request.private_note.as_str(),
+                        command_id,
+                        now,
+                    };
+                    append_loss_case_outcome(tx.connection(), &input).await
+                })
+            },
+        )
         .await
         .map_err(WriteError::into_application)
     }

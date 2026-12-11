@@ -24,7 +24,7 @@ impl DatabaseStore {
         candidate_id: Uuid,
         crypto: &dyn RegistrationReplayCrypto,
     ) -> Result<(), ConsignmentError> {
-        let keys = LockKeys { command_id: candidate_id, sellers: &[], equipment: &[] };
+        let keys = LockKeys::command_only(candidate_id);
         with_command_transaction(
             self,
             keys,

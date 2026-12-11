@@ -15,13 +15,12 @@ use uuid::Uuid;
 
 use super::super::errors::WriteError;
 use super::super::ledger::{DepositArbitration, DepositTarget};
-use super::super::session::{LockKeys, with_deposit_transaction};
+use super::super::session::with_deposit_transaction;
 use super::TestDepositLocks;
 use super::TestDepositOutcome;
 use super::TestDepositReceipt;
 use super::TestDepositTarget;
 use super::primitives::fixture_now;
-use super::receipt::any;
 use crate::database::DatabaseStore;
 
 impl DatabaseStore {
@@ -39,11 +38,7 @@ impl DatabaseStore {
         attempts: Arc<AtomicUsize>,
     ) -> Result<TestDepositOutcome, String> {
         let store = self.clone();
-        let keys = LockKeys {
-            command_id: locks.command_id,
-            sellers: &locks.sellers,
-            equipment: &locks.equipment,
-        };
+        let keys = locks.lock_keys();
         let target: DepositTarget = target.into();
         let input = (actor, operation, target, request_hash, receipt, probe_id, attempts);
         with_deposit_transaction(self, keys, &locks.mail_keys, &input, move |input, tx| {
@@ -111,7 +106,7 @@ impl DatabaseStore {
                                 )
                                 .await?;
                         }
-                        let stored = writer.finish(any(receipt), now).await?;
+                        let stored = writer.finish(receipt.clone(), now).await?;
                         Ok(TestDepositOutcome::First(stored.into()))
                     }
                 }
@@ -128,11 +123,7 @@ impl DatabaseStore {
         attempts: Arc<AtomicUsize>,
         error: ConsignmentError,
     ) -> Result<(), String> {
-        let keys = LockKeys {
-            command_id: locks.command_id,
-            sellers: &locks.sellers,
-            equipment: &locks.equipment,
-        };
+        let keys = locks.lock_keys();
         with_deposit_transaction(
             self,
             keys,
@@ -162,11 +153,7 @@ impl DatabaseStore {
         event_version: u64,
         receipt_changes: Vec<ListingStateChange>,
     ) -> Result<(), String> {
-        let keys = LockKeys {
-            command_id: locks.command_id,
-            sellers: &locks.sellers,
-            equipment: &locks.equipment,
-        };
+        let keys = locks.lock_keys();
         let target: DepositTarget = target.into();
         let input =
             (actor, operation, target, request_hash, listing_id, event_version, receipt_changes);

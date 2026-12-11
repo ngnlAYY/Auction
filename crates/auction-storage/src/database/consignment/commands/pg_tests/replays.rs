@@ -49,7 +49,7 @@ pub(super) async fn registration_replays_with_old_key(
     };
     let replay = with_command_transaction(
         store,
-        LockKeys { command_id: COMMAND, sellers: &[], equipment: &[] },
+        LockKeys::command_only(COMMAND),
         &compute_mac,
         |compute_mac, tx| {
             Box::pin(async move {
