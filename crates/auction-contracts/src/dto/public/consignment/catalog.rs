@@ -101,13 +101,11 @@ json_object! {
     /// 展示用装备等级，与第三方的原始编码分离。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum EquipmentLevel {
-        /// 已分配等级。
         Assigned {
             #[serde(deserialize_with = "integer::<1, 100_000, _>")] value: i64,
         },
         /// 尚未分配等级。
         Unassigned {},
-        /// 灵魂绑定。
         Soulbound {},
     }
 }

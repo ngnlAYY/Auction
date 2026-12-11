@@ -10,15 +10,10 @@ crate::closed_enum! {
     /// 权利种类。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum RightKind {
-        /// 续办订单。
         ContinueOrder => "continue_order",
-        /// 领取装备。
         ClaimEquipment => "claim_equipment",
-        /// 领取款项。
         ClaimPayment => "claim_payment",
-        /// 取回代管件。
         WithdrawHeld => "withdraw_held",
-        /// 损失案件，只读。
         LossCase => "loss_case",
     }
 }
@@ -40,13 +35,9 @@ crate::closed_enum! {
     /// 受限会话可请求的动作闭集。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum RightAction {
-        /// 续办订单。
         ContinueOrder => "continue_order",
-        /// 领取装备。
         ClaimEquipment => "claim_equipment",
-        /// 领取款项。
         ClaimPayment => "claim_payment",
-        /// 取回代管件。
         WithdrawHeld => "withdraw_held",
     }
 }
@@ -63,7 +54,6 @@ impl RightAction {
 /// 权利指向的合同或代管件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RightTarget {
-    /// 寄售合同。
     Contract(Uuid),
     /// 代管 position。
     Position(Uuid),
@@ -74,11 +64,8 @@ pub enum RightTarget {
 pub struct RightActionFacts {
     /// 权利仍有效（未封闭、未被取代）。
     pub active: bool,
-    /// 订单当前可续办。
     pub continue_order: bool,
-    /// 装备当前可领取。
     pub claim_equipment: bool,
-    /// 款项当前可领取。
     pub claim_payment: bool,
     /// 代管件当前可取回。
     pub withdraw_held: bool,
@@ -107,15 +94,11 @@ pub fn allowed_actions(kind: RightKind, facts: &RightActionFacts) -> Vec<RightAc
 pub struct RightView {
     /// 权利 UUID。
     pub right_id: Uuid,
-    /// 权利版本。
     pub right_version: u64,
-    /// 种类。
     pub kind: RightKind,
-    /// 世界。
     pub world: SettlementWorld,
     /// 指向的合同或 position。
     pub contract_or_position: RightTarget,
-    /// 当前可执行动作。
     pub allowed_actions: Vec<RightAction>,
 }
 

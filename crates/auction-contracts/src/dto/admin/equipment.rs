@@ -46,7 +46,6 @@ pub struct EquipmentKindOptionDto {
 pub struct EquipmentBoundedKindOptionDto {
     /// 领域解析后的完整规范名称。
     pub name: String,
-    /// 领域确定的大类。
     pub category: String,
     /// 领域确定的材质，引用单独的材质族。
     pub material: String,

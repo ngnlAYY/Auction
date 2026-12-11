@@ -82,7 +82,6 @@ impl QualifiedRefusal {
 /// 一项处罚的固定判定。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SanctionDecision {
-    /// 触发规则。
     pub rule: SanctionRule,
     /// 判定时刻，即获证事务的锁后数据库时刻。
     pub t0: Timestamp,

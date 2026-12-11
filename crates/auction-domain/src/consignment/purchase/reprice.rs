@@ -20,7 +20,6 @@ pub struct RepriceInput {
 /// 改价的锁内事实，与购买共用挂单与 position 快照类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RepriceFacts {
-    /// 挂单的卖家。
     pub seller_user_id: UserId,
     pub listing: PurchaseListing,
     pub position: Option<PurchasePosition>,

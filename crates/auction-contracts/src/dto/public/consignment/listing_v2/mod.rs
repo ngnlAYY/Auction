@@ -32,11 +32,9 @@ use crate::dto::public::consignment::wire_v2::string_enum;
 string_enum! {
     /// 挂单持久态与有效态使用的完整 v2 闭集。
     pub enum ListingStateV2 {
-        /// 解析中。
         Resolving => "resolving",
         /// 非寄售广告已展示。
         Displayed => "displayed",
-        /// 寄售件等待寄来。
         AwaitingDeposit => "awaiting_deposit",
         /// 整封已接受，等待原 Take。
         DepositAccepted => "deposit_accepted",
@@ -48,11 +46,8 @@ string_enum! {
         HeldOffMarket => "held_off_market",
         /// 原卖家撤回意愿已登记或已建 Withdrawal。
         WithdrawalPending => "withdrawal_pending",
-        /// 已拒绝。
         Rejected => "rejected",
-        /// 已到期。
         Expired => "expired",
-        /// 已关闭。
         Closed => "closed",
     }
 }
@@ -64,7 +59,6 @@ string_enum! {
         Displayed => "displayed",
         /// 寄售件尚未代管，可公开标注。
         AwaitingDeposit => "awaiting_deposit",
-        /// 已代管并上架。
         Available => "available",
     }
 }
@@ -72,21 +66,13 @@ string_enum! {
 string_enum! {
     /// v2 挂单终态、在库下架与既有解析/拒挂原因。
     pub enum ListingReasonV2 {
-        /// 装备已进入拍卖。
         AuctionLotCreated => "auction_lot_created",
-        /// 卖家资格已失效。
         SellerIneligible => "seller_ineligible",
-        /// 服务已停用。
         ServiceDisabled => "service_disabled",
-        /// 卖家已取消。
         SellerCancelled => "seller_cancelled",
-        /// 运营已下架。
         AdminDelisted => "admin_delisted",
-        /// 解析期限已到。
         LookupDeadline => "lookup_deadline",
-        /// 展示期限已到。
         DisplayExpired => "display_expired",
-        /// 待寄期限已到。
         DepositExpired => "deposit_expired",
         /// 装备不可交易。
         NotTradeable => "not_tradeable",
@@ -104,7 +90,6 @@ string_enum! {
         EquipmentBusy => "equipment_busy",
         /// 来源未找到装备或读取凭证无效。
         EquipmentNotFound => "equipment_not_found",
-        /// 来源拒绝请求。
         SourceRequestRejected => "source_request_rejected",
         /// 来源 HTTP 响应不受支持。
         SourceHttpInvalid => "source_http_invalid",
@@ -124,19 +109,14 @@ string_enum! {
         UnpaidRecovered => "unpaid_recovered",
         /// 买家已付款后退回。
         PaidReturned => "paid_returned",
-        /// 活动额度已满。
         QuotaBlocked => "quota_blocked",
         /// 运营止售持续有效。
         OperationsHold => "operations_hold",
-        /// 待人工复核。
         Review => "review",
-        /// 已成交。
         Sold => "sold",
         /// 撤回件已交还原卖家。
         WithdrawnDelivered => "withdrawn_delivered",
-        /// 季界已关闭。
         SeasonClosed => "season_closed",
-        /// 已确认丢失。
         LossConfirmed => "loss_confirmed",
     }
 }
@@ -144,9 +124,7 @@ string_enum! {
 string_enum! {
     /// 服务器允许本人对挂单执行的 v2 动作。
     pub enum ListingActionV2 {
-        /// 修改标价。
         Reprice => "reprice",
-        /// 撤回或取消。
         Withdraw => "withdraw",
         /// 从在库下架恢复销售代。
         Relist => "relist",
@@ -154,7 +132,6 @@ string_enum! {
         IssueReservation => "issue_reservation",
         /// 编辑挂单备注与允许砍价开关。
         UpdateDetails => "update_details",
-        /// 公开买家购买。
         Purchase => "purchase",
         /// Admin 下架或设止售。
         AdminDelist => "admin_delist",
@@ -188,7 +165,6 @@ json_object! {
     /// 本人或 Admin 可见的 v2 有效视图。
     #[derive(Debug, Clone, PartialEq)]
     pub enum ListingViewV2 {
-        /// 尚在解析。
         Resolving { progress: LookupProgress },
         /// 未取得可信快照即终结。
         LookupFailed {
@@ -204,7 +180,6 @@ json_object! {
         AwaitingDeposit { equipment: EquipmentView },
         /// 整封已接受，等待原 Take。
         DepositAccepted { equipment: EquipmentView },
-        /// 已代管并上架。
         Available { equipment: EquipmentView },
         /// 已成立 Sale，正在履约。
         SalePending { equipment: EquipmentView },

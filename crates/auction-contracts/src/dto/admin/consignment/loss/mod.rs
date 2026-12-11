@@ -42,7 +42,6 @@ string_enum! {
 string_enum! {
     /// 回执的固定处置。
     pub enum LossCaseDisposition {
-        /// 人工结果已追加。
         CaseOutcomeRecorded => "case_outcome_recorded",
     }
 }
@@ -52,9 +51,7 @@ string_enum! {
     pub enum LossCaseState {
         /// 已开案，尚无人工结果。
         Opened => "opened",
-        /// 复核中。
         Reviewing => "reviewing",
-        /// 已办结。
         Closed => "closed",
     }
 }
@@ -62,9 +59,7 @@ string_enum! {
 string_enum! {
     /// Admin 可追加的人工结果种类。
     pub enum LossCaseOutcomeKind {
-        /// 复核中。
         Reviewing => "reviewing",
-        /// 已办结。
         Closed => "closed",
     }
 }

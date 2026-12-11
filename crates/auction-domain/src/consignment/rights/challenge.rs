@@ -111,7 +111,6 @@ fn decode_char(byte: u8) -> Option<u8> {
 /// 挑战当前的可验证状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChallengeState {
-    /// 截止时刻。
     pub expires_at: Timestamp,
     /// 已失败次数。
     pub failed_attempts: u8,

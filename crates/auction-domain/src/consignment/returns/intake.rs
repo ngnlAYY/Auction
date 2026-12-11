@@ -27,11 +27,8 @@ pub fn return_intake_id(k: &OriginalMailKey) -> Uuid {
 pub struct ReturnIntakeFacts {
     /// RTS 的稳定原信键。
     pub k: OriginalMailKey,
-    /// 原合同。
     pub contract_id: Uuid,
-    /// 原义务。
     pub obligation_id: Uuid,
-    /// 原发送轮。
     pub original_round: u32,
     /// 原发送 attempt 与 fence。
     pub original_attempt: AttemptKey,
@@ -41,55 +38,42 @@ pub struct ReturnIntakeFacts {
     pub rts_observation_id: Uuid,
     /// RTS 发生时间。
     pub rts_returned_at: Timestamp,
-    /// 应退腿。
     pub leg: ReturnLeg,
     /// 冻结的退件清单摘要。
     pub frozen_manifest_digest: [u8; 32],
-    /// 授权的原会话。
     pub session_id: Uuid,
 }
 
 /// 由原发送身份得出的 RTS 来源；不明时为空，只能隔离。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RtsOrigin {
-    /// 原合同。
     pub contract_id: Uuid,
-    /// 原义务。
     pub obligation_id: Uuid,
-    /// 原发送轮。
     pub original_round: u32,
     /// 原发送 attempt 与 fence。
     pub original_attempt: AttemptKey,
     /// 原发送的认证 Bot UID。
     pub bot_uid: String,
-    /// 原发送世界。
     pub world: SettlementWorld,
     /// 原发送的 Sent MID。
     pub sent_mid: String,
-    /// 原发送时刻。
     pub sent_at: Timestamp,
-    /// 应退腿。
     pub leg: ReturnLeg,
     /// 原发送冻结的退件清单摘要。
     pub frozen_manifest_digest: [u8; 32],
-    /// 授权的原会话。
     pub session_id: Uuid,
 }
 
 /// 同一 K 已存在的接管。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExistingIntake {
-    /// 原合同。
     pub contract_id: Uuid,
-    /// 原义务。
     pub obligation_id: Uuid,
-    /// 原发送轮。
     pub original_round: u32,
     /// 原发送 attempt 与 fence。
     pub original_attempt: AttemptKey,
     /// 原发送的 Sent MID。
     pub sent_mid: String,
-    /// 应退腿。
     pub leg: ReturnLeg,
     /// 冻结的退件清单摘要。
     pub frozen_manifest_digest: [u8; 32],
@@ -98,7 +82,6 @@ pub struct ExistingIntake {
 /// 该 K 在原信最终处置槽里已有的结论。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KFinalDisposition {
-    /// 尚无终局。
     None,
     /// 已是 `acquire_return`。
     AcquireReturn,

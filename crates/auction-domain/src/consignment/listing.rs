@@ -168,11 +168,9 @@ impl ListingVersion {
 pub struct ListingSnapshot {
     /// 登记时确定的模式。
     pub mode: ListingMode,
-    /// 已提交的状态。
     pub state: ListingState,
     /// 已提交的事实版本。
     pub state_version: ListingVersion,
-    /// 当前标价。
     pub price: ListingPrice,
     /// 当前状态的冻结截止，终结后保留进入终态前的值。
     pub expires_at: Timestamp,

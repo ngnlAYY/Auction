@@ -27,7 +27,6 @@ write_object! {
 string_enum! {
     /// 编辑挂单详情操作码。
     pub enum UpdateDetailsOperationDto {
-        /// 编辑详情。
         UpdateDetails => "update_details",
     }
 }
@@ -35,7 +34,6 @@ string_enum! {
 string_enum! {
     /// 编辑挂单详情处置结果。
     pub enum UpdateDetailsDispositionDto {
-        /// 详情已更新。
         DetailsUpdated => "details_updated",
         /// 与当前值一致未变更。
         Unchanged => "unchanged",

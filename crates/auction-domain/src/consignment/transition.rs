@@ -67,14 +67,11 @@ pub enum ListingTrigger {
     LookupRejected(ListingReason),
     /// 系统根据已核实的强制终止事实或当前态截止执行清退。
     AutoClose,
-    /// 本人修改标价。
     Reprice {
         /// 命令所见的原版本。
         expected_version: ListingVersion,
-        /// 新标价。
         price: ListingPrice,
     },
-    /// 本人取消挂单。
     Withdraw {
         /// 命令所见的原版本。
         expected_version: ListingVersion,

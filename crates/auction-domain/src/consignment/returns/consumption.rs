@@ -11,13 +11,10 @@ use crate::delivery::OriginalMailKey;
 /// 已存在的消费记录。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExistingConsumption {
-    /// 被消费的接管。
     pub intake_id: Uuid,
     /// 被消费的 K。
     pub k: OriginalMailKey,
-    /// 当时的证明。
     pub proof_id: Uuid,
-    /// 当时证明的摘要。
     pub proof_digest: [u8; 32],
 }
 
@@ -28,13 +25,10 @@ pub struct TakeProofFacts {
     pub proof_id: Uuid,
     /// 证明是整封精确 Take（不是 Return 或部分）。
     pub exact_take: bool,
-    /// 证据完整。
     pub validated: bool,
     /// 验证器签收状态；只有已签收的验证器出具的证明才可消费。
     pub validator_status: ProofValidatorStatus,
-    /// 验证器版本。
     pub validator_version: String,
-    /// 证明摘要。
     pub proof_digest: [u8; 32],
     /// 证明对应的 K。
     pub k: OriginalMailKey,
@@ -58,7 +52,6 @@ pub struct ConsumeCommandRef {
 pub struct ConsumeFacts {
     /// 接管 ID。
     pub intake_id: Uuid,
-    /// 接管事实。
     pub intake: ReturnIntakeFacts,
     /// 该 intake 的成功起写。
     pub started: Option<StartedRef>,
@@ -68,14 +61,12 @@ pub struct ConsumeFacts {
     pub leg_consumed_by_other: bool,
     /// 提交的证明；没有为空。
     pub proof: Option<TakeProofFacts>,
-    /// 命令自称的引用。
     pub command: ConsumeCommandRef,
 }
 
 /// 证据不足、需持续核对的原因。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReconcileReason {
-    /// 还没有证明。
     EvidenceMissing,
     /// 证明不是精确 Take 或未通过验证。
     EvidenceInsufficient,
@@ -97,15 +88,11 @@ pub enum ConsumeConflict {
 /// 一次消费要落的效果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConsumePlan {
-    /// 接管。
     pub intake_id: Uuid,
     /// K。
     pub k: OriginalMailKey,
-    /// 证明。
     pub proof_id: Uuid,
-    /// 退回腿。
     pub leg: ReturnLeg,
-    /// 资产效果。
     pub effect: ConsumeEffect,
     /// 现金腿：同事务写资金回补并解除 UID 阻断；实物腿为假。
     pub funds_cash_return: bool,
@@ -118,12 +105,10 @@ pub enum ConsumeDecision {
     Consume(ConsumePlan),
     /// 已消费，重放回原结果，不再写任何行。
     AlreadyConsumed {
-        /// 原证明。
         proof_id: Uuid,
     },
     /// 证据不足，保留 `reconcile`，零新增 POST。
     Reconcile(ReconcileReason),
-    /// 事实矛盾。
     Conflict(ConsumeConflict),
 }
 

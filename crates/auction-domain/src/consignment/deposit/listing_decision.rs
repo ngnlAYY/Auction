@@ -21,7 +21,6 @@ pub enum ListingDecision {
     WithdrawalPending,
     /// 处于预停窗口；暂不首次上架，等待季末关闭。
     SeasonPreclose,
-    /// 旧季已关闭。
     SeasonClosed,
 }
 

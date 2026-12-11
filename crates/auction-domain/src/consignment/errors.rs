@@ -24,12 +24,7 @@ pub enum ListingError {
     },
     /// 请求的版本与当前挂单版本不同。
     #[error("挂单版本已变化，预期 {expected}，当前 {actual}")]
-    StaleVersion {
-        /// 命令预期的版本。
-        expected: u64,
-        /// 当前挂单版本。
-        actual: u64,
-    },
+    StaleVersion { expected: u64, actual: u64 },
     /// 卖家不具备操作所需的资格。
     #[error("卖家不具备挂单资格")]
     Ineligible,
@@ -80,7 +75,6 @@ crate::closed_enum! {
         EquipmentBusy => "equipment_busy",
         /// 来源找不到装备或读取凭证不匹配。
         EquipmentNotFound => "equipment_not_found",
-        /// 来源拒绝请求。
         SourceRequestRejected => "source_request_rejected",
         /// 来源返回不支持的 HTTP 响应。
         SourceHttpInvalid => "source_http_invalid",
@@ -98,27 +92,21 @@ crate::closed_enum! {
         CredentialUnavailable => "credential_unavailable",
         /// 解析在总期限内耗尽尝试次数。
         LookupExhausted => "lookup_exhausted",
-        /// 解析期限已到。
         LookupDeadline => "lookup_deadline",
-        /// 展示期限已到。
         DisplayExpired => "display_expired",
-        /// 待寄期限已到。
         DepositExpired => "deposit_expired",
         /// 已提交的拍卖 lot 不在登记基线中。
         AuctionLotCreated => "auction_lot_created",
         /// 卖家已失去资格或出现登记后的新拉黑事实。
         SellerIneligible => "seller_ineligible",
-        /// 寄售服务已停用。
         ServiceDisabled => "service_disabled",
         /// 卖家主动取消挂单。
         SellerCancelled => "seller_cancelled",
-        /// 管理员下架挂单。
         AdminDelisted => "admin_delisted",
         /// 已成交并由合同收口。
         Sold => "sold",
         /// 撤回原件已交付原卖家。
         WithdrawnDelivered => "withdrawn_delivered",
-        /// 旧季关闭。
         SeasonClosed => "season_closed",
         /// 已确认损失并转入案件。
         LossConfirmed => "loss_confirmed",
@@ -136,13 +124,9 @@ crate::closed_enum! {
         UnpaidRecovered => "unpaid_recovered",
         /// 已付款但交付退回并收回原件。
         PaidReturned => "paid_returned",
-        /// 卖家失去资格。
         SellerIneligible => "seller_ineligible",
-        /// 寄售服务停用。
         ServiceDisabled => "service_disabled",
-        /// 活动名额已满。
         QuotaBlocked => "quota_blocked",
-        /// 运营止售。
         OperationsHold => "operations_hold",
         /// 等待复核或后期处置。
         Review => "review",

@@ -18,7 +18,6 @@ pub struct DispatchClaimFacts {
 pub struct WriteStartFacts {
     /// 该投递已有成功起写。
     pub already_started: bool,
-    /// 当前领取。
     pub claim: DispatchClaimFacts,
     /// 请求的 fence。
     pub request_fence: u64,
@@ -31,7 +30,6 @@ pub struct WriteStartFacts {
 pub enum WriteStartRejection {
     /// fence 或 token 已不是当前领取。
     FenceMismatch,
-    /// 租约已过。
     LeaseLost,
 }
 
@@ -42,7 +40,6 @@ pub enum WriteStartDecision {
     First,
     /// 已有成功起写：只核对原 attempt，不得再发 POST。
     Already,
-    /// 确定拒绝。
     Reject(WriteStartRejection),
 }
 

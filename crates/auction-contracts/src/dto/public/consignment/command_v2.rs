@@ -21,9 +21,7 @@ use crate::dto::public::consignment::wire_v2::string_enum;
 string_enum! {
     /// 可经本人回执查询的 v2 写命令。
     pub enum OwnedCommandOperationV2 {
-        /// 买家购买。
         Purchase => "purchase",
-        /// 卖家重列。
         Relist => "relist",
         /// 卖家 v2 撤回。
         Withdraw => "withdraw",
@@ -33,13 +31,9 @@ string_enum! {
         UpdateDetails => "update_details",
         /// 发送挂单留言或卖家回复。
         CreateComment => "create_comment",
-        /// 买家发起砍价。
         CreateOffer => "create_offer",
-        /// 买家撤回砍价。
         WithdrawOffer => "withdraw_offer",
-        /// 卖家拒绝砍价。
         RejectOffer => "reject_offer",
-        /// 卖家同意砍价。
         AcceptOffer => "accept_offer",
     }
 }
@@ -55,17 +49,14 @@ string_enum! {
 string_enum! {
     /// 本人 v2 写命令入账的确定拒绝码闭集（购买、重列、撤回与预约）。
     pub enum OwnedCommandRejectionCodeV2 {
-        /// 挂单版本已过期。
         StaleVersion => "stale_version",
         /// 标价与预期不符。
         PriceChanged => "price_changed",
         /// 挂单已不接受该动作。
         ListingNotActive => "listing_not_active",
-        /// 装备已被承诺。
         EquipmentCommitted => "equipment_committed",
         /// 代管取得或持有链证据不足。
         CustodyUnproven => "custody_unproven",
-        /// 运营止售有效。
         OperationsHold => "operations_hold",
         /// 季界已预停或关闭。
         SeasonClosed => "season_closed",
@@ -79,9 +70,7 @@ string_enum! {
         FundingUnavailable => "funding_unavailable",
         /// 确定写前已知邮箱能力不可用。
         MailUnavailable => "mail_unavailable",
-        /// 装备已被占用。
         EquipmentBusy => "equipment_busy",
-        /// 挂单额度已满。
         ListingLimitReached => "listing_limit_reached",
         /// 动作不被允许。
         ActionNotAllowed => "action_not_allowed",
@@ -103,7 +92,6 @@ string_enum! {
         OfferAlreadyOpen => "offer_already_open",
         /// 砍价已不处于待决状态。
         OfferNotPending => "offer_not_pending",
-        /// 砍价已过有效期。
         OfferExpired => "offer_expired",
     }
 }

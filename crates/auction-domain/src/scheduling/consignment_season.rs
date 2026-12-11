@@ -34,7 +34,6 @@ crate::closed_enum! {
         Open => "open",
         /// 到达预停点，禁新授权但原有效预约仍可在原截止前匹配。
         Preclose => "preclose",
-        /// 旧季已关闭。
         Closed => "closed",
         /// 边界无法判定，失败关闭。
         Unknown => "unknown",

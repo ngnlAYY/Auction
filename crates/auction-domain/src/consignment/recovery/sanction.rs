@@ -29,7 +29,6 @@ pub fn sanction_rule_from_reason_code(code: &str) -> Option<SanctionRule> {
 pub enum SanctionWorkState {
     /// 尚未执行。
     Pending,
-    /// 账号效果已落。
     Applied,
     /// 周期已解禁关闭，旧工作收口，不再禁人。
     CycleClosed,
@@ -38,22 +37,18 @@ pub enum SanctionWorkState {
 /// 账号当前状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UserStatusFact {
-    /// 正常。
     Active,
-    /// 已在黑名单。
     Blacklisted,
 }
 
 /// 执行决策的锁内事实；没有任何时间窗、阈值或计数字段。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SanctionExecutionFacts {
-    /// 工作状态。
     pub work_state: SanctionWorkState,
     /// 原 `(buyer, cycle)` 仍是买家的有效周期（未被解禁关闭）。
     pub cycle_still_open: bool,
     /// 已有的账号效果回执。
     pub effect_exists: Option<Uuid>,
-    /// 账号当前状态。
     pub user_status: UserStatusFact,
 }
 

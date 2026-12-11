@@ -12,9 +12,7 @@ crate::closed_enum! {
     /// 合同上的受益角色。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum RightRole {
-        /// 买方。
         Buyer => "buyer",
-        /// 卖方。
         Seller => "seller",
     }
 }

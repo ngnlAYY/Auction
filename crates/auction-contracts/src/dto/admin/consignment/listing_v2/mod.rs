@@ -31,15 +31,12 @@ string_enum! {
         InCustody => "in_custody",
         /// 已由合同承诺给买家。
         Committed => "committed",
-        /// 派发在途。
         InTransit => "in_transit",
         /// 证明冲突或结果未知，等待核对。
         Reconcile => "reconcile",
         /// 已交接给合法领取人。
         HandedOver => "handed_over",
-        /// 旧季结束。
         SeasonEnded => "season_ended",
-        /// 已确认损失。
         Lost => "lost",
     }
 }

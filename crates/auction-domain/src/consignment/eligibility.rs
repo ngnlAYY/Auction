@@ -42,16 +42,12 @@ pub struct HistoryLotEvidence {
 /// 影响装备历史资格的 lot 结局。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HistoryLotOutcome {
-    /// 尚待开拍。
     Pending,
-    /// 正在竞价。
     Live,
-    /// 已成交。
     Sold {
         /// 成交赢家的本站用户 ID；缺少冻结身份时为 `None`。
         winner_user_id: Option<UserId>,
     },
-    /// 已流拍。
     Unsold,
     /// 已撤拍，须核对对应的撤拍寄回证据。
     Withdrawn,
@@ -60,7 +56,6 @@ pub enum HistoryLotOutcome {
 /// 对应同一义务及派发的原物证据，不携带邮件载荷或装备凭证。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HistoryTransferEvidence {
-    /// 结算义务种类。
     pub obligation_kind: SettlementObligationKind,
     /// 义务与冻结投递所指的 lot、世界和原件相符。
     pub matches_original_lot_and_equipment: bool,

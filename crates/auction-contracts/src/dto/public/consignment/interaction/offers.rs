@@ -21,17 +21,11 @@ use crate::dto::public::consignment::write::write_object;
 string_enum! {
     /// 砍价记录的持久/有效状态。
     pub enum OfferStateDto {
-        /// 待决。
         Pending => "pending",
-        /// 卖家已同意。
         Accepted => "accepted",
-        /// 卖家已拒绝。
         Rejected => "rejected",
-        /// 买家已撤回。
         Withdrawn => "withdrawn",
-        /// 已过期。
         Expired => "expired",
-        /// 系统自动取消。
         Cancelled => "cancelled",
     }
 }
@@ -39,7 +33,6 @@ string_enum! {
 string_enum! {
     /// 砍价被系统自动取消的原因。
     pub enum OfferCancelReasonDto {
-        /// 挂单已成交。
         ListingSold => "listing_sold",
         /// 挂单不再有效。
         ListingInactive => "listing_inactive",
@@ -151,7 +144,6 @@ write_object! {
 string_enum! {
     /// 发起砍价操作码。
     pub enum CreateOfferOperationDto {
-        /// 发起砍价。
         CreateOffer => "create_offer",
     }
 }
@@ -159,7 +151,6 @@ string_enum! {
 string_enum! {
     /// 发起砍价处置结果。
     pub enum CreateOfferDispositionDto {
-        /// 砍价已创建。
         OfferCreated => "offer_created",
     }
 }
@@ -215,9 +206,7 @@ write_object! {
 string_enum! {
     /// 砍价状态流转操作码。
     pub enum OfferTransitionOperationDto {
-        /// 买家撤回。
         WithdrawOffer => "withdraw_offer",
-        /// 卖家拒绝。
         RejectOffer => "reject_offer",
     }
 }
@@ -225,9 +214,7 @@ string_enum! {
 string_enum! {
     /// 砍价状态流转处置结果。
     pub enum OfferTransitionDispositionDto {
-        /// 砍价已撤回。
         OfferWithdrawn => "offer_withdrawn",
-        /// 砍价已拒绝。
         OfferRejected => "offer_rejected",
     }
 }
@@ -278,7 +265,6 @@ impl OfferTransitionResponse {
 string_enum! {
     /// 同意砍价操作码。
     pub enum AcceptOfferOperationDto {
-        /// 同意砍价。
         AcceptOffer => "accept_offer",
     }
 }
@@ -286,7 +272,6 @@ string_enum! {
 string_enum! {
     /// 同意寄售砍价处置结果。
     pub enum AcceptConsignedDispositionDto {
-        /// 寄售砍价已成交。
         OfferAccepted => "offer_accepted",
     }
 }

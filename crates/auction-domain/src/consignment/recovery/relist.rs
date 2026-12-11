@@ -20,9 +20,7 @@ pub enum RelistMode {
 /// 重列的锁内事实。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RelistFacts {
-    /// 挂单状态。
     pub listing_state: ListingState,
-    /// 当前下架原因。
     pub held_reason: Option<HeldOffMarketReason>,
     /// 存在独立有效的运营止售。
     pub active_hold: bool,
@@ -32,9 +30,7 @@ pub struct RelistFacts {
     pub seller_eligible: bool,
     /// 活动额度仍有余量。
     pub quota_available: bool,
-    /// 寄售服务启用。
     pub service_enabled: bool,
-    /// 季态。
     pub season_state: SeasonState,
     /// 原件已精确收回并在库。
     pub original_in_custody: bool,
@@ -44,7 +40,6 @@ pub struct RelistFacts {
     pub unknown_dispatch_open: bool,
     /// 服务 epoch 与冻结值一致；过期 epoch 一律拒绝。
     pub epoch_current: bool,
-    /// 重列方式。
     pub mode: RelistMode,
 }
 
@@ -52,15 +47,9 @@ pub struct RelistFacts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RelistDecision {
     /// 追加新销售代（当前代 + 1），用途为 `relist`。
-    Relist {
-        /// 新代用途码。
-        next_purpose: &'static str,
-    },
+    Relist { next_purpose: &'static str },
     /// 自动模式条件未满足：留库，原因如下。
-    Keep {
-        /// 保持的下架原因。
-        reason: HeldOffMarketReason,
-    },
+    Keep { reason: HeldOffMarketReason },
     /// 手动模式或事实无效：拒绝。
     Reject(DepositError),
 }

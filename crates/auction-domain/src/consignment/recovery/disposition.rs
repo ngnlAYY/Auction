@@ -16,11 +16,8 @@ pub enum ReturnedLeg {
     IsekaiUnpaidCarrier,
     /// isekai 已付后的原件交接。
     IsekaiPaidHandoff,
-    /// 买家退款。
     BuyerRefund,
-    /// 卖款。
     SellerPayout,
-    /// 撤回件。
     WithdrawalReturn,
 }
 
@@ -38,9 +35,7 @@ pub enum DeliveryClosure {
 /// 退回处置的锁内事实。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReturnDispositionFacts {
-    /// 被退回的腿。
     pub leg: ReturnedLeg,
-    /// 合同所在世界。
     pub world: SettlementWorld,
     /// RTS 发生时的可交付性。
     pub closure: DeliveryClosure,
@@ -52,7 +47,6 @@ pub struct ReturnDispositionFacts {
     pub unpaid_returns_reached_limit: bool,
     /// 相反付款或卖款可能已发。
     pub opposite_payment_open: bool,
-    /// 证据互相冲突。
     pub evidence_conflict: bool,
     /// 换季清空已发生。
     pub season_ended: bool,
@@ -63,7 +57,6 @@ pub struct ReturnDispositionFacts {
 /// 对原买方权利的处理。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuyerRightEffect {
-    /// 保留合同。
     Retain,
     /// main 达上限，按已证退回封闭原买方交割。
     CloseAtLimit,
@@ -84,7 +77,6 @@ pub enum BuyerRightEffect {
 /// 退款动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefundEffect {
-    /// 无退款。
     None,
     /// 退回全额 P。
     RefundP,
@@ -95,7 +87,6 @@ pub enum RefundEffect {
 /// 载体本金动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrincipalEffect {
-    /// 无动作。
     None,
     /// 本金已精确收回，恢复原载体。
     RestoreOriginalCarrier,
@@ -117,7 +108,6 @@ pub enum ListingEffect {
 /// 再售资格；真正放行还须 `decide_relist` 逐项验证。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RelistEligibility {
-    /// 禁止。
     Forbidden,
     /// 仅手动。
     ManualOnly,
@@ -128,15 +118,10 @@ pub enum RelistEligibility {
 /// 处置决定。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReturnDispositionDecision {
-    /// 原买方权利。
     pub buyer_right: BuyerRightEffect,
-    /// 退款。
     pub refund: RefundEffect,
-    /// 本金。
     pub principal: PrincipalEffect,
-    /// 挂单。
     pub listing: ListingEffect,
-    /// 再售资格。
     pub relist: RelistEligibility,
 }
 

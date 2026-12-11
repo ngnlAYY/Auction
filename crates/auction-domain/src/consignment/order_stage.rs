@@ -6,20 +6,15 @@
 /// 订单种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrderKind {
-    /// 买家成交。
     Sale,
-    /// 原卖家撤回。
     Withdrawal,
 }
 
 /// 合同的整体结局。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrderOutcome {
-    /// 仍在履行。
     Open,
-    /// 已履行完毕。
     Completed,
-    /// 已取消。
     Cancelled,
 }
 
@@ -27,19 +22,14 @@ crate::closed_enum! {
     /// 订单态。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum OrderState {
-        /// 等待买家付款。
         AwaitingPayment => "awaiting_payment",
         /// 已付款，等待原件确领。
         AwaitingHandoff => "awaiting_handoff",
         /// 原件已确领，等待卖款付出。
         AwaitingPayout => "awaiting_payout",
-        /// 退款进行中。
         Refunding => "refunding",
-        /// 撤回进行中。
         Withdrawing => "withdrawing",
-        /// 已完成。
         Completed => "completed",
-        /// 已取消。
         Cancelled => "cancelled",
         /// 证据矛盾或未知。
         Reconcile => "reconcile",
@@ -56,13 +46,9 @@ crate::closed_enum! {
         Prepared => "prepared",
         /// 已起写，结果未证。
         InFlight => "in_flight",
-        /// 已证发出。
         Sent => "sent",
-        /// 已证确领。
         Claimed => "claimed",
-        /// 已证退回。
         Returned => "returned",
-        /// 已封闭。
         Closed => "closed",
         /// 结果未知。
         Unknown => "unknown",
@@ -77,7 +63,6 @@ crate::closed_enum! {
         NotApplicable => "not_applicable",
         /// 未付款。
         Unpaid => "unpaid",
-        /// 实收已认证。
         Certified => "certified",
         /// 已封闭，未认证付款。
         Closed => "closed",
@@ -92,19 +77,12 @@ crate::closed_enum! {
     pub enum OrderLegStage {
         /// 不适用。
         NotApplicable => "not_applicable",
-        /// 被阻断。
         Blocked => "blocked",
-        /// 可付出。
         Ready => "ready",
-        /// 已预留。
         Reserved => "reserved",
-        /// 已证发出。
         Sent => "sent",
-        /// 已证确领。
         Claimed => "claimed",
-        /// 已证退回。
         Returned => "returned",
-        /// 已封闭。
         Closed => "closed",
         /// 结果未知。
         Unknown => "unknown",

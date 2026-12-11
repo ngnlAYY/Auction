@@ -15,7 +15,6 @@ pub enum CurrentGeneration {
     SaleSealed {
         /// 当前代序号 g；后继代为 g+1。
         generation: u64,
-        /// 上代封闭证明。
         predecessor_proof: uuid::Uuid,
     },
     /// 旧买方交割未封闭或仍有资金责任。
@@ -29,7 +28,6 @@ pub struct DirectWithdrawalFacts {
     pub seller_is_rights_holder: bool,
     /// position 状态；只有 `InCustody` 才能取物。
     pub position_state: PositionState,
-    /// 当前代状态。
     pub generation: CurrentGeneration,
     /// 存在相反的未知 Send / Take / Return。
     pub opposite_unknown_write: bool,
@@ -65,10 +63,8 @@ pub enum DirectWithdrawalDecision {
     AppendWithdrawalOnlyGeneration {
         /// 前代序号 g。
         predecessor: u64,
-        /// 上代封闭证明。
         predecessor_proof: uuid::Uuid,
     },
-    /// 拒绝。
     Reject(DirectWithdrawalRejection),
 }
 

@@ -34,13 +34,9 @@ crate::closed_enum! {
     /// 旧拍卖退件案件的四种义务种类。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum AuctionReturnKind {
-        /// 卖款。
         SellerPayout => "seller_payout",
-        /// 买家退款。
         BuyerRefund => "buyer_refund",
-        /// 流拍返还。
         UnsoldReturn => "unsold_return",
-        /// 撤拍返还。
         WithdrawnReturn => "withdrawn_return",
     }
 }
@@ -61,7 +57,6 @@ crate::closed_enum! {
 /// 旧拍卖退件案件证据；义务 UUID 可为空。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuctionReturnEvidence {
-    /// 义务种类。
     pub kind: AuctionReturnKind,
     /// 主题中的原义务 UUID；本地不存在时为空，仍按 `unbound/obligation_unknown` 建案。
     pub obligation_id: Option<Uuid>,
@@ -74,7 +69,6 @@ pub struct AuctionReturnEvidence {
 /// 旧拍卖恢复交接证据。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuctionRecoveryEvidence {
-    /// 义务种类。
     pub kind: AuctionRecoveryKind,
     /// 原付款或交割义务 UUID。
     pub obligation_id: Uuid,
@@ -89,11 +83,9 @@ pub struct AuctionRecoveryEvidence {
 /// 新观察指向的来源。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReleaseSource {
-    /// 普通寄售来源。
     Consignment,
     /// 旧拍卖退件案件来源。
     AuctionReturn(AuctionReturnEvidence),
-    /// 旧拍卖恢复来源。
     AuctionRecovery(AuctionRecoveryEvidence),
 }
 
@@ -109,17 +101,13 @@ impl ReleaseSource {
 pub struct LockedReleaseFacts {
     /// 隔离 UUID。
     pub quarantine_id: Uuid,
-    /// 命令预期版本。
     pub expected_version: u64,
-    /// 锁内隔离版本。
     pub actual_version: u64,
-    /// 隔离仍活动。
     pub quarantine_active: bool,
     /// 所引新观察 UUID。
     pub observation_id: Uuid,
     /// 该观察此前未被引用；解除必须引用具体新观察。
     pub observation_is_new: bool,
-    /// 新观察摘要。
     pub observation_digest: [u8; 32],
     /// 新观察与先前可靠清单实质矛盾。
     pub observation_contradicts_manifest: bool,
@@ -127,7 +115,6 @@ pub struct LockedReleaseFacts {
     pub source: ReleaseSource,
     /// 主题为 `consign`。
     pub subject_is_consign: bool,
-    /// 发件人已认证。
     pub sender_verified: bool,
     /// 发件人在 allowlist 内。
     pub allowlisted: bool,
@@ -135,7 +122,6 @@ pub struct LockedReleaseFacts {
     pub season_open_for_acceptance: bool,
     /// 整封清单可信且完整。
     pub assets_clear: bool,
-    /// 已证明没有资产。
     pub archive_empty_proven: bool,
     /// 服务器允许原样 Return 且不扣款。
     pub return_safe: bool,
@@ -143,7 +129,6 @@ pub struct LockedReleaseFacts {
     pub observation_has_recipient: bool,
     /// 普通接受所需的逐件映射。
     pub matched_items: Vec<MatchedDepositItem>,
-    /// 普通退回清单。
     pub return_manifest: Option<ReturnManifest>,
     /// 普通接受的最晚预约截止。
     pub accept_deadline: Option<Timestamp>,
@@ -153,24 +138,20 @@ pub struct LockedReleaseFacts {
     pub existing_release: Option<ReleaseKind>,
     /// 已存在终局处置（与解除不同）时阻止再排工作。
     pub disposition_taken: bool,
-    /// 锁后数据库时刻。
     pub now: Timestamp,
 }
 
 /// 解除计划；字段形状由结果种类约束。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleasePlan {
-    /// 结果种类。
     pub kind: ReleaseKind,
     /// 隔离 UUID。
     pub quarantine_id: Uuid,
     /// 所引新观察 UUID。
     pub observation_id: Uuid,
-    /// 观察摘要。
     pub observation_digest: [u8; 32],
     /// 普通接受的逐件映射。
     pub matched_items: Vec<MatchedDepositItem>,
-    /// 普通退回清单。
     pub return_manifest: Option<ReturnManifest>,
     /// 旧拍卖案件的可空义务 UUID。
     pub obligation_id: Option<Uuid>,

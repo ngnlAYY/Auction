@@ -42,7 +42,6 @@ pub enum RightsError {
     /// 挑战虚拟、错误、过期、已消费或失败次数用尽；各原因同形，不可区分。
     #[error("挑战无效")]
     ChallengeInvalid,
-    /// 会话已过原截止。
     #[error("权利会话已过期")]
     SessionExpired,
     /// 浏览器或 IP 的频率预算用尽。

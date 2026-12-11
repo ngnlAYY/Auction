@@ -25,13 +25,9 @@ const CASH_AMOUNT_MAX: i64 = 1_000_000_001;
 string_enum! {
     /// 派发轮所属的腿。
     pub enum EvidenceLegV2 {
-        /// 原件。
         Original => "original",
-        /// 载体。
         Carrier => "carrier",
-        /// 卖款。
         Payout => "payout",
-        /// 退款。
         Refund => "refund",
     }
 }
@@ -45,7 +41,6 @@ string_enum! {
         WriteStarted => "write_started",
         /// 已证精确 Take，尚未消费。
         Taken => "taken",
-        /// 已消费。
         Consumed => "consumed",
         /// 证据不足，持续核对。
         Reconcile => "reconcile",
@@ -55,15 +50,11 @@ string_enum! {
 string_enum! {
     /// 远端观察的类别。
     pub enum ObservationCategoryV2 {
-        /// 已发邮件。
         Sent => "sent",
         /// Take 明细。
         Take => "take",
-        /// 系统退件。
         Rts => "rts",
-        /// 付款。
         Payment => "payment",
-        /// 确领。
         Claim => "claim",
     }
 }
@@ -73,11 +64,8 @@ string_enum! {
     pub enum ObservationConclusionV2 {
         /// 尚未结论。
         Pending => "pending",
-        /// 已采信。
         Accepted => "accepted",
-        /// 已拒绝。
         Rejected => "rejected",
-        /// 与既有结论冲突。
         Conflict => "conflict",
     }
 }
@@ -85,15 +73,10 @@ string_enum! {
 string_enum! {
     /// 现金用途。
     pub enum CashPurposeV2 {
-        /// 卖款。
         Seller => "seller",
-        /// 手续费。
         Fee => "fee",
-        /// 载体本金。
         Carrier => "carrier",
-        /// 买家退款。
         Refund => "refund",
-        /// 保留的受益用途。
         Retained => "retained",
     }
 }
@@ -149,7 +132,6 @@ json_object! {
     /// 订单证据条目。只含 ID、阶段、金额、摘要与时刻，不含预约码、装备 key 与原信正文。
     #[derive(Debug, Clone, PartialEq)]
     pub enum OrderEvidenceItemV2 {
-        /// 派发轮。
         Round {
             #[serde(deserialize_with = "uuid")] round_id: Uuid,
             #[serde(deserialize_with = "positive_version", serialize_with = "serialize_positive_version")]
@@ -167,7 +149,6 @@ json_object! {
             write_started: bool,
             delivery_stage: DeliveryStageV2,
         },
-        /// 退件接管。
         ReturnTake {
             #[serde(deserialize_with = "uuid")] intake_id: Uuid,
             #[serde(deserialize_with = "uuid")] work_id: Uuid,
@@ -184,13 +165,11 @@ json_object! {
             #[serde(deserialize_with = "sha256_hex")] digest: String,
             #[serde(deserialize_with = "timestamp")] observed_at: Timestamp,
         },
-        /// 现金用途。
         CashUse {
             purpose: CashPurposeV2,
             state: LegStageV2,
             amount: i64,
         },
-        /// 阻断。
         Blocker {
             blocker: BlockerKindV2,
             #[serde(deserialize_with = "timestamp")] since: Timestamp,

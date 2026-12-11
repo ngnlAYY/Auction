@@ -80,9 +80,7 @@ pub struct TakeStartFacts {
     pub work_start: Option<StartedRef>,
     /// 当前存在相反的资产动作。
     pub opposite_action_present: bool,
-    /// 当前领取。
     pub claim: ClaimFacts,
-    /// 请求。
     pub request: TakeStartRequest,
 }
 
@@ -91,13 +89,10 @@ pub struct TakeStartFacts {
 pub enum TakeStartRejection {
     /// intake 与 work 的起写事实不一致（矛盾事实，失败关闭）。
     StartedInconsistent,
-    /// 接管已关闭。
     IntakeNotOpen,
-    /// 存在相反动作。
     OppositeAction,
     /// fence、attempt 或 token 已不是当前领取。
     FenceMismatch,
-    /// 租约已过。
     LeaseLost,
     /// 会话绑定不符。
     SessionMismatch,
@@ -112,7 +107,6 @@ pub enum TakeStartDecision {
     First,
     /// 已有成功起写：只核对原 attempt，不得再发 POST（新 fence、新命令 ID 皆同）。
     Already(StartedRef),
-    /// 确定拒绝。
     Reject(TakeStartRejection),
 }
 

@@ -14,9 +14,7 @@ const FROZEN_IDENTITY_DOMAIN: &[u8] = b"consignment.dispatch-identity.v1\0";
 /// 尝试的唯一键：`UNIQUE(delivery, fence)`。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AttemptKey {
-    /// 投递。
     pub delivery_id: Uuid,
-    /// 领取围栏。
     pub fence: u64,
 }
 
@@ -41,17 +39,12 @@ pub fn collection_attempt_id(key: &AttemptKey) -> Uuid {
 /// `Debug` 隐去权利人身份与认证 Bot UID，避免经 `DispatchWorkClaim` / `DispatchSendRequest` 落日志。
 #[derive(Clone, PartialEq, Eq)]
 pub struct FrozenDispatchIdentity {
-    /// 原权利人身份。
     pub rights_holder_identity: String,
     /// 认证 Bot UID。
     pub bot_uid: String,
-    /// 世界。
     pub world: SettlementWorld,
-    /// 邮件主题。
     pub subject: String,
-    /// 模板名。
     pub template: String,
-    /// 正文摘要。
     pub body_digest: [u8; 32],
     /// 轮引用，即 [`super::dispatch_ref`]。
     pub round_ref: String,

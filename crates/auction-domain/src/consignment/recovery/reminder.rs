@@ -7,18 +7,15 @@
 pub enum ReminderStage {
     /// 到期后建立提醒工作。
     Scheduling,
-    /// 派出前的再验证。
     PreDispatch,
 }
 
 /// 提醒的锁内事实。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReminderFacts {
-    /// 判定时点。
     pub stage: ReminderStage,
     /// 已到 `purchase_committed_at + frozen_payment_deadline`。
     pub due: bool,
-    /// 原件寄出已证实。
     pub shipment_proven: bool,
     /// 该合同的提醒已建立（每合同一次）。
     pub already_queued: bool,
@@ -37,11 +34,8 @@ pub struct ReminderFacts {
 pub enum ReminderDecision {
     /// 尚不需要提醒，或已建立过。
     NotDue,
-    /// 建立或派出提醒。
     Queue,
-    /// 已付，作废。
     VoidPaid,
-    /// 合同已取消，作废。
     VoidCancelled,
     /// 轮或 fence 已变，作废。
     VoidRound,

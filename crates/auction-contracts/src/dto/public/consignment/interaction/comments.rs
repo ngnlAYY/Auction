@@ -16,7 +16,6 @@ string_enum! {
     pub enum CommentAuthorRoleDto {
         /// 买家或未登录匿名访客。
         Buyer => "buyer",
-        /// 卖家。
         Seller => "seller",
     }
 }
@@ -124,7 +123,6 @@ write_object! {
 string_enum! {
     /// 创建留言操作码。
     pub enum CreateCommentOperationDto {
-        /// 创建留言。
         CreateComment => "create_comment",
     }
 }
@@ -132,7 +130,6 @@ string_enum! {
 string_enum! {
     /// 创建留言处置结果。
     pub enum CreateCommentDispositionDto {
-        /// 留言已创建。
         CommentCreated => "comment_created",
     }
 }

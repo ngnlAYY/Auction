@@ -92,7 +92,6 @@ string_enum! {
 string_enum! {
     /// 脱敏清单中的附件种类。
     pub enum QuarantineObservationItemKind {
-        /// 可识别装备。
         Equipment => "equipment",
         /// Credits 金额。
         Credits => "credits",
@@ -106,9 +105,7 @@ string_enum! {
 string_enum! {
     /// 隔离解除的六种最终决定。
     pub enum QuarantineDecisionKind {
-        /// 整封接受。
         Accept => "accept",
-        /// 原样退回。
         Return => "return",
         /// 空信归档。
         ArchiveEmpty => "archive_empty",
@@ -159,7 +156,6 @@ json_object! {
     pub enum QuarantineReleaseOutcome {
         /// 普通寄件整封接受，逐件给出 L。
         Accept { listing_changes: Vec<ListingStampV2> },
-        /// 原样退回。
         Return {},
         /// 空信归档。
         ArchiveEmpty {},
@@ -236,7 +232,6 @@ json_object! {
             #[serde(deserialize_with = "uuid")] decision_id: Uuid,
             listing_changes: Vec<ListingStampV2>,
         },
-        /// 原样退回。
         Return {
             /// 固定 v2。
             schema_version: u16,

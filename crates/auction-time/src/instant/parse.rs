@@ -21,7 +21,6 @@ pub enum ParseErrorKind {
     OutOfRange,
     /// 输入含有不该出现的字符。
     Invalid,
-    /// 输入提前结束。
     TooShort,
     /// 完整的时刻之后还有多余内容。
     TooLong,

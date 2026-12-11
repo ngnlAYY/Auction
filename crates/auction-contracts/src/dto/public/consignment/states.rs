@@ -5,7 +5,6 @@ use crate::dto::public::consignment::wire::string_enum;
 string_enum! {
     /// 挂单创建后保持不变的模式。
     pub enum ListingMode {
-        /// 卖家自行交割。
         Direct => "direct",
         /// 平台代管模式，当前阶段尚未收件。
         Consigned => "consigned",
@@ -15,9 +14,7 @@ string_enum! {
 string_enum! {
     /// 寄售装备所在世界。
     pub enum ListingWorld {
-        /// 主世界。
         Main => "main",
-        /// 异世界。
         Isekai => "isekai",
     }
 }
@@ -25,17 +22,11 @@ string_enum! {
 string_enum! {
     /// v1 命令回执与免登录登记进度使用的完整挂单状态。
     pub enum ListingState {
-        /// 解析中。
         Resolving => "resolving",
-        /// 已展示。
         Displayed => "displayed",
-        /// 等待寄来装备。
         AwaitingDeposit => "awaiting_deposit",
-        /// 核验被拒。
         Rejected => "rejected",
-        /// 有效期已到。
         Expired => "expired",
-        /// 挂单已关闭。
         Closed => "closed",
     }
 }
@@ -44,23 +35,14 @@ string_enum! {
     /// 终态的安全原因码，与领域的同名闭集分别定义。覆盖免登录挂单可达的全部终态原因，另含沿用
     /// 下来、免登录不可达的 `deposit_expired`；成交、交付撤回与灭失只出现在代管挂单上，不在此闭集。
     pub enum ListingReason {
-        /// 装备已进入拍卖。
         AuctionLotCreated => "auction_lot_created",
-        /// 卖家资格已失效。
         SellerIneligible => "seller_ineligible",
-        /// 服务已停用。
         ServiceDisabled => "service_disabled",
-        /// 卖家已取消。
         SellerCancelled => "seller_cancelled",
-        /// 运营已下架。
         AdminDelisted => "admin_delisted",
-        /// 季界已关闭。
         SeasonClosed => "season_closed",
-        /// 解析期限已到。
         LookupDeadline => "lookup_deadline",
-        /// 展示期限已到。
         DisplayExpired => "display_expired",
-        /// 待寄期限已到。
         DepositExpired => "deposit_expired",
         /// 装备不可交易。
         NotTradeable => "not_tradeable",
@@ -78,7 +60,6 @@ string_enum! {
         EquipmentBusy => "equipment_busy",
         /// 来源未找到装备或读取凭证无效。
         EquipmentNotFound => "equipment_not_found",
-        /// 来源拒绝请求。
         SourceRequestRejected => "source_request_rejected",
         /// 来源 HTTP 响应不受支持。
         SourceHttpInvalid => "source_http_invalid",
@@ -102,9 +83,7 @@ string_enum! {
     pub enum LookupReason {
         /// 暂时无法连接来源。
         SourceUnavailable => "source_unavailable",
-        /// 读取超时。
         SourceTimeout => "source_timeout",
-        /// 来源限流。
         SourceRateLimited => "source_rate_limited",
     }
 }

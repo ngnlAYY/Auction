@@ -20,7 +20,6 @@ pub enum RefusalKind {
 pub enum Deliverability {
     /// 有效交割关闭界点之前，原合同仍可交付。
     Deliverable,
-    /// 交割已关闭。
     Closed,
     /// 可交付性有实质争议，证清前不得处罚。
     Disputed,
@@ -31,17 +30,12 @@ pub enum Deliverability {
 pub struct ReturnFactInput {
     /// 退回事实 ID（见 [`crate::consignment::refusal::return_fact_id`]）。
     pub return_fact_id: Uuid,
-    /// 原信键。
     pub k: OriginalMailKey,
-    /// 寄售合同。
     pub contract_id: Uuid,
     /// 被退回的付款义务。
     pub obligation_id: Uuid,
-    /// 原轮次。
     pub original_round: u32,
-    /// 拒收种类。
     pub kind: RefusalKind,
-    /// 买家本地账号。
     pub buyer_user_id: UserId,
     /// 可信远端 UTC 分钟起点，保留精度。
     pub returned_at: Timestamp,

@@ -12,7 +12,6 @@ pub const COMPENSATION_REVERSAL_RULE_VERSION: u32 = 1;
 /// 一次成交撤销对补偿池的冲正结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompensationReversal {
-    /// 冲正前的池余额。
     pub opening_balance: SettlementAmount,
     /// 退回池中的名义补偿（全额）。
     pub compensation_returned: SettlementAmount,
@@ -20,7 +19,6 @@ pub struct CompensationReversal {
     pub tax_reversed: SettlementAmount,
     /// 余额不足、无法冲回的附加费；只在余额耗尽时为正。
     pub tax_shortfall: SettlementAmount,
-    /// 冲正后的池余额。
     pub closing_balance: SettlementAmount,
 }
 

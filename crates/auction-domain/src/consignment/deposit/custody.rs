@@ -18,7 +18,6 @@ crate::closed_enum! {
         InCustody => "in_custody",
         /// 已由合同承诺给买家。
         Committed => "committed",
-        /// 派发在途。
         InTransit => "in_transit",
         /// 证明冲突或结果未知，等待核对。
         Reconcile => "reconcile",
@@ -26,7 +25,6 @@ crate::closed_enum! {
         HandedOver => "handed_over",
         /// 旧季结束，保留历史。
         SeasonEnded => "season_ended",
-        /// 已确认损失。
         Lost => "lost",
     }
 }
@@ -43,9 +41,7 @@ pub enum ProofValidatorStatus {
 /// 原信中的一个预期附件。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExpectedAttachment {
-    /// 原序号。
     pub ordinal: u32,
-    /// 附件显示名。
     pub name: String,
     /// 规范 EID；同名不同件时必须提供。
     pub canonical_eid: Option<String>,
@@ -54,7 +50,6 @@ pub struct ExpectedAttachment {
 /// 系统 `Removed attachment:` 行中的一项。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovedMarker {
-    /// 附件显示名。
     pub name: String,
     /// marker 中可读到的规范 EID。
     pub canonical_eid: Option<String>,
@@ -63,9 +58,7 @@ pub struct RemovedMarker {
 /// 已验证的整封 Take 观察。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidatedMailProof {
-    /// 验证器签收状态。
     pub validator_status: ProofValidatorStatus,
-    /// 原信键。
     pub mail_key: OriginalMailKey,
     /// 最终决定 UUID。
     pub decision_id: Uuid,

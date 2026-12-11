@@ -24,13 +24,9 @@ use validation::right_locator_text;
 string_enum! {
     /// 受限会话可请求的动作闭集。
     pub enum RightActionV2 {
-        /// 续办订单。
         ContinueOrder => "continue_order",
-        /// 领取装备。
         ClaimEquipment => "claim_equipment",
-        /// 领取款项。
         ClaimPayment => "claim_payment",
-        /// 取回代管件。
         WithdrawHeld => "withdraw_held",
     }
 }
@@ -38,13 +34,9 @@ string_enum! {
 string_enum! {
     /// 权利种类；损失案件只读。
     pub enum RightKindV2 {
-        /// 续办订单。
         ContinueOrder => "continue_order",
-        /// 领取装备。
         ClaimEquipment => "claim_equipment",
-        /// 领取款项。
         ClaimPayment => "claim_payment",
-        /// 取回代管件。
         WithdrawHeld => "withdraw_held",
         /// 损失案件，没有动作。
         LossCase => "loss_case",
@@ -54,11 +46,9 @@ string_enum! {
 string_enum! {
     /// 续办处置。
     pub enum RightClaimDispositionV2 {
-        /// 本命令受理。
         ClaimAccepted => "claim_accepted",
         /// 另一命令已在履约。
         AlreadyFulfilling => "already_fulfilling",
-        /// 已完成。
         AlreadyCompleted => "already_completed",
     }
 }
@@ -174,7 +164,6 @@ json_object! {
     /// 权利指向的合同或代管件。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum RightTargetV2 {
-        /// 寄售合同。
         Contract {
             #[serde(deserialize_with = "uuid")]
             contract_id: Uuid

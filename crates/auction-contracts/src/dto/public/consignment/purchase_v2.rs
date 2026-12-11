@@ -18,7 +18,6 @@ use crate::dto::public::consignment::write::write_object;
 string_enum! {
     /// 购买回执的 operation 固定值。
     pub enum PurchaseOperationV2 {
-        /// 买家购买。
         Purchase => "purchase",
     }
 }
@@ -39,17 +38,14 @@ string_enum! {
     pub enum PurchaseRejectionCodeV2 {
         /// 同命令 ID 的首次请求与原请求不同。
         CommandIdConflict => "command_id_conflict",
-        /// 挂单版本已过期。
         StaleVersion => "stale_version",
         /// 标价与预期不符。
         PriceChanged => "price_changed",
         /// 挂单已不可购买。
         ListingNotActive => "listing_not_active",
-        /// 装备已被承诺。
         EquipmentCommitted => "equipment_committed",
         /// 代管取得或持有链证据不足。
         CustodyUnproven => "custody_unproven",
-        /// 运营止售有效。
         OperationsHold => "operations_hold",
         /// 季界已预停或关闭。
         SeasonClosed => "season_closed",
@@ -61,7 +57,6 @@ string_enum! {
         ParticipantIneligible => "participant_ineligible",
         /// 确定写前已知资金能力不可用。
         FundingUnavailable => "funding_unavailable",
-        /// 寄售首次禁用。
         ConsignmentDisabled => "consignment_disabled",
         /// 提交结果未知。
         OutcomeUnknown => "outcome_unknown",

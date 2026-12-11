@@ -21,7 +21,6 @@ use crate::dto::public::consignment::write::write_object;
 string_enum! {
     /// 重列回执的 operation 固定值。
     pub enum RelistOperationV2 {
-        /// 卖家重列。
         Relist => "relist",
     }
 }

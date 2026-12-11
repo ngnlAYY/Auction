@@ -45,12 +45,7 @@ pub enum DepositError {
     BodyFreeText,
     /// 请求版本与锁内事实不一致。
     #[error("寄售版本已变化")]
-    StaleVersion {
-        /// 命令预期版本。
-        expected: u64,
-        /// 锁内当前版本。
-        actual: u64,
-    },
+    StaleVersion { expected: u64, actual: u64 },
     /// 挂单当前状态不允许该动作。
     #[error("寄售挂单当前不接受该动作")]
     ListingNotActive,
@@ -123,7 +118,6 @@ pub enum DepositError {
     /// 邮件件数、规范 EID 数与预约数不一致。
     #[error("寄件件数与预约数不一致")]
     ReservationCountMismatch,
-    /// 请求形状无效。
     #[error("寄售请求无效")]
     InvalidRequest,
 }

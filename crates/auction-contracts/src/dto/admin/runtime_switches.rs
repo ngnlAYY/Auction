@@ -17,9 +17,7 @@ pub struct RuntimeSwitchIntentDto {
     /// 最新 set 的值。
     pub value: Option<Value>,
     pub expires_at: Option<Timestamp>,
-    /// 操作者声明。
     pub actor_id: Option<String>,
-    /// 实际入口。
     pub entrypoint: Option<String>,
     pub reason: Option<String>,
 }
@@ -29,7 +27,6 @@ pub struct RuntimeSwitchIntentDto {
 #[serde(deny_unknown_fields)]
 pub struct RuntimeSwitchAppliedDto {
     pub name: String,
-    /// 实际观察版本。
     pub revision: i64,
     /// TOML 启动基线。
     pub toml_baseline: Value,

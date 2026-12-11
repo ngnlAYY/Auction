@@ -71,11 +71,8 @@ write_object! {
 string_enum! {
     /// 有 HTTP 回执的命令。解析提交与系统清退属于内部命令。
     pub enum ListingOperation {
-        /// 玩家登记。
         Register => "register",
-        /// 玩家改价。
         Reprice => "reprice",
-        /// 玩家取消。
         Withdraw => "withdraw",
         /// Admin 下架。
         AdminDelist => "admin_delist",
@@ -87,11 +84,8 @@ string_enum! {
     pub enum ListingDisposition {
         /// 登记已接受，装备等待解析。
         Registered => "registered",
-        /// 标价已变更。
         Repriced => "repriced",
-        /// 标价与原先相同。
         Unchanged => "unchanged",
-        /// 挂单已关闭。
         Closed => "closed",
         /// 确定性业务拒绝，只在私有查命令结果中返回。
         Rejected => "rejected",
@@ -167,9 +161,7 @@ string_enum! {
     ///
     /// 只接受契约（`docs/contracts/routes.md`）列出且可落账的码。
     pub enum StoredCommandCode {
-        /// 同步业务成功。
         Ok => "ok",
-        /// 异步登记已接受。
         Accepted => "accepted",
         /// 参与者不具备资格。
         ParticipantIneligible => "participant_ineligible",
@@ -177,7 +169,6 @@ string_enum! {
         ListingNotFound => "listing_not_found",
         /// 同人同件已有活动单。
         AlreadyOpen => "already_open",
-        /// 装备被占用。
         EquipmentBusy => "equipment_busy",
         /// 站内历史证据不足。
         HistoryUnproven => "history_unproven",
@@ -185,9 +176,7 @@ string_enum! {
         HistoryOwnerMismatch => "history_owner_mismatch",
         /// 站内别名历史冲突。
         HistoryAliasConflict => "history_alias_conflict",
-        /// 费率已变化。
         FeeChanged => "fee_changed",
-        /// 请求版本已过期。
         StaleVersion => "stale_version",
         /// 挂单已停止接收动作。
         ListingNotActive => "listing_not_active",

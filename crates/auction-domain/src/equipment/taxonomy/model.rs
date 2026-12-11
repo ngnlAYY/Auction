@@ -9,19 +9,12 @@ crate::closed_enum! {
     /// `ALL` 的顺序也是公开分类统计与前端分类表沿用的顺序。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum EquipmentCategory {
-        /// 单手武器。
         OneHanded => "One-Handed",
-        /// 双手武器。
         TwoHanded => "Two-Handed",
-        /// 法杖。
         Staff => "Staff",
-        /// 盾牌。
         Shield => "Shield",
-        /// 布甲。
         Cloth => "Cloth",
-        /// 轻甲。
         Light => "Light",
-        /// 重甲。
         Heavy => "Heavy",
     }
 }
@@ -74,15 +67,10 @@ crate::closed_enum! {
     /// 布甲、轻甲和重甲的语义部位；名称中的部位词另行保留。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum EquipmentSlot {
-        /// 头部。
         Head => "head",
-        /// 躯干。
         Body => "body",
-        /// 双手。
         Hands => "hands",
-        /// 双腿。
         Legs => "legs",
-        /// 双脚。
         Feet => "feet",
     }
 }
@@ -112,33 +100,25 @@ pub struct TaxonomyMetadata {
 /// 大类展示项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CategoryEntry {
-    /// 历史规范名称。
     pub name: &'static str,
-    /// 类型化的大类。
     pub category: EquipmentCategory,
-    /// 确证来源。
     pub metadata: TaxonomyMetadata,
 }
 
 /// 品质词条；解析认识历史品质不改变收件准入。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QualityEntry {
-    /// 规范品质名称。
     pub name: &'static str,
-    /// 现行或历史来源。
     pub metadata: TaxonomyMetadata,
 }
 
 /// 护甲材质词条。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MaterialEntry {
-    /// 规范材质名称。
     pub name: &'static str,
-    /// 材质所属大类。
     pub category: EquipmentCategory,
     /// 仅原十二个现行材质允许用作新多选规则的整族匹配。
     pub selectable_family: bool,
-    /// 现行或历史来源。
     pub metadata: TaxonomyMetadata,
 }
 
@@ -147,7 +127,6 @@ pub struct MaterialEntry {
 pub struct KindEntry {
     /// 完整规范基础名；例如 Phase Robe，武器和盾牌不带独立部位。
     pub name: &'static str,
-    /// 所属大类。
     pub category: EquipmentCategory,
     /// 护甲材质；武器和盾牌为空。
     pub material: Option<&'static str>,
@@ -162,11 +141,8 @@ pub struct KindEntry {
 pub struct ResolvedKind {
     /// 完整规范基础名；供名称匹配及历史 canonical JSON 边界使用。
     pub name: String,
-    /// 所属大类。
     pub category: EquipmentCategory,
-    /// 护甲材质。
     pub material: Option<&'static str>,
-    /// 护甲部位。
     pub slot: Option<EquipmentSlot>,
     /// 保留确证或有限语法来源。
     pub metadata: TaxonomyMetadata,
@@ -187,7 +163,6 @@ impl From<&KindEntry> for ResolvedKind {
 /// 从完整名称拆出的稳定身份字段；原始名称由调用方保留。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EquipmentIdentity {
-    /// 规范品质名称。
     pub quality: String,
     /// 规范空白后的原前缀文本。
     pub prefix: String,

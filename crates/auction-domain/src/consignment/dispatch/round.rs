@@ -10,9 +10,7 @@ const DISPATCH_ROUND_NAMESPACE: &str = "consignment.dispatch-round.v1";
 /// 派发轮的业务键：`PK(contract, obligation, round)`。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DispatchRoundKey {
-    /// 寄售合同。
     pub contract_id: Uuid,
-    /// 被履行的义务。
     pub obligation_id: Uuid,
     /// 轮次号，从 1 开始。
     pub round: u32,

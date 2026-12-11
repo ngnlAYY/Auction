@@ -13,13 +13,10 @@ use crate::dto::public::consignment::wire_v2::string_enum;
 string_enum! {
     /// 冻结季历计算出的季态闭集。
     pub enum SeasonStateV2 {
-        /// 该世界没有赛季。
         NotSeasonal => "not_seasonal",
-        /// 正常开放。
         Open => "open",
         /// 已进入停止新预约与购买的预停窗口。
         Preclose => "preclose",
-        /// 季界已关闭。
         Closed => "closed",
         /// 当前日历无法判定安全季界。
         Unknown => "unknown",

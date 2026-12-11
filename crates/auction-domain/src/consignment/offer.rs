@@ -313,21 +313,15 @@ pub struct AcceptDirectOfferFacts<'a> {
     pub listing_mode: ListingMode,
     /// 挂单当前持久状态（必须为 `Displayed`）。
     pub listing_state: ListingState,
-    /// 挂单当前标价。
     pub listing_price: ListingPrice,
-    /// 挂单到期时刻。
     pub listing_expires_at: Timestamp,
     /// 本挂单是否开启议价。
     pub allow_offers: bool,
-    /// 砍价当前状态。
     pub offer_state: OfferState,
-    /// 砍价到期时刻。
     pub offer_expires_at: Timestamp,
     /// 买家提出的议定价。
     pub offered_price: ListingPrice,
-    /// 买家资格事实。
     pub buyer: &'a PurchaseParty,
-    /// 卖家资格事实。
     pub seller: &'a PurchaseParty,
     /// 买家是否有未了结拒收处罚。
     pub buyer_sanction_pending: bool,

@@ -8,7 +8,6 @@ crate::closed_enum! {
     /// 退回腿；同一轮同一腿只接一件（`UNIQUE(合同, 义务, 原轮, 腿)`）。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ReturnLeg {
-        /// 原件装备。
         Original => "original",
         /// 未付载体装备。
         Carrier => "carrier",
@@ -24,9 +23,7 @@ crate::closed_enum! {
 /// 消费一件退回时实际落到的资产效果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConsumeEffect {
-    /// 收回原件。
     RecoverOriginal,
-    /// 收回载体。
     RecoverCarrier,
     /// 现金回补：同事务写资金回补并解除 UID 阻断。
     ReturnCash,

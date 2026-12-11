@@ -18,13 +18,9 @@ crate::closed_enum! {
     /// 旧拍卖 owner；只有既有拍卖路由无法归属时才由寄售隔离交接。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum LegacyAuctionOwner {
-        /// 旧拍卖卖款退回。
         SellerPayout => "seller_payout",
-        /// 旧拍卖买家退款。
         BuyerRefund => "buyer_refund",
-        /// 旧拍卖流拍返还。
         UnsoldReturn => "unsold_return",
-        /// 旧拍卖撤拍返还。
         WithdrawnReturn => "withdrawn_return",
         /// main 旧恢复记录的装备 COD 付款义务。
         WinnerEquipmentCod => "winner_equipment_cod",
@@ -108,7 +104,6 @@ crate::closed_enum! {
     /// 原信附件种类。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum EnvelopeItemKind {
-        /// 可识别装备。
         Equipment => "equipment",
         /// Credits 附件。
         Credits => "credits",
@@ -124,7 +119,6 @@ crate::closed_enum! {
 pub struct EnvelopeItemObservation {
     /// 原始附件序号，从 1 开始。
     pub ordinal: u32,
-    /// 附件种类。
     pub kind: EnvelopeItemKind,
     /// 页面显示名；用于系统领取 marker 的逐项配对。
     pub display_name: Option<String>,
@@ -140,7 +134,6 @@ pub struct EnvelopeItemObservation {
     pub seller_user_id: Option<UserId>,
     /// Bot 在原世界确认可交易。
     pub tradeable: bool,
-    /// 历史门通过。
     pub history_ok: bool,
     /// 受保护凭证引用。
     pub protected_ref: Option<uuid::Uuid>,
@@ -150,9 +143,7 @@ crate::closed_enum! {
     /// 预约在锁内的有效状态。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ReservationState {
-        /// 当前有效。
         Active => "active",
-        /// 已换发或取消。
         Retired => "retired",
         /// 已被一次接受消费。
         Consumed => "consumed",
@@ -164,19 +155,14 @@ crate::closed_enum! {
 pub struct ReservationBinding {
     /// 预约 UUID。
     pub reservation_id: uuid::Uuid,
-    /// 预约代。
     pub generation: u64,
-    /// 目标挂单。
     pub listing_id: uuid::Uuid,
     /// 签发时冻结的挂单版本。
     pub listing_version: ListingVersion,
-    /// 卖家。
     pub seller_user_id: UserId,
     /// 世界与规范 EID。
     pub equipment: ListingEquipmentIdentity,
-    /// 预约截止。
     pub expires_at: Timestamp,
-    /// 锁内状态。
     pub state: ReservationState,
 }
 
@@ -204,13 +190,10 @@ pub struct EnvelopeObservation {
     pub observation_id: uuid::Uuid,
     /// 证据会话绑定摘要。
     pub session_binding_digest: [u8; 32],
-    /// 冻结清单摘要。
     pub manifest_digest: [u8; 32],
-    /// 解析器版本。
     pub parser_version: String,
     /// 主题是否为 `consign`。
     pub subject_is_consign: bool,
-    /// 发件人身份关系。
     pub sender_identity: SenderIdentity,
     /// 列表与详情清单一致。
     pub list_detail_consistent: bool,
@@ -218,7 +201,6 @@ pub struct EnvelopeObservation {
     pub asset_count: Option<u32>,
     /// 重复原文 EID。
     pub duplicate_raw_eid: bool,
-    /// 规范别名歧义。
     pub canonical_alias_ambiguous: bool,
     /// 存在未知附件。
     pub unknown_attachment: bool,
@@ -254,36 +236,27 @@ pub struct EnvelopeCapabilities {
 pub struct LockedEnvelopeFacts {
     /// 稳定原信键；认证 UID 尚不能建立时为空。
     pub mail_key: Option<OriginalMailKey>,
-    /// 一次原观察。
     pub observation: EnvelopeObservation,
-    /// 涉及的当前预约。
     pub reservations: Vec<ReservationBinding>,
     /// 发件人对应的唯一卖家。
     pub envelope_seller_user_id: Option<UserId>,
-    /// 收件能力。
     pub capabilities: EnvelopeCapabilities,
     /// 临时读取失败。
     pub read_failure: bool,
     /// 是否已有最终决定。
     pub already_decided: bool,
-    /// 锁后数据库时刻。
     pub now: Timestamp,
 }
 
 /// 一一对应且可接受的整封中的一件。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MatchedDepositItem {
-    /// 原始附件序号。
     pub ordinal: u32,
-    /// 目标挂单。
     pub listing_id: uuid::Uuid,
-    /// 冻结挂单版本。
     pub listing_version: ListingVersion,
-    /// 卖家。
     pub seller_user_id: UserId,
     /// 预约 UUID。
     pub reservation_id: uuid::Uuid,
-    /// 预约代。
     pub reservation_generation: u64,
     /// 世界与规范 EID。
     pub equipment: ListingEquipmentIdentity,
@@ -297,9 +270,7 @@ crate::closed_enum! {
     pub enum ReturnItemReason {
         /// 未登记。
         Unregistered => "unregistered",
-        /// 错人。
         WrongRecipient => "wrong_recipient",
-        /// 预约过期。
         ReservationExpired => "reservation_expired",
         /// 预约已撤销或消费。
         ReservationNotActive => "reservation_not_active",
@@ -317,11 +288,9 @@ crate::closed_enum! {
 /// 原拒件清单中的一件。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReturnItem {
-    /// 原始附件序号。
     pub ordinal: u32,
     /// 规范 EID；无法读取时为空。
     pub canonical_eid: Option<String>,
-    /// 拒收原因。
     pub reason: ReturnItemReason,
 }
 
@@ -337,7 +306,6 @@ pub struct ReturnManifest {
 pub struct TrustedConsignmentRts {
     /// RTS 主题与后缀证明的原寄售义务。
     pub obligation_id: uuid::Uuid,
-    /// 原发送轮。
     pub original_round: u32,
 }
 
@@ -376,6 +344,5 @@ pub enum EnvelopeRoute {
     LegacyAuction(LegacyAuctionOwner),
     /// 保留原定位，稍后重读。
     Pending(PendingReason),
-    /// 寄售自己的决定。
     Consignment(EnvelopeDecision),
 }

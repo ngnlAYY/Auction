@@ -25,7 +25,6 @@ string_enum! {
         RefundLost => "refund_lost",
         /// 换季清空后全额退款。
         RefundSeason => "refund_season",
-        /// 保留原受益用途。
         RetainEntitlement => "retain_entitlement",
         /// 补寄原件：只开新轮，上一轮必须已明确封闭。
         RedispatchOriginal => "redispatch_original",
@@ -35,7 +34,6 @@ string_enum! {
 string_enum! {
     /// recheck 回执的固定操作名。
     pub enum RecheckOperation {
-        /// 排入订单复核。
         Recheck => "recheck",
     }
 }
@@ -43,7 +41,6 @@ string_enum! {
 string_enum! {
     /// recheck 回执的固定处置。
     pub enum RecheckDisposition {
-        /// 复核工作已排队。
         RecheckQueued => "recheck_queued",
     }
 }
@@ -51,7 +48,6 @@ string_enum! {
 string_enum! {
     /// resolve 回执的固定操作名。
     pub enum ResolveOperation {
-        /// 订单处置。
         Resolve => "resolve",
     }
 }
@@ -106,7 +102,6 @@ json_object! {
     /// resolve 的成功回执：处置已记录（200），或补寄已排队（202，只含将要开的新轮 ID）。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum ResolveOrderReceiptV2 {
-        /// 处置已记录。
         ResolutionRecorded {
             /// 固定 v2。
             schema_version: u16,
