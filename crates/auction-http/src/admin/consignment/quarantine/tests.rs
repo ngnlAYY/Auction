@@ -60,6 +60,15 @@ const OTHER_COMMAND: Uuid = fixture_uuid(0x61);
 const HOLD: Uuid = fixture_uuid(0x70);
 const REASON: &str = "运营夹具：重复记录";
 
+/// 生成只返回 `Unavailable` 的端口方法；本文件的替身只实现被测路径用到的方法。
+macro_rules! unavailable {
+    ($($name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty;)+) => {$(
+        fn $name(&self, $($arg: $ty),*) -> ConsignmentFuture<'_, $ret> {
+            Box::pin(async { Err(ConsignmentError::Unavailable) })
+        }
+    )+};
+}
+
 const fn fixture_uuid(suffix: u128) -> Uuid {
     Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0000 + suffix)
 }
@@ -260,20 +269,12 @@ impl Default for Backend {
 }
 
 impl OwnedListingReadV2 for Backend {
-    fn list_owned_v2(
-        &self,
-        _seller_user_id: UserId,
-        _query: PrivateListingQuery,
-    ) -> ConsignmentFuture<'_, ListingReadPage<PrivateListingV2>> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
-    }
-
-    fn owned_detail_v2(
-        &self,
-        _seller_user_id: UserId,
-        _listing_id: Uuid,
-    ) -> ConsignmentFuture<'_, Option<PrivateListingV2>> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
+    unavailable! {
+        list_owned_v2(
+            _seller_user_id: UserId,
+            _query: PrivateListingQuery,
+        ) -> ListingReadPage<PrivateListingV2>;
+        owned_detail_v2(_seller_user_id: UserId, _listing_id: Uuid) -> Option<PrivateListingV2>;
     }
 }
 
@@ -312,8 +313,8 @@ impl AdminListingReadV2 for Backend {
 }
 
 impl DepositRead for Backend {
-    fn status(&self) -> ConsignmentFuture<'_, DepositStatus> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
+    unavailable! {
+        status() -> DepositStatus;
     }
 
     fn instructions(
@@ -340,37 +341,21 @@ impl DepositRead for Backend {
 }
 
 impl ReservationStore for Backend {
-    fn issue_reservation(
-        &self,
-        _command: IssueReservationCommand,
-    ) -> ConsignmentFuture<'_, ReservationReceipt> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
-    }
-
-    fn expire_reservation(
-        &self,
-        _command: ExpireReservationCommand,
-    ) -> ConsignmentFuture<'_, ReservationRetired> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
-    }
-
-    fn replay_issue_reservation(
-        &self,
-        _seller_user_id: UserId,
-        _command_id: CommandId,
-        _listing_id: Uuid,
-        _request_hash: RequestHash,
-    ) -> ConsignmentFuture<'_, Option<ReservationReceipt>> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
+    unavailable! {
+        issue_reservation(_command: IssueReservationCommand) -> ReservationReceipt;
+        expire_reservation(_command: ExpireReservationCommand) -> ReservationRetired;
+        replay_issue_reservation(
+            _seller_user_id: UserId,
+            _command_id: CommandId,
+            _listing_id: Uuid,
+            _request_hash: RequestHash,
+        ) -> Option<ReservationReceipt>;
     }
 }
 
 impl CustodyControlStore for Backend {
-    fn request_withdrawal(
-        &self,
-        _command: WithdrawDepositCommand,
-    ) -> ConsignmentFuture<'_, WithdrawDepositReceipt> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
+    unavailable! {
+        request_withdrawal(_command: WithdrawDepositCommand) -> WithdrawDepositReceipt;
     }
 
     fn set_operations_hold(
@@ -478,18 +463,13 @@ impl CustodyControlStore for Backend {
 }
 
 impl EnvelopeStore for Backend {
-    fn decide_envelope(
-        &self,
-        _command: auction_application::consignment::DecideEnvelopeCommand,
-    ) -> ConsignmentFuture<'_, auction_application::consignment::EnvelopeReceipt> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
-    }
-
-    fn append_quarantine_observation(
-        &self,
-        _command: auction_application::consignment::AppendQuarantineObservationCommand,
-    ) -> ConsignmentFuture<'_, auction_application::consignment::ObservationReceipt> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
+    unavailable! {
+        decide_envelope(
+            _command: auction_application::consignment::DecideEnvelopeCommand,
+        ) -> auction_application::consignment::EnvelopeReceipt;
+        append_quarantine_observation(
+            _command: auction_application::consignment::AppendQuarantineObservationCommand,
+        ) -> auction_application::consignment::ObservationReceipt;
     }
 
     fn recheck_quarantine(
@@ -538,34 +518,18 @@ impl EnvelopeStore for Backend {
 }
 
 impl DispositionStore for Backend {
-    fn start_disposition_write(
-        &self,
-        _command: StartDispositionWriteCommand,
-    ) -> ConsignmentFuture<'_, WriteStartOutcome> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
-    }
-
-    fn apply_mail_proof(
-        &self,
-        _command: ApplyMailProofCommand,
-    ) -> ConsignmentFuture<'_, auction_application::consignment::ProofReceipt> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
+    unavailable! {
+        start_disposition_write(_command: StartDispositionWriteCommand) -> WriteStartOutcome;
+        apply_mail_proof(
+            _command: ApplyMailProofCommand,
+        ) -> auction_application::consignment::ProofReceipt;
     }
 }
 
 impl SeasonStore for Backend {
-    fn queue_season_notice(
-        &self,
-        _command: SeasonNoticeCommand,
-    ) -> ConsignmentFuture<'_, SeasonNoticeReceipt> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
-    }
-
-    fn close_season(
-        &self,
-        _command: SeasonCloseCommand,
-    ) -> ConsignmentFuture<'_, SeasonCloseReceipt> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
+    unavailable! {
+        queue_season_notice(_command: SeasonNoticeCommand) -> SeasonNoticeReceipt;
+        close_season(_command: SeasonCloseCommand) -> SeasonCloseReceipt;
     }
 }
 
@@ -579,32 +543,15 @@ impl ListingCommandStore for Backend {
         Box::pin(async { Err(ConsignmentError::Unavailable) })
     }
 
-    fn reprice(
-        &self,
-        _command: auction_application::consignment::RepriceListingCommand,
-    ) -> ConsignmentFuture<'_, ListingCommandOutcome<ListingPriceReceipt>> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
-    }
-
-    fn withdraw(
-        &self,
-        _command: auction_application::consignment::WithdrawListingCommand,
-    ) -> ConsignmentFuture<'_, ListingCommandOutcome<ListingClosed>> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
-    }
-
-    fn apply_lookup(
-        &self,
-        _command: ApplyListingLookupCommand,
-    ) -> ConsignmentFuture<'_, ListingCommandOutcome<ListingLookupEffect>> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
-    }
-
-    fn auto_close(
-        &self,
-        _command: AutoCloseListingCommand,
-    ) -> ConsignmentFuture<'_, ListingCommandOutcome<ListingAutoCloseEffect>> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
+    unavailable! {
+        reprice(
+            _command: auction_application::consignment::RepriceListingCommand,
+        ) -> ListingCommandOutcome<ListingPriceReceipt>;
+        withdraw(
+            _command: auction_application::consignment::WithdrawListingCommand,
+        ) -> ListingCommandOutcome<ListingClosed>;
+        apply_lookup(_command: ApplyListingLookupCommand) -> ListingCommandOutcome<ListingLookupEffect>;
+        auto_close(_command: AutoCloseListingCommand) -> ListingCommandOutcome<ListingAutoCloseEffect>;
     }
 
     fn admin_delist(

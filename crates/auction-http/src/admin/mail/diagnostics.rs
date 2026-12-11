@@ -1,7 +1,7 @@
 //! 将数据库已完成 MID 与 Worker 运行观测组合成可选安全投影；不增加任何写入。
 
 use auction_application::admin::AdminMailPollState;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::mail::{MailPollProgressSnapshot, is_safe_mail_poll_id};
 use auction_application::operations::{WorkerControlCondition, WorkerControlMailProgress};
 use auction_contracts::{
@@ -24,11 +24,10 @@ pub(super) async fn read_polling_diagnostics(
             Ok(progress) => progress,
             Err(diagnostic_cause) => {
                 // 显式诊断请求下保留安全失败分类，便于区分超时/拒绝/未装配；不记录正文。
-                diagnostics::warn(
+                diagnostics::warn_plain(
                     "admin_mail",
                     "read_worker_progress",
                     DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                    DiagnosticContext::default(),
                 );
                 WorkerControlMailProgress::unavailable(WorkerControlCondition::Unavailable)
             }

@@ -7,11 +7,11 @@ use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::settlement::SettlementReturnError;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use uuid::Uuid;
 
 use crate::diagnostics;
-use crate::errors::{CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_error};
+use crate::errors::{CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_response};
 use crate::query::parse_canonical_uuid;
 
 /// 端口未装配（未配置数据库）时的稳定 501。
@@ -22,10 +22,11 @@ pub(super) fn feature_unavailable() -> Response {
 /// 路径中的案件 ID 只接受规范小写、非零 UUID，避免把自由文本扩展成全表扫描。
 pub(super) fn parse_return_id(value: &str) -> Result<Uuid, Box<Response>> {
     parse_canonical_uuid(value).ok_or_else(|| {
-        Box::new(
-            api_error(StatusCode::BAD_REQUEST, "invalid_settlement_return_id", "结算退件 ID 无效")
-                .into_response(),
-        )
+        Box::new(api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_settlement_return_id",
+            "结算退件 ID 无效",
+        ))
     })
 }
 
@@ -45,10 +46,11 @@ pub(super) fn map_settlement_return_error(
             crate::errors::feature_unavailable(CAPABILITY_NOT_PROVIDED)
         }
         ApplicationError::SettlementReturn(error) => business_error(error),
-        _ => {
-            api_error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
-                .into_response()
-        }
+        _ => api_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "temporarily_unavailable",
+            "服务暂时不可用",
+        ),
     };
     diagnostics::mapped_response("admin_settlement_returns", operation, diagnostic_kind, response)
 }
@@ -113,7 +115,7 @@ fn business_error(error: SettlementReturnError) -> Response {
             (StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
         }
     };
-    api_error(status, code, message).into_response()
+    api_response(status, code, message)
 }
 
 #[cfg(test)]

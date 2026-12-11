@@ -11,7 +11,7 @@ use axum::{
 use super::boundary::{feature_unavailable, map_settlement_return_error, parse_return_id};
 use super::filters::{ListQuery, list_query};
 use super::mapping::{map_detail, map_page};
-use crate::errors::query_rejection;
+use crate::errors::{Reject, query_rejection, require_empty_query};
 use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
@@ -20,26 +20,20 @@ pub(crate) async fn list(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
     let Ok(ListQuery { page, request }) = list_query(&uri) else {
-        return query_rejection().into_response();
+        return Err(query_rejection().into());
     };
-    let Some(port) = state.settlement_returns() else {
-        return feature_unavailable();
-    };
+    let port = state.settlement_returns().ok_or_else(feature_unavailable)?;
     let (limit, offset) = (request.limit, request.offset);
-    let result = match port.list_settlement_returns(request).await {
-        Ok(result) => result,
-        Err(error) => return map_settlement_return_error("list", error),
-    };
-    let Some(response) = map_page(result, page, limit, offset) else {
-        return internal_error();
-    };
-    (StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("结算退件列表已加载", response)))
-        .into_response()
+    let result = port
+        .list_settlement_returns(request)
+        .await
+        .map_err(|error| map_settlement_return_error("list", error))?;
+    let response = map_page(result, page, limit, offset).ok_or_else(internal_error)?;
+    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("结算退件列表已加载", response)))
+        .into_response())
 }
 
 /// 读取单个案件详情：事件、派发链、Take、代管、资产位置、允许动作与阻断原因。
@@ -48,29 +42,18 @@ pub(crate) async fn detail(
     Path(return_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return query_rejection().into_response();
-    }
-    let return_id = match parse_return_id(&return_id) {
-        Ok(return_id) => return_id,
-        Err(response) => return *response,
-    };
-    let Some(port) = state.settlement_returns() else {
-        return feature_unavailable();
-    };
-    let detail = match port.settlement_return_detail(return_id).await {
-        Ok(detail) => detail,
-        Err(error) => return map_settlement_return_error("detail", error),
-    };
-    let Some(response) = map_detail(detail, return_id) else {
-        return internal_error();
-    };
-    (StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("结算退件详情已加载", response)))
-        .into_response()
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    require_empty_query(&uri, "查询参数无效")?;
+    let return_id = parse_return_id(&return_id)?;
+    let port = state.settlement_returns().ok_or_else(feature_unavailable)?;
+    let detail = port
+        .settlement_return_detail(return_id)
+        .await
+        .map_err(|error| map_settlement_return_error("detail", error))?;
+    let response = map_detail(detail, return_id).ok_or_else(internal_error)?;
+    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("结算退件详情已加载", response)))
+        .into_response())
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@ use auction_domain::{SettlementObligationKind, SettlementReturnCaseStatus};
 use axum::http::Uri;
 
 use crate::admin::delivery::{parse_optional_reference, parse_optional_timestamp};
-use crate::query::{page_offset, parse_positive_i64, parse_query};
+use crate::query::{parse_page, parse_query};
 
 /// 列表缺省页长。
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -44,13 +44,12 @@ pub(super) fn list_query(uri: &Uri) -> Result<ListQuery, ()> {
     if query.values().any(String::is_empty) {
         return Err(());
     }
-    let page = parse_positive_i64(query.get("page"), 1, None)?;
-    let page_size = parse_positive_i64(
-        query.get("page_size"),
+    let (page, page_size, offset) = parse_page(
+        &query,
         DEFAULT_PAGE_SIZE,
         Some(MAX_SETTLEMENT_RETURN_PAGE_SIZE),
+        Some(MAX_SETTLEMENT_RETURN_OFFSET),
     )?;
-    let offset = page_offset(page, page_size, Some(MAX_SETTLEMENT_RETURN_OFFSET)).ok_or(())?;
     let open_only = match query.get("open_only").map(String::as_str) {
         None | Some("false") => false,
         Some("true") => true,

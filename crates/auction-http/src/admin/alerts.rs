@@ -30,7 +30,9 @@ use axum::{
 use uuid::Uuid;
 
 use crate::diagnostics;
-use crate::errors::{api_error, invalid_json, invalid_query, storage_unavailable};
+use crate::errors::{
+    Reject, api_response, invalid_json, invalid_query, require_empty_query, storage_unavailable,
+};
 use crate::mapping::timestamp;
 use crate::query::{parse_positive_i64, parse_query};
 use crate::session::{authenticated_admin_mutation, authenticated_admin_session};
@@ -43,56 +45,48 @@ pub(crate) async fn list(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    let query = match parse_query(&uri, &["status", "source", "page", "page_size", "include"]) {
-        Ok(query) => query,
-        Err(()) => return invalid_query("告警查询参数无效"),
-    };
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    let query = parse_query(&uri, &["status", "source", "page", "page_size", "include"])
+        .map_err(|()| invalid_query("告警查询参数无效"))?;
     let include_incident_generation = match query.get("include").map(String::as_str) {
         None => false,
         Some("incident_generation") => true,
-        Some(_) => return invalid_query("附加字段无效"),
+        Some(_) => return Err(invalid_query("附加字段无效").into()),
     };
     let filter = match query.get("status").map(String::as_str) {
         None => OperationsAlertFilter::Active,
         Some(value) => match OperationsAlertFilter::parse(value) {
             Some(filter) => filter,
-            None => return invalid_query("告警查询参数无效"),
+            None => return Err(invalid_query("告警查询参数无效").into()),
         },
     };
     let source = match query.get("source") {
         None => None,
         Some(value) => match OperationsAlertSource::parse(value) {
             Some(source) => Some(source),
-            None => return invalid_query("告警查询参数无效"),
+            None => return Err(invalid_query("告警查询参数无效").into()),
         },
     };
-    let page = match parse_positive_i64(query.get("page"), 1, Some(i64::MAX / 2)) {
-        Ok(page) => page,
-        Err(()) => return invalid_query("告警查询参数无效"),
-    };
-    let page_size = match parse_positive_i64(
+    let page = parse_positive_i64(query.get("page"), 1, Some(i64::MAX / 2))
+        .map_err(|()| invalid_query("告警查询参数无效"))?;
+    let page_size = parse_positive_i64(
         query.get("page_size"),
         DEFAULT_PAGE_SIZE,
         Some(MAX_OPERATIONS_ALERT_CONSOLE_PAGE_SIZE),
-    ) {
-        Ok(page_size) => page_size,
-        Err(()) => return invalid_query("告警查询参数无效"),
-    };
+    )
+    .map_err(|()| invalid_query("告警查询参数无效"))?;
     let request = OperationsAlertConsoleQuery { filter, source, page, page_size };
     if request.validate().is_err() {
-        return invalid_query("告警查询参数无效");
+        return Err(invalid_query("告警查询参数无效").into());
     }
-    let Some(console) = state.operations_alert_console() else {
-        return storage_unavailable("告警台需要已配置的数据库");
-    };
-    match console.list_alerts(request, Timestamp::now()).await {
+    let console = state
+        .operations_alert_console()
+        .ok_or_else(|| storage_unavailable("告警台需要已配置的数据库"))?;
+    Ok(match console.list_alerts(request, Timestamp::now()).await {
         Ok(page) => list_response(page, include_incident_generation),
         Err(error) => map_error("list_alerts", error),
-    }
+    })
 }
 
 fn list_response(page: OperationsAlertConsolePage, include_incident_generation: bool) -> Response {
@@ -119,33 +113,23 @@ pub(crate) async fn webhooks(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    let query = match parse_query(&uri, &["limit"]) {
-        Ok(query) => query,
-        Err(()) => return invalid_query("告警查询参数无效"),
-    };
-    let limit = match parse_positive_i64(
-        query.get("limit"),
-        50,
-        Some(MAX_OPERATIONS_ALERT_WEBHOOK_VIEW as i64),
-    ) {
-        Ok(limit) => limit,
-        Err(()) => return invalid_query("告警查询参数无效"),
-    };
-    let Some(console) = state.operations_alert_console() else {
-        return storage_unavailable("webhook 运营视图需要已配置的数据库");
-    };
-    match console.list_webhook_deliveries(limit as usize).await {
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    let query = parse_query(&uri, &["limit"]).map_err(|()| invalid_query("告警查询参数无效"))?;
+    let limit =
+        parse_positive_i64(query.get("limit"), 50, Some(MAX_OPERATIONS_ALERT_WEBHOOK_VIEW as i64))
+            .map_err(|()| invalid_query("告警查询参数无效"))?;
+    let console = state
+        .operations_alert_console()
+        .ok_or_else(|| storage_unavailable("webhook 运营视图需要已配置的数据库"))?;
+    Ok(match console.list_webhook_deliveries(limit as usize).await {
         Ok(entries) => Json(ApiResponse::ok(
             "ok",
             AdminAlertWebhookListResponse { entries: entries.iter().map(map_webhook).collect() },
         ))
         .into_response(),
         Err(error) => map_error("list_webhook_deliveries", error),
-    }
+    })
 }
 
 /// 读取导航待办计数：人工对账、待确认恢复、活动告警；带 `include=settlement_returns` 时追加
@@ -154,18 +138,13 @@ pub(crate) async fn pending_counts(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    let include_returns = match pending_counts_projection(&uri) {
-        Ok(include_returns) => include_returns,
-        Err(response) => return *response,
-    };
-    let Some(console) = state.operations_alert_console() else {
-        return storage_unavailable("待办计数需要已配置的数据库");
-    };
-    match console.pending_counts().await {
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    let include_returns = pending_counts_projection(&uri)?;
+    let console = state
+        .operations_alert_console()
+        .ok_or_else(|| storage_unavailable("待办计数需要已配置的数据库"))?;
+    Ok(match console.pending_counts().await {
         Ok(counts) => Json(ApiResponse::ok(
             "ok",
             AdminPendingCountsResponse {
@@ -177,7 +156,7 @@ pub(crate) async fn pending_counts(
         ))
         .into_response(),
         Err(error) => map_error("read_pending_counts", error),
-    }
+    })
 }
 
 /// 待办计数的响应投影：缺省是已发布的三字段闭集；只接受可选的 `include=settlement_returns`
@@ -201,25 +180,15 @@ pub(crate) async fn acknowledge(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let identity = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok((_, identity)) => identity,
-        Err(response) => return *response,
-    };
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return invalid_query("告警查询参数无效");
-    }
-    let Some(fingerprint) = parse_alert_id(&alert_id) else {
-        return invalid_alert();
-    };
-    let command = match acknowledge_command(&body, fingerprint, identity.actor) {
-        Ok(command) => command,
-        Err(response) => return *response,
-    };
-    let Some(console) = state.operations_alert_console() else {
-        return storage_unavailable("告警台需要已配置的数据库");
-    };
-    match console.acknowledge_alert(command).await {
+) -> Result<Response, Reject> {
+    let identity = authenticated_admin_mutation(&state, &headers, address).await?.1;
+    require_empty_query(&uri, "告警查询参数无效")?;
+    let fingerprint = parse_alert_id(&alert_id).ok_or_else(invalid_alert)?;
+    let command = acknowledge_command(&body, fingerprint, identity.actor)?;
+    let console = state
+        .operations_alert_console()
+        .ok_or_else(|| storage_unavailable("告警台需要已配置的数据库"))?;
+    Ok(match console.acknowledge_alert(command).await {
         Ok(result) => Json(ApiResponse::ok(
             "ok",
             AdminAlertCommandResponse {
@@ -233,7 +202,7 @@ pub(crate) async fn acknowledge(
         ))
         .into_response(),
         Err(error) => map_error("acknowledge_alert", error),
-    }
+    })
 }
 
 /// 静默一条活动告警到指定时间；只抑制重复通知。
@@ -244,25 +213,15 @@ pub(crate) async fn silence(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let identity = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok((_, identity)) => identity,
-        Err(response) => return *response,
-    };
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return invalid_query("告警查询参数无效");
-    }
-    let Some(fingerprint) = parse_alert_id(&alert_id) else {
-        return invalid_alert();
-    };
-    let command = match silence_command(&body, fingerprint, identity.actor) {
-        Ok(command) => command,
-        Err(response) => return *response,
-    };
-    let Some(console) = state.operations_alert_console() else {
-        return storage_unavailable("告警台需要已配置的数据库");
-    };
-    match console.silence_alert(command).await {
+) -> Result<Response, Reject> {
+    let identity = authenticated_admin_mutation(&state, &headers, address).await?.1;
+    require_empty_query(&uri, "告警查询参数无效")?;
+    let fingerprint = parse_alert_id(&alert_id).ok_or_else(invalid_alert)?;
+    let command = silence_command(&body, fingerprint, identity.actor)?;
+    let console = state
+        .operations_alert_console()
+        .ok_or_else(|| storage_unavailable("告警台需要已配置的数据库"))?;
+    Ok(match console.silence_alert(command).await {
         Ok(result) => Json(ApiResponse::ok(
             "ok",
             AdminAlertCommandResponse {
@@ -276,7 +235,7 @@ pub(crate) async fn silence(
         ))
         .into_response(),
         Err(error) => map_error("silence_alert", error),
-    }
+    })
 }
 
 fn acknowledge_command(
@@ -374,12 +333,10 @@ fn map_error(operation: &'static str, error: ApplicationError) -> Response {
     let response = match &error {
         ApplicationError::OperationsAlert(OperationsAlertError::Invalid) => invalid_alert(),
         ApplicationError::OperationsAlert(OperationsAlertError::IdentityConflict) => {
-            api_error(StatusCode::CONFLICT, "command_conflict", "同一命令 ID 已用于不同请求")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "command_conflict", "同一命令 ID 已用于不同请求")
         }
         ApplicationError::OperationsAlert(OperationsAlertError::StaleClaim) => {
-            api_error(StatusCode::CONFLICT, "alert_stale", "告警状态已变化，请刷新后重试")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "alert_stale", "告警状态已变化，请刷新后重试")
         }
         _ => storage_unavailable("告警台暂不可用"),
     };
@@ -387,12 +344,12 @@ fn map_error(operation: &'static str, error: ApplicationError) -> Response {
 }
 
 fn invalid_alert() -> Response {
-    api_error(StatusCode::BAD_REQUEST, "invalid_alert_command", "告警命令参数无效").into_response()
+    api_response(StatusCode::BAD_REQUEST, "invalid_alert_command", "告警命令参数无效")
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{borrow::Cow, future::ready, sync::Arc};
+    use std::{future::ready, sync::Arc};
 
     use auction_application::core::ApplicationFuture;
     use auction_application::operations::{
@@ -402,30 +359,16 @@ mod tests {
         OperationsAlertKind, OperationsAlertSignal, OperationsAlertSilenceCommand,
         OperationsAlertSource, OperationsAlertWebhookEntry,
     };
-    use auction_application::public::{AdminLoginResult, AdminSessionIdentity, AdminSessionPort};
     use auction_contracts::{AdminAlertAcknowledgeRequest, AdminAlertSilenceRequest};
     use auction_time::{Duration, Timestamp};
-    use axum::Router;
     use axum::body::{Body, to_bytes};
-    use axum::http::{Method, Request, StatusCode, Uri, header};
+    use axum::http::{Method, StatusCode, Uri};
     use axum::response::Response;
     use serde_json::{Value, json};
-    use tower::ServiceExt;
 
     use super::{acknowledge_command, pending_counts_projection, silence_command};
-    use crate::{AdminApiState, AdminHttpSecurity, AdminPorts, admin_router};
-
-    struct NoAssets;
-
-    impl rust_embed::RustEmbed for NoAssets {
-        fn get(_path: &str) -> Option<rust_embed::EmbeddedFile> {
-            None
-        }
-
-        fn iter() -> impl Iterator<Item = Cow<'static, str>> {
-            std::iter::empty()
-        }
-    }
+    use crate::AdminApiState;
+    use crate::server::contract_fixtures::{admin_request, admin_state};
 
     fn collection_overdue_signal() -> OperationsAlertSignal {
         OperationsAlertSignal::new(
@@ -439,44 +382,6 @@ mod tests {
     }
 
     struct AlertTestPorts;
-
-    impl AdminSessionPort for AlertTestPorts {
-        fn login(
-            &self,
-            _actor: String,
-            _secret: Vec<u8>,
-            _now: Timestamp,
-        ) -> ApplicationFuture<'_, AdminLoginResult> {
-            panic!("告警路由测试使用既有会话")
-        }
-
-        fn current(
-            &self,
-            raw_token: String,
-            raw_csrf_token: String,
-            now: Timestamp,
-        ) -> ApplicationFuture<'_, AdminSessionIdentity> {
-            assert_eq!((raw_token.as_str(), raw_csrf_token.as_str()), ("fixture", "fixture"));
-            Box::pin(ready(Ok(AdminSessionIdentity {
-                actor: "operator".to_owned(),
-                expires_at: now + Duration::minutes(15),
-                absolute_expires_at: now + Duration::hours(8),
-            })))
-        }
-
-        fn touch(
-            &self,
-            raw_token: String,
-            raw_csrf_token: String,
-            now: Timestamp,
-        ) -> ApplicationFuture<'_, AdminSessionIdentity> {
-            self.current(raw_token, raw_csrf_token, now)
-        }
-
-        fn logout(&self, _raw_token: String, _now: Timestamp) -> ApplicationFuture<'_, ()> {
-            panic!("告警路由测试无需退出会话")
-        }
-    }
 
     impl OperationsAlertConsole for AlertTestPorts {
         fn list_alerts(
@@ -563,38 +468,17 @@ mod tests {
         }
     }
 
-    fn test_router() -> Router {
-        let state = AdminApiState::new(
-            AdminPorts { session: Some(Arc::new(AlertTestPorts)), ..Default::default() },
-            AdminHttpSecurity::default(),
-        )
-        .with_operations_alert_console(Some(Arc::new(AlertTestPorts)));
-        admin_router::<NoAssets>("test", state.http_boundary()).with_state(state)
+    fn test_state() -> AdminApiState {
+        admin_state().with_operations_alert_console(Some(Arc::new(AlertTestPorts)))
     }
 
     async fn request(
-        app: &Router,
+        state: &AdminApiState,
         method: Method,
         uri: &str,
         body: Vec<u8>,
     ) -> (StatusCode, Value) {
-        let response = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method(method)
-                    .uri(uri)
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .header(
-                        header::COOKIE,
-                        "auction_admin_session=fixture; auction_admin_csrf=fixture",
-                    )
-                    .header("x-csrf-token", "fixture")
-                    .body(Body::from(body))
-                    .expect("构造告警 HTTP 请求"),
-            )
-            .await
-            .expect("调用告警路由");
+        let response = admin_request(state.clone(), method, uri, Body::from(body)).await;
         let status = response.status();
         let body = to_bytes(response.into_body(), usize::MAX).await.expect("读取告警 HTTP 响应");
         (status, serde_json::from_slice(&body).expect("告警响应是 JSON"))
@@ -684,7 +568,7 @@ mod tests {
 
     #[tokio::test]
     async fn alert_list_serializes_the_selected_projection() {
-        let app = test_router();
+        let app = test_state();
         let mut expected: Value = serde_json::from_str(include_str!(
             "../../../auction-contracts/tests/fixtures/admin/alerts-list.json"
         ))
@@ -714,7 +598,7 @@ mod tests {
 
     #[tokio::test]
     async fn alert_list_rejects_invalid_include() {
-        let app = test_router();
+        let app = test_state();
         for (query, message) in [
             ("include=", "附加字段无效"),
             ("include=INCIDENT_GENERATION", "附加字段无效"),
@@ -735,7 +619,7 @@ mod tests {
     async fn webhook_and_alert_command_contract_fixtures() {
         use crate::server::contract_fixtures::assert_wire;
 
-        let app = test_router();
+        let app = test_state();
         for path in ["/api/v1/admin/alerts/webhooks", "/api/v1/admin/alerts/webhooks?limit=1"] {
             let (status, response) = request(&app, Method::GET, path, Vec::new()).await;
             assert_eq!(status, StatusCode::OK);
@@ -791,7 +675,7 @@ mod tests {
         };
         let escaped_reason = r"\u0061".repeat(reason.len());
         let oversized_reason = format!(r"{escaped_reason}\u0061");
-        let app = test_router();
+        let app = test_state();
         for (action, serialized, expected_size) in [
             ("acknowledge", serde_json::to_string(&acknowledge).expect("序列化确认请求"), 12_404),
             ("silence", serde_json::to_string(&silence).expect("序列化静默请求"), 12_429),
@@ -882,7 +766,7 @@ mod tests {
     async fn pending_count_contract_fixtures() {
         use crate::server::contract_fixtures::assert_wire;
 
-        let app = test_router();
+        let app = test_state();
         for (name, uri) in [
             ("admin/pending-counts", "/api/v1/admin/pending-counts"),
             (

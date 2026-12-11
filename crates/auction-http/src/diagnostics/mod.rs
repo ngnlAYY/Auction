@@ -121,6 +121,16 @@ pub(crate) fn warn(
     record(DiagnosticLevel::Warn, kind, phase, safe_kind, context);
 }
 
+/// [`warn`] 的默认上下文形态：无路由覆盖，供只带原因的调用点使用。
+pub(crate) fn warn_plain(kind: &'static str, phase: &'static str, safe_kind: SafeErrorKind) {
+    warn(kind, phase, safe_kind, DiagnosticContext::default());
+}
+
+/// [`error`] 的默认上下文形态。
+pub(crate) fn error_plain(kind: &'static str, phase: &'static str, safe_kind: SafeErrorKind) {
+    error(kind, phase, safe_kind, DiagnosticContext::default());
+}
+
 pub(crate) fn error(
     kind: &'static str,
     phase: &'static str,

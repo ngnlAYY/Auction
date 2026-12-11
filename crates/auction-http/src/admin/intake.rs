@@ -25,7 +25,9 @@ use axum::{
 };
 
 use crate::diagnostics;
-use crate::errors::{CAPABILITY_NOT_PROVIDED, api_error, feature_unavailable};
+use crate::errors::{
+    CAPABILITY_NOT_PROVIDED, Reject, api_response, feature_unavailable, require_empty_query,
+};
 use crate::middleware::boundary::request_id;
 use crate::query::parse_canonical_uuid;
 use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
@@ -43,55 +45,50 @@ pub(crate) async fn add_item(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if let Some(response) = mutation_boundary(&uri) {
-        return response;
-    }
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    mutation_boundary(&uri)?;
     if !matches!(world_id.as_str(), "main" | "isekai") {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_world", "拍卖世界无效").into_response();
+        return Err(api_response(StatusCode::BAD_REQUEST, "invalid_world", "拍卖世界无效").into());
     }
     let mut input: AdminIntakeRequest = match serde_json::from_slice(&body) {
         Ok(input) => input,
         Err(_) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效")
-                .into_response();
+            return Err(
+                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
+            );
         }
     };
-    let Some(command_id) = parse_canonical_uuid(&input.command_id) else {
-        return invalid_command();
-    };
+    let command_id = parse_canonical_uuid(&input.command_id).ok_or_else(invalid_command)?;
     let equipment_url = input.equipment_url.take().unwrap_or_default();
     let (source_kind, equipment, equipment_url) = match input.source_kind.as_deref() {
         None | Some("url") => {
             if equipment_url.is_empty() || input.equipment.is_some() {
-                return invalid_command();
+                return Err(invalid_command().into());
             }
             (Some(AdminIntakeSourceKind::Url), None, Some(equipment_url))
         }
         Some("json") => {
             if !equipment_url.is_empty() {
-                return invalid_command();
+                return Err(invalid_command().into());
             }
-            let Some(equipment) = input.equipment.take().and_then(into_canonical_equipment) else {
-                return invalid_command();
-            };
+            let equipment = input
+                .equipment
+                .take()
+                .and_then(into_canonical_equipment)
+                .ok_or_else(invalid_command)?;
             (Some(AdminIntakeSourceKind::Json), Some(equipment), None)
         }
-        Some(_) => return invalid_command(),
+        Some(_) => return Err(invalid_command().into()),
     };
     let expected_start_price = input.start_price;
     if !(1..=MAX_BID_AMOUNT).contains(&expected_start_price) {
-        return map_error(AdminIntakeError::InvalidCommand.into());
+        return Err(map_error(AdminIntakeError::InvalidCommand.into()).into());
     }
     let expected_player_id = input.player_id.trim().to_owned();
-    let Some(port) = state.admin_intake() else {
-        return feature_unavailable(EQUIPMENT_DATA_KEY_MISSING);
-    };
-    let result = match port
+    let port =
+        state.admin_intake().ok_or_else(|| feature_unavailable(EQUIPMENT_DATA_KEY_MISSING))?;
+    let result = port
         .add_item(AdminIntakeCommand {
             command_id: CommandId::from_uuid(command_id),
             world_id,
@@ -104,22 +101,19 @@ pub(crate) async fn add_item(
             request_id: request_id(&headers),
         })
         .await
-    {
-        Ok(result) => result,
-        Err(error) => return map_error(error),
-    };
+        .map_err(map_error)?;
     if result.validate().is_err()
         || result.start_price != expected_start_price
         || result.seller_player_id != expected_player_id
     {
-        return internal_error();
+        return Err(internal_error().into());
     }
-    (
+    Ok((
         StatusCode::CREATED,
         no_store_headers(),
         Json(ApiResponse::created("拍品已加入最新一期拍卖", map_result(result))),
     )
-        .into_response()
+        .into_response())
 }
 
 fn into_canonical_equipment(
@@ -150,8 +144,7 @@ fn into_canonical_equipment(
 }
 
 fn invalid_command() -> Response {
-    api_error(StatusCode::BAD_REQUEST, "invalid_auction_command", "后台拍品录入参数无效")
-        .into_response()
+    api_response(StatusCode::BAD_REQUEST, "invalid_auction_command", "后台拍品录入参数无效")
 }
 
 fn map_result(result: auction_application::admin::AdminIntakeResult) -> AdminIntakeResponse {
@@ -174,48 +167,39 @@ fn map_result(result: auction_application::admin::AdminIntakeResult) -> AdminInt
     }
 }
 
-fn mutation_boundary(uri: &Uri) -> Option<Response> {
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return Some(
-            api_error(StatusCode::BAD_REQUEST, "invalid_query", "拍品录入不接受查询参数")
-                .into_response(),
-        );
-    }
-    None
+fn mutation_boundary(uri: &Uri) -> Result<(), Reject> {
+    require_empty_query(uri, "拍品录入不接受查询参数")
 }
 
 fn map_error(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
     let body = || {
         match error {
-            ApplicationError::AdminIntake(AdminIntakeError::InvalidCommand) => {
-                api_error(StatusCode::BAD_REQUEST, "invalid_auction_intake", "后台拍品录入参数无效")
-                    .into_response()
-            }
-            ApplicationError::AdminIntake(AdminIntakeError::InvalidSource) => api_error(
+            ApplicationError::AdminIntake(AdminIntakeError::InvalidCommand) => api_response(
+                StatusCode::BAD_REQUEST,
+                "invalid_auction_intake",
+                "后台拍品录入参数无效",
+            ),
+            ApplicationError::AdminIntake(AdminIntakeError::InvalidSource) => api_response(
                 StatusCode::BAD_REQUEST,
                 "unsupported_equipment_source",
                 "装备 URL 或页面内容未通过安全校验",
-            )
-            .into_response(),
-            ApplicationError::AdminIntake(AdminIntakeError::SourceUnavailable) => api_error(
+            ),
+            ApplicationError::AdminIntake(AdminIntakeError::SourceUnavailable) => api_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "equipment_source_unavailable",
                 "装备页面暂时无法读取；请检查对应世界的 MM Cookie 或稍后重试",
-            )
-            .into_response(),
-            ApplicationError::AdminIntake(AdminIntakeError::SourceUnconfigured) => api_error(
+            ),
+            ApplicationError::AdminIntake(AdminIntakeError::SourceUnconfigured) => api_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "equipment_source_unavailable",
                 "装备来源尚未配置",
-            )
-            .into_response(),
-            ApplicationError::AdminIntake(AdminIntakeError::ExternalAccessPaused) => api_error(
+            ),
+            ApplicationError::AdminIntake(AdminIntakeError::ExternalAccessPaused) => api_response(
                 StatusCode::CONFLICT,
                 "external_access_paused",
                 "外部访问已暂停；请等待恢复或到期后重试",
-            )
-            .into_response(),
+            ),
             ApplicationError::CapabilityUnavailable(_) => {
                 feature_unavailable(CAPABILITY_NOT_PROVIDED)
             }
@@ -223,52 +207,46 @@ fn map_error(error: ApplicationError) -> Response {
             | ApplicationError::CommandLedger(CommandLedgerError::Conflict)
             | ApplicationError::CompetitionTransaction(
                 CompetitionTransactionError::CommandLedger(CommandLedgerError::Conflict),
-            ) => api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-                .into_response(),
+            ) => api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突"),
             // 入站目标与场次状态确定性地不允许当前写入（含唯一键冲突）：重试同一命令不会
             // 自愈，必须按冲突返回，而不是让客户端把它当作依赖暂时不可用继续重试。
             ApplicationError::CompetitionTransaction(
                 CompetitionTransactionError::Conflict | CompetitionTransactionError::InvalidState,
-            ) => api_error(
+            ) => api_response(
                 StatusCode::CONFLICT,
                 "invalid_auction_state",
                 "拍卖场次状态不允许当前录入命令",
-            )
-            .into_response(),
+            ),
             ApplicationError::CompetitionTransaction(
                 CompetitionTransactionError::AdminIntakeUnavailable
                 | CompetitionTransactionError::NotFound,
-            ) => api_error(
+            ) => api_response(
                 StatusCode::CONFLICT,
                 "auction_intake_unavailable",
                 "当前世界没有可接收拍品的草稿场次；请先创建草稿场次",
-            )
-            .into_response(),
+            ),
             // 沿用既有错误码，Admin 端按“无可接收场次”提示；说明文字指出赛季开始前停止收件。
             ApplicationError::CompetitionTransaction(CompetitionTransactionError::IntakeClosed) => {
-                api_error(
+                api_response(
                     StatusCode::CONFLICT,
                     "auction_intake_unavailable",
                     "赛季开始前已停止接收装备；新赛季开始后再录入",
                 )
-                .into_response()
             }
             ApplicationError::CompetitionTransaction(
                 CompetitionTransactionError::AdminIntakeSellerBlacklisted,
-            ) => api_error(
+            ) => api_response(
                 StatusCode::CONFLICT,
                 "seller_blacklisted",
                 "该玩家受黑名单限制；请解除限制或更换卖家",
-            )
-            .into_response(),
+            ),
             ApplicationError::CompetitionTransaction(
                 CompetitionTransactionError::AdminIntakeEquipmentConflict,
-            ) => api_error(
+            ) => api_response(
                 StatusCode::CONFLICT,
                 "equipment_conflict",
                 "该装备已存在于拍卖系统；请勿重复录入",
-            )
-            .into_response(),
+            ),
             // 密钥不可用、结果损坏、序列化及并发冲突等其余错误统一返回暂不可用。
             _ => temporarily_unavailable(),
         }
@@ -283,8 +261,7 @@ fn map_error(error: ApplicationError) -> Response {
 }
 
 fn temporarily_unavailable() -> Response {
-    api_error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
-        .into_response()
+    api_response(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
 }
 
 #[cfg(test)]
@@ -293,6 +270,7 @@ mod tests {
     use axum::body::Bytes;
     use axum::extract::{ConnectInfo, Path};
     use axum::http::{StatusCode, Uri};
+    use axum::response::IntoResponse;
     use serde_json::json;
 
     use super::add_item;
@@ -319,7 +297,8 @@ mod tests {
                 Uri::default(),
                 Bytes::from(body.to_string()),
             )
-            .await;
+            .await
+            .into_response();
             assert_code(response, status, code).await;
         }
     }

@@ -21,7 +21,7 @@ use axum::{
 };
 
 use super::{feature_unavailable, invalid_request, map_credential, map_error, mutation_boundary};
-use crate::errors::invalid_json;
+use crate::errors::{Reject, decode_json};
 use crate::middleware::boundary::request_id;
 use crate::session::{authenticated_admin_mutation, no_store_headers};
 use crate::state::AdminApiState;
@@ -33,64 +33,60 @@ pub(crate) async fn create(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if let Some(response) = mutation_boundary(&uri) {
-        return response;
-    }
-    let input: AdminCredentialCreateRequest = match serde_json::from_slice(&body) {
-        Ok(input) => input,
-        Err(_) => return invalid_json(),
-    };
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    mutation_boundary(&uri)?;
+    let input: AdminCredentialCreateRequest = decode_json(&body)?;
     if input.command_id.is_nil() {
-        return invalid_request("invalid_command_id", "命令 ID 无效");
+        return Err(invalid_request("invalid_command_id", "命令 ID 无效").into());
     }
     let kind = if input.kind.is_empty() {
         AdminCredentialKind::MailCookie
     } else {
         match AdminCredentialKind::parse(&input.kind) {
             Some(kind) => kind,
-            None => return invalid_request("invalid_credential_kind", "凭据类型无效"),
+            None => return Err(invalid_request("invalid_credential_kind", "凭据类型无效").into()),
         }
     };
     let world = match AdminCredentialWorld::parse(&input.world) {
         Some(world) => world,
-        None => return invalid_request("invalid_credential_world", "凭据 world 无效"),
+        None => return Err(invalid_request("invalid_credential_world", "凭据 world 无效").into()),
     };
     if !auction_application::admin::valid_credential_player_name(kind, input.player_name.as_deref())
     {
-        return invalid_request(
+        return Err(invalid_request(
             "invalid_credential_player_name",
             "预期玩家名称无效或凭据类型不支持",
-        );
+        )
+        .into());
     }
     let source = match input.login {
         Some(login) if input.secret.is_empty() => {
             match AdminCredentialLogin::new(login.username, login.password) {
                 Ok(login) => AdminCredentialImportSource::ForumLogin(login),
                 Err(_) => {
-                    return invalid_request("invalid_credential_request", "论坛登录字段无效");
+                    return Err(
+                        invalid_request("invalid_credential_request", "论坛登录字段无效").into()
+                    );
                 }
             }
         }
         None => match AdminCredentialSecret::new(input.secret) {
             Ok(secret) => AdminCredentialImportSource::Cookie(secret),
-            Err(_) => return invalid_request("invalid_credential_secret", "凭据内容无效"),
+            Err(_) => {
+                return Err(invalid_request("invalid_credential_secret", "凭据内容无效").into());
+            }
         },
         Some(_) => {
-            return invalid_request(
+            return Err(invalid_request(
                 "invalid_credential_request",
                 "Cookie 与账号密码必须且只能提供一种",
-            );
+            )
+            .into());
         }
     };
-    let Some(port) = state.admin_credentials() else {
-        return feature_unavailable();
-    };
-    let result = match port
+    let port = state.admin_credentials().ok_or_else(feature_unavailable)?;
+    let result = port
         .import(AdminCredentialImportCommand {
             command_id: input.command_id,
             kind,
@@ -104,11 +100,8 @@ pub(crate) async fn create(
             now: Timestamp::now(),
         })
         .await
-    {
-        Ok(result) => result,
-        Err(error) => return map_error(error),
-    };
-    (
+        .map_err(map_error)?;
+    Ok((
         StatusCode::CREATED,
         no_store_headers(),
         Json(ApiResponse::ok(
@@ -119,7 +112,7 @@ pub(crate) async fn create(
             },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 /// 修改凭据标签或 active/disabled 状态。
@@ -129,31 +122,23 @@ pub(crate) async fn mutate(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if let Some(response) = mutation_boundary(&uri) {
-        return response;
-    }
-    let input: AdminCredentialMutationRequest = match serde_json::from_slice(&body) {
-        Ok(input) => input,
-        Err(_) => return invalid_json(),
-    };
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    mutation_boundary(&uri)?;
+    let input: AdminCredentialMutationRequest = decode_json(&body)?;
     if input.command_id.is_nil() || input.credential_id.is_nil() {
-        return invalid_request("invalid_command_id", "命令 ID 或凭据 ID 无效");
+        return Err(invalid_request("invalid_command_id", "命令 ID 或凭据 ID 无效").into());
     }
-    let Some(port) = state.admin_credentials() else {
-        return feature_unavailable();
-    };
+    let port = state.admin_credentials().ok_or_else(feature_unavailable)?;
     let credential = match input.action.as_str() {
         "rename" => {
-            let Some(label) = input.label else {
-                return invalid_request("invalid_credential_label", "凭据标签缺失");
-            };
+            let label = input
+                .label
+                .ok_or_else(|| invalid_request("invalid_credential_label", "凭据标签缺失"))?;
             if input.status.is_some() {
-                return invalid_request("invalid_credential_action", "改名命令不接受 status");
+                return Err(
+                    invalid_request("invalid_credential_action", "改名命令不接受 status").into()
+                );
             }
             match port
                 .rename(AdminCredentialRenameCommand {
@@ -168,16 +153,19 @@ pub(crate) async fn mutate(
                 .await
             {
                 Ok(result) => result,
-                Err(error) => return map_error(error),
+                Err(error) => return Err(map_error(error).into()),
             }
         }
         "set_status" => {
-            let Some(status) = input.status.as_deref().and_then(AdminCredentialStatus::parse)
-            else {
-                return invalid_request("invalid_credential_status", "凭据状态无效");
-            };
+            let status = input
+                .status
+                .as_deref()
+                .and_then(AdminCredentialStatus::parse)
+                .ok_or_else(|| invalid_request("invalid_credential_status", "凭据状态无效"))?;
             if input.label.is_some() {
-                return invalid_request("invalid_credential_action", "状态命令不接受 label");
+                return Err(
+                    invalid_request("invalid_credential_action", "状态命令不接受 label").into()
+                );
             }
             match port
                 .set_status(AdminCredentialStatusCommand {
@@ -192,12 +180,12 @@ pub(crate) async fn mutate(
                 .await
             {
                 Ok(result) => result,
-                Err(error) => return map_error(error),
+                Err(error) => return Err(map_error(error).into()),
             }
         }
-        _ => return invalid_request("invalid_credential_action", "凭据动作无效"),
+        _ => return Err(invalid_request("invalid_credential_action", "凭据动作无效").into()),
     };
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok(
@@ -208,7 +196,7 @@ pub(crate) async fn mutate(
             },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 /// 删除一条凭据。
@@ -218,25 +206,15 @@ pub(crate) async fn delete(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if let Some(response) = mutation_boundary(&uri) {
-        return response;
-    }
-    let input: AdminCredentialDeleteRequest = match serde_json::from_slice(&body) {
-        Ok(input) => input,
-        Err(_) => return invalid_json(),
-    };
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    mutation_boundary(&uri)?;
+    let input: AdminCredentialDeleteRequest = decode_json(&body)?;
     if input.command_id.is_nil() || input.credential_id.is_nil() {
-        return invalid_request("invalid_command_id", "命令 ID 或凭据 ID 无效");
+        return Err(invalid_request("invalid_command_id", "命令 ID 或凭据 ID 无效").into());
     }
-    let Some(port) = state.admin_credentials() else {
-        return feature_unavailable();
-    };
-    let result = match port
+    let port = state.admin_credentials().ok_or_else(feature_unavailable)?;
+    let result = port
         .delete(AdminCredentialDeleteCommand {
             command_id: input.command_id,
             credential_id: input.credential_id,
@@ -246,11 +224,8 @@ pub(crate) async fn delete(
             now: Timestamp::now(),
         })
         .await
-    {
-        Ok(result) => result,
-        Err(error) => return map_error(error),
-    };
-    (
+        .map_err(map_error)?;
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok(
@@ -262,5 +237,5 @@ pub(crate) async fn delete(
             },
         )),
     )
-        .into_response()
+        .into_response())
 }

@@ -124,25 +124,56 @@ fn item_dto(item: AdminObservationItem) -> Result<QuarantineObservationItem, Con
     Ok(QuarantineObservationItem { ordinal, kind, external_equipment_id, amount })
 }
 
+/// 终局决定里可选证据字段的存在位；各释放分支只允许自己的字段出现。
+const LISTING_CHANGES: u16 = 1 << 0;
+const OBLIGATION: u16 = 1 << 1;
+const RETURN_MAIL: u16 = 1 << 2;
+const RETURN_EVIDENCE: u16 = 1 << 3;
+const RECOVERY: u16 = 1 << 4;
+const RECOVERY_HANDOFF: u16 = 1 << 5;
+const ACQUIRE_FIELDS: u16 = 1 << 6 | 1 << 7 | 1 << 8 | 1 << 9;
+
 fn release_record_dto(
     final_decision: AdminFinalDecision,
 ) -> Result<QuarantineReleaseRecord, ConsignmentError> {
     if final_decision.release_id.is_nil() || final_decision.decision_id.is_nil() {
         return Err(ConsignmentError::Unavailable);
     }
+    let d = &final_decision;
+    let present = [
+        (!d.listing_changes.is_empty(), LISTING_CHANGES),
+        (d.obligation_id.is_some(), OBLIGATION),
+        (d.return_mail_id.is_some(), RETURN_MAIL),
+        (d.return_evidence_id.is_some(), RETURN_EVIDENCE),
+        (d.recovery_id.is_some(), RECOVERY),
+        (d.recovery_handoff_id.is_some(), RECOVERY_HANDOFF),
+        (
+            d.return_intake_id.is_some()
+                || d.original_round.is_some()
+                || d.take_work_id.is_some()
+                || d.take_delivery_id.is_some(),
+            ACQUIRE_FIELDS,
+        ),
+    ]
+    .into_iter()
+    .fold(0, |mask, (set, bit)| if set { mask | bit } else { mask });
+    let allowed = match final_decision.kind {
+        ReleaseKind::Accept => LISTING_CHANGES,
+        ReleaseKind::Return | ReleaseKind::ArchiveEmpty => 0,
+        ReleaseKind::AcquireReturn => ACQUIRE_FIELDS,
+        ReleaseKind::AuctionReturnCase => OBLIGATION | RETURN_MAIL | RETURN_EVIDENCE,
+        ReleaseKind::AuctionRecoveryReturn => {
+            OBLIGATION | RETURN_MAIL | RECOVERY | RECOVERY_HANDOFF
+        }
+    };
+    // 与 DB `c4_release_branch_ck` 一致：分支之外的字段出现即失败关闭。
+    if present & !allowed != 0 {
+        return Err(ConsignmentError::Unavailable);
+    }
     let outcome = match final_decision.kind {
         ReleaseKind::Accept => {
             if final_decision.listing_changes.is_empty()
                 || final_decision.listing_changes.len() > 20
-                || final_decision.obligation_id.is_some()
-                || final_decision.return_mail_id.is_some()
-                || final_decision.return_evidence_id.is_some()
-                || final_decision.recovery_id.is_some()
-                || final_decision.recovery_handoff_id.is_some()
-                || final_decision.return_intake_id.is_some()
-                || final_decision.original_round.is_some()
-                || final_decision.take_work_id.is_some()
-                || final_decision.take_delivery_id.is_some()
             {
                 return Err(ConsignmentError::Unavailable);
             }
@@ -154,36 +185,9 @@ fn release_record_dto(
                     .collect::<Result<_, _>>()?,
             }
         }
-        ReleaseKind::Return | ReleaseKind::ArchiveEmpty => {
-            if !final_decision.listing_changes.is_empty()
-                || final_decision.obligation_id.is_some()
-                || final_decision.return_mail_id.is_some()
-                || final_decision.return_evidence_id.is_some()
-                || final_decision.recovery_id.is_some()
-                || final_decision.recovery_handoff_id.is_some()
-                || final_decision.return_intake_id.is_some()
-                || final_decision.original_round.is_some()
-                || final_decision.take_work_id.is_some()
-                || final_decision.take_delivery_id.is_some()
-            {
-                return Err(ConsignmentError::Unavailable);
-            }
-            if final_decision.kind == ReleaseKind::Return {
-                QuarantineReleaseOutcome::Return {}
-            } else {
-                QuarantineReleaseOutcome::ArchiveEmpty {}
-            }
-        }
+        ReleaseKind::Return => QuarantineReleaseOutcome::Return {},
+        ReleaseKind::ArchiveEmpty => QuarantineReleaseOutcome::ArchiveEmpty {},
         ReleaseKind::AcquireReturn => {
-            if !final_decision.listing_changes.is_empty()
-                || final_decision.obligation_id.is_some()
-                || final_decision.return_mail_id.is_some()
-                || final_decision.return_evidence_id.is_some()
-                || final_decision.recovery_id.is_some()
-                || final_decision.recovery_handoff_id.is_some()
-            {
-                return Err(ConsignmentError::Unavailable);
-            }
             let return_intake_id =
                 final_decision.return_intake_id.ok_or(ConsignmentError::Unavailable)?;
             let original_round =
@@ -206,16 +210,6 @@ fn release_record_dto(
             }
         }
         ReleaseKind::AuctionReturnCase => {
-            if !final_decision.listing_changes.is_empty()
-                || final_decision.recovery_id.is_some()
-                || final_decision.recovery_handoff_id.is_some()
-                || final_decision.return_intake_id.is_some()
-                || final_decision.original_round.is_some()
-                || final_decision.take_work_id.is_some()
-                || final_decision.take_delivery_id.is_some()
-            {
-                return Err(ConsignmentError::Unavailable);
-            }
             let return_mail_id =
                 final_decision.return_mail_id.ok_or(ConsignmentError::Unavailable)?;
             let return_evidence_id =
@@ -233,15 +227,6 @@ fn release_record_dto(
             }
         }
         ReleaseKind::AuctionRecoveryReturn => {
-            if !final_decision.listing_changes.is_empty()
-                || final_decision.return_evidence_id.is_some()
-                || final_decision.return_intake_id.is_some()
-                || final_decision.original_round.is_some()
-                || final_decision.take_work_id.is_some()
-                || final_decision.take_delivery_id.is_some()
-            {
-                return Err(ConsignmentError::Unavailable);
-            }
             let obligation_id =
                 final_decision.obligation_id.ok_or(ConsignmentError::Unavailable)?;
             let return_mail_id =

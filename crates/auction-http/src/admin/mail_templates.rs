@@ -22,7 +22,7 @@ use axum::{
 use uuid::Uuid;
 
 use crate::diagnostics;
-use crate::errors::api_error;
+use crate::errors::{Reject, api_error};
 use crate::middleware::boundary::request_id;
 use crate::session::{
     authenticated_admin_mutation, authenticated_admin_session, internal_error, no_store_headers,
@@ -34,55 +34,56 @@ const READ_TIMEOUT: Duration = Duration::from_secs(2);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 全部模板的当前状态。
-pub(crate) async fn list(State(state): State<AdminApiState>, headers: HeaderMap) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    let Some(store) = state.mail_templates() else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "feature_unavailable", "邮件模板不可用");
-    };
+pub(crate) async fn list(
+    State(state): State<AdminApiState>,
+    headers: HeaderMap,
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    let store = state.mail_templates().ok_or_else(|| {
+        error(StatusCode::SERVICE_UNAVAILABLE, "feature_unavailable", "邮件模板不可用")
+    })?;
     let events = match tokio::time::timeout(READ_TIMEOUT, store.latest_mail_templates()).await {
         Ok(Ok(events)) => events,
         other => {
             let (phase, safe_kind) = match &other {
                 Ok(Err(cause)) => ("read_templates", cause.diagnostic_kind()),
                 Err(cause) => ("read_templates_timeout", diagnostics::timeout_kind(cause)),
-                Ok(Ok(_)) => return internal_error(),
+                Ok(Ok(_)) => return Err(internal_error().into()),
             };
-            diagnostics::warn(
-                "admin_mail_templates",
-                phase,
-                safe_kind,
-                DiagnosticContext::default(),
-            );
-            return error(
+            diagnostics::warn_plain("admin_mail_templates", phase, safe_kind);
+            return Err(error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "storage_unavailable",
                 "邮件模板读取失败",
-            );
+            )
+            .into());
         }
     };
     // 读取路径与刷新服务同口径：损坏的历史事实不能让浏览器把非法正文当成当前模板。
     if let Some(cause) = events.iter().find_map(|event| event.validate().err()) {
-        diagnostics::warn(
+        diagnostics::warn_plain(
             "admin_mail_templates",
             "validate_templates",
             cause.diagnostic_kind(),
-            DiagnosticContext::default(),
         );
-        return error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "邮件模板读取失败");
+        return Err(error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "storage_unavailable",
+            "邮件模板读取失败",
+        )
+        .into());
     }
     let defaults = MailTemplateSet::default();
     let templates = MailTemplateSet::KEYS
         .into_iter()
         .map(|key| template_dto(key, &defaults, latest(&events, key)))
         .collect();
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         axum::Json(ApiResponse::ok("邮件模板已读取", AdminMailTemplateListResponse { templates })),
     )
-        .into_response()
+        .into_response())
 }
 
 /// 保存一个模板的正文，或恢复内置默认正文。命令经模板修订账本写入：同 ID 同参重放返回原
@@ -94,26 +95,20 @@ pub(crate) async fn update(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let identity = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok((_, identity)) => identity,
-        Err(response) => return *response,
-    };
+) -> Result<Response, Reject> {
+    let identity = authenticated_admin_mutation(&state, &headers, address).await?.1;
     if uri.query().is_some_and(|query| !query.is_empty()) {
-        return invalid("查询参数无效");
+        return Err(invalid("查询参数无效").into());
     }
     let Ok(request) = serde_json::from_slice::<AdminMailTemplateUpdateRequest>(&body) else {
-        return invalid("请求 JSON 无效");
+        return Err(invalid("请求 JSON 无效").into());
     };
-    let command = match update_command(template_key, request, identity.actor, request_id(&headers))
-    {
-        Ok(command) => command,
-        Err(failure) => return store_error(failure),
-    };
-    let Some(store) = state.mail_templates() else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "feature_unavailable", "邮件模板不可用");
-    };
-    match tokio::time::timeout(WRITE_TIMEOUT, store.write_mail_template(command)).await {
+    let command = update_command(template_key, request, identity.actor, request_id(&headers))
+        .map_err(store_error)?;
+    let store = state.mail_templates().ok_or_else(|| {
+        error(StatusCode::SERVICE_UNAVAILABLE, "feature_unavailable", "邮件模板不可用")
+    })?;
+    Ok(match tokio::time::timeout(WRITE_TIMEOUT, store.write_mail_template(command)).await {
         Ok(Ok(event)) => {
             let defaults = MailTemplateSet::default();
             // 已接受的事实来自本版闭集内的命令，键一定能映射；映射不到说明账本与程序不一致。
@@ -127,7 +122,7 @@ pub(crate) async fn update(
                     SafeErrorKind::DOMAIN_REJECTED,
                     DiagnosticContext { command_id: Some(event.command_id), ..Default::default() },
                 );
-                return internal_error();
+                return Err(internal_error().into());
             };
             (
                 StatusCode::OK,
@@ -142,24 +137,22 @@ pub(crate) async fn update(
                 .into_response()
         }
         Ok(Err(failure)) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "admin_mail_templates",
                 "write_template",
                 failure.diagnostic_kind(),
-                DiagnosticContext::default(),
             );
             store_error(failure)
         }
         Err(cause) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "admin_mail_templates",
                 "write_template_timeout",
                 diagnostics::timeout_kind(&cause),
-                DiagnosticContext::default(),
             );
             store_error(MailTemplateStoreError::OutcomeUnknown)
         }
-    }
+    })
 }
 
 /// 把请求映射为修订命令并做不依赖数据库的校验：`body` 为空表示恢复默认。

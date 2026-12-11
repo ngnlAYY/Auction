@@ -25,6 +25,7 @@ use uuid::Uuid;
 use super::boundary::{deposit_error as error, ok};
 use super::input::{list_query, listing_target};
 use super::quarantine::AdminDepositState;
+use crate::errors::Reject;
 use crate::mapping::{owned_v2, wire_code};
 use crate::session::authenticated_admin_session;
 
@@ -35,24 +36,21 @@ pub(super) async fn list<S: AdminDepositState>(
     State(state): State<S>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(state.admin_state(), &headers).await {
-        return *response;
-    }
-    let query = match list_query(&uri) {
-        Ok(query) => query,
-        Err(failure) => return error(&headers, failure),
-    };
-    let Some(port) = state.deposit().read.as_deref() else {
-        return error(&headers, ConsignmentError::Unavailable);
-    };
+) -> Result<Response, Reject> {
+    authenticated_admin_session(state.admin_state(), &headers).await?;
+    let query = list_query(&uri).map_err(|failure| error(&headers, failure))?;
+    let port = state
+        .deposit()
+        .read
+        .as_deref()
+        .ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
     let result = match tokio::time::timeout(READ_TIMEOUT, port.list_admin_v2(query)).await {
         Ok(Ok(page)) => page_dto(page, query.listings.window),
         _ => Err(ConsignmentError::Unavailable),
     };
-    result
+    Ok(result
         .and_then(|page| ok("挂单列表已加载", page))
-        .unwrap_or_else(|failure| error(&headers, failure))
+        .unwrap_or_else(|failure| error(&headers, failure)))
 }
 
 /// 只向已认证 Admin 返回私有说明、有效状态、止售、position 摘要及碰撞记录。
@@ -61,25 +59,22 @@ pub(super) async fn detail<S: AdminDepositState>(
     path: Result<Path<String>, PathRejection>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(state.admin_state(), &headers).await {
-        return *response;
-    }
-    let listing_id = match listing_target(&uri, path) {
-        Ok(listing_id) => listing_id,
-        Err(failure) => return error(&headers, failure),
-    };
-    let Some(port) = state.deposit().read.as_deref() else {
-        return error(&headers, ConsignmentError::Unavailable);
-    };
+) -> Result<Response, Reject> {
+    authenticated_admin_session(state.admin_state(), &headers).await?;
+    let listing_id = listing_target(&uri, path).map_err(|failure| error(&headers, failure))?;
+    let port = state
+        .deposit()
+        .read
+        .as_deref()
+        .ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
     let result = match tokio::time::timeout(READ_TIMEOUT, port.admin_detail_v2(listing_id)).await {
         Ok(Ok(Some(detail))) => detail_dto(detail, listing_id),
         Ok(Ok(None)) => Err(ListingBusinessRejection::ListingNotFound.into()),
         _ => Err(ConsignmentError::Unavailable),
     };
-    result
+    Ok(result
         .and_then(|detail| ok("挂单详情已加载", detail))
-        .unwrap_or_else(|failure| error(&headers, failure))
+        .unwrap_or_else(|failure| error(&headers, failure)))
 }
 
 /// 读侧快照提供排序及精确总数；回显已校验的窗口，端口若返回别的窗口则失败关闭。

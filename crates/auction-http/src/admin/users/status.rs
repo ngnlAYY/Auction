@@ -16,7 +16,7 @@ use axum::{
 };
 
 use super::{boundary, map_user};
-use crate::errors::invalid_json;
+use crate::errors::{Reject, decode_json};
 use crate::middleware::boundary::request_id;
 use crate::query::parse_canonical_uuid;
 use crate::session::{authenticated_admin_mutation, no_store_headers};
@@ -30,7 +30,7 @@ pub(crate) async fn blacklist(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
+) -> Result<Response, Reject> {
     mutate_status(state, address, user_id, headers, uri, body, AdminUserMutationAction::Blacklist)
         .await
 }
@@ -43,7 +43,7 @@ pub(crate) async fn unblacklist(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
+) -> Result<Response, Reject> {
     mutate_status(state, address, user_id, headers, uri, body, AdminUserMutationAction::Unblacklist)
         .await
 }
@@ -56,41 +56,25 @@ async fn mutate_status(
     uri: Uri,
     body: Bytes,
     action: AdminUserMutationAction,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if let Some(response) = boundary::mutation_boundary(&uri) {
-        return response;
-    }
-    let Some(user_id) = parse_canonical_uuid(&user_id) else {
-        return boundary::invalid_user_id();
-    };
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    boundary::mutation_boundary(&uri)?;
+    let user_id = parse_canonical_uuid(&user_id).ok_or_else(boundary::invalid_user_id)?;
     let (raw_command_id, expected_state_version, public_reason) = match action {
         AdminUserMutationAction::Blacklist => {
-            let input: AdminUserBlacklistRequest = match serde_json::from_slice(&body) {
-                Ok(input) => input,
-                Err(_) => return invalid_json(),
-            };
+            let input: AdminUserBlacklistRequest = decode_json(&body)?;
             (input.command_id, input.expected_state_version, Some(input.public_reason))
         }
         AdminUserMutationAction::Unblacklist => {
-            let input: AdminUserUnblacklistRequest = match serde_json::from_slice(&body) {
-                Ok(input) => input,
-                Err(_) => return invalid_json(),
-            };
+            let input: AdminUserUnblacklistRequest = decode_json(&body)?;
             (input.command_id, input.expected_state_version, None)
         }
-        _ => return boundary::invalid_user_command(),
+        _ => return Err(boundary::invalid_user_command().into()),
     };
-    let Some(command_id) = parse_canonical_uuid(&raw_command_id) else {
-        return boundary::invalid_command_id();
-    };
-    let Some(port) = state.admin_users() else {
-        return boundary::feature_unavailable();
-    };
-    let result = match port
+    let command_id =
+        parse_canonical_uuid(&raw_command_id).ok_or_else(boundary::invalid_command_id)?;
+    let port = state.admin_users().ok_or_else(boundary::feature_unavailable)?;
+    let result = port
         .mutate(AdminUserMutationCommand {
             command_id,
             user_id,
@@ -105,11 +89,8 @@ async fn mutate_status(
             now: Timestamp::now(),
         })
         .await
-    {
-        Ok(result) => result,
-        Err(error) => return boundary::map_error(error),
-    };
-    (
+        .map_err(boundary::map_error)?;
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok(
@@ -117,5 +98,5 @@ async fn mutate_status(
             AdminUserMutationResponse { user: map_user(result.user), generated_key: None },
         )),
     )
-        .into_response()
+        .into_response())
 }

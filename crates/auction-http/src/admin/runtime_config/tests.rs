@@ -13,7 +13,7 @@ use auction_application::core::ApplicationFuture;
 use axum::body::{Body, to_bytes};
 use axum::extract::ConnectInfo;
 use axum::http::{StatusCode, Uri};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
 use super::{
@@ -201,7 +201,7 @@ async fn legacy_threshold_request_has_the_same_preview_and_save_result() {
         state_with_runtime(Some(port.clone())), address, json_headers(),
         "/api/v1/admin/config".parse().unwrap(),
         Body::from(json!({"expected_fingerprint": fingerprint, "command_id": VALID_UUID, "document": candidate}).to_string()),
-    ).await;
+    ).await.into_response();
     let (status, save) = json_response(save).await;
     assert_eq!(status, StatusCode::OK);
 
@@ -213,7 +213,8 @@ async fn legacy_threshold_request_has_the_same_preview_and_save_result() {
             format!("/api/v1/admin/config:validate{query}").parse().unwrap(),
             Body::from(json!({"document": candidate}).to_string()),
         )
-        .await;
+        .await
+        .into_response();
         let (status, preview) = json_response(preview).await;
         assert_eq!(status, StatusCode::OK, "{query}");
         assert_eq!(preview["data"]["fingerprint"], save["data"]["fingerprint"], "{query}");
@@ -249,7 +250,8 @@ async fn invalid_runtime_response_exposes_only_fixed_worker_file_hints() {
             "/api/v1/admin/config:validate".parse().unwrap(),
             Body::from(json!({"document": candidate}).to_string()),
         )
-        .await;
+        .await
+        .into_response();
         let save = update(
             state,
             address,
@@ -264,7 +266,8 @@ async fn invalid_runtime_response_exposes_only_fixed_worker_file_hints() {
                 .to_string(),
             ),
         )
-        .await;
+        .await
+        .into_response();
         for response in [preview, save] {
             let (status, body) = json_response(response).await;
             assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -325,7 +328,7 @@ async fn runtime_config_get_matches_browser_fixtures() {
             current: document(input),
             worker_error: WORKER_FILE_HINT,
         })));
-        let response = get(state, headers(), uri.clone()).await;
+        let response = get(state, headers(), uri.clone()).await.into_response();
         let (status, actual) = json_response(response).await;
         assert_eq!(status, StatusCode::OK, "{name}");
         let expected: Value = serde_json::from_str(fixture).unwrap();
@@ -359,7 +362,7 @@ async fn runtime_config_read_contract_fixtures() {
             current: document(json!({})),
             worker_error: WORKER_FILE_HINT,
         })));
-        let response = get(state, headers(), path.parse().unwrap()).await;
+        let response = get(state, headers(), path.parse().unwrap()).await.into_response();
         let (status, actual) = json_response(response).await;
         assert_eq!(status, StatusCode::OK, "{path}");
         assert_eq!(actual, expected, "{path}");
@@ -419,13 +422,15 @@ async fn worker_restart_state_is_an_opt_in_no_store_get_projection() {
             reads: AtomicUsize::new(0),
         });
         let state = state_with_runtime(Some(port.clone()));
-        let baseline = get(state.clone(), headers(), request("")).await;
+        let baseline = get(state.clone(), headers(), request("")).await.into_response();
         assert_eq!(baseline.headers()["cache-control"], "no-store");
         assert_eq!(port.reads.load(Ordering::Relaxed), 0, "普通 GET 不读 Worker 摘要");
         let (status, baseline) = json_response(baseline).await;
         assert_eq!(status, StatusCode::OK);
 
-        let response = get(state, headers(), request("?include_worker_restart_state=true")).await;
+        let response = get(state, headers(), request("?include_worker_restart_state=true"))
+            .await
+            .into_response();
         assert_eq!(response.headers()["cache-control"], "no-store");
         let (status, mut actual) = json_response(response).await;
         assert_eq!(status, StatusCode::OK);
@@ -451,7 +456,8 @@ async fn worker_restart_state_is_an_opt_in_no_store_get_projection() {
         "?include_worker_restart_state=true&include_worker_restart_state=true",
     ] {
         let (status, body) =
-            json_response(get(state.clone(), headers(), request(query)).await).await;
+            json_response(get(state.clone(), headers(), request(query)).await.into_response())
+                .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["code"], "invalid_query");
     }
@@ -462,7 +468,8 @@ async fn worker_restart_state_is_an_opt_in_no_store_get_projection() {
         "/api/v1/admin/config:validate?include_worker_restart_state=true".parse().unwrap(),
         Body::from(r#"{"document":{}}"#),
     )
-    .await;
+    .await
+    .into_response();
     let (status, body) = json_response(response).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["code"], "invalid_query");
@@ -494,13 +501,14 @@ async fn runtime_config_validate_contract_fixtures() {
             format!("/api/v1/admin/config:validate{query}").parse().unwrap(),
             Body::from(r#"{"document":{"allow_manual_early_open":true}}"#),
         )
-        .await;
+        .await
+        .into_response();
         assert_eq!(response_json(StatusCode::OK, response).await, expected, "{query}");
     }
     let response = validate(
         state, address, json_headers(),
         "/api/v1/admin/config:validate?include_equipment_taxonomy=true&include=fulfillment_collection_overdue_age_seconds".parse().unwrap(),
         Body::from(r#"{"document":{"operations":{"alerts":{"managed":true}}}}"#),
-    ).await;
+    ).await.into_response();
     assert_http("admin/config-validate-invalid", StatusCode::BAD_REQUEST, response).await;
 }

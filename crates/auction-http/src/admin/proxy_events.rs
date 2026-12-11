@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_error, feature_unavailable,
+    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, api_response, feature_unavailable,
     query_rejection,
 };
 use crate::mapping::{decode_admin_proxy_event_cursor, encode_admin_proxy_event_cursor, timestamp};
@@ -39,52 +39,44 @@ pub(crate) async fn list(
     Path(lot_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
 
-    let query = match parse_query(&uri, &["page", "page_size", "cursor"]) {
-        Ok(query) => query,
-        Err(()) => return query_rejection().into_response(),
-    };
-    let page_size = match parse_positive_i64(
+    let query =
+        parse_query(&uri, &["page", "page_size", "cursor"]).map_err(|()| query_rejection())?;
+    let page_size = parse_positive_i64(
         query.get("page_size"),
         DEFAULT_PAGE_SIZE,
         Some(MAX_ADMIN_PROXY_EVENT_PAGE_SIZE),
-    ) {
-        Ok(page_size) => page_size,
-        Err(()) => return query_rejection().into_response(),
-    };
+    )
+    .map_err(|()| query_rejection())?;
     let raw_cursor = query.get("cursor").cloned();
     let (page, offset, cursor) = if let Some(raw_cursor) = raw_cursor.as_deref() {
         if query.contains_key("page") {
-            return query_rejection().into_response();
+            return Err(query_rejection().into());
         }
         let cursor = match decode_admin_proxy_event_cursor(raw_cursor) {
             Ok(cursor) => cursor,
             Err(()) => {
-                return api_error(StatusCode::BAD_REQUEST, "invalid_cursor", "游标无效")
-                    .into_response();
+                return Err(
+                    api_response(StatusCode::BAD_REQUEST, "invalid_cursor", "游标无效").into()
+                );
             }
         };
         (None, 0, Some(cursor))
     } else {
-        let page = match parse_positive_i64(query.get("page"), 1, None) {
-            Ok(page) => page,
-            Err(()) => return query_rejection().into_response(),
-        };
-        let Some(offset) = page_offset(page, page_size, Some(MAX_ADMIN_PROXY_EVENT_OFFSET)) else {
-            return query_rejection().into_response();
-        };
+        let page =
+            parse_positive_i64(query.get("page"), 1, None).map_err(|()| query_rejection())?;
+        let offset = page_offset(page, page_size, Some(MAX_ADMIN_PROXY_EVENT_OFFSET))
+            .ok_or_else(query_rejection)?;
         (Some(page), offset, None)
     };
 
     let Ok(lot_id) = Uuid::parse_str(&lot_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_lot_id", "lot ID 无效").into_response();
+        return Err(api_response(StatusCode::BAD_REQUEST, "invalid_lot_id", "lot ID 无效").into());
     };
     if lot_id.is_nil() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_lot_id", "lot ID 无效").into_response();
+        return Err(api_response(StatusCode::BAD_REQUEST, "invalid_lot_id", "lot ID 无效").into());
     }
     let request = AdminProxyEventListRequest {
         lot_id: LotId::from_uuid(lot_id),
@@ -92,17 +84,15 @@ pub(crate) async fn list(
         offset,
         cursor,
     };
-    let Some(port) = state.admin_proxy_events() else {
-        return feature_unavailable(DATABASE_NOT_CONFIGURED);
-    };
-    let Some(result) = (match port.list_admin_proxy_events(request).await {
+    let port =
+        state.admin_proxy_events().ok_or_else(|| feature_unavailable(DATABASE_NOT_CONFIGURED))?;
+    let result = (match port.list_admin_proxy_events(request).await {
         Ok(result) => result,
-        Err(error) => return map_error(error),
-    }) else {
-        return api_error(StatusCode::NOT_FOUND, "not_found", "lot 不存在").into_response();
-    };
+        Err(error) => return Err(map_error(error).into()),
+    })
+    .ok_or_else(|| api_response(StatusCode::NOT_FOUND, "not_found", "lot 不存在"))?;
     if !valid_page(&result, request) {
-        return internal_error();
+        return Err(internal_error().into());
     }
 
     let response = if let Some(page) = page {
@@ -130,8 +120,8 @@ pub(crate) async fn list(
             },
         }
     };
-    (StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("代理历史已加载", response)))
-        .into_response()
+    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("代理历史已加载", response)))
+        .into_response())
 }
 
 fn valid_page(page: &AdminProxyEventPage, request: AdminProxyEventListRequest) -> bool {
@@ -160,12 +150,11 @@ fn map_error(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
     let body = || match error {
         ApplicationError::CapabilityUnavailable(_) => feature_unavailable(CAPABILITY_NOT_PROVIDED),
-        _ => api_error(
+        _ => api_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "storage_unavailable",
             "Admin 代理历史服务暂不可用",
-        )
-        .into_response(),
+        ),
     };
     let response = body();
     diagnostics::mapped_response(

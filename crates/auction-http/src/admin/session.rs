@@ -11,7 +11,7 @@ use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 
 use super::{ADMIN_CSRF_COOKIE, ADMIN_SESSION_COOKIE};
-use crate::errors::{api_error, invalid_query};
+use crate::errors::{Reject, api_response, invalid_query};
 use crate::mapping::timestamp;
 use crate::query::parse_query;
 use crate::session::{
@@ -36,8 +36,7 @@ pub(crate) async fn login_admin_session(
     };
     let Some((actor, mut secret)) = read_admin_basic_auth(&headers) else {
         state.security().login_failed();
-        return api_error(StatusCode::UNAUTHORIZED, "invalid_credentials", "登录凭据无效")
-            .into_response();
+        return api_response(StatusCode::UNAUTHORIZED, "invalid_credentials", "登录凭据无效");
     };
     // 先确定响应投影，再创建会话和轮换 Cookie；早退前必须清零明文口令缓冲。
     let include_server_time = match session_projection(&uri) {
@@ -96,22 +95,16 @@ pub(crate) async fn current_admin_session(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    let (raw_csrf, identity) = match authenticated_admin_session(&state, &headers).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    let include_server_time = match session_projection(&uri) {
-        Ok(include) => include,
-        Err(response) => return *response,
-    };
-    session_response(
+) -> Result<Response, Reject> {
+    let (raw_csrf, identity) = authenticated_admin_session(&state, &headers).await?;
+    let include_server_time = session_projection(&uri)?;
+    Ok(session_response(
         "会话有效",
         no_store_headers(),
         raw_csrf,
         identity,
         include_server_time.then(Timestamp::now),
-    )
+    ))
 }
 
 // 已发布的缺省投影须保持字段闭集，扩展只在调用方显式请求时输出。
@@ -134,8 +127,7 @@ pub(crate) async fn renew_admin_session(
     // 契约要求空请求体：零字节预算读取，任何非空正文都在认证与续期之前失败关闭，
     // 不缓冲未知大小正文，也不让被拒请求顺带延长空闲期限。
     if axum::body::to_bytes(body, 0).await.is_err() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_body", "会话续期只接受空请求体")
-            .into_response();
+        return api_response(StatusCode::BAD_REQUEST, "invalid_body", "会话续期只接受空请求体");
     }
     let (raw_csrf, identity) =
         match authenticated_admin_mutation(&state, &parts.headers, address).await {
@@ -167,27 +159,22 @@ pub(crate) async fn logout_admin_session(
     State(state): State<AdminApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
-) -> Response {
-    if let Err(response) = authenticated_admin_mutation(&state, &headers, address).await {
-        return *response;
-    }
-    let Some(session) = state.session() else {
-        return session_unavailable();
-    };
-    let Some(raw_token) = read_admin_cookie(&headers, ADMIN_SESSION_COOKIE) else {
-        return authentication_error();
-    };
+) -> Result<Response, Reject> {
+    authenticated_admin_mutation(&state, &headers, address).await?;
+    let session = state.session().ok_or_else(session_unavailable)?;
+    let raw_token =
+        read_admin_cookie(&headers, ADMIN_SESSION_COOKIE).ok_or_else(authentication_error)?;
     let now = Timestamp::now();
     if let Err(error) = session.logout(raw_token, now).await {
         if is_unauthenticated(&error) {
-            return authentication_error();
+            return Err(authentication_error().into());
         }
-        return session_unavailable();
+        return Err(session_unavailable().into());
     }
     let mut response_headers = no_store_headers();
     append_clear_admin_cookies(&mut response_headers, state.security().cookie_secure());
-    (StatusCode::OK, response_headers, Json(ApiResponse::ok("会话已注销", Option::<()>::None)))
-        .into_response()
+    Ok((StatusCode::OK, response_headers, Json(ApiResponse::ok("会话已注销", Option::<()>::None)))
+        .into_response())
 }
 
 #[cfg(test)]

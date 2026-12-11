@@ -24,7 +24,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::{feature_unavailable, map_delivery_error, map_snapshot};
-use crate::errors::api_error;
+use crate::errors::{Reject, api_error, api_response, require_empty_query};
 use crate::middleware::boundary::request_id;
 use crate::session::{authenticated_admin_mutation, no_store_headers};
 use crate::state::AdminApiState;
@@ -45,7 +45,7 @@ pub(crate) async fn release(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
+) -> Result<Response, Reject> {
     execute(state, address, delivery_id, headers, uri, body, DeliveryAdminAction::Release).await
 }
 
@@ -57,34 +57,30 @@ pub(crate) async fn acknowledge(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_query", "处置命令不接受查询参数")
-            .into_response();
-    }
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    require_empty_query(&uri, "处置命令不接受查询参数")?;
     let Ok(input) = serde_json::from_slice::<AdminDeliveryAcknowledgeRequest>(&body) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效")
-            .into_response();
+        return Err(api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into());
     };
     let Ok(delivery_id) = Uuid::parse_str(&delivery_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效")
-            .into_response();
+        return Err(
+            api_response(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效").into()
+        );
     };
     if delivery_id.is_nil()
         || input.command_id.is_nil()
         || input.expected_fencing_version <= 0
         || !valid_text(&input.reason, 2048)
     {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_delivery_command", "处置命令参数无效")
-            .into_response();
+        return Err(api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_delivery_command",
+            "处置命令参数无效",
+        )
+        .into());
     }
-    let Some(port) = state.delivery_disposition() else {
-        return feature_unavailable();
-    };
+    let port = state.delivery_disposition().ok_or_else(feature_unavailable)?;
     let request_hash = DeliveryAcknowledgementCommand::request_hash(
         delivery_id,
         input.expected_fencing_version,
@@ -102,7 +98,7 @@ pub(crate) async fn acknowledge(
         request_id: request_id(&headers),
         request_hash,
     };
-    match port.acknowledge(command).await {
+    Ok(match port.acknowledge(command).await {
         Ok(result) => (
             StatusCode::OK,
             no_store_headers(),
@@ -120,10 +116,13 @@ pub(crate) async fn acknowledge(
         Err(error) => {
             let kind = error.safe_kind();
             tracing::warn!(kind, "delivery disposition command failed");
-            api_error(StatusCode::SERVICE_UNAVAILABLE, "delivery_unavailable", "交付处置暂不可用")
-                .into_response()
+            api_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "delivery_unavailable",
+                "交付处置暂不可用",
+            )
         }
-    }
+    })
 }
 
 fn disposition_error(error: DeliveryDispositionCommandError) -> Response {
@@ -161,7 +160,7 @@ pub(crate) async fn retry(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
+) -> Result<Response, Reject> {
     execute(state, address, delivery_id, headers, uri, body, DeliveryAdminAction::RetryFailed).await
 }
 
@@ -173,30 +172,23 @@ pub(crate) async fn reconcile(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_query", "对账命令不接受查询参数")
-            .into_response();
-    }
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    require_empty_query(&uri, "对账命令不接受查询参数")?;
     let input = match serde_json::from_slice::<AdminDeliveryCommandRequest>(&body) {
         Ok(input) => input,
         Err(_) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效")
-                .into_response();
+            return Err(
+                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
+            );
         }
     };
-    let Some(action_name) = input.action.as_deref() else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_delivery_command", "对账动作无效")
-            .into_response();
-    };
-    let Some(action) = reconcile_action(action_name) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_delivery_command", "对账动作无效")
-            .into_response();
-    };
+    let action_name = input.action.as_deref().ok_or_else(|| {
+        api_response(StatusCode::BAD_REQUEST, "invalid_delivery_command", "对账动作无效")
+    })?;
+    let action = reconcile_action(action_name).ok_or_else(|| {
+        api_response(StatusCode::BAD_REQUEST, "invalid_delivery_command", "对账动作无效")
+    })?;
     execute_command(state, headers, delivery_id, action, input, identity.actor).await
 }
 
@@ -208,20 +200,15 @@ async fn execute(
     uri: Uri,
     body: Bytes,
     action: DeliveryAdminAction,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_query", "交付命令不接受查询参数")
-            .into_response();
-    }
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    require_empty_query(&uri, "交付命令不接受查询参数")?;
     let input = match serde_json::from_slice::<SimpleDeliveryCommandRequest>(&body) {
         Ok(input) => input,
         Err(_) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效")
-                .into_response();
+            return Err(
+                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
+            );
         }
     };
     let input = AdminDeliveryCommandRequest {
@@ -241,23 +228,30 @@ async fn execute_command(
     action: DeliveryAdminAction,
     input: AdminDeliveryCommandRequest,
     actor_id: String,
-) -> Response {
+) -> Result<Response, Reject> {
     let Ok(delivery_id) = Uuid::parse_str(&delivery_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效")
-            .into_response();
+        return Err(
+            api_response(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效").into()
+        );
     };
     if delivery_id.is_nil() || input.command_id.is_nil() || input.expected_fencing_version <= 0 {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_delivery_command", "交付命令参数无效")
-            .into_response();
+        return Err(api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_delivery_command",
+            "交付命令参数无效",
+        )
+        .into());
     }
-    let Some(port) = state.delivery_admin() else {
-        return feature_unavailable();
-    };
+    let port = state.delivery_admin().ok_or_else(feature_unavailable)?;
     let Some((external_reference, failure_code)) =
         normalize_action_fields(action, input.external_reference, input.failure_code)
     else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_delivery_command", "交付命令参数无效")
-            .into_response();
+        return Err(api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_delivery_command",
+            "交付命令参数无效",
+        )
+        .into());
     };
     let request_hash = action.request_hash(
         delivery_id,
@@ -277,11 +271,8 @@ async fn execute_command(
         request_id: request_id(&headers),
         request_hash,
     };
-    let result = match port.execute(command).await {
-        Ok(result) => result,
-        Err(error) => return map_delivery_error(error),
-    };
-    (
+    let result = port.execute(command).await.map_err(map_delivery_error)?;
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok(
@@ -289,7 +280,7 @@ async fn execute_command(
             AdminDeliveryCommandResponse { delivery: map_snapshot(result.snapshot) },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 fn normalize_action_fields(

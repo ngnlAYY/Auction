@@ -21,7 +21,9 @@ use axum::{
 };
 
 use crate::diagnostics;
-use crate::errors::{CAPABILITY_NOT_PROVIDED, api_error, feature_unavailable, storage_unavailable};
+use crate::errors::{
+    CAPABILITY_NOT_PROVIDED, Reject, api_response, feature_unavailable, storage_unavailable,
+};
 use crate::middleware::boundary::request_id;
 use crate::middleware::strict_json;
 use crate::query::parse_query;
@@ -34,30 +36,26 @@ pub(crate) async fn list(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
     if parse_query(&uri, &[]).is_err() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_query", "业务世界目录不接受查询参数")
-            .into_response();
+        return Err(api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_query",
+            "业务世界目录不接受查询参数",
+        )
+        .into());
     }
-    let Some(port) = state.admin_worlds() else {
-        return storage_unavailable("业务世界状态暂不可用");
-    };
-    let worlds = match port.list_worlds().await {
-        Ok(worlds) => worlds,
-        Err(error) => return map_error(error),
-    };
-    let Some(worlds) = worlds.into_iter().map(map_world).collect::<Option<Vec<_>>>() else {
-        return internal_error();
-    };
-    (
+    let port = state.admin_worlds().ok_or_else(|| storage_unavailable("业务世界状态暂不可用"))?;
+    let worlds = port.list_worlds().await.map_err(map_error)?;
+    let worlds =
+        worlds.into_iter().map(map_world).collect::<Option<Vec<_>>>().ok_or_else(internal_error)?;
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok("业务世界状态已加载", AdminWorldListResponse { worlds })),
     )
-        .into_response()
+        .into_response())
 }
 
 pub(crate) async fn set_enabled(
@@ -65,34 +63,34 @@ pub(crate) async fn set_enabled(
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     Path(world_id): Path<String>,
     request: Request,
-) -> Response {
+) -> Result<Response, Reject> {
     let (parts, body) = request.into_parts();
     let headers = parts.headers;
     let uri = parts.uri;
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
     if parse_query(&uri, &[]).is_err() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_query", "业务世界命令不接受查询参数")
-            .into_response();
+        return Err(api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_query",
+            "业务世界命令不接受查询参数",
+        )
+        .into());
     }
     if !matches!(world_id.as_str(), "main" | "isekai") {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_world", "业务世界无效").into_response();
+        return Err(api_response(StatusCode::BAD_REQUEST, "invalid_world", "业务世界无效").into());
     }
     let input: AdminWorldSetEnabledRequest =
-        match strict_json::decode_after_guard(&headers, body, 4 << 10).await {
-            Ok(input) => input,
-            Err(response) => return *response,
-        };
+        strict_json::decode_after_guard(&headers, body, 4 << 10).await?;
     if input.command_id.is_nil() || input.expected_policy_revision <= 0 {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_world_command", "业务世界命令无效")
-            .into_response();
+        return Err(api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_world_command",
+            "业务世界命令无效",
+        )
+        .into());
     }
-    let Some(port) = state.admin_worlds() else {
-        return storage_unavailable("业务世界状态暂不可用");
-    };
-    let result = match port
+    let port = state.admin_worlds().ok_or_else(|| storage_unavailable("业务世界状态暂不可用"))?;
+    let result = port
         .set_enabled(AdminWorldSetEnabledCommand {
             command_id: CommandId::from_uuid(input.command_id),
             world_id,
@@ -102,19 +100,14 @@ pub(crate) async fn set_enabled(
             request_id: request_id(&headers),
         })
         .await
-    {
-        Ok(result) => result,
-        Err(error) => return map_error(error),
-    };
-    let Some(world) = map_world(result) else {
-        return internal_error();
-    };
-    (
+        .map_err(map_error)?;
+    let world = map_world(result).ok_or_else(internal_error)?;
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok("业务世界状态已更新", AdminWorldSetEnabledResponse { world })),
     )
-        .into_response()
+        .into_response())
 }
 
 fn map_world(world: WorldSnapshot) -> Option<AdminWorldResponse> {
@@ -130,30 +123,26 @@ fn map_error(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
     let body = || match error {
         ApplicationError::AdminWorld(AdminWorldError::InvalidCommand) => {
-            api_error(StatusCode::BAD_REQUEST, "invalid_world_command", "业务世界命令无效")
-                .into_response()
+            api_response(StatusCode::BAD_REQUEST, "invalid_world_command", "业务世界命令无效")
         }
         ApplicationError::AdminWorld(AdminWorldError::NotFound)
         | ApplicationError::CompetitionTransaction(CompetitionTransactionError::NotFound) => {
-            api_error(StatusCode::NOT_FOUND, "world_not_found", "业务世界不存在").into_response()
+            api_response(StatusCode::NOT_FOUND, "world_not_found", "业务世界不存在")
         }
-        ApplicationError::AdminWorld(AdminWorldError::ActiveAuction) => api_error(
+        ApplicationError::AdminWorld(AdminWorldError::ActiveAuction) => api_response(
             StatusCode::CONFLICT,
             "world_has_active_auction",
             "该世界仍有未结束的拍卖，暂时不能关闭",
-        )
-        .into_response(),
+        ),
         ApplicationError::AdminWorld(AdminWorldError::PolicyRevisionConflict { .. })
         | ApplicationError::CompetitionTransaction(CompetitionTransactionError::Conflict) => {
-            api_error(StatusCode::CONFLICT, "stale_world_state", "业务世界状态已经变化")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "stale_world_state", "业务世界状态已经变化")
         }
         ApplicationError::AdminWorld(AdminWorldError::CommandConflict)
         | ApplicationError::CommandLedger(CommandLedgerError::Conflict)
         | ApplicationError::CompetitionTransaction(CompetitionTransactionError::CommandLedger(
             CommandLedgerError::Conflict,
-        )) => api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-            .into_response(),
+        )) => api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突"),
         ApplicationError::CapabilityUnavailable(_) => feature_unavailable(CAPABILITY_NOT_PROVIDED),
         // 存储结果损坏是确定性内部错误；503 会诱导客户端按依赖不可用重试。
         ApplicationError::AdminWorld(AdminWorldError::StoredResultCorrupt) => internal_error(),

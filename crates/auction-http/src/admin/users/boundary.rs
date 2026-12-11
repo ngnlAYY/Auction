@@ -11,25 +11,18 @@ use axum::{
 };
 
 use crate::diagnostics;
-use crate::errors::{api_error, query_rejection};
+use crate::errors::{Reject, api_response, query_rejection, require_empty_query};
 use crate::session::internal_error;
 
 /// 校验 Admin 用户写入共同使用的查询字符串边界。
-pub(super) fn mutation_boundary(uri: &Uri) -> Option<Response> {
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return Some(
-            api_error(StatusCode::BAD_REQUEST, "invalid_query", "用户命令不接受查询参数")
-                .into_response(),
-        );
-    }
-    None
+pub(super) fn mutation_boundary(uri: &Uri) -> Result<(), Reject> {
+    require_empty_query(uri, "用户命令不接受查询参数")
 }
 
 /// 用户管理端口缺失（未配置数据库或 `user_login_data_key`）按依赖不可用处理：保留 503
 /// `feature_unavailable`，不能复用路由层的 501 `feature_not_supported` 外壳。
 pub(super) fn feature_unavailable() -> Response {
-    api_error(StatusCode::SERVICE_UNAVAILABLE, "feature_unavailable", "用户管理服务暂不可用")
-        .into_response()
+    api_response(StatusCode::SERVICE_UNAVAILABLE, "feature_unavailable", "用户管理服务暂不可用")
 }
 
 pub(super) fn invalid_query() -> Response {
@@ -53,7 +46,7 @@ pub(super) fn invalid_rename_command() -> Response {
 }
 
 pub(super) fn invalid_request(code: &'static str, message: &'static str) -> Response {
-    api_error(StatusCode::BAD_REQUEST, code, message).into_response()
+    api_response(StatusCode::BAD_REQUEST, code, message)
 }
 
 pub(super) fn map_error(error: ApplicationError) -> Response {
@@ -62,30 +55,26 @@ pub(super) fn map_error(error: ApplicationError) -> Response {
         match error {
             ApplicationError::AdminUser(AdminUserError::InvalidRequest) => invalid_user_command(),
             ApplicationError::AdminUser(AdminUserError::NotFound) => {
-                api_error(StatusCode::NOT_FOUND, "not_found", "用户不存在").into_response()
+                api_response(StatusCode::NOT_FOUND, "not_found", "用户不存在")
             }
             ApplicationError::AdminUser(AdminUserError::Conflict) => {
-                api_error(StatusCode::CONFLICT, "user_conflict", "用户与现有记录冲突")
-                    .into_response()
+                api_response(StatusCode::CONFLICT, "user_conflict", "用户与现有记录冲突")
             }
             ApplicationError::AdminUser(AdminUserError::CommandConflict) => {
-                api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-                    .into_response()
+                api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
             }
             ApplicationError::AdminUser(AdminUserError::VersionConflict { current_version }) => {
                 version_conflict("state_conflict", current_version)
             }
             ApplicationError::AdminUser(AdminUserError::RenameNotRevertable) => {
-                api_error(StatusCode::CONFLICT, "rename_not_revertable", "改名记录不能回滚")
-                    .into_response()
+                api_response(StatusCode::CONFLICT, "rename_not_revertable", "改名记录不能回滚")
             }
             // 仅 CLI 改名产生；HTTP 命令恒不开启义务门禁，此臂只为语义完整。
-            ApplicationError::AdminUser(AdminUserError::OpenObligations { .. }) => api_error(
+            ApplicationError::AdminUser(AdminUserError::OpenObligations { .. }) => api_response(
                 StatusCode::CONFLICT,
                 "user_has_open_obligations",
                 "用户仍有未完结的结算义务或在途投递",
-            )
-            .into_response(),
+            ),
             ApplicationError::CapabilityUnavailable(_) => feature_unavailable(),
             // 序列化失败是确定性的内部/损坏状态，不能伪装成可重试的依赖不可用。
             ApplicationError::Serialization(_) => internal_error(),
@@ -108,21 +97,19 @@ pub(super) fn map_revert_error(error: ApplicationError) -> Response {
     let body = || match error {
         ApplicationError::AdminUser(AdminUserError::InvalidRequest) => invalid_rename_command(),
         ApplicationError::AdminUser(AdminUserError::NotFound) => {
-            api_error(StatusCode::NOT_FOUND, "not_found", "改名记录不存在").into_response()
+            api_response(StatusCode::NOT_FOUND, "not_found", "改名记录不存在")
         }
         ApplicationError::AdminUser(AdminUserError::Conflict) => {
-            api_error(StatusCode::CONFLICT, "rename_name_taken", "原用户名已被占用").into_response()
+            api_response(StatusCode::CONFLICT, "rename_name_taken", "原用户名已被占用")
         }
         ApplicationError::AdminUser(AdminUserError::CommandConflict) => {
-            api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
         }
         ApplicationError::AdminUser(AdminUserError::VersionConflict { current_version }) => {
             version_conflict("stale_user_state", current_version)
         }
         ApplicationError::AdminUser(AdminUserError::RenameNotRevertable) => {
-            api_error(StatusCode::CONFLICT, "rename_not_revertable", "改名记录不能回滚")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "rename_not_revertable", "改名记录不能回滚")
         }
         ApplicationError::CapabilityUnavailable(_) => feature_unavailable(),
         ApplicationError::Serialization(_) => internal_error(),
@@ -158,8 +145,7 @@ fn version_conflict(code: &'static str, current_version: i64) -> Response {
 }
 
 fn dependency_unavailable() -> Response {
-    api_error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
-        .into_response()
+    api_response(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
 }
 
 #[cfg(test)]

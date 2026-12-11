@@ -10,7 +10,7 @@ use auction_application::admin::{
     AdminRuntimeUpdateCommand, WorkerRestartState,
 };
 use auction_application::core::ApplicationError;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{
     AdminRuntimeConfigResponse, AdminRuntimeConfigUpdateRequest, AdminRuntimeConfigValidateRequest,
     AdminWorkerRestartStateDto, ApiResponse,
@@ -25,7 +25,7 @@ use axum::{
 use serde_json::Value;
 
 use crate::diagnostics;
-use crate::errors::{CAPABILITY_NOT_PROVIDED, api_error, feature_unavailable};
+use crate::errors::{CAPABILITY_NOT_PROVIDED, Reject, api_response, feature_unavailable};
 use crate::middleware::boundary::request_id;
 use crate::middleware::strict_json;
 use crate::query::parse_query;
@@ -47,17 +47,11 @@ pub(crate) async fn get(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    let projection = match runtime_projection(&uri, true) {
-        Ok(value) => value,
-        Err(response) => return *response,
-    };
-    let Some(port) = state.admin_runtime() else {
-        return feature_unavailable(RUNTIME_CONFIG_FILE_MISSING);
-    };
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    let projection = runtime_projection(&uri, true)?;
+    let port =
+        state.admin_runtime().ok_or_else(|| feature_unavailable(RUNTIME_CONFIG_FILE_MISSING))?;
     let result = if projection.worker_restart_state {
         port.current_with_worker_restart_state().await.map(|(snapshot, state)| {
             let state = match state {
@@ -70,21 +64,15 @@ pub(crate) async fn get(
     } else {
         port.current().await.map(|snapshot| (snapshot, None))
     };
-    let (snapshot, worker_restart_state) = match result {
-        Ok(result) => result,
-        Err(error) => return map_error(error),
-    };
-    let mut response = match map_snapshot(snapshot, projection) {
-        Ok(response) => response,
-        Err(response) => return *response,
-    };
+    let (snapshot, worker_restart_state) = result.map_err(map_error)?;
+    let mut response = map_snapshot(snapshot, projection)?;
     response.worker_restart_state = worker_restart_state;
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         axum::Json(ApiResponse::ok("runtime 配置已加载", response)),
     )
-        .into_response()
+        .into_response())
 }
 
 /// 只校验候选 runtime 文档，不修改 TOML 文件或命令账本。
@@ -94,40 +82,22 @@ pub(crate) async fn validate(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
-    if let Err(response) = authenticated_admin_mutation(&state, &headers, address).await {
-        return *response;
-    }
-    let projection = match runtime_projection(&uri, false) {
-        Ok(value) => value,
-        Err(response) => return *response,
-    };
+) -> Result<Response, Reject> {
+    authenticated_admin_mutation(&state, &headers, address).await?;
+    let projection = runtime_projection(&uri, false)?;
     let input: AdminRuntimeConfigValidateRequest =
-        match strict_json::decode_after_guard(&headers, body, RUNTIME_CONFIG_BODY_LIMIT).await {
-            Ok(input) => input,
-            Err(response) => return *response,
-        };
-    let document = match parse_document(input.document) {
-        Ok(document) => document,
-        Err(response) => return *response,
-    };
-    let Some(port) = state.admin_runtime() else {
-        return feature_unavailable(RUNTIME_CONFIG_FILE_MISSING);
-    };
-    let snapshot = match port.validate(document).await {
-        Ok(snapshot) => snapshot,
-        Err(error) => return map_error(error),
-    };
-    let response = match map_snapshot(snapshot, projection) {
-        Ok(response) => response,
-        Err(response) => return *response,
-    };
-    (
+        strict_json::decode_after_guard(&headers, body, RUNTIME_CONFIG_BODY_LIMIT).await?;
+    let document = parse_document(input.document)?;
+    let port =
+        state.admin_runtime().ok_or_else(|| feature_unavailable(RUNTIME_CONFIG_FILE_MISSING))?;
+    let snapshot = port.validate(document).await.map_err(map_error)?;
+    let response = map_snapshot(snapshot, projection)?;
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         axum::Json(ApiResponse::ok("runtime 配置候选已验证", response)),
     )
-        .into_response()
+        .into_response())
 }
 
 /// 以当前 fingerprint 为 fence 原子替换 runtime TOML，并记录可恢复的 durable 命令。
@@ -137,36 +107,23 @@ pub(crate) async fn update(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    let projection = match runtime_projection(&uri, false) {
-        Ok(value) => value,
-        Err(response) => return *response,
-    };
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    let projection = runtime_projection(&uri, false)?;
     let input: AdminRuntimeConfigUpdateRequest =
-        match strict_json::decode_after_guard(&headers, body, RUNTIME_CONFIG_BODY_LIMIT).await {
-            Ok(input) => input,
-            Err(response) => return *response,
-        };
+        strict_json::decode_after_guard(&headers, body, RUNTIME_CONFIG_BODY_LIMIT).await?;
     if input.command_id.is_nil() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效")
-            .into_response();
+        return Err(
+            api_response(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效").into()
+        );
     }
-    let document = match parse_document(input.document) {
-        Ok(document) => document,
-        Err(response) => return *response,
-    };
-    let request_hash = match document.request_hash(&input.expected_fingerprint) {
-        Ok(hash) => hash,
-        Err(error) => return map_error(ApplicationError::from(error)),
-    };
-    let Some(port) = state.admin_runtime() else {
-        return feature_unavailable(RUNTIME_CONFIG_FILE_MISSING);
-    };
-    let snapshot = match port
+    let document = parse_document(input.document)?;
+    let request_hash = document
+        .request_hash(&input.expected_fingerprint)
+        .map_err(|error| map_error(ApplicationError::from(error)))?;
+    let port =
+        state.admin_runtime().ok_or_else(|| feature_unavailable(RUNTIME_CONFIG_FILE_MISSING))?;
+    let snapshot = port
         .update(AdminRuntimeUpdateCommand {
             command_id: CommandId::from_uuid(input.command_id),
             expected_fingerprint: input.expected_fingerprint,
@@ -176,28 +133,23 @@ pub(crate) async fn update(
             request_hash,
         })
         .await
-    {
-        Ok(snapshot) => snapshot,
-        Err(error) => return map_error(error),
-    };
-    let response = match map_snapshot(snapshot, projection) {
-        Ok(response) => response,
-        Err(response) => return *response,
-    };
-    (
+        .map_err(map_error)?;
+    let response = map_snapshot(snapshot, projection)?;
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         axum::Json(ApiResponse::ok("runtime 配置已写入，重启后生效", response)),
     )
-        .into_response()
+        .into_response())
 }
 
 fn parse_document(value: Value) -> Result<AdminRuntimeDocument, Box<Response>> {
     serde_json::from_value(value).map_err(|_| {
-        Box::new(
-            api_error(StatusCode::BAD_REQUEST, "invalid_runtime_config", "runtime 配置文档无效")
-                .into_response(),
-        )
+        Box::new(api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_runtime_config",
+            "runtime 配置文档无效",
+        ))
     })
 }
 
@@ -206,11 +158,10 @@ fn map_snapshot(
     projection: RuntimeProjection,
 ) -> Result<AdminRuntimeConfigResponse, Box<Response>> {
     if snapshot.document.fingerprint() != snapshot.fingerprint {
-        diagnostics::error(
+        diagnostics::error_plain(
             "admin_runtime",
             "validate_snapshot_fingerprint",
             diagnostics::invalid_state("runtime document fingerprint mismatch"),
-            DiagnosticContext::default(),
         );
         return Err(Box::new(internal_error()));
     }
@@ -227,11 +178,10 @@ fn map_snapshot(
         .as_ref()
         .map(|operations| operations.alerts.collection_overdue_age_seconds());
     let mut document = serde_json::to_value(document).map_err(|diagnostic_cause| {
-        diagnostics::error(
+        diagnostics::error_plain(
             "admin_runtime",
             "encode_document",
             DiagnosticError::diagnostic_kind(&diagnostic_cause),
-            DiagnosticContext::default(),
         );
         Box::new(internal_error())
     })?;
@@ -251,11 +201,10 @@ fn map_snapshot(
         .and_then(Value::as_object_mut)
     {
         let defaults = AdminRuntimeMailConfig::omitted_defaults().map_err(|diagnostic_cause| {
-            diagnostics::error(
+            diagnostics::error_plain(
                 "admin_runtime",
                 "encode_mail_defaults",
                 DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
             );
             Box::new(internal_error())
         })?;
@@ -315,7 +264,7 @@ fn runtime_projection(
             "runtime 配置只接受 include_equipment_taxonomy=true 与 \
              include=fulfillment_collection_overdue_age_seconds"
         };
-        Box::new(api_error(StatusCode::BAD_REQUEST, "invalid_query", message).into_response())
+        Box::new(api_response(StatusCode::BAD_REQUEST, "invalid_query", message))
     };
     let allowed: &[&str] = if allow_worker_state {
         &["include_equipment_taxonomy", "include", "include_worker_restart_state"]
@@ -360,45 +309,44 @@ fn map_error(error: ApplicationError) -> Response {
             } else {
                 None
             };
-            api_error(
+            api_response(
                 StatusCode::BAD_REQUEST,
                 "invalid_runtime_config",
                 hint.unwrap_or("runtime 配置文档无效"),
             )
-            .into_response()
         }
         ApplicationError::AdminRuntime(AdminRuntimeConfigError::StaleFingerprint)
         | ApplicationError::AdminRuntime(AdminRuntimeConfigError::CommandConflict)
         | ApplicationError::AdminRuntimeFile(AdminRuntimeFileError::Conflict)
         | ApplicationError::AdminRuntimeCommand(AdminRuntimeCommandError::Conflict) => {
-            api_error(StatusCode::CONFLICT, "state_conflict", "runtime 配置版本或命令已发生变化")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "state_conflict", "runtime 配置版本或命令已发生变化")
         }
         ApplicationError::AdminRuntime(AdminRuntimeConfigError::OutcomeUnknown)
         | ApplicationError::AdminRuntime(AdminRuntimeConfigError::ReconciliationRequired)
         | ApplicationError::AdminRuntime(AdminRuntimeConfigError::StoredResultCorrupt)
-        | ApplicationError::AdminRuntimeFile(AdminRuntimeFileError::OutcomeUnknown) => api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "reconciliation_required",
-            "runtime 配置更新结果需要人工核对",
-        )
-        .into_response(),
+        | ApplicationError::AdminRuntimeFile(AdminRuntimeFileError::OutcomeUnknown) => {
+            api_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "reconciliation_required",
+                "runtime 配置更新结果需要人工核对",
+            )
+        }
         ApplicationError::CapabilityUnavailable(_) => feature_unavailable(CAPABILITY_NOT_PROVIDED),
         ApplicationError::Serialization(_) => internal_error(),
         ApplicationError::AdminRuntimeFile(AdminRuntimeFileError::Unavailable(_))
         | ApplicationError::AdminRuntimeCommand(AdminRuntimeCommandError::NotFound)
-        | ApplicationError::AdminRuntimeCommand(AdminRuntimeCommandError::Failed(_)) => api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "runtime 配置存储暂不可用",
-        )
-        .into_response(),
-        _ => api_error(
+        | ApplicationError::AdminRuntimeCommand(AdminRuntimeCommandError::Failed(_)) => {
+            api_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "storage_unavailable",
+                "runtime 配置存储暂不可用",
+            )
+        }
+        _ => api_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "storage_unavailable",
             "runtime 配置服务暂不可用",
-        )
-        .into_response(),
+        ),
     };
     let response = body();
     diagnostics::mapped_response(

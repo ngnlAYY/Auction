@@ -12,7 +12,6 @@ use auction_application::consignment::{
     ConfirmPositionLossInput, ConsignmentError, ListingBusinessRejection, LossCaseAdminService,
     PositionLossConfirmService, RecordLossOutcomeInput, RecordLossProofInput,
 };
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_contracts::{
     ConfirmPositionLossRequest, RecordLossCaseOutcomeRequest, RecordLossProofRequest,
 };
@@ -28,6 +27,7 @@ use super::AdminConsignmentState;
 use super::boundary::{deposit_error as error, ok, receipt_ok};
 use super::input::deposit_write;
 use crate::diagnostics;
+use crate::errors::Reject;
 use crate::errors::consignment::outcome_unknown;
 use crate::middleware::boundary::request_id;
 use crate::middleware::method_strict;
@@ -87,35 +87,32 @@ async fn detail<S: AdminLossState>(
     headers: HeaderMap,
     path: Result<Path<String>, PathRejection>,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(state.admin_state(), &headers).await {
-        return *response;
-    }
-    let position_id = match input::position_target(&uri, path) {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
-    let Some(service) = state.loss().cases.as_deref() else {
-        return error(&headers, ConsignmentError::Unavailable);
-    };
+) -> Result<Response, Reject> {
+    authenticated_admin_session(state.admin_state(), &headers).await?;
+    let position_id =
+        input::position_target(&uri, path).map_err(|failure| error(&headers, failure))?;
+    let service = state
+        .loss()
+        .cases
+        .as_deref()
+        .ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
     let result = match tokio::time::timeout(READ_TIMEOUT, service.case(position_id)).await {
         Ok(Ok(Some(record))) => mapping::case_dto(record, position_id),
         Ok(Ok(None)) => Err(ListingBusinessRejection::ListingNotFound.into()),
         // 端口返回的错误（含 OutcomeUnknown）必须保留原分类；只有读取超时才是依赖不可用。
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "admin_consignment",
                 "loss_case_timeout",
                 diagnostics::timeout_kind(&elapsed),
-                DiagnosticContext::default(),
             );
             Err(ConsignmentError::Unavailable)
         }
     };
-    result
+    Ok(result
         .and_then(|case| ok("损失案件已加载", case))
-        .unwrap_or_else(|failure| error(&headers, failure))
+        .unwrap_or_else(|failure| error(&headers, failure)))
 }
 
 /// 不变量 1、2、6、8：认证后原样交给用例；版本仲裁、幂等与追加都在存储事务内。
@@ -127,27 +124,18 @@ async fn record_outcome<S: AdminLossState>(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
-    let identity = match authenticated_admin_mutation(state.admin_state(), &headers, address).await
-    {
-        Ok((_, identity)) => identity,
-        Err(response) => return *response,
-    };
-    let position_id = match input::position_target(&uri, path) {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
-    let request: RecordLossCaseOutcomeRequest = match deposit_write(&headers, body).await {
-        Ok(request) => request,
-        Err(response) => return *response,
-    };
-    let Some(service) = state.loss().cases.as_deref() else {
-        return error(&headers, ConsignmentError::Unavailable);
-    };
-    let expected_case_version = match mapping::case_version(request.expected_case_version.get()) {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
+) -> Result<Response, Reject> {
+    let identity = authenticated_admin_mutation(state.admin_state(), &headers, address).await?.1;
+    let position_id =
+        input::position_target(&uri, path).map_err(|failure| error(&headers, failure))?;
+    let request: RecordLossCaseOutcomeRequest = deposit_write(&headers, body).await?;
+    let service = state
+        .loss()
+        .cases
+        .as_deref()
+        .ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
+    let expected_case_version = mapping::case_version(request.expected_case_version.get())
+        .map_err(|failure| error(&headers, failure))?;
     let command = service.record_outcome(RecordLossOutcomeInput {
         admin_actor: identity.actor,
         command_id: CommandId::from_uuid(request.command_id),
@@ -165,7 +153,7 @@ async fn record_outcome<S: AdminLossState>(
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
-    result.unwrap_or_else(|failure| error(&headers, failure))
+    Ok(result.unwrap_or_else(|failure| error(&headers, failure)))
 }
 
 /// 不变量 1、6、7、8：认证后原样交给用例；摘要只由存储在锁内推导，证据只追加，同 ID 同请求回原回执。
@@ -177,23 +165,16 @@ async fn record_proof<S: AdminLossState>(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
-    let identity = match authenticated_admin_mutation(state.admin_state(), &headers, address).await
-    {
-        Ok((_, identity)) => identity,
-        Err(response) => return *response,
-    };
-    let position_id = match input::position_target(&uri, path) {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
-    let request: RecordLossProofRequest = match deposit_write(&headers, body).await {
-        Ok(request) => request,
-        Err(response) => return *response,
-    };
-    let Some(service) = state.loss().confirm.as_deref() else {
-        return error(&headers, ConsignmentError::Unavailable);
-    };
+) -> Result<Response, Reject> {
+    let identity = authenticated_admin_mutation(state.admin_state(), &headers, address).await?.1;
+    let position_id =
+        input::position_target(&uri, path).map_err(|failure| error(&headers, failure))?;
+    let request: RecordLossProofRequest = deposit_write(&headers, body).await?;
+    let service = state
+        .loss()
+        .confirm
+        .as_deref()
+        .ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
     let command = service.record_proof(RecordLossProofInput {
         admin_actor: identity.actor,
         command_id: CommandId::from_uuid(request.command_id),
@@ -210,7 +191,7 @@ async fn record_proof<S: AdminLossState>(
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
-    result.unwrap_or_else(|failure| error(&headers, failure))
+    Ok(result.unwrap_or_else(|failure| error(&headers, failure)))
 }
 
 /// 不变量 1、2、6、8：认证后原样交给用例；锁内权责分流、唯一损失事实、案件与卖家回执都在存储事务内。
@@ -222,27 +203,18 @@ async fn confirm_loss<S: AdminLossState>(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
-    let identity = match authenticated_admin_mutation(state.admin_state(), &headers, address).await
-    {
-        Ok((_, identity)) => identity,
-        Err(response) => return *response,
-    };
-    let position_id = match input::position_target(&uri, path) {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
-    let request: ConfirmPositionLossRequest = match deposit_write(&headers, body).await {
-        Ok(request) => request,
-        Err(response) => return *response,
-    };
-    let Some(service) = state.loss().confirm.as_deref() else {
-        return error(&headers, ConsignmentError::Unavailable);
-    };
-    let expected_version = match mapping::case_version(request.expected_version.get()) {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
+) -> Result<Response, Reject> {
+    let identity = authenticated_admin_mutation(state.admin_state(), &headers, address).await?.1;
+    let position_id =
+        input::position_target(&uri, path).map_err(|failure| error(&headers, failure))?;
+    let request: ConfirmPositionLossRequest = deposit_write(&headers, body).await?;
+    let service = state
+        .loss()
+        .confirm
+        .as_deref()
+        .ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
+    let expected_version = mapping::case_version(request.expected_version.get())
+        .map_err(|failure| error(&headers, failure))?;
     let command = service.confirm(ConfirmPositionLossInput {
         admin_actor: identity.actor,
         command_id: CommandId::from_uuid(request.command_id),
@@ -258,5 +230,5 @@ async fn confirm_loss<S: AdminLossState>(
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
-    result.unwrap_or_else(|failure| error(&headers, failure))
+    Ok(result.unwrap_or_else(|failure| error(&headers, failure)))
 }

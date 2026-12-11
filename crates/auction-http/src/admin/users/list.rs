@@ -10,7 +10,8 @@ use axum::{
 };
 
 use super::{boundary, map_list_user};
-use crate::query::{page_offset, parse_positive_i64, parse_query};
+use crate::errors::Reject;
+use crate::query::{parse_page, parse_query};
 use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
@@ -21,52 +22,39 @@ pub(crate) async fn list(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
     let mut query = match parse_query(&uri, &["name", "status", "page", "page_size"]) {
         Ok(query) if query.values().all(|value| !value.is_empty()) => query,
-        _ => return boundary::invalid_query(),
+        _ => return Err(boundary::invalid_query().into()),
     };
-    let page = match parse_positive_i64(query.get("page"), 1, None) {
-        Ok(value) => value,
-        Err(_) => return boundary::invalid_query(),
-    };
-    let page_size = match parse_positive_i64(query.get("page_size"), DEFAULT_PAGE_SIZE, Some(200)) {
-        Ok(value) => value,
-        Err(_) => return boundary::invalid_query(),
-    };
-    let Some(offset) =
-        page_offset(page, page_size, Some(auction_application::admin::MAX_ADMIN_USER_OFFSET))
-    else {
-        return boundary::invalid_query();
-    };
+    let (page, page_size, offset) = parse_page(
+        &query,
+        DEFAULT_PAGE_SIZE,
+        Some(200),
+        Some(auction_application::admin::MAX_ADMIN_USER_OFFSET),
+    )
+    .map_err(|()| boundary::invalid_query())?;
     let status = match query.get("status").map(String::as_str) {
         None => None,
         Some(value) => match AdminUserStatus::parse(value) {
             Some(status) => Some(status),
-            None => return boundary::invalid_query(),
+            None => return Err(boundary::invalid_query().into()),
         },
     };
     let request =
         AdminUserListRequest { name: query.remove("name"), status, limit: page_size, offset };
-    let Some(port) = state.admin_users() else {
-        return boundary::feature_unavailable();
-    };
-    let result = match port.list(request.clone()).await {
-        Ok(result) => result,
-        Err(error) => return boundary::map_list_error(error),
-    };
+    let port = state.admin_users().ok_or_else(boundary::feature_unavailable)?;
+    let result = port.list(request.clone()).await.map_err(boundary::map_list_error)?;
     if !result.validate(&request) {
-        return internal_error();
+        return Err(internal_error().into());
     }
     let response = AdminUserListResponse {
         users: result.users.into_iter().map(map_list_user).collect(),
         pagination: AdminUserPaginationResponse { page, page_size, total: result.total },
     };
-    (StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("用户列表已加载", response)))
-        .into_response()
+    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("用户列表已加载", response)))
+        .into_response())
 }
 
 #[cfg(test)]

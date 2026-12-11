@@ -23,7 +23,9 @@ use axum::{
 use uuid::Uuid;
 
 use super::{feature_unavailable, map_sent_proof_preview, map_sent_proof_result};
-use crate::errors::{CAPABILITY_NOT_PROVIDED, api_error, invalid_query};
+use crate::errors::{
+    CAPABILITY_NOT_PROVIDED, Reject, api_response, invalid_query, require_empty_query,
+};
 use crate::query::parse_query;
 use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
 use crate::state::AdminApiState;
@@ -36,39 +38,31 @@ pub(crate) async fn preview(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    if let Err(response) = authenticated_admin_mutation(&state, &headers, address).await {
-        return *response;
-    }
-    let include_responsibility_reasons = match preview_projection(&uri) {
-        Ok(include) => include,
-        Err(message) => return invalid_query(message),
-    };
+) -> Result<Response, Reject> {
+    authenticated_admin_mutation(&state, &headers, address).await?;
+    let include_responsibility_reasons = preview_projection(&uri).map_err(invalid_query)?;
     let Ok(delivery_id) = parse_delivery_id(&delivery_id) else {
-        return invalid_delivery_id();
+        return Err(invalid_delivery_id().into());
     };
     let Ok(input) =
         serde_json::from_slice::<auction_contracts::AdminDeliverySentProofPreviewRequest>(&body)
     else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效")
-            .into_response();
+        return Err(api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into());
     };
     let Ok(evidence) = manual_evidence(input.evidence) else {
-        return invalid_evidence();
+        return Err(invalid_evidence().into());
     };
     // 与 confirm 的 command.validate() 对齐：非法证据在边界就返回 400，
     // 而不是下沉到应用层后映射成 409 sent_proof_rejected。
     if evidence.validate().is_err() {
-        return invalid_evidence();
+        return Err(invalid_evidence().into());
     }
-    let Some(service) = state.delivery_sent_proof() else {
-        return feature_unavailable();
-    };
-    let preview = match service.preview(delivery_id, evidence, &input.evidence_reference).await {
-        Ok(preview) => preview,
-        Err(error) => return map_sent_proof_error(error),
-    };
-    (
+    let service = state.delivery_sent_proof().ok_or_else(feature_unavailable)?;
+    let preview = service
+        .preview(delivery_id, evidence, &input.evidence_reference)
+        .await
+        .map_err(map_sent_proof_error)?;
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok(
@@ -76,7 +70,7 @@ pub(crate) async fn preview(
             map_sent_proof_preview(preview, include_responsibility_reasons),
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 fn preview_projection(uri: &Uri) -> Result<bool, &'static str> {
@@ -96,28 +90,25 @@ pub(crate) async fn confirm(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_query", "交付命令不接受查询参数")
-            .into_response();
-    }
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    require_empty_query(&uri, "交付命令不接受查询参数")?;
     let Ok(delivery_id) = parse_delivery_id(&delivery_id) else {
-        return invalid_delivery_id();
+        return Err(invalid_delivery_id().into());
     };
     let Ok(input) = serde_json::from_slice::<AdminDeliverySentProofConfirmRequest>(&body) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效")
-            .into_response();
+        return Err(api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into());
     };
     if input.command_id.is_nil() || input.expected_fencing_version <= 0 {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_delivery_command", "交付命令参数无效")
-            .into_response();
+        return Err(api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_delivery_command",
+            "交付命令参数无效",
+        )
+        .into());
     }
     let Ok(evidence) = manual_evidence(input.evidence) else {
-        return invalid_evidence();
+        return Err(invalid_evidence().into());
     };
     let command = SentConfirmationCommand {
         command_id: input.command_id,
@@ -132,22 +123,22 @@ pub(crate) async fn confirm(
         accept_attempt_history: input.accept_attempt_history,
     };
     if command.validate().is_err() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_delivery_command", "交付命令参数无效")
-            .into_response();
+        return Err(api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_delivery_command",
+            "交付命令参数无效",
+        )
+        .into());
     }
-    let Some(service) = state.delivery_sent_proof() else {
-        return feature_unavailable();
-    };
-    let result = match service.confirm(command, &input.evidence_reference).await {
-        Ok(result) => result,
-        Err(error) => return map_sent_proof_error(error),
-    };
-    (
+    let service = state.delivery_sent_proof().ok_or_else(feature_unavailable)?;
+    let result =
+        service.confirm(command, &input.evidence_reference).await.map_err(map_sent_proof_error)?;
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok("人工 Sent 证明已提交", map_sent_proof_result(result))),
     )
-        .into_response()
+        .into_response())
 }
 
 fn parse_delivery_id(value: &str) -> Result<Uuid, ()> {
@@ -159,7 +150,7 @@ fn parse_delivery_id(value: &str) -> Result<Uuid, ()> {
 }
 
 fn invalid_delivery_id() -> Response {
-    api_error(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效").into_response()
+    api_response(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效")
 }
 
 /// 合同的 32 字节摘要与 CLI 使用同一数组编码；时间必须是带时区的 RFC3339。
@@ -186,8 +177,7 @@ fn manual_evidence(input: AdminDeliverySentEvidenceRequest) -> Result<ManualSent
 }
 
 fn invalid_evidence() -> Response {
-    api_error(StatusCode::BAD_REQUEST, "invalid_delivery_command", "交付命令参数无效")
-        .into_response()
+    api_response(StatusCode::BAD_REQUEST, "invalid_delivery_command", "交付命令参数无效")
 }
 
 fn map_sent_proof_error(error: ApplicationError) -> Response {
@@ -197,41 +187,38 @@ fn map_sent_proof_error(error: ApplicationError) -> Response {
         }
         ApplicationError::DeliveryAdmin(DeliveryAdminError::Invalid) => invalid_evidence(),
         ApplicationError::DeliveryAdmin(DeliveryAdminError::NotFound) => {
-            api_error(StatusCode::NOT_FOUND, "not_found", "交付不存在").into_response()
+            api_response(StatusCode::NOT_FOUND, "not_found", "交付不存在")
         }
-        ApplicationError::DeliveryAdmin(DeliveryAdminError::Stale) => api_error(
+        ApplicationError::DeliveryAdmin(DeliveryAdminError::Stale) => api_response(
             StatusCode::CONFLICT,
             "stale_delivery_state",
             "投递状态或 Sent 证据已变化，请刷新详情并重新选择证据",
-        )
-        .into_response(),
+        ),
         ApplicationError::DeliveryAdmin(DeliveryAdminError::CommandConflict) => {
-            api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
         }
-        ApplicationError::FulfillmentDependencyMismatch => api_error(
+        ApplicationError::FulfillmentDependencyMismatch => api_response(
             StatusCode::CONFLICT,
             "sent_proof_rejected",
             "人工 Sent 证明与冻结身份或当前状态不匹配",
-        )
-        .into_response(),
+        ),
         // 持久化结果损坏是确定性内部错误，不能报成可重试的依赖不可用；命令记录不可读沿用
         // 交付管理边界的冲突分类，避免客户端无限重试。
         ApplicationError::DeliveryAdmin(DeliveryAdminError::StoredResultCorrupt) => {
             internal_error()
         }
         ApplicationError::DeliveryAdmin(DeliveryAdminError::CommandSnapshotUnreadable) => {
-            api_error(
+            api_response(
                 StatusCode::CONFLICT,
                 "delivery_command_snapshot_unreadable",
                 "这条投递的命令记录无法读取，不能执行该动作",
             )
-            .into_response()
         }
-        _ => {
-            api_error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
-                .into_response()
-        }
+        _ => api_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "temporarily_unavailable",
+            "服务暂时不可用",
+        ),
     }
 }
 
@@ -295,9 +282,7 @@ mod tests {
     }
 
     mod confirm_route {
-        use std::borrow::Cow;
         use std::future::ready;
-        use std::net::SocketAddr;
         use std::sync::Arc;
 
         use auction_application::admin::DeliverySentProofService;
@@ -309,76 +294,18 @@ mod tests {
             PlayerSupportRequest, SentConfirmationCommand, SentConfirmationPreview,
             SentConfirmationResult,
         };
-        use auction_application::public::{
-            AdminLoginResult, AdminSessionIdentity, AdminSessionPort,
-        };
         use auction_contracts::{
             AdminDeliverySentEvidenceRequest, AdminDeliverySentProofConfirmRequest,
         };
-        use auction_time::{Duration, Timestamp};
-        use axum::{
-            body::{Body, to_bytes},
-            extract::ConnectInfo,
-            http::{Request, StatusCode, header},
-        };
-        use tower::ServiceExt;
+        use axum::body::{Body, to_bytes};
+        use axum::http::{Method, StatusCode};
         use uuid::Uuid;
 
-        use crate::{AdminApiState, AdminHttpSecurity, AdminPorts, admin_router};
-
-        struct NoAssets;
-
-        impl rust_embed::RustEmbed for NoAssets {
-            fn get(_path: &str) -> Option<rust_embed::EmbeddedFile> {
-                None
-            }
-
-            fn iter() -> impl Iterator<Item = Cow<'static, str>> {
-                std::iter::empty()
-            }
-        }
+        use crate::server::contract_fixtures::{admin_request, admin_state};
 
         struct ConfirmPorts {
             delivery_id: Uuid,
             current_fence: i64,
-        }
-
-        impl AdminSessionPort for ConfirmPorts {
-            fn login(
-                &self,
-                _: String,
-                _: Vec<u8>,
-                _: Timestamp,
-            ) -> ApplicationFuture<'_, AdminLoginResult> {
-                unreachable!("确认路由使用已有会话")
-            }
-
-            fn current(
-                &self,
-                token: String,
-                csrf: String,
-                now: Timestamp,
-            ) -> ApplicationFuture<'_, AdminSessionIdentity> {
-                assert_eq!((token.as_str(), csrf.as_str()), ("fixture", "fixture"));
-                Box::pin(ready(Ok(AdminSessionIdentity {
-                    actor: "operator".to_owned(),
-                    expires_at: now + Duration::minutes(15),
-                    absolute_expires_at: now + Duration::hours(8),
-                })))
-            }
-
-            fn touch(
-                &self,
-                token: String,
-                csrf: String,
-                now: Timestamp,
-            ) -> ApplicationFuture<'_, AdminSessionIdentity> {
-                self.current(token, csrf, now)
-            }
-
-            fn logout(&self, _: String, _: Timestamp) -> ApplicationFuture<'_, ()> {
-                unreachable!("确认路由不退出会话")
-            }
         }
 
         impl DeliveryAdminPort for ConfirmPorts {
@@ -424,7 +351,7 @@ mod tests {
                 reference: Option<&'a str>,
             ) -> ApplicationFuture<'a, SentConfirmationResult> {
                 assert_eq!(command.delivery_id, self.delivery_id);
-                assert_eq!(command.actor, "operator");
+                assert_eq!(command.actor, "fixture-admin");
                 assert_eq!(command.expected_fencing_version, 4);
                 assert_eq!(reference, Some("mailbox_sweep:7000001"));
                 assert!(command.expected_fencing_version < self.current_fence);
@@ -436,14 +363,9 @@ mod tests {
         async fn sent_confirmation_route_returns_stale_delivery_state_for_an_old_fence() {
             let delivery_id = Uuid::from_u128(7);
             let ports = Arc::new(ConfirmPorts { delivery_id, current_fence: 5 });
-            let state = AdminApiState::new(
-                AdminPorts { session: Some(ports.clone()), ..Default::default() },
-                AdminHttpSecurity::default(),
-            )
-            .with_delivery_sent_proof(Arc::new(DeliverySentProofService::new(
-                ports.clone(),
-                ports,
-            )));
+            let state = admin_state().with_delivery_sent_proof(Arc::new(
+                DeliverySentProofService::new(ports.clone(), ports),
+            ));
             let request = AdminDeliverySentProofConfirmRequest {
                 command_id: Uuid::from_u128(8),
                 expected_fencing_version: 4,
@@ -470,24 +392,13 @@ mod tests {
                 accept_collected_assets: false,
                 accept_attempt_history: false,
             };
-            let response = admin_router::<NoAssets>("test", state.http_boundary())
-                .with_state(state)
-                .oneshot(
-                    Request::post(format!(
-                        "/api/v1/admin/deliveries/{delivery_id}/sent-proof/confirm"
-                    ))
-                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 12345))))
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .header(
-                        header::COOKIE,
-                        "auction_admin_session=fixture; auction_admin_csrf=fixture",
-                    )
-                    .header("x-csrf-token", "fixture")
-                    .body(Body::from(serde_json::to_vec(&request).expect("序列化原预览")))
-                    .expect("构造确认请求"),
-                )
-                .await
-                .expect("执行真实确认路由");
+            let response = admin_request(
+                state,
+                Method::POST,
+                &format!("/api/v1/admin/deliveries/{delivery_id}/sent-proof/confirm"),
+                Body::from(serde_json::to_vec(&request).expect("序列化原预览")),
+            )
+            .await;
             assert_eq!(response.status(), StatusCode::CONFLICT);
             let body = to_bytes(response.into_body(), 4096).await.expect("读取确认响应");
             let body: serde_json::Value = serde_json::from_slice(&body).expect("确认错误信封");

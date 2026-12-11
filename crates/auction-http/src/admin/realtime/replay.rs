@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 
 use auction_application::core::RequestHash;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::realtime::RealtimeReplayCommand;
 use auction_contracts::{
     AdminRealtimeReplayEventResponse, AdminRealtimeReplayRequest, AdminRealtimeReplayResponse,
@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use super::{REPLAY_COMMAND_KIND, invalid_replay, map_replay_error, replay_unavailable};
 use crate::diagnostics;
-use crate::errors::api_error;
+use crate::errors::{Reject, require_empty_query};
 use crate::mapping::timestamp;
 use crate::middleware::boundary::request_id;
 use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
@@ -37,29 +37,20 @@ pub(crate) async fn replay(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(identity) => identity,
-        Err(response) => return *response,
-    };
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
     let actor_id = identity.actor;
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_query", "replay 命令不接受查询参数")
-            .into_response();
-    }
+    require_empty_query(&uri, "replay 命令不接受查询参数")?;
     let failure_id = match Uuid::parse_str(&failure_id) {
         Ok(value) if !value.is_nil() => value,
-        _ => return invalid_replay(),
+        _ => return Err(invalid_replay().into()),
     };
-    let input = match decode_json::<AdminRealtimeReplayRequest>(&body) {
-        Ok(input) => input,
-        Err(()) => return invalid_replay(),
-    };
+    let input = decode_json::<AdminRealtimeReplayRequest>(&body).map_err(|()| invalid_replay())?;
     if input.command_id.is_some_and(|command_id| command_id.is_nil())
         || input.schema_version <= 0
         || !input.public_payload.is_object()
     {
-        return invalid_replay();
+        return Err(invalid_replay().into());
     }
     let command_id = match input.command_id {
         Some(command_id) => command_id,
@@ -72,13 +63,12 @@ pub(crate) async fn replay(
             ) {
                 Ok(command_id) => command_id,
                 Err(diagnostic_cause) => {
-                    diagnostics::error(
+                    diagnostics::error_plain(
                         "admin_realtime",
                         "derive_replay_command",
                         diagnostics::invalid_state(&diagnostic_cause),
-                        DiagnosticContext::default(),
                     );
-                    return internal_error();
+                    return Err(internal_error().into());
                 }
             }
         }
@@ -93,19 +83,16 @@ pub(crate) async fn replay(
     {
         Ok(hash) => hash,
         Err(diagnostic_cause) => {
-            diagnostics::error(
+            diagnostics::error_plain(
                 "admin_realtime",
                 "hash_replay",
                 DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
             );
-            return internal_error();
+            return Err(internal_error().into());
         }
     };
-    let Some(port) = state.realtime_admin() else {
-        return replay_unavailable();
-    };
-    let result = match port
+    let port = state.realtime_admin().ok_or_else(replay_unavailable)?;
+    let result = port
         .replay(RealtimeReplayCommand {
             command_id,
             failure_id,
@@ -117,10 +104,7 @@ pub(crate) async fn replay(
             created_at: Timestamp::now(),
         })
         .await
-    {
-        Ok(result) => result,
-        Err(error) => return map_replay_error(error),
-    };
+        .map_err(map_replay_error)?;
     let replay = AdminRealtimeReplayEventResponse {
         event_id: result.event_id.to_string(),
         replay_of_event_id: result.replay_of_event_id.to_string(),
@@ -130,16 +114,16 @@ pub(crate) async fn replay(
         schema_version: result.schema_version,
         created_at: timestamp(result.created_at),
     };
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok("实时事件已重放", AdminRealtimeReplayResponse { replay })),
     )
-        .into_response()
+        .into_response())
 }
 
 fn decode_json<T: DeserializeOwned>(body: &[u8]) -> Result<T, ()> {
-    serde_json::from_slice(body).map_err(|_| ())
+    serde_json::from_slice(body).map_err(drop)
 }
 
 #[derive(Debug, Serialize)]

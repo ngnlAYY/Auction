@@ -3,7 +3,7 @@
 //! 缺省列表是已发布页面能按闭集解码的投影，不列出结算退件 Take 投递；`include=settlement_returns`
 //! 才列出，规则见 `projection` 模块。
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
+use auction_application::core::diagnostics::{DiagnosticError, SafeErrorKind};
 use auction_application::delivery::DeliveryAdminListRequest;
 use auction_contracts::{AdminDeliveryListResponse, AdminDeliveryPaginationResponse, ApiResponse};
 use axum::{
@@ -19,8 +19,8 @@ use super::{
     parse_optional_reference, parse_optional_timestamp,
 };
 use crate::diagnostics;
-use crate::errors::query_rejection;
-use crate::query::{page_offset, parse_positive_i64, parse_query};
+use crate::errors::{Reject, query_rejection};
+use crate::query::{parse_page, parse_query};
 use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
@@ -73,14 +73,13 @@ fn list_request(uri: &Uri) -> Result<(i64, DeliveryAdminListRequest), Box<Respon
     )
     .map_err(|()| rejection())?;
     let projection = DeliveryProjection::parse(query.get("include").map(String::as_str))?;
-    let page = parse_positive_i64(query.get("page"), 1, None).map_err(|()| rejection())?;
-    let page_size = parse_positive_i64(
-        query.get("page_size"),
+    let (page, page_size, offset) = parse_page(
+        &query,
         DEFAULT_PAGE_SIZE,
         Some(auction_application::delivery::MAX_DELIVERY_ADMIN_PAGE_SIZE),
+        None,
     )
     .map_err(|()| rejection())?;
-    let offset = page_offset(page, page_size, None).ok_or_else(rejection)?;
     let filters = delivery_filters(&query).map_err(|()| rejection())?;
     let request = DeliveryAdminListRequest {
         status: query.get("status").cloned(),
@@ -100,33 +99,22 @@ pub(crate) async fn list(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    let (page, request) = match list_request(&uri) {
-        Ok(parsed) => parsed,
-        Err(response) => return *response,
-    };
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    let (page, request) = list_request(&uri)?;
     let page_size = request.limit;
     let offset = request.offset;
-    let Some(port) = state.delivery_admin() else {
-        return feature_unavailable();
-    };
-    let page_result = match port.list(request).await {
-        Ok(result) => result,
-        Err(error) => return map_delivery_error(error),
-    };
+    let port = state.delivery_admin().ok_or_else(feature_unavailable)?;
+    let page_result = port.list(request).await.map_err(map_delivery_error)?;
     let entry_count = match i64::try_from(page_result.entries.len()) {
         Ok(count) => count,
         Err(diagnostic_cause) => {
-            diagnostics::error(
+            diagnostics::error_plain(
                 "admin_delivery",
                 "convert_entry_count",
                 DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
             );
-            return internal_error();
+            return Err(internal_error().into());
         }
     };
     // total 与 entries 来自同一读快照，期望行数就是 clamp(total - offset, 0, page_size)；
@@ -137,16 +125,15 @@ pub(crate) async fn list(
         || page_result.total < 0
         || entry_count != expected_count
     {
-        diagnostics::error(
+        diagnostics::error_plain(
             "admin_delivery",
             "pagination_mismatch",
             SafeErrorKind::DEPENDENCY_MISMATCH,
-            DiagnosticContext::default(),
         );
-        return internal_error();
+        return Err(internal_error().into());
     }
     let deliveries = page_result.entries.into_iter().map(map_snapshot).collect();
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok(
@@ -161,7 +148,7 @@ pub(crate) async fn list(
             },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 #[cfg(test)]

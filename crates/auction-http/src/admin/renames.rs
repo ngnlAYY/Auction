@@ -20,11 +20,11 @@ use uuid::Uuid;
 
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, feature_unavailable, query_rejection,
+    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, feature_unavailable, query_rejection,
     storage_unavailable,
 };
 use crate::mapping::timestamp;
-use crate::query::{page_offset, parse_positive_i64, parse_query};
+use crate::query::{parse_page, parse_query};
 use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
@@ -35,35 +35,23 @@ pub(crate) async fn list(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
 
-    let mut query = match parse_query(&uri, &["user_id", "name", "page", "page_size"]) {
-        Ok(query) => query,
-        Err(()) => return query_rejection().into_response(),
-    };
-    let page_size = match parse_positive_i64(
-        query.get("page_size"),
+    let mut query = parse_query(&uri, &["user_id", "name", "page", "page_size"])
+        .map_err(|()| query_rejection())?;
+    let (page, page_size, offset) = parse_page(
+        &query,
         DEFAULT_PAGE_SIZE,
         Some(MAX_ADMIN_RENAME_PAGE_SIZE),
-    ) {
-        Ok(value) => value,
-        Err(()) => return query_rejection().into_response(),
-    };
-    let page = match parse_positive_i64(query.get("page"), 1, None) {
-        Ok(value) => value,
-        Err(()) => return query_rejection().into_response(),
-    };
-    let Some(offset) = page_offset(page, page_size, Some(MAX_ADMIN_RENAME_OFFSET)) else {
-        return query_rejection().into_response();
-    };
+        Some(MAX_ADMIN_RENAME_OFFSET),
+    )
+    .map_err(|()| query_rejection())?;
     let user_id = match query.get("user_id") {
         None => None,
         Some(value) => match Uuid::parse_str(value) {
             Ok(id) if !id.is_nil() => Some(id),
-            _ => return query_rejection().into_response(),
+            _ => return Err(query_rejection().into()),
         },
     };
     let request = AdminRenameListRequest {
@@ -73,25 +61,22 @@ pub(crate) async fn list(
         offset,
     };
     if !request.validate() {
-        return query_rejection().into_response();
+        return Err(query_rejection().into());
     }
     let Some(port) = state.admin_renames() else {
         // 读取端口依赖数据库；未装配是永久部署缺口，按 Admin 其余读路由返回 501。
-        return feature_unavailable(DATABASE_NOT_CONFIGURED);
+        return Err(feature_unavailable(DATABASE_NOT_CONFIGURED).into());
     };
-    let result = match port.list(request.clone()).await {
-        Ok(result) => result,
-        Err(error) => return map_error(error),
-    };
+    let result = port.list(request.clone()).await.map_err(map_error)?;
     if !result.validate(&request) {
-        return internal_error();
+        return Err(internal_error().into());
     }
     let response = AdminRenameListResponse {
         renames: result.entries.into_iter().map(map_record).collect(),
         pagination: AdminRenamePaginationResponse { page, page_size, total: result.total },
     };
-    (StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("改名历史已加载", response)))
-        .into_response()
+    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("改名历史已加载", response)))
+        .into_response())
 }
 
 fn map_record(record: AdminRenameRecord) -> AdminRenameResponse {

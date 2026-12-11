@@ -3,7 +3,7 @@
 
 use std::{net::SocketAddr, time::Duration};
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
+use auction_application::core::diagnostics::{DiagnosticError, SafeErrorKind};
 use auction_application::runtime_switches::{
     RuntimeSwitchCommand, RuntimeSwitchError, RuntimeSwitchEvent, RuntimeSwitchName,
     RuntimeSwitchOperation,
@@ -23,7 +23,7 @@ use axum::{
 use uuid::Uuid;
 
 use crate::diagnostics;
-use crate::errors::api_error;
+use crate::errors::{Reject, api_error};
 use crate::session::{authenticated_admin_mutation, authenticated_admin_session, no_store_headers};
 use crate::state::AdminApiState;
 
@@ -35,17 +35,18 @@ const CLOCK_SKEW_TOLERANCE: auction_time::TimeDelta = auction_time::TimeDelta::m
 /// 数据库写入等待上限；超时后提交结果未知，只允许原样重试。
 const PAUSE_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
-pub(crate) async fn get(State(state): State<AdminApiState>, headers: HeaderMap) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    let Some((store, switches)) = state.runtime_switches() else {
-        return (
+pub(crate) async fn get(
+    State(state): State<AdminApiState>,
+    headers: HeaderMap,
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    let (store, switches) = state.runtime_switches().ok_or_else(|| {
+        (
             no_store_headers(),
             api_error(StatusCode::SERVICE_UNAVAILABLE, "feature_unavailable", "运行时开关不可用"),
         )
-            .into_response();
-    };
+            .into_response()
+    })?;
     let read = match tokio::time::timeout(Duration::from_secs(1), store.read()).await {
         Ok(Ok(read)) => read,
         other => {
@@ -54,14 +55,9 @@ pub(crate) async fn get(State(state): State<AdminApiState>, headers: HeaderMap) 
                 Err(cause) => ("read_switches_timeout", diagnostics::timeout_kind(cause)),
                 Ok(Ok(_)) => ("validate_switch_read", SafeErrorKind::DEPENDENCY_MISMATCH),
             };
-            diagnostics::warn(
-                "admin_runtime_switches",
-                phase,
-                safe_kind,
-                DiagnosticContext::default(),
-            );
+            diagnostics::warn_plain("admin_runtime_switches", phase, safe_kind);
             drop(other);
-            return (
+            return Err((
                 StatusCode::SERVICE_UNAVAILABLE,
                 no_store_headers(),
                 api_error(
@@ -70,7 +66,8 @@ pub(crate) async fn get(State(state): State<AdminApiState>, headers: HeaderMap) 
                     "运行时开关读取失败",
                 ),
             )
-                .into_response();
+                .into_response()
+                .into());
         }
     };
     let status = switches.status();
@@ -102,7 +99,7 @@ pub(crate) async fn get(State(state): State<AdminApiState>, headers: HeaderMap) 
             overridden: view.overridden,
         })
         .collect();
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         axum::Json(ApiResponse::ok(
@@ -115,7 +112,7 @@ pub(crate) async fn get(State(state): State<AdminApiState>, headers: HeaderMap) 
             },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 /// Admin 暂停或恢复全部外部访问。只接受 `external_access_paused`，暂停必须带期限
@@ -127,33 +124,24 @@ pub(crate) async fn pause_external_access(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let identity = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok((_, identity)) => identity,
-        Err(response) => return *response,
-    };
+) -> Result<Response, Reject> {
+    let identity = authenticated_admin_mutation(&state, &headers, address).await?.1;
     if uri.query().is_some_and(|query| !query.is_empty()) {
-        return invalid_pause("查询参数无效");
+        return Err(invalid_pause("查询参数无效").into());
     }
     let Ok(request) = serde_json::from_slice::<AdminExternalAccessPauseRequest>(&body) else {
-        return invalid_pause("请求 JSON 无效");
+        return Err(invalid_pause("请求 JSON 无效").into());
     };
-    let command = match pause_command(request, identity.actor, Timestamp::now()) {
-        Ok(command) => command,
-        Err(message) => return invalid_pause(message),
-    };
-    let event = match submit_switch_command(
+    let command =
+        pause_command(request, identity.actor, Timestamp::now()).map_err(invalid_pause)?;
+    let event = submit_switch_command(
         &state,
         command,
         "write_external_access_pause",
         "write_external_access_pause_timeout",
     )
-    .await
-    {
-        Ok(event) => event,
-        Err(response) => return *response,
-    };
-    (
+    .await?;
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         axum::Json(ApiResponse::ok(
@@ -161,7 +149,7 @@ pub(crate) async fn pause_external_access(
             AdminExternalAccessPauseResponse { accepted: intent_dto(&event) },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 /// Admin 开启或关闭“寄售互动（砍价/留言/成交）MM 邮件通知”第一层全局开关。
@@ -171,34 +159,25 @@ pub(crate) async fn set_consignment_mm_notifications(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let identity = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok((_, identity)) => identity,
-        Err(response) => return *response,
-    };
+) -> Result<Response, Reject> {
+    let identity = authenticated_admin_mutation(&state, &headers, address).await?.1;
     if uri.query().is_some_and(|query| !query.is_empty()) {
-        return invalid_pause("查询参数无效");
+        return Err(invalid_pause("查询参数无效").into());
     }
     let Ok(request) = serde_json::from_slice::<AdminConsignmentMmNotificationsRequest>(&body)
     else {
-        return invalid_pause("请求 JSON 无效");
+        return Err(invalid_pause("请求 JSON 无效").into());
     };
-    let command = match consignment_mm_notifications_command(request, identity.actor) {
-        Ok(command) => command,
-        Err(message) => return invalid_pause(message),
-    };
-    let event = match submit_switch_command(
+    let command =
+        consignment_mm_notifications_command(request, identity.actor).map_err(invalid_pause)?;
+    let event = submit_switch_command(
         &state,
         command,
         "write_consignment_mm_notifications",
         "write_consignment_mm_notifications_timeout",
     )
-    .await
-    {
-        Ok(event) => event,
-        Err(response) => return *response,
-    };
-    (
+    .await?;
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         axum::Json(ApiResponse::ok(
@@ -206,7 +185,7 @@ pub(crate) async fn set_consignment_mm_notifications(
             AdminConsignmentMmNotificationsResponse { accepted: intent_dto(&event) },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 async fn submit_switch_command(
@@ -225,20 +204,14 @@ async fn submit_switch_command(
     match tokio::time::timeout(PAUSE_WRITE_TIMEOUT, store.write(command)).await {
         Ok(Ok(event)) => Ok(event),
         Ok(Err(error)) => {
-            diagnostics::warn(
-                "admin_runtime_switches",
-                error_phase,
-                error.diagnostic_kind(),
-                DiagnosticContext::default(),
-            );
+            diagnostics::warn_plain("admin_runtime_switches", error_phase, error.diagnostic_kind());
             Err(Box::new(write_error(error)))
         }
         Err(cause) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "admin_runtime_switches",
                 timeout_phase,
                 diagnostics::timeout_kind(&cause),
-                DiagnosticContext::default(),
             );
             Err(Box::new(outcome_unknown()))
         }
@@ -545,7 +518,8 @@ mod tests {
             "/api/v1/admin/runtime-switches/external-access-paused".parse().expect("开关 URI"),
             Bytes::from(body),
         )
-        .await;
+        .await
+        .into_response();
         assert_http("admin/error-runtime-switch-conflict", StatusCode::CONFLICT, response).await;
     }
 

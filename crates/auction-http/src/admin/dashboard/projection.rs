@@ -5,9 +5,9 @@
 //! `crates/auction-contracts/README.md` 的“变更规则”。
 
 use axum::http::{StatusCode, Uri};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 
-use crate::errors::api_error;
+use crate::errors::api_response;
 use crate::query::parse_query;
 
 /// 看板响应投影。
@@ -26,16 +26,14 @@ pub(crate) enum DashboardProjection {
 /// 同为 400 `invalid_query`（附加字段无效），不静默退回缺省投影。
 pub(crate) fn dashboard_projection(uri: &Uri) -> Result<DashboardProjection, Box<Response>> {
     let mut query = parse_query(uri, &["include"]).map_err(|()| {
-        Box::new(
-            api_error(StatusCode::BAD_REQUEST, "invalid_query", "查询参数无效").into_response(),
-        )
+        Box::new(api_response(StatusCode::BAD_REQUEST, "invalid_query", "查询参数无效"))
     })?;
     match query.remove("include").as_deref() {
         None => Ok(DashboardProjection::Baseline),
         Some("collection_wait") => Ok(DashboardProjection::CollectionWait),
-        Some(_) => Err(Box::new(
-            api_error(StatusCode::BAD_REQUEST, "invalid_query", "附加字段无效").into_response(),
-        )),
+        Some(_) => {
+            Err(Box::new(api_response(StatusCode::BAD_REQUEST, "invalid_query", "附加字段无效")))
+        }
     }
 }
 

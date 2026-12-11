@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 
 use auction_application::admin::AdminCreateAuctionCommand;
 use auction_application::core::RequestHash;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{AdminAuctionCreateResponse, AdminCreateAuctionRequest, ApiResponse};
 use auction_domain::{AuctionId, CommandId};
 use axum::{
@@ -17,7 +17,7 @@ use axum::{
 
 use super::{feature_unavailable, invalid_create_command, map_create_error};
 use crate::diagnostics;
-use crate::errors::api_error;
+use crate::errors::{Reject, api_response, require_empty_query};
 use crate::middleware::boundary::request_id;
 use crate::query::parse_canonical_uuid;
 use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
@@ -30,43 +30,33 @@ pub(crate) async fn create(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_query", "创建拍卖不接受查询参数")
-            .into_response();
-    }
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    require_empty_query(&uri, "创建拍卖不接受查询参数")?;
     let input: AdminCreateAuctionRequest = match serde_json::from_slice(&body) {
         Ok(input) => input,
         Err(_) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效")
-                .into_response();
+            return Err(
+                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
+            );
         }
     };
-    let Some(command_id) = parse_canonical_uuid(&input.command_id) else {
-        return invalid_create_command();
-    };
-    let Some(auction_id) = parse_canonical_uuid(&input.auction_id) else {
-        return invalid_create_command();
-    };
+    let command_id = parse_canonical_uuid(&input.command_id).ok_or_else(invalid_create_command)?;
+    let auction_id = parse_canonical_uuid(&input.auction_id).ok_or_else(invalid_create_command)?;
     let (Some(preview_scheduled_at), Some(scheduled_open_at), Some(scheduled_end_at)) =
         (input.preview_scheduled_at, input.scheduled_open_at, input.scheduled_end_at)
     else {
-        return invalid_create_command();
+        return Err(invalid_create_command().into());
     };
     let request_hash = match RequestHash::from_request("admin_auction_create", auction_id, &input) {
         Ok(hash) => hash,
         Err(diagnostic_cause) => {
-            diagnostics::error(
+            diagnostics::error_plain(
                 "admin_auctions",
                 "hash_create",
                 DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
             );
-            return internal_error();
+            return Err(internal_error().into());
         }
     };
     let command = AdminCreateAuctionCommand {
@@ -83,15 +73,10 @@ pub(crate) async fn create(
         request_hash,
     };
     if !command.validate() {
-        return invalid_create_command();
+        return Err(invalid_create_command().into());
     }
-    let Some(port) = state.auction_create() else {
-        return feature_unavailable();
-    };
-    let result = match port.create(command).await {
-        Ok(result) => result,
-        Err(error) => return map_create_error(error),
-    };
+    let port = state.auction_create().ok_or_else(feature_unavailable)?;
+    let result = port.create(command).await.map_err(map_create_error)?;
     if !result.validate()
         || result.auction.id.as_uuid() != auction_id
         || result.auction.world_id != input.world_id
@@ -102,9 +87,9 @@ pub(crate) async fn create(
         || result.auction.status != "draft"
         || result.auction.state_version != 1
     {
-        return internal_error();
+        return Err(internal_error().into());
     }
-    (
+    Ok((
         StatusCode::CREATED,
         no_store_headers(),
         Json(ApiResponse::created(
@@ -112,7 +97,7 @@ pub(crate) async fn create(
             AdminAuctionCreateResponse { auction: super::map_auction_command(result) },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 #[cfg(test)]
@@ -120,64 +105,20 @@ pub(crate) mod tests {
     use std::sync::Arc;
 
     use auction_application::admin::AdminRuntimeConfigPort;
-    use auction_application::core::ApplicationFuture;
-    use auction_application::public::{AdminLoginResult, AdminSessionIdentity, AdminSessionPort};
     use auction_contracts::ApiErrorResponse;
-    use auction_time::Timestamp;
     use axum::body::{Bytes, to_bytes};
     use axum::extract::{ConnectInfo, State};
     use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
-    use axum::response::Response;
+    use axum::response::{IntoResponse, Response};
     use serde_json::json;
 
     use super::create;
     use crate::admin::{ADMIN_CSRF_COOKIE, ADMIN_CSRF_HEADER, ADMIN_SESSION_COOKIE};
+    use crate::server::contract_fixtures::FixtureAdminSession;
     use crate::{AdminApiState, AdminPorts};
 
     pub(crate) const VALID_UUID: &str = "5b1c2a9e-1f0d-4c6b-9a7e-3d2f1e0c9b8a";
     const V7_UUID: &str = "01976b9c-af94-7b04-89fa-5b49708c9faa";
-
-    struct Session;
-
-    impl AdminSessionPort for Session {
-        fn login(
-            &self,
-            _actor: String,
-            _secret: Vec<u8>,
-            _now: Timestamp,
-        ) -> ApplicationFuture<'_, AdminLoginResult> {
-            unreachable!("测试只使用已有会话");
-        }
-
-        fn current(
-            &self,
-            _token: String,
-            _csrf: String,
-            now: Timestamp,
-        ) -> ApplicationFuture<'_, AdminSessionIdentity> {
-            Box::pin(async move {
-                Ok(AdminSessionIdentity {
-                    actor: "operator".to_owned(),
-                    expires_at: now,
-                    absolute_expires_at: now,
-                })
-            })
-        }
-
-        // 写请求的守卫会续期；替身的续期与校验返回同一份身份。
-        fn touch(
-            &self,
-            token: String,
-            csrf: String,
-            now: Timestamp,
-        ) -> ApplicationFuture<'_, AdminSessionIdentity> {
-            self.current(token, csrf, now)
-        }
-
-        fn logout(&self, _token: String, _now: Timestamp) -> ApplicationFuture<'_, ()> {
-            unreachable!("测试只使用已有会话");
-        }
-    }
 
     pub(crate) fn state() -> State<AdminApiState> {
         state_with_runtime(None)
@@ -189,7 +130,7 @@ pub(crate) mod tests {
         // 提供已认证会话和测试指定的端口，其他业务能力保持未装配。
         State(AdminApiState::new(
             AdminPorts {
-                session: Some(Arc::new(Session)),
+                session: Some(Arc::new(FixtureAdminSession)),
                 admin_runtime: runtime,
                 ..Default::default()
             },
@@ -239,7 +180,8 @@ pub(crate) mod tests {
             });
             let response =
                 create(state(), address, headers(), Uri::default(), Bytes::from(body.to_string()))
-                    .await;
+                    .await
+                    .into_response();
             if valid {
                 assert_code(response, StatusCode::NOT_IMPLEMENTED, "feature_not_supported").await;
             } else {

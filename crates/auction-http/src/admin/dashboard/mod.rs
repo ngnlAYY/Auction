@@ -6,7 +6,7 @@ mod mapping;
 mod projection;
 mod sections;
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
+use auction_application::core::diagnostics::{DiagnosticError, SafeErrorKind};
 use auction_application::operations::{
     OperationsAlertCollectionOverdueRead, WorkerControlCondition, WorkerControlExternalAccounts,
     WorkerControlStatus,
@@ -67,11 +67,10 @@ pub(crate) async fn get(
                 let status = match port.status().await {
                     Ok(status) => status,
                     Err(diagnostic_cause) => {
-                        diagnostics::warn(
+                        diagnostics::warn_plain(
                             "admin_dashboard",
                             "read_worker",
                             DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                            DiagnosticContext::default(),
                         );
                         WorkerControlStatus::unavailable(WorkerControlCondition::Unavailable)
                     }
@@ -79,11 +78,10 @@ pub(crate) async fn get(
                 let external_accounts = match port.external_accounts().await {
                     Ok(accounts) => accounts,
                     Err(diagnostic_cause) => {
-                        diagnostics::warn(
+                        diagnostics::warn_plain(
                             "admin_dashboard",
                             "read_external_accounts",
                             DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                            DiagnosticContext::default(),
                         );
                         WorkerControlExternalAccounts::unavailable(
                             WorkerControlCondition::Unavailable,
@@ -129,11 +127,10 @@ pub(crate) async fn get(
                 .snapshot(auction_time::Timestamp::now(), collection)
                 .await
                 .inspect_err(|cause| {
-                    diagnostics::warn(
+                    diagnostics::warn_plain(
                         "admin_dashboard",
                         "read_operations_snapshot",
                         cause.diagnostic_kind(),
-                        DiagnosticContext::default(),
                     );
                 })
                 .ok(),
@@ -145,11 +142,10 @@ pub(crate) async fn get(
             Some(port) => match port.health().await {
                 Ok(health) => sections::map_alerting(health),
                 Err(diagnostic_cause) => {
-                    diagnostics::warn(
+                    diagnostics::warn_plain(
                         "admin_dashboard",
                         "read_alert_health",
                         DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                        DiagnosticContext::default(),
                     );
                     sections::unknown_section_with_code("source_unavailable")
                 }
@@ -168,12 +164,7 @@ pub(crate) async fn get(
                             ("validate_credential_snapshot", SafeErrorKind::DEPENDENCY_MISMATCH)
                         }
                     };
-                    diagnostics::warn(
-                        "admin_dashboard",
-                        phase,
-                        safe_kind,
-                        DiagnosticContext::default(),
-                    );
+                    diagnostics::warn_plain("admin_dashboard", phase, safe_kind);
                     drop(diagnostic_outcome);
                     None
                 }

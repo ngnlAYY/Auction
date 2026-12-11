@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::mapping::map_actions;
 use super::projection::DeliveryProjection;
 use super::{feature_unavailable, map_delivery_error, map_detail};
-use crate::errors::{api_error, invalid_query};
+use crate::errors::{Reject, api_response, invalid_query};
 use crate::query::parse_query;
 use crate::session::{authenticated_admin_session, no_store_headers};
 use crate::state::AdminApiState;
@@ -26,55 +26,40 @@ pub(crate) async fn detail(
     Path(delivery_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    let (projection, include_sent_proof) = match detail_projection(&uri) {
-        Ok(projection) => projection,
-        Err(response) => return *response,
-    };
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    let (projection, include_sent_proof) = detail_projection(&uri)?;
     let Ok(delivery_id) = Uuid::parse_str(&delivery_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效")
-            .into_response();
+        return Err(
+            api_response(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效").into()
+        );
     };
     if delivery_id.is_nil() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效")
-            .into_response();
+        return Err(
+            api_response(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效").into()
+        );
     }
-    let Some(port) = state.delivery_admin() else {
-        return feature_unavailable();
-    };
+    let port = state.delivery_admin().ok_or_else(feature_unavailable)?;
     if projection == DeliveryProjection::DispositionActions {
-        let (detail, guard, acknowledge) = match port.detail_with_guard(delivery_id).await {
-            Ok(projected) => projected,
-            Err(error) => return map_delivery_error(error),
-        };
-        let detail = match projection.project_detail(map_detail(detail, include_sent_proof)) {
-            Ok(detail) => detail,
-            Err(response) => return *response,
-        };
+        let (detail, guard, acknowledge) =
+            port.detail_with_guard(delivery_id).await.map_err(map_delivery_error)?;
+        let detail = projection.project_detail(map_detail(detail, include_sent_proof))?;
         let response = AdminDeliveryDetailWithActionsResponse {
             detail,
             actions: map_actions(&guard, acknowledge),
         };
-        return (
+        return Err((
             StatusCode::OK,
             no_store_headers(),
             Json(ApiResponse::ok("交付详情已加载", response)),
         )
-            .into_response();
+            .into_response()
+            .into());
     }
-    let detail = match port.detail(delivery_id).await {
-        Ok(detail) => detail,
-        Err(error) => return map_delivery_error(error),
-    };
-    let response = match projection.project_detail(map_detail(detail, false)) {
-        Ok(response) => response,
-        Err(response) => return *response,
-    };
-    (StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("交付详情已加载", response)))
-        .into_response()
+    let detail = port.detail(delivery_id).await.map_err(map_delivery_error)?;
+    let response = projection.project_detail(map_detail(detail, false))?;
+    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("交付详情已加载", response)))
+        .into_response())
 }
 
 /// 详情的查询参数只有可选的 `include`。未登记的键或重复出现为“投递详情查询参数无效”，`include`

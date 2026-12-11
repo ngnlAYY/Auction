@@ -7,7 +7,7 @@ use auction_application::auction::{
     AuctionLifecycleCommand,
 };
 use auction_application::core::RequestHash;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{
     AdminAuctionCommandResponse, AdminAuctionLifecycleRequest, AdminAuctionLifecycleResponse,
     ApiResponse,
@@ -19,7 +19,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
 use crate::diagnostics;
-use crate::errors::api_error;
+use crate::errors::{Reject, api_response, require_empty_query};
 use crate::mapping::timestamp;
 use crate::middleware::boundary::request_id;
 use crate::middleware::strict_json;
@@ -35,7 +35,7 @@ pub(crate) async fn admin_preview_auction(
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     Path(auction_id): Path<String>,
     request: Request,
-) -> Response {
+) -> Result<Response, Reject> {
     execute_admin_lifecycle(state, address, auction_id, request, AuctionLifecycleAction::Preview)
         .await
 }
@@ -45,7 +45,7 @@ pub(crate) async fn admin_open_auction(
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     Path(auction_id): Path<String>,
     request: Request,
-) -> Response {
+) -> Result<Response, Reject> {
     execute_admin_lifecycle(state, address, auction_id, request, AuctionLifecycleAction::Open).await
 }
 
@@ -54,7 +54,7 @@ pub(crate) async fn admin_cancel_auction(
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     Path(auction_id): Path<String>,
     request: Request,
-) -> Response {
+) -> Result<Response, Reject> {
     execute_admin_lifecycle(state, address, auction_id, request, AuctionLifecycleAction::Cancel)
         .await
 }
@@ -64,7 +64,7 @@ pub(crate) async fn admin_final_phase_auction(
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     Path(auction_id): Path<String>,
     request: Request,
-) -> Response {
+) -> Result<Response, Reject> {
     execute_admin_lifecycle(state, address, auction_id, request, AuctionLifecycleAction::FinalPhase)
         .await
 }
@@ -74,7 +74,7 @@ pub(crate) async fn admin_early_settlement_auction(
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     Path(auction_id): Path<String>,
     request: Request,
-) -> Response {
+) -> Result<Response, Reject> {
     execute_admin_lifecycle(
         state,
         address,
@@ -91,68 +91,50 @@ pub(crate) async fn execute_admin_lifecycle(
     auction_id: String,
     request: Request,
     action: AuctionLifecycleAction,
-) -> Response {
+) -> Result<Response, Reject> {
     let (parts, body) = request.into_parts();
     let headers = parts.headers;
     let uri = parts.uri;
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_query", "生命周期命令不接受查询参数")
-            .into_response();
-    }
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    require_empty_query(&uri, "生命周期命令不接受查询参数")?;
     let Some(auction_uuid) = parse_canonical_uuid(&auction_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效")
-            .into_response();
+        return Err(
+            api_response(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效").into()
+        );
     };
     let input: AdminAuctionLifecycleRequest =
-        match strict_json::decode_after_guard(&headers, body, 4 << 10).await {
-            Ok(input) => input,
-            Err(response) => return *response,
-        };
-    let Some(command_uuid) = parse_canonical_uuid(&input.command_id) else {
-        return invalid_lifecycle_command(action);
-    };
+        strict_json::decode_after_guard(&headers, body, 4 << 10).await?;
+    let command_uuid =
+        parse_canonical_uuid(&input.command_id).ok_or_else(|| invalid_lifecycle_command(action))?;
     if input.expected_state_version <= 0 {
-        return invalid_lifecycle_command(action);
+        return Err(invalid_lifecycle_command(action).into());
     }
     let Ok(expected_state_version) = u64::try_from(input.expected_state_version) else {
-        return invalid_lifecycle_command(action);
+        return Err(invalid_lifecycle_command(action).into());
     };
     if matches!(action, AuctionLifecycleAction::Cancel | AuctionLifecycleAction::EarlySettlement) {
-        let Some(reason) = input.reason.as_deref() else {
-            return invalid_lifecycle_command(action);
-        };
+        let reason = input.reason.as_deref().ok_or_else(|| invalid_lifecycle_command(action))?;
         if reason.trim().is_empty() || reason.len() > 1024 || reason.chars().any(char::is_control) {
-            return invalid_lifecycle_command(action);
+            return Err(invalid_lifecycle_command(action).into());
         }
     } else if input.reason.is_some() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效")
-            .into_response();
+        return Err(api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into());
     }
     let request_hash = match RequestHash::from_request(action.command_kind(), auction_uuid, &input)
     {
         Ok(hash) => hash,
         Err(diagnostic_cause) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "admin_lifecycle",
                 "hash_command",
                 DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
             );
-            return internal_error();
+            return Err(internal_error().into());
         }
     };
-    let Some(lifecycle) = state.lifecycle() else {
-        return api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "拍卖生命周期暂不可用",
-        )
-        .into_response();
-    };
+    let lifecycle = state.lifecycle().ok_or_else(|| {
+        api_response(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "拍卖生命周期暂不可用")
+    })?;
     let command = AuctionLifecycleCommand {
         command_id: CommandId::from_uuid(command_uuid),
         auction_id: auction_domain::AuctionId::from_uuid(auction_uuid),
@@ -166,13 +148,11 @@ pub(crate) async fn execute_admin_lifecycle(
             actor_id: identity.actor,
         },
     };
-    let result = match lifecycle.execute(command).await {
-        Ok(result) => result,
-        Err(error) => return map_admin_lifecycle_error(action, error),
-    };
-    let Some(auction) = result.auction else {
-        return internal_error();
-    };
+    let result = lifecycle
+        .execute(command)
+        .await
+        .map_err(|error| map_admin_lifecycle_error(action, error))?;
+    let auction = result.auction.ok_or_else(internal_error)?;
     if result.command_id.as_uuid() != command_uuid
         || result.auction_id.as_uuid() != auction_uuid
         || result.state_version == 0
@@ -181,10 +161,10 @@ pub(crate) async fn execute_admin_lifecycle(
         || auction.state_version != result.state_version
         || auction.updated_at != result.updated_at
     {
-        return internal_error();
+        return Err(internal_error().into());
     }
     let Ok(state_version) = i64::try_from(auction.state_version) else {
-        return internal_error();
+        return Err(internal_error().into());
     };
     let data = AdminAuctionLifecycleResponse {
         auction: AdminAuctionCommandResponse {
@@ -215,7 +195,7 @@ pub(crate) async fn execute_admin_lifecycle(
         AuctionLifecycleAction::FinalPhase => "后台拍卖已进入最终阶段",
         AuctionLifecycleAction::EarlySettlement => "后台拍卖已提前进入结算队列",
     };
-    (StatusCode::OK, no_store_headers(), Json(ApiResponse::ok(message, data))).into_response()
+    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok(message, data))).into_response())
 }
 
 fn invalid_lifecycle_command(action: AuctionLifecycleAction) -> Response {
@@ -226,5 +206,184 @@ fn invalid_lifecycle_command(action: AuctionLifecycleAction) -> Response {
         AuctionLifecycleAction::FinalPhase => "后台拍卖最终阶段参数无效",
         AuctionLifecycleAction::EarlySettlement => "后台拍卖提前结算参数无效",
     };
-    api_error(StatusCode::BAD_REQUEST, "invalid_auction_command", message).into_response()
+    api_response(StatusCode::BAD_REQUEST, "invalid_auction_command", message)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use auction_application::auction::{
+        AuctionLifecycleCommand, AuctionLifecycleCommandPort, AuctionLifecycleResult,
+        AuctionLifecycleSnapshot,
+    };
+    use auction_application::core::ApplicationFuture;
+    use auction_domain::{AuctionStatus, CommandId};
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Method, StatusCode};
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    use crate::AdminPorts;
+    use crate::server::contract_fixtures::{admin_request, admin_state_with, time};
+
+    const AUCTION: &str = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b";
+    const COMMAND: &str = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2c";
+
+    /// 记录调用次数；`mismatch` 时回执携带不属于本请求的命令 ID。
+    struct Lifecycle {
+        calls: AtomicUsize,
+        mismatch: bool,
+    }
+
+    impl AuctionLifecycleCommandPort for Lifecycle {
+        fn allows_manual_early_open(&self) -> bool {
+            true
+        }
+
+        fn allows_manual_early_settlement(&self) -> bool {
+            true
+        }
+
+        fn execute(
+            &self,
+            command: AuctionLifecycleCommand,
+        ) -> ApplicationFuture<'_, AuctionLifecycleResult> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let state_version = command.expected_state_version.unwrap_or(0) + 1;
+            let snapshot = AuctionLifecycleSnapshot {
+                id: command.auction_id,
+                world_id: "main".to_owned(),
+                sequence: 5,
+                status: AuctionStatus::Cancelled,
+                preview_scheduled_at: time(),
+                scheduled_open_at: time(),
+                preview_opened_at: None,
+                preview_manual_open: false,
+                preview_revision: 0,
+                opened_at: None,
+                final_phase_at: None,
+                settled_at: None,
+                cancelled_at: Some(time()),
+                cancelled_reason: command.reason,
+                cancelled_by: Some(command.actor.actor_id),
+                state_version,
+                created_at: time(),
+                updated_at: time(),
+            };
+            let command_id = if self.mismatch {
+                CommandId::from_uuid(Uuid::from_u128(1))
+            } else {
+                command.command_id
+            };
+            Box::pin(async move {
+                Ok(AuctionLifecycleResult {
+                    command_id,
+                    auction_id: command.auction_id,
+                    status: AuctionStatus::Cancelled,
+                    state_version,
+                    updated_at: time(),
+                    auction: Some(snapshot),
+                })
+            })
+        }
+    }
+
+    async fn post(port: Option<Arc<Lifecycle>>, path: &str, body: Value) -> (StatusCode, Value) {
+        let state = admin_state_with(AdminPorts {
+            lifecycle: port.map(|port| port as Arc<dyn AuctionLifecycleCommandPort>),
+            ..Default::default()
+        });
+        let response = admin_request(state, Method::POST, path, Body::from(body.to_string())).await;
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 1 << 20).await.expect("生命周期响应正文");
+        (status, serde_json::from_slice(&body).expect("生命周期响应 JSON"))
+    }
+
+    // 不变量 2、6：非法 ID、查询串、版本、原因与多余字段在触达端口之前失败关闭。
+    #[tokio::test]
+    async fn lifecycle_rejections_fail_closed_before_the_port() {
+        let long = "x".repeat(1025);
+        let base = |extra: Value| {
+            let mut body = json!({"command_id": COMMAND, "expected_state_version": 1});
+            body.as_object_mut()
+                .expect("基础请求")
+                .extend(extra.as_object().expect("补充字段").clone());
+            body
+        };
+        let open = format!("/api/v1/admin/auctions/{AUCTION}/open");
+        let cancel = format!("/api/v1/admin/auctions/{AUCTION}/cancel");
+        let cases = [
+            (
+                "upper-case id",
+                open.replace(AUCTION, &AUCTION.to_uppercase()),
+                base(json!({})),
+                "invalid_auction_id",
+            ),
+            ("query string", format!("{open}?x=1"), base(json!({})), "invalid_query"),
+            (
+                "zero version",
+                open.clone(),
+                json!({"command_id": COMMAND, "expected_state_version": 0}),
+                "invalid_auction_command",
+            ),
+            (
+                "negative version",
+                open.clone(),
+                json!({"command_id": COMMAND, "expected_state_version": -1}),
+                "invalid_auction_command",
+            ),
+            (
+                "bad command id",
+                open.clone(),
+                json!({"command_id": "nope", "expected_state_version": 1}),
+                "invalid_auction_command",
+            ),
+            ("open with reason", open.clone(), base(json!({"reason": "r"})), "invalid_json"),
+            ("cancel without reason", cancel.clone(), base(json!({})), "invalid_auction_command"),
+            (
+                "blank reason",
+                cancel.clone(),
+                base(json!({"reason": " \t"})),
+                "invalid_auction_command",
+            ),
+            (
+                "control reason",
+                cancel.clone(),
+                base(json!({"reason": "a\nb"})),
+                "invalid_auction_command",
+            ),
+            ("overlong reason", cancel, base(json!({"reason": long})), "invalid_auction_command"),
+        ];
+        for (label, path, body, code) in cases {
+            let port = Arc::new(Lifecycle { calls: AtomicUsize::new(0), mismatch: false });
+            let (status, response) = post(Some(port.clone()), &path, body).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{label}");
+            assert_eq!(response["code"], code, "{label}");
+            assert_eq!(port.calls.load(Ordering::SeqCst), 0, "{label}: 不得触达端口");
+        }
+    }
+
+    // 不变量 6：回执与请求不符时失败关闭为 500；端口缺失为 503；成功回执原样映射。
+    #[tokio::test]
+    async fn lifecycle_receipts_are_validated_and_missing_port_is_503() {
+        let path = format!("/api/v1/admin/auctions/{AUCTION}/cancel");
+        let body = json!({"command_id": COMMAND, "expected_state_version": 1, "reason": "夹具"});
+        let ok = Arc::new(Lifecycle { calls: AtomicUsize::new(0), mismatch: false });
+        let (status, response) = post(Some(ok.clone()), &path, body.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        assert_eq!(response["data"]["auction"]["state_version"], 2);
+        assert_eq!(response["data"]["auction"]["status"], "cancelled");
+        assert_eq!(ok.calls.load(Ordering::SeqCst), 1);
+
+        let bad = Arc::new(Lifecycle { calls: AtomicUsize::new(0), mismatch: true });
+        let (status, response) = post(Some(bad.clone()), &path, body.clone()).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(response["code"], "internal_error");
+
+        let (status, response) = post(None, &path, body).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response["code"], "storage_unavailable");
+    }
 }

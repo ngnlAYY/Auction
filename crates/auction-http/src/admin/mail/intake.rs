@@ -22,7 +22,7 @@ use axum::{
 use uuid::Uuid;
 
 use super::{feature_unavailable, map_error};
-use crate::errors::{api_error, not_found_error, query_rejection};
+use crate::errors::{Reject, api_response, not_found_error, query_rejection, require_empty_query};
 use crate::mapping::timestamp;
 use crate::query::{parse_positive_i64, parse_query};
 use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
@@ -33,10 +33,8 @@ pub(crate) async fn list_intakes(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
     let mut query = match parse_query(
         &uri,
         &[
@@ -52,28 +50,17 @@ pub(crate) async fn list_intakes(
         ],
     ) {
         Ok(query) if query.values().all(|value| !value.is_empty()) => query,
-        _ => return query_rejection().into_response(),
+        _ => return Err(query_rejection().into()),
     };
-    let page = match parse_positive_i64(query.get("page"), 1, None) {
-        Ok(page) => page,
-        Err(()) => return query_rejection().into_response(),
-    };
-    let page_size = match parse_positive_i64(
+    let page = parse_positive_i64(query.get("page"), 1, None).map_err(|()| query_rejection())?;
+    let page_size = parse_positive_i64(
         query.get("page_size"),
         20,
         Some(auction_application::admin::MAX_ADMIN_MAIL_PAGE_SIZE),
-    ) {
-        Ok(page_size) => page_size,
-        Err(()) => return query_rejection().into_response(),
-    };
-    let received_from = match parse_time(query.get("from")) {
-        Ok(value) => value,
-        Err(()) => return query_rejection().into_response(),
-    };
-    let received_to = match parse_time(query.get("to")) {
-        Ok(value) => value,
-        Err(()) => return query_rejection().into_response(),
-    };
+    )
+    .map_err(|()| query_rejection())?;
+    let received_from = parse_time(query.get("from")).map_err(|()| query_rejection())?;
+    let received_to = parse_time(query.get("to")).map_err(|()| query_rejection())?;
     let request = AdminMailIntakeFilter {
         mailbox_key: query.remove("mailbox_key"),
         world_id: query.remove("world_id"),
@@ -86,19 +73,14 @@ pub(crate) async fn list_intakes(
         page_size,
     };
     if let Err(error) = request.validate() {
-        return map_error(ApplicationError::from(error));
+        return Err(map_error(ApplicationError::from(error)).into());
     }
-    let Some(port) = state.admin_mail() else {
-        return feature_unavailable();
-    };
-    let result = match port.list_intakes(request.clone()).await {
-        Ok(result) => result,
-        Err(error) => return map_error(error),
-    };
+    let port = state.admin_mail().ok_or_else(feature_unavailable)?;
+    let result = port.list_intakes(request.clone()).await.map_err(map_error)?;
     if !result.validate(&request) {
-        return internal_error();
+        return Err(internal_error().into());
     }
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok(
@@ -113,7 +95,7 @@ pub(crate) async fn list_intakes(
             },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 /// 读取单条 Admin 入站邮件详情。
@@ -122,49 +104,40 @@ pub(crate) async fn detail_intake(
     Path(intake_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return query_rejection().into_response();
-    }
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    require_empty_query(&uri, "查询参数无效")?;
     let Ok(intake_id) = Uuid::parse_str(&intake_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_intake_id", "邮件入站 ID 无效")
-            .into_response();
+        return Err(
+            api_response(StatusCode::BAD_REQUEST, "invalid_intake_id", "邮件入站 ID 无效").into()
+        );
     };
     if intake_id.is_nil() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_intake_id", "邮件入站 ID 无效")
-            .into_response();
+        return Err(
+            api_response(StatusCode::BAD_REQUEST, "invalid_intake_id", "邮件入站 ID 无效").into()
+        );
     }
-    let Some(port) = state.admin_mail() else {
-        return feature_unavailable();
-    };
-    let result = match port.intake_detail(intake_id).await {
-        Ok(result) => result,
-        Err(error) => return map_error(error),
-    };
-    let Some(result) = result else {
-        return not_found_error().into_response();
-    };
+    let port = state.admin_mail().ok_or_else(feature_unavailable)?;
+    let result = port.intake_detail(intake_id).await.map_err(map_error)?;
+    let result = result.ok_or_else(not_found_error)?;
     if !result.summary.validate()
         || !result.metadata.validate()
         || result.deliveries.iter().any(|delivery| !delivery.validate())
         || result.message_display.as_ref().is_some_and(|display| !display.validate())
         || result.equipment_diagnostic.as_ref().is_some_and(|diagnostic| !diagnostic.validate())
     {
-        return internal_error();
+        return Err(internal_error().into());
     }
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok("邮件入站详情已加载", map_detail(result))),
     )
-        .into_response()
+        .into_response())
 }
 
 fn parse_time(value: Option<&String>) -> Result<Option<Timestamp>, ()> {
-    value.map(|value| Timestamp::parse_from_rfc3339(value).map_err(|_| ())).transpose()
+    value.map(|value| Timestamp::parse_from_rfc3339(value).map_err(drop)).transpose()
 }
 
 fn map_summary(summary: AdminMailIntakeSummary) -> AdminMailIntakeSummaryResponse {

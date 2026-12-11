@@ -27,6 +27,7 @@ use super::boundary::{accepted, deposit_error as error, disabled, ok, receipt_ok
 use super::input::{
     delist_request, deposit_detail_query, deposit_path, deposit_target, deposit_write,
 };
+use crate::errors::Reject;
 use crate::errors::consignment::outcome_unknown;
 use crate::middleware::boundary::request_id;
 use crate::middleware::method_strict;
@@ -98,29 +99,26 @@ async fn detail<S: AdminDepositState>(
     headers: HeaderMap,
     path: Result<Path<String>, PathRejection>,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(state.admin_state(), &headers).await {
-        return *response;
-    }
-    let quarantine_id = match deposit_path(&uri, path) {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
+) -> Result<Response, Reject> {
+    authenticated_admin_session(state.admin_state(), &headers).await?;
+    let quarantine_id = deposit_path(&uri, path).map_err(|failure| error(&headers, failure))?;
     let query = match deposit_detail_query(&uri) {
         Ok(query) => query.into_port(quarantine_id),
-        Err(failure) => return error(&headers, failure),
+        Err(failure) => return Err(error(&headers, failure).into()),
     };
-    let Some(port) = state.deposit().read.as_deref() else {
-        return error(&headers, ConsignmentError::Unavailable);
-    };
+    let port = state
+        .deposit()
+        .read
+        .as_deref()
+        .ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
     let result = match tokio::time::timeout(READ_TIMEOUT, port.quarantine(query)).await {
         Ok(Ok(Some(detail))) => mapping::detail_dto(detail, quarantine_id),
         Ok(Ok(None)) => Err(ListingBusinessRejection::ListingNotFound.into()),
         _ => Err(ConsignmentError::Unavailable),
     };
-    result
+    Ok(result
         .and_then(|detail| ok("隔离详情已加载", detail))
-        .unwrap_or_else(|failure| error(&headers, failure))
+        .unwrap_or_else(|failure| error(&headers, failure)))
 }
 
 async fn recheck<S: AdminDepositState>(
@@ -130,28 +128,17 @@ async fn recheck<S: AdminDepositState>(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
-    let identity = match authenticated_admin_mutation(state.admin_state(), &headers, address).await
-    {
-        Ok((_, identity)) => identity,
-        Err(response) => return *response,
-    };
-    let quarantine_id = match deposit_target(&uri, path) {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
-    let input: auction_contracts::QuarantineRecheckRequest =
-        match deposit_write(&headers, body).await {
-            Ok(input) => input,
-            Err(response) => return *response,
-        };
-    let Some(service) = state.deposit().commands.as_ref() else {
-        return error(&headers, ConsignmentError::Unavailable);
-    };
-    let expected_version = match mapping::quarantine_version(input.expected_version.get()) {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
+) -> Result<Response, Reject> {
+    let identity = authenticated_admin_mutation(state.admin_state(), &headers, address).await?.1;
+    let quarantine_id = deposit_target(&uri, path).map_err(|failure| error(&headers, failure))?;
+    let input: auction_contracts::QuarantineRecheckRequest = deposit_write(&headers, body).await?;
+    let service = state
+        .deposit()
+        .commands
+        .as_ref()
+        .ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
+    let expected_version = mapping::quarantine_version(input.expected_version.get())
+        .map_err(|failure| error(&headers, failure))?;
     let command = service.recheck_quarantine(
         identity.actor,
         CommandId::from_uuid(input.command_id),
@@ -165,7 +152,7 @@ async fn recheck<S: AdminDepositState>(
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
-    result.unwrap_or_else(|failure| error(&headers, failure))
+    Ok(result.unwrap_or_else(|failure| error(&headers, failure)))
 }
 
 async fn release<S: AdminDepositState>(
@@ -175,28 +162,17 @@ async fn release<S: AdminDepositState>(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
-    let identity = match authenticated_admin_mutation(state.admin_state(), &headers, address).await
-    {
-        Ok((_, identity)) => identity,
-        Err(response) => return *response,
-    };
-    let quarantine_id = match deposit_target(&uri, path) {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
-    let input: auction_contracts::QuarantineReleaseRequest =
-        match deposit_write(&headers, body).await {
-            Ok(input) => input,
-            Err(response) => return *response,
-        };
-    let Some(service) = state.deposit().commands.as_ref() else {
-        return error(&headers, ConsignmentError::Unavailable);
-    };
-    let expected_version = match mapping::quarantine_version(input.expected_version.get()) {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
+) -> Result<Response, Reject> {
+    let identity = authenticated_admin_mutation(state.admin_state(), &headers, address).await?.1;
+    let quarantine_id = deposit_target(&uri, path).map_err(|failure| error(&headers, failure))?;
+    let input: auction_contracts::QuarantineReleaseRequest = deposit_write(&headers, body).await?;
+    let service = state
+        .deposit()
+        .commands
+        .as_ref()
+        .ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
+    let expected_version = mapping::quarantine_version(input.expected_version.get())
+        .map_err(|failure| error(&headers, failure))?;
     let command = service.release_quarantine_admin(ReleaseQuarantineAdminInput {
         admin_actor: identity.actor,
         command_id: CommandId::from_uuid(input.command_id),
@@ -217,7 +193,7 @@ async fn release<S: AdminDepositState>(
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
-    result.unwrap_or_else(|failure| error(&headers, failure))
+    Ok(result.unwrap_or_else(|failure| error(&headers, failure)))
 }
 
 async fn delist<S: AdminDepositState>(
@@ -227,37 +203,22 @@ async fn delist<S: AdminDepositState>(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
-    let identity = match authenticated_admin_mutation(state.admin_state(), &headers, address).await
-    {
-        Ok((_, identity)) => identity,
-        Err(response) => return *response,
-    };
-    let listing_id = match super::input::listing_target(&uri, path) {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
-    let input: AdminDelistListing = match delist_request(&headers, body).await {
-        Ok(input) => input,
-        Err(response) => return *response,
-    };
+) -> Result<Response, Reject> {
+    let identity = authenticated_admin_mutation(state.admin_state(), &headers, address).await?.1;
+    let listing_id =
+        super::input::listing_target(&uri, path).map_err(|failure| error(&headers, failure))?;
+    let input: AdminDelistListing = delist_request(&headers, body).await?;
     let capabilities = state.deposit();
     let command_id = CommandId::from_uuid(input.command_id);
-    let expected_version = match super::input::domain_listing_version(input.expected_version.get())
-    {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
-    let reason =
-        match auction_application::consignment::ListingDelistReason::new(input.reason.clone()) {
-            Ok(value) => value,
-            Err(failure) => return error(&headers, failure),
-        };
+    let expected_version = super::input::domain_listing_version(input.expected_version.get())
+        .map_err(|failure| error(&headers, failure))?;
+    let reason = auction_application::consignment::ListingDelistReason::new(input.reason.clone())
+        .map_err(|failure| error(&headers, failure))?;
     let Some(service) = capabilities.commands.as_ref() else {
         if capabilities.enabled {
-            return error(&headers, ConsignmentError::Unavailable);
+            return Err(error(&headers, ConsignmentError::Unavailable).into());
         }
-        return disabled(&headers);
+        return Err(disabled(&headers).into());
     };
     if !capabilities.enabled {
         // 不变量 1：关闭只截止新承诺；关闭前已接受的同 ID 同请求返回原回执。
@@ -279,11 +240,11 @@ async fn delist<S: AdminDepositState>(
                 }
                 Err(failure) => Err(failure),
             },
-            Ok(Ok(None)) => return disabled(&headers),
+            Ok(Ok(None)) => return Err(disabled(&headers).into()),
             Ok(Err(failure)) => Err(failure),
             Err(elapsed) => Err(outcome_unknown(elapsed)),
         };
-        return result.unwrap_or_else(|failure| error(&headers, failure));
+        return Err(result.unwrap_or_else(|failure| error(&headers, failure)).into());
     }
     let command = service.set_operations_hold(
         identity.actor.clone(),
@@ -306,7 +267,7 @@ async fn delist<S: AdminDepositState>(
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
-    result.unwrap_or_else(|failure| error(&headers, failure))
+    Ok(result.unwrap_or_else(|failure| error(&headers, failure)))
 }
 
 async fn release_hold<S: AdminDepositState>(
@@ -316,28 +277,18 @@ async fn release_hold<S: AdminDepositState>(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
-    let identity = match authenticated_admin_mutation(state.admin_state(), &headers, address).await
-    {
-        Ok((_, identity)) => identity,
-        Err(response) => return *response,
-    };
-    let listing_id = match super::input::listing_target(&uri, path) {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
-    let input: ReleaseConsignmentHoldRequest = match deposit_write(&headers, body).await {
-        Ok(input) => input,
-        Err(response) => return *response,
-    };
-    let Some(service) = state.deposit().commands.as_ref() else {
-        return error(&headers, ConsignmentError::Unavailable);
-    };
-    let expected_version = match super::input::domain_listing_version(input.expected_version.get())
-    {
-        Ok(value) => value,
-        Err(failure) => return error(&headers, failure),
-    };
+) -> Result<Response, Reject> {
+    let identity = authenticated_admin_mutation(state.admin_state(), &headers, address).await?.1;
+    let listing_id =
+        super::input::listing_target(&uri, path).map_err(|failure| error(&headers, failure))?;
+    let input: ReleaseConsignmentHoldRequest = deposit_write(&headers, body).await?;
+    let service = state
+        .deposit()
+        .commands
+        .as_ref()
+        .ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
+    let expected_version = super::input::domain_listing_version(input.expected_version.get())
+        .map_err(|failure| error(&headers, failure))?;
     let chain = service.release_operations_hold(
         identity.actor,
         CommandId::from_uuid(input.command_id),
@@ -352,5 +303,5 @@ async fn release_hold<S: AdminDepositState>(
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
-    result.unwrap_or_else(|failure| error(&headers, failure))
+    Ok(result.unwrap_or_else(|failure| error(&headers, failure)))
 }

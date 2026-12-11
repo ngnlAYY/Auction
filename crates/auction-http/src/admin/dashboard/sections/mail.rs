@@ -1,7 +1,7 @@
 //! Admin dashboard 邮件轮询 section。
 
 use auction_application::admin::{AdminMailDashboardSnapshot, AdminMailPort};
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::AdminDashboardSectionResponse;
 use auction_observability::DashboardStatus;
 use serde_json::json;
@@ -14,11 +14,10 @@ pub(crate) async fn load_mail_status(
     port: &dyn AdminMailPort,
 ) -> Result<AdminMailDashboardSnapshot, ()> {
     let snapshot = port.dashboard_snapshot().await.map_err(|diagnostic_cause| {
-        diagnostics::warn(
+        diagnostics::warn_plain(
             "admin_dashboard",
             "read_mail",
             DiagnosticError::diagnostic_kind(&diagnostic_cause),
-            DiagnosticContext::default(),
         );
     })?;
     if !snapshot.validate() {

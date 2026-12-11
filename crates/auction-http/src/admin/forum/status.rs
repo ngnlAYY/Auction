@@ -12,7 +12,7 @@ use axum::{
 
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_error, feature_unavailable,
+    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_response, feature_unavailable,
     query_rejection, storage_unavailable,
 };
 use crate::mapping::timestamp;
@@ -52,12 +52,11 @@ pub(crate) async fn sync_status(
             )),
         )
             .into_response(),
-        Ok(None) => api_error(
+        Ok(None) => api_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "forum_sync_unavailable",
             "论坛同步启用状态尚无有效观测",
-        )
-        .into_response(),
+        ),
         Err(error) => map_reader_error(error),
     }
 }
@@ -73,8 +72,7 @@ pub(crate) async fn get(
         return *response;
     }
     let Some(auction_id) = parse_canonical_uuid(&auction_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效")
-            .into_response();
+        return api_response(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效");
     };
     let Some(reader) = state.forum_reader() else {
         return feature_unavailable(DATABASE_NOT_CONFIGURED);
@@ -82,7 +80,7 @@ pub(crate) async fn get(
     let thread = match reader.public_forum_thread(auction_id).await {
         Ok(Some(thread)) => thread,
         Ok(None) => {
-            return api_error(StatusCode::NOT_FOUND, "not_found", "论坛镜像不存在").into_response();
+            return api_response(StatusCode::NOT_FOUND, "not_found", "论坛镜像不存在");
         }
         Err(error) => return map_reader_error(error),
     };

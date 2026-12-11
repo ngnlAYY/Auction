@@ -4,7 +4,7 @@ use auction_application::admin::{
     MAX_SETTLEMENT_CATALOG_OFFSET, MAX_SETTLEMENT_CATALOG_PAGE_SIZE, SettlementCatalogRequest,
 };
 use auction_application::core::ApplicationError;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{
     AdminSettlementCatalogEntryResponse, AdminSettlementCatalogPaginationResponse,
     AdminSettlementCatalogResponse, ApiResponse,
@@ -18,11 +18,11 @@ use axum::{
 
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, feature_unavailable, invalid_query,
+    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, feature_unavailable, invalid_query,
     storage_unavailable,
 };
 use crate::mapping::timestamp;
-use crate::query::{page_offset, parse_positive_i64, parse_query};
+use crate::query::{parse_page, parse_query};
 use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
@@ -33,62 +33,48 @@ pub(crate) async fn list(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
 
-    let mut query = match parse_query(&uri, &["world_id", "sequence", "page", "page_size"]) {
-        Ok(query) => query,
-        Err(()) => return invalid_query("结算报表目录查询参数无效"),
-    };
-    let page = match parse_positive_i64(query.get("page"), 1, None) {
-        Ok(page) => page,
-        Err(()) => return invalid_query("结算报表目录查询参数无效"),
-    };
-    let page_size = match parse_positive_i64(
-        query.get("page_size"),
+    let mut query = parse_query(&uri, &["world_id", "sequence", "page", "page_size"])
+        .map_err(|()| invalid_query("结算报表目录查询参数无效"))?;
+    let (page, page_size, offset) = parse_page(
+        &query,
         DEFAULT_PAGE_SIZE,
         Some(MAX_SETTLEMENT_CATALOG_PAGE_SIZE),
-    ) {
-        Ok(page_size) => page_size,
-        Err(()) => return invalid_query("结算报表目录查询参数无效"),
-    };
-    let Some(offset) = page_offset(page, page_size, Some(MAX_SETTLEMENT_CATALOG_OFFSET)) else {
-        return invalid_query("结算报表目录查询参数无效");
-    };
+        Some(MAX_SETTLEMENT_CATALOG_OFFSET),
+    )
+    .map_err(|()| invalid_query("结算报表目录查询参数无效"))?;
     let world_id = query.remove("world_id");
     let sequence = match query.get("sequence") {
         Some(value) => match value.parse::<i64>() {
             Ok(sequence) if sequence > 0 => Some(sequence),
-            _ => return invalid_query("结算报表目录查询参数无效"),
+            _ => return Err(invalid_query("结算报表目录查询参数无效").into()),
         },
         None => None,
     };
     let request = SettlementCatalogRequest { world_id, sequence, limit: page_size, offset };
     if !request.validate() {
-        return invalid_query("结算报表目录查询参数无效");
+        return Err(invalid_query("结算报表目录查询参数无效").into());
     }
-    let Some(reader) = state.settlement_catalog() else {
-        return feature_unavailable(DATABASE_NOT_CONFIGURED);
-    };
+    let reader =
+        state.settlement_catalog().ok_or_else(|| feature_unavailable(DATABASE_NOT_CONFIGURED))?;
     let result = match reader.list_settlement_catalog(request.clone()).await {
         Ok(result) => result,
         Err(ApplicationError::CapabilityUnavailable(_)) => {
-            return feature_unavailable(CAPABILITY_NOT_PROVIDED);
+            return Err(feature_unavailable(CAPABILITY_NOT_PROVIDED).into());
         }
         Err(diagnostic_cause) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "admin_settlement",
                 "read_catalog",
                 DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
             );
-            return storage_unavailable("结算报表目录暂不可用");
+            return Err(storage_unavailable("结算报表目录暂不可用").into());
         }
     };
     if !result.validate(&request) {
-        return internal_error();
+        return Err(internal_error().into());
     }
     let auctions = result
         .entries
@@ -101,7 +87,7 @@ pub(crate) async fn list(
         })
         .collect();
 
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok(
@@ -116,7 +102,7 @@ pub(crate) async fn list(
             },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 #[cfg(test)]
@@ -132,6 +118,7 @@ mod tests {
     use auction_time::Duration;
     use axum::extract::State;
     use axum::http::StatusCode;
+    use axum::response::IntoResponse;
     use uuid::Uuid;
 
     use super::list;
@@ -186,7 +173,9 @@ mod tests {
             ("admin/settlement-catalog-world", "/api/v1/admin/settlement-catalog?world_id=isekai"),
         ] {
             let response =
-                list(State(state.clone()), admin_headers(), uri.parse().expect("目录 URI")).await;
+                list(State(state.clone()), admin_headers(), uri.parse().expect("目录 URI"))
+                    .await
+                    .into_response();
             assert_http(name, StatusCode::OK, response).await;
         }
     }

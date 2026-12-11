@@ -19,11 +19,11 @@ use axum::{
 
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_error, feature_unavailable,
+    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, api_response, feature_unavailable,
     query_rejection,
 };
 use crate::mapping::timestamp;
-use crate::query::{page_offset, parse_canonical_uuid, parse_positive_i64, parse_query};
+use crate::query::{parse_canonical_uuid, parse_page, parse_query};
 use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
@@ -35,47 +35,30 @@ pub(crate) async fn list(
     Path(auction_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    let query = match parse_query(&uri, &["page", "page_size"]) {
-        Ok(query) => query,
-        Err(()) => return query_rejection().into_response(),
-    };
-    let page = match parse_positive_i64(query.get("page"), 1, None) {
-        Ok(page) => page,
-        Err(()) => return query_rejection().into_response(),
-    };
-    let page_size = match parse_positive_i64(
-        query.get("page_size"),
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    let query = parse_query(&uri, &["page", "page_size"]).map_err(|()| query_rejection())?;
+    let (page, page_size, offset) = parse_page(
+        &query,
         DEFAULT_PAGE_SIZE,
         Some(auction_application::admin::MAX_ADMIN_LOT_PAGE_SIZE),
-    ) {
-        Ok(page_size) => page_size,
-        Err(()) => return query_rejection().into_response(),
-    };
-    let Some(offset) =
-        page_offset(page, page_size, Some(auction_application::admin::MAX_ADMIN_LOT_OFFSET))
-    else {
-        return query_rejection().into_response();
-    };
+        Some(auction_application::admin::MAX_ADMIN_LOT_OFFSET),
+    )
+    .map_err(|()| query_rejection())?;
     let Some(auction_id) = parse_canonical_uuid(&auction_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效")
-            .into_response();
+        return Err(
+            api_response(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效").into()
+        );
     };
     let request = AdminLotListRequest { auction_id: auction_id.into(), limit: page_size, offset };
-    let Some(port) = state.admin_lots() else {
-        return feature_unavailable(DATABASE_NOT_CONFIGURED);
-    };
-    let Some(result) = (match port.list_admin_lots(request).await {
+    let port = state.admin_lots().ok_or_else(|| feature_unavailable(DATABASE_NOT_CONFIGURED))?;
+    let result = (match port.list_admin_lots(request).await {
         Ok(result) => result,
-        Err(error) => return map_error(error),
-    }) else {
-        return api_error(StatusCode::NOT_FOUND, "not_found", "拍卖不存在").into_response();
-    };
+        Err(error) => return Err(map_error(error).into()),
+    })
+    .ok_or_else(|| api_response(StatusCode::NOT_FOUND, "not_found", "拍卖不存在"))?;
     if !valid_page(&result, request) {
-        return internal_error();
+        return Err(internal_error().into());
     }
     let total = result.total;
     let mut response_headers = no_store_headers();
@@ -83,7 +66,7 @@ pub(crate) async fn list(
         "x-auction-capability-manual-intake",
         HeaderValue::from_static(if state.admin_intake().is_some() { "true" } else { "false" }),
     );
-    (
+    Ok((
         StatusCode::OK,
         response_headers,
         Json(ApiResponse::ok(
@@ -99,7 +82,7 @@ pub(crate) async fn list(
             },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 fn valid_page(page: &AdminLotPage, request: AdminLotListRequest) -> bool {
@@ -150,12 +133,11 @@ fn map_error(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
     let body = || match error {
         ApplicationError::CapabilityUnavailable(_) => feature_unavailable(CAPABILITY_NOT_PROVIDED),
-        _ => api_error(
+        _ => api_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "storage_unavailable",
             "Admin lot 服务暂不可用",
-        )
-        .into_response(),
+        ),
     };
     let response = body();
     diagnostics::mapped_response("admin_lots", "respond_list_failure", diagnostic_kind, response)

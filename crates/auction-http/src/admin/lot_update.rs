@@ -5,7 +5,7 @@
 use std::net::SocketAddr;
 
 use auction_application::admin::{AdminLotAction, AdminLotUpdateCommand, AdminLotUpdateError};
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::core::{ApplicationError, CompetitionTransactionError, RequestHash};
 use auction_contracts::{AdminLotUpdateRequest, AdminLotUpdateResponse, ApiResponse};
 use auction_domain::{CommandId, LotId};
@@ -19,8 +19,8 @@ use axum::{
 
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_error, feature_unavailable,
-    not_found_error,
+    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, api_response, feature_unavailable,
+    not_found_error, require_empty_query,
 };
 use crate::middleware::boundary::request_id;
 use crate::query::parse_canonical_uuid;
@@ -35,48 +35,45 @@ pub(crate) async fn update(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_query", "拍品修改不接受查询参数")
-            .into_response();
-    }
-    let Some(lot_uuid) = parse_canonical_uuid(&lot_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_lot_id", "拍品 ID 无效")
-            .into_response();
-    };
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    require_empty_query(&uri, "拍品修改不接受查询参数")?;
+    let lot_uuid = parse_canonical_uuid(&lot_id)
+        .ok_or_else(|| api_response(StatusCode::BAD_REQUEST, "invalid_lot_id", "拍品 ID 无效"))?;
     let input: AdminLotUpdateRequest = match serde_json::from_slice(&body) {
         Ok(input) => input,
         Err(_) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效")
-                .into_response();
+            return Err(
+                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
+            );
         }
     };
     if input.command_id.is_nil() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效")
-            .into_response();
+        return Err(
+            api_response(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效").into()
+        );
     }
     let action = match input.action.as_str() {
         "withdraw" => AdminLotAction::Withdraw,
         "set_start_price" => AdminLotAction::SetStartPrice,
         _ => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid_lot_action", "拍品动作无效")
-                .into_response();
+            return Err(api_response(
+                StatusCode::BAD_REQUEST,
+                "invalid_lot_action",
+                "拍品动作无效",
+            )
+            .into());
         }
     };
     let request_hash = match RequestHash::from_request(action.command_kind(), lot_uuid, &input) {
         Ok(hash) => hash,
         Err(diagnostic_cause) => {
-            diagnostics::error(
+            diagnostics::error_plain(
                 "admin_lots",
                 "hash_update",
                 DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
             );
-            return internal_error();
+            return Err(internal_error().into());
         }
     };
     let command = AdminLotUpdateCommand {
@@ -90,19 +87,15 @@ pub(crate) async fn update(
         request_hash,
     };
     if let Err(error) = command.validate() {
-        return map_error(error.into());
+        return Err(map_error(error.into()).into());
     }
-    let Some(port) = state.admin_lot_update() else {
-        return feature_unavailable(DATABASE_NOT_CONFIGURED);
-    };
-    let result = match port.update(command).await {
-        Ok(result) => result,
-        Err(error) => return map_error(error),
-    };
+    let port =
+        state.admin_lot_update().ok_or_else(|| feature_unavailable(DATABASE_NOT_CONFIGURED))?;
+    let result = port.update(command).await.map_err(map_error)?;
     if !result.validate() || result.id != lot_uuid.into() || result.state_version <= 0 {
-        return internal_error();
+        return Err(internal_error().into());
     }
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok(
@@ -110,25 +103,23 @@ pub(crate) async fn update(
             AdminLotUpdateResponse { lot: super::lots::map_lot(result) },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 fn map_error(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
     let body = || match error {
         ApplicationError::AdminLotUpdate(AdminLotUpdateError::InvalidCommand) => {
-            api_error(StatusCode::BAD_REQUEST, "invalid_lot_command", "后台拍品修改参数无效")
-                .into_response()
+            api_response(StatusCode::BAD_REQUEST, "invalid_lot_command", "后台拍品修改参数无效")
         }
         ApplicationError::CompetitionTransaction(CompetitionTransactionError::NotFound) => {
             not_found_error().into_response()
         }
         ApplicationError::CompetitionTransaction(CompetitionTransactionError::StaleState) => {
-            api_error(StatusCode::CONFLICT, "stale_lot_state", "拍品状态版本已变化").into_response()
+            api_response(StatusCode::CONFLICT, "stale_lot_state", "拍品状态版本已变化")
         }
         ApplicationError::CompetitionTransaction(CompetitionTransactionError::InvalidState) => {
-            api_error(StatusCode::CONFLICT, "invalid_lot_state", "拍品当前状态不允许修改")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "invalid_lot_state", "拍品当前状态不允许修改")
         }
         ApplicationError::CommandLedger(
             auction_application::core::CommandLedgerError::Conflict,
@@ -136,16 +127,14 @@ fn map_error(error: ApplicationError) -> Response {
         | ApplicationError::CompetitionTransaction(CompetitionTransactionError::Conflict)
         | ApplicationError::CompetitionTransaction(CompetitionTransactionError::CommandLedger(
             auction_application::core::CommandLedgerError::Conflict,
-        )) => api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-            .into_response(),
+        )) => api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突"),
         ApplicationError::CapabilityUnavailable(_) => feature_unavailable(CAPABILITY_NOT_PROVIDED),
         ApplicationError::Serialization(_) => internal_error(),
-        _ => api_error(
+        _ => api_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "storage_unavailable",
             "Admin lot 服务暂不可用",
-        )
-        .into_response(),
+        ),
     };
     let response = body();
     diagnostics::mapped_response("admin_lots", "respond_update_failure", diagnostic_kind, response)
@@ -157,6 +146,7 @@ mod tests {
     use axum::body::Bytes;
     use axum::extract::{ConnectInfo, Path};
     use axum::http::{StatusCode, Uri};
+    use axum::response::IntoResponse;
     use serde_json::json;
 
     use super::update;
@@ -183,7 +173,8 @@ mod tests {
                 Uri::default(),
                 Bytes::from(body.to_string()),
             )
-            .await;
+            .await
+            .into_response();
             assert_code(response, status, code).await;
         }
     }

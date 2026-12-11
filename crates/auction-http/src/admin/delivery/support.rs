@@ -18,7 +18,7 @@ use super::{
     feature_unavailable, map_delivery_error, map_player_support, parse_optional_filter,
     parse_optional_reference,
 };
-use crate::errors::query_rejection;
+use crate::errors::{Reject, query_rejection};
 use crate::query::parse_query;
 use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
@@ -57,21 +57,11 @@ pub(crate) async fn player_support(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    let request = match support_request(&uri) {
-        Ok(request) => request,
-        Err(response) => return *response,
-    };
-    let Some(port) = state.delivery_admin() else {
-        return feature_unavailable();
-    };
-    let bundle = match port.player_support(request).await {
-        Ok(bundle) => bundle,
-        Err(error) => return map_delivery_error(error),
-    };
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    let request = support_request(&uri)?;
+    let port = state.delivery_admin().ok_or_else(feature_unavailable)?;
+    let bundle = port.player_support(request).await.map_err(map_delivery_error)?;
     let limit = auction_application::delivery::MAX_PLAYER_SUPPORT_ROWS;
     let count = |length: usize| i64::try_from(length).ok();
     let within_limit = [
@@ -86,11 +76,11 @@ pub(crate) async fn player_support(
     .into_iter()
     .all(|length| length.is_some_and(|length| length >= 0 && length <= limit));
     if !within_limit {
-        return internal_error();
+        return Err(internal_error().into());
     }
     let data = map_player_support(bundle);
-    (StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("玩家支持汇总已加载", data)))
-        .into_response()
+    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("玩家支持汇总已加载", data)))
+        .into_response())
 }
 
 #[cfg(test)]

@@ -4,7 +4,6 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use auction_application::consignment::ConsignmentError;
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_domain::CommandId;
 use axum::body::Body;
 use axum::extract::rejection::PathRejection;
@@ -17,6 +16,7 @@ use super::boundary::{error, ok};
 use super::input::{delist_request, listing_target};
 use super::mapping;
 use crate::diagnostics;
+use crate::errors::Reject;
 use crate::middleware::boundary::request_id;
 use crate::session::authenticated_admin_mutation;
 
@@ -30,23 +30,12 @@ pub(super) async fn delist<S: AdminConsignmentState>(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
-    let identity = match authenticated_admin_mutation(state.admin_state(), &headers, address).await
-    {
-        Ok((_, identity)) => identity,
-        Err(response) => return *response,
-    };
-    let listing_id = match listing_target(&uri, path) {
-        Ok(listing_id) => listing_id,
-        Err(failure) => return error(&headers, failure),
-    };
-    let input = match delist_request(&headers, body).await {
-        Ok(input) => input,
-        Err(response) => return *response,
-    };
-    let Some(service) = state.consignment_manage() else {
-        return error(&headers, ConsignmentError::Unavailable);
-    };
+) -> Result<Response, Reject> {
+    let identity = authenticated_admin_mutation(state.admin_state(), &headers, address).await?.1;
+    let listing_id = listing_target(&uri, path).map_err(|failure| error(&headers, failure))?;
+    let input = delist_request(&headers, body).await?;
+    let service =
+        state.consignment_manage().ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
     let command = service.admin_delist(
         &identity,
         CommandId::from_uuid(input.command_id),
@@ -65,14 +54,13 @@ pub(super) async fn delist<S: AdminConsignmentState>(
         }
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "admin_consignment",
                 "delist_timeout",
                 diagnostics::timeout_kind(&elapsed),
-                DiagnosticContext::default(),
             );
             Err(ConsignmentError::OutcomeUnknown)
         }
     };
-    result.unwrap_or_else(|failure| error(&headers, failure))
+    Ok(result.unwrap_or_else(|failure| error(&headers, failure)))
 }

@@ -349,6 +349,7 @@ mod tests {
     use auction_time::Timestamp;
     use axum::extract::{Path, State};
     use axum::http::StatusCode;
+    use axum::response::IntoResponse;
     use uuid::Uuid;
 
     use super::*;
@@ -927,12 +928,17 @@ mod tests {
             )
         };
         let name = "admin/delivery-sent-proof-preview";
-        assert_http(name, StatusCode::OK, request("?include=responsibility_reasons").await).await;
+        assert_http(
+            name,
+            StatusCode::OK,
+            request("?include=responsibility_reasons").await.into_response(),
+        )
+        .await;
         let mut baseline = wire_fixture(name);
         let fields = baseline["data"].as_object_mut().expect("预览字段");
         assert_eq!(fields.remove("prior_unbound_attempts"), Some(true.into()));
         assert_eq!(fields.remove("sent_before_current_attempt"), Some(true.into()));
-        let response = response_json(StatusCode::OK, request("").await).await;
+        let response = response_json(StatusCode::OK, request("").await.into_response()).await;
         assert_eq!(response, baseline);
         crate::server::contract_fixtures::assert_wire(
             "admin/delivery-sent-proof-preview-default",
@@ -1361,7 +1367,9 @@ mod tests {
             ),
         ] {
             let response =
-                list(State(state.clone()), admin_headers(), uri.parse().expect("列表 URI")).await;
+                list(State(state.clone()), admin_headers(), uri.parse().expect("列表 URI"))
+                    .await
+                    .into_response();
             assert_http(name, StatusCode::OK, response).await;
         }
 
@@ -1377,7 +1385,8 @@ mod tests {
                 admin_headers(),
                 uri.parse().expect("玩家支持 URI"),
             )
-            .await;
+            .await
+            .into_response();
             assert_http(name, StatusCode::OK, response).await;
         }
 
@@ -1404,14 +1413,16 @@ mod tests {
                 admin_headers(),
                 uri.parse().expect("详情 URI"),
             )
-            .await;
+            .await
+            .into_response();
             assert_http(name, StatusCode::OK, response).await;
         }
         let take_id = settlement_return_take().delivery.id.to_string();
         let uri = format!("/api/v1/admin/deliveries/{take_id}");
         let omitted =
             detail(State(state), Path(take_id), admin_headers(), uri.parse().expect("详情 URI"))
-                .await;
+                .await
+                .into_response();
         assert_http("admin/error-delivery-projection-excluded", StatusCode::NOT_FOUND, omitted)
             .await;
     }

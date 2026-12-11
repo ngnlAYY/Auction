@@ -14,7 +14,8 @@ use axum::{
 };
 
 use super::{feature_unavailable, invalid_query, map_credential, map_error};
-use crate::query::{page_offset, parse_positive_i64, parse_query};
+use crate::errors::Reject;
+use crate::query::{parse_page, parse_query};
 use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
@@ -25,70 +26,53 @@ pub(crate) async fn list(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
     let query = match parse_query(&uri, &["kind", "world", "status", "page", "page_size"]) {
         Ok(query) if query.values().all(|value| !value.is_empty()) => query,
-        _ => return invalid_query(),
+        _ => return Err(invalid_query().into()),
     };
-    let page = match parse_positive_i64(query.get("page"), 1, None) {
-        Ok(value) => value,
-        Err(_) => return invalid_query(),
-    };
-    let page_size = match parse_positive_i64(
-        query.get("page_size"),
+    let (page, page_size, offset) = parse_page(
+        &query,
         DEFAULT_PAGE_SIZE,
         Some(auction_application::admin::MAX_ADMIN_CREDENTIAL_PAGE_SIZE),
-    ) {
-        Ok(value) => value,
-        Err(_) => return invalid_query(),
-    };
-    let Some(offset) =
-        page_offset(page, page_size, Some(auction_application::admin::MAX_ADMIN_CREDENTIAL_OFFSET))
-    else {
-        return invalid_query();
-    };
+        Some(auction_application::admin::MAX_ADMIN_CREDENTIAL_OFFSET),
+    )
+    .map_err(|()| invalid_query())?;
     let kind = match query.get("kind").map(String::as_str) {
         None => None,
         Some(value) => match AdminCredentialKind::parse(value) {
             Some(kind) => Some(kind),
-            None => return invalid_query(),
+            None => return Err(invalid_query().into()),
         },
     };
     let world = match query.get("world").map(String::as_str) {
         None => None,
         Some(value) => match AdminCredentialWorld::parse(value) {
             Some(world) => Some(world),
-            None => return invalid_query(),
+            None => return Err(invalid_query().into()),
         },
     };
     let status = match query.get("status").map(String::as_str) {
         None => None,
         Some(value) => match AdminCredentialStatus::parse(value) {
             Some(status) => Some(status),
-            None => return invalid_query(),
+            None => return Err(invalid_query().into()),
         },
     };
     let request = AdminCredentialListRequest { kind, world, status, limit: page_size, offset };
-    let Some(port) = state.admin_credentials() else {
-        return feature_unavailable();
-    };
-    let result = match port.list(request.clone()).await {
-        Ok(result) => result,
-        Err(error) => return map_error(error),
-    };
+    let port = state.admin_credentials().ok_or_else(feature_unavailable)?;
+    let result = port.list(request.clone()).await.map_err(map_error)?;
     if !result.validate(&request) {
-        return internal_error();
+        return Err(internal_error().into());
     }
     let response = AdminCredentialListResponse {
         credentials: result.credentials.into_iter().map(map_credential).collect(),
         pagination: AdminCredentialPaginationResponse { page, page_size, total: result.total },
         restart_required: true,
     };
-    (StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("凭据列表已加载", response)))
-        .into_response()
+    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("凭据列表已加载", response)))
+        .into_response())
 }
 
 #[cfg(test)]

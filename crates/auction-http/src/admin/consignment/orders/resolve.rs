@@ -23,6 +23,7 @@ use uuid::Uuid;
 use super::super::boundary::{accepted, deposit_error as error, receipt_ok};
 use super::super::input::deposit_write;
 use super::{AdminOrderWriteState, contract_target, positive};
+use crate::errors::Reject;
 use crate::errors::consignment::outcome_unknown;
 use crate::middleware::boundary::request_id;
 use crate::session::authenticated_admin_mutation;
@@ -117,25 +118,18 @@ pub(super) async fn resolve<S: AdminOrderWriteState>(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
-    let identity = match authenticated_admin_mutation(state.admin_state(), &headers, address).await
-    {
-        Ok((_, identity)) => identity,
-        Err(response) => return *response,
-    };
-    let contract_id = match contract_target(&uri, path, &[]) {
-        Ok((contract_id, _)) => contract_id,
-        Err(failure) => return error(&headers, failure),
-    };
-    let request: ResolveOrderRequest = match deposit_write(&headers, body).await {
-        Ok(request) => request,
-        Err(response) => return *response,
-    };
-    let Some(service) = state.order_writes().admin.as_deref() else {
-        return error(&headers, ConsignmentError::Unavailable);
-    };
+) -> Result<Response, Reject> {
+    let identity = authenticated_admin_mutation(state.admin_state(), &headers, address).await?.1;
+    let contract_id =
+        contract_target(&uri, path, &[]).map_err(|failure| error(&headers, failure))?.0;
+    let request: ResolveOrderRequest = deposit_write(&headers, body).await?;
+    let service = state
+        .order_writes()
+        .admin
+        .as_deref()
+        .ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
     let Ok(expected_version) = u64::try_from(request.expected_version) else {
-        return error(&headers, ConsignmentError::InvalidDepositRequest);
+        return Err(error(&headers, ConsignmentError::InvalidDepositRequest).into());
     };
     let command = service.resolve(ResolveOrderInput {
         admin_actor: identity.actor,
@@ -154,5 +148,5 @@ pub(super) async fn resolve<S: AdminOrderWriteState>(
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
-    result.unwrap_or_else(|failure| error(&headers, failure))
+    Ok(result.unwrap_or_else(|failure| error(&headers, failure)))
 }

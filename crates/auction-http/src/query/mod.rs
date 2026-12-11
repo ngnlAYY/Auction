@@ -48,6 +48,20 @@ pub(crate) fn parse_positive_i64(
     Ok(parsed)
 }
 
+/// Admin 列表共用的分页解析：`page` 与 `page_size` 为空、非数字、非正数、超过 `max_size` 或偏移超过
+/// `max_offset` 都失败；返回 `(page, page_size, offset)`。
+pub(crate) fn parse_page(
+    query: &BTreeMap<&str, String>,
+    default_size: i64,
+    max_size: Option<i64>,
+    max_offset: Option<i64>,
+) -> Result<(i64, i64, i64), ()> {
+    let page = parse_positive_i64(query.get("page"), 1, None)?;
+    let page_size = parse_positive_i64(query.get("page_size"), default_size, max_size)?;
+    let offset = page_offset(page, page_size, max_offset).ok_or(())?;
+    Ok((page, page_size, offset))
+}
+
 /// Public 列表共用的 `page_size` 解析：缺省取各路由自己的默认值，其余与
 /// [`parse_positive_i64`] 相同，另拒绝超过 [`MAX_PUBLIC_PAGE_SIZE`] 的值。上限与浏览器分页器
 /// 共用同一契约常量；超限在读取端口之前拒绝，游标页同样受限，错误外壳仍由各路由决定。

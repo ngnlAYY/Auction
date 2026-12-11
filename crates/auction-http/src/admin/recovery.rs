@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 
 use auction_application::auction::{AuctionLifecycleActor, AuctionLifecycleActorType};
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::recovery::{
     RecoveryConfirmationAction, RecoveryConfirmationCommand, RecoveryConfirmationResult,
 };
@@ -19,7 +19,9 @@ use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 
 use crate::diagnostics;
-use crate::errors::{DATABASE_NOT_CONFIGURED, api_error, feature_unavailable};
+use crate::errors::{
+    DATABASE_NOT_CONFIGURED, Reject, api_response, feature_unavailable, require_empty_query,
+};
 use crate::middleware::boundary::request_id;
 use crate::middleware::strict_json;
 use crate::query::parse_canonical_uuid;
@@ -36,33 +38,27 @@ pub(crate) async fn admin_confirm_recovery(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
 
-    let Some(recovery_uuid) = parse_canonical_uuid(&recovery_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_recovery_command", "恢复确认参数无效")
-            .into_response();
-    };
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_query", "恢复确认不接受查询参数")
-            .into_response();
-    }
+    let recovery_uuid = parse_canonical_uuid(&recovery_id).ok_or_else(|| {
+        api_response(StatusCode::BAD_REQUEST, "invalid_recovery_command", "恢复确认参数无效")
+    })?;
+    require_empty_query(&uri, "恢复确认不接受查询参数")?;
     if !strict_json::application_json(&headers) {
-        return api_error(
+        return Err(api_response(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "unsupported_media_type",
             "请求必须使用 JSON",
         )
-        .into_response();
+        .into());
     }
     let value: serde_json::Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
         Err(_) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效")
-                .into_response();
+            return Err(
+                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
+            );
         }
     };
     // Go encoding/json 会把整个 struct 请求的 null 解码为零值，再由业务边界返回命令无效。
@@ -72,23 +68,29 @@ pub(crate) async fn admin_confirm_recovery(
         match serde_json::from_value(value) {
             Ok(input) => input,
             Err(_) => {
-                return api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效")
-                    .into_response();
+                return Err(api_response(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_json",
+                    "请求 JSON 无效",
+                )
+                .into());
             }
         }
     };
-    let Some(command_uuid) = parse_canonical_uuid(&input.command_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_recovery_command", "恢复确认参数无效")
-            .into_response();
-    };
+    let command_uuid = parse_canonical_uuid(&input.command_id).ok_or_else(|| {
+        api_response(StatusCode::BAD_REQUEST, "invalid_recovery_command", "恢复确认参数无效")
+    })?;
     if input.expected_state_version <= 0 {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_recovery_command", "恢复确认参数无效")
-            .into_response();
+        return Err(api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_recovery_command",
+            "恢复确认参数无效",
+        )
+        .into());
     }
-    let Some(action) = RecoveryConfirmationAction::parse(&input.action) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_recovery_command", "恢复确认参数无效")
-            .into_response();
-    };
+    let action = RecoveryConfirmationAction::parse(&input.action).ok_or_else(|| {
+        api_response(StatusCode::BAD_REQUEST, "invalid_recovery_command", "恢复确认参数无效")
+    })?;
     let request_hash = match RecoveryConfirmationCommand::legacy_request_hash(
         recovery_uuid,
         input.expected_state_version,
@@ -97,18 +99,16 @@ pub(crate) async fn admin_confirm_recovery(
     ) {
         Ok(hash) => hash,
         Err(diagnostic_cause) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "admin_recovery",
                 "hash_confirmation",
                 DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
             );
-            return internal_error();
+            return Err(internal_error().into());
         }
     };
-    let Some(commands) = state.recovery_commands() else {
-        return feature_unavailable(DATABASE_NOT_CONFIGURED);
-    };
+    let commands =
+        state.recovery_commands().ok_or_else(|| feature_unavailable(DATABASE_NOT_CONFIGURED))?;
     let command = RecoveryConfirmationCommand {
         command_id: CommandId::from_uuid(command_uuid),
         recovery_id: SettlementId::from_uuid(recovery_uuid),
@@ -122,18 +122,15 @@ pub(crate) async fn admin_confirm_recovery(
             actor_id: identity.actor,
         },
     };
-    let result = match commands.confirm_recovery(command).await {
-        Ok(result) => result,
-        Err(error) => return map_recovery_command_error(error),
-    };
+    let result = commands.confirm_recovery(command).await.map_err(map_recovery_command_error)?;
     if result.recovery_id.as_uuid() != recovery_uuid
         || result.state_version <= input.expected_state_version
     {
-        return internal_error();
+        return Err(internal_error().into());
     }
     let data = AdminRecoveryConfirmationResponse { recovery: map_recovery_confirmation(result) };
-    (StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("恢复确认已提交", data)))
-        .into_response()
+    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("恢复确认已提交", data)))
+        .into_response())
 }
 
 fn map_recovery_confirmation(

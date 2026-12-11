@@ -11,7 +11,7 @@ use axum::{
 
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_error, not_found_error,
+    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_response, not_found_error,
     storage_unavailable,
 };
 use crate::session::internal_error;
@@ -25,12 +25,10 @@ pub(crate) fn map_error(error: ApplicationError) -> Response {
     let body = || match error {
         ApplicationError::AdminMail(AdminMailError::InvalidRequest)
         | ApplicationError::AdminMail(AdminMailError::InvalidCommand) => {
-            api_error(StatusCode::BAD_REQUEST, "invalid_mail_request", "邮件参数无效")
-                .into_response()
+            api_response(StatusCode::BAD_REQUEST, "invalid_mail_request", "邮件参数无效")
         }
         ApplicationError::AdminMail(AdminMailError::CommandConflict) => {
-            api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
         }
         ApplicationError::AdminMail(AdminMailError::InvalidProjection)
         | ApplicationError::AdminMail(AdminMailError::StoredResultCorrupt) => internal_error(),
@@ -51,12 +49,10 @@ pub(crate) fn map_error(error: ApplicationError) -> Response {
             .into_response(),
         // 租约围栏拒绝：事务已回滚、命令未落账，不回显租约持有者信息。
         ApplicationError::AdminMailTransaction(AdminMailTransactionError::PollLeaseHeld) => {
-            api_error(StatusCode::CONFLICT, "poll_in_progress", "邮件轮询进行中，请稍后重试")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "poll_in_progress", "邮件轮询进行中，请稍后重试")
         }
         ApplicationError::AdminMailTransaction(AdminMailTransactionError::Conflict) => {
-            api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
         }
         ApplicationError::CapabilityUnavailable(_) => {
             crate::errors::feature_unavailable(CAPABILITY_NOT_PROVIDED)

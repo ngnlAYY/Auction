@@ -21,7 +21,7 @@ use axum::{
 };
 
 use super::{boundary, map_user};
-use crate::errors::invalid_json;
+use crate::errors::{Reject, decode_json};
 use crate::middleware::boundary::request_id;
 use crate::query::parse_canonical_uuid;
 use crate::session::{authenticated_admin_mutation, no_store_headers};
@@ -34,51 +34,40 @@ pub(crate) async fn create(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if let Some(response) = boundary::mutation_boundary(&uri) {
-        return response;
-    }
-    let mut input: AdminUserCreateRequest = match serde_json::from_slice(&body) {
-        Ok(input) => input,
-        Err(_) => return invalid_json(),
-    };
-    let Some(command_id) = parse_canonical_uuid(&input.command_id) else {
-        return boundary::invalid_command_id();
-    };
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    boundary::mutation_boundary(&uri)?;
+    let mut input: AdminUserCreateRequest = decode_json(&body)?;
+    let command_id =
+        parse_canonical_uuid(&input.command_id).ok_or_else(boundary::invalid_command_id)?;
     let key_mode = match input.key_mode.as_str() {
         "manual" => AdminUserKeyMode::Manual,
         "generated" => AdminUserKeyMode::Generated,
-        _ => return boundary::invalid_user_command(),
+        _ => return Err(boundary::invalid_user_command().into()),
     };
     let manual_key = match key_mode {
         AdminUserKeyMode::Manual => {
             let encoded = match input.key.take() {
                 Some(value) => value,
-                None => return boundary::invalid_user_command(),
+                None => return Err(boundary::invalid_user_command().into()),
             };
             let result = MailLoginKey::from_admin_manual(&encoded).ok();
             let mut bytes = encoded.into_bytes();
             zeroize_bytes(&mut bytes);
             match result {
                 Some(key) => Some(key),
-                None => return boundary::invalid_user_command(),
+                None => return Err(boundary::invalid_user_command().into()),
             }
         }
         AdminUserKeyMode::Generated => {
             if input.key.take().is_some() {
-                return boundary::invalid_user_command();
+                return Err(boundary::invalid_user_command().into());
             }
             None
         }
     };
-    let Some(port) = state.admin_users() else {
-        return boundary::feature_unavailable();
-    };
-    let result = match port
+    let port = state.admin_users().ok_or_else(boundary::feature_unavailable)?;
+    let result = port
         .create(AdminUserCreateCommand {
             command_id,
             username: input.username,
@@ -90,12 +79,9 @@ pub(crate) async fn create(
             now: Timestamp::now(),
         })
         .await
-    {
-        Ok(result) => result,
-        Err(error) => return boundary::map_error(error),
-    };
+        .map_err(boundary::map_error)?;
     let generated_key = result.generated_key.as_ref().map(|key| key.with_encoded(str::to_owned));
-    (
+    Ok((
         StatusCode::CREATED,
         no_store_headers(),
         Json(ApiResponse::created(
@@ -103,7 +89,7 @@ pub(crate) async fn create(
             AdminUserMutationResponse { user: map_user(result.user), generated_key },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 /// 修改 Admin 用户属性或登录 key 状态。
@@ -113,35 +99,22 @@ pub(crate) async fn mutate(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if let Some(response) = boundary::mutation_boundary(&uri) {
-        return response;
-    }
-    let input: AdminUserMutationRequest = match serde_json::from_slice(&body) {
-        Ok(input) => input,
-        Err(_) => return invalid_json(),
-    };
-    let Some(command_id) = parse_canonical_uuid(&input.command_id) else {
-        return boundary::invalid_command_id();
-    };
-    let Some(user_id) = parse_canonical_uuid(&input.user_id) else {
-        return boundary::invalid_user_id();
-    };
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    boundary::mutation_boundary(&uri)?;
+    let input: AdminUserMutationRequest = decode_json(&body)?;
+    let command_id =
+        parse_canonical_uuid(&input.command_id).ok_or_else(boundary::invalid_command_id)?;
+    let user_id = parse_canonical_uuid(&input.user_id).ok_or_else(boundary::invalid_user_id)?;
     let action = match input.action.as_str() {
         "rename" => AdminUserMutationAction::Rename,
         "set_forum_account_id" => AdminUserMutationAction::SetForumAccountId,
         "revoke_key" => AdminUserMutationAction::RevokeKey,
         "reissue_key" => AdminUserMutationAction::ReissueKey,
-        _ => return boundary::invalid_user_command(),
+        _ => return Err(boundary::invalid_user_command().into()),
     };
-    let Some(port) = state.admin_users() else {
-        return boundary::feature_unavailable();
-    };
-    let result = match port
+    let port = state.admin_users().ok_or_else(boundary::feature_unavailable)?;
+    let result = port
         .mutate(AdminUserMutationCommand {
             command_id,
             user_id,
@@ -157,12 +130,9 @@ pub(crate) async fn mutate(
             now: Timestamp::now(),
         })
         .await
-    {
-        Ok(result) => result,
-        Err(error) => return boundary::map_error(error),
-    };
+        .map_err(boundary::map_error)?;
     let generated_key = result.generated_key.as_ref().map(|key| key.with_encoded(str::to_owned));
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok(
@@ -170,7 +140,7 @@ pub(crate) async fn mutate(
             AdminUserMutationResponse { user: map_user(result.user), generated_key },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 /// 回滚一条未失效且仍匹配当前用户名的改名记录。
@@ -181,28 +151,16 @@ pub(crate) async fn revert_rename(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if let Some(response) = boundary::mutation_boundary(&uri) {
-        return response;
-    }
-    let Some(rename_id) = parse_canonical_uuid(&rename_id) else {
-        return boundary::invalid_request("invalid_rename_id", "改名记录 ID 无效");
-    };
-    let input: AdminRenameRevertRequest = match serde_json::from_slice(&body) {
-        Ok(input) => input,
-        Err(_) => return invalid_json(),
-    };
-    let Some(command_id) = parse_canonical_uuid(&input.command_id) else {
-        return boundary::invalid_command_id();
-    };
-    let Some(port) = state.admin_users() else {
-        return boundary::feature_unavailable();
-    };
-    let result = match port
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    boundary::mutation_boundary(&uri)?;
+    let rename_id = parse_canonical_uuid(&rename_id)
+        .ok_or_else(|| boundary::invalid_request("invalid_rename_id", "改名记录 ID 无效"))?;
+    let input: AdminRenameRevertRequest = decode_json(&body)?;
+    let command_id =
+        parse_canonical_uuid(&input.command_id).ok_or_else(boundary::invalid_command_id)?;
+    let port = state.admin_users().ok_or_else(boundary::feature_unavailable)?;
+    let result = port
         .revert_rename(AdminRenameRevertCommand {
             command_id,
             rename_id,
@@ -212,11 +170,8 @@ pub(crate) async fn revert_rename(
             now: Timestamp::now(),
         })
         .await
-    {
-        Ok(result) => result,
-        Err(error) => return boundary::map_revert_error(error),
-    };
-    (
+        .map_err(boundary::map_revert_error)?;
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok(
@@ -224,5 +179,5 @@ pub(crate) async fn revert_rename(
             AdminUserMutationResponse { user: map_user(result.user), generated_key: None },
         )),
     )
-        .into_response()
+        .into_response())
 }

@@ -14,44 +14,42 @@ use axum::{
 
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_error, not_found_error, query_rejection,
-    storage_unavailable,
+    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_response, not_found_error,
+    query_rejection, storage_unavailable,
 };
-use crate::query::{page_offset, parse_positive_i64};
 
 pub(crate) fn parse_page(query: &BTreeMap<&str, String>) -> Result<(i64, i64, i64), ()> {
-    let page = parse_positive_i64(query.get("page"), 1, None)?;
-    let page_size =
-        parse_positive_i64(query.get("page_size"), 50, Some(MAX_REALTIME_ADMIN_PAGE_SIZE))?;
-    let offset = page_offset(page, page_size, Some(MAX_REALTIME_ADMIN_OFFSET)).ok_or(())?;
-    Ok((page, page_size, offset))
+    crate::query::parse_page(
+        query,
+        50,
+        Some(MAX_REALTIME_ADMIN_PAGE_SIZE),
+        Some(MAX_REALTIME_ADMIN_OFFSET),
+    )
 }
 
 pub(crate) fn map_realtime_error(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
     let body = || match error {
-        ApplicationError::RealtimeAdmin(RealtimeAdminError::InvalidCommand) => {
-            api_error(StatusCode::BAD_REQUEST, "invalid_realtime_command", "realtime 管理参数无效")
-                .into_response()
-        }
+        ApplicationError::RealtimeAdmin(RealtimeAdminError::InvalidCommand) => api_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_realtime_command",
+            "realtime 管理参数无效",
+        ),
         ApplicationError::RealtimeAdmin(RealtimeAdminError::NotFound) => {
             not_found_error().into_response()
         }
-        ApplicationError::RealtimeAdmin(RealtimeAdminError::AlreadyResolved) => api_error(
+        ApplicationError::RealtimeAdmin(RealtimeAdminError::AlreadyResolved) => api_response(
             StatusCode::CONFLICT,
             "realtime_failure_resolved",
             "realtime failure 已经解决",
-        )
-        .into_response(),
-        ApplicationError::RealtimeAdmin(RealtimeAdminError::ReplayMismatch) => api_error(
+        ),
+        ApplicationError::RealtimeAdmin(RealtimeAdminError::ReplayMismatch) => api_response(
             StatusCode::CONFLICT,
             "realtime_replay_mismatch",
             "replay 与原 realtime failure 不匹配",
-        )
-        .into_response(),
+        ),
         ApplicationError::RealtimeAdmin(RealtimeAdminError::CommandConflict) => {
-            api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
         }
         ApplicationError::CapabilityUnavailable(_) => {
             crate::errors::feature_unavailable(CAPABILITY_NOT_PROVIDED)
@@ -75,17 +73,16 @@ pub(crate) fn map_replay_error(error: ApplicationError) -> Response {
     let body = || match error {
         ApplicationError::RealtimeAdmin(RealtimeAdminError::InvalidCommand) => invalid_replay(),
         ApplicationError::RealtimeAdmin(RealtimeAdminError::NotFound) => {
-            api_error(StatusCode::NOT_FOUND, "not_found", "实时 failure 不存在").into_response()
+            api_response(StatusCode::NOT_FOUND, "not_found", "实时 failure 不存在")
         }
         ApplicationError::RealtimeAdmin(
             RealtimeAdminError::AlreadyResolved | RealtimeAdminError::CommandConflict,
-        ) => api_error(StatusCode::CONFLICT, "conflict", "实时 failure 已解决").into_response(),
-        ApplicationError::RealtimeAdmin(RealtimeAdminError::ReplayMismatch) => api_error(
+        ) => api_response(StatusCode::CONFLICT, "conflict", "实时 failure 已解决"),
+        ApplicationError::RealtimeAdmin(RealtimeAdminError::ReplayMismatch) => api_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal_error",
             "实时事件与原记录不一致，需数据修复后才能重放",
-        )
-        .into_response(),
+        ),
         ApplicationError::CapabilityUnavailable(_) | ApplicationError::Repository(_) => {
             replay_unavailable()
         }
@@ -101,12 +98,11 @@ pub(crate) fn map_replay_error(error: ApplicationError) -> Response {
 }
 
 pub(crate) fn invalid_replay() -> Response {
-    api_error(StatusCode::BAD_REQUEST, "invalid_replay", "重放参数无效").into_response()
+    api_response(StatusCode::BAD_REQUEST, "invalid_replay", "重放参数无效")
 }
 
 pub(crate) fn replay_unavailable() -> Response {
-    api_error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
-        .into_response()
+    api_response(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
 }
 
 pub(crate) fn feature_unavailable() -> Response {

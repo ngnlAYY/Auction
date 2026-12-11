@@ -3,12 +3,40 @@
 
 use auction_contracts::ApiErrorResponse;
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
+use serde::de::DeserializeOwned;
 
 use crate::diagnostics;
 
 pub(crate) mod consignment;
+
+/// 处理器提前结束时携带的完整错误响应；只用于 `?` 传播，转换为响应时原样返回。
+pub(crate) struct Reject(Box<Response>);
+
+impl From<Response> for Reject {
+    fn from(response: Response) -> Self {
+        Self(Box::new(response))
+    }
+}
+
+impl From<(StatusCode, Json<ApiErrorResponse>)> for Reject {
+    fn from(error: (StatusCode, Json<ApiErrorResponse>)) -> Self {
+        Self(Box::new(error.into_response()))
+    }
+}
+
+impl From<Box<Response>> for Reject {
+    fn from(response: Box<Response>) -> Self {
+        Self(response)
+    }
+}
+
+impl IntoResponse for Reject {
+    fn into_response(self) -> Response {
+        *self.0
+    }
+}
 
 /// 构造稳定错误信封，并按状态码与 code 记录响应诊断；`message` 只取固定文案，不回显输入。
 pub(crate) fn api_error(
@@ -26,6 +54,28 @@ pub(crate) fn api_error(
             request_id: None,
         }),
     )
+}
+
+/// [`api_error`] 的 [`Response`] 形态，供处理器直接返回。
+pub(crate) fn api_response(
+    status: StatusCode,
+    code: &'static str,
+    message: &'static str,
+) -> Response {
+    api_error(status, code, message).into_response()
+}
+
+/// 稳定 400：写命令与单资源读取不接受查询串；`message` 为该路由的固定提示。
+pub(crate) fn require_empty_query(uri: &Uri, message: &'static str) -> Result<(), Reject> {
+    match uri.query() {
+        Some(query) if !query.is_empty() => Err(invalid_query(message).into()),
+        _ => Ok(()),
+    }
+}
+
+/// 把请求正文解码为命令 DTO；任何解码失败都按稳定 400 `invalid_json` 拒绝，不回显原因。
+pub(crate) fn decode_json<T: DeserializeOwned>(body: &[u8]) -> Result<T, Reject> {
+    serde_json::from_slice(body).map_err(|_| invalid_json().into())
 }
 
 /// 稳定 400：查询参数或筛选值不合法，使用通用提示。需要更具体的提示时改用 [`invalid_query`]。

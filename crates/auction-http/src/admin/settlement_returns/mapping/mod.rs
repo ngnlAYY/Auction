@@ -584,49 +584,25 @@ mod tests {
     /// 契约闭集与领域/应用闭集逐项一致；任一侧增删取值都会让浏览器解码与服务端分叉。
     #[test]
     fn contract_closed_sets_match_domain_names() {
-        let names =
-            |values: &[&str]| values.iter().map(|value| (*value).to_owned()).collect::<Vec<_>>();
-        assert_eq!(
-            SettlementReturnCaseStatus::ALL
-                .iter()
-                .map(|value| value.as_str().to_owned())
-                .collect::<Vec<_>>(),
-            names(&ADMIN_SETTLEMENT_RETURN_STATUSES)
-        );
-        assert_eq!(
-            SettlementReturnAction::ALL
-                .iter()
-                .map(|value| value.as_str().to_owned())
-                .collect::<Vec<_>>(),
-            names(&ADMIN_SETTLEMENT_RETURN_ACTIONS)
-        );
-        assert_eq!(
-            SettlementReturnBlocker::ALL
-                .iter()
-                .map(|value| value.as_str().to_owned())
-                .collect::<Vec<_>>(),
-            names(&ADMIN_SETTLEMENT_RETURN_BLOCKERS)
-        );
-        assert_eq!(
-            SettlementReturnPlan::ALL
-                .iter()
-                .map(|value| value.as_str().to_owned())
-                .collect::<Vec<_>>(),
-            names(&ADMIN_SETTLEMENT_RETURN_PLANS)
-        );
-        assert_eq!(
-            SettlementReturnReason::ALL
-                .iter()
-                .map(|value| value.as_str().to_owned())
-                .collect::<Vec<_>>(),
-            names(&ADMIN_SETTLEMENT_RETURN_REASONS)
-        );
-        assert_eq!(
-            SettlementReturnTakeUnknownReason::ALL
-                .iter()
-                .map(|value| value.as_str().to_owned())
-                .collect::<Vec<_>>(),
-            names(&ADMIN_SETTLEMENT_RETURN_TAKE_UNKNOWN_REASONS)
+        // 契约闭集与领域闭集的取值与顺序逐项一致。
+        macro_rules! assert_closed {
+            ($ty:ty, $names:expr) => {
+                assert_eq!(
+                    <$ty>::ALL.iter().map(|value| value.as_str()).collect::<Vec<_>>(),
+                    $names[..],
+                    "{}",
+                    stringify!($ty)
+                )
+            };
+        }
+        assert_closed!(SettlementReturnCaseStatus, ADMIN_SETTLEMENT_RETURN_STATUSES);
+        assert_closed!(SettlementReturnAction, ADMIN_SETTLEMENT_RETURN_ACTIONS);
+        assert_closed!(SettlementReturnBlocker, ADMIN_SETTLEMENT_RETURN_BLOCKERS);
+        assert_closed!(SettlementReturnPlan, ADMIN_SETTLEMENT_RETURN_PLANS);
+        assert_closed!(SettlementReturnReason, ADMIN_SETTLEMENT_RETURN_REASONS);
+        assert_closed!(
+            SettlementReturnTakeUnknownReason,
+            ADMIN_SETTLEMENT_RETURN_TAKE_UNKNOWN_REASONS
         );
         for name in ADMIN_SETTLEMENT_RETURN_MATCH_STATES {
             assert_eq!(

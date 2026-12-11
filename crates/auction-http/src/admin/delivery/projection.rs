@@ -11,9 +11,9 @@
 use auction_contracts::AdminDeliveryDetailResponse;
 use auction_domain::DeliveryDispositionKind;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 
-use crate::errors::{api_error, invalid_query};
+use crate::errors::{api_response, invalid_query};
 
 /// 新页面请求扩展投影时的 `include` 取值；列表与详情共用。
 const INCLUDE_SETTLEMENT_RETURNS: &str = "settlement_returns";
@@ -89,14 +89,11 @@ impl DeliveryProjection {
             && (detail.delivery.origin_kind == SETTLEMENT_RETURN_ACTION_ORIGIN
                 || recovery_superseded(&detail))
         {
-            return Err(Box::new(
-                api_error(
-                    StatusCode::NOT_FOUND,
-                    "delivery_projection_excluded",
-                    "该投递不在缺省投影内，须带 include=settlement_returns 读取",
-                )
-                .into_response(),
-            ));
+            return Err(Box::new(api_response(
+                StatusCode::NOT_FOUND,
+                "delivery_projection_excluded",
+                "该投递不在缺省投影内，须带 include=settlement_returns 读取",
+            )));
         }
         detail.dispositions.retain(|item| self.disposition_visible(&item.kind));
         Ok(detail)

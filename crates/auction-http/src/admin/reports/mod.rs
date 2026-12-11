@@ -13,8 +13,8 @@ use axum::response::{IntoResponse, Response};
 
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_error, feature_unavailable,
-    not_found_error,
+    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, api_response, feature_unavailable,
+    not_found_error, require_empty_query,
 };
 use crate::query::{parse_canonical_uuid, parse_query};
 use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
@@ -28,27 +28,22 @@ pub(crate) async fn admin_settlement_report(
     Path(auction_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_query", "结算报告不接受查询参数")
-            .into_response();
-    }
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    require_empty_query(&uri, "结算报告不接受查询参数")?;
     let Some(auction_uuid) = parse_canonical_uuid(&auction_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效")
-            .into_response();
+        return Err(
+            api_response(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效").into()
+        );
     };
-    let Some(reader) = state.settlement_report() else {
-        return feature_unavailable(DATABASE_NOT_CONFIGURED);
-    };
+    let reader =
+        state.settlement_report().ok_or_else(|| feature_unavailable(DATABASE_NOT_CONFIGURED))?;
     let report =
         match reader.settlement_report(auction_domain::AuctionId::from_uuid(auction_uuid)).await {
             Ok(Some(report)) => report,
-            Ok(None) => return not_found_error().into_response(),
+            Ok(None) => return Err(not_found_error().into()),
             Err(ApplicationError::CapabilityUnavailable(_)) => {
-                return feature_unavailable(CAPABILITY_NOT_PROVIDED);
+                return Err(feature_unavailable(CAPABILITY_NOT_PROVIDED).into());
             }
             Err(diagnostic_cause) => {
                 diagnostics::warn(
@@ -60,12 +55,12 @@ pub(crate) async fn admin_settlement_report(
 
                 // 底层错误可能携带 SQL 或连接信息；日志只记录业务标识与闭集失败分类。
 
-                return api_error(
+                return Err(api_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "storage_unavailable",
                     "结算报告暂不可用",
                 )
-                .into_response();
+                .into());
             }
         };
     if !valid_settlement_report(&report, auction_uuid) {
@@ -75,14 +70,14 @@ pub(crate) async fn admin_settlement_report(
             SafeErrorKind::DOMAIN_REJECTED,
             DiagnosticContext { auction_id: Some(auction_uuid), ..Default::default() },
         );
-        return internal_error();
+        return Err(internal_error().into());
     }
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok("结算报告已加载", map_settlement_report(report))),
     )
-        .into_response()
+        .into_response())
 }
 
 /// 读取 recovery 安全投影；内部 claim/lease 字段永不进入 HTTP。
@@ -91,27 +86,22 @@ pub(crate) async fn admin_recovery_report(
     Path(auction_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    let include_send_attribution = match recovery_report_projection(&uri) {
-        Ok(include) => include,
-        Err(response) => return *response,
-    };
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    let include_send_attribution = recovery_report_projection(&uri)?;
     let Some(auction_uuid) = parse_canonical_uuid(&auction_id) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效")
-            .into_response();
+        return Err(
+            api_response(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效").into()
+        );
     };
-    let Some(reader) = state.recovery_report() else {
-        return feature_unavailable(DATABASE_NOT_CONFIGURED);
-    };
+    let reader =
+        state.recovery_report().ok_or_else(|| feature_unavailable(DATABASE_NOT_CONFIGURED))?;
     let report =
         match reader.recovery_report(auction_domain::AuctionId::from_uuid(auction_uuid)).await {
             Ok(Some(report)) => report,
-            Ok(None) => return not_found_error().into_response(),
+            Ok(None) => return Err(not_found_error().into()),
             Err(ApplicationError::CapabilityUnavailable(_)) => {
-                return feature_unavailable(CAPABILITY_NOT_PROVIDED);
+                return Err(feature_unavailable(CAPABILITY_NOT_PROVIDED).into());
             }
             Err(diagnostic_cause) => {
                 diagnostics::warn(
@@ -121,12 +111,12 @@ pub(crate) async fn admin_recovery_report(
                     DiagnosticContext { auction_id: Some(auction_uuid), ..Default::default() },
                 );
 
-                return api_error(
+                return Err(api_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "storage_unavailable",
                     "恢复报告暂不可用",
                 )
-                .into_response();
+                .into());
             }
         };
     if !valid_recovery_report(&report, auction_uuid) {
@@ -136,7 +126,7 @@ pub(crate) async fn admin_recovery_report(
             SafeErrorKind::DOMAIN_REJECTED,
             DiagnosticContext { auction_id: Some(auction_uuid), ..Default::default() },
         );
-        return internal_error();
+        return Err(internal_error().into());
     }
     let report = match map_recovery_report(report, include_send_attribution) {
         Ok(report) => report,
@@ -149,27 +139,23 @@ pub(crate) async fn admin_recovery_report(
             );
 
             // 内部错误码不能进入旧 v1 wire；未知值按依赖不可用处理，且不回显原文。
-            return api_error(
+            return Err(api_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "storage_unavailable",
                 "恢复报告暂不可用",
             )
-            .into_response();
+            .into());
         }
     };
-    (StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("恢复报告已加载", report)))
-        .into_response()
+    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("恢复报告已加载", report)))
+        .into_response())
 }
 
 /// 恢复报告的响应投影：缺省是已发布的字段集合；只接受可选的 `include=send_attribution` 追加
 /// 发送归属原因。未登记的键、重复出现或其他取值都是 400 `invalid_query`，不静默退回缺省投影。
 fn recovery_report_projection(uri: &Uri) -> Result<bool, Box<Response>> {
-    let invalid = || {
-        Box::new(
-            api_error(StatusCode::BAD_REQUEST, "invalid_query", "恢复报告查询参数无效")
-                .into_response(),
-        )
-    };
+    let invalid =
+        || Box::new(api_response(StatusCode::BAD_REQUEST, "invalid_query", "恢复报告查询参数无效"));
     let mut query = parse_query(uri, &["include"]).map_err(|()| invalid())?;
     match query.remove("include").as_deref() {
         None => Ok(false),

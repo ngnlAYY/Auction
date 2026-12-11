@@ -26,7 +26,7 @@ use super::boundary::{
     feature_unavailable, invalid_command, map_settlement_return_error, parse_return_id,
 };
 use super::mapping::map_command_result;
-use crate::errors::{api_error, invalid_json};
+use crate::errors::{Reject, invalid_json, require_empty_query};
 use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
@@ -38,16 +38,11 @@ pub(crate) async fn recheck(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if let Some(response) = reject_query(&uri) {
-        return response;
-    }
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    reject_query(&uri)?;
     let Ok(input) = serde_json::from_slice::<AdminSettlementReturnRecheckRequest>(&body) else {
-        return invalid_json();
+        return Err(invalid_json().into());
     };
     let request = CommandInput {
         command_id: input.command_id,
@@ -65,16 +60,11 @@ pub(crate) async fn handle(
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if let Some(response) = reject_query(&uri) {
-        return response;
-    }
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    reject_query(&uri)?;
     let Ok(input) = serde_json::from_slice::<AdminSettlementReturnHandleRequest>(&body) else {
-        return invalid_json();
+        return Err(invalid_json().into());
     };
     let action = handle_action(input.action);
     let request = CommandInput {
@@ -117,53 +107,43 @@ async fn execute(
     return_id: &str,
     input: CommandInput,
     actor: &str,
-) -> Response {
-    let return_id = match parse_return_id(return_id) {
-        Ok(return_id) => return_id,
-        Err(response) => return *response,
-    };
+) -> Result<Response, Reject> {
+    let return_id = parse_return_id(return_id)?;
     if !valid_input(&input) {
-        return invalid_command();
+        return Err(invalid_command().into());
     }
-    let Some(port) = state.settlement_returns() else {
-        return feature_unavailable();
-    };
-    let command = match SettlementReturnCommand::new(
+    let port = state.settlement_returns().ok_or_else(feature_unavailable)?;
+    let command = SettlementReturnCommand::new(
         CommandId::from_uuid(input.command_id),
         return_id,
         input.expected_version,
         input.action,
         actor,
         Timestamp::now(),
-    ) {
-        Ok(command) => command,
-        Err(error) => return map_settlement_return_error("build_command", error),
-    };
-    let result = match port.handle_settlement_return(command).await {
-        Ok(result) => result,
-        Err(error) => return map_settlement_return_error("handle", error),
-    };
+    )
+    .map_err(|error| map_settlement_return_error("build_command", error))?;
+    let result = port
+        .handle_settlement_return(command)
+        .await
+        .map_err(|error| map_settlement_return_error("handle", error))?;
     // 重放结果也必须对应本次请求：同一命令身份、同一案件与动作，版本只会前进。
     if result.command_id.as_uuid() != input.command_id
         || result.return_mail_id != return_id
         || result.action != input.action
         || result.case_version <= input.expected_version
     {
-        return internal_error();
+        return Err(internal_error().into());
     }
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         Json(ApiResponse::ok(action_message(input.action), map_command_result(result))),
     )
-        .into_response()
+        .into_response())
 }
 
-fn reject_query(uri: &Uri) -> Option<Response> {
-    uri.query().is_some_and(|query| !query.is_empty()).then(|| {
-        api_error(StatusCode::BAD_REQUEST, "invalid_query", "处理命令不接受查询参数")
-            .into_response()
-    })
+fn reject_query(uri: &Uri) -> Result<(), Reject> {
+    require_empty_query(uri, "处理命令不接受查询参数")
 }
 
 fn action_message(action: SettlementReturnAction) -> &'static str {

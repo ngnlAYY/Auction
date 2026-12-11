@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_error, feature_unavailable,
+    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, api_response, feature_unavailable,
     query_rejection,
 };
 use crate::mapping::timestamp;
@@ -40,12 +40,10 @@ pub(crate) async fn list(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
 
-    let mut query = match parse_query(
+    let mut query = parse_query(
         &uri,
         &[
             "actor",
@@ -63,29 +61,25 @@ pub(crate) async fn list(
             "before_time",
             "before_id",
         ],
-    ) {
-        Ok(query) => query,
-        Err(()) => return query_rejection().into_response(),
-    };
-    let page_size = match parse_positive_i64(
+    )
+    .map_err(|()| query_rejection())?;
+    let page_size = parse_positive_i64(
         query.get("page_size"),
         DEFAULT_PAGE_SIZE,
         Some(MAX_ADMIN_AUDIT_PAGE_SIZE),
-    ) {
-        Ok(value) => value,
-        Err(()) => return query_rejection().into_response(),
-    };
+    )
+    .map_err(|()| query_rejection())?;
     let page = if query.contains_key("page") {
         match parse_positive_i64(query.get("page"), 1, None) {
             Ok(value) => Some(value),
-            Err(()) => return query_rejection().into_response(),
+            Err(()) => return Err(query_rejection().into()),
         }
     } else {
         None
     };
     if page.is_some_and(|page| page_offset(page, page_size, Some(MAX_ADMIN_AUDIT_OFFSET)).is_none())
     {
-        return query_rejection().into_response();
+        return Err(query_rejection().into());
     }
 
     let has_before_time = query.contains_key("before_time");
@@ -95,24 +89,22 @@ pub(crate) async fn list(
         || raw_cursor.is_some() && (has_before_time || has_before_id)
         || has_before_time != has_before_id
     {
-        return query_rejection().into_response();
+        return Err(query_rejection().into());
     }
     let cursor = if let Some(value) = raw_cursor.as_deref() {
         match decode_cursor(value) {
             Ok(cursor) => Some(cursor),
             Err(()) => {
-                return api_error(StatusCode::BAD_REQUEST, "invalid_cursor", "游标无效")
-                    .into_response();
+                return Err(
+                    api_response(StatusCode::BAD_REQUEST, "invalid_cursor", "游标无效").into()
+                );
             }
         }
     } else if has_before_time {
-        let occurred_at = match parse_time(query.get("before_time")) {
-            Ok(value) => value,
-            Err(()) => return query_rejection().into_response(),
-        };
+        let occurred_at = parse_time(query.get("before_time")).map_err(|()| query_rejection())?;
         let id = match query.get("before_id").and_then(|value| Uuid::parse_str(value).ok()) {
             Some(id) if !id.is_nil() => id,
-            _ => return query_rejection().into_response(),
+            _ => return Err(query_rejection().into()),
         };
         Some(AdminAuditCursor { occurred_at, id })
     } else {
@@ -129,28 +121,23 @@ pub(crate) async fn list(
         request_id: optional_text(&mut query, "request_id"),
         occurred_from: match parse_optional_time(&query, "occurred_from") {
             Ok(value) => value,
-            Err(()) => return query_rejection().into_response(),
+            Err(()) => return Err(query_rejection().into()),
         },
         occurred_to: match parse_optional_time(&query, "occurred_to") {
             Ok(value) => value,
-            Err(()) => return query_rejection().into_response(),
+            Err(()) => return Err(query_rejection().into()),
         },
         page,
         page_size,
         cursor,
     };
     if !request.validate() {
-        return query_rejection().into_response();
+        return Err(query_rejection().into());
     }
-    let Some(port) = state.admin_audit() else {
-        return feature_unavailable(DATABASE_NOT_CONFIGURED);
-    };
-    let result = match port.list(request.clone()).await {
-        Ok(result) => result,
-        Err(error) => return map_error(error),
-    };
+    let port = state.admin_audit().ok_or_else(|| feature_unavailable(DATABASE_NOT_CONFIGURED))?;
+    let result = port.list(request.clone()).await.map_err(map_error)?;
     if !result.validate(&request) {
-        return internal_error();
+        return Err(internal_error().into());
     }
 
     let has_more = if let Some(total) = result.total {
@@ -171,8 +158,8 @@ pub(crate) async fn list(
         next_cursor: result.next_cursor.map(map_cursor),
         next_cursor_token,
     };
-    (StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("审计记录已加载", response)))
-        .into_response()
+    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("审计记录已加载", response)))
+        .into_response())
 }
 
 fn optional_text(
@@ -194,7 +181,7 @@ fn parse_optional_time(
 
 fn parse_time(value: Option<&String>) -> Result<Timestamp, ()> {
     let value = value.ok_or(())?;
-    Timestamp::parse_from_rfc3339(value).map_err(|_| ())
+    Timestamp::parse_from_rfc3339(value).map_err(drop)
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -217,8 +204,8 @@ fn decode_cursor(value: &str) -> Result<AdminAuditCursor, ()> {
     if value.is_empty() || value.len() > 512 {
         return Err(());
     }
-    let payload = URL_SAFE_NO_PAD.decode(value).map_err(|_| ())?;
-    let token: CursorToken = serde_json::from_slice(&payload).map_err(|_| ())?;
+    let payload = URL_SAFE_NO_PAD.decode(value).map_err(drop)?;
+    let token: CursorToken = serde_json::from_slice(&payload).map_err(drop)?;
     if token.v != CURSOR_VERSION || token.id.is_nil() {
         return Err(());
     }
@@ -254,12 +241,11 @@ fn map_error(error: ApplicationError) -> Response {
     let body = || match error {
         ApplicationError::CapabilityUnavailable(_) => feature_unavailable(CAPABILITY_NOT_PROVIDED),
         ApplicationError::AdminAudit(_) => query_rejection().into_response(),
-        _ => api_error(
+        _ => api_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "storage_unavailable",
             "Admin 审计服务暂不可用",
-        )
-        .into_response(),
+        ),
     };
     let response = body();
     diagnostics::mapped_response("admin_audit", "respond_read_failure", diagnostic_kind, response)

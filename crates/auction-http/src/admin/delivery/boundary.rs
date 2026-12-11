@@ -3,13 +3,10 @@
 use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::delivery::DeliveryAdminError;
-use axum::{
-    http::StatusCode,
-    response::{IntoResponse, Response},
-};
+use axum::{http::StatusCode, response::Response};
 
 use crate::diagnostics;
-use crate::errors::{CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_error};
+use crate::errors::{CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_response};
 use crate::session::internal_error;
 
 pub(crate) fn feature_unavailable() -> Response {
@@ -23,10 +20,11 @@ pub(crate) fn map_delivery_error(error: ApplicationError) -> Response {
             crate::errors::feature_unavailable(CAPABILITY_NOT_PROVIDED)
         }
         ApplicationError::DeliveryAdmin(error) => business_error(error),
-        _ => {
-            api_error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
-                .into_response()
-        }
+        _ => api_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "temporarily_unavailable",
+            "服务暂时不可用",
+        ),
     };
     let response = body();
     diagnostics::mapped_response(
@@ -41,51 +39,45 @@ pub(crate) fn map_delivery_error(error: ApplicationError) -> Response {
 fn business_error(error: DeliveryAdminError) -> Response {
     match error {
         DeliveryAdminError::Invalid => {
-            api_error(StatusCode::BAD_REQUEST, "invalid_delivery_command", "交付管理参数无效")
-                .into_response()
+            api_response(StatusCode::BAD_REQUEST, "invalid_delivery_command", "交付管理参数无效")
         }
         DeliveryAdminError::NotFound => {
-            api_error(StatusCode::NOT_FOUND, "not_found", "交付不存在").into_response()
+            api_response(StatusCode::NOT_FOUND, "not_found", "交付不存在")
         }
         DeliveryAdminError::Stale => {
-            api_error(StatusCode::CONFLICT, "stale_delivery_state", "交付状态或版本已变化")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "stale_delivery_state", "交付状态或版本已变化")
         }
-        DeliveryAdminError::SentSighted => api_error(
+        DeliveryAdminError::SentSighted => api_response(
             StatusCode::CONFLICT,
             "delivery_sent_sighted",
             "Sent 已出现该结算义务的邮件，须用人工 Sent 证明收口",
-        )
-        .into_response(),
+        ),
         // 业务资格拒绝：成交已撤销或已不是当前派发，不能归入参数错误或依赖不可用。
-        DeliveryAdminError::SettlementIneligible => api_error(
+        DeliveryAdminError::SettlementIneligible => api_response(
             StatusCode::CONFLICT,
             "settlement_obligation_ineligible",
             "结算义务已不可执行，不能重新激活原投递",
-        )
-        .into_response(),
-        DeliveryAdminError::RecipientRenamed => api_error(
+        ),
+        DeliveryAdminError::RecipientRenamed => api_response(
             StatusCode::CONFLICT,
             "delivery_recipient_renamed",
             "登录 key 回信的收件角色已换绑，不能重新排队",
-        )
-        .into_response(),
-        DeliveryAdminError::CommandSnapshotUnreadable => api_error(
+        ),
+        DeliveryAdminError::CommandSnapshotUnreadable => api_response(
             StatusCode::CONFLICT,
             "delivery_command_snapshot_unreadable",
             "这条投递的命令记录无法读取，不能执行该动作",
-        )
-        .into_response(),
+        ),
         DeliveryAdminError::CommandConflict => {
-            api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
         }
         // 持久化结果损坏是确定性内部错误；不能报告为可重试的依赖不可用。
         DeliveryAdminError::StoredResultCorrupt => internal_error(),
-        DeliveryAdminError::Unavailable => {
-            api_error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
-                .into_response()
-        }
+        DeliveryAdminError::Unavailable => api_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "temporarily_unavailable",
+            "服务暂时不可用",
+        ),
     }
 }
 

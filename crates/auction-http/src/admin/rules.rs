@@ -8,7 +8,7 @@ use auction_application::admin::{
     AdminRulesCandidate, AdminRulesDocument, AdminRulesError, AdminRulesPublishCommand,
     AdminRulesRequest, AdminRulesTransactionError, MAX_RULE_MARKDOWN_BYTES,
 };
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::core::{ApplicationError, RequestHash};
 use auction_application::public::SiteDocumentKind;
 use auction_contracts::{
@@ -25,8 +25,8 @@ use axum::{
 
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_error, feature_unavailable,
-    not_found_error, query_rejection,
+    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, api_response, feature_unavailable,
+    not_found_error, query_rejection, require_empty_query,
 };
 use crate::mapping::timestamp;
 use crate::middleware::boundary::request_id;
@@ -45,7 +45,11 @@ const DEFAULT_LOCALE: &str = "en";
 const DOCUMENT_BODY_LIMIT: usize = MAX_RULE_MARKDOWN_BYTES * 2 + (64 << 10);
 
 /// 读取 Admin 规则文档；所选语言尚未建立时返回 404。
-pub(crate) async fn get(state: State<AdminApiState>, headers: HeaderMap, uri: Uri) -> Response {
+pub(crate) async fn get(
+    state: State<AdminApiState>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Result<Response, Reject> {
     read_document(SiteDocumentKind::Rules, state, headers, uri).await
 }
 
@@ -56,7 +60,7 @@ pub(crate) async fn validate(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
+) -> Result<Response, Reject> {
     validate_candidate(state, address, headers, uri, body).await
 }
 
@@ -67,7 +71,7 @@ pub(crate) async fn publish(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
+) -> Result<Response, Reject> {
     publish_document(SiteDocumentKind::Rules, state, address, headers, uri, body).await
 }
 
@@ -76,7 +80,7 @@ pub(crate) async fn get_about(
     state: State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
+) -> Result<Response, Reject> {
     read_document(SiteDocumentKind::About, state, headers, uri).await
 }
 
@@ -87,7 +91,7 @@ pub(crate) async fn validate_about(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
+) -> Result<Response, Reject> {
     validate_candidate(state, address, headers, uri, body).await
 }
 
@@ -98,7 +102,7 @@ pub(crate) async fn publish_about(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
+) -> Result<Response, Reject> {
     publish_document(SiteDocumentKind::About, state, address, headers, uri, body).await
 }
 
@@ -115,45 +119,33 @@ async fn read_document(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
-) -> Response {
-    if let Err(response) = authenticated_admin_session(&state, &headers).await {
-        return *response;
-    }
-    let query = match parse_query(&uri, &["lang"]) {
-        Ok(query) => query,
-        Err(()) => return query_rejection().into_response(),
-    };
+) -> Result<Response, Reject> {
+    authenticated_admin_session(&state, &headers).await?;
+    let query = parse_query(&uri, &["lang"]).map_err(|()| query_rejection())?;
     let locale = query
         .get("lang")
         .filter(|value| !value.is_empty())
         .cloned()
         .unwrap_or_else(|| DEFAULT_LOCALE.to_owned());
-    let Some(port) = state.admin_rules() else {
-        return feature_unavailable(DATABASE_NOT_CONFIGURED);
-    };
+    let port = state.admin_rules().ok_or_else(|| feature_unavailable(DATABASE_NOT_CONFIGURED))?;
     let request = AdminRulesRequest { kind, locale };
     if let Err(error) = request.validate() {
-        return map_error(ApplicationError::from(error));
+        return Err(map_error(ApplicationError::from(error)).into());
     }
     // 管理端读取不回退到默认语言：编辑器必须能区分“该语言尚未建立”（404，从版本 0 新建）
     // 与“已有文档”。回退会把英文版当成所选语言的基线，新建其余语言时版本与正文都对不上。
     // 公开端读取的语言回退不受影响。
-    let document = match port.get(request).await {
-        Ok(document) => document,
-        Err(error) => return map_error(error),
-    };
-    let Some(document) = document else {
-        return not_found_error().into_response();
-    };
+    let document = port.get(request).await.map_err(map_error)?;
+    let document = document.ok_or_else(not_found_error)?;
     if document.validate().is_err() {
-        return internal_error();
+        return Err(internal_error().into());
     }
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         axum::Json(ApiResponse::ok("文档已加载", map_document(document))),
     )
-        .into_response()
+        .into_response())
 }
 
 /// 候选校验与文档种类无关：两种文档的语言、标题与正文边界相同。
@@ -163,25 +155,18 @@ async fn validate_candidate(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
-    if let Err(response) = authenticated_admin_mutation(&state, &headers, address).await {
-        return *response;
-    }
-    if let Some(response) = mutation_boundary(&uri) {
-        return response;
-    }
+) -> Result<Response, Reject> {
+    authenticated_admin_mutation(&state, &headers, address).await?;
+    mutation_boundary(&uri)?;
     let input: AdminRulesCandidateRequest =
-        match strict_json::decode_after_guard(&headers, body, DOCUMENT_BODY_LIMIT).await {
-            Ok(input) => input,
-            Err(response) => return *response,
-        };
+        strict_json::decode_after_guard(&headers, body, DOCUMENT_BODY_LIMIT).await?;
     let candidate =
         AdminRulesCandidate { locale: input.locale, title: input.title, markdown: input.markdown }
             .normalize();
     if let Err(error) = candidate.validate() {
-        return map_error(ApplicationError::from(error));
+        return Err(map_error(ApplicationError::from(error)).into());
     }
-    (
+    Ok((
         StatusCode::OK,
         no_store_headers(),
         axum::Json(ApiResponse::ok(
@@ -193,7 +178,7 @@ async fn validate_candidate(
             },
         )),
     )
-        .into_response()
+        .into_response())
 }
 
 async fn publish_document(
@@ -203,40 +188,30 @@ async fn publish_document(
     headers: HeaderMap,
     uri: Uri,
     body: Body,
-) -> Response {
-    let (_, identity) = match authenticated_admin_mutation(&state, &headers, address).await {
-        Ok(result) => result,
-        Err(response) => return *response,
-    };
-    if let Some(response) = mutation_boundary(&uri) {
-        return response;
-    }
+) -> Result<Response, Reject> {
+    let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
+    mutation_boundary(&uri)?;
     let input: AdminRulesPublishRequest =
-        match strict_json::decode_after_guard(&headers, body, DOCUMENT_BODY_LIMIT).await {
-            Ok(input) => input,
-            Err(response) => return *response,
-        };
+        strict_json::decode_after_guard(&headers, body, DOCUMENT_BODY_LIMIT).await?;
     if input.command_id.is_nil() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效")
-            .into_response();
+        return Err(
+            api_response(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效").into()
+        );
     }
     let request_hash =
         match RequestHash::from_request(publish_hash_domain(kind), input.command_id, &input) {
             Ok(hash) => hash,
             Err(diagnostic_cause) => {
-                diagnostics::error(
+                diagnostics::error_plain(
                     "admin_rules",
                     "hash_publication",
                     DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                    DiagnosticContext::default(),
                 );
-                return internal_error();
+                return Err(internal_error().into());
             }
         };
-    let Some(port) = state.admin_rules() else {
-        return feature_unavailable(DATABASE_NOT_CONFIGURED);
-    };
-    let result = match port
+    let port = state.admin_rules().ok_or_else(|| feature_unavailable(DATABASE_NOT_CONFIGURED))?;
+    let result = port
         .publish(AdminRulesPublishCommand {
             command_id: CommandId::from_uuid(input.command_id),
             kind,
@@ -249,28 +224,19 @@ async fn publish_document(
             request_hash,
         })
         .await
-    {
-        Ok(result) => result,
-        Err(error) => return map_error(error),
-    };
+        .map_err(map_error)?;
     if result.validate().is_err() {
-        return internal_error();
+        return Err(internal_error().into());
     }
     let status = if input.expected_revision == 0 { StatusCode::CREATED } else { StatusCode::OK };
     let message =
         if status == StatusCode::CREATED { "文档已创建并发布" } else { "文档已发布" };
-    (status, no_store_headers(), axum::Json(ApiResponse::ok(message, map_document(result))))
-        .into_response()
+    Ok((status, no_store_headers(), axum::Json(ApiResponse::ok(message, map_document(result))))
+        .into_response())
 }
 
-fn mutation_boundary(uri: &Uri) -> Option<Response> {
-    if uri.query().is_some_and(|query| !query.is_empty()) {
-        return Some(
-            api_error(StatusCode::BAD_REQUEST, "invalid_query", "文档命令不接受查询参数")
-                .into_response(),
-        );
-    }
-    None
+fn mutation_boundary(uri: &Uri) -> Result<(), Reject> {
+    require_empty_query(uri, "文档命令不接受查询参数")
 }
 
 fn map_document(document: AdminRulesDocument) -> AdminRulesResponse {
@@ -288,16 +254,14 @@ fn map_error(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
     let body = || match error {
         ApplicationError::AdminRules(AdminRulesError::InvalidLocale) => {
-            api_error(StatusCode::BAD_REQUEST, "invalid_locale", "语言参数无效").into_response()
+            api_response(StatusCode::BAD_REQUEST, "invalid_locale", "语言参数无效")
         }
         ApplicationError::AdminRules(AdminRulesError::InvalidDocument)
         | ApplicationError::AdminRules(AdminRulesError::InvalidCommand) => {
-            api_error(StatusCode::BAD_REQUEST, "invalid_rule_document", "文档参数无效")
-                .into_response()
+            api_response(StatusCode::BAD_REQUEST, "invalid_rule_document", "文档参数无效")
         }
         ApplicationError::AdminRules(AdminRulesError::CommandConflict) => {
-            api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
         }
         ApplicationError::AdminRulesTransaction(AdminRulesTransactionError::RevisionConflict {
             current_revision,
@@ -312,13 +276,13 @@ fn map_error(error: ApplicationError) -> Response {
         )
             .into_response(),
         ApplicationError::AdminRulesTransaction(AdminRulesTransactionError::Conflict) => {
-            api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
-                .into_response()
+            api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
         }
         ApplicationError::CapabilityUnavailable(_) => feature_unavailable(CAPABILITY_NOT_PROVIDED),
         ApplicationError::Serialization(_) => internal_error(),
-        _ => api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "文档内容暂不可用")
-            .into_response(),
+        _ => {
+            api_response(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "文档内容暂不可用")
+        }
     };
     let response = body();
     diagnostics::mapped_response(
