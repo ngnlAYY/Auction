@@ -1047,6 +1047,23 @@ user_login_data_key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE="
         );
     }
 
+    /// runtime 投影不含会话失败上限；部署值不能被静默重置为 None（不变量 6）。
+    #[test]
+    fn runtime_override_keeps_the_deployed_session_failure_limit() {
+        let fixture = AlertFixture::new();
+        fixture.write_runtime(&AdminRuntimeDocument::default());
+        let admin_path = fixture.directory.join("admin.toml");
+        fs::write(
+            &admin_path,
+            "common_file = \"common.toml\"\nsecrets_file = \"secrets.toml\"\n\
+             runtime_config_file = \"runtime.toml\"\n\
+             [http_security]\nallowed_origins_enabled = false\nsession_failure_rate_limit = 5\n",
+        )
+        .unwrap();
+        let config = AppConfig::load_from_path(Role::Admin, &admin_path).unwrap();
+        assert_eq!(config.http_security.session_failure_rate_limit, Some(5));
+    }
+
     #[test]
     fn role_files_reject_sections_the_role_never_reads() {
         let cases = [

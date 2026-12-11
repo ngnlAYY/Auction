@@ -164,7 +164,7 @@
 | --- | --- |
 | `[shutdown]` | 启动期排空与关键段预算，见[排空与停止预算](#排空与停止预算) |
 | `[listener]` | `mode = "tcp"`（`address`，默认 Public 8090、Admin 8091）或 `"unix"`（运行目录、socket 路径、组）；路径为规范绝对路径且不以 `/` 结尾，socket 路径直接位于运行目录下、不超过 100 字节；Unix 运行目录须归 root 或运行账号、禁止 group/other 写入、无符号链接 |
-| `[http_security]` | origin allowlist（≤16 个精确 origin）、登录/写请求限流、匿名读限流与并发（仅 Public，IPv6 按 /64）、免登录非寄售登记每来源每小时的新命令上限 `anonymous_listing_rate_limit`（已入账命令的原样重试不计入；只有 Public 生效，Admin 读取并校验范围但不使用；默认 3，范围 1–1000，IPv6 按 /64，按可信代理解析的来源计数，与写请求限流独立）、`cookie_secure`（生产必须 true）、请求超时、`trusted_proxy_cidrs`（≤64）、`trusted_unix_proxy` |
+| `[http_security]` | origin allowlist（≤16 个精确 origin）、登录/写请求限流、匿名读限流与并发（仅 Public，IPv6 按 /64）、免登录非寄售登记每来源每小时的新命令上限 `anonymous_listing_rate_limit`（已入账命令的原样重试不计入；只有 Public 生效，Admin 读取并校验范围但不使用；默认 3，范围 1–1000，IPv6 按 /64，按可信代理解析的来源计数，与写请求限流独立）、会话失败上限 `session_failure_rate_limit`（带会话 Cookie 却认证失败的每来源窗口最大次数；只有 Public 生效，Admin 读取并校验范围但不使用；范围 1–10000，不支持 0；省略时等于 `mutation_rate_limit`，窗口沿用 `rate_limit_window_seconds`，IPv6 按 /64，与 mutation 账本独立；示例只留注释，Admin runtime 覆盖不影响该部署值）、`cookie_secure`（生产必须 true）、请求超时、`trusted_proxy_cidrs`（≤64）、`trusted_unix_proxy` |
 | `[session]` | Public `max_public_sessions`（默认 10，满额注销最久未活动会话）；Admin `idle_ttl_seconds`（默认 900，人工活动或通过守卫的写入推进空闲截止）与 `absolute_ttl_seconds`（默认 28800，自登录起算）。GET 只校验会话。Admin 角色文件写 `max_public_sessions` 会被拒绝 |
 | `[tracing]` | OTLP/HTTP 导出（开关、endpoint、批量与超时、队列容量、采样百万分率） |
 | `[realtime]`（Public） | `consumer_key`（每实例唯一）、轮询间隔、每页流数与事件数、每连接缓冲 |

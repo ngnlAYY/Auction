@@ -24,6 +24,10 @@ pub struct HttpSecurityConfig {
     /// 状态变更请求在一个窗口内的最大次数；Public realtime 连接尝试使用相同数值但独立计数，
     /// 省略时为 60 次。
     pub mutation_rate_limit: u32,
+    /// 带会话 Cookie 却认证失败的每来源窗口上限；省略时沿用 `mutation_rate_limit`，窗口同
+    /// `rate_limit_window_seconds`，IPv6 按 /64 聚合。位于三角色共用的区块：Admin 同样解析并
+    /// 校验范围，但不挂载会话失败账本，不使用该值。
+    pub session_failure_rate_limit: Option<u32>,
     /// 匿名公开读取在一个窗口内的每来源最大次数；省略时为 300 次。IPv6 按 /64 聚合。
     pub anonymous_read_rate_limit: u32,
     /// 匿名公开读取的进程内并发上限；省略时取服务池可用连接的一半（至少 1）。
@@ -60,6 +64,7 @@ impl From<&AdminRuntimeSecurityConfig> for HttpSecurityConfig {
             allowed_origins_enabled: security.allowed_origins_enabled,
             login_rate_limit: security.login_rate_limit,
             mutation_rate_limit: security.mutation_rate_limit,
+            session_failure_rate_limit: None,
             anonymous_read_rate_limit: DEFAULT_ANONYMOUS_READ_RATE_LIMIT,
             anonymous_read_concurrency: None,
             anonymous_listing_rate_limit: DEFAULT_ANONYMOUS_LISTING_RATE_LIMIT,

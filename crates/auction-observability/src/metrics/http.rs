@@ -17,11 +17,19 @@ pub enum HttpRateLimitKind {
     BrowserError,
     /// 匿名公开读取的每来源固定窗口超额；读闸门的并发许可耗尽是容量拒绝，另行计数。
     AnonymousRead,
+    /// 带会话 Cookie 却认证失败的来源账本用尽后，在查库前返回的 429。
+    SessionFailure,
 }
 
 impl HttpRateLimitKind {
-    const ALL: [Self; 5] =
-        [Self::Login, Self::Mutation, Self::Realtime, Self::BrowserError, Self::AnonymousRead];
+    const ALL: [Self; 6] = [
+        Self::Login,
+        Self::Mutation,
+        Self::Realtime,
+        Self::BrowserError,
+        Self::AnonymousRead,
+        Self::SessionFailure,
+    ];
 
     const fn label(self) -> &'static str {
         match self {
@@ -30,6 +38,7 @@ impl HttpRateLimitKind {
             Self::Realtime => "realtime",
             Self::BrowserError => "browser_error",
             Self::AnonymousRead => "anonymous_read",
+            Self::SessionFailure => "session_failure",
         }
     }
 }
@@ -282,6 +291,20 @@ mod tests {
         let mut buffer = Vec::new();
         TextEncoder::new().encode(&registry.gather(), &mut buffer).unwrap();
         String::from_utf8(buffer).unwrap()
+    }
+
+    #[test]
+    fn session_failure_rejections_are_preregistered_and_counted() {
+        let registry = Registry::new();
+        let public = HttpRecorder::build(&registry, "public").unwrap();
+        let sample = |value: u8| {
+            format!(
+                "auction_http_rate_limit_rejections_total{{kind=\"session_failure\",role=\"public\"}} {value}"
+            )
+        };
+        assert!(scrape(&registry).contains(&sample(0)));
+        public.observe_rate_limit_rejection(HttpRateLimitKind::SessionFailure);
+        assert!(scrape(&registry).contains(&sample(1)));
     }
 
     #[test]
