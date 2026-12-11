@@ -35,13 +35,11 @@ const ACTIVATE_NAMESPACE: &str = "consignment.dispatch-activate.v1";
 /// 一次衔接请求：调用方持有的寄售义务领取（履约行 claim）与要领取的轮。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RoundLeaseRequest {
-    /// 被派发的寄售义务。
     pub obligation_id: Uuid,
     /// 寄售义务领取写在履约行上的 token。
     pub claim_token: Uuid,
     /// 寄售义务领取写在履约行上的 fence。
     pub claim_fencing: i64,
-    /// 要领取的派发轮。
     pub round_id: Uuid,
 }
 
@@ -50,7 +48,6 @@ pub struct RoundLeaseRequest {
 pub enum RoundLease {
     /// 取得投递租约：以这三个值登记尝试并提交起写。
     Leased {
-        /// 轮的投递。
         delivery_id: Uuid,
         /// 投递租约 token（`StartAttempt` / `MarkWriteStarted` 的 claim token）。
         claim_token: Uuid,

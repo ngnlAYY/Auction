@@ -79,7 +79,6 @@ pub(crate) fn anonymous_seller_lock_key(seller_game_name: &str) -> Uuid {
 /// 锁内读取的挂单，领域迁移所需数据在 `snapshot`。
 #[derive(Debug)]
 pub(crate) struct LockedListing {
-    /// 挂单 UUID。
     pub(crate) listing_id: Uuid,
     /// 不可变卖家及装备锁键。
     pub(crate) identity: ListingLockIdentity,
@@ -93,9 +92,7 @@ pub(crate) struct LockedListing {
     pub(crate) blacklist_count_at_register: i64,
     /// 数据库持久 `reason_code` 原值（`held_off_market` 同态改备注时沿用）。
     pub(crate) raw_reason_code: Option<String>,
-    /// 卖家公开备注。
     pub(crate) seller_note: Option<String>,
-    /// 是否允许买家砍价。
     pub(crate) allow_offers: bool,
 }
 
@@ -182,17 +179,13 @@ pub(crate) async fn lock_listings(
 
 /// 登记首次写入的不可变身份和冻结策略。
 pub(crate) struct NewListing<'a> {
-    /// 挂单 UUID。
     pub(crate) listing_id: Uuid,
     /// 不可变卖家及装备锁键。
     pub(crate) identity: &'a ListingLockIdentity,
-    /// 登记冻结的费率。
     pub(crate) fee_bps: FeeBps,
     /// 登记时固定的服务代次。
     pub(crate) service_epoch: i64,
-    /// 卖家公开备注。
     pub(crate) seller_note: Option<&'a str>,
-    /// 是否允许买家砍价。
     pub(crate) allow_offers: bool,
 }
 

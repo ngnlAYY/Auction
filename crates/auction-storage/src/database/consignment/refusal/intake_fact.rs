@@ -21,9 +21,7 @@ use crate::database::consignment::deposit::primitives::database_now;
 /// 本次提交新固定的处罚（重放或未达阈值时没有）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct OpenedSanction {
-    /// 被处罚的买家。
     pub(crate) buyer_user_id: Uuid,
-    /// 处罚标识。
     pub(crate) record: SanctionRecord,
 }
 

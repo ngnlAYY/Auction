@@ -93,7 +93,6 @@ pub(crate) async fn completed_by_same_system_release(
 pub(crate) struct MailKeyColumns<'a> {
     /// 认证 Bot UID 文本。
     pub(crate) bot_uid: &'a str,
-    /// 世界码。
     pub(crate) world_id: &'a str,
     /// 规范正十进制 MID。
     pub(crate) external_mid: &'a str,
@@ -119,7 +118,6 @@ pub(crate) fn parse_world(value: &str) -> Result<SettlementWorld, WriteError> {
 /// 隔离重读定位。存入 `mail_quarantines.reread_locator`，只描述到哪里重读这封信。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct QuarantineMetadata {
-    /// 邮箱键。
     pub(crate) mailbox_key: String,
 }
 
@@ -175,21 +173,13 @@ fn text_field(value: &Value, field: &'static str) -> Result<String, WriteError> 
 /// 隔离事实读取结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StoredQuarantine {
-    /// 隔离 UUID。
     pub(crate) quarantine_id: Uuid,
-    /// 原信键。
     pub(crate) mail_key: OriginalMailKey,
-    /// 当前版本。
     pub(crate) version: u64,
-    /// 是否活动。
     pub(crate) active: bool,
-    /// 首次决定 UUID。
     pub(crate) initial_decision_id: Uuid,
-    /// 首次观察 UUID。
     pub(crate) initial_observation_id: Uuid,
-    /// 原因。
     pub(crate) reason: QuarantineReason,
-    /// 元数据。
     pub(crate) metadata: QuarantineMetadata,
 }
 
@@ -286,21 +276,14 @@ pub(crate) async fn readiness_capabilities(
 /// 已解除事实的安全投影。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StoredRelease {
-    /// 解除 UUID。
     pub(crate) release_id: Uuid,
     /// 最终决定 UUID。
     pub(crate) decision_id: Uuid,
-    /// 结果种类。
     pub(crate) kind: ReleaseKind,
-    /// 原退件邮件。
     pub(crate) return_mail_id: Option<Uuid>,
-    /// 原退件证据。
     pub(crate) return_evidence_id: Option<Uuid>,
-    /// 恢复记录。
     pub(crate) recovery_id: Option<Uuid>,
-    /// 恢复接管事实。
     pub(crate) recovery_handoff_id: Option<Uuid>,
-    /// 原义务。
     pub(crate) obligation_id: Option<Uuid>,
 }
 

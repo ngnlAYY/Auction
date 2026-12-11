@@ -50,7 +50,6 @@ auction_domain::closed_enum! {
         CodOverflow => "funding_receipt_cod_overflow",
         /// 义务金额与冻结买方金额不等。
         AmountMismatch => "funding_receipt_amount_mismatch",
-        /// 买方金额非正。
         BuyerNonpositive => "funding_receipt_buyer_nonpositive",
         /// Sent 与原投递收件人不等。
         RecipientMismatch => "funding_receipt_recipient_mismatch",
@@ -84,11 +83,8 @@ auction_domain::closed_enum! {
         DeliveryMismatch => "funding_receipt_delivery_mismatch",
         /// 履约尚非 satisfied。
         FulfillmentStateMismatch => "funding_receipt_fulfillment_state_mismatch",
-        /// 履约证明种类不符。
         ProofKindMismatch => "funding_receipt_proof_kind_mismatch",
-        /// 履约证明引用不符。
         ProofReferenceMismatch => "funding_receipt_proof_reference_mismatch",
-        /// 履约证明摘要缺失。
         ProofDigestMissing => "funding_receipt_proof_digest_missing",
         /// 投递尚非 succeeded。
         DeliveryStateMismatch => "funding_receipt_delivery_state_mismatch",
@@ -96,7 +92,6 @@ auction_domain::closed_enum! {
         OriginKindMismatch => "funding_receipt_origin_kind_mismatch",
         /// 投递 origin id 与付款义务不等。
         OriginIdMismatch => "funding_receipt_origin_id_mismatch",
-        /// 投递引用不符。
         ExternalReferenceMismatch => "funding_receipt_external_reference_mismatch",
         /// prepare 命令不等。
         PrepareCommandMismatch => "funding_receipt_prepare_command_mismatch",

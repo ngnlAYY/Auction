@@ -37,7 +37,6 @@ use crate::database::mail::originals::{conflict, invariant};
 pub(crate) struct AcquireRequest<'a> {
     /// RTS 的稳定原信键。
     pub(crate) key: &'a OriginalMailKey,
-    /// 所引的 RTS 观察。
     pub(crate) observation_id: Uuid,
     /// 如何定位被退回的那一轮。
     pub(crate) locator: RoundLocator,
@@ -50,15 +49,10 @@ pub(crate) struct AcquireRequest<'a> {
 /// 一次接管的落库结果。
 #[derive(Debug, Clone)]
 pub(crate) struct AcquiredIntake {
-    /// 接管 ID。
     pub(crate) intake_id: Uuid,
-    /// 原信终局处置 ID。
     pub(crate) decision_id: Uuid,
-    /// 唯一 Take 工作。
     pub(crate) take_work_id: Uuid,
-    /// Take 投递。
     pub(crate) take_delivery_id: Uuid,
-    /// 接管事实。
     pub(crate) facts: ReturnIntakeFacts,
 }
 
@@ -76,7 +70,6 @@ impl From<IntakeRow> for AcquiredIntake {
 
 /// 接管判定的落库结果；隔离与冲突不写任何接管行。
 pub(crate) enum AcquireOutcome {
-    /// 本事务首次接管。
     Acquired(AcquiredIntake),
     /// 同 K 同事实已接管过，没有新增行。
     Replay(AcquiredIntake),

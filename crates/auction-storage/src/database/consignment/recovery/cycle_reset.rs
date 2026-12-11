@@ -19,9 +19,7 @@ use crate::database::consignment::refusal::{CycleTransition, close_cycle_and_ope
 pub(crate) struct ResetCycle<'a> {
     /// 系统命令 UUIDv5。
     pub(crate) command_id: Uuid,
-    /// 规范摘要。
     pub(crate) request_hash: &'a RequestHash,
-    /// 被解禁的买家。
     pub(crate) buyer: UserId,
 }
 

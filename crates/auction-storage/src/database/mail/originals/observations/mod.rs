@@ -31,27 +31,16 @@ pub(crate) use write::write_observation_in_tx;
 /// 绑定观察中无法从安全投影反推的原始字段。
 #[derive(Debug, Clone)]
 pub(crate) struct RawObservation<'a> {
-    /// 稳定原信键。
     pub(crate) mail_key: &'a OriginalMailKey,
-    /// 认证证据会话。
     pub(crate) session_id: Uuid,
-    /// 邮箱键。
     pub(crate) mailbox_key: &'a str,
-    /// 远端观察身份。
     pub(crate) remote_observation_id: &'a str,
-    /// 观察时刻。
     pub(crate) observed_at: Timestamp,
-    /// 解析器版本。
     pub(crate) parser_version: &'a str,
-    /// 受控证据引用。
     pub(crate) evidence_ref: Option<&'a str>,
-    /// 主题摘要。
     pub(crate) subject_digest: [u8; 32],
-    /// 正文摘要。
     pub(crate) body_digest: [u8; 32],
-    /// 完整发件人显示名。
     pub(crate) sender: Option<&'a str>,
-    /// 完整收件人显示名。
     pub(crate) recipient: Option<&'a str>,
     /// 原始附件数；读不出时为空。
     pub(crate) raw_count: Option<u32>,
@@ -61,101 +50,69 @@ pub(crate) struct RawObservation<'a> {
     pub(crate) legacy_evidence: LegacyReturnEvidence,
     /// 原始收件分钟文本。
     pub(crate) received_minute_raw: &'a str,
-    /// 原始收件时区。
     pub(crate) received_timezone: &'a str,
-    /// 首次收件时刻。
     pub(crate) first_seen_at: Timestamp,
-    /// 冻结季。
     pub(crate) season_window_id: Option<Uuid>,
 }
 
 /// 从数据库读回的安全观察投影。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StoredObservation {
-    /// 观察 UUID。
     pub(crate) observation_id: Uuid,
-    /// 世界。
     pub(crate) world: SettlementWorld,
     /// 邮箱键；仅用于重读定位。
     pub(crate) mailbox_key: String,
-    /// 证据会话。
     pub(crate) session_id: Uuid,
     /// 会话绑定摘要。
     pub(crate) session_binding_digest: [u8; 32],
-    /// 清单摘要。
     pub(crate) manifest_digest: [u8; 32],
-    /// 主题摘要。
     pub(crate) subject_digest: [u8; 32],
-    /// 正文摘要。
     pub(crate) body_digest: [u8; 32],
-    /// 解析器版本。
     pub(crate) parser_version: String,
     /// 主题是否为 `consign`。
     pub(crate) subject_is_consign: bool,
-    /// 发件人身份关系。
     pub(crate) sender_identity: SenderIdentity,
     /// 列表与详情清单一致。
     pub(crate) list_detail_consistent: bool,
-    /// 重复原文 EID。
     pub(crate) duplicate_raw_eid: bool,
-    /// 规范别名歧义。
     pub(crate) canonical_alias_ambiguous: bool,
     /// 存在未知附件。
     pub(crate) unknown_attachment: bool,
-    /// 疑似系统 RTS。
     pub(crate) system_rts: bool,
     /// 已识别的旧拍卖 owner。
     pub(crate) legacy_auction_owner: Option<LegacyAuctionOwner>,
     /// 系统 RTS 上按旧路径口径拆出的退件证据。
     pub(crate) legacy_return_evidence: LegacyReturnEvidence,
-    /// 观察时刻。
     pub(crate) observed_at: Timestamp,
-    /// 发件人显示名。
     pub(crate) sender: Option<String>,
-    /// 收件人显示名。
     pub(crate) recipient: Option<String>,
     /// 服务器允许原样退回。
     pub(crate) returnable: Option<bool>,
-    /// 服务器允许取得。
     pub(crate) takeable: Option<bool>,
-    /// Credits。
     pub(crate) credits: Option<i64>,
-    /// COD。
     pub(crate) cod: Option<i64>,
-    /// 原始附件数。
     pub(crate) raw_count: Option<i32>,
     /// 观察时确定的资产数；0 表示确定为空，`None` 表示未知。
     pub(crate) asset_count: Option<u32>,
-    /// 清单逐件投影。
     pub(crate) items: Vec<EnvelopeItemObservation>,
-    /// 冻结季。
     pub(crate) season_window_id: Option<Uuid>,
-    /// 受控证据引用。
     pub(crate) evidence_ref: Option<String>,
     /// 原始收件分钟文本。
     pub(crate) received_minute_raw: String,
-    /// 首次收件时刻。
     pub(crate) received_at: Timestamp,
 }
 
 /// 观察行的唯一写入来源：首次观察、隔离复制与追加观察都经这里。
 pub(crate) enum ObservationWrite<'a> {
     /// 由原始观察首次写入。
-    Fresh {
-        /// 原始观察字段。
-        raw: &'a RawObservation<'a>,
-    },
+    Fresh { raw: &'a RawObservation<'a> },
     /// 把既有观察行按新身份复制为隔离内观察；派生事实与清单原样复制。
     Copy {
-        /// 源观察行。
         source_id: Uuid,
-        /// 新观察行。
         observation_id: Uuid,
         /// 隔离内远端观察身份。
         remote_observation_id: &'a str,
-        /// 隔离 UUID。
         quarantine_id: Uuid,
-        /// 写入时的隔离版本。
         quarantine_version: u64,
         /// 本次重读识别出的旧拍卖 owner；只覆盖派生事实中的该键。
         legacy_auction_owner: Option<LegacyAuctionOwner>,

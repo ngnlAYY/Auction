@@ -24,7 +24,6 @@ struct ObligationCounts {
     executable: i64,
     /// 非休眠义务里履约尚未终结的条数。
     unfinished: i64,
-    /// 已满足的条数。
     satisfied: i64,
 }
 

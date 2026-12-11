@@ -26,7 +26,6 @@ pub(crate) enum RecoveryHandoffError {
 /// 原恢复流程的持久接管引用。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RecoveryHandoff {
-    /// 接管事实 UUID。
     pub(crate) handoff_id: Uuid,
     /// 按原恢复腿确定的义务 UUID。
     pub(crate) obligation_id: Uuid,

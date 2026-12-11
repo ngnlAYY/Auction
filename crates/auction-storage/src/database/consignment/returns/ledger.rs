@@ -73,7 +73,6 @@ impl LedgerCommand<'_> {
 pub(super) enum Rejection {
     /// fence 或 claim token 已不是当前领取。
     FenceMismatch,
-    /// 租约已过。
     LeaseLost,
     /// 来源、冻结身份或工作与请求不一致。
     SourceMismatch,
@@ -83,7 +82,6 @@ pub(super) enum Rejection {
     EvidenceConflict,
     /// 当前状态不允许该动作。
     ActionNotAllowed,
-    /// 相反处置或异来源。
     DispositionConflict,
 }
 

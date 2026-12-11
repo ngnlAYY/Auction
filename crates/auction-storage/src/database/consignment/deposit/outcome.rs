@@ -10,7 +10,6 @@ use crate::database::consignment::commands::{DepositReceipt, DepositWriter};
 
 /// 同一事务内已落库的成功回执或确定拒绝。
 pub(super) enum PortOutcome<T> {
-    /// 成功回执。
     Accepted(T),
     /// 确定拒绝；目标存在时已写入安全拒绝回执，挂单目标不存在时不入账。
     Rejected(DepositBusinessRejection),
@@ -20,7 +19,6 @@ pub(super) enum PortOutcome<T> {
 pub(super) enum FirstOutcome<T, C> {
     /// 回执已落库，按返回的子事实继续写；任一失败整体回滚。
     Accepted {
-        /// 成功回执。
         receipt: T,
         /// 仍需写入的预约、控制或通知事实。
         children: C,

@@ -46,14 +46,12 @@ enum OrderHeadRefresh {
 ///
 /// 锁序：业务行（调用方已持有）→ 订单持久行 → 流计数行（追加事件）→ 权利锁（按 `right_id` 升序，与
 /// `refresh_contract_rights`、续办同一把 advisory 锁）。先占持久行再投影：READ COMMITTED 下同一合同的
-/// 并发入口在持久行上排队，后到者在前者提交后才投影，读得到对方已提交的事实；REPEATABLE READ /
-/// SERIALIZABLE 下并发改这一行得到序列化失败，交调用方的冲突重试。先取齐该合同全部权利锁再刷新，所以
-/// “读最新版本 → 追加下一版本”不会与并发刷新交错，不会重号，也不会因同版本主键冲突而丢掉本次刷新；
-/// 权利事务持锁后只读不锁业务行，不成环。
+/// 并发入口在持久行上排队，后到者读得到对方已提交的事实；REPEATABLE READ / SERIALIZABLE 下并发改这一行
+/// 得到序列化失败，交调用方的冲突重试。先取齐该合同全部权利锁再刷新，所以“读最新版本 → 追加下一版本”
+/// 不会与并发刷新交错、重号或丢掉本次刷新；权利事务持锁后只读不锁业务行，不成环。
 ///
 /// 同一事务为多个合同调用时，按 `contract_id` 升序且每合同一次：调用方先收集、去重，在全部业务行锁取齐
-/// 之后再逐个调用（派发领取转人工、恢复核对隔离 / 阻塞）。本事务刚建立的合同（撤回合同建立）的持久行、
-/// 流与权利只有本事务可见，不参与排序。
+/// 之后再逐个调用。本事务刚建立的合同（撤回合同建立）的持久行、流与权利只有本事务可见，不参与排序。
 pub(crate) async fn record_order_stage_change_in_tx(
     conn: &mut PgConnection,
     contract_id: Uuid,
@@ -166,11 +164,9 @@ const REFRESH_BATCH: i64 = 500;
 /// 订单持久行补齐 / 重算的汇总；输出口径见 `auction-cli consignment refresh-order-heads`。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OrderHeadsRefresh {
-    /// 开始时的合同总数。
     pub contracts_total: u64,
     /// 本次逐个重算过的合同数。
     pub contracts_refreshed: u64,
-    /// 新建的持久行数。
     pub heads_created: u64,
     /// 订单态或投影口径版本被改正的持久行数。
     pub heads_corrected: u64,

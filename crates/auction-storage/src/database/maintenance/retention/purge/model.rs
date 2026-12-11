@@ -273,17 +273,13 @@ pub enum RetentionPurgeError {
 /// 逐数据族批准令牌的规范化输入。
 #[derive(Debug, Clone, Copy)]
 pub struct RetentionPurgeApprovalTokenInput<'a> {
-    /// 数据库名称。
     pub database_name: &'a str,
     /// 只读演练的运行标识。
     pub dry_run_run_id: Uuid,
-    /// 保留政策摘要。
     pub policy_sha256: &'a str,
-    /// 数据族名称。
     pub dataset_family: &'a str,
     /// 文件族根目录身份摘要。
     pub filesystem_root_identity_sha256: Option<&'a str>,
-    /// 批准的候选行数。
     pub candidate_rows: i64,
     /// 批准的候选字节数。
     pub candidate_bytes: Option<u64>,

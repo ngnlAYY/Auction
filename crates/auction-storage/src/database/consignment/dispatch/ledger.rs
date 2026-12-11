@@ -43,7 +43,6 @@ pub(super) struct LedgerCommand {
 pub(super) enum Rejection {
     /// fence 或 claim token 已不是当前领取。
     FenceMismatch,
-    /// 租约已过。
     LeaseLost,
     /// 来源、冻结身份或轮与请求不一致。
     SourceMismatch,

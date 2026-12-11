@@ -37,7 +37,6 @@ impl InteractionOperation {
 /// 互动写命令的操作者身份：站内已认证用户或未登录访客留言。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::database::consignment) enum InteractionActor<'a> {
-    /// 已认证的站内账户。
     PublicUser(Uuid),
     /// 未登录访客留言（可选安全称呼）。
     Anonymous {

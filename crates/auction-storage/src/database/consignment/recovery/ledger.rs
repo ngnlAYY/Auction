@@ -69,7 +69,6 @@ pub(super) struct LedgerCommand<'a> {
 /// 确定拒绝：只在提交后报告给调用方，不写账本、不占命令 ID（事实补齐后同一业务键仍可重试）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Rejection {
-    /// 来源与请求不一致。
     SourceMismatch,
     /// 证据互相矛盾或事实无法成立。
     EvidenceConflict,

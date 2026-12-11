@@ -25,15 +25,11 @@ const INSUFFICIENT_SOURCES: [&str; 3] = ["empty_inventory", "missing_mid", "narr
 pub(crate) struct LossProofInput<'a> {
     /// 目标 position。
     pub(crate) position_id: Uuid,
-    /// 独立证据来源。
     pub(crate) source_kind: &'a str,
-    /// 来源侧的观察身份。
     pub(crate) observation_ref: &'a str,
     /// 最后确定位置（安全文本）。
     pub(crate) last_known_ref: &'a str,
-    /// 录入证据的命令。
     pub(crate) command_id: CommandId,
-    /// 数据库锁后时刻。
     pub(crate) now: Timestamp,
 }
 

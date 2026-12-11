@@ -98,11 +98,11 @@ pub(super) async fn allocate_stream_sequence(
 /// 给本流中尚未分配序号的事件按 `(state_version, created_at, origin_fact_index, event_id)`
 /// 顺序补上连续序号，返回本轮分配数。
 ///
-/// 同一命令的多条竞价事实（例如出价后自动代理反击）共享 `created_at = transaction_timestamp()`，
-/// 且不同事务的开始时间与获得 lot 行锁的顺序无关：先开始的事务可能后获得更高版本。排序把
-/// 同一 lot 内严格递增的 `state_version` 放在 `created_at` 之前，再用 `origin_fact_index`
-/// 固定同命令内顺序，避免 `RealtimeCache::merge_accepted_bid` 把正常版本判成缺口并触发整页
-/// 刷新。非竞价事件（正常走立即分配，不在待定集合内）不参与该排序。
+/// 同一命令的多条竞价事实共享 `created_at = transaction_timestamp()`，且不同事务的开始时间与获得
+/// lot 行锁的顺序无关：先开始的事务可能后获得更高版本。排序把同一 lot 内严格递增的 `state_version`
+/// 放在 `created_at` 之前，再用 `origin_fact_index` 固定同命令内顺序，避免
+/// `RealtimeCache::merge_accepted_bid` 把正常版本判成缺口并触发整页刷新。非竞价事件（走立即分配，
+/// 不在待定集合内）不参与该排序。
 ///
 /// - 事务级 advisory 锁保证同一 stream 同时只有一个分配者；取不到锁立刻返回 0，不排队等待，
 ///   因此提交后的快速路径不会把出价响应拖在别人后面。

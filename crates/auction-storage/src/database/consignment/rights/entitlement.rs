@@ -15,7 +15,6 @@ use uuid::Uuid;
 /// 一次授权请求：义务与调用方持有的冻结收件人（认领时读出的受益人 UUID 与收件名）。
 #[derive(Clone, PartialEq, Eq)]
 pub struct EntitlementRequest {
-    /// 要履约的义务。
     pub obligation_id: Uuid,
     /// 认领 / 派发里冻结的受益用户；卖款等只带游戏身份的义务没有它，此时只核冻结身份文本。
     pub beneficiary_user_id: Option<Uuid>,

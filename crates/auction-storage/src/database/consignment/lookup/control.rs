@@ -7,9 +7,7 @@ use uuid::Uuid;
 
 /// 许可单例的持久状态，内部凭证不实现 Debug。
 pub(crate) struct LookupControl {
-    /// 准入代次。
     pub(crate) enabled_epoch: i64,
-    /// 持久准入开关。
     pub(crate) admitting: bool,
     /// 下次请求起始时刻的全局下界。
     pub(crate) next_allowed_at: Timestamp,

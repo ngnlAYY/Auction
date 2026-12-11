@@ -46,7 +46,6 @@ pub struct ReturnEvidence {
     pub asset_matches: bool,
     /// 另一个消费者（拍卖或寄售）已见过同一原信。
     pub duplicate: bool,
-    /// 买家归属已被证明。
     pub ownership_proven: bool,
 }
 
@@ -73,20 +72,16 @@ pub struct ReturnFactSubmission {
 pub struct SanctionRecord {
     /// 处罚 ID（`sanction_id(buyer, cycle)`）。
     pub sanction_id: Uuid,
-    /// 处罚所属周期。
     pub cycle_id: Uuid,
     /// 唯一待执行账号工作。
     pub account_work_id: Uuid,
-    /// 触发规则。
     pub rule: SanctionRule,
-    /// 判定时刻。
     pub t0: Timestamp,
 }
 
 /// `submit_return_fact` 的结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RefusalOutcome {
-    /// 返回事实 ID。
     pub return_fact_id: Uuid,
     /// 当前有效的资格裁决。
     pub qualification: Qualification,
@@ -103,7 +98,6 @@ pub struct RefusalOutcome {
 pub struct CycleTransition {
     /// 被关闭的旧周期；买家此前没有 open 周期时为 `None`。
     pub closed_cycle_id: Option<Uuid>,
-    /// 新开启的周期。
     pub opened_cycle_id: Uuid,
     /// 随旧周期转为 `cycle_closed` 的待执行处罚。
     pub closed_sanction_id: Option<Uuid>,

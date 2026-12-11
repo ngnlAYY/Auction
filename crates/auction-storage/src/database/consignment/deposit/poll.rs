@@ -40,21 +40,15 @@ use crate::database::mail::poll::complete_prefix;
 /// 当前轮询租约与前缀的冻结身份。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PrefixClaim<'a> {
-    /// 邮箱键。
     pub(crate) mailbox_key: &'a str,
-    /// 领取 token。
     pub(crate) claim_token: Uuid,
-    /// 领取 owner。
     pub(crate) claim_owner: &'a str,
-    /// 领取时的状态版本。
     pub(crate) state_version: i64,
     /// 领取时的游标；必须与锁内现值相等。
     pub(crate) expected_cursor: Option<&'a str>,
     /// 本次要推进到的最后完成项。
     pub(crate) next_cursor: &'a str,
-    /// 本次轮询时刻。
     pub(crate) polled_at: Timestamp,
-    /// 下一次调度时刻。
     pub(crate) next_poll_at: Timestamp,
 }
 

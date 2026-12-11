@@ -100,25 +100,18 @@ impl Target {
 /// v2 命令的类型化目标；与 `000134` 的 `target_kind` 列逐项对应。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DepositTarget {
-    /// 挂单目标。
     Listing(Uuid),
-    /// 预约目标。
     Reservation(Uuid),
-    /// 隔离目标。
     Quarantine(Uuid),
     /// 最终决定目标。
     FinalDecision(Uuid),
     /// 原起写 attempt 目标。
     OriginalAttempt(Uuid),
-    /// 稳定原信键 K。
     MailKey(OriginalMailKey),
     /// 代管 position 目标（灭失命令：确认、证据、人工结果）。
     Position(Uuid),
-    /// 冻结季目标。
     Season {
-        /// 季身份文本。
         season_id: String,
-        /// 冻结日历版本摘要。
         calendar_version: [u8; 32],
     },
 }
@@ -375,7 +368,6 @@ pub(crate) fn same_target(target: &DepositTarget, row: &PgRow) -> Result<bool, W
 pub(crate) enum DepositArbitration<'w, 'tx, 'conn> {
     /// 同命令 ID、同请求的首次回执。
     Replay(StoredReceipt),
-    /// 本事务首次写入。
     First(DepositWriter<'w, 'tx, 'conn>),
 }
 

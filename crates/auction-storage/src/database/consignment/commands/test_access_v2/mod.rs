@@ -35,13 +35,9 @@ type TriggerEvent =
 /// 测试用锁集合；字段顺序故意允许与规范顺序不同。
 #[derive(Debug, Clone, Default)]
 pub struct TestDepositLocks {
-    /// 命令 UUID。
     pub command_id: Uuid,
-    /// 用户锁集合。
     pub sellers: Vec<Uuid>,
-    /// 实物锁集合。
     pub equipment: Vec<ListingEquipmentIdentity>,
-    /// K 锁集合。
     pub mail_keys: Vec<OriginalMailKey>,
 }
 
@@ -55,23 +51,16 @@ impl TestDepositLocks {
 /// 测试用的类型化目标，与 `DepositTarget` 一一对应。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TestDepositTarget {
-    /// 挂单。
     Listing(Uuid),
-    /// 预约。
     Reservation(Uuid),
-    /// 隔离。
     Quarantine(Uuid),
     /// 最终决定。
     FinalDecision(Uuid),
     /// 原起写 attempt。
     OriginalAttempt(Uuid),
-    /// 原信键。
     MailKey(OriginalMailKey),
-    /// 冻结季。
     Season {
-        /// 季身份。
         season_id: String,
-        /// 日历版本摘要。
         calendar_version: [u8; 32],
     },
 }
@@ -95,9 +84,7 @@ impl From<TestDepositTarget> for DepositTarget {
 /// 首次写入后的账本值。
 #[derive(Debug, Clone, PartialEq)]
 pub struct TestDepositStoredReceipt {
-    /// 首次状态码。
     pub status: i16,
-    /// 首次业务码。
     pub code: String,
     /// 首次 JSONB 回执。
     pub body: Value,
@@ -112,38 +99,26 @@ impl From<StoredReceipt> for TestDepositStoredReceipt {
 /// 首次写入或同请求重放。
 #[derive(Debug, Clone, PartialEq)]
 pub enum TestDepositOutcome {
-    /// 本事务首次提交。
     First(TestDepositStoredReceipt),
-    /// 相同请求的原回执。
     Replay(TestDepositStoredReceipt),
 }
 
 /// v2 回执的测试包装；用于逐类型往返。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TestDepositReceipt {
-    /// 预约签发。
     Reservation(ReservationReceipt),
-    /// 预约退休。
     ReservationRetired(ReservationRetired),
-    /// 整封决定。
     Envelope(EnvelopeReceipt),
-    /// 观察追加。
     Observation(ObservationReceipt),
-    /// 隔离重检。
     Recheck(RecheckReceipt),
-    /// 隔离解除。
     Release(ReleaseReceipt),
-    /// 资产起写。
     Start(StartReceipt),
-    /// 证明应用。
     Proof(ProofReceipt),
     /// 撤回意愿或未代管关闭。
     Withdraw(WithdrawDepositReceipt),
     /// 运营止售设置或解除。
     OperationsHold(OperationsHoldReceipt),
-    /// 季前通知。
     SeasonNotice(SeasonNoticeReceipt),
-    /// 旧季关闭。
     SeasonClose(SeasonCloseReceipt),
 }
 

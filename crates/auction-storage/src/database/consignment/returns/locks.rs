@@ -17,7 +17,6 @@ use crate::database::mail::originals::invariant_decoding;
 pub(crate) struct LockPlan {
     /// 成交买家；拒收事实写入与购买共用这把用户锁。提款合同没有买家。
     pub(super) buyer: Option<Uuid>,
-    /// 合同的规范实物。
     pub(super) equipment: ListingEquipmentIdentity,
 }
 

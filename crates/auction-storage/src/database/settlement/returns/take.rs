@@ -244,15 +244,24 @@ pub(super) fn take_activation(
 pub(super) enum TakeOutcome {
     /// 精确领取证明成立；摘要绑定证明形状、投递、世界、MID 与预期资产。`proof` 为
     /// [`TAKE_RECEIPT_PROOF`] 或 [`TAKE_SWEEP_PROOF`]。
-    Proven { proof_digest: [u8; 32], external_reference: String, proof: &'static str },
+    Proven {
+        proof_digest: [u8; 32],
+        external_reference: String,
+        proof: &'static str,
+    },
     /// 投递终态 failed，且持久事实证明确定未外写：结果明确记录未开始写出、不是未知、从未因结果
     /// 未知被巡检重排、没有远端引用。邮件未被触碰，案件 owner 可在锁内复核后重新排队同一 Take。
-    NotStarted { failure_code: &'static str },
+    NotStarted {
+        failure_code: &'static str,
+    },
     /// 投递失败但不能证明未外写：领取未发生或无法证明，转人工核对。
-    Failed { failure_code: &'static str },
+    Failed {
+        failure_code: &'static str,
+    },
     /// 结果未知：转人工核对，只认系统可验证证明，不自动重试。
-    Unknown { failure_code: &'static str },
-    /// 投递仍在推进。
+    Unknown {
+        failure_code: &'static str,
+    },
     Pending,
 }
 

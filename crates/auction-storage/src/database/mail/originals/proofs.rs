@@ -19,7 +19,6 @@ pub(crate) struct WorkRow {
     pub(crate) delivery_id: Uuid,
     pub(crate) action: DispositionAction,
     pub(crate) expected_observation_id: Uuid,
-    /// 冻结清单摘要。
     pub(crate) manifest_digest: [u8; 32],
 }
 
@@ -61,7 +60,6 @@ fn action(value: &str) -> Result<DispositionAction, WriteError> {
 /// 已成功起写事实。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StartRow {
-    /// 原命令 UUID。
     pub(crate) command_id: Uuid,
     pub(crate) decision_id: Option<Uuid>,
     pub(crate) delivery_id: Uuid,
@@ -131,7 +129,6 @@ pub(crate) struct AttemptRow {
     pub(crate) delivery_id: Uuid,
     pub(crate) fence: u64,
     pub(crate) session_id: Uuid,
-    /// 预期清单摘要。
     pub(crate) expected_digest: [u8; 32],
 }
 
@@ -169,7 +166,6 @@ pub(crate) struct ProofWrite<'a> {
     pub(crate) work_id: Uuid,
     pub(crate) decision_id: Uuid,
     pub(crate) delivery_id: Uuid,
-    /// 原 fence。
     pub(crate) fence: u64,
     /// 原 attempt UUID。
     pub(crate) attempt_id: Uuid,

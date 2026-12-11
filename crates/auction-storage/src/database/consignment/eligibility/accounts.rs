@@ -13,7 +13,6 @@ pub(crate) struct SellerEligibility {
     pub(crate) active: bool,
     /// 是否存在未解禁的拉黑投影。
     pub(crate) active_blacklist: bool,
-    /// 追加拉黑事实数。
     pub(crate) blacklist_count: i64,
 }
 
@@ -98,7 +97,6 @@ pub(crate) async fn same_game_name(
 /// 当前第三方 owner 名在本站账户的匹配事实。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OwnerMatch {
-    /// 唯一命中当前卖家。
     Seller,
     /// 没有本站账户匹配。
     Missing,

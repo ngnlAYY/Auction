@@ -16,25 +16,18 @@ use crate::database::consignment::commands::errors::WriteError;
 
 /// 追加一条人工结果所需的输入；调用方负责命令账本与 Admin 身份。
 pub(crate) struct LossOutcomeInput<'a> {
-    /// 结果记录 UUID。
     pub(crate) outcome_id: Uuid,
     /// 卖家可查回执 UUID。
     pub(crate) seller_receipt_id: Uuid,
-    /// 案件 UUID。
     pub(crate) case_id: Uuid,
     /// 目标 position，必须与案件一致。
     pub(crate) position_id: Uuid,
     /// 调用方已提交的案件版本。
     pub(crate) expected_case_version: u64,
-    /// 结果种类。
     pub(crate) outcome: LossCaseOutcome,
-    /// 依据 UUID。
     pub(crate) basis_id: Uuid,
-    /// 规范私有说明。
     pub(crate) private_note: &'a str,
-    /// Admin 命令。
     pub(crate) command_id: CommandId,
-    /// 数据库锁后时刻。
     pub(crate) now: Timestamp,
 }
 

@@ -21,9 +21,7 @@ use crate::database::pool::TrackedPool;
 pub struct TestLossProof<'a> {
     /// 目标 position。
     pub position_id: Uuid,
-    /// 证据来源。
     pub source_kind: &'a str,
-    /// 观察身份。
     pub observation_ref: &'a str,
     /// 最后确定位置。
     pub last_known_ref: &'a str,

@@ -47,7 +47,6 @@ struct Resolved {
     resolution_id: Uuid,
     /// 仅补寄：将要开的新轮 ID。
     dispatch_id: Option<Uuid>,
-    /// 落账时的合同版本。
     version: u64,
 }
 

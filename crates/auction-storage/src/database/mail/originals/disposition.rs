@@ -28,25 +28,19 @@ use crate::database::consignment::deposit::repository::DepositRepository;
 
 /// 一条资产工作的创建输入。
 pub(crate) struct WorkSeed<'a> {
-    /// 工作 UUID。
     pub(crate) work_id: Uuid,
-    /// 投递 UUID。
     pub(crate) delivery_id: Uuid,
     /// 投递命令 UUID；与业务命令不同。
     pub(crate) delivery_command_id: Uuid,
     /// 最终决定 UUID。
     pub(crate) decision_id: Uuid,
-    /// 资产动作。
     pub(crate) action: DispositionAction,
-    /// 原信键。
     pub(crate) mail_key: &'a OriginalMailKey,
-    /// 当前观察。
     pub(crate) observation: &'a StoredObservation,
     /// 主题；寄售邮件固定 `consign`，旧 owner 分支不创建工作。
     pub(crate) subject: &'a str,
     /// 拒件清单；Return 时必填。
     pub(crate) return_manifest: Option<&'a ReturnManifest>,
-    /// 提交时刻。
     pub(crate) now: Timestamp,
 }
 

@@ -30,7 +30,6 @@ use crate::database::consignment::commands::ledger::StoredReceipt;
 
 /// 同一事务内已落库的成功回执或确定拒绝。
 pub(crate) enum Outcome<T> {
-    /// 成功回执。
     Accepted(T),
     /// 已写入安全拒绝回执。
     Rejected(DepositBusinessRejection),

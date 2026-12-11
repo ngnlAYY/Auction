@@ -15,7 +15,6 @@ use crate::database::pool::TrackedPool;
 pub struct SellerLossCaseView {
     /// position UUID。
     pub position_id: Uuid,
-    /// 案件 UUID。
     pub loss_case_id: Uuid,
     /// 当前状态：`opened`、`reviewing` 或 `closed`。
     pub state: String,
@@ -32,7 +31,6 @@ pub struct SellerLossCaseView {
     allow(dead_code, reason = "只供 test-db 测试入口读全量记录；生产 Admin 读口在 loss::admin")
 )]
 pub struct LossCaseOutcomeView {
-    /// 结果记录 UUID。
     pub outcome_id: Uuid,
     /// 该记录对应的案件版本。
     pub case_version: u64,
@@ -42,7 +40,6 @@ pub struct LossCaseOutcomeView {
     pub basis_id: Option<Uuid>,
     /// 私有说明；开案记录为空。
     pub private_note: Option<String>,
-    /// 记录时刻。
     pub occurred_at: Timestamp,
     /// 随该记录写下的卖家回执 UUID。
     pub seller_receipt_id: Uuid,
@@ -57,17 +54,13 @@ pub struct LossCaseOutcomeView {
 pub struct AdminLossCaseView {
     /// position UUID。
     pub position_id: Uuid,
-    /// 案件 UUID。
     pub case_id: Uuid,
     /// 唯一损失事实 UUID。
     pub loss_fact_id: Uuid,
     /// 支撑损失事实的证据 UUID。
     pub proof_id: Uuid,
-    /// 证据来源。
     pub proof_source_kind: String,
-    /// 证据摘要。
     pub proof_digest: [u8; 32],
-    /// 挂单 UUID。
     pub listing_id: Uuid,
     /// 卖家本地用户 UUID。
     pub seller_user_id: Uuid,
@@ -75,7 +68,6 @@ pub struct AdminLossCaseView {
     pub generation: u64,
     /// 最新案件版本。
     pub case_version: u64,
-    /// 当前状态。
     pub state: String,
     /// 按版本升序的全部记录。
     pub outcomes: Vec<LossCaseOutcomeView>,

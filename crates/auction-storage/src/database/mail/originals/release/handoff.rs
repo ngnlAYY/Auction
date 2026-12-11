@@ -81,7 +81,6 @@ async fn observation_matches_inbound(
 /// 原案件交接返回的原 owner 引用。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ReturnCaseHandoff {
-    /// 可空义务 UUID。
     pub(crate) obligation_id: Option<Uuid>,
     /// 原退件证据 UUID。
     pub(crate) return_evidence_id: Uuid,

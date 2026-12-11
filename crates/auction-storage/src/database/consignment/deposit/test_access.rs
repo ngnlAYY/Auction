@@ -32,15 +32,11 @@ fn invalid_deposit_request<T>(_error: T) -> ConsignmentError {
 /// 整封接受原语返回的逐件事实。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TestAcceptedItem {
-    /// 原始附件序号。
     pub ordinal: u32,
-    /// 挂单 UUID。
     pub listing_id: Uuid,
-    /// 预约 UUID。
     pub reservation_id: Uuid,
     /// position UUID。
     pub position_id: Uuid,
-    /// 接受后的挂单版本。
     pub listing_version: u64,
 }
 

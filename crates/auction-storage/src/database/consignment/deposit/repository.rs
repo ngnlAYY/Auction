@@ -19,7 +19,6 @@ use crate::database::consignment::purchase::{
 /// 费率、价格边界与跨世界活动额度由装配根从同一份配置注入；存储不得回退到硬编码默认值。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DepositSettings {
-    /// 寄售成交费率。
     pub fee_bps: FeeBps,
     /// 允许登记的最低标价。
     pub min_price: ListingPrice,

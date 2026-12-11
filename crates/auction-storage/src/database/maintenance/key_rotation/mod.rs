@@ -25,17 +25,11 @@ auction_domain::closed_enum! {
     /// 信封来源。装备域的顺序同时用于跨表分页。
     #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
     pub enum KeyEnvelopeSource {
-        /// 拍卖装备信封。
         Equipment => "equipment_secrets",
-        /// 活动登记信封。
         Registration => "consignment_registration_secrets",
-        /// 逻辑比较钥的包装。
         ReplayKey => "consignment_replay_keys",
-        /// 玩家登录信封。
         UserLogin => "user_login_key_envelopes",
-        /// 外部凭据信封。
         Credential => "credential_keys",
-        /// 寄售预约码密文。
         ReservationSecret => "consignment_reservation_secrets",
         /// 寄售受保护证据密文。
         EvidenceEnvelope => "mail_evidence_envelopes",
@@ -122,13 +116,10 @@ pub struct KeyEnvelopeCursor {
 pub struct StoredKeyEnvelope {
     source: KeyEnvelopeSource,
     equipment_aad: Option<Uuid>,
-    /// 当前来源表的主键。
     pub entity_id: Uuid,
     /// 登录信封或 Admin 命令响应所属的用户。
     pub owner_user_id: Option<Uuid>,
-    /// 外部凭据的类型。
     pub credential_kind: Option<String>,
-    /// 外部凭据的作用域。
     pub scope: Option<String>,
     /// 预约密文绑定的代。
     pub generation: Option<i64>,
@@ -140,7 +131,6 @@ pub struct StoredKeyEnvelope {
     pub aad_owner: Option<String>,
     /// 权利通知密文的挑战 AAD；挑战事实不全时为空，调用方须失败关闭。
     pub challenge_aad: Option<ChallengeAad>,
-    /// 密文及认证标签。
     pub ciphertext: Vec<u8>,
     /// 本次扫描捕获的 nonce。
     pub nonce: Vec<u8>,
@@ -204,11 +194,8 @@ auction_domain::redacted_debug!(StoredKeyEnvelope |v| { "source" => v.source.as_
 
 /// 重加密后的信封，退出作用域时清理密文缓冲。
 pub struct RotatedKeyEnvelope {
-    /// 新密文及认证标签。
     pub ciphertext: Vec<u8>,
-    /// 新 nonce。
     pub nonce: Vec<u8>,
-    /// 当前数据密钥标识。
     pub encryption_key_id: String,
     /// 普通信封的新指纹；比较钥包装不持久化指纹。
     pub fingerprint: String,
@@ -227,7 +214,6 @@ impl Drop for RotatedKeyEnvelope {
 pub enum KeyEnvelopeReplacement {
     /// 本次 CAS 改写已提交。
     Replaced,
-    /// 活动登记已被退休。
     Retired,
     /// 别的进程已换到本次目标钥，调用方仍须验证这份信封。
     AlreadyCurrent(Box<StoredKeyEnvelope>),

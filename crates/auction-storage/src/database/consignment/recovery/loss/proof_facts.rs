@@ -22,7 +22,6 @@ pub(super) struct DerivedProofDigests {
     pub(super) movement: [u8; 32],
     /// 排除在途与已交接的摘要。
     pub(super) exclusion: [u8; 32],
-    /// 证据内容摘要。
     pub(super) proof: [u8; 32],
 }
 

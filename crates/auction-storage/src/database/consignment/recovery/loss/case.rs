@@ -15,7 +15,6 @@ use crate::database::consignment::rights::register_loss_case_right_in_tx;
 
 /// 已写入的损失事实的身份；案件必须与它的 position 和卖家一致。
 pub(crate) struct LossFactRef {
-    /// 损失事实 UUID。
     pub(crate) loss_fact_id: Uuid,
     /// position UUID。
     pub(crate) position_id: Uuid,
@@ -26,7 +25,6 @@ pub(crate) struct LossFactRef {
 /// 开案产生的三个标识。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OpenedLossCase {
-    /// 案件 UUID。
     pub case_id: Uuid,
     /// 版本 1 的开案记录 UUID。
     pub outcome_id: Uuid,

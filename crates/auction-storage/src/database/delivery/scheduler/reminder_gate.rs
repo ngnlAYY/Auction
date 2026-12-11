@@ -24,7 +24,6 @@ const PAYMENT_REMINDER_TEMPLATE: &str = "consignment_payment_reminder";
 
 /// 复验失败的两种形态：数据库错误（可重试分类）或持久事实失配。
 pub(super) enum GateError {
-    /// SQL 错误。
     Sqlx(sqlx::Error),
     /// 提醒事实读取失败（序列化冲突或持久不变量失配）。
     Storage(WriteError),

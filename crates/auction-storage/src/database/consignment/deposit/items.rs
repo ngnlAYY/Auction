@@ -19,15 +19,11 @@ use crate::database::consignment::listings::projection::LockedListing;
 /// 整封接受后按原件序号返回的逐件事实。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AcceptedDepositItem {
-    /// 原始附件序号。
     pub(crate) ordinal: u32,
-    /// 挂单 UUID。
     pub(crate) listing_id: Uuid,
-    /// 预约 UUID。
     pub(crate) reservation_id: Uuid,
     /// position UUID。
     pub(crate) position_id: Uuid,
-    /// 收到后的挂单版本。
     pub(crate) listing_version: u64,
 }
 
