@@ -18,11 +18,9 @@ use auction_jobs::consignment::{NoticeDelivery, RightNoticeDeliverer};
 
 /// 一封待发的权利通知邮件；`Debug` 不输出收件人与正文。
 pub struct RightNoticeMail {
-    /// 发信世界。
     pub world: SettlementWorld,
     /// 收件人：冻结身份。
     pub recipient: String,
-    /// 主题。
     pub subject: String,
     /// 正文，含挑战码。
     pub body: String,

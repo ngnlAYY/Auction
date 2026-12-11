@@ -27,9 +27,8 @@ fn write_stdout(bytes: &[u8]) -> anyhow::Result<()> {
 
 /// 输出一行人类可读进度。
 ///
-/// 尽力而为：stderr 不可写（终端断开后写已挂断的 pty 返回 EIO）时丢弃提示，不 panic。
-/// `eprintln!` 遇到非 EBADF 的写错误会 panic，会让停机窗口内的 deploy / rollback 在写出
-/// 回执前沿 unwind 退出；进度只给人看，机器可读结果与回执不经它。
+/// 尽力而为：stderr 不可写（如已挂断的 pty 返回 EIO）时丢弃提示而不 panic，否则停机窗口内的
+/// deploy / rollback 会在写出回执前 unwind；进度只给人看，机器可读结果与回执不经它。
 pub(crate) fn progress(message: impl std::fmt::Display) {
     write_best_effort(&mut std::io::stderr().lock(), format_args!("[auction-cli] {message}"));
 }

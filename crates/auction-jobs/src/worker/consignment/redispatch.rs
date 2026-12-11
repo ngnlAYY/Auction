@@ -57,9 +57,7 @@ pub trait RedispatchWorkSource: Send + Sync {
 
 /// 补寄消费端的运行参数。
 pub struct RedispatchRuntime {
-    /// 持久待办来源。
     pub source: Arc<dyn RedispatchWorkSource>,
-    /// 派发写用例。
     pub service: Arc<DispatchService>,
 }
 

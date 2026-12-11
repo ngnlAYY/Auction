@@ -42,7 +42,6 @@ impl DispositionRoundRunner for DispositionMaintenanceService {
 
 /// 处置执行运行参数。
 pub struct DispositionMaintenanceRuntime {
-    /// 应用用例。
     pub service: Arc<dyn DispositionRoundRunner>,
     /// 本地唤醒时钟。
     pub clock: Arc<dyn Clock>,

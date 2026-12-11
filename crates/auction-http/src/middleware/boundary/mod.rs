@@ -386,8 +386,7 @@ fn peer_is_trusted(peer: Option<SocketAddr>, boundary: &HttpBoundary) -> bool {
 /// `X-Forwarded-Proto` 才能证明浏览器走的是 HTTPS。直接以绝对形式请求 URI 且
 /// scheme 为 `https` 时同样视为安全（前置 TLS 终止器可以直接改写请求行）。
 ///
-/// 任何歧义都按明文处理：未受信来源、缺失、非法、重复或链中混有非 https 值一律不发送，
-/// 因为明文响应上的 HSTS 本来会被浏览器忽略，少发只会退化为当前行为。
+/// 任何歧义都按明文处理：未受信来源、缺失、非法、重复或链中混有非 https 值一律不发送。
 fn request_is_https(request: &Request, boundary: &HttpBoundary) -> bool {
     if request.uri().scheme_str() == Some("https") {
         return true;

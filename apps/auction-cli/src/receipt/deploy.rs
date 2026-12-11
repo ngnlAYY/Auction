@@ -1,15 +1,11 @@
 //! `deploy`/`rollback` 回执的 deploy 段。
 //!
 //! v2（`auction-deployment-receipt.v2`）把三个运行角色的制品身份、安装目录中 `auction-cli` 的
-//! 身份与操作开始前观测到的数据库版本分开记录：rollback 只换回三个角色、保留当前 CLI，两者的
-//! 来源可以不同。回退回执的身份只取自目标组件自己的事实，未知项显式为 null，不继承被回退版本的
-//! 制品证据。v1 平铺段只兼容读取、不再写出；v1 rollback 回执的平铺段混有被回退版本的制品证据，
-//! 不能当作已安装程序的身份。
+//! 身份与操作开始前观测到的数据库版本分开记录。回退回执的身份只取自目标组件自己的事实，未知项
+//! 显式为 null。v1 平铺段只兼容读取、不再写出，不能当作已安装程序的身份。
 //!
-//! deploy 段描述本次操作要安装的目标组件；回执的 `artifacts` 才是实际安装或运行的程序摘要。
-//! 两者只在成功回执中一致（运行摘要已核对）：安装中途失败并换回后，失败回执的 deploy 段仍是
-//! 尝试安装的目标，实际程序却是换回的旧程序，因此身份只从成功回执取得（见
-//! `DeploymentReceipt::proven_identity`）。
+//! deploy 段描述本次操作要安装的目标组件；回执的 `artifacts` 才是实际安装或运行的程序摘要，
+//! 两者只在成功回执中一致，因此身份只从成功回执取得（见 `DeploymentReceipt::proven_identity`）。
 
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};

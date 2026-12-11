@@ -30,7 +30,6 @@ const MAX_PER_ROUND: usize = 64;
 /// 发信端口对一次投递的结论。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoticeDelivery {
-    /// 已发送并核实。
     Sent,
     /// 发送是否成功无法证明；转人工对账，不重发。
     Unknown,
@@ -54,7 +53,6 @@ pub trait RightNoticeDeliverer: Send + Sync {
 pub struct RightNoticeRuntime {
     /// 专用 outbox 的工作端口。
     pub store: Arc<dyn RightNoticeWorkStore>,
-    /// 发信端口。
     pub deliverer: Arc<dyn RightNoticeDeliverer>,
     /// 外部访问暂停时为真：不领取、不发信，已领取的工作照常收口。
     pub paused: Arc<dyn Fn() -> bool + Send + Sync>,

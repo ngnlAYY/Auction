@@ -1,9 +1,5 @@
-//! 停机排空验收：在邮件替身上于发送关键段中途停止 Worker。
-//!
-//! 走真实装配路径：`WorkerShutdown` 的两段排空、`DrainCoordinator` 活动计数与真实
-//! MoogleMail 客户端（compose GET → 慢速 POST → 发送成功证明）。投递 owner 按
-//! `delivery/handoff.rs` 的协议编排：准备期可取消；围栏前登记关键段；sending 落库后才 POST；
-//! 结果落库后才 `complete`。持久化由内存账本代替，只记录 sending 围栏与结果落库时刻。
+//! 停机排空验收：在邮件替身上于发送关键段中途停止 Worker，走真实装配路径
+//! （`WorkerShutdown` 两段排空、`DrainCoordinator`、真实 MoogleMail 客户端），持久化由内存账本代替。
 //!
 //! 保护的不变量：已越过 sending 围栏的外部写入在关键段预算内完成并落库后 Worker 才退出；
 //! 未越过围栏的工作在关闭时立即放弃且不得再登记；预算耗尽只留下 sending 围栏（结果未知，

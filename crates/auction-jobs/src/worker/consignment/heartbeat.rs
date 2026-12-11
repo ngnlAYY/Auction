@@ -22,7 +22,6 @@ const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
 /// 只有装配根确认该世界的读取器已就绪且 `policy.detail_ready` 为真时才注册本值；
 /// 没有注册的世界不会写 `mail_evidence_sessions` 或 `consignment_mail_readiness`。
 pub struct MailEvidenceReadinessRuntime {
-    /// 就绪写端。
     pub store: Arc<dyn MailEvidenceReadinessStore>,
     /// 本次运行期固定的证据会话绑定。
     pub session: MailEvidenceSessionDraft,

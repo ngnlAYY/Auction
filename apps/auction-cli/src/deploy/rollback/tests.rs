@@ -807,7 +807,7 @@ fn a_b_a_b_keeps_every_identity_with_its_own_component() {
 /// 尝试安装的 A、`artifacts` 是实际的 B。再次省略 `--receipt-id` 的回退选中这条带失败回执的
 /// 反向记录：目标就是当前程序，在停机前拒绝；即使绕过这道门，反向身份也只按摘要从成功回执绑定
 /// 为 B，不会把 B 的副本记成 A。显式重试原记录才真正回到 A，之后每条成功回执与回滚记录的身份
-/// 都与字节一致（旧实现会从失败回执取得身份，产生“摘要 B、身份 A”的记录与回执）。
+/// 都与字节一致。
 #[test]
 fn failed_rollback_receipt_is_never_an_identity_source() {
     let site = Site::new();

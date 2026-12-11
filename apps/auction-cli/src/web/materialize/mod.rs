@@ -1,12 +1,11 @@
 //! `auction-cli web verify | materialize-legacy | install | switch | status`：页面静态挂载的物化与切换。
 //!
-//! 首次 Rust → Solid 采用时，旧 Dioxus 壳的字节从旧正式二进制的回环源站按旧包清单逐文件取回、
-//! 全部核对通过后才安装成只读 build（`<web_root>/<surface>/<build_id>/`）；入口指针只由 `switch`
-//! 与首次 `install` 原子写入，页面栈回执 `RECEIPT.v1` 随之重写。命令不连接数据库、不停服务；
-//! 服务启动时一次性读取挂载与回执，切换后须重启 Public/Admin。
+//! 旧 Dioxus 壳的字节从旧正式二进制的回环源站按旧包清单逐文件取回、全部核对通过后才安装成只读
+//! build；入口指针只由 `switch` 与首次 `install` 原子写入，`RECEIPT.v1` 随之重写。命令不连接数据库、
+//! 不停服务；服务启动时一次性读取挂载与回执，切换后须重启 Public/Admin。
 //!
-//! 旧页面文件按原相对路径（含带指纹的原 URL）存放在 build 的 `files/` 下，服务按 URL 精确查表，
-//! 因此“旧页面实际使用的原指纹 URL 别名”由存放路径本身给出，不需要另建别名。
+//! 旧页面文件按原相对路径存放在 build 的 `files/` 下，服务按 URL 精确查表，原指纹 URL 别名由存放
+//! 路径本身给出。
 
 mod export;
 mod fetch;

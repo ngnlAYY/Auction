@@ -44,7 +44,6 @@ use crate::middleware::{boundary, read_gate, response_cache};
 pub struct PurchaseCapabilities {
     /// 有效开关；关闭后新购买与公开目录一律 404。
     pub enabled: bool,
-    /// 购买用例。
     pub commands: Option<Arc<PurchaseCommandService>>,
     /// 公开 v2 目录与详情。
     pub catalog: Option<Arc<dyn PublicCatalogReadV2>>,

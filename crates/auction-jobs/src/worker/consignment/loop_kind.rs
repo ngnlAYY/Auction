@@ -16,13 +16,11 @@ pub enum ConsignmentLoop {
     Readiness,
     /// Take / Return 处置执行。
     Disposition,
-    /// 隔离重检。
     Quarantine,
     /// 季窗冻结、季前通知与季末关闭。
     Seasons,
     /// 处罚账号工作执行。
     Sanctions,
-    /// 权利通知投递。
     RightNotices,
     /// 退回处置、自动重列与付款提醒。
     Recovery,

@@ -2,10 +2,9 @@
 //! （`auction_config::validate_web_stack`）读取，证明寄售只在“双端 Solid、同一 build、回执登记
 //! 的程序摘要等于本进程”时开启。
 //!
-//! 回执从当前入口指针与磁盘上的 build 推导，不接受调用方手填页面事实：入口回切到旧壳后重写的
-//! 回执会如实记录 `entry_build_id` 为旧 build 与 dioxus 策略；独立入口仍是 Solid，启用校验接受“登记的旧壳”这一种回切形态，其余入口组合拒绝。包事实（包名、提交、
-//! tag、外层摘要、程序摘要、服务路径与 `installed_at`）由 `install` 写入，`switch` 重写时沿用；
-//! `issued_at` 是本份回执的写出时刻，每次重写都会刷新。不设挂钟过期。
+//! 回执从当前入口指针与磁盘上的 build 推导，不接受调用方手填页面事实：入口回切到旧壳后，回执如实
+//! 记录 `entry_build_id` 为旧 build 与 dioxus 策略，启用校验只接受这一种回切形态。包事实由
+//! `install` 写入、`switch` 沿用；`issued_at` 是本份回执的写出时刻，每次重写都会刷新。不设挂钟过期。
 
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};

@@ -1,13 +1,9 @@
 //! 月度恢复演练的只读证据：运维留存演练回执的目录中最新一次成功演练的完成时刻。
 //!
-//! 只认两类已经写出的成功回执，不执行恢复、不推断演练：
-//! - `auction-postgres-restore.v1`：`backup restore` 只在恢复成功后写出，取 `restored_at`；
-//! - `auction-migration-drill.v1`：迁移演练同样恢复最新备份，只有 `conclusion.result`
-//!   为 `passed`（回执形状同 `deploy/drill/mod.rs` 的 `DrillReceipt` 与运维模板）且有 `finished_at`
-//!   才计入；其他形状一律不计，失败关闭。
-//!
-//! 目录只读一层，跳过符号链接、非普通文件、超过 1 MiB 的文件与无法解析的 JSON；目录本身
-//! 不可读时返回错误，由调用方把来源标记为不完整。
+//! 只认两类已写出的成功回执（`auction-postgres-restore.v1` 取 `restored_at`；
+//! `auction-migration-drill.v1` 要求 `conclusion.result` 为 `passed` 且有 `finished_at`），
+//! 其他形状一律不计，失败关闭。目录只读一层，跳过符号链接、非普通文件、超过 1 MiB 的文件与
+//! 无法解析的 JSON；目录本身不可读时返回错误，由调用方把来源标记为不完整。
 
 use std::{fs, io::Read, path::Path};
 

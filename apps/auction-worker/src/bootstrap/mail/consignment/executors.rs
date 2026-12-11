@@ -53,7 +53,6 @@ pub struct ExecutorInputs {
 pub struct ExecutorRuntimes {
     /// 派发 executor。
     pub dispatch: Arc<ConsignmentDispatchRuntime>,
-    /// 补寄消费端。
     pub redispatch: Arc<RedispatchRuntime>,
     /// 下游首轮消费端（isekai 原件交割、卖款、退款）。
     pub downstream_rounds: Arc<DownstreamRoundRuntime>,

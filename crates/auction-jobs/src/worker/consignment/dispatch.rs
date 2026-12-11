@@ -45,7 +45,6 @@ pub struct DispatchWork {
     pub claim_token: Uuid,
     /// 义务领取写在履约行上的 fence。
     pub claim_fencing: i64,
-    /// 要派发的轮。
     pub key: DispatchRoundKey,
     /// 轮上冻结的派发身份。
     pub frozen: FrozenDispatchIdentity,
@@ -98,7 +97,6 @@ pub struct SentObservation {
     pub observed_at: Timestamp,
     /// 产出该观察的验证器版本。
     pub validator_version: String,
-    /// 证据摘要。
     pub evidence_digest: [u8; 32],
 }
 
@@ -147,11 +145,9 @@ pub enum DispatchRound {
 
 /// 派发 executor 的运行参数。
 pub struct ConsignmentDispatchRuntime {
-    /// 持久工作来源。
     pub work: Arc<dyn DispatchWorkSource>,
     /// 派发写用例（许可的唯一铸造点）。
     pub service: Arc<DispatchService>,
-    /// 外写传输。
     pub transport: Arc<dyn DispatchTransport>,
     /// 每次领取义务的持久租约时长。
     pub lease_duration: Duration,

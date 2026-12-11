@@ -41,7 +41,6 @@ impl QuarantineRecheckRoundRunner for QuarantineRecheckService {
 
 /// 隔离重检运行参数。启动条件由装配根决定；暂停只阻止开始新一轮读取。
 pub struct QuarantineRecheckRuntime {
-    /// 应用用例。
     pub service: Arc<dyn QuarantineRecheckRoundRunner>,
     /// 本地唤醒时钟；持久 due 仍由工作仓储给出。
     pub clock: Arc<dyn Clock>,

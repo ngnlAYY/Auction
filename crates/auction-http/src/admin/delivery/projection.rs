@@ -1,12 +1,10 @@
 //! Admin 投递列表与详情的响应投影。
 //!
-//! 投递来源与处置种类是浏览器按闭集解码的值。部署窗口内升级前打开的页面仍会读取新服务端，缺省
-//! 响应多出一个它不认识的值，整页列表或详情就解码失败，直到刷新。因此缺省投影只输出已发布页面
-//! 认识的值：列表不列出结算退件 Take（来源 `settlement_return_action`）与被恢复终结的原结算投递
-//! （`failed/recovery_superseded`，没有发送时间），详情拒绝读取这两类投递，处置只保留已发布的
-//! 种类闭集。本版本的页面以 `include=settlement_returns` 显式请求扩展投影（见
-//! `crates/auction-contracts/README.md` 的变更规则）。与其他路由一致，`include` 每次只接受一个
-//! 取值，所以列表与详情共用这一个取值，覆盖本版本新增的来源与处置种类。
+//! 投递来源与处置种类是浏览器按闭集解码的值：升级前打开的页面遇到不认识的值会整页解码失败。
+//! 因此缺省投影只输出已发布页面认识的值：列表不列出结算退件 Take（来源 `settlement_return_action`）
+//! 与被恢复终结的原结算投递（`failed/recovery_superseded`），详情拒绝读取这两类投递，处置只保留
+//! 已发布的种类闭集。新页面以 `include=settlement_returns` 显式请求扩展投影（见
+//! `crates/auction-contracts/README.md` 的变更规则）；`include` 每次只接受一个取值，列表与详情共用。
 
 use auction_contracts::AdminDeliveryDetailResponse;
 use auction_domain::DeliveryDispositionKind;

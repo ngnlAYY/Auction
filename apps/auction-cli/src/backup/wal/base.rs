@@ -1,10 +1,8 @@
 //! 每周物理基础备份：`pg_basebackup` 的 tar 流经 zstd 压缩与 age 公钥加密后
 //! fsync、原子发布到暂存目录，由 `wal upload` 上传 R2 的 `base/` 前缀。
 //!
-//! 本命令按 PostgreSQL 服务账号执行：只读取数据库连接（默认 socket + peer 认证），
-//! 不读敏感 TOML，也不持有 age 私钥。`-Ft -D -` 要求集群没有额外表空间，且不能与
-//! `-X stream` 同用，因此使用 `-X fetch`：所需 WAL 会写进同一个 `base.tar` 流，
-//! 产物是可直接用于时间点恢复的独立基础备份。
+//! 本命令按 PostgreSQL 服务账号执行：只读数据库连接，不读敏感 TOML，也不持有 age 私钥。
+//! `-Ft -D -` 要求无额外表空间且不能与 `-X stream` 同用，故用 `-X fetch`，WAL 写进同一 tar 流。
 
 use std::{
     ffi::OsString,

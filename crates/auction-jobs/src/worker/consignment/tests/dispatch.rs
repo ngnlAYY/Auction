@@ -45,7 +45,6 @@ struct Ledger {
     commit_unknown: AtomicBool,
     /// 衔接看到的是旧视图：投递已在 sending 仍按原尝试键与 token 给出租约。
     stale_lease: AtomicBool,
-    /// 已建的轮。
     rounds: Mutex<HashSet<Uuid>>,
 }
 

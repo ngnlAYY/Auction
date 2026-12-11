@@ -1,8 +1,7 @@
 //! 前端静态产物内嵌、显式浏览器路由与 404 分派。
-//! 两个装配根各自提供 `RustEmbed` 类型，资源目录相对其 `CARGO_MANIFEST_DIR`，互不引用。
-//! 页面产物来自 `web/` 的 Vite 构建（目录 `target/web/<surface>/public`）；
+//! 两个装配根各自提供 `RustEmbed` 类型，资源目录相对其 `CARGO_MANIFEST_DIR`，互不引用；
 //! 必须保留 `allow_missing = true`，让未构建产物的工作区仍可编译，缺失页面返回 503。
-//! release 内嵌资源，dev 从磁盘读取；本 crate 仅拥有通用响应和 surface 路由规则。
+//! 本 crate 仅拥有通用响应和 surface 路由规则。
 
 mod cache;
 mod independent;

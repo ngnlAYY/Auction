@@ -31,7 +31,6 @@ const PAGE_SIZE: u32 = 64;
 /// 一项已备好首轮投递、待授权的下游义务。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingDownstreamRound {
-    /// 首轮业务键。
     pub key: DispatchRoundKey,
     /// 首轮已备好的投递。
     pub delivery_id: Uuid,
@@ -51,9 +50,7 @@ pub trait DownstreamRoundSource: Send + Sync {
 
 /// 下游首轮消费端的运行参数。
 pub struct DownstreamRoundRuntime {
-    /// 持久待办来源。
     pub source: Arc<dyn DownstreamRoundSource>,
-    /// 派发写用例。
     pub service: Arc<DispatchService>,
 }
 

@@ -46,9 +46,8 @@ enum LastClaim {
 /// 论坛循环跨轮持有的 Final 排期：每个 Final 主题最近一次持久排定的下一次导入时刻。
 ///
 /// 只决定何时唤醒，持久 `next_scan_at` 仍是唯一权威；进程重启后从空集合重新积累。跨轮保留
-/// 是因为某一轮可能只处理到刚离开 Final 的主题，另一个仍在 Final、尚未到期的主题不能因本轮
-/// 没有新提示而等满常规轮询。同一主题被重新排期时以新值覆盖，作废的较早时刻不能把循环
-/// 唤醒成空轮。
+/// 使仍在 Final、尚未到期的主题不会因本轮没有新提示而等满常规轮询；重新排期时以新值覆盖，
+/// 作废的较早时刻不能把循环唤醒成空轮。
 #[derive(Default)]
 pub(crate) struct FinalScanSchedule {
     next_scans: HashMap<AuctionId, Timestamp>,

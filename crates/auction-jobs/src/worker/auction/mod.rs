@@ -24,12 +24,11 @@ mod wakeup;
 
 const SETTLEMENT_FAILURE_RECORD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// 立即处理生命周期批次，随后按旧版 polling+jitter cadence 重试；若生命周期或慢速代理有更早的
+/// 立即处理生命周期批次，随后按 polling+jitter cadence 重试；若生命周期或慢速代理有更早的
 /// 未来到期时刻，则在该时刻提前醒来，常规间隔只作为等待上限。
 ///
-/// 结算已拆到 [`run_settlement_loop`] 的独立任务。结算单项可能按证据轮询预算占用数十秒，
-/// 留在同一轮里会推迟另一世界的生命周期推进与慢速代理执行；两者只共享数据库租约与锁，不共享
-/// 进程内节奏。
+/// 结算在 [`run_settlement_loop`] 的独立任务里：结算单项可能占用数十秒，留在同一轮会推迟另一
+/// 世界的生命周期推进；两者只共享数据库租约与锁，不共享进程内节奏。
 pub(super) async fn run_loop<C>(
     worker: Arc<PersistentWorker<C>>,
     mut shutdown: tokio::sync::watch::Receiver<bool>,

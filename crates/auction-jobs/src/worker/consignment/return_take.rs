@@ -34,7 +34,6 @@ const IDLE_POLL: Duration = Duration::from_secs(5);
 /// 一项已领取的 Take 工作：接管、工作、投递与本次尝试的领取身份。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClaimedTake {
-    /// 接管 ID。
     pub intake_id: Uuid,
     /// 唯一 Take 工作。
     pub work_id: Uuid,
@@ -71,11 +70,9 @@ pub struct PreparedTake {
 /// 精确 Take 证明。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TakeProof {
-    /// 证明观察。
     pub observation_id: Uuid,
     /// 验证器版本。
     pub validator_version: String,
-    /// 证明摘要。
     pub proof_digest: [u8; 32],
 }
 
@@ -129,11 +126,9 @@ pub enum TakeRound {
 
 /// Take executor 的运行参数。
 pub struct ReturnTakeRuntime {
-    /// 持久工作来源。
     pub work: Arc<dyn ReturnTakeWorkSource>,
     /// 退件接管用例（许可的唯一铸造点）。
     pub service: Arc<ReturnService>,
-    /// 外写传输。
     pub transport: Arc<dyn ReturnTakeTransport>,
     /// 当前 Worker 实例名。
     pub worker_id: String,

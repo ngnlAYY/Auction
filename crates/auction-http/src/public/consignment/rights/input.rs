@@ -48,7 +48,6 @@ pub(super) fn command_id(
 pub(super) struct SessionCookies {
     /// 会话令牌文本；格式由用例严格解析。
     pub(super) session_token: String,
-    /// 浏览器绑定。
     pub(super) browser: BrowserBinding,
 }
 
