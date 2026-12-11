@@ -84,6 +84,15 @@ function openDelivery(dom: DeliveryDocument, id: string): void {
   button.click();
 }
 
+function attachmentCountText(dom: DeliveryDocument): string {
+  const label = dom.need((node) => node.tag === "dt" && node.textContent === "附件数量");
+  const list = label.parentElement;
+  if (list === null) throw new Error("缺少详情列表");
+  const value = list.querySelectorAll("dd")[list.querySelectorAll("dt").indexOf(label)];
+  if (value === undefined) throw new Error("缺少附件数量值");
+  return value.textContent;
+}
+
 async function queueDelivery(dom: DeliveryDocument, id: string): Promise<void> {
   openDelivery(dom, id);
   await settle();
@@ -413,6 +422,43 @@ test("mail_new_attempt_clears_its_notice_and_unmounted_page_leaves_receipt_to_th
         expect(dom.hasExactText(first)).toBe(false);
         expect(dom.hasExactText(second)).toBe(false);
         expect(dom.hasExactText(SUCCESS)).toBe(true);
+      }),
+  );
+});
+
+test("mail_operator_skipped_detail_shows_unknown_attachment_count", async () => {
+  const { MailPageFixture } = await DELIVERY_RENDER.mailPolling();
+  await withHttp(
+    (request) => {
+      const url = new URL(request.path, "https://auction.test");
+      if (url.pathname === PATH) return listReply(url.searchParams);
+      if (url.pathname === "/api/v1/browser-errors") return new Response(null, { status: 204 });
+      const wire = parseFixture(adminFixtureText("mail-intake-detail"));
+      if (url.pathname === `${PATH}/${A}`) {
+        // 人工跳过从未读取详情：入站事实不含附件数量，wire 上的 0 只是缺省值。
+        setAt(wire, "/data/status", "rejected");
+        setAt(wire, "/data/decision_code", "mail_operator_skipped");
+        return jsonReply(wire);
+      }
+      setAt(wire, "/data/id", B);
+      setAt(wire, "/data/external_mail_id", "9001");
+      setAt(wire, "/data/metadata/attachment_count", 3);
+      return jsonReply(wire);
+    },
+    () =>
+      withDeliveryDom("https://auction.test/mails?page_size=10", async (dom, mount) => {
+        mount(MailPageFixture);
+        await settle();
+        selectIntake(dom, "9002");
+        await settle();
+        expect(attachmentCountText(dom)).toBe("—");
+        expect(
+          dom.find((node) => node.tag !== "root" && node.textContent.startsWith("运维已人工跳过")),
+        ).not.toBeNull();
+
+        selectIntake(dom, "9001");
+        await settle();
+        expect(attachmentCountText(dom)).toBe("3");
       }),
   );
 });

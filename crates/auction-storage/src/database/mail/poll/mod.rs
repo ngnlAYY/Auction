@@ -18,6 +18,7 @@ use crate::database::storage_error;
 mod claim;
 mod inbound;
 mod reads;
+mod skips;
 mod state;
 
 pub(crate) use reads::complete_prefix;
@@ -61,6 +62,26 @@ impl MailPollReadJournal for DatabaseStore {
                 return Err(storage_error("MoogleMail 待读登记参数无效"));
             }
             reads::stage(self.pool(), &claim, &world_id, &summaries).await
+        })
+    }
+
+    fn skipped_reads(
+        &self,
+        claim: MailPollClaim,
+        world_id: String,
+        external_mail_ids: Vec<String>,
+    ) -> ApplicationFuture<'_, std::collections::HashSet<String>> {
+        Box::pin(async move {
+            if !claim.validate()
+                || !matches!(world_id.as_str(), "main" | "isekai")
+                || external_mail_ids.len() > usize::from(MAX_MAIL_POLL_BATCH_SIZE)
+                || external_mail_ids.iter().any(|mail_id| !valid_text(mail_id, 256))
+            {
+                return Err(storage_error("MoogleMail 人工跳过查询参数无效"));
+            }
+            let skipped =
+                reads::skipped(self.pool(), &claim, &world_id, &external_mail_ids).await?;
+            Ok(skipped.into_iter().collect())
         })
     }
 }

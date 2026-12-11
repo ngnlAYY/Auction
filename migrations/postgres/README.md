@@ -49,7 +49,7 @@ VALUES (76, 'breaking');
 
 ## 索引
 
-当前 head 为 `000160`，与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
+当前 head 为 `000161`，与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
 
 | 版本 | 主题 |
 | --- | --- |
@@ -213,3 +213,4 @@ VALUES (76, 'breaking');
 | 000158 | 寄售公开问答与未登录留言：`consignment_listing_comments` 放宽 `buyer_user_id`/`author_user_id` 可空并新增不可伪造的 `thread_id` 与安全访客称呼列（确定性回填历史 `thread_id = buyer_user_id` 后重建只追加触发器与线程索引）；`consignment_commands` v2 放行 `anonymous` 的 `create_comment` 并兼容 `000157` 与新回执；登记 breaking |
 | 000159 | 论坛固定楼层写前意图：`auction_forum_sync.content_write_intent`（jsonb，可空，`kind` 闭集 `contents`/`legacy_unknown`）；迁移把 `content_claim_token` 非空的旧版在途领取保守标记为 `legacy_unknown`；登记 breaking |
 | 000160 | 保留期清理查找索引：`realtime_events.replay_of_event_id`（部分）、`realtime_failures.event_id` 与 `replay_event_id`（部分）三个外键列索引，以及 `audit_records` 上服务文件回执判重的两个表达式部分索引；纯新增索引，登记 compatible |
+| 000161 | 邮件轮询人工单封跳过清单：新增只追加表 `mail_poll_operator_skips`（`(mailbox_key, world_id, external_mail_id)` 与 `command_id` 各唯一，带请求摘要、原因码闭集、操作者与主机身份；行触发器拒绝 UPDATE/DELETE，语句触发器拒绝 TRUNCATE）；沿用改名包装链为运行账号授予 SELECT、INSERT；纯新增表，登记 compatible |

@@ -822,6 +822,7 @@ admin-mail-result-rekey-accepted = 로그인 키 재발급 요청이 접수되�
 admin-mail-result-rekey-rejected = 로그인 키 재발급 요청이 거부되었습니다. 사용자 처리 결과를 확인하세요
 admin-mail-result-archived = 자산 처리가 필요 없는 메일을 보관했습니다
 admin-mail-result-recovery-returned = 정산 반송 메일이 기록되었습니다
+admin-mail-result-operator-skipped = 운영자가 수동으로 건너뛰었습니다. 상세를 읽지 않아 첨부 수를 알 수 없으며, 첨부가 있다면 게임 우편함에 남아 있습니다
 admin-mail-reason-price-invalid = 시작가 데이터가 올바르지 않습니다. 금액, 지시문, 설정 기본값을 확인하세요
 admin-mail-reason-price-missing = 명시한 가격 지시문이 필요한 첨부품을 모두 포함하지 않습니다
 admin-mail-reason-price-duplicate = 같은 첨부품의 시작가가 중복 지정되었습니다

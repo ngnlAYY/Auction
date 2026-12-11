@@ -139,6 +139,7 @@ mail_initial_decisions INSERT
 mail_observation_conflicts INSERT
 mail_original_links INSERT
 mail_originals INSERT
+mail_poll_operator_skips INSERT
 mail_poll_pending_reads INSERT,UPDATE,DELETE
 mail_poll_state INSERT,UPDATE,DELETE
 mail_quarantine_rechecks INSERT,UPDATE(attempt_count|available_at|completed_at|fence|lease_token|lease_until|state)

@@ -822,6 +822,7 @@ admin-mail-result-rekey-accepted = 登入 key 輪換請求已接受，所有工�
 admin-mail-result-rekey-rejected = 登入 key 輪換請求遭拒，請查看使用者處理結果
 admin-mail-result-archived = 郵件已封存，無需處理資產
 admin-mail-result-recovery-returned = 結算退件已記錄
+admin-mail-result-operator-skipped = 維運已手動略過：未讀取詳情，附件數量不明；附件（如有）仍留在遊戲信箱
 admin-mail-reason-price-invalid = 起拍價資料無效，請核對金額、指令與設定預設值
 admin-mail-reason-price-missing = 明確定價指令未涵蓋所需附件
 admin-mail-reason-price-duplicate = 同一附件被重複指定起拍價

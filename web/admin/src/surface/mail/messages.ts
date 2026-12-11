@@ -37,6 +37,8 @@ export function processingCodeMessage(code: string): string {
         return t("admin-mail-result-archived");
       case "settlement_recovery_returned":
         return t("admin-mail-result-recovery-returned");
+      case "mail_operator_skipped":
+        return t("admin-mail-result-operator-skipped");
       case "start_price_invalid":
         return t("admin-mail-reason-price-invalid");
       case "start_price_missing":

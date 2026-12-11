@@ -53,6 +53,8 @@ struct ScriptedMailbox {
     page: Vec<&'static str>,
     /// 身份可用但 envelope 无法转换的邮件；只为这些 ID 生成隔离消息。
     quarantined: Vec<&'static str>,
+    /// 操作员人工跳过的邮件：网关不读详情，只交出 OperatorSkipped 隔离消息。
+    operator_skipped: Vec<&'static str>,
     /// 是否已发出唯一一次领取；之前领取之外的端口全部失败关闭。
     claimed: AtomicBool,
     /// 远程读取返回前保持的时长。
@@ -259,7 +261,10 @@ fn message(external_mail_id: &str) -> MailPollFetchedMessage {
 }
 
 /// envelope 无法转换的隔离邮件：只有身份、时间与摘要，没有发件人、主题或业务载荷。
-fn quarantined_message(external_mail_id: &str) -> MailPollFetchedMessage {
+fn quarantined_message(
+    external_mail_id: &str,
+    reason: MailPollQuarantine,
+) -> MailPollFetchedMessage {
     MailPollFetchedMessage {
         external_mail_id: external_mail_id.to_owned(),
         world_id: "main".to_owned(),
@@ -274,7 +279,7 @@ fn quarantined_message(external_mail_id: &str) -> MailPollFetchedMessage {
         returnable: false,
         claimable: false,
         consignment_candidate: None,
-        quarantine: Some(MailPollQuarantine::EnvelopeProtocolDrift),
+        quarantine: Some(reason),
         business: None,
     }
 }
@@ -309,7 +314,15 @@ impl MailPollGateway for ScriptedMailbox {
                     .iter()
                     .map(|external_mail_id| {
                         if self.quarantined.contains(external_mail_id) {
-                            quarantined_message(external_mail_id)
+                            quarantined_message(
+                                external_mail_id,
+                                MailPollQuarantine::EnvelopeProtocolDrift,
+                            )
+                        } else if self.operator_skipped.contains(external_mail_id) {
+                            quarantined_message(
+                                external_mail_id,
+                                MailPollQuarantine::OperatorSkipped,
+                            )
                         } else {
                             message(external_mail_id)
                         }
@@ -510,4 +523,30 @@ async fn quarantined_middle_message_persists_rejection_and_advances_cursor() {
     assert!(mailbox.prefix_failures().is_empty());
     assert!(mailbox.failures().is_empty());
     assert_eq!(metrics.iterations(), vec![(WorkerLoop::MailMain, WorkerResult::Success)]);
+}
+
+/// 不变量 3、4：人工跳过的邮件随批次写 rejected 入站事实（决定码 mail_operator_skipped），
+/// 游标越过它；不调用业务处理器，也没有外部写入。
+#[tokio::test(start_paused = true)]
+async fn operator_skipped_message_persists_distinct_rejection_and_advances_cursor() {
+    let mailbox = Arc::new(ScriptedMailbox {
+        page: vec!["1001", "1002"],
+        operator_skipped: vec!["1002"],
+        ..ScriptedMailbox::default()
+    });
+
+    let (_metrics, _elapsed) = poll_once(&mailbox).await;
+
+    let commits = mailbox.commits();
+    assert_eq!(commits.len(), 1);
+    assert_eq!(commits[0].next_cursor.as_deref(), Some("1002"));
+    let skipped = &commits[0].items[1];
+    assert_eq!(skipped.status, "rejected");
+    assert_eq!(skipped.decision_code, "mail_operator_skipped");
+    assert_eq!(skipped.decision_metadata["quarantine"], "operator_skipped");
+    // 详情从未读取：不得把未知的附件数量记成 0。
+    assert_eq!(skipped.decision_metadata["detail_read"], false);
+    assert!(skipped.decision_metadata.get("attachment_count").is_none());
+    assert!(skipped.sender.is_none() && skipped.subject.is_none());
+    assert!(mailbox.prefix_failures().is_empty() && mailbox.failures().is_empty());
 }

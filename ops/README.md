@@ -451,6 +451,17 @@ COD 实收资金化诊断使用独立 target `auction::settlement::funding_diagn
 - 账号被盗或被封：立即停止 Worker，停用该 Cookie 与相关 key，替换为新账号凭据；同时核对 Sent 与论坛是否出现未知写入，结果未知的一律转人工对账。
 - 恢复判定：结构与登录恢复正常，且不再出现新的协议漂移失败。
 
+### 邮件收件整页卡住（单封邮件）
+
+`mail_poll_stalled` 持续、同一世界的游标长时间不前进，且排除了凭据失效与页面整体结构变化（后者所有详情同时失败，不是单封问题，见上节）后，可能是某一封非寄售形状邮件的严格详情解析确定性失败，或其发件人被白名单拒绝。系统不会自动越过任何邮件。
+
+1. `auction-cli mail poll-status --world <world>`：看 `consecutive_failures`、`last_failure_code` 与待读窗口。
+2. 定位 MID：Worker 日志里整页读取中止时有 `external_mail_id` 字段（消息“详情读取或解析失败，整页读取中止”，只含世界、MID 与错误分类）；也可用日志中的 `evidence_id` 执行 `mail export-evidence` 看解析失败原因。待读窗口可能含多封邮件，日志没有给出 MID 时（例如失败发生在列表阶段，或诊断归档未启用）本入口无法定位，也不适用——此类按“页面结构变化”处置。
+3. 确认是单封确定性失败后，先演练再写入：`auction-cli mail skip-message --world <world> --mid <MID> --reason-code <码> --reason '<单行说明>' --actor <ID> --command-id <UUID> --acknowledge-attachments-remain`，确认输出后加 `--apply --confirm 'SKIP MAIL <world>/<MID>'`。
+4. 在 Admin 触发一次轮询；此后该邮件以 `decision_code=mail_operator_skipped` 的 rejected 入站事实出现在“收件审核”，游标越过它。
+
+注意：被跳过的邮件若带附件，附件仍留在游戏邮箱，系统不会 Take、退回或重发，也没有新告警，必须在游戏内人工处置；寄售形状的邮件不能这样跳过（Worker 不会过滤），确认非寄售形状后再用。结果未知时用同一 `--command-id` 原样重试。
+
 ## 日常运维
 
 | 任务 | 做法 |
@@ -468,6 +479,7 @@ COD 实收资金化诊断使用独立 target `auction::settlement::funding_diagn
 | 修改运行参数 | Admin “参数配置”页（校验后原子写入 runtime 文件），随后重启相关角色生效 |
 | Bot 资金账户 | `auction-cli funds preview` 可在线只读执行；开户或现金对账写入前须先停止 Worker，见[docs/guide/settlement.md#bot-内部履约与资金账户](../docs/guide/settlement.md#bot-内部履约与资金账户) |
 | 导出邮件诊断证据 | `auction-cli mail export-evidence <evidence-id> --output <文件>` |
+| 人工跳过卡住收件的单封邮件 | `auction-cli mail poll-status` 定位，再 `mail skip-message`，步骤见[邮件收件整页卡住](#邮件收件整页卡住单封邮件) |
 | 数据保留与清理 | `auction-cli db inventory` 只统计不授权删除；`db retention-dry-run` 按政策 v2 写 run id 回执；执行用 `db retention-purge --dry-run-receipt <回执> --approve <family>=<token> --execute --confirm 'PURGE <库名>' --receipt <回执>`，只删运行态族、逐族令牌绑定演练计数并追加 `auction.retention.purge` 审计，审计/资金/业务事实与有效会话永不删除 |
 
 ### 寄售市场的停用与恢复

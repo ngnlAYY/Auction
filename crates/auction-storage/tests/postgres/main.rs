@@ -40,6 +40,7 @@ mod migration_compatibility;
 mod migration_integrity;
 mod operations_alert;
 mod poll_lease_fence;
+mod poll_operator_skips;
 mod realtime_relay;
 mod realtime_sequence;
 mod recovery_confirm;

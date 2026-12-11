@@ -32,6 +32,7 @@ pub(crate) use operations::{
 };
 pub(crate) use operations::{
     CredentialKindArg, CredentialStatusArg, CredentialWorldArg, FundsWriteArgs, KeySourceArg,
+    MailSkipReasonArg, MailWorldArg,
 };
 pub(crate) use settlement::SettlementCommand;
 pub(crate) use settlement::{ConfirmSentArgs, EquipmentLossArgs};

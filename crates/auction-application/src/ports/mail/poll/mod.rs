@@ -19,7 +19,13 @@ pub use progress::{
 };
 
 mod reads;
-pub use reads::{MailPollReadJournal, MailPollReadSummary};
+pub use reads::{MAIL_POLL_SUBJECT_DIGEST_PREFIX, MailPollReadJournal, MailPollReadSummary};
+
+mod skip;
+pub use skip::{
+    MailPollPendingView, MailPollSkipCommand, MailPollSkipOutcome, MailPollSkipReason,
+    MailPollSkipStore, MailPollStatusView,
+};
 
 /// 单次 MoogleMail 拉取允许提交的最大邮件数。
 pub const MAX_MAIL_POLL_BATCH_SIZE: u16 = 1000;
