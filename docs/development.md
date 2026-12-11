@@ -32,7 +32,7 @@ mise run fmt             # 只检查格式
 mise run lint            # clippy -D warnings（all-features）
 mise run web-prepare     # 按 web/bun.lock 安装 web/ 依赖（唯一安装 Web 依赖的入口）
 mise run web-check       # web/ 的类型检查、Biome 与包边界；已包含在 verify 中
-mise run web-test        # web/ 行为测试；不并入默认门禁
+mise run web-test        # web/ 行为测试（bun test --parallel=4 --no-isolate，多进程并发）；不并入默认门禁
 mise run web-build       # 构建 Public/Admin 页面 payload（工具随 mise install 安装）
 mise run web-size        # 只核对两端 Web payload 体积预算（不构建）
 mise run run-public      # 以 web-embed 内嵌页面启动 Public

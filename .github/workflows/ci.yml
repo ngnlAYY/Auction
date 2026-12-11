@@ -98,11 +98,23 @@ jobs:
         if: steps.scope.outputs.run-checks == 'true'
         run: bash ci/checks/check.sh all fmt
 
-  verify:
+  # 编译类门禁拆成两路并行：rustdoc 冷编译约占 verify 的六成，与 check/lint 互不依赖；
+  # 汇总作业 `verify` 保持必需检查名不变。
+  verify-parts:
+    name: verify-${{ matrix.part }}
     needs: docs
     if: needs.docs.outputs.run-checks == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      # 一路失败不取消另一路：两路的失败都要报出来。
+      fail-fast: false
+      matrix:
+        include:
+          - part: static
+            gates: check dependency-versions lint web
+          - part: rustdoc
+            gates: rustdoc
     env:
       # 仅静态检查，不生成调试信息；本地 dev 仍保留行号回溯。
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -120,6 +132,7 @@ jobs:
           version: 2026.11.8
           cache_key_prefix: mise-v1-checks
       - name: Prepare web dependencies
+        if: matrix.part == 'static'
         run: mise run web-prepare
       # rust-cache v2.9.3；自动键隔离 job、平台、工具链和依赖图。
       # 非 PR 事件才写缓存：PR 缓存作用域与合并结果不同，全写会挤占同一仓库额度。
@@ -127,13 +140,25 @@ jobs:
       - name: Restore Rust build cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          prefix-key: v1-auction-build
+          prefix-key: v1-auction-build-${{ matrix.part }}
           cache-workspace-crates: "true"
           cache-on-failure: "true"
           cache-bin: "false"
           save-if: ${{ github.event_name != 'pull_request' }}
       # docs 已完成格式和策略门禁；此处不重复执行，不运行测试。
-      - run: bash ci/checks/check.sh check dependency-versions lint rustdoc web
+      - run: bash ci/checks/check.sh ${{ matrix.gates }}
+
+  # 必需检查 `verify`：汇总上面两路；docs 判定跳过时随之跳过，与拆分前的语义一致。
+  verify:
+    needs: [docs, verify-parts]
+    if: ${{ always() && needs.docs.outputs.run-checks == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every verify part
+        env:
+          PARTS_RESULT: ${{ needs.verify-parts.result }}
+        run: test "$PARTS_RESULT" = success
 
   test:
     needs: docs

@@ -54,7 +54,7 @@ bash ci/checks/check.sh <检查项>...
 | `dependency-unused` | `cargo machete`（0.10.1）；编译期另有 Cargo 内置的 `unused_dependencies`（`[workspace.lints.cargo]`，`deny`），见[ci/tools/README.md](tools/README.md) |
 | `gate-self-test` | 离线并发运行 `ci/checks/*-test.sh` 全部门禁自测；不并入 `all` 与 `mise run verify`，见[ci/checks/README.md#门禁自测](checks/README.md#门禁自测) |
 
-`mise run verify` = `all fmt check dependency-versions lint rustdoc web`。默认门禁不运行测试；Web 行为测试用 `mise run web-test` 单独运行。
+`mise run verify` = `all fmt check dependency-versions lint rustdoc web`；一次选择多项时，占用 target 目录锁的 cargo 门禁（`check`、`lint`、`rustdoc`、`dependency-versions`）按原顺序串行，其余门禁（策略、`fmt`、`web`）与之并发，输出在结束后回放。默认门禁不运行测试；Web 行为测试用 `mise run web-test` 单独运行。
 
 ## GitHub Actions
 
@@ -63,7 +63,8 @@ bash ci/checks/check.sh <检查项>...
 | 作业 | 触发 | 内容 |
 | --- | --- | --- |
 | `docs` | 所有分支 push / PR / 手动 | 策略门禁与格式（`ci/checks/check.sh all fmt`）；完整历史与 tag 用于 `published-migrations`；同一提交已有 PR 时跳过重复的分支 push。tag 推送只运行发布工作流，不重复普通 CI |
-| `verify` | push / PR / 手动，`docs` 通过后 | 经 mise 安装 bun 并执行 `mise run web-prepare` 后运行 `ci/checks/check.sh check dependency-versions lint rustdoc web`（工具链 1.100.1） |
+| `verify-parts` | push / PR / 手动，`docs` 通过后 | 矩阵两路并行：`static` 经 mise 安装 bun 并执行 `mise run web-prepare` 后运行 `ci/checks/check.sh check dependency-versions lint web`，`rustdoc` 运行 `ci/checks/check.sh rustdoc`（工具链 1.100.1）；rustdoc 冷编译最慢，与其余编译门禁并行 |
+| `verify` | `verify-parts` 之后 | 汇总作业：两路均成功才通过；`docs` 判定跳过时随之跳过；作业名是 `main` 的必需检查 |
 | `test` | push / PR / 手动，`docs` 通过后 | 经 mise 安装 bun 并执行 `mise run web-prepare`；依次运行 `mise run test`（`--all-targets` 与文档测试 `--doc` 两步）与 `mise run web-test`；随后在同一作业里构建 Admin 页面产物（`bash ci/release/web-bundle.sh admin`）并运行 `mise run test-web-embed`（web-embed 的两个 `#[ignore]` 用例，见[docs/development.md](../docs/development.md#测试)）。这些测试均不并入默认 `mise run verify`。测试构建以 `CARGO_PROFILE_DEV_DEBUG=0` 关闭调试信息，缩小构建缓存 |
 | `test-db` | push / PR / 手动，`docs` 通过后，与 `test` 并行 | 按 `mise run test-db` 的两个分片（`consignment`、`rest`）分成两个并行作业，一片失败不取消另一片。[ci/tools/test-postgres.sh](tools/test-postgres.sh)安装 PostgreSQL 18、关闭测试集群的 `fsync` 并建立维护角色，随后运行 `mise run test-db <分片>`（PostgreSQL 18 集成测试，每个过滤调用经[ci/checks/require-tests.sh](checks/require-tests.sh)包装，合计运行 0 个用例即失败）；迁移兼容声明用例（即 `mise run test-db-compat` 的范围）随 `rest` 片运行。两片共用一个 Rust 编译缓存，只由 `rest` 片保存。同样不并入默认 `mise run verify`，构建同样关闭调试信息 |
 | `security-audit` | push / PR / 手动中 `docs` 通过后；每周一 04:17 UTC 独立调度 | `dependency-audit`（cargo-audit 由 mise 安装）与 `web-dependency-audit`（bun 由 mise 安装）相互独立执行；定时与手动运行另以完整历史执行 `release-dependency-audit`；非定时事件另执行 `dependency-unused`，见[ci/checks/README.md#每周依赖审计](checks/README.md#每周依赖审计) |

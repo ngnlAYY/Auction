@@ -12,7 +12,7 @@
     "typecheck:test": "bun ./node_modules/.bin/tsc --noEmit -p tsconfig.test.json",
     "lint": "bun ./node_modules/.bin/biome check .",
     "format": "bun ./node_modules/.bin/biome check --write .",
-    "test": "bun test --conditions=browser --conditions=development",
+    "test": "bun test --parallel=4 --no-isolate --conditions=browser --conditions=development",
     "build:public": "bun ./node_modules/.bin/vite build --config public/vite.config.ts",
     "build:admin": "bun ./node_modules/.bin/vite build --config admin/vite.config.ts",
     "dev:public": "bun ./node_modules/.bin/vite --config public/vite.config.ts",

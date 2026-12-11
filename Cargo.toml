@@ -131,6 +131,11 @@ prometheus = { version = "0.14.0", default-features = false }
 # 可选：保留文件/行号回溯，省去完整类型与局部变量调试信息；需要时用 CARGO_PROFILE_DEV_DEBUG=2 恢复。
 debug = "line-tables-only"
 
+[profile.dev.package.sha2]
+# 可选：测试与启动自检会对 200MB 级的调试程序文件计算 SHA-256（寄售回执校验），未优化的
+# sha2 约 7MB/s、单次近半分钟；仅此依赖用 opt-level 3，对 release 无影响。
+opt-level = 3
+
 [profile.release]
 # 可选：后端运行性能优先，保持通用目标指令集；不隐式采用构建机 native CPU。
 opt-level = 3

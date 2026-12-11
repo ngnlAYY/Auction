@@ -464,7 +464,7 @@ i18n_enumerate_files() {
 	local -n target=$1
 	local label=$2
 	shift 2
-	local directory file part status
+	local directory part status
 	target=()
 	if ! part=$(mktemp); then
 		printf '%s\n' "i18n $label源码枚举失败：无法创建临时文件" >&2
@@ -488,9 +488,7 @@ i18n_enumerate_files() {
 			rm -f "$part"
 			return 1
 		fi
-		while IFS= read -r -d '' file; do
-			target+=("$file")
-		done <"$part"
+		mapfile -d '' -t -O "${#target[@]}" target <"$part"
 	done
 	rm -f "$part"
 	if [[ ${#target[@]} -eq 0 ]]; then
@@ -503,7 +501,7 @@ i18n_enumerate_ftl() {
 	local -n target_ftl=$1
 	local label=$2
 	shift 2
-	local directory file part status
+	local directory part status
 	target_ftl=()
 	if ! part=$(mktemp); then
 		printf '%s\n' "i18n $label枚举失败：无法创建临时文件" >&2
@@ -527,15 +525,43 @@ i18n_enumerate_ftl() {
 			rm -f "$part"
 			return 1
 		fi
-		while IFS= read -r -d '' file; do
-			target_ftl+=("$file")
-		done <"$part"
+		mapfile -d '' -t -O "${#target_ftl[@]}" target_ftl <"$part"
 	done
 	rm -f "$part"
 	if [[ ${#target_ftl[@]} -eq 0 ]]; then
 		printf 'i18n %s枚举失败：没有译文文件\n' "$label" >&2
 		return 1
 	fi
+}
+
+# check_i18n 的单项 perl 检查，读取调用方的 root 与源码清单。
+# 缺键：TypeScript 的 t("…") 必须指向本 surface 的译文；共享层被两端共用，它的测试夹具使用不属于
+# 任何 surface 的假键，只扫描生产源码。FTL 键必须在同一 surface 源码（含共享层）的字符串字面量中
+# 可达，动态拼接规则见脚本头部说明。译文变量与调用参数一致：五种语言引用同一组变量，字面量键调用
+# 须传入且只能传入这些变量。TypeScript 加载器只接受平铺 Fluent 子集。
+i18n_perl_check() {
+	local surface locale
+	local -a ftl=()
+	case "$1" in
+	refs-public) printf '%s\0' "${public_surface[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/web/public/i18n/en.ftl" ;;
+	refs-public-shared) printf '%s\0' "${shared_sources[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/web/public/i18n/en.ftl" --skip-tests ;;
+	refs-admin) printf '%s\0' "${admin_surface[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/web/admin/i18n/en.ftl" ;;
+	refs-admin-shared) printf '%s\0' "${shared_sources[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/web/admin/i18n/en.ftl" --skip-tests ;;
+	unused-public) printf '%s\0' "${public_all[@]}" | perl ci/checks/i18n-unused-keys.pl "$root/web/public/i18n/en.ftl" ;;
+	unused-admin) printf '%s\0' "${admin_all[@]}" | perl ci/checks/i18n-unused-keys.pl "$root/web/admin/i18n/en.ftl" ;;
+	placeholders-public | placeholders-admin)
+		surface=${1#placeholders-}
+		for locale in en ja ko zh-CN zh-TW; do
+			ftl+=("$root/web/$surface/i18n/$locale.ftl")
+		done
+		if [[ $surface == public ]]; then
+			printf '%s\0' "${public_all[@]}" | perl ci/checks/i18n-placeholders.pl "${ftl[@]}"
+		else
+			printf '%s\0' "${admin_all[@]}" | perl ci/checks/i18n-placeholders.pl "${ftl[@]}"
+		fi
+		;;
+	flat-subset) perl ci/checks/i18n-flat-subset.pl "${flat_files[@]}" ;;
+	esac
 }
 
 check_i18n() {
@@ -576,13 +602,6 @@ check_i18n() {
 		done
 	done
 
-	# 缺键：TypeScript 的 t("…") 必须指向本 surface 的译文。
-	# 共享层被两端共用；它的测试夹具使用不属于任何 surface 的假键，只扫描生产源码。
-	printf '%s\0' "${public_surface[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/web/public/i18n/en.ftl" || return 1
-	printf '%s\0' "${shared_sources[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/web/public/i18n/en.ftl" --skip-tests || return 1
-	printf '%s\0' "${admin_surface[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/web/admin/i18n/en.ftl" || return 1
-	printf '%s\0' "${shared_sources[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/web/admin/i18n/en.ftl" --skip-tests || return 1
-
 	i18n_enumerate_ftl flat_files "译文" "$root/web/public/i18n" "$root/web/admin/i18n" || return 1
 	dotted=$(rg -n '^[A-Za-z][A-Za-z0-9_-]*\.[A-Za-z0-9_.-]*[[:space:]]*=' "${flat_files[@]}") || dotted_status=$?
 	if [[ $dotted_status -gt 1 ]]; then
@@ -611,23 +630,9 @@ check_i18n() {
 		return 1
 	fi
 
-	# FTL 键必须在同一 surface 源码的字符串字面量中可达；动态拼接规则见脚本头部说明。
-	# 键在 Solid 实现（web/<surface>、web/shared）任一处可达即可。
-	printf '%s\0' "${public_all[@]}" | perl ci/checks/i18n-unused-keys.pl "$root/web/public/i18n/en.ftl" || return 1
-	printf '%s\0' "${admin_all[@]}" | perl ci/checks/i18n-unused-keys.pl "$root/web/admin/i18n/en.ftl" || return 1
-
-	# 译文变量与调用参数一致：五种语言引用同一组变量，字面量键调用须传入且只能传入这些变量。
-	printf '%s\0' "${public_all[@]}" | perl ci/checks/i18n-placeholders.pl \
-		"$root/web/public/i18n/en.ftl" "$root/web/public/i18n/ja.ftl" \
-		"$root/web/public/i18n/ko.ftl" "$root/web/public/i18n/zh-CN.ftl" \
-		"$root/web/public/i18n/zh-TW.ftl" || return 1
-	printf '%s\0' "${admin_all[@]}" | perl ci/checks/i18n-placeholders.pl \
-		"$root/web/admin/i18n/en.ftl" "$root/web/admin/i18n/ja.ftl" \
-		"$root/web/admin/i18n/ko.ftl" "$root/web/admin/i18n/zh-CN.ftl" \
-		"$root/web/admin/i18n/zh-TW.ftl" || return 1
-
-	# TypeScript 加载器只接受平铺 Fluent 子集。
-	perl ci/checks/i18n-flat-subset.pl "${flat_files[@]}" || return 1
+	# 缺键、未用键、变量一致与平铺子集五组检查互不依赖，并发运行（函数见 i18n_perl_check）。
+	run_concurrently i18n_perl_check refs-public refs-public-shared refs-admin refs-admin-shared \
+		unused-public unused-admin placeholders-public placeholders-admin flat-subset || return 1
 }
 
 # MSRV 等于固定工具链：项目不为更旧的 Rust 保留兼容，升级工具链时 rust-version 一起提高。
@@ -844,8 +849,18 @@ check_web() {
 			return 1
 		fi
 	done
-	( cd web && bun run typecheck && bun run lint ) || return 1
+	# 六个 tsc 工程、Biome 与包边界检查互不依赖，并发运行；`typecheck` 脚本串行版仍供手工使用。
+	run_concurrently check_web_step typecheck:contracts typecheck:shared typecheck:public \
+		typecheck:admin typecheck:tooling typecheck:test lint boundaries
+}
+
+# check_web 的单个并发步骤：`typecheck:*` 与 `lint` 是 web/package.json 脚本，boundaries 是包边界检查。
+check_web_step() {
 	local boundary_status=0
+	if [[ $1 != boundaries ]]; then
+		( cd web && bun run "$1" )
+		return
+	fi
 	bun --no-install web/tooling/check-boundaries.ts "$PWD" || boundary_status=$?
 	if [[ $boundary_status -eq 1 ]]; then
 		printf '%s\n' "Web 包边界检查发现越界导入。" >&2
@@ -947,4 +962,30 @@ run_checks() {
 
 # 无参数仍只执行策略门禁；允许 CI 一次选择多项，不隐式运行测试。
 if [[ $# -eq 0 ]]; then set -- all; fi
-run_checks "$@"
+
+# 一次选择多项时，占用 target 目录锁的 cargo 门禁（check、lint、rustdoc、dependency-versions）保持原顺序
+# 串行并实时输出；其余互不依赖的门禁（策略、fmt、web）与之并发，结束后回放输出。门禁集合与口径不变。
+run_selected_checks() {
+	local gate output pid status=0 other_status=0
+	local -a cargo_gates=() other_gates=()
+	for gate in "$@"; do
+		case "$gate" in
+		check | lint | rustdoc | dependency-versions) cargo_gates+=("$gate") ;;
+		*) other_gates+=("$gate") ;;
+		esac
+	done
+	if [[ ${#cargo_gates[@]} -eq 0 || ${#other_gates[@]} -eq 0 ]]; then
+		run_checks "$@"
+		return
+	fi
+	output=$(mktemp -d)
+	run_concurrently run_checks "${other_gates[@]}" >"$output/out" 2>"$output/err" &
+	pid=$!
+	run_checks "${cargo_gates[@]}" || status=1
+	wait "$pid" || other_status=1
+	cat "$output/out"
+	cat "$output/err" >&2
+	rm -rf -- "$output"
+	return $((status | other_status))
+}
+run_selected_checks "$@"

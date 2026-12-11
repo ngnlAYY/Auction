@@ -9,6 +9,7 @@ use std::fs::File;
 use std::io::{ErrorKind, Read};
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
+use std::sync::OnceLock;
 
 use sha2::{Digest, Sha256};
 
@@ -94,7 +95,13 @@ fn read_receipt(path: &std::path::Path) -> Result<Option<Vec<u8>>, ConfigError> 
 }
 
 /// 以 `/proc/self/exe` 计算正在运行的程序文件摘要；部署替换文件后旧进程仍指向原 inode。
+/// 该链接在进程内恒指同一 inode，结果按进程缓存，避免重复哈希整个程序文件。
 fn own_binary_sha256() -> Option<String> {
+    static DIGEST: OnceLock<Option<String>> = OnceLock::new();
+    DIGEST.get_or_init(compute_own_binary_sha256).clone()
+}
+
+fn compute_own_binary_sha256() -> Option<String> {
     let mut file = File::open("/proc/self/exe").ok()?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; 1 << 16];
