@@ -106,6 +106,8 @@ export function adminApiErrorMessage(code: string): string {
       return t("admin-error-invalid-delivery-id");
     case "invalid_delivery_command":
       return t("admin-error-invalid-delivery-command");
+    case "poll_in_progress":
+      return t("admin-error-poll-in-progress");
     case "stale_delivery_state":
       return t("admin-error-stale-delivery-state");
     case "delivery_sent_sighted":

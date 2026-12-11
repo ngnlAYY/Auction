@@ -18,10 +18,12 @@ describe("管理端错误文案", () => {
       expect(adminApiErrorMessage("invalid_mail_template")).toBe(
         "模板正文未通过校验。请检查必需与允许的占位符。",
       );
+      adminApiErrorMessage("poll_in_progress");
       expect(translate.mock.calls.map(([id]) => id)).toEqual([
         "admin-error-request-timeout",
         "admin-error-conflict",
         "admin-error-invalid-mail-template",
+        "admin-error-poll-in-progress",
       ]);
     } finally {
       translate.mockRestore();

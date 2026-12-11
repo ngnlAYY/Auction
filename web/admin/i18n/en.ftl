@@ -180,6 +180,7 @@ admin-error-world-not-found = The business world no longer exists. Reload the cu
 admin-error-invalid-delivery-id = Delivery ID is invalid.
 admin-error-invalid-delivery-command = This delivery command is not allowed in its current state; reload and try again.
 admin-error-stale-delivery-state = Delivery state or evidence changed. Check the latest details before retrying. For Sent proof, select the evidence again.
+admin-error-poll-in-progress = A mail poll is in progress. Wait for it to finish, then try again.
 admin-error-delivery-sent-sighted = Sent already contains mail for this settlement obligation; retry and mark-failed are blocked. Verify in game and close it with auction-cli settlement confirm-sent.
 admin-error-settlement-obligation-ineligible = The settlement obligation for this delivery can no longer be executed (the sale was voided, or this is not its current dispatch), or recovery has taken over its returned mail (only recovery may resend it); release and retry are blocked. Review it on the Settlement recovery page.
 admin-error-recovery-send-unattributed = The return cannot be attributed to a single send of the original delivery: more than one send may have reached the recipient before the return, or the delivery was sent again after the current return, so one mail may still be with the recipient. The confirmation was refused; review the original delivery's sends and the Sent folder manually.

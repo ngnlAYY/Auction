@@ -180,6 +180,7 @@ admin-error-world-not-found = 该业务世界已不存在，请重新加载当�
 admin-error-invalid-delivery-id = 投递 ID 无效。
 admin-error-invalid-delivery-command = 当前状态下不允许该投递命令，请刷新后重试。
 admin-error-stale-delivery-state = 投递状态或证据已变化，请核对最新详情后重试。提交 Sent 证明时请重新选择证据。
+admin-error-poll-in-progress = 邮件轮询正在进行中，请等待其结束后再试。
 admin-error-delivery-sent-sighted = Sent 中已出现该结算义务的邮件，禁止重试或判失败；请在游戏中核对后用 auction-cli settlement confirm-sent 收口。
 admin-error-settlement-obligation-ineligible = 该投递所属的结算义务已不可执行（成交已撤销，或这不是它的当前派发），或恢复流程已接管它被退回的邮件（重寄只由恢复流程处理），禁止释放或重试；请到“结算恢复”页核对。
 admin-error-recovery-send-unattributed = 退件不能唯一归属到原投递的一次发送：退件之前有多次可能已寄达的发送，或当前退件之后又有发送，其中一封邮件可能仍在对方手里。确认已拒绝，请人工核对原投递的发送记录与 Sent。

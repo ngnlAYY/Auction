@@ -116,6 +116,7 @@ const REJECTION_GROUPS: ReadonlyArray<readonly [number, Rejection, readonly stri
       "recovery_evidence_unresolved",
       "external_access_paused",
       "poll_rejected",
+      "poll_in_progress",
     ],
   ],
   [413, "this_attempt", ["body_too_large"]],
