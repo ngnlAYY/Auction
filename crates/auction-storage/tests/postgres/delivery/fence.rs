@@ -24,38 +24,25 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::delivery_rows::{frozen_notice, insert_pending_delivery};
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 const WORKER: &str = "delivery-fence-worker";
 
 /// 插入一条 Main 世界、不带 Credits/COD/装备的手工 Send；`manual` 来源不经过通知资格门。
 async fn insert_send(pool: &PgPool, recipient: &str) -> Uuid {
     let delivery_id = Uuid::new_v4();
-    let payload = json!({
-        "schema_version": 1,
-        "operation": "send",
-        "world": "main",
-        "external_mail_id": delivery_id.to_string(),
-        "template": "manual_notice",
-        "result_code": "test",
-        "user_key_user_id": null,
-        "credits": 0,
-        "cod": 0,
-        "attachment_ids": [],
-        "body": "Frozen body",
-    });
-    sqlx::query(
-        "INSERT INTO public.deliveries
-            (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status)
-         VALUES ($1, $2, decode(repeat('33', 32), 'hex'), 'manual', $3, $4, $5, 'pending')",
+    let payload = frozen_notice("send", "main", &delivery_id.to_string(), "manual_notice", "test");
+    insert_pending_delivery(
+        pool,
+        delivery_id,
+        0x33,
+        "manual",
+        &format!("fence:{delivery_id}"),
+        recipient,
+        &payload,
     )
-    .bind(delivery_id)
-    .bind(Uuid::new_v4())
-    .bind(format!("fence:{delivery_id}"))
-    .bind(recipient)
-    .bind(&payload)
-    .execute(pool)
-    .await
-    .expect("写入待发送投递");
+    .await;
     delivery_id
 }
 
@@ -112,11 +99,13 @@ pub(super) async fn fence_outcome(
 
 /// 该投递已冻结的 Send 尝试行数。
 async fn send_attempts(pool: &PgPool, delivery_id: Uuid) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM public.delivery_send_attempts WHERE delivery_id = $1")
-        .bind(delivery_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取 Send 尝试")
+    scalar(
+        pool,
+        "SELECT count(*) FROM public.delivery_send_attempts WHERE delivery_id = $1",
+        delivery_id,
+        "读取 Send 尝试",
+    )
+    .await
 }
 
 /// 手工 Send 所属发送节奏分组的高水位；尚未发送过时为 NULL。
@@ -124,9 +113,8 @@ async fn manual_cadence(pool: &PgPool) -> Option<Timestamp> {
     sqlx::query_scalar(
         "SELECT last_started_at FROM public.delivery_send_cadence WHERE category = 'manual'",
     )
-    .fetch_one(pool)
+    .one(pool, "读取手工发送节奏")
     .await
-    .expect("读取手工发送节奏")
 }
 
 /// 以冻结 Send 身份进入 sending，返回该身份供成功证明引用。
@@ -167,9 +155,8 @@ async fn audits(pool: &PgPool, delivery_id: Uuid, action: &str) -> i64 {
     )
     .bind(delivery_id.to_string())
     .bind(action)
-    .fetch_one(pool)
+    .one(pool, "读取投递审计")
     .await
-    .expect("读取投递审计")
 }
 
 /// 状态、外部引用、租约令牌与完成时间。
@@ -182,9 +169,8 @@ async fn delivery_row(
          FROM public.deliveries WHERE id = $1",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
+    .one(pool, "读取投递状态")
     .await
-    .expect("读取投递状态")
 }
 
 async fn sent_bindings(pool: &PgPool, external_mail_id: &str) -> Vec<(Uuid, i64, Option<i64>)> {
@@ -194,9 +180,8 @@ async fn sent_bindings(pool: &PgPool, external_mail_id: &str) -> Vec<(Uuid, i64,
          WHERE world_id = 'main' AND external_mail_id = $1",
     )
     .bind(external_mail_id)
-    .fetch_all(pool)
+    .all(pool, "读取 Sent 绑定")
     .await
-    .expect("读取 Sent 绑定")
 }
 
 #[tokio::test]
@@ -233,8 +218,6 @@ async fn postgres_sent_proof_binds_one_mid_and_identical_replay_adds_no_audit() 
         "重放不得改写已提交的终态"
     );
     assert_eq!(sent_bindings(pool, "1001").await.len(), 1);
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -287,8 +270,6 @@ async fn postgres_sent_proof_rejects_a_mid_already_bound_to_another_delivery() {
         sent_bindings(pool, "2002").await,
         vec![(second_id, second.fencing_version, Some(second.fencing_version))]
     );
-
-    store.postgres_pool().close().await;
 }
 
 /// 未过发送围栏（仍是 claimed）的领取不得写回外部结果：成功证明与确定失败都被拒绝，行保持
@@ -328,8 +309,6 @@ async fn postgres_claim_without_sending_fence_cannot_record_external_outcomes() 
     assert!(sent_bindings(pool, "3001").await.is_empty());
     assert_eq!(audits(pool, delivery_id, "delivery.succeed").await, 0);
     assert_eq!(audits(pool, delivery_id, "delivery.fail").await, 0);
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -359,9 +338,8 @@ async fn postgres_unknown_send_outcome_moves_to_manual_reconcile() {
         "SELECT status, failure_code, result_metadata FROM public.deliveries WHERE id = $1",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取投递终态");
+    .one(pool, "读取投递终态")
+    .await;
     assert_eq!(status, "manual_reconcile", "远端结果未知不得自动重发或判定失败");
     assert_eq!(failure.as_deref(), Some("transport_timeout"));
     assert_eq!(metadata["outcome_unknown"], json!(true));
@@ -371,8 +349,6 @@ async fn postgres_unknown_send_outcome_moves_to_manual_reconcile() {
     assert!(completed_at.is_some());
     assert_eq!(audits(pool, delivery_id, "delivery.outcome_unknown").await, 1);
     assert_eq!(audits(pool, delivery_id, "delivery.fail").await, 0);
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -394,16 +370,14 @@ async fn postgres_expired_lease_cannot_be_renewed_or_released() {
          WHERE id = $1",
     )
     .bind(delivery_id)
-    .execute(pool)
-    .await
-    .expect("把租约置为已过期");
+    .run(pool, "把租约置为已过期")
+    .await;
     let (expired_at, attempt_count): (Timestamp, i32) = sqlx::query_as(
         "SELECT lease_expires_at, attempt_count FROM public.deliveries WHERE id = $1",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取过期租约");
+    .one(pool, "读取过期租约")
+    .await;
 
     let now = Timestamp::now();
     assert!(
@@ -419,14 +393,11 @@ async fn postgres_expired_lease_cannot_be_renewed_or_released() {
         "SELECT lease_expires_at, attempt_count FROM public.deliveries WHERE id = $1",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取拒绝后的租约");
+    .one(pool, "读取拒绝后的租约")
+    .await;
     assert_eq!(lease_after, expired_at, "拒绝的续租不得延长租约");
     assert_eq!(attempts_after, attempt_count, "拒绝的释放不得撤销尝试计数");
     assert_eq!(audits(pool, delivery_id, "delivery.release").await, 0);
-
-    store.postgres_pool().close().await;
 }
 
 /// 围栏事务内 SQL 失败（运行账号失去 Send 尝试表的 INSERT，42501）且回滚成功：已执行的 sending
@@ -467,8 +438,6 @@ async fn postgres_fence_sql_error_rolls_back_as_fault_not_deferral() {
     // 确定回滚不是提交未知：原领取仍有效，可以释放回 pending 等下一轮重领。
     store.release(claim, Timestamp::now()).await.expect("确定回滚后可以安全释放领取");
     assert_eq!(delivery_row(pool, delivery_id).await.0, "pending");
-
-    store.postgres_pool().close().await;
 }
 
 /// 锁等待超时（55P03）同样是确定回滚的内部故障：另一事务持有发送节奏分组锁、会话 lock_timeout
@@ -476,8 +445,7 @@ async fn postgres_fence_sql_error_rolls_back_as_fault_not_deferral() {
 /// 留下写入，也没有消耗领取。
 #[tokio::test]
 async fn postgres_fence_lock_timeout_rolls_back_as_fault_not_deferral() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, maintenance) = support::TestDatabase::owner().await;
     let database_name: String = sqlx::query_scalar("SELECT current_database()")
         .fetch_one(maintenance.postgres_pool())
         .await
@@ -500,9 +468,8 @@ async fn postgres_fence_lock_timeout_rolls_back_as_fault_not_deferral() {
     sqlx::query(
         "SELECT category FROM public.delivery_send_cadence WHERE category = 'manual' FOR UPDATE",
     )
-    .execute(&mut *blocker)
-    .await
-    .expect("持有手工发送节奏分组锁");
+    .run(&mut *blocker, "持有手工发送节奏分组锁")
+    .await;
     assert_eq!(
         fence_outcome(&store, &claim).await,
         DeliveryFenceOutcome::Faulted(SafeErrorKind::REPOSITORY_FAILED),
@@ -520,7 +487,6 @@ async fn postgres_fence_lock_timeout_rolls_back_as_fault_not_deferral() {
     assert_eq!(send_attempts(pool, delivery_id).await, 1);
 
     maintenance.postgres_pool().close().await;
-    store.postgres_pool().close().await;
 }
 
 /// `[ST-P0-1]` 入站退件投递（`operation = "return"`）不带 expectation 时必须允许进入 `sending`，
@@ -534,33 +500,18 @@ async fn postgres_return_delivery_enters_sending_without_expectation_and_send_or
     let insert_op =
         |origin_kind: &'static str, operation: &'static str, recipient: &'static str| async move {
             let delivery_id = Uuid::new_v4();
-            let payload = json!({
-                "schema_version": 1,
-                "operation": operation,
-                "world": "main",
-                "external_mail_id": delivery_id.to_string(),
-                "template": "manual_notice",
-                "result_code": "test",
-                "user_key_user_id": null,
-                "credits": 0,
-                "cod": 0,
-                "attachment_ids": [],
-                "body": "Frozen body",
-            });
-            sqlx::query(
-                "INSERT INTO public.deliveries
-                (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status)
-             VALUES ($1, $2, decode(repeat('33', 32), 'hex'), $3, $4, $5, $6, 'pending')",
+            let payload =
+                frozen_notice(operation, "main", &delivery_id.to_string(), "manual_notice", "test");
+            insert_pending_delivery(
+                pool,
+                delivery_id,
+                0x33,
+                origin_kind,
+                &format!("fence:{delivery_id}"),
+                recipient,
+                &payload,
             )
-            .bind(delivery_id)
-            .bind(Uuid::new_v4())
-            .bind(origin_kind)
-            .bind(format!("fence:{delivery_id}"))
-            .bind(recipient)
-            .bind(&payload)
-            .execute(pool)
-            .await
-            .expect("写入测试投递");
+            .await;
             delivery_id
         };
 
@@ -579,9 +530,8 @@ async fn postgres_return_delivery_enters_sending_without_expectation_and_send_or
     .bind(return_id.to_string())
     .bind(now)
     .bind(return_id)
-    .execute(pool)
-    .await
-    .expect("写入入站邮件");
+    .run(pool, "写入入站邮件")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_commands
             (command_id, request_digest, mail_id, result_payload)
@@ -591,9 +541,8 @@ async fn postgres_return_delivery_enters_sending_without_expectation_and_send_or
     )
     .bind(Uuid::new_v4())
     .bind(inbound_id)
-    .execute(pool)
-    .await
-    .expect("写入入站命令");
+    .run(pool, "写入入站命令")
+    .await;
 
     let send_id = insert_op("manual", "send", "Send Player").await;
     let take_id = insert_op("manual", "take", "Take Player").await;
@@ -635,8 +584,6 @@ async fn postgres_return_delivery_enters_sending_without_expectation_and_send_or
         "无 expectation 的 take 必须被拒绝"
     );
     assert_eq!(delivery_row(pool, take_id).await.0, "claimed");
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -648,9 +595,8 @@ async fn postgres_sent_proof_replay_ignores_sweep_retries_metadata() {
         "UPDATE public.deliveries SET result_metadata = '{\"sweep_retries\": 2}'::jsonb WHERE id = $1",
     )
     .bind(delivery_id)
-    .execute(pool)
-    .await
-    .expect("预置 sweep_retries 字段");
+    .run(pool, "预置 sweep_retries 字段")
+    .await;
 
     let claim = claim_for(&claim_due(&store).await, delivery_id);
     let expectation = fence(&store, &claim).await;
@@ -660,12 +606,13 @@ async fn postgres_sent_proof_replay_ignores_sweep_retries_metadata() {
         .succeed(claim.clone(), result.clone(), Timestamp::now())
         .await
         .expect("首次 Sent 收口应成功并保留 sweep_retries");
-    let stored_meta: serde_json::Value =
-        sqlx::query_scalar("SELECT result_metadata FROM public.deliveries WHERE id = $1")
-            .bind(delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取 result_metadata");
+    let stored_meta: serde_json::Value = scalar(
+        pool,
+        "SELECT result_metadata FROM public.deliveries WHERE id = $1",
+        delivery_id,
+        "读取 result_metadata",
+    )
+    .await;
     assert_eq!(stored_meta["sweep_retries"], 2);
     assert_eq!(audits(pool, delivery_id, "delivery.succeed").await, 1);
 
@@ -675,6 +622,4 @@ async fn postgres_sent_proof_replay_ignores_sweep_retries_metadata() {
         .await
         .expect("含动态合并字段 sweep_retries 时重放仍应幂等成功");
     assert_eq!(audits(pool, delivery_id, "delivery.succeed").await, 1, "重放不得追加成功审计");
-
-    store.postgres_pool().close().await;
 }

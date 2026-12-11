@@ -1,6 +1,8 @@
 //! 000134 新表的单列与复合外键最小违反行；世界外键由同表 CHECK 先拦截。
 
 use super::support::Case;
+use crate::support::fixtures::assert_constraint;
+use crate::support::query_ext::FetchExt;
 
 fn fk(table: &'static str, constraint: &'static str, sql: &'static str) -> Case {
     Case { table, constraint, state: "23503", sql }
@@ -271,8 +273,7 @@ async fn postgres_command_foreign_keys_are_checked_at_commit() {
     use super::support::seed_graph;
     use crate::support::TestDatabase;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool: PgPool = owner.postgres_pool().clone();
     seed_graph(&pool).await;
 
@@ -290,15 +291,12 @@ async fn postgres_command_foreign_keys_are_checked_at_commit() {
     let error = super::super::support::execute(&pool, &custody_event(missing, 4, missing_proof))
         .await
         .expect_err("缺少命令行必须在提交时失败");
-    let database_error = error.as_database_error().expect("期望服务端 SQLSTATE");
-    assert_eq!(database_error.code().as_deref(), Some("23503"));
-    assert_eq!(database_error.constraint(), Some("c4_custody_event_command_fk"));
+    assert_constraint(&error, "23503", "c4_custody_event_command_fk");
     let remaining: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_custody_events WHERE command_id=$1",
     )
     .bind(uuid::Uuid::parse_str(missing).expect("命令 UUID"))
-    .fetch_one(&pool)
-    .await
-    .expect("读取回滚后的通知");
+    .one(&pool, "读取回滚后的通知")
+    .await;
     assert_eq!(remaining, 0, "失败提交不能留下子事实");
 }

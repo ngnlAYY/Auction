@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::{alert_policy, assert_rejected, seed_user};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 告警信号 kind/scope/source 闭集的数据库约束。
 const IDENTITY_CHECK: &str = "operations_alert_signals_identity_check";
@@ -70,8 +71,6 @@ async fn postgres_operations_alert_sources_migration_registers_breaking_extensio
         .unwrap_or_else(|error| panic!("迁移 {version} 必须登记兼容等级：{error}"));
         assert_eq!(level, "breaking", "放宽告警闭集后旧程序无法解析新取值");
     }
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -176,8 +175,6 @@ async fn postgres_operations_alert_closed_sets_accept_new_kinds_and_reject_unkno
         insert_signal(&store, "wrong-scope", "credential_invalid", "credential", "credential")
             .await;
     assert_rejected(wrong_scope, "23514", IDENTITY_CHECK);
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -230,8 +227,6 @@ async fn postgres_operations_alert_new_sources_read_quiet_watermarks() {
         assert!(observation.available, "{} 在空库上应可用", source.as_str());
         assert!(observation.signals.is_empty(), "{} 在空库上不得产生 signal", source.as_str());
     }
-
-    store.postgres_pool().close().await;
 }
 
 /// PR #34 审查：主机报告省略 `--restore-drill-dir` 时演练种类未检查，已有的
@@ -287,9 +282,8 @@ async fn postgres_host_report_without_drill_dir_keeps_restore_drill_alert() {
                                 WHERE kind = $1 AND active)",
             )
             .bind(kind)
-            .fetch_one(&pool)
+            .one(&pool, "读取活动信号")
             .await
-            .expect("读取活动信号")
         }
     };
 
@@ -314,8 +308,6 @@ async fn postgres_host_report_without_drill_dir_keeps_restore_drill_alert() {
     ))
     .await;
     assert!(!active("restore_drill_overdue").await);
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -342,9 +334,8 @@ async fn postgres_payment_mail_unsent_counts_awaiting_payment_after_deadline() {
     .bind(equipment_id)
     .bind(format!("unsent-eid-{equipment_id}"))
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入测试装备");
+    .run(pool, "写入测试装备")
+    .await;
     sqlx::query(
         "INSERT INTO public.auctions
             (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
@@ -380,9 +371,8 @@ async fn postgres_payment_mail_unsent_counts_awaiting_payment_after_deadline() {
         },
         "bidding_version": 2
     }))
-    .execute(pool)
-    .await
-    .expect("写入测试场次");
+    .run(pool, "写入测试场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.lots
             (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
@@ -393,9 +383,8 @@ async fn postgres_payment_mail_unsent_counts_awaiting_payment_after_deadline() {
     .bind(auction_id)
     .bind(equipment_id)
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入测试 lot");
+    .run(pool, "写入测试 lot")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_commands
             (command_id, command_kind, aggregate_id, request_hash, result_code)
@@ -404,9 +393,8 @@ async fn postgres_payment_mail_unsent_counts_awaiting_payment_after_deadline() {
     .bind(command_id)
     .bind(auction_id)
     .bind([9_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入测试命令");
+    .run(pool, "写入测试命令")
+    .await;
     for (id, kind) in [
         (payment_obligation, "winner_equipment_cod"),
         (seller_obligation, "seller_payout"),
@@ -435,9 +423,8 @@ async fn postgres_payment_mail_unsent_counts_awaiting_payment_after_deadline() {
         .bind(amount)
         .bind(equipment_id)
         .bind(prerequisite)
-        .execute(pool)
-        .await
-        .expect("写入测试义务");
+        .run(pool, "写入测试义务")
+        .await;
     }
     sqlx::query(
         "INSERT INTO public.settlement_recoveries
@@ -457,9 +444,8 @@ async fn postgres_payment_mail_unsent_counts_awaiting_payment_after_deadline() {
     .bind(now - auction_time::Duration::minutes(5))
     .bind(now - auction_time::Duration::hours(1))
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入测试恢复");
+    .run(pool, "写入测试恢复")
+    .await;
 
     let snapshot = store
         .snapshot(now, OperationsAlertCollectionOverdueRead::Skip)
@@ -469,8 +455,6 @@ async fn postgres_payment_mail_unsent_counts_awaiting_payment_after_deadline() {
     assert_eq!(recovery.payment_overdue_count, 0);
     assert_eq!(recovery.payment_mail_unsent_count, 1);
     assert!(recovery.oldest_payment_mail_unsent_age_seconds >= 300);
-
-    store.postgres_pool().close().await;
 }
 
 /// 换季告警统计的是旧场未完成义务，不是未来边界场自身的义务。
@@ -517,9 +501,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     .bind(equipment_id)
     .bind(format!("season-eid-{equipment_id}"))
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入换季测试装备");
+    .run(pool, "写入换季测试装备")
+    .await;
     for (id, status, intake) in [(old_auction, "settled", None::<auction_time::Timestamp>)] {
         sqlx::query(
             "INSERT INTO public.auctions
@@ -538,9 +521,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
         .bind(now)
         .bind(intake)
         .bind(&policy)
-        .execute(pool)
-        .await
-        .expect("写入换季测试场次");
+        .run(pool, "写入换季测试场次")
+        .await;
     }
     sqlx::query(
         "INSERT INTO public.auctions
@@ -554,9 +536,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     .bind(i32::try_from(now.timestamp() % 1_000_000).expect("sequence") + 2)
     .bind(now)
     .bind(&policy)
-    .execute(pool)
-    .await
-    .expect("写入论坛可扫描场次");
+    .run(pool, "写入论坛可扫描场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_forum_sync
             (auction_id, status, thread_id, thread_url, title, body,
@@ -568,9 +549,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     .bind(old_auction)
     .bind(now)
     .bind(live_auction)
-    .execute(pool)
-    .await
-    .expect("写入论坛页数观察");
+    .run(pool, "写入论坛页数观察")
+    .await;
 
     // 未来 intake 场次与 target 必须在同一事务提交，延迟约束才能看到一致的一对。
     let mut target_tx = pool.begin().await.expect("开启未来边界事务");
@@ -587,17 +567,15 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     .bind(now)
     .bind(now + auction_time::Duration::days(1))
     .bind(&policy)
-    .execute(&mut *target_tx)
-    .await
-    .expect("写入未来换季边界场次");
+    .run(&mut *target_tx, "写入未来换季边界场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_intake_targets (world_id, auction_id, target_status)
          VALUES ('isekai', $1, 'draft')",
     )
     .bind(future_auction)
-    .execute(&mut *target_tx)
-    .await
-    .expect("写入未来换季边界目标");
+    .run(&mut *target_tx, "写入未来换季边界目标")
+    .await;
     target_tx.commit().await.expect("提交未来边界事务");
     sqlx::query(
         "INSERT INTO public.lots
@@ -609,9 +587,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     .bind(old_auction)
     .bind(equipment_id)
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入换季测试 lot");
+    .run(pool, "写入换季测试 lot")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_commands
             (command_id, command_kind, aggregate_id, request_hash, result_code)
@@ -620,9 +597,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     .bind(command_id)
     .bind(old_auction)
     .bind([8_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入换季测试命令");
+    .run(pool, "写入换季测试命令")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_obligations
             (id, auction_id, lot_id, world_id, origin_command_id, policy_version,
@@ -636,9 +612,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     .bind(lot_id)
     .bind(command_id)
     .bind(equipment_id)
-    .execute(pool)
-    .await
-    .expect("写入换季测试义务");
+    .run(pool, "写入换季测试义务")
+    .await;
 
     let snapshot = store
         .snapshot(now, OperationsAlertCollectionOverdueRead::Skip)
@@ -651,9 +626,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
         "SELECT updated_at FROM public.auction_forum_sync WHERE auction_id = $1",
     )
     .bind(live_auction)
-    .fetch_one(pool)
-    .await
-    .expect("读取论坛业务更新时间");
+    .one(pool, "读取论坛业务更新时间")
+    .await;
     store
         .record_topic_page_count(auction_domain::AuctionId::from_uuid(live_auction), 10, 10)
         .await
@@ -662,9 +636,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
         "SELECT updated_at FROM public.auction_forum_sync WHERE auction_id = $1",
     )
     .bind(live_auction)
-    .fetch_one(pool)
-    .await
-    .expect("读取论坛业务更新时间");
+    .one(pool, "读取论坛业务更新时间")
+    .await;
     assert_eq!(updated_before, updated_after, "页数观察不能重置论坛业务失败年龄");
     let snapshot = store
         .snapshot(now, OperationsAlertCollectionOverdueRead::Skip)
@@ -695,9 +668,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     )
     .bind(live_auction)
     .bind(now - auction_time::Duration::days(8))
-    .execute(pool)
-    .await
-    .expect("设置过期论坛页数观察");
+    .run(pool, "设置过期论坛页数观察")
+    .await;
     let snapshot = store
         .snapshot(now, OperationsAlertCollectionOverdueRead::Skip)
         .await
@@ -731,9 +703,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     .bind(buyer_id)
     .bind(equipment_id)
     .bind(obligation_id)
-    .execute(pool)
-    .await
-    .expect("写入换季 contingent 退款");
+    .run(pool, "写入换季 contingent 退款")
+    .await;
     let snapshot = store
         .snapshot(now, OperationsAlertCollectionOverdueRead::Skip)
         .await
@@ -760,9 +731,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     .bind(command_id)
     .bind(equipment_id)
     .bind(obligation_id)
-    .execute(pool)
-    .await
-    .expect("写入换季人工对账义务");
+    .run(pool, "写入换季人工对账义务")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_obligation_fulfillments
             (obligation_id, execution_state, dispatch_world, delivery_operation, completed_at)
@@ -770,9 +740,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     )
     .bind(manual_seller_id)
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入换季人工对账 fulfillment");
+    .run(pool, "写入换季人工对账 fulfillment")
+    .await;
     let snapshot = store
         .snapshot(now, OperationsAlertCollectionOverdueRead::Skip)
         .await
@@ -798,9 +767,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     .bind(lot_id)
     .bind(command_id)
     .bind(equipment_id)
-    .execute(pool)
-    .await
-    .expect("写入换季 failed 义务");
+    .run(pool, "写入换季 failed 义务")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_obligation_fulfillments
             (obligation_id, execution_state, dispatch_world, delivery_operation, completed_at)
@@ -808,9 +776,8 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     )
     .bind(failed_return_id)
     .bind(now)
-    .execute(pool)
-    .await
-    .expect("写入换季 failed fulfillment");
+    .run(pool, "写入换季 failed fulfillment")
+    .await;
     let snapshot = store
         .snapshot(now, OperationsAlertCollectionOverdueRead::Skip)
         .await
@@ -820,7 +787,6 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
         3,
         "仍欠付的 failed 义务必须计入换季告警"
     );
-    store.postgres_pool().close().await;
 }
 
 /// Sent 页数只读取当前 active 凭据的近期完整枚举；旧凭据与过期观察不能冒充。
@@ -856,9 +822,8 @@ async fn postgres_sent_page_count_is_scoped_to_current_credential_and_recent_sca
         .bind(status)
         .bind(version)
         .bind(created_at)
-        .execute(pool)
-        .await
-        .expect("写入页数测试凭据");
+        .run(pool, "写入页数测试凭据")
+        .await;
     }
     for (credential, version, pages, observed_at) in [
         (old_credential, 1_i64, 99_i32, now - auction_time::Duration::days(1)),
@@ -874,9 +839,8 @@ async fn postgres_sent_page_count_is_scoped_to_current_credential_and_recent_sca
         .bind(version)
         .bind(pages)
         .bind(observed_at)
-        .execute(pool)
-        .await
-        .expect("写入 Sent 页数检查点");
+        .run(pool, "写入 Sent 页数检查点")
+        .await;
     }
     sqlx::query(
         "INSERT INTO public.mail_poll_state
@@ -884,9 +848,8 @@ async fn postgres_sent_page_count_is_scoped_to_current_credential_and_recent_sca
          VALUES ('main', $1, $1, 0, 1)",
     )
     .bind(now - auction_time::Duration::seconds(30))
-    .execute(pool)
-    .await
-    .expect("写入邮件轮询状态");
+    .run(pool, "写入邮件轮询状态")
+    .await;
 
     let snapshot = store
         .snapshot(now, OperationsAlertCollectionOverdueRead::Skip)
@@ -904,9 +867,8 @@ async fn postgres_sent_page_count_is_scoped_to_current_credential_and_recent_sca
     )
     .bind(current_credential)
     .bind(now - auction_time::Duration::days(8))
-    .execute(pool)
-    .await
-    .expect("设置过期页数观察");
+    .run(pool, "设置过期页数观察")
+    .await;
     let snapshot = store
         .snapshot(now, OperationsAlertCollectionOverdueRead::Skip)
         .await
@@ -1170,8 +1132,6 @@ async fn postgres_operations_alert_webhook_ledger_claims_and_finishes_independen
         Some(expires_at.timestamp_micros()),
     );
     assert_eq!(explicit.sending_at, None);
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -1230,7 +1190,6 @@ async fn postgres_operations_alert_webhook_retry_uses_signal_kind_without_payloa
         )
         .await
         .expect("写入成功终态");
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -1324,7 +1283,6 @@ async fn postgres_operations_alert_webhook_respects_silence_window() {
             .is_some(),
         "静默到期后应恢复 webhook 重复通知"
     );
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -1427,7 +1385,6 @@ async fn postgres_operations_alert_claim_keeps_active_summary_and_enqueue_preser
             .is_some(),
         "静默到期后应恢复重复通知"
     );
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -1478,7 +1435,6 @@ async fn postgres_operations_alert_webhook_retry_exhausted_is_terminal_failure()
     .expect("读取耗尽终态");
     assert_eq!(status, "failed");
     assert_eq!(failure_code.as_deref(), Some("retry_exhausted"));
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -1539,7 +1495,6 @@ async fn postgres_mail_poller_paused_since_ignores_forced_poll_updates() {
         poller.paused_since.expect("暂停时间").timestamp_micros(),
         paused_at.timestamp_micros()
     );
-    store.postgres_pool().close().await;
 }
 
 /// 上一活动周期遗留的 manual_reconcile 只保留未知结果，不能永久阻断同一 fingerprint 的新事件。
@@ -1630,7 +1585,6 @@ async fn postgres_webhook_generation_allows_new_incident_after_manual_reconcile(
     .await
     .expect("读取两个周期的投递");
     assert_eq!(generations, vec![("manual_reconcile".to_owned(), 1), ("sending".to_owned(), 2)]);
-    store.postgres_pool().close().await;
 }
 
 /// webhook 运营视图只返回安全投影：状态、kind/source/scope、尝试与时间，不含 payload。
@@ -1673,7 +1627,6 @@ async fn postgres_webhook_operational_view_lists_safe_projection() {
     assert_eq!(entries[0].source, OperationsAlertSource::Process);
     assert_eq!(entries[0].scope, "worker");
     assert_eq!(entries[0].failure_code.as_deref(), Some("outcome_unknown"));
-    store.postgres_pool().close().await;
 }
 
 /// 只记录 `created` 阶段次数的通知指标替身。
@@ -1716,8 +1669,7 @@ impl auction_application::notification_metrics::NotificationRecorder for Created
 /// 租约到期后重新领取同一批次不新建投递，也不再计。以运行账号执行。
 #[tokio::test]
 async fn postgres_operations_alert_new_batch_counts_created_once_and_reclaim_does_not() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, admin) = support::TestDatabase::owner().await;
     use sha2::Digest as _;
     let fingerprint: [u8; 32] =
         sha2::Sha256::digest(b"operations-alert:v1\0service_missing\0worker").into();
@@ -1768,7 +1720,6 @@ async fn postgres_operations_alert_new_batch_counts_created_once_and_reclaim_doe
     assert_eq!(counter.created.lock().expect("计数锁").len(), 1);
 
     service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 /// 写入一条到期的 Take 结果未知信号（session_changed 原因，摘要约 325 字节，超过 256 的正文下限）
@@ -1777,8 +1728,7 @@ async fn claim_long_summary_batch(
     max_body_bytes: usize,
 ) -> auction_application::operations::OperationsAlertBatchClaim {
     use sha2::Digest as _;
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, admin) = support::TestDatabase::owner().await;
     let fingerprint: [u8; 32] = sha2::Sha256::digest(
         b"operations-alert:v1\0settlement_return_take_unknown\0session_changed",
     )
@@ -1936,8 +1886,6 @@ async fn postgres_operations_alert_acknowledge_replays_and_rejects_identity_reus
     .await
     .expect("读取操作者事实");
     assert_eq!(facts, 1, "重放与冲突都不得追加事实");
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -2113,8 +2061,6 @@ async fn postgres_operations_alert_actions_bind_to_the_observed_incident() {
     assert!(updated.silenced_until.is_some());
     assert!(updated.next_notify_at >= updated.silenced_until);
     assert_eq!(count_facts().await, 4);
-
-    store.postgres_pool().close().await;
 }
 
 /// 单个邮箱的轮询状态读取只投影状态行本身；暂停状态如实返回。
@@ -2142,8 +2088,6 @@ async fn postgres_admin_mail_poll_state_reads_paused_mailbox() {
         (state.mailbox_key.as_str(), state.paused, state.consecutive_failures, state.state_version),
         ("main", true, 2, 3)
     );
-
-    store.postgres_pool().close().await;
 }
 
 /// 写入一条告警台夹具 signal：活动行带下次通知时间，已恢复行带恢复时间且没有下次通知，
@@ -2247,6 +2191,4 @@ async fn postgres_alert_console_lists_each_status_with_active_and_resolved_signa
         (0, 1, 0)
     );
     assert!(delivery_history.entries.is_empty());
-
-    store.postgres_pool().close().await;
 }

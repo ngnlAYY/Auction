@@ -30,6 +30,7 @@ use super::{evidence, insert_inbound, insert_sent_fulfillment};
 use crate::recovery_returns::{insert_sale, settlement_minute};
 use crate::support;
 use crate::support::fixtures::alert_policy;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const PAYOUT: i64 = 90;
 
@@ -129,9 +130,8 @@ pub(super) async fn signal(pool: &PgPool, kind: &str, scope: &str) -> Option<(bo
     )
     .bind(kind)
     .bind(scope)
-    .fetch_optional(pool)
+    .opt(pool, "读取告警信号")
     .await
-    .expect("读取告警信号")
 }
 
 pub(super) async fn enable_alerts(store: &auction_storage::DatabaseStore) {
@@ -173,9 +173,8 @@ async fn postgres_settlement_return_alerts_follow_open_cases_and_close_on_closur
         "SELECT fingerprint, webhook_generation FROM public.operations_alert_signals
          WHERE kind = 'settlement_return_pending' AND source = 'fulfillment'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取告警指纹");
+    .one(pool, "读取告警指纹")
+    .await;
     let fingerprint: [u8; 32] = fingerprint.try_into().expect("指纹 32 字节");
     let acknowledge = OperationsAlertAcknowledgeCommand::new(
         Uuid::new_v4(),
@@ -264,9 +263,8 @@ async fn postgres_take_unknown_moves_case_to_take_unknown_alert() {
         "SELECT delivery_id FROM public.settlement_return_actions WHERE return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取 Take 投递");
+    .one(pool, "读取 Take 投递")
+    .await;
     sqlx::query(
         "UPDATE public.deliveries
          SET status = 'manual_reconcile', fencing_version = 1, attempt_count = 1,
@@ -275,9 +273,8 @@ async fn postgres_take_unknown_moves_case_to_take_unknown_alert() {
          WHERE id = $1",
     )
     .bind(take)
-    .execute(pool)
-    .await
-    .expect("模拟 Take 结果未知");
+    .run(pool, "模拟 Take 结果未知")
+    .await;
     store.settle_due_return_take(Timestamp::now()).await.expect("收口 Take").expect("必须收口");
     let detail = store.settlement_return_detail(case).await.expect("案件详情");
     assert_eq!(detail.summary.status, SettlementReturnCaseStatus::TakeUnknown);

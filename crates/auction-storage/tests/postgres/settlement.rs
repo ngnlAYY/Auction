@@ -56,10 +56,12 @@ use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures::assert_sqlstate;
 use crate::support::fixtures::stable_id;
 use crate::support::live_auction::{
     BID_STEP, LiveAuction, LiveAuctionSpec, START_PRICE, bid, final_phase, seed_live_auction,
 };
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 pub(crate) const SEED: &str = "settlement-e2e";
 pub(crate) const SELLER: &str = "settle-seller";
@@ -86,9 +88,8 @@ async fn obligation_rows(pool: &sqlx::PgPool, auction_id: Uuid) -> BTreeSet<(Uui
          WHERE auction_id = $1",
     )
     .bind(auction_id)
-    .fetch_all(pool)
+    .all(pool, "读取结算义务")
     .await
-    .expect("读取结算义务")
     .into_iter()
     .collect()
 }
@@ -154,9 +155,8 @@ pub(crate) async fn settle_through_ports(
         "SELECT max(effective_end_at) FROM public.lots WHERE auction_id = $1 AND status = 'live'",
     )
     .bind(seeded.auction_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取最晚 lot 截止");
+    .one(pool, "读取最晚 lot 截止")
+    .await;
     assert_eq!(claim.due_at, latest_end);
     assert!(!claim.completion_only);
 
@@ -181,43 +181,45 @@ pub(crate) async fn settle_through_ports(
 
 #[tokio::test]
 async fn postgres_settlement_claims_settles_replays_and_completes_as_runtime_account() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let seeded = seed(&admin).await;
     let pool = admin.postgres_pool();
     let Settled { claim, command, plan, settlements, now } =
         settle_through_ports(&admin, &service, &seeded).await;
 
     // 场次与 lot 终态。
-    let status: String = sqlx::query_scalar("SELECT status FROM public.auctions WHERE id = $1")
-        .bind(seeded.auction_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取场次状态");
+    let status: String = scalar(
+        pool,
+        "SELECT status FROM public.auctions WHERE id = $1",
+        seeded.auction_id,
+        "读取场次状态",
+    )
+    .await;
     assert_eq!(status, "settled");
     let (sold_status, leader): (String, Option<Uuid>) =
         sqlx::query_as("SELECT status, leader_user_id FROM public.lots WHERE id = $1")
             .bind(seeded.lots[SOLD])
-            .fetch_one(pool)
-            .await
-            .expect("读取成交 lot");
+            .one(pool, "读取成交 lot")
+            .await;
     assert_eq!(sold_status, "sold");
     assert_eq!(leader, Some(seeded.bidders[1]), "最高出价者成交");
-    let unsold_status: String = sqlx::query_scalar("SELECT status FROM public.lots WHERE id = $1")
-        .bind(seeded.lots[UNSOLD])
-        .fetch_one(pool)
-        .await
-        .expect("读取流拍 lot");
+    let unsold_status: String = scalar(
+        pool,
+        "SELECT status FROM public.lots WHERE id = $1",
+        seeded.lots[UNSOLD],
+        "读取流拍 lot",
+    )
+    .await;
     assert_eq!(unsold_status, "unsold");
 
     // 成交价与结算明细一致。
-    let end_price: i64 =
-        sqlx::query_scalar("SELECT end_price FROM public.lot_settlements WHERE lot_id = $1")
-            .bind(seeded.lots[SOLD])
-            .fetch_one(pool)
-            .await
-            .expect("读取成交明细");
+    let end_price: i64 = scalar(
+        pool,
+        "SELECT end_price FROM public.lot_settlements WHERE lot_id = $1",
+        seeded.lots[SOLD],
+        "读取成交明细",
+    )
+    .await;
     assert_eq!(end_price, START_PRICE + 2 * BID_STEP);
     assert_eq!(plan.lines.len(), 2, "两件 lot 都有结算明细");
 
@@ -277,12 +279,13 @@ async fn postgres_settlement_claims_settles_replays_and_completes_as_runtime_acc
         lifecycle,
         [("auction.final_phase_entered", 1), ("auction.settling", 1), ("auction.settled", 2)]
     );
-    let settled_at: Timestamp =
-        sqlx::query_scalar("SELECT settled_at FROM public.auctions WHERE id = $1")
-            .bind(seeded.auction_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取结算时间");
+    let settled_at: Timestamp = scalar(
+        pool,
+        "SELECT settled_at FROM public.auctions WHERE id = $1",
+        seeded.auction_id,
+        "读取结算时间",
+    )
+    .await;
     let created_at = |kind: &str| {
         page.events.iter().find(|event| event.kind == kind).map(|event| event.created_at)
     };
@@ -305,15 +308,13 @@ async fn postgres_settlement_claims_settles_replays_and_completes_as_runtime_acc
         "SELECT settlement_complete_command_id FROM public.auctions WHERE id = $1",
     )
     .bind(seeded.auction_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取结算事务写入的完成 fence");
+    .one(pool, "读取结算事务写入的完成 fence")
+    .await;
     assert_eq!(completion_marker, Some(claim.settlement_command_id.as_uuid()));
     let expired_lease_until: Timestamp =
         sqlx::query_scalar("SELECT clock_timestamp() - interval '1 second'")
-            .fetch_one(pool)
-            .await
-            .expect("读取数据库过期租约时刻");
+            .one(pool, "读取数据库过期租约时刻")
+            .await;
     let expired = sqlx::query(
         "UPDATE public.auctions
          SET settlement_complete_command_id = NULL, settlement_next_attempt_at = $2
@@ -321,9 +322,8 @@ async fn postgres_settlement_claims_settles_replays_and_completes_as_runtime_acc
     )
     .bind(seeded.auction_id)
     .bind(expired_lease_until)
-    .execute(pool)
-    .await
-    .expect("模拟旧版 settled 行的未完成 lease");
+    .run(pool, "模拟旧版 settled 行的未完成 lease")
+    .await;
     assert_eq!(expired.rows_affected(), 1);
     let mut expired_claim = claim.clone();
     expired_claim.lease_until = expired_lease_until;
@@ -335,9 +335,8 @@ async fn postgres_settlement_claims_settles_replays_and_completes_as_runtime_acc
         "SELECT settlement_complete_command_id FROM public.auctions WHERE id = $1",
     )
     .bind(seeded.auction_id)
-    .fetch_one(pool)
-    .await
-    .expect("确认过期 claim 未写入完成标记");
+    .one(pool, "确认过期 claim 未写入完成标记")
+    .await;
     assert_eq!(completion_marker_after_expiry, None);
 
     // 过期后重新领取会换新截止；旧 claim 被 fencing，新 claim 可写标记。
@@ -360,9 +359,8 @@ async fn postgres_settlement_claims_settles_replays_and_completes_as_runtime_acc
         "SELECT settlement_complete_command_id FROM public.auctions WHERE id = $1",
     )
     .bind(seeded.auction_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取已写入的完成标记");
+    .one(pool, "读取已写入的完成标记")
+    .await;
     assert_eq!(written_completion_marker, Some(claim.settlement_command_id.as_uuid()));
 
     service.complete(expired_claim, now).await.expect("同命令已写入的完成标记允许过期重放");
@@ -373,7 +371,6 @@ async fn postgres_settlement_claims_settles_replays_and_completes_as_runtime_acc
     assert!(again.is_empty(), "已完成的结算不得再次领取");
 
     service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 /// 场次当前的结算尝试次数与最近失败码。
@@ -383,9 +380,8 @@ async fn settlement_attempt_state(pool: &sqlx::PgPool, auction_id: Uuid) -> (i32
          FROM public.auctions WHERE id = $1",
     )
     .bind(auction_id)
-    .fetch_one(pool)
+    .one(pool, "读取结算尝试状态")
     .await
-    .expect("读取结算尝试状态")
 }
 
 /// 结算失败重试审计的元数据，按发生顺序。
@@ -397,18 +393,15 @@ async fn settlement_retry_audits(pool: &sqlx::PgPool, auction_id: Uuid) -> Vec<s
          ORDER BY occurred_at",
     )
     .bind(auction_id.to_string())
-    .fetch_all(pool)
+    .all(pool, "读取结算失败审计")
     .await
-    .expect("读取结算失败审计")
 }
 
 /// 结算失败经生产端口记录（运行账号）：空说明失败关闭，不推进尝试也不追加审计；有效失败按
 /// 数据库退避表推进尝试，并把安全说明与失败码同事务写入重试审计（不变量 5、8）。
 #[tokio::test]
 async fn postgres_settlement_failure_records_safe_detail_in_retry_audit() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let seeded = seed(&admin).await;
     let pool = admin.postgres_pool();
     let lifecycle = DatabaseAuctionLifecycleCommands::new(
@@ -455,16 +448,13 @@ async fn postgres_settlement_failure_records_safe_detail_in_retry_audit() {
     assert_eq!(audits[0]["automatic_retry"], true);
 
     service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 /// 结算窗口（领取后、结算提交前）内，本人出价及总数与同一响应里的代理按同一范围照常显示；
 /// 竞价日志仍不对 settling 场次开放；世界停用后 settling 场次的出价与代理一并隐藏。
 #[tokio::test]
 async fn postgres_my_bids_keep_bids_and_proxies_visible_while_settling() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let seeded = seed(&admin).await;
     let pool = admin.postgres_pool();
     let commands = DatabaseCompetitionCommands::new(Arc::new(service.clone()));
@@ -505,11 +495,13 @@ async fn postgres_my_bids_keep_bids_and_proxies_visible_while_settling() {
         .await
         .expect("领取到期结算");
     assert_eq!(claims.len(), 1, "只有本场次到期");
-    let status: String = sqlx::query_scalar("SELECT status FROM public.auctions WHERE id = $1")
-        .bind(seeded.auction_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取场次状态");
+    let status: String = scalar(
+        pool,
+        "SELECT status FROM public.auctions WHERE id = $1",
+        seeded.auction_id,
+        "读取场次状态",
+    )
+    .await;
     assert_eq!(status, "settling");
 
     let request = PublicMyBidsRequest {
@@ -541,9 +533,8 @@ async fn postgres_my_bids_keep_bids_and_proxies_visible_while_settling() {
     assert!(bid_log.is_none(), "竞价日志不对 settling 场次开放");
 
     sqlx::query("UPDATE public.worlds SET enabled = false WHERE id = 'main'")
-        .execute(pool)
-        .await
-        .expect("停用世界");
+        .run(pool, "停用世界")
+        .await;
     let hidden =
         service.list_public_user_bids(seeded.bidders[1], request).await.expect("读取停用世界");
     assert_eq!(
@@ -553,7 +544,6 @@ async fn postgres_my_bids_keep_bids_and_proxies_visible_while_settling() {
     );
 
     service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 /// 结算报告在一个可重复读只读快照内读取（运行账号）：结算前没有摘要与明细，不存在的场次
@@ -561,9 +551,7 @@ async fn postgres_my_bids_keep_bids_and_proxies_visible_while_settling() {
 /// 逐件结算中按同一公式得出相同值。
 #[tokio::test]
 async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let seeded = seed(&admin).await;
     let pool = admin.postgres_pool();
     let auction_id = AuctionId::from_uuid(seeded.auction_id);
@@ -592,9 +580,8 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
              FROM public.auction_settlements AS settlement WHERE settlement.auction_id = $1",
         )
         .bind(seeded.auction_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取结算摘要事实");
+        .one(pool, "读取结算摘要事实")
+        .await;
     assert_eq!(summary.tax_income, tax_total);
     assert_eq!(summary.compensation_out, compensation_total);
     assert_eq!(summary.closing_balance, closing_balance);
@@ -615,9 +602,8 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
          WHERE lot_id = $1",
     )
     .bind(seeded.lots[SOLD])
-    .fetch_one(pool)
-    .await
-    .expect("读取成交 lot 结算事实");
+    .one(pool, "读取成交 lot 结算事实")
+    .await;
     assert_eq!(
         (sold.buyer_amount, sold.seller_amount, sold.tax_amount),
         (buyer_amount, seller_amount, tax_amount)
@@ -631,9 +617,8 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
          WHERE bid.lot_id = $1 AND bid.bidder_user_id = lot.leader_user_id",
     )
     .bind(seeded.lots[SOLD])
-    .fetch_one(pool)
-    .await
-    .expect("读取获胜出价时间与 lot 有效截止");
+    .one(pool, "读取获胜出价时间与 lot 有效截止")
+    .await;
     let expected_held = (held_until - held_from).num_nanoseconds().expect("持有时长不溢出");
     assert!(expected_held > 0, "获胜出价必须早于 lot 有效截止");
     assert_eq!(sold.leader_held_nanos, expected_held);
@@ -686,7 +671,6 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
     assert_eq!(unsold.leader_held_nanos, 0);
 
     service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 async fn recovery_row(
@@ -702,9 +686,8 @@ async fn recovery_row(
          WHERE obligation.auction_id = $1",
     )
     .bind(auction_id)
-    .fetch_one(pool)
+    .one(pool, "读取结算建立的恢复记录")
     .await
-    .expect("读取结算建立的恢复记录")
 }
 
 async fn deferred_audits(pool: &sqlx::PgPool, recovery_id: Uuid) -> i64 {
@@ -714,18 +697,15 @@ async fn deferred_audits(pool: &sqlx::PgPool, recovery_id: Uuid) -> i64 {
            AND metadata->>'reason' = 'payment_mail_not_sent'",
     )
     .bind(recovery_id.to_string())
-    .fetch_one(pool)
+    .one(pool, "读取延后审计")
     .await
-    .expect("读取延后审计")
 }
 
 /// 付款期限已过但付款邮件没有发送证明时，恢复推进只延后并审计，不创建逾期提醒、
 /// 不改冻结的付款期限；延后窗口内再次推进是空操作。起点是真实结算建立的恢复记录。
 #[tokio::test]
 async fn postgres_recovery_defers_overdue_reminder_without_payment_mail_proof_as_runtime_account() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let seeded = seed(&admin).await;
     let pool = admin.postgres_pool();
     let Settled { claim, now, .. } = settle_through_ports(&admin, &service, &seeded).await;
@@ -766,9 +746,8 @@ async fn postgres_recovery_defers_overdue_reminder_without_payment_mail_proof_as
         "SELECT count(*) FROM public.settlement_recovery_actions WHERE recovery_id = $1",
     )
     .bind(recovery_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取恢复动作");
+    .one(pool, "读取恢复动作")
+    .await;
     assert_eq!(actions, 0, "没有发送证明时不得创建逾期提醒");
     assert_eq!(deferred_audits(pool, recovery_id).await, 1);
 
@@ -788,7 +767,6 @@ async fn postgres_recovery_defers_overdue_reminder_without_payment_mail_proof_as
     assert_eq!(deferred_audits(pool, recovery_id).await, 2);
 
     service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 fn manual_evidence() -> ManualSentEvidence {
@@ -818,9 +796,7 @@ fn manual_evidence() -> ManualSentEvidence {
 /// 只返回阻断项，`confirm_sent` 失败关闭且不追加任何证明事实或改变投递状态。
 #[tokio::test]
 async fn postgres_manual_sent_confirmation_rejects_inadmissible_delivery_as_runtime_account() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let seeded = seed(&admin).await;
     let pool = admin.postgres_pool();
     let Settled { claim, now, .. } = settle_through_ports(&admin, &service, &seeded).await;
@@ -838,9 +814,8 @@ async fn postgres_manual_sent_confirmation_rejects_inadmissible_delivery_as_runt
     let (delivery_id, status_before, fence_before): (Uuid, String, i64) = sqlx::query_as(
         "SELECT id, status, fencing_version FROM public.deliveries ORDER BY created_at, id LIMIT 1",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取结算后的投递");
+    .one(pool, "读取结算后的投递")
+    .await;
     let preview = service
         .preview_sent_confirmation(delivery_id, manual_evidence(), None)
         .await
@@ -877,9 +852,8 @@ async fn postgres_manual_sent_confirmation_rejects_inadmissible_delivery_as_runt
     let (status_after, fence_after): (String, i64) =
         sqlx::query_as("SELECT status, fencing_version FROM public.deliveries WHERE id = $1")
             .bind(delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取投递终态");
+            .one(pool, "读取投递终态")
+            .await;
     assert_eq!((status_after, fence_after), (status_before, fence_before));
     for table in ["delivery_sent_confirmations", "delivery_sent_bindings", "delivery_dispositions"]
     {
@@ -887,14 +861,12 @@ async fn postgres_manual_sent_confirmation_rejects_inadmissible_delivery_as_runt
             "SELECT count(*) FROM public.{table} WHERE delivery_id = $1"
         )))
         .bind(delivery_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取证明事实");
+        .one(pool, "读取证明事实")
+        .await;
         assert_eq!(count, 0, "{table} 不得追加");
     }
 
     service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 /// 装备损失命令以运行账号依次取得 generation 行锁、全部 world、只记账资金账户与完整财务责任
@@ -902,9 +874,7 @@ async fn postgres_manual_sent_confirmation_rejects_inadmissible_delivery_as_runt
 /// 锁定阶段的数据库失败），且不追加任何损失事实。
 #[tokio::test]
 async fn postgres_equipment_loss_takes_funding_lock_order_then_rejects_inadmissible_lot() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let seeded = seed(&admin).await;
     let pool = admin.postgres_pool();
     let Settled { claim, now, .. } = settle_through_ports(&admin, &service, &seeded).await;
@@ -913,9 +883,8 @@ async fn postgres_equipment_loss_takes_funding_lock_order_then_rejects_inadmissi
         "INSERT INTO public.settlement_funding_accounts (uid, status, state_version, accounting_mode)
          VALUES ('1001', 'ready', 1, 'record_only')",
     )
-    .execute(pool)
-    .await
-    .expect("写入只记账资金账户");
+    .run(pool, "写入只记账资金账户")
+    .await;
 
     let command = EquipmentLossCommand {
         command_id: Uuid::new_v4(),
@@ -942,13 +911,11 @@ async fn postgres_equipment_loss_takes_funding_lock_order_then_rejects_inadmissi
         "SELECT count(*) FROM public.settlement_equipment_losses WHERE lot_id = $1",
     )
     .bind(seeded.lots[SOLD])
-    .fetch_one(pool)
-    .await
-    .expect("读取损失事实");
+    .one(pool, "读取损失事实")
+    .await;
     assert_eq!(losses, 0, "失败关闭不得追加损失事实");
 
     service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 /// 本场次各义务种类的或有未激活标记。
@@ -961,9 +928,8 @@ async fn dormant_flags(pool: &sqlx::PgPool, auction_id: Uuid) -> BTreeSet<(Strin
          WHERE obligation.auction_id = $1",
     )
     .bind(auction_id)
-    .fetch_all(pool)
+    .all(pool, "读取或有未激活标记")
     .await
-    .expect("读取或有未激活标记")
     .into_iter()
     .collect()
 }
@@ -975,9 +941,8 @@ async fn contingent_refund(pool: &sqlx::PgPool, lot_id: Uuid) -> Uuid {
          WHERE lot_id = $1 AND obligation_kind = 'buyer_refund' AND business_state = 'contingent'",
     )
     .bind(lot_id)
-    .fetch_one(pool)
+    .one(pool, "读取或有退款")
     .await
-    .expect("读取或有退款")
 }
 
 /// 生产结算只给或有买方退款的履约打上或有未激活标记（迁移 000110），活动入口与履约水位因此不
@@ -985,9 +950,7 @@ async fn contingent_refund(pool: &sqlx::PgPool, lot_id: Uuid) -> Uuid {
 /// 而不清标记的事务在提交时失败，两者都不留下任何改动。
 #[tokio::test]
 async fn postgres_settlement_marks_only_contingent_refund_dormant_and_guards_the_flag() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let seeded = seed(&admin).await;
     let Settled { claim, now, .. } = settle_through_ports(&admin, &service, &seeded).await;
     service.complete(claim, now).await.expect("完成结算 workflow");
@@ -1015,24 +978,15 @@ async fn postgres_settlement_marks_only_contingent_refund_dormant_and_guards_the
     .execute(pool)
     .await
     .expect_err("带标记的履约不能直接离开初始 pending");
-    assert_eq!(
-        error.as_database_error().and_then(sqlx::error::DatabaseError::code).as_deref(),
-        Some("23514"),
-        "由 CHECK 拒绝：{error}"
-    );
+    assert_sqlstate(&error, "23514", "由 CHECK 拒绝");
 
     let mut transaction = pool.begin().await.expect("开启激活事务");
     sqlx::query("UPDATE public.settlement_obligations SET business_state = 'ready' WHERE id = $1")
         .bind(refund)
-        .execute(&mut *transaction)
-        .await
-        .expect("约束触发器延迟到提交");
+        .run(&mut *transaction, "约束触发器延迟到提交")
+        .await;
     let error = transaction.commit().await.expect_err("激活而不清标记必须在提交时失败");
-    assert_eq!(
-        error.as_database_error().and_then(sqlx::error::DatabaseError::code).as_deref(),
-        Some("23514"),
-        "由延迟约束触发器拒绝：{error}"
-    );
+    assert_sqlstate(&error, "23514", "由延迟约束触发器拒绝");
     let (state, dormant): (String, bool) = sqlx::query_as(
         "SELECT obligation.business_state, fulfillment.dormant
          FROM public.settlement_obligations AS obligation
@@ -1041,13 +995,11 @@ async fn postgres_settlement_marks_only_contingent_refund_dormant_and_guards_the
          WHERE obligation.id = $1",
     )
     .bind(refund)
-    .fetch_one(pool)
-    .await
-    .expect("读取或有退款");
+    .one(pool, "读取或有退款")
+    .await;
     assert_eq!((state.as_str(), dormant), ("contingent", true), "失败关闭不留下改动");
 
     service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }
 
 /// 经付款履约与投递端口推进首寄，夹具只补入历史库存读取失败结果。
@@ -1156,9 +1108,8 @@ pub(crate) async fn record_equipment_cod_inventory_failure(
     )
     .bind(delivery.delivery_id)
     .bind(delivery.lease_token)
-    .execute(pool)
-    .await
-    .expect("记录原装备 COD 的库存读取失败");
+    .run(pool, "记录原装备 COD 的库存读取失败")
+    .await;
     assert_eq!(changed.rows_affected(), 1);
 
     let enqueued_version = activated.next_claim.state_version;
@@ -1173,9 +1124,7 @@ pub(crate) async fn record_equipment_cod_inventory_failure(
 /// 标记，退款回到活动入口，由损失处置事实证明已处置；水位读数与全表读法一致且不计失败。
 #[tokio::test]
 async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let seeded = seed(&admin).await;
     let Settled { claim, now, .. } = settle_through_ports(&admin, &service, &seeded).await;
     service.complete(claim, now).await.expect("完成结算 workflow");
@@ -1184,9 +1133,8 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
         "INSERT INTO public.settlement_funding_accounts (uid, status, state_version, accounting_mode)
          VALUES ('1001', 'ready', 1, 'record_only')",
     )
-    .execute(pool)
-    .await
-    .expect("写入只记账资金账户");
+    .run(pool, "写入只记账资金账户")
+    .await;
     let payment_version = record_equipment_cod_inventory_failure(&service, seeded.lots[SOLD]).await;
     let refund = contingent_refund(pool, seeded.lots[SOLD]).await;
 
@@ -1221,26 +1169,23 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
          WHERE payment.lot_id = $1 AND payment.obligation_kind = 'winner_equipment_cod'",
     )
     .bind(seeded.lots[SOLD])
-    .fetch_one(pool)
-    .await
-    .expect("读取损失付款的冻结资金拆分");
+    .one(pool, "读取损失付款的冻结资金拆分")
+    .await;
     let buyer_source: Option<i64> = sqlx::query_scalar(
         "SELECT amount FROM public.settlement_funding_sources
          WHERE uid = '1001' AND kind = 'record_operator_equipment_loss' AND source_key = $1",
     )
     .bind(payment_id)
-    .fetch_optional(pool)
-    .await
-    .expect("读取装备损失资金来源");
+    .opt(pool, "读取装备损失资金来源")
+    .await;
     assert_eq!(buyer_source, Some(buyer_amount), "买方金额只按冻结义务记作装备损失来源");
     let compensation_source: Option<i64> = sqlx::query_scalar(
         "SELECT amount FROM public.settlement_funding_sources
          WHERE uid = '1001' AND kind = 'record_compensation' AND source_key = $1",
     )
     .bind(payment_id)
-    .fetch_optional(pool)
-    .await
-    .expect("读取冻结补偿资金来源");
+    .opt(pool, "读取冻结补偿资金来源")
+    .await;
     assert_eq!(
         compensation_source,
         (compensation_amount > 0).then_some(compensation_amount),
@@ -1251,17 +1196,15 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
          WHERE uid = '1001' AND kind = 'record_operator_equipment_loss' AND source_key = $1",
     )
     .bind(payment_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取装备损失买方来源身份");
+    .one(pool, "读取装备损失买方来源身份")
+    .await;
     let seller_credit: Uuid = sqlx::query_scalar(
         "SELECT credit_id FROM public.settlement_funding_entries
          WHERE source_id = $1 AND kind = 'issue' LIMIT 1",
     )
     .bind(loss_source)
-    .fetch_one(pool)
-    .await
-    .expect("读取合法卖家 credit allocation");
+    .one(pool, "读取合法卖家 credit allocation")
+    .await;
     let mut history = admin.postgres_pool().begin().await.expect("开启来源历史检查");
     let proprietary_credit = Uuid::new_v4();
     sqlx::query(
@@ -1269,9 +1212,8 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
          VALUES ($1, '1001', 'proprietary', 0)",
     )
     .bind(proprietary_credit)
-    .execute(&mut *history)
-    .await
-    .expect("写入零余额 proprietary credit 夹具");
+    .run(&mut *history, "写入零余额 proprietary credit 夹具")
+    .await;
     let (current_valid, proprietary_valid): (bool, bool) = sqlx::query_as(
         "SELECT public.settlement_record_only_source_valid_000120($1, $2, true),
                 public.settlement_record_only_source_valid_000120($1, $3, true)",
@@ -1279,25 +1221,22 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
     .bind(loss_source)
     .bind(seller_credit)
     .bind(proprietary_credit)
-    .fetch_one(&mut *history)
-    .await
-    .expect("复核当前卖家与 proprietary credit 谓词");
+    .one(&mut *history, "复核当前卖家与 proprietary credit 谓词")
+    .await;
     sqlx::query(
         "UPDATE public.settlement_funding_lots SET disposition = 'retained' WHERE lot_id = $1",
     )
     .bind(seeded.lots[SOLD])
-    .execute(&mut *history)
-    .await
-    .expect("模拟后续货款转为留存");
+    .run(&mut *history, "模拟后续货款转为留存")
+    .await;
     let (preflight_valid, moved_current_valid): (bool, bool) = sqlx::query_as(
         "SELECT public.settlement_record_only_source_valid_000120($1, NULL, false),
                 public.settlement_record_only_source_valid_000120($1, $2, true)",
     )
     .bind(loss_source)
     .bind(seller_credit)
-    .fetch_one(&mut *history)
-    .await
-    .expect("复核历史与已移动 lot 的当前谓词");
+    .one(&mut *history, "复核历史与已移动 lot 的当前谓词")
+    .await;
     history.rollback().await.expect("回滚来源历史检查");
     assert!(current_valid, "当前发行谓词接受同一 lot 的 seller payout 分配");
     assert!(!proprietary_valid, "当前发行谓词拒绝 proprietary credit 分配");
@@ -1309,9 +1248,8 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
          FROM public.settlement_recoveries WHERE lot_id = $1",
     )
     .bind(seeded.lots[SOLD])
-    .fetch_one(pool)
-    .await
-    .expect("读取损失处置的恢复时间");
+    .one(pool, "读取损失处置的恢复时间")
+    .await;
     assert!(recovery_clock, "恢复完成与更新必须共用一个时刻");
 
     let (current_payment_version, fulfillment_clock, delivery_clock): (i64, bool, bool) =
@@ -1325,9 +1263,8 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
              WHERE o.lot_id = $1 AND o.obligation_kind = 'winner_equipment_cod'",
         )
         .bind(seeded.lots[SOLD])
-        .fetch_one(pool)
-        .await
-        .expect("读取付款履约版本与收口时间");
+        .one(pool, "读取付款履约版本与收口时间")
+        .await;
     assert_eq!(u64::try_from(current_payment_version).expect("付款版本为正"), payment_version + 1);
     assert!(fulfillment_clock, "付款履约的证明、完成与更新必须共用一个时刻");
     assert!(delivery_clock, "COD 投递完成与更新必须共用一个时刻");
@@ -1342,9 +1279,8 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
              WHERE obligation.id = $1",
         )
         .bind(refund)
-        .fetch_one(pool)
-        .await
-        .expect("读取退款履约");
+        .one(pool, "读取退款履约")
+        .await;
     assert_eq!(
         (state.as_str(), execution.as_str(), error_code.as_deref(), dormant),
         ("contingent", "failed", Some("operator_external_buyer_compensation"), false),
@@ -1355,12 +1291,10 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
          FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(refund)
-    .fetch_one(pool)
-    .await
-    .expect("读取或有退款的收口时间");
+    .one(pool, "读取或有退款的收口时间")
+    .await;
     assert!(refund_clock, "退款履约的证明、完成与更新必须共用一个时刻");
     crate::alert_entry_equivalence::assert_alert_reads_match_full_scan(pool).await;
 
     service.postgres_pool().close().await;
-    admin.postgres_pool().close().await;
 }

@@ -156,8 +156,6 @@ async fn postgres_mail_template_revisions_are_append_only_replayable_and_version
 
     // 历史事实原样保留：三条收款模板修订加一条私信模板修订。
     assert_eq!(count(&store, "SELECT count(*) FROM public.mail_template_events").await, 4);
-
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -210,5 +208,4 @@ async fn postgres_mail_template_events_reject_rewrites_at_the_trigger_level() {
     }
 
     store.postgres_pool().close().await;
-    maintenance.postgres_pool().close().await;
 }

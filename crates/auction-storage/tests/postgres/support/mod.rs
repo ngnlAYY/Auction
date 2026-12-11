@@ -16,11 +16,13 @@
 //!
 //! 多个用例共用的种子与插行夹具在 `fixtures`、`live_auction`、`retention` 子模块。
 
+pub mod delivery_rows;
 pub mod disposition;
 pub mod doubles;
 pub mod fixtures;
 pub mod live_auction;
 pub mod lock_waiters;
+pub mod query_ext;
 pub mod retention;
 
 use std::{
@@ -64,6 +66,20 @@ impl TestDatabase {
         let database = Self::create().await.expect("克隆模板库");
         let store = database.store().await.expect("以运行账号连接测试数据库");
         (database, store)
+    }
+
+    /// 克隆模板库并以维护账号连接；写种子与读回走维护连接，无需运行账号时用它。
+    pub async fn owner() -> (Self, DatabaseStore) {
+        let database = Self::create().await.expect("克隆模板库");
+        let owner = database.maintenance_store().await.expect("以维护账号连接");
+        (database, owner)
+    }
+
+    /// 克隆模板库并同时取维护账号与运行账号连接：维护连接布置种子，运行连接驱动被测端口。
+    pub async fn owner_runtime() -> (Self, DatabaseStore, DatabaseStore) {
+        let (database, owner) = Self::owner().await;
+        let store = database.store().await.expect("以运行账号连接测试数据库");
+        (database, owner, store)
     }
 
     /// 从 `template0` 新建空库，供测试自行执行迁移。

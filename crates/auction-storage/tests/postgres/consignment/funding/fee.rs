@@ -17,6 +17,7 @@ use super::super::ledger136::fixture::{
 };
 use super::fixture::{UID, entries_of, id, mutation};
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, scalar};
 
 const RECEIPT_KEY: &str = "c6d00000-0000-4000-8000-000000000001";
 const PAYMENT_SOURCE: &str = "c6d00000-0000-4000-8000-000000000002";
@@ -95,11 +96,13 @@ pub(super) fn quote(bps: i64) -> (ListingPrice, ListingQuote) {
 }
 
 pub(super) async fn fee_fact_count(pool: &PgPool, kind: &str) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM public.consignment_fee_facts WHERE kind = $1")
-        .bind(kind)
-        .fetch_one(pool)
-        .await
-        .expect("读取手续费事实")
+    scalar(
+        pool,
+        "SELECT count(*) FROM public.consignment_fee_facts WHERE kind = $1",
+        kind,
+        "读取手续费事实",
+    )
+    .await
 }
 
 /// 补偿池三项：余额与版本、流水行数、冲回行数。
@@ -110,9 +113,8 @@ async fn compensation_snapshot(pool: &PgPool) -> (i64, i64, i64, i64) {
                 (SELECT count(*) FROM public.compensation_ledger),
                 (SELECT count(*) FROM public.compensation_pool_reversals)",
     )
-    .fetch_one(pool)
+    .one(pool, "读取补偿池")
     .await
-    .expect("读取补偿池")
 }
 
 async fn allocation_amount(pool: &PgPool, purpose: &str) -> i64 {
@@ -123,17 +125,14 @@ async fn allocation_amount(pool: &PgPool, purpose: &str) -> i64 {
     .bind(UID)
     .bind(purpose)
     .bind(id(CONTRACT))
-    .fetch_one(pool)
+    .one(pool, "读取分配")
     .await
-    .expect("读取分配")
 }
 
 #[tokio::test]
 async fn postgres_consignment_funding_fee_reversed_once_on_first_refund() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     let (price, quote) = quote(500);
     assert_eq!((quote.fee, quote.seller_amount), (5, 96));
     seed_sale(pool, 5, 500).await;
@@ -179,10 +178,8 @@ async fn postgres_consignment_funding_fee_reversed_once_on_first_refund() {
 
 #[tokio::test]
 async fn postgres_consignment_funding_zero_fee_has_no_fee_rows_and_refunds_from_seller_only() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     let (price, quote) = quote(0);
     assert_eq!((quote.fee, quote.seller_amount), (0, 101));
     seed_sale(pool, 0, 0).await;
@@ -211,9 +208,8 @@ async fn postgres_consignment_funding_zero_fee_has_no_fee_rows_and_refunds_from_
     let fee_rows: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.settlement_funding_allocations WHERE purpose = 'fee'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取 fee 分配");
+    .one(pool, "读取 fee 分配")
+    .await;
     assert_eq!(fee_rows, 0);
 }
 
@@ -244,10 +240,8 @@ fn seller_dispatch_sql(seller: i64) -> String {
 #[tokio::test]
 async fn postgres_consignment_funding_refund_conversion_refuses_when_seller_payout_may_have_gone_out()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
-    let store = database.store().await.expect("以运行账号连接");
     let (price, quote) = quote(500);
     seed_sale(pool, 5, 500).await;
     succeeds(pool, &funded_sql(5)).await;
@@ -283,8 +277,7 @@ async fn postgres_consignment_funding_refund_conversion_refuses_when_seller_payo
     let refund_rows: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.settlement_funding_allocations WHERE purpose = 'refund'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取退款分配");
+    .one(pool, "读取退款分配")
+    .await;
     assert_eq!(refund_rows, 0, "没有建立退款分配");
 }

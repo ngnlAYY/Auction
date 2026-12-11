@@ -30,6 +30,7 @@ use crate::support;
 use crate::support::fixtures::{
     advisory_lock_count, policy_snapshot, seed_user, stable_id, wait_for_condition,
 };
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// 并发出价数量默认值；受测试夹具 16 连接池限制，环境变量只允许 2..=12。
 const DEFAULT_CONCURRENT_BIDS: usize = 8;
@@ -87,16 +88,14 @@ async fn seed_round_with_filler(
     .bind(opened)
     .bind(deadline)
     .bind(policy_snapshot(deadline, 50_000, BID_STEP))
-    .execute(pool)
-    .await
-    .expect("写入测试场次");
+    .run(pool, "写入测试场次")
+    .await;
 
     // 场次创建事务会写入 `auction.created` 并建立序号计数行；竞价事件外键依赖它。
     sqlx::query("INSERT INTO public.realtime_streams (stream_key, next_sequence) VALUES ($1, 1)")
         .bind(format!("auction:{auction_id}"))
-        .execute(pool)
-        .await
-        .expect("写入测试 stream");
+        .run(pool, "写入测试 stream")
+        .await;
 
     let mut seeded_lots = Vec::with_capacity(lots);
     for (index, leader) in leaders.iter().copied().enumerate().take(lots) {
@@ -111,9 +110,8 @@ async fn seed_round_with_filler(
         .bind(format!("{seed}-eid-{index}"))
         .bind(format!("{seed} equipment {index}"))
         .bind(opened)
-        .execute(pool)
-        .await
-        .expect("写入测试装备");
+        .run(pool, "写入测试装备")
+        .await;
 
         sqlx::query(
             "INSERT INTO public.lots
@@ -128,9 +126,8 @@ async fn seed_round_with_filler(
         .bind(BASE_PRICE)
         .bind(leader)
         .bind(deadline)
-        .execute(pool)
-        .await
-        .expect("写入测试 lot");
+        .run(pool, "写入测试 lot")
+        .await;
 
         // 领先者关注 lot：被超越时走提醒入队与审计，覆盖 Final 阶段最重的写入形状。
         sqlx::query(
@@ -139,9 +136,8 @@ async fn seed_round_with_filler(
         )
         .bind(leader)
         .bind(lot_id)
-        .execute(pool)
-        .await
-        .expect("写入测试标记");
+        .run(pool, "写入测试标记")
+        .await;
 
         seeded_lots.push(lot_id);
     }
@@ -318,27 +314,27 @@ async fn assert_bid_results(
 ) {
     let pool = store.postgres_pool();
     for (index, lot_id) in seeded.lots.iter().enumerate() {
-        let bids: i64 = sqlx::query_scalar("SELECT count(*) FROM public.bids WHERE lot_id = $1")
-            .bind(lot_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取竞价事实");
+        let bids: i64 = scalar(
+            pool,
+            "SELECT count(*) FROM public.bids WHERE lot_id = $1",
+            lot_id,
+            "读取竞价事实",
+        )
+        .await;
         assert_eq!(bids, 1, "{label}: lot {index} 应恰有一条竞价事实");
         let events: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM public.realtime_events WHERE public_payload ->> 'lot_id' = $1",
         )
         .bind(lot_id.to_string())
-        .fetch_one(pool)
-        .await
-        .expect("读取实时事件");
+        .one(pool, "读取实时事件")
+        .await;
         assert_eq!(events, 1, "{label}: lot {index} 应恰有一条实时事件");
         let row = sqlx::query(
             "SELECT current_price, leader_user_id, state_version FROM public.lots WHERE id = $1",
         )
         .bind(lot_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取 lot 最终状态");
+        .one(pool, "读取 lot 最终状态")
+        .await;
         let current_price: i64 = row.get("current_price");
         let leader: Uuid = row.get("leader_user_id");
         let state_version: i64 = row.get("state_version");
@@ -350,33 +346,29 @@ async fn assert_bid_results(
     // 每个被超越的领先者恰好收到一条提醒：通知事实、投递与审计一一对应，不因并发碰撞丢失。
     let notifications: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.lot_watch_notifications")
-            .fetch_one(pool)
-            .await
-            .expect("读取提醒事实");
+            .one(pool, "读取提醒事实")
+            .await;
     assert_eq!(notifications, i64::try_from(concurrent).expect("并发数"), "{label}: 提醒事实数");
     let deliveries: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.deliveries WHERE origin_kind = 'lot_watch'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取提醒投递");
+    .one(pool, "读取提醒投递")
+    .await;
     assert_eq!(deliveries, i64::try_from(concurrent).expect("并发数"), "{label}: 提醒投递数");
     for (index, leader) in seeded.leaders.iter().enumerate() {
         let notified: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM public.lot_watch_notifications WHERE user_id = $1",
         )
         .bind(leader)
-        .fetch_one(pool)
-        .await
-        .expect("读取提醒收件用户");
+        .one(pool, "读取提醒收件用户")
+        .await;
         assert_eq!(notified, 1, "{label}: 领先者 {index} 恰好收到一条提醒");
     }
     let audits: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.audit_records WHERE action LIKE 'lot_watch.%'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取标记审计");
+    .one(pool, "读取标记审计")
+    .await;
     assert!(
         audits >= i64::try_from(concurrent).expect("并发数"),
         "{label}: 标记审计不得丢失（实际 {audits}）"
@@ -440,8 +432,6 @@ async fn postgres_final_cross_lot_bids_do_not_exhaust_serializable_retries() {
         assert!(failures.is_empty(), "{label}: 000092 后跨 lot 并发出价不得耗尽重试：{failures:?}");
         assert_bid_results(&store, label, concurrent, &seeded).await;
     }
-
-    store.postgres_pool().close().await;
 }
 
 /// 命令账本的非锁定读取 + INSERT 仲裁：重复提交同一 `command_id` 只重放原结果，
@@ -462,29 +452,29 @@ async fn postgres_duplicate_bid_command_replays_without_second_fact() {
     );
 
     let pool = store.postgres_pool();
-    let bids: i64 = sqlx::query_scalar("SELECT count(*) FROM public.bids WHERE lot_id = $1")
-        .bind(seeded.lots[0])
-        .fetch_one(pool)
-        .await
-        .expect("读取竞价事实");
+    let bids: i64 = scalar(
+        pool,
+        "SELECT count(*) FROM public.bids WHERE lot_id = $1",
+        seeded.lots[0],
+        "读取竞价事实",
+    )
+    .await;
     assert_eq!(bids, 1, "同一命令只能写一条竞价事实");
-    let commands_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM public.auction_commands WHERE command_id = $1")
-            .bind(command_uuid)
-            .fetch_one(pool)
-            .await
-            .expect("读取命令账本");
+    let commands_count: i64 = scalar(
+        pool,
+        "SELECT count(*) FROM public.auction_commands WHERE command_id = $1",
+        command_uuid,
+        "读取命令账本",
+    )
+    .await;
     assert_eq!(commands_count, 1, "同一命令只能有一条账本记录");
     let counter: i32 = sqlx::query_scalar(
         "SELECT last_bid_fact_index FROM public.auction_commands WHERE command_id = $1",
     )
     .bind(command_uuid)
-    .fetch_one(pool)
-    .await
-    .expect("读取事实序号计数");
+    .one(pool, "读取事实序号计数")
+    .await;
     assert_eq!(counter, 1, "触发器必须把最后事实序号推进到 1");
-
-    store.postgres_pool().close().await;
 }
 
 /// 同一 `command_id` 的**并发**重复提交：账本唯一主键仲裁，落在 lot 行锁后面的那一笔以 40001
@@ -518,44 +508,44 @@ async fn postgres_concurrent_duplicate_bid_command_replays_without_second_fact()
     assert_eq!(versions[0], versions[1], "并发同 ID 重放必须返回同一状态版本");
 
     let pool = store.postgres_pool();
-    let bids: i64 = sqlx::query_scalar("SELECT count(*) FROM public.bids WHERE lot_id = $1")
-        .bind(seeded.lots[0])
-        .fetch_one(pool)
-        .await
-        .expect("读取竞价事实");
+    let bids: i64 = scalar(
+        pool,
+        "SELECT count(*) FROM public.bids WHERE lot_id = $1",
+        seeded.lots[0],
+        "读取竞价事实",
+    )
+    .await;
     assert_eq!(bids, 1, "并发同 ID 只能写一条竞价事实");
-    let commands_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM public.auction_commands WHERE command_id = $1")
-            .bind(command_uuid)
-            .fetch_one(pool)
-            .await
-            .expect("读取命令账本");
+    let commands_count: i64 = scalar(
+        pool,
+        "SELECT count(*) FROM public.auction_commands WHERE command_id = $1",
+        command_uuid,
+        "读取命令账本",
+    )
+    .await;
     assert_eq!(commands_count, 1, "并发同 ID 只能有一条账本记录");
     let counter: i32 = sqlx::query_scalar(
         "SELECT last_bid_fact_index FROM public.auction_commands WHERE command_id = $1",
     )
     .bind(command_uuid)
-    .fetch_one(pool)
-    .await
-    .expect("读取事实序号计数");
+    .one(pool, "读取事实序号计数")
+    .await;
     assert_eq!(counter, 1, "并发重放不得再次推进事实序号");
     let events: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.realtime_events WHERE public_payload ->> 'lot_id' = $1",
     )
     .bind(seeded.lots[0].to_string())
-    .fetch_one(pool)
-    .await
-    .expect("读取实时事件");
+    .one(pool, "读取实时事件")
+    .await;
     assert_eq!(events, 1, "并发同 ID 只能写一条实时事件");
-    let state_version: i64 =
-        sqlx::query_scalar("SELECT state_version FROM public.lots WHERE id = $1")
-            .bind(seeded.lots[0])
-            .fetch_one(pool)
-            .await
-            .expect("读取 lot 状态版本");
+    let state_version: i64 = scalar(
+        pool,
+        "SELECT state_version FROM public.lots WHERE id = $1",
+        seeded.lots[0],
+        "读取 lot 状态版本",
+    )
+    .await;
     assert_eq!(state_version, 2, "并发重放不得二次推进 lot 状态版本");
-
-    store.postgres_pool().close().await;
 }
 
 /// 迁移 000090：竞价事实连续性仍由数据库强制，且不再通过 `bids` 范围聚合读取。
@@ -587,8 +577,6 @@ async fn postgres_bid_fact_counter_rejects_non_contiguous_facts() {
         error.to_string().contains("23514") || error.to_string().contains("contiguous"),
         "拒绝必须来自事实序号约束：{error}"
     );
-
-    store.postgres_pool().close().await;
 }
 
 /// 冻结策略的竞价字段被带外改成 JSON null 时（形状 CHECK 只校验键存在），出价必须失败关闭，
@@ -615,9 +603,8 @@ async fn postgres_bid_fails_closed_when_frozen_policy_field_is_null() {
             sqlx::query_scalar("SELECT policy_snapshot -> $2 FROM public.auctions WHERE id = $1")
                 .bind(auction_id)
                 .bind(field)
-                .fetch_one(pool)
-                .await
-                .expect("读取冻结策略字段");
+                .one(pool, "读取冻结策略字段")
+                .await;
         assert!(!original.is_null(), "{field} 夹具值必须非空");
         set_policy_field(pool, auction_id, field, &serde_json::Value::Null).await;
 
@@ -635,37 +622,37 @@ async fn postgres_bid_fails_closed_when_frozen_policy_field_is_null() {
             ApplicationError::CompetitionTransaction(CompetitionTransactionError::Failed(_)),
             "{field} 缺值必须是事务失败而不是领域拒绝：{error:?}"
         );
-        let bids: i64 = sqlx::query_scalar("SELECT count(*) FROM public.bids WHERE lot_id = $1")
-            .bind(seeded.lots[0])
-            .fetch_one(pool)
-            .await
-            .expect("读取竞价事实");
+        let bids: i64 = scalar(
+            pool,
+            "SELECT count(*) FROM public.bids WHERE lot_id = $1",
+            seeded.lots[0],
+            "读取竞价事实",
+        )
+        .await;
         assert_eq!(bids, 0, "{field} 缺值时不得写入竞价事实");
         let ledger: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM public.auction_commands WHERE command_id = $1",
         )
         .bind(command_uuid)
-        .fetch_one(pool)
-        .await
-        .expect("读取命令账本");
+        .one(pool, "读取命令账本")
+        .await;
         assert_eq!(ledger, 0, "{field} 缺值时不得写入命令账本");
 
         set_policy_field(pool, auction_id, field, &original).await;
     }
 
-    let state_version: i64 =
-        sqlx::query_scalar("SELECT state_version FROM public.lots WHERE id = $1")
-            .bind(seeded.lots[0])
-            .fetch_one(pool)
-            .await
-            .expect("读取 lot 状态版本");
+    let state_version: i64 = scalar(
+        pool,
+        "SELECT state_version FROM public.lots WHERE id = $1",
+        seeded.lots[0],
+        "读取 lot 状态版本",
+    )
+    .await;
     assert_eq!(state_version, 1, "失败的出价不得推进 lot 状态版本");
     let command =
         place_bid_command_with_amount("null-policy", 0, seeded.lots[0], seeded.bidders[0], 200_000);
     let accepted = commands.place_bid(command).await.expect("策略恢复后同一命令必须被接受");
     assert_eq!(accepted.plan.final_lot.state_version, 2);
-
-    store.postgres_pool().close().await;
 }
 
 async fn set_policy_field(
@@ -682,9 +669,8 @@ async fn set_policy_field(
     .bind(auction_id)
     .bind(field)
     .bind(value.to_string())
-    .execute(pool)
-    .await
-    .expect("改写冻结策略字段");
+    .run(pool, "改写冻结策略字段")
+    .await;
 }
 
 /// 出价事务只追加标记事件，提醒在提交后的独立事务应用；
@@ -704,20 +690,17 @@ async fn postgres_lot_watch_outbox_round_trip_is_exactly_once() {
     let pool = store.postgres_pool();
     let unfinished: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.lot_watch_events WHERE status <> 'done'")
-            .fetch_one(pool)
-            .await
-            .expect("读取事件状态");
+            .one(pool, "读取事件状态")
+            .await;
     assert_eq!(unfinished, 0, "提交后处理必须完成全部本轮事件");
     let events: i64 = sqlx::query_scalar("SELECT count(*) FROM public.lot_watch_events")
-        .fetch_one(pool)
-        .await
-        .expect("读取事件数");
+        .one(pool, "读取事件数")
+        .await;
     assert_eq!(events, 3, "每个竞价事实至多一条事件");
     let notifications: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.lot_watch_notifications")
-            .fetch_one(pool)
-            .await
-            .expect("读取提醒事实");
+            .one(pool, "读取提醒事实")
+            .await;
     assert_eq!(notifications, 3, "每个被超越的领先周期恰好一条提醒");
 
     let repeated =
@@ -725,12 +708,9 @@ async fn postgres_lot_watch_outbox_round_trip_is_exactly_once() {
     assert_eq!(repeated.claimed, 0, "已完成事件不得再次领取");
     let notifications_after: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.lot_watch_notifications")
-            .fetch_one(pool)
-            .await
-            .expect("读取提醒事实");
+            .one(pool, "读取提醒事实")
+            .await;
     assert_eq!(notifications_after, 3, "重复处理不得产生第二条提醒");
-
-    store.postgres_pool().close().await;
 }
 
 /// 同一 lot 的竞价事件必须按 `state_version` 顺序应用：更早的事件未完成（含崩溃遗留的
@@ -744,12 +724,13 @@ async fn postgres_lot_watch_outbox_reclaims_lease_and_preserves_state_version_or
     let first_bidder = seeded.bidders[0];
     let second_bidder = stable_id("outbox-order", "second-bidder");
     seed_user(pool, second_bidder, "outbox-order-second-bidder").await;
-    let deadline: Timestamp =
-        sqlx::query_scalar("SELECT effective_end_at FROM public.lots WHERE id = $1")
-            .bind(lot_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取 lot 截止");
+    let deadline: Timestamp = scalar(
+        pool,
+        "SELECT effective_end_at FROM public.lots WHERE id = $1",
+        lot_id,
+        "读取 lot 截止",
+    )
+    .await;
 
     let mut bids = Vec::new();
     for (index, (bidder, version)) in
@@ -764,9 +745,8 @@ async fn postgres_lot_watch_outbox_reclaims_lease_and_preserves_state_version_or
         .bind(command_id)
         .bind(stable_id("outbox-order", "auction"))
         .bind(vec![u8::try_from(index + 1).expect("fixture index"); 32])
-        .execute(pool)
-        .await
-        .expect("写入测试命令");
+        .run(pool, "写入测试命令")
+        .await;
         let bid_id = stable_id("outbox-order", &format!("bid-{index}"));
         sqlx::query(
             "INSERT INTO public.bids
@@ -781,9 +761,8 @@ async fn postgres_lot_watch_outbox_reclaims_lease_and_preserves_state_version_or
         .bind(BASE_PRICE + BID_STEP * (i64::try_from(index).expect("index") + 1))
         .bind(deadline)
         .bind(version)
-        .execute(pool)
-        .await
-        .expect("写入测试竞价事实");
+        .run(pool, "写入测试竞价事实")
+        .await;
         // 生产事务会在同一事务内自动标记普通出价者；夹具补上同一事实。
         sqlx::query(
             "INSERT INTO public.lot_watches (user_id, lot_id, watched, channel, version)
@@ -794,9 +773,8 @@ async fn postgres_lot_watch_outbox_reclaims_lease_and_preserves_state_version_or
         )
         .bind(bidder)
         .bind(lot_id)
-        .execute(pool)
-        .await
-        .expect("写入测试自动标记");
+        .run(pool, "写入测试自动标记")
+        .await;
         bids.push((bid_id, bidder, version));
     }
 
@@ -819,9 +797,8 @@ async fn postgres_lot_watch_outbox_reclaims_lease_and_preserves_state_version_or
         .bind(bid_id)
         .bind(version)
         .bind(delay.num_seconds())
-        .execute(pool)
-        .await
-        .expect("写入测试事件");
+        .run(pool, "写入测试事件")
+        .await;
     }
     let blocked =
         store.process_due("outbox-order".to_owned(), 60, 8).await.expect("顺序屏障查询不得失败");
@@ -836,19 +813,19 @@ async fn postgres_lot_watch_outbox_reclaims_lease_and_preserves_state_version_or
          WHERE event_id = $1",
     )
     .bind(second_event)
-    .execute(pool)
-    .await
-    .expect("模拟过期租约");
+    .run(pool, "模拟过期租约")
+    .await;
     let first = store.process_due("outbox-order".to_owned(), 60, 8).await.expect("回收过期租约");
     assert_eq!(first.claimed, 2, "回收后按序处理同一 lot 的两条到期事件");
     assert_eq!(first.completed, 2);
     for event in [second_event, third_event] {
-        let status: String =
-            sqlx::query_scalar("SELECT status FROM public.lot_watch_events WHERE event_id = $1")
-                .bind(event)
-                .fetch_one(pool)
-                .await
-                .expect("读取事件状态");
+        let status: String = scalar(
+            pool,
+            "SELECT status FROM public.lot_watch_events WHERE event_id = $1",
+            event,
+            "读取事件状态",
+        )
+        .await;
         assert_eq!(status, "done");
     }
 
@@ -860,31 +837,28 @@ async fn postgres_lot_watch_outbox_reclaims_lease_and_preserves_state_version_or
         "SELECT leader_user_id, cycle FROM public.lot_watch_leadership WHERE lot_id = $1",
     )
     .bind(lot_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取领先周期");
+    .one(pool, "读取领先周期")
+    .await;
     let leader: Uuid = leadership.get("leader_user_id");
     let cycle: i64 = leadership.get("cycle");
     assert_eq!(leader, second_bidder, "领先者必须来自最后一条已应用事实");
     assert_eq!(cycle, 3, "领先周期必须按事实状态版本推进");
-    let notifications: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM public.lot_watch_notifications WHERE lot_id = $1")
-            .bind(lot_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取提醒事实");
+    let notifications: i64 = scalar(
+        pool,
+        "SELECT count(*) FROM public.lot_watch_notifications WHERE lot_id = $1",
+        lot_id,
+        "读取提醒事实",
+    )
+    .await;
     assert_eq!(notifications, 2, "两个被超越的领先周期各一条提醒");
     let cycles: Vec<i64> = sqlx::query_scalar(
         "SELECT leadership_cycle FROM public.lot_watch_notifications WHERE lot_id = $1
          ORDER BY leadership_cycle",
     )
     .bind(lot_id)
-    .fetch_all(pool)
-    .await
-    .expect("读取提醒周期");
+    .all(pool, "读取提醒周期")
+    .await;
     assert_eq!(cycles, vec![1, 2], "提醒周期必须来自被超越领先周期的事实状态版本");
-
-    store.postgres_pool().close().await;
 }
 
 /// 普通出价的自动标记由 outbox 在提交后写入；事件到达后不得覆盖更新的显式取消。
@@ -899,44 +873,41 @@ async fn postgres_ordinary_bid_outbox_auto_watch_respects_newer_unwatch() {
     commands.place_bid(command).await.expect("出价必须被接受");
 
     let pool = store.postgres_pool();
-    let bid_id: Uuid = sqlx::query_scalar("SELECT id FROM public.bids WHERE lot_id = $1")
-        .bind(lot_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取竞价事实");
-    let delayed_event: Uuid =
-        sqlx::query_scalar("SELECT event_id FROM public.lot_watch_events WHERE bid_id = $1")
-            .bind(bid_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取竞价事件");
+    let bid_id: Uuid =
+        scalar(pool, "SELECT id FROM public.bids WHERE lot_id = $1", lot_id, "读取竞价事实").await;
+    let delayed_event: Uuid = scalar(
+        pool,
+        "SELECT event_id FROM public.lot_watch_events WHERE bid_id = $1",
+        bid_id,
+        "读取竞价事件",
+    )
+    .await;
     for _ in 0..3 {
         store.process_due("atomic-watch".to_owned(), 60, 8).await.expect("处理竞价事件");
     }
-    let event_status: String =
-        sqlx::query_scalar("SELECT status FROM public.lot_watch_events WHERE event_id = $1")
-            .bind(delayed_event)
-            .fetch_one(pool)
-            .await
-            .expect("读取事件状态");
+    let event_status: String = scalar(
+        pool,
+        "SELECT status FROM public.lot_watch_events WHERE event_id = $1",
+        delayed_event,
+        "读取事件状态",
+    )
+    .await;
     assert_eq!(event_status, "done");
     let (watched, version): (bool, i64) = sqlx::query_as(
         "SELECT watched, version FROM public.lot_watches WHERE user_id = $1 AND lot_id = $2",
     )
     .bind(bidder)
     .bind(lot_id)
-    .fetch_one(pool)
-    .await
-    .expect("事件完成后标记必须存在");
+    .one(pool, "事件完成后标记必须存在")
+    .await;
     assert!(watched, "普通出价的提交后事件必须自动标记");
     let audits: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.audit_records
          WHERE action = 'lot_watch.bid_created' AND entity_id = $1",
     )
     .bind(lot_id.to_string())
-    .fetch_one(pool)
-    .await
-    .expect("读取标记审计");
+    .one(pool, "读取标记审计")
+    .await;
     assert_eq!(audits, 1, "自动标记只写一条审计");
 
     // 模拟用户在出价提交后显式取消，随后又到达一条延迟的竞价事件；它不能改回关注。
@@ -948,9 +919,8 @@ async fn postgres_ordinary_bid_outbox_auto_watch_respects_newer_unwatch() {
     .bind(bidder)
     .bind(lot_id)
     .bind(version + 1)
-    .execute(pool)
-    .await
-    .expect("写入更新的取消关注");
+    .run(pool, "写入更新的取消关注")
+    .await;
     // 模拟 Worker 重试一条已经完成后才到达的旧事件；处理必须幂等且不能恢复关注。
     sqlx::query(
         "UPDATE public.lot_watch_events
@@ -959,39 +929,35 @@ async fn postgres_ordinary_bid_outbox_auto_watch_respects_newer_unwatch() {
          WHERE event_id = $1",
     )
     .bind(delayed_event)
-    .execute(pool)
-    .await
-    .expect("重新排入延迟竞价事件");
+    .run(pool, "重新排入延迟竞价事件")
+    .await;
     for _ in 0..3 {
         store.process_due("atomic-watch".to_owned(), 60, 8).await.expect("处理延迟竞价事件");
     }
-    let delayed_status: String =
-        sqlx::query_scalar("SELECT status FROM public.lot_watch_events WHERE event_id = $1")
-            .bind(delayed_event)
-            .fetch_one(pool)
-            .await
-            .expect("读取延迟事件状态");
+    let delayed_status: String = scalar(
+        pool,
+        "SELECT status FROM public.lot_watch_events WHERE event_id = $1",
+        delayed_event,
+        "读取延迟事件状态",
+    )
+    .await;
     assert_eq!(delayed_status, "done", "延迟事件必须真实处理完成");
     let watched: bool = sqlx::query_scalar(
         "SELECT watched FROM public.lot_watches WHERE user_id = $1 AND lot_id = $2",
     )
     .bind(bidder)
     .bind(lot_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取取消后的标记");
+    .one(pool, "读取取消后的标记")
+    .await;
     assert!(!watched, "延迟事件不得覆盖更新的显式取消");
     let audits: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.audit_records
          WHERE action = 'lot_watch.bid_created' AND entity_id = $1",
     )
     .bind(lot_id.to_string())
-    .fetch_one(pool)
-    .await
-    .expect("读取栅栏后的标记审计");
+    .one(pool, "读取栅栏后的标记审计")
+    .await;
     assert_eq!(audits, 1, "被栅栏拒绝的自动标记不得追加审计");
-
-    store.postgres_pool().close().await;
 }
 
 /// 新建代理的自动标记由 outbox 完成；延迟到达的事件不能覆盖之后的显式取消。
@@ -1014,9 +980,8 @@ async fn postgres_lot_watch_outbox_does_not_override_newer_proxy_unwatch() {
     .bind(command_id)
     .bind(stable_id("outbox-proxy", "auction"))
     .bind([7_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入测试命令");
+    .run(pool, "写入测试命令")
+    .await;
     let mut proxy_transaction = pool.begin().await.expect("开启代理 fixture 事务");
     sqlx::query(
         "INSERT INTO public.bid_proxy_authorizations
@@ -1030,9 +995,8 @@ async fn postgres_lot_watch_outbox_does_not_override_newer_proxy_unwatch() {
     .bind(lot_id)
     .bind(user_id)
     .bind(command_id)
-    .execute(&mut *proxy_transaction)
-    .await
-    .expect("写入测试代理");
+    .run(&mut *proxy_transaction, "写入测试代理")
+    .await;
     sqlx::query(
         "INSERT INTO public.bid_proxy_authorization_transitions
             (authorization_id, transition_number, transition_kind, origin_command_id,
@@ -1043,9 +1007,8 @@ async fn postgres_lot_watch_outbox_does_not_override_newer_proxy_unwatch() {
     )
     .bind(authorization_id)
     .bind(command_id)
-    .execute(&mut *proxy_transaction)
-    .await
-    .expect("写入测试代理创建转换");
+    .run(&mut *proxy_transaction, "写入测试代理创建转换")
+    .await;
     proxy_transaction.commit().await.expect("提交测试代理历史");
     sqlx::query(
         "INSERT INTO public.lot_watch_events
@@ -1057,9 +1020,8 @@ async fn postgres_lot_watch_outbox_does_not_override_newer_proxy_unwatch() {
     .bind(lot_id)
     .bind(user_id)
     .bind(authorization_id)
-    .execute(pool)
-    .await
-    .expect("写入测试事件");
+    .run(pool, "写入测试事件")
+    .await;
     // 模拟用户在授权提交后、事件被 Worker 处理前显式取消关注。
     sqlx::query(
         "INSERT INTO public.lot_watches (user_id, lot_id, watched, channel, version, updated_at)
@@ -1067,9 +1029,8 @@ async fn postgres_lot_watch_outbox_does_not_override_newer_proxy_unwatch() {
     )
     .bind(user_id)
     .bind(lot_id)
-    .execute(pool)
-    .await
-    .expect("写入更新的取消关注");
+    .run(pool, "写入更新的取消关注")
+    .await;
 
     let batch =
         store.process_due("outbox-proxy".to_owned(), 60, 8).await.expect("处理代理创建事件");
@@ -1080,26 +1041,21 @@ async fn postgres_lot_watch_outbox_does_not_override_newer_proxy_unwatch() {
     )
     .bind(user_id)
     .bind(lot_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取自动标记");
+    .one(pool, "读取自动标记")
+    .await;
     assert!(!watched, "延迟事件不得覆盖更新的显式取消");
     let audits: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.audit_records
          WHERE action = 'lot_watch.proxy_created' AND entity_id = $1",
     )
     .bind(lot_id.to_string())
-    .fetch_one(pool)
-    .await
-    .expect("读取标记审计");
+    .one(pool, "读取标记审计")
+    .await;
     assert_eq!(audits, 0, "事件处理不再补写自动标记审计");
     let reminders: i64 = sqlx::query_scalar("SELECT count(*) FROM public.lot_watch_notifications")
-        .fetch_one(pool)
-        .await
-        .expect("读取提醒事实");
+        .one(pool, "读取提醒事实")
+        .await;
     assert_eq!(reminders, 0, "新建代理本身不产生被超提醒");
-
-    store.postgres_pool().close().await;
 }
 
 /// 两个模拟 Public 实例共用一个数据库：同一场次的跨 lot 出价必须经会话 advisory lock 串行。
@@ -1121,9 +1077,8 @@ async fn postgres_bid_queue_serializes_cross_lot_across_instances() {
     sqlx::query("BEGIN").execute(&mut *blocker).await.expect("开启阻塞事务");
     sqlx::query("SELECT id FROM public.lots WHERE id = $1 FOR UPDATE")
         .bind(seeded.lots[0])
-        .execute(&mut *blocker)
-        .await
-        .expect("锁定 lot0");
+        .run(&mut *blocker, "锁定 lot0")
+        .await;
 
     let first_command =
         place_bid_command("queue-cross-instance", 0, seeded.lots[0], seeded.bidders[0]);
@@ -1164,15 +1119,16 @@ async fn postgres_bid_queue_serializes_cross_lot_across_instances() {
         .await,
         "队列凭证必须在出价结束后释放"
     );
-    let bids: i64 = sqlx::query_scalar("SELECT count(*) FROM public.bids WHERE lot_id = ANY($1)")
-        .bind(&seeded.lots[..2])
-        .fetch_one(pool)
-        .await
-        .expect("读取竞价事实");
+    let bids: i64 = scalar(
+        pool,
+        "SELECT count(*) FROM public.bids WHERE lot_id = ANY($1)",
+        &seeded.lots[..2],
+        "读取竞价事实",
+    )
+    .await;
     assert_eq!(bids, 2, "跨实例串行后两笔出价各写一条事实");
 
     instance_one.postgres_pool().close().await;
-    instance_two.postgres_pool().close().await;
 }
 
 /// 被拒绝的命令同样要归还队列：业务错误不得把同一场次永久锁死。
@@ -1203,14 +1159,14 @@ async fn postgres_bid_queue_releases_after_rejected_command() {
 
     let accepted = place_bid_command("queue-rejected", 1, seeded.lots[0], seeded.bidders[0]);
     commands.place_bid(accepted).await.expect("释放后同场次必须能正常出价");
-    let bids: i64 = sqlx::query_scalar("SELECT count(*) FROM public.bids WHERE lot_id = $1")
-        .bind(seeded.lots[0])
-        .fetch_one(pool)
-        .await
-        .expect("读取竞价事实");
+    let bids: i64 = scalar(
+        pool,
+        "SELECT count(*) FROM public.bids WHERE lot_id = $1",
+        seeded.lots[0],
+        "读取竞价事实",
+    )
+    .await;
     assert_eq!(bids, 1, "被拒绝的命令不得留下竞价事实");
-
-    store.postgres_pool().close().await;
 }
 
 /// 取消（客户端断连 / 请求被丢弃）必须归还队列凭证：凭证的 `Drop` 负责解锁会话锁。
@@ -1225,9 +1181,8 @@ async fn postgres_bid_queue_releases_when_command_is_canceled() {
     sqlx::query("BEGIN").execute(&mut *blocker).await.expect("开启阻塞事务");
     sqlx::query("SELECT id FROM public.lots WHERE id = $1 FOR UPDATE")
         .bind(seeded.lots[0])
-        .execute(&mut *blocker)
-        .await
-        .expect("锁定 lot0");
+        .run(&mut *blocker, "锁定 lot0")
+        .await;
 
     let command = place_bid_command("queue-canceled", 0, seeded.lots[0], seeded.bidders[0]);
     let task = {
@@ -1256,8 +1211,6 @@ async fn postgres_bid_queue_releases_when_command_is_canceled() {
 
     let retry = place_bid_command("queue-canceled", 1, seeded.lots[0], seeded.bidders[0]);
     commands.place_bid(retry).await.expect("取消后同一场次必须仍可出价");
-
-    store.postgres_pool().close().await;
 }
 
 /// 事务内唤醒触发器已删除；投递入队事务提交后由处理进程单独发送唤醒，
@@ -1272,15 +1225,13 @@ async fn postgres_delivery_wakeup_is_published_after_commit() {
         "SELECT count(*) FROM pg_trigger
          WHERE tgname = 'delivery_ready_after_insert' AND NOT tgisinternal",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取投递触发器");
+    .one(pool, "读取投递触发器")
+    .await;
     assert_eq!(triggers, 0, "事务内唤醒触发器必须已删除");
     let functions: i64 =
         sqlx::query_scalar("SELECT count(*) FROM pg_proc WHERE proname = 'notify_delivery_ready'")
-            .fetch_one(pool)
-            .await
-            .expect("读取旧唤醒函数");
+            .one(pool, "读取旧唤醒函数")
+            .await;
     assert_eq!(functions, 0, "事务内唤醒函数必须已删除");
 
     let mut wakeup = store.subscribe_wakeups().await.expect("订阅投递唤醒");
@@ -1309,7 +1260,6 @@ async fn postgres_delivery_wakeup_is_published_after_commit() {
 
     // LISTEN 连接由订阅句柄独占；先释放，否则 close 会一直等待该连接归还。
     drop(wakeup);
-    store.postgres_pool().close().await;
 }
 
 /// 通知只是提示：投递事务提交后、通知发出前崩溃时，扫描仍按持久状态领取未发通知的投递；
@@ -1345,9 +1295,8 @@ async fn postgres_delivery_wakeup_does_not_duplicate_claims() {
     .bind(seed)
     .bind("wakeup-recipient")
     .bind(&payload)
-    .execute(pool)
-    .await
-    .expect("写入已提交投递");
+    .run(pool, "写入已提交投递")
+    .await;
 
     let now = Timestamp::now();
     let claim = |worker: &'static str| {
@@ -1365,6 +1314,4 @@ async fn postgres_delivery_wakeup_does_not_duplicate_claims() {
     let claimed =
         first.iter().chain(second.iter()).filter(|c| c.delivery_id == delivery_id).count();
     assert_eq!(claimed, 1, "同一唤醒下的并发领取必须恰好成功一次");
-
-    store.postgres_pool().close().await;
 }

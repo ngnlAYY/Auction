@@ -14,6 +14,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures::assert_sqlstate;
 
 fn expired_pause() -> RuntimeSwitchEvent {
     RuntimeSwitchEvent {
@@ -108,7 +109,6 @@ async fn postgres_runtime_switch_worker_expiry_appends_one_fact_and_audit() {
     .await
     .expect("读取追加事实与审计计数");
     assert_eq!(counts, (2, 1));
-    store.postgres_pool().close().await;
 }
 
 /// 不变量 1：同一命令 ID 原样重试返回首次接收的事实且不再追加；同 ID 换了请求内容则冲突。
@@ -144,7 +144,6 @@ async fn postgres_runtime_switch_same_command_replays_and_another_request_confli
     .await
     .expect("读取追加事实计数");
     assert_eq!(facts, 2, "重放与冲突都不得追加事实");
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]
@@ -192,10 +191,5 @@ async fn postgres_runtime_switch_expiry_rejects_invalid_targets_as_runtime() {
     };
     insert_event(&store, &clear).await.expect("追加同名清除事实");
     let error = insert_event(&store, &expire).await.expect_err("拒绝收口已经过时的设置");
-    assert_eq!(
-        error.as_database_error().and_then(sqlx::error::DatabaseError::code).as_deref(),
-        Some("23514"),
-        "{error}",
-    );
-    store.postgres_pool().close().await;
+    assert_sqlstate(&error, "23514", "服务端拒绝");
 }

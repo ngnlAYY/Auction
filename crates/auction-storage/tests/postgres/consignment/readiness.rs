@@ -10,6 +10,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support::TestDatabase;
+use crate::support::fixtures::assert_constraint;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const CREDENTIAL: Uuid = Uuid::from_u128(0x8100_0000_0000_0000_0000_0000_0000_0001);
 const SESSION: Uuid = Uuid::from_u128(0x8100_0000_0000_0000_0000_0000_0000_0002);
@@ -27,9 +29,8 @@ async fn seed_session(pool: &PgPool) {
                  'active', 1, clock_timestamp(), clock_timestamp())",
     )
     .bind(CREDENTIAL)
-    .execute(pool)
-    .await
-    .expect("假邮件凭据");
+    .run(pool, "假邮件凭据")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_evidence_sessions
             (id, bot_uid, world_id, player_name, credential_id, credential_version,
@@ -39,9 +40,8 @@ async fn seed_session(pool: &PgPool) {
     )
     .bind(SESSION)
     .bind(CREDENTIAL)
-    .execute(pool)
-    .await
-    .expect("假证据会话");
+    .run(pool, "假证据会话")
+    .await;
 }
 
 fn readiness_record(service_epoch: u64) -> MailEvidenceReadinessRecord {
@@ -73,8 +73,7 @@ fn readiness_record(service_epoch: u64) -> MailEvidenceReadinessRecord {
 
 #[tokio::test]
 async fn postgres_mail_readiness_writes_session_then_world_and_rejects_missing_session() {
-    let database = TestDatabase::create().await.expect("创建测试库");
-    let owner = database.maintenance_store().await.expect("维护连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_session(pool).await;
     let store = database.store().await.expect("运行账号连接");
@@ -86,9 +85,8 @@ async fn postgres_mail_readiness_writes_session_then_world_and_rejects_missing_s
         "SELECT session_id::text, detail_ready, version
          FROM public.consignment_mail_readiness WHERE world_id = 'main'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读回就绪");
+    .one(pool, "读回就绪")
+    .await;
     assert_eq!(row, (SESSION.to_string(), true, 1));
 
     let second = store.record_mail_readiness(readiness_record(8)).await.expect("续期就绪");
@@ -109,15 +107,12 @@ async fn postgres_mail_readiness_writes_session_then_world_and_rejects_missing_s
     .execute(pool)
     .await
     .expect_err("缺失会话必须失败");
-    let database_error = error.as_database_error().expect("服务端 SQLSTATE");
-    assert_eq!(database_error.code().as_deref(), Some("23503"));
-    assert_eq!(database_error.constraint(), Some("c4_readiness_session_fk"));
+    assert_constraint(&error, "23503", "c4_readiness_session_fk");
 }
 
 #[tokio::test]
 async fn postgres_mail_readiness_rejects_session_reuse_with_different_identity() {
-    let database = TestDatabase::create().await.expect("创建测试库");
-    let owner = database.maintenance_store().await.expect("维护连接");
+    let (database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_session(pool).await;
     let store = database.store().await.expect("运行账号连接");
@@ -145,9 +140,8 @@ async fn postgres_mail_readiness_rejects_session_reuse_with_different_identity()
     let version: i64 = sqlx::query_scalar(
         "SELECT version FROM public.consignment_mail_readiness WHERE world_id = 'main'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读回就绪版本");
+    .one(pool, "读回就绪版本")
+    .await;
     assert_eq!(version, 1);
 }
 
@@ -204,8 +198,7 @@ async fn insert_observation(
 
 #[tokio::test]
 async fn postgres_observation_legacy_evidence_keys_are_writable_and_closed() {
-    let database = TestDatabase::create().await.expect("创建测试库");
-    let owner = database.maintenance_store().await.expect("维护连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_session(pool).await;
     sqlx::query(
@@ -216,9 +209,8 @@ async fn postgres_observation_legacy_evidence_keys_are_writable_and_closed() {
                  clock_timestamp(), NULL)",
     )
     .bind(SESSION)
-    .execute(pool)
-    .await
-    .expect("假原信");
+    .run(pool, "假原信")
+    .await;
 
     insert_observation(pool, OBSERVATION, "fixture-observation-1", derived_facts(false))
         .await
@@ -227,9 +219,8 @@ async fn postgres_observation_legacy_evidence_keys_are_writable_and_closed() {
         "SELECT derived_facts FROM public.mail_envelope_observations WHERE id = $1",
     )
     .bind(OBSERVATION)
-    .fetch_one(pool)
-    .await
-    .expect("读回派生事实");
+    .one(pool, "读回派生事实")
+    .await;
     assert_eq!(stored["legacy_obligation_id"], json!(OBLIGATION));
     assert_eq!(stored["returned_from"], json!("Fake Buyer"));
     assert_eq!(stored["body_digest"], json!("aa".repeat(32)));
@@ -238,7 +229,5 @@ async fn postgres_observation_legacy_evidence_keys_are_writable_and_closed() {
         insert_observation(pool, SECOND_OBSERVATION, "fixture-observation-2", derived_facts(true))
             .await
             .expect_err("未知派生事实键必须失败");
-    let database_error = error.as_database_error().expect("服务端 SQLSTATE");
-    assert_eq!(database_error.code().as_deref(), Some("23514"));
-    assert_eq!(database_error.constraint(), Some("c4_observation_derived_ck"));
+    assert_constraint(&error, "23514", "c4_observation_derived_ck");
 }

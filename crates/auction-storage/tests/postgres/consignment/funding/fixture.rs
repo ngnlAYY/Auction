@@ -2,6 +2,8 @@
 //!
 //! `seed_unconsumed_cash_return_block` 供恢复测试复用：它构造“已起写、未消费”的现金退件阻断存量。
 
+use auction_application::core::RequestHash;
+use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_application::settlement::{
     CashLeg, CashPhase, FundingCashGate, FundingCommitOutcome, FundingError, FundingMutation,
     FundingReconciliationCommand, FundingReconciliationWriter, INTERNAL_EVIDENCE_PROTOCOL,
@@ -9,6 +11,7 @@ use auction_application::settlement::{
     SettlementInternalEvidenceSnapshot, VerifiedMainCashObservation,
 };
 use auction_domain::SettlementWorld;
+use auction_domain::consignment::dispatch::AttemptKey;
 use auction_domain::consignment::funding::{BlockedLeg, FundingMode, OpeningBlock};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
@@ -21,6 +24,7 @@ use super::super::ledger136::fixture::{
     Intake, PRICE, PURCHASED_AT, REFUND_ATTEMPT, REFUND_DELIVERY, REFUND_MID, REFUND_ROUND,
     seed_purchased, send_sql,
 };
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 pub const UID: &str = "7001";
 pub const REFUND_ALLOCATION: &str = "c6c10000-0000-4000-8000-000000000001";
@@ -159,9 +163,8 @@ pub async fn try_reconcile(
         "SELECT state_version FROM public.settlement_funding_accounts WHERE uid = $1",
     )
     .bind(uid)
-    .fetch_optional(pool)
-    .await
-    .expect("读取账户版本");
+    .opt(pool, "读取账户版本")
+    .await;
     // 尚无账户的 UID（首次开户）按版本 0 提交，与写端的 CAS 口径一致。
     reconcile_with(store, pool, uid, version.unwrap_or(0), [9; 32]).await
 }
@@ -191,29 +194,25 @@ pub async fn reconcile_with_cash(
         "INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
          VALUES ('mail_cookie', 11, now()) ON CONFLICT (scope) DO NOTHING",
     )
-    .execute(pool)
-    .await
-    .expect("写入邮件运行代际");
+    .run(pool, "写入邮件运行代际")
+    .await;
     // 对账在 opening 门之后才锁凭据：用迁移夹具已有的活动邮件凭据，否则会先被判为证据过期，门禁不可分辨。
     let (credential_id, credential_version): (Uuid, i64) = sqlx::query_as(
         "SELECT id, state_version FROM public.credential_keys
          WHERE credential_kind = 'mail_cookie' AND status = 'active'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取活动邮件凭据");
+    .one(pool, "读取活动邮件凭据")
+    .await;
     // 夹具凭据的作用域是 'main'；资金证据要求 'mooglemail:main'。
     sqlx::query("UPDATE public.credential_keys SET scope = 'mooglemail:main' WHERE id = $1")
         .bind(credential_id)
-        .execute(pool)
-        .await
-        .expect("对齐凭据作用域");
+        .run(pool, "对齐凭据作用域")
+        .await;
     let generation: i64 = sqlx::query_scalar(
         "SELECT generation FROM public.mail_runtime_generation WHERE scope = 'mail_cookie'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取运行代际");
+    .one(pool, "读取运行代际")
+    .await;
     let mut command = FundingReconciliationCommand {
         command_id: Uuid::from_bytes([command_byte; 16]),
         actor: "fake-operator".to_owned(),
@@ -265,6 +264,89 @@ pub async fn reconcile_with_cash(
     store.reconcile_funding(&command, &evidence, FundingCashGate::V1).await
 }
 
+/// 现金腿证据夹具：写入邮件运行代际，按尝试键构造 Send 凭据绑定与对应的主世界现金证据快照。
+pub async fn make_cash_evidence(
+    pool: &PgPool,
+    attempt: AttemptKey,
+    token: Uuid,
+    credits: i64,
+    operation_id: Uuid,
+) -> (DeliverySendCredentialBinding, SettlementInternalEvidenceSnapshot) {
+    sqlx::query(
+        "INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
+         VALUES ('mail_cookie', 11, now()) ON CONFLICT (scope) DO NOTHING",
+    )
+    .run(pool, "写入邮件运行代际")
+    .await;
+    let (credential_id, credential_version): (Uuid, i64) = sqlx::query_as(
+        "SELECT id, state_version FROM public.credential_keys
+         WHERE credential_kind = 'mail_cookie' AND status = 'active'",
+    )
+    .one(pool, "读取活动邮件凭据")
+    .await;
+    sqlx::query("UPDATE public.credential_keys SET scope = 'mooglemail:main' WHERE id = $1")
+        .bind(credential_id)
+        .run(pool, "对齐凭据作用域")
+        .await;
+    let generation: i64 = sqlx::query_scalar(
+        "SELECT generation FROM public.mail_runtime_generation WHERE scope = 'mail_cookie'",
+    )
+    .one(pool, "读取运行代际")
+    .await;
+    let digest: Vec<u8> = scalar(
+        pool,
+        "SELECT request_digest FROM public.deliveries WHERE id = $1",
+        attempt.delivery_id,
+        "读取投递摘要",
+    )
+    .await;
+    let observed = Timestamp::now().duration_trunc(Duration::microseconds(1)).expect("截断到微秒");
+    let mut identity = MailAccountEvidenceBinding {
+        credential_id,
+        credential_version,
+        runtime: MailRuntimeBinding { generation },
+        authenticated_uid: UID.to_owned(),
+        player_name: "Fake Bot".to_owned(),
+        world: SettlementWorld::Main,
+        observed_at: observed,
+        protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
+        digest: [0; 32],
+    };
+    identity.digest = identity.compute_digest();
+    let mut cash = VerifiedMainCashObservation {
+        binding: identity.clone(),
+        credits,
+        observed_at: observed,
+        digest: [0; 32],
+    };
+    cash.digest = cash.compute_digest();
+    let mut evidence = SettlementInternalEvidenceSnapshot {
+        operation_id,
+        purpose: InternalEvidencePurpose::DeliveryClaim {
+            delivery_id: attempt.delivery_id,
+            claim_token: token,
+            claim_fencing: i64::try_from(attempt.fence).expect("fence"),
+            request_hash: RequestHash::new(<[u8; 32]>::try_from(digest.as_slice()).expect("摘要")),
+        },
+        identity,
+        equipment: None,
+        main_cash: Some(cash),
+        sent_collection: None,
+        observed_from: observed,
+        expires_at: observed + Duration::seconds(60),
+        digest: [0; 32],
+    };
+    evidence.digest = evidence.compute_digest();
+    (
+        DeliverySendCredentialBinding {
+            credential_id,
+            credential_version,
+            runtime_generation: generation,
+        },
+        evidence,
+    )
+}
+
 /// 该 UID 的 (opening 来源数, 分录数)。
 pub async fn ledger_counts(pool: &PgPool, uid: &str) -> (i64, i64) {
     sqlx::query_as(
@@ -272,9 +354,8 @@ pub async fn ledger_counts(pool: &PgPool, uid: &str) -> (i64, i64) {
                 (SELECT count(*) FROM public.settlement_funding_entries WHERE uid = $1)",
     )
     .bind(uid)
-    .fetch_one(pool)
+    .one(pool, "读取账本计数")
     .await
-    .expect("读取账本计数")
 }
 
 /// 该 UID 下某种分录的 (条数, 金额合计)。
@@ -285,7 +366,6 @@ pub async fn entries_of(pool: &PgPool, uid: &str, kind: &str) -> (i64, i64) {
     )
     .bind(uid)
     .bind(kind)
-    .fetch_one(pool)
+    .one(pool, "读取分录")
     .await
-    .expect("读取分录")
 }

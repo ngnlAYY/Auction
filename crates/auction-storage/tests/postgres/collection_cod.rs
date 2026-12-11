@@ -49,6 +49,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const SEED: &str = "collection-cod";
 const WINNER: &str = "collection-cod-winner";
@@ -190,9 +191,8 @@ async fn seed_case_with_delivery(
     .bind(world)
     .bind(ended)
     .bind(&policy)
-    .execute(pool)
-    .await
-    .expect("写入已结算场次");
+    .run(pool, "写入已结算场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_commands
             (command_id, command_kind, aggregate_id, request_hash, result_code)
@@ -201,9 +201,8 @@ async fn seed_case_with_delivery(
     .bind(command)
     .bind(auction)
     .bind([6_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入结算命令");
+    .run(pool, "写入结算命令")
+    .await;
     let equipment = id("equipment");
     let external_equipment_id =
         if payment == Payment::EquipmentCod { "9400401" } else { "9400402" }.to_owned();
@@ -217,9 +216,8 @@ async fn seed_case_with_delivery(
     .bind(&external_equipment_id)
     .bind(EQUIPMENT_NAME)
     .bind(ended - Duration::days(2))
-    .execute(pool)
-    .await
-    .expect("写入测试装备");
+    .run(pool, "写入测试装备")
+    .await;
     let lot = id("lot");
     sqlx::query(
         "INSERT INTO public.lots
@@ -232,9 +230,8 @@ async fn seed_case_with_delivery(
     .bind(equipment)
     .bind(END_PRICE)
     .bind(ended)
-    .execute(pool)
-    .await
-    .expect("写入测试 lot");
+    .run(pool, "写入测试 lot")
+    .await;
     // 与生产结算写入（`settlement/facts.rs`）一致：metadata 只含冻结模式的 policy 标签。
     sqlx::query(
         "INSERT INTO public.lot_settlements
@@ -252,9 +249,8 @@ async fn seed_case_with_delivery(
     .bind(HOLD_PPM)
     .bind(ADJUSTMENT_PPM)
     .bind(json!({ "policy": SETTLEMENT_MODE.as_str() }))
-    .execute(pool)
-    .await
-    .expect("写入冻结结算明细");
+    .run(pool, "写入冻结结算明细")
+    .await;
 
     // 与生产结算写入一致：同一 lot 的全部义务都记场次冻结的结算策略版本。
     let obligation =
@@ -284,9 +280,8 @@ async fn seed_case_with_delivery(
                 .bind(i64::from(kind == SettlementObligationKind::WinnerPaymentCarrierCod))
                 .bind(equipment)
                 .bind(prerequisite)
-                .execute(pool)
-                .await
-                .expect("写入测试义务");
+                .run(pool, "写入测试义务")
+                .await;
                 obligation_id
             }
         };
@@ -389,9 +384,8 @@ async fn seed_case_with_delivery(
         .bind(recipient_name)
         .bind(payload)
         .bind(id("activate"))
-        .execute(pool)
-        .await
-        .expect("写入付款投递");
+        .run(pool, "写入付款投递")
+        .await;
     }
 
     let fulfillment = |obligation_id: Uuid, state: &str, dispatch: &str, delivery: Option<Uuid>| {
@@ -416,9 +410,8 @@ async fn seed_case_with_delivery(
             .bind(delivery)
             .bind(delivery.map(|_| id("prepare")))
             .bind(delivery.map(|_| id("activate")))
-            .execute(pool)
-            .await
-            .expect("写入测试履约");
+            .run(pool, "写入测试履约")
+            .await;
         }
     };
     fulfillment(
@@ -455,9 +448,8 @@ async fn seed_case_with_delivery(
     .bind(RECOVERY_POLICY_VERSION)
     .bind(payment_deadline)
     .bind(recovery_created_at)
-    .execute(pool)
-    .await
-    .expect("写入付款期内的恢复记录");
+    .run(pool, "写入付款期内的恢复记录")
+    .await;
     CodCase { payment: payment_id, handoff, payout, lot, delivery, external_equipment_id }
 }
 
@@ -629,26 +621,23 @@ async fn seed_funding_in_scope(pool: &PgPool, scope: &str) -> Funding {
     .bind(vec![1_u8])
     .bind(vec![0_u8; 12])
     .bind(BOT_NAME)
-    .execute(pool)
-    .await
-    .expect("写入合成邮件凭据");
+    .run(pool, "写入合成邮件凭据")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
          VALUES ('mail_cookie', $1, now())",
     )
     .bind(MAIL_GENERATION)
-    .execute(pool)
-    .await
-    .expect("写入邮件运行代际");
+    .run(pool, "写入邮件运行代际")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_funding_accounts
             (uid, accounting_mode, status, state_version)
          VALUES ($1, 'record_only', 'ready', 1)",
     )
     .bind(FUNDING_UID)
-    .execute(pool)
-    .await
-    .expect("写入 record_only 资金账户");
+    .run(pool, "写入 record_only 资金账户")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_funding_sources
             (id, uid, kind, source_key, amount, proof_digest)
@@ -658,9 +647,8 @@ async fn seed_funding_in_scope(pool: &PgPool, scope: &str) -> Funding {
     .bind(FUNDING_UID)
     .bind(stable_id(SEED, "opening-command"))
     .bind([0x0e_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入开户来源");
+    .run(pool, "写入开户来源")
+    .await;
     Funding { credential }
 }
 
@@ -668,9 +656,8 @@ async fn current_generation(pool: &PgPool) -> i64 {
     sqlx::query_scalar(
         "SELECT generation FROM public.mail_runtime_generation WHERE scope = 'mail_cookie'",
     )
-    .fetch_one(pool)
+    .one(pool, "读取邮件运行代际")
     .await
-    .expect("读取邮件运行代际")
 }
 
 /// 按 Worker 的真实顺序经投递端口寄出付款邮件：领取 → 以冻结 Send 身份进入 sending → 以绑定
@@ -771,9 +758,8 @@ async fn frozen_sent_proof(pool: &PgPool, delivery: Uuid) -> bool {
          FROM public.deliveries WHERE id = $1",
     )
     .bind(delivery)
-    .fetch_one(pool)
+    .one(pool, "读取冻结发送证明判定")
     .await
-    .expect("读取冻结发送证明判定")
 }
 
 /// 以 `at` 观察履约水位与长期未领取清单（带清单读取）。
@@ -840,9 +826,8 @@ async fn rebind_winner_to_bot(pool: &PgPool, case: &CodCase) {
     )
     .bind(case.payment)
     .bind(BOT_NAME)
-    .execute(pool)
-    .await
-    .expect("改绑测试赢家");
+    .run(pool, "改绑测试赢家")
+    .await;
     assert_eq!(changed.rows_affected(), 1);
 }
 
@@ -884,9 +869,8 @@ async fn assert_fulfillment_completion_clock(pool: &PgPool, obligation: Uuid) {
          FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(obligation)
-    .fetch_one(pool)
-    .await
-    .expect("读取付款履约完成时间");
+    .one(pool, "读取付款履约完成时间")
+    .await;
     assert!(shared, "付款履约的完成与更新必须共用一个时刻");
 }
 
@@ -934,75 +918,64 @@ async fn ledger_state(pool: &PgPool, case: &CodCase) -> LedgerState {
              FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
         )
         .bind(case.payment)
-        .fetch_one(pool)
-        .await
-        .expect("读取付款履约"),
+        .one(pool, "读取付款履约")
+        .await,
         obligations: sqlx::query_as(
             "SELECT obligation_kind, business_state FROM public.settlement_obligations
              WHERE lot_id = $1 ORDER BY obligation_kind",
         )
         .bind(case.lot)
-        .fetch_all(pool)
-        .await
-        .expect("读取义务"),
+        .all(pool, "读取义务")
+        .await,
         internal_commands: sqlx::query_as(
             "SELECT action, uid FROM public.settlement_internal_commands ORDER BY action",
         )
-        .fetch_all(pool)
-        .await
-        .expect("读取内部命令"),
+        .all(pool, "读取内部命令")
+        .await,
         sources: sqlx::query_as(
             "SELECT kind, amount FROM public.settlement_funding_sources ORDER BY kind, amount",
         )
-        .fetch_all(pool)
-        .await
-        .expect("读取资金来源"),
+        .all(pool, "读取资金来源")
+        .await,
         receipts: sqlx::query_as(
             "SELECT delivery_id, external_mail_id FROM public.settlement_funding_receipts
              ORDER BY external_mail_id",
         )
-        .fetch_all(pool)
-        .await
-        .expect("读取实收收据"),
+        .all(pool, "读取实收收据")
+        .await,
         funding_lots: sqlx::query_as(
             "SELECT source_kind, disposition FROM public.settlement_funding_lots ORDER BY lot_id",
         )
-        .fetch_all(pool)
-        .await
-        .expect("读取 lot 资金绑定"),
+        .all(pool, "读取 lot 资金绑定")
+        .await,
         allocations: sqlx::query_as(
             "SELECT purpose, amount, state FROM public.settlement_funding_allocations
              ORDER BY purpose, amount",
         )
-        .fetch_all(pool)
-        .await
-        .expect("读取资金分配"),
+        .all(pool, "读取资金分配")
+        .await,
         entries: sqlx::query_as(
             "SELECT kind, amount FROM public.settlement_funding_entries ORDER BY kind, amount",
         )
-        .fetch_all(pool)
-        .await
-        .expect("读取资金分录"),
+        .all(pool, "读取资金分录")
+        .await,
         funding_commands: sqlx::query_scalar(
             "SELECT action FROM public.settlement_funding_commands ORDER BY action",
         )
-        .fetch_all(pool)
-        .await
-        .expect("读取资金命令"),
+        .all(pool, "读取资金命令")
+        .await,
         account_version: sqlx::query_scalar(
             "SELECT state_version FROM public.settlement_funding_accounts WHERE uid = $1",
         )
         .bind(FUNDING_UID)
-        .fetch_one(pool)
-        .await
-        .expect("读取资金账户版本"),
+        .one(pool, "读取资金账户版本")
+        .await,
         funded_audits: sqlx::query_scalar(
             "SELECT count(*) FROM public.audit_records
              WHERE action = 'auction.fulfillment.collected_funded'",
         )
-        .fetch_one(pool)
-        .await
-        .expect("读取实收审计"),
+        .one(pool, "读取实收审计")
+        .await,
     }
 }
 
@@ -1047,9 +1020,8 @@ async fn postgres_collection_cod_with_frozen_send_proof_waits_for_payment() {
             Payment::EquipmentCod => case.payout,
             Payment::CarrierCod => case.handoff.expect("异世界交付义务"),
         })
-        .fetch_one(pool)
-        .await
-        .expect("读取依赖义务");
+        .one(pool, "读取依赖义务")
+        .await;
         assert_eq!(unblocked, "ready", "{payment:?} 付款满足后解除直接依赖");
 
         pool.close().await;
@@ -1132,9 +1104,8 @@ async fn postgres_internal_isekai_handoff_requires_matching_payment_proof() {
              FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
         )
         .bind(handoff)
-        .fetch_one(pool)
-        .await
-        .expect("读取被拒绝的交付履约");
+        .one(pool, "读取被拒绝的交付履约")
+        .await;
         assert!(pending);
 
         if !legacy {
@@ -1152,9 +1123,8 @@ async fn postgres_internal_isekai_handoff_requires_matching_payment_proof() {
             .bind(command.command_id.to_string())
             .bind(evidence.digest.as_slice())
             .bind(case.payout)
-            .fetch_one(pool)
-            .await
-            .expect("读取交付证明与货款状态");
+            .one(pool, "读取交付证明与货款状态")
+            .await;
             assert!(fulfilled, "同 UID 的付款证明允许内部交付并释放货款");
         }
         pool.close().await;
@@ -1193,9 +1163,8 @@ async fn postgres_record_only_internal_purchase_uses_frozen_lot_sources() {
         "SELECT buyer_amount, compensation_amount FROM public.lot_settlements WHERE lot_id = $1",
     )
     .bind(case.lot)
-    .fetch_one(pool)
-    .await
-    .expect("读取冻结资金拆分");
+    .one(pool, "读取冻结资金拆分")
+    .await;
     let (purchase_source, compensation_source): (i64, i64) = sqlx::query_as(
         "SELECT max(source.amount) FILTER (WHERE source.kind = 'record_internal_purchase'),
                 max(source.amount) FILTER (WHERE source.kind = 'record_compensation')
@@ -1204,9 +1173,8 @@ async fn postgres_record_only_internal_purchase_uses_frozen_lot_sources() {
     )
     .bind(FUNDING_UID)
     .bind(case.payment)
-    .fetch_one(pool)
-    .await
-    .expect("读取内部购买来源");
+    .one(pool, "读取内部购买来源")
+    .await;
     assert_eq!((purchase_source, compensation_source), (payment_amount, compensation_amount));
     let (seller_credit, seller_obligation, seller_amount): (Uuid, Uuid, i64) = sqlx::query_as(
         "SELECT allocation.id, allocation.obligation_id, allocation.amount
@@ -1215,9 +1183,8 @@ async fn postgres_record_only_internal_purchase_uses_frozen_lot_sources() {
     )
     .bind(FUNDING_UID)
     .bind(case.lot)
-    .fetch_one(pool)
-    .await
-    .expect("读取 seller payout credit allocation");
+    .one(pool, "读取 seller payout credit allocation")
+    .await;
     assert_eq!((seller_obligation, seller_amount), (case.payout, SELLER_CREDITS));
     let issues_target_seller: Option<bool> = sqlx::query_scalar(
         "SELECT bool_and(entry.credit_id = $2)
@@ -1228,9 +1195,8 @@ async fn postgres_record_only_internal_purchase_uses_frozen_lot_sources() {
     )
     .bind(command.command_id)
     .bind(seller_credit)
-    .fetch_one(pool)
-    .await
-    .expect("检查内部购买发行目标");
+    .one(pool, "检查内部购买发行目标")
+    .await;
     assert_eq!(issues_target_seller, Some(true), "记录型来源只发行至 seller allocation");
     let action: String = sqlx::query_scalar(
         "SELECT action FROM public.settlement_funding_commands
@@ -1238,9 +1204,8 @@ async fn postgres_record_only_internal_purchase_uses_frozen_lot_sources() {
     )
     .bind(command.command_id)
     .bind(case.lot)
-    .fetch_one(pool)
-    .await
-    .expect("读取内部购买资金命令");
+    .one(pool, "读取内部购买资金命令")
+    .await;
     assert_eq!(action, "internal_purchase");
     pool.close().await;
 }
@@ -1259,9 +1224,8 @@ async fn postgres_collection_cod_collected_requires_funding_when_protected() {
             "INSERT INTO public.settlement_funding_accounts (uid, status) VALUES ($1, 'ready')",
         )
         .bind(FUNDING_UID)
-        .execute(pool)
-        .await
-        .expect("建立受保护资金账户");
+        .run(pool, "建立受保护资金账户")
+        .await;
 
         assert!(
             satisfy_by_legacy_entry(&store, &case).await.is_err(),
@@ -1272,9 +1236,8 @@ async fn postgres_collection_cod_collected_requires_funding_when_protected() {
              WHERE obligation_id = $1",
         )
         .bind(case.payment)
-        .fetch_one(pool)
-        .await
-        .expect("读取付款履约");
+        .one(pool, "读取付款履约")
+        .await;
         assert_eq!(state, "enqueued", "{payment:?} 付款义务未被旧路径满足");
         let snapshot = observe(&store, Timestamp::now()).await;
         assert_eq!(snapshot.fulfillment.map(|value| value.waiting_payment), Some(1));
@@ -1319,9 +1282,8 @@ async fn postgres_collection_cod_collected_payment_is_funded_through_satisfy_col
             "UPDATE public.mail_runtime_generation
              SET generation = generation + 1, activated_at = now() WHERE scope = 'mail_cookie'",
         )
-        .execute(pool)
-        .await
-        .expect("推进邮件运行代际");
+        .run(pool, "推进邮件运行代际")
+        .await;
         assert_eq!(
             fund_collected(&store, &command, &stale, mid).await,
             "rolled_back(Unproven)",
@@ -1382,18 +1344,16 @@ async fn postgres_collection_cod_collected_payment_is_funded_through_satisfy_col
         )
         .bind(FUNDING_UID)
         .bind(case.payment)
-        .fetch_one(pool)
-        .await
-        .expect("读取实收来源");
+        .one(pool, "读取实收来源")
+        .await;
         let sent_digest = evidence.sent_collection.as_ref().expect("Sent 观察").digest;
         assert_eq!(source, (BUYER_CREDITS, sent_digest.to_vec()), "{payment:?} 来源即冻结买方金额");
         let receipt: (Uuid, Uuid, String, String) = sqlx::query_as(
             "SELECT payment_obligation_id, delivery_id, external_mail_id, uid
              FROM public.settlement_funding_receipts",
         )
-        .fetch_one(pool)
-        .await
-        .expect("读取实收收据");
+        .one(pool, "读取实收收据")
+        .await;
         assert_eq!(
             receipt,
             (case.payment, case.delivery, mid.to_owned(), FUNDING_UID.to_owned()),
@@ -1405,9 +1365,8 @@ async fn postgres_collection_cod_collected_payment_is_funded_through_satisfy_col
         )
         .bind(case.lot)
         .bind(FUNDING_UID)
-        .fetch_one(pool)
-        .await
-        .expect("读取 lot 资金绑定");
+        .one(pool, "读取 lot 资金绑定")
+        .await;
         assert_eq!(lot_binding, (case.payment, "collected".to_owned(), "seller".to_owned()));
         let compensation_binding: (i64, String, Uuid, String, Uuid, String, String, Uuid, i64) =
             sqlx::query_as(
@@ -1427,9 +1386,8 @@ async fn postgres_collection_cod_collected_payment_is_funded_through_satisfy_col
             .bind(case.lot)
             .bind(FUNDING_UID)
             .bind(case.payment)
-            .fetch_one(pool)
-            .await
-            .expect("读取绑定实收收据的记录补偿来源");
+            .one(pool, "读取绑定实收收据的记录补偿来源")
+            .await;
         assert_eq!(
             compensation_binding,
             (
@@ -1450,9 +1408,8 @@ async fn postgres_collection_cod_collected_payment_is_funded_through_satisfy_col
              WHERE lot_id = $1 AND purpose IN ('seller', 'tax') ORDER BY purpose",
         )
         .bind(case.lot)
-        .fetch_all(pool)
-        .await
-        .expect("读取货款与税费分配");
+        .all(pool, "读取货款与税费分配")
+        .await;
         assert_eq!(
             allocations,
             vec![
@@ -1466,9 +1423,8 @@ async fn postgres_collection_cod_collected_payment_is_funded_through_satisfy_col
              WHERE command_id = $1 ORDER BY kind, amount",
         )
         .bind(command.command_id)
-        .fetch_all(pool)
-        .await
-        .expect("读取本命令分录");
+        .all(pool, "读取本命令分录")
+        .await;
         assert_eq!(
             entries,
             vec![("issue".to_owned(), COMPENSATION_CREDITS), ("issue".to_owned(), BUYER_CREDITS),],
@@ -1541,9 +1497,8 @@ async fn postgres_collection_cod_without_frozen_send_proof_is_not_waiting_paymen
          WHERE id = $1",
     )
     .bind(case.delivery)
-    .execute(pool)
-    .await
-    .expect("写入缺少冻结证明的成功投递");
+    .run(pool, "写入缺少冻结证明的成功投递")
+    .await;
     assert!(!frozen_sent_proof(pool, case.delivery).await, "没有发送尝试与 Sent 绑定");
     let snapshot = observe(&store, now).await;
     let fulfillment = snapshot.fulfillment.expect("履约水位");
@@ -1571,9 +1526,8 @@ async fn postgres_migration_120_accepts_historical_superseded_record_carrier_iss
     )
     .bind(case.payment)
     .bind(case.delivery)
-    .execute(pool)
-    .await
-    .expect("登记首寄历史");
+    .run(pool, "登记首寄历史")
+    .await;
     // 迁移只读取历史来源、发行分录及派发身份；直接以 119 的列写入，不调用依赖 131 的资金入口。
     sqlx::query(
         "INSERT INTO public.settlement_funding_accounts
@@ -1581,9 +1535,8 @@ async fn postgres_migration_120_accepts_historical_superseded_record_carrier_iss
          VALUES ($1, 'record_only', 'ready', 1)",
     )
     .bind(FUNDING_UID)
-    .execute(pool)
-    .await
-    .expect("写入历史只记账账户");
+    .run(pool, "写入历史只记账账户")
+    .await;
     let allocation = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO public.settlement_funding_allocations
@@ -1594,9 +1547,8 @@ async fn postgres_migration_120_accepts_historical_superseded_record_carrier_iss
     .bind(FUNDING_UID)
     .bind(case.lot)
     .bind(case.payment)
-    .execute(pool)
-    .await
-    .expect("写入历史载体分配");
+    .run(pool, "写入历史载体分配")
+    .await;
     sqlx::query(
         "WITH source AS (
             INSERT INTO public.settlement_funding_sources
@@ -1614,9 +1566,8 @@ async fn postgres_migration_120_accepts_historical_superseded_record_carrier_iss
     .bind(case.delivery)
     .bind(Uuid::new_v4())
     .bind(allocation)
-    .execute(pool)
-    .await
-    .expect("写入首寄载体来源及发行分录");
+    .run(pool, "写入首寄载体来源及发行分录")
+    .await;
 
     let existing_issue: i64 = sqlx::query_scalar(
         "SELECT count(*)::bigint
@@ -1625,9 +1576,8 @@ async fn postgres_migration_120_accepts_historical_superseded_record_carrier_iss
          WHERE source.kind = 'record_carrier' AND source.source_key = $1 AND entry.kind = 'issue'",
     )
     .bind(case.delivery)
-    .fetch_one(pool)
-    .await
-    .expect("确认历史 carrier issue");
+    .one(pool, "确认历史 carrier issue")
+    .await;
     assert_eq!(existing_issue, 1, "首寄必须已有一笔 1-credit carrier issue");
 
     let now = Timestamp::now();
@@ -1647,9 +1597,8 @@ async fn postgres_migration_120_accepts_historical_superseded_record_carrier_iss
     .bind(return_mail_id)
     .bind(&external_mail_id)
     .bind(now)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入补寄授权退件");
+    .run(&mut *transaction, "写入补寄授权退件")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_return_evidence
             (return_mail_id, match_state, reason_code, obligation_id, delivery_id,
@@ -1660,9 +1609,8 @@ async fn postgres_migration_120_accepts_historical_superseded_record_carrier_iss
     .bind(case.payment)
     .bind(case.delivery)
     .bind(now)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入补寄退件证据");
+    .run(&mut *transaction, "写入补寄退件证据")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_return_cases
             (return_mail_id, world_id, obligation_id, delivery_id, dispatch_no, status,
@@ -1674,9 +1622,8 @@ async fn postgres_migration_120_accepts_historical_superseded_record_carrier_iss
     .bind(case.payment)
     .bind(case.delivery)
     .bind(now)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入补寄授权案件");
+    .run(&mut *transaction, "写入补寄授权案件")
+    .await;
     let cloned = sqlx::query(
         "INSERT INTO public.deliveries
             (id, command_id, request_digest, origin_kind, origin_id, recipient, payload,
@@ -1691,9 +1638,8 @@ async fn postgres_migration_120_accepts_historical_superseded_record_carrier_iss
     .bind(next_activate)
     .bind(now)
     .bind(case.delivery)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入补寄投递");
+    .run(&mut *transaction, "写入补寄投递")
+    .await;
     assert_eq!(cloned.rows_affected(), 1, "必须从首寄载荷复制补寄投递");
     sqlx::query(
         "INSERT INTO public.settlement_fulfillment_dispatches
@@ -1704,9 +1650,8 @@ async fn postgres_migration_120_accepts_historical_superseded_record_carrier_iss
     .bind(next_delivery)
     .bind(return_mail_id)
     .bind(now)
-    .execute(&mut *transaction)
-    .await
-    .expect("登记补寄派发历史");
+    .run(&mut *transaction, "登记补寄派发历史")
+    .await;
     sqlx::query(
         "UPDATE public.settlement_obligation_fulfillments
          SET dispatch_no = 2, delivery_id = $2, prepare_command_id = $3,
@@ -1721,9 +1666,8 @@ async fn postgres_migration_120_accepts_historical_superseded_record_carrier_iss
     .bind(next_prepare)
     .bind(next_activate)
     .bind(now)
-    .execute(&mut *transaction)
-    .await
-    .expect("把当前履约切换到补寄派发");
+    .run(&mut *transaction, "把当前履约切换到补寄派发")
+    .await;
     transaction.commit().await.expect("提交补寄历史");
 
     let current_delivery: Uuid = sqlx::query_scalar(
@@ -1731,9 +1675,8 @@ async fn postgres_migration_120_accepts_historical_superseded_record_carrier_iss
          WHERE obligation_id = $1",
     )
     .bind(case.payment)
-    .fetch_one(pool)
-    .await
-    .expect("读取当前派发");
+    .one(pool, "读取当前派发")
+    .await;
     assert_ne!(current_delivery, case.delivery, "测试必须让首寄成为已被换代的历史派发");
 
     store.postgres_pool().close().await;
@@ -1747,5 +1690,4 @@ async fn postgres_migration_120_accepts_historical_superseded_record_carrier_iss
     .await
     .expect("确认迁移 120 已应用");
     assert_eq!(applied, 1, "升级路径必须执行迁移 120");
-    maintenance.postgres_pool().close().await;
 }

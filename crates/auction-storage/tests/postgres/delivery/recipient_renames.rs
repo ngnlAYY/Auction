@@ -13,7 +13,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::delivery_rows::{frozen_notice, insert_pending_delivery};
 use crate::support::fixtures;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 async fn seed_user(pool: &PgPool, username: &str) -> Uuid {
     let user_id = Uuid::new_v4();
@@ -31,9 +33,8 @@ async fn seed_rebind_history(pool: &PgPool, user_id: Uuid, previous: &str, next:
     )
     .bind(command_id)
     .bind(user_id)
-    .execute(pool)
-    .await
-    .expect("写入 rebind 命令账本");
+    .run(pool, "写入 rebind 命令账本")
+    .await;
     sqlx::query(
         "INSERT INTO public.user_game_identity_history
             (id, user_id, source_command_id, previous_username, next_username,
@@ -44,9 +45,8 @@ async fn seed_rebind_history(pool: &PgPool, user_id: Uuid, previous: &str, next:
     .bind(user_id)
     .bind(previous)
     .bind(next)
-    .execute(pool)
-    .await
-    .expect("写入 rebind 身份历史");
+    .run(pool, "写入 rebind 身份历史")
+    .await;
 }
 
 async fn seed_forum_history(pool: &PgPool, user_id: Uuid, previous: &str, next: &str) {
@@ -60,41 +60,25 @@ async fn seed_forum_history(pool: &PgPool, user_id: Uuid, previous: &str, next: 
     .bind(user_id)
     .bind(previous)
     .bind(next)
-    .execute(pool)
-    .await
-    .expect("写入论坛身份历史");
+    .run(pool, "写入论坛身份历史")
+    .await;
 }
 
 /// 插入一条冻结收件人的待发送卖方汇总。
 async fn insert_summary(pool: &PgPool, recipient: &str) -> Uuid {
     let id = Uuid::new_v4();
-    let payload = serde_json::json!({
-        "schema_version": 1,
-        "operation": "send",
-        "world": "main",
-        "external_mail_id": id.to_string(),
-        "template": "auction_seller_summary",
-        "result_code": "summary",
-        "user_key_user_id": null,
-        "credits": 0,
-        "cod": 0,
-        "attachment_ids": [],
-        "body": "Frozen body",
-    });
-    sqlx::query(
-        "INSERT INTO public.deliveries
-            (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status)
-         VALUES ($1, $2, decode(repeat('33', 32), 'hex'), 'seller_summary', $3, $4,
-                 $5::jsonb, 'pending')",
+    let payload =
+        frozen_notice("send", "main", &id.to_string(), "auction_seller_summary", "summary");
+    insert_pending_delivery(
+        pool,
+        id,
+        0x33,
+        "seller_summary",
+        &format!("seller_summary:{id}"),
+        recipient,
+        &payload,
     )
-    .bind(id)
-    .bind(Uuid::new_v4())
-    .bind(format!("seller_summary:{id}"))
-    .bind(recipient)
-    .bind(payload.to_string())
-    .execute(pool)
-    .await
-    .expect("写入待发送卖方汇总");
+    .await;
     id
 }
 
@@ -102,19 +86,13 @@ async fn insert_summary(pool: &PgPool, recipient: &str) -> Uuid {
 async fn insert_consignment_notice(pool: &PgPool, recipient: &str) -> Uuid {
     let id = Uuid::new_v4();
     let notice_id = Uuid::new_v4();
-    let payload = serde_json::json!({
-        "schema_version": 1,
-        "operation": "send",
-        "world": "isekai",
-        "external_mail_id": format!("consignment-notice:{notice_id}"),
-        "template": "consignment_season_notice",
-        "result_code": "season_preclose",
-        "user_key_user_id": null,
-        "credits": 0,
-        "cod": 0,
-        "attachment_ids": [],
-        "body": "Frozen body",
-    });
+    let payload = frozen_notice(
+        "send",
+        "isekai",
+        &format!("consignment-notice:{notice_id}"),
+        "consignment_season_notice",
+        "season_preclose",
+    );
     sqlx::query(
         "INSERT INTO public.deliveries
             (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status)
@@ -124,10 +102,9 @@ async fn insert_consignment_notice(pool: &PgPool, recipient: &str) -> Uuid {
     .bind(id)
     .bind(format!("consignment_notice:{notice_id}"))
     .bind(recipient)
-    .bind(payload.to_string())
-    .execute(pool)
-    .await
-    .expect("写入待发送寄售季前通知");
+    .bind(&payload)
+    .run(pool, "写入待发送寄售季前通知")
+    .await;
     id
 }
 
@@ -164,9 +141,8 @@ async fn postgres_player_notices_retire_after_rebind_or_forum_rename() {
                  FROM public.deliveries WHERE id = $1",
             )
             .bind(delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取退役投递");
+            .one(pool, "读取退役投递")
+            .await;
         assert_eq!(status, "failed");
         assert_eq!(failure_code.as_deref(), Some("recipient_renamed"));
         assert_eq!(reason_code.as_deref(), Some("recipient_renamed"));
@@ -175,21 +151,20 @@ async fn postgres_player_notices_retire_after_rebind_or_forum_rename() {
              WHERE delivery_id = $1 AND kind = 'preflight_retired'",
         )
         .bind(delivery_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取预检退役处置");
+        .one(pool, "读取预检退役处置")
+        .await;
         assert_eq!(dispositions, 1, "退役必须追加一条预检退役处置");
     }
     for delivery_id in [stable_notice, stable_consignment_notice] {
-        let status: String =
-            sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-                .bind(delivery_id)
-                .fetch_one(pool)
-                .await
-                .expect("读取未改名投递");
+        let status: String = scalar(
+            pool,
+            "SELECT status FROM public.deliveries WHERE id = $1",
+            delivery_id,
+            "读取未改名投递",
+        )
+        .await;
         assert_eq!(status, "pending", "当前名存在的收件人不得退役");
     }
-    store.postgres_pool().close().await;
 }
 
 #[tokio::test]

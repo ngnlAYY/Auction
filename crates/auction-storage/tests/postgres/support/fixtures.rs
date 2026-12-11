@@ -131,6 +131,22 @@ pub fn assert_rejected<T>(result: Result<T, sqlx::Error>, state: &str, detail: &
     assert!(database_error.message().contains(detail), "期望含“{detail}”：{database_error}");
 }
 
+/// 断言 `error` 是服务端拒绝且 SQLSTATE 为 `state`；`context` 说明被拒绝的写入，随失败信息一并输出。
+#[track_caller]
+pub fn assert_sqlstate(error: &sqlx::Error, state: &str, context: &str) {
+    let database_error =
+        error.as_database_error().unwrap_or_else(|| panic!("{context}：期望服务端拒绝：{error}"));
+    assert_eq!(database_error.code().as_deref(), Some(state), "{context}：{database_error}");
+}
+
+/// 在 [`assert_sqlstate`] 之上再核对拦下写入的约束名。
+#[track_caller]
+pub fn assert_constraint(error: &sqlx::Error, state: &str, constraint: &str) {
+    assert_sqlstate(error, state, constraint);
+    let actual = error.as_database_error().and_then(|error| error.constraint());
+    assert_eq!(actual, Some(constraint), "{error}");
+}
+
 /// 在预算内等待条件成立；超时返回 `false`，由调用方断言给出可读失败信息。
 pub async fn wait_for_condition<F, Fut>(budget: Duration, mut check: F) -> bool
 where

@@ -34,6 +34,7 @@ use super::{evidence, insert_inbound, insert_sent_fulfillment};
 use crate::recovery_returns::{CodSale, insert_sale, settlement_minute};
 use crate::support;
 use crate::support::fixtures::assert_rejected;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 pub(super) const PAYOUT: i64 = 90;
 pub(super) const FUNDING_UID: &str = "7311";
@@ -95,9 +96,8 @@ pub(super) async fn seed_spent_payout(pool: &PgPool, returned: &Returned) -> Uui
          VALUES ($1, 'ready', 'record_only') ON CONFLICT (uid) DO NOTHING",
     )
     .bind(FUNDING_UID)
-    .execute(pool)
-    .await
-    .expect("写入资金账户");
+    .run(pool, "写入资金账户")
+    .await;
     let allocation = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO public.settlement_funding_allocations
@@ -110,9 +110,8 @@ pub(super) async fn seed_spent_payout(pool: &PgPool, returned: &Returned) -> Uui
     .bind(returned.sale.seller_obligation)
     .bind(PAYOUT)
     .bind(returned.delivery)
-    .execute(pool)
-    .await
-    .expect("写入已支出的货款分配");
+    .run(pool, "写入已支出的货款分配")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_funding_delivery_bindings (delivery_id, allocation_id, uid)
          VALUES ($1, $2, $3)",
@@ -120,9 +119,8 @@ pub(super) async fn seed_spent_payout(pool: &PgPool, returned: &Returned) -> Uui
     .bind(returned.delivery)
     .bind(allocation)
     .bind(FUNDING_UID)
-    .execute(pool)
-    .await
-    .expect("登记历史绑定");
+    .run(pool, "登记历史绑定")
+    .await;
     allocation
 }
 
@@ -159,9 +157,8 @@ pub(crate) async fn take_through(
         "SELECT delivery_id FROM public.settlement_return_actions WHERE return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取 Take 投递");
+    .one(pool, "读取 Take 投递")
+    .await;
     sqlx::query(
         "UPDATE public.deliveries
          SET status = CASE WHEN $2 THEN 'succeeded' ELSE 'manual_reconcile' END,
@@ -180,18 +177,13 @@ pub(crate) async fn take_through(
     )
     .bind(take)
     .bind(succeeded)
-    .execute(pool)
-    .await
-    .expect("模拟 Take 终态");
+    .run(pool, "模拟 Take 终态")
+    .await;
     store.settle_due_return_take(Timestamp::now()).await.expect("收口 Take").expect("必须收口");
 }
 
 pub(super) async fn count(pool: &PgPool, sql: &str, id: Uuid) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_owned()))
-        .bind(id)
-        .fetch_one(pool)
-        .await
-        .expect("读取计数")
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_owned())).bind(id).one(pool, "读取计数").await
 }
 
 /// 现金退件领回补寄：返还只发生一次且金额不翻倍，补寄换新派发、引用授权案件，寄出证明后本案
@@ -209,9 +201,8 @@ async fn postgres_return_cash_take_returns_funding_once_and_resends() {
          VALUES ($1, 'satisfied', 'main', 'send', now())",
     )
     .bind(returned.sale.payment_obligation)
-    .execute(pool)
-    .await
-    .expect("前置付款已满足");
+    .run(pool, "前置付款已满足")
+    .await;
     let detail = store.settlement_return_detail(returned.case).await.expect("详情");
     assert!(detail.allowed_actions.contains(&SettlementReturnAction::ReclaimAndResend));
     assert_eq!(
@@ -224,9 +215,8 @@ async fn postgres_return_cash_take_returns_funding_once_and_resends() {
          WHERE return_mail_id = $1",
     )
     .bind(returned.case)
-    .fetch_one(pool)
-    .await
-    .expect("读取案件");
+    .one(pool, "读取案件")
+    .await;
     assert_eq!(
         (status.as_str(), plan.as_deref(), dispatch),
         ("resend_pending", Some("resend"), Some(2))
@@ -247,26 +237,23 @@ async fn postgres_return_cash_take_returns_funding_once_and_resends() {
          WHERE delivery_id = $1",
     )
     .bind(returned.delivery)
-    .fetch_one(pool)
-    .await
-    .expect("读取资金返还");
+    .one(pool, "读取资金返还")
+    .await;
     assert_eq!(return_case, Some(returned.case));
     assert!(take_delivery.is_some() && source.is_some());
     let (kind, key, amount): (String, Uuid, i64) = sqlx::query_as(
         "SELECT kind, source_key, amount FROM public.settlement_funding_sources WHERE id = $1",
     )
     .bind(source)
-    .fetch_one(pool)
-    .await
-    .expect("读取返还来源");
+    .one(pool, "读取返还来源")
+    .await;
     assert_eq!((kind.as_str(), key, amount), ("returned_delivery", returned.delivery, PAYOUT));
     let (state, allocated, pointer): (String, i64, Option<Uuid>) = sqlx::query_as(
         "SELECT state, amount, delivery_id FROM public.settlement_funding_allocations WHERE id = $1",
     )
     .bind(allocation)
-    .fetch_one(pool)
-    .await
-    .expect("读取分配");
+    .one(pool, "读取分配")
+    .await;
     assert_eq!(
         (state.as_str(), allocated, pointer),
         ("available", PAYOUT, None),
@@ -355,9 +342,8 @@ async fn postgres_return_cash_take_returns_funding_once_and_resends() {
          WHERE delivery_id = $1",
     )
     .bind(new_delivery)
-    .fetch_one(pool)
-    .await
-    .expect("读取派发历史");
+    .one(pool, "读取派发历史")
+    .await;
     assert_eq!(authorized, (2, Some(returned.case)), "补寄派发引用授权它的退件案件");
 
     // 旧派发已不是当前派发，投递台不能重新激活它。
@@ -395,9 +381,8 @@ async fn postgres_return_cash_take_returns_funding_once_and_resends() {
     )
     .bind(new_delivery)
     .bind(Uuid::new_v4())
-    .execute(pool)
-    .await
-    .expect("模拟补寄寄出");
+    .run(pool, "模拟补寄寄出")
+    .await;
     assert!(
         store.complete_due_return_resend(Timestamp::now()).await.expect("核对仅标签证明").is_none(),
         "没有冻结发送尝试与 Sent 绑定的标签证明不能收口"
@@ -433,18 +418,16 @@ async fn postgres_return_cash_take_returns_funding_once_and_resends() {
     )
     .bind(new_delivery)
     .bind(PAYOUT)
-    .execute(pool)
-    .await
-    .expect("写入补寄的冻结发送身份");
+    .run(pool, "写入补寄的冻结发送身份")
+    .await;
     sqlx::query(
         "INSERT INTO public.delivery_sent_bindings
             (world_id, external_mail_id, delivery_id, fencing_version, expectation_fencing_version)
          VALUES ('main', '771001', $1, 1, 1)",
     )
     .bind(new_delivery)
-    .execute(pool)
-    .await
-    .expect("写入补寄 Sent 绑定");
+    .run(pool, "写入补寄 Sent 绑定")
+    .await;
     let done = store
         .complete_due_return_resend(Timestamp::now())
         .await
@@ -474,9 +457,8 @@ async fn postgres_resend_return_binds_by_dispatch_reference() {
     )
     .bind(returned.sale.seller_obligation)
     .bind(returned.delivery)
-    .execute(pool)
-    .await
-    .expect("登记首寄派发历史");
+    .run(pool, "登记首寄派发历史")
+    .await;
     handle(&store, returned.case, 1, SettlementReturnAction::ReclaimAndResend).await;
     take_through(&store, returned.case, true).await;
     let obligation = returned.sale.seller_obligation;
@@ -504,9 +486,8 @@ async fn postgres_resend_return_binds_by_dispatch_reference() {
     .bind(resend_prepare_command_id(obligation, 2).expect("prepare ID"))
     .bind(obligation.to_string())
     .bind(reference.encode())
-    .execute(pool)
-    .await
-    .expect("写入第 2 次派发");
+    .run(pool, "写入第 2 次派发")
+    .await;
     sqlx::query(
         "INSERT INTO public.delivery_send_attempts
             (delivery_id, fencing_version, command_id, request_digest, world_id, sending_at,
@@ -520,9 +501,8 @@ async fn postgres_resend_return_binds_by_dispatch_reference() {
     .bind(reference.delivery_id)
     .bind(resend_prepare_command_id(obligation, 2).expect("prepare ID"))
     .bind(serde_json::to_value(body_digest).expect("摘要"))
-    .execute(pool)
-    .await
-    .expect("写入发送冻结");
+    .run(pool, "写入发送冻结")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_fulfillment_dispatches
             (obligation_id, dispatch_no, delivery_id, authorized_by, recorded_at)
@@ -531,9 +511,8 @@ async fn postgres_resend_return_binds_by_dispatch_reference() {
     .bind(obligation)
     .bind(reference.delivery_id)
     .bind(returned.case)
-    .execute(pool)
-    .await
-    .expect("登记第 2 次派发");
+    .run(pool, "登记第 2 次派发")
+    .await;
     sqlx::query(
         "UPDATE public.settlement_obligation_fulfillments
          SET execution_state = 'enqueued', delivery_id = $2,
@@ -546,9 +525,8 @@ async fn postgres_resend_return_binds_by_dispatch_reference() {
     .bind(reference.delivery_id)
     .bind(resend_prepare_command_id(obligation, 2).expect("prepare ID"))
     .bind(Uuid::new_v4())
-    .execute(pool)
-    .await
-    .expect("履约指向第 2 次派发");
+    .run(pool, "履约指向第 2 次派发")
+    .await;
 
     let parsed = parse_returned_settlement_body(&format!(
         "{original_body}\n\nThis message was returned from recovery seller, kupo!"
@@ -578,9 +556,8 @@ async fn postgres_resend_return_binds_by_dispatch_reference() {
         "SELECT dispatch_no FROM public.settlement_return_cases WHERE return_mail_id = $1",
     )
     .bind(bound)
-    .fetch_one(pool)
-    .await
-    .expect("读取新案件");
+    .one(pool, "读取新案件")
+    .await;
     assert_eq!(dispatch_no, Some(2));
 
     let unreferenced = insert_inbound(
@@ -636,9 +613,8 @@ async fn postgres_return_close_preserves_beneficiary_liability() {
              evidence_last_success_at = now() - interval '1 hour'
          WHERE world_id = 'main'",
     )
-    .execute(pool)
-    .await
-    .expect("写入早于领回的余额观察");
+    .run(pool, "写入早于领回的余额观察")
+    .await;
     handle(&store, held.case, 1, SettlementReturnAction::ReclaimAndHold).await;
     take_through(&store, held.case, true).await;
     let (status, error): (String, Option<String>) = sqlx::query_as(
@@ -646,9 +622,8 @@ async fn postgres_return_close_preserves_beneficiary_liability() {
          WHERE obligation_id = $1",
     )
     .bind(held.sale.seller_obligation)
-    .fetch_one(pool)
-    .await
-    .expect("读取履约");
+    .one(pool, "读取履约")
+    .await;
     assert_eq!((status.as_str(), error.as_deref()), ("failed", Some("settlement_return_held")));
     let detail = store.settlement_return_detail(held.case).await.expect("代管详情");
     assert_eq!(detail.summary.status, SettlementReturnCaseStatus::Held);
@@ -690,9 +665,8 @@ async fn postgres_return_close_preserves_beneficiary_liability() {
          SET balance_observed_at = now(), evidence_last_success_at = now(), updated_at = now()
          WHERE world_id = 'main'",
     )
-    .execute(pool)
-    .await
-    .expect("领回后重新观察余额");
+    .run(pool, "领回后重新观察余额")
+    .await;
     let aligned = store.report_solvency(86_400).await.expect("偿付报告");
     let main = aligned.worlds.iter().find(|world| world.world == "main").expect("main");
     assert_eq!((main.balance_before_take, main.verdict.as_str()), (false, "sufficient"));
@@ -788,9 +762,8 @@ async fn postgres_return_recheck_rebinds_only_with_proof() {
          WHERE obligation_id = $1",
     )
     .bind(sale.seller_obligation)
-    .fetch_one(pool)
-    .await
-    .expect("读取履约");
+    .one(pool, "读取履约")
+    .await;
     assert_eq!(
         (state.as_str(), error.as_deref()),
         ("manual_reconcile", Some("settlement_mail_returned"))
@@ -893,17 +866,17 @@ async fn postgres_return_recheck_verified_assets_drive_take_and_detail() {
          WHERE c.return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("改绑引用核验事实");
+    .one(pool, "改绑引用核验事实")
+    .await;
     assert_eq!(verified_version, Some(progress.case_version));
     assert_eq!(verification["attachment_ids"], json!([]));
-    let inbound: serde_json::Value =
-        sqlx::query_scalar("SELECT decision_metadata FROM public.inbound_mail WHERE id = $1")
-            .bind(case)
-            .fetch_one(pool)
-            .await
-            .expect("读取入站证据");
+    let inbound: serde_json::Value = scalar(
+        pool,
+        "SELECT decision_metadata FROM public.inbound_mail WHERE id = $1",
+        case,
+        "读取入站证据",
+    )
+    .await;
     assert_eq!(inbound, corrupted, "入站证据原文不改写");
     for statement in [
         "UPDATE public.settlement_return_verifications SET evidence = evidence WHERE return_mail_id = $1",
@@ -931,9 +904,8 @@ async fn postgres_return_recheck_verified_assets_drive_take_and_detail() {
          WHERE return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取 Take 预期");
+    .one(pool, "读取 Take 预期")
+    .await;
     assert_eq!((credits, attachments), (PAYOUT, Vec::new()));
     take_through(&store, case, true).await;
     let detail = store.settlement_return_detail(case).await.expect("代管后详情");
@@ -945,9 +917,8 @@ async fn postgres_return_recheck_verified_assets_drive_take_and_detail() {
         "SELECT state, amount FROM public.settlement_funding_allocations WHERE id = $1",
     )
     .bind(allocation)
-    .fetch_one(pool)
-    .await
-    .expect("读取分配");
+    .one(pool, "读取分配")
+    .await;
     assert_eq!((state.as_str(), amount), ("available", PAYOUT), "资金返还一次、金额为 M");
 
     pool.close().await;

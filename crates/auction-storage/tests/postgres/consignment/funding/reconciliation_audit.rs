@@ -6,20 +6,13 @@ use std::sync::Arc;
 use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, DispatchService,
 };
-use auction_application::core::RequestHash;
-use auction_application::delivery::DeliverySendCredentialBinding;
-use auction_application::settlement::{
-    FundingCashGate, FundingCommitOutcome, FundingReconciliationCommand,
-    FundingReconciliationReader, FundingReconciliationWriter, INTERNAL_EVIDENCE_PROTOCOL,
-    InternalEvidencePurpose, MailAccountEvidenceBinding, MailRuntimeBinding,
-    SettlementInternalEvidenceSnapshot, VerifiedMainCashObservation,
-};
+use auction_application::settlement::{FundingCommitOutcome, FundingReconciliationReader};
 use auction_domain::SettlementWorld;
 use auction_domain::consignment::dispatch::{
     AttemptKey, DispatchRoundKey, FrozenDispatchIdentity, dispatch_attempt_id, dispatch_round_id,
 };
 use auction_domain::consignment::rights::{RightRole, right_id};
-use auction_time::{Duration, Timestamp};
+use auction_time::Timestamp;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -28,8 +21,11 @@ use super::super::deposit::support::{USER_1, succeeds};
 use super::super::ledger136::fixture::{
     PAY_DELIVERY, PURCHASE_COMMAND, PURCHASED_AT, original_dispatch_sql,
 };
-use super::fixture::{UID, id, reconcile_with, seed_refund_ready};
+use super::fixture::{
+    UID, id, make_cash_evidence, reconcile_with, reconcile_with_cash, seed_refund_ready,
+};
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 async fn reconcile_shortfall(
     store: &auction_storage::DatabaseStore,
@@ -38,173 +34,21 @@ async fn reconcile_shortfall(
     preview_digest: [u8; 32],
     credits: i64,
 ) -> FundingCommitOutcome {
-    let (credential_id, credential_version): (Uuid, i64) = sqlx::query_as(
-        "SELECT id, state_version FROM public.credential_keys
-         WHERE credential_kind = 'mail_cookie' AND status = 'active'",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("读取活动邮件凭据");
-    sqlx::query("UPDATE public.credential_keys SET scope = 'mooglemail:main' WHERE id = $1")
-        .bind(credential_id)
-        .execute(pool)
+    reconcile_with_cash(store, pool, UID, version, preview_digest, 0xe2, credits)
         .await
-        .expect("对齐凭据作用域");
-    let generation: i64 = sqlx::query_scalar(
-        "SELECT generation FROM public.mail_runtime_generation WHERE scope = 'mail_cookie'",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("读取运行代际");
-    let mut command = FundingReconciliationCommand {
-        command_id: Uuid::from_bytes([0xe2; 16]),
-        actor: "fake-operator".to_owned(),
-        operator_identity: None,
-        expected_uid: UID.to_owned(),
-        expected_version: version,
-        preview_digest,
-        proprietary_credits: 0,
-        compensation_credits: 0,
-        confirm: String::new(),
-        dedicated_account_no_external_liabilities: true,
-    };
-    command.confirm = command.confirmation();
-    let observed = Timestamp::now().duration_trunc(Duration::microseconds(1)).expect("截断到微秒");
-    let mut identity = MailAccountEvidenceBinding {
-        credential_id,
-        credential_version,
-        runtime: MailRuntimeBinding { generation },
-        authenticated_uid: UID.to_owned(),
-        player_name: "Fake Bot".to_owned(),
-        world: SettlementWorld::Main,
-        observed_at: observed,
-        protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
-        digest: [0; 32],
-    };
-    identity.digest = identity.compute_digest();
-    let mut cash = VerifiedMainCashObservation {
-        binding: identity.clone(),
-        credits,
-        observed_at: observed,
-        digest: [0; 32],
-    };
-    cash.digest = cash.compute_digest();
-    let mut evidence = SettlementInternalEvidenceSnapshot {
-        operation_id: command.command_id,
-        purpose: InternalEvidencePurpose::FundingReconciliation {
-            command_id: command.command_id,
-            expected_account_version: u64::try_from(version).expect("账户版本非负"),
-        },
-        identity,
-        equipment: None,
-        main_cash: Some(cash),
-        sent_collection: None,
-        observed_from: observed,
-        expires_at: observed + Duration::seconds(60),
-        digest: [0; 32],
-    };
-    evidence.digest = evidence.compute_digest();
-    store.reconcile_funding(&command, &evidence, FundingCashGate::V1).await.expect("缺口冻结应提交")
-}
-
-async fn make_cash_evidence(
-    pool: &PgPool,
-    attempt: AttemptKey,
-    token: Uuid,
-    credits: i64,
-    operation_id: Uuid,
-) -> (DeliverySendCredentialBinding, SettlementInternalEvidenceSnapshot) {
-    sqlx::query(
-        "INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
-         VALUES ('mail_cookie', 11, now()) ON CONFLICT (scope) DO NOTHING",
-    )
-    .execute(pool)
-    .await
-    .expect("写入邮件运行代际");
-    let (credential_id, credential_version): (Uuid, i64) = sqlx::query_as(
-        "SELECT id, state_version FROM public.credential_keys
-         WHERE credential_kind = 'mail_cookie' AND status = 'active'",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("读取活动邮件凭据");
-    sqlx::query("UPDATE public.credential_keys SET scope = 'mooglemail:main' WHERE id = $1")
-        .bind(credential_id)
-        .execute(pool)
-        .await
-        .expect("对齐凭据作用域");
-    let generation: i64 = sqlx::query_scalar(
-        "SELECT generation FROM public.mail_runtime_generation WHERE scope = 'mail_cookie'",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("读取运行代际");
-    let digest: Vec<u8> =
-        sqlx::query_scalar("SELECT request_digest FROM public.deliveries WHERE id = $1")
-            .bind(attempt.delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取投递摘要");
-    let observed = Timestamp::now().duration_trunc(Duration::microseconds(1)).expect("截断到微秒");
-    let mut identity = MailAccountEvidenceBinding {
-        credential_id,
-        credential_version,
-        runtime: MailRuntimeBinding { generation },
-        authenticated_uid: UID.to_owned(),
-        player_name: "Fake Bot".to_owned(),
-        world: SettlementWorld::Main,
-        observed_at: observed,
-        protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
-        digest: [0; 32],
-    };
-    identity.digest = identity.compute_digest();
-    let mut cash = VerifiedMainCashObservation {
-        binding: identity.clone(),
-        credits,
-        observed_at: observed,
-        digest: [0; 32],
-    };
-    cash.digest = cash.compute_digest();
-    let mut evidence = SettlementInternalEvidenceSnapshot {
-        operation_id,
-        purpose: InternalEvidencePurpose::DeliveryClaim {
-            delivery_id: attempt.delivery_id,
-            claim_token: token,
-            claim_fencing: i64::try_from(attempt.fence).expect("fence"),
-            request_hash: RequestHash::new(<[u8; 32]>::try_from(digest.as_slice()).expect("摘要")),
-        },
-        identity,
-        equipment: None,
-        main_cash: Some(cash),
-        sent_collection: None,
-        observed_from: observed,
-        expires_at: observed + Duration::seconds(60),
-        digest: [0; 32],
-    };
-    evidence.digest = evidence.compute_digest();
-    (
-        DeliverySendCredentialBinding {
-            credential_id,
-            credential_version,
-            runtime_generation: generation,
-        },
-        evidence,
-    )
+        .expect("缺口冻结应提交")
 }
 
 #[tokio::test]
 async fn postgres_consignment_funding_reconcile_writes_audit_records() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_refund_ready(pool).await;
     sqlx::query(
         "UPDATE public.deliveries SET payload = payload || '{\"credits\":0,\"cod\":0}'::jsonb",
     )
-    .execute(pool)
-    .await
-    .expect("补齐测试投递资产边界");
+    .run(pool, "补齐测试投递资产边界")
+    .await;
 
     // 1) 正常对账提交：必须写入 auction.funding.reconciled 审计。
     let preview = store.preview_funding(UID.to_owned()).await.expect("资金预览");
@@ -218,9 +62,8 @@ async fn postgres_consignment_funding_reconcile_writes_audit_records() {
          WHERE action = 'auction.funding.reconciled' AND entity_id = $1",
     )
     .bind(UID)
-    .fetch_one(pool)
-    .await
-    .expect("读取对账审计");
+    .one(pool, "读取对账审计")
+    .await;
     assert_eq!(reconciled_audits, 1);
 
     // 2) 对账现金不足触发缺口冻结：必须提交冻结并写入 auction.funding.reconciliation_frozen 审计。
@@ -236,17 +79,14 @@ async fn postgres_consignment_funding_reconcile_writes_audit_records() {
          WHERE action = 'auction.funding.reconciliation_frozen' AND entity_id = $1",
     )
     .bind(UID)
-    .fetch_one(pool)
-    .await
-    .expect("读取对账冻结审计");
+    .one(pool, "读取对账冻结审计")
+    .await;
     assert_eq!(frozen_audits, 1);
 }
 
 #[tokio::test]
 async fn postgres_consignment_funding_check_cash_shortfall_writes_command_and_audit() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, owner, store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     seed_refund_ready(pool).await;
 
@@ -289,14 +129,12 @@ async fn postgres_consignment_funding_check_cash_shortfall_writes_command_and_au
     )
     .bind(id(OBLIGATION_1))
     .bind(id(PAY_DELIVERY))
-    .execute(pool)
-    .await
-    .expect("满足前置付款履约");
+    .run(pool, "满足前置付款履约")
+    .await;
     sqlx::query("UPDATE public.settlement_obligations SET business_state = 'ready' WHERE id = $1")
         .bind(id(OBLIGATION_2))
-        .execute(pool)
-        .await
-        .expect("就绪卖款义务");
+        .run(pool, "就绪卖款义务")
+        .await;
     sqlx::query(
         "INSERT INTO public.deliveries
             (id, command_id, request_digest, origin_kind, origin_id, recipient, payload,
@@ -312,9 +150,8 @@ async fn postgres_consignment_funding_check_cash_shortfall_writes_command_and_au
     .bind(OBLIGATION_2)
     .bind(payload_json)
     .bind(token)
-    .execute(pool)
-    .await
-    .expect("插入可起写卖款投递");
+    .run(pool, "插入可起写卖款投递")
+    .await;
     sqlx::query(
         "UPDATE public.settlement_obligation_fulfillments
          SET execution_state = 'enqueued', delivery_id = $2, delivery_operation = 'send'
@@ -322,9 +159,8 @@ async fn postgres_consignment_funding_check_cash_shortfall_writes_command_and_au
     )
     .bind(id(OBLIGATION_2))
     .bind(payout_delivery)
-    .execute(pool)
-    .await
-    .expect("激活卖款履约");
+    .run(pool, "激活卖款履约")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_dispatch_rounds
             (contract_id, obligation_id, round, round_id, delivery_id, rights_holder_identity,
@@ -339,9 +175,8 @@ async fn postgres_consignment_funding_check_cash_shortfall_writes_command_and_au
     .bind(payout_round)
     .bind(payout_delivery)
     .bind(PURCHASED_AT)
-    .execute(pool)
-    .await
-    .expect("插入卖款派发轮");
+    .run(pool, "插入卖款派发轮")
+    .await;
 
     let attempt = AttemptKey { delivery_id: payout_delivery, fence: 1 };
     let seller_right = right_id(id(CONTRACT), RightRole::Seller);
@@ -358,9 +193,8 @@ async fn postgres_consignment_funding_check_cash_shortfall_writes_command_and_au
     .bind(id(CONTRACT))
     .bind(id(PURCHASE_COMMAND))
     .bind(PURCHASED_AT)
-    .execute(pool)
-    .await
-    .expect("写入卖方权利");
+    .run(pool, "写入卖方权利")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_right_states
             (right_id, version, state, allowed_actions, occurred_at)
@@ -369,9 +203,8 @@ async fn postgres_consignment_funding_check_cash_shortfall_writes_command_and_au
                  'active', ARRAY['claim_payment']::text[], clock_timestamp())",
     )
     .bind(seller_right)
-    .execute(pool)
-    .await
-    .expect("激活卖方权利");
+    .run(pool, "激活卖方权利")
+    .await;
     let (binding, evidence) =
         make_cash_evidence(pool, attempt, token, 10, dispatch_attempt_id(&attempt)).await;
     let service = DispatchService::new(Arc::new(store));
@@ -391,8 +224,7 @@ async fn postgres_consignment_funding_check_cash_shortfall_writes_command_and_au
                  WHERE action = 'auction.funding.cash_shortfall_frozen' AND entity_id = $1)",
     )
     .bind(UID)
-    .fetch_one(pool)
-    .await
-    .expect("读取现金门缺口冻结事实");
+    .one(pool, "读取现金门缺口冻结事实")
+    .await;
     assert_eq!((status.as_str(), commands, audits), ("frozen", 1, 1));
 }

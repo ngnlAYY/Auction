@@ -10,39 +10,25 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::delivery_rows::{frozen_notice, insert_pending_delivery};
+use crate::support::query_ext::scalar;
 
 const WORKER: &str = "delivery-send-classes-worker";
 
 /// 插入一条待发送投递；`origin`/`template` 决定它所属的发送分类。
 async fn insert_delivery(connection: &mut PgConnection, origin: &str, template: &str) -> Uuid {
     let id = Uuid::new_v4();
-    let payload = serde_json::json!({
-        "schema_version": 1,
-        "operation": "send",
-        "world": "main",
-        "external_mail_id": id.to_string(),
-        "template": template,
-        "result_code": "test",
-        "user_key_user_id": null,
-        "credits": 0,
-        "cod": 0,
-        "attachment_ids": [],
-        "body": "Frozen body",
-    });
-    sqlx::query(
-        "INSERT INTO public.deliveries
-            (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status)
-         VALUES ($1, $2, decode(repeat('22', 32), 'hex'), $3, $4, $5, $6::jsonb, 'pending')",
+    let payload = frozen_notice("send", "main", &id.to_string(), template, "test");
+    insert_pending_delivery(
+        &mut *connection,
+        id,
+        0x22,
+        origin,
+        &format!("send-classes:{id}"),
+        &format!("player-{id}"),
+        &payload,
     )
-    .bind(id)
-    .bind(Uuid::new_v4())
-    .bind(origin)
-    .bind(format!("send-classes:{id}"))
-    .bind(format!("player-{id}"))
-    .bind(payload.to_string())
-    .execute(&mut *connection)
-    .await
-    .expect("写入待发送投递");
+    .await;
     id
 }
 
@@ -69,11 +55,13 @@ async fn claim(store: &auction_storage::DatabaseStore, classes: MailSendClasses)
 }
 
 async fn status(connection: &mut PgConnection, id: Uuid) -> String {
-    sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-        .bind(id)
-        .fetch_one(&mut *connection)
-        .await
-        .expect("读取投递状态")
+    scalar(
+        &mut *connection,
+        "SELECT status FROM public.deliveries WHERE id = $1",
+        id,
+        "读取投递状态",
+    )
+    .await
 }
 
 #[tokio::test]

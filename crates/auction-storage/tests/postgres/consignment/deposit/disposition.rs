@@ -28,6 +28,7 @@ use super::support::{
     reservation_issued, succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 fn command(text: &str) -> CommandId {
     CommandId::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_URL, text.as_bytes()))
@@ -183,9 +184,8 @@ async fn postgres_take_proof_uses_original_start_fence() {
     let proofs: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.mail_disposition_proofs WHERE conclusion='take_proven'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取证明数");
+    .one(pool, "读取证明数")
+    .await;
     assert_eq!(proofs, 1);
 }
 
@@ -210,9 +210,8 @@ async fn postgres_start_rejects_wrong_claim_without_start_row() {
     );
     let starts: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.mail_disposition_write_starts")
-            .fetch_one(pool)
-            .await
-            .expect("读取起写数");
+            .one(pool, "读取起写数")
+            .await;
     assert_eq!(starts, 0);
 }
 
@@ -257,9 +256,8 @@ async fn postgres_disposition_write_permit_is_issued_once() {
     assert!(matches!(changed_fence, WriteStartOutcome::AlreadyCommitted(_)));
     let starts: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.mail_disposition_write_starts")
-            .fetch_one(pool)
-            .await
-            .expect("读取起写数");
+            .one(pool, "读取起写数")
+            .await;
     assert_eq!(starts, 1);
 }
 
@@ -281,9 +279,8 @@ async fn postgres_stale_fence_start_fails_then_new_fence_starts_once() {
     );
     let starts = || async {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM public.mail_disposition_write_starts")
-            .fetch_one(pool)
+            .one(pool, "读取起写数")
             .await
-            .expect("读取起写数")
     };
     let old_attempt = Uuid::parse_str(ATTEMPT).expect("attempt");
 
@@ -356,9 +353,8 @@ async fn postgres_stale_fence_start_fails_then_new_fence_starts_once() {
     assert_eq!(starts().await, 1);
     let started_fence: i64 =
         sqlx::query_scalar("SELECT fence FROM public.mail_disposition_write_starts")
-            .fetch_one(pool)
-            .await
-            .expect("读取起写 fence");
+            .one(pool, "读取起写 fence")
+            .await;
     assert_eq!(started_fence, 2);
 }
 
@@ -459,9 +455,8 @@ async fn postgres_changed_return_manifest_has_zero_posts() {
     assert!(error.is_err());
     let starts: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.mail_disposition_write_starts")
-            .fetch_one(pool)
-            .await
-            .expect("读取起写数");
+            .one(pool, "读取起写数")
+            .await;
     assert_eq!(starts, 0);
 }
 
@@ -504,16 +499,14 @@ async fn postgres_take_proof_applies_all_positions_once() {
     assert_eq!(receipt.listing_changes.len(), 1);
     let position: (String, i64) =
         sqlx::query_as("SELECT state, version FROM public.consignment_custody_positions")
-            .fetch_one(pool)
-            .await
-            .expect("读取 position");
+            .one(pool, "读取 position")
+            .await;
     assert_eq!(position, ("in_custody".to_owned(), 2));
     let proof: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.mail_disposition_proofs WHERE conclusion='take_proven'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取证明数");
+    .one(pool, "读取证明数")
+    .await;
     assert_eq!(proof, 1);
 }
 
@@ -549,9 +542,8 @@ async fn seed_second_listing(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
     .bind(Uuid::parse_str(SESSION).expect("会话"))
     .bind(at(ACCEPTED))
     .bind(register_id)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入第二件预约");
+    .run(&mut *transaction, "写入第二件预约")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_equipment_claims
             (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
@@ -560,9 +552,8 @@ async fn seed_second_listing(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
     )
     .bind(reservation_id)
     .bind(at(ACCEPTED))
-    .execute(&mut *transaction)
-    .await
-    .expect("写入第二件强占用");
+    .run(&mut *transaction, "写入第二件强占用")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_envelope_observations
             (id, bot_uid, world_id, external_mid, remote_observation_id, session_id,
@@ -595,9 +586,8 @@ async fn seed_second_listing(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
     )
     .bind(observation_id)
     .bind(Uuid::parse_str(SESSION).expect("会话"))
-    .execute(&mut *transaction)
-    .await
-    .expect("写入两件观察");
+    .run(&mut *transaction, "写入两件观察")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_custody_assets
             (equipment_id, world_id, canonical_eid, season_id, first_observation_id,
@@ -606,9 +596,8 @@ async fn seed_second_listing(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
     )
     .bind(asset_id)
     .bind(observation_id)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入第二件资产");
+    .run(&mut *transaction, "写入第二件资产")
+    .await;
     transaction.commit().await.expect("提交第二件夹具");
     (listing_id, reservation_id, observation_id)
 }
@@ -671,9 +660,8 @@ async fn postgres_take_proof_applies_all_positions_once_for_two_listings() {
         "SELECT id, delivery_id FROM public.mail_disposition_work WHERE decision_id=$1",
     )
     .bind(receipt.decision_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取工作");
+    .one(pool, "读取工作")
+    .await;
     let attempt_id = Uuid::new_v4();
     let token = Uuid::parse_str("00000000-0000-4000-8000-0000000000ab").expect("token");
     succeeds(
@@ -727,18 +715,16 @@ async fn postgres_take_proof_applies_all_positions_once_for_two_listings() {
          WHERE i.decision_id=$1 ORDER BY i.ordinal",
     )
     .bind(receipt.decision_id)
-    .fetch_all(pool)
-    .await
-    .expect("读取逐件 position");
+    .all(pool, "读取逐件 position")
+    .await;
     assert_eq!(positions, vec![("in_custody".to_owned(), 2), ("in_custody".to_owned(), 2)]);
     let listings: Vec<(Uuid, String, i64)> = sqlx::query_as(
         "SELECT l.id, l.state, l.state_version FROM public.consignment_listings l
          WHERE l.id = ANY($1)",
     )
     .bind(vec![Uuid::parse_str(super::support::LISTING).expect("挂单"), second_listing])
-    .fetch_all(pool)
-    .await
-    .expect("读取挂单版本");
+    .all(pool, "读取挂单版本")
+    .await;
     assert_eq!(listings.len(), 2);
     let changed: std::collections::BTreeMap<Uuid, u64> = proof
         .listing_changes
@@ -789,9 +775,8 @@ async fn postgres_evidence_quarantine_does_not_burn_late_take_proof() {
     );
     let position: (String, i64) =
         sqlx::query_as("SELECT state, version FROM public.consignment_custody_positions")
-            .fetch_one(pool)
-            .await
-            .expect("读取待核 position");
+            .one(pool, "读取待核 position")
+            .await;
     assert_eq!(position, ("awaiting_take".to_owned(), 1));
     let late = repository
         .apply_mail_proof(signed_command(
@@ -821,9 +806,8 @@ async fn postgres_evidence_quarantine_does_not_burn_late_take_proof() {
          WHERE work_id=$1 ORDER BY conclusion",
     )
     .bind(Uuid::parse_str(WORK).expect("工作"))
-    .fetch_all(pool)
-    .await
-    .expect("读取证明结论");
+    .all(pool, "读取证明结论")
+    .await;
     assert_eq!(proofs, vec!["evidence_quarantined".to_owned(), "take_proven".to_owned()]);
 }
 
@@ -883,9 +867,8 @@ async fn postgres_opposite_conclusive_proof_is_rejected_with_zero_facts() {
             (SELECT version FROM public.consignment_custody_positions)",
     )
     .bind(Uuid::parse_str(WORK).expect("工作"))
-    .fetch_one(pool)
-    .await
-    .expect("读取零新事实");
+    .one(pool, "读取零新事实")
+    .await;
     assert_eq!(facts, (1, "awaiting_take".to_owned(), 1));
 }
 
@@ -904,14 +887,12 @@ async fn postgres_concurrent_accept_return_has_one_work() {
     let (first, second) = tokio::join!(accept, return_decision);
     assert_ne!(first.is_ok(), second.is_ok());
     let finals: i64 = sqlx::query_scalar("SELECT count(*) FROM public.mail_final_dispositions")
-        .fetch_one(pool)
-        .await
-        .expect("读取终局数");
+        .one(pool, "读取终局数")
+        .await;
     assert_eq!(finals, 1);
     let works: i64 = sqlx::query_scalar("SELECT count(*) FROM public.mail_disposition_work")
-        .fetch_one(pool)
-        .await
-        .expect("读取工作数");
+        .one(pool, "读取工作数")
+        .await;
     assert_eq!(works, 1);
 }
 
@@ -1001,9 +982,8 @@ async fn postgres_disposition_work_retry_count_and_lease_takeover() {
     let updated: (String, i32) =
         sqlx::query_as("SELECT status, attempt_count FROM public.deliveries WHERE id=$1")
             .bind(second.delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取投递状态");
+            .one(pool, "读取投递状态")
+            .await;
     assert_eq!(updated, ("claimed".to_owned(), 2));
     sqlx::query(
         "UPDATE public.deliveries
@@ -1236,16 +1216,14 @@ async fn postgres_disabled_service_continues_started_disposition() {
         "SELECT count(*) FROM public.mail_disposition_write_starts WHERE work_id=$1",
     )
     .bind(Uuid::parse_str(WORK).expect("工作"))
-    .fetch_one(pool)
-    .await
-    .expect("读取起写数");
+    .one(pool, "读取起写数")
+    .await;
     assert_eq!(starts, 1, "原起写行必须唯一保留");
     let delivery: (String, Option<String>) =
         sqlx::query_as("SELECT status, failure_code FROM public.deliveries WHERE id=$1")
             .bind(Uuid::parse_str(DELIVERY).expect("投递"))
-            .fetch_one(pool)
-            .await
-            .expect("读取投递");
+            .one(pool, "读取投递")
+            .await;
     assert_eq!(delivery, ("manual_reconcile".to_owned(), Some("already_committed".to_owned())));
     let facts: (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM public.mail_disposition_work WHERE id=$1),
@@ -1253,9 +1231,8 @@ async fn postgres_disabled_service_continues_started_disposition() {
     )
     .bind(Uuid::parse_str(WORK).expect("工作"))
     .bind(Uuid::parse_str(DELIVERY).expect("投递"))
-    .fetch_one(pool)
-    .await
-    .expect("读取工作与投递");
+    .one(pool, "读取工作与投递")
+    .await;
     assert_eq!(facts, (1, 1), "工作与投递不得被删除或改回 pending");
 }
 
@@ -1331,18 +1308,16 @@ async fn postgres_take_proof_rejects_observation_with_other_manifest() {
     assert!(receipt.listing_changes.is_empty());
     let position: (String, i64) =
         sqlx::query_as("SELECT state, version FROM public.consignment_custody_positions")
-            .fetch_one(pool)
-            .await
-            .expect("读取 position");
+            .one(pool, "读取 position")
+            .await;
     assert_eq!(position, ("awaiting_take".to_owned(), 1));
     let proofs: Vec<(String, Uuid)> = sqlx::query_as(
         "SELECT conclusion, observation_id FROM public.mail_disposition_proofs
          WHERE work_id=$1",
     )
     .bind(Uuid::parse_str(WORK).expect("工作"))
-    .fetch_all(pool)
-    .await
-    .expect("读取证明");
+    .all(pool, "读取证明")
+    .await;
     assert_eq!(
         proofs,
         vec![(
@@ -1392,16 +1367,14 @@ async fn postgres_take_proof_requires_active_validator_version() {
     assert!(receipt.custody_changes.is_empty());
     let position: (String, i64) =
         sqlx::query_as("SELECT state, version FROM public.consignment_custody_positions")
-            .fetch_one(pool)
-            .await
-            .expect("读取 position");
+            .one(pool, "读取 position")
+            .await;
     assert_eq!(position, ("awaiting_take".to_owned(), 1));
     let take_proven: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.mail_disposition_proofs WHERE conclusion='take_proven'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取结论数");
+    .one(pool, "读取结论数")
+    .await;
     assert_eq!(take_proven, 0);
 }
 
@@ -1470,15 +1443,13 @@ async fn postgres_unsigned_or_tampered_proof_is_quarantined() {
     let take_proven: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.mail_disposition_proofs WHERE conclusion='take_proven'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取结论数");
+    .one(pool, "读取结论数")
+    .await;
     assert_eq!(take_proven, 0);
     let position: (String, i64) =
         sqlx::query_as("SELECT state, version FROM public.consignment_custody_positions")
-            .fetch_one(pool)
-            .await
-            .expect("读取 position");
+            .one(pool, "读取 position")
+            .await;
     assert_eq!(position, ("awaiting_take".to_owned(), 1));
 }
 
@@ -1551,15 +1522,13 @@ async fn postgres_previous_key_signature_is_accepted_and_replays_once() {
     let proofs: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.mail_disposition_proofs WHERE conclusion='take_proven'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取证明数");
+    .one(pool, "读取证明数")
+    .await;
     assert_eq!(proofs, 1);
     let position: (String, i64) =
         sqlx::query_as("SELECT state, version FROM public.consignment_custody_positions")
-            .fetch_one(pool)
-            .await
-            .expect("读取 position");
+            .one(pool, "读取 position")
+            .await;
     assert_eq!(position, ("in_custody".to_owned(), 2));
 }
 
@@ -1702,17 +1671,15 @@ async fn postgres_disposition_take_and_return_use_expected_observation_id() {
     );
     let position: (String, i64) =
         sqlx::query_as("SELECT state, version FROM public.consignment_custody_positions")
-            .fetch_one(pool)
-            .await
-            .expect("读取 position");
+            .one(pool, "读取 position")
+            .await;
     assert_eq!(position, ("in_custody".to_owned(), 2));
     let take_proof: (String, Uuid) = sqlx::query_as(
         "SELECT conclusion, observation_id FROM public.mail_disposition_proofs WHERE work_id = $1",
     )
     .bind(Uuid::parse_str(WORK).expect("工作"))
-    .fetch_one(pool)
-    .await
-    .expect("读取 Take 证明");
+    .one(pool, "读取 Take 证明")
+    .await;
     assert_eq!(take_proof, ("take_proven".to_owned(), Uuid::parse_str(OBSERVATION).expect("观察")));
 
     // 2. Return 路径
@@ -1793,9 +1760,8 @@ async fn postgres_disposition_take_and_return_use_expected_observation_id() {
         "SELECT conclusion, observation_id FROM public.mail_disposition_proofs WHERE work_id = $1",
     )
     .bind(Uuid::parse_str(WORK).expect("工作"))
-    .fetch_one(ret_pool)
-    .await
-    .expect("读取 Return 证明");
+    .one(ret_pool, "读取 Return 证明")
+    .await;
     assert_eq!(
         return_proof,
         ("return_proven".to_owned(), Uuid::parse_str(OBSERVATION).expect("观察"))
@@ -1856,12 +1822,13 @@ async fn postgres_reconcile_missing_observation_completes_and_started_work_canno
         .await
         .expect_err("已起写工作不得再释放回 prepared");
     assert_eq!(release_err, ConsignmentError::LeaseLost);
-    let status_after_release: String =
-        sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-            .bind(claim.delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取投递状态");
+    let status_after_release: String = scalar(
+        pool,
+        "SELECT status FROM public.deliveries WHERE id = $1",
+        claim.delivery_id,
+        "读取投递状态",
+    )
+    .await;
     assert_eq!(status_after_release, "claimed");
 
     // 2. 传入不存在的 observation_id 调 reconcile，仍须转入 manual_reconcile 且不再被重领。
@@ -1879,9 +1846,8 @@ async fn postgres_reconcile_missing_observation_completes_and_started_work_canno
     let delivery_state: (String, Option<String>) =
         sqlx::query_as("SELECT status, failure_code FROM public.deliveries WHERE id = $1")
             .bind(claim.delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取投递终态");
+            .one(pool, "读取投递终态")
+            .await;
     assert_eq!(
         delivery_state,
         ("manual_reconcile".to_owned(), Some("already_committed".to_owned()))
