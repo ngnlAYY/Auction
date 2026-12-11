@@ -1,6 +1,6 @@
 //! 预约、实物占用、代管与交接表的命名约束违反行。
 
-use super::support::Case;
+use super::support::{Case, cases, unique, updates};
 
 const LISTING: &str = "20000000-0000-0000-0000-000000000001";
 const RESERVATION: &str = "82000000-0000-0000-0000-000000000001";
@@ -9,75 +9,23 @@ const OBSERVATION: &str = "84000000-0000-0000-0000-000000000001";
 const ENVELOPE: &str = "83000000-0000-0000-0000-000000000001";
 const ITEM: &str = "88000000-0000-0000-0000-000000000001";
 
-fn check(table: &'static str, constraint: &'static str, sql: &'static str) -> Case {
-    Case { table, constraint, state: "23514", sql }
-}
-
-fn unique(table: &'static str, constraint: &'static str, sql: &'static str) -> Case {
-    Case { table, constraint, state: "23505", sql }
-}
-
-fn fk(table: &'static str, constraint: &'static str, sql: &'static str) -> Case {
-    Case { table, constraint, state: "23503", sql }
-}
-
 pub fn cases() -> Vec<Case> {
-    let mut cases = vec![
-        fk(
-            "consignment_deposit_reservations",
-            "c4_res_listing_fk",
-            "UPDATE public.consignment_deposit_reservations SET listing_id='deadbeef-0000-4000-8000-000000000001' WHERE id='82000000-0000-0000-0000-000000000001';",
-        ),
-        fk(
-            "consignment_deposit_reservations",
-            "c4_res_session_fk",
-            "UPDATE public.consignment_deposit_reservations SET session_id='deadbeef-0000-4000-8000-000000000002' WHERE id='82000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_deposit_reservations",
-            "c4_res_id_ck",
-            "UPDATE public.consignment_deposit_reservations SET id='00000000-0000-0000-0000-000000000000' WHERE id='82000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_deposit_reservations",
-            "c4_res_bot_uid_ck",
-            "UPDATE public.consignment_deposit_reservations SET bot_uid='0' WHERE id='82000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_deposit_reservations",
-            "c4_res_eid_ck",
-            "UPDATE public.consignment_deposit_reservations SET canonical_eid='0' WHERE id='82000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_deposit_reservations",
-            "c4_res_text_ck",
-            "UPDATE public.consignment_deposit_reservations SET verified_sender='' WHERE id='82000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_deposit_reservations",
-            "c4_res_versions_ck",
-            "UPDATE public.consignment_deposit_reservations SET generation=0 WHERE id='82000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_deposit_reservations",
-            "c4_res_digest_ck",
-            "UPDATE public.consignment_deposit_reservations SET token_digest=decode('11', 'hex') WHERE id='82000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_deposit_reservations",
-            "c4_res_time_ck",
-            "UPDATE public.consignment_deposit_reservations SET expires_at=issued_at WHERE id='82000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_deposit_reservations",
-            "c4_res_state_ck",
-            "UPDATE public.consignment_deposit_reservations SET state='bogus' WHERE id='82000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_deposit_reservations",
-            "c4_res_season_shape_ck",
-            "UPDATE public.consignment_deposit_reservations SET season_window_id='8d000000-0000-0000-0000-000000000001' WHERE id='82000000-0000-0000-0000-000000000001';",
-        ),
+    let mut cases = cases![
+        updates("23503", "consignment_deposit_reservations", "id='82000000-0000-0000-0000-000000000001'", &[
+("c4_res_listing_fk", "listing_id='deadbeef-0000-4000-8000-000000000001'"),
+("c4_res_session_fk", "session_id='deadbeef-0000-4000-8000-000000000002'"),
+]),
+        updates("23514", "consignment_deposit_reservations", "id='82000000-0000-0000-0000-000000000001'", &[
+("c4_res_id_ck", "id='00000000-0000-0000-0000-000000000000'"),
+("c4_res_bot_uid_ck", "bot_uid='0'"),
+("c4_res_eid_ck", "canonical_eid='0'"),
+("c4_res_text_ck", "verified_sender=''"),
+("c4_res_versions_ck", "generation=0"),
+("c4_res_digest_ck", "token_digest=decode('11', 'hex')"),
+("c4_res_time_ck", "expires_at=issued_at"),
+("c4_res_state_ck", "state='bogus'"),
+("c4_res_season_shape_ck", "season_window_id='8d000000-0000-0000-0000-000000000001'"),
+]),
         unique(
             "consignment_deposit_reservations",
             "c4_res_token_uq",
@@ -104,41 +52,19 @@ pub fn cases() -> Vec<Case> {
                     issued_at, expires_at, 'active', last_command_id, NULL, NULL
              FROM public.consignment_deposit_reservations WHERE id='82000000-0000-0000-0000-000000000001';",
         ),
-        fk(
-            "consignment_reservation_secrets",
-            "c4_res_secret_identity_fk",
-            "UPDATE public.consignment_reservation_secrets SET generation=999 WHERE reservation_id='82000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_reservation_secrets",
-            "c4_res_secret_generation_ck",
-            "UPDATE public.consignment_reservation_secrets SET generation=0 WHERE reservation_id='82000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_reservation_secrets",
-            "c4_res_secret_time_ck",
-            "UPDATE public.consignment_reservation_secrets SET updated_at='2025-12-31T00:00:00Z' WHERE reservation_id='82000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_reservation_secrets",
-            "c4_res_secret_shape_ck",
-            "UPDATE public.consignment_reservation_secrets SET nonce=decode('11', 'hex') WHERE reservation_id='82000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_custody_assets",
-            "c4_asset_id_ck",
-            "UPDATE public.consignment_custody_assets SET equipment_id='00000000-0000-0000-0000-000000000000' WHERE equipment_id='85000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_custody_assets",
-            "c4_asset_eid_ck",
-            "UPDATE public.consignment_custody_assets SET canonical_eid='0' WHERE equipment_id='85000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_custody_assets",
-            "c4_asset_season_shape_ck",
-            "UPDATE public.consignment_custody_assets SET season_id='frozen-season' WHERE equipment_id='85000000-0000-0000-0000-000000000001';",
-        ),
+        updates("23503", "consignment_reservation_secrets", "reservation_id='82000000-0000-0000-0000-000000000001'", &[
+("c4_res_secret_identity_fk", "generation=999"),
+]),
+        updates("23514", "consignment_reservation_secrets", "reservation_id='82000000-0000-0000-0000-000000000001'", &[
+("c4_res_secret_generation_ck", "generation=0"),
+("c4_res_secret_time_ck", "updated_at='2025-12-31T00:00:00Z'"),
+("c4_res_secret_shape_ck", "nonce=decode('11', 'hex')"),
+]),
+        updates("23514", "consignment_custody_assets", "equipment_id='85000000-0000-0000-0000-000000000001'", &[
+("c4_asset_id_ck", "equipment_id='00000000-0000-0000-0000-000000000000'"),
+("c4_asset_eid_ck", "canonical_eid='0'"),
+("c4_asset_season_shape_ck", "season_id='frozen-season'"),
+]),
         unique(
             "consignment_custody_assets",
             "c4_asset_identity_uq",
@@ -149,122 +75,40 @@ pub fn cases() -> Vec<Case> {
                     season_id, first_observation_id, auction_equipment_id
              FROM public.consignment_custody_assets WHERE equipment_id='85000000-0000-0000-0000-000000000001';",
         ),
-        check(
-            "consignment_equipment_claims",
-            "c4_claim_world_ck",
-            "UPDATE public.consignment_equipment_claims SET world_id='bogus' WHERE world_id='main' AND canonical_eid='42';",
-        ),
-        check(
-            "consignment_equipment_claims",
-            "c4_claim_eid_ck",
-            "UPDATE public.consignment_equipment_claims SET canonical_eid='0' WHERE world_id='main' AND canonical_eid='42';",
-        ),
-        check(
-            "consignment_equipment_claims",
-            "c4_claim_revision_ck",
-            "UPDATE public.consignment_equipment_claims SET revision=0 WHERE world_id='main' AND canonical_eid='42';",
-        ),
-        check(
-            "consignment_equipment_claims",
-            "c4_claim_time_ck",
-            "UPDATE public.consignment_equipment_claims SET changed_at='infinity' WHERE world_id='main' AND canonical_eid='42';",
-        ),
-        check(
-            "consignment_equipment_claims",
-            "c4_claim_fact_ck",
-            "UPDATE public.consignment_equipment_claims SET last_fact_id='00000000-0000-0000-0000-000000000000' WHERE world_id='main' AND canonical_eid='42';",
-        ),
-        check(
-            "consignment_equipment_claims",
-            "c4_claim_holder_ck",
-            "UPDATE public.consignment_equipment_claims
-             SET reservation_id='82000000-0000-0000-0000-000000000001'
-             WHERE world_id='main' AND canonical_eid='42';",
-        ),
-        Case {
-            table: "consignment_equipment_claims",
-            constraint: "c4_claim_position_fk",
-            state: "23503",
-            sql: "UPDATE public.consignment_equipment_claims
-                  SET position_id='deadbeef-0000-4000-8000-000000000004'
-                  WHERE world_id='main' AND canonical_eid='42';",
-        },
-        check(
-            "consignment_deposit_items",
-            "c4_item_id_ck",
-            "UPDATE public.consignment_deposit_items SET id='00000000-0000-0000-0000-000000000000' WHERE id='88000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_deposit_items",
-            "c4_item_eid_ck",
-            "UPDATE public.consignment_deposit_items SET canonical_eid='0' WHERE id='88000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_deposit_items",
-            "c4_item_ordinal_ck",
-            "UPDATE public.consignment_deposit_items SET ordinal=0 WHERE id='88000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_deposit_items",
-            "c4_item_versions_ck",
-            "UPDATE public.consignment_deposit_items SET accepted_price=0 WHERE id='88000000-0000-0000-0000-000000000001';",
-        ),
-        fk(
-            "consignment_deposit_items",
-            "c4_item_observation_fk",
-            "UPDATE public.consignment_deposit_items SET observation_id='deadbeef-0000-4000-8000-000000000005' WHERE id='88000000-0000-0000-0000-000000000001';",
-        ),
-        fk(
-            "consignment_deposit_items",
-            "c4_item_decision_fk",
-            "UPDATE public.consignment_deposit_items SET decision_id='deadbeef-0000-4000-8000-000000000006' WHERE id='88000000-0000-0000-0000-000000000001';",
-        ),
-        fk(
-            "consignment_deposit_items",
-            "c4_item_reservation_fk",
-            "UPDATE public.consignment_deposit_items SET reservation_id='deadbeef-0000-4000-8000-000000000007' WHERE id='88000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_custody_positions",
-            "c4_position_id_ck",
-            "UPDATE public.consignment_custody_positions SET id='00000000-0000-0000-0000-000000000000' WHERE id='89000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_custody_positions",
-            "c4_position_state_ck",
-            "UPDATE public.consignment_custody_positions SET state='bogus' WHERE id='89000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_custody_positions",
-            "c4_position_version_ck",
-            "UPDATE public.consignment_custody_positions SET version=0 WHERE id='89000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_custody_positions",
-            "c4_position_generation_ck",
-            "UPDATE public.consignment_custody_positions SET current_generation=0 WHERE id='89000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_custody_positions",
-            "c4_position_time_ck",
-            "UPDATE public.consignment_custody_positions SET updated_at='infinity' WHERE id='89000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "consignment_custody_positions",
-            "c4_position_season_shape_ck",
-            "UPDATE public.consignment_custody_positions SET season_window_id='8d000000-0000-0000-0000-000000000001' WHERE id='89000000-0000-0000-0000-000000000001';",
-        ),
-        fk(
-            "consignment_custody_positions",
-            "c4_position_item_fk",
-            "UPDATE public.consignment_custody_positions SET item_id='deadbeef-0000-4000-8000-00000000000a' WHERE id='89000000-0000-0000-0000-000000000001';",
-        ),
-        Case {
-            table: "consignment_custody_positions",
-            constraint: "c4_position_generation_fk",
-            state: "23503",
-            sql: "UPDATE public.consignment_custody_positions SET current_generation=99 WHERE id='89000000-0000-0000-0000-000000000001';",
-        },
+        updates("23514", "consignment_equipment_claims", "world_id='main' AND canonical_eid='42'", &[
+("c4_claim_world_ck", "world_id='bogus'"),
+("c4_claim_eid_ck", "canonical_eid='0'"),
+("c4_claim_revision_ck", "revision=0"),
+("c4_claim_time_ck", "changed_at='infinity'"),
+("c4_claim_fact_ck", "last_fact_id='00000000-0000-0000-0000-000000000000'"),
+("c4_claim_holder_ck", "reservation_id='82000000-0000-0000-0000-000000000001'"),
+]),
+        updates("23503", "consignment_equipment_claims", "world_id='main' AND canonical_eid='42'", &[
+("c4_claim_position_fk", "position_id='deadbeef-0000-4000-8000-000000000004'"),
+]),
+        updates("23514", "consignment_deposit_items", "id='88000000-0000-0000-0000-000000000001'", &[
+("c4_item_id_ck", "id='00000000-0000-0000-0000-000000000000'"),
+("c4_item_eid_ck", "canonical_eid='0'"),
+("c4_item_ordinal_ck", "ordinal=0"),
+("c4_item_versions_ck", "accepted_price=0"),
+]),
+        updates("23503", "consignment_deposit_items", "id='88000000-0000-0000-0000-000000000001'", &[
+("c4_item_observation_fk", "observation_id='deadbeef-0000-4000-8000-000000000005'"),
+("c4_item_decision_fk", "decision_id='deadbeef-0000-4000-8000-000000000006'"),
+("c4_item_reservation_fk", "reservation_id='deadbeef-0000-4000-8000-000000000007'"),
+]),
+        updates("23514", "consignment_custody_positions", "id='89000000-0000-0000-0000-000000000001'", &[
+("c4_position_id_ck", "id='00000000-0000-0000-0000-000000000000'"),
+("c4_position_state_ck", "state='bogus'"),
+("c4_position_version_ck", "version=0"),
+("c4_position_generation_ck", "current_generation=0"),
+("c4_position_time_ck", "updated_at='infinity'"),
+("c4_position_season_shape_ck", "season_window_id='8d000000-0000-0000-0000-000000000001'"),
+]),
+        updates("23503", "consignment_custody_positions", "id='89000000-0000-0000-0000-000000000001'", &[
+("c4_position_item_fk", "item_id='deadbeef-0000-4000-8000-00000000000a'"),
+("c4_position_generation_fk", "current_generation=99"),
+]),
         unique(
             "consignment_custody_positions",
             "c4_position_item_uq",
@@ -276,147 +120,48 @@ pub fn cases() -> Vec<Case> {
                     state, version, current_generation, updated_at
              FROM public.consignment_custody_positions WHERE id='89000000-0000-0000-0000-000000000001';",
         ),
-        check(
-            "consignment_disposition_generations",
-            "c4_generation_purpose_ck",
-            "UPDATE public.consignment_disposition_generations SET purpose='' WHERE position_id='89000000-0000-0000-0000-000000000001' AND generation=1;",
-        ),
-        check(
-            "consignment_disposition_generations",
-            "c4_generation_number_ck",
-            "UPDATE public.consignment_disposition_generations SET predecessor=1 WHERE position_id='89000000-0000-0000-0000-000000000001' AND generation=1;",
-        ),
-        check(
-            "consignment_disposition_generations",
-            "c4_generation_epoch_ck",
-            "UPDATE public.consignment_disposition_generations SET service_epoch=0 WHERE position_id='89000000-0000-0000-0000-000000000001' AND generation=1;",
-        ),
-        check(
-            "consignment_disposition_generations",
-            "c4_generation_blacklist_ck",
-            "UPDATE public.consignment_disposition_generations SET blacklist_baseline_ids=ARRAY[NULL]::uuid[] WHERE position_id='89000000-0000-0000-0000-000000000001' AND generation=1;",
-        ),
-        check(
-            "consignment_disposition_generations",
-            "c4_generation_time_ck",
-            "UPDATE public.consignment_disposition_generations SET created_at='infinity' WHERE position_id='89000000-0000-0000-0000-000000000001' AND generation=1;",
-        ),
-        fk(
-            "consignment_disposition_generations",
-            "c4_generation_season_fk",
-            "UPDATE public.consignment_disposition_generations SET season_window_id='8d000000-0000-0000-0000-000000000001' WHERE position_id='89000000-0000-0000-0000-000000000001' AND generation=1;",
-        ),
-        Case {
-            table: "consignment_disposition_generations",
-            constraint: "c4_generation_proof_fk",
-            state: "23503",
-            sql: "UPDATE public.consignment_disposition_generations SET proof_id='deadbeef-0000-4000-8000-00000000000b' WHERE position_id='89000000-0000-0000-0000-000000000001' AND generation=1;",
-        },
-        check(
-            "consignment_custody_events",
-            "c4_custody_event_kind_ck",
-            "UPDATE public.consignment_custody_events SET event_kind='bogus' WHERE position_id='89000000-0000-0000-0000-000000000001' AND version=2;",
-        ),
-        check(
-            "consignment_custody_events",
-            "c4_custody_event_state_ck",
-            "UPDATE public.consignment_custody_events SET to_state='bogus' WHERE position_id='89000000-0000-0000-0000-000000000001' AND version=2;",
-        ),
-        check(
-            "consignment_custody_events",
-            "c4_custody_event_version_ck",
-            "UPDATE public.consignment_custody_events SET version=0 WHERE position_id='89000000-0000-0000-0000-000000000001' AND version=2;",
-        ),
-        check(
-            "consignment_custody_events",
-            "c4_custody_event_listing_version_ck",
-            "UPDATE public.consignment_custody_events SET listing_version=0 WHERE position_id='89000000-0000-0000-0000-000000000001' AND version=2;",
-        ),
-        check(
-            "consignment_custody_events",
-            "c4_custody_event_proof_ck",
-            "UPDATE public.consignment_custody_events SET proof_id=NULL WHERE position_id='89000000-0000-0000-0000-000000000001' AND version=2;",
-        ),
-        check(
-            "consignment_custody_events",
-            "c4_custody_event_time_ck",
-            "UPDATE public.consignment_custody_events SET occurred_at='infinity' WHERE position_id='89000000-0000-0000-0000-000000000001' AND version=2;",
-        ),
-        check(
-            "consignment_equipment_handoffs",
-            "c4_handoff_edge_id_ck",
-            "UPDATE public.consignment_equipment_handoffs SET id='00000000-0000-0000-0000-000000000000' WHERE id='a3000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "consignment_equipment_handoffs",
-            "c4_handoff_edge_kind_ck",
-            "UPDATE public.consignment_equipment_handoffs SET kind='bogus' WHERE id='a3000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "consignment_equipment_handoffs",
-            "c4_handoff_edge_source_ck",
-            "UPDATE public.consignment_equipment_handoffs SET auction_lot_id=NULL, position_id=NULL WHERE id='a3000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "consignment_equipment_handoffs",
-            "c4_handoff_edge_proof_ck",
-            "UPDATE public.consignment_equipment_handoffs SET proof_ref='' WHERE id='a3000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "consignment_equipment_handoffs",
-            "c4_handoff_edge_time_ck",
-            "UPDATE public.consignment_equipment_handoffs SET occurred_at='infinity' WHERE id='a3000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
-            "consignment_equipment_handoffs",
-            "c4_handoff_edge_asset_fk",
-            "UPDATE public.consignment_equipment_handoffs SET equipment_id='deadbeef-0000-4000-8000-00000000000d' WHERE id='a3000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
-            "consignment_equipment_handoffs",
-            "c4_handoff_edge_predecessor_fk",
-            "UPDATE public.consignment_equipment_handoffs SET predecessor_id='deadbeef-0000-4000-8000-00000000000e' WHERE id='a3000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
-            "consignment_equipment_handoffs",
-            "c4_handoff_edge_from_user_fk",
-            "UPDATE public.consignment_equipment_handoffs SET from_user_id='deadbeef-0000-4000-8000-00000000000f' WHERE id='a3000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
-            "consignment_equipment_handoffs",
-            "c4_handoff_edge_to_user_fk",
-            "UPDATE public.consignment_equipment_handoffs SET to_user_id='deadbeef-0000-4000-8000-000000000010' WHERE id='a3000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
-            "consignment_equipment_handoffs",
-            "c4_handoff_edge_lot_fk",
-            "UPDATE public.consignment_equipment_handoffs SET auction_lot_id='deadbeef-0000-4000-8000-000000000011', position_id=NULL WHERE id='a3000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
-            "consignment_equipment_handoffs",
-            "c4_handoff_edge_position_fk",
-            "UPDATE public.consignment_equipment_handoffs SET position_id='deadbeef-0000-4000-8000-000000000012', auction_lot_id=NULL WHERE id='a3000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "consignment_season_notices",
-            "c4_notice_id_ck",
-            "UPDATE public.consignment_season_notices SET id='00000000-0000-0000-0000-000000000000' WHERE id='a4000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "consignment_season_notices",
-            "c4_notice_kind_ck",
-            "UPDATE public.consignment_season_notices SET kind='bogus' WHERE id='a4000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "consignment_season_notices",
-            "c4_notice_time_ck",
-            "UPDATE public.consignment_season_notices SET created_at='infinity' WHERE id='a4000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
-            "consignment_season_notices",
-            "c4_notice_position_fk",
-            "UPDATE public.consignment_season_notices SET position_id='deadbeef-0000-4000-8000-000000000013' WHERE id='a4000000-0000-4000-8000-000000000001';",
-        ),
+        updates("23514", "consignment_disposition_generations", "position_id='89000000-0000-0000-0000-000000000001' AND generation=1", &[
+("c4_generation_purpose_ck", "purpose=''"),
+("c4_generation_number_ck", "predecessor=1"),
+("c4_generation_epoch_ck", "service_epoch=0"),
+("c4_generation_blacklist_ck", "blacklist_baseline_ids=ARRAY[NULL]::uuid[]"),
+("c4_generation_time_ck", "created_at='infinity'"),
+]),
+        updates("23503", "consignment_disposition_generations", "position_id='89000000-0000-0000-0000-000000000001' AND generation=1", &[
+("c4_generation_season_fk", "season_window_id='8d000000-0000-0000-0000-000000000001'"),
+("c4_generation_proof_fk", "proof_id='deadbeef-0000-4000-8000-00000000000b'"),
+]),
+        updates("23514", "consignment_custody_events", "position_id='89000000-0000-0000-0000-000000000001' AND version=2", &[
+("c4_custody_event_kind_ck", "event_kind='bogus'"),
+("c4_custody_event_state_ck", "to_state='bogus'"),
+("c4_custody_event_version_ck", "version=0"),
+("c4_custody_event_listing_version_ck", "listing_version=0"),
+("c4_custody_event_proof_ck", "proof_id=NULL"),
+("c4_custody_event_time_ck", "occurred_at='infinity'"),
+]),
+        updates("23514", "consignment_equipment_handoffs", "id='a3000000-0000-4000-8000-000000000001'", &[
+("c4_handoff_edge_id_ck", "id='00000000-0000-0000-0000-000000000000'"),
+("c4_handoff_edge_kind_ck", "kind='bogus'"),
+("c4_handoff_edge_source_ck", "auction_lot_id=NULL, position_id=NULL"),
+("c4_handoff_edge_proof_ck", "proof_ref=''"),
+("c4_handoff_edge_time_ck", "occurred_at='infinity'"),
+]),
+        updates("23503", "consignment_equipment_handoffs", "id='a3000000-0000-4000-8000-000000000001'", &[
+("c4_handoff_edge_asset_fk", "equipment_id='deadbeef-0000-4000-8000-00000000000d'"),
+("c4_handoff_edge_predecessor_fk", "predecessor_id='deadbeef-0000-4000-8000-00000000000e'"),
+("c4_handoff_edge_from_user_fk", "from_user_id='deadbeef-0000-4000-8000-00000000000f'"),
+("c4_handoff_edge_to_user_fk", "to_user_id='deadbeef-0000-4000-8000-000000000010'"),
+("c4_handoff_edge_lot_fk", "auction_lot_id='deadbeef-0000-4000-8000-000000000011', position_id=NULL"),
+("c4_handoff_edge_position_fk", "position_id='deadbeef-0000-4000-8000-000000000012', auction_lot_id=NULL"),
+]),
+        updates("23514", "consignment_season_notices", "id='a4000000-0000-4000-8000-000000000001'", &[
+("c4_notice_id_ck", "id='00000000-0000-0000-0000-000000000000'"),
+("c4_notice_kind_ck", "kind='bogus'"),
+("c4_notice_time_ck", "created_at='infinity'"),
+]),
+        updates("23503", "consignment_season_notices", "id='a4000000-0000-4000-8000-000000000001'", &[
+("c4_notice_position_fk", "position_id='deadbeef-0000-4000-8000-000000000013'"),
+]),
         unique(
             "consignment_season_notices",
             "c4_notice_business_uq",

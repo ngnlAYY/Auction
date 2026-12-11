@@ -16,7 +16,7 @@ use auction_domain::{SettlementWorld, UserId};
 use auction_storage::{DepositRepository, DepositSettings};
 use uuid::Uuid;
 
-use super::super::support::{self, ATTEMPT, DECISION, PROOF, PROOF_COMMAND};
+use super::super::support::{self, ATTEMPT, DECISION, PROOF, PROOF_COMMAND, parse_uuid};
 use super::helpers::{self, client_command, hash, issue_command, repository, seed_mail_ready};
 use crate::support::TestDatabase;
 
@@ -125,10 +125,10 @@ async fn take(fixture: &Fixture) {
     fixture
         .repository
         .test_apply_take(
-            Uuid::parse_str(PROOF_COMMAND).expect("证明命令"),
-            Uuid::parse_str(DECISION).expect("决定"),
-            Uuid::parse_str(PROOF).expect("证明"),
-            Uuid::parse_str(ATTEMPT).expect("attempt"),
+            parse_uuid(PROOF_COMMAND),
+            parse_uuid(DECISION),
+            parse_uuid(PROOF),
+            parse_uuid(ATTEMPT),
             fixture.listing,
         )
         .await

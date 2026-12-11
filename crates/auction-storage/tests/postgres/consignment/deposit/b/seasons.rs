@@ -10,18 +10,19 @@ use auction_domain::consignment::FrozenSeason;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::super::support::{self, POSITION, USER_1};
+use super::super::support::{self, POSITION, USER_1, parse_uuid};
 use super::helpers::{
     ISEKAI_SESSION, client_command, hash, issue_command, repository, seed_displayed_listing_eid_at,
     seed_isekai_ready, seed_listing, seed_listing_eid_at, worker_command,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 const LISTING: &str = "20000000-0000-0000-0000-0000000000b7";
 const SEASON: &str = "2026-isekai-1";
 
 fn listing_id() -> Uuid {
-    Uuid::parse_str(LISTING).expect("固定挂单")
+    parse_uuid(LISTING)
 }
 
 struct SeasonFixture {
@@ -52,9 +53,8 @@ async fn seed_season(pool: &PgPool) -> SeasonFixture {
     .bind(end)
     .bind(cutoff)
     .bind(calendar.as_slice())
-    .execute(pool)
-    .await
-    .expect("写入季窗");
+    .run(pool, "写入季窗")
+    .await;
     SeasonFixture { id, start, end, cutoff, calendar }
 }
 
@@ -78,9 +78,8 @@ async fn seed_open_season(pool: &PgPool) -> SeasonFixture {
     .bind(end)
     .bind(cutoff)
     .bind(calendar.as_slice())
-    .execute(pool)
-    .await
-    .expect("写入开放季窗");
+    .run(pool, "写入开放季窗")
+    .await;
     SeasonFixture { id, start, end, cutoff, calendar }
 }
 
@@ -106,12 +105,11 @@ async fn seed_open_season_reservation(pool: &PgPool, season: &SeasonFixture) {
     .bind(listing_id())
     .bind(Uuid::parse_str(super::helpers::USER).expect("固定卖家"))
     .bind(season.id)
-    .bind(Uuid::parse_str(ISEKAI_SESSION).expect("固定会话"))
+    .bind(parse_uuid(ISEKAI_SESSION))
     .bind(issued)
     .bind(expires)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入开放季预约");
+    .run(&mut *transaction, "写入开放季预约")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_equipment_claims
             (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
@@ -120,9 +118,8 @@ async fn seed_open_season_reservation(pool: &PgPool, season: &SeasonFixture) {
     )
     .bind(reservation)
     .bind(issued)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入开放季占用");
+    .run(&mut *transaction, "写入开放季占用")
+    .await;
     transaction.commit().await.expect("提交开放季预约");
 }
 
@@ -164,12 +161,11 @@ async fn seed_season_reservation(pool: &PgPool, season: &SeasonFixture) {
     .bind(listing_id())
     .bind(Uuid::parse_str(super::helpers::USER).expect("固定卖家"))
     .bind(season.id)
-    .bind(Uuid::parse_str(ISEKAI_SESSION).expect("固定会话"))
+    .bind(parse_uuid(ISEKAI_SESSION))
     .bind(issued)
     .bind(expires)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入季预约");
+    .run(&mut *transaction, "写入季预约")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_equipment_claims
             (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
@@ -178,9 +174,8 @@ async fn seed_season_reservation(pool: &PgPool, season: &SeasonFixture) {
     )
     .bind(reservation)
     .bind(issued)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入季占用");
+    .run(&mut *transaction, "写入季占用")
+    .await;
     transaction.commit().await.expect("提交季预约");
 }
 
@@ -207,8 +202,7 @@ fn season_command(
 
 #[tokio::test]
 async fn postgres_season_cutoff_preserves_valid_prior_reservation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     seed_listing(pool, listing_id(), SettlementWorld::Isekai).await;
     seed_isekai_ready(pool).await;
@@ -228,16 +222,14 @@ async fn postgres_season_cutoff_preserves_valid_prior_reservation() {
          WHERE listing_id=$1 AND state='active'",
     )
     .bind(listing_id())
-    .fetch_one(pool)
-    .await
-    .expect("读取既有预约");
+    .one(pool, "读取既有预约")
+    .await;
     assert_eq!(active, 1, "先前有效预约不能被预停清退");
 }
 
 #[tokio::test]
 async fn postgres_season_notice_deduplicates_and_replays() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let season = seed_open_season(pool).await;
     seed_accepted_in_season(pool, &season).await;
@@ -253,8 +245,8 @@ async fn postgres_season_notice_deduplicates_and_replays() {
             calendar_version: CalendarVersion::from_bytes(season.calendar),
             preclose_days: 3,
         },
-        position_id: Uuid::parse_str(POSITION).expect("position"),
-        seller_user_id: auction_domain::UserId::from_uuid(Uuid::parse_str(USER_1).expect("卖家")),
+        position_id: parse_uuid(POSITION),
+        seller_user_id: auction_domain::UserId::from_uuid(parse_uuid(USER_1)),
         notice_kind: SeasonNoticeKind::PrecloseWithdrawal,
         request_hash: hash(0x93),
     };
@@ -266,18 +258,16 @@ async fn postgres_season_notice_deduplicates_and_replays() {
         "SELECT count(*) FROM public.consignment_season_notices
          WHERE position_id=$1 AND seller_user_id=$2 AND kind='preclose_withdrawal'",
     )
-    .bind(Uuid::parse_str(POSITION).expect("position"))
-    .bind(Uuid::parse_str(USER_1).expect("卖家"))
-    .fetch_one(pool)
-    .await
-    .expect("读取通知数");
+    .bind(parse_uuid(POSITION))
+    .bind(parse_uuid(USER_1))
+    .one(pool, "读取通知数")
+    .await;
     assert_eq!(count, 1);
 }
 
 #[tokio::test]
 async fn postgres_season_notice_deduplicates_across_different_commands() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let season = seed_open_season(pool).await;
     seed_accepted_in_season(pool, &season).await;
@@ -293,8 +283,8 @@ async fn postgres_season_notice_deduplicates_across_different_commands() {
             calendar_version: CalendarVersion::from_bytes(season.calendar),
             preclose_days: 3,
         },
-        position_id: Uuid::parse_str(POSITION).expect("position"),
-        seller_user_id: auction_domain::UserId::from_uuid(Uuid::parse_str(USER_1).expect("卖家")),
+        position_id: parse_uuid(POSITION),
+        seller_user_id: auction_domain::UserId::from_uuid(parse_uuid(USER_1)),
         notice_kind: SeasonNoticeKind::PrecloseWithdrawal,
         request_hash: hash(0x94),
     };
@@ -311,18 +301,16 @@ async fn postgres_season_notice_deduplicates_across_different_commands() {
         "SELECT count(*) FROM public.consignment_season_notices
          WHERE position_id=$1 AND seller_user_id=$2 AND kind='preclose_withdrawal'",
     )
-    .bind(Uuid::parse_str(POSITION).expect("position"))
-    .bind(Uuid::parse_str(USER_1).expect("卖家"))
-    .fetch_one(pool)
-    .await
-    .expect("读取通知数");
+    .bind(parse_uuid(POSITION))
+    .bind(parse_uuid(USER_1))
+    .one(pool, "读取通知数")
+    .await;
     assert_eq!(count, 1, "不同命令不得新建同一业务通知");
 }
 
 #[tokio::test]
 async fn postgres_season_close_writes_reason_and_closed_ids() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     seed_listing(pool, listing_id(), SettlementWorld::Isekai).await;
     seed_isekai_ready(pool).await;
@@ -342,25 +330,22 @@ async fn postgres_season_close_writes_reason_and_closed_ids() {
     let listing: (String, Option<String>) =
         sqlx::query_as("SELECT state, reason_code FROM public.consignment_listings WHERE id=$1")
             .bind(listing_id())
-            .fetch_one(pool)
-            .await
-            .expect("读取挂单");
+            .one(pool, "读取挂单")
+            .await;
     assert_eq!(listing, ("closed".to_owned(), Some("season_closed".to_owned())));
     let event: String = sqlx::query_scalar(
         "SELECT event_kind FROM public.consignment_events
          WHERE listing_id=$1 AND reason_code='season_closed' ORDER BY state_version DESC LIMIT 1",
     )
     .bind(listing_id())
-    .fetch_one(pool)
-    .await
-    .expect("读取季关闭事件");
+    .one(pool, "读取季关闭事件")
+    .await;
     assert_eq!(event, "season_closed");
 }
 
 #[tokio::test]
 async fn postgres_season_close_rejects_early_and_unknown_window() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     seed_listing(pool, listing_id(), SettlementWorld::Isekai).await;
     seed_isekai_ready(pool).await;
@@ -397,8 +382,7 @@ async fn postgres_season_close_rejects_early_and_unknown_window() {
 
 #[tokio::test]
 async fn postgres_season_close_world_scope_uses_registration_time_and_world() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let season = seed_season(pool).await;
     let displayed = Uuid::new_v4();
@@ -440,9 +424,8 @@ async fn postgres_season_close_world_scope_uses_registration_time_and_world() {
     .bind(displayed)
     .bind(new_season)
     .bind(main)
-    .fetch_all(pool)
-    .await
-    .expect("读取挂单状态");
+    .all(pool, "读取挂单状态")
+    .await;
     assert!(states.contains(&(displayed, "closed".to_owned())));
     assert!(states.contains(&(new_season, "awaiting_deposit".to_owned())));
     assert!(states.contains(&(main, "awaiting_deposit".to_owned())));
@@ -451,14 +434,13 @@ async fn postgres_season_close_world_scope_uses_registration_time_and_world() {
 /// `[ST-P1-17]`：旧季关闭处于 `resolving` 的挂单时，必须同步撤销其解析工作并退休登记凭证。
 #[tokio::test]
 async fn postgres_season_close_resolving_listing_cancels_lookup_and_retires_secret() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let season = seed_season(pool).await;
     let resolving_listing = Uuid::new_v4();
     let register_cmd = Uuid::new_v4();
     let replay_key = Uuid::new_v4();
-    let user_id = Uuid::parse_str(USER_1).expect("固定用户");
+    let user_id = parse_uuid(USER_1);
     let work_id = Uuid::new_v4();
     let aad_id = Uuid::new_v4();
     let created =
@@ -473,9 +455,8 @@ async fn postgres_season_close_resolving_listing_cancels_lookup_and_retires_secr
          ON CONFLICT (id) DO NOTHING",
     )
     .bind(user_id)
-    .execute(&mut *tx)
-    .await
-    .expect("准备卖家");
+    .run(&mut *tx, "准备卖家")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_replay_keys
             (id, write_current, wrapped_key, nonce, encryption_key_id, created_at, updated_at)
@@ -484,9 +465,8 @@ async fn postgres_season_close_resolving_listing_cancels_lookup_and_retires_secr
     )
     .bind(replay_key)
     .bind(created)
-    .execute(&mut *tx)
-    .await
-    .expect("准备 replay key");
+    .run(&mut *tx, "准备 replay key")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_listings
             (id, seller_user_id, world_id, external_equipment_id, mode, state, price,
@@ -499,9 +479,8 @@ async fn postgres_season_close_resolving_listing_cancels_lookup_and_retires_secr
     .bind(user_id)
     .bind(created)
     .bind(expires)
-    .execute(&mut *tx)
-    .await
-    .expect("插入 resolving 挂单");
+    .run(&mut *tx, "插入 resolving 挂单")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_commands
             (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
@@ -524,9 +503,8 @@ async fn postgres_season_close_resolving_listing_cancels_lookup_and_retires_secr
     .bind(replay_key)
     .bind(resolving_listing)
     .bind(created)
-    .execute(&mut *tx)
-    .await
-    .expect("插入登记命令");
+    .run(&mut *tx, "插入登记命令")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_events
             (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
@@ -536,9 +514,8 @@ async fn postgres_season_close_resolving_listing_cancels_lookup_and_retires_secr
     .bind(resolving_listing)
     .bind(register_cmd)
     .bind(created)
-    .execute(&mut *tx)
-    .await
-    .expect("插入登记事件");
+    .run(&mut *tx, "插入登记事件")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_lookup_work
             (id, listing_id, generation, state, attempt_count, fence, next_attempt_at,
@@ -548,9 +525,8 @@ async fn postgres_season_close_resolving_listing_cancels_lookup_and_retires_secr
     .bind(work_id)
     .bind(resolving_listing)
     .bind(created)
-    .execute(&mut *tx)
-    .await
-    .expect("插入解析工作");
+    .run(&mut *tx, "插入解析工作")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_registration_secrets
             (listing_id, aad_equipment_id, ciphertext, nonce, encryption_key_id, fingerprint,
@@ -561,9 +537,8 @@ async fn postgres_season_close_resolving_listing_cancels_lookup_and_retires_secr
     .bind(resolving_listing)
     .bind(aad_id)
     .bind(created)
-    .execute(&mut *tx)
-    .await
-    .expect("插入登记凭证");
+    .run(&mut *tx, "插入登记凭证")
+    .await;
     tx.commit().await.expect("提交夹具事务");
 
     let repository = repository(&database).await;
@@ -577,12 +552,13 @@ async fn postgres_season_close_resolving_listing_cancels_lookup_and_retires_secr
         .expect("关闭旧季");
     assert_eq!(receipt.closed_listing_ids, vec![resolving_listing]);
 
-    let work_state: String =
-        sqlx::query_scalar("SELECT state FROM public.consignment_lookup_work WHERE id = $1")
-            .bind(work_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取解析工作");
+    let work_state: String = scalar(
+        pool,
+        "SELECT state FROM public.consignment_lookup_work WHERE id = $1",
+        work_id,
+        "读取解析工作",
+    )
+    .await;
     assert_eq!(work_state, "cancelled");
 
     let secret_retired: (bool, bool) = sqlx::query_as(
@@ -590,8 +566,7 @@ async fn postgres_season_close_resolving_listing_cancels_lookup_and_retires_secr
          FROM public.consignment_registration_secrets WHERE listing_id = $1",
     )
     .bind(resolving_listing)
-    .fetch_one(pool)
-    .await
-    .expect("读取登记凭证");
+    .one(pool, "读取登记凭证")
+    .await;
     assert_eq!(secret_retired, (true, true));
 }

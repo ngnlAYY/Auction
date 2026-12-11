@@ -8,9 +8,8 @@ use auction_application::consignment::{
 };
 use auction_domain::CommandId;
 use auction_domain::consignment::{ListingReason, ListingState};
-use uuid::Uuid;
 
-use super::support::{ISSUED, REPLAY, START, succeeds, users_and_key};
+use super::support::{ISSUED, REPLAY, START, parse_uuid, succeeds, users_and_key};
 use crate::support::TestDatabase;
 
 const ANONYMOUS_LISTING: &str = "20000000-0000-0000-0000-000000000091";
@@ -60,12 +59,11 @@ fn close_with(reason: ListingReason) -> String {
 
 #[tokio::test]
 async fn postgres_anonymous_receipt_hides_listing_with_inexpressible_reason() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     succeeds(owner.postgres_pool(), &(users_and_key() + &anonymous_registration())).await;
     let runtime = database.store().await.expect("以运行账号连接");
-    let command = CommandId::from_uuid(Uuid::parse_str(ANONYMOUS_REGISTER).expect("命令"));
-    let listing_id = Uuid::parse_str(ANONYMOUS_LISTING).expect("挂单");
+    let command = CommandId::from_uuid(parse_uuid(ANONYMOUS_REGISTER));
+    let listing_id = parse_uuid(ANONYMOUS_LISTING);
     let accepted = |decision: &OwnedListingDecision| {
         matches!(decision, OwnedListingDecision::Register(StoredListingDecision::Accepted(receipt))
             if receipt.listing_id() == listing_id)

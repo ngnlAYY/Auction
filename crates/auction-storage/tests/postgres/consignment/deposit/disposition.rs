@@ -24,7 +24,7 @@ use uuid::Uuid;
 use super::envelopes::{readiness, repository};
 use super::support::{
     ACCEPTED, ATTEMPT, CREDENTIAL, DECIDE, DECISION, DELIVERY, OBSERVATION, SESSION, WORK,
-    accepted_envelope, listing_awaiting_deposit, mail_session, observation_and_asset,
+    accepted_envelope, listing_awaiting_deposit, mail_session, observation_and_asset, parse_uuid,
     reservation_issued, succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
@@ -127,24 +127,24 @@ async fn postgres_take_proof_uses_original_start_fence() {
          SET fencing_version = 2, attempt_count = 2
          WHERE id = $1",
     )
-    .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+    .bind(parse_uuid(DELIVERY))
     .execute(owner.postgres_pool())
     .await
     .expect("推进当前 fence");
     let repository = repository(&database).await;
     let receipt = repository
         .apply_mail_proof(signed_command(
-            Uuid::parse_str(WORK).expect("工作"),
+            parse_uuid(WORK),
             ApplyMailProofCommand {
                 command_id: command("apply-take-original-fence"),
                 request_hash: RequestHash::new([36; 32]),
-                original_attempt_id: Uuid::parse_str(ATTEMPT).expect("attempt"),
+                original_attempt_id: parse_uuid(ATTEMPT),
                 proof_kind: MailProofKind::ExactTake,
-                final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
+                final_decision_id: parse_uuid(DECISION),
                 action: DispositionAction::Take,
-                delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
+                delivery_id: parse_uuid(DELIVERY),
                 fence: 1,
-                observation_id: Uuid::parse_str(OBSERVATION).expect("观察"),
+                observation_id: parse_uuid(OBSERVATION),
                 validator_version: "validator-test".to_owned(),
                 proof_digest: [0xa8; 32],
                 signature_key_id: String::new(),
@@ -156,17 +156,17 @@ async fn postgres_take_proof_uses_original_start_fence() {
     assert_eq!(receipt.custody_changes.len(), 1);
     let error = repository
         .apply_mail_proof(signed_command(
-            Uuid::parse_str(WORK).expect("工作"),
+            parse_uuid(WORK),
             ApplyMailProofCommand {
                 command_id: command("apply-take-current-fence"),
                 request_hash: RequestHash::new([37; 32]),
-                original_attempt_id: Uuid::parse_str(ATTEMPT).expect("attempt"),
+                original_attempt_id: parse_uuid(ATTEMPT),
                 proof_kind: MailProofKind::ExactTake,
-                final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
+                final_decision_id: parse_uuid(DECISION),
                 action: DispositionAction::Take,
-                delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
+                delivery_id: parse_uuid(DELIVERY),
                 fence: 2,
-                observation_id: Uuid::parse_str(OBSERVATION).expect("观察"),
+                observation_id: parse_uuid(OBSERVATION),
                 validator_version: "validator-test".to_owned(),
                 proof_digest: [0xa9; 32],
                 signature_key_id: String::new(),
@@ -198,8 +198,7 @@ async fn postgres_start_rejects_wrong_claim_without_start_row() {
     let owner = database.maintenance_store().await.expect("维护账号");
     seed_attempt_and_start(owner.postgres_pool(), false, "68").await;
     let repository = repository(&database).await;
-    let mut wrong =
-        start_command(command("start-wrong-claim"), Uuid::parse_str(ATTEMPT).expect("attempt"), 1);
+    let mut wrong = start_command(command("start-wrong-claim"), parse_uuid(ATTEMPT), 1);
     wrong.claim_token = Uuid::new_v4();
     let error = repository.start_disposition_write(wrong).await.expect_err("错误 claim 必须拒绝");
     assert_eq!(
@@ -226,22 +225,14 @@ async fn postgres_disposition_write_permit_is_issued_once() {
     let repository = repository(&database).await;
     let first_command = command("start-permit");
     let first = repository
-        .start_disposition_write(start_command(
-            first_command,
-            Uuid::parse_str(ATTEMPT).expect("attempt"),
-            1,
-        ))
+        .start_disposition_write(start_command(first_command, parse_uuid(ATTEMPT), 1))
         .await
         .expect("首次起写");
     assert!(matches!(first, WriteStartOutcome::FirstCommitted(_)));
     // 模拟提交后连接断开、客户端以同 ID 重试：新仓储实例只能读账本得到原回执。
     let reopened = super::envelopes::repository(&database).await;
     let replay = reopened
-        .start_disposition_write(start_command(
-            first_command,
-            Uuid::parse_str(ATTEMPT).expect("attempt"),
-            1,
-        ))
+        .start_disposition_write(start_command(first_command, parse_uuid(ATTEMPT), 1))
         .await
         .expect("同命令重放");
     assert!(matches!(replay, WriteStartOutcome::AlreadyCommitted(_)));
@@ -282,7 +273,7 @@ async fn postgres_stale_fence_start_fails_then_new_fence_starts_once() {
             .one(pool, "读取起写数")
             .await
     };
-    let old_attempt = Uuid::parse_str(ATTEMPT).expect("attempt");
+    let old_attempt = parse_uuid(ATTEMPT);
 
     // 分支一：token 与 fence 都对，但租约已过期。
     succeeds(
@@ -339,9 +330,8 @@ async fn postgres_stale_fence_start_fails_then_new_fence_starts_once() {
     assert_eq!(stale_error, fence_mismatch);
     assert_eq!(starts().await, 0);
 
-    let mut fresh =
-        start_command(command("start-fresh-b"), Uuid::parse_str(NEW_ATTEMPT).expect("attempt"), 2);
-    fresh.claim_token = Uuid::parse_str(NEW_TOKEN).expect("token");
+    let mut fresh = start_command(command("start-fresh-b"), parse_uuid(NEW_ATTEMPT), 2);
+    fresh.claim_token = parse_uuid(NEW_TOKEN);
     // A 的同命令重放仍失败（失败不入账本，不会被当成已完成）。
     let replay_error =
         repository.start_disposition_write(stale).await.expect_err("A 的同命令重放仍失败");
@@ -366,11 +356,11 @@ fn start_command(
     StartDispositionWriteCommand {
         command_id,
         request_hash: RequestHash::new([31; 32]),
-        final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
+        final_decision_id: parse_uuid(DECISION),
         action: DispositionAction::Take,
-        delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
+        delivery_id: parse_uuid(DELIVERY),
         fence,
-        work_id: Uuid::parse_str(WORK).expect("工作"),
+        work_id: parse_uuid(WORK),
         attempt_id,
         claim_token: Uuid::parse_str("00000000-0000-4000-8000-0000000000aa").expect("token"),
         session_binding_digest: [0x33; 32],
@@ -441,12 +431,12 @@ async fn postgres_changed_return_manifest_has_zero_posts() {
         .start_disposition_write(StartDispositionWriteCommand {
             command_id: command("start-changed-return"),
             request_hash: RequestHash::new([32; 32]),
-            final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
+            final_decision_id: parse_uuid(DECISION),
             action: DispositionAction::Return,
-            delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
+            delivery_id: parse_uuid(DELIVERY),
             fence: 1,
-            work_id: Uuid::parse_str(WORK).expect("工作"),
-            attempt_id: Uuid::parse_str(ATTEMPT).expect("attempt"),
+            work_id: parse_uuid(WORK),
+            attempt_id: parse_uuid(ATTEMPT),
             claim_token: Uuid::parse_str("00000000-0000-4000-8000-0000000000aa").expect("token"),
             session_binding_digest: [0x33; 32],
             expected_manifest_digest: [0x67; 32],
@@ -472,17 +462,17 @@ async fn postgres_take_proof_applies_all_positions_once() {
     let repository = repository(&database).await;
     let receipt = repository
         .apply_mail_proof(signed_command(
-            Uuid::parse_str(WORK).expect("工作"),
+            parse_uuid(WORK),
             ApplyMailProofCommand {
                 command_id: command("apply-take"),
                 request_hash: RequestHash::new([33; 32]),
-                original_attempt_id: Uuid::parse_str(ATTEMPT).expect("attempt"),
+                original_attempt_id: parse_uuid(ATTEMPT),
                 proof_kind: MailProofKind::ExactTake,
-                final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
+                final_decision_id: parse_uuid(DECISION),
                 action: DispositionAction::Take,
-                delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
+                delivery_id: parse_uuid(DELIVERY),
                 fence: 1,
-                observation_id: Uuid::parse_str(OBSERVATION).expect("观察"),
+                observation_id: parse_uuid(OBSERVATION),
                 validator_version: "validator-test".to_owned(),
                 proof_digest: [0xa7; 32],
                 signature_key_id: String::new(),
@@ -539,7 +529,7 @@ async fn seed_second_listing(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
     .bind(reservation_id)
     .bind(listing_id)
     .bind(Uuid::parse_str(super::support::USER_1).expect("卖家"))
-    .bind(Uuid::parse_str(SESSION).expect("会话"))
+    .bind(parse_uuid(SESSION))
     .bind(at(ACCEPTED))
     .bind(register_id)
     .run(&mut *transaction, "写入第二件预约")
@@ -585,7 +575,7 @@ async fn seed_second_listing(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
                  NULL)",
     )
     .bind(observation_id)
-    .bind(Uuid::parse_str(SESSION).expect("会话"))
+    .bind(parse_uuid(SESSION))
     .run(&mut *transaction, "写入两件观察")
     .await;
     sqlx::query(
@@ -750,17 +740,17 @@ async fn postgres_evidence_quarantine_does_not_burn_late_take_proof() {
     let repository = repository(&database).await;
     let quarantined = repository
         .apply_mail_proof(signed_command(
-            Uuid::parse_str(WORK).expect("工作"),
+            parse_uuid(WORK),
             ApplyMailProofCommand {
                 command_id: command("apply-take-insufficient"),
                 request_hash: RequestHash::new([34; 32]),
-                original_attempt_id: Uuid::parse_str(ATTEMPT).expect("attempt"),
+                original_attempt_id: parse_uuid(ATTEMPT),
                 proof_kind: MailProofKind::ExactTake,
-                final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
+                final_decision_id: parse_uuid(DECISION),
                 action: DispositionAction::Take,
-                delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
+                delivery_id: parse_uuid(DELIVERY),
                 fence: 1,
-                observation_id: Uuid::parse_str(OBSERVATION).expect("观察"),
+                observation_id: parse_uuid(OBSERVATION),
                 validator_version: "validator-test".to_owned(),
                 proof_digest: [0; 32],
                 signature_key_id: String::new(),
@@ -780,17 +770,17 @@ async fn postgres_evidence_quarantine_does_not_burn_late_take_proof() {
     assert_eq!(position, ("awaiting_take".to_owned(), 1));
     let late = repository
         .apply_mail_proof(signed_command(
-            Uuid::parse_str(WORK).expect("工作"),
+            parse_uuid(WORK),
             ApplyMailProofCommand {
                 command_id: command("apply-take-late-proof"),
                 request_hash: RequestHash::new([35; 32]),
-                original_attempt_id: Uuid::parse_str(ATTEMPT).expect("attempt"),
+                original_attempt_id: parse_uuid(ATTEMPT),
                 proof_kind: MailProofKind::ExactTake,
-                final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
+                final_decision_id: parse_uuid(DECISION),
                 action: DispositionAction::Take,
-                delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
+                delivery_id: parse_uuid(DELIVERY),
                 fence: 1,
-                observation_id: Uuid::parse_str(OBSERVATION).expect("观察"),
+                observation_id: parse_uuid(OBSERVATION),
                 validator_version: "validator-test".to_owned(),
                 proof_digest: [0xab; 32],
                 signature_key_id: String::new(),
@@ -805,7 +795,7 @@ async fn postgres_evidence_quarantine_does_not_burn_late_take_proof() {
         "SELECT conclusion FROM public.mail_disposition_proofs
          WHERE work_id=$1 ORDER BY conclusion",
     )
-    .bind(Uuid::parse_str(WORK).expect("工作"))
+    .bind(parse_uuid(WORK))
     .all(pool, "读取证明结论")
     .await;
     assert_eq!(proofs, vec!["evidence_quarantined".to_owned(), "take_proven".to_owned()]);
@@ -835,17 +825,17 @@ async fn postgres_opposite_conclusive_proof_is_rejected_with_zero_facts() {
     let repository = repository(&database).await;
     let error = repository
         .apply_mail_proof(signed_command(
-            Uuid::parse_str(WORK).expect("工作"),
+            parse_uuid(WORK),
             ApplyMailProofCommand {
                 command_id: command("apply-take-opposite-conclusion"),
                 request_hash: RequestHash::new([38; 32]),
-                original_attempt_id: Uuid::parse_str(ATTEMPT).expect("attempt"),
+                original_attempt_id: parse_uuid(ATTEMPT),
                 proof_kind: MailProofKind::ExactTake,
-                final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
+                final_decision_id: parse_uuid(DECISION),
                 action: DispositionAction::Take,
-                delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
+                delivery_id: parse_uuid(DELIVERY),
                 fence: 1,
-                observation_id: Uuid::parse_str(OBSERVATION).expect("观察"),
+                observation_id: parse_uuid(OBSERVATION),
                 validator_version: "validator-test".to_owned(),
                 proof_digest: [0xac; 32],
                 signature_key_id: String::new(),
@@ -866,7 +856,7 @@ async fn postgres_opposite_conclusive_proof_is_rejected_with_zero_facts() {
             (SELECT state FROM public.consignment_custody_positions),
             (SELECT version FROM public.consignment_custody_positions)",
     )
-    .bind(Uuid::parse_str(WORK).expect("工作"))
+    .bind(parse_uuid(WORK))
     .one(pool, "读取零新事实")
     .await;
     assert_eq!(facts, (1, "awaiting_take".to_owned(), 1));
@@ -923,7 +913,7 @@ async fn postgres_disposition_work_retry_count_and_lease_takeover() {
          SET payload = payload || jsonb_build_object('expected_manifest', $2)
          WHERE id = $1",
     )
-    .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+    .bind(parse_uuid(DELIVERY))
     .bind(manifest)
     .execute(owner.postgres_pool())
     .await
@@ -963,7 +953,7 @@ async fn postgres_disposition_work_retry_count_and_lease_takeover() {
                      'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'))
          WHERE id = $1",
     )
-    .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+    .bind(parse_uuid(DELIVERY))
     .execute(owner.postgres_pool())
     .await
     .expect("使 retry_at 到期");
@@ -1033,7 +1023,7 @@ async fn postgres_claim_due_uses_database_clock_for_retry_at() {
          SET payload = payload || jsonb_build_object('expected_manifest', $2)
          WHERE id = $1",
     )
-    .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+    .bind(parse_uuid(DELIVERY))
     .bind(manifest)
     .execute(owner.postgres_pool())
     .await
@@ -1047,7 +1037,7 @@ async fn postgres_claim_due_uses_database_clock_for_retry_at() {
                      'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'))
          WHERE id = $1",
     )
-    .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+    .bind(parse_uuid(DELIVERY))
     .execute(owner.postgres_pool())
     .await
     .expect("写入未来 retry_at");
@@ -1072,7 +1062,7 @@ async fn postgres_claim_due_uses_database_clock_for_retry_at() {
                      'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'))
          WHERE id = $1",
     )
-    .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+    .bind(parse_uuid(DELIVERY))
     .execute(owner.postgres_pool())
     .await
     .expect("写入已到期 retry_at");
@@ -1107,7 +1097,7 @@ impl PreparedDisposition for TestPrepared {
     }
 
     fn observation_id(&self) -> Uuid {
-        Uuid::parse_str(OBSERVATION).expect("观察")
+        parse_uuid(OBSERVATION)
     }
 }
 
@@ -1132,7 +1122,7 @@ impl ConsignmentDispositionTransport for CountingTransport {
             Ok(ConsignmentDispositionExecution::Proven(
                 ConsignmentDispositionProof::from_adapter(
                     DispositionAction::Take,
-                    Uuid::parse_str(OBSERVATION).expect("观察"),
+                    parse_uuid(OBSERVATION),
                     "validator-test".to_owned(),
                     [0xa7; 32],
                     None,
@@ -1171,7 +1161,7 @@ async fn postgres_disabled_service_continues_started_disposition() {
          SET payload = payload || jsonb_build_object('expected_manifest', $2)
          WHERE id = $1",
     )
-    .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+    .bind(parse_uuid(DELIVERY))
     .bind(manifest)
     .execute(owner.postgres_pool())
     .await
@@ -1215,13 +1205,13 @@ async fn postgres_disabled_service_continues_started_disposition() {
     let starts: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.mail_disposition_write_starts WHERE work_id=$1",
     )
-    .bind(Uuid::parse_str(WORK).expect("工作"))
+    .bind(parse_uuid(WORK))
     .one(pool, "读取起写数")
     .await;
     assert_eq!(starts, 1, "原起写行必须唯一保留");
     let delivery: (String, Option<String>) =
         sqlx::query_as("SELECT status, failure_code FROM public.deliveries WHERE id=$1")
-            .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+            .bind(parse_uuid(DELIVERY))
             .one(pool, "读取投递")
             .await;
     assert_eq!(delivery, ("manual_reconcile".to_owned(), Some("already_committed".to_owned())));
@@ -1229,8 +1219,8 @@ async fn postgres_disabled_service_continues_started_disposition() {
         "SELECT (SELECT count(*) FROM public.mail_disposition_work WHERE id=$1),
                 (SELECT count(*) FROM public.deliveries WHERE id=$2)",
     )
-    .bind(Uuid::parse_str(WORK).expect("工作"))
-    .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+    .bind(parse_uuid(WORK))
+    .bind(parse_uuid(DELIVERY))
     .one(pool, "读取工作与投递")
     .await;
     assert_eq!(facts, (1, 1), "工作与投递不得被删除或改回 pending");
@@ -1281,17 +1271,17 @@ async fn postgres_take_proof_rejects_observation_with_other_manifest() {
     let repository = repository(&database).await;
     let receipt = repository
         .apply_mail_proof(signed_command(
-            Uuid::parse_str(WORK).expect("工作"),
+            parse_uuid(WORK),
             ApplyMailProofCommand {
                 command_id: command("apply-take-other-manifest"),
                 request_hash: RequestHash::new([41; 32]),
-                original_attempt_id: Uuid::parse_str(ATTEMPT).expect("attempt"),
+                original_attempt_id: parse_uuid(ATTEMPT),
                 proof_kind: MailProofKind::ExactTake,
-                final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
+                final_decision_id: parse_uuid(DECISION),
                 action: DispositionAction::Take,
-                delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
+                delivery_id: parse_uuid(DELIVERY),
                 fence: 1,
-                observation_id: Uuid::parse_str(OTHER_OBSERVATION).expect("观察"),
+                observation_id: parse_uuid(OTHER_OBSERVATION),
                 validator_version: "validator-test".to_owned(),
                 proof_digest: [0xb1; 32],
                 signature_key_id: String::new(),
@@ -1315,16 +1305,10 @@ async fn postgres_take_proof_rejects_observation_with_other_manifest() {
         "SELECT conclusion, observation_id FROM public.mail_disposition_proofs
          WHERE work_id=$1",
     )
-    .bind(Uuid::parse_str(WORK).expect("工作"))
+    .bind(parse_uuid(WORK))
     .all(pool, "读取证明")
     .await;
-    assert_eq!(
-        proofs,
-        vec![(
-            "evidence_quarantined".to_owned(),
-            Uuid::parse_str(OTHER_OBSERVATION).expect("观察"),
-        )]
-    );
+    assert_eq!(proofs, vec![("evidence_quarantined".to_owned(), parse_uuid(OTHER_OBSERVATION),)]);
 }
 
 /// 观察与冻结清单对齐但就绪列表未登记该验证器版本时同样只记待核：生产心跳登记空列表，
@@ -1341,17 +1325,17 @@ async fn postgres_take_proof_requires_active_validator_version() {
     let repository = repository(&database).await;
     let receipt = repository
         .apply_mail_proof(signed_command(
-            Uuid::parse_str(WORK).expect("工作"),
+            parse_uuid(WORK),
             ApplyMailProofCommand {
                 command_id: command("apply-take-unsignalled-validator"),
                 request_hash: RequestHash::new([42; 32]),
-                original_attempt_id: Uuid::parse_str(ATTEMPT).expect("attempt"),
+                original_attempt_id: parse_uuid(ATTEMPT),
                 proof_kind: MailProofKind::ExactTake,
-                final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
+                final_decision_id: parse_uuid(DECISION),
                 action: DispositionAction::Take,
-                delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
+                delivery_id: parse_uuid(DELIVERY),
                 fence: 1,
-                observation_id: Uuid::parse_str(OBSERVATION).expect("观察"),
+                observation_id: parse_uuid(OBSERVATION),
                 validator_version: "validator-test".to_owned(),
                 proof_digest: [0xaf; 32],
                 signature_key_id: String::new(),
@@ -1388,17 +1372,17 @@ async fn postgres_unsigned_or_tampered_proof_is_quarantined() {
     let owner = database.maintenance_store().await.expect("维护账号");
     seed_attempt_and_start(owner.postgres_pool(), true, "68").await;
     let repository = repository(&database).await;
-    let work_id = Uuid::parse_str(WORK).expect("工作");
+    let work_id = parse_uuid(WORK);
     let take = |id: &str, hash: u8, digest: [u8; 32]| ApplyMailProofCommand {
         command_id: command(id),
         request_hash: RequestHash::new([hash; 32]),
-        original_attempt_id: Uuid::parse_str(ATTEMPT).expect("attempt"),
+        original_attempt_id: parse_uuid(ATTEMPT),
         proof_kind: MailProofKind::ExactTake,
-        final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
+        final_decision_id: parse_uuid(DECISION),
         action: DispositionAction::Take,
-        delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
+        delivery_id: parse_uuid(DELIVERY),
         fence: 1,
-        observation_id: Uuid::parse_str(OBSERVATION).expect("观察"),
+        observation_id: parse_uuid(OBSERVATION),
         validator_version: "validator-test".to_owned(),
         proof_digest: digest,
         signature_key_id: String::new(),
@@ -1477,17 +1461,17 @@ async fn postgres_previous_key_signature_is_accepted_and_replays_once() {
         .expect("验证密钥环有效"),
     );
     let repository = repository(&database).await.with_disposition_proof_verifier(verifier);
-    let work_id = Uuid::parse_str(WORK).expect("工作");
+    let work_id = parse_uuid(WORK);
     let mut command = ApplyMailProofCommand {
         command_id: command("apply-previous-key"),
         request_hash: RequestHash::new([47; 32]),
-        original_attempt_id: Uuid::parse_str(ATTEMPT).expect("attempt"),
+        original_attempt_id: parse_uuid(ATTEMPT),
         proof_kind: MailProofKind::ExactTake,
-        final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
+        final_decision_id: parse_uuid(DECISION),
         action: DispositionAction::Take,
-        delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
+        delivery_id: parse_uuid(DELIVERY),
         fence: 1,
-        observation_id: Uuid::parse_str(OBSERVATION).expect("观察"),
+        observation_id: parse_uuid(OBSERVATION),
         validator_version: "validator-test".to_owned(),
         proof_digest: [0xb7; 32],
         signature_key_id: String::new(),
@@ -1644,7 +1628,7 @@ async fn postgres_disposition_take_and_return_use_expected_observation_id() {
          SET payload = payload || jsonb_build_object('expected_manifest', $2)
          WHERE id = $1",
     )
-    .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+    .bind(parse_uuid(DELIVERY))
     .bind(test_expected_manifest_json())
     .execute(owner.postgres_pool())
     .await
@@ -1677,10 +1661,10 @@ async fn postgres_disposition_take_and_return_use_expected_observation_id() {
     let take_proof: (String, Uuid) = sqlx::query_as(
         "SELECT conclusion, observation_id FROM public.mail_disposition_proofs WHERE work_id = $1",
     )
-    .bind(Uuid::parse_str(WORK).expect("工作"))
+    .bind(parse_uuid(WORK))
     .one(pool, "读取 Take 证明")
     .await;
-    assert_eq!(take_proof, ("take_proven".to_owned(), Uuid::parse_str(OBSERVATION).expect("观察")));
+    assert_eq!(take_proof, ("take_proven".to_owned(), parse_uuid(OBSERVATION)));
 
     // 2. Return 路径
     let ret_db = TestDatabase::create().await.expect("克隆模板库");
@@ -1730,7 +1714,7 @@ async fn postgres_disposition_take_and_return_use_expected_observation_id() {
          SET payload = payload || jsonb_build_object('expected_manifest', $2)
          WHERE id = $1",
     )
-    .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+    .bind(parse_uuid(DELIVERY))
     .bind(test_expected_manifest_json())
     .execute(ret_owner.postgres_pool())
     .await
@@ -1759,13 +1743,10 @@ async fn postgres_disposition_take_and_return_use_expected_observation_id() {
     let return_proof: (String, Uuid) = sqlx::query_as(
         "SELECT conclusion, observation_id FROM public.mail_disposition_proofs WHERE work_id = $1",
     )
-    .bind(Uuid::parse_str(WORK).expect("工作"))
+    .bind(parse_uuid(WORK))
     .one(ret_pool, "读取 Return 证明")
     .await;
-    assert_eq!(
-        return_proof,
-        ("return_proven".to_owned(), Uuid::parse_str(OBSERVATION).expect("观察"))
-    );
+    assert_eq!(return_proof, ("return_proven".to_owned(), parse_uuid(OBSERVATION)));
 }
 
 /// `[ST-P0-2]` 传不存在的 `observation_id` 调用 `reconcile` 仍必须完成 `manual_reconcile`，
@@ -1783,7 +1764,7 @@ async fn postgres_reconcile_missing_observation_completes_and_started_work_canno
          SET payload = payload || jsonb_build_object('expected_manifest', $2)
          WHERE id = $1",
     )
-    .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+    .bind(parse_uuid(DELIVERY))
     .bind(test_expected_manifest_json())
     .execute(owner.postgres_pool())
     .await

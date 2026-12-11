@@ -16,8 +16,10 @@ use auction_storage::{
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
+use super::super::support::parse_uuid;
 use crate::support::TestDatabase;
 use crate::support::doubles::PlainCrypto;
+use crate::support::query_ext::RunExt;
 
 pub const USER: &str = "10000000-0000-0000-0000-000000000001";
 pub const USER_NAME: &str = "FakeSellerOne";
@@ -355,7 +357,7 @@ pub fn issue_command(
 ) -> IssueReservationCommand {
     IssueReservationCommand {
         command_id,
-        seller_user_id: UserId::from_uuid(Uuid::parse_str(USER).expect("固定用户 UUID")),
+        seller_user_id: UserId::from_uuid(parse_uuid(USER)),
         listing_id,
         expected_version: ListingVersion::new(expected_version).expect("测试版本"),
         request_hash: hash(seed),
@@ -411,9 +413,8 @@ pub async fn seed_active_reservation(
     .bind(MAIN_SESSION)
     .bind(issued_at)
     .bind(expires_at)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入活动预约");
+    .run(&mut *transaction, "写入活动预约")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_equipment_claims
             (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
@@ -426,8 +427,7 @@ pub async fn seed_active_reservation(
     )
     .bind(&reservation)
     .bind(issued_at)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入活动强占用");
+    .run(&mut *transaction, "写入活动强占用")
+    .await;
     transaction.commit().await.expect("提交活动预约");
 }

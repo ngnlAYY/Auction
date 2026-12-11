@@ -24,11 +24,13 @@ use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::support::parse_uuid;
 use crate::consignment::deposit::support::{
     CREDENTIAL, ENVELOPE, LATER, RESERVATION, SESSION, USER_1, listing_awaiting_deposit,
     mail_session, reservation_issued, succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const MAILBOX: &str = "ingress-recipient-mailbox";
 const MID: &str = "20";
@@ -36,7 +38,7 @@ const RECIPIENT: &str = "FakeBot";
 
 fn binding() -> MailAccountEvidenceBinding {
     let mut binding = MailAccountEvidenceBinding {
-        credential_id: Uuid::parse_str(CREDENTIAL).expect("固定凭据"),
+        credential_id: parse_uuid(CREDENTIAL),
         credential_version: 1,
         runtime: MailRuntimeBinding { generation: 1 },
         authenticated_uid: "12345".to_owned(),
@@ -51,7 +53,7 @@ fn binding() -> MailAccountEvidenceBinding {
 }
 
 fn observation(binding: &MailAccountEvidenceBinding) -> EnvelopeObservation {
-    let seller = UserId::from_uuid(Uuid::parse_str(USER_1).expect("固定卖家"));
+    let seller = UserId::from_uuid(parse_uuid(USER_1));
     EnvelopeObservation {
         observation_id: Uuid::new_v4(),
         session_binding_digest: binding.digest,
@@ -81,7 +83,7 @@ fn observation(binding: &MailAccountEvidenceBinding) -> EnvelopeObservation {
             seller_user_id: Some(seller),
             tradeable: true,
             history_ok: true,
-            protected_ref: Some(Uuid::parse_str(ENVELOPE).expect("固定凭证")),
+            protected_ref: Some(parse_uuid(ENVELOPE)),
         }],
     }
 }
@@ -231,16 +233,14 @@ async fn committed_facts(pool: &PgPool) -> (String, String, Option<String>) {
          JOIN public.deliveries AS d ON d.id = w.delivery_id
          WHERE d.origin_kind = 'consignment_disposition'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取唯一工作与投递外壳");
+    .one(pool, "读取唯一工作与投递外壳")
+    .await;
     let cursor: Option<String> = sqlx::query_scalar(
         "SELECT cursor_value FROM public.mail_poll_state WHERE mailbox_key = $1",
     )
     .bind(MAILBOX)
-    .fetch_one(pool)
-    .await
-    .expect("读取前缀");
+    .one(pool, "读取前缀")
+    .await;
     (action, recipient, cursor)
 }
 
@@ -251,9 +251,8 @@ async fn assert_nothing_committed(pool: &PgPool) {
                 (SELECT cursor_value FROM public.mail_poll_state WHERE mailbox_key = $1)",
     )
     .bind(MAILBOX)
-    .fetch_one(pool)
-    .await
-    .expect("读取回滚事实");
+    .one(pool, "读取回滚事实")
+    .await;
     assert_eq!(counts, (0, 0, Some("10".to_owned())), "失败关闭必须整体回滚且前缀不前进");
 }
 
@@ -327,9 +326,8 @@ async fn postgres_ingress_unstorable_manifest_shape_commits_unknown_attachment_q
                 (SELECT cursor_value FROM public.mail_poll_state WHERE mailbox_key = $1)",
     )
     .bind(MAILBOX)
-    .fetch_one(pool)
-    .await
-    .expect("读取隔离事实");
+    .one(pool, "读取隔离事实")
+    .await;
     assert_eq!(reason, "unknown_attachment");
     assert!(raw_count_null);
     assert_eq!(cursor, Some(MID.to_owned()));
@@ -355,18 +353,16 @@ async fn postgres_ingress_unproven_cod_commits_a_quarantine_and_advances() {
         "SELECT count(*), count(*) FILTER (WHERE cod IS NULL)
          FROM public.mail_envelope_observations",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取观察行");
+    .one(pool, "读取观察行")
+    .await;
     assert!(observations >= 1);
     assert_eq!(observations, cod_null, "每条观察行的 cod 都应为 NULL");
     let cursor: Option<String> = sqlx::query_scalar(
         "SELECT cursor_value FROM public.mail_poll_state WHERE mailbox_key = $1",
     )
     .bind(MAILBOX)
-    .fetch_one(pool)
-    .await
-    .expect("读取前缀");
+    .one(pool, "读取前缀")
+    .await;
     assert_eq!(cursor, Some(MID.to_owned()));
 
     // 反例：数据库 CHECK 仍然拒绝超限金额，所以上限必须由上游处理。

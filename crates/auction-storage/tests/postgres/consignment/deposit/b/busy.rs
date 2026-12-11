@@ -8,13 +8,16 @@ use auction_domain::consignment::ListingVersion;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::super::support::{self, LISTING, SESSION, USER_1, USER_2, reservation_claim};
+use super::super::support::{
+    self, LISTING, SESSION, USER_1, USER_2, parse_uuid, reservation_claim,
+};
 use super::super::support::{
     listing_awaiting_deposit, mail_session, observation_and_asset, reservation_issued, succeeds,
     users_and_key,
 };
 use super::helpers::{client_command, hash, repository};
 use crate::support::TestDatabase;
+use crate::support::query_ext::RunExt;
 
 fn listing_awaiting_future() -> String {
     listing_awaiting_deposit().replace("2026-01-02T00:00:00Z", "2099-01-01T00:00:00Z")
@@ -39,19 +42,17 @@ async fn seed_readiness(pool: &PgPool) {
                  ARRAY['FakeSellerOne', 'FakeSellerTwo'], ARRAY[]::text[], true, true, true,
                  clock_timestamp(), clock_timestamp() + interval '1 day', 1)",
     )
-    .bind(Uuid::parse_str(SESSION).expect("会话"))
-    .execute(pool)
-    .await
-    .expect("写入收件就绪");
+    .bind(parse_uuid(SESSION))
+    .run(pool, "写入收件就绪")
+    .await;
     sqlx::query(
         "UPDATE public.consignment_lookup_control
          SET admitting = true, enabled_epoch = 1,
              worker_ready_until = clock_timestamp() + interval '1 hour'
          WHERE id = 1",
     )
-    .execute(pool)
-    .await
-    .expect("打开解析闸门");
+    .run(pool, "打开解析闸门")
+    .await;
 }
 
 async fn seed_second_awaiting(pool: &PgPool, listing_id: Uuid) {
@@ -71,7 +72,7 @@ async fn seed_second_awaiting(pool: &PgPool, listing_id: Uuid) {
 fn seller_two_command(listing_id: Uuid, seed: u128) -> IssueReservationCommand {
     IssueReservationCommand {
         command_id: client_command(seed),
-        seller_user_id: UserId::from_uuid(Uuid::parse_str(USER_2).expect("第二卖家")),
+        seller_user_id: UserId::from_uuid(parse_uuid(USER_2)),
         listing_id,
         expected_version: ListingVersion::new(2).expect("版本"),
         request_hash: hash(0xe1),

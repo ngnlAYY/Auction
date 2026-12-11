@@ -27,6 +27,7 @@ use serde_json::json;
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
+use super::support::parse_uuid;
 use crate::consignment::deposit::support::{
     SESSION, USER_1, listing_awaiting_deposit, mail_session, reservation_issued, succeeds,
     users_and_key,
@@ -34,6 +35,7 @@ use crate::consignment::deposit::support::{
 use crate::support::TestDatabase;
 use crate::support::doubles::{FixedClock, FixedSealer};
 use crate::support::fixtures;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 async fn assert_no_consignment_rows(pool: &PgPool) {
     let count: i64 = sqlx::query_scalar(
@@ -45,9 +47,8 @@ async fn assert_no_consignment_rows(pool: &PgPool) {
             (SELECT count(*) FROM public.consignment_commands) +
             (SELECT count(*) FROM public.consignment_deposit_reservations)",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取寄售表计数");
+    .one(pool, "读取寄售表计数")
+    .await;
     assert_eq!(count, 0, "旧拍卖直达必须零寄售写入");
 }
 
@@ -66,18 +67,16 @@ async fn seed_draft_target(pool: &PgPool, world_id: &str, sequence: i64) -> Uuid
     .bind(sequence)
     .bind(at)
     .bind(fixtures::policy_snapshot(at + Duration::days(1), 50_000, 30_000))
-    .execute(&mut *transaction)
-    .await
-    .expect("写入 draft 场次");
+    .run(&mut *transaction, "写入 draft 场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_intake_targets (world_id, auction_id, target_status)
          VALUES ($1, $2, 'draft')",
     )
     .bind(world_id)
     .bind(auction_id)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入 draft 收件目标");
+    .run(&mut *transaction, "写入 draft 收件目标")
+    .await;
     transaction.commit().await.expect("提交 draft 目标");
     auction_id
 }
@@ -177,14 +176,12 @@ async fn postgres_legacy_refund_first_dispatch_direct() {
         "SELECT count(*) FROM public.settlement_return_cases WHERE return_mail_id = $1",
     )
     .bind(mail_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取原案");
+    .one(pool, "读取原案")
+    .await;
     assert_eq!(cases, 1, "旧买家退款首寄只建一个原案");
     let takes: i64 = sqlx::query_scalar("SELECT count(*) FROM public.settlement_return_actions")
-        .fetch_one(pool)
-        .await
-        .expect("读取 Take 动作");
+        .one(pool, "读取 Take 动作")
+        .await;
     assert_eq!(takes, 0, "交接前不得自动 Take");
     assert_no_consignment_rows(pool).await;
 }
@@ -213,18 +210,16 @@ async fn seed_poll_state(pool: &PgPool, mailbox_key: &str, token: Uuid, cursor: 
     .bind(mailbox_key)
     .bind(cursor)
     .bind(token)
-    .execute(pool)
-    .await
-    .expect("写入轮询租约");
+    .run(pool, "写入轮询租约")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_poll_pending_reads
             (mailbox_key, world_id, external_mail_id, sender, subject, received_at)
          VALUES ($1, 'main', '20', 'FakeSellerOne', 'consign', clock_timestamp())",
     )
     .bind(mailbox_key)
-    .execute(pool)
-    .await
-    .expect("写入待读候选");
+    .run(pool, "写入待读候选")
+    .await;
 }
 
 async fn seed_readiness(pool: &PgPool, valid: bool) {
@@ -246,7 +241,7 @@ async fn seed_readiness(pool: &PgPool, valid: bool) {
 }
 
 fn observation(observation_id: Uuid, mid: &str) -> EnvelopeObservation {
-    let seller = UserId::from_uuid(Uuid::parse_str(USER_1).expect("固定卖家"));
+    let seller = UserId::from_uuid(parse_uuid(USER_1));
     EnvelopeObservation {
         observation_id,
         session_binding_digest: [0x33; 32],
@@ -290,9 +285,7 @@ fn facts(
         mail_key: Some(key),
         observation,
         reservations: Vec::new(),
-        envelope_seller_user_id: Some(UserId::from_uuid(
-            Uuid::parse_str(USER_1).expect("固定卖家"),
-        )),
+        envelope_seller_user_id: Some(UserId::from_uuid(parse_uuid(USER_1))),
         capabilities: EnvelopeCapabilities { safe_original_return: true, take_ready: true },
         read_failure: false,
         already_decided: false,
@@ -321,7 +314,7 @@ fn poll_write(
         raw: Some(PollRawObservation {
             mail_key: OriginalMailKey::new("12345", SettlementWorld::Main, cursor_mid)
                 .expect("原信键"),
-            session_id: Uuid::parse_str(SESSION).expect("固定会话"),
+            session_id: parse_uuid(SESSION),
             mailbox_key: claim.mailbox_key.clone(),
             remote_observation_id: format!("obs-{cursor_mid}"),
             observed_at: now,
@@ -360,10 +353,9 @@ async fn postgres_quarantine_prefix_advances_once() {
                  ARRAY[]::text[], ARRAY[]::text[], true, true, true,
                  clock_timestamp(), clock_timestamp() + interval '1 day', 1)",
     )
-    .bind(Uuid::parse_str(SESSION).expect("固定会话"))
-    .execute(pool)
-    .await
-    .expect("写入世界就绪");
+    .bind(parse_uuid(SESSION))
+    .run(pool, "写入世界就绪")
+    .await;
     let token = Uuid::new_v4();
     seed_poll_state(pool, "i2b2-mailbox", token, "10").await;
     let key = OriginalMailKey::new("12345", SettlementWorld::Main, "20").expect("原信键");
@@ -384,9 +376,8 @@ async fn postgres_quarantine_prefix_advances_once() {
         "SELECT cursor_value, state_version, claim_token
          FROM public.mail_poll_state WHERE mailbox_key = 'i2b2-mailbox'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取前缀");
+    .one(pool, "读取前缀")
+    .await;
     assert_eq!(state.0.as_deref(), Some("20"));
     assert_eq!(state.1, 2);
     assert!(state.2.is_none(), "提交后必须释放租约");
@@ -401,9 +392,8 @@ async fn postgres_quarantine_prefix_advances_once() {
               WHERE mailbox_key='i2b2-mailbox'),
             (SELECT count(*) FROM public.inbound_mail)",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取决定、隔离与前缀");
+    .one(pool, "读取决定、隔离与前缀")
+    .await;
     assert_eq!(counts, (1, 1, 0, 0));
     let replay = store.decide_envelope_in_poll(write).await;
     assert!(replay.is_err(), "旧 claim 不能第二次成功推进");
@@ -414,9 +404,8 @@ async fn postgres_quarantine_prefix_advances_once() {
             (SELECT count(*) FROM public.mail_quarantines
               WHERE bot_uid='12345' AND world_id='main' AND external_mid='20')",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取重放后的决定数");
+    .one(pool, "读取重放后的决定数")
+    .await;
     assert_eq!(after, (1, 1), "重放不得产生第二份隔离");
 
     // 故障注入：游标 CAS 必须与决定同事务；使用陈旧 state_version 时决定整体回滚。
@@ -439,9 +428,8 @@ async fn postgres_quarantine_prefix_advances_once() {
             (SELECT cursor_value FROM public.mail_poll_state
               WHERE mailbox_key='i2b2-rollback-mailbox')",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取回滚事实");
+    .one(pool, "读取回滚事实")
+    .await;
     assert_eq!(rolled_back, (0, 0, Some("10".to_owned())));
 }
 
@@ -481,9 +469,8 @@ async fn postgres_poll_gate_and_preflight_require_live_readiness() {
              version = version + 1
          WHERE world_id = 'main'",
     )
-    .execute(pool)
-    .await
-    .expect("续期就绪");
+    .run(pool, "续期就绪")
+    .await;
     assert!(
         store.consignment_candidates_enabled(SettlementWorld::Main).await.expect("读取门控"),
         "就绪有效时必须允许寄售候选"
@@ -492,11 +479,7 @@ async fn postgres_poll_gate_and_preflight_require_live_readiness() {
         .load_envelope_preflight(key, observation, sender, None)
         .await
         .expect("就绪有效时预读");
-    assert_eq!(
-        preflight.session_id,
-        Uuid::parse_str(SESSION).expect("固定会话"),
-        "预读必须引用签收会话"
-    );
+    assert_eq!(preflight.session_id, parse_uuid(SESSION), "预读必须引用签收会话");
 }
 
 #[tokio::test]
@@ -533,9 +516,8 @@ async fn postgres_poll_decision_replans_when_reservation_appears_after_preflight
             (SELECT cursor_value FROM public.mail_poll_state
               WHERE mailbox_key='i2b2-replan-mailbox')",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取重规划回滚事实");
+    .one(pool, "读取重规划回滚事实")
+    .await;
     assert_eq!(rolled_back, (0, 0, Some("10".to_owned())));
 
     // 对照：同一预读窗口内没有新预约时，决定与游标正常提交。

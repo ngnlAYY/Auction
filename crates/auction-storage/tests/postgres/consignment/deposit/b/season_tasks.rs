@@ -11,9 +11,10 @@ use sqlx::AssertSqlSafe;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::super::support::{POSITION, USER_1};
+use super::super::support::{POSITION, USER_1, parse_uuid};
 use super::helpers::{command_service, repository};
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 struct SeasonFixture {
     id: Uuid,
@@ -44,9 +45,8 @@ async fn seed_season(pool: &PgPool, season_id: &str, preclose: bool) -> SeasonFi
     .bind(end)
     .bind(cutoff)
     .bind(calendar.as_bytes().as_slice())
-    .execute(pool)
-    .await
-    .expect("写入预停季窗");
+    .run(pool, "写入预停季窗")
+    .await;
     SeasonFixture {
         id,
         season: FrozenSeason {
@@ -78,15 +78,14 @@ async fn seed_accepted_in_season(pool: &PgPool, season: &SeasonFixture) {
 }
 
 fn seller() -> auction_domain::UserId {
-    auction_domain::UserId::from_uuid(Uuid::parse_str(USER_1).expect("固定卖家"))
+    auction_domain::UserId::from_uuid(parse_uuid(USER_1))
 }
 
 #[tokio::test]
 async fn postgres_consignment_season_notice_send_is_idempotent() {
     // 反例：季窗尚未到预停点时，同季窗内的 position 不产生通知。
     {
-        let open_database = TestDatabase::create().await.expect("克隆模板库");
-        let open_maintenance = open_database.maintenance_store().await.expect("维护连接");
+        let (open_database, open_maintenance) = TestDatabase::owner().await;
         let open_pool = open_maintenance.postgres_pool();
         let open = seed_season(open_pool, "2026-02-01", false).await;
         seed_accepted_in_season(open_pool, &open).await;
@@ -107,20 +106,18 @@ async fn postgres_consignment_season_notice_send_is_idempotent() {
         );
         let open_notices: i64 =
             sqlx::query_scalar("SELECT count(*) FROM public.consignment_season_notices")
-                .fetch_one(open_pool)
-                .await
-                .expect("读取未到预停的通知数");
+                .one(open_pool, "读取未到预停的通知数")
+                .await;
         assert_eq!(open_notices, 0);
     }
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let fixture = seed_season(pool, "2026-05-01", true).await;
     seed_accepted_in_season(pool, &fixture).await;
     let repository = repository(&database).await;
     let service = command_service(&repository);
-    let position_id = Uuid::parse_str(POSITION).expect("固定 position");
+    let position_id = parse_uuid(POSITION);
 
     let targets =
         repository.season_notice_targets(&fixture.season).await.expect("读取季前通知目标");
@@ -169,16 +166,14 @@ async fn postgres_consignment_season_notice_send_is_idempotent() {
     )
     .bind(position_id)
     .bind(seller().as_uuid())
-    .fetch_one(pool)
-    .await
-    .expect("读取通知数");
+    .one(pool, "读取通知数")
+    .await;
     assert_eq!(notice_count, 1);
     let command_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_commands WHERE operation = 'season_notice'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取已提交命令数");
+    .one(pool, "读取已提交命令数")
+    .await;
     assert_eq!(command_count, 1, "两轮排队只提交一条季通知命令");
 
     let (notice_id,): (Uuid,) = sqlx::query_as(
@@ -187,25 +182,22 @@ async fn postgres_consignment_season_notice_send_is_idempotent() {
     )
     .bind(position_id)
     .bind(seller().as_uuid())
-    .fetch_one(pool)
-    .await
-    .expect("读取通知身份");
+    .one(pool, "读取通知身份")
+    .await;
     let (work_id, action, work_delivery): (Uuid, String, Uuid) = sqlx::query_as(
         "SELECT id, action, delivery_id FROM public.mail_disposition_work WHERE notice_id = $1",
     )
     .bind(notice_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取季前通知工作");
+    .one(pool, "读取季前通知工作")
+    .await;
     assert_eq!(work_id, season_notice_work_id(notice_id));
     assert_eq!(action, "send");
     let work_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.mail_disposition_work WHERE notice_id = $1",
     )
     .bind(notice_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取季前通知工作数");
+    .one(pool, "读取季前通知工作数")
+    .await;
     assert_eq!(work_count, 1, "同一通知只应有一份 Send 工作");
     let (delivery_id, delivery_command, origin_id, external_mail_id, payload): (
         Uuid,
@@ -217,9 +209,8 @@ async fn postgres_consignment_season_notice_send_is_idempotent() {
         "SELECT id, command_id, origin_id, payload->>'external_mail_id', payload
          FROM public.deliveries WHERE origin_kind = 'consignment_notice'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取季前通知投递");
+    .one(pool, "读取季前通知投递")
+    .await;
     assert_eq!(delivery_id, season_notice_delivery_id(notice_id));
     assert_eq!(delivery_command, season_notice_delivery_id(notice_id));
     assert_eq!(work_delivery, delivery_id);
@@ -237,9 +228,8 @@ async fn postgres_consignment_season_notice_send_is_idempotent() {
     let delivery_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.deliveries WHERE origin_kind = 'consignment_notice'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取投递数");
+    .one(pool, "读取投递数")
+    .await;
     assert_eq!(delivery_count, 1);
 }
 
@@ -277,9 +267,8 @@ async fn postgres_consignment_season_window_freezes_once() {
          FROM public.consignment_season_windows WHERE world_id = 'isekai' AND season_id = $1",
     )
     .bind("2026-05-01")
-    .fetch_all(pool)
-    .await
-    .expect("读取冻结季窗");
+    .all(pool, "读取冻结季窗")
+    .await;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0, start);
     assert_eq!(rows[0].1, end);
@@ -302,8 +291,7 @@ async fn postgres_consignment_season_window_freezes_once() {
     let total: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_season_windows WHERE world_id = 'isekai'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取季窗数");
+    .one(pool, "读取季窗数")
+    .await;
     assert_eq!(total, 2, "下一季可以冻结新行");
 }

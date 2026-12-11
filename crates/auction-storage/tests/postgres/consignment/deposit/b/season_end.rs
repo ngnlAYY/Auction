@@ -9,11 +9,12 @@ use auction_domain::consignment::{CalendarVersion, FrozenSeason};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::super::support::{self, LISTING, POSITION};
+use super::super::support::{self, LISTING, POSITION, parse_uuid};
 use super::helpers::{
     client_command, hash, issue_command, repository, seed_listing, worker_command,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 const SEASON: &str = "2026-isekai-end";
 
@@ -26,7 +27,7 @@ struct Window {
 }
 
 fn position_id() -> Uuid {
-    Uuid::parse_str(POSITION).expect("固定 position")
+    parse_uuid(POSITION)
 }
 
 /// 季末在一小时前的旧季窗；挂单登记于 2026-01-01，早于季末。
@@ -54,9 +55,8 @@ async fn insert_window(pool: &PgPool, window: &Window, season_id: &str) {
     .bind(window.end)
     .bind(window.cutoff)
     .bind(window.calendar.as_slice())
-    .execute(pool)
-    .await
-    .expect("写入季窗");
+    .run(pool, "写入季窗")
+    .await;
 }
 
 /// 旧季里已被接受的 isekai 位置；`in_custody` 为真时再叠加取得证明与代管事件。
@@ -94,9 +94,8 @@ fn close_command(seed: u128, window: &Window) -> SeasonCloseCommand {
 async fn position_state(pool: &PgPool) -> (String, i64) {
     sqlx::query_as("SELECT state, version FROM public.consignment_custody_positions WHERE id=$1")
         .bind(position_id())
-        .fetch_one(pool)
+        .one(pool, "读取 position")
         .await
-        .expect("读取 position")
 }
 
 async fn claim(pool: &PgPool) -> (Option<Uuid>, Option<Uuid>, i64) {
@@ -104,9 +103,8 @@ async fn claim(pool: &PgPool) -> (Option<Uuid>, Option<Uuid>, i64) {
         "SELECT reservation_id, position_id, revision FROM public.consignment_equipment_claims
          WHERE world_id='isekai' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
+    .one(pool, "读取占用")
     .await
-    .expect("读取占用")
 }
 
 async fn season_end_events(pool: &PgPool) -> i64 {
@@ -115,15 +113,13 @@ async fn season_end_events(pool: &PgPool) -> i64 {
          WHERE position_id=$1 AND event_kind='season_ended'",
     )
     .bind(position_id())
-    .fetch_one(pool)
+    .one(pool, "读取终态事件")
     .await
-    .expect("读取终态事件")
 }
 
 #[tokio::test]
 async fn postgres_season_end_terminates_only_at_or_after_the_frozen_end() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let window = seed_ended_window(pool).await;
     seed_position(pool, &window, true).await;
@@ -152,16 +148,14 @@ async fn postgres_season_end_terminates_only_at_or_after_the_frozen_end() {
          WHERE position_id=$1 AND version=3 AND event_kind='season_ended'",
     )
     .bind(position_id())
-    .fetch_one(pool)
-    .await
-    .expect("终态事件");
+    .one(pool, "终态事件")
+    .await;
     assert_eq!(event, (None, "in_custody".to_owned()));
 }
 
 #[tokio::test]
 async fn postgres_season_end_terminates_reconcile_and_unstarted_awaiting_take() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let window = seed_ended_window(pool).await;
     seed_position(pool, &window, false).await;
@@ -173,8 +167,7 @@ async fn postgres_season_end_terminates_reconcile_and_unstarted_awaiting_take() 
     assert_eq!(claim(pool).await.1, None);
     assert_eq!(season_end_events(pool).await, 1);
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let window = seed_ended_window(pool).await;
     seed_position(pool, &window, true).await;
@@ -199,8 +192,7 @@ async fn postgres_season_end_terminates_reconcile_and_unstarted_awaiting_take() 
 
 #[tokio::test]
 async fn postgres_season_end_releases_the_claim_for_a_new_season_and_clears_work() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let window = seed_ended_window(pool).await;
     seed_position(pool, &window, true).await;
@@ -208,9 +200,8 @@ async fn postgres_season_end_releases_the_claim_for_a_new_season_and_clears_work
     sqlx::query("UPDATE public.deliveries SET status='failed', failure_code='fixture', completed_at='2026-01-01T04:00:00Z',
              updated_at='2026-01-01T04:00:00Z' WHERE id=$1")
         .bind(Uuid::parse_str(support::DELIVERY).expect("投递"))
-        .execute(pool)
-        .await
-        .expect("收口投递");
+        .run(pool, "收口投递")
+        .await;
     let runtime = database.store().await.expect("运行账号");
     assert!(runtime.has_consignment_work().await.expect("终态前有存量"));
     let repository = repository(&database).await;
@@ -227,9 +218,8 @@ async fn postgres_season_end_releases_the_claim_for_a_new_season_and_clears_work
     };
     insert_window(pool, &next, "2026-isekai-next").await;
     sqlx::query("UPDATE public.consignment_replay_keys SET write_current = false")
-        .execute(pool)
-        .await
-        .expect("让出当前重放钥");
+        .run(pool, "让出当前重放钥")
+        .await;
     let listing = Uuid::new_v4();
     seed_listing(pool, listing, SettlementWorld::Isekai).await;
     // 夹具信封已带 isekai 的邮件会话；只补就绪行与闸门。
@@ -260,8 +250,7 @@ async fn postgres_season_end_releases_the_claim_for_a_new_season_and_clears_work
 
 #[tokio::test]
 async fn postgres_season_end_replay_does_not_rewrite() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let window = seed_ended_window(pool).await;
     seed_position(pool, &window, true).await;
@@ -299,25 +288,25 @@ async fn remove_fault(pool: &PgPool, table: &str) {
 
 async fn listing_state(pool: &PgPool) -> (String, i64) {
     sqlx::query_as("SELECT state, state_version FROM public.consignment_listings WHERE id=$1")
-        .bind(Uuid::parse_str(LISTING).expect("固定挂单"))
-        .fetch_one(pool)
+        .bind(parse_uuid(LISTING))
+        .one(pool, "读取挂单")
         .await
-        .expect("读取挂单")
 }
 
 async fn receipts(pool: &PgPool, command: &SeasonCloseCommand) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM public.consignment_commands WHERE command_id=$1")
-        .bind(command.command_id.as_uuid())
-        .fetch_one(pool)
-        .await
-        .expect("读取命令账本")
+    scalar(
+        pool,
+        "SELECT count(*) FROM public.consignment_commands WHERE command_id=$1",
+        command.command_id.as_uuid(),
+        "读取命令账本",
+    )
+    .await
 }
 
 /// 故障注入后整封回滚：position、终态事件、占用释放、挂单关闭与回执都不留痕；
 /// 移除故障后同一命令可重试成功。
 async fn assert_close_is_all_or_nothing(table: &str, body: &str, seed: u128) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let window = seed_ended_window(pool).await;
     seed_position(pool, &window, true).await;
@@ -366,8 +355,7 @@ async fn postgres_season_end_fails_closed_when_the_position_update_matches_no_ro
 }
 
 async fn targeted_close_ends_the_position(target: fn() -> SeasonCloseTarget, seed: u128) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let window = seed_ended_window(pool).await;
     seed_position(pool, &window, true).await;
@@ -383,11 +371,7 @@ async fn targeted_close_ends_the_position(target: fn() -> SeasonCloseTarget, see
 
 #[tokio::test]
 async fn postgres_season_end_listing_target_ends_its_position() {
-    targeted_close_ends_the_position(
-        || SeasonCloseTarget::Listing(Uuid::parse_str(LISTING).expect("固定挂单")),
-        9,
-    )
-    .await;
+    targeted_close_ends_the_position(|| SeasonCloseTarget::Listing(parse_uuid(LISTING)), 9).await;
 }
 
 #[tokio::test]

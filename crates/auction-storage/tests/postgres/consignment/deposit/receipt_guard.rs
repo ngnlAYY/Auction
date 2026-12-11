@@ -1,39 +1,22 @@
 //! 回执逐件 L 必须与同事务暂存事件一致；不一致时整体回滚且零事件、零回执、零审计。
 
 use auction_application::consignment::{DepositActor, DepositOperation, ListingStateChange};
-use auction_domain::SettlementWorld;
-use auction_domain::consignment::{ListingEquipmentIdentity, ListingState, OriginalMailKey};
+use auction_domain::consignment::ListingState;
 use auction_storage::{
-    TestDepositLocks, TestDepositTarget, test_deposit_audit_count, test_deposit_command_exists,
+    TestDepositTarget, test_deposit_audit_count, test_deposit_command_exists,
     test_deposit_event_count, test_deposit_listing_state,
 };
 use uuid::Uuid;
 
-use super::support::{LISTING, USER_1, execute, listing_awaiting_deposit, users_and_key};
+use super::actors::{listing_id, locks, mail_key};
+use super::support::{execute, listing_awaiting_deposit, users_and_key};
 use crate::support::TestDatabase;
-
-fn locks(command_id: Uuid) -> TestDepositLocks {
-    TestDepositLocks {
-        command_id,
-        sellers: vec![Uuid::parse_str(USER_1).expect("卖家")],
-        equipment: vec![ListingEquipmentIdentity::new("main", "42").expect("装备")],
-        mail_keys: vec![mail_key()],
-    }
-}
-
-fn mail_key() -> OriginalMailKey {
-    OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键")
-}
 
 async fn seed() -> TestDatabase {
     let (database, store) = TestDatabase::runtime().await;
     execute(store.postgres_pool(), &users_and_key()).await.expect("写入用户");
     execute(store.postgres_pool(), &listing_awaiting_deposit()).await.expect("写入挂单");
     database
-}
-
-fn listing_id() -> Uuid {
-    Uuid::parse_str(LISTING).expect("挂单 UUID")
 }
 
 #[tokio::test]

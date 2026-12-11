@@ -14,6 +14,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::doubles::NoCrypto;
+use crate::support::query_ext::RunExt;
 
 /// 只走处置工作路径的寄售存储：预约密钥 AEAD 一律失败。
 pub fn deposit_repo(store: DatabaseStore) -> DepositRepository {
@@ -74,9 +75,8 @@ pub async fn insert_claimed_delivery(
     .bind(lease_until)
     .bind(now)
     .bind(consignment_payload(decision_id, work_id, "take"))
-    .execute(pool)
-    .await
-    .expect("写入 claimed 处置投递");
+    .run(pool, "写入 claimed 处置投递")
+    .await;
 }
 
 /// 已领取的 Take 处置工作：fence 1、首次尝试，清单与载荷夹具同一封邮件。

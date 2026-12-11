@@ -13,7 +13,7 @@ use auction_domain::{CommandId, EquipmentId, EquipmentKey, UserId};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::support::{LISTING, REGISTER, REPLAY, START, USER_1, succeeds};
+use super::support::{LISTING, REGISTER, REPLAY, START, USER_1, parse_uuid, succeeds};
 use crate::support::TestDatabase;
 
 const V1_DIGEST: [u8; 32] = [0x15; 32];
@@ -108,10 +108,10 @@ fn replay_command() -> RegisterListingCommand<'static> {
     let key = KEY.get_or_init(|| EquipmentKey::new("01234abcde").expect("假 key"));
     RegisterListingCommand {
         request_id: None,
-        command_id: CommandId::from_uuid(Uuid::parse_str(REGISTER).expect("命令")),
+        command_id: CommandId::from_uuid(parse_uuid(REGISTER)),
         input: RegistrationInput {
             seller: auction_application::consignment::RegistrationSeller::Account(
-                UserId::from_uuid(Uuid::parse_str(USER_1).expect("卖家")),
+                UserId::from_uuid(parse_uuid(USER_1)),
             ),
             identity: gear,
             key,
@@ -121,7 +121,7 @@ fn replay_command() -> RegisterListingCommand<'static> {
             seller_note: None,
             allow_offers: false,
         },
-        listing_id: Uuid::parse_str(LISTING).expect("挂单"),
+        listing_id: parse_uuid(LISTING),
         work_id: Uuid::new_v4(),
         aad_equipment_id: EquipmentId::from_uuid(Uuid::new_v4()),
         candidate_replay_key_id: Uuid::new_v4(),
@@ -144,12 +144,12 @@ async fn postgres_deposit_v1_count_detail_and_replay_are_compatible() {
     let before_body: serde_json::Value = sqlx::query_scalar(
         "SELECT result_body FROM public.consignment_commands WHERE command_id=$1",
     )
-    .bind(Uuid::parse_str(REGISTER).expect("命令"))
+    .bind(parse_uuid(REGISTER))
     .fetch_one(store.postgres_pool())
     .await
     .expect("读取原回执");
 
-    let seller = UserId::from_uuid(Uuid::parse_str(USER_1).expect("卖家"));
+    let seller = UserId::from_uuid(parse_uuid(USER_1));
     let query = PrivateListingQuery {
         window: ListingPageWindow::new(Some(1), Some(20)).expect("分页"),
         world: None,
@@ -160,11 +160,11 @@ async fn postgres_deposit_v1_count_detail_and_replay_are_compatible() {
     assert_eq!(page.total, 1);
     assert_eq!(page.items.len(), 1);
     let detail = store
-        .owned_detail_v2(seller, Uuid::parse_str(LISTING).expect("挂单"))
+        .owned_detail_v2(seller, parse_uuid(LISTING))
         .await
         .expect("读取 v1 挂单详情")
         .expect("v1 挂单存在");
-    assert_eq!(detail.listing_id, Uuid::parse_str(LISTING).expect("挂单"));
+    assert_eq!(detail.listing_id, parse_uuid(LISTING));
     assert_eq!(detail.price, ListingPrice::new(101).expect("价格"));
     assert_eq!(detail.view.mode(), ListingMode::Consigned);
     assert_eq!(detail.view.stored_state(), ListingState::Resolving);
@@ -180,11 +180,11 @@ async fn postgres_deposit_v1_count_detail_and_replay_are_compatible() {
     else {
         panic!("v1 命令必须返回原登记回执：{replay:?}");
     };
-    assert_eq!(registered.listing_id(), Uuid::parse_str(LISTING).expect("挂单"));
+    assert_eq!(registered.listing_id(), parse_uuid(LISTING));
     assert_eq!(registered.price, ListingPrice::new(101).expect("价格"));
 
     let receipt = store
-        .owned_command(seller, CommandId::from_uuid(Uuid::parse_str(REGISTER).expect("命令")))
+        .owned_command(seller, CommandId::from_uuid(parse_uuid(REGISTER)))
         .await
         .expect("读取 v1 账本")
         .expect("v1 命令存在");
@@ -194,7 +194,7 @@ async fn postgres_deposit_v1_count_detail_and_replay_are_compatible() {
     let after_body: serde_json::Value = sqlx::query_scalar(
         "SELECT result_body FROM public.consignment_commands WHERE command_id=$1",
     )
-    .bind(Uuid::parse_str(REGISTER).expect("命令"))
+    .bind(parse_uuid(REGISTER))
     .fetch_one(store.postgres_pool())
     .await
     .expect("读取重放后的回执");

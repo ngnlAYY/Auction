@@ -6,6 +6,8 @@ use auction_time::{TimeDelta, Timestamp};
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
+use crate::support::query_ext::RunExt;
+
 pub async fn insert_heartbeat(
     executor: impl PgExecutor<'_>,
     instance: &str,
@@ -20,9 +22,8 @@ pub async fn insert_heartbeat(
     .bind(instance)
     .bind(expires_at - TimeDelta::minutes(1))
     .bind(expires_at)
-    .execute(executor)
-    .await
-    .expect("插入心跳");
+    .run(executor, "插入心跳")
+    .await;
 }
 
 pub async fn insert_event(
@@ -44,9 +45,8 @@ pub async fn insert_event(
     .bind(sequence)
     .bind(created_at)
     .bind(replay_of)
-    .execute(executor)
-    .await
-    .expect("插入实时事件");
+    .run(executor, "插入实时事件")
+    .await;
     id
 }
 
@@ -67,9 +67,8 @@ pub async fn insert_failure(
     .bind(event_id)
     .bind(failed_at)
     .bind(resolved_at)
-    .execute(executor)
-    .await
-    .expect("插入推送失败");
+    .run(executor, "插入推送失败")
+    .await;
 }
 
 pub async fn insert_public_session(
@@ -91,9 +90,8 @@ pub async fn insert_public_session(
     .bind(created_at)
     .bind(expires_at)
     .bind(revoked_at)
-    .execute(executor)
-    .await
-    .expect("插入 Public 会话");
+    .run(executor, "插入 Public 会话")
+    .await;
 }
 
 pub async fn insert_admin_session(
@@ -116,7 +114,6 @@ pub async fn insert_admin_session(
     .bind(expires_at)
     .bind(revoked_at)
     .bind(actor)
-    .execute(executor)
-    .await
-    .expect("插入 Admin 会话");
+    .run(executor, "插入 Admin 会话")
+    .await;
 }

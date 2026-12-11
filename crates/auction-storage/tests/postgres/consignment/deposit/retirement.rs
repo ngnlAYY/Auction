@@ -13,6 +13,7 @@ use super::support::{
     reservation_issued, succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const SECOND_LISTING: &str = "20000000-0000-0000-0000-000000000002";
 const SECOND_RESERVATION: &str = "82000000-0000-0000-0000-000000000002";
@@ -39,17 +40,15 @@ const NEW_REGISTER_COMMAND: &str = "41000000-0000-4000-8000-00000000000e";
 
 async fn count(pool: &PgPool, table: &str) -> i64 {
     sqlx::query_scalar::<_, i64>(AssertSqlSafe(format!("SELECT count(*) FROM public.{table}")))
-        .fetch_one(pool)
+        .one(pool, "读取表计数")
         .await
-        .expect("读取表计数")
 }
 
 async fn lot_exists(pool: &PgPool) -> bool {
     sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM public.lots WHERE id=$1::uuid)")
         .bind(LOT)
-        .fetch_one(pool)
+        .one(pool, "读取 lot")
         .await
-        .expect("读取 lot")
 }
 
 /// 已签发预约并占用装备 42 的收件图（同一事务提交）。
@@ -67,9 +66,8 @@ async fn claim_holder(pool: &PgPool) -> Option<String> {
         "SELECT reservation_id::text FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
+    .one(pool, "读取占用")
     .await
-    .expect("读取占用")
 }
 
 /// 固定预约 `RESERVATION` 的状态。
@@ -78,9 +76,8 @@ async fn reservation_state(pool: &PgPool) -> String {
         "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
     )
     .bind(RESERVATION)
-    .fetch_one(pool)
+    .one(pool, "读取预约状态")
     .await
-    .expect("读取预约状态")
 }
 
 fn lot_sql(auction: &str) -> String {
@@ -474,8 +471,7 @@ async fn seed_release_fixture(pool: &PgPool) {
 
 #[tokio::test]
 async fn postgres_consignment_reservation_retirement_rejects_expire_for_another_reservation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (database, owner) = TestDatabase::owner().await;
     let owner_pool = owner.postgres_pool();
     succeeds(owner_pool, &holding_reservation()).await;
     succeeds(owner_pool, &second_listing()).await;
@@ -750,8 +746,7 @@ async fn postgres_consignment_reservation_reissue_requires_successor_generation(
 
 #[tokio::test]
 async fn postgres_consignment_reservation_reissue_rejects_wrong_successor_generation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     succeeds(pool, &holding_reservation()).await;
     let wrong_successor = successor_reservation()
@@ -809,9 +804,8 @@ async fn postgres_consignment_reservation_reissue_rejects_mismatched_receipt() {
         "SELECT count(*) FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
     )
     .bind(REISSUE_SUCCESSOR)
-    .fetch_one(pool)
-    .await
-    .expect("读取后继预约");
+    .one(pool, "读取后继预约")
+    .await;
     assert_eq!(successor, 0, "回执绑定失败不得留下后继预约");
     let holder = claim_holder(pool).await;
     assert_eq!(holder.as_deref(), Some(RESERVATION));
@@ -828,9 +822,8 @@ async fn postgres_consignment_reservation_consumed_accepts_release_quarantine() 
         "SELECT position_id::text FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    .one(pool, "读取占用")
+    .await;
     assert_eq!(holder.as_deref(), Some(POSITION));
 }
 

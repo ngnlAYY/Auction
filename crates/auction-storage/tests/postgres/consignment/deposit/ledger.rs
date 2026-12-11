@@ -12,7 +12,7 @@ use auction_domain::SettlementWorld;
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{PositionState, ReleaseKind};
 use auction_domain::consignment::{
-    HeldOffMarketReason, ListingEquipmentIdentity, ListingState, ListingVersion, OriginalMailKey,
+    HeldOffMarketReason, ListingEquipmentIdentity, ListingState, ListingVersion,
 };
 use auction_storage::{
     TestDepositLocks, TestDepositOutcome, TestDepositReceipt, TestDepositTarget,
@@ -20,7 +20,10 @@ use auction_storage::{
 };
 use uuid::Uuid;
 
-use super::support::{LISTING, USER_1, USER_2, execute, listing_awaiting_deposit, users_and_key};
+use super::actors::{listing_id, locks, mail_key, public_user, seller_id};
+use super::support::{
+    USER_1, USER_2, execute, listing_awaiting_deposit, parse_uuid, users_and_key,
+};
 use crate::support::TestDatabase;
 
 const COMMAND_BASE: u128 = 0x4b00_0000_0000_4000_8000_0000_0000_0000;
@@ -44,33 +47,8 @@ fn worker_command(n: u128) -> Uuid {
     Uuid::new_v5(&Uuid::NAMESPACE_URL, format!("deposit-worker-{n}").as_bytes())
 }
 
-fn listing_id() -> Uuid {
-    Uuid::parse_str(LISTING).expect("挂单 UUID")
-}
-
-fn seller_id() -> Uuid {
-    Uuid::parse_str(USER_1).expect("卖家 UUID")
-}
-
-fn mail_key() -> OriginalMailKey {
-    OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键")
-}
-
-fn locks(command_id: Uuid) -> TestDepositLocks {
-    TestDepositLocks {
-        command_id,
-        sellers: vec![seller_id()],
-        equipment: vec![ListingEquipmentIdentity::new("main", "42").expect("装备身份")],
-        mail_keys: vec![mail_key()],
-    }
-}
-
 fn worker() -> DepositActor {
     DepositActor::Worker
-}
-
-fn public_user() -> DepositActor {
-    DepositActor::PublicUser(UserId::from_uuid(seller_id()))
 }
 
 fn admin() -> DepositActor {
@@ -421,9 +399,7 @@ async fn postgres_deposit_v2_ledger_conflicts_on_every_identity_axis() {
     );
     assert_eq!(
         conflict(
-            DepositActor::PublicUser(UserId::from_uuid(
-                Uuid::parse_str(USER_2).expect("第二用户 UUID"),
-            )),
+            DepositActor::PublicUser(UserId::from_uuid(parse_uuid(USER_2),)),
             DepositOperation::IssueReservation,
             TestDepositTarget::Listing(listing_id()),
             digest,
@@ -733,12 +709,12 @@ fn receipt_cases() -> Vec<(TestDepositLocks, DepositActor, TestDepositTarget, Te
     add(
         0x39,
         admin(),
-        TestDepositTarget::Listing(Uuid::parse_str(THIRD_LISTING).expect("第三挂单")),
+        TestDepositTarget::Listing(parse_uuid(THIRD_LISTING)),
         TestDepositReceipt::OperationsHold(
             OperationsHoldReceipt::new(
                 CommandId::from_uuid(command(0x39)),
                 OperationsHoldDisposition::HoldSet,
-                Uuid::parse_str(THIRD_LISTING).expect("第三挂单"),
+                parse_uuid(THIRD_LISTING),
                 ListingVersion::new(4).expect("版本"),
                 ListingState::HeldOffMarket,
                 Some(uuid(0x390)),
@@ -750,12 +726,12 @@ fn receipt_cases() -> Vec<(TestDepositLocks, DepositActor, TestDepositTarget, Te
     add(
         0x3a,
         admin(),
-        TestDepositTarget::Listing(Uuid::parse_str(THIRD_LISTING).expect("第三挂单")),
+        TestDepositTarget::Listing(parse_uuid(THIRD_LISTING)),
         TestDepositReceipt::OperationsHold(
             OperationsHoldReceipt::new(
                 CommandId::from_uuid(command(0x3a)),
                 OperationsHoldDisposition::HoldReleased,
-                Uuid::parse_str(THIRD_LISTING).expect("第三挂单"),
+                parse_uuid(THIRD_LISTING),
                 ListingVersion::new(5).expect("版本"),
                 ListingState::HeldOffMarket,
                 Some(uuid(0x3a0)),
@@ -796,12 +772,12 @@ fn receipt_cases() -> Vec<(TestDepositLocks, DepositActor, TestDepositTarget, Te
             mail_keys: vec![mail_key()],
         },
         admin(),
-        TestDepositTarget::Listing(Uuid::parse_str(CLOSABLE_LISTING).expect("可关闭挂单")),
+        TestDepositTarget::Listing(parse_uuid(CLOSABLE_LISTING)),
         TestDepositReceipt::OperationsHold(
             OperationsHoldReceipt::new(
                 CommandId::from_uuid(closed_command),
                 OperationsHoldDisposition::Closed,
-                Uuid::parse_str(CLOSABLE_LISTING).expect("可关闭挂单"),
+                parse_uuid(CLOSABLE_LISTING),
                 ListingVersion::new(3).expect("版本"),
                 ListingState::Closed,
                 None,

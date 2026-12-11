@@ -9,6 +9,7 @@ use super::super::support::{
     attempt_start_proof_and_custody, controls_notice_and_handoff, quarantine_release_fixture,
     seed_accepted, seed_settlement_recovery_handoff, succeeds,
 };
+use crate::support::query_ext::FetchExt;
 
 #[derive(Clone, Copy)]
 pub struct Case {
@@ -16,6 +17,57 @@ pub struct Case {
     pub constraint: &'static str,
     pub state: &'static str,
     pub sql: &'static str,
+}
+
+/// 把 `Case` 与 `Vec<Case>` 平铺进同一个清单，便于在 `cases![…]` 里混写单条与分组。
+pub trait IntoCases {
+    fn into_cases(self, out: &mut Vec<Case>);
+}
+
+impl IntoCases for Case {
+    fn into_cases(self, out: &mut Vec<Case>) {
+        out.push(self);
+    }
+}
+
+impl IntoCases for Vec<Case> {
+    fn into_cases(self, out: &mut Vec<Case>) {
+        out.extend(self);
+    }
+}
+
+macro_rules! cases {
+    ($($part:expr),* $(,)?) => {{
+        let mut all = Vec::new();
+        $($crate::consignment::deposit::constraints::support::IntoCases::into_cases($part, &mut all);)*
+        all
+    }};
+}
+pub(super) use cases;
+
+pub fn unique(table: &'static str, constraint: &'static str, sql: &'static str) -> Case {
+    Case { table, constraint, state: "23505", sql }
+}
+
+pub fn fk(table: &'static str, constraint: &'static str, sql: &'static str) -> Case {
+    Case { table, constraint, state: "23503", sql }
+}
+
+/// 同一张表、同一 SQLSTATE 的一组 `UPDATE` 违反行：每行是（约束名，`SET` 子句）；
+/// 子句内带 ` WHERE ` 时覆盖组的默认过滤条件。生成的 SQL 泄漏为 `'static`，与 `Case.sql` 对齐。
+pub fn updates(
+    state: &'static str,
+    table: &'static str,
+    filter: &str,
+    rows: &[(&'static str, &str)],
+) -> Vec<Case> {
+    rows.iter()
+        .map(|(constraint, clause)| {
+            let (set, filter) = clause.split_once(" WHERE ").unwrap_or((clause, filter));
+            let sql = format!("UPDATE public.{table} SET {set} WHERE {filter};");
+            Case { table, constraint, state, sql: Box::leak(sql.into_boxed_str()) }
+        })
+        .collect()
 }
 
 pub async fn seed_graph(pool: &PgPool) {
@@ -62,9 +114,8 @@ pub async fn assert_coverage(pool: &PgPool, cases: &[Case], exceptions: &[(&str,
            AND contype IN ('c', 'u', 'f')
          ORDER BY conname",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取 c4 命名约束");
+    .all(pool, "读取 c4 命名约束")
+    .await;
     let mut expected: BTreeSet<&str> = cases.iter().map(|case| case.constraint).collect();
     expected.extend(exceptions.iter().map(|(name, _)| *name));
     let missing: Vec<&str> =

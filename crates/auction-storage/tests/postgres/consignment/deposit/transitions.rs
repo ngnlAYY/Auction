@@ -11,6 +11,7 @@ use super::support::{
     users_and_key,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const OTHER_LISTING: &str = "20000000-0000-0000-0000-000000000099";
 const OTHER_RESERVATION: &str = "82000000-0000-0000-0000-000000000099";
@@ -68,9 +69,8 @@ fn listing_resolving() -> String {
 async fn listing_state(pool: &PgPool) -> (String, i64) {
     sqlx::query_as("SELECT state, state_version FROM public.consignment_listings WHERE id=$1::uuid")
         .bind(LISTING)
-        .fetch_one(pool)
+        .one(pool, "读取挂单状态")
         .await
-        .expect("读取挂单状态")
 }
 
 async fn reservation_state(pool: &PgPool) -> (String, Option<String>) {
@@ -78,9 +78,8 @@ async fn reservation_state(pool: &PgPool) -> (String, Option<String>) {
         "SELECT state, reason FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
     )
     .bind(RESERVATION)
-    .fetch_one(pool)
+    .one(pool, "读取预约状态")
     .await
-    .expect("读取预约状态")
 }
 
 async fn event_count(pool: &PgPool, command_id: &str, event_kind: &str) -> i64 {
@@ -91,9 +90,8 @@ async fn event_count(pool: &PgPool, command_id: &str, event_kind: &str) -> i64 {
     .bind(command_id)
     .bind(LISTING)
     .bind(event_kind)
-    .fetch_one(pool)
+    .one(pool, "读取事件计数")
     .await
-    .expect("读取事件计数")
 }
 
 async fn proof_listing_transition(
@@ -244,9 +242,8 @@ async fn postgres_consignment_v2_listing_issue_and_expire_reservation_transition
         "SELECT reservation_id::text FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    .one(pool, "读取占用")
+    .await;
     assert_eq!(holder, None, "到期退休必须释放实物占用");
 }
 

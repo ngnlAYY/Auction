@@ -10,6 +10,7 @@ use super::support::{
     ISSUED, REISSUE_COMMAND, RESERVATION, START, USER_1, fails, reissue_reservation_command,
     seed_accepted, succeeds,
 };
+use crate::support::query_ext::{FetchExt, RunExt};
 use crate::support::{TestDatabase, fixtures};
 
 pub(super) async fn seed_auction(pool: &PgPool, sequence: i64) -> String {
@@ -25,9 +26,8 @@ pub(super) async fn seed_auction(pool: &PgPool, sequence: i64) -> String {
     .bind(sequence)
     .bind(deadline)
     .bind(fixtures::policy_snapshot(deadline, 50_000, 30_000))
-    .execute(pool)
-    .await
-    .expect("写入测试场次");
+    .run(pool, "写入测试场次")
+    .await;
     auction_id
 }
 
@@ -40,9 +40,8 @@ pub(super) async fn insert_equipment(pool: &PgPool, id: &str, eid: &str) {
     .bind(id)
     .bind(eid)
     .bind(START.parse::<Timestamp>().expect("测试时刻"))
-    .execute(pool)
-    .await
-    .expect("写入测试装备");
+    .run(pool, "写入测试装备")
+    .await;
 }
 
 fn lot_sql(lot: &str, auction: &str, equipment: &str, number: i32) -> String {
@@ -107,9 +106,8 @@ async fn postgres_consignment_lot_guard_advances_an_idle_revision() {
         "SELECT revision FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='43'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取空闲占用版本");
+    .one(pool, "读取空闲占用版本")
+    .await;
     assert_eq!(revision, 2);
 }
 
@@ -133,9 +131,8 @@ async fn postgres_consignment_lot_guard_leaves_non_consignment_equipment_unchang
         "SELECT count(*) FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='legacy-eid'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取非寄售占用");
+    .one(pool, "读取非寄售占用")
+    .await;
     assert_eq!(claims, 0);
 }
 

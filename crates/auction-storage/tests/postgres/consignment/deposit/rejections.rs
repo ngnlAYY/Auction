@@ -1,46 +1,25 @@
 //! v2 确定拒绝：每个闭集变体都经 000134 CHECK 落库、写拒绝审计、零业务事件，并支持重放。
 
 use auction_application::consignment::{
-    ConsignmentError, DepositActor, DepositBusinessRejection, DepositOperation,
+    ConsignmentError, DepositBusinessRejection, DepositOperation,
 };
-use auction_domain::UserId;
-use auction_domain::consignment::{ListingEquipmentIdentity, OriginalMailKey};
 use auction_storage::{
-    TestDepositLocks, TestDepositOutcome, TestDepositTarget, test_deposit_audit_count,
-    test_deposit_command_exists, test_deposit_event_count, test_deposit_rejected_audit_count,
+    TestDepositOutcome, TestDepositTarget, test_deposit_audit_count, test_deposit_command_exists,
+    test_deposit_event_count, test_deposit_rejected_audit_count,
 };
 use serde_json::Value;
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::support::{LISTING, USER_1, execute, listing_awaiting_deposit, users_and_key};
+use super::actors::{listing_id, locks, public_user};
+use super::support::{execute, listing_awaiting_deposit, users_and_key};
 use crate::support::TestDatabase;
-
-fn locks(command_id: Uuid) -> TestDepositLocks {
-    TestDepositLocks {
-        command_id,
-        sellers: vec![Uuid::parse_str(USER_1).expect("卖家")],
-        equipment: vec![ListingEquipmentIdentity::new("main", "42").expect("装备")],
-        mail_keys: vec![
-            OriginalMailKey::new("12345", auction_domain::SettlementWorld::Main, "555")
-                .expect("原信键"),
-        ],
-    }
-}
 
 async fn seed() -> TestDatabase {
     let (database, store) = TestDatabase::runtime().await;
     execute(store.postgres_pool(), &users_and_key()).await.expect("写入用户");
     execute(store.postgres_pool(), &listing_awaiting_deposit()).await.expect("写入挂单");
     database
-}
-
-fn listing_id() -> Uuid {
-    Uuid::parse_str(LISTING).expect("挂单 UUID")
-}
-
-fn public_user() -> DepositActor {
-    DepositActor::PublicUser(UserId::from_uuid(Uuid::parse_str(USER_1).expect("卖家 UUID")))
 }
 
 fn cases() -> Vec<(&'static str, i16, DepositBusinessRejection)> {

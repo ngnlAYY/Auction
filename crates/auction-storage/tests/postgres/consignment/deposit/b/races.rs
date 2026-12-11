@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::support::TestDatabase;
 use crate::support::lock_waiters::lock_wait_observed;
+use crate::support::query_ext::FetchExt;
 
 async fn insert_claim(
     connection: &mut PgConnection,
@@ -78,9 +79,8 @@ async fn postgres_claim_uniqueness_normalizes_eid_and_isolates_worlds_under_cont
         contend(pool, first, second, conflicts).await;
         let claims: i64 =
             sqlx::query_scalar("SELECT count(*) FROM public.consignment_equipment_claims")
-                .fetch_one(pool)
-                .await
-                .expect("读取占用数");
+                .one(pool, "读取占用数")
+                .await;
         assert_eq!(claims, if conflicts { 1 } else { 2 }, "{first:?} 与 {second:?}");
         sqlx::query("DELETE FROM public.consignment_equipment_claims")
             .execute(owner.postgres_pool())

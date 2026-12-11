@@ -7,12 +7,12 @@ use super::support::{
     observation_and_asset, reservation_issued, seed_accepted, succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 async fn count(pool: &sqlx::PgPool, table: &str) -> i64 {
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM public.{table}")))
-        .fetch_one(pool)
+        .one(pool, "读取计数")
         .await
-        .expect("读取计数")
 }
 
 async fn assert_rolled_back(pool: &sqlx::PgPool) {
@@ -40,9 +40,8 @@ async fn postgres_consignment_deposit_accept_commits_one_to_one() {
         "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
     )
     .bind(RESERVATION)
-    .fetch_one(pool)
-    .await
-    .expect("读取预约状态");
+    .one(pool, "读取预约状态")
+    .await;
     assert_eq!(consumed, "consumed");
 }
 

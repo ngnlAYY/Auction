@@ -1,21 +1,9 @@
 //! 投递工作、尝试、起写与证明表的命名约束违反行。
 
-use super::support::Case;
+use super::support::{Case, cases, fk, unique, updates};
 
 const START_COMMAND: &str = "9c000000-0000-5000-8000-000000000001";
 const DECISION: &str = "87000000-0000-0000-0000-000000000001";
-
-fn check(table: &'static str, constraint: &'static str, sql: &'static str) -> Case {
-    Case { table, constraint, state: "23514", sql }
-}
-
-fn unique(table: &'static str, constraint: &'static str, sql: &'static str) -> Case {
-    Case { table, constraint, state: "23505", sql }
-}
-
-fn fk(table: &'static str, constraint: &'static str, sql: &'static str) -> Case {
-    Case { table, constraint, state: "23503", sql }
-}
 
 const SECOND_CHAIN: &str = "
 INSERT INTO public.deliveries
@@ -56,7 +44,7 @@ fn leaked(sql: String) -> &'static str {
 }
 
 pub fn cases() -> Vec<Case> {
-    let mut cases = vec![
+    let mut cases = cases![
         unique(
             "mail_disposition_work",
             "c4_work_delivery_uq",
@@ -69,56 +57,22 @@ pub fn cases() -> Vec<Case> {
                       '8f000000-0000-0000-0000-000000000002',
                       decode(repeat('68', 32), 'hex'), '2026-01-01T03:00:00Z');",
         ),
-        fk(
-            "mail_disposition_work",
-            "c4_work_decision_fk",
-            "UPDATE public.mail_disposition_work SET decision_id='deadbeef-0000-4000-8000-000000000001' WHERE id='8c000000-0000-0000-0000-000000000001';",
-        ),
-        fk(
-            "mail_disposition_work",
-            "c4_work_observation_fk",
-            "UPDATE public.mail_disposition_work SET expected_observation_id='deadbeef-0000-4000-8000-000000000002' WHERE id='8c000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "mail_disposition_work",
-            "c4_work_id_ck",
-            "UPDATE public.mail_disposition_work SET id='00000000-0000-0000-0000-000000000000' WHERE id='8c000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "mail_disposition_work",
-            "c4_work_action_ck",
-            "UPDATE public.mail_disposition_work SET action='bogus' WHERE id='8c000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "mail_disposition_work",
-            "c4_work_shape_ck",
-            "UPDATE public.mail_disposition_work SET bot_uid=NULL WHERE id='8c000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "mail_disposition_work",
-            "c4_work_time_ck",
-            "UPDATE public.mail_disposition_work SET created_at='infinity' WHERE id='8c000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "mail_disposition_attempts",
-            "c4_attempt_id_ck",
-            "UPDATE public.mail_disposition_attempts SET id='00000000-0000-0000-0000-000000000000' WHERE id='9a000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "mail_disposition_attempts",
-            "c4_attempt_versions_ck",
-            "UPDATE public.mail_disposition_attempts SET fence=0 WHERE id='9a000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "mail_disposition_attempts",
-            "c4_attempt_digest_ck",
-            "UPDATE public.mail_disposition_attempts SET expected_digest=decode('11', 'hex') WHERE id='9a000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "mail_disposition_attempts",
-            "c4_attempt_time_ck",
-            "UPDATE public.mail_disposition_attempts SET prepared_at='infinity' WHERE id='9a000000-0000-4000-8000-000000000001';",
-        ),
+        updates("23503", "mail_disposition_work", "id='8c000000-0000-0000-0000-000000000001'", &[
+("c4_work_decision_fk", "decision_id='deadbeef-0000-4000-8000-000000000001'"),
+("c4_work_observation_fk", "expected_observation_id='deadbeef-0000-4000-8000-000000000002'"),
+]),
+        updates("23514", "mail_disposition_work", "id='8c000000-0000-0000-0000-000000000001'", &[
+("c4_work_id_ck", "id='00000000-0000-0000-0000-000000000000'"),
+("c4_work_action_ck", "action='bogus'"),
+("c4_work_shape_ck", "bot_uid=NULL"),
+("c4_work_time_ck", "created_at='infinity'"),
+]),
+        updates("23514", "mail_disposition_attempts", "id='9a000000-0000-4000-8000-000000000001'", &[
+("c4_attempt_id_ck", "id='00000000-0000-0000-0000-000000000000'"),
+("c4_attempt_versions_ck", "fence=0"),
+("c4_attempt_digest_ck", "expected_digest=decode('11', 'hex')"),
+("c4_attempt_time_ck", "prepared_at='infinity'"),
+]),
         unique(
             "mail_disposition_attempts",
             "c4_attempt_delivery_fence_uq",
@@ -130,61 +84,23 @@ pub fn cases() -> Vec<Case> {
                     expected_digest, prepared_at
              FROM public.mail_disposition_attempts WHERE id='9a000000-0000-4000-8000-000000000001';",
         ),
-        check(
-            "mail_disposition_write_starts",
-            "c4_start_version_ck",
-            "UPDATE public.mail_disposition_write_starts SET fence=0 WHERE work_id='8c000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "mail_disposition_write_starts",
-            "c4_start_time_ck",
-            "UPDATE public.mail_disposition_write_starts SET started_at='infinity' WHERE work_id='8c000000-0000-0000-0000-000000000001';",
-        ),
-        check(
-            "mail_disposition_proofs",
-            "c4_proof_id_ck",
-            "UPDATE public.mail_disposition_proofs SET id='00000000-0000-0000-0000-000000000000' WHERE id='9b000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "mail_disposition_proofs",
-            "c4_proof_kind_ck",
-            "UPDATE public.mail_disposition_proofs SET kind='bogus' WHERE id='9b000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "mail_disposition_proofs",
-            "c4_proof_leg_ck",
-            "UPDATE public.mail_disposition_proofs SET asset_leg='bogus' WHERE id='9b000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "mail_disposition_proofs",
-            "c4_proof_conclusion_ck",
-            "UPDATE public.mail_disposition_proofs SET conclusion='bogus' WHERE id='9b000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "mail_disposition_proofs",
-            "c4_proof_take_decision_ck",
-            "UPDATE public.mail_disposition_proofs SET decision_id=NULL WHERE id='9b000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "mail_disposition_proofs",
-            "c4_proof_validator_ck",
-            "UPDATE public.mail_disposition_proofs SET validator_version='' WHERE id='9b000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "mail_disposition_proofs",
-            "c4_proof_digest_ck",
-            "UPDATE public.mail_disposition_proofs SET digest=decode('11', 'hex') WHERE id='9b000000-0000-4000-8000-000000000001';",
-        ),
-        check(
-            "mail_disposition_proofs",
-            "c4_proof_time_ck",
-            "UPDATE public.mail_disposition_proofs SET proven_at='infinity' WHERE id='9b000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
-            "mail_disposition_proofs",
-            "c4_proof_start_fk",
-            "UPDATE public.mail_disposition_proofs SET attempt_id='deadbeef-0000-4000-8000-000000000003' WHERE id='9b000000-0000-4000-8000-000000000001';",
-        ),
+        updates("23514", "mail_disposition_write_starts", "work_id='8c000000-0000-0000-0000-000000000001'", &[
+("c4_start_version_ck", "fence=0"),
+("c4_start_time_ck", "started_at='infinity'"),
+]),
+        updates("23514", "mail_disposition_proofs", "id='9b000000-0000-4000-8000-000000000001'", &[
+("c4_proof_id_ck", "id='00000000-0000-0000-0000-000000000000'"),
+("c4_proof_kind_ck", "kind='bogus'"),
+("c4_proof_leg_ck", "asset_leg='bogus'"),
+("c4_proof_conclusion_ck", "conclusion='bogus'"),
+("c4_proof_take_decision_ck", "decision_id=NULL"),
+("c4_proof_validator_ck", "validator_version=''"),
+("c4_proof_digest_ck", "digest=decode('11', 'hex')"),
+("c4_proof_time_ck", "proven_at='infinity'"),
+]),
+        updates("23503", "mail_disposition_proofs", "id='9b000000-0000-4000-8000-000000000001'", &[
+("c4_proof_start_fk", "attempt_id='deadbeef-0000-4000-8000-000000000003'"),
+]),
     ];
     cases.push(unique(
         "mail_disposition_write_starts",

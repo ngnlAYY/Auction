@@ -20,6 +20,7 @@ use super::fixtures::{
     seed_scheduled_relist,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 fn confirmation(recovery_id: Uuid, state_version: i64) -> RecoveryConfirmationCommand {
     let action = RecoveryConfirmationAction::Reclaimed;
@@ -51,9 +52,8 @@ async fn recovery_state(pool: &PgPool, recovery_id: Uuid) -> (String, Option<Str
          FROM public.settlement_recoveries WHERE id=$1",
     )
     .bind(recovery_id)
-    .fetch_one(pool)
+    .one(pool, "读取恢复记录")
     .await
-    .expect("读取恢复记录")
 }
 
 async fn recovery_command_count(pool: &PgPool, recovery_id: Uuid) -> i64 {
@@ -61,16 +61,12 @@ async fn recovery_command_count(pool: &PgPool, recovery_id: Uuid) -> i64 {
         "SELECT count(*) FROM public.settlement_recovery_commands WHERE recovery_id=$1",
     )
     .bind(recovery_id)
-    .fetch_one(pool)
+    .one(pool, "读取恢复命令数")
     .await
-    .expect("读取恢复命令数")
 }
 
 async fn audit_count(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM public.audit_records")
-        .fetch_one(pool)
-        .await
-        .expect("读取审计数")
+    sqlx::query_scalar("SELECT count(*) FROM public.audit_records").one(pool, "读取审计数").await
 }
 
 fn equipment_42() -> ListingEquipmentIdentity {
@@ -150,9 +146,8 @@ async fn postgres_scheduled_relist_position_claim_blocks_relist_without_new_lot(
         "SELECT reservation_id, position_id FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取强占用");
+    .one(pool, "读取强占用")
+    .await;
     assert_eq!(holders, (None, Some(position)));
 }
 
@@ -282,9 +277,8 @@ async fn postgres_confirm_entry_preload_mismatch_is_retryable_without_facts() {
                         "UPDATE public.equipment SET external_equipment_id='43' WHERE id=$1",
                     )
                     .bind(equipment_id)
-                    .execute(&pool)
-                    .await
-                    .expect("改变恢复记录指向的装备");
+                    .run(&pool, "改变恢复记录指向的装备")
+                    .await;
                 }
             },
         )
@@ -319,9 +313,8 @@ async fn postgres_scheduled_relist_preload_mismatch_is_retryable_without_facts()
                         "UPDATE public.equipment SET external_equipment_id='43' WHERE id=$1",
                     )
                     .bind(equipment_id)
-                    .execute(&pool)
-                    .await
-                    .expect("改变恢复记录指向的装备");
+                    .run(&pool, "改变恢复记录指向的装备")
+                    .await;
                 }
             },
         )

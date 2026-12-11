@@ -5,6 +5,7 @@ use std::time::Duration;
 use sqlx::PgPool;
 
 use super::fixtures::wait_for_condition;
+use crate::support::query_ext::FetchExt;
 
 /// 观测锁等待的统一预算；只影响失败用例的报告时长。
 const LOCK_WAIT_BUDGET: Duration = Duration::from_secs(10);
@@ -18,9 +19,8 @@ pub async fn lock_wait_observed(pool: &PgPool) -> bool {
                             WHERE datname = current_database() AND wait_event_type = 'Lock'
                               AND pid <> pg_backend_pid())",
         )
-        .fetch_one(pool)
+        .one(pool, "读取锁等待")
         .await
-        .expect("读取锁等待")
     })
     .await
 }

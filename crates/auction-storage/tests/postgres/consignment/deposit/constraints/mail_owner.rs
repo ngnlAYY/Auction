@@ -1,29 +1,16 @@
 //! 旧 owner 恢复接管与隔离解除表的命名约束违反行。
 
-use super::support::Case;
-
-const fn update(table: &'static str, assignment: &'static str, constraint: &'static str) -> Case {
-    Case { table, constraint, state: "23514", sql: assignment }
-}
+use super::support::{Case, cases, updates};
 
 pub fn cases() -> Vec<Case> {
-    vec![
-        update(
-            "settlement_recovery_return_handoffs",
-            "UPDATE public.settlement_recovery_return_handoffs SET id='00000000-0000-0000-0000-000000000000' WHERE id='b9000000-0000-4000-8000-000000000001';",
-            "c4_handoff_id_ck",
-        ),
-        update(
-            "settlement_recovery_return_handoffs",
-            "UPDATE public.settlement_recovery_return_handoffs SET accepted_at='infinity' WHERE id='b9000000-0000-4000-8000-000000000001';",
-            "c4_handoff_time_ck",
-        ),
-        Case {
-            table: "settlement_recovery_return_handoffs",
-            constraint: "c4_handoff_observation_fk",
-            state: "23503",
-            sql: "UPDATE public.settlement_recovery_return_handoffs SET observation_id='deadbeef-0000-4000-8000-00000000000c' WHERE id='b9000000-0000-4000-8000-000000000001';",
-        },
+    cases![
+        updates("23514", "settlement_recovery_return_handoffs", "id='b9000000-0000-4000-8000-000000000001'", &[
+("c4_handoff_id_ck", "id='00000000-0000-0000-0000-000000000000'"),
+("c4_handoff_time_ck", "accepted_at='infinity'"),
+]),
+        updates("23503", "settlement_recovery_return_handoffs", "id='b9000000-0000-4000-8000-000000000001'", &[
+("c4_handoff_observation_fk", "observation_id='deadbeef-0000-4000-8000-00000000000c'"),
+]),
         Case {
             table: "settlement_recovery_return_handoffs",
             constraint: "c4_handoff_mail_identity_fk",
@@ -85,42 +72,16 @@ pub fn cases() -> Vec<Case> {
                   FROM public.settlement_recovery_return_handoffs
                   WHERE id='b9000000-0000-4000-8000-000000000001';",
         },
-        update(
-            "mail_quarantine_releases",
-            "UPDATE public.mail_quarantine_releases SET id='00000000-0000-0000-0000-000000000000' WHERE id='9f000000-0000-4000-8000-000000000001';",
-            "c4_release_id_ck",
-        ),
-        update(
-            "mail_quarantine_releases",
-            "UPDATE public.mail_quarantine_releases SET expected_version=0 WHERE id='9f000000-0000-4000-8000-000000000001';",
-            "c4_release_version_ck",
-        ),
-        update(
-            "mail_quarantine_releases",
-            "UPDATE public.mail_quarantine_releases SET kind='bogus' WHERE id='9f000000-0000-4000-8000-000000000001';",
-            "c4_release_kind_ck",
-        ),
-        update(
-            "mail_quarantine_releases",
-            "UPDATE public.mail_quarantine_releases SET kind='auction_return_case' WHERE id='9f000000-0000-4000-8000-000000000001';",
-            "c4_release_branch_ck",
-        ),
-        update(
-            "mail_quarantine_releases",
-            "UPDATE public.mail_quarantine_releases SET released_at='infinity' WHERE id='9f000000-0000-4000-8000-000000000001';",
-            "c4_release_time_ck",
-        ),
-        Case {
-            table: "mail_quarantine_releases",
-            constraint: "c4_release_quarantine_fk",
-            state: "23503",
-            sql: "UPDATE public.mail_quarantine_releases SET observation_id='84000000-0000-0000-0000-000000000001' WHERE id='9f000000-0000-4000-8000-000000000001';",
-        },
-        Case {
-            table: "mail_quarantine_releases",
-            constraint: "c4_release_decision_fk",
-            state: "23503",
-            sql: "UPDATE public.mail_quarantine_releases SET decision_id='87000000-0000-0000-0000-000000000001' WHERE id='9f000000-0000-4000-8000-000000000001';",
-        },
+        updates("23514", "mail_quarantine_releases", "id='9f000000-0000-4000-8000-000000000001'", &[
+("c4_release_id_ck", "id='00000000-0000-0000-0000-000000000000'"),
+("c4_release_version_ck", "expected_version=0"),
+("c4_release_kind_ck", "kind='bogus'"),
+("c4_release_branch_ck", "kind='auction_return_case'"),
+("c4_release_time_ck", "released_at='infinity'"),
+]),
+        updates("23503", "mail_quarantine_releases", "id='9f000000-0000-4000-8000-000000000001'", &[
+("c4_release_quarantine_fk", "observation_id='84000000-0000-0000-0000-000000000001'"),
+("c4_release_decision_fk", "decision_id='87000000-0000-0000-0000-000000000001'"),
+]),
     ]
 }

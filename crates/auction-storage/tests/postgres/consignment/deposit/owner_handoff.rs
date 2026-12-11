@@ -23,6 +23,7 @@ use super::envelopes::{observation, quarantine_command, repository, seed_base, w
 use crate::recovery_returns::{CodSale, insert_sale, settlement_minute};
 use crate::settlement_returns::{evidence, insert_sent_fulfillment};
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const MID: &str = "555";
 const ISEKAI_MID: &str = "556";
@@ -127,9 +128,8 @@ async fn insert_inbound(
     .bind(decision_code)
     .bind(metadata)
     .bind(subject)
-    .execute(pool)
-    .await
-    .expect("写入退件入站");
+    .run(pool, "写入退件入站")
+    .await;
     return_mail_id
 }
 
@@ -195,9 +195,8 @@ async fn insert_item_obligation(pool: &PgPool, sale: &CodSale, kind: &str) -> Uu
     .bind(obligation_id)
     .bind(kind)
     .bind(sale.payment_obligation)
-    .execute(pool)
-    .await
-    .expect("写入流拍或撤拍返还义务");
+    .run(pool, "写入流拍或撤拍返还义务")
+    .await;
     obligation_id
 }
 
@@ -322,9 +321,8 @@ async fn insert_recovery(
     .bind(sale.seller_obligation)
     .bind(sale.refund_obligation)
     .bind(created_at)
-    .execute(pool)
-    .await
-    .expect("写入恢复记录");
+    .run(pool, "写入恢复记录")
+    .await;
     recovery_id
 }
 
@@ -343,9 +341,8 @@ async fn insert_isekai_recovery_obligations(pool: &PgPool, sale: &CodSale) -> (U
     )
     .bind(carrier)
     .bind(sale.payment_obligation)
-    .execute(pool)
-    .await
-    .expect("写入 isekai 载体付款义务");
+    .run(pool, "写入 isekai 载体付款义务")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_obligations
             (id, auction_id, lot_id, world_id, origin_command_id, policy_version,
@@ -358,9 +355,8 @@ async fn insert_isekai_recovery_obligations(pool: &PgPool, sale: &CodSale) -> (U
     .bind(handoff)
     .bind(carrier)
     .bind(sale.payment_obligation)
-    .execute(pool)
-    .await
-    .expect("写入 isekai 交割义务");
+    .run(pool, "写入 isekai 交割义务")
+    .await;
     (carrier, handoff)
 }
 
@@ -373,17 +369,15 @@ async fn seed_isekai_observation(pool: &PgPool) {
         "SELECT id FROM public.mail_envelope_observations
          WHERE remote_observation_id = 'obs-quarantine'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取 main 隔离观察");
+    .one(pool, "读取 main 隔离观察")
+    .await;
     sqlx::query(
         "UPDATE public.credential_keys
          SET status = 'disabled', state_version = state_version + 1, updated_at = clock_timestamp()
          WHERE credential_kind = 'mail_cookie' AND status = 'active'",
     )
-    .execute(pool)
-    .await
-    .expect("停用 main 邮件凭据");
+    .run(pool, "停用 main 邮件凭据")
+    .await;
     sqlx::query(
         "INSERT INTO public.credential_keys
             (id, credential_kind, scope, label, ciphertext, nonce, encryption_key_id,
@@ -394,9 +388,8 @@ async fn seed_isekai_observation(pool: &PgPool) {
     )
     .bind(credential)
     .bind(at("2026-01-01T00:00:00Z"))
-    .execute(pool)
-    .await
-    .expect("写入 isekai 邮件凭据");
+    .run(pool, "写入 isekai 邮件凭据")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_evidence_sessions
             (id, bot_uid, world_id, player_name, credential_id, credential_version,
@@ -407,9 +400,8 @@ async fn seed_isekai_observation(pool: &PgPool) {
     .bind(credential)
     .bind(at("2026-01-01T01:00:00Z"))
     .bind([0x34_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入 isekai 证据会话");
+    .run(pool, "写入 isekai 证据会话")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_originals
             (bot_uid, world_id, external_mid, first_session_id, received_minute_raw,
@@ -419,9 +411,8 @@ async fn seed_isekai_observation(pool: &PgPool) {
     .bind(ISEKAI_MID)
     .bind(session)
     .bind(at("2026-01-01T03:00:00Z"))
-    .execute(pool)
-    .await
-    .expect("写入 isekai 原信");
+    .run(pool, "写入 isekai 原信")
+    .await;
     let inserted = sqlx::query(
         "INSERT INTO public.mail_envelope_observations
             (id, bot_uid, world_id, external_mid, remote_observation_id, session_id,
@@ -440,9 +431,8 @@ async fn seed_isekai_observation(pool: &PgPool) {
     .bind(ISEKAI_MID)
     .bind(session)
     .bind(source_observation)
-    .execute(pool)
-    .await
-    .expect("写入 isekai 隔离观察");
+    .run(pool, "写入 isekai 隔离观察")
+    .await;
     assert_eq!(inserted.rows_affected(), 1, "isekai 观察必须从 main 观察派生");
 }
 
@@ -503,9 +493,8 @@ pub(in crate::consignment) async fn create_quarantine(
         "SELECT id FROM public.mail_envelope_observations WHERE quarantine_id=$1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取隔离内观察");
+    .one(pool, "读取隔离内观察")
+    .await;
     let advanced_observation = Uuid::new_v4();
     let mut transaction = pool.begin().await.expect("开始补证事务");
     sqlx::query(
@@ -537,9 +526,8 @@ pub(in crate::consignment) async fn create_quarantine(
     .bind(format!("legacy-{}", Uuid::new_v4()))
     .bind(source_id)
     .bind(owner_name(owner))
-    .execute(&mut *transaction)
-    .await
-    .expect("追加旧 owner 观察");
+    .run(&mut *transaction, "追加旧 owner 观察")
+    .await;
     transaction.commit().await.expect("提交补证事务");
     (quarantine.quarantine_id, advanced_observation)
 }
@@ -548,7 +536,7 @@ pub(in crate::consignment) async fn release(
     repo: &auction_storage::DepositRepository,
     quarantine_id: Uuid,
     observation_id: Uuid,
-    kind: auction_domain::consignment::deposit::ReleaseKind,
+    kind: ReleaseKind,
     command_id: CommandId,
 ) -> Result<ReleaseReceipt, auction_application::consignment::ConsignmentError> {
     repo.release_quarantine(ReleaseQuarantineCommand {
@@ -566,11 +554,21 @@ pub(in crate::consignment) async fn release(
     .await
 }
 
+/// 以随机命令号解除隔离的 `release` 简写。
+pub(in crate::consignment) async fn release_new(
+    repo: &auction_storage::DepositRepository,
+    quarantine_id: Uuid,
+    observation_id: Uuid,
+    kind: ReleaseKind,
+) -> Result<ReleaseReceipt, auction_application::consignment::ConsignmentError> {
+    release(repo, quarantine_id, observation_id, kind, CommandId::from_uuid(Uuid::new_v4())).await
+}
+
 async fn release_retry(
     repo: &auction_storage::DepositRepository,
     quarantine_id: Uuid,
     observation_id: Uuid,
-    kind: auction_domain::consignment::deposit::ReleaseKind,
+    kind: ReleaseKind,
     command_id: CommandId,
 ) -> Result<ReleaseReceipt, auction_application::consignment::ConsignmentError> {
     let mut last_error = None;
@@ -609,9 +607,8 @@ pub(in crate::consignment) async fn assert_return_case_written(
          FROM public.settlement_return_evidence WHERE return_mail_id = $1",
         )
         .bind(fixture.return_mail_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取退件证据");
+        .one(pool, "读取退件证据")
+        .await;
     assert_eq!(
         evidence_row,
         (
@@ -627,9 +624,8 @@ pub(in crate::consignment) async fn assert_return_case_written(
          FROM public.settlement_return_cases WHERE return_mail_id = $1",
     )
     .bind(fixture.return_mail_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取退件案件");
+    .one(pool, "读取退件案件")
+    .await;
     assert_eq!(
         case_row,
         (
@@ -645,9 +641,8 @@ pub(in crate::consignment) async fn assert_return_case_written(
          FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(fixture.obligation_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取履约");
+    .one(pool, "读取履约")
+    .await;
     assert_eq!(
         fulfillment,
         ("manual_reconcile".to_owned(), Some("settlement_mail_returned".to_owned()), 4)
@@ -675,9 +670,8 @@ async fn seed_return_case_evidence(pool: &PgPool, return_mail_id: Uuid, obligati
     )
     .bind(return_mail_id)
     .bind(obligation_id)
-    .execute(pool)
-    .await
-    .expect("写入先到的案件证据");
+    .run(pool, "写入先到的案件证据")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_return_cases
             (return_mail_id, world_id, obligation_id, delivery_id, dispatch_no, status,
@@ -687,18 +681,16 @@ async fn seed_return_case_evidence(pool: &PgPool, return_mail_id: Uuid, obligati
     )
     .bind(return_mail_id)
     .bind(obligation_id)
-    .execute(pool)
-    .await
-    .expect("写入先到的案件");
+    .run(pool, "写入先到的案件")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_return_events
             (return_mail_id, case_version, event_kind, status, details, occurred_at)
          VALUES ($1, 1, 'opened', 'quarantined', '{}'::jsonb, now())",
     )
     .bind(return_mail_id)
-    .execute(pool)
-    .await
-    .expect("写入先到的案件事件");
+    .run(pool, "写入先到的案件事件")
+    .await;
 }
 
 async fn seed_foreign_link(pool: &PgPool, inbound_id: Uuid, source_observation_id: Uuid) {
@@ -718,9 +710,8 @@ async fn seed_foreign_link(pool: &PgPool, inbound_id: Uuid, source_observation_i
     .bind(foreign_session_id)
     .bind([0x44_u8; 32].as_slice())
     .bind(source_observation_id)
-    .execute(pool)
-    .await
-    .expect("写入另一认证 Bot 的证据会话");
+    .run(pool, "写入另一认证 Bot 的证据会话")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_originals
             (bot_uid, world_id, external_mid, first_session_id, received_minute_raw,
@@ -731,9 +722,8 @@ async fn seed_foreign_link(pool: &PgPool, inbound_id: Uuid, source_observation_i
          WHERE bot_uid = '12345' AND world_id = 'main' AND external_mid = '555'",
     )
     .bind(foreign_session_id)
-    .execute(pool)
-    .await
-    .expect("写入另一认证 Bot 的原信");
+    .run(pool, "写入另一认证 Bot 的原信")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_envelope_observations
             (id, bot_uid, world_id, external_mid, remote_observation_id, session_id,
@@ -750,9 +740,8 @@ async fn seed_foreign_link(pool: &PgPool, inbound_id: Uuid, source_observation_i
     .bind(foreign_observation_id)
     .bind(source_observation_id)
     .bind(foreign_session_id)
-    .execute(pool)
-    .await
-    .expect("写入另一认证 Bot 的观察");
+    .run(pool, "写入另一认证 Bot 的观察")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_original_links
             (inbound_id, mailbox_key, external_mid, bot_uid, world_id, auth_observation_id)
@@ -760,9 +749,8 @@ async fn seed_foreign_link(pool: &PgPool, inbound_id: Uuid, source_observation_i
     )
     .bind(inbound_id)
     .bind(foreign_observation_id)
-    .execute(pool)
-    .await
-    .expect("写入另一认证 Bot 的原信映射");
+    .run(pool, "写入另一认证 Bot 的原信映射")
+    .await;
 }
 
 #[tokio::test]
@@ -791,15 +779,10 @@ async fn postgres_quarantine_hands_payout_and_item_returns_to_original_case() {
         let (quarantine_id, observation_id) =
             create_quarantine(&database, &repo, owner, false).await;
         let deliveries_before = count(pool, "SELECT count(*) FROM public.deliveries").await;
-        let receipt = release(
-            &repo,
-            quarantine_id,
-            observation_id,
-            auction_domain::consignment::deposit::ReleaseKind::AuctionReturnCase,
-            CommandId::from_uuid(Uuid::new_v4()),
-        )
-        .await
-        .expect("旧案件交接成功");
+        let receipt =
+            release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionReturnCase)
+                .await
+                .expect("旧案件交接成功");
         assert_eq!(receipt.obligation_id, Some(fixture.obligation_id));
         assert_eq!(receipt.return_mail_id, Some(fixture.return_mail_id));
         assert_eq!(receipt.return_evidence_id, Some(fixture.return_mail_id));
@@ -829,15 +812,9 @@ async fn postgres_unknown_refund_obligation_creates_one_unbound_case() {
     let repo = repository(&database).await;
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::BuyerRefund, false).await;
-    let receipt = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        auction_domain::consignment::deposit::ReleaseKind::AuctionReturnCase,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect("未知义务仍建立原案");
+    let receipt = release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionReturnCase)
+        .await
+        .expect("未知义务仍建立原案");
     assert_eq!(receipt.obligation_id, None);
     assert_eq!(receipt.return_mail_id, Some(return_mail_id));
     assert_eq!(receipt.return_evidence_id, Some(return_mail_id));
@@ -846,18 +823,16 @@ async fn postgres_unknown_refund_obligation_creates_one_unbound_case() {
          FROM public.settlement_return_evidence WHERE return_mail_id = $1",
     )
     .bind(return_mail_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取未知义务证据");
+    .one(pool, "读取未知义务证据")
+    .await;
     assert_eq!(evidence_row, ("unbound".to_owned(), "obligation_unknown".to_owned(), None));
     let case_row: (String, Option<Uuid>) = sqlx::query_as(
         "SELECT status, obligation_id FROM public.settlement_return_cases
          WHERE return_mail_id = $1",
     )
     .bind(return_mail_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取未知义务案件");
+    .one(pool, "读取未知义务案件")
+    .await;
     assert_eq!(case_row, ("quarantined".to_owned(), None));
     assert_no_asset_side_effects(pool, 0).await;
     pool.close().await;
@@ -873,15 +848,9 @@ async fn postgres_quarantine_hands_legacy_refund_to_original_case() {
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::BuyerRefund, false).await;
     let deliveries_before = count(pool, "SELECT count(*) FROM public.deliveries").await;
-    let receipt = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        auction_domain::consignment::deposit::ReleaseKind::AuctionReturnCase,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect("旧退款交接成功");
+    let receipt = release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionReturnCase)
+        .await
+        .expect("旧退款交接成功");
     assert_eq!(receipt.obligation_id, Some(fixture.obligation_id));
     assert_return_case_written(pool, &fixture, SettlementReturnReason::ReturnedAssetsMatch).await;
     assert_no_asset_side_effects(pool, deliveries_before).await;
@@ -908,15 +877,10 @@ async fn postgres_quarantine_hands_three_recovery_legs_to_original_recovery() {
         let (quarantine_id, observation_id) =
             create_quarantine(&database, &repo, owner, isekai).await;
         let deliveries_before = count(pool, "SELECT count(*) FROM public.deliveries").await;
-        let receipt = release(
-            &repo,
-            quarantine_id,
-            observation_id,
-            auction_domain::consignment::deposit::ReleaseKind::AuctionRecoveryReturn,
-            CommandId::from_uuid(Uuid::new_v4()),
-        )
-        .await
-        .expect("恢复腿交接成功");
+        let receipt =
+            release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionRecoveryReturn)
+                .await
+                .expect("恢复腿交接成功");
         assert_eq!(receipt.obligation_id, Some(fixture.obligation_id));
         assert_eq!(receipt.return_mail_id, Some(fixture.return_mail_id));
         assert_eq!(receipt.recovery_id, Some(fixture.recovery_id));
@@ -964,21 +928,14 @@ async fn postgres_handed_off_mismatched_payment_is_consumed_once() {
          WHERE id = $1",
     )
     .bind(fixture.return_mail_id)
-    .execute(pool)
-    .await
-    .expect("改写退回资产");
+    .run(pool, "改写退回资产")
+    .await;
     let repo = repository(&database).await;
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::WinnerEquipmentCod, false).await;
-    release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        auction_domain::consignment::deposit::ReleaseKind::AuctionRecoveryReturn,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect("资产不符不是移交门槛");
+    release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionRecoveryReturn)
+        .await
+        .expect("资产不符不是移交门槛");
     assert_eq!(
         count(pool, "SELECT count(*) FROM public.settlement_recovery_return_consumptions").await,
         0
@@ -1016,9 +973,8 @@ async fn seed_authorizing_case(pool: &PgPool) -> Uuid {
          VALUES ($1, 'unbound', 'evidence_invalid', NULL, NULL, NULL, now())",
     )
     .bind(mail_id)
-    .execute(pool)
-    .await
-    .expect("写入授权案件证据");
+    .run(pool, "写入授权案件证据")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_return_cases
             (return_mail_id, world_id, obligation_id, delivery_id, dispatch_no, status,
@@ -1027,18 +983,16 @@ async fn seed_authorizing_case(pool: &PgPool) -> Uuid {
                  now(), now())",
     )
     .bind(mail_id)
-    .execute(pool)
-    .await
-    .expect("写入授权案件");
+    .run(pool, "写入授权案件")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_return_events
             (return_mail_id, case_version, event_kind, status, details, occurred_at)
          VALUES ($1, 1, 'opened', 'quarantined', '{}'::jsonb, now())",
     )
     .bind(mail_id)
-    .execute(pool)
-    .await
-    .expect("写入授权案件事件");
+    .run(pool, "写入授权案件事件")
+    .await;
     mail_id
 }
 
@@ -1069,9 +1023,8 @@ async fn insert_resend_delivery(
     .bind(sending_at)
     .bind(format!("mooglemail:main:send:{}", 680_000_000 + delivery_id.as_u128() % 1_000_000))
     .bind(Uuid::new_v4())
-    .execute(pool)
-    .await
-    .expect("写入补寄投递");
+    .run(pool, "写入补寄投递")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_obligation_fulfillments
             (obligation_id, execution_state, state_version, dispatch_world,
@@ -1087,9 +1040,8 @@ async fn insert_resend_delivery(
     .bind(Uuid::new_v4())
     .bind(Uuid::new_v4())
     .bind(sending_at)
-    .execute(pool)
-    .await
-    .expect("写入补寄履约");
+    .run(pool, "写入补寄履约")
+    .await;
 }
 
 #[tokio::test]
@@ -1117,9 +1069,8 @@ async fn postgres_resend_without_bound_body_stays_in_original_case() {
     .bind(sale.seller_obligation)
     .bind(reference.delivery_id)
     .bind(authorizing_case)
-    .execute(pool)
-    .await
-    .expect("登记补寄派发");
+    .run(pool, "登记补寄派发")
+    .await;
     let return_mail_id = insert_mail(
         pool,
         "main",
@@ -1138,24 +1089,17 @@ async fn postgres_resend_without_bound_body_stays_in_original_case() {
     let repo = repository(&database).await;
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::SellerPayout, false).await;
-    let receipt = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        auction_domain::consignment::deposit::ReleaseKind::AuctionReturnCase,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect("缺正文证明仍交还原案");
+    let receipt = release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionReturnCase)
+        .await
+        .expect("缺正文证明仍交还原案");
     assert_eq!(receipt.return_mail_id, Some(return_mail_id));
     let case_row: (String, String, Option<Uuid>, Option<i32>, Option<Uuid>) = sqlx::query_as(
         "SELECT status, reason_code, delivery_id, dispatch_no, obligation_id
          FROM public.settlement_return_cases WHERE return_mail_id = $1",
     )
     .bind(return_mail_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取补寄未绑定案件");
+    .one(pool, "读取补寄未绑定案件")
+    .await;
     assert_eq!(
         case_row,
         (
@@ -1171,9 +1115,8 @@ async fn postgres_resend_without_bound_body_stays_in_original_case() {
          FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(sale.seller_obligation)
-    .fetch_one(pool)
-    .await
-    .expect("读取未迁移履约");
+    .one(pool, "读取未迁移履约")
+    .await;
     assert_eq!(fulfillment, ("enqueued".to_owned(), 3));
     assert_eq!(
         count(
@@ -1235,9 +1178,8 @@ async fn resend_return_with_body_digest(
     .bind(reference.delivery_id)
     .bind(Uuid::new_v4())
     .bind(sending_at)
-    .execute(pool)
-    .await
-    .expect("写入补寄发送围栏");
+    .run(pool, "写入补寄发送围栏")
+    .await;
     let authorizing_case = seed_authorizing_case(pool).await;
     sqlx::query(
         "INSERT INTO public.settlement_fulfillment_dispatches
@@ -1247,9 +1189,8 @@ async fn resend_return_with_body_digest(
     .bind(sale.seller_obligation)
     .bind(reference.delivery_id)
     .bind(authorizing_case)
-    .execute(pool)
-    .await
-    .expect("登记补寄派发");
+    .run(pool, "登记补寄派发")
+    .await;
     let return_mail_id = insert_mail(
         pool,
         "main",
@@ -1271,15 +1212,9 @@ async fn resend_return_with_body_digest(
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::SellerPayout, false).await;
     let before = resend_zero_delta(pool).await;
-    let receipt = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        auction_domain::consignment::deposit::ReleaseKind::AuctionReturnCase,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect("交还原案");
+    let receipt = release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionReturnCase)
+        .await
+        .expect("交还原案");
     assert_eq!(receipt.return_mail_id, Some(return_mail_id));
     // 交接只建原案件：不新增投递、POST、Take/Return、补寄派发或资金分录。
     assert_eq!(resend_zero_delta(pool).await, before);
@@ -1289,9 +1224,8 @@ async fn resend_return_with_body_digest(
              FROM public.settlement_return_cases WHERE return_mail_id = $1",
         )
         .bind(return_mail_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取补寄退件案件");
+        .one(pool, "读取补寄退件案件")
+        .await;
     pool.close().await;
     (status, reason, delivery_id, dispatch_no, reference.delivery_id)
 }
@@ -1322,9 +1256,8 @@ async fn preinsert_archived_final(pool: &PgPool) -> Uuid {
          WHERE bot_uid = '12345' AND world_id = 'main' AND external_mid = $1",
     )
     .bind(MID)
-    .fetch_one(pool)
-    .await
-    .expect("读取首次隔离决定");
+    .one(pool, "读取首次隔离决定")
+    .await;
     let decision_id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO public.mail_final_dispositions
@@ -1336,9 +1269,8 @@ async fn preinsert_archived_final(pool: &PgPool) -> Uuid {
     .bind(decision_id)
     .bind(observation_id)
     .bind(command_id)
-    .execute(pool)
-    .await
-    .expect("预写冲突最终决定");
+    .run(pool, "预写冲突最终决定")
+    .await;
     decision_id
 }
 
@@ -1346,9 +1278,8 @@ async fn assert_quarantine_active(pool: &PgPool, quarantine_id: Uuid, version: i
     let state: (String, i64) =
         sqlx::query_as("SELECT state, version FROM public.mail_quarantines WHERE id = $1")
             .bind(quarantine_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取隔离状态");
+            .one(pool, "读取隔离状态")
+            .await;
     assert_eq!(state, ("active".to_owned(), version));
 }
 
@@ -1362,15 +1293,9 @@ async fn postgres_original_case_release_race_rolls_back_or_commits_once() {
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::BuyerRefund, false).await;
     let preexisting_final = preinsert_archived_final(pool).await;
-    let error = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        auction_domain::consignment::deposit::ReleaseKind::AuctionReturnCase,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect_err("冲突最终决定必须让整笔解除回滚");
+    let error = release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionReturnCase)
+        .await
+        .expect_err("冲突最终决定必须让整笔解除回滚");
     assert!(matches!(error, auction_application::consignment::ConsignmentError::Unavailable));
     assert_quarantine_active(pool, quarantine_id, 2).await;
     assert_eq!(count(pool, "SELECT count(*) FROM public.mail_quarantine_releases").await, 0);
@@ -1395,18 +1320,16 @@ async fn postgres_original_case_release_race_rolls_back_or_commits_once() {
          WHERE bot_uid = '12345' AND world_id = 'main' AND external_mid = $1",
     )
     .bind(MID)
-    .fetch_one(pool)
-    .await
-    .expect("读取最终决定");
+    .one(pool, "读取最终决定")
+    .await;
     assert_eq!(final_rows, (1, Some(preexisting_final)));
     let fulfillment: (String, i64) = sqlx::query_as(
         "SELECT execution_state, state_version
          FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(fixture.obligation_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取回滚后履约");
+    .one(pool, "读取回滚后履约")
+    .await;
     assert_eq!(fulfillment, ("enqueued".to_owned(), 3));
     pool.close().await;
 
@@ -1420,18 +1343,12 @@ async fn postgres_original_case_release_race_rolls_back_or_commits_once() {
     let admin = CommandId::from_uuid(Uuid::new_v4());
     let automatic = CommandId::from_uuid(Uuid::new_v4());
     let (admin_result, automatic_result, consumer_result) = tokio::join!(
+        release_retry(&repo, quarantine_id, observation_id, ReleaseKind::AuctionReturnCase, admin,),
         release_retry(
             &repo,
             quarantine_id,
             observation_id,
-            auction_domain::consignment::deposit::ReleaseKind::AuctionReturnCase,
-            admin,
-        ),
-        release_retry(
-            &repo,
-            quarantine_id,
-            observation_id,
-            auction_domain::consignment::deposit::ReleaseKind::AuctionReturnCase,
+            ReleaseKind::AuctionReturnCase,
             automatic,
         ),
         runtime.consume_due_settlement_return(Timestamp::now()),
@@ -1449,15 +1366,10 @@ async fn postgres_original_case_release_race_rolls_back_or_commits_once() {
     assert_eq!(count(pool, "SELECT count(*) FROM public.settlement_return_evidence").await, 1);
     assert_eq!(count(pool, "SELECT count(*) FROM public.settlement_return_cases").await, 1);
     assert_eq!(count(pool, "SELECT count(*) FROM public.mail_final_dispositions").await, 1);
-    let replay = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        auction_domain::consignment::deposit::ReleaseKind::AuctionReturnCase,
-        admin,
-    )
-    .await
-    .expect("同命令重放");
+    let replay =
+        release(&repo, quarantine_id, observation_id, ReleaseKind::AuctionReturnCase, admin)
+            .await
+            .expect("同命令重放");
     assert_eq!(replay.release_id, admin_receipt.release_id);
     assert_eq!(replay.return_mail_id, admin_receipt.return_mail_id);
     pool.close().await;
@@ -1473,15 +1385,10 @@ async fn postgres_recovery_release_race_rolls_back_or_commits_once() {
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::WinnerEquipmentCod, false).await;
     let preexisting_final = preinsert_archived_final(pool).await;
-    let error = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        auction_domain::consignment::deposit::ReleaseKind::AuctionRecoveryReturn,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect_err("冲突最终决定必须让恢复接管回滚");
+    let error =
+        release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionRecoveryReturn)
+            .await
+            .expect_err("冲突最终决定必须让恢复接管回滚");
     assert!(matches!(error, auction_application::consignment::ConsignmentError::Unavailable));
     assert_quarantine_active(pool, quarantine_id, 2).await;
     assert_eq!(count(pool, "SELECT count(*) FROM public.mail_quarantine_releases").await, 0);
@@ -1504,9 +1411,8 @@ async fn postgres_recovery_release_race_rolls_back_or_commits_once() {
          WHERE bot_uid = '12345' AND world_id = 'main' AND external_mid = $1",
     )
     .bind(MID)
-    .fetch_one(pool)
-    .await
-    .expect("读取最终决定");
+    .one(pool, "读取最终决定")
+    .await;
     assert_eq!(final_rows, (1, Some(preexisting_final)));
     pool.close().await;
 
@@ -1523,7 +1429,7 @@ async fn postgres_recovery_release_race_rolls_back_or_commits_once() {
             &repo,
             quarantine_id,
             observation_id,
-            auction_domain::consignment::deposit::ReleaseKind::AuctionRecoveryReturn,
+            ReleaseKind::AuctionRecoveryReturn,
             command_id,
         ),
         runtime.record_due_return(Timestamp::now()),
@@ -1563,7 +1469,7 @@ async fn postgres_recovery_release_race_rolls_back_or_commits_once() {
         &repo,
         quarantine_id,
         observation_id,
-        auction_domain::consignment::deposit::ReleaseKind::AuctionRecoveryReturn,
+        ReleaseKind::AuctionRecoveryReturn,
         command_id,
     )
     .await
@@ -1625,9 +1531,8 @@ async fn return_write_snapshot(
          FROM public.settlement_return_evidence WHERE return_mail_id = $1",
     )
     .bind(return_mail_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取证据快照");
+    .one(pool, "读取证据快照")
+    .await;
     let case = sqlx::query_as::<_, CaseSnapshot>(
         "SELECT return_mail_id, world_id, obligation_id, delivery_id, dispatch_no, status,
                 reason_code, resend_limit, resend_dispatch_no, case_version, recheck_count,
@@ -1635,9 +1540,8 @@ async fn return_write_snapshot(
          FROM public.settlement_return_cases WHERE return_mail_id = $1",
     )
     .bind(return_mail_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取案件快照");
+    .one(pool, "读取案件快照")
+    .await;
     let events = sqlx::query_as::<_, EventSnapshot>(
         "SELECT return_mail_id, case_version, event_kind, status, command_id, actor_id,
                 details, occurred_at
@@ -1645,18 +1549,16 @@ async fn return_write_snapshot(
          ORDER BY case_version",
     )
     .bind(return_mail_id)
-    .fetch_all(pool)
-    .await
-    .expect("读取事件快照");
+    .all(pool, "读取事件快照")
+    .await;
     let fulfillment = sqlx::query_as::<_, FulfillmentSnapshot>(
         "SELECT execution_state, state_version, last_error_code, claim_token, claimed_at,
                 claim_expires_at, next_attempt_at, completed_at, updated_at
          FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(obligation_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取履约快照");
+    .one(pool, "读取履约快照")
+    .await;
     let audits = sqlx::query_as::<_, AuditSnapshot>(
         "SELECT occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
                 source, metadata
@@ -1666,9 +1568,8 @@ async fn return_write_snapshot(
          ORDER BY occurred_at",
     )
     .bind(obligation_id.to_string())
-    .fetch_all(pool)
-    .await
-    .expect("读取审计快照");
+    .all(pool, "读取审计快照")
+    .await;
     ReturnWriteSnapshot { evidence, case, events, fulfillment, audits }
 }
 
@@ -1727,23 +1628,16 @@ async fn postgres_batch_and_handoff_write_identical_return_facts() {
     let repo = repository(&handoff_database).await;
     let (quarantine_id, observation_id) =
         create_quarantine(&handoff_database, &repo, LegacyAuctionOwner::BuyerRefund, false).await;
-    let receipt = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        auction_domain::consignment::deposit::ReleaseKind::AuctionReturnCase,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect("交接成功");
+    let receipt = release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionReturnCase)
+        .await
+        .expect("交接成功");
     assert_eq!(receipt.return_mail_id, Some(handoff_mail));
     let now: Timestamp = sqlx::query_scalar(
         "SELECT released_at FROM public.mail_quarantine_releases WHERE quarantine_id = $1",
     )
     .bind(quarantine_id)
-    .fetch_one(handoff_pool)
-    .await
-    .expect("读取交接时刻");
+    .one(handoff_pool, "读取交接时刻")
+    .await;
     let consumed = batch_runtime
         .consume_due_settlement_return(now)
         .await
@@ -1866,15 +1760,10 @@ async fn postgres_recovery_release_requires_unique_evidence_obligation() {
     let repo = repository(&database).await;
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::WinnerEquipmentCod, false).await;
-    let error = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        ReleaseKind::AuctionRecoveryReturn,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect_err("证据义务没有对应恢复记录时必须失败关闭");
+    let error =
+        release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionRecoveryReturn)
+            .await
+            .expect_err("证据义务没有对应恢复记录时必须失败关闭");
     assert!(matches!(error, auction_application::consignment::ConsignmentError::Unavailable));
     assert_quarantine_active(pool, quarantine_id, 2).await;
     assert_eq!(count(pool, "SELECT count(*) FROM public.mail_quarantine_releases").await, 0);
@@ -1917,15 +1806,10 @@ async fn postgres_recovery_release_requires_unique_evidence_obligation() {
     let repo = repository(&database).await;
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::WinnerEquipmentCod, false).await;
-    let error = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        ReleaseKind::AuctionRecoveryReturn,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect_err("同一证据义务命中两条恢复记录时必须失败关闭");
+    let error =
+        release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionRecoveryReturn)
+            .await
+            .expect_err("同一证据义务命中两条恢复记录时必须失败关闭");
     assert!(matches!(error, auction_application::consignment::ConsignmentError::Unavailable));
     assert_quarantine_active(pool, quarantine_id, 2).await;
     assert_eq!(count(pool, "SELECT count(*) FROM public.mail_quarantine_releases").await, 0);
@@ -1994,21 +1878,14 @@ async fn postgres_recovery_handoff_consumes_quarantined_decision_once() {
         "UPDATE public.inbound_mail SET decision_code = 'suspected_system_rts' WHERE id = $1",
     )
     .bind(fixture.return_mail_id)
-    .execute(pool)
-    .await
-    .expect("把退件改成隔离后才交给恢复的形状");
+    .run(pool, "把退件改成隔离后才交给恢复的形状")
+    .await;
     let repo = repository(&database).await;
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::WinnerEquipmentCod, false).await;
-    release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        ReleaseKind::AuctionRecoveryReturn,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect("隔离后才交给恢复的退件必须接管成功");
+    release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionRecoveryReturn)
+        .await
+        .expect("隔离后才交给恢复的退件必须接管成功");
     assert_eq!(
         count(pool, "SELECT count(*) FROM public.settlement_recovery_return_handoffs").await,
         1
@@ -2043,9 +1920,8 @@ async fn postgres_recovery_handoff_for_other_recovery_is_not_consumed() {
         "UPDATE public.inbound_mail SET decision_code = 'suspected_system_rts' WHERE id = $1",
     )
     .bind(fixture.return_mail_id)
-    .execute(pool)
-    .await
-    .expect("把退件改成只能靠接管分支消费的形状");
+    .run(pool, "把退件改成只能靠接管分支消费的形状")
+    .await;
     let repo = repository(&database).await;
     let (_, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::WinnerEquipmentCod, false).await;
@@ -2078,9 +1954,8 @@ async fn postgres_recovery_handoff_for_other_recovery_is_not_consumed() {
     .bind(other_recovery)
     .bind(other_sale.payment_obligation)
     .bind(observation_id)
-    .execute(pool)
-    .await
-    .expect("写入指向另一条恢复记录的接管");
+    .run(pool, "写入指向另一条恢复记录的接管")
+    .await;
     let advance = runtime.record_due_return(Timestamp::now()).await.expect("旧恢复消费不报错");
     assert!(advance.is_none(), "接管引用指向别的恢复记录时不得消费");
     assert_eq!(
@@ -2108,15 +1983,9 @@ async fn postgres_return_case_and_recovery_paths_are_mutually_exclusive() {
     let repo = repository(&database).await;
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::SellerPayout, false).await;
-    let error = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        ReleaseKind::AuctionReturnCase,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect_err("恢复拥有的系统 RTS 不得由案件流程消费");
+    let error = release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionReturnCase)
+        .await
+        .expect_err("恢复拥有的系统 RTS 不得由案件流程消费");
     assert!(matches!(error, auction_application::consignment::ConsignmentError::Unavailable));
     assert_quarantine_active(pool, quarantine_id, 2).await;
     assert_eq!(count(pool, "SELECT count(*) FROM public.mail_quarantine_releases").await, 0);
@@ -2140,15 +2009,10 @@ async fn postgres_return_case_and_recovery_paths_are_mutually_exclusive() {
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::WinnerEquipmentCod, false).await;
     seed_return_case_evidence(pool, fixture.return_mail_id, fixture.payment_obligation_id).await;
-    let error = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        ReleaseKind::AuctionRecoveryReturn,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect_err("已有案件证据的退件不得交给恢复");
+    let error =
+        release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionRecoveryReturn)
+            .await
+            .expect_err("已有案件证据的退件不得交给恢复");
     assert!(matches!(error, auction_application::consignment::ConsignmentError::Unavailable));
     assert_quarantine_active(pool, quarantine_id, 2).await;
     assert_eq!(count(pool, "SELECT count(*) FROM public.mail_quarantine_releases").await, 0);
@@ -2229,21 +2093,15 @@ async fn postgres_recovery_handoff_rejects_unproven_source() {
     let fixture = seed_recovery(pool, 7_510_051, RecoveryFixture::MainEquipmentCod).await;
     sqlx::query("UPDATE public.inbound_mail SET sender = 'FakeSellerOne' WHERE id = $1")
         .bind(fixture.return_mail_id)
-        .execute(pool)
-        .await
-        .expect("改写非系统发件人");
+        .run(pool, "改写非系统发件人")
+        .await;
     let repo = repository(&database).await;
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::WinnerEquipmentCod, false).await;
-    let error = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        ReleaseKind::AuctionRecoveryReturn,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect_err("非系统发件人不得交给恢复");
+    let error =
+        release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionRecoveryReturn)
+            .await
+            .expect_err("非系统发件人不得交给恢复");
     assert!(matches!(error, auction_application::consignment::ConsignmentError::Unavailable));
     assert_quarantine_active(pool, quarantine_id, 2).await;
     assert_eq!(count(pool, "SELECT count(*) FROM public.mail_quarantine_releases").await, 0);
@@ -2260,21 +2118,15 @@ async fn postgres_recovery_handoff_rejects_unproven_source() {
     sqlx::query("UPDATE public.inbound_mail SET subject = $2 WHERE id = $1")
         .bind(fixture.return_mail_id)
         .bind(format!("[RTS] Auction buyer refund [{}]", fixture.payment_obligation_id))
-        .execute(pool)
-        .await
-        .expect("改写非规范主题");
+        .run(pool, "改写非规范主题")
+        .await;
     let repo = repository(&database).await;
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::WinnerEquipmentCod, false).await;
-    let error = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        ReleaseKind::AuctionRecoveryReturn,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect_err("主题与义务种类不符不得交给恢复");
+    let error =
+        release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionRecoveryReturn)
+            .await
+            .expect_err("主题与义务种类不符不得交给恢复");
     assert!(matches!(error, auction_application::consignment::ConsignmentError::Unavailable));
     assert_quarantine_active(pool, quarantine_id, 2).await;
     assert_eq!(count(pool, "SELECT count(*) FROM public.mail_quarantine_releases").await, 0);
@@ -2297,21 +2149,15 @@ async fn postgres_recovery_handoff_rejects_terminal_bound_or_taken_key() {
          WHERE id = $1",
     )
     .bind(fixture.recovery_id)
-    .execute(pool)
-    .await
-    .expect("把恢复记录改成已终结");
+    .run(pool, "把恢复记录改成已终结")
+    .await;
     let repo = repository(&database).await;
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::WinnerEquipmentCod, false).await;
-    let error = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        ReleaseKind::AuctionRecoveryReturn,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect_err("已终结的恢复记录不得接管退件");
+    let error =
+        release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionRecoveryReturn)
+            .await
+            .expect_err("已终结的恢复记录不得接管退件");
     assert!(matches!(error, auction_application::consignment::ConsignmentError::Unavailable));
     assert_quarantine_active(pool, quarantine_id, 2).await;
     assert_eq!(count(pool, "SELECT count(*) FROM public.mail_quarantine_releases").await, 0);
@@ -2345,21 +2191,15 @@ async fn postgres_recovery_handoff_rejects_terminal_bound_or_taken_key() {
     )
     .bind(fixture.recovery_id)
     .bind(other_mail)
-    .execute(pool)
-    .await
-    .expect("把恢复记录预绑定到另一封退件");
+    .run(pool, "把恢复记录预绑定到另一封退件")
+    .await;
     let repo = repository(&database).await;
     let (quarantine_id, observation_id) =
         create_quarantine(&database, &repo, LegacyAuctionOwner::WinnerEquipmentCod, false).await;
-    let error = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        ReleaseKind::AuctionRecoveryReturn,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect_err("已绑定另一封退件的恢复记录不得接管");
+    let error =
+        release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionRecoveryReturn)
+            .await
+            .expect_err("已绑定另一封退件的恢复记录不得接管");
     assert!(matches!(error, auction_application::consignment::ConsignmentError::Unavailable));
     assert_quarantine_active(pool, quarantine_id, 2).await;
     assert_eq!(count(pool, "SELECT count(*) FROM public.mail_quarantine_releases").await, 0);
@@ -2405,9 +2245,8 @@ async fn postgres_recovery_handoff_rejects_terminal_bound_or_taken_key() {
     .bind(other_recovery)
     .bind(other_sale.payment_obligation)
     .bind(observation_id)
-    .execute(pool)
-    .await
-    .expect("写入同一原信键的另一封接管");
+    .run(pool, "写入同一原信键的另一封接管")
+    .await;
     let error = repo
         .test_handoff_recovery_return(
             fixture.return_mail_id,
@@ -2507,9 +2346,8 @@ async fn postgres_case_handoff_rejects_existing_recovery_facts() {
     .bind(other_recovery)
     .bind(other_sale.payment_obligation)
     .bind(observation_id)
-    .execute(pool)
-    .await
-    .expect("写入既有恢复接管");
+    .run(pool, "写入既有恢复接管")
+    .await;
     let error = repo
         .test_handoff_return_case(fixture.return_mail_id, observation_id)
         .await
@@ -2538,9 +2376,8 @@ async fn postgres_case_handoff_rejects_existing_recovery_facts() {
     )
     .bind(fixture.return_mail_id)
     .bind(other_recovery)
-    .execute(pool)
-    .await
-    .expect("写入既有恢复消费");
+    .run(pool, "写入既有恢复消费")
+    .await;
     let error = repo
         .test_handoff_return_case(fixture.return_mail_id, observation_id)
         .await
@@ -2619,25 +2456,17 @@ async fn postgres_seller_payout_release_rolls_back_then_retry_commits() {
         "CREATE FUNCTION public.pit2_inject_case_failure() RETURNS trigger LANGUAGE plpgsql AS
          $$ BEGIN RAISE EXCEPTION 'pit2 injected failure'; END $$",
     )
-    .execute(owner_pool)
-    .await
-    .expect("创建注入函数");
+    .run(owner_pool, "创建注入函数")
+    .await;
     sqlx::query(
         "CREATE TRIGGER pit2_inject_case_failure BEFORE INSERT ON public.settlement_return_cases
          FOR EACH ROW EXECUTE FUNCTION public.pit2_inject_case_failure()",
     )
-    .execute(owner_pool)
-    .await
-    .expect("创建注入触发器");
-    let error = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        ReleaseKind::AuctionReturnCase,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect_err("案件写入失败必须让整笔解除回滚");
+    .run(owner_pool, "创建注入触发器")
+    .await;
+    let error = release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionReturnCase)
+        .await
+        .expect_err("案件写入失败必须让整笔解除回滚");
     assert!(matches!(error, auction_application::consignment::ConsignmentError::Unavailable));
     assert_quarantine_active(pool, quarantine_id, 2).await;
     assert_eq!(count(pool, "SELECT count(*) FROM public.mail_final_dispositions").await, 0);
@@ -2658,26 +2487,18 @@ async fn postgres_seller_payout_release_rolls_back_then_retry_commits() {
          FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(fixture.obligation_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取回滚后履约");
+    .one(pool, "读取回滚后履约")
+    .await;
     assert_eq!(fulfillment, ("enqueued".to_owned(), 3));
     assert_no_asset_side_effects(pool, deliveries_before).await;
 
     // 撤掉注入后用新命令重试：必须一次提交。
     sqlx::query("DROP TRIGGER pit2_inject_case_failure ON public.settlement_return_cases")
-        .execute(owner_pool)
+        .run(owner_pool, "撤掉注入触发器")
+        .await;
+    let receipt = release_new(&repo, quarantine_id, observation_id, ReleaseKind::AuctionReturnCase)
         .await
-        .expect("撤掉注入触发器");
-    let receipt = release(
-        &repo,
-        quarantine_id,
-        observation_id,
-        ReleaseKind::AuctionReturnCase,
-        CommandId::from_uuid(Uuid::new_v4()),
-    )
-    .await
-    .expect("故障消除后重试提交");
+        .expect("故障消除后重试提交");
     assert_eq!(receipt.return_mail_id, Some(fixture.return_mail_id));
     assert_eq!(count(pool, "SELECT count(*) FROM public.mail_quarantine_releases").await, 1);
     assert_eq!(count(pool, "SELECT count(*) FROM public.settlement_return_cases").await, 1);

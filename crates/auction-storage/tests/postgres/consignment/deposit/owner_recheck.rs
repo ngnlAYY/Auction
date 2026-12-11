@@ -27,10 +27,12 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::envelopes::{repository, seed_base, worker_command};
+use super::support::parse_uuid;
 use crate::recovery_returns::{insert_awaiting_recovery, insert_sale, settlement_minute};
 use crate::settlement_returns::insert_sent_fulfillment;
 use crate::support::TestDatabase;
 use crate::support::fixtures::count;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 const OBSERVATION: &str = "8f000000-0000-0000-0000-000000000011";
 const MAILBOX: &str = "fake-mailbox";
@@ -91,7 +93,7 @@ fn observation(
     items: Vec<EnvelopeItemObservation>,
 ) -> EnvelopeObservation {
     EnvelopeObservation {
-        observation_id: Uuid::parse_str(OBSERVATION).expect("观察"),
+        observation_id: parse_uuid(OBSERVATION),
         session_binding_digest: [0x33; 32],
         manifest_digest: [0x6d; 32],
         parser_version: "parser-legacy".to_owned(),
@@ -200,9 +202,8 @@ async fn insert_observation_with_identity(
     .bind(observation.cod)
     .bind(manifest(&observation.items))
     .bind(derived_facts_with_identity(observation, obligation_id, subject, sender_identity))
-    .execute(pool)
-    .await
-    .expect("写入带旧证据的隔离源观察");
+    .run(pool, "写入带旧证据的隔离源观察")
+    .await;
 }
 
 fn decide_quarantine(observation: EnvelopeObservation, name: &str) -> DecideEnvelopeCommand {
@@ -313,9 +314,8 @@ pub(in crate::consignment) async fn round_request(pool: &PgPool) -> DispositionR
 
 async fn quarantine_state(pool: &PgPool) -> (String, i64) {
     sqlx::query_as("SELECT state, version FROM public.mail_quarantines")
-        .fetch_one(pool)
+        .one(pool, "读取隔离状态")
         .await
-        .expect("读取隔离状态")
 }
 
 #[tokio::test]
@@ -364,23 +364,20 @@ async fn postgres_owner_hint_hands_off_once() {
     assert_eq!(state, (1, 1, 1, 1, 1, 1, 0, 0));
     let dispatch: Option<Uuid> =
         sqlx::query_scalar("SELECT delivery_id FROM public.settlement_return_evidence")
-            .fetch_one(pool)
-            .await
-            .expect("原案证据");
+            .one(pool, "原案证据")
+            .await;
     assert_eq!(dispatch, Some(delivery_id));
     let metadata: Value = sqlx::query_scalar("SELECT decision_metadata FROM public.inbound_mail")
-        .fetch_one(pool)
-        .await
-        .expect("兼容入站证据");
+        .one(pool, "兼容入站证据")
+        .await;
     assert_eq!(metadata["obligation_id"], json!(sale.seller_obligation.to_string()));
     assert_eq!(metadata["credits"], json!(90));
     let linked_inbound: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.inbound_mail
          WHERE id = (SELECT inbound_id FROM public.mail_original_links)",
     )
-    .fetch_one(pool)
-    .await
-    .expect("链接指向入站行");
+    .one(pool, "链接指向入站行")
+    .await;
     assert_eq!(linked_inbound, 1);
 
     let again = service.run_once(round_request(pool).await).await.expect("再次运行");
@@ -511,9 +508,8 @@ async fn postgres_recheck_reuses_same_system_release_after_lost_completion() {
          WHERE quarantine_id = $1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取解除观察");
+    .one(pool, "读取解除观察")
+    .await;
     assert_eq!(release_observation, appended.observation_id);
     let latest_observation: Uuid = sqlx::query_scalar(
         "SELECT id FROM public.mail_envelope_observations
@@ -522,9 +518,8 @@ async fn postgres_recheck_reuses_same_system_release_after_lost_completion() {
          LIMIT 1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取最新观察");
+    .one(pool, "读取最新观察")
+    .await;
     assert_eq!(latest_observation, appended.observation_id);
     sqlx::query(
         "UPDATE public.mail_quarantine_rechecks
@@ -532,9 +527,8 @@ async fn postgres_recheck_reuses_same_system_release_after_lost_completion() {
          WHERE id = $1",
     )
     .bind(first_claim.work_id)
-    .execute(pool)
-    .await
-    .expect("模拟工作收口前退出并过租");
+    .run(pool, "模拟工作收口前退出并过租")
+    .await;
 
     let service = resolver_service(&repository, store.clone(), sender);
     let round = service.run_once(round_request(pool).await).await.expect("重新领取重检");
@@ -545,12 +539,13 @@ async fn postgres_recheck_reuses_same_system_release_after_lost_completion() {
             observation_id: appended.observation_id,
         }
     );
-    let recheck_state: String =
-        sqlx::query_scalar("SELECT state FROM public.mail_quarantine_rechecks WHERE id = $1")
-            .bind(first_claim.work_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取重检状态");
+    let recheck_state: String = scalar(
+        pool,
+        "SELECT state FROM public.mail_quarantine_rechecks WHERE id = $1",
+        first_claim.work_id,
+        "读取重检状态",
+    )
+    .await;
     assert_eq!(recheck_state, "done", "同一系统解除已完成时必须直接收口，不转 reconcile");
     assert_eq!(count(pool, "SELECT count(*) FROM public.mail_quarantine_releases").await, 1);
     assert_eq!(count(pool, "SELECT count(*) FROM public.settlement_return_cases").await, 1);
@@ -558,9 +553,8 @@ async fn postgres_recheck_reuses_same_system_release_after_lost_completion() {
         "SELECT count(*) FROM public.mail_envelope_observations WHERE quarantine_id = $1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取隔离观察数");
+    .one(pool, "读取隔离观察数")
+    .await;
     assert_eq!(quarantine_observations, 2);
 }
 
@@ -630,9 +624,8 @@ async fn postgres_owner_hint_recovery_hands_off_once() {
     let (recovery, obligation): (Uuid, Uuid) = sqlx::query_as(
         "SELECT recovery_id, obligation_id FROM public.settlement_recovery_return_handoffs",
     )
-    .fetch_one(pool)
-    .await
-    .expect("恢复接管");
+    .one(pool, "恢复接管")
+    .await;
     assert_eq!((recovery, obligation), (recovery_id, sale.payment_obligation));
     let again = service.run_once(round_request(pool).await).await.expect("再次运行");
     assert_eq!(again, QuarantineRecheckRound::Idle);
@@ -684,9 +677,8 @@ async fn postgres_legacy_inbound_conflict_keeps_quarantine_active() {
     .bind(MAILBOX)
     .bind(MID)
     .bind(&subject)
-    .execute(pool)
-    .await
-    .expect("写入不一致的旧入站行");
+    .run(pool, "写入不一致的旧入站行")
+    .await;
 
     let service = service(&repository, LegacyAuctionOwner::SellerPayout);
     let round = service.run_once(round_request(pool).await).await.expect("交接失败关闭");
@@ -723,12 +715,13 @@ async fn postgres_recheck_claim_needs_no_poll_lease() {
         .decide_envelope(decide_quarantine(observation, "recheck-without-poll-lease"))
         .await
         .expect("首次隔离");
-    let poll_leases: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM public.mail_poll_state WHERE mailbox_key = $1")
-            .bind(MAILBOX)
-            .fetch_one(pool)
-            .await
-            .expect("读取 poll 租约");
+    let poll_leases: i64 = scalar(
+        pool,
+        "SELECT count(*) FROM public.mail_poll_state WHERE mailbox_key = $1",
+        MAILBOX,
+        "读取 poll 租约",
+    )
+    .await;
     assert_eq!(poll_leases, 0);
     let request = round_request(pool).await;
     let claim = repository
@@ -757,9 +750,8 @@ async fn postgres_closed_consignment_work_continues() {
             "SELECT id, delivery_id, decision_id, expected_observation_id
              FROM public.mail_disposition_work",
         )
-        .fetch_one(pool)
-        .await
-        .expect("处置工作");
+        .one(pool, "处置工作")
+        .await;
 
     // 删除活动挂单与预约，只留下一条已起写未收口的处置工作。
     let maintenance = database.maintenance_store().await.expect("维护账号");
@@ -813,9 +805,8 @@ async fn postgres_closed_consignment_work_continues() {
     )
     .bind(Uuid::parse_str(super::support::LISTING).expect("挂单"))
     .bind(Uuid::new_v4())
-    .execute(pool)
-    .await
-    .expect("关闭挂单");
+    .run(pool, "关闭挂单")
+    .await;
 
     // 投递本身已收口，存量只能来自“已起写但尚无证明”。
     sqlx::query(
@@ -825,9 +816,8 @@ async fn postgres_closed_consignment_work_continues() {
          WHERE id = $1",
     )
     .bind(delivery_id)
-    .execute(pool)
-    .await
-    .expect("收口投递");
+    .run(pool, "收口投递")
+    .await;
     assert!(!store.has_consignment_work().await.expect("仅剩收口投递时无存量"));
 
     let attempt_id = Uuid::new_v4();
@@ -843,9 +833,8 @@ async fn postgres_closed_consignment_work_continues() {
     .bind(delivery_id)
     .bind(Uuid::parse_str(super::support::CREDENTIAL).expect("凭据"))
     .bind(Uuid::parse_str(super::support::SESSION).expect("会话"))
-    .execute(pool)
-    .await
-    .expect("写入 attempt");
+    .run(pool, "写入 attempt")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_disposition_write_starts
             (work_id, decision_id, delivery_id, attempt_id, fence, started_at, command_id)
@@ -856,9 +845,8 @@ async fn postgres_closed_consignment_work_continues() {
     .bind(delivery_id)
     .bind(attempt_id)
     .bind(decision_command.as_uuid())
-    .execute(pool)
-    .await
-    .expect("写入起写事实");
+    .run(pool, "写入起写事实")
+    .await;
     assert!(store.has_consignment_work().await.expect("已起写未收口是存量"));
 
     // 补上证明即全部收口，存量消失。
@@ -875,16 +863,14 @@ async fn postgres_closed_consignment_work_continues() {
     .bind(delivery_id)
     .bind(attempt_id)
     .bind(observation_id)
-    .execute(pool)
-    .await
-    .expect("写入证明");
+    .run(pool, "写入证明")
+    .await;
     assert!(!store.has_consignment_work().await.expect("全部收口后无存量"));
     let queued: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.mail_quarantine_rechecks WHERE state IN ('queued','leased')",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取重检工作");
+    .one(pool, "读取重检工作")
+    .await;
     assert_eq!(queued, 0);
 }
 
@@ -956,15 +942,13 @@ async fn postgres_closed_consignment_queued_recheck_is_work() {
     )
     .bind(Uuid::parse_str(super::support::LISTING).expect("挂单"))
     .bind(Uuid::new_v4())
-    .execute(pool)
-    .await
-    .expect("关闭挂单");
+    .run(pool, "关闭挂单")
+    .await;
     assert!(store.has_consignment_work().await.expect("关闭后的存量"));
     let queued: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.mail_quarantine_rechecks WHERE state = 'queued'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取重检工作");
+    .one(pool, "读取重检工作")
+    .await;
     assert_eq!(queued, 1);
 }

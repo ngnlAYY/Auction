@@ -4,51 +4,25 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use auction_application::consignment::{
-    ConsignmentError, DepositActor, DepositBusinessRejection, DepositOperation, WithdrawDisposition,
+    ConsignmentError, DepositBusinessRejection, DepositOperation, WithdrawDisposition,
 };
 use auction_domain::CommandId;
-use auction_domain::consignment::{ListingEquipmentIdentity, ListingState, ListingVersion};
+use auction_domain::consignment::{ListingState, ListingVersion};
 use auction_storage::{
-    TestDepositLocks, TestDepositOutcome, TestDepositReceipt, TestDepositTarget,
-    test_deposit_audit_count, test_deposit_command_exists, test_deposit_event_count,
-    test_deposit_listing_state,
+    TestDepositOutcome, TestDepositReceipt, TestDepositTarget, test_deposit_audit_count,
+    test_deposit_command_exists, test_deposit_event_count, test_deposit_listing_state,
 };
 use uuid::Uuid;
 
-use super::support::{LISTING, REPLAY, USER_1, execute, listing_awaiting_deposit, users_and_key};
+use super::actors::{listing_id, locks, public_user};
+use super::support::{REPLAY, execute, listing_awaiting_deposit, parse_uuid, users_and_key};
 use crate::support::TestDatabase;
-
-fn locks(command_id: Uuid) -> TestDepositLocks {
-    TestDepositLocks {
-        command_id,
-        sellers: vec![Uuid::parse_str(USER_1).expect("卖家")],
-        equipment: vec![ListingEquipmentIdentity::new("main", "42").expect("装备")],
-        mail_keys: vec![
-            auction_domain::consignment::OriginalMailKey::new(
-                "12345",
-                auction_domain::SettlementWorld::Main,
-                "555",
-            )
-            .expect("原信键"),
-        ],
-    }
-}
 
 async fn seed() -> TestDatabase {
     let (database, store) = TestDatabase::runtime().await;
     execute(store.postgres_pool(), &users_and_key()).await.expect("写入用户");
     execute(store.postgres_pool(), &listing_awaiting_deposit()).await.expect("写入挂单");
     database
-}
-
-fn listing_id() -> Uuid {
-    Uuid::parse_str(LISTING).expect("挂单 UUID")
-}
-
-fn public_user() -> DepositActor {
-    DepositActor::PublicUser(auction_domain::UserId::from_uuid(
-        Uuid::parse_str(USER_1).expect("卖家 UUID"),
-    ))
 }
 
 /// 第一次尝试确定序列化失败，第二次以同一输入成功，且事实与回执只写一份。
@@ -74,7 +48,7 @@ async fn postgres_deposit_v2_serialization_conflict_retries_once_with_the_same_i
             TestDepositTarget::Listing(listing_id()),
             [0x91; 32],
             TestDepositReceipt::Withdraw(receipt),
-            Uuid::parse_str(REPLAY).expect("回放钥 UUID"),
+            parse_uuid(REPLAY),
             Arc::clone(&attempts),
         )
         .await

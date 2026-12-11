@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::support::query_ext::{FetchExt, RunExt};
+
 /// 生产形状的冻结策略快照：0 ppm 的统一最低加价策略，起拍价与最低加价由用例指定。
 pub fn policy_snapshot(deadline: Timestamp, start_price: i64, minimum_increment: i64) -> Value {
     let template = AuctionPolicyTemplate {
@@ -63,9 +65,8 @@ pub async fn seed_user(pool: &PgPool, user_id: Uuid, username: &str) {
         .bind(user_id)
         .bind(username)
         .bind(public_key_hash.as_slice())
-        .execute(pool)
-        .await
-        .expect("写入测试用户");
+        .run(pool, "写入测试用户")
+        .await;
 }
 
 /// 当前数据库里仍被持有的会话级 advisory lock 数；每个测试独占克隆库，因此只统计本夹具。
@@ -75,9 +76,8 @@ pub async fn advisory_lock_count(pool: &PgPool) -> i64 {
          WHERE locktype = 'advisory'
            AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
     )
-    .fetch_one(pool)
+    .one(pool, "读取 advisory lock 数")
     .await
-    .expect("读取 advisory lock 数")
 }
 
 /// 运行账号对 `public.<table>` 的 SELECT、INSERT、UPDATE、DELETE、TRUNCATE、REFERENCES、TRIGGER 权限。
@@ -95,9 +95,8 @@ pub async fn runtime_table_privileges(
                 has_table_privilege('auction_runtime', $1, 'TRIGGER')",
     )
     .bind(format!("public.{table}"))
-    .fetch_one(pool)
+    .one(pool, "读取表权限")
     .await
-    .expect("读取表权限")
 }
 
 /// 运行账号可列级 UPDATE 的 `public.<table>` 列，按列名排序。
@@ -109,9 +108,8 @@ pub async fn runtime_updatable_columns(pool: &PgPool, table: &str) -> Vec<String
          ORDER BY attname",
     )
     .bind(format!("public.{table}"))
-    .fetch_all(pool)
+    .all(pool, "读取列级更新权限")
     .await
-    .expect("读取列级更新权限")
 }
 
 /// 执行一条返回单个计数的只读查询。

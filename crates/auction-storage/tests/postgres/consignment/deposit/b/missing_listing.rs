@@ -11,18 +11,17 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::super::support;
+use super::super::support::parse_uuid;
 use super::helpers::{USER, client_command, hash, issue_command, repository};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 async fn rows(pool: &PgPool) -> (i64, i64) {
     let commands = sqlx::query_scalar("SELECT count(*) FROM public.consignment_commands")
-        .fetch_one(pool)
-        .await
-        .expect("命令数");
-    let audits = sqlx::query_scalar("SELECT count(*) FROM public.audit_records")
-        .fetch_one(pool)
-        .await
-        .expect("审计数");
+        .one(pool, "命令数")
+        .await;
+    let audits =
+        sqlx::query_scalar("SELECT count(*) FROM public.audit_records").one(pool, "审计数").await;
     (commands, audits)
 }
 
@@ -43,7 +42,7 @@ async fn postgres_missing_listing_controls_reject_without_ledger_row() {
 
     let withdraw = WithdrawDepositCommand {
         command_id: client_command(301),
-        seller_user_id: UserId::from_uuid(Uuid::parse_str(USER).expect("固定用户")),
+        seller_user_id: UserId::from_uuid(parse_uuid(USER)),
         listing_id: missing,
         expected_version: version(2),
         request_hash: hash(0x91),

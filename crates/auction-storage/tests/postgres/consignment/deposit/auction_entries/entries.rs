@@ -16,23 +16,24 @@ use super::fixtures::{
     seed_reservation_fixture,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 async fn assert_no_entry_facts(pool: &PgPool, auction_id: Uuid) {
     assert_eq!(count_lots(pool, auction_id).await, 0, "不得新增 lot");
-    let submissions: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM public.auction_submissions WHERE auction_id=$1")
-            .bind(auction_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取投稿数");
+    let submissions: i64 = scalar(
+        pool,
+        "SELECT count(*) FROM public.auction_submissions WHERE auction_id=$1",
+        auction_id,
+        "读取投稿数",
+    )
+    .await;
     assert_eq!(submissions, 0, "不得新增投稿");
     let return_intents: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.deliveries
          WHERE origin_kind = 'mail_intake' AND payload_operation = 'return'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取退回意图");
+    .one(pool, "读取退回意图")
+    .await;
     assert_eq!(return_intents, 0, "不得安排退回");
 }
 
@@ -41,9 +42,8 @@ async fn claim_holders(pool: &PgPool) -> (Option<Uuid>, Option<Uuid>) {
         "SELECT reservation_id, position_id FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
+    .one(pool, "读取强占用")
     .await
-    .expect("读取强占用")
 }
 
 #[tokio::test]
@@ -63,12 +63,13 @@ async fn postgres_mail_entry_reservation_claim_is_held_without_facts() {
     );
     assert_no_entry_facts(pool, auction_id).await;
     assert_eq!(claim_holders(pool).await, (Some(reservation), None));
-    let state: String =
-        sqlx::query_scalar("SELECT state FROM public.consignment_deposit_reservations WHERE id=$1")
-            .bind(reservation)
-            .fetch_one(pool)
-            .await
-            .expect("读取预约");
+    let state: String = scalar(
+        pool,
+        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1",
+        reservation,
+        "读取预约",
+    )
+    .await;
     assert_eq!(state, "active", "预约不得被拍卖入站改动");
 }
 
@@ -107,12 +108,13 @@ async fn postgres_mail_entry_existing_submission_conflict_precedes_strong_claim_
         "既有投稿续办必须先返回原 Conflict，且不得尝试实物锁"
     );
     assert_eq!(count_lots(pool, auction_id).await, 0, "续办失败方零新 lot");
-    let submissions: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM public.auction_submissions WHERE auction_id=$1")
-            .bind(auction_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取投稿数");
+    let submissions: i64 = scalar(
+        pool,
+        "SELECT count(*) FROM public.auction_submissions WHERE auction_id=$1",
+        auction_id,
+        "读取投稿数",
+    )
+    .await;
     assert_eq!(submissions, 1, "既有投稿事实不得被改动");
     assert_eq!(claim_holders(pool).await, (Some(reservation), None));
 }
@@ -131,9 +133,8 @@ async fn postgres_mail_entry_strong_claim_precedes_existing_equipment_conflict()
          VALUES (gen_random_uuid(), 'main', '42', 'Fake Existing Gear', 'Weapon',
                  '{}'::jsonb, clock_timestamp())",
     )
-    .execute(pool)
-    .await
-    .expect("写入既有装备");
+    .run(pool, "写入既有装备")
+    .await;
     let now = Timestamp::now();
     let result =
         mail_service(store.clone(), now).ingest_mail(mail_command("main", &["42"], 7, now)).await;
@@ -173,9 +174,8 @@ async fn postgres_mail_entry_replay_skips_equipment_lock_when_claim_held() {
     .bind(auction_application::mail::mail_auction_aggregate_id("main"))
     .bind(request_hash.as_bytes().as_slice())
     .bind(serde_json::to_value(&expected).expect("结果编码"))
-    .execute(pool)
-    .await
-    .expect("写入已接受命令");
+    .run(pool, "写入已接受命令")
+    .await;
     let identity = ListingEquipmentIdentity::new("main", "42").expect("固定身份");
     let _holder = hold_equipment_lock(pool, equipment_key(&identity)).await;
 
@@ -317,9 +317,8 @@ async fn postgres_mail_entry_unnormalizable_eid_skips_the_lock_and_keeps_old_beh
         "SELECT external_equipment_id FROM public.equipment
          WHERE world_id='main' AND external_equipment_id='000'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("原文 EID 保持原样");
+    .one(pool, "原文 EID 保持原样")
+    .await;
     assert_eq!(stored, "000");
 }
 

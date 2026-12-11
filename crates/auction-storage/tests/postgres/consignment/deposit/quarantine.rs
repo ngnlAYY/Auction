@@ -21,6 +21,7 @@ use uuid::Uuid;
 use super::envelopes::{observation, quarantine_command, repository, seed_base, worker_command};
 use super::support::claim_fence;
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 fn at(value: &str) -> auction_time::Timestamp {
     auction_time::Timestamp::parse_from_rfc3339(value).expect("固定时刻")
@@ -36,9 +37,8 @@ async fn current_fence(
          WHERE quarantine_id = $1 AND state = 'leased'",
     )
     .bind(quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取在租重检");
+    .one(pool, "读取在租重检")
+    .await;
     auction_application::consignment::QuarantineRecheckFence {
         work_id: row.get("id"),
         claim_token: row.get("lease_token"),
@@ -185,9 +185,8 @@ async fn append_release_observation_for(
     .bind(&manifest)
     .bind(&derived)
     .bind(recipient)
-    .execute(pool)
-    .await
-    .expect("写入补证观察");
+    .run(pool, "写入补证观察")
+    .await;
     let mut observation = super::envelopes::observation(!empty);
     observation.observation_id = source_id;
     observation.manifest_digest = [0x6a; 32];
@@ -248,9 +247,8 @@ async fn insert_source_observation(
     .bind(Uuid::parse_str(super::support::SESSION).expect("会话"))
     .bind(at(observed_at))
     .bind(digest)
-    .execute(pool)
-    .await
-    .expect("写入源观察");
+    .run(pool, "写入源观察")
+    .await;
 }
 
 async fn insert_history_blocking_equipment(pool: &sqlx::PgPool) {
@@ -263,9 +261,8 @@ async fn insert_history_blocking_equipment(pool: &sqlx::PgPool) {
     )
     .bind(Uuid::new_v4())
     .bind(at("2026-01-01T06:00:00Z"))
-    .execute(pool)
-    .await
-    .expect("写入观察后的历史装备行");
+    .run(pool, "写入观察后的历史装备行")
+    .await;
 }
 
 /// 模拟重检读取器：远端身份显式给出，用来复现旧读取器按领取换身份的输入。
@@ -439,12 +436,13 @@ async fn postgres_first_observation_replay_keeps_first_quarantine_version() {
         .expect("以新命令重放 A");
     assert_eq!(replay.quarantine_version, 2);
     assert_eq!(replay.observation_id, append_a.observation_id);
-    let version: i64 =
-        sqlx::query_scalar("SELECT version FROM public.mail_quarantines WHERE id=$1")
-            .bind(quarantine.quarantine_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取隔离版本");
+    let version: i64 = scalar(
+        pool,
+        "SELECT version FROM public.mail_quarantines WHERE id=$1",
+        quarantine.quarantine_id,
+        "读取隔离版本",
+    )
+    .await;
     assert_eq!(version, 3);
 }
 
@@ -463,9 +461,8 @@ async fn postgres_recheck_same_remote_content_reuses_observation() {
         "SELECT id FROM public.mail_envelope_observations WHERE quarantine_id=$1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("隔离内观察");
+    .one(pool, "隔离内观察")
+    .await;
 
     // 第一轮：首次隔离自动排入的系统重检。远端身份模拟旧读取器按领取变化。
     let service = recheck_service(
@@ -491,9 +488,8 @@ async fn postgres_recheck_same_remote_content_reuses_observation() {
          FROM public.mail_quarantines AS q WHERE q.id = $1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("第一轮观察事实");
+    .one(pool, "第一轮观察事实")
+    .await;
     assert_eq!(state, (1, 1));
 
     // 第二轮：同样内容、不同领取身份，仍复用同一观察，不增版本。
@@ -521,9 +517,8 @@ async fn postgres_recheck_same_remote_content_reuses_observation() {
          FROM public.mail_quarantines AS q WHERE q.id = $1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("第二轮观察事实");
+    .one(pool, "第二轮观察事实")
+    .await;
     assert_eq!(state, (1, 1));
 
     // 第三轮：内容不同才追加一条观察并抬高隔离版本。
@@ -548,9 +543,8 @@ async fn postgres_recheck_same_remote_content_reuses_observation() {
          FROM public.mail_quarantines AS q WHERE q.id = $1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("第三轮观察事实");
+    .one(pool, "第三轮观察事实")
+    .await;
     assert_eq!(state, (2, 2));
 }
 
@@ -600,9 +594,8 @@ async fn postgres_admin_recheck_is_idempotent() {
          WHERE quarantine_id=$1 AND state='queued'",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取排队重检");
+    .one(pool, "读取排队重检")
+    .await;
     assert_eq!(queued_works, 1);
 }
 
@@ -640,9 +633,8 @@ async fn postgres_release_return_without_recipient_is_rejected_as_unproven() {
          FROM public.mail_quarantines q WHERE q.id = $1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取隔离与工作");
+    .one(pool, "读取隔离与工作")
+    .await;
     assert_eq!((state.as_str(), works), ("active", 0));
 }
 
@@ -734,9 +726,8 @@ async fn postgres_release_quarantine_return_commits_one_owner_and_replays() {
          FROM public.mail_quarantines q WHERE q.id=$1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取解除事实");
+    .one(pool, "读取解除事实")
+    .await;
     assert_eq!(facts, ("released".to_owned(), 3, 1, 1));
 }
 
@@ -787,34 +778,30 @@ async fn postgres_release_quarantine_accept_commits_full_envelope() {
              WHERE decision_id=$1 AND action='take')",
     )
     .bind(released.decision_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取接受事实");
+    .one(pool, "读取接受事实")
+    .await;
     assert_eq!(facts, (1, 1, 1, 1));
     let position: (String, i64) = sqlx::query_as(
         "SELECT p.state, p.version FROM public.consignment_custody_positions p
          JOIN public.consignment_deposit_items i ON i.id=p.item_id WHERE i.decision_id=$1",
     )
     .bind(released.decision_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取 position");
+    .one(pool, "读取 position")
+    .await;
     assert_eq!(position, ("awaiting_take".to_owned(), 1));
     let event: (Uuid, String) = sqlx::query_as(
         "SELECT command_id, actor_kind FROM public.consignment_events
          WHERE listing_id=$1 AND state_version=4",
     )
     .bind(Uuid::parse_str(super::support::LISTING).expect("挂单"))
-    .fetch_one(pool)
-    .await
-    .expect("读取接受事件");
+    .one(pool, "读取接受事件")
+    .await;
     assert_eq!(event, (command_id.as_uuid(), "admin".to_owned()));
     let quarantine_state: (String, i64) =
         sqlx::query_as("SELECT state, version FROM public.mail_quarantines WHERE id=$1")
             .bind(quarantine.quarantine_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取隔离");
+            .one(pool, "读取隔离")
+            .await;
     assert_eq!(quarantine_state, ("released".to_owned(), 3));
 }
 
@@ -841,16 +828,14 @@ async fn postgres_decide_envelope_rechecks_history_inside_lock() {
             (SELECT count(*) FROM public.consignment_custody_positions),
             (SELECT count(*) FROM public.mail_disposition_work)",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取零事实");
+    .one(pool, "读取零事实")
+    .await;
     assert_eq!(facts, (0, 0, 0, 0, 0));
     let listing: (String, i64) =
         sqlx::query_as("SELECT state, state_version FROM public.consignment_listings WHERE id=$1")
             .bind(Uuid::parse_str(super::support::LISTING).expect("挂单"))
-            .fetch_one(pool)
-            .await
-            .expect("读取挂单");
+            .one(pool, "读取挂单")
+            .await;
     assert_eq!(listing, ("awaiting_deposit".to_owned(), 3));
 }
 
@@ -890,23 +875,20 @@ async fn postgres_release_accept_rechecks_history_inside_lock() {
             (SELECT count(*) FROM public.consignment_custody_positions),
             (SELECT count(*) FROM public.mail_disposition_work)",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取零事实");
+    .one(pool, "读取零事实")
+    .await;
     assert_eq!(facts, (0, 0, 0, 0, 0));
     let quarantine_state: (String, i64) =
         sqlx::query_as("SELECT state, version FROM public.mail_quarantines WHERE id=$1")
             .bind(quarantine.quarantine_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取隔离");
+            .one(pool, "读取隔离")
+            .await;
     assert_eq!(quarantine_state, ("active".to_owned(), 2));
     let listing: (String, i64) =
         sqlx::query_as("SELECT state, state_version FROM public.consignment_listings WHERE id=$1")
             .bind(Uuid::parse_str(super::support::LISTING).expect("挂单"))
-            .fetch_one(pool)
-            .await
-            .expect("读取挂单");
+            .one(pool, "读取挂单")
+            .await;
     assert_eq!(listing, ("awaiting_deposit".to_owned(), 3));
 }
 
@@ -945,16 +927,14 @@ async fn postgres_release_quarantine_archive_empty_uses_observation_asset_count(
             (SELECT count(*) FROM public.mail_disposition_proofs WHERE decision_id=$1)",
     )
     .bind(released.decision_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取空信解除事实");
+    .one(pool, "读取空信解除事实")
+    .await;
     assert_eq!(facts, ("archived_empty".to_owned(), 0, 0, 0));
     let quarantine_state: (String, i64) =
         sqlx::query_as("SELECT state, version FROM public.mail_quarantines WHERE id=$1")
             .bind(quarantine.quarantine_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取隔离");
+            .one(pool, "读取隔离")
+            .await;
     assert_eq!(quarantine_state, ("released".to_owned(), 3));
 }
 
@@ -1091,9 +1071,8 @@ async fn postgres_append_without_active_recheck_lease_is_rejected() {
          FROM public.mail_quarantines AS q WHERE q.id=$1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取零追加事实");
+    .one(pool, "读取零追加事实")
+    .await;
     assert_eq!(facts, (1, 1));
 }
 
@@ -1140,9 +1119,8 @@ async fn postgres_append_rejects_foreign_recheck_claim() {
          FROM public.mail_quarantines AS q WHERE q.id=$1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取零追加事实");
+    .one(pool, "读取零追加事实")
+    .await;
     assert_eq!(facts, (1, 1));
 }
 
@@ -1249,9 +1227,8 @@ async fn postgres_observation_conflict_keeps_quarantine_version() {
          FROM public.mail_quarantines AS q WHERE q.id=$1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取冲突事实");
+    .one(pool, "读取冲突事实")
+    .await;
     assert_eq!(facts, (2, 2, 1));
 }
 
@@ -1287,9 +1264,8 @@ async fn postgres_recheck_stale_version_is_rejected_without_work() {
         "SELECT count(*) FROM public.mail_quarantine_rechecks WHERE quarantine_id=$1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取重检数");
+    .one(pool, "读取重检数")
+    .await;
     // 首次隔离自动排入的一条仍存在；过期 Admin 命令本身不得新增工作。
     assert_eq!(works, 1);
 }
@@ -1340,9 +1316,8 @@ async fn postgres_recheck_claim_retry_and_expired_lease_takeover() {
          WHERE id = $1",
     )
     .bind(first_claim.work_id)
-    .execute(pool)
-    .await
-    .expect("使重检 retry_at 到期");
+    .run(pool, "使重检 retry_at 到期")
+    .await;
     let second_claim = repository
         .claim_due("recheck-b".to_owned(), db_now - auction_time::Duration::hours(1), db_now)
         .await
@@ -1357,9 +1332,8 @@ async fn postgres_recheck_claim_retry_and_expired_lease_takeover() {
          WHERE id = $1",
     )
     .bind(second_claim.work_id)
-    .execute(pool)
-    .await
-    .expect("模拟过租");
+    .run(pool, "模拟过租")
+    .await;
     assert!(repository.check_current(&second_claim).await.is_err());
     let third_claim = repository
         .claim_due("recheck-c".to_owned(), db_now - auction_time::Duration::hours(1), db_now)
@@ -1412,9 +1386,8 @@ async fn postgres_release_same_command_with_other_request_is_rejected() {
         .expect_err("同命令异请求必须冲突");
     assert_eq!(error, auction_application::consignment::ConsignmentError::CommandIdConflict);
     let releases: i64 = sqlx::query_scalar("SELECT count(*) FROM public.mail_quarantine_releases")
-        .fetch_one(pool)
-        .await
-        .expect("读取解除数");
+        .one(pool, "读取解除数")
+        .await;
     assert_eq!(releases, 1);
 }
 
@@ -1470,9 +1443,8 @@ async fn postgres_concurrent_admin_and_system_release_has_one_final() {
             (SELECT state FROM public.mail_quarantines WHERE id=$1)",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取并发解除事实");
+    .one(pool, "读取并发解除事实")
+    .await;
     assert_eq!(facts.0, 1);
     assert_eq!(facts.1, 1);
     assert_eq!(facts.2, 1);
@@ -1524,9 +1496,8 @@ async fn postgres_quarantine_prefix_advances_once() {
                  clock_timestamp(), $1, 'worker-a', clock_timestamp() + interval '1 hour')",
     )
     .bind(token)
-    .execute(pool)
-    .await
-    .expect("写入轮询租约");
+    .run(pool, "写入轮询租约")
+    .await;
     let mut first = pool.acquire().await.expect("第一连接");
     let mut second = pool.acquire().await.expect("第二连接");
     let repository = auction_storage::DepositRepository::new(
@@ -1574,9 +1545,8 @@ async fn postgres_quarantine_prefix_advances_once() {
     assert!(blocked.is_err());
     second_tx.rollback().await.expect("回滚第二事务");
     let row = sqlx::query("SELECT cursor_value, state_version FROM public.mail_poll_state WHERE mailbox_key='prefix-mailbox'")
-        .fetch_one(pool)
-        .await
-        .expect("读取前缀");
+        .one(pool, "读取前缀")
+        .await;
     assert_eq!(row.get::<String, _>("cursor_value"), "11");
     assert_eq!(row.get::<i64, _>("state_version"), 2);
     let mut third = pool.acquire().await.expect("第三连接");
@@ -1599,9 +1569,8 @@ async fn postgres_quarantine_prefix_advances_once() {
     let cursor: String = sqlx::query_scalar(
         "SELECT cursor_value FROM public.mail_poll_state WHERE mailbox_key='prefix-mailbox'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取最终前缀");
+    .one(pool, "读取最终前缀")
+    .await;
     assert_eq!(cursor, "11");
 }
 
@@ -1618,17 +1587,15 @@ async fn postgres_quarantine_prefix_version_guard_rejects_stale_claim() {
                  1, clock_timestamp(), $1, 'worker-a', clock_timestamp() + interval '1 hour')",
     )
     .bind(token)
-    .execute(pool)
-    .await
-    .expect("写入轮询租约");
+    .run(pool, "写入轮询租约")
+    .await;
     sqlx::query(
         "UPDATE public.mail_poll_state
          SET state_version = 2, updated_at = clock_timestamp()
          WHERE mailbox_key = 'prefix-version-mailbox'",
     )
-    .execute(pool)
-    .await
-    .expect("只递增版本、不改游标");
+    .run(pool, "只递增版本、不改游标")
+    .await;
     let repository = auction_storage::DepositRepository::new(
         runtime.clone(),
         std::sync::Arc::new(crate::support::doubles::NoCrypto),
@@ -1661,9 +1628,8 @@ async fn postgres_quarantine_prefix_version_guard_rejects_stale_claim() {
         "SELECT cursor_value, state_version FROM public.mail_poll_state
          WHERE mailbox_key = 'prefix-version-mailbox'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取前缀");
+    .one(pool, "读取前缀")
+    .await;
     assert_eq!(row, ("10".to_owned(), 2));
 }
 
@@ -1682,9 +1648,8 @@ async fn postgres_quarantine_cannot_acquire_without_real_round() {
         "SELECT id FROM public.mail_envelope_observations WHERE quarantine_id=$1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取隔离内观察");
+    .one(pool, "读取隔离内观察")
+    .await;
     let error = repository
         .release_quarantine(ReleaseQuarantineCommand {
             command_id: CommandId::from_uuid(Uuid::new_v4()),
@@ -1709,14 +1674,12 @@ async fn postgres_quarantine_cannot_acquire_without_real_round() {
     let state: (String, i64) =
         sqlx::query_as("SELECT state, version FROM public.mail_quarantines WHERE id=$1")
             .bind(quarantine.quarantine_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取隔离");
+            .one(pool, "读取隔离")
+            .await;
     assert_eq!(state, ("active".to_owned(), 1));
     let releases: i64 = sqlx::query_scalar("SELECT count(*) FROM public.mail_quarantine_releases")
-        .fetch_one(pool)
-        .await
-        .expect("读取解除数");
+        .one(pool, "读取解除数")
+        .await;
     assert_eq!(releases, 0);
 }
 
@@ -1736,9 +1699,8 @@ async fn release_legacy(
         "SELECT id FROM public.mail_envelope_observations WHERE quarantine_id=$1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(owner_pool)
-    .await
-    .expect("读取隔离内观察");
+    .one(owner_pool, "读取隔离内观察")
+    .await;
     let locator = "{\"v\":2,\"b\":\"fake-mailbox\"}";
     let advanced_observation: Uuid = sqlx::query_scalar(
         "WITH advanced AS (
@@ -1770,9 +1732,8 @@ async fn release_legacy(
     .bind(format!("legacy-{}", Uuid::new_v4()))
     .bind(observation_id)
     .bind(owner_kind)
-    .fetch_one(owner_pool)
-    .await
-    .expect("更新隔离来源");
+    .one(owner_pool, "更新隔离来源")
+    .await;
     (quarantine.quarantine_id, advanced_observation)
 }
 
@@ -1808,9 +1769,8 @@ async fn postgres_old_owner_handoffs_fail_closed_and_keep_quarantine() {
         let state: (String, i64) =
             sqlx::query_as("SELECT state, version FROM public.mail_quarantines WHERE id=$1")
                 .bind(quarantine_id)
-                .fetch_one(pool)
-                .await
-                .expect("读取隔离");
+                .one(pool, "读取隔离")
+                .await;
         assert_eq!(state, ("active".to_owned(), 2));
         let facts: (i64, i64, i64) = sqlx::query_as(
             "SELECT
@@ -1819,9 +1779,8 @@ async fn postgres_old_owner_handoffs_fail_closed_and_keep_quarantine() {
                 (SELECT count(*) FROM public.mail_disposition_work)",
         )
         .bind(quarantine_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取零事实");
+        .one(pool, "读取零事实")
+        .await;
         assert_eq!(facts, (0, 0, 0));
     }
 }

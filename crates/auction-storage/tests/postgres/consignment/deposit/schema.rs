@@ -10,6 +10,7 @@ use super::support::{
     seed_settlement_recovery_handoff, succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const TABLES: [&str; 29] = [
     "consignment_season_windows",
@@ -221,9 +222,8 @@ async fn postgres_consignment_deposit_schema_has_all_tables_and_critical_constra
            AND relname = ANY($1) ORDER BY relname",
     )
     .bind(TABLES.as_slice())
-    .fetch_all(pool)
-    .await
-    .expect("读取新表");
+    .all(pool, "读取新表")
+    .await;
     assert_eq!(tables.len(), TABLES.len(), "缺少新表：{:?}", TABLES);
     let constraints: Vec<String> = sqlx::query_scalar(
         "SELECT conname::text FROM pg_constraint
@@ -231,9 +231,8 @@ async fn postgres_consignment_deposit_schema_has_all_tables_and_critical_constra
          ORDER BY conname",
     )
     .bind(CRITICAL_CONSTRAINTS.as_slice())
-    .fetch_all(pool)
-    .await
-    .expect("读取命名约束");
+    .all(pool, "读取命名约束")
+    .await;
     assert_eq!(
         constraints.len(),
         CRITICAL_CONSTRAINTS.len(),
@@ -246,9 +245,8 @@ async fn postgres_consignment_deposit_schema_has_all_tables_and_critical_constra
            AND indexname IN ('c4_proof_conclusion_uq', 'c4_proof_asset_uq')
          ORDER BY indexname",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取证明索引");
+    .all(pool, "读取证明索引")
+    .await;
     assert_eq!(proof_indexes, vec!["c4_proof_conclusion_uq".to_owned()]);
 }
 
@@ -267,9 +265,8 @@ async fn postgres_consignment_deposit_constraints_and_append_only_triggers_are_e
          ORDER BY class.relname, constraint_row.conname",
     )
     .bind(TABLES.as_slice())
-    .fetch_all(pool)
-    .await
-    .expect("读取未显式命名的约束");
+    .all(pool, "读取未显式命名的约束")
+    .await;
     assert!(unnamed.is_empty(), "新表存在未显式命名的约束：{unnamed:?}");
 
     let missing: Vec<String> = sqlx::query_scalar(
@@ -287,9 +284,8 @@ async fn postgres_consignment_deposit_constraints_and_append_only_triggers_are_e
          ORDER BY 1",
     )
     .bind(FACTS.as_slice())
-    .fetch_all(pool)
-    .await
-    .expect("读取缺失的只追加触发器");
+    .all(pool, "读取缺失的只追加触发器")
+    .await;
     assert!(missing.is_empty(), "事实表缺少只追加触发器：{missing:?}");
 
     let projection_mutation: Vec<String> = sqlx::query_scalar(
@@ -302,9 +298,8 @@ async fn postgres_consignment_deposit_constraints_and_append_only_triggers_are_e
          ORDER BY 1",
     )
     .bind(PROJECTIONS.as_slice())
-    .fetch_all(pool)
-    .await
-    .expect("读取投影表上的只追加触发器");
+    .all(pool, "读取投影表上的只追加触发器")
+    .await;
     assert!(projection_mutation.is_empty(), "投影表不应有只追加触发器：{projection_mutation:?}");
 }
 
@@ -329,9 +324,8 @@ async fn postgres_consignment_deposit_schema_accepts_extended_fact_graph() {
             (SELECT count(*) FROM public.mail_quarantine_releases),
             (SELECT count(*) FROM public.settlement_recovery_return_handoffs)",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取扩展事实图计数");
+    .one(pool, "读取扩展事实图计数")
+    .await;
     assert_eq!(counts, (1, 2, 3, 1, 1, 1, 1));
     check(
         pool,
@@ -543,8 +537,7 @@ async fn postgres_consignment_deposit_command_v2_shape_keeps_the_v1_branch() {
 
 #[tokio::test]
 async fn postgres_consignment_deposit_v2_withdraw_receipt_accepts_both_results() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     let command_id = "c4000000-0000-4000-8000-000000000001";
     let listing_id = "c4000000-0000-4000-8000-000000000002";
@@ -578,9 +571,8 @@ async fn postgres_consignment_deposit_v2_withdraw_receipt_accepts_both_results()
         .bind(body)
         .bind(command_id)
         .bind(status)
-        .fetch_one(pool)
-        .await
-        .expect("调用 v2 回执校验");
+        .one(pool, "调用 v2 回执校验")
+        .await;
         assert!(valid, "withdraw/{state}/{disposition} 应被接受");
     }
     for (status, state, disposition, with_intent) in [
@@ -595,9 +587,8 @@ async fn postgres_consignment_deposit_v2_withdraw_receipt_accepts_both_results()
         .bind(body)
         .bind(command_id)
         .bind(status)
-        .fetch_one(pool)
-        .await
-        .expect("调用 v2 回执校验");
+        .one(pool, "调用 v2 回执校验")
+        .await;
         assert!(!valid, "withdraw/{state}/{disposition} 应被拒绝");
     }
 }
@@ -709,9 +700,8 @@ async fn postgres_consignment_deposit_release_hold_stays_held_for_review() {
          WHERE id=$1::uuid",
     )
     .bind(LISTING)
-    .fetch_one(pool)
-    .await
-    .expect("读取解除止售后的挂单");
+    .one(pool, "读取解除止售后的挂单")
+    .await;
     assert_eq!(listing, ("held_off_market".to_owned(), Some("review".to_owned()), 6));
     check(
         pool,

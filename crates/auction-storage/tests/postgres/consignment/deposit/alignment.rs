@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use super::support::{
     ACCEPTED, ISSUED, LISTING, START, USER_1, execute, listing_awaiting_deposit, mail_session,
-    users_and_key,
+    parse_uuid, users_and_key,
 };
 use crate::support::TestDatabase;
 
@@ -54,11 +54,11 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
 
     let expires_at = Timestamp::parse_from_rfc3339("2026-01-01T12:00:00Z").expect("固定截止");
     let reservation = ReservationReceipt::issued(
-        CommandId::from_uuid(Uuid::parse_str(RECEIPT_COMMAND).expect("规范命令 UUID")),
-        Uuid::parse_str(LISTING).expect("规范挂单 UUID"),
+        CommandId::from_uuid(parse_uuid(RECEIPT_COMMAND)),
+        parse_uuid(LISTING),
         ListingVersion::new(3).expect("正版本"),
         ListingState::AwaitingDeposit,
-        Uuid::parse_str(RECEIPT_RESERVATION).expect("规范预约 UUID"),
+        parse_uuid(RECEIPT_RESERVATION),
         expires_at,
     );
     let reservation_body = TestDepositReceipt::Reservation(reservation).body();
@@ -93,14 +93,12 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
     .expect("数据库接受应用层预约回执");
 
     let withdrawal_requested = WithdrawDepositReceipt::new(
-        CommandId::from_uuid(
-            Uuid::parse_str(WITHDRAW_REQUESTED_COMMAND).expect("规范撤回命令 UUID"),
-        ),
+        CommandId::from_uuid(parse_uuid(WITHDRAW_REQUESTED_COMMAND)),
         WithdrawDisposition::WithdrawalRequested,
-        Uuid::parse_str(LISTING).expect("规范挂单 UUID"),
+        parse_uuid(LISTING),
         ListingVersion::new(4).expect("正版本"),
         ListingState::DepositAccepted,
-        Some(Uuid::parse_str(INTENT).expect("规范意愿 UUID")),
+        Some(parse_uuid(INTENT)),
     );
     withdrawal_requested.validate_shape().expect("应用层撤回意愿回执形状");
     let withdrawal_requested_body = TestDepositReceipt::Withdraw(withdrawal_requested).body();
@@ -117,7 +115,7 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
             assert_eq!(schema_version, 2);
             assert_eq!(operation, ConsignmentOperationV2::Withdraw);
             assert_eq!(state, ListingStateV2::DepositAccepted);
-            assert_eq!(intent_id, Uuid::parse_str(INTENT).expect("规范意愿 UUID"));
+            assert_eq!(intent_id, parse_uuid(INTENT));
         }
         other => panic!("撤回意愿回执不得解成其他处置：{other:?}"),
     }
@@ -137,9 +135,9 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
     .expect("数据库接受应用层撤回意愿回执");
 
     let withdrawal_closed = WithdrawDepositReceipt::new(
-        CommandId::from_uuid(Uuid::parse_str(WITHDRAW_CLOSED_COMMAND).expect("规范关闭命令 UUID")),
+        CommandId::from_uuid(parse_uuid(WITHDRAW_CLOSED_COMMAND)),
         WithdrawDisposition::Closed,
-        Uuid::parse_str(LISTING).expect("规范挂单 UUID"),
+        parse_uuid(LISTING),
         ListingVersion::new(4).expect("正版本"),
         ListingState::Closed,
         None,
@@ -185,14 +183,14 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
     .expect("数据库接受应用层关闭回执");
 
     let mut release = ReleaseReceipt::released(
-        CommandId::from_uuid(Uuid::parse_str(RELEASE_COMMAND).expect("规范解除命令 UUID")),
-        Uuid::parse_str(QUARANTINE).expect("规范隔离 UUID"),
-        Uuid::parse_str(RELEASE).expect("规范解除 UUID"),
-        Uuid::parse_str(RELEASE_DECISION).expect("规范决定 UUID"),
+        CommandId::from_uuid(parse_uuid(RELEASE_COMMAND)),
+        parse_uuid(QUARANTINE),
+        parse_uuid(RELEASE),
+        parse_uuid(RELEASE_DECISION),
         ReleaseKind::Accept,
     );
     release.listing_changes = vec![ListingStateChange {
-        listing_id: Uuid::parse_str(LISTING).expect("规范挂单 UUID"),
+        listing_id: parse_uuid(LISTING),
         listing_version: 6,
         state: ListingState::DepositAccepted,
     }];
@@ -212,7 +210,7 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
             assert_eq!(operation, ConsignmentOperationV2::ReleaseQuarantine);
             assert_eq!(disposition, ConsignmentDispositionV2::QuarantineReleased);
             assert_eq!(listing_changes.len(), 1);
-            assert_eq!(listing_changes[0].listing_id, Uuid::parse_str(LISTING).expect("挂单 UUID"));
+            assert_eq!(listing_changes[0].listing_id, parse_uuid(LISTING));
             assert_eq!(listing_changes[0].state, ListingStateV2::DepositAccepted);
             assert_eq!(listing_changes[0].listing_version.get(), 6);
         }
@@ -250,9 +248,9 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
             world_id: "main".to_owned(),
             external_mid: "555".to_owned(),
         }),
-        decision_id: Some(Uuid::parse_str(DECISION).expect("规范决定 UUID")),
-        work_id: Some(Uuid::parse_str(WORK).expect("规范工作 UUID")),
-        attempt_id: Some(Uuid::parse_str(ATTEMPT).expect("规范尝试 UUID")),
+        decision_id: Some(parse_uuid(DECISION)),
+        work_id: Some(parse_uuid(WORK)),
+        attempt_id: Some(parse_uuid(ATTEMPT)),
         expected_manifest: Some(ExpectedMailManifestPayload {
             sender: "FakeSellerOne".to_owned(),
             recipient: "FakeBot".to_owned(),
@@ -286,8 +284,8 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
     .expect("数据库接受处置载荷");
 
     let claim = auction_application::delivery::DeliveryWorkClaim {
-        delivery_id: Uuid::parse_str(DELIVERY).expect("规范投递 UUID"),
-        command_id: Uuid::parse_str(DELIVERY_COMMAND).expect("规范投递命令 UUID"),
+        delivery_id: parse_uuid(DELIVERY),
+        command_id: parse_uuid(DELIVERY_COMMAND),
         request_hash: auction_application::core::RequestHash::new([0xd3; 32]),
         origin_kind: "consignment_disposition".to_owned(),
         origin_id: format!("consignment:{DECISION}:{WORK}"),

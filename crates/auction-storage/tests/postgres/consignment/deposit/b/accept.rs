@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::super::support::reservation_claim;
 use super::super::support::{
-    DECIDE, DECISION, ENVELOPE, ISSUED, LISTING, RESERVATION, SESSION, USER_1,
+    DECIDE, DECISION, ENVELOPE, ISSUED, LISTING, RESERVATION, SESSION, USER_1, parse_uuid,
 };
 use super::super::support::{
     listing_awaiting_deposit, mail_session, observation_and_asset, reservation_issued, succeeds,
@@ -17,6 +17,7 @@ use super::super::support::{
 };
 use super::helpers::repository;
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 fn listing_awaiting_future() -> String {
     listing_awaiting_deposit().replace("2026-01-02T00:00:00Z", "2099-01-01T00:00:00Z")
@@ -68,13 +69,12 @@ async fn seed_second_item(pool: &PgPool) -> SecondItem {
     )
     .bind(reservation_id)
     .bind(listing_id)
-    .bind(Uuid::parse_str(USER_1).expect("卖家"))
-    .bind(Uuid::parse_str(SESSION).expect("会话"))
+    .bind(parse_uuid(USER_1))
+    .bind(parse_uuid(SESSION))
     .bind(auction_time::Timestamp::parse_from_rfc3339(ISSUED).expect("签发时刻"))
     .bind(register_id)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入第二件预约");
+    .run(&mut *transaction, "写入第二件预约")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_equipment_claims
             (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
@@ -83,9 +83,8 @@ async fn seed_second_item(pool: &PgPool) -> SecondItem {
     )
     .bind(reservation_id)
     .bind(auction_time::Timestamp::parse_from_rfc3339(ISSUED).expect("签发时刻"))
-    .execute(&mut *transaction)
-    .await
-    .expect("写入第二件强占用");
+    .run(&mut *transaction, "写入第二件强占用")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_envelope_observations
             (id, bot_uid, world_id, external_mid, remote_observation_id, session_id,
@@ -114,10 +113,9 @@ async fn seed_second_item(pool: &PgPool) -> SecondItem {
                  NULL)",
     )
     .bind(observation_id)
-    .bind(Uuid::parse_str(SESSION).expect("会话"))
-    .execute(&mut *transaction)
-    .await
-    .expect("写入两件观察");
+    .bind(parse_uuid(SESSION))
+    .run(&mut *transaction, "写入两件观察")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_custody_assets
             (equipment_id, world_id, canonical_eid, season_id, first_observation_id,
@@ -126,9 +124,8 @@ async fn seed_second_item(pool: &PgPool) -> SecondItem {
     )
     .bind(asset_id)
     .bind(observation_id)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入第二件资产");
+    .run(&mut *transaction, "写入第二件资产")
+    .await;
     transaction.commit().await.expect("提交第二件夹具");
     SecondItem { listing_id, reservation_id }
 }
@@ -138,11 +135,11 @@ fn item(ordinal: u32, listing_id: Uuid, eid: &str, reservation_id: Uuid) -> Matc
         ordinal,
         listing_id,
         listing_version: ListingVersion::new(3).expect("版本"),
-        seller_user_id: UserId::from_uuid(Uuid::parse_str(USER_1).expect("卖家")),
+        seller_user_id: UserId::from_uuid(parse_uuid(USER_1)),
         reservation_id,
         reservation_generation: 1,
         equipment: ListingEquipmentIdentity::new("main", eid).expect("装备"),
-        credential_ref: Some(Uuid::parse_str(ENVELOPE).expect("凭证")),
+        credential_ref: Some(parse_uuid(ENVELOPE)),
     }
 }
 
@@ -158,15 +155,10 @@ async fn postgres_accept_items_transitions_real_awaiting_deposit_and_returns_wri
     let repository = repository(&database).await;
     let accepted = repository
         .test_accept_items_at(
-            Uuid::parse_str(DECIDE).expect("决定命令"),
-            Uuid::parse_str(DECISION).expect("决定"),
+            parse_uuid(DECIDE),
+            parse_uuid(DECISION),
             OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键"),
-            vec![item(
-                1,
-                Uuid::parse_str(LISTING).expect("挂单"),
-                "42",
-                Uuid::parse_str(RESERVATION).expect("预约"),
-            )],
+            vec![item(1, parse_uuid(LISTING), "42", parse_uuid(RESERVATION))],
             at("2026-01-01T03:00:00Z"),
         )
         .await
@@ -175,37 +167,33 @@ async fn postgres_accept_items_transitions_real_awaiting_deposit_and_returns_wri
     assert_eq!(accepted[0].listing_version, 4);
     let listing: (String, i64) =
         sqlx::query_as("SELECT state, state_version FROM public.consignment_listings WHERE id=$1")
-            .bind(Uuid::parse_str(LISTING).expect("挂单"))
-            .fetch_one(pool)
-            .await
-            .expect("读取挂单");
+            .bind(parse_uuid(LISTING))
+            .one(pool, "读取挂单")
+            .await;
     assert_eq!(listing, ("deposit_accepted".to_owned(), 4));
     let event: (String, String) = sqlx::query_as(
         "SELECT event_kind, from_state FROM public.consignment_events
          WHERE listing_id=$1 AND state_version=4",
     )
-    .bind(Uuid::parse_str(LISTING).expect("挂单"))
-    .fetch_one(pool)
-    .await
-    .expect("读取接受事件");
+    .bind(parse_uuid(LISTING))
+    .one(pool, "读取接受事件")
+    .await;
     assert_eq!(event, ("deposit_accepted".to_owned(), "awaiting_deposit".to_owned()));
     let receipt: serde_json::Value = sqlx::query_scalar(
         "SELECT result_body FROM public.consignment_commands WHERE command_id=$1",
     )
-    .bind(Uuid::parse_str(DECIDE).expect("决定命令"))
-    .fetch_one(pool)
-    .await
-    .expect("读取回执");
+    .bind(parse_uuid(DECIDE))
+    .one(pool, "读取回执")
+    .await;
     assert_eq!(receipt["listing_changes"][0]["listing_id"], LISTING);
     assert_eq!(receipt["listing_changes"][0]["listing_version"], 4);
     let position: (String, i64) = sqlx::query_as(
         "SELECT state, version FROM public.consignment_custody_positions
          WHERE item_id=(SELECT id FROM public.consignment_deposit_items WHERE decision_id=$1)",
     )
-    .bind(Uuid::parse_str(DECISION).expect("决定"))
-    .fetch_one(pool)
-    .await
-    .expect("读取 position");
+    .bind(parse_uuid(DECISION))
+    .one(pool, "读取 position")
+    .await;
     assert_eq!(position, ("awaiting_take".to_owned(), 1));
 }
 
@@ -217,15 +205,10 @@ async fn postgres_accept_items_rejects_exact_reservation_expiry_with_zero_facts(
     let repository = repository(&database).await;
     let error = repository
         .test_accept_items_at(
-            Uuid::parse_str(DECIDE).expect("决定命令"),
-            Uuid::parse_str(DECISION).expect("决定"),
+            parse_uuid(DECIDE),
+            parse_uuid(DECISION),
             OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键"),
-            vec![item(
-                1,
-                Uuid::parse_str(LISTING).expect("挂单"),
-                "42",
-                Uuid::parse_str(RESERVATION).expect("预约"),
-            )],
+            vec![item(1, parse_uuid(LISTING), "42", parse_uuid(RESERVATION))],
             at("2026-01-01T12:00:00Z"),
         )
         .await
@@ -233,31 +216,29 @@ async fn postgres_accept_items_rejects_exact_reservation_expiry_with_zero_facts(
     assert!(matches!(error, ConsignmentError::Deposit(DepositBusinessRejection::EvidenceUnproven)));
     let listing: (String, i64) =
         sqlx::query_as("SELECT state, state_version FROM public.consignment_listings WHERE id=$1")
-            .bind(Uuid::parse_str(LISTING).expect("挂单"))
-            .fetch_one(pool)
-            .await
-            .expect("读取挂单");
+            .bind(parse_uuid(LISTING))
+            .one(pool, "读取挂单")
+            .await;
     assert_eq!(listing, ("awaiting_deposit".to_owned(), 3));
     let items: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_deposit_items WHERE decision_id=$1",
     )
-    .bind(Uuid::parse_str(DECISION).expect("决定"))
-    .fetch_one(pool)
-    .await
-    .expect("读取 item");
+    .bind(parse_uuid(DECISION))
+    .one(pool, "读取 item")
+    .await;
     assert_eq!(items, 0);
     let positions: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.consignment_custody_positions")
-            .fetch_one(pool)
-            .await
-            .expect("读取 position");
+            .one(pool, "读取 position")
+            .await;
     assert_eq!(positions, 0);
-    let reservation: String =
-        sqlx::query_scalar("SELECT state FROM public.consignment_deposit_reservations WHERE id=$1")
-            .bind(Uuid::parse_str(RESERVATION).expect("预约"))
-            .fetch_one(pool)
-            .await
-            .expect("读取预约");
+    let reservation: String = scalar(
+        pool,
+        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1",
+        parse_uuid(RESERVATION),
+        "读取预约",
+    )
+    .await;
     assert_eq!(reservation, "active");
 }
 
@@ -269,15 +250,10 @@ async fn postgres_accept_items_accepts_one_microsecond_before_reservation_expiry
     let repository = repository(&database).await;
     let accepted = repository
         .test_accept_items_at(
-            Uuid::parse_str(DECIDE).expect("决定命令"),
-            Uuid::parse_str(DECISION).expect("决定"),
+            parse_uuid(DECIDE),
+            parse_uuid(DECISION),
             OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键"),
-            vec![item(
-                1,
-                Uuid::parse_str(LISTING).expect("挂单"),
-                "42",
-                Uuid::parse_str(RESERVATION).expect("预约"),
-            )],
+            vec![item(1, parse_uuid(LISTING), "42", parse_uuid(RESERVATION))],
             at("2026-01-01T12:00:00Z")
                 .checked_add_signed(auction_time::Duration::microseconds(-1))
                 .expect("前一微秒"),
@@ -296,16 +272,11 @@ async fn postgres_accept_items_rolls_back_first_item_when_late_item_fails() {
     let repository = repository(&database).await;
     let error = repository
         .test_accept_items_at(
-            Uuid::parse_str(DECIDE).expect("决定命令"),
-            Uuid::parse_str(DECISION).expect("决定"),
+            parse_uuid(DECIDE),
+            parse_uuid(DECISION),
             OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键"),
             vec![
-                item(
-                    1,
-                    Uuid::parse_str(LISTING).expect("挂单"),
-                    "42",
-                    Uuid::parse_str(RESERVATION).expect("预约"),
-                ),
+                item(1, parse_uuid(LISTING), "42", parse_uuid(RESERVATION)),
                 MatchedDepositItem {
                     listing_version: ListingVersion::new(2).expect("版本"),
                     ..item(2, second.listing_id, "43", second.reservation_id)
@@ -318,27 +289,23 @@ async fn postgres_accept_items_rolls_back_first_item_when_late_item_fails() {
     assert!(matches!(error, ConsignmentError::Deposit(DepositBusinessRejection::EvidenceUnproven)));
     let first: (String, i64) =
         sqlx::query_as("SELECT state, state_version FROM public.consignment_listings WHERE id=$1")
-            .bind(Uuid::parse_str(LISTING).expect("挂单"))
-            .fetch_one(pool)
-            .await
-            .expect("读取第一件挂单");
+            .bind(parse_uuid(LISTING))
+            .one(pool, "读取第一件挂单")
+            .await;
     assert_eq!(first, ("awaiting_deposit".to_owned(), 3));
     let second_listing: (String, i64) =
         sqlx::query_as("SELECT state, state_version FROM public.consignment_listings WHERE id=$1")
             .bind(second.listing_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取第二件挂单");
+            .one(pool, "读取第二件挂单")
+            .await;
     assert_eq!(second_listing, ("awaiting_deposit".to_owned(), 2));
     let items: i64 = sqlx::query_scalar("SELECT count(*) FROM public.consignment_deposit_items")
-        .fetch_one(pool)
-        .await
-        .expect("读取 item");
+        .one(pool, "读取 item")
+        .await;
     assert_eq!(items, 0);
     let reservations: Vec<String> =
         sqlx::query_scalar("SELECT state FROM public.consignment_deposit_reservations ORDER BY id")
-            .fetch_all(pool)
-            .await
-            .expect("读取预约");
+            .all(pool, "读取预约")
+            .await;
     assert!(reservations.iter().all(|state| state == "active"));
 }

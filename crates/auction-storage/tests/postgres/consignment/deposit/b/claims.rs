@@ -8,7 +8,8 @@ use uuid::Uuid;
 
 use super::super::lot_guard::{insert_equipment, seed_auction};
 use super::super::support::{
-    ACCEPTED, DECIDE, DECISION, ENVELOPE, LISTING, RESERVATION, USER_1, reservation_claim,
+    ACCEPTED, DECIDE, DECISION, ENVELOPE, LISTING, RESERVATION, USER_1, parse_uuid,
+    reservation_claim,
 };
 use super::super::support::{
     listing_awaiting_deposit, mail_session, observation_and_asset, reservation_issued, succeeds,
@@ -16,6 +17,7 @@ use super::super::support::{
 };
 use super::helpers::{expire_command, repository, worker_command};
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, scalar};
 
 fn listing_awaiting_future() -> String {
     listing_awaiting_deposit().replace("2026-01-02T00:00:00Z", "2099-01-01T00:00:00Z")
@@ -37,13 +39,13 @@ fn accepted_without_items() -> String {
 fn item() -> MatchedDepositItem {
     MatchedDepositItem {
         ordinal: 1,
-        listing_id: Uuid::parse_str(LISTING).expect("固定挂单"),
+        listing_id: parse_uuid(LISTING),
         listing_version: ListingVersion::new(3).expect("版本"),
-        seller_user_id: UserId::from_uuid(Uuid::parse_str(USER_1).expect("固定卖家")),
-        reservation_id: Uuid::parse_str(RESERVATION).expect("固定预约"),
+        seller_user_id: UserId::from_uuid(parse_uuid(USER_1)),
+        reservation_id: parse_uuid(RESERVATION),
         reservation_generation: 1,
         equipment: ListingEquipmentIdentity::new("main", "42").expect("固定装备"),
-        credential_ref: Some(Uuid::parse_str(ENVELOPE).expect("固定凭证")),
+        credential_ref: Some(parse_uuid(ENVELOPE)),
     }
 }
 
@@ -55,8 +57,8 @@ async fn postgres_reservation_transfers_claim_to_position_without_gap() {
     let repository = repository(&database).await;
     let accepted = repository
         .test_accept_items_at(
-            Uuid::parse_str(DECIDE).expect("决定命令"),
-            Uuid::parse_str(DECISION).expect("决定"),
+            parse_uuid(DECIDE),
+            parse_uuid(DECISION),
             OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键"),
             vec![item()],
             auction_time::Timestamp::parse_from_rfc3339(ACCEPTED).expect("接受时刻"),
@@ -70,32 +72,30 @@ async fn postgres_reservation_transfers_claim_to_position_without_gap() {
         "SELECT reservation_id::text, position_id::text, revision
          FROM public.consignment_equipment_claims WHERE world_id='main' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    .one(pool, "读取占用")
+    .await;
     assert_eq!(claim, (None, Some(position.to_string()), 2));
-    let reservation: String =
-        sqlx::query_scalar("SELECT state FROM public.consignment_deposit_reservations WHERE id=$1")
-            .bind(Uuid::parse_str(RESERVATION).expect("预约"))
-            .fetch_one(pool)
-            .await
-            .expect("读取预约");
+    let reservation: String = scalar(
+        pool,
+        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1",
+        parse_uuid(RESERVATION),
+        "读取预约",
+    )
+    .await;
     assert_eq!(reservation, "consumed");
     let stored_position: (String, String) = sqlx::query_as(
         "SELECT state, version::text FROM public.consignment_custody_positions WHERE id=$1",
     )
     .bind(position)
-    .fetch_one(pool)
-    .await
-    .expect("读取 position");
+    .one(pool, "读取 position")
+    .await;
     assert_eq!(stored_position, ("awaiting_take".to_owned(), "1".to_owned()));
     let items: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_deposit_items WHERE decision_id=$1",
     )
-    .bind(Uuid::parse_str(DECISION).expect("决定"))
-    .fetch_one(pool)
-    .await
-    .expect("读取 item");
+    .bind(parse_uuid(DECISION))
+    .one(pool, "读取 item")
+    .await;
     assert_eq!(items, 1);
 }
 
@@ -124,14 +124,13 @@ async fn postgres_raw_lot_insert_cannot_bypass_stale_equipment_snapshot() {
     let expires_at: auction_time::Timestamp = sqlx::query_scalar(
         "SELECT expires_at FROM public.consignment_deposit_reservations WHERE id=$1",
     )
-    .bind(Uuid::parse_str(RESERVATION).expect("预约"))
-    .fetch_one(pool)
-    .await
-    .expect("读取预约截止");
+    .bind(parse_uuid(RESERVATION))
+    .one(pool, "读取预约截止")
+    .await;
     repository
         .expire_reservation(expire_command(
             worker_command(21),
-            Uuid::parse_str(RESERVATION).expect("预约"),
+            parse_uuid(RESERVATION),
             1,
             expires_at,
         ))
@@ -187,14 +186,14 @@ async fn postgres_reservation_races_mail_admin_and_recovery_relist() {
         let expires_at: auction_time::Timestamp = sqlx::query_scalar(
             "SELECT expires_at FROM public.consignment_deposit_reservations WHERE id=$1",
         )
-        .bind(Uuid::parse_str(RESERVATION).expect("预约"))
+        .bind(parse_uuid(RESERVATION))
         .fetch_one(repository.store().postgres_pool())
         .await
         .expect("读取预约截止");
         repository
             .expire_reservation(expire_command(
                 worker_command(22),
-                Uuid::parse_str(RESERVATION).expect("预约"),
+                parse_uuid(RESERVATION),
                 1,
                 expires_at,
             ))
@@ -204,10 +203,12 @@ async fn postgres_reservation_races_mail_admin_and_recovery_relist() {
     let lot_ok = lot_task.await.expect("lot 任务");
     let expire_ok = expire_task.await.expect("退休任务");
     assert!(lot_ok ^ expire_ok, "同一实物竞争只能一方提交");
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM public.lots WHERE id=$1)")
-        .bind(Uuid::parse_str(lot).expect("lot"))
-        .fetch_one(pool)
-        .await
-        .expect("读取 lot");
+    let exists: bool = scalar(
+        pool,
+        "SELECT EXISTS (SELECT 1 FROM public.lots WHERE id=$1)",
+        Uuid::parse_str(lot).expect("lot"),
+        "读取 lot",
+    )
+    .await;
     assert_eq!(exists, lot_ok);
 }

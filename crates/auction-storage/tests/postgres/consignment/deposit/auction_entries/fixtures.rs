@@ -20,12 +20,13 @@ use uuid::Uuid;
 
 use super::super::support::{
     ACCEPTED, DECIDE, DECISION, ENVELOPE, LISTING, RESERVATION, SESSION, USER_1,
-    listing_awaiting_deposit, mail_session, observation_and_asset, reservation_issued, succeeds,
-    users_and_key,
+    listing_awaiting_deposit, mail_session, observation_and_asset, parse_uuid, reservation_issued,
+    succeeds, users_and_key,
 };
 use crate::recovery_returns::{CodSale, insert_sale};
 use crate::support::doubles::{FixedClock, FixedSealer, PlainCrypto};
 use crate::support::fixtures;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// 固定外部来源：每次读取返回指定原文 EID 的合法公开快照。
 pub(super) struct TestSource {
@@ -113,9 +114,8 @@ pub(super) async fn hold_equipment_lock(
     sqlx::query("SELECT pg_advisory_lock($1, $2)")
         .bind(key.0)
         .bind(key.1)
-        .execute(&mut *connection)
-        .await
-        .expect("取得测试会话锁");
+        .run(&mut *connection, "取得测试会话锁")
+        .await;
     connection
 }
 
@@ -125,16 +125,14 @@ pub(super) async fn try_equipment_lock(pool: &PgPool, key: (i32, i32)) -> bool {
     let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1, $2)")
         .bind(key.0)
         .bind(key.1)
-        .fetch_one(&mut *connection)
-        .await
-        .expect("尝试测试会话锁");
+        .one(&mut *connection, "尝试测试会话锁")
+        .await;
     if locked {
         let released: bool = sqlx::query_scalar("SELECT pg_advisory_unlock($1, $2)")
             .bind(key.0)
             .bind(key.1)
-            .fetch_one(&mut *connection)
-            .await
-            .expect("释放探针锁");
+            .one(&mut *connection, "释放探针锁")
+            .await;
         assert!(released, "探针必须实际持有并释放锁");
     }
     locked
@@ -252,7 +250,7 @@ pub(super) async fn seed_awaiting_without_reservation(pool: &PgPool) {
 
 /// 插入活动预约强占用；返回预约 UUID。
 pub(super) async fn seed_reservation_claim(pool: &PgPool) -> Uuid {
-    let reservation = Uuid::parse_str(RESERVATION).expect("固定预约");
+    let reservation = parse_uuid(RESERVATION);
     let listing =
         listing_awaiting_deposit().replace("2026-01-02T00:00:00Z", "2099-12-31T00:00:00Z");
     let issued = reservation_issued().replace("2026-01-01T12:00:00Z", "2099-01-01T12:00:00Z");
@@ -285,21 +283,19 @@ pub(super) async fn seed_position_claim(database: &crate::support::TestDatabase)
     let repository = deposit_repository(store);
     let item = auction_domain::consignment::deposit::MatchedDepositItem {
         ordinal: 1,
-        listing_id: Uuid::parse_str(LISTING).expect("固定挂单"),
+        listing_id: parse_uuid(LISTING),
         listing_version: auction_domain::consignment::ListingVersion::new(3).expect("版本"),
-        seller_user_id: auction_domain::UserId::from_uuid(
-            Uuid::parse_str(USER_1).expect("固定卖家"),
-        ),
-        reservation_id: Uuid::parse_str(RESERVATION).expect("固定预约"),
+        seller_user_id: auction_domain::UserId::from_uuid(parse_uuid(USER_1)),
+        reservation_id: parse_uuid(RESERVATION),
         reservation_generation: 1,
         equipment: auction_domain::consignment::ListingEquipmentIdentity::new("main", "42")
             .expect("固定装备"),
-        credential_ref: Some(Uuid::parse_str(ENVELOPE).expect("固定凭证")),
+        credential_ref: Some(parse_uuid(ENVELOPE)),
     };
     let accepted = repository
         .test_accept_items_at(
-            Uuid::parse_str(DECIDE).expect("决定命令"),
-            Uuid::parse_str(DECISION).expect("决定"),
+            parse_uuid(DECIDE),
+            parse_uuid(DECISION),
             auction_domain::consignment::OriginalMailKey::new(
                 "12345",
                 SettlementWorld::Main,
@@ -330,36 +326,38 @@ pub(super) async fn seed_draft_target(pool: &PgPool, world_id: &str, sequence: i
     .bind(sequence)
     .bind(at)
     .bind(fixtures::policy_snapshot(at + Duration::days(1), 50_000, 30_000))
-    .execute(&mut *transaction)
-    .await
-    .expect("写入 draft 场次");
+    .run(&mut *transaction, "写入 draft 场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_intake_targets (world_id, auction_id, target_status)
          VALUES ($1, $2, 'draft')",
     )
     .bind(world_id)
     .bind(auction_id)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入 draft 收件目标");
+    .run(&mut *transaction, "写入 draft 收件目标")
+    .await;
     transaction.commit().await.expect("提交 draft 目标");
     auction_id
 }
 
 pub(super) async fn count_lots(pool: &PgPool, auction_id: Uuid) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM public.lots WHERE auction_id = $1")
-        .bind(auction_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取 lot 数")
+    scalar(
+        pool,
+        "SELECT count(*) FROM public.lots WHERE auction_id = $1",
+        auction_id,
+        "读取 lot 数",
+    )
+    .await
 }
 
 pub(super) async fn count_equipment_lots(pool: &PgPool, equipment_id: Uuid) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM public.lots WHERE equipment_id = $1")
-        .bind(equipment_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取装备 lot 数")
+    scalar(
+        pool,
+        "SELECT count(*) FROM public.lots WHERE equipment_id = $1",
+        equipment_id,
+        "读取装备 lot 数",
+    )
+    .await
 }
 
 /// 可确认的重列恢复记录身份。
@@ -379,14 +377,12 @@ pub(super) async fn seed_confirmable_recovery(
     sqlx::query("UPDATE public.equipment SET external_equipment_id=$2 WHERE id=$1")
         .bind(sale.equipment_id)
         .bind(external_eid)
-        .execute(pool)
-        .await
-        .expect("改写测试装备编号");
+        .run(pool, "改写测试装备编号")
+        .await;
     sqlx::query("UPDATE public.settlement_obligations SET business_state='blocked' WHERE id=$1")
         .bind(sale.seller_obligation)
-        .execute(pool)
-        .await
-        .expect("卖方货款待撤销");
+        .run(pool, "卖方货款待撤销")
+        .await;
 
     let submission_id = Uuid::new_v4();
     let source_command = Uuid::new_v4();
@@ -398,9 +394,8 @@ pub(super) async fn seed_confirmable_recovery(
     .bind(source_command)
     .bind(sale.auction_id)
     .bind([3_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入投稿命令");
+    .run(pool, "写入投稿命令")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_submissions
             (id, source_command_id, auction_id, seller, received_at, source_kind,
@@ -412,15 +407,13 @@ pub(super) async fn seed_confirmable_recovery(
     .bind(sale.auction_id)
     .bind(at - Duration::hours(1))
     .bind([4_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入投稿");
+    .run(pool, "写入投稿")
+    .await;
     sqlx::query("UPDATE public.lots SET submission_id=$2 WHERE id=$1")
         .bind(sale.lot_id)
         .bind(submission_id)
-        .execute(pool)
-        .await
-        .expect("绑定投稿");
+        .run(pool, "绑定投稿")
+        .await;
     sqlx::query(
         "INSERT INTO public.auction_settlements
             (auction_id, command_id, policy_version, policy_mode, pool_enabled,
@@ -430,9 +423,8 @@ pub(super) async fn seed_confirmable_recovery(
     .bind(sale.auction_id)
     .bind(source_command)
     .bind(at)
-    .execute(pool)
-    .await
-    .expect("写入场次结算");
+    .run(pool, "写入场次结算")
+    .await;
     sqlx::query(
         "INSERT INTO public.lot_settlements
             (lot_id, end_price, listed_price, buyer_amount, seller_amount, tax_amount,
@@ -440,9 +432,8 @@ pub(super) async fn seed_confirmable_recovery(
          VALUES ($1, 100, 100, 100, 100, 0, 0, 0, 0)",
     )
     .bind(sale.lot_id)
-    .execute(pool)
-    .await
-    .expect("写入 lot 结算");
+    .run(pool, "写入 lot 结算")
+    .await;
 
     let payment_delivery = Uuid::new_v4();
     let prepare_command = Uuid::new_v4();
@@ -469,9 +460,8 @@ pub(super) async fn seed_confirmable_recovery(
     .bind(format!("mooglemail:main:send:{}", 770_000_000 + sequence))
     .bind(activate_command)
     .bind([6_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入原付款投递");
+    .run(pool, "写入原付款投递")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_obligation_fulfillments
             (obligation_id, execution_state, state_version, dispatch_world, delivery_operation,
@@ -486,9 +476,8 @@ pub(super) async fn seed_confirmable_recovery(
     .bind(activate_command)
     .bind([6_u8; 32].as_slice())
     .bind(at + Duration::minutes(5))
-    .execute(pool)
-    .await
-    .expect("写入原付款履约");
+    .run(pool, "写入原付款履约")
+    .await;
     for (obligation, dormant) in [(sale.seller_obligation, false), (sale.refund_obligation, true)] {
         sqlx::query(
             "INSERT INTO public.settlement_obligation_fulfillments
@@ -499,9 +488,8 @@ pub(super) async fn seed_confirmable_recovery(
         .bind(obligation)
         .bind(dormant)
         .bind(at)
-        .execute(pool)
-        .await
-        .expect("写入依赖履约");
+        .run(pool, "写入依赖履约")
+        .await;
     }
 
     let return_mail = Uuid::new_v4();
@@ -523,9 +511,8 @@ pub(super) async fn seed_confirmable_recovery(
         "attachment_ids": [external_eid],
     }))
     .bind(format!("[RTS] Auction equipment delivery [{}]", sale.payment_obligation))
-    .execute(pool)
-    .await
-    .expect("写入系统退件");
+    .run(pool, "写入系统退件")
+    .await;
 
     let recovery_id = Uuid::new_v4();
     let custody_observed_at = at + Duration::minutes(45);
@@ -554,9 +541,8 @@ pub(super) async fn seed_confirmable_recovery(
     .bind(format!("{}", 650_000 + sequence))
     .bind([8_u8; 32].as_slice())
     .bind(custody_observed_at)
-    .execute(pool)
-    .await
-    .expect("写入 reclaiming 恢复记录");
+    .run(pool, "写入 reclaiming 恢复记录")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recovery_return_consumptions
             (return_mail_id, recovery_id, recorded_at) VALUES ($1, $2, $3)",
@@ -564,9 +550,8 @@ pub(super) async fn seed_confirmable_recovery(
     .bind(return_mail)
     .bind(recovery_id)
     .bind(at + Duration::minutes(31))
-    .execute(pool)
-    .await
-    .expect("写入退件消费");
+    .run(pool, "写入退件消费")
+    .await;
 
     let take_delivery = Uuid::new_v4();
     sqlx::query(
@@ -586,9 +571,8 @@ pub(super) async fn seed_confirmable_recovery(
     .bind(format!("{}", 650_000 + sequence))
     .bind(custody_observed_at)
     .bind(format!("mooglemail:main:take:{}", 650_000 + sequence))
-    .execute(pool)
-    .await
-    .expect("写入收回投递");
+    .run(pool, "写入收回投递")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recovery_actions
             (id, recovery_id, kind, ordinal, execution_state, state_version, source_mail_id,
@@ -604,9 +588,8 @@ pub(super) async fn seed_confirmable_recovery(
     .bind([8_u8; 32].as_slice())
     .bind(custody_observed_at)
     .bind(at + Duration::minutes(31))
-    .execute(pool)
-    .await
-    .expect("写入收回动作");
+    .run(pool, "写入收回动作")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recovery_actions
             (id, recovery_id, kind, ordinal, execution_state, state_version, proof_kind,
@@ -621,9 +604,8 @@ pub(super) async fn seed_confirmable_recovery(
     .bind([10_u8; 32].as_slice())
     .bind(custody_observed_at)
     .bind(at + Duration::minutes(31))
-    .execute(pool)
-    .await
-    .expect("写入拉黑动作");
+    .run(pool, "写入拉黑动作")
+    .await;
     ConfirmableSale { sale, recovery_id }
 }
 
@@ -638,9 +620,8 @@ pub(super) async fn seed_scheduled_relist(
     sqlx::query("UPDATE public.equipment SET external_equipment_id=$2 WHERE id=$1")
         .bind(sale.equipment_id)
         .bind(external_eid)
-        .execute(pool)
-        .await
-        .expect("改写测试装备编号");
+        .run(pool, "改写测试装备编号")
+        .await;
     let submission_id = Uuid::new_v4();
     let source_command = Uuid::new_v4();
     sqlx::query(
@@ -651,9 +632,8 @@ pub(super) async fn seed_scheduled_relist(
     .bind(source_command)
     .bind(sale.auction_id)
     .bind([11_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入投稿命令");
+    .run(pool, "写入投稿命令")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_submissions
             (id, source_command_id, auction_id, seller, received_at, source_kind,
@@ -665,15 +645,13 @@ pub(super) async fn seed_scheduled_relist(
     .bind(sale.auction_id)
     .bind(at - Duration::hours(1))
     .bind([12_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入投稿");
+    .run(pool, "写入投稿")
+    .await;
     sqlx::query("UPDATE public.lots SET submission_id=$2 WHERE id=$1")
         .bind(sale.lot_id)
         .bind(submission_id)
-        .execute(pool)
-        .await
-        .expect("绑定投稿");
+        .run(pool, "绑定投稿")
+        .await;
 
     let recovery_id = Uuid::new_v4();
     let return_mail = Uuid::new_v4();
@@ -689,9 +667,8 @@ pub(super) async fn seed_scheduled_relist(
     .bind([13_u8; 32].as_slice())
     .bind(at + Duration::minutes(30))
     .bind(format!("[RTS] Auction equipment delivery [{}]", sale.payment_obligation))
-    .execute(pool)
-    .await
-    .expect("写入系统退件");
+    .run(pool, "写入系统退件")
+    .await;
     let delivery_id = Uuid::new_v4();
     let action_id = Uuid::new_v4();
     sqlx::query(
@@ -711,9 +688,8 @@ pub(super) async fn seed_scheduled_relist(
     .bind(format!("{}", 660_000 + sequence))
     .bind(at + Duration::minutes(45))
     .bind(format!("mooglemail:main:take:{}", 660_000 + sequence))
-    .execute(pool)
-    .await
-    .expect("写入收回投递");
+    .run(pool, "写入收回投递")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recoveries
             (id, auction_id, lot_id, world_id, equipment_id, winner_user_id,
@@ -739,9 +715,8 @@ pub(super) async fn seed_scheduled_relist(
     .bind(format!("{}", 660_000 + sequence))
     .bind([15_u8; 32].as_slice())
     .bind(at + Duration::minutes(45))
-    .execute(pool)
-    .await
-    .expect("写入待重列恢复记录");
+    .run(pool, "写入待重列恢复记录")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recovery_actions
             (id, recovery_id, kind, ordinal, execution_state, state_version, source_mail_id,
@@ -757,9 +732,8 @@ pub(super) async fn seed_scheduled_relist(
     .bind([15_u8; 32].as_slice())
     .bind(at + Duration::minutes(45))
     .bind(at + Duration::minutes(31))
-    .execute(pool)
-    .await
-    .expect("写入收回动作");
+    .run(pool, "写入收回动作")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recovery_actions
             (id, recovery_id, kind, ordinal, execution_state, state_version, proof_kind,
@@ -774,8 +748,7 @@ pub(super) async fn seed_scheduled_relist(
     .bind([16_u8; 32].as_slice())
     .bind(at + Duration::minutes(45))
     .bind(at + Duration::minutes(31))
-    .execute(pool)
-    .await
-    .expect("写入拉黑动作");
+    .run(pool, "写入拉黑动作")
+    .await;
     (sale, recovery_id)
 }

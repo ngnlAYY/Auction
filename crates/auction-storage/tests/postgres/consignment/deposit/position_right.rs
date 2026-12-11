@@ -11,9 +11,10 @@ use uuid::Uuid;
 use super::envelopes::{proof_key_ring, repository};
 use super::support::{
     ACCEPTED, ATTEMPT, CREDENTIAL, DECISION, DELIVERY, OBSERVATION, SESSION, WORK,
-    accepted_envelope, succeeds,
+    accepted_envelope, parse_uuid, succeeds,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 async fn control(pool: &PgPool) {
     succeeds(
@@ -60,9 +61,8 @@ async fn postgres_consignment_take_proof_registers_one_withdraw_held_right_per_p
     // 取得证明之前（position 仍 awaiting_take）没有权利行。
     let count = || async {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM public.consignment_rights")
-            .fetch_one(pool)
+            .one(pool, "权利行数")
             .await
-            .expect("权利行数")
     };
     assert_eq!(count().await, 0);
     seed_attempt_and_start(owner.postgres_pool()).await;
@@ -74,13 +74,13 @@ async fn postgres_consignment_take_proof_registers_one_withdraw_held_right_per_p
                 b"position-right-take",
             )),
             request_hash: RequestHash::new([33; 32]),
-            original_attempt_id: Uuid::parse_str(ATTEMPT).expect("attempt"),
+            original_attempt_id: parse_uuid(ATTEMPT),
             proof_kind: MailProofKind::ExactTake,
-            final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
+            final_decision_id: parse_uuid(DECISION),
             action: DispositionAction::Take,
-            delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
+            delivery_id: parse_uuid(DELIVERY),
             fence: 1,
-            observation_id: Uuid::parse_str(OBSERVATION).expect("观察"),
+            observation_id: parse_uuid(OBSERVATION),
             validator_version: "validator-test".to_owned(),
             proof_digest: [0xa7; 32],
             signature_key_id: String::new(),
@@ -88,7 +88,7 @@ async fn postgres_consignment_take_proof_registers_one_withdraw_held_right_per_p
         };
         let signature = proof_key_ring()
             .sign(&auction_application::consignment::DispositionProofTuple {
-                work_id: Uuid::parse_str(WORK).expect("工作"),
+                work_id: parse_uuid(WORK),
                 decision_id: command.final_decision_id,
                 delivery_id: command.delivery_id,
                 fence: command.fence,
@@ -109,9 +109,8 @@ async fn postgres_consignment_take_proof_registers_one_withdraw_held_right_per_p
          FROM public.consignment_rights AS r
          JOIN public.consignment_right_states AS s USING (right_id)",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取权利");
+    .one(pool, "读取权利")
+    .await;
     assert_eq!(row, ("withdraw_held".to_owned(), None, vec!["withdraw_held".to_owned()]));
     // 反例：同命令重放不增权利行。
     repository.apply_mail_proof(apply()).await.expect("重放");

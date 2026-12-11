@@ -22,11 +22,12 @@ use uuid::Uuid;
 
 use super::support::{
     ACCEPTED, ENVELOPE, LISTING, OBSERVATION, RESERVATION, SESSION, USER_1, claim_fence,
-    listing_awaiting_deposit, mail_session, observation_and_asset, reservation_issued, succeeds,
-    users_and_key,
+    listing_awaiting_deposit, mail_session, observation_and_asset, parse_uuid, reservation_issued,
+    succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
 use crate::support::doubles::NoCrypto;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 pub(in crate::consignment) async fn repository(database: &TestDatabase) -> DepositRepository {
     DepositRepository::new(
@@ -177,7 +178,7 @@ fn key() -> OriginalMailKey {
 
 pub(super) fn observation(duplicate: bool) -> EnvelopeObservation {
     EnvelopeObservation {
-        observation_id: Uuid::parse_str(OBSERVATION).expect("观察"),
+        observation_id: parse_uuid(OBSERVATION),
         session_binding_digest: [0x33; 32],
         manifest_digest: [0x68; 32],
         parser_version: "parser-v1".to_owned(),
@@ -202,21 +203,21 @@ pub(super) fn observation(duplicate: bool) -> EnvelopeObservation {
             canonical_eid: Some("42".to_owned()),
             amount: None,
             world: Some(SettlementWorld::Main),
-            seller_user_id: Some(UserId::from_uuid(Uuid::parse_str(USER_1).expect("卖家"))),
+            seller_user_id: Some(UserId::from_uuid(parse_uuid(USER_1))),
             tradeable: true,
             history_ok: true,
-            protected_ref: Some(Uuid::parse_str(ENVELOPE).expect("凭证")),
+            protected_ref: Some(parse_uuid(ENVELOPE)),
         }],
     }
 }
 
 fn reservation() -> ReservationBinding {
     ReservationBinding {
-        reservation_id: Uuid::parse_str(RESERVATION).expect("预约"),
+        reservation_id: parse_uuid(RESERVATION),
         generation: 1,
-        listing_id: Uuid::parse_str(LISTING).expect("挂单"),
+        listing_id: parse_uuid(LISTING),
         listing_version: ListingVersion::new(3).expect("版本"),
-        seller_user_id: UserId::from_uuid(Uuid::parse_str(USER_1).expect("卖家")),
+        seller_user_id: UserId::from_uuid(parse_uuid(USER_1)),
         equipment: auction_domain::consignment::ListingEquipmentIdentity::new("main", "42")
             .expect("装备"),
         expires_at: auction_time::Timestamp::parse_from_rfc3339("2099-01-01T00:00:00Z")
@@ -228,20 +229,20 @@ fn reservation() -> ReservationBinding {
 pub(super) fn accepted_command(command_id: CommandId) -> DecideEnvelopeCommand {
     let matched = MatchedDepositItem {
         ordinal: 1,
-        listing_id: Uuid::parse_str(LISTING).expect("挂单"),
+        listing_id: parse_uuid(LISTING),
         listing_version: ListingVersion::new(3).expect("版本"),
-        seller_user_id: UserId::from_uuid(Uuid::parse_str(USER_1).expect("卖家")),
-        reservation_id: Uuid::parse_str(RESERVATION).expect("预约"),
+        seller_user_id: UserId::from_uuid(parse_uuid(USER_1)),
+        reservation_id: parse_uuid(RESERVATION),
         reservation_generation: 1,
         equipment: auction_domain::consignment::ListingEquipmentIdentity::new("main", "42")
             .expect("装备"),
-        credential_ref: Some(Uuid::parse_str(ENVELOPE).expect("凭证")),
+        credential_ref: Some(parse_uuid(ENVELOPE)),
     };
     let facts = LockedEnvelopeFacts {
         mail_key: Some(key()),
         observation: observation(false),
         reservations: vec![reservation()],
-        envelope_seller_user_id: Some(UserId::from_uuid(Uuid::parse_str(USER_1).expect("卖家"))),
+        envelope_seller_user_id: Some(UserId::from_uuid(parse_uuid(USER_1))),
         capabilities: auction_domain::consignment::deposit::EnvelopeCapabilities {
             safe_original_return: true,
             take_ready: true,
@@ -261,7 +262,7 @@ pub(super) fn accepted_command(command_id: CommandId) -> DecideEnvelopeCommand {
 
 pub(super) fn return_command(command_id: CommandId) -> DecideEnvelopeCommand {
     let mut observation = observation(false);
-    observation.observation_id = Uuid::parse_str(RETURN_OBSERVATION).expect("退回观察");
+    observation.observation_id = parse_uuid(RETURN_OBSERVATION);
     observation.manifest_digest = [0x7a; 32];
     observation.items[0].tradeable = false;
     let facts = LockedEnvelopeFacts {
@@ -294,7 +295,7 @@ pub(super) fn return_command(command_id: CommandId) -> DecideEnvelopeCommand {
 
 pub(super) fn quarantine_command(command_id: CommandId) -> DecideEnvelopeCommand {
     let mut observation = observation(true);
-    observation.observation_id = Uuid::parse_str(QUARANTINE_OBSERVATION).expect("隔离观察");
+    observation.observation_id = parse_uuid(QUARANTINE_OBSERVATION);
     observation.manifest_digest = [0x7b; 32];
     let facts = LockedEnvelopeFacts {
         mail_key: Some(key()),
@@ -341,10 +342,9 @@ async fn postgres_deposit_envelope_is_atomic() {
     assert_eq!(existing, receipt);
     let listing: (String, i64) =
         sqlx::query_as("SELECT state, state_version FROM public.consignment_listings WHERE id=$1")
-            .bind(Uuid::parse_str(LISTING).expect("挂单"))
-            .fetch_one(pool)
-            .await
-            .expect("读取挂单");
+            .bind(parse_uuid(LISTING))
+            .one(pool, "读取挂单")
+            .await;
     assert_eq!(listing, ("deposit_accepted".to_owned(), 4));
     let counts: (i64, i64, i64) = sqlx::query_as(
         "SELECT
@@ -354,17 +354,15 @@ async fn postgres_deposit_envelope_is_atomic() {
             (SELECT count(*) FROM public.mail_disposition_work WHERE decision_id=$1 AND action='take')",
     )
     .bind(receipt.decision_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取整封事实");
+    .one(pool, "读取整封事实")
+    .await;
     assert_eq!(counts, (1, 1, 1));
     let conflict =
         repository.decide_envelope(accepted_command(worker_command("decide-other"))).await;
     assert!(conflict.is_err());
     let finals: i64 = sqlx::query_scalar("SELECT count(*) FROM public.mail_final_dispositions")
-        .fetch_one(pool)
-        .await
-        .expect("读取终局");
+        .one(pool, "读取终局")
+        .await;
     assert_eq!(finals, 1);
 }
 
@@ -384,14 +382,12 @@ async fn postgres_decide_rejects_command_decision_mismatch() {
         )
     );
     let finals: i64 = sqlx::query_scalar("SELECT count(*) FROM public.mail_final_dispositions")
-        .fetch_one(pool)
-        .await
-        .expect("读取终局");
+        .one(pool, "读取终局")
+        .await;
     assert_eq!(finals, 0);
     let works: i64 = sqlx::query_scalar("SELECT count(*) FROM public.mail_disposition_work")
-        .fetch_one(pool)
-        .await
-        .expect("读取工作");
+        .one(pool, "读取工作")
+        .await;
     assert_eq!(works, 0);
 }
 
@@ -414,9 +410,8 @@ async fn postgres_decide_return_commits_one_return_work() {
                 count(*) FILTER (WHERE action='take')
          FROM public.mail_disposition_work",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取退回工作");
+    .one(pool, "读取退回工作")
+    .await;
     assert_eq!(works, (1, 0));
 }
 
@@ -434,9 +429,8 @@ async fn postgres_disposition_delivery_ids_are_deterministic_v5() {
          WHERE w.decision_id = $1 AND w.action = 'return'",
     )
     .bind(receipt.decision_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取投递身份");
+    .one(pool, "读取投递身份")
+    .await;
     assert_eq!(delivery_id.get_version_num(), 5);
     assert_eq!(delivery_command_id.get_version_num(), 5);
     let business_key = format!("{}\0return\0", receipt.decision_id);
@@ -459,9 +453,8 @@ async fn postgres_disposition_delivery_ids_are_deterministic_v5() {
          WHERE w.decision_id = $1 AND w.action = 'return'",
     )
     .bind(receipt.decision_id)
-    .fetch_one(pool)
-    .await
-    .expect("重放后读取投递身份");
+    .one(pool, "重放后读取投递身份")
+    .await;
     assert_eq!(after, (delivery_id, delivery_command_id));
 }
 
@@ -492,10 +485,9 @@ async fn postgres_decide_archive_empty_has_zero_work() {
                  NULL)",
     )
     .bind(observation_id)
-    .bind(Uuid::parse_str(SESSION).expect("会话"))
-    .execute(pool)
-    .await
-    .expect("写入空信观察");
+    .bind(parse_uuid(SESSION))
+    .run(pool, "写入空信观察")
+    .await;
     let mut command = quarantine_command(worker_command("decide-archive-empty"));
     command.facts.observation = observation(false);
     command.facts.observation.observation_id = observation_id;
@@ -517,9 +509,8 @@ async fn postgres_decide_archive_empty_has_zero_work() {
              WHERE kind='archived_empty'),
             (SELECT count(*) FROM public.mail_disposition_work)",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取空信事实");
+    .one(pool, "读取空信事实")
+    .await;
     assert_eq!(facts, (1, 0));
 }
 
@@ -535,17 +526,15 @@ async fn postgres_quarantine_two_observations_first_receipt_replays() {
     let quarantine = first.quarantine.expect("隔离引用");
     assert_eq!(quarantine.version, 1);
     let finals: i64 = sqlx::query_scalar("SELECT count(*) FROM public.mail_final_dispositions")
-        .fetch_one(pool)
-        .await
-        .expect("读取隔离终局数");
+        .one(pool, "读取隔离终局数")
+        .await;
     assert_eq!(finals, 0);
     let linked_initial: Uuid = sqlx::query_scalar(
         "SELECT id FROM public.mail_envelope_observations WHERE quarantine_id=$1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取隔离内观察");
+    .one(pool, "读取隔离内观察")
+    .await;
     let replay =
         repository.decide_envelope(quarantine_command(first_command)).await.expect("首回执重放");
     assert_eq!(replay, first);
@@ -585,10 +574,9 @@ async fn postgres_quarantine_two_observations_first_receipt_replays() {
                  NULL)",
     )
     .bind(second_observation)
-    .bind(Uuid::parse_str(SESSION).expect("会话"))
-    .execute(pool)
-    .await
-    .expect("写入第二条观察");
+    .bind(parse_uuid(SESSION))
+    .run(pool, "写入第二条观察")
+    .await;
     let mut second = observation(true);
     second.observation_id = second_observation;
     second.manifest_digest = [0x69; 32];
@@ -640,12 +628,13 @@ async fn postgres_quarantine_two_observations_first_receipt_replays() {
         .await
         .expect("同观察重放");
     assert_eq!(same_observation.quarantine_version, 2);
-    let version: i64 =
-        sqlx::query_scalar("SELECT version FROM public.mail_quarantines WHERE id=$1")
-            .bind(quarantine.quarantine_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取隔离版本");
+    let version: i64 = scalar(
+        pool,
+        "SELECT version FROM public.mail_quarantines WHERE id=$1",
+        quarantine.quarantine_id,
+        "读取隔离版本",
+    )
+    .await;
     assert_eq!(version, 2);
     assert_ne!(linked_initial, appended.observation_id);
 }
@@ -674,9 +663,8 @@ async fn postgres_quarantine_admin_recheck_is_idempotent() {
         "SELECT id FROM public.mail_envelope_observations WHERE quarantine_id=$1",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("隔离内观察");
+    .one(pool, "隔离内观察")
+    .await;
     repository
         .complete(
             &claim,
@@ -717,8 +705,7 @@ async fn postgres_quarantine_admin_recheck_is_idempotent() {
          WHERE quarantine_id=$1 AND state='queued'",
     )
     .bind(quarantine.quarantine_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取排队重检");
+    .one(pool, "读取排队重检")
+    .await;
     assert_eq!(queued_works, 1);
 }

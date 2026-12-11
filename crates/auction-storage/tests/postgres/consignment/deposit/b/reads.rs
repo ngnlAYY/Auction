@@ -9,6 +9,7 @@ use auction_domain::consignment::{FeeBps, ListingPrice};
 use auction_storage::DepositSettings;
 use uuid::Uuid;
 
+use super::super::support::parse_uuid;
 use super::helpers::{
     USER, client_command, hash, issue_command, repository, repository_with_settings, seed_listing,
     seed_mail_ready,
@@ -20,13 +21,12 @@ fn listing_id() -> Uuid {
 }
 
 fn seller() -> UserId {
-    UserId::from_uuid(Uuid::parse_str(USER).expect("固定卖家"))
+    UserId::from_uuid(parse_uuid(USER))
 }
 
 #[tokio::test]
 async fn postgres_deposit_reads_status_and_owner_instructions() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
     let repository = repository(&database).await;

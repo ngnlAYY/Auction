@@ -4,9 +4,9 @@ use auction_application::delivery::{DeliveryClaimExclusions, DeliveryWorkStore};
 use auction_storage::postgres_migrate_to;
 use auction_time::{Duration, Timestamp};
 use sqlx::AssertSqlSafe;
-use uuid::Uuid;
 
-use super::support::{START, USER_1, succeeds};
+use super::support::{START, USER_1, parse_uuid, succeeds};
+use crate::support::query_ext::{FetchExt, RunExt};
 use crate::support::{TestDatabase, fixtures};
 
 const OLD_MAIL: &str = "70000000-0000-0000-0000-000000000001";
@@ -51,10 +51,7 @@ const NEW_TABLES: [&str; 29] = [
 ];
 
 async fn row_json(pool: &sqlx::PgPool, query: &str) -> serde_json::Value {
-    sqlx::query_scalar(AssertSqlSafe(query.to_owned()))
-        .fetch_one(pool)
-        .await
-        .expect("读取升级前旧行")
+    sqlx::query_scalar(AssertSqlSafe(query.to_owned())).one(pool, "读取升级前旧行").await
 }
 
 #[tokio::test]
@@ -69,44 +66,40 @@ async fn postgres_deposit_upgrade_preserves_inflight_auction_mail() {
         "INSERT INTO public.users (id, username, public_key_hash)
          VALUES ($1, 'FakeSellerOne', decode(repeat('11', 32), 'hex'))",
     )
-    .bind(Uuid::parse_str(USER_1).expect("卖家"))
-    .execute(pool)
-    .await
-    .expect("写入卖家");
+    .bind(parse_uuid(USER_1))
+    .run(pool, "写入卖家")
+    .await;
     sqlx::query(
         "INSERT INTO public.auctions
             (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
              scheduled_end_at, effective_end_at, policy_snapshot)
          VALUES ($1, 'main', 7001, 'Fake upgraded auction', 'settled', $2, $2, $2, $2, $3)",
     )
-    .bind(Uuid::parse_str(OLD_AUCTION).expect("场次"))
+    .bind(parse_uuid(OLD_AUCTION))
     .bind(start)
     .bind(fixtures::policy_snapshot(deadline, 50_000, 30_000))
-    .execute(pool)
-    .await
-    .expect("写入旧场次");
+    .run(pool, "写入旧场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_commands
             (command_id, command_kind, aggregate_id, request_hash, result_code)
          VALUES ($1, 'fake_upgrade_intake', $2, decode(repeat('71', 32), 'hex'), 'accepted')",
     )
-    .bind(Uuid::parse_str(OLD_INTAKE_COMMAND).expect("命令"))
-    .bind(Uuid::parse_str(OLD_AUCTION).expect("场次"))
-    .execute(pool)
-    .await
-    .expect("写入旧投稿命令");
+    .bind(parse_uuid(OLD_INTAKE_COMMAND))
+    .bind(parse_uuid(OLD_AUCTION))
+    .run(pool, "写入旧投稿命令")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_submissions
             (id, source_command_id, auction_id, mailbox_key, external_mail_id, seller, received_at)
          VALUES ($1, $2, $3, 'legacy-mailbox', '7001', 'FakeSellerOne', $4)",
     )
-    .bind(Uuid::parse_str(OLD_SUBMISSION).expect("投稿"))
-    .bind(Uuid::parse_str(OLD_INTAKE_COMMAND).expect("命令"))
-    .bind(Uuid::parse_str(OLD_AUCTION).expect("场次"))
+    .bind(parse_uuid(OLD_SUBMISSION))
+    .bind(parse_uuid(OLD_INTAKE_COMMAND))
+    .bind(parse_uuid(OLD_AUCTION))
     .bind(start)
-    .execute(pool)
-    .await
-    .expect("写入旧投稿");
+    .run(pool, "写入旧投稿")
+    .await;
     sqlx::query(
         "INSERT INTO public.inbound_mail
             (id, mailbox_key, external_mail_id, world_id, mail_kind, content_digest,
@@ -115,12 +108,11 @@ async fn postgres_deposit_upgrade_preserves_inflight_auction_mail() {
                  decode(repeat('72', 32), 'hex'), $2, 'accepted', 'legacy_accepted',
                  '{\"equipment_id\":\"fake-equipment\"}'::jsonb, $3, 'FakeSellerOne', 'legacy')",
     )
-    .bind(Uuid::parse_str(OLD_MAIL).expect("入站"))
+    .bind(parse_uuid(OLD_MAIL))
     .bind(start)
     .bind(start + auction_time::Duration::minutes(1))
-    .execute(pool)
-    .await
-    .expect("写入旧入站邮件");
+    .run(pool, "写入旧入站邮件")
+    .await;
     succeeds(
         pool,
         &format!(
@@ -169,9 +161,8 @@ async fn postgres_deposit_upgrade_preserves_inflight_auction_mail() {
          VALUES ('legacy-mailbox', '7001', $1, $1, 0, false, 1, $1)",
     )
     .bind(start)
-    .execute(pool)
-    .await
-    .expect("写入旧 poll 游标");
+    .run(pool, "写入旧 poll 游标")
+    .await;
 
     let before_inbound = row_json(
         pool,
@@ -242,9 +233,8 @@ async fn postgres_deposit_upgrade_preserves_inflight_auction_mail() {
             WHERE table_schema='public' AND table_name='inbound_mail'
               AND column_name IN ('bot_uid','authenticated_bot_uid'))",
     )
-    .fetch_one(pool)
-    .await
-    .expect("检查入站邮件未加 UID 列");
+    .one(pool, "检查入站邮件未加 UID 列")
+    .await;
     assert!(!has_uid);
 
     // 当前程序只在 schema 迁移到它自身版本后运行（readiness 拒绝落后的 schema），所以先把库迁移到最新
@@ -264,7 +254,7 @@ async fn postgres_deposit_upgrade_preserves_inflight_auction_mail() {
         .await
         .expect("通用领取");
     assert!(
-        claims.iter().any(|claim| claim.delivery_id == Uuid::parse_str(OLD_TAKE).expect("旧 Take")),
+        claims.iter().any(|claim| claim.delivery_id == parse_uuid(OLD_TAKE)),
         "旧来源的 pending Take 不得被寄售来源排除误伤"
     );
 

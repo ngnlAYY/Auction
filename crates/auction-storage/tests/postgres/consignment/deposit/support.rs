@@ -2,8 +2,17 @@
 
 use auction_time::Timestamp;
 use sqlx::{AssertSqlSafe, PgPool};
+use uuid::Uuid;
 
 use crate::support::fixtures;
+use crate::support::query_ext::RunExt;
+
+/// 解析本模块的固定 UUID 常量；常量写错时带调用点 panic。
+#[track_caller]
+pub fn parse_uuid(value: &str) -> Uuid {
+    Uuid::parse_str(value)
+        .unwrap_or_else(|error| panic!("固定 UUID 常量 {value} 无法解析：{error}"))
+}
 
 pub const USER_1: &str = "10000000-0000-0000-0000-000000000001";
 pub const USER_2: &str = "10000000-0000-0000-0000-000000000002";
@@ -543,9 +552,8 @@ pub async fn seed_settlement_recovery_handoff(pool: &PgPool) {
     )
     .bind(equipment_id)
     .bind(at)
-    .execute(pool)
-    .await
-    .expect("写入恢复交接装备");
+    .run(pool, "写入恢复交接装备")
+    .await;
     sqlx::query(
         "INSERT INTO public.auctions
             (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
@@ -555,9 +563,8 @@ pub async fn seed_settlement_recovery_handoff(pool: &PgPool) {
     .bind(auction_id)
     .bind(deadline)
     .bind(fixtures::policy_snapshot(deadline, 50_000, 30_000))
-    .execute(pool)
-    .await
-    .expect("写入恢复交接场次");
+    .run(pool, "写入恢复交接场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_commands
             (command_id, command_kind, aggregate_id, request_hash, result_code)
@@ -566,9 +573,8 @@ pub async fn seed_settlement_recovery_handoff(pool: &PgPool) {
     .bind(origin_command)
     .bind(auction_id)
     .bind([0x31_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入恢复交接命令");
+    .run(pool, "写入恢复交接命令")
+    .await;
     sqlx::query(
         "INSERT INTO public.lots
             (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
@@ -579,9 +585,8 @@ pub async fn seed_settlement_recovery_handoff(pool: &PgPool) {
     .bind(auction_id)
     .bind(equipment_id)
     .bind(deadline)
-    .execute(pool)
-    .await
-    .expect("写入恢复交接 lot");
+    .run(pool, "写入恢复交接 lot")
+    .await;
     for (id, kind, state, recipient, identity, amount, prerequisite) in [
         (payment, "winner_equipment_cod", "ready", Some(USER_2), None, 100_i64, None),
         (
@@ -614,9 +619,8 @@ pub async fn seed_settlement_recovery_handoff(pool: &PgPool) {
         .bind(amount)
         .bind(equipment_id)
         .bind(prerequisite)
-        .execute(pool)
-        .await
-        .expect("写入恢复交接义务");
+        .run(pool, "写入恢复交接义务")
+        .await;
     }
     sqlx::query(
         "INSERT INTO public.inbound_mail
@@ -628,9 +632,8 @@ pub async fn seed_settlement_recovery_handoff(pool: &PgPool) {
     .bind(return_mail)
     .bind([0x32_u8; 32].as_slice())
     .bind(at)
-    .execute(pool)
-    .await
-    .expect("写入恢复交接入站邮件");
+    .run(pool, "写入恢复交接入站邮件")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recoveries
             (id, auction_id, lot_id, world_id, equipment_id, winner_user_id,
@@ -651,9 +654,8 @@ pub async fn seed_settlement_recovery_handoff(pool: &PgPool) {
     .bind(at + auction_time::Duration::days(7))
     .bind(return_mail)
     .bind(at)
-    .execute(pool)
-    .await
-    .expect("写入恢复交接恢复记录");
+    .run(pool, "写入恢复交接恢复记录")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recovery_return_handoffs
             (id, bot_uid, world_id, external_mid, return_mail_id, recovery_id, obligation_id,
@@ -666,9 +668,8 @@ pub async fn seed_settlement_recovery_handoff(pool: &PgPool) {
     .bind(payment)
     .bind("8f000000-0000-0000-0000-000000000001")
     .bind(at)
-    .execute(pool)
-    .await
-    .expect("写入恢复交接事实");
+    .run(pool, "写入恢复交接事实")
+    .await;
 }
 
 pub fn accepted_envelope() -> String {

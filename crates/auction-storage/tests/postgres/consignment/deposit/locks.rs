@@ -16,9 +16,11 @@ use tokio::time::{Instant, sleep, timeout};
 use uuid::Uuid;
 
 use super::support::{
-    END, LATER, LISTING, START, USER_1, execute, listing_awaiting_deposit, users_and_key,
+    END, LATER, LISTING, START, USER_1, execute, listing_awaiting_deposit, parse_uuid,
+    users_and_key,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const SECOND_LISTING: &str = "21000000-0000-0000-0000-000000000002";
 const SECOND_SNAPSHOT: &str = "31000000-0000-0000-0000-000000000002";
@@ -27,7 +29,7 @@ const SECOND_COMMAND: &str = "41000000-0000-5000-8000-000000000092";
 fn locks(command_id: Uuid) -> TestDepositLocks {
     TestDepositLocks {
         command_id,
-        sellers: vec![Uuid::parse_str(USER_1).expect("卖家")],
+        sellers: vec![parse_uuid(USER_1)],
         equipment: vec![ListingEquipmentIdentity::new("main", "42").expect("装备")],
         mail_keys: vec![mail_key("12345", "555")],
     }
@@ -248,8 +250,8 @@ async fn postgres_deposit_same_connection_transaction_rolls_back_both_writes() {
 async fn postgres_deposit_multi_listing_command_is_atomic() {
     let database = seed().await;
     let store = database.store().await.expect("连接运行账号");
-    let first = Uuid::parse_str(LISTING).expect("挂单");
-    let second = Uuid::parse_str(SECOND_LISTING).expect("第二挂单");
+    let first = parse_uuid(LISTING);
+    let second = parse_uuid(SECOND_LISTING);
     let success = Uuid::new_v5(&Uuid::NAMESPACE_URL, b"deposit-multi-listing-command");
     store
         .test_deposit_advance_two_listings(success, first, second, 2, 2)
@@ -337,9 +339,8 @@ async fn postgres_deposit_k_lock_blocks_and_releases_earlier_groups() {
     sqlx::query("SELECT pg_advisory_lock($1, $2)")
         .bind(mail_namespace)
         .bind(mail_key)
-        .execute(&mut *holder)
-        .await
-        .expect("另一连接先持有 K");
+        .run(&mut *holder, "另一连接先持有 K")
+        .await;
 
     let error =
         store.test_deposit_attempt_locks(locks).await.expect_err("K 被占用时寄售事务必须失败");
@@ -353,9 +354,8 @@ async fn postgres_deposit_k_lock_blocks_and_releases_earlier_groups() {
             let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1, $2)")
                 .bind(namespace)
                 .bind(key)
-                .fetch_one(&mut *probe)
-                .await
-                .expect("尝试取得先前组的锁");
+                .one(&mut *probe, "尝试取得先前组的锁")
+                .await;
             if acquired {
                 break;
             }
@@ -367,17 +367,15 @@ async fn postgres_deposit_k_lock_blocks_and_releases_earlier_groups() {
         let released: bool = sqlx::query_scalar("SELECT pg_advisory_unlock($1, $2)")
             .bind(namespace)
             .bind(key)
-            .fetch_one(&mut *probe)
-            .await
-            .expect("释放探针锁");
+            .one(&mut *probe, "释放探针锁")
+            .await;
         assert!(released, "探针应持有先前组锁 {namespace}/{key}");
     }
     let released: bool = sqlx::query_scalar("SELECT pg_advisory_unlock($1, $2)")
         .bind(mail_namespace)
         .bind(mail_key)
-        .fetch_one(&mut *holder)
-        .await
-        .expect("释放 K");
+        .one(&mut *holder, "释放 K")
+        .await;
     assert!(released, "占用连接应持有 K");
 }
 

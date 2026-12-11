@@ -9,12 +9,14 @@ use auction_domain::consignment::{CalendarVersion, FrozenSeason};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::super::support::parse_uuid;
 use super::helpers::{
     LISTING, client_command, expire_command, hash, issue_command, repository,
     seed_active_reservation, seed_isekai_ready, seed_listing_at, seed_listing_eid_at,
     seed_mail_ready, worker_command,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 struct Season {
     start: auction_time::Timestamp,
@@ -41,9 +43,8 @@ async fn seed_reservation_secret(
     .bind([7_u8; 12].as_slice())
     .bind("a".repeat(64))
     .bind(issued_at)
-    .execute(pool)
-    .await
-    .expect("写入预约密文");
+    .run(pool, "写入预约密文")
+    .await;
 }
 
 async fn seed_season(
@@ -64,9 +65,8 @@ async fn seed_season(
     .bind(end)
     .bind(cutoff)
     .bind(calendar.as_slice())
-    .execute(pool)
-    .await
-    .expect("写入季窗");
+    .run(pool, "写入季窗")
+    .await;
     Season { start, end, cutoff, calendar }
 }
 
@@ -89,8 +89,7 @@ fn close_command(seed: u128, season: &Season) -> SeasonCloseCommand {
 
 #[tokio::test]
 async fn postgres_season_close_rejects_one_microsecond_before_and_accepts_at_end() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     seed_isekai_ready(pool).await;
     let now: auction_time::Timestamp =
@@ -105,7 +104,7 @@ async fn postgres_season_close_rejects_one_microsecond_before_and_accepts_at_end
     .await;
     seed_listing_at(
         pool,
-        Uuid::parse_str(LISTING).expect("固定挂单"),
+        parse_uuid(LISTING),
         SettlementWorld::Isekai,
         at.checked_add_signed(auction_time::Duration::hours(-2)).expect("两小时前"),
         at.checked_add_signed(auction_time::Duration::days(1)).expect("一日后"),
@@ -124,20 +123,18 @@ async fn postgres_season_close_rejects_one_microsecond_before_and_accepts_at_end
         .test_close_season_at(close_command(91, &season), at)
         .await
         .expect("季末等号关闭");
-    assert_eq!(receipt.closed_listing_ids, vec![Uuid::parse_str(LISTING).expect("挂单")]);
+    assert_eq!(receipt.closed_listing_ids, vec![parse_uuid(LISTING)]);
     let listing: (String, Option<String>) =
         sqlx::query_as("SELECT state, reason_code FROM public.consignment_listings WHERE id=$1")
-            .bind(Uuid::parse_str(LISTING).expect("挂单"))
-            .fetch_one(pool)
-            .await
-            .expect("读取挂单");
+            .bind(parse_uuid(LISTING))
+            .one(pool, "读取挂单")
+            .await;
     assert_eq!(listing, ("closed".to_owned(), Some("season_closed".to_owned())));
 }
 
 #[tokio::test]
 async fn postgres_issue_reservation_uses_earliest_deadline_ttl_and_season_end() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
@@ -183,8 +180,7 @@ async fn postgres_issue_reservation_uses_earliest_deadline_ttl_and_season_end() 
         .expect("待寄截止为最早截止");
     assert_eq!(deadline.expires_at, at + auction_time::Duration::hours(1));
 
-    let season_database = TestDatabase::create().await.expect("克隆季模板库");
-    let season_maintenance = season_database.maintenance_store().await.expect("季维护连接");
+    let (season_database, season_maintenance) = TestDatabase::owner().await;
     let season_pool = season_maintenance.postgres_pool();
     seed_isekai_ready(season_pool).await;
     let season_listing = Uuid::new_v4();
@@ -215,8 +211,7 @@ async fn postgres_issue_reservation_uses_earliest_deadline_ttl_and_season_end() 
 #[tokio::test]
 async fn postgres_issue_reservation_rejects_exact_listing_deadline_and_accepts_one_microsecond_before()
  {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
@@ -267,8 +262,7 @@ async fn postgres_issue_reservation_rejects_exact_listing_deadline_and_accepts_o
 
 #[tokio::test]
 async fn postgres_instructions_hide_active_but_expired_reservation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let listing_id = Uuid::new_v4();
     super::helpers::seed_listing(pool, listing_id, SettlementWorld::Main).await;
@@ -299,8 +293,7 @@ async fn postgres_instructions_hide_active_but_expired_reservation() {
 
 #[tokio::test]
 async fn postgres_instructions_boundary_accepts_one_microsecond_before_and_rejects_expiry() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let listing_id = Uuid::new_v4();
     super::helpers::seed_listing(pool, listing_id, SettlementWorld::Main).await;
@@ -345,8 +338,7 @@ async fn postgres_instructions_boundary_accepts_one_microsecond_before_and_rejec
 
 #[tokio::test]
 async fn postgres_expire_reservation_rejects_one_microsecond_before_and_retires_at_expiry() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let listing_id = Uuid::new_v4();
     super::helpers::seed_listing(pool, listing_id, SettlementWorld::Main).await;
@@ -374,17 +366,15 @@ async fn postgres_expire_reservation_rejects_one_microsecond_before_and_retires_
         "SELECT state, reason FROM public.consignment_deposit_reservations WHERE id = $1",
     )
     .bind(reservation_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取预约");
+    .one(pool, "读取预约")
+    .await;
     assert_eq!(still, ("active".to_owned(), None));
     let holder: Option<Uuid> = sqlx::query_scalar(
         "SELECT reservation_id FROM public.consignment_equipment_claims
          WHERE world_id = 'main' AND canonical_eid = '42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取强占用");
+    .one(pool, "读取强占用")
+    .await;
     assert_eq!(holder, Some(reservation_id));
 
     // 截止等号：预约已失效，可以按到期退休并释放强占用。
@@ -400,8 +390,7 @@ async fn postgres_expire_reservation_rejects_one_microsecond_before_and_retires_
         "SELECT state, reason FROM public.consignment_deposit_reservations WHERE id = $1",
     )
     .bind(reservation_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取预约");
+    .one(pool, "读取预约")
+    .await;
     assert_eq!(after, ("retired".to_owned(), Some("expired".to_owned())));
 }

@@ -12,6 +12,7 @@ use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use super::fixtures::{policy_snapshot, seed_user, stable_id};
+use crate::support::query_ext::RunExt;
 
 pub const START_PRICE: i64 = 50_000;
 /// 0 ppm 时冻结策略的统一最低加价（`POLICY_MINIMUM_INCREMENT`）。
@@ -55,14 +56,12 @@ pub async fn seed_live_auction(admin: &DatabaseStore, spec: &LiveAuctionSpec<'_>
     .bind(policy_snapshot(deadline, START_PRICE, BID_STEP))
     .bind(world)
     .bind(seed)
-    .execute(pool)
-    .await
-    .expect("写入测试场次");
+    .run(pool, "写入测试场次")
+    .await;
     sqlx::query("INSERT INTO public.realtime_streams (stream_key, next_sequence) VALUES ($1, 1)")
         .bind(format!("auction:{auction_id}"))
-        .execute(pool)
-        .await
-        .expect("写入测试 stream");
+        .run(pool, "写入测试 stream")
+        .await;
 
     let bidders = [stable_id(seed, "bidder-0"), stable_id(seed, "bidder-1")];
     for (index, bidder) in bidders.iter().enumerate() {
@@ -86,9 +85,8 @@ pub async fn seed_live_auction(admin: &DatabaseStore, spec: &LiveAuctionSpec<'_>
         .bind(category)
         .bind(opened)
         .bind(world)
-        .execute(pool)
-        .await
-        .expect("写入测试装备");
+        .run(pool, "写入测试装备")
+        .await;
 
         // 结算需要卖方身份：每件 lot 挂一条 Admin 来源的寄售记录。
         let submission_id = stable_id(seed, &format!("submission-{index}"));
@@ -104,9 +102,8 @@ pub async fn seed_live_auction(admin: &DatabaseStore, spec: &LiveAuctionSpec<'_>
         .bind(command_id)
         .bind(auction_id)
         .bind(fingerprint.as_slice())
-        .execute(pool)
-        .await
-        .expect("写入寄售来源命令");
+        .run(pool, "写入寄售来源命令")
+        .await;
         sqlx::query(
             "INSERT INTO public.auction_submissions
                 (id, source_command_id, auction_id, seller, received_at,
@@ -120,9 +117,8 @@ pub async fn seed_live_auction(admin: &DatabaseStore, spec: &LiveAuctionSpec<'_>
         .bind(opened)
         .bind(format!("{seed}-submission-{index}"))
         .bind(fingerprint.as_slice())
-        .execute(pool)
-        .await
-        .expect("写入寄售记录");
+        .run(pool, "写入寄售记录")
+        .await;
 
         let lot_id = stable_id(seed, &format!("lot-{index}"));
         sqlx::query(
@@ -142,9 +138,8 @@ pub async fn seed_live_auction(admin: &DatabaseStore, spec: &LiveAuctionSpec<'_>
         .bind(category)
         .bind(category_number)
         .bind(submission_id)
-        .execute(pool)
-        .await
-        .expect("写入测试 lot");
+        .run(pool, "写入测试 lot")
+        .await;
         lots.push(lot_id);
         external_ids.push(external_id);
     }

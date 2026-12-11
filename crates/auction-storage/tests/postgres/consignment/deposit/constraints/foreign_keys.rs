@@ -1,194 +1,218 @@
 //! 000134 新表的单列与复合外键最小违反行；世界外键由同表 CHECK 先拦截。
 
-use super::support::Case;
+use super::support::{Case, cases, updates};
 use crate::support::fixtures::assert_constraint;
 use crate::support::query_ext::FetchExt;
 
-fn fk(table: &'static str, constraint: &'static str, sql: &'static str) -> Case {
-    Case { table, constraint, state: "23503", sql }
-}
-
 pub fn cases() -> Vec<Case> {
-    vec![
-        fk(
+    cases![
+        updates(
+            "23503",
             "consignment_custody_assets",
-            "c4_asset_auction_equipment_fk",
-            "UPDATE public.consignment_custody_assets SET auction_equipment_id='deadbeef-0000-4000-8000-000000000001' WHERE equipment_id='85000000-0000-0000-0000-000000000001';",
+            "equipment_id='85000000-0000-0000-0000-000000000001'",
+            &[
+                (
+                    "c4_asset_auction_equipment_fk",
+                    "auction_equipment_id='deadbeef-0000-4000-8000-000000000001'",
+                ),
+                (
+                    "c4_asset_observation_fk",
+                    "first_observation_id='deadbeef-0000-4000-8000-000000000002'",
+                ),
+            ],
         ),
-        fk(
-            "consignment_custody_assets",
-            "c4_asset_observation_fk",
-            "UPDATE public.consignment_custody_assets SET first_observation_id='deadbeef-0000-4000-8000-000000000002' WHERE equipment_id='85000000-0000-0000-0000-000000000001';",
-        ),
-        fk(
+        updates(
+            "23503",
             "mail_disposition_attempts",
-            "c4_attempt_credential_fk",
-            "UPDATE public.mail_disposition_attempts SET credential_id='deadbeef-0000-4000-8000-000000000003' WHERE id='9a000000-0000-4000-8000-000000000001';",
+            "id='9a000000-0000-4000-8000-000000000001'",
+            &[
+                (
+                    "c4_attempt_credential_fk",
+                    "credential_id='deadbeef-0000-4000-8000-000000000003'",
+                ),
+                ("c4_attempt_session_fk", "session_id='deadbeef-0000-4000-8000-000000000005'"),
+            ],
         ),
-        fk(
-            "mail_disposition_attempts",
-            "c4_attempt_session_fk",
-            "UPDATE public.mail_disposition_attempts SET session_id='deadbeef-0000-4000-8000-000000000005' WHERE id='9a000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
+        updates(
+            "23503",
             "consignment_equipment_claims",
-            "c4_claim_reservation_fk",
-            "UPDATE public.consignment_equipment_claims SET reservation_id='deadbeef-0000-4000-8000-000000000007', position_id=NULL WHERE world_id='main' AND canonical_eid='42';",
+            "world_id='main' AND canonical_eid='42'",
+            &[(
+                "c4_claim_reservation_fk",
+                "reservation_id='deadbeef-0000-4000-8000-000000000007', position_id=NULL",
+            )],
         ),
-        fk(
+        updates(
+            "23503",
             "mail_observation_conflicts",
-            "c4_conflict_observation_fk",
-            "UPDATE public.mail_observation_conflicts SET observation_id='deadbeef-0000-4000-8000-000000000008' WHERE observation_id='84000000-0000-0000-0000-000000000001';",
+            "observation_id='84000000-0000-0000-0000-000000000001'",
+            &[(
+                "c4_conflict_observation_fk",
+                "observation_id='deadbeef-0000-4000-8000-000000000008'",
+            )],
         ),
-        fk(
+        updates(
+            "23503",
             "consignment_custody_controls",
-            "c4_control_command_fk",
-            "UPDATE public.consignment_custody_controls SET command_id='deadbeef-0000-4000-8000-000000000009' WHERE id='a0000000-0000-4000-8000-000000000001';",
+            "id='a0000000-0000-4000-8000-000000000001'",
+            &[
+                ("c4_control_command_fk", "command_id='deadbeef-0000-4000-8000-000000000009'"),
+                ("c4_control_position_fk", "position_id='deadbeef-0000-4000-8000-00000000000a'"),
+                (
+                    "c4_control_predecessor_fk",
+                    "predecessor_id='deadbeef-0000-4000-8000-00000000000b' WHERE id='a2000000-0000-4000-8000-000000000001'",
+                ),
+            ],
         ),
-        fk(
-            "consignment_custody_controls",
-            "c4_control_position_fk",
-            "UPDATE public.consignment_custody_controls SET position_id='deadbeef-0000-4000-8000-00000000000a' WHERE id='a0000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
-            "consignment_custody_controls",
-            "c4_control_predecessor_fk",
-            "UPDATE public.consignment_custody_controls SET predecessor_id='deadbeef-0000-4000-8000-00000000000b' WHERE id='a2000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
+        updates(
+            "23503",
             "consignment_custody_events",
-            "c4_custody_event_command_fk",
-            "UPDATE public.consignment_custody_events SET command_id='deadbeef-0000-4000-8000-00000000000c' WHERE position_id='89000000-0000-0000-0000-000000000001' AND version=2;",
+            "position_id='89000000-0000-0000-0000-000000000001' AND version=2",
+            &[
+                (
+                    "c4_custody_event_command_fk",
+                    "command_id='deadbeef-0000-4000-8000-00000000000c'",
+                ),
+                (
+                    "c4_custody_event_listing_fk",
+                    "listing_id='deadbeef-0000-4000-8000-00000000000d'",
+                ),
+                (
+                    "c4_custody_event_position_fk",
+                    "position_id='deadbeef-0000-4000-8000-00000000000e'",
+                ),
+            ],
         ),
-        fk(
-            "consignment_custody_events",
-            "c4_custody_event_listing_fk",
-            "UPDATE public.consignment_custody_events SET listing_id='deadbeef-0000-4000-8000-00000000000d' WHERE position_id='89000000-0000-0000-0000-000000000001' AND version=2;",
-        ),
-        fk(
-            "consignment_custody_events",
-            "c4_custody_event_position_fk",
-            "UPDATE public.consignment_custody_events SET position_id='deadbeef-0000-4000-8000-00000000000e' WHERE position_id='89000000-0000-0000-0000-000000000001' AND version=2;",
-        ),
-        fk(
+        updates(
+            "23503",
             "mail_final_dispositions",
-            "c4_final_command_fk",
-            "UPDATE public.mail_final_dispositions SET command_id='deadbeef-0000-4000-8000-00000000000f' WHERE id='87000000-0000-0000-0000-000000000001';",
+            "id='87000000-0000-0000-0000-000000000001'",
+            &[("c4_final_command_fk", "command_id='deadbeef-0000-4000-8000-00000000000f'")],
         ),
-        fk(
+        updates(
+            "23503",
             "consignment_disposition_generations",
-            "c4_generation_command_fk",
-            "UPDATE public.consignment_disposition_generations SET created_command_id='deadbeef-0000-4000-8000-000000000010' WHERE position_id='89000000-0000-0000-0000-000000000001' AND generation=1;",
+            "position_id='89000000-0000-0000-0000-000000000001' AND generation=1",
+            &[
+                (
+                    "c4_generation_command_fk",
+                    "created_command_id='deadbeef-0000-4000-8000-000000000010'",
+                ),
+                ("c4_generation_position_fk", "position_id='deadbeef-0000-4000-8000-000000000011'"),
+            ],
         ),
-        fk(
-            "consignment_disposition_generations",
-            "c4_generation_position_fk",
-            "UPDATE public.consignment_disposition_generations SET position_id='deadbeef-0000-4000-8000-000000000011' WHERE position_id='89000000-0000-0000-0000-000000000001' AND generation=1;",
-        ),
-        fk(
+        updates(
+            "23503",
             "settlement_recovery_return_handoffs",
-            "c4_handoff_mail_fk",
-            "UPDATE public.settlement_recovery_return_handoffs SET return_mail_id='deadbeef-0000-4000-8000-000000000012' WHERE id='b9000000-0000-4000-8000-000000000001';",
+            "id='b9000000-0000-4000-8000-000000000001'",
+            &[
+                ("c4_handoff_mail_fk", "return_mail_id='deadbeef-0000-4000-8000-000000000012'"),
+                (
+                    "c4_handoff_obligation_fk",
+                    "obligation_id='deadbeef-0000-4000-8000-000000000013'",
+                ),
+                ("c4_handoff_recovery_fk", "recovery_id='deadbeef-0000-4000-8000-000000000014'"),
+            ],
         ),
-        fk(
-            "settlement_recovery_return_handoffs",
-            "c4_handoff_obligation_fk",
-            "UPDATE public.settlement_recovery_return_handoffs SET obligation_id='deadbeef-0000-4000-8000-000000000013' WHERE id='b9000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
-            "settlement_recovery_return_handoffs",
-            "c4_handoff_recovery_fk",
-            "UPDATE public.settlement_recovery_return_handoffs SET recovery_id='deadbeef-0000-4000-8000-000000000014' WHERE id='b9000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
+        updates(
+            "23503",
             "mail_initial_decisions",
-            "c4_initial_command_fk",
-            "UPDATE public.mail_initial_decisions SET command_id='deadbeef-0000-4000-8000-000000000015' WHERE id='86000000-0000-0000-0000-000000000001';",
+            "id='86000000-0000-0000-0000-000000000001'",
+            &[("c4_initial_command_fk", "command_id='deadbeef-0000-4000-8000-000000000015'")],
         ),
-        fk(
+        updates(
+            "23503",
             "consignment_deposit_items",
-            "c4_item_credential_fk",
-            "UPDATE public.consignment_deposit_items SET credential_ref='deadbeef-0000-4000-8000-000000000017' WHERE id='88000000-0000-0000-0000-000000000001';",
+            "id='88000000-0000-0000-0000-000000000001'",
+            &[("c4_item_credential_fk", "credential_ref='deadbeef-0000-4000-8000-000000000017'")],
         ),
-        fk(
+        updates(
+            "23503",
             "mail_original_links",
-            "c4_link_inbound_fk",
-            "UPDATE public.mail_original_links SET inbound_id='deadbeef-0000-4000-8000-000000000019' WHERE inbound_id='8e000000-0000-0000-0000-000000000001';",
+            "inbound_id='8e000000-0000-0000-0000-000000000001'",
+            &[("c4_link_inbound_fk", "inbound_id='deadbeef-0000-4000-8000-000000000019'")],
         ),
-        fk(
+        updates(
+            "23503",
             "consignment_season_notices",
-            "c4_notice_command_fk",
-            "UPDATE public.consignment_season_notices SET command_id='deadbeef-0000-4000-8000-00000000001a' WHERE id='a4000000-0000-4000-8000-000000000001';",
+            "id='a4000000-0000-4000-8000-000000000001'",
+            &[
+                ("c4_notice_command_fk", "command_id='deadbeef-0000-4000-8000-00000000001a'"),
+                ("c4_notice_season_fk", "season_window_id='deadbeef-0000-4000-8000-00000000001b'"),
+            ],
         ),
-        fk(
-            "consignment_season_notices",
-            "c4_notice_season_fk",
-            "UPDATE public.consignment_season_notices SET season_window_id='deadbeef-0000-4000-8000-00000000001b' WHERE id='a4000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
+        updates(
+            "23503",
             "mail_disposition_proofs",
-            "c4_proof_decision_fk",
-            "UPDATE public.mail_disposition_proofs SET decision_id='deadbeef-0000-4000-8000-00000000001c' WHERE id='9b000000-0000-4000-8000-000000000001';",
+            "id='9b000000-0000-4000-8000-000000000001'",
+            &[
+                ("c4_proof_decision_fk", "decision_id='deadbeef-0000-4000-8000-00000000001c'"),
+                (
+                    "c4_proof_observation_fk",
+                    "observation_id='deadbeef-0000-4000-8000-00000000001d'",
+                ),
+                ("c4_proof_work_fk", "work_id='deadbeef-0000-4000-8000-00000000001e'"),
+            ],
         ),
-        fk(
-            "mail_disposition_proofs",
-            "c4_proof_observation_fk",
-            "UPDATE public.mail_disposition_proofs SET observation_id='deadbeef-0000-4000-8000-00000000001d' WHERE id='9b000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
-            "mail_disposition_proofs",
-            "c4_proof_work_fk",
-            "UPDATE public.mail_disposition_proofs SET work_id='deadbeef-0000-4000-8000-00000000001e' WHERE id='9b000000-0000-4000-8000-000000000001';",
-        ),
-        fk(
+        updates(
+            "23503",
             "mail_quarantine_rechecks",
-            "c4_recheck_command_fk",
-            "UPDATE public.mail_quarantine_rechecks SET command_id='deadbeef-0000-4000-8000-00000000001f' WHERE id='93000000-0000-0000-0000-000000000001';",
+            "id='93000000-0000-0000-0000-000000000001'",
+            &[
+                ("c4_recheck_command_fk", "command_id='deadbeef-0000-4000-8000-00000000001f'"),
+                (
+                    "c4_recheck_quarantine_fk",
+                    "quarantine_id='deadbeef-0000-4000-8000-000000000020'",
+                ),
+            ],
         ),
-        fk(
-            "mail_quarantine_rechecks",
-            "c4_recheck_quarantine_fk",
-            "UPDATE public.mail_quarantine_rechecks SET quarantine_id='deadbeef-0000-4000-8000-000000000020' WHERE id='93000000-0000-0000-0000-000000000001';",
-        ),
-        fk(
+        updates(
+            "23503",
             "mail_quarantine_releases",
-            "c4_release_command_fk",
-            "UPDATE public.mail_quarantine_releases SET command_id='deadbeef-0000-4000-8000-000000000021' WHERE id='9f000000-0000-4000-8000-000000000001';",
+            "id='9f000000-0000-4000-8000-000000000001'",
+            &[("c4_release_command_fk", "command_id='deadbeef-0000-4000-8000-000000000021'")],
         ),
-        fk(
+        updates(
+            "23503",
             "consignment_deposit_reservations",
-            "c4_res_last_command_fk",
-            "UPDATE public.consignment_deposit_reservations SET last_command_id='deadbeef-0000-4000-8000-000000000022' WHERE id='82000000-0000-0000-0000-000000000001';",
+            "id='82000000-0000-0000-0000-000000000001'",
+            &[("c4_res_last_command_fk", "last_command_id='deadbeef-0000-4000-8000-000000000022'")],
         ),
-        fk(
+        updates(
+            "23503",
             "consignment_reservation_secrets",
-            "c4_res_secret_reservation_fk",
-            "UPDATE public.consignment_reservation_secrets SET reservation_id='deadbeef-0000-4000-8000-000000000024' WHERE reservation_id='82000000-0000-0000-0000-000000000001';",
+            "reservation_id='82000000-0000-0000-0000-000000000001'",
+            &[(
+                "c4_res_secret_reservation_fk",
+                "reservation_id='deadbeef-0000-4000-8000-000000000024'",
+            )],
         ),
-        fk(
+        updates(
+            "23503",
             "mail_evidence_sessions",
-            "c4_session_credential_fk",
-            "UPDATE public.mail_evidence_sessions SET credential_id='deadbeef-0000-4000-8000-000000000025' WHERE id='81000000-0000-0000-0000-000000000001';",
+            "id='81000000-0000-0000-0000-000000000001'",
+            &[("c4_session_credential_fk", "credential_id='deadbeef-0000-4000-8000-000000000025'")],
         ),
-        fk(
+        updates(
+            "23503",
             "mail_disposition_write_starts",
-            "c4_start_command_fk",
-            "UPDATE public.mail_disposition_write_starts SET command_id='deadbeef-0000-4000-8000-000000000026' WHERE work_id='8c000000-0000-0000-0000-000000000001';",
+            "work_id='8c000000-0000-0000-0000-000000000001'",
+            &[
+                ("c4_start_command_fk", "command_id='deadbeef-0000-4000-8000-000000000026'"),
+                ("c4_start_decision_fk", "decision_id='deadbeef-0000-4000-8000-000000000027'"),
+            ],
         ),
-        fk(
-            "mail_disposition_write_starts",
-            "c4_start_decision_fk",
-            "UPDATE public.mail_disposition_write_starts SET decision_id='deadbeef-0000-4000-8000-000000000027' WHERE work_id='8c000000-0000-0000-0000-000000000001';",
-        ),
-        fk(
+        updates(
+            "23503",
             "mail_disposition_work",
-            "c4_work_delivery_fk",
-            "UPDATE public.mail_disposition_work SET delivery_id='deadbeef-0000-4000-8000-00000000002a' WHERE id='8c000000-0000-0000-0000-000000000001';",
-        ),
-        fk(
-            "mail_disposition_work",
-            "c4_work_notice_fk",
-            "UPDATE public.mail_disposition_work SET action='send', bot_uid=NULL, world_id=NULL, external_mid=NULL, decision_id=NULL, notice_id='deadbeef-0000-4000-8000-00000000002b', expected_observation_id=NULL, manifest_digest=NULL WHERE id='8c000000-0000-0000-0000-000000000001';",
+            "id='8c000000-0000-0000-0000-000000000001'",
+            &[
+                ("c4_work_delivery_fk", "delivery_id='deadbeef-0000-4000-8000-00000000002a'"),
+                (
+                    "c4_work_notice_fk",
+                    "action='send', bot_uid=NULL, world_id=NULL, external_mid=NULL, decision_id=NULL, notice_id='deadbeef-0000-4000-8000-00000000002b', expected_observation_id=NULL, manifest_digest=NULL",
+                ),
+            ],
         ),
     ]
 }

@@ -9,22 +9,21 @@ use super::support::{
     reservation_issued, seed_accepted, succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 async fn lot_exists(pool: &PgPool, lot: &str) -> bool {
     sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM public.lots WHERE id=$1::uuid)")
         .bind(lot)
-        .fetch_one(pool)
+        .one(pool, "读取 lot")
         .await
-        .expect("读取 lot")
 }
 
 async fn row_count(pool: &PgPool, table: &str) -> i64 {
     sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM public.{table}"
     )))
-    .fetch_one(pool)
+    .one(pool, "读取表计数")
     .await
-    .expect("读取表计数")
 }
 
 #[tokio::test]
@@ -57,9 +56,8 @@ async fn postgres_consignment_claim_direct_release_then_lot_is_rejected() {
         "SELECT position_id::text FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    .one(pool, "读取占用")
+    .await;
     assert_eq!(holder.as_deref(), Some(POSITION));
 }
 
@@ -112,9 +110,8 @@ async fn postgres_consignment_claim_legal_reservation_release_then_lot_succeeds(
          FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    .one(pool, "读取占用")
+    .await;
     assert_eq!(claim, (None, None, 3));
 }
 
@@ -168,18 +165,16 @@ async fn postgres_consignment_claim_bare_reservation_retirement_is_rejected() {
          FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    .one(pool, "读取占用")
+    .await;
     assert_eq!(claim, (Some(RESERVATION.to_owned()), None, 1));
     let reservation: (String, String) = sqlx::query_as(
         "SELECT state, last_command_id::text
          FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
     )
     .bind(RESERVATION)
-    .fetch_one(pool)
-    .await
-    .expect("读取预约");
+    .one(pool, "读取预约")
+    .await;
     assert_eq!(reservation.0, "active");
     assert_ne!(reservation.1, EXPIRE_COMMAND);
 }
@@ -209,16 +204,14 @@ async fn postgres_consignment_claim_reservation_retirement_rejects_a_stale_comma
         "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
     )
     .bind(RESERVATION)
-    .fetch_one(pool)
-    .await
-    .expect("读取预约状态");
+    .one(pool, "读取预约状态")
+    .await;
     assert_eq!(state, "active");
 }
 
 #[tokio::test]
 async fn postgres_consignment_claim_release_rechecks_the_retirement_command() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     succeeds(
         pool,
@@ -268,24 +261,21 @@ async fn postgres_consignment_claim_release_rechecks_the_retirement_command() {
         "SELECT reservation_id::text FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    .one(pool, "读取占用")
+    .await;
     assert_eq!(holder.as_deref(), Some(RESERVATION));
     let enabled: String = sqlx::query_scalar(
         "SELECT tgenabled::text FROM pg_trigger
          WHERE tgname='c4_res_transition' AND NOT tgisinternal",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取触发器状态");
+    .one(pool, "读取触发器状态")
+    .await;
     assert_eq!(enabled, "O", "失败事务应恢复预约触发器");
 }
 
 #[tokio::test]
 async fn postgres_consignment_claim_swap_rechecks_the_old_retirement_command() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     succeeds(
         pool,
@@ -336,24 +326,21 @@ async fn postgres_consignment_claim_swap_rechecks_the_old_retirement_command() {
         "SELECT reservation_id::text FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    .one(pool, "读取占用")
+    .await;
     assert_eq!(holder.as_deref(), Some(RESERVATION));
     let second_exists: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM public.consignment_deposit_reservations WHERE id=$1::uuid)",
     )
     .bind(second)
-    .fetch_one(pool)
-    .await
-    .expect("读取第二预约");
+    .one(pool, "读取第二预约")
+    .await;
     assert!(!second_exists, "失败事务不得留下第二预约");
 }
 
 #[tokio::test]
 async fn postgres_consignment_claim_direct_reservation_to_reservation_swap_is_rejected() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     succeeds(
         pool,
@@ -404,17 +391,15 @@ async fn postgres_consignment_claim_direct_reservation_to_reservation_swap_is_re
         "SELECT reservation_id::text FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    .one(pool, "读取占用")
+    .await;
     assert_eq!(holder.as_deref(), Some(RESERVATION));
     let second_exists: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM public.consignment_deposit_reservations WHERE id=$1::uuid)",
     )
     .bind(second)
-    .fetch_one(pool)
-    .await
-    .expect("读取第二预约");
+    .one(pool, "读取第二预约")
+    .await;
     assert!(!second_exists, "失败事务不得留下第二预约");
 }
 
@@ -439,9 +424,8 @@ async fn postgres_consignment_claim_direct_holder_swap_is_rejected() {
         "SELECT position_id::text FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    .one(pool, "读取占用")
+    .await;
     assert_eq!(holder.as_deref(), Some(POSITION));
 }
 
@@ -479,8 +463,7 @@ async fn postgres_consignment_claim_acquisition_requires_same_transaction_fact()
         "SELECT reservation_id::text FROM public.consignment_equipment_claims
          WHERE world_id='main' AND canonical_eid='42'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    .one(pool, "读取占用")
+    .await;
     assert_eq!(holder, None);
 }

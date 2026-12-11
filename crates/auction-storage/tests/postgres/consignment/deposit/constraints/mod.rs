@@ -18,20 +18,19 @@ use support::{assert_coverage, run_case, seed_graph};
 
 #[tokio::test]
 async fn postgres_consignment_deposit_named_constraints_have_minimal_violations() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_graph(pool).await;
 
     let mut cases = Vec::new();
-    cases.extend_from_slice(mail::CASES);
+    cases.extend(mail::cases());
     cases.extend(mail_owner::cases());
     cases.extend(reexamined::cases());
     cases.extend(custody::cases());
-    cases.extend_from_slice(custody_controls::CASES);
+    cases.extend(custody_controls::cases());
     cases.extend(foreign_keys::cases());
     cases.extend(work::cases());
-    cases.extend_from_slice(existing::CASES);
+    cases.extend(existing::cases());
     for case in &cases {
         run_case(pool, case).await;
     }
@@ -50,8 +49,7 @@ async fn postgres_consignment_deposit_named_constraints_have_minimal_violations(
 
 #[tokio::test]
 async fn postgres_consignment_handoff_asset_season_constraint_is_enforced() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     let pool = owner.postgres_pool();
     seed_graph(pool).await;
     let error = execute(

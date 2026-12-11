@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use super::support::{fails_message, succeeds};
 use crate::support::TestDatabase;
 use crate::support::fixtures::{runtime_table_privileges, runtime_updatable_columns};
+use crate::support::query_ext::FetchExt;
 
 const PROJECTIONS: &[(&str, &[&str])] = &[
     (
@@ -98,9 +99,8 @@ async fn assert_matrix(pool: &PgPool) {
                     has_table_privilege($1, 'TRIGGER')",
         )
         .bind(format!("public.{table}"))
-        .fetch_one(pool)
-        .await
-        .expect("读取新表权限");
+        .one(pool, "读取新表权限")
+        .await;
         assert_eq!(privileges, (true, true, false, false, false, false, false), "{table}");
     }
     for (table, expected) in PROJECTIONS {
@@ -110,9 +110,8 @@ async fn assert_matrix(pool: &PgPool) {
                AND has_column_privilege(attrelid, attname, 'UPDATE')",
         )
         .bind(format!("public.{table}"))
-        .fetch_all(pool)
-        .await
-        .expect("读取投影列权限");
+        .all(pool, "读取投影列权限")
+        .await;
         let mut expected = expected.to_vec();
         actual.sort_unstable();
         expected.sort_unstable();
@@ -124,9 +123,8 @@ async fn assert_matrix(pool: &PgPool) {
              WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped",
         )
         .bind(format!("public.{table}"))
-        .fetch_all(pool)
-        .await
-        .expect("读取投影全部列");
+        .all(pool, "读取投影全部列")
+        .await;
         for column in all_columns {
             if !PROJECTIONS
                 .iter()
@@ -158,9 +156,8 @@ async fn postgres_consignment_deposit_runtime_acl_matches_the_declared_matrix() 
                 has_function_privilege('auction_runtime',
                     'public.apply_auction_runtime_privileges()', 'EXECUTE')",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取函数执行权");
+    .one(pool, "读取函数执行权")
+    .await;
     assert_eq!(function_acl, (false, false, false));
     let public_execute: i64 = sqlx::query_scalar(
         "SELECT count(*)::bigint
@@ -172,16 +169,14 @@ async fn postgres_consignment_deposit_runtime_acl_matches_the_declared_matrix() 
              'public.apply_auction_runtime_privileges_000132()'::regprocedure)
            AND acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取 PUBLIC 函数执行权");
+    .one(pool, "读取 PUBLIC 函数执行权")
+    .await;
     assert_eq!(public_execute, 0);
 }
 
 #[tokio::test]
 async fn postgres_consignment_deposit_runtime_acl_rejects_public_write_grants() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let (_database, owner) = TestDatabase::owner().await;
     fails_message(
         owner.postgres_pool(),
         "GRANT UPDATE ON public.consignment_season_windows TO PUBLIC;
@@ -243,9 +238,8 @@ async fn non_consignment_acls(pool: &PgPool) -> BTreeSet<String> {
                 privilege_type
          FROM all_acl LEFT JOIN pg_roles AS role ON role.oid=all_acl.grantee",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取非寄售 ACL");
+    .all(pool, "读取非寄售 ACL")
+    .await;
     rows.into_iter()
         .map(|(kind, name, detail, grantee, privilege)| {
             format!("{kind}|{name}|{detail}|{grantee}|{privilege}")
@@ -295,9 +289,8 @@ async fn runtime_matrix(pool: &PgPool) -> BTreeSet<String> {
          WHERE namespace.nspname='public' AND relation.relkind='S'
          ORDER BY relation.relname",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取序列权限");
+    .all(pool, "读取序列权限")
+    .await;
     for (name, usage, select, update) in sequences {
         matrix.insert(format!("sequence|{name}|{usage}|{select}|{update}"));
     }
@@ -312,9 +305,8 @@ async fn runtime_matrix(pool: &PgPool) -> BTreeSet<String> {
                 OR procedure.proname LIKE 'apply\\_auction\\_runtime\\_privileges%' ESCAPE '\\')
          ORDER BY procedure.oid",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取函数权限");
+    .all(pool, "读取函数权限")
+    .await;
     for (name, execute) in functions {
         matrix.insert(format!("function|{name}|{execute}"));
     }
@@ -323,9 +315,7 @@ async fn runtime_matrix(pool: &PgPool) -> BTreeSet<String> {
 
 #[tokio::test]
 async fn postgres_deposit_runtime_acl_survives_grants_replay() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
     let pool = runtime.postgres_pool();
     let before = runtime_matrix(pool).await;
     assert!(!before.is_empty());
@@ -344,9 +334,8 @@ async fn postgres_deposit_runtime_acl_survives_grants_replay() {
                 has_database_privilege('auction_runtime', current_database(), 'CREATE'),
                 has_schema_privilege('auction_runtime', 'public', 'USAGE')",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取 DDL 权限");
+    .one(pool, "读取 DDL 权限")
+    .await;
     assert_eq!(ddl, (false, false, true), "运行账号不得获得建对象权限");
 
     let projected: BTreeSet<&str> = PROJECTIONS.iter().map(|(table, _)| *table).collect();
@@ -357,9 +346,8 @@ async fn postgres_deposit_runtime_acl_survives_grants_replay() {
                     has_table_privilege('auction_runtime', $1, 'TRUNCATE')",
         )
         .bind(format!("public.{table}"))
-        .fetch_one(pool)
-        .await
-        .expect("读取宽写权限");
+        .one(pool, "读取宽写权限")
+        .await;
         assert!(!delete, "{table} 不得有 DELETE");
         assert!(!truncate, "{table} 不得有 TRUNCATE");
         if !projected.contains(table) {

@@ -19,12 +19,13 @@ use sqlx::PgPool;
 use tokio::sync::Barrier;
 use uuid::Uuid;
 
-use super::super::support::{LISTING, USER_1};
+use super::super::support::{LISTING, USER_1, parse_uuid};
 use super::fixtures::{
     admin_command, admin_service, count_lots, deposit_repository, mail_command, mail_service,
     seed_awaiting_without_reservation, seed_draft_target, seed_reservation_claim,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 #[derive(Clone, Copy)]
 enum Entry {
@@ -35,8 +36,8 @@ enum Entry {
 fn issue_command(seed: u8) -> IssueReservationCommand {
     IssueReservationCommand {
         command_id: CommandId::from_uuid(Uuid::new_v4()),
-        seller_user_id: UserId::from_uuid(Uuid::parse_str(USER_1).expect("固定卖家")),
-        listing_id: Uuid::parse_str(LISTING).expect("固定挂单"),
+        seller_user_id: UserId::from_uuid(parse_uuid(USER_1)),
+        listing_id: parse_uuid(LISTING),
         expected_version: ListingVersion::new(2).expect("挂单版本"),
         request_hash: RequestHash::new([seed; 32]),
         request_id: None,
@@ -91,19 +92,20 @@ async fn race_one(entry_kind: Entry, reservation_first: bool) {
         "恰好一方成功；预约={reservation_created}，入口={entry_created}"
     );
 
-    let lots: i64 = sqlx::query_scalar("SELECT count(*) FROM public.lots WHERE auction_id=$1")
-        .bind(auction_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取 lot");
+    let lots: i64 = scalar(
+        pool,
+        "SELECT count(*) FROM public.lots WHERE auction_id=$1",
+        auction_id,
+        "读取 lot",
+    )
+    .await;
     let active_reservations: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_deposit_reservations
          WHERE listing_id=$1 AND state='active'",
     )
-    .bind(Uuid::parse_str(LISTING).expect("固定挂单"))
-    .fetch_one(pool)
-    .await
-    .expect("读取预约");
+    .bind(parse_uuid(LISTING))
+    .one(pool, "读取预约")
+    .await;
     if entry_created {
         assert_eq!(lots, 1);
         assert_eq!(active_reservations, 0, "失败方零事实");
@@ -146,9 +148,8 @@ async fn equipment_lock_held(pool: &PgPool, key: (i32, i32)) -> bool {
     )
     .bind(i64::from(key.0 as u32))
     .bind(i64::from(key.1 as u32))
-    .fetch_one(pool)
+    .one(pool, "读取 advisory lock")
     .await
-    .expect("读取 advisory lock")
 }
 
 #[tokio::test]
@@ -163,9 +164,8 @@ async fn postgres_mail_entry_takes_equipment_lock_before_writing() {
     // 门控看到强占用后会先取实物租约，再在事务内锁 world；用 world 行锁把入口停在取锁之后。
     let mut world_lock = pool.begin().await.expect("world 行锁事务");
     sqlx::query("SELECT id FROM public.worlds WHERE id='main' FOR UPDATE")
-        .execute(&mut *world_lock)
-        .await
-        .expect("锁住 world 行");
+        .run(&mut *world_lock, "锁住 world 行")
+        .await;
 
     let now = Timestamp::now();
     let mail_store = store.clone();

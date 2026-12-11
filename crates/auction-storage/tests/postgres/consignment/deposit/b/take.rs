@@ -10,11 +10,12 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::super::support::{
-    self, ATTEMPT, DECIDE, DECISION, LISTING, POSITION, PROOF, PROOF_COMMAND, USER_1,
+    self, ATTEMPT, DECIDE, DECISION, LISTING, POSITION, PROOF, PROOF_COMMAND, USER_1, parse_uuid,
 };
 use super::super::support::{accepted_envelope, succeeds};
 use super::helpers::{client_command, hash, repository, repository_with_max};
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 async fn accepted_database() -> (TestDatabase, PgPool) {
     let (database, runtime) = TestDatabase::runtime().await;
@@ -26,9 +27,8 @@ async fn accepted_database() -> (TestDatabase, PgPool) {
              worker_ready_until = clock_timestamp() + interval '1 hour'
          WHERE id = 1",
     )
-    .execute(pool)
-    .await
-    .expect("打开寄售闸门");
+    .run(pool, "打开寄售闸门")
+    .await;
     (database, pool.clone())
 }
 
@@ -53,9 +53,8 @@ async fn accepted_season_database() -> (TestDatabase, PgPool) {
                  timestamptz '2025-12-30T00:00:00Z', decode(repeat('aa', 32), 'hex'), 3)",
     )
     .bind(season)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入旧季");
+    .run(&mut *transaction, "写入旧季")
+    .await;
     sqlx::raw_sql(sqlx::AssertSqlSafe(accepted))
         .execute(&mut *transaction)
         .await
@@ -67,9 +66,8 @@ async fn accepted_season_database() -> (TestDatabase, PgPool) {
              worker_ready_until = clock_timestamp() + interval '1 hour'
          WHERE id = 1",
     )
-    .execute(pool)
-    .await
-    .expect("打开寄售闸门");
+    .run(pool, "打开寄售闸门")
+    .await;
     (database, pool.clone())
 }
 
@@ -98,9 +96,8 @@ async fn accepted_preclose_database() -> (TestDatabase, PgPool) {
     .bind(now.checked_add_signed(auction_time::Duration::days(-10)).expect("十日前"))
     .bind(now.checked_add_signed(auction_time::Duration::days(1)).expect("一日后"))
     .bind(now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前"))
-    .execute(&mut *transaction)
-    .await
-    .expect("写入预停季");
+    .run(&mut *transaction, "写入预停季")
+    .await;
     sqlx::raw_sql(sqlx::AssertSqlSafe(accepted))
         .execute(&mut *transaction)
         .await
@@ -119,11 +116,11 @@ async fn accepted_unknown_season_database() -> (TestDatabase, PgPool) {
 }
 
 fn listing_id() -> Uuid {
-    Uuid::parse_str(LISTING).expect("固定挂单")
+    parse_uuid(LISTING)
 }
 
 fn seller_id() -> UserId {
-    UserId::from_uuid(Uuid::parse_str(USER_1).expect("固定卖家"))
+    UserId::from_uuid(parse_uuid(USER_1))
 }
 
 async fn position_state(pool: &PgPool) -> (String, i64, Option<i64>) {
@@ -131,10 +128,9 @@ async fn position_state(pool: &PgPool) -> (String, i64, Option<i64>) {
         "SELECT state, version, current_generation
          FROM public.consignment_custody_positions WHERE id = $1",
     )
-    .bind(Uuid::parse_str(POSITION).expect("固定 position"))
-    .fetch_one(pool)
+    .bind(parse_uuid(POSITION))
+    .one(pool, "读取 position")
     .await
-    .expect("读取 position")
 }
 
 async fn assert_take(
@@ -146,7 +142,7 @@ async fn assert_take(
     assert_eq!(change.listing_id, listing_id());
     assert_eq!(change.state, state);
     assert_eq!(change.held_reason, held_reason);
-    assert_eq!(change.position_id, Uuid::parse_str(POSITION).expect("position"));
+    assert_eq!(change.position_id, parse_uuid(POSITION));
     assert_eq!(
         change.position_state,
         auction_domain::consignment::deposit::PositionState::InCustody
@@ -158,12 +154,11 @@ async fn assert_take(
          FROM public.consignment_custody_events
          WHERE position_id = $1 AND version = 2",
     )
-    .bind(Uuid::parse_str(POSITION).expect("position"))
-    .fetch_one(pool)
-    .await
-    .expect("读取取得事件");
+    .bind(parse_uuid(POSITION))
+    .one(pool, "读取取得事件")
+    .await;
     assert_eq!(event.0, "in_custody");
-    assert_eq!(event.1, Some(Uuid::parse_str(PROOF).expect("证明")));
+    assert_eq!(event.1, Some(parse_uuid(PROOF)));
     assert!(event.2.is_some());
 }
 
@@ -174,10 +169,10 @@ async fn postgres_take_respects_intent_hold_quota_and_season() {
         let repository = repository(&database).await;
         let change = repository
             .test_apply_take(
-                Uuid::parse_str(PROOF_COMMAND).expect("证明命令"),
-                Uuid::parse_str(DECISION).expect("决定"),
-                Uuid::parse_str(PROOF).expect("证明"),
-                Uuid::parse_str(ATTEMPT).expect("attempt"),
+                parse_uuid(PROOF_COMMAND),
+                parse_uuid(DECISION),
+                parse_uuid(PROOF),
+                parse_uuid(ATTEMPT),
                 listing_id(),
             )
             .await
@@ -201,10 +196,10 @@ async fn postgres_take_respects_intent_hold_quota_and_season() {
         repository.request_withdrawal(withdraw).await.expect("登记撤回意愿");
         let change = repository
             .test_apply_take(
-                Uuid::parse_str(PROOF_COMMAND).expect("证明命令"),
-                Uuid::parse_str(DECISION).expect("决定"),
-                Uuid::parse_str(PROOF).expect("证明"),
-                Uuid::parse_str(ATTEMPT).expect("attempt"),
+                parse_uuid(PROOF_COMMAND),
+                parse_uuid(DECISION),
+                parse_uuid(PROOF),
+                parse_uuid(ATTEMPT),
                 listing_id(),
             )
             .await
@@ -230,10 +225,10 @@ async fn postgres_take_respects_intent_hold_quota_and_season() {
         assert_eq!(held.state, ListingState::HeldOffMarket);
         let change = repository
             .test_apply_take(
-                Uuid::parse_str(PROOF_COMMAND).expect("证明命令"),
-                Uuid::parse_str(DECISION).expect("决定"),
-                Uuid::parse_str(PROOF).expect("证明"),
-                Uuid::parse_str(ATTEMPT).expect("attempt"),
+                parse_uuid(PROOF_COMMAND),
+                parse_uuid(DECISION),
+                parse_uuid(PROOF),
+                parse_uuid(ATTEMPT),
                 listing_id(),
             )
             .await
@@ -299,10 +294,10 @@ async fn postgres_take_respects_intent_hold_quota_and_season() {
         .await;
         let change = repository
             .test_apply_take(
-                Uuid::parse_str(PROOF_COMMAND).expect("证明命令"),
-                Uuid::parse_str(DECISION).expect("决定"),
-                Uuid::parse_str(PROOF).expect("证明"),
-                Uuid::parse_str(ATTEMPT).expect("attempt"),
+                parse_uuid(PROOF_COMMAND),
+                parse_uuid(DECISION),
+                parse_uuid(PROOF),
+                parse_uuid(ATTEMPT),
                 listing_id(),
             )
             .await
@@ -323,10 +318,10 @@ async fn postgres_take_respects_intent_hold_quota_and_season() {
         let repository = repository(&database).await;
         let change = repository
             .test_apply_take(
-                Uuid::parse_str(PROOF_COMMAND).expect("证明命令"),
-                Uuid::parse_str(DECISION).expect("决定"),
-                Uuid::parse_str(PROOF).expect("证明"),
-                Uuid::parse_str(ATTEMPT).expect("attempt"),
+                parse_uuid(PROOF_COMMAND),
+                parse_uuid(DECISION),
+                parse_uuid(PROOF),
+                parse_uuid(ATTEMPT),
                 listing_id(),
             )
             .await
@@ -354,10 +349,10 @@ async fn postgres_take_withdrawal_intent_uses_the_new_listing_edge_and_receipt()
         .expect("登记撤回意愿");
     let change = repository
         .test_apply_take(
-            Uuid::parse_str(PROOF_COMMAND).expect("证明命令"),
-            Uuid::parse_str(DECISION).expect("决定"),
-            Uuid::parse_str(PROOF).expect("证明"),
-            Uuid::parse_str(ATTEMPT).expect("attempt"),
+            parse_uuid(PROOF_COMMAND),
+            parse_uuid(DECISION),
+            parse_uuid(PROOF),
+            parse_uuid(ATTEMPT),
             listing_id(),
         )
         .await
@@ -368,26 +363,23 @@ async fn postgres_take_withdrawal_intent_uses_the_new_listing_edge_and_receipt()
     let listing: (String, i64) =
         sqlx::query_as("SELECT state, state_version FROM public.consignment_listings WHERE id=$1")
             .bind(listing_id())
-            .fetch_one(&pool)
-            .await
-            .expect("读取挂单");
+            .one(&pool, "读取挂单")
+            .await;
     assert_eq!(listing, ("withdrawal_pending".to_owned(), 6));
     let event: String = sqlx::query_scalar(
         "SELECT event_kind FROM public.consignment_events
          WHERE listing_id=$1 AND state_version=6",
     )
     .bind(listing_id())
-    .fetch_one(&pool)
-    .await
-    .expect("读取撤回事件");
+    .one(&pool, "读取撤回事件")
+    .await;
     assert_eq!(event, "withdrawal_pending");
     let receipt: serde_json::Value = sqlx::query_scalar(
         "SELECT result_body FROM public.consignment_commands WHERE command_id=$1",
     )
-    .bind(Uuid::parse_str(PROOF_COMMAND).expect("证明命令"))
-    .fetch_one(&pool)
-    .await
-    .expect("读取证明回执");
+    .bind(parse_uuid(PROOF_COMMAND))
+    .one(&pool, "读取证明回执")
+    .await;
     assert_eq!(receipt["listing_changes"][0]["state"], "withdrawal_pending");
     assert_eq!(receipt["custody_changes"][0]["state"], "withdrawal_pending");
     assert!(receipt["custody_changes"][0]["held_reason"].is_null());
@@ -424,10 +416,10 @@ async fn postgres_take_held_off_market_withdraws_or_keeps_review_reason() {
             .expect("下架态登记意愿");
         let change = repository
             .test_apply_take(
-                Uuid::parse_str(PROOF_COMMAND).expect("证明命令"),
-                Uuid::parse_str(DECISION).expect("决定"),
-                Uuid::parse_str(PROOF).expect("证明"),
-                Uuid::parse_str(ATTEMPT).expect("attempt"),
+                parse_uuid(PROOF_COMMAND),
+                parse_uuid(DECISION),
+                parse_uuid(PROOF),
+                parse_uuid(ATTEMPT),
                 listing_id(),
             )
             .await
@@ -466,10 +458,10 @@ async fn postgres_take_held_off_market_withdraws_or_keeps_review_reason() {
             .expect("解除止售");
         let change = repository
             .test_apply_take(
-                Uuid::parse_str(PROOF_COMMAND).expect("证明命令"),
-                Uuid::parse_str(DECISION).expect("决定"),
-                Uuid::parse_str(PROOF).expect("证明"),
-                Uuid::parse_str(ATTEMPT).expect("attempt"),
+                parse_uuid(PROOF_COMMAND),
+                parse_uuid(DECISION),
+                parse_uuid(PROOF),
+                parse_uuid(ATTEMPT),
                 listing_id(),
             )
             .await
@@ -488,10 +480,10 @@ async fn postgres_take_handles_preclose_unknown_and_season_priority() {
         let repository = repository(&database).await;
         let change = repository
             .test_apply_take(
-                Uuid::parse_str(PROOF_COMMAND).expect("证明命令"),
-                Uuid::parse_str(DECISION).expect("决定"),
-                Uuid::parse_str(PROOF).expect("证明"),
-                Uuid::parse_str(ATTEMPT).expect("attempt"),
+                parse_uuid(PROOF_COMMAND),
+                parse_uuid(DECISION),
+                parse_uuid(PROOF),
+                parse_uuid(ATTEMPT),
                 listing_id(),
             )
             .await
@@ -506,10 +498,10 @@ async fn postgres_take_handles_preclose_unknown_and_season_priority() {
         let repository = repository(&database).await;
         let change = repository
             .test_apply_take(
-                Uuid::parse_str(PROOF_COMMAND).expect("证明命令"),
-                Uuid::parse_str(DECISION).expect("决定"),
-                Uuid::parse_str(PROOF).expect("证明"),
-                Uuid::parse_str(ATTEMPT).expect("attempt"),
+                parse_uuid(PROOF_COMMAND),
+                parse_uuid(DECISION),
+                parse_uuid(PROOF),
+                parse_uuid(ATTEMPT),
                 listing_id(),
             )
             .await
@@ -543,10 +535,10 @@ async fn postgres_take_handles_preclose_unknown_and_season_priority() {
         let repository = repository(&database).await;
         let change = repository
             .test_apply_take(
-                Uuid::parse_str(PROOF_COMMAND).expect("证明命令"),
-                Uuid::parse_str(DECISION).expect("决定"),
-                Uuid::parse_str(PROOF).expect("证明"),
-                Uuid::parse_str(ATTEMPT).expect("attempt"),
+                parse_uuid(PROOF_COMMAND),
+                parse_uuid(DECISION),
+                parse_uuid(PROOF),
+                parse_uuid(ATTEMPT),
                 listing_id(),
             )
             .await
