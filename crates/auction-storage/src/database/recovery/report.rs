@@ -11,6 +11,8 @@ use auction_domain::AuctionId;
 use auction_domain::{LotId, SettlementId};
 
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::recovery::commands::send_attribution_blocker;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
@@ -40,22 +42,16 @@ async fn postgres_report(
     use sqlx::Row;
     use uuid::Uuid;
 
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "打开 recovery 报告快照失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("打开 recovery 报告快照失败")?;
 
     let auction_exists = sqlx::query("SELECT id FROM public.auctions WHERE id = $1")
         .bind(auction_id.as_uuid())
         .fetch_optional(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取 recovery 报告拍卖失败"))?;
+        .sql_context("读取 recovery 报告拍卖失败")?;
     if auction_exists.is_none() {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交 recovery 报告快照失败"))?;
+        transaction.commit().await.sql_context("提交 recovery 报告快照失败")?;
         return Ok(None);
     }
 
@@ -96,7 +92,7 @@ async fn postgres_report(
     .bind(auction_id.as_uuid())
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 recovery case 失败"))?;
+    .sql_context("读取 recovery case 失败")?;
     let recovery_ids = recovery_rows
         .iter()
         .map(|row| row.try_get::<Uuid, _>("id"))
@@ -114,10 +110,8 @@ async fn postgres_report(
         )
         .bind(&recovery_ids)
         .fetch(&mut *transaction);
-        while let Some(action_row) = action_rows
-            .try_next()
-            .await
-            .map_err(|error| storage_error_from(error, "读取 recovery action 失败"))?
+        while let Some(action_row) =
+            action_rows.try_next().await.sql_context("读取 recovery action 失败")?
         {
             let recovery_id = action_row.try_get("recovery_id").map_err(|error| {
                 storage_error_from(error, "读取 recovery action 所属 case 失败")
@@ -158,15 +152,9 @@ async fn postgres_report(
 
     let mut recoveries = Vec::with_capacity(recovery_rows.len());
     for row in recovery_rows {
-        let recovery_id: Uuid = row
-            .try_get("id")
-            .map_err(|error| storage_error_from(error, "读取 recovery 标识失败"))?;
-        let stored_auction_id: Uuid = row
-            .try_get("auction_id")
-            .map_err(|error| storage_error_from(error, "读取 recovery 拍卖标识失败"))?;
-        let stored_lot_id: Uuid = row
-            .try_get("lot_id")
-            .map_err(|error| storage_error_from(error, "读取 recovery lot 标识失败"))?;
+        let recovery_id: Uuid = row.field("id", "读取 recovery 标识失败")?;
+        let stored_auction_id: Uuid = row.field("auction_id", "读取 recovery 拍卖标识失败")?;
+        let stored_lot_id: Uuid = row.field("lot_id", "读取 recovery lot 标识失败")?;
         if stored_auction_id != auction_id.as_uuid() {
             return Err(storage_error("recovery 拍卖标识与报告不一致"));
         }
@@ -179,51 +167,24 @@ async fn postgres_report(
             id: SettlementId::from_uuid(recovery_id),
             auction_id: AuctionId::from_uuid(stored_auction_id),
             lot_id: LotId::from_uuid(stored_lot_id),
-            lot_number: row
-                .try_get("lot_number")
-                .map_err(|error| storage_error_from(error, "读取 recovery lot 序号失败"))?,
-            world_id: row
-                .try_get("world_id")
-                .map_err(|error| storage_error_from(error, "读取 recovery 世界失败"))?,
-            equipment_name: row
-                .try_get("equipment_name")
-                .map_err(|error| storage_error_from(error, "读取 recovery 装备名称失败"))?,
-            equipment_category: row
-                .try_get("equipment_category")
-                .map_err(|error| storage_error_from(error, "读取 recovery 装备分类失败"))?,
-            stage: row
-                .try_get("stage")
-                .map_err(|error| storage_error_from(error, "读取 recovery 阶段失败"))?,
-            resolution: row
-                .try_get("resolution")
-                .map_err(|error| storage_error_from(error, "读取 recovery 结论失败"))?,
-            state_version: row
-                .try_get("state_version")
-                .map_err(|error| storage_error_from(error, "读取 recovery 状态版本失败"))?,
+            lot_number: row.field("lot_number", "读取 recovery lot 序号失败")?,
+            world_id: row.field("world_id", "读取 recovery 世界失败")?,
+            equipment_name: row.field("equipment_name", "读取 recovery 装备名称失败")?,
+            equipment_category: row.field("equipment_category", "读取 recovery 装备分类失败")?,
+            stage: row.field("stage", "读取 recovery 阶段失败")?,
+            resolution: row.field("resolution", "读取 recovery 结论失败")?,
+            state_version: row.field("state_version", "读取 recovery 状态版本失败")?,
             payment_deadline_at: row
-                .try_get("payment_deadline_at")
-                .map_err(|error| storage_error_from(error, "读取 recovery 付款截止时间失败"))?,
-            reminder_count: row
-                .try_get("reminder_count")
-                .map_err(|error| storage_error_from(error, "读取 recovery 提醒次数失败"))?,
-            reminder_limit: row
-                .try_get("reminder_limit")
-                .map_err(|error| storage_error_from(error, "读取 recovery 提醒上限失败"))?,
-            cod_return_count: row
-                .try_get("cod_return_count")
-                .map_err(|error| storage_error_from(error, "读取 recovery COD 退回次数失败"))?,
-            cod_return_limit: row
-                .try_get("cod_return_limit")
-                .map_err(|error| storage_error_from(error, "读取 recovery COD 退回上限失败"))?,
+                .field("payment_deadline_at", "读取 recovery 付款截止时间失败")?,
+            reminder_count: row.field("reminder_count", "读取 recovery 提醒次数失败")?,
+            reminder_limit: row.field("reminder_limit", "读取 recovery 提醒上限失败")?,
+            cod_return_count: row.field("cod_return_count", "读取 recovery COD 退回次数失败")?,
+            cod_return_limit: row.field("cod_return_limit", "读取 recovery COD 退回上限失败")?,
             custody_proof_kind: row
-                .try_get("custody_proof_kind")
-                .map_err(|error| storage_error_from(error, "读取 recovery custody 证明类型失败"))?,
+                .field("custody_proof_kind", "读取 recovery custody 证明类型失败")?,
             custody_proof_observed_at: row
-                .try_get("custody_proof_observed_at")
-                .map_err(|error| storage_error_from(error, "读取 recovery custody 证明时间失败"))?,
-            blocking_code: row
-                .try_get("blocking_code")
-                .map_err(|error| storage_error_from(error, "读取 recovery 阻塞码失败"))?,
+                .field("custody_proof_observed_at", "读取 recovery custody 证明时间失败")?,
+            blocking_code: row.field("blocking_code", "读取 recovery 阻塞码失败")?,
             send_attribution_blocker,
             manual_reconcile_delivery_id: row
                 .try_get::<Option<Uuid>, _>("manual_reconcile_delivery_id")
@@ -239,18 +200,13 @@ async fn postgres_report(
                 .map(LotId::from_uuid),
             actions,
             allowed_commands: Vec::new(),
-            updated_at: row
-                .try_get("updated_at")
-                .map_err(|error| storage_error_from(error, "读取 recovery 更新时间失败"))?,
+            updated_at: row.field("updated_at", "读取 recovery 更新时间失败")?,
         };
         entry.allowed_commands = allowed_recovery_commands(&entry);
         recoveries.push(entry);
     }
 
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 recovery 报告快照失败"))?;
+    transaction.commit().await.sql_context("提交 recovery 报告快照失败")?;
     Ok(Some(RecoveryReport { auction_id, recoveries }))
 }
 
@@ -261,17 +217,11 @@ async fn attribution_blocker(
     row: &sqlx::postgres::PgRow,
     recovery_id: uuid::Uuid,
 ) -> Result<Option<String>, ApplicationError> {
-    use sqlx::Row;
-
-    let stage: String = row
-        .try_get("stage")
-        .map_err(|error| storage_error_from(error, "读取 recovery 阶段失败"))?;
-    let custody: Option<String> = row
-        .try_get("custody_proof_kind")
-        .map_err(|error| storage_error_from(error, "读取 recovery custody 证明类型失败"))?;
-    let obligation: Option<String> = row
-        .try_get("return_obligation_id")
-        .map_err(|error| storage_error_from(error, "读取 recovery 当前退件义务失败"))?;
+    let stage: String = row.field("stage", "读取 recovery 阶段失败")?;
+    let custody: Option<String> =
+        row.field("custody_proof_kind", "读取 recovery custody 证明类型失败")?;
+    let obligation: Option<String> =
+        row.field("return_obligation_id", "读取 recovery 当前退件义务失败")?;
     let Some(obligation_id) = obligation.and_then(|value| uuid::Uuid::parse_str(&value).ok())
     else {
         return Ok(None);
@@ -281,6 +231,6 @@ async fn attribution_blocker(
     }
     let blocker = send_attribution_blocker(transaction, obligation_id, recovery_id)
         .await
-        .map_err(|error| storage_error_from(error, "读取 recovery 发送归属失败"))?;
+        .sql_context("读取 recovery 发送归属失败")?;
     Ok(blocker.map(|blocker| blocker.as_str().to_owned()))
 }

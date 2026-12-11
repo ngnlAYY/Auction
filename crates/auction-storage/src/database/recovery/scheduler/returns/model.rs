@@ -4,7 +4,7 @@ use auction_time::Timestamp;
 use serde_json::Value;
 use uuid::Uuid;
 
-#[derive(Debug)]
+#[derive(Debug, sqlx::FromRow)]
 pub(super) struct RecoveryReturnRow {
     pub(super) recovery_id: Uuid,
     pub(super) return_mail_id: Uuid,

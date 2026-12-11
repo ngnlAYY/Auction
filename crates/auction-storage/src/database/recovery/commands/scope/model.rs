@@ -3,7 +3,7 @@
 use auction_time::Timestamp;
 use uuid::Uuid;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub(in crate::database::recovery::commands) struct RecoveryScope {
     pub(in crate::database::recovery::commands) auction_id: Uuid,
     pub(in crate::database::recovery::commands) lot_id: Uuid,
@@ -11,7 +11,7 @@ pub(in crate::database::recovery::commands) struct RecoveryScope {
     pub(in crate::database::recovery::commands) equipment_id: Uuid,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub(in crate::database::recovery::commands) struct RecoveryRow {
     pub(in crate::database::recovery::commands) id: Uuid,
     pub(in crate::database::recovery::commands) auction_id: Uuid,
@@ -39,7 +39,7 @@ pub(in crate::database::recovery::commands) struct RecoveryRow {
     pub(in crate::database::recovery::commands) created_at: Timestamp,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub(in crate::database::recovery::commands) struct OriginalLot {
     pub(in crate::database::recovery::commands) equipment_id: Uuid,
     pub(in crate::database::recovery::commands) submission_id: Option<Uuid>,
@@ -63,10 +63,11 @@ pub(in crate::database::recovery::commands) struct ObligationRow {
     pub(in crate::database::recovery::commands) recipient_game_identity: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub(in crate::database::recovery::commands) struct ActionRow {
     pub(in crate::database::recovery::commands) id: Uuid,
     pub(in crate::database::recovery::commands) kind: String,
+    #[sqlx(rename = "execution_state")]
     pub(in crate::database::recovery::commands) state: String,
     pub(in crate::database::recovery::commands) delivery_id: Option<Uuid>,
     pub(in crate::database::recovery::commands) proof_kind: Option<String>,
@@ -84,6 +85,7 @@ pub(in crate::database::recovery::commands) struct RelistResult {
     pub(in crate::database::recovery::commands) blocking_code: Option<&'static str>,
 }
 
+#[derive(sqlx::FromRow)]
 pub(in crate::database::recovery::commands) struct AuctionLock {
     pub(in crate::database::recovery::commands) world_id: String,
     pub(in crate::database::recovery::commands) status: String,

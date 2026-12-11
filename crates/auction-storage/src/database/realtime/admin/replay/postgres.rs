@@ -13,6 +13,8 @@ use uuid::Uuid;
 use super::super::errors::admin_error;
 use super::{REPLAY_COMMAND_KIND, replay_result_from_payload, replay_result_to_payload};
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::realtime::consumer::failure::resolve_failure_postgres_tx;
 use crate::database::storage_error;
@@ -58,8 +60,7 @@ async fn replay_postgres_inner(
     .bind(sqlx::types::Json(pending_payload))
     .bind(command.created_at)
     .execute(&mut **transaction)
-    .await
-    .map_err(|error| storage_error_from(error, "写入 PostgreSQL realtime replay 命令账本失败"))?;
+    .await.sql_context("写入 PostgreSQL realtime replay 命令账本失败")?;
 
     if inserted.rows_affected() == 0 {
         let row = sqlx::query(
@@ -71,29 +72,24 @@ async fn replay_postgres_inner(
         .bind(command.command_id)
         .fetch_optional(&mut **transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL realtime replay 命令账本失败"))?
+        .sql_context("读取 PostgreSQL realtime replay 命令账本失败")?
         .ok_or_else(|| storage_error("PostgreSQL realtime replay 命令冲突后记录缺失"))?;
-        let command_kind: String = row
-            .try_get("command_kind")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL replay 命令类型失败"))?;
-        let aggregate_id: Uuid = row
-            .try_get("aggregate_id")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL replay 聚合标识失败"))?;
-        let request_hash: Vec<u8> = row
-            .try_get("request_hash")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL replay 请求摘要失败"))?;
+        let command_kind: String =
+            row.field("command_kind", "读取 PostgreSQL replay 命令类型失败")?;
+        let aggregate_id: Uuid =
+            row.field("aggregate_id", "读取 PostgreSQL replay 聚合标识失败")?;
+        let request_hash: Vec<u8> =
+            row.field("request_hash", "读取 PostgreSQL replay 请求摘要失败")?;
         if command_kind != REPLAY_COMMAND_KIND
             || aggregate_id != command.failure_id
             || request_hash != command.request_hash.as_bytes()
         {
             return Err(admin_error(RealtimeAdminError::CommandConflict));
         }
-        let result_code: String = row
-            .try_get("result_code")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL replay 结果代码失败"))?;
-        let result_payload: sqlx::types::Json<Value> = row
-            .try_get("result_payload")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL replay 结果负载失败"))?;
+        let result_code: String =
+            row.field("result_code", "读取 PostgreSQL replay 结果代码失败")?;
+        let result_payload: sqlx::types::Json<Value> =
+            row.field("result_payload", "读取 PostgreSQL replay 结果负载失败")?;
         if result_code == "replayed" {
             return replay_result_from_payload(result_payload.0, command.command_id);
         }
@@ -139,11 +135,8 @@ async fn replay_postgres_inner(
             storage_error_from(error, "读取 PostgreSQL 原 realtime stream 失败")
         })?,
         stream_sequence: failure
-            .try_get("stream_sequence")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 原 realtime 序号失败"))?,
-        kind: failure
-            .try_get("kind")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 原 realtime 类型失败"))?,
+            .field("stream_sequence", "读取 PostgreSQL 原 realtime 序号失败")?,
+        kind: failure.field("kind", "读取 PostgreSQL 原 realtime 类型失败")?,
         schema_version: failure.try_get("schema_version").map_err(|error| {
             storage_error_from(error, "读取 PostgreSQL 原 realtime schema 失败")
         })?,
@@ -151,31 +144,25 @@ async fn replay_postgres_inner(
             .try_get::<sqlx::types::Json<Value>, _>("public_payload")
             .map_err(|error| storage_error_from(error, "读取 PostgreSQL 原 realtime 负载失败"))?
             .0,
-        created_at: failure
-            .try_get("created_at")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 原 realtime 时间失败"))?,
+        created_at: failure.field("created_at", "读取 PostgreSQL 原 realtime 时间失败")?,
     };
     if original.validate().is_err() {
         return Err(admin_error(RealtimeAdminError::ReplayMismatch));
     }
-    let original_origin_command_id: Option<Uuid> = failure
-        .try_get("origin_command_id")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 原 realtime 命令引用失败"))?;
+    let original_origin_command_id: Option<Uuid> =
+        failure.field("origin_command_id", "读取 PostgreSQL 原 realtime 命令引用失败")?;
     let origin_command_id = normalize_replay_origin_command_id(
         transaction,
         original.event_id,
         original_origin_command_id,
     )
     .await?;
-    let origin_bid_id: Option<Uuid> = failure
-        .try_get("origin_bid_id")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 原 realtime bid 引用失败"))?;
-    let origin_fact_index: Option<i32> = failure
-        .try_get("origin_fact_index")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 原 realtime fact 序号失败"))?;
-    let state_version: Option<i64> = failure
-        .try_get("state_version")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 原 realtime 状态版本失败"))?;
+    let origin_bid_id: Option<Uuid> =
+        failure.field("origin_bid_id", "读取 PostgreSQL 原 realtime bid 引用失败")?;
+    let origin_fact_index: Option<i32> =
+        failure.field("origin_fact_index", "读取 PostgreSQL 原 realtime fact 序号失败")?;
+    let state_version: Option<i64> =
+        failure.field("state_version", "读取 PostgreSQL 原 realtime 状态版本失败")?;
 
     let stream_sequence: i64 = sqlx::query_scalar(
         "SELECT next_sequence
@@ -186,7 +173,7 @@ async fn replay_postgres_inner(
     .bind(&original.stream_key)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "锁定 PostgreSQL realtime stream 失败"))?
+    .sql_context("锁定 PostgreSQL realtime stream 失败")?
     .ok_or_else(|| storage_error("PostgreSQL realtime stream 不存在"))?;
     if stream_sequence <= original.stream_sequence {
         return Err(admin_error(RealtimeAdminError::ReplayMismatch));
@@ -212,7 +199,7 @@ async fn replay_postgres_inner(
     .bind(&replay.stream_key)
     .execute(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "推进 PostgreSQL realtime stream 序号失败"))?;
+    .sql_context("推进 PostgreSQL realtime stream 序号失败")?;
     sqlx::query(
         "INSERT INTO public.realtime_events
             (event_id, stream_key, stream_sequence, kind, schema_version, public_payload,
@@ -234,7 +221,7 @@ async fn replay_postgres_inner(
     .bind(replay.created_at)
     .execute(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "写入 PostgreSQL realtime replay 事件失败"))?;
+    .sql_context("写入 PostgreSQL realtime replay 事件失败")?;
 
     // 只恢复本 failure 绑定的 consumer；其他 consumer 即便失败于同一原事件，也必须
     // 独立证明自己的连续边界。复用事务入口，不能在这里另开连接或嵌套提交。
@@ -297,7 +284,7 @@ async fn replay_postgres_inner(
     .bind(sqlx::types::Json(result_payload))
     .execute(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "更新 PostgreSQL realtime replay 命令结果失败"))?;
+    .sql_context("更新 PostgreSQL realtime replay 命令结果失败")?;
     if updated.rows_affected() != 1 {
         return Err(storage_error("PostgreSQL realtime replay 命令结果状态异常"));
     }
@@ -321,7 +308,7 @@ async fn normalize_replay_origin_command_id(
     .bind(origin_command_id)
     .fetch_one(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "核对 realtime replay 原命令来源失败"))?;
+    .sql_context("核对 realtime replay 原命令来源失败")?;
     if is_auction_command {
         return Ok(Some(origin_command_id));
     }
@@ -402,7 +389,7 @@ async fn normalize_replay_origin_command_id(
     .bind(origin_command_id)
     .fetch_one(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "核对历史恢复重挂重放来源失败"))?;
+    .sql_context("核对历史恢复重挂重放来源失败")?;
     if is_proven_recovery_relist {
         Ok(None)
     } else {

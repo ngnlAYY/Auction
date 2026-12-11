@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use sqlx::Row;
 
-use crate::database::storage_error_from;
+use crate::database::RowField;
 
 pub(super) use crate::database::storage_error;
 
@@ -55,82 +55,47 @@ pub(super) fn map_mail_poller(
     row: &sqlx::postgres::PgRow,
 ) -> Result<AdminMailPollerSnapshot, ApplicationError> {
     Ok(AdminMailPollerSnapshot {
-        mailbox_key: row
-            .try_get("mailbox_key")
-            .map_err(|error| storage_error_from(error, "读取邮件轮询器邮箱标识失败"))?,
-        last_poll_at: row
-            .try_get("last_poll_at")
-            .map_err(|error| storage_error_from(error, "读取邮件轮询器上次轮询时间失败"))?,
-        next_poll_at: row
-            .try_get("next_poll_at")
-            .map_err(|error| storage_error_from(error, "读取邮件轮询器下次轮询时间失败"))?,
-        consecutive_failures: row
-            .try_get("consecutive_failures")
-            .map_err(|error| storage_error_from(error, "读取邮件轮询器失败计数失败"))?,
-        paused: row
-            .try_get("paused")
-            .map_err(|error| storage_error_from(error, "读取邮件轮询器暂停状态失败"))?,
-        paused_since: row
-            .try_get("paused_since")
-            .map_err(|error| storage_error_from(error, "读取邮件轮询器暂停起始时间失败"))?,
-        state_version: row
-            .try_get("state_version")
-            .map_err(|error| storage_error_from(error, "读取邮件轮询器状态版本失败"))?,
-        updated_at: row
-            .try_get("updated_at")
-            .map_err(|error| storage_error_from(error, "读取邮件轮询器更新时间失败"))?,
+        mailbox_key: row.field("mailbox_key", "读取邮件轮询器邮箱标识失败")?,
+        last_poll_at: row.field("last_poll_at", "读取邮件轮询器上次轮询时间失败")?,
+        next_poll_at: row.field("next_poll_at", "读取邮件轮询器下次轮询时间失败")?,
+        consecutive_failures: row.field("consecutive_failures", "读取邮件轮询器失败计数失败")?,
+        paused: row.field("paused", "读取邮件轮询器暂停状态失败")?,
+        paused_since: row.field("paused_since", "读取邮件轮询器暂停起始时间失败")?,
+        state_version: row.field("state_version", "读取邮件轮询器状态版本失败")?,
+        updated_at: row.field("updated_at", "读取邮件轮询器更新时间失败")?,
     })
 }
 
 pub(super) fn map_intake_summary(
     row: &sqlx::postgres::PgRow,
 ) -> Result<AdminMailIntakeSummary, ApplicationError> {
-    let sender: Option<String> =
-        row.try_get("sender").map_err(|error| storage_error_from(error, "读取邮件发件人失败"))?;
-    let raw_subject: Option<String> =
-        row.try_get("subject").map_err(|error| storage_error_from(error, "读取邮件标题失败"))?;
+    let sender: Option<String> = row.field("sender", "读取邮件发件人失败")?;
+    let raw_subject: Option<String> = row.field("subject", "读取邮件标题失败")?;
     let subject = raw_subject.as_deref().map(|subject| {
         MailDisplaySnapshot::display_stored_subject(sender.as_deref().unwrap_or_default(), subject)
     });
     let summary = AdminMailIntakeSummary {
-        id: row.try_get("id").map_err(|error| storage_error_from(error, "读取邮件入站标识失败"))?,
+        id: row.field("id", "读取邮件入站标识失败")?,
         mailbox_key: display_intake_text(
-            row.try_get("mailbox_key")
-                .map_err(|error| storage_error_from(error, "读取邮件邮箱标识失败"))?,
+            row.field("mailbox_key", "读取邮件邮箱标识失败")?,
             MAX_ADMIN_MAILBOX_KEY_BYTES,
         ),
         external_mail_id: display_intake_text(
-            row.try_get("external_mail_id")
-                .map_err(|error| storage_error_from(error, "读取外部邮件标识失败"))?,
+            row.field("external_mail_id", "读取外部邮件标识失败")?,
             512,
         ),
-        world_id: display_intake_text(
-            row.try_get("world_id")
-                .map_err(|error| storage_error_from(error, "读取邮件世界标识失败"))?,
-            256,
-        ),
-        kind: row
-            .try_get("mail_kind")
-            .map_err(|error| storage_error_from(error, "读取邮件类型失败"))?,
-        status: row
-            .try_get("status")
-            .map_err(|error| storage_error_from(error, "读取邮件状态失败"))?,
+        world_id: display_intake_text(row.field("world_id", "读取邮件世界标识失败")?, 256),
+        kind: row.field("mail_kind", "读取邮件类型失败")?,
+        status: row.field("status", "读取邮件状态失败")?,
         decision_code: display_intake_text(
-            row.try_get("decision_code")
-                .map_err(|error| storage_error_from(error, "读取邮件决定码失败"))?,
+            row.field("decision_code", "读取邮件决定码失败")?,
             MAX_ADMIN_MAIL_DECISION_BYTES,
         ),
-        received_at: row
-            .try_get("received_at")
-            .map_err(|error| storage_error_from(error, "读取邮件接收时间失败"))?,
-        processed_at: row
-            .try_get("processed_at")
-            .map_err(|error| storage_error_from(error, "读取邮件处理时间失败"))?,
+        received_at: row.field("received_at", "读取邮件接收时间失败")?,
+        processed_at: row.field("processed_at", "读取邮件处理时间失败")?,
         sender: sender.as_deref().map(display_intake_sender),
         subject,
-        has_message_display: row
-            .try_get("has_message_display")
-            .map_err(|error| storage_error_from(error, "读取邮件原始信息状态失败"))?,
+        has_message_display: row.field("has_message_display", "读取邮件原始信息状态失败")?,
     };
     summary.validate().then_some(summary).ok_or_else(|| storage_error("邮件入站摘要安全投影无效"))
 }
@@ -151,36 +116,18 @@ fn display_intake_text(text: &str, maximum_bytes: usize) -> String {
 pub(super) fn map_intake_delivery(
     row: &sqlx::postgres::PgRow,
 ) -> Result<AdminMailIntakeDelivery, ApplicationError> {
-    let attempt_count: i32 = row
-        .try_get("attempt_count")
-        .map_err(|error| storage_error_from(error, "读取邮件 delivery 尝试次数失败"))?;
+    let attempt_count: i32 = row.field("attempt_count", "读取邮件 delivery 尝试次数失败")?;
     let delivery = AdminMailIntakeDelivery {
-        id: row
-            .try_get("id")
-            .map_err(|error| storage_error_from(error, "读取邮件 delivery 标识失败"))?,
-        operation: row
-            .try_get("operation")
-            .map_err(|error| storage_error_from(error, "读取邮件 delivery 操作失败"))?,
-        recipient: row
-            .try_get("recipient")
-            .map_err(|error| storage_error_from(error, "读取邮件 delivery 收件人失败"))?,
-        status: row
-            .try_get("status")
-            .map_err(|error| storage_error_from(error, "读取邮件 delivery 状态失败"))?,
-        fencing_version: row
-            .try_get("fencing_version")
-            .map_err(|error| storage_error_from(error, "读取邮件 delivery fencing 版本失败"))?,
+        id: row.field("id", "读取邮件 delivery 标识失败")?,
+        operation: row.field("operation", "读取邮件 delivery 操作失败")?,
+        recipient: row.field("recipient", "读取邮件 delivery 收件人失败")?,
+        status: row.field("status", "读取邮件 delivery 状态失败")?,
+        fencing_version: row.field("fencing_version", "读取邮件 delivery fencing 版本失败")?,
         attempt_count: u32::try_from(attempt_count)
             .map_err(|_| storage_error("读取邮件 delivery 尝试次数无效"))?,
-        failure_code: row
-            .try_get("failure_code")
-            .map_err(|error| storage_error_from(error, "读取邮件 delivery 失败码失败"))?,
-        reason_code: row
-            .try_get("reason_code")
-            .map_err(|error| storage_error_from(error, "读取邮件 delivery 隔离原因失败"))?,
-        external_reference: row
-            .try_get("external_reference")
-            .map_err(|error| storage_error_from(error, "读取邮件 delivery 外部引用失败"))?,
+        failure_code: row.field("failure_code", "读取邮件 delivery 失败码失败")?,
+        reason_code: row.field("reason_code", "读取邮件 delivery 隔离原因失败")?,
+        external_reference: row.field("external_reference", "读取邮件 delivery 外部引用失败")?,
     };
     delivery
         .validate()

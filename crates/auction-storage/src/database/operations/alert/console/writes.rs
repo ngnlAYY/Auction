@@ -9,6 +9,7 @@ use auction_time::Timestamp;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::database::SqlContext;
 use crate::database::{TrackedPool, lock_command_id, storage_error_from};
 
 /// 操作者对告警的动作；静默携带已校验的时长。
@@ -103,7 +104,7 @@ pub(super) async fn write_operator_fact_postgres(
     .bind(command.fingerprint.as_slice())
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取告警水位失败"))?
+    .sql_context("读取告警水位失败")?
     .ok_or(ApplicationError::OperationsAlert(OperationsAlertError::Invalid))?;
     let incident_generation: i64 = signal
         .try_get("webhook_generation")
@@ -177,7 +178,7 @@ async fn replay_postgres(
     .bind(command.command_id)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取告警确认重放失败"))?;
+    .sql_context("读取告警确认重放失败")?;
     let Some(row) = row else { return Ok(None) };
     let stored_fingerprint: Vec<u8> = row
         .try_get("fingerprint")
@@ -235,6 +236,6 @@ async fn insert_fact(
     .bind(occurred_at)
     .execute(&mut **transaction)
     .await
-    .map_err(|error| storage_error_from(error, "写入告警确认事实失败"))?;
+    .sql_context("写入告警确认事实失败")?;
     Ok(())
 }

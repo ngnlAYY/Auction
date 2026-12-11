@@ -10,6 +10,8 @@ use auction_application::settlement::{SettlementReport, SettlementReportReader};
 use auction_domain::AuctionId;
 
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::auction::snapshot::{auction_snapshot_columns, decode_auction_snapshot};
 use crate::database::settlement::holding::leader_held_nanos;
 use crate::database::storage_error;
@@ -40,11 +42,8 @@ async fn postgres_report(
     use sqlx::Row;
     use uuid::Uuid;
 
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "打开结算报告快照失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("打开结算报告快照失败")?;
 
     let row = sqlx::query(concat!(
         "SELECT ",
@@ -69,13 +68,10 @@ async fn postgres_report(
     .bind(auction_id.as_uuid())
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取结算报告拍卖失败"))?;
+    .sql_context("读取结算报告拍卖失败")?;
 
     let Some(row) = row else {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交结算报告快照失败"))?;
+        transaction.commit().await.sql_context("提交结算报告快照失败")?;
         return Ok(None);
     };
 
@@ -86,34 +82,20 @@ async fn postgres_report(
         return Err(storage_error("结算报告拍卖标识与请求不一致"));
     }
 
-    let settlement_id: Option<Uuid> = row
-        .try_get("settlement_auction_id")
-        .map_err(|error| storage_error_from(error, "读取结算报告结算标识失败"))?;
+    let settlement_id: Option<Uuid> =
+        row.field("settlement_auction_id", "读取结算报告结算标识失败")?;
     let settlement = match settlement_id {
         None => None,
         Some(value) if value == stored_auction_id => {
-            let settled_at: Timestamp = row
-                .try_get("settlement_settled_at")
-                .map_err(|error| storage_error_from(error, "读取结算报告完成时间失败"))?;
+            let settled_at: Timestamp =
+                row.field("settlement_settled_at", "读取结算报告完成时间失败")?;
             Some(SettlementSummary {
-                opening_balance: row
-                    .try_get("opening_pool_balance")
-                    .map_err(|error| storage_error_from(error, "读取结算报告期初余额失败"))?,
-                tax_income: row
-                    .try_get("tax_total")
-                    .map_err(|error| storage_error_from(error, "读取结算报告税收失败"))?,
-                discount_demand: row
-                    .try_get("discount_demand")
-                    .map_err(|error| storage_error_from(error, "读取结算报告折扣需求失败"))?,
-                compensation_out: row
-                    .try_get("compensation_total")
-                    .map_err(|error| storage_error_from(error, "读取结算报告补偿支出失败"))?,
-                closing_balance: row
-                    .try_get("closing_pool_balance")
-                    .map_err(|error| storage_error_from(error, "读取结算报告期末余额失败"))?,
-                movement_count: row
-                    .try_get("movement_count")
-                    .map_err(|error| storage_error_from(error, "读取结算报告账本笔数失败"))?,
+                opening_balance: row.field("opening_pool_balance", "读取结算报告期初余额失败")?,
+                tax_income: row.field("tax_total", "读取结算报告税收失败")?,
+                discount_demand: row.field("discount_demand", "读取结算报告折扣需求失败")?,
+                compensation_out: row.field("compensation_total", "读取结算报告补偿支出失败")?,
+                closing_balance: row.field("closing_pool_balance", "读取结算报告期末余额失败")?,
+                movement_count: row.field("movement_count", "读取结算报告账本笔数失败")?,
                 settled_at,
             })
         }
@@ -157,40 +139,28 @@ async fn postgres_report(
         .bind(stored_auction_id)
         .fetch_all(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取结算报告 lot 失败"))?;
+        .sql_context("读取结算报告 lot 失败")?;
 
         rows.into_iter()
             .map(|row| {
-                let lot_id: Uuid = row
-                    .try_get("id")
-                    .map_err(|error| storage_error_from(error, "读取结算 lot 标识失败"))?;
-                let settlement_lot_id: Option<Uuid> = row
-                    .try_get("settlement_lot_id")
-                    .map_err(|error| storage_error_from(error, "读取结算 lot 结算标识失败"))?;
+                let lot_id: Uuid = row.field("id", "读取结算 lot 标识失败")?;
+                let settlement_lot_id: Option<Uuid> =
+                    row.field("settlement_lot_id", "读取结算 lot 结算标识失败")?;
                 if settlement_lot_id != Some(lot_id) {
                     return Err(storage_error("结算报告缺少 lot 结算事实"));
                 }
-                let buyer_amount: Option<i64> = row
-                    .try_get("buyer_amount")
-                    .map_err(|error| storage_error_from(error, "读取结算买方金额失败"))?;
-                let listed_price: Option<i64> = row
-                    .try_get("listed_price")
-                    .map_err(|error| storage_error_from(error, "读取结算挂牌金额失败"))?;
-                let seller_amount: Option<i64> = row
-                    .try_get("seller_amount")
-                    .map_err(|error| storage_error_from(error, "读取结算卖方金额失败"))?;
-                let tax_amount: Option<i64> = row
-                    .try_get("tax_amount")
-                    .map_err(|error| storage_error_from(error, "读取结算税额失败"))?;
-                let compensation_amount: Option<i64> = row
-                    .try_get("compensation_amount")
-                    .map_err(|error| storage_error_from(error, "读取结算补偿金额失败"))?;
-                let hold_ppm: Option<i64> = row
-                    .try_get("hold_ppm")
-                    .map_err(|error| storage_error_from(error, "读取结算持有比例失败"))?;
-                let adjustment_ppm: Option<i64> = row
-                    .try_get("adjustment_ppm")
-                    .map_err(|error| storage_error_from(error, "读取结算调整比例失败"))?;
+                let buyer_amount: Option<i64> =
+                    row.field("buyer_amount", "读取结算买方金额失败")?;
+                let listed_price: Option<i64> =
+                    row.field("listed_price", "读取结算挂牌金额失败")?;
+                let seller_amount: Option<i64> =
+                    row.field("seller_amount", "读取结算卖方金额失败")?;
+                let tax_amount: Option<i64> = row.field("tax_amount", "读取结算税额失败")?;
+                let compensation_amount: Option<i64> =
+                    row.field("compensation_amount", "读取结算补偿金额失败")?;
+                let hold_ppm: Option<i64> = row.field("hold_ppm", "读取结算持有比例失败")?;
+                let adjustment_ppm: Option<i64> =
+                    row.field("adjustment_ppm", "读取结算调整比例失败")?;
                 let (
                     Some(listed_price),
                     Some(buyer_amount),
@@ -215,42 +185,26 @@ async fn postgres_report(
                     .map_err(|_| storage_error("结算报告持有比例超出支持范围"))?;
                 let adjustment_ppm = i32::try_from(adjustment_ppm)
                     .map_err(|_| storage_error("结算报告调整比例超出支持范围"))?;
-                let leader_held_nanos: i64 = row
-                    .try_get("leader_held_nanos")
-                    .map_err(|error| storage_error_from(error, "读取结算报告累计领先时长失败"))?;
+                let leader_held_nanos: i64 =
+                    row.field("leader_held_nanos", "读取结算报告累计领先时长失败")?;
                 if leader_held_nanos < 0 {
                     return Err(storage_error("结算报告累计领先时长无效"));
                 }
-                let final_price: i64 = row
-                    .try_get("final_price")
-                    .map_err(|error| storage_error_from(error, "读取结算成交金额失败"))?;
+                let final_price: i64 = row.field("final_price", "读取结算成交金额失败")?;
                 let adjustment_metadata: serde_json::Value =
                     row.try_get("adjustment_metadata").map_err(|error| {
                         storage_error_from(error, "读取结算 adjustment metadata 失败")
                     })?;
                 Ok(SettlementLotReport {
                     id: auction_domain::LotId::from_uuid(lot_id),
-                    lot_number: row
-                        .try_get("lot_number")
-                        .map_err(|error| storage_error_from(error, "读取结算 lot 序号失败"))?,
-                    status: row
-                        .try_get("status")
-                        .map_err(|error| storage_error_from(error, "读取结算 lot 状态失败"))?,
-                    equipment_name: row
-                        .try_get("equipment_name")
-                        .map_err(|error| storage_error_from(error, "读取结算装备名称失败"))?,
-                    equipment_category: row
-                        .try_get("equipment_category")
-                        .map_err(|error| storage_error_from(error, "读取结算装备分类失败"))?,
+                    lot_number: row.field("lot_number", "读取结算 lot 序号失败")?,
+                    status: row.field("status", "读取结算 lot 状态失败")?,
+                    equipment_name: row.field("equipment_name", "读取结算装备名称失败")?,
+                    equipment_category: row.field("equipment_category", "读取结算装备分类失败")?,
                     external_equipment_id: row
-                        .try_get("external_equipment_id")
-                        .map_err(|error| storage_error_from(error, "读取结算装备外部标识失败"))?,
-                    seller: row
-                        .try_get("seller")
-                        .map_err(|error| storage_error_from(error, "读取结算卖方失败"))?,
-                    winner: row
-                        .try_get("winner")
-                        .map_err(|error| storage_error_from(error, "读取结算买方失败"))?,
+                        .field("external_equipment_id", "读取结算装备外部标识失败")?,
+                    seller: row.field("seller", "读取结算卖方失败")?,
+                    winner: row.field("winner", "读取结算买方失败")?,
                     final_price,
                     listed_price,
                     buyer_amount,
@@ -268,10 +222,7 @@ async fn postgres_report(
         Vec::new()
     };
 
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交结算报告快照失败"))?;
+    transaction.commit().await.sql_context("提交结算报告快照失败")?;
 
     Ok(Some(SettlementReport { auction, settlement, lots }))
 }

@@ -7,6 +7,7 @@ use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
 
 use crate::database::DatabaseStore;
+use crate::database::SqlContext;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
 
@@ -28,11 +29,8 @@ async fn list_postgres(
     use auction_time::Timestamp;
     use sqlx::Row;
 
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 Admin 改名历史读取事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启 Admin 改名历史读取事务失败")?;
 
     let name = request.name.as_deref().filter(|value| !value.is_empty());
     let total: i64 = sqlx::query_scalar(
@@ -47,7 +45,7 @@ async fn list_postgres(
     .bind(name)
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "统计 Admin 改名历史失败"))?;
+    .sql_context("统计 Admin 改名历史失败")?;
 
     let rows = sqlx::query(
         "SELECT rename.id, rename.user_id, usr.state_version AS user_state_version,
@@ -68,7 +66,7 @@ async fn list_postgres(
     .bind(request.offset)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 Admin 改名历史失败"))?;
+    .sql_context("读取 Admin 改名历史失败")?;
 
     let entries = rows
         .into_iter()
@@ -107,10 +105,7 @@ async fn list_postgres(
         })
         .collect::<Result<Vec<_>, _>>()?;
 
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 Admin 改名历史读取事务失败"))?;
+    transaction.commit().await.sql_context("提交 Admin 改名历史读取事务失败")?;
     // SQL `lower()` 走数据库排序规则，读模型的 `AdminRenamePage::validate` 用 Rust Unicode
     // `to_lowercase`；两者对少数非 ASCII 字符（如土耳其 İ、词尾 Σ）折叠不同。以读模型口径
     // 再筛一次，避免 SQL 命中、validate 拒绝导致整页 500。`total` 仍按数据库口径统计。

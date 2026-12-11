@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::database::SqlContext;
 use crate::database::operations::alert::{MAX_ATTEMPTS, MAX_ATTEMPTS_SQL};
 use crate::database::storage_error;
 use crate::database::{TrackedPool, storage_error_from};
@@ -31,10 +32,7 @@ pub(crate) async fn claim_due_webhook_postgres(
     if lease_until <= now {
         return Err(storage_error("webhook claim lease 无效"));
     }
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 webhook 领取事务失败"))?;
+    let mut transaction = pool.begin().await.sql_context("开启 webhook 领取事务失败")?;
 
     // 已进入 sending 但租约过期的投递结果未知，必须人工核对，不能自动重发。
     sqlx::query(
@@ -47,7 +45,7 @@ pub(crate) async fn claim_due_webhook_postgres(
     .bind(now)
     .execute(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "收口过期 webhook 投递失败"))?;
+    .sql_context("收口过期 webhook 投递失败")?;
 
     sqlx::query(
         "UPDATE public.operations_alert_webhook_deliveries
@@ -59,7 +57,7 @@ pub(crate) async fn claim_due_webhook_postgres(
     .bind(MAX_ATTEMPTS_SQL)
     .execute(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "终结耗尽重试次数的 webhook 投递失败"))?;
+    .sql_context("终结耗尽重试次数的 webhook 投递失败")?;
 
     let pending = sqlx::query(
         "SELECT delivery.id, delivery.command_id, delivery.fingerprint, delivery.payload,
@@ -77,7 +75,7 @@ pub(crate) async fn claim_due_webhook_postgres(
     .bind(MAX_ATTEMPTS_SQL)
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 webhook 待投递失败"))?;
+    .sql_context("读取 webhook 待投递失败")?;
 
     let dispatch = if let Some(row) = pending {
         let id: Uuid =
@@ -116,7 +114,7 @@ pub(crate) async fn claim_due_webhook_postgres(
         .bind(id)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "领取 webhook 投递失败"))?;
+        .sql_context("领取 webhook 投递失败")?;
         if updated.rows_affected() != 1 {
             let _ = transaction.rollback().await;
             return Err(storage_error("webhook 投递领取冲突"));
@@ -154,12 +152,9 @@ pub(crate) async fn claim_due_webhook_postgres(
         .bind(now)
         .fetch_optional(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取 webhook 到期 signal 失败"))?;
+        .sql_context("读取 webhook 到期 signal 失败")?;
         let Some(row) = signal else {
-            transaction
-                .commit()
-                .await
-                .map_err(|error| storage_error_from(error, "提交空 webhook 领取事务失败"))?;
+            transaction.commit().await.sql_context("提交空 webhook 领取事务失败")?;
             return Ok(None);
         };
         let fingerprint: Vec<u8> = row
@@ -217,7 +212,7 @@ pub(crate) async fn claim_due_webhook_postgres(
         .bind(now)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "写入 webhook 投递失败"))?;
+        .sql_context("写入 webhook 投递失败")?;
         if inserted.rows_affected() != 1 {
             let _ = transaction.rollback().await;
             return Err(storage_error("webhook 投递已存在"));
@@ -236,7 +231,7 @@ pub(crate) async fn claim_due_webhook_postgres(
         .bind(signal_state_version)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "消费 webhook 冷却时间失败"))?;
+        .sql_context("消费 webhook 冷却时间失败")?;
         if updated.rows_affected() != 1 {
             let _ = transaction.rollback().await;
             return Err(storage_error("webhook signal 状态已变化"));
@@ -252,10 +247,7 @@ pub(crate) async fn claim_due_webhook_postgres(
         })
     };
 
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 webhook 领取事务失败"))?;
+    transaction.commit().await.sql_context("提交 webhook 领取事务失败")?;
     Ok(dispatch)
 }
 
@@ -289,10 +281,7 @@ pub(crate) async fn finish_webhook_postgres(
             ("manual_reconcile", None, Some(Timestamp::now()), Some("outcome_unknown"))
         }
     };
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 webhook 终态事务失败"))?;
+    let mut transaction = pool.begin().await.sql_context("开启 webhook 终态事务失败")?;
     let updated = sqlx::query(
         "UPDATE public.operations_alert_webhook_deliveries
          SET status = $2, next_attempt_at = $3, completed_at = $4, failure_code = $5,
@@ -311,7 +300,7 @@ pub(crate) async fn finish_webhook_postgres(
     .bind(dispatch.claim_fencing)
     .execute(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "写入 webhook 终态失败"))?;
+    .sql_context("写入 webhook 终态失败")?;
     if updated.rows_affected() != 1 {
         let _ = transaction.rollback().await;
         return Err(storage_error("webhook 终态租约失效"));
@@ -337,11 +326,7 @@ pub(crate) async fn finish_webhook_postgres(
     .bind(dispatch.delivery_id)
     .bind(signal_next)
     .execute(&mut *transaction)
-    .await
-    .map_err(|error| storage_error_from(error, "更新 webhook signal 冷却失败"))?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 webhook 终态事务失败"))?;
+    .await.sql_context("更新 webhook signal 冷却失败")?;
+    transaction.commit().await.sql_context("提交 webhook 终态事务失败")?;
     Ok(())
 }

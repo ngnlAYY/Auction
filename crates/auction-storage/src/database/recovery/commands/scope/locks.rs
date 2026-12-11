@@ -17,7 +17,7 @@ pub(in crate::database::recovery::commands) async fn load_recovery_scope(
     transaction: &mut Transaction<'_, Postgres>,
     recovery_id: Uuid,
 ) -> Result<RecoveryScope, RecoveryCommandError> {
-    let row = sqlx::query(
+    let row = sqlx::query_as::<_, RecoveryScope>(
         r#"SELECT auction_id, lot_id, world_id, equipment_id
            FROM public.settlement_recoveries
            WHERE id = $1"#,
@@ -27,12 +27,7 @@ pub(in crate::database::recovery::commands) async fn load_recovery_scope(
     .await
     .map_err(map_sql_error)?
     .ok_or(RecoveryCommandError::NotFound)?;
-    Ok(RecoveryScope {
-        auction_id: row.try_get("auction_id").map_err(map_sql_error)?,
-        lot_id: row.try_get("lot_id").map_err(map_sql_error)?,
-        world_id: row.try_get("world_id").map_err(map_sql_error)?,
-        equipment_id: row.try_get("equipment_id").map_err(map_sql_error)?,
-    })
+    Ok(row)
 }
 
 pub(in crate::database::recovery::commands) async fn lock_world(
@@ -52,23 +47,22 @@ pub(in crate::database::recovery::commands) async fn lock_auction(
     transaction: &mut Transaction<'_, Postgres>,
     auction_id: Uuid,
 ) -> Result<AuctionLock, RecoveryCommandError> {
-    let row = sqlx::query("SELECT world_id, status FROM public.auctions WHERE id = $1 FOR UPDATE")
-        .bind(auction_id)
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(map_sql_error)?
-        .ok_or(RecoveryCommandError::NotFound)?;
-    Ok(AuctionLock {
-        world_id: row.try_get("world_id").map_err(map_sql_error)?,
-        status: row.try_get("status").map_err(map_sql_error)?,
-    })
+    let row = sqlx::query_as::<_, AuctionLock>(
+        "SELECT world_id, status FROM public.auctions WHERE id = $1 FOR UPDATE",
+    )
+    .bind(auction_id)
+    .fetch_optional(&mut **transaction)
+    .await
+    .map_err(map_sql_error)?
+    .ok_or(RecoveryCommandError::NotFound)?;
+    Ok(row)
 }
 
 pub(in crate::database::recovery::commands) async fn lock_recovery(
     transaction: &mut Transaction<'_, Postgres>,
     recovery_id: Uuid,
 ) -> Result<RecoveryRow, RecoveryCommandError> {
-    let row = sqlx::query(
+    let row = sqlx::query_as::<_, RecoveryRow>(
         r#"SELECT id, auction_id, lot_id, world_id, equipment_id,
                   payment_obligation_id, equipment_obligation_id,
                   seller_payout_obligation_id, buyer_refund_obligation_id,
@@ -85,39 +79,7 @@ pub(in crate::database::recovery::commands) async fn lock_recovery(
     .await
     .map_err(map_sql_error)?
     .ok_or(RecoveryCommandError::NotFound)?;
-    Ok(RecoveryRow {
-        id: row.try_get("id").map_err(map_sql_error)?,
-        auction_id: row.try_get("auction_id").map_err(map_sql_error)?,
-        lot_id: row.try_get("lot_id").map_err(map_sql_error)?,
-        world_id: row.try_get("world_id").map_err(map_sql_error)?,
-        equipment_id: row.try_get("equipment_id").map_err(map_sql_error)?,
-        payment_obligation_id: row.try_get("payment_obligation_id").map_err(map_sql_error)?,
-        equipment_obligation_id: row.try_get("equipment_obligation_id").map_err(map_sql_error)?,
-        seller_payout_obligation_id: row
-            .try_get("seller_payout_obligation_id")
-            .map_err(map_sql_error)?,
-        buyer_refund_obligation_id: row
-            .try_get("buyer_refund_obligation_id")
-            .map_err(map_sql_error)?,
-        stage: row.try_get("stage").map_err(map_sql_error)?,
-        resolution: row.try_get("resolution").map_err(map_sql_error)?,
-        state_version: row.try_get("state_version").map_err(map_sql_error)?,
-        blocking_code: row.try_get("blocking_code").map_err(map_sql_error)?,
-        manual_reconcile_delivery_id: row
-            .try_get("manual_reconcile_delivery_id")
-            .map_err(map_sql_error)?,
-        relisted_auction_id: row.try_get("relisted_auction_id").map_err(map_sql_error)?,
-        relisted_lot_id: row.try_get("relisted_lot_id").map_err(map_sql_error)?,
-        custody_proof_kind: row.try_get("custody_proof_kind").map_err(map_sql_error)?,
-        custody_proof_reference: row.try_get("custody_proof_reference").map_err(map_sql_error)?,
-        custody_proof_digest: row.try_get("custody_proof_digest").map_err(map_sql_error)?,
-        custody_proof_observed_at: row
-            .try_get("custody_proof_observed_at")
-            .map_err(map_sql_error)?,
-        cod_return_count: row.try_get("cod_return_count").map_err(map_sql_error)?,
-        cod_return_limit: row.try_get("cod_return_limit").map_err(map_sql_error)?,
-        created_at: row.try_get("created_at").map_err(map_sql_error)?,
-    })
+    Ok(row)
 }
 
 pub(in crate::database::recovery::commands) async fn lock_original_lot(
@@ -126,7 +88,7 @@ pub(in crate::database::recovery::commands) async fn lock_original_lot(
     lot_id: Uuid,
     equipment_id: Uuid,
 ) -> Result<OriginalLot, RecoveryCommandError> {
-    let row = sqlx::query(
+    let row = sqlx::query_as::<_, OriginalLot>(
         r#"SELECT lot.equipment_id, lot.submission_id, lot.status, lot.start_price,
                   equipment.world_id AS equipment_world_id,
                   equipment.category AS equipment_category
@@ -142,14 +104,7 @@ pub(in crate::database::recovery::commands) async fn lock_original_lot(
     .await
     .map_err(map_sql_error)?
     .ok_or(RecoveryCommandError::NotFound)?;
-    Ok(OriginalLot {
-        equipment_id: row.try_get("equipment_id").map_err(map_sql_error)?,
-        submission_id: row.try_get("submission_id").map_err(map_sql_error)?,
-        status: row.try_get("status").map_err(map_sql_error)?,
-        start_price: row.try_get("start_price").map_err(map_sql_error)?,
-        equipment_world_id: row.try_get("equipment_world_id").map_err(map_sql_error)?,
-        equipment_category: row.try_get("equipment_category").map_err(map_sql_error)?,
-    })
+    Ok(row)
 }
 
 pub(in crate::database::recovery::commands) async fn lock_obligations(
@@ -225,7 +180,7 @@ pub(in crate::database::recovery::commands) async fn lock_actions(
     transaction: &mut Transaction<'_, Postgres>,
     recovery_id: Uuid,
 ) -> Result<Vec<ActionRow>, RecoveryCommandError> {
-    let rows = sqlx::query(
+    let rows = sqlx::query_as::<_, ActionRow>(
         r#"SELECT id, kind, execution_state, delivery_id, proof_kind,
                   proof_reference, proof_digest, proof_observed_at
            FROM public.settlement_recovery_actions
@@ -237,20 +192,7 @@ pub(in crate::database::recovery::commands) async fn lock_actions(
     .fetch_all(&mut **transaction)
     .await
     .map_err(map_sql_error)?;
-    rows.into_iter()
-        .map(|row| {
-            Ok(ActionRow {
-                id: row.try_get("id").map_err(map_sql_error)?,
-                kind: row.try_get("kind").map_err(map_sql_error)?,
-                state: row.try_get("execution_state").map_err(map_sql_error)?,
-                delivery_id: row.try_get("delivery_id").map_err(map_sql_error)?,
-                proof_kind: row.try_get("proof_kind").map_err(map_sql_error)?,
-                proof_reference: row.try_get("proof_reference").map_err(map_sql_error)?,
-                proof_digest: row.try_get("proof_digest").map_err(map_sql_error)?,
-                proof_observed_at: row.try_get("proof_observed_at").map_err(map_sql_error)?,
-            })
-        })
-        .collect()
+    Ok(rows)
 }
 
 /// 按规范锁序（恢复动作之后、履约之前）锁定恢复记录各义务履约当前指向的投递，按投递 UUID 序。

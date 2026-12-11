@@ -11,6 +11,7 @@ use auction_time::Timestamp;
 use sqlx::{Row, postgres::PgRow};
 
 use crate::database::DatabaseStore;
+use crate::database::SqlContext;
 use crate::database::storage_error;
 use crate::database::{PostgresCompetitionTransaction, storage_error_from};
 
@@ -180,7 +181,7 @@ pub(super) async fn inspect_postgres(
     .bind(now)
     .fetch_optional(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "复核 Public 会话失败"))?
+    .sql_context("复核 Public 会话失败")?
     .ok_or(SessionError::Unauthenticated)?;
     map_identity(&row)
 }
@@ -221,7 +222,7 @@ pub(super) async fn touch_postgres(
     .bind(token_hash.as_slice())
     .fetch_optional(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "刷新 Public 会话失败"))?;
+    .sql_context("刷新 Public 会话失败")?;
     let Some(row) = row else {
         return Err(SessionError::Unauthenticated.into());
     };
@@ -247,7 +248,7 @@ pub(super) async fn revoke_postgres(
     .bind(token_hash.as_slice())
     .execute(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "撤销 Public 会话失败"))?;
+    .sql_context("撤销 Public 会话失败")?;
     Ok(())
 }
 

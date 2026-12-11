@@ -5,6 +5,7 @@ use auction_application::forum::{ForumBidCommandRecord, ForumCommandStart, Forum
 use uuid::Uuid;
 
 use super::super::super::DatabaseStore;
+use crate::database::SqlContext;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
 
@@ -14,11 +15,7 @@ pub(super) async fn begin_command_postgres(
 ) -> Result<ForumCommandStart, ApplicationError> {
     use sqlx::Row;
 
-    let mut transaction = store
-        .pool()
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启论坛命令账本事务失败"))?;
+    let mut transaction = store.pool().begin().await.sql_context("开启论坛命令账本事务失败")?;
     // 与生命周期锁串行：扫描中并发进入 Settling/Settled 后不创建或重试论坛命令。
     // 竞价应用事务仍独立复核状态；这里不建立第二套状态机。
     let open = sqlx::query_scalar::<_, bool>(
@@ -27,7 +24,7 @@ pub(super) async fn begin_command_postgres(
     .bind(record.auction_id.as_uuid())
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "锁定论坛命令接收状态失败"))?;
+    .sql_context("锁定论坛命令接收状态失败")?;
     if !open {
         return Err(storage_error("拍卖已停止接收论坛命令"));
     }
@@ -51,12 +48,9 @@ pub(super) async fn begin_command_postgres(
     .bind(record.amount)
     .execute(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "写入论坛命令账本失败"))?;
+    .sql_context("写入论坛命令账本失败")?;
     if inserted.rows_affected() == 1 {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交论坛命令账本事务失败"))?;
+        transaction.commit().await.sql_context("提交论坛命令账本事务失败")?;
         return Ok(ForumCommandStart {
             command_id: record.command_id,
             status: ForumCommandStatus::Pending,
@@ -89,7 +83,7 @@ pub(super) async fn begin_command_postgres(
     .bind(&record.command_kind)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取既有论坛命令账本失败"))?;
+    .sql_context("读取既有论坛命令账本失败")?;
     let [row] = rows.as_slice() else {
         return Err(storage_error("论坛命令账本冲突记录不存在或不唯一"));
     };
@@ -148,17 +142,14 @@ pub(super) async fn begin_command_postgres(
             .bind(existing_command_id)
             .execute(&mut *transaction)
             .await
-            .map_err(|error| storage_error_from(error, "更新论坛命令重试次数失败"))?;
+            .sql_context("更新论坛命令重试次数失败")?;
             (ForumCommandStatus::Pending, true)
         }
         "applied" => (ForumCommandStatus::Applied, false),
         "rejected" => (ForumCommandStatus::Rejected, false),
         _ => return Err(storage_error("论坛命令账本状态不在闭集内")),
     };
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交既有论坛命令账本事务失败"))?;
+    transaction.commit().await.sql_context("提交既有论坛命令账本事务失败")?;
     Ok(ForumCommandStart { command_id: existing_command_id, status, should_run, is_new: false })
 }
 
@@ -185,7 +176,7 @@ pub(super) async fn finish_command_postgres(
     .bind(safe_detail)
     .execute(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "完成论坛命令账本失败"))?;
+    .sql_context("完成论坛命令账本失败")?;
     if result.rows_affected() == 1 {
         return Ok(());
     }
@@ -194,7 +185,7 @@ pub(super) async fn finish_command_postgres(
             .bind(command_id)
             .fetch_optional(store.pool())
             .await
-            .map_err(|error| storage_error_from(error, "读取论坛命令完成状态失败"))?
+            .sql_context("读取论坛命令完成状态失败")?
             .map(|row| row.try_get("status"))
             .transpose()
             .map_err(|error| storage_error_from(error, "解析论坛命令完成状态失败"))?;

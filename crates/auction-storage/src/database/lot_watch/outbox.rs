@@ -16,6 +16,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::persistence::sql_error;
+use crate::database::SqlContext;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::{DatabaseStore, storage_error, storage_error_from};
 
@@ -239,7 +240,7 @@ async fn claim_events(
         .pool()
         .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
         .await
-        .map_err(|error| storage_error_from(error, "开启标记事件领取事务失败"))?;
+        .sql_context("开启标记事件领取事务失败")?;
     let rows = sqlx::query(
         r#"WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
            UPDATE public.lot_watch_events AS event
@@ -287,11 +288,8 @@ async fn claim_events(
     .bind(i64::from(limit))
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "领取标记事件失败"))?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交标记事件领取失败"))?;
+    .sql_context("领取标记事件失败")?;
+    transaction.commit().await.sql_context("提交标记事件领取失败")?;
 
     rows.into_iter()
         .map(|row| {

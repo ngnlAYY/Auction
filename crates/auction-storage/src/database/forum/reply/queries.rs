@@ -10,6 +10,8 @@ use uuid::Uuid;
 use super::validation::{MAX_FIXED_POST_ID_BYTES, MAX_THREAD_ID_BYTES, parse_world};
 use super::write_intent::decode_intent;
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::forum::sync::validation::valid_decimal_id;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
@@ -22,18 +24,12 @@ pub(super) async fn claim_published_topics_postgres(
     available_worlds: &[auction_domain::SettlementWorld],
     limit: u16,
 ) -> Result<Vec<ForumReplyTopic>, ApplicationError> {
-    use sqlx::Row;
-
     let available_worlds = available_worlds
         .iter()
         .copied()
         .map(auction_domain::SettlementWorld::as_str)
         .collect::<Vec<_>>();
-    let mut transaction = store
-        .pool()
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启论坛回帖领取事务失败"))?;
+    let mut transaction = store.pool().begin().await.sql_context("开启论坛回帖领取事务失败")?;
     let rows = sqlx::query(
         "SELECT sync.auction_id, auction.world_id, auction.status, sync.thread_id,
                 sync.catalog_post_id, sync.system_log_post_id,
@@ -73,56 +69,30 @@ pub(super) async fn claim_published_topics_postgres(
     .bind(&available_worlds)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取已发布论坛主题失败"))?;
+    .sql_context("读取已发布论坛主题失败")?;
 
     let mut topics = Vec::with_capacity(rows.len());
     for row in rows {
-        let auction_id: Uuid = row
-            .try_get("auction_id")
-            .map_err(|error| storage_error_from(error, "读取论坛回帖拍卖标识失败"))?;
-        let world_id: String = row
-            .try_get("world_id")
-            .map_err(|error| storage_error_from(error, "读取论坛回帖世界失败"))?;
-        let auction_status: String = row
-            .try_get("status")
-            .map_err(|error| storage_error_from(error, "读取论坛回帖拍卖状态失败"))?;
-        let thread_id: String = row
-            .try_get("thread_id")
-            .map_err(|error| storage_error_from(error, "读取论坛回帖主题标识失败"))?;
-        let catalog_post_id: String = row
-            .try_get("catalog_post_id")
-            .map_err(|error| storage_error_from(error, "读取论坛目录帖子标识失败"))?;
-        let system_log_post_id: String = row
-            .try_get("system_log_post_id")
-            .map_err(|error| storage_error_from(error, "读取论坛系统日志帖子标识失败"))?;
-        let title: String = row
-            .try_get("title")
-            .map_err(|error| storage_error_from(error, "读取论坛主题标题失败"))?;
-        let catalog_body: String = row
-            .try_get("body")
-            .map_err(|error| storage_error_from(error, "读取论坛目录正文失败"))?;
-        let system_log_body: String = row
-            .try_get("system_log_body")
-            .map_err(|error| storage_error_from(error, "读取论坛系统日志正文失败"))?;
-        let content_revision: i64 = row
-            .try_get("content_revision")
-            .map_err(|error| storage_error_from(error, "读取论坛固定楼层版本失败"))?;
-        let processed_through_post_number: i32 = row
-            .try_get("processed_through_post_number")
-            .map_err(|error| storage_error_from(error, "读取论坛已处理楼层失败"))?;
-        let content_last_error_code: Option<String> = row
-            .try_get("content_last_error_code")
-            .map_err(|error| storage_error_from(error, "读取论坛固定楼层错误码失败"))?;
-        let intent_text: Option<String> = row
-            .try_get("content_write_intent")
-            .map_err(|error| storage_error_from(error, "读取论坛固定楼层写前意图失败"))?;
-        let layout: String = row
-            .try_get("catalog_layout")
-            .map_err(|error| storage_error_from(error, "读取论坛冻结目录布局失败"))?;
+        let auction_id: Uuid = row.field("auction_id", "读取论坛回帖拍卖标识失败")?;
+        let world_id: String = row.field("world_id", "读取论坛回帖世界失败")?;
+        let auction_status: String = row.field("status", "读取论坛回帖拍卖状态失败")?;
+        let thread_id: String = row.field("thread_id", "读取论坛回帖主题标识失败")?;
+        let catalog_post_id: String = row.field("catalog_post_id", "读取论坛目录帖子标识失败")?;
+        let system_log_post_id: String =
+            row.field("system_log_post_id", "读取论坛系统日志帖子标识失败")?;
+        let title: String = row.field("title", "读取论坛主题标题失败")?;
+        let catalog_body: String = row.field("body", "读取论坛目录正文失败")?;
+        let system_log_body: String = row.field("system_log_body", "读取论坛系统日志正文失败")?;
+        let content_revision: i64 = row.field("content_revision", "读取论坛固定楼层版本失败")?;
+        let processed_through_post_number: i32 =
+            row.field("processed_through_post_number", "读取论坛已处理楼层失败")?;
+        let content_last_error_code: Option<String> =
+            row.field("content_last_error_code", "读取论坛固定楼层错误码失败")?;
+        let intent_text: Option<String> =
+            row.field("content_write_intent", "读取论坛固定楼层写前意图失败")?;
+        let layout: String = row.field("catalog_layout", "读取论坛冻结目录布局失败")?;
         let catalog_layout = super::super::catalog::parse_layout(&layout)?;
-        let catalog_page_count: i32 = row
-            .try_get("catalog_page_count")
-            .map_err(|error| storage_error_from(error, "读取论坛目录页数失败"))?;
+        let catalog_page_count: i32 = row.field("catalog_page_count", "读取论坛目录页数失败")?;
         let catalog_continuation =
             super::super::catalog::read_pages(&mut transaction, auction_id, catalog_page_count)
                 .await?;
@@ -154,13 +124,12 @@ pub(super) async fn claim_published_topics_postgres(
         .bind(now)
         .fetch_optional(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "写入论坛固定楼层内容租约失败"))?;
+        .sql_context("写入论坛固定楼层内容租约失败")?;
         let Some(claimed) = claimed else {
             return Err(storage_error("论坛固定楼层内容租约在事务内变化"));
         };
-        let content_claim_fencing: i64 = claimed
-            .try_get("content_claim_fencing")
-            .map_err(|error| storage_error_from(error, "读取论坛固定楼层 fencing 失败"))?;
+        let content_claim_fencing: i64 =
+            claimed.field("content_claim_fencing", "读取论坛固定楼层 fencing 失败")?;
         let world = parse_world(&world_id)?;
         if auction_id.is_nil()
             || !valid_decimal_id(&thread_id, MAX_THREAD_ID_BYTES)
@@ -206,10 +175,7 @@ pub(super) async fn claim_published_topics_postgres(
             content_write_intent: decode_intent(intent_text.as_deref()),
         });
     }
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交论坛回帖领取事务失败"))?;
+    transaction.commit().await.sql_context("提交论坛回帖领取事务失败")?;
     Ok(topics)
 }
 
@@ -218,8 +184,6 @@ pub(super) async fn reply_cursor_postgres(
     auction_id: AuctionId,
     thread_id: &str,
 ) -> Result<Option<auction_application::forum::ForumTopicCursor>, ApplicationError> {
-    use sqlx::Row;
-
     // 楼层最高的已导入命令就是增量扫描的起点；pending 也计入，因为重扫该页仍然安全。
     let row = sqlx::query(
         "SELECT post_id, post_number
@@ -232,14 +196,10 @@ pub(super) async fn reply_cursor_postgres(
     .bind(thread_id)
     .fetch_optional(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取论坛回帖导入游标失败"))?;
+    .sql_context("读取论坛回帖导入游标失败")?;
     let Some(row) = row else { return Ok(None) };
-    let post_id: String = row
-        .try_get("post_id")
-        .map_err(|error| storage_error_from(error, "读取论坛回帖游标帖子标识失败"))?;
-    let post_number: i32 = row
-        .try_get("post_number")
-        .map_err(|error| storage_error_from(error, "读取论坛回帖游标楼层失败"))?;
+    let post_id: String = row.field("post_id", "读取论坛回帖游标帖子标识失败")?;
+    let post_number: i32 = row.field("post_number", "读取论坛回帖游标楼层失败")?;
     let post_number = u32::try_from(post_number)
         .map_err(|_: std::num::TryFromIntError| storage_error("论坛回帖游标楼层无效"))?;
     let cursor = auction_application::forum::ForumTopicCursor { post_id, post_number };
@@ -280,8 +240,6 @@ pub(super) async fn command_outcomes_postgres(
     auction_id: AuctionId,
     thread_id: &str,
 ) -> Result<Vec<ForumCommandOutcome>, ApplicationError> {
-    use sqlx::Row;
-
     let rows = sqlx::query(
         "SELECT post_id, post_number, line_number, lot_code, command_kind, status,
                 last_error_code, last_error_detail
@@ -293,45 +251,29 @@ pub(super) async fn command_outcomes_postgres(
     .bind(thread_id)
     .fetch_all(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取论坛命令处理结果失败"))?;
+    .sql_context("读取论坛命令处理结果失败")?;
     let mut outcomes = Vec::with_capacity(rows.len());
     for row in rows {
-        let status: String = row
-            .try_get("status")
-            .map_err(|error| storage_error_from(error, "读取论坛命令状态失败"))?;
+        let status: String = row.field("status", "读取论坛命令状态失败")?;
         let status = match status.as_str() {
             "pending" => ForumCommandStatus::Pending,
             "applied" => ForumCommandStatus::Applied,
             "rejected" => ForumCommandStatus::Rejected,
             _ => return Err(storage_error("论坛命令状态不在闭集内")),
         };
-        let post_number: Option<i32> = row
-            .try_get("post_number")
-            .map_err(|error| storage_error_from(error, "读取论坛命令楼层号失败"))?;
+        let post_number: Option<i32> = row.field("post_number", "读取论坛命令楼层号失败")?;
         if post_number.is_some_and(|value| value < 3) {
             return Err(storage_error("论坛命令楼层号不在用户回复范围内"));
         }
         outcomes.push(ForumCommandOutcome {
-            post_id: row
-                .try_get("post_id")
-                .map_err(|error| storage_error_from(error, "读取论坛命令帖子标识失败"))?,
+            post_id: row.field("post_id", "读取论坛命令帖子标识失败")?,
             post_number,
-            line_number: row
-                .try_get("line_number")
-                .map_err(|error| storage_error_from(error, "读取论坛命令行号失败"))?,
-            lot_code: row
-                .try_get("lot_code")
-                .map_err(|error| storage_error_from(error, "读取论坛命令 lot 编码失败"))?,
-            command_kind: row
-                .try_get("command_kind")
-                .map_err(|error| storage_error_from(error, "读取论坛命令类型失败"))?,
+            line_number: row.field("line_number", "读取论坛命令行号失败")?,
+            lot_code: row.field("lot_code", "读取论坛命令 lot 编码失败")?,
+            command_kind: row.field("command_kind", "读取论坛命令类型失败")?,
             status,
-            error_code: row
-                .try_get("last_error_code")
-                .map_err(|error| storage_error_from(error, "读取论坛命令错误码失败"))?,
-            safe_detail: row
-                .try_get("last_error_detail")
-                .map_err(|error| storage_error_from(error, "读取论坛命令安全详情失败"))?,
+            error_code: row.field("last_error_code", "读取论坛命令错误码失败")?,
+            safe_detail: row.field("last_error_detail", "读取论坛命令安全详情失败")?,
         });
     }
     Ok(outcomes)
@@ -341,8 +283,6 @@ pub(super) async fn lot_targets_postgres(
     store: &DatabaseStore,
     auction_id: AuctionId,
 ) -> Result<Vec<ForumLotTarget>, ApplicationError> {
-    use sqlx::Row;
-
     let rows = sqlx::query(
         "SELECT lot.id,
                 CASE sync.numbering_scheme
@@ -362,22 +302,14 @@ pub(super) async fn lot_targets_postgres(
     .bind(auction_id.as_uuid())
     .fetch_all(store.pool())
     .await
-    .map_err(|error| storage_error_from(error, "读取论坛回帖 lot 映射失败"))?;
+    .sql_context("读取论坛回帖 lot 映射失败")?;
 
     let mut targets = Vec::with_capacity(rows.len());
     for row in rows {
-        let lot_uuid: Uuid = row
-            .try_get("id")
-            .map_err(|error| storage_error_from(error, "读取论坛回帖 lot 标识失败"))?;
-        let lot_number: i32 = row
-            .try_get("lot_number")
-            .map_err(|error| storage_error_from(error, "读取论坛回帖 lot 序号失败"))?;
-        let category: String = row
-            .try_get("category")
-            .map_err(|error| storage_error_from(error, "读取论坛回帖 lot 分类失败"))?;
-        let start_price: i64 = row
-            .try_get("start_price")
-            .map_err(|error| storage_error_from(error, "读取论坛回帖 lot 起拍价失败"))?;
+        let lot_uuid: Uuid = row.field("id", "读取论坛回帖 lot 标识失败")?;
+        let lot_number: i32 = row.field("lot_number", "读取论坛回帖 lot 序号失败")?;
+        let category: String = row.field("category", "读取论坛回帖 lot 分类失败")?;
+        let start_price: i64 = row.field("start_price", "读取论坛回帖 lot 起拍价失败")?;
         // 历史起拍价可以不在信用网格上，但必须为正；非正值是损坏状态，失败关闭。
         let start_price =
             BidAmount::from_persisted_positive(start_price).map_err(ApplicationError::from)?;

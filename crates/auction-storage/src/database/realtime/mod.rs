@@ -17,6 +17,7 @@ use sqlx::{Row, postgres::PgRow};
 use uuid::Uuid;
 
 use super::DatabaseStore;
+use crate::database::SqlContext;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
 
@@ -64,7 +65,7 @@ async fn list_postgres(
         .pool()
         .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ")
         .await
-        .map_err(|error| storage_error_from(error, "打开实时事件快照失败"))?;
+        .sql_context("打开实时事件快照失败")?;
 
     let visible = sqlx::query(
         "SELECT 1
@@ -76,13 +77,10 @@ async fn list_postgres(
     .bind(request.auction_id)
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "校验实时事件拍卖边界失败"))?
+    .sql_context("校验实时事件拍卖边界失败")?
     .is_some();
     if !visible {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交实时事件边界快照失败"))?;
+        transaction.commit().await.sql_context("提交实时事件边界快照失败")?;
         return Ok(None);
     }
 
@@ -100,12 +98,9 @@ async fn list_postgres(
     .bind(limit)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时事件失败"))?;
+    .sql_context("读取 PostgreSQL 实时事件失败")?;
     let has_more = rows.len() > request.page_size as usize;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交实时事件快照失败"))?;
+    transaction.commit().await.sql_context("提交实时事件快照失败")?;
 
     let mut events = Vec::with_capacity(rows.len().min(request.page_size as usize));
     let mut refetch_required = false;

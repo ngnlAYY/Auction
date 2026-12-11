@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::inbound::{insert_or_verify_intake, insert_or_verify_mail_command};
 use super::state::map;
+use crate::database::SqlContext;
 use crate::database::TrackedPool;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
@@ -23,10 +24,7 @@ pub(crate) async fn claim(
     force: bool,
 ) -> Result<Vec<MailPollClaim>, ApplicationError> {
     // force 只允许本次手动唤醒越过 paused/next_poll_at，租约、owner 和版本 fence 仍照常生效。
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 MoogleMail 领取事务失败"))?;
+    let mut transaction = pool.begin().await.sql_context("开启 MoogleMail 领取事务失败")?;
     let rows = sqlx::query(
         "SELECT mailbox_key, cursor_value, consecutive_failures, paused, state_version
          FROM public.mail_poll_state
@@ -45,7 +43,7 @@ pub(crate) async fn claim(
     .bind(i64::from(limit))
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 due MoogleMail 邮箱失败"))?;
+    .sql_context("读取 due MoogleMail 邮箱失败")?;
 
     let mut claims = Vec::with_capacity(rows.len());
     for row in rows {
@@ -87,7 +85,7 @@ pub(crate) async fn claim(
         .bind(force)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "写入 MoogleMail 租约失败"))?;
+        .sql_context("写入 MoogleMail 租约失败")?;
         if updated.rows_affected() != 1 {
             return Err(storage_error("MoogleMail 领取状态在事务内发生变化"));
         }
@@ -104,10 +102,7 @@ pub(crate) async fn claim(
             lease_until,
         });
     }
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 MoogleMail 领取事务失败"))?;
+    transaction.commit().await.sql_context("提交 MoogleMail 领取事务失败")?;
     Ok(claims)
 }
 
@@ -117,10 +112,7 @@ pub(crate) async fn commit(
     batch: &MailPollBatch,
     failure: Option<(&str, &str)>,
 ) -> Result<AdminMailPollState, ApplicationError> {
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 MoogleMail 提交事务失败"))?;
+    let mut transaction = pool.begin().await.sql_context("开启 MoogleMail 提交事务失败")?;
     let state = sqlx::query(
         "SELECT mailbox_key, cursor_value, last_poll_at, next_poll_at,
                 consecutive_failures, paused, state_version, updated_at,
@@ -132,7 +124,7 @@ pub(crate) async fn commit(
     .bind(&claim.mailbox_key)
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取 MoogleMail 提交租约失败"))?;
+    .sql_context("读取 MoogleMail 提交租约失败")?;
     let Some(state) = state else {
         return rollback_error(transaction, "MoogleMail 提交邮箱状态不存在").await;
     };
@@ -144,7 +136,7 @@ pub(crate) async fn commit(
     .bind(&claim.mailbox_key)
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "核对 MoogleMail 租约时限失败"))?;
+    .sql_context("核对 MoogleMail 租约时限失败")?;
     let stored_token: Option<Uuid> = state
         .try_get("claim_token")
         .map_err(|error| storage_error_from(error, "读取 MoogleMail claim token 失败"))?;
@@ -177,7 +169,7 @@ pub(crate) async fn commit(
         batch.next_cursor.as_deref(),
     )
     .await
-    .map_err(|error| storage_error_from(error, "完成 MoogleMail 待读前缀失败"))?;
+    .sql_context("完成 MoogleMail 待读前缀失败")?;
 
     let cursor = batch.next_cursor.as_deref().or(claim.cursor_value.as_deref());
     // 入站写入及锁等待可能跨越租约截止；最后的 cursor CAS 必须使用实时数据库时间。
@@ -206,16 +198,12 @@ pub(crate) async fn commit(
     .bind(failure.map(|(code, _)| code))
     .bind(failure.map(|(_, detail)| detail))
     .fetch_optional(&mut *transaction)
-    .await
-    .map_err(|error| storage_error_from(error, "提交 MoogleMail cursor 失败"))?;
+    .await.sql_context("提交 MoogleMail cursor 失败")?;
     let Some(updated) = updated else {
         return rollback_error(transaction, "MoogleMail 提交时租约已过期").await;
     };
     let result = map(&updated)?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 MoogleMail 入站事务失败"))?;
+    transaction.commit().await.sql_context("提交 MoogleMail 入站事务失败")?;
     Ok(result)
 }
 
@@ -226,10 +214,7 @@ pub(crate) async fn fail(
     failure_code: &str,
     safe_detail: &str,
 ) -> Result<AdminMailPollState, ApplicationError> {
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| storage_error_from(error, "开启 MoogleMail 失败退避事务失败"))?;
+    let mut transaction = pool.begin().await.sql_context("开启 MoogleMail 失败退避事务失败")?;
     super::state::lock_mailbox(&mut transaction, &claim.mailbox_key).await?;
     let row = sqlx::query(
         "UPDATE public.mail_poll_state
@@ -253,15 +238,12 @@ pub(crate) async fn fail(
     .bind(claim.state_version)
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "写入 MoogleMail 失败退避状态失败"))?;
+    .sql_context("写入 MoogleMail 失败退避状态失败")?;
     let Some(row) = row else {
         return Err(storage_error("MoogleMail 失败记录租约已失效"));
     };
     let result = map(&row)?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 MoogleMail 失败退避事务失败"))?;
+    transaction.commit().await.sql_context("提交 MoogleMail 失败退避事务失败")?;
     Ok(result)
 }
 

@@ -9,6 +9,8 @@ use sqlx::Row;
 
 use super::cursor::{cursor_values, entry_cursor, validate_entries};
 use crate::database::DatabaseStore;
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::public::lot_code::public_lot_code_sql;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
@@ -149,11 +151,8 @@ pub(super) async fn list_postgres(
     let query_limit =
         if request.cursor.is_some() { request.limit.saturating_add(1) } else { request.limit };
 
-    let mut transaction = store
-        .pool()
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启公开竞价日志读取事务失败"))?;
+    let mut transaction =
+        store.pool().begin_read_snapshot().await.sql_context("开启公开竞价日志读取事务失败")?;
 
     let projection = sqlx::query(
         "SELECT a.id, a.status
@@ -167,17 +166,12 @@ pub(super) async fn list_postgres(
     .bind(request.world_id.as_deref())
     .fetch_optional(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取公开竞价日志拍卖 projection 失败"))?;
+    .sql_context("读取公开竞价日志拍卖 projection 失败")?;
     let Some(projection) = projection else {
-        transaction
-            .commit()
-            .await
-            .map_err(|error| storage_error_from(error, "提交公开竞价日志读取事务失败"))?;
+        transaction.commit().await.sql_context("提交公开竞价日志读取事务失败")?;
         return Ok(None);
     };
-    let auction_status: String = projection
-        .try_get("status")
-        .map_err(|error| storage_error_from(error, "读取公开竞价日志拍卖状态失败"))?;
+    let auction_status: String = projection.field("status", "读取公开竞价日志拍卖状态失败")?;
 
     let rows = sqlx::query(page_query_sql())
         .bind(request.auction_id)
@@ -194,7 +188,7 @@ pub(super) async fn list_postgres(
         .bind(if request.cursor.is_some() { 0 } else { request.offset })
         .fetch_all(&mut *transaction)
         .await
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 公开竞价日志失败"))?;
+        .sql_context("读取 PostgreSQL 公开竞价日志失败")?;
 
     let mut entries = rows.into_iter().map(map_postgres_entry).collect::<Result<Vec<_>, _>>()?;
     validate_entries(&entries, &request)?;
@@ -221,14 +215,11 @@ pub(super) async fn list_postgres(
             .bind(request.lot_code.as_deref())
             .fetch_one(&mut *transaction)
             .await
-            .map_err(|error| storage_error_from(error, "统计 PostgreSQL 公开竞价日志失败"))?,
+            .sql_context("统计 PostgreSQL 公开竞价日志失败")?,
         )
     };
     let offset = if request.cursor.is_some() { 0 } else { request.offset };
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交公开竞价日志读取事务失败"))?;
+    transaction.commit().await.sql_context("提交公开竞价日志读取事务失败")?;
     Ok(Some(PublicBidLogPage {
         auction_status,
         entries,
@@ -242,58 +233,25 @@ pub(super) async fn list_postgres(
 
 fn map_postgres_entry(row: sqlx::postgres::PgRow) -> Result<PublicBidLogEntry, ApplicationError> {
     Ok(PublicBidLogEntry {
-        id: row
-            .try_get("id")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 竞价事实标识失败"))?,
-        auction_id: row
-            .try_get("auction_id")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 竞价拍卖标识失败"))?,
-        lot_id: row
-            .try_get("lot_id")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 竞价 lot 标识失败"))?,
-        lot_number: i64::from(
-            row.try_get::<i32, _>("lot_number")
-                .map_err(|error| storage_error_from(error, "读取 PostgreSQL 竞价 lot 序号失败"))?,
-        ),
-        amount: row
-            .try_get("amount")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 竞价金额失败"))?,
-        equipment_name: row
-            .try_get("equipment_name")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 竞价装备名称失败"))?,
-        equipment_category: row
-            .try_get("equipment_category")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 竞价装备分类失败"))?,
-        bidder_name: row
-            .try_get("bidder_name")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 竞价用户名称失败"))?,
-        source: row
-            .try_get("source")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 竞价来源失败"))?,
+        id: row.field("id", "读取 PostgreSQL 竞价事实标识失败")?,
+        auction_id: row.field("auction_id", "读取 PostgreSQL 竞价拍卖标识失败")?,
+        lot_id: row.field("lot_id", "读取 PostgreSQL 竞价 lot 标识失败")?,
+        lot_number: i64::from(row.field::<i32>("lot_number", "读取 PostgreSQL 竞价 lot 序号失败")?),
+        amount: row.field("amount", "读取 PostgreSQL 竞价金额失败")?,
+        equipment_name: row.field("equipment_name", "读取 PostgreSQL 竞价装备名称失败")?,
+        equipment_category: row.field("equipment_category", "读取 PostgreSQL 竞价装备分类失败")?,
+        bidder_name: row.field("bidder_name", "读取 PostgreSQL 竞价用户名称失败")?,
+        source: row.field("source", "读取 PostgreSQL 竞价来源失败")?,
         source_post_number: row
-            .try_get("source_post_number")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 论坛竞价楼层号失败"))?,
-        source_thread_id: row
-            .try_get("source_thread_id")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 论坛竞价主题标识失败"))?,
-        source_post_id: row
-            .try_get("source_post_id")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 论坛竞价帖子标识失败"))?,
-        valid: row
-            .try_get("valid")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 竞价有效标志失败"))?,
+            .field("source_post_number", "读取 PostgreSQL 论坛竞价楼层号失败")?,
+        source_thread_id: row.field("source_thread_id", "读取 PostgreSQL 论坛竞价主题标识失败")?,
+        source_post_id: row.field("source_post_id", "读取 PostgreSQL 论坛竞价帖子标识失败")?,
+        valid: row.field("valid", "读取 PostgreSQL 竞价有效标志失败")?,
         accepted_state_version: row
-            .try_get("accepted_state_version")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 竞价状态版本失败"))?,
-        fact_index: row
-            .try_get("fact_index")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 竞价事实序号失败"))?,
-        mechanism: row
-            .try_get("mechanism")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 竞价机制失败"))?,
-        created_at: row
-            .try_get("created_at")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 竞价创建时间失败"))?,
+            .field("accepted_state_version", "读取 PostgreSQL 竞价状态版本失败")?,
+        fact_index: row.field("fact_index", "读取 PostgreSQL 竞价事实序号失败")?,
+        mechanism: row.field("mechanism", "读取 PostgreSQL 竞价机制失败")?,
+        created_at: row.field("created_at", "读取 PostgreSQL 竞价创建时间失败")?,
         defeated_proxy: map_defeated_proxy(&row)?,
     })
 }
@@ -302,9 +260,7 @@ fn map_postgres_entry(row: sqlx::postgres::PgRow) -> Result<PublicBidLogEntry, A
 fn map_defeated_proxy(
     row: &sqlx::postgres::PgRow,
 ) -> Result<Option<PublicDefeatedProxy>, ApplicationError> {
-    let count: i64 = row
-        .try_get("defeated_count")
-        .map_err(|error| storage_error_from(error, "读取 PostgreSQL 落败代理数量失败"))?;
+    let count: i64 = row.field("defeated_count", "读取 PostgreSQL 落败代理数量失败")?;
     match count {
         0 => Ok(None),
         1 => Ok(Some(PublicDefeatedProxy {
@@ -312,8 +268,7 @@ fn map_defeated_proxy(
                 storage_error_from(error, "读取 PostgreSQL 落败代理用户名称失败")
             })?,
             maximum_amount: row
-                .try_get("defeated_maximum_amount")
-                .map_err(|error| storage_error_from(error, "读取 PostgreSQL 落败代理上限失败"))?,
+                .field("defeated_maximum_amount", "读取 PostgreSQL 落败代理上限失败")?,
         })),
         _ => Err(storage_error("公开竞价日志的同一出价关联了多份落败代理")),
     }

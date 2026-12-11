@@ -6,11 +6,11 @@ use auction_application::operations::{
     OperationsAlertConsoleQuery, OperationsAlertError, OperationsAlertKind, OperationsAlertSource,
     OperationsAlertWebhookEntry,
 };
-use sqlx::Row;
 use uuid::Uuid;
 
+use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::TrackedPool;
-use crate::database::storage_error_from;
 
 pub(super) async fn list_webhooks_postgres(
     pool: &TrackedPool<sqlx::Postgres>,
@@ -29,56 +29,34 @@ pub(super) async fn list_webhooks_postgres(
     .bind(i64::try_from(limit).unwrap_or(i64::MAX))
     .fetch_all(pool)
     .await
-    .map_err(|error| storage_error_from(error, "读取 webhook 投递运营视图失败"))?;
+    .sql_context("读取 webhook 投递运营视图失败")?;
     rows.iter()
         .map(|row| {
-            let status: String = row
-                .try_get("status")
-                .map_err(|error| storage_error_from(error, "读取 webhook 状态失败"))?;
-            let kind: String = row
-                .try_get("kind")
-                .map_err(|error| storage_error_from(error, "读取 webhook 种类失败"))?;
+            let status: String = row.field("status", "读取 webhook 状态失败")?;
+            let kind: String = row.field("kind", "读取 webhook 种类失败")?;
             let kind = OperationsAlertKind::parse(&kind).ok_or(
                 ApplicationError::OperationsAlert(OperationsAlertError::StoredResultCorrupt),
             )?;
-            let source: String = row
-                .try_get("source")
-                .map_err(|error| storage_error_from(error, "读取 webhook 来源失败"))?;
+            let source: String = row.field("source", "读取 webhook 来源失败")?;
             let source = OperationsAlertSource::parse(&source).ok_or(
                 ApplicationError::OperationsAlert(OperationsAlertError::StoredResultCorrupt),
             )?;
-            let attempt_count: i32 = row
-                .try_get("attempt_count")
-                .map_err(|error| storage_error_from(error, "读取 webhook 尝试次数失败"))?;
+            let attempt_count: i32 = row.field("attempt_count", "读取 webhook 尝试次数失败")?;
             let attempt_count = u32::try_from(attempt_count).map_err(|_| {
                 ApplicationError::OperationsAlert(OperationsAlertError::StoredResultCorrupt)
             })?;
             let entry = OperationsAlertWebhookEntry {
-                delivery_id: row
-                    .try_get::<Uuid, _>("id")
-                    .map_err(|error| storage_error_from(error, "读取 webhook 标识失败"))?,
+                delivery_id: row.field::<Uuid>("id", "读取 webhook 标识失败")?,
                 status,
                 kind,
-                scope: row
-                    .try_get("scope")
-                    .map_err(|error| storage_error_from(error, "读取 webhook 范围失败"))?,
+                scope: row.field("scope", "读取 webhook 范围失败")?,
                 source,
                 attempt_count,
-                next_attempt_at: row
-                    .try_get("next_attempt_at")
-                    .map_err(|error| storage_error_from(error, "读取 webhook 下次尝试失败"))?,
-                sending_at: row
-                    .try_get("sending_at")
-                    .map_err(|error| storage_error_from(error, "读取 webhook 发送时间失败"))?,
-                completed_at: row
-                    .try_get("completed_at")
-                    .map_err(|error| storage_error_from(error, "读取 webhook 完成时间失败"))?,
-                failure_code: row
-                    .try_get("failure_code")
-                    .map_err(|error| storage_error_from(error, "读取 webhook 失败码失败"))?,
-                created_at: row
-                    .try_get("created_at")
-                    .map_err(|error| storage_error_from(error, "读取 webhook 创建时间失败"))?,
+                next_attempt_at: row.field("next_attempt_at", "读取 webhook 下次尝试失败")?,
+                sending_at: row.field("sending_at", "读取 webhook 发送时间失败")?,
+                completed_at: row.field("completed_at", "读取 webhook 完成时间失败")?,
+                failure_code: row.field("failure_code", "读取 webhook 失败码失败")?,
+                created_at: row.field("created_at", "读取 webhook 创建时间失败")?,
             };
             entry.validate().map_err(ApplicationError::from)?;
             Ok(entry)
@@ -95,10 +73,7 @@ pub(super) async fn list_postgres(
     let source_filter = query.source.as_ref().map(|source| source.as_str());
     // 计数与页面共用同一个可重复读只读快照：READ COMMITTED 下两条语句各取快照，与观察循环
     // 并发时页面可能多于计数而被误判为存储结果损坏。
-    let mut transaction = pool
-        .begin_read_snapshot()
-        .await
-        .map_err(|error| storage_error_from(error, "开启告警台读取事务失败"))?;
+    let mut transaction = pool.begin_read_snapshot().await.sql_context("开启告警台读取事务失败")?;
     let counts = sqlx::query(
         "SELECT
             COUNT(*) FILTER (WHERE active) AS active_total,
@@ -109,13 +84,9 @@ pub(super) async fn list_postgres(
     .bind(source_filter)
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取告警台计数失败"))?;
-    let active_total: i64 = counts
-        .try_get("active_total")
-        .map_err(|error| storage_error_from(error, "读取活动告警计数失败"))?;
-    let resolved_total: i64 = counts
-        .try_get("resolved_total")
-        .map_err(|error| storage_error_from(error, "读取历史告警计数失败"))?;
+    .sql_context("读取告警台计数失败")?;
+    let active_total: i64 = counts.field("active_total", "读取活动告警计数失败")?;
+    let resolved_total: i64 = counts.field("resolved_total", "读取历史告警计数失败")?;
     let total = match query.filter.active() {
         Some(true) => active_total,
         Some(false) => resolved_total,
@@ -140,11 +111,8 @@ pub(super) async fn list_postgres(
     .bind(offset)
     .fetch_all(&mut *transaction)
     .await
-    .map_err(|error| storage_error_from(error, "读取告警台条目失败"))?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交告警台读取事务失败"))?;
+    .sql_context("读取告警台条目失败")?;
+    transaction.commit().await.sql_context("提交告警台读取事务失败")?;
 
     let mut entries = Vec::with_capacity(rows.len());
     for row in rows {
@@ -165,20 +133,15 @@ pub(super) async fn list_postgres(
 pub(super) fn entry_from_row(
     row: &sqlx::postgres::PgRow,
 ) -> Result<OperationsAlertConsoleEntry, ApplicationError> {
-    let fingerprint: Vec<u8> = row
-        .try_get("fingerprint")
-        .map_err(|error| storage_error_from(error, "读取告警标识失败"))?;
+    let fingerprint: Vec<u8> = row.field("fingerprint", "读取告警标识失败")?;
     let fingerprint: [u8; 32] = fingerprint.try_into().map_err(|_: Vec<u8>| {
         ApplicationError::OperationsAlert(OperationsAlertError::StoredResultCorrupt)
     })?;
-    let kind: String =
-        row.try_get("kind").map_err(|error| storage_error_from(error, "读取告警种类失败"))?;
+    let kind: String = row.field("kind", "读取告警种类失败")?;
     let kind = auction_application::operations::OperationsAlertKind::parse(&kind)
         .ok_or(ApplicationError::OperationsAlert(OperationsAlertError::StoredResultCorrupt))?;
-    let scope: String =
-        row.try_get("scope").map_err(|error| storage_error_from(error, "读取告警范围失败"))?;
-    let source: String =
-        row.try_get("source").map_err(|error| storage_error_from(error, "读取告警来源失败"))?;
+    let scope: String = row.field("scope", "读取告警范围失败")?;
+    let source: String = row.field("source", "读取告警来源失败")?;
     let source = OperationsAlertSource::parse(&source)
         .ok_or(ApplicationError::OperationsAlert(OperationsAlertError::StoredResultCorrupt))?;
     let entry = OperationsAlertConsoleEntry {
@@ -186,42 +149,18 @@ pub(super) fn entry_from_row(
         kind,
         scope,
         source,
-        active: row
-            .try_get("active")
-            .map_err(|error| storage_error_from(error, "读取告警活动状态失败"))?,
-        incident_generation: row
-            .try_get("incident_generation")
-            .map_err(|error| storage_error_from(error, "读取告警事件代数失败"))?,
-        count: row
-            .try_get("count_value")
-            .map_err(|error| storage_error_from(error, "读取告警计数失败"))?,
-        age_seconds: row
-            .try_get("age_seconds")
-            .map_err(|error| storage_error_from(error, "读取告警年龄失败"))?,
-        first_seen_at: row
-            .try_get("first_seen_at")
-            .map_err(|error| storage_error_from(error, "读取告警首次时间失败"))?,
-        last_seen_at: row
-            .try_get("last_seen_at")
-            .map_err(|error| storage_error_from(error, "读取告警最近时间失败"))?,
-        resolved_at: row
-            .try_get("resolved_at")
-            .map_err(|error| storage_error_from(error, "读取告警恢复时间失败"))?,
-        last_notified_at: row
-            .try_get("last_notified_at")
-            .map_err(|error| storage_error_from(error, "读取告警通知时间失败"))?,
-        next_notify_at: row
-            .try_get("next_notify_at")
-            .map_err(|error| storage_error_from(error, "读取告警下次通知时间失败"))?,
-        acknowledged_at: row
-            .try_get("acknowledged_at")
-            .map_err(|error| storage_error_from(error, "读取告警确认时间失败"))?,
-        acknowledged_by: row
-            .try_get("acknowledged_by")
-            .map_err(|error| storage_error_from(error, "读取告警确认人失败"))?,
-        silenced_until: row
-            .try_get("silenced_until")
-            .map_err(|error| storage_error_from(error, "读取告警静默到期时间失败"))?,
+        active: row.field("active", "读取告警活动状态失败")?,
+        incident_generation: row.field("incident_generation", "读取告警事件代数失败")?,
+        count: row.field("count_value", "读取告警计数失败")?,
+        age_seconds: row.field("age_seconds", "读取告警年龄失败")?,
+        first_seen_at: row.field("first_seen_at", "读取告警首次时间失败")?,
+        last_seen_at: row.field("last_seen_at", "读取告警最近时间失败")?,
+        resolved_at: row.field("resolved_at", "读取告警恢复时间失败")?,
+        last_notified_at: row.field("last_notified_at", "读取告警通知时间失败")?,
+        next_notify_at: row.field("next_notify_at", "读取告警下次通知时间失败")?,
+        acknowledged_at: row.field("acknowledged_at", "读取告警确认时间失败")?,
+        acknowledged_by: row.field("acknowledged_by", "读取告警确认人失败")?,
+        silenced_until: row.field("silenced_until", "读取告警静默到期时间失败")?,
     };
     entry.validate().map_err(ApplicationError::from)?;
     Ok(entry)
@@ -246,16 +185,11 @@ pub(super) async fn pending_counts_postgres(
     )
     .fetch_one(pool)
     .await
-    .map_err(|error| storage_error_from(error, "读取导航待办计数失败"))?;
-    let delivery_manual_reconcile: i64 = row
-        .try_get("delivery_manual_reconcile")
-        .map_err(|error| storage_error_from(error, "读取投递人工对账计数失败"))?;
-    let active_alerts: i64 = row
-        .try_get("active_alerts")
-        .map_err(|error| storage_error_from(error, "读取活动告警计数失败"))?;
-    let settlement_returns: i64 = row
-        .try_get("settlement_returns")
-        .map_err(|error| storage_error_from(error, "读取结算退件待办计数失败"))?;
+    .sql_context("读取导航待办计数失败")?;
+    let delivery_manual_reconcile: i64 =
+        row.field("delivery_manual_reconcile", "读取投递人工对账计数失败")?;
+    let active_alerts: i64 = row.field("active_alerts", "读取活动告警计数失败")?;
+    let settlement_returns: i64 = row.field("settlement_returns", "读取结算退件待办计数失败")?;
     let recovery_confirmation = recovery_confirmation_count(pool).await?;
     let counts = AdminPendingCounts {
         delivery_manual_reconcile,
@@ -322,6 +256,6 @@ pub(super) async fn recovery_confirmation_count(
     )
     .fetch_one(pool)
     .await
-    .map_err(|error| storage_error_from(error, "读取待确认恢复计数失败"))?;
+    .sql_context("读取待确认恢复计数失败")?;
     Ok(count)
 }

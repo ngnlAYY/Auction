@@ -15,8 +15,9 @@ use crate::database::recovery::scheduler::repository_error;
 use crate::database::recovery::scheduler::returns::action::{
     RecoveryActionError, insert_recovery_action,
 };
-use crate::database::recovery::scheduler::returns::mapping::map_recovery_return_row;
-use crate::database::recovery::scheduler::returns::model::RecoveryActionInsert;
+use crate::database::recovery::scheduler::returns::model::{
+    RecoveryActionInsert, RecoveryReturnRow,
+};
 use crate::database::recovery::scheduler::returns::validation::expected_recovery_return;
 use crate::database::settlement::fulfillment::system_settlement_return_source;
 
@@ -46,7 +47,7 @@ async fn record_return_postgres_once(
 
     // 只消费来源可证明为系统 `[RTS]` 的退件：义务 ID 可由公开 ID 推出，旧的无前缀兼容入口留下
     // 的记录由结算退件消费方隔离，不计次数、不改变恢复状态（不变量 6）。两边分区互斥。
-    let Some(row) = sqlx::query(concat!(
+    let Some(row) = sqlx::query_as::<_, RecoveryReturnRow>(concat!(
         r#"SELECT recovery.id AS recovery_id,
                   inbound.id AS return_mail_id,
                   inbound.external_mail_id AS return_external_mail_id,
@@ -124,8 +125,6 @@ async fn record_return_postgres_once(
     .bind(now)
     .fetch_optional(&mut *transaction)
     .await?
-    .map(map_recovery_return_row)
-    .transpose()?
     else {
         transaction.commit().await?;
         return Ok(None);

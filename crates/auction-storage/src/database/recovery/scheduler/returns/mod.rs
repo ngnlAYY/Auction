@@ -3,7 +3,6 @@
 
 mod action;
 mod handoff;
-mod mapping;
 mod model;
 pub(in crate::database::recovery::scheduler) mod record;
 mod validation;
