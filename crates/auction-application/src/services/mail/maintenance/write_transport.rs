@@ -1,7 +1,6 @@
 //! 处置适配器的应用层端口：准备、一次性许可执行与证明投影。
 
 use std::any::Any;
-use std::fmt;
 use std::time::Instant;
 
 use uuid::Uuid;
@@ -119,22 +118,14 @@ impl ConsignmentDispositionProof {
     }
 }
 
-impl fmt::Debug for ConsignmentDispositionProof {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ConsignmentDispositionProof")
-            .field("action", &self.action)
-            .field("observation_id", &self.observation_id)
-            .field("validator_version", &self.validator_version)
-            .field("proof_digest", &self.proof_digest)
-            .field(
-                "signature_key_id",
-                &self.signature.as_ref().map(DispositionProofSignature::key_id),
-            )
-            .field("signed", &self.signed)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ConsignmentDispositionProof |v| {
+    action,
+    observation_id,
+    validator_version,
+    proof_digest,
+    "signature_key_id" => v.signature.as_ref().map(DispositionProofSignature::key_id),
+    signed,
+});
 
 /// 已签收、可交给证明写端的包装；只能由 `ConsignmentDispositionProof::into_signed` 构造。
 /// `Debug` 只展示非秘密 `signature_key_id`，隐去 HMAC 标签。
@@ -147,21 +138,13 @@ pub struct SignedConsignmentProof {
     signature: Option<DispositionProofSignature>,
 }
 
-impl fmt::Debug for SignedConsignmentProof {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("SignedConsignmentProof")
-            .field("action", &self.action)
-            .field("observation_id", &self.observation_id)
-            .field("validator_version", &self.validator_version)
-            .field("proof_digest", &self.proof_digest)
-            .field(
-                "signature_key_id",
-                &self.signature.as_ref().map(DispositionProofSignature::key_id),
-            )
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(SignedConsignmentProof |v| {
+    action,
+    observation_id,
+    validator_version,
+    proof_digest,
+    "signature_key_id" => v.signature.as_ref().map(DispositionProofSignature::key_id),
+});
 
 impl SignedConsignmentProof {
     /// 动作。

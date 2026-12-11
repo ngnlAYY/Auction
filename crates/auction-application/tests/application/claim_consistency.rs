@@ -6,9 +6,7 @@ use auction_application::settlement::{
 };
 use uuid::Uuid;
 
-fn uuid(seed: u64) -> Uuid {
-    Uuid::from_u64_pair(seed, seed)
-}
+use crate::support::values::uuid;
 
 fn pending() -> SettlementClaimExecutionSnapshot {
     SettlementClaimExecutionSnapshot {

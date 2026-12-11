@@ -1,7 +1,5 @@
 //! 寄售处置的冻结清单、工作 claim、证据与写前结果闭集。
 
-use std::fmt;
-
 use auction_domain::SettlementWorld;
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -75,22 +73,17 @@ impl DispositionManifest {
     }
 }
 
-impl fmt::Debug for DispositionManifest {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("DispositionManifest")
-            .field("world", &self.world)
-            .field("external_mail_id", &self.external_mail_id)
-            .field("sender", &"[REDACTED]")
-            .field("recipient", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("credits", &self.credits)
-            .field("cod", &self.cod)
-            .field("attachment_count", &self.attachments.len())
-            .field("manifest_digest", &self.manifest_digest)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(DispositionManifest |v| {
+    world,
+    external_mail_id,
+    "sender" => "[REDACTED]",
+    "recipient" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    credits,
+    cod,
+    "attachment_count" => v.attachments.len(),
+    manifest_digest,
+});
 
 /// 已领取的 Take / Return 持久工作及其 fence。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,77 +139,49 @@ pub struct DispositionObservationEvidence {
     pub session_binding_digest: [u8; 32],
 }
 
-/// 核对原因闭集；只进安全日志与持久证据。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DispositionReconcileReason {
-    /// 写前重读清单与冻结清单不等。
-    ManifestChanged,
-    /// 身份、世界或凭据代际变化。
-    IdentityChanged,
-    /// 远端不再允许该动作。
-    ActionUnavailable,
-    /// 准备的截止已过。
-    DeadlineExpired,
-    /// 请求形状无效。
-    RequestInvalid,
-    /// 该工作已有成功起写；本次不得再 POST。
-    AlreadyCommitted,
-    /// 已起写但确定未发出。
-    WriteNotStarted,
-    /// 已发出但远端结果未知。
-    WriteUnknown,
-    /// 已返回但证明不完整或冲突。
-    ProofUnproven,
-    /// 处置证明未签收，不得授予处分权。
-    ProofUnsigned,
-    /// 起写提交结果未知；只能查账本或核对。
-    StartOutcomeUnknown,
-    /// 起写被确定拒绝。
-    StartRejected,
-    /// 证明应用结果不足或冲突。
-    EvidenceConflict,
-}
-
-impl DispositionReconcileReason {
-    /// 稳定安全码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ManifestChanged => "manifest_changed",
-            Self::IdentityChanged => "identity_changed",
-            Self::ActionUnavailable => "action_unavailable",
-            Self::DeadlineExpired => "deadline_expired",
-            Self::RequestInvalid => "request_invalid",
-            Self::AlreadyCommitted => "already_committed",
-            Self::WriteNotStarted => "write_not_started",
-            Self::WriteUnknown => "write_unknown",
-            Self::ProofUnproven => "proof_unproven",
-            Self::ProofUnsigned => "proof_unsigned",
-            Self::StartOutcomeUnknown => "start_outcome_unknown",
-            Self::StartRejected => "start_rejected",
-            Self::EvidenceConflict => "evidence_conflict",
-        }
+auction_domain::closed_enum! {
+    /// 核对原因闭集；只进安全日志与持久证据。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum DispositionReconcileReason {
+        /// 写前重读清单与冻结清单不等。
+        ManifestChanged => "manifest_changed",
+        /// 身份、世界或凭据代际变化。
+        IdentityChanged => "identity_changed",
+        /// 远端不再允许该动作。
+        ActionUnavailable => "action_unavailable",
+        /// 准备的截止已过。
+        DeadlineExpired => "deadline_expired",
+        /// 请求形状无效。
+        RequestInvalid => "request_invalid",
+        /// 该工作已有成功起写；本次不得再 POST。
+        AlreadyCommitted => "already_committed",
+        /// 已起写但确定未发出。
+        WriteNotStarted => "write_not_started",
+        /// 已发出但远端结果未知。
+        WriteUnknown => "write_unknown",
+        /// 已返回但证明不完整或冲突。
+        ProofUnproven => "proof_unproven",
+        /// 处置证明未签收，不得授予处分权。
+        ProofUnsigned => "proof_unsigned",
+        /// 起写提交结果未知；只能查账本或核对。
+        StartOutcomeUnknown => "start_outcome_unknown",
+        /// 起写被确定拒绝。
+        StartRejected => "start_rejected",
+        /// 证明应用结果不足或冲突。
+        EvidenceConflict => "evidence_conflict",
     }
 }
 
-/// 可在写前安全重试的原因。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DispositionRetryReason {
-    /// 远端临时限流、战斗或会话暂不可用。
-    TemporaryUnavailable,
-    /// 本地存储暂时不可用；未取得许可。
-    StorageUnavailable,
-    /// 准备截止已过但尚未起写。
-    DeadlineExpired,
-}
-
-impl DispositionRetryReason {
-    /// 稳定安全码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::TemporaryUnavailable => "temporary_unavailable",
-            Self::StorageUnavailable => "storage_unavailable",
-            Self::DeadlineExpired => "deadline_expired",
-        }
+auction_domain::closed_enum! {
+    /// 可在写前安全重试的原因。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum DispositionRetryReason {
+        /// 远端临时限流、战斗或会话暂不可用。
+        TemporaryUnavailable => "temporary_unavailable",
+        /// 本地存储暂时不可用；未取得许可。
+        StorageUnavailable => "storage_unavailable",
+        /// 准备截止已过但尚未起写。
+        DeadlineExpired => "deadline_expired",
     }
 }
 
@@ -311,21 +276,16 @@ pub struct ConsignmentDispositionRequest {
     pub expected_observation_id: Uuid,
 }
 
-impl fmt::Debug for ConsignmentDispositionRequest {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ConsignmentDispositionRequest")
-            .field("action", &self.action)
-            .field("final_decision_id", &self.final_decision_id)
-            .field("work_id", &self.work_id)
-            .field("delivery_id", &self.delivery_id)
-            .field("attempt_id", &self.attempt_id)
-            .field("fence", &self.fence)
-            .field("manifest", &self.manifest)
-            .field("expected_observation_id", &self.expected_observation_id)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ConsignmentDispositionRequest {
+    action,
+    final_decision_id,
+    work_id,
+    delivery_id,
+    attempt_id,
+    fence,
+    manifest,
+    expected_observation_id,
+});
 
 #[cfg(test)]
 mod tests {

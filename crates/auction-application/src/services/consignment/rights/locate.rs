@@ -1,6 +1,5 @@
 //! 找回：按游戏身份与世界请求定位符指引。
 
-use std::fmt;
 use std::net::IpAddr;
 
 use auction_domain::SettlementWorld;
@@ -28,18 +27,13 @@ pub struct LocateRightInput {
     pub world: SettlementWorld,
 }
 
-impl fmt::Debug for LocateRightInput {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("LocateRightInput")
-            .field("command_id", &self.command_id)
-            .field("browser", &self.browser)
-            .field("client_ip", &"[REDACTED]")
-            .field("game_identity", &"[REDACTED]")
-            .field("world", &self.world)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(LocateRightInput {
+    command_id,
+    browser,
+    "client_ip" => "[REDACTED]",
+    "game_identity" => "[REDACTED]",
+    world,
+});
 
 impl RightsService {
     /// 找回；身份形状无效为 `InvalidRequest`，其余与目标真实性无关。

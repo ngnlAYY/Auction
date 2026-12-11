@@ -7,141 +7,22 @@
 //!
 //! 投递替身与存储入队校验同一口径：入站处理器产出的寄出与退回命令都必须落在统一投递判定内。
 
-use std::future::Future;
 use std::sync::{Arc, Mutex};
 
-use auction_application::admin::AdminIntakeSourceSnapshot;
-use auction_application::core::ApplicationFuture;
-use auction_application::core::{ApplicationError, Clock, RequestHash};
+use auction_application::core::{ApplicationError, ApplicationFuture, RequestHash};
 use auction_application::mail::{
-    MailAuctionAcceptance, MailAuctionIntakeCommand, MailAuctionIntakeLookup,
-    MailAuctionIntakePort, MailAuctionIntakeResult, MailDeliveryActivation, MailDeliveryCommand,
-    MailDeliveryEnqueuer, MailDeliveryResult, MailEquipmentAttachment, MailEquipmentReader,
-    MailLoginKeyEnvelope, MailLoginKeyIssue, MailLoginKeyIssuer, MailMessage, MailNoticeEnqueue,
-    MailNoticeLimit, MailNotificationTemplate, MailProcessor, MailProcessorConfig,
-    MailProcessorService, MailReplyPolicy, MailReplyPolicySource, MailUserCommandKind,
-    MailUserPort, MailUserRebindCommand, MailUserRegisterCommand, MailUserRekeyCommand,
-    MailUserRekeyWrite, MailUserResult, MailUserResultCode, MailUserStore,
+    MailLoginKeyEnvelope, MailLoginKeyIssue, MailLoginKeyIssuer, MailMessage,
+    MailNotificationTemplate, MailProcessor, MailProcessorService, MailReplyPolicy,
+    MailReplyPolicySource, MailUserCommandKind, MailUserPort, MailUserRebindCommand,
+    MailUserRegisterCommand, MailUserRekeyCommand, MailUserRekeyWrite, MailUserResult,
+    MailUserResultCode, MailUserStore,
 };
-use auction_time::Timestamp;
 use uuid::Uuid;
 
-const NOW: &str = "2026-11-04T12:00:00Z";
-
-fn at(value: &str) -> Timestamp {
-    Timestamp::parse_from_rfc3339(value).unwrap()
-}
-
-struct FixedClock;
-
-impl Clock for FixedClock {
-    fn now(&self) -> Timestamp {
-        at(NOW)
-    }
-}
-
-struct NoEquipment;
-
-impl MailEquipmentReader for NoEquipment {
-    fn read(
-        &self,
-        _world_id: String,
-        _attachment: MailEquipmentAttachment,
-    ) -> ApplicationFuture<'_, AdminIntakeSourceSnapshot> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("equipment")) })
-    }
-}
-
-struct NoAuctions;
-
-impl MailAuctionIntakePort for NoAuctions {
-    fn find_accepted(
-        &self,
-        _lookup: MailAuctionIntakeLookup,
-    ) -> ApplicationFuture<'_, Option<MailAuctionAcceptance>> {
-        Box::pin(async { Ok(None) })
-    }
-
-    fn ingest_mail(
-        &self,
-        _command: MailAuctionIntakeCommand,
-    ) -> ApplicationFuture<'_, MailAuctionIntakeResult> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("auction intake")) })
-    }
-
-    fn load_submission_receipt(
-        &self,
-        _submission_id: Uuid,
-    ) -> ApplicationFuture<'_, Option<auction_application::mail::SubmissionReceiptFacts>> {
-        Box::pin(async { Ok(None) })
-    }
-}
-
-#[derive(Default)]
-struct RecordingDeliveries {
-    commands: Mutex<Vec<MailDeliveryCommand>>,
-    limits: Mutex<Vec<MailNoticeLimit>>,
-    suppressed: Mutex<bool>,
-}
-
-impl RecordingDeliveries {
-    fn recorded(&self) -> Vec<MailDeliveryCommand> {
-        self.commands.lock().unwrap().clone()
-    }
-
-    fn limits(&self) -> Vec<MailNoticeLimit> {
-        self.limits.lock().unwrap().clone()
-    }
-}
-
-/// 与存储入队校验同一口径：入站处理器产出的命令必须落在统一投递判定内。
-fn admitted(command: &MailDeliveryCommand) -> Result<(), ApplicationError> {
-    command.shape().check().map_err(|violation| {
-        ApplicationError::from(auction_application::core::RepositoryError::Failed(format!(
-            "MoogleMail delivery 载荷不在统一判定内：{violation}"
-        )))
-    })
-}
-
-impl MailDeliveryEnqueuer for RecordingDeliveries {
-    fn enqueue(&self, command: MailDeliveryCommand) -> ApplicationFuture<'_, MailDeliveryResult> {
-        Box::pin(async move {
-            admitted(&command)?;
-            self.commands.lock().unwrap().push(command);
-            Ok(MailDeliveryResult { delivery_id: Uuid::new_v4() })
-        })
-    }
-
-    fn enqueue_within_limit(
-        &self,
-        command: MailDeliveryCommand,
-        limit: MailNoticeLimit,
-    ) -> ApplicationFuture<'_, MailNoticeEnqueue> {
-        Box::pin(async move {
-            admitted(&command)?;
-            self.limits.lock().unwrap().push(limit);
-            if *self.suppressed.lock().unwrap() {
-                return Ok(MailNoticeEnqueue::Suppressed);
-            }
-            self.commands.lock().unwrap().push(command);
-            Ok(MailNoticeEnqueue::Enqueued(MailDeliveryResult { delivery_id: Uuid::new_v4() }))
-        })
-    }
-
-    fn prepare_recovery(
-        &self,
-        _command: MailDeliveryCommand,
-    ) -> ApplicationFuture<'_, MailDeliveryResult> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("prepare recovery")) })
-    }
-
-    fn activate_recovery(
-        &self,
-        _activation: MailDeliveryActivation,
-    ) -> ApplicationFuture<'_, MailDeliveryResult> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("activate recovery")) })
-    }
-}
+use crate::support::mail_doubles::{
+    FixedClock, NOW, NoAuctions, NoEquipment, RecordingDeliveries, mail_processor,
+};
+use crate::support::values::{at, block_on};
 
 struct RecordingUsers {
     calls: Mutex<Vec<MailUserCommandKind>>,
@@ -222,36 +103,18 @@ fn service(suppressed: bool) -> Service {
 
 fn service_with_policy(suppressed: bool, reply_policy: Arc<dyn MailReplyPolicySource>) -> Service {
     let users = Arc::new(RecordingUsers::new());
-    let deliveries = Arc::new(RecordingDeliveries {
-        commands: Mutex::new(Vec::new()),
-        limits: Mutex::new(Vec::new()),
-        suppressed: Mutex::new(suppressed),
+    let deliveries = Arc::new(if suppressed {
+        RecordingDeliveries::suppressed()
+    } else {
+        RecordingDeliveries::default()
     });
-    let processor = MailProcessorService::new(
-        vec!["main".to_owned()],
-        MailProcessorConfig {
-            start_price: 50_000,
-            equipment_filter: auction_application::mail::MailEquipmentFilter {
-                enabled: false,
-                qualities: Vec::new(),
-                prefixes: Vec::new(),
-                suffixes: Vec::new(),
-                categories: Vec::new(),
-                equipment_types: Vec::new(),
-                level_min: 0,
-                level_max: 0,
-                early_bird: None,
-            },
-            rekey_enabled: true,
-            reply_policy,
-        },
+    let processor = mail_processor(
         Arc::new(NoEquipment),
         Arc::new(NoAuctions),
         Arc::clone(&deliveries),
-        Arc::clone(&users) as Arc<_>,
-        Arc::new(FixedClock),
-    )
-    .expect("processor configuration");
+        Arc::clone(&users),
+        reply_policy,
+    );
     Service { processor, users, deliveries }
 }
 
@@ -277,22 +140,8 @@ fn run(
     service: &Service,
     message: MailMessage,
 ) -> auction_application::mail::MailProcessingDecision {
-    let attempt = futures_lite_block_on(service.processor.process(message));
+    let attempt = block_on(service.processor.process(message));
     attempt.result.expect("processing decision")
-}
-
-/// 极简阻塞执行器；测试 Future 只包含就绪路径，不依赖 tokio。
-fn futures_lite_block_on<F: Future>(future: F) -> F::Output {
-    use std::task::{Context, Poll, Waker};
-    let mut future = Box::pin(future);
-    let waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
-    loop {
-        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-            return output;
-        }
-        std::thread::yield_now();
-    }
 }
 
 #[test]
@@ -436,7 +285,7 @@ fn rekey_service_writes_a_fresh_envelope_under_the_locked_user_id() {
         username: "ReKeyPlayer".to_owned(),
         now: at(NOW),
     };
-    let result = futures_lite_block_on(service.rekey_login_key(command)).expect("rekey result");
+    let result = block_on(service.rekey_login_key(command)).expect("rekey result");
     assert_eq!(result.code, MailUserResultCode::Rekeyed);
     let write = store.write.lock().unwrap().take().expect("store must receive rekey write");
     assert_eq!(write.user_id, Uuid::from_u128(9));

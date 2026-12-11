@@ -5,159 +5,24 @@
 //!
 //! 只使用窄端口替身：不连接数据库、不访问 MoogleMail。
 
-use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use auction_application::admin::AdminIntakeSourceSnapshot;
-use auction_application::core::ApplicationFuture;
-use auction_application::core::{ApplicationError, Clock};
+use auction_application::core::ApplicationError;
 use auction_application::mail::{
-    MailAuctionAcceptance, MailAuctionIntakeCommand, MailAuctionIntakeLookup,
-    MailAuctionIntakePort, MailAuctionIntakeResult, MailDeliveryActivation, MailDeliveryCommand,
-    MailDeliveryEnqueuer, MailDeliveryOperation, MailDeliveryResult, MailEquipmentAttachment,
-    MailEquipmentFilter, MailEquipmentReader, MailMessage, MailNoticeEnqueue, MailNoticeLimit,
-    MailProcessingDecision, MailProcessor, MailProcessorConfig, MailProcessorService,
-    MailReplyPolicy, MailReplyPolicySource, MailUserPort, MailUserRebindCommand,
-    MailUserRegisterCommand, MailUserRekeyCommand, MailUserResult, SubmissionReceiptFacts,
+    MailDeliveryOperation, MailEquipmentAttachment, MailMessage, MailProcessingDecision,
+    MailProcessor, MailProcessorService,
 };
 use auction_domain::EquipmentKey;
-use auction_time::Timestamp;
 use serde_json::json;
-use uuid::Uuid;
 
-const NOW: &str = "2026-11-04T12:00:00Z";
+use crate::support::mail_doubles::{
+    DefaultPolicy, FixedClock, NOW, NoAuctions, NoEquipment, NoUsers, RecordingDeliveries,
+    mail_processor,
+};
+use crate::support::values::{at, block_on};
+
 const OBLIGATION_ID: &str = "5b1c2a9e-1f0d-4c6b-9a7e-3d2f1e0c9b8a";
 const EQUIPMENT_ID: &str = "3125357";
-
-fn at(value: &str) -> Timestamp {
-    Timestamp::parse_from_rfc3339(value).unwrap()
-}
-
-struct FixedClock;
-
-impl Clock for FixedClock {
-    fn now(&self) -> Timestamp {
-        at(NOW)
-    }
-}
-
-#[derive(Debug)]
-struct DefaultPolicy;
-
-impl MailReplyPolicySource for DefaultPolicy {
-    fn current(&self) -> MailReplyPolicy {
-        MailReplyPolicy::default()
-    }
-}
-
-/// 退件路由不读装备页；任何读取都说明邮件被误判成投稿。
-struct NoEquipment;
-
-impl MailEquipmentReader for NoEquipment {
-    fn read(
-        &self,
-        _world_id: String,
-        _attachment: MailEquipmentAttachment,
-    ) -> ApplicationFuture<'_, AdminIntakeSourceSnapshot> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("equipment")) })
-    }
-}
-
-struct NoAuctions;
-
-impl MailAuctionIntakePort for NoAuctions {
-    fn find_accepted(
-        &self,
-        _lookup: MailAuctionIntakeLookup,
-    ) -> ApplicationFuture<'_, Option<MailAuctionAcceptance>> {
-        Box::pin(async { Ok(None) })
-    }
-
-    fn ingest_mail(
-        &self,
-        _command: MailAuctionIntakeCommand,
-    ) -> ApplicationFuture<'_, MailAuctionIntakeResult> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("auction intake")) })
-    }
-
-    fn load_submission_receipt(
-        &self,
-        _submission_id: Uuid,
-    ) -> ApplicationFuture<'_, Option<SubmissionReceiptFacts>> {
-        Box::pin(async { Ok(None) })
-    }
-}
-
-#[derive(Default)]
-struct RecordingDeliveries {
-    commands: Mutex<Vec<MailDeliveryCommand>>,
-}
-
-impl RecordingDeliveries {
-    fn operations(&self) -> Vec<MailDeliveryOperation> {
-        self.commands.lock().unwrap().iter().map(|command| command.operation).collect()
-    }
-}
-
-impl MailDeliveryEnqueuer for RecordingDeliveries {
-    fn enqueue(&self, command: MailDeliveryCommand) -> ApplicationFuture<'_, MailDeliveryResult> {
-        Box::pin(async move {
-            self.commands.lock().unwrap().push(command);
-            Ok(MailDeliveryResult { delivery_id: Uuid::new_v4() })
-        })
-    }
-
-    fn enqueue_within_limit(
-        &self,
-        command: MailDeliveryCommand,
-        _limit: MailNoticeLimit,
-    ) -> ApplicationFuture<'_, MailNoticeEnqueue> {
-        Box::pin(async move {
-            self.commands.lock().unwrap().push(command);
-            Ok(MailNoticeEnqueue::Enqueued(MailDeliveryResult { delivery_id: Uuid::new_v4() }))
-        })
-    }
-
-    fn prepare_recovery(
-        &self,
-        _command: MailDeliveryCommand,
-    ) -> ApplicationFuture<'_, MailDeliveryResult> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("prepare recovery")) })
-    }
-
-    fn activate_recovery(
-        &self,
-        _activation: MailDeliveryActivation,
-    ) -> ApplicationFuture<'_, MailDeliveryResult> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("activate recovery")) })
-    }
-}
-
-/// 退件路由不触达用户命令。
-struct NoUsers;
-
-impl MailUserPort for NoUsers {
-    fn register_or_recover(
-        &self,
-        _command: MailUserRegisterCommand,
-    ) -> ApplicationFuture<'_, MailUserResult> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("register")) })
-    }
-
-    fn rebind_username(
-        &self,
-        _command: MailUserRebindCommand,
-    ) -> ApplicationFuture<'_, MailUserResult> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("rebind")) })
-    }
-
-    fn rekey_login_key(
-        &self,
-        _command: MailUserRekeyCommand,
-    ) -> ApplicationFuture<'_, MailUserResult> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("rekey")) })
-    }
-}
 
 struct Service {
     processor:
@@ -167,31 +32,13 @@ struct Service {
 
 fn service() -> Service {
     let deliveries = Arc::new(RecordingDeliveries::default());
-    let processor = MailProcessorService::new(
-        vec!["main".to_owned()],
-        MailProcessorConfig {
-            start_price: 50_000,
-            equipment_filter: MailEquipmentFilter {
-                enabled: false,
-                qualities: Vec::new(),
-                prefixes: Vec::new(),
-                suffixes: Vec::new(),
-                categories: Vec::new(),
-                equipment_types: Vec::new(),
-                level_min: 0,
-                level_max: 0,
-                early_bird: None,
-            },
-            rekey_enabled: true,
-            reply_policy: Arc::new(DefaultPolicy),
-        },
+    let processor = mail_processor(
         Arc::new(NoEquipment),
         Arc::new(NoAuctions),
         Arc::clone(&deliveries),
         Arc::new(NoUsers),
-        Arc::new(FixedClock),
-    )
-    .expect("processor configuration");
+        Arc::new(DefaultPolicy),
+    );
     Service { processor, deliveries }
 }
 
@@ -222,19 +69,6 @@ fn process(
     message: MailMessage,
 ) -> Result<MailProcessingDecision, ApplicationError> {
     block_on(service.processor.process(message)).result
-}
-
-/// 极简阻塞执行器；测试 Future 只包含就绪路径，不依赖 tokio。
-fn block_on<F: Future>(future: F) -> F::Output {
-    use std::task::{Context, Poll, Waker};
-    let mut future = Box::pin(future);
-    let mut context = Context::from_waker(Waker::noop());
-    loop {
-        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-            return output;
-        }
-        std::thread::yield_now();
-    }
 }
 
 fn assert_settlement_return(decision: &MailProcessingDecision) {

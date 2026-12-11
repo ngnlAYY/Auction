@@ -4,12 +4,8 @@
 //! “列表是否可能指同一收件人/同一发送分钟”，不构成发送或领取证明。
 
 use auction_application::mail::{mail_recipient_is_list_projection, sent_list_minute_start};
-use auction_time::Timestamp;
 
-fn at(value: &str) -> Timestamp {
-    Timestamp::parse_from_rfc3339(value)
-        .unwrap_or_else(|error| panic!("测试时间必须合法: {error:?}"))
-}
+use crate::support::values::at;
 
 #[test]
 fn list_recipient_projection_accepts_only_a_prefix_of_the_full_identity() {

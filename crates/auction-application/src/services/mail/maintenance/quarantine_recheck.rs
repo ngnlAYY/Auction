@@ -1,6 +1,5 @@
 //! 隔离重检：领取持久工作、只读重读原信并追加观察；不产生任何资产工作。
 
-use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -38,18 +37,13 @@ pub struct QuarantineMailLocator {
     pub received_at: Timestamp,
 }
 
-impl fmt::Debug for QuarantineMailLocator {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("QuarantineMailLocator")
-            .field("world", &self.world)
-            .field("external_mail_id", &self.external_mail_id)
-            .field("sender", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("received_at", &self.received_at)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(QuarantineMailLocator {
+    world,
+    external_mail_id,
+    "sender" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    received_at,
+});
 
 /// 已领取的隔离重检工作。
 #[derive(Debug, Clone, PartialEq, Eq)]

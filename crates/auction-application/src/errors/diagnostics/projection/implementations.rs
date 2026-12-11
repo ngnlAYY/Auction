@@ -7,47 +7,32 @@ pub trait DiagnosticError {
     fn diagnostic_kind(&self) -> SafeErrorKind;
 }
 
-impl DiagnosticError for serde_json::Error {
-    fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::SERIALIZATION_FAILED
-    }
+/// 只返回固定类别的错误类型：一行一个，省去重复的 impl 样板。
+macro_rules! constant_kind {
+    ($($ty:ty => $kind:ident),+ $(,)?) => {$(
+        impl DiagnosticError for $ty {
+            fn diagnostic_kind(&self) -> SafeErrorKind {
+                SafeErrorKind::$kind
+            }
+        }
+    )+};
 }
 
-impl DiagnosticError for auction_domain::DomainError {
-    fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::DOMAIN_REJECTED
-    }
-}
-
-impl DiagnosticError for std::num::TryFromIntError {
-    fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::DOMAIN_REJECTED
-    }
-}
-
-impl DiagnosticError for std::io::Error {
-    fn diagnostic_kind(&self) -> SafeErrorKind {
-        // 本地 I/O 失败不是仓储失败；与 HTTP 诊断层的 io_kind 保持同一类别。
-        SafeErrorKind::IO_ERROR
-    }
-}
-
-impl DiagnosticError for auction_time::OutOfRangeError {
-    fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::CONFIGURATION_INVALID
-    }
-}
-
-impl DiagnosticError for url::ParseError {
-    fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::CONFIGURATION_INVALID
-    }
-}
-
-impl DiagnosticError for crate::errors::SessionError {
-    fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::SESSION_ERROR
-    }
+constant_kind! {
+    serde_json::Error => SERIALIZATION_FAILED,
+    auction_domain::DomainError => DOMAIN_REJECTED,
+    std::num::TryFromIntError => DOMAIN_REJECTED,
+    // 本地 I/O 失败不是仓储失败；与 HTTP 诊断层的 io_kind 保持同一类别。
+    std::io::Error => IO_ERROR,
+    auction_time::OutOfRangeError => CONFIGURATION_INVALID,
+    url::ParseError => CONFIGURATION_INVALID,
+    crate::errors::SessionError => SESSION_ERROR,
+    crate::ports::admin::AdminRuntimeConfigError => ADMIN_RUNTIME_ERROR,
+    crate::ports::admin::AdminRuntimeFileError => RUNTIME_FILE_ERROR,
+    crate::ports::admin::AdminRuntimeCommandError => RUNTIME_COMMAND_ERROR,
+    auction_time::ParseError => DOMAIN_REJECTED,
+    crate::ports::admin::AdminIntakeError => ADMIN_INTAKE_ERROR,
+    crate::ports::operations::OperationsAlertError => OPERATIONS_ALERT_ERROR,
 }
 
 impl DiagnosticError for crate::ports::public::LotWatchError {
@@ -109,39 +94,9 @@ impl DiagnosticError for crate::ports::core::RepositoryError {
     }
 }
 
-impl DiagnosticError for crate::ports::admin::AdminRuntimeConfigError {
-    fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::ADMIN_RUNTIME_ERROR
-    }
-}
-
-impl DiagnosticError for crate::ports::admin::AdminRuntimeFileError {
-    fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::RUNTIME_FILE_ERROR
-    }
-}
-
-impl DiagnosticError for crate::ports::admin::AdminRuntimeCommandError {
-    fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::RUNTIME_COMMAND_ERROR
-    }
-}
-
 impl<T> DiagnosticError for std::sync::PoisonError<T> {
     fn diagnostic_kind(&self) -> SafeErrorKind {
         SafeErrorKind::REPOSITORY_FAILED
-    }
-}
-
-impl DiagnosticError for auction_time::ParseError {
-    fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::DOMAIN_REJECTED
-    }
-}
-
-impl DiagnosticError for crate::ports::admin::AdminIntakeError {
-    fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::ADMIN_INTAKE_ERROR
     }
 }
 
@@ -178,12 +133,6 @@ impl DiagnosticError for crate::ports::core::CompetitionTransactionError {
             | Error::StaleSlowProxy
             | Error::CorruptProxyHistory => SafeErrorKind::COMPETITION_REJECTED,
         }
-    }
-}
-
-impl DiagnosticError for crate::ports::operations::OperationsAlertError {
-    fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::OPERATIONS_ALERT_ERROR
     }
 }
 

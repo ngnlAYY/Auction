@@ -1,54 +1,24 @@
-//! 装备投稿被拒收时必须收口为整封退回加说明信，而不是永久卡住邮件游标：已登记装备、赛季前
-//! 停收与装备来源无效三条处理器路径。投递替身按统一投递判定核对，与存储入队校验同一口径：
-//! 拒收原因漏登记或载荷越界时这里得到与生产相同的入队失败。另覆盖已接受投稿的领取命令同样
-//! 落在统一判定内。
-
-use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use auction_application::admin::{AdminIntakeError, AdminIntakeSourceSnapshot};
-use auction_application::core::ApplicationFuture;
 use auction_application::core::{
-    ApplicationError, Clock, CompetitionTransactionError, RepositoryError, RequestHash,
+    ApplicationError, ApplicationFuture, CompetitionTransactionError, RequestHash,
 };
 use auction_application::mail::{
     EquipmentRejectionReason, MailAuctionAcceptance, MailAuctionIntakeCommand,
-    MailAuctionIntakeLookup, MailAuctionIntakePort, MailAuctionIntakeResult,
-    MailDeliveryActivation, MailDeliveryCommand, MailDeliveryEnqueuer, MailDeliveryOperation,
-    MailDeliveryResult, MailEquipmentAttachment, MailEquipmentReader, MailMessage,
-    MailNoticeEnqueue, MailNoticeLimit, MailNotificationTemplate, MailProcessingDecision,
-    MailProcessingError, MailProcessor, MailProcessorConfig, MailProcessorService, MailReplyPolicy,
-    MailReplyPolicySource, MailUserCommandKind, MailUserPort, MailUserRebindCommand,
-    MailUserRegisterCommand, MailUserRekeyCommand, MailUserResult,
+    MailAuctionIntakeLookup, MailAuctionIntakePort, MailAuctionIntakeResult, MailDeliveryCommand,
+    MailDeliveryOperation, MailEquipmentAttachment, MailEquipmentReader, MailMessage,
+    MailNotificationTemplate, MailProcessingDecision, MailProcessingError, MailProcessor,
+    SubmissionReceiptFacts,
 };
 use auction_domain::EquipmentKey;
-use auction_time::Timestamp;
 use serde_json::json;
 use uuid::Uuid;
 
-const NOW: &str = "2026-11-04T12:00:00Z";
-
-fn at(value: &str) -> Timestamp {
-    Timestamp::parse_from_rfc3339(value).unwrap()
-}
-
-struct FixedClock;
-
-impl Clock for FixedClock {
-    fn now(&self) -> Timestamp {
-        at(NOW)
-    }
-}
-
-/// 回信预算固定为默认值；本用例只关心拒收的收口。
-#[derive(Debug)]
-struct DefaultPolicy;
-
-impl MailReplyPolicySource for DefaultPolicy {
-    fn current(&self) -> MailReplyPolicy {
-        MailReplyPolicy::default()
-    }
-}
+use crate::support::mail_doubles::{
+    DefaultPolicy, NOW, NoUsers, RecordingDeliveries, mail_processor,
+};
+use crate::support::values::{at, block_on};
 
 /// 装备来源：正常读回快照，或明确报告来源无效。
 struct Equipment {
@@ -105,7 +75,7 @@ impl MailAuctionIntakePort for RefusingAuctions {
     fn find_accepted(
         &self,
         _lookup: MailAuctionIntakeLookup,
-    ) -> ApplicationFuture<'_, Option<auction_application::mail::MailAuctionAcceptance>> {
+    ) -> ApplicationFuture<'_, Option<MailAuctionAcceptance>> {
         Box::pin(async { Ok(None) })
     }
 
@@ -129,101 +99,8 @@ impl MailAuctionIntakePort for RefusingAuctions {
     fn load_submission_receipt(
         &self,
         _submission_id: Uuid,
-    ) -> ApplicationFuture<'_, Option<auction_application::mail::SubmissionReceiptFacts>> {
+    ) -> ApplicationFuture<'_, Option<SubmissionReceiptFacts>> {
         Box::pin(async { Ok(None) })
-    }
-}
-
-#[derive(Default)]
-struct RecordingDeliveries {
-    commands: Mutex<Vec<MailDeliveryCommand>>,
-}
-
-impl RecordingDeliveries {
-    /// 与存储入队校验同一口径：命令必须落在统一投递判定内，否则入队失败。
-    fn record(&self, command: MailDeliveryCommand) -> Result<(), ApplicationError> {
-        if let Err(violation) = command.shape().check() {
-            return Err(RepositoryError::Failed(format!(
-                "MoogleMail delivery 载荷不在统一判定内：{violation}"
-            ))
-            .into());
-        }
-        self.commands.lock().unwrap().push(command);
-        Ok(())
-    }
-}
-
-impl MailDeliveryEnqueuer for RecordingDeliveries {
-    fn enqueue(&self, command: MailDeliveryCommand) -> ApplicationFuture<'_, MailDeliveryResult> {
-        let recorded = self.record(command);
-        Box::pin(async move {
-            recorded?;
-            Ok(MailDeliveryResult { delivery_id: Uuid::new_v4() })
-        })
-    }
-
-    fn enqueue_within_limit(
-        &self,
-        command: MailDeliveryCommand,
-        _limit: MailNoticeLimit,
-    ) -> ApplicationFuture<'_, MailNoticeEnqueue> {
-        let recorded = self.record(command);
-        Box::pin(async move {
-            recorded?;
-            Ok(MailNoticeEnqueue::Enqueued(MailDeliveryResult { delivery_id: Uuid::new_v4() }))
-        })
-    }
-
-    fn prepare_recovery(
-        &self,
-        _command: MailDeliveryCommand,
-    ) -> ApplicationFuture<'_, MailDeliveryResult> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("prepare recovery")) })
-    }
-
-    fn activate_recovery(
-        &self,
-        _activation: MailDeliveryActivation,
-    ) -> ApplicationFuture<'_, MailDeliveryResult> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("activate recovery")) })
-    }
-}
-
-struct NoUsers;
-
-impl MailUserPort for NoUsers {
-    fn register_or_recover(
-        &self,
-        _command: MailUserRegisterCommand,
-    ) -> ApplicationFuture<'_, MailUserResult> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("users")) })
-    }
-
-    fn rebind_username(
-        &self,
-        _command: MailUserRebindCommand,
-    ) -> ApplicationFuture<'_, MailUserResult> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("users")) })
-    }
-
-    fn rekey_login_key(
-        &self,
-        _command: MailUserRekeyCommand,
-    ) -> ApplicationFuture<'_, MailUserResult> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("users")) })
-    }
-}
-
-fn block_on<F: Future>(future: F) -> F::Output {
-    use std::task::{Context, Poll, Waker};
-    let mut future = Box::pin(future);
-    let waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
-    loop {
-        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-            return output;
-        }
-        std::thread::yield_now();
     }
 }
 
@@ -262,7 +139,7 @@ impl MailAuctionIntakePort for AcceptedAuctions {
     fn load_submission_receipt(
         &self,
         _submission_id: Uuid,
-    ) -> ApplicationFuture<'_, Option<auction_application::mail::SubmissionReceiptFacts>> {
+    ) -> ApplicationFuture<'_, Option<SubmissionReceiptFacts>> {
         Box::pin(async { Ok(None) })
     }
 }
@@ -282,31 +159,13 @@ fn process_result<A: MailAuctionIntakePort + 'static>(
     auctions: A,
 ) -> (Result<MailProcessingDecision, ApplicationError>, Vec<MailDeliveryCommand>) {
     let deliveries = Arc::new(RecordingDeliveries::default());
-    let processor = MailProcessorService::new(
-        vec!["main".to_owned()],
-        MailProcessorConfig {
-            start_price: 50_000,
-            equipment_filter: auction_application::mail::MailEquipmentFilter {
-                enabled: false,
-                qualities: Vec::new(),
-                prefixes: Vec::new(),
-                suffixes: Vec::new(),
-                categories: Vec::new(),
-                equipment_types: Vec::new(),
-                level_min: 0,
-                level_max: 0,
-                early_bird: None,
-            },
-            rekey_enabled: true,
-            reply_policy: Arc::new(DefaultPolicy),
-        },
+    let processor = mail_processor(
         Arc::new(equipment),
         Arc::new(auctions),
         Arc::clone(&deliveries),
         Arc::new(NoUsers),
-        Arc::new(FixedClock),
-    )
-    .expect("processor configuration");
+        Arc::new(DefaultPolicy),
+    );
     let message = MailMessage {
         mailbox_key: "mooglemail:main".to_owned(),
         external_mail_id: "7000002".to_owned(),
@@ -326,7 +185,7 @@ fn process_result<A: MailAuctionIntakePort + 'static>(
         content_digest: [9; 32],
     };
     let decision = block_on(processor.process(message)).result;
-    let commands = deliveries.commands.lock().unwrap().clone();
+    let commands = deliveries.recorded();
     (decision, commands)
 }
 
@@ -355,8 +214,6 @@ fn duplicate_equipment_is_rejected_and_returned_instead_of_retried_forever() {
     );
     assert_eq!(decision.metadata["reason_code"], "auction_equipment_conflict");
     assert_rejected_with(&decision, &commands, EquipmentRejectionReason::EquipmentConflict);
-    // 用户状态/命令枚举只用于确保测试装配满足 trait 的完整闭集。
-    let _ = MailUserCommandKind::Rekey;
 }
 
 #[test]

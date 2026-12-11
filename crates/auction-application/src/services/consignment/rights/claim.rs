@@ -26,17 +26,13 @@ pub struct ClaimRightInput {
     pub action: String,
 }
 
-impl std::fmt::Debug for ClaimRightInput {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("ClaimRightInput")
-            .field("command_id", &self.command_id)
-            .field("session_token", &"[REDACTED]")
-            .field("expected_version", &self.expected_version)
-            .field("action", &self.action)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(ClaimRightInput {
+    command_id,
+    "session_token" => "[REDACTED]",
+    expected_version,
+    action,
+    ..
+});
 
 impl RightsService {
     /// 续办；缺少或格式错误的令牌、无有效会话一律 `Unauthenticated`，未知动作码为 `ActionNotAllowed`。

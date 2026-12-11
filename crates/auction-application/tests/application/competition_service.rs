@@ -8,8 +8,11 @@ use std::assert_matches;
 use std::collections::HashMap;
 use std::future::ready;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll, Waker};
 
+use auction_application::admin::{
+    AdminLotAction, AdminLotSummary, AdminLotUpdateCommand, AdminLotUpdateService,
+    AdminLotUpdateSnapshot, AdminLotUpdateTransaction,
+};
 use auction_application::auction::{
     CompetitionService, CreateProxyCommand, ExecuteSlowProxyCommand, LowerProxyCommand,
     PLACE_BID_COMMAND_KIND, PlaceBidCommand, SLOW_PROXY_COMMAND_KIND, SlowProxyDue,
@@ -28,6 +31,10 @@ use auction_domain::{
     ProxyTerminalReason, ProxyTransitionKind, UserId,
 };
 use auction_time::Timestamp;
+use serde_json::json;
+
+use crate::support::mail_doubles::FixedClock;
+use crate::support::values::block_on;
 
 #[derive(Clone)]
 struct World {
@@ -41,6 +48,11 @@ struct World {
     slow_applied: Vec<(CompetitionPlan, SlowProxyExecutionContext)>,
     /// 模拟并发事务已提交同一命令：查找时不可见，插入时报告重复。
     concurrent: Option<StoredCommand>,
+    /// Admin lot 修改的锁内快照与存储层对 `update_admin_lot` 的返回。
+    admin_lot: Option<AdminLotUpdateSnapshot>,
+    admin_store_result: Option<AdminLotSummary>,
+    /// Admin lot 事务里已提交的端口调用，按顺序记录。
+    admin_trace: Vec<&'static str>,
 }
 
 struct FakeTransaction {
@@ -233,15 +245,70 @@ impl CompetitionTransaction for FakeTransaction {
     }
 }
 
-/// 极简阻塞执行器；替身的 Future 都立即就绪，不依赖 tokio。
-fn block_on<F: Future>(future: F) -> F::Output {
-    let mut future = Box::pin(future);
-    let mut context = Context::from_waker(Waker::noop());
-    loop {
-        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-            return output;
-        }
-        std::thread::yield_now();
+impl AdminLotUpdateTransaction for FakeTransaction {
+    fn find_command(
+        &mut self,
+        command_id: CommandId,
+    ) -> impl Future<Output = Result<Option<StoredCommand>, CompetitionTransactionError>> + Send
+    {
+        ready(Ok(self.staged.ledger.get(&command_id).cloned()))
+    }
+
+    fn insert_command(
+        &mut self,
+        command: StoredCommand,
+    ) -> impl Future<Output = Result<(), CompetitionTransactionError>> + Send {
+        self.staged.ledger.insert(command.command_id, command);
+        ready(Ok(()))
+    }
+
+    fn load_admin_lot_for_update(
+        &mut self,
+        _lot_id: LotId,
+    ) -> impl Future<Output = Result<Option<AdminLotUpdateSnapshot>, CompetitionTransactionError>> + Send
+    {
+        ready(Ok(self.staged.admin_lot.clone()))
+    }
+
+    fn update_admin_lot(
+        &mut self,
+        _command: &AdminLotUpdateCommand,
+        _now: Timestamp,
+    ) -> impl Future<Output = Result<AdminLotSummary, CompetitionTransactionError>> + Send {
+        self.staged.admin_trace.push("update");
+        ready(Ok(self.staged.admin_store_result.clone().expect("夹具必须给出存储返回")))
+    }
+
+    fn advance_admin_preview_revision(
+        &mut self,
+        _auction_id: AuctionId,
+        _expected_revision: i64,
+        _now: Timestamp,
+    ) -> impl Future<Output = Result<i64, CompetitionTransactionError>> + Send {
+        self.staged.admin_trace.push("advance");
+        ready(Ok(ADMIN_AUCTION_VERSION + 1))
+    }
+
+    fn insert_withdrawn_return_obligation(
+        &mut self,
+        _command: &AdminLotUpdateCommand,
+        _snapshot: &AdminLotUpdateSnapshot,
+        _now: Timestamp,
+    ) -> impl Future<Output = Result<(), CompetitionTransactionError>> + Send {
+        self.staged.admin_trace.push("obligation");
+        ready(Ok(()))
+    }
+
+    fn append_admin_lot_record(
+        &mut self,
+        _command: &AdminLotUpdateCommand,
+        _result: &AdminLotSummary,
+        _changed: bool,
+        _auction_state_version: i64,
+        _preview_revision: i64,
+    ) -> impl Future<Output = Result<(), CompetitionTransactionError>> + Send {
+        self.staged.admin_trace.push("record");
+        ready(Ok(()))
     }
 }
 
@@ -301,6 +368,9 @@ fn world(
         applied: Vec::new(),
         slow_applied: Vec::new(),
         concurrent: None,
+        admin_lot: None,
+        admin_store_result: None,
+        admin_trace: Vec::new(),
     }
 }
 
@@ -849,4 +919,141 @@ fn slow_proxy_replay_rejects_missing_changed_snapshot() {
         Err(ApplicationError::CompetitionTransaction(CompetitionTransactionError::Failed(_)))
     );
     assert_eq!(shared.lock().unwrap().slow_applied.len(), 1);
+}
+
+const ADMIN_AUCTION_VERSION: i64 = 7;
+
+/// 无投稿归属的 pending lot（起拍价 `start_price`，状态版本 `version`）。
+fn admin_lot(lot_id: LotId, status: &str, start_price: i64, version: i64) -> AdminLotSummary {
+    serde_json::from_value(json!({
+        "id": lot_id, "auction_id": uuid::Uuid::from_u128(4), "equipment_id": uuid::Uuid::from_u128(5),
+        "lot_number": 1, "status": status, "start_price": start_price,
+        "current_price": start_price, "slow_generation": 0, "state_version": version,
+        "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+        "external_equipment_id": "900000001", "equipment_name": "Test Mace",
+        "equipment_category": "One-Handed", "equipment_attributes": {},
+        "equipment_collected_at": "2026-01-01T00:00:00Z",
+    }))
+    .unwrap()
+}
+
+fn admin_world(lot: AdminLotSummary, auction_status: &str, store_result: AdminLotSummary) -> World {
+    let mut world = world(lot.id, 100_000, UserId::new(), None);
+    world.admin_lot = Some(AdminLotUpdateSnapshot {
+        lot,
+        auction_status: auction_status.to_owned(),
+        world_id: "main".to_owned(),
+        auction_state_version: ADMIN_AUCTION_VERSION,
+        preview_revision: 0,
+        policy_version: 1,
+    });
+    world.admin_store_result = Some(store_result);
+    world
+}
+
+fn admin_command(
+    lot_id: LotId,
+    action: AdminLotAction,
+    price: Option<i64>,
+    hash: u8,
+) -> AdminLotUpdateCommand {
+    AdminLotUpdateCommand {
+        command_id: CommandId::new(),
+        lot_id,
+        expected_state_version: 2,
+        action,
+        start_price: price,
+        actor_id: "operator".to_owned(),
+        request_id: None,
+        request_hash: RequestHash::new([hash; 32]),
+    }
+}
+
+fn admin_service(
+    world: World,
+) -> (AdminLotUpdateService<FakeRunner, FixedClock>, Arc<Mutex<World>>) {
+    let shared = Arc::new(Mutex::new(world));
+    let runner = Arc::new(FakeRunner { world: Arc::clone(&shared) });
+    (AdminLotUpdateService::new(runner, Arc::new(FixedClock)), shared)
+}
+
+// 保护不变量 2、3、6：锁内版本、状态与存储返回自检失败时整笔事务回滚，账本、预览修订与审计都不留痕。
+#[test]
+fn admin_lot_update_fails_closed_without_any_committed_write() {
+    let lot_id = LotId::new();
+    let pending = || admin_lot(lot_id, "pending", 100_000, 2);
+    let set_price = |price| admin_command(lot_id, AdminLotAction::SetStartPrice, Some(price), 1);
+    let mut stale = set_price(150_000);
+    stale.expected_state_version = 1;
+    let cases = [
+        ("版本过期", admin_world(pending(), "draft", pending()), stale, "StaleState"),
+        (
+            "lot 已撤回",
+            admin_world(admin_lot(lot_id, "withdrawn", 100_000, 2), "draft", pending()),
+            set_price(150_000),
+            "InvalidState",
+        ),
+        (
+            "场次非 draft",
+            admin_world(pending(), "live", pending()),
+            set_price(150_000),
+            "InvalidState",
+        ),
+        (
+            "无卖家不可撤回",
+            admin_world(pending(), "draft", pending()),
+            admin_command(lot_id, AdminLotAction::Withdraw, None, 1),
+            "InvalidState",
+        ),
+        (
+            "存储返回版本未推进",
+            admin_world(pending(), "draft", admin_lot(lot_id, "pending", 150_000, 2)),
+            set_price(150_000),
+            "Failed(\"Admin lot 存储返回结果无效\")",
+        ),
+    ];
+    for (label, world, command, expected) in cases {
+        let (service, shared) = admin_service(world);
+        let result = block_on(service.update(command));
+        assert_eq!(competition_error(result), expected, "{label}");
+        let world = shared.lock().unwrap();
+        assert!(
+            world.ledger.is_empty() && world.admin_trace.is_empty(),
+            "{label}：失败路径不得提交写入"
+        );
+    }
+}
+
+// 保护不变量 1、3：同价改价不写 lot 与预览修订但仍写账本与审计；真改价按固定顺序提交；
+// 同 command_id 同请求重放原结果、不同请求冲突。
+#[test]
+fn admin_lot_update_commits_in_order_and_replays_by_command_id() {
+    let lot_id = LotId::new();
+    let before = admin_lot(lot_id, "pending", 100_000, 2);
+    let after = admin_lot(lot_id, "pending", 150_000, 3);
+    for (label, price, store_result, trace) in [
+        ("同价", 100_000, before.clone(), vec!["record"]),
+        ("改价", 150_000, after, vec!["update", "advance", "record"]),
+    ] {
+        let (service, shared) = admin_service(admin_world(before.clone(), "draft", store_result));
+        let command = admin_command(lot_id, AdminLotAction::SetStartPrice, Some(price), 1);
+        let first = block_on(service.update(command.clone())).expect(label);
+        assert_eq!(shared.lock().unwrap().admin_trace, trace, "{label}");
+        assert_eq!(shared.lock().unwrap().ledger.len(), 1, "{label}");
+
+        let replay = block_on(service.update(command.clone())).expect(label);
+        assert_eq!(
+            (replay.start_price, replay.state_version),
+            (first.start_price, first.state_version),
+            "{label}"
+        );
+        assert_eq!(shared.lock().unwrap().admin_trace, trace, "{label}：重放不得再写");
+
+        let changed = AdminLotUpdateCommand { request_hash: RequestHash::new([2; 32]), ..command };
+        let conflict = block_on(service.update(changed));
+        assert!(
+            matches!(conflict, Err(ApplicationError::CommandLedger(CommandLedgerError::Conflict))),
+            "{label}"
+        );
+    }
 }

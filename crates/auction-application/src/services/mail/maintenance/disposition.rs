@@ -538,7 +538,7 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
+    #[derive(Default, Clone, Copy)]
     struct WorkCounts {
         completed: u64,
         reconciled: u64,
@@ -552,47 +552,55 @@ mod tests {
         fence: u64,
     }
 
-    struct QueuedWork {
-        claim: DispositionWorkClaim,
-        retry_at: Option<Timestamp>,
+    /// 租约队列替身需要从 claim 读出的租约身份。
+    trait LeasedClaim: Clone + Send {
+        fn lease_identity(&self) -> (Uuid, u64);
     }
 
-    #[derive(Default)]
-    struct WorkState {
-        queue: VecDeque<QueuedWork>,
+    impl LeasedClaim for DispositionWorkClaim {
+        fn lease_identity(&self) -> (Uuid, u64) {
+            (self.claim_token, self.fence)
+        }
+    }
+
+    impl LeasedClaim for QuarantineRecheckClaim {
+        fn lease_identity(&self) -> (Uuid, u64) {
+            (self.claim_token, self.fence)
+        }
+    }
+
+    struct LeaseState<C> {
+        /// 待领取的工作与其最早可领取时刻。
+        queue: VecDeque<(C, Option<Timestamp>)>,
         current: Option<LeaseRecord>,
-        completed: u64,
-        reconciled: u64,
-        observations: u64,
-        evidence: u64,
-        retried: u64,
+        counts: WorkCounts,
     }
 
-    struct TestWorkStore {
-        state: Mutex<WorkState>,
+    /// 持久工作队列的内存替身：领取写租约，之后每次写都必须仍持有该租约，否则 `LeaseLost`。
+    struct LeaseQueue<C> {
+        state: Mutex<LeaseState<C>>,
     }
 
-    impl TestWorkStore {
-        fn new(claims: Vec<DispositionWorkClaim>) -> Self {
+    type TestWorkStore = LeaseQueue<DispositionWorkClaim>;
+    type TestQuarantineStore = LeaseQueue<QuarantineRecheckClaim>;
+
+    impl<C: LeasedClaim> LeaseQueue<C> {
+        fn new(claims: Vec<C>) -> Self {
+            let queue = claims.into_iter().map(|claim| (claim, None)).collect();
             Self {
-                state: Mutex::new(WorkState {
-                    queue: claims
-                        .into_iter()
-                        .map(|claim| QueuedWork { claim, retry_at: None })
-                        .collect(),
-                    ..WorkState::default()
+                state: Mutex::new(LeaseState {
+                    queue,
+                    current: None,
+                    counts: WorkCounts::default(),
                 }),
             }
         }
 
-        fn push(&self, claim: DispositionWorkClaim) {
-            self.state
-                .lock()
-                .expect("工作锁")
-                .queue
-                .push_back(QueuedWork { claim, retry_at: None });
+        fn push(&self, claim: C) {
+            self.state.lock().expect("工作锁").queue.push_back((claim, None));
         }
 
+        /// 模拟他人接管：围栏加一，令牌换成不属于任何 claim 的值。
         fn takeover(&self) {
             let mut state = self.state.lock().expect("工作锁");
             let next_fence =
@@ -602,30 +610,60 @@ mod tests {
         }
 
         fn counts(&self) -> WorkCounts {
-            let state = self.state.lock().expect("工作锁");
-            WorkCounts {
-                completed: state.completed,
-                reconciled: state.reconciled,
-                observations: state.observations,
-                evidence: state.evidence,
-                retried: state.retried,
-            }
+            self.state.lock().expect("工作锁").counts
+        }
+
+        /// （完成, 核对, 重试）三元组。
+        fn totals(&self) -> (u64, u64, u64) {
+            let counts = self.counts();
+            (counts.completed, counts.reconciled, counts.retried)
         }
 
         fn queued(&self) -> usize {
             self.state.lock().expect("工作锁").queue.len()
         }
 
-        fn assert_current(&self, claim: &DispositionWorkClaim) -> Result<(), ConsignmentError> {
-            let state = self.state.lock().expect("工作锁");
-            match &state.current {
-                Some(lease)
-                    if lease.claim_token == claim.claim_token && lease.fence == claim.fence =>
-                {
+        fn claim_due_at(&self, now: Timestamp) -> ConsignmentFuture<'_, Option<C>> {
+            let claim = {
+                let mut state = self.state.lock().expect("工作锁");
+                let position = state
+                    .queue
+                    .iter()
+                    .position(|(_, retry_at)| retry_at.is_none_or(|retry_at| retry_at <= now));
+                let claim = position.and_then(|position| state.queue.remove(position));
+                claim.map(|(claim, _)| {
+                    let (claim_token, fence) = claim.lease_identity();
+                    state.current = Some(LeaseRecord { claim_token, fence });
+                    claim
+                })
+            };
+            Box::pin(async move { Ok(claim) })
+        }
+
+        /// 校验 claim 仍持有当前租约后才应用 `apply`；否则 `LeaseLost` 且不改任何状态。
+        fn with_lease(
+            &self,
+            claim: &C,
+            apply: impl FnOnce(&mut LeaseState<C>),
+        ) -> ConsignmentFuture<'_, ()> {
+            let mut state = self.state.lock().expect("工作锁");
+            let (claim_token, fence) = claim.lease_identity();
+            let result = match &state.current {
+                Some(lease) if lease.claim_token == claim_token && lease.fence == fence => {
+                    apply(&mut state);
                     Ok(())
                 }
                 _ => Err(ConsignmentError::LeaseLost),
-            }
+            };
+            Box::pin(async move { result })
+        }
+
+        fn release_for_retry(&self, claim: &C, retry_at: Timestamp) -> ConsignmentFuture<'_, ()> {
+            self.with_lease(claim, |state| {
+                state.current = None;
+                state.counts.retried += 1;
+                state.queue.push_back((claim.clone(), Some(retry_at)));
+            })
         }
     }
 
@@ -636,27 +674,11 @@ mod tests {
             now: Timestamp,
             _lease_until: Timestamp,
         ) -> ConsignmentFuture<'_, Option<DispositionWorkClaim>> {
-            let claim = {
-                let mut state = self.state.lock().expect("工作锁");
-                let position = state
-                    .queue
-                    .iter()
-                    .position(|queued| queued.retry_at.is_none_or(|retry_at| retry_at <= now));
-                let claim = position
-                    .and_then(|position| state.queue.remove(position))
-                    .map(|queued| queued.claim);
-                if let Some(claim) = &claim {
-                    state.current =
-                        Some(LeaseRecord { claim_token: claim.claim_token, fence: claim.fence });
-                }
-                claim
-            };
-            Box::pin(async move { Ok(claim) })
+            self.claim_due_at(now)
         }
 
         fn check_current(&self, claim: &DispositionWorkClaim) -> ConsignmentFuture<'_, ()> {
-            let result = self.assert_current(claim);
-            Box::pin(async move { result })
+            self.with_lease(claim, |_| {})
         }
 
         fn release_for_retry(
@@ -665,17 +687,7 @@ mod tests {
             _reason: DispositionRetryReason,
             retry_at: Timestamp,
         ) -> ConsignmentFuture<'_, ()> {
-            let result = (|| {
-                self.assert_current(claim)?;
-                let mut state = self.state.lock().expect("工作锁");
-                state.current = None;
-                state.retried = state.retried.saturating_add(1);
-                state
-                    .queue
-                    .push_back(QueuedWork { claim: claim.clone(), retry_at: Some(retry_at) });
-                Ok(())
-            })();
-            Box::pin(async move { result })
+            LeaseQueue::release_for_retry(self, claim, retry_at)
         }
 
         fn record_observation(
@@ -683,14 +695,10 @@ mod tests {
             claim: &DispositionWorkClaim,
             _evidence: DispositionObservationEvidence,
         ) -> ConsignmentFuture<'_, ()> {
-            let result = (|| {
-                self.assert_current(claim)?;
-                let mut state = self.state.lock().expect("工作锁");
-                state.observations = state.observations.saturating_add(1);
-                state.evidence = state.evidence.saturating_add(1);
-                Ok(())
-            })();
-            Box::pin(async move { result })
+            self.with_lease(claim, |state| {
+                state.counts.observations += 1;
+                state.counts.evidence += 1;
+            })
         }
 
         fn reconcile(
@@ -699,17 +707,11 @@ mod tests {
             _reason: DispositionReconcileReason,
             evidence: Option<DispositionObservationEvidence>,
         ) -> ConsignmentFuture<'_, ()> {
-            let result = (|| {
-                self.assert_current(claim)?;
-                let mut state = self.state.lock().expect("工作锁");
+            self.with_lease(claim, |state| {
                 state.current = None;
-                state.reconciled = state.reconciled.saturating_add(1);
-                if evidence.is_some() {
-                    state.evidence = state.evidence.saturating_add(1);
-                }
-                Ok(())
-            })();
-            Box::pin(async move { result })
+                state.counts.reconciled += 1;
+                state.counts.evidence += u64::from(evidence.is_some());
+            })
         }
 
         fn complete(
@@ -717,14 +719,10 @@ mod tests {
             claim: &DispositionWorkClaim,
             _proof: &super::super::write_transport::SignedConsignmentProof,
         ) -> ConsignmentFuture<'_, ()> {
-            let result = (|| {
-                self.assert_current(claim)?;
-                let mut state = self.state.lock().expect("工作锁");
+            self.with_lease(claim, |state| {
                 state.current = None;
-                state.completed = state.completed.saturating_add(1);
-                Ok(())
-            })();
-            Box::pin(async move { result })
+                state.counts.completed += 1;
+            })
         }
     }
 
@@ -1264,73 +1262,6 @@ mod tests {
         }
     }
 
-    struct QueuedQuarantine {
-        claim: QuarantineRecheckClaim,
-        retry_at: Option<Timestamp>,
-    }
-
-    struct QuarantineWorkState {
-        queue: VecDeque<QueuedQuarantine>,
-        current: Option<LeaseRecord>,
-        completed: u64,
-        reconciled: u64,
-        retried: u64,
-    }
-
-    struct TestQuarantineStore {
-        state: Mutex<QuarantineWorkState>,
-    }
-
-    impl TestQuarantineStore {
-        fn new(claims: Vec<QuarantineRecheckClaim>) -> Self {
-            Self {
-                state: Mutex::new(QuarantineWorkState {
-                    queue: claims
-                        .into_iter()
-                        .map(|claim| QueuedQuarantine { claim, retry_at: None })
-                        .collect(),
-                    current: None,
-                    completed: 0,
-                    reconciled: 0,
-                    retried: 0,
-                }),
-            }
-        }
-
-        fn push(&self, claim: QuarantineRecheckClaim) {
-            self.state
-                .lock()
-                .expect("重检锁")
-                .queue
-                .push_back(QueuedQuarantine { claim, retry_at: None });
-        }
-
-        fn takeover(&self) {
-            let mut state = self.state.lock().expect("重检锁");
-            let next_fence =
-                state.current.as_ref().map_or(1, |lease| lease.fence.saturating_add(1));
-            state.current =
-                Some(LeaseRecord { claim_token: Uuid::from_u128(9_998), fence: next_fence });
-        }
-
-        fn assert_current(&self, claim: &QuarantineRecheckClaim) -> Result<(), ConsignmentError> {
-            let state = self.state.lock().expect("重检锁");
-            match &state.current {
-                Some(lease)
-                    if lease.claim_token == claim.claim_token && lease.fence == claim.fence =>
-                {
-                    Ok(())
-                }
-                _ => Err(ConsignmentError::LeaseLost),
-            }
-        }
-
-        fn counts(&self) -> (u64, u64, u64) {
-            let state = self.state.lock().expect("重检锁");
-            (state.completed, state.reconciled, state.retried)
-        }
-    }
-
     impl QuarantineRecheckStore for TestQuarantineStore {
         fn claim_due(
             &self,
@@ -1338,27 +1269,11 @@ mod tests {
             now: Timestamp,
             _lease_until: Timestamp,
         ) -> ConsignmentFuture<'_, Option<QuarantineRecheckClaim>> {
-            let claim = {
-                let mut state = self.state.lock().expect("重检锁");
-                let position = state
-                    .queue
-                    .iter()
-                    .position(|queued| queued.retry_at.is_none_or(|retry_at| retry_at <= now));
-                let claim = position
-                    .and_then(|position| state.queue.remove(position))
-                    .map(|queued| queued.claim);
-                if let Some(claim) = &claim {
-                    state.current =
-                        Some(LeaseRecord { claim_token: claim.claim_token, fence: claim.fence });
-                }
-                claim
-            };
-            Box::pin(async move { Ok(claim) })
+            self.claim_due_at(now)
         }
 
         fn check_current(&self, claim: &QuarantineRecheckClaim) -> ConsignmentFuture<'_, ()> {
-            let result = self.assert_current(claim);
-            Box::pin(async move { result })
+            self.with_lease(claim, |_| {})
         }
 
         fn release_for_retry(
@@ -1367,17 +1282,7 @@ mod tests {
             _reason: DispositionRetryReason,
             retry_at: Timestamp,
         ) -> ConsignmentFuture<'_, ()> {
-            let result = (|| {
-                self.assert_current(claim)?;
-                let mut state = self.state.lock().expect("重检锁");
-                state.current = None;
-                state.retried = state.retried.saturating_add(1);
-                state
-                    .queue
-                    .push_back(QueuedQuarantine { claim: claim.clone(), retry_at: Some(retry_at) });
-                Ok(())
-            })();
-            Box::pin(async move { result })
+            LeaseQueue::release_for_retry(self, claim, retry_at)
         }
 
         fn complete(
@@ -1385,14 +1290,10 @@ mod tests {
             claim: &QuarantineRecheckClaim,
             _receipt: &ObservationReceipt,
         ) -> ConsignmentFuture<'_, ()> {
-            let result = (|| {
-                self.assert_current(claim)?;
-                let mut state = self.state.lock().expect("重检锁");
+            self.with_lease(claim, |state| {
                 state.current = None;
-                state.completed = state.completed.saturating_add(1);
-                Ok(())
-            })();
-            Box::pin(async move { result })
+                state.counts.completed += 1;
+            })
         }
 
         fn reconcile(
@@ -1400,14 +1301,10 @@ mod tests {
             claim: &QuarantineRecheckClaim,
             _reason: DispositionReconcileReason,
         ) -> ConsignmentFuture<'_, ()> {
-            let result = (|| {
-                self.assert_current(claim)?;
-                let mut state = self.state.lock().expect("重检锁");
+            self.with_lease(claim, |state| {
                 state.current = None;
-                state.reconciled = state.reconciled.saturating_add(1);
-                Ok(())
-            })();
-            Box::pin(async move { result })
+                state.counts.reconciled += 1;
+            })
         }
     }
 
@@ -1498,7 +1395,7 @@ mod tests {
         assert!(snapshot.writes.is_empty());
         assert_eq!(fake.counters().permits_issued, 0);
         assert_eq!(fake.counters().posts_recorded, 0);
-        assert_eq!(work.counts(), (1, 0, 0));
+        assert_eq!(work.totals(), (1, 0, 0));
     }
 
     #[test]
@@ -1533,7 +1430,7 @@ mod tests {
         let snapshot = fake.snapshot();
         assert_eq!(snapshot.quarantines.get(&quarantine_id).expect("隔离").version, 2);
         assert_eq!(snapshot.quarantines.get(&quarantine_id).expect("隔离").observations.len(), 2);
-        assert_eq!(work.counts(), (1, 1, 0));
+        assert_eq!(work.totals(), (1, 1, 0));
     }
 
     #[test]
@@ -1565,7 +1462,7 @@ mod tests {
             QuarantineRecheckRound::Retried
         );
         assert!(fake.snapshot().ledger.is_empty());
-        assert_eq!(work.counts(), (0, 0, 1));
+        assert_eq!(work.totals(), (0, 0, 1));
     }
 
     #[test]
@@ -1623,6 +1520,6 @@ mod tests {
         assert!(snapshot.writes.is_empty());
         assert_eq!(fake.counters().permits_issued, 0);
         assert_eq!(fake.counters().posts_recorded, 0);
-        assert_eq!(work.counts(), (1, 0, 0));
+        assert_eq!(work.totals(), (1, 0, 0));
     }
 }

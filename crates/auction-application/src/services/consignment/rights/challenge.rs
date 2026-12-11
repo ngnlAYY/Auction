@@ -24,15 +24,11 @@ pub struct ChallengeRightInput {
     pub right_locator: String,
 }
 
-impl std::fmt::Debug for ChallengeRightInput {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("ChallengeRightInput")
-            .field("command_id", &self.command_id)
-            .field("right_locator", &"[REDACTED]")
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(ChallengeRightInput {
+    command_id,
+    "right_locator" => "[REDACTED]",
+    ..
+});
 
 impl RightsService {
     /// 发码；定位符形状无效为 `InvalidRequest`，不区分是否真实存在。

@@ -8,11 +8,8 @@ use auction_application::delivery::{
     SentSecretRef, SentSettlement,
 };
 use auction_time::Timestamp;
-use uuid::Uuid;
 
-fn uuid(seed: u64) -> Uuid {
-    Uuid::from_u64_pair(seed, seed)
-}
+use crate::support::values::uuid;
 
 fn at(minute: u32) -> Timestamp {
     Timestamp::from_ymd_hms(2026, 11, 2, 12, minute, 0)

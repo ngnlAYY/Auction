@@ -52,28 +52,18 @@ pub(super) fn parse_command_id(command_id: Uuid) -> Result<CommandId, RightsStor
     Ok(CommandId::from_uuid(command_id))
 }
 
-/// 权利命令在 v2 账本里的操作名；不进入拍卖 `DepositOperation` 闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum RightOperation {
-    /// 找回。
-    Locate,
-    /// 发码。
-    Challenge,
-    /// 核验。
-    Verify,
-    /// 续办。
-    Claim,
-}
-
-impl RightOperation {
-    /// 稳定 wire 与账本码。
-    pub(super) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Locate => "locate_right",
-            Self::Challenge => "challenge_right",
-            Self::Verify => "verify_right",
-            Self::Claim => "claim_right",
-        }
+auction_domain::closed_enum! {
+    /// 权利命令在 v2 账本里的操作名；不进入拍卖 `DepositOperation` 闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum RightOperation {
+        /// 找回。
+        Locate => "locate_right",
+        /// 发码。
+        Challenge => "challenge_right",
+        /// 核验。
+        Verify => "verify_right",
+        /// 续办。
+        Claim => "claim_right",
     }
 }
 

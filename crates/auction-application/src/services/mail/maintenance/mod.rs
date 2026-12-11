@@ -45,25 +45,16 @@ use uuid::Uuid;
 use crate::ports::core::Clock;
 use crate::ports::mail::{MoogleMailboxEvidenceStore, MoogleMailboxMaintenance};
 
-/// compose 清理中断的阶段；远端失败的安全分类已由诊断记录，报告不携带错误原文。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ComposeCleanupFailure {
-    /// 读取 compose 草稿失败。
-    ReadCompose,
-    /// 丢弃已尝试或投递状态已变化，围栏不授权 POST，保留人工核对。
-    FenceDenied,
-    /// 围栏提交后的 discard 失败；不会自动重新授权。
-    DiscardCompose,
-}
-
-impl ComposeCleanupFailure {
-    /// 日志字段使用的稳定标签。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ReadCompose => "read_compose",
-            Self::FenceDenied => "fence_denied",
-            Self::DiscardCompose => "discard_compose",
-        }
+auction_domain::closed_enum! {
+    /// compose 清理中断的阶段；远端失败的安全分类已由诊断记录，报告不携带错误原文。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ComposeCleanupFailure {
+        /// 读取 compose 草稿失败。
+        ReadCompose => "read_compose",
+        /// 丢弃已尝试或投递状态已变化，围栏不授权 POST，保留人工核对。
+        FenceDenied => "fence_denied",
+        /// 围栏提交后的 discard 失败；不会自动重新授权。
+        DiscardCompose => "discard_compose",
     }
 }
 

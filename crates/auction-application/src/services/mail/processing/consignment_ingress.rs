@@ -3,7 +3,7 @@
 //! 本服务不读取远端、不持有正文或装备 key；首次决定和游标推进都在
 //! [`PollEnvelopeStore`] 的同一顶层事务中完成。旧路由必须已在调用方先行。
 
-use std::fmt::{self, Display};
+use std::fmt::Display;
 use std::sync::Arc;
 
 use auction_domain::consignment::OriginalMailKey;
@@ -67,28 +67,23 @@ pub struct ConsignmentMailCandidate {
     pub recipient: Option<String>,
 }
 
-impl fmt::Debug for ConsignmentMailCandidate {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ConsignmentMailCandidate")
-            .field("world_id", &self.world_id)
-            .field("external_mail_id", &self.external_mail_id)
-            .field("sender", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("received_minute_raw", &self.received_minute_raw)
-            .field("received_at", &self.received_at)
-            .field("observation", &self.observation)
-            .field("binding_credential_id", &self.binding.credential_id)
-            .field("binding_world", &self.binding.world)
-            .field("remote_observation_id", &self.remote_observation_id)
-            .field("observed_at", &self.observed_at)
-            .field("subject_digest", &self.subject_digest)
-            .field("body_digest", &self.body_digest)
-            .field("raw_count", &self.raw_count)
-            .field("legacy_obligation_id", &self.legacy_evidence.obligation_id)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ConsignmentMailCandidate |v| {
+    world_id,
+    external_mail_id,
+    "sender" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    received_minute_raw,
+    received_at,
+    observation,
+    "binding_credential_id" => v.binding.credential_id,
+    "binding_world" => v.binding.world,
+    remote_observation_id,
+    observed_at,
+    subject_digest,
+    body_digest,
+    raw_count,
+    "legacy_obligation_id" => v.legacy_evidence.obligation_id,
+});
 
 /// 发件人未证明时分类输入使用的占位值；不会写入任何持久事实。
 const UNPROVEN_SENDER: &str = "unproven-sender";
