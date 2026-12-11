@@ -14,6 +14,9 @@ use super::{MailPollFetchedMessage, MailPollPage, MailPollQuarantine};
 /// 无法转换消息的持久决定码；只有随批次写入这条 rejected 入站事实后才允许推进游标。
 pub(super) const QUARANTINE_DECISION_CODE: &str = "mail_envelope_unmappable";
 
+/// 人工跳过邮件的持久决定码；Admin 邮件入站列表据此区分人工跳过与协议漂移隔离。
+pub(super) const OPERATOR_SKIP_DECISION_CODE: &str = "mail_operator_skipped";
+
 pub(super) fn valid_page(
     page: &MailPollPage,
     claim: &MailPollClaim,
@@ -146,13 +149,25 @@ pub(super) fn quarantine_decision(
     MailProcessingDecision {
         mail_kind: "unknown".to_owned(),
         status: "rejected".to_owned(),
-        decision_code: QUARANTINE_DECISION_CODE.to_owned(),
+        decision_code: match reason {
+            MailPollQuarantine::EnvelopeProtocolDrift => QUARANTINE_DECISION_CODE,
+            MailPollQuarantine::OperatorSkipped => OPERATOR_SKIP_DECISION_CODE,
+        }
+        .to_owned(),
         equipment_diagnostic: None,
-        metadata: json!({
-            "quarantine": reason.as_str(),
-            "attachment_count": message.attachment_count,
-            "protocol": "mooglemail-envelope-v1",
-        }),
+        metadata: match reason {
+            MailPollQuarantine::EnvelopeProtocolDrift => json!({
+                "quarantine": reason.as_str(),
+                "attachment_count": message.attachment_count,
+                "protocol": "mooglemail-envelope-v1",
+            }),
+            // 人工跳过从未读取详情，附件数量未知：入站事实只追加，不能写成“0 个附件”。
+            MailPollQuarantine::OperatorSkipped => json!({
+                "quarantine": reason.as_str(),
+                "detail_read": false,
+                "protocol": "mooglemail-envelope-v1",
+            }),
+        },
     }
 }
 

@@ -763,6 +763,7 @@ admin-mail-result-rekey-accepted = 登录 key 轮换请求已接受，全部会�
 admin-mail-result-rekey-rejected = 登录 key 轮换请求被拒绝，请查看用户处理结果
 admin-mail-result-archived = 邮件已归档，无需处理资产
 admin-mail-result-recovery-returned = 结算退回邮件已记录
+admin-mail-result-operator-skipped = 运维已人工跳过：未读取详情，附件数量未知；附件（如有）仍留在游戏邮箱
 admin-mail-reason-price-invalid = 起拍价数据无效，请核对金额、指令和配置默认值
 admin-mail-reason-price-missing = 显式定价指令未覆盖所需附件
 admin-mail-reason-price-duplicate = 同一附件被重复指定起拍价

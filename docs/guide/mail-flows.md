@@ -215,6 +215,12 @@ Worker 周期运行邮箱维护：观察 compose 草稿与 Sent 列表，为结�
 
 配置了完整的 `credential_data_key` 时，Worker 只从数据库读取适用世界或 shared scope 的 active 邮件凭据，不再回退 `.keyenv` 或敏感配置；没有该密钥时，先使用显式 `keyenv_file`，未配置才使用 `mooglemail_cookie`。凭据可在 Admin “Cookie 池”页或用 `auction-cli credential import` 录入；全库同时只能有一个 active 邮件凭据，录入或切换后需重启 Worker。
 
+## 人工跳过单封邮件
+
+非寄售形状的邮件若让严格详情解析确定性失败，或发件人被白名单拒绝，整个世界的收件会按退避重试并停在同一封上；系统不会自动越过它（站点结构整体漂移时自动越过会静默吞掉真实结算邮件）。唯一出口是操作员用 `auction-cli mail skip-message` 逐封登记人工跳过：该命令默认演练，必须声明附件仍在游戏邮箱，`--apply` 要逐字确认，且只接受已在待读窗口登记、尚无入站事实的邮件 ID，记录写入只追加表 `mail_poll_operator_skips`。
+
+Worker 拼好窗口后、详情 GET 之前整体读取该清单（查询失败整页失败关闭，不放行）：清单内且列表投影不是寄售形状的邮件不再 GET 详情（远端已读状态不变），改写 `decision_code=mail_operator_skipped` 的 rejected 入站事实，随批次推进游标，可在 Admin“收件审核”查到（详情从未读取，该记录不含附件数量，页面显示为“—”）。寄售形状的邮件不适用：即使登记，Worker 也不过滤，只记警告并照常读取。被跳过邮件的附件仍在游戏邮箱，系统不会 Take、退回或重发，也不产生告警，须人工在游戏内处置。排障步骤见[ops/README.md#邮件收件整页卡住单封邮件](../../ops/README.md#邮件收件整页卡住单封邮件)。
+
 ## Admin 与 CLI 入口
 
 | 入口 | 用途 |
@@ -223,3 +229,4 @@ Worker 周期运行邮箱维护：观察 compose 草稿与 Sent 列表，为结�
 | Admin “投递队列” | 出站邮件状态、释放、重试、人工对账 |
 | `auction-cli mail export-evidence` | 解密导出诊断证据 |
 | `auction-cli mail inspect-sent` | 只读核对撤拍退回邮件的 Sent 状态 |
+| `auction-cli mail poll-status`、`mail skip-message` | 只读查看轮询状态与待读窗口；登记单封人工跳过 |

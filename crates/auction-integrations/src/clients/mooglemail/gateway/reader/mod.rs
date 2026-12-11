@@ -26,6 +26,7 @@ mod consignment_candidate;
 mod error;
 mod gateway;
 mod inbox;
+mod operator_skip;
 mod quarantine_recheck;
 mod recovery_scan;
 mod returned;

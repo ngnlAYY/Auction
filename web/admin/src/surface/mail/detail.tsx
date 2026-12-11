@@ -229,7 +229,11 @@ function MailIntakeDetailContent(props: MailIntakeDetailContentProps): JSX.Eleme
         <dt>{t("admin-mail-preview-revision")}</dt>
         <dd>{metadata().preview_revision}</dd>
         <dt>{t("admin-mail-attachment-count")}</dt>
-        <dd>{metadata().attachment_count}</dd>
+        <dd>
+          {detail().decision_code === "mail_operator_skipped"
+            ? t("value-empty")
+            : metadata().attachment_count}
+        </dd>
         <dt>{t("admin-mail-owner-result")}</dt>
         <dd>{metadata().owner_result_code}</dd>
         <dt>{t("admin-mail-reason-code")}</dt>

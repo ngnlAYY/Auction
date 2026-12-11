@@ -13,6 +13,20 @@ pub(super) fn map_mooglemail_message(
     page_message: MoogleMailPageMessage,
     mailbox_key: String,
 ) -> Result<MailPollFetchedMessage, auction_integrations::mooglemail::MoogleMailError> {
+    // 人工跳过没有详情，也没有业务 envelope：先于 into_parts 单独映射为隔离消息。
+    if let MoogleMailPageMessage::OperatorSkipped(summary) = &page_message {
+        let digest = page_message.operator_skip_digest().ok_or_else(|| {
+            MoogleMailError::protocol_drift(MoogleMailOperation::Detail, summary.world)
+        })?;
+        let identity = EnvelopeSummary {
+            external_mail_id: summary.external_mail_id.clone(),
+            world: summary.world,
+            received_at: summary.received_at,
+            content_digest: digest,
+            attachment_count: 0,
+        };
+        return identity.quarantine_as(MailPollQuarantine::OperatorSkipped);
+    }
     let world = page_message.world();
     let (message, consignment_candidate) = page_message.into_parts();
     let Some(message) = message else {
@@ -97,6 +111,13 @@ impl EnvelopeSummary {
     /// 仅当身份、世界、时间与非零摘要都能满足入站持久化边界时才转成隔离邮件；
     /// 否则维持整页协议失败，绝不越过无法可靠持久化的游标。
     fn quarantine(self) -> Result<MailPollFetchedMessage, MoogleMailError> {
+        self.quarantine_as(MailPollQuarantine::EnvelopeProtocolDrift)
+    }
+
+    fn quarantine_as(
+        self,
+        reason: MailPollQuarantine,
+    ) -> Result<MailPollFetchedMessage, MoogleMailError> {
         let world_id = self.world.as_str();
         if !auction_domain::valid_text(&self.external_mail_id, 256)
             || !matches!(world_id, "main" | "isekai")
@@ -119,7 +140,7 @@ impl EnvelopeSummary {
             returnable: false,
             claimable: false,
             consignment_candidate: None,
-            quarantine: Some(MailPollQuarantine::EnvelopeProtocolDrift),
+            quarantine: Some(reason),
             business: None,
         })
     }
@@ -198,7 +219,7 @@ fn map_consignment_candidate(
 #[cfg(test)]
 mod tests {
     use auction_integrations::mooglemail::{
-        MoogleMailMessage, MoogleMailPageMessage, MoogleMailWorld,
+        MoogleMailMessage, MoogleMailPageMessage, MoogleMailSummary, MoogleMailWorld,
     };
     use auction_jobs::MailPollQuarantine;
     use auction_time::Timestamp;
@@ -251,6 +272,33 @@ mod tests {
             .is_err(),
             "不可持久化的身份不能被隔离越过"
         );
+    }
+
+    /// 不变量 4：人工跳过只产生隔离消息，没有业务 envelope、候选或发件人，摘要非零且确定。
+    #[test]
+    fn operator_skipped_mail_maps_to_identity_only_quarantine() {
+        let summary = || MoogleMailSummary {
+            external_mail_id: "1003".to_owned(),
+            world: MoogleMailWorld::Main,
+            sender: "Player".to_owned(),
+            subject: "hello".to_owned(),
+            received_at: Timestamp::from_timestamp(1_800_000_000, 0).unwrap(),
+            received_minute_raw: "2027-01-15 08:00".to_owned(),
+            world_marker: None,
+        };
+        let map = || {
+            map_mooglemail_message(
+                MoogleMailPageMessage::OperatorSkipped(Box::new(summary())),
+                "mailbox-main".to_owned(),
+            )
+            .expect("人工跳过必须映射为隔离消息")
+        };
+        let mapped = map();
+        assert_eq!(mapped.quarantine, Some(MailPollQuarantine::OperatorSkipped));
+        assert!(mapped.business.is_none() && mapped.consignment_candidate.is_none());
+        assert!(mapped.sender.is_none() && mapped.subject.is_empty());
+        assert_ne!(mapped.content_digest, [0; 32]);
+        assert_eq!(mapped.content_digest, map().content_digest);
     }
 
     #[test]

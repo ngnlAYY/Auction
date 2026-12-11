@@ -61,6 +61,8 @@ pub struct MailPollFetchedMessage {
 pub enum MailPollQuarantine {
     /// 消息身份可用，但业务 envelope 无法安全转换（协议漂移）。
     EnvelopeProtocolDrift,
+    /// 操作员经 CLI 登记的人工跳过：详情未读取，没有任何业务信息，只留 rejected 入站事实。
+    OperatorSkipped,
 }
 
 impl MailPollQuarantine {
@@ -68,6 +70,7 @@ impl MailPollQuarantine {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::EnvelopeProtocolDrift => "mooglemail_envelope_protocol_drift",
+            Self::OperatorSkipped => "operator_skipped",
         }
     }
 }

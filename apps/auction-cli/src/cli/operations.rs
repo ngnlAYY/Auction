@@ -164,6 +164,57 @@ pub(crate) enum MailCommand {
         #[arg(long, value_name = "FILE")]
         output: PathBuf,
     },
+    /// 只读：列出邮件轮询状态（游标、连续失败数、最近失败码）与待读窗口的 MID；
+    /// 不输出发件人、主题或正文。
+    PollStatus {
+        /// 只看某个世界；省略时列出全部已配置世界。
+        #[arg(long, value_enum)]
+        world: Option<MailWorldArg>,
+    },
+    /// 登记一封非寄售形状邮件的人工跳过：Worker 此后不再读取其详情，改写 rejected 入站事实
+    /// 并让游标越过它。默认只演练；寄售形状邮件即使登记也不会被 Worker 过滤。
+    SkipMessage {
+        #[arg(long, value_enum)]
+        world: MailWorldArg,
+        /// 待读窗口里的远端邮件 ID（poll-status 或 Worker 日志的 external_mail_id）。
+        #[arg(long)]
+        mid: String,
+        #[arg(long, value_enum)]
+        reason_code: MailSkipReasonArg,
+        /// 单行说明（不超过 512 字节），不要写入邮件正文、发件人或主题。
+        #[arg(long)]
+        reason: String,
+        /// 写入审计的操作者标识。
+        #[arg(long)]
+        actor: String,
+        /// 稳定命令 UUID；结果未知时用原 ID 与全部参数重试。
+        #[arg(long)]
+        command_id: Uuid,
+        /// 声明知道该邮件的附件仍留在游戏邮箱，需自行在游戏内处置；系统不会 Take、退回或重发。
+        #[arg(long)]
+        acknowledge_attachments_remain: bool,
+        /// 实际写入；省略时只演练。
+        #[arg(long)]
+        apply: bool,
+        /// 逐字确认：`SKIP MAIL <world>/<mid>`；只在 --apply 时需要。
+        #[arg(long, value_name = "TEXT", requires = "apply")]
+        confirm: Option<String>,
+    },
+}
+
+/// 邮件轮询的世界。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum MailWorldArg {
+    Main,
+    Isekai,
+}
+
+/// 人工跳过的原因闭集，与库内 CHECK 一致。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum MailSkipReasonArg {
+    ParseFailure,
+    AllowlistBlock,
+    OtherDeterministic,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]

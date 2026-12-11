@@ -763,6 +763,7 @@ admin-mail-result-rekey-accepted = Key rotation request accepted; all sessions w
 admin-mail-result-rekey-rejected = Key rotation request rejected; check the owner result
 admin-mail-result-archived = Mail archived; no asset processing was required
 admin-mail-result-recovery-returned = Settlement return mail recorded
+admin-mail-result-operator-skipped = Skipped by an operator: the detail was never read, so the attachment count is unknown; any attachments remain in the game mailbox
 admin-mail-reason-price-invalid = Start-price data is invalid; check the amount, instructions and configured default
 admin-mail-reason-price-missing = The explicit pricing instructions do not cover all required attachments
 admin-mail-reason-price-duplicate = The same attachment has more than one start-price instruction

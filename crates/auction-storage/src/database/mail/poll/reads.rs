@@ -2,7 +2,9 @@
 
 use auction_application::core::ApplicationError;
 use auction_application::core::lower_hex;
-use auction_application::mail::{MailPollClaim, MailPollReadSummary};
+use auction_application::mail::{
+    MAIL_POLL_SUBJECT_DIGEST_PREFIX, MailPollClaim, MailPollReadSummary,
+};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row};
 
@@ -12,7 +14,7 @@ use crate::database::storage_error;
 use crate::database::storage_error_from;
 
 // Inbox 解析会折叠空白。用两个空格区分新摘要与历史原主题，同时保留旧 Worker 可读的单行形状。
-const SUBJECT_DIGEST_PREFIX: &str = "sha256:  ";
+const SUBJECT_DIGEST_PREFIX: &str = MAIL_POLL_SUBJECT_DIGEST_PREFIX;
 
 pub(super) async fn pending(
     pool: &TrackedPool<Postgres>,
@@ -143,6 +145,36 @@ pub(super) async fn stage(
         .commit()
         .await
         .map_err(|error| storage_error_from(error, "提交 MoogleMail 待读登记失败"))
+}
+
+/// 窗口内已登记人工跳过的 MID。随租约校验读取：租约失效即失败，查询失败也整体失败，
+/// 调用方据此整页失败关闭，绝不把失败当成“没有跳过”而放行（不变量 6）。
+pub(super) async fn skipped(
+    pool: &TrackedPool<Postgres>,
+    claim: &MailPollClaim,
+    world_id: &str,
+    external_mail_ids: &[String],
+) -> Result<Vec<String>, ApplicationError> {
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|error| storage_error_from(error, "开启 MoogleMail 人工跳过查询事务失败"))?;
+    check_live_claim(&mut transaction, claim).await?;
+    let skipped: Vec<String> = sqlx::query_scalar(
+        "SELECT external_mail_id FROM public.mail_poll_operator_skips
+         WHERE mailbox_key = $1 AND world_id = $2 AND external_mail_id = ANY($3)",
+    )
+    .bind(&claim.mailbox_key)
+    .bind(world_id)
+    .bind(external_mail_ids)
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(|error| storage_error_from(error, "读取 MoogleMail 人工跳过清单失败"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| storage_error_from(error, "提交 MoogleMail 人工跳过查询失败"))?;
+    Ok(skipped)
 }
 
 async fn lock_claim(

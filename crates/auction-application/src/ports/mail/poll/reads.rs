@@ -8,6 +8,10 @@ use auction_time::Timestamp;
 use crate::ports::core::ApplicationFuture;
 use crate::ports::mail::MailPollClaim;
 
+/// 待读行里新登记的主题只保存摘要：以此前缀（两个空格区分历史原主题）开头的主题不是列表原文，
+/// 不能用来判断寄售形状。存储写入与网关过滤共用这一常量。
+pub const MAIL_POLL_SUBJECT_DIGEST_PREFIX: &str = "sha256:  ";
+
 /// 恢复详情读取所需的定位与列表快照；不含正文、HTML、Cookie、token 或装备 key。
 #[derive(Clone, PartialEq, Eq)]
 pub struct MailPollReadSummary {
@@ -75,4 +79,13 @@ pub trait MailPollReadJournal: Send + Sync {
         world_id: String,
         summaries: Vec<MailPollReadSummary>,
     ) -> ApplicationFuture<'_, ()>;
+
+    /// 窗口内已被操作员登记人工跳过的 MID 子集。查询失败必须返回 Err，调用方整页失败关闭，
+    /// 不得把失败当作“没有跳过”而放行。
+    fn skipped_reads(
+        &self,
+        claim: MailPollClaim,
+        world_id: String,
+        external_mail_ids: Vec<String>,
+    ) -> ApplicationFuture<'_, std::collections::HashSet<String>>;
 }

@@ -58,7 +58,7 @@ cargo build --locked --release -p auction-cli
 | `forum` | `recovery`、`authorize-retry` | authorize-retry 写入 |
 | `user` | `rename-preview`、`rename` | rename 写入；见[论坛撞名后释放旧名](#论坛撞名后释放旧名) |
 | `pm` | `list`、`reconcile` | reconcile 写入 |
-| `mail` | `export-evidence`、`inspect-sent` | 导出只读本地归档；Sent 核查还读取数据库与远端邮件，结果写入本地文件 |
+| `mail` | `export-evidence`、`inspect-sent`、`poll-status`、`skip-message` | 导出只读本地归档；Sent 核查还读取数据库与远端邮件，结果写入本地文件；`poll-status` 只读数据库；`skip-message` 默认演练，`--apply` 追加人工跳过记录 |
 | `funds` | `preview`、`open-record-only`、`reconcile` | 后两者写入 |
 | `settlement` | `equipment-loss <LOT_UUID>`、`confirm-sent <DELIVERY_UUID> --evidence <JSON>` | 默认只读；`--execute` 记录相应人工处置或 Sent 证明 |
 | `recovery` | `external-reconcile` | 默认只读扫描；`--apply` 把精确 Sent 匹配隔离为人工对账，见[恢复后外部核对](#恢复后外部核对) |
@@ -594,10 +594,16 @@ auction-cli pm reconcile --notification-id <UUID> --command-id <UUID> --expected
 ```bash
 auction-cli mail export-evidence <evidence-id> --output /secure/evidence-<id>.json
 auction-cli mail inspect-sent <obligation-id> --output /secure/sent-<id>.json
+auction-cli mail poll-status [--world main|isekai]
+auction-cli mail skip-message --world main --mid <MID> --reason-code parse_failure \
+  --reason '<单行说明>' --actor <ID> --command-id <UUID> --acknowledge-attachments-remain \
+  [--apply --confirm 'SKIP MAIL main/<MID>']
 ```
 
 - `export-evidence` 按 Worker 日志中的 `evidence_id` 解密导出 MoogleMail 诊断归档（目录为 `[worker.mooglemail.diagnostics].directory`）。归档头部的 `key_source` 决定使用哪个密钥域的密钥环（`mail_diagnostics`、`credential` 或 `equipment`），可用 `--key-source` 限定候选域；同一域内保留的旧 key 也能解密历史证据。未配置的域跳过；已配置但密钥格式无效的域直接报配置错误，不静默换用其他域。不联网、不写数据库。
 - `inspect-sent` 只针对撤拍退回（`withdrawn_return`）义务：读取冻结的收件人、世界与装备，用该世界唯一的 active 邮件凭据只读查询 Sent 中的精确邮件，结果标记 `time_unverified`，`collected` 也不等于已送达证明。不发送、不改变履约状态。
+- `poll-status` 只读数据库，输出各世界邮箱的游标、`consecutive_failures`、最近失败码与安全详情、下次轮询时间，以及待读窗口里的 MID、到达与登记时间和是否已登记跳过；不输出发件人、主题或正文。
+- `skip-message` 为卡住整个世界收件的单封非寄售形状邮件（严格解析确定性失败，或发件人被白名单拒绝）登记人工跳过：一封一命令，`--reason-code` 取 `parse_failure`、`allowlist_block`、`other_deterministic`，`--reason` 为单行说明（不要写入邮件内容）。必须带 `--acknowledge-attachments-remain`，声明附件仍在游戏邮箱、需自行在游戏内处置；省略 `--apply` 只演练，`--apply` 还须 `--confirm 'SKIP MAIL <world>/<mid>'` 逐字确认，`--command-id` 与 `--actor` 必填。只有已在待读窗口登记、且尚无入站事实的 MID 才能登记（`not_staged`、`already_completed`、`already_skipped` 为拒绝结果）。结果未知时用同一 `--command-id` 与参数原样重试；同 ID 不同参数报 `command_id_conflict`。记录只追加，没有撤销入口。Worker 之后对清单内的 MID 不再 GET 详情，改写 `mail_operator_skipped` 的 rejected 入站事实并让游标越过它；寄售形状的邮件（主题 `consign`，或系统退件且不是可识别的结算退件）即使登记也不会被过滤，Worker 只记警告并照常读取，没有绕过开关。不产生告警，也不对附件做任何 Take、退回或重发。
 
 ### 装备损失人工收口
 

@@ -822,6 +822,7 @@ admin-mail-result-rekey-accepted = ログインキーの再発行を受け付け
 admin-mail-result-rekey-rejected = ログインキーの再発行が拒否されました。ユーザー処理結果を確認してください
 admin-mail-result-archived = 資産処理が不要なメールをアーカイブしました
 admin-mail-result-recovery-returned = 精算の返送メールを記録しました
+admin-mail-result-operator-skipped = 運用担当者が手動でスキップしました。詳細を読み込んでいないため添付数は不明で、添付がある場合はゲーム内メールボックスに残っています
 admin-mail-reason-price-invalid = 開始価格のデータが無効です。金額、指示、設定の既定値を確認してください
 admin-mail-reason-price-missing = 明示した価格指定が必要な添付をすべてカバーしていません
 admin-mail-reason-price-duplicate = 同じ添付に開始価格が重複指定されています

@@ -6,6 +6,7 @@ use std::{
 };
 
 use auction_time::Timestamp;
+use sha2::Digest as _;
 
 use super::MAX_HARD_PAGES;
 use super::reader::BoundConsignmentObservation;
@@ -122,6 +123,8 @@ pub enum MoogleMailPageMessage {
     /// 寄售候选，但严格通用解析失败（如重复原文 EID）：只有宽容观察，没有通用解析结果。
     /// 下游不得走旧路由，只能交寄售事务落成待隔离观察。
     UnparsedConsignmentCandidate(Box<MoogleMailConsignmentCandidate>),
+    /// 操作员已登记人工跳过：详情未读取，只带列表摘要；下游只写 rejected 入站事实并推进游标。
+    OperatorSkipped(Box<MoogleMailSummary>),
 }
 
 impl fmt::Debug for MoogleMailPageMessage {
@@ -134,6 +137,11 @@ impl fmt::Debug for MoogleMailPageMessage {
             Self::UnparsedConsignmentCandidate(candidate) => {
                 formatter.debug_tuple("UnparsedConsignmentCandidate").field(candidate).finish()
             }
+            Self::OperatorSkipped(summary) => formatter
+                .debug_struct("OperatorSkipped")
+                .field("external_mail_id", &summary.external_mail_id)
+                .field("world", &summary.world)
+                .finish(),
         }
     }
 }
@@ -144,6 +152,7 @@ impl MoogleMailPageMessage {
         match self {
             Self::Legacy(message) | Self::ConsignmentCandidate { message, .. } => message.world,
             Self::UnparsedConsignmentCandidate(candidate) => candidate.row.world,
+            Self::OperatorSkipped(summary) => summary.world,
         }
     }
 
@@ -153,7 +162,22 @@ impl MoogleMailPageMessage {
             Self::Legacy(message) => &message.external_mail_id,
             Self::ConsignmentCandidate { message, .. } => &message.external_mail_id,
             Self::UnparsedConsignmentCandidate(candidate) => &candidate.row.external_mail_id,
+            Self::OperatorSkipped(summary) => &summary.external_mail_id,
         }
+    }
+
+    /// 人工跳过邮件的占位内容摘要：详情未读取，摘要只由域前缀、世界、MID 与到达时间决定，
+    /// 保证非零且确定。其他变体返回 `None`。
+    pub fn operator_skip_digest(&self) -> Option<[u8; 32]> {
+        let Self::OperatorSkipped(summary) = self else { return None };
+        let mut hasher = sha2::Sha256::new();
+        hasher.update(b"auction/mail/operator-skip/v1\0");
+        hasher.update(summary.world.as_str().as_bytes());
+        hasher.update(b"\0");
+        hasher.update(summary.external_mail_id.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(summary.received_at.timestamp_nanos_opt()?.to_be_bytes());
+        Some(hasher.finalize().into())
     }
 
     /// 拆出通用解析结果；寄售候选同样先按旧信透传，严格解析失败的候选没有通用解析结果。
@@ -162,6 +186,8 @@ impl MoogleMailPageMessage {
             Self::Legacy(message) => (Some(message), None),
             Self::ConsignmentCandidate { message, candidate } => (Some(message), Some(*candidate)),
             Self::UnparsedConsignmentCandidate(candidate) => (None, Some(*candidate)),
+            // 人工跳过没有详情解析结果；下游须在拆分前单独处理该变体。
+            Self::OperatorSkipped(_) => (None, None),
         }
     }
 }

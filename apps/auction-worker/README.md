@@ -29,7 +29,7 @@ MoogleMail 默认 `poll_isolation_enabled = true`：每个世界独立运行收�
 | 邮件诊断归档 | `[worker.mooglemail.diagnostics]`（默认启用） | `credential_data_key`，否则用 `equipment_data_key` 作加密父密钥 |
 | 寄售市场解析 | 共用 `[consignment] enabled = true`（默认开启） | PostgreSQL、装备域当前数据密钥及按需保留的旧钥、固定装备来源，以及 `[web].mount_root` 下的 `RECEIPT.v1`（仅 `consignment-dev-preview` 本地调试构建免回执） |
 
-诊断归档目录默认在 Worker 配置文件旁的 `mail-diagnostics/`，按保留天数（默认 7）与总字节上限（默认 256 MiB）清理；用 `auction-cli mail export-evidence` 离线导出。周排期与早鸟期分别由 `[auction.schedule] enabled`、`[auction.schedule.early_bird] enabled` 控制，默认关闭。关闭邮件或论坛不会停用生命周期、慢速代理与结算；外部履约缺证据时保持等待，不能当作已完成。凭据不是逐项回退：配置完整的 `credential_data_key` 时只读数据库 active 凭据，未配置时邮件用 `keyenv_file` 或敏感配置 `mooglemail_cookie`、论坛用 `ehentai_cookie`。需要联合账号身份证据的流程还依赖论坛目标资料读取端口（仅论坛启用时装配）。
+诊断归档目录默认在 Worker 配置文件旁的 `mail-diagnostics/`，按保留天数（默认 7）与总字节上限（默认 256 MiB）清理；用 `auction-cli mail export-evidence` 离线导出。收件窗口在详情 GET 之前整体读取 `mail_poll_operator_skips`（查询失败整页失败关闭）：清单内且列表投影不是寄售形状的邮件不再 GET 详情，改写 `mail_operator_skipped` 的 rejected 入站事实并推进游标；整页读取因某封邮件中止时日志带 `external_mail_id`（不含正文、发件人、主题），供 `auction-cli mail skip-message` 定位。周排期与早鸟期分别由 `[auction.schedule] enabled`、`[auction.schedule.early_bird] enabled` 控制，默认关闭。关闭邮件或论坛不会停用生命周期、慢速代理与结算；外部履约缺证据时保持等待，不能当作已完成。凭据不是逐项回退：配置完整的 `credential_data_key` 时只读数据库 active 凭据，未配置时邮件用 `keyenv_file` 或敏感配置 `mooglemail_cookie`、论坛用 `ehentai_cookie`。需要联合账号身份证据的流程还依赖论坛目标资料读取端口（仅论坛启用时装配）。
 
 ## Worker control 与指标
 

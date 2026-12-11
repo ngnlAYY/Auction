@@ -19,6 +19,7 @@ use super::consignment_candidate::{
     pending_error,
 };
 use super::error::{fetch_budget_exhausted, read_journal_unavailable};
+use super::operator_skip::{LiveListIdentities, skipped_mail_ids, warn_page_aborted};
 use super::window::pending_anchor;
 use super::{MoogleMailGateway, ReadJournalContext};
 use crate::clients::mooglemail::error::{MoogleMailError, MoogleMailErrorCategory};
@@ -251,6 +252,8 @@ impl MoogleMailGateway {
         let mut seen = HashSet::new();
         let mut window = VecDeque::with_capacity(limit);
         let mut missing_list_snapshot = HashSet::new();
+        // 仅恢复窗口使用：待读行主题只存摘要，寄售形状要靠本轮列表行判断。
+        let mut live_identities = LiveListIdentities::new();
         if let Some((store, claim)) = journal {
             let pending = store
                 .pending_reads(
@@ -294,6 +297,12 @@ impl MoogleMailGateway {
             let mut resolved = HashMap::new();
             let inbox = self.recovery_rows(world, cookie, &round, false, anchor.as_ref()).await?;
             for summary in inbox.summaries() {
+                if pending.contains_key(&summary.external_mail_id) {
+                    live_identities.insert(
+                        summary.external_mail_id.clone(),
+                        (summary.sender.clone(), summary.subject.clone()),
+                    );
+                }
                 if let Some((expected_world, expected_at)) =
                     pending.remove(&summary.external_mail_id)
                     && (summary.world != expected_world || summary.received_at != expected_at)
@@ -307,6 +316,12 @@ impl MoogleMailGateway {
             if !pending.is_empty() {
                 let read = self.recovery_rows(world, cookie, &round, true, anchor.as_ref()).await?;
                 for summary in read.summaries() {
+                    if pending.contains_key(&summary.external_mail_id) {
+                        live_identities.insert(
+                            summary.external_mail_id.clone(),
+                            (summary.sender.clone(), summary.subject.clone()),
+                        );
+                    }
                     if let Some((expected_world, expected_at)) =
                         pending.remove(&summary.external_mail_id)
                         && (summary.world != expected_world || summary.received_at != expected_at)
@@ -374,8 +389,16 @@ impl MoogleMailGateway {
             )?;
         }
         let detail_deadline = deadline.checked_sub(Duration::from_millis(100)).unwrap_or(deadline);
+        // 窗口（含恢复出的旧待读行）在任何详情 GET 之前整体取一次人工跳过集合；
+        // 查询失败整页失败关闭，不放行（不变量 6）。
+        let operator_skipped = skipped_mail_ids(journal, world, &window, &live_identities).await?;
         let mut messages = Vec::with_capacity(window.len());
         for summary in window.into_iter().rev() {
+            // 人工跳过的邮件不发详情 GET，也不上报“读取详情”进度，直接交下游写 rejected 事实。
+            if operator_skipped.contains(&summary.external_mail_id) {
+                messages.push(MoogleMailPageMessage::OperatorSkipped(Box::new(summary)));
+                continue;
+            }
             self.report_poll_progress(
                 journal,
                 MailPollProgressStage::ReadingDetail,
@@ -404,7 +427,10 @@ impl MoogleMailGateway {
                     );
                     break;
                 }
-                Ok(Err(error)) => return Err(error),
+                Ok(Err(error)) => {
+                    warn_page_aborted(world, &summary.external_mail_id, error.category);
+                    return Err(error);
+                }
             };
             let parsed = self
                 .client
@@ -431,13 +457,18 @@ impl MoogleMailGateway {
                     )));
                     continue;
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    warn_page_aborted(world, &summary.external_mail_id, error.category);
+                    return Err(error);
+                }
             };
             // MID、world 与接收时间取自同一摘要，无需逐字段复核；parser 改为从页面读取时须恢复。
             // 业务身份与白名单只使用详情完整发件人；旧待读摘要的截断名称不参与授权。
             // 不匹配时保留队列，也不执行任何业务命令。
             if !self.allowed_sender(&message.sender) {
-                return Err(configuration(world, MoogleMailOperation::Inbox));
+                let error = configuration(world, MoogleMailOperation::Inbox);
+                warn_page_aborted(world, &summary.external_mail_id, error.category);
+                return Err(error);
             }
             if candidate_shaped
                 && detail_route(&message.sender, &message.subject, true) == DetailRoute::Consignment
@@ -446,7 +477,11 @@ impl MoogleMailGateway {
                 let bound =
                     match bind_candidate(self, session, world, deadline, &row, &document).await {
                         Ok(bound) => bound,
-                        Err(reason) => return Err(pending_error(world, reason)),
+                        Err(reason) => {
+                            let error = pending_error(world, reason);
+                            warn_page_aborted(world, &summary.external_mail_id, error.category);
+                            return Err(error);
+                        }
                     };
                 // 通用解析接受、观察表却存不下的发件人或收件人（见 parse_consignment_detail）：
                 // 观察字段未证明，按未解析候选交出，由寄售决定进隔离；带着通用解析结果交出
@@ -664,6 +699,15 @@ mod tests {
         ) -> ApplicationFuture<'_, ()> {
             Box::pin(async { Ok(()) })
         }
+
+        fn skipped_reads(
+            &self,
+            _claim: MailPollClaim,
+            _world_id: String,
+            _external_mail_ids: Vec<String>,
+        ) -> ApplicationFuture<'_, HashSet<String>> {
+            Box::pin(async { Ok(HashSet::new()) })
+        }
     }
 
     struct FixtureServer {
@@ -739,6 +783,19 @@ mod tests {
 <tr><th>From</th><th>Subject</th><th>Sent</th><th>Read</th></tr>
 <tr onclick="document.location='https://hentaiverse.org/?s=Bazaar&amp;ss=mm&amp;filter=read&amp;mid=900004'">
 <td>FixtureSeller</td><td>consign</td><td>2026-11-02 03:45</td><td>2026-11-02 03:45</td>
+</tr></table>
+<div id="mmail_pager"><div></div><div><span>Next &gt;</span></div></div>
+</body></html>"#
+    }
+
+    /// 单封非寄售形状邮件：主题不是 consign，列表投影不构成候选。
+    fn plain_list_page() -> &'static str {
+        r#"<!DOCTYPE html><html><body>
+<div id="world_text"><div><p>Currently playing on Persistent</p></div></div>
+<table id="mmail_list">
+<tr><th>From</th><th>Subject</th><th>Sent</th><th>Read</th></tr>
+<tr onclick="document.location='https://hentaiverse.org/?s=Bazaar&amp;ss=mm&amp;filter=read&amp;mid=900004'">
+<td>FixtureSeller</td><td>hello</td><td>2026-11-02 03:45</td><td>2026-11-02 03:45</td>
 </tr></table>
 <div id="mmail_pager"><div></div><div><span>Next &gt;</span></div></div>
 </body></html>"#
@@ -1023,6 +1080,15 @@ mod tests {
         ) -> ApplicationFuture<'_, ()> {
             Box::pin(async { Ok(()) })
         }
+
+        fn skipped_reads(
+            &self,
+            _claim: MailPollClaim,
+            _world_id: String,
+            _external_mail_ids: Vec<String>,
+        ) -> ApplicationFuture<'_, HashSet<String>> {
+            Box::pin(async { Ok(HashSet::new()) })
+        }
     }
 
     #[tokio::test]
@@ -1058,6 +1124,9 @@ mod tests {
         pending: Vec<MailPollReadSummary>,
         stage_fails: bool,
         detail_gets_at_stage: Mutex<Option<usize>>,
+        /// 预置的人工跳过 MID；`skipped_fails` 为真时查询失败。
+        skipped: Vec<String>,
+        skipped_fails: bool,
     }
 
     impl RecordingJournal {
@@ -1071,6 +1140,8 @@ mod tests {
                 pending,
                 stage_fails,
                 detail_gets_at_stage: Mutex::new(None),
+                skipped: Vec::new(),
+                skipped_fails: false,
             }
         }
     }
@@ -1100,6 +1171,28 @@ mod tests {
                     Err(ApplicationError::CapabilityUnavailable("fixture journal"))
                 } else {
                     Ok(())
+                }
+            })
+        }
+
+        fn skipped_reads(
+            &self,
+            _claim: MailPollClaim,
+            _world_id: String,
+            external_mail_ids: Vec<String>,
+        ) -> ApplicationFuture<'_, HashSet<String>> {
+            let skipped_fails = self.skipped_fails;
+            let skipped = self
+                .skipped
+                .iter()
+                .filter(|mail_id| external_mail_ids.contains(mail_id))
+                .cloned()
+                .collect();
+            Box::pin(async move {
+                if skipped_fails {
+                    Err(ApplicationError::CapabilityUnavailable("fixture journal"))
+                } else {
+                    Ok(skipped)
                 }
             })
         }
@@ -1162,6 +1255,45 @@ mod tests {
         let requests = server.requests.lock().expect("请求记录").clone();
         assert!(requests.iter().any(|request| request.contains("mid=900005")));
         assert!(!requests.iter().any(|request| request.contains("mid=900004")));
+    }
+
+    /// 不变量 4、6：清单内的非寄售形状邮件不发详情 GET，而是交出 OperatorSkipped 并推进游标。
+    #[tokio::test]
+    async fn operator_skipped_mail_gets_no_detail_request() {
+        let server = fixture_server_with_list(DUPLICATE_DETAIL, plain_list_page()).await;
+        let gateway = fixture_gateway(&server).await;
+        let mut journal = RecordingJournal::new(&server, Vec::new(), false);
+        journal.skipped = vec!["900004".to_owned()];
+        let page = claimed(&gateway, &journal).await.expect("人工跳过不得让整页失败");
+        assert_eq!(page.messages.len(), 1);
+        assert!(matches!(page.messages[0], MoogleMailPageMessage::OperatorSkipped(_)));
+        assert_eq!(page.next_cursor.as_deref(), Some("900004"));
+        assert_eq!(detail_gets(&server.requests), 0, "被跳过的 MID 不得发详情 GET");
+    }
+
+    /// 不变量 6：清单查询失败整页失败关闭，不当作“没有跳过”而放行读取详情。
+    #[tokio::test]
+    async fn skip_list_query_failure_fails_the_page_closed() {
+        let server = fixture_server_with_list(DUPLICATE_DETAIL, plain_list_page()).await;
+        let gateway = fixture_gateway(&server).await;
+        let mut journal = RecordingJournal::new(&server, Vec::new(), false);
+        journal.skipped = vec!["900004".to_owned()];
+        journal.skipped_fails = true;
+        let error = claimed(&gateway, &journal).await.expect_err("清单不可读必须失败");
+        assert_eq!(error.category, MoogleMailErrorCategory::PersistenceUnavailable);
+        assert_eq!(detail_gets(&server.requests), 0);
+    }
+
+    /// 不变量 6：寄售形状的邮件即使在清单里也不过滤，仍读取详情走寄售路径。
+    #[tokio::test]
+    async fn operator_skip_never_filters_a_candidate_shaped_mail() {
+        let server = fixture_server(SINGLE_DETAIL).await;
+        let gateway = fixture_gateway(&server).await;
+        let mut journal = RecordingJournal::new(&server, Vec::new(), false);
+        journal.skipped = vec!["900004".to_owned()];
+        let page = claimed(&gateway, &journal).await.expect("候选形状照常读取");
+        assert!(!matches!(page.messages[0], MoogleMailPageMessage::OperatorSkipped(_)));
+        assert_eq!(detail_gets(&server.requests), 1);
     }
 
     fn error(category: MoogleMailErrorCategory) -> MoogleMailError {

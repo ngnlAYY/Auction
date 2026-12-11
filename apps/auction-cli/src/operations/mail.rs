@@ -27,6 +27,34 @@ pub(crate) async fn run(config_dir: &ConfigDir, command: MailCommand) -> anyhow:
         MailCommand::ExportEvidence { evidence_id, output, key_source } => {
             export(config_dir, evidence_id, &output, key_source)
         }
+        MailCommand::PollStatus { world } => super::mail_skip::poll_status(config_dir, world).await,
+        MailCommand::SkipMessage {
+            world,
+            mid,
+            reason_code,
+            reason,
+            actor,
+            command_id,
+            acknowledge_attachments_remain,
+            apply,
+            confirm,
+        } => {
+            super::mail_skip::skip_message(
+                config_dir,
+                super::mail_skip::SkipRequest {
+                    world,
+                    mid,
+                    reason_code,
+                    reason,
+                    actor,
+                    command_id,
+                    acknowledge_attachments_remain,
+                    apply,
+                    confirm,
+                },
+            )
+            .await
+        }
         MailCommand::InspectSent { obligation_id, output } => {
             files::require_private_target(&output)?;
             super::with_worker_store(

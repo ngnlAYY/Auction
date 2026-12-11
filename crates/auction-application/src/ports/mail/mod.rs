@@ -28,6 +28,10 @@ pub use maintenance::{
     sent_list_minute_start,
 };
 pub use poll::{
+    MAIL_POLL_SUBJECT_DIGEST_PREFIX, MailPollPendingView, MailPollSkipCommand, MailPollSkipOutcome,
+    MailPollSkipReason, MailPollSkipStore, MailPollStatusView,
+};
+pub use poll::{
     MAX_MAIL_POLL_BATCH_SIZE, MAX_MAIL_POLL_DECISION_BYTES, MAX_MAIL_POLL_FAILURE_CODE_BYTES,
     MAX_MAIL_POLL_FAILURE_DETAIL_BYTES, MAX_MAIL_PROGRESS_POLLERS, MailPollBatch, MailPollClaim,
     MailPollCompletion, MailPollIntake, MailPollProgressFailure, MailPollProgressObserver,
