@@ -30,17 +30,13 @@ pub(super) fn validate_business_config(
             validate_worlds(worlds)?;
             validate_runtime_equipment_filter(equipment_filter)
         }
-        _ => Err(AdminRuntimeConfigError::InvalidDocument(
-            "worlds 与 equipment_filter 必须同时配置".to_owned(),
-        )),
+        _ => Err(AdminRuntimeConfigError::invalid("worlds 与 equipment_filter 必须同时配置")),
     }
 }
 
 fn validate_worlds(config: &AdminRuntimeWorldsConfig) -> Result<(), AdminRuntimeConfigError> {
     if !config.main.enabled && !config.isekai.enabled {
-        return Err(AdminRuntimeConfigError::InvalidDocument(
-            "worlds 至少必须启用 main 或 isekai".to_owned(),
-        ));
+        return Err(AdminRuntimeConfigError::invalid("worlds 至少必须启用 main 或 isekai"));
     }
     validate_runtime_world("main", &config.main)?;
     validate_runtime_world("isekai", &config.isekai)
@@ -51,14 +47,14 @@ fn validate_runtime_world(
     config: &AdminRuntimeWorldConfig,
 ) -> Result<(), AdminRuntimeConfigError> {
     if config.sender_allowlist.len() > 1000 {
-        return Err(AdminRuntimeConfigError::InvalidDocument(format!(
+        return Err(AdminRuntimeConfigError::invalid(format!(
             "worlds.{name}.sender_allowlist 最多 1000 项"
         )));
     }
     let mut senders = HashSet::with_capacity(config.sender_allowlist.len());
     for sender in &config.sender_allowlist {
         if !valid_runtime_identity(sender) || !senders.insert(sender.as_str()) {
-            return Err(AdminRuntimeConfigError::InvalidDocument(format!(
+            return Err(AdminRuntimeConfigError::invalid(format!(
                 "worlds.{name}.sender_allowlist 含有重复或无效身份"
             )));
         }
@@ -96,7 +92,7 @@ fn validate_runtime_equipment_filter(
             "equipment_filter token 必须是唯一、非空、无首尾空白且不含控制字符的 1 至 128 字节文本"
         }
     };
-    Err(AdminRuntimeConfigError::InvalidDocument(message.to_owned()))
+    Err(AdminRuntimeConfigError::invalid(message.to_owned()))
 }
 
 fn valid_runtime_identity(value: &str) -> bool {
@@ -111,7 +107,7 @@ pub(super) fn validate_listener(
         || (!config.runtime_directory.is_empty() && !valid_text(&config.runtime_directory, 512))
         || (!config.socket_path.is_empty() && !valid_text(&config.socket_path, 512))
     {
-        return Err(AdminRuntimeConfigError::InvalidDocument("listener 字段无效".to_owned()));
+        return Err(AdminRuntimeConfigError::invalid("listener 字段无效"));
     }
     match config.mode {
         AdminRuntimeListenMode::Tcp => {
@@ -120,9 +116,7 @@ pub(super) fn validate_listener(
                 || !config.socket_path.is_empty()
                 || config.address.parse::<std::net::SocketAddr>().is_err()
             {
-                return Err(AdminRuntimeConfigError::InvalidDocument(
-                    "TCP listener 字段无效".to_owned(),
-                ));
+                return Err(AdminRuntimeConfigError::invalid("TCP listener 字段无效"));
             }
         }
         AdminRuntimeListenMode::Unix => {
@@ -137,9 +131,8 @@ pub(super) fn validate_listener(
                 || Path::new(&config.socket_path).parent()
                     != Some(Path::new(&config.runtime_directory))
             {
-                return Err(AdminRuntimeConfigError::InvalidDocument(
-                    "Unix listener 必须提供规范化的 runtime_directory、socket_path 和 group"
-                        .to_owned(),
+                return Err(AdminRuntimeConfigError::invalid(
+                    "Unix listener 必须提供规范化的 runtime_directory、socket_path 和 group",
                 ));
             }
         }
@@ -151,9 +144,7 @@ pub(super) fn validate_dashboard_mailboxes(
     mailboxes: &[AdminRuntimeDashboardMailbox],
 ) -> Result<(), AdminRuntimeConfigError> {
     if mailboxes.len() > 2 {
-        return Err(AdminRuntimeConfigError::InvalidDocument(
-            "dashboard_mailboxes 最多只能配置两个 world".to_owned(),
-        ));
+        return Err(AdminRuntimeConfigError::invalid("dashboard_mailboxes 最多只能配置两个 world"));
     }
     for (index, mailbox) in mailboxes.iter().enumerate() {
         if !matches!(mailbox.world_id.as_str(), "main" | "isekai")
@@ -162,8 +153,8 @@ pub(super) fn validate_dashboard_mailboxes(
                 previous.world_id == mailbox.world_id || previous.mailbox_key == mailbox.mailbox_key
             })
         {
-            return Err(AdminRuntimeConfigError::InvalidDocument(
-                "dashboard_mailboxes 的 world_id/mailbox_key 无效或重复".to_owned(),
+            return Err(AdminRuntimeConfigError::invalid(
+                "dashboard_mailboxes 的 world_id/mailbox_key 无效或重复",
             ));
         }
     }
@@ -181,9 +172,7 @@ pub(super) fn validate_equipment_source(
         || config.allowlist_enabled && config.allowed_hosts.is_empty()
         || config.allowlist_enabled && config.allowed_path_prefixes.is_empty()
     {
-        return Err(AdminRuntimeConfigError::InvalidDocument(
-            "equipment_source 边界无效".to_owned(),
-        ));
+        return Err(AdminRuntimeConfigError::invalid("equipment_source 边界无效"));
     }
     if config.allowed_hosts.iter().enumerate().any(|(index, host)| {
         !valid_allowlist_host(host) || config.allowed_hosts[..index].contains(host)
@@ -191,9 +180,7 @@ pub(super) fn validate_equipment_source(
         !valid_allowlist_path_prefix(prefix)
             || config.allowed_path_prefixes[..index].contains(prefix)
     }) {
-        return Err(AdminRuntimeConfigError::InvalidDocument(
-            "equipment_source allowlist 格式无效".to_owned(),
-        ));
+        return Err(AdminRuntimeConfigError::invalid("equipment_source allowlist 格式无效"));
     }
     Ok(())
 }
@@ -210,7 +197,7 @@ pub(super) fn validate_security(
         || config.allowed_origins.len() > 16
         || config.trusted_proxy_cidrs.len() > 64
     {
-        return Err(AdminRuntimeConfigError::InvalidDocument("security 边界无效".to_owned()));
+        return Err(AdminRuntimeConfigError::invalid("security 边界无效"));
     }
     if config.allowed_origins_enabled
         && config.allowed_origins.iter().any(|origin| !valid_origin(origin))
@@ -221,22 +208,18 @@ pub(super) fn validate_security(
                 .enumerate()
                 .any(|(index, origin)| config.allowed_origins[..index].contains(origin))
     {
-        return Err(AdminRuntimeConfigError::InvalidDocument(
-            "security.allowed_origins 无效".to_owned(),
-        ));
+        return Err(AdminRuntimeConfigError::invalid("security.allowed_origins 无效"));
     }
     for (index, value) in config.trusted_proxy_cidrs.iter().enumerate() {
         let Ok(network) = value.parse::<IpCidr>() else {
-            return Err(AdminRuntimeConfigError::InvalidDocument(
-                "security.trusted_proxy_cidrs 无效".to_owned(),
-            ));
+            return Err(AdminRuntimeConfigError::invalid("security.trusted_proxy_cidrs 无效"));
         };
         if network.prefix_length() == 0
             || network.to_string() != *value
             || config.trusted_proxy_cidrs[..index].iter().any(|existing| existing == value)
         {
-            return Err(AdminRuntimeConfigError::InvalidDocument(
-                "security.trusted_proxy_cidrs 必须规范且不能重复".to_owned(),
+            return Err(AdminRuntimeConfigError::invalid(
+                "security.trusted_proxy_cidrs 必须规范且不能重复",
             ));
         }
     }
@@ -252,7 +235,7 @@ pub(super) fn validate_session(
         || config.max_public_sessions == 0
         || config.max_public_sessions > 100
     {
-        return Err(AdminRuntimeConfigError::InvalidDocument("session 边界无效".to_owned()));
+        return Err(AdminRuntimeConfigError::invalid("session 边界无效"));
     }
     Ok(())
 }
@@ -270,7 +253,7 @@ pub(super) fn validate_tracing(
         || config.enabled && !valid_http_url(&config.endpoint)
         || !config.enabled && !config.endpoint.is_empty() && !valid_http_url(&config.endpoint)
     {
-        return Err(AdminRuntimeConfigError::InvalidDocument("tracing 边界无效".to_owned()));
+        return Err(AdminRuntimeConfigError::invalid("tracing 边界无效"));
     }
     Ok(())
 }
@@ -286,7 +269,7 @@ pub(super) fn validate_unix_path(value: &str, field: &str) -> Result<(), AdminRu
         || value.contains("//")
         || value.split('/').any(|segment| segment == "." || segment == "..")
     {
-        return Err(AdminRuntimeConfigError::InvalidDocument(format!("{field} 无效")));
+        return Err(AdminRuntimeConfigError::invalid(format!("{field} 无效")));
     }
     Ok(())
 }
@@ -428,9 +411,7 @@ fn valid_http_url(value: &str) -> bool {
 /// bot 显示名必须是非空单行文本，最多 16 个且大小写不重复。
 pub(super) fn validate_bot_players(players: &[String]) -> Result<(), AdminRuntimeConfigError> {
     if players.len() > 16 {
-        return Err(AdminRuntimeConfigError::InvalidDocument(
-            "bot_players 最多允许 16 个显示名".to_owned(),
-        ));
+        return Err(AdminRuntimeConfigError::invalid("bot_players 最多允许 16 个显示名"));
     }
     let mut seen = std::collections::BTreeSet::new();
     for player in players {
@@ -440,14 +421,12 @@ pub(super) fn validate_bot_players(players: &[String]) -> Result<(), AdminRuntim
             || trimmed != player
             || player.chars().any(char::is_control)
         {
-            return Err(AdminRuntimeConfigError::InvalidDocument(
-                "bot_players 显示名必须是 1-64 字节的单行文本且不含首尾空白".to_owned(),
+            return Err(AdminRuntimeConfigError::invalid(
+                "bot_players 显示名必须是 1-64 字节的单行文本且不含首尾空白",
             ));
         }
         if !seen.insert(trimmed.to_ascii_lowercase()) {
-            return Err(AdminRuntimeConfigError::InvalidDocument(
-                "bot_players 显示名不能大小写重复".to_owned(),
-            ));
+            return Err(AdminRuntimeConfigError::invalid("bot_players 显示名不能大小写重复"));
         }
     }
     Ok(())

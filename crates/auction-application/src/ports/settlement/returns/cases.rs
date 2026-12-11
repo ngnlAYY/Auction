@@ -26,38 +26,28 @@ pub const MAX_SETTLEMENT_RETURN_OFFSET: i64 = 10_000;
 /// Admin actor 标识的长度上限。
 const MAX_ACTOR_BYTES: usize = 128;
 
-/// 退件资产当前位置闭集；详情与资产对账使用同一组名称，互斥且不重复计数。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SettlementReturnAssetLocation {
-    /// 来源或绑定未证明：资产（如有）不属于任何已证明的责任。
-    Unverified,
-    /// 已绑定，资产仍在 Bot 收件箱（退回待领取，含留箱结案）。
-    ReturnedInInbox,
-    /// Take 已提交，资产仍在收件箱。
-    TakeInProgress,
-    /// Take 结果未知：位置未知，等待系统可验证证明。
-    LocationUnknown,
-    /// 已领回，等待补寄。
-    TakenAwaitingResend,
-    /// 已领回，替原权利人代管。
-    TakenInCustody,
-    /// 已补寄，新派发外发在途。
-    ResentInTransit,
+auction_domain::closed_enum! {
+    /// 退件资产当前位置闭集；详情与资产对账使用同一组名称，互斥且不重复计数。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum SettlementReturnAssetLocation {
+        /// 来源或绑定未证明：资产（如有）不属于任何已证明的责任。
+        Unverified => "unverified",
+        /// 已绑定，资产仍在 Bot 收件箱（退回待领取，含留箱结案）。
+        ReturnedInInbox => "returned_in_inbox",
+        /// Take 已提交，资产仍在收件箱。
+        TakeInProgress => "take_in_progress",
+        /// Take 结果未知：位置未知，等待系统可验证证明。
+        LocationUnknown => "location_unknown",
+        /// 已领回，等待补寄。
+        TakenAwaitingResend => "taken_awaiting_resend",
+        /// 已领回，替原权利人代管。
+        TakenInCustody => "taken_in_custody",
+        /// 已补寄，新派发外发在途。
+        ResentInTransit => "resent_in_transit",
+    }
 }
 
 impl SettlementReturnAssetLocation {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Unverified => "unverified",
-            Self::ReturnedInInbox => "returned_in_inbox",
-            Self::TakeInProgress => "take_in_progress",
-            Self::LocationUnknown => "location_unknown",
-            Self::TakenAwaitingResend => "taken_awaiting_resend",
-            Self::TakenInCustody => "taken_in_custody",
-            Self::ResentInTransit => "resent_in_transit",
-        }
-    }
-
     /// 由案件状态与绑定推出资产位置；同一事实只落在一个位置。
     pub const fn of(status: SettlementReturnCaseStatus, bound: bool) -> Self {
         use SettlementReturnCaseStatus as S;

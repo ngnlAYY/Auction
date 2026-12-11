@@ -302,15 +302,14 @@ impl AdminRuntimeDocument {
         validate_security(&self.security)?;
         if self.security.allowed_origins_enabled && self.security.allowed_origins.is_empty() {
             if self.listener.mode != AdminRuntimeListenMode::Tcp {
-                return Err(AdminRuntimeConfigError::InvalidDocument(
-                    "Unix listener 启用 origin allowlist 时必须显式配置 security.allowed_origins"
-                        .to_owned(),
+                return Err(AdminRuntimeConfigError::invalid(
+                    "Unix listener 启用 origin allowlist 时必须显式配置 security.allowed_origins",
                 ));
             }
             let address = self.tcp_address()?;
             if address.ip().is_unspecified() {
-                return Err(AdminRuntimeConfigError::InvalidDocument(
-                    "未指定 TCP listener 无法推导浏览器 origin".to_owned(),
+                return Err(AdminRuntimeConfigError::invalid(
+                    "未指定 TCP listener 无法推导浏览器 origin",
                 ));
             }
         }
@@ -318,13 +317,13 @@ impl AdminRuntimeDocument {
             && self.listener.mode == AdminRuntimeListenMode::Tcp
             && !self.tcp_address()?.ip().is_loopback()
         {
-            return Err(AdminRuntimeConfigError::InvalidDocument(
-                "启用 metrics 时 Admin listener 必须使用 loopback TCP 或 Unix".to_owned(),
+            return Err(AdminRuntimeConfigError::invalid(
+                "启用 metrics 时 Admin listener 必须使用 loopback TCP 或 Unix",
             ));
         }
         if self.security.trusted_unix_proxy && self.listener.mode != AdminRuntimeListenMode::Unix {
-            return Err(AdminRuntimeConfigError::InvalidDocument(
-                "security.trusted_unix_proxy 只能在 Unix listener 模式启用".to_owned(),
+            return Err(AdminRuntimeConfigError::invalid(
+                "security.trusted_unix_proxy 只能在 Unix listener 模式启用",
             ));
         }
         validate_bot_players(&self.bot_players)?;
@@ -337,8 +336,8 @@ impl AdminRuntimeDocument {
         validate_unix_path(&self.worker_control.socket_path, "worker_control.socket_path")?;
         // 与 Worker 绑定同一规则：Worker 不会绑定的路径在保存时就拒绝，不留到请求时才 503。
         if !valid_control_socket_path(Path::new(&self.worker_control.socket_path)) {
-            return Err(AdminRuntimeConfigError::InvalidDocument(
-                "worker_control.socket_path 须是规范化绝对路径且不超过 100 字节".to_owned(),
+            return Err(AdminRuntimeConfigError::invalid(
+                "worker_control.socket_path 须是规范化绝对路径且不超过 100 字节",
             ));
         }
         if let Some(operations) = &self.operations {
@@ -353,8 +352,8 @@ impl AdminRuntimeDocument {
                     _ => false,
                 };
                 if !enabled {
-                    return Err(AdminRuntimeConfigError::InvalidDocument(
-                        "operations.alerts.world_id 必须属于已启用的入站 world".to_owned(),
+                    return Err(AdminRuntimeConfigError::invalid(
+                        "operations.alerts.world_id 必须属于已启用的入站 world",
                     ));
                 }
             }
@@ -455,15 +454,12 @@ impl AdminRuntimeDocument {
     /// 返回用于启动时覆盖 Admin 普通配置的 TCP 地址；Unix 模式没有 TCP 地址。
     pub fn tcp_address(&self) -> Result<std::net::SocketAddr, AdminRuntimeConfigError> {
         if self.listener.mode != AdminRuntimeListenMode::Tcp {
-            return Err(AdminRuntimeConfigError::InvalidDocument(
-                "Unix runtime listener 不提供 TCP 地址".to_owned(),
-            ));
+            return Err(AdminRuntimeConfigError::invalid("Unix runtime listener 不提供 TCP 地址"));
         }
-        self.listener.address.parse().map_err(|_| {
-            AdminRuntimeConfigError::InvalidDocument(
-                "listener.address 不是有效 TCP 地址".to_owned(),
-            )
-        })
+        self.listener
+            .address
+            .parse()
+            .map_err(|_| AdminRuntimeConfigError::invalid("listener.address 不是有效 TCP 地址"))
     }
 }
 

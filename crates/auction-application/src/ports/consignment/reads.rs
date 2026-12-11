@@ -1,6 +1,5 @@
 //! 寄售分权读模型、筛选、分页与登记可用性。
 
-use std::fmt;
 use std::str::FromStr;
 
 use auction_domain::consignment::{
@@ -17,22 +16,14 @@ use crate::ports::consignment::errors::{ConsignmentError, ConsignmentFuture};
 use crate::ports::consignment::projection::PrivateListingView;
 use crate::ports::core::valid_page_window;
 
-/// 寄售查询的世界闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ListingWorld {
-    /// 常驻世界。
-    Main,
-    /// 赛季世界。
-    Isekai,
-}
-
-impl ListingWorld {
-    /// 数据库和查询契约使用的世界代码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Main => "main",
-            Self::Isekai => "isekai",
-        }
+auction_domain::closed_enum! {
+    /// 寄售查询的世界闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ListingWorld {
+        /// 常驻世界。
+        Main => "main",
+        /// 赛季世界。
+        Isekai => "isekai",
     }
 }
 
@@ -48,25 +39,16 @@ impl FromStr for ListingWorld {
     }
 }
 
-/// 公开寄售目录可筛选的挂单状态闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PublicListingStateFilter {
-    /// 已代管上架，可直接购买。
-    Available,
-    /// 寄售待寄件。
-    AwaitingDeposit,
-    /// 直售展示中。
-    Displayed,
-}
-
-impl PublicListingStateFilter {
-    /// 数据库和查询契约使用的状态代码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Available => "available",
-            Self::AwaitingDeposit => "awaiting_deposit",
-            Self::Displayed => "displayed",
-        }
+auction_domain::closed_enum! {
+    /// 公开寄售目录可筛选的挂单状态闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum PublicListingStateFilter {
+        /// 已代管上架，可直接购买。
+        Available => "available",
+        /// 寄售待寄件。
+        AwaitingDeposit => "awaiting_deposit",
+        /// 直售展示中。
+        Displayed => "displayed",
     }
 }
 
@@ -83,35 +65,23 @@ impl FromStr for PublicListingStateFilter {
     }
 }
 
-/// 公开寄售目录支持的排序方式闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PublicListingSort {
-    /// 按最近更新时间倒序，同时间按 ID 倒序。
-    #[default]
-    UpdatedDesc,
-    /// 按价格升序，同价按更新时间倒序、ID 倒序。
-    PriceAsc,
-    /// 按价格降序，同价按更新时间倒序、ID 倒序。
-    PriceDesc,
-    /// 按装备等级降序（无等级置后），同级按更新时间倒序、ID 倒序。
-    LevelDesc,
-    /// 按装备等级升序（无等级置后），同级按更新时间倒序、ID 倒序。
-    LevelAsc,
-    /// 按截止时间升序，同截止按更新时间倒序、ID 倒序。
-    ExpiresAsc,
-}
-
-impl PublicListingSort {
-    /// 查询契约使用的排序代码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::UpdatedDesc => "updated_desc",
-            Self::PriceAsc => "price_asc",
-            Self::PriceDesc => "price_desc",
-            Self::LevelDesc => "level_desc",
-            Self::LevelAsc => "level_asc",
-            Self::ExpiresAsc => "expires_asc",
-        }
+auction_domain::closed_enum! {
+    /// 公开寄售目录支持的排序方式闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    pub enum PublicListingSort {
+        /// 按最近更新时间倒序，同时间按 ID 倒序。
+        #[default]
+        UpdatedDesc => "updated_desc",
+        /// 按价格升序，同价按更新时间倒序、ID 倒序。
+        PriceAsc => "price_asc",
+        /// 按价格降序，同价按更新时间倒序、ID 倒序。
+        PriceDesc => "price_desc",
+        /// 按装备等级降序（无等级置后），同级按更新时间倒序、ID 倒序。
+        LevelDesc => "level_desc",
+        /// 按装备等级升序（无等级置后），同级按更新时间倒序、ID 倒序。
+        LevelAsc => "level_asc",
+        /// 按截止时间升序，同截止按更新时间倒序、ID 倒序。
+        ExpiresAsc => "expires_asc",
     }
 }
 
@@ -213,12 +183,8 @@ const MAX_LISTING_CATEGORIES: usize = 7;
 #[derive(Clone, PartialEq, Eq)]
 pub struct ListingCategoryFilter(Vec<String>);
 
-impl fmt::Debug for ListingCategoryFilter {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // 不变量 7：自由筛选文本可能被误填为装备 URL，禁止原样调试输出。
-        formatter.write_str("[REDACTED]")
-    }
-}
+// 不变量 7：自由筛选文本可能被误填为装备 URL，禁止原样调试输出。
+auction_domain::redacted_debug!(ListingCategoryFilter);
 
 impl ListingCategoryFilter {
     /// 解析逗号分隔的分类；单个值即旧写法。每项最多 128 UTF-8 字节，去重后保持首次出现
@@ -252,12 +218,8 @@ const MAX_LISTING_NAME_TERMS: usize = MAX_PUBLIC_HISTORY_NAME_TERMS;
 #[derive(Clone, PartialEq, Eq)]
 pub struct ListingNameQuery(Vec<String>);
 
-impl fmt::Debug for ListingNameQuery {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // 不变量 7：自由筛选文本可能被误填为装备 URL，禁止原样调试输出。
-        formatter.write_str("[REDACTED]")
-    }
-}
+// 不变量 7：自由筛选文本可能被误填为装备 URL，禁止原样调试输出。
+auction_domain::redacted_debug!(ListingNameQuery);
 
 impl ListingNameQuery {
     /// 校验整串最多 80 个 Unicode 字符，再按空白或英文逗号拆成片段（与价格历史同口径）：

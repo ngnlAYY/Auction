@@ -1,6 +1,5 @@
 //! 全局解析许可、持久工作租约及发送前围栏。
 
-use std::fmt;
 use std::time::Duration;
 
 use auction_domain::consignment::{ListingEquipmentIdentity, ListingVersion};
@@ -71,14 +70,7 @@ impl LookupFence {
     }
 }
 
-impl fmt::Debug for LookupFence {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("LookupFence")
-            .field("work_id", &self.work_id)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(LookupFence { work_id, .. });
 
 /// 已验证的领取预算，由 Worker 装配提供。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -11,24 +11,14 @@ use super::value::{
 use crate::ports::admin::AdminCredentialImportSource;
 use crate::ports::core::RequestHash;
 
-/// 凭据管理命令闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AdminCredentialCommandKind {
-    Import,
-    Rename,
-    SetStatus,
-    Delete,
-}
-
-impl AdminCredentialCommandKind {
-    /// 返回命令账本与审计使用的稳定字符串。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Import => "import",
-            Self::Rename => "rename",
-            Self::SetStatus => "set_status",
-            Self::Delete => "delete",
-        }
+auction_domain::closed_enum! {
+    /// 凭据管理命令闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum AdminCredentialCommandKind {
+        Import => "import",
+        Rename => "rename",
+        SetStatus => "set_status",
+        Delete => "delete",
     }
 }
 

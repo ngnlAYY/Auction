@@ -11,37 +11,29 @@ use crate::ports::consignment::errors::ConsignmentFuture;
 use crate::ports::consignment::scan::{ScanCursor, ScanPage};
 use crate::ports::core::RequestHash;
 
-/// 恢复处置系统命令的操作闭集；账本 `operation` 码。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RecoveryOperation {
-    /// 对一次精确 Take 消费作出退回处置。
-    ResolveReturn,
-    /// 对未付收回处置作出自动重列决定。
-    AutoRelist,
-    /// 建立或作废付款提醒。
-    Remind,
-    /// 执行已固定的寄售处罚的账号效果（actor worker，目标 sanction）。
-    ApplySanction,
-    /// 解禁后买家周期重置（actor system，目标 buyer_cycle）。
-    ResetCycle,
-    /// 合格退回达阈值时同事务固定待执行处罚（actor worker，目标 buyer_cycle，回执 `sanction_pending`）。
-    OpenSanction,
-    /// 受限权利通知的派发结果（actor worker，目标 notice_work，回执 `notice_sent/unknown/suppressed`）。
-    DeliverRightNotice,
+auction_domain::closed_enum! {
+    [all]
+    /// 恢复处置系统命令的操作闭集；账本 `operation` 码。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum RecoveryOperation {
+        /// 对一次精确 Take 消费作出退回处置。
+        ResolveReturn => "resolve_return",
+        /// 对未付收回处置作出自动重列决定。
+        AutoRelist => "auto_relist",
+        /// 建立或作废付款提醒。
+        Remind => "remind",
+        /// 执行已固定的寄售处罚的账号效果（actor worker，目标 sanction）。
+        ApplySanction => "apply_sanction",
+        /// 解禁后买家周期重置（actor system，目标 buyer_cycle）。
+        ResetCycle => "reset_cycle",
+        /// 合格退回达阈值时同事务固定待执行处罚（actor worker，目标 buyer_cycle，回执 `sanction_pending`）。
+        OpenSanction => "open_sanction",
+        /// 受限权利通知的派发结果（actor worker，目标 notice_work，回执 `notice_sent/unknown/suppressed`）。
+        DeliverRightNotice => "deliver_right_notice",
+    }
 }
 
 impl RecoveryOperation {
-    /// 全部操作；账本 `operation` 闭集必须逐项对应（PG 对照测试核对）。
-    pub const ALL: [Self; 7] = [
-        Self::ResolveReturn,
-        Self::AutoRelist,
-        Self::Remind,
-        Self::ApplySanction,
-        Self::ResetCycle,
-        Self::OpenSanction,
-        Self::DeliverRightNotice,
-    ];
-
     /// 账本 `actor_kind`：解禁重置由系统发起，其余是 Worker 的系统命令。
     pub const fn actor_kind(self) -> &'static str {
         match self {
@@ -52,19 +44,6 @@ impl RecoveryOperation {
             | Self::ApplySanction
             | Self::OpenSanction
             | Self::DeliverRightNotice => "worker",
-        }
-    }
-
-    /// 稳定账本码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ResolveReturn => "resolve_return",
-            Self::AutoRelist => "auto_relist",
-            Self::Remind => "remind",
-            Self::ApplySanction => "apply_sanction",
-            Self::ResetCycle => "reset_cycle",
-            Self::OpenSanction => "open_sanction",
-            Self::DeliverRightNotice => "deliver_right_notice",
         }
     }
 }

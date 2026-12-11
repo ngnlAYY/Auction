@@ -89,15 +89,7 @@ pub struct PublicLoginResult {
     pub identity: PublicSessionIdentity,
 }
 
-impl std::fmt::Debug for PublicLoginResult {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("PublicLoginResult")
-            .field("token", &"[REDACTED]")
-            .field("identity", &self.identity)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(PublicLoginResult |v| { "token" => "[REDACTED]", identity });
 
 #[derive(Debug, Clone)]
 pub struct AdminSessionIdentity {
@@ -125,16 +117,11 @@ pub struct AdminLoginResult {
     pub identity: AdminSessionIdentity,
 }
 
-impl std::fmt::Debug for AdminLoginResult {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("AdminLoginResult")
-            .field("token", &"[REDACTED]")
-            .field("csrf_token", &"[REDACTED]")
-            .field("identity", &self.identity)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(AdminLoginResult |v| {
+    "token" => "[REDACTED]",
+    "csrf_token" => "[REDACTED]",
+    identity,
+});
 
 /// users owner 的登录认证窄端口。
 pub trait PublicLoginAuthenticator: Send + Sync {

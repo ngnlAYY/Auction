@@ -77,8 +77,6 @@ impl AdminRuntimeEconomicsConfig {
         }
         .validate()
         // 保留领域模板的字段级原因，避免所有模板内失败都退化成同一句泛化文案。
-        .map_err(|error| {
-            AdminRuntimeConfigError::InvalidDocument(format!("operations.economics: {error}"))
-        })
+        .map_err(|error| AdminRuntimeConfigError::invalid(format!("operations.economics: {error}")))
     }
 }

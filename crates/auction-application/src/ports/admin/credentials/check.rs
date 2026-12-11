@@ -8,32 +8,14 @@ use crate::ports::admin::{
 };
 use crate::ports::core::ApplicationFuture;
 
-/// 认证探测的闭集结果；网络、限流和协议变化不能伪装成凭据失效。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AdminCredentialCheckStatus {
-    Valid,
-    Invalid,
-    Inconclusive,
-}
-
-impl AdminCredentialCheckStatus {
-    /// 返回稳定的安全状态码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Valid => "valid",
-            Self::Invalid => "invalid",
-            Self::Inconclusive => "inconclusive",
-        }
-    }
-
-    /// 解析 [`Self::as_str`] 的稳定状态码；其他取值返回 `None`，不猜测近似状态。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "valid" => Some(Self::Valid),
-            "invalid" => Some(Self::Invalid),
-            "inconclusive" => Some(Self::Inconclusive),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// 认证探测的闭集结果；网络、限流和协议变化不能伪装成凭据失效。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum AdminCredentialCheckStatus {
+        Valid => "valid",
+        Invalid => "invalid",
+        Inconclusive => "inconclusive",
     }
 }
 

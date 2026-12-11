@@ -12,19 +12,12 @@ use crate::ports::consignment::deposit::commands::{
 use crate::ports::consignment::errors::ConsignmentFuture;
 use crate::ports::core::RequestHash;
 
-/// 季前通知种类；目前只有撤回通知。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SeasonNoticeKind {
-    /// 提示卖家可在季末前撤回。
-    PrecloseWithdrawal,
-}
-
-impl SeasonNoticeKind {
-    /// 稳定 wire 码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::PrecloseWithdrawal => "preclose_withdrawal",
-        }
+auction_domain::closed_enum! {
+    /// 季前通知种类；目前只有撤回通知。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum SeasonNoticeKind {
+        /// 提示卖家可在季末前撤回。
+        PrecloseWithdrawal => "preclose_withdrawal",
     }
 }
 

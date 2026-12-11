@@ -13,25 +13,15 @@ pub const MAX_PUBLIC_PRICE_HISTORY_OFFSET: i64 = 10_000;
 /// Public 价格历史单页的最大条数。
 pub const MAX_PUBLIC_PRICE_HISTORY_LIMIT: i64 = 200;
 
-/// 成交历史编号页的服务端排序闭集；旧游标只对应默认的成交时间倒序。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum PublicPriceHistorySort {
-    #[default]
-    ClosedDesc,
-    ClosedAsc,
-    PriceDesc,
-    PriceAsc,
-}
-
-impl PublicPriceHistorySort {
-    /// 返回 HTTP 与存储共用的固定排序名称，不接受自由 SQL 片段。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ClosedDesc => "closed_desc",
-            Self::ClosedAsc => "closed_asc",
-            Self::PriceDesc => "price_desc",
-            Self::PriceAsc => "price_asc",
-        }
+auction_domain::closed_enum! {
+    /// 成交历史编号页的服务端排序闭集；旧游标只对应默认的成交时间倒序。
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    pub enum PublicPriceHistorySort {
+        #[default]
+        ClosedDesc => "closed_desc",
+        ClosedAsc => "closed_asc",
+        PriceDesc => "price_desc",
+        PriceAsc => "price_asc",
     }
 }
 

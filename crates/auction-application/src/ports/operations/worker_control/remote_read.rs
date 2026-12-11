@@ -20,34 +20,22 @@ pub const WORKER_REMOTE_READ_TIMEOUT_SECONDS: u64 = 180;
 /// 恢复核对的总超时（秒）；多页列表与多个论坛主题共用一次请求。
 pub const WORKER_RECOVERY_SCAN_TIMEOUT_SECONDS: u64 = 900;
 
-/// 远端只读的稳定错误分类；不携带远端正文、Cookie 或凭据。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkerRemoteReadError {
-    /// 主动暂停外部访问；命令未发往远端。
-    Paused,
-    /// 恢复后核对要求先暂停外部访问；未暂停时不得扫描远端。
-    NotPaused,
-    /// Worker control 未启用、socket 不存在或对端明确不可用。
-    Unavailable,
-    /// 超过有界超时。
-    Timeout,
-    /// 对端协议版本或响应形状不受支持。
-    Incompatible,
-    /// 目标或参数无效。
-    Invalid,
-}
-
-impl WorkerRemoteReadError {
-    /// 返回稳定名称，用于诊断与 CLI 输出。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Paused => "external_access_paused",
-            Self::NotPaused => "external_access_not_paused",
-            Self::Unavailable => "worker_control_unavailable",
-            Self::Timeout => "worker_control_timeout",
-            Self::Incompatible => "worker_control_incompatible",
-            Self::Invalid => "invalid_remote_read_request",
-        }
+auction_domain::closed_enum! {
+    /// 远端只读的稳定错误分类；不携带远端正文、Cookie 或凭据。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum WorkerRemoteReadError {
+        /// 主动暂停外部访问；命令未发往远端。
+        Paused => "external_access_paused",
+        /// 恢复后核对要求先暂停外部访问；未暂停时不得扫描远端。
+        NotPaused => "external_access_not_paused",
+        /// Worker control 未启用、socket 不存在或对端明确不可用。
+        Unavailable => "worker_control_unavailable",
+        /// 超过有界超时。
+        Timeout => "worker_control_timeout",
+        /// 对端协议版本或响应形状不受支持。
+        Incompatible => "worker_control_incompatible",
+        /// 目标或参数无效。
+        Invalid => "invalid_remote_read_request",
     }
 }
 

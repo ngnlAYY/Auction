@@ -65,57 +65,25 @@ pub(super) fn is_recovery_blacklist_identity(reason: &str, actor: &str) -> bool 
 /// 写入 settlement recovery action 的黑名单完成证明类型。
 pub const RECOVERY_BUYER_BLACKLIST_PROOF_KIND: &str = "users_recovery_buyer_blacklisted";
 
-/// Admin 用户状态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AdminUserStatus {
-    Active,
-    Blacklisted,
-}
-
-impl AdminUserStatus {
-    /// 返回数据库与 HTTP 契约使用的稳定字符串。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Active => "active",
-            Self::Blacklisted => "blacklisted",
-        }
-    }
-
-    /// 从数据库字符串解析闭集状态。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "active" => Some(Self::Active),
-            "blacklisted" => Some(Self::Blacklisted),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// Admin 用户状态。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AdminUserStatus {
+        Active => "active",
+        Blacklisted => "blacklisted",
     }
 }
 
-/// Admin 登录 key 状态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AdminUserKeyStatus {
-    Active,
-    Revoked,
-}
-
-impl AdminUserKeyStatus {
-    /// 返回数据库和 HTTP 契约使用的稳定字符串。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Active => "active",
-            Self::Revoked => "revoked",
-        }
-    }
-
-    /// 从数据库字符串解析闭集状态。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "active" => Some(Self::Active),
-            "revoked" => Some(Self::Revoked),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// Admin 登录 key 状态。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AdminUserKeyStatus {
+        Active => "active",
+        Revoked => "revoked",
     }
 }
 

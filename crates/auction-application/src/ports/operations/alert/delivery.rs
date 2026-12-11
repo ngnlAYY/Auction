@@ -194,43 +194,25 @@ pub struct OperationsAlertEnqueuedBatch {
     pub delivery_status: OperationsAlertDeliveryStatus,
 }
 
-/// 外部 delivery 的安全终态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OperationsAlertDeliveryStatus {
-    Succeeded,
-    Failed,
-    ManualReconcile,
-}
-
-impl OperationsAlertDeliveryStatus {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Succeeded => "succeeded",
-            Self::Failed => "failed",
-            Self::ManualReconcile => "manual_reconcile",
-        }
+auction_domain::closed_enum! {
+    /// 外部 delivery 的安全终态。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum OperationsAlertDeliveryStatus {
+        Succeeded => "succeeded",
+        Failed => "failed",
+        ManualReconcile => "manual_reconcile",
     }
 }
 
-/// delivery 创建阶段允许持久化的稳定失败类别。
-/// 普通失败只用于决定是否退避重试，不会写入 pending 批次；只有依赖 identity 不一致或
-/// 重试耗尽后，存储适配器才把稳定终态错误码写入批次。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OperationsAlertDispatchErrorCode {
-    Timeout,
-    Canceled,
-    Persistence,
-    DependencyMismatch,
-}
-
-impl OperationsAlertDispatchErrorCode {
-    /// 返回数据库状态机使用的稳定错误码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Timeout => "timeout",
-            Self::Canceled => "canceled",
-            Self::Persistence => "persistence",
-            Self::DependencyMismatch => "dependency_mismatch",
-        }
+auction_domain::closed_enum! {
+    /// delivery 创建阶段允许持久化的稳定失败类别。
+    /// 普通失败只用于决定是否退避重试，不会写入 pending 批次；只有依赖 identity 不一致或
+    /// 重试耗尽后，存储适配器才把稳定终态错误码写入批次。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum OperationsAlertDispatchErrorCode {
+        Timeout => "timeout",
+        Canceled => "canceled",
+        Persistence => "persistence",
+        DependencyMismatch => "dependency_mismatch",
     }
 }

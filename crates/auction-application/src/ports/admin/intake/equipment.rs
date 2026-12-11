@@ -1,7 +1,6 @@
 //! Admin canonical 装备事实、来源类型和短生命周期密钥清理。
 
 use std::collections::BTreeMap;
-use std::fmt;
 use std::sync::atomic::{Ordering, compiler_fence};
 
 use auction_domain::{EquipmentKey, valid_text, valid_text_allow_empty};
@@ -11,20 +10,12 @@ use sha2::{Digest, Sha256};
 use super::boundary::AdminIntakeError;
 use crate::ports::core::decimal_identity;
 
-/// Admin 装备来源的闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AdminIntakeSourceKind {
-    Url,
-    Json,
-}
-
-impl AdminIntakeSourceKind {
-    /// 返回冻结的外部契约名称。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Url => "url",
-            Self::Json => "json",
-        }
+auction_domain::closed_enum! {
+    /// Admin 装备来源的闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum AdminIntakeSourceKind {
+        Url => "url",
+        Json => "json",
     }
 }
 
@@ -36,15 +27,7 @@ pub struct CanonicalEquipmentStat {
     pub base: Option<f64>,
 }
 
-impl fmt::Debug for CanonicalEquipmentStat {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("CanonicalEquipmentStat")
-            .field("value", &self.value)
-            .field("base", &self.base)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(CanonicalEquipmentStat { value, base });
 
 /// Admin canonical 装备输入。
 /// `key` 只用于来源适配器即时生成密文信封，禁止进入持久化命令、日志或 HTTP 响应。
@@ -68,24 +51,19 @@ pub struct CanonicalEquipment {
     pub key: String,
 }
 
-impl fmt::Debug for CanonicalEquipment {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("CanonicalEquipment")
-            .field("external_equipment_id", &self.external_equipment_id)
-            .field("name", &self.name)
-            .field("category", &self.category)
-            .field("equipment_type", &self.equipment_type)
-            .field("quality", &self.quality)
-            .field("prefix", &self.prefix)
-            .field("suffix", &self.suffix)
-            .field("level", &self.level)
-            .field("tradeable", &self.tradeable)
-            .field("stats", &self.stats)
-            .field("key", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(CanonicalEquipment |v| {
+    external_equipment_id,
+    name,
+    category,
+    equipment_type,
+    quality,
+    prefix,
+    suffix,
+    level,
+    tradeable,
+    stats,
+    "key" => "[REDACTED]",
+});
 
 impl Drop for CanonicalEquipment {
     fn drop(&mut self) {

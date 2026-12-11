@@ -232,31 +232,24 @@ pub struct SettlementReturnDelivery {
     pub body_digests: Vec<[u8; 32]>,
 }
 
-/// 结算退件消费结论闭集，即 `settlement_return_evidence.match_state`。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettlementReturnMatch {
-    /// 来源不是系统 `[RTS]` 退件（含已撤掉的无前缀兼容入口留下的历史记录）：只隔离，
-    /// 不计入恢复退回次数，也不改变任何业务状态。
-    Untrusted,
-    /// 系统退件无法唯一绑定原派发：证据损坏、未知义务、主题与义务种类不符、派发未知或不唯一、
-    /// 补寄正文无法证明、原派发未发送、世界不符或派发已被取代。只隔离。
-    Unbound,
-    /// 已绑定原派发，但履约已是终态（satisfied/failed/manual_reconcile）：只留证，不改写既有事实。
-    FulfillmentTerminal,
-    /// 已绑定原派发且履约未终结：同事务转人工对账。
-    ManualReconcile,
+auction_domain::closed_enum! {
+    /// 结算退件消费结论闭集，即 `settlement_return_evidence.match_state`。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SettlementReturnMatch {
+        /// 来源不是系统 `[RTS]` 退件（含已撤掉的无前缀兼容入口留下的历史记录）：只隔离，
+        /// 不计入恢复退回次数，也不改变任何业务状态。
+        Untrusted => "untrusted",
+        /// 系统退件无法唯一绑定原派发：证据损坏、未知义务、主题与义务种类不符、派发未知或不唯一、
+        /// 补寄正文无法证明、原派发未发送、世界不符或派发已被取代。只隔离。
+        Unbound => "unbound",
+        /// 已绑定原派发，但履约已是终态（satisfied/failed/manual_reconcile）：只留证，不改写既有事实。
+        FulfillmentTerminal => "fulfillment_terminal",
+        /// 已绑定原派发且履约未终结：同事务转人工对账。
+        ManualReconcile => "manual_reconcile",
+    }
 }
 
 impl SettlementReturnMatch {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Untrusted => "untrusted",
-            Self::Unbound => "unbound",
-            Self::FulfillmentTerminal => "fulfillment_terminal",
-            Self::ManualReconcile => "manual_reconcile",
-        }
-    }
-
     /// 解析持久化的处置名；未知值返回 `None`。
     pub fn from_name(value: &str) -> Option<Self> {
         [Self::Untrusted, Self::Unbound, Self::FulfillmentTerminal, Self::ManualReconcile]
@@ -270,80 +263,39 @@ impl SettlementReturnMatch {
     }
 }
 
-/// 安全原因码闭集，即 `settlement_return_evidence.reason_code`。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettlementReturnReason {
-    /// 发件人或主题不能证明是系统退件。
-    SourceUnproven,
-    /// 证据对象损坏，或证据义务与主题义务不一致，或派发引用不是规范编码。
-    EvidenceInvalid,
-    /// 证据义务不存在。
-    ObligationUnknown,
-    /// 主题不是该义务种类的 canonical 主题。
-    SubjectKindMismatch,
-    /// 原履约没有已开始发送的结算 Send 投递。
-    DeliveryUnsent,
-    /// 退件所在世界与原投递世界不同。
-    WorldMismatch,
-    /// 派发引用不对应任何已记录的派发。
-    DispatchUnknown,
-    /// 没有派发引用而首寄候选不唯一。
-    DispatchAmbiguous,
-    /// 该派发已被另一封退件绑定。
-    DispatchAlreadyReturned,
-    /// 退件派发已不是履约当前派发。
-    DispatchSuperseded,
-    /// 补寄退件的原正文摘要或原收件人与派发冻结事实不符。
-    BodyUnproven,
-    /// 已绑定，退回资产与原投递冻结资产一致。
-    ReturnedAssetsMatch,
-    /// 已绑定，退回资产与原投递冻结资产不一致。
-    ReturnedAssetsMismatch,
-    /// 已绑定，但收件时间早于原投递开始发送（含时钟余量）。
-    ReceivedBeforeSend,
-}
-
-impl SettlementReturnReason {
-    /// 全部原因码，按声明顺序。
-    pub const ALL: [Self; 14] = [
-        Self::SourceUnproven,
-        Self::EvidenceInvalid,
-        Self::ObligationUnknown,
-        Self::SubjectKindMismatch,
-        Self::DeliveryUnsent,
-        Self::WorldMismatch,
-        Self::DispatchUnknown,
-        Self::DispatchAmbiguous,
-        Self::DispatchAlreadyReturned,
-        Self::DispatchSuperseded,
-        Self::BodyUnproven,
-        Self::ReturnedAssetsMatch,
-        Self::ReturnedAssetsMismatch,
-        Self::ReceivedBeforeSend,
-    ];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::SourceUnproven => "source_unproven",
-            Self::EvidenceInvalid => "evidence_invalid",
-            Self::ObligationUnknown => "obligation_unknown",
-            Self::SubjectKindMismatch => "subject_kind_mismatch",
-            Self::DeliveryUnsent => "delivery_unsent",
-            Self::WorldMismatch => "world_mismatch",
-            Self::DispatchUnknown => "dispatch_unknown",
-            Self::DispatchAmbiguous => "dispatch_ambiguous",
-            Self::DispatchAlreadyReturned => "dispatch_already_returned",
-            Self::DispatchSuperseded => "dispatch_superseded",
-            Self::BodyUnproven => "body_unproven",
-            Self::ReturnedAssetsMatch => "returned_assets_match",
-            Self::ReturnedAssetsMismatch => "returned_assets_mismatch",
-            Self::ReceivedBeforeSend => "received_before_send",
-        }
-    }
-
-    /// 解析持久化的原因码；未知值返回 `None`。
-    pub fn from_name(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|reason| reason.as_str() == value)
+auction_domain::closed_enum! {
+    [all, parse = from_name]
+    /// 安全原因码闭集，即 `settlement_return_evidence.reason_code`。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SettlementReturnReason {
+        /// 发件人或主题不能证明是系统退件。
+        SourceUnproven => "source_unproven",
+        /// 证据对象损坏，或证据义务与主题义务不一致，或派发引用不是规范编码。
+        EvidenceInvalid => "evidence_invalid",
+        /// 证据义务不存在。
+        ObligationUnknown => "obligation_unknown",
+        /// 主题不是该义务种类的 canonical 主题。
+        SubjectKindMismatch => "subject_kind_mismatch",
+        /// 原履约没有已开始发送的结算 Send 投递。
+        DeliveryUnsent => "delivery_unsent",
+        /// 退件所在世界与原投递世界不同。
+        WorldMismatch => "world_mismatch",
+        /// 派发引用不对应任何已记录的派发。
+        DispatchUnknown => "dispatch_unknown",
+        /// 没有派发引用而首寄候选不唯一。
+        DispatchAmbiguous => "dispatch_ambiguous",
+        /// 该派发已被另一封退件绑定。
+        DispatchAlreadyReturned => "dispatch_already_returned",
+        /// 退件派发已不是履约当前派发。
+        DispatchSuperseded => "dispatch_superseded",
+        /// 补寄退件的原正文摘要或原收件人与派发冻结事实不符。
+        BodyUnproven => "body_unproven",
+        /// 已绑定，退回资产与原投递冻结资产一致。
+        ReturnedAssetsMatch => "returned_assets_match",
+        /// 已绑定，退回资产与原投递冻结资产不一致。
+        ReturnedAssetsMismatch => "returned_assets_mismatch",
+        /// 已绑定，但收件时间早于原投递开始发送（含时钟余量）。
+        ReceivedBeforeSend => "received_before_send",
     }
 }
 

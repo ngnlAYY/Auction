@@ -229,27 +229,20 @@ pub struct RightVerified {
     pub session_token: RightSessionToken,
 }
 
-/// 续办处置。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClaimDisposition {
-    /// 本命令受理。
-    ClaimAccepted,
-    /// 另一命令已在履约。
-    AlreadyFulfilling,
-    /// 已完成。
-    AlreadyCompleted,
+auction_domain::closed_enum! {
+    /// 续办处置。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ClaimDisposition {
+        /// 本命令受理。
+        ClaimAccepted => "claim_accepted",
+        /// 另一命令已在履约。
+        AlreadyFulfilling => "already_fulfilling",
+        /// 已完成。
+        AlreadyCompleted => "already_completed",
+    }
 }
 
 impl ClaimDisposition {
-    /// 稳定 wire 码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ClaimAccepted => "claim_accepted",
-            Self::AlreadyFulfilling => "already_fulfilling",
-            Self::AlreadyCompleted => "already_completed",
-        }
-    }
-
     /// 首次返回的 HTTP 状态。
     pub const fn status(self) -> u16 {
         match self {

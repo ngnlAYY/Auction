@@ -1,7 +1,5 @@
 //! v2 status、本人寄件指引与 Admin 隔离详情读取端口。
 
-use std::fmt;
-
 use auction_domain::SettlementWorld;
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{
@@ -81,19 +79,14 @@ pub struct ActiveDepositInstructions {
     pub expires_at: Timestamp,
 }
 
-impl fmt::Debug for ActiveDepositInstructions {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ActiveDepositInstructions")
-            .field("world", &self.world)
-            .field("bot", &self.bot)
-            .field("subject", &self.subject)
-            .field("body", &"[REDACTED]")
-            .field("reservation_id", &self.reservation_id)
-            .field("expires_at", &self.expires_at)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ActiveDepositInstructions |v| {
+    world,
+    bot,
+    subject,
+    "body" => "[REDACTED]",
+    reservation_id,
+    expires_at,
+});
 
 /// 本人寄件指引。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,41 +97,25 @@ pub enum OwnedDepositInstructions {
     Active(ActiveDepositInstructions),
 }
 
-/// 隔离状态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum QuarantineState {
-    /// 仍活动。
-    Active,
-    /// 已解除。
-    Released,
-}
-
-impl QuarantineState {
-    /// 稳定 wire 码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Active => "active",
-            Self::Released => "released",
-        }
+auction_domain::closed_enum! {
+    /// 隔离状态。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum QuarantineState {
+        /// 仍活动。
+        Active => "active",
+        /// 已解除。
+        Released => "released",
     }
 }
 
-/// Admin 可执行的隔离动作。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AdminDepositAction {
-    /// 排队重检。
-    Recheck,
-    /// 引用新观察解除。
-    ReleaseQuarantine,
-}
-
-impl AdminDepositAction {
-    /// 稳定 wire 码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Recheck => "recheck",
-            Self::ReleaseQuarantine => "release",
-        }
+auction_domain::closed_enum! {
+    /// Admin 可执行的隔离动作。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum AdminDepositAction {
+        /// 排队重检。
+        Recheck => "recheck",
+        /// 引用新观察解除。
+        ReleaseQuarantine => "release",
     }
 }
 

@@ -40,29 +40,13 @@ pub struct EquipmentColorMatch {
     pub suffix: bool,
 }
 
-/// 公开页的装备分组；按同一规则是否实际渲染论坛颜色确定。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EquipmentGroup {
-    Rare,
-    Fusion,
-}
-
-impl EquipmentGroup {
-    /// 返回稳定的公开 JSON 和查询参数值。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Rare => "rare",
-            Self::Fusion => "fusion",
-        }
-    }
-
-    /// 只接受已定义分组；全部分组由查询参数省略表示。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "rare" => Some(Self::Rare),
-            "fusion" => Some(Self::Fusion),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// 公开页的装备分组；按同一规则是否实际渲染论坛颜色确定。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum EquipmentGroup {
+        Rare => "rare",
+        Fusion => "fusion",
     }
 }
 

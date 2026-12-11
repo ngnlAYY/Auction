@@ -1,6 +1,5 @@
 //! 装备 URL 边界、白名单快照、解析分类与两类登记凭证。
 
-use std::fmt;
 use std::time::Duration;
 
 use auction_domain::consignment::{ListingEquipmentIdentity, ListingReason};
@@ -155,14 +154,7 @@ impl ListingEquipmentDetails {
     }
 }
 
-impl fmt::Debug for ListingEquipmentDetails {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ListingEquipmentDetails")
-            .field("observed_at", &self.observed_at)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(ListingEquipmentDetails { observed_at, .. });
 
 fn valid_stat(value: f64) -> bool {
     (-1e9..=1e9).contains(&value)
@@ -236,14 +228,7 @@ impl ListingLookupSnapshot {
     }
 }
 
-impl fmt::Debug for ListingLookupSnapshot {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ListingLookupSnapshot")
-            .field("identity", &self.identity)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(ListingLookupSnapshot { identity, .. });
 
 /// 首次即终结且没有可信快照的上游分类。
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -289,25 +274,16 @@ impl From<LookupPermanentReason> for ListingReason {
     }
 }
 
-/// 只记工作进度的暂时分类，耗尽后挂单主原因使用 `lookup_exhausted`。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LookupTransientReason {
-    /// DNS、TLS、连接中断或 5xx。
-    SourceUnavailable,
-    /// 总预算已耗尽。
-    SourceTimeout,
-    /// 上游返回 429。
-    SourceRateLimited,
-}
-
-impl LookupTransientReason {
-    /// 返回安全进度码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::SourceUnavailable => "source_unavailable",
-            Self::SourceTimeout => "source_timeout",
-            Self::SourceRateLimited => "source_rate_limited",
-        }
+auction_domain::closed_enum! {
+    /// 只记工作进度的暂时分类，耗尽后挂单主原因使用 `lookup_exhausted`。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum LookupTransientReason {
+        /// DNS、TLS、连接中断或 5xx。
+        SourceUnavailable => "source_unavailable",
+        /// 总预算已耗尽。
+        SourceTimeout => "source_timeout",
+        /// 上游返回 429。
+        SourceRateLimited => "source_rate_limited",
     }
 }
 
@@ -455,11 +431,7 @@ impl RegistrationRequestMac {
     }
 }
 
-impl fmt::Debug for RegistrationRequestMac {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(RegistrationRequestMac);
 
 /// 逻辑比较钥的密文，封装用途独立于装备读取凭证。
 #[derive(Clone)]
@@ -498,11 +470,7 @@ impl WrappedRegistrationReplayKey {
     }
 }
 
-impl fmt::Debug for WrappedRegistrationReplayKey {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(WrappedRegistrationReplayKey);
 
 /// 逻辑比较钥的本地密码能力。不变量 1、7：旧账本引用的比较钥必须可验证，明文钥不跨端口。
 pub trait RegistrationReplayCrypto: Send + Sync {

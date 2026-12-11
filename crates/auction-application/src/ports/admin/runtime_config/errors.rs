@@ -21,6 +21,13 @@ pub enum AdminRuntimeConfigError {
     StoredResultCorrupt,
 }
 
+impl AdminRuntimeConfigError {
+    /// 构造文档无效错误，调用点只写原因。
+    pub fn invalid(message: impl Into<String>) -> Self {
+        Self::InvalidDocument(message.into())
+    }
+}
+
 /// runtime 文件适配器错误。
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum AdminRuntimeFileError {

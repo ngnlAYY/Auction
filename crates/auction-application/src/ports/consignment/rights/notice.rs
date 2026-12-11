@@ -3,61 +3,42 @@
 //! 权利通知不进分类开关，类别 settlement；挑战码类走专用密文 outbox，
 //! 不进 `deliveries`。投递执行不在此处，本文件只定接口两端共同的值。
 
-use std::fmt;
-
 use uuid::Uuid;
 
 use super::crypto::SealedChallengeSecret;
 use crate::ports::consignment::ConsignmentError;
 
-/// 通知种类，对应 `deliver_right_notice` 的工作类型。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RightNoticeKind {
-    /// 定位符指引（`locate`）：专用密文里是可核验的挑战码，不含定位符本身。
-    LocatorGuidance,
-    /// 挑战码（`challenge`）：专用密文，传输边界解封。
-    Challenge,
-    /// 损失回执。
-    LossReceipt,
-    /// 原权利通知。
-    RightNotice,
+auction_domain::closed_enum! {
+    /// 通知种类，对应 `deliver_right_notice` 的工作类型。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum RightNoticeKind {
+        /// 定位符指引（`locate`）：专用密文里是可核验的挑战码，不含定位符本身。
+        LocatorGuidance => "locator_guide",
+        /// 挑战码（`challenge`）：专用密文，传输边界解封。
+        Challenge => "challenge",
+        /// 损失回执。
+        LossReceipt => "loss_receipt",
+        /// 原权利通知。
+        RightNotice => "right_notice",
+    }
 }
 
 impl RightNoticeKind {
     /// 全部种类；存储层的 `c7_notice_kind_ck` 必须全部接受。
     pub const ALL: [Self; 4] =
         [Self::LocatorGuidance, Self::Challenge, Self::LossReceipt, Self::RightNotice];
-
-    /// 稳定码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::LocatorGuidance => "locator_guide",
-            Self::Challenge => "challenge",
-            Self::LossReceipt => "loss_receipt",
-            Self::RightNotice => "right_notice",
-        }
-    }
 }
 
-/// `deliver_right_notice` 的处置闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RightNoticeDisposition {
-    /// 已发送。
-    Sent,
-    /// 发送结果未知；绝不自动重发，转人工对账。
-    Unknown,
-    /// 已抑制（身份变更、预算或关闭）。
-    Suppressed,
-}
-
-impl RightNoticeDisposition {
-    /// 稳定 wire 码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Sent => "notice_sent",
-            Self::Unknown => "notice_unknown",
-            Self::Suppressed => "notice_suppressed",
-        }
+auction_domain::closed_enum! {
+    /// `deliver_right_notice` 的处置闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum RightNoticeDisposition {
+        /// 已发送。
+        Sent => "notice_sent",
+        /// 发送结果未知；绝不自动重发，转人工对账。
+        Unknown => "notice_unknown",
+        /// 已抑制（身份变更、预算或关闭）。
+        Suppressed => "notice_suppressed",
     }
 }
 
@@ -104,16 +85,12 @@ impl RightNoticeRequest {
     }
 }
 
-impl fmt::Debug for RightNoticeRequest {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("RightNoticeRequest")
-            .field("work_id", &self.work_id)
-            .field("kind", &self.kind)
-            .field("challenge_id", &self.challenge_id)
-            .field("right_id", &self.right_id)
-            .field("loss_case_id", &self.loss_case_id)
-            .field("sealed", &self.sealed.as_ref().map(|_| "[REDACTED]"))
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(RightNoticeRequest |v| {
+    work_id,
+    kind,
+    challenge_id,
+    right_id,
+    loss_case_id,
+    "sealed" => v.sealed.as_ref().map(|_| "[REDACTED]"),
+    ..
+});

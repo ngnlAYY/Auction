@@ -16,17 +16,12 @@ pub struct ForumPmMessage {
     pub body: String,
 }
 
-impl std::fmt::Debug for ForumPmMessage {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("ForumPmMessage")
-            .field("notification_id", &self.notification_id)
-            .field("recipient_forum_account_id", &self.recipient_forum_account_id)
-            .field("title", &"[REDACTED]")
-            .field("body", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ForumPmMessage |v| {
+    notification_id,
+    recipient_forum_account_id,
+    "title" => "[REDACTED]",
+    "body" => "[REDACTED]",
+});
 
 /// 同一 sender 的 Sent 副本精确核验结果，而非 HTTP 成功状态。
 #[derive(Debug, Clone, PartialEq, Eq)]

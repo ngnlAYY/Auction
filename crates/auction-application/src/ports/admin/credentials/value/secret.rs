@@ -1,6 +1,5 @@
 //! Admin 凭据明文值与密文信封。
 
-use std::fmt;
 use std::sync::atomic::{Ordering, compiler_fence};
 
 use auction_domain::valid_text;
@@ -60,17 +59,12 @@ impl AdminCredentialEnvelope {
     }
 }
 
-impl fmt::Debug for AdminCredentialEnvelope {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AdminCredentialEnvelope")
-            .field("ciphertext", &"[REDACTED]")
-            .field("nonce", &"[REDACTED]")
-            .field("encryption_key_id", &self.encryption_key_id)
-            .field("fingerprint", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(AdminCredentialEnvelope |v| {
+    "ciphertext" => "[REDACTED]",
+    "nonce" => "[REDACTED]",
+    encryption_key_id,
+    "fingerprint" => "[REDACTED]",
+});
 
 impl Drop for AdminCredentialEnvelope {
     fn drop(&mut self) {
@@ -102,11 +96,7 @@ impl AdminCredentialSecret {
     }
 }
 
-impl fmt::Debug for AdminCredentialSecret {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(AdminCredentialSecret);
 
 fn wipe_bytes(bytes: &mut [u8]) {
     for byte in bytes {

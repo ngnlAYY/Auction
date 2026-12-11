@@ -1,6 +1,5 @@
 //! Worker 投递的领取、发送围栏与传输端口。
 
-use std::fmt;
 use std::sync::Arc;
 
 use auction_time::Timestamp;
@@ -32,27 +31,22 @@ pub struct DeliveryWorkClaim {
     pub created_at: Timestamp,
 }
 
-impl fmt::Debug for DeliveryWorkClaim {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("DeliveryWorkClaim")
-            .field("delivery_id", &self.delivery_id)
-            .field("command_id", &self.command_id)
-            .field("request_hash", &self.request_hash)
-            .field("origin_kind", &self.origin_kind)
-            .field("origin_id", &self.origin_id)
-            .field("recipient", &"[REDACTED]")
-            .field("payload", &self.payload)
-            .field("lease_token", &"[REDACTED]")
-            .field("lease_until", &self.lease_until)
-            .field("fencing_version", &self.fencing_version)
-            .field("attempt_count", &self.attempt_count)
-            .field("worker_id", &self.worker_id)
-            .field("claimed_at", &self.claimed_at)
-            .field("created_at", &self.created_at)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(DeliveryWorkClaim |v| {
+    delivery_id,
+    command_id,
+    request_hash,
+    origin_kind,
+    origin_id,
+    "recipient" => "[REDACTED]",
+    payload,
+    "lease_token" => "[REDACTED]",
+    lease_until,
+    fencing_version,
+    attempt_count,
+    worker_id,
+    claimed_at,
+    created_at,
+});
 
 /// 当前 delivery 领取轮次中暂不再领取的 MoogleMail 收件人。
 /// 玩家名称只在对应 world 内比较，避免主世界的失败误跳过 Isekai 同名玩家。该值不进入
@@ -63,15 +57,10 @@ pub struct DeliveryRecipientExclusion {
     pub recipient: String,
 }
 
-impl fmt::Debug for DeliveryRecipientExclusion {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("DeliveryRecipientExclusion")
-            .field("world", &self.world)
-            .field("recipient", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(DeliveryRecipientExclusion |v| {
+    world,
+    "recipient" => "[REDACTED]",
+});
 
 /// 当前领取轮次的暂时排除项；不修改 delivery 权威状态或冻结负载。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

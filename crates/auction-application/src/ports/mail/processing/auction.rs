@@ -1,6 +1,6 @@
 //! MoogleMail 拍卖入站的命令、写入计划与事务端口。
 
-use std::{fmt, future::Future};
+use std::future::Future;
 
 use auction_domain::{CommandId, EquipmentId, EquipmentKey, EquipmentKeyEnvelope};
 use auction_time::Timestamp;
@@ -28,22 +28,17 @@ pub struct MailAuctionItem {
     pub key: EquipmentKey,
 }
 
-impl fmt::Debug for MailAuctionItem {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MailAuctionItem")
-            .field("external_equipment_id", &self.external_equipment_id)
-            .field("name", &self.name)
-            .field("category", &self.category)
-            .field("level", &self.level)
-            .field("attributes", &self.attributes)
-            .field("source_fingerprint", &self.source_fingerprint)
-            .field("collected_at", &self.collected_at)
-            .field("start_price", &self.start_price)
-            .field("key", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MailAuctionItem |v| {
+    external_equipment_id,
+    name,
+    category,
+    level,
+    attributes,
+    source_fingerprint,
+    collected_at,
+    start_price,
+    "key" => "[REDACTED]",
+});
 
 impl MailAuctionItem {
     /// 清零待封装的装备 key。

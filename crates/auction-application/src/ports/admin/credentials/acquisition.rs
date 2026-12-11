@@ -1,7 +1,5 @@
 //! 外部 Cookie 的导入来源；账号密码只在本次获取期间存在，不成为持久凭据。
 
-use std::fmt;
-
 use crate::errors::ApplicationError;
 use crate::ports::admin::{AdminCredentialError, AdminCredentialKind, AdminCredentialSecret};
 use crate::ports::core::ApplicationFuture;
@@ -36,11 +34,7 @@ impl AdminCredentialLogin {
     }
 }
 
-impl fmt::Debug for AdminCredentialLogin {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(AdminCredentialLogin);
 
 /// 显式选择粘贴 Cookie 或论坛账号登录；两者不能同时提供。
 #[derive(Debug)]

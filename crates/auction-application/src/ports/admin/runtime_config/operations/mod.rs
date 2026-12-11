@@ -91,15 +91,15 @@ impl AdminRuntimeOperationsConfig {
                     delivery_request_timeout_seconds: self.worker.delivery.request_timeout_seconds,
                 },
                 _ => {
-                    return Err(AdminRuntimeConfigError::InvalidDocument(
-                        "单独接管 operations.mail 或 operations.worker 前，须在 Admin 配置 worker_config_file 并重启，以校验真实 Worker 部署预算".to_owned(),
+                    return Err(AdminRuntimeConfigError::invalid(
+                        "单独接管 operations.mail 或 operations.worker 前，须在 Admin 配置 worker_config_file 并重启，以校验真实 Worker 部署预算",
                     ));
                 }
             }
         };
         if !budget.is_valid() {
-            return Err(AdminRuntimeConfigError::InvalidDocument(
-                "MoogleMail 启用时 operations.worker.delivery.request_timeout_seconds 必须大于有效 mail.fetch_timeout_seconds 的两倍".to_owned(),
+            return Err(AdminRuntimeConfigError::invalid(
+                "MoogleMail 启用时 operations.worker.delivery.request_timeout_seconds 必须大于有效 mail.fetch_timeout_seconds 的两倍",
             ));
         }
         Ok(())
@@ -121,5 +121,5 @@ fn require(valid: bool, field: &str) -> Result<(), AdminRuntimeConfigError> {
 }
 
 fn invalid(field: &str) -> AdminRuntimeConfigError {
-    AdminRuntimeConfigError::InvalidDocument(format!("operations.{field} 超出允许范围或存在冲突"))
+    AdminRuntimeConfigError::invalid(format!("operations.{field} 超出允许范围或存在冲突"))
 }

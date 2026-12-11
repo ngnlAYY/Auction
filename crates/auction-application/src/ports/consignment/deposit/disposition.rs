@@ -10,59 +10,27 @@ use crate::ports::consignment::deposit::commands::{
 use crate::ports::consignment::errors::ConsignmentFuture;
 use crate::ports::core::RequestHash;
 
-/// 可起写的资产动作。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DispositionAction {
-    /// 领取原信附件。
-    Take,
-    /// 原样退回。
-    Return,
-}
-
-impl DispositionAction {
-    /// 稳定 wire 码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Take => "take",
-            Self::Return => "return",
-        }
-    }
-
-    /// 解析稳定 wire 码；未知值失败关闭，供账本/证明解码共用。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "take" => Some(Self::Take),
-            "return" => Some(Self::Return),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// 可起写的资产动作。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum DispositionAction {
+        /// 领取原信附件。
+        Take => "take",
+        /// 原样退回。
+        Return => "return",
     }
 }
 
-/// 证明种类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MailProofKind {
-    /// 整封精确领取。
-    ExactTake,
-    /// 整封原样退回。
-    ExactReturn,
-}
-
-impl MailProofKind {
-    /// 稳定 wire 码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ExactTake => "exact_take",
-            Self::ExactReturn => "exact_return",
-        }
-    }
-
-    /// 解析稳定 wire 码；未知值失败关闭。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "exact_take" => Some(Self::ExactTake),
-            "exact_return" => Some(Self::ExactReturn),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// 证明种类。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum MailProofKind {
+        /// 整封精确领取。
+        ExactTake => "exact_take",
+        /// 整封原样退回。
+        ExactReturn => "exact_return",
     }
 }
 
@@ -198,16 +166,7 @@ impl PostPermit {
     }
 }
 
-impl std::fmt::Debug for PostPermit {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("PostPermit")
-            .field("work_id", &self.work_id)
-            .field("delivery_id", &self.delivery_id)
-            .field("fence", &self.fence)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(PostPermit { work_id, delivery_id, fence });
 
 /// 存储适配器报告的起写结果；纯数据，不含 POST 许可。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -265,25 +224,16 @@ pub struct ApplyMailProofCommand {
     pub signature: [u8; 32],
 }
 
-/// 证明应用的三种处置；wire 码统一由 [`ReceiptDisposition`] 表达。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ProofDisposition {
-    /// 取得已证明。
-    TakeProven,
-    /// 退回已证明。
-    ReturnProven,
-    /// 证据不足或冲突，转隔离/核对。
-    EvidenceQuarantined,
-}
-
-impl ProofDisposition {
-    /// 稳定 wire 码；与统一回执处置闭集逐字一致。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::TakeProven => "take_proven",
-            Self::ReturnProven => "return_proven",
-            Self::EvidenceQuarantined => "evidence_quarantined",
-        }
+auction_domain::closed_enum! {
+    /// 证明应用的三种处置；wire 码统一由 [`ReceiptDisposition`] 表达。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ProofDisposition {
+        /// 取得已证明。
+        TakeProven => "take_proven",
+        /// 退回已证明。
+        ReturnProven => "return_proven",
+        /// 证据不足或冲突，转隔离/核对。
+        EvidenceQuarantined => "evidence_quarantined",
     }
 }
 

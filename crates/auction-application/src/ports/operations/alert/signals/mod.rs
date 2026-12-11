@@ -14,6 +14,7 @@ pub use errors::OperationsAlertError;
 pub use kind::OperationsAlertKind;
 pub use severity::{OPERATIONS_ALERT_DIGEST_INTERVAL, OperationsAlertSeverity};
 pub use signal::OperationsAlertSignal;
+pub(super) use signal::raise;
 pub use source::OperationsAlertSource;
 pub use thresholds::{
     OPERATIONS_ALERT_ACCOUNT_BUSY_AGE, OPERATIONS_ALERT_LIFECYCLE_GRACE,

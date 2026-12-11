@@ -306,3 +306,94 @@ fn unresolved_block_reason_is_closed() {
     bad_mail_id.candidate_mail_ids = vec!["0".to_owned()];
     assert!(!bad_mail_id.validate());
 }
+
+fn quarantine_match() -> ExternalRecoveryQuarantineMatch {
+    ExternalRecoveryQuarantineMatch {
+        delivery_id: Uuid::from_u128(7),
+        fencing_version: 3,
+        world_id: "main".to_owned(),
+        external_mail_id: "900001".to_owned(),
+        sent_at: Timestamp::from_ymd_hms(2026, 11, 1, 0, 0, 0).expect("time"),
+        recipient: "Sample﹒Fixture".to_owned(),
+        subject: "[Auction] settlement payment".to_owned(),
+        expected_credits: 0,
+        expected_cod: 0,
+        expected_equipment_ids: Some(vec!["317632875".to_owned()]),
+        collected: false,
+        observed_at: Timestamp::from_ymd_hms(2026, 11, 1, 0, 1, 0).expect("time"),
+    }
+}
+
+// 不变量 4、6：写入恢复库前的外部证据校验失败关闭，每个变异都必须被拒绝。
+#[test]
+fn quarantine_match_validation_fails_closed_per_field() {
+    assert!(quarantine_match().validate());
+    type Mutate = fn(&mut ExternalRecoveryQuarantineMatch);
+    let mutations: [(&str, Mutate); 9] = [
+        ("nil delivery", |m| m.delivery_id = Uuid::nil()),
+        ("fence 0", |m| m.fencing_version = 0),
+        ("world", |m| m.world_id = "moon".to_owned()),
+        ("non digit mail id", |m| m.external_mail_id = "12a".to_owned()),
+        ("zero mail id", |m| m.external_mail_id = "0".to_owned()),
+        ("cod above max", |m| m.expected_cod = crate::ports::delivery::MAX_DELIVERY_COD + 1),
+        ("negative credits", |m| m.expected_credits = -1),
+        ("non digit equipment id", |m| m.expected_equipment_ids = Some(vec!["x1".to_owned()])),
+        ("too many equipment ids", |m| {
+            m.expected_equipment_ids =
+                Some((1..=1_001).map(|id| (317_000_000 + id).to_string()).collect());
+        }),
+    ];
+    for (label, mutate) in mutations {
+        let mut candidate = quarantine_match();
+        mutate(&mut candidate);
+        assert!(!candidate.validate(), "{label}");
+    }
+}
+
+#[test]
+fn forum_thread_and_unresolved_block_validation_fail_closed() {
+    let thread = ExternalRecoveryForumThread {
+        auction_id: Uuid::from_u128(1),
+        world_id: "main".to_owned(),
+        thread_id: "12345".to_owned(),
+        after_post_number: 1,
+    };
+    assert!(thread.validate());
+    for (label, bad) in [
+        ("nil auction", ExternalRecoveryForumThread { auction_id: Uuid::nil(), ..thread.clone() }),
+        ("world", ExternalRecoveryForumThread { world_id: "moon".to_owned(), ..thread.clone() }),
+        ("thread id", ExternalRecoveryForumThread { thread_id: "1x".to_owned(), ..thread.clone() }),
+        ("post 0", ExternalRecoveryForumThread { after_post_number: 0, ..thread }),
+    ] {
+        assert!(!bad.validate(), "{label}");
+    }
+    let block = ExternalRecoveryUnresolvedBlock {
+        delivery_id: Uuid::from_u128(7),
+        fencing_version: 0,
+        reason: EXTERNAL_RECOVERY_AMBIGUOUS_REASON.to_owned(),
+        candidate_mail_ids: vec!["900001".to_owned()],
+    };
+    assert!(block.validate());
+    let too_many = (1..=MAX_EXTERNAL_RECOVERY_BLOCK_MAIL_IDS + 1).map(|n| n.to_string()).collect();
+    for (label, bad) in [
+        (
+            "nil delivery",
+            ExternalRecoveryUnresolvedBlock { delivery_id: Uuid::nil(), ..block.clone() },
+        ),
+        (
+            "negative fence",
+            ExternalRecoveryUnresolvedBlock { fencing_version: -1, ..block.clone() },
+        ),
+        ("reason", ExternalRecoveryUnresolvedBlock { reason: "other".to_owned(), ..block.clone() }),
+        (
+            "mail id",
+            ExternalRecoveryUnresolvedBlock {
+                candidate_mail_ids: vec!["0".into()],
+                ..block.clone()
+            },
+        ),
+        ("too many", ExternalRecoveryUnresolvedBlock { candidate_mail_ids: too_many, ..block }),
+    ] {
+        assert!(!bad.validate(), "{label}");
+    }
+}

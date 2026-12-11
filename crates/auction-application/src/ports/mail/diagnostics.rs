@@ -117,39 +117,22 @@ pub struct MailDiagnosticReceipt {
     pub body_available: bool,
 }
 
-/// 诊断错误只允许输出静态分类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MailDiagnosticError {
-    InvalidContext,
-    InvalidOutcome,
-    InvalidMessage,
-    PayloadTooLarge,
-    BodyUnavailable,
-    Encryption,
-    Serialization,
-    Io,
-    Capacity,
-    NotFound,
-    Authentication,
-    UnsupportedPlatform,
-}
-
-impl MailDiagnosticError {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::InvalidContext => "invalid_context",
-            Self::InvalidOutcome => "invalid_outcome",
-            Self::InvalidMessage => "invalid_message",
-            Self::PayloadTooLarge => "payload_too_large",
-            Self::BodyUnavailable => "body_unavailable",
-            Self::Encryption => "encryption",
-            Self::Serialization => "serialization",
-            Self::Io => "io",
-            Self::Capacity => "capacity",
-            Self::NotFound => "not_found",
-            Self::Authentication => "authentication",
-            Self::UnsupportedPlatform => "unsupported_platform",
-        }
+auction_domain::closed_enum! {
+    /// 诊断错误只允许输出静态分类。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum MailDiagnosticError {
+        InvalidContext => "invalid_context",
+        InvalidOutcome => "invalid_outcome",
+        InvalidMessage => "invalid_message",
+        PayloadTooLarge => "payload_too_large",
+        BodyUnavailable => "body_unavailable",
+        Encryption => "encryption",
+        Serialization => "serialization",
+        Io => "io",
+        Capacity => "capacity",
+        NotFound => "not_found",
+        Authentication => "authentication",
+        UnsupportedPlatform => "unsupported_platform",
     }
 }
 

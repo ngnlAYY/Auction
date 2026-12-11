@@ -54,20 +54,15 @@ pub struct MoogleMailboxComposeState {
     pub observation_credential: Option<crate::ports::delivery::DeliverySendCredentialBinding>,
 }
 
-impl std::fmt::Debug for MoogleMailboxComposeState {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("MoogleMailboxComposeState")
-            .field("clean", &self.clean)
-            .field("recipient", &self.recipient)
-            .field("subject", &"[REDACTED]")
-            .field("body", &"[REDACTED]")
-            .field("credits", &self.credits)
-            .field("cod", &self.cod)
-            .field("attachment_count", &self.attachment_count)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailboxComposeState |v| {
+    clean,
+    recipient,
+    "subject" => "[REDACTED]",
+    "body" => "[REDACTED]",
+    credits,
+    cod,
+    attachment_count,
+});
 
 /// 受控 discard 结果；已干净时没有发生远端写入。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

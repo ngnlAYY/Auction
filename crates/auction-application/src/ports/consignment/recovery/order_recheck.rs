@@ -14,33 +14,17 @@ use uuid::Uuid;
 use crate::ports::consignment::errors::ConsignmentFuture;
 use crate::ports::delivery::{DeliverySendCredentialBinding, DeliverySendExpectation};
 
-/// 复核结果闭集；与 000137 ⑳ 的结果 CHECK 逐项对应。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum OrderRecheckOutcome {
-    /// 领取快照里的每一项此刻都已有终局证据。
-    Bound,
-    /// 快照里至少一项仍无终局证据；不重发，留待人工处置。
-    StillUnknown,
-    /// 领取时没有待核对项。
-    NothingToCheck,
-}
-
-impl OrderRecheckOutcome {
-    /// 全部结果。
-    pub const ALL: [Self; 3] = [Self::Bound, Self::StillUnknown, Self::NothingToCheck];
-
-    /// 稳定持久码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Bound => "bound",
-            Self::StillUnknown => "still_unknown",
-            Self::NothingToCheck => "nothing_to_check",
-        }
-    }
-
-    /// 闭集解析，未知值失败关闭。
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|outcome| outcome.as_str() == value)
+auction_domain::closed_enum! {
+    [all, parse = parse]
+    /// 复核结果闭集；与 000137 ⑳ 的结果 CHECK 逐项对应。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum OrderRecheckOutcome {
+        /// 领取快照里的每一项此刻都已有终局证据。
+        Bound => "bound",
+        /// 快照里至少一项仍无终局证据；不重发，留待人工处置。
+        StillUnknown => "still_unknown",
+        /// 领取时没有待核对项。
+        NothingToCheck => "nothing_to_check",
     }
 }
 

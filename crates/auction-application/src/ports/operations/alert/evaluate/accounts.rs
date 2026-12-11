@@ -8,7 +8,7 @@ use super::super::model::{
 use super::super::signals::thresholds::reached;
 use super::super::signals::{
     OPERATIONS_ALERT_MAIL_POLL_STALL_AGE, OperationsAlertKind, OperationsAlertSignal,
-    OperationsAlertSource,
+    OperationsAlertSource, raise,
 };
 
 pub(super) fn evaluate_mail(
@@ -27,17 +27,16 @@ pub(super) fn evaluate_mail(
     }
     let mut signals = Vec::new();
     // 显式暂停的邮箱已在读取层排除；这里只判断失败计数与水位超限。
-    if snapshot.consecutive_failures > 0
-        || reached(snapshot.last_poll_age_seconds, OPERATIONS_ALERT_MAIL_POLL_STALL_AGE)
-    {
-        signals.push(OperationsAlertSignal::new(
-            OperationsAlertKind::MailPollStalled,
-            "mail",
-            OperationsAlertSource::Mail,
-            snapshot.consecutive_failures,
-            snapshot.last_poll_age_seconds,
-        )?);
-    }
+    raise(
+        &mut signals,
+        snapshot.consecutive_failures > 0
+            || reached(snapshot.last_poll_age_seconds, OPERATIONS_ALERT_MAIL_POLL_STALL_AGE),
+        OperationsAlertKind::MailPollStalled,
+        "mail",
+        OperationsAlertSource::Mail,
+        snapshot.consecutive_failures,
+        snapshot.last_poll_age_seconds,
+    )?;
     if let (Some(pages), Some(limit)) = (snapshot.sent_pages_scanned, snapshot.sent_page_limit)
         && pages > 0
         && pages.saturating_mul(100) >= limit.saturating_mul(80)
@@ -67,15 +66,15 @@ pub(super) fn evaluate_credential(
         ("mail_cookie", snapshot.invalid_mail_cookie),
         ("external_api", snapshot.invalid_external_api),
     ] {
-        if count > 0 {
-            signals.push(OperationsAlertSignal::new(
-                OperationsAlertKind::CredentialInvalid,
-                scope,
-                OperationsAlertSource::Credential,
-                count,
-                0,
-            )?);
-        }
+        raise(
+            &mut signals,
+            count > 0,
+            OperationsAlertKind::CredentialInvalid,
+            scope,
+            OperationsAlertSource::Credential,
+            count,
+            0,
+        )?;
     }
     OperationsAlertSourceObservation::available(OperationsAlertSource::Credential, signals)
 }
@@ -99,24 +98,24 @@ pub(super) fn evaluate_forum(
         return Err(OperationsAlertError::Invalid);
     }
     let mut signals = Vec::new();
-    if snapshot.sync_failed_count > 0 {
-        signals.push(OperationsAlertSignal::new(
-            OperationsAlertKind::ForumSyncFailed,
-            "forum",
-            OperationsAlertSource::Forum,
-            snapshot.sync_failed_count,
-            snapshot.oldest_sync_failed_age_seconds,
-        )?);
-    }
-    if snapshot.message_failed_count > 0 {
-        signals.push(OperationsAlertSignal::new(
-            OperationsAlertKind::ForumMessageFailed,
-            "forum",
-            OperationsAlertSource::Forum,
-            snapshot.message_failed_count,
-            snapshot.oldest_message_failed_age_seconds,
-        )?);
-    }
+    raise(
+        &mut signals,
+        snapshot.sync_failed_count > 0,
+        OperationsAlertKind::ForumSyncFailed,
+        "forum",
+        OperationsAlertSource::Forum,
+        snapshot.sync_failed_count,
+        snapshot.oldest_sync_failed_age_seconds,
+    )?;
+    raise(
+        &mut signals,
+        snapshot.message_failed_count > 0,
+        OperationsAlertKind::ForumMessageFailed,
+        "forum",
+        OperationsAlertSource::Forum,
+        snapshot.message_failed_count,
+        snapshot.oldest_message_failed_age_seconds,
+    )?;
     if let (Some(pages), Some(limit)) = (snapshot.remote_page_count, snapshot.remote_page_limit)
         && pages > 0
         && pages.saturating_mul(100) >= limit.saturating_mul(80)
@@ -150,23 +149,23 @@ pub(super) fn evaluate_notification(
     }
     let mut signals = Vec::new();
     // 邮资不足是失败的一个子集，仍计入总失败水位，不互相替代。
-    if snapshot.postage_insufficient_count > 0 {
-        signals.push(OperationsAlertSignal::new(
-            OperationsAlertKind::NotificationPostageInsufficient,
-            "notification",
-            OperationsAlertSource::Notification,
-            snapshot.postage_insufficient_count,
-            snapshot.oldest_postage_age_seconds,
-        )?);
-    }
-    if snapshot.failed_count > 0 {
-        signals.push(OperationsAlertSignal::new(
-            OperationsAlertKind::NotificationDeliveryFailed,
-            "notification",
-            OperationsAlertSource::Notification,
-            snapshot.failed_count,
-            snapshot.oldest_failed_age_seconds,
-        )?);
-    }
+    raise(
+        &mut signals,
+        snapshot.postage_insufficient_count > 0,
+        OperationsAlertKind::NotificationPostageInsufficient,
+        "notification",
+        OperationsAlertSource::Notification,
+        snapshot.postage_insufficient_count,
+        snapshot.oldest_postage_age_seconds,
+    )?;
+    raise(
+        &mut signals,
+        snapshot.failed_count > 0,
+        OperationsAlertKind::NotificationDeliveryFailed,
+        "notification",
+        OperationsAlertSource::Notification,
+        snapshot.failed_count,
+        snapshot.oldest_failed_age_seconds,
+    )?;
     OperationsAlertSourceObservation::available(OperationsAlertSource::Notification, signals)
 }

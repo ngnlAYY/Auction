@@ -10,33 +10,22 @@ use uuid::Uuid;
 use crate::ports::core::RequestHash;
 use crate::ports::delivery::DeliverySendCredentialBinding;
 
-/// 派发端口的操作闭集；账本 `operation` 码，目标种类见各命令。
-///
-/// 与 `DepositOperation::ALL` 的并集由集成人在迁移 136 的 CHECK 与回执校验函数里对账。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DispatchOperation {
-    /// 授权首轮或合法新轮。
-    AuthorizeDispatch,
-    /// 登记并冻结一次尝试。
-    StartAttempt,
-    /// 提交 `write_started`。
-    MarkWriteStarted,
-    /// 追加证据。
-    RecordEvidence,
-    /// 证明买家已确领原件（原件腿），同事务放行卖款。
-    ProveHandoff,
-}
-
-impl DispatchOperation {
-    /// 稳定账本码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::AuthorizeDispatch => "authorize_dispatch",
-            Self::StartAttempt => "start_attempt",
-            Self::MarkWriteStarted => "mark_write_started",
-            Self::RecordEvidence => "record_evidence",
-            Self::ProveHandoff => "prove_handoff",
-        }
+auction_domain::closed_enum! {
+    /// 派发端口的操作闭集；账本 `operation` 码，目标种类见各命令。
+    ///
+    /// 与 `DepositOperation::ALL` 的并集由集成人在迁移 136 的 CHECK 与回执校验函数里对账。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum DispatchOperation {
+        /// 授权首轮或合法新轮。
+        AuthorizeDispatch => "authorize_dispatch",
+        /// 登记并冻结一次尝试。
+        StartAttempt => "start_attempt",
+        /// 提交 `write_started`。
+        MarkWriteStarted => "mark_write_started",
+        /// 追加证据。
+        RecordEvidence => "record_evidence",
+        /// 证明买家已确领原件（原件腿），同事务放行卖款。
+        ProveHandoff => "prove_handoff",
     }
 }
 

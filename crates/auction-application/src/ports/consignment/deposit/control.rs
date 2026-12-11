@@ -29,22 +29,14 @@ pub struct WithdrawDepositCommand {
     pub request_id: Option<String>,
 }
 
-/// 撤回操作的两种处置；wire 码统一由 [`ReceiptDisposition`] 表达。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum WithdrawDisposition {
-    /// 代管件登记意愿。
-    WithdrawalRequested,
-    /// 未代管件关闭。
-    Closed,
-}
-
-impl WithdrawDisposition {
-    /// 稳定 wire 码；与统一回执处置闭集逐字一致。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::WithdrawalRequested => "withdrawal_requested",
-            Self::Closed => "closed",
-        }
+auction_domain::closed_enum! {
+    /// 撤回操作的两种处置；wire 码统一由 [`ReceiptDisposition`] 表达。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum WithdrawDisposition {
+        /// 代管件登记意愿。
+        WithdrawalRequested => "withdrawal_requested",
+        /// 未代管件关闭。
+        Closed => "closed",
     }
 }
 
@@ -206,25 +198,16 @@ pub struct ReleaseOperationsHoldCommand {
     pub request_id: Option<String>,
 }
 
-/// 止售/下架操作的三种处置；wire 码统一由 [`ReceiptDisposition`] 表达。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum OperationsHoldDisposition {
-    /// 未代管件按原有规则关闭。
-    Closed,
-    /// 设置止售。
-    HoldSet,
-    /// 解除指定止售。
-    HoldReleased,
-}
-
-impl OperationsHoldDisposition {
-    /// 稳定 wire 码；与统一回执处置闭集逐字一致。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Closed => "closed",
-            Self::HoldSet => "hold_set",
-            Self::HoldReleased => "hold_released",
-        }
+auction_domain::closed_enum! {
+    /// 止售/下架操作的三种处置；wire 码统一由 [`ReceiptDisposition`] 表达。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum OperationsHoldDisposition {
+        /// 未代管件按原有规则关闭。
+        Closed => "closed",
+        /// 设置止售。
+        HoldSet => "hold_set",
+        /// 解除指定止售。
+        HoldReleased => "hold_released",
     }
 }
 

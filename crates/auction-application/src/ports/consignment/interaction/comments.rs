@@ -8,22 +8,14 @@ use uuid::Uuid;
 use crate::ports::consignment::errors::ConsignmentFuture;
 use crate::ports::core::RequestHash;
 
-/// 留言发布者在当前线程中的角色。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CommentAuthorRole {
-    /// 买家或未登录访客向卖家提问。
-    Buyer,
-    /// 卖家在指定问答线程下回复。
-    Seller,
-}
-
-impl CommentAuthorRole {
-    /// 数据库与 DTO 使用的稳定角色码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Buyer => "buyer",
-            Self::Seller => "seller",
-        }
+auction_domain::closed_enum! {
+    /// 留言发布者在当前线程中的角色。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum CommentAuthorRole {
+        /// 买家或未登录访客向卖家提问。
+        Buyer => "buyer",
+        /// 卖家在指定问答线程下回复。
+        Seller => "seller",
     }
 }
 

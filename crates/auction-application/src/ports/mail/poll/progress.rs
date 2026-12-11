@@ -16,33 +16,22 @@ pub fn is_safe_mail_poll_id(value: &str) -> bool {
         && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-/// 入站轮询观测阶段；成功/失败状态只描述本次轮询，不代表外部投递完成。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MailPollProgressStage {
-    Fetching,
-    ReadingDetail,
-    Processing,
-    Committing,
-    Idle,
-    Failed,
-    Canceled,
+auction_domain::closed_enum! {
+    /// 入站轮询观测阶段；成功/失败状态只描述本次轮询，不代表外部投递完成。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum MailPollProgressStage {
+        Fetching => "fetching",
+        ReadingDetail => "reading_detail",
+        Processing => "processing",
+        Committing => "committing",
+        Idle => "idle",
+        Failed => "failed",
+        Canceled => "canceled",
+    }
 }
 
 impl MailPollProgressStage {
-    /// 返回稳定的诊断阶段代码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Fetching => "fetching",
-            Self::ReadingDetail => "reading_detail",
-            Self::Processing => "processing",
-            Self::Committing => "committing",
-            Self::Idle => "idle",
-            Self::Failed => "failed",
-            Self::Canceled => "canceled",
-        }
-    }
-
     /// 只有在途阶段允许继续接收同一 claim 的更新。
     pub const fn is_active(self) -> bool {
         matches!(self, Self::Fetching | Self::ReadingDetail | Self::Processing | Self::Committing)

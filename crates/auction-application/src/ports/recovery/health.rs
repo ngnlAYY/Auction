@@ -7,55 +7,31 @@ use auction_time::Timestamp;
 
 use crate::ports::core::ApplicationFuture;
 
-/// recovery health 中余额来源的有限状态集合。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecoveryBalanceStatus {
-    /// 记账模式不采集或比较账号余额。
-    NotApplicable,
-    Unknown,
-    Ok,
-    Low,
-    Stale,
-    Busy,
-    Unavailable,
-}
-
-impl RecoveryBalanceStatus {
-    /// 返回迁移表和运维投影使用的稳定状态名。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::NotApplicable => "not_applicable",
-            Self::Unknown => "unknown",
-            Self::Ok => "ok",
-            Self::Low => "low",
-            Self::Stale => "stale",
-            Self::Busy => "busy",
-            Self::Unavailable => "unavailable",
-        }
+auction_domain::closed_enum! {
+    /// recovery health 中余额来源的有限状态集合。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum RecoveryBalanceStatus {
+        /// 记账模式不采集或比较账号余额。
+        NotApplicable => "not_applicable",
+        Unknown => "unknown",
+        Ok => "ok",
+        Low => "low",
+        Stale => "stale",
+        Busy => "busy",
+        Unavailable => "unavailable",
     }
 }
 
-/// recovery health 中外部证据的有限状态集合。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecoveryEvidenceStatus {
-    /// 当前健康来源为现金观察，记账模式明确不适用。
-    NotApplicable,
-    Unknown,
-    Fresh,
-    Stale,
-    Unavailable,
-}
-
-impl RecoveryEvidenceStatus {
-    /// 返回迁移表和运维投影使用的稳定状态名。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::NotApplicable => "not_applicable",
-            Self::Unknown => "unknown",
-            Self::Fresh => "fresh",
-            Self::Stale => "stale",
-            Self::Unavailable => "unavailable",
-        }
+auction_domain::closed_enum! {
+    /// recovery health 中外部证据的有限状态集合。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum RecoveryEvidenceStatus {
+        /// 当前健康来源为现金观察，记账模式明确不适用。
+        NotApplicable => "not_applicable",
+        Unknown => "unknown",
+        Fresh => "fresh",
+        Stale => "stale",
+        Unavailable => "unavailable",
     }
 }
 

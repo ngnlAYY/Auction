@@ -8,24 +8,17 @@ use super::rejection::EquipmentRejectionReason;
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::RequestHash;
 
-/// Delivery 操作闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MailDeliveryOperation {
-    Send,
-    Return,
-    Take,
+auction_domain::closed_enum! {
+    /// Delivery 操作闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum MailDeliveryOperation {
+        Send => "send",
+        Return => "return",
+        Take => "take",
+    }
 }
 
 impl MailDeliveryOperation {
-    /// 返回稳定的 outbox 操作名。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Send => "send",
-            Self::Return => "return",
-            Self::Take => "take",
-        }
-    }
-
     /// 解析载荷中冻结的稳定操作名；未知值返回 `None`，由调用方失败关闭。
     pub fn from_name(value: &str) -> Option<Self> {
         [Self::Send, Self::Return, Self::Take]
@@ -35,7 +28,7 @@ impl MailDeliveryOperation {
 }
 
 auction_domain::closed_enum! {
-    [all]
+    [all, parse = from_name]
     /// MoogleMail delivery 的业务 owner 闭集；稳定名称即 `deliveries.origin_kind`。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum MailDeliveryOrigin {
@@ -56,15 +49,8 @@ auction_domain::closed_enum! {
     }
 }
 
-impl MailDeliveryOrigin {
-    /// 解析 `deliveries.origin_kind`；表外来源返回 `None`，由调用方失败关闭。
-    pub fn from_name(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|origin| origin.as_str() == value)
-    }
-}
-
 auction_domain::closed_enum! {
-    [all]
+    [all, parse = from_name]
     /// MoogleMail 通知模板闭集；正文不能由入站邮件任意注入。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum MailNotificationTemplate {
@@ -96,11 +82,6 @@ auction_domain::closed_enum! {
 }
 
 impl MailNotificationTemplate {
-    /// 解析 payload 中冻结的稳定模板名；未知值返回 `None`，由调用方失败关闭。
-    pub fn from_name(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|template| template.as_str() == value)
-    }
-
     /// 模板的投递约束。入队校验、资产冲突排除与发送前解码都只查这张表，新增或调整模板只改
     /// 这里；任一处单独放宽或收紧，合法通知就会在入队处被拒（卡住入站邮箱）或在发送前判为
     /// 无效载荷。结果码闭集以发送端能渲染的集合为准，生产者只能使用闭集内的值。

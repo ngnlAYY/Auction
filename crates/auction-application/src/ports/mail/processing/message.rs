@@ -1,6 +1,6 @@
 //! MoogleMail 业务 envelope 与装备附件读取端口。
 
-use std::{collections::HashSet, fmt};
+use std::collections::HashSet;
 
 use auction_domain::{EquipmentKey, valid_text};
 use auction_time::Timestamp;
@@ -17,15 +17,10 @@ pub struct MailEquipmentAttachment {
     pub key: EquipmentKey,
 }
 
-impl fmt::Debug for MailEquipmentAttachment {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MailEquipmentAttachment")
-            .field("external_equipment_id", &self.external_equipment_id)
-            .field("key", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MailEquipmentAttachment |v| {
+    external_equipment_id,
+    "key" => "[REDACTED]",
+});
 
 impl MailEquipmentAttachment {
     /// 清零短生命周期装备 key。
@@ -60,26 +55,21 @@ pub struct MailMessage {
     pub content_digest: [u8; 32],
 }
 
-impl fmt::Debug for MailMessage {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MailMessage")
-            .field("mailbox_key", &self.mailbox_key)
-            .field("external_mail_id", &self.external_mail_id)
-            .field("world_id", &self.world_id)
-            .field("received_at", &self.received_at)
-            .field("sender", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("body", &"[REDACTED]")
-            .field("credits", &self.credits)
-            .field("cod", &self.cod)
-            .field("attachment_count", &self.attachments.len())
-            .field("returnable", &self.returnable)
-            .field("claimable", &self.claimable)
-            .field("content_digest", &self.content_digest)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MailMessage |v| {
+    mailbox_key,
+    external_mail_id,
+    world_id,
+    received_at,
+    "sender" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    "body" => "[REDACTED]",
+    credits,
+    cod,
+    "attachment_count" => v.attachments.len(),
+    returnable,
+    claimable,
+    content_digest,
+});
 
 impl Drop for MailMessage {
     fn drop(&mut self) {

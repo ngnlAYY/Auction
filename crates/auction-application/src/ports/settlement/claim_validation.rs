@@ -27,31 +27,18 @@ pub struct SettlementClaimExecutionSnapshot {
     pub delivery_snapshot_id: Option<Uuid>,
 }
 
-/// execution 与投递快照的阻断项闭集；任一出现都必须让领取事务失败关闭。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettlementClaimExecutionBlocker {
-    MissingObligationIdentity,
-    UnknownExecutionState,
-    InvalidVersionOrCounters,
-    UnknownDispatchWorld,
-    UnknownDeliveryOperation,
-    IncompletePrepareIdentity,
-    IncompleteActivationIdentity,
-    ExecutionShapeMismatch,
-}
-
-impl SettlementClaimExecutionBlocker {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::MissingObligationIdentity => "结算履约 execution 缺少 obligation identity",
-            Self::UnknownExecutionState => "结算履约 execution 阶段无效",
-            Self::InvalidVersionOrCounters => "结算履约 execution 版本或计数器无效",
-            Self::UnknownDispatchWorld => "结算履约世界标识无效",
-            Self::UnknownDeliveryOperation => "结算履约操作无效",
-            Self::IncompletePrepareIdentity => "结算履约 execution prepared identity 不完整",
-            Self::IncompleteActivationIdentity => "结算履约 execution activation identity 不完整",
-            Self::ExecutionShapeMismatch => "结算履约 execution 阶段字段不一致",
-        }
+auction_domain::closed_enum! {
+    /// execution 与投递快照的阻断项闭集；任一出现都必须让领取事务失败关闭。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SettlementClaimExecutionBlocker {
+        MissingObligationIdentity => "结算履约 execution 缺少 obligation identity",
+        UnknownExecutionState => "结算履约 execution 阶段无效",
+        InvalidVersionOrCounters => "结算履约 execution 版本或计数器无效",
+        UnknownDispatchWorld => "结算履约世界标识无效",
+        UnknownDeliveryOperation => "结算履约操作无效",
+        IncompletePrepareIdentity => "结算履约 execution prepared identity 不完整",
+        IncompleteActivationIdentity => "结算履约 execution activation identity 不完整",
+        ExecutionShapeMismatch => "结算履约 execution 阶段字段不一致",
     }
 }
 
@@ -141,33 +128,19 @@ pub struct SettlementClaimContextSnapshot {
     pub prerequisite_row_id: Option<Uuid>,
 }
 
-/// 上下文阻断项闭集；只隔离当前义务，不放大为整批失败。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettlementClaimContextBlocker {
-    WorldMismatch,
-    MissingIdentity,
-    EquipmentFactInvalid,
-    RecipientOwnerMismatch,
-    AmountInvalid,
-    MissingReturnSubmission,
-    ReturnSubmissionSourceInvalid,
-    MissingPrerequisiteRow,
-    UnknownObligationKind,
-}
-
-impl SettlementClaimContextBlocker {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::WorldMismatch => "结算履约上下文 world 不一致",
-            Self::MissingIdentity => "结算履约上下文 identity 无效",
-            Self::EquipmentFactInvalid => "结算履约上下文 equipment fact 无效",
-            Self::RecipientOwnerMismatch => "结算履约上下文收件人 owner 不一致",
-            Self::AmountInvalid => "结算履约上下文金额字段无效",
-            Self::MissingReturnSubmission => "结算履约返还上下文缺少投稿事实",
-            Self::ReturnSubmissionSourceInvalid => "结算履约返还投稿来源无效",
-            Self::MissingPrerequisiteRow => "结算履约上下文缺少前置义务",
-            Self::UnknownObligationKind => "结算履约义务种类无效",
-        }
+auction_domain::closed_enum! {
+    /// 上下文阻断项闭集；只隔离当前义务，不放大为整批失败。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SettlementClaimContextBlocker {
+        WorldMismatch => "结算履约上下文 world 不一致",
+        MissingIdentity => "结算履约上下文 identity 无效",
+        EquipmentFactInvalid => "结算履约上下文 equipment fact 无效",
+        RecipientOwnerMismatch => "结算履约上下文收件人 owner 不一致",
+        AmountInvalid => "结算履约上下文金额字段无效",
+        MissingReturnSubmission => "结算履约返还上下文缺少投稿事实",
+        ReturnSubmissionSourceInvalid => "结算履约返还投稿来源无效",
+        MissingPrerequisiteRow => "结算履约上下文缺少前置义务",
+        UnknownObligationKind => "结算履约义务种类无效",
     }
 }
 

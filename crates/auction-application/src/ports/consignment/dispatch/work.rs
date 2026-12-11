@@ -29,18 +29,13 @@ pub struct DispatchWorkClaim {
     pub frozen: FrozenDispatchIdentity,
 }
 
-impl std::fmt::Debug for DispatchWorkClaim {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("DispatchWorkClaim")
-            .field("obligation_id", &self.obligation_id)
-            .field("claim_token", &"[REDACTED]")
-            .field("claim_fencing", &self.claim_fencing)
-            .field("key", &self.key)
-            .field("frozen", &self.frozen)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(DispatchWorkClaim |v| {
+    obligation_id,
+    "claim_token" => "[REDACTED]",
+    claim_fencing,
+    key,
+    frozen,
+});
 
 /// 发送一封已衔接轮投递所需的冻结事实（只读）。
 /// `Debug` 不输出收件人与资金 UID（PII / 现金会话认证身份）。
@@ -63,20 +58,15 @@ pub struct DispatchSendRequest {
     pub funding_mode: Option<FundingAccountingMode>,
 }
 
-impl std::fmt::Debug for DispatchSendRequest {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("DispatchSendRequest")
-            .field("delivery_id", &self.delivery_id)
-            .field("key", &self.key)
-            .field("frozen", &self.frozen)
-            .field("item_name", &self.item_name)
-            .field("funding_mode", &self.funding_mode)
-            .field("recipient", &"[REDACTED]")
-            .field("funding_uid", &self.funding_uid.as_ref().map(|_| "[REDACTED]"))
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(DispatchSendRequest |v| {
+    delivery_id,
+    key,
+    frozen,
+    item_name,
+    funding_mode,
+    "recipient" => "[REDACTED]",
+    "funding_uid" => v.funding_uid.as_ref().map(|_| "[REDACTED]"),
+});
 
 /// 已备好的补寄新轮投递及其冻结身份（授权时原样交给 `authorize`）。
 #[derive(Debug, Clone, PartialEq, Eq)]

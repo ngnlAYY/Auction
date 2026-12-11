@@ -1,7 +1,5 @@
 //! Admin Users owner 的命令、写入载荷、恢复黑名单结果和业务错误。
 
-use std::fmt;
-
 use auction_domain::SettlementId;
 use auction_time::Timestamp;
 use serde::Serialize;
@@ -98,35 +96,23 @@ impl RecoveryBuyerBlacklistResult {
     }
 }
 
-/// Admin 用户命令闭集，对应旧版 user_admin_commands.command_kind。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AdminUserCommandKind {
-    Create,
-    Rename,
-    /// 账本字符串沿用旧值，避免破坏既有幂等命令；业务语义已改为稳定论坛账号 ID。
-    SetForumAccountId,
-    RevokeKey,
-    ReissueKey,
-    Blacklist,
-    Unblacklist,
-    RenameRevert,
+auction_domain::closed_enum! {
+    /// Admin 用户命令闭集，对应旧版 user_admin_commands.command_kind。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum AdminUserCommandKind {
+        Create => "create",
+        Rename => "rename",
+        /// 账本字符串沿用旧值，避免破坏既有幂等命令；业务语义已改为稳定论坛账号 ID。
+        SetForumAccountId => "set_game_player_id",
+        RevokeKey => "revoke_key",
+        ReissueKey => "reissue_key",
+        Blacklist => "blacklist",
+        Unblacklist => "unblacklist",
+        RenameRevert => "rename_revert",
+    }
 }
 
 impl AdminUserCommandKind {
-    /// 返回既有幂等账本与请求摘要使用的稳定命令类型。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Create => "create",
-            Self::Rename => "rename",
-            Self::SetForumAccountId => "set_game_player_id",
-            Self::RevokeKey => "revoke_key",
-            Self::ReissueKey => "reissue_key",
-            Self::Blacklist => "blacklist",
-            Self::Unblacklist => "unblacklist",
-            Self::RenameRevert => "rename_revert",
-        }
-    }
-
     /// 返回面向审计和运维展示的当前业务动作名。
     pub const fn audit_str(self) -> &'static str {
         match self {
@@ -136,20 +122,12 @@ impl AdminUserCommandKind {
     }
 }
 
-/// 创建用户时的 key 来源。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AdminUserKeyMode {
-    Manual,
-    Generated,
-}
-
-impl AdminUserKeyMode {
-    /// 返回请求摘要使用的稳定 key 来源。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Manual => "manual",
-            Self::Generated => "generated",
-        }
+auction_domain::closed_enum! {
+    /// 创建用户时的 key 来源。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum AdminUserKeyMode {
+        Manual => "manual",
+        Generated => "generated",
     }
 }
 
@@ -165,21 +143,16 @@ pub struct AdminUserCreateCommand {
     pub now: Timestamp,
 }
 
-impl fmt::Debug for AdminUserCreateCommand {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AdminUserCreateCommand")
-            .field("command_id", &self.command_id)
-            .field("username", &self.username)
-            .field("forum_account_id", &self.forum_account_id)
-            .field("key_mode", &self.key_mode)
-            .field("manual_key", &self.manual_key.as_ref().map(|_| "[REDACTED]"))
-            .field("actor_id", &self.actor_id)
-            .field("request_id", &self.request_id)
-            .field("now", &self.now)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(AdminUserCreateCommand |v| {
+    command_id,
+    username,
+    forum_account_id,
+    key_mode,
+    "manual_key" => v.manual_key.as_ref().map(|_| "[REDACTED]"),
+    actor_id,
+    request_id,
+    now,
+});
 
 /// 用户属性或 key 状态修改动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -345,8 +318,4 @@ pub struct AdminUserKeyIssue {
     pub envelope: MailLoginKeyEnvelope,
 }
 
-impl fmt::Debug for AdminUserKeyIssue {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(AdminUserKeyIssue);

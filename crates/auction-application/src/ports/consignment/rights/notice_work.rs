@@ -70,17 +70,7 @@ pub struct ClaimedRightNotice {
     pub reclaimed: bool,
 }
 
-impl fmt::Debug for ClaimedRightNotice {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ClaimedRightNotice")
-            .field("lease", &self.lease)
-            .field("kind", &self.kind)
-            .field("world", &self.world)
-            .field("reclaimed", &self.reclaimed)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(ClaimedRightNotice { lease, kind, world, reclaimed, .. });
 
 /// 权利通知专用 outbox 的工作端口。
 pub trait RightNoticeWorkStore: Send + Sync {

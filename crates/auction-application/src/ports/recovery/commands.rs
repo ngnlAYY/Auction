@@ -9,32 +9,14 @@ use crate::ports::auction::AuctionLifecycleActor;
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::RequestHash;
 
-/// Admin 可以确认的 recovery 结果闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RecoveryConfirmationAction {
-    Reclaimed,
-    Cancelled,
-    EquipmentRecovered,
-}
-
-impl RecoveryConfirmationAction {
-    /// 返回冻结在 HTTP/数据库契约中的命令值。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Reclaimed => "reclaimed",
-            Self::Cancelled => "cancelled",
-            Self::EquipmentRecovered => "equipment_recovered",
-        }
-    }
-
-    /// 从外部命令值解析闭集；未知值必须失败关闭。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "reclaimed" => Some(Self::Reclaimed),
-            "cancelled" => Some(Self::Cancelled),
-            "equipment_recovered" => Some(Self::EquipmentRecovered),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// Admin 可以确认的 recovery 结果闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    pub enum RecoveryConfirmationAction {
+        Reclaimed => "reclaimed",
+        Cancelled => "cancelled",
+        EquipmentRecovered => "equipment_recovered",
     }
 }
 

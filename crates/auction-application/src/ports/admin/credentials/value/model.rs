@@ -8,32 +8,18 @@ use uuid::Uuid;
 use super::limits::{MAX_ADMIN_CREDENTIAL_OFFSET, MAX_ADMIN_CREDENTIAL_PAGE_SIZE, valid_time};
 use crate::ports::core::valid_page_window;
 
-/// 旧版 Admin 可管理的外部凭据类型。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AdminCredentialKind {
-    MailCookie,
-    ForumCookie,
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// 旧版 Admin 可管理的外部凭据类型。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AdminCredentialKind {
+        MailCookie => "mail_cookie",
+        ForumCookie => "forum_cookie",
+    }
 }
 
 impl AdminCredentialKind {
-    /// 返回数据库、HTTP 和请求摘要使用的稳定字符串。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::MailCookie => "mail_cookie",
-            Self::ForumCookie => "forum_cookie",
-        }
-    }
-
-    /// 从外部闭集字符串解析凭据类型。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "mail_cookie" => Some(Self::MailCookie),
-            "forum_cookie" => Some(Self::ForumCookie),
-            _ => None,
-        }
-    }
-
     /// 返回凭据在 Worker 侧的稳定命名空间前缀。
     pub const fn scope_prefix(self) -> &'static str {
         match self {
@@ -43,70 +29,38 @@ impl AdminCredentialKind {
     }
 }
 
-/// Admin 凭据可绑定的旧版 world 范围。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AdminCredentialWorld {
-    Main,
-    Isekai,
-    Shared,
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// Admin 凭据可绑定的旧版 world 范围。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AdminCredentialWorld {
+        Main => "main",
+        Isekai => "isekai",
+        Shared => "shared",
+    }
 }
 
 impl AdminCredentialWorld {
-    /// 返回 HTTP、摘要和管理端展示使用的稳定字符串。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Main => "main",
-            Self::Isekai => "isekai",
-            Self::Shared => "shared",
-        }
-    }
-
-    /// 从外部闭集字符串解析 world 范围。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "main" => Some(Self::Main),
-            "isekai" => Some(Self::Isekai),
-            "shared" => Some(Self::Shared),
-            _ => None,
-        }
-    }
-
     /// 将 Admin world 映射为数据库和 Worker 使用的内部 scope。
     pub fn scope(self, kind: AdminCredentialKind) -> String {
         format!("{}:{}", kind.scope_prefix(), self.as_str())
     }
 }
 
-/// 凭据当前状态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AdminCredentialStatus {
-    Active,
-    Disabled,
-    Invalid,
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// 凭据当前状态。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AdminCredentialStatus {
+        Active => "active",
+        Disabled => "disabled",
+        Invalid => "invalid",
+    }
 }
 
 impl AdminCredentialStatus {
-    /// 返回数据库、HTTP 和审计使用的稳定字符串。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Active => "active",
-            Self::Disabled => "disabled",
-            Self::Invalid => "invalid",
-        }
-    }
-
-    /// 从数据库字符串解析闭集状态。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "active" => Some(Self::Active),
-            "disabled" => Some(Self::Disabled),
-            "invalid" => Some(Self::Invalid),
-            _ => None,
-        }
-    }
-
     /// Admin API 允许的人工状态变更只包含 active/disabled；invalid 由 Worker 失败标记。
     pub const fn is_admin_selectable(self) -> bool {
         matches!(self, Self::Active | Self::Disabled)

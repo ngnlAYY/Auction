@@ -1,7 +1,5 @@
 //! Worker 推进 recovery 的工作项、结果与存储端口。
 
-use std::fmt;
-
 use auction_domain::{CommandId, SettlementId};
 use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
@@ -90,37 +88,32 @@ pub struct RecoveryActionClaim {
     pub created_at: Timestamp,
 }
 
-impl fmt::Debug for RecoveryActionClaim {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("RecoveryActionClaim")
-            .field("action_id", &self.action_id)
-            .field("recovery_id", &self.recovery_id)
-            .field("kind", &self.kind)
-            .field("world_id", &self.world_id)
-            .field("buyer_user_id", &self.buyer_user_id)
-            .field("recipient", &self.recipient.as_ref().map(|_| "[REDACTED]"))
-            .field("recipient_eligible", &self.recipient_eligible)
-            .field("recipient_state_version", &self.recipient_state_version)
-            .field("payment_reference", &self.payment_reference)
-            .field("source_external_mail_id", &self.source_external_mail_id)
-            .field("expected_credits", &self.expected_credits)
-            .field("expected_cod", &self.expected_cod)
-            .field("expected_attachment_ids", &self.expected_attachment_ids)
-            .field("reason", &self.reason)
-            .field("execution_state", &self.execution_state)
-            .field("delivery_id", &self.delivery_id)
-            .field("state_version", &self.state_version)
-            .field("claim_token", &"[REDACTED]")
-            .field("lease_until", &self.lease_until)
-            .field("fencing_version", &self.fencing_version)
-            .field("retry_count", &self.retry_count)
-            .field("worker_id", &self.worker_id)
-            .field("claimed_at", &self.claimed_at)
-            .field("created_at", &self.created_at)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(RecoveryActionClaim |v| {
+    action_id,
+    recovery_id,
+    kind,
+    world_id,
+    buyer_user_id,
+    "recipient" => v.recipient.as_ref().map(|_| "[REDACTED]"),
+    recipient_eligible,
+    recipient_state_version,
+    payment_reference,
+    source_external_mail_id,
+    expected_credits,
+    expected_cod,
+    expected_attachment_ids,
+    reason,
+    execution_state,
+    delivery_id,
+    state_version,
+    "claim_token" => "[REDACTED]",
+    lease_until,
+    fencing_version,
+    retry_count,
+    worker_id,
+    claimed_at,
+    created_at,
+});
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecoveryActionOutcome {

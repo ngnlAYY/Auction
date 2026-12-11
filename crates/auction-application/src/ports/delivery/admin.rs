@@ -375,7 +375,7 @@ mod tests {
     }
 
     #[test]
-    fn filters_reject_unknown_enums_and_untrimmed_text() {
+    fn filters_reject_unknown_values_untrimmed_text_and_bad_ranges() {
         for request in [
             DeliveryAdminListRequest { category: Some("bogus".to_owned()), ..base() },
             DeliveryAdminListRequest { world: Some("moon".to_owned()), ..base() },
@@ -387,10 +387,6 @@ mod tests {
         ] {
             assert!(!request.validate(), "应当拒绝非法筛选: {request:?}");
         }
-    }
-
-    #[test]
-    fn filters_reject_reversed_time_range_and_oversized_pages() {
         let later = Timestamp::from_ymd_hms(2026, 11, 2, 0, 0, 0).expect("time");
         let earlier = Timestamp::from_ymd_hms(2026, 11, 1, 0, 0, 0).expect("time");
         assert!(

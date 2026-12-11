@@ -1,7 +1,5 @@
 //! 装备 PM 独立队列端口；发送与只读核对的持久授权不可互换。
 
-use std::fmt;
-
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -66,20 +64,16 @@ pub struct LotWatchPmClaim {
     pub reconcile: bool,
 }
 
-impl fmt::Debug for LotWatchPmClaim {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("LotWatchPmClaim")
-            .field("notification_id", &self.message.notification_id)
-            .field("lot_id", &self.lot_id)
-            .field("world", &self.world)
-            .field("token", &"[REDACTED]")
-            .field("fence", &self.fence)
-            .field("sender", &self.sender.as_ref().map(|_| "[REDACTED]"))
-            .field("reconcile", &self.reconcile)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(LotWatchPmClaim |v| {
+    "notification_id" => v.message.notification_id,
+    lot_id,
+    world,
+    "token" => "[REDACTED]",
+    fence,
+    "sender" => v.sender.as_ref().map(|_| "[REDACTED]"),
+    reconcile,
+    ..
+});
 
 /// 每次领取最多一项；时间以数据库为准。
 #[derive(Debug, Clone)]

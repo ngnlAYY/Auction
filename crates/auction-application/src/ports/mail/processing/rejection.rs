@@ -1,7 +1,7 @@
 //! 装备投稿整封退回时写入拒收说明的原因闭集。
 
 auction_domain::closed_enum! {
-    [all]
+    [all, parse = from_code]
     /// 装备投稿被整封退回的原因闭集。
     ///
     /// 过滤器、起拍价解析与入站处理器只产出本枚举，入队时经 [`Self::as_str`] 写成
@@ -39,13 +39,6 @@ auction_domain::closed_enum! {
         SeasonIntakeClosed => "season_intake_closed",
         /// 装备不可交易。
         TradeableRequired => "tradeable_required",
-    }
-}
-
-impl EquipmentRejectionReason {
-    /// 解析载荷中冻结的结果码；闭集外的值返回 `None`，由调用方失败关闭。
-    pub fn from_code(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|reason| reason.as_str() == value)
     }
 }
 

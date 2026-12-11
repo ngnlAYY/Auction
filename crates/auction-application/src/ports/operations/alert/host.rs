@@ -11,7 +11,7 @@ use super::model::OperationsAlertSourceObservation;
 use super::signals::thresholds::reached;
 use super::signals::{
     OPERATIONS_ALERT_RESTORE_DRILL_MAX_AGE, OPERATIONS_ALERT_WAL_UPLOAD_STALL_AGE,
-    OperationsAlertError, OperationsAlertKind, OperationsAlertSignal, OperationsAlertSource,
+    OperationsAlertError, OperationsAlertKind, OperationsAlertSignal, OperationsAlertSource, raise,
 };
 
 /// 备份目录文件系统的水位事实；两个下限与定时备份的磁盘门禁使用同一配置。
@@ -25,32 +25,14 @@ pub struct OperationsAlertHostDisk {
     pub min_free_percent: u8,
 }
 
-/// 定时备份最近一次终态回执的结果；只有 `completed` 表示成功。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OperationsAlertHostBackupOutcome {
-    Completed,
-    Failed,
-    Interrupted,
-}
-
-impl OperationsAlertHostBackupOutcome {
-    /// 返回 `auction-backup-run.v1` 的稳定名称。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Completed => "completed",
-            Self::Failed => "failed",
-            Self::Interrupted => "interrupted",
-        }
-    }
-
-    /// 从回执的 `outcome` 名称解析；`running` 与未知取值都不是终态证据。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "completed" => Some(Self::Completed),
-            "failed" => Some(Self::Failed),
-            "interrupted" => Some(Self::Interrupted),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// 定时备份最近一次终态回执的结果；只有 `completed` 表示成功。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum OperationsAlertHostBackupOutcome {
+        Completed => "completed",
+        Failed => "failed",
+        Interrupted => "interrupted",
     }
 }
 
@@ -133,15 +115,15 @@ pub fn evaluate_host_backup(
         if run.age_seconds < 0 {
             return Err(OperationsAlertError::Invalid);
         }
-        if run.outcome != OperationsAlertHostBackupOutcome::Completed {
-            signals.push(OperationsAlertSignal::new(
-                OperationsAlertKind::BackupFailed,
-                HOST_BACKUP_SCOPE,
-                OperationsAlertSource::Backup,
-                1,
-                run.age_seconds,
-            )?);
-        }
+        raise(
+            &mut signals,
+            run.outcome != OperationsAlertHostBackupOutcome::Completed,
+            OperationsAlertKind::BackupFailed,
+            HOST_BACKUP_SCOPE,
+            OperationsAlertSource::Backup,
+            1,
+            run.age_seconds,
+        )?;
     }
     if let OperationsAlertHostRestoreDrill::Known { latest_success_age_seconds } =
         facts.restore_drill
@@ -151,15 +133,15 @@ pub fn evaluate_host_backup(
         }
         let overdue = latest_success_age_seconds
             .is_none_or(|age| reached(age, OPERATIONS_ALERT_RESTORE_DRILL_MAX_AGE));
-        if overdue {
-            signals.push(OperationsAlertSignal::new(
-                OperationsAlertKind::RestoreDrillOverdue,
-                HOST_BACKUP_SCOPE,
-                OperationsAlertSource::Backup,
-                i64::from(latest_success_age_seconds.is_some()),
-                latest_success_age_seconds.unwrap_or(0),
-            )?);
-        }
+        raise(
+            &mut signals,
+            overdue,
+            OperationsAlertKind::RestoreDrillOverdue,
+            HOST_BACKUP_SCOPE,
+            OperationsAlertSource::Backup,
+            i64::from(latest_success_age_seconds.is_some()),
+            latest_success_age_seconds.unwrap_or(0),
+        )?;
     }
     let complete = facts.disk.is_some()
         && facts.latest_run.is_some()
@@ -195,16 +177,15 @@ pub fn evaluate_host_wal(
         return Err(OperationsAlertError::Invalid);
     }
     let mut signals = Vec::new();
-    if facts.staged_segments > 0
-        && reached(facts.oldest_staged_age_seconds, OPERATIONS_ALERT_WAL_UPLOAD_STALL_AGE)
-    {
-        signals.push(OperationsAlertSignal::new(
-            OperationsAlertKind::WalUploadStalled,
-            HOST_WAL_SCOPE,
-            OperationsAlertSource::Wal,
-            facts.staged_segments,
-            facts.oldest_staged_age_seconds,
-        )?);
-    }
+    raise(
+        &mut signals,
+        facts.staged_segments > 0
+            && reached(facts.oldest_staged_age_seconds, OPERATIONS_ALERT_WAL_UPLOAD_STALL_AGE),
+        OperationsAlertKind::WalUploadStalled,
+        HOST_WAL_SCOPE,
+        OperationsAlertSource::Wal,
+        facts.staged_segments,
+        facts.oldest_staged_age_seconds,
+    )?;
     OperationsAlertSourceObservation::available(OperationsAlertSource::Wal, signals)
 }

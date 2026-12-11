@@ -12,26 +12,17 @@ use uuid::Uuid;
 use crate::ports::admin::AdminMailPollState;
 use crate::ports::core::{ApplicationFuture, CliOperatorIdentity, RequestHash};
 
-/// 人工跳过的原因闭集；与 `mail_poll_operator_skips.reason_code` 的 CHECK 一致。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MailPollSkipReason {
-    /// 非寄售形状邮件的严格详情解析确定性失败。
-    ParseFailure,
-    /// 发件人不在白名单，整页等待且游标不越过。
-    AllowlistBlock,
-    /// 其他可复现的确定性失败。
-    OtherDeterministic,
-}
-
-impl MailPollSkipReason {
-    /// 持久化与日志使用的稳定原因码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ParseFailure => "parse_failure",
-            Self::AllowlistBlock => "allowlist_block",
-            Self::OtherDeterministic => "other_deterministic",
-        }
+auction_domain::closed_enum! {
+    /// 人工跳过的原因闭集；与 `mail_poll_operator_skips.reason_code` 的 CHECK 一致。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum MailPollSkipReason {
+        /// 非寄售形状邮件的严格详情解析确定性失败。
+        ParseFailure => "parse_failure",
+        /// 发件人不在白名单，整页等待且游标不越过。
+        AllowlistBlock => "allowlist_block",
+        /// 其他可复现的确定性失败。
+        OtherDeterministic => "other_deterministic",
     }
 }
 
@@ -170,17 +161,12 @@ mod tests {
     }
 
     #[test]
-    fn skip_command_requires_attachment_acknowledgement() {
-        assert!(command().validate());
-        let mut unacknowledged = command();
-        unacknowledged.attachments_acknowledged = false;
-        assert!(!unacknowledged.validate());
-    }
-
-    #[test]
     fn skip_command_rejects_unsafe_fields() {
+        assert!(command().validate());
         for mutate in [
-            (|c: &mut MailPollSkipCommand| c.command_id = Uuid::nil()) as fn(&mut _),
+            // 未声明知道附件仍在游戏邮箱的命令一律拒绝。
+            (|c: &mut MailPollSkipCommand| c.attachments_acknowledged = false) as fn(&mut _),
+            |c| c.command_id = Uuid::nil(),
             |c| c.world_id = "other".to_owned(),
             |c| c.reason = "两行\n原因".to_owned(),
             |c| c.external_mail_id = " 1".to_owned(),

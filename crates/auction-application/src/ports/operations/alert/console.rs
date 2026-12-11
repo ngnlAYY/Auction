@@ -23,34 +23,19 @@ pub const MIN_OPERATIONS_ALERT_SILENCE_SECONDS: i64 = 60;
 /// 静默的最长秒数：7 天；更长会掩盖下一轮正常运维节奏。
 pub const MAX_OPERATIONS_ALERT_SILENCE_SECONDS: i64 = 7 * 24 * 3_600;
 
-/// 告警台列表筛选闭集。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum OperationsAlertFilter {
-    #[default]
-    Active,
-    Resolved,
-    All,
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// 告警台列表筛选闭集。
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    pub enum OperationsAlertFilter {
+        #[default]
+        Active => "active",
+        Resolved => "resolved",
+        All => "all",
+    }
 }
 
 impl OperationsAlertFilter {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Active => "active",
-            Self::Resolved => "resolved",
-            Self::All => "all",
-        }
-    }
-
-    /// 只接受闭集；未知值由 HTTP 边界映射为参数错误，不回退到“全部”。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "active" => Some(Self::Active),
-            "resolved" => Some(Self::Resolved),
-            "all" => Some(Self::All),
-            _ => None,
-        }
-    }
-
     /// 返回 SQL 需要的活动筛选；`All` 为 `None`。
     pub const fn active(self) -> Option<bool> {
         match self {

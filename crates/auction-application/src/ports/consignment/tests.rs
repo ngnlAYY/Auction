@@ -118,74 +118,6 @@ fn domain_errors_map_to_safe_http_results() {
             409,
             "listing_not_active",
         ),
-        (
-            ListingError::InvalidTransition { from: "closed", action: "decode_snapshot" },
-            503,
-            "consignment_unavailable",
-        ),
-        (
-            ListingError::InvalidTransition { from: "displayed", action: "advance_version" },
-            503,
-            "consignment_unavailable",
-        ),
-        (
-            ListingError::InvalidTransition {
-                from: "resolving",
-                action: "configure_publication_ttl",
-            },
-            503,
-            "consignment_unavailable",
-        ),
-        (
-            ListingError::InvalidTransition { from: "absent", action: "set_deadline" },
-            503,
-            "consignment_unavailable",
-        ),
-        (
-            ListingError::InvalidTransition { from: "unknown", action: "decode_mode" },
-            503,
-            "consignment_unavailable",
-        ),
-        (
-            ListingError::InvalidTransition { from: "unknown", action: "decode_state" },
-            503,
-            "consignment_unavailable",
-        ),
-        (
-            ListingError::InvalidTransition { from: "displayed", action: "register" },
-            503,
-            "consignment_unavailable",
-        ),
-        (
-            ListingError::InvalidTransition { from: "closed", action: "apply_lookup" },
-            503,
-            "consignment_unavailable",
-        ),
-        (
-            ListingError::InvalidTransition { from: "closed", action: "auto_close" },
-            503,
-            "consignment_unavailable",
-        ),
-        (
-            ListingError::InvalidTransition { from: "closed", action: "unknown_action" },
-            503,
-            "consignment_unavailable",
-        ),
-        (
-            ListingError::InvalidTransition { from: "displayed", action: "reprice" },
-            503,
-            "consignment_unavailable",
-        ),
-        (
-            ListingError::InvalidTransition { from: "resolving", action: "withdraw" },
-            503,
-            "consignment_unavailable",
-        ),
-        (
-            ListingError::InvalidTransition { from: "awaiting_deposit", action: "admin_delist" },
-            503,
-            "consignment_unavailable",
-        ),
         (ListingError::StaleVersion { expected: 7, actual: 8 }, 409, "stale_version"),
         (ListingError::Ineligible, 403, "participant_ineligible"),
         (ListingError::EquipmentBusy, 409, "equipment_busy"),
@@ -196,6 +128,29 @@ fn domain_errors_map_to_safe_http_results() {
     ];
     for (domain, status, code) in cases {
         assert_eq!(ConsignmentError::from(domain).api_error(), Some((status, code)));
+    }
+    // 无法归因到“挂单已不活跃”的非法迁移一律映射为 503，不泄露内部状态名。
+    for (from, action) in [
+        ("closed", "decode_snapshot"),
+        ("displayed", "advance_version"),
+        ("resolving", "configure_publication_ttl"),
+        ("absent", "set_deadline"),
+        ("unknown", "decode_mode"),
+        ("unknown", "decode_state"),
+        ("displayed", "register"),
+        ("closed", "apply_lookup"),
+        ("closed", "auto_close"),
+        ("closed", "unknown_action"),
+        ("displayed", "reprice"),
+        ("resolving", "withdraw"),
+        ("awaiting_deposit", "admin_delist"),
+    ] {
+        let domain = ListingError::InvalidTransition { from, action };
+        assert_eq!(
+            ConsignmentError::from(domain).api_error(),
+            Some((503, "consignment_unavailable")),
+            "{from} / {action}"
+        );
     }
 }
 
@@ -445,10 +400,18 @@ fn delist_reason_enforces_shape_and_keeps_text_private() {
     assert_eq!(reason.as_str(), text);
     assert_eq!(format!("{reason:?}"), "[REDACTED]");
     assert!(ListingDelistReason::new("é".repeat(128)).is_ok());
+    assert!(
+        ListingDelistReason::new("说明 https://example.invalid/?type=armor".to_owned()).is_ok()
+    );
     for rejected in [
         String::new(),
         " 前导空格".to_owned(),
+        // 三种 Unicode 行分隔符都不放行。
+        "甲\u{0085}乙".to_owned(),
         "甲\u{2028}乙".to_owned(),
+        "甲\u{2029}乙".to_owned(),
+        "说明 <https://HVDATA.GISADAN.DEV/equip?eid=42&KEY=fake-opaque>".to_owned(),
+        format!("说明 https://example.invalid/?type=armor&key={FAKE_EQUIPMENT_KEY}&other=1"),
         "é".repeat(129),
         format!("说明 https://example.invalid/EQUIP/42/{FAKE_EQUIPMENT_KEY}"),
         "说明 HTTPS://example.invalid/EQUIP/42/fake-opaque".to_owned(),
@@ -457,31 +420,6 @@ fn delist_reason_enforces_shape_and_keeps_text_private() {
         format!("另一种凭证 {}", "x-".repeat(21) + "Y"),
     ] {
         assert_eq!(ListingDelistReason::new(rejected), Err(ConsignmentError::InvalidReason));
-    }
-}
-
-#[test]
-fn delist_reason_rejects_equipment_query_links() {
-    assert!(
-        ListingDelistReason::new("说明 https://example.invalid/?type=armor".to_owned()).is_ok()
-    );
-    for rejected in [
-        "说明 <https://HVDATA.GISADAN.DEV/equip?eid=42&KEY=fake-opaque>".to_owned(),
-        format!("说明 https://example.invalid/?type=armor&key={FAKE_EQUIPMENT_KEY}&other=1"),
-    ] {
-        assert_eq!(ListingDelistReason::new(rejected), Err(ConsignmentError::InvalidReason));
-    }
-}
-
-#[test]
-fn delist_reason_rejects_unicode_line_breaks() {
-    for separator in ['\u{0085}', '\u{2028}', '\u{2029}'] {
-        assert_eq!(
-            ListingDelistReason::new(format!("甲{separator}乙")),
-            Err(ConsignmentError::InvalidReason),
-            "放行行分隔符 U+{:04X}",
-            u32::from(separator)
-        );
     }
 }
 

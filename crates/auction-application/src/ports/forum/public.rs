@@ -61,26 +61,21 @@ pub struct PublicForumThread {
     pub updated_at: Timestamp,
 }
 
-impl std::fmt::Debug for PublicForumThread {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("PublicForumThread")
-            .field("auction_id", &self.auction_id)
-            .field("status", &self.status)
-            .field("source_revision", &self.source_revision)
-            .field("thread_url", &self.thread_url)
-            .field("title", &self.title)
-            .field("body", &self.body.as_ref().map(|_| "[REDACTED]"))
-            .field("content_revision", &self.content_revision)
-            .field("processed_through_post_number", &self.processed_through_post_number)
-            .field("content_synced_at", &self.content_synced_at)
-            .field("content_last_success_at", &self.content_last_success_at)
-            .field("content_last_error_at", &self.content_last_error_at)
-            .field("content_last_error_code", &self.content_last_error_code)
-            .field("updated_at", &self.updated_at)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(PublicForumThread |v| {
+    auction_id,
+    status,
+    source_revision,
+    thread_url,
+    title,
+    "body" => v.body.as_ref().map(|_| "[REDACTED]"),
+    content_revision,
+    processed_through_post_number,
+    content_synced_at,
+    content_last_success_at,
+    content_last_error_at,
+    content_last_error_code,
+    updated_at,
+});
 
 impl PublicForumThread {
     /// 校验同步状态及已发布内容的完整性。

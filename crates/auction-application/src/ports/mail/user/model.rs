@@ -4,53 +4,29 @@ use uuid::Uuid;
 
 use crate::ports::mail::processing::MailProcessingError;
 
-/// Users owner 接受的 MoogleMail 命令闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MailUserCommandKind {
-    Register,
-    Rebind,
-    Rekey,
-}
-
-impl MailUserCommandKind {
-    /// 返回迁移表和通知使用的稳定命令类型。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Register => "register",
-            Self::Rebind => "rebind",
-            Self::Rekey => "rekey",
-        }
+auction_domain::closed_enum! {
+    /// Users owner 接受的 MoogleMail 命令闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum MailUserCommandKind {
+        Register => "register",
+        Rebind => "rebind",
+        Rekey => "rekey",
     }
 }
 
-/// Users owner 返回给邮件处理器的结果闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MailUserResultCode {
-    Registered,
-    Recovered,
-    Blacklisted,
-    IdentityConflict,
-    Rebound,
-    Rekeyed,
-    Unchanged,
-    InvalidKey,
-    NotRegistered,
-}
-
-impl MailUserResultCode {
-    /// 返回数据库约束和通知模板使用的稳定结果码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Registered => "registered",
-            Self::Recovered => "recovered",
-            Self::Blacklisted => "blacklisted",
-            Self::IdentityConflict => "identity_conflict",
-            Self::Rebound => "rebound",
-            Self::Rekeyed => "rekeyed",
-            Self::Unchanged => "unchanged",
-            Self::InvalidKey => "invalid_key",
-            Self::NotRegistered => "not_registered",
-        }
+auction_domain::closed_enum! {
+    /// Users owner 返回给邮件处理器的结果闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum MailUserResultCode {
+        Registered => "registered",
+        Recovered => "recovered",
+        Blacklisted => "blacklisted",
+        IdentityConflict => "identity_conflict",
+        Rebound => "rebound",
+        Rekeyed => "rekeyed",
+        Unchanged => "unchanged",
+        InvalidKey => "invalid_key",
+        NotRegistered => "not_registered",
     }
 }
 

@@ -67,7 +67,7 @@ impl AdminRuntimeScheduleConfig {
             (&self.nominal_end_day, &self.nominal_end_time),
         )
         .map_err(|error| {
-            AdminRuntimeConfigError::InvalidDocument(format!("operations.schedule: {error}"))
+            AdminRuntimeConfigError::invalid(format!("operations.schedule: {error}"))
         })?;
         if let Some(early_bird) = &self.early_bird {
             early_bird

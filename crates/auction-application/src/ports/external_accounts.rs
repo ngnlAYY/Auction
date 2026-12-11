@@ -6,29 +6,19 @@
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-/// 一次 MoogleMail 维护轮次的结束状态；只描述本进程观察到的轮次结果。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExternalMaintenanceState {
-    /// 本进程尚未结束任何维护轮次。
-    #[default]
-    Idle,
-    /// 至少一个世界的维护轮次仍在执行。
-    Running,
-    Succeeded,
-    Failed,
-    Canceled,
-}
-
-impl ExternalMaintenanceState {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Idle => "idle",
-            Self::Running => "running",
-            Self::Succeeded => "succeeded",
-            Self::Failed => "failed",
-            Self::Canceled => "canceled",
-        }
+auction_domain::closed_enum! {
+    /// 一次 MoogleMail 维护轮次的结束状态；只描述本进程观察到的轮次结果。
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum ExternalMaintenanceState {
+        /// 本进程尚未结束任何维护轮次。
+        #[default]
+        Idle => "idle",
+        /// 至少一个世界的维护轮次仍在执行。
+        Running => "running",
+        Succeeded => "succeeded",
+        Failed => "failed",
+        Canceled => "canceled",
     }
 }
 

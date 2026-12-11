@@ -36,96 +36,54 @@ impl MailEquipmentDiagnosticContext {
     }
 }
 
-/// 首个装备失败发生的处理阶段。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MailEquipmentDiagnosticStage {
-    Request,
-    Response,
-    Parse,
-    Validate,
-}
-
-impl MailEquipmentDiagnosticStage {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Request => "request",
-            Self::Response => "response",
-            Self::Parse => "parse",
-            Self::Validate => "validate",
-        }
+auction_domain::closed_enum! {
+    /// 首个装备失败发生的处理阶段。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum MailEquipmentDiagnosticStage {
+        Request => "request",
+        Response => "response",
+        Parse => "parse",
+        Validate => "validate",
     }
 }
 
-/// 可公开给管理员的低基数失败分类，不携带驱动错误原文。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MailEquipmentDiagnosticCategory {
-    Configuration,
-    CredentialUnavailable,
-    SessionExpired,
-    Timeout,
-    Network,
-    Redirect,
-    ResponseTooLarge,
-    ContentEncoding,
-    RateLimited,
-    ServerError,
-    HttpStatus,
-    ContentType,
-    ProtocolDrift,
-    IdentityMismatch,
-    SnapshotInvalid,
-    FilterRejected,
-}
-
-impl MailEquipmentDiagnosticCategory {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Configuration => "configuration",
-            Self::CredentialUnavailable => "credential_unavailable",
-            Self::SessionExpired => "session_expired",
-            Self::Timeout => "timeout",
-            Self::Network => "network",
-            Self::Redirect => "redirect",
-            Self::ResponseTooLarge => "response_too_large",
-            Self::ContentEncoding => "content_encoding",
-            Self::RateLimited => "rate_limited",
-            Self::ServerError => "server_error",
-            Self::HttpStatus => "http_status",
-            Self::ContentType => "content_type",
-            Self::ProtocolDrift => "protocol_drift",
-            Self::IdentityMismatch => "identity_mismatch",
-            Self::SnapshotInvalid => "snapshot_invalid",
-            Self::FilterRejected => "filter_rejected",
-        }
+auction_domain::closed_enum! {
+    /// 可公开给管理员的低基数失败分类，不携带驱动错误原文。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum MailEquipmentDiagnosticCategory {
+        Configuration => "configuration",
+        CredentialUnavailable => "credential_unavailable",
+        SessionExpired => "session_expired",
+        Timeout => "timeout",
+        Network => "network",
+        Redirect => "redirect",
+        ResponseTooLarge => "response_too_large",
+        ContentEncoding => "content_encoding",
+        RateLimited => "rate_limited",
+        ServerError => "server_error",
+        HttpStatus => "http_status",
+        ContentType => "content_type",
+        ProtocolDrift => "protocol_drift",
+        IdentityMismatch => "identity_mismatch",
+        SnapshotInvalid => "snapshot_invalid",
+        FilterRejected => "filter_rejected",
     }
 }
 
-/// 证据留存状态；Prepared 仅用于进程内，不允许进入数据库或 DTO。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MailEquipmentEvidenceStatus {
-    Prepared,
-    Retained,
-    BodyUnavailable,
-    SaveFailed,
-    CompletionUnconfirmed,
-    PrepareFailed,
-    Disabled,
-}
-
-impl MailEquipmentEvidenceStatus {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Prepared => "prepared",
-            Self::Retained => "retained",
-            Self::BodyUnavailable => "body_unavailable",
-            Self::SaveFailed => "save_failed",
-            Self::CompletionUnconfirmed => "completion_unconfirmed",
-            Self::PrepareFailed => "prepare_failed",
-            Self::Disabled => "disabled",
-        }
+auction_domain::closed_enum! {
+    /// 证据留存状态；Prepared 仅用于进程内，不允许进入数据库或 DTO。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum MailEquipmentEvidenceStatus {
+        Prepared => "prepared",
+        Retained => "retained",
+        BodyUnavailable => "body_unavailable",
+        SaveFailed => "save_failed",
+        CompletionUnconfirmed => "completion_unconfirmed",
+        PrepareFailed => "prepare_failed",
+        Disabled => "disabled",
     }
 }
 

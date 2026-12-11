@@ -270,3 +270,54 @@ pub struct AssetReconciliationOutcome {
     pub custody: CustodyReconciliationReport,
     pub solvency: SolvencyReport,
 }
+
+#[cfg(test)]
+mod tests {
+    use auction_time::Timestamp;
+
+    use super::{AssetArmoryObservation, SettlementWorld};
+
+    // 不变量 6：不合法观察（乱序/重复 ID、超限、完整性与失败码矛盾）不得进入报告。
+    #[test]
+    fn armory_observation_validation_fails_closed() {
+        let ok = AssetArmoryObservation {
+            world: SettlementWorld::Main,
+            observed_at: Timestamp::from_ymd_hms(2026, 11, 1, 0, 0, 0).expect("time"),
+            equipment_ids: vec!["10".to_owned(), "11".to_owned()],
+            complete: true,
+            failure_code: None,
+        };
+        assert!(ok.validate());
+        assert_eq!(ok.status(), "observed");
+        let incomplete = AssetArmoryObservation { complete: false, ..ok.clone() };
+        assert!(!incomplete.validate(), "incomplete without failure code");
+        let failed = AssetArmoryObservation { failure_code: Some("page_invalid"), ..incomplete };
+        assert!(failed.validate());
+        assert_eq!(failed.status(), "unavailable");
+        let ids = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+        for (label, bad) in [
+            (
+                "descending",
+                AssetArmoryObservation { equipment_ids: ids(&["11", "10"]), ..ok.clone() },
+            ),
+            (
+                "duplicate",
+                AssetArmoryObservation { equipment_ids: ids(&["10", "10"]), ..ok.clone() },
+            ),
+            ("not numeric", AssetArmoryObservation { equipment_ids: ids(&["1x"]), ..ok.clone() }),
+            (
+                "over limit",
+                AssetArmoryObservation {
+                    equipment_ids: (1..=100_001).map(|id| id.to_string()).collect(),
+                    ..ok.clone()
+                },
+            ),
+            (
+                "long failure code",
+                AssetArmoryObservation { failure_code: Some("x".repeat(65).leak()), ..ok },
+            ),
+        ] {
+            assert!(!bad.validate(), "{label}");
+        }
+    }
+}

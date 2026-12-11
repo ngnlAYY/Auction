@@ -9,71 +9,35 @@ use uuid::Uuid;
 use crate::ports::consignment::errors::ConsignmentFuture;
 use crate::ports::core::RequestHash;
 
-/// 订单级 Admin 命令的账本操作名闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum OrderAdminOperation {
-    /// 排入订单复核工作。
-    Recheck,
-    /// 记录处置或排队补寄。
-    Resolve,
-}
-
-impl OrderAdminOperation {
-    /// 全部操作；与 000137 追加段的 admin 操作与回执分支逐项对应。
-    pub const ALL: [Self; 2] = [Self::Recheck, Self::Resolve];
-
-    /// 稳定 wire 与账本码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Recheck => "recheck",
-            Self::Resolve => "resolve",
-        }
+auction_domain::closed_enum! {
+    [all]
+    /// 订单级 Admin 命令的账本操作名闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum OrderAdminOperation {
+        /// 排入订单复核工作。
+        Recheck => "recheck",
+        /// 记录处置或排队补寄。
+        Resolve => "resolve",
     }
 }
 
-/// resolve 的动作闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum OrderResolveAction {
-    /// 取消未付购买：证据是“关闭原买方交割”的退回处置，写端是 `cancel_unpaid`。
-    CancelUnpaid,
-    /// 原件退回后全额退款。
-    RefundReturned,
-    /// 实物灭失后全额退款。
-    RefundLost,
-    /// 换季清空后全额退款。
-    RefundSeason,
-    /// 保留原受益用途：证据是现金腿退回处置，与退款转换同属资金写端。
-    RetainEntitlement,
-    /// 补寄原件：只开新轮，上一轮必须已明确封闭。
-    RedispatchOriginal,
-}
-
-impl OrderResolveAction {
-    /// 全部动作；顺序即声明顺序。
-    pub const ALL: [Self; 6] = [
-        Self::CancelUnpaid,
-        Self::RefundReturned,
-        Self::RefundLost,
-        Self::RefundSeason,
-        Self::RetainEntitlement,
-        Self::RedispatchOriginal,
-    ];
-
-    /// 稳定 wire 与账本码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::CancelUnpaid => "cancel_unpaid",
-            Self::RefundReturned => "refund_returned",
-            Self::RefundLost => "refund_lost",
-            Self::RefundSeason => "refund_season",
-            Self::RetainEntitlement => "retain_entitlement",
-            Self::RedispatchOriginal => "redispatch_original",
-        }
-    }
-
-    /// 闭集解析，未知值失败关闭。
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|action| action.as_str() == value)
+auction_domain::closed_enum! {
+    [all, parse = parse]
+    /// resolve 的动作闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum OrderResolveAction {
+        /// 取消未付购买：证据是“关闭原买方交割”的退回处置，写端是 `cancel_unpaid`。
+        CancelUnpaid => "cancel_unpaid",
+        /// 原件退回后全额退款。
+        RefundReturned => "refund_returned",
+        /// 实物灭失后全额退款。
+        RefundLost => "refund_lost",
+        /// 换季清空后全额退款。
+        RefundSeason => "refund_season",
+        /// 保留原受益用途：证据是现金腿退回处置，与退款转换同属资金写端。
+        RetainEntitlement => "retain_entitlement",
+        /// 补寄原件：只开新轮，上一轮必须已明确封闭。
+        RedispatchOriginal => "redispatch_original",
     }
 }
 

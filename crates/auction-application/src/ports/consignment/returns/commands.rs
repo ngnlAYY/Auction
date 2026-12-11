@@ -6,27 +6,18 @@ use uuid::Uuid;
 
 use crate::ports::core::RequestHash;
 
-/// 退件接管端口的操作闭集；账本 `operation` 码。
-///
-/// 起写在账本里是 `start_return_take`，回执沿用`StartReceipt`。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ReturnOperation {
-    /// 按 RTS 的 K 建 intake、Take 工作与终局。
-    AcquireReturn,
-    /// 提交 Take 起写。
-    StartReturnTake,
-    /// 证明 + 消费 + 资金回补。
-    ConsumeReturn,
-}
-
-impl ReturnOperation {
-    /// 稳定账本码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::AcquireReturn => "acquire_return",
-            Self::StartReturnTake => "start_return_take",
-            Self::ConsumeReturn => "consume_return",
-        }
+auction_domain::closed_enum! {
+    /// 退件接管端口的操作闭集；账本 `operation` 码。
+    ///
+    /// 起写在账本里是 `start_return_take`，回执沿用`StartReceipt`。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ReturnOperation {
+        /// 按 RTS 的 K 建 intake、Take 工作与终局。
+        AcquireReturn => "acquire_return",
+        /// 提交 Take 起写。
+        StartReturnTake => "start_return_take",
+        /// 证明 + 消费 + 资金回补。
+        ConsumeReturn => "consume_return",
     }
 }
 

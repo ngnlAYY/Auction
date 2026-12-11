@@ -1,7 +1,5 @@
 //! 详情 GET 可能改变远端已读状态；先持久登记 MID 与列表身份，再读取详情。
 
-use std::fmt;
-
 use auction_domain::valid_text;
 use auction_time::Timestamp;
 
@@ -46,20 +44,15 @@ impl MailPollReadSummary {
     }
 }
 
-impl fmt::Debug for MailPollReadSummary {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MailPollReadSummary")
-            .field("external_mail_id", &self.external_mail_id)
-            .field("world_id", &self.world_id)
-            .field("sender", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("received_at", &self.received_at)
-            .field("list_world_marker", &self.list_world_marker)
-            .field("has_received_minute_raw", &self.received_minute_raw.is_some())
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MailPollReadSummary |v| {
+    external_mail_id,
+    world_id,
+    "sender" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    received_at,
+    list_world_marker,
+    "has_received_minute_raw" => v.received_minute_raw.is_some(),
+});
 
 /// 详情读取的持久恢复队列；全部操作校验当前 claim 的邮箱、token、owner、版本及实时租约。
 /// `stage` 按处理顺序原子登记整窗，提交完成前缀时由 MailPollStore 在同一事务删除对应前缀。

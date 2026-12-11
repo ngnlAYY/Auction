@@ -2,7 +2,6 @@
 
 use std::{
     collections::{HashSet, hash_map::RandomState},
-    fmt,
     hash::{BuildHasher, Hasher},
 };
 
@@ -36,19 +35,14 @@ pub struct MailDisplaySnapshot {
     pub cod: i64,
 }
 
-impl fmt::Debug for MailDisplaySnapshot {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MailDisplaySnapshot")
-            .field("schema_version", &self.schema_version)
-            .field("redaction_version", &self.redaction_version)
-            .field("body_bytes", &self.body.len())
-            .field("attachment_count", &self.attachment_ids.len())
-            .field("credits", &self.credits)
-            .field("cod", &self.cod)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MailDisplaySnapshot |v| {
+    schema_version,
+    redaction_version,
+    "body_bytes" => v.body.len(),
+    "attachment_count" => v.attachment_ids.len(),
+    credits,
+    cod,
+});
 
 impl MailDisplaySnapshot {
     /// 从短生命周期邮件 envelope 生成不含装备 key 和认证 key 的展示投影。

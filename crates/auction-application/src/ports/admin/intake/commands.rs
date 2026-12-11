@@ -1,7 +1,6 @@
 //! Admin 装备录入命令与不含明文 key 的请求摘要。
 
 use std::borrow::Cow;
-use std::fmt;
 
 use auction_domain::{CommandId, MAX_BID_AMOUNT, valid_text};
 use serde::Serialize;
@@ -25,22 +24,17 @@ pub struct AdminIntakeCommand {
     pub request_id: Option<String>,
 }
 
-impl fmt::Debug for AdminIntakeCommand {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AdminIntakeCommand")
-            .field("command_id", &self.command_id)
-            .field("world_id", &self.world_id)
-            .field("source_kind", &self.source_kind)
-            .field("equipment_url", &self.equipment_url.as_ref().map(|_| "[REDACTED]"))
-            .field("equipment", &self.equipment)
-            .field("start_price", &self.start_price)
-            .field("player_id", &self.player_id)
-            .field("actor_id", &self.actor_id)
-            .field("request_id", &self.request_id)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(AdminIntakeCommand |v| {
+    command_id,
+    world_id,
+    source_kind,
+    "equipment_url" => v.equipment_url.as_ref().map(|_| "[REDACTED]"),
+    equipment,
+    start_price,
+    player_id,
+    actor_id,
+    request_id,
+});
 
 impl Drop for AdminIntakeCommand {
     fn drop(&mut self) {

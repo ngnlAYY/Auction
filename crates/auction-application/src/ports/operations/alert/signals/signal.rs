@@ -10,6 +10,22 @@ use super::kind::OperationsAlertKind;
 use super::severity::OperationsAlertSeverity;
 use super::source::OperationsAlertSource;
 
+/// 条件成立时追加一条 signal；条件为假不构造，校验失败照常向上返回。
+pub(in crate::ports::operations::alert) fn raise(
+    signals: &mut Vec<OperationsAlertSignal>,
+    when: bool,
+    kind: OperationsAlertKind,
+    scope: impl Into<String>,
+    source: OperationsAlertSource,
+    count: i64,
+    age_seconds: i64,
+) -> Result<(), OperationsAlertError> {
+    if when {
+        signals.push(OperationsAlertSignal::new(kind, scope, source, count, age_seconds)?);
+    }
+    Ok(())
+}
+
 /// 一条稳定、无敏感内容的告警 signal。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OperationsAlertSignal {

@@ -15,31 +15,20 @@ use crate::ports::core::ApplicationFuture;
 use crate::ports::external_accounts::ExternalAccountStatus;
 use crate::ports::mail::{MAX_MAIL_PROGRESS_POLLERS, MailPollProgressSnapshot};
 
-/// Worker control client 读取失败时向 Admin 暴露的有限分类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkerControlCondition {
-    /// Worker control 返回了符合当前协议的状态。
-    Available,
-    /// socket 不存在、连接失败或对端主动不可用。
-    Unavailable,
-    /// Worker control 请求超过了有界超时。
-    Timeout,
-    /// 对端协议版本或响应形状不受支持。
-    Incompatible,
-    /// 对端明确拒绝了请求。
-    Rejected,
-}
-
-impl WorkerControlCondition {
-    /// 返回 Admin/JSON 契约中的稳定条件名称。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Available => "available",
-            Self::Unavailable => "unavailable",
-            Self::Timeout => "timeout",
-            Self::Incompatible => "incompatible",
-            Self::Rejected => "rejected",
-        }
+auction_domain::closed_enum! {
+    /// Worker control client 读取失败时向 Admin 暴露的有限分类。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum WorkerControlCondition {
+        /// Worker control 返回了符合当前协议的状态。
+        Available => "available",
+        /// socket 不存在、连接失败或对端主动不可用。
+        Unavailable => "unavailable",
+        /// Worker control 请求超过了有界超时。
+        Timeout => "timeout",
+        /// 对端协议版本或响应形状不受支持。
+        Incompatible => "incompatible",
+        /// 对端明确拒绝了请求。
+        Rejected => "rejected",
     }
 }
 

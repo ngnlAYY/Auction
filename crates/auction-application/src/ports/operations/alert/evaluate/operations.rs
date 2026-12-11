@@ -8,7 +8,7 @@ use super::super::model::{
 use super::super::signals::thresholds::reached;
 use super::super::signals::{
     OPERATIONS_ALERT_LIFECYCLE_GRACE, OPERATIONS_ALERT_RECONCILIATION_STALE_AGE,
-    OperationsAlertKind, OperationsAlertSignal, OperationsAlertSource,
+    OperationsAlertKind, OperationsAlertSignal, OperationsAlertSource, raise,
 };
 
 pub(super) fn evaluate_process(
@@ -52,15 +52,15 @@ pub(super) fn evaluate_process(
     if !seen.into_iter().all(|value| value) {
         return Err(OperationsAlertError::Invalid);
     }
-    if snapshot.audit_failure_count > 0 {
-        signals.push(OperationsAlertSignal::new(
-            OperationsAlertKind::AuditFailure,
-            "audit",
-            OperationsAlertSource::Process,
-            snapshot.audit_failure_count,
-            0,
-        )?);
-    }
+    raise(
+        &mut signals,
+        snapshot.audit_failure_count > 0,
+        OperationsAlertKind::AuditFailure,
+        "audit",
+        OperationsAlertSource::Process,
+        snapshot.audit_failure_count,
+        0,
+    )?;
     OperationsAlertSourceObservation::available(OperationsAlertSource::Process, signals)
 }
 
@@ -83,37 +83,35 @@ pub(super) fn evaluate_lifecycle(
     }
     let mut signals = Vec::new();
     // 宽限期吸收 Worker 的调度抖动；只有到期后仍未推进才算“应进入 Final 而未进入”。
-    if snapshot.phase_overdue_count > 0
-        && reached(snapshot.oldest_phase_overdue_age_seconds, OPERATIONS_ALERT_LIFECYCLE_GRACE)
-    {
-        signals.push(OperationsAlertSignal::new(
-            OperationsAlertKind::AuctionPhaseOverdue,
-            "auction",
-            OperationsAlertSource::Lifecycle,
-            snapshot.phase_overdue_count,
-            snapshot.oldest_phase_overdue_age_seconds,
-        )?);
-    }
-    if snapshot.proxy_expiry_overdue_count > 0
-        && reached(snapshot.oldest_proxy_overdue_age_seconds, OPERATIONS_ALERT_LIFECYCLE_GRACE)
-    {
-        signals.push(OperationsAlertSignal::new(
-            OperationsAlertKind::ProxyExpiryOverdue,
-            "auction",
-            OperationsAlertSource::Lifecycle,
-            snapshot.proxy_expiry_overdue_count,
-            snapshot.oldest_proxy_overdue_age_seconds,
-        )?);
-    }
-    if snapshot.season_obligations_pending > 0 {
-        signals.push(OperationsAlertSignal::new(
-            OperationsAlertKind::SeasonObligationsPending,
-            "isekai",
-            OperationsAlertSource::Lifecycle,
-            snapshot.season_obligations_pending,
-            0,
-        )?);
-    }
+    raise(
+        &mut signals,
+        snapshot.phase_overdue_count > 0
+            && reached(snapshot.oldest_phase_overdue_age_seconds, OPERATIONS_ALERT_LIFECYCLE_GRACE),
+        OperationsAlertKind::AuctionPhaseOverdue,
+        "auction",
+        OperationsAlertSource::Lifecycle,
+        snapshot.phase_overdue_count,
+        snapshot.oldest_phase_overdue_age_seconds,
+    )?;
+    raise(
+        &mut signals,
+        snapshot.proxy_expiry_overdue_count > 0
+            && reached(snapshot.oldest_proxy_overdue_age_seconds, OPERATIONS_ALERT_LIFECYCLE_GRACE),
+        OperationsAlertKind::ProxyExpiryOverdue,
+        "auction",
+        OperationsAlertSource::Lifecycle,
+        snapshot.proxy_expiry_overdue_count,
+        snapshot.oldest_proxy_overdue_age_seconds,
+    )?;
+    raise(
+        &mut signals,
+        snapshot.season_obligations_pending > 0,
+        OperationsAlertKind::SeasonObligationsPending,
+        "isekai",
+        OperationsAlertSource::Lifecycle,
+        snapshot.season_obligations_pending,
+        0,
+    )?;
     OperationsAlertSourceObservation::available(OperationsAlertSource::Lifecycle, signals)
 }
 
@@ -151,43 +149,43 @@ pub(super) fn evaluate_reconciliation(
         return Err(OperationsAlertError::Invalid);
     }
     let mut signals = Vec::new();
-    if reached(custody_age, OPERATIONS_ALERT_RECONCILIATION_STALE_AGE) {
-        signals.push(OperationsAlertSignal::new(
-            OperationsAlertKind::ReconciliationStale,
-            "custody",
-            OperationsAlertSource::Reconciliation,
-            1,
-            custody_age,
-        )?);
-    }
-    if reached(solvency_age, OPERATIONS_ALERT_RECONCILIATION_STALE_AGE) {
-        signals.push(OperationsAlertSignal::new(
-            OperationsAlertKind::ReconciliationStale,
-            "solvency",
-            OperationsAlertSource::Reconciliation,
-            1,
-            solvency_age,
-        )?);
-    }
+    raise(
+        &mut signals,
+        reached(custody_age, OPERATIONS_ALERT_RECONCILIATION_STALE_AGE),
+        OperationsAlertKind::ReconciliationStale,
+        "custody",
+        OperationsAlertSource::Reconciliation,
+        1,
+        custody_age,
+    )?;
+    raise(
+        &mut signals,
+        reached(solvency_age, OPERATIONS_ALERT_RECONCILIATION_STALE_AGE),
+        OperationsAlertKind::ReconciliationStale,
+        "solvency",
+        OperationsAlertSource::Reconciliation,
+        1,
+        solvency_age,
+    )?;
     for world in &snapshot.worlds {
-        if world.custody_missing_count > 0 {
-            signals.push(OperationsAlertSignal::new(
-                OperationsAlertKind::CustodyDrift,
-                world.world,
-                OperationsAlertSource::Reconciliation,
-                world.custody_missing_count,
-                custody_age,
-            )?);
-        }
-        if world.solvency_shortfall_credits > 0 {
-            signals.push(OperationsAlertSignal::new(
-                OperationsAlertKind::SolvencyShortfall,
-                world.world,
-                OperationsAlertSource::Reconciliation,
-                world.solvency_shortfall_credits,
-                solvency_age,
-            )?);
-        }
+        raise(
+            &mut signals,
+            world.custody_missing_count > 0,
+            OperationsAlertKind::CustodyDrift,
+            world.world,
+            OperationsAlertSource::Reconciliation,
+            world.custody_missing_count,
+            custody_age,
+        )?;
+        raise(
+            &mut signals,
+            world.solvency_shortfall_credits > 0,
+            OperationsAlertKind::SolvencyShortfall,
+            world.world,
+            OperationsAlertSource::Reconciliation,
+            world.solvency_shortfall_credits,
+            solvency_age,
+        )?;
     }
     OperationsAlertSourceObservation::available(OperationsAlertSource::Reconciliation, signals)
 }

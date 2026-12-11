@@ -1,7 +1,5 @@
 //! 外部装备来源适配器交给应用层的规范化快照。
 
-use std::fmt;
-
 use auction_domain::{EquipmentKey, valid_text};
 use auction_time::Timestamp;
 use serde_json::Value;
@@ -23,23 +21,18 @@ pub struct AdminIntakeSourceSnapshot {
     pub key: EquipmentKey,
 }
 
-impl fmt::Debug for AdminIntakeSourceSnapshot {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AdminIntakeSourceSnapshot")
-            .field("adapter", &self.adapter)
-            .field("source_fingerprint", &self.source_fingerprint)
-            .field("external_equipment_id", &self.external_equipment_id)
-            .field("name", &self.name)
-            .field("category", &self.category)
-            .field("level", &self.level)
-            .field("tradeable", &self.tradeable)
-            .field("attributes", &self.attributes)
-            .field("collected_at", &self.collected_at)
-            .field("key", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(AdminIntakeSourceSnapshot |v| {
+    adapter,
+    source_fingerprint,
+    external_equipment_id,
+    name,
+    category,
+    level,
+    tradeable,
+    attributes,
+    collected_at,
+    "key" => "[REDACTED]",
+});
 
 impl AdminIntakeSourceSnapshot {
     /// 返回不含字段原文的首个失败分类；与原有快照校验共用唯一规则。

@@ -1,7 +1,5 @@
 //! 公开页面和论坛拍卖主题查看游戏装备时使用的窄端口和脱敏值对象。
 
-use std::fmt;
-
 use auction_domain::{EquipmentId, EquipmentKeyEnvelope};
 use uuid::Uuid;
 
@@ -32,17 +30,12 @@ impl PublicEquipmentLinkSecret {
     }
 }
 
-impl fmt::Debug for PublicEquipmentLinkSecret {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("PublicEquipmentLinkSecret")
-            .field("equipment_id", &self.equipment_id)
-            .field("world_id", &self.world_id)
-            .field("external_equipment_id", &self.external_equipment_id)
-            .field("envelope", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(PublicEquipmentLinkSecret |v| {
+    equipment_id,
+    world_id,
+    external_equipment_id,
+    "envelope" => "[REDACTED]",
+});
 
 /// 只允许 Public lot HTTP 映射和论坛主题渲染边界消费的完整游戏装备 URL。
 /// 该类型不实现 `Display`、`Clone` 或 serde，`Debug` 也始终脱敏，避免完整 key 被日志、JSON
@@ -77,11 +70,7 @@ impl PublicEquipmentGameLink {
     }
 }
 
-impl fmt::Debug for PublicEquipmentGameLink {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(PublicEquipmentGameLink);
 
 /// 完整游戏装备 URL 解析所需的公开 lot 内部目标；不进入 HTTP DTO 或论坛正文。
 #[derive(Debug, Clone, PartialEq, Eq)]

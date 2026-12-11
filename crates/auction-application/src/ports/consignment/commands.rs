@@ -25,34 +25,22 @@ use crate::ports::core::RequestHash;
 // 不变量 1、7：登记使用原逻辑比较钥的 MAC，其他操作由用例定序编码后用版本化 SHA-256。
 // 请求号、派生 UUID、时钟、运行配置与加密随机数不属于登记请求摘要。
 
-/// 寄售命令账本中的稳定操作闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ListingOperation {
-    /// 新登记。
-    Register,
-    /// 卖家改价。
-    Reprice,
-    /// 卖家取消。
-    Withdraw,
-    /// 提交一次解析观察。
-    ApplyLookup,
-    /// 自动清退。
-    AutoClose,
-    /// 管理员下架。
-    AdminDelist,
-}
-
-impl ListingOperation {
-    /// 持久账本、摘要及安全回执使用的稳定操作码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Register => "register",
-            Self::Reprice => "reprice",
-            Self::Withdraw => "withdraw",
-            Self::ApplyLookup => "apply_lookup",
-            Self::AutoClose => "auto_close",
-            Self::AdminDelist => "admin_delist",
-        }
+auction_domain::closed_enum! {
+    /// 寄售命令账本中的稳定操作闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ListingOperation {
+        /// 新登记。
+        Register => "register",
+        /// 卖家改价。
+        Reprice => "reprice",
+        /// 卖家取消。
+        Withdraw => "withdraw",
+        /// 提交一次解析观察。
+        ApplyLookup => "apply_lookup",
+        /// 自动清退。
+        AutoClose => "auto_close",
+        /// 管理员下架。
+        AdminDelist => "admin_delist",
     }
 }
 

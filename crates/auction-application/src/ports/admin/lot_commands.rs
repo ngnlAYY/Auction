@@ -13,23 +13,17 @@ use crate::ports::admin::AdminLotSummary;
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::{CompetitionTransactionError, RequestHash, StoredCommand};
 
-/// draft lot 允许的修改动作闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AdminLotAction {
-    Withdraw,
-    SetStartPrice,
+auction_domain::closed_enum! {
+    /// draft lot 允许的修改动作闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AdminLotAction {
+        Withdraw => "withdraw",
+        SetStartPrice => "set_start_price",
+    }
 }
 
 impl AdminLotAction {
-    /// 返回命令账本和审计使用的稳定动作名。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Withdraw => "withdraw",
-            Self::SetStartPrice => "set_start_price",
-        }
-    }
-
     /// 返回命令账本中的稳定命令种类。
     pub const fn command_kind(self) -> &'static str {
         match self {

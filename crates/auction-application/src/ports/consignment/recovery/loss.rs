@@ -1,7 +1,5 @@
 //! 代管件灭失的命令、回执、写端口与卖家本人回执读端口；回执不含任何合同、付款、退款或发行字段。
 
-use std::fmt;
-
 use auction_domain::consignment::{ListingState, ListingVersion};
 use auction_domain::{CommandId, UserId};
 use auction_time::Timestamp;
@@ -32,12 +30,8 @@ impl LossLastKnownRef {
     }
 }
 
-impl fmt::Debug for LossLastKnownRef {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // 与私有说明同一内容类：命令或回执被打印时不能带出该文本原文。
-        formatter.write_str("[REDACTED]")
-    }
-}
+// 与私有说明同一内容类：命令或回执被打印时不能带出该文本原文。
+auction_domain::redacted_debug!(LossLastKnownRef);
 
 /// Admin 录入灭失证据；只追加，不改变 position。
 ///
@@ -63,22 +57,17 @@ pub struct RecordLossProofCommand {
     pub request_id: Option<String>,
 }
 
-impl std::fmt::Debug for RecordLossProofCommand {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("RecordLossProofCommand")
-            .field("admin_actor", &self.admin_actor)
-            .field("command_id", &self.command_id)
-            .field("position_id", &self.position_id)
-            .field("source_kind", &self.source_kind)
-            .field("observation_ref", &"[REDACTED]")
-            .field("last_known_ref", &self.last_known_ref)
-            .field("private_note", &self.private_note)
-            .field("request_hash", &self.request_hash)
-            .field("request_id", &self.request_id)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(RecordLossProofCommand |v| {
+    admin_actor,
+    command_id,
+    position_id,
+    source_kind,
+    "observation_ref" => "[REDACTED]",
+    last_known_ref,
+    private_note,
+    request_hash,
+    request_id,
+});
 
 /// Admin 确认代管件灭失，按 position 办结。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,22 +89,14 @@ pub struct ConfirmPositionLossCommand {
     pub request_id: Option<String>,
 }
 
-/// 损失案件的人工结果种类；只读状态，无付款能力。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LossCaseOutcome {
-    /// 复核中。
-    Reviewing,
-    /// 已办结。
-    Closed,
-}
-
-impl LossCaseOutcome {
-    /// 稳定 wire 与账本码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Reviewing => "reviewing",
-            Self::Closed => "closed",
-        }
+auction_domain::closed_enum! {
+    /// 损失案件的人工结果种类；只读状态，无付款能力。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum LossCaseOutcome {
+        /// 复核中。
+        Reviewing => "reviewing",
+        /// 已办结。
+        Closed => "closed",
     }
 }
 

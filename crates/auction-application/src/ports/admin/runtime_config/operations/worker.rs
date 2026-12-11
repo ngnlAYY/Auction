@@ -175,9 +175,8 @@ impl AdminRuntimeWorkerConfig {
 impl AdminRuntimeDeliveryConfig {
     fn validate(&self) -> Result<(), AdminRuntimeConfigError> {
         if self.obsolete_concurrency.is_some() {
-            return Err(AdminRuntimeConfigError::InvalidDocument(
-                "operations.worker.delivery.concurrency 已移除：MoogleMail transport 的有效并发始终为 1；请从 runtime 文档删除该字段"
-                    .to_owned(),
+            return Err(AdminRuntimeConfigError::invalid(
+                "operations.worker.delivery.concurrency 已移除：MoogleMail transport 的有效并发始终为 1；请从 runtime 文档删除该字段",
             ));
         }
         require(
