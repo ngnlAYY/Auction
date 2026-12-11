@@ -4,7 +4,6 @@
 //! 序列化或日志显示，调用方只在本人寄件指引中解封。
 
 use std::collections::HashSet;
-use std::fmt;
 
 use sha2::{Digest, Sha256};
 
@@ -41,11 +40,7 @@ impl ReservationToken {
     }
 }
 
-impl fmt::Debug for ReservationToken {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+crate::redacted_debug!(ReservationToken);
 
 /// 已规范化的完整预约令牌文本；禁止 `Debug` 原文、序列化与日志输出。
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -58,11 +53,7 @@ impl TokenText {
     }
 }
 
-impl fmt::Debug for TokenText {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+crate::redacted_debug!(TokenText);
 
 /// 预约令牌摘要；固定为规范令牌文本 ASCII 的 SHA-256。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

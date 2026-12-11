@@ -2,55 +2,31 @@
 
 use thiserror::Error;
 
-/// 稳定的七个装备大类；规范字符串保持历史持久化值。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EquipmentCategory {
-    /// 单手武器。
-    OneHanded,
-    /// 双手武器。
-    TwoHanded,
-    /// 法杖。
-    Staff,
-    /// 盾牌。
-    Shield,
-    /// 布甲。
-    Cloth,
-    /// 轻甲。
-    Light,
-    /// 重甲。
-    Heavy,
+crate::closed_enum! {
+    [all, parse = from_name]
+    /// 稳定的七个装备大类；规范字符串保持历史持久化值。
+    ///
+    /// `ALL` 的顺序也是公开分类统计与前端分类表沿用的顺序。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum EquipmentCategory {
+        /// 单手武器。
+        OneHanded => "One-Handed",
+        /// 双手武器。
+        TwoHanded => "Two-Handed",
+        /// 法杖。
+        Staff => "Staff",
+        /// 盾牌。
+        Shield => "Shield",
+        /// 布甲。
+        Cloth => "Cloth",
+        /// 轻甲。
+        Light => "Light",
+        /// 重甲。
+        Heavy => "Heavy",
+    }
 }
 
 impl EquipmentCategory {
-    /// 七个大类的稳定顺序；公开分类统计与前端分类表沿用该顺序。
-    pub const ALL: [Self; 7] = [
-        Self::OneHanded,
-        Self::TwoHanded,
-        Self::Staff,
-        Self::Shield,
-        Self::Cloth,
-        Self::Light,
-        Self::Heavy,
-    ];
-
-    /// 返回既有 canonical JSON、快照与规则使用的规范名称。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::OneHanded => "One-Handed",
-            Self::TwoHanded => "Two-Handed",
-            Self::Staff => "Staff",
-            Self::Shield => "Shield",
-            Self::Cloth => "Cloth",
-            Self::Light => "Light",
-            Self::Heavy => "Heavy",
-        }
-    }
-
-    /// 只按持久化的规范名称精确解析；未知名称由调用方决定回退或失败关闭。
-    pub fn from_name(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|category| category.as_str() == value)
-    }
-
     /// 玩家可见 lot 代码的三字母前缀。论坛回帖按该代码定位竞价目标，网站、邮件与
     /// 竞价日志必须显示同一代码，因此前缀属于持久的玩家身份，不能随展示调整。
     pub const fn lot_code_prefix(self) -> &'static str {
@@ -94,31 +70,20 @@ impl EquipmentCategory {
     }
 }
 
-/// 布甲、轻甲和重甲的语义部位；名称中的部位词另行保留。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EquipmentSlot {
-    /// 头部。
-    Head,
-    /// 躯干。
-    Body,
-    /// 双手。
-    Hands,
-    /// 双腿。
-    Legs,
-    /// 双脚。
-    Feet,
-}
-
-impl EquipmentSlot {
-    /// 返回与具体材料名称无关的稳定部位标识。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Head => "head",
-            Self::Body => "body",
-            Self::Hands => "hands",
-            Self::Legs => "legs",
-            Self::Feet => "feet",
-        }
+crate::closed_enum! {
+    /// 布甲、轻甲和重甲的语义部位；名称中的部位词另行保留。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum EquipmentSlot {
+        /// 头部。
+        Head => "head",
+        /// 躯干。
+        Body => "body",
+        /// 双手。
+        Hands => "hands",
+        /// 双腿。
+        Legs => "legs",
+        /// 双脚。
+        Feet => "feet",
     }
 }
 

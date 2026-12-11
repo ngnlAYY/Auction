@@ -2,31 +2,15 @@
 
 use crate::{AuctionId, CommandId, ConsignmentContractId, DomainError, LotId, SubmissionId};
 
-/// 寄售合同种类；数据库码 `sale` / `withdrawal`。
-///
-/// 定义在 settlement 侧，由 `consignment` 模块重导出，避免结算反向依赖寄售。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ConsignmentContractKind {
-    Sale,
-    Withdrawal,
-}
-
-impl ConsignmentContractKind {
-    /// 持久化与契约使用的稳定名称；已发布值不可改名。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Sale => "sale",
-            Self::Withdrawal => "withdrawal",
-        }
-    }
-
-    /// 只接受闭集名称；未知值返回 `None`，由调用方失败关闭。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "sale" => Some(Self::Sale),
-            "withdrawal" => Some(Self::Withdrawal),
-            _ => None,
-        }
+crate::closed_enum! {
+    [parse = parse]
+    /// 寄售合同种类；数据库码 `sale` / `withdrawal`。
+    ///
+    /// 定义在 settlement 侧，由 `consignment` 模块重导出，避免结算反向依赖寄售。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ConsignmentContractKind {
+        Sale => "sale",
+        Withdrawal => "withdrawal",
     }
 }
 

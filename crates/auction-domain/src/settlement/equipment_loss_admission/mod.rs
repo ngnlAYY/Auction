@@ -177,37 +177,20 @@ pub struct EquipmentLossSettlement {
     pub tax_amount: i64,
 }
 
-/// 准入阻断项闭集；文案是既有运维契约，不能静默改写。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EquipmentLossBlocker {
-    UniqueReadyRecordOnlyAccount,
-    MainSettledSoldLot,
-    FrozenObligationMismatch,
-    OwnerIdentityMismatch,
-    RecoveryAlreadyActed,
-    FulfillmentAlreadyActedOrClaimed,
-    OriginalAttemptNotProvenInventoryOnly,
-    OriginalDeliveryPayloadMismatch,
-    ExistingDispositionOrFunding,
-    InvalidFrozenAmounts,
-}
-
-impl EquipmentLossBlocker {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::UniqueReadyRecordOnlyAccount => "requires_unique_ready_record_only_account",
-            Self::MainSettledSoldLot => "requires_main_settled_sold_lot",
-            Self::FrozenObligationMismatch => "frozen_obligation_mismatch",
-            Self::OwnerIdentityMismatch => "owner_identity_mismatch",
-            Self::RecoveryAlreadyActed => "recovery_already_acted",
-            Self::FulfillmentAlreadyActedOrClaimed => "fulfillment_already_acted_or_claimed",
-            Self::OriginalAttemptNotProvenInventoryOnly => {
-                "original_attempt_not_proven_inventory_only"
-            }
-            Self::OriginalDeliveryPayloadMismatch => "original_delivery_payload_mismatch",
-            Self::ExistingDispositionOrFunding => "existing_disposition_or_funding",
-            Self::InvalidFrozenAmounts => "invalid_frozen_amounts",
-        }
+crate::closed_enum! {
+    /// 准入阻断项闭集；文案是既有运维契约，不能静默改写。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum EquipmentLossBlocker {
+        UniqueReadyRecordOnlyAccount => "requires_unique_ready_record_only_account",
+        MainSettledSoldLot => "requires_main_settled_sold_lot",
+        FrozenObligationMismatch => "frozen_obligation_mismatch",
+        OwnerIdentityMismatch => "owner_identity_mismatch",
+        RecoveryAlreadyActed => "recovery_already_acted",
+        FulfillmentAlreadyActedOrClaimed => "fulfillment_already_acted_or_claimed",
+        OriginalAttemptNotProvenInventoryOnly => "original_attempt_not_proven_inventory_only",
+        OriginalDeliveryPayloadMismatch => "original_delivery_payload_mismatch",
+        ExistingDispositionOrFunding => "existing_disposition_or_funding",
+        InvalidFrozenAmounts => "invalid_frozen_amounts",
     }
 }
 

@@ -7,57 +7,27 @@ use uuid::Uuid;
 
 use crate::delivery::OriginalMailKey;
 
-/// position 的独立投影状态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PositionState {
-    /// 已接受，等待精确 Take。
-    AwaitingTake,
-    /// 已取得实物，处于 Bot 代管。
-    InCustody,
-    /// 已由合同承诺给买家。
-    Committed,
-    /// 派发在途。
-    InTransit,
-    /// 证明冲突或结果未知，等待核对。
-    Reconcile,
-    /// 已交接给合法领取人。
-    HandedOver,
-    /// 旧季结束，保留历史。
-    SeasonEnded,
-    /// 已确认损失。
-    Lost,
-}
-
-impl PositionState {
-    /// 全部状态；迁移与持久化闭集必须逐项对应。
-    pub const ALL: [Self; 8] = [
-        Self::AwaitingTake,
-        Self::InCustody,
-        Self::Committed,
-        Self::InTransit,
-        Self::Reconcile,
-        Self::HandedOver,
-        Self::SeasonEnded,
-        Self::Lost,
-    ];
-
-    /// 稳定 wire 与数据库码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::AwaitingTake => "awaiting_take",
-            Self::InCustody => "in_custody",
-            Self::Committed => "committed",
-            Self::InTransit => "in_transit",
-            Self::Reconcile => "reconcile",
-            Self::HandedOver => "handed_over",
-            Self::SeasonEnded => "season_ended",
-            Self::Lost => "lost",
-        }
-    }
-
-    /// 闭集解析，未知值失败关闭。
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|state| state.as_str() == value)
+crate::closed_enum! {
+    [all, parse = parse]
+    /// position 的独立投影状态。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum PositionState {
+        /// 已接受，等待精确 Take。
+        AwaitingTake => "awaiting_take",
+        /// 已取得实物，处于 Bot 代管。
+        InCustody => "in_custody",
+        /// 已由合同承诺给买家。
+        Committed => "committed",
+        /// 派发在途。
+        InTransit => "in_transit",
+        /// 证明冲突或结果未知，等待核对。
+        Reconcile => "reconcile",
+        /// 已交接给合法领取人。
+        HandedOver => "handed_over",
+        /// 旧季结束，保留历史。
+        SeasonEnded => "season_ended",
+        /// 已确认损失。
+        Lost => "lost",
     }
 }
 

@@ -8,22 +8,14 @@ use uuid::Uuid;
 /// 权利 ID 派生的域前缀（含结尾的 NUL 分隔字节）。
 const RIGHT_ID_PREFIX: &[u8] = b"auction.consignment.right.v1\0";
 
-/// 合同上的受益角色。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RightRole {
-    /// 买方。
-    Buyer,
-    /// 卖方。
-    Seller,
-}
-
-impl RightRole {
-    /// 参与派生的稳定角色文本；与 SQL `c7_right_id` 接受的取值一致。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Buyer => "buyer",
-            Self::Seller => "seller",
-        }
+crate::closed_enum! {
+    /// 合同上的受益角色。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum RightRole {
+        /// 买方。
+        Buyer => "buyer",
+        /// 卖方。
+        Seller => "seller",
     }
 }
 

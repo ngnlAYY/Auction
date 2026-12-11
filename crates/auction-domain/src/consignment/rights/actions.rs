@@ -6,33 +6,24 @@ use uuid::Uuid;
 
 use crate::SettlementWorld;
 
-/// 权利种类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RightKind {
-    /// 续办订单。
-    ContinueOrder,
-    /// 领取装备。
-    ClaimEquipment,
-    /// 领取款项。
-    ClaimPayment,
-    /// 取回代管件。
-    WithdrawHeld,
-    /// 损失案件，只读。
-    LossCase,
+crate::closed_enum! {
+    /// 权利种类。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum RightKind {
+        /// 续办订单。
+        ContinueOrder => "continue_order",
+        /// 领取装备。
+        ClaimEquipment => "claim_equipment",
+        /// 领取款项。
+        ClaimPayment => "claim_payment",
+        /// 取回代管件。
+        WithdrawHeld => "withdraw_held",
+        /// 损失案件，只读。
+        LossCase => "loss_case",
+    }
 }
 
 impl RightKind {
-    /// 稳定 wire 码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ContinueOrder => "continue_order",
-            Self::ClaimEquipment => "claim_equipment",
-            Self::ClaimPayment => "claim_payment",
-            Self::WithdrawHeld => "withdraw_held",
-            Self::LossCase => "loss_case",
-        }
-    }
-
     /// 该种类对应的唯一动作；损失案件没有。
     pub const fn action(self) -> Option<RightAction> {
         match self {
@@ -45,30 +36,22 @@ impl RightKind {
     }
 }
 
-/// 受限会话可请求的动作闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RightAction {
-    /// 续办订单。
-    ContinueOrder,
-    /// 领取装备。
-    ClaimEquipment,
-    /// 领取款项。
-    ClaimPayment,
-    /// 取回代管件。
-    WithdrawHeld,
+crate::closed_enum! {
+    /// 受限会话可请求的动作闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum RightAction {
+        /// 续办订单。
+        ContinueOrder => "continue_order",
+        /// 领取装备。
+        ClaimEquipment => "claim_equipment",
+        /// 领取款项。
+        ClaimPayment => "claim_payment",
+        /// 取回代管件。
+        WithdrawHeld => "withdraw_held",
+    }
 }
 
 impl RightAction {
-    /// 稳定 wire 码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ContinueOrder => "continue_order",
-            Self::ClaimEquipment => "claim_equipment",
-            Self::ClaimPayment => "claim_payment",
-            Self::WithdrawHeld => "withdraw_held",
-        }
-    }
-
     /// 严格解析 wire 码；未知值返回 `None`，调用方失败关闭。
     pub fn parse(text: &str) -> Option<Self> {
         [Self::ContinueOrder, Self::ClaimEquipment, Self::ClaimPayment, Self::WithdrawHeld]

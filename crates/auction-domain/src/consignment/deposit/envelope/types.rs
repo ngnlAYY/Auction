@@ -13,52 +13,29 @@ use crate::delivery::OriginalMailKey;
 /// 与 `c4_valid_manifest` 对 credits 项的金额上限；超过的金额只能记为“未证明”。
 pub const MAX_OBSERVED_AMOUNT: u64 = 1_000_000_000;
 
-/// 旧拍卖 owner；只有既有拍卖路由无法归属时才由寄售隔离交接。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LegacyAuctionOwner {
-    /// 旧拍卖卖款退回。
-    SellerPayout,
-    /// 旧拍卖买家退款。
-    BuyerRefund,
-    /// 旧拍卖流拍返还。
-    UnsoldReturn,
-    /// 旧拍卖撤拍返还。
-    WithdrawnReturn,
-    /// main 旧恢复记录的装备 COD 付款义务。
-    WinnerEquipmentCod,
-    /// isekai 在 main 寄出的付款载体 COD 义务。
-    WinnerPaymentCarrierCod,
-    /// isekai 原世界的装备交割义务。
-    WinnerEquipmentHandoff,
+crate::closed_enum! {
+    [parse = parse]
+    /// 旧拍卖 owner；只有既有拍卖路由无法归属时才由寄售隔离交接。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum LegacyAuctionOwner {
+        /// 旧拍卖卖款退回。
+        SellerPayout => "seller_payout",
+        /// 旧拍卖买家退款。
+        BuyerRefund => "buyer_refund",
+        /// 旧拍卖流拍返还。
+        UnsoldReturn => "unsold_return",
+        /// 旧拍卖撤拍返还。
+        WithdrawnReturn => "withdrawn_return",
+        /// main 旧恢复记录的装备 COD 付款义务。
+        WinnerEquipmentCod => "winner_equipment_cod",
+        /// isekai 在 main 寄出的付款载体 COD 义务。
+        WinnerPaymentCarrierCod => "winner_payment_carrier_cod",
+        /// isekai 原世界的装备交割义务。
+        WinnerEquipmentHandoff => "winner_equipment_handoff",
+    }
 }
 
 impl LegacyAuctionOwner {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::SellerPayout => "seller_payout",
-            Self::BuyerRefund => "buyer_refund",
-            Self::UnsoldReturn => "unsold_return",
-            Self::WithdrawnReturn => "withdrawn_return",
-            Self::WinnerEquipmentCod => "winner_equipment_cod",
-            Self::WinnerPaymentCarrierCod => "winner_payment_carrier_cod",
-            Self::WinnerEquipmentHandoff => "winner_equipment_handoff",
-        }
-    }
-
-    /// 闭集解析，未知值失败关闭。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "seller_payout" => Some(Self::SellerPayout),
-            "buyer_refund" => Some(Self::BuyerRefund),
-            "unsold_return" => Some(Self::UnsoldReturn),
-            "withdrawn_return" => Some(Self::WithdrawnReturn),
-            "winner_equipment_cod" => Some(Self::WinnerEquipmentCod),
-            "winner_payment_carrier_cod" => Some(Self::WinnerPaymentCarrierCod),
-            "winner_equipment_handoff" => Some(Self::WinnerEquipmentHandoff),
-            _ => None,
-        }
-    }
-
     /// 是否交还原拍卖退件案件 owner。
     pub const fn is_return_case(self) -> bool {
         matches!(
@@ -68,77 +45,51 @@ impl LegacyAuctionOwner {
     }
 }
 
-/// 隔离原因闭集；只携带安全分类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum QuarantineReason {
-    /// 邮件包含重复原文 EID，解析失败。
-    DuplicateRawEid,
-    /// `42` 与 `00042` 等同世界别名无法唯一匹配。
-    CanonicalAliasAmbiguous,
-    /// 附件布局或种类未知。
-    UnknownAttachment,
-    /// 列表与详情清单冲突。
-    ListDetailConflict,
-    /// 资产数量无法确定。
-    AssetCountUnknown,
-    /// 同名显示身份换了认证 UID。
-    SameNameChangedUid,
-    /// 发件人或认证身份无法证明。
-    IdentityUnproven,
-    /// 金额/COD 形状无法证明。
-    AmountUnproven,
-    /// 无法证明可安全原样退回。
-    ReturnUnproven,
-    /// 取得能力或该封的 `takeable` 观察未证明。
-    ///
-    /// 整封隔离，零预约消费，也不产生 Take 工作。
-    TakeUnproven,
-    /// 邮件形状不能安全原样退回或会扣款。
-    UnsafeReturnShape,
-    /// 疑似系统 RTS，但既有拍卖路由无法归属。
-    SuspectedSystemRts,
-}
-
-impl QuarantineReason {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::DuplicateRawEid => "duplicate_raw_eid",
-            Self::CanonicalAliasAmbiguous => "canonical_alias_ambiguous",
-            Self::UnknownAttachment => "unknown_attachment",
-            Self::ListDetailConflict => "list_detail_conflict",
-            Self::AssetCountUnknown => "asset_count_unknown",
-            Self::SameNameChangedUid => "same_name_changed_uid",
-            Self::IdentityUnproven => "identity_unproven",
-            Self::AmountUnproven => "amount_unproven",
-            Self::ReturnUnproven => "return_unproven",
-            Self::TakeUnproven => "take_unproven",
-            Self::UnsafeReturnShape => "unsafe_return_shape",
-            Self::SuspectedSystemRts => "suspected_system_rts",
-        }
+crate::closed_enum! {
+    /// 隔离原因闭集；只携带安全分类。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum QuarantineReason {
+        /// 邮件包含重复原文 EID，解析失败。
+        DuplicateRawEid => "duplicate_raw_eid",
+        /// `42` 与 `00042` 等同世界别名无法唯一匹配。
+        CanonicalAliasAmbiguous => "canonical_alias_ambiguous",
+        /// 附件布局或种类未知。
+        UnknownAttachment => "unknown_attachment",
+        /// 列表与详情清单冲突。
+        ListDetailConflict => "list_detail_conflict",
+        /// 资产数量无法确定。
+        AssetCountUnknown => "asset_count_unknown",
+        /// 同名显示身份换了认证 UID。
+        SameNameChangedUid => "same_name_changed_uid",
+        /// 发件人或认证身份无法证明。
+        IdentityUnproven => "identity_unproven",
+        /// 金额/COD 形状无法证明。
+        AmountUnproven => "amount_unproven",
+        /// 无法证明可安全原样退回。
+        ReturnUnproven => "return_unproven",
+        /// 取得能力或该封的 `takeable` 观察未证明。
+        ///
+        /// 整封隔离，零预约消费，也不产生 Take 工作。
+        TakeUnproven => "take_unproven",
+        /// 邮件形状不能安全原样退回或会扣款。
+        UnsafeReturnShape => "unsafe_return_shape",
+        /// 疑似系统 RTS，但既有拍卖路由无法归属。
+        SuspectedSystemRts => "suspected_system_rts",
     }
 }
 
-/// 暂不决定、保留原定位的安全原因。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PendingReason {
-    /// 临时限流、战斗或读取失败。
-    TransientReadFailure,
-    /// 认证 UID 尚不能建立。
-    MissingAuthenticatedUid,
-    /// 已有最终决定，调用方须恢复原动作。
-    ExistingDecision,
-    /// 主题不是 `consign`，不属于寄售分类。
-    NotConsignSubject,
-}
-
-impl PendingReason {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::TransientReadFailure => "transient_read_failure",
-            Self::MissingAuthenticatedUid => "missing_authenticated_uid",
-            Self::ExistingDecision => "existing_decision",
-            Self::NotConsignSubject => "not_consign_subject",
-        }
+crate::closed_enum! {
+    /// 暂不决定、保留原定位的安全原因。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum PendingReason {
+        /// 临时限流、战斗或读取失败。
+        TransientReadFailure => "transient_read_failure",
+        /// 认证 UID 尚不能建立。
+        MissingAuthenticatedUid => "missing_authenticated_uid",
+        /// 已有最终决定，调用方须恢复原动作。
+        ExistingDecision => "existing_decision",
+        /// 主题不是 `consign`，不属于寄售分类。
+        NotConsignSubject => "not_consign_subject",
     }
 }
 
@@ -153,27 +104,18 @@ pub enum SenderIdentity {
     Unverified,
 }
 
-/// 原信附件种类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum EnvelopeItemKind {
-    /// 可识别装备。
-    Equipment,
-    /// Credits 附件。
-    Credits,
-    /// COD 附件。
-    Cod,
-    /// 未知附件。
-    Unknown,
-}
-
-impl EnvelopeItemKind {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Equipment => "equipment",
-            Self::Credits => "credits",
-            Self::Cod => "cod",
-            Self::Unknown => "unknown",
-        }
+crate::closed_enum! {
+    /// 原信附件种类。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum EnvelopeItemKind {
+        /// 可识别装备。
+        Equipment => "equipment",
+        /// Credits 附件。
+        Credits => "credits",
+        /// COD 附件。
+        Cod => "cod",
+        /// 未知附件。
+        Unknown => "unknown",
     }
 }
 
@@ -204,24 +146,16 @@ pub struct EnvelopeItemObservation {
     pub protected_ref: Option<uuid::Uuid>,
 }
 
-/// 预约在锁内的有效状态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ReservationState {
-    /// 当前有效。
-    Active,
-    /// 已换发或取消。
-    Retired,
-    /// 已被一次接受消费。
-    Consumed,
-}
-
-impl ReservationState {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Active => "active",
-            Self::Retired => "retired",
-            Self::Consumed => "consumed",
-        }
+crate::closed_enum! {
+    /// 预约在锁内的有效状态。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ReservationState {
+        /// 当前有效。
+        Active => "active",
+        /// 已换发或取消。
+        Retired => "retired",
+        /// 已被一次接受消费。
+        Consumed => "consumed",
     }
 }
 
@@ -357,39 +291,26 @@ pub struct MatchedDepositItem {
     pub credential_ref: Option<uuid::Uuid>,
 }
 
-/// 整封退回中一件原因。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ReturnItemReason {
-    /// 未登记。
-    Unregistered,
-    /// 错人。
-    WrongRecipient,
-    /// 预约过期。
-    ReservationExpired,
-    /// 预约已撤销或消费。
-    ReservationNotActive,
-    /// 引用数不符。
-    ReservationCountMismatch,
-    /// 确定不可交易。
-    NotTradeable,
-    /// 历史不足。
-    HistoryUnproven,
-    /// 含 Credits 或 COD。
-    AmountsPresent,
-}
-
-impl ReturnItemReason {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Unregistered => "unregistered",
-            Self::WrongRecipient => "wrong_recipient",
-            Self::ReservationExpired => "reservation_expired",
-            Self::ReservationNotActive => "reservation_not_active",
-            Self::ReservationCountMismatch => "reservation_count_mismatch",
-            Self::NotTradeable => "not_tradeable",
-            Self::HistoryUnproven => "history_unproven",
-            Self::AmountsPresent => "amounts_present",
-        }
+crate::closed_enum! {
+    /// 整封退回中一件原因。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ReturnItemReason {
+        /// 未登记。
+        Unregistered => "unregistered",
+        /// 错人。
+        WrongRecipient => "wrong_recipient",
+        /// 预约过期。
+        ReservationExpired => "reservation_expired",
+        /// 预约已撤销或消费。
+        ReservationNotActive => "reservation_not_active",
+        /// 引用数不符。
+        ReservationCountMismatch => "reservation_count_mismatch",
+        /// 确定不可交易。
+        NotTradeable => "not_tradeable",
+        /// 历史不足。
+        HistoryUnproven => "history_unproven",
+        /// 含 Credits 或 COD。
+        AmountsPresent => "amounts_present",
     }
 }
 

@@ -2,8 +2,6 @@
 //!
 //! 码只在持有人与传输边界出现；库里只存 MAC。`Debug` 打码、不序列化、错误不回显输入。
 
-use std::fmt;
-
 use auction_time::{Duration, Timestamp};
 
 use super::errors::RightsError;
@@ -39,11 +37,7 @@ impl ChallengeCode {
     }
 }
 
-impl fmt::Debug for ChallengeCode {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+crate::redacted_debug!(ChallengeCode);
 
 /// 规范挑战码文本；`Debug` 打码。
 #[derive(Clone, PartialEq, Eq)]
@@ -63,11 +57,7 @@ impl ChallengeCodeText {
     }
 }
 
-impl fmt::Debug for ChallengeCodeText {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+crate::redacted_debug!(ChallengeCodeText);
 
 /// 把 128 位随机量编码为 26 字符规范文本。
 pub fn format_challenge_code(code: &ChallengeCode) -> ChallengeCodeText {

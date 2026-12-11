@@ -2,8 +2,6 @@
 //!
 //! 随机量固定 32 字节；库里只存 SHA-256 摘要。定位符只定位权利，不授予任何动作。
 
-use std::fmt;
-
 use sha2::{Digest, Sha256};
 
 use super::encoding::{RANDOM_BYTES, TEXT_LEN, format_prefixed, parse_prefixed};
@@ -32,11 +30,7 @@ impl RightLocator {
     }
 }
 
-impl fmt::Debug for RightLocator {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+crate::redacted_debug!(RightLocator);
 
 /// 规范定位符文本；`Debug` 打码，不序列化。
 #[derive(Clone, PartialEq, Eq)]
@@ -49,11 +43,7 @@ impl LocatorText {
     }
 }
 
-impl fmt::Debug for LocatorText {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+crate::redacted_debug!(LocatorText);
 
 /// 定位符摘要：规范文本 ASCII 的 SHA-256。256 位随机量的摘要不可逆，可入库与日志。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

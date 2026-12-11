@@ -1,7 +1,5 @@
 //! 派发尝试：唯一键、确定性 ID 与冻结身份。
 
-use std::fmt;
-
 use auction_time::Timestamp;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -116,24 +114,19 @@ impl FrozenDispatchIdentity {
     }
 }
 
-impl fmt::Debug for FrozenDispatchIdentity {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("FrozenDispatchIdentity")
-            .field("rights_holder_identity", &"[REDACTED]")
-            .field("bot_uid", &"[REDACTED]")
-            .field("world", &self.world)
-            .field("subject", &self.subject)
-            .field("template", &self.template)
-            .field("body_digest", &self.body_digest)
-            .field("round_ref", &self.round_ref)
-            .field("d0", &self.d0)
-            .field("credits", &self.credits)
-            .field("cod", &self.cod)
-            .field("equipment_ids", &self.equipment_ids)
-            .finish()
-    }
-}
+crate::redacted_debug!(FrozenDispatchIdentity |v| {
+    "rights_holder_identity" => "[REDACTED]",
+    "bot_uid" => "[REDACTED]",
+    world,
+    subject,
+    template,
+    body_digest,
+    round_ref,
+    d0,
+    credits,
+    cod,
+    equipment_ids,
+});
 
 #[cfg(test)]
 mod tests {

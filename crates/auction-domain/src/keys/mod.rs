@@ -6,34 +6,19 @@
 
 use std::fmt;
 
-/// 父密钥使用场景。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum DataKeyDomain {
-    /// 装备短时 key 的信封父密钥。
-    Equipment,
-    /// 用户 MoogleMail 登录 key 的信封父密钥。
-    UserLogin,
-    /// 外部 Cookie 凭据的信封父密钥。
-    Credential,
-    /// MoogleMail 异常诊断归档的独立父密钥。
-    MailDiagnostics,
-}
-
-impl DataKeyDomain {
-    pub const ALL: [Self; 4] =
-        [Self::Equipment, Self::UserLogin, Self::Credential, Self::MailDiagnostics];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Equipment => "equipment",
-            Self::UserLogin => "user_login",
-            Self::Credential => "credential",
-            Self::MailDiagnostics => "mail_diagnostics",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|domain| domain.as_str() == value)
+crate::closed_enum! {
+    [all, parse = parse]
+    /// 父密钥使用场景。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum DataKeyDomain {
+        /// 装备短时 key 的信封父密钥。
+        Equipment => "equipment",
+        /// 用户 MoogleMail 登录 key 的信封父密钥。
+        UserLogin => "user_login",
+        /// 外部 Cookie 凭据的信封父密钥。
+        Credential => "credential",
+        /// MoogleMail 异常诊断归档的独立父密钥。
+        MailDiagnostics => "mail_diagnostics",
     }
 }
 

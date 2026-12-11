@@ -23,40 +23,21 @@ use crate::delivery::settlement_world_code;
 /// 预停下限：最多提前 90 个本地日历日。
 pub const MAX_PRECLOSE_DAYS: u8 = 90;
 
-/// 季窗在计算、冻结与判定时使用的状态闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SeasonState {
-    /// main 世界没有寄售季界。
-    NotSeasonal,
-    /// 可签发新预约、换发和购买。
-    Open,
-    /// 到达预停点，禁新授权但原有效预约仍可在原截止前匹配。
-    Preclose,
-    /// 旧季已关闭。
-    Closed,
-    /// 边界无法判定，失败关闭。
-    Unknown,
-}
-
-impl SeasonState {
-    /// 全部状态；协议闭集必须逐项对应。
-    pub const ALL: [Self; 5] =
-        [Self::NotSeasonal, Self::Open, Self::Preclose, Self::Closed, Self::Unknown];
-
-    /// 稳定 wire 与数据库码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::NotSeasonal => "not_seasonal",
-            Self::Open => "open",
-            Self::Preclose => "preclose",
-            Self::Closed => "closed",
-            Self::Unknown => "unknown",
-        }
-    }
-
-    /// 闭集解析，未知值失败关闭。
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|state| state.as_str() == value)
+crate::closed_enum! {
+    [all, parse = parse]
+    /// 季窗在计算、冻结与判定时使用的状态闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum SeasonState {
+        /// main 世界没有寄售季界。
+        NotSeasonal => "not_seasonal",
+        /// 可签发新预约、换发和购买。
+        Open => "open",
+        /// 到达预停点，禁新授权但原有效预约仍可在原截止前匹配。
+        Preclose => "preclose",
+        /// 旧季已关闭。
+        Closed => "closed",
+        /// 边界无法判定，失败关闭。
+        Unknown => "unknown",
     }
 }
 

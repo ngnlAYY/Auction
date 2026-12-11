@@ -10,96 +10,51 @@ use uuid::Uuid;
 use crate::consignment::deposit::envelope::{MatchedDepositItem, ReturnManifest};
 use crate::consignment::deposit::errors::DepositError;
 
-/// 解除隔离的六种拟定结果。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ReleaseKind {
-    /// 普通寄售整封接受。
-    Accept,
-    /// 普通寄售整封退回。
-    Return,
-    /// 空信归档。
-    ArchiveEmpty,
-    /// 寄售原轮退件接管；只在来源是寄售时放行。
-    AcquireReturn,
-    /// 交还原拍卖退件案件 owner。
-    AuctionReturnCase,
-    /// 交还原拍卖恢复 owner。
-    AuctionRecoveryReturn,
-}
-
-impl ReleaseKind {
-    /// 全部结果；持久化与 wire 闭集必须逐项对应。
-    pub const ALL: [Self; 6] = [
-        Self::Accept,
-        Self::Return,
-        Self::ArchiveEmpty,
-        Self::AcquireReturn,
-        Self::AuctionReturnCase,
-        Self::AuctionRecoveryReturn,
-    ];
-
-    /// 稳定 wire 与审计码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Accept => "accept",
-            Self::Return => "return",
-            Self::ArchiveEmpty => "archive_empty",
-            Self::AcquireReturn => "acquire_return",
-            Self::AuctionReturnCase => "auction_return_case",
-            Self::AuctionRecoveryReturn => "auction_recovery_return",
-        }
-    }
-
-    /// 闭集解析，未知值失败关闭。
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.as_str() == value)
+crate::closed_enum! {
+    [all, parse = parse]
+    /// 解除隔离的六种拟定结果；`ALL` 与持久化、wire 闭集逐项对应。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ReleaseKind {
+        /// 普通寄售整封接受。
+        Accept => "accept",
+        /// 普通寄售整封退回。
+        Return => "return",
+        /// 空信归档。
+        ArchiveEmpty => "archive_empty",
+        /// 寄售原轮退件接管；只在来源是寄售时放行。
+        AcquireReturn => "acquire_return",
+        /// 交还原拍卖退件案件 owner。
+        AuctionReturnCase => "auction_return_case",
+        /// 交还原拍卖恢复 owner。
+        AuctionRecoveryReturn => "auction_recovery_return",
     }
 }
 
-/// 旧拍卖退件案件的四种义务种类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AuctionReturnKind {
-    /// 卖款。
-    SellerPayout,
-    /// 买家退款。
-    BuyerRefund,
-    /// 流拍返还。
-    UnsoldReturn,
-    /// 撤拍返还。
-    WithdrawnReturn,
-}
-
-impl AuctionReturnKind {
-    /// 稳定 wire 码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::SellerPayout => "seller_payout",
-            Self::BuyerRefund => "buyer_refund",
-            Self::UnsoldReturn => "unsold_return",
-            Self::WithdrawnReturn => "withdrawn_return",
-        }
+crate::closed_enum! {
+    /// 旧拍卖退件案件的四种义务种类。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum AuctionReturnKind {
+        /// 卖款。
+        SellerPayout => "seller_payout",
+        /// 买家退款。
+        BuyerRefund => "buyer_refund",
+        /// 流拍返还。
+        UnsoldReturn => "unsold_return",
+        /// 撤拍返还。
+        WithdrawnReturn => "withdrawn_return",
     }
 }
 
-/// 旧拍卖恢复流程的三种义务种类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AuctionRecoveryKind {
-    /// main 装备 COD 付款义务。
-    WinnerEquipmentCod,
-    /// isekai 在 main 寄出的付款载体 COD。
-    WinnerPaymentCarrierCod,
-    /// isekai 原世界的装备交割。
-    WinnerEquipmentHandoff,
-}
-
-impl AuctionRecoveryKind {
-    /// 稳定 wire 码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::WinnerEquipmentCod => "winner_equipment_cod",
-            Self::WinnerPaymentCarrierCod => "winner_payment_carrier_cod",
-            Self::WinnerEquipmentHandoff => "winner_equipment_handoff",
-        }
+crate::closed_enum! {
+    /// 旧拍卖恢复流程的三种义务种类。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum AuctionRecoveryKind {
+        /// main 装备 COD 付款义务。
+        WinnerEquipmentCod => "winner_equipment_cod",
+        /// isekai 在 main 寄出的付款载体 COD。
+        WinnerPaymentCarrierCod => "winner_payment_carrier_cod",
+        /// isekai 原世界的装备交割。
+        WinnerEquipmentHandoff => "winner_equipment_handoff",
     }
 }
 

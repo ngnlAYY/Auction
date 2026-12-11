@@ -3,19 +3,22 @@
 use super::errors::ReturnRuleError;
 use crate::consignment::funding::BlockedLeg;
 
-/// 退回腿；同一轮同一腿只接一件（`UNIQUE(合同, 义务, 原轮, 腿)`）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ReturnLeg {
-    /// 原件装备。
-    Original,
-    /// 未付载体装备。
-    Carrier,
-    /// 现金退款 P。
-    CashRefund,
-    /// 现金卖款 S。
-    CashPayout,
-    /// 未付载体本金 1。
-    CashPrincipal,
+crate::closed_enum! {
+    [all]
+    /// 退回腿；同一轮同一腿只接一件（`UNIQUE(合同, 义务, 原轮, 腿)`）。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ReturnLeg {
+        /// 原件装备。
+        Original => "original",
+        /// 未付载体装备。
+        Carrier => "carrier",
+        /// 现金退款 P。
+        CashRefund => "cash_refund",
+        /// 现金卖款 S。
+        CashPayout => "cash_payout",
+        /// 未付载体本金 1。
+        CashPrincipal => "cash_principal",
+    }
 }
 
 /// 消费一件退回时实际落到的资产效果。
@@ -30,21 +33,6 @@ pub enum ConsumeEffect {
 }
 
 impl ReturnLeg {
-    /// 全部腿；与持久闭集逐项对应。
-    pub const ALL: [Self; 5] =
-        [Self::Original, Self::Carrier, Self::CashRefund, Self::CashPayout, Self::CashPrincipal];
-
-    /// 稳定持久码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Original => "original",
-            Self::Carrier => "carrier",
-            Self::CashRefund => "cash_refund",
-            Self::CashPayout => "cash_payout",
-            Self::CashPrincipal => "cash_principal",
-        }
-    }
-
     /// 闭集解析，未知值失败关闭。
     pub fn parse(value: &str) -> Result<Self, ReturnRuleError> {
         Self::ALL.into_iter().find(|leg| leg.as_str() == value).ok_or(ReturnRuleError::UnknownLeg)

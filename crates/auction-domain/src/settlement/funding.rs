@@ -1,7 +1,5 @@
 //! 真实现金用途分配规则；冻结经济金额不重算，余额观察不等于自有资金。
 
-use std::fmt;
-
 use crate::{DomainError, SettlementAmount};
 
 /// 现金账户稳定身份；凭据版本及运行代不参与经济账户键。
@@ -9,11 +7,7 @@ use crate::{DomainError, SettlementAmount};
 #[derive(Clone, PartialEq, Eq)]
 pub struct FundingAccountKey(String);
 
-impl fmt::Debug for FundingAccountKey {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+crate::redacted_debug!(FundingAccountKey);
 
 impl FundingAccountKey {
     /// 只接受规范正十进制 UID，现金固定为 Main Credits。

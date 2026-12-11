@@ -2,8 +2,6 @@
 //!
 //! 令牌只放 `hv_right` cookie；库里只存 SHA-256 摘要。会话 10 分钟，轮换令牌不延寿。
 
-use std::fmt;
-
 use auction_time::{Duration, Timestamp};
 use sha2::{Digest, Sha256};
 
@@ -31,11 +29,7 @@ impl RightSessionToken {
     }
 }
 
-impl fmt::Debug for RightSessionToken {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+crate::redacted_debug!(RightSessionToken);
 
 /// 规范会话令牌文本；`Debug` 打码。
 #[derive(Clone, PartialEq, Eq)]
@@ -48,11 +42,7 @@ impl SessionTokenText {
     }
 }
 
-impl fmt::Debug for SessionTokenText {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+crate::redacted_debug!(SessionTokenText);
 
 /// 会话令牌摘要：规范文本 ASCII 的 SHA-256。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -9,50 +9,31 @@ use uuid::Uuid;
 use super::custody::PositionState;
 use crate::consignment::{HeldOffMarketReason, ListingState};
 
-/// 本人可执行的动作。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SellerAction {
-    /// 修改标价；仅未代管态，走 v1 改价命令。
-    Reprice,
-    /// 撤回或取消；未代管件直接关闭，代管件登记撤回意愿。
-    Withdraw,
-    /// 从在库下架恢复销售；只在 `ActionFacts::relist_allowed` 为真时产生。
-    Relist,
-    /// 签发或换发寄件预约。
-    IssueReservation,
-    /// 编辑挂单公开备注与允许砍价开关。
-    UpdateDetails,
-}
-
-impl SellerAction {
-    /// 稳定 wire 码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Reprice => "reprice",
-            Self::Withdraw => "withdraw",
-            Self::Relist => "relist",
-            Self::IssueReservation => "issue_reservation",
-            Self::UpdateDetails => "update_details",
-        }
+crate::closed_enum! {
+    /// 本人可执行的动作。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum SellerAction {
+        /// 修改标价；仅未代管态，走 v1 改价命令。
+        Reprice => "reprice",
+        /// 撤回或取消；未代管件直接关闭，代管件登记撤回意愿。
+        Withdraw => "withdraw",
+        /// 从在库下架恢复销售；只在 `ActionFacts::relist_allowed` 为真时产生。
+        Relist => "relist",
+        /// 签发或换发寄件预约。
+        IssueReservation => "issue_reservation",
+        /// 编辑挂单公开备注与允许砍价开关。
+        UpdateDetails => "update_details",
     }
 }
 
-/// Admin 可执行的动作。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AdminAction {
-    /// 下架：未代管件关闭，代管件设运营止售。
-    Delist,
-    /// 解除当前有效的运营止售。
-    ReleaseHold,
-}
-
-impl AdminAction {
-    /// 稳定 wire 码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Delist => "delist",
-            Self::ReleaseHold => "release_hold",
-        }
+crate::closed_enum! {
+    /// Admin 可执行的动作。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum AdminAction {
+        /// 下架：未代管件关闭，代管件设运营止售。
+        Delist => "delist",
+        /// 解除当前有效的运营止售。
+        ReleaseHold => "release_hold",
     }
 }
 

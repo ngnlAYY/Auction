@@ -36,66 +36,39 @@ pub const PREFLIGHT_RETIREMENT_CODES: [&str; 5] = [
     PREFLIGHT_CONSIGNMENT_NOTICE_INVALIDATED,
 ];
 
-/// 处置种类闭集：只覆盖异常或不确定终态的收口，不覆盖每次普通成功发送。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DeliveryDispositionKind {
-    /// 维护扫描在完整 Sent 中自动恢复出绑定，把结果未知的发送改为成功。
-    AutoSentProof,
-    /// 正式运维命令的人工 Sent 观察（`delivery_sent_confirmations`）。
-    OperatorSentConfirmation,
-    /// Admin 对账判失败的命令结论。
-    AdminFailed,
-    /// 装备损失把原投递永久退役。
-    EquipmentLoss,
-    /// COD 被退回后成交撤销（达到冻结退回上限退回卖家，或 Admin 确认收回/取消），原付款与
-    /// 不再可执行的依赖义务终结。
-    CodReturned,
-    /// isekai 已付款但交付被退回、装备经精确 Take 证明收回后，Admin 确认 `equipment_recovered`：
-    /// 原交付与从未开始的卖方货款终结，买方退款照常执行。绑定原交付投递的当前 fence，来源为
-    /// 恢复记录；不是 COD 退回，不能借用 `CodReturned`。
-    RecoveryEquipmentRecovered,
-    /// 历史自寄结算核对认定原投递无需再发送（只追加修复表）。
-    LegacySelf,
-    /// 发送围栏前失去资格而退役；从未开始外部写入。
-    PreflightRetired,
-    /// 操作者确认无资金与资产影响的历史失败已经处置；必须填写原因。
-    OperatorAcknowledged,
-    /// 寄售季末关闭从未起写的取得工作，其待发投递被取消（`failed/season_ended`）。自证：以投递行
-    /// 与同事务写入的工作关闭记录为证，没有外部来源引用；数据库守卫只允许它用于这种投递。
-    SeasonClosed,
+crate::closed_enum! {
+    [all]
+    /// 处置种类闭集：只覆盖异常或不确定终态的收口，不覆盖每次普通成功发送。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum DeliveryDispositionKind {
+        /// 维护扫描在完整 Sent 中自动恢复出绑定，把结果未知的发送改为成功。
+        AutoSentProof => "auto_sent_proof",
+        /// 正式运维命令的人工 Sent 观察（`delivery_sent_confirmations`）。
+        OperatorSentConfirmation => "operator_sent_confirmation",
+        /// Admin 对账判失败的命令结论。
+        AdminFailed => "admin_failed",
+        /// 装备损失把原投递永久退役。
+        EquipmentLoss => "equipment_loss",
+        /// COD 被退回后成交撤销（达到冻结退回上限退回卖家，或 Admin 确认收回/取消），原付款与
+        /// 不再可执行的依赖义务终结。
+        CodReturned => "cod_returned",
+        /// isekai 已付款但交付被退回、装备经精确 Take 证明收回后，Admin 确认 `equipment_recovered`：
+        /// 原交付与从未开始的卖方货款终结，买方退款照常执行。绑定原交付投递的当前 fence，来源为
+        /// 恢复记录；不是 COD 退回，不能借用 `CodReturned`。
+        RecoveryEquipmentRecovered => "recovery_equipment_recovered",
+        /// 历史自寄结算核对认定原投递无需再发送（只追加修复表）。
+        LegacySelf => "legacy_self",
+        /// 发送围栏前失去资格而退役；从未开始外部写入。
+        PreflightRetired => "preflight_retired",
+        /// 操作者确认无资金与资产影响的历史失败已经处置；必须填写原因。
+        OperatorAcknowledged => "operator_acknowledged",
+        /// 寄售季末关闭从未起写的取得工作，其待发投递被取消（`failed/season_ended`）。自证：以投递行
+        /// 与同事务写入的工作关闭记录为证，没有外部来源引用；数据库守卫只允许它用于这种投递。
+        SeasonClosed => "season_closed",
+    }
 }
 
 impl DeliveryDispositionKind {
-    /// 全部种类；持久化闭集、应用层与迁移必须逐项对应。
-    pub const ALL: [Self; 10] = [
-        Self::AutoSentProof,
-        Self::OperatorSentConfirmation,
-        Self::AdminFailed,
-        Self::EquipmentLoss,
-        Self::CodReturned,
-        Self::RecoveryEquipmentRecovered,
-        Self::LegacySelf,
-        Self::PreflightRetired,
-        Self::OperatorAcknowledged,
-        Self::SeasonClosed,
-    ];
-
-    /// 持久化与协议使用的稳定名称。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::AutoSentProof => "auto_sent_proof",
-            Self::OperatorSentConfirmation => "operator_sent_confirmation",
-            Self::AdminFailed => "admin_failed",
-            Self::EquipmentLoss => "equipment_loss",
-            Self::CodReturned => "cod_returned",
-            Self::RecoveryEquipmentRecovered => "recovery_equipment_recovered",
-            Self::LegacySelf => "legacy_self",
-            Self::PreflightRetired => "preflight_retired",
-            Self::OperatorAcknowledged => "operator_acknowledged",
-            Self::SeasonClosed => "season_closed",
-        }
-    }
-
     /// 只接受闭集内的稳定名称；未知取值失败关闭。
     pub fn parse(value: &str) -> Result<Self, DeliveryDispositionError> {
         Self::ALL
@@ -159,28 +132,19 @@ const fn is_same(value: &str, expected: &str) -> bool {
     true
 }
 
-/// 操作者来源闭集：Admin 共用身份、CLI 附带系统用户，Worker 与迁移如实标注。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DeliveryDispositionActorSource {
-    Admin,
-    Cli,
-    Worker,
-    System,
+crate::closed_enum! {
+    [all]
+    /// 操作者来源闭集：Admin 共用身份、CLI 附带系统用户，Worker 与迁移如实标注。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum DeliveryDispositionActorSource {
+        Admin => "admin",
+        Cli => "cli",
+        Worker => "worker",
+        System => "system",
+    }
 }
 
 impl DeliveryDispositionActorSource {
-    /// 全部来源；持久化闭集必须逐项对应。
-    pub const ALL: [Self; 4] = [Self::Admin, Self::Cli, Self::Worker, Self::System];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Admin => "admin",
-            Self::Cli => "cli",
-            Self::Worker => "worker",
-            Self::System => "system",
-        }
-    }
-
     pub fn parse(value: &str) -> Result<Self, DeliveryDispositionError> {
         Self::ALL
             .into_iter()
