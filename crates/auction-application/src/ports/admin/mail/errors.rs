@@ -26,6 +26,9 @@ pub enum AdminMailTransactionError {
     NotFound,
     #[error("邮件轮询状态版本已变化：当前版本 {current_state_version}")]
     StateConflict { current_state_version: i64 },
+    /// 提交版本仍是当前版本，但 Worker 轮询租约有效而被围栏拒绝；与 `StateConflict` 互斥。
+    #[error("邮件轮询租约被 Worker 占用，暂停或触发被围栏拒绝")]
+    PollLeaseHeld,
     #[error("邮件 Admin 命令账本发生唯一冲突")]
     Conflict,
     #[error("邮件 Admin 事务读取或写入失败: {0}")]

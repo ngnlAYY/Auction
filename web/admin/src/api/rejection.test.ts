@@ -106,6 +106,7 @@ const THIS_ATTEMPT_CASES = [
       "recovery_evidence_unresolved",
       "external_access_paused",
       "poll_rejected",
+      "poll_in_progress",
     ],
   ],
   [413, ["body_too_large"]],

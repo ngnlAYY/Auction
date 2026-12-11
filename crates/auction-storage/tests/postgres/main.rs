@@ -38,6 +38,7 @@ mod maintenance_evidence;
 mod migration_compatibility;
 mod migration_integrity;
 mod operations_alert;
+mod poll_lease_fence;
 mod realtime_relay;
 mod realtime_sequence;
 mod recovery_confirm;

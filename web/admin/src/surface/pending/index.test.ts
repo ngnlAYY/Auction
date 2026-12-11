@@ -167,6 +167,7 @@ test("干净拒绝包含已回滚事务与瞬时守卫", () => {
     "external_access_paused",
     "invalid_mail_request",
     "poll_rejected",
+    "poll_in_progress",
     "conflict",
   ]) {
     expect(definiteRejection(code), code).toBe(true);

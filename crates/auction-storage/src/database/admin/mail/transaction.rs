@@ -17,6 +17,26 @@ use crate::database::TrackedTransaction as Transaction;
 use crate::database::auction::competition::begin_statement;
 use crate::database::operations::audit_health::AuditWriteResult;
 
+/// 围栏 UPDATE 命中 0 行后的归类。保护不变量：围栏不放行、失败关闭。
+///
+/// 前提：UPDATE 的谓词只有 mailbox_key、版本相等与租约围栏三项，且同在一个 Serializable
+/// 快照内，所以版本相等即意味着租约仍有效；版本不等（含两者同时成立）优先报版本过期。
+/// 给这两条 UPDATE 增加谓词时必须同步修改本函数。
+pub(super) fn classify_fenced_update(
+    current: Option<i64>,
+    expected_state_version: i64,
+) -> AdminMailTransactionError {
+    match current {
+        Some(current_state_version) if current_state_version == expected_state_version => {
+            AdminMailTransactionError::PollLeaseHeld
+        }
+        Some(current_state_version) => {
+            AdminMailTransactionError::StateConflict { current_state_version }
+        }
+        None => AdminMailTransactionError::NotFound,
+    }
+}
+
 pub struct PostgresMailTransaction {
     transaction: Transaction<'static, Postgres>,
 }
@@ -211,12 +231,7 @@ impl AdminMailTransaction for PostgresMailTransaction {
                 .fetch_optional(&mut **self.transaction_mut())
                 .await
                 .map_err(map_sql_error)?;
-                return match current {
-                    Some(current_state_version) => {
-                        Err(AdminMailTransactionError::StateConflict { current_state_version })
-                    }
-                    None => Err(AdminMailTransactionError::NotFound),
-                };
+                return Err(classify_fenced_update(current, command.expected_state_version));
             };
             map_poll_state(row)
         }
@@ -274,6 +289,10 @@ impl AdminMailTransaction for PostgresMailTransaction {
                 .fetch_optional(&mut **self.transaction_mut())
                 .await
                 .map_err(map_sql_error)?;
+                // expected==0 是 INSERT 分支，0 行表示行已存在，不是租约围栏，不得归为占用。
+                if command.expected_state_version != 0 {
+                    return Err(classify_fenced_update(current, command.expected_state_version));
+                }
                 return match current {
                     Some(current_state_version) => {
                         Err(AdminMailTransactionError::StateConflict { current_state_version })

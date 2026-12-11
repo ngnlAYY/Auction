@@ -109,9 +109,11 @@ impl DiagnosticError for ApplicationError {
             Self::AdminMailTransaction(AdminMailTransactionError::NotFound) => {
                 SafeErrorKind::MAIL_POLL_STATE_NOT_FOUND
             }
-            Self::AdminMailTransaction(AdminMailTransactionError::StateConflict { .. }) => {
-                SafeErrorKind::MAIL_STATE_CONFLICT
-            }
+            // 租约占用同属“暂停/触发被状态围栏拒绝”，诊断分类不必另立常量。
+            Self::AdminMailTransaction(
+                AdminMailTransactionError::StateConflict { .. }
+                | AdminMailTransactionError::PollLeaseHeld,
+            ) => SafeErrorKind::MAIL_STATE_CONFLICT,
             Self::AdminIntake(_) => SafeErrorKind::ADMIN_INTAKE_ERROR,
             Self::AdminForumPreview(_) => SafeErrorKind::ADMIN_FORUM_PREVIEW_ERROR,
             Self::ForumRemote(error) => match (error.write_started(), error.retryable()) {

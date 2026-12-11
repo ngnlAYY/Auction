@@ -523,8 +523,10 @@ async fn reconcile_mail(
             .await
         {
             Ok(_) => return Ok(()),
+            // 租约占用与版本冲突同样重读状态再试，保持既有重试行为。
             Err(ApplicationError::AdminMailTransaction(
-                AdminMailTransactionError::StateConflict { .. },
+                AdminMailTransactionError::StateConflict { .. }
+                | AdminMailTransactionError::PollLeaseHeld,
             )) => continue,
             Err(error) => return Err(error),
         }
