@@ -416,9 +416,8 @@ async fn postgres_fence_sql_error_rolls_back_as_fault_not_deferral() {
     // sending，再在冻结 Send 身份时以 42501 失败，随后整体回滚。
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
     sqlx::query("REVOKE INSERT ON public.delivery_send_attempts FROM auction_runtime")
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("收回 Send 尝试写入");
+        .run(maintenance.postgres_pool(), "收回 Send 尝试写入")
+        .await;
     maintenance.postgres_pool().close().await;
 
     assert_eq!(
@@ -447,18 +446,16 @@ async fn postgres_fence_sql_error_rolls_back_as_fault_not_deferral() {
 async fn postgres_fence_lock_timeout_rolls_back_as_fault_not_deferral() {
     let (database, maintenance) = support::TestDatabase::owner().await;
     let database_name: String = sqlx::query_scalar("SELECT current_database()")
-        .fetch_one(maintenance.postgres_pool())
-        .await
-        .expect("读取测试库名");
+        .one(maintenance.postgres_pool(), "读取测试库名")
+        .await;
     // 只改本测试库的会话默认值：之后新建的运行账号连接继承 250ms 锁等待上限。库名由夹具生成，
     // 仍按标识符规则转义引号。
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "ALTER DATABASE \"{}\" SET lock_timeout = '250ms'",
         database_name.replace('"', "\"\"")
     )))
-    .execute(maintenance.postgres_pool())
-    .await
-    .expect("设置测试库锁等待上限");
+    .run(maintenance.postgres_pool(), "设置测试库锁等待上限")
+    .await;
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
     let delivery_id = insert_send(pool, "Fence Lock").await;

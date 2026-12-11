@@ -17,6 +17,58 @@ const RETURN_TEMP_TABLES: &str = "
     );
 ";
 
+/// 连接隔离测试库（`AUCTION_TEST_DATABASE_URL`）；影子表建在会话的 `pg_temp` 里，事务回滚即清。
+async fn test_connection() -> Result<sqlx::PgConnection, Box<dyn std::error::Error>> {
+    use sqlx::Connection;
+    let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
+    Ok(sqlx::PgConnection::connect(&url).await?)
+}
+
+/// 在影子表上读取应持差异样本：装备外部 ID 到来源原因。
+async fn custody_samples(
+    tx: &mut sqlx::PgConnection,
+    observed: &[String],
+) -> Result<std::collections::BTreeMap<String, String>, sqlx::Error> {
+    use sqlx::Row;
+    let rows =
+        sqlx::query(sqlx::AssertSqlSafe(queries::CUSTODY_SAMPLES.replace("public.", "pg_temp.")))
+            .bind("main")
+            .bind(observed)
+            .bind(100_i64)
+            .fetch_all(tx)
+            .await?;
+    rows.into_iter()
+        .map(|row| Ok((row.try_get("external_equipment_id")?, row.try_get("reason")?)))
+        .collect()
+}
+
+/// 应持（custody）查询用到的影子表，各用例随后自行插入数据。
+const CUSTODY_TEMP_TABLES: &str =
+    "CREATE TEMP TABLE equipment (id uuid, world_id text, external_equipment_id text);
+         CREATE TEMP TABLE settlement_obligations (
+            id uuid, equipment_id uuid, obligation_kind text, submission_id uuid
+         );
+         CREATE TEMP TABLE settlement_obligation_fulfillments (
+            obligation_id uuid, execution_state text, delivery_id uuid, delivery_operation text,
+            last_error_code text
+         );
+         CREATE TEMP TABLE auctions (id uuid, status text, world_id text);
+         CREATE TEMP TABLE consignment_custody_positions (
+             world_id text, canonical_eid text, state text
+         );
+         CREATE TEMP TABLE auction_preview_items (auction_id uuid, equipment_id uuid);
+         CREATE TEMP TABLE auction_submissions (id uuid, auction_id uuid, source_reference text);
+         CREATE TEMP TABLE deliveries (id uuid, status text, payload jsonb, fencing_version bigint);
+         CREATE TEMP TABLE settlement_recoveries (
+            id uuid, equipment_id uuid, resolution text, stage text, relisted_lot_id uuid,
+            payment_obligation_id uuid, equipment_obligation_id uuid,
+            seller_payout_obligation_id uuid
+         );
+         CREATE TEMP TABLE delivery_dispositions (
+            delivery_id uuid, fencing_version bigint, kind text, settlement_recovery_id uuid
+         );
+         CREATE TEMP TABLE lots (id uuid, auction_id uuid, status text);";
+
 /// 偿付查询引用的影子表；两个偿付忽略测试共用，各自只插入关心的数据。
 const SOLVENCY_TEMP_TABLES: &str = "
     CREATE TEMP TABLE settlement_obligations (
@@ -287,8 +339,7 @@ fn v1_reports_decode_with_empty_in_transit_fields() {
 async fn postgres_solvency_query_decodes_numeric_sum_as_i64()
 -> Result<(), Box<dyn std::error::Error>> {
     use sqlx::{Connection, Executor, Row};
-    let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
-    let mut connection = sqlx::PgConnection::connect(&url).await?;
+    let mut connection = test_connection().await?;
     let mut tx = connection.begin().await?;
     tx.execute(SOLVENCY_TEMP_TABLES).await?;
     tx.execute(
@@ -383,8 +434,7 @@ async fn postgres_solvency_query_decodes_numeric_sum_as_i64()
 async fn postgres_solvency_in_transit_aligns_with_balance_observation()
 -> Result<(), Box<dyn std::error::Error>> {
     use sqlx::{Connection, Executor, Row};
-    let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
-    let mut connection = sqlx::PgConnection::connect(&url).await?;
+    let mut connection = test_connection().await?;
     let mut tx = connection.begin().await?;
     // 同一事务内 now() 不变：余额观察时刻固定为 now() - 1 小时，103 与之恰好相等。
     tx.execute(SOLVENCY_TEMP_TABLES).await?;
@@ -518,35 +568,11 @@ async fn postgres_solvency_in_transit_aligns_with_balance_observation()
 async fn postgres_custody_counts_separate_expected_stock_and_unknown()
 -> Result<(), Box<dyn std::error::Error>> {
     use sqlx::{Connection, Executor, Row};
-    let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
-    let mut connection = sqlx::PgConnection::connect(&url).await?;
+    let mut connection = test_connection().await?;
     let mut tx = connection.begin().await?;
+    tx.execute(CUSTODY_TEMP_TABLES).await?;
     tx.execute(
-        "CREATE TEMP TABLE equipment (id uuid, world_id text, external_equipment_id text);
-         CREATE TEMP TABLE settlement_obligations (
-            id uuid, equipment_id uuid, obligation_kind text, submission_id uuid
-         );
-         CREATE TEMP TABLE settlement_obligation_fulfillments (
-            obligation_id uuid, execution_state text, delivery_id uuid, delivery_operation text,
-            last_error_code text
-         );
-         CREATE TEMP TABLE auctions (id uuid, status text, world_id text);
-         CREATE TEMP TABLE consignment_custody_positions (
-             world_id text, canonical_eid text, state text
-         );
-         CREATE TEMP TABLE auction_preview_items (auction_id uuid, equipment_id uuid);
-         CREATE TEMP TABLE auction_submissions (id uuid, auction_id uuid, source_reference text);
-         CREATE TEMP TABLE deliveries (id uuid, status text, payload jsonb, fencing_version bigint);
-         CREATE TEMP TABLE settlement_recoveries (
-            id uuid, equipment_id uuid, resolution text, stage text, relisted_lot_id uuid,
-            payment_obligation_id uuid, equipment_obligation_id uuid,
-            seller_payout_obligation_id uuid
-         );
-         CREATE TEMP TABLE delivery_dispositions (
-            delivery_id uuid, fencing_version bigint, kind text, settlement_recovery_id uuid
-         );
-         CREATE TEMP TABLE lots (id uuid, auction_id uuid, status text);
-         INSERT INTO pg_temp.equipment VALUES
+        "INSERT INTO pg_temp.equipment VALUES
             ('00000000-0000-0000-0000-000000000001','main','100'),
             ('00000000-0000-0000-0000-000000000002','main','200');
          INSERT INTO pg_temp.settlement_obligations VALUES
@@ -578,35 +604,11 @@ async fn postgres_custody_counts_separate_expected_stock_and_unknown()
 async fn postgres_custody_scopes_preview_and_submission_samples_by_world()
 -> Result<(), Box<dyn std::error::Error>> {
     use sqlx::{Connection, Executor, Row};
-    let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
-    let mut connection = sqlx::PgConnection::connect(&url).await?;
+    let mut connection = test_connection().await?;
     let mut tx = connection.begin().await?;
+    tx.execute(CUSTODY_TEMP_TABLES).await?;
     tx.execute(
-        "CREATE TEMP TABLE equipment (id uuid, world_id text, external_equipment_id text);
-         CREATE TEMP TABLE settlement_obligations (
-            id uuid, equipment_id uuid, obligation_kind text, submission_id uuid
-         );
-         CREATE TEMP TABLE settlement_obligation_fulfillments (
-            obligation_id uuid, execution_state text, delivery_id uuid, delivery_operation text,
-            last_error_code text
-         );
-         CREATE TEMP TABLE auctions (id uuid, status text, world_id text);
-         CREATE TEMP TABLE consignment_custody_positions (
-             world_id text, canonical_eid text, state text
-         );
-         CREATE TEMP TABLE auction_preview_items (auction_id uuid, equipment_id uuid);
-         CREATE TEMP TABLE auction_submissions (id uuid, auction_id uuid, source_reference text);
-         CREATE TEMP TABLE deliveries (id uuid, status text, payload jsonb, fencing_version bigint);
-         CREATE TEMP TABLE settlement_recoveries (
-            id uuid, equipment_id uuid, resolution text, stage text, relisted_lot_id uuid,
-            payment_obligation_id uuid, equipment_obligation_id uuid,
-            seller_payout_obligation_id uuid
-         );
-         CREATE TEMP TABLE delivery_dispositions (
-            delivery_id uuid, fencing_version bigint, kind text, settlement_recovery_id uuid
-         );
-         CREATE TEMP TABLE lots (id uuid, auction_id uuid, status text);
-         INSERT INTO pg_temp.equipment VALUES
+        "INSERT INTO pg_temp.equipment VALUES
             ('00000000-0000-0000-0000-000000000001','main','100'),
             ('00000000-0000-0000-0000-000000000002','main','200'),
             ('00000000-0000-0000-0000-000000000003','isekai','300');
@@ -636,22 +638,7 @@ async fn postgres_custody_scopes_preview_and_submission_samples_by_world()
     assert_eq!(row.try_get::<i64, _>("expected_count")?, 3);
     assert_eq!(row.try_get::<i64, _>("missing_count")?, 0);
 
-    let rows =
-        sqlx::query(sqlx::AssertSqlSafe(queries::CUSTODY_SAMPLES.replace("public.", "pg_temp.")))
-            .bind("main")
-            .bind(&["100".to_owned(), "500".to_owned()][..])
-            .bind(100_i64)
-            .fetch_all(&mut *tx)
-            .await?;
-    let samples = rows
-        .into_iter()
-        .map(|row| {
-            Ok((
-                row.try_get::<String, _>("external_equipment_id")?,
-                row.try_get::<String, _>("reason")?,
-            ))
-        })
-        .collect::<Result<std::collections::BTreeMap<_, _>, sqlx::Error>>()?;
+    let samples = custody_samples(&mut tx, &["100".to_owned(), "500".to_owned()][..]).await?;
     assert_eq!(samples.get("200").map(String::as_str), Some("preview_preview"));
     assert_eq!(samples.get("400").map(String::as_str), Some("submission_preview"));
     assert!(!samples.contains_key("300"));
@@ -667,35 +654,11 @@ async fn postgres_custody_scopes_preview_and_submission_samples_by_world()
 async fn postgres_custody_excludes_withdrawn_submissions_after_return()
 -> Result<(), Box<dyn std::error::Error>> {
     use sqlx::{Connection, Executor, Row};
-    let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
-    let mut connection = sqlx::PgConnection::connect(&url).await?;
+    let mut connection = test_connection().await?;
     let mut tx = connection.begin().await?;
+    tx.execute(CUSTODY_TEMP_TABLES).await?;
     tx.execute(
-        "CREATE TEMP TABLE equipment (id uuid, world_id text, external_equipment_id text);
-         CREATE TEMP TABLE settlement_obligations (
-            id uuid, equipment_id uuid, obligation_kind text, submission_id uuid
-         );
-         CREATE TEMP TABLE settlement_obligation_fulfillments (
-            obligation_id uuid, execution_state text, delivery_id uuid, delivery_operation text,
-            last_error_code text
-         );
-         CREATE TEMP TABLE auctions (id uuid, status text, world_id text);
-         CREATE TEMP TABLE consignment_custody_positions (
-             world_id text, canonical_eid text, state text
-         );
-         CREATE TEMP TABLE auction_preview_items (auction_id uuid, equipment_id uuid);
-         CREATE TEMP TABLE auction_submissions (id uuid, auction_id uuid, source_reference text);
-         CREATE TEMP TABLE deliveries (id uuid, status text, payload jsonb, fencing_version bigint);
-         CREATE TEMP TABLE settlement_recoveries (
-            id uuid, equipment_id uuid, resolution text, stage text, relisted_lot_id uuid,
-            payment_obligation_id uuid, equipment_obligation_id uuid,
-            seller_payout_obligation_id uuid
-         );
-         CREATE TEMP TABLE delivery_dispositions (
-            delivery_id uuid, fencing_version bigint, kind text, settlement_recovery_id uuid
-         );
-         CREATE TEMP TABLE lots (id uuid, auction_id uuid, status text);
-         INSERT INTO pg_temp.equipment VALUES
+        "INSERT INTO pg_temp.equipment VALUES
             ('00000000-0000-0000-0000-000000000001','main','900'),
             ('00000000-0000-0000-0000-000000000002','main','901');
          INSERT INTO pg_temp.auctions VALUES
@@ -722,22 +685,7 @@ async fn postgres_custody_excludes_withdrawn_submissions_after_return()
     assert_eq!(row.try_get::<i64, _>("expected_count")?, 1);
     assert_eq!(row.try_get::<i64, _>("missing_count")?, 1);
 
-    let rows =
-        sqlx::query(sqlx::AssertSqlSafe(queries::CUSTODY_SAMPLES.replace("public.", "pg_temp.")))
-            .bind("main")
-            .bind(&[] as &[String])
-            .bind(100_i64)
-            .fetch_all(&mut *tx)
-            .await?;
-    let samples = rows
-        .into_iter()
-        .map(|row| {
-            Ok((
-                row.try_get::<String, _>("external_equipment_id")?,
-                row.try_get::<String, _>("reason")?,
-            ))
-        })
-        .collect::<Result<std::collections::BTreeMap<_, _>, sqlx::Error>>()?;
+    let samples = custody_samples(&mut tx, &[] as &[String]).await?;
     assert_eq!(samples.get("901").map(String::as_str), Some("obligation_withdrawn_return"));
     assert!(!samples.contains_key("900"));
     tx.rollback().await?;
@@ -752,35 +700,11 @@ async fn postgres_custody_excludes_withdrawn_submissions_after_return()
 async fn postgres_custody_delivery_branch_reads_canonical_attachment_kind()
 -> Result<(), Box<dyn std::error::Error>> {
     use sqlx::{Connection, Executor, Row};
-    let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
-    let mut connection = sqlx::PgConnection::connect(&url).await?;
+    let mut connection = test_connection().await?;
     let mut tx = connection.begin().await?;
+    tx.execute(CUSTODY_TEMP_TABLES).await?;
     tx.execute(
-        r#"CREATE TEMP TABLE equipment (id uuid, world_id text, external_equipment_id text);
-         CREATE TEMP TABLE settlement_obligations (
-            id uuid, equipment_id uuid, obligation_kind text, submission_id uuid
-         );
-         CREATE TEMP TABLE settlement_obligation_fulfillments (
-            obligation_id uuid, execution_state text, delivery_id uuid, delivery_operation text,
-            last_error_code text
-         );
-         CREATE TEMP TABLE auctions (id uuid, status text, world_id text);
-         CREATE TEMP TABLE consignment_custody_positions (
-             world_id text, canonical_eid text, state text
-         );
-         CREATE TEMP TABLE auction_preview_items (auction_id uuid, equipment_id uuid);
-         CREATE TEMP TABLE auction_submissions (id uuid, auction_id uuid, source_reference text);
-         CREATE TEMP TABLE deliveries (id uuid, status text, payload jsonb, fencing_version bigint);
-         CREATE TEMP TABLE settlement_recoveries (
-            id uuid, equipment_id uuid, resolution text, stage text, relisted_lot_id uuid,
-            payment_obligation_id uuid, equipment_obligation_id uuid,
-            seller_payout_obligation_id uuid
-         );
-         CREATE TEMP TABLE delivery_dispositions (
-            delivery_id uuid, fencing_version bigint, kind text, settlement_recovery_id uuid
-         );
-         CREATE TEMP TABLE lots (id uuid, auction_id uuid, status text);
-         INSERT INTO pg_temp.equipment VALUES
+        r#"INSERT INTO pg_temp.equipment VALUES
             ('00000000-0000-0000-0000-000000000001','main','100'),
             ('00000000-0000-0000-0000-000000000002','main','200'),
             ('00000000-0000-0000-0000-000000000003','main','300'),
@@ -820,22 +744,7 @@ async fn postgres_custody_delivery_branch_reads_canonical_attachment_kind()
     assert_eq!(row.try_get::<i64, _>("expected_count")?, 3);
     assert_eq!(row.try_get::<i64, _>("missing_count")?, 3);
 
-    let rows =
-        sqlx::query(sqlx::AssertSqlSafe(queries::CUSTODY_SAMPLES.replace("public.", "pg_temp.")))
-            .bind("main")
-            .bind(&[] as &[String])
-            .bind(100_i64)
-            .fetch_all(&mut *tx)
-            .await?;
-    let samples = rows
-        .into_iter()
-        .map(|row| {
-            Ok((
-                row.try_get::<String, _>("external_equipment_id")?,
-                row.try_get::<String, _>("reason")?,
-            ))
-        })
-        .collect::<Result<std::collections::BTreeMap<_, _>, sqlx::Error>>()?;
+    let samples = custody_samples(&mut tx, &[] as &[String]).await?;
     assert_eq!(samples.get("100").map(String::as_str), Some("delivery_pending_equipment"));
     assert_eq!(samples.get("200").map(String::as_str), Some("delivery_claimed_equipment"));
     assert_eq!(samples.get("300").map(String::as_str), Some("delivery_sending_equipment"));
@@ -854,35 +763,11 @@ async fn postgres_custody_delivery_branch_reads_canonical_attachment_kind()
 async fn postgres_custody_moves_sent_equipment_to_in_transit()
 -> Result<(), Box<dyn std::error::Error>> {
     use sqlx::{Connection, Executor, Row};
-    let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
-    let mut connection = sqlx::PgConnection::connect(&url).await?;
+    let mut connection = test_connection().await?;
     let mut tx = connection.begin().await?;
+    tx.execute(CUSTODY_TEMP_TABLES).await?;
     tx.execute(
-        "CREATE TEMP TABLE equipment (id uuid, world_id text, external_equipment_id text);
-         CREATE TEMP TABLE settlement_obligations (
-            id uuid, equipment_id uuid, obligation_kind text, submission_id uuid
-         );
-         CREATE TEMP TABLE settlement_obligation_fulfillments (
-            obligation_id uuid, execution_state text, delivery_id uuid, delivery_operation text,
-            last_error_code text
-         );
-         CREATE TEMP TABLE auctions (id uuid, status text, world_id text);
-         CREATE TEMP TABLE consignment_custody_positions (
-             world_id text, canonical_eid text, state text
-         );
-         CREATE TEMP TABLE auction_preview_items (auction_id uuid, equipment_id uuid);
-         CREATE TEMP TABLE auction_submissions (id uuid, auction_id uuid, source_reference text);
-         CREATE TEMP TABLE deliveries (id uuid, status text, payload jsonb, fencing_version bigint);
-         CREATE TEMP TABLE settlement_recoveries (
-            id uuid, equipment_id uuid, resolution text, stage text, relisted_lot_id uuid,
-            payment_obligation_id uuid, equipment_obligation_id uuid,
-            seller_payout_obligation_id uuid
-         );
-         CREATE TEMP TABLE delivery_dispositions (
-            delivery_id uuid, fencing_version bigint, kind text, settlement_recovery_id uuid
-         );
-         CREATE TEMP TABLE lots (id uuid, auction_id uuid, status text);
-         INSERT INTO pg_temp.equipment VALUES
+        "INSERT INTO pg_temp.equipment VALUES
             ('00000000-0000-0000-0000-000000000001','main','100'),
             ('00000000-0000-0000-0000-000000000002','main','200'),
             ('00000000-0000-0000-0000-000000000003','main','300'),
@@ -977,22 +862,7 @@ async fn postgres_custody_moves_sent_equipment_to_in_transit()
         ]
     );
 
-    let rows =
-        sqlx::query(sqlx::AssertSqlSafe(queries::CUSTODY_SAMPLES.replace("public.", "pg_temp.")))
-            .bind("main")
-            .bind(&observed[..])
-            .bind(100_i64)
-            .fetch_all(&mut *tx)
-            .await?;
-    let samples = rows
-        .into_iter()
-        .map(|row| {
-            Ok((
-                row.try_get::<String, _>("external_equipment_id")?,
-                row.try_get::<String, _>("reason")?,
-            ))
-        })
-        .collect::<Result<std::collections::BTreeMap<_, _>, sqlx::Error>>()?;
+    let samples = custody_samples(&mut tx, &observed[..]).await?;
     assert_eq!(samples.get("500").map(String::as_str), Some("obligation_winner_equipment_cod"));
     assert_eq!(samples.get("600").map(String::as_str), Some("obligation_unsold_return"));
     assert_eq!(samples.get("700").map(String::as_str), Some("obligation_unsold_return"));
@@ -1010,35 +880,11 @@ async fn postgres_custody_moves_sent_equipment_to_in_transit()
 async fn postgres_custody_counts_recovered_equipment_where_recovery_placed_it()
 -> Result<(), Box<dyn std::error::Error>> {
     use sqlx::{Connection, Executor, Row};
-    let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
-    let mut connection = sqlx::PgConnection::connect(&url).await?;
+    let mut connection = test_connection().await?;
     let mut tx = connection.begin().await?;
+    tx.execute(CUSTODY_TEMP_TABLES).await?;
     tx.execute(
-        "CREATE TEMP TABLE equipment (id uuid, world_id text, external_equipment_id text);
-         CREATE TEMP TABLE settlement_obligations (
-            id uuid, equipment_id uuid, obligation_kind text, submission_id uuid
-         );
-         CREATE TEMP TABLE settlement_obligation_fulfillments (
-            obligation_id uuid, execution_state text, delivery_id uuid, delivery_operation text,
-            last_error_code text
-         );
-         CREATE TEMP TABLE auctions (id uuid, status text, world_id text);
-         CREATE TEMP TABLE consignment_custody_positions (
-             world_id text, canonical_eid text, state text
-         );
-         CREATE TEMP TABLE auction_preview_items (auction_id uuid, equipment_id uuid);
-         CREATE TEMP TABLE auction_submissions (id uuid, auction_id uuid, source_reference text);
-         CREATE TEMP TABLE deliveries (id uuid, status text, payload jsonb, fencing_version bigint);
-         CREATE TEMP TABLE settlement_recoveries (
-            id uuid, equipment_id uuid, resolution text, stage text, relisted_lot_id uuid,
-            payment_obligation_id uuid, equipment_obligation_id uuid,
-            seller_payout_obligation_id uuid
-         );
-         CREATE TEMP TABLE delivery_dispositions (
-            delivery_id uuid, fencing_version bigint, kind text, settlement_recovery_id uuid
-         );
-         CREATE TEMP TABLE lots (id uuid, auction_id uuid, status text);
-         INSERT INTO pg_temp.equipment VALUES
+        "INSERT INTO pg_temp.equipment VALUES
             ('00000000-0000-0000-0000-000000000001','main','101'),
             ('00000000-0000-0000-0000-000000000002','main','102'),
             ('00000000-0000-0000-0000-000000000003','main','103'),
@@ -1148,21 +994,7 @@ async fn postgres_custody_counts_recovered_equipment_where_recovery_placed_it()
         ]
     );
 
-    let rows = sqlx::query(query(queries::CUSTODY_SAMPLES))
-        .bind("main")
-        .bind(&[] as &[String])
-        .bind(100_i64)
-        .fetch_all(&mut *tx)
-        .await?;
-    let samples = rows
-        .into_iter()
-        .map(|row| {
-            Ok((
-                row.try_get::<String, _>("external_equipment_id")?,
-                row.try_get::<String, _>("reason")?,
-            ))
-        })
-        .collect::<Result<std::collections::BTreeMap<_, _>, sqlx::Error>>()?;
+    let samples = custody_samples(&mut tx, &[] as &[String]).await?;
     // 收回待重列与重列到草稿场次各按恢复去向计一次；从未寄出、被取消收口的原交付不再重复计入。
     assert_eq!(
         samples,

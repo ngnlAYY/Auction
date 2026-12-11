@@ -12,6 +12,7 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::RunExt;
 
 /// 建立一条无资金/资产影响的已失败投递；payload 不携带 credits/cod/附件。
 async fn insert_failed_notification(pool: &sqlx::PgPool) -> (Uuid, i64) {
@@ -42,9 +43,8 @@ async fn insert_failed_notification(pool: &sqlx::PgPool) -> (Uuid, i64) {
     .bind(completed_at)
     .bind(created_at)
     .bind(completed_at)
-    .execute(pool)
-    .await
-    .expect("写入失败投递");
+    .run(pool, "写入失败投递")
+    .await;
     (id, fencing_version)
 }
 
@@ -101,9 +101,8 @@ async fn postgres_acknowledge_appends_disposition_and_is_visible_in_detail() {
     )
     .bind(delivery_id)
     .bind(fencing_version)
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入预检退役处置");
+    .run(store.postgres_pool(), "写入预检退役处置")
+    .await;
 
     let detail = store.detail(delivery_id).await.expect("读取 Admin 详情");
     let acknowledged = detail
@@ -189,9 +188,8 @@ async fn postgres_acknowledge_rejects_funded_non_send_or_consignment_disposition
         .bind(origin_id.as_deref())
         .bind(&payload)
         .bind(is_consignment_disposition)
-        .execute(store.postgres_pool())
-        .await
-        .expect("更新测试投递");
+        .run(store.postgres_pool(), "更新测试投递")
+        .await;
         let (_, _, blocker) = store.detail_with_guard(delivery_id).await.unwrap();
         assert_eq!(blocker, Some(DeliveryAdminGuardBlocker::NotAcknowledgeable));
         let command =

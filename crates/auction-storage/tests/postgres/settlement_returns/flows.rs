@@ -438,8 +438,6 @@ async fn postgres_return_cash_take_returns_funding_once_and_resends() {
         (returned.case, SettlementReturnCaseStatus::Resent)
     );
     assert!(store.complete_due_return_resend(Timestamp::now()).await.expect("排空").is_none());
-
-    pool.close().await;
 }
 
 /// 第 2 次派发被退回时：正文带派发引用且原正文摘要与原收件人都一致才绑定第 2 次派发并建立新
@@ -579,8 +577,6 @@ async fn postgres_resend_return_binds_by_dispatch_reference() {
         (SettlementReturnMatch::Unbound, SettlementReturnReason::DispatchAlreadyReturned),
         "没有引用只认首寄，首寄已由第一案绑定"
     );
-
-    pool.close().await;
 }
 
 /// 领回代管：原履约以明确原因终结、原分配恢复原用途；偿付把它计为一次代管负债（不再计待付，
@@ -682,8 +678,6 @@ async fn postgres_return_close_preserves_beneficiary_liability() {
         "代管与留箱结案不再计待处理退件或履约失败"
     );
     assert_eq!(store.open_settlement_return_count().await.expect("待办"), 0);
-
-    pool.close().await;
 }
 
 /// 未绑定退件经只读核验：读到系统来源、资产与唯一首寄时改绑为待决定并把履约转人工；读不到时
@@ -798,8 +792,6 @@ async fn postgres_return_recheck_rebinds_only_with_proof() {
         (progress.status, progress.event_kind),
         (SettlementReturnCaseStatus::Quarantined, "recheck_unchanged")
     );
-
-    pool.close().await;
 }
 
 /// 入站证据损坏（缺附件字段）的退件经重新核验改绑后，Take 预期、领回事实、资金返还与详情金额
@@ -920,8 +912,6 @@ async fn postgres_return_recheck_verified_assets_drive_take_and_detail() {
     .one(pool, "读取分配")
     .await;
     assert_eq!((state.as_str(), amount), ("available", PAYOUT), "资金返还一次、金额为 M");
-
-    pool.close().await;
 }
 
 /// 新事实表只追加：运行账号能插入，但改写或删除命令、事件、领回、派发历史、资金绑定与资金返还
@@ -970,8 +960,6 @@ async fn postgres_return_facts_are_append_only_and_runtime_accessible() {
         .await,
         4
     );
-
-    pool.close().await;
 }
 
 /// 装备退件的资产位置互斥：退回收件箱时不再计在途，而按待核对原因 `returned_in_inbox_*` 单列；
@@ -1049,6 +1037,4 @@ async fn postgres_return_reconciliation_tracks_asset_location() {
         .expect("对账");
     let main = report.worlds.iter().find(|world| world.world == "main").expect("main");
     assert_eq!((main.missing_count, main.expected_count), (0, 1), "观察到即按应持计一次");
-
-    pool.close().await;
 }

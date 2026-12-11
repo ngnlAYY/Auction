@@ -28,6 +28,7 @@ use super::recovered::fixture::insert_recovered_sale;
 use super::{confirmation, fulfillment};
 use crate::support;
 use crate::support::lock_waiters::blocked_by_observed;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// 以 Admin 身份对投递执行一条人工命令；摘要按已发布规则计算。
 fn admin_command(
@@ -76,9 +77,8 @@ async fn stage_delivery(pool: &PgPool, delivery_id: Uuid, action: DeliveryAdminA
     .bind(delivery_id)
     .bind(status)
     .bind(leased)
-    .fetch_one(pool)
+    .one(pool, "构造投递起始状态")
     .await
-    .expect("构造投递起始状态")
 }
 
 /// 给义务写一条已寄出的结算投递并把其履约指向它；`state` 是履约状态。返回投递 ID。
@@ -98,9 +98,8 @@ async fn attach_delivery(pool: &PgPool, obligation: Uuid, state: &str) -> Uuid {
     .bind(prepare)
     .bind(obligation.to_string())
     .bind(format!("mooglemail:main:send:{}", 660_000_000 + delivery_id.as_u128() % 1_000_000))
-    .execute(pool)
-    .await
-    .expect("写入结算投递");
+    .run(pool, "写入结算投递")
+    .await;
     sqlx::query(
         "UPDATE public.settlement_obligation_fulfillments
          SET execution_state = $2, delivery_id = $3, prepare_command_id = $4,
@@ -114,26 +113,26 @@ async fn attach_delivery(pool: &PgPool, obligation: Uuid, state: &str) -> Uuid {
     .bind(state)
     .bind(delivery_id)
     .bind(prepare)
-    .execute(pool)
-    .await
-    .expect("履约指向结算投递");
+    .run(pool, "履约指向结算投递")
+    .await;
     delivery_id
 }
 
 async fn delivery_state(pool: &PgPool, delivery_id: Uuid) -> (String, i64) {
     sqlx::query_as("SELECT status, fencing_version FROM public.deliveries WHERE id = $1")
         .bind(delivery_id)
-        .fetch_one(pool)
+        .one(pool, "读取投递状态")
         .await
-        .expect("读取投递状态")
 }
 
 async fn recovery_resolution(pool: &PgPool, recovery_id: Uuid) -> Option<String> {
-    sqlx::query_scalar("SELECT resolution FROM public.settlement_recoveries WHERE id = $1")
-        .bind(recovery_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取恢复记录")
+    scalar(
+        pool,
+        "SELECT resolution FROM public.settlement_recoveries WHERE id = $1",
+        recovery_id,
+        "读取恢复记录",
+    )
+    .await
 }
 
 fn ineligible(error: &ApplicationError) -> bool {
@@ -161,9 +160,8 @@ async fn assert_reactivation_rejected(store: &DatabaseStore, delivery_id: Uuid, 
             "SELECT count(*) FROM public.delivery_admin_commands WHERE delivery_id = $1",
         )
         .bind(delivery_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取命令账本");
+        .one(pool, "读取命令账本")
+        .await;
         assert_eq!(commands, 0, "{action:?} 被拒绝时不写命令账本");
     }
 }
@@ -179,9 +177,8 @@ async fn clear_current_return(pool: &PgPool, recovery_id: Uuid) {
          WHERE id = $1",
     )
     .bind(recovery_id)
-    .execute(pool)
-    .await
-    .expect("清空当前退件指针");
+    .run(pool, "清空当前退件指针")
+    .await;
 }
 
 #[tokio::test]
@@ -281,9 +278,8 @@ async fn postgres_admin_delivery_actions_follow_fulfillment_state_at_the_same_fe
              WHERE obligation_id=$1",
         )
         .bind(sale.payment)
-        .execute(pool)
-        .await
-        .expect("履约循环尚未收口投递结果");
+        .run(pool, "履约循环尚未收口投递结果")
+        .await;
         let (before, guard, _) = store.detail_with_guard(delivery_id).await.unwrap();
         assert_eq!(before.delivery.fencing_version, fence);
         assert_eq!(
@@ -304,9 +300,8 @@ async fn postgres_admin_delivery_actions_follow_fulfillment_state_at_the_same_fe
         )
         .bind(sale.payment)
         .bind(owner_state)
-        .execute(pool)
-        .await
-        .expect("履约循环已收口同一投递的结果");
+        .run(pool, "履约循环已收口同一投递的结果")
+        .await;
         let (detail, guard, _) = store.detail_with_guard(delivery_id).await.unwrap();
         assert_eq!(detail.delivery.fencing_version, fence);
         assert_eq!(guard.projected_blocker(action), None);
@@ -347,9 +342,8 @@ async fn postgres_admin_retry_rejects_voided_settlement() {
          WHERE id = $1",
     )
     .bind(recovered.recovery_id)
-    .execute(pool)
-    .await
-    .expect("构造 equipment_recovered");
+    .run(pool, "构造 equipment_recovered")
+    .await;
     assert_reactivation_rejected(&store, handoff_delivery, handoff).await;
     assert_reactivation_rejected(&store, seller_delivery, recovered.seller).await;
     let fence = stage_delivery(pool, refund_delivery, DeliveryAdminAction::RetryFailed).await;
@@ -370,9 +364,8 @@ async fn postgres_admin_retry_rejects_voided_settlement() {
          WHERE obligation_id = $1",
     )
     .bind(open.payment)
-    .execute(pool)
-    .await
-    .expect("构造失败的原付款履约");
+    .run(pool, "构造失败的原付款履约")
+    .await;
     let fence = stage_delivery(pool, open.payment_delivery, DeliveryAdminAction::RetryFailed).await;
     let command = admin_command(open.payment_delivery, fence, DeliveryAdminAction::RetryFailed);
     let original = store.execute(command.clone()).await.expect("未撤销的投递照常重试");
@@ -383,9 +376,8 @@ async fn postgres_admin_retry_rejects_voided_settlement() {
          SET stage = 'relist_pending', resolution = 'reclaimed' WHERE id = $1",
     )
     .bind(open.recovery_id)
-    .execute(pool)
-    .await
-    .expect("构造之后落定的成交撤销");
+    .run(pool, "构造之后落定的成交撤销")
+    .await;
     let replayed = store.execute(command).await.expect("已提交命令先重放原结果");
     assert_eq!(replayed, original);
     assert_eq!(
@@ -407,9 +399,8 @@ async fn postgres_admin_retry_rejects_voided_settlement() {
     )
     .bind(stale_delivery)
     .bind(current.payment.to_string())
-    .execute(pool)
-    .await
-    .expect("写入旧派发");
+    .run(pool, "写入旧派发")
+    .await;
     let error = store
         .execute(admin_command(stale_delivery, 1, DeliveryAdminAction::RetryFailed))
         .await
@@ -437,9 +428,8 @@ async fn postgres_admin_retry_races_recovery_confirmation() {
              WHERE obligation_id = $1",
         )
         .bind(sale.payment)
-        .execute(pool)
-        .await
-        .expect("构造人工核对的原付款履约");
+        .run(pool, "构造人工核对的原付款履约")
+        .await;
         let fence =
             stage_delivery(pool, sale.payment_delivery, DeliveryAdminAction::ReconcileRetry).await;
         let retry =
@@ -449,13 +439,11 @@ async fn postgres_admin_retry_races_recovery_confirmation() {
         let mut blocker = pool.begin().await.expect("开启阻塞事务");
         sqlx::query("SELECT id FROM public.settlement_recoveries WHERE id = $1 FOR UPDATE")
             .bind(sale.recovery_id)
-            .execute(&mut *blocker)
-            .await
-            .expect("锁住恢复行");
+            .run(&mut *blocker, "锁住恢复行")
+            .await;
         let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-            .fetch_one(&mut *blocker)
-            .await
-            .expect("读取阻塞事务会话");
+            .one(&mut *blocker, "读取阻塞事务会话")
+            .await;
         let (retry_task, confirm_task) = if retry_first {
             let retry_store = store.clone();
             let retry_task = tokio::spawn(async move { retry_store.execute(retry).await });
@@ -548,9 +536,8 @@ async fn postgres_admin_retry_rejects_deliveries_whose_return_recovery_owns() {
                  clock_timestamp(), 'MoogleMail', '[RTS] Auction equipment delivery [' || $1::text || ']')",
     )
     .bind(arriving.payment)
-    .execute(pool)
-    .await
-    .expect("写入尚未消费的系统退件");
+    .run(pool, "写入尚未消费的系统退件")
+    .await;
     assert_reactivation_rejected(&store, arriving.payment_delivery, arriving.payment).await;
 
     store.postgres_pool().close().await;
@@ -571,9 +558,8 @@ async fn postgres_confirmation_and_reconcile_failed_lock_the_delivery_first() {
          WHERE obligation_id = $1",
     )
     .bind(sale.payment)
-    .execute(pool)
-    .await
-    .expect("构造人工核对的原付款履约");
+    .run(pool, "构造人工核对的原付款履约")
+    .await;
     let fence =
         stage_delivery(pool, sale.payment_delivery, DeliveryAdminAction::ReconcileFailed).await;
     let action = DeliveryAdminAction::ReconcileFailed;
@@ -593,13 +579,10 @@ async fn postgres_confirmation_and_reconcile_failed_lock_the_delivery_first() {
     let mut blocker = pool.begin().await.expect("开启阻塞事务");
     sqlx::query("SELECT id FROM public.deliveries WHERE id = $1 FOR UPDATE")
         .bind(sale.payment_delivery)
-        .execute(&mut *blocker)
-        .await
-        .expect("锁住原付款投递");
-    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut *blocker)
-        .await
-        .expect("读取阻塞事务会话");
+        .run(&mut *blocker, "锁住原付款投递")
+        .await;
+    let blocker_pid: i32 =
+        sqlx::query_scalar("SELECT pg_backend_pid()").one(&mut *blocker, "读取阻塞事务会话").await;
     let failed_store = store.clone();
     let failed_task = tokio::spawn(async move { failed_store.execute(failed).await });
     assert!(blocked_by_observed(pool, blocker_pid, 1).await, "没有等到被目标事务阻塞的会话");
@@ -614,9 +597,8 @@ async fn postgres_confirmation_and_reconcile_failed_lock_the_delivery_first() {
          WHERE obligation_id = $1 FOR UPDATE NOWAIT",
     )
     .bind(sale.payment)
-    .execute(&mut *probe)
-    .await
-    .expect("排队中的确认不能先持有付款履约行，否则与判失败形成锁环");
+    .run(&mut *probe, "排队中的确认不能先持有付款履约行，否则与判失败形成锁环")
+    .await;
     probe.rollback().await.expect("释放探测锁");
 
     blocker.commit().await.expect("放行排队的两个事务");
@@ -636,9 +618,8 @@ async fn postgres_confirmation_and_reconcile_failed_lock_the_delivery_first() {
         "SELECT kind FROM public.delivery_dispositions WHERE delivery_id = $1 ORDER BY kind",
     )
     .bind(sale.payment_delivery)
-    .fetch_all(pool)
-    .await
-    .expect("读取处置事实");
+    .all(pool, "读取处置事实")
+    .await;
     assert_eq!(kinds, vec!["admin_failed".to_owned(), "cod_returned".to_owned()]);
 
     store.postgres_pool().close().await;

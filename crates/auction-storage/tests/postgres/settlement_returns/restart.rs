@@ -27,6 +27,7 @@ use super::flows::{PAYOUT, Returned, handle, returned_payout, seed_spent_payout}
 use super::sweep::{MailSession, claim_take, seed_mail_session, take_into_sending};
 use super::{last_event, take_delivery};
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// 现金退件经 Admin 领回代管、Take 激活为待执行投递；返回案件与 Take 投递。
 async fn activated_take(store: &DatabaseStore, sequence: i64, mid: &str) -> (Returned, Uuid) {
@@ -61,9 +62,8 @@ async fn case_state(pool: &PgPool, case: Uuid) -> (String, String, String, i64) 
          WHERE c.return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
+    .one(pool, "读取案件与 Take")
     .await
-    .expect("读取案件与 Take")
 }
 
 fn take_expectation(session: &MailSession, mid: &str) -> DeliveryTakeExpectation {
@@ -103,9 +103,8 @@ async fn postgres_return_take_not_started_restarts_and_settles() {
          FROM public.deliveries WHERE id = $1",
     )
     .bind(take)
-    .fetch_one(pool)
-    .await
-    .expect("读取未发出 Take 的重启时间");
+    .one(pool, "读取未发出 Take 的重启时间")
+    .await;
     assert!(restart_clock, "重启记录与更新必须共用一个时刻");
     let (kind, details) = last_event(pool, returned.case).await;
     assert_eq!(kind, "take_activated");
@@ -137,12 +136,9 @@ async fn postgres_return_take_not_started_restarts_and_settles() {
         "SELECT count(*) FROM public.settlement_funding_returns WHERE return_mail_id = $1",
     )
     .bind(returned.case)
-    .fetch_one(pool)
-    .await
-    .expect("读取返还");
+    .one(pool, "读取返还")
+    .await;
     assert_eq!(returns, 1, "资金返还一次");
-
-    pool.close().await;
 }
 
 /// 每案最多重启两次，第三次确定未外写转结果未知；开始写出（`write_started=true`）的失败从不重启。
@@ -166,9 +162,8 @@ async fn postgres_return_take_restart_is_bounded_and_needs_unstarted_proof() {
         "SELECT failure_code FROM public.settlement_return_actions WHERE return_mail_id = $1",
     )
     .bind(returned.case)
-    .fetch_one(pool)
-    .await
-    .expect("读取动作");
+    .one(pool, "读取动作")
+    .await;
     assert_eq!(failure.as_deref(), Some("settlement_return_take_not_started"));
 
     // 另一案件：失败但记录已开始写出，不能证明未外写，直接转结果未知。
@@ -195,8 +190,6 @@ async fn postgres_return_take_restart_is_bounded_and_needs_unstarted_proof() {
         (other.case, SettlementReturnCaseStatus::TakeUnknown)
     );
     assert_eq!(case_state(pool, other.case).await.2, "failed", "不重启开始写出的 Take");
-
-    pool.close().await;
 }
 
 /// 写入同一邮件的一条入站领取意图（另一 owner），初始为在途。
@@ -215,9 +208,8 @@ async fn insert_intake_take(pool: &PgPool, mid: &str) -> Uuid {
     .bind(Uuid::new_v4())
     .bind(Uuid::new_v4().to_string())
     .bind(mid)
-    .execute(pool)
-    .await
-    .expect("写入同邮件的入站领取意图");
+    .run(pool, "写入同邮件的入站领取意图")
+    .await;
     id
 }
 
@@ -265,9 +257,8 @@ async fn postgres_return_take_conflict_hands_over_after_unexecuted_failure() {
          WHERE id = $1",
     )
     .bind(intake)
-    .execute(pool)
-    .await
-    .expect("意图失败（已进入发送围栏）");
+    .run(pool, "意图失败（已进入发送围栏）")
+    .await;
     assert!(
         store
             .activate_due_return_take(Timestamp::now(), super::take_worlds())
@@ -287,9 +278,8 @@ async fn postgres_return_take_conflict_hands_over_after_unexecuted_failure() {
          WHERE id = $1",
     )
     .bind(intake)
-    .execute(pool)
-    .await
-    .expect("意图确定从未执行");
+    .run(pool, "意图确定从未执行")
+    .await;
     let progress = store
         .activate_due_return_take(Timestamp::now(), super::take_worlds())
         .await
@@ -309,12 +299,13 @@ async fn postgres_return_take_conflict_hands_over_after_unexecuted_failure() {
     assert!(take_delivery(pool, returned.case).await.is_some(), "交接后照常写入 Take 投递");
 
     // 普通重试不能复活已交接的意图。
-    let fence: i64 =
-        sqlx::query_scalar("SELECT fencing_version FROM public.deliveries WHERE id = $1")
-            .bind(intake)
-            .fetch_one(pool)
-            .await
-            .expect("读取意图 fence");
+    let fence: i64 = scalar(
+        pool,
+        "SELECT fencing_version FROM public.deliveries WHERE id = $1",
+        intake,
+        "读取意图 fence",
+    )
+    .await;
     let action = DeliveryAdminAction::RetryFailed;
     let retried = DeliveryAdminPort::execute(
         &store,
@@ -338,14 +329,10 @@ async fn postgres_return_take_conflict_hands_over_after_unexecuted_failure() {
         )),
         "已交接的意图不能被重试复活：{retried:?}"
     );
-    let status: String = sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-        .bind(intake)
-        .fetch_one(pool)
-        .await
-        .expect("读取意图");
+    let status: String =
+        scalar(pool, "SELECT status FROM public.deliveries WHERE id = $1", intake, "读取意图")
+            .await;
     assert_eq!(status, "failed");
-
-    pool.close().await;
 }
 
 /// 结果元数据不能证明未执行的形状：缺 `outcome_unknown`、为 null、为字符串，或 `write_started`
@@ -368,9 +355,8 @@ async fn overwrite_metadata(pool: &PgPool, delivery: Uuid, metadata: &Value) {
     sqlx::query("UPDATE public.deliveries SET result_metadata = $2 WHERE id = $1")
         .bind(delivery)
         .bind(metadata)
-        .execute(pool)
-        .await
-        .expect("改写结果元数据");
+        .run(pool, "改写结果元数据")
+        .await;
 }
 
 /// 案件 owner 的重启只认明确的布尔 `false`：准备期拒绝之后结果元数据缺键、为 null 或类型错误时，
@@ -396,8 +382,6 @@ async fn postgres_return_take_restart_requires_explicit_boolean_flags() {
         let (_, _, delivery, fence) = case_state(pool, returned.case).await;
         assert_eq!((delivery.as_str(), fence), ("failed", fence_before), "{metadata}：不重启");
     }
-
-    pool.close().await;
 }
 
 /// 交接同样只认明确的布尔 `false`：另一 owner 的失败意图从未进入发送围栏，但结果元数据缺键、
@@ -431,9 +415,8 @@ async fn postgres_return_take_handover_requires_explicit_boolean_flags() {
         )
         .bind(intake)
         .bind(metadata)
-        .execute(pool)
-        .await
-        .expect("意图失败");
+        .run(pool, "意图失败")
+        .await;
         assert!(
             store
                 .activate_due_return_take(Timestamp::now(), super::take_worlds())
@@ -447,11 +430,8 @@ async fn postgres_return_take_handover_requires_explicit_boolean_flags() {
             "SELECT status FROM public.settlement_return_cases WHERE return_mail_id = $1",
         )
         .bind(returned.case)
-        .fetch_one(pool)
-        .await
-        .expect("读取案件");
+        .one(pool, "读取案件")
+        .await;
         assert_eq!(status, "take_unknown", "{metadata}");
     }
-
-    pool.close().await;
 }

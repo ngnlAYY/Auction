@@ -9,6 +9,7 @@ use auction_application::delivery::{
 use uuid::Uuid;
 
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 /// `retry_failed` 与 `reconcile(retry)` 都会先取恢复重试 scope 锁；投递不存在时仍须是 NotFound。
 #[tokio::test]
@@ -35,9 +36,8 @@ async fn postgres_retry_actions_on_missing_delivery_are_not_found() {
             "SELECT count(*) FROM public.delivery_admin_commands WHERE command_id = $1",
         )
         .bind(command.command_id)
-        .fetch_one(store.postgres_pool())
-        .await
-        .expect("读取命令账本");
+        .one(store.postgres_pool(), "读取命令账本")
+        .await;
         assert_eq!(ledger_entries, 0, "NotFound 不得写命令账本");
     }
 }

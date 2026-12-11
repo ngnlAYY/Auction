@@ -15,6 +15,7 @@ use auction_storage::DatabaseStore;
 use super::fixture::{Sale, SaleSpec, insert_reclaiming_sale};
 use super::{confirmation, dispositions, fulfillment};
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 async fn allowed_commands(store: &DatabaseStore, sale: &Sale) -> Vec<String> {
     let report = store
@@ -93,9 +94,8 @@ async fn postgres_isekai_cancel_below_the_limit_needs_no_blacklist() {
          WHERE recovery_id = $1 AND kind = 'buyer_blacklist'",
     )
     .bind(sale.recovery_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取拉黑动作");
+    .one(pool, "读取拉黑动作")
+    .await;
     assert_eq!(blacklist, 0);
     assert_eq!(store.pending_counts().await.expect("待办计数").recovery_confirmation, 0);
 
@@ -163,9 +163,8 @@ async fn postgres_confirmation_rules_outside_the_isekai_relaxation_are_unchanged
          WHERE obligation_id = $1",
     )
     .bind(paid.payment)
-    .execute(pool)
-    .await
-    .expect("构造已付款载体");
+    .run(pool, "构造已付款载体")
+    .await;
     let error = store
         .confirm_recovery(confirmation(&paid, RecoveryConfirmationAction::Cancelled))
         .await

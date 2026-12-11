@@ -17,6 +17,7 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::RunExt;
 
 /// 冲突门的目标装备；夹具投递都不携带装备，任何 EID 都应得到同一结论。
 const TARGET_EID: &str = "424242";
@@ -108,9 +109,8 @@ async fn postgres_player_notices_do_not_block_the_asset_conflict_gate() {
          WHERE id = $1",
     )
     .bind(reminder.delivery_id)
-    .execute(admin.postgres_pool())
-    .await
-    .expect("把换季边界改成非规范写法");
+    .run(admin.postgres_pool(), "把换季边界改成非规范写法")
+    .await;
     assert!(!gate_passes(&store).await, "非规范的换季边界必须按冲突失败关闭");
 
     store.postgres_pool().close().await;
@@ -133,9 +133,8 @@ async fn postgres_submission_receipt_does_not_block_the_asset_conflict_gate() {
          WHERE id = $1",
     )
     .bind(receipt.delivery_id)
-    .execute(admin.postgres_pool())
-    .await
-    .expect("把回执结果码改出闭集");
+    .run(admin.postgres_pool(), "把回执结果码改出闭集")
+    .await;
     assert!(!gate_passes(&store).await, "闭集外的回执结果码必须按冲突失败关闭");
 
     store.postgres_pool().close().await;

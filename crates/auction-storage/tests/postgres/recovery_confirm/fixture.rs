@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support::fixtures::seed_user;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 夹具里的成交与恢复身份。
 pub(crate) struct Sale {
@@ -59,9 +60,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
     .bind(world)
     .bind(&external_equipment_id)
     .bind(at)
-    .execute(pool)
-    .await
-    .expect("写入装备");
+    .run(pool, "写入装备")
+    .await;
     sqlx::query(
         "INSERT INTO public.auctions
             (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
@@ -89,9 +89,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
         "settlement": {"version": 1, "mode": "hold_curve_v1", "anchors": []},
         "recovery": {"version": 1, "payment_timeout_seconds": 604_800, "mode": "remind_v1"},
     }))
-    .execute(pool)
-    .await
-    .expect("写入场次");
+    .run(pool, "写入场次")
+    .await;
     for (command_id, kind, request) in [
         (origin_command, "recovery-confirm-settle", 31_u8),
         (submission_command, "admin_intake_item", 32),
@@ -106,9 +105,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
         .bind(kind)
         .bind(auction_id)
         .bind(digest(request).as_slice())
-        .execute(pool)
-        .await
-        .expect("写入命令账本");
+        .run(pool, "写入命令账本")
+        .await;
     }
     let mut fingerprint = [0_u8; 32];
     fingerprint[..16].copy_from_slice(submission_id.as_bytes());
@@ -125,9 +123,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
     .bind(at - Duration::hours(1))
     .bind(format!("recovery-confirm-{submission_id}"))
     .bind(fingerprint.as_slice())
-    .execute(pool)
-    .await
-    .expect("写入寄售来源");
+    .run(pool, "写入寄售来源")
+    .await;
     sqlx::query(
         "INSERT INTO public.lots
             (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
@@ -139,9 +136,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
     .bind(equipment_id)
     .bind(at)
     .bind(submission_id)
-    .execute(pool)
-    .await
-    .expect("写入 lot");
+    .run(pool, "写入 lot")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_settlements
             (auction_id, command_id, policy_version, policy_mode, pool_enabled,
@@ -151,9 +147,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
     .bind(auction_id)
     .bind(settlement_command)
     .bind(at)
-    .execute(pool)
-    .await
-    .expect("写入场次结算");
+    .run(pool, "写入场次结算")
+    .await;
     sqlx::query(
         "INSERT INTO public.lot_settlements
             (lot_id, end_price, listed_price, buyer_amount, seller_amount, tax_amount,
@@ -161,9 +156,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
          VALUES ($1, 100, 100, 100, 100, 0, 0, 0, 0)",
     )
     .bind(lot_id)
-    .execute(pool)
-    .await
-    .expect("写入 lot 结算");
+    .run(pool, "写入 lot 结算")
+    .await;
 
     let payment = Uuid::new_v4();
     let handoff = isekai.then(Uuid::new_v4);
@@ -214,9 +208,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
         .bind(carrier)
         .bind(equipment_id)
         .bind(prerequisite)
-        .execute(pool)
-        .await
-        .expect("写入结算义务");
+        .run(pool, "写入结算义务")
+        .await;
     }
 
     let payment_delivery = insert_payment_delivery(pool, payment, isekai, at).await;
@@ -236,9 +229,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
         .bind(dispatch_world)
         .bind(at)
         .bind(obligation == refund)
-        .execute(pool)
-        .await
-        .expect("写入尚未开始的履约");
+        .run(pool, "写入尚未开始的履约")
+        .await;
     }
 
     let recovery_id = Uuid::new_v4();
@@ -266,9 +258,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
     } else {
         format!("[RTS] Auction equipment delivery [{payment}]")
     })
-    .execute(pool)
-    .await
-    .expect("写入系统退件");
+    .run(pool, "写入系统退件")
+    .await;
     let custody_observed_at = at + Duration::minutes(45);
     let state_version = 5_i64;
     sqlx::query(
@@ -301,9 +292,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
     .bind(custody_observed_at)
     .bind(spec.cod_return_count)
     .bind(spec.cod_return_limit)
-    .execute(pool)
-    .await
-    .expect("写入回收中的恢复记录");
+    .run(pool, "写入回收中的恢复记录")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recovery_return_consumptions
             (return_mail_id, recovery_id, recorded_at) VALUES ($1, $2, $3)",
@@ -311,9 +301,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
     .bind(return_mail_id)
     .bind(recovery_id)
     .bind(at + Duration::minutes(31))
-    .execute(pool)
-    .await
-    .expect("写入退件消费事实");
+    .run(pool, "写入退件消费事实")
+    .await;
 
     let take_delivery = Uuid::new_v4();
     sqlx::query(
@@ -333,9 +322,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
     .bind(&return_external_mail_id)
     .bind(custody_observed_at)
     .bind(format!("mooglemail:main:take:{return_external_mail_id}"))
-    .execute(pool)
-    .await
-    .expect("写入收回投递");
+    .run(pool, "写入收回投递")
+    .await;
     let take_kind = if isekai { "cancel_carrier_take" } else { "reclaim_equipment_take" };
     sqlx::query(
         "INSERT INTO public.settlement_recovery_actions
@@ -354,9 +342,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
     .bind(digest(42).as_slice())
     .bind(custody_observed_at)
     .bind(at + Duration::minutes(31))
-    .execute(pool)
-    .await
-    .expect("写入已满足的收回动作");
+    .run(pool, "写入已满足的收回动作")
+    .await;
     if spec.blacklist_satisfied {
         sqlx::query(
             "INSERT INTO public.settlement_recovery_actions
@@ -372,9 +359,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
         .bind(digest(44).as_slice())
         .bind(custody_observed_at)
         .bind(at + Duration::minutes(31))
-        .execute(pool)
-        .await
-        .expect("写入已满足的拉黑动作");
+        .run(pool, "写入已满足的拉黑动作")
+        .await;
     }
 
     Sale {
@@ -409,9 +395,8 @@ pub(crate) async fn exhausted_sale(pool: &PgPool, world: &'static str, sequence:
 pub(crate) async fn recovery_state(pool: &PgPool, recovery_id: Uuid) -> (String, Option<String>) {
     sqlx::query_as("SELECT stage, resolution FROM public.settlement_recoveries WHERE id = $1")
         .bind(recovery_id)
-        .fetch_one(pool)
+        .one(pool, "读取恢复记录")
         .await
-        .expect("读取恢复记录")
 }
 
 /// 已寄出（Sent 证明成功）、随后被退回的原付款投递与 enqueued 履约，带完整 prepare/activate 身份。
@@ -447,9 +432,8 @@ async fn insert_payment_delivery(
     .bind(at + Duration::minutes(5))
     .bind(format!("mooglemail:main:send:{}", 770_000_000 + delivery_id.as_u128() % 1_000_000))
     .bind(activate_command_id)
-    .execute(pool)
-    .await
-    .expect("写入原付款投递");
+    .run(pool, "写入原付款投递")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_obligation_fulfillments
             (obligation_id, execution_state, state_version, dispatch_world, delivery_operation,
@@ -463,8 +447,7 @@ async fn insert_payment_delivery(
     .bind(prepare_command_id)
     .bind(activate_command_id)
     .bind(at + Duration::minutes(5))
-    .execute(pool)
-    .await
-    .expect("写入原付款履约");
+    .run(pool, "写入原付款履约")
+    .await;
     delivery_id
 }

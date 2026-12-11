@@ -23,15 +23,18 @@ use super::fixture::{Sale, SaleSpec, insert_reclaiming_sale, recovery_state};
 use super::recovered::fixture::insert_recovered_sale;
 use super::{closure_audits, confirmation, dispositions, fulfillment};
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// 夹具里恢复记录的创建时刻；夹具的发送、退件与消费时刻都相对它偏移（原付款 +5 分钟发送，
 /// 当前退件 +30 分钟收到、+31 分钟被消费，截止为 +31 分钟）。
 pub(super) async fn created_at(pool: &PgPool, recovery_id: Uuid) -> Timestamp {
-    sqlx::query_scalar("SELECT created_at FROM public.settlement_recoveries WHERE id = $1")
-        .bind(recovery_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取恢复记录创建时刻")
+    scalar(
+        pool,
+        "SELECT created_at FROM public.settlement_recoveries WHERE id = $1",
+        recovery_id,
+        "读取恢复记录创建时刻",
+    )
+    .await
 }
 
 /// 给投递追加一条冻结发送尝试（指定 fence，命令身份与投递当前发送不同，因此不是当前尝试）；
@@ -57,9 +60,8 @@ pub(super) async fn insert_attempt(
     .bind(delivery_id)
     .bind(fence)
     .bind(sending_at)
-    .execute(pool)
-    .await
-    .expect("写入冻结发送尝试");
+    .run(pool, "写入冻结发送尝试")
+    .await;
 }
 
 /// 把投递当前发送移到 `sending_at`、fence 改为 `fence`，并按投递自身的命令、摘要、世界与收件人
@@ -74,9 +76,8 @@ pub(super) async fn freeze_current_attempt(
         .bind(delivery_id)
         .bind(fence)
         .bind(sending_at)
-        .execute(pool)
-        .await
-        .expect("移动当前发送");
+        .run(pool, "移动当前发送")
+        .await;
     sqlx::query(
         "INSERT INTO public.delivery_send_attempts
             (delivery_id, fencing_version, command_id, request_digest, world_id, sending_at,
@@ -89,28 +90,27 @@ pub(super) async fn freeze_current_attempt(
          FROM public.deliveries WHERE id = $1",
     )
     .bind(delivery_id)
-    .execute(pool)
-    .await
-    .expect("冻结当前发送");
+    .run(pool, "冻结当前发送")
+    .await;
 }
 
 /// 模拟退件之后经旧 Admin 缺口重试并再次寄出成功：fence 推进、发送围栏落在 `sending_at`，投递
 /// 仍是成功，并留下同一 fence 的冻结发送尝试。
 async fn resend_after_return(pool: &PgPool, delivery_id: Uuid, sending_at: Timestamp) {
-    let fence: i64 =
-        sqlx::query_scalar("SELECT fencing_version + 1 FROM public.deliveries WHERE id = $1")
-            .bind(delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取投递 fence");
+    let fence: i64 = scalar(
+        pool,
+        "SELECT fencing_version + 1 FROM public.deliveries WHERE id = $1",
+        delivery_id,
+        "读取投递 fence",
+    )
+    .await;
     sqlx::query(
         "UPDATE public.deliveries SET status = 'succeeded', completed_at = $2 WHERE id = $1",
     )
     .bind(delivery_id)
     .bind(sending_at)
-    .execute(pool)
-    .await
-    .expect("模拟退件之后的再次寄出");
+    .run(pool, "模拟退件之后的再次寄出")
+    .await;
     freeze_current_attempt(pool, delivery_id, fence, sending_at).await;
 }
 
@@ -122,9 +122,8 @@ async fn move_return_receipt(pool: &PgPool, recovery_id: Uuid, received_at: Time
     )
     .bind(recovery_id)
     .bind(received_at)
-    .execute(pool)
-    .await
-    .expect("移动退件收件时刻");
+    .run(pool, "移动退件收件时刻")
+    .await;
 }
 
 /// 追加一封更早轮次的系统退件及其消费事实（同一付款义务、同一恢复记录，收件后 1 分钟消费），
@@ -151,9 +150,8 @@ async fn add_consumed_return(
     .bind(external_mail_id)
     .bind(received_at)
     .bind(sale.recovery_id)
-    .execute(pool)
-    .await
-    .expect("写入更早轮次的系统退件");
+    .run(pool, "写入更早轮次的系统退件")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recovery_return_consumptions
             (return_mail_id, recovery_id, recorded_at) VALUES ($1, $2, $3)",
@@ -161,9 +159,8 @@ async fn add_consumed_return(
     .bind(mail)
     .bind(sale.recovery_id)
     .bind(received_at + Duration::minutes(1))
-    .execute(pool)
-    .await
-    .expect("写入更早轮次的消费事实");
+    .run(pool, "写入更早轮次的消费事实")
+    .await;
 }
 
 /// 把投递当前这次发送改为终态失败，结果元数据由调用方给出（远端引用清空）。
@@ -176,9 +173,8 @@ async fn fail_current_send(pool: &PgPool, delivery_id: Uuid, metadata: serde_jso
     )
     .bind(delivery_id)
     .bind(metadata)
-    .execute(pool)
-    .await
-    .expect("当前发送终态失败");
+    .run(pool, "当前发送终态失败")
+    .await;
 }
 
 /// 确认失败关闭：返回明确的 `SendUnattributed`，恢复记录、付款履约、处置与收口审计都保持原样。
@@ -387,12 +383,13 @@ async fn postgres_reclaim_confirmation_counts_sends_without_frozen_attempts() {
     // 原付款的 fence 保留为一条冻结发送尝试；额外 quarantine 发送必须绑定隔离前的当前 fence。
     let quarantined = voidable_sale(&store, "main", 7_900_401).await;
     let at = created_at(pool, quarantined.recovery_id).await;
-    let original_fence: i64 =
-        sqlx::query_scalar("SELECT fencing_version FROM public.deliveries WHERE id = $1")
-            .bind(quarantined.payment_delivery)
-            .fetch_one(pool)
-            .await
-            .expect("读取原发送 fence");
+    let original_fence: i64 = scalar(
+        pool,
+        "SELECT fencing_version FROM public.deliveries WHERE id = $1",
+        quarantined.payment_delivery,
+        "读取原发送 fence",
+    )
+    .await;
     freeze_current_attempt(
         pool,
         quarantined.payment_delivery,
@@ -410,9 +407,8 @@ async fn postgres_reclaim_confirmation_counts_sends_without_frozen_attempts() {
          WHERE id = $1 RETURNING fencing_version",
     )
     .bind(quarantined.payment_delivery)
-    .fetch_one(&mut *transaction)
-    .await
-    .expect("构造外部核对候选 fence");
+    .one(&mut *transaction, "构造外部核对候选 fence")
+    .await;
     let scan_id = Uuid::new_v4();
     let sent_at = at + Duration::minutes(3);
     let observed_at = at + Duration::minutes(4);
@@ -428,9 +424,8 @@ async fn postgres_reclaim_confirmation_counts_sends_without_frozen_attempts() {
     .bind(fence)
     .bind(sent_at)
     .bind(observed_at)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入外部核对隔离的发送");
+    .run(&mut *transaction, "写入外部核对隔离的发送")
+    .await;
     sqlx::query(
         "UPDATE public.deliveries
          SET status = 'manual_reconcile', completed_at = $2,
@@ -454,9 +449,8 @@ async fn postgres_reclaim_confirmation_counts_sends_without_frozen_attempts() {
     .bind(scan_id)
     .bind(sent_at)
     .bind(observed_at)
-    .execute(&mut *transaction)
-    .await
-    .expect("隔离投递并推进 fence");
+    .run(&mut *transaction, "隔离投递并推进 fence")
+    .await;
     transaction.commit().await.expect("提交隔离夹具事务");
     assert_rejected(&store, &quarantined, action).await;
 
@@ -483,9 +477,8 @@ async fn bind_legacy_sent(pool: &PgPool, delivery_id: Uuid, fence: i64, mid: &st
     .bind(mid)
     .bind(delivery_id)
     .bind(fence)
-    .execute(pool)
-    .await
-    .expect("写入旧 Sent 绑定");
+    .run(pool, "写入旧 Sent 绑定")
+    .await;
 }
 
 /// 装备收回：交付在本轮退件之后经重试再次寄出（审计复现的“重试后再次发送结束再确认”）、只在
@@ -509,9 +502,8 @@ async fn postgres_equipment_recovered_rejects_unattributable_sends() {
             "SELECT business_state FROM public.settlement_obligations WHERE id = $1",
         )
         .bind(recovered.sale.refund)
-        .fetch_one(pool)
-        .await
-        .expect("读取退款义务");
+        .one(pool, "读取退款义务")
+        .await;
         let handoff_before = fulfillment(pool, recovered.handoff).await;
         let error = store
             .confirm_recovery(confirmation(
@@ -534,9 +526,8 @@ async fn postgres_equipment_recovered_rejects_unattributable_sends() {
             "SELECT business_state FROM public.settlement_obligations WHERE id = $1",
         )
         .bind(recovered.sale.refund)
-        .fetch_one(pool)
-        .await
-        .expect("读取退款义务");
+        .one(pool, "读取退款义务")
+        .await;
         assert_eq!(refund_after, refund_before, "买方退款不能被激活");
         assert!(dispositions(pool, delivery).await.is_empty());
         assert_eq!(closure_audits(pool, &recovered.sale).await, 0);

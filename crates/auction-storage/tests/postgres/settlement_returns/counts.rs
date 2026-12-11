@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use super::sweep::{seed_mail_session, take_into_sending, unknown_take};
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 async fn snapshot(store: &auction_storage::DatabaseStore) -> OperationsAlertSnapshot {
     store
@@ -107,9 +108,8 @@ async fn postgres_return_take_deliveries_count_only_under_their_case() {
         "SELECT delivery_id FROM public.settlement_return_actions WHERE return_mail_id = $1",
     )
     .bind(third.case)
-    .fetch_one(pool)
-    .await
-    .expect("读取 Take 投递");
+    .one(pool, "读取 Take 投递")
+    .await;
     let expectation = auction_application::delivery::DeliveryTakeExpectation {
         world_id: "main".to_owned(),
         external_mail_id: "996003".to_owned(),
@@ -156,11 +156,8 @@ async fn postgres_return_take_deliveries_count_only_under_their_case() {
     .bind(Uuid::new_v4())
     .bind(Uuid::new_v4())
     .bind(Uuid::new_v4().to_string())
-    .execute(pool)
-    .await
-    .expect("写入入站 Take 投递");
+    .run(pool, "写入入站 Take 投递")
+    .await;
     assert_eq!(store.pending_counts().await.expect("导航待办").delivery_manual_reconcile, 1);
     assert_eq!(delivery_counts(&snapshot(&store).await).1, 1, "入站 Take 照常计入人工对账");
-
-    pool.close().await;
 }

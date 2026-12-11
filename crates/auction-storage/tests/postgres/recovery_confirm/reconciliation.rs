@@ -22,6 +22,7 @@ use super::confirmation;
 use super::fixture::{Sale, exhausted_sale};
 use super::recovered::fixture::{insert_recovered_sale, insert_relist_target};
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 fn observation(world: SettlementWorld) -> AssetArmoryObservation {
     AssetArmoryObservation {
@@ -41,9 +42,8 @@ async fn external_equipment_id(pool: &PgPool, sale: &Sale) -> String {
          WHERE recovery.id = $1",
     )
     .bind(sale.recovery_id)
-    .fetch_one(pool)
+    .one(pool, "读取外部装备 ID")
     .await
-    .expect("读取外部装备 ID")
 }
 
 #[tokio::test]
@@ -67,9 +67,8 @@ async fn postgres_reconciliation_counts_recovered_equipment_where_recovery_place
            AND obligation_kind = 'withdrawn_return'",
     )
     .bind(returned.recovery_id)
-    .fetch_one(pool)
-    .await
-    .expect("退回卖家义务");
+    .one(pool, "退回卖家义务")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_obligation_fulfillments
             (obligation_id, execution_state, dispatch_world, delivery_operation, proof_kind,
@@ -78,9 +77,8 @@ async fn postgres_reconciliation_counts_recovered_equipment_where_recovery_place
                  decode(repeat('f1', 32), 'hex'), clock_timestamp(), clock_timestamp())",
     )
     .bind(withdrawn)
-    .execute(pool)
-    .await
-    .expect("卖家领取退回装备");
+    .run(pool, "卖家领取退回装备")
+    .await;
 
     // 普通的寄出后失败：没有恢复收口，仍是在途待核对。
     let ordinary = exhausted_sale(pool, "main", 7_900_003).await;
@@ -91,9 +89,8 @@ async fn postgres_reconciliation_counts_recovered_equipment_where_recovery_place
          WHERE obligation_id = $1",
     )
     .bind(ordinary.payment)
-    .execute(pool)
-    .await
-    .expect("普通失败");
+    .run(pool, "普通失败")
+    .await;
 
     // isekai 取消：交付从未寄出，确认后停在收回待重列。
     let cancelled = exhausted_sale(pool, "isekai", 7_900_004).await;

@@ -18,6 +18,7 @@ use crate::recovery_returns::{
     CodSale, consumed_returns, insert_awaiting_recovery, insert_sale, settlement_minute,
 };
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 mod alerts;
 mod cases;
@@ -61,9 +62,8 @@ pub(crate) async fn insert_inbound(
     .bind(metadata)
     .bind(sender)
     .bind(subject)
-    .execute(pool)
-    .await
-    .expect("写入结算退件证据");
+    .run(pool, "写入结算退件证据")
+    .await;
     mail_id
 }
 
@@ -109,9 +109,8 @@ pub(crate) async fn insert_sent_fulfillment(
     .bind(sending_at)
     .bind(format!("mooglemail:main:send:{}", 660_000_000 + delivery_id.as_u128() % 1_000_000))
     .bind(activate_command_id)
-    .execute(pool)
-    .await
-    .expect("写入已寄出的结算投递");
+    .run(pool, "写入已寄出的结算投递")
+    .await;
     let satisfied = state == "satisfied";
     sqlx::query(
         "INSERT INTO public.settlement_obligation_fulfillments
@@ -136,9 +135,8 @@ pub(crate) async fn insert_sent_fulfillment(
     .bind(activate_command_id)
     .bind(satisfied)
     .bind(sending_at)
-    .execute(pool)
-    .await
-    .expect("写入结算履约");
+    .run(pool, "写入结算履约")
+    .await;
     delivery_id
 }
 
@@ -156,9 +154,8 @@ async fn evidence_row(
          FROM public.settlement_return_evidence WHERE return_mail_id = $1",
     )
     .bind(mail_id)
-    .fetch_one(pool)
+    .one(pool, "读取退件证据")
     .await
-    .expect("读取退件证据")
 }
 
 async fn fulfillment_state(pool: &PgPool, obligation: Uuid) -> (String, Option<String>, i64) {
@@ -167,9 +164,8 @@ async fn fulfillment_state(pool: &PgPool, obligation: Uuid) -> (String, Option<S
          FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(obligation)
-    .fetch_one(pool)
+    .one(pool, "读取履约状态")
     .await
-    .expect("读取履约状态")
 }
 
 async fn count(pool: &PgPool, sql: &str) -> i64 {
@@ -182,9 +178,8 @@ async fn take_delivery(pool: &PgPool, case: Uuid) -> Option<Uuid> {
         "SELECT delivery_id FROM public.settlement_return_actions WHERE return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
+    .one(pool, "读取 Take 投递")
     .await
-    .expect("读取 Take 投递")
 }
 
 /// 案件最新一条事件的类型与详情。
@@ -194,9 +189,8 @@ async fn last_event(pool: &PgPool, case: Uuid) -> (String, Value) {
          WHERE return_mail_id = $1 ORDER BY case_version DESC LIMIT 1",
     )
     .bind(case)
-    .fetch_one(pool)
+    .one(pool, "读取最新事件")
     .await
-    .expect("读取最新事件")
 }
 
 /// 来源无法证明的退件（无前缀主题、玩家发件人、缺展示快照的历史行）由结算退件消费方隔离，
@@ -256,9 +250,8 @@ async fn postgres_unproven_returns_are_isolated_without_touching_recovery() {
         "SELECT stage, cod_return_count FROM public.settlement_recoveries WHERE id = $1",
     )
     .bind(recovery_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取 recovery");
+    .one(pool, "读取 recovery")
+    .await;
     assert_eq!((stage.as_str(), count_value), ("awaiting_payment", 0), "隔离不计次数");
     assert_eq!(consumed_returns(pool, recovery_id).await, 0);
 
@@ -342,9 +335,8 @@ async fn postgres_returned_payout_is_held_for_manual_reconcile_without_money_mov
     let (status, fencing): (String, i64) =
         sqlx::query_as("SELECT status, fencing_version FROM public.deliveries WHERE id = $1")
             .bind(delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取原投递");
+            .one(pool, "读取原投递")
+            .await;
     assert_eq!((status.as_str(), fencing), ("succeeded", 1), "原投递不改写");
     assert_eq!(count(pool, "SELECT count(*) FROM public.deliveries").await, deliveries_before);
     assert_eq!(count(pool, "SELECT count(*) FROM public.settlement_funding_returns").await, 0);
@@ -356,9 +348,8 @@ async fn postgres_returned_payout_is_held_for_manual_reconcile_without_money_mov
     )
     .bind(sale.seller_obligation.to_string())
     .bind(mail_id.to_string())
-    .fetch_one(pool)
-    .await
-    .expect("读取转人工审计");
+    .one(pool, "读取转人工审计")
+    .await;
     assert_eq!(audits, 1);
     assert!(store.consume_due_settlement_return(Timestamp::now()).await.expect("排空").is_none());
 
@@ -386,9 +377,8 @@ async fn postgres_terminal_and_unbindable_returns_are_recorded_in_order() {
     )
     .bind(returned_id)
     .bind(sale.seller_obligation)
-    .execute(pool)
-    .await
-    .expect("写入撤拍寄回义务");
+    .run(pool, "写入撤拍寄回义务")
+    .await;
     insert_sent_fulfillment(
         pool,
         returned_id,

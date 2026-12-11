@@ -18,6 +18,7 @@ use uuid::Uuid;
 use super::flows::{handle, returned_payout, seed_spent_payout};
 use super::recheck::worker_heartbeat;
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 async fn take_unavailable(store: &DatabaseStore, case: Uuid) -> bool {
     store.settlement_return_detail(case).await.expect("案件详情").take_unavailable
@@ -29,9 +30,8 @@ async fn action_state(store: &DatabaseStore, case: Uuid) -> (String, Option<Uuid
          WHERE return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(store.postgres_pool())
+    .one(store.postgres_pool(), "读取 Take 动作")
     .await
-    .expect("读取 Take 动作")
 }
 
 /// 领取一轮到期投递，返回领取到的投递 ID。
@@ -88,9 +88,8 @@ async fn postgres_return_take_runs_only_with_a_frozen_credential_identity() {
         "SELECT case_version FROM public.settlement_return_cases WHERE return_mail_id = $1",
     )
     .bind(returned.case)
-    .fetch_one(pool)
-    .await
-    .expect("读取案件版本");
+    .one(pool, "读取案件版本")
+    .await;
     assert!(take_unavailable(&store, returned.case).await, "没有在线 Worker");
     worker_heartbeat(
         pool,
@@ -123,9 +122,8 @@ async fn postgres_return_take_runs_only_with_a_frozen_credential_identity() {
         "SELECT case_version FROM public.settlement_return_cases WHERE return_mail_id = $1",
     )
     .bind(returned.case)
-    .fetch_one(pool)
-    .await
-    .expect("读取案件版本");
+    .one(pool, "读取案件版本")
+    .await;
     assert_eq!(unchanged, version, "说明只读");
 
     // 能冻结身份的世界：照常激活为待领取的 Take 投递。
@@ -165,9 +163,8 @@ async fn postgres_return_take_runs_only_with_a_frozen_credential_identity() {
     .bind(other)
     .bind(Uuid::new_v4())
     .bind(format!("identity:{other}"))
-    .execute(pool)
-    .await
-    .expect("写入同世界的其他投递");
+    .run(pool, "写入同世界的其他投递")
+    .await;
     let claimed = claim_round(
         &store,
         DeliveryClaimExclusions {
@@ -178,11 +175,9 @@ async fn postgres_return_take_runs_only_with_a_frozen_credential_identity() {
     .await;
     assert!(claimed.contains(&other), "同世界其他投递照常领取");
     assert!(!claimed.contains(&take), "不能冻结身份的世界不领取结算退件 Take");
-    let status: String = sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-        .bind(take)
-        .fetch_one(pool)
-        .await
-        .expect("读取 Take 投递");
+    let status: String =
+        scalar(pool, "SELECT status FROM public.deliveries WHERE id = $1", take, "读取 Take 投递")
+            .await;
     assert_eq!(status, "pending", "未领取的 Take 留在待执行");
     let invalid = DeliveryWorkStore::claim_due(
         &store,
@@ -202,6 +197,4 @@ async fn postgres_return_take_runs_only_with_a_frozen_credential_identity() {
     let claimed = claim_round(&store, DeliveryClaimExclusions::default()).await;
     assert!(claimed.contains(&take), "能冻结身份时照常领取");
     assert!(!take_unavailable(&store, returned.case).await, "Take 已开始执行");
-
-    pool.close().await;
 }

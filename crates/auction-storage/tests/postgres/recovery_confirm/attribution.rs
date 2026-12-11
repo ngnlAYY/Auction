@@ -29,6 +29,7 @@ use super::binding::{created_at, freeze_current_attempt, insert_attempt};
 use super::fixture::{Sale, exhausted_sale};
 use super::{confirmation, dispositions, fulfillment};
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 async fn recovery_state(pool: &PgPool, recovery_id: Uuid) -> (String, Option<String>, i64) {
     sqlx::query_as(
@@ -36,9 +37,8 @@ async fn recovery_state(pool: &PgPool, recovery_id: Uuid) -> (String, Option<Str
          WHERE id = $1",
     )
     .bind(recovery_id)
-    .fetch_one(pool)
+    .one(pool, "读取恢复记录")
     .await
-    .expect("读取恢复记录")
 }
 
 async fn recovery_audits(pool: &PgPool, recovery_id: Uuid, action: &str) -> Vec<serde_json::Value> {
@@ -49,9 +49,8 @@ async fn recovery_audits(pool: &PgPool, recovery_id: Uuid, action: &str) -> Vec<
     )
     .bind(recovery_id.to_string())
     .bind(action)
-    .fetch_all(pool)
+    .all(pool, "读取恢复审计")
     .await
-    .expect("读取恢复审计")
 }
 
 /// 被退回的那次发送（fence 1，+5 分钟）留作冻结尝试；退件之后（+40 分钟）投递又以 fence 2 准备
@@ -68,9 +67,8 @@ async fn retried_after_return(pool: &PgPool, sale: &Sale, at: Timestamp) {
          WHERE id = $1",
     )
     .bind(sale.payment_delivery)
-    .execute(pool)
-    .await
-    .expect("退件之后确定未外写的一次尝试");
+    .run(pool, "退件之后确定未外写的一次尝试")
+    .await;
 }
 
 /// 退件到达之前原付款投递被重新排队：被退回的那次发送留作冻结尝试（fence 2，+5 分钟），投递
@@ -84,9 +82,8 @@ pub(super) async fn requeued_before_return(pool: &PgPool, sale: &Sale, at: Times
          WHERE id = $1",
     )
     .bind(sale.payment_delivery)
-    .execute(pool)
-    .await
-    .expect("原付款投递改回待发");
+    .run(pool, "原付款投递改回待发")
+    .await;
 }
 
 async fn delivery_state(pool: &PgPool, delivery_id: Uuid) -> (String, Option<String>, i64, bool) {
@@ -97,9 +94,8 @@ async fn delivery_state(pool: &PgPool, delivery_id: Uuid) -> (String, Option<Str
          FROM public.deliveries WHERE id = $1",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
+    .one(pool, "读取原付款投递")
     .await
-    .expect("读取原付款投递")
 }
 
 async fn disposition_fences(pool: &PgPool, delivery_id: Uuid) -> Vec<(String, i64)> {
@@ -108,9 +104,8 @@ async fn disposition_fences(pool: &PgPool, delivery_id: Uuid) -> Vec<(String, i6
          WHERE delivery_id = $1 ORDER BY occurred_at",
     )
     .bind(delivery_id)
-    .fetch_all(pool)
+    .all(pool, "读取处置事实")
     .await
-    .expect("读取处置事实")
 }
 
 /// 计数规则不成立而阻断；Sent 恢复补上被退回那次发送的远端 MID 之后，到复核时间由 Worker 机器
@@ -143,9 +138,8 @@ async fn postgres_sent_mid_attribution_releases_a_blocked_auto_return() {
          VALUES ('main', '881001', $1, 1, 1)",
     )
     .bind(sale.payment_delivery)
-    .execute(pool)
-    .await
-    .expect("补上 Sent 绑定");
+    .run(pool, "补上 Sent 绑定")
+    .await;
     assert!(
         store.advance_due_cod_return(Timestamp::now()).await.expect("推进 COD 退回").is_none(),
         "复核时间未到，不重复复核"
@@ -157,9 +151,8 @@ async fn postgres_sent_mid_attribution_releases_a_blocked_auto_return() {
          WHERE id = $1",
     )
     .bind(sale.recovery_id)
-    .execute(pool)
-    .await
-    .expect("复核时间到达");
+    .run(pool, "复核时间到达")
+    .await;
     let released = store
         .advance_due_cod_return(Timestamp::now())
         .await
@@ -177,8 +170,6 @@ async fn postgres_sent_mid_attribution_releases_a_blocked_auto_return() {
         fulfillment(pool, sale.payment).await,
         ("failed".to_owned(), Some("cod_returned_three_times".to_owned()))
     );
-
-    pool.close().await;
 }
 
 /// 反例：被退回那次发送之外还有一次可能外达、没有 Sent MID 的发送时，复核仍不成立，只推迟下一次
@@ -198,9 +189,8 @@ async fn postgres_unprovable_send_keeps_the_attribution_block() {
          VALUES ('main', '881002', $1, 1, 1)",
     )
     .bind(sale.payment_delivery)
-    .execute(pool)
-    .await
-    .expect("被退回那次发送的 Sent 绑定");
+    .run(pool, "被退回那次发送的 Sent 绑定")
+    .await;
 
     store.advance_due_cod_return(Timestamp::now()).await.expect("推进").expect("阻断");
     let (_, code, version) = recovery_state(pool, sale.recovery_id).await;
@@ -213,9 +203,8 @@ async fn postgres_unprovable_send_keeps_the_attribution_block() {
          WHERE id = $1",
     )
     .bind(sale.recovery_id)
-    .execute(pool)
-    .await
-    .expect("复核时间到达");
+    .run(pool, "复核时间到达")
+    .await;
     let rechecked =
         store.advance_due_cod_return(Timestamp::now()).await.expect("推进").expect("复核仍阻断");
     assert_eq!((rechecked.stage.as_str(), rechecked.state_version), ("reclaiming", version));
@@ -225,17 +214,14 @@ async fn postgres_unprovable_send_keeps_the_attribution_block() {
         "SELECT next_attempt_at FROM public.settlement_recoveries WHERE id = $1",
     )
     .bind(sale.recovery_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取复核时间");
+    .one(pool, "读取复核时间")
+    .await;
     assert!(next_attempt.is_some_and(|next| next > Timestamp::now()), "下一次复核推迟");
     assert!(
         recovery_audits(pool, sale.recovery_id, "recovery.send_attribution_released")
             .await
             .is_empty()
     );
-
-    pool.close().await;
 }
 
 /// Admin 确认收回时，退件之前被重新排队、停在待发的原付款投递同事务终结；处置落在终结后的
@@ -296,8 +282,6 @@ async fn postgres_reclaim_confirmation_retires_the_requeued_original() {
         fulfillment(pool, sale.payment).await,
         ("failed".to_owned(), Some("recovery_reclaimed".to_owned()))
     );
-
-    pool.close().await;
 }
 
 /// Worker 达到上限自动退回卖家时，同样终结被接管的待发原付款投递。
@@ -316,8 +300,6 @@ async fn postgres_auto_return_to_seller_retires_the_requeued_original() {
         .expect("到期记录必须推进");
     assert_eq!(advance.resolution.as_deref(), Some("returned_after_three_cod_returns"));
     assert_superseded(pool, &sale, "system").await;
-
-    pool.close().await;
 }
 
 /// 反例：原付款投递已进入发送围栏（`sending`）时外部写入未解决，确认仍拒绝、什么都不改。
@@ -335,9 +317,8 @@ async fn postgres_sending_original_still_blocks_confirmation() {
     )
     .bind(sale.payment_delivery)
     .bind(at + Duration::minutes(40))
-    .execute(pool)
-    .await
-    .expect("原付款投递进入发送");
+    .run(pool, "原付款投递进入发送")
+    .await;
 
     let error = store
         .confirm_recovery(confirmation(&sale, RecoveryConfirmationAction::Reclaimed))
@@ -350,8 +331,6 @@ async fn postgres_sending_original_still_blocks_confirmation() {
     );
     assert_eq!(delivery_state(pool, sale.payment_delivery).await.0, "sending");
     assert!(dispositions(pool, sale.payment_delivery).await.is_empty());
-
-    pool.close().await;
 }
 
 /// 原付款投递已终结为 `failed/recovery_superseded`：fence 推进一次、结果明确未外写，终结后的
@@ -370,9 +349,8 @@ async fn assert_superseded(pool: &PgPool, sale: &Sale, source: &str) {
          WHERE entity_type = 'delivery' AND entity_id = $1 AND action = 'delivery.fail'",
     )
     .bind(sale.payment_delivery.to_string())
-    .fetch_all(pool)
-    .await
-    .expect("读取投递审计");
+    .all(pool, "读取投递审计")
+    .await;
     assert_eq!(audits.len(), 1);
     assert_eq!(audits[0].0, source);
     assert_eq!(audits[0].1["failure_code"], "recovery_superseded");

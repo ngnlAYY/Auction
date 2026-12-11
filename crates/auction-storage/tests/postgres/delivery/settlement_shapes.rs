@@ -11,6 +11,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::RunExt;
 
 /// 冲突门的目标装备；夹具投递引用的装备与它不同，只考察形状判定。
 const TARGET_EID: &str = "424242";
@@ -29,9 +30,8 @@ async fn insert_equipment(pool: &PgPool) -> Uuid {
          VALUES ($1, 'main', '777001', 'Fixture Sword', 'weapon', now())",
     )
     .bind(equipment_id)
-    .execute(pool)
-    .await
-    .expect("写入夹具装备");
+    .run(pool, "写入夹具装备")
+    .await;
     equipment_id
 }
 
@@ -67,18 +67,16 @@ async fn insert_settlement_delivery(
     .bind(Uuid::new_v4())
     .bind(obligation_id.to_string())
     .bind(payload.to_string())
-    .execute(pool)
-    .await
-    .expect("写入未满足的结算投递");
+    .run(pool, "写入未满足的结算投递")
+    .await;
     delivery_id
 }
 
 async fn delete_delivery(pool: &PgPool, delivery_id: Uuid) {
     sqlx::query("DELETE FROM public.deliveries WHERE id = $1")
         .bind(delivery_id)
-        .execute(pool)
-        .await
-        .expect("删除夹具投递");
+        .run(pool, "删除夹具投递")
+        .await;
 }
 
 /// 生成方当前的全部结算 Send 形状都能被证明与目标装备无关；生成方从不产生的组合仍阻断。

@@ -232,8 +232,6 @@ async fn postgres_settlement_return_alerts_follow_open_cases_and_close_on_closur
         ),
         (0, 0, 0)
     );
-
-    pool.close().await;
 }
 
 /// 领回中的案件仍是待处理；Take 结果未知后转入按原因分作用域的结果未知告警（这件 Take 没有冻结
@@ -297,8 +295,6 @@ async fn postgres_take_unknown_moves_case_to_take_unknown_alert() {
         Some(false)
     );
     assert_eq!(store.pending_counts().await.expect("导航待办").settlement_returns, 1);
-
-    pool.close().await;
 }
 
 /// 案件表读取失败（运行账号失去 SELECT）时：履约来源不可用，已有退件告警保持活动而不是按零件
@@ -315,9 +311,8 @@ async fn postgres_settlement_return_read_failure_keeps_alert_open() {
     // 故障注入（维护账号，仅本测试库）：收回运行账号对案件表的读取。
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
     sqlx::query("REVOKE SELECT ON public.settlement_return_cases FROM auction_runtime")
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("收回案件表读取");
+        .run(maintenance.postgres_pool(), "收回案件表读取")
+        .await;
     maintenance.postgres_pool().close().await;
 
     let snapshot = store
@@ -338,6 +333,4 @@ async fn postgres_settlement_return_read_failure_keeps_alert_open() {
         Some(true),
         "读取失败生成来源不可用"
     );
-
-    pool.close().await;
 }

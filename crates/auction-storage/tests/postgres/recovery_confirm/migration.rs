@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::fixture::{Sale, SaleSpec, insert_reclaiming_sale};
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 模拟迁移前的 Admin 确认：只落定 resolution 并转入重列等待，不收口原付款履约，也不写命令账本。
 async fn void_without_closure(pool: &PgPool, sale: &Sale, resolution: &str) {
@@ -22,9 +23,8 @@ async fn void_without_closure(pool: &PgPool, sale: &Sale, resolution: &str) {
     )
     .bind(sale.recovery_id)
     .bind(resolution)
-    .execute(pool)
-    .await
-    .expect("模拟旧确认");
+    .run(pool, "模拟旧确认")
+    .await;
 }
 
 async fn sale(pool: &PgPool, world: &'static str, sequence: i64) -> Sale {
@@ -45,8 +45,7 @@ async fn sale(pool: &PgPool, world: &'static str, sequence: i64) -> Sale {
 /// 迁移 131 本身不处理历史冲正，因此直接在已迁移的克隆库上验证。
 #[tokio::test]
 async fn postgres_migration_131_rejects_compensation_reversal_world_mismatch() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.maintenance_store().await.expect("连接测试库 owner");
+    let (_database, store) = support::TestDatabase::owner().await;
     let pool = store.postgres_pool();
     let recovery = sale(pool, "main", 7_700_001).await;
 
@@ -64,9 +63,11 @@ async fn postgres_migration_131_rejects_compensation_reversal_world_mismatch() {
     .execute(pool)
     .await
     .expect_err("复合外键必须拒绝与 recovery/auction 不同世界的冲正");
-    let error = error.as_database_error().expect("期望服务端 SQLSTATE");
-    assert_eq!(error.code().as_deref(), Some("23503"));
-    assert_eq!(error.constraint(), Some("compensation_pool_reversals_auction_world_fkey_000131"));
+    support::fixtures::assert_constraint(
+        &error,
+        "23503",
+        "compensation_pool_reversals_auction_world_fkey_000131",
+    );
     store.postgres_pool().close().await;
 }
 
@@ -96,9 +97,8 @@ async fn postgres_migration_118_preserves_proven_scheduled_relist_event_origin()
          FROM public.settlement_recoveries WHERE id = $1",
     )
     .bind(scheduled.recovery_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取重挂 recovery 结果");
+    .one(pool, "读取重挂 recovery 结果")
+    .await;
     assert_eq!(stage, "completed");
     let (scheduled_command_id, audited_auction_id, audited_lot_id): (Uuid, Uuid, Uuid) =
         sqlx::query_as(
@@ -111,9 +111,8 @@ async fn postgres_migration_118_preserves_proven_scheduled_relist_event_origin()
                AND entity_id = $1 AND source = 'worker'",
         )
         .bind(scheduled.recovery_id.to_string())
-        .fetch_one(pool)
-        .await
-        .expect("读取 Worker 审计里的 scheduled command ID");
+        .one(pool, "读取 Worker 审计里的 scheduled command ID")
+        .await;
     assert_eq!(audited_auction_id, target_auction_id);
     assert_eq!(audited_lot_id, target_lot_id);
     let command_rows: i64 = sqlx::query_scalar(
@@ -121,9 +120,8 @@ async fn postgres_migration_118_preserves_proven_scheduled_relist_event_origin()
          WHERE command_id = $1",
     )
     .bind(scheduled_command_id)
-    .fetch_one(pool)
-    .await
-    .expect("确认 scheduled ID 不在 recovery 命令账本");
+    .one(pool, "确认 scheduled ID 不在 recovery 命令账本")
+    .await;
     assert_eq!(command_rows, 0, "scheduled relist 仅由 Worker 审计记录身份");
 
     let (stream_key, payload, state_version, created_at): (
@@ -139,9 +137,8 @@ async fn postgres_migration_118_preserves_proven_scheduled_relist_event_origin()
          ORDER BY event_id DESC LIMIT 1",
     )
     .bind(target_auction_id.to_string())
-    .fetch_one(pool)
-    .await
-    .expect("读取当前代码写入的 recovery 预览事件");
+    .one(pool, "读取当前代码写入的 recovery 预览事件")
+    .await;
     assert_eq!(payload["world"], "isekai");
     assert_eq!(payload["auction_id"], target_auction_id.to_string());
     let mut transaction = pool.begin().await.expect("开启历史事件夹具事务");
@@ -152,9 +149,8 @@ async fn postgres_migration_118_preserves_proven_scheduled_relist_event_origin()
     )
     .bind(&stream_key)
     .bind(Timestamp::now())
-    .fetch_one(&mut *transaction)
-    .await
-    .expect("为旧 recovery 事件分配序号");
+    .one(&mut *transaction, "为旧 recovery 事件分配序号")
+    .await;
     let legacy_event_id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO public.realtime_events
@@ -169,9 +165,8 @@ async fn postgres_migration_118_preserves_proven_scheduled_relist_event_origin()
     .bind(state_version)
     .bind(scheduled_command_id)
     .bind(created_at)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入旧 scheduled relist event 来源");
+    .run(&mut *transaction, "写入旧 scheduled relist event 来源")
+    .await;
     transaction.commit().await.expect("提交历史事件夹具");
 
     store.postgres_pool().close().await;
@@ -182,18 +177,16 @@ async fn postgres_migration_118_preserves_proven_scheduled_relist_event_origin()
         "SELECT origin_command_id FROM public.realtime_events WHERE event_id = $1",
     )
     .bind(legacy_event_id)
-    .fetch_one(maintenance.postgres_pool())
-    .await
-    .expect("读取保留的历史来源");
+    .one(maintenance.postgres_pool(), "读取保留的历史来源")
+    .await;
     assert_eq!(retained_origin, scheduled_command_id, "迁移不能改写 append-only event");
     let validated: bool = sqlx::query_scalar(
         "SELECT convalidated FROM pg_catalog.pg_constraint
          WHERE conrelid = 'public.realtime_events'::regclass
            AND conname = 'realtime_events_origin_command_fkey_000118'",
     )
-    .fetch_one(maintenance.postgres_pool())
-    .await
-    .expect("读取来源外键状态");
+    .one(maintenance.postgres_pool(), "读取来源外键状态")
+    .await;
     assert!(!validated, "恢复来源先由迁移预检证明，外键只约束后续新写入");
     let replay_store = database.store().await.expect("以运行账号连接 replay");
     let replay_pool = replay_store.postgres_pool();
@@ -211,9 +204,8 @@ async fn postgres_migration_118_preserves_proven_scheduled_relist_event_origin()
     .bind(consumer_key)
     .bind(legacy_event_id)
     .bind(failed_at)
-    .execute(&mut *replay_fixture)
-    .await
-    .expect("写入原事件的 consumer failure");
+    .run(&mut *replay_fixture, "写入原事件的 consumer failure")
+    .await;
     sqlx::query(
         "INSERT INTO public.realtime_consumer_offsets
             (consumer_key, stream_key, last_sequence, updated_at)
@@ -223,9 +215,8 @@ async fn postgres_migration_118_preserves_proven_scheduled_relist_event_origin()
     .bind(&stream_key)
     .bind(predecessor_sequence)
     .bind(failed_at)
-    .execute(&mut *replay_fixture)
-    .await
-    .expect("写入原事件之前的 consumer offset");
+    .run(&mut *replay_fixture, "写入原事件之前的 consumer offset")
+    .await;
     replay_fixture.commit().await.expect("提交 replay 夹具");
 
     #[derive(serde::Serialize)]
@@ -269,9 +260,8 @@ async fn postgres_migration_118_preserves_proven_scheduled_relist_event_origin()
          FROM public.realtime_events WHERE event_id = $1",
     )
     .bind(replay.event_id)
-    .fetch_one(replay_pool)
-    .await
-    .expect("读取 replay 副本来源");
+    .one(replay_pool, "读取 replay 副本来源")
+    .await;
     assert_eq!(replay_origin, None, "只有已证明的 recovery 来源在副本上清空");
     assert_eq!(replay_of, Some(legacy_event_id), "保留原事件 replay 引用");
     replay_store.postgres_pool().close().await;

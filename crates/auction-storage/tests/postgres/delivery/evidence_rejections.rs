@@ -31,6 +31,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 合成邮件账号的认证 UID 与凭据登记的预期玩家名。
 pub(crate) const BOT_UID: &str = "7100001";
@@ -67,9 +68,8 @@ pub(crate) async fn insert_credential(
     .bind(status)
     .bind(version)
     .bind(player_name)
-    .execute(pool)
-    .await
-    .expect("写入合成凭据");
+    .run(pool, "写入合成凭据")
+    .await;
     id
 }
 
@@ -82,9 +82,8 @@ pub(crate) async fn set_generation(pool: &PgPool, generation: i64) {
          SET generation = EXCLUDED.generation, activated_at = EXCLUDED.activated_at",
     )
     .bind(generation)
-    .execute(pool)
-    .await
-    .expect("写入邮件运行时 generation");
+    .run(pool, "写入邮件运行时 generation")
+    .await;
 }
 
 /// 待发送的手工 Send：Main、没有 COD 与装备；Credits 非零时必须经现金授权。
@@ -113,9 +112,8 @@ pub(crate) async fn insert_manual_send(pool: &PgPool, recipient: &str, credits: 
     .bind(format!("cash-fence:{delivery_id}"))
     .bind(recipient)
     .bind(&payload)
-    .execute(pool)
-    .await
-    .expect("写入手工 Send");
+    .run(pool, "写入手工 Send")
+    .await;
     delivery_id
 }
 
@@ -303,9 +301,8 @@ pub(crate) async fn fence_footprint(pool: &PgPool, delivery_id: Uuid) -> (String
          FROM public.deliveries AS delivery WHERE delivery.id = $1",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
+    .one(pool, "读取围栏痕迹")
     .await
-    .expect("读取围栏痕迹")
 }
 
 /// 证据 owner 的三个入口逐一给出类型化原因：只有凭据删除、停用、改版本与 generation 被推进是

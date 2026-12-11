@@ -12,6 +12,7 @@ use crate::support::TestDatabase;
 use crate::support::disposition::{
     consignment_payload, deposit_repo, insert_claimed_delivery, make_claim,
 };
+use crate::support::query_ext::{FetchExt, RunExt};
 
 #[tokio::test]
 async fn postgres_disposition_work_reconcile_writes_delivery_and_audit_atomically() {
@@ -49,9 +50,8 @@ async fn postgres_disposition_work_reconcile_writes_delivery_and_audit_atomicall
         "SELECT count(*) FROM public.audit_records WHERE entity_type = 'delivery' AND entity_id = $1",
     )
     .bind(delivery_id.to_string())
-    .fetch_one(pool)
-    .await
-    .expect("读取审计计数");
+    .one(pool, "读取审计计数")
+    .await;
     assert_eq!(audit_before, 0);
 
     let claim = make_claim(
@@ -72,9 +72,8 @@ async fn postgres_disposition_work_reconcile_writes_delivery_and_audit_atomicall
             "SELECT status, failure_code, completed_at FROM public.deliveries WHERE id = $1",
         )
         .bind(delivery_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取投递状态");
+        .one(pool, "读取投递状态")
+        .await;
     assert_eq!(status, "manual_reconcile");
     assert_eq!(failure_code.as_deref(), Some("write_unknown"));
     let completed_at = completed_at.expect("completed_at");
@@ -85,9 +84,8 @@ async fn postgres_disposition_work_reconcile_writes_delivery_and_audit_atomicall
          WHERE entity_type = 'delivery' AND entity_id = $1",
     )
     .bind(delivery_id.to_string())
-    .fetch_one(pool)
-    .await
-    .expect("读取 reconcile 审计");
+    .one(pool, "读取 reconcile 审计")
+    .await;
     assert_eq!(action, "delivery.outcome_unknown");
     assert_eq!(occurred_at, completed_at);
     assert_eq!(meta["status"], "manual_reconcile");
@@ -233,9 +231,8 @@ async fn seed_proof_chain(pool: &PgPool, seed: &ProofChainSeed) {
     .bind(observation_id)
     .bind(digest.as_slice())
     .bind(Timestamp::parse_from_rfc3339(accepted).expect("时刻"))
-    .execute(pool)
-    .await
-    .expect("写入证明行");
+    .run(pool, "写入证明行")
+    .await;
 }
 
 #[tokio::test]
@@ -294,9 +291,8 @@ async fn postgres_disposition_work_complete_writes_delivery_and_audit_atomically
         "SELECT count(*) FROM public.audit_records WHERE entity_type = 'delivery' AND entity_id = $1",
     )
     .bind(delivery_id.to_string())
-    .fetch_one(pool)
-    .await
-    .expect("读取审计计数");
+    .one(pool, "读取审计计数")
+    .await;
     assert_eq!(audit_before, 0);
 
     let proof = ConsignmentDispositionProof::from_adapter(
@@ -317,9 +313,8 @@ async fn postgres_disposition_work_complete_writes_delivery_and_audit_atomically
             "SELECT status, external_reference, completed_at FROM public.deliveries WHERE id = $1",
         )
         .bind(delivery_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取投递终态");
+        .one(pool, "读取投递终态")
+        .await;
     assert_eq!(status, "succeeded");
     assert!(external_ref.is_some());
     let completed_at = completed_at.expect("completed_at");
@@ -330,9 +325,8 @@ async fn postgres_disposition_work_complete_writes_delivery_and_audit_atomically
          WHERE entity_type = 'delivery' AND entity_id = $1",
     )
     .bind(delivery_id.to_string())
-    .fetch_one(pool)
-    .await
-    .expect("读取 complete 审计");
+    .one(pool, "读取 complete 审计")
+    .await;
     assert_eq!(action, "delivery.succeed");
     assert_eq!(occurred_at, completed_at);
     assert_eq!(meta["status"], "succeeded");

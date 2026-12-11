@@ -15,6 +15,7 @@ use crate::recovery_returns::{
     CodSale, consumed_returns, insert_awaiting_recovery, insert_sale, settlement_minute,
 };
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 与系统 `[RTS]` 退件相符的收件箱行（发件人 MoogleMail、主题带义务前缀、内容与冻结预期一致）。
 async fn matching_return(pool: &PgPool, sale: &CodSale, mid: &str, received_at: Timestamp) -> Uuid {
@@ -56,9 +57,8 @@ async fn put_under_manual_reconcile(
     )
     .bind(recovery_id)
     .bind(delivery_id)
-    .execute(pool)
-    .await
-    .expect("写入人工核对指针");
+    .run(pool, "写入人工核对指针")
+    .await;
 }
 
 async fn recovery_shape(
@@ -71,9 +71,8 @@ async fn recovery_shape(
          FROM public.settlement_recoveries WHERE id = $1",
     )
     .bind(recovery_id)
-    .fetch_one(pool)
+    .one(pool, "读取 recovery")
     .await
-    .expect("读取 recovery")
 }
 
 /// 带指针的记录被跳过：不报 23514、不占队头（较晚到达的干净记录先被处理）、退件保持未消费，
@@ -116,9 +115,8 @@ async fn postgres_return_for_a_recovery_under_manual_reconcile_is_skipped_withou
          SET blocking_code = NULL, manual_reconcile_delivery_id = NULL WHERE id = $1",
     )
     .bind(held)
-    .execute(pool)
-    .await
-    .expect("清除人工核对状态");
+    .run(pool, "清除人工核对状态")
+    .await;
     let resumed = store
         .record_due_return(Timestamp::now())
         .await
@@ -128,8 +126,6 @@ async fn postgres_return_for_a_recovery_under_manual_reconcile_is_skipped_withou
     assert_eq!(resumed.stage, "reclaiming");
     assert_eq!(resumed.action_kinds, vec!["reclaim_equipment_take".to_owned()]);
     assert_eq!(consumed_returns(pool, held).await, 1);
-
-    pool.close().await;
 }
 
 /// 对照：只有阻断码、没有指针的记录仍照常消费并清空阻断码（行为不变）。
@@ -146,9 +142,8 @@ async fn postgres_return_for_a_recovery_with_only_a_blocking_code_is_still_recor
          WHERE id = $1",
     )
     .bind(recovery)
-    .execute(pool)
-    .await
-    .expect("写入阻断码");
+    .run(pool, "写入阻断码")
+    .await;
     let mail = matching_return(pool, &sale, "994003", minute).await;
 
     let advance = recorded(&store).await;
@@ -157,8 +152,6 @@ async fn postgres_return_for_a_recovery_with_only_a_blocking_code_is_still_recor
     assert!(advance.blocking_code.is_none());
     assert_eq!(advance.action_kinds, vec!["reclaim_equipment_take".to_owned()]);
     assert_eq!(consumed_returns(pool, recovery).await, 1);
-
-    pool.close().await;
 }
 
 async fn recorded(store: &DatabaseStore) -> auction_application::recovery::RecoveryReturnAdvance {

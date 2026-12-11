@@ -37,6 +37,7 @@ use super::sweep::{
     UnknownTake, claim_take, facts, seed_mail_session, take_into_sending, unknown_take,
 };
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 以巡检的形状记录一次原会话观察（自动重排已用满）。
 async fn record(
@@ -81,9 +82,8 @@ async fn case_version(pool: &PgPool, case: Uuid) -> i64 {
         "SELECT case_version FROM public.settlement_return_cases WHERE return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
+    .one(pool, "读取案件版本")
     .await
-    .expect("读取案件版本")
 }
 
 async fn last_event(pool: &PgPool, case: Uuid) -> (String, Value, Option<String>) {
@@ -92,9 +92,8 @@ async fn last_event(pool: &PgPool, case: Uuid) -> (String, Value, Option<String>
          WHERE return_mail_id = $1 ORDER BY case_version DESC LIMIT 1",
     )
     .bind(case)
-    .fetch_one(pool)
+    .one(pool, "读取最新事件")
     .await
-    .expect("读取最新事件")
 }
 
 async fn reason(store: &DatabaseStore, case: Uuid) -> Option<Reason> {
@@ -261,8 +260,6 @@ async fn postgres_return_take_observation_records_reason_and_alert_scope() {
             .expect("原因改变时追加"),
     );
     assert_eq!(reason(&store, case).await, Some(Reason::ReceiptUnproven));
-
-    pool.close().await;
 }
 
 /// 没有观察时原因由持久事实推出：原 Take 冻结的凭据换了版本即 `session_changed`。
@@ -284,16 +281,13 @@ async fn postgres_take_unknown_reason_falls_back_to_persisted_facts() {
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
     sqlx::query("UPDATE public.credential_keys SET state_version = 2 WHERE id = $1")
         .bind(session.credential)
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("原凭据换版本");
+        .run(maintenance.postgres_pool(), "原凭据换版本")
+        .await;
     maintenance.postgres_pool().close().await;
     assert_eq!(reason(&store, take.returned.case).await, Some(Reason::SessionChanged));
     // 已转结果未知以外的状态没有原因。
     let other = super::flows::returned_payout(&store, 7_640_022, "996422").await;
     assert_eq!(reason(&store, other.case).await, None);
-
-    pool.close().await;
 }
 
 /// 再次领回只认当前 fence 上“完整仍在且可领取”的观察：没有观察、不可领取或陈旧版本都拒绝；
@@ -354,9 +348,8 @@ async fn postgres_return_take_retry_requires_claimable_observation_each_time() {
          FROM public.deliveries WHERE id = $1",
     )
     .bind(take.take_delivery)
-    .fetch_one(pool)
-    .await
-    .expect("读取再次领回的请求时间");
+    .one(pool, "读取再次领回的请求时间")
+    .await;
     assert!(retake_clock, "再次领回的请求与更新必须共用一个时刻");
     let requeued = facts(pool, &take).await;
     assert_eq!(
@@ -381,9 +374,8 @@ async fn postgres_return_take_retry_requires_claimable_observation_each_time() {
            AND actor_type = 'admin' AND actor_id = 'admin-returns'",
     )
     .bind(take.take_delivery)
-    .fetch_one(pool)
-    .await
-    .expect("读取投递审计");
+    .one(pool, "读取投递审计")
+    .await;
     assert_eq!(audits, 1, "重新排队追加一条投递审计");
     let replay = retry(&store, case, version, command_id).await.expect("同命令重放");
     assert_eq!(replay, result, "同命令重放返回原结果");
@@ -442,8 +434,6 @@ async fn postgres_return_take_retry_requires_claimable_observation_each_time() {
     let done = facts(pool, &take).await;
     assert_eq!((done.takes, done.funding_returns, done.return_entries), (1, 1, 1));
     assert_eq!((done.allocation_state.as_str(), done.allocation_amount), ("available", PAYOUT));
-
-    pool.close().await;
 }
 
 /// 观察留证之后原凭据换了版本（停用再启用、改名或远端失效都会推进版本，且回不到原版本）：案件
@@ -474,9 +464,8 @@ async fn postgres_return_take_retry_after_credential_change_freezes_the_current_
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
     sqlx::query("UPDATE public.credential_keys SET state_version = 2 WHERE id = $1")
         .bind(session.credential)
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("原凭据换版本");
+        .run(maintenance.postgres_pool(), "原凭据换版本")
+        .await;
     maintenance.postgres_pool().close().await;
 
     // 最近一次事件仍是可领取的观察：原因不变，再次领回照常受理。
@@ -515,9 +504,8 @@ async fn postgres_return_take_retry_after_credential_change_freezes_the_current_
          FROM public.delivery_current_take_attempt($1) AS attempt",
     )
     .bind(take.take_delivery)
-    .fetch_one(pool)
-    .await
-    .expect("读取冻结的 Take 尝试");
+    .one(pool, "读取冻结的 Take 尝试")
+    .await;
     assert_eq!(frozen_version.as_deref(), Some("2"), "新一轮执行冻结当前凭据版本");
 
     // 新一轮结果未知后，复核只认新冻结的会话。
@@ -546,8 +534,6 @@ async fn postgres_return_take_retry_after_credential_change_freezes_the_current_
     assert!(observe(&expectation, &current).await.expect("当前会话留证"));
     let version = case_version(pool, case).await;
     retry(&store, case, version, Uuid::new_v4()).await.expect("新会话的观察授权再次领回");
-
-    pool.close().await;
 }
 
 /// 观察证明成立时同邮件互斥仍生效：另一 owner 对同一邮件有处置意图时再次领回整体回滚。
@@ -584,15 +570,12 @@ async fn postgres_return_take_retry_respects_mail_disposition_exclusion() {
     .bind(Uuid::new_v4())
     .bind(Uuid::new_v4().to_string())
     .bind(&take.mid)
-    .execute(pool)
-    .await
-    .expect("写入同邮件的其他处置意图");
+    .run(pool, "写入同邮件的其他处置意图")
+    .await;
     let before = facts(pool, &take).await;
     assert_eq!(
         rejected(retry(&store, case, before.case_version, Uuid::new_v4()).await),
         SettlementReturnError::ActionConflict
     );
     assert_eq!(facts(pool, &take).await, before, "互斥成立时不改写任何事实");
-
-    pool.close().await;
 }

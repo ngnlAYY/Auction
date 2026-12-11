@@ -31,6 +31,7 @@ use uuid::Uuid;
 use super::flows::{PAYOUT, Returned, count, handle, returned_payout, seed_spent_payout};
 use super::last_event;
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// 合成 Bot 邮件会话：active mail_cookie 凭据（main 范围）与当前运行代际。
 pub(super) struct MailSession {
@@ -61,23 +62,20 @@ pub(super) async fn seed_mail_session(pool: &PgPool) -> MailSession {
     .bind(vec![1_u8])
     .bind(vec![0_u8; 12])
     .bind(format!("returns-sweep-{credential}"))
-    .execute(pool)
-    .await
-    .expect("写入合成邮件凭据");
+    .run(pool, "写入合成邮件凭据")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
          VALUES ('mail_cookie', 11, now())
          ON CONFLICT (scope) DO NOTHING",
     )
-    .execute(pool)
-    .await
-    .expect("写入邮件运行代际");
+    .run(pool, "写入邮件运行代际")
+    .await;
     let generation = sqlx::query_scalar(
         "SELECT generation FROM public.mail_runtime_generation WHERE scope = 'mail_cookie'",
     )
-    .fetch_one(pool)
-    .await
-    .expect("读取运行代际");
+    .one(pool, "读取运行代际")
+    .await;
     MailSession { credential, generation }
 }
 
@@ -159,9 +157,8 @@ pub(super) async fn unknown_take_of(
          VALUES ($1, 'satisfied', 'main', 'send', now())",
     )
     .bind(returned.sale.payment_obligation)
-    .execute(pool)
-    .await
-    .expect("前置付款已满足");
+    .run(pool, "前置付款已满足")
+    .await;
     assert_eq!(
         handle(store, returned.case, 1, action).await,
         SettlementReturnCaseStatus::TakePending
@@ -175,9 +172,8 @@ pub(super) async fn unknown_take_of(
         "SELECT delivery_id FROM public.settlement_return_actions WHERE return_mail_id = $1",
     )
     .bind(returned.case)
-    .fetch_one(pool)
-    .await
-    .expect("读取 Take 投递");
+    .one(pool, "读取 Take 投递")
+    .await;
     let expectation = DeliveryTakeExpectation {
         world_id: "main".to_owned(),
         external_mail_id: mid.to_owned(),
@@ -253,29 +249,27 @@ pub(super) async fn facts(pool: &PgPool, take: &UnknownTake) -> Facts {
         "SELECT status, case_version FROM public.settlement_return_cases WHERE return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取案件");
+    .one(pool, "读取案件")
+    .await;
     let action_state: String = sqlx::query_scalar(
         "SELECT execution_state FROM public.settlement_return_actions WHERE return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取动作");
-    let delivery_status: String =
-        sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-            .bind(take.take_delivery)
-            .fetch_one(pool)
-            .await
-            .expect("读取 Take 投递");
+    .one(pool, "读取动作")
+    .await;
+    let delivery_status: String = scalar(
+        pool,
+        "SELECT status FROM public.deliveries WHERE id = $1",
+        take.take_delivery,
+        "读取 Take 投递",
+    )
+    .await;
     let (allocation_state, allocation_amount): (String, i64) = sqlx::query_as(
         "SELECT state, amount FROM public.settlement_funding_allocations WHERE id = $1",
     )
     .bind(take.allocation)
-    .fetch_one(pool)
-    .await
-    .expect("读取分配");
+    .one(pool, "读取分配")
+    .await;
     Facts {
         case_status,
         case_version,
@@ -331,9 +325,8 @@ async fn postgres_return_take_unknown_completed_observation_settles_like_take_pr
     )
     .bind(take.take_delivery)
     .bind(take.fencing_version)
-    .fetch_one(pool)
-    .await
-    .expect("推进过期 Take 的 delivery CAS fence");
+    .one(pool, "推进过期 Take 的 delivery CAS fence")
+    .await;
     assert!(
         current_fencing_version > take.fencing_version,
         "当前 CAS fence 必须高于原 Taking fence"
@@ -397,9 +390,8 @@ async fn postgres_return_take_unknown_completed_observation_settles_like_take_pr
          JOIN public.deliveries d ON d.id = a.delivery_id WHERE a.return_mail_id = $1",
         )
         .bind(take.returned.case)
-        .fetch_one(pool)
-        .await
-        .expect("读取 Take 投递引用");
+        .one(pool, "读取 Take 投递引用")
+        .await;
     assert_eq!(reference, Some(format!("mooglemail:main:take:{}", take.mid)));
     assert_eq!(failure, None);
     assert!(shared_clock, "恢复 Take 的完成与更新必须共用一个时刻");
@@ -421,8 +413,6 @@ async fn postgres_return_take_unknown_completed_observation_settles_like_take_pr
     assert!(store.settle_due_return_take(Timestamp::now()).await.expect("排空").is_none());
     let replayed = facts(pool, &take).await;
     assert_eq!(replayed, after, "重放不改写任何事实");
-
-    pool.close().await;
 }
 
 /// 仍在未领：重新排队后动作与案件回到 Take 待执行，投递端口再执行一次 Take 并以成功页证明正常
@@ -472,9 +462,8 @@ async fn postgres_return_take_unknown_still_present_requeues_without_double_take
          FROM public.deliveries WHERE id = $1",
     )
     .bind(take.take_delivery)
-    .fetch_one(pool)
-    .await
-    .expect("读取扫描重排时间");
+    .one(pool, "读取扫描重排时间")
+    .await;
     assert!(requeue_clock, "重排证据与更新必须共用一个时刻");
     let (kind, details) = last_event(pool, take.returned.case).await;
     assert_eq!(kind, "take_activated");
@@ -486,9 +475,8 @@ async fn postgres_return_take_unknown_still_present_requeues_without_double_take
         "SELECT failure_code FROM public.settlement_return_actions WHERE return_mail_id = $1",
     )
     .bind(take.returned.case)
-    .fetch_one(pool)
-    .await
-    .expect("读取动作失败码");
+    .one(pool, "读取动作失败码")
+    .await;
     assert_eq!(failure, None);
 
     // 投递端口再执行一次 Take：执行前预检仍要求可领取且资产一致，成功页回执按正常证明收口。
@@ -533,8 +521,6 @@ async fn postgres_return_take_unknown_still_present_requeues_without_double_take
             .expect("不报错")
     );
     assert_eq!(facts(pool, &take).await, done);
-
-    pool.close().await;
 }
 
 /// 无法判定的观察与不成立的前提都不改写事实：正常收口尚未接手（`take_pending`）、邮件整体缺失、
@@ -626,9 +612,8 @@ async fn postgres_return_take_unknown_undecidable_observations_change_nothing() 
     .bind(Uuid::new_v4())
     .bind(Uuid::new_v4().to_string())
     .bind(&take.mid)
-    .execute(pool)
-    .await
-    .expect("写入同邮件的其他处置意图");
+    .run(pool, "写入同邮件的其他处置意图")
+    .await;
     assert!(
         !store
             .requeue_unproven(
@@ -644,6 +629,4 @@ async fn postgres_return_take_unknown_undecidable_observations_change_nothing() 
         "同邮件互斥成立时不重新执行 Take"
     );
     assert_eq!(facts(pool, &take).await, unknown);
-
-    pool.close().await;
 }

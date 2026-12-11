@@ -17,6 +17,7 @@ use sqlx::{AssertSqlSafe, PgConnection, Row};
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 生成列清单；与本迁移提升的三个热键一一对应。
 const DERIVED_COLUMNS: [&str; 3] = ["payload_world", "payload_operation", "payload_template"];
@@ -34,9 +35,8 @@ async fn insert_delivery(connection: &mut PgConnection, payload: &str) -> Uuid {
     .bind(format!("w12-6:{id}"))
     .bind(format!("player-{id}"))
     .bind(payload)
-    .execute(&mut *connection)
-    .await
-    .expect("写入投递");
+    .run(&mut *connection, "写入投递")
+    .await;
     id
 }
 
@@ -49,9 +49,8 @@ async fn assert_columns_track_payload(connection: &mut PgConnection, id: Uuid) {
          FROM public.deliveries WHERE id = $1",
     )
     .bind(id)
-    .fetch_one(&mut *connection)
-    .await
-    .expect("读取投递列值");
+    .one(&mut *connection, "读取投递列值")
+    .await;
     for (column, key) in
         [("world", "world_key"), ("operation", "operation_key"), ("template", "template_key")]
     {
@@ -77,9 +76,8 @@ async fn postgres_delivery_payload_columns_derive_from_payload_only() {
          ORDER BY column_name",
     )
     .bind(DERIVED_COLUMNS.map(str::to_owned).to_vec())
-    .fetch_all(&mut *connection)
-    .await
-    .expect("读取列定义");
+    .all(&mut *connection, "读取列定义")
+    .await;
     assert_eq!(generated.len(), DERIVED_COLUMNS.len(), "三个生成列必须都存在");
     for row in &generated {
         let column: String = row.get("column_name");
@@ -105,9 +103,8 @@ async fn postgres_delivery_payload_columns_derive_from_payload_only() {
     // 更新 payload 后生成列随推导重算；payload 仍是唯一写入面。
     sqlx::query("UPDATE public.deliveries SET payload = payload || '{\"world\":\"isekai\"}'::jsonb WHERE id = $1")
         .bind(partial)
-        .execute(&mut *connection)
-        .await
-        .expect("追加 payload 键");
+        .run(&mut *connection, "追加 payload 键")
+        .await;
     assert_columns_track_payload(&mut connection, partial).await;
 
     // 直接写生成列必须被数据库拒绝（SQLSTATE 428C9：不能给生成列赋非 DEFAULT 值）。
@@ -116,10 +113,7 @@ async fn postgres_delivery_payload_columns_derive_from_payload_only() {
         .execute(&mut *connection)
         .await
         .expect_err("直接写生成列必须失败");
-    assert_eq!(
-        error.as_database_error().and_then(sqlx::error::DatabaseError::code).as_deref(),
-        Some("428C9")
-    );
+    support::fixtures::assert_sqlstate(&error, "428C9", "直接写生成列");
 
     // 迁移回填等价性：全表没有任何一行与 payload 派生结果不一致。
     let drift: i64 = sqlx::query(
@@ -128,9 +122,8 @@ async fn postgres_delivery_payload_columns_derive_from_payload_only() {
             OR payload_operation IS DISTINCT FROM payload ->> 'operation'
             OR payload_template IS DISTINCT FROM payload ->> 'template'",
     )
-    .fetch_one(&mut *connection)
+    .one(&mut *connection, "统计漂移行")
     .await
-    .expect("统计漂移行")
     .get(0);
     assert_eq!(drift, 0, "生成列不得与 payload 漂移");
 
@@ -140,9 +133,8 @@ async fn postgres_delivery_payload_columns_derive_from_payload_only() {
             AND has_column_privilege('auction_runtime', 'public.deliveries', 'payload_operation', 'SELECT')
             AND has_column_privilege('auction_runtime', 'public.deliveries', 'payload_template', 'SELECT')",
     )
-    .fetch_one(&mut *connection)
+    .one(&mut *connection, "读取运行账号列权限")
     .await
-    .expect("读取运行账号列权限")
     .get(0);
     assert!(readable, "auction_runtime 必须能读取新列");
 
@@ -155,7 +147,6 @@ async fn postgres_delivery_snapshot_proof_ignores_derived_columns() {
     let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let mut connection = pool.acquire().await.expect("获取测试连接");
-
     let id = insert_delivery(
         &mut connection,
         r#"{"world":"main","operation":"send","template":"settlement_winner_equipment_cod",
@@ -174,9 +165,8 @@ async fn postgres_delivery_snapshot_proof_ignores_derived_columns() {
          FROM public.deliveries d WHERE d.id = $1",
     )
     .bind(id)
-    .execute(&mut *connection)
-    .await
-    .expect("构造升级前形状快照");
+    .run(&mut *connection, "构造升级前形状快照")
+    .await;
 
     let equality = delivery_snapshot_equality_sql();
     let matches_pre_upgrade: bool = sqlx::query(AssertSqlSafe(format!(
@@ -184,9 +174,8 @@ async fn postgres_delivery_snapshot_proof_ignores_derived_columns() {
          FROM public.deliveries d CROSS JOIN pre_upgrade_snapshot x WHERE d.id = $1"
     )))
     .bind(id)
-    .fetch_one(&mut *connection)
+    .one(&mut *connection, "求值升级前快照")
     .await
-    .expect("求值升级前快照")
     .get(0);
     assert!(matches_pre_upgrade, "升级前写入的整行证据必须继续成立");
 
@@ -197,9 +186,8 @@ async fn postgres_delivery_snapshot_proof_ignores_derived_columns() {
          FROM public.deliveries d WHERE d.id = $1",
     )
     .bind(id)
-    .fetch_one(&mut *connection)
+    .one(&mut *connection, "比较整行 JSON")
     .await
-    .expect("比较整行 JSON")
     .get(0);
     assert!(row_has_derived, "整行 JSON 必须包含三个派生列");
 
@@ -229,9 +217,8 @@ async fn postgres_delivery_sweep_index_uses_derived_columns() {
                 now() - interval '2 hours', now() - interval '1 hour'
          FROM generate_series(1, 400) AS g",
     )
-    .execute(&mut *connection)
-    .await
-    .expect("写入维护态投递");
+    .run(&mut *connection, "写入维护态投递")
+    .await;
     sqlx::query("ANALYZE public.deliveries").execute(&mut *connection).await.expect("更新统计");
 
     let sweep = "SELECT d.id FROM public.deliveries d
@@ -241,9 +228,8 @@ async fn postgres_delivery_sweep_index_uses_derived_columns() {
                    AND COALESCE(d.payload_world,'main')='main'
                  ORDER BY COALESCE(d.payload_world,'main'), d.created_at, d.id LIMIT 50";
     let plan: Vec<String> = sqlx::query(AssertSqlSafe(format!("EXPLAIN {sweep}")))
-        .fetch_all(&mut *connection)
+        .all(&mut *connection, "读取维护扫描执行计划")
         .await
-        .expect("读取维护扫描执行计划")
         .iter()
         .map(|row| row.get::<String, _>(0))
         .collect();
@@ -255,9 +241,8 @@ async fn postgres_delivery_sweep_index_uses_derived_columns() {
 
     // 列形式与 payload 表达式在既有数据集上必须给出同一集合。
     let column_ids: Vec<Uuid> = sqlx::query(AssertSqlSafe(sweep.to_owned()))
-        .fetch_all(&mut *connection)
+        .all(&mut *connection, "列形式维护扫描")
         .await
-        .expect("列形式维护扫描")
         .iter()
         .map(|row| row.get::<Uuid, _>("id"))
         .collect();
@@ -269,9 +254,8 @@ async fn postgres_delivery_sweep_index_uses_derived_columns() {
            AND COALESCE(d.payload ->> 'world','main')='main'
          ORDER BY COALESCE(d.payload ->> 'world','main'), d.created_at, d.id LIMIT 50",
     )
-    .fetch_all(&mut *connection)
+    .all(&mut *connection, "payload 表达式维护扫描")
     .await
-    .expect("payload 表达式维护扫描")
     .iter()
     .map(|row| row.get::<Uuid, _>("id"))
     .collect();
@@ -320,9 +304,8 @@ async fn postgres_recovery_pending_fence_zero_is_read_and_blocked() {
     let (status, fencing_version): (String, i64) =
         sqlx::query_as("SELECT status, fencing_version FROM public.deliveries WHERE id = $1")
             .bind(id)
-            .fetch_one(&mut *connection)
-            .await
-            .expect("读取阻塞后的投递");
+            .one(&mut *connection, "读取阻塞后的投递")
+            .await;
     assert_eq!(status, "manual_reconcile");
     assert_eq!(fencing_version, 1, "阻塞推进一次 fence");
     drop(connection);

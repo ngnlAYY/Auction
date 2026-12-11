@@ -31,6 +31,7 @@ use super::{insert_inbound, insert_sent_fulfillment, last_event};
 use crate::recovery_returns::{insert_sale, settlement_minute};
 use crate::support;
 use crate::support::doubles::SystemClock;
+use crate::support::query_ext::FetchExt;
 
 /// 被退回的货款原正文（Bot 冻结的结算正文）；证据只保存它的规范摘要。
 const ORIGINAL: &str = "Your auction payout is attached.\n\nAmount: 90 Credits";
@@ -250,7 +251,6 @@ async fn postgres_return_take_receipt_settles_through_sweep() {
     // 同一结论再巡检一轮：投递已收口，不再是候选，不重复入账。
     assert_eq!(sweep_with(&store, MoogleMailboxReturnTake::Taken, session.binding()).await, 0);
     assert_eq!(facts(pool, &take).await, after);
-    pool.close().await;
 }
 
 /// 除案件版本外，观察事件不改写状态、动作、投递或资金。
@@ -293,9 +293,7 @@ async fn postgres_return_take_unproven_receipt_stays_unknown() {
     assert_eq!(kind, "take_observed");
     assert_eq!(details["observation"], json!("receipt_unproven"));
     let takes: i64 = sqlx::query_scalar("SELECT count(*) FROM public.settlement_return_takes")
-        .fetch_one(pool)
-        .await
-        .expect("计数");
+        .one(pool, "计数")
+        .await;
     assert_eq!(takes, 0);
-    pool.close().await;
 }

@@ -46,6 +46,7 @@ use super::sweep::{MailSession, seed_mail_session, take_into_sending};
 use super::{evidence, insert_inbound};
 use crate::recovery_returns::{CodSale, insert_sale, settlement_minute};
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// insert_sale 写入的卖方货款金额 M。
 pub(super) const AMOUNT: i64 = 90;
@@ -128,9 +129,8 @@ pub(super) async fn seed_funded_sale(
     )
     .bind(UID)
     .bind(if strict { "strict_cash" } else { "record_only" })
-    .execute(pool)
-    .await
-    .expect("写入资金账户");
+    .run(pool, "写入资金账户")
+    .await;
     sqlx::query(
         "INSERT INTO public.lot_settlements
             (lot_id, end_price, listed_price, buyer_amount, seller_amount, tax_amount,
@@ -139,9 +139,8 @@ pub(super) async fn seed_funded_sale(
     )
     .bind(sale.lot_id)
     .bind(AMOUNT)
-    .execute(pool)
-    .await
-    .expect("写入结算明细");
+    .run(pool, "写入结算明细")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_funding_lots
             (lot_id, uid, payment_obligation_id, source_kind, disposition)
@@ -150,18 +149,16 @@ pub(super) async fn seed_funded_sale(
     .bind(sale.lot_id)
     .bind(UID)
     .bind(sale.payment_obligation)
-    .execute(pool)
-    .await
-    .expect("写入资金化 lot");
+    .run(pool, "写入资金化 lot")
+    .await;
     // 退款义务在成交撤销后才可执行；这里没有恢复记录，直接置为可执行的退款。
     if kind == Kind::Refund {
         sqlx::query(
             "UPDATE public.settlement_obligations SET business_state = 'ready' WHERE id = $1",
         )
         .bind(sale.refund_obligation)
-        .execute(pool)
-        .await
-        .expect("退款可执行");
+        .run(pool, "退款可执行")
+        .await;
     }
     let allocation = Uuid::new_v4();
     sqlx::query(
@@ -175,9 +172,8 @@ pub(super) async fn seed_funded_sale(
     .bind(sale.lot_id)
     .bind(kind.obligation(&sale))
     .bind(kind.amount())
-    .execute(pool)
-    .await
-    .expect("写入可用货款分配");
+    .run(pool, "写入可用货款分配")
+    .await;
     for (obligation, state) in
         [(sale.payment_obligation, "satisfied"), (kind.obligation(&sale), "pending")]
     {
@@ -188,9 +184,8 @@ pub(super) async fn seed_funded_sale(
         )
         .bind(obligation)
         .bind(state)
-        .execute(pool)
-        .await
-        .expect("写入履约");
+        .run(pool, "写入履约")
+        .await;
     }
     (sale, allocation)
 }
@@ -498,9 +493,8 @@ async fn resending(
         "SELECT delivery_id FROM public.settlement_return_actions WHERE return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取 Take 投递");
+    .one(pool, "读取 Take 投递")
+    .await;
     let take_expectation = DeliveryTakeExpectation {
         world_id: "main".to_owned(),
         external_mail_id: mid.to_owned(),
@@ -581,9 +575,8 @@ pub(super) async fn allocation_state(
         "SELECT state, amount, delivery_id FROM public.settlement_funding_allocations WHERE id = $1",
     )
     .bind(allocation)
-    .fetch_one(pool)
+    .one(pool, "读取分配")
     .await
-    .expect("读取分配")
 }
 
 /// 账户的资金分录与来源汇总：(spent 合计, return 合计, transfer 条数, 来源条数, 返还事实条数)。
@@ -600,9 +593,8 @@ pub(super) async fn ledger(pool: &PgPool) -> (i64, i64, i64, i64, i64) {
             (SELECT count(*) FROM public.settlement_funding_returns)",
     )
     .bind(UID)
-    .fetch_one(pool)
+    .one(pool, "读取资金分录")
     .await
-    .expect("读取资金分录")
 }
 
 /// 补寄成功后收口本案。
@@ -659,27 +651,24 @@ async fn postgres_return_cash_resend_conserves_funding() {
             "SELECT kind, source_key, amount FROM public.settlement_funding_sources WHERE uid = $1",
         )
         .bind(UID)
-        .fetch_one(pool)
-        .await
-        .expect("读取返还来源");
+        .one(pool, "读取返还来源")
+        .await;
         assert_eq!(source, ("returned_delivery".to_owned(), resending.original, amount), "{label}");
         // 分配只有本义务这一份，用途不变（退款没有再从货款转换）。
         let allocations: Vec<(String, i64)> = sqlx::query_as(
             "SELECT purpose, amount FROM public.settlement_funding_allocations WHERE uid = $1",
         )
         .bind(UID)
-        .fetch_all(pool)
-        .await
-        .expect("读取分配");
+        .all(pool, "读取分配")
+        .await;
         assert_eq!(allocations, [(kind.purpose().to_owned(), amount)], "{label}");
         let bindings: Vec<Uuid> = sqlx::query_scalar(
             "SELECT delivery_id FROM public.settlement_funding_delivery_bindings
              WHERE allocation_id = $1 ORDER BY recorded_at, delivery_id",
         )
         .bind(resending.allocation)
-        .fetch_all(pool)
-        .await
-        .expect("读取派发资金绑定");
+        .all(pool, "读取派发资金绑定")
+        .await;
         assert_eq!(
             bindings,
             [resending.original, resending.resend],
@@ -743,12 +732,13 @@ async fn postgres_old_dispatch_cannot_mutate_new_funding() {
         .await
         .expect("旧派发预览");
     assert!(!preview.eligible, "旧派发不具备人工 Sent 准入");
-    let fence: i64 =
-        sqlx::query_scalar("SELECT fencing_version FROM public.deliveries WHERE id = $1")
-            .bind(resending.original)
-            .fetch_one(pool)
-            .await
-            .expect("读取旧派发 fence");
+    let fence: i64 = scalar(
+        pool,
+        "SELECT fencing_version FROM public.deliveries WHERE id = $1",
+        resending.original,
+        "读取旧派发 fence",
+    )
+    .await;
     assert!(
         store
             .confirm_sent(
@@ -826,8 +816,6 @@ async fn postgres_old_dispatch_cannot_mutate_new_funding() {
     finish_resend(&store, &resending).await;
     let (spent, returned, ..) = ledger(pool).await;
     assert_eq!(spent - returned, AMOUNT, "净流出恰为 M");
-
-    pool.close().await;
 }
 
 async fn delivery_audits(pool: &PgPool, delivery: Uuid) -> i64 {
@@ -836,9 +824,8 @@ async fn delivery_audits(pool: &PgPool, delivery: Uuid) -> i64 {
          WHERE entity_type = 'delivery' AND entity_id = $1",
     )
     .bind(delivery.to_string())
-    .fetch_one(pool)
+    .one(pool, "读取投递审计")
     .await
-    .expect("读取投递审计")
 }
 
 /// 人工 Sent 证据：不领取的原额仍在，正文未变；时间取当前尝试的 sending 分钟与终态时刻。
@@ -850,9 +837,8 @@ async fn manual_evidence(
     let (sending_at, completed_at): (Option<Timestamp>, Option<Timestamp>) =
         sqlx::query_as("SELECT sending_at, completed_at FROM public.deliveries WHERE id = $1")
             .bind(delivery)
-            .fetch_one(pool)
-            .await
-            .expect("读取投递时窗");
+            .one(pool, "读取投递时窗")
+            .await;
     let sending_at = sending_at.expect("已进入 sending");
     let sent_minute =
         sending_at.with_second(0).and_then(|value| value.with_nanosecond(0)).expect("整分钟");
@@ -913,12 +899,13 @@ async fn postgres_return_resend_manual_sent_admission() {
     .expect("履约转人工对账");
 
     let evidence = manual_evidence(&resending, pool, resending.resend).await;
-    let fence: i64 =
-        sqlx::query_scalar("SELECT fencing_version FROM public.deliveries WHERE id = $1")
-            .bind(resending.resend)
-            .fetch_one(pool)
-            .await
-            .expect("读取当前 fence");
+    let fence: i64 = scalar(
+        pool,
+        "SELECT fencing_version FROM public.deliveries WHERE id = $1",
+        resending.resend,
+        "读取当前 fence",
+    )
+    .await;
     let reference = format!("sent_reference_sighting:{}", evidence.external_mail_id);
     let mut observation = json!({
         "mid": evidence.external_mail_id,
@@ -986,9 +973,8 @@ async fn postgres_return_resend_manual_sent_admission() {
         "SELECT original_snapshot FROM public.delivery_sent_confirmations WHERE command_id = $1",
     )
     .bind(command.command_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取追加的确认快照");
+    .one(pool, "读取追加的确认快照")
+    .await;
     assert_eq!(snapshot["sent_observation_reference"], reference);
     assert_eq!(
         snapshot["delivery"]["result_metadata"]["sent_reference_sighting"]["remaining_equipment_ids"],
@@ -997,9 +983,8 @@ async fn postgres_return_resend_manual_sent_admission() {
 
     sqlx::query("UPDATE public.deliveries SET result_metadata = result_metadata - 'sent_reference_sighting' WHERE id = $1")
         .bind(resending.resend)
-        .execute(pool)
-        .await
-        .expect("模拟确认后可变观察消失");
+        .run(pool, "模拟确认后可变观察消失")
+        .await;
     let replay = store.confirm_sent(command, Some(&reference)).await.expect("同参原样重放");
     assert!(replay.replayed);
     assert_eq!(replay.command_id, confirmed.command_id);
@@ -1019,6 +1004,4 @@ async fn postgres_return_resend_manual_sent_admission() {
     );
     let (spent, returned, transfers, ..) = ledger(pool).await;
     assert_eq!((spent - returned, transfers), (AMOUNT, 0), "净流出恰为 M，没有转移");
-
-    pool.close().await;
 }

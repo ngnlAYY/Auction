@@ -21,6 +21,7 @@ use super::flows::{PAYOUT, handle, returned_payout, seed_spent_payout};
 use super::last_event;
 use crate::support;
 use crate::support::lock_waiters::blocked_by_observed;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 与结算退件 Take 竞争同一邮件的另一方。
 #[derive(Debug, Clone, Copy)]
@@ -89,9 +90,8 @@ async fn intents(pool: &PgPool, mid: &str) -> Vec<String> {
          ORDER BY origin_kind",
     )
     .bind(mid)
-    .fetch_all(pool)
+    .all(pool, "读取处置意图")
     .await
-    .expect("读取处置意图")
 }
 
 /// 一轮竞争：`return_first` 为真时结算退件 Take 先排队、先提交。
@@ -113,13 +113,11 @@ async fn race(
     let mut holder = pool.acquire().await.expect("取得持锁连接");
     sqlx::query("BEGIN").execute(&mut *holder).await.expect("开启持锁事务");
     sqlx::query("SELECT id FROM public.worlds WHERE id = 'main' FOR UPDATE")
-        .execute(&mut *holder)
-        .await
-        .expect("持有 world 行锁");
+        .run(&mut *holder, "持有 world 行锁")
+        .await;
     let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut *holder)
-        .await
-        .expect("读取 world 锁持有会话");
+        .one(&mut *holder, "读取 world 锁持有会话")
+        .await;
 
     let activate = {
         let store = Arc::clone(store);
@@ -160,9 +158,8 @@ async fn race(
          WHERE c.return_mail_id = $1",
     )
     .bind(returned.case)
-    .fetch_one(pool)
-    .await
-    .expect("读取案件与动作");
+    .one(pool, "读取案件与动作")
+    .await;
     let label = format!("{competitor:?} return_first={return_first}");
     if return_first {
         assert!(competition.is_err(), "后到的另一方必须被拒绝（{label}）");

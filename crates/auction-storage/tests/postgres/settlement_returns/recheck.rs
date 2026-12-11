@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use super::{evidence, insert_inbound};
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 写入一条 Worker 心跳：与 Worker 发布同一 TTL（30 秒），`ttl` 为距过期的剩余秒数，为负时已
 /// 过期；观察时刻为过期时刻减 30 秒。
@@ -41,9 +42,8 @@ pub(super) async fn worker_heartbeat(
     .bind(status)
     .bind(ttl as f64)
     .bind(details)
-    .execute(pool)
-    .await
-    .expect("写入 Worker 心跳");
+    .run(pool, "写入 Worker 心跳")
+    .await;
 }
 
 async fn unavailable(store: &auction_storage::DatabaseStore, case: Uuid) -> bool {
@@ -122,9 +122,8 @@ async fn postgres_recheck_pending_detail_reports_unavailable_capability() {
         "SELECT case_version FROM public.settlement_return_cases WHERE return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取案件版本");
+    .one(pool, "读取案件版本")
+    .await;
 
     // 能力恢复：同一在线 Worker 声明 main。
     worker_heartbeat(
@@ -140,9 +139,8 @@ async fn postgres_recheck_pending_detail_reports_unavailable_capability() {
         "SELECT case_version FROM public.settlement_return_cases WHERE return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取案件版本");
+    .one(pool, "读取案件版本")
+    .await;
     assert_eq!(version_after, version_before, "能力说明只读，不改变案件");
 
     // 待核验案件照常被领取并写回；之后不再是待核验，不显示说明。
@@ -167,8 +165,6 @@ async fn postgres_recheck_pending_detail_reports_unavailable_capability() {
     )
     .await;
     assert!(!unavailable(&store, case).await, "回到隔离后不显示核验能力说明");
-
-    pool.close().await;
 }
 
 /// 建立一件待重新核验的未绑定案件。
@@ -239,6 +235,4 @@ async fn postgres_recheck_capability_heartbeat_grace_boundaries() {
     )
     .await;
     assert!(unavailable(&store, case).await, "最近一次心跳不再声明该世界");
-
-    pool.close().await;
 }

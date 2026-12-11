@@ -24,6 +24,7 @@ use uuid::Uuid;
 use super::evidence_rejections::insert_manual_send;
 use super::fence::{claim_due, claim_for, fence_outcome};
 use crate::support;
+use crate::support::query_ext::RunExt;
 
 /// 升级前已发布 Admin 页面（v0.1.5）解码投递时认可的来源闭集（`valid_origin_kind`）；独立抄录，
 /// 代表仍在浏览器里运行的旧 decoder。
@@ -96,9 +97,8 @@ async fn insert_pending_to(
         .bind(return_mail_id)
         .bind(&external_mail_id)
         .bind(created_at)
-        .execute(&mut *transaction)
-        .await
-        .expect("写入退件入站邮件");
+        .run(&mut *transaction, "写入退件入站邮件")
+        .await;
         sqlx::query(
             "INSERT INTO public.settlement_return_evidence
                 (return_mail_id, match_state, reason_code, recorded_at)
@@ -106,9 +106,8 @@ async fn insert_pending_to(
         )
         .bind(return_mail_id)
         .bind(created_at)
-        .execute(&mut *transaction)
-        .await
-        .expect("写入退件证据");
+        .run(&mut *transaction, "写入退件证据")
+        .await;
         sqlx::query(
             "INSERT INTO public.settlement_return_cases
                 (return_mail_id, world_id, status, reason_code, resend_limit, created_at, updated_at)
@@ -116,9 +115,8 @@ async fn insert_pending_to(
         )
         .bind(return_mail_id)
         .bind(created_at)
-        .execute(&mut *transaction)
-        .await
-        .expect("写入退件案件");
+        .run(&mut *transaction, "写入退件案件")
+        .await;
         sqlx::query(
             "INSERT INTO public.deliveries
                 (id, command_id, request_digest, origin_kind, origin_id, recipient, payload,
@@ -134,9 +132,8 @@ async fn insert_pending_to(
         .bind(&payload)
         .bind(activate_command_id)
         .bind(created_at)
-        .execute(&mut *transaction)
-        .await
-        .expect("写入绑定退件案件的 Take 投递");
+        .run(&mut *transaction, "写入绑定退件案件的 Take 投递")
+        .await;
         sqlx::query(
             "INSERT INTO public.settlement_return_actions
                 (return_mail_id, world_id, source_external_mail_id, expected_credits, expected_cod,
@@ -146,9 +143,8 @@ async fn insert_pending_to(
         .bind(return_mail_id)
         .bind(&external_mail_id)
         .bind(created_at)
-        .execute(&mut *transaction)
-        .await
-        .expect("写入待推进的 Take action");
+        .run(&mut *transaction, "写入待推进的 Take action")
+        .await;
         sqlx::query(
             "UPDATE public.settlement_return_actions
              SET execution_state = 'enqueued', delivery_id = $2, prepare_command_id = $3,
@@ -163,9 +159,8 @@ async fn insert_pending_to(
         .bind(prepare_command_id)
         .bind(activate_command_id)
         .bind(created_at)
-        .execute(&mut *transaction)
-        .await
-        .expect("按生命周期推进 Take action 并绑定投递");
+        .run(&mut *transaction, "按生命周期推进 Take action 并绑定投递")
+        .await;
         transaction.commit().await.expect("提交完整退件 Take 夹具");
         return id;
     }
@@ -185,9 +180,8 @@ async fn insert_pending_to(
     .bind(recipient)
     .bind(payload)
     .bind(created_at)
-    .execute(pool)
-    .await
-    .expect("写入投递");
+    .run(pool, "写入投递")
+    .await;
     id
 }
 
@@ -440,9 +434,8 @@ async fn seed_system_sender_user(pool: &PgPool) -> Uuid {
     support::fixtures::seed_user(pool, user_id, SYSTEM_SENDER).await;
     sqlx::query("UPDATE public.users SET game_player_id = username WHERE id = $1")
         .bind(user_id)
-        .execute(pool)
-        .await
-        .expect("写入游戏身份");
+        .run(pool, "写入游戏身份")
+        .await;
     user_id
 }
 

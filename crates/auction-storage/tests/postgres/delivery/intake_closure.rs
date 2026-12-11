@@ -23,6 +23,7 @@ use crate::settlement::{
     SELLER, SOLD, Settled, record_equipment_cod_inventory_failure, seed, settle_through_ports,
 };
 use crate::support;
+use crate::support::query_ext::{RunExt, scalar};
 
 const MID: &str = "5550001";
 
@@ -61,9 +62,8 @@ async fn mark_succeeded(admin: &PgPool, delivery_id: Uuid, operation: &str, meta
     .bind(now - Duration::minutes(20))
     .bind(format!("mooglemail:main:{operation}:{MID}"))
     .bind(metadata)
-    .execute(admin)
-    .await
-    .expect("置投递成功");
+    .run(admin, "置投递成功")
+    .await;
 }
 
 async fn set_delivery_ids(admin: &PgPool, ids: &[Uuid]) {
@@ -74,9 +74,8 @@ async fn set_delivery_ids(admin: &PgPool, ids: &[Uuid]) {
     )
     .bind(json!(ids.iter().map(Uuid::to_string).collect::<Vec<_>>()))
     .bind(MID)
-    .execute(admin)
-    .await
-    .expect("改写入站决定的投递列表");
+    .run(admin, "改写入站决定的投递列表")
+    .await;
 }
 
 async fn blockers(store: &DatabaseStore, lot_id: Uuid) -> Vec<String> {
@@ -85,9 +84,7 @@ async fn blockers(store: &DatabaseStore, lot_id: Uuid) -> Vec<String> {
 
 #[tokio::test]
 async fn postgres_intake_take_with_receipt_closes_the_asset_conflict_gate() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let admin = database.maintenance_store().await.expect("以维护账号连接");
-    let service = database.store().await.expect("以运行账号连接");
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
     let seeded = seed(&admin).await;
     let Settled { claim, now, .. } = settle_through_ports(&admin, &service, &seeded).await;
     service.complete(claim, now).await.expect("完成结算 workflow");
@@ -96,9 +93,8 @@ async fn postgres_intake_take_with_receipt_closes_the_asset_conflict_gate() {
         "INSERT INTO public.settlement_funding_accounts (uid, status, state_version, accounting_mode)
          VALUES ('1001', 'ready', 1, 'record_only')",
     )
-    .execute(pool)
-    .await
-    .expect("写入只记账资金账户");
+    .run(pool, "写入只记账资金账户")
+    .await;
     record_equipment_cod_inventory_failure(&service, seeded.lots[SOLD]).await;
     let lot_id = seeded.lots[SOLD];
     let eid = seeded.external_ids[SOLD].clone();
@@ -114,20 +110,18 @@ async fn postgres_intake_take_with_receipt_closes_the_asset_conflict_gate() {
     )
     .bind(lot_id)
     .bind(MID)
-    .execute(admin_pool)
-    .await
-    .expect("把寄售来源改为邮件投稿");
-    let submission_id: Uuid =
-        sqlx::query_scalar("SELECT submission_id FROM public.lots WHERE id = $1")
-            .bind(lot_id)
-            .fetch_one(admin_pool)
-            .await
-            .expect("读取投稿");
-    let auction_id: Uuid = sqlx::query_scalar("SELECT auction_id FROM public.lots WHERE id = $1")
-        .bind(lot_id)
-        .fetch_one(admin_pool)
-        .await
-        .expect("读取场次");
+    .run(admin_pool, "把寄售来源改为邮件投稿")
+    .await;
+    let submission_id: Uuid = scalar(
+        admin_pool,
+        "SELECT submission_id FROM public.lots WHERE id = $1",
+        lot_id,
+        "读取投稿",
+    )
+    .await;
+    let auction_id: Uuid =
+        scalar(admin_pool, "SELECT auction_id FROM public.lots WHERE id = $1", lot_id, "读取场次")
+            .await;
     let take =
         service.enqueue(command(MailDeliveryOperation::Take, &eid)).await.expect("take 入队");
     let receipt =
@@ -152,9 +146,8 @@ async fn postgres_intake_take_with_receipt_closes_the_asset_conflict_gate() {
         "receipt_enqueued": true,
     }))
     .bind(SELLER)
-    .execute(admin_pool)
-    .await
-    .expect("写入入站决定");
+    .run(admin_pool, "写入入站决定")
+    .await;
     let proof = |kind: &str| {
         json!({
             "proof": "action_removed_or_success_page",
@@ -186,9 +179,8 @@ async fn postgres_intake_take_with_receipt_closes_the_asset_conflict_gate() {
          WHERE id = $1",
     )
     .bind(take.delivery_id)
-    .execute(admin_pool)
-    .await
-    .expect("破坏 take 证明");
+    .run(admin_pool, "破坏 take 证明")
+    .await;
     assert_eq!(blockers(&service, lot_id).await, conflict, "take 证明不成立仍判冲突");
 
     service.postgres_pool().close().await;

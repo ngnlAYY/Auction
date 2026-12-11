@@ -15,6 +15,7 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const MAILBOX: &str = "wakeup-mailbox";
 const MANUAL_KEY_SUBJECT: &str = "补充说明：登录 key 幽默 符号! 手工设置的密码含有各种字符";
@@ -74,9 +75,8 @@ async fn postgres_mail_poll_renewal_rejects_a_lease_expired_by_database_time() {
     )
     .bind(MAILBOX)
     .bind(expired_at)
-    .execute(pool)
-    .await
-    .expect("使轮询租约过期");
+    .run(pool, "使轮询租约过期")
+    .await;
     assert!(
         MailPollStore::renew(
             &store,
@@ -95,11 +95,9 @@ async fn postgres_mail_poll_renewal_rejects_a_lease_expired_by_database_time() {
     .bind(MAILBOX)
     .bind(expired_at)
     .bind(renewed_at)
-    .fetch_one(pool)
-    .await
-    .expect("核对续租与拒绝后的时间");
+    .one(pool, "核对续租与拒绝后的时间")
+    .await;
     assert!(matches, "续期使用调用方时间，拒绝的续期不得改写租约");
-    pool.close().await;
 }
 
 fn batch(
@@ -161,7 +159,6 @@ async fn postgres_mail_batch_commit_wakes_delivery_only_with_deliveries() {
     drop(wakeup);
     store.postgres_pool().close().await;
 }
-
 #[tokio::test]
 async fn postgres_mail_subject_redaction_preserves_staged_identity() {
     let (_database, store) = support::TestDatabase::runtime().await;
@@ -272,7 +269,6 @@ async fn postgres_mail_subject_redaction_preserves_staged_identity() {
     }
     store.postgres_pool().close().await;
 }
-
 #[tokio::test]
 async fn postgres_admin_mail_reads_scrub_legacy_subjects() {
     let (_database, store) = support::TestDatabase::runtime().await;
@@ -358,7 +354,6 @@ async fn postgres_admin_mail_reads_scrub_legacy_subjects() {
     }
     store.postgres_pool().close().await;
 }
-
 #[tokio::test]
 async fn postgres_admin_mail_reads_replace_invalid_legacy_display_fields() {
     let (database, store) = support::TestDatabase::runtime().await;
@@ -426,5 +421,4 @@ async fn postgres_admin_mail_reads_replace_invalid_legacy_display_fields() {
     .await
     .unwrap();
     assert_eq!(stored, (mailbox, mid.to_owned(), world.to_owned(), decision));
-    pool.close().await;
 }

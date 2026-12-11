@@ -42,6 +42,7 @@ use crate::recovery_confirm::{confirmation, fulfillment};
 use crate::settlement_returns::flows::{handle, take_through};
 use crate::settlement_returns::{evidence, insert_inbound};
 use crate::support;
+use crate::support::query_ext::{FetchExt, scalar};
 
 /// 记账模式下投递领取的同 session 证据：资金账户 UID、共享邮件凭据与 generation 1；不观察余额。
 fn delivery_evidence(
@@ -153,9 +154,8 @@ async fn refund_allocation(pool: &PgPool, refund: Uuid) -> (String, String, i64)
     )
     .bind(FUNDING_UID)
     .bind(refund)
-    .fetch_one(pool)
+    .one(pool, "读取退款分配")
     .await
-    .expect("读取退款分配")
 }
 
 async fn audits(pool: &PgPool, recovery_id: Uuid, action: &str) -> i64 {
@@ -165,9 +165,8 @@ async fn audits(pool: &PgPool, recovery_id: Uuid, action: &str) -> i64 {
     )
     .bind(recovery_id.to_string())
     .bind(action)
-    .fetch_one(pool)
+    .one(pool, "读取恢复审计")
     .await
-    .expect("读取恢复审计")
 }
 
 /// 真实链路 `equipment_recovered → refunding → 退款退回 → Take → held`：恢复记录以独立完成事实
@@ -246,19 +245,19 @@ async fn postgres_returned_refund_held_in_custody_completes_recovery_independent
         0,
         "不冒充退款已完成"
     );
-    let completed_at: Option<auction_time::Timestamp> =
-        sqlx::query_scalar("SELECT completed_at FROM public.settlement_recoveries WHERE id = $1")
-            .bind(sale.recovery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取完成时刻");
+    let completed_at: Option<auction_time::Timestamp> = scalar(
+        pool,
+        "SELECT completed_at FROM public.settlement_recoveries WHERE id = $1",
+        sale.recovery_id,
+        "读取完成时刻",
+    )
+    .await;
     let proven_at: auction_time::Timestamp = sqlx::query_scalar(
         "SELECT proven_at FROM public.settlement_return_takes WHERE return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取领回证明时刻");
+    .one(pool, "读取领回证明时刻")
+    .await;
     assert_eq!(completed_at, Some(proven_at), "完成时刻取领回证明时刻");
     assert_eq!(
         fulfillment(pool, sale.refund).await,
@@ -278,9 +277,8 @@ async fn postgres_returned_refund_held_in_custody_completes_recovery_independent
         "SELECT case_version FROM public.settlement_return_cases WHERE return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取案件版本");
+    .one(pool, "读取案件版本")
+    .await;
     assert_eq!(
         handle(&store, case, version, SettlementReturnAction::ResendFromCustody).await,
         SettlementReturnCaseStatus::ResendPending
@@ -350,9 +348,8 @@ async fn postgres_returned_refund_held_in_custody_completes_recovery_independent
     )
     .bind(resend)
     .bind(sale.refund)
-    .fetch_one(pool)
-    .await
-    .expect("读取补寄投递与派发历史");
+    .one(pool, "读取补寄投递与派发历史")
+    .await;
     assert_eq!(
         (status.as_str(), authorized_by),
         ("pending", Some(case)),

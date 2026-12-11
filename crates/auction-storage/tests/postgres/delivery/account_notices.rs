@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use super::fence::sent_result;
 use crate::support;
+use crate::support::query_ext::{FetchExt, scalar};
 
 fn rekey_command(
     template: MailNotificationTemplate,
@@ -82,9 +83,8 @@ async fn postgres_rekey_key_notice_enqueues_with_user_key_reference() {
          FROM public.deliveries WHERE id = $1",
     )
     .bind(result.delivery_id)
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取 rekey 投递");
+    .one(store.postgres_pool(), "读取 rekey 投递")
+    .await;
     assert_eq!(status, "pending");
     assert_eq!(payload_user, Some(user_id.to_string()));
     assert_eq!(template.as_deref(), Some("rekey_key"));
@@ -98,12 +98,13 @@ async fn postgres_rekey_key_notice_enqueues_with_user_key_reference() {
         rekey_command(MailNotificationTemplate::RekeyResult, "not_registered", Some(user_id));
     let invalid_command_id = invalid.command_id;
     assert!(store.enqueue_within_limit(invalid, rekey_limit()).await.is_err());
-    let written: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM public.deliveries WHERE command_id = $1)")
-            .bind(invalid_command_id.as_uuid())
-            .fetch_one(store.postgres_pool())
-            .await
-            .expect("读取被拒命令");
+    let written: bool = scalar(
+        store.postgres_pool(),
+        "SELECT EXISTS (SELECT 1 FROM public.deliveries WHERE command_id = $1)",
+        invalid_command_id.as_uuid(),
+        "读取被拒命令",
+    )
+    .await;
     assert!(!written, "被拒的 rekey_result 不得写入 outbox");
     store.postgres_pool().close().await;
 }

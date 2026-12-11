@@ -29,6 +29,7 @@ use super::flows::{PAYOUT, returned_payout, returned_payout_with_credits, seed_s
 use super::{evidence, insert_inbound, insert_sent_fulfillment, take_delivery};
 use crate::recovery_returns::{insert_sale, settlement_minute};
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 async fn handle(
     store: &auction_storage::DatabaseStore,
@@ -62,17 +63,12 @@ async fn case_state(pool: &PgPool, case: Uuid) -> (String, i64, Option<String>, 
          FROM public.settlement_return_cases WHERE return_mail_id = $1",
     )
     .bind(case)
-    .fetch_one(pool)
+    .one(pool, "读取案件")
     .await
-    .expect("读取案件")
 }
 
 async fn scalar(pool: &PgPool, sql: &str, id: Uuid) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_owned()))
-        .bind(id)
-        .fetch_one(pool)
-        .await
-        .expect("读取计数")
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_owned())).bind(id).one(pool, "读取计数").await
 }
 
 /// 以直接 SQL 模拟投递 Worker 执行 Take 后的终态：成功时写入与传输层一致的动作证明，否则写结果
@@ -98,9 +94,8 @@ async fn finish_take(pool: &PgPool, delivery: Uuid, succeeded: bool) {
     )
     .bind(delivery)
     .bind(succeeded)
-    .execute(pool)
-    .await
-    .expect("模拟 Take 终态");
+    .run(pool, "模拟 Take 终态")
+    .await;
 }
 
 /// 四种处置的证据都建案；未知义务、空投递不会被联表丢失；列表总数、筛选与待办计数一致，详情的
@@ -223,8 +218,6 @@ async fn postgres_return_cases_include_quarantined_and_terminal_evidence() {
         store.settlement_return_detail(Uuid::new_v4()).await,
         Err(ApplicationError::SettlementReturn(SettlementReturnError::NotFound))
     );
-
-    pool.close().await;
 }
 
 /// 同 ID 同请求重放原结果；同 ID 不同请求冲突；陈旧版本拒绝；两个并发命令只成功一项，且只建立
@@ -304,8 +297,6 @@ async fn postgres_return_handle_is_idempotent_and_versioned() {
         1
     );
     assert_eq!(case_state(pool, other.case).await.1, 2);
-
-    pool.close().await;
 }
 
 /// 来源、绑定或资产不成立的退件不能领取：untrusted、unbound、资产不符分别给出类型化错误，
@@ -386,8 +377,6 @@ async fn postgres_return_action_requires_exact_authenticated_binding() {
             .await
             .expect("核对隔离记录");
     assert_eq!(acknowledged.status, SettlementReturnCaseStatus::Reviewed);
-
-    pool.close().await;
 }
 
 /// 同一邮件已有其他来源的领取或退回意图时，领回命令按动作冲突拒绝；Take 已提交后入站流程也不能
@@ -417,9 +406,8 @@ async fn postgres_return_take_conflicts_with_intake_and_recovery() {
     .bind(Uuid::new_v4())
     .bind(Uuid::new_v4())
     .bind(Uuid::new_v4())
-    .execute(pool)
-    .await
-    .expect("写入恢复 Take");
+    .run(pool, "写入恢复 Take")
+    .await;
     assert_eq!(
         business(
             handle(
@@ -452,9 +440,8 @@ async fn postgres_return_take_conflicts_with_intake_and_recovery() {
         "SELECT origin_kind, status, recipient FROM public.deliveries WHERE id = $1",
     )
     .bind(take)
-    .fetch_one(pool)
-    .await
-    .expect("读取 Take 投递");
+    .one(pool, "读取 Take 投递")
+    .await;
     assert_eq!(
         (origin.as_str(), status.as_str(), recipient.as_str()),
         ("settlement_return_action", "pending", "MoogleMail"),
@@ -478,8 +465,6 @@ async fn postgres_return_take_conflicts_with_intake_and_recovery() {
         notification_body: None,
     };
     assert!(store.enqueue(intake).await.is_err(), "入站领取必须与结算退件 Take 互斥");
-
-    pool.close().await;
 }
 
 /// Take 结果未知：动作转人工、案件停在 take_unknown；不写领回事实与资金返还，不新建 Send；投递台
@@ -534,18 +519,16 @@ async fn postgres_return_take_unknown_never_restores_funds() {
         "SELECT state, delivery_id FROM public.settlement_funding_allocations WHERE id = $1",
     )
     .bind(allocation)
-    .fetch_one(pool)
-    .await
-    .expect("读取分配");
+    .one(pool, "读取分配")
+    .await;
     assert_eq!((state.as_str(), delivery), ("spent", Some(returned.delivery)), "未知不恢复资金");
     let (fulfillment, dispatch): (String, i32) = sqlx::query_as(
         "SELECT execution_state, dispatch_no FROM public.settlement_obligation_fulfillments
          WHERE obligation_id = $1",
     )
     .bind(returned.sale.seller_obligation)
-    .fetch_one(pool)
-    .await
-    .expect("读取履约");
+    .one(pool, "读取履约")
+    .await;
     assert_eq!((fulfillment.as_str(), dispatch), ("manual_reconcile", 1), "不授权补寄");
     assert_eq!(
         scalar(pool, "SELECT count(*) FROM public.deliveries WHERE $1 IS NOT NULL", take).await,
@@ -590,6 +573,4 @@ async fn postgres_return_take_unknown_never_restores_funds() {
         };
         assert!(DeliveryAdminPort::execute(&store, command).await.is_err(), "{action:?} 必须拒绝");
     }
-
-    pool.close().await;
 }

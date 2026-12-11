@@ -65,6 +65,7 @@ use super::evidence_rejections::{
 };
 use crate::support;
 use crate::support::doubles::SystemClock;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 被调用即失败关闭；拍卖主循环只会因此记它自己的错误轮次，不触碰投递循环。
 fn inert<'a, T: Send + 'a>() -> ApplicationFuture<'a, T> {
@@ -440,9 +441,8 @@ async fn released(pool: &PgPool, delivery_id: Uuid) -> (String, Option<Uuid>, i6
          FROM public.deliveries AS delivery WHERE delivery.id = $1",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
+    .one(pool, "读取释放后的投递")
     .await
-    .expect("读取释放后的投递")
 }
 
 /// 三例共同的收口：只做了一次只读准备，发送 future 从未被 poll，原会话没有被撤销；投递按原
@@ -468,9 +468,8 @@ async fn postgres_worker_keeps_error_signal_when_fence_sql_fails_and_rolls_back(
     // 故障注入（维护账号，仅本测试库）：围栏先改 sending，再在冻结 Send 身份时以 42501 失败。
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
     sqlx::query("REVOKE INSERT ON public.delivery_send_attempts FROM auction_runtime")
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("收回 Send 尝试写入");
+        .run(maintenance.postgres_pool(), "收回 Send 尝试写入")
+        .await;
     maintenance.postgres_pool().close().await;
     let transport = ScriptedTransport::new(None);
 

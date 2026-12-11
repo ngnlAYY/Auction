@@ -14,6 +14,7 @@ use sqlx::PgPool;
 use super::fixture::{Sale, SaleSpec, insert_reclaiming_sale};
 use super::{confirmation, fulfillment};
 use crate::support;
+use crate::support::query_ext::RunExt;
 
 /// 预览只读，不需要已有资金账户；UID 形状合法即可。
 const PREVIEW_UID: &str = "7654321";
@@ -63,9 +64,8 @@ async fn plain_failure(pool: &PgPool, obligations: &[uuid::Uuid]) {
          WHERE obligation_id = ANY($1)",
     )
     .bind(obligations)
-    .execute(pool)
-    .await
-    .expect("改为普通失败");
+    .run(pool, "改为普通失败")
+    .await;
 }
 
 /// main 收回：原付款 `recovery_reclaimed`、卖方货款 `recovery_sale_voided` 与 `cod_returned`
@@ -94,8 +94,6 @@ async fn postgres_funding_preview_recognizes_main_reclaim_closure() {
     {
         assert!(after.iter().any(|blocker| blocker.ends_with(suffix)), "{suffix}：{after:?}");
     }
-
-    pool.close().await;
 }
 
 /// isekai 取消：载体付款 `recovery_cancelled`、交付与卖方货款 `recovery_sale_voided` 都由同一
@@ -120,8 +118,6 @@ async fn postgres_funding_preview_recognizes_isekai_cancel_closure() {
     plain_failure(pool, &[handoff]).await;
     let after = closure_blockers(&store, &sale).await;
     assert!(after.iter().any(|blocker| blocker.ends_with(":handoff_unproven")), "{after:?}");
-
-    pool.close().await;
 }
 
 /// COD 第三次退回：Worker 自动退回卖家，原付款 `cod_returned_three_times`、卖方货款
@@ -152,8 +148,6 @@ async fn postgres_funding_preview_recognizes_three_return_closure() {
     {
         assert!(blockers.iter().any(|blocker| blocker.ends_with(suffix)), "{suffix}：{blockers:?}");
     }
-
-    pool.close().await;
 }
 
 /// 失败码与三次退回收口相同、但没有任何处置事实的成交。
@@ -171,9 +165,8 @@ async fn sale_without_disposition(store: &DatabaseStore) -> Sale {
         )
         .bind(obligation)
         .bind(code)
-        .execute(pool)
-        .await
-        .expect("只改履约失败码");
+        .run(pool, "只改履约失败码")
+        .await;
     }
     forged
 }

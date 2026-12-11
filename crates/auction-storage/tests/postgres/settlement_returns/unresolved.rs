@@ -49,6 +49,7 @@ use super::{evidence, insert_inbound};
 use crate::recovery_returns::{CodSale, insert_sale};
 use crate::support;
 use crate::support::doubles::SystemClock;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// 原派发写出结果未知、随后被系统退回的一件现金退件。
 struct Unresolved {
@@ -118,9 +119,8 @@ async fn unresolved_return(
          FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(obligation)
-    .fetch_one(pool)
-    .await
-    .expect("读取履约人工对账时间");
+    .one(pool, "读取履约人工对账时间")
+    .await;
     assert!(shared_clock, "人工对账的完成与更新必须共用一个语句时刻");
     assert_eq!(
         allocation_state(pool, allocation).await,
@@ -167,17 +167,12 @@ async fn fulfillment(pool: &PgPool, obligation: Uuid) -> (String, Option<Uuid>, 
          FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(obligation)
-    .fetch_one(pool)
+    .one(pool, "读取履约")
     .await
-    .expect("读取履约")
 }
 
 async fn delivery_status(pool: &PgPool, delivery: Uuid) -> String {
-    sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-        .bind(delivery)
-        .fetch_one(pool)
-        .await
-        .expect("读取投递")
+    scalar(pool, "SELECT status FROM public.deliveries WHERE id = $1", delivery, "读取投递").await
 }
 
 async fn assert_delivery_completion_clock(pool: &PgPool, delivery: Uuid) {
@@ -185,9 +180,8 @@ async fn assert_delivery_completion_clock(pool: &PgPool, delivery: Uuid) {
         "SELECT (completed_at = updated_at) IS TRUE FROM public.deliveries WHERE id = $1",
     )
     .bind(delivery)
-    .fetch_one(pool)
-    .await
-    .expect("读取投递完成时间");
+    .one(pool, "读取投递完成时间")
+    .await;
     assert!(clock_shared, "投递完成与更新必须共用一个时刻");
 }
 
@@ -249,9 +243,8 @@ async fn hold_then_resend(store: &DatabaseStore, returned: &Unresolved, mid: &st
         "SELECT delivery_id FROM public.settlement_return_actions WHERE return_mail_id = $1",
     )
     .bind(returned.case)
-    .fetch_one(pool)
-    .await
-    .expect("读取 Take 投递");
+    .one(pool, "读取 Take 投递")
+    .await;
     let expectation = DeliveryTakeExpectation {
         world_id: "main".to_owned(),
         external_mail_id: mid.to_owned(),
@@ -313,9 +306,8 @@ async fn postgres_unknown_original_send_requires_auto_sent_recovery_before_dispo
             "SELECT sending_at, fencing_version FROM public.deliveries WHERE id = $1",
         )
         .bind(returned.original)
-        .fetch_one(pool)
-        .await
-        .expect("读取首寄时窗");
+        .one(pool, "读取首寄时窗")
+        .await;
         let sent_mid = format!("{}", 781_000 + sequence % 1_000);
         let recovered = store
             .bind_recovered_send(
@@ -374,9 +366,8 @@ async fn postgres_unknown_original_send_manual_sent_keeps_case_ownership() {
         "SELECT sending_at, completed_at, fencing_version FROM public.deliveries WHERE id = $1",
     )
     .bind(returned.original)
-    .fetch_one(pool)
-    .await
-    .expect("读取首寄时窗");
+    .one(pool, "读取首寄时窗")
+    .await;
     let evidence = ManualSentEvidence {
         schema_version: 1,
         world_id: "main".to_owned(),
@@ -445,7 +436,6 @@ async fn postgres_unknown_original_send_manual_sent_keeps_case_ownership() {
         "人工 Sent 证明不把已被退件绑定的履约改回等待领取"
     );
     hold_then_resend(&store, &returned, "996021", kind).await;
-    pool.close().await;
 }
 
 async fn seed_manual_sent_equipment(
@@ -463,9 +453,8 @@ async fn seed_equipment_sweep_session(pool: &PgPool) -> MailSession {
          VALUES ($1, 'ready', 'record_only')",
     )
     .bind(UID)
-    .execute(pool)
-    .await
-    .expect("写入资金账户");
+    .run(pool, "写入资金账户")
+    .await;
     session
 }
 
@@ -486,9 +475,8 @@ async fn seed_equipment_send(
          VALUES ($1, 100, 90, 100, 90, 10, 0, 0, 0)",
     )
     .bind(sale.lot_id)
-    .execute(pool)
-    .await
-    .expect("写入结算明细");
+    .run(pool, "写入结算明细")
+    .await;
 
     let delivery_id = Uuid::new_v4();
     let prepare_id = Uuid::new_v4();
@@ -539,9 +527,8 @@ async fn seed_equipment_send(
     .bind(completed_at)
     .bind(activate_id)
     .bind(sent_minute)
-    .execute(pool)
-    .await
-    .expect("写入结果未知的装备投递");
+    .run(pool, "写入结果未知的装备投递")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_obligation_fulfillments
             (obligation_id, execution_state, dispatch_world, delivery_operation, delivery_id,
@@ -553,9 +540,8 @@ async fn seed_equipment_send(
     )
     .bind(delivery_id)
     .bind(sale.payment_obligation)
-    .execute(pool)
-    .await
-    .expect("写入已转人工对账的履约");
+    .run(pool, "写入已转人工对账的履约")
+    .await;
     sqlx::query(
         "INSERT INTO public.delivery_send_attempts
             (delivery_id, fencing_version, command_id, request_digest, world_id, sending_at, expectation)
@@ -564,9 +550,8 @@ async fn seed_equipment_send(
     )
     .bind(delivery_id)
     .bind(sqlx::types::Json(&expectation))
-    .execute(pool)
-    .await
-    .expect("写入原发送围栏的冻结身份");
+    .run(pool, "写入原发送围栏的冻结身份")
+    .await;
 
     let command = SentConfirmationCommand {
         command_id: Uuid::new_v4(),
@@ -652,7 +637,6 @@ async fn postgres_manual_sent_confirmation_after_admin_failed_reports_stale_fenc
     assert_eq!(current.delivery.fencing_version, failure.snapshot.fencing_version);
     assert!(current.delivery.external_reference.is_none());
     assert!(current.evidence.iter().all(|item| item.reference != reference));
-    pool.close().await;
 }
 
 #[tokio::test]
@@ -703,7 +687,6 @@ async fn postgres_corrupt_sent_observed_at_is_unavailable_for_detail_and_confirm
         );
     }
     assert_eq!(delivery_status(pool, delivery_id).await, "manual_reconcile");
-    pool.close().await;
 }
 
 #[tokio::test]
@@ -801,19 +784,16 @@ async fn postgres_manual_sent_equipment_rejects_overwritten_evidence_and_same_co
         "SELECT status, fencing_version, external_reference FROM public.deliveries WHERE id=$1",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
-    .await
-    .expect("核对投递未推进");
+    .one(pool, "核对投递未推进")
+    .await;
     assert_eq!(state, ("manual_reconcile".to_owned(), fence, None));
     let bound: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM public.delivery_sent_bindings WHERE delivery_id=$1)",
     )
     .bind(delivery_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取 MID 绑定");
+    .one(pool, "读取 MID 绑定")
+    .await;
     assert!(!bound);
-    pool.close().await;
 }
 
 struct FailedSentMailbox {
@@ -1041,9 +1021,8 @@ async fn postgres_failed_sent_sweep_records_once_and_corrects_matching_equipment
                    ON f.delivery_id=d.id WHERE d.id=$1",
             )
             .bind(command.delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取补采后的投递与履约");
+            .one(pool, "读取补采后的投递与履约")
+            .await;
             assert_eq!(
                 (row.0.as_str(), row.1, row.2, row.3.as_str()),
                 ("failed", command.expected_fencing_version, None, "failed")
@@ -1083,9 +1062,8 @@ async fn postgres_failed_sent_sweep_records_once_and_corrects_matching_equipment
                  FROM public.settlement_obligation_fulfillments WHERE delivery_id = $1",
             )
             .bind(command.delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取恢复后的履约时间");
+            .one(pool, "读取恢复后的履约时间")
+            .await;
             assert!(resumed_clock, "恢复履约的下次尝试与更新必须共用一个时刻");
         } else {
             assert_eq!(preview.blockers, ["observed_equipment_ids_mismatch"]);
@@ -1095,9 +1073,8 @@ async fn postgres_failed_sent_sweep_records_once_and_corrects_matching_equipment
                 "SELECT EXISTS(SELECT 1 FROM public.delivery_sent_bindings WHERE delivery_id=$1)",
             )
             .bind(command.delivery_id)
-            .fetch_one(pool)
-            .await
-            .expect("核对没有 MID 绑定");
+            .one(pool, "核对没有 MID 绑定")
+            .await;
             assert!(!bound);
             assert_matches!(
                 store
@@ -1144,16 +1121,14 @@ async fn postgres_failed_sent_sweep_respects_manual_budget_and_current_failure()
          FROM (SELECT gen_random_uuid()::text AS reference FROM generate_series(1,20)) fixture",
     )
     .bind(mailbox.entry.sent_at)
-    .execute(pool)
-    .await
-    .expect("填满原人工对账预算");
+    .run(pool, "填满原人工对账预算")
+    .await;
     let priority = failed_sent_sweep(&service).await;
     assert_eq!(priority.sent_candidates, 20);
     assert_eq!(mailbox.detail_reads.load(Ordering::Relaxed), 0);
     sqlx::query("UPDATE public.deliveries SET status='failed' WHERE recipient='OtherBuyer'")
-        .execute(pool)
-        .await
-        .expect("移除人工对账测试候选");
+        .run(pool, "移除人工对账测试候选")
+        .await;
 
     assert_eq!(failed_sent_sweep(&service).await.sent_state_failed, 1);
     assert_eq!(failed_sent_sweep(&service).await.sent_state_failed, 0);
@@ -1165,23 +1140,20 @@ async fn postgres_failed_sent_sweep_respects_manual_budget_and_current_failure()
          FROM public.deliveries d WHERE d.id=$1",
     )
     .bind(command.delivery_id)
-    .fetch_one(pool)
-    .await
-    .expect("核对失败读取仍持久登记且没有实见记录");
+    .one(pool, "核对失败读取仍持久登记且没有实见记录")
+    .await;
     assert_eq!(persisted, (false, 1));
 
     sqlx::query("UPDATE public.deliveries SET fencing_version=fencing_version+1 WHERE id=$1")
         .bind(command.delivery_id)
-        .execute(pool)
-        .await
-        .expect("模拟失败结论已过期");
+        .run(pool, "模拟失败结论已过期")
+        .await;
     let slots =
         store.failed_sent_slots(None, mailbox.entry.sent_at, 10).await.expect("过期失败轮转");
     assert!(slots.iter().all(|slot| slot.target.is_none()));
     assert_eq!(failed_sent_sweep(&service).await.sent_candidates, 0);
     assert_eq!(mailbox.detail_reads.load(Ordering::Relaxed), 1);
     assert_eq!(mailbox.list_reads.load(Ordering::Relaxed), 4);
-    pool.close().await;
 }
 
 #[tokio::test]
@@ -1209,9 +1181,8 @@ async fn postgres_failed_sent_sweep_skips_corrupt_observation_and_advances_curso
     )
     .bind(bad.delivery_id)
     .bind(&corrupt)
-    .execute(pool)
-    .await
-    .expect("写入不同 MID 的损坏历史观察");
+    .run(pool, "写入不同 MID 的损坏历史观察")
+    .await;
 
     let slots = store.failed_sent_slots(None, oldest, 2).await.expect("按创建时间轮转");
     assert_eq!(slots.len(), 2);
@@ -1237,9 +1208,8 @@ async fn postgres_failed_sent_sweep_skips_corrupt_observation_and_advances_curso
     )
     .bind(bad.delivery_id)
     .bind(healthy.delivery_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取两条候选的持久事实");
+    .one(pool, "读取两条候选的持久事实")
+    .await;
     assert_eq!(bad_metadata["mailbox_sweep"], corrupt);
     assert!(bad_metadata.get("sent_reference_sighting").is_none());
     assert!(!attempted);
@@ -1262,5 +1232,4 @@ async fn postgres_failed_sent_sweep_skips_corrupt_observation_and_advances_curso
     assert_eq!(next[0].delivery_id, bad.delivery_id);
     assert_eq!(failed_sent_sweep(&service).await.sent_observed, 0);
     assert_eq!(mailbox.detail_reads.load(Ordering::Relaxed), 1);
-    pool.close().await;
 }

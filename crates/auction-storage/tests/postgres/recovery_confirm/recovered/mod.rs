@@ -42,6 +42,7 @@ use self::fixture::{
 use super::fixture::recovery_state;
 use super::{closure_audits, confirmation, dispositions, fulfillment};
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// 证据交给存储事务时附带的本地截止时刻。
 fn deadline() -> std::time::Instant {
@@ -66,11 +67,13 @@ async fn claim_refund(store: &DatabaseStore, refund: Uuid) -> SettlementFulfillm
 
 async fn recipient_version(pool: &PgPool, claim: &SettlementFulfillmentClaim) -> Option<u64> {
     let user = claim.recipient_user_id.expect("退款收件人是注册用户");
-    let version: i64 = sqlx::query_scalar("SELECT state_version FROM public.users WHERE id = $1")
-        .bind(user)
-        .fetch_one(pool)
-        .await
-        .expect("读取收件人版本");
+    let version: i64 = scalar(
+        pool,
+        "SELECT state_version FROM public.users WHERE id = $1",
+        user,
+        "读取收件人版本",
+    )
+    .await;
     u64::try_from(version).ok()
 }
 
@@ -79,17 +82,18 @@ async fn dormant(pool: &PgPool, obligation: Uuid) -> bool {
         "SELECT dormant FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(obligation)
-    .fetch_one(pool)
+    .one(pool, "读取或有未激活标记")
     .await
-    .expect("读取或有未激活标记")
 }
 
 async fn business_state(pool: &PgPool, obligation: Uuid) -> String {
-    sqlx::query_scalar("SELECT business_state FROM public.settlement_obligations WHERE id = $1")
-        .bind(obligation)
-        .fetch_one(pool)
-        .await
-        .expect("读取义务业务状态")
+    scalar(
+        pool,
+        "SELECT business_state FROM public.settlement_obligations WHERE id = $1",
+        obligation,
+        "读取义务业务状态",
+    )
+    .await
 }
 
 /// 确认之后的买方退款：真实资金转换把卖方用途改为退款用途（不新增收入），再经同一 claim 的
@@ -117,9 +121,8 @@ async fn fund_and_activate_refund(
     let (disposition,): (String,) =
         sqlx::query_as("SELECT disposition FROM public.settlement_funding_lots WHERE lot_id = $1")
             .bind(recovered.lot_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取资金化 lot");
+            .one(pool, "读取资金化 lot")
+            .await;
     assert_eq!(disposition, "refund");
     let allocations: Vec<(String, i64)> = sqlx::query_as(
         "SELECT purpose, amount FROM public.settlement_funding_allocations
@@ -127,9 +130,8 @@ async fn fund_and_activate_refund(
     )
     .bind(FUNDING_UID)
     .bind(recovered.lot_id)
-    .fetch_all(pool)
-    .await
-    .expect("读取资金分配");
+    .all(pool, "读取资金分配")
+    .await;
     assert_eq!(
         allocations,
         vec![("refund".to_owned(), 100), ("seller".to_owned(), 0), ("tax".to_owned(), 0)]
@@ -179,9 +181,8 @@ async fn fund_and_activate_refund(
     assert_eq!(fulfillment(pool, sale.refund).await, ("enqueued".to_owned(), None));
     let (status,): (String,) = sqlx::query_as("SELECT status FROM public.deliveries WHERE id = $1")
         .bind(prepared.delivery_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取退款投递");
+        .one(pool, "读取退款投递")
+        .await;
     assert_eq!(status, "pending");
     prepared.delivery_id
 }
@@ -228,12 +229,13 @@ async fn postgres_equipment_recovered_closes_dependents_and_funds_refund() {
     );
     assert_eq!(closure_audits(pool, sale).await, 2);
     for delivery in [recovered.handoff_delivery, recovered.take_delivery] {
-        let status: String =
-            sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
-                .bind(delivery)
-                .fetch_one(pool)
-                .await
-                .expect("读取投递");
+        let status: String = scalar(
+            pool,
+            "SELECT status FROM public.deliveries WHERE id = $1",
+            delivery,
+            "读取投递",
+        )
+        .await;
         assert_eq!(status, "succeeded", "原交付与 Take 投递不改写");
     }
     assert_eq!(business_state(pool, sale.refund).await, "ready");
@@ -265,9 +267,8 @@ async fn postgres_equipment_recovered_closes_dependents_and_funds_refund() {
          WHERE obligation_id = ANY($1)",
     )
     .bind(vec![recovered.handoff, sale.seller])
-    .execute(pool)
-    .await
-    .expect("改为普通失败");
+    .run(pool, "改为普通失败")
+    .await;
     let preview = store.preview_funding(FUNDING_UID.to_owned()).await.expect("funding 预览");
     assert_eq!(unproven(&preview.blockers), 2, "{:?}", preview.blockers);
 
@@ -293,9 +294,8 @@ async fn postgres_equipment_recovered_with_legacy_reference_proof_funds_refund()
          WHERE id = $1",
     )
     .bind(recovered.handoff_delivery)
-    .execute(pool)
-    .await
-    .expect("原交付只有旧格式引用恢复证明");
+    .run(pool, "原交付只有旧格式引用恢复证明")
+    .await;
 
     let result = store
         .confirm_recovery(confirmation(
@@ -493,9 +493,8 @@ async fn postgres_recovery_consumed_return_moves_delivery_out_of_collection_wait
          WHERE id = $1",
     )
     .bind(recovered.sale.recovery_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取当前退件");
+    .one(pool, "读取当前退件")
+    .await;
     let point = |mail: Option<Uuid>, mid: Option<String>, stage: &'static str| {
         sqlx::query(
             "UPDATE public.settlement_recoveries
@@ -546,9 +545,8 @@ async fn postgres_recovery_consumed_return_moves_delivery_out_of_collection_wait
     )
     .bind(return_mail)
     .bind(recovered.sale.payment.to_string())
-    .execute(pool)
-    .await
-    .expect("退件改为载体付款来源");
+    .run(pool, "退件改为载体付款来源")
+    .await;
     assert_eq!(
         collection(snapshot_at(&store, DispositionReadMode::Classified).await),
         (1, 1, 0, vec![recovered.handoff]),

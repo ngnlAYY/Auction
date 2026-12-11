@@ -18,6 +18,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::super::fixture::{Sale, SaleSpec, insert_reclaiming_sale};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 资金账户与证据身份共用的认证 UID。
 pub(crate) const FUNDING_UID: &str = "7003";
@@ -58,9 +59,8 @@ pub(crate) async fn insert_recovered_sale(pool: &PgPool, sequence: i64) -> Recov
          WHERE recovery.id = $1",
     )
     .bind(sale.recovery_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取恢复记录身份");
+    .one(pool, "读取恢复记录身份")
+    .await;
 
     // 买家已付载体 COD：付款履约以 Sent 领取证明满足，交付义务随之就绪。
     sqlx::query(
@@ -72,14 +72,12 @@ pub(crate) async fn insert_recovered_sale(pool: &PgPool, sequence: i64) -> Recov
     )
     .bind(sale.payment)
     .bind(created_at + Duration::minutes(10))
-    .execute(pool)
-    .await
-    .expect("载体付款已满足");
+    .run(pool, "载体付款已满足")
+    .await;
     sqlx::query("UPDATE public.settlement_obligations SET business_state = 'ready' WHERE id = $1")
         .bind(handoff)
-        .execute(pool)
-        .await
-        .expect("交付义务就绪");
+        .run(pool, "交付义务就绪")
+        .await;
 
     // 交付已在 isekai 寄出并有可信 Sent 证明，履约等待领取。
     let sent_at = created_at + Duration::minutes(15);
@@ -112,9 +110,8 @@ pub(crate) async fn insert_recovered_sale(pool: &PgPool, sequence: i64) -> Recov
     .bind(sent_at)
     .bind(format!("mooglemail:isekai:send:{}", 880_000_000 + sequence % 1_000_000))
     .bind(activate)
-    .execute(pool)
-    .await
-    .expect("写入原交付投递");
+    .run(pool, "写入原交付投递")
+    .await;
     sqlx::query(
         "UPDATE public.settlement_obligation_fulfillments
          SET execution_state = 'enqueued', delivery_id = $2, prepare_command_id = $3,
@@ -128,9 +125,8 @@ pub(crate) async fn insert_recovered_sale(pool: &PgPool, sequence: i64) -> Recov
     .bind(prepare)
     .bind(activate)
     .bind(sent_at)
-    .execute(pool)
-    .await
-    .expect("交付履约等待领取");
+    .run(pool, "交付履约等待领取")
+    .await;
 
     // 系统把交付退回 isekai 收件箱，恢复流程已消费这封退件。
     let return_mail = Uuid::new_v4();
@@ -154,9 +150,8 @@ pub(crate) async fn insert_recovered_sale(pool: &PgPool, sequence: i64) -> Recov
         "attachment_ids": [external_equipment_id.clone()],
     }))
     .bind(format!("[RTS] Auction equipment delivery [{handoff}]"))
-    .execute(pool)
-    .await
-    .expect("写入交付退件");
+    .run(pool, "写入交付退件")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recovery_return_consumptions
             (return_mail_id, recovery_id, recorded_at) VALUES ($1, $2, $3)",
@@ -164,9 +159,8 @@ pub(crate) async fn insert_recovered_sale(pool: &PgPool, sequence: i64) -> Recov
     .bind(return_mail)
     .bind(sale.recovery_id)
     .bind(returned_at)
-    .execute(pool)
-    .await
-    .expect("恢复流程消费交付退件");
+    .run(pool, "恢复流程消费交付退件")
+    .await;
 
     // 本轮 Take 改为按交付退件 MID 在 isekai 取回装备，恢复记录指向同一退件与证明。
     let take_delivery: Uuid = sqlx::query_scalar(
@@ -180,9 +174,8 @@ pub(crate) async fn insert_recovered_sale(pool: &PgPool, sequence: i64) -> Recov
     .bind(return_mail)
     .bind(&external_equipment_id)
     .bind(&return_mid)
-    .fetch_one(pool)
-    .await
-    .expect("改写为装备收回动作");
+    .one(pool, "改写为装备收回动作")
+    .await;
     sqlx::query(
         "UPDATE public.deliveries
          SET payload = jsonb_build_object('schema_version', 1, 'operation', 'take',
@@ -192,9 +185,8 @@ pub(crate) async fn insert_recovered_sale(pool: &PgPool, sequence: i64) -> Recov
     )
     .bind(take_delivery)
     .bind(&return_mid)
-    .execute(pool)
-    .await
-    .expect("Take 投递在 isekai 取回");
+    .run(pool, "Take 投递在 isekai 取回")
+    .await;
     sqlx::query(
         "UPDATE public.settlement_recoveries
          SET return_mail_id = $2, return_external_mail_id = $3, custody_proof_reference = $3
@@ -203,9 +195,8 @@ pub(crate) async fn insert_recovered_sale(pool: &PgPool, sequence: i64) -> Recov
     .bind(sale.recovery_id)
     .bind(return_mail)
     .bind(&return_mid)
-    .execute(pool)
-    .await
-    .expect("恢复记录指向交付退件");
+    .run(pool, "恢复记录指向交付退件")
+    .await;
 
     Recovered { sale, handoff, handoff_delivery, take_delivery, lot_id }
 }
@@ -229,17 +220,15 @@ pub(crate) async fn insert_relist_target(pool: &PgPool, sequence: i64) {
     .bind(auction)
     .bind(sequence + 1_000_000)
     .bind(at)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入草稿场次");
+    .run(&mut *transaction, "写入草稿场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.auction_intake_targets (world_id, auction_id, target_status)
          VALUES ('isekai', $1, 'draft')",
     )
     .bind(auction)
-    .execute(&mut *transaction)
-    .await
-    .expect("写入草稿接收目标");
+    .run(&mut *transaction, "写入草稿接收目标")
+    .await;
     transaction.commit().await.expect("提交草稿目标");
 }
 
@@ -251,9 +240,8 @@ pub(crate) async fn insert_funding(pool: &PgPool, recovered: &Recovered) -> Uuid
          VALUES ($1, 'ready', 1, 'record_only')",
     )
     .bind(FUNDING_UID)
-    .execute(pool)
-    .await
-    .expect("写入资金账户");
+    .run(pool, "写入资金账户")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_funding_lots (lot_id, uid, payment_obligation_id, source_kind)
          VALUES ($1, $2, $3, 'collected')",
@@ -261,9 +249,8 @@ pub(crate) async fn insert_funding(pool: &PgPool, recovered: &Recovered) -> Uuid
     .bind(recovered.lot_id)
     .bind(FUNDING_UID)
     .bind(recovered.sale.payment)
-    .execute(pool)
-    .await
-    .expect("写入资金化 lot");
+    .run(pool, "写入资金化 lot")
+    .await;
     for (purpose, obligation, amount) in
         [("seller", Some(recovered.sale.seller), 100_i64), ("tax", None, 0)]
     {
@@ -277,17 +264,15 @@ pub(crate) async fn insert_funding(pool: &PgPool, recovered: &Recovered) -> Uuid
         .bind(recovered.lot_id)
         .bind(obligation)
         .bind(amount)
-        .execute(pool)
-        .await
-        .expect("写入资金分配");
+        .run(pool, "写入资金分配")
+        .await;
     }
     sqlx::query(
         "INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
          VALUES ('mail_cookie', 1, clock_timestamp())",
     )
-    .execute(pool)
-    .await
-    .expect("写入邮件运行时 generation");
+    .run(pool, "写入邮件运行时 generation")
+    .await;
     let credential = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO public.credential_keys
@@ -299,9 +284,8 @@ pub(crate) async fn insert_funding(pool: &PgPool, recovered: &Recovered) -> Uuid
     .bind(credential)
     .bind(vec![1_u8])
     .bind(vec![0_u8; 12])
-    .execute(pool)
-    .await
-    .expect("写入共享邮件凭据");
+    .run(pool, "写入共享邮件凭据")
+    .await;
     credential
 }
 

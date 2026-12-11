@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::support::TestDatabase;
 use crate::support::disposition::{consignment_payload, deposit_repo};
+use crate::support::query_ext::FetchExt;
 
 /// 世界的证据会话 ID 由世界名派生。
 fn session_id(world: &str) -> Uuid {
@@ -169,9 +170,8 @@ async fn work_state(pool: &PgPool, work_id: Uuid) -> (String, i64, i64) {
          WHERE w.id = $1",
     )
     .bind(work_id)
-    .fetch_one(pool)
+    .one(pool, "读取处置工作")
     .await
-    .expect("读取处置工作")
 }
 
 async fn claim(

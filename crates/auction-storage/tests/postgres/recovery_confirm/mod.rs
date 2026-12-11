@@ -47,6 +47,7 @@ use uuid::Uuid;
 
 use self::fixture::{Sale, SaleSpec, exhausted_sale, insert_reclaiming_sale};
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 fn confirmation(sale: &Sale, action: RecoveryConfirmationAction) -> RecoveryConfirmationCommand {
     let reason =
@@ -78,9 +79,8 @@ async fn fulfillment(pool: &PgPool, obligation: Uuid) -> (String, Option<String>
          FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
     )
     .bind(obligation)
-    .fetch_one(pool)
+    .one(pool, "读取履约")
     .await
-    .expect("读取履约")
 }
 
 async fn dispositions(pool: &PgPool, delivery_id: Uuid) -> Vec<(String, Option<String>, String)> {
@@ -89,9 +89,8 @@ async fn dispositions(pool: &PgPool, delivery_id: Uuid) -> Vec<(String, Option<S
          WHERE delivery_id = $1 ORDER BY occurred_at",
     )
     .bind(delivery_id)
-    .fetch_all(pool)
+    .all(pool, "读取处置事实")
     .await
-    .expect("读取处置事实")
 }
 
 async fn closure_audits(pool: &PgPool, sale: &Sale) -> i64 {
@@ -101,9 +100,8 @@ async fn closure_audits(pool: &PgPool, sale: &Sale) -> i64 {
            AND metadata->>'recovery_id' = $1",
     )
     .bind(sale.recovery_id.to_string())
-    .fetch_one(pool)
+    .one(pool, "读取收口审计")
     .await
-    .expect("读取收口审计")
 }
 
 async fn claim_due(
@@ -161,9 +159,8 @@ async fn postgres_reclaim_confirmation_closes_payment_and_dependents() {
     assert_eq!(closure_audits(pool, &sale).await, 2);
     let (status,): (String,) = sqlx::query_as("SELECT status FROM public.deliveries WHERE id = $1")
         .bind(sale.payment_delivery)
-        .fetch_one(pool)
-        .await
-        .expect("读取原付款投递");
+        .one(pool, "读取原付款投递")
+        .await;
     assert_eq!(status, "succeeded", "原投递与发送证明不改写");
 
     // 旧 claim 不能再满足或退避：版本与 fence 已变化。
@@ -245,9 +242,8 @@ async fn postgres_reclaim_confirmation_rejects_unresolved_writes() {
         if sequence == 7_500_011 {
             sqlx::query(sqlx::AssertSqlSafe(setup))
                 .bind(sale.payment_delivery)
-                .execute(pool)
-                .await
-                .expect("模拟仍在队列中的原付款投递");
+                .run(pool, "模拟仍在队列中的原付款投递")
+                .await;
         } else {
             let other_delivery = Uuid::new_v4();
             sqlx::query(
@@ -259,15 +255,13 @@ async fn postgres_reclaim_confirmation_rejects_unresolved_writes() {
             )
             .bind(other_delivery)
             .bind(sale.seller.to_string())
-            .execute(pool)
-            .await
-            .expect("写入卖方货款投递");
+            .run(pool, "写入卖方货款投递")
+            .await;
             sqlx::query(sqlx::AssertSqlSafe(setup))
                 .bind(other_delivery)
                 .bind(sale.seller)
-                .execute(pool)
-                .await
-                .expect("模拟已开始执行的卖方货款");
+                .run(pool, "模拟已开始执行的卖方货款")
+                .await;
         }
         let error = store
             .confirm_recovery(confirmation(&sale, RecoveryConfirmationAction::Reclaimed))
@@ -286,9 +280,8 @@ async fn postgres_reclaim_confirmation_rejects_unresolved_writes() {
             "SELECT stage, resolution FROM public.settlement_recoveries WHERE id = $1",
         )
         .bind(sale.recovery_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取恢复记录");
+        .one(pool, "读取恢复记录")
+        .await;
         assert_eq!((stage.as_str(), resolution), ("reclaiming", None));
     }
 
@@ -322,9 +315,8 @@ async fn postgres_resolution_gates_claims_but_keeps_recovered_refunds() {
          WHERE obligation_id = $1",
     )
     .bind(recovered.payment)
-    .execute(pool)
-    .await
-    .expect("构造载体已付款");
+    .run(pool, "构造载体已付款")
+    .await;
     // 退款激活与清除或有未激活标记同事务，与恢复确认的激活写法一致。
     sqlx::query(
         "WITH activated AS (
@@ -335,9 +327,8 @@ async fn postgres_resolution_gates_claims_but_keeps_recovered_refunds() {
          WHERE obligation_id IN (SELECT id FROM activated)",
     )
     .bind(vec![handoff, recovered.refund])
-    .execute(pool)
-    .await
-    .expect("构造交付就绪与退款激活");
+    .run(pool, "构造交付就绪与退款激活")
+    .await;
     sqlx::query(
         "UPDATE public.settlement_recoveries
          SET stage = 'refunding', resolution = 'equipment_recovered',
@@ -345,9 +336,8 @@ async fn postgres_resolution_gates_claims_but_keeps_recovered_refunds() {
          WHERE id = $1",
     )
     .bind(recovered.recovery_id)
-    .execute(pool)
-    .await
-    .expect("构造 equipment_recovered");
+    .run(pool, "构造 equipment_recovered")
+    .await;
 
     let claimed: Vec<Uuid> =
         claim_due(&store).await.iter().map(|claim| claim.obligation_id.as_uuid()).collect();
@@ -391,9 +381,8 @@ async fn postgres_action_completion_rejects_completed_recovery_and_preserves_non
     )
     .bind(action_one)
     .bind(unattributed.recovery_id)
-    .execute(pool)
-    .await
-    .expect("写入待完成 buyer_blacklist action");
+    .run(pool, "写入待完成 buyer_blacklist action")
+    .await;
 
     let claim_now = Timestamp::now();
     let claim_one = RecoveryWorkStore::claim_due_action(
@@ -414,9 +403,8 @@ async fn postgres_action_completion_rejects_completed_recovery_and_preserves_non
     )
     .bind(unattributed.recovery_id)
     .bind(future_retry)
-    .execute(pool)
-    .await
-    .expect("设置非动作阻断码");
+    .run(pool, "设置非动作阻断码")
+    .await;
 
     RecoveryWorkStore::mark_action_satisfied(
         &store,
@@ -433,9 +421,8 @@ async fn postgres_action_completion_rejects_completed_recovery_and_preserves_non
         "SELECT blocking_code, next_attempt_at FROM public.settlement_recoveries WHERE id = $1",
     )
     .bind(unattributed.recovery_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取 recovery 阻断状态");
+    .one(pool, "读取 recovery 阻断状态")
+    .await;
     assert_eq!(blocking_after.as_deref(), Some("send_unattributed"), "非动作阻断码不得被抹掉");
     assert_eq!(next_after, Some(future_retry), "非动作重试时间不得被清空");
 
@@ -461,9 +448,8 @@ async fn postgres_action_completion_rejects_completed_recovery_and_preserves_non
     )
     .bind(action_two)
     .bind(completed.recovery_id)
-    .execute(pool)
-    .await
-    .expect("写入第二个待完成 action");
+    .run(pool, "写入第二个待完成 action")
+    .await;
 
     let claim_now = Timestamp::now();
     let claim_two = RecoveryWorkStore::claim_due_action(
@@ -487,9 +473,8 @@ async fn postgres_action_completion_rejects_completed_recovery_and_preserves_non
     )
     .bind(completed.recovery_id)
     .bind(completed_now)
-    .execute(pool)
-    .await
-    .expect("将 recovery 置为已终结");
+    .run(pool, "将 recovery 置为已终结")
+    .await;
 
     let err = RecoveryWorkStore::mark_action_satisfied(
         &store,
@@ -507,9 +492,8 @@ async fn postgres_action_completion_rejects_completed_recovery_and_preserves_non
         "SELECT execution_state FROM public.settlement_recovery_actions WHERE id = $1",
     )
     .bind(action_two)
-    .fetch_one(pool)
-    .await
-    .expect("读取第二个 action 状态");
+    .one(pool, "读取第二个 action 状态")
+    .await;
     assert_eq!(action_state, "pending", "失败关闭必须回滚 action 变更");
 
     store.postgres_pool().close().await;
@@ -551,9 +535,8 @@ async fn postgres_advance_due_relist_writes_audit_records_when_deferred_or_block
            AND action = 'auction.recovery.relist_deferred'",
     )
     .bind(deferred_sale.recovery_id.to_string())
-    .fetch_one(pool)
-    .await
-    .expect("读取 relist_deferred 审计");
+    .one(pool, "读取 relist_deferred 审计")
+    .await;
     assert_eq!(deferred_audits, 1);
 
     // 2. 异世界旧赛季不可重挂：block 分支写入 auction.recovery.relist_blocked。
@@ -580,9 +563,8 @@ async fn postgres_advance_due_relist_writes_audit_records_when_deferred_or_block
          WHERE id = $1",
     )
     .bind(blocked_sale.recovery_id)
-    .execute(pool)
-    .await
-    .expect("准备 blocked 候选");
+    .run(pool, "准备 blocked 候选")
+    .await;
     // 将另一条 main recovery 设为被 strong claim 阻塞前，先把 deferred_sale 的 next_attempt_at 推后以免队头抢占。
     sqlx::query(
         "UPDATE public.settlement_recoveries
@@ -590,9 +572,8 @@ async fn postgres_advance_due_relist_writes_audit_records_when_deferred_or_block
          WHERE id = $1",
     )
     .bind(deferred_sale.recovery_id)
-    .execute(pool)
-    .await
-    .expect("推后已延迟记录");
+    .run(pool, "推后已延迟记录")
+    .await;
     // 写入带有已开启收件窗口的后续赛季边界场次，触发 relist_season_closed 永久阻断。
     let draft_auction = Uuid::new_v4();
     let boundary_open = Timestamp::now() + Duration::days(1);
@@ -650,9 +631,8 @@ async fn postgres_advance_due_relist_writes_audit_records_when_deferred_or_block
            AND action = 'auction.recovery.relist_blocked'",
     )
     .bind(blocked_sale.recovery_id.to_string())
-    .fetch_one(pool)
-    .await
-    .expect("读取 relist_blocked 审计");
+    .one(pool, "读取 relist_blocked 审计")
+    .await;
     assert_eq!(blocked_audits, 1);
 
     store.postgres_pool().close().await;

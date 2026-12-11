@@ -9,6 +9,7 @@ use auction_time::{Duration, Timestamp};
 use super::binding::{created_at, freeze_current_attempt, insert_attempt};
 use super::fixture::{Sale, exhausted_sale};
 use crate::support;
+use crate::support::query_ext::RunExt;
 
 async fn blocker(store: &DatabaseStore, sale: &Sale) -> Option<String> {
     store
@@ -45,9 +46,8 @@ async fn postgres_recovery_report_explains_send_attribution_blockers() {
          WHERE id = $1",
     )
     .bind(sale.payment_delivery)
-    .execute(pool)
-    .await
-    .expect("退件之后确定未外写的一次尝试");
+    .run(pool, "退件之后确定未外写的一次尝试")
+    .await;
     assert_eq!(blocker(&store, &sale).await.as_deref(), Some("send_after_return"));
     store.advance_due_cod_return(Timestamp::now()).await.expect("推进").expect("阻断");
     assert_eq!(blocker(&store, &sale).await.as_deref(), Some("send_after_return"));
@@ -58,9 +58,8 @@ async fn postgres_recovery_report_explains_send_attribution_blockers() {
          VALUES ('main', '882001', $1, 1, 1)",
     )
     .bind(sale.payment_delivery)
-    .execute(pool)
-    .await
-    .expect("补上 Sent 绑定");
+    .run(pool, "补上 Sent 绑定")
+    .await;
     assert_eq!(blocker(&store, &sale).await, None, "Sent MID 证明归属成立");
 
     sqlx::query(
@@ -70,10 +69,7 @@ async fn postgres_recovery_report_explains_send_attribution_blockers() {
          WHERE id = $1",
     )
     .bind(sale.payment_delivery)
-    .execute(pool)
-    .await
-    .expect("原投递进入发送");
+    .run(pool, "原投递进入发送")
+    .await;
     assert_eq!(blocker(&store, &sale).await.as_deref(), Some("send_in_flight"));
-
-    pool.close().await;
 }

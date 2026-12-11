@@ -9,6 +9,7 @@ use auction_storage::delivery_admin_send_category;
 use serde_json::{Value, json};
 
 use crate::support;
+use crate::support::query_ext::FetchExt;
 
 /// 投递来源：通知来源、结算来源，以及闭集外的值（应落入 `manual`）。
 const ORIGINS: [&str; 10] = [
@@ -87,9 +88,8 @@ async fn postgres_send_category_projection_matches_sql_function() {
     )
     .bind(&origins)
     .bind(&cases)
-    .fetch_all(store.postgres_pool())
-    .await
-    .expect("批量读取 SQL 发送类别");
+    .all(store.postgres_pool(), "批量读取 SQL 发送类别")
+    .await;
 
     assert_eq!(categories.len(), cases.len());
     for ((origin, payload), sql_category) in origins.iter().zip(&cases).zip(categories) {

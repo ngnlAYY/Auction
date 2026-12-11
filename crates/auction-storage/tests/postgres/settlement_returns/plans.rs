@@ -18,6 +18,7 @@ use sqlx::{PgPool, Row};
 
 use crate::perf::{PlanSummary, explain, explain_generic, seed, write_report};
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 偿付报告事务的单条语句超时是 5 秒；合成历史远高于生产规模，每条查询仍只允许用掉其十分之一。
 const STATEMENT_BUDGET_MS: f64 = 500.0;
@@ -364,9 +365,8 @@ async fn expected_custody(pool: &PgPool) -> i64 {
          JOIN public.settlement_obligations AS o ON o.id = c.obligation_id
          WHERE c.status = 'held' AND o.obligation_kind IN ('seller_payout', 'buyer_refund')",
     )
-    .fetch_one(pool)
+    .one(pool, "统计代管负债")
     .await
-    .expect("统计代管负债")
 }
 
 /// 同一条查询分别以自定义计划与强制通用计划测量，按标签记入两张表。
@@ -405,9 +405,8 @@ async fn perf_settlement_return_solvency_and_list_plans() {
                 (SELECT count(*) FROM public.settlement_return_cases WHERE closed_at IS NULL),
                 (SELECT count(*) FROM public.settlement_return_takes)",
     )
-    .fetch_one(&pool)
-    .await
-    .expect("统计合成退件");
+    .one(&pool, "统计合成退件")
+    .await;
     assert_eq!(seeded, (SEEDED_CASES, SEEDED_OPEN_CASES, SEEDED_TAKES), "合成退件规模应与种子一致");
 
     // 结果先于计划核对：真实端口分别映射未结案首页与已结案的补寄案件。
@@ -455,9 +454,8 @@ async fn perf_settlement_return_solvency_and_list_plans() {
            AND cases.dispatch_no = 1 AND cases.resend_dispatch_no = 2
            AND fulfillment.dispatch_no = 2",
     )
-    .fetch_one(&pool)
-    .await
-    .expect("统计补寄案件原派发与当前履约派发");
+    .one(&pool, "统计补寄案件原派发与当前履约派发")
+    .await;
     assert_eq!(resent_page.total, resent_dispatches, "端口列表应覆盖全部第 2 次派发中的已结案补寄");
     let solvency_sql = auction_storage::solvency_benchmark_sql::solvency_world_sql();
     let (custody, before_take) = solvency_main(&pool, solvency_sql).await;
@@ -488,9 +486,8 @@ async fn perf_settlement_return_solvency_and_list_plans() {
              FROM public.settlement_return_takes WHERE credits > 0)
          WHERE world_id = 'main'",
     )
-    .execute(&owner_pool)
-    .await
-    .expect("把余额观察移到最新领回之前");
+    .run(&owner_pool, "把余额观察移到最新领回之前")
+    .await;
     let (_, window_before_take) = solvency_main(&pool, solvency_sql).await;
     assert!(window_before_take, "现金领回证明晚于余额观察时必须判定余额早于领回");
     measure(&pool, solvency_sql, "'main'", "solvency_main_take_window", &mut custom, &mut generic)
@@ -522,5 +519,4 @@ async fn perf_settlement_return_solvency_and_list_plans() {
     });
     let path = write_report("settlement-return-plans", &report).expect("持久化退件计划报告");
     println!("结算退件计划报告：{}", path.display());
-    pool.close().await;
 }
