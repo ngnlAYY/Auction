@@ -134,7 +134,7 @@ function MailIntakeRow(props: MailIntakeRowProps): JSX.Element {
   );
   return (
     <tr class="admin-mail__row">
-      <td>
+      <td data-label={t("admin-mail-external-id")}>
         <button
           class="admin-mail__detail-trigger"
           type="button"
@@ -147,30 +147,30 @@ function MailIntakeRow(props: MailIntakeRowProps): JSX.Element {
           </span>
         </button>
       </td>
-      <td>
+      <td data-label={t("admin-mail-intake-world")}>
         <TruncatedText value={adminWorldLabel(props.intake.world_id)} size="compact" />
       </td>
-      <td>
+      <td data-label={t("admin-mail-intake-from")}>
         <TruncatedText value={sender()} size="compact" />
       </td>
-      <td>
+      <td data-label={t("admin-mail-intake-subject")}>
         <TruncatedText value={subject()} size="wide" />
       </td>
-      <td>
+      <td data-label={t("admin-mail-intake-kind")}>
         <TruncatedText value={mailKindLabel(props.intake.kind)} />
       </td>
-      <td>
+      <td data-label={t("admin-mail-intake-status")}>
         <span class={mailStatusClass(props.intake.status)}>
           <TruncatedText value={mailStatusLabel(props.intake.status)} size="compact" />
         </span>
       </td>
-      <td>
+      <td data-label={t("admin-mail-intake-error")}>
         <TruncatedText value={decision()} size="wide" />
       </td>
-      <td>
+      <td data-label={t("admin-mail-original")}>
         <TruncatedText value={original()} size="compact" />
       </td>
-      <td>
+      <td data-label={t("admin-mail-intake-received")}>
         <Time value={props.intake.received_at} />
       </td>
     </tr>

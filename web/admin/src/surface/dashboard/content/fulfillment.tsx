@@ -11,7 +11,7 @@ import { tableValue } from "../../label-table";
 import { adminLotCodeFor } from "../../lots/presentation";
 import { adminWorldLabel } from "../../presentation";
 import type { DashboardDerived } from "./derived";
-import { Badge, Card, SemanticCard } from "./widgets";
+import { Badge, Card, DurationValue, SemanticCard } from "./widgets";
 
 /** 等待领取按整天展示寄出后的等待时长（向下取整）。 */
 const SECONDS_PER_DAY = 86_400;
@@ -95,9 +95,7 @@ export function FulfillmentPanel(props: FulfillmentPanelProps): JSX.Element {
               />
               <Card
                 label={t("dashboard-legacy-fulfillment-oldest-backlog")}
-                value={t("dashboard-legacy-duration-seconds", {
-                  seconds: current().oldest_backlog_age_seconds,
-                })}
+                value={<DurationValue seconds={current().oldest_backlog_age_seconds} />}
               />
             </div>
             {/* 已寄出、只等收件人领取的义务单列：不计入待处理，但“读不到”与“未领取”分开显示。
@@ -204,25 +202,31 @@ function OverdueList(props: OverdueListProps): JSX.Element {
             <For each={props.items} keyed={(item) => item.obligation_id}>
               {(item) => (
                 <tr>
-                  <td>
+                  <td data-label={t("dashboard-fulfillment-overdue-lot")}>
                     {t("admin-auctions-row-heading", {
                       world: adminWorldLabel(item().world),
                       number: item().auction_sequence,
                     })}{" "}
                     {overdueLotCode(item())}
                   </td>
-                  <td>{item().equipment_name}</td>
-                  <td>{overdueKindLabel(item().obligation_kind)}</td>
-                  <td>{item().recipient}</td>
-                  <td>
+                  <td data-label={t("dashboard-fulfillment-overdue-equipment")}>
+                    {item().equipment_name}
+                  </td>
+                  <td data-label={t("dashboard-fulfillment-overdue-kind")}>
+                    {overdueKindLabel(item().obligation_kind)}
+                  </td>
+                  <td data-label={t("dashboard-fulfillment-overdue-recipient")}>
+                    {item().recipient}
+                  </td>
+                  <td data-label={t("dashboard-fulfillment-overdue-sent-at")}>
                     <Time value={item().sent_at} />
                   </td>
-                  <td>
+                  <td data-label={t("dashboard-fulfillment-overdue-waited")}>
                     {t("dashboard-fulfillment-awaiting-days", {
                       days: Math.trunc(item().age_seconds / SECONDS_PER_DAY),
                     })}
                   </td>
-                  <td>
+                  <td data-label={t("dashboard-fulfillment-overdue-read")}>
                     {/* 没有读取失败记录只说明最近一次读取没有失败，不是“已读到、
                         确认未领取”的证据。 */}
                     <Show

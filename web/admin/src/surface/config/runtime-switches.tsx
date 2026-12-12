@@ -301,47 +301,62 @@ export function RuntimeSwitchCard(): JSX.Element {
                   {(intent) => (
                     <article class="admin-runtime-switches__entry">
                       <h3>{intent().name}</h3>
-                      <p>
-                        {t("admin-switches-intent")}
-                        {": "}
-                        {intent().operation ?? t("admin-switches-unset")}
-                        {" / "}
-                        {intent().value === null ? "—" : rustJsonText(intent().value)}
-                        {` / r${intent().revision}`}
-                      </p>
-                      <p>
-                        {t("admin-switches-expiry")}
-                        {": "}
-                        {displayTimestamp(intent().expires_at)}
-                      </p>
-                      <p>
-                        {t("admin-switches-actor")}
-                        {": "}
-                        {intent().actor_id ?? "—"}
-                        {" / "}
-                        {intent().entrypoint ?? "—"}
-                      </p>
-                      <p>
-                        {t("admin-switches-reason")}
-                        {": "}
-                        {intent().reason ?? "—"}
-                      </p>
-                      <For
-                        keyed={false}
-                        each={data().admin_applied.filter((value) => value.name === intent().name)}
-                      >
-                        {(applied) => (
-                          <p>
-                            {t("admin-switches-applied")}
-                            {": "}
-                            {rustJsonText(applied().effective_value)}
-                            {` / r${applied().revision} / `}
-                            {t("admin-switches-baseline")}
-                            {": "}
-                            {rustJsonText(applied().toml_baseline)}
-                          </p>
-                        )}
-                      </For>
+                      <dl class="admin-runtime-switches__facts">
+                        <div>
+                          <dt>{t("admin-switches-intent")}</dt>
+                          <dd>
+                            {intent().operation ?? t("admin-switches-unset")}
+                            {" / "}
+                            {intent().value === null ? "—" : rustJsonText(intent().value)}
+                            {` / r${intent().revision}`}
+                          </dd>
+                        </div>
+                        {/* 没有值的到期、操作者与原因行不占位；有值才显示。 */}
+                        <Show when={intent().expires_at !== null}>
+                          <div>
+                            <dt>{t("admin-switches-expiry")}</dt>
+                            <dd>{displayTimestamp(intent().expires_at)}</dd>
+                          </div>
+                        </Show>
+                        <Show when={intent().actor_id !== null || intent().entrypoint !== null}>
+                          <div>
+                            <dt>{t("admin-switches-actor")}</dt>
+                            <dd>
+                              {intent().actor_id ?? "—"}
+                              {" / "}
+                              {intent().entrypoint ?? "—"}
+                            </dd>
+                          </div>
+                        </Show>
+                        <Show when={intent().reason !== null}>
+                          <div>
+                            <dt>{t("admin-switches-reason")}</dt>
+                            <dd>{intent().reason}</dd>
+                          </div>
+                        </Show>
+                        <For
+                          keyed={false}
+                          each={data().admin_applied.filter(
+                            (value) => value.name === intent().name,
+                          )}
+                        >
+                          {(applied) => (
+                            <>
+                              <div>
+                                <dt>{t("admin-switches-applied")}</dt>
+                                <dd>
+                                  {rustJsonText(applied().effective_value)}
+                                  {` / r${applied().revision}`}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt>{t("admin-switches-baseline")}</dt>
+                                <dd>{rustJsonText(applied().toml_baseline)}</dd>
+                              </div>
+                            </>
+                          )}
+                        </For>
+                      </dl>
                     </article>
                   )}
                 </For>

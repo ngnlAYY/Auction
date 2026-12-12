@@ -51,6 +51,8 @@
     display: inline-flex;
     align-items: center;
     margin-inline-start: auto;
+    flex: none;
+    white-space: nowrap;
   }
 
   .admin-shell__nav--mobile {
@@ -65,9 +67,15 @@
     display: block;
   }
 
+  /* 三个分组高度悬殊：用多列流均衡分列（组内允许跨列），避免网格按行排布留下大块空白。 */
   .admin-shell__nav--mobile > .console-nav {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: block;
+    column-count: 2;
+    column-gap: var(--space-3);
+  }
+
+  .admin-shell__nav--mobile .console-nav__head {
+    break-after: avoid;
   }
 
   .admin-shell__nav--mobile .console-nav__link[aria-current="page"] .console-nav__icon {
@@ -326,6 +334,16 @@
     text-align: center;
   }
 
+  /* 表格内按钮被全局高度规则排除；cookies 卡片里的行内操作补足触控高度，时间与截断文字允许换行。 */
+  .admin-credentials-table .admin-credentials__row-actions > :is(button, a) {
+    min-block-size: var(--size-target);
+  }
+
+  .admin-credentials-table td :is(time, .shared-truncated-text) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   /* 通用单元格压缩只作默认值：:where 不增加权重，下方卡片布局的 padding: 0 才能生效。 */
   .admin-shell table :where(:is(th, td):not([colspan])) {
     padding-inline: clamp(1px, 0.6vw, var(--space-1));
@@ -423,8 +441,26 @@
     padding-block: var(--space-2);
   }
 
+  /* 顶栏退出按钮与语言下拉：文字不折行，语言名完整显示（共享规则把 select 限在 5.5rem）。 */
+  .admin-console .console-ticker .admin-shell__logout {
+    min-block-size: var(--size-target);
+    white-space: nowrap;
+  }
+
+  .admin-console .console-ticker .language-picker__select {
+    max-inline-size: 7.5rem;
+  }
+
+  .admin-console .console-ticker__right {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
   .admin-shell__logout,
   .admin-shell__nav a,
+  .admin-rules-tabs button,
+  .admin-rules-actions > button,
+  .admin-dashboard-page > .admin-dashboard-actions > button:is(.admin-btn-primary, .admin-btn-secondary),
   .admin-quick-link,
   .admin-dashboard-attention__actions a {
     min-block-size: var(--size-target);
@@ -483,6 +519,36 @@
 
   .admin-dashboard-page > .admin-dashboard-actions button {
     inline-size: 100%;
+  }
+
+  /* 纵向堆叠时 flex-basis 会变成高度：按钮保持自然高度，不被 10rem 撑成大色块。 */
+  .admin-dashboard-page > .admin-dashboard-actions > button {
+    flex: 0 0 auto;
+  }
+
+  /* /config 手机表单：单个主操作整行宽，同组多个按钮按 9rem 起均分换行。 */
+  .admin-runtime-switches > .admin-btn-secondary,
+  .admin-runtime-pause > button,
+  .admin-runtime-mm-notify > button {
+    inline-size: 100%;
+    justify-self: stretch;
+  }
+
+  .admin-config-form > .admin-panel__actions > button,
+  .admin-mail-template__actions > button {
+    flex: 1 1 9rem;
+  }
+
+  /* 配置指纹等长串在卡片里换行显示完整内容，不再用省略号截断。 */
+  .admin-config-facts p {
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  /* 常用操作的副文案手机上隐藏，释放首屏给分区健康信息；标题与 title 属性仍保留。 */
+  .admin-quick-link small {
+    display: none;
   }
 }
 

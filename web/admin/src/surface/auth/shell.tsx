@@ -181,13 +181,13 @@ export function AdminAuthenticatedShell(props: {
                   </a>
                   <header class="console-ticker">
                     <div class="console-ticker__left">
+                      <span class="console-ticker__dot" aria-hidden="true" />
+                      <span class="console-ticker__auction">{t("admin-brand")}</span>
                       <NavigationToggle
                         open={navigationOpen()}
                         onMount={(element) => navigationToggle.set(element)}
                         onToggle={() => navigationOpen.update((open) => !open)}
                       />
-                      <span class="console-ticker__dot" aria-hidden="true" />
-                      <span class="console-ticker__auction">{t("admin-brand")}</span>
                     </div>
                     <div class="console-ticker__right">
                       <AdminReadinessStatus state={props.readiness} />

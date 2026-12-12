@@ -304,6 +304,7 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
         <For each={SUPPORTED_LOCALES} keyed={(locale) => locale.code}>
           {(locale) => (
             <button
+              class="admin-btn-secondary"
               type="button"
               lang={locale().code}
               aria-pressed={locale().code === props.target ? "true" : "false"}

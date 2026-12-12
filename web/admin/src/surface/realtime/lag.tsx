@@ -38,15 +38,15 @@ export function RealtimeLagTable(props: { readonly page: RealtimeLagPage }): JSX
             >
               {(lag) => (
                 <tr class="admin-realtime__row">
-                  <td>
+                  <td data-label={t("realtime-consumer")}>
                     <TruncatedText value={lag().consumer_key} />
                   </td>
-                  <td>
+                  <td data-label={t("realtime-stream")}>
                     <TruncatedText value={lag().stream_key} />
                   </td>
-                  <td>{lag().offset}</td>
-                  <td>{lag().latest_sequence}</td>
-                  <td>{lag().lag}</td>
+                  <td data-label={t("realtime-offset")}>{lag().offset}</td>
+                  <td data-label={t("realtime-latest-sequence")}>{lag().latest_sequence}</td>
+                  <td data-label={t("realtime-lag")}>{lag().lag}</td>
                 </tr>
               )}
             </For>

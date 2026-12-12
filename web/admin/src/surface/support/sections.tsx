@@ -98,15 +98,21 @@ export function bids(bids: readonly AdminPlayerSupportBidResponse[]): JSX.Elemen
                 <For each={bids} keyed={false}>
                   {(bid) => (
                     <tr>
-                      <td>{lotLink(bid().auction_id, bid().lot_id)}</td>
-                      <td>{adminWorldLabel(bid().world_id)}</td>
-                      <td>{bid().lot_number}</td>
-                      <td>{formatCreditAmount(bid().amount)}</td>
-                      <td>
+                      <td data-label={t("support-lot")}>
+                        {lotLink(bid().auction_id, bid().lot_id)}
+                      </td>
+                      <td data-label={t("support-world")}>{adminWorldLabel(bid().world_id)}</td>
+                      <td data-label={t("support-lot-number")}>{bid().lot_number}</td>
+                      <td data-label={t("support-amount")}>{formatCreditAmount(bid().amount)}</td>
+                      <td data-label={t("support-mechanism")}>
                         <code>{bid().mechanism}</code>
                       </td>
-                      <td>{lotStatusLabel(bid().lot_status)}</td>
-                      <td>{formatAdminTime(bid().created_at)}</td>
+                      <td data-label={t("support-lot-status")}>
+                        {lotStatusLabel(bid().lot_status)}
+                      </td>
+                      <td data-label={t("support-created-at")}>
+                        {formatAdminTime(bid().created_at)}
+                      </td>
                     </tr>
                   )}
                 </For>
@@ -145,18 +151,22 @@ export function deals(deals: readonly AdminPlayerSupportDealResponse[]): JSX.Ele
                 <For each={deals} keyed={false}>
                   {(deal) => (
                     <tr>
-                      <td>{lotLink(deal().auction_id, deal().lot_id)}</td>
-                      <td>
+                      <td data-label={t("support-lot")}>
+                        {lotLink(deal().auction_id, deal().lot_id)}
+                      </td>
+                      <td data-label={t("support-equipment")}>
                         <TruncatedText
                           value={deal().equipment_name}
                           portal={true}
                           legacyDom={true}
                         />
                       </td>
-                      <td>{adminWorldLabel(deal().world_id)}</td>
-                      <td>{deal().lot_number}</td>
-                      <td>{formatCreditAmount(deal().final_price)}</td>
-                      <td>
+                      <td data-label={t("support-world")}>{adminWorldLabel(deal().world_id)}</td>
+                      <td data-label={t("support-lot-number")}>{deal().lot_number}</td>
+                      <td data-label={t("support-final-price")}>
+                        {formatCreditAmount(deal().final_price)}
+                      </td>
+                      <td data-label={t("support-ended-at")}>
                         <Show when={deal().effective_end_at} fallback={t("value-empty")}>
                           {(at) => <>{formatAdminTime(at())}</>}
                         </Show>
@@ -205,22 +215,26 @@ export function obligations(
                 <For each={obligations} keyed={false}>
                   {(obligation) => (
                     <tr>
-                      <td>
+                      <td data-label={t("support-obligation")}>
                         <TruncatedText
                           value={obligation().obligation_id}
                           portal={true}
                           legacyDom={true}
                         />
                       </td>
-                      <td>
+                      <td data-label={t("support-kind")}>
                         <code>{obligation().obligation_kind}</code>
                       </td>
-                      <td>{adminWorldLabel(obligation().world_id)}</td>
-                      <td>{formatCreditAmount(obligation().amount)}</td>
-                      <td>
+                      <td data-label={t("support-world")}>
+                        {adminWorldLabel(obligation().world_id)}
+                      </td>
+                      <td data-label={t("support-amount")}>
+                        {formatCreditAmount(obligation().amount)}
+                      </td>
+                      <td data-label={t("support-business-state")}>
                         <code>{obligation().business_state}</code>
                       </td>
-                      <td>
+                      <td data-label={t("support-fulfillment")}>
                         <Show when={obligation().fulfillment_state} fallback={t("value-empty")}>
                           {(state) => <code>{state()}</code>}
                         </Show>
@@ -231,7 +245,7 @@ export function obligations(
                           </span>
                         </Show>
                       </td>
-                      <td>
+                      <td data-label={t("support-delivery")}>
                         <Show when={obligation().delivery_id} fallback={t("value-empty")}>
                           {(deliveryId) => (
                             <Link href={`/deliveries/${deliveryId()}`}>
@@ -282,26 +296,30 @@ export function deliveries(deliveries: readonly Delivery[]): JSX.Element {
                 <For each={deliveries} keyed={false}>
                   {(delivery) => (
                     <tr>
-                      <td>
+                      <td data-label={t("delivery-id")}>
                         <Link href={`/deliveries/${delivery().id}`}>
                           {Array.from(delivery().id).slice(0, 8).join("")}
                         </Link>
                       </td>
-                      <td>
+                      <td data-label={t("delivery-to")}>
                         <TruncatedText
                           value={delivery().recipient}
                           portal={true}
                           legacyDom={true}
                         />
                       </td>
-                      <td>{delivery().template ?? t("value-empty")}</td>
-                      <td>
+                      <td data-label={t("delivery-template")}>
+                        {delivery().template ?? t("value-empty")}
+                      </td>
+                      <td data-label={t("delivery-category")}>
                         <Show when={delivery().category} fallback={t("value-empty")}>
                           {(category) => <>{deliveryCategoryLabel(category())}</>}
                         </Show>
                       </td>
-                      <td>{deliveryStatusLabel(delivery().status)}</td>
-                      <td>
+                      <td data-label={t("delivery-status")}>
+                        {deliveryStatusLabel(delivery().status)}
+                      </td>
+                      <td data-label={t("delivery-outcome")}>
                         <Show
                           when={delivery().retirement_reason}
                           fallback={
@@ -318,7 +336,9 @@ export function deliveries(deliveries: readonly Delivery[]): JSX.Element {
                           {(reason) => <>{t("delivery-outcome-retired", { reason: reason() })}</>}
                         </Show>
                       </td>
-                      <td>{formatAdminTime(delivery().created_at)}</td>
+                      <td data-label={t("support-created-at")}>
+                        {formatAdminTime(delivery().created_at)}
+                      </td>
                     </tr>
                   )}
                 </For>
@@ -366,22 +386,26 @@ export function notifications(
                 <For each={notifications} keyed={false}>
                   {(notification) => (
                     <tr>
-                      <td>
+                      <td data-label={t("support-notification")}>
                         <TruncatedText
                           value={notification().notification_id}
                           portal={true}
                           legacyDom={true}
                         />
                       </td>
-                      <td>
+                      <td data-label={t("support-channel")}>
                         <code>{notification().channel}</code>
                       </td>
-                      <td>{notification().kind ?? t("value-empty")}</td>
-                      <td>
+                      <td data-label={t("support-kind")}>
+                        {notification().kind ?? t("value-empty")}
+                      </td>
+                      <td data-label={t("delivery-status")}>
                         <code>{notification().state}</code>
                       </td>
-                      <td>{notification().state_reason ?? ""}</td>
-                      <td>
+                      <td data-label={t("delivery-outcome")}>
+                        {notification().state_reason ?? ""}
+                      </td>
+                      <td data-label={t("support-delivery")}>
                         <Show when={notification().channel === "mm"} fallback={t("value-empty")}>
                           <Show when={notification().delivery_id} fallback={t("value-empty")}>
                             {(deliveryId) => (
@@ -392,7 +416,9 @@ export function notifications(
                           </Show>
                         </Show>
                       </td>
-                      <td>{formatAdminTime(notification().created_at)}</td>
+                      <td data-label={t("support-created-at")}>
+                        {formatAdminTime(notification().created_at)}
+                      </td>
                     </tr>
                   )}
                 </For>

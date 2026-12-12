@@ -1418,9 +1418,9 @@
   margin-block-end: var(--space-3);
 }
 
+/* admin-btn-secondary 以 !important 冻结色彩；选中态用加粗与内描边叠加区分，不再追加 !important。 */
 .admin-rules-tabs button[aria-pressed="true"] {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-accent);
   font-weight: 700;
 }
 
@@ -1453,6 +1453,16 @@
   min-inline-size: 0;
 }
 
+/* 规则页不在 .admin-panel 作用域内，需自带与其他表单页一致的输入控件配色。 */
+.admin-rules-fields input,
+.admin-rules-fields textarea,
+.admin-rules-default-locale {
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
+}
+
 .admin-rules-fields input,
 .admin-rules-fields textarea {
   box-sizing: border-box;
@@ -1461,7 +1471,6 @@
 
 .admin-rules-fields input {
   padding: var(--admin-native-input-block) var(--admin-native-input-inline);
-  border-width: 2px;
 }
 
 .admin-rules-fields textarea {
@@ -1527,8 +1536,8 @@
   }
 }
 
-/* !important 保留说明（本文件共 11 处：下述三个按钮工具类 9 处；另 2 处是文件末尾未分层的
-   .admin-shell__logout，冻结顶栏退出按钮的对比度配色，见该处注释）：
+/* !important 保留说明（本文件共 13 处：下述三个按钮工具类 9 处；另 4 处是文件末尾未分层的
+   .admin-shell__logout 及其浅色主题覆盖，冻结顶栏退出按钮的对比度配色，见该处注释）：
    .admin-panel button / .admin-dashboard-page button 通用规则（特异性 0-1-1）及其
    :hover/:focus-visible 态（特异性 0-3-1）会改写按钮的 border/color；这三类按钮在
    对话框、表格行、仪表盘等多种容器中使用，无法靠容器前缀安全提权。若去掉 !important，
@@ -4171,6 +4180,32 @@
   font-size: var(--admin-text-label);
 }
 
+/* 开关详情是标签/值对：宽屏多列并排，每对内部标签在左、值在右。 */
+.admin-runtime-switches__facts {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  font-size: var(--admin-text-label);
+}
+
+.admin-runtime-switches__facts > div {
+  display: grid;
+  grid-template-columns: minmax(5rem, 2fr) minmax(0, 3fr);
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.admin-runtime-switches__facts dt {
+  color: var(--color-text-muted);
+}
+
+.admin-runtime-switches__facts dd {
+  margin: 0;
+  min-inline-size: 0;
+}
+
 .admin-runtime-pause {
   grid-template-columns: minmax(0, 1.6fr) minmax(12rem, 0.7fr);
   align-items: end;
@@ -4509,6 +4544,12 @@
 .admin-shell__logout {
   color: #fff !important;
   background: #555b63 !important;
+}
+
+/* 浅色主题下改用与语言、主题下拉一致的浅底深字；对比度由 --color-text 对 --color-surface-raised 保证。 */
+:root[data-theme="light"] .admin-shell__logout {
+  color: var(--color-text) !important;
+  background: var(--color-surface-raised) !important;
 }
 
 .admin-shell__logout:focus-visible {

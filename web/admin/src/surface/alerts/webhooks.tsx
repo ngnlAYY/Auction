@@ -95,16 +95,22 @@ export function WebhookTable(props: { readonly refresh: Cell<number> }): JSX.Ele
                   <For each={current().entries} keyed={(entry) => entry.id}>
                     {(entry) => (
                       <tr>
-                        <td>{webhookStatusLabel(entry().status)}</td>
-                        <td>{`${entry().kind} / ${entry().source} / ${entry().scope}`}</td>
-                        <td>{entry().attempt_count}</td>
-                        <td>
+                        <td data-label={t("alert-webhooks-status")}>
+                          {webhookStatusLabel(entry().status)}
+                        </td>
+                        <td
+                          data-label={t("alert-webhooks-kind")}
+                        >{`${entry().kind} / ${entry().source} / ${entry().scope}`}</td>
+                        <td data-label={t("alert-webhooks-attempts")}>{entry().attempt_count}</td>
+                        <td data-label={t("alert-webhooks-next")}>
                           <Show when={present(entry().next_attempt_at)}>
                             {(next) => <Time value={next().value} />}
                           </Show>
                         </td>
-                        <td>{entry().failure_code ?? ""}</td>
-                        <td>
+                        <td data-label={t("alert-webhooks-failure")}>
+                          {entry().failure_code ?? ""}
+                        </td>
+                        <td data-label={t("alert-webhooks-created")}>
                           <Time value={entry().created_at} />
                         </td>
                       </tr>

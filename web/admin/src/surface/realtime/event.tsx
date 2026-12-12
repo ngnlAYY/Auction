@@ -34,18 +34,23 @@ export function RealtimeEventTable(props: { readonly page: RealtimeEventPage }):
             <For each={props.page.events} keyed={(event) => event.event_id}>
               {(event) => (
                 <tr class="admin-realtime__row">
-                  <td>
+                  <td data-label={t("realtime-event-created-at")}>
                     <Time value={event().created_at} />
                   </td>
-                  <td>
+                  <td data-label={t("realtime-event-kind")}>
                     <TruncatedText value={event().kind} />
                   </td>
-                  <td>
+                  <td data-label={t("realtime-stream")}>
                     <TruncatedText value={event().stream_key} />
                   </td>
-                  <td class="admin-realtime__number">{event().stream_sequence}</td>
-                  <td class="admin-realtime__number">{`v${event().schema_version}`}</td>
-                  <td>
+                  <td data-label={t("realtime-event-sequence")} class="admin-realtime__number">
+                    {event().stream_sequence}
+                  </td>
+                  <td
+                    data-label={t("realtime-event-schema")}
+                    class="admin-realtime__number"
+                  >{`v${event().schema_version}`}</td>
+                  <td data-label={t("realtime-event-id")}>
                     <TruncatedText value={event().event_id} size="compact" />
                   </td>
                 </tr>

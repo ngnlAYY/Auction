@@ -9,6 +9,7 @@ import { jsonObjectAt } from "../api-request-fixture";
 import { adminFixtureBody } from "../t11-contract-fixture.test";
 import { completePayload, dashboardSnapshot, unknownSection } from "./dashboard-fixture";
 import { decodeDashboardResponse } from "./decode";
+import type { AdminDashboardSnapshot } from "./types";
 
 function withField(payload: unknown, pointer: string, key: string, value?: unknown): unknown {
   const copy = structuredClone(payload);
@@ -77,6 +78,32 @@ function rejected(payload: unknown, label?: string): void {
   expect(decodeDashboardResponse(payload), label).toEqual(err("invalid_response"));
 }
 
+type SectionKey = Exclude<keyof AdminDashboardSnapshot, "health" | "worker">;
+
+/** 单个分区形状或语义不符：整份快照仍可解码，只有该分区降级为不可用，其余分区不变。 */
+function degraded(payload: unknown, key: SectionKey, label?: string): void {
+  const result = decodeDashboardResponse(payload);
+  expect(result.ok, label).toBe(true);
+  if (!result.ok) {
+    return;
+  }
+  expect(result.value[key], label).toEqual({
+    status: "unknown",
+    observed_at: null,
+    error_code: "section_invalid",
+    data: null,
+  });
+  for (const other of Object.keys(result.value) as SectionKey[]) {
+    if (other !== key) {
+      expect(result.value[other].error_code, label).not.toBe("section_invalid");
+    }
+  }
+}
+
+function sectionOf(path: string): SectionKey {
+  return path.split("/")[1] as SectionKey;
+}
+
 test("degraded_empty_process_section_preserves_the_rest_of_the_snapshot", () => {
   const snapshot = dashboardSnapshot(payloadWithoutLiveHeartbeats());
   expect(snapshot.process.status).toBe("degraded");
@@ -89,7 +116,7 @@ test("degraded_empty_process_section_preserves_the_rest_of_the_snapshot", () => 
 test("other_observed_sections_still_require_an_observation_time", () => {
   const payload = payloadWithoutLiveHeartbeats();
   expect(decodeDashboardResponse(payload).ok).toBe(true);
-  rejected(withField(payload, "/process", "status", "ok"));
+  degraded(withField(payload, "/process", "status", "ok"), "process");
   const observedAt = "2026-01-01T00:00:00.000000Z";
   const withHeartbeat = {
     ...payload,
@@ -123,13 +150,13 @@ test("other_observed_sections_still_require_an_observation_time", () => {
       },
     },
   };
-  rejected(withHeartbeat);
+  degraded(withHeartbeat, "process");
   expect(
     decodeDashboardResponse(withField(withHeartbeat, "/process", "observed_at", observedAt)).ok,
   ).toBe(true);
   const complete = completePayload();
   expect(decodeDashboardResponse(complete).ok).toBe(true);
-  rejected(withField(complete, "/fulfillment", "observed_at"));
+  degraded(withField(complete, "/fulfillment", "observed_at"), "fulfillment");
 });
 
 test("complete_dashboard_payload_with_waiting_and_webhook_fields_decodes", () => {
@@ -188,7 +215,7 @@ test("missing_nullable_or_counter_fields_fail_closed", () => {
     ["/alerting/data", "webhook_pending_count"],
     ["/alerting/data", "last_error_code"],
   ] as const) {
-    rejected(withField(complete, path, key), `${path}/${key}`);
+    degraded(withField(complete, path, key), sectionOf(path), `${path}/${key}`);
   }
 });
 
@@ -205,7 +232,7 @@ test("awaiting_collection_counts_must_be_consistent", () => {
     ["collection_overdue_count", -1],
     ["collection_overdue_count", 0],
   ] as const) {
-    rejected(withField(complete, path, key, value), `${key}=${value}`);
+    degraded(withField(complete, path, key, value), "fulfillment", `${key}=${value}`);
   }
   const empty = completePayload();
   Object.assign(empty.fulfillment.data, {
@@ -214,10 +241,10 @@ test("awaiting_collection_counts_must_be_consistent", () => {
     collection_overdue_count: 0,
     collection_overdue_items: [],
   });
-  rejected(empty);
+  degraded(empty, "fulfillment");
   const quiet = withField(empty, path, "oldest_awaiting_collection_age_seconds", 0);
   expect(decodeDashboardResponse(quiet).ok).toBe(true);
-  rejected(withField(quiet, path, "collection_overdue_count", 1));
+  degraded(withField(quiet, path, "collection_overdue_count", 1), "fulfillment");
 });
 
 test("collection_overdue_items_fail_closed", () => {
@@ -237,7 +264,7 @@ test("collection_overdue_items_fail_closed", () => {
     ["obligation_id", ""],
     ["unexpected", 1],
   ] as const) {
-    rejected(withField(complete, path, key, value), key);
+    degraded(withField(complete, path, key, value), "fulfillment", key);
   }
   for (const kind of [
     "buyer_refund",
@@ -255,32 +282,34 @@ test("collection_overdue_items_fail_closed", () => {
 test("unknown_fields_fail_closed", () => {
   const complete = completePayload();
   expect(decodeDashboardResponse(complete).ok).toBe(true);
+  for (const path of ["", "/health", "/worker", "/alerting"]) {
+    rejected(withField(complete, path, "unexpected", 1), path);
+  }
   for (const path of [
-    "",
-    "/health",
-    "/worker",
-    "/alerting",
     "/alerting/data",
     "/fulfillment/data",
     "/external_accounts/data/forum",
     "/external_accounts/data/credentials/items/0",
   ]) {
-    rejected(withField(complete, path, "unexpected", 1), path);
+    degraded(withField(complete, path, "unexpected", 1), sectionOf(path), path);
   }
 });
 
 test("disabled_alerting_must_be_ok_without_observed_at", () => {
   const disabled = withField(completePayload(), "/alerting/data", "enabled", false);
-  rejected(disabled);
+  degraded(disabled, "alerting");
   const quiet = withField(disabled, "/alerting", "observed_at");
   expect(decodeDashboardResponse(quiet).ok).toBe(true);
-  rejected(withField(quiet, "/alerting", "status", "degraded"));
+  degraded(withField(quiet, "/alerting", "status", "degraded"), "alerting");
 });
 
 test("enabled_alerting_observed_at_must_match_last_scan", () => {
-  rejected(withField(completePayload(), "/alerting", "observed_at", "2026-01-01T00:00:01Z"));
+  degraded(
+    withField(completePayload(), "/alerting", "observed_at", "2026-01-01T00:00:01Z"),
+    "alerting",
+  );
   const missing = withField(completePayload(), "/alerting", "observed_at");
-  rejected(missing);
+  degraded(missing, "alerting");
   expect(
     decodeDashboardResponse(withField(missing, "/alerting/data", "last_observed_at", null)).ok,
   ).toBe(true);
@@ -289,12 +318,12 @@ test("enabled_alerting_observed_at_must_match_last_scan", () => {
 test("busy_age_must_follow_mail_gate_state", () => {
   const path = "/external_accounts/data/mail";
   const idleWithAge = withField(completePayload(), path, "busy", false);
-  rejected(idleWithAge);
+  degraded(idleWithAge, "external_accounts");
   expect(decodeDashboardResponse(withField(idleWithAge, path, "busy_age_seconds", null)).ok).toBe(
     true,
   );
-  rejected(withField(completePayload(), path, "busy_age_seconds", null));
-  rejected(withField(completePayload(), path, "busy_age_seconds", -1));
+  degraded(withField(completePayload(), path, "busy_age_seconds", null), "external_accounts");
+  degraded(withField(completePayload(), path, "busy_age_seconds", -1), "external_accounts");
 });
 
 test("dashboard_mail_pollers_reject_diagnostics", () => {
@@ -316,7 +345,7 @@ test("dashboard_mail_pollers_reject_diagnostics", () => {
     },
   };
   expect(decodeDashboardResponse(plain).ok).toBe(true);
-  rejected(
+  degraded(
     withField(plain, "/mail/data/pollers/0", "diagnostics", {
       observed_at: "2026-01-01T00:00:00Z",
       cursor_status: "empty",
@@ -325,6 +354,7 @@ test("dashboard_mail_pollers_reject_diagnostics", () => {
       worker_observed_at: null,
       progress: null,
     }),
+    "mail",
   );
 });
 
@@ -346,14 +376,14 @@ test("baseline_shaped_sections_are_rejected", () => {
   expect(decodeDashboardResponse(complete).ok).toBe(true);
   let baseline: unknown = complete;
   for (const key of FULFILLMENT_KEYS) {
-    rejected(withField(complete, "/fulfillment/data", key), key);
+    degraded(withField(complete, "/fulfillment/data", key), "fulfillment", key);
     baseline = withField(baseline, "/fulfillment/data", key);
   }
-  rejected(baseline);
+  degraded(baseline, "fulfillment");
   const extended = { ...complete, reconciliation: reconciliationSection(1) };
   expect(decodeDashboardResponse(extended).ok).toBe(true);
   for (const key of RECONCILIATION_KEYS) {
-    rejected(withField(extended, "/reconciliation/data/worlds/0", key), key);
+    degraded(withField(extended, "/reconciliation/data/worlds/0", key), "reconciliation", key);
   }
 });
 
@@ -365,23 +395,29 @@ test("reconciliation_in_transit_must_be_non_negative", () => {
     solvency_in_transit_credits: 38_668_000,
   });
   for (const key of RECONCILIATION_KEYS) {
-    rejected(withField(payload, "/reconciliation/data/worlds/0", key, -1), key);
+    degraded(withField(payload, "/reconciliation/data/worlds/0", key, -1), "reconciliation", key);
   }
 });
 
 test("semantic_closed_sets_and_bounds_fail_closed", () => {
-  for (const [path, key, valid, invalid] of [
-    ["/external_accounts/data/maintenance", "state", "idle", "paused"],
-    ["/external_accounts/data/mail/pollers", "status", "unavailable", "partial"],
-    ["/external_accounts/data/credentials", "status", "unavailable", "stale"],
-    ["/external_accounts/data/forum", "write_unknown_count", 0, -1],
-    ["", "reconciliation", reconciliationSection(2), reconciliationSection(3)],
-    ["", "realtime", realtimeSection(0), realtimeSection(-1)],
+  for (const [path, key, valid, invalid, section] of [
+    ["/external_accounts/data/maintenance", "state", "idle", "paused", "external_accounts"],
+    [
+      "/external_accounts/data/mail/pollers",
+      "status",
+      "unavailable",
+      "partial",
+      "external_accounts",
+    ],
+    ["/external_accounts/data/credentials", "status", "unavailable", "stale", "external_accounts"],
+    ["/external_accounts/data/forum", "write_unknown_count", 0, -1, "external_accounts"],
+    ["", "reconciliation", reconciliationSection(2), reconciliationSection(3), "reconciliation"],
+    ["", "realtime", realtimeSection(0), realtimeSection(-1), "realtime"],
   ] as const) {
     expect(decodeDashboardResponse(withField(completePayload(), path, key, valid)).ok, key).toBe(
       true,
     );
-    rejected(withField(completePayload(), path, key, invalid), key);
+    degraded(withField(completePayload(), path, key, invalid), section, key);
   }
 });
 
@@ -395,7 +431,11 @@ test("dashboard_decodes_backend_fixture_with_no_live_heartbeats", () => {
   const fulfillment = jsonObjectAt(wire.value.data.fulfillment.data, "");
   expect(fulfillment.pending).toBe(5);
   expect(Object.hasOwn(fulfillment, "awaiting_collection")).toBe(false);
-  rejected(wire.value.data);
+  const baselineSnapshot = decodeDashboardResponse(wire.value.data);
+  expect(baselineSnapshot.ok).toBe(true);
+  expect(baselineSnapshot.ok && baselineSnapshot.value.fulfillment.error_code).toBe(
+    "section_invalid",
+  );
 
   const extended = decode(
     apiResponseSchema(AdminDashboardResponseSchema),
@@ -420,4 +460,38 @@ test("dashboard_decodes_backend_fixture_with_no_live_heartbeats", () => {
     last_read_failed: true,
   });
   expect(snapshot.reconciliation.data?.worlds[0]?.solvency_in_transit_count).toBe(1);
+});
+
+test("unknown_section_may_carry_stale_data_and_observed_at", () => {
+  const complete = completePayload();
+  const stale = {
+    ...complete,
+    reconciliation: {
+      ...reconciliationSection(1),
+      status: "unknown",
+      error_code: "reconciliation_report_stale",
+    },
+  };
+  const snapshot = dashboardSnapshot(stale);
+  expect(snapshot.reconciliation.status).toBe("unknown");
+  expect(snapshot.reconciliation.error_code).toBe("reconciliation_report_stale");
+  expect(snapshot.reconciliation.data?.worlds).toHaveLength(1);
+  // 没有错误码的 unknown 仍然是非法外壳，只降级该分区。
+  degraded(
+    { ...stale, reconciliation: withField(stale.reconciliation, "", "error_code") },
+    "reconciliation",
+  );
+});
+
+test("degraded_section_may_carry_error_code_and_bad_section_does_not_fail_the_page", () => {
+  const complete = completePayload();
+  const mail = {
+    status: "degraded",
+    observed_at: "2026-01-01T00:00:00Z",
+    error_code: "mailbox_scope_mismatch",
+    data: { observed_at: "2026-01-01T00:00:00Z", pollers: [] },
+  };
+  const snapshot = dashboardSnapshot({ ...complete, mail });
+  expect(snapshot.mail).toMatchObject({ status: "degraded", error_code: "mailbox_scope_mismatch" });
+  degraded({ ...complete, mail: { ...mail, error_code: "" } }, "mail");
 });

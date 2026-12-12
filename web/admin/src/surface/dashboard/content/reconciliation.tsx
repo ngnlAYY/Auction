@@ -8,7 +8,7 @@ import { For, Show } from "solid-js";
 import type { AdminDashboardSnapshot } from "../../../api/dashboard";
 import { adminWorldLabel } from "../../presentation";
 import type { DashboardDerived, DashboardTone } from "./derived";
-import { Badge, Card } from "./widgets";
+import { Badge, Card, DurationValue } from "./widgets";
 
 /** 资产对账面板的输入；面板保持挂载，随快照与共享派生值更新。 */
 export interface ReconciliationPanelProps {
@@ -48,15 +48,11 @@ export function ReconciliationPanel(props: ReconciliationPanelProps): JSX.Elemen
               />
               <Card
                 label={t("dashboard-reconciliation-custody-age")}
-                value={t("dashboard-legacy-duration-seconds", {
-                  seconds: current().custody_report_age_seconds,
-                })}
+                value={<DurationValue seconds={current().custody_report_age_seconds} />}
               />
               <Card
                 label={t("dashboard-reconciliation-solvency-age")}
-                value={t("dashboard-legacy-duration-seconds", {
-                  seconds: current().solvency_report_age_seconds,
-                })}
+                value={<DurationValue seconds={current().solvency_report_age_seconds} />}
               />
             </div>
             <h3>{t("dashboard-reconciliation-worlds")}</h3>
