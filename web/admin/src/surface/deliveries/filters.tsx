@@ -240,7 +240,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
         />
       </label>
       <details
-        class="ui-disclosure ui-disclosure--link admin-filter-advanced"
+        class="ui-disclosure ui-disclosure--link admin-filter-advanced admin-expand-on-desktop"
         open={advancedActive()}
       >
         <summary class="ui-disclosure__summary">{t("admin-audit-advanced-filters")}</summary>

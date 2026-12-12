@@ -584,5 +584,27 @@
   }
 }
 
+/* 桌面始终展开的折叠块（admin.css 的 .admin-expand-on-desktop）在触控布局恢复为普通折叠。 */
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  @supports selector(::details-content) {
+    .admin-expand-on-desktop > .ui-disclosure__summary {
+      display: inline-flex;
+    }
+
+    .admin-filter-advanced.admin-expand-on-desktop,
+    .admin-filter-advanced.admin-expand-on-desktop::details-content {
+      display: block;
+    }
+
+    .admin-filter-advanced.admin-expand-on-desktop > .admin-filter-advanced__grid {
+      display: grid;
+    }
+
+    .admin-expand-on-desktop:not([open])::details-content {
+      content-visibility: hidden;
+    }
+  }
+}
+
 }
 /* @layer mobile 到此结束：新增的手机规则必须写在层内，否则会越过共用样式的层叠顺序。 */

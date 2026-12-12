@@ -973,6 +973,24 @@
   margin-block-start: var(--space-3);
 }
 
+/* 投递次要筛选与退件说明：桌面在支持 ::details-content 的浏览器里始终展开、摘要隐藏，
+   投递次要字段并回筛选条同一排；触控布局由 mobile.css 恢复为折叠块。不支持时桌面也显示可折叠摘要。 */
+@supports selector(::details-content) {
+  .admin-expand-on-desktop > .ui-disclosure__summary {
+    display: none;
+  }
+
+  .admin-expand-on-desktop::details-content {
+    content-visibility: visible;
+  }
+
+  .admin-filter-advanced.admin-expand-on-desktop,
+  .admin-filter-advanced.admin-expand-on-desktop::details-content,
+  .admin-filter-advanced.admin-expand-on-desktop > .admin-filter-advanced__grid {
+    display: contents;
+  }
+}
+
 /* 按编号打开的查找框：字段占一行的合理宽度，编号用等宽字体。 */
 .admin-lookup-field {
   flex: 1 1 14rem;

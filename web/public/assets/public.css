@@ -179,12 +179,6 @@
   text-decoration: underline;
 }
 
-.public-shell__nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-}
-
 /* 连接状态与刷新、语言/主题各自成组；设备切换只改变排布，不重建控件。 */
 .public-shell__preferences,
 .public-shell__connection {

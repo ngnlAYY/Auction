@@ -83,7 +83,7 @@ export function page(): JSX.Element {
           title={t("page-settlement-returns-title")}
           headingId="settlement-returns-title"
         />
-        <details class="ui-disclosure ui-disclosure--link">
+        <details class="ui-disclosure ui-disclosure--link admin-expand-on-desktop">
           <summary class="ui-disclosure__summary">{t("settlement-return-intro-toggle")}</summary>
           <p class="ui-panel__note">{t("settlement-return-intro")}</p>
         </details>

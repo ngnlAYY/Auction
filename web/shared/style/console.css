@@ -200,6 +200,12 @@
     padding: var(--space-4) var(--space-1);
   }
 
+  /* 顶栏里的手机导航菜单：桌面与细指针平板由侧栏导航，这里默认隐藏；
+     触控布局由各 surface 在 mobile 层按展开状态显示（Public 的 .public-shell__nav--open、Admin 的 .admin-shell__nav--open）。 */
+  .console-nav--menu {
+    display: none;
+  }
+
   .console-nav__group {
     display: flex;
     flex-direction: column;
