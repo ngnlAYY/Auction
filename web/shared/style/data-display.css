@@ -274,10 +274,11 @@
       gap: var(--card-table-list-gap);
     }
 
+    /* 字段区默认两列：标签在值上方，两两并排，卡片高度与旧版各端卡片表持平；整行成员见下方修饰类。 */
     .ui-card-table > tbody > tr {
       position: relative;
       display: grid;
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--card-table-gap);
       padding: var(--card-table-pad);
       border: var(--border-width) solid var(--color-border);
@@ -297,7 +298,13 @@
       text-overflow: clip;
       white-space: normal;
       overflow-wrap: anywhere;
+      text-align: start;
       background: transparent;
+    }
+
+    /* 卡片网格默认把单元格内容拉满整格；徽章贴着内容起点，不被拉成整行宽。 */
+    .ui-card-table > tbody > tr > td > .ui-badge {
+      justify-self: start;
     }
 
     /* 标签在值上方。 */
@@ -332,9 +339,10 @@
       display: none;
     }
 
+    /* 行内操作按钮平分整行，窄屏自动折成多行，每个按钮都保持触控高度。 */
     .ui-card-table > tbody > tr > .ui-card-table__actions {
-      display: flex;
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
       gap: var(--space-2);
     }
 
@@ -375,8 +383,12 @@
       display: none;
     }
 
-    /* 触控断点内宽度不低于 40rem 时排两列。 */
+    /* 触控断点内宽度不低于 40rem（平板、手机横屏）：字段随卡片宽度自动增列；--cols-2 让卡片本身排两列。 */
     @media (min-width: 40rem) {
+      .ui-card-table > tbody > tr {
+        grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+      }
+
       .ui-card-table--cols-2 > tbody {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         align-items: start;

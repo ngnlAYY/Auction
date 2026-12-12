@@ -625,9 +625,9 @@
   }
 
   /* 必须保留省略的触发器（metadata、缩写编号）：命中高度做到触控下限，整格可点。 */
+  /* 只加高不改宽：截断状态若改变行内尺寸，重测会让截断标记来回翻转，触发 ResizeObserver 循环报错。 */
   .admin-shell :is(.admin-card-table, .ui-card-table) > tbody > tr > td:not([colspan]) > .ui-truncated-text[data-truncated="true"] {
     display: block;
-    min-inline-size: var(--size-target);
     min-block-size: var(--size-target);
     line-height: var(--size-target);
   }
