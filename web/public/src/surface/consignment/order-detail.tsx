@@ -3,7 +3,7 @@
 import type { OrderV2 } from "@auction/contracts/dto/public/consignment/order-v2";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
-import { Link, type RoutePageProps } from "@auction/web-shared/router";
+import type { RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
@@ -15,14 +15,13 @@ import { fetchOwnedOrder } from "../../api/consignment-orders";
 import { consignmentWorldLabel } from "./filters";
 import { orderAmountRows } from "./order-amounts";
 import { orderKindKey, orderRoleKey, orderStateKey, stageKey } from "./order-labels";
-import { PrivateConsignmentPage, PrivateReadError } from "./private-page";
-import { ConsignmentEmpty } from "./read-view";
+import { BackLink, PrivateConsignmentPage, PrivateReadError } from "./private-page";
 import { useConsignmentRefresh } from "./refresh";
 
 /** 路由 `/consignment/orders/:contract_id`：认证的本人订单详情。 */
 export function OrderDetail(props: RoutePageProps): JSX.Element {
   return (
-    <PrivateConsignmentPage title={t("consignment-order-detail")}>
+    <PrivateConsignmentPage title={t("consignment-order-detail")} heading>
       {(userId, canUse) => (
         <OrderView userId={userId} contractId={props.params.contract_id ?? ""} canUse={canUse} />
       )}
@@ -59,7 +58,7 @@ function OrderView(props: {
   return (
     <>
       <nav class="public-consignment-catalog__actions">
-        <Link href="/consignment/orders">{t("consignment-orders")}</Link>
+        <BackLink href="/consignment/orders">{t("consignment-orders")}</BackLink>
         <button type="button" onClick={() => read.restart()}>
           {t("consignment-order-refresh")}
         </button>
@@ -79,12 +78,15 @@ function OrderView(props: {
               <>
                 <Show when={failure()}>
                   {(error) => (
-                    <Show
-                      when={error().status === 404}
-                      fallback={<PrivateReadError error={error()} retry={read.restart} />}
-                    >
-                      <ConsignmentEmpty title={t("consignment-order-not-found")} />
-                    </Show>
+                    <PrivateReadError
+                      error={error()}
+                      retry={read.restart}
+                      notFound={{
+                        title: t("consignment-order-not-found"),
+                        href: "/consignment/orders",
+                        label: t("consignment-orders"),
+                      }}
+                    />
                   )}
                 </Show>
                 <Show when={order()}>{(value) => <OrderBody order={value()} />}</Show>

@@ -491,7 +491,7 @@ test("非本人损失回执 404：只显示未找到，不显示任何案件内�
   expect(transport.requests.map(({ url }) => url.pathname)).toEqual([
     `/api/v2/me/consignment/positions/${POSITION}/loss-case`,
   ]);
-  expect(page.text()).toContain("This listing does not exist or is no longer displayed.");
+  expect(page.text()).toContain("This loss receipt does not exist.");
   expect(page.text().includes("Under review")).toBe(false);
 });
 

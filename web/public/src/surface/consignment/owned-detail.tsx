@@ -35,14 +35,15 @@ import { ListingOffersPanel } from "./offer-panel";
 import { type ConsignmentIntent, useConsignmentPending } from "./pending";
 import { PendingCommand } from "./pending-view";
 import {
+  BackLink,
   consignmentErrorMessage,
   FeeQuote,
   ownedConsignmentHref,
   ownedEquipment,
   PrivateConsignmentPage,
+  PrivateNotFound,
   PrivateReadError,
 } from "./private-page";
-import { ConsignmentEmpty } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
 import { listingPrice } from "./registration-input";
 
@@ -53,12 +54,18 @@ export function OwnedDetail(props: RoutePageProps): JSX.Element {
     return validConsignmentUuid(value) ? value : null;
   };
   return (
-    <PrivateConsignmentPage title={t("consignment-detail")}>
+    <PrivateConsignmentPage title={t("consignment-detail")} heading>
       {(userId, canUse) => (
         <Show
           when={listingId()}
           keyed
-          fallback={<ConsignmentEmpty title={t("consignment-not-found")} />}
+          fallback={
+            <PrivateNotFound
+              title={t("consignment-not-found")}
+              href="/consignment/me"
+              label={t("consignment-mine")}
+            />
+          }
         >
           {(id) => <Detail userId={userId} listingId={id} canUse={canUse} />}
         </Show>
@@ -127,7 +134,7 @@ function Detail(props: {
 
   return (
     <>
-      <Link href="/consignment/me">{t("consignment-mine")}</Link>
+      <BackLink href="/consignment/me">{t("consignment-mine")}</BackLink>
       <PendingCommand pending={pending} canUse={props.canUse()} listingId={props.listingId} />
       <Show when={feedback()}>
         {(error) => <p role="alert">{consignmentErrorMessage(error())}</p>}
@@ -173,32 +180,39 @@ function Detail(props: {
                 <div class="public-consignment-account__interactions">
                   <button
                     type="button"
+                    class="public-consignment-account__disclosure"
+                    aria-controls="consignment-owned-interactions"
                     aria-expanded={showInteractions() ? "true" : "false"}
                     onClick={() => showInteractions.set(!showInteractions.peek())}
                   >
                     {t("consignment-interactions-toggle")}
                   </button>
                   <Show when={showInteractions()}>
-                    <ListingOffersPanel
-                      userId={props.userId}
-                      listingId={listing().listing_id}
-                      listingPrice={listing().price}
-                      allowOffers={listing().allow_offers}
-                      canCreateOffer={false}
-                      isSeller={true}
-                      canUse={props.canUse}
-                      onMutated={() => {
-                        read.clear();
-                        read.restart();
-                      }}
-                    />
-                    <ListingCommentsPanel
-                      userId={props.userId}
-                      listingId={listing().listing_id}
-                      canPost={listing().view.kind !== "sale_pending"}
-                      isSeller={true}
-                      canUse={props.canUse}
-                    />
+                    <div
+                      id="consignment-owned-interactions"
+                      class="public-consignment-account__interactions-body"
+                    >
+                      <ListingOffersPanel
+                        userId={props.userId}
+                        listingId={listing().listing_id}
+                        listingPrice={listing().price}
+                        allowOffers={listing().allow_offers}
+                        canCreateOffer={false}
+                        isSeller={true}
+                        canUse={props.canUse}
+                        onMutated={() => {
+                          read.clear();
+                          read.restart();
+                        }}
+                      />
+                      <ListingCommentsPanel
+                        userId={props.userId}
+                        listingId={listing().listing_id}
+                        canPost={listing().view.kind !== "sale_pending"}
+                        isSeller={true}
+                        canUse={props.canUse}
+                      />
+                    </div>
                   </Show>
                 </div>
               </Show>
@@ -213,7 +227,17 @@ function Detail(props: {
             };
             return (
               <Show when={failure()}>
-                {(error) => <PrivateReadError error={error()} retry={read.restart} />}
+                {(error) => (
+                  <PrivateReadError
+                    error={error()}
+                    retry={read.restart}
+                    notFound={{
+                      title: t("consignment-not-found"),
+                      href: "/consignment/me",
+                      label: t("consignment-mine"),
+                    }}
+                  />
+                )}
               </Show>
             );
           }}

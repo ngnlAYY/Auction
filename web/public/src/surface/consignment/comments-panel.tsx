@@ -261,6 +261,7 @@ export function ListingCommentsPanel(props: {
                       >
                         <NoteField
                           id={`comment-reply-${props.listingId}-${thread().threadId}`}
+                          label={t("consignment-comment-reply-label")}
                           value={replyValue()}
                           onInput={(value) => setDraft(thread().threadId, value)}
                         />
@@ -345,6 +346,7 @@ function BuyerCommentForm(props: {
       </Show>
       <NoteField
         id={`comment-new-${props.listingId}`}
+        label={t("consignment-comment-body-label")}
         value={props.draft}
         onInput={props.onInput}
       />

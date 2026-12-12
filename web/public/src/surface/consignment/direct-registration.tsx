@@ -100,7 +100,7 @@ export function DirectRegistration(): JSX.Element {
   return (
     <div class="public-consignment-register-page">
       <RegistrationHeader status={status()} signedIn={false} />
-      <CapabilityNotice capability={capability()} refresh={capability.refresh} />
+      <CapabilityNotice capability={capability()} refresh={capability.refresh} anonymous />
       <DirectPendingNotice pending={pending} />
       <Show when={error()}>
         {(failure) => (

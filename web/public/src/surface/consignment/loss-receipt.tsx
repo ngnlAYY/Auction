@@ -13,8 +13,7 @@ import type { LossCase } from "../../api/consignment-loss";
 import { fetchLossCase } from "../../api/consignment-loss";
 import { validConsignmentUuid } from "../../api/consignment-private";
 
-import { PrivateConsignmentPage, PrivateReadError } from "./private-page";
-import { ConsignmentEmpty } from "./read-view";
+import { PrivateConsignmentPage, PrivateNotFound, PrivateReadError } from "./private-page";
 import { useConsignmentRefresh } from "./refresh";
 
 function stateKey(state: LossCase["state"]): string {
@@ -28,6 +27,13 @@ function stateKey(state: LossCase["state"]): string {
   }
 }
 
+// 不存在态的文案与去处；非法地址与 404 共用同一组件。
+const LOSS_NOT_FOUND = () => ({
+  title: t("consignment-loss-not-found"),
+  href: "/consignment/me",
+  label: t("consignment-mine"),
+});
+
 /** 地址中的代管件 ID 先经规范 UUID 校验；非法值不发起请求。 */
 export function LossReceiptPage(props: RoutePageProps): JSX.Element {
   const positionId = () => {
@@ -35,12 +41,18 @@ export function LossReceiptPage(props: RoutePageProps): JSX.Element {
     return validConsignmentUuid(value) ? value : null;
   };
   return (
-    <PrivateConsignmentPage title={t("consignment-loss-title")}>
+    <PrivateConsignmentPage title={t("consignment-loss-title")} heading>
       {(userId, canUse) => (
         <Show
           when={positionId()}
           keyed
-          fallback={<ConsignmentEmpty title={t("consignment-not-found")} />}
+          fallback={
+            <PrivateNotFound
+              title={LOSS_NOT_FOUND().title}
+              href={LOSS_NOT_FOUND().href}
+              label={LOSS_NOT_FOUND().label}
+            />
+          }
         >
           {(id) => <LossReceipt userId={userId} positionId={id} canUse={canUse} />}
         </Show>
@@ -72,7 +84,9 @@ function LossReceipt(props: {
   return (
     <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
       <Match when={failure()}>
-        {(error) => <PrivateReadError error={error()} retry={read.restart} />}
+        {(error) => (
+          <PrivateReadError error={error()} retry={read.restart} notFound={LOSS_NOT_FOUND()} />
+        )}
       </Match>
       <Match when={loaded()}>
         {(current) => (
