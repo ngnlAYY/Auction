@@ -21,7 +21,7 @@ export function CategoryFilter(props: {
       <span class="public-auction-filter__label">{t("filter-equipment-type")}</span>
       <button
         type="button"
-        class="public-auction-filter__tab"
+        class="ui-chip"
         aria-pressed={catalogCategoryKeys(props.active).length === 0 ? "true" : "false"}
         aria-current={catalogCategoryKeys(props.active).length === 0 ? "true" : "false"}
         onClick={() => props.onChange("all")}
@@ -38,7 +38,7 @@ export function CategoryFilter(props: {
           return (
             <button
               type="button"
-              class="public-auction-filter__tab"
+              class="ui-chip"
               aria-pressed={selected() ? "true" : "false"}
               aria-current={selected() ? "true" : "false"}
               onClick={() => props.onChange(toggleCatalogCategory(props.active, category()))}

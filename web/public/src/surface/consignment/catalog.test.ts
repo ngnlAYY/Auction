@@ -896,7 +896,7 @@ test("列设置支持逐列显隐、全选与仅保留装备列，并同步 colg
   );
   expect(headers().filter((th) => th.attributes.hidden !== true)).toHaveLength(9);
   controlEvent(
-    page.find((node) => node.attributes.class === "public-consignment-columns__backdrop"),
+    page.find((node) => node.attributes.class === "ui-columns-menu__backdrop"),
     "onClick",
   );
   expect(toggle()?.attributes["aria-expanded"]).toBe("false");

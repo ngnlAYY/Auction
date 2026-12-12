@@ -351,8 +351,7 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
           kind="error"
           title={t("data-error")}
           detail={lotListErrorMessage(currentError() ?? "")}
-          retryLabel={t("data-retry")}
-          onRetry={() => props.catalog.retry()}
+          retry={{ label: t("data-retry"), onRetry: () => props.catalog.retry() }}
         />
       </Match>
       <Match when={visibleSnapshot()}>
@@ -439,12 +438,11 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
             sessionError()
           }
         >
-          <div class="ui-async-state" role="alert">
-            <p class="ui-async-state__title">{t("session-error")}</p>
-            <button class="ui-async-state__retry" type="button" onClick={() => session.restart()}>
-              {t("data-retry")}
-            </button>
-          </div>
+          <AsyncState
+            kind="error"
+            title={t("session-error")}
+            retry={{ label: t("data-retry"), onRetry: () => session.restart() }}
+          />
         </Show>
         <CatalogGroupFilters
           activeEquipmentGroup={activeEquipmentGroup()}
@@ -497,9 +495,11 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
                 ? lotListErrorMessage("temporarily_unavailable")
                 : t("catalog-preview-stale")
             }
-            retryLabel={t("data-retry")}
             // 保留最后对齐的预览，仅重置本次对齐记录，由调度器发起一轮权威重读。
-            onRetry={() => props.catalog.alignment.attempt.set(null)}
+            retry={{
+              label: t("data-retry"),
+              onRetry: () => props.catalog.alignment.attempt.set(null),
+            }}
           />
         </Show>
         <Show

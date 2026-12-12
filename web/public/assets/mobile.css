@@ -1,4 +1,4 @@
-@layer foundation, surface, desktop, mobile;
+@layer foundation, surface, desktop, mobile, page;
 
 @layer mobile {
 /* Public 手机布局与触控尺寸；只改变展示，不隐藏用户选择的表格列或复制表单。 */
@@ -51,7 +51,7 @@
     min-block-size: var(--size-control-compact);
     padding: 0 var(--space-2);
     border: var(--border-width) solid var(--color-border-control);
-    border-radius: var(--public-control-radius);
+    border-radius: var(--radius-control);
     color: var(--color-text);
     background-color: var(--color-surface-raised);
     font: inherit;
@@ -93,24 +93,14 @@
     grid-column: 2;
   }
 
-  .public-catalog-columns-menu {
+  .public-auction-type-toolbar .ui-columns-menu {
     grid-column: 3;
     margin-inline-start: 0;
   }
 
   /* 手机详情抽屉占满整宽，保留与桌面一致的顶部关闭入口。 */
-  .public-catalog-detail {
-    inline-size: 100%;
-    border-inline-start: 0;
-  }
 
   /* 抽屉占满整宽时旁边没有空位：提示条停在抽屉底部操作区（原因说明 + 两行触控按钮）上方。 */
-  @supports selector(:has(*)) {
-    body:has(.public-catalog-detail) .public-toast-region {
-      inset-block-end: calc(10rem + var(--safe-area-bottom));
-      inset-inline-end: calc(var(--space-5) + var(--safe-area-right));
-    }
-  }
 
   /* 账户页分区导航：单行横向滚动的标签，滚动捕捉到标签起点，命中高度 44px。 */
   .public-account-chips.public-mobile {
@@ -129,7 +119,7 @@
     min-block-size: var(--size-target);
     padding-inline: var(--space-3);
     border: var(--border-width) solid var(--color-border-control);
-    border-radius: var(--public-control-radius);
+    border-radius: var(--radius-control);
     background: var(--color-surface-raised);
     color: var(--color-text);
     font-size: var(--text-sm);
@@ -179,8 +169,7 @@
     justify-content: center;
   }
 
-  .public-history-filter-actions,
-  .public-auction-bid-form__actions {
+  .public-history-filter-actions {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
   }
@@ -230,28 +219,8 @@
   }
 
   /* 手机导航开关显示为 44px 方形图标；按钮文字保留为可访问名称，仅以字号 0 视觉隐藏。 */
-  .public-shell__nav-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    inline-size: var(--size-target);
-    min-inline-size: var(--size-target);
-    padding: 0;
-    font-size: 0;
-  }
 
   /* 第一条声明是不支持替代文本语法时的回退；第二条把生成图标对读屏隐藏，避免与按钮名称重复。 */
-  .public-shell__nav-toggle::before {
-    content: "☰";
-    content: "☰" / "";
-    font-size: 1.25rem;
-    line-height: 1;
-  }
-
-  .public-shell__nav-toggle[aria-expanded="true"]::before {
-    content: "✕";
-    content: "✕" / "";
-  }
 
   .public-shell__nav {
     display: none;
@@ -265,23 +234,10 @@
     display: grid;
   }
 
-  .public-shell__nav a {
-    display: flex;
-    align-items: center;
-    min-inline-size: 0;
-    min-block-size: var(--size-target);
-    padding: var(--space-2);
-    overflow-wrap: anywhere;
-  }
-
   /* 刷新按钮、登录入口与头像触发器在触控断点达到最小命中高度。 */
   .public-connection-refresh,
   .console-ticker .public-account-session-menu > :is(a, button) {
     min-block-size: var(--size-target);
-  }
-
-  .public-connection-refresh__error {
-    overflow-wrap: anywhere;
   }
 
   .public-auction-filter {
@@ -300,10 +256,6 @@
 
   /* 卡片布局里行状态画在整张卡片（行）上：单元格不各自着色，“已标记”的色条贴着卡片左缘，
      “领先”是整张卡片的底色。 */
-  .public-auction-catalog__table tbody td {
-    background: transparent;
-    box-shadow: none;
-  }
 
   /* 卡片操作：查看、出价、标记是三个等宽的带边框按钮，顺序与桌面的三个槽位一致；
      整表只有查看入口（预览、已结算）时它独占整行。槽位与命中尺寸分别由 public.css 和下方触控规则决定。 */
@@ -314,19 +266,13 @@
   .public-shell .public-auction-catalog td.public-auction-catalog__actions :is(.public-auction-catalog__icon-action, .public-lot-watch__toggle, .public-lot-watch__login),
   .public-lot-view {
     border: var(--border-width) solid var(--color-border-control);
-    border-radius: var(--public-control-radius);
+    border-radius: var(--radius-control);
     background-color: var(--color-surface-raised);
   }
 
   .public-shell .public-auction-catalog td.public-auction-catalog__actions .public-lot-watch__toggle[aria-pressed="true"] {
     border-color: var(--color-accent);
-    background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
-  }
-  .public-auction-bid-form__actions button {
-    min-block-size: var(--size-target);
-    flex: 1 1 0;
-    min-inline-size: 0;
-    overflow-wrap: anywhere;
+    background: var(--color-accent-selected);
   }
 
   .public-history-primary-filters,
@@ -409,10 +355,6 @@
     padding: var(--space-4);
   }
 
-  .public-history-table {
-    min-inline-size: 0;
-  }
-
   .public-compensation-overview {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -428,8 +370,13 @@
   }
 
   /* 复用同一业务表和本地化字段名；空流水也保持手机卡片布局与可访问表头。 */
+
+  /* 表头仍供辅助技术读取；可见标签由各单元格既有的五语 data-label 提供。 */
+
+  /* 账户页的表格已位于卡片容器内，手机行卡片改用抬升底色建立层次。 */
   @supports selector(:has(*)) {
-    .public-shell :is(div, section):has(> table > tbody > tr > [data-label], > table.public-compensation-movement-table) {
+
+  .public-shell :is(div, section):has(> table:not(.ui-card-table) > tbody > tr > [data-label], > table.public-compensation-movement-table) {
       border: 0;
       border-radius: 0;
       background: transparent;
@@ -437,18 +384,17 @@
     }
   }
 
-  .public-shell table:is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) {
+  .public-shell table:not(.ui-card-table):is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) {
     display: block;
     border: 0;
     font-size: var(--text-base);
   }
 
-  .public-shell table:is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > colgroup {
+  .public-shell table:not(.ui-card-table):is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > colgroup {
     display: none;
   }
 
-  /* 表头仍供辅助技术读取；可见标签由各单元格既有的五语 data-label 提供。 */
-  .public-shell table:is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > thead {
+  .public-shell table:not(.ui-card-table):is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > thead {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;
@@ -459,13 +405,13 @@
     white-space: nowrap;
   }
 
-  .public-shell table:is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > :is(tbody, tfoot) {
+  .public-shell table:not(.ui-card-table):is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > :is(tbody, tfoot) {
     display: grid;
     gap: var(--space-2);
     min-inline-size: 0;
   }
 
-  .public-shell table:is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > tbody > tr {
+  .public-shell table:not(.ui-card-table):is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > tbody > tr {
     position: relative;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -477,11 +423,9 @@
     box-shadow: var(--shadow-1);
   }
 
-  .public-shell table:is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > tbody > tr:not(:is(.public-auction-catalog__leading, .public-account-leading, .public-auction-bid-log-leading, .public-auction-lot__leading, [data-detail-open="true"])) {
+  .public-shell table:not(.ui-card-table):is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > tbody > tr:not(:is(.public-auction-catalog__leading, .public-account-leading, .public-auction-bid-log-leading, .public-auction-lot__leading, [data-detail-open="true"])) {
     background: var(--color-surface);
   }
-
-  /* 账户页的表格已位于卡片容器内，手机行卡片改用抬升底色建立层次。 */
   .public-shell .public-account-table > tbody > tr:not(.public-account-leading) {
     background: var(--color-surface-raised);
     box-shadow: none;
@@ -522,6 +466,15 @@
     }
   }
 
+  /* Public 卡片的字段区是两列网格；标题、操作等整行成员由各表的格位规则放置。 */
+  .public-shell table.ui-card-table > tbody > tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .public-shell table.ui-card-table > tbody > tr > :is(td, th) {
+    text-align: start;
+  }
+
   .public-account-transitions {
     display: grid;
     gap: var(--space-1);
@@ -533,7 +486,7 @@
   /* 代理卡用四列：首行是编号、状态与 44px 查看按钮；授权上限与模式各占两列，次数与状态历史独占整行。
      四列模板需压过上方通用的两列模板（其 :is(:has()) 特异性更高），故选择器带同样的 :is(:has())。
      320–360 宽也不会把模式列挤成逐字折行；次数与状态允许换行而不省略。 */
-  .public-shell table.public-account-table--proxies:is(:has(> tbody > tr > [data-label])) > tbody > tr {
+  .public-shell table.public-account-table--proxies.ui-card-table > tbody > tr {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
@@ -613,7 +566,8 @@
 
   /* 平板与手机横屏（卡片宽度 ≥ 40rem）：字段栅格随容器宽度自动增列，一行放 3–4 个字段；手机保持两列。 */
   @media (min-width: 40rem) {
-    .public-shell table:not(.public-account-table):is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > tbody > tr {
+    .public-shell table.ui-card-table:not(.public-account-table) > tbody > tr,
+    .public-shell table:not(.ui-card-table, .public-account-table):is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > tbody > tr {
       grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
     }
   }
@@ -627,7 +581,7 @@
     display: none;
   }
 
-  .public-shell table:is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > :is(tbody, tfoot) > tr > :is(td, th) {
+  .public-shell table:not(.ui-card-table):is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > :is(tbody, tfoot) > tr > :is(td, th) {
     display: block;
     min-inline-size: 0;
     max-inline-size: 100%;
@@ -639,7 +593,7 @@
     overflow-wrap: anywhere;
   }
 
-  .public-shell table > tbody > tr > [data-label]::before {
+  .public-shell table:not(.ui-card-table) > tbody > tr > [data-label]::before {
     display: block;
     margin-block-end: 2px;
     color: var(--color-text-muted);
@@ -723,6 +677,14 @@
     margin-block: -0.6875rem;
   }
 
+  /* 行高随字号变化时，用 1lh 让命中高度恒为 --size-target；不支持 lh 单位的浏览器保持上面的近似值。 */
+  @supports (block-size: 1lh) {
+    .public-shell .public-auction-catalog__equipment-link {
+      padding-block: calc((var(--size-target) - 1lh) / 2);
+      margin-block: calc((var(--size-target) - 1lh) / -2);
+    }
+  }
+
   /* 卡片里装备名放得下就一行，放不下就折行完整显示，而不是被截成一行裁掉下半。 */
   .public-shell .public-auction-catalog__table .public-auction-catalog__equipment {
     overflow: visible;
@@ -745,21 +707,16 @@
     }
   }
 
-  @supports selector(:has(*)) {
-    .public-shell table > tbody > tr > :is(td, th):has(.shared-truncated-text--wide) {
-      grid-column: 1 / -1;
-    }
-  }
-
   /* 卡片已有字段宽度，长名称、时间及金额可折行；完整值提示和原生链接保持可用。 */
-  .public-shell table [data-label] :is(a, span, time, code, strong, small, button):not([role="tooltip"]) {
+
+  /* 卡头：场次号作标题居左，展开按钮居右同一行；按钮的伪元素铺满卡头，整行都是命中区。
+     场次号单元格与 toggle 单元格同占第一行，场次号不接收指针以便点击落到按钮上。 */
+
+  .public-shell table:not(.ui-card-table) [data-label] :is(a, span, time, code, strong, small, button):not([role="tooltip"]) {
     max-inline-size: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
   }
-
-  /* 卡头：场次号作标题居左，展开按钮居右同一行；按钮的伪元素铺满卡头，整行都是命中区。
-     场次号单元格与 toggle 单元格同占第一行，场次号不接收指针以便点击落到按钮上。 */
   .public-shell .public-compensation-table > tbody > tr > .public-compensation-toggle-cell {
     position: relative;
     display: flex;
@@ -829,8 +786,7 @@
 @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
 
   .public-forum-card__header,
-  .public-forum-card__content,
-  .public-forum-state {
+  .public-forum-card__content {
     padding: var(--space-4);
   }
 
@@ -873,7 +829,6 @@
   .public-catalog-detail__price-history,
   .public-catalog-detail__game-link,
   .public-catalog-detail__more,
-  .public-bid-dialog__tab,
   .public-auction-bid-form input[type="text"],
   .public-auction-bid-form select,
   .public-auction-bid-form button,
@@ -929,7 +884,7 @@
     padding-inline: var(--space-1);
     overflow: hidden;
     border: var(--border-width) solid var(--color-border-control);
-    border-radius: var(--public-control-radius);
+    border-radius: var(--radius-control);
     background-color: var(--color-surface-raised);
     color: var(--color-text);
     font-size: var(--text-sm);
@@ -959,9 +914,6 @@
   }
 
   /* 手机顶栏只显示场次；没有自带标题的页面（服务状态、往期拍卖）用这个标题显示页面名。 */
-  .public-settings-page__title.public-mobile {
-    display: block;
-  }
 
   /* 登录页标题与设置页一致：左对齐，表单随内容区铺满。 */
   .public-account-login-page > h1 {
@@ -994,23 +946,6 @@
 }
 
 /* 窄屏提示条横向铺满，与内容左右留出相同边距。 */
-@media screen and (max-width: 48rem) {
-  .public-toast-region {
-    inset-inline: max(var(--space-3), var(--safe-area-left)) max(var(--space-3), var(--safe-area-right));
-    max-inline-size: none;
-  }
-
-  @supports selector(:has(*)) {
-    body:has(.public-catalog-detail) .public-toast-region {
-      inset-inline: max(var(--space-3), var(--safe-area-left)) max(var(--space-3), var(--safe-area-right));
-      max-inline-size: none;
-    }
-  }
-
-  .public-toast {
-    flex: 1 1 auto;
-  }
-}
 
 /* ===== 控制台外壳内的 Public 专属规则 ===== */
 @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
@@ -1028,10 +963,6 @@
   .public-console .console-ticker__left,
   .public-console .console-ticker__right {
     display: contents;
-  }
-
-  .public-console .console-ticker .public-shell__nav-toggle {
-    order: 1;
   }
 
   .public-console .console-ticker__brand {
@@ -1090,9 +1021,6 @@
   }
 
   /* 第一行右端空间有限，刷新失败提示收窄，避免向左溢出视口。 */
-  .console-ticker .public-connection-refresh__error {
-    max-inline-size: min(16rem, 70vw);
-  }
 
   /* 手机与桌面一样把分组/等级与类型合并为一张筛选面板，只收紧左右内距；
      面板与第一张拍品卡片之间留出与卡片间距相同的空隙。 */
@@ -1130,10 +1058,6 @@
     white-space: normal;
     overflow: visible;
     text-overflow: clip;
-  }
-
-  .public-auction-catalog__table tbody tr {
-    block-size: auto;
   }
 
   /* 不支持 :has() 的浏览器沿用原来的手机列布局。 */
@@ -1199,14 +1123,15 @@
     flex-wrap: wrap;
   }
 
+  /* 尚未迁到 ui-card-table 的卡片表（寄售页）沿用紧凑的卡片间距，第 3 波随该页迁移删除。 */
   @supports selector(:has(*)) {
-    .public-shell table:has(> tbody > tr > [data-label]) > tbody {
-      gap: 0.5rem;
+    .public-shell table:not(.ui-card-table):has(> tbody > tr > [data-label]) > tbody {
+      gap: var(--space-2);
     }
 
-    .public-shell table:has(> tbody > tr > [data-label]) > tbody > tr {
-      gap: 0.25rem 0.5rem;
-      padding: 0.5rem;
+    .public-shell table:not(.ui-card-table):has(> tbody > tr > [data-label]) > tbody > tr {
+      gap: var(--space-1) var(--space-2);
+      padding: var(--space-2);
     }
   }
 }

@@ -42,20 +42,20 @@ export function publicConnectionStateName(state: PublicConnectionState): string 
   }
 }
 
-/** 徽章状态点的修饰 class；中性状态沿用基础灰点，不新增无样式类。 */
+/** 连接状态点的修饰 class（console-status 的语气）；中性状态用 idle 灰点。 */
 export function publicConnectionClass(state: PublicConnectionState): string {
   switch (state) {
     case "live":
-      return "public-connection-badge--live";
+      return "console-status--ok";
     case "degraded":
-      return "public-connection-badge--degraded";
+      return "console-status--warn";
     case "unavailable":
-      return "public-connection-badge--unavailable";
+      return "console-status--danger";
     case "connecting":
     case "manual":
     case "preview":
     case "idle":
-      return "";
+      return "console-status--idle";
     default:
       return unreachable(state);
   }

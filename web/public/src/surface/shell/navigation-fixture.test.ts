@@ -1,10 +1,12 @@
 // 用 Solid 编译实际外壳与页面，DOM 替身只记录已挂载元素、动态属性及事件。
 
+import { mock } from "bun:test";
 import { ThemeStateContext, useThemeEffects } from "@auction/web-shared/platform/theme";
 import { createRouter, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { type LocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n";
+import * as solidWeb from "@solidjs/web";
 import { ref as browserRef } from "@solidjs/web";
 import {
   children,
@@ -23,6 +25,12 @@ import {
 import type { PublicPagerProps } from "../pagination";
 import { InitialPublicLocationContext, initialPublicLocation } from "../query";
 import { PUBLIC_ROUTES } from "../router/route";
+
+// Drawer 经 Portal 挂到 document.body；DOM 替身没有真实文档，这里让 Portal 在原位渲染子节点。
+mock.module("@solidjs/web", () => ({
+  ...solidWeb,
+  Portal: (props: { readonly children: Element }) => props.children,
+}));
 
 export { createEffect as effect, createMemo as memo } from "solid-js";
 export { insert, insertNode, setProp } from "../catalog/command-scope-fixture.test";
@@ -103,6 +111,10 @@ const load = solidRenderer({
     "../../../../shared/src/router/outlet.tsx",
     "../../../../shared/src/ui/components/async-state.tsx",
     "../../../../shared/src/ui/components/dialog.tsx",
+    "../../../../shared/src/ui/components/banner.tsx",
+    "../../../../shared/src/ui/components/drawer.tsx",
+    "../../../../shared/src/ui/components/notice.tsx",
+    "../../../../shared/src/ui/components/page-header.tsx",
     "../../../../shared/src/ui/components/pager/index.tsx",
     "../../../../shared/src/ui/components/pager/size.tsx",
     "../../../../shared/src/ui/components/truncated-text/index.tsx",

@@ -8,6 +8,7 @@ import { Show, useContext } from "solid-js";
 
 import { PublicSessionResourceContext } from "..";
 import { consignmentEnabled, useConsignmentCapability } from "../consignment/capability";
+import { ConsoleIcon } from "./console";
 
 /** 导航目标与首页查询动作只维护一份；世界范围由外壳传入的链接生成器统一携带。 */
 export function NavigationLinks(props: {
@@ -31,99 +32,122 @@ export function NavigationLinks(props: {
   };
   return (
     <>
-      {/* 分组与顺序沿用桌面侧栏（概览 / 行情 / 社区），组标题复用侧栏文案；组内由样式排成两列。 */}
-      <div class="public-shell__nav-group">
-        <span class="public-shell__nav-head">{t("console-nav-overview")}</span>
-        <Link
+      {/* 分组与顺序沿用桌面侧栏（概览 / 行情 / 社区），组标题复用侧栏文案；项样式与侧栏共用 console-nav 原语。 */}
+      <div class="console-nav__group">
+        <div class="console-nav__head">{t("console-nav-overview")}</div>
+        <MenuLink
+          icon="grid"
           href={props.auctionHomeHref}
-          aria-current={isCurrent("AuctionIndex", "AuctionPage") ? "page" : "false"}
+          current={isCurrent("AuctionIndex", "AuctionPage")}
+          label={t("nav-auctions")}
           onClickOnly={props.resetHomeQuery}
           onClick={() => props.onHome()}
-        >
-          {t("nav-auctions")}
-        </Link>
-        <Link
+        />
+        <MenuLink
+          icon="list"
           href={props.scopedHref("/bidlog")}
-          aria-current={isCurrent("BidLog") ? "page" : "false"}
-        >
-          {t("page-bidlog-title")}
-        </Link>
-        <Link
+          current={isCurrent("BidLog")}
+          label={t("page-bidlog-title")}
+        />
+        <MenuLink
+          icon="package"
           href={props.scopedHref("/fulfillment")}
-          aria-current={isCurrent("Fulfillment") ? "page" : "false"}
-        >
-          {t("page-fulfillment-title")}
-        </Link>
+          current={isCurrent("Fulfillment")}
+          label={t("page-fulfillment-title")}
+        />
       </div>
-      <div class="public-shell__nav-group">
-        <span class="public-shell__nav-head">{t("console-nav-market")}</span>
+      <div class="console-nav__group">
+        <div class="console-nav__head">{t("console-nav-market")}</div>
         <Show when={consignmentEnabled(consignment())}>
-          <Link
+          <MenuLink
+            icon="package"
             href="/consignment"
-            aria-current={isCurrent("ConsignmentCatalog", "ConsignmentDetail") ? "page" : "false"}
-          >
-            {t("consignment-nav")}
-          </Link>
+            current={isCurrent("ConsignmentCatalog", "ConsignmentDetail")}
+            label={t("consignment-nav")}
+          />
         </Show>
-        <Link
+        <MenuLink
+          icon="clock"
           href={props.scopedHref("/auctions")}
-          aria-current={isCurrent("AuctionList") ? "page" : "false"}
-        >
-          {t("nav-auction-history")}
-        </Link>
-        <Link
+          current={isCurrent("AuctionList")}
+          label={t("nav-auction-history")}
+        />
+        <MenuLink
+          icon="activity"
           href={props.scopedHref("/history")}
-          aria-current={isCurrent("History") ? "page" : "false"}
-        >
-          {t("nav-price-history")}
-        </Link>
-        <Link
+          current={isCurrent("History")}
+          label={t("nav-price-history")}
+        />
+        <MenuLink
+          icon="shield"
           href={props.scopedHref("/compensation-pool")}
-          aria-current={isCurrent("CompensationPool") ? "page" : "false"}
-        >
-          {t("page-compensation-pool-title")}
-        </Link>
+          current={isCurrent("CompensationPool")}
+          label={t("page-compensation-pool-title")}
+        />
       </div>
-      <div class="public-shell__nav-group">
-        <span class="public-shell__nav-head">{t("console-nav-community")}</span>
-        <Link
+      <div class="console-nav__group">
+        <div class="console-nav__head">{t("console-nav-community")}</div>
+        <MenuLink
+          icon="message"
           href={props.scopedHref("/forum")}
-          aria-current={isCurrent("Forum") ? "page" : "false"}
-        >
-          {t("nav-forum")}
-        </Link>
-        <Link
+          current={isCurrent("Forum")}
+          label={t("nav-forum")}
+        />
+        <MenuLink
+          icon="file"
           href={props.scopedHref("/rules")}
-          aria-current={isCurrent("Rules") ? "page" : "false"}
-        >
-          {t("page-rules-title")}
-        </Link>
-        <Link
+          current={isCurrent("Rules")}
+          label={t("page-rules-title")}
+        />
+        <MenuLink
+          icon="ban"
           href={props.scopedHref("/blacklist")}
-          aria-current={isCurrent("Blacklist") ? "page" : "false"}
-        >
-          {t("nav-blacklist")}
-        </Link>
-        <Link
+          current={isCurrent("Blacklist")}
+          label={t("nav-blacklist")}
+        />
+        <MenuLink
+          icon="info"
           href={props.scopedHref("/about")}
-          aria-current={isCurrent("About") ? "page" : "false"}
-        >
-          {t("page-about-title")}
-        </Link>
+          current={isCurrent("About")}
+          label={t("page-about-title")}
+        />
       </div>
       {/* 末组不带标题：登录入口在顶栏已有，匿名时这里不重复“登录”，只有已登录的“我的信息”与外壳追加的设置。 */}
-      <div class="public-shell__nav-group">
+      <div class="console-nav__group">
         <Show when={authenticated()}>
-          <Link
+          <MenuLink
+            icon="user"
             href={props.scopedHref("/account")}
-            aria-current={isCurrent("Me", "Account") ? "page" : "false"}
-          >
-            {t("nav-my-bids")}
-          </Link>
+            current={isCurrent("Me", "Account")}
+            label={t("nav-my-bids")}
+          />
         </Show>
         {props.children}
       </div>
     </>
+  );
+}
+
+/** 手机导航菜单项：与桌面侧栏同一套 console-nav__link 与图标。 */
+export function MenuLink(props: {
+  readonly icon: string;
+  readonly href: string;
+  readonly current: boolean;
+  readonly label: string;
+  readonly onClickOnly?: boolean;
+  readonly onClick?: () => void;
+}): JSX.Element {
+  return (
+    <Link
+      class="console-nav__link"
+      href={props.href}
+      aria-current={props.current ? "page" : "false"}
+      onClickOnly={props.onClickOnly ?? false}
+      onClick={() => props.onClick?.()}
+    >
+      <ConsoleIcon kind={props.icon} />
+      <span class="console-nav__label">{props.label}</span>
+    </Link>
   );
 }
 

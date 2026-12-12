@@ -58,10 +58,10 @@ export function ColumnsMenu<Column extends string>(props: {
   usePagePanelEscape(open, { triggerId: toggleId, panelId, dismiss: close });
 
   return (
-    <div class={`${base}s-menu`}>
+    <div class="ui-columns-menu">
       <button
         id={toggleId}
-        class={`${base}s__toggle`}
+        class="ui-columns-menu__toggle"
         type="button"
         aria-controls={panelId}
         aria-expanded={open() ? "true" : "false"}
@@ -70,7 +70,7 @@ export function ColumnsMenu<Column extends string>(props: {
         onClick={() => open.set(!open())}
       >
         <svg
-          class={`${base}s__icon`}
+          class="ui-columns-menu__icon"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -86,19 +86,19 @@ export function ColumnsMenu<Column extends string>(props: {
         {/* 透明遮罩接住面板外的点击；勾选立即生效，点外面即关闭。 */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: 遮罩只承担关闭点击，键盘关闭由文档监听处理。 */}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: 遮罩不单独接收键盘，文档监听处理 Escape。 */}
-        <div class={`${base}s__backdrop`} onClick={() => close()} />
+        <div class="ui-columns-menu__backdrop" onClick={() => close()} />
         {/* biome-ignore lint/a11y/useSemanticElements: 保留 div role=group；改成 fieldset 会改变布局与样式选择器。 */}
         <div
           id={panelId}
-          class={`${base}s`}
+          class="ui-columns-menu__panel"
           role="group"
           aria-labelledby={titleId}
           aria-description={t("catalog-columns-hint")}
         >
-          <strong id={titleId} class={`${base}s__title`}>
+          <strong id={titleId} class="ui-columns-menu__title">
             {t("catalog-columns")}
           </strong>
-          <label for={allId} class={`${base}s__option`}>
+          <label for={allId} class="ui-columns-menu__option">
             <input
               id={allId}
               type="checkbox"
@@ -114,7 +114,7 @@ export function ColumnsMenu<Column extends string>(props: {
             {(column) => (
               <label
                 for={inputId(column())}
-                class={`${base}s__option`}
+                class="ui-columns-menu__option"
                 title={props.locked?.(column()) === true ? props.lockedTitle : undefined}
               >
                 <input

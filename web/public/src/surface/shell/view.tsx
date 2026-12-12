@@ -4,6 +4,8 @@ import { focusElementById } from "@auction/web-shared/platform/a11y";
 import { ThemePicker } from "@auction/web-shared/platform/theme";
 import type { Cell, MutableState } from "@auction/web-shared/reactive/cell";
 import { Link, type RouteMatch, RouteOutlet } from "@auction/web-shared/router";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Banner } from "@auction/web-shared/ui/components/banner";
 import { LanguagePicker, t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
@@ -134,15 +136,15 @@ export function PublicShellView(props: PublicShellViewProps): JSX.Element {
         <div class="console-ticker__right">
           <div class="public-shell__connection">
             <span
-              class={["public-connection-badge", props.connectionClass()]}
+              class={["console-status", props.connectionClass()]}
               data-state={props.connectionStateName()}
               role="status"
               title={props.connectionTitle()}
             >
-              <span class="public-connection-badge__label">{props.connectionMessage()}</span>
+              <span class="console-status__label">{props.connectionMessage()}</span>
             </span>
             <button
-              class="public-connection-refresh"
+              class="console-ticker__action public-connection-refresh"
               type="button"
               disabled={props.manualRefreshBusy()}
               aria-busy={props.manualRefreshBusy() ? "true" : "false"}
@@ -158,7 +160,7 @@ export function PublicShellView(props: PublicShellViewProps): JSX.Element {
               </span>
             </button>
             <Show when={props.manualRefreshError()}>
-              <span class="public-connection-refresh__error" role="alert">
+              <span class="ui-field-message ui-field-message--error" role="alert">
                 {t("data-error")}
               </span>
             </Show>
@@ -178,29 +180,29 @@ export function PublicShellView(props: PublicShellViewProps): JSX.Element {
           </div>
         </div>
       </header>
-      <div class={props.sessionEndedElsewhere() ? "public-shell__session-ended-banner" : ""}>
-        <span class="public-shell__session-ended-text" role="status">
-          {props.sessionEndedElsewhere() ? t("session-ended-elsewhere") : ""}
-        </span>
-        <Show when={props.sessionEndedElsewhere()}>
-          <Link class="public-shell__session-ended-login" href={props.scopedHref("/login")}>
-            {t("session-ended-relogin")}
-          </Link>
-          <button
-            class="public-shell__session-ended-dismiss"
-            type="button"
-            aria-label={t("catalog-close")}
-            onClick={(event) => {
-              if (document.activeElement === event.currentTarget) {
-                focusElementById("public-content");
-              }
-              props.sessionEndedElsewhere.set(false);
-            }}
-          >
-            ✕
-          </button>
-        </Show>
-      </div>
+      {/* 被顶下线是需要用户处理的警告：页面级横幅，关闭键触控 44px；关闭时焦点交还正文。 */}
+      <Show when={props.sessionEndedElsewhere()}>
+        <Banner
+          tone="warning"
+          dismissLabel={t("catalog-close")}
+          onDismiss={() => {
+            if (document.activeElement?.closest(".ui-banner") != null) {
+              focusElementById("public-content");
+            }
+            props.sessionEndedElsewhere.set(false);
+          }}
+          actions={
+            <Link
+              class="ui-button ui-button--sm public-shell__session-ended-login"
+              href={props.scopedHref("/login")}
+            >
+              {t("session-ended-relogin")}
+            </Link>
+          }
+        >
+          {t("session-ended-elsewhere")}
+        </Banner>
+      </Show>
       <div class="console-body">
         <ConsoleSidebar
           currentRoute={props.currentRoute()}
@@ -213,18 +215,14 @@ export function PublicShellView(props: PublicShellViewProps): JSX.Element {
           <CompetitionNotices />
           <Show when={props.pageLoadFailure()} keyed>
             {(route) => (
-              <div class="ui-async-state ui-async-state--error">
-                <p class="ui-async-state__title" role="alert">
-                  {t("page-load-failed")}
-                </p>
-                <button
-                  class="ui-async-state__retry"
-                  type="button"
-                  onClick={() => props.onReloadFailedPage(route)}
-                >
-                  {t("stale-build-refresh")}
-                </button>
-              </div>
+              <AsyncState
+                kind="error"
+                title={t("page-load-failed")}
+                retry={{
+                  label: t("stale-build-refresh"),
+                  onRetry: () => props.onReloadFailedPage(route),
+                }}
+              />
             )}
           </Show>
           <RouteOutlet

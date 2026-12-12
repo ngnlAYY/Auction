@@ -181,7 +181,7 @@ export function LotDetailLookupButton(props: {
   const busy = () => lookup[LOOKUP_BUSY](props.lotId);
   return (
     <button
-      class="public-lot-view"
+      class="ui-button ui-button--sm public-lot-view"
       type="button"
       aria-haspopup="dialog"
       aria-busy={busy() ? "true" : "false"}

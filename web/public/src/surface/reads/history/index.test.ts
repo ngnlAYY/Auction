@@ -3,6 +3,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { cleanupAfterTest, stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
 import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import { For, flush } from "solid-js";
 
@@ -296,7 +297,9 @@ test("仅有空格买家的原始筛选也需要写址才能清除", async () =>
   });
   const filters = mounted.elements.find(({ tag }) => tag === PriceHistoryFilters)?.props.filters;
   const clear = mounted.elements.find(
-    ({ tag, props }) => tag === "button" && props.class === "public-history-filter-actions__clear",
+    ({ tag, props }) =>
+      tag === "button" &&
+      String(props.class).split(" ").includes("public-history-filter-actions__clear"),
   )?.props.onClick;
   if (typeof filters !== "object" || filters === null || typeof clear !== "function") {
     throw new Error("未装配清除筛选控件");
@@ -451,7 +454,9 @@ test("没有任何筛选条件时默认不发起查询并展示引导态，应�
   expect(requests()).toEqual([]);
   expect(mounted.location.search).toBe("");
   const idleVisible = mounted.visible(historySection());
-  expect(idleVisible.some(({ props }) => props.class === "public-history-idle")).toBe(true);
+  expect(idleVisible.some(({ tag, props }) => tag === AsyncState && props.kind === "idle")).toBe(
+    true,
+  );
   expect(idleVisible.some(({ props }) => props.class === "public-history-output")).toBe(false);
 
   // 写入有效筛选条件后才发起首次查询并渲染结果控件与表格。
@@ -461,7 +466,9 @@ test("没有任何筛选条件时默认不发起查询并展示引导态，应�
   expect(mounted.loading.peek().size).toBe(0);
   mounted.run(renderPage);
   const activeVisible = mounted.visible(historySection());
-  expect(activeVisible.some(({ props }) => props.class === "public-history-idle")).toBe(false);
+  expect(activeVisible.some(({ tag, props }) => tag === AsyncState && props.kind === "idle")).toBe(
+    false,
+  );
   expect(activeVisible.some(({ props }) => props.class === "public-history-output")).toBe(true);
   const controls = mounted.elements.find(({ tag }) => tag === HistoryResultControls)?.props;
   expect(controls?.grouping).toBe("flat");

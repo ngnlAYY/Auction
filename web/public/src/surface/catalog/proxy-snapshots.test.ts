@@ -114,7 +114,7 @@ test("同一拍品授权重读两次失败仍限制普通出价，确认无授�
     );
   const close = () =>
     dispatch(
-      page.need((element) => hasClass(element, "public-catalog-detail__close")),
+      page.need((element) => hasClass(element, "ui-overlay-close")),
       "Click",
     );
   const blocked = () => page.find(bid)?.attributes.disabled === true;
@@ -182,7 +182,7 @@ test("等待反击的代理在同场恢复后仍拦普通出价，换号后销�
   );
   await waitFor(blocked);
   dispatch(
-    page.need((element) => hasClass(element, "public-catalog-detail__close")),
+    page.need((element) => hasClass(element, "ui-overlay-close")),
     "Click",
   );
   expect(blocked()).toBe(true);

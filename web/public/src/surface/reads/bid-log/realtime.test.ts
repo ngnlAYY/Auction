@@ -51,7 +51,8 @@ test("换场后的日志合并新场通知，旧场抽屉仍按自己的窗口�
   const sockets = installSockets();
   const focus = installDialogFocus();
   const page = await mountCompetition();
-  const hasClass = (css: string) => (element: DomElement) => element.getAttribute("class") === css;
+  const hasClass = (css: string) => (element: DomElement) =>
+    element.getAttribute("class")?.split(" ").includes(css) === true;
   const bidLog = (auction: string, pageSize: number, lot: string | null) =>
     page.reads.filter((path) => {
       const url = new URL(path, "https://auction.test");
@@ -377,7 +378,8 @@ test.each([
       history.filter((size) => size === "10").length,
     ];
   };
-  const hasClass = (css: string) => (element: DomElement) => element.getAttribute("class") === css;
+  const hasClass = (css: string) => (element: DomElement) =>
+    element.getAttribute("class")?.split(" ").includes(css) === true;
   focus.attach(page.find);
   page.server.readEvents = replay;
   page.server.readRounds = (url) => {
@@ -466,7 +468,8 @@ test.each([true, false])(
     const popup = tooltip.portal();
     expect(popup.getAttribute("tabindex")).toBe("0");
     const outside = page.need(
-      (element) => element.getAttribute("class") === "public-connection-refresh",
+      (element) =>
+        element.getAttribute("class")?.split(" ").includes("public-connection-refresh") === true,
     );
     const previousFocus = popupFocused ? popup : outside;
     const restored = popupFocused ? anchor : outside;

@@ -92,7 +92,7 @@ export function ProxyAuthorizationForm(props: {
       <Show
         when={canLower()}
         fallback={
-          <p class="action-feedback action-feedback--notice" role="note">
+          <p class="ui-field-message ui-field-message--hint" role="note">
             {blockedReason()}
           </p>
         }
@@ -189,6 +189,7 @@ export function ProxyAuthorizationForm(props: {
                 </p>
                 <label for={maximumId()}>{t("proxy-lower-label")}</label>
                 <input
+                  class="ui-input"
                   id={maximumId()}
                   name="maximum_amount"
                   type="text"
@@ -235,14 +236,15 @@ export function ProxyAuthorizationForm(props: {
           <Show when={validation() !== null}>
             <p
               id="public-proxy-lower-error"
-              class="action-feedback action-feedback--error"
+              class="ui-field-message ui-field-message--error"
               role="alert"
             >
               {validation()}
             </p>
           </Show>
-          <div class="public-auction-bid-form__actions">
+          <div class="ui-dialog__actions">
             <button
+              class="ui-button"
               type="button"
               onClick={() => {
                 if (props.command.confirmation() !== null) {
@@ -255,6 +257,7 @@ export function ProxyAuthorizationForm(props: {
               {confirming() ? t("proxy-confirm-back") : t("dialog-cancel")}
             </button>
             <button
+              class="ui-button ui-button--primary"
               type="submit"
               // 确认视图的首选焦点是确认按钮，而不是弹窗右上角的关闭按钮。
               autofocus={confirming()}

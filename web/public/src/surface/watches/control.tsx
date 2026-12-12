@@ -143,7 +143,7 @@ export function LotWatchButton(props: {
       fallback={
         <span class="public-lot-watch" aria-busy={busy() ? "true" : "false"}>
           <button
-            class="public-lot-watch__toggle"
+            class="ui-button ui-button--sm public-lot-watch__toggle"
             type="button"
             aria-pressed={watched() ? "true" : "false"}
             aria-label={t("watch-toggle", { code: props.lotCode })}

@@ -1,5 +1,6 @@
 // 读取页对非法场次链接的提示与显式恢复入口。
 
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 
@@ -12,18 +13,12 @@ export function InvalidReadAuction(props: {
   readonly recoverLabel?: string;
 }): JSX.Element {
   return (
-    <div class="public-auction-empty">
-      <p id={INVALID_READ_AUCTION_ERROR_ID} class="public-auction-empty__title" role="alert">
-        {t("auction-invalid-link")}
-      </p>
-      <button
-        class="public-auction-empty__retry"
-        type="button"
-        aria-describedby={INVALID_READ_AUCTION_ERROR_ID}
-        onClick={props.onRecover}
-      >
-        {props.recoverLabel ?? t("auction-view-current")}
-      </button>
+    <div id={INVALID_READ_AUCTION_ERROR_ID}>
+      <AsyncState
+        kind="error"
+        title={t("auction-invalid-link")}
+        retry={{ label: props.recoverLabel ?? t("auction-view-current"), onRetry: props.onRecover }}
+      />
     </div>
   );
 }

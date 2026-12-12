@@ -2,7 +2,7 @@
 
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { Link, useRouter } from "@auction/web-shared/router";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -123,6 +123,7 @@ export function CommandRecovery(props: {
       <Show when={unknown()}>
         <div class="public-command-notices__actions" aria-busy={busy() ? "true" : "false"}>
           <button
+            class="ui-button ui-button--sm"
             type="button"
             disabled={busy() || paused()}
             aria-describedby={description()}
@@ -138,6 +139,7 @@ export function CommandRecovery(props: {
             <ViewCommandLot target={target()} />
           </Show>
           <button
+            class="ui-button ui-button--sm"
             type="button"
             disabled={busy()}
             aria-haspopup="dialog"
@@ -157,11 +159,17 @@ export function CommandRecovery(props: {
           >
             <div class="public-command-notices__confirmation">
               <p>{t("command-abandon-description")}</p>
-              <div class="public-command-notices__actions">
-                <button type="button" autofocus={true} onClick={() => confirming.set(false)}>
+              <DialogActions>
+                <button
+                  class="ui-button"
+                  type="button"
+                  autofocus={true}
+                  onClick={() => confirming.set(false)}
+                >
                   {t("dialog-cancel")}
                 </button>
                 <button
+                  class="ui-button ui-button--danger"
                   type="button"
                   onClick={() => {
                     commands?.current.peek()?.abandon(target().lotId, payload().commandId);
@@ -170,7 +178,7 @@ export function CommandRecovery(props: {
                 >
                   {t("command-abandon")}
                 </button>
-              </div>
+              </DialogActions>
             </div>
           </Dialog>
         </Show>

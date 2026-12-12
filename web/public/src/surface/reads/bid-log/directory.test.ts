@@ -233,9 +233,15 @@ test.each(
     page.find(
       (element) =>
         element.getAttribute("role") === "alert" &&
-        renderedText(element) === t("auction-invalid-link"),
+        renderedText(element).startsWith(t("auction-invalid-link")),
     );
-  const alertId = alert()?.getAttribute("id");
+  // 提示 id 在外层容器上（AsyncState 自身是 role=alert 的区块）。
+  const alertId =
+    alert() === null
+      ? undefined
+      : page
+          .find((element) => element.getAttribute("id") === "public-read-auction-error")
+          ?.getAttribute("id");
   if (!alertId) throw new Error("未挂载非法场次提示");
   const recover = page.need(
     (element) => element.tag === "button" && renderedText(element) === t("auction-view-current"),

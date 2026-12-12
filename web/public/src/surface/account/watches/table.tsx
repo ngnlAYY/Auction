@@ -2,6 +2,7 @@
 
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -41,11 +42,14 @@ export function WatchedTable(props: { readonly watched: WatchedAuction }): JSX.E
       <h3>{title()}</h3>
       <Show
         when={total() > 0}
-        fallback={<p class="public-account-empty">{t("account-watches-empty")}</p>}
+        fallback={<AsyncState kind="empty" variant="embedded" title={t("account-watches-empty")} />}
       >
         <p class="public-account-hint">{t("account-watches-total", { count: total() })}</p>
-        <div class="public-account-table-wrap">
-          <table class="public-account-table" aria-label={title()}>
+        <div class="ui-table-wrap public-account-table-wrap">
+          <table
+            class="ui-table ui-card-table ui-card-table--compact public-account-table"
+            aria-label={title()}
+          >
             <TableColumns layout="public-account-watches" widths={[13, 42, 22, 15, 8]} />
             <thead>
               <tr>
@@ -63,7 +67,7 @@ export function WatchedTable(props: { readonly watched: WatchedAuction }): JSX.E
                 {(row) => (
                   <tr>
                     {/* 编号与名称只作标识；详情经操作栏的查看按钮在页内抽屉打开。 */}
-                    <td class="public-account-code" data-label={t("account-lot")}>
+                    <td class="public-account-code ui-code" data-label={t("account-lot")}>
                       {row().code}
                     </td>
                     <td data-label={t("account-watches-equipment")}>

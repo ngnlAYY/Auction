@@ -11,6 +11,7 @@ import { err, ok, type Result } from "@auction/web-shared/result";
 import { Link, useRouter } from "@auction/web-shared/router";
 import { useAppBootReady } from "@auction/web-shared/ui/bootstrap";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import {
@@ -76,6 +77,7 @@ export function AuctionIndex(): JSX.Element {
   });
   return (
     <LotDetailLookupContext value={lookup}>
+      <PageHeader hidden={true} title={t("nav-auctions")} />
       <AuctionBoard />
       <LotDetailLookupHost lookup={lookup} />
     </LotDetailLookupContext>
@@ -421,23 +423,22 @@ function AuctionBoardView(props: AuctionBoardViewProps): JSX.Element {
       </Match>
       <Match when={props.query().invalidCategory}>
         {(values) => (
-          <div class="ui-async-state ui-async-state--error">
-            <p id="public-catalog-category-error" role="status" aria-live="polite">
-              {values().length > 1 ? t("filter-error-duplicate") : t("filter-category-invalid")}
-              <bdi> {values().join(" / ")}</bdi>
-            </p>
-            <button
-              class="ui-async-state__retry"
-              type="button"
-              aria-describedby="public-catalog-category-error"
-              onClick={() => {
-                if (routeStillOnBoard()) {
-                  updatePublicQueryPairs(props.query, ["type", "page"], [], "push");
-                }
+          <div id="public-catalog-category-error">
+            <AsyncState
+              kind="error"
+              title={
+                values().length > 1 ? t("filter-error-duplicate") : t("filter-category-invalid")
+              }
+              detail={values().join(" / ")}
+              retry={{
+                label: t("filter-category-clear"),
+                onRetry: () => {
+                  if (routeStillOnBoard()) {
+                    updatePublicQueryPairs(props.query, ["type", "page"], [], "push");
+                  }
+                },
               }}
-            >
-              {t("filter-category-clear")}
-            </button>
+            />
           </div>
         )}
       </Match>
@@ -446,8 +447,7 @@ function AuctionBoardView(props: AuctionBoardViewProps): JSX.Element {
           kind="error"
           title={t("data-error")}
           detail={t("pagination-clamp-error")}
-          retryLabel={t("data-retry")}
-          onRetry={props.pageBounds.retry}
+          retry={{ label: t("data-retry"), onRetry: props.pageBounds.retry }}
         />
       </Match>
       {/* 读取失败或该世界没有场次时看板的筛选工具栏不存在：世界按钮组单独成行，
@@ -458,10 +458,8 @@ function AuctionBoardView(props: AuctionBoardViewProps): JSX.Element {
         </div>
         <AsyncState
           kind="error"
-          title={t("page-auctions-title")}
-          detail={t("world-correction-error")}
-          retryLabel={t("data-retry")}
-          onRetry={props.onRetryWorldCorrection}
+          title={t("world-correction-error")}
+          retry={{ label: t("data-retry"), onRetry: props.onRetryWorldCorrection }}
         />
       </Match>
       <Match when={props.failed}>
@@ -470,11 +468,9 @@ function AuctionBoardView(props: AuctionBoardViewProps): JSX.Element {
         </div>
         <AsyncState
           kind="error"
-          title={t("page-auctions-title")}
-          detail={t("data-error")}
-          retryLabel={t("data-retry")}
+          title={t("data-error")}
           // 与对齐重读、恢复可见共用刷新入口：先失效公开读缓存，重试才真正回到服务端。
-          onRetry={() => props.onRetry()}
+          retry={{ label: t("data-retry"), onRetry: () => props.onRetry() }}
         />
       </Match>
       <Match when={props.empty}>
@@ -511,13 +507,12 @@ function AuctionBoardView(props: AuctionBoardViewProps): JSX.Element {
 function InvalidAuctionLink(props: { readonly world: string | null }): JSX.Element {
   useAppBootReady(() => true);
   return (
-    <section class="ui-async-state ui-async-state--error" role="alert">
-      <h2 class="ui-async-state__title">{t("auction-invalid-link")}</h2>
-      <p class="ui-async-state__detail">
-        <Link href={publicHref("/", publicAuctionHomeQuery(props.world))}>
+    <AsyncState kind="error" title={t("auction-invalid-link")}>
+      <div class="ui-async-state__actions">
+        <Link class="ui-button" href={publicHref("/", publicAuctionHomeQuery(props.world))}>
           {t("auction-view-current")}
         </Link>
-      </p>
-    </section>
+      </div>
+    </AsyncState>
   );
 }

@@ -16,7 +16,13 @@ const load = solidRenderer({
   namespace: "public-round-page-test",
   root: import.meta.dir,
   runtime: resolve(import.meta.dir, "../../shell/navigation-fixture.test.ts"),
-  sources: ["index.tsx", "../fulfillment/index.tsx", "world-filter.tsx"],
+  sources: [
+    "index.tsx",
+    "../fulfillment/index.tsx",
+    "world-filter.tsx",
+    "../../../../../shared/src/ui/components/async-state.tsx",
+    "../../../../../shared/src/ui/components/page-header.tsx",
+  ],
 });
 const LOCALE: LocaleSession = {
   current: () => "en",

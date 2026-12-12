@@ -110,7 +110,13 @@ const loadForum = solidRenderer({
   namespace: "public-forum-surface-test",
   root: import.meta.dir,
   runtime: import.meta.path,
-  sources: ["./forum.tsx", "./board/world.tsx"],
+  sources: [
+    "./forum.tsx",
+    "./board/world.tsx",
+    "../../../shared/src/ui/components/async-state.tsx",
+    "../../../shared/src/ui/components/notice.tsx",
+    "../../../shared/src/ui/components/page-header.tsx",
+  ],
 });
 
 const PREVIEW_AUCTION: CurrentAuctionItemResponse = {

@@ -65,7 +65,7 @@ export function CatalogRecoveryEntry(props: { readonly input: CommandDialogInput
       {(command) => (
         <span class="public-auction-catalog__actions-list">
           <button
-            class="public-auction-catalog__icon-action"
+            class="ui-button ui-button--icon ui-button--sm public-auction-catalog__icon-action"
             type="button"
             aria-haspopup="dialog"
             aria-describedby={reasonId()}
@@ -356,7 +356,7 @@ export function LiveCatalogActions(props: {
       <Switch>
         <Match when={commandEntry()}>
           <button
-            class="public-auction-catalog__icon-action"
+            class="ui-button ui-button--icon ui-button--sm public-auction-catalog__icon-action"
             type="button"
             aria-haspopup="dialog"
             aria-expanded={activeAction() === "bid" ? "true" : "false"}
@@ -378,7 +378,7 @@ export function LiveCatalogActions(props: {
         </Match>
         <Match when={loginEntry()}>
           <Link
-            class="public-auction-catalog__icon-action"
+            class="ui-button ui-button--icon ui-button--sm public-auction-catalog__icon-action"
             href={loginHrefForCurrentLocation()}
             aria-label={t("catalog-login-to-bid")}
             title={t("catalog-login-to-bid")}

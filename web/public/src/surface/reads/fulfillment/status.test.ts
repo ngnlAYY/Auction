@@ -33,14 +33,13 @@ test("every_status_maps_to_its_own_translated_label：每个状态映射到自�
 test("every_status_has_a_tone_group：每个状态都有语气分组", () => {
   for (const status of FULFILLMENT_STATUSES) {
     const tone = statusTone(status);
-    expect(tone.startsWith("public-fulfillment__status public-fulfillment__status--")).toBe(true);
-    // 只有“未知”本身落到未知分组；其余状态漏配会在这里暴露。
-    expect(tone.endsWith("--unknown")).toBe(status === "unknown");
+    // 只有“未知”本身落到中性分组；其余状态漏配会在这里暴露。
+    expect(tone === "neutral").toBe(status === "unknown");
   }
-  expect(statusTone("completed").endsWith("--done")).toBe(true);
-  expect(statusTone("payment_overdue").endsWith("--attention")).toBe(true);
-  expect(statusTone("awaiting_payment").endsWith("--progress")).toBe(true);
+  expect(statusTone("completed")).toBe("ok");
+  expect(statusTone("payment_overdue")).toBe("warn");
+  expect(statusTone("awaiting_payment")).toBe("info");
   for (const status of FULFILLMENT_STATUSES.filter((value) => value.startsWith("voided_"))) {
-    expect(statusTone(status).endsWith("--voided")).toBe(true);
+    expect(statusTone(status)).toBe("danger");
   }
 });

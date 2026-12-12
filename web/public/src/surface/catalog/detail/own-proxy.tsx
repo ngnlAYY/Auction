@@ -2,12 +2,13 @@
 // 只展示服务端按会话返回的本人授权；上限不公开，抽屉与页面级信号都由身份宿主持有，
 // 身份切换时一并清空。读取由行内操作栏在抽屉打开时发起，这里不发请求、不推导状态。
 
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 
 import type { OwnedProxy } from "../../../api/account";
-import { proxyModeLabel, proxyQuotaLabel, proxyStatusLabel } from "../../proxy";
+import { proxyModeLabel, proxyQuotaLabel, proxyStatusLabel, proxyStatusTone } from "../../proxy";
 import type { CatalogDetailBid } from ".";
 
 /** 从出价入口投影里取出本人对该拍品的代理授权。
@@ -25,23 +26,9 @@ export function ownProxy(bid: CatalogDetailBid): OwnedProxy | null {
   return result.value;
 }
 
-const PROXY_STATUS_CLASSES: ReadonlySet<string> = new Set([
-  "active",
-  "exhausted",
-  "frozen",
-  "closed",
-]);
-
-/** 代理状态对应公开样式的修饰名；未知状态保留可见状态文本并落到 `unknown`。 */
-function proxyStatusClass(status: string): string {
-  if (status === "final_fast") return "final-fast";
-  return PROXY_STATUS_CLASSES.has(status) ? status : "unknown";
-}
-
 /** “我的代理出价”分区；样式沿用抽屉的事实网格与分区标题。 */
 export function DetailOwnProxy(props: { readonly proxy: OwnedProxy }): JSX.Element {
   const title = () => t("proxy-summary-title");
-  const statusClass = () => proxyStatusClass(props.proxy.status);
   return (
     <section class="public-catalog-detail__section" aria-label={title()}>
       <div class="public-catalog-detail__section-head">
@@ -63,12 +50,7 @@ export function DetailOwnProxy(props: { readonly proxy: OwnedProxy }): JSX.Eleme
         <div>
           <dt>{t("account-status")}</dt>
           <dd>
-            <span
-              class={[
-                "public-auction-proxy-status",
-                `public-auction-proxy-status--${statusClass()}`,
-              ]}
-            >
+            <span class={badgeClass(proxyStatusTone(props.proxy.status))}>
               {proxyStatusLabel(props.proxy.status)}
             </span>
           </dd>

@@ -170,6 +170,7 @@ export function ProxyCreateForm(props: {
               {/* 当前价与最低价已由弹窗顶部的拍品摘要展示，表单内不再重复。 */}
               <label for={maximumId()}>{t("proxy-create-maximum-label")}</label>
               <input
+                class="ui-input"
                 id={maximumId()}
                 name="maximum_amount"
                 type="text"
@@ -255,17 +256,18 @@ export function ProxyCreateForm(props: {
           )}
         </Show>
         <Show when={blocked()}>
-          <p class="action-feedback action-feedback--notice" role="note">
+          <p class="ui-field-message ui-field-message--hint" role="note">
             {blockedReason()}
           </p>
         </Show>
         <Show when={validation() !== null}>
-          <p id="public-proxy-error" class="action-feedback action-feedback--error" role="alert">
+          <p id="public-proxy-error" class="ui-field-message ui-field-message--error" role="alert">
             {validation()}
           </p>
         </Show>
-        <div class="public-auction-bid-form__actions">
+        <div class="ui-dialog__actions">
           <button
+            class="ui-button"
             type="button"
             onClick={() => {
               if (props.command.confirmation() !== null) {
@@ -278,6 +280,7 @@ export function ProxyCreateForm(props: {
             {confirming() ? t("proxy-confirm-back") : t("dialog-cancel")}
           </button>
           <button
+            class="ui-button ui-button--primary"
             type="submit"
             // 确认视图的首选焦点是确认按钮；否则焦点陷阱会落到弹窗右上角的关闭按钮，
             // 再按一次 Enter 就成了关闭弹窗。编辑态的首选焦点仍是上限框。

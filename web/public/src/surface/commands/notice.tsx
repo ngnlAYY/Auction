@@ -51,7 +51,10 @@ export function CompetitionNotices(): JSX.Element {
         </For>
       </div>
       <Show when={unknown().length > 0}>
-        <section class="public-command-notices" aria-labelledby={NOTICE_TITLE}>
+        <section
+          class="ui-notice ui-notice--warning public-command-notices"
+          aria-labelledby={NOTICE_TITLE}
+        >
           <h2 id={NOTICE_TITLE} class="public-command-notices__title" tabindex="-1">
             {title()}
           </h2>
@@ -71,7 +74,7 @@ export function CompetitionNotices(): JSX.Element {
         <ul class="public-command-notices__receipts" aria-label={t("command-results-label")}>
           <For each={receipts()} keyed={(receipt) => receipt.commandId}>
             {(receipt, index) => (
-              <li class="public-command-notices__receipt">
+              <li class="ui-notice ui-notice--info public-command-notices__receipt">
                 <p>
                   <b>{receipt().target.lotName}</b>
                   {" · "}
@@ -81,7 +84,7 @@ export function CompetitionNotices(): JSX.Element {
                 </p>
                 <button
                   id={closeId(receipt().commandId)}
-                  class="public-command-notices__receipt-close"
+                  class="ui-button ui-button--sm public-command-notices__receipt-close"
                   type="button"
                   aria-label={t("command-dismiss-result", { lot: receipt().target.lotName })}
                   onClick={() => {

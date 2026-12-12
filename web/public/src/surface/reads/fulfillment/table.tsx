@@ -1,6 +1,8 @@
 // 履约进度表格、逐件状态行与分页器。
 
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
@@ -33,13 +35,17 @@ export function FulfillmentTable(props: {
       <Show
         when={props.page.lots.length > 0}
         fallback={
-          <p class="public-fulfillment__empty">
-            {props.lotFilter === "" ? t("fulfillment-empty") : t("fulfillment-filter-empty")}
-          </p>
+          <AsyncState
+            kind="empty"
+            title={props.lotFilter === "" ? t("fulfillment-empty") : t("fulfillment-filter-empty")}
+          />
         }
       >
-        <div class="public-fulfillment__table-wrap">
-          <table class="public-fulfillment__table" aria-label={t("page-fulfillment-title")}>
+        <div class="ui-table-wrap public-fulfillment__table-wrap">
+          <table
+            class="ui-table ui-card-table ui-card-table--compact public-fulfillment__table"
+            aria-label={t("page-fulfillment-title")}
+          >
             <TableColumns layout="public-fulfillment" widths={[9, 24, 13, 13, 11, 24, 6]} />
             <thead>
               <tr>
@@ -117,10 +123,10 @@ function FulfillmentRow(props: {
   return (
     <tr>
       {/* 编号只作标识；详情经操作栏的查看按钮在页内抽屉打开。 */}
-      <td class="public-fulfillment__code" data-label={t("fulfillment-lot")}>
+      <td class="public-fulfillment__code ui-code" data-label={t("fulfillment-lot")}>
         {lotCode()}
       </td>
-      <td data-label={t("catalog-item")}>
+      <td class="ui-card-table__full" data-label={t("catalog-item")}>
         <TruncatedText value={props.lot.equipment_name} size="wide" portal={true} />
       </td>
       <td data-label={t("fulfillment-seller")}>
@@ -134,7 +140,9 @@ function FulfillmentRow(props: {
       </td>
       <td class="public-fulfillment__state" data-label={t("fulfillment-status")}>
         {/* 状态色只作辅助，文字始终给出完整状态。 */}
-        <span class={statusTone(props.lot.status)}>{t(statusKey(props.lot.status))}</span>
+        <span class={badgeClass(statusTone(props.lot.status), { wrap: true })}>
+          {t(statusKey(props.lot.status))}
+        </span>
         <Show when={deadline() !== null}>
           <span class="public-fulfillment__detail">{deadline()}</span>
         </Show>

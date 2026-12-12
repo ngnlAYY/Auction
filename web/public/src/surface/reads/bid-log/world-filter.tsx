@@ -45,26 +45,28 @@ export function RoundWorldFilter(props: {
         <Show when={props.state().invalidWorld} fallback={<WorldTabs />}>
           <nav class="public-auction-filter public-world-filter" aria-label={t("world-label")}>
             <span class="public-auction-filter__label">{t("world-label")}</span>
-            <For each={recoveryOptions()} keyed={(option) => option.value}>
-              {(option) => (
-                <button
-                  type="button"
-                  class="public-auction-filter__tab"
-                  aria-describedby={WORLD_ERROR_ID}
-                  onClick={() => recover(option().value)}
-                >
-                  {option().value === "all"
-                    ? t("auction-history-world-all")
-                    : worldLabel(option().value)}
-                </button>
-              )}
-            </For>
+            <div class="ui-segmented">
+              <For each={recoveryOptions()} keyed={(option) => option.value}>
+                {(option) => (
+                  <button
+                    type="button"
+                    class="ui-segmented__item"
+                    aria-describedby={WORLD_ERROR_ID}
+                    onClick={() => recover(option().value)}
+                  >
+                    {option().value === "all"
+                      ? t("auction-history-world-all")
+                      : worldLabel(option().value)}
+                  </button>
+                )}
+              </For>
+            </div>
           </nav>
         </Show>
       </div>
       <Show when={props.state().invalidWorld}>
         {(values) => (
-          <p id={WORLD_ERROR_ID} class="public-auction-empty__title" role="alert">
+          <p id={WORLD_ERROR_ID} class="ui-field-message ui-field-message--error" role="alert">
             {t(values().length > 1 ? "filter-error-duplicate" : "world-invalid-link")}
             <bdi>
               {" "}

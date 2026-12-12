@@ -266,22 +266,24 @@ export function WorldTabs(): JSX.Element {
     <Show when={worldSwitch.selectable() || disabledCurrent()}>
       <nav class="public-auction-filter public-world-filter" aria-label={t("world-label")}>
         <span class="public-auction-filter__label">{t("world-label")}</span>
-        <For each={worldSwitch.options()} keyed={(option) => option.value}>
-          {(option) => (
-            <button
-              type="button"
-              class="public-auction-filter__tab"
-              aria-current={worldSwitch.current() === option().value ? "true" : "false"}
-              aria-pressed={worldSwitch.current() === option().value ? "true" : "false"}
-              disabled={option().disabled}
-              onClick={() => worldSwitch.choose(option().value)}
-            >
-              {option().value === "all"
-                ? t("auction-history-world-all")
-                : worldLabel(option().value)}
-            </button>
-          )}
-        </For>
+        <div class="ui-segmented">
+          <For each={worldSwitch.options()} keyed={(option) => option.value}>
+            {(option) => (
+              <button
+                type="button"
+                class="ui-segmented__item"
+                aria-current={worldSwitch.current() === option().value ? "true" : "false"}
+                aria-pressed={worldSwitch.current() === option().value ? "true" : "false"}
+                disabled={option().disabled}
+                onClick={() => worldSwitch.choose(option().value)}
+              >
+                {option().value === "all"
+                  ? t("auction-history-world-all")
+                  : worldLabel(option().value)}
+              </button>
+            )}
+          </For>
+        </div>
       </nav>
     </Show>
   );

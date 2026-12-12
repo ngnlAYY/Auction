@@ -224,7 +224,7 @@ function mountBidBoard(proxy: OwnedProxy | null = null) {
           tree(),
           (element) =>
             element.tag === "button" &&
-            String(element.attributes.class).startsWith("public-bid-dialog__tab"),
+            String(element.attributes.class).startsWith("ui-segmented__item"),
         ),
       retry: () =>
         findElement(

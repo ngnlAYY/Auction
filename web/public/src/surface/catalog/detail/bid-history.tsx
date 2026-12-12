@@ -81,7 +81,7 @@ export function DetailLatestBids(props: {
         <h3 class="public-catalog-detail__section-title">{t("lot-bid-history")}</h3>
         <Show when={total() > LATEST_BIDS}>
           <button
-            class="public-catalog-detail__more"
+            class="ui-button ui-button--sm public-catalog-detail__more"
             type="button"
             aria-haspopup="dialog"
             autofocus={props.returnFocus}
@@ -98,7 +98,7 @@ export function DetailLatestBids(props: {
           <p class="public-catalog-detail__status" role="alert">
             <span>{t("data-error")}</span>
             <button
-              class="public-catalog-detail__more"
+              class="ui-button ui-button--sm public-catalog-detail__more"
               type="button"
               onClick={() => bids.restart()}
             >
@@ -210,7 +210,7 @@ export function DetailBidHistoryDialog(props: {
             <p class="public-catalog-detail__status" role="alert">
               <span>{t("data-error")}</span>
               <button
-                class="public-catalog-detail__more"
+                class="ui-button ui-button--sm public-catalog-detail__more"
                 type="button"
                 onClick={() => bidLog.restart()}
               >
@@ -251,8 +251,11 @@ export function DetailBidHistoryDialog(props: {
 /** 完整历史弹窗里的一页竞价记录：竞价者、金额与时间；有效出价整行标出。 */
 function BidHistoryTable(props: { readonly page: PublicBidLogListResponse }): JSX.Element {
   return (
-    <div class="public-auction-lot__table">
-      <table aria-label={t("page-bidlog-title")}>
+    <div class="ui-table-wrap public-auction-lot__table">
+      <table
+        class="ui-table ui-card-table ui-card-table--compact"
+        aria-label={t("page-bidlog-title")}
+      >
         <TableColumns layout="public-lot-bid-history" widths={[36, 22, 42]} />
         <thead>
           <tr>

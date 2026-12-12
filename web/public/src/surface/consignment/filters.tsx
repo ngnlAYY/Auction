@@ -446,7 +446,10 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
               </Show>
             </div>
             <div class="public-history-filter-toolbar">
-              <button type="submit" class="public-history-filter-actions__apply">
+              <button
+                type="submit"
+                class="ui-button ui-button--primary public-history-filter-actions__apply"
+              >
                 {t("history-filter-apply")}
               </button>
             </div>

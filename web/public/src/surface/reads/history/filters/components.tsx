@@ -142,6 +142,7 @@ export function PriceHistoryFilters(props: {
         <label for="public-history-name">
           <span>{t("history-filter-name")}</span>
           <input
+            class="ui-input"
             id="public-history-name"
             data-history-field="name"
             name="name"
@@ -165,7 +166,7 @@ export function PriceHistoryFilters(props: {
         <div class="public-history-filter-toolbar">
           <button
             type="button"
-            class="public-history-settings-toggle"
+            class="ui-button public-history-settings-toggle"
             aria-controls="public-history-settings"
             aria-expanded={filters.settingsOpen() ? "true" : "false"}
             ref={(element) => {
@@ -184,7 +185,10 @@ export function PriceHistoryFilters(props: {
               </span>
             </Show>
           </button>
-          <button type="submit" class="public-history-search public-history-filter-actions__apply">
+          <button
+            type="submit"
+            class="ui-button ui-button--primary public-history-filter-actions__apply"
+          >
             {t("history-filter-apply")}
           </button>
         </div>
@@ -230,7 +234,7 @@ export function PriceHistoryFilters(props: {
             <strong>{t("history-filter-settings")}</strong>
             <button
               type="button"
-              class="public-history-settings-close"
+              class="ui-button ui-button--sm public-history-settings-close"
               aria-label={t("history-filter-settings-close")}
               onClick={closeSettings}
             >
@@ -241,13 +245,13 @@ export function PriceHistoryFilters(props: {
             <Show when={worldFilterVisible()}>
               <fieldset class="public-history-filter-cell public-history-filter-world">
                 <legend>{t("history-filter-world")}</legend>
-                <div class="public-history-world-options">
+                <div class="ui-segmented public-history-world-options">
                   <For each={props.worldOptions} keyed={(option) => option.value}>
                     {(option) => (
                       <button
                         type="button"
                         data-history-field={option().disabled ? undefined : "world"}
-                        class="public-auction-filter__tab"
+                        class="ui-segmented__item"
                         aria-pressed={draft().world === option().value ? "true" : "false"}
                         aria-describedby={world.description()}
                         disabled={option().disabled}
@@ -327,7 +331,7 @@ export function PriceHistoryFilters(props: {
           <div class="public-history-filter-actions">
             <button
               type="button"
-              class="public-history-filter-actions__clear"
+              class="ui-button public-history-filter-actions__clear"
               onClick={() => {
                 clearAnnouncement();
                 filters.reset();
@@ -372,6 +376,7 @@ function HistoryPlayerFilter(props: {
     <div class="public-history-filter-cell">
       <label for={id}>{props.label}</label>
       <input
+        class="ui-input"
         id={id}
         data-history-field={props.feedback.field}
         name={props.feedback.field}
@@ -409,6 +414,7 @@ function HistoryDateFilter(props: {
       <legend>{props.label}</legend>
       <div class="public-history-compound public-history-date">
         <select
+          class="ui-input ui-input--select"
           name={`${props.feedback.field}_month`}
           aria-describedby={props.feedback.description()}
           aria-label={props.monthLabel}
@@ -427,6 +433,7 @@ function HistoryDateFilter(props: {
           </For>
         </select>
         <input
+          class="ui-input"
           name={`${props.feedback.field}_year`}
           data-history-field={props.feedback.field}
           aria-describedby={props.feedback.description()}
@@ -461,6 +468,7 @@ function HistoryPriceFilter(props: {
       <legend>{props.label}</legend>
       <div class="public-history-compound public-history-price-control">
         <input
+          class="ui-input"
           name={props.fieldName}
           data-history-field={props.feedback.field}
           aria-describedby={props.feedback.description()}
@@ -473,6 +481,7 @@ function HistoryPriceFilter(props: {
           onBlur={() => props.feedback.blur()}
         />
         <select
+          class="ui-input ui-input--select"
           name={`${props.fieldName}_unit`}
           aria-describedby={props.feedback.description()}
           aria-label={props.unitLabel}

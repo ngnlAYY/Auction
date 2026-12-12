@@ -9,6 +9,7 @@ import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/mem
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch, useContext } from "solid-js";
@@ -139,6 +140,7 @@ export function History(): JSX.Element {
   return (
     <LotDetailLookupContext value={lookup}>
       <section class="public-history-page" aria-label={t("page-history-title")}>
+        <PageHeader hidden={true} title={t("page-history-title")} />
         <div class="public-history-search-region">
           <PriceHistoryFilters
             filters={filters}
@@ -156,20 +158,20 @@ export function History(): JSX.Element {
               when={bounds.failed("page")}
               fallback={
                 <Show when={queryValid()}>
-                  <div class="public-history-idle" role="status">
-                    <p class="public-history-idle__title">{t("history-idle-title")}</p>
-                    <p class="public-history-idle__hint">{t("history-idle-hint")}</p>
-                    <p class="public-history-idle__tip">{t("history-filter-name-hint")}</p>
-                  </div>
+                  <AsyncState
+                    kind="idle"
+                    title={t("history-idle-title")}
+                    detail={t("history-idle-hint")}
+                  >
+                    <p class="ui-async-state__detail">{t("history-filter-name-hint")}</p>
+                  </AsyncState>
                 </Show>
               }
             >
               <AsyncState
                 kind="error"
-                title={t("page-history-title")}
-                detail={t("data-error")}
-                retryLabel={t("data-retry")}
-                onRetry={bounds.retry}
+                title={t("data-error")}
+                retry={{ label: t("data-retry"), onRetry: bounds.retry }}
               />
             </Show>
           }
@@ -200,23 +202,22 @@ export function History(): JSX.Element {
               <Match when={bounds.failed("page")}>
                 <AsyncState
                   kind="error"
-                  title={t("page-history-title")}
-                  detail={t("data-error")}
-                  retryLabel={t("data-retry")}
-                  onRetry={bounds.retry}
+                  title={t("data-error")}
+                  retry={{ label: t("data-retry"), onRetry: bounds.retry }}
                 />
               </Match>
               <Match when={historyResult() === undefined}>{null}</Match>
               <Match when={failed()}>
                 <AsyncState
                   kind="error"
-                  title={t("page-history-title")}
-                  detail={t("data-error")}
-                  retryLabel={t("data-retry")}
-                  onRetry={() => {
-                    refreshGeneration.set(
-                      Math.min(refreshGeneration.peek() + 1, Number.MAX_SAFE_INTEGER),
-                    );
+                  title={t("data-error")}
+                  retry={{
+                    label: t("data-retry"),
+                    onRetry: () => {
+                      refreshGeneration.set(
+                        Math.min(refreshGeneration.peek() + 1, Number.MAX_SAFE_INTEGER),
+                      );
+                    },
                   }}
                 />
               </Match>

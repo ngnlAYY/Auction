@@ -179,7 +179,7 @@ export function CatalogViewButton(props: {
 }): JSX.Element {
   return (
     <button
-      class="public-auction-catalog__icon-action"
+      class="ui-button ui-button--icon ui-button--sm public-auction-catalog__icon-action"
       type="button"
       aria-haspopup="dialog"
       // 可访问名称带拍品编号，逐行可区分；悬停提示保持简短动作名。

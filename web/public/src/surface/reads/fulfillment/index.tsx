@@ -13,6 +13,8 @@ import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/mem
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch, useContext } from "solid-js";
@@ -215,6 +217,7 @@ export function Fulfillment(): JSX.Element {
   return (
     <LotDetailLookupContext value={lookup}>
       <section class="public-fulfillment" aria-label={t("page-fulfillment-title")}>
+        <PageHeader hidden={true} title={t("page-fulfillment-title")} />
         <RoundWorldFilter state={queryStateSignal} routeStillOnPage={routeStillOnPage} />
         <div class="public-fulfillment__heading">
           <div class="public-fulfillment__round">
@@ -223,7 +226,7 @@ export function Fulfillment(): JSX.Element {
             <Show when={!rounds.empty()}>
               <select
                 id="public-fulfillment-round"
-                class="public-fulfillment__round-select"
+                class="ui-input ui-input--select ui-input--sm public-fulfillment__round-select"
                 name="auction"
                 autocomplete="off"
                 aria-label={t("fulfillment-round")}
@@ -301,6 +304,7 @@ export function Fulfillment(): JSX.Element {
           <div class="public-fulfillment__toolbar">
             <label for="public-fulfillment-filter">{t("fulfillment-filter-label")}</label>
             <input
+              class="ui-input"
               id="public-fulfillment-filter"
               name="lot"
               autocomplete="off"
@@ -343,24 +347,19 @@ export function Fulfillment(): JSX.Element {
             <InvalidReadAuction onRecover={rounds.clearSelection} />
           </Match>
           <Match when={body().kind === "error"}>
-            <div class="public-auction-empty" role="alert">
-              <p class="public-auction-empty__title">{t("data-error")}</p>
-              {/* 与看板错误重试同一入口：先使读缓存过期再推进代号，TTL 内的条目也会回到服务端。 */}
-              <button
-                class="public-auction-empty__retry"
-                type="button"
-                onClick={() =>
-                  bounds.failed("page") ? bounds.retry() : refreshPublicReads(refreshGeneration)
-                }
-              >
-                {t("data-retry")}
-              </button>
-            </div>
+            {/* 与看板错误重试同一入口：先使读缓存过期再推进代号，TTL 内的条目也会回到服务端。 */}
+            <AsyncState
+              kind="error"
+              title={t("data-error")}
+              retry={{
+                label: t("data-retry"),
+                onRetry: () =>
+                  bounds.failed("page") ? bounds.retry() : refreshPublicReads(refreshGeneration),
+              }}
+            />
           </Match>
           <Match when={body().kind === "empty-auctions"}>
-            <div class="public-auction-empty" role="status">
-              <p class="public-auction-empty__title">{t("fulfillment-empty-auctions")}</p>
-            </div>
+            <AsyncState kind="empty" title={t("fulfillment-empty-auctions")} />
           </Match>
           <Match when={tableRead()}>
             {(read) => (

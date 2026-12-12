@@ -48,7 +48,7 @@ test("生产外壳等到 world 写入成功才发布场次与筛选目录", asyn
     renderedText(
       page.find(
         (element) =>
-          hasClass(element, "public-auction-filter__tab") &&
+          hasClass(element, "ui-segmented__item") &&
           element.getAttribute("aria-pressed") === "true",
       ),
     );

@@ -292,6 +292,7 @@ export function OutbidNotifications(props: { readonly userId: string }): JSX.Ele
         </div>
         <div class="public-outbid-preference__actions">
           <button
+            class="ui-button ui-button--primary"
             type="button"
             disabled={!ready() || busy() || pending()}
             aria-describedby="outbid-feedback"
@@ -304,6 +305,7 @@ export function OutbidNotifications(props: { readonly userId: string }): JSX.Ele
             fallback={
               <Show when={failed()}>
                 <button
+                  class="ui-button"
                   type="button"
                   disabled={busy()}
                   aria-describedby="outbid-feedback"
@@ -315,6 +317,7 @@ export function OutbidNotifications(props: { readonly userId: string }): JSX.Ele
             }
           >
             <button
+              class="ui-button"
               type="button"
               disabled={busy()}
               aria-describedby="outbid-feedback"
@@ -336,7 +339,7 @@ export function OutbidNotifications(props: { readonly userId: string }): JSX.Ele
               </Show>
             }
           >
-            <p class="public-outbid-preference__error">{message()}</p>
+            <p class="ui-field-message ui-field-message--error">{message()}</p>
           </Show>
         </div>
       </fieldset>

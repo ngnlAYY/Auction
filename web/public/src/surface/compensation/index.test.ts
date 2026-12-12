@@ -44,7 +44,7 @@ test.each([
     page.find(
       (element) =>
         element.getAttribute("role") === "alert" &&
-        renderedText(element) === t("auction-invalid-link"),
+        renderedText(element).startsWith(t("auction-invalid-link")),
     );
   page.server.readPage = (url) => {
     const requestedPage = Number(url.searchParams.get("page"));

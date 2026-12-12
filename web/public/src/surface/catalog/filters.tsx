@@ -59,18 +59,22 @@ export function CatalogGroupFilters(props: {
         aria-label={t("filter-equipment-group-label")}
       >
         <span class="public-auction-filter__label">{t("equipment-group")}</span>
-        <For each={["all", "rare", "fusion"] as const} keyed={false}>
-          {(equipmentGroup) => (
-            <button
-              class="public-auction-filter__tab"
-              type="button"
-              aria-current={props.activeEquipmentGroup === equipmentGroup() ? "true" : "false"}
-              onClick={() => props.onEquipmentGroupChange(equipmentGroup())}
-            >
-              {equipmentGroup() === "all" ? t("filter-all") : equipmentGroupLabel(equipmentGroup())}
-            </button>
-          )}
-        </For>
+        <div class="ui-segmented">
+          <For each={["all", "rare", "fusion"] as const} keyed={false}>
+            {(equipmentGroup) => (
+              <button
+                class="ui-segmented__item"
+                type="button"
+                aria-current={props.activeEquipmentGroup === equipmentGroup() ? "true" : "false"}
+                onClick={() => props.onEquipmentGroupChange(equipmentGroup())}
+              >
+                {equipmentGroup() === "all"
+                  ? t("filter-all")
+                  : equipmentGroupLabel(equipmentGroup())}
+              </button>
+            )}
+          </For>
+        </div>
       </nav>
       <EquipmentGroupFilter
         active={props.activeEquipmentGroup}
@@ -89,6 +93,7 @@ export function CatalogGroupFilters(props: {
           <label class="public-catalog-level-filter__maximum" for="public-catalog-max-level">
             <span>{t("filter-max-level")}</span>
             <input
+              class="ui-input"
               id="public-catalog-max-level"
               name="max_level"
               type="text"

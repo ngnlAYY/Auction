@@ -190,6 +190,7 @@ function bidForm(input: () => BidFormInput): JSX.Element {
             <label for={amountId()}>{t("bid-amount-label")}</label>
             <div class="public-auction-bid-form__input-wrap">
               <input
+                class="ui-input"
                 id={amountId()}
                 name="amount"
                 type="text"
@@ -230,7 +231,7 @@ function bidForm(input: () => BidFormInput): JSX.Element {
               <Show when={!limitReached() && input().nextBid > 0}>
                 <button
                   type="button"
-                  class="public-auction-bid-form__quick"
+                  class="ui-button ui-button--sm public-auction-bid-form__quick"
                   disabled={
                     blocked() || trimBidAmount(amount()) === defaultBidUnits(input().nextBid)
                   }
@@ -261,17 +262,18 @@ function bidForm(input: () => BidFormInput): JSX.Element {
         )}
       </Show>
       <Show when={showBlockedReason()}>
-        <p id={BID_BLOCKED_REASON_ID} class="action-feedback action-feedback--notice" role="note">
+        <p id={BID_BLOCKED_REASON_ID} class="ui-field-message ui-field-message--hint" role="note">
           {blockedReason()}
         </p>
       </Show>
       <Show when={validation() !== null}>
-        <p id="public-bid-error" class="action-feedback action-feedback--error" role="alert">
+        <p id="public-bid-error" class="ui-field-message ui-field-message--error" role="alert">
           {validation()}
         </p>
       </Show>
-      <div class="public-auction-bid-form__actions">
+      <div class="ui-dialog__actions">
         <button
+          class="ui-button"
           type="button"
           onClick={() => {
             if (command().confirmation() !== null) {
@@ -284,6 +286,7 @@ function bidForm(input: () => BidFormInput): JSX.Element {
           {confirming() ? t("bid-confirm-back") : t("dialog-cancel")}
         </button>
         <button
+          class="ui-button ui-button--primary"
           type="submit"
           // 用 Enter 提交金额后输入框被确认面板替换；确认视图的首选焦点是确认按钮，
           // 而不是弹窗右上角的关闭按钮。编辑态的首选焦点仍是金额框。

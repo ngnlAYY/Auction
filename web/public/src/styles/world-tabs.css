@@ -1,108 +1,110 @@
-/*
- * 页面里的世界按钮组（surface/board/world.tsx 的 WorldTabs）。
-页面里的世界切换是“世界 [全部世界][主世界][异世界]”这样一组按钮，
- * 与看板上的“装备分组”同一种按钮。看板把它放在筛选工具栏里、排在装备分组之前；其余页面放在
- * 页面最上方单独一行，外面包着与看板筛选工具栏相同的容器
- * （class="public-auction-group-toolbar public-world-toolbar"，边框、底色与内距都沿用前者）。
- * 只有一个世界可选时组件不渲染，这一行随之隐藏。
- * 规则写在层外，优先于共用样式的各个 @layer。
- */
-.public-world-toolbar {
-  margin-block-end: var(--space-3);
-}
-
-@supports selector(:has(*)) {
-  .public-world-toolbar:not(:has(> .public-world-filter)) {
-    display: none;
-  }
-}
-
-.public-world-toolbar > .public-world-filter {
-  min-inline-size: 0;
-  margin: 0;
-}
-
-/* 当前世界：与“装备分组”的当前项一样用强调色边框；已关闭的世界只作为不可点的当前项出现。 */
-.public-world-filter .public-auction-filter__tab:disabled {
-  cursor: default;
-  opacity: 1;
-}
-
-/* 与相邻的看板、历史筛选行同一断点：粗指针平板也已是平铺行，本行必须同步。 */
-@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
-  /* 手机上是带标签的一行：标签列与看板筛选区对齐，按钮连成一组，当前项填强调色。 */
-  /* 与手机上的看板筛选区一致：不画卡片，控件直接落在页面背景上。 */
+@layer page {
+  /*
+   * 页面里的世界按钮组（surface/board/world.tsx 的 WorldTabs）。
+  页面里的世界切换是“世界 [全部世界][主世界][异世界]”这样一组按钮，
+   * 与看板上的“装备分组”同一种按钮。看板把它放在筛选工具栏里、排在装备分组之前；其余页面放在
+   * 页面最上方单独一行，外面包着与看板筛选工具栏相同的容器
+   * （class="public-auction-group-toolbar public-world-toolbar"，边框、底色与内距都沿用前者）。
+   * 只有一个世界可选时组件不渲染，这一行随之隐藏。
+   * 规则放在 page 层，位于共用的 foundation/surface/desktop/mobile 各层之后。
+   */
   .public-world-toolbar {
-    display: flex;
-    margin-block-end: 0;
-    padding: var(--space-2) var(--space-3);
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
+    margin-block-end: var(--space-3);
+  }
+
+  @supports selector(:has(*)) {
+    .public-world-toolbar:not(:has(> .public-world-filter)) {
+      display: none;
+    }
   }
 
   .public-world-toolbar > .public-world-filter {
-    --filter-label-size: 4.25rem;
-
-    display: flex;
-    flex: 1 1 auto;
-    align-items: center;
-    gap: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
+    min-inline-size: 0;
+    margin: 0;
   }
 
-  /* 日文的“世界”标签更长；与同一页面下方的筛选行共用同一列宽。 */
-  .public-world-toolbar:lang(ja) > .public-world-filter {
-    --filter-label-size: 5.25rem;
+  /* 当前世界：与“装备分组”的当前项一样用强调色边框；已关闭的世界只作为不可点的当前项出现。 */
+  .public-world-filter .public-auction-filter__tab:disabled {
+    cursor: default;
+    opacity: 1;
   }
 
-  .public-world-toolbar .public-auction-filter__label {
-    flex: none;
-    inline-size: calc(var(--filter-label-size) + var(--space-2));
-    color: var(--color-text-muted);
-    font-size: var(--text-sm);
-  }
+  /* 与相邻的看板、历史筛选行同一断点：粗指针平板也已是平铺行，本行必须同步。 */
+  @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+    /* 手机上是带标签的一行：标签列与看板筛选区对齐，按钮连成一组，当前项填强调色。 */
+    /* 与手机上的看板筛选区一致：不画卡片，控件直接落在页面背景上。 */
+    .public-world-toolbar {
+      display: flex;
+      margin-block-end: 0;
+      padding: var(--space-2) var(--space-3);
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+    }
 
-  .public-world-toolbar .public-auction-filter__tab {
-    min-inline-size: 3.75rem;
-    min-block-size: 2.25rem;
-    margin: 0 0 0 calc(-1 * var(--border-width));
-    padding: 0 var(--space-3);
-    border: var(--border-width) solid var(--color-border-control);
-    border-radius: 0;
-    background: var(--color-surface);
-    box-shadow: none;
-    color: var(--color-text);
-    font-size: var(--text-sm);
-    white-space: nowrap;
-  }
+    .public-world-toolbar > .public-world-filter {
+      --filter-label-size: 4.25rem;
 
-  .public-world-toolbar .public-auction-filter__tab:first-of-type {
-    margin-inline-start: 0;
-    border-start-start-radius: var(--public-control-radius, 0.375rem);
-    border-end-start-radius: var(--public-control-radius, 0.375rem);
-  }
+      display: flex;
+      flex: 1 1 auto;
+      align-items: center;
+      gap: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+    }
 
-  .public-world-toolbar .public-auction-filter__tab:last-of-type {
-    border-start-end-radius: var(--public-control-radius, 0.375rem);
-    border-end-end-radius: var(--public-control-radius, 0.375rem);
-  }
+    /* 日文的“世界”标签更长；与同一页面下方的筛选行共用同一列宽。 */
+    .public-world-toolbar:lang(ja) > .public-world-filter {
+      --filter-label-size: 5.25rem;
+    }
 
-  .public-world-toolbar .public-auction-filter__tab[aria-current="true"] {
-    position: relative;
-    z-index: 1;
-    border-color: var(--color-accent);
-    background-color: var(--color-accent);
-    color: var(--color-accent-contrast);
-    font-weight: 600;
-  }
+    .public-world-toolbar .public-auction-filter__label {
+      flex: none;
+      inline-size: calc(var(--filter-label-size) + var(--space-2));
+      color: var(--color-text-muted);
+      font-size: var(--text-sm);
+    }
 
-  /* 本文件的 border 简写写在层外、优先级最高，会盖掉共用样式里 @layer 内的焦点边框；
-   * 这里补回同一条焦点提示。当前项的边框/底色已是强调色，由共用全局 outline 继续标识焦点。 */
-  .public-world-toolbar .public-auction-filter__tab:focus-visible {
-    border-color: var(--color-accent);
+    .public-world-toolbar .public-auction-filter__tab {
+      min-inline-size: 3.75rem;
+      min-block-size: 2.25rem;
+      margin: 0 0 0 calc(-1 * var(--border-width));
+      padding: 0 var(--space-3);
+      border: var(--border-width) solid var(--color-border-control);
+      border-radius: 0;
+      background: var(--color-surface);
+      box-shadow: none;
+      color: var(--color-text);
+      font-size: var(--text-sm);
+      white-space: nowrap;
+    }
+
+    .public-world-toolbar .public-auction-filter__tab:first-of-type {
+      margin-inline-start: 0;
+      border-start-start-radius: var(--radius-control);
+      border-end-start-radius: var(--radius-control);
+    }
+
+    .public-world-toolbar .public-auction-filter__tab:last-of-type {
+      border-start-end-radius: var(--radius-control);
+      border-end-end-radius: var(--radius-control);
+    }
+
+    .public-world-toolbar .public-auction-filter__tab[aria-current="true"] {
+      position: relative;
+      z-index: var(--z-float);
+      border-color: var(--color-accent);
+      background-color: var(--color-accent);
+      color: var(--color-accent-contrast);
+      font-weight: 600;
+    }
+
+    /* 本文件的 border 简写写在 page 层、优先级最高，会盖掉共用样式里 @layer 内的焦点边框；
+     * 这里补回同一条焦点提示。当前项的边框/底色已是强调色，由共用全局 outline 继续标识焦点。 */
+    .public-world-toolbar .public-auction-filter__tab:focus-visible {
+      border-color: var(--color-accent);
+    }
   }
 }

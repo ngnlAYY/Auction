@@ -3,6 +3,7 @@
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Match, Switch } from "solid-js";
@@ -114,15 +115,16 @@ export function CatalogTable(props: {
         }
       >
         <Match when={indices().length === 0}>
-          <div class="ui-async-state" role="status">
-            <p class="ui-async-state__title">
-              {props.activeEquipmentGroup !== "all" || props.levelFiltered
+          <AsyncState
+            kind="empty"
+            title={
+              props.activeEquipmentGroup !== "all" || props.levelFiltered
                 ? t("catalog-empty-filtered")
                 : catalogCategoryKeys(props.activeCategory).length === 0
                   ? t("catalog-empty-all")
-                  : t("catalog-empty-category")}
-            </p>
-          </div>
+                  : t("catalog-empty-category")
+            }
+          />
         </Match>
         <Match when={isLive()}>
           <LiveCatalogTable

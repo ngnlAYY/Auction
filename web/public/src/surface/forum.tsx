@@ -6,6 +6,9 @@ import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
+import { Notice } from "@auction/web-shared/ui/components/notice";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show, useContext } from "solid-js";
@@ -62,7 +65,8 @@ export function page(): JSX.Element {
   });
 
   return (
-    <section class="public-forum-page" aria-label={t("page-forum-title")}>
+    <section class="ui-page public-forum-page" aria-label={t("page-forum-title")}>
+      <PageHeader title={t("page-forum-title")} />
       {/* 世界切换：页面内的按钮组。 */}
       <div class="public-auction-group-toolbar public-world-toolbar">
         <WorldTabs />
@@ -70,12 +74,9 @@ export function page(): JSX.Element {
       <Show when={syncEnabled() !== undefined} fallback={null}>
         <Show
           when={!syncError()}
-          fallback={forumPageState(() => t("forum-unavailable"), true, retryRead)}
+          fallback={forumPageState(() => t("forum-unavailable"), retryRead)}
         >
-          <Show
-            when={!syncDisabled()}
-            fallback={forumPageState(() => t("forum-sync-disabled"), false)}
-          >
+          <Show when={!syncDisabled()} fallback={forumPageState(() => t("forum-sync-disabled"))}>
             <Show when={syncReady()}>
               <ForumCurrentAuction />
             </Show>
@@ -112,10 +113,7 @@ function ForumCurrentAuction(): JSX.Element {
 
   return (
     <Show when={current() !== null} fallback={null}>
-      <Show
-        when={!error()}
-        fallback={forumPageState(() => t("forum-unavailable-note"), true, retryRead)}
-      >
+      <Show when={!error()} fallback={forumPageState(() => t("forum-unavailable-note"), retryRead)}>
         <Show
           when={presentAuction()}
           fallback={
@@ -133,26 +131,12 @@ function ForumCurrentAuction(): JSX.Element {
   );
 }
 
-/** 论坛页的空态与错误态统一用共享状态面板：标题加说明，错误态为 alert 并带重试。 */
-function forumPageState(message: () => string, alert: boolean, onRetry?: () => void): JSX.Element {
+/** 论坛页读取失败统一用共享状态块：标题给出结论，alert 并带重试。 */
+function forumPageState(message: () => string, onRetry?: () => void): JSX.Element {
   if (onRetry === undefined) {
-    return (
-      <AsyncState
-        kind={alert ? "error" : "empty"}
-        title={t("page-forum-title")}
-        detail={message()}
-      />
-    );
+    return <AsyncState kind="unavailable" title={message()} />;
   }
-  return (
-    <AsyncState
-      kind={alert ? "error" : "empty"}
-      title={t("page-forum-title")}
-      detail={message()}
-      retryLabel={t("data-retry")}
-      onRetry={onRetry}
-    />
-  );
+  return <AsyncState kind="error" title={message()} retry={{ label: t("data-retry"), onRetry }} />;
 }
 
 function ForumAuctionPanel(props: { readonly auction: CurrentAuctionItemResponse }): JSX.Element {
@@ -242,15 +226,17 @@ function ForumAuctionPanel(props: { readonly auction: CurrentAuctionItemResponse
         <Show
           when={!threadNotFound()}
           fallback={
-            <section class="public-forum-state" role="status" aria-live="polite">
-              <h3>{t("forum-not-open")}</h3>
-              <p>{t("forum-not-open-note")}</p>
-            </section>
+            <AsyncState
+              kind="empty"
+              variant="embedded"
+              title={t("forum-not-open")}
+              detail={t("forum-not-open-note")}
+            />
           }
         >
           <Show
             when={!threadError()}
-            fallback={forumPageState(() => t("forum-unavailable-note"), true, retryThread)}
+            fallback={forumPageState(() => t("forum-unavailable-note"), retryThread)}
           >
             <Show when={threadDetails()}>
               {(details) => <ForumThreadDetails thread={details()} />}
@@ -283,7 +269,7 @@ function ForumThreadDetails(props: { readonly thread: ForumThread }): JSX.Elemen
       <div class="public-forum-card__status-line">
         {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: 无 role 的 span 保留 aria-label；改 DOM 会影响行内排版。 */}
         <span
-          class={["public-forum-status", forumStatusClass(props.thread.status)]}
+          class={badgeClass(forumStatusTone(props.thread.status), { size: "md" })}
           aria-label={`${t("forum-status")}: ${forumStatusLabel(props.thread.status)}`}
         >
           {forumStatusLabel(props.thread.status)}
@@ -305,9 +291,7 @@ function ForumThreadDetails(props: { readonly thread: ForumThread }): JSX.Elemen
         </Show>
       </div>
       <Show when={props.thread.content_last_error_code != null}>
-        <p class="public-forum-delay" role="alert">
-          {t("forum-sync-delayed")}
-        </p>
+        <Notice tone="warning">{t("forum-sync-delayed")}</Notice>
       </Show>
       <dl class="public-forum-metadata">
         <div>
@@ -361,15 +345,16 @@ function forumStatusMessage(status: string): string {
   }
 }
 
-function forumStatusClass(status: string): string {
+/** 论坛同步状态映射到徽标语气；样式只认语气。 */
+function forumStatusTone(status: string): BadgeTone {
   switch (status) {
     case "published":
-      return "public-forum-status--published";
+      return "ok";
     case "failed":
-      return "public-forum-status--failed";
+      return "danger";
     case "publishing":
-      return "public-forum-status--publishing";
+      return "info";
     default:
-      return "public-forum-status--pending";
+      return "neutral";
   }
 }

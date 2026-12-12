@@ -1,81 +1,73 @@
-/*
- * 设置页（surface/settings.tsx）。
- * 一张卡片里每行一项：左边是名称，右边是下拉框；手机上占满整宽。
- * 下拉框字号在触控断点由共用样式提升到 16px，这里不改。
- */
-.public-settings-page {
-  display: grid;
-  gap: var(--space-3);
-  max-inline-size: 32rem;
-}
+@layer page {
+  /*
+   * 设置页（surface/settings.tsx）。
+   * 一张卡片里每行一项：左边是名称，右边是下拉框；手机上占满整宽。
+   * 下拉框字号在触控断点由共用样式提升到 16px，这里不改。
+   */
+  .public-settings-page {
+    display: grid;
+    gap: var(--space-3);
+    max-inline-size: 32rem;
+  }
 
-.public-settings-page__title {
-  margin: 0;
-  color: var(--color-text);
-  font-size: var(--text-lg);
-  font-weight: 700;
-}
+  /* 设置页之外的页面（服务状态、往期拍卖）在手机上借用同一个标题样式，与下方内容留出间距。 */
 
-/* 设置页之外的页面（服务状态、往期拍卖）在手机上借用同一个标题样式，与下方内容留出间距。 */
-.public-settings-page__title.public-mobile {
-  margin-block-end: var(--space-3);
-}
+  .public-settings-page__list {
+    display: grid;
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--console-radius);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-1);
+  }
 
-.public-settings-page__list {
-  display: grid;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--console-radius);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-1);
-}
+  .public-settings-page__list > :is(.language-picker, .theme-picker) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-block-size: 3.25rem;
+    padding: var(--space-2) var(--space-3);
+  }
 
-.public-settings-page__list > :is(.language-picker, .theme-picker) {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-block-size: 3.25rem;
-  padding: var(--space-2) var(--space-3);
-}
+  /* 主题行始终排在语言行之后；语言切换失败会在两者之间插入一行错误提示，
+     分隔线不能靠相邻兄弟选择器，否则错误出现时主题行丢线上边框。 */
+  .public-settings-page__list > .theme-picker {
+    border-block-start: var(--border-width) solid var(--color-border);
+  }
 
-/* 主题行始终排在语言行之后；语言切换失败会在两者之间插入一行错误提示，
-   分隔线不能靠相邻兄弟选择器，否则错误出现时主题行丢线上边框。 */
-.public-settings-page__list > .theme-picker {
-  border-block-start: var(--border-width) solid var(--color-border);
-}
+  /* 共用样式把这两个名称对视觉隐藏（顶栏里只显示下拉框）；设置页里要显示出来。 */
+  .public-settings-page__list :is(.language-picker__label, .theme-picker__label) {
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+    clip-path: none;
+    color: var(--color-text);
+    font-size: var(--text-base);
+    white-space: nowrap;
+  }
 
-/* 共用样式把这两个名称对视觉隐藏（顶栏里只显示下拉框）；设置页里要显示出来。 */
-.public-settings-page__list :is(.language-picker__label, .theme-picker__label) {
-  position: static;
-  inline-size: auto;
-  block-size: auto;
-  margin: 0;
-  overflow: visible;
-  clip: auto;
-  clip-path: none;
-  color: var(--color-text);
-  font-size: var(--text-base);
-  white-space: nowrap;
-}
+  .public-settings-page__list :is(.language-picker__select, .theme-picker__select) {
+    inline-size: 11rem;
+    max-inline-size: 60%;
+    /* 桌面 36px 的紧凑控件；触控断点由共用样式把紧凑高度提到 44px，取两者较大值。 */
+    min-block-size: max(2.25rem, var(--size-control-compact));
+    padding-inline: var(--space-3) 1.75rem;
+    border-radius: var(--radius-control);
+  }
 
-.public-settings-page__list :is(.language-picker__select, .theme-picker__select) {
-  inline-size: 11rem;
-  max-inline-size: 60%;
-  /* 桌面 36px 的紧凑控件；触控断点由共用样式把紧凑高度提到 44px，取两者较大值。 */
-  min-block-size: max(2.25rem, var(--size-control-compact));
-  padding-inline: var(--space-3) 1.75rem;
-  border-radius: var(--public-control-radius, 0.375rem);
-}
+  .public-settings-page__list > .language-picker__error {
+    margin: 0;
+    padding: 0 var(--space-3) var(--space-2);
+    color: var(--color-danger);
+    font-size: var(--text-xs);
+  }
 
-.public-settings-page__list > .language-picker__error {
-  margin: 0;
-  padding: 0 var(--space-3) var(--space-2);
-  color: var(--color-danger);
-  font-size: var(--text-xs);
-}
-
-.public-settings-page__hint {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
+  .public-settings-page__hint {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+  }
 }

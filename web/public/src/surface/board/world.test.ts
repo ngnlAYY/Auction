@@ -20,7 +20,7 @@ import {
   PublicSessionResourceContext,
   type PublicSessionResult,
 } from "../index";
-import { NavigationLinks } from "../presentation";
+import { MenuLink, NavigationLinks } from "../presentation";
 import {
   readPublicQuery,
   usePublicQueryState,
@@ -428,7 +428,7 @@ function mobileHref(mounted: ReturnType<typeof mountWorldSwitch>, target: string
   Object.defineProperty(globalThis, "jsx", {
     ...jsx,
     value(tag: unknown, attrs: Record<string, unknown> | null) {
-      if (tag === Link && typeof attrs?.href === "string") {
+      if ((tag === Link || tag === MenuLink) && typeof attrs?.href === "string") {
         links.push(attrs.href);
       }
       return null;

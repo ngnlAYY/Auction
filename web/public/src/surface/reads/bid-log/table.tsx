@@ -7,6 +7,7 @@ import type {
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -58,13 +59,15 @@ export function BidLogTable(props: {
         fallback={
           <AsyncState
             kind="empty"
-            title={t("page-bidlog-title")}
-            detail={props.lotFilter === "" ? t("bidlog-empty") : t("bidlog-filter-empty")}
+            title={props.lotFilter === "" ? t("bidlog-empty") : t("bidlog-filter-empty")}
           />
         }
       >
-        <div class="public-auction-bid-log-table-wrap">
-          <table class="public-auction-bid-log-table" aria-label={t("page-bidlog-title")}>
+        <div class="ui-table-wrap public-auction-bid-log-table-wrap">
+          <table
+            class="ui-table ui-card-table ui-card-table--compact public-auction-bid-log-table"
+            aria-label={t("page-bidlog-title")}
+          >
             <TableColumns layout="public-bid-log" widths={[23, 7, 30, 21, 13, 6]} />
             <thead>
               <tr>
@@ -127,7 +130,7 @@ export function BidLogRow(props: {
         <Time value={props.bid.created_at} />
       </td>
       {/* 编号只作标识；详情经操作栏的查看按钮在页内抽屉打开。 */}
-      <td class="public-auction-bid-log-code" data-label={t("bidlog-lot")}>
+      <td class="public-auction-bid-log-code ui-code" data-label={t("bidlog-lot")}>
         {lotCode()}
       </td>
       {/* 名称外没有链接承接焦点，截断时由文本自身进入 Tab 顺序以查看完整名称。 */}
@@ -180,14 +183,7 @@ export function bidLogStatusLabel(status: string): string {
   }
 }
 
-/** 场次状态样式类；只有 live/final 有专属修饰类，其余沿用通用状态类。 */
+/** 场次状态徽标类名；live/final 用成功语气，其余为中性。 */
 export function bidLogStatusClass(status: string): string {
-  switch (status) {
-    case "live":
-      return "public-auction-bid-log-round-status public-auction-bid-log-round-status-live";
-    case "final":
-      return "public-auction-bid-log-round-status public-auction-bid-log-round-status-final";
-    default:
-      return "public-auction-bid-log-round-status";
-  }
+  return badgeClass(status === "live" || status === "final" ? "ok" : "neutral");
 }

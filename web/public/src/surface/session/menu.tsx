@@ -74,10 +74,11 @@ export function SessionMenu(props: { readonly scopedHref: (path: string) => stri
           <span role="status">{t("common-loading")}</span>
         </Match>
         <Match when={sessionState().kind === "unavailable"}>
-          <span class="action-feedback action-feedback--error" role="alert">
+          <span class="ui-field-message ui-field-message--error" role="alert">
             {t("session-error")}
           </span>
           <button
+            class="console-ticker__action"
             type="button"
             disabled={session.state() !== "ready"}
             onClick={() => session.restart()}
@@ -87,7 +88,10 @@ export function SessionMenu(props: { readonly scopedHref: (path: string) => stri
         </Match>
         <Match when={sessionState().kind === "anonymous"}>
           {/* 顶栏保留唯一登录入口；目录的查看/出价/标记图标也可引导登录。 */}
-          <Link class="public-account-session-login" href={props.scopedHref("/login")}>
+          <Link
+            class="console-ticker__action console-ticker__action--primary public-account-session-login"
+            href={props.scopedHref("/login")}
+          >
             {t("session-login")}
           </Link>
         </Match>
@@ -186,7 +190,7 @@ export function SessionMenu(props: { readonly scopedHref: (path: string) => stri
         </Match>
       </Switch>
       <Show when={logoutError() !== null}>
-        <span class="action-feedback action-feedback--error" role="alert">
+        <span class="ui-field-message ui-field-message--error" role="alert">
           {logoutError() === "session_lock_unavailable"
             ? t("session-lock-unavailable")
             : logoutError() === "session_lock_timeout"

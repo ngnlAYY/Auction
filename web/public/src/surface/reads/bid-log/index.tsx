@@ -8,6 +8,8 @@ import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/mem
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, type Result } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, Match, onCleanup, Show, Switch, useContext } from "solid-js";
@@ -305,12 +307,13 @@ export function BidLog(): JSX.Element {
   return (
     <LotDetailLookupContext value={lookup}>
       <section class="public-auction-bid-log-page" aria-label={t("page-bidlog-title")}>
+        <PageHeader hidden={true} title={t("page-bidlog-title")} />
         <RoundWorldFilter state={queryStateSignal} routeStillOnPage={routeStillOnPage} />
         <div class="public-auction-bid-log-heading">
           <div class="public-auction-bid-log-round-header">
             <select
               id="public-auction-bid-log-round"
-              class="public-auction-bid-log-round-select"
+              class="ui-input ui-input--select ui-input--sm public-auction-bid-log-round-select"
               name="auction"
               autocomplete="off"
               aria-label={t("bidlog-round")}
@@ -377,6 +380,7 @@ export function BidLog(): JSX.Element {
           <div class="public-auction-bid-log-toolbar">
             <label for="public-auction-bid-log-filter">{t("bidlog-filter-label")}</label>
             <input
+              class="ui-input"
               id="public-auction-bid-log-filter"
               name="lot"
               autocomplete="off"
@@ -419,12 +423,12 @@ export function BidLog(): JSX.Element {
             <InvalidReadAuction onRecover={rounds.clearSelection} />
           </Match>
           <Match when={bodyState().kind === "error"}>
-            <div class="public-auction-empty" role="alert">
-              <p class="public-auction-empty__title">{t("data-error")}</p>
-              <button
-                class="public-auction-empty__retry"
-                type="button"
-                onClick={() => {
+            <AsyncState
+              kind="error"
+              title={t("data-error")}
+              retry={{
+                label: t("data-retry"),
+                onRetry: () => {
                   if (bounds.failed("page")) {
                     bounds.retry();
                   } else {
@@ -432,16 +436,12 @@ export function BidLog(): JSX.Element {
                       Math.min(refreshGeneration.peek() + 1, Number.MAX_SAFE_INTEGER),
                     );
                   }
-                }}
-              >
-                {t("data-retry")}
-              </button>
-            </div>
+                },
+              }}
+            />
           </Match>
           <Match when={bodyState().kind === "empty"}>
-            <div class="public-auction-empty" role="status">
-              <p class="public-auction-empty__title">{t("data-empty")}</p>
-            </div>
+            <AsyncState kind="empty" title={t("data-empty")} />
           </Match>
           <Match when={loadedPage()}>
             {(page) => (

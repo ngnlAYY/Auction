@@ -1,392 +1,361 @@
-/*
- * 手机上的看板筛选区。
- * 共用样式在手机上是一张表单卡片：分组、等级上限、复选框、类型各占一行，约 310px 高。
- * 这里按维护者给的版式排成带标签的几行，标签列对齐：
- *   世界      [主世界][异世界]              （世界按钮组，见 styles/world-tabs.css；只有一个世界可选时没有这一行）
- *   装备分组  [全部][稀有][融合]            （桌面端本来就有的标签按钮，替代分组下拉框）
- *   等级上限  [窄输入框]  显示无等级装备
- *   装备类型  [多选下拉]  [显示列]
- * 装备类型是多选：按钮画成下拉框的样子，点开后在工具栏下方
- * 展开整宽的勾选面板；面板里的勾选在关闭面板时一次生效。
- * 列设置面板在共用样式里是一列竖排（十几行，约 510px 高），这里改成贴着工具栏整宽展开的多列网格。
- * 输入框与下拉框的字号保持 16px：小于它时 iOS 在聚焦时会放大整个页面。
- * 规则写在层外，优先于共用样式的各个 @layer。
- */
-@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
-  .public-auction-live .public-auction-group-toolbar,
-  .public-auction-live .public-auction-type-toolbar {
-    --filter-label-size: 4.25rem;
-
-    display: grid;
-    grid-template-columns: var(--filter-label-size) minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-2);
-    margin: 0;
-    padding: var(--space-2) var(--space-3);
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    color: var(--color-text-muted);
-    font-size: var(--text-sm);
-    line-height: 1.2;
-  }
-
-  /* 日文的标签比其他语言多两个字，标签列相应放宽；英文在空格处折成两行。 */
-  .public-auction-live:lang(ja) :is(.public-auction-group-toolbar, .public-auction-type-toolbar) {
-    --filter-label-size: 5.25rem;
-  }
-
-  /* 等级输入框的宽度以占位文字为准：中文“不限”两个字，英文、韩文的占位更长。 */
-  .public-auction-live .public-auction-group-toolbar {
-    --filter-level-size: 5rem;
-
-    padding-block-end: 0;
-  }
-
-  .public-auction-live:lang(en) .public-auction-group-toolbar,
-  .public-auction-live:lang(ko) .public-auction-group-toolbar {
-    --filter-level-size: 6.5rem;
-  }
-
-  /* 世界与分组各占一行，都用标签按钮；分组的手机下拉框隐藏。 */
-  .public-auction-live
-    .public-auction-group-toolbar
-    > .public-catalog-category-picker.public-mobile {
-    display: none;
-  }
-
-  .public-auction-live .public-auction-group-toolbar > nav.public-auction-filter {
-    display: flex;
-    grid-column: 1 / -1;
-    align-items: center;
-    gap: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-  }
-
-  .public-auction-live .public-auction-group-toolbar .public-auction-filter__label {
-    flex: none;
-    inline-size: calc(var(--filter-label-size) + var(--space-2));
-    color: var(--color-text-muted);
-    font-size: var(--text-sm);
-  }
-
-  .public-auction-live .public-auction-group-toolbar .public-auction-filter__tab {
-    min-inline-size: 3.75rem;
-    min-block-size: var(--size-target);
-    margin: 0 0 0 calc(-1 * var(--border-width));
-    padding: 0 var(--space-3);
-    border: var(--border-width) solid var(--color-border-control);
-    border-radius: 0;
-    background: var(--color-surface);
-    box-shadow: none;
-    color: var(--color-text);
-    font-size: var(--text-sm);
-    white-space: nowrap;
-  }
-
-  .public-auction-live .public-auction-group-toolbar .public-auction-filter__tab:first-of-type {
-    margin-inline-start: 0;
-    border-start-start-radius: var(--public-control-radius, 0.375rem);
-    border-end-start-radius: var(--public-control-radius, 0.375rem);
-  }
-
-  .public-auction-live .public-auction-group-toolbar .public-auction-filter__tab:last-of-type {
-    border-start-end-radius: var(--public-control-radius, 0.375rem);
-    border-end-end-radius: var(--public-control-radius, 0.375rem);
-  }
-
-  .public-auction-live
-    .public-auction-group-toolbar
-    .public-auction-filter__tab[aria-current="true"] {
-    position: relative;
-    z-index: 1;
-    border-color: var(--color-accent);
-    background-color: var(--color-accent);
-    color: var(--color-accent-contrast);
-    font-weight: 600;
-  }
-
+@layer page {
   /*
-   * 第二行：标签、窄输入框、复选项同处一行。共用样式让输入框占满控件列、复选项独占下一行
-   * （grid-column 与 order），这里逐项改回同一行；错误提示仍在输入框下方另起一行。
+   * 手机上的看板筛选区。
+   * 共用样式在手机上是一张表单卡片：分组、等级上限、复选框、类型各占一行，约 310px 高。
+   * 这里按维护者给的版式排成带标签的几行，标签列对齐：
+   *   世界      [主世界][异世界]              （世界按钮组，见 styles/world-tabs.css；只有一个世界可选时没有这一行）
+   *   装备分组  [全部][稀有][融合]            （桌面端本来就有的标签按钮，替代分组下拉框）
+   *   等级上限  [窄输入框]  显示无等级装备
+   *   装备类型  [多选下拉]  [显示列]
+   * 装备类型是多选：按钮画成下拉框的样子，点开后在工具栏下方
+   * 展开整宽的勾选面板；面板里的勾选在关闭面板时一次生效。
+   * 列设置面板在共用样式里是一列竖排（十几行，约 510px 高），这里改成贴着工具栏整宽展开的多列网格。
+   * 输入框与下拉框的字号保持 16px：小于它时 iOS 在聚焦时会放大整个页面。
+   * 规则放在 page 层，位于共用的 foundation/surface/desktop/mobile 各层之后。
    */
-  .public-auction-live .public-catalog-level-filter {
-    display: contents;
-  }
+  @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+    .public-auction-live .public-auction-group-toolbar,
+    .public-auction-live .public-auction-type-toolbar {
+      --filter-label-size: 4.25rem;
 
-  .public-auction-live .public-catalog-level-filter__controls {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: var(--filter-label-size) var(--filter-level-size) minmax(0, 1fr);
-    align-items: center;
-    gap: var(--space-2);
-  }
+      display: grid;
+      grid-template-columns: var(--filter-label-size) minmax(0, 1fr) auto;
+      align-items: center;
+      gap: var(--space-2);
+      margin: 0;
+      padding: var(--space-2) var(--space-3);
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+      color: var(--color-text-muted);
+      font-size: var(--text-sm);
+      line-height: 1.2;
+    }
 
-  .public-auction-live .public-catalog-level-filter__maximum {
-    display: contents;
-  }
+    /* 日文的标签比其他语言多两个字，标签列相应放宽；英文在空格处折成两行。 */
+    .public-auction-live:lang(ja) :is(.public-auction-group-toolbar, .public-auction-type-toolbar) {
+      --filter-label-size: 5.25rem;
+    }
 
-  .public-auction-live .public-catalog-level-filter__maximum > span {
-    color: var(--color-text-muted);
-    font-size: var(--text-sm);
-  }
+    /* 等级输入框的宽度以占位文字为准：中文“不限”两个字，英文、韩文的占位更长。 */
+    .public-auction-live .public-auction-group-toolbar {
+      --filter-level-size: 5rem;
 
-  .public-auction-live .public-catalog-level-filter__maximum > input {
-    grid-column: 2;
-    inline-size: 100%;
-    min-inline-size: 0;
-    min-block-size: var(--size-target);
-    margin: 0;
-    border-radius: var(--public-control-radius, 0.375rem);
-    font-size: 1rem;
-  }
+      padding-block-end: 0;
+    }
 
-  .public-auction-live .public-catalog-level-filter__unleveled {
-    display: inline-flex;
-    grid-column: 3;
-    order: 0;
-    align-items: center;
-    justify-self: start;
-    gap: 0.375rem;
-    min-block-size: var(--size-target);
-    margin: 0;
-    color: var(--color-text);
-    font-size: var(--text-sm);
-    cursor: pointer;
-  }
+    .public-auction-live:lang(en) .public-auction-group-toolbar,
+    .public-auction-live:lang(ko) .public-auction-group-toolbar {
+      --filter-level-size: 6.5rem;
+    }
 
-  .public-auction-live .public-catalog-level-filter__unleveled input {
-    flex: none;
-    inline-size: 1.375rem;
-    block-size: 1.375rem;
-    margin: 0;
-    accent-color: var(--color-accent);
-  }
+    /* 世界与分组各占一行，都用标签按钮；分组的手机下拉框隐藏。 */
+    .public-auction-live
+      .public-auction-group-toolbar
+      > .public-catalog-category-picker.public-mobile {
+      display: none;
+    }
 
-  /* 第三行：类型用多选下拉，标签按钮隐藏；显示列按钮排在最右。 */
-  .public-auction-live .public-auction-type-toolbar > nav.public-auction-filter {
-    display: none;
-  }
+    .public-auction-live .public-auction-group-toolbar > nav.public-auction-filter {
+      display: flex;
+      grid-column: 1 / -1;
+      align-items: center;
+      gap: 0;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+    }
 
-  .public-auction-live
-    .public-auction-type-toolbar
-    > .public-catalog-category-picker.public-mobile {
-    display: contents;
-  }
+    .public-auction-live .public-auction-group-toolbar .public-auction-filter__label {
+      flex: none;
+      inline-size: calc(var(--filter-label-size) + var(--space-2));
+      color: var(--color-text-muted);
+      font-size: var(--text-sm);
+    }
 
-  .public-auction-live .public-auction-type-toolbar > .public-catalog-category-picker > span {
-    color: var(--color-text-muted);
-    font-size: var(--text-sm);
-  }
+    .public-auction-live .public-auction-group-toolbar .public-auction-filter__tab {
+      min-inline-size: 3.75rem;
+      min-block-size: var(--size-target);
+      margin: 0 0 0 calc(-1 * var(--border-width));
+      padding: 0 var(--space-3);
+      border: var(--border-width) solid var(--color-border-control);
+      border-radius: 0;
+      background: var(--color-surface);
+      box-shadow: none;
+      color: var(--color-text);
+      font-size: var(--text-sm);
+      white-space: nowrap;
+    }
 
-  .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu {
-    position: static;
-    min-inline-size: 0;
-  }
+    .public-auction-live .public-auction-group-toolbar .public-auction-filter__tab:first-of-type {
+      margin-inline-start: 0;
+      border-start-start-radius: var(--radius-control);
+      border-end-start-radius: var(--radius-control);
+    }
 
-  /* 按钮与同页的下拉框同高同形：左边是摘要文字，右边是箭头（两条斜向渐变拼成，不引用图片）。 */
-  .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__toggle {
-    display: block;
-    inline-size: 100%;
-    min-inline-size: 0;
-    min-block-size: var(--size-target);
-    margin: 0;
-    padding: 0 1.75rem 0 var(--space-2);
-    overflow: hidden;
-    border: var(--border-width) solid var(--color-border-control);
-    border-radius: var(--public-control-radius, 0.375rem);
-    background:
-      linear-gradient(45deg, transparent 50%, var(--color-text-muted) 50%) right 0.875rem top 55% /
-      0.3125rem 0.3125rem no-repeat,
-      linear-gradient(135deg, var(--color-text-muted) 50%, transparent 50%) right 0.5625rem top 55%
-      / 0.3125rem 0.3125rem no-repeat,
-      var(--color-surface-raised);
-    box-shadow: none;
-    color: var(--color-text);
-    font-size: 1rem;
-    font-weight: 400;
-    text-align: start;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+    .public-auction-live .public-auction-group-toolbar .public-auction-filter__tab:last-of-type {
+      border-start-end-radius: var(--radius-control);
+      border-end-end-radius: var(--radius-control);
+    }
 
-  .public-auction-live
-    .public-auction-type-toolbar
-    .public-catalog-category-menu__toggle[aria-expanded="true"] {
-    border-color: var(--color-accent);
-  }
+    .public-auction-live
+      .public-auction-group-toolbar
+      .public-auction-filter__tab[aria-current="true"] {
+      position: relative;
+      z-index: var(--z-float);
+      border-color: var(--color-accent);
+      background-color: var(--color-accent);
+      color: var(--color-accent-contrast);
+      font-weight: 600;
+    }
 
-  /* 列设置按钮与同行的下拉框同高，宽度达到 44px 命中区。 */
-  .public-auction-live .public-auction-type-toolbar .public-catalog-columns__toggle {
-    inline-size: var(--size-target);
-    block-size: var(--size-target);
-    min-inline-size: var(--size-target);
-    min-block-size: var(--size-target);
-  }
+    /*
+     * 第二行：标签、窄输入框、复选项同处一行。共用样式让输入框占满控件列、复选项独占下一行
+     * （grid-column 与 order），这里逐项改回同一行；错误提示仍在输入框下方另起一行。
+     */
+    .public-auction-live .public-catalog-level-filter {
+      display: contents;
+    }
 
-  /* 宽度 >= 40rem 时类型下拉不再拉满整行。 */
-  @media (min-width: 40rem) {
+    .public-auction-live .public-catalog-level-filter__controls {
+      display: grid;
+      grid-column: 1 / -1;
+      grid-template-columns: var(--filter-label-size) var(--filter-level-size) minmax(0, 1fr);
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .public-auction-live .public-catalog-level-filter__maximum {
+      display: contents;
+    }
+
+    .public-auction-live .public-catalog-level-filter__maximum > span {
+      color: var(--color-text-muted);
+      font-size: var(--text-sm);
+    }
+
+    .public-auction-live .public-catalog-level-filter__maximum > input {
+      grid-column: 2;
+      inline-size: 100%;
+      min-inline-size: 0;
+      min-block-size: var(--size-target);
+      margin: 0;
+      border-radius: var(--radius-control);
+      font-size: 1rem;
+    }
+
+    .public-auction-live .public-catalog-level-filter__unleveled {
+      display: inline-flex;
+      grid-column: 3;
+      order: 0;
+      align-items: center;
+      justify-self: start;
+      gap: 0.375rem;
+      min-block-size: var(--size-target);
+      margin: 0;
+      color: var(--color-text);
+      font-size: var(--text-sm);
+      cursor: pointer;
+    }
+
+    .public-auction-live .public-catalog-level-filter__unleveled input {
+      flex: none;
+      inline-size: 1.375rem;
+      block-size: 1.375rem;
+      margin: 0;
+      accent-color: var(--color-accent);
+    }
+
+    /* 第三行：类型用多选下拉，标签按钮隐藏；显示列按钮排在最右。 */
+    .public-auction-live .public-auction-type-toolbar > nav.public-auction-filter {
+      display: none;
+    }
+
+    .public-auction-live
+      .public-auction-type-toolbar
+      > .public-catalog-category-picker.public-mobile {
+      display: contents;
+    }
+
+    .public-auction-live .public-auction-type-toolbar > .public-catalog-category-picker > span {
+      color: var(--color-text-muted);
+      font-size: var(--text-sm);
+    }
+
+    .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu {
+      position: static;
+      min-inline-size: 0;
+    }
+
+    /* 按钮与同页的下拉框同高同形：左边是摘要文字，右边是箭头（两条斜向渐变拼成，不引用图片）。 */
     .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__toggle {
-      max-inline-size: 24rem;
+      display: block;
+      inline-size: 100%;
+      min-inline-size: 0;
+      margin: 0;
+      overflow: hidden;
+      text-align: start;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* 列设置按钮与同行的下拉框同高，宽度达到 44px 命中区。 */
+    .public-auction-live .public-auction-type-toolbar .ui-columns-menu__toggle {
+      inline-size: var(--size-target);
+      block-size: var(--size-target);
+      min-inline-size: var(--size-target);
+      min-block-size: var(--size-target);
+    }
+
+    /* 宽度 >= 40rem 时类型下拉不再拉满整行。 */
+    @media (min-width: 40rem) {
+      .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__toggle {
+        max-inline-size: 24rem;
+      }
     }
   }
-}
 
-/* 共用 mobile.css 在触控平板也切换到手机控件，面板和遮罩必须覆盖同一范围才能点外部提交。 */
-@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
-  .public-auction-live .public-auction-type-toolbar {
-    position: relative;
+  /* 共用 mobile.css 在触控平板也切换到手机控件，面板和遮罩必须覆盖同一范围才能点外部提交。 */
+  @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+    .public-auction-live .public-auction-type-toolbar {
+      position: relative;
+    }
+
+    /* 遮罩位于吸顶栏之上、分类面板之下；两者都在拍品抽屉和弹窗下方。 */
+
+    /* 面板与筛选区等宽：“全部”独占第一行，七个分类排成两列，计数靠右。 */
+    .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__panel {
+      position: absolute;
+      inset-block-start: calc(100% - var(--space-1));
+      inset-inline: var(--space-3);
+      z-index: calc(var(--z-dialog) - 3);
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0 var(--space-2);
+      max-block-size: min(70vh, 32rem);
+      padding: var(--space-2);
+      overflow-y: auto;
+      border: var(--border-width) solid var(--color-border);
+      border-radius: var(--console-radius);
+      background: var(--color-surface);
+      box-shadow: var(--shadow-2);
+    }
+
+    .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__panel[hidden] {
+      display: none;
+    }
+
+    .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__option {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-inline-size: 0;
+      min-block-size: 2.5rem;
+      padding-inline: var(--space-2);
+      border-radius: var(--radius-control);
+      color: var(--color-text);
+      font-size: var(--text-sm);
+      line-height: 1.2;
+      cursor: pointer;
+    }
+
+    .public-auction-live
+      .public-auction-type-toolbar
+      .public-catalog-category-menu__option:first-child {
+      grid-column: 1 / -1;
+      border-block-end: var(--border-width) solid var(--color-border);
+      border-radius: 0;
+    }
+
+    .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__option input {
+      flex: none;
+      inline-size: 1.125rem;
+      block-size: 1.125rem;
+      margin: 0;
+      accent-color: var(--color-accent);
+    }
+
+    .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__count {
+      margin-inline-start: auto;
+      color: var(--color-text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 面板里的勾选是草稿，关闭面板时才生效；“完成”按钮是最明确的关闭入口。 */
+    .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__done {
+      grid-column: 1 / -1;
+      margin-block-start: var(--space-2);
+    }
   }
 
-  /* 遮罩位于吸顶栏之上、分类面板之下；两者都在拍品抽屉和弹窗下方。 */
-  .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: calc(var(--z-dialog) - 4);
+  @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+    /*
+     * 列设置面板：定位基准从图标按钮换成整条工具栏，面板与筛选区等宽；
+     * 标题与“全选”占第一行，各列的勾选项按可用宽度排成两到三列。
+     */
+    .public-auction-live .public-auction-type-toolbar .ui-columns-menu {
+      position: static;
+    }
+
+    .public-auction-live .public-auction-type-toolbar .ui-columns-menu__panel {
+      inset-block-start: calc(100% - var(--space-1));
+      inset-inline: var(--space-3);
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+      gap: 0 var(--space-1);
+      inline-size: auto;
+      min-inline-size: 0;
+      max-inline-size: none;
+      padding: var(--space-2);
+    }
+
+    .public-auction-live .public-auction-type-toolbar .ui-columns-menu__title {
+      grid-column: 1 / -2;
+      align-self: center;
+      padding: 0 var(--space-2);
+    }
+
+    .public-auction-live .public-auction-type-toolbar .ui-columns-menu__option {
+      padding-inline: var(--space-2);
+      border-radius: var(--radius-control);
+      line-height: 1.2;
+    }
+
+    .public-auction-live
+      .public-auction-type-toolbar
+      .ui-columns-menu__option[for="public-catalog-column-all"] {
+      grid-column: -2 / -1;
+    }
   }
 
-  /* 面板与筛选区等宽：“全部”独占第一行，七个分类排成两列，计数靠右。 */
-  .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__panel {
-    position: absolute;
-    inset-block-start: calc(100% - var(--space-1));
-    inset-inline: var(--space-3);
-    z-index: calc(var(--z-dialog) - 3);
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 var(--space-2);
-    max-block-size: min(70vh, 32rem);
-    padding: var(--space-2);
-    overflow-y: auto;
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--console-radius);
-    background: var(--color-surface);
-    box-shadow: var(--shadow-2);
-  }
+  /* 手机横屏（视口高度很矮）：分组与等级上限并排一行，底部分页栏随页面滚动，首屏留给拍品。 */
+  @media screen and (max-height: 30rem) and (orientation: landscape) and (pointer: coarse) {
+    .public-auction-live .public-auction-group-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-1) var(--space-4);
+      padding-block: var(--space-1);
+    }
 
-  .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__panel[hidden] {
-    display: none;
-  }
+    .public-auction-live .public-auction-type-toolbar {
+      padding-block: var(--space-1);
+    }
 
-  .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__option {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-inline-size: 0;
-    min-block-size: 2.5rem;
-    padding-inline: var(--space-2);
-    border-radius: var(--public-control-radius, 0.375rem);
-    color: var(--color-text);
-    font-size: var(--text-sm);
-    line-height: 1.2;
-    cursor: pointer;
-  }
+    .public-auction-live .public-auction-group-toolbar > nav.public-auction-filter {
+      flex: none;
+    }
 
-  .public-auction-live
-    .public-auction-type-toolbar
-    .public-catalog-category-menu__option:first-child {
-    grid-column: 1 / -1;
-    border-block-end: var(--border-width) solid var(--color-border);
-    border-radius: 0;
-  }
+    .public-auction-live .public-catalog-level-filter__controls {
+      flex: none;
+      grid-template-columns: auto var(--filter-level-size) auto;
+    }
 
-  .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__option input {
-    flex: none;
-    inline-size: 1.125rem;
-    block-size: 1.125rem;
-    margin: 0;
-    accent-color: var(--color-accent);
-  }
-
-  .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__count {
-    margin-inline-start: auto;
-    color: var(--color-text-muted);
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* 面板里的勾选是草稿，关闭面板时才生效；“完成”按钮是最明确的关闭入口。 */
-  .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__done {
-    grid-column: 1 / -1;
-    min-block-size: 2.5rem;
-    margin-block-start: var(--space-2);
-    border: var(--border-width) solid var(--color-accent);
-    border-radius: var(--public-control-radius, 0.375rem);
-    background-color: var(--color-accent);
-    box-shadow: none;
-    color: var(--color-accent-contrast);
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
-}
-
-@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
-  /*
-   * 列设置面板：定位基准从图标按钮换成整条工具栏，面板与筛选区等宽；
-   * 标题与“全选”占第一行，各列的勾选项按可用宽度排成两到三列。
-   */
-  .public-auction-live .public-auction-type-toolbar .public-catalog-columns-menu {
-    position: static;
-  }
-
-  .public-auction-live .public-auction-type-toolbar .public-catalog-columns {
-    inset-block-start: calc(100% - var(--space-1));
-    inset-inline: var(--space-3);
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
-    gap: 0 var(--space-1);
-    inline-size: auto;
-    min-inline-size: 0;
-    max-inline-size: none;
-    padding: var(--space-2);
-  }
-
-  .public-auction-live .public-auction-type-toolbar .public-catalog-columns__title {
-    grid-column: 1 / -2;
-    align-self: center;
-    padding: 0 var(--space-2);
-  }
-
-  .public-auction-live .public-auction-type-toolbar .public-catalog-columns__option {
-    padding-inline: var(--space-2);
-    border-radius: var(--public-control-radius, 0.375rem);
-    line-height: 1.2;
-  }
-
-  .public-auction-live
-    .public-auction-type-toolbar
-    .public-catalog-columns__option[for="public-catalog-column-all"] {
-    grid-column: -2 / -1;
-  }
-}
-
-/* 手机横屏（视口高度很矮）：分组与等级上限并排一行，底部分页栏随页面滚动，首屏留给拍品。 */
-@media screen and (max-height: 30rem) and (orientation: landscape) and (pointer: coarse) {
-  .public-auction-live .public-auction-group-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-4);
-    padding-block: var(--space-1);
-  }
-
-  .public-auction-live .public-auction-type-toolbar {
-    padding-block: var(--space-1);
-  }
-
-  .public-auction-live .public-auction-group-toolbar > nav.public-auction-filter {
-    flex: none;
-  }
-
-  .public-auction-live .public-catalog-level-filter__controls {
-    flex: none;
-    grid-template-columns: auto var(--filter-level-size) auto;
-  }
-
-  /* 分页条在 public.css 里吸附视口底部；矮视口里它会吃掉近四分之一高度，改回文档流（重复类名抬高优先级）。 */
-  .public-console .console-main .ui-pager--page.ui-pager--page:not([hidden], [hidden] *) {
-    position: static;
+    /* 分页条在 public.css 里吸附视口底部；矮视口里它会吃掉近四分之一高度，改回文档流（重复类名抬高优先级）。 */
+    .public-console .console-main .ui-pager--page.ui-pager--page:not([hidden], [hidden] *) {
+      position: static;
+    }
   }
 }

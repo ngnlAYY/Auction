@@ -6,6 +6,8 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link } from "@auction/web-shared/router";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -68,6 +70,7 @@ export function page(): JSX.Element {
   useContentLoading(() => sessionSnapshot() === undefined);
   return (
     <section class="public-account-bids-page" aria-label={t("page-account-title")}>
+      <PageHeader title={t("page-account-title")} />
       <Show when={commandOwner() !== null}>
         <AccountSectionChips />
       </Show>
@@ -78,24 +81,20 @@ export function page(): JSX.Element {
       <Switch>
         <Match when={sessionSnapshot() === undefined}>{null}</Match>
         <Match when={sessionFailed()}>
-          <div class="public-auction-empty" role="alert">
-            <p class="public-auction-empty__title">{t("data-error")}</p>
-            <button
-              class="public-auction-empty__retry"
-              type="button"
-              onClick={() => session.restart()}
-            >
-              {t("data-retry")}
-            </button>
-          </div>
+          <AsyncState
+            kind="error"
+            title={t("data-error")}
+            retry={{ label: t("data-retry"), onRetry: () => session.restart() }}
+          />
         </Match>
         <Match when={loginRequired()}>
-          <div class="public-account-login-prompt" role="status">
-            <p>{t("account-login-required")}</p>
-            <Link class="public-account-login-cta" href={loginHrefForCurrentLocation()}>
-              {t("account-login-cta")}
-            </Link>
-          </div>
+          <AsyncState kind="idle" title={t("account-login-required")}>
+            <div class="ui-async-state__actions">
+              <Link class="ui-button ui-button--primary" href={loginHrefForCurrentLocation()}>
+                {t("account-login-cta")}
+              </Link>
+            </div>
+          </AsyncState>
         </Match>
         <Match when={identityUsers().length > 0}>
           <For each={identityUsers()} keyed={(userId) => `account-${userId}`}>
@@ -226,14 +225,11 @@ function AuthenticatedAccountData(props: { readonly userId: string }): JSX.Eleme
   return (
     <Switch>
       <Match when={currentFailed()}>
-        <div>
-          <div class="public-auction-empty" role="alert">
-            <p class="public-auction-empty__title">{t("data-error")}</p>
-            <button class="public-auction-empty__retry" type="button" onClick={retryAccount}>
-              {t("data-retry")}
-            </button>
-          </div>
-        </div>
+        <AsyncState
+          kind="error"
+          title={t("data-error")}
+          retry={{ label: t("data-retry"), onRetry: retryAccount }}
+        />
       </Match>
       <Match when={current() === undefined}>{null}</Match>
       <Match when={currentPageMismatch()}>{null}</Match>
@@ -345,10 +341,13 @@ function BidSection(props: BidSectionProps): JSX.Element {
       <h2 id="account-bids-title">{t("account-bids-title")}</h2>
       <Show
         when={props.bids.length > 0}
-        fallback={<p class="public-account-empty">{t("account-no-bids")}</p>}
+        fallback={<AsyncState kind="empty" variant="embedded" title={t("account-no-bids")} />}
       >
-        <div class="public-account-table-wrap">
-          <table class="public-account-table" aria-label={t("account-bids-title")}>
+        <div class="ui-table-wrap public-account-table-wrap">
+          <table
+            class="ui-table ui-card-table ui-card-table--compact public-account-table"
+            aria-label={t("account-bids-title")}
+          >
             <TableColumns layout="public-account-bids" widths={[12, 42, 16, 22, 8]} />
             <thead>
               <tr>
@@ -400,7 +399,7 @@ function BidRow(props: { readonly bid: OwnedBid }): JSX.Element {
     <tr class={rowClass()} aria-description={bidStatus()}>
       {/* 可见的领先状态由行底色表达；同一语义以行描述提供给非视觉用户。 */}
       {/* 编号只作标识；详情经操作栏的查看按钮在页内抽屉打开。 */}
-      <td class="public-account-code" data-label={t("account-lot")}>
+      <td class="public-account-code ui-code" data-label={t("account-lot")}>
         {lotCode()}
       </td>
       {/* 名称外没有链接承接焦点，截断时由文本自身进入 Tab 顺序以查看完整名称。 */}
@@ -447,11 +446,11 @@ function ProxySection(props: ProxySectionProps): JSX.Element {
       <h2 id="account-proxies-title">{t("account-proxies-title")}</h2>
       <Show
         when={props.proxies.length > 0}
-        fallback={<p class="public-account-empty">{t("account-no-proxies")}</p>}
+        fallback={<AsyncState kind="empty" variant="embedded" title={t("account-no-proxies")} />}
       >
-        <div class="public-account-table-wrap">
+        <div class="ui-table-wrap public-account-table-wrap">
           <table
-            class="public-account-table public-account-table--proxies"
+            class="ui-table ui-card-table ui-card-table--compact public-account-table public-account-table--proxies"
             aria-label={t("account-proxies-title")}
           >
             <TableColumns layout="public-account-proxies" widths={[10, 14, 30, 10, 16, 13, 7]} />
@@ -505,7 +504,7 @@ function ProxyRow(props: { readonly proxy: OwnedProxy }): JSX.Element {
   return (
     <tr>
       {/* 编号只作标识；详情经操作栏的查看按钮在页内抽屉打开。 */}
-      <td class="public-account-code" data-label={t("account-lot")}>
+      <td class="public-account-code ui-code" data-label={t("account-lot")}>
         {lotCode()}
       </td>
       <td

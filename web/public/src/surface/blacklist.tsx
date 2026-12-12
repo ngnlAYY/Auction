@@ -8,6 +8,7 @@ import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/mem
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -105,20 +106,16 @@ export function page(): JSX.Element {
       <Match when={bounds.failed("page")}>
         <AsyncState
           kind="error"
-          title={t("page-blacklist-title")}
-          detail={t("blacklist-load-error")}
-          retryLabel={t("data-retry")}
-          onRetry={bounds.retry}
+          title={t("blacklist-load-error")}
+          retry={{ label: t("data-retry"), onRetry: bounds.retry }}
         />
       </Match>
       <Match when={current() === null}>{null}</Match>
       <Match when={current()?.ok === false}>
         <AsyncState
           kind="error"
-          title={t("page-blacklist-title")}
-          detail={t("blacklist-load-error")}
-          retryLabel={t("data-retry")}
-          onRetry={retry}
+          title={t("blacklist-load-error")}
+          retry={{ label: t("data-retry"), onRetry: retry }}
         />
       </Match>
       <Match when={currentPage()}>
@@ -153,11 +150,15 @@ function BlacklistTable(props: {
 }): JSX.Element {
   return (
     <section class="public-blacklist-page" aria-label={t("page-blacklist-title")}>
+      <PageHeader title={t("page-blacklist-title")} />
       <Show
         when={props.page.users.length === 0}
         fallback={
-          <div class="public-blacklist-table-wrap">
-            <table class="public-blacklist-table" aria-label={t("page-blacklist-title")}>
+          <div class="ui-table-wrap public-blacklist-table-wrap">
+            <table
+              class="ui-table ui-card-table ui-card-table--compact public-blacklist-table"
+              aria-label={t("page-blacklist-title")}
+            >
               <TableColumns layout="public-blacklist" widths={[22, 54, 24]} />
               <thead>
                 <tr>
@@ -175,8 +176,7 @@ function BlacklistTable(props: {
           </div>
         }
       >
-        {/* 空态与论坛、竞价日志一致：标题加一行说明，居中展示。 */}
-        <AsyncState kind="empty" title={t("page-blacklist-title")} detail={t("blacklist-empty")} />
+        <AsyncState kind="empty" title={t("blacklist-empty")} />
       </Show>
       {/* 没有任何记录时分页器只会显示“共 0 条”，不渲染；有记录但页码越界时仍需它纠偏。 */}
       <Show when={props.page.total > 0}>

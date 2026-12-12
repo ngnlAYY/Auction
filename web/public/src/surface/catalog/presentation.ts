@@ -5,6 +5,7 @@ import { MAX_PUBLIC_BID_AMOUNT } from "@auction/contracts/dto/public/commands";
 import { useSecondTick } from "@auction/web-shared/platform/clock";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import type { BadgeTone } from "@auction/web-shared/ui/components/badge";
 import { currentLanguage, formatLocalizedTimeForLanguage, t } from "@auction/web-shared/ui/i18n";
 import { type Accessor, untrack } from "solid-js";
 
@@ -108,11 +109,20 @@ export function lotStatusLabel(status: string): string {
   }
 }
 
-const LOT_STATUS_CLASSES: ReadonlySet<string> = new Set(["pending", "live", "sold", "unsold"]);
-
-/** 拍品状态对应的 CSS 修饰后缀；未知状态归入 `unknown`。 */
-export function lotStatusClass(status: string): string {
-  return LOT_STATUS_CLASSES.has(status) ? status : "unknown";
+/** 拍品状态的徽标语气；未知状态用危险语气提示数据异常。 */
+export function lotStatusTone(status: string): BadgeTone {
+  switch (status) {
+    case "pending":
+      return "neutral";
+    case "live":
+      return "ok";
+    case "sold":
+      return "info";
+    case "unsold":
+      return "warn";
+    default:
+      return "danger";
+  }
 }
 
 /** 场次状态文案；未知状态原样显示。 */
@@ -141,20 +151,9 @@ export function auctionStatusLabel(status: string): string {
   }
 }
 
-const AUCTION_STATUS_CLASSES: ReadonlySet<string> = new Set([
-  "draft",
-  "live",
-  "preview",
-  "final",
-  "settling",
-  "cancelled",
-  "sold",
-  "settled",
-]);
-
-/** 场次状态对应的 CSS 修饰后缀；未知状态（含 `archived`）归入 `unknown`。 */
-export function auctionStatusClass(status: string): string {
-  return AUCTION_STATUS_CLASSES.has(status) ? status : "unknown";
+/** 场次状态的徽标语气：进行中与终拍用成功色，其余为中性。 */
+export function auctionStatusTone(status: string): BadgeTone {
+  return status === "live" || status === "final" ? "ok" : "neutral";
 }
 
 /** 历史目录的场次状态文案：live/final/settled 使用历史措辞，其余沿用普通场次文案。 */

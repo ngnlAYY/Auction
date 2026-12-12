@@ -111,7 +111,7 @@ test.each(["type=unknown", "type=one,one", "type=clo&type=sta"])(
       storage: STORED_AUCTION,
     });
     const isInvalid = (element: Parameters<Parameters<typeof page.find>[0]>[0]) =>
-      element.getAttribute("aria-live") === "polite" &&
+      element.getAttribute("role") === "alert" &&
       renderedText(element).includes(
         t(filter.includes("&") ? "filter-error-duplicate" : "filter-category-invalid"),
       );

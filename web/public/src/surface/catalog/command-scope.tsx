@@ -7,7 +7,7 @@ import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createKeySelector } from "@auction/web-shared/reactive/selector";
 import type { Result } from "@auction/web-shared/result";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -409,16 +409,12 @@ function CatalogCommandDialog(props: {
                   {/* 直接出价/代理出价共用同一弹窗；切换只替换表单内容，不新建命令状态。 */}
                   {/* biome-ignore lint/a11y/useSemanticElements: 保留 div role=group；改成 fieldset 会改变布局与样式选择器。 */}
                   <div
-                    class="public-bid-dialog__tabs"
+                    class="ui-segmented public-bid-dialog__tabs"
                     role="group"
                     aria-label={t("bid-type-label")}
                   >
                     <button
-                      class={
-                        input().action === "bid"
-                          ? "public-bid-dialog__tab public-bid-dialog__tab--active"
-                          : "public-bid-dialog__tab"
-                      }
+                      class="ui-segmented__item"
                       type="button"
                       aria-pressed={input().action === "bid" ? "true" : "false"}
                       disabled={busy() || activeProxy()}
@@ -433,11 +429,7 @@ function CatalogCommandDialog(props: {
                       {t("bid-tab-direct")}
                     </button>
                     <button
-                      class={
-                        input().action === "proxy"
-                          ? "public-bid-dialog__tab public-bid-dialog__tab--active"
-                          : "public-bid-dialog__tab"
-                      }
+                      class="ui-segmented__item"
                       type="button"
                       aria-pressed={input().action === "proxy" ? "true" : "false"}
                       disabled={busy()}
@@ -464,8 +456,8 @@ function CatalogCommandDialog(props: {
               <p
                 class={
                   proxySaved()
-                    ? "action-feedback action-feedback--success"
-                    : "action-feedback action-feedback--error"
+                    ? "ui-field-message ui-field-message--success"
+                    : "ui-field-message ui-field-message--error"
                 }
               >
                 {commandReceiptMessage(receipt())}
@@ -478,11 +470,16 @@ function CatalogCommandDialog(props: {
             {(command) => <CommandRecovery command={command()} origin={origin} />}
           </Match>
           <Match when={proxySaved()}>
-            <div class="public-auction-bid-form__actions">
-              <button type="button" autofocus={true} onClick={close}>
+            <DialogActions>
+              <button
+                class="ui-button ui-button--primary"
+                type="button"
+                autofocus={true}
+                onClick={close}
+              >
                 {t("catalog-close")}
               </button>
-            </div>
+            </DialogActions>
           </Match>
           <Match when={input().action === "bid"}>
             <BidForm

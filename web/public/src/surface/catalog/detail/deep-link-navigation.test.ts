@@ -61,9 +61,9 @@ function viewCommandLot(page: CompetitionPage, lotId = LOT_ID): void {
 
 async function openedDrawer(page: CompetitionPage, title: string) {
   const matches = (element: DomElement) =>
-    hasClass(element, "public-catalog-detail__title") && element.attributes.title === title;
+    hasClass(element, "ui-drawer__title") && renderedText(element) === title;
   await waitFor(() => page.find(matches) !== null);
-  return page.need((element) => hasClass(element, "public-catalog-detail"));
+  return page.need((element) => hasClass(element, "ui-drawer"));
 }
 
 test.each(["row", "round-unavailable", "directory-unavailable"] as const)(
@@ -187,7 +187,7 @@ test.each([404, 410])("真实 HTTP %s 在普通直达和提示入口都显示拍
     () => page.reads.filter((path) => path === `/api/v1/lots/${LOT_ID}`).length > reads,
   );
   await waitFor(() => missing() !== null);
-  expect(page.find((element) => hasClass(element, "public-catalog-detail"))).toBeNull();
+  expect(page.find((element) => hasClass(element, "ui-drawer"))).toBeNull();
   expect(page.find((element) => hasClass(element, "ui-async-state--error"))).toBeNull();
 });
 
@@ -228,7 +228,7 @@ test.each([200, 404, 410, 503] as const)(
         page.reads.some((url) => url.includes("/lots?") && url.includes("category=clo")),
       );
       expect(page.reads.filter((url) => url === `/api/v1/lots/${LOT_ID}`)).toHaveLength(1);
-      expect(page.find((element) => hasClass(element, "public-catalog-detail"))).toBeNull();
+      expect(page.find((element) => hasClass(element, "ui-drawer"))).toBeNull();
 
       const notice = page.need((element) => hasClass(element, "public-command-notices"));
       dispatch(
@@ -262,7 +262,7 @@ test.each([200, 404, 410, 503] as const)(
         const panel = page.need(failure);
         expect(panel.getAttribute("role")).toBe(missing ? "status" : "alert");
         expect(page.reads.filter((url) => url === `/api/v1/lots/${LOT_ID}`)).toHaveLength(2);
-        expect(page.find((element) => hasClass(element, "public-catalog-detail"))).toBeNull();
+        expect(page.find((element) => hasClass(element, "ui-drawer"))).toBeNull();
         const retry = (element: DomElement) => hasClass(element, "ui-async-state__retry");
         if (missing) {
           expect(page.find(retry, panel)).toBeNull();
@@ -301,7 +301,7 @@ test.each([200, 404, 410, 503] as const)(
   "只读抽屉先于重试回执打开，失效后按详情补读的 HTTP %i 更新",
   async (status) => {
     const page = await mountCompetition("isekai");
-    const drawer = () => page.find((element) => hasClass(element, "public-catalog-detail"));
+    const drawer = () => page.find((element) => hasClass(element, "ui-drawer"));
     const detailReads = () => page.reads.filter((url) => url === `/api/v1/lots/${LOT_ID}`);
     cleanupAfterTest(page.dispose);
     await record(page);
@@ -366,7 +366,7 @@ test.each([200, 404, 410, 503] as const)(
 test.each([false, true])("目录加载期间的打开请求只交给目标历史条目（后退 %s）", async (back) => {
   const page = await mountCompetition("isekai");
   const directory = Promise.withResolvers<Response>();
-  const drawer = (element: DomElement) => hasClass(element, "public-catalog-detail");
+  const drawer = (element: DomElement) => hasClass(element, "ui-drawer");
   const boardTable = (element: DomElement) => hasClass(element, "public-auction-catalog__table");
   try {
     await record(page);
@@ -416,7 +416,7 @@ test.each(["open", "failed", "late-success", "late-failure"] as const)(
     const signals: AbortSignal[] = [];
     const readError = () => reject("internal_error", 500);
     const detailReads = () => page.reads.filter((url) => url === `/api/v1/lots/${LOT_ID}`);
-    const drawer = () => page.find((element) => hasClass(element, "public-catalog-detail"));
+    const drawer = () => page.find((element) => hasClass(element, "ui-drawer"));
     const failure = () =>
       page.find(
         (element) =>
@@ -485,7 +485,7 @@ test.each(["open", "failed", "late-success", "late-failure"] as const)(
 test("地址完全相同时，深链只读抽屉仍只属于交付的历史条目", async () => {
   const href = "/?page_size=10&movement_page_size=10";
   const page = await mountCompetition("main", true, { href });
-  const drawer = () => page.find((element) => hasClass(element, "public-catalog-detail"));
+  const drawer = () => page.find((element) => hasClass(element, "ui-drawer"));
   cleanupAfterTest(page.dispose);
   const previousAddress = page.location.href;
   page.go(`/lots/${LOT_ID}`);

@@ -121,7 +121,7 @@ export function DetailPriceHistoryDialog(props: {
             <p class="public-catalog-detail__status" role="alert">
               <span>{t("data-error")}</span>
               <button
-                class="public-catalog-detail__more"
+                class="ui-button ui-button--sm public-catalog-detail__more"
                 type="button"
                 onClick={() => history.restart()}
               >
@@ -164,8 +164,11 @@ function PriceHistoryRows(props: {
 }): JSX.Element {
   const currentName = () => rustTrim(props.lotName);
   return (
-    <div class="public-auction-lot__table">
-      <table aria-label={t("nav-price-history")}>
+    <div class="ui-table-wrap public-auction-lot__table">
+      <table
+        class="ui-table ui-card-table ui-card-table--compact"
+        aria-label={t("nav-price-history")}
+      >
         <TableColumns layout="public-lot-price-history" widths={[28, 12, 22, 38]} />
         <thead>
           <tr>

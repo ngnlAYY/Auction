@@ -2,6 +2,7 @@
 
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { Result } from "@auction/web-shared/result";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -45,6 +46,7 @@ export function CompensationPoolTable(props: {
   );
   return (
     <section class="public-compensation-page" aria-label={t("page-compensation-pool-title")}>
+      <PageHeader title={t("page-compensation-pool-title")} />
       {/* 余额在前、计算方式在后：手机上先看到结果，桌面并排展示。 */}
       <div class="public-compensation-overview">
         {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: 无 role 的普通容器保留 aria-label；改 DOM 结构会影响表格滚动区布局。 */}
@@ -74,8 +76,11 @@ export function CompensationPoolTable(props: {
         when={props.page.rounds.length > 0}
         fallback={<p class="public-compensation-empty">{t("compensation-empty")}</p>}
       >
-        <div class="public-compensation-table-wrap ui-table--fit">
-          <table class="public-compensation-table" aria-label={t("page-compensation-pool-title")}>
+        <div class="ui-table-wrap public-compensation-table-wrap ui-table--fit">
+          <table
+            class="ui-table ui-card-table ui-card-table--compact public-compensation-table"
+            aria-label={t("page-compensation-pool-title")}
+          >
             <TableColumns layout="public-compensation" widths={roundColumnWidths(showReversal())} />
             <thead>
               <tr>
@@ -199,7 +204,7 @@ function CompensationRoundRow(props: {
       <tr class={["public-compensation-round", { "public-compensation-round--open": props.open }]}>
         <td class="public-compensation-toggle-cell" data-label={t("compensation-details")}>
           <button
-            class="public-history-group-toggle public-compensation-expand"
+            class="ui-button ui-button--sm public-history-group-toggle public-compensation-expand"
             type="button"
             aria-controls={detailsId()}
             aria-expanded={props.open ? "true" : "false"}
@@ -248,7 +253,7 @@ function CompensationRoundRow(props: {
         </td>
       </tr>
       <Show when={props.open}>
-        <tr id={detailsId()} class="public-compensation-details-row">
+        <tr id={detailsId()} class="ui-card-table__dialog-row public-compensation-details-row">
           <td colspan={props.showReversal ? 11 : 10}>
             <CompensationLotDetails
               round={props.round}

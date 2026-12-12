@@ -11,6 +11,7 @@ import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { err, type Result } from "@auction/web-shared/result";
 import { useRouter } from "@auction/web-shared/router";
 import { rustTrim } from "@auction/web-shared/text";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, Show } from "solid-js";
@@ -117,11 +118,11 @@ export function login(input: LoginProps | string | null = null): JSX.Element {
 
   return (
     <section
-      class="public-account-login-page"
+      class="ui-page ui-page--narrow public-account-login-page"
       aria-labelledby="login-title"
       aria-busy={submitting() ? "true" : "false"}
     >
-      <h1 id="login-title">{t("page-login-title")}</h1>
+      <PageHeader title={t("page-login-title")} headingId="login-title" />
       <form
         class="public-account-login-form"
         onSubmit={(event) => {
@@ -157,29 +158,40 @@ export function login(input: LoginProps | string | null = null): JSX.Element {
           });
         }}
       >
-        <label for="public-login-key">{t("login-key-label")}</label>
-        <input
-          id="public-login-key"
-          name="login_key"
-          type="password"
-          autocomplete="current-password"
-          autocapitalize="none"
-          spellcheck="false"
-          enterkeyhint="go"
-          maxlength="1024"
-          aria-invalid={failed() ? "true" : "false"}
-          aria-describedby={failed() ? "public-login-hint public-login-error" : "public-login-hint"}
-          placeholder={t("login-key-placeholder")}
-          disabled={submitting()}
-          value={key()}
-          onInput={(event) => {
-            key.set(event.currentTarget.value);
-            result.set(null);
-          }}
-        />
+        <div class="ui-field">
+          <label class="ui-field__label" for="public-login-key">
+            {t("login-key-label")}
+          </label>
+          <input
+            class="ui-input"
+            id="public-login-key"
+            name="login_key"
+            type="password"
+            autocomplete="current-password"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="go"
+            maxlength="1024"
+            aria-invalid={failed() ? "true" : "false"}
+            aria-describedby={
+              failed() ? "public-login-hint public-login-error" : "public-login-hint"
+            }
+            placeholder={t("login-key-placeholder")}
+            disabled={submitting()}
+            value={key()}
+            onInput={(event) => {
+              key.set(event.currentTarget.value);
+              result.set(null);
+            }}
+          />
+        </div>
         <Show when={failure()}>
           {(error) => (
-            <p id="public-login-error" class="public-account-login-error" role="alert">
+            <p
+              id="public-login-error"
+              class="ui-field-message ui-field-message--error"
+              role="alert"
+            >
               <span>{loginErrorMessage(error())}</span>
               <Show when={loginBlacklistedReason(error()) !== null}>
                 <span class="public-account-login-ban-reason">
@@ -190,6 +202,7 @@ export function login(input: LoginProps | string | null = null): JSX.Element {
           )}
         </Show>
         <button
+          class="ui-button ui-button--primary"
           type="submit"
           disabled={submitting()}
           aria-busy={submitting() ? "true" : "false"}
@@ -200,20 +213,20 @@ export function login(input: LoginProps | string | null = null): JSX.Element {
       </form>
       <p
         id="public-login-hint"
-        class="public-account-login-hint"
+        class="ui-field-message ui-field-message--hint"
         role={registrationFailed() ? "alert" : "status"}
       >
         {registrationHint()}
       </p>
       <Show when={registrationFailed()}>
         {/* 名单重试只重启匿名读取，不能重提登录或清空已输入的 key。 */}
-        <button type="button" onClick={() => registration.retry()}>
+        <button class="ui-button" type="button" onClick={() => registration.retry()}>
           {t("data-retry")}
         </button>
       </Show>
       <Show when={success()}>
         {(session) => (
-          <p class="action-feedback action-feedback--success" role="status">
+          <p class="ui-field-message ui-field-message--success" role="status">
             {t("login-success", { username: session().username })}
           </p>
         )}

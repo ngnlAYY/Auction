@@ -49,7 +49,8 @@ function installReloadBrowser(mark: string | null, writable = true) {
 function failure(page: CompetitionPage) {
   return page.find(
     (element) =>
-      element.getAttribute("role") === "alert" && renderedText(element) === t("page-load-failed"),
+      element.getAttribute("role") === "alert" &&
+      renderedText(element).startsWith(t("page-load-failed")),
   );
 }
 

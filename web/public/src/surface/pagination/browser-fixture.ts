@@ -8,6 +8,7 @@ import {
   overrideContext,
   stubGlobal,
 } from "@auction/web-shared/testing/cleanup-fixture";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { createRoot, flush, getOwner, runWithOwner, Show } from "solid-js";
 
 import { PublicPageRealtimeTargetContext } from "../board/realtime";
@@ -97,6 +98,9 @@ export function mountReadPage(
           else
             for (const child of children)
               visit(typeof child === "function" ? child(() => value) : child);
+        } else if (tag === AsyncState) {
+          // 状态块是组件而非原生标签；列入可见元素，供断言当前展示的读取状态。
+          visibleElements.push(element);
         } else if (typeof tag !== "function") {
           if (typeof tag === "string") visibleElements.push(element);
           children.forEach(visit);

@@ -3,6 +3,7 @@
 import type { PublicBidLogEntryResponse } from "@auction/contracts/dto/public/catalog/history";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { formatOneDecimal } from "@auction/web-shared/text";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -12,7 +13,7 @@ import { Match, Show, Switch } from "solid-js";
 import type { CatalogRow } from "../../api/model";
 import { useCatalogHiddenColumns } from "./columns/visibility";
 import { CatalogViewButton, useCatalogDetailEntry } from "./detail/entry";
-import { equipmentGroupLabel, lotStatusClass, lotStatusLabel } from "./presentation";
+import { equipmentGroupLabel, lotStatusLabel, lotStatusTone } from "./presentation";
 
 /** 把一页竞价记录展开成展示行：代理对代理竞争中落败的授权按一次代理出价（金额为其上限）
  * 紧跟在胜者出价之后——降序列表里即在其下方、时间上先于它——说明胜者为何以该价出价。
@@ -69,7 +70,6 @@ export function CatalogParticipant(props: {
         size="compact"
         className="public-auction-participant-identity__name"
         portal={true}
-        legacyDom={true}
       />
       <Show when={props.trailing != null}>
         <span class="public-auction-participant-identity__marker public-auction-participant-identity__marker--trailing">
@@ -122,7 +122,6 @@ export function BidHistoryParticipant(props: {
         size="compact"
         className="public-auction-participant-identity__name"
         portal={true}
-        legacyDom={true}
         anchorOrder={props.anchorOrder ?? null}
       />
       <Switch>
@@ -179,14 +178,7 @@ export function CatalogEquipmentName(props: {
     <span class="public-auction-catalog__equipment">
       <Show
         when={props.gameEquipmentUrl !== ""}
-        fallback={
-          <TruncatedText
-            value={props.name}
-            className="ui-equipment-name"
-            portal={true}
-            legacyDom={true}
-          />
-        }
+        fallback={<TruncatedText value={props.name} className="ui-equipment-name" portal={true} />}
       >
         <a
           class="public-auction-catalog__equipment-link"
@@ -201,7 +193,6 @@ export function CatalogEquipmentName(props: {
             className="ui-equipment-name"
             focusable={false}
             portal={true}
-            legacyDom={true}
           />
         </a>
       </Show>
@@ -222,11 +213,7 @@ export function CatalogEquipmentCells(props: { readonly row: CatalogRow }): JSX.
   return (
     <>
       <td hidden={hiddenColumns.group()} data-label={t("catalog-group")}>
-        <TruncatedText
-          value={equipmentGroupLabel(props.row.equipmentGroup)}
-          portal={true}
-          legacyDom={true}
-        />
+        <TruncatedText value={equipmentGroupLabel(props.row.equipmentGroup)} portal={true} />
       </td>
       <td
         class="public-auction-catalog__avg-roll public-auction-catalog__number"
@@ -259,7 +246,7 @@ export function CatalogEquipmentCells(props: { readonly row: CatalogRow }): JSX.
         hidden={hiddenColumns.seller()}
         data-label={t("catalog-seller")}
       >
-        <TruncatedText value={props.row.sellerName} portal={true} legacyDom={true} />
+        <TruncatedText value={props.row.sellerName} portal={true} />
       </td>
     </>
   );
@@ -273,7 +260,7 @@ export function PreviewCatalogRow(props: { readonly row: CatalogRow }): JSX.Elem
     () => false,
   );
   const statusLabel = createValueMemo(() => lotStatusLabel(props.row.status));
-  const statusClass = createValueMemo(() => lotStatusClass(props.row.status));
+  const statusTone = createValueMemo(() => lotStatusTone(props.row.status));
   return (
     <tr
       data-detail-open={detail.active() ? "true" : undefined}
@@ -284,7 +271,7 @@ export function PreviewCatalogRow(props: { readonly row: CatalogRow }): JSX.Elem
     >
       <td hidden={hiddenColumns.code()} data-label={t("catalog-code")}>
         {/* 编号只作标识；进入详情走整行点击或操作栏的查看入口。 */}
-        <span class="public-auction-catalog__code">{props.row.code}</span>
+        <span class="public-auction-catalog__code ui-code">{props.row.code}</span>
       </td>
       <td
         class="public-auction-catalog__name"
@@ -320,9 +307,7 @@ export function PreviewCatalogRow(props: { readonly row: CatalogRow }): JSX.Elem
         hidden={hiddenColumns.status()}
         data-label={t("catalog-status")}
       >
-        <span class={["public-auction-status", `public-auction-status--${statusClass()}`]}>
-          {statusLabel()}
-        </span>
+        <span class={badgeClass(statusTone())}>{statusLabel()}</span>
       </td>
       <td
         class="public-auction-catalog__actions"

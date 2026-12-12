@@ -2,6 +2,7 @@
 
 import { MAX_PUBLIC_BID_AMOUNT } from "@auction/contracts/dto/public/commands";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -23,8 +24,8 @@ import { CatalogViewButton, useCatalogDetailEntry } from "../detail/entry";
 import {
   type CountdownDisplay,
   countdownClass,
-  lotStatusClass,
   lotStatusLabel,
+  lotStatusTone,
   useCountdownDisplay,
 } from "../presentation";
 import { CatalogEquipmentCells, CatalogEquipmentName, CatalogParticipant } from "../rows";
@@ -65,7 +66,7 @@ export function LiveCatalogTable(props: {
     <div class="public-auction-catalog">
       <CatalogHiddenColumnsContext value={hiddenColumns}>
         <table
-          class="public-auction-catalog__table public-auction-catalog__table--live"
+          class="ui-table ui-card-table ui-card-table--compact public-auction-catalog__table public-auction-catalog__table--live"
           aria-label={t("auction-lots")}
         >
           <TableColumns layout={layout()} widths={widths()} />
@@ -174,7 +175,7 @@ export function LiveCatalogRow(props: {
   const commands = createValueMemo(() => props.showCommands && props.row.status === "live");
   const detail = useCatalogDetailEntry(() => props.row, commands);
   const statusLabel = createValueMemo(() => lotStatusLabel(props.row.status));
-  const statusClass = createValueMemo(() => lotStatusClass(props.row.status));
+  const statusTone = createValueMemo(() => lotStatusTone(props.row.status));
   const isLeading = createValueMemo(() => {
     const viewer = props.viewerPlayerId;
     const leader = props.row.leaderName;
@@ -237,7 +238,7 @@ export function LiveCatalogRow(props: {
     >
       <td hidden={hiddenColumns.code()} data-label={t("catalog-code")}>
         {/* 编号只作标识；进入详情走整行点击或操作栏的查看入口。 */}
-        <span class="public-auction-catalog__code">{props.row.code}</span>
+        <span class="public-auction-catalog__code ui-code">{props.row.code}</span>
       </td>
       <td
         class="public-auction-catalog__name"
@@ -299,9 +300,7 @@ export function LiveCatalogRow(props: {
         hidden={hiddenColumns.status()}
         data-label={t("catalog-status")}
       >
-        <span class={["public-auction-status", `public-auction-status--${statusClass()}`]}>
-          {statusLabel()}
-        </span>
+        <span class={badgeClass(statusTone())}>{statusLabel()}</span>
       </td>
       <td
         class="public-auction-catalog__actions"

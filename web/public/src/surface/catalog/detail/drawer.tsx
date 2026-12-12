@@ -9,10 +9,12 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, ok } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
 import { formatOneDecimal } from "@auction/web-shared/text";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
+import { Drawer } from "@auction/web-shared/ui/components/drawer";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Match, onCleanup, Show, Switch, useContext } from "solid-js";
+import { createEffect, For, Match, onCleanup, onSettled, Show, Switch, useContext } from "solid-js";
 
 import { fetchLotDetail, LOT_DETAIL_FETCH_ERROR } from "../../../api/queries/lots";
 import { CompetitionCommandsContext } from "../../commands/host";
@@ -27,8 +29,8 @@ import {
   countdownClass,
   equipmentGroupLabel,
   isActivationKey,
-  lotStatusClass,
   lotStatusLabel,
+  lotStatusTone,
   useCountdownDisplay,
 } from "../presentation";
 import type { CatalogDetailInput, DetailWorld } from ".";
@@ -89,6 +91,38 @@ export function CatalogDetailDrawer(props: {
   const priceHistoryOpen = createCell(false);
   const close = () => props.onClose();
 
+  // 局部补丁（第 3 波回收到共享 Drawer）：Drawer 的关闭键恒带 autofocus，嵌套弹窗关闭后焦点陷阱会落在
+  // 它上面而不是打开弹窗的按钮；这里让它只在“刚打开抽屉”时保留 autofocus。按住 Enter/Space 打开抽屉时的
+  // 重复按键会落到刚获得焦点的关闭键上，捕获阶段拦住，避免抽屉被同一次按键立刻关掉。
+  const drawerElement = (): HTMLElement | null =>
+    typeof document === "undefined" || typeof document.getElementById !== "function"
+      ? null
+      : (document.getElementById(TITLE_ID)?.closest<HTMLElement>(".ui-drawer") ?? null);
+  createEffect(
+    () => focus(),
+    (value) => {
+      const closeButton = drawerElement()?.querySelector(".ui-drawer__head .ui-overlay-close");
+      if (value === "close") {
+        closeButton?.setAttribute("autofocus", "");
+      } else {
+        closeButton?.removeAttribute("autofocus");
+      }
+    },
+  );
+  onSettled(() => {
+    const drawer = drawerElement();
+    if (drawer === null) {
+      return;
+    }
+    const guard = (event: KeyboardEvent): void => {
+      if (event.repeat && isActivationKey(event.key)) {
+        event.preventDefault();
+      }
+    };
+    drawer.addEventListener("keydown", guard, true);
+    return () => drawer.removeEventListener("keydown", guard, true);
+  });
+
   const row = createRefMemo(() => props.input.row);
   const bid = createRefMemo(() => props.input.bid);
   const isPending = createValueMemo(() => row().status === "pending");
@@ -97,7 +131,7 @@ export function CatalogDetailDrawer(props: {
   const category = createValueMemo(() => catalogCategoryLabel(catalogCategoryKey(row().category)));
   const group = createValueMemo(() => equipmentGroupLabel(row().equipmentGroup));
   const status = createValueMemo(() => lotStatusLabel(row().status));
-  const statusClass = createValueMemo(() => lotStatusClass(row().status));
+  const statusTone = createValueMemo(() => lotStatusTone(row().status));
   const startPrice = createValueMemo(() => formatCreditAmount(row().startPrice));
   const currentPrice = createValueMemo(() => formatCreditAmount(row().currentPrice));
   const nextBid = createValueMemo(() =>
@@ -147,209 +181,169 @@ export function CatalogDetailDrawer(props: {
 
   return (
     <>
-      {/* 抽屉没有未提交的输入，点遮罩即关闭；关闭会同步卸载抽屉，阻止事件继续冒泡到已丢弃的处理器。 */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: 遮罩只承担关闭点击，键盘关闭由抽屉根处理。 */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: 抽屉根统一处理 Escape，遮罩不单独接收键盘。 */}
-      <div
-        class="public-catalog-detail__scrim"
-        onClick={(event) => {
-          event.stopPropagation();
-          close();
-        }}
-      />
-      <aside
-        class="public-catalog-detail"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={TITLE_ID}
-        tabindex="-1"
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            close();
-          } else if (event.repeat && isActivationKey(event.key)) {
-            // 在目录行上按住 Enter/Space 打开抽屉后，重复按键落到刚获得焦点的关闭按钮上；
-            // 不拦住的话抽屉会被同一次按键立刻关掉。
-            event.preventDefault();
-          }
-        }}
-      >
-        <header class="public-catalog-detail__head">
-          <div id={TITLE_ID} class="public-catalog-detail__heading">
-            <div class="public-catalog-detail__eyebrow">
-              <span>{t("catalog-detail")}</span>
-              <span class="public-catalog-detail__code">{row().code}</span>
+      <Drawer
+        title={title()}
+        closeLabel={t("catalog-close")}
+        inlineSize="26.25rem"
+        headingId={TITLE_ID}
+        onClose={close}
+        footer={
+          <div class="public-catalog-detail__foot">
+            <Show when={bidReason() !== ""}>
+              <p id={BID_REASON_ID} class="public-catalog-detail__reason" role="note">
+                {bidReason()}
+              </p>
+            </Show>
+            <div class="public-catalog-detail__foot-actions">
+              <Switch>
+                <Match when={commandBid()}>
+                  {(current) => (
+                    <button
+                      class="ui-button ui-button--primary public-catalog-detail__bid"
+                      type="button"
+                      aria-haspopup="dialog"
+                      disabled={current().disabled}
+                      autofocus={focus() === "bid"}
+                      aria-describedby={bidReason() !== "" ? BID_REASON_ID : undefined}
+                      onClick={() => {
+                        // 已打开的模态命令不接受另一个入口替换负载或目标；没有命令宿主时失败关闭。
+                        if (commandDialog != null && commandDialog.peek() === null) {
+                          focus.set("bid");
+                          commandDialog.set(structuredClone(current().input));
+                        }
+                      }}
+                    >
+                      {entryLabel()}
+                    </button>
+                  )}
+                </Match>
+                <Match when={bid().kind === "login" && pending() === null}>
+                  <Link
+                    class="ui-button ui-button--primary public-catalog-detail__bid"
+                    href={loginHrefForCurrentLocation()}
+                  >
+                    {t("catalog-login-to-bid")}
+                  </Link>
+                </Match>
+              </Switch>
+              <Show when={props.input.watchable}>
+                <LotWatchButton lotId={row().lotId} lotCode={row().code} iconOnly={false} />
+              </Show>
+              <button
+                class="ui-button public-catalog-detail__price-history"
+                type="button"
+                aria-haspopup="dialog"
+                autofocus={focus() === "price_history"}
+                onClick={() => {
+                  focus.set("price_history");
+                  priceHistoryOpen.set(true);
+                }}
+              >
+                {t("nav-price-history")}
+              </button>
+              <Show when={gameUrl() !== ""}>
+                <a
+                  class="ui-button public-catalog-detail__game-link"
+                  href={gameUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t("equipment-view-in-game")}
+                </a>
+              </Show>
             </div>
-            <h2 class="public-catalog-detail__title" title={title()}>
-              {title()}
-            </h2>
           </div>
-          <button
-            class="public-catalog-detail__close"
-            type="button"
-            aria-label={t("catalog-close")}
-            title={t("catalog-close")}
-            autofocus={focus() === "close"}
-            onClick={(event) => {
-              event.stopPropagation();
-              close();
-            }}
+        }
+      >
+        <div class="public-catalog-detail__eyebrow">
+          <span>{t("catalog-detail")}</span>
+          <span class="ui-code ui-code--chip">{row().code}</span>
+        </div>
+        <dl class="public-catalog-detail__facts">
+          <div>
+            <dt>{t("equipment-group")}</dt>
+            <dd>{group()}</dd>
+          </div>
+          <div>
+            <dt>{t("equipment-category")}</dt>
+            <dd>{category()}</dd>
+          </div>
+          <Show when={level() !== null}>
+            <div>
+              <dt>{t("equipment-level")}</dt>
+              <dd>{level()}</dd>
+            </div>
+          </Show>
+          <div>
+            <dt>{t("catalog-primary-attributes")}</dt>
+            <dd>{primary()}</dd>
+          </div>
+          <Show when={avgRoll() !== null}>
+            <div>
+              <dt>{t("equipment-avg-roll")}</dt>
+              <dd>{avgRoll()}</dd>
+            </div>
+          </Show>
+          <div>
+            <dt>{t("catalog-seller")}</dt>
+            <dd>{row().sellerName}</dd>
+          </div>
+          <Show
+            when={isPending()}
+            fallback={
+              <>
+                <div>
+                  <dt>{t("catalog-leader")}</dt>
+                  <dd>{leader()}</dd>
+                </div>
+                <div>
+                  <dt>{t("catalog-current")}</dt>
+                  <dd>{currentPrice()}</dd>
+                </div>
+              </>
+            }
           >
-            <DetailCloseIcon />
-          </button>
-        </header>
-        <div class="public-catalog-detail__body">
-          <dl class="public-catalog-detail__facts">
+            {/* 预览阶段没有出价；目录投影里的当前价与下一口价都等于起拍价。 */}
             <div>
-              <dt>{t("equipment-group")}</dt>
-              <dd>{group()}</dd>
+              <dt>{t("catalog-start-price")}</dt>
+              <dd>{startPrice()}</dd>
             </div>
+          </Show>
+          <Show when={isLive()}>
             <div>
-              <dt>{t("equipment-category")}</dt>
-              <dd>{category()}</dd>
+              <dt>{t("catalog-next-bid")}</dt>
+              <dd>{nextBid()}</dd>
             </div>
-            <Show when={level() !== null}>
-              <div>
-                <dt>{t("equipment-level")}</dt>
-                <dd>{level()}</dd>
-              </div>
-            </Show>
+          </Show>
+          <Show when={remaining() !== ""}>
             <div>
-              <dt>{t("catalog-primary-attributes")}</dt>
-              <dd>{primary()}</dd>
-            </div>
-            <Show when={avgRoll() !== null}>
-              <div>
-                <dt>{t("equipment-avg-roll")}</dt>
-                <dd>{avgRoll()}</dd>
-              </div>
-            </Show>
-            <div>
-              <dt>{t("catalog-seller")}</dt>
-              <dd>{row().sellerName}</dd>
-            </div>
-            <Show
-              when={isPending()}
-              fallback={
-                <>
-                  <div>
-                    <dt>{t("catalog-leader")}</dt>
-                    <dd>{leader()}</dd>
-                  </div>
-                  <div>
-                    <dt>{t("catalog-current")}</dt>
-                    <dd>{currentPrice()}</dd>
-                  </div>
-                </>
-              }
-            >
-              {/* 预览阶段没有出价；目录投影里的当前价与下一口价都等于起拍价。 */}
-              <div>
-                <dt>{t("catalog-start-price")}</dt>
-                <dd>{startPrice()}</dd>
-              </div>
-            </Show>
-            <Show when={isLive()}>
-              <div>
-                <dt>{t("catalog-next-bid")}</dt>
-                <dd>{nextBid()}</dd>
-              </div>
-            </Show>
-            <Show when={remaining() !== ""}>
-              <div>
-                <dt>{t("catalog-remaining")}</dt>
-                <dd>
-                  <DetailCountdown endsAt={remaining()} />
-                </dd>
-              </div>
-            </Show>
-            <div>
-              <dt>{t("catalog-status")}</dt>
+              <dt>{t("catalog-remaining")}</dt>
               <dd>
-                <span class={["public-auction-status", `public-auction-status--${statusClass()}`]}>
-                  {status()}
-                </span>
+                <DetailCountdown endsAt={remaining()} />
               </dd>
             </div>
-          </dl>
-          <Show when={ownProxyValue()}>{(proxy) => <DetailOwnProxy proxy={proxy()} />}</Show>
-          <DetailStats lotId={row().lotId} />
-          <Show when={!isPending()}>
-            <DetailLatestBids
-              auctionId={props.auctionId}
-              lotId={row().lotId}
-              returnFocus={focus() === "history"}
-              onViewAll={() => {
-                focus.set("history");
-                historyOpen.set(true);
-              }}
-            />
           </Show>
-        </div>
-        <footer class="public-catalog-detail__foot">
-          <Show when={bidReason() !== ""}>
-            <p id={BID_REASON_ID} class="public-catalog-detail__reason" role="note">
-              {bidReason()}
-            </p>
-          </Show>
-          <div class="public-catalog-detail__foot-actions">
-            <Switch>
-              <Match when={commandBid()}>
-                {(current) => (
-                  <button
-                    class="public-catalog-detail__bid"
-                    type="button"
-                    aria-haspopup="dialog"
-                    disabled={current().disabled}
-                    autofocus={focus() === "bid"}
-                    aria-describedby={bidReason() !== "" ? BID_REASON_ID : undefined}
-                    onClick={() => {
-                      // 已打开的模态命令不接受另一个入口替换负载或目标；没有命令宿主时失败关闭。
-                      if (commandDialog != null && commandDialog.peek() === null) {
-                        focus.set("bid");
-                        commandDialog.set(structuredClone(current().input));
-                      }
-                    }}
-                  >
-                    {entryLabel()}
-                  </button>
-                )}
-              </Match>
-              <Match when={bid().kind === "login" && pending() === null}>
-                <Link class="public-catalog-detail__bid" href={loginHrefForCurrentLocation()}>
-                  {t("catalog-login-to-bid")}
-                </Link>
-              </Match>
-            </Switch>
-            <Show when={props.input.watchable}>
-              <LotWatchButton lotId={row().lotId} lotCode={row().code} iconOnly={false} />
-            </Show>
-            <button
-              class="public-catalog-detail__price-history"
-              type="button"
-              aria-haspopup="dialog"
-              autofocus={focus() === "price_history"}
-              onClick={() => {
-                focus.set("price_history");
-                priceHistoryOpen.set(true);
-              }}
-            >
-              {t("nav-price-history")}
-            </button>
-            <Show when={gameUrl() !== ""}>
-              <a
-                class="public-catalog-detail__game-link"
-                href={gameUrl()}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {t("equipment-view-in-game")}
-              </a>
-            </Show>
+          <div>
+            <dt>{t("catalog-status")}</dt>
+            <dd>
+              <span class={badgeClass(statusTone())}>{status()}</span>
+            </dd>
           </div>
-        </footer>
-      </aside>
+        </dl>
+        <Show when={ownProxyValue()}>{(proxy) => <DetailOwnProxy proxy={proxy()} />}</Show>
+        <DetailStats lotId={row().lotId} />
+        <Show when={!isPending()}>
+          <DetailLatestBids
+            auctionId={props.auctionId}
+            lotId={row().lotId}
+            returnFocus={focus() === "history"}
+            onViewAll={() => {
+              focus.set("history");
+              historyOpen.set(true);
+            }}
+          />
+        </Show>
+      </Drawer>
       <Show when={historyOpen()}>
         <DetailBidHistoryDialog
           auctionId={props.auctionId}
@@ -426,7 +420,7 @@ function DetailStats(props: { readonly lotId: string }): JSX.Element {
           <h3 class="public-catalog-detail__section-title">{t("equipment-stats")}</h3>
           <Show when={total() > COLLAPSED_STATS}>
             <button
-              class="public-catalog-detail__more"
+              class="ui-button ui-button--sm public-catalog-detail__more"
               type="button"
               aria-expanded={expanded() ? "true" : "false"}
               onClick={() => expanded.set(!expanded())}
@@ -448,7 +442,7 @@ function DetailStats(props: { readonly lotId: string }): JSX.Element {
             <p class="public-catalog-detail__status" role="alert">
               <span>{t("data-error")}</span>
               <button
-                class="public-catalog-detail__more"
+                class="ui-button ui-button--sm public-catalog-detail__more"
                 type="button"
                 onClick={() => stats.restart()}
               >
@@ -478,21 +472,4 @@ function DetailStats(props: { readonly lotId: string }): JSX.Element {
 function DetailCountdown(props: { readonly endsAt: string }): JSX.Element {
   const countdown = useCountdownDisplay(() => props.endsAt);
   return <span class={countdownClass(countdown())}>{countdown().label}</span>;
-}
-
-function DetailCloseIcon(): JSX.Element {
-  return (
-    <svg
-      class="public-catalog-detail__close-icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.5"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M6 6l12 12M18 6 6 18" />
-    </svg>
-  );
 }

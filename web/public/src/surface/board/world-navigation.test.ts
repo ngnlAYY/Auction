@@ -199,7 +199,7 @@ test("匿名时手机导航不再重复登录入口，设置在末组，分组�
   ).toBeNull();
   expect(
     page.find(
-      (element) => element.attributes.class?.toString().includes("public-shell__nav-head") === true,
+      (element) => element.attributes.class?.toString().includes("console-nav__head") === true,
       root,
     ),
   ).not.toBeNull();
@@ -249,7 +249,7 @@ test("从历史看板切回唯一开放的主世界，实际出价、我的和�
     page.find(
       (node) =>
         node.tag === "button" &&
-        node.getAttribute("class") === "public-auction-filter__tab" &&
+        node.getAttribute("class") === "ui-segmented__item" &&
         node.attributes.disabled === disabled,
     );
   await waitFor(() => worldButton(true) !== null);
@@ -334,13 +334,20 @@ test("历史成交价的世界筛选由应用提交，外壳进出链接都省�
   expect(history).toBe("/history");
   page.router.push(history);
   const settings = () =>
-    page.find((node) => node.getAttribute("class") === "public-history-settings-toggle");
+    page.find(
+      (node) =>
+        node.getAttribute("class")?.split(" ").includes("public-history-settings-toggle") === true,
+    );
   await waitFor(() => settings() !== null);
   // 默认没有任何筛选条件时不自动查询历史成交，减少不必要的后端读取。
   await Bun.sleep(0);
   expect(priceReads()).toHaveLength(0);
   press(
-    requireElement(page, (node) => node.getAttribute("class") === "public-history-settings-toggle"),
+    requireElement(
+      page,
+      (node) =>
+        node.getAttribute("class")?.split(" ").includes("public-history-settings-toggle") === true,
+    ),
   );
   press(
     requireElement(

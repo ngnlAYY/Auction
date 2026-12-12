@@ -2,6 +2,7 @@
 
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { Result } from "@auction/web-shared/result";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { formatHeldDuration, formatPpm } from "@auction/web-shared/ui/format";
@@ -56,15 +57,15 @@ export function CompensationLotDetails(props: {
       <Switch fallback={null}>
         <Match when={props.lots === null}>{null}</Match>
         <Match when={failed()}>
-          <div role="alert">
-            <p class="public-auction-page__status">{t("data-error")}</p>
-            <button type="button" onClick={props.onRetryLots}>
-              {t("data-retry")}
-            </button>
-          </div>
+          <AsyncState
+            kind="error"
+            variant="embedded"
+            title={t("data-error")}
+            retry={{ label: t("data-retry"), onRetry: props.onRetryLots }}
+          />
         </Match>
         <Match when={empty()}>
-          <p class="public-auction-page__status">{t("data-empty")}</p>
+          <AsyncState kind="empty" variant="embedded" title={t("data-empty")} />
         </Match>
         <Match when={currentPage()}>
           {(page) => {
@@ -76,11 +77,11 @@ export function CompensationLotDetails(props: {
               <>
                 <Show
                   when={page().lots.length > 0}
-                  fallback={<p class="public-auction-page__status">{t("data-empty")}</p>}
+                  fallback={<AsyncState kind="empty" variant="embedded" title={t("data-empty")} />}
                 >
-                  <div class="public-compensation-movement-wrap ui-table--fit">
+                  <div class="ui-table-wrap public-compensation-movement-wrap ui-table--fit">
                     <table
-                      class="public-compensation-movement-table"
+                      class="ui-table ui-card-table ui-card-table--compact public-compensation-movement-table"
                       aria-label={t("compensation-lots")}
                     >
                       <TableColumns
@@ -247,7 +248,7 @@ function CompensationLotRow(props: {
   return (
     <tr class={{ "public-compensation-voided": props.lot.voided }}>
       {/* 编号只作标识；详情经操作栏的查看按钮在页内抽屉打开。 */}
-      <td class="public-compensation-code" data-label={t("compensation-lot")}>
+      <td class="public-compensation-code ui-code" data-label={t("compensation-lot")}>
         {lotCode()}
       </td>
       <td data-label={t("compensation-equipment")}>

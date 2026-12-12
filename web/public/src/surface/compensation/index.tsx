@@ -200,10 +200,11 @@ export function poolPage(): JSX.Element {
         <Match when={currentFailed()}>
           <AsyncState
             kind="error"
-            title={t("page-compensation-pool-title")}
-            detail={t("compensation-load-error")}
-            retryLabel={t("data-retry")}
-            onRetry={() => (bounds.failed("page") ? bounds.retry() : retry())}
+            title={t("compensation-load-error")}
+            retry={{
+              label: t("data-retry"),
+              onRetry: () => (bounds.failed("page") ? bounds.retry() : retry()),
+            }}
           />
         </Match>
         <Match when={currentMismatch()}>{null}</Match>

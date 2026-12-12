@@ -4,7 +4,7 @@ import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/
 import { focusElementById } from "@auction/web-shared/platform/a11y";
 import { listenDocumentEscape, topModal } from "@auction/web-shared/platform/a11y/escape";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
-import { Link, type RouteMatch } from "@auction/web-shared/router";
+import type { RouteMatch } from "@auction/web-shared/router";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, onSettled, Show, untrack } from "solid-js";
@@ -18,7 +18,7 @@ import {
   shouldRestoreCatalogCategoryFocus,
   toggleCatalogCategory,
 } from "../query/category";
-import { NavigationLinks } from "./index";
+import { MenuLink, NavigationLinks } from "./index";
 
 /** 导航开关按钮的元素 ID；在导航内按 Escape 收起时按 ID 把焦点还给它。 */
 const NAVIGATION_TOGGLE_ID = "public-navigation-toggle";
@@ -41,8 +41,9 @@ export function Navigation(props: {
     <>
       <button
         id={NAVIGATION_TOGGLE_ID}
-        class="public-shell__nav-toggle public-mobile"
+        class="console-ticker__menu"
         type="button"
+        aria-label={t("nav-label")}
         aria-controls="public-primary-navigation"
         aria-expanded={props.open ? "true" : "false"}
         onClick={() => props.onToggle()}
@@ -53,15 +54,13 @@ export function Navigation(props: {
             props.onClose();
           }
         }}
-      >
-        {t("nav-label")}
-      </button>
+      ></button>
       <nav
         id="public-primary-navigation"
         class={
           props.open
-            ? "public-shell__nav public-shell__nav--open public-mobile"
-            : "public-shell__nav public-mobile"
+            ? "console-nav console-nav--menu public-shell__nav public-shell__nav--open"
+            : "console-nav console-nav--menu public-shell__nav"
         }
         aria-label={t("nav-label")}
         onClick={() => props.onClose()}
@@ -82,16 +81,14 @@ export function Navigation(props: {
           onHome={props.onHome}
         >
           {/* 语言与主题在手机上移到设置页，入口只出现在手机导航里，放在最后一行。 */}
-          <Link
+          <MenuLink
+            icon="gear"
             href={props.scopedHref("/settings")}
-            aria-current={
+            current={
               props.currentRoute.kind === "matched" && props.currentRoute.name === "Settings"
-                ? "page"
-                : "false"
             }
-          >
-            {t("page-settings-title")}
-          </Link>
+            label={t("page-settings-title")}
+          />
         </NavigationLinks>
       </nav>
     </>
@@ -192,7 +189,7 @@ export function CategoryFilter(props: {
       <div class="public-catalog-category-menu">
         <button
           id={CATEGORY_TOGGLE_ID}
-          class="public-catalog-category-menu__toggle"
+          class="ui-input ui-input--select public-catalog-category-menu__toggle"
           type="button"
           aria-haspopup="true"
           aria-controls={CATEGORY_PANEL_ID}
@@ -212,17 +209,17 @@ export function CategoryFilter(props: {
           {/* 透明遮罩接住面板外的点击。 */}
           {/* biome-ignore lint/a11y/noStaticElementInteractions: 遮罩只承担关闭点击，键盘关闭由文档级监听处理。 */}
           {/* biome-ignore lint/a11y/useKeyWithClickEvents: 遮罩不单独接收键盘，文档级监听统一处理 Escape。 */}
-          <div class="public-catalog-category-menu__backdrop" onClick={() => close()} />
+          <div class="ui-popover__backdrop" onClick={() => close()} />
           {/* biome-ignore lint/a11y/useSemanticElements: 保留 div role=group 的下拉面板结构；改成 fieldset 会改变布局。 */}
           <div
             id={CATEGORY_PANEL_ID}
-            class="public-catalog-category-menu__panel"
+            class="ui-popover public-catalog-category-menu__panel"
             role="group"
             aria-labelledby={CATEGORY_LABEL_ID}
           >
             <label
               for="public-catalog-category-option-all"
-              class="public-catalog-category-menu__option"
+              class="ui-popover__option public-catalog-category-menu__option"
             >
               <input
                 id="public-catalog-category-option-all"
@@ -249,7 +246,10 @@ export function CategoryFilter(props: {
                 const category = () => entry()[0];
                 const inputId = () => `public-catalog-category-option-${category()}`;
                 return (
-                  <label for={inputId()} class="public-catalog-category-menu__option">
+                  <label
+                    for={inputId()}
+                    class="ui-popover__option public-catalog-category-menu__option"
+                  >
                     <input
                       id={inputId()}
                       type="checkbox"
@@ -272,7 +272,7 @@ export function CategoryFilter(props: {
             </For>
             <button
               type="button"
-              class="public-catalog-category-menu__done"
+              class="ui-button ui-button--primary public-catalog-category-menu__done"
               onClick={() => close()}
             >
               {t("filter-done")}
@@ -297,6 +297,7 @@ export function EquipmentGroupFilter(props: {
       <span>{t("equipment-group")}</span>
       <select
         id="public-catalog-equipment-group"
+        class="ui-input ui-input--select"
         name="equipment_group"
         value={props.active}
         onChange={(event) => props.onChange(event.currentTarget.value)}
@@ -313,7 +314,10 @@ export function EquipmentGroupFilter(props: {
 /** 长筛选面板底部仍提交原表单，不创建第二套草稿或查询。 */
 export function HistoryApply(): JSX.Element {
   return (
-    <button type="submit" class="public-history-filter-actions__apply public-mobile">
+    <button
+      type="submit"
+      class="ui-button ui-button--primary public-history-filter-actions__apply public-mobile"
+    >
       {t("history-filter-apply")}
     </button>
   );

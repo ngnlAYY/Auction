@@ -1,4 +1,6 @@
-// 履约状态的译文键与语气样式映射。
+// 履约状态的译文键与徽标语气映射。
+
+import type { BadgeTone } from "@auction/web-shared/ui/components/badge";
 
 /** 状态闭集到译文键；解码器已拒绝闭集外的取值，兜底只为不让页面因新状态崩溃。 */
 export function statusKey(status: string): string {
@@ -69,11 +71,11 @@ export function statusKey(status: string): string {
 }
 
 /** 颜色只是辅助提示，语义始终由状态文字表达；未知值保留中性样式。 */
-export function statusTone(status: string): string {
+export function statusTone(status: string): BadgeTone {
   switch (status) {
     case "completed":
     case "unsold_returned":
-      return "public-fulfillment__status public-fulfillment__status--done";
+      return "ok";
     case "unsold_return_pending":
     case "unsold_return_sent":
     case "payment_mail_pending":
@@ -84,7 +86,7 @@ export function statusTone(status: string): string {
     case "handoff_sent":
     case "payout_pending":
     case "payout_sent":
-      return "public-fulfillment__status public-fulfillment__status--progress";
+      return "info";
     case "unsold_return_on_hold":
     case "payment_overdue":
     case "payment_on_hold":
@@ -95,10 +97,8 @@ export function statusTone(status: string): string {
     case "handoff_returned_by_buyer":
     case "payout_on_hold":
     case "equipment_lost":
-      return "public-fulfillment__status public-fulfillment__status--attention";
+      return "warn";
     default:
-      return status.startsWith("voided_")
-        ? "public-fulfillment__status public-fulfillment__status--voided"
-        : "public-fulfillment__status public-fulfillment__status--unknown";
+      return status.startsWith("voided_") ? "danger" : "neutral";
   }
 }

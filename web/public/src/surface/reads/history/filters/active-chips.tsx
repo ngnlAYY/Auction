@@ -128,7 +128,7 @@ export function HistoryActiveFilterChips(props: {
         </For>
         <button
           type="button"
-          class="public-history-active-filters__clear"
+          class="ui-button ui-button--sm public-history-active-filters__clear"
           onClick={() => props.onClearAll()}
         >
           {t("history-filter-clear")}

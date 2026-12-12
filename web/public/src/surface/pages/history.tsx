@@ -11,6 +11,8 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, type Result } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
@@ -22,7 +24,7 @@ import { fetchAuctionHistoryPage } from "../../api/queries/directory";
 import { PublicRefreshGenerationContext } from "../board/refresh";
 import { WorldTabs, worldLabel } from "../board/world";
 import {
-  auctionStatusClass,
+  auctionStatusTone,
   historicalAuctionStatusLabel,
   historicalBidLogHref,
   historicalFulfillmentHref,
@@ -177,20 +179,16 @@ export function AuctionList(): JSX.Element {
         <Match when={bounds.failed("page")}>
           <AsyncState
             kind="error"
-            title={t("page-auctions-title")}
-            detail={t("data-error")}
-            retryLabel={t("data-retry")}
-            onRetry={bounds.retry}
+            title={t("data-error")}
+            retry={{ label: t("data-retry"), onRetry: bounds.retry }}
           />
         </Match>
         <Match when={currentResult() === null}>{null}</Match>
         <Match when={currentResult()?.ok === false}>
           <AsyncState
             kind="error"
-            title={t("page-auctions-title")}
-            detail={t("data-error")}
-            retryLabel={t("data-retry")}
-            onRetry={retry}
+            title={t("data-error")}
+            retry={{ label: t("data-retry"), onRetry: retry }}
           />
         </Match>
         <Match when={currentPage()}>
@@ -224,15 +222,12 @@ export function AuctionHistoryPage(props: {
   const pageSize = createValueMemo(() => Math.max(props.page.page_size, 1));
   return (
     <div>
-      {/* 手机顶栏只显示场次，页面名由这里的标题给出；桌面端侧栏已高亮当前页。 */}
-      <h1 class="public-settings-page__title public-mobile">{t("page-auctions-title")}</h1>
+      <PageHeader title={t("page-auctions-title")} />
       <Show
         when={props.page.auctions.length === 0}
         fallback={<AuctionHistoryTable rows={props.page.auctions} world={props.world} />}
       >
-        <div class="public-auction-empty" role="status">
-          <p class="public-auction-empty__title">{t("auction-history-empty-title")}</p>
-        </div>
+        <AsyncState kind="empty" title={t("auction-history-empty-title")} />
       </Show>
       <PublicPager
         pageLevel
@@ -255,8 +250,11 @@ function AuctionHistoryTable(props: {
   readonly world: string | null;
 }): JSX.Element {
   return (
-    <div class="public-auction-rounds__table">
-      <table aria-label={t("page-auctions-title")}>
+    <div class="ui-table-wrap public-auction-rounds__table">
+      <table
+        class="ui-table ui-card-table ui-card-table--compact"
+        aria-label={t("page-auctions-title")}
+      >
         {/* “查看”一列由共用样式 public.css 改成刚好容纳四个入口的固定宽度，最后一项只是没有该样式时的
             回退；其余列按各自的百分比分配剩余宽度。两套实现的列比例相同。 */}
         <TableColumns layout="public-auction-history" widths={[14, 9, 24, 6, 6, 6, 14, 21]} />
@@ -298,18 +296,13 @@ function AuctionHistoryTable(props: {
                   ? historicalFulfillmentHref(row().id, props.world)
                   : null,
               );
-              const statusClass = createValueMemo(() => auctionStatusClass(row().status));
+              const statusTone = createValueMemo(() => auctionStatusTone(row().status));
               const statusLabel = createValueMemo(() => historicalAuctionStatusLabel(row().status));
               return (
                 <tr>
                   <td class="public-auction-rounds__round" data-label={t("auction-history-number")}>
                     {`#${row().sequence}`}
-                    <span
-                      class={[
-                        "public-auction-rounds__status",
-                        `public-auction-rounds__status--${statusClass()}`,
-                      ]}
-                    >
+                    <span class={[badgeClass(statusTone()), "public-auction-rounds__status"]}>
                       {statusLabel()}
                     </span>
                   </td>

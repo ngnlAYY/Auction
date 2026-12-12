@@ -29,6 +29,8 @@ const load = solidRenderer({
     "./command-scope.tsx",
     "../commands/bid.tsx",
     "../commands/retry.tsx",
+    "../../../../shared/src/ui/components/dialog.tsx",
+    "../../../../shared/src/ui/components/notice.tsx",
   ],
 });
 

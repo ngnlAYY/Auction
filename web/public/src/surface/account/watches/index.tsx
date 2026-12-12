@@ -4,6 +4,7 @@ import type { WorldsResponse } from "@auction/contracts/dto/public/account";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, type Result } from "@auction/web-shared/result";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch, useContext } from "solid-js";
@@ -65,16 +66,16 @@ export function CurrentWatches(props: { readonly userId: string }): JSX.Element 
         <Switch>
           <Match when={worlds() === undefined}>{null}</Match>
           <Match when={worldsFailed()}>
-            <div role="alert">
-              <p>{t("account-watches-error")}</p>
-              <button type="button" onClick={() => worlds.restart()}>
-                {t("data-retry")}
-              </button>
-            </div>
+            <AsyncState
+              kind="error"
+              variant="embedded"
+              title={t("account-watches-error")}
+              retry={{ label: t("data-retry"), onRetry: () => worlds.restart() }}
+            />
           </Match>
           <Match when={worlds()?.ok === true}>
             <Show when={currentWorldList().length === 0}>
-              <p class="public-account-empty">{t("account-watches-no-current")}</p>
+              <AsyncState kind="empty" variant="embedded" title={t("account-watches-no-current")} />
             </Show>
             <For each={currentWorldList()} keyed={(world) => `${props.userId}:${world}`}>
               {(world) => <WorldWatches userId={props.userId} world={world()} />}
@@ -137,16 +138,16 @@ function WorldWatches(props: { readonly userId: string; readonly world: string }
           </Match>
           <Match when={failed()}>
             <h3>{worldLabel(props.world)}</h3>
-            <div role="alert">
-              <p>{t("account-watches-error")}</p>
-              <button type="button" onClick={() => data.restart()}>
-                {t("data-retry")}
-              </button>
-            </div>
+            <AsyncState
+              kind="error"
+              variant="embedded"
+              title={t("account-watches-error")}
+              retry={{ label: t("data-retry"), onRetry: () => data.restart() }}
+            />
           </Match>
           <Match when={noCurrent()}>
             <h3>{worldLabel(props.world)}</h3>
-            <p class="public-account-empty">{t("account-watches-no-current")}</p>
+            <AsyncState kind="empty" variant="embedded" title={t("account-watches-no-current")} />
           </Match>
           <Match when={watchedValues().length > 0}>
             <For

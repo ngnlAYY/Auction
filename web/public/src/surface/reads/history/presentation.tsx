@@ -27,6 +27,7 @@ export function HistoryResultControls(props: {
         <label>
           <span>{t("history-sort-label")}</span>
           <select
+            class="ui-input ui-input--select"
             name="history_sort"
             value={props.sort}
             onChange={(event) => {
@@ -44,6 +45,7 @@ export function HistoryResultControls(props: {
         <label>
           <span>{t("history-group-label")}</span>
           <select
+            class="ui-input ui-input--select"
             name="history_group"
             title={t("history-results-scope")}
             aria-describedby={HISTORY_RESULTS_SCOPE_ID}

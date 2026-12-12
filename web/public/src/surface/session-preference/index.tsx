@@ -143,6 +143,7 @@ export function SessionPreference(props: SessionPreferenceProps): JSX.Element {
               <div class="public-session-preference__field">
                 <label for="session-duration-amount">{t("session-duration-amount")}</label>
                 <input
+                  class="ui-input"
                   id="session-duration-amount"
                   name="session-duration-amount"
                   type="number"
@@ -165,6 +166,7 @@ export function SessionPreference(props: SessionPreferenceProps): JSX.Element {
               <div class="public-session-preference__field">
                 <label for="session-duration-unit">{t("session-duration-unit")}</label>
                 <select
+                  class="ui-input ui-input--select"
                   id="session-duration-unit"
                   name="session-duration-unit"
                   value={unit()}
@@ -206,6 +208,7 @@ export function SessionPreference(props: SessionPreferenceProps): JSX.Element {
           <p class="public-session-preference__hint">{t("session-duration-security")}</p>
           <div class="public-session-preference__actions">
             <button
+              class="ui-button ui-button--primary"
               type="submit"
               disabled={controlsDisabled()}
               aria-describedby="session-duration-feedback"
@@ -216,6 +219,7 @@ export function SessionPreference(props: SessionPreferenceProps): JSX.Element {
               when={failed() && uncertain()}
               fallback={
                 <button
+                  class="ui-button"
                   type="button"
                   disabled={busy()}
                   aria-describedby="session-duration-feedback"
@@ -226,6 +230,7 @@ export function SessionPreference(props: SessionPreferenceProps): JSX.Element {
               }
             >
               <button
+                class="ui-button"
                 type="button"
                 disabled={busy() || !preferenceOwnerSessionReady(owner)}
                 aria-describedby="session-duration-feedback"
@@ -249,7 +254,7 @@ export function SessionPreference(props: SessionPreferenceProps): JSX.Element {
                 </Show>
               }
             >
-              <p class="public-session-preference__error">{message() ?? ""}</p>
+              <p class="ui-field-message ui-field-message--error">{message() ?? ""}</p>
             </Show>
           </div>
         </fieldset>

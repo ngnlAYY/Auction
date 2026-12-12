@@ -246,7 +246,7 @@ test("同一拍品只显示恢复，结束后可从目录和抽屉打开，其�
     ),
     "Click",
   );
-  const drawer = page.need((element) => hasClass(element, "public-catalog-detail"));
+  const drawer = page.need((element) => hasClass(element, "ui-drawer"));
   expect(renderedText(drawer)).toContain(t("command-lot-unresolved"));
   dispatch(
     page.need((element) => hasClass(element, "public-catalog-detail__bid"), drawer),
@@ -255,7 +255,7 @@ test("同一拍品只显示恢复，结束后可从目录和抽屉打开，其�
   expect(page.find((element) => hasClass(element, "public-bid-dialog__tabs"))).toBeNull();
   closeDialog();
   dispatch(
-    page.need((element) => hasClass(element, "public-catalog-detail__close")),
+    page.need((element) => hasClass(element, "ui-overlay-close")),
     "Click",
   );
 

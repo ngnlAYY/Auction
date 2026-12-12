@@ -3,6 +3,7 @@
 // 桌面端顶栏仍保留同一组切换器，两处绑定同一份状态，所以这里的控件另取 id。
 
 import { ThemePicker } from "@auction/web-shared/platform/theme";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { LanguagePicker, t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 
@@ -10,10 +11,11 @@ import { PUBLIC_LOCALE_CATALOG } from "./router/locale-catalog";
 
 export function page(): JSX.Element {
   return (
-    <section class="public-settings-page" aria-labelledby="public-settings-title">
-      <h1 id="public-settings-title" class="public-settings-page__title">
-        {t("page-settings-title")}
-      </h1>
+    <section
+      class="ui-page ui-page--narrow public-settings-page"
+      aria-labelledby="public-settings-title"
+    >
+      <PageHeader title={t("page-settings-title")} headingId="public-settings-title" />
       <div class="public-settings-page__list">
         <LanguagePicker
           id="settings-language"

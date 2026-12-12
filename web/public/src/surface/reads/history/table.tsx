@@ -8,6 +8,7 @@ import type {
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link } from "@auction/web-shared/router";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -88,10 +89,11 @@ export function PriceHistoryTable(props: {
           </div>
         }
       >
-        <div class="public-auction-empty" role="status">
-          <p class="public-auction-empty__title">{t("history-empty-title")}</p>
-          <p class="public-auction-empty__hint">{t("history-empty-hint")}</p>
-        </div>
+        <AsyncState
+          kind="empty"
+          title={t("history-empty-title")}
+          detail={t("history-empty-hint")}
+        />
       </Show>
       <PublicPager
         pageLevel
@@ -131,7 +133,7 @@ function PriceHistoryGroupPanel(props: {
       <h2 class="public-history-group-heading">
         <button
           type="button"
-          class="public-history-group-toggle"
+          class="ui-button ui-button--sm public-history-group-toggle"
           aria-expanded={expanded() ? "true" : "false"}
           onClick={() => expanded.set(!expanded())}
         >
@@ -162,8 +164,11 @@ function PriceHistoryRowsTable(props: {
   readonly onSellerFilter: (seller: string) => void;
 }): JSX.Element {
   return (
-    <div class="public-history-table-wrap">
-      <table class="public-history-table" aria-label={props.title}>
+    <div class="ui-table-wrap public-history-table-wrap">
+      <table
+        class="ui-table ui-card-table ui-card-table--compact public-history-table"
+        aria-label={props.title}
+      >
         <TableColumns layout="public-price-history" widths={[22, 8, 5, 7, 8, 9, 9, 9, 17, 6]} />
         <thead>
           <tr>
@@ -257,7 +262,7 @@ function PriceHistoryRow(props: {
       <td class="public-history-equipment" data-label={t("history-item")}>
         {/* 名称外没有链接承接焦点，截断时由文本自身进入 Tab 顺序查看完整名称；title 也是完整文本。 */}
         <div class="public-history-equipment__cell">
-          <span class="public-history-lot-code">{lotCode()}</span>
+          <span class="public-history-lot-code ui-code">{lotCode()}</span>
           <Show when={props.showEquipmentName}>
             <TruncatedText value={props.row.equipment_name} size="wide" portal={true} />
           </Show>
@@ -277,7 +282,7 @@ function PriceHistoryRow(props: {
       <td data-label={t("history-buyer")}>
         <button
           type="button"
-          class="public-history-player-filter"
+          class="ui-button ui-button--sm ui-button--ghost public-history-player-filter"
           aria-label={t("history-filter-by-buyer", { name: buyer() })}
           title={t("history-filter-by-buyer", { name: buyer() })}
           onClick={() => props.onBuyerFilter(buyer())}
@@ -296,7 +301,7 @@ function PriceHistoryRow(props: {
           fallback={
             <button
               type="button"
-              class="public-history-player-filter"
+              class="ui-button ui-button--sm ui-button--ghost public-history-player-filter"
               aria-label={t("history-filter-by-seller", { name: seller() })}
               title={t("history-filter-by-seller", { name: seller() })}
               onClick={() => props.onSellerFilter(seller())}

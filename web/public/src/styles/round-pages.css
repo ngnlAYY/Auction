@@ -1,208 +1,210 @@
-/*
- * 出价记录与履约进度两页的场次区，以及历史成交价的主筛选行。
- * 页面里没有世界下拉框（出价记录、履约进度用页面顶部的世界按钮组，
- * 历史成交价的世界在“筛选条件”面板里），“场次下拉框”与“场次标题”合并成一个控件：
- * - 场次下拉框就是场次标题：加粗、与其他字段同高，后面跟着世界、结算时间等说明。
- * - 历史成交价的世界是“筛选条件”面板里的第一项，画成一组相连的按钮，选中项用强调色
- *   （面板里的选择点「应用」才生效）；主筛选行的排版见 styles/history-toolbar.css。
- * - 手机上两页去掉卡片与外壳边框，控件直接落在页面背景上：第一行是带控件边界与浅底的场次
- *   下拉框和说明，第二行是带放大镜和边框的搜索框；搜索框的标签只对读屏保留。
- * 场次下拉框的浅底（`--color-surface-raised`）与页面底色相差不到 3:1，所以它必须保留
- * `--color-border-control` 的 1px 边界，否则手机上看不出这是一个可点的选择框（WCAG 1.4.11）。
- * 手机上字段字号保持 16px：小于它时 iOS 在聚焦时会放大整个页面。
- * 规则写在层外，优先于共用样式的各个 @layer。
- */
-.public-auction-bid-log-round-select,
-.public-fulfillment__round-select {
-  min-inline-size: 0;
-  max-inline-size: 100%;
-  min-block-size: var(--size-control-compact);
-  padding: 0 1.75rem 0 var(--space-2);
-  border: var(--border-width) solid var(--color-border-control);
-  border-radius: var(--public-control-radius, 0.375rem);
-  background-color: var(--color-surface-raised);
-  color: var(--color-text);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
+@layer page {
+  /*
+   * 出价记录与履约进度两页的场次区，以及历史成交价的主筛选行。
+   * 页面里没有世界下拉框（出价记录、履约进度用页面顶部的世界按钮组，
+   * 历史成交价的世界在“筛选条件”面板里），“场次下拉框”与“场次标题”合并成一个控件：
+   * - 场次下拉框就是场次标题：加粗、与其他字段同高，后面跟着世界、结算时间等说明。
+   * - 历史成交价的世界是“筛选条件”面板里的第一项，画成一组相连的按钮，选中项用强调色
+   *   （面板里的选择点「应用」才生效）；主筛选行的排版见 styles/history-toolbar.css。
+   * - 手机上两页去掉卡片与外壳边框，控件直接落在页面背景上：第一行是带控件边界与浅底的场次
+   *   下拉框和说明，第二行是带放大镜和边框的搜索框；搜索框的标签只对读屏保留。
+   * 场次下拉框的浅底（`--color-surface-raised`）与页面底色相差不到 3:1，所以它必须保留
+   * `--color-border-control` 的 1px 边界，否则手机上看不出这是一个可点的选择框（WCAG 1.4.11）。
+   * 手机上字段字号保持 16px：小于它时 iOS 在聚焦时会放大整个页面。
+   * 规则放在 page 层，位于共用的 foundation/surface/desktop/mobile 各层之后。
+   */
+  .public-auction-bid-log-round-select,
+  .public-fulfillment__round-select {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    min-block-size: var(--size-control-compact);
+    padding: 0 1.75rem 0 var(--space-2);
+    border: var(--border-width) solid var(--color-border-control);
+    border-radius: var(--radius-control);
+    background-color: var(--color-surface-raised);
+    color: var(--color-text);
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
 
-.public-auction-bid-log-round-select:focus-visible,
-.public-fulfillment__round-select:focus-visible {
-  border-color: var(--color-accent);
-}
-
-@media (hover: hover) {
-  .public-auction-bid-log-round-select:hover:not(:disabled),
-  .public-fulfillment__round-select:hover:not(:disabled) {
+  .public-auction-bid-log-round-select:focus-visible,
+  .public-fulfillment__round-select:focus-visible {
     border-color: var(--color-accent);
   }
-}
 
-/* “筛选条件”里的世界：独占一行，按钮连成一组，高度与同面板的输入框一致。 */
-.public-history-page .public-history-filter-world {
-  grid-column: 1 / -1;
-}
-
-.public-history-page .public-history-world-options {
-  display: flex;
-  flex-wrap: wrap;
-}
-
-.public-history-page .public-history-world-options .public-auction-filter__tab {
-  min-block-size: var(--size-control-compact);
-  margin: 0 0 0 calc(-1 * var(--border-width));
-  padding: 0 var(--space-3);
-  border: var(--border-width) solid var(--color-border-control);
-  border-radius: 0;
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-  font-size: var(--text-sm);
-  font-weight: 400;
-  white-space: nowrap;
-}
-
-.public-history-page .public-history-world-options .public-auction-filter__tab:first-of-type {
-  margin-inline-start: 0;
-  border-start-start-radius: var(--public-control-radius, 0.375rem);
-  border-end-start-radius: var(--public-control-radius, 0.375rem);
-}
-
-.public-history-page .public-history-world-options .public-auction-filter__tab:last-of-type {
-  border-start-end-radius: var(--public-control-radius, 0.375rem);
-  border-end-end-radius: var(--public-control-radius, 0.375rem);
-}
-
-.public-history-page
-  .public-history-world-options
-  .public-auction-filter__tab[aria-pressed="true"] {
-  position: relative;
-  z-index: 1;
-  border-color: var(--color-accent);
-  background-color: var(--color-accent);
-  color: var(--color-accent-contrast);
-  font-weight: 600;
-}
-
-/* 已关闭的世界只在地址正指向它时出现，不可点。 */
-.public-history-page .public-history-world-options .public-auction-filter__tab:disabled {
-  cursor: default;
-}
-
-@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
-  .public-auction-bid-log-page,
-  .public-fulfillment {
-    /* 无边框场次下拉框沿用共享抬升底；控件边界色作底会低于正文对比度。 */
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-  }
-  .public-auction-bid-log-page .public-auction-bid-log-heading,
-  .public-fulfillment .public-fulfillment__heading {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-2);
-    padding: 0.625rem var(--space-3);
-    border: 0;
-    background: transparent;
+  @media (hover: hover) {
+    .public-auction-bid-log-round-select:hover:not(:disabled),
+    .public-fulfillment__round-select:hover:not(:disabled) {
+      border-color: var(--color-accent);
+    }
   }
 
-  /* 第一行：场次下拉框占满剩余宽度，说明文字跟在后面，放不下时折到下一行。 */
-  .public-auction-bid-log-page .public-auction-bid-log-round-header,
-  .public-fulfillment .public-fulfillment__round {
+  /* “筛选条件”里的世界：独占一行，按钮连成一组，高度与同面板的输入框一致。 */
+  .public-history-page .public-history-filter-world {
+    grid-column: 1 / -1;
+  }
+
+  .public-history-page .public-history-world-options {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-2);
-    color: var(--color-text-muted);
-    font-size: var(--text-sm);
   }
 
-  .public-auction-bid-log-page .public-auction-bid-log-round-select,
-  .public-fulfillment .public-fulfillment__round-select,
-  .public-auction-bid-log-page .public-auction-bid-log-toolbar input,
-  .public-fulfillment .public-fulfillment__toolbar input {
-    min-inline-size: 0;
-    /* 触控目标与共享样式一致：场次下拉框与搜索框同高，且不被层外规则压到 40px。 */
-    min-block-size: var(--size-target);
-    margin: 0;
-    padding-inline: 0.875rem;
-    border-radius: var(--public-control-radius, 0.375rem);
-    box-shadow: none;
+  .public-history-page .public-history-world-options .public-auction-filter__tab {
+    min-block-size: var(--size-control-compact);
+    margin: 0 0 0 calc(-1 * var(--border-width));
+    padding: 0 var(--space-3);
+    border: var(--border-width) solid var(--color-border-control);
+    border-radius: 0;
+    background: var(--color-surface-raised);
     color: var(--color-text);
-    font-size: 1rem;
-  }
-
-  .public-auction-bid-log-page .public-auction-bid-log-round-select,
-  .public-fulfillment .public-fulfillment__round-select {
-    flex: 1 1 9rem;
-    background-color: var(--color-surface-raised);
-    padding-inline-end: 2rem;
-  }
-
-  /* 第二行：搜索框占满剩余宽度，标签只对读屏保留。工具条里还可能渲染「清除」按钮
-   * （首次进入时就成立），因此保留 flex 布局：输入框吃掉剩余宽度，按钮留在同一行，
-   * 错误提示由共享规则的 `flex-basis: 100%` 独占下一行。 */
-  .public-auction-bid-log-page .public-auction-bid-log-toolbar,
-  .public-fulfillment .public-fulfillment__toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    grid-column: auto;
-    inline-size: 100%;
-    margin: 0;
-    padding: 0;
-  }
-
-  .public-auction-bid-log-page .public-auction-bid-log-toolbar label,
-  .public-fulfillment .public-fulfillment__toolbar label {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    border: 0;
-    clip-path: inset(50%);
+    font-size: var(--text-sm);
+    font-weight: 400;
     white-space: nowrap;
   }
 
-  /* 放大镜用两层渐变画出（圆环加斜柄），不引用图片：内容安全策略不放行 data: 资源。 */
-  .public-auction-bid-log-page .public-auction-bid-log-toolbar input,
-  .public-fulfillment .public-fulfillment__toolbar input {
-    /* 灰蓝底上的次要文字对比度不足；搜索框沿用共享的抬升底与控件边框。 */
-    flex: 1 1 0;
-    inline-size: auto;
-    min-inline-size: 0;
-    padding-block: calc(var(--space-2) - var(--border-width));
-    padding-inline: calc(2.375rem - var(--border-width)) calc(0.875rem - var(--border-width));
-    background-image:
-      radial-gradient(
-        circle,
-        transparent 0.21875rem,
-        currentColor 0.25rem,
-        currentColor 0.34375rem,
-        transparent 0.375rem
-      ),
-      linear-gradient(45deg, transparent 40%, currentColor 40%, currentColor 60%, transparent 60%);
-    background-repeat: no-repeat;
-    background-position:
-      left calc(0.8125rem - var(--border-width)) top calc(50% - 0.0625rem),
-      left calc(1.4375rem - var(--border-width)) top calc(50% + 0.3125rem);
-    background-size:
-      0.75rem 0.75rem,
-      0.375rem 0.375rem;
+  .public-history-page .public-history-world-options .public-auction-filter__tab:first-of-type {
+    margin-inline-start: 0;
+    border-start-start-radius: var(--radius-control);
+    border-end-start-radius: var(--radius-control);
   }
-}
 
-/* 强制颜色下选中的分段选项不能只靠字重区分：用系统高亮色填充；叠写 :root 提高优先级，压过各页面自己的强调色规则。 */
-@media (forced-colors: active) {
-  :root:root:root
-    :is(
-      .public-consignment-filter-sheet__option,
-      .public-auction-filter__tab
-    )[aria-pressed="true"] {
-    border-color: Highlight;
-    background-color: Highlight;
-    color: HighlightText;
-    forced-color-adjust: none;
+  .public-history-page .public-history-world-options .public-auction-filter__tab:last-of-type {
+    border-start-end-radius: var(--radius-control);
+    border-end-end-radius: var(--radius-control);
+  }
+
+  .public-history-page
+    .public-history-world-options
+    .public-auction-filter__tab[aria-pressed="true"] {
+    position: relative;
+    z-index: var(--z-float);
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+    color: var(--color-accent-contrast);
+    font-weight: 600;
+  }
+
+  /* 已关闭的世界只在地址正指向它时出现，不可点。 */
+  .public-history-page .public-history-world-options .public-auction-filter__tab:disabled {
+    cursor: default;
+  }
+
+  @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+    .public-auction-bid-log-page,
+    .public-fulfillment {
+      /* 无边框场次下拉框沿用共享抬升底；控件边界色作底会低于正文对比度。 */
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+    .public-auction-bid-log-page .public-auction-bid-log-heading,
+    .public-fulfillment .public-fulfillment__heading {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-2);
+      padding: 0.625rem var(--space-3);
+      border: 0;
+      background: transparent;
+    }
+
+    /* 第一行：场次下拉框占满剩余宽度，说明文字跟在后面，放不下时折到下一行。 */
+    .public-auction-bid-log-page .public-auction-bid-log-round-header,
+    .public-fulfillment .public-fulfillment__round {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-1) var(--space-2);
+      color: var(--color-text-muted);
+      font-size: var(--text-sm);
+    }
+
+    .public-auction-bid-log-page .public-auction-bid-log-round-select,
+    .public-fulfillment .public-fulfillment__round-select,
+    .public-auction-bid-log-page .public-auction-bid-log-toolbar input,
+    .public-fulfillment .public-fulfillment__toolbar input {
+      min-inline-size: 0;
+      /* 触控目标与共享样式一致：场次下拉框与搜索框同高，且不被其他层的规则压到 40px。 */
+      min-block-size: var(--size-target);
+      margin: 0;
+      padding-inline: 0.875rem;
+      border-radius: var(--radius-control);
+      box-shadow: none;
+      color: var(--color-text);
+      font-size: 1rem;
+    }
+
+    .public-auction-bid-log-page .public-auction-bid-log-round-select,
+    .public-fulfillment .public-fulfillment__round-select {
+      flex: 1 1 9rem;
+      background-color: var(--color-surface-raised);
+      padding-inline-end: 2rem;
+    }
+
+    /* 第二行：搜索框占满剩余宽度，标签只对读屏保留。工具条里还可能渲染「清除」按钮
+     * （首次进入时就成立），因此保留 flex 布局：输入框吃掉剩余宽度，按钮留在同一行，
+     * 错误提示由共享规则的 `flex-basis: 100%` 独占下一行。 */
+    .public-auction-bid-log-page .public-auction-bid-log-toolbar,
+    .public-fulfillment .public-fulfillment__toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      grid-column: auto;
+      inline-size: 100%;
+      margin: 0;
+      padding: 0;
+    }
+
+    .public-auction-bid-log-page .public-auction-bid-log-toolbar label,
+    .public-fulfillment .public-fulfillment__toolbar label {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      margin: -1px;
+      padding: 0;
+      overflow: hidden;
+      border: 0;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* 放大镜用两层渐变画出（圆环加斜柄），不引用图片：内容安全策略不放行 data: 资源。 */
+    .public-auction-bid-log-page .public-auction-bid-log-toolbar input,
+    .public-fulfillment .public-fulfillment__toolbar input {
+      /* 灰蓝底上的次要文字对比度不足；搜索框沿用共享的抬升底与控件边框。 */
+      flex: 1 1 0;
+      inline-size: auto;
+      min-inline-size: 0;
+      padding-block: calc(var(--space-2) - var(--border-width));
+      padding-inline: calc(2.375rem - var(--border-width)) calc(0.875rem - var(--border-width));
+      background-image:
+        radial-gradient(
+          circle,
+          transparent 0.21875rem,
+          currentColor 0.25rem,
+          currentColor 0.34375rem,
+          transparent 0.375rem
+        ),
+        linear-gradient(45deg, transparent 40%, currentColor 40%, currentColor 60%, transparent 60%);
+      background-repeat: no-repeat;
+      background-position:
+        left calc(0.8125rem - var(--border-width)) top calc(50% - 0.0625rem),
+        left calc(1.4375rem - var(--border-width)) top calc(50% + 0.3125rem);
+      background-size:
+        0.75rem 0.75rem,
+        0.375rem 0.375rem;
+    }
+  }
+
+  /* 强制颜色下选中的分段选项不能只靠字重区分：用系统高亮色填充；叠写 :root 提高优先级，压过各页面自己的强调色规则。 */
+  @media (forced-colors: active) {
+    :root:root:root
+      :is(
+        .public-consignment-filter-sheet__option,
+        .public-auction-filter__tab
+      )[aria-pressed="true"] {
+      border-color: Highlight;
+      background-color: Highlight;
+      color: HighlightText;
+      forced-color-adjust: none;
+    }
   }
 }

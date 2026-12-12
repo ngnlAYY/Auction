@@ -6,6 +6,7 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { MarkdownBlocks, withoutLeadingTitle } from "@auction/web-shared/ui/components/markdown";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { currentLanguage, t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show, useContext } from "solid-js";
@@ -76,14 +77,17 @@ export function page(kind: SiteDocument): JSX.Element {
             when={unpublished()}
             fallback={
               <article class="public-rules-page" aria-label={pageName()}>
+                <PageHeader title={pageName()} />
                 <AsyncState
                   kind="error"
-                  title={pageName()}
+                  title={t("page-load-failed")}
                   detail={t("rules-load-error-detail")}
-                  retryLabel={t("data-retry")}
-                  onRetry={() => {
-                    const generation = refreshGeneration.peek();
-                    refreshGeneration.set(Math.min(generation + 1, Number.MAX_SAFE_INTEGER));
+                  retry={{
+                    label: t("data-retry"),
+                    onRetry: () => {
+                      const generation = refreshGeneration.peek();
+                      refreshGeneration.set(Math.min(generation + 1, Number.MAX_SAFE_INTEGER));
+                    },
                   }}
                 />
               </article>
@@ -91,10 +95,12 @@ export function page(kind: SiteDocument): JSX.Element {
           >
             {/* “关于”是可选内容：尚未发布是确定的空状态，不提供重试。 */}
             <article class="public-rules-page" aria-label={pageName()}>
-              <div class="public-auction-empty" role="status">
-                <p class="public-auction-empty__title">{t("about-empty-title")}</p>
-                <p class="public-auction-empty__hint">{t("about-empty-hint")}</p>
-              </div>
+              <PageHeader title={pageName()} />
+              <AsyncState
+                kind="empty"
+                title={t("about-empty-title")}
+                detail={t("about-empty-hint")}
+              />
             </article>
           </Show>
         }
@@ -109,6 +115,7 @@ function SiteDocumentView(props: { readonly document: RulesDocument }): JSX.Elem
   return (
     // 文档标题与导航里的入口同名，只作为区域名称；正文从第一节开始。
     <article class="public-rules-page" aria-label={props.document.title}>
+      <PageHeader title={props.document.title} />
       <div class="public-rules-page__document">
         <MarkdownBlocks markdown={withoutLeadingTitle(props.document.markdown)} />
       </div>
