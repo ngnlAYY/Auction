@@ -33,6 +33,8 @@ export function ColumnsMenu<Column extends string>(props: {
   readonly isShown: (column: Column) => boolean;
   /** 恒不可取消的列（寄售的装备列）。 */
   readonly locked?: (column: Column) => boolean;
+  /** 锁定列的悬停说明（只在 `locked` 命中时显示）。 */
+  readonly lockedTitle?: string;
   readonly label: (column: Column) => string;
   readonly onAll: (checked: boolean) => void;
   readonly onColumn: (column: Column, checked: boolean) => void;
@@ -110,7 +112,11 @@ export function ColumnsMenu<Column extends string>(props: {
           </label>
           <For each={props.columns} keyed={(column) => column}>
             {(column) => (
-              <label for={inputId(column())} class={`${base}s__option`}>
+              <label
+                for={inputId(column())}
+                class={`${base}s__option`}
+                title={props.locked?.(column()) === true ? props.lockedTitle : undefined}
+              >
                 <input
                   id={inputId(column())}
                   type="checkbox"

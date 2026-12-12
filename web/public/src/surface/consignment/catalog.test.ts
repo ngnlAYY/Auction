@@ -828,11 +828,11 @@ test("列设置支持逐列显隐、全选与仅保留装备列，并同步 colg
 
   store.set("hv.public.consignment-columns.v1", "0");
   expect(consignmentVisibleWidths(consignmentColumnsLoad())).toEqual([
-    21, 7, 6, 6, 7, 11, 14, 15, 13,
+    23, 8, 7, 7, 10, 11, 12, 14, 8,
   ]);
   store.set("hv.public.consignment-columns.v1", "9999");
   expect(consignmentVisibleWidths(consignmentColumnsLoad())).toEqual([
-    21, 7, 6, 6, 7, 11, 14, 15, 13,
+    23, 8, 7, 7, 10, 11, 12, 14, 8,
   ]);
   store.clear();
 
@@ -1092,8 +1092,16 @@ test("筛选结果展示挂单总数，空态激活筛选时支持一键重置�
   expect(page.text()).toContain("0 listings");
   expect(page.text()).toContain("No listings match the selected filters");
 
+  // 重置入口只保留筛选摘要栏里的一个，空态卡片不重复渲染。
+  expect(
+    page.find(
+      (node) =>
+        node.tag === "button" && node.attributes.class === "public-consignment-empty__reset",
+    ),
+  ).toBeNull();
   const resetInEmpty = page.find(
-    (node) => node.tag === "button" && node.attributes.class === "public-consignment-empty__reset",
+    (node) =>
+      node.tag === "button" && node.attributes.class === "public-consignment-filter-bar__reset",
   );
   expect(resetInEmpty).not.toBeNull();
   expect(DOMText(resetInEmpty)).toBe("Reset filters");

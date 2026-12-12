@@ -37,12 +37,7 @@ import {
   consignmentColumnVisible,
   consignmentVisibleWidths,
 } from "./columns";
-import {
-  DEFAULT_CONSIGNMENT_QUERY,
-  Filters,
-  hasActiveConsignmentFilters,
-  useConsignmentCatalogQuery,
-} from "./filters";
+import { DEFAULT_CONSIGNMENT_QUERY, Filters, useConsignmentCatalogQuery } from "./filters";
 import { ConsignmentPreviewDrawer, PreviewEyeIcon } from "./preview-drawer";
 import { ConsignmentCapabilityGate, ConsignmentEmpty, ConsignmentReadNotice } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
@@ -95,10 +90,18 @@ function ListingTable(props: {
         <TableColumns layout="public-consignment-catalog" widths={widths()} />
         <thead>
           <tr>
-            <th scope="col" hidden={!consignmentColumnVisible(props.visibility, "item")}>
+            <th
+              scope="col"
+              hidden={!consignmentColumnVisible(props.visibility, "item")}
+              title={t("catalog-item")}
+            >
               {t("catalog-item")}
             </th>
-            <th scope="col" hidden={!consignmentColumnVisible(props.visibility, "category")}>
+            <th
+              scope="col"
+              hidden={!consignmentColumnVisible(props.visibility, "category")}
+              title={t("consignment-category")}
+            >
               {t("consignment-category")}
             </th>
             <th
@@ -112,17 +115,29 @@ function ListingTable(props: {
                 class="public-consignment-catalog__sort-btn public-consignment-catalog__sort-btn--number"
                 onClick={() => props.onSort(nextCatalogSort(props.sort, "level"))}
               >
-                <span>{t("catalog-level")}</span>
+                <span title={t("catalog-level")}>{t("catalog-level")}</span>
                 <SortArrowIcon direction={levelDirection()} />
               </button>
             </th>
-            <th scope="col" hidden={!consignmentColumnVisible(props.visibility, "world")}>
+            <th
+              scope="col"
+              hidden={!consignmentColumnVisible(props.visibility, "world")}
+              title={t("consignment-world")}
+            >
               {t("consignment-world")}
             </th>
-            <th scope="col" hidden={!consignmentColumnVisible(props.visibility, "mode")}>
+            <th
+              scope="col"
+              hidden={!consignmentColumnVisible(props.visibility, "mode")}
+              title={t("consignment-mode")}
+            >
               {t("consignment-mode")}
             </th>
-            <th scope="col" hidden={!consignmentColumnVisible(props.visibility, "seller")}>
+            <th
+              scope="col"
+              hidden={!consignmentColumnVisible(props.visibility, "seller")}
+              title={t("consignment-seller")}
+            >
               {t("consignment-seller")}
             </th>
             <th
@@ -136,17 +151,22 @@ function ListingTable(props: {
                 class="public-consignment-catalog__sort-btn public-consignment-catalog__sort-btn--number"
                 onClick={() => props.onSort(nextCatalogSort(props.sort, "price"))}
               >
-                <span>{t("consignment-price")}</span>
+                <span title={t("consignment-price")}>{t("consignment-price")}</span>
                 <SortArrowIcon direction={priceDirection()} />
               </button>
             </th>
-            <th scope="col" hidden={!consignmentColumnVisible(props.visibility, "status")}>
+            <th
+              scope="col"
+              hidden={!consignmentColumnVisible(props.visibility, "status")}
+              title={t("catalog-status")}
+            >
               {t("catalog-status")}
             </th>
             <th
               scope="col"
               hidden={!consignmentColumnVisible(props.visibility, "actions")}
               class="public-consignment-catalog__actions-head"
+              title={t("catalog-actions")}
             >
               {t("catalog-actions")}
             </th>
@@ -242,6 +262,7 @@ function ListingRow(props: {
         data-label={t("consignment-mode")}
       >
         <span
+          title={view().modeLabel}
           class={
             props.listing.mode === "consigned"
               ? "public-consignment-mode-pill public-consignment-mode-pill--consigned"
@@ -276,9 +297,14 @@ function ListingRow(props: {
       >
         <div class="public-consignment-catalog__status-cell">
           <div class="public-consignment-catalog__status-badges">
-            <span class={view().stateBadgeClass}>{view().stateLabel}</span>
+            <span class={view().stateBadgeClass} title={view().stateLabel}>
+              {view().stateLabel}
+            </span>
             <Show when={allowOffers()}>
-              <span class="public-consignment-badge public-consignment-badge--offers">
+              <span
+                class="public-consignment-badge public-consignment-badge--offers"
+                title={t("consignment-offers-enabled-badge")}
+              >
                 {t("consignment-offers-enabled-badge")}
               </span>
             </Show>
@@ -287,7 +313,11 @@ function ListingRow(props: {
             {(notice) => (
               <TruncatedText
                 value={notice()}
-                className="public-consignment-catalog__notice"
+                className={
+                  props.listing.mode === "direct"
+                    ? "public-consignment-catalog__notice public-consignment-catalog__notice--fixed"
+                    : "public-consignment-catalog__notice"
+                }
                 portal={true}
               />
             )}
@@ -305,8 +335,8 @@ function ListingRow(props: {
             type="button"
             aria-haspopup="dialog"
             aria-pressed={props.active ? "true" : "false"}
-            aria-label={`${t("catalog-view")} (${props.listing.name})`}
-            title={t("catalog-view")}
+            aria-label={`${t("consignment-preview-action")} (${props.listing.name})`}
+            title={t("consignment-preview-action")}
             onClick={(event) => {
               event.stopPropagation?.();
               props.onPreview(props.listing);
@@ -453,15 +483,7 @@ export function ConsignmentCatalog(): JSX.Element {
                           fallback={
                             <div class="public-consignment-catalog__empty">
                               <ConsignmentEmpty title={t("consignment-empty")} />
-                              <Show when={hasActiveConsignmentFilters(query(), world())}>
-                                <button
-                                  type="button"
-                                  class="public-consignment-empty__reset"
-                                  onClick={clearAll}
-                                >
-                                  {t("consignment-filter-reset")}
-                                </button>
-                              </Show>
+                              {/* 重置入口只保留筛选摘要栏里的一个，空态不重复渲染。 */}
                             </div>
                           }
                         >
@@ -477,26 +499,28 @@ export function ConsignmentCatalog(): JSX.Element {
                             onPreview={(item) => previewTarget.set(item)}
                           />
                         </Show>
-                        <CatalogPager
-                          page={value().page}
-                          pageSize={value().page_size}
-                          total={value().total}
-                          onPage={(page) => {
-                            const current = query();
-                            if (current !== null) location.push({ ...current, page });
-                          }}
-                          onSize={(pageSize) => {
-                            const current = query();
-                            if (current === null) return false;
-                            return commitScopedPublicPageSize(
-                              pageSize,
-                              current.pageSize,
-                              "consignment_page_size",
-                              "consignment-catalog",
-                              (size) => location.push({ ...current, page: 1, pageSize: size }),
-                            );
-                          }}
-                        />
+                        <Show when={value().total > 0}>
+                          <CatalogPager
+                            page={value().page}
+                            pageSize={value().page_size}
+                            total={value().total}
+                            onPage={(page) => {
+                              const current = query();
+                              if (current !== null) location.push({ ...current, page });
+                            }}
+                            onSize={(pageSize) => {
+                              const current = query();
+                              if (current === null) return false;
+                              return commitScopedPublicPageSize(
+                                pageSize,
+                                current.pageSize,
+                                "consignment_page_size",
+                                "consignment-catalog",
+                                (size) => location.push({ ...current, page: 1, pageSize: size }),
+                              );
+                            }}
+                          />
+                        </Show>
                       </>
                     )}
                   </Show>

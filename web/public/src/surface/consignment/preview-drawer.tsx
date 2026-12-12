@@ -23,6 +23,7 @@ import {
   ModeNotice,
   publicListingStateLabel,
 } from "./read-view";
+import { createTouchLayoutCell } from "./touch-layout";
 
 const PREVIEW_TITLE_ID = "public-consignment-preview-title";
 
@@ -161,6 +162,41 @@ export function ConsignmentPreviewDrawer(props: {
     if (target !== undefined) props.onSelect?.(target);
   };
   const purchasable = () => detail()?.summary.purchasable === true;
+  // 手机布局下步进器移到底部固定条；桌面抽屉保持头部步进器。
+  const touchLayout = createTouchLayoutCell();
+  const positionText = () =>
+    t("consignment-preview-position", {
+      index: String(currentIndex() + 1),
+      total: String(items().length),
+    });
+  const stepButton = (direction: "prev" | "next", withText: boolean): JSX.Element => {
+    const label =
+      direction === "prev" ? t("consignment-preview-prev") : t("consignment-preview-next");
+    return (
+      <button
+        class="public-consignment-preview__step"
+        type="button"
+        disabled={direction === "prev" ? !canPrev() : !canNext()}
+        aria-label={label}
+        title={label}
+        onClick={(event) => {
+          event.stopPropagation?.();
+          if (direction === "prev") goPrev();
+          else goNext();
+        }}
+      >
+        <Show when={direction === "prev"}>
+          <StepChevronIcon direction="prev" />
+        </Show>
+        <Show when={withText}>
+          <span>{label}</span>
+        </Show>
+        <Show when={direction === "next"}>
+          <StepChevronIcon direction="next" />
+        </Show>
+      </button>
+    );
+  };
 
   return (
     <>
@@ -217,7 +253,9 @@ export function ConsignmentPreviewDrawer(props: {
           <div class="public-consignment-preview__head-main">
             <div id={PREVIEW_TITLE_ID} class="public-consignment-preview__heading">
               <div class="public-consignment-preview__eyebrow">
-                <span>{t("consignment-detail")}</span>
+                <span class="public-consignment-preview__eyebrow-text">
+                  {t("consignment-preview-eyebrow")}
+                </span>
                 <span class={stateBadgeClass(activeSummary().state)}>
                   {publicListingStateLabel(activeSummary().state)}
                 </span>
@@ -245,43 +283,12 @@ export function ConsignmentPreviewDrawer(props: {
               <PreviewCloseIcon />
             </button>
           </div>
-          <Show when={showStepper()}>
+          <Show when={showStepper() && !touchLayout()}>
             <div class="public-consignment-preview__stepper">
-              <span class="public-consignment-preview__position">
-                {t("consignment-preview-position", {
-                  index: String(currentIndex() + 1),
-                  total: String(items().length),
-                })}
-              </span>
+              <span class="public-consignment-preview__position">{positionText()}</span>
               <div class="public-consignment-preview__step-actions">
-                <button
-                  class="public-consignment-preview__step"
-                  type="button"
-                  disabled={!canPrev()}
-                  aria-label={t("consignment-preview-prev")}
-                  title={t("consignment-preview-prev")}
-                  onClick={(event) => {
-                    event.stopPropagation?.();
-                    goPrev();
-                  }}
-                >
-                  <StepChevronIcon direction="prev" />
-                  <span>{t("consignment-preview-prev")}</span>
-                </button>
-                <button
-                  class="public-consignment-preview__step"
-                  type="button"
-                  disabled={!canNext()}
-                  aria-label={t("consignment-preview-next")}
-                  title={t("consignment-preview-next")}
-                  onClick={(event) => {
-                    event.stopPropagation?.();
-                    goNext();
-                  }}
-                >
-                  <span>{t("consignment-preview-next")}</span>
-                  <StepChevronIcon direction="next" />
-                </button>
+                {stepButton("prev", true)}
+                {stepButton("next", true)}
               </div>
             </div>
           </Show>
@@ -332,7 +339,13 @@ export function ConsignmentPreviewDrawer(props: {
           </Switch>
         </div>
         <footer class="public-consignment-preview__foot">
+          <Show when={showStepper() && touchLayout()}>
+            <span class="public-consignment-preview__position public-consignment-preview__position--foot">
+              {positionText()}
+            </span>
+          </Show>
           <div class="public-consignment-preview__foot-actions">
+            <Show when={showStepper() && touchLayout()}>{stepButton("prev", false)}</Show>
             <Show when={purchasable()}>
               <Link
                 class="public-consignment-preview__action public-consignment-preview__action--primary"
@@ -353,6 +366,7 @@ export function ConsignmentPreviewDrawer(props: {
                 {t("consignment-detail")}
               </Link>
             </Show>
+            <Show when={showStepper() && touchLayout()}>{stepButton("next", false)}</Show>
           </div>
         </footer>
       </aside>

@@ -51,7 +51,9 @@ import {
   validSearch,
   WORLD_SCOPES,
 } from "./filter-query";
+import { ConsignmentFilterSheet } from "./filter-sheet";
 import { listingModeKey } from "./labels";
+import { createTouchLayoutCell } from "./touch-layout";
 
 export {
   type ConsignmentFilterQuery,
@@ -178,6 +180,9 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
     () => props.query !== null && hasActiveConsignmentFilters(props.query, activeWorld()),
   );
   const activeChips = createValueMemo(() => buildConsignmentFilterChips(props.query, apply));
+  // 手机筛选面板：只在触控布局下可开；视口变宽时随布局一并收起，避免桌面残留模态层。
+  const sheetOpen = createCell(false);
+  const touchLayout = createTouchLayoutCell();
 
   return (
     <div class="public-auction-live">
@@ -265,15 +270,15 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
               </button>
             )}
           </For>
+          <button
+            type="button"
+            class="public-auction-filter__tab public-consignment-filter__toggle"
+            aria-pressed={applied().allowOffers ? "true" : "false"}
+            onClick={() => apply({ allowOffers: !applied().allowOffers })}
+          >
+            {t("consignment-filter-offers-only")}
+          </button>
         </nav>
-        <button
-          type="button"
-          class="public-auction-filter__tab public-consignment-filter__toggle"
-          aria-pressed={applied().allowOffers ? "true" : "false"}
-          onClick={() => apply({ allowOffers: !applied().allowOffers })}
-        >
-          {t("consignment-filter-offers-only")}
-        </button>
         <Show when={props.registrationReady}>
           <Link class="public-consignment-register" href="/consignment/new">
             {t("consignment-new")}
@@ -455,6 +460,16 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
             </p>
           </Show>
         </form>
+        <button
+          type="button"
+          class="public-consignment-filter-open"
+          aria-haspopup="dialog"
+          onClick={() => sheetOpen.set(true)}
+        >
+          {activeChips().length === 0
+            ? t("consignment-filter-open")
+            : t("consignment-filter-open-count", { count: String(activeChips().length) })}
+        </button>
         {props.toolbarEnd}
       </div>
       <Show when={props.total != null || hasActive()}>
@@ -506,6 +521,13 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
             </div>
           </Show>
         </div>
+      </Show>
+      <Show when={sheetOpen() && touchLayout() && props.query !== null}>
+        <ConsignmentFilterSheet
+          query={applied()}
+          onCommit={(patch) => apply(patch)}
+          onClose={() => sheetOpen.set(false)}
+        />
       </Show>
     </div>
   );

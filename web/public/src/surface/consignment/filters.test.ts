@@ -220,6 +220,9 @@ test("Filters 触发状态/可砍价/等级/排序/搜索清除回调与结果�
   );
   await settle();
   expect(page.text()).toContain("12 listings");
+  // 手机筛选按钮显示已选条件数（与摘要栏标签条一致）；排序标签只显示取值，不带前缀。
+  expect(page.text()).toContain("Filters (6)");
+  expect(page.text()).not.toContain("Sort listings: ");
   expect(
     page.find((node) => node.attributes.class === "public-consignment-filter-bar"),
   ).not.toBeNull();
@@ -352,6 +355,9 @@ test("Filters 等级上限校验/微任务失焦防冲突、标签逐项移除�
     (node) => node.tag === "input" && node.attributes.name === "include_unleveled",
   );
   expect(maxInput?.attributes.value).toBe("200");
+  // “不显示无等级”的标签文案直接写“不含无等级”，不再是含混的“显示无等级装备：不允许”。
+  expect(page.text()).toContain("Excludes unleveled");
+  expect(page.text()).not.toContain("Not allowed");
 
   // 非法等级（如 "0"）拒绝调用 onApply 并显示错误提示。
   controlEvent(maxInput, "onInput", "0");
