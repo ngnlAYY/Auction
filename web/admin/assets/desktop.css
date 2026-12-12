@@ -19,17 +19,10 @@
     }
   }
 
-  @media screen and (min-width: 100rem) {
+  @media screen and (width > 80rem) {
     .admin-dashboard-panels {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 
-  @media screen and (48rem < width <= 75rem) {
-    .admin-audit-filter__primary,
-    .admin-audit-filter__advanced-grid {
-      /* 保留基础规则的 10rem 最小轨道，窄宽屏也不把输入框压到不可用。 */
-      grid-template-columns: repeat(2, minmax(10rem, 1fr));
-    }
-  }
 }

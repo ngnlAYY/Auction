@@ -75,11 +75,11 @@ export function AuditFilters(props: {
         </For>
       </div>
       <details
-        class="ui-disclosure ui-disclosure--link admin-audit-filter__advanced"
+        class="ui-disclosure ui-disclosure--link admin-filter-advanced"
         open={advancedActive()}
       >
         <summary class="ui-disclosure__summary">{t("admin-audit-advanced-filters")}</summary>
-        <div class="admin-audit-filter__advanced-grid">
+        <div class="admin-filter-advanced__grid">
           <For each={AUDIT_ADVANCED_FIELDS} keyed={(field) => field}>
             {(field) => (
               <AuditFilterControl field={field()} draft={draft} showErrors={submitted()} />

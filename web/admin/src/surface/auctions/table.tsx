@@ -50,12 +50,12 @@ export function AdminAuctionTable(props: AdminAuctionTableProps): JSX.Element {
   return (
     <section class="ui-page" aria-labelledby="auction-title">
       <PageHeader title={t("page-auctions-title")} headingId="auction-title" />
-      <div class="admin-auction-filter">
+      <div class="ui-toolbar">
         <form onSubmit={(event) => event.preventDefault()}>
-          <label for="auction-world">
-            {t("admin-auctions-world")}
+          <label class="ui-field" for="auction-world">
+            <span class="ui-field__label">{t("admin-auctions-world")}</span>
             <select
-              class="admin-auction-world"
+              class="ui-input ui-input--select"
               id="auction-world"
               disabled={intakeBusy()}
               value={props.world}

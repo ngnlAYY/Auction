@@ -42,7 +42,10 @@ export function MailIntakeTable(props: MailIntakeTableProps): JSX.Element {
   return (
     <>
       <div class="ui-table-wrap">
-        <table class="ui-table ui-card-table" aria-label={t("admin-mail-intake-title")}>
+        <table
+          class="ui-table ui-card-table admin-card-compact"
+          aria-label={t("admin-mail-intake-title")}
+        >
           {/* 列序：邮件 ID、世界、发件人、标题、类型、状态、错误、原始信息、时间；比例总和为 100%。 */}
           <TableColumns layout="admin-mails" widths={[11, 7, 11, 13, 8, 9, 12, 9, 20]} />
           <thead>

@@ -64,7 +64,10 @@ test("mail_poll_receipt_survives_the_failed_mailbox_read", async () => {
         await settle();
         dom.byId("mailbox-key").input("mail-a");
         dom
-          .need((node) => node.tag === "form" && node.getAttribute("class") === "admin-mail-search")
+          .need(
+            (node) =>
+              node.tag === "form" && node.getAttribute("class") === "ui-toolbar admin-mail-search",
+          )
           .submit();
         await settle();
         expect(businessRequests(requests)).toEqual([`GET ${READ_INTAKE}`, `GET ${READ_POLLING}`]);

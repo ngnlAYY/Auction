@@ -70,7 +70,9 @@ export function ActionSection(props: {
       class="ui-panel admin-settlement-return-actions"
       aria-labelledby="settlement-return-actions-title"
     >
-      <h2 id="settlement-return-actions-title">{t("settlement-return-actions-title")}</h2>
+      <h2 id="settlement-return-actions-title" class="ui-panel__title">
+        {t("settlement-return-actions-title")}
+      </h2>
       <Show
         when={buttons().length === 0}
         fallback={

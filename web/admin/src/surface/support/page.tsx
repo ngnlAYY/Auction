@@ -129,44 +129,48 @@ export function page(): JSX.Element {
   return (
     <section class="ui-page admin-support-page" aria-labelledby="support-title">
       <PageHeader title={t("page-support-title")} headingId="support-title" />
-      <form class="ui-toolbar admin-delivery-lookup" onSubmit={submit}>
-        <label class="ui-field__label" for="support-user">
-          {t("support-user")}
-        </label>
-        <input
-          class="ui-input"
-          id="support-user"
-          type="text"
-          aria-invalid={invalidUser() ? "true" : "false"}
-          aria-describedby={invalidUser() ? "support-user-error" : undefined}
-          value={userInput()}
-          onInput={(event) => {
-            const value = event.currentTarget.value;
-            if (invalidUser.peek() && !playerSupportUserTooLong(rustTrim(value))) {
-              invalidUser.set(false);
+      <form class="ui-toolbar" onSubmit={submit}>
+        <div class="ui-field admin-lookup-field">
+          <label class="ui-field__label" for="support-user">
+            {t("support-user")}
+          </label>
+          <input
+            class="ui-input"
+            id="support-user"
+            type="text"
+            aria-invalid={invalidUser() ? "true" : "false"}
+            aria-describedby={invalidUser() ? "support-user-error" : undefined}
+            value={userInput()}
+            onInput={(event) => {
+              const value = event.currentTarget.value;
+              if (invalidUser.peek() && !playerSupportUserTooLong(rustTrim(value))) {
+                invalidUser.set(false);
+              }
+              userInput.set(value);
+            }}
+          />
+          <FieldError
+            id="support-user-error"
+            message={
+              invalidUser()
+                ? t("admin-field-max-utf8-bytes", { max: MAX_PLAYER_SUPPORT_USER_BYTES })
+                : null
             }
-            userInput.set(value);
-          }}
-        />
-        <FieldError
-          id="support-user-error"
-          message={
-            invalidUser()
-              ? t("admin-field-max-utf8-bytes", { max: MAX_PLAYER_SUPPORT_USER_BYTES })
-              : null
-          }
-        />
-        <label class="ui-field__label" for="support-reference">
-          {t("support-search-reference")}
-        </label>
-        <input
-          class="ui-input"
-          id="support-reference"
-          type="text"
-          maxlength="36"
-          value={referenceInput()}
-          onInput={(event) => referenceInput.set(event.currentTarget.value)}
-        />
+          />
+        </div>
+        <div class="ui-field admin-lookup-field">
+          <label class="ui-field__label" for="support-reference">
+            {t("support-search-reference")}
+          </label>
+          <input
+            class="ui-input"
+            id="support-reference"
+            type="text"
+            maxlength="36"
+            value={referenceInput()}
+            onInput={(event) => referenceInput.set(event.currentTarget.value)}
+          />
+        </div>
         <button class="ui-button ui-button--primary" type="submit">
           {t("support-search")}
         </button>

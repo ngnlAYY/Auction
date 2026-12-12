@@ -221,11 +221,13 @@ export function page(): JSX.Element {
       <section class="ui-page" aria-labelledby="delivery-title">
         <PageHeader title={t("page-deliveries-title")} headingId="delivery-title" />
         <PendingCommandPanel owner={commands} />
-        <form class="admin-delivery-lookup" onSubmit={openLookup}>
-          <label for="delivery-lookup-id">
-            <span>{t("delivery-detail-lookup-label")}</span>
+        <form class="ui-toolbar" onSubmit={openLookup}>
+          <div class="ui-field admin-lookup-field">
+            <label class="ui-field__label" for="delivery-lookup-id">
+              {t("delivery-detail-lookup-label")}
+            </label>
             <input
-              class="ui-input"
+              class="ui-input admin-lookup-input"
               id="delivery-lookup-id"
               type="text"
               value={lookup()}
@@ -236,19 +238,15 @@ export function page(): JSX.Element {
                 lookupInvalid.set(false);
               }}
             />
-          </label>
+            <Show when={lookupInvalid()}>
+              <p id="delivery-lookup-error" class="ui-field__error" role="alert">
+                {t("delivery-detail-lookup-invalid")}
+              </p>
+            </Show>
+          </div>
           <button class="ui-button" type="submit">
             {t("delivery-detail-lookup-open")}
           </button>
-          <Show when={lookupInvalid()}>
-            <p
-              id="delivery-lookup-error"
-              class="ui-field-message ui-field-message--error"
-              role="alert"
-            >
-              {t("delivery-detail-lookup-invalid")}
-            </p>
-          </Show>
         </form>
         <DeliveryFilters
           status={queryState().status}

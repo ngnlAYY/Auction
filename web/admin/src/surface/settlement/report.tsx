@@ -46,7 +46,7 @@ export function AdminSettlementReportView(props: AdminSettlementReportViewProps)
         {(report) => <AdminSettlementLots report={report()} lotPage={props.lotPage} />}
       </Show>
       <section
-        class="admin-auction-report admin-auction-recovery"
+        class="ui-section admin-auction-recovery"
         aria-labelledby="settlement-recovery-title"
       >
         <h2 id="settlement-recovery-title" tabindex="-1">
@@ -276,15 +276,15 @@ function AdminSettlementSummaryCard(props: {
   readonly summary: AdminSettlementSummary | null;
 }): JSX.Element {
   return (
-    <section class="admin-auction-report" aria-labelledby="settlement-pool-title">
+    <section class="ui-section" aria-labelledby="settlement-pool-title">
       <h2 id="settlement-pool-title">{t("admin-settlement-summary-title")}</h2>
       <Show
         when={props.summary}
-        fallback={<p class="admin-auction-status">{t("admin-settlement-not-settled")}</p>}
+        fallback={<p class="ui-panel__note">{t("admin-settlement-not-settled")}</p>}
       >
         {(summary) => (
           <>
-            <div class="admin-auction-cards">
+            <div class="admin-settlement-stats">
               <SettlementMetric
                 label={t("admin-settlement-tax-income")}
                 value={summary().tax_income}
@@ -306,7 +306,7 @@ function AdminSettlementSummaryCard(props: {
                 value={summary().opening_balance}
               />
             </div>
-            <p class="admin-auction-status">
+            <p class="ui-panel__note">
               {t("admin-settlement-summary-meta")} <Time value={summary().settled_at} />
             </p>
           </>
@@ -318,9 +318,9 @@ function AdminSettlementSummaryCard(props: {
 
 function SettlementMetric(props: { readonly label: string; readonly value: number }): JSX.Element {
   return (
-    <div class="admin-auction-card">
-      <div class="admin-auction-card-value">{formatCreditAmount(props.value)}</div>
-      <div class="admin-auction-card-label">{props.label}</div>
+    <div class="ui-stat ui-stat--card">
+      <p class="ui-stat__label">{props.label}</p>
+      <p class="ui-stat__value">{formatCreditAmount(props.value)}</p>
     </div>
   );
 }

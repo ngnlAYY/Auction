@@ -489,7 +489,7 @@ function BlacklistHistoryCell(props: { user: AdminUser }): JSX.Element {
                 class="ui-tooltip admin-users-history-tooltip"
                 role="tooltip"
                 data-placement={position().placement}
-                style={`--admin-users-history-tooltip-left: ${position().left}px; --admin-users-history-tooltip-top: ${position().top}px; --admin-users-history-tooltip-width: ${position().width}px; --admin-users-history-tooltip-max-height: ${position().maximumHeight}px;`}
+                style={`--users-history-tooltip-left: ${position().left}px; --users-history-tooltip-top: ${position().top}px; --users-history-tooltip-width: ${position().width}px; --users-history-tooltip-max-height: ${position().maximumHeight}px;`}
               >
                 <strong>
                   {t("admin-users-blacklist-history-title", { count: props.user.blacklist_count })}

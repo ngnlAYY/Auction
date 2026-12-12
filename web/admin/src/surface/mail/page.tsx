@@ -275,14 +275,14 @@ export function page(): JSX.Element {
       <section class="ui-page" aria-labelledby="mail-title">
         <PageHeader title={t("page-mails-title")} headingId="mail-title" />
         <PendingCommandPanel owner={deliveryCommands} />
-        <div class="admin-mail-filters">
-          <label for="mail-world">
-            {t("admin-mail-intake-world")}
+        <div class="ui-toolbar ui-toolbar--card">
+          <label class="ui-field" for="mail-world">
+            <span class="ui-field__label">{t("admin-mail-intake-world")}</span>
             <select
               id="mail-world"
               name="world"
               autocomplete="off"
-              class="admin-mail-world"
+              class="ui-input ui-input--select"
               value={queryState().world}
               onChange={(event) => {
                 const value = event.currentTarget.value;
@@ -296,13 +296,13 @@ export function page(): JSX.Element {
               <option value="isekai">{adminWorldLabel("isekai")}</option>
             </select>
           </label>
-          <label for="mail-status">
-            {t("admin-mail-intake-status")}
+          <label class="ui-field" for="mail-status">
+            <span class="ui-field__label">{t("admin-mail-intake-status")}</span>
             <select
               id="mail-status"
               name="status"
               autocomplete="off"
-              class="admin-mail-state-filter"
+              class="ui-input ui-input--select"
               value={queryState().status}
               onChange={(event) => {
                 const value = event.currentTarget.value;
@@ -317,13 +317,13 @@ export function page(): JSX.Element {
               <option value="failed">{t("admin-mail-filter-status-failed")}</option>
             </select>
           </label>
-          <label for="mail-kind">
-            {t("admin-mail-intake-kind")}
+          <label class="ui-field" for="mail-kind">
+            <span class="ui-field__label">{t("admin-mail-intake-kind")}</span>
             <select
               id="mail-kind"
               name="kind"
               autocomplete="off"
-              class="admin-mail-kind"
+              class="ui-input ui-input--select"
               value={queryState().kind}
               onChange={(event) => {
                 const value = event.currentTarget.value;
@@ -420,21 +420,25 @@ export function page(): JSX.Element {
         </For>
         <details class="admin-mail-polling">
           <summary id="mail-polling-title">{t("admin-mail-polling-title")}</summary>
-          <form class="admin-mail-search" onSubmit={loadPolling}>
-            <label for="mailbox-key">{t("admin-mail-mailbox")}</label>
-            <input
-              class="ui-input"
-              id="mailbox-key"
-              name="mailbox_key"
-              autocomplete="off"
-              autocapitalize="none"
-              spellcheck="false"
-              enterkeyhint="search"
-              maxlength="256"
-              required={true}
-              value={mailboxKey()}
-              onInput={(event) => mailboxKey.set(event.currentTarget.value)}
-            />
+          <form class="ui-toolbar admin-mail-search" onSubmit={loadPolling}>
+            <div class="ui-field">
+              <label class="ui-field__label" for="mailbox-key">
+                {t("admin-mail-mailbox")}
+              </label>
+              <input
+                class="ui-input"
+                id="mailbox-key"
+                name="mailbox_key"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                enterkeyhint="search"
+                maxlength="256"
+                required={true}
+                value={mailboxKey()}
+                onInput={(event) => mailboxKey.set(event.currentTarget.value)}
+              />
+            </div>
             <button class="ui-button" type="submit">
               {t("admin-mail-load")}
             </button>

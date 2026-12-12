@@ -198,9 +198,9 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
     props.onFiltersChange(EMPTY_FILTERS);
   };
   return (
-    <div class="admin-delivery-filter">
-      <label for="delivery-status">
-        {t("delivery-filter")}
+    <form class="ui-toolbar ui-toolbar--card admin-delivery-search" onSubmit={submit}>
+      <label class="ui-field" for="delivery-status">
+        <span class="ui-field__label">{t("delivery-filter")}</span>
         <select
           class="ui-input ui-input--select"
           id="delivery-status"
@@ -213,160 +213,161 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
           </For>
         </select>
       </label>
-      <form class="admin-delivery-search" onSubmit={submit}>
-        <label for="delivery-recipient">
-          <span>{t("delivery-search-recipient")}</span>
-          <input
-            class="ui-input"
-            id="delivery-recipient"
-            type="text"
-            maxlength="256"
-            value={draft().recipient}
-            onInput={(event) =>
-              draft.update((current) => ({ ...current, recipient: event.currentTarget.value }))
-            }
-          />
-        </label>
-        <label for="delivery-reference">
-          <span>{t("delivery-search-reference")}</span>
-          <input
-            class="ui-input"
-            id="delivery-reference"
-            type="text"
-            maxlength="36"
-            value={draft().reference}
-            onInput={(event) =>
-              draft.update((current) => ({ ...current, reference: event.currentTarget.value }))
-            }
-          />
-        </label>
-        <details class="admin-delivery-search__advanced" open={advancedActive()}>
-          <summary>{t("admin-audit-advanced-filters")}</summary>
-          <div class="admin-delivery-search__advanced-grid">
-            <label for="delivery-template">
-              <span>{t("delivery-template")}</span>
-              <input
-                class="ui-input"
-                id="delivery-template"
-                type="text"
-                maxlength="64"
-                value={draft().template}
-                onInput={(event) =>
-                  draft.update((current) => ({ ...current, template: event.currentTarget.value }))
+      <label class="ui-field" for="delivery-recipient">
+        <span class="ui-field__label">{t("delivery-search-recipient")}</span>
+        <input
+          class="ui-input"
+          id="delivery-recipient"
+          type="text"
+          maxlength="256"
+          value={draft().recipient}
+          onInput={(event) =>
+            draft.update((current) => ({ ...current, recipient: event.currentTarget.value }))
+          }
+        />
+      </label>
+      <label class="ui-field" for="delivery-reference">
+        <span class="ui-field__label">{t("delivery-search-reference")}</span>
+        <input
+          class="ui-input"
+          id="delivery-reference"
+          type="text"
+          maxlength="36"
+          value={draft().reference}
+          onInput={(event) =>
+            draft.update((current) => ({ ...current, reference: event.currentTarget.value }))
+          }
+        />
+      </label>
+      <details
+        class="ui-disclosure ui-disclosure--link admin-filter-advanced"
+        open={advancedActive()}
+      >
+        <summary class="ui-disclosure__summary">{t("admin-audit-advanced-filters")}</summary>
+        <div class="admin-filter-advanced__grid">
+          <label class="ui-field" for="delivery-template">
+            <span class="ui-field__label">{t("delivery-template")}</span>
+            <input
+              class="ui-input"
+              id="delivery-template"
+              type="text"
+              maxlength="64"
+              value={draft().template}
+              onInput={(event) =>
+                draft.update((current) => ({ ...current, template: event.currentTarget.value }))
+              }
+            />
+          </label>
+          <label class="ui-field" for="delivery-category">
+            <span class="ui-field__label">{t("delivery-category")}</span>
+            <select
+              class="ui-input ui-input--select"
+              id="delivery-category"
+              value={draft().category}
+              onChange={(event) =>
+                draft.update((current) => ({ ...current, category: event.currentTarget.value }))
+              }
+            >
+              <option value="">{t("delivery-category-all")}</option>
+              <For each={DELIVERY_CATEGORY_VALUES} keyed={false}>
+                {(value) => <option value={value()}>{deliveryCategoryLabel(value())}</option>}
+              </For>
+            </select>
+          </label>
+          <label class="ui-field" for="delivery-world">
+            <span class="ui-field__label">{t("delivery-world")}</span>
+            <select
+              class="ui-input ui-input--select"
+              id="delivery-world"
+              value={draft().world}
+              onChange={(event) =>
+                draft.update((current) => ({ ...current, world: event.currentTarget.value }))
+              }
+            >
+              <option value="">{t("delivery-world-all")}</option>
+              <option value="main">{adminWorldLabel("main")}</option>
+              <option value="isekai">{adminWorldLabel("isekai")}</option>
+            </select>
+          </label>
+          <label class="ui-field" for={CREATED_FROM_FIELD}>
+            <span class="ui-field__label">{t("delivery-created-from")}</span>
+            <input
+              class="ui-input"
+              id={CREATED_FROM_FIELD}
+              type="datetime-local"
+              aria-invalid={fromError() === null ? "false" : "true"}
+              aria-describedby={fromError() === null ? undefined : "delivery-created-from-error"}
+              value={timestampToLocalInput(draft().createdFrom)}
+              onInput={(event) => {
+                const value = event.currentTarget.value;
+                if (fromError.peek() !== null && timeBound(value).ok) {
+                  fromError.set(null);
                 }
-              />
-            </label>
-            <label for="delivery-category">
-              <span>{t("delivery-category")}</span>
-              <select
-                class="ui-input ui-input--select"
-                id="delivery-category"
-                value={draft().category}
-                onChange={(event) =>
-                  draft.update((current) => ({ ...current, category: event.currentTarget.value }))
+                if (rangeError.peek()) {
+                  rangeError.set(false);
                 }
-              >
-                <option value="">{t("delivery-category-all")}</option>
-                <For each={DELIVERY_CATEGORY_VALUES} keyed={false}>
-                  {(value) => <option value={value()}>{deliveryCategoryLabel(value())}</option>}
-                </For>
-              </select>
-            </label>
-            <label for="delivery-world">
-              <span>{t("delivery-world")}</span>
-              <select
-                class="ui-input ui-input--select"
-                id="delivery-world"
-                value={draft().world}
-                onChange={(event) =>
-                  draft.update((current) => ({ ...current, world: event.currentTarget.value }))
-                }
-              >
-                <option value="">{t("delivery-world-all")}</option>
-                <option value="main">{adminWorldLabel("main")}</option>
-                <option value="isekai">{adminWorldLabel("isekai")}</option>
-              </select>
-            </label>
-            <label for={CREATED_FROM_FIELD}>
-              <span>{t("delivery-created-from")}</span>
-              <input
-                class="ui-input"
-                id={CREATED_FROM_FIELD}
-                type="datetime-local"
-                aria-invalid={fromError() === null ? "false" : "true"}
-                aria-describedby={fromError() === null ? undefined : "delivery-created-from-error"}
-                value={timestampToLocalInput(draft().createdFrom)}
-                onInput={(event) => {
-                  const value = event.currentTarget.value;
-                  if (fromError.peek() !== null && timeBound(value).ok) {
-                    fromError.set(null);
-                  }
-                  if (rangeError.peek()) {
-                    rangeError.set(false);
-                  }
-                  draft.update((current) => ({ ...current, createdFrom: value }));
-                }}
-              />
-              <Show when={fromError()}>
-                {(issue) => (
-                  <small id="delivery-created-from-error" class="ui-field__error" role="alert">
-                    {timeBoundError(issue())}
-                  </small>
-                )}
-              </Show>
-            </label>
-            <label for={CREATED_TO_FIELD}>
-              <span>{t("delivery-created-to")}</span>
-              <input
-                class="ui-input"
-                id={CREATED_TO_FIELD}
-                type="datetime-local"
-                aria-invalid={toError() === null && !rangeError() ? "false" : "true"}
-                aria-describedby={
-                  toError() !== null
-                    ? "delivery-created-to-error"
-                    : rangeError()
-                      ? "delivery-created-range-error"
-                      : undefined
-                }
-                value={timestampToLocalInput(draft().createdTo)}
-                onInput={(event) => {
-                  const value = event.currentTarget.value;
-                  if (toError.peek() !== null && timeBound(value).ok) {
-                    toError.set(null);
-                  }
-                  if (rangeError.peek()) {
-                    rangeError.set(false);
-                  }
-                  draft.update((current) => ({ ...current, createdTo: value }));
-                }}
-              />
-              <Show when={toError()}>
-                {(issue) => (
-                  <small id="delivery-created-to-error" class="ui-field__error" role="alert">
-                    {timeBoundError(issue())}
-                  </small>
-                )}
-              </Show>
-              <Show when={rangeError()}>
-                <small id="delivery-created-range-error" class="ui-field__error" role="alert">
-                  {t("delivery-created-range")}
+                draft.update((current) => ({ ...current, createdFrom: value }));
+              }}
+            />
+            <Show when={fromError()}>
+              {(issue) => (
+                <small id="delivery-created-from-error" class="ui-field__error" role="alert">
+                  {timeBoundError(issue())}
                 </small>
-              </Show>
-            </label>
-          </div>
-        </details>
-        <div class="admin-delivery-search__actions">
-          <button class="ui-button ui-button--primary" type="submit">
-            {t("delivery-search-apply")}
-          </button>
-          <Show when={hasClearableFilters()}>
-            <button class="ui-button" type="button" onClick={clearFilters}>
-              {t("admin-audit-clear")}
-            </button>
-          </Show>
+              )}
+            </Show>
+          </label>
+          <label class="ui-field" for={CREATED_TO_FIELD}>
+            <span class="ui-field__label">{t("delivery-created-to")}</span>
+            <input
+              class="ui-input"
+              id={CREATED_TO_FIELD}
+              type="datetime-local"
+              aria-invalid={toError() === null && !rangeError() ? "false" : "true"}
+              aria-describedby={
+                toError() !== null
+                  ? "delivery-created-to-error"
+                  : rangeError()
+                    ? "delivery-created-range-error"
+                    : undefined
+              }
+              value={timestampToLocalInput(draft().createdTo)}
+              onInput={(event) => {
+                const value = event.currentTarget.value;
+                if (toError.peek() !== null && timeBound(value).ok) {
+                  toError.set(null);
+                }
+                if (rangeError.peek()) {
+                  rangeError.set(false);
+                }
+                draft.update((current) => ({ ...current, createdTo: value }));
+              }}
+            />
+            <Show when={toError()}>
+              {(issue) => (
+                <small id="delivery-created-to-error" class="ui-field__error" role="alert">
+                  {timeBoundError(issue())}
+                </small>
+              )}
+            </Show>
+            <Show when={rangeError()}>
+              <small id="delivery-created-range-error" class="ui-field__error" role="alert">
+                {t("delivery-created-range")}
+              </small>
+            </Show>
+          </label>
         </div>
-      </form>
-    </div>
+      </details>
+      <div class="ui-toolbar__actions">
+        <button class="ui-button ui-button--primary" type="submit">
+          {t("delivery-search-apply")}
+        </button>
+        <Show when={hasClearableFilters()}>
+          <button class="ui-button" type="button" onClick={clearFilters}>
+            {t("admin-audit-clear")}
+          </button>
+        </Show>
+      </div>
+    </form>
   );
 }

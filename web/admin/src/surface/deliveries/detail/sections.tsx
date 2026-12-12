@@ -40,7 +40,9 @@ export function DeliverySummary(props: DeliverySummaryProps): JSX.Element {
   const delivery = () => props.detail.delivery;
   return (
     <section class="ui-panel" aria-labelledby="delivery-detail-summary-title">
-      <h2 id="delivery-detail-summary-title">{t("delivery-detail-summary")}</h2>
+      <h2 id="delivery-detail-summary-title" class="ui-panel__title">
+        {t("delivery-detail-summary")}
+      </h2>
       <dl class="ui-kv">
         <div class="ui-kv__row">
           <dt class="ui-kv__term">{t("delivery-id")}</dt>
@@ -152,7 +154,9 @@ export interface AttemptSectionProps {
 export function AttemptSection(props: AttemptSectionProps): JSX.Element {
   return (
     <section class="ui-panel" aria-labelledby="delivery-detail-attempts-title">
-      <h2 id="delivery-detail-attempts-title">{t("delivery-detail-attempts")}</h2>
+      <h2 id="delivery-detail-attempts-title" class="ui-panel__title">
+        {t("delivery-detail-attempts")}
+      </h2>
       <Show
         when={props.attempts.length === 0}
         fallback={
@@ -233,7 +237,9 @@ export interface EvidenceSectionProps {
 export function EvidenceSection(props: EvidenceSectionProps): JSX.Element {
   return (
     <section class="ui-panel" aria-labelledby="delivery-detail-evidence-title">
-      <h2 id="delivery-detail-evidence-title">{t("delivery-detail-evidence")}</h2>
+      <h2 id="delivery-detail-evidence-title" class="ui-panel__title">
+        {t("delivery-detail-evidence")}
+      </h2>
       <Show
         when={props.evidence.length === 0}
         fallback={
@@ -320,7 +326,9 @@ export function CustodySection(props: CustodySectionProps): JSX.Element {
   };
   return (
     <section class="ui-panel" aria-labelledby="delivery-detail-custody-title">
-      <h2 id="delivery-detail-custody-title">{t("delivery-detail-custody")}</h2>
+      <h2 id="delivery-detail-custody-title" class="ui-panel__title">
+        {t("delivery-detail-custody")}
+      </h2>
       <dl class="ui-kv">
         <div class="ui-kv__row">
           <dt class="ui-kv__term">{t("delivery-detail-custody-collected")}</dt>
@@ -367,7 +375,9 @@ export interface DispositionSectionProps {
 export function DispositionSection(props: DispositionSectionProps): JSX.Element {
   return (
     <section class="ui-panel" aria-labelledby="delivery-detail-dispositions-title">
-      <h2 id="delivery-detail-dispositions-title">{t("delivery-detail-dispositions")}</h2>
+      <h2 id="delivery-detail-dispositions-title" class="ui-panel__title">
+        {t("delivery-detail-dispositions")}
+      </h2>
       <Show
         when={props.dispositions.length === 0}
         fallback={
@@ -438,7 +448,9 @@ export function ObligationSection(props: ObligationSectionProps): JSX.Element {
   return (
     <>
       <section class="ui-panel" aria-labelledby="delivery-detail-obligation-title">
-        <h2 id="delivery-detail-obligation-title">{t("delivery-detail-obligation")}</h2>
+        <h2 id="delivery-detail-obligation-title" class="ui-panel__title">
+          {t("delivery-detail-obligation")}
+        </h2>
         <Show
           when={props.obligation}
           fallback={<p class="ui-panel__note">{t("delivery-detail-obligation-none")}</p>}
@@ -492,7 +504,9 @@ export function ObligationSection(props: ObligationSectionProps): JSX.Element {
         </Show>
       </section>
       <section class="ui-panel" aria-labelledby="delivery-detail-recovery-title">
-        <h2 id="delivery-detail-recovery-title">{t("delivery-detail-recovery")}</h2>
+        <h2 id="delivery-detail-recovery-title" class="ui-panel__title">
+          {t("delivery-detail-recovery")}
+        </h2>
         <Show
           when={props.recovery}
           fallback={<p class="ui-panel__note">{t("delivery-detail-recovery-none")}</p>}

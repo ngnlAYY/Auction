@@ -37,9 +37,9 @@ export function AdminSettlementPicker(props: AdminSettlementPickerProps): JSX.El
   const periodDisabled = (): boolean => entries().length === 0;
 
   return (
-    <div class="admin-settlement-selector__fields">
-      <label for="settlement-world">
-        {t("admin-settlement-select-world")}
+    <div class="ui-toolbar admin-settlement-selector__fields">
+      <label class="ui-field" for="settlement-world">
+        <span class="ui-field__label">{t("admin-settlement-select-world")}</span>
         <select
           class="ui-input ui-input--select"
           id="settlement-world"
@@ -72,8 +72,8 @@ export function AdminSettlementPicker(props: AdminSettlementPickerProps): JSX.El
           <option value="isekai">{adminWorldLabel("isekai")}</option>
         </select>
       </label>
-      <label for="settlement-period">
-        {t("admin-settlement-select-period")}
+      <label class="ui-field" for="settlement-period">
+        <span class="ui-field__label">{t("admin-settlement-select-period")}</span>
         <select
           class="ui-input ui-input--select"
           id="settlement-period"

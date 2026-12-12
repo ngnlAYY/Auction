@@ -84,7 +84,12 @@
     color: var(--color-text);
   }
 
-  .admin-consignment-equipment__groups {
+  /* 分组标题是面板标题之下的次级层级，清除标题默认外距。 */
+.admin-consignment-equipment__group-title {
+  margin: 0;
+}
+
+.admin-consignment-equipment__groups {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
     align-items: start;

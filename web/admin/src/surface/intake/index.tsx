@@ -5,6 +5,7 @@
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { onCleanup, Show } from "solid-js";
@@ -161,18 +162,19 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
 
   return (
     <section
-      class="admin-auction-intake"
+      class="ui-panel admin-auction-intake"
       aria-labelledby="auction-lot-intake-title"
       aria-busy={sending() ? "true" : "false"}
     >
-      <h2 id="auction-lot-intake-title">
+      <h2 id="auction-lot-intake-title" class="ui-panel__title">
         {t("admin-intake-title", { world: adminWorldLabel(props.worldId) })}
       </h2>
-      <p>{t("admin-intake-description")}</p>
+      <p class="ui-panel__note">{t("admin-intake-description")}</p>
       <form class="admin-auction-intake-form" onSubmit={onSubmit}>
-        <label for="auction-intake-source">
-          {t("admin-intake-source")}
+        <label class="ui-field" for="auction-intake-source">
+          <span class="ui-field__label">{t("admin-intake-source")}</span>
           <select
+            class="ui-input ui-input--select"
             id="auction-intake-source"
             name="source"
             autocomplete="off"
@@ -190,9 +192,12 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
         <Show
           when={sourceKind() === "url"}
           fallback={
-            <div class="admin-auction-intake-json">
-              <label for="auction-intake-json">{t("admin-intake-equipment-json")}</label>
+            <div class="ui-field admin-auction-intake-json">
+              <label class="ui-field__label" for="auction-intake-json">
+                {t("admin-intake-equipment-json")}
+              </label>
               <textarea
+                class="ui-input"
                 id="auction-intake-json"
                 name="equipment_json"
                 autocomplete="off"
@@ -215,7 +220,9 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
                   clearFieldFeedback("source");
                 }}
               />
-              <span id="auction-intake-json-hint">{t("admin-intake-json-hint")}</span>
+              <p id="auction-intake-json-hint" class="ui-field__hint">
+                {t("admin-intake-json-hint")}
+              </p>
               <FieldError
                 id="auction-intake-json-error"
                 message={optionalIntakeFieldIssueMessage(fieldErrors().source)}
@@ -223,9 +230,10 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
             </div>
           }
         >
-          <label for="auction-intake-url">
-            {t("admin-intake-equipment-url")}
+          <label class="ui-field" for="auction-intake-url">
+            <span class="ui-field__label">{t("admin-intake-equipment-url")}</span>
             <input
+              class="ui-input"
               id="auction-intake-url"
               name="equipment_url"
               inputmode="url"
@@ -246,15 +254,16 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
                 clearFieldFeedback("source");
               }}
             />
+            <FieldError
+              id="auction-intake-url-error"
+              message={optionalIntakeFieldIssueMessage(fieldErrors().source)}
+            />
           </label>
-          <FieldError
-            id="auction-intake-url-error"
-            message={optionalIntakeFieldIssueMessage(fieldErrors().source)}
-          />
         </Show>
-        <label for="auction-intake-price">
-          {t("admin-intake-start-price")}
+        <label class="ui-field" for="auction-intake-price">
+          <span class="ui-field__label">{t("admin-intake-start-price")}</span>
           <input
+            class="ui-input"
             id="auction-intake-price"
             name="start_price"
             inputmode="numeric"
@@ -274,14 +283,15 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
               clearFieldFeedback("price");
             }}
           />
+          <FieldError
+            id="auction-intake-price-error"
+            message={optionalIntakeFieldIssueMessage(fieldErrors().price)}
+          />
         </label>
-        <FieldError
-          id="auction-intake-price-error"
-          message={optionalIntakeFieldIssueMessage(fieldErrors().price)}
-        />
-        <label for="auction-intake-player">
-          {t("admin-intake-player-id")}
+        <label class="ui-field" for="auction-intake-player">
+          <span class="ui-field__label">{t("admin-intake-player-id")}</span>
           <input
+            class="ui-input"
             id="auction-intake-player"
             name="player"
             autocapitalize="none"
@@ -301,26 +311,20 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
               clearFieldFeedback("player");
             }}
           />
+          <FieldError
+            id="auction-intake-player-error"
+            message={optionalIntakeFieldIssueMessage(fieldErrors().player)}
+          />
         </label>
-        <FieldError
-          id="auction-intake-player-error"
-          message={optionalIntakeFieldIssueMessage(fieldErrors().player)}
-        />
-        <button type="submit" disabled={busy()}>
+        <button class="ui-button ui-button--primary" type="submit" disabled={busy()}>
           {sending() ? t("admin-action-working") : t("admin-intake-submit")}
         </button>
       </form>
       <Show when={failure()}>
         {(code) => (
-          <div
-            role="alert"
-            aria-live="assertive"
-            class="admin-panel__note action-feedback action-feedback--error"
-          >
-            <strong>{t("admin-intake-error")}</strong>
-            <br />
-            <span>{adminApiErrorMessage(code())}</span>
-          </div>
+          <Notice tone="danger" title={t("admin-intake-error")}>
+            {adminApiErrorMessage(code())}
+          </Notice>
         )}
       </Show>
     </section>

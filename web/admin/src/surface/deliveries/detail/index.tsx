@@ -326,7 +326,7 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
                       class="ui-panel admin-delivery-acknowledge"
                       aria-labelledby="delivery-acknowledge-title"
                     >
-                      <h2 id="delivery-acknowledge-title">
+                      <h2 id="delivery-acknowledge-title" class="ui-panel__title">
                         {t("delivery-detail-acknowledge-title")}
                       </h2>
                       <p class="ui-panel__note">{t("delivery-detail-acknowledge-intro")}</p>
@@ -386,7 +386,9 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
                   class="ui-panel admin-delivery-sent-proof-entry"
                   aria-labelledby="delivery-sent-proof-entry-title"
                 >
-                  <h2 id="delivery-sent-proof-entry-title">{t("delivery-detail-sent-proof")}</h2>
+                  <h2 id="delivery-sent-proof-entry-title" class="ui-panel__title">
+                    {t("delivery-detail-sent-proof")}
+                  </h2>
                   <p class="ui-panel__note">{t("delivery-detail-sent-proof-intro")}</p>
                   <Show
                     when={canProve()}

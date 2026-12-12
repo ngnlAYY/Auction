@@ -97,10 +97,10 @@ test("重复装备字段通过表单校验，再显示录入 API 拒绝", () =>
     });
     expect(page.hasText("请输入有效的规范装备 JSON 对象。")).toBe(false);
     const alerts = page.find(
-      (node) => node.getAttribute("role") === "alert" && node.matches(".action-feedback--error"),
+      (node) => node.getAttribute("role") === "alert" && node.matches(".ui-notice--danger"),
     );
     expect(alerts).toHaveLength(1);
     const alert = present(alerts[0], "录入失败提示");
     expect(alert.querySelector("strong")?.textContent).toBe("装备录入失败");
-    expect(alert.querySelector("span")?.textContent).toBe("请求参数无效。请检查输入内容后重试。");
+    expect(alert.textContent).toBe("装备录入失败请求参数无效。请检查输入内容后重试。");
   }));

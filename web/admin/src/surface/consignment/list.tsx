@@ -247,7 +247,10 @@ function ListingTable(props: {
       }
     >
       <div class="ui-table-wrap">
-        <table class="ui-table ui-card-table" aria-label={t("consignment-admin-title")}>
+        <table
+          class="ui-table ui-card-table admin-card-compact admin-consignment-table"
+          aria-label={t("consignment-admin-title")}
+        >
           <TableColumns layout="admin-consignment-listings" widths={[13, 20, 10, 14, 10, 15, 18]} />
           <thead>
             <tr>

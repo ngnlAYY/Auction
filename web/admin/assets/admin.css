@@ -3,63 +3,6 @@
 @layer surface {
 /* 管理端样式：壳层、间距、表格与控件；颜色、字号与间距 token 来自共享 base.css。 */
 
-:root {
-  /* 过渡别名：以下旧变量先指向 base.css 的共享变量，使尚未迁移的页面视觉保持；
-     各页迁移到共享变量后整组删除，surface 层不再定义颜色变量。 */
-  --color-text-on-accent: var(--color-accent-contrast);
-  --color-text-on-danger: var(--color-on-danger);
-  --color-danger-button: var(--color-danger-solid);
-  --color-input-border: var(--color-field-border);
-  --color-login-input-border: var(--color-field-border);
-  --color-input-bg: var(--color-field-bg);
-  /* 状态徽章三色：并入共享语气色，-muted 同样取共享值。 */
-  --color-status-ok: var(--color-success);
-  --color-status-warn: var(--color-warning);
-  --color-status-error: var(--color-danger);
-  --color-status-ok-muted: var(--color-success-muted);
-  --color-status-warn-muted: var(--color-warning-muted);
-  --color-status-error-muted: var(--color-danger-muted);
-  /* 比 --color-border 更暗一档的内部分隔色，仅用于高密度表格/清单的次级分隔。 */
-  --color-border-subtle: #232b37;
-  /* 介于 --color-bg 与 --color-surface 之间的弱化底色，用于表体与卡片次级区域。 */
-  --color-bg-muted: #12171e;
-  /* 与 base --radius-full 同值，直接引用以避免平行定义。 */
-  --radius-round: var(--radius-full);
-  /* --z-float(40) / --z-dialog(100) 已由 base.css z-index 阶梯定义，此处不再重复声明。 */
-  --admin-text-label: 0.8rem;
-  --admin-text-note: 0.85rem;
-  --admin-text-table: 0.9rem;
-  --admin-text-small: var(--text-xs);
-  --admin-text-caption: var(--admin-text-small);
-  --admin-text-title: 1.4rem;
-  --admin-space-tiny: 0.1rem;
-  --admin-space-label: 0.2rem;
-  --admin-space-compact: 0.35rem;
-  --admin-space-status: var(--space-1);
-  --admin-space-control: 0.4rem;
-  --admin-space-table-block: 0.45rem;
-  --admin-space-input-inline: 0.55rem;
-  --admin-space-table-inline: 0.6rem;
-  --admin-space-button-inline: 0.7rem;
-  --admin-space-content: 1.25rem;
-  --admin-native-input-block: var(--admin-space-compact);
-  --admin-native-input-inline: var(--admin-space-input-inline);
-  --admin-radius-button: var(--radius-control);
-  --admin-radius-input: var(--radius-control);
-  --admin-control-height: var(--size-control);
-}
-
-/* 浅色主题下的 admin 专属分隔与弱化底色：位于 surface 层，必须在这里覆盖，base 的 foundation 层覆盖不到。 */
-:root[data-theme="light"] {
-  --color-border-subtle: #e4e9ef;
-  --color-bg-muted: #f1f4f8;
-}
-
-/* 就绪状态在 Admin 是 <p>，需清掉浏览器默认的块末边距，否则顶栏里比选择器偏高；共享 console-status 应自带 margin: 0，第 3 波回收。 */
-.admin-console .console-ticker .console-status {
-  margin-block: 0;
-}
-
 .admin-shell {
   display: flex;
   min-block-size: 100vh;
@@ -193,65 +136,6 @@
   }
 }
 
-.admin-panel {
-  display: block;
-  color: var(--color-text);
-}
-
-.admin-panel + .admin-panel {
-  margin-block-start: var(--space-6);
-}
-
-.admin-panel h1,
-.admin-panel h2,
-.admin-panel h3,
-.admin-panel p {
-  margin-block-start: 0;
-}
-
-.admin-panel h1 {
-  margin-block-end: var(--space-4);
-  font-size: var(--admin-text-title);
-}
-
-.admin-panel h2 {
-  font-size: var(--text-lg);
-}
-
-.admin-panel__note {
-  margin-block-end: var(--space-3);
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.admin-mail-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-3);
-  margin-block-end: var(--space-4);
-}
-
-.admin-mail-filters label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--text-sm);
-}
-
-.admin-mail-world {
-  min-inline-size: 6.5rem;
-  inline-size: auto;
-  max-inline-size: 100%;
-}
-
-.admin-mail-state-filter,
-.admin-mail-kind {
-  min-inline-size: 7.5rem;
-  inline-size: auto;
-  max-inline-size: 100%;
-}
-
 .admin-audit-table > tbody > tr {
   contain: style;
 }
@@ -260,7 +144,7 @@
   position: absolute;
   inset-block-start: 0.1rem;
   inset-inline-end: 0;
-  z-index: var(--z-float);
+  z-index: var(--z-popover);
   max-inline-size: min(32rem, 100%);
   padding: var(--space-3);
   border: var(--border-width) solid var(--color-border);
@@ -287,17 +171,6 @@
   inline-size: 100%;
   min-inline-size: 0;
   margin-block-start: var(--space-2);
-}
-
-.admin-mail-search label {
-  grid-column: 1 / -1;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.admin-mail-search input {
-  inline-size: 100%;
-  min-inline-size: 0;
 }
 
 .admin-mail-state {
@@ -338,8 +211,6 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-
-/* .ui-pager* 由 web/shared/style/base.css 统一拥有；本端通用控件规则显式排除分页后代。 */
 
 .admin-realtime-page {
   display: grid;
@@ -465,15 +336,6 @@
   margin: 0;
 }
 
-.admin-realtime-status label,
-.admin-realtime-filter label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
-}
-
 .admin-realtime-filter {
   display: flex;
   flex-wrap: wrap;
@@ -483,10 +345,6 @@
   padding: 0;
   border: 0;
   background: transparent;
-}
-
-.admin-realtime-filter input {
-  inline-size: min(100%, 20rem);
 }
 
 .admin-realtime-table {
@@ -638,30 +496,6 @@
   white-space: nowrap;
 }
 
-/* 容器级输入规则仅供业务页使用（mail、auctions、delivery、settlement 等未加 ui-input 的原生控件，含分页内排除）；本车道页面均已显式使用 ui-input，第 3 波随业务迁移一起删除。 */
-.admin-panel input:not([type="checkbox"], [type="radio"], [type="hidden"]):not(:where(.ui-pager *)),
-.admin-panel select:not(:where(.ui-pager *)),
-.admin-panel__actions input:not([type="checkbox"], [type="radio"], [type="hidden"]):not(:where(.ui-pager *)),
-.admin-panel__actions select:not(:where(.ui-pager *)) {
-  min-block-size: var(--admin-control-height);
-  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
-  border: var(--border-width) solid var(--color-input-border);
-  border-radius: var(--admin-radius-input);
-  color: var(--color-text);
-  background: var(--color-input-bg);
-}
-
-.admin-panel textarea,
-.admin-panel__actions textarea {
-  min-block-size: auto;
-  padding: var(--admin-space-compact) var(--admin-space-input-inline, 0.55rem);
-  border: var(--border-width) solid var(--color-input-border);
-  border-radius: var(--admin-radius-input);
-  color: var(--color-text);
-  background: var(--color-input-bg);
-}
-
-.admin-panel textarea,
 .admin-runtime-field textarea {
   min-block-size: 10rem;
   resize: vertical;
@@ -777,8 +611,7 @@
 }
 
 .admin-runtime-field small,
-.admin-runtime-section-note,
-.admin-runtime-section-warning {
+.admin-runtime-section-note {
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--text-xs);
@@ -914,15 +747,6 @@
   color: var(--color-warning);
 }
 
-.admin-rules-page {
-  display: block;
-}
-
-.admin-rules-page > h1 {
-  margin: 0 0 var(--space-4);
-  font-size: var(--text-lg);
-}
-
 .admin-rules-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1007,43 +831,6 @@
   margin-block-end: 0;
 }
 
-/* 过渡：寄售、投递、结算等业务页尚未迁到 ui-button，先按共享按钮的视觉保留这三个旧类名（无 !important，
-   不再有容器级按钮规则与之竞争）；业务页迁完后与 .admin-panel 一并删除。 */
-.admin-btn-primary,
-.admin-btn-secondary,
-.admin-btn-danger {
-  min-block-size: var(--size-control);
-  padding: 0 var(--space-3);
-  border: var(--border-width) solid;
-  border-radius: var(--radius-control);
-  cursor: pointer;
-}
-
-.admin-btn-primary {
-  border-color: var(--color-accent);
-  color: var(--color-accent-contrast);
-  background: var(--color-accent);
-}
-
-.admin-btn-secondary {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-  background: transparent;
-}
-
-.admin-btn-danger {
-  border-color: var(--color-danger-solid);
-  color: var(--color-on-danger);
-  background: var(--color-danger-solid);
-}
-
-.admin-btn-primary:disabled,
-.admin-btn-secondary:disabled,
-.admin-btn-danger:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
 @media (hover: hover) {
   .admin-auctions__row:hover {
     background: var(--color-surface);
@@ -1071,18 +858,6 @@
   white-space: nowrap;
 }
 
-/* 拍卖页的录入表单沿用旧版的五列布局；JSON 编辑器单独占满一行。 */
-.admin-auction-intake {
-  margin-block-end: var(--space-4);
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
-.admin-auction-intake > h2 {
-  font-size: var(--text-lg);
-}
-
 .admin-auction-intake-form {
   display: grid;
   grid-template-columns:
@@ -1093,50 +868,12 @@
   gap: var(--space-2);
 }
 
-.admin-auction-intake-form label {
-  display: grid;
-  gap: var(--space-1);
-  min-inline-size: 0;
-  color: var(--color-text);
-  font-size: var(--text-sm);
-}
-
-.admin-auction-intake-form input,
-.admin-auction-intake-form select,
-.admin-auction-intake-form textarea {
-  box-sizing: border-box;
-  inline-size: 100%;
-  min-inline-size: 0;
-  font: inherit;
-}
-
-.admin-auction-intake-form :is(input, select),
-.admin-auction-intake-form > button {
-  min-block-size: var(--size-control);
-}
-
-.admin-auction-intake-form > button {
-  font: inherit;
-}
-
 .admin-auction-intake-json {
-  display: grid;
-  gap: var(--space-1);
   grid-column: 1 / -1;
 }
 
 .admin-auction-intake-json textarea {
   resize: vertical;
-}
-
-.admin-auction-intake-json span {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.admin-auction-intake-form [role="alert"] {
-  grid-column: 1 / -1;
 }
 
 /* 创建弹窗保持纵向字段间距。 */
@@ -1205,65 +942,21 @@
   }
 }
 
-.admin-audit-page {
-  display: block;
-}
-
-.admin-audit-page > h1 {
-  margin: 0 0 var(--space-4);
-  font-size: var(--text-lg);
-}
-
-.admin-audit-filter {
-  display: grid;
-  gap: var(--space-3);
-  margin-block-end: var(--space-4);
-  padding: var(--space-4);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-}
-
-.admin-audit-filter__hint {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
-}
-
+/* 筛选条：次要条件整行展开，条件网格按可用宽度自动分列。 */
 .admin-audit-filter__primary,
-.admin-audit-filter__advanced-grid {
+.admin-filter-advanced__grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(10rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: var(--space-3);
 }
 
-.admin-audit-filter label {
-  display: grid;
-  gap: var(--space-1);
-  min-inline-size: 0;
-  font-size: var(--text-xs);
+/* 折叠时作为筛选条里的一个行内项；展开后整行展示条件网格。 */
+.admin-filter-advanced {
+  flex: 0 0 auto;
 }
 
-.admin-audit-filter__advanced {
-  border-block-start: var(--border-width) solid var(--color-border);
-  padding-block-start: var(--space-3);
-}
-
-.admin-audit-filter__advanced summary {
-  inline-size: fit-content;
-  color: var(--color-link);
-  font-weight: var(--font-weight-semibold);
-  cursor: pointer;
-}
-
-.admin-audit-filter__advanced-grid {
-  grid-template-columns: repeat(5, minmax(9rem, 1fr));
-  margin-block-start: var(--space-3);
-}
-
-.admin-audit-filter input,
-.admin-audit-filter select {
-  inline-size: 100%;
+.ui-toolbar > .admin-filter-advanced {
+  align-self: center;
 }
 
 .admin-audit-filter__actions {
@@ -1272,28 +965,22 @@
   gap: var(--space-2);
 }
 
-.admin-audit-filter__actions > button {
-  min-block-size: var(--size-control);
+.admin-filter-advanced[open] {
+  flex: 1 1 100%;
 }
 
-.admin-delivery-filter {
-  display: grid;
-  grid-template-columns: minmax(8rem, 10rem) minmax(0, 1fr);
-  align-items: start;
-  gap: var(--space-3);
-  margin-block-end: var(--space-4);
+.admin-filter-advanced__grid {
+  margin-block-start: var(--space-3);
 }
 
-.admin-delivery-filter label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
+/* 按编号打开的查找框：字段占一行的合理宽度，编号用等宽字体。 */
+.admin-lookup-field {
+  flex: 1 1 14rem;
+  max-inline-size: 28rem;
 }
 
-.admin-delivery-filter select {
-  inline-size: 8.875rem;
+.admin-lookup-input {
+  font-family: var(--font-mono);
 }
 
 .admin-delivery-actions {
@@ -1302,70 +989,9 @@
   gap: var(--space-1-5);
 }
 
-.admin-delivery-lookup {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-2);
-  margin-block-end: var(--space-3);
-}
-
-.admin-delivery-lookup label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.admin-delivery-lookup input {
-  inline-size: min(28rem, 100%);
-  font-family: var(--font-mono, monospace);
-}
-
 .admin-delivery-detail__sub {
   color: var(--color-text-muted);
   font-size: var(--text-xs);
-}
-
-/* 结算退件：列表筛选与按案件 ID 打开、详情头部、处理动作与阻断原因。 */
-.admin-settlement-returns > h1 {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-xl);
-}
-
-.admin-settlement-returns__lookup {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-2);
-  margin-block: var(--space-3);
-}
-
-.admin-settlement-returns__lookup label,
-.admin-settlement-returns__filters label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.admin-settlement-returns__lookup input {
-  inline-size: min(28rem, 100%);
-  font-family: var(--font-mono, monospace);
-}
-
-.admin-settlement-returns__filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-3);
-  margin-block-end: var(--space-4);
-}
-
-.admin-settlement-returns__filters select {
-  min-inline-size: 8.875rem;
 }
 
 .admin-settlement-return-detail {
@@ -1544,7 +1170,7 @@
   block-size: 1.5rem;
   flex: none;
   border: 2px solid var(--color-accent);
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-accent) 14%, transparent);
 }
 
@@ -1552,7 +1178,7 @@
 .admin-quick-link__icon::after {
   position: absolute;
   inset: 0.375rem;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: var(--color-accent);
   content: "";
 }
@@ -1565,13 +1191,13 @@
 
 .admin-quick-link__icon--mail::after {
   inset: 0.5rem 0.1875rem;
-  border-radius: 1px;
+  border-radius: 0;
 }
 
 /* 投递：圆框加贯穿的宽横条。 */
 .admin-quick-link__icon--delivery::after {
   inset: 0.4375rem 0.125rem;
-  border-radius: 1px;
+  border-radius: 0;
 }
 
 /* 结算：菱形框加中心方块。 */
@@ -1583,7 +1209,7 @@
 
 .admin-quick-link__icon--settlement::after {
   inset: 0.375rem;
-  border-radius: 1px;
+  border-radius: 0;
   /* 抵消外框的 45° 旋转，让中心图形保持轴对齐方块。 */
   transform: rotate(-45deg);
 }
@@ -1596,7 +1222,7 @@
 
 .admin-quick-link__icon--status::after {
   inset: 0.1875rem 0.5rem;
-  border-radius: 1px;
+  border-radius: 0;
 }
 
 /* 配置：圆角方框加内方块。 */
@@ -1625,75 +1251,6 @@
   line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.admin-shell__table-wrap {
-  contain: layout style;
-  max-inline-size: 100%;
-  overflow-x: clip;
-}
-
-.admin-shell__table {
-  inline-size: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
-
-.admin-shell__table th,
-.admin-shell__table td {
-  padding: var(--space-2) var(--space-3);
-  border-block-end: var(--border-width) solid var(--color-border);
-  text-align: left;
-  vertical-align: top;
-}
-
-.admin-shell__table th {
-  color: var(--color-text-muted);
-  font-weight: var(--font-weight-semibold);
-}
-
-@media (hover: hover) {
-  .admin-shell__table
-    tbody
-    tr:not(.admin-credentials-dialog-row, .admin-users-dialog-row):hover {
-    background: var(--color-surface-raised);
-  }
-}
-
-.admin-shell__table
-  tbody
-  tr:not(.admin-credentials-dialog-row, .admin-users-dialog-row):focus-within {
-  background: var(--color-surface-raised);
-}
-
-.admin-users-page {
-  display: block;
-}
-
-.admin-users-filter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-2);
-  margin-block-end: var(--space-4);
-}
-
-.admin-users-renames-filter {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-2);
-  margin-block-end: var(--space-4);
-}
-
-.admin-users-renames-filter label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--text-xs);
-}
-
-.admin-users-renames-filter input {
-  inline-size: 13.6875rem;
 }
 
 .admin-users-table-wrap {
@@ -1756,14 +1313,14 @@
 
 .admin-users-history-tooltip {
   position: fixed;
-  inset-block-start: var(--admin-users-history-tooltip-top);
-  inset-inline-start: var(--admin-users-history-tooltip-left);
+  inset-block-start: var(--users-history-tooltip-top);
+  inset-inline-start: var(--users-history-tooltip-left);
   box-sizing: border-box;
-  inline-size: var(--admin-users-history-tooltip-width);
+  inline-size: var(--users-history-tooltip-width);
   max-block-size: min(
     60vh,
     30rem,
-    var(--admin-users-history-tooltip-max-height)
+    var(--users-history-tooltip-max-height)
   );
   overflow: auto;
   pointer-events: none;
@@ -1912,30 +1469,8 @@
   border: 0;
 }
 
-.admin-auction-filter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-2);
-  margin-block-end: var(--space-4);
-}
-
-.admin-auction-filter > form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-2);
-}
-
 .admin-auction-create-opener {
   margin-inline-start: auto;
-}
-
-.admin-auction-filter label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--text-sm);
 }
 
 /* 状态刷新独立于拍卖表格，不挤占业务列或改变窄屏行结构。 */
@@ -1957,7 +1492,7 @@
 .admin-forum-status__summary {
   cursor: pointer;
   font-size: var(--text-lg);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .admin-forum-status[open] > .admin-forum-status__summary {
@@ -1965,7 +1500,7 @@
 }
 
 .admin-forum-status__error {
-  color: var(--color-status-error);
+  color: var(--color-danger);
 }
 
 .admin-forum-status__body > p,
@@ -2041,52 +1576,6 @@
   white-space: pre-wrap;
 }
 
-.admin-auction-world {
-  inline-size: 4.625rem;
-}
-
-:lang(ja) .admin-auction-world {
-  inline-size: 4.8125rem;
-}
-
-.admin-auction-intro {
-  margin: 0 0 var(--space-4);
-  color: var(--color-text-muted);
-}
-
-.admin-auction-status {
-  color: var(--color-text-muted);
-}
-
-.admin-auction-report {
-  margin-block-start: var(--space-4);
-}
-
-.admin-auction-cards {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  margin-block-end: var(--space-5);
-}
-
-.admin-auction-card {
-  min-inline-size: calc(var(--space-6) * 4);
-  padding: var(--space-3) var(--space-4);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
-.admin-auction-card-value {
-  font-size: var(--text-xl);
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-}
-
-.admin-auction-card-label {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
 .admin-auction-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2148,12 +1637,12 @@
 }
 
 .admin-settlement__table-wrap th .admin-settlement__line--secondary {
-  font-weight: 400;
+  font-weight: initial;
 }
 
 .admin-settlement__table-wrap th {
   color: var(--color-text-muted);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 /* 结算报告与恢复表头允许换行，不再以省略号截断（与用户表、寄售表一致）。 */
@@ -2285,6 +1774,11 @@
   box-shadow: none;
 }
 
+/* 状态徽标文案较长时（如“无法确认 Worker 是否需要重启”）允许换行，避免撑出窄屏横向滚动。 */
+.admin-dashboard-value > .ui-badge {
+  white-space: normal;
+}
+
 .admin-dashboard-panel .admin-dashboard-value {
   min-inline-size: 0;
   font-size: var(--text-base);
@@ -2328,11 +1822,6 @@
   background: var(--color-danger-muted);
 }
 
-.admin-dashboard-overdue-table /* 仅业务页（consignment、returns）仍在使用；dashboard 自身已改用 ui-badge，第 3 波确认 0 引用后删除。 */
-.admin-dashboard-badge {
-  white-space: nowrap;
-}
-
 /* 长期未领取清单整行展示后，装备名、收件人与寄出时间允许换行，不再被省略号截断。 */
 .admin-shell .admin-dashboard-overdue-table > tbody > tr > td:not([colspan]),
 .admin-shell .admin-dashboard-overdue-table > tbody > tr > td:not([colspan]) > time {
@@ -2340,37 +1829,6 @@
   text-overflow: clip;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-.admin-dashboard-badge {
-  display: inline-block;
-  padding: var(--space-0) var(--space-2);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-full);
-  background: var(--color-surface);
-  font-size: var(--text-xs);
-}
-
-.admin-dashboard-badge--ok {
-  color: var(--color-success);
-  border-color: var(--color-success);
-  background: var(--color-success-muted);
-}
-
-.admin-dashboard-badge--warn {
-  color: var(--color-warning);
-  border-color: var(--color-warning);
-  background: var(--color-warning-muted);
-}
-
-.admin-dashboard-badge--error {
-  color: var(--color-danger);
-  border-color: var(--color-danger);
-  background: var(--color-danger-muted);
-}
-
-.admin-dashboard-badge--neutral {
-  color: var(--color-text-muted);
 }
 
 .admin-dashboard-actions {
@@ -2385,12 +1843,6 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
-}
-
-.admin-dashboard-page > .admin-dashboard-actions .admin-btn-primary,
-.admin-dashboard-page > .admin-dashboard-actions .admin-btn-secondary {
-  min-block-size: 2.2rem;
-  padding-inline: var(--space-3);
 }
 
 .admin-dashboard-attention {
@@ -2477,7 +1929,7 @@
 
 .admin-lots__equipment-name {
   color: var(--color-text);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .admin-lots__seller-name,
@@ -2503,11 +1955,6 @@
 
 .admin-lots__actions-cell .admin-auction-actions {
   justify-content: flex-end;
-}
-
-.admin-lots__actions-cell .action-feedback {
-  flex-basis: 100%;
-  text-align: start;
 }
 
 /* 审计日志保留高密度事实表，同时为长标识和窄屏建立独立的信息层级。 */
@@ -2687,19 +2134,17 @@
   gap: var(--space-4);
 }
 
+/* 结算页的选择器与报告是面板：区块之间留出比面板默认更大的间距，分页器与下一个标题不再贴合。 */
 .admin-settlement-layout__selector,
 .admin-settlement-layout__report {
   min-inline-size: 0;
-  padding: var(--space-4);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
+  gap: var(--space-4);
 }
 
-.admin-settlement-layout__selector > h2,
-.admin-settlement-layout__report > h2 {
-  margin-block: 0 var(--space-3);
-  font-size: var(--text-lg);
+.admin-settlement-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-3);
 }
 
 .admin-settlement-selector__fields {
@@ -2708,30 +2153,6 @@
   grid-template-columns: minmax(0, 3fr) minmax(0, 7fr);
   align-items: end;
   gap: var(--space-3);
-}
-
-.admin-settlement-selector__fields label {
-  display: grid;
-  min-inline-size: 0;
-  gap: var(--space-1);
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.admin-settlement-selector__fields select {
-  inline-size: 100%;
-  min-inline-size: 0;
-}
-
-.admin-settlement-layout__report .admin-auction-report:first-of-type {
-  margin-block-start: 0;
-}
-
-/* 字段级校验：控件旁即时错误提示。 */
-.admin-field-error {
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-sm, 0.875rem);
-  color: var(--color-danger);
 }
 
 /* 首次部署页独立于认证外壳，配置在宽屏双列、窄屏单列，不展示任何密钥摘要。 */
@@ -2830,14 +2251,10 @@
   padding: var(--space-2);
 }
 
-.admin-setup__check,
 .admin-setup__actions {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-}
-
-.admin-setup__actions {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
@@ -2893,19 +2310,6 @@
  */
 
 @media print {
-  :root,
-  :root[data-theme] {
-    --color-input-bg: var(--color-surface);
-    --color-border-subtle: var(--color-border);
-    --color-bg-muted: var(--color-surface-raised);
-    --color-status-ok: var(--color-success);
-    --color-status-warn: var(--color-warning);
-    --color-status-error: var(--color-danger);
-    --color-status-ok-muted: transparent;
-    --color-status-warn-muted: transparent;
-    --color-status-error-muted: transparent;
-  }
-
   .admin-shell__nav,
   .admin-users-history-tooltip {
     display: none;
@@ -3014,10 +2418,8 @@
 }
 
 .admin-runtime-pause > h3,
-.admin-runtime-pause > .admin-panel__note,
 .admin-runtime-pause > p,
 .admin-runtime-mm-notify > h3,
-.admin-runtime-mm-notify > .admin-panel__note,
 .admin-runtime-mm-notify > p {
   grid-column: 1 / -1;
 }
@@ -3064,7 +2466,7 @@
   margin-inline-start: auto;
   color: var(--color-text-muted);
   font-size: var(--text-xs);
-  font-weight: 400;
+  font-weight: initial;
   text-align: end;
 }
 
@@ -3074,89 +2476,10 @@
   gap: var(--space-2);
 }
 
-/* 投递检索表单：与状态筛选同一行，窄屏时由移动端样式改为整行。 */
-.admin-delivery-search {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-items: end;
-  gap: var(--space-3);
-  flex: 1 1 100%;
-  margin: 0;
-}
-
-.admin-delivery-search label {
-  display: grid;
-  gap: var(--space-1);
-  min-inline-size: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.admin-delivery-search label > span {
-  line-height: 1.25;
-  white-space: normal;
-}
-
-.admin-delivery-search :is(input, select) {
-  inline-size: 100%;
-  min-inline-size: 0;
-  min-block-size: var(--size-control);
-  border: var(--border-width) solid var(--color-field-border);
-  border-radius: var(--radius-control);
-  color: var(--color-text);
-  background: var(--color-field-bg);
-}
-
-/* 投递次要筛选：桌面保持原先的展开排布（隐藏摘要、内容常显），窄屏由移动端样式恢复折叠。 */
-.admin-delivery-search__advanced {
-  grid-column: 1 / -1;
-}
-
 /* 投递详情的完整 ID：等宽并允许在任意位置换行，不再省略。 */
 .admin-delivery-detail__id {
   font-family: var(--font-mono);
   overflow-wrap: anywhere;
-}
-
-:is(.admin-delivery-search__advanced, .admin-settlement-returns__intro) > summary {
-  inline-size: fit-content;
-  color: var(--color-link);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.admin-delivery-search__advanced-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
-  align-items: end;
-}
-
-@supports selector(::details-content) {
-  .admin-delivery-search__advanced,
-  .admin-delivery-search__advanced-grid,
-  .admin-delivery-search__advanced::details-content {
-    display: contents;
-  }
-
-  :is(.admin-delivery-search__advanced, .admin-settlement-returns__intro) > summary {
-    display: none;
-  }
-
-  :is(.admin-delivery-search__advanced, .admin-settlement-returns__intro)::details-content {
-    content-visibility: visible;
-  }
-}
-
-.admin-delivery-search__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--space-2);
-}
-
-.admin-delivery-search__actions > button {
-  flex: 1 1 auto;
 }
 
 .admin-support-summary__facts {
@@ -3214,20 +2537,6 @@
   gap: var(--space-4);
 }
 
-.admin-alert-console__filters {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.admin-alert-console__filters label {
-  display: inline-flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
-}
-
 .admin-alert-console__table td {
   vertical-align: top;
 }
@@ -3276,7 +2585,7 @@
   th {
   position: sticky;
   inset-block-start: var(--console-ticker-h, 0px);
-  z-index: var(--z-float);
+  z-index: var(--z-popover);
   background: var(--color-surface);
   box-shadow: 0 1px 0 var(--color-border-strong);
 }
@@ -3369,16 +2678,6 @@
   overflow: visible;
   text-overflow: clip;
   white-space: normal;
-}
-
-/* 结算页：分区之间留出间距，分页器与后续标题不再贴合。 */
-.admin-settlement-layout__report > :is(h2, h3, section):not(:first-child),
-.admin-settlement-layout__report :is(.ui-pager + h2, .ui-pager + h3) {
-  margin-block-start: var(--space-4);
-}
-
-.admin-settlement-layout__report .ui-pager {
-  margin-block-end: var(--space-4);
 }
 
 }

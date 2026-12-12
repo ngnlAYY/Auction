@@ -12,6 +12,7 @@ import type {
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link } from "@auction/web-shared/router";
 import { badgeClass } from "@auction/web-shared/ui/components/badge";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -66,7 +67,9 @@ export function SummarySection(props: {
 
   return (
     <section class="ui-panel" aria-labelledby="settlement-return-summary-title">
-      <h2 id="settlement-return-summary-title">{t("settlement-return-summary-title")}</h2>
+      <h2 id="settlement-return-summary-title" class="ui-panel__title">
+        {t("settlement-return-summary-title")}
+      </h2>
       <Show
         when={showsAssetLocation(props.summary.status)}
         fallback={<p class="ui-panel__note">{t("settlement-return-location-resent-in-transit")}</p>}
@@ -200,21 +203,21 @@ export function TakeSection(props: {
   });
   return (
     <section class="ui-panel" aria-labelledby="settlement-return-take-title">
-      <h2 id="settlement-return-take-title">{t("settlement-return-take-title")}</h2>
+      <h2 id="settlement-return-take-title" class="ui-panel__title">
+        {t("settlement-return-take-title")}
+      </h2>
       <Show when={props.status === "take_unknown"}>
-        <p class="ui-field-message ui-field-message--error" role="note">
-          {t("settlement-return-take-unknown-warning")}
-        </p>
+        <Notice tone="warning">{t("settlement-return-take-unknown-warning")}</Notice>
       </Show>
       {/* 结果未知的具体原因（最近一次原会话观察或由持久事实推出）与对应处置指引。 */}
       <Show when={props.unknownReason}>
         {(reason) => (
-          <p class="ui-panel__note" role="note">
+          <Notice tone="info">
             {t("settlement-return-take-unknown-reason", {
               reason: label(takeUnknownReasonKey, reason()),
             })}{" "}
             {label(takeUnknownGuidanceKey, reason())}
-          </p>
+          </Notice>
         )}
       </Show>
       <Show
@@ -273,7 +276,9 @@ export function CustodySection(props: {
   );
   return (
     <section class="ui-panel" aria-labelledby="settlement-return-custody-title">
-      <h2 id="settlement-return-custody-title">{t("settlement-return-custody-title")}</h2>
+      <h2 id="settlement-return-custody-title" class="ui-panel__title">
+        {t("settlement-return-custody-title")}
+      </h2>
       <p class="ui-panel__note">{t("settlement-return-custody-note")}</p>
       <dl class="ui-kv">
         <div class="ui-kv__row">
@@ -305,7 +310,9 @@ export function DispatchSection(props: {
 }): JSX.Element {
   return (
     <section class="ui-panel" aria-labelledby="settlement-return-dispatches-title">
-      <h2 id="settlement-return-dispatches-title">{t("settlement-return-dispatches-title")}</h2>
+      <h2 id="settlement-return-dispatches-title" class="ui-panel__title">
+        {t("settlement-return-dispatches-title")}
+      </h2>
       <p class="ui-panel__note">{t("settlement-return-dispatches-note")}</p>
       <Show
         when={props.dispatches.length === 0}
@@ -412,7 +419,9 @@ export function EventSection(props: {
 }): JSX.Element {
   return (
     <section class="ui-panel" aria-labelledby="settlement-return-events-title">
-      <h2 id="settlement-return-events-title">{t("settlement-return-events-title")}</h2>
+      <h2 id="settlement-return-events-title" class="ui-panel__title">
+        {t("settlement-return-events-title")}
+      </h2>
       <div class="ui-table-wrap">
         <table class="ui-table" aria-label={t("settlement-return-events-title")}>
           <thead>

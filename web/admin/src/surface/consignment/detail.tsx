@@ -139,7 +139,9 @@ function Detail(props: { readonly listingId: string }): JSX.Element {
                 class="ui-panel admin-consignment-detail__operations"
                 aria-labelledby="consignment-operations-title"
               >
-                <h2 id="consignment-operations-title">{t("consignment-operations")}</h2>
+                <h2 id="consignment-operations-title" class="ui-panel__title">
+                  {t("consignment-operations")}
+                </h2>
                 <DelistAction
                   record={current().record}
                   commands={commands}

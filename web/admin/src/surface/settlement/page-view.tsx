@@ -100,13 +100,13 @@ export function AdminSettlementPageView(props: {
         <PendingCommandPanel owner={state.pending} />
         <div class="admin-settlement-layout">
           <section
-            class="admin-settlement-layout__selector"
+            class="ui-panel admin-settlement-layout__selector"
             aria-labelledby="settlement-selector-title"
           >
-            <h2 id="settlement-selector-title" tabindex="-1">
+            <h2 id="settlement-selector-title" class="ui-panel__title" tabindex="-1">
               {t("admin-settlement-selector-title")}
             </h2>
-            <p class="admin-auction-intro">{t("admin-settlement-selector-note")}</p>
+            <p class="ui-panel__note">{t("admin-settlement-selector-note")}</p>
             <AdminSettlementPicker
               catalog={state.pickerCatalog()}
               isCurrent={state.locationIsCurrent}
@@ -152,14 +152,14 @@ export function AdminSettlementPageView(props: {
             </Show>
           </section>
           <section
-            class="admin-settlement-layout__report"
+            class="ui-panel admin-settlement-layout__report"
             aria-labelledby="settlement-report-panel-title"
           >
-            <h2 id="settlement-report-panel-title" tabindex="-1">
+            <h2 id="settlement-report-panel-title" class="ui-panel__title" tabindex="-1">
               {state.reportTitle()}
             </h2>
             <Show when={state.selectedAuctionId() === ""}>
-              <p class="admin-auction-intro">{t("admin-settlement-pick-prompt")}</p>
+              <p class="ui-panel__note">{t("admin-settlement-pick-prompt")}</p>
             </Show>
             <Show when={state.reportAuctionId()}>
               {(auctionId: Accessor<string>) => (

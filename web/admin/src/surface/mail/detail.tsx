@@ -176,7 +176,9 @@ function MailIntakeDetailContent(props: MailIntakeDetailContentProps): JSX.Eleme
   return (
     <section class="ui-panel admin-mail-detail" aria-labelledby="admin-mail-detail-title">
       <header class="admin-mail-detail__header">
-        <h2 id="admin-mail-detail-title">{t("admin-mail-detail-title")}</h2>
+        <h2 id="admin-mail-detail-title" class="ui-panel__title">
+          {t("admin-mail-detail-title")}
+        </h2>
         <button class="ui-button" type="button" onClick={() => props.onClose()}>
           {t("admin-mail-close-detail")}
         </button>

@@ -13,6 +13,7 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import type { Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -153,17 +154,11 @@ function ReturnDetailPage(props: ReturnDetailPageProps): JSX.Element {
         {/* 案件详情重读会卸载动作区，处理回执仍须保留。 */}
         <div role="status">
           <Show when={notice()?.kind === "success"}>
-            <p class="ui-field-message ui-field-message--success">
-              {t("settlement-return-action-success")}
-            </p>
+            <Notice tone="success">{t("settlement-return-action-success")}</Notice>
           </Show>
         </div>
         <Show when={noticeError()}>
-          {(error) => (
-            <p class="ui-field-message ui-field-message--error" role="alert">
-              {adminApiErrorMessage(error().code)}
-            </p>
-          )}
+          {(error) => <Notice tone="danger">{adminApiErrorMessage(error().code)}</Notice>}
         </Show>
         <Switch fallback={null}>
           <Match when={invalidIdView()}>
@@ -187,15 +182,11 @@ function ReturnDetailPage(props: ReturnDetailPageProps): JSX.Element {
               <>
                 {/* 待重新核验但没有能读取该世界 MoogleMail 的在线 Worker：说明案件为何不前进。 */}
                 <Show when={loadedDetail().recheck_unavailable}>
-                  <p class="ui-field-message ui-field-message--error" role="note">
-                    {t("settlement-return-recheck-unavailable")}
-                  </p>
+                  <Notice tone="warning">{t("settlement-return-recheck-unavailable")}</Notice>
                 </Show>
                 {/* 待领回但没有 Worker 能以数据库凭据身份执行该世界的 Take：说明案件为何不前进。 */}
                 <Show when={loadedDetail().take_unavailable}>
-                  <p class="ui-field-message ui-field-message--error" role="note">
-                    {t("settlement-return-take-unavailable")}
-                  </p>
+                  <Notice tone="warning">{t("settlement-return-take-unavailable")}</Notice>
                 </Show>
                 <SummarySection summary={loadedDetail().summary} />
                 <ActionSection

@@ -214,9 +214,7 @@ function Equipment(props: { readonly equipment: EquipmentView }): JSX.Element {
           <For each={props.equipment.stat_groups} keyed={false}>
             {(group) => (
               <section class="ui-panel ui-panel--raised">
-                <h3 class="ui-panel__title admin-consignment-equipment__group-title">
-                  {group().name}
-                </h3>
+                <h3 class="admin-consignment-equipment__group-title">{group().name}</h3>
                 <Show
                   when={group().stats.length > 0}
                   fallback={<p class="ui-panel__note">{t("value-empty")}</p>}

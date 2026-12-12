@@ -78,20 +78,22 @@ export function page(): JSX.Element {
 
   return (
     <PendingCommandsContext value={commands}>
-      <section class="admin-settlement-returns" aria-labelledby="settlement-returns-title">
+      <section class="ui-page" aria-labelledby="settlement-returns-title">
         <PageHeader
           title={t("page-settlement-returns-title")}
           headingId="settlement-returns-title"
         />
-        <details class="admin-settlement-returns__intro">
-          <summary>{t("settlement-return-intro-toggle")}</summary>
+        <details class="ui-disclosure ui-disclosure--link">
+          <summary class="ui-disclosure__summary">{t("settlement-return-intro-toggle")}</summary>
           <p class="ui-panel__note">{t("settlement-return-intro")}</p>
         </details>
-        <form class="admin-settlement-returns__lookup" onSubmit={openLookup}>
-          <label for="settlement-return-lookup-id">
-            <span>{t("settlement-return-lookup-label")}</span>
+        <form class="ui-toolbar" onSubmit={openLookup}>
+          <div class="ui-field admin-lookup-field">
+            <label class="ui-field__label" for="settlement-return-lookup-id">
+              {t("settlement-return-lookup-label")}
+            </label>
             <input
-              class="ui-input"
+              class="ui-input admin-lookup-input"
               id="settlement-return-lookup-id"
               type="text"
               value={lookup()}
@@ -102,23 +104,19 @@ export function page(): JSX.Element {
                 lookupInvalid.set(false);
               }}
             />
-          </label>
+            <Show when={lookupInvalid()}>
+              <p id="settlement-return-lookup-error" class="ui-field__error" role="alert">
+                {t("settlement-return-lookup-invalid")}
+              </p>
+            </Show>
+          </div>
           <button class="ui-button" type="submit">
             {t("settlement-return-lookup-open")}
           </button>
-          <Show when={lookupInvalid()}>
-            <p
-              id="settlement-return-lookup-error"
-              class="ui-field-message ui-field-message--error"
-              role="alert"
-            >
-              {t("settlement-return-lookup-invalid")}
-            </p>
-          </Show>
         </form>
-        <div class="admin-settlement-returns__filters">
-          <label>
-            {t("settlement-return-filter-scope")}
+        <div class="ui-toolbar ui-toolbar--card">
+          <label class="ui-field">
+            <span class="ui-field__label">{t("settlement-return-filter-scope")}</span>
             <select
               class="ui-input ui-input--select"
               value={current().all ? "all" : "open"}
@@ -132,8 +130,8 @@ export function page(): JSX.Element {
               <option value="all">{t("settlement-return-scope-all")}</option>
             </select>
           </label>
-          <label>
-            {t("settlement-return-filter-status")}
+          <label class="ui-field">
+            <span class="ui-field__label">{t("settlement-return-filter-status")}</span>
             <select
               class="ui-input ui-input--select"
               value={current().status}
@@ -152,8 +150,8 @@ export function page(): JSX.Element {
               </For>
             </select>
           </label>
-          <label>
-            {t("settlement-return-filter-match")}
+          <label class="ui-field">
+            <span class="ui-field__label">{t("settlement-return-filter-match")}</span>
             <select
               class="ui-input ui-input--select"
               value={current().matchState}
@@ -172,8 +170,8 @@ export function page(): JSX.Element {
               </For>
             </select>
           </label>
-          <label>
-            {t("settlement-return-filter-kind")}
+          <label class="ui-field">
+            <span class="ui-field__label">{t("settlement-return-filter-kind")}</span>
             <select
               class="ui-input ui-input--select"
               value={current().obligationKind}
@@ -192,8 +190,8 @@ export function page(): JSX.Element {
               </For>
             </select>
           </label>
-          <label>
-            {t("settlement-return-filter-world")}
+          <label class="ui-field">
+            <span class="ui-field__label">{t("settlement-return-filter-world")}</span>
             <select
               class="ui-input ui-input--select"
               value={current().world}

@@ -130,9 +130,9 @@ export function page(): JSX.Element {
       <section class="ui-page" aria-labelledby="admin-renames-title">
         <PageHeader title={t("page-renames-title")} headingId="admin-renames-title" />
         <PendingCommandPanel owner={pending} />
-        <div class="admin-users-renames-filter">
-          <label for="rename-name">
-            {t("admin-renames-name-filter")}
+        <div class="ui-toolbar">
+          <label class="ui-field" for="rename-name">
+            <span class="ui-field__label">{t("admin-renames-name-filter")}</span>
             <input
               class="ui-input"
               id="rename-name"
