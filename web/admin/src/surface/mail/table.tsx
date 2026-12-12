@@ -43,7 +43,7 @@ export function MailIntakeTable(props: MailIntakeTableProps): JSX.Element {
     <>
       <div class="admin-shell__table-wrap">
         <table
-          class="admin-shell__table admin-mail-table"
+          class="admin-shell__table admin-mail-table admin-card-table"
           aria-label={t("admin-mail-intake-title")}
         >
           {/* 列序：邮件 ID、世界、发件人、标题、类型、状态、错误、原始信息、时间；比例总和为 100%。 */}
@@ -134,7 +134,7 @@ function MailIntakeRow(props: MailIntakeRowProps): JSX.Element {
   );
   return (
     <tr class="admin-mail__row">
-      <td data-label={t("admin-mail-external-id")}>
+      <td class="admin-card-table__full" data-label={t("admin-mail-external-id")}>
         <button
           class="admin-mail__detail-trigger"
           type="button"

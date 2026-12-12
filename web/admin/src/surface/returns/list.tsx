@@ -78,7 +78,10 @@ export function page(): JSX.Element {
     <PendingCommandsContext value={commands}>
       <section class="admin-settlement-returns" aria-labelledby="settlement-returns-title">
         <h1 id="settlement-returns-title">{t("page-settlement-returns-title")}</h1>
-        <p class="admin-panel__note">{t("settlement-return-intro")}</p>
+        <details class="admin-settlement-returns__intro">
+          <summary>{t("settlement-return-intro-toggle")}</summary>
+          <p class="admin-panel__note">{t("settlement-return-intro")}</p>
+        </details>
         <form class="admin-settlement-returns__lookup" onSubmit={openLookup}>
           <label for="settlement-return-lookup-id">
             <span>{t("settlement-return-lookup-label")}</span>
@@ -251,7 +254,7 @@ function ReturnsTable(props: { readonly page: AdminSettlementReturnListResponse 
     >
       <div class="admin-shell__table-wrap">
         <table
-          class="admin-shell__table admin-settlement-returns__table"
+          class="admin-shell__table admin-settlement-returns__table admin-card-table"
           aria-label={t("page-settlement-returns-title")}
         >
           <thead>
@@ -315,7 +318,7 @@ function ReturnRow(props: { readonly item: AdminSettlementReturnSummaryResponse 
       <td data-label={t("settlement-return-column-world")}>
         {adminWorldLabel(props.item.world_id)}
       </td>
-      <td data-label={t("settlement-return-column-case")}>
+      <td class="admin-card-table__wide" data-label={t("settlement-return-column-case")}>
         <Link href={`/settlement-returns/${props.item.return_id}`} title={props.item.return_id}>
           {shortId()}
         </Link>

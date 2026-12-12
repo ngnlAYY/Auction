@@ -18,7 +18,10 @@ export function RealtimeLagTable(props: { readonly page: RealtimeLagPage }): JSX
       fallback={<AsyncState kind="empty" title={t("realtime-lag-empty")} detail="" />}
     >
       <div class="admin-shell__table-wrap">
-        <table class="admin-shell__table admin-realtime-table" aria-label={t("realtime-lag-title")}>
+        <table
+          class="admin-shell__table admin-realtime-table admin-card-table"
+          aria-label={t("realtime-lag-title")}
+        >
           <TableColumns layout="admin-realtime-lag" widths={[22, 45, 11, 12, 10]} />
           <thead>
             <tr>
@@ -38,10 +41,10 @@ export function RealtimeLagTable(props: { readonly page: RealtimeLagPage }): JSX
             >
               {(lag) => (
                 <tr class="admin-realtime__row">
-                  <td data-label={t("realtime-consumer")}>
+                  <td class="admin-card-table__full" data-label={t("realtime-consumer")}>
                     <TruncatedText value={lag().consumer_key} />
                   </td>
-                  <td data-label={t("realtime-stream")}>
+                  <td class="admin-card-table__full" data-label={t("realtime-stream")}>
                     <TruncatedText value={lag().stream_key} />
                   </td>
                   <td data-label={t("realtime-offset")}>{lag().offset}</td>

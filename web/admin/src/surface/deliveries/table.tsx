@@ -73,10 +73,14 @@ export function DeliveryTable(props: DeliveryTableProps): JSX.Element {
         columns={columns()}
         sort={props.sort}
         direction={props.direction}
+        defaultOrderLabel={t("admin-sort-default-order")}
         onSortChange={props.onSortChange}
       />
       <div class="admin-delivery-table-wrap">
-        <table class="admin-delivery-table" aria-label={t("page-deliveries-title")}>
+        <table
+          class="admin-delivery-table admin-card-table"
+          aria-label={t("page-deliveries-title")}
+        >
           <TableColumns layout="admin-deliveries" widths={[7, 9, 12, 11, 9, 7, 7, 9, 19, 10]} />
           <thead>
             <tr>

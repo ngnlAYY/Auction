@@ -155,16 +155,18 @@ export function page(): JSX.Element {
           {(ready) => (
             <>
               <OrderTable orderPage={ready()} />
-              <AdminPager
-                pagination={pagination}
-                page={ready().page}
-                pageSize={ready().page_size}
-                total={ready().total}
-                label={t("consignment-orders-title")}
-                onPageChange={(nextPage) =>
-                  query.push({ ...query.state.peek(), page: BigInt(nextPage) })
-                }
-              />
+              <Show when={ready().total > 0}>
+                <AdminPager
+                  pagination={pagination}
+                  page={ready().page}
+                  pageSize={ready().page_size}
+                  total={ready().total}
+                  label={t("consignment-orders-title")}
+                  onPageChange={(nextPage) =>
+                    query.push({ ...query.state.peek(), page: BigInt(nextPage) })
+                  }
+                />
+              </Show>
             </>
           )}
         </Match>
@@ -181,7 +183,7 @@ function OrderTable(props: { readonly orderPage: AdminOrderPageV2 }): JSX.Elemen
     >
       <div class="admin-shell__table-wrap">
         <table
-          class="admin-shell__table admin-consignment-list__table"
+          class="admin-shell__table admin-consignment-list__table admin-card-table"
           aria-label={t("consignment-orders-title")}
         >
           <TableColumns layout="admin-consignment-orders" widths={[14, 17, 17, 10, 12, 16, 14]} />

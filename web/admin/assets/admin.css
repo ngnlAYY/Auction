@@ -2928,31 +2928,46 @@
 
 /* 状态刷新独立于拍卖表格，不挤占业务列或改变窄屏行结构。 */
 .admin-forum-status {
-  display: grid;
   min-inline-size: 0;
-  gap: var(--space-2);
+  margin-block-start: var(--space-4);
   margin-block-end: var(--space-4);
   padding: var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
 }
 
-.admin-forum-status > h2,
-.admin-forum-status > p,
+.admin-forum-status__body {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-2);
+}
+
+.admin-forum-status__summary {
+  cursor: pointer;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.admin-forum-status[open] > .admin-forum-status__summary {
+  margin-block-end: var(--space-2);
+}
+
+.admin-forum-status__error {
+  color: var(--color-status-error);
+}
+
+.admin-forum-status__body > p,
 .admin-forum-status dl {
   margin: 0;
 }
 
-.admin-forum-status > h2 {
-  font-size: var(--text-lg);
-}
-
-.admin-forum-status > select {
+.admin-forum-status__body > select {
   inline-size: 100%;
   min-inline-size: 0;
+  max-inline-size: 24rem;
 }
 
-.admin-forum-status > button {
+.admin-forum-status__body > button {
   justify-self: start;
 }
 
@@ -4326,6 +4341,47 @@
   background: var(--color-input-bg);
 }
 
+/* 投递次要筛选：桌面保持原先的展开排布（隐藏摘要、内容常显），窄屏由移动端样式恢复折叠。 */
+.admin-delivery-search__advanced {
+  grid-column: 1 / -1;
+}
+
+/* 投递详情的完整 ID：等宽并允许在任意位置换行，不再省略。 */
+.admin-delivery-detail__id {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+:is(.admin-delivery-search__advanced, .admin-settlement-returns__intro) > summary {
+  inline-size: fit-content;
+  color: var(--color-link);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-delivery-search__advanced-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: end;
+}
+
+@supports selector(::details-content) {
+  .admin-delivery-search__advanced,
+  .admin-delivery-search__advanced-grid,
+  .admin-delivery-search__advanced::details-content {
+    display: contents;
+  }
+
+  :is(.admin-delivery-search__advanced, .admin-settlement-returns__intro) > summary {
+    display: none;
+  }
+
+  :is(.admin-delivery-search__advanced, .admin-settlement-returns__intro)::details-content {
+    content-visibility: visible;
+  }
+}
+
 .admin-delivery-search__actions {
   display: flex;
   flex-wrap: wrap;
@@ -4570,9 +4626,10 @@
   display: none;
 }
 
-@media screen and (max-width: 48rem) {
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
   .admin-mobile-sort {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     margin-block-end: var(--space-3);
@@ -4596,9 +4653,19 @@
 
   .admin-mobile-sort__direction {
     flex: 0 0 auto;
-    min-inline-size: 2.6rem;
-    min-block-size: 2.4rem;
+    min-inline-size: var(--size-target);
+    min-block-size: var(--size-target);
     padding: 0;
+  }
+
+  .admin-mobile-sort select {
+    min-block-size: var(--size-target);
+  }
+
+  .admin-mobile-sort__hint {
+    flex: 1 1 100%;
+    color: var(--color-text-muted);
+    font-size: var(--admin-text-small);
   }
 }
 
@@ -4623,5 +4690,62 @@
   .admin-command-notices__status {
     display: none;
   }
+}
+
+/* 徽章与表头按英文文案放宽：徽章不再被省略号裁切，表头允许两行；时间列允许换行。 */
+.admin-shell table td > :is(.admin-users-badge, .admin-audit-source, .admin-audit-result) {
+  max-inline-size: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.admin-shell :is(.admin-users-table, .admin-audit-table, .admin-consignment-list__table) th {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.admin-shell .admin-audit-table td.admin-audit-table__time,
+.admin-shell .admin-users-table td:nth-child(6) {
+  white-space: normal;
+}
+
+.admin-shell .admin-audit-table td.admin-audit-table__time > time,
+.admin-shell .admin-users-table td:nth-child(6) > time {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+/* 结算页：分区之间留出间距，分页器与后续标题不再贴合。 */
+.admin-settlement-layout__report > :is(h2, h3, section):not(:first-child),
+.admin-settlement-layout__report :is(.ui-pager + h2, .ui-pager + h3) {
+  margin-block-start: var(--space-4);
+}
+
+.admin-settlement-layout__report .ui-pager {
+  margin-block-end: var(--space-4);
+}
+
+/* 寄售列表：更新时间、装备名与卖家备注在桌面允许换行，避免被省略号裁掉。 */
+.admin-shell .admin-consignment-list__table > tbody > tr > td:is(:first-child, .admin-consignment-list__eid, :last-child),
+.admin-shell .admin-consignment-list__table > tbody > tr > td:is(:first-child, .admin-consignment-list__eid, :last-child) > :is(time, div, a, span) {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 世界列允许换行；更新时间保持单行，避免每行被撑成两行。 */
+.admin-shell .admin-consignment-list__table > tbody > tr > td:is(:nth-child(3), :nth-child(4)) {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.admin-shell .admin-consignment-list__table > tbody > tr > td:last-child > time {
+  white-space: nowrap;
 }
 }

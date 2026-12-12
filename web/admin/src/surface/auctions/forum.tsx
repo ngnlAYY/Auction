@@ -20,34 +20,47 @@ export function AdminAuctionForumStatus(props: {
   readonly auctions: readonly AdminAuction[];
 }): JSX.Element {
   const selected = createCell("");
+  const opened = createCell(false);
   const selectedAuction = createValueMemo(
     () => props.auctions.find((auction) => auction.id === selected()) ?? props.auctions[0] ?? null,
   );
   return (
     <Show when={selectedAuction()}>
       {(auction) => (
-        <section class="admin-forum-status" aria-labelledby="admin-forum-title">
-          <h2 id="admin-forum-title">{t("admin-forum-title")}</h2>
-          <p>{t("admin-forum-readonly-note")}</p>
-          <label for="admin-forum-auction">{t("admin-forum-auction")}</label>
-          <select
-            id="admin-forum-auction"
-            value={auction().id}
-            onChange={(event) => selected.set(event.currentTarget.value)}
-          >
-            <For each={props.auctions} keyed={(item) => item.id}>
-              {(item) => (
-                <option value={item().id}>
-                  {t("admin-auctions-row-heading", {
-                    number: item().sequence,
-                    world: adminWorldLabel(item().world_id),
-                  })}
-                </option>
-              )}
-            </For>
-          </select>
-          <ForumStatusReadout auctionId={auction().id} />
-        </section>
+        <details
+          class="admin-forum-status"
+          onToggle={(event) => {
+            // 展开才触发读取；折叠后保留已读结果，避免反复请求。
+            if (event.currentTarget.open) {
+              opened.set(true);
+            }
+          }}
+        >
+          <summary class="admin-forum-status__summary">{t("admin-forum-title")}</summary>
+          <div class="admin-forum-status__body">
+            <p>{t("admin-forum-readonly-note")}</p>
+            <label for="admin-forum-auction">{t("admin-forum-auction")}</label>
+            <select
+              id="admin-forum-auction"
+              value={auction().id}
+              onChange={(event) => selected.set(event.currentTarget.value)}
+            >
+              <For each={props.auctions} keyed={(item) => item.id}>
+                {(item) => (
+                  <option value={item().id}>
+                    {t("admin-auctions-row-heading", {
+                      number: item().sequence,
+                      world: adminWorldLabel(item().world_id),
+                    })}
+                  </option>
+                )}
+              </For>
+            </select>
+            <Show when={opened()}>
+              <ForumStatusReadout auctionId={auction().id} />
+            </Show>
+          </div>
+        </details>
       )}
     </Show>
   );
@@ -93,6 +106,7 @@ function ForumStatusReadout(props: { readonly auctionId: string }): JSX.Element 
     <>
       <button
         type="button"
+        class="admin-btn-secondary"
         disabled={busy()}
         onClick={() => {
           generation.update((value) => (value < Number.MAX_SAFE_INTEGER ? value + 1 : value));
@@ -117,7 +131,11 @@ function ForumReadoutResult(props: {
       when={failure()}
       fallback={<Show when={success()}>{(status) => <>{forumDetails(status())}</>}</Show>}
     >
-      {(error) => <p role="alert">{adminApiErrorMessage(error().code)}</p>}
+      {(error) => (
+        <p role="alert" class="admin-forum-status__error">
+          {t("admin-forum-error", { message: adminApiErrorMessage(error().code) })}
+        </p>
+      )}
     </Show>
   );
 }

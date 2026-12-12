@@ -94,7 +94,7 @@ export function AdminRecoveryTable(props: {
             fallback={
               <div class="admin-settlement__table-wrap">
                 <table
-                  class="admin-shell__table admin-auction-table"
+                  class="admin-shell__table admin-auction-table admin-card-table"
                   aria-label={t("admin-recovery-title")}
                 >
                   <TableColumns layout="admin-recovery" widths={[6, 27, 10, 18, 14, 12, 13]} />
@@ -183,7 +183,7 @@ function AdminRecoveryRow(props: {
       <td data-label={t("admin-recovery-actions")}>
         <TruncatedText value={actions()} size="wide" portal={true} />
       </td>
-      <td data-label={t("admin-recovery-commands")}>
+      <td class="admin-card-table__wide" data-label={t("admin-recovery-commands")}>
         <div class="admin-auction-actions">
           <For each={props.recovery.allowed_commands} keyed={false}>
             {(action) => (

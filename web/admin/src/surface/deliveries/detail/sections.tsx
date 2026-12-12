@@ -43,9 +43,7 @@ export function DeliverySummary(props: DeliverySummaryProps): JSX.Element {
       <h2 id="delivery-detail-summary-title">{t("delivery-detail-summary")}</h2>
       <dl class="admin-delivery-detail__grid">
         <dt>{t("delivery-id")}</dt>
-        <dd>
-          <TruncatedText value={delivery().id} portal />
-        </dd>
+        <dd class="admin-delivery-detail__id">{delivery().id}</dd>
         <dt>{t("delivery-type")}</dt>
         <dd>{deliveryDisplayType(delivery().origin_kind)}</dd>
         <dt>{t("delivery-origin-id")}</dt>

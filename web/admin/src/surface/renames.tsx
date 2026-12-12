@@ -34,7 +34,7 @@ import {
 import { type AdminActionFeedback, adminApiErrorMessage } from "./presentation";
 import { useRenamesQueryState } from "./query/renames";
 import { useSectionReads } from "./section-reads";
-import { SortableTh, type SortDirection, sortRows } from "./sort";
+import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "./sort";
 import { userCommandEntity } from "./users";
 
 /** 加载并展示改名历史安全投影；名称筛选与排序跟地址栏双向同步。 */
@@ -269,55 +269,70 @@ function RenameTable(props: {
     sortRenames(next, props.sort, props.direction);
     return next;
   });
+  const sortColumns = createValueMemo((): readonly (readonly [string, string])[] => [
+    ["previous", t("admin-renames-previous")],
+    ["next", t("admin-renames-next")],
+    ["actor", t("admin-renames-actor")],
+    ["created", t("admin-renames-created")],
+  ]);
   return (
-    <div class="admin-shell__table-wrap">
-      <table
-        class="admin-shell__table"
-        aria-busy={pending.anyBusy() ? "true" : "false"}
-        aria-label={t("page-renames-title")}
-      >
-        <TableColumns layout="admin-renames" widths={[21, 21, 9, 20, 20, 9]} />
-        <thead>
-          <tr>
-            <SortableTh
-              column="previous"
-              label={t("admin-renames-previous")}
-              active={props.sort}
-              direction={props.direction}
-              onSort={props.onSortChange}
-            />
-            <SortableTh
-              column="next"
-              label={t("admin-renames-next")}
-              active={props.sort}
-              direction={props.direction}
-              onSort={props.onSortChange}
-            />
-            <SortableTh
-              column="actor"
-              label={t("admin-renames-actor")}
-              active={props.sort}
-              direction={props.direction}
-              onSort={props.onSortChange}
-            />
-            <SortableTh
-              column="created"
-              label={t("admin-renames-created")}
-              active={props.sort}
-              direction={props.direction}
-              onSort={props.onSortChange}
-            />
-            <th scope="col">{t("admin-renames-reverted")}</th>
-            <th scope="col">{t("admin-users-actions")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <For each={sortedRenames()} keyed={(rename) => rename.id}>
-            {(rename) => <RenameRow rename={rename()} onSelect={props.onSelect} />}
-          </For>
-        </tbody>
-      </table>
-    </div>
+    <Show when={props.page.renames.length > 0}>
+      <MobileSortControl
+        columns={sortColumns()}
+        sort={props.sort}
+        direction={props.direction}
+        defaultOrderLabel={t("admin-sort-default-order")}
+        onSortChange={props.onSortChange}
+      />
+      <div class="admin-shell__table-wrap">
+        <table
+          class="admin-shell__table admin-card-table"
+          aria-busy={pending.anyBusy() ? "true" : "false"}
+          aria-label={t("page-renames-title")}
+        >
+          <TableColumns layout="admin-renames" widths={[21, 21, 9, 20, 20, 9]} />
+          <thead>
+            <tr>
+              <SortableTh
+                column="previous"
+                label={t("admin-renames-previous")}
+                active={props.sort}
+                direction={props.direction}
+                onSort={props.onSortChange}
+              />
+              <SortableTh
+                column="next"
+                label={t("admin-renames-next")}
+                active={props.sort}
+                direction={props.direction}
+                onSort={props.onSortChange}
+              />
+              <SortableTh
+                column="actor"
+                label={t("admin-renames-actor")}
+                active={props.sort}
+                direction={props.direction}
+                onSort={props.onSortChange}
+              />
+              <SortableTh
+                column="created"
+                label={t("admin-renames-created")}
+                active={props.sort}
+                direction={props.direction}
+                onSort={props.onSortChange}
+              />
+              <th scope="col">{t("admin-renames-reverted")}</th>
+              <th scope="col">{t("admin-users-actions")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <For each={sortedRenames()} keyed={(rename) => rename.id}>
+              {(rename) => <RenameRow rename={rename()} onSelect={props.onSelect} />}
+            </For>
+          </tbody>
+        </table>
+      </div>
+    </Show>
   );
 }
 
@@ -329,24 +344,24 @@ function RenameRow(props: {
   const pending = requirePendingCommands();
   return (
     <tr>
-      <td>
+      <td data-label={t("admin-renames-previous")}>
         <TruncatedText value={props.rename.previous_username} />
       </td>
-      <td>
+      <td data-label={t("admin-renames-next")}>
         <TruncatedText value={props.rename.next_username} />
       </td>
-      <td>
+      <td data-label={t("admin-renames-actor")}>
         <TruncatedText value={props.rename.actor} />
       </td>
-      <td>
+      <td data-label={t("admin-renames-created")}>
         <Time value={props.rename.created_at} />
       </td>
-      <td>
+      <td data-label={t("admin-renames-reverted")}>
         <Show when={props.rename.reverted_at !== null ? props.rename.reverted_at : null}>
           {(revertedAt) => <Time value={revertedAt()} />}
         </Show>
       </td>
-      <td>
+      <td class="admin-card-table__actions" data-label={t("admin-users-actions")}>
         <Show
           when={props.rename.reverted_at !== null}
           fallback={

@@ -93,23 +93,23 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
   return (
     <>
       <tr>
-        <td>
+        <td data-label={t("admin-users-username")}>
           <TruncatedText value={props.user.username} />
         </td>
-        <td>
+        <td data-label={t("admin-users-forum-account-id")}>
           <TruncatedText value={props.user.forum_account_id ?? t("admin-users-empty")} />
         </td>
-        <td>
+        <td data-label={t("admin-users-status")}>
           <span class="admin-users-badge">{statusLabel()}</span>
         </td>
-        <td class="admin-users-history-cell">
+        <td class="admin-users-history-cell" data-label={t("admin-users-blacklist-history")}>
           <BlacklistHistoryCell user={props.user} />
         </td>
-        <td>{props.user.blacklist_count}</td>
-        <td>
+        <td data-label={t("admin-users-blacklist-count")}>{props.user.blacklist_count}</td>
+        <td data-label={t("admin-users-created-at")}>
           <Time value={props.user.created_at} />
         </td>
-        <td>
+        <td class="admin-card-table__actions" data-label={t("admin-users-actions")}>
           <div class="admin-users-actions">
             <button
               type="button"

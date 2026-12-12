@@ -552,27 +552,31 @@
   }
 }
 
-/* 窄屏投递表改为逐条卡片；标题列保留在每格 data-label 中，详情仍进入完整行操作。 */
-@media screen and (max-width: 48rem) {
-  .admin-delivery-table-wrap {
+/* 表→卡片的共享规则：表格加 .admin-card-table，单元格补 data-label；整行单元格用 __wide（带分隔线）、
+   __actions（同 __wide 且不显示标签）、__title（无标签的标题格，排在最前）。触屏平板与手机同一布局。 */
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  .admin-delivery-table-wrap,
+  .admin-credentials-table-wrap,
+  .admin-users-table-wrap {
     overflow: visible;
   }
 
-  .admin-delivery-table {
+  .admin-card-table {
     display: block;
+    min-inline-size: 0;
   }
 
-  .admin-delivery-table colgroup,
-  .admin-delivery-table thead {
+  .admin-card-table colgroup,
+  .admin-card-table thead {
     display: none;
   }
 
-  .admin-delivery-table tbody {
+  .admin-card-table > tbody {
     display: grid;
     gap: var(--space-3);
   }
 
-  .admin-delivery-table tr {
+  .admin-card-table > tbody > tr {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2) var(--space-3);
@@ -582,89 +586,15 @@
     background: var(--color-surface);
   }
 
-  .admin-delivery-table td {
+  .admin-card-table > tbody > tr > td {
     display: block;
     min-inline-size: 0;
     padding: 0;
     border: 0;
   }
 
-  .admin-delivery-table td::before {
-    display: block;
-    margin-block-end: 0.1rem;
-    color: var(--color-text-muted);
-    font-size: var(--admin-text-small);
-    content: attr(data-label);
-  }
-
-  .admin-delivery-table td.admin-delivery-actions-cell {
-    grid-column: 1 / -1;
-    padding-block-start: var(--space-2);
-    border-block-start: var(--border-width) solid var(--color-border-subtle);
-  }
-
-  .admin-delivery-table td.admin-delivery-actions-cell::before {
-    display: none;
-  }
-
-  .admin-delivery-table tr.admin-delivery-dialog-row {
-    display: block;
-    padding: 0;
-    border: 0;
-    background: transparent;
-  }
-
-  .admin-delivery-table tr.admin-delivery-dialog-row > td {
-    display: block;
-  }
-
-  .admin-delivery-table tr.admin-delivery-dialog-row > td::before {
-    display: none;
-  }
-}
-
-/* 窄屏拍卖与审计表改为逐条卡片；行内 data-label 由既有单元格提供。 */
-@media screen and (max-width: 48rem) {
-  .admin-auction-table,
-  .admin-audit-table {
-    display: block;
-  }
-
-  .admin-auction-table colgroup,
-  .admin-auction-table thead,
-  .admin-audit-table colgroup,
-  .admin-audit-table thead {
-    display: none;
-  }
-
-  .admin-auction-table tbody,
-  .admin-audit-table tbody {
-    display: grid;
-    gap: var(--space-3);
-  }
-
-  .admin-auction-table tr,
-  .admin-audit-table tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-3);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-surface);
-  }
-
-  .admin-auction-table td,
-  .admin-audit-table td {
-    display: block;
-    min-inline-size: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  .admin-auction-table td::before,
-  .admin-auction-table .admin-settlement__line[data-label]::before,
-  .admin-audit-table td::before {
+  .admin-card-table > tbody > tr > td[data-label]::before,
+  .admin-auction-table .admin-settlement__line[data-label]::before {
     display: block;
     margin-block-end: 0.1rem;
     color: var(--color-text-muted);
@@ -676,164 +606,146 @@
     margin-block-start: var(--space-2);
   }
 
-  .admin-auction-table td:last-child,
-  .admin-audit-table__metadata {
+  .admin-card-table > tbody > tr > td:is(.admin-card-table__wide, .admin-card-table__actions),
+  .admin-credentials-table > tbody > tr > td:last-child {
     grid-column: 1 / -1;
     padding-block-start: var(--space-2);
     border-block-start: var(--border-width) solid var(--color-border-subtle);
   }
 
-  .admin-audit-table__metadata {
-    border-block-end: 0;
-  }
-}
-
-@media screen and (max-width: 48rem) {
-  .admin-credentials-table-wrap {
-    overflow: visible;
-  }
-
-  .admin-credentials-table {
-    display: block;
-  }
-
-  .admin-credentials-table colgroup,
-  .admin-credentials-table thead {
+  .admin-card-table > tbody > tr > td:is(.admin-card-table__actions, .admin-delivery-actions-cell)::before,
+  .admin-card-table > tbody > tr > td.admin-card-table__title::before {
     display: none;
   }
 
-  .admin-credentials-table tbody {
-    display: grid;
-    gap: var(--space-3);
+  .admin-card-table > tbody > tr > td.admin-card-table__full {
+    grid-column: 1 / -1;
   }
 
-  .admin-credentials-table tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-3);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-surface);
-  }
-
-  .admin-credentials-table td {
-    display: block;
-    min-inline-size: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  .admin-credentials-table td::before {
-    display: block;
-    margin-block-end: 0.1rem;
-    color: var(--color-text-muted);
-    font-size: var(--admin-text-small);
-    content: attr(data-label);
-  }
-
-  .admin-credentials-table td:last-child {
+  .admin-card-table > tbody > tr > td.admin-delivery-actions-cell {
     grid-column: 1 / -1;
     padding-block-start: var(--space-2);
     border-block-start: var(--border-width) solid var(--color-border-subtle);
   }
 
-  /* 改名弹窗行只承载对话框：不能套用卡片外框，td:last-child 的分隔线也要清掉。 */
-  .admin-credentials-table tr.admin-credentials-dialog-row {
+  .admin-card-table > tbody > tr > td.admin-card-table__title {
+    grid-column: 1 / -1;
+    order: -2;
+    font-weight: 600;
+  }
+
+  .admin-card-table > tbody > tr > td[data-empty="true"] {
+    display: none;
+  }
+
+  /* 弹窗行只承载对话框：不套卡片外框，也不显示标签与分隔线。 */
+  .admin-card-table > tbody > tr:is(.admin-delivery-dialog-row, .admin-credentials-dialog-row, .admin-users-dialog-row) {
     display: block;
     padding: 0;
     border: 0;
     background: transparent;
   }
 
-  .admin-credentials-table tr.admin-credentials-dialog-row > td {
+  .admin-card-table > tbody > tr:is(.admin-delivery-dialog-row, .admin-credentials-dialog-row, .admin-users-dialog-row) > td {
     display: block;
     padding: 0;
     border: 0;
   }
 
-  .admin-credentials-table tr.admin-credentials-dialog-row > td::before {
-    display: none;
-  }
-}
-
-@media screen and (max-width: 64rem) and (min-width: 48.01rem) {
-  .admin-delivery-search {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-/* 窄屏已配齐 data-label 的寄售与结算退件表改为双列卡片，并在所有卡片化表上解除单行截断。 */
-@media screen and (max-width: 48rem) {
-  .admin-consignment-list__table,
-  .admin-settlement-returns__table {
-    display: block;
-  }
-
-  .admin-consignment-list__table colgroup,
-  .admin-consignment-list__table thead,
-  .admin-settlement-returns__table colgroup,
-  .admin-settlement-returns__table thead {
+  .admin-card-table > tbody > tr:is(.admin-delivery-dialog-row, .admin-credentials-dialog-row, .admin-users-dialog-row) > td::before {
     display: none;
   }
 
-  .admin-consignment-list__table tbody,
-  .admin-settlement-returns__table tbody {
-    display: grid;
-    gap: var(--space-3);
-  }
-
-  .admin-consignment-list__table tr,
-  .admin-settlement-returns__table tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-3);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-surface);
-  }
-
-  .admin-consignment-list__table td,
-  .admin-settlement-returns__table td {
-    display: block;
-    min-inline-size: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  .admin-consignment-list__table td::before,
-  .admin-settlement-returns__table td::before {
-    display: block;
-    margin-block-end: 0.1rem;
-    color: var(--color-text-muted);
-    font-size: var(--admin-text-small);
-    content: attr(data-label);
-  }
-
-  .admin-consignment-list__table td:last-child,
-  .admin-settlement-returns__table td:last-child {
-    grid-column: 1 / -1;
-    padding-block-start: var(--space-2);
-    border-block-start: var(--border-width) solid var(--color-border-subtle);
-  }
-
-  .admin-shell
-    :is(
-      .admin-delivery-table,
-      .admin-auction-table,
-      .admin-audit-table,
-      .admin-credentials-table,
-      .admin-consignment-list__table,
-      .admin-settlement-returns__table
-    )
-    > tbody
-    > tr
-    > td:not([colspan]) {
+  /* 卡片里的短字段完整换行；仅审计的 ID 与元数据（.admin-audit-code）保留省略与点按提示。 */
+  .admin-shell .admin-card-table > tbody > tr > td:not([colspan]) {
     overflow: visible;
     text-overflow: clip;
     white-space: normal;
     overflow-wrap: break-word;
+  }
+
+  .admin-shell
+    .admin-card-table
+    > tbody
+    > tr
+    > td:not([colspan])
+    > :is(a, span, time, code, strong, small):not([role="tooltip"], .admin-audit-code) {
+    display: inline;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* 徽章与标签保持块状，避免被上面的 inline 重置压扁。 */
+  .admin-shell .admin-card-table > tbody > tr > td:not([colspan]) > :is(.admin-users-badge, .admin-audit-source, .admin-audit-result, .admin-auction-badge, .admin-auctions__status) {
+    display: inline-block;
+  }
+
+  .admin-shell .admin-card-table > tbody > tr > td:not([colspan]) :is(button, select, input) {
+    min-block-size: var(--size-target);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-shell .admin-card-table > tbody > tr > td:not([colspan]) a:not(.admin-btn-secondary) {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--size-target);
+  }
+
+  .admin-delivery-search__advanced-grid {
+    grid-template-columns: 1fr;
+    margin-block-start: var(--space-2);
+  }
+
+  :is(.admin-delivery-search__advanced, .admin-settlement-returns__intro) > summary {
+    display: list-item;
+    min-block-size: var(--size-target);
+    line-height: var(--size-target);
+  }
+
+  @supports selector(::details-content) {
+    .admin-delivery-search__advanced {
+      display: block;
+    }
+
+    .admin-delivery-search__advanced-grid {
+      display: grid;
+    }
+
+    .admin-delivery-search__advanced::details-content {
+      display: block;
+    }
+
+    :is(.admin-delivery-search__advanced, .admin-settlement-returns__intro):not([open])::details-content {
+      content-visibility: hidden;
+    }
+  }
+
+  .admin-users-filter > button,
+  .admin-delivery-search__actions > button,
+  .admin-settlement-returns__filters + button {
+    align-self: flex-end;
+    min-block-size: var(--size-target);
+  }
+
+  .admin-settlement-returns__filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-settlement-returns__filters select {
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .admin-forum-status__body > button {
+    min-block-size: var(--size-target);
+  }
+
+  .admin-card-table td.admin-auction-num {
+    text-align: start;
   }
 
   /* 未做卡片化的高密度表在窄屏开放触控横向滚动，避免被 table-layout: fixed 压成 ~45px 碎列。 */
@@ -842,12 +754,91 @@
     -webkit-overflow-scrolling: touch;
   }
 
-  .admin-users-table,
-  .admin-mail-table,
-  .admin-realtime-table,
   .admin-alert-console__table {
     min-inline-size: 42rem;
   }
 }
+
+/* 手机卡片内的动作排布：用户动作两列外露、危险动作整行后置并以间距分隔；场次与拍品动作同样把危险动作排在最后。 */
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  .admin-shell table td:not([colspan]) .admin-users-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  /* 危险动作排在最后一格，与其余动作用上缘分隔线区隔。 */
+  .admin-shell table td:not([colspan]) .admin-users-actions > .admin-btn-danger {
+    grid-column: auto;
+  }
+
+  /* 用户卡片：标签与值同行的小字，两列；从未封禁时隐藏“最近封禁理由”，把卡片压到约 220px。 */
+  .admin-users-table > tbody > tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .admin-users-table > tbody > tr > td[data-label]:not(.admin-card-table__actions) {
+    font-size: var(--admin-text-small);
+  }
+
+  .admin-users-table > tbody > tr > td[data-label]:not(.admin-card-table__actions)::before {
+    display: inline;
+    margin-inline-end: var(--space-1);
+    font-size: var(--admin-text-small);
+  }
+
+  @supports selector(:has(*)) {
+    .admin-users-table > tbody > tr > td.admin-users-history-cell:has(.admin-users-history-empty) {
+      display: none;
+    }
+  }
+
+  .admin-auctions__open-link {
+    justify-content: center;
+    padding: var(--admin-space-compact) var(--admin-space-button-inline);
+    border: var(--border-width) solid var(--color-accent);
+    border-radius: var(--admin-radius-button);
+    color: var(--color-accent);
+    text-decoration: none;
+  }
+
+  .admin-auctions__actions > .admin-btn-danger,
+  .admin-auction-actions > .admin-btn-danger {
+    order: 1;
+    margin-block-start: var(--space-2);
+  }
+
+  .admin-auction-actions button {
+    min-block-size: var(--size-target);
+  }
+
+  /* 返回链接与寄售详情的链接保证触控高度。 */
+  .admin-shell__back-link,
+  .admin-consignment-detail__back {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--size-target);
+  }
+}
+
+/* 手机布局内宽度 >= 40rem（平板、手机横屏）时卡片排两列。 */
+@media (min-width: 40rem) and ((max-width: 48rem) or ((max-width: 64rem) and (pointer: coarse))) {
+  .admin-card-table > tbody {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+@media screen and (max-width: 64rem) and (min-width: 30rem) {
+  .admin-delivery-search__advanced-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-delivery-search {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 }
 /* @layer mobile 到此结束：新增的手机规则必须写在层内，否则会越过共用样式的层叠顺序。 */

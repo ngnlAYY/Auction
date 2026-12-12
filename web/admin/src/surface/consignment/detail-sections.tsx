@@ -40,60 +40,90 @@ export function ListingDetailSections(props: {
     <>
       <div class="admin-panel admin-consignment-detail__record">
         <dl class="admin-delivery-detail__grid">
-          <dt>{t("consignment-seller")}</dt>
-          <dd>{record().seller_name}</dd>
-          <dt>{t("consignment-seller-id")}</dt>
-          {/* 免登录非寄售挂单没有站内账户，卖家名是登记人自填的游戏角色名。 */}
-          <dd>{record().seller_user_id ?? t("consignment-seller-unverified")}</dd>
-          <dt>{t("consignment-world")}</dt>
-          <dd>{adminWorldLabel(listing().world_id)}</dd>
-          <dt>{t("consignment-eid")}</dt>
-          <dd>{listing().external_equipment_id}</dd>
-          <dt>{t("consignment-mode")}</dt>
-          <dd>{t(listingModeKey(listing().mode))}</dd>
-          <dt>{t("consignment-price")}</dt>
-          <dd>{formatCreditAmountFull(listing().price)}</dd>
-          <dt>{t("consignment-stored-state")}</dt>
-          <dd>{t(listingStateKey(listing().stored_state))}</dd>
-          <dt>{t("consignment-effective-state")}</dt>
-          <dd>
-            {t(listingStateKey(listing().effective_state))}
-            <Show when={listing().effective_state === "rejected"}>
-              <div>{t(listingViewKey(view().kind))}</div>
-            </Show>
-            <Show when={listing().effective_reason}>
-              {(reason) => <div>{t(listingReasonKey(reason()))}</div>}
-            </Show>
-            <Show when={lookupFailure()}>
-              {(reason) => <div>{t(listingLookupReasonKey(reason()))}</div>}
-            </Show>
-            <Show when={progress()}>{(ready) => <ListingProgress progress={ready()} />}</Show>
-          </dd>
-          <dt>{t("delivery-detail-updated")}</dt>
-          <dd>
-            <Time value={listing().updated_at} />
-          </dd>
-          <dt>{t("consignment-expires")}</dt>
-          <dd>
-            <Time value={listing().expires_at} />
-          </dd>
+          <div class={"admin-consignment-detail__field"}>
+            <dt>{t("consignment-seller")}</dt>
+            <dd>{record().seller_name}</dd>
+          </div>
+          <div class={"admin-consignment-detail__field admin-consignment-detail__field--wide"}>
+            <dt>{t("consignment-seller-id")}</dt>
+            {/* 免登录非寄售挂单没有站内账户，卖家名是登记人自填的游戏角色名。 */}
+            <dd>{record().seller_user_id ?? t("consignment-seller-unverified")}</dd>
+          </div>
+          <div class={"admin-consignment-detail__field"}>
+            <dt>{t("consignment-world")}</dt>
+            <dd>{adminWorldLabel(listing().world_id)}</dd>
+          </div>
+          <div class={"admin-consignment-detail__field"}>
+            <dt>{t("consignment-eid")}</dt>
+            <dd>{listing().external_equipment_id}</dd>
+          </div>
+          <div class={"admin-consignment-detail__field"}>
+            <dt>{t("consignment-mode")}</dt>
+            <dd>{t(listingModeKey(listing().mode))}</dd>
+          </div>
+          <div class={"admin-consignment-detail__field"}>
+            <dt>{t("consignment-price")}</dt>
+            <dd>{formatCreditAmountFull(listing().price)}</dd>
+          </div>
+          <div class={"admin-consignment-detail__field"}>
+            <dt>{t("consignment-stored-state")}</dt>
+            <dd>{t(listingStateKey(listing().stored_state))}</dd>
+          </div>
+          <div class={"admin-consignment-detail__field admin-consignment-detail__field--wide"}>
+            <dt>{t("consignment-effective-state")}</dt>
+            <dd>
+              {t(listingStateKey(listing().effective_state))}
+              <Show when={listing().effective_state === "rejected"}>
+                <div>{t(listingViewKey(view().kind))}</div>
+              </Show>
+              <Show when={listing().effective_reason}>
+                {(reason) => <div>{t(listingReasonKey(reason()))}</div>}
+              </Show>
+              <Show when={lookupFailure()}>
+                {(reason) => <div>{t(listingLookupReasonKey(reason()))}</div>}
+              </Show>
+              <Show when={progress()}>{(ready) => <ListingProgress progress={ready()} />}</Show>
+            </dd>
+          </div>
+          <div class={"admin-consignment-detail__field"}>
+            <dt>{t("delivery-detail-updated")}</dt>
+            <dd>
+              <Time value={listing().updated_at} />
+            </dd>
+          </div>
+          <div class={"admin-consignment-detail__field"}>
+            <dt>{t("consignment-expires")}</dt>
+            <dd>
+              <Time value={listing().expires_at} />
+            </dd>
+          </div>
           <Show when={record().hold}>
             {(hold) => (
               <>
-                <dt>{t("consignment-hold-id")}</dt>
-                <dd>{hold().hold_id}</dd>
-                <dt>{t("consignment-hold-since")}</dt>
-                <dd>
-                  <Time value={hold().set_at} />
-                </dd>
+                <div
+                  class={"admin-consignment-detail__field admin-consignment-detail__field--wide"}
+                >
+                  <dt>{t("consignment-hold-id")}</dt>
+                  <dd>{hold().hold_id}</dd>
+                </div>
+                <div class={"admin-consignment-detail__field"}>
+                  <dt>{t("consignment-hold-since")}</dt>
+                  <dd>
+                    <Time value={hold().set_at} />
+                  </dd>
+                </div>
               </>
             )}
           </Show>
           <Show when={record().admin_delist_reason}>
             {(reason) => (
               <>
-                <dt>{t("consignment-delist-reason")}</dt>
-                <dd>{reason()}</dd>
+                <div
+                  class={"admin-consignment-detail__field admin-consignment-detail__field--wide"}
+                >
+                  <dt>{t("consignment-delist-reason")}</dt>
+                  <dd>{reason()}</dd>
+                </div>
               </>
             )}
           </Show>

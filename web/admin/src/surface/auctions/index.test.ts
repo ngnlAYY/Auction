@@ -61,3 +61,39 @@ test("auction_list_requests_a_fresh_snapshot_after_intake_settles", async () => 
     },
   );
 });
+
+test("auction_list_does_not_read_forum_status_until_the_panel_is_opened", async () => {
+  const { page } = await loadRenderModule<typeof import(".")>(
+    `${import.meta.dir}/index.tsx`,
+    "page",
+  );
+  const paths: string[] = [];
+  let forumReads = 0;
+  await withEditor(
+    () => createComponent(page, {}),
+    async (mounted) => {
+      await settleEditor();
+      // 论坛面板默认折叠，未展开前不得发起读取。
+      expect(forumReads).toBe(0);
+      expect(paths.length).toBeGreaterThan(0);
+      // 展开（toggle 事件带 open=true）后恰好读取一次。
+      const details = mounted.field("admin-forum-auction").parentElement?.parentElement;
+      expect(details?.tag).toBe("details");
+      const onToggle = details?.attributes.onToggle;
+      expect(typeof onToggle).toBe("function");
+      if (typeof onToggle === "function") {
+        onToggle({ currentTarget: { open: true } });
+      }
+      await settleEditor();
+      expect(forumReads).toBe(1);
+    },
+    async (path) => {
+      if (path === "/api/v1/admin/forum/sync-status") {
+        forumReads += 1;
+        return new Response(fixtureText("forum-sync-disabled"));
+      }
+      paths.push(path);
+      return new Response(fixtureText("auctions"));
+    },
+  );
+});

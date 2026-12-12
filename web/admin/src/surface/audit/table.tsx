@@ -48,8 +48,11 @@ export function AuditTable(props: {
         onSortChange={props.onSortChange}
       />
       <div class="admin-shell__table-wrap admin-audit-table-wrap">
-        <table class="admin-shell__table admin-audit-table" aria-label={t("page-audit-title")}>
-          <TableColumns layout="admin-audit" widths={[17, 12, 17, 14, 7, 7, 10, 16]} />
+        <table
+          class="admin-shell__table admin-audit-table admin-card-table"
+          aria-label={t("page-audit-title")}
+        >
+          <TableColumns layout="admin-audit" widths={[15, 9, 14, 12, 11, 12, 10, 17]} />
           <thead>
             <tr>
               <SortableTh
@@ -168,7 +171,7 @@ function AuditRow(props: { readonly record: AdminAuditRecord }): JSX.Element {
         <TruncatedText value={requestId()} className="admin-audit-table__value admin-audit-code" />
       </td>
       <td
-        class="admin-audit-table__metadata admin-audit-metadata"
+        class="admin-audit-table__metadata admin-audit-metadata admin-card-table__wide"
         data-label={t("admin-audit-metadata")}
       >
         <TruncatedText

@@ -63,13 +63,22 @@ function Detail(props: { readonly listingId: string }): JSX.Element {
     return result !== null && !result.ok ? result.error : null;
   });
 
+  const heading = createValueMemo(() => {
+    const current = projection();
+    return current === null
+      ? t("delivery-detail-open")
+      : t("consignment-detail-heading", { eid: current.record.listing.external_equipment_id });
+  });
+
   return (
     <section class="admin-consignment-detail" aria-labelledby="consignment-detail-title">
       <div class="admin-consignment-detail__header">
         <h1 id="consignment-detail-title" tabindex="-1">
-          {t("delivery-detail-open")}
+          {heading()}
         </h1>
-        <Link href="/consignment">{t("consignment-admin-title")}</Link>
+        <Link class="admin-consignment-detail__back" href="/consignment">
+          {t("consignment-admin-title")}
+        </Link>
         <Show when={projection()}>
           <button type="button" onClick={() => advanceCommandReload(refresh)}>
             {t("admin-record-refresh")}
@@ -127,20 +136,26 @@ function Detail(props: { readonly listingId: string }): JSX.Element {
           {(current) => (
             <>
               <ListingDetailSections detail={current()} />
-              <DelistAction
-                record={current().record}
-                commands={commands}
-                currentRead={() => projection() !== null}
-                readGeneration={() => (projection() !== null ? refresh() : null)}
-                onFeedback={(result) => feedback.set(result)}
-              />
-              <ReleaseHoldAction
-                record={current().record}
-                commands={commands}
-                currentRead={() => projection() !== null}
-                readGeneration={() => (projection() !== null ? refresh() : null)}
-                onFeedback={(result) => feedback.set(result)}
-              />
+              <section
+                class="admin-panel admin-consignment-detail__operations"
+                aria-labelledby="consignment-operations-title"
+              >
+                <h2 id="consignment-operations-title">{t("consignment-operations")}</h2>
+                <DelistAction
+                  record={current().record}
+                  commands={commands}
+                  currentRead={() => projection() !== null}
+                  readGeneration={() => (projection() !== null ? refresh() : null)}
+                  onFeedback={(result) => feedback.set(result)}
+                />
+                <ReleaseHoldAction
+                  record={current().record}
+                  commands={commands}
+                  currentRead={() => projection() !== null}
+                  readGeneration={() => (projection() !== null ? refresh() : null)}
+                  onFeedback={(result) => feedback.set(result)}
+                />
+              </section>
               <Show when={current().record.position}>
                 {(position) => (
                   <PositionLossEntry

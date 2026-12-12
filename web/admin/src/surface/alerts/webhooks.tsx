@@ -80,7 +80,10 @@ export function WebhookTable(props: { readonly refresh: Cell<number> }): JSX.Ele
           <section>
             <h3>{t("alert-webhooks-title")}</h3>
             <div class="admin-shell__table-wrap">
-              <table class="admin-shell__table" aria-label={t("alert-webhooks-title")}>
+              <table
+                class="admin-shell__table admin-card-table"
+                aria-label={t("alert-webhooks-title")}
+              >
                 <thead>
                   <tr>
                     <th scope="col">{t("alert-webhooks-status")}</th>

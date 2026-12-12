@@ -81,7 +81,7 @@ export function bids(bids: readonly AdminPlayerSupportBidResponse[]): JSX.Elemen
         when={bids.length === 0}
         fallback={
           <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table">
+            <table class="admin-shell__table admin-card-table">
               <TableColumns layout="admin-support-bids" widths={[18, 10, 10, 12, 12, 18, 20]} />
               <thead>
                 <tr>
@@ -135,7 +135,7 @@ export function deals(deals: readonly AdminPlayerSupportDealResponse[]): JSX.Ele
         when={deals.length === 0}
         fallback={
           <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table">
+            <table class="admin-shell__table admin-card-table">
               <TableColumns layout="admin-support-deals" widths={[18, 26, 10, 10, 14, 22]} />
               <thead>
                 <tr>
@@ -195,7 +195,7 @@ export function obligations(
         when={obligations.length === 0}
         fallback={
           <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table">
+            <table class="admin-shell__table admin-card-table">
               <TableColumns
                 layout="admin-support-obligations"
                 widths={[18, 16, 10, 12, 12, 14, 18]}
@@ -276,7 +276,7 @@ export function deliveries(deliveries: readonly Delivery[]): JSX.Element {
         when={deliveries.length === 0}
         fallback={
           <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table">
+            <table class="admin-shell__table admin-card-table">
               <TableColumns
                 layout="admin-support-deliveries"
                 widths={[10, 20, 14, 12, 12, 12, 20]}
@@ -366,7 +366,7 @@ export function notifications(
         when={notifications.length === 0}
         fallback={
           <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table">
+            <table class="admin-shell__table admin-card-table">
               <TableColumns
                 layout="admin-support-notifications"
                 widths={[18, 10, 14, 12, 12, 18, 16]}

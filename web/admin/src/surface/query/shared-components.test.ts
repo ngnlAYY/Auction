@@ -45,7 +45,7 @@ test("开发模式挂载 Admin 用户页时共享列与分页无非跟踪读取�
       return okReply({ users: [], pagination: { page: 1, page_size: 10, total: 11 } });
     },
     ({ document }) => {
-      expect(document.querySelector("col")?.getAttribute("style")).toBe("width: 12.000000%");
+      expect(document.querySelector("col")?.getAttribute("style")).toBe("width: 11.000000%");
       expect(
         document.find((node) => node.tag === "input" && node.getAttribute("name") === "page")
           ?.value,

@@ -86,7 +86,10 @@ export function CredentialTable(props: CredentialTableProps): JSX.Element {
         onSortChange={props.onSortChange}
       />
       <div class="admin-credentials-table-wrap">
-        <table class="admin-credentials-table" aria-label={t("page-credentials-title")}>
+        <table
+          class="admin-credentials-table admin-card-table"
+          aria-label={t("page-credentials-title")}
+        >
           {/* 列序：名称、世界、类型、状态、轮换时间、使用时间、导入者、操作；五个操作按钮允许换行。 */}
           <TableColumns layout="admin-credentials" widths={[13, 7, 10, 7, 14, 14, 6, 29]} />
           <thead>

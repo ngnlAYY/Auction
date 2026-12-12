@@ -12,7 +12,7 @@ import { createEffect, For, Show, untrack } from "solid-js";
 import type { AdminUser, AdminUserPage, AdminUserStatusFilter } from "../../api/users";
 import { AdminPager, type AdminPagination } from "../pagination";
 import type { AdminActionFeedback } from "../presentation";
-import { SortableTh, type SortDirection, sortRows } from "../sort";
+import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "../sort";
 import { useFocusField } from "../validation";
 import { parseStatusFilter, statusFilterValue } from "./dialogs";
 import {
@@ -202,6 +202,12 @@ export interface AdminUserTableProps {
 /** 用户表格；排序在浏览器内对当前页副本进行，不改变服务端返回对象。 */
 export function AdminUserTable(props: AdminUserTableProps): JSX.Element {
   const isEmpty = createValueMemo(() => props.page.users.length === 0);
+  const sortColumns = createValueMemo((): readonly (readonly [string, string])[] => [
+    ["username", t("admin-users-username")],
+    ["status", t("admin-users-status")],
+    ["blacklist_count", t("admin-users-blacklist-count")],
+    ["created_at", t("admin-users-created-at")],
+  ]);
   const users = createRefMemo(() => {
     const rows = [...props.page.users];
     sortUsers(rows, props.sort, props.direction);
@@ -209,10 +215,17 @@ export function AdminUserTable(props: AdminUserTableProps): JSX.Element {
   });
   return (
     <>
+      <MobileSortControl
+        columns={sortColumns()}
+        sort={props.sort}
+        direction={props.direction}
+        defaultOrderLabel={t("admin-sort-default-order")}
+        onSortChange={props.onSortChange}
+      />
       <div class="admin-users-table-wrap">
-        <table class="admin-users-table" aria-label={t("page-users-title")}>
+        <table class="admin-users-table admin-card-table" aria-label={t("page-users-title")}>
           {/* 列序：名称、论坛 ID、状态、封禁理由、次数、注册时间、操作；为四个操作按钮预留同排空间。 */}
-          <TableColumns layout="admin-users" widths={[12, 10, 7, 13, 9, 13, 36]} />
+          <TableColumns layout="admin-users" widths={[11, 9, 9, 12, 8, 16, 35]} />
           <thead>
             <tr>
               <SortableTh

@@ -186,7 +186,10 @@ function OverdueList(props: OverdueListProps): JSX.Element {
         })}
       </p>
       <div class="admin-shell__table-wrap">
-        <table class="admin-shell__table" aria-labelledby="dashboard-fulfillment-overdue-title">
+        <table
+          class="admin-shell__table admin-card-table"
+          aria-labelledby="dashboard-fulfillment-overdue-title"
+        >
           <thead>
             <tr>
               <th scope="col">{t("dashboard-fulfillment-overdue-lot")}</th>

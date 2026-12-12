@@ -156,6 +156,24 @@
     table-layout: fixed;
   }
 
+  /* dt/dd 成对包进 div 以便手机分栏；桌面用 contents 保持原有两列网格。 */
+  .admin-consignment-detail__field {
+    display: contents;
+  }
+
+  /* 更新时间、状态徽标与卖家备注允许换行，避免在 1280-1440 宽度被省略号裁掉。 */
+  .admin-consignment-list__table td:last-child,
+  .admin-consignment-list__table td:nth-child(6),
+  .admin-consignment-list__table td:first-child {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-consignment-list__table td > .admin-delivery-badge,
+  .admin-consignment-list__table td > span {
+    white-space: normal;
+  }
+
   .admin-consignment-list__table .admin-consignment-list__price {
     text-align: end;
     font-variant-numeric: tabular-nums;
@@ -431,6 +449,7 @@
     .admin-consignment-list__nav {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: stretch;
     }
 
     .admin-consignment-list__nav-link {
@@ -439,18 +458,126 @@
       text-align: center;
     }
 
+    /* 世界、挂单模式、状态并排两列，卖家编号与应用键同行，筛选区压到约 200px。 */
     .admin-consignment-filters {
       display: grid;
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       align-items: stretch;
+      gap: var(--space-2) var(--space-3);
     }
 
     .admin-consignment-filters__seller {
-      grid-template-columns: minmax(0, 1fr);
+      display: grid;
+      grid-column: 1 / -1;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-2);
+      align-items: end;
+    }
+
+    .admin-consignment-filters__seller > label,
+    .admin-consignment-filters__seller > p {
+      grid-column: 1 / -1;
+    }
+
+    .admin-consignment-filters__seller > input {
+      min-inline-size: 0;
     }
 
     .admin-consignment-filters__clear {
+      grid-column: 1 / -1;
       justify-self: stretch;
+    }
+
+    /* 寄售详情：每个字段标签在上、值在下，两列排布；UUID 与长状态整行。 */
+    .admin-consignment-detail__record .admin-delivery-detail__grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2) var(--space-3);
+    }
+
+    .admin-consignment-detail__field {
+      display: block;
+      min-inline-size: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .admin-consignment-detail__field--wide {
+      grid-column: 1 / -1;
+    }
+
+    .admin-consignment-detail__record .admin-consignment-detail__field > dt {
+      color: var(--color-text-muted);
+      font-size: var(--admin-text-small);
+    }
+
+    .admin-consignment-detail__record .admin-consignment-detail__field > dd {
+      margin: 0;
+    }
+
+    .admin-consignment-detail__back {
+      display: inline-flex;
+      align-items: center;
+      min-block-size: var(--size-target);
+    }
+
+    /* 列表卡片：编号与装备名整行，状态与价格同行，其余小字；价格靠左。 */
+    .admin-consignment-list__table.admin-card-table > tbody > tr {
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+    }
+
+    .admin-consignment-list__table.admin-card-table > tbody > tr > td {
+      grid-column: span 4;
+      font-size: var(--admin-text-small);
+    }
+
+    .admin-consignment-list__table.admin-card-table > tbody > tr > td.admin-consignment-list__eid {
+      display: flex;
+      flex-flow: row wrap;
+      align-items: center;
+      column-gap: var(--space-3);
+      grid-column: 1 / -1;
+      order: -3;
+      font-size: var(--admin-text-table);
+    }
+
+    .admin-consignment-list__table.admin-card-table > tbody > tr > td:last-child {
+      display: flex;
+      grid-column: 1 / -1;
+      gap: var(--space-2);
+    }
+
+    .admin-consignment-list__table.admin-card-table > tbody > tr > td:last-child::before {
+      margin-block-end: 0;
+    }
+
+    /* 标签与值同行：去掉每格独立的标签行，把卡片压到约 170px；卖家未验证的备注在手机上隐藏。 */
+    .admin-consignment-list__table.admin-card-table > tbody > tr > td[data-label]:not(.admin-consignment-list__eid, .admin-consignment-list__state, .admin-consignment-list__price)::before {
+      display: inline;
+      margin-inline-end: var(--space-1);
+    }
+
+    .admin-consignment-list__table.admin-card-table > tbody > tr > td:first-child > div {
+      display: none;
+    }
+
+    .admin-consignment-list__table.admin-card-table > tbody > tr > td.admin-consignment-list__state::before,
+    .admin-consignment-list__table.admin-card-table > tbody > tr > td.admin-consignment-list__price::before {
+      display: none;
+    }
+
+    .admin-consignment-list__table.admin-card-table > tbody > tr > td.admin-consignment-list__eid::before {
+      display: none;
+    }
+
+    .admin-consignment-list__table.admin-card-table > tbody > tr > td.admin-consignment-list__state {
+      grid-column: span 7;
+      order: -2;
+    }
+
+    .admin-consignment-list__table.admin-card-table > tbody > tr > td.admin-consignment-list__price {
+      grid-column: span 5;
+      order: -1;
+      font-size: var(--admin-text-table);
+      font-weight: 600;
     }
 
     .admin-consignment-list__table .admin-consignment-list__price {
