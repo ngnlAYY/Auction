@@ -213,7 +213,8 @@ test("取消打开既有确认对话框，返回不发包；确认后以原版�
   controlEvent(page.button(WITHDRAW), "onClick");
   expect(page.text()).toContain("Cancel this listing?");
   expect(transport.requests.filter(isWrite)).toHaveLength(0);
-  controlEvent(page.button("Cancel"), "onClick");
+  // 头部关闭按钮只显示图标“×”，可访问名称仍是“Cancel”。
+  controlEvent(page.button("×"), "onClick");
   expect(page.form(WITHDRAW)).toBeNull();
   expect(transport.requests.filter(isWrite)).toHaveLength(0);
   controlEvent(page.button(WITHDRAW), "onClick");

@@ -3289,16 +3289,26 @@
   margin-block-end: var(--space-1);
 }
 
+/* 卡内多个徽标并排换行，标签独占末行，窄卡里不再把每个徽标与标签各折成一行。 */
 .admin-dashboard-panel .admin-dashboard-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: start;
   padding: var(--admin-space-compact) var(--space-2);
-  gap: var(--admin-space-tiny);
+  gap: var(--admin-space-tiny) var(--space-2);
   border-inline-start-width: var(--border-width);
   box-shadow: none;
 }
 
 .admin-dashboard-panel .admin-dashboard-value {
+  min-inline-size: 0;
   font-size: var(--text-base);
   overflow-wrap: anywhere;
+}
+
+.admin-dashboard-panel .admin-dashboard-card > .admin-dashboard-label {
+  flex: 1 0 100%;
 }
 
 .admin-dashboard-panel .admin-dashboard-cards--timestamps {

@@ -441,14 +441,10 @@
     padding-block: var(--space-2);
   }
 
-  /* 顶栏退出按钮与语言下拉：文字不折行，语言名完整显示（共享规则把 select 限在 5.5rem）。 */
+  /* 顶栏退出按钮文字不折行；语言下拉宽度由共享 console.css 的手机 ticker 规则统一给出。 */
   .admin-console .console-ticker .admin-shell__logout {
     min-block-size: var(--size-target);
     white-space: nowrap;
-  }
-
-  .admin-console .console-ticker .language-picker__select {
-    max-inline-size: 7.5rem;
   }
 
   .admin-console .console-ticker__right {

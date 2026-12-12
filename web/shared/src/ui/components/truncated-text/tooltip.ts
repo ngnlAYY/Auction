@@ -67,10 +67,12 @@ export function showTooltip(
   }
 
   const rectangle = element.getBoundingClientRect();
+  // 包含块祖先只在浮层打开时检测一次并缓存，逐帧只读取其矩形，不再反复 getComputedStyle。
+  const containingBlock = request.portal ? null : findFixedContainingBlock(element);
   const position = positionTooltip(
     rectangle,
     tooltipViewportBounds(),
-    request.portal ? ORIGIN : containingBlockOrigin(element),
+    blockOrigin(containingBlock),
   );
   if (
     request.portal &&
@@ -111,11 +113,7 @@ export function showTooltip(
         }
         // 定位结果相同时保持应用基准，同时避免静止帧重复读取祖先样式。
         checked = current;
-        const next = positionTooltip(
-          current,
-          viewport,
-          request.portal ? ORIGIN : containingBlockOrigin(element),
-        );
+        const next = positionTooltip(current, viewport, blockOrigin(containingBlock));
         if (!structuralEquals(next, interaction.position.peek())) {
           const popup = interaction.portal.peek();
           if (popup !== null) positionPortal(popup, next);
@@ -210,16 +208,20 @@ const ORIGIN: readonly [number, number] = [0, 0];
 /**
  * 站内（非传送门）浮层是 position: fixed，但祖先带 contain: layout/paint、transform、filter 等时，
  * 它们会成为 fixed 的包含块，left/top 改按该祖先的内边距盒起算，浮层会整体右移而被视口右缘裁切。
- * 返回最近一个这样的祖先内边距盒左上角的视口坐标；没有则为 [0, 0]（以视口为基准）。
+ * 返回最近一个这样的祖先；其内边距盒左上角（blockOrigin）即偏移，没有则以视口为基准。
  */
-function containingBlockOrigin(element: Element): readonly [number, number] {
-  if (typeof window === "undefined" || typeof window.getComputedStyle !== "function") return ORIGIN;
+function findFixedContainingBlock(element: Element): Element | null {
+  if (typeof window === "undefined" || typeof window.getComputedStyle !== "function") return null;
   for (let ancestor = element.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
-    if (!establishesFixedContainingBlock(window.getComputedStyle(ancestor))) continue;
-    const box = ancestor.getBoundingClientRect();
-    return [box.left + (ancestor.clientLeft || 0), box.top + (ancestor.clientTop || 0)];
+    if (establishesFixedContainingBlock(window.getComputedStyle(ancestor))) return ancestor;
   }
-  return ORIGIN;
+  return null;
+}
+
+function blockOrigin(block: Element | null): readonly [number, number] {
+  if (block === null) return ORIGIN;
+  const box = block.getBoundingClientRect();
+  return [box.left + (block.clientLeft || 0), box.top + (block.clientTop || 0)];
 }
 
 function establishesFixedContainingBlock(style: CSSStyleDeclaration): boolean {

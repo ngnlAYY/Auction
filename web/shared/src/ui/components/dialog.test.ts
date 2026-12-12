@@ -180,3 +180,25 @@ test("在无宿主上下文按 Escape 时不重新求值依赖 context 的懒 bu
     else Object.defineProperty(globalThis, "jsx", previous);
   }
 });
+
+test("头部关闭按钮只显示图标，可访问名称取 closeLabel，避免与底部取消重复", () => {
+  const buttons: { readonly "aria-label"?: string; readonly children?: unknown }[] = [];
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "jsx");
+  Object.defineProperty(globalThis, "jsx", {
+    configurable: true,
+    value(tag: unknown, props: { readonly children?: unknown; readonly "aria-label"?: string }) {
+      if (tag === "button") buttons.push(props);
+      return props.children ?? null;
+    },
+  });
+  try {
+    Dialog({ title: "Title", closeLabel: "Cancel", onClose: () => {}, children: null });
+  } finally {
+    if (previous === undefined) Reflect.deleteProperty(globalThis, "jsx");
+    else Object.defineProperty(globalThis, "jsx", previous);
+  }
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0]?.["aria-label"]).toBe("Cancel");
+  // 按钮内容是 aria-hidden 的图标“×”，不再渲染 closeLabel 文本。
+  expect(String(JSON.stringify(buttons[0]?.children ?? null))).not.toContain("Cancel");
+});
