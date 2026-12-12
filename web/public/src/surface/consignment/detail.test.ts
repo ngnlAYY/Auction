@@ -255,22 +255,15 @@ test("装备面板拆分属性主值与基础值 span 且保留 DOMText，非可
     }),
   );
   const categoryBadge = page.find(
-    (node) =>
-      typeof node.attributes.class === "string" &&
-      node.attributes.class.includes("public-consignment-equipment__category-badge"),
+    (node) => node.attributes.class === "ui-badge" && DOMText(node) === "Staffs",
   );
   expect(categoryBadge).not.toBeNull();
   expect(DOMText(categoryBadge)).toBe("Staffs");
-  expect(
-    page.find(
-      (node) =>
-        node.attributes.class === "public-consignment-badge public-consignment-badge--untradeable",
-    ),
-  ).toBeNull();
+  expect(page.find((node) => node.attributes.class === "ui-badge ui-badge--danger")).toBeNull();
   const statDds = page.find(
     (node) =>
       node.tag === "dd" &&
-      node.attributes.class === "public-consignment-equipment__stat-dd" &&
+      node.attributes.class === "ui-kv__value public-consignment-equipment__stat-dd" &&
       DOMText(node) === "-2.25(0)",
   );
   expect(statDds).not.toBeNull();
@@ -282,8 +275,7 @@ test("装备面板拆分属性主值与基础值 span 且保留 DOMText，非可
   equipment.set({ ...detail().equipment, tradeable: false });
   flush();
   const untradeableBadge = page.find(
-    (node) =>
-      node.attributes.class === "public-consignment-badge public-consignment-badge--untradeable",
+    (node) => node.attributes.class === "ui-badge ui-badge--danger",
   );
   expect(DOMText(untradeableBadge)).toBe("This equipment cannot be traded.");
 });

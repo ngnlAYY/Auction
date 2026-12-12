@@ -5,6 +5,7 @@ import type {
   PublicListingStateV2,
 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { rustTrim } from "@auction/web-shared/text";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 
@@ -67,18 +68,27 @@ export function nextCatalogSort(
   return sort === "price_asc" ? "price_desc" : "price_asc";
 }
 
-/** 公开寄售挂单状态的徽标样式类。 */
-export function stateBadgeClass(state: PublicListingStateV2): string {
+/** 公开寄售挂单状态的徽标样式类；`wrap` 供窄列表格单元格换行显示完整状态文字。 */
+export function stateBadgeClass(state: PublicListingStateV2, wrap = false): string {
   switch (state) {
     case "available":
-      return "public-consignment-badge public-consignment-badge--available public-consignment-badge--live";
+      return badgeClass("ok", { wrap });
     case "awaiting_deposit":
-      return "public-consignment-badge public-consignment-badge--awaiting-deposit";
-    case "displayed":
-      return "public-consignment-badge public-consignment-badge--displayed";
+      return badgeClass("warn", { wrap });
     default:
-      return "public-consignment-badge";
+      return badgeClass("neutral", { wrap });
   }
+}
+
+/** “开放砍价”徽标（信息语气）。 */
+export const OFFERS_BADGE_CLASS = badgeClass("info");
+
+/** 不可交易徽标（危险语气）。 */
+export const UNTRADEABLE_BADGE_CLASS = badgeClass("danger");
+
+/** 挂单模式徽标：代管用信息语气，直售用中性。 */
+export function modeBadgeClass(mode: "consigned" | "direct"): string {
+  return badgeClass(mode === "consigned" ? "info" : "neutral");
 }
 
 /** 判断点击事件目标是否位于行内交互控件中，避免误触打开预览抽屉。 */
@@ -121,7 +131,7 @@ export function buildCatalogRowPresentation(listing: ListingSummaryV2): CatalogR
     priceLabel,
     fullPrice,
     abbreviatedPrice: priceLabel !== `${fullPrice}c`,
-    stateBadgeClass: stateBadgeClass(listing.state),
+    stateBadgeClass: stateBadgeClass(listing.state, true),
     stateLabel: publicListingStateLabel(listing.state),
     noticeText: listingNoticeText(listing),
     purchaseHref: purchaseHref(listing.listing_id),

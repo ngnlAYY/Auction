@@ -27,7 +27,9 @@ import {
   ariaSortValue,
   buildCatalogRowPresentation,
   isInteractiveTarget,
+  modeBadgeClass,
   nextCatalogSort,
+  OFFERS_BADGE_CLASS,
   sortArrowDirection,
 } from "./catalog-model";
 import {
@@ -43,35 +45,6 @@ import { createPreviewFocusOrigin, findNameLink } from "./preview-focus";
 import { ConsignmentCapabilityGate, ConsignmentEmpty, ConsignmentReadNotice } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
 
-function SortArrowIcon(props: { readonly direction: "asc" | "desc" | "none" }): JSX.Element {
-  return (
-    <svg
-      class={
-        props.direction === "none"
-          ? "public-consignment-catalog__sort-icon"
-          : "public-consignment-catalog__sort-icon public-consignment-catalog__sort-icon--active"
-      }
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.5"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <Show when={props.direction === "asc"}>
-        <path d="M8 12V4M4.5 7.5 8 4l3.5 3.5" />
-      </Show>
-      <Show when={props.direction === "desc"}>
-        <path d="M8 4v8M4.5 8.5 8 12l3.5-3.5" />
-      </Show>
-      <Show when={props.direction === "none"}>
-        <path d="M5.5 6 8 3.5 10.5 6M5.5 10 8 12.5 10.5 10" />
-      </Show>
-    </svg>
-  );
-}
-
 function ListingTable(props: {
   readonly items: readonly ListingSummaryV2[];
   readonly visibility: ConsignmentColumnVisibility;
@@ -86,8 +59,11 @@ function ListingTable(props: {
   const priceDirection = createValueMemo(() => sortArrowDirection(props.sort, "price"));
 
   return (
-    <div class="public-consignment-catalog__table-wrap">
-      <table class="public-consignment-catalog__table" aria-label={t("consignment-catalog")}>
+    <div class="ui-table-wrap public-consignment-catalog__table-wrap">
+      <table
+        class="ui-table ui-table--sticky-head ui-card-table ui-card-table--compact ui-card-table--cols-2 public-consignment-catalog__table"
+        aria-label={t("consignment-catalog")}
+      >
         <TableColumns layout="public-consignment-catalog" widths={widths()} />
         <thead>
           <tr>
@@ -109,15 +85,14 @@ function ListingTable(props: {
               scope="col"
               hidden={!consignmentColumnVisible(props.visibility, "level")}
               aria-sort={ariaSortValue(levelDirection())}
-              class="public-consignment-catalog__number"
+              class="ui-table__num public-consignment-catalog__number"
             >
               <button
                 type="button"
-                class="public-consignment-catalog__sort-btn public-consignment-catalog__sort-btn--number"
+                class="ui-table__sort"
                 onClick={() => props.onSort(nextCatalogSort(props.sort, "level"))}
               >
                 <span title={t("catalog-level")}>{t("catalog-level")}</span>
-                <SortArrowIcon direction={levelDirection()} />
               </button>
             </th>
             <th
@@ -145,15 +120,14 @@ function ListingTable(props: {
               scope="col"
               hidden={!consignmentColumnVisible(props.visibility, "price")}
               aria-sort={ariaSortValue(priceDirection())}
-              class="public-consignment-catalog__number"
+              class="ui-table__num public-consignment-catalog__number"
             >
               <button
                 type="button"
-                class="public-consignment-catalog__sort-btn public-consignment-catalog__sort-btn--number"
+                class="ui-table__sort"
                 onClick={() => props.onSort(nextCatalogSort(props.sort, "price"))}
               >
                 <span title={t("consignment-price")}>{t("consignment-price")}</span>
-                <SortArrowIcon direction={priceDirection()} />
               </button>
             </th>
             <th
@@ -166,7 +140,7 @@ function ListingTable(props: {
             <th
               scope="col"
               hidden={!consignmentColumnVisible(props.visibility, "actions")}
-              class="public-consignment-catalog__actions-head"
+              class="ui-table__actions public-consignment-catalog__actions-head"
               title={t("catalog-actions")}
             >
               {t("catalog-actions")}
@@ -247,7 +221,7 @@ function ListingRow(props: {
         <TruncatedText value={view().categoryLabel} portal={true} />
       </td>
       <td
-        class="public-consignment-catalog__number"
+        class="ui-table__num public-consignment-catalog__number"
         hidden={!consignmentColumnVisible(props.visibility, "level")}
         data-label={t("catalog-level")}
       >
@@ -263,14 +237,7 @@ function ListingRow(props: {
         hidden={!consignmentColumnVisible(props.visibility, "mode")}
         data-label={t("consignment-mode")}
       >
-        <span
-          title={view().modeLabel}
-          class={
-            props.listing.mode === "consigned"
-              ? "public-consignment-mode-pill public-consignment-mode-pill--consigned"
-              : "public-consignment-mode-pill public-consignment-mode-pill--direct"
-          }
-        >
+        <span title={view().modeLabel} class={modeBadgeClass(props.listing.mode)}>
           {view().modeLabel}
         </span>
       </td>
@@ -281,7 +248,7 @@ function ListingRow(props: {
         <TruncatedText value={view().sellerLabel} portal={true} />
       </td>
       <td
-        class="public-consignment-catalog__number public-consignment-catalog__price-cell"
+        class="ui-table__num public-consignment-catalog__number public-consignment-catalog__price-cell"
         hidden={!consignmentColumnVisible(props.visibility, "price")}
         data-label={t("consignment-price")}
       >
@@ -303,10 +270,7 @@ function ListingRow(props: {
               {view().stateLabel}
             </span>
             <Show when={allowOffers()}>
-              <span
-                class="public-consignment-badge public-consignment-badge--offers"
-                title={t("consignment-offers-enabled-badge")}
-              >
+              <span class={OFFERS_BADGE_CLASS} title={t("consignment-offers-enabled-badge")}>
                 {t("consignment-offers-enabled-badge")}
               </span>
             </Show>
@@ -327,13 +291,13 @@ function ListingRow(props: {
         </div>
       </td>
       <td
-        class="public-consignment-catalog__actions-cell"
+        class="ui-table__actions public-consignment-catalog__actions-cell"
         hidden={!consignmentColumnVisible(props.visibility, "actions")}
         data-label={t("catalog-actions")}
       >
         <div class="public-consignment-catalog__row-actions">
           <button
-            class="public-consignment-catalog__preview"
+            class="ui-button ui-button--icon ui-button--sm public-consignment-catalog__preview"
             type="button"
             aria-haspopup="dialog"
             aria-pressed={props.active ? "true" : "false"}
@@ -346,12 +310,15 @@ function ListingRow(props: {
           >
             <PreviewEyeIcon />
           </button>
-          <Link class="public-consignment-catalog__action" href={view().detailsHref}>
+          <Link
+            class="ui-button ui-button--sm public-consignment-catalog__action"
+            href={view().detailsHref}
+          >
             {t("catalog-view")}
           </Link>
           <Show when={purchasable()}>
             <Link
-              class="public-consignment-catalog__action public-consignment-catalog__action--primary"
+              class="ui-button ui-button--sm ui-button--primary public-consignment-catalog__action"
               href={view().purchaseHref}
             >
               {t("consignment-purchase-action")}
@@ -488,12 +455,7 @@ export function ConsignmentCatalog(): JSX.Element {
                       <>
                         <Show
                           when={value().items.length > 0}
-                          fallback={
-                            <div class="public-consignment-catalog__empty">
-                              <ConsignmentEmpty title={t("consignment-empty")} />
-                              {/* 重置入口只保留筛选摘要栏里的一个，空态不重复渲染。 */}
-                            </div>
-                          }
+                          fallback={<ConsignmentEmpty title={t("consignment-empty")} />}
                         >
                           <ListingTable
                             items={value().items}

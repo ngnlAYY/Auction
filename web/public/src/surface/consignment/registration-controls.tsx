@@ -5,6 +5,9 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link } from "@auction/web-shared/router";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
+import { Notice } from "@auction/web-shared/ui/components/notice";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -28,23 +31,31 @@ export function RegistrationHeader(props: {
     return worlds.map((world) => consignmentWorldLabel(world)).join(" · ");
   };
 
+  const actions = (
+    <Show when={props.signedIn}>
+      <Link class="ui-button ui-button--sm" href="/consignment/me">
+        {t("consignment-mine")}
+      </Link>
+    </Show>
+  );
   return (
-    <header class="public-consignment-register-page__header">
-      <div class="public-consignment-register-page__heading">
-        <h1 class="public-consignment-register-page__title">{t("consignment-new")}</h1>
-        <Show when={worldsText() !== ""}>
-          <p class="public-consignment-register-page__worlds">
-            {t("consignment-open-worlds", { worlds: worldsText() })}
-          </p>
-        </Show>
-      </div>
-      <nav class="public-consignment-register-page__nav" aria-label={t("consignment-nav")}>
-        <Link href="/consignment">{t("consignment-back-catalog")}</Link>
-        <Show when={props.signedIn}>
-          <Link href="/consignment/me">{t("consignment-mine")}</Link>
-        </Show>
-      </nav>
-    </header>
+    <Show
+      when={worldsText() !== ""}
+      fallback={
+        <PageHeader
+          title={t("consignment-new")}
+          back={{ label: t("consignment-back-catalog"), href: "/consignment" }}
+          actions={actions}
+        />
+      }
+    >
+      <PageHeader
+        title={t("consignment-new")}
+        back={{ label: t("consignment-back-catalog"), href: "/consignment" }}
+        lede={t("consignment-open-worlds", { worlds: worldsText() })}
+        actions={actions}
+      />
+    </Show>
   );
 }
 
@@ -92,15 +103,7 @@ export function ModeChoice(props: {
                   </span>
                   <span class="public-consignment-mode-card__badges">
                     <Show when={props.anonymous}>
-                      <span
-                        class={[
-                          "public-consignment-mode-card__auth",
-                          {
-                            "public-consignment-mode-card__auth--required":
-                              choice() === "consigned",
-                          },
-                        ]}
-                      >
+                      <span class={badgeClass(choice() === "consigned" ? "warn" : "neutral")}>
                         {t(
                           choice() === "direct"
                             ? "consignment-mode-no-login"
@@ -108,12 +111,7 @@ export function ModeChoice(props: {
                         )}
                       </span>
                     </Show>
-                    <span
-                      class={[
-                        "public-consignment-mode-card__badge",
-                        { "public-consignment-mode-card__badge--free": choice() === "direct" },
-                      ]}
-                    >
+                    <span class={badgeClass(choice() === "direct" ? "ok" : "neutral")}>
                       {feeBadge(choice())}
                     </span>
                   </span>
@@ -144,11 +142,13 @@ export function EquipmentUrlField(props: {
   const hasError = () => invalidFormat() || unavailable();
 
   return (
-    <div class="public-consignment-register__field">
-      <label for={props.id}>{t("consignment-equipment-url")}</label>
+    <div class="ui-field">
+      <label class="ui-field__label" for={props.id}>
+        {t("consignment-equipment-url")}
+      </label>
       <input
         id={props.id}
-        class="public-consignment-register__mono-input"
+        class="ui-input public-consignment-register__mono-input"
         type="password"
         autocomplete="off"
         autocapitalize="none"
@@ -160,31 +160,25 @@ export function EquipmentUrlField(props: {
         value={props.value}
         onInput={(event) => props.onInput(event.currentTarget.value)}
       />
-      <p id={hintId()} class="public-consignment-register__hint">
+      <p id={hintId()} class="ui-field__hint">
         {t("consignment-equipment-url-hint")}
       </p>
       <Show when={props.equipment}>
         {(identity) => (
-          <p
-            class={[
-              "public-consignment-register__parsed",
-              { "public-consignment-register__parsed--invalid": !props.availableWorld },
-            ]}
-            role="status"
-          >
+          <Notice tone={props.availableWorld ? "success" : "danger"}>
             {t("consignment-world")} {consignmentWorldLabel(identity().world_id)}
             {" · "}
             {t("consignment-eid")} {identity().eid}
-          </p>
+          </Notice>
         )}
       </Show>
       <Show when={invalidFormat()}>
-        <p id={errorId()} class="public-consignment-register__error" role="alert">
+        <p id={errorId()} class="ui-field__error" role="alert">
           {t("consignment-invalid-equipment-url")}
         </p>
       </Show>
       <Show when={unavailable()}>
-        <p id={errorId()} class="public-consignment-register__error" role="alert">
+        <p id={errorId()} class="ui-field__error" role="alert">
           {t("consignment-world-unavailable")}
         </p>
       </Show>
@@ -205,11 +199,13 @@ export function PriceField(props: {
   const invalid = () => props.value !== "" && props.amount === null;
 
   return (
-    <div class="public-consignment-register__field">
-      <label for={props.id}>{t("consignment-price")}</label>
+    <div class="ui-field">
+      <label class="ui-field__label" for={props.id}>
+        {t("consignment-price")}
+      </label>
       <input
         id={props.id}
-        class="public-consignment-register__numeric-input"
+        class="ui-input public-consignment-register__numeric-input"
         inputmode="numeric"
         autocomplete="off"
         placeholder={t("consignment-price-placeholder")}
@@ -218,17 +214,17 @@ export function PriceField(props: {
         value={props.value}
         onInput={(event) => props.onInput(event.currentTarget.value)}
       />
-      <p id={hintId()} class="public-consignment-register__hint">
+      <p id={hintId()} class="ui-field__hint">
         {t("consignment-price-hint")}
       </p>
       <Show when={invalid()}>
-        <p id={errorId()} class="public-consignment-register__error" role="alert">
+        <p id={errorId()} class="ui-field__error" role="alert">
           {t("consignment-invalid-price")}
         </p>
       </Show>
       <Show when={props.amount}>
         {(value) => (
-          <div class="public-consignment-register__summary" role="status">
+          <div class="ui-panel ui-panel--raised public-consignment-register__summary" role="status">
             <p class="public-consignment-account__price-hint">
               {`= ${formatCreditAmount(value())} (${t("price-exact", { amount: formatCreditAmountFull(value()) })})`}
             </p>
@@ -258,9 +254,11 @@ export function NoteField(props: {
   const errorId = () => `${props.id}-error`;
 
   return (
-    <div class="public-consignment-register__field">
+    <div class="ui-field">
       <div class="public-consignment-note__label-row">
-        <label for={props.id}>{props.label ?? t("consignment-note-label")}</label>
+        <label class="ui-field__label" for={props.id}>
+          {props.label ?? t("consignment-note-label")}
+        </label>
         <span
           class={
             parsed().ok
@@ -273,7 +271,7 @@ export function NoteField(props: {
       </div>
       <textarea
         id={props.id}
-        class="public-consignment-note__textarea"
+        class="ui-input public-consignment-note__textarea"
         rows={3}
         placeholder={t("consignment-note-placeholder")}
         aria-invalid={!parsed().ok ? "true" : "false"}
@@ -281,11 +279,11 @@ export function NoteField(props: {
         value={props.value}
         onInput={(event) => props.onInput(event.currentTarget.value)}
       />
-      <p id={hintId()} class="public-consignment-register__hint">
+      <p id={hintId()} class="ui-field__hint">
         {t("consignment-note-hint", { max: String(limit()) })}
       </p>
       <Show when={!parsed().ok}>
-        <p id={errorId()} class="public-consignment-register__error" role="alert">
+        <p id={errorId()} class="ui-field__error" role="alert">
           {t("consignment-invalid-note")}
         </p>
       </Show>
@@ -299,8 +297,8 @@ export function AllowOffersField(props: {
   readonly onChange: (checked: boolean) => void;
 }): JSX.Element {
   return (
-    <div class="public-consignment-register__field">
-      <label class="public-consignment-checkbox-row" for={props.id}>
+    <div class="ui-field">
+      <label class="ui-check" for={props.id}>
         <input
           id={props.id}
           type="checkbox"
@@ -309,7 +307,7 @@ export function AllowOffersField(props: {
         />
         <span>{t("consignment-allow-offers-label")}</span>
       </label>
-      <p class="public-consignment-register__hint">{t("consignment-allow-offers-hint")}</p>
+      <p class="ui-field__hint">{t("consignment-allow-offers-hint")}</p>
     </div>
   );
 }
@@ -327,16 +325,14 @@ export function CapabilityNotice(props: {
         <AsyncState kind="loading" title={t("data-loading")} detail="" />
       </Match>
       <Match when={props.capability?.kind === "disabled"}>
-        <ConsignmentEmpty title={t("consignment-disabled")} />
+        <ConsignmentEmpty kind="unavailable" title={t("consignment-disabled")} />
       </Match>
       <Match when={props.capability?.kind === "read-only"}>
         {/* 只读是登记暂停而非故障：重试不会改变结果，只给出说明与返回市场的去处。 */}
         <Show when={props.anonymous === true}>
           <LoginPrompt message={t("command-login-required")} />
         </Show>
-        <div class="public-consignment-register__paused" role="status">
-          <p>{t("consignment-registration-paused")}</p>
-        </div>
+        <Notice tone="info">{t("consignment-registration-paused")}</Notice>
       </Match>
       <Match when={props.capability?.kind === "failed"}>
         <AsyncState

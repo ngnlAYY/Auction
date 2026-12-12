@@ -5,6 +5,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, onCleanup, Show } from "solid-js";
@@ -116,7 +117,7 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
     parsedNote().ok;
 
   return (
-    <div class="public-consignment-register-page">
+    <div class="ui-page ui-page--form public-consignment-register-page">
       <RegistrationHeader status={status()} signedIn={true} />
       <CapabilityNotice capability={capability()} refresh={capability.refresh} />
       <PendingCommand
@@ -126,16 +127,12 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
         canRetryRegistration={status() !== null}
       />
       <Show when={error()}>
-        {(failure) => (
-          <p class="public-consignment-register__error" role="alert">
-            {consignmentErrorMessage(failure())}
-          </p>
-        )}
+        {(failure) => <Notice tone="danger">{consignmentErrorMessage(failure())}</Notice>}
       </Show>
       <Show when={status()} keyed={false}>
         {(current) => (
           <form
-            class="public-consignment-account__form public-consignment-register-form"
+            class="ui-panel public-consignment-register-form"
             autocomplete="off"
             onSubmit={(event) => {
               event.preventDefault();
@@ -180,7 +177,7 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
             >
               <ModeChoice status={current()} mode={readyMode()} onChange={mode.set} />
               <Show when={readyMode() === null}>
-                <p class="public-consignment-register__hint">{t("consignment-mode-select-hint")}</p>
+                <p class="ui-field__hint">{t("consignment-mode-select-hint")}</p>
               </Show>
               <EquipmentUrlField
                 id="owned-equipment-url"
@@ -210,7 +207,7 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
                   {t("consignment-source-disclosure")}
                 </p>
                 <button
-                  class="public-consignment-register__submit"
+                  class="ui-button ui-button--primary ui-button--block public-consignment-register__submit"
                   type="submit"
                   disabled={!canSubmit()}
                 >

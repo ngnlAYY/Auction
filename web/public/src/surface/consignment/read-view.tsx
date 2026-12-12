@@ -8,7 +8,8 @@ import type {
   PublicListingStateV2,
 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { unreachable } from "@auction/web-shared/result";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { AsyncState, type AsyncStateAction } from "@auction/web-shared/ui/components/async-state";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -23,6 +24,8 @@ import { listingModeKey, listingStateKey } from "./labels";
 export function ConsignmentReadNotice(props: {
   readonly error: ConsignmentReadError;
   readonly onRetry: () => void;
+  /** 抽屉等容器内使用无边框形态，且不提供离开当前容器的返回动作。 */
+  readonly variant?: "card" | "embedded";
 }): JSX.Element {
   const title = () => {
     const error = props.error;
@@ -45,12 +48,26 @@ export function ConsignmentReadNotice(props: {
   };
   const canRetry = () => props.error.kind !== "disabled" && props.error.kind !== "not-found";
   return (
-    <Switch fallback={<ConsignmentEmpty title={title()} />}>
+    <Switch
+      fallback={
+        <ConsignmentEmpty
+          kind={props.error.kind === "not-found" ? "not-found" : "unavailable"}
+          title={title()}
+          variant={props.variant ?? "card"}
+          action={
+            props.error.kind === "not-found" && props.variant !== "embedded"
+              ? { label: t("consignment-back-catalog"), href: "/consignment" }
+              : undefined
+          }
+        />
+      }
+    >
       <Match when={canRetry()}>
         <AsyncState
           kind="error"
           title={title()}
           detail={props.error.kind === "invalid-query" ? t("history-empty-hint") : ""}
+          variant={props.variant ?? "card"}
           retryLabel={
             props.error.kind === "invalid-query" ? t("history-filter-clear") : t("data-retry")
           }
@@ -61,12 +78,33 @@ export function ConsignmentReadNotice(props: {
   );
 }
 
-/** 寄售页的空状态；与往期拍卖等页面共用 public-auction-empty 的居中虚线面板。 */
-export function ConsignmentEmpty(props: { readonly title: string }): JSX.Element {
+/** 寄售页的空态、不可用与不存在状态块；筛选无结果时由调用方带“清除筛选”动作。 */
+export function ConsignmentEmpty(props: {
+  readonly title: string;
+  readonly kind?: "empty" | "unavailable" | "not-found";
+  readonly variant?: "card" | "embedded";
+  readonly action?: AsyncStateAction | undefined;
+}): JSX.Element {
   return (
-    <div class="public-auction-empty" role="status">
-      <p class="public-auction-empty__title">{props.title}</p>
-    </div>
+    <Show
+      when={props.action}
+      fallback={
+        <AsyncState
+          kind={props.kind ?? "empty"}
+          title={props.title}
+          variant={props.variant ?? "card"}
+        />
+      }
+    >
+      {(action) => (
+        <AsyncState
+          kind={props.kind ?? "empty"}
+          title={props.title}
+          variant={props.variant ?? "card"}
+          action={action()}
+        />
+      )}
+    </Show>
   );
 }
 
@@ -80,7 +118,7 @@ export function ConsignmentCapabilityGate(props: {
     <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
       <Match when={consignmentEnabled(props.capability)}>{props.children}</Match>
       <Match when={props.capability?.kind === "disabled"}>
-        <ConsignmentEmpty title={t("consignment-disabled")} />
+        <ConsignmentEmpty kind="unavailable" title={t("consignment-disabled")} />
       </Match>
       <Match when={props.capability?.kind === "failed"}>
         <AsyncState
@@ -115,7 +153,7 @@ export function SellerName(props: {
   readonly listing: Pick<ListingSummaryV2, "seller_name" | "seller_verified">;
 }): JSX.Element {
   return (
-    <dd>
+    <dd class="ui-kv__value">
       <span>{props.listing.seller_name}</span>
       {/* 免登录挂单的卖家名是登记人自填，未与站内账户核对。 */}
       <Show when={!props.listing.seller_verified}>
@@ -155,24 +193,24 @@ export function ListingFacts(props: {
   >;
 }): JSX.Element {
   return (
-    <dl class="public-consignment-listing__facts">
-      <div class="public-consignment-listing__fact--price">
-        <dt>{t("consignment-price")}</dt>
-        <dd>
+    <dl class="ui-kv public-consignment-listing__facts">
+      <div class="ui-kv__row public-consignment-listing__fact--price">
+        <dt class="ui-kv__term">{t("consignment-price")}</dt>
+        <dd class="ui-kv__value">
           <CreditAmountDisplay amount={props.listing.price} />
         </dd>
       </div>
-      <div>
-        <dt>{t("consignment-seller")}</dt>
+      <div class="ui-kv__row">
+        <dt class="ui-kv__term">{t("consignment-seller")}</dt>
         <SellerName listing={props.listing} />
       </div>
-      <div>
-        <dt>{t("consignment-world")}</dt>
-        <dd>{consignmentWorldLabel(props.listing.world_id)}</dd>
+      <div class="ui-kv__row">
+        <dt class="ui-kv__term">{t("consignment-world")}</dt>
+        <dd class="ui-kv__value">{consignmentWorldLabel(props.listing.world_id)}</dd>
       </div>
-      <div>
-        <dt>{t("consignment-mode")}</dt>
-        <dd>{t(listingModeKey(props.listing.mode))}</dd>
+      <div class="ui-kv__row">
+        <dt class="ui-kv__term">{t("consignment-mode")}</dt>
+        <dd class="ui-kv__value">{t(listingModeKey(props.listing.mode))}</dd>
       </div>
     </dl>
   );
@@ -185,11 +223,11 @@ export function ModeNotice(props: {
   // 已代管在售的寄售件不再是“等待寄来”，不显示待寄提示。
   return (
     <Show when={props.listing.mode === "direct" || props.listing.state === "awaiting_deposit"}>
-      <p class="public-consignment-listing__notice">
+      <Notice tone="info">
         {props.listing.mode === "direct"
           ? t("consignment-direct-notice")
           : t("consignment-deposit-notice")}
-      </p>
+      </Notice>
     </Show>
   );
 }

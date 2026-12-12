@@ -5,6 +5,7 @@ import { createUuidV4 } from "@auction/web-shared/platform/uuid";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
@@ -98,16 +99,20 @@ export function DetailsEditorDialog(props: {
       onClose={props.onClose}
     >
       <Show when={feedback()}>
-        {(error) => (
-          <p class="public-consignment-register__error" role="alert">
-            {consignmentErrorMessage(error())}
-          </p>
-        )}
+        {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
       </Show>
       <Show when={pending()}>
-        <div class="public-consignment-account__pending" role="status">
+        <div
+          class="ui-panel ui-panel--status-warn public-consignment-account__pending"
+          role="status"
+        >
           <p>{t("consignment-pending")}</p>
-          <button type="button" disabled={busy()} onClick={submit}>
+          <button
+            class="ui-button ui-button--primary"
+            type="button"
+            disabled={busy()}
+            onClick={submit}
+          >
             {t("data-retry")}
           </button>
         </div>
@@ -130,6 +135,7 @@ export function DetailsEditorDialog(props: {
           onChange={allowOffersDraft.set}
         />
         <button
+          class="ui-button ui-button--primary"
           type="submit"
           disabled={busy() || !props.canUse() || !parsedNote().ok || pending() !== null}
         >

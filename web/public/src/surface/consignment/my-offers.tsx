@@ -7,6 +7,7 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -147,24 +148,18 @@ function MyOffersView(props: {
   return (
     <>
       <Show when={feedback()}>
-        {(error) => (
-          <p class="public-consignment-register__error" role="alert">
-            {consignmentErrorMessage(error())}
-          </p>
-        )}
+        {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
       </Show>
-      <Show when={statusBanner()}>
-        {(message) => (
-          <p class="public-consignment-register__summary" role="status">
-            {message()}
-          </p>
-        )}
-      </Show>
+      <Show when={statusBanner()}>{(message) => <Notice tone="info">{message()}</Notice>}</Show>
       <Show when={pending()}>
         {(frozen) => (
-          <div class="public-consignment-account__pending" role="status">
+          <div
+            class="ui-panel ui-panel--status-warn public-consignment-account__pending"
+            role="status"
+          >
             <p>{t("consignment-pending")}</p>
             <button
+              class="ui-button ui-button--sm"
               type="button"
               disabled={busy()}
               onClick={() => act(frozen().offerId, frozen().action)}
@@ -238,17 +233,19 @@ function OfferSection(props: {
   readonly onSubmitReject: (id: string) => void;
 }): JSX.Element {
   return (
-    <section class="public-consignment-offers" aria-label={props.title}>
+    <section class="ui-panel ui-panel--raised public-consignment-offers" aria-label={props.title}>
       <h2>{props.title}</h2>
       <Show
         when={props.offers.length > 0}
-        fallback={<p class="public-consignment-offers__empty">{t("consignment-offers-empty")}</p>}
+        fallback={
+          <AsyncState kind="empty" variant="embedded" title={t("consignment-offers-empty")} />
+        }
       >
         {/* biome-ignore lint/a11y/noRedundantRoles: list-style:none 保持列表语义 */}
         <ul class="public-consignment-offers__list" role="list">
           <For each={props.offers} keyed={(item) => item.offer_id}>
             {(item) => (
-              <li class="public-consignment-offers__item">
+              <li class="ui-panel ui-panel--raised public-consignment-offers__item">
                 <div class="public-consignment-offers__head">
                   <div class="public-consignment-offers__title-group">
                     <Link
@@ -300,7 +297,7 @@ function OfferSection(props: {
                 <Show when={item().contract_id}>
                   {(contractId) => (
                     <Link
-                      class="public-consignment-offers__order-link"
+                      class="ui-button ui-button--sm public-consignment-offers__order-link"
                       href={orderHref(contractId())}
                     >
                       {t("consignment-offer-view-order")}
@@ -311,6 +308,7 @@ function OfferSection(props: {
                   <div class="public-consignment-offers__actions">
                     <Show when={!props.isSeller}>
                       <button
+                        class="ui-button ui-button--sm"
                         type="button"
                         disabled={props.busy}
                         onClick={() => props.onWithdraw(item().offer_id)}
@@ -320,6 +318,7 @@ function OfferSection(props: {
                     </Show>
                     <Show when={props.isSeller}>
                       <button
+                        class="ui-button ui-button--sm"
                         type="button"
                         disabled={props.busy}
                         onClick={() => props.onAccept(item().offer_id)}
@@ -327,6 +326,7 @@ function OfferSection(props: {
                         {t("consignment-offer-accept")}
                       </button>
                       <button
+                        class="ui-button ui-button--sm"
                         type="button"
                         disabled={props.busy}
                         onClick={() => props.onToggleReject(item().offer_id)}
@@ -344,6 +344,7 @@ function OfferSection(props: {
                         onInput={props.onRejectNoteInput}
                       />
                       <button
+                        class="ui-button ui-button--sm"
                         type="button"
                         disabled={props.busy || props.rejectInvalid}
                         onClick={() => props.onSubmitReject(item().offer_id)}

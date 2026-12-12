@@ -1,6 +1,6 @@
 // 公开目录的能力门、筛选、分页、数据列表和错误状态测试。
 
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { findElement, type TestElement } from "../catalog/command-scope-fixture.test";
 import { detail, LISTINGS_PATH, pageResponse, summary } from "./order-fixture.test";
@@ -317,7 +317,7 @@ test("非寄售、待寄与可购列表行按状态展示告知和购买入口",
   );
   await settle();
   const table = page.find((node) => node.tag === "table");
-  expect(table?.attributes.class).toBe("public-consignment-catalog__table");
+  expect(String(table?.attributes.class)).toContain("public-consignment-catalog__table");
   expect(page.find((node) => node.tag === "colgroup")?.attributes["data-table-layout"]).toBe(
     "public-consignment-catalog",
   );
@@ -392,7 +392,7 @@ function findPreviewButton(region: unknown): boolean {
     region.attributes !== null &&
     typeof region.attributes === "object" &&
     "class" in region.attributes &&
-    region.attributes.class === "public-consignment-catalog__preview"
+    String(region.attributes.class).includes("public-consignment-catalog__preview")
   ) {
     return true;
   }
@@ -414,7 +414,7 @@ function findTransactionControl(region: unknown, detailsHref: string): boolean {
         ? region.attributes.class
         : undefined;
     // 只读快速预览按钮不构成交易动作控件。
-    return className !== "public-consignment-catalog__preview";
+    return !String(className).includes("public-consignment-catalog__preview");
   }
   if (
     region.tag === "a" &&
@@ -582,7 +582,7 @@ test("点击列表预览按钮后才按需请求详情，支持加载、重试�
     const previewButton = page.find(
       (node) =>
         node.tag === "button" &&
-        node.attributes.class === "public-consignment-catalog__preview" &&
+        String(node.attributes.class).includes("public-consignment-catalog__preview") &&
         String(node.attributes["aria-label"]).includes("Fake Obsidian Blade"),
     );
     expect(previewButton).not.toBeNull();
@@ -603,7 +603,7 @@ test("点击列表预览按钮后才按需请求详情，支持加载、重试�
     const firstSignal = transport.requests.at(-1)?.init?.signal;
     expect(firstSignal?.aborted).toBe(false);
     controlEvent(
-      page.find((node) => node.attributes.class === "public-consignment-preview__scrim"),
+      page.find((node) => node.attributes.class === "ui-drawer__scrim"),
       "onClick",
     );
     await settle();
@@ -660,8 +660,7 @@ test("点击列表预览按钮后才按需请求详情，支持加载、重试�
     await settle();
     expect(dialog()).not.toBeNull();
     const closeButton = page.find(
-      (node) =>
-        node.tag === "button" && node.attributes.class === "public-consignment-preview__close",
+      (node) => node.tag === "button" && String(node.attributes.class).includes("ui-overlay-close"),
     );
     expect(closeButton?.attributes.autofocus).toBe(true);
     controlEvent(closeButton, "onClick");
@@ -688,7 +687,8 @@ test("预览抽屉收到 404 时显示不存在空态且不暴露购买入口", 
   controlEvent(
     page.find(
       (node) =>
-        node.tag === "button" && node.attributes.class === "public-consignment-catalog__preview",
+        node.tag === "button" &&
+        String(node.attributes.class).includes("public-consignment-catalog__preview"),
     ),
     "onClick",
   );
@@ -764,8 +764,7 @@ test("表头点击等级与标价支持排序切换，写入地址栏并更新 a
     page.find(
       (node) =>
         node.tag === "button" &&
-        node.attributes.class ===
-          "public-consignment-catalog__sort-btn public-consignment-catalog__sort-btn--number" &&
+        node.attributes.class === "ui-table__sort" &&
         DOMText(node) === text,
     );
   await settle();
@@ -902,6 +901,47 @@ test("列设置支持逐列显隐、全选与仅保留装备列，并同步 colg
   expect(toggle()?.attributes["aria-expanded"]).toBe("false");
 });
 
+// 预览抽屉的方向键由 document 级监听处理；夹具没有 document，这里装一个只记录监听器的替身。
+let restoreDocument: (() => void) | null = null;
+afterEach(() => {
+  restoreDocument?.();
+  restoreDocument = null;
+});
+function installFakeDocument(): (key: string) => void {
+  // 夹具已提供 document 替身；只在其上截获 keydown 监听，其余事件照常转发。
+  const host = Reflect.get(globalThis, "document") as {
+    addEventListener(type: string, listener: unknown, ...rest: unknown[]): unknown;
+    removeEventListener(type: string, listener: unknown, ...rest: unknown[]): unknown;
+  };
+  const keydown = new Set<(event: unknown) => void>();
+  const { addEventListener, removeEventListener } = host;
+  host.addEventListener = (type, listener, ...rest) => {
+    if (type === "keydown") keydown.add(listener as (event: unknown) => void);
+    return addEventListener.call(host, type, listener, ...rest);
+  };
+  host.removeEventListener = (type, listener, ...rest) => {
+    if (type === "keydown") keydown.delete(listener as (event: unknown) => void);
+    return removeEventListener.call(host, type, listener, ...rest);
+  };
+  restoreDocument = () => {
+    host.addEventListener = addEventListener;
+    host.removeEventListener = removeEventListener;
+  };
+  return (key) => {
+    for (const listener of keydown) {
+      listener({
+        key,
+        altKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        shiftKey: false,
+        repeat: false,
+        preventDefault() {},
+      });
+    }
+  };
+}
+
 test("预览抽屉支持本页上下件切换与方向键导航，同步高亮行、不重复 h2 且可点击行空白预览", async () => {
   const { ConsignmentCatalog } = await loadCatalog();
   const availableId = "00000000-0000-4000-8000-0000000000c3";
@@ -957,18 +997,10 @@ test("预览抽屉支持本页上下件切换与方向键导航，同步高亮�
   expect(shortPrice?.attributes.title).toBe("100,000");
   expect(exactPrice?.attributes.title).toBeUndefined();
   expect(
-    page.find(
-      (node) =>
-        node.tag === "span" &&
-        String(node.attributes.class).includes("public-consignment-mode-pill--consigned"),
-    ),
+    page.find((node) => node.tag === "span" && node.attributes.class === "ui-badge ui-badge--info"),
   ).not.toBeNull();
   expect(
-    page.find(
-      (node) =>
-        node.tag === "span" &&
-        String(node.attributes.class).includes("public-consignment-mode-pill--direct"),
-    ),
+    page.find((node) => node.tag === "span" && node.attributes.class === "ui-badge"),
   ).not.toBeNull();
 
   // 点击行内链接不触发行预览，点击行空白区域打开预览抽屉。
@@ -978,6 +1010,7 @@ test("预览抽屉支持本页上下件切换与方向键导航，同步高亮�
   await settle();
   expect(page.find((node) => node.attributes.role === "dialog")).toBeNull();
 
+  const pressKey = installFakeDocument();
   rowAClick?.({ target: { closest: () => null } });
   await settle();
 
@@ -989,7 +1022,7 @@ test("预览抽屉支持本页上下件切换与方向键导航，同步高亮�
     page.find(
       (node) =>
         node.tag === "button" &&
-        node.attributes.class === "public-consignment-catalog__preview" &&
+        String(node.attributes.class).includes("public-consignment-catalog__preview") &&
         String(node.attributes["aria-label"]).includes("Fake Oak Staff"),
     )?.attributes["aria-pressed"],
   ).toBe("true");
@@ -1004,14 +1037,14 @@ test("预览抽屉支持本页上下件切换与方向键导航，同步高亮�
     page.find(
       (node) =>
         node.tag === "button" &&
-        node.attributes.class === "public-consignment-preview__step" &&
+        String(node.attributes.class).includes("public-consignment-preview__step") &&
         DOMText(node) === "Previous item",
     );
   const nextBtn = () =>
     page.find(
       (node) =>
         node.tag === "button" &&
-        node.attributes.class === "public-consignment-preview__step" &&
+        String(node.attributes.class).includes("public-consignment-preview__step") &&
         DOMText(node) === "Next item",
     );
   expect(prevBtn()?.attributes.disabled).toBe(true);
@@ -1052,29 +1085,12 @@ test("预览抽屉支持本页上下件切换与方向键导航，同步高亮�
   );
 
   // 方向键 ArrowLeft / ArrowRight 可在抽屉内切换上下件。
-  const keyHandler = dialog()?.attributes.onKeyDown as ((event: unknown) => void) | undefined;
-  keyHandler?.({
-    key: "ArrowLeft",
-    altKey: false,
-    ctrlKey: false,
-    metaKey: false,
-    shiftKey: false,
-    repeat: false,
-    preventDefault() {},
-  });
+  pressKey("ArrowLeft");
   await settle();
   expect(DOMText(dialog())).toContain("1 / 2");
   expect(String(rowA()?.attributes.class)).toContain("public-consignment-catalog__row--active");
 
-  keyHandler?.({
-    key: "ArrowRight",
-    altKey: false,
-    ctrlKey: false,
-    metaKey: false,
-    shiftKey: false,
-    repeat: false,
-    preventDefault() {},
-  });
+  pressKey("ArrowRight");
   await settle();
   expect(DOMText(dialog())).toContain("2 / 2");
   expect(String(rowB()?.attributes.class)).toContain("public-consignment-catalog__row--active");
@@ -1094,19 +1110,13 @@ test("筛选结果展示挂单总数，空态激活筛选时支持一键重置�
   expect(page.text()).toContain("0 listings");
   expect(page.text()).toContain("No listings match the selected filters");
 
-  // 重置入口只保留筛选摘要栏里的一个，空态卡片不重复渲染。
-  expect(
-    page.find(
-      (node) =>
-        node.tag === "button" && node.attributes.class === "public-consignment-empty__reset",
-    ),
-  ).toBeNull();
-  const resetInEmpty = page.find(
-    (node) =>
-      node.tag === "button" && node.attributes.class === "public-consignment-filter-bar__reset",
-  );
+  // 重置入口只保留筛选摘要栏里的一个，空态块不带重复的重置动作。
+  const isReset = (node: TestElement) => node.tag === "button" && DOMText(node) === "Reset filters";
+  const inFilterBar = (node: TestElement) =>
+    String(node.attributes.class).includes("public-consignment-filter-bar__reset");
+  expect(page.find((node) => isReset(node) && !inFilterBar(node))).toBeNull();
+  const resetInEmpty = page.find((node) => isReset(node) && inFilterBar(node));
   expect(resetInEmpty).not.toBeNull();
-  expect(DOMText(resetInEmpty)).toBe("Reset filters");
 
   controlEvent(resetInEmpty, "onClick");
   await settle();

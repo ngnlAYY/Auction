@@ -4,9 +4,9 @@
 
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { Drawer } from "@auction/web-shared/ui/components/drawer";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Portal } from "@solidjs/web";
 import { For, Show, untrack } from "solid-js";
 
 import { catalogCategoryLabel } from "../catalog/presentation";
@@ -34,23 +34,6 @@ export interface ConsignmentFilterSheetProps {
   readonly query: ConsignmentFilterQuery;
   readonly onCommit: (patch: Partial<ConsignmentFilterQuery>) => void;
   readonly onClose: () => void;
-}
-
-function CloseIcon(): JSX.Element {
-  return (
-    <svg
-      class="public-consignment-filter-sheet__close-icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.5"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M6 6l12 12M18 6 6 18" />
-    </svg>
-  );
 }
 
 /** 手机筛选面板；经 Portal 挂到 body，模态语义交给根壳层的焦点陷阱处理。 */
@@ -95,195 +78,169 @@ export function ConsignmentFilterSheet(props: ConsignmentFilterSheetProps): JSX.
   };
 
   return (
-    <Portal>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: 遮罩只承担关闭点击，键盘关闭由面板根处理。 */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: 面板根统一处理 Escape，遮罩不单独接收键盘。 */}
-      <div class="public-consignment-filter-sheet__scrim" onClick={() => close(false)} />
-      <div
-        class="public-consignment-filter-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={TITLE_ID}
-        tabindex="-1"
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && !event.isComposing) {
-            event.preventDefault();
-            event.stopPropagation?.();
-            close(false);
-          }
-        }}
-      >
-        <header class="public-consignment-filter-sheet__head">
-          <h2 id={TITLE_ID} class="public-consignment-filter-sheet__title">
-            {t("consignment-filter-sheet-title")}
-          </h2>
-          <button
-            type="button"
-            class="public-consignment-filter-sheet__close"
-            aria-label={t("catalog-close")}
-            title={t("catalog-close")}
-            onClick={() => close(false)}
-          >
-            <CloseIcon />
-          </button>
-        </header>
-        <div class="public-consignment-filter-sheet__body">
-          <fieldset class="public-consignment-filter-sheet__group">
-            <legend>{t("consignment-mode")}</legend>
-            <div class="public-consignment-filter-sheet__grid">
-              <button
-                type="button"
-                class="public-consignment-filter-sheet__option"
-                aria-pressed={mode() === null ? "true" : "false"}
-                onClick={() => mode.set(null)}
-              >
-                {t("filter-all")}
-              </button>
-              <For each={MODES} keyed={false}>
-                {(item) => (
-                  <button
-                    type="button"
-                    class="public-consignment-filter-sheet__option"
-                    aria-pressed={mode() === item() ? "true" : "false"}
-                    onClick={() => mode.set(item())}
-                  >
-                    {t(listingModeKey(item()))}
-                  </button>
-                )}
-              </For>
-            </div>
-          </fieldset>
-          <fieldset class="public-consignment-filter-sheet__group">
-            <legend>{t("consignment-state-filter")}</legend>
-            <div class="public-consignment-filter-sheet__grid">
-              <button
-                type="button"
-                class="public-consignment-filter-sheet__option"
-                aria-pressed={state() === null ? "true" : "false"}
-                onClick={() => state.set(null)}
-              >
-                {t("filter-all")}
-              </button>
-              <For each={STATES} keyed={false}>
-                {(item) => (
-                  <button
-                    type="button"
-                    class="public-consignment-filter-sheet__option"
-                    aria-pressed={state() === item() ? "true" : "false"}
-                    onClick={() => state.set(item())}
-                  >
-                    {t(STATE_FILTER_KEYS[item()])}
-                  </button>
-                )}
-              </For>
-            </div>
+    <Drawer
+      title={t("consignment-filter-sheet-title")}
+      closeLabel={t("catalog-close")}
+      side="bottom"
+      headingId={TITLE_ID}
+      onClose={() => close(false)}
+      footer={
+        <button
+          type="button"
+          class="ui-button ui-button--primary ui-button--block public-consignment-filter-sheet__done"
+          onClick={() => close(true)}
+        >
+          {t("filter-done")}
+        </button>
+      }
+    >
+      <div class="public-consignment-filter-sheet__body">
+        <fieldset class="ui-fieldset public-consignment-filter-sheet__group">
+          <legend>{t("consignment-mode")}</legend>
+          <div class="public-consignment-filter-sheet__grid">
             <button
               type="button"
-              class="public-consignment-filter-sheet__option public-consignment-filter-sheet__option--wide"
-              aria-pressed={allowOffers() ? "true" : "false"}
-              onClick={() => allowOffers.update((value) => !value)}
+              class="ui-chip"
+              aria-pressed={mode() === null ? "true" : "false"}
+              onClick={() => mode.set(null)}
             >
-              {t("consignment-filter-offers-only")}
+              {t("filter-all")}
             </button>
-          </fieldset>
-          <fieldset class="public-consignment-filter-sheet__group">
-            <legend>{t("filter-equipment-type")}</legend>
-            <div class="public-consignment-filter-sheet__grid">
-              <button
-                type="button"
-                class="public-consignment-filter-sheet__option"
-                aria-pressed={selectedCategories().length === 0 ? "true" : "false"}
-                onClick={() => category.set("all")}
-              >
-                {t("filter-all")}
-              </button>
-              <For each={EQUIPMENT_CATEGORY_CODES} keyed={(entry) => entry[0]}>
-                {(entry) => (
-                  <button
-                    type="button"
-                    class="public-consignment-filter-sheet__option"
-                    aria-pressed={selectedCategories().includes(entry()[0]) ? "true" : "false"}
-                    onClick={() =>
-                      category.update((value) => toggleCatalogCategory(value, entry()[0]))
-                    }
-                  >
-                    {catalogCategoryLabel(entry()[0])}
-                  </button>
-                )}
-              </For>
-            </div>
-          </fieldset>
-          <fieldset class="public-consignment-filter-sheet__group">
-            <legend>{t("filter-max-level")}</legend>
-            <div class="public-consignment-filter-sheet__level">
-              <input
-                id={MAX_LEVEL_ID}
-                class="public-consignment-filter-sheet__input"
-                name="sheet_max_level"
-                type="text"
-                inputmode="numeric"
-                enterkeyhint="done"
-                autocomplete="off"
-                spellcheck="false"
-                maxlength="6"
-                aria-label={t("filter-max-level")}
-                value={maxLevel()}
-                placeholder={t("filter-level-unlimited")}
-                aria-invalid={levelInvalid() ? "true" : "false"}
-                aria-description={t("filter-level-hint")}
-                aria-describedby={levelInvalid() ? LEVEL_ERROR_ID : undefined}
-                onInput={(event) => {
-                  maxLevel.set(event.currentTarget.value);
-                  levelInvalid.set(false);
-                }}
-              />
-              <label class="public-consignment-filter-sheet__check" for={UNLEVELED_ID}>
-                <input
-                  id={UNLEVELED_ID}
-                  type="checkbox"
-                  checked={includeUnleveled()}
-                  aria-description={t("filter-level-hint")}
-                  onChange={(event) => includeUnleveled.set(event.currentTarget.checked)}
-                />
-                <span>{t("filter-include-unleveled")}</span>
-              </label>
-            </div>
-            <Show when={levelInvalid()}>
-              <p id={LEVEL_ERROR_ID} class="public-catalog-level-filter__error" role="alert">
-                {t("filter-level-invalid")}
-              </p>
-            </Show>
-          </fieldset>
-          <div class="public-consignment-filter-sheet__group">
-            <label class="public-consignment-filter-sheet__legend" for={SORT_ID}>
-              {t("consignment-sort-label")}
-            </label>
-            <select
-              id={SORT_ID}
-              class="public-consignment-filter-sheet__select"
-              name="sheet_sort"
-              value={sort()}
-              onChange={(event) => {
-                const next = parseConsignmentSort(event.currentTarget.value);
-                if (next !== null) sort.set(next);
-              }}
-            >
-              <For each={SORTS} keyed={false}>
-                {(item) => <option value={item()}>{t(SORT_LABEL_KEYS[item()])}</option>}
-              </For>
-            </select>
+            <For each={MODES} keyed={false}>
+              {(item) => (
+                <button
+                  type="button"
+                  class="ui-chip"
+                  aria-pressed={mode() === item() ? "true" : "false"}
+                  onClick={() => mode.set(item())}
+                >
+                  {t(listingModeKey(item()))}
+                </button>
+              )}
+            </For>
           </div>
-        </div>
-        <footer class="public-consignment-filter-sheet__foot">
+        </fieldset>
+        <fieldset class="ui-fieldset public-consignment-filter-sheet__group">
+          <legend>{t("consignment-state-filter")}</legend>
+          <div class="public-consignment-filter-sheet__grid">
+            <button
+              type="button"
+              class="ui-chip"
+              aria-pressed={state() === null ? "true" : "false"}
+              onClick={() => state.set(null)}
+            >
+              {t("filter-all")}
+            </button>
+            <For each={STATES} keyed={false}>
+              {(item) => (
+                <button
+                  type="button"
+                  class="ui-chip"
+                  aria-pressed={state() === item() ? "true" : "false"}
+                  onClick={() => state.set(item())}
+                >
+                  {t(STATE_FILTER_KEYS[item()])}
+                </button>
+              )}
+            </For>
+          </div>
           <button
             type="button"
-            class="public-consignment-filter-sheet__done"
-            onClick={() => close(true)}
+            class="ui-chip"
+            aria-pressed={allowOffers() ? "true" : "false"}
+            onClick={() => allowOffers.update((value) => !value)}
           >
-            {t("filter-done")}
+            {t("consignment-filter-offers-only")}
           </button>
-        </footer>
+        </fieldset>
+        <fieldset class="ui-fieldset public-consignment-filter-sheet__group">
+          <legend>{t("filter-equipment-type")}</legend>
+          <div class="public-consignment-filter-sheet__grid">
+            <button
+              type="button"
+              class="ui-chip"
+              aria-pressed={selectedCategories().length === 0 ? "true" : "false"}
+              onClick={() => category.set("all")}
+            >
+              {t("filter-all")}
+            </button>
+            <For each={EQUIPMENT_CATEGORY_CODES} keyed={(entry) => entry[0]}>
+              {(entry) => (
+                <button
+                  type="button"
+                  class="ui-chip"
+                  aria-pressed={selectedCategories().includes(entry()[0]) ? "true" : "false"}
+                  onClick={() =>
+                    category.update((value) => toggleCatalogCategory(value, entry()[0]))
+                  }
+                >
+                  {catalogCategoryLabel(entry()[0])}
+                </button>
+              )}
+            </For>
+          </div>
+        </fieldset>
+        <fieldset class="ui-fieldset public-consignment-filter-sheet__group">
+          <legend>{t("filter-max-level")}</legend>
+          <div class="public-consignment-filter-sheet__level">
+            <input
+              id={MAX_LEVEL_ID}
+              class="ui-input public-consignment-filter-sheet__input"
+              name="sheet_max_level"
+              type="text"
+              inputmode="numeric"
+              enterkeyhint="done"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="6"
+              aria-label={t("filter-max-level")}
+              value={maxLevel()}
+              placeholder={t("filter-level-unlimited")}
+              aria-invalid={levelInvalid() ? "true" : "false"}
+              aria-description={t("filter-level-hint")}
+              aria-describedby={levelInvalid() ? LEVEL_ERROR_ID : undefined}
+              onInput={(event) => {
+                maxLevel.set(event.currentTarget.value);
+                levelInvalid.set(false);
+              }}
+            />
+            <label class="ui-check" for={UNLEVELED_ID}>
+              <input
+                id={UNLEVELED_ID}
+                type="checkbox"
+                checked={includeUnleveled()}
+                aria-description={t("filter-level-hint")}
+                onChange={(event) => includeUnleveled.set(event.currentTarget.checked)}
+              />
+              <span>{t("filter-include-unleveled")}</span>
+            </label>
+          </div>
+          <Show when={levelInvalid()}>
+            <p id={LEVEL_ERROR_ID} class="ui-field__error" role="alert">
+              {t("filter-level-invalid")}
+            </p>
+          </Show>
+        </fieldset>
+        <div class="ui-field public-consignment-filter-sheet__group">
+          <label class="ui-field__label" for={SORT_ID}>
+            {t("consignment-sort-label")}
+          </label>
+          <select
+            id={SORT_ID}
+            class="ui-input ui-input--select"
+            name="sheet_sort"
+            value={sort()}
+            onChange={(event) => {
+              const next = parseConsignmentSort(event.currentTarget.value);
+              if (next !== null) sort.set(next);
+            }}
+          >
+            <For each={SORTS} keyed={false}>
+              {(item) => <option value={item()}>{t(SORT_LABEL_KEYS[item()])}</option>}
+            </For>
+          </select>
+        </div>
       </div>
-    </Portal>
+    </Drawer>
   );
 }

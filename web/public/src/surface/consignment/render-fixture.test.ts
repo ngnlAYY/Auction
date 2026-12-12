@@ -1,5 +1,6 @@
 // 寄售页的 Solid 编译和 DOM 替身，保留原有响应式作用域与实际事件绑定。
 
+import { mock } from "bun:test";
 import { resolve } from "node:path";
 import { createEffect } from "solid-js";
 
@@ -16,6 +17,11 @@ export {
   ref,
   setProp,
 } from "../catalog/command-scope-fixture.test";
+
+// 抽屉经 Portal 渲染到 document.body；替身 DOM 没有 document，Portal 就地透传子节点。
+mock.module("@solidjs/web", () => ({
+  Portal: (props: { readonly children: unknown }) => props.children,
+}));
 
 const pageChunks = new Map(
   ["catalog", "detail", "registration", "owned", "owned-detail"].map((page) => [
@@ -49,6 +55,9 @@ const load = solidRenderer({
     "../../../../shared/src/router/outlet.tsx",
     "../../../../shared/src/ui/components/async-state.tsx",
     "../../../../shared/src/ui/components/dialog.tsx",
+    "../../../../shared/src/ui/components/drawer.tsx",
+    "../../../../shared/src/ui/components/notice.tsx",
+    "../../../../shared/src/ui/components/page-header.tsx",
     "../../../../shared/src/ui/components/pager/index.tsx",
     "../../../../shared/src/ui/components/pager/size.tsx",
     "../../../../shared/src/ui/components/table-columns.tsx",

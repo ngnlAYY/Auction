@@ -9,6 +9,7 @@ import type {
   PaymentStageV2,
 } from "@auction/contracts/dto/public/consignment/order-v2";
 import type { PurchaseRejectionCodeV2 } from "@auction/contracts/dto/public/consignment/purchase-v2";
+import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 
 const STATE_KEYS = {
   awaiting_payment: "consignment-order-state-awaiting-payment",
@@ -55,10 +56,10 @@ const ORDER_STATE_BADGE_TONES = {
   awaiting_payout: "warn",
   refunding: "warn",
   withdrawing: "warn",
-  completed: "live",
-  cancelled: "muted",
+  completed: "ok",
+  cancelled: "neutral",
   reconcile: "danger",
-} satisfies Record<OrderStateV2, "live" | "warn" | "danger" | "muted">;
+} satisfies Record<OrderStateV2, BadgeTone>;
 
 // 只列出有专用译文的确定拒绝；其余走通用寄售错误文案。
 const PURCHASE_ERROR_KEYS = {
@@ -84,7 +85,7 @@ export function orderStateKey(state: OrderStateV2): string {
 
 /** 订单总体状态的语义徽标样式类。 */
 export function orderStateBadgeClass(state: OrderStateV2): string {
-  return `public-consignment-badge public-consignment-badge--${ORDER_STATE_BADGE_TONES[state]}`;
+  return badgeClass(ORDER_STATE_BADGE_TONES[state]);
 }
 
 export function stageKey(stage: DeliveryStageV2 | PaymentStageV2 | LegStageV2): string {

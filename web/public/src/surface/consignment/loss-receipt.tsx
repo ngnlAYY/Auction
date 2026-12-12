@@ -90,7 +90,7 @@ function LossReceipt(props: {
       </Match>
       <Match when={loaded()}>
         {(current) => (
-          <section class="public-consignment-account__detail">
+          <section class="ui-panel public-consignment-account__detail">
             <h2>{t(stateKey(current().state))}</h2>
             <p>{t("consignment-loss-explain")}</p>
           </section>

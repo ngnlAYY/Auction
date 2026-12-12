@@ -6,10 +6,11 @@ import "../../../assets/consignment-account.css";
 import type { ListingViewV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader, type PageHeaderBack } from "@auction/web-shared/ui/components/page-header";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Match, onSettled, Show, Switch, useContext } from "solid-js";
+import { Match, Show, Switch, useContext } from "solid-js";
 
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { PublicCommandIdentityContext } from "../commands/pending";
@@ -59,24 +60,11 @@ export function PrivateNotFound(props: {
   readonly label: string;
 }): JSX.Element {
   return (
-    <div class="public-auction-empty public-consignment-account__not-found" role="status">
-      <p class="public-auction-empty__title">{props.title}</p>
-      <Link class="public-consignment-account__not-found-link" href={props.href}>
-        {props.label}
-      </Link>
-    </div>
-  );
-}
-
-/** 返回上一级的无边框文本链接；箭头由样式绘制，不进入可访问名称。 */
-export function BackLink(props: {
-  readonly href: string;
-  readonly children: JSX.Element;
-}): JSX.Element {
-  return (
-    <Link class="public-consignment-back" href={props.href}>
-      {props.children}
-    </Link>
+    <AsyncState
+      kind="not-found"
+      title={props.title}
+      action={{ label: props.label, href: props.href }}
+    />
   );
 }
 
@@ -113,29 +101,22 @@ function PrivateRetryError(props: {
   );
 }
 
-/** 账号寄售子导航：手机上单行横向滚动，仅滚动该行容器；当前页由 Link 自动标注 aria-current。 */
+/** 账号寄售子导航：胶囊标签页，窄屏换行；当前页由 Link 自动标注 aria-current。 */
 export function ConsignmentAccountNav(): JSX.Element {
-  let nav: HTMLElement | null = null;
-  // 窄屏下当前页标签可能落在横向滚动区之外，挂载后把它滚进视野（只滚动该容器）。
-  onSettled(() => {
-    if (nav === null || typeof nav.querySelector !== "function") return;
-    const current = nav.querySelector('[aria-current="page"]');
-    if (current !== null && typeof current.scrollIntoView === "function") {
-      current.scrollIntoView({ block: "nearest", inline: "center" });
-    }
-  });
   return (
-    <nav
-      class="public-consignment-account__nav"
-      aria-label={t("consignment-account-nav")}
-      ref={(element) => {
-        nav = element;
-      }}
-    >
-      <Link href="/consignment/me">{t("consignment-mine")}</Link>
-      <Link href="/consignment/offers">{t("consignment-offers")}</Link>
-      <Link href="/consignment/orders">{t("consignment-orders")}</Link>
-      <Link href="/consignment/rights">{t("consignment-rights-nav")}</Link>
+    <nav class="ui-tabs" aria-label={t("consignment-account-nav")}>
+      <Link class="ui-tabs__tab" href="/consignment/me">
+        {t("consignment-mine")}
+      </Link>
+      <Link class="ui-tabs__tab" href="/consignment/offers">
+        {t("consignment-offers")}
+      </Link>
+      <Link class="ui-tabs__tab" href="/consignment/orders">
+        {t("consignment-orders")}
+      </Link>
+      <Link class="ui-tabs__tab" href="/consignment/rights">
+        {t("consignment-rights-nav")}
+      </Link>
     </nav>
   );
 }
@@ -147,6 +128,8 @@ export function PrivateConsignmentPage(props: {
   readonly heading?: boolean;
   /** 账号寄售的一级页面：渲染 h1 与子导航。 */
   readonly account?: boolean;
+  /** 页头上方的返回链接；只在渲染 h1 的页面有效。 */
+  readonly back?: PageHeaderBack;
   readonly children: (userId: string, canUse: () => boolean) => JSX.Element;
   /** 未登录时替代登录提示的公开内容；缺省时只提示登录。 */
   readonly anonymous?: () => JSX.Element;
@@ -162,9 +145,11 @@ export function PrivateConsignmentPage(props: {
     user() === userId && currentSessionConfirmation(session) !== null;
 
   return (
-    <section class="public-account-bids-page public-consignment-account" aria-label={props.title}>
+    <section class="ui-page public-consignment-account" aria-label={props.title}>
       <Show when={props.heading === true || props.account === true}>
-        <h1 class="public-consignment-account__title">{props.title}</h1>
+        <Show when={props.back} fallback={<PageHeader title={props.title} />}>
+          {(back) => <PageHeader title={props.title} back={back()} />}
+        </Show>
       </Show>
       <Show when={props.account === true}>
         <ConsignmentAccountNav />
@@ -193,29 +178,28 @@ export function PrivateConsignmentPage(props: {
   );
 }
 
-/** 需要账户会话时的登录提示，登录后回到当前页面。 */
+/** 需要账户会话时的登录引导，登录后回到当前页面。 */
 export function LoginPrompt(props: { readonly message: string }): JSX.Element {
   return (
-    <div class="public-account-login-prompt" role="status">
-      <p>{props.message}</p>
-      <Link class="public-account-login-cta" href={loginHrefForCurrentLocation()}>
-        {t("account-login-cta")}
-      </Link>
-    </div>
+    <AsyncState
+      kind="idle"
+      title={props.message}
+      action={{ label: t("account-login-cta"), href: loginHrefForCurrentLocation() }}
+    />
   );
 }
 
 /** 预计手续费与到手共用单位和标签；详情传入服务端的估计值。 */
 export function FeeQuote(props: { readonly fee: number; readonly net: number }): JSX.Element {
   return (
-    <dl class="public-consignment-account__facts">
-      <div>
-        <dt>{t("consignment-fee")}</dt>
-        <dd>{formatCreditAmount(props.fee)}</dd>
+    <dl class="ui-kv ui-kv--aligned">
+      <div class="ui-kv__row">
+        <dt class="ui-kv__term">{t("consignment-fee")}</dt>
+        <dd class="ui-kv__value">{formatCreditAmount(props.fee)}</dd>
       </div>
-      <div>
-        <dt>{t("consignment-net")}</dt>
-        <dd>{formatCreditAmount(props.net)}</dd>
+      <div class="ui-kv__row">
+        <dt class="ui-kv__term">{t("consignment-net")}</dt>
+        <dd class="ui-kv__value">{formatCreditAmount(props.net)}</dd>
       </div>
     </dl>
   );

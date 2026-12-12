@@ -5,6 +5,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link, type RoutePageProps, useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -18,7 +19,7 @@ import { EquipmentPanel } from "./detail";
 import { consignmentWorldLabel } from "./filters";
 import { purchaseQuote } from "./order-amounts";
 import { orderHref, purchaseErrorKey, purchaseHref } from "./order-labels";
-import { BackLink, consignmentErrorMessage, PrivateConsignmentPage } from "./private-page";
+import { consignmentErrorMessage, PrivateConsignmentPage } from "./private-page";
 import { type PurchasePending, usePurchasePending } from "./purchase-pending";
 import { ConsignmentCapabilityGate, ConsignmentReadNotice, SellerName } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
@@ -26,7 +27,14 @@ import { useConsignmentRefresh } from "./refresh";
 /** 路由 `/consignment/listings/:listing_id/purchase`：认证买家的购买确认页。 */
 export function PurchaseConfirm(props: RoutePageProps): JSX.Element {
   return (
-    <PrivateConsignmentPage title={t("consignment-purchase-title")} heading>
+    <PrivateConsignmentPage
+      title={t("consignment-purchase-title")}
+      heading
+      back={{
+        label: t("consignment-detail"),
+        href: `/consignment/listings/${props.params.listing_id ?? ""}`,
+      }}
+    >
       {(_userId, canUse) => (
         <PurchasePanel listingId={props.params.listing_id ?? ""} canUse={canUse} />
       )}
@@ -70,9 +78,6 @@ function PurchasePanel(props: {
 
   return (
     <>
-      <BackLink href={`/consignment/listings/${props.listingId}`}>
-        {t("consignment-detail")}
-      </BackLink>
       <PurchaseRecovery pending={pending} canUse={props.canUse()} listingId={props.listingId} />
       <ConsignmentCapabilityGate capability={capability()} onRetry={() => capability.refresh()}>
         <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
@@ -130,13 +135,14 @@ function PurchaseRecovery(props: {
       <Show when={props.pending.record()}>
         {(record) => (
           <section
-            class="public-consignment-account__pending"
+            class="ui-panel ui-panel--status-warn public-consignment-account__pending"
             aria-label={t("consignment-purchase-unknown")}
           >
             <p role="status">
               {props.pending.busy() ? t("data-loading") : t("consignment-purchase-unknown")}
             </p>
             <button
+              class="ui-button"
               type="button"
               disabled={props.pending.busy() || !props.canUse}
               onClick={() => props.pending.retry()}
@@ -144,13 +150,15 @@ function PurchaseRecovery(props: {
               {t("consignment-purchase-retry")}
             </button>
             <Show when={record().listing_id !== props.listingId}>
-              <Link href={purchaseHref(record().listing_id)}>{t("consignment-detail")}</Link>
+              <Link class="ui-button" href={purchaseHref(record().listing_id)}>
+                {t("consignment-detail")}
+              </Link>
             </Show>
           </section>
         )}
       </Show>
       <Show when={props.pending.error()}>
-        {(error) => <p role="alert">{purchaseErrorMessage(error())}</p>}
+        {(error) => <Notice tone="danger">{purchaseErrorMessage(error())}</Notice>}
       </Show>
     </>
   );
@@ -164,47 +172,48 @@ function PurchaseSummary(props: {
   const summary = () => props.detail.summary;
   const quote = () => purchaseQuote(summary().world_id, summary().price);
   return (
-    <article class="public-consignment-listing public-consignment-listing--purchase">
+    <article class="ui-panel public-consignment-listing public-consignment-listing--purchase">
       <EquipmentPanel equipment={props.detail.equipment} />
-      <dl class="public-consignment-account__facts">
-        <div>
-          <dt>{t("consignment-seller")}</dt>
+      <dl class="ui-kv">
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-seller")}</dt>
           <SellerName listing={summary()} />
         </div>
-        <div>
-          <dt>{t("consignment-world")}</dt>
-          <dd>{consignmentWorldLabel(summary().world_id)}</dd>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-world")}</dt>
+          <dd class="ui-kv__value">{consignmentWorldLabel(summary().world_id)}</dd>
         </div>
-        <div>
-          <dt>{t("consignment-price")}</dt>
-          <dd>{formatCreditAmount(quote().price)}</dd>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-price")}</dt>
+          <dd class="ui-kv__value">{formatCreditAmount(quote().price)}</dd>
         </div>
         <Show when={quote().carrierCredit > 0}>
-          <div>
-            <dt>{t("consignment-purchase-carrier")}</dt>
-            <dd>{formatCreditAmount(quote().carrierCredit)}</dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-purchase-carrier")}</dt>
+            <dd class="ui-kv__value">{formatCreditAmount(quote().carrierCredit)}</dd>
           </div>
         </Show>
-        <div>
-          <dt>{t("consignment-purchase-cod")}</dt>
-          <dd>{formatCreditAmount(quote().codGross)}</dd>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-purchase-cod")}</dt>
+          <dd class="ui-kv__value">{formatCreditAmount(quote().codGross)}</dd>
         </div>
       </dl>
-      <p class="public-consignment-listing__notice">
+      <Notice tone="info">
         {summary().world_id === "isekai"
           ? t("consignment-purchase-explain-isekai")
           : t("consignment-purchase-explain-main")}
-      </p>
+      </Notice>
       {/* 不可购买时不渲染按钮，只说明原因，避免出现无法操作的置灰主按钮。 */}
       <Show
         when={summary().purchasable}
-        fallback={
-          <p class="public-consignment-purchase__unavailable" role="status">
-            {t("consignment-purchase-unavailable")}
-          </p>
-        }
+        fallback={<Notice tone="warning">{t("consignment-purchase-unavailable")}</Notice>}
       >
-        <button type="button" disabled={props.disabled} onClick={() => props.onConfirm()}>
+        <button
+          type="button"
+          class="ui-button ui-button--primary"
+          disabled={props.disabled}
+          onClick={() => props.onConfirm()}
+        >
           {t("consignment-purchase-action")}
         </button>
       </Show>

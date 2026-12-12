@@ -7,6 +7,8 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -177,20 +179,23 @@ export function ListingCommentsPanel(props: {
   };
 
   return (
-    <section class="public-consignment-comments" aria-label={t("consignment-comments-section")}>
+    <section
+      class="ui-panel ui-panel--raised public-consignment-comments"
+      aria-label={t("consignment-comments-section")}
+    >
       <h3>{t("consignment-comments-section")}</h3>
       <Show when={feedback()}>
-        {(error) => (
-          <p class="public-consignment-register__error" role="alert">
-            {consignmentErrorMessage(error())}
-          </p>
-        )}
+        {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
       </Show>
       <Show when={pending()}>
         {(frozen) => (
-          <div class="public-consignment-account__pending" role="status">
+          <div
+            class="ui-panel ui-panel--status-warn public-consignment-account__pending"
+            role="status"
+          >
             <p>{t("consignment-pending")}</p>
             <button
+              class="ui-button"
               type="button"
               disabled={busy()}
               onClick={() => send(frozen().targetThreadId, frozen().targetThreadId ?? "buyer")}
@@ -210,7 +215,7 @@ export function ListingCommentsPanel(props: {
           <Show
             when={threads().length > 0}
             fallback={
-              <p class="public-consignment-comments__empty">{t("consignment-comments-empty")}</p>
+              <AsyncState kind="empty" variant="embedded" title={t("consignment-comments-empty")} />
             }
           >
             <For each={threads()} keyed={(thread) => thread.threadId}>
@@ -223,11 +228,11 @@ export function ListingCommentsPanel(props: {
                 const threadActorName = () =>
                   thread().buyerName ?? t("consignment-comment-guest-anonymous");
                 return (
-                  <article class="public-consignment-comments__thread">
+                  <article class="ui-panel ui-panel--raised public-consignment-comments__thread">
                     <div class="public-consignment-comments__author-row">
                       <h4>{t("consignment-comment-thread-title", { buyer: threadActorName() })}</h4>
                       <Show when={!thread().buyerVerified}>
-                        <span class="public-consignment-badge">
+                        <span class={badgeClass("neutral")}>
                           {t("consignment-comment-unverified")}
                         </span>
                       </Show>
@@ -236,12 +241,12 @@ export function ListingCommentsPanel(props: {
                     <ul class="public-consignment-comments__messages" role="list">
                       <For each={thread().items} keyed={(entry) => entry.comment_id}>
                         {(entry) => (
-                          <li class="public-consignment-comments__message">
+                          <li class="ui-panel ui-panel--raised public-consignment-comments__message">
                             <div class="public-consignment-comments__author-row">
                               <strong>
                                 {entry().author_name ?? t("consignment-comment-guest-anonymous")}
                               </strong>
-                              <span class="public-consignment-badge">
+                              <span class={badgeClass("neutral")}>
                                 {t(authorBadgeKey(entry()))}
                               </span>
                               <Time value={entry().created_at} />
@@ -266,6 +271,7 @@ export function ListingCommentsPanel(props: {
                           onInput={(value) => setDraft(thread().threadId, value)}
                         />
                         <button
+                          class="ui-button ui-button--primary"
                           type="submit"
                           disabled={busy() || !props.canUse() || replyInvalid()}
                         >
@@ -330,7 +336,7 @@ function BuyerCommentForm(props: {
           <input
             id={`comment-guest-${props.listingId}`}
             type="text"
-            class="public-consignment-comments__guest-input"
+            class="ui-input public-consignment-comments__guest-input"
             aria-invalid={guestInvalid() ? "true" : "false"}
             aria-describedby={guestInvalid() ? guestErrorId() : undefined}
             value={props.guestName}
@@ -338,7 +344,7 @@ function BuyerCommentForm(props: {
             onInput={(event) => props.onGuestNameInput(event.currentTarget.value)}
           />
           <Show when={guestInvalid()}>
-            <p id={guestErrorId()} class="public-consignment-register__error" role="alert">
+            <p id={guestErrorId()} class="ui-field__error" role="alert">
               {t("consignment-invalid-note")}
             </p>
           </Show>
@@ -350,7 +356,11 @@ function BuyerCommentForm(props: {
         value={props.draft}
         onInput={props.onInput}
       />
-      <button type="submit" disabled={props.busy || !props.canUse || invalid()}>
+      <button
+        class="ui-button ui-button--primary"
+        type="submit"
+        disabled={props.busy || !props.canUse || invalid()}
+      >
         {t("consignment-comment-submit")}
       </button>
     </form>

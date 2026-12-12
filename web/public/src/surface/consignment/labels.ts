@@ -12,6 +12,7 @@ import type {
   ListingStateV2,
   ListingViewV2,
 } from "@auction/contracts/dto/public/consignment/listing-v2";
+import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 
 const MODE_KEYS = {
   direct: "consignment-direct",
@@ -153,25 +154,25 @@ const VIEW_BADGE_TONES = {
   resolving: "warn",
   lookup_failed: "danger",
   ineligible: "danger",
-  displayed: "live",
+  displayed: "ok",
   awaiting_deposit: "warn",
   deposit_accepted: "warn",
-  available: "live",
+  available: "ok",
   sale_pending: "warn",
   held_off_market: "warn",
   withdrawal_pending: "warn",
-  expired: "muted",
-  closed: "muted",
-} satisfies Record<ListingViewV2["kind"], "live" | "warn" | "danger" | "muted">;
+  expired: "neutral",
+  closed: "neutral",
+} satisfies Record<ListingViewV2["kind"], BadgeTone>;
 
 const OFFER_STATE_BADGE_TONES = {
   pending: "warn",
-  accepted: "live",
+  accepted: "ok",
   rejected: "danger",
-  withdrawn: "muted",
-  expired: "muted",
-  cancelled: "muted",
-} satisfies Record<OfferStateDto, "live" | "warn" | "danger" | "muted">;
+  withdrawn: "neutral",
+  expired: "neutral",
+  cancelled: "neutral",
+} satisfies Record<OfferStateDto, BadgeTone>;
 
 function isMappedWriteCode(code: string): code is keyof typeof WRITE_ERROR_KEYS {
   return Object.hasOwn(WRITE_ERROR_KEYS, code);
@@ -216,11 +217,11 @@ export function offerCancelReasonKey(reason: OfferCancelReasonDto): string {
 
 /** 挂单视图的语义状态徽标样式类。 */
 export function ownedViewBadgeClass(kind: ListingViewV2["kind"]): string {
-  return `public-consignment-badge public-consignment-badge--${VIEW_BADGE_TONES[kind]}`;
+  return badgeClass(VIEW_BADGE_TONES[kind]);
 }
 
 export function offerStateBadgeClass(state: OfferStateDto): string {
-  return `public-consignment-badge public-consignment-badge--${OFFER_STATE_BADGE_TONES[state]}`;
+  return badgeClass(OFFER_STATE_BADGE_TONES[state]);
 }
 
 /** 本人重新上架页的站内地址；入口只在服务端 allowed_actions 含 relist 时出现。 */

@@ -5,6 +5,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { onCleanup, Show } from "solid-js";
@@ -98,16 +99,12 @@ export function DirectRegistration(): JSX.Element {
     parsedNote().ok;
 
   return (
-    <div class="public-consignment-register-page">
+    <div class="ui-page ui-page--form public-consignment-register-page">
       <RegistrationHeader status={status()} signedIn={false} />
       <CapabilityNotice capability={capability()} refresh={capability.refresh} anonymous />
       <DirectPendingNotice pending={pending} />
       <Show when={error()}>
-        {(failure) => (
-          <p class="public-consignment-register__error" role="alert">
-            {consignmentErrorMessage(failure())}
-          </p>
-        )}
+        {(failure) => <Notice tone="danger">{consignmentErrorMessage(failure())}</Notice>}
       </Show>
       <Show when={accepted()} keyed>
         {(receipt) => (
@@ -122,7 +119,7 @@ export function DirectRegistration(): JSX.Element {
       <Show when={accepted() === null ? status() : null} keyed={false}>
         {(current) => (
           <form
-            class="public-consignment-account__form public-consignment-register-form"
+            class="ui-panel public-consignment-register-form"
             autocomplete="off"
             onSubmit={(event) => {
               event.preventDefault();
@@ -162,9 +159,12 @@ export function DirectRegistration(): JSX.Element {
                 <LoginPrompt message={t("consignment-consigned-login-required")} />
               </Show>
               <Show when={readyMode() === "direct"}>
-                <div class="public-consignment-register__field">
-                  <label for={SELLER_NAME_ID}>{t("consignment-seller-game-name")}</label>
+                <div class="ui-field">
+                  <label class="ui-field__label" for={SELLER_NAME_ID}>
+                    {t("consignment-seller-game-name")}
+                  </label>
                   <input
+                    class="ui-input"
                     id={SELLER_NAME_ID}
                     autocomplete="off"
                     autocapitalize="none"
@@ -180,15 +180,11 @@ export function DirectRegistration(): JSX.Element {
                     value={name()}
                     onInput={(event) => name.set(event.currentTarget.value)}
                   />
-                  <p id={SELLER_NAME_HINT_ID} class="public-consignment-register__hint">
+                  <p id={SELLER_NAME_HINT_ID} class="ui-field__hint">
                     {t("consignment-seller-game-name-notice")}
                   </p>
                   <Show when={nameInvalid()}>
-                    <p
-                      id={SELLER_NAME_ERROR_ID}
-                      class="public-consignment-register__error"
-                      role="alert"
-                    >
+                    <p id={SELLER_NAME_ERROR_ID} class="ui-field__error" role="alert">
                       {t("consignment-invalid-seller-game-name")}
                     </p>
                   </Show>
@@ -216,7 +212,7 @@ export function DirectRegistration(): JSX.Element {
                     {t("consignment-source-disclosure")}
                   </p>
                   <button
-                    class="public-consignment-register__submit"
+                    class="ui-button ui-button--primary ui-button--block public-consignment-register__submit"
                     type="submit"
                     disabled={!canSubmit()}
                   >
@@ -237,9 +233,13 @@ function DirectPendingNotice(props: { readonly pending: DirectPending }): JSX.El
   return (
     <>
       <Show when={props.pending.record()}>
-        <section class="public-consignment-account__pending" aria-label={t("consignment-pending")}>
+        <section
+          class="ui-panel ui-panel--status-warn public-consignment-account__pending"
+          aria-label={t("consignment-pending")}
+        >
           <p role="status">{t("consignment-pending")}</p>
           <button
+            class="ui-button"
             type="button"
             disabled={props.pending.busy()}
             onClick={() => props.pending.check()}
@@ -252,7 +252,7 @@ function DirectPendingNotice(props: { readonly pending: DirectPending }): JSX.El
         </section>
       </Show>
       <Show when={props.pending.error()}>
-        {(error) => <p role="alert">{consignmentErrorMessage(error())}</p>}
+        {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
       </Show>
     </>
   );
@@ -289,7 +289,7 @@ function DirectAccepted(props: {
   };
   return (
     <section
-      class="public-consignment-register__accepted"
+      class="ui-panel ui-panel--status-ok public-consignment-register__accepted"
       aria-label={t("consignment-direct-accepted")}
     >
       <p class="public-consignment-register__accepted-title" role="status">
@@ -307,23 +307,19 @@ function DirectAccepted(props: {
       </Show>
       <div class="public-consignment-register__accepted-actions">
         <button
-          class="public-consignment-register__primary-action"
+          class="ui-button ui-button--primary"
           type="button"
           disabled={busy()}
           onClick={refresh}
         >
           {t("consignment-direct-progress")}
         </button>
-        <button type="button" onClick={() => props.onAnother()}>
+        <button type="button" class="ui-button" onClick={() => props.onAnother()}>
           {t("consignment-direct-register-another")}
         </button>
       </div>
       <Show when={error()}>
-        {(failure) => (
-          <p class="public-consignment-register__error" role="alert">
-            {consignmentErrorMessage(failure())}
-          </p>
-        )}
+        {(failure) => <Notice tone="danger">{consignmentErrorMessage(failure())}</Notice>}
       </Show>
     </section>
   );

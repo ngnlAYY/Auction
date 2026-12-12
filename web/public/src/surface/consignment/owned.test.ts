@@ -282,21 +282,16 @@ test("本人挂单与订单筛选栏支持一键清空并回到第 1 页，列�
   try {
     await settle();
     expect(
-      ownedPage.find(
-        (node) =>
-          node.attributes.class === "public-consignment-badge public-consignment-badge--live",
-      ),
+      ownedPage.find((node) => node.attributes.class === "ui-badge ui-badge--ok"),
     ).not.toBeNull();
     expect(
-      ownedPage.find(
-        (node) =>
-          node.attributes.class === "public-consignment-badge public-consignment-badge--danger",
-      ),
+      ownedPage.find((node) => node.attributes.class === "ui-badge ui-badge--danger"),
     ).not.toBeNull();
     const clearBtn = ownedPage.find(
       (node) =>
         node.tag === "button" &&
-        node.attributes.class === "public-consignment-account__filters-clear",
+        typeof node.attributes.class === "string" &&
+        node.attributes.class.includes("public-consignment-account__filters-clear"),
     );
     expect(clearBtn).not.toBeNull();
     controlEvent(clearBtn, "onClick");
@@ -306,7 +301,8 @@ test("本人挂单与订单筛选栏支持一键清空并回到第 1 页，列�
       ownedPage.find(
         (node) =>
           node.tag === "button" &&
-          node.attributes.class === "public-consignment-account__filters-clear",
+          typeof node.attributes.class === "string" &&
+          node.attributes.class.includes("public-consignment-account__filters-clear"),
       ),
     ).toBeNull();
   } finally {
@@ -328,14 +324,13 @@ test("本人挂单与订单筛选栏支持一键清空并回到第 1 页，列�
   await settle();
   await settle();
   expect(
-    ordersPage.find(
-      (node) => node.attributes.class === "public-consignment-badge public-consignment-badge--warn",
-    ),
+    ordersPage.find((node) => node.attributes.class === "ui-badge ui-badge--warn"),
   ).not.toBeNull();
   const clearBtn = ordersPage.find(
     (node) =>
       node.tag === "button" &&
-      node.attributes.class === "public-consignment-account__filters-clear",
+      typeof node.attributes.class === "string" &&
+      node.attributes.class.includes("public-consignment-account__filters-clear"),
   );
   expect(clearBtn).not.toBeNull();
   controlEvent(clearBtn, "onClick");

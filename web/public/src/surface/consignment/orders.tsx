@@ -36,6 +36,7 @@ import {
   orderStateKey,
 } from "./order-labels";
 import { PrivateConsignmentPage, PrivateReadError } from "./private-page";
+import { ConsignmentEmpty } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
 
 const KEYS = ["order_role", "order_world", "order_state", "order_page", "order_page_size"];
@@ -165,9 +166,26 @@ function OwnedOrders(props: {
                     <Show
                       when={page().items.length > 0}
                       fallback={
-                        <p class="public-consignment-account__empty">
-                          {t("consignment-order-empty")}
-                        </p>
+                        <ConsignmentEmpty
+                          title={t("consignment-order-empty")}
+                          action={
+                            filter().role !== null ||
+                            filter().world !== null ||
+                            filter().state !== null
+                              ? {
+                                  label: t("history-filter-clear"),
+                                  onClick: () =>
+                                    location.push({
+                                      ...filter(),
+                                      role: null,
+                                      world: null,
+                                      state: null,
+                                      page: 1,
+                                    }),
+                                }
+                              : undefined
+                          }
+                        />
                       }
                     >
                       {/* 共享样式对行列表用 list-style: none 去掉标记，Safari 会因此丢掉列表语义，
@@ -201,10 +219,11 @@ function OrderFilter(props: {
   readonly onChange: (query: OwnedOrderQuery) => void;
 }): JSX.Element {
   return (
-    <div class="public-consignment-account__filters">
-      <label>
+    <div class="ui-toolbar ui-toolbar--card public-consignment-account__filters">
+      <label class="ui-field">
         {t("consignment-order-role")}
         <select
+          class="ui-input ui-input--select"
           name="role"
           value={props.query.role ?? ""}
           onChange={(event) => {
@@ -220,9 +239,10 @@ function OrderFilter(props: {
           </For>
         </select>
       </label>
-      <label>
+      <label class="ui-field">
         {t("consignment-world")}
         <select
+          class="ui-input ui-input--select"
           name="world"
           value={props.query.world ?? ""}
           onChange={(event) => {
@@ -238,9 +258,10 @@ function OrderFilter(props: {
           </For>
         </select>
       </label>
-      <label>
+      <label class="ui-field">
         {t("consignment-order-state-filter")}
         <select
+          class="ui-input ui-input--select"
           name="state"
           value={props.query.state ?? ""}
           onChange={(event) => {
@@ -261,7 +282,7 @@ function OrderFilter(props: {
       >
         <button
           type="button"
-          class="public-consignment-account__filters-clear"
+          class="ui-button ui-button--sm public-consignment-account__filters-clear"
           onClick={() =>
             props.onChange({
               ...props.query,
@@ -281,7 +302,7 @@ function OrderFilter(props: {
 
 function OrderRow(props: { readonly order: OrderV2 }): JSX.Element {
   return (
-    <li class="public-consignment-account__row">
+    <li class="ui-panel public-consignment-account__row">
       <div class="public-consignment-account__row-main">
         <div class="public-consignment-account__row-head">
           <Link

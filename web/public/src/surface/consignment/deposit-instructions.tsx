@@ -7,6 +7,7 @@ import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -19,7 +20,6 @@ import { consignmentWorldLabel } from "./filters";
 import { type ConsignmentIntent, useConsignmentPending } from "./pending";
 import { PendingCommand } from "./pending-view";
 import {
-  BackLink,
   consignmentErrorMessage,
   PrivateConsignmentPage,
   PrivateNotFound,
@@ -41,7 +41,14 @@ export function DepositInstructionsPage(props: RoutePageProps): JSX.Element {
     return validConsignmentUuid(value) ? value : null;
   };
   return (
-    <PrivateConsignmentPage title={t("consignment-deposit-instructions")} heading>
+    <PrivateConsignmentPage
+      title={t("consignment-deposit-instructions")}
+      heading
+      back={{
+        label: listingId() === null ? t("consignment-mine") : t("consignment-detail"),
+        href: listingId() === null ? "/consignment/me" : `/consignment/me/${listingId()}`,
+      }}
+    >
       {(userId, canUse) => (
         <Show
           when={listingId()}
@@ -145,9 +152,10 @@ function Instructions(props: {
 
   return (
     <>
-      <BackLink href={`/consignment/me/${props.listingId}`}>{t("consignment-detail")}</BackLink>
       <PendingCommand pending={pending} canUse={props.canUse()} listingId={props.listingId} />
-      <Show when={feedback()}>{(error) => <p role="alert">{depositErrorMessage(error())}</p>}</Show>
+      <Show when={feedback()}>
+        {(error) => <Notice tone="danger">{depositErrorMessage(error())}</Notice>}
+      </Show>
       <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
         <Match when={failure()}>
           {(error) => (
@@ -164,7 +172,7 @@ function Instructions(props: {
         </Match>
         <Match when={loaded()}>
           {(current) => (
-            <section class="public-consignment-account__detail">
+            <section class="ui-panel public-consignment-account__detail">
               <InstructionBody
                 instructions={current().instructions}
                 canIssue={current().listing.allowed_actions.includes("issue_reservation")}
@@ -214,7 +222,12 @@ function InstructionBody(props: {
         <h2>{t("consignment-deposit-none")}</h2>
         <p>{t("consignment-deposit-not-sent")}</p>
         <Show when={props.canIssue}>
-          <button type="button" disabled={props.disabled} onClick={props.onIssue}>
+          <button
+            class="ui-button ui-button--primary"
+            type="button"
+            disabled={props.disabled}
+            onClick={props.onIssue}
+          >
             {t("consignment-deposit-issue")}
           </button>
         </Show>
@@ -271,58 +284,78 @@ function ActiveInstructions(props: {
         when={!expired()}
         fallback={
           <>
-            <p role="alert">{t("consignment-deposit-expired")}</p>
-            <button type="button" onClick={props.onRefresh}>
+            <Notice tone="danger">{t("consignment-deposit-expired")}</Notice>
+            <button class="ui-button" type="button" onClick={props.onRefresh}>
               {t("consignment-deposit-refresh")}
             </button>
           </>
         }
       >
-        <dl class="public-consignment-account__facts">
-          <div>
-            <dt>{t("consignment-deposit-world")}</dt>
-            <dd>{consignmentWorldLabel(props.instructions.world)}</dd>
+        <dl class="ui-kv">
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-deposit-world")}</dt>
+            <dd class="ui-kv__value">{consignmentWorldLabel(props.instructions.world)}</dd>
           </div>
-          <div>
-            <dt>{t("consignment-deposit-bot")}</dt>
-            <dd>{props.instructions.bot}</dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-deposit-bot")}</dt>
+            <dd class="ui-kv__value">{props.instructions.bot}</dd>
           </div>
-          <div>
-            <dt>{t("consignment-deposit-subject")}</dt>
-            <dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-deposit-subject")}</dt>
+            <dd class="ui-kv__value">
               <code>{props.instructions.subject}</code>
             </dd>
           </div>
-          <div>
-            <dt>{t("consignment-deposit-body")}</dt>
-            <dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-deposit-body")}</dt>
+            <dd class="ui-kv__value">
               <code class="public-consignment-account__code">{props.instructions.body}</code>
             </dd>
           </div>
-          <div>
-            <dt>{t("consignment-deposit-expires")}</dt>
-            <dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-deposit-expires")}</dt>
+            <dd class="ui-kv__value">
               <Time value={props.instructions.expires_at} />
             </dd>
           </div>
         </dl>
         <p>{t("consignment-deposit-not-sent")}</p>
         <div class="public-consignment-account__actions">
-          <button type="button" disabled={props.disabled} onClick={props.onCopyCode}>
+          <button
+            class="ui-button"
+            type="button"
+            disabled={props.disabled}
+            onClick={props.onCopyCode}
+          >
             {t("consignment-deposit-copy")}
           </button>
-          <button type="button" disabled={props.disabled} onClick={props.onCopyBot}>
+          <button
+            class="ui-button"
+            type="button"
+            disabled={props.disabled}
+            onClick={props.onCopyBot}
+          >
             {t("consignment-deposit-copy-bot")}
           </button>
-          <button type="button" disabled={props.disabled} onClick={props.onCopySubject}>
+          <button
+            class="ui-button"
+            type="button"
+            disabled={props.disabled}
+            onClick={props.onCopySubject}
+          >
             {t("consignment-deposit-copy-subject")}
           </button>
           <Show when={props.canIssue}>
-            <button type="button" disabled={props.disabled} onClick={props.onIssue}>
+            <button
+              class="ui-button ui-button--primary"
+              type="button"
+              disabled={props.disabled}
+              onClick={props.onIssue}
+            >
               {t("consignment-deposit-reissue")}
             </button>
           </Show>
-          <button type="button" onClick={props.onRefresh}>
+          <button class="ui-button" type="button" onClick={props.onRefresh}>
             {t("consignment-deposit-refresh")}
           </button>
         </div>

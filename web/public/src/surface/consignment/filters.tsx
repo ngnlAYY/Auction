@@ -280,7 +280,10 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
           </button>
         </nav>
         <Show when={props.registrationReady}>
-          <Link class="public-consignment-register" href="/consignment/new">
+          <Link
+            class="ui-button ui-button--primary ui-button--sm public-consignment-register"
+            href="/consignment/new"
+          >
             {t("consignment-new")}
           </Link>
         </Show>
@@ -364,6 +367,7 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
           <span class="public-consignment-sort__label">{t("consignment-sort-label")}</span>
           <select
             id={SORT_ID}
+            class="ui-input ui-input--select ui-input--sm"
             name="sort"
             aria-label={t("consignment-sort-label")}
             value={applied().sort}
@@ -405,6 +409,7 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
             <div class="public-consignment-search__input-wrap">
               <input
                 id={NAME_ID}
+                class="ui-input ui-input--sm"
                 name="name"
                 type="search"
                 enterkeyhint="search"
@@ -430,7 +435,7 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
               <Show when={name() !== ""}>
                 <button
                   type="button"
-                  class="public-consignment-search__clear"
+                  class="ui-button ui-button--ghost ui-button--icon ui-button--sm public-consignment-search__clear"
                   aria-label={t("history-filter-remove", { label: t("history-filter-name") })}
                   title={t("history-filter-remove", { label: t("history-filter-name") })}
                   onClick={() => {
@@ -465,7 +470,7 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
         </form>
         <button
           type="button"
-          class="public-consignment-filter-open"
+          class="ui-button public-consignment-filter-open"
           aria-haspopup="dialog"
           onClick={() => sheetOpen.set(true)}
         >
@@ -491,8 +496,14 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
             >
               <For each={activeChips()} keyed={(chip) => chip.key}>
                 {(chip) => (
-                  <span class="public-history-filter-chip public-consignment-filter-chip">
-                    <span class="public-history-filter-chip__text">
+                  <button
+                    type="button"
+                    class="ui-chip ui-chip--removable public-consignment-filter-chip"
+                    aria-label={t("history-filter-remove", { label: chip().label })}
+                    title={t("history-filter-remove", { label: chip().label })}
+                    onClick={() => chip().remove()}
+                  >
+                    <span class="public-consignment-filter-chip__text">
                       {chip().value === null
                         ? chip().label
                         : t("history-filter-chip", {
@@ -500,21 +511,12 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
                             value: chip().value ?? "",
                           })}
                     </span>
-                    <button
-                      type="button"
-                      class="public-history-filter-chip__remove"
-                      aria-label={t("history-filter-remove", { label: chip().label })}
-                      title={t("history-filter-remove", { label: chip().label })}
-                      onClick={() => chip().remove()}
-                    >
-                      <span aria-hidden="true">×</span>
-                    </button>
-                  </span>
+                  </button>
                 )}
               </For>
               <button
                 type="button"
-                class="public-consignment-filter-bar__reset"
+                class="ui-button ui-button--sm public-consignment-filter-bar__reset"
                 onClick={() =>
                   props.onClearAll ? props.onClearAll() : props.onApply(DEFAULT_CONSIGNMENT_QUERY)
                 }

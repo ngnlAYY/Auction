@@ -20,6 +20,8 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { Link, type RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -40,7 +42,6 @@ import {
 } from "../../api/consignment-relist";
 import { listingViewKey, relistErrorKey } from "./labels";
 import {
-  BackLink,
   consignmentErrorMessage,
   ownedConsignmentHref,
   PrivateConsignmentPage,
@@ -75,7 +76,14 @@ export function RelistPage(props: RoutePageProps): JSX.Element {
     return validConsignmentUuid(value) ? value : null;
   };
   return (
-    <PrivateConsignmentPage title={t("consignment-relist")} heading>
+    <PrivateConsignmentPage
+      title={t("consignment-relist")}
+      heading
+      back={{
+        label: listingId() === null ? t("consignment-mine") : t("consignment-detail"),
+        href: listingId() === null ? "/consignment/me" : ownedConsignmentHref(listingId() ?? ""),
+      }}
+    >
       {(userId, canUse) => (
         <Show
           when={listingId()}
@@ -248,16 +256,25 @@ function Relist(props: {
 
   return (
     <>
-      <BackLink href={ownedConsignmentHref(props.listingId)}>{t("consignment-detail")}</BackLink>
       <Show when={pending()}>
-        <section class="public-consignment-account__pending" aria-label={t("consignment-pending")}>
+        <section
+          class="ui-panel ui-panel--status-warn public-consignment-account__pending"
+          aria-label={t("consignment-pending")}
+        >
           <p role="status">{t("consignment-pending")}</p>
-          <button type="button" disabled={busy() || !props.canUse()} onClick={retry}>
+          <button
+            class="ui-button"
+            type="button"
+            disabled={busy() || !props.canUse()}
+            onClick={retry}
+          >
             {t("session-duration-retry")}
           </button>
         </section>
       </Show>
-      <Show when={error()}>{(current) => <p role="alert">{relistMessage(current())}</p>}</Show>
+      <Show when={error()}>
+        {(current) => <Notice tone="danger">{relistMessage(current())}</Notice>}
+      </Show>
       <Show when={done()}>
         <p role="status">{t("consignment-relist-done")}</p>
       </Show>
@@ -295,11 +312,11 @@ function RelistSummary(props: {
   readonly onRelist: () => void;
 }): JSX.Element {
   return (
-    <section class="public-consignment-account__detail">
-      <dl class="public-consignment-account__facts">
-        <div>
-          <dt>{t("consignment-price")}</dt>
-          <dd>{formatCreditAmount(props.listing.price)}</dd>
+    <section class="ui-panel public-consignment-account__detail">
+      <dl class="ui-kv">
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-price")}</dt>
+          <dd class="ui-kv__value">{formatCreditAmount(props.listing.price)}</dd>
         </div>
       </dl>
       <Show
@@ -307,19 +324,24 @@ function RelistSummary(props: {
         fallback={
           <>
             <p>
-              <span class="public-consignment-badge">
+              <span class={badgeClass("neutral")}>
                 {t(listingViewKey(props.listing.view.kind))}
               </span>
             </p>
             <p role="status">{t("consignment-relist-unavailable")}</p>
-            <Link href={ownedConsignmentHref(props.listing.listing_id)}>
+            <Link class="ui-button" href={ownedConsignmentHref(props.listing.listing_id)}>
               {t("consignment-detail")}
             </Link>
           </>
         }
       >
         <p>{t("consignment-relist-explain")}</p>
-        <button type="button" disabled={props.disabled} onClick={props.onRelist}>
+        <button
+          class="ui-button ui-button--primary"
+          type="button"
+          disabled={props.disabled}
+          onClick={props.onRelist}
+        >
           {t("consignment-relist")}
         </button>
       </Show>

@@ -246,7 +246,10 @@ test("Filters 触发状态/可砍价/等级/排序/搜索清除回调与结果�
   expect(applied.at(-1)?.sort).toBe("level_desc");
 
   const searchClear = page.find(
-    (node) => node.tag === "button" && node.attributes.class === "public-consignment-search__clear",
+    (node) =>
+      node.tag === "button" &&
+      typeof node.attributes.class === "string" &&
+      node.attributes.class.includes("public-consignment-search__clear"),
   );
   controlEvent(searchClear, "onClick");
   expect(applied.at(-1)?.q).toBe("");
@@ -382,7 +385,8 @@ test("Filters 等级上限校验/微任务失焦防冲突、标签逐项移除�
   const removeMax = page.find(
     (node) =>
       node.tag === "button" &&
-      node.attributes.class === "public-history-filter-chip__remove" &&
+      typeof node.attributes.class === "string" &&
+      node.attributes.class.includes("public-consignment-filter-chip") &&
       node.attributes["aria-label"] === "Remove filter: Level limit",
   );
   controlEvent(removeMax, "onClick");

@@ -96,7 +96,7 @@ test("合法装备链接只投影世界和字符串编号，报价为预计值�
   expect(page.button(SUBMIT)?.attributes.disabled).toBe(true);
   fill(page, "consigned", `<${ISEKAI_URL}>。`);
   await settle();
-  expect(page.text()).toContain("Equipment ID42");
+  expect(page.text()).toContain("Equipment ID 42");
   expect(page.text()).toContain("Isekai");
   expect(page.text()).toContain("Estimated fee50c");
   expect(page.text()).toContain("Estimated seller proceeds51c");

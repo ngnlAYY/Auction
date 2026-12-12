@@ -5,6 +5,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, Match, Show, Switch } from "solid-js";
@@ -116,7 +117,10 @@ export function NotificationPreferencePanel(props: {
   };
 
   return (
-    <section class="public-consignment-notify" aria-label={t("consignment-mm-notify-settings")}>
+    <section
+      class="ui-panel public-consignment-notify"
+      aria-label={t("consignment-mm-notify-settings")}
+    >
       <h3>{t("consignment-mm-notify-settings")}</h3>
       <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
         <Match when={readError()}>
@@ -130,7 +134,7 @@ export function NotificationPreferencePanel(props: {
         <Match when={current()}>
           {(pref) => (
             <>
-              <p class="public-consignment-notify__global" role="status">
+              <p class="ui-panel__note" role="status">
                 {t(
                   pref().global_enabled
                     ? "consignment-mm-notify-global-on"
@@ -138,21 +142,18 @@ export function NotificationPreferencePanel(props: {
                 )}
               </p>
               <Show when={feedback()}>
-                {(error) => (
-                  <p class="public-consignment-register__error" role="alert">
-                    {consignmentErrorMessage(error())}
-                  </p>
-                )}
+                {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
               </Show>
               <Show when={savedNotice()}>
-                <p class="public-consignment-register__summary" role="status">
-                  {t("consignment-mm-notify-saved")}
-                </p>
+                <Notice tone="info">{t("consignment-mm-notify-saved")}</Notice>
               </Show>
               <Show when={pending()}>
-                <div class="public-consignment-account__pending" role="status">
+                <div
+                  class="ui-panel ui-panel--status-warn public-consignment-account__pending"
+                  role="status"
+                >
                   <p>{t("consignment-pending")}</p>
-                  <button type="button" disabled={busy()} onClick={submitSave}>
+                  <button class="ui-button" type="button" disabled={busy()} onClick={submitSave}>
                     {t("data-retry")}
                   </button>
                 </div>
@@ -164,7 +165,7 @@ export function NotificationPreferencePanel(props: {
                   submitSave();
                 }}
               >
-                <label class="public-consignment-checkbox-row" for="mm-notify-offers">
+                <label class="ui-check" for="mm-notify-offers">
                   <input
                     id="mm-notify-offers"
                     type="checkbox"
@@ -174,7 +175,7 @@ export function NotificationPreferencePanel(props: {
                   />
                   <span>{t("consignment-mm-notify-offers")}</span>
                 </label>
-                <label class="public-consignment-checkbox-row" for="mm-notify-comments">
+                <label class="ui-check" for="mm-notify-comments">
                   <input
                     id="mm-notify-comments"
                     type="checkbox"
@@ -184,7 +185,7 @@ export function NotificationPreferencePanel(props: {
                   />
                   <span>{t("consignment-mm-notify-comments")}</span>
                 </label>
-                <label class="public-consignment-checkbox-row" for="mm-notify-sales">
+                <label class="ui-check" for="mm-notify-sales">
                   <input
                     id="mm-notify-sales"
                     type="checkbox"
@@ -194,7 +195,11 @@ export function NotificationPreferencePanel(props: {
                   />
                   <span>{t("consignment-mm-notify-sales")}</span>
                 </label>
-                <button type="submit" disabled={busy() || !props.canUse() || pending() !== null}>
+                <button
+                  class="ui-button ui-button--primary"
+                  type="submit"
+                  disabled={busy() || !props.canUse() || pending() !== null}
+                >
                   {t("consignment-mm-notify-save")}
                 </button>
               </form>

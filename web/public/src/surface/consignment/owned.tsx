@@ -14,6 +14,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link, useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { Pager } from "@auction/web-shared/ui/components/pager";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
@@ -49,6 +50,7 @@ import {
   PrivateConsignmentPage,
   PrivateReadError,
 } from "./private-page";
+import { ConsignmentEmpty } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
 
 /** 认证的本人列表；服务开关不参与历史读取。 */
@@ -117,7 +119,7 @@ function OwnedListings(props: {
     <>
       <PendingCommand pending={pending} canUse={props.canUse()} />
       <Show when={recoveryError()}>
-        {(error) => <p role="alert">{consignmentErrorMessage(error())}</p>}
+        {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
       </Show>
       <Switch>
         <Match when={query() === null}>
@@ -143,7 +145,26 @@ function OwnedListings(props: {
                       <Show
                         when={page().items.length > 0}
                         fallback={
-                          <p class="public-consignment-account__empty">{t("consignment-empty")}</p>
+                          <ConsignmentEmpty
+                            title={t("consignment-empty")}
+                            action={
+                              filter().world !== null ||
+                              filter().mode !== null ||
+                              filter().state !== null
+                                ? {
+                                    label: t("history-filter-clear"),
+                                    onClick: () =>
+                                      location.push({
+                                        ...filter(),
+                                        world: null,
+                                        mode: null,
+                                        state: null,
+                                        page: 1,
+                                      }),
+                                  }
+                                : undefined
+                            }
+                          />
                         }
                       >
                         {/* biome-ignore lint/a11y/noRedundantRoles: list-style:none 使 Safari 丢失列表语义，显式 role 是必要的 */}
@@ -172,6 +193,7 @@ function OwnedListings(props: {
         <div class="public-consignment-account__actions">
           <button
             type="button"
+            class="ui-button"
             aria-expanded={showNotifications() ? "true" : "false"}
             onClick={() => showNotifications.set(!showNotifications.peek())}
           >
@@ -191,10 +213,11 @@ function StateFilter(props: {
   readonly onChange: (query: OwnedConsignmentQueryV2) => void;
 }): JSX.Element {
   return (
-    <div class="public-consignment-account__filters">
-      <label>
+    <div class="ui-toolbar ui-toolbar--card public-consignment-account__filters">
+      <label class="ui-field">
         {t("consignment-world")}
         <select
+          class="ui-input ui-input--select"
           name="world"
           value={props.query.world ?? ""}
           onChange={(event) => {
@@ -210,9 +233,10 @@ function StateFilter(props: {
           </For>
         </select>
       </label>
-      <label>
+      <label class="ui-field">
         {t("consignment-mode")}
         <select
+          class="ui-input ui-input--select"
           name="mode"
           value={props.query.mode ?? ""}
           onChange={(event) => {
@@ -227,9 +251,10 @@ function StateFilter(props: {
           </For>
         </select>
       </label>
-      <label>
+      <label class="ui-field">
         {t("consignment-state-filter")}
         <select
+          class="ui-input ui-input--select"
           name="state"
           value={props.query.state ?? ""}
           onChange={(event) => {
@@ -263,7 +288,7 @@ function StateFilter(props: {
       >
         <button
           type="button"
-          class="public-consignment-account__filters-clear"
+          class="ui-button ui-button--sm public-consignment-account__filters-clear"
           onClick={() =>
             props.onChange({
               ...props.query,
@@ -288,7 +313,7 @@ function OwnedRow(props: { readonly listing: OwnedListingV2 }): JSX.Element {
     return "reason" in current ? current.reason : null;
   };
   return (
-    <li class="public-consignment-account__row">
+    <li class="ui-panel public-consignment-account__row">
       <div class="public-consignment-account__row-main">
         <div class="public-consignment-account__row-head">
           <Link
@@ -318,7 +343,7 @@ function OwnedRow(props: { readonly listing: OwnedListingV2 }): JSX.Element {
         </span>
         <Show when={props.listing.allowed_actions.includes("relist")}>
           <Link
-            class="public-consignment-account__row-action"
+            class="ui-button ui-button--sm public-consignment-account__row-action"
             href={relistConsignmentHref(props.listing.listing_id)}
           >
             {t("consignment-relist")}

@@ -11,6 +11,7 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link, type RoutePageProps, useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -35,7 +36,6 @@ import { ListingOffersPanel } from "./offer-panel";
 import { type ConsignmentIntent, useConsignmentPending } from "./pending";
 import { PendingCommand } from "./pending-view";
 import {
-  BackLink,
   consignmentErrorMessage,
   FeeQuote,
   ownedConsignmentHref,
@@ -54,7 +54,11 @@ export function OwnedDetail(props: RoutePageProps): JSX.Element {
     return validConsignmentUuid(value) ? value : null;
   };
   return (
-    <PrivateConsignmentPage title={t("consignment-detail")} heading>
+    <PrivateConsignmentPage
+      title={t("consignment-detail")}
+      heading
+      back={{ label: t("consignment-mine"), href: "/consignment/me" }}
+    >
       {(userId, canUse) => (
         <Show
           when={listingId()}
@@ -134,10 +138,9 @@ function Detail(props: {
 
   return (
     <>
-      <BackLink href="/consignment/me">{t("consignment-mine")}</BackLink>
       <PendingCommand pending={pending} canUse={props.canUse()} listingId={props.listingId} />
       <Show when={feedback()}>
-        {(error) => <p role="alert">{consignmentErrorMessage(error())}</p>}
+        {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
       </Show>
       <Show when={accepted()}>
         <p role="status">{t("consignment-withdrawal-accepted")}</p>
@@ -261,34 +264,34 @@ function ListingProjection(props: { readonly listing: OwnedListingV2 }): JSX.Ele
   const lossPosition = () =>
     props.listing.loss_case_id === null ? null : props.listing.position_id;
   return (
-    <section class="public-consignment-account__detail">
+    <section class="ui-panel public-consignment-account__detail">
       <h2>{t(listingViewKey(props.listing.view.kind))}</h2>
-      <dl class="public-consignment-account__facts">
-        <div>
-          <dt>{t("consignment-world")}</dt>
-          <dd>{consignmentWorldLabel(props.listing.world_id)}</dd>
+      <dl class="ui-kv">
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-world")}</dt>
+          <dd class="ui-kv__value">{consignmentWorldLabel(props.listing.world_id)}</dd>
         </div>
-        <div>
-          <dt>{t("consignment-eid")}</dt>
-          <dd>{props.listing.external_equipment_id}</dd>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-eid")}</dt>
+          <dd class="ui-kv__value">{props.listing.external_equipment_id}</dd>
         </div>
-        <div>
-          <dt>{t("consignment-mode")}</dt>
-          <dd>{t(listingModeKey(props.listing.mode))}</dd>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-mode")}</dt>
+          <dd class="ui-kv__value">{t(listingModeKey(props.listing.mode))}</dd>
         </div>
-        <div>
-          <dt>{t("consignment-price")}</dt>
-          <dd>{formatCreditAmount(props.listing.price)}</dd>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-price")}</dt>
+          <dd class="ui-kv__value">{formatCreditAmount(props.listing.price)}</dd>
         </div>
-        <div>
-          <dt>{t("consignment-expires")}</dt>
-          <dd>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-expires")}</dt>
+          <dd class="ui-kv__value">
             <Time value={props.listing.expires_at} />
           </dd>
         </div>
-        <div>
-          <dt>{t("consignment-allow-offers-label")}</dt>
-          <dd>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-allow-offers-label")}</dt>
+          <dd class="ui-kv__value">
             {t(
               props.listing.allow_offers
                 ? "consignment-allow-offers-yes"
@@ -299,7 +302,10 @@ function ListingProjection(props: { readonly listing: OwnedListingV2 }): JSX.Ele
       </dl>
       <Show when={props.listing.note}>
         {(note) => (
-          <section class="public-consignment-note" aria-label={t("consignment-note-label")}>
+          <section
+            class="ui-panel ui-panel--raised public-consignment-note"
+            aria-label={t("consignment-note-label")}
+          >
             <h3>{t("consignment-note-label")}</h3>
             <p class="public-consignment-note__body">{note()}</p>
           </section>
@@ -315,7 +321,10 @@ function ListingProjection(props: { readonly listing: OwnedListingV2 }): JSX.Ele
       <Show
         when={props.listing.mode === "consigned" && props.listing.view.kind === "awaiting_deposit"}
       >
-        <Link href={`/consignment/me/${props.listing.listing_id}/deposit-instructions`}>
+        <Link
+          class="ui-button"
+          href={`/consignment/me/${props.listing.listing_id}/deposit-instructions`}
+        >
           {t("consignment-deposit-notice")}
         </Link>
       </Show>
@@ -323,11 +332,15 @@ function ListingProjection(props: { readonly listing: OwnedListingV2 }): JSX.Ele
         <p>{t("consignment-mail-unavailable")}</p>
       </Show>
       <Show when={props.listing.view.kind === "closed" || props.listing.view.kind === "expired"}>
-        <Link href="/consignment/new">{t("consignment-register-again")}</Link>
+        <Link class="ui-button" href="/consignment/new">
+          {t("consignment-register-again")}
+        </Link>
       </Show>
       <Show when={lossPosition()}>
         {(position) => (
-          <Link href={lossReceiptHref(position())}>{t("consignment-loss-title")}</Link>
+          <Link class="ui-button" href={lossReceiptHref(position())}>
+            {t("consignment-loss-title")}
+          </Link>
         )}
       </Show>
     </section>
@@ -337,16 +350,16 @@ function ListingProjection(props: { readonly listing: OwnedListingV2 }): JSX.Ele
 function Progress(props: { readonly progress: LookupProgress }): JSX.Element {
   return (
     <>
-      <dl class="public-consignment-account__facts">
-        <div>
-          <dt>{t("consignment-attempts")}</dt>
-          <dd>{`${props.progress.attempts} / ${props.progress.max_attempts}`}</dd>
+      <dl class="ui-kv">
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-attempts")}</dt>
+          <dd class="ui-kv__value">{`${props.progress.attempts} / ${props.progress.max_attempts}`}</dd>
         </div>
         <Show when={props.progress.next_attempt_at}>
           {(time) => (
-            <div>
-              <dt>{t("consignment-next-attempt")}</dt>
-              <dd>
+            <div class="ui-kv__row">
+              <dt class="ui-kv__term">{t("consignment-next-attempt")}</dt>
+              <dd class="ui-kv__value">
                 <Time value={time()} />
               </dd>
             </div>
@@ -410,22 +423,37 @@ function SellerActions(props: {
     <>
       <div class="public-consignment-account__actions">
         <Show when={allowed("reprice")}>
-          <button type="button" disabled={props.disabled} onClick={() => begin("reprice")}>
+          <button
+            class="ui-button"
+            type="button"
+            disabled={props.disabled}
+            onClick={() => begin("reprice")}
+          >
             {t("consignment-reprice")}
           </button>
         </Show>
         <Show when={allowed("update_details")}>
-          <button type="button" disabled={props.disabled} onClick={() => editingDetails.set(true)}>
+          <button
+            class="ui-button"
+            type="button"
+            disabled={props.disabled}
+            onClick={() => editingDetails.set(true)}
+          >
             {t("consignment-edit-details")}
           </button>
         </Show>
         <Show when={allowed("withdraw")}>
-          <button type="button" disabled={props.disabled} onClick={() => begin("withdraw")}>
+          <button
+            class="ui-button"
+            type="button"
+            disabled={props.disabled}
+            onClick={() => begin("withdraw")}
+          >
             {t("consignment-withdraw")}
           </button>
         </Show>
         <Show when={allowed("relist")}>
-          <Link href={relistConsignmentHref(props.listing.listing_id)}>
+          <Link class="ui-button" href={relistConsignmentHref(props.listing.listing_id)}>
             {t("consignment-relist")}
           </Link>
         </Show>
@@ -463,9 +491,10 @@ function SellerActions(props: {
                 }}
               >
                 <Show when={current().action === "reprice"}>
-                  <label>
+                  <label class="ui-field">
                     {t("consignment-price")}
                     <input
+                      class="ui-input"
                       inputmode="numeric"
                       aria-invalid={parsedPrice() === null ? "true" : "false"}
                       aria-describedby={
@@ -478,7 +507,7 @@ function SellerActions(props: {
                     />
                   </label>
                   <Show when={parsedPrice() === null}>
-                    <p id="consignment-reprice-error" role="alert">
+                    <p id="consignment-reprice-error" class="ui-field__error" role="alert">
                       {t("consignment-invalid-price")}
                     </p>
                   </Show>
@@ -495,6 +524,7 @@ function SellerActions(props: {
                   </Show>
                 </Show>
                 <button
+                  class="ui-button ui-button--primary"
                   type="submit"
                   disabled={
                     props.disabled || (current().action === "reprice" && parsedPrice() === null)

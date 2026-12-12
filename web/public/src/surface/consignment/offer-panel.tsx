@@ -7,6 +7,7 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -212,34 +213,37 @@ export function ListingOffersPanel(props: {
   };
 
   return (
-    <section class="public-consignment-offers" aria-label={t("consignment-offers-section")}>
+    <section
+      class="ui-panel ui-panel--raised public-consignment-offers"
+      aria-label={t("consignment-offers-section")}
+    >
       <h3>{t("consignment-offers-section")}</h3>
       <Show when={feedback()}>
-        {(error) => (
-          <p class="public-consignment-register__error" role="alert">
-            {consignmentErrorMessage(error())}
-          </p>
-        )}
+        {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
       </Show>
-      <Show when={statusBanner()}>
-        {(message) => (
-          <p class="public-consignment-register__summary" role="status">
-            {message()}
-          </p>
-        )}
-      </Show>
+      <Show when={statusBanner()}>{(message) => <Notice tone="info">{message()}</Notice>}</Show>
       <Show when={acceptedContractId()}>
         {(contractId) => (
-          <p class="public-consignment-register__summary" role="status">
-            <Link href={orderHref(contractId())}>{t("consignment-offer-view-order")}</Link>
-          </p>
+          <Notice tone="info">
+            <Link class="ui-button ui-button--sm" href={orderHref(contractId())}>
+              {t("consignment-offer-view-order")}
+            </Link>
+          </Notice>
         )}
       </Show>
       <Show when={createDraft()}>
         {(draft) => (
-          <div class="public-consignment-account__pending" role="status">
+          <div
+            class="ui-panel ui-panel--status-warn public-consignment-account__pending"
+            role="status"
+          >
             <p>{t("consignment-pending")}</p>
-            <button type="button" disabled={busy()} onClick={submitCreate}>
+            <button
+              class="ui-button ui-button--sm"
+              type="button"
+              disabled={busy()}
+              onClick={submitCreate}
+            >
               {`${t("data-retry")} (${formatCreditAmount(draft().price)})`}
             </button>
           </div>
@@ -247,9 +251,13 @@ export function ListingOffersPanel(props: {
       </Show>
       <Show when={actionDraft()}>
         {(draft) => (
-          <div class="public-consignment-account__pending" role="status">
+          <div
+            class="ui-panel ui-panel--status-warn public-consignment-account__pending"
+            role="status"
+          >
             <p>{t("consignment-pending")}</p>
             <button
+              class="ui-button ui-button--sm"
               type="button"
               disabled={busy()}
               onClick={() => runAction(draft().offerId, draft().action)}
@@ -271,7 +279,11 @@ export function ListingOffersPanel(props: {
               <Show
                 when={rows().length > 0}
                 fallback={
-                  <p class="public-consignment-offers__empty">{t("consignment-offers-empty")}</p>
+                  <AsyncState
+                    kind="empty"
+                    variant="embedded"
+                    title={t("consignment-offers-empty")}
+                  />
                 }
               >
                 {/* biome-ignore lint/a11y/noRedundantRoles: list-style:none 保持列表语义 */}
@@ -324,7 +336,7 @@ export function ListingOffersPanel(props: {
                     </label>
                     <input
                       id={`offer-price-${props.listingId}`}
-                      class="public-consignment-register__numeric-input"
+                      class="ui-input public-consignment-register__numeric-input"
                       inputmode="numeric"
                       autocomplete="off"
                       placeholder={t("consignment-price-placeholder")}
@@ -335,17 +347,13 @@ export function ListingOffersPanel(props: {
                       value={offerPriceInput()}
                       onInput={(event) => offerPriceInput.set(event.currentTarget.value)}
                     />
-                    <p id={priceHintId()} class="public-consignment-register__hint">
+                    <p id={priceHintId()} class="ui-field__hint">
                       {t("consignment-offer-price-hint", {
                         max: formatCreditAmount(props.listingPrice - 1),
                       })}
                     </p>
                     <Show when={priceInvalid()}>
-                      <p
-                        id={priceErrorId()}
-                        class="public-consignment-register__error"
-                        role="alert"
-                      >
+                      <p id={priceErrorId()} class="ui-field__error" role="alert">
                         {t("consignment-price-not-lower")}
                       </p>
                     </Show>
@@ -357,6 +365,7 @@ export function ListingOffersPanel(props: {
                     onInput={offerNoteInput.set}
                   />
                   <button
+                    class="ui-button ui-button--primary"
                     type="submit"
                     disabled={
                       busy() || !props.canUse() || parsedPrice() === null || !parsedCreateNote().ok
@@ -388,7 +397,7 @@ function OfferRow(props: {
   readonly onSubmitReject: () => void;
 }): JSX.Element {
   return (
-    <li class="public-consignment-offers__item">
+    <li class="ui-panel ui-panel--raised public-consignment-offers__item">
       <div class="public-consignment-offers__head">
         <strong class="public-consignment-offers__price">
           {formatCreditAmount(props.offer.offered_price)}
@@ -418,21 +427,38 @@ function OfferRow(props: {
       </Show>
       <Show when={props.offer.contract_id}>
         {(contractId) => (
-          <Link href={orderHref(contractId())}>{t("consignment-offer-view-order")}</Link>
+          <Link class="ui-button ui-button--sm" href={orderHref(contractId())}>
+            {t("consignment-offer-view-order")}
+          </Link>
         )}
       </Show>
       <Show when={props.offer.state === "pending"}>
         <div class="public-consignment-offers__actions">
           <Show when={!props.isSeller}>
-            <button type="button" disabled={props.busy} onClick={props.onWithdraw}>
+            <button
+              class="ui-button ui-button--sm"
+              type="button"
+              disabled={props.busy}
+              onClick={props.onWithdraw}
+            >
               {t("consignment-offer-withdraw")}
             </button>
           </Show>
           <Show when={props.isSeller}>
-            <button type="button" disabled={props.busy} onClick={props.onAccept}>
+            <button
+              class="ui-button ui-button--sm"
+              type="button"
+              disabled={props.busy}
+              onClick={props.onAccept}
+            >
               {t("consignment-offer-accept")}
             </button>
-            <button type="button" disabled={props.busy} onClick={props.onToggleReject}>
+            <button
+              class="ui-button ui-button--sm"
+              type="button"
+              disabled={props.busy}
+              onClick={props.onToggleReject}
+            >
               {t("consignment-offer-reject")}
             </button>
           </Show>
@@ -446,6 +472,7 @@ function OfferRow(props: {
               onInput={props.onRejectNoteInput}
             />
             <button
+              class="ui-button ui-button--sm"
               type="button"
               disabled={props.busy || props.rejectInvalid}
               onClick={props.onSubmitReject}

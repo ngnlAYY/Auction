@@ -27,6 +27,8 @@ import { createUuidV4 } from "@auction/web-shared/platform/uuid";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { ok, type Result } from "@auction/web-shared/result";
+import { Notice } from "@auction/web-shared/ui/components/notice";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, onCleanup, Show } from "solid-js";
@@ -337,20 +339,19 @@ export function RightsPage(): JSX.Element {
   };
 
   return (
-    <section
-      class="public-account-bids-page public-consignment-account"
-      aria-label={t("consignment-right-title")}
-    >
-      <h1 class="public-consignment-account__title">{t("consignment-right-title")}</h1>
+    <section class="ui-page public-consignment-account" aria-label={t("consignment-right-title")}>
+      <PageHeader title={t("consignment-right-title")} />
       <ConsignmentAccountNav />
-      <Show when={notice()}>{(key) => <p role="status">{t(key())}</p>}</Show>
+      <Show when={notice()}>{(key) => <Notice tone="info">{t(key())}</Notice>}</Show>
       <Show when={error()}>
         {(current) => (
-          <p role="alert">{t(ERROR_KEYS[current().code] ?? "consignment-right-unavailable")}</p>
+          <Notice tone="danger">
+            {t(ERROR_KEYS[current().code] ?? "consignment-right-unavailable")}
+          </Notice>
         )}
       </Show>
       <Show when={attempt()}>
-        <button type="button" disabled={busy()} onClick={retry}>
+        <button type="button" class="ui-button" disabled={busy()} onClick={retry}>
           {t("session-duration-retry")}
         </button>
       </Show>
@@ -361,7 +362,7 @@ export function RightsPage(): JSX.Element {
             when={challengeId() === null}
             fallback={
               <form
-                class="public-consignment-account__form"
+                class="ui-panel public-consignment-account__form"
                 autocomplete="off"
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -369,9 +370,10 @@ export function RightsPage(): JSX.Element {
                 }}
               >
                 <p>{t("consignment-right-code-sent")}</p>
-                <label>
+                <label class="ui-field">
                   {t("consignment-right-code-label")}
                   <input
+                    class="ui-input"
                     type="password"
                     autocomplete="off"
                     spellcheck={false}
@@ -380,23 +382,28 @@ export function RightsPage(): JSX.Element {
                     onInput={(event) => code.set(event.currentTarget.value)}
                   />
                 </label>
-                <button type="submit" disabled={busy() || attempt() !== null || code() === ""}>
+                <button
+                  class="ui-button ui-button--primary"
+                  type="submit"
+                  disabled={busy() || attempt() !== null || code() === ""}
+                >
                   {t("consignment-right-verify")}
                 </button>
               </form>
             }
           >
             <form
-              class="public-consignment-account__form"
+              class="ui-panel public-consignment-account__form"
               autocomplete="off"
               onSubmit={(event) => {
                 event.preventDefault();
                 challenge();
               }}
             >
-              <label>
+              <label class="ui-field">
                 {t("consignment-right-locator-label")}
                 <input
+                  class="ui-input"
                   type="password"
                   autocomplete="off"
                   spellcheck={false}
@@ -405,12 +412,16 @@ export function RightsPage(): JSX.Element {
                   onInput={(event) => locator.set(event.currentTarget.value)}
                 />
               </label>
-              <button type="submit" disabled={busy() || attempt() !== null || locator() === ""}>
+              <button
+                class="ui-button ui-button--primary"
+                type="submit"
+                disabled={busy() || attempt() !== null || locator() === ""}
+              >
                 {t("consignment-right-locator-submit")}
               </button>
             </form>
             <form
-              class="public-consignment-account__form"
+              class="ui-panel public-consignment-account__form"
               autocomplete="off"
               onSubmit={(event) => {
                 event.preventDefault();
@@ -418,18 +429,20 @@ export function RightsPage(): JSX.Element {
               }}
             >
               <p>{t("consignment-right-locate-explain")}</p>
-              <label>
+              <label class="ui-field">
                 {t("consignment-right-identity-label")}
                 <input
+                  class="ui-input"
                   type="text"
                   autocomplete="off"
                   value={identity()}
                   onInput={(event) => identity.set(event.currentTarget.value)}
                 />
               </label>
-              <label>
+              <label class="ui-field">
                 {t("consignment-world")}
                 <select
+                  class="ui-input ui-input--select"
                   name="world"
                   value={world()}
                   onChange={(event) =>
@@ -449,7 +462,11 @@ export function RightsPage(): JSX.Element {
                   </For>
                 </select>
               </label>
-              <button type="submit" disabled={busy() || attempt() !== null || identity() === ""}>
+              <button
+                class="ui-button ui-button--primary"
+                type="submit"
+                disabled={busy() || attempt() !== null || identity() === ""}
+              >
                 {t("consignment-right-locate-submit")}
               </button>
             </form>
@@ -457,7 +474,7 @@ export function RightsPage(): JSX.Element {
         }
       >
         {(current) => (
-          <section class="public-consignment-account__detail">
+          <section class="ui-panel public-consignment-account__detail">
             <h2>{t(KIND_KEYS[current().kind])}</h2>
             <p>{t(current().world === "main" ? "auction-world-main" : "auction-world-isekai")}</p>
             <Show when={current().kind === "loss_case"}>
@@ -466,10 +483,11 @@ export function RightsPage(): JSX.Element {
             <Show when={claimForView()}>
               <p role="status">{t("consignment-pending")}</p>
               <div class="public-consignment-account__actions">
-                <button type="button" disabled={busy()} onClick={checkClaim}>
+                <button class="ui-button" type="button" disabled={busy()} onClick={checkClaim}>
                   {t("data-retry")}
                 </button>
                 <button
+                  class="ui-button"
                   type="button"
                   disabled={busy()}
                   onClick={() => {
@@ -489,6 +507,7 @@ export function RightsPage(): JSX.Element {
                 {(action) => (
                   <button
                     type="button"
+                    class="ui-button"
                     disabled={busy() || claimCorrupt() || claim() !== null}
                     onClick={() => submitClaim(current(), action())}
                   >

@@ -2,6 +2,7 @@
 
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { Link } from "@auction/web-shared/router";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { onCleanup, Show } from "solid-js";
@@ -41,11 +42,12 @@ export function PendingCommand(
       <Show when={props.pending.record()}>
         {(record) => (
           <section
-            class="public-consignment-account__pending"
+            class="ui-panel ui-panel--status-warn public-consignment-account__pending"
             aria-label={t("consignment-pending")}
           >
             <p role="status">{t("consignment-pending")}</p>
             <button
+              class="ui-button"
               type="button"
               disabled={props.pending.busy() || !props.canUse}
               onClick={() => props.pending.check()}
@@ -56,7 +58,7 @@ export function PendingCommand(
               <Show
                 when={inPlace()}
                 fallback={
-                  <Link href={recoveryHref(record())}>
+                  <Link class="ui-button" href={recoveryHref(record())}>
                     {t(
                       record().operation === "register" ? "consignment-new" : "consignment-detail",
                     )}
@@ -67,6 +69,7 @@ export function PendingCommand(
                   when={record().operation === "register"}
                   fallback={
                     <button
+                      class="ui-button"
                       type="button"
                       disabled={!props.canUse || props.pending.busy()}
                       onClick={() => props.pending.retry()}
@@ -88,7 +91,7 @@ export function PendingCommand(
         )}
       </Show>
       <Show when={props.pending.error()}>
-        {(error) => <p role="alert">{consignmentErrorMessage(error())}</p>}
+        {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
       </Show>
     </>
   );
@@ -108,16 +111,17 @@ export function ReenterUrl(props: {
   onCleanup(clear);
   return (
     <form
-      class="public-consignment-account__form"
+      class="ui-panel public-consignment-account__form"
       autocomplete="off"
       onSubmit={(event) => {
         event.preventDefault();
         if (!props.disabled && url.peek() !== "" && props.onRetry(url.peek())) clear();
       }}
     >
-      <label>
+      <label class="ui-field">
         {t("consignment-reenter-url")}
         <input
+          class="ui-input"
           type="password"
           autocomplete="off"
           spellcheck={false}
@@ -128,7 +132,11 @@ export function ReenterUrl(props: {
           onInput={(event) => url.set(event.currentTarget.value)}
         />
       </label>
-      <button type="submit" disabled={props.disabled || url() === ""}>
+      <button
+        class="ui-button ui-button--primary"
+        type="submit"
+        disabled={props.disabled || url() === ""}
+      >
         {t("session-duration-retry")}
       </button>
     </form>

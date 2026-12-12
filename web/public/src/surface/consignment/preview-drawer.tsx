@@ -1,20 +1,19 @@
 // 寄售目录行快速预览抽屉：仅在点击预览按钮时按需读取公开详情，支持本页上下件切换与关闭交互。
 
-import type {
-  ListingSummaryV2,
-  PublicListingStateV2,
-} from "@auction/contracts/dto/public/consignment/listing-v2";
+import type { ListingSummaryV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Drawer } from "@auction/web-shared/ui/components/drawer";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, Match, Show, Switch } from "solid-js";
+import { createEffect, Match, onSettled, Show, Switch } from "solid-js";
 
 import { fetchConsignmentDetailV2 } from "../../api/consignment-orders";
 import { isActivationKey } from "../catalog/presentation";
+import { OFFERS_BADGE_CLASS, stateBadgeClass } from "./catalog-model";
 import { EquipmentPanel } from "./detail";
 import { purchaseHref } from "./order-labels";
 import {
@@ -46,23 +45,6 @@ export function PreviewEyeIcon(): JSX.Element {
   );
 }
 
-function PreviewCloseIcon(): JSX.Element {
-  return (
-    <svg
-      class="public-consignment-preview__close-icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.5"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M6 6l12 12M18 6 6 18" />
-    </svg>
-  );
-}
-
 function StepChevronIcon(props: { readonly direction: "prev" | "next" }): JSX.Element {
   return (
     <svg
@@ -80,24 +62,27 @@ function StepChevronIcon(props: { readonly direction: "prev" | "next" }): JSX.El
   );
 }
 
-function stateBadgeClass(state: PublicListingStateV2): string {
-  switch (state) {
-    case "available":
-      return "public-consignment-badge public-consignment-badge--available public-consignment-badge--live";
-    case "awaiting_deposit":
-      return "public-consignment-badge public-consignment-badge--awaiting-deposit";
-    case "displayed":
-      return "public-consignment-badge public-consignment-badge--displayed";
-    default:
-      return "public-consignment-badge";
-  }
+/** 方向键切换上下件的按键判定；仅无修饰键的左右方向键有效，其余返回 null。 */
+export function previewArrowDirection(event: {
+  readonly key: string;
+  readonly altKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly shiftKey: boolean;
+}): "prev" | "next" | null {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+  if (event.key === "ArrowLeft") return "prev";
+  if (event.key === "ArrowRight") return "next";
+  return null;
 }
 
 /**
- * 寄售列表行右侧滑出预览抽屉：
+ * 寄售列表行右侧滑出预览抽屉（共享 Drawer，宽 28rem，手机满屏）：
  * - 单实例常驻挂载时随 `props.summary.listing_id` 按需请求公开详情，切件不销毁抽屉与焦点。
- * - 暴露 `[role="dialog"][aria-modal="true"]`、`aria-labelledby`、`tabindex="-1"` 与
- *   关闭按钮 `autofocus`，直接接入根壳层 `useDialogFocusTrap` 的焦点循环、背景滚动锁与焦点恢复。
+ * - Drawer 已暴露 `[role="dialog"][aria-modal="true"]`、`aria-labelledby`、`tabindex="-1"` 与
+ *   关闭键 `autofocus`，直接接入根壳层 `useDialogFocusTrap` 的焦点循环、背景滚动锁与焦点恢复。
+ * - Escape 与遮罩关闭由 Drawer 处理；左右方向键与“按住确认键重复触发”的防误关由本组件在 document 上
+ *   监听（抽屉是模态的，焦点可能停在头部关闭键上，监听器不能只挂在正文内）。
  */
 export function ConsignmentPreviewDrawer(props: {
   readonly summary: ListingSummaryV2;
@@ -114,13 +99,15 @@ export function ConsignmentPreviewDrawer(props: {
     }),
   );
 
-  // 切换预览条目时重置正文滚动位置，避免沿用上一件的滚动偏移。
+  // 切换预览条目时重置抽屉正文的滚动位置，避免沿用上一件的滚动偏移。
   createEffect(
     () => props.summary.listing_id,
     () => {
-      if (bodyElement !== undefined && "scrollTop" in bodyElement) {
-        bodyElement.scrollTop = 0;
-      }
+      const scroller =
+        bodyElement !== undefined && typeof bodyElement.closest === "function"
+          ? bodyElement.closest<HTMLElement>(".ui-drawer__body")
+          : null;
+      if (scroller !== null) scroller.scrollTop = 0;
     },
   );
 
@@ -162,8 +149,31 @@ export function ConsignmentPreviewDrawer(props: {
     if (target !== undefined) props.onSelect?.(target);
   };
   const purchasable = () => detail()?.summary.purchasable === true;
-  // 手机布局下步进器移到底部固定条；桌面抽屉保持头部步进器。
+  // 手机布局下步进器移到底部固定条；桌面抽屉保持顶部步进器。
   const touchLayout = createTouchLayoutCell();
+
+  // 抽屉打开期间的键盘约定：方向键切换上下件；按住 Enter/Space 打开抽屉后，重复按键落到刚聚焦的关闭键上
+  // 时不得立刻关闭抽屉（吞掉重复的激活键）。
+  onSettled(() => {
+    if (typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const direction = previewArrowDirection(event);
+      if (direction === "prev" && canPrev()) {
+        event.preventDefault();
+        goPrev();
+      } else if (direction === "next" && canNext()) {
+        event.preventDefault();
+        goNext();
+      } else if (event.repeat && isActivationKey(event.key)) {
+        event.preventDefault();
+      }
+    };
+    // 先取下引用：清理可能晚于测试替身或宿主文档的撤换。
+    const host = document;
+    host.addEventListener("keydown", onKeyDown);
+    return () => host.removeEventListener("keydown", onKeyDown);
+  });
+
   const positionText = () =>
     t("consignment-preview-position", {
       index: String(currentIndex() + 1),
@@ -174,7 +184,7 @@ export function ConsignmentPreviewDrawer(props: {
       direction === "prev" ? t("consignment-preview-prev") : t("consignment-preview-next");
     return (
       <button
-        class="public-consignment-preview__step"
+        class="ui-button ui-button--sm public-consignment-preview__step"
         type="button"
         disabled={direction === "prev" ? !canPrev() : !canNext()}
         aria-label={label}
@@ -199,146 +209,14 @@ export function ConsignmentPreviewDrawer(props: {
   };
 
   return (
-    <>
-      {/* 抽屉无未提交表单输入，点击遮罩直接关闭；阻止事件冒泡避免触发底层列表。 */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: 遮罩只承担关闭点击，键盘关闭由抽屉根处理。 */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: 抽屉根统一处理 Escape，遮罩不单独接收键盘。 */}
-      <div
-        class="public-consignment-preview__scrim"
-        onClick={(event) => {
-          event.stopPropagation?.();
-          close();
-        }}
-      />
-      <aside
-        class="public-consignment-preview"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={PREVIEW_TITLE_ID}
-        tabindex="-1"
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation?.();
-            close();
-          } else if (
-            event.key === "ArrowLeft" &&
-            !event.altKey &&
-            !event.ctrlKey &&
-            !event.metaKey &&
-            !event.shiftKey
-          ) {
-            if (canPrev()) {
-              event.preventDefault();
-              goPrev();
-            }
-          } else if (
-            event.key === "ArrowRight" &&
-            !event.altKey &&
-            !event.ctrlKey &&
-            !event.metaKey &&
-            !event.shiftKey
-          ) {
-            if (canNext()) {
-              event.preventDefault();
-              goNext();
-            }
-          } else if (event.repeat && isActivationKey(event.key)) {
-            // 按住 Enter/Space 打开抽屉后，重复按键落到刚聚焦的关闭按钮上时不得立刻关闭抽屉。
-            event.preventDefault();
-          }
-        }}
-      >
-        <header class="public-consignment-preview__head">
-          <div class="public-consignment-preview__head-main">
-            <div id={PREVIEW_TITLE_ID} class="public-consignment-preview__heading">
-              <div class="public-consignment-preview__eyebrow">
-                <span class="public-consignment-preview__eyebrow-text">
-                  {t("consignment-preview-eyebrow")}
-                </span>
-                <span class={stateBadgeClass(activeSummary().state)}>
-                  {publicListingStateLabel(activeSummary().state)}
-                </span>
-                <Show when={activeSummary().allow_offers}>
-                  <span class="public-consignment-badge public-consignment-badge--offers">
-                    {t("consignment-offers-enabled-badge")}
-                  </span>
-                </Show>
-              </div>
-              <h2 class="public-consignment-preview__title">
-                {detail()?.equipment.name ?? props.summary.name}
-              </h2>
-            </div>
-            <button
-              class="public-consignment-preview__close"
-              type="button"
-              aria-label={t("catalog-close")}
-              title={t("catalog-close")}
-              autofocus
-              onClick={(event) => {
-                event.stopPropagation?.();
-                close();
-              }}
-            >
-              <PreviewCloseIcon />
-            </button>
-          </div>
-          <Show when={showStepper() && !touchLayout()}>
-            <div class="public-consignment-preview__stepper">
-              <span class="public-consignment-preview__position">{positionText()}</span>
-              <div class="public-consignment-preview__step-actions">
-                {stepButton("prev", true)}
-                {stepButton("next", true)}
-              </div>
-            </div>
-          </Show>
-        </header>
-        <div ref={bodyElement} class="public-consignment-preview__body">
-          <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
-            <Match when={failure()}>
-              {(error) => <ConsignmentReadNotice error={error()} onRetry={() => read.restart()} />}
-            </Match>
-            <Match when={detail()}>
-              {(value) => (
-                <>
-                  {/* 抽屉顶栏已展示装备主名，装备面板隐藏重复的 h2 标题。 */}
-                  <EquipmentPanel equipment={value().equipment} hideTitle={true} />
-                  <section
-                    class="public-consignment-preview__listing-panel"
-                    aria-label={t("consignment-detail")}
-                  >
-                    <ListingFacts listing={value().summary} />
-                    <dl class="public-consignment-listing__facts public-consignment-detail__meta-facts">
-                      <div>
-                        <dt>{t("consignment-eid")}</dt>
-                        <dd>{value().summary.external_equipment_id}</dd>
-                      </div>
-                      <div>
-                        <dt>{t("consignment-expires")}</dt>
-                        <dd>
-                          <Time value={value().summary.expires_at} />
-                        </dd>
-                      </div>
-                    </dl>
-                  </section>
-                  <Show when={value().summary.note}>
-                    {(note) => (
-                      <section
-                        class="public-consignment-note"
-                        aria-label={t("consignment-note-label")}
-                      >
-                        <h3>{t("consignment-note-label")}</h3>
-                        <p class="public-consignment-note__body">{note()}</p>
-                      </section>
-                    )}
-                  </Show>
-                  <ModeNotice listing={value().summary} />
-                </>
-              )}
-            </Match>
-          </Switch>
-        </div>
-        <footer class="public-consignment-preview__foot">
+    <Drawer
+      title={detail()?.equipment.name ?? props.summary.name}
+      closeLabel={t("catalog-close")}
+      headingId={PREVIEW_TITLE_ID}
+      inlineSize="28rem"
+      onClose={close}
+      footer={
+        <>
           <Show when={showStepper() && touchLayout()}>
             <span class="public-consignment-preview__position public-consignment-preview__position--foot">
               {positionText()}
@@ -348,7 +226,7 @@ export function ConsignmentPreviewDrawer(props: {
             <Show when={showStepper() && touchLayout()}>{stepButton("prev", false)}</Show>
             <Show when={purchasable()}>
               <Link
-                class="public-consignment-preview__action public-consignment-preview__action--primary"
+                class="ui-button ui-button--primary public-consignment-preview__action public-consignment-preview__action--primary"
                 href={purchaseHref(props.summary.listing_id)}
               >
                 {t("consignment-purchase-action")}
@@ -358,8 +236,8 @@ export function ConsignmentPreviewDrawer(props: {
               <Link
                 class={
                   purchasable()
-                    ? "public-consignment-preview__action"
-                    : "public-consignment-preview__action public-consignment-preview__action--primary"
+                    ? "ui-button public-consignment-preview__action"
+                    : "ui-button ui-button--primary public-consignment-preview__action public-consignment-preview__action--primary"
                 }
                 href={detailsHref()}
               >
@@ -368,8 +246,84 @@ export function ConsignmentPreviewDrawer(props: {
             </Show>
             <Show when={showStepper() && touchLayout()}>{stepButton("next", false)}</Show>
           </div>
-        </footer>
-      </aside>
-    </>
+        </>
+      }
+    >
+      <div ref={bodyElement} class="public-consignment-preview__content">
+        <div class="public-consignment-preview__bar">
+          <span class="public-consignment-preview__eyebrow">
+            <span class="public-consignment-preview__eyebrow-text">
+              {t("consignment-preview-eyebrow")}
+            </span>
+            <span class={stateBadgeClass(activeSummary().state)}>
+              {publicListingStateLabel(activeSummary().state)}
+            </span>
+            <Show when={activeSummary().allow_offers}>
+              <span class={OFFERS_BADGE_CLASS}>{t("consignment-offers-enabled-badge")}</span>
+            </Show>
+          </span>
+          <Show when={showStepper() && !touchLayout()}>
+            <div class="public-consignment-preview__stepper">
+              <span class="public-consignment-preview__position">{positionText()}</span>
+              <div class="public-consignment-preview__step-actions">
+                {stepButton("prev", true)}
+                {stepButton("next", true)}
+              </div>
+            </div>
+          </Show>
+        </div>
+        <Switch
+          fallback={<AsyncState kind="loading" variant="embedded" title={t("data-loading")} />}
+        >
+          <Match when={failure()}>
+            {(error) => (
+              <ConsignmentReadNotice
+                error={error()}
+                variant="embedded"
+                onRetry={() => read.restart()}
+              />
+            )}
+          </Match>
+          <Match when={detail()}>
+            {(value) => (
+              <>
+                {/* 抽屉顶栏已展示装备主名，装备面板隐藏重复的 h2 标题。 */}
+                <EquipmentPanel equipment={value().equipment} hideTitle={true} />
+                <section
+                  class="ui-panel ui-panel--raised public-consignment-preview__listing-panel"
+                  aria-label={t("consignment-detail")}
+                >
+                  <ListingFacts listing={value().summary} />
+                  <dl class="ui-kv public-consignment-listing__facts public-consignment-detail__meta-facts">
+                    <div class="ui-kv__row">
+                      <dt class="ui-kv__term">{t("consignment-eid")}</dt>
+                      <dd class="ui-kv__value">{value().summary.external_equipment_id}</dd>
+                    </div>
+                    <div class="ui-kv__row">
+                      <dt class="ui-kv__term">{t("consignment-expires")}</dt>
+                      <dd class="ui-kv__value">
+                        <Time value={value().summary.expires_at} />
+                      </dd>
+                    </div>
+                  </dl>
+                </section>
+                <Show when={value().summary.note}>
+                  {(note) => (
+                    <section
+                      class="ui-panel ui-panel--raised public-consignment-note"
+                      aria-label={t("consignment-note-label")}
+                    >
+                      <h3>{t("consignment-note-label")}</h3>
+                      <p class="public-consignment-note__body">{note()}</p>
+                    </section>
+                  )}
+                </Show>
+                <ModeNotice listing={value().summary} />
+              </>
+            )}
+          </Match>
+        </Switch>
+      </div>
+    </Drawer>
   );
 }
