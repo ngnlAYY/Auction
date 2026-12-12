@@ -432,3 +432,50 @@ test("支持 :modal 时，前面的非模态 dialog 不会遮住页面提示的 
   expect(hint.popup()).toBeNull();
   expect(page.dom.activeElement).toBe(outside);
 });
+
+// 右缘回退与包含块补偿：浮层不得越过视口右缘；祖先带 contain: layout 时 fixed 坐标要换算到该祖先内边距盒。
+test("浮层在视口右缘回退，并补偿 contain: layout 祖先造成的包含块偏移", () => {
+  const page = mountPage();
+  createRoot((dispose) => {
+    const wrap = page.element("div");
+    const trigger = page.element("span", wrap);
+    if (!(trigger instanceof Element)) throw new Error("缺少 DOM 替身");
+    // 触发器贴近 800px 视口右缘：宽 360 的浮层只能放在 800 - 360 - 8 = 432。
+    trigger.rectangle = { top: 80, bottom: 100, left: 790, right: 799, width: 9, height: 20 };
+    const open = () => {
+      const interaction = createTooltipInteraction(
+        {
+          position: createCell<TooltipPosition | null>(null),
+          focused: createCell(false),
+          hovered: createCell(false),
+          popupHovered: createCell(false),
+          popupFocused: createCell(false),
+          pinned: createCell(false),
+          dismissed: createCell(false),
+          closeRevision: createCell(0),
+          portal: createCell<HTMLElement | null>(null),
+        },
+        createTaskScope(),
+        "edge-tooltip",
+      );
+      showTooltip(trigger, true, createCell(false), interaction, {
+        value: "Full text",
+        tooltipId: "edge-tooltip",
+        className: "shared-truncated-text__tooltip",
+        portal: false,
+      });
+      const position = interaction.position.peek();
+      interaction.setAnchorTracking(null);
+      return position;
+    };
+    try {
+      expect(open()).toMatchObject({ left: 432, width: 360 });
+      // 祖先建立 fixed 包含块且左缘在视口 200px 处：写入值需减去该偏移。
+      Object.assign(wrap.overflow, { contain: "layout style" });
+      wrap.rectangle = { top: 0, bottom: 500, left: 200, right: 800, width: 600, height: 500 };
+      expect(open()).toMatchObject({ left: 232, top: 108 });
+    } finally {
+      dispose();
+    }
+  });
+});

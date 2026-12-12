@@ -43,11 +43,11 @@ export function MailIntakeTable(props: MailIntakeTableProps): JSX.Element {
     <>
       <div class="admin-shell__table-wrap">
         <table
-          class="admin-shell__table admin-mail-table"
+          class="admin-shell__table admin-mail-table admin-card-table"
           aria-label={t("admin-mail-intake-title")}
         >
           {/* 列序：邮件 ID、世界、发件人、标题、类型、状态、错误、原始信息、时间；比例总和为 100%。 */}
-          <TableColumns layout="admin-mails" widths={[7, 7, 13, 18, 8, 9, 15, 12, 11]} />
+          <TableColumns layout="admin-mails" widths={[11, 7, 11, 13, 8, 9, 12, 9, 20]} />
           <thead>
             <tr>
               <th scope="col">{t("admin-mail-external-id")}</th>
@@ -134,7 +134,7 @@ function MailIntakeRow(props: MailIntakeRowProps): JSX.Element {
   );
   return (
     <tr class="admin-mail__row">
-      <td>
+      <td class="admin-card-table__full" data-label={t("admin-mail-external-id")}>
         <button
           class="admin-mail__detail-trigger"
           type="button"
@@ -147,30 +147,34 @@ function MailIntakeRow(props: MailIntakeRowProps): JSX.Element {
           </span>
         </button>
       </td>
-      <td>
+      <td data-label={t("admin-mail-intake-world")}>
         <TruncatedText value={adminWorldLabel(props.intake.world_id)} size="compact" />
       </td>
-      <td>
+      <td data-label={t("admin-mail-intake-from")}>
         <TruncatedText value={sender()} size="compact" />
       </td>
-      <td>
+      <td class="admin-card-table__full" data-label={t("admin-mail-intake-subject")}>
         <TruncatedText value={subject()} size="wide" />
       </td>
-      <td>
+      <td data-label={t("admin-mail-intake-kind")}>
         <TruncatedText value={mailKindLabel(props.intake.kind)} />
       </td>
-      <td>
+      <td data-label={t("admin-mail-intake-status")}>
         <span class={mailStatusClass(props.intake.status)}>
           <TruncatedText value={mailStatusLabel(props.intake.status)} size="compact" />
         </span>
       </td>
-      <td>
+      <td
+        class="admin-card-table__full"
+        data-label={t("admin-mail-intake-error")}
+        data-empty={decision() === "" ? "true" : undefined}
+      >
         <TruncatedText value={decision()} size="wide" />
       </td>
-      <td>
+      <td data-label={t("admin-mail-original")}>
         <TruncatedText value={original()} size="compact" />
       </td>
-      <td>
+      <td data-label={t("admin-mail-intake-received")}>
         <Time value={props.intake.received_at} />
       </td>
     </tr>

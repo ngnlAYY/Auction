@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createComponent } from "solid-js";
 
 import { ALICE } from "./private-fixture.test";
-import { fakeFetch, response, settle } from "./read-fixture.test";
+import { failure, fakeFetch, response, settle } from "./read-fixture.test";
 import { loadPages, mountPage } from "./rights-fixture.test";
 
 const CASE = (
@@ -47,4 +47,15 @@ test("回执夹带金额字段时失败关闭，不展示任何案件内容", as
   await settle();
   expect(page.text()).not.toContain("Under review");
   expect(page.text()).not.toContain("1000");
+});
+
+test("回执 404 显示统一的不存在态：没有重试，只给返回我的挂单的链接", async () => {
+  fakeFetch(() => failure(404, "listing_not_found"));
+  const page = await openLoss();
+  await settle();
+  expect(page.text()).toContain("This loss receipt does not exist.");
+  expect(page.text().includes("Retry")).toBe(false);
+  expect(
+    page.find((node) => node.tag === "a" && node.attributes.href === "/consignment/me"),
+  ).not.toBeNull();
 });

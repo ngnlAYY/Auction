@@ -115,7 +115,10 @@ function AdminProxyHistoryTable(props: AdminProxyHistoryTableProps): JSX.Element
         fallback={<AsyncState kind="empty" title={t("admin-lots-proxy-empty")} detail="" />}
       >
         <div class="admin-auction-table-wrap">
-          <table class="admin-auction-table" aria-label={t("admin-lots-proxy-pagination")}>
+          <table
+            class="admin-auction-table admin-card-table"
+            aria-label={t("admin-lots-proxy-pagination")}
+          >
             <TableColumns layout="admin-proxy-history" widths={[22, 18, 10, 12, 10, 28]} />
             <thead>
               <tr>

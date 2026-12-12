@@ -2,6 +2,7 @@
 // 焦点循环、初始聚焦、关闭后恢复与背景滚动锁由 useDialogFocusTrap 统一处理（它识别
 // `[role="dialog"][aria-modal="true"]`）；本组件只负责 markup 与关闭语义。
 // `busy` 时 Escape 与关闭按钮禁用；内容区取消按钮由调用方同步保护。
+// 头部关闭按钮只显示图标“×”，可访问名称取 closeLabel，避免与内容区底部的取消按钮重复显示两个“取消”。
 
 import type { JSX } from "@solidjs/web";
 
@@ -64,7 +65,7 @@ export function Dialog(props: DialogProps): JSX.Element {
             disabled={busy()}
             onClick={() => props.onClose()}
           >
-            {props.closeLabel}
+            <span aria-hidden="true">×</span>
           </button>
         </div>
         {props.children}

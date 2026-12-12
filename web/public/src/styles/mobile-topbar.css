@@ -9,7 +9,7 @@
  * 入口在导航菜单里；世界切换是各页面里的按钮组（styles/world-tabs.css），顶栏只显示当前世界的名称。菜单与刷新是无边框图标，登录是实心按钮，圆角一律用小圆角。
  * 规则写在层外，优先于共用样式的各个 @layer。
  */
-@media screen and (max-width: 48rem) {
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
   .public-console .console-ticker {
     display: grid;
     /*
@@ -30,14 +30,14 @@
     display: none;
   }
 
-  /* 图标按钮：视觉 40px，命中区经伪元素扩到 44px。 */
+  /* 图标按钮：命中区是 44px（--size-target）；伪元素仅在视觉尺寸更小时兜底。 */
   .public-console .console-ticker .public-shell__nav-toggle,
   .public-console .console-ticker .public-connection-refresh {
     position: relative;
-    inline-size: 2.5rem;
-    min-inline-size: 2.5rem;
-    block-size: 2.5rem;
-    min-block-size: 2.5rem;
+    inline-size: var(--size-target);
+    min-inline-size: var(--size-target);
+    block-size: var(--size-target);
+    min-block-size: var(--size-target);
     padding: 0;
     border: 0;
     border-radius: var(--radius-sm);
@@ -92,15 +92,29 @@
     display: none;
   }
 
+  /* 场次信息是一个换行的 flex 容器：第一行场次名 + 世界名，第二行状态标签 + 倒计时（order 把它们排在换行伪元素之后）。
+     倒计时不截断，空间不足时只截断世界名。 */
   .public-console .console-ticker .console-ticker__context {
-    display: contents;
+    display: flex;
+    grid-row: 1 / 3;
+    grid-column: 2 / 4;
+    flex-wrap: wrap;
+    align-items: baseline;
+    align-content: center;
+    row-gap: 0.125rem;
+    min-inline-size: 0;
+  }
+
+  .public-console .console-ticker .console-ticker__context::after {
+    order: 1;
+    flex-basis: 100%;
+    block-size: 0;
+    content: "";
   }
 
   .public-console .console-ticker .console-ticker__auction {
-    grid-row: 1;
-    grid-column: 2;
-    /* 与右边的世界名按文字基线对齐。 */
-    align-self: baseline;
+    flex: 0 1 auto;
+    max-inline-size: calc(100% - 2.5rem);
     min-inline-size: 0;
     overflow: hidden;
     color: var(--color-text);
@@ -113,12 +127,8 @@
 
   /* “ / 主世界”紧跟场次名，放不下时截断。 */
   .public-console .console-ticker .console-ticker__world {
-    grid-row: 1;
-    grid-column: 3;
-    align-self: baseline;
-    justify-self: start;
+    flex: 1 1 0;
     min-inline-size: 0;
-    max-inline-size: calc(100% - 0.375rem);
     margin-inline-start: 0.375rem;
     overflow: hidden;
     color: var(--color-text-muted);
@@ -128,10 +138,9 @@
   }
 
   .public-console .console-ticker .console-ticker__live {
-    grid-row: 2;
-    grid-column: 2;
+    order: 2;
+    flex: none;
     align-self: center;
-    justify-self: start;
     padding: 0.0625rem 0.4375rem;
     border-radius: var(--radius-sm);
     background: color-mix(in srgb, var(--color-text-muted) 16%, transparent);
@@ -156,29 +165,21 @@
     white-space: nowrap;
   }
 
-  /* 倒计时排在世界名正下方；空间不够时截断，不另起一行。 */
+  /* 倒计时紧跟状态标签排在第二行，不截断（flex: none）；放不下的是第一行的世界名。 */
   .public-console .console-ticker .console-ticker__context > .console-ticker__countdown {
-    grid-row: 2;
-    grid-column: 3;
+    order: 2;
+    flex: none;
     align-self: center;
-    justify-self: start;
-    min-inline-size: 0;
-    max-inline-size: calc(100% - var(--space-2));
     margin: 0 0 0 var(--space-2);
-    overflow: hidden;
     font-family: var(--font-mono);
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   /* 读取中：提示占场次名的位置。 */
   .public-console .console-ticker .console-ticker__loading {
-    grid-row: 1;
-    grid-column: 2;
-    align-self: end;
-    justify-self: start;
+    align-self: center;
   }
 
   /* 语言与主题在手机上只出现在设置页；顶栏里的这一组切换器整体隐藏。 */
@@ -235,7 +236,7 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    min-block-size: 2.125rem;
+    min-block-size: var(--size-target);
     padding: 0 0.875rem;
     border: 0;
     border-radius: var(--public-control-radius, 0.375rem);
@@ -311,6 +312,53 @@
     color: var(--color-accent);
     font-weight: 600;
   }
+
+  /* 菜单按桌面侧栏分组：每组一行小标题，组内两列；末组没有标题，放“我的信息”与设置。 */
+  .public-console .console-ticker .public-shell__nav-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1) var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .public-console .console-ticker .public-shell__nav-head {
+    grid-column: 1 / -1;
+    padding-inline: var(--space-3);
+    color: var(--color-text-muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+}
+
+/* 360px 以下第一行放不下“场次名 / 世界名”：整段隐藏世界名（世界仍在页面内的世界分段里），保留“拍卖 #编号”不被省略；登录按钮收紧内边距。 */
+@media screen and (max-width: 22.5rem) {
+  .public-console .console-ticker .console-ticker__world {
+    display: none;
+  }
+
+  /* 世界名隐藏后不再为它预留宽度。 */
+  .public-console .console-ticker .console-ticker__auction {
+    max-inline-size: 100%;
+  }
+
+  .public-console .console-ticker .public-account-session-menu > .public-account-session-login {
+    padding-inline: 0.5rem;
+    font-size: var(--text-xs);
+  }
+
+  /* 连接圆点叠在刷新键右上角，不再单独占宽，让“状态标签 + 倒计时”留在第二行。 */
+  .public-console .console-ticker .public-shell__connection {
+    position: relative;
+  }
+
+  .public-console .console-ticker .public-connection-badge {
+    position: absolute;
+    inset-block-start: 0.5rem;
+    inset-inline-start: 0.125rem;
+    margin: 0;
+  }
 }
 
 /* 340px 以下第一行很挤：场次名收小一号。 */
@@ -318,10 +366,28 @@
   .public-console .console-ticker .console-ticker__auction {
     font-size: 1rem;
   }
+
+  /* 320px 宽时第二行（状态标签 + 倒计时）要完整放下：收紧各组之间的外边距，省略只落在世界名上。 */
+  .public-console .console-ticker .public-shell__nav-toggle,
+  .public-console .console-ticker .public-shell__connection,
+  .public-console .console-ticker .console-ticker__session {
+    margin-inline: 0;
+  }
+
+  .public-console .console-ticker .console-ticker__context > .console-ticker__countdown {
+    margin-inline-start: var(--space-1);
+    font-size: var(--text-xs);
+  }
+
+  /* 会话入口只留头像，去掉下拉箭头腾出宽度。 */
+  .public-console .console-ticker .public-account-session-chevron {
+    display: none;
+  }
 }
 
 /* 强制颜色会移除闭合图标的渐变，沿用系统按钮文字色显示三条横线。 */
-@media screen and (max-width: 48rem) and (forced-colors: active) {
+@media screen and (max-width: 48rem) and (forced-colors: active),
+  screen and (max-width: 64rem) and (pointer: coarse) and (forced-colors: active) {
   .public-console .console-ticker .public-shell__nav-toggle[aria-expanded="false"]::before {
     inline-size: auto;
     block-size: auto;

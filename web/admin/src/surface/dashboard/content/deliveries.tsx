@@ -6,7 +6,7 @@ import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 
 import type { AdminDashboardSnapshot } from "../../../api/dashboard";
-import { Badge, Card } from "./widgets";
+import { Badge, Card, DurationValue, sectionEmptyText } from "./widgets";
 
 /** 投递水位面板的输入；面板保持挂载，随快照更新。 */
 export interface DeliveriesPanelProps {
@@ -21,7 +21,7 @@ export function DeliveriesPanel(props: DeliveriesPanelProps): JSX.Element {
       <h2 id="dashboard-deliveries-title">{t("dashboard-legacy-deliveries-by-status")}</h2>
       <Show
         when={delivery()}
-        fallback={<p class="admin-dashboard-status">{t("dashboard-legacy-no-data")}</p>}
+        fallback={<p class="admin-dashboard-status">{sectionEmptyText(props.snapshot.delivery)}</p>}
       >
         {(current) => (
           <div class="admin-dashboard-cards">
@@ -49,15 +49,13 @@ export function DeliveriesPanel(props: DeliveriesPanelProps): JSX.Element {
             />
             <Card
               label={t("dashboard-legacy-delivery-oldest-pending")}
-              value={t("dashboard-legacy-duration-seconds", {
-                seconds: current().water.oldest_pending_age_seconds,
-              })}
+              value={<DurationValue seconds={current().water.oldest_pending_age_seconds} />}
             />
             <Card
               label={t("dashboard-legacy-delivery-oldest-manual-reconcile")}
-              value={t("dashboard-legacy-duration-seconds", {
-                seconds: current().water.oldest_manual_reconcile_age_seconds,
-              })}
+              value={
+                <DurationValue seconds={current().water.oldest_manual_reconcile_age_seconds} />
+              }
             />
           </div>
         )}

@@ -49,7 +49,7 @@ interface PendingAction {
 /** `/consignment/offers` 页面入口。 */
 export function MyOffersPage(): JSX.Element {
   return (
-    <PrivateConsignmentPage title={t("consignment-offers")}>
+    <PrivateConsignmentPage title={t("consignment-offers")} account>
       {(userId, canUse) => <MyOffersView userId={userId} canUse={canUse} />}
     </PrivateConsignmentPage>
   );
@@ -146,11 +146,6 @@ function MyOffersView(props: {
 
   return (
     <>
-      <header class="public-consignment-account__header">
-        <Link href="/consignment">{t("consignment-back-catalog")}</Link>
-        <Link href="/consignment/me">{t("consignment-mine")}</Link>
-        <Link href="/consignment/orders">{t("consignment-orders")}</Link>
-      </header>
       <Show when={feedback()}>
         {(error) => (
           <p class="public-consignment-register__error" role="alert">
@@ -271,7 +266,14 @@ function OfferSection(props: {
                     </span>
                   </div>
                   <span class="public-consignment-offers__price">
-                    {`${formatCreditAmount(item().offered_price)} / ${formatCreditAmount(item().listing_price)}`}
+                    <span class="public-consignment-offers__price-label">
+                      {t("consignment-offer-offered-short")}
+                    </span>
+                    {` ${formatCreditAmount(item().offered_price)} / `}
+                    <span class="public-consignment-offers__price-label">
+                      {t("consignment-offer-asking-short")}
+                    </span>
+                    {` ${formatCreditAmount(item().listing_price)}`}
                   </span>
                 </div>
                 <p class="public-consignment-offers__meta">

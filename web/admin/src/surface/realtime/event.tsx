@@ -16,7 +16,7 @@ export function RealtimeEventTable(props: { readonly page: RealtimeEventPage }):
     <>
       <div class="admin-shell__table-wrap">
         <table
-          class="admin-shell__table admin-realtime-table admin-realtime-event-table"
+          class="admin-shell__table admin-realtime-table admin-realtime-event-table admin-card-table"
           aria-label={t("realtime-event-title")}
         >
           <TableColumns layout="admin-realtime-events" widths={[18, 22, 26, 6, 7, 21]} />
@@ -34,18 +34,23 @@ export function RealtimeEventTable(props: { readonly page: RealtimeEventPage }):
             <For each={props.page.events} keyed={(event) => event.event_id}>
               {(event) => (
                 <tr class="admin-realtime__row">
-                  <td>
+                  <td data-label={t("realtime-event-created-at")}>
                     <Time value={event().created_at} />
                   </td>
-                  <td>
+                  <td data-label={t("realtime-event-kind")}>
                     <TruncatedText value={event().kind} />
                   </td>
-                  <td>
+                  <td data-label={t("realtime-stream")}>
                     <TruncatedText value={event().stream_key} />
                   </td>
-                  <td class="admin-realtime__number">{event().stream_sequence}</td>
-                  <td class="admin-realtime__number">{`v${event().schema_version}`}</td>
-                  <td>
+                  <td class="admin-realtime__number" data-label={t("realtime-event-sequence")}>
+                    {event().stream_sequence}
+                  </td>
+                  <td
+                    class="admin-realtime__number"
+                    data-label={t("realtime-event-schema")}
+                  >{`v${event().schema_version}`}</td>
+                  <td class="admin-card-table__full" data-label={t("realtime-event-id")}>
                     <TruncatedText value={event().event_id} size="compact" />
                   </td>
                 </tr>

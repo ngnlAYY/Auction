@@ -27,11 +27,11 @@ import { PublicCommandOwnerContext, PublicSessionResourceContext } from "../inde
 import { useContentLoading } from "../loading";
 import { PublicPager } from "../pagination";
 import { usePublicPageBounds } from "../pagination/bounds";
-import { AccountNavigation } from "../presentation/mobile";
 import {
   proxyModeLabel,
   proxyQuotaLabel,
   proxyStatusLabel,
+  proxyTransitionSteps,
   proxyTransitionSummary,
 } from "../proxy";
 import { updatePublicQueryState, usePublicQueryState } from "../query";
@@ -40,6 +40,7 @@ import { usePageRouteGuard } from "../query/route-page";
 import { loginHrefForCurrentLocation } from "../session";
 import { SessionPreference } from "../session-preference";
 import { OutbidNotifications } from "../watch-preference";
+import { AccountSectionChips } from "./section-nav";
 import { CurrentWatches } from "./watches";
 
 const DEFAULT_ACCOUNT_PAGE_SIZE = 10;
@@ -68,7 +69,7 @@ export function page(): JSX.Element {
   return (
     <section class="public-account-bids-page" aria-label={t("page-account-title")}>
       <Show when={commandOwner() !== null}>
-        <AccountNavigation />
+        <AccountSectionChips />
       </Show>
       {/* 会话暂时读取失败只禁用新写；与竞价宿主一样，明确换号或登出才销毁未知命令。 */}
       <For each={preferenceOwners()} keyed={(userId) => `preferences-${userId}`}>
@@ -403,7 +404,7 @@ function BidRow(props: { readonly bid: OwnedBid }): JSX.Element {
         {lotCode()}
       </td>
       {/* 名称外没有链接承接焦点，截断时由文本自身进入 Tab 顺序以查看完整名称。 */}
-      <td data-label={t("account-watches-equipment")}>
+      <td class="public-account-equipment" data-label={t("account-watches-equipment")}>
         <TruncatedText value={props.bid.equipment.name} size="wide" portal={true} />
       </td>
       <td
@@ -412,7 +413,7 @@ function BidRow(props: { readonly bid: OwnedBid }): JSX.Element {
       >
         {formatCreditAmount(props.bid.amount)}
       </td>
-      <td data-label={t("account-time")}>
+      <td class="public-account-time" data-label={t("account-time")}>
         <Time value={props.bid.created_at} />
       </td>
       <td class="public-lot-view-cell" data-label={t("catalog-actions")}>
@@ -449,8 +450,11 @@ function ProxySection(props: ProxySectionProps): JSX.Element {
         fallback={<p class="public-account-empty">{t("account-no-proxies")}</p>}
       >
         <div class="public-account-table-wrap">
-          <table class="public-account-table" aria-label={t("account-proxies-title")}>
-            <TableColumns layout="public-account-proxies" widths={[10, 16, 34, 10, 10, 13, 7]} />
+          <table
+            class="public-account-table public-account-table--proxies"
+            aria-label={t("account-proxies-title")}
+          >
+            <TableColumns layout="public-account-proxies" widths={[10, 14, 30, 10, 16, 13, 7]} />
             <thead>
               <tr>
                 <th scope="col">{t("account-lot")}</th>
@@ -493,6 +497,7 @@ function ProxySection(props: ProxySectionProps): JSX.Element {
 
 function ProxyRow(props: { readonly proxy: OwnedProxy }): JSX.Element {
   const transitions = createValueMemo(() => proxyTransitionSummary(props.proxy));
+  const steps = createValueMemo(() => proxyTransitionSteps(props.proxy));
   const quota = createValueMemo(() => proxyQuotaLabel(props.proxy));
   const lotCode = createValueMemo(() =>
     lotCodeFor(props.proxy.equipment.category, props.proxy.lot_number),
@@ -509,10 +514,29 @@ function ProxyRow(props: { readonly proxy: OwnedProxy }): JSX.Element {
       >
         {formatCreditAmount(props.proxy.maximum_amount)}
       </td>
-      <td data-label={t("account-transition-history")}>{transitions()}</td>
-      <td data-label={t("account-mode")}>{proxyModeLabel(props.proxy.mode)}</td>
-      <td data-label={t("account-proxy-uses")}>{quota()}</td>
-      <td data-label={t("account-status")}>{proxyStatusLabel(props.proxy.status)}</td>
+      {/* 桌面保持一行摘要；手机每步一行，两处只有一个可见。 */}
+      <td class="public-account-history" data-label={t("account-transition-history")}>
+        <span class="public-desktop">{transitions()}</span>
+        <Show
+          when={steps().length > 0}
+          fallback={<span class="public-mobile">{transitions()}</span>}
+        >
+          <ol class="public-account-transitions public-mobile">
+            <For each={steps()} keyed={false}>
+              {(step) => <li>{step()}</li>}
+            </For>
+          </ol>
+        </Show>
+      </td>
+      <td class="public-account-mode" data-label={t("account-mode")}>
+        {proxyModeLabel(props.proxy.mode)}
+      </td>
+      <td class="public-account-uses" data-label={t("account-proxy-uses")}>
+        {quota()}
+      </td>
+      <td class="public-account-status" data-label={t("account-status")}>
+        {proxyStatusLabel(props.proxy.status)}
+      </td>
       <td class="public-lot-view-cell" data-label={t("catalog-actions")}>
         <LotDetailLookupButton
           auctionId={props.proxy.auction_id}

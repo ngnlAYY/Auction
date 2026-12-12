@@ -188,3 +188,78 @@ test("outbox_age_describes_unresolved_failure_at_observation_time", async () => 
     );
   }
 });
+
+test("stale_reconciliation_report_is_not_shown_as_no_differences", () => {
+  const worlds = [
+    {
+      world: "main",
+      custody_missing_count: 0,
+      solvency_shortfall_credits: 0,
+      custody_in_transit_count: 0,
+      solvency_in_transit_count: 0,
+      solvency_in_transit_credits: 0,
+    },
+  ];
+  const data = {
+    observed_at: OBSERVED_AT,
+    custody_report_age_seconds: 99999,
+    solvency_report_age_seconds: 99999,
+    worlds,
+  };
+  const base = dashboardSnapshot();
+  const stale = {
+    ...base,
+    reconciliation: {
+      status: "unknown",
+      observed_at: OBSERVED_AT,
+      error_code: "reconciliation_report_stale",
+      data,
+    },
+  } as unknown as typeof base;
+  expect(deriveDashboard(stale).reconciliationState).toBe("warn");
+  expect(deriveDashboard(stale).reconciliationStale).toBe(true);
+  const ok = { ...stale, reconciliation: { ...stale.reconciliation, status: "ok" } } as typeof base;
+  expect(deriveDashboard(ok).reconciliationState).toBe("ok");
+  const drift = {
+    ...stale,
+    reconciliation: {
+      ...stale.reconciliation,
+      data: { ...data, worlds: [{ ...worlds[0], custody_missing_count: 1 }] },
+    },
+  } as unknown as typeof base;
+  expect(deriveDashboard(drift).reconciliationState).toBe("error");
+});
+
+test("invalid_credentials_section_reads_unavailable_not_no_data", async () => {
+  const { CredentialsPanel: Panel } = await loadRenderModule<typeof import("./credentials")>(
+    new URL("./credentials.tsx", import.meta.url).pathname,
+    "CredentialsPanel",
+  );
+  const base = dashboardSnapshot();
+  const invalid = {
+    ...base,
+    credentials: {
+      status: "unknown",
+      observed_at: null,
+      error_code: "section_invalid",
+      data: null,
+    },
+  } as typeof base;
+  await withT11View(
+    () => createComponent(Panel, { snapshot: invalid }),
+    (tree) => {
+      expect(tree.textContent).toContain("该分区暂不可用。");
+      expect(tree.textContent).not.toContain("暂无数据。");
+    },
+  );
+  const empty = {
+    ...base,
+    credentials: { status: "ok", observed_at: OBSERVED_AT, error_code: null, data: null },
+  } as typeof base;
+  await withT11View(
+    () => createComponent(Panel, { snapshot: empty }),
+    (tree) => {
+      expect(tree.textContent).toContain("暂无数据。");
+    },
+  );
+});

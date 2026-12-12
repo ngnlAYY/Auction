@@ -34,7 +34,12 @@ export function RealtimeFailureTable(props: {
 
   return (
     <>
-      <div class="admin-shell__table-wrap">
+      <div
+        class={[
+          "admin-shell__table-wrap",
+          { "admin-shell__table-wrap--empty": rows().length === 0 },
+        ]}
+      >
         <table
           class="admin-shell__table admin-realtime-table"
           aria-label={t("realtime-failure-title")}

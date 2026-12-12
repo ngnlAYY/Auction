@@ -122,12 +122,13 @@ function bidForm(input: () => BidFormInput): JSX.Element {
   // 说明文字为空（如已有代理授权）时不渲染说明节点，按钮也不引用它。
   const showBlockedReason = () => blocked() && blockedReason() !== "";
   let amountInput: HTMLInputElement | undefined;
-  const focusAmount = (element: HTMLInputElement) => {
+  // ref 回调按渲染 effect 运行，不能在其中创建 onSettled；聚焦放在组件体内，晚于 ref 赋值执行。
+  const saveAmountInput = (element: HTMLInputElement) => {
     amountInput = element;
-    onSettled(() => {
-      element.focus();
-    });
   };
+  onSettled(() => {
+    amountInput?.focus();
+  });
   const refocusAmount = () => {
     amountInput?.focus();
   };
@@ -206,7 +207,7 @@ function bidForm(input: () => BidFormInput): JSX.Element {
                 }
                 disabled={blocked()}
                 value={amount()}
-                ref={focusAmount}
+                ref={saveAmountInput}
                 onInput={(event) => {
                   amount.set(event.currentTarget.value);
                   if (validation.peek() !== null) {

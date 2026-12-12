@@ -349,8 +349,8 @@ export function buildConsignmentFilterChips(
   if (!current.includeUnleveled) {
     chips.push({
       key: "include_unleveled:false",
-      label: t("filter-include-unleveled"),
-      value: t("consignment-allow-offers-no"),
+      label: t("consignment-chip-excludes-unleveled"),
+      value: null,
       remove: () => apply({ includeUnleveled: true }),
     });
   }
@@ -365,8 +365,8 @@ export function buildConsignmentFilterChips(
   if (current.sort !== "updated_desc") {
     chips.push({
       key: `sort:${current.sort}`,
-      label: t("consignment-sort-label"),
-      value: t(SORT_LABEL_KEYS[current.sort]),
+      label: t(SORT_LABEL_KEYS[current.sort]),
+      value: null,
       remove: () => apply({ sort: "updated_desc" }),
     });
   }

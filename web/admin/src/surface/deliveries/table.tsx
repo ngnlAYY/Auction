@@ -73,11 +73,15 @@ export function DeliveryTable(props: DeliveryTableProps): JSX.Element {
         columns={columns()}
         sort={props.sort}
         direction={props.direction}
+        defaultOrderLabel={t("admin-sort-default-order")}
         onSortChange={props.onSortChange}
       />
       <div class="admin-delivery-table-wrap">
-        <table class="admin-delivery-table" aria-label={t("page-deliveries-title")}>
-          <TableColumns layout="admin-deliveries" widths={[7, 9, 12, 11, 9, 7, 7, 9, 19, 10]} />
+        <table
+          class="admin-delivery-table admin-card-table"
+          aria-label={t("page-deliveries-title")}
+        >
+          <TableColumns layout="admin-deliveries" widths={[7, 9, 11, 10, 10, 7, 10, 9, 17, 10]} />
           <thead>
             <tr>
               <SortableTh
@@ -230,7 +234,7 @@ function DeliveryRow(props: {
         <td class="admin-delivery-num" data-label={t("delivery-attempts")}>
           {props.delivery.attempt_count}
         </td>
-        <td data-label={t("delivery-outcome")}>
+        <td data-label={t("delivery-outcome")} data-empty={outcome() === "" ? "true" : undefined}>
           <TruncatedText value={outcome()} portal={true} legacyDom={true} />
         </td>
         <td class="admin-delivery-actions-cell">

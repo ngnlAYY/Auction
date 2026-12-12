@@ -224,6 +224,8 @@ export function AuctionHistoryPage(props: {
   const pageSize = createValueMemo(() => Math.max(props.page.page_size, 1));
   return (
     <div>
+      {/* 手机顶栏只显示场次，页面名由这里的标题给出；桌面端侧栏已高亮当前页。 */}
+      <h1 class="public-settings-page__title public-mobile">{t("page-auctions-title")}</h1>
       <Show
         when={props.page.auctions.length === 0}
         fallback={<AuctionHistoryTable rows={props.page.auctions} world={props.world} />}

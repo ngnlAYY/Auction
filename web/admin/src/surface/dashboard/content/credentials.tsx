@@ -8,7 +8,7 @@ import { For, Show } from "solid-js";
 
 import type { AdminCredentialAvailability, AdminDashboardSnapshot } from "../../../api/dashboard";
 import { adminWorldLabel } from "../../presentation";
-import { Badge } from "./widgets";
+import { Badge, sectionEmptyText } from "./widgets";
 
 /** Cookie 状态面板的输入；面板保持挂载，随快照更新。 */
 export interface CredentialsPanelProps {
@@ -46,7 +46,9 @@ export function CredentialsPanel(props: CredentialsPanelProps): JSX.Element {
       <h2 id="dashboard-credentials-title">{t("dashboard-legacy-cookie-readiness-by-world")}</h2>
       <Show
         when={credentials() !== null && availability().length > 0}
-        fallback={<p class="admin-dashboard-status">{t("dashboard-legacy-no-data")}</p>}
+        fallback={
+          <p class="admin-dashboard-status">{sectionEmptyText(props.snapshot.credentials)}</p>
+        }
       >
         <div class="admin-dashboard-cards">
           <For each={availability()} keyed={(item) => item.world}>
@@ -68,7 +70,9 @@ export function CredentialsPanel(props: CredentialsPanelProps): JSX.Element {
       <h3>{t("dashboard-legacy-cookies-by-world")}</h3>
       <Show
         when={sortedAvailability().length > 0}
-        fallback={<p class="admin-dashboard-status">{t("dashboard-legacy-no-data")}</p>}
+        fallback={
+          <p class="admin-dashboard-status">{sectionEmptyText(props.snapshot.credentials)}</p>
+        }
       >
         <div class="admin-dashboard-cards">
           <For each={sortedAvailability()} keyed={(item) => item.world}>

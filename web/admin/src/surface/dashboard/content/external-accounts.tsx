@@ -11,7 +11,7 @@ import type { AdminDashboardSnapshot, AdminExternalAccountsData } from "../../..
 import { credentialKindLabel, credentialWorldLabel } from "../../credentials/labels";
 import { formatAdminTime } from "../../presentation";
 import type { DashboardTone } from "./derived";
-import { Badge, Card } from "./widgets";
+import { Badge, Card, DurationValue } from "./widgets";
 
 /** 外部账号面板的输入；面板保持挂载，随快照更新。 */
 export interface ExternalAccountsPanelProps {
@@ -70,7 +70,7 @@ function MailSection(props: MailSectionProps): JSX.Element {
         <Show when={busyAge() !== null}>
           <Card
             label={t("dashboard-external-mail-busy-age")}
-            value={t("dashboard-legacy-duration-seconds", { seconds: busyAge() ?? 0 })}
+            value={<DurationValue seconds={busyAge() ?? 0} />}
           />
         </Show>
         <Card
@@ -79,9 +79,7 @@ function MailSection(props: MailSectionProps): JSX.Element {
         />
         <Card
           label={t("dashboard-external-mail-gate-seconds")}
-          value={t("dashboard-legacy-duration-seconds", {
-            seconds: mail().gate_wait_seconds_total,
-          })}
+          value={<DurationValue seconds={mail().gate_wait_seconds_total} />}
         />
         <Card
           label={t("dashboard-external-mail-requests")}
@@ -229,7 +227,7 @@ function MaintenanceSection(props: MaintenanceSectionProps): JSX.Element {
         <Show when={runningAge() !== null}>
           <Card
             label={t("dashboard-external-maintenance-running-age")}
-            value={t("dashboard-legacy-duration-seconds", { seconds: runningAge() ?? 0 })}
+            value={<DurationValue seconds={runningAge() ?? 0} />}
           />
         </Show>
       </div>

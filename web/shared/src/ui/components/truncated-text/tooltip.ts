@@ -67,7 +67,13 @@ export function showTooltip(
   }
 
   const rectangle = element.getBoundingClientRect();
-  const position = positionTooltip(rectangle, tooltipViewportBounds());
+  // 包含块祖先只在浮层打开时检测一次并缓存，逐帧只读取其矩形，不再反复 getComputedStyle。
+  const containingBlock = request.portal ? null : findFixedContainingBlock(element);
+  const position = positionTooltip(
+    rectangle,
+    tooltipViewportBounds(),
+    blockOrigin(containingBlock),
+  );
   if (
     request.portal &&
     !renderPortalTooltip(
@@ -107,7 +113,7 @@ export function showTooltip(
         }
         // 定位结果相同时保持应用基准，同时避免静止帧重复读取祖先样式。
         checked = current;
-        const next = positionTooltip(current, viewport);
+        const next = positionTooltip(current, viewport, blockOrigin(containingBlock));
         if (!structuralEquals(next, interaction.position.peek())) {
           const popup = interaction.portal.peek();
           if (popup !== null) positionPortal(popup, next);
@@ -197,9 +203,46 @@ function trackAnchorFrames(window: Window, update: () => void): () => void {
   };
 }
 
+const ORIGIN: readonly [number, number] = [0, 0];
+
+/**
+ * 站内（非传送门）浮层是 position: fixed，但祖先带 contain: layout/paint、transform、filter 等时，
+ * 它们会成为 fixed 的包含块，left/top 改按该祖先的内边距盒起算，浮层会整体右移而被视口右缘裁切。
+ * 返回最近一个这样的祖先；其内边距盒左上角（blockOrigin）即偏移，没有则以视口为基准。
+ */
+function findFixedContainingBlock(element: Element): Element | null {
+  if (typeof window === "undefined" || typeof window.getComputedStyle !== "function") return null;
+  for (let ancestor = element.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
+    if (establishesFixedContainingBlock(window.getComputedStyle(ancestor))) return ancestor;
+  }
+  return null;
+}
+
+function blockOrigin(block: Element | null): readonly [number, number] {
+  if (block === null) return ORIGIN;
+  const box = block.getBoundingClientRect();
+  return [box.left + (block.clientLeft || 0), box.top + (block.clientTop || 0)];
+}
+
+function establishesFixedContainingBlock(style: CSSStyleDeclaration): boolean {
+  const isSet = (value: string | undefined): boolean =>
+    value !== undefined && value !== "" && value !== "none";
+  return (
+    isSet(style.transform) ||
+    isSet(style.filter) ||
+    isSet(style.perspective) ||
+    isSet(style.backdropFilter) ||
+    /\b(layout|paint|strict|content)\b/u.test(style.contain ?? "") ||
+    /\b(transform|filter|perspective)\b/u.test(style.willChange ?? "") ||
+    style.containerType === "size" ||
+    style.containerType === "inline-size"
+  );
+}
+
 function positionTooltip(
   rectangle: DOMRect,
   [viewportLeft, viewportTop, viewportWidth, viewportHeight]: Viewport,
+  [originLeft, originTop]: readonly [number, number] = ORIGIN,
 ): TooltipPosition {
   const width = Math.min(360, Math.max(viewportWidth - 16, 1));
   const gap = 8;
@@ -213,9 +256,10 @@ function positionTooltip(
   const above = availableAbove > availableBelow;
   const minimumLeft = viewportLeft + margin;
   const maximumLeft = Math.max(viewportLeft + viewportWidth - width - margin, minimumLeft);
+  // 坐标先按视口计算并夹取，最后换算到包含块坐标系（无特殊包含块时偏移为 0）。
   return {
-    left: clamp(rectangle.left, minimumLeft, maximumLeft),
-    top: above ? aboveTop : belowTop,
+    left: clamp(rectangle.left, minimumLeft, maximumLeft) - originLeft,
+    top: (above ? aboveTop : belowTop) - originTop,
     width,
     maximumHeight: above ? availableAbove : availableBelow,
     placement: above ? "above" : "below",

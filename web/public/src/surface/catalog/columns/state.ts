@@ -51,16 +51,16 @@ const LIVE_COLUMNS: readonly (readonly [CatalogColumn, number])[] = [
   // Item 拿到可容纳常见装备全名的宽度；开拍后新增的 Actions 列不能挤掉它。
   ["item", 20],
   ["group", 5],
-  ["average_roll", 8],
+  ["average_roll", 7],
   ["level", 5],
   ["attributes", 7],
   ["seller", 8],
   ["price", 8],
   ["next_bid", 9],
   ["leader", 8],
-  ["remaining", 7],
+  ["remaining", 10],
   ["status", 7],
-  ["actions", 10],
+  ["actions", 8],
 ];
 
 const SETTLED_COLUMNS: readonly (readonly [CatalogColumn, number])[] = [

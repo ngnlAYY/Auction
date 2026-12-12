@@ -168,8 +168,19 @@ export function Pager(props: PagerProps): JSX.Element {
   });
   const pageItems = createValueMemo(() => pageEntries(validPage(), totalPages()));
 
+  // 总数为 0 时没有可翻的页：整个分页器不渲染，空态由调用方呈现；纠偏与回执逻辑仍在组件外层运行。
+  const hasItems = createValueMemo(() => totalCount() !== 0);
+  // 单页：总数不超过每页数量。手机样式据此只留摘要行并取消吸底。
+  const singlePage = createValueMemo(() => {
+    const total = totalCount();
+    return total !== null && total > 0 && total <= pageSize();
+  });
+
   const controls = (
-    <nav class={pagerClass(numbered(), props.pageLevel === true)} aria-label={props.label}>
+    <nav
+      class={pagerClass(numbered(), props.pageLevel === true, singlePage())}
+      aria-label={props.label}
+    >
       <Show when={numbered() && rangeText() !== null}>
         <span class="ui-pager__range">{rangeText()}</span>
       </Show>
@@ -291,7 +302,7 @@ export function Pager(props: PagerProps): JSX.Element {
   );
   return (
     <>
-      {controls}
+      <Show when={hasItems()}>{controls}</Show>
       <Show when={props.clampFailure}>
         {(failure) => (
           <div class="ui-pager__error" role="status" aria-live="polite">
@@ -308,9 +319,11 @@ export function Pager(props: PagerProps): JSX.Element {
   );
 }
 
-function pagerClass(numbered: boolean, pageLevel: boolean): string {
-  const classes = numbered ? "ui-pager ui-pager--numbered" : "ui-pager";
-  return pageLevel ? `${classes} ui-pager--page` : classes;
+function pagerClass(numbered: boolean, pageLevel: boolean, singlePage: boolean): string {
+  let classes = numbered ? "ui-pager ui-pager--numbered" : "ui-pager";
+  if (pageLevel) classes += " ui-pager--page";
+  if (singlePage) classes += " ui-pager--single";
+  return classes;
 }
 
 interface PageEntry {

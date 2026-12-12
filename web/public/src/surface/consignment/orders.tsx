@@ -98,7 +98,7 @@ function serialize(query: OwnedOrderQuery | null): readonly QueryPair[] {
 /** 路由 `/consignment/orders`：认证的本人订单列表；寄售开关不参与历史读取。 */
 export function MyOrders(): JSX.Element {
   return (
-    <PrivateConsignmentPage title={t("consignment-orders")}>
+    <PrivateConsignmentPage title={t("consignment-orders")} account>
       {(userId, canUse) => <OwnedOrders userId={userId} canUse={canUse} />}
     </PrivateConsignmentPage>
   );

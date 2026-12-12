@@ -161,17 +161,15 @@ function AdminAuctionTableContent(props: AdminAuctionTableContentProps): JSX.Ele
           {(worldId) => <AdminIntakeForm worldId={worldId()} />}
         </For>
       </Show>
-      <Show when={!isEmpty()}>
-        <AdminAuctionForumStatus auctions={props.page.auctions} />
-      </Show>
       <MobileSortControl
         columns={columns()}
         sort={props.sort}
         direction={props.direction}
+        defaultOrderLabel={t("admin-sort-default-order")}
         onSortChange={(value) => props.onSortChange(value)}
       />
       <div class="admin-auction-table-wrap">
-        <table class="admin-auction-table" aria-label={t("page-auctions-title")}>
+        <table class="admin-auction-table admin-card-table" aria-label={t("page-auctions-title")}>
           <TableColumns layout="admin-auctions" widths={[6, 6, 8, 18, 18, 15, 29]} />
           <thead>
             <tr>
@@ -241,6 +239,10 @@ function AdminAuctionTableContent(props: AdminAuctionTableContentProps): JSX.Ele
           });
         }}
       />
+      {/* 论坛状态是低频诊断：放在列表之后并默认折叠，展开才读取。 */}
+      <Show when={!isEmpty()}>
+        <AdminAuctionForumStatus auctions={props.page.auctions} />
+      </Show>
     </>
   );
 }

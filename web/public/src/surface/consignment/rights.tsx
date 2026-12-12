@@ -43,6 +43,7 @@ import {
   rightWriteRejected,
   verifyRight,
 } from "../../api/consignment-rights";
+import { ConsignmentAccountNav } from "./private-page";
 
 const CLAIM_KEY = "hv.consignment.right.claim";
 // 续办记录只含命令 ID、权利与版本、动作；不含定位符、挑战码或会话令牌。
@@ -340,6 +341,8 @@ export function RightsPage(): JSX.Element {
       class="public-account-bids-page public-consignment-account"
       aria-label={t("consignment-right-title")}
     >
+      <h1 class="public-consignment-account__title">{t("consignment-right-title")}</h1>
+      <ConsignmentAccountNav />
       <Show when={notice()}>{(key) => <p role="status">{t(key())}</p>}</Show>
       <Show when={error()}>
         {(current) => (

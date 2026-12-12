@@ -75,11 +75,14 @@ export function ProxyAuthorizationForm(props: {
     return amount === null ? null : { amount };
   });
   const confirming = () => confirmation() !== null;
-  const focusMaximum = (element: HTMLInputElement) => {
-    onSettled(() => {
-      element.focus();
-    });
+  // ref 回调内不能创建 onSettled；聚焦放在组件体内，晚于 ref 赋值执行。
+  let maximumInput: HTMLInputElement | undefined;
+  const saveMaximumInput = (element: HTMLInputElement) => {
+    maximumInput = element;
   };
+  onSettled(() => {
+    maximumInput?.focus();
+  });
 
   return (
     <section class="public-auction-bid-form">
@@ -203,7 +206,7 @@ export function ProxyAuthorizationForm(props: {
                       : "public-proxy-lower-hint"
                   }
                   value={maximumAmount()}
-                  ref={focusMaximum}
+                  ref={saveMaximumInput}
                   onInput={(event) => {
                     maximumAmount.set(event.currentTarget.value);
                     if (validation.peek() !== null) {

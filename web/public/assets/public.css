@@ -1982,6 +1982,7 @@
 /* 概览行只保留当前状态与操作；长说明留在登录时长详情语境，避免卡片被文字撑高。 */
 .public-account-preferences .public-session-preference__hint {
   display: none;
+  margin: 0;
 }
 
 .public-account-preferences .public-session-preference__choices,
@@ -1996,18 +1997,6 @@
 
 .public-account-preferences :is(.public-session-preference__hint, .public-outbid-preference p) {
   font-size: var(--text-xs);
-}
-
-.public-account-navigation {
-  min-inline-size: 0;
-  margin-block-end: var(--account-gap);
-  border-block-end: var(--border-width) solid var(--color-border);
-}
-
-.public-account-navigation a {
-  min-inline-size: 0;
-  padding: var(--space-2);
-  overflow-wrap: anywhere;
 }
 
 .public-account-bids-page :is(h2[id], section[id]),
@@ -2625,7 +2614,6 @@
   border-color: var(--color-live);
 }
 
-.public-auction-bid-log-empty,
 .public-fulfillment__empty {
   margin: 0;
   padding: var(--space-5) var(--space-4);
@@ -2636,20 +2624,7 @@
   text-align: center;
 }
 
-.public-auction-bid-log-empty button {
-  min-block-size: var(--size-control-compact);
-  margin-inline-start: var(--space-2);
-  padding: 0 var(--space-3);
-  border: var(--border-width) solid var(--color-border-control);
-  border-radius: var(--public-control-radius);
-  color: var(--color-text);
-  background-color: var(--color-surface-raised);
-  font-size: var(--text-sm);
-  font-weight: 500;
-}
-
 @media (hover: hover) {
-  .public-auction-bid-log-empty button:hover,
   .public-auction-bid-log-toolbar button:hover:not(:disabled),
   .public-fulfillment__toolbar button:hover:not(:disabled) {
     color: var(--color-accent);
@@ -4106,6 +4081,9 @@
 }
 
 .public-auction-rounds__links > a {
+  /* 命中区高度不足 24px：用内边距放大，视觉仍是文字链接。 */
+  padding-block: var(--space-1);
+  padding-inline: var(--space-1);
   white-space: nowrap;
 }
 
@@ -4248,18 +4226,8 @@
   margin: 0;
 }
 
-.public-blacklist-page > p,
-.public-blacklist-empty {
+.public-blacklist-page > p {
   color: var(--color-text-muted);
-}
-
-/* 空列表与“我的出价”未登录提示同样以虚线卡片呈现，而不是孤立的一行文字。 */
-.public-blacklist-empty {
-  padding: var(--space-5) var(--space-4);
-  border: var(--border-width) dashed var(--color-border);
-  border-radius: var(--console-radius);
-  background: var(--color-surface);
-  text-align: center;
 }
 
 .public-blacklist-table {
@@ -4407,6 +4375,15 @@
 .public-compensation-table > tbody > .public-compensation-round:last-of-type > td,
 .public-compensation-movement-table > tbody > tr:last-child > td {
   border-block-end: 0;
+}
+
+/* 逐件明细的装备名较长：折行完整显示，不再靠悬停提示读全。 */
+.public-compensation-equipment-link .shared-truncated-text--wide {
+  max-inline-size: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .public-compensation-code {
@@ -5348,7 +5325,6 @@
 
 @media print {
   .public-mobile,
-  .public-account-navigation,
   .public-shell__nav,
   .public-shell__nav-toggle,
   .public-shell__connection,

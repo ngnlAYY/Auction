@@ -22,7 +22,7 @@ import { consignmentEnabled, useConsignmentCapability } from "./capability";
 import { ListingCommentsPanel } from "./comments-panel";
 import { ListingOffersPanel } from "./offer-panel";
 import { purchaseHref } from "./order-labels";
-import { LoginPrompt } from "./private-page";
+import { BackLink, LoginPrompt } from "./private-page";
 import {
   ConsignmentCapabilityGate,
   ConsignmentReadNotice,
@@ -178,7 +178,7 @@ export function PublicDetail(props: RoutePageProps): JSX.Element {
   return (
     <section class="public-consignment-detail" aria-label={t("consignment-detail")}>
       <header class="public-consignment-detail__header">
-        <Link href="/consignment">{t("consignment-catalog")}</Link>
+        <BackLink href="/consignment">{t("consignment-back-catalog")}</BackLink>
       </header>
       <ConsignmentCapabilityGate capability={capability()} onRetry={() => capability.refresh()}>
         <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>

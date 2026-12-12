@@ -8,7 +8,7 @@ import { For, Show } from "solid-js";
 import type { AdminDashboardSnapshot } from "../../../api/dashboard";
 import { adminWorldLabel } from "../../presentation";
 import type { DashboardDerived, DashboardTone } from "./derived";
-import { Badge, Card } from "./widgets";
+import { Badge, Card, DurationValue } from "./widgets";
 
 /** 资产对账面板的输入；面板保持挂载，随快照与共享派生值更新。 */
 export interface ReconciliationPanelProps {
@@ -21,6 +21,7 @@ export function ReconciliationPanel(props: ReconciliationPanelProps): JSX.Elemen
   const reconciliation = createValueMemo(() => props.snapshot.reconciliation.data);
   const reconciliationState = createValueMemo(() => props.derived.reconciliationState);
   const reconciliationDrift = createValueMemo(() => props.derived.reconciliationDrift);
+  const reconciliationStale = createValueMemo(() => props.derived.reconciliationStale);
   return (
     <section class="admin-dashboard-panel" aria-labelledby="dashboard-reconciliation-title">
       <h2 id="dashboard-reconciliation-title">{t("dashboard-reconciliation-title")}</h2>
@@ -41,22 +42,20 @@ export function ReconciliationPanel(props: ReconciliationPanelProps): JSX.Elemen
                     value={
                       reconciliationDrift()
                         ? t("dashboard-reconciliation-differences")
-                        : t("dashboard-reconciliation-ok")
+                        : reconciliationStale()
+                          ? t("dashboard-reconciliation-stale")
+                          : t("dashboard-reconciliation-ok")
                     }
                   />
                 }
               />
               <Card
                 label={t("dashboard-reconciliation-custody-age")}
-                value={t("dashboard-legacy-duration-seconds", {
-                  seconds: current().custody_report_age_seconds,
-                })}
+                value={<DurationValue seconds={current().custody_report_age_seconds} />}
               />
               <Card
                 label={t("dashboard-reconciliation-solvency-age")}
-                value={t("dashboard-legacy-duration-seconds", {
-                  seconds: current().solvency_report_age_seconds,
-                })}
+                value={<DurationValue seconds={current().solvency_report_age_seconds} />}
               />
             </div>
             <h3>{t("dashboard-reconciliation-worlds")}</h3>

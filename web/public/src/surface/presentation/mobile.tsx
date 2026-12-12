@@ -18,7 +18,7 @@ import {
   shouldRestoreCatalogCategoryFocus,
   toggleCatalogCategory,
 } from "../query/category";
-import { AccountSectionLinks, NavigationLinks } from "./index";
+import { NavigationLinks } from "./index";
 
 /** 导航开关按钮的元素 ID；在导航内按 Escape 收起时按 ID 把焦点还给它。 */
 const NAVIGATION_TOGGLE_ID = "public-navigation-toggle";
@@ -80,18 +80,19 @@ export function Navigation(props: {
           scopedHref={props.scopedHref}
           resetHomeQuery={props.resetHomeQuery}
           onHome={props.onHome}
-        />
-        {/* 语言与主题在手机上移到设置页，入口只出现在手机导航里。 */}
-        <Link
-          href={props.scopedHref("/settings")}
-          aria-current={
-            props.currentRoute.kind === "matched" && props.currentRoute.name === "Settings"
-              ? "page"
-              : "false"
-          }
         >
-          {t("page-settings-title")}
-        </Link>
+          {/* 语言与主题在手机上移到设置页，入口只出现在手机导航里，放在最后一行。 */}
+          <Link
+            href={props.scopedHref("/settings")}
+            aria-current={
+              props.currentRoute.kind === "matched" && props.currentRoute.name === "Settings"
+                ? "page"
+                : "false"
+            }
+          >
+            {t("page-settings-title")}
+          </Link>
+        </NavigationLinks>
       </nav>
     </>
   );
@@ -306,17 +307,6 @@ export function EquipmentGroupFilter(props: {
         </For>
       </select>
     </label>
-  );
-}
-
-export function AccountNavigation(): JSX.Element {
-  return (
-    <details class="public-account-navigation public-mobile">
-      <summary>{t("account-section-navigation")}</summary>
-      <nav aria-label={t("account-section-navigation")}>
-        <AccountSectionLinks />
-      </nav>
-    </details>
   );
 }
 

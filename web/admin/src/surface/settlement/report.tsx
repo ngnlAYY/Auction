@@ -106,7 +106,7 @@ function AdminSettlementLots(props: {
     <>
       <div class="admin-settlement__table-wrap">
         <table
-          class="admin-shell__table admin-auction-table"
+          class="admin-shell__table admin-auction-table admin-card-table"
           aria-label={t("page-settlement-title")}
         >
           <TableColumns layout="admin-settlement" widths={[7, 20, 11, 9, 10, 10, 13, 9, 11]} />
@@ -237,7 +237,7 @@ function AdminSettlementLotRow(props: { readonly lot: AdminSettlementLot }): JSX
       <td class="admin-auction-num" data-label={t("admin-settlement-compensation")}>
         {formatCreditAmount(props.lot.compensation_amount)}
       </td>
-      <td class="admin-auction-num" data-label={t("admin-settlement-buyer")}>
+      <td class="admin-auction-num admin-card-table__wide" data-label={t("admin-settlement-buyer")}>
         <StackedPair
           primary={formatCreditAmount(props.lot.buyer_amount)}
           secondary={formatCreditAmount(props.lot.seller_amount)}

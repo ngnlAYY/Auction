@@ -14,7 +14,7 @@ import { CONSIGNMENT_NOTE_MAX_BYTES, normalizeSafeNote } from "../../api/consign
 import type { ConsignmentCapability } from "./capability";
 import { consignmentWorldLabel } from "./filters";
 import { listingModeKey } from "./labels";
-import { FeeQuote } from "./private-page";
+import { FeeQuote, LoginPrompt } from "./private-page";
 import { ConsignmentEmpty } from "./read-view";
 import { formatFeeRatePercent, type RegistrationEquipment } from "./registration-input";
 
@@ -247,6 +247,8 @@ export function NoteField(props: {
   readonly id: string;
   readonly value: string;
   readonly maxBytes?: number;
+  /** 标签文本；缺省沿用挂单备注，砍价与留言各自传入专用标签。 */
+  readonly label?: string;
   readonly onInput: (value: string) => void;
 }): JSX.Element {
   const limit = () => props.maxBytes ?? CONSIGNMENT_NOTE_MAX_BYTES;
@@ -258,7 +260,7 @@ export function NoteField(props: {
   return (
     <div class="public-consignment-register__field">
       <div class="public-consignment-note__label-row">
-        <label for={props.id}>{t("consignment-note-label")}</label>
+        <label for={props.id}>{props.label ?? t("consignment-note-label")}</label>
         <span
           class={
             parsed().ok
@@ -316,6 +318,8 @@ export function AllowOffersField(props: {
 export function CapabilityNotice(props: {
   readonly capability: ConsignmentCapability | undefined;
   readonly refresh: () => void;
+  /** 匿名访客：登记暂停时先给出登录引导。 */
+  readonly anonymous?: boolean;
 }): JSX.Element {
   return (
     <Switch>
@@ -325,7 +329,16 @@ export function CapabilityNotice(props: {
       <Match when={props.capability?.kind === "disabled"}>
         <ConsignmentEmpty title={t("consignment-disabled")} />
       </Match>
-      <Match when={props.capability?.kind === "failed" || props.capability?.kind === "read-only"}>
+      <Match when={props.capability?.kind === "read-only"}>
+        {/* 只读是登记暂停而非故障：重试不会改变结果，只给出说明与返回市场的去处。 */}
+        <Show when={props.anonymous === true}>
+          <LoginPrompt message={t("command-login-required")} />
+        </Show>
+        <div class="public-consignment-register__paused" role="status">
+          <p>{t("consignment-registration-paused")}</p>
+        </div>
+      </Match>
+      <Match when={props.capability?.kind === "failed"}>
         <AsyncState
           kind="error"
           title={t("consignment-unavailable")}

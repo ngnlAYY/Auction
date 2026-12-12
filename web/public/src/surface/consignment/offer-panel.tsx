@@ -352,6 +352,7 @@ export function ListingOffersPanel(props: {
                   </div>
                   <NoteField
                     id={`offer-note-${props.listingId}`}
+                    label={t("consignment-offer-note-label")}
                     value={offerNoteInput()}
                     onInput={offerNoteInput.set}
                   />

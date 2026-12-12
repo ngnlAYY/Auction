@@ -842,30 +842,34 @@ table {
 
 .ui-dialog__header {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-wrap: nowrap;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
   margin-block-end: var(--space-3);
 }
 
 .ui-dialog__title {
+  flex: 1 1 auto;
   margin: 0;
   min-inline-size: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-lg);
 }
 
 .ui-dialog__close {
   flex: 0 0 auto;
   min-block-size: var(--size-target);
+  min-inline-size: var(--size-target);
   max-inline-size: 100%;
-  overflow-wrap: anywhere;
   padding: var(--space-1) var(--space-3);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-sm);
   color: var(--color-text-muted);
   background: transparent;
   font: inherit;
+  font-size: var(--text-lg);
+  line-height: 1;
 }
 
 .ui-dialog__close:focus-visible {
@@ -1006,11 +1010,12 @@ table {
       border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     }
 
-    /* 分页按钮与字段在触控断点保持 --size-target；隐藏自定义数量和跳页控件，让较窄屏幕仍可单行显示。 */
+    /* 分页按钮与字段在触控断点保持 --size-target；隐藏自定义数量和跳页控件。
+       条目范围独占首行完整显示，页码与每页数量在第二行两端对齐，320px 也不横向溢出。 */
     .ui-pager {
       --size-control-compact: var(--size-target);
       --field-min-block-size: var(--size-target);
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
       justify-content: space-between;
       gap: var(--space-2);
     }
@@ -1035,20 +1040,142 @@ table {
 
     .ui-pager__range,
     .ui-pager__total {
-      flex: 0 1 auto;
+      flex: 1 0 100%;
       min-inline-size: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      margin-inline-end: 0;
+      overflow-wrap: anywhere;
+      white-space: normal;
     }
 
     .ui-pager__size {
-      flex: none;
+      flex: 0 1 auto;
+      min-inline-size: 0;
+    }
+
+    /* 每页数量与 console 的 select 同一套 appearance、底色与箭头，不再是原生白框。 */
+    .ui-pager__select {
+      appearance: none;
+      padding-inline-end: 1.75rem;
+      background-color: var(--color-input-bg, var(--color-surface-raised));
+      background-image:
+        linear-gradient(45deg, transparent 50%, var(--color-text-muted) 50%),
+        linear-gradient(135deg, var(--color-text-muted) 50%, transparent 50%);
+      background-position:
+        right 0.875rem top 55%,
+        right 0.5625rem top 55%;
+      background-size:
+        0.3125rem 0.3125rem,
+        0.3125rem 0.3125rem;
+      background-repeat: no-repeat;
+    }
+
+    @media (forced-colors: active) {
+      .ui-pager__select {
+        appearance: auto;
+        background-image: none;
+      }
     }
 
     .ui-pager__custom,
     .ui-pager__jump {
       display: none;
+    }
+  }
+
+  /* 320px 级窄屏：页码键横向收到 40px（高度仍是 44px）并收窄每页数量下拉，页码与数量留在同一行。 */
+  @media screen and (max-width: 23rem) {
+    .ui-pager button {
+      min-inline-size: 2.5rem;
+    }
+  }
+
+  /* 矮横屏（如 844x390）：弹窗头部与操作区吸附在面板滚动区的上下沿，关闭与提交始终可见。 */
+  @media screen and (orientation: landscape) and (max-height: 30rem) {
+    /* 粘性定位贴在面板内容边缘（内距之内）：头部用负偏移与同量内距推到面板边框处，操作区用同色阴影补满下内距，避免内容从缝隙露出。 */
+    .ui-dialog__header {
+      position: sticky;
+      inset-block-start: calc(-1 * var(--space-4));
+      z-index: 1;
+      margin-block-start: calc(-1 * var(--space-4));
+      padding-block: var(--space-4) var(--space-2);
+      background: var(--color-surface-raised);
+    }
+
+    .ui-dialog__panel :is(.public-auction-bid-form__actions, .admin-shell__dialog-actions) {
+      position: sticky;
+      inset-block-end: 0;
+      z-index: 1;
+      padding-block-start: var(--space-2);
+      background: var(--color-surface-raised);
+      box-shadow: 0 max(var(--space-4), var(--safe-area-bottom)) 0 0 var(--color-surface-raised);
+    }
+  }
+}
+
+/*
+ * ===== 层外规则：单页分页器（手机） =====
+ * 总数不超过每页数量时，触控断点只保留条目摘要行：隐藏翻页与数量控件，并取消 Public 页面级分页条的吸底。
+ * 必须位于所有 @layer 之外，才能压过 public.css 层外的 sticky 规则（选择器更具体）。
+ */
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  .ui-pager--single .ui-pager__controls,
+  .ui-pager--single .ui-pager__size {
+    display: none;
+  }
+
+  .public-console .console-main .ui-pager--page.ui-pager--single:not([hidden], [hidden] *) {
+    position: static;
+    padding-block: var(--space-1);
+    border-block-start: none;
+    background: transparent;
+  }
+}
+
+/*
+ * ===== 层外规则：矮横屏的 Public 展开导航 =====
+ * 展开菜单由 mobile-topbar.css 的层外规则让整个顶栏滚动，滚到底后品牌与关闭键移出视口；
+ * 矮横屏改为只让菜单自身滚动，顶栏第一行保持吸顶。同样必须在层外，用重复类名压过其特异度。
+ */
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  @media (orientation: landscape) and (max-height: 30rem) {
+    @supports selector(.public-console:has(.public-shell__nav--open)) {
+      .public-console .console-ticker.console-ticker:has(.public-shell__nav--open) {
+        max-block-size: none;
+        overflow-y: visible;
+      }
+    }
+
+    .public-console .console-ticker.console-ticker .public-shell__nav--open {
+      max-block-size: calc(100dvh - 4.5rem);
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
+    }
+  }
+}
+
+/* 320px 级窄屏的每页数量下拉：Public 的可定制 select 在层外设置了内距，必须层外覆盖才能让页码与数量同行。 */
+@media screen and (max-width: 23rem) {
+  .public-console .ui-pager--numbered .ui-pager__select.ui-pager__select {
+    padding-inline: var(--space-1);
+  }
+}
+
+/* 矮横屏的出价弹窗：表单的粘性操作区必须以面板滚动区为包含块（表单的网格行与表单盒都会把它夹在折叠线下），
+   故让表单不生成盒，其子项直接成为面板的纵向弹性子项并沿用表单的行距。 */
+@media screen and (orientation: landscape) and (max-height: 30rem) {
+  @supports selector(:has(*)) {
+    .ui-dialog__panel:has(> .public-auction-bid-form) {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+    }
+
+    .ui-dialog__panel:has(> .public-auction-bid-form) > .ui-dialog__header {
+      margin-block-end: 0;
+    }
+
+    .ui-dialog__panel > .public-auction-bid-form {
+      display: contents;
     }
   }
 }

@@ -38,14 +38,15 @@ import {
   relistReceiptMatches,
   relistRejected,
 } from "../../api/consignment-relist";
-import { relistErrorKey } from "./labels";
+import { listingViewKey, relistErrorKey } from "./labels";
 import {
+  BackLink,
   consignmentErrorMessage,
   ownedConsignmentHref,
   PrivateConsignmentPage,
+  PrivateNotFound,
   PrivateReadError,
 } from "./private-page";
-import { ConsignmentEmpty } from "./read-view";
 
 const STORAGE_KEY = "hv.consignment.relist.pending.";
 const PENDING = strictStruct({
@@ -74,12 +75,18 @@ export function RelistPage(props: RoutePageProps): JSX.Element {
     return validConsignmentUuid(value) ? value : null;
   };
   return (
-    <PrivateConsignmentPage title={t("consignment-relist")}>
+    <PrivateConsignmentPage title={t("consignment-relist")} heading>
       {(userId, canUse) => (
         <Show
           when={listingId()}
           keyed
-          fallback={<ConsignmentEmpty title={t("consignment-not-found")} />}
+          fallback={
+            <PrivateNotFound
+              title={t("consignment-not-found")}
+              href="/consignment/me"
+              label={t("consignment-mine")}
+            />
+          }
         >
           {(id) => <Relist userId={userId} listingId={id} canUse={canUse} />}
         </Show>
@@ -241,7 +248,7 @@ function Relist(props: {
 
   return (
     <>
-      <Link href={ownedConsignmentHref(props.listingId)}>{t("consignment-detail")}</Link>
+      <BackLink href={ownedConsignmentHref(props.listingId)}>{t("consignment-detail")}</BackLink>
       <Show when={pending()}>
         <section class="public-consignment-account__pending" aria-label={t("consignment-pending")}>
           <p role="status">{t("consignment-pending")}</p>
@@ -256,7 +263,17 @@ function Relist(props: {
       </Show>
       <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
         <Match when={failure()}>
-          {(current) => <PrivateReadError error={current()} retry={read.restart} />}
+          {(current) => (
+            <PrivateReadError
+              error={current()}
+              retry={read.restart}
+              notFound={{
+                title: t("consignment-not-found"),
+                href: "/consignment/me",
+                label: t("consignment-mine"),
+              }}
+            />
+          )}
         </Match>
         <Match when={loaded()}>
           {(current) => (
@@ -287,7 +304,19 @@ function RelistSummary(props: {
       </dl>
       <Show
         when={props.listing.allowed_actions.includes("relist")}
-        fallback={<p>{t("consignment-relist-unavailable")}</p>}
+        fallback={
+          <>
+            <p>
+              <span class="public-consignment-badge">
+                {t(listingViewKey(props.listing.view.kind))}
+              </span>
+            </p>
+            <p role="status">{t("consignment-relist-unavailable")}</p>
+            <Link href={ownedConsignmentHref(props.listing.listing_id)}>
+              {t("consignment-detail")}
+            </Link>
+          </>
+        }
       >
         <p>{t("consignment-relist-explain")}</p>
         <button type="button" disabled={props.disabled} onClick={props.onRelist}>

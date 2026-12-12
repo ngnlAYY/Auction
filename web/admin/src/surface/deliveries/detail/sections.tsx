@@ -43,9 +43,7 @@ export function DeliverySummary(props: DeliverySummaryProps): JSX.Element {
       <h2 id="delivery-detail-summary-title">{t("delivery-detail-summary")}</h2>
       <dl class="admin-delivery-detail__grid">
         <dt>{t("delivery-id")}</dt>
-        <dd>
-          <TruncatedText value={delivery().id} portal />
-        </dd>
+        <dd class="admin-delivery-detail__id">{delivery().id}</dd>
         <dt>{t("delivery-type")}</dt>
         <dd>{deliveryDisplayType(delivery().origin_kind)}</dd>
         <dt>{t("delivery-origin-id")}</dt>
@@ -118,7 +116,7 @@ export function AttemptSection(props: AttemptSectionProps): JSX.Element {
         fallback={
           <div class="admin-shell__table-wrap">
             <table
-              class="admin-shell__table admin-delivery-detail__table"
+              class="admin-shell__table admin-delivery-detail__table admin-card-table"
               aria-label={t("delivery-detail-attempts")}
             >
               <TableColumns
@@ -145,25 +143,33 @@ export function AttemptSection(props: AttemptSectionProps): JSX.Element {
                 >
                   {(attempt) => (
                     <tr>
-                      <td>
+                      <td data-label={t("delivery-detail-attempt-operation")}>
                         {attempt().operation === "send"
                           ? t("delivery-detail-attempt-send")
                           : t("delivery-detail-attempt-take")}
                       </td>
-                      <td>{formatAdminTime(attempt().sending_at)}</td>
-                      <td>{attempt().fencing_version}</td>
-                      <td>{adminWorldLabel(attempt().world_id)}</td>
-                      <td>
+                      <td data-label={t("delivery-detail-attempt-time")}>
+                        {formatAdminTime(attempt().sending_at)}
+                      </td>
+                      <td data-label={t("delivery-detail-attempt-fence")}>
+                        {attempt().fencing_version}
+                      </td>
+                      <td data-label={t("delivery-detail-attempt-world")}>
+                        {adminWorldLabel(attempt().world_id)}
+                      </td>
+                      <td data-label={t("delivery-detail-attempt-recipient")}>
                         <TruncatedText value={optionalText(attempt().recipient)} portal />
                       </td>
-                      <td>
+                      <td data-label={t("delivery-detail-attempt-subject")}>
                         <TruncatedText value={optionalText(attempt().subject)} portal />
                       </td>
-                      <td>
+                      <td data-label={t("delivery-detail-attempt-digest")}>
                         <TruncatedText value={optionalText(attempt().body_digest)} portal />
                       </td>
-                      <td>{attemptAmounts(attempt())}</td>
-                      <td>
+                      <td data-label={t("delivery-detail-attempt-amounts")}>
+                        {attemptAmounts(attempt())}
+                      </td>
+                      <td data-label={t("delivery-detail-attempt-mid")}>
                         <TruncatedText value={attemptMailId(attempt())} portal />
                       </td>
                     </tr>
@@ -194,7 +200,7 @@ export function EvidenceSection(props: EvidenceSectionProps): JSX.Element {
         fallback={
           <div class="admin-shell__table-wrap">
             <table
-              class="admin-shell__table admin-delivery-detail__table"
+              class="admin-shell__table admin-delivery-detail__table admin-card-table"
               aria-label={t("delivery-detail-evidence")}
             >
               <TableColumns
@@ -216,11 +222,13 @@ export function EvidenceSection(props: EvidenceSectionProps): JSX.Element {
                 <For each={props.evidence} keyed={(item) => item.reference}>
                   {(item) => (
                     <tr>
-                      <td>{evidenceKindLabel(item().kind)}</td>
-                      <td>
+                      <td data-label={t("delivery-detail-evidence-kind")}>
+                        {evidenceKindLabel(item().kind)}
+                      </td>
+                      <td data-label={t("delivery-detail-evidence-reference")}>
                         <TruncatedText value={item().reference} portal />
                       </td>
-                      <td>
+                      <td data-label={t("delivery-detail-evidence-observed")}>
                         {formatAdminTime(item().observed_at ?? "")}
                         <Show when={item().sent_at !== null}>
                           <div class="admin-delivery-detail__sub">
@@ -228,14 +236,16 @@ export function EvidenceSection(props: EvidenceSectionProps): JSX.Element {
                           </div>
                         </Show>
                       </td>
-                      <td>
+                      <td data-label={t("delivery-detail-evidence-subject")}>
                         <TruncatedText value={optionalText(item().subject)} portal />
                       </td>
-                      <td>
+                      <td data-label={t("delivery-detail-evidence-digest")}>
                         <TruncatedText value={optionalText(item().body_digest)} portal />
                       </td>
-                      <td>{evidenceCustody(item())}</td>
-                      <td>
+                      <td data-label={t("delivery-detail-evidence-custody")}>
+                        {evidenceCustody(item())}
+                      </td>
+                      <td data-label={t("delivery-detail-evidence-receipt")}>
                         <TruncatedText value={optionalText(item().receipt)} portal />
                       </td>
                     </tr>
@@ -315,7 +325,7 @@ export function DispositionSection(props: DispositionSectionProps): JSX.Element 
         fallback={
           <div class="admin-shell__table-wrap">
             <table
-              class="admin-shell__table admin-delivery-detail__table"
+              class="admin-shell__table admin-delivery-detail__table admin-card-table"
               aria-label={t("delivery-detail-dispositions")}
             >
               <TableColumns
@@ -336,13 +346,19 @@ export function DispositionSection(props: DispositionSectionProps): JSX.Element 
                 <For each={props.dispositions} keyed={(item) => item.command_id}>
                   {(item) => (
                     <tr>
-                      <td>{dispositionKindLabel(item().kind)}</td>
-                      <td>{formatAdminTime(item().occurred_at)}</td>
-                      <td>
+                      <td data-label={t("delivery-detail-disposition-kind")}>
+                        {dispositionKindLabel(item().kind)}
+                      </td>
+                      <td data-label={t("delivery-detail-disposition-time")}>
+                        {formatAdminTime(item().occurred_at)}
+                      </td>
+                      <td data-label={t("delivery-detail-disposition-command")}>
                         <TruncatedText value={item().command_id} portal />
                       </td>
-                      <td>{dispositionStatus(item())}</td>
-                      <td>
+                      <td data-label={t("delivery-detail-disposition-status")}>
+                        {dispositionStatus(item())}
+                      </td>
+                      <td data-label={t("delivery-detail-disposition-failure")}>
                         <TruncatedText
                           value={
                             item().failure_code ?? item().external_reference ?? t("value-empty")
@@ -350,7 +366,7 @@ export function DispositionSection(props: DispositionSectionProps): JSX.Element 
                           portal
                         />
                       </td>
-                      <td>
+                      <td data-label={t("delivery-detail-disposition-actor")}>
                         <TruncatedText value={dispositionActor(item())} portal />
                       </td>
                     </tr>

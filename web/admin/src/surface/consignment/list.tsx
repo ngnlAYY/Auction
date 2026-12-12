@@ -198,16 +198,18 @@ export function page(): JSX.Element {
           {(ready) => (
             <>
               <ListingTable listingPage={ready()} />
-              <AdminPager
-                pagination={pagination}
-                page={ready().page}
-                pageSize={ready().page_size}
-                total={ready().total}
-                label={t("consignment-admin-title")}
-                onPageChange={(nextPage) =>
-                  query.push({ ...query.state.peek(), page: BigInt(nextPage) })
-                }
-              />
+              <Show when={ready().total > 0}>
+                <AdminPager
+                  pagination={pagination}
+                  page={ready().page}
+                  pageSize={ready().page_size}
+                  total={ready().total}
+                  label={t("consignment-admin-title")}
+                  onPageChange={(nextPage) =>
+                    query.push({ ...query.state.peek(), page: BigInt(nextPage) })
+                  }
+                />
+              </Show>
             </>
           )}
         </Match>
@@ -224,10 +226,10 @@ function ListingTable(props: { readonly listingPage: AdminListingPageV2 }): JSX.
     >
       <div class="admin-shell__table-wrap">
         <table
-          class="admin-shell__table admin-consignment-list__table"
+          class="admin-shell__table admin-consignment-list__table admin-card-table"
           aria-label={t("consignment-admin-title")}
         >
-          <TableColumns layout="admin-consignment-listings" widths={[16, 26, 9, 9, 12, 15, 13]} />
+          <TableColumns layout="admin-consignment-listings" widths={[13, 20, 10, 14, 10, 15, 18]} />
           <thead>
             <tr>
               <th scope="col">{t("consignment-seller")}</th>
@@ -261,13 +263,13 @@ function ListingRow(props: { readonly row: AdminListingV2 }): JSX.Element {
   });
   return (
     <tr>
-      <td data-label={t("consignment-seller")}>
+      <td data-label={t("consignment-seller")} title={props.row.seller_name}>
         {props.row.seller_name}
         <Show when={props.row.seller_user_id === null}>
           <div>{t("consignment-seller-unverified")}</div>
         </Show>
       </td>
-      <td data-label={t("consignment-eid")}>
+      <td class="admin-consignment-list__eid" data-label={t("consignment-eid")}>
         <Link href={`/consignment/listings/${listing().listing_id}`}>
           {listing().external_equipment_id}
         </Link>
@@ -278,7 +280,7 @@ function ListingRow(props: { readonly row: AdminListingV2 }): JSX.Element {
       <td data-label={t("consignment-price")} class="admin-consignment-list__price">
         {formatCreditAmountFull(listing().price)}
       </td>
-      <td data-label={t("consignment-effective-state")}>
+      <td class="admin-consignment-list__state" data-label={t("consignment-effective-state")}>
         <span class={listingStateBadgeClass(listing().effective_state)}>
           {t(listingStateKey(listing().effective_state))}
         </span>

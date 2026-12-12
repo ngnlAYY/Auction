@@ -134,6 +134,7 @@ export function MobileSortControl(props: {
           {directionDisabled() ? "↕" : sortDirectionArrow(props.direction)}
         </span>
       </button>
+      <span class="admin-mobile-sort__hint">{t("admin-sort-page-only")}</span>
     </div>
   );
 }

@@ -337,6 +337,21 @@
   gap: var(--space-2) var(--space-3);
 }
 
+/* 桌面：世界、模式与状态组紧凑排布，en/ja 下尽量保持同一行，工具栏不超过两层。 */
+@media screen and (width > 64rem) {
+  .public-consignment-catalog .public-auction-group-toolbar {
+    column-gap: var(--space-2);
+  }
+
+  .public-consignment-catalog .public-auction-group-toolbar .public-auction-filter__tab {
+    padding-inline: var(--space-1);
+  }
+
+  .public-consignment-catalog .public-auction-group-toolbar .public-auction-filter {
+    gap: calc(var(--space-1) / 2);
+  }
+}
+
 .public-consignment-filter__toggle {
   border-color: var(--color-border-control);
 }
@@ -453,12 +468,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
-  margin-block-start: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--console-radius);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-1);
+  margin-block-start: 0;
+  padding: 0 var(--space-1);
 }
 
 .public-consignment-filter-bar__count {
@@ -518,6 +529,10 @@
   cursor: pointer;
 }
 
+.public-consignment-filter-bar .public-history-filter-chip__remove {
+  position: relative;
+}
+
 .public-consignment-filter-bar .public-history-filter-chip__remove:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 1px;
@@ -561,71 +576,6 @@
     min-block-size: var(--size-target);
   }
 
-  /* 与 mobile.css 同一触控断点：状态筛选允许折行、可砍价与排序控件按标签列对齐，
-     搜索输入框容器落进第 2 列并保持 16px 字号防缩放。 */
-  .public-consignment-catalog .public-auction-group-toolbar > .public-consignment-filter--state {
-    flex-wrap: wrap;
-    gap: var(--space-1);
-  }
-
-  .public-consignment-catalog .public-consignment-filter--state .public-auction-filter__tab {
-    margin: 0;
-    border-radius: var(--public-control-radius, 0.375rem);
-  }
-
-  .public-consignment-catalog .public-consignment-filter__toggle {
-    grid-column: 1 / -1;
-    justify-self: start;
-    min-block-size: var(--size-target);
-  }
-
-  .public-consignment-sort {
-    display: contents;
-  }
-
-  .public-consignment-sort__label {
-    grid-column: 1;
-  }
-
-  .public-consignment-sort select {
-    grid-column: 2 / -1;
-    inline-size: 100%;
-    min-block-size: var(--size-target);
-    font-size: 1rem;
-  }
-
-  .public-consignment-search,
-  .public-consignment-search .public-history-primary-filters {
-    display: contents;
-  }
-
-  .public-consignment-search label {
-    grid-column: 1;
-  }
-
-  .public-consignment-search .public-consignment-search__input-wrap {
-    grid-column: 2;
-  }
-
-  .public-consignment-search input {
-    min-block-size: var(--size-target);
-    font-size: 1rem;
-  }
-
-  .public-consignment-search .public-consignment-search__clear {
-    inline-size: 2rem;
-    block-size: 2rem;
-  }
-
-  .public-consignment-search .public-history-filter-toolbar {
-    grid-column: 3;
-  }
-
-  .public-consignment-search .public-history-field-error {
-    grid-column: 1 / -1;
-    margin: 0;
-  }
-
   .public-consignment-filter-chip {
     min-block-size: 2rem;
     padding-inline: var(--space-2) var(--space-1);
@@ -637,11 +587,372 @@
     block-size: 1.75rem;
   }
 
+  /* 可见尺寸不变，用透明伪元素把命中区扩到 44px。 */
+  .public-consignment-filter-bar .public-history-filter-chip__remove::after {
+    position: absolute;
+    inset: -0.5rem;
+    content: "";
+  }
+
   .public-consignment-filter-bar__reset {
     min-block-size: var(--size-target);
     padding-inline: var(--space-3);
     font-size: var(--text-sm);
   }
+}
+
+/* 手机筛选区：只常驻名称搜索、“筛选 (n)”按钮、世界分段与登记入口；其余条件在底部筛选面板
+   （filter-sheet.tsx）里编辑。两个工具栏不生成盒子，子项由 .public-auction-live 的网格统一编排；
+   DOM 与桌面共用，仅在触控断点隐藏桌面专用控件。 */
+.public-consignment-filter-open {
+  display: none;
+}
+
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  .public-consignment-catalog .public-auction-live {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2);
+    padding-block-start: var(--space-2);
+  }
+
+  .public-consignment-catalog .public-auction-live > :is(.public-auction-group-toolbar, .public-auction-type-toolbar) {
+    display: contents;
+  }
+
+  .public-consignment-catalog .public-auction-live .public-auction-group-toolbar > :not(.public-world-filter, .public-consignment-register),
+  .public-consignment-catalog .public-auction-live .public-auction-type-toolbar > :not(.public-consignment-search, .public-consignment-filter-open) {
+    display: none;
+  }
+
+  .public-consignment-catalog .public-auction-live .public-auction-group-toolbar > .public-consignment-register {
+    grid-column: 1 / -1;
+    justify-self: end;
+    order: 0;
+    margin: 0;
+    min-block-size: var(--size-target);
+  }
+
+  .public-consignment-catalog .public-consignment-search {
+    display: block;
+    order: 1;
+    flex: none;
+    grid-column: 1;
+  }
+
+  .public-consignment-catalog .public-consignment-search .public-history-primary-filters {
+    display: block;
+  }
+
+  /* 标签仍在无障碍树里，视觉上由占位文字承担；回车提交，不再显示“应用”按钮。 */
+  .public-consignment-catalog .public-consignment-search .public-history-primary-filters > label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .public-consignment-catalog .public-consignment-search .public-history-filter-toolbar {
+    display: none;
+  }
+
+  .public-consignment-catalog .public-consignment-search input {
+    min-block-size: var(--size-target);
+    font-size: 1rem;
+  }
+
+  .public-consignment-catalog .public-consignment-search .public-consignment-search__clear {
+    inline-size: 2rem;
+    block-size: 2rem;
+  }
+
+  .public-consignment-catalog .public-consignment-search .public-history-field-error {
+    margin: var(--space-1) 0 0;
+  }
+
+  .public-consignment-catalog .public-auction-live .public-auction-type-toolbar > .public-consignment-filter-open {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    order: 2;
+    grid-column: 2;
+    min-block-size: var(--size-target);
+    padding-inline: var(--space-3);
+    border: var(--border-width) solid var(--color-border-control);
+    border-radius: var(--public-control-radius, 0.375rem);
+    background-color: var(--color-surface-raised);
+    color: var(--color-text);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .public-consignment-catalog .public-auction-live .public-world-filter {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-column: 1 / -1;
+    order: 3;
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .public-consignment-catalog .public-auction-live .public-world-filter .public-auction-filter__label {
+    display: none;
+  }
+
+  .public-consignment-catalog .public-auction-live .public-world-filter .public-auction-filter__tab {
+    min-block-size: var(--size-target);
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* 已选条件单行横向滚动，“重置筛选”固定在行尾。 */
+  .public-consignment-catalog .public-auction-live > .public-consignment-filter-bar {
+    flex-wrap: nowrap;
+    grid-column: 1 / -1;
+    order: 4;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .public-consignment-filter-bar__chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    /* 命中区伪元素向上下各外扩 8px，横向滚动容器会裁掉它，留出同量内边距。 */
+    padding-block: 0.375rem;
+    scrollbar-width: none;
+  }
+
+  .public-consignment-filter-bar__chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .public-consignment-filter-bar__chips > .public-consignment-filter-chip {
+    flex: none;
+  }
+
+  .public-consignment-filter-bar__chips > .public-consignment-filter-bar__reset {
+    position: sticky;
+    inset-inline-end: 0;
+    flex: none;
+    background-color: var(--color-surface-raised);
+    white-space: nowrap;
+  }
+}
+
+@media screen and (max-width: 48rem) and (min-width: 40rem), screen and (max-width: 64rem) and (pointer: coarse) and (min-width: 40rem) {
+  .public-consignment-catalog .public-auction-live .public-world-filter {
+    grid-column: 1;
+    max-inline-size: 28rem;
+  }
+}
+
+/* 手机筛选面板：底部弹出，内容区滚动、“完成”固定在底部；仅在触控布局下渲染。 */
+.public-consignment-filter-sheet__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-dialog) - 2);
+  background: var(--color-overlay);
+}
+
+.public-consignment-filter-sheet {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: calc(var(--z-dialog) - 1);
+  display: flex;
+  flex-direction: column;
+  max-block-size: min(88dvh, 44rem);
+  margin-inline: auto;
+  inline-size: min(100%, 40rem);
+  border: var(--border-width) solid var(--color-border);
+  border-block-end: 0;
+  border-start-start-radius: var(--console-radius);
+  border-start-end-radius: var(--console-radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-2);
+}
+
+.public-consignment-filter-sheet:focus {
+  outline: none;
+}
+
+.public-consignment-filter-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-block-end: var(--border-width) solid var(--color-border);
+}
+
+.public-consignment-filter-sheet__title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 700;
+}
+
+.public-consignment-filter-sheet__close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--size-target);
+  block-size: var(--size-target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.public-consignment-filter-sheet__close-icon {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
+.public-consignment-filter-sheet__body {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: start;
+  gap: var(--space-4);
+  min-block-size: 0;
+  padding: var(--space-4) var(--space-4) var(--space-3);
+  scroll-padding-block: var(--space-4) 5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.public-consignment-filter-sheet__group {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.public-consignment-filter-sheet__group > legend,
+.public-consignment-filter-sheet__legend {
+  float: left;
+  inline-size: 100%;
+  padding: 0;
+  margin-block-end: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.public-consignment-filter-sheet__group > legend + * {
+  clear: both;
+}
+
+.public-consignment-filter-sheet__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: var(--space-2);
+}
+
+.public-consignment-filter-sheet__option,
+.public-consignment-filter-sheet__input,
+.public-consignment-filter-sheet__select,
+.public-consignment-filter-sheet__check {
+  min-block-size: var(--size-target);
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--public-control-radius, 0.375rem);
+  background-color: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.public-consignment-filter-sheet__option {
+  min-inline-size: 0;
+  padding: var(--space-1) var(--space-2);
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.public-consignment-filter-sheet__option--wide {
+  inline-size: 100%;
+}
+
+.public-consignment-filter-sheet__option[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+  color: var(--color-accent-contrast);
+  font-weight: 600;
+}
+
+.public-consignment-filter-sheet__level {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.public-consignment-filter-sheet__input {
+  inline-size: 7rem;
+  padding-inline: var(--space-2);
+  font-size: 1rem;
+}
+
+.public-consignment-filter-sheet__check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-3);
+  cursor: pointer;
+}
+
+.public-consignment-filter-sheet__select {
+  inline-size: 100%;
+  padding-inline: var(--space-2);
+  font-size: 1rem;
+}
+
+.public-consignment-filter-sheet__input:focus-visible,
+.public-consignment-filter-sheet__select:focus-visible,
+.public-consignment-filter-sheet__option:focus-visible,
+.public-consignment-filter-sheet__close:focus-visible,
+.public-consignment-filter-sheet__done:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.public-consignment-filter-sheet__foot {
+  flex: none;
+  padding: var(--space-3) max(var(--space-4), var(--safe-area-right))
+    max(var(--space-3), var(--safe-area-bottom)) max(var(--space-4), var(--safe-area-left));
+  border-block-start: var(--border-width) solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.public-consignment-filter-sheet__done {
+  inline-size: 100%;
+  min-block-size: var(--size-target);
+  border: var(--border-width) solid var(--color-accent);
+  border-radius: var(--public-control-radius, 0.375rem);
+  background-color: var(--color-accent);
+  color: var(--color-accent-contrast);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 600;
+  cursor: pointer;
 }
 
 /* 公开寄售目录的数据列表，沿用拍卖页与公开端数据表的卡片边框、表头带与紧凑行高。 */
@@ -676,6 +987,31 @@
   font-weight: 600;
   text-align: start;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 窄桌面（80rem 以下）九列放不下时，容器横向滚动兜底，不静默裁掉内容；
+   宽桌面在支持 overflow: clip 时表头吸顶（clip 不建立滚动容器，sticky 才相对视口生效）。 */
+@media screen and (width <= 80rem) {
+  .public-consignment-catalog__table-wrap {
+    overflow-x: auto;
+  }
+}
+
+@supports (overflow: clip) {
+  @media screen and (width > 80rem) {
+    .public-consignment-catalog__table-wrap {
+      overflow: clip;
+    }
+
+    .public-consignment-catalog__table thead th {
+      position: sticky;
+      /* 顶栏本身是 sticky 的，表头要停在顶栏下沿，否则被顶栏盖住看不见。 */
+      inset-block-start: var(--console-ticker-h, 0px);
+      z-index: 1;
+    }
+  }
 }
 
 .public-consignment-catalog__table tbody td {
@@ -728,6 +1064,7 @@
   gap: var(--space-1);
   max-inline-size: 100%;
   min-inline-size: 0;
+  min-block-size: 1.5rem;
   padding: 0;
   border: 0;
   background: transparent;
@@ -737,6 +1074,12 @@
   line-height: inherit;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.public-consignment-catalog__sort-btn > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .public-consignment-catalog__sort-btn--number {
@@ -853,6 +1196,21 @@
   white-space: nowrap;
 }
 
+/* 表格内的胶囊与徽标放不下时以省略号收尾（完整文字在 title 里），不再被单元格无提示地裁掉。 */
+.public-consignment-catalog__table .public-consignment-mode-pill,
+.public-consignment-catalog__status-badges > .public-consignment-badge {
+  display: inline-block;
+  vertical-align: middle;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 状态徽标在桌面列宽不足时换行显示完整文字，不再以省略号截掉关键词（手机卡片规则会改回单行）。 */
+.public-consignment-catalog__table .public-consignment-catalog__status-badges > .public-consignment-badge {
+  white-space: normal;
+}
+
 .public-consignment-mode-pill--consigned {
   border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
   background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
@@ -865,16 +1223,30 @@
   color: var(--color-text-muted);
 }
 
+/* 浅色主题下 accent 与 warning 文字叠在 12% 混合底色上对比度不足 4.5，用现有 token 加深。 */
+:root[data-theme="light"] .public-consignment-mode-pill--consigned {
+  color: color-mix(in srgb, var(--color-accent) 70%, var(--color-text));
+}
+
+:root[data-theme="light"] .public-consignment-badge--warn,
+:root[data-theme="light"] .public-consignment-badge--awaiting-deposit {
+  color: color-mix(in srgb, var(--color-warning) 70%, var(--color-text));
+}
+
 .public-consignment-catalog__price-value {
   color: var(--color-text);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
+/* 完整标价只作悬停提示，不用下划线或帮助光标暗示可点击。 */
 .public-consignment-catalog__price-value[title] {
-  text-decoration: underline dotted color-mix(in srgb, var(--color-text-muted) 55%, transparent);
-  text-underline-offset: 2px;
-  cursor: help;
+  text-decoration: none;
+}
+
+/* 固定的“装备由卖家持有”提示只留在抽屉与详情；桌面行内不展示，手机卡片见触控块。 */
+.public-consignment-catalog__notice--fixed {
+  display: none;
 }
 
 .public-consignment-catalog__status-badges {
@@ -1060,6 +1432,232 @@
     min-block-size: var(--size-target);
     padding-block: var(--space-1);
     font-size: var(--text-sm);
+  }
+}
+
+
+/* 手机卡片紧凑 4 行：名称加右侧价格 / 分类·等级·世界·模式 / 卖家加状态徽标 / 提示。
+   各单元格仍是同一张表的 td（保留表头与 data-label 语义），这里用 flex 与 order 重排；
+   整卡点击开预览抽屉，装备名链接保留为直达详情入口。tr 的 ::before / ::after 作为换行占位。 */
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr::before,
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr::after {
+    content: "";
+    flex: 0 0 100%;
+    block-size: 0;
+    margin-block-start: calc(-1 * var(--space-1));
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr::after {
+    order: 3;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr::before {
+    order: 8;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td::before {
+    display: none;
+  }
+
+  /* 表头在手机卡片里只是视觉隐藏，其中的排序按钮仍可聚焦；手机排序走筛选面板，
+     这里整体 visibility: hidden，避免键盘焦点落进看不见的控件。 */
+  .public-consignment-catalog .public-consignment-catalog__table > thead {
+    visibility: hidden;
+  }
+
+  /* 列偏好在手机上不可编辑（列设置按钮已隐藏），卡片一律显示全部字段。 */
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td[hidden] {
+    display: block !important;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td.public-consignment-catalog__status[hidden] {
+    display: contents !important;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td.public-consignment-catalog__actions-cell {
+    display: none !important;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td.public-consignment-catalog__item {
+    order: 1;
+    flex: 1 1 0;
+    align-self: flex-start;
+    min-inline-size: 0;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td.public-consignment-catalog__price-cell {
+    order: 2;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    align-self: flex-start;
+    font-size: var(--text-lg);
+    font-weight: 600;
+    text-align: end;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(n + 2):nth-child(-n + 5) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex: 0 1 auto;
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(2) {
+    order: 4;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(3) {
+    order: 5;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(4) {
+    order: 6;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(5) {
+    order: 7;
+  }
+
+  /* 分隔点与文字同字号同基线：单元格按基线对齐，点本身不缩放、不换行。 */
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(n + 2):nth-child(-n + 5) {
+    align-items: baseline;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(n + 3):nth-child(-n + 5)::before {
+    display: inline;
+    flex: none;
+    font-size: inherit;
+    line-height: inherit;
+    content: "·";
+  }
+
+  /* 模式胶囊在 meta 行里降为纯文字（保留语义配色），与前几项同一行；
+     剩余宽度不足时单行省略，不再单独换到下一行把卡片撑高。 */
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(5) {
+    flex: 1 1 0;
+    min-inline-size: 4rem;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(5) .public-consignment-mode-pill {
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: inherit;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(3):nth-child(n + 3)::before {
+    content: "· " attr(data-label);
+  }
+
+  /* 隐藏或为空的 meta 单元不占位，分隔点只出现在可见项之间。 */
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(n + 2):nth-child(-n + 5):is([hidden], :empty) {
+    display: none;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(2):is([hidden], :empty) + td::before {
+    content: none;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(6) {
+    order: 9;
+    flex: 0 1 auto;
+    min-inline-size: 3rem;
+    max-inline-size: 50%;
+    overflow: hidden;
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td.public-consignment-catalog__status,
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr .public-consignment-catalog__status-cell {
+    display: contents;
+  }
+
+  /* 卖家名（含自报说明）保持单行，过长以省略号收尾，完整文本在 title 与抽屉。 */
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(6) .shared-truncated-text {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr .public-consignment-catalog__status-badges {
+    order: 10;
+    /* 基础尺寸为 0：状态徽标总与卖家名同一行，放不下的徽标文字以省略号收尾，不再整体换行。 */
+    flex: 1 1 0;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    min-inline-size: 6rem;
+    overflow: hidden;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr .public-consignment-catalog__status-badges > .public-consignment-badge {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr .public-consignment-catalog__status-badges > .public-consignment-badge--offers {
+    flex: none;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr .public-consignment-catalog__notice {
+    display: -webkit-box;
+    order: 11;
+    flex: 0 0 100%;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+
+  /* 装备名链接作为直达详情入口，命中高度不低于 44px。 */
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr .public-consignment-catalog__item-link {
+    display: block;
+    box-sizing: border-box;
+    min-block-size: var(--size-target);
+    /* 内边距撑出 44px 命中区，等量负外边距抵消布局占位：名称顶端贴齐卡片内边距，
+       单行与两行名称的卡片顶部留白一致，卡片不因命中区而变高。 */
+    margin-block: -0.625rem;
+    padding-block: 0.625rem;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr .public-consignment-catalog__note {
+    display: none;
+  }
+
+  /* 标价提示在卡片里没有悬停语义，去掉点线。 */
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr .public-consignment-catalog__price-value[title] {
+    text-decoration: none;
+  }
+
+  /* 列设置对卡片意义不大且难以恢复已隐藏的列：手机上整体隐藏，桌面保留。 */
+  .public-consignment-catalog .public-consignment-columns-menu {
+    display: none;
+  }
+}
+
+@media screen and (max-width: 48rem) and (min-width: 40rem), screen and (max-width: 64rem) and (pointer: coarse) and (min-width: 40rem) {
+  .public-consignment-catalog .public-consignment-catalog__table > tbody {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -1373,14 +1971,6 @@
 @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
   .public-consignment-register {
     min-block-size: var(--size-target);
-  }
-}
-
-/* 手机上工具栏是带标签列的网格：登记入口独占最后一行并整宽，不挤占世界与模式两行。 */
-@media screen and (max-width: 48rem) {
-  .public-auction-live .public-auction-group-toolbar > .public-consignment-register {
-    grid-column: 1 / -1;
-    margin: 0 0 var(--space-2);
   }
 }
 
@@ -2076,5 +2666,27 @@
   .public-consignment-preview__action,
   .public-consignment-preview__step {
     min-block-size: var(--size-target);
+  }
+
+  /* 徽标行单行横向滚动，不再换成两行撑高头部。 */
+  .public-consignment-preview__eyebrow {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .public-consignment-preview__eyebrow > * {
+    flex: none;
+  }
+
+  /* 手机上步进器在底部固定条：左右 44px 按钮夹着“挂单详情”，位置信息居中在其上方。 */
+  .public-consignment-preview__position--foot {
+    align-self: center;
+  }
+
+  .public-consignment-preview__foot-actions > .public-consignment-preview__step {
+    flex: 0 0 var(--size-target);
+    inline-size: var(--size-target);
+    padding: 0;
   }
 }

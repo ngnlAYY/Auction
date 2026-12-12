@@ -5,7 +5,7 @@ import type { OwnedListingV2 } from "@auction/contracts/dto/public/consignment/l
 import { useConditionalSecondTick } from "@auction/web-shared/platform/clock";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
-import { Link, type RoutePageProps } from "@auction/web-shared/router";
+import type { RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -18,8 +18,13 @@ import { type ConsignmentPrivateError, validConsignmentUuid } from "../../api/co
 import { consignmentWorldLabel } from "./filters";
 import { type ConsignmentIntent, useConsignmentPending } from "./pending";
 import { PendingCommand } from "./pending-view";
-import { consignmentErrorMessage, PrivateConsignmentPage, PrivateReadError } from "./private-page";
-import { ConsignmentEmpty } from "./read-view";
+import {
+  BackLink,
+  consignmentErrorMessage,
+  PrivateConsignmentPage,
+  PrivateNotFound,
+  PrivateReadError,
+} from "./private-page";
 import { useConsignmentRefresh } from "./refresh";
 
 type CopyStatus = "copied" | "copied-bot" | "copied-subject" | "failed" | null;
@@ -36,12 +41,18 @@ export function DepositInstructionsPage(props: RoutePageProps): JSX.Element {
     return validConsignmentUuid(value) ? value : null;
   };
   return (
-    <PrivateConsignmentPage title={t("consignment-deposit-instructions")}>
+    <PrivateConsignmentPage title={t("consignment-deposit-instructions")} heading>
       {(userId, canUse) => (
         <Show
           when={listingId()}
           keyed
-          fallback={<ConsignmentEmpty title={t("consignment-not-found")} />}
+          fallback={
+            <PrivateNotFound
+              title={t("consignment-not-found")}
+              href="/consignment/me"
+              label={t("consignment-mine")}
+            />
+          }
         >
           {(id) => <Instructions userId={userId} listingId={id} canUse={canUse} />}
         </Show>
@@ -134,12 +145,22 @@ function Instructions(props: {
 
   return (
     <>
-      <Link href={`/consignment/me/${props.listingId}`}>{t("consignment-detail")}</Link>
+      <BackLink href={`/consignment/me/${props.listingId}`}>{t("consignment-detail")}</BackLink>
       <PendingCommand pending={pending} canUse={props.canUse()} listingId={props.listingId} />
       <Show when={feedback()}>{(error) => <p role="alert">{depositErrorMessage(error())}</p>}</Show>
       <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
         <Match when={failure()}>
-          {(error) => <PrivateReadError error={error()} retry={read.restart} />}
+          {(error) => (
+            <PrivateReadError
+              error={error()}
+              retry={read.restart}
+              notFound={{
+                title: t("consignment-not-found"),
+                href: "/consignment/me",
+                label: t("consignment-mine"),
+              }}
+            />
+          )}
         </Match>
         <Match when={loaded()}>
           {(current) => (

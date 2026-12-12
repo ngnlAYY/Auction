@@ -158,7 +158,7 @@ test("不可登记的模式、世界、链接与价格不能绕过提交处理�
 
 test.each([
   ["关闭", () => response(status(false)), "consignment market is disabled"],
-  ["只读", () => response(status(true, false)), "consignment market is temporarily unavailable"],
+  ["只读", () => response(status(true, false)), "Registering new listings is paused"],
   [
     "失败",
     () => failure(503, "consignment_unavailable"),
@@ -169,6 +169,8 @@ test.each([
   const page = await mountPrivate(NEW);
   await settle();
   expect(page.text()).toContain(message);
+  // 只读是登记暂停而不是故障：没有无意义的重试，只给出返回市场的去处。
+  expect(page.text().includes("Retry")).toBe(_name === "失败");
   expect(page.button(SUBMIT)).toBeNull();
   expect(transport.requests.filter(isWrite)).toHaveLength(0);
 });

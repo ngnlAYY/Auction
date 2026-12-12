@@ -108,7 +108,7 @@ const DELIVERY_STATUS_KEYS = {
 export function deliveryStatusLabel(status: string): string {
   // 记录键恰为闭集成员，`Object.hasOwn` 通过后即可收窄为 `DeliveryStatus`。
   return Object.hasOwn(DELIVERY_STATUS_KEYS, status)
-    ? DELIVERY_STATUS_KEYS[status as DeliveryStatus]
+    ? t(DELIVERY_STATUS_KEYS[status as DeliveryStatus])
     : status;
 }
 

@@ -18,7 +18,7 @@ import { EquipmentPanel } from "./detail";
 import { consignmentWorldLabel } from "./filters";
 import { purchaseQuote } from "./order-amounts";
 import { orderHref, purchaseErrorKey, purchaseHref } from "./order-labels";
-import { consignmentErrorMessage, PrivateConsignmentPage } from "./private-page";
+import { BackLink, consignmentErrorMessage, PrivateConsignmentPage } from "./private-page";
 import { type PurchasePending, usePurchasePending } from "./purchase-pending";
 import { ConsignmentCapabilityGate, ConsignmentReadNotice, SellerName } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
@@ -26,7 +26,7 @@ import { useConsignmentRefresh } from "./refresh";
 /** 路由 `/consignment/listings/:listing_id/purchase`：认证买家的购买确认页。 */
 export function PurchaseConfirm(props: RoutePageProps): JSX.Element {
   return (
-    <PrivateConsignmentPage title={t("consignment-purchase-title")}>
+    <PrivateConsignmentPage title={t("consignment-purchase-title")} heading>
       {(_userId, canUse) => (
         <PurchasePanel listingId={props.params.listing_id ?? ""} canUse={canUse} />
       )}
@@ -70,6 +70,9 @@ function PurchasePanel(props: {
 
   return (
     <>
+      <BackLink href={`/consignment/listings/${props.listingId}`}>
+        {t("consignment-detail")}
+      </BackLink>
       <PurchaseRecovery pending={pending} canUse={props.canUse()} listingId={props.listingId} />
       <ConsignmentCapabilityGate capability={capability()} onRetry={() => capability.refresh()}>
         <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
@@ -161,7 +164,7 @@ function PurchaseSummary(props: {
   const summary = () => props.detail.summary;
   const quote = () => purchaseQuote(summary().world_id, summary().price);
   return (
-    <article class="public-consignment-listing">
+    <article class="public-consignment-listing public-consignment-listing--purchase">
       <EquipmentPanel equipment={props.detail.equipment} />
       <dl class="public-consignment-account__facts">
         <div>
@@ -192,12 +195,19 @@ function PurchaseSummary(props: {
           ? t("consignment-purchase-explain-isekai")
           : t("consignment-purchase-explain-main")}
       </p>
-      <Show when={!summary().purchasable}>
-        <p role="status">{t("consignment-purchase-unavailable")}</p>
+      {/* 不可购买时不渲染按钮，只说明原因，避免出现无法操作的置灰主按钮。 */}
+      <Show
+        when={summary().purchasable}
+        fallback={
+          <p class="public-consignment-purchase__unavailable" role="status">
+            {t("consignment-purchase-unavailable")}
+          </p>
+        }
+      >
+        <button type="button" disabled={props.disabled} onClick={() => props.onConfirm()}>
+          {t("consignment-purchase-action")}
+        </button>
       </Show>
-      <button type="button" disabled={props.disabled} onClick={() => props.onConfirm()}>
-        {t("consignment-purchase-action")}
-      </button>
     </article>
   );
 }

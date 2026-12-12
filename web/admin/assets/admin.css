@@ -1418,9 +1418,9 @@
   margin-block-end: var(--space-3);
 }
 
+/* admin-btn-secondary 以 !important 冻结色彩；选中态用加粗与内描边叠加区分，不再追加 !important。 */
 .admin-rules-tabs button[aria-pressed="true"] {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-accent);
   font-weight: 700;
 }
 
@@ -1453,6 +1453,16 @@
   min-inline-size: 0;
 }
 
+/* 规则页不在 .admin-panel 作用域内，需自带与其他表单页一致的输入控件配色。 */
+.admin-rules-fields input,
+.admin-rules-fields textarea,
+.admin-rules-default-locale {
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
+}
+
 .admin-rules-fields input,
 .admin-rules-fields textarea {
   box-sizing: border-box;
@@ -1461,7 +1471,6 @@
 
 .admin-rules-fields input {
   padding: var(--admin-native-input-block) var(--admin-native-input-inline);
-  border-width: 2px;
 }
 
 .admin-rules-fields textarea {
@@ -1527,8 +1536,8 @@
   }
 }
 
-/* !important 保留说明（本文件共 11 处：下述三个按钮工具类 9 处；另 2 处是文件末尾未分层的
-   .admin-shell__logout，冻结顶栏退出按钮的对比度配色，见该处注释）：
+/* !important 保留说明（本文件共 13 处：下述三个按钮工具类 9 处；另 4 处是文件末尾未分层的
+   .admin-shell__logout 及其浅色主题覆盖，冻结顶栏退出按钮的对比度配色，见该处注释）：
    .admin-panel button / .admin-dashboard-page button 通用规则（特异性 0-1-1）及其
    :hover/:focus-visible 态（特异性 0-3-1）会改写按钮的 border/color；这三类按钮在
    对话框、表格行、仪表盘等多种容器中使用，无法靠容器前缀安全提权。若去掉 !important，
@@ -2649,6 +2658,13 @@
   gap: var(--admin-space-compact);
 }
 
+/* 禁用的行内动作只在本表局部提高可读性：保留描边与浅色文字，不改共享的全站 disabled 样式。 */
+.admin-users-actions > button:disabled {
+  border: var(--border-width) solid var(--color-border-strong);
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
 .admin-users-history-cell {
   max-inline-size: 14rem;
 }
@@ -2919,31 +2935,46 @@
 
 /* 状态刷新独立于拍卖表格，不挤占业务列或改变窄屏行结构。 */
 .admin-forum-status {
-  display: grid;
   min-inline-size: 0;
-  gap: var(--space-2);
+  margin-block-start: var(--space-4);
   margin-block-end: var(--space-4);
   padding: var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
 }
 
-.admin-forum-status > h2,
-.admin-forum-status > p,
+.admin-forum-status__body {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-2);
+}
+
+.admin-forum-status__summary {
+  cursor: pointer;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.admin-forum-status[open] > .admin-forum-status__summary {
+  margin-block-end: var(--space-2);
+}
+
+.admin-forum-status__error {
+  color: var(--color-status-error);
+}
+
+.admin-forum-status__body > p,
 .admin-forum-status dl {
   margin: 0;
 }
 
-.admin-forum-status > h2 {
-  font-size: var(--text-lg);
-}
-
-.admin-forum-status > select {
+.admin-forum-status__body > select {
   inline-size: 100%;
   min-inline-size: 0;
+  max-inline-size: 24rem;
 }
 
-.admin-forum-status > button {
+.admin-forum-status__body > button {
   justify-self: start;
 }
 
@@ -3153,6 +3184,15 @@
   font-weight: 600;
 }
 
+/* 结算报告与恢复表头允许换行，不再以省略号截断（与用户表、寄售表一致）。 */
+.admin-shell .admin-settlement__table-wrap thead > tr > th:not([colspan]),
+.admin-shell .admin-settlement__table-wrap thead > tr > th:not([colspan]) > .admin-settlement__line {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 @media (hover: hover) {
   .admin-settlement__table-wrap tbody tr:hover {
     background: var(--color-surface);
@@ -3265,16 +3305,26 @@
   margin-block-end: var(--space-1);
 }
 
+/* 卡内多个徽标并排换行，标签独占末行，窄卡里不再把每个徽标与标签各折成一行。 */
 .admin-dashboard-panel .admin-dashboard-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: start;
   padding: var(--admin-space-compact) var(--space-2);
-  gap: var(--admin-space-tiny);
+  gap: var(--admin-space-tiny) var(--space-2);
   border-inline-start-width: var(--border-width);
   box-shadow: none;
 }
 
 .admin-dashboard-panel .admin-dashboard-value {
+  min-inline-size: 0;
   font-size: var(--text-base);
   overflow-wrap: anywhere;
+}
+
+.admin-dashboard-panel .admin-dashboard-card > .admin-dashboard-label {
+  flex: 1 0 100%;
 }
 
 .admin-dashboard-panel .admin-dashboard-cards--timestamps {
@@ -3308,6 +3358,19 @@
   border-inline-start-width: 3px;
   border-inline-start-color: var(--color-status-error);
   background: var(--color-status-error-muted);
+}
+
+.admin-dashboard-overdue-table .admin-dashboard-badge {
+  white-space: nowrap;
+}
+
+/* 长期未领取清单整行展示后，装备名、收件人与寄出时间允许换行，不再被省略号截断。 */
+.admin-shell .admin-dashboard-overdue-table > tbody > tr > td:not([colspan]),
+.admin-shell .admin-dashboard-overdue-table > tbody > tr > td:not([colspan]) > time {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .admin-dashboard-badge {
@@ -4171,6 +4234,32 @@
   font-size: var(--admin-text-label);
 }
 
+/* 开关详情是标签/值对：宽屏多列并排，每对内部标签在左、值在右。 */
+.admin-runtime-switches__facts {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  font-size: var(--admin-text-label);
+}
+
+.admin-runtime-switches__facts > div {
+  display: grid;
+  grid-template-columns: minmax(5rem, 2fr) minmax(0, 3fr);
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.admin-runtime-switches__facts dt {
+  color: var(--color-text-muted);
+}
+
+.admin-runtime-switches__facts dd {
+  margin: 0;
+  min-inline-size: 0;
+}
+
 .admin-runtime-pause {
   grid-template-columns: minmax(0, 1.6fr) minmax(12rem, 0.7fr);
   align-items: end;
@@ -4224,7 +4313,7 @@
   .admin-runtime-switches__entry,
   .admin-runtime-pause,
   .admin-runtime-mm-notify {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -4291,6 +4380,47 @@
   background: var(--color-input-bg);
 }
 
+/* 投递次要筛选：桌面保持原先的展开排布（隐藏摘要、内容常显），窄屏由移动端样式恢复折叠。 */
+.admin-delivery-search__advanced {
+  grid-column: 1 / -1;
+}
+
+/* 投递详情的完整 ID：等宽并允许在任意位置换行，不再省略。 */
+.admin-delivery-detail__id {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+:is(.admin-delivery-search__advanced, .admin-settlement-returns__intro) > summary {
+  inline-size: fit-content;
+  color: var(--color-link);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-delivery-search__advanced-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: end;
+}
+
+@supports selector(::details-content) {
+  .admin-delivery-search__advanced,
+  .admin-delivery-search__advanced-grid,
+  .admin-delivery-search__advanced::details-content {
+    display: contents;
+  }
+
+  :is(.admin-delivery-search__advanced, .admin-settlement-returns__intro) > summary {
+    display: none;
+  }
+
+  :is(.admin-delivery-search__advanced, .admin-settlement-returns__intro)::details-content {
+    content-visibility: visible;
+  }
+}
+
 .admin-delivery-search__actions {
   display: flex;
   flex-wrap: wrap;
@@ -4336,6 +4466,28 @@
 
 .admin-support-section {
   margin-block-start: var(--space-4);
+}
+
+/* 分区折叠：summary 内是标题与条数，标题保持原有外观。 */
+.admin-support-section__summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.admin-support-section__summary > h2 {
+  display: inline;
+  margin: 0;
+}
+
+.admin-support-section__count {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-support-section__details[open] > .admin-support-section__summary {
+  margin-block-end: var(--space-3);
 }
 
 .admin-alert-console-page {
@@ -4511,6 +4663,12 @@
   background: #555b63 !important;
 }
 
+/* 浅色主题下改用与语言、主题下拉一致的浅底深字；对比度由 --color-text 对 --color-surface-raised 保证。 */
+:root[data-theme="light"] .admin-shell__logout {
+  color: var(--color-text) !important;
+  background: var(--color-surface-raised) !important;
+}
+
 .admin-shell__logout:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
@@ -4529,9 +4687,10 @@
   display: none;
 }
 
-@media screen and (max-width: 48rem) {
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
   .admin-mobile-sort {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     margin-block-end: var(--space-3);
@@ -4555,9 +4714,19 @@
 
   .admin-mobile-sort__direction {
     flex: 0 0 auto;
-    min-inline-size: 2.6rem;
-    min-block-size: 2.4rem;
+    min-inline-size: var(--size-target);
+    min-block-size: var(--size-target);
     padding: 0;
+  }
+
+  .admin-mobile-sort select {
+    min-block-size: var(--size-target);
+  }
+
+  .admin-mobile-sort__hint {
+    flex: 1 1 100%;
+    color: var(--color-text-muted);
+    font-size: var(--admin-text-small);
   }
 }
 
@@ -4582,5 +4751,95 @@
   .admin-command-notices__status {
     display: none;
   }
+}
+
+/* 徽章与表头按英文文案放宽：徽章不再被省略号裁切，表头允许两行；时间列允许换行。 */
+.admin-shell table td > :is(.admin-users-badge, .admin-audit-source, .admin-audit-result, .admin-delivery-badge) {
+  max-inline-size: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.admin-shell :is(.admin-users-table, .admin-audit-table, .admin-consignment-list__table) th {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 排序按钮是表头文字的真正载体，同样允许两行显示，避免英文列名被裁切。 */
+.admin-shell table th .admin-sort-trigger {
+  max-inline-size: 100%;
+  overflow: visible;
+  text-align: start;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.admin-shell .admin-audit-table td.admin-audit-table__time,
+.admin-shell .admin-users-table td:nth-child(6) {
+  white-space: normal;
+}
+
+/* “从未封禁”提示是普通文字，不是截断触发器：允许换行，不用省略号。 */
+.admin-shell .admin-users-table td > .admin-users-history-empty {
+  display: inline;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.admin-shell .admin-audit-table td.admin-audit-table__time > time,
+.admin-shell .admin-users-table td:nth-child(6) > time {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+/* 审计的操作者与动作是普通文字：允许两行，不再用省略号；ID 与 metadata 仍走截断提示。 */
+.admin-shell .admin-audit-table td > .admin-audit-table__value.shared-truncated-text:not(.admin-audit-code) {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+/* 邮件收件时间：桌面保持单行不断开（列宽已为长日期留足）；手机卡片规则另行允许换行。 */
+.admin-shell .admin-mail-table td > time {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+/* 结算页：分区之间留出间距，分页器与后续标题不再贴合。 */
+.admin-settlement-layout__report > :is(h2, h3, section):not(:first-child),
+.admin-settlement-layout__report :is(.ui-pager + h2, .ui-pager + h3) {
+  margin-block-start: var(--space-4);
+}
+
+.admin-settlement-layout__report .ui-pager {
+  margin-block-end: var(--space-4);
+}
+
+/* 寄售列表：更新时间、装备名与卖家备注在桌面允许换行，避免被省略号裁掉。 */
+.admin-shell .admin-consignment-list__table > tbody > tr > td:is(:first-child, .admin-consignment-list__eid, :last-child),
+.admin-shell .admin-consignment-list__table > tbody > tr > td:is(:first-child, .admin-consignment-list__eid, :last-child) > :is(time, div, a, span) {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 世界列允许换行；更新时间保持单行，避免每行被撑成两行。 */
+.admin-shell .admin-consignment-list__table > tbody > tr > td:is(:nth-child(3), :nth-child(4)) {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.admin-shell .admin-consignment-list__table > tbody > tr > td:last-child > time {
+  white-space: nowrap;
 }
 }

@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { createComponent } from "solid-js";
-import { findElement } from "../catalog/command-scope-fixture.test";
+import { findElement, type TestElement } from "../catalog/command-scope-fixture.test";
 import { detail, LISTINGS_PATH, pageResponse, summary } from "./order-fixture.test";
 import {
   controlEvent,
@@ -347,7 +347,9 @@ test("非寄售、待寄与可购列表行按状态展示告知和购买入口",
   expect(DOMText(deposit)).not.toContain("not verified");
   expect(DOMText(direct)).toContain("Contact the seller in game");
   expect(DOMText(direct)).not.toContain("does not yet hold");
-  expect(DOMText(deposit)).toContain("does not yet hold the equipment");
+  // 待寄行的状态徽标已表达同一信息，列表不再重复渲染提示行。
+  expect(DOMText(deposit)).toContain("Awaiting equipment delivery");
+  expect(DOMText(deposit)).not.toContain("does not yet hold the equipment");
   expect(DOMText(deposit)).not.toContain("Contact the seller");
   expect(DOMText(available)).toContain("Buy now");
   expect(DOMText(available)).not.toContain("does not yet hold");
@@ -828,11 +830,11 @@ test("列设置支持逐列显隐、全选与仅保留装备列，并同步 colg
 
   store.set("hv.public.consignment-columns.v1", "0");
   expect(consignmentVisibleWidths(consignmentColumnsLoad())).toEqual([
-    21, 7, 6, 6, 7, 11, 14, 15, 13,
+    20, 8, 7, 7, 13, 11, 12, 14, 8,
   ]);
   store.set("hv.public.consignment-columns.v1", "9999");
   expect(consignmentVisibleWidths(consignmentColumnsLoad())).toEqual([
-    21, 7, 6, 6, 7, 11, 14, 15, 13,
+    20, 8, 7, 7, 13, 11, 12, 14, 8,
   ]);
   store.clear();
 
@@ -1092,8 +1094,16 @@ test("筛选结果展示挂单总数，空态激活筛选时支持一键重置�
   expect(page.text()).toContain("0 listings");
   expect(page.text()).toContain("No listings match the selected filters");
 
+  // 重置入口只保留筛选摘要栏里的一个，空态卡片不重复渲染。
+  expect(
+    page.find(
+      (node) =>
+        node.tag === "button" && node.attributes.class === "public-consignment-empty__reset",
+    ),
+  ).toBeNull();
   const resetInEmpty = page.find(
-    (node) => node.tag === "button" && node.attributes.class === "public-consignment-empty__reset",
+    (node) =>
+      node.tag === "button" && node.attributes.class === "public-consignment-filter-bar__reset",
   );
   expect(resetInEmpty).not.toBeNull();
   expect(DOMText(resetInEmpty)).toBe("Reset filters");
@@ -1106,13 +1116,14 @@ test("筛选结果展示挂单总数，空态激活筛选时支持一键重置�
   expect(page.text()).toContain("Fake Oak Staff");
 });
 
+// 空列表不渲染分页器；单页只带 ui-pager--single 标记（手机样式据此取消吸底）。
 test.each([
-  ["空列表", [], 0],
-  ["单页列表", [summary()], 1],
-  ["多页列表", [summary()], 60],
+  ["空列表", [], 0, null],
+  ["单页列表", [summary()], 1, "ui-pager ui-pager--numbered ui-pager--page ui-pager--single"],
+  ["多页列表", [summary()], 60, "ui-pager ui-pager--numbered ui-pager--page"],
 ] as const)(
   "公开寄售目录在%s下保持页面级分页条直挂在目录节内且不被隐藏或外层 div 包裹",
-  async (_, items, total) => {
+  async (_, items, total, pagerClass) => {
     const { ConsignmentCatalog } = await loadCatalog();
     fakeFetch(({ url }) =>
       url.pathname === STATUS_PATH ? response(status(true)) : pageResponse(url, [...items], total),
@@ -1121,24 +1132,17 @@ test.each([
       createComponent(ConsignmentCatalog, {}),
     );
     await settle();
-    const pager = page.find(
-      (node) =>
-        node.tag === "nav" &&
-        node.attributes.class === "ui-pager ui-pager--numbered ui-pager--page",
-    );
+    const isPager = (node: TestElement) =>
+      node.tag === "nav" && node.attributes.class === pagerClass;
+    const pager = page.find(isPager);
+    if (pagerClass === null) {
+      expect(pager).toBeNull();
+      return;
+    }
     expect(pager).not.toBeNull();
     expect(pager?.attributes.hidden).not.toBe(true);
     expect(
-      page.find(
-        (node) =>
-          node.tag === "div" &&
-          findElement(
-            node,
-            (child) =>
-              child.tag === "nav" &&
-              child.attributes.class === "ui-pager ui-pager--numbered ui-pager--page",
-          ) !== null,
-      ),
+      page.find((node) => node.tag === "div" && findElement(node, isPager) !== null),
     ).toBeNull();
   },
 );

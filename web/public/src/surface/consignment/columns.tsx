@@ -29,14 +29,14 @@ export interface ConsignmentColumnVisibility {
 
 const CONSIGNMENT_COLUMNS: readonly (readonly [ConsignmentColumn, number])[] = [
   ["item", 21],
-  ["category", 7],
-  ["level", 6],
-  ["world", 6],
-  ["mode", 7],
+  ["category", 8],
+  ["level", 7],
+  ["world", 7],
+  ["mode", 13],
   ["seller", 11],
-  ["price", 14],
+  ["price", 12],
   ["status", 15],
-  ["actions", 13],
+  ["actions", 8],
 ];
 
 const COLUMN_IDS = CONSIGNMENT_COLUMNS.map(([column]) => column);
@@ -212,6 +212,7 @@ export function ConsignmentColumnsMenu(props: {
       shownCount={() => consignmentColumnsVisibleCount(props.visibility())}
       isShown={(column) => consignmentColumnVisible(props.visibility(), column)}
       locked={(column) => column === "item"}
+      lockedTitle={t("consignment-column-locked")}
       label={columnLabel}
       onAll={(checked) =>
         apply((current) =>

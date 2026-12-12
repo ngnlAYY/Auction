@@ -54,7 +54,7 @@ import { useConsignmentRefresh } from "./refresh";
 /** 认证的本人列表；服务开关不参与历史读取。 */
 export function MyListings(): JSX.Element {
   return (
-    <PrivateConsignmentPage title={t("consignment-mine")}>
+    <PrivateConsignmentPage title={t("consignment-mine")} account>
       {(userId, canUse) => <OwnedListings userId={userId} canUse={canUse} />}
     </PrivateConsignmentPage>
   );
@@ -115,19 +115,6 @@ function OwnedListings(props: {
 
   return (
     <>
-      <div class="public-consignment-account__actions">
-        <Link href="/consignment/offers">{t("consignment-offers")}</Link>
-        <button
-          type="button"
-          aria-expanded={showNotifications() ? "true" : "false"}
-          onClick={() => showNotifications.set(!showNotifications.peek())}
-        >
-          {t("consignment-mm-notify-settings")}
-        </button>
-      </div>
-      <Show when={showNotifications()}>
-        <NotificationPreferencePanel userId={props.userId} canUse={props.canUse} />
-      </Show>
       <PendingCommand pending={pending} canUse={props.canUse()} />
       <Show when={recoveryError()}>
         {(error) => <p role="alert">{consignmentErrorMessage(error())}</p>}
@@ -180,6 +167,21 @@ function OwnedListings(props: {
           )}
         </Match>
       </Switch>
+      {/* 通知设置是低频动作，放在页尾，不占首屏；桌面由 CSS order 排到吸底分页条之前，DOM 与手机顺序不变。 */}
+      <div class="public-consignment-account__notify">
+        <div class="public-consignment-account__actions">
+          <button
+            type="button"
+            aria-expanded={showNotifications() ? "true" : "false"}
+            onClick={() => showNotifications.set(!showNotifications.peek())}
+          >
+            {t("consignment-mm-notify-settings")}
+          </button>
+        </div>
+        <Show when={showNotifications()}>
+          <NotificationPreferencePanel userId={props.userId} canUse={props.canUse} />
+        </Show>
+      </div>
     </>
   );
 }

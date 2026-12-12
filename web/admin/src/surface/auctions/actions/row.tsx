@@ -50,7 +50,7 @@ export function AdminAuctionRow(props: AdminAuctionRowProps): JSX.Element {
         manualEarlyOpen={props.capabilities.manual_early_open}
         scheduledOpenAt={props.auction.scheduled_open_at}
       />
-      <td data-label={t("admin-auctions-actions")}>
+      <td class="admin-card-table__actions" data-label={t("admin-auctions-actions")}>
         <AdminAuctionActions
           auction={props.auction}
           capabilities={props.capabilities}
@@ -90,7 +90,10 @@ function AdminAuctionReadinessCell(props: {
     return millis === null ? null : { millis };
   });
   return (
-    <td data-label={t("admin-auctions-readiness")}>
+    <td
+      data-label={t("admin-auctions-readiness")}
+      data-empty={waiting() === null && !state().openReady ? "true" : undefined}
+    >
       <Show
         when={waiting()}
         fallback={

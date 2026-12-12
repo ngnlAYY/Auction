@@ -56,7 +56,7 @@ export function AdminLotRow(props: AdminLotRowProps): JSX.Element {
       <td data-label={t("admin-lots-code")}>
         <span class="admin-lots__code">{lotCode()}</span>
       </td>
-      <td data-label={t("admin-lots-equipment")}>
+      <td class="admin-card-table__title" data-label={t("admin-lots-equipment")}>
         <TruncatedText
           value={equipmentDetails(props.lot.equipment_name, props.lot.equipment_attributes)}
           display={props.lot.equipment_name}
@@ -105,7 +105,10 @@ export function AdminLotRow(props: AdminLotRowProps): JSX.Element {
           {formatCreditAmount(props.lot.current_price)}
         </strong>
       </td>
-      <td class="admin-lots__actions-cell" data-label={t("admin-lots-actions")}>
+      <td
+        class="admin-lots__actions-cell admin-card-table__actions"
+        data-label={t("admin-lots-actions")}
+      >
         <div class="admin-auction-actions">
           <Show when={canUpdate()}>
             <button

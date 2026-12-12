@@ -80,7 +80,10 @@ export function WebhookTable(props: { readonly refresh: Cell<number> }): JSX.Ele
           <section>
             <h3>{t("alert-webhooks-title")}</h3>
             <div class="admin-shell__table-wrap">
-              <table class="admin-shell__table" aria-label={t("alert-webhooks-title")}>
+              <table
+                class="admin-shell__table admin-card-table"
+                aria-label={t("alert-webhooks-title")}
+              >
                 <thead>
                   <tr>
                     <th scope="col">{t("alert-webhooks-status")}</th>
@@ -95,16 +98,22 @@ export function WebhookTable(props: { readonly refresh: Cell<number> }): JSX.Ele
                   <For each={current().entries} keyed={(entry) => entry.id}>
                     {(entry) => (
                       <tr>
-                        <td>{webhookStatusLabel(entry().status)}</td>
-                        <td>{`${entry().kind} / ${entry().source} / ${entry().scope}`}</td>
-                        <td>{entry().attempt_count}</td>
-                        <td>
+                        <td data-label={t("alert-webhooks-status")}>
+                          {webhookStatusLabel(entry().status)}
+                        </td>
+                        <td
+                          data-label={t("alert-webhooks-kind")}
+                        >{`${entry().kind} / ${entry().source} / ${entry().scope}`}</td>
+                        <td data-label={t("alert-webhooks-attempts")}>{entry().attempt_count}</td>
+                        <td data-label={t("alert-webhooks-next")}>
                           <Show when={present(entry().next_attempt_at)}>
                             {(next) => <Time value={next().value} />}
                           </Show>
                         </td>
-                        <td>{entry().failure_code ?? ""}</td>
-                        <td>
+                        <td data-label={t("alert-webhooks-failure")}>
+                          {entry().failure_code ?? ""}
+                        </td>
+                        <td data-label={t("alert-webhooks-created")}>
                           <Time value={entry().created_at} />
                         </td>
                       </tr>

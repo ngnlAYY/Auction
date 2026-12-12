@@ -106,7 +106,7 @@ export function page(): JSX.Element {
         <AsyncState
           kind="error"
           title={t("page-blacklist-title")}
-          detail={t("data-error")}
+          detail={t("blacklist-load-error")}
           retryLabel={t("data-retry")}
           onRetry={bounds.retry}
         />
@@ -116,7 +116,7 @@ export function page(): JSX.Element {
         <AsyncState
           kind="error"
           title={t("page-blacklist-title")}
-          detail={t("data-error")}
+          detail={t("blacklist-load-error")}
           retryLabel={t("data-retry")}
           onRetry={retry}
         />
@@ -175,7 +175,8 @@ function BlacklistTable(props: {
           </div>
         }
       >
-        <p class="public-blacklist-empty">{t("blacklist-empty")}</p>
+        {/* 空态与论坛、竞价日志一致：标题加一行说明，居中展示。 */}
+        <AsyncState kind="empty" title={t("page-blacklist-title")} detail={t("blacklist-empty")} />
       </Show>
       {/* 没有任何记录时分页器只会显示“共 0 条”，不渲染；有记录但页码越界时仍需它纠偏。 */}
       <Show when={props.page.total > 0}>

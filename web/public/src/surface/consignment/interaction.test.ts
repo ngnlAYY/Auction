@@ -380,6 +380,11 @@ test("未登录访客可在公开详情页查看全部问答并发送匿名或�
   await settle();
   expect(page.text()).toContain("Sign in to submit price offers on this listing.");
   expect(page.text()).toContain("实名买家前置提问");
+  // 留言框的标签是“Message”，不再沿用卖家备注的“Listing note”。
+  const commentLabel = page.find(
+    (node) => node.tag === "label" && node.attributes.for === `comment-new-${LISTING_A}`,
+  );
+  expect(DOMText(commentLabel)).toBe("Message");
 
   const sendForm = () =>
     page.find((node) => node.tag === "form" && DOMText(node).includes("Send message"));
@@ -448,6 +453,10 @@ test("NoteField 超限/非法时更新计数器错误类，OfferPrice 关联提�
     true,
   );
   await settle();
+  const offerLabel = page.find(
+    (node) => node.tag === "label" && node.attributes.for === `offer-note-${LISTING_A}`,
+  );
+  expect(DOMText(offerLabel)).toBe("Offer message (optional)");
   const priceInput = () => page.find((node) => node.attributes.id === `offer-price-${LISTING_A}`);
   expect(priceInput()?.attributes["aria-describedby"]).toBe(`offer-price-${LISTING_A}-hint`);
   controlEvent(priceInput(), "onInput", "300");

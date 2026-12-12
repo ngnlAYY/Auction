@@ -78,7 +78,7 @@ export function AdminLotTable(props: AdminLotTableProps): JSX.Element {
         />
         <div class="admin-auction-table-wrap admin-auction-lot-table-wrap">
           <table
-            class="admin-auction-table admin-auction-lot-table"
+            class="admin-auction-table admin-auction-lot-table admin-card-table"
             aria-label={t("page-auction-lots-title", { auction: props.page.auction.sequence })}
           >
             <TableColumns layout="admin-lots" widths={[7, 28, 10, 7, 9, 9, 12, 18]} />

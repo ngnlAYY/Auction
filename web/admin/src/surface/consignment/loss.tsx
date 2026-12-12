@@ -146,7 +146,9 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
         <h1 id="admin-loss-title" tabindex="-1">
           {t("consignment-loss-title")}
         </h1>
-        <Link href="/consignment">{t("consignment-admin-title")}</Link>
+        <Link class="admin-consignment-detail__back" href="/consignment">
+          {t("consignment-admin-title")}
+        </Link>
         <Show when={projection()}>
           <button type="button" onClick={() => advanceCommandReload(refresh)}>
             {t("admin-record-refresh")}

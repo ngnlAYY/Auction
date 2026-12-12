@@ -307,3 +307,15 @@ test("非本人订单（404 listing_not_found）只显示未找到，不显示�
   expect(page.text()).toContain("This order does not exist.");
   expect(page.text().includes("Asking price")).toBe(false);
 });
+
+test("挂单不可购买时只说明原因，不渲染置灰的购买按钮，页面有标题与返回链接", async () => {
+  const listing = detail(LISTING_A, false);
+  fakeFetch(({ url }) => (url.pathname === STATUS_PATH ? purchasableStatus() : response(listing)));
+  const page = await purchasePage();
+  await settle();
+  expect(page.text()).toContain("This listing cannot be purchased right now.");
+  expect(page.button("Buy now")).toBeNull();
+  // 页面有标题与返回挂单详情的链接。
+  expect(page.text()).toContain("Confirm purchase");
+  expect(page.text()).toContain("Listing details");
+});
