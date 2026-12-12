@@ -22,7 +22,7 @@ export function AuditPanel(props: AuditPanelProps): JSX.Element {
   const auditState = createValueMemo(() => props.derived.auditState);
   const auditStatus = createValueMemo(() => props.derived.auditStatus);
   return (
-    <section class="admin-dashboard-panel" aria-labelledby="dashboard-audit-title">
+    <section class="ui-panel admin-dashboard-panel" aria-labelledby="dashboard-audit-title">
       <h2 id="dashboard-audit-title">{t("dashboard-legacy-audit-health")}</h2>
       <div class="admin-dashboard-cards">
         <Card

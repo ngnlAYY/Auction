@@ -1,5 +1,6 @@
 // 审计筛选与表格共用的本地化枚举文案映射。
 
+import type { BadgeTone } from "@auction/web-shared/ui/components/badge";
 import { t } from "@auction/web-shared/ui/i18n";
 import { tableValue } from "../label-table";
 
@@ -39,5 +40,19 @@ export function auditResultLabel(value: string): string {
       return t("admin-audit-result-failure");
     default:
       return value;
+  }
+}
+
+/** 审计结果的徽标语气：成功为绿，被拒绝为黄，失败为红；未知取值保持中性。 */
+export function auditResultTone(value: string): BadgeTone {
+  switch (value) {
+    case "success":
+      return "ok";
+    case "rejected":
+      return "warn";
+    case "failure":
+      return "danger";
+    default:
+      return "neutral";
   }
 }

@@ -422,7 +422,7 @@ test("credential_actions_keep_their_own_payload_while_an_import_is_unknown", asy
     await settle();
     await clickButton(document, "删除");
     const dialog = onlyElement(document, '[role="dialog"]');
-    const confirm = dialog.querySelector(".admin-btn-danger");
+    const confirm = dialog.querySelector(".ui-button--danger");
     if (confirm === null) throw new Error("缺少删除确认按钮");
     confirm.click();
     await settle();

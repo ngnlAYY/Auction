@@ -18,7 +18,7 @@ import { WorkerFields } from "./worker";
 export function OperationalConfigFields(): JSX.Element {
   return (
     <>
-      <p class="admin-runtime-section-warning">{t("admin-runtime-hot-fields-note")}</p>
+      <p class="ui-notice ui-notice--warning">{t("admin-runtime-hot-fields-note")}</p>
       <MailFields />
       <ForumFields />
       <EconomicsFields />

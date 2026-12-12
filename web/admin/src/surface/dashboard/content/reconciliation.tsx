@@ -8,7 +8,7 @@ import { For, Show } from "solid-js";
 import type { AdminDashboardSnapshot } from "../../../api/dashboard";
 import { adminWorldLabel } from "../../presentation";
 import type { DashboardDerived, DashboardTone } from "./derived";
-import { Badge, Card, DurationValue } from "./widgets";
+import { Badge, Card, DashboardNote, DurationValue } from "./widgets";
 
 /** 资产对账面板的输入；面板保持挂载，随快照与共享派生值更新。 */
 export interface ReconciliationPanelProps {
@@ -23,12 +23,18 @@ export function ReconciliationPanel(props: ReconciliationPanelProps): JSX.Elemen
   const reconciliationDrift = createValueMemo(() => props.derived.reconciliationDrift);
   const reconciliationStale = createValueMemo(() => props.derived.reconciliationStale);
   return (
-    <section class="admin-dashboard-panel" aria-labelledby="dashboard-reconciliation-title">
+    <section
+      class="ui-panel admin-dashboard-panel"
+      aria-labelledby="dashboard-reconciliation-title"
+    >
       <h2 id="dashboard-reconciliation-title">{t("dashboard-reconciliation-title")}</h2>
       <Show
         when={reconciliation()}
         fallback={
-          <p class="admin-dashboard-status">{t("dashboard-reconciliation-status-unavailable")}</p>
+          <DashboardNote
+            kind="unavailable"
+            text={t("dashboard-reconciliation-status-unavailable")}
+          />
         }
       >
         {(current) => (
@@ -104,7 +110,7 @@ export function ReconciliationPanel(props: ReconciliationPanelProps): JSX.Elemen
                 )}
               </For>
             </div>
-            <p class="admin-panel__note">{t("dashboard-reconciliation-in-transit-note")}</p>
+            <p class="ui-panel__note">{t("dashboard-reconciliation-in-transit-note")}</p>
           </>
         )}
       </Show>

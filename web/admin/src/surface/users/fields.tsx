@@ -93,7 +93,7 @@ export function UserFieldError(props: {
   return (
     <Show when={props.issue}>
       {(issue) => (
-        <p class="admin-field-error" id={props.id}>
+        <p class="ui-field__error" id={props.id}>
           {userFieldIssueMessage(issue())}
         </p>
       )}

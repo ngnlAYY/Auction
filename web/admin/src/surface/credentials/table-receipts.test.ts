@@ -126,7 +126,9 @@ for (const method of ["PATCH", "DELETE"] as const) {
         await clickButton(document, "停用");
       } else {
         await clickButton(document, "删除");
-        const confirm = onlyElement(document, '[role="dialog"]').querySelector(".admin-btn-danger");
+        const confirm = onlyElement(document, '[role="dialog"]').querySelector(
+          ".ui-button--danger",
+        );
         if (confirm === null) throw new Error("缺少删除确认按钮");
         confirm.click();
         await settle();

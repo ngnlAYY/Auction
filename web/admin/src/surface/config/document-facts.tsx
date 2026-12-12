@@ -2,6 +2,7 @@
 
 import type { AdminWorkerRestartStateDto } from "@auction/contracts/dto/admin/rules";
 import { unreachable } from "@auction/web-shared/result";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
@@ -17,11 +18,7 @@ export function AdminRuntimeConfigFact(props: {
       <div class="admin-config-fact-heading">
         <strong>{props.label}</strong>
         <Show when={props.state !== null}>
-          <span
-            class={
-              props.state === true ? "admin-config-fact-enabled" : "admin-config-fact-disabled"
-            }
-          >
+          <span class={badgeClass(props.state === true ? "ok" : "neutral")}>
             {props.state === true ? t("admin-runtime-enabled") : t("admin-runtime-disabled")}
           </span>
         </Show>

@@ -12,6 +12,7 @@ import {
 } from "@auction/web-shared/reactive/selector";
 import { err, type Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
@@ -77,37 +78,29 @@ export function MailTemplateCard(): JSX.Element {
   return (
     <PendingCommandsContext value={state.pending}>
       <MailTemplateReadersContext value={readers}>
-        <section class="admin-mail-templates admin-panel">
+        <section class="admin-mail-templates ui-section">
           <h2>{t("admin-runtime-section-templates")}</h2>
-          <p class="admin-panel__note">{t("admin-mail-templates-note")}</p>
-          <button class="admin-btn-secondary" type="button" onClick={() => advanceRefresh(refresh)}>
+          <p class="ui-panel__note">{t("admin-mail-templates-note")}</p>
+          <button class="ui-button" type="button" onClick={() => advanceRefresh(refresh)}>
             {t("admin-mail-templates-refresh")}
           </button>
           <PendingCommandPanel owner={state.pending} />
           <div role="status">
             <Show when={state.accepted()}>
               {(key) => (
-                <p class="admin-shell__banner">
+                <Notice tone="success">
                   {templateLabel(key())} · {t("admin-mail-template-done")}
-                </p>
+                </Notice>
               )}
             </Show>
           </div>
           <Show
             when={current()}
-            fallback={
-              <AsyncState kind="loading" title={t("admin-mail-templates-loading")} detail="" />
-            }
+            fallback={<AsyncState kind="loading" title={t("admin-mail-templates-loading")} />}
           >
             <Show
               when={templates()}
-              fallback={
-                <AsyncState
-                  kind="error"
-                  title={adminApiErrorMessage(errorCode() ?? "")}
-                  detail=""
-                />
-              }
+              fallback={<AsyncState kind="error" title={adminApiErrorMessage(errorCode() ?? "")} />}
             >
               {(items) => (
                 <div class="admin-mail-templates__list">

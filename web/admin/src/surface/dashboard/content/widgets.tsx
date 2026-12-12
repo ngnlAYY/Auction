@@ -1,5 +1,7 @@
 // Dashboard 面板共用的稳定挂载组件，刷新时原位更新值与状态。
 
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 import { formatHeldDuration } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -13,6 +15,24 @@ export function sectionEmptyText(section: {
   return section.error_code === "section_invalid" || section.status === "unknown"
     ? t("dashboard-section-unavailable")
     : t("dashboard-legacy-no-data");
+}
+
+/** 分区没有数据时的状态种类：与 sectionEmptyText 的判定一致。 */
+export function sectionEmptyKind(section: {
+  readonly status: string;
+  readonly error_code: string | null;
+}): "unavailable" | "empty" {
+  return section.error_code === "section_invalid" || section.status === "unknown"
+    ? "unavailable"
+    : "empty";
+}
+
+/** 面板内的降级或空态说明：用嵌入式状态块，不再各面板手写灰字段落。 */
+export function DashboardNote(props: {
+  readonly kind: "unavailable" | "empty";
+  readonly text: string;
+}): JSX.Element {
+  return <AsyncState kind={props.kind} variant="embedded" title={props.text} />;
 }
 
 /** 指标卡片：上方为值，下方为标签。 */
@@ -40,13 +60,23 @@ export function SemanticCard(props: {
   );
 }
 
+/** Dashboard 的状态词到共享徽标语气：error 对应 danger，未知值按中性处理。 */
+function badgeTone(state: string): BadgeTone {
+  switch (state) {
+    case "ok":
+    case "warn":
+    case "info":
+      return state;
+    case "error":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}
+
 /** 状态徽标；class 只由状态色调决定，不携带业务文案。 */
 export function Badge(props: { readonly state: string; readonly value: string }): JSX.Element {
-  return (
-    <span class={["admin-dashboard-badge", `admin-dashboard-badge--${props.state}`]}>
-      {props.value}
-    </span>
-  );
+  return <span class={badgeClass(badgeTone(props.state))}>{props.value}</span>;
 }
 
 /** 可空计数：缺失时显示旧版统一的“无数据”文案。 */

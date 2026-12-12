@@ -13,7 +13,7 @@ export function ListenerSection(): JSX.Element {
   const listenerMode = createValueMemo(() => readers.readInput("listener.mode"));
   return (
     <RuntimeSection title={t("admin-runtime-section-listener")} open={false}>
-      <p class="admin-runtime-section-warning">{t("admin-runtime-listener-warning")}</p>
+      <p class="ui-notice ui-notice--warning">{t("admin-runtime-listener-warning")}</p>
       <div class="admin-runtime-field-grid">
         <SelectField
           path="listener.mode"

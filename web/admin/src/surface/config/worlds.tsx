@@ -5,7 +5,8 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, type Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
+import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch } from "solid-js";
@@ -82,29 +83,26 @@ export function AdminBusinessWorlds(): JSX.Element {
   return (
     <PendingCommandsContext value={pending}>
       <section
-        class="admin-business-worlds admin-panel"
+        class="admin-business-worlds ui-section"
         aria-labelledby="admin-business-worlds-title"
       >
         <h2 id="admin-business-worlds-title">{t("admin-business-worlds-title")}</h2>
-        <p class="admin-panel__note">{t("admin-business-worlds-note")}</p>
+        <p class="ui-panel__note">{t("admin-business-worlds-note")}</p>
         <PendingCommandPanel owner={pending} />
-        <Switch
-          fallback={
-            <AsyncState kind="loading" title={t("admin-business-worlds-loading")} detail="" />
-          }
-        >
+        <Switch fallback={<AsyncState kind="loading" title={t("admin-business-worlds-loading")} />}>
           <Match when={failure()}>
             {(failed) => (
               <AsyncState
                 kind="error"
                 title={adminApiErrorMessage(failed().code)}
-                detail=""
-                retryLabel={t("admin-retry")}
                 // 共享面板没有 disabled 态；繁忙时重试点击在回调里直接忽略。
-                onRetry={() => {
-                  if (!pending.anyBusy()) {
-                    advanceRefresh(refresh);
-                  }
+                retry={{
+                  label: t("admin-retry"),
+                  onRetry: () => {
+                    if (!pending.anyBusy()) {
+                      advanceRefresh(refresh);
+                    }
+                  },
                 }}
               />
             )}
@@ -130,11 +128,10 @@ export function AdminBusinessWorlds(): JSX.Element {
           {(currentNotice) => (
             <p
               class={[
-                "admin-panel__note",
-                "action-feedback",
+                "ui-field-message",
                 {
-                  "action-feedback--success": currentNotice().errorCode === null,
-                  "action-feedback--error": currentNotice().errorCode !== null,
+                  "ui-field-message--success": currentNotice().errorCode === null,
+                  "ui-field-message--error": currentNotice().errorCode !== null,
                 },
               ]}
               role={currentNotice().errorCode === null ? "status" : "alert"}
@@ -251,12 +248,10 @@ function BusinessWorldCard(props: {
 
   return (
     <>
-      <article class="admin-business-world">
+      <article class="ui-panel admin-business-world">
         <div class="admin-business-world__heading">
           <h3>{worldName()}</h3>
-          <span
-            class={props.world.enabled ? "admin-config-fact-enabled" : "admin-config-fact-disabled"}
-          >
+          <span class={badgeClass(props.world.enabled ? "ok" : "neutral")}>
             {props.world.enabled
               ? t("admin-business-world-enabled")
               : t("admin-business-world-disabled")}
@@ -273,7 +268,9 @@ function BusinessWorldCard(props: {
           </div>
         </dl>
         <button
-          class={props.world.enabled ? "admin-btn-danger" : "admin-btn-primary"}
+          class={
+            props.world.enabled ? "ui-button ui-button--danger" : "ui-button ui-button--primary"
+          }
           type="button"
           disabled={blocked()}
           aria-busy={actionBusy() ? "true" : "false"}
@@ -293,7 +290,7 @@ function BusinessWorldCard(props: {
           busy={actionBusy()}
           onClose={() => confirmOpen.set(false)}
         >
-          <p class="admin-panel__note">
+          <p class="ui-panel__note">
             <Show
               when={props.world.enabled}
               fallback={t("admin-business-world-enable-confirm-description", {
@@ -305,24 +302,26 @@ function BusinessWorldCard(props: {
               })}
             </Show>
           </p>
-          <div class="admin-shell__dialog-actions">
+          <DialogActions>
             <button
-              class={props.world.enabled ? "admin-btn-danger" : "admin-btn-primary"}
-              type="button"
-              disabled={blocked()}
-              onClick={submit}
-            >
-              {actionBusy() ? t("admin-action-working") : t("admin-users-action-confirm")}
-            </button>
-            <button
-              class="admin-btn-secondary"
+              class="ui-button"
               type="button"
               disabled={actionBusy()}
               onClick={() => confirmOpen.set(false)}
             >
               {t("admin-users-action-cancel")}
             </button>
-          </div>
+            <button
+              class={
+                props.world.enabled ? "ui-button ui-button--danger" : "ui-button ui-button--primary"
+              }
+              type="button"
+              disabled={blocked()}
+              onClick={submit}
+            >
+              {actionBusy() ? t("admin-action-working") : t("admin-users-action-confirm")}
+            </button>
+          </DialogActions>
         </Dialog>
       </Show>
     </>

@@ -3,6 +3,7 @@
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { utf8ByteLength } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -34,14 +35,9 @@ export function RealtimeFailureTable(props: {
 
   return (
     <>
-      <div
-        class={[
-          "admin-shell__table-wrap",
-          { "admin-shell__table-wrap--empty": rows().length === 0 },
-        ]}
-      >
+      <div class={["ui-table-wrap", { "ui-table-wrap--empty": rows().length === 0 }]}>
         <table
-          class="admin-shell__table admin-realtime-table"
+          class="ui-table ui-card-table admin-realtime-table"
           aria-label={t("realtime-failure-title")}
         >
           <TableColumns layout="admin-realtime-failures" widths={[17, 20, 17, 9, 12, 12, 7, 6]} />
@@ -93,13 +89,7 @@ export function RealtimeFailureTable(props: {
                     />
                   </td>
                   <td>
-                    <span
-                      class={
-                        row().failure.resolved
-                          ? "admin-realtime__status admin-realtime__status--resolved"
-                          : "admin-realtime__status admin-realtime__status--unresolved"
-                      }
-                    >
+                    <span class={row().failure.resolved ? badgeClass("ok") : badgeClass("danger")}>
                       {row().failure.resolved
                         ? t("realtime-state-completed")
                         : t("realtime-state-dead-letter")}
@@ -109,6 +99,7 @@ export function RealtimeFailureTable(props: {
                     <div class="admin-realtime__actions">
                       <Show when={!row().failure.resolved}>
                         <button
+                          class="ui-button ui-button--sm"
                           type="button"
                           disabled={
                             pending.anyBusy() ||
@@ -129,7 +120,7 @@ export function RealtimeFailureTable(props: {
         </table>
       </div>
       <Show when={props.page.failures.length === 0}>
-        <AsyncState kind="empty" title={t("realtime-failure-empty")} detail="" />
+        <AsyncState kind="empty" title={t("realtime-failure-empty")} />
       </Show>
     </>
   );

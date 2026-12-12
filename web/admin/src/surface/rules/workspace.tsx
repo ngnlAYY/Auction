@@ -7,7 +7,8 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskScope, type TaskHandle } from "@auction/web-shared/reactive/tasks";
 import { err, ok, unreachable } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { SUPPORTED_LOCALES, t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -300,11 +301,15 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
   return (
     <>
       {/* biome-ignore lint/a11y/useSemanticElements: 保留带 role="group" 的 div；改成 fieldset 会改变布局与样式选择器。 */}
-      <div class="admin-rules-tabs" role="group" aria-label={t("admin-rules-languages")}>
+      <div
+        class="ui-segmented admin-rules-tabs"
+        role="group"
+        aria-label={t("admin-rules-languages")}
+      >
         <For each={SUPPORTED_LOCALES} keyed={(locale) => locale.code}>
           {(locale) => (
             <button
-              class="admin-btn-secondary"
+              class="ui-segmented__item"
               type="button"
               lang={locale().code}
               aria-pressed={locale().code === props.target ? "true" : "false"}
@@ -316,18 +321,20 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
           )}
         </For>
       </div>
-      <label class="admin-rules-default" for="rules-default-locale">
-        {t("admin-rules-default-locale")}
-      </label>{" "}
-      <select
-        class="admin-rules-default-locale"
-        disabled={true}
-        id="rules-default-locale"
-        name="default_locale"
-        value={DEFAULT_RULES_LOCALE}
-      >
-        <option value={DEFAULT_RULES_LOCALE}>{DEFAULT_RULES_LOCALE}</option>
-      </select>
+      <div class="ui-field admin-rules-default">
+        <label class="ui-field__label" for="rules-default-locale">
+          {t("admin-rules-default-locale")}
+        </label>
+        <select
+          class="ui-input ui-input--select admin-rules-default-locale"
+          disabled={true}
+          id="rules-default-locale"
+          name="default_locale"
+          value={DEFAULT_RULES_LOCALE}
+        >
+          <option value={DEFAULT_RULES_LOCALE}>{DEFAULT_RULES_LOCALE}</option>
+        </select>
+      </div>
       <div class="admin-rules-facts">
         <span>{t("admin-rules-revision", { revision: props.document.revision })}</span>
         <span>{t("admin-rules-published", { actor: props.document.published_by })}</span>
@@ -337,62 +344,66 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
         </span>
       </div>
       <Show when={conflict()}>
-        <p class="admin-rules-error" role="alert">
-          {t("admin-rules-draft-conflict")}
-        </p>
+        <Notice tone="danger">{t("admin-rules-draft-conflict")}</Notice>
       </Show>
       <Show when={currentDraft()}>
         {(value) => (
           <form class="admin-rules-form" onSubmit={submitValidation}>
             <div class="admin-rules-editor">
               <div class="admin-rules-fields">
-                <label for="rules-title-input">{t("admin-rules-title")}</label>
-                <input
-                  id="rules-title-input"
-                  name="title"
-                  autocomplete="off"
-                  required={true}
-                  type="text"
-                  value={value().title}
-                  disabled={frozen()}
-                  onInput={(event) => {
-                    const nextTitle = event.currentTarget.value;
-                    editDraft((candidate) => ({ ...candidate, title: nextTitle }));
-                  }}
-                />
-                <label for="rules-markdown">{t("admin-rules-markdown")}</label>
-                <textarea
-                  id="rules-markdown"
-                  name="markdown"
-                  autocomplete="off"
-                  spellcheck="false"
-                  value={value().markdown}
-                  disabled={frozen()}
-                  onInput={(event) => {
-                    const nextMarkdown = event.currentTarget.value;
-                    editDraft((candidate) => ({ ...candidate, markdown: nextMarkdown }));
-                  }}
-                />
+                <div class="ui-field">
+                  <label class="ui-field__label" for="rules-title-input">
+                    {t("admin-rules-title")}
+                  </label>
+                  <input
+                    id="rules-title-input"
+                    class="ui-input"
+                    name="title"
+                    autocomplete="off"
+                    required={true}
+                    type="text"
+                    value={value().title}
+                    disabled={frozen()}
+                    onInput={(event) => {
+                      const nextTitle = event.currentTarget.value;
+                      editDraft((candidate) => ({ ...candidate, title: nextTitle }));
+                    }}
+                  />
+                </div>
+                <div class="ui-field">
+                  <label class="ui-field__label" for="rules-markdown">
+                    {t("admin-rules-markdown")}
+                  </label>
+                  <textarea
+                    id="rules-markdown"
+                    class="ui-input"
+                    name="markdown"
+                    autocomplete="off"
+                    spellcheck="false"
+                    value={value().markdown}
+                    disabled={frozen()}
+                    onInput={(event) => {
+                      const nextMarkdown = event.currentTarget.value;
+                      editDraft((candidate) => ({ ...candidate, markdown: nextMarkdown }));
+                    }}
+                  />
+                </div>
               </div>
               <AdminRulesPreview draft={previewDraft() ?? value()} />
             </div>
 
             <Show when={visibleNotice()}>
               {(currentNotice) => (
-                <p
-                  class={
-                    currentNotice().kind === "validated" ? "admin-rules-ok" : "admin-rules-error"
-                  }
-                  role={currentNotice().kind === "validated" ? "status" : "alert"}
-                >
+                <Notice tone={currentNotice().kind === "validated" ? "success" : "danger"}>
                   {noticeText(currentNotice())}
-                </p>
+                </Notice>
               )}
             </Show>
 
             <div class="admin-rules-actions">
               <button
                 type="button"
+                class="ui-button"
                 disabled={frozen()}
                 onClick={() => requestTransition({ kind: "reload" })}
               >
@@ -400,11 +411,17 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
               </button>
               <button
                 type="submit"
+                class="ui-button"
                 disabled={frozen() || conflict() || rustTrim(value().title).length === 0}
               >
                 {props.busy() ? t("admin-action-working") : t("admin-rules-validate")}
               </button>
-              <button type="button" disabled={!canPublish()} onClick={publish}>
+              <button
+                type="button"
+                class="ui-button ui-button--primary"
+                disabled={!canPublish()}
+                onClick={publish}
+              >
                 {props.document.revision === 0 ? t("admin-rules-create") : t("admin-rules-publish")}
               </button>
             </div>
@@ -419,9 +436,9 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
             onClose={() => transitionConfirmation.set(null)}
           >
             {transitionDetail(transition())}
-            <div class="admin-shell__dialog-actions">
+            <DialogActions>
               <button
-                class="admin-btn-secondary"
+                class="ui-button"
                 type="button"
                 autofocus={true}
                 onClick={() => transitionConfirmation.set(null)}
@@ -429,14 +446,14 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
                 {t("admin-runtime-keep-editing")}
               </button>
               <button
-                class="admin-btn-danger"
+                class="ui-button ui-button--danger"
                 type="button"
                 disabled={frozen()}
                 onClick={() => applyTransition(transition())}
               >
                 {t("admin-rules-discard-confirm")}
               </button>
-            </div>
+            </DialogActions>
           </Dialog>
         )}
       </Show>

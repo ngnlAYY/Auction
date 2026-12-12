@@ -160,22 +160,22 @@ export function ConfigChangeList(props: {
   const restart = () => partitioned().restart;
   return (
     <>
-      <p class="admin-panel__note">{t("admin-runtime-review-impact")}</p>
+      <p class="ui-panel__note">{t("admin-runtime-review-impact")}</p>
       <Show when={hot().length > 0}>
         <h3>{t("admin-runtime-review-hot")}</h3>
-        <p class="admin-panel__note">{t("admin-runtime-hot-field-title")}</p>
+        <p class="ui-panel__note">{t("admin-runtime-hot-field-title")}</p>
         <Show when={props.pendingRestart}>
-          <p class="admin-panel__note">{t("admin-runtime-review-pending-restart")}</p>
+          <p class="ui-panel__note">{t("admin-runtime-review-pending-restart")}</p>
         </Show>
         <ChangeRows changes={hot()} />
       </Show>
       <Show when={restart().length > 0}>
         <h3>{t("admin-runtime-review-restart")}</h3>
         <Show when={restart().some((change) => change.path.startsWith("equipment_colors"))}>
-          <p class="admin-panel__note">{t("admin-runtime-review-colors-impact")}</p>
+          <p class="ui-panel__note">{t("admin-runtime-review-colors-impact")}</p>
         </Show>
         <Show when={restart().some((change) => change.path.startsWith("operations.economics."))}>
-          <p class="admin-panel__note">{t("admin-runtime-review-economics-impact")}</p>
+          <p class="ui-panel__note">{t("admin-runtime-review-economics-impact")}</p>
         </Show>
         <ChangeRows changes={restart()} />
       </Show>

@@ -32,7 +32,7 @@ export function MailboxesSection(props: {
     <RuntimeSection title={t("admin-runtime-section-mailboxes")} open={false}>
       <p class="admin-runtime-section-note">{t("admin-runtime-mailboxes-note")}</p>
       <Show when={tooManyMailboxes()}>
-        <p class="admin-config-field-error" id="admin-runtime-mailbox-count-error">
+        <p class="ui-field__error" id="admin-runtime-mailbox-count-error">
           {mailboxCountError()}
         </p>
       </Show>
@@ -48,9 +48,10 @@ export function MailboxesSection(props: {
         <For each={mailboxes()} keyed={false}>
           {(mailbox, index) => (
             <div class="admin-runtime-mailbox">
-              <label>
-                <span>{t("admin-runtime-mailbox-world")}</span>
+              <label class="ui-field">
+                <span class="ui-field__label">{t("admin-runtime-mailbox-world")}</span>
                 <select
+                  class="ui-input ui-input--select"
                   name={`mailboxes-${index}-world`}
                   autocomplete="off"
                   disabled={props.disabled}
@@ -66,9 +67,10 @@ export function MailboxesSection(props: {
                   <option value="isekai">{adminWorldLabel("isekai")}</option>
                 </select>
               </label>
-              <label>
-                <span>{t("admin-runtime-mailbox-key")}</span>
+              <label class="ui-field">
+                <span class="ui-field__label">{t("admin-runtime-mailbox-key")}</span>
                 <input
+                  class="ui-input"
                   type="text"
                   name={`mailboxes-${index}-key`}
                   autocomplete="off"
@@ -85,7 +87,7 @@ export function MailboxesSection(props: {
                 />
               </label>
               <button
-                class="admin-btn-secondary"
+                class="ui-button"
                 type="button"
                 disabled={props.disabled}
                 onClick={() => {
@@ -99,7 +101,7 @@ export function MailboxesSection(props: {
           )}
         </For>
         <button
-          class="admin-btn-secondary admin-runtime-mailbox-add"
+          class="ui-button admin-runtime-mailbox-add"
           type="button"
           disabled={props.disabled || !canAddMailbox()}
           onClick={() => {

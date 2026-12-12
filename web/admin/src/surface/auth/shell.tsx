@@ -10,6 +10,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
 import { type RouteMatch, RouteOutlet, useRouter } from "@auction/web-shared/router";
+import { Banner } from "@auction/web-shared/ui/components/banner";
 import { LanguagePicker, t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import {
@@ -65,15 +66,31 @@ interface LogoutRecoveryProps {
 /** 只读退出复核期间可用的两个明确选择。 */
 export function LogoutRecovery(props: LogoutRecoveryProps): JSX.Element {
   return (
-    <div class="admin-shell__banner">
-      <p role="alert">{t("admin-logout-unconfirmed")}</p>
-      <button type="button" disabled={props.busy} onClick={() => props.onContinue()}>
-        {t("admin-logout-continue")}
-      </button>
-      <button type="button" disabled={props.busy} onClick={() => props.onStay()}>
-        {t("admin-logout-stay")}
-      </button>
-    </div>
+    <Banner
+      tone="warning"
+      actions={
+        <>
+          <button
+            type="button"
+            class="ui-button ui-button--sm"
+            disabled={props.busy}
+            onClick={() => props.onContinue()}
+          >
+            {t("admin-logout-continue")}
+          </button>
+          <button
+            type="button"
+            class="ui-button ui-button--sm"
+            disabled={props.busy}
+            onClick={() => props.onStay()}
+          >
+            {t("admin-logout-stay")}
+          </button>
+        </>
+      }
+    >
+      {t("admin-logout-unconfirmed")}
+    </Banner>
   );
 }
 
@@ -181,7 +198,6 @@ export function AdminAuthenticatedShell(props: {
                   </a>
                   <header class="console-ticker">
                     <div class="console-ticker__left">
-                      <span class="console-ticker__dot" aria-hidden="true" />
                       <span class="console-ticker__auction">{t("admin-brand")}</span>
                       <NavigationToggle
                         open={navigationOpen()}
@@ -199,7 +215,7 @@ export function AdminAuthenticatedShell(props: {
                       />
                       <Show when={!props.logoutRecovery}>
                         <button
-                          class={LOGOUT_BUTTON_CLASS}
+                          class={["console-ticker__action", LOGOUT_BUTTON_CLASS]}
                           type="button"
                           disabled={props.loggingOut}
                           onClick={() => props.onLogout()}
@@ -210,9 +226,7 @@ export function AdminAuthenticatedShell(props: {
                     </div>
                   </header>
                   <Show when={props.logoutError !== null}>
-                    <p class="admin-shell__banner" role="alert">
-                      {adminApiErrorMessage(props.logoutError ?? "")}
-                    </p>
+                    <Banner tone="danger">{adminApiErrorMessage(props.logoutError ?? "")}</Banner>
                   </Show>
                   <Show when={props.logoutRecovery}>
                     {(recovery) => (
@@ -226,12 +240,20 @@ export function AdminAuthenticatedShell(props: {
                   <Show
                     when={!props.logoutRecovery && !props.loggingOut && !props.sessionConfirmed}
                   >
-                    <p class="admin-shell__banner" role="alert">
+                    <Banner
+                      tone="warning"
+                      actions={
+                        <button
+                          type="button"
+                          class="ui-button ui-button--sm"
+                          onClick={() => props.onRecheck()}
+                        >
+                          {t("admin-retry")}
+                        </button>
+                      }
+                    >
                       {t("admin-session-recheck-blocked")}
-                      <button type="button" onClick={() => props.onRecheck()}>
-                        {t("admin-retry")}
-                      </button>
-                    </p>
+                    </Banner>
                   </Show>
                   <div class="console-body">
                     <DesktopNavigation

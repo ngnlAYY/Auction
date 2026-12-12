@@ -7,6 +7,7 @@ import type {
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { err, type Result } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
@@ -188,12 +189,10 @@ export function ConsignmentMmNotificationsControl(props: {
         onSubmit={begin}
       >
         <h3 id="admin-runtime-mm-notify-title">{t("admin-mm-notify-title")}</h3>
-        <p class="admin-panel__note">{t("admin-mm-notify-note")}</p>
+        <p class="ui-panel__note">{t("admin-mm-notify-note")}</p>
         <p>{t(props.enabled ? "admin-mm-notify-enabled" : "admin-mm-notify-disabled")}</p>
         <Show when={props.state.accepted()}>
-          <p class="admin-shell__banner" role="status">
-            {t("admin-mm-notify-done")}
-          </p>
+          <Notice tone="success">{t("admin-mm-notify-done")}</Notice>
         </Show>
         <Show when={draft()}>
           {(current) => (
@@ -206,7 +205,9 @@ export function ConsignmentMmNotificationsControl(props: {
                 )}
               </p>
               <button
-                class={current().enabled ? "admin-btn-primary" : "admin-btn-danger"}
+                class={
+                  current().enabled ? "ui-button ui-button--primary" : "ui-button ui-button--danger"
+                }
                 type="button"
                 disabled={occupied() || waitingForSnapshot() || stale()}
                 onClick={() => {
@@ -219,7 +220,7 @@ export function ConsignmentMmNotificationsControl(props: {
                 {t("admin-pause-confirm")}
               </button>
               <button
-                class="admin-btn-secondary"
+                class="ui-button"
                 type="button"
                 onClick={() => props.state.confirmation.set(null)}
               >
@@ -230,9 +231,12 @@ export function ConsignmentMmNotificationsControl(props: {
         </Show>
         <Show when={draft() === null}>
           <div>
-            <label for={MM_NOTIFY_REASON_ID}>
-              {t("admin-pause-reason", { maximum: EXTERNAL_ACCESS_PAUSE_MAX_REASON_BYTES })}
+            <label class="ui-field" for={MM_NOTIFY_REASON_ID}>
+              <span class="ui-field__label">
+                {t("admin-pause-reason", { maximum: EXTERNAL_ACCESS_PAUSE_MAX_REASON_BYTES })}
+              </span>
               <input
+                class="ui-input"
                 id={MM_NOTIFY_REASON_ID}
                 name="mm-notify-reason"
                 type="text"
@@ -263,13 +267,13 @@ export function ConsignmentMmNotificationsControl(props: {
               />
             </label>
             <Show when={reasonInvalid()}>
-              <p class="admin-field-error" id="admin-mm-notify-reason-error">
+              <p class="ui-field__error" id="admin-mm-notify-reason-error">
                 {reasonErrorText()}
               </p>
             </Show>
           </div>
           <button
-            class={props.enabled ? "admin-btn-danger" : "admin-btn-primary"}
+            class={props.enabled ? "ui-button ui-button--danger" : "ui-button ui-button--primary"}
             type="submit"
             disabled={occupied() || waitingForSnapshot()}
           >

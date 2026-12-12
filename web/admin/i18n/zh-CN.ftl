@@ -167,6 +167,7 @@ nav-config = 参数配置
 
 not-found-title = 页面不存在
 not-found-note = 请检查链接是否正确。
+not-found-action = 返回仪表盘
 admin-retry = 重试
 admin-error-generic = 操作失败。请重新加载当前数据后再试。
 admin-error-network = 暂时无法连接服务器。请检查网络后重试。

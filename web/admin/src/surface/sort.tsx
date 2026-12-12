@@ -98,6 +98,7 @@ export function MobileSortControl(props: {
     <div class="admin-mobile-sort">
       <label class="admin-mobile-sort__field">
         <select
+          class="ui-input ui-input--select"
           value={props.sort}
           aria-label={t("admin-sort-inactive-hint")}
           onChange={(event) => {
@@ -119,7 +120,7 @@ export function MobileSortControl(props: {
         </select>
       </label>
       <button
-        class="admin-btn-secondary admin-mobile-sort__direction"
+        class="ui-button ui-button--icon admin-mobile-sort__direction"
         type="button"
         disabled={directionDisabled()}
         title={directionHint()}
@@ -177,16 +178,13 @@ export function SortableTh(props: {
     <th scope="col" class={props.class ?? ""} aria-sort={ariaSort()}>
       <button
         type="button"
-        class="admin-sort-trigger"
+        class="ui-table__sort"
         title={hint()}
         onClick={() => {
           props.onSort(nextSort(props.active, props.direction, props.column));
         }}
       >
         {props.label}
-        <span class="admin-sort-arrow" aria-hidden="true">
-          {isActive() ? sortDirectionArrow(props.direction) : "↕"}
-        </span>
       </button>
     </th>
   );

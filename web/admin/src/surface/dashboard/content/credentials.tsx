@@ -8,7 +8,7 @@ import { For, Show } from "solid-js";
 
 import type { AdminCredentialAvailability, AdminDashboardSnapshot } from "../../../api/dashboard";
 import { adminWorldLabel } from "../../presentation";
-import { Badge, sectionEmptyText } from "./widgets";
+import { Badge, DashboardNote, sectionEmptyKind, sectionEmptyText } from "./widgets";
 
 /** Cookie 状态面板的输入；面板保持挂载，随快照更新。 */
 export interface CredentialsPanelProps {
@@ -42,12 +42,15 @@ export function CredentialsPanel(props: CredentialsPanelProps): JSX.Element {
   });
 
   return (
-    <section class="admin-dashboard-panel" aria-labelledby="dashboard-credentials-title">
+    <section class="ui-panel admin-dashboard-panel" aria-labelledby="dashboard-credentials-title">
       <h2 id="dashboard-credentials-title">{t("dashboard-legacy-cookie-readiness-by-world")}</h2>
       <Show
         when={credentials() !== null && availability().length > 0}
         fallback={
-          <p class="admin-dashboard-status">{sectionEmptyText(props.snapshot.credentials)}</p>
+          <DashboardNote
+            kind={sectionEmptyKind(props.snapshot.credentials)}
+            text={sectionEmptyText(props.snapshot.credentials)}
+          />
         }
       >
         <div class="admin-dashboard-cards">
@@ -71,7 +74,10 @@ export function CredentialsPanel(props: CredentialsPanelProps): JSX.Element {
       <Show
         when={sortedAvailability().length > 0}
         fallback={
-          <p class="admin-dashboard-status">{sectionEmptyText(props.snapshot.credentials)}</p>
+          <DashboardNote
+            kind={sectionEmptyKind(props.snapshot.credentials)}
+            text={sectionEmptyText(props.snapshot.credentials)}
+          />
         }
       >
         <div class="admin-dashboard-cards">

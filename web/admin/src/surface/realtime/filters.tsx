@@ -58,7 +58,7 @@ export function RealtimeEventFilters(props: {
   return (
     <form
       id={EVENT_FILTER_FORM_ID}
-      class="admin-realtime-filter"
+      class="ui-toolbar admin-realtime-filter"
       autocomplete="off"
       onSubmit={submit}
     >
@@ -78,7 +78,9 @@ export function RealtimeEventFilters(props: {
         showErrors={showErrors()}
         onInput={(value) => draft.update((current) => [current[0], filterValueFromText(value)])}
       />
-      <button type="submit">{t("realtime-filter-apply")}</button>
+      <button type="submit" class="ui-button">
+        {t("realtime-filter-apply")}
+      </button>
     </form>
   );
 }
@@ -116,11 +118,14 @@ export function RealtimeFailureFilters(props: {
     }
   };
   return (
-    <details class="admin-realtime-disclosure" open={props.invalidApplied}>
-      <summary>{t("realtime-failure-filters")}</summary>
+    <details
+      class="ui-disclosure ui-disclosure--panel admin-realtime-disclosure"
+      open={props.invalidApplied}
+    >
+      <summary class="ui-disclosure__summary">{t("realtime-failure-filters")}</summary>
       <form
         id={FAILURE_FILTER_FORM_ID}
-        class="admin-realtime-filter"
+        class="ui-toolbar admin-realtime-filter"
         autocomplete="off"
         onSubmit={submit}
       >
@@ -169,7 +174,9 @@ export function RealtimeFailureFilters(props: {
             ])
           }
         />
-        <button type="submit">{t("realtime-filter-apply")}</button>
+        <button type="submit" class="ui-button">
+          {t("realtime-filter-apply")}
+        </button>
       </form>
     </details>
   );
@@ -248,10 +255,13 @@ export function QueryFilterInput(props: {
   const labelId = createValueMemo(() => `${props.id}-label`);
   const invalid = createValueMemo(() => props.errorValues.length > 0);
   return (
-    <label for={props.id}>
-      <span id={labelId()}>{props.label}</span>
+    <label class="ui-field" for={props.id}>
+      <span id={labelId()} class="ui-field__label">
+        {props.label}
+      </span>
       <input
         id={props.id}
+        class="ui-input"
         name={props.name}
         value={props.value}
         type={props.inputType}
@@ -289,10 +299,13 @@ export function QueryFilterSelect(props: {
   const errorId = createValueMemo(() => `${props.id}-error`);
   const labelId = createValueMemo(() => `${props.id}-label`);
   return (
-    <label for={props.id}>
-      <span id={labelId()}>{props.label}</span>
+    <label class="ui-field" for={props.id}>
+      <span id={labelId()} class="ui-field__label">
+        {props.label}
+      </span>
       <select
         id={props.id}
+        class="ui-input ui-input--select"
         name={props.name}
         aria-labelledby={labelId()}
         aria-invalid={invalid() ? "true" : "false"}
@@ -352,7 +365,7 @@ function FilterError(props: {
     })),
   );
   return (
-    <span id={props.id} class="action-feedback action-feedback--error" role="alert">
+    <span id={props.id} class="ui-field__error" role="alert">
       {message()}
       <For each={originals()} keyed={(original) => original.index}>
         {(original) => (

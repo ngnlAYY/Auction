@@ -67,6 +67,7 @@ export function AutoPollControls(props: {
     <label class="admin-poll-control">
       {t("admin-poll-label")}
       <select
+        class="ui-input ui-input--select"
         value={props.pollSeconds.toString()}
         onChange={(event) => {
           // 下拉只提供合法闭集；表外的值保持现状。

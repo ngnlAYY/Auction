@@ -6,6 +6,8 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { err } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Notice } from "@auction/web-shared/ui/components/notice";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, Match, Show, Switch, untrack, useContext } from "solid-js";
@@ -165,27 +167,30 @@ export function page(): JSX.Element {
 
   return (
     <PendingCommandsContext value={pending}>
-      <section class="admin-users-page" aria-labelledby="admin-users-title">
-        <header class="admin-users-heading">
-          <h1 id="admin-users-title">{t("page-users-title")}</h1>
-          <button
-            class="admin-btn-primary"
-            type="button"
-            disabled={commandGate.blocked() || pending.contains("create-user")}
-            onClick={() => {
-              if (commandGate.blocked() || pending.contains("create-user")) {
-                return;
-              }
-              actionFeedback.set(null);
-              createNotice.set(null);
-              createOpen.set(true);
-            }}
-          >
-            {t("admin-users-create-open")}
-          </button>
-        </header>
+      <section class="ui-page admin-users-page" aria-labelledby="admin-users-title">
+        <PageHeader
+          title={t("page-users-title")}
+          headingId="admin-users-title"
+          actions={
+            <button
+              class="ui-button ui-button--primary"
+              type="button"
+              disabled={commandGate.blocked() || pending.contains("create-user")}
+              onClick={() => {
+                if (commandGate.blocked() || pending.contains("create-user")) {
+                  return;
+                }
+                actionFeedback.set(null);
+                createNotice.set(null);
+                createOpen.set(true);
+              }}
+            >
+              {t("admin-users-create-open")}
+            </button>
+          }
+        />
         <Show when={commandGate.blocked()}>
-          <p role="status">{t("admin-users-key-gate-help")}</p>
+          <Notice tone="info">{t("admin-users-key-gate-help")}</Notice>
         </Show>
         <For each={generatedKeys()} keyed={(receipt) => receipt.commandId}>
           {(receipt) => (
@@ -203,11 +208,11 @@ export function page(): JSX.Element {
         {/* 用户列表可以读失败，已交付的写入结果跟随页面。 */}
         <div role="status">
           <Show when={actionFeedback()?.kind === "success"}>
-            <p class="action-feedback action-feedback--success">{t("admin-users-updated")}</p>
+            <p class="ui-field-message ui-field-message--success">{t("admin-users-updated")}</p>
           </Show>
           <Show when={createNotice()}>
             {(username) => (
-              <p class="action-feedback action-feedback--success">
+              <p class="ui-field-message ui-field-message--success">
                 {t("admin-users-created", { username: username() })}
               </p>
             )}
@@ -215,7 +220,7 @@ export function page(): JSX.Element {
         </div>
         <Show when={feedbackError()}>
           {(error) => (
-            <p class="action-feedback action-feedback--error" role="alert">
+            <p class="ui-field-message ui-field-message--error" role="alert">
               {adminApiErrorMessage(error().code)}
             </p>
           )}
@@ -226,14 +231,12 @@ export function page(): JSX.Element {
           onNameApply={applyName}
           onStatusChange={applyStatus}
         />
-        <Switch fallback={<AsyncState kind="loading" title={t("admin-users-loading")} detail="" />}>
+        <Switch fallback={<AsyncState kind="loading" title={t("admin-users-loading")} />}>
           <Match when={needsCorrection() && correctionFailed()}>
             <AsyncState
               kind="error"
               title={t("admin-users-page-correction-failed")}
-              detail=""
-              retryLabel={t("admin-retry")}
-              onRetry={correctPage}
+              retry={{ label: t("admin-retry"), onRetry: correctPage }}
             />
           </Match>
           <Match when={failure()}>
@@ -241,9 +244,10 @@ export function page(): JSX.Element {
               <AsyncState
                 kind="error"
                 title={adminApiErrorMessage(current().code)}
-                detail=""
-                retryLabel={t("admin-retry")}
-                onRetry={() => advanceCommandReload(reloadGeneration)}
+                retry={{
+                  label: t("admin-retry"),
+                  onRetry: () => advanceCommandReload(reloadGeneration),
+                }}
               />
             )}
           </Match>
@@ -287,6 +291,7 @@ function SourceGeneratedKey(props: {
       <Show when={activeDialog() === null}>
         <button
           type="button"
+          class="ui-button"
           disabled={visibility().hidden}
           onClick={() => {
             const current = visibility();
@@ -299,7 +304,7 @@ function SourceGeneratedKey(props: {
         </button>
       </Show>
       <Show when={visibility().hidden}>
-        <p class="admin-panel__note">{t("admin-session-key-hidden")}</p>
+        <p class="ui-field__hint">{t("admin-session-key-hidden")}</p>
       </Show>
       <Show when={activeDialog()} keyed>
         {(opened) => (

@@ -3,7 +3,8 @@
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { err, ok } from "@auction/web-shared/result";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
+import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -37,6 +38,7 @@ import {
   UserFieldError,
   type UserFieldIssue,
 } from "./fields";
+import { userStatusTone } from "./status-tone";
 
 /** 黑名单历史的浮动提示框位置；由触发按钮的视口矩形算出。 */
 interface HistoryTooltipPosition {
@@ -103,7 +105,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
           <TruncatedText value={props.user.forum_account_id ?? t("admin-users-empty")} />
         </td>
         <td data-label={t("admin-users-status")}>
-          <span class="admin-users-badge">{statusLabel()}</span>
+          <span class={badgeClass(userStatusTone(props.user.status))}>{statusLabel()}</span>
         </td>
         <td class="admin-users-history-cell" data-label={t("admin-users-blacklist-history")}>
           <BlacklistHistoryCell user={props.user} />
@@ -112,11 +114,12 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
         <td data-label={t("admin-users-created-at")}>
           <Time value={props.user.created_at} />
         </td>
-        <td class="admin-card-table__actions" data-label={t("admin-users-actions")}>
+        <td class="ui-table__actions ui-card-table__actions" data-label={t("admin-users-actions")}>
           <div class="admin-users-actions">
             <button
               aria-label={actionLabel(t("admin-users-action-set-forum-account-id"))}
               type="button"
+              class="ui-button ui-button--sm"
               disabled={props.busy() || blocked()}
               onClick={() => {
                 if (!readIsCurrent()) return;
@@ -130,6 +133,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
             <button
               aria-label={actionLabel(t("admin-users-action-reissue-key"))}
               type="button"
+              class="ui-button ui-button--sm"
               disabled={props.busy() || blocked()}
               onClick={() => {
                 if (readIsCurrent()) dialog.set("reissue_key");
@@ -140,6 +144,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
             <button
               aria-label={actionLabel(t("admin-users-action-revoke-key"))}
               type="button"
+              class="ui-button ui-button--sm"
               disabled={props.busy() || blocked() || props.user.key_status === "revoked"}
               onClick={() => {
                 if (readIsCurrent()) dialog.set("revoke_key");
@@ -153,7 +158,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                 <button
                   aria-label={actionLabel(t("admin-users-action-blacklist"))}
                   type="button"
-                  class="admin-btn-danger"
+                  class="ui-button ui-button--danger ui-button--sm"
                   disabled={props.busy() || blocked()}
                   onClick={() => {
                     if (!readIsCurrent()) return;
@@ -169,7 +174,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
               <button
                 aria-label={actionLabel(t("admin-users-action-unblacklist"))}
                 type="button"
-                class="admin-btn-secondary"
+                class="ui-button ui-button--sm"
                 disabled={props.busy() || blocked()}
                 onClick={() => {
                   if (readIsCurrent()) dialog.set("unblacklist");
@@ -182,7 +187,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
         </td>
       </tr>
       <Show when={dialog()}>
-        <tr class="admin-users-dialog-row">
+        <tr class="admin-users-dialog-row ui-card-table__dialog-row">
           <td colspan="7">
             <Dialog
               title={dialogTitle() ?? ""}
@@ -228,36 +233,42 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                       if (submitted) dialog.set(null);
                     }}
                   >
-                    <label for={forumAccountFieldId}>
-                      {t("admin-users-forum-account-id")}
-                      <span aria-hidden="true">{" *"}</span>
-                    </label>
-                    <input
-                      id={forumAccountFieldId}
-                      name="forum_account_id"
-                      type="text"
-                      inputmode="numeric"
-                      autofocus={true}
-                      required={true}
-                      disabled={props.busy()}
-                      value={forumAccountIdValue()}
-                      aria-invalid={fieldIssue() === null ? "false" : "true"}
-                      aria-describedby={fieldIssue() === null ? undefined : forumAccountErrorId}
-                      onInput={(event) => {
-                        const value = event.currentTarget.value;
-                        if (fieldIssue.peek() !== null) {
-                          fieldIssue.set(forumAccountIssue(value, true));
-                        }
-                        forumAccountIdValue.set(value);
-                      }}
-                    />
-                    <UserFieldError id={forumAccountErrorId} issue={fieldIssue()} />
+                    <div class="ui-field">
+                      <label class="ui-field__label" for={forumAccountFieldId}>
+                        {t("admin-users-forum-account-id")}
+                        <span class="ui-field__required" aria-hidden="true">
+                          {"*"}
+                        </span>
+                      </label>
+                      <input
+                        id={forumAccountFieldId}
+                        class="ui-input"
+                        aria-required="true"
+                        name="forum_account_id"
+                        type="text"
+                        inputmode="numeric"
+                        autofocus={true}
+                        required={true}
+                        disabled={props.busy()}
+                        value={forumAccountIdValue()}
+                        aria-invalid={fieldIssue() === null ? "false" : "true"}
+                        aria-describedby={fieldIssue() === null ? undefined : forumAccountErrorId}
+                        onInput={(event) => {
+                          const value = event.currentTarget.value;
+                          if (fieldIssue.peek() !== null) {
+                            fieldIssue.set(forumAccountIssue(value, true));
+                          }
+                          forumAccountIdValue.set(value);
+                        }}
+                      />
+                      <UserFieldError id={forumAccountErrorId} issue={fieldIssue()} />
+                    </div>
                     <AdminUserDialogActions
                       busy={props.busy()}
                       blocked={blocked()}
                       onCancel={() => dialog.set(null)}
                       confirmLabel={t("admin-users-save-forum-account-id")}
-                      confirmClass="admin-btn-primary"
+                      confirmClass="ui-button ui-button--primary"
                     />
                   </form>
                 </Match>
@@ -294,31 +305,38 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                     }}
                   >
                     <p>{t("admin-users-blacklist-warning")}</p>
-                    <label for={blacklistReasonFieldId}>{t("admin-users-blacklist-reason")}</label>
-                    <textarea
-                      id={blacklistReasonFieldId}
-                      name="public_reason"
-                      autofocus={true}
-                      required={true}
-                      disabled={props.busy()}
-                      value={dialogReason()}
-                      aria-invalid={fieldIssue() === null ? "false" : "true"}
-                      aria-describedby={fieldIssue() === null ? undefined : blacklistReasonErrorId}
-                      onInput={(event) => {
-                        const value = event.currentTarget.value;
-                        if (fieldIssue.peek() !== null) {
-                          fieldIssue.set(blacklistReasonIssue(value));
+                    <div class="ui-field">
+                      <label class="ui-field__label" for={blacklistReasonFieldId}>
+                        {t("admin-users-blacklist-reason")}
+                      </label>
+                      <textarea
+                        id={blacklistReasonFieldId}
+                        class="ui-input"
+                        name="public_reason"
+                        autofocus={true}
+                        required={true}
+                        disabled={props.busy()}
+                        value={dialogReason()}
+                        aria-invalid={fieldIssue() === null ? "false" : "true"}
+                        aria-describedby={
+                          fieldIssue() === null ? undefined : blacklistReasonErrorId
                         }
-                        dialogReason.set(value);
-                      }}
-                    />
-                    <UserFieldError id={blacklistReasonErrorId} issue={fieldIssue()} />
+                        onInput={(event) => {
+                          const value = event.currentTarget.value;
+                          if (fieldIssue.peek() !== null) {
+                            fieldIssue.set(blacklistReasonIssue(value));
+                          }
+                          dialogReason.set(value);
+                        }}
+                      />
+                      <UserFieldError id={blacklistReasonErrorId} issue={fieldIssue()} />
+                    </div>
                     <AdminUserDialogActions
                       busy={props.busy()}
                       blocked={blocked()}
                       onCancel={() => dialog.set(null)}
                       confirmLabel={t("admin-users-action-blacklist")}
-                      confirmClass="admin-btn-danger"
+                      confirmClass="ui-button ui-button--danger"
                     />
                   </form>
                 </Match>
@@ -329,9 +347,10 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                   <Show when={dialog() === "revoke_key"}>
                     <p>{t("admin-users-revoke-warning")}</p>
                   </Show>
-                  <div class="admin-shell__dialog-actions">
+                  <DialogActions>
                     <button
                       type="button"
+                      class="ui-button"
                       disabled={props.busy()}
                       autofocus={true}
                       onClick={() => dialog.set(null)}
@@ -340,7 +359,11 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                     </button>
                     <button
                       type="button"
-                      class={dialog() === "revoke_key" ? "admin-btn-danger" : "admin-btn-primary"}
+                      class={
+                        dialog() === "revoke_key"
+                          ? "ui-button ui-button--danger"
+                          : "ui-button ui-button--primary"
+                      }
                       disabled={props.busy() || blocked()}
                       onClick={() => {
                         if (props.busy() || !readIsCurrent()) return;
@@ -395,7 +418,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                     >
                       {props.busy() ? t("admin-action-working") : t("admin-users-action-confirm")}
                     </button>
-                  </div>
+                  </DialogActions>
                 </Match>
               </Switch>
             </Dialog>
@@ -463,7 +486,7 @@ function BlacklistHistoryCell(props: { user: AdminUser }): JSX.Element {
             {(position) => (
               <aside
                 id={tooltipId}
-                class="admin-users-history-tooltip"
+                class="ui-tooltip admin-users-history-tooltip"
                 role="tooltip"
                 data-placement={position().placement}
                 style={`--admin-users-history-tooltip-left: ${position().left}px; --admin-users-history-tooltip-top: ${position().top}px; --admin-users-history-tooltip-width: ${position().width}px; --admin-users-history-tooltip-max-height: ${position().maximumHeight}px;`}

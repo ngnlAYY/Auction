@@ -14,9 +14,9 @@ import type { RealtimeEventPage } from "../../api/realtime";
 export function RealtimeEventTable(props: { readonly page: RealtimeEventPage }): JSX.Element {
   return (
     <>
-      <div class="admin-shell__table-wrap">
+      <div class="ui-table-wrap">
         <table
-          class="admin-shell__table admin-realtime-table admin-realtime-event-table admin-card-table"
+          class="ui-table ui-card-table admin-realtime-table admin-realtime-event-table"
           aria-label={t("realtime-event-title")}
         >
           <TableColumns layout="admin-realtime-events" widths={[18, 22, 26, 6, 7, 21]} />
@@ -50,7 +50,7 @@ export function RealtimeEventTable(props: { readonly page: RealtimeEventPage }):
                     class="admin-realtime__number"
                     data-label={t("realtime-event-schema")}
                   >{`v${event().schema_version}`}</td>
-                  <td class="admin-card-table__full" data-label={t("realtime-event-id")}>
+                  <td class="ui-card-table__full" data-label={t("realtime-event-id")}>
                     <TruncatedText value={event().event_id} size="compact" />
                   </td>
                 </tr>
@@ -60,7 +60,7 @@ export function RealtimeEventTable(props: { readonly page: RealtimeEventPage }):
         </table>
       </div>
       <Show when={props.page.events.length === 0}>
-        <AsyncState kind="empty" title={t("realtime-event-empty")} detail="" />
+        <AsyncState kind="empty" title={t("realtime-event-empty")} />
       </Show>
     </>
   );

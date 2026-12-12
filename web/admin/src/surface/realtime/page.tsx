@@ -5,6 +5,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, Match, onCleanup, Show, Switch } from "solid-js";
@@ -305,24 +306,27 @@ function pageWithCopy(): JSX.Element {
 
   return (
     <PendingCommandsContext value={pending}>
-      <section class="admin-realtime-page" aria-labelledby="outbox-title">
+      <section class="ui-page admin-realtime-page" aria-labelledby="outbox-title">
         <PendingCommandPanel owner={pending} />
-        <div class="admin-realtime-heading">
-          <h1 id="outbox-title">{t("page-outbox-title")}</h1>
-          <div class="admin-realtime-heading__actions">
-            <AutoPollControls
-              pollSeconds={pollSeconds()}
-              onChange={(seconds) => {
-                // 开关与间隔变更立即生效并写回地址栏。
-                query.push({ ...queryState(), pollSeconds: seconds });
-              }}
-            />
-            <button type="button" class="admin-btn-secondary" onClick={refreshAll}>
-              {t("realtime-refresh")}
-            </button>
-          </div>
-        </div>
-        <p class="admin-realtime-intro">{t("page-outbox-note")}</p>
+        <PageHeader
+          title={t("page-outbox-title")}
+          headingId="outbox-title"
+          lede={t("page-outbox-note")}
+          actions={
+            <div class="admin-realtime-heading__actions">
+              <AutoPollControls
+                pollSeconds={pollSeconds()}
+                onChange={(seconds) => {
+                  // 开关与间隔变更立即生效并写回地址栏。
+                  query.push({ ...queryState(), pollSeconds: seconds });
+                }}
+              />
+              <button type="button" class="ui-button" onClick={refreshAll}>
+                {t("realtime-refresh")}
+              </button>
+            </div>
+          }
+        />
         {/* biome-ignore lint/a11y/useSemanticElements: 保留 div + role 的区域；改成 section 会改变布局与样式选择器。 */}
         <div
           class="admin-realtime-overview"
@@ -359,18 +363,14 @@ function pageWithCopy(): JSX.Element {
             onLoad={loadEvents}
           />
           <Show when={eventAllowed()}>
-            <Switch
-              fallback={<AsyncState kind="loading" title={t("realtime-loading")} detail="" />}
-            >
+            <Switch fallback={<AsyncState kind="loading" title={t("realtime-loading")} />}>
               <Match when={eventError()}>
                 {(error) => (
                   <AsyncState
                     kind="error"
                     title={adminApiErrorMessage(error().code)}
-                    detail=""
                     // 错误态提供页内重试入口：仅重载事件分区（含总览计数）。
-                    retryLabel={t("admin-retry")}
-                    onRetry={() => bumpRefresh(eventRefresh)}
+                    retry={{ label: t("admin-retry"), onRetry: () => bumpRefresh(eventRefresh) }}
                   />
                 )}
               </Match>
@@ -401,16 +401,14 @@ function pageWithCopy(): JSX.Element {
               <p>{t("realtime-lag-note")}</p>
             </div>
           </div>
-          <Switch fallback={<AsyncState kind="loading" title={t("realtime-loading")} detail="" />}>
+          <Switch fallback={<AsyncState kind="loading" title={t("realtime-loading")} />}>
             <Match when={lagError()}>
               {(error) => (
                 <AsyncState
                   kind="error"
                   title={adminApiErrorMessage(error().code)}
-                  detail=""
                   // 错误态提供页内重试入口：仅重载 lag 分区。
-                  retryLabel={t("admin-retry")}
-                  onRetry={() => bumpRefresh(lagRefresh)}
+                  retry={{ label: t("admin-retry"), onRetry: () => bumpRefresh(lagRefresh) }}
                 />
               )}
             </Match>
@@ -453,17 +451,13 @@ function pageWithCopy(): JSX.Element {
             />
           </div>
           <Show when={failureAllowed()}>
-            <Switch
-              fallback={<AsyncState kind="loading" title={t("realtime-loading")} detail="" />}
-            >
+            <Switch fallback={<AsyncState kind="loading" title={t("realtime-loading")} />}>
               <Match when={failureError()}>
                 {(error) => (
                   <AsyncState
                     kind="error"
                     title={adminApiErrorMessage(error().code)}
-                    detail=""
-                    retryLabel={t("admin-retry")}
-                    onRetry={retryFailureRead}
+                    retry={{ label: t("admin-retry"), onRetry: retryFailureRead }}
                   />
                 )}
               </Match>
@@ -477,8 +471,8 @@ function pageWithCopy(): JSX.Element {
               <p
                 class={
                   adminActionFeedbackIsSuccess(feedback())
-                    ? "admin-panel__note action-feedback action-feedback--success"
-                    : "admin-panel__note action-feedback action-feedback--error"
+                    ? "ui-field-message ui-field-message--success"
+                    : "ui-field-message ui-field-message--error"
                 }
                 role={adminActionFeedbackIsSuccess(feedback()) ? "status" : "alert"}
               >

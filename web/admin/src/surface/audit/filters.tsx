@@ -53,7 +53,7 @@ export function AuditFilters(props: {
 
   return (
     <form
-      class="admin-audit-filter"
+      class="ui-panel admin-audit-filter"
       autocomplete="off"
       onSubmit={(event) => {
         event.preventDefault();
@@ -68,14 +68,17 @@ export function AuditFilters(props: {
         focusField(auditFieldNames(next.error)[1]);
       }}
     >
-      <p class="admin-audit-filter__hint">{t("admin-audit-filter-hint")}</p>
+      <p class="ui-panel__note admin-audit-filter__hint">{t("admin-audit-filter-hint")}</p>
       <div class="admin-audit-filter__primary">
         <For each={AUDIT_PRIMARY_FIELDS} keyed={(field) => field}>
           {(field) => <AuditFilterControl field={field()} draft={draft} showErrors={submitted()} />}
         </For>
       </div>
-      <details class="admin-audit-filter__advanced" open={advancedActive()}>
-        <summary>{t("admin-audit-advanced-filters")}</summary>
+      <details
+        class="ui-disclosure ui-disclosure--link admin-audit-filter__advanced"
+        open={advancedActive()}
+      >
+        <summary class="ui-disclosure__summary">{t("admin-audit-advanced-filters")}</summary>
         <div class="admin-audit-filter__advanced-grid">
           <For each={AUDIT_ADVANCED_FIELDS} keyed={(field) => field}>
             {(field) => (
@@ -85,11 +88,12 @@ export function AuditFilters(props: {
         </div>
       </details>
       <div class="admin-audit-filter__actions">
-        <button class="admin-btn-primary" type="submit">
+        <button class="ui-button ui-button--primary" type="submit">
           {t("admin-audit-load")}
         </button>
         <button
           type="button"
+          class="ui-button"
           onClick={() => {
             draft.set(auditFilterStateDefault());
             submitted.set(false);

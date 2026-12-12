@@ -12,7 +12,7 @@ import { tableValue } from "../../label-table";
 import { adminLotCodeFor } from "../../lots/presentation";
 import { adminWorldLabel } from "../../presentation";
 import type { DashboardDerived } from "./derived";
-import { Badge, Card, DurationValue, SemanticCard } from "./widgets";
+import { Badge, Card, DashboardNote, DurationValue, SemanticCard } from "./widgets";
 
 /** 等待领取按整天展示寄出后的等待时长（向下取整）。 */
 const SECONDS_PER_DAY = 86_400;
@@ -34,16 +34,17 @@ export function FulfillmentPanel(props: FulfillmentPanelProps): JSX.Element {
   );
   return (
     <section
-      class={["admin-dashboard-panel", { "admin-dashboard-panel--wide": hasOverdue() }]}
+      class={["ui-panel", "admin-dashboard-panel", { "admin-dashboard-panel--wide": hasOverdue() }]}
       aria-labelledby="dashboard-fulfillment-title"
     >
       <h2 id="dashboard-fulfillment-title">{t("dashboard-legacy-fulfillment-health")}</h2>
       <Show
         when={fulfillment()}
         fallback={
-          <p class="admin-dashboard-status">
-            {t("dashboard-legacy-fulfillment-status-unavailable")}
-          </p>
+          <DashboardNote
+            kind="unavailable"
+            text={t("dashboard-legacy-fulfillment-status-unavailable")}
+          />
         }
       >
         {(current) => (
@@ -141,7 +142,7 @@ export function FulfillmentPanel(props: FulfillmentPanelProps): JSX.Element {
                 }
               />
             </div>
-            <p class="admin-panel__note">{t("dashboard-fulfillment-awaiting-note")}</p>
+            <p class="ui-panel__note">{t("dashboard-fulfillment-awaiting-note")}</p>
             <Show when={current().collection_overdue_items.length > 0}>
               <OverdueList
                 items={current().collection_overdue_items}
@@ -187,15 +188,15 @@ function OverdueList(props: OverdueListProps): JSX.Element {
   return (
     <>
       <h3 id="dashboard-fulfillment-overdue-title">{t("dashboard-fulfillment-overdue-title")}</h3>
-      <p class="admin-panel__note">
+      <p class="ui-panel__note">
         {t("dashboard-fulfillment-overdue-summary", {
           count: props.overdueCount,
           shown: props.items.length,
         })}
       </p>
-      <div class="admin-shell__table-wrap">
+      <div class="ui-table-wrap">
         <table
-          class="admin-shell__table admin-card-table admin-dashboard-overdue-table"
+          class="ui-table ui-card-table admin-dashboard-overdue-table"
           aria-labelledby="dashboard-fulfillment-overdue-title"
         >
           <TableColumns layout="admin-dashboard-overdue" widths={[15, 25, 9, 14, 15, 8, 14]} />
@@ -222,7 +223,7 @@ function OverdueList(props: OverdueListProps): JSX.Element {
                     {overdueLotCode(item())}
                   </td>
                   <td
-                    class="admin-card-table__full"
+                    class="ui-card-table__full"
                     data-label={t("dashboard-fulfillment-overdue-equipment")}
                   >
                     {item().equipment_name}

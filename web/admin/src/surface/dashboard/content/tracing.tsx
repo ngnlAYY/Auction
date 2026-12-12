@@ -6,7 +6,7 @@ import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 
 import type { AdminDashboardSnapshot } from "../../../api/dashboard";
-import { Badge } from "./widgets";
+import { Badge, DashboardNote } from "./widgets";
 
 /** 逐进程 tracing 健康面板的输入；面板保持挂载，随快照更新。 */
 export interface TracingPanelProps {
@@ -18,12 +18,15 @@ export function TracingPanel(props: TracingPanelProps): JSX.Element {
   const process = createValueMemo(() => props.snapshot.process.data);
   const rows = createValueMemo(() => process()?.processes ?? []);
   return (
-    <section class="admin-dashboard-panel" aria-labelledby="dashboard-tracing-title">
+    <section class="ui-panel admin-dashboard-panel" aria-labelledby="dashboard-tracing-title">
       <h2 id="dashboard-tracing-title">{t("dashboard-legacy-tracing-health")}</h2>
       <Show
         when={rows().length > 0}
         fallback={
-          <p class="admin-dashboard-status">{t("dashboard-legacy-tracing-status-unavailable")}</p>
+          <DashboardNote
+            kind="unavailable"
+            text={t("dashboard-legacy-tracing-status-unavailable")}
+          />
         }
       >
         <div class="admin-dashboard-cards">

@@ -1,16 +1,15 @@
 // 首次部署页面编排：部署码验证通过后才挂载配置表单，不进入普通 Admin 会话外壳。
 
-import { ThemePicker } from "@auction/web-shared/platform/theme";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { rustTrim } from "@auction/web-shared/text";
 import { useAppBootReady } from "@auction/web-shared/ui/bootstrap";
-import { LanguagePicker, t } from "@auction/web-shared/ui/i18n";
+import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch } from "solid-js";
 
 import { verifyFirstRun } from "../../api/setup";
-import { ADMIN_LOCALE_CATALOG } from "..";
+import { AdminAuthFrame } from "../auth/frame";
 import { createSetupDraft, setupDraftClearPasswords, setupDraftValue } from "./draft";
 import { ConfigurationForm, type SetupNotice } from "./form";
 
@@ -29,18 +28,12 @@ export function page(): JSX.Element {
   const tasks = createTaskScope();
 
   return (
-    <main class="admin-setup" aria-labelledby="admin-setup-title">
+    <AdminAuthFrame mainClass="admin-setup" labelledBy="admin-setup-title">
       <div class={verified() ? "admin-setup__card" : "admin-setup__card admin-setup__card--access"}>
-        <LanguagePicker label={t("language-label")} catalog={ADMIN_LOCALE_CATALOG} />
-        <ThemePicker
-          label={t("theme-label")}
-          darkLabel={t("theme-dark")}
-          lightLabel={t("theme-light")}
-        />
         <h1 id="admin-setup-title">{t("setup-title")}</h1>
         <Switch>
           <Match when={!verified()}>
-            <p class="admin-panel__note">{t("setup-intro")}</p>
+            <p class="ui-panel__note">{t("setup-intro")}</p>
             <form
               class="admin-setup__form"
               onSubmit={(event) => {
@@ -78,11 +71,14 @@ export function page(): JSX.Element {
                 });
               }}
             >
-              <fieldset disabled={busy() || outcomeUnknown()}>
+              <fieldset class="ui-fieldset" disabled={busy() || outcomeUnknown()}>
                 <legend>{t("setup-access")}</legend>
-                <label for="setup-token">{t("setup-token")}</label>
+                <label class="ui-field__label" for="setup-token">
+                  {t("setup-token")}
+                </label>
                 <input
                   id="setup-token"
+                  class="ui-input"
                   name="setup_token"
                   autocomplete="off"
                   autocapitalize="none"
@@ -102,7 +98,7 @@ export function page(): JSX.Element {
               </fieldset>
               <div class="admin-setup__actions">
                 <button
-                  class="admin-btn-primary"
+                  class="ui-button ui-button--primary"
                   type="submit"
                   disabled={busy() || outcomeUnknown() || rustTrim(token()).length === 0}
                 >
@@ -113,7 +109,7 @@ export function page(): JSX.Element {
           </Match>
           <Match when={!completed()}>
             <Show when={!outcomeUnknown()}>
-              <p class="admin-panel__note">{t("setup-verified")}</p>
+              <p class="ui-panel__note">{t("setup-verified")}</p>
             </Show>
             <ConfigurationForm
               token={token}
@@ -139,7 +135,10 @@ export function page(): JSX.Element {
         <Show when={notice()}>
           {(current) => (
             <p
-              class={current()[0] ? "action-feedback" : "action-feedback action-feedback--error"}
+              class={[
+                "ui-field-message",
+                current()[0] ? "ui-field-message--success" : "ui-field-message--error",
+              ]}
               role={current()[0] ? "status" : "alert"}
             >
               {t(current()[1])}
@@ -147,7 +146,7 @@ export function page(): JSX.Element {
           )}
         </Show>
       </div>
-    </main>
+    </AdminAuthFrame>
   );
 }
 

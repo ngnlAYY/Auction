@@ -13,8 +13,9 @@ export function NavigationToggle(props: {
 }) {
   return (
     <button
-      class="admin-shell__nav-toggle"
+      class="console-ticker__menu"
       type="button"
+      aria-label={t("nav-label")}
       aria-controls="admin-primary-navigation"
       aria-expanded={props.open ? "true" : "false"}
       ref={(element) => {
@@ -28,9 +29,7 @@ export function NavigationToggle(props: {
           props.onToggle();
         }
       }}
-    >
-      {t("nav-label")}
-    </button>
+    />
   );
 }
 
@@ -47,6 +46,7 @@ export function Navigation(props: {
       class={[
         "admin-shell__nav",
         "admin-shell__nav--mobile",
+        "console-nav--menu",
         { "admin-shell__nav--open": props.open },
       ]}
       aria-label={t("nav-label")}

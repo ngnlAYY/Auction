@@ -166,6 +166,7 @@ nav-config = パラメータ設定
 
 not-found-title = ページが見つかりません
 not-found-note = リンクが正しいかご確認ください。
+not-found-action = ダッシュボードに戻る
 admin-retry = 再試行
 admin-error-generic = 操作に失敗しました。現在のデータを再読み込みしてから再試行してください。
 admin-error-network = サーバーに接続できません。接続を確認して再試行してください。

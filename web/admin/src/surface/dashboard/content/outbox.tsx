@@ -8,7 +8,7 @@ import { Show } from "solid-js";
 import type { AdminDashboardSnapshot } from "../../../api/dashboard";
 import { parseStrictRfc3339 } from "../../../api/session-time";
 import type { DashboardDerived } from "./derived";
-import { Badge, Card, countText } from "./widgets";
+import { Badge, Card, countText, DashboardNote } from "./widgets";
 
 const NANOS_PER_SECOND = 1_000_000_000n;
 
@@ -33,7 +33,7 @@ export function OutboxPanel(props: OutboxPanelProps): JSX.Element {
     return countText(pending());
   });
   return (
-    <section class="admin-dashboard-panel" aria-labelledby="dashboard-outbox-title">
+    <section class="ui-panel admin-dashboard-panel" aria-labelledby="dashboard-outbox-title">
       <h2 id="dashboard-outbox-title">{t("dashboard-legacy-outbox-health")}</h2>
       <div class="admin-dashboard-cards">
         <Card
@@ -46,7 +46,10 @@ export function OutboxPanel(props: OutboxPanelProps): JSX.Element {
       <Show
         when={realtime()}
         fallback={
-          <p class="admin-dashboard-status">{t("dashboard-legacy-outbox-metrics-unavailable")}</p>
+          <DashboardNote
+            kind="unavailable"
+            text={t("dashboard-legacy-outbox-metrics-unavailable")}
+          />
         }
       >
         {(current) => (

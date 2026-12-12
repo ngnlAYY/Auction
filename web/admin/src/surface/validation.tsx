@@ -17,7 +17,7 @@ export function FieldError(props: {
   return (
     <Show when={props.message !== null}>
       {/* role="alert" 让错误出现即被辅助技术播报，不必等用户移动焦点。 */}
-      <p class="admin-field-error" id={props.id} role="alert">
+      <p class="ui-field__error" id={props.id} role="alert">
         {props.message}
       </p>
     </Show>

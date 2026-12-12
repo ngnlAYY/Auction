@@ -5,7 +5,7 @@ import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -78,16 +78,16 @@ export function CredentialTable(props: CredentialTableProps): JSX.Element {
 
   return (
     <>
-      <p class="admin-credentials__feedback">{t("admin-credentials-check-hint")}</p>
+      <p class="ui-field__hint">{t("admin-credentials-check-hint")}</p>
       <MobileSortControl
         columns={sortColumns()}
         sort={props.sort}
         direction={props.direction}
         onSortChange={props.onSortChange}
       />
-      <div class="admin-credentials-table-wrap">
+      <div class="ui-table-wrap admin-credentials-table-wrap">
         <table
-          class="admin-credentials-table admin-card-table"
+          class="ui-table ui-card-table admin-credentials-table"
           aria-label={t("page-credentials-title")}
         >
           {/* 列序：名称、世界、类型、状态、轮换时间、使用时间、导入者、操作；五个操作按钮允许换行。 */}
@@ -150,7 +150,7 @@ export function CredentialTable(props: CredentialTableProps): JSX.Element {
         </table>
       </div>
       <Show when={isEmpty()}>
-        <AsyncState kind="empty" title={t("admin-credentials-empty")} detail="" />
+        <AsyncState kind="empty" title={t("admin-credentials-empty")} />
       </Show>
     </>
   );
@@ -214,16 +214,22 @@ export function CredentialRow(props: CredentialRowProps): JSX.Element {
             <Time value={props.credential.rotated_at ?? ""} />
           </Show>
         </td>
-        <td data-label={t("admin-credentials-last-used")}>{t("value-empty")}</td>
+        <td class="ui-table__empty" data-label={t("admin-credentials-last-used")}>
+          {t("value-empty")}
+        </td>
         {/* 安全 DTO 不含导入者，当前登录 actor 不能代替历史操作事实。 */}
-        <td data-label={t("admin-credentials-imported-by")}>{t("value-empty")}</td>
+        <td class="ui-table__empty" data-label={t("admin-credentials-imported-by")}>
+          {t("value-empty")}
+        </td>
         <td
+          class="ui-table__actions ui-card-table__actions"
           data-label={t("admin-credentials-actions")}
           aria-describedby={feedback() === null ? undefined : feedbackId()}
         >
           <div class="admin-credentials__row-actions">
             <button
               type="button"
+              class="ui-button ui-button--sm"
               disabled={busy() || blocked() || props.credential.status === "active"}
               onClick={() => {
                 if (busy() || !readIsCurrent()) {
@@ -245,6 +251,7 @@ export function CredentialRow(props: CredentialRowProps): JSX.Element {
             </button>
             <button
               type="button"
+              class="ui-button ui-button--sm"
               disabled={busy() || blocked() || props.credential.status === "disabled"}
               onClick={() => {
                 if (busy() || !readIsCurrent()) {
@@ -266,6 +273,7 @@ export function CredentialRow(props: CredentialRowProps): JSX.Element {
             </button>
             <button
               type="button"
+              class="ui-button ui-button--sm"
               disabled={busy() || blocked()}
               onClick={() => {
                 if (readIsCurrent()) {
@@ -277,7 +285,7 @@ export function CredentialRow(props: CredentialRowProps): JSX.Element {
             </button>
             <button
               type="button"
-              class="admin-btn-danger"
+              class="ui-button ui-button--danger ui-button--sm"
               disabled={busy() || blocked()}
               // 点击时复制安全投影，确认框持有点击瞬间的独立快照。
               onClick={() => {
@@ -294,7 +302,7 @@ export function CredentialRow(props: CredentialRowProps): JSX.Element {
               {(current) => (
                 <span
                   id={feedbackId()}
-                  class="admin-credentials__feedback admin-credentials__feedback--error"
+                  class="ui-field-message ui-field-message--error admin-credentials__feedback"
                   role="alert"
                   aria-label={`${props.credential.label}: ${credentialFeedbackMessage(current())}`}
                 >
@@ -306,7 +314,7 @@ export function CredentialRow(props: CredentialRowProps): JSX.Element {
         </td>
       </tr>
       <Show when={renameDialog()}>
-        <tr class="admin-credentials-dialog-row">
+        <tr class="admin-credentials-dialog-row ui-card-table__dialog-row">
           <td colspan="8">
             <CredentialRenameDialog
               initialLabel={props.credential.label}
@@ -390,10 +398,13 @@ function CredentialRenameDialog(props: CredentialRenameDialogProps): JSX.Element
           props.onSave(label);
         }}
       >
-        <label for={props.inputId}>
-          {t("admin-credentials-label")}
+        <div class="ui-field">
+          <label class="ui-field__label" for={props.inputId}>
+            {t("admin-credentials-label")}
+          </label>
           <input
             id={props.inputId}
+            class="ui-input"
             type="text"
             autofocus={true}
             required={true}
@@ -408,12 +419,12 @@ function CredentialRenameDialog(props: CredentialRenameDialogProps): JSX.Element
             }}
             onBlur={() => fields.blurred("label", renameValue.peek())}
           />
-        </label>
-        <CredentialFieldError id={errorId()} issue={issue()} />
-        <div class="admin-shell__dialog-actions">
+          <CredentialFieldError id={errorId()} issue={issue()} />
+        </div>
+        <DialogActions>
           <button
             type="button"
-            class="admin-btn-secondary"
+            class="ui-button"
             disabled={props.busy}
             onClick={() => props.onClose()}
           >
@@ -421,12 +432,12 @@ function CredentialRenameDialog(props: CredentialRenameDialogProps): JSX.Element
           </button>
           <button
             type="submit"
-            class="admin-btn-primary"
+            class="ui-button ui-button--primary"
             disabled={props.busy || props.blocked === true}
           >
             {props.busy ? t("admin-action-working") : t("admin-credentials-rename-save")}
           </button>
-        </div>
+        </DialogActions>
       </form>
       <FieldLiveRegion announcer={announcer} />
     </Dialog>

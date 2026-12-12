@@ -1,6 +1,7 @@
 // 管理端页面分块失败的恢复提示与重载入口。
 
 import { reloadAfterPageLoadError } from "@auction/web-shared/ui/bootstrap/page-load-recovery";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { onSettled } from "solid-js";
@@ -18,19 +19,18 @@ export function AdminPageLoadFailure(props: {
   });
 
   return (
-    <div class="admin-shell__banner">
-      <p role="alert">{t("admin-error-generic")}</p>
-      <button
-        type="button"
-        onClick={() => {
+    <AsyncState
+      kind="error"
+      title={t("admin-error-generic")}
+      retry={{
+        label: t("stale-build-refresh"),
+        onRetry: () => {
           if (props.isCurrent()) {
             reloadPageManually(props.confirmManualReload());
           }
-        }}
-      >
-        {t("stale-build-refresh")}
-      </button>
-    </div>
+        },
+      }}
+    />
   );
 }
 

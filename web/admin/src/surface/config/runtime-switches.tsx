@@ -11,6 +11,7 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, type Result } from "@auction/web-shared/result";
 import { formatOneDecimal, rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, onSettled, Show, Switch } from "solid-js";
@@ -231,29 +232,21 @@ export function RuntimeSwitchCard(): JSX.Element {
   };
 
   return (
-    <section class="admin-runtime-switches admin-panel">
+    <section class="admin-runtime-switches ui-section">
       <h2>{t("admin-switches-title")}</h2>
-      <p class="admin-panel__note">{t("admin-switches-note")}</p>
-      <button
-        class="admin-btn-secondary"
-        type="button"
-        onClick={() => refresh.set(refresh.peek() + 1)}
-      >
+      <p class="ui-panel__note">{t("admin-switches-note")}</p>
+      <button class="ui-button" type="button" onClick={() => refresh.set(refresh.peek() + 1)}>
         {t("admin-switches-refresh")}
       </button>
       <PendingCommandPanel owner={pause.pending} />
       <div role="status">
         <Show when={pause.accepted()}>
-          <p class="admin-shell__banner">{t("admin-pause-done")}</p>
+          <Notice tone="success">{t("admin-pause-done")}</Notice>
         </Show>
       </div>
-      <Switch
-        fallback={<AsyncState kind="loading" title={t("admin-switches-loading")} detail="" />}
-      >
+      <Switch fallback={<AsyncState kind="loading" title={t("admin-switches-loading")} />}>
         <Match when={failure()}>
-          {(failed) => (
-            <AsyncState kind="error" title={adminApiErrorMessage(failed().code)} detail="" />
-          )}
+          {(failed) => <AsyncState kind="error" title={adminApiErrorMessage(failed().code)} />}
         </Match>
         <Match when={loaded()}>
           {(entry) => {
@@ -295,7 +288,7 @@ export function RuntimeSwitchCard(): JSX.Element {
                   {ageLabel()}
                 </p>
                 <Show when={stale()}>
-                  <p class="admin-panel__note">{t("admin-switches-stale")}</p>
+                  <p class="ui-panel__note">{t("admin-switches-stale")}</p>
                 </Show>
                 <For each={data().database_intent} keyed={(intent) => intent.name}>
                   {(intent) => (
@@ -443,7 +436,7 @@ function ExternalAccessPauseControl(props: {
         onSubmit={begin}
       >
         <h3 id="admin-runtime-pause-title">{t("admin-pause-title")}</h3>
-        <p class="admin-panel__note">{t("admin-pause-note")}</p>
+        <p class="ui-panel__note">{t("admin-pause-note")}</p>
         <Show when={props.paused} fallback={<p>{t("admin-pause-inactive")}</p>}>
           <p>
             {t("admin-pause-active")}
@@ -462,7 +455,9 @@ function ExternalAccessPauseControl(props: {
                 </p>
               </Show>
               <button
-                class={current().paused ? "admin-btn-danger" : "admin-btn-primary"}
+                class={
+                  current().paused ? "ui-button ui-button--danger" : "ui-button ui-button--primary"
+                }
                 type="button"
                 disabled={occupied() || waitingForSnapshot() || stale()}
                 onClick={() => {
@@ -475,7 +470,7 @@ function ExternalAccessPauseControl(props: {
                 {t("admin-pause-confirm")}
               </button>
               <button
-                class="admin-btn-secondary"
+                class="ui-button"
                 type="button"
                 onClick={() => props.state.confirmation.set(null)}
               >
@@ -486,9 +481,10 @@ function ExternalAccessPauseControl(props: {
         </Show>
         <Show when={draft() === null}>
           <Show when={!props.paused}>
-            <label>
-              {t("admin-pause-duration")}
+            <label class="ui-field">
+              <span class="ui-field__label">{t("admin-pause-duration")}</span>
               <select
+                class="ui-input ui-input--select"
                 name="duration"
                 disabled={occupied()}
                 value={String(props.state.hours())}
@@ -504,9 +500,12 @@ function ExternalAccessPauseControl(props: {
             </label>
           </Show>
           <div>
-            <label for={PAUSE_REASON_ID}>
-              {t("admin-pause-reason", { maximum: EXTERNAL_ACCESS_PAUSE_MAX_REASON_BYTES })}
+            <label class="ui-field" for={PAUSE_REASON_ID}>
+              <span class="ui-field__label">
+                {t("admin-pause-reason", { maximum: EXTERNAL_ACCESS_PAUSE_MAX_REASON_BYTES })}
+              </span>
               <input
+                class="ui-input"
                 id={PAUSE_REASON_ID}
                 name="reason"
                 type="text"
@@ -537,13 +536,13 @@ function ExternalAccessPauseControl(props: {
               />
             </label>
             <Show when={reasonInvalid()}>
-              <p class="admin-field-error" id="admin-pause-reason-error">
+              <p class="ui-field__error" id="admin-pause-reason-error">
                 {reasonErrorText()}
               </p>
             </Show>
           </div>
           <button
-            class={props.paused ? "admin-btn-primary" : "admin-btn-danger"}
+            class={props.paused ? "ui-button ui-button--primary" : "ui-button ui-button--danger"}
             type="submit"
             disabled={occupied() || waitingForSnapshot()}
           >

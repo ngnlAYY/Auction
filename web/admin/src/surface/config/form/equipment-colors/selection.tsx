@@ -56,12 +56,12 @@ export function ColorMultiSelect(props: {
     >
       <legend>{props.label}</legend>
       <Show when={hasConflict()}>
-        <p class="admin-config-field-error" id={conflictId()}>
+        <p class="ui-field__error" id={conflictId()}>
           {t("admin-runtime-color-selection-conflict")}
         </p>
         <button
           type="button"
-          class="admin-btn-secondary"
+          class="ui-button"
           onClick={() => {
             props.form.update((current) =>
               runtimeConfigFormResolveEquipmentColorSelection(
@@ -78,7 +78,7 @@ export function ColorMultiSelect(props: {
         </button>
         <button
           type="button"
-          class="admin-btn-secondary"
+          class="ui-button"
           onClick={() => {
             props.form.update((current) =>
               runtimeConfigFormResolveEquipmentColorSelection(
@@ -96,6 +96,7 @@ export function ColorMultiSelect(props: {
       </Show>
       <Show when={allowAny()}>
         <button
+          class="ui-button"
           type="button"
           disabled={props.disabled || hasConflict() || selected().length === 0}
           onClick={() => {
@@ -124,7 +125,10 @@ export function ColorMultiSelect(props: {
               return value;
             });
             return (
-              <label class="admin-runtime-color-multi__option" for={`${name()}-${position()}`}>
+              <label
+                class="ui-check admin-runtime-color-multi__option"
+                for={`${name()}-${position()}`}
+              >
                 <input
                   id={`${name()}-${position()}`}
                   name={name()}
@@ -150,7 +154,7 @@ export function ColorMultiSelect(props: {
           }}
         </For>
       </div>
-      <small id={hintId()}>
+      <small id={hintId()} class="ui-field__hint">
         {allowAny() ? t("admin-runtime-color-filter-hint") : t("admin-runtime-color-multi-hint")}
       </small>
     </fieldset>

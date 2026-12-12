@@ -4,6 +4,7 @@ import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -52,11 +53,11 @@ export function AlertTable(props: {
   return (
     <Show
       when={hasAlerts()}
-      fallback={<AsyncState kind="empty" title={t("alert-console-empty")} detail="" />}
+      fallback={<AsyncState kind="empty" title={t("alert-console-empty")} />}
     >
-      <div class="admin-shell__table-wrap">
+      <div class="ui-table-wrap">
         <table
-          class="admin-shell__table admin-alert-console__table"
+          class="ui-table ui-table--roomy ui-card-table admin-alert-console__table"
           aria-label={t("page-alerts-title")}
         >
           <thead>
@@ -100,34 +101,29 @@ function AlertRow(props: {
   );
   return (
     <tr>
-      <td>
+      <td data-label={t("alert-console-kind")}>
         <div class="admin-alert-console__kind">{props.alert.kind}</div>
         <span
-          class={
-            props.alert.severity === "urgent"
-              ? "admin-dashboard-badge admin-dashboard-badge--error"
-              : "admin-dashboard-badge admin-dashboard-badge--neutral"
-          }
+          class={props.alert.severity === "urgent" ? badgeClass("danger") : badgeClass("neutral")}
         >
           {severityLabel(props.alert)}
         </span>
       </td>
-      <td class="admin-alert-console__scope">{`${props.alert.source} / ${props.alert.scope}`}</td>
-      <td class="admin-alert-console__count">{props.alert.count}</td>
-      <td>
+      <td
+        class="admin-alert-console__scope"
+        data-label={t("alert-console-scope")}
+      >{`${props.alert.source} / ${props.alert.scope}`}</td>
+      <td class="ui-table__num admin-alert-console__count" data-label={t("alert-console-count")}>
+        {props.alert.count}
+      </td>
+      <td data-label={t("alert-console-first-seen")}>
         <Time value={props.alert.first_seen_at} />
       </td>
-      <td>
+      <td data-label={t("alert-console-last-seen")}>
         <Time value={props.alert.last_seen_at} />
       </td>
-      <td>
-        <div
-          class={
-            props.alert.active
-              ? "admin-dashboard-badge admin-dashboard-badge--warn"
-              : "admin-dashboard-badge admin-dashboard-badge--ok"
-          }
-        >
+      <td data-label={t("alert-console-state")}>
+        <div class={props.alert.active ? badgeClass("warn") : badgeClass("ok")}>
           {props.alert.active ? t("alert-console-active") : t("alert-console-resolved")}
         </div>
         <Show when={present(props.alert.resolved_at)}>
@@ -160,7 +156,7 @@ function AlertRow(props: {
           )}
         </Show>
       </td>
-      <td>
+      <td data-label={t("alert-console-runbook")}>
         <a
           class="admin-alert-console__anchor"
           href={`${RUNBOOK_BASE_URL}#${props.alert.runbook_anchor}`}
@@ -170,12 +166,12 @@ function AlertRow(props: {
           {props.alert.runbook_anchor}
         </a>
       </td>
-      <td>
+      <td data-label={t("alert-console-actions")}>
         <Show when={incident()}>
           {(generation) => (
             <div class="admin-alert-console__action-group">
               <button
-                class="admin-btn-secondary"
+                class="ui-button ui-button--sm"
                 type="button"
                 disabled={blocked()}
                 onClick={() => {
@@ -188,6 +184,7 @@ function AlertRow(props: {
               </button>
               {/* 行内没有可见标签：可访问名称说明它选的是静默时长，旁边的按钮不能代为命名。 */}
               <select
+                class="ui-input ui-input--select ui-input--sm"
                 aria-label={t("alert-console-silence-duration")}
                 value={String(silenceHours())}
                 onChange={(event) => {
@@ -203,7 +200,7 @@ function AlertRow(props: {
                 <option value="72">{t("alert-console-72h")}</option>
               </select>
               <button
-                class="admin-btn-secondary"
+                class="ui-button ui-button--sm"
                 type="button"
                 disabled={blocked()}
                 onClick={() => {

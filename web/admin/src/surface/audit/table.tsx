@@ -3,6 +3,7 @@
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -13,7 +14,7 @@ import { For, Show } from "solid-js";
 import type { AdminAuditPage, AdminAuditRecord } from "../../api/audit";
 import { rustJsonText } from "../json";
 import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "../sort";
-import { auditActorTypeLabel, auditResultLabel, auditSourceLabel } from "./labels";
+import { auditActorTypeLabel, auditResultLabel, auditResultTone, auditSourceLabel } from "./labels";
 
 /** 审计记录表格；排序只作用于服务端返回的当前页。 */
 export function AuditTable(props: {
@@ -47,9 +48,9 @@ export function AuditTable(props: {
         defaultOrderLabel={t("admin-sort-default-order")}
         onSortChange={props.onSortChange}
       />
-      <div class="admin-shell__table-wrap admin-audit-table-wrap">
+      <div class="ui-table-wrap admin-audit-table-wrap">
         <table
-          class="admin-shell__table admin-audit-table admin-card-table"
+          class="ui-table ui-table--roomy ui-card-table admin-audit-table"
           aria-label={t("page-audit-title")}
         >
           <TableColumns layout="admin-audit" widths={[12, 13, 23, 10, 9, 10, 9, 14]} />
@@ -112,7 +113,7 @@ export function AuditTable(props: {
         </table>
       </div>
       <Show when={empty()}>
-        <AsyncState kind="empty" title={t("admin-audit-empty")} detail="" />
+        <AsyncState kind="empty" title={t("admin-audit-empty")} />
       </Show>
     </>
   );
@@ -122,18 +123,7 @@ function AuditRow(props: { readonly record: AdminAuditRecord }): JSX.Element {
   const actorType = createValueMemo(() => auditActorTypeLabel(props.record.actor_type));
   const source = createValueMemo(() => auditSourceLabel(props.record.source));
   const result = createValueMemo(() => auditResultLabel(props.record.result));
-  const resultClass = createValueMemo(() => {
-    switch (props.record.result) {
-      case "success":
-        return "admin-audit-result admin-audit-result--success";
-      case "rejected":
-        return "admin-audit-result admin-audit-result--rejected";
-      case "failure":
-        return "admin-audit-result admin-audit-result--failure";
-      default:
-        return "admin-audit-result admin-audit-result--neutral";
-    }
-  });
+  const resultClass = createValueMemo(() => badgeClass(auditResultTone(props.record.result)));
   const requestId = createValueMemo(() => props.record.request_id ?? t("value-empty"));
   const metadata = createValueMemo(() => metadataText(props.record.metadata));
   const actorIdentity = createValueMemo(() => `${props.record.actor_id}(${actorType()})`);
@@ -158,26 +148,29 @@ function AuditRow(props: { readonly record: AdminAuditRecord }): JSX.Element {
       <td data-label={t("admin-audit-entity")}>
         <TruncatedText
           value={entityIdentity()}
-          className="admin-audit-table__value admin-audit-identity admin-audit-code"
+          className="admin-audit-table__value admin-audit-identity ui-code"
         />
       </td>
       <td data-label={t("admin-audit-source")}>
-        <span class="admin-audit-source">{source()}</span>
+        <span class={badgeClass("neutral")}>{source()}</span>
       </td>
       <td data-label={t("admin-audit-result")}>
         <span class={resultClass()}>{result()}</span>
       </td>
       <td data-label={t("admin-audit-request-id")}>
-        <TruncatedText value={requestId()} className="admin-audit-table__value admin-audit-code" />
+        <TruncatedText
+          value={requestId()}
+          className="admin-audit-table__value ui-code ui-code--muted"
+        />
       </td>
       <td
-        class="admin-audit-table__metadata admin-audit-metadata admin-card-table__wide"
+        class="admin-audit-table__metadata admin-audit-metadata ui-card-table__wide"
         data-label={t("admin-audit-metadata")}
       >
         <TruncatedText
           value={metadata()}
           size="wide"
-          className="admin-audit-table__value admin-audit-code"
+          className="admin-audit-table__value ui-code ui-code--muted"
         />
       </td>
     </tr>

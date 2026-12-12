@@ -51,7 +51,7 @@ export function EquipmentColorRulesField(props: {
                     <div class="admin-runtime-color-rule__actions">
                       <button
                         type="button"
-                        class="admin-btn-secondary"
+                        class="ui-button"
                         disabled={props.disabled || index() === 0}
                         onClick={() => {
                           props.form.update((current) =>
@@ -64,7 +64,7 @@ export function EquipmentColorRulesField(props: {
                       </button>
                       <button
                         type="button"
-                        class="admin-btn-secondary"
+                        class="ui-button"
                         disabled={props.disabled || index() >= lastIndex()}
                         onClick={() => {
                           props.form.update((current) =>
@@ -77,7 +77,7 @@ export function EquipmentColorRulesField(props: {
                       </button>
                       <button
                         type="button"
-                        class="admin-btn-secondary"
+                        class="ui-button"
                         disabled={props.disabled}
                         onClick={() => {
                           props.form.update((current) =>
@@ -214,7 +214,7 @@ export function EquipmentColorRulesField(props: {
             </For>
             <button
               type="button"
-              class="admin-btn-secondary"
+              class="ui-button"
               disabled={props.disabled || rules().length >= 200}
               onClick={() => {
                 props.form.update((current) => runtimeConfigFormAddEquipmentColor(current));
@@ -276,9 +276,10 @@ function ColorSwatchField(props: {
   readonly onDirty: () => void;
 }): JSX.Element {
   return (
-    <label class="admin-runtime-field">
-      <span>{props.label}</span>
+    <label class="ui-field admin-runtime-field">
+      <span class="ui-field__label">{props.label}</span>
       <input
+        class="ui-input"
         type="color"
         disabled={props.disabled}
         value={props.value}

@@ -79,8 +79,8 @@ export function NumberInput(props: {
   );
 
   return (
-    <label class="admin-runtime-field">
-      <span>
+    <label class="ui-field admin-runtime-field">
+      <span class="ui-field__label">
         {props.label}
         <Show when={hot()}>
           <span class="admin-runtime-hot-badge" title={t("admin-runtime-hot-field-title")}>
@@ -89,6 +89,7 @@ export function NumberInput(props: {
         </Show>
       </span>
       <input
+        class="ui-input"
         id={id()}
         name={props.path}
         autocomplete="off"
@@ -150,7 +151,7 @@ export function NumberInput(props: {
       />
       <Show when={message()}>
         {(text) => (
-          <small id={errorId()} class="admin-config-field-error">
+          <small id={errorId()} class="ui-field__error">
             {text()}
           </small>
         )}

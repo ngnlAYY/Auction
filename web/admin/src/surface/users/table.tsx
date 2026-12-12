@@ -47,7 +47,7 @@ export function AdminUserFilters(props: AdminUserFiltersProps): JSX.Element {
     <>
       {/* biome-ignore lint/a11y/useSemanticElements: 保留带 role="search" 的 form；改成 search 元素会改变布局与样式选择器。 */}
       <form
-        class="admin-users-filter"
+        class="ui-toolbar admin-users-filter"
         role="search"
         aria-label={t("admin-users-filter-apply")}
         method="get"
@@ -63,10 +63,13 @@ export function AdminUserFilters(props: AdminUserFiltersProps): JSX.Element {
           }
         }}
       >
-        <label for="user-name-filter">
-          {t("admin-users-filter-name")}
+        <div class="ui-field">
+          <label class="ui-field__label" for="user-name-filter">
+            {t("admin-users-filter-name")}
+          </label>
           <input
             id="user-name-filter"
+            class="ui-input"
             name="name"
             type="search"
             autocapitalize="none"
@@ -79,11 +82,14 @@ export function AdminUserFilters(props: AdminUserFiltersProps): JSX.Element {
             onBlur={() => nameFocused.set(false)}
             onInput={(event) => draft.edit(event.currentTarget.value)}
           />
-        </label>
-        <label for="user-status-filter">
-          {t("admin-users-filter-status")}
+        </div>
+        <div class="ui-field">
+          <label class="ui-field__label" for="user-status-filter">
+            {t("admin-users-filter-status")}
+          </label>
           <select
             id="user-status-filter"
+            class="ui-input ui-input--select"
             name="status"
             value={statusFilterValue(status())}
             onChange={(event) => {
@@ -94,8 +100,8 @@ export function AdminUserFilters(props: AdminUserFiltersProps): JSX.Element {
             <option value="active">{t("admin-users-status-active")}</option>
             <option value="blacklisted">{t("admin-users-status-blacklisted")}</option>
           </select>
-        </label>
-        <button type="submit" class="admin-btn-secondary">
+        </div>
+        <button type="submit" class="ui-button">
           {t("admin-users-filter-apply")}
         </button>
       </form>
@@ -116,7 +122,7 @@ function UserSearchAnnouncement(props: { announcement: Cell<SearchAnnouncement> 
       id="user-name-filter-announcement"
       aria-live="polite"
       aria-atomic="true"
-      class={issue() === null ? undefined : "admin-field-error"}
+      class={issue() === null ? undefined : "ui-field__error"}
     >
       {/* 同一错误再次提交也产生新增文本节点，常驻播报区与字段焦点保持稳定。 */}
       <For each={announced()} keyed={(entry) => entry.revision}>
@@ -222,8 +228,8 @@ export function AdminUserTable(props: AdminUserTableProps): JSX.Element {
         defaultOrderLabel={t("admin-sort-default-order")}
         onSortChange={props.onSortChange}
       />
-      <div class="admin-users-table-wrap">
-        <table class="admin-users-table admin-card-table" aria-label={t("page-users-title")}>
+      <div class="ui-table-wrap admin-users-table-wrap">
+        <table class="ui-table ui-card-table admin-users-table" aria-label={t("page-users-title")}>
           {/* 列序：名称、论坛 ID、状态、封禁理由、次数、注册时间、操作；为四个操作按钮预留同排空间。 */}
           <TableColumns layout="admin-users" widths={[11, 9, 9, 12, 11, 16, 32]} />
           <thead>
@@ -277,7 +283,7 @@ export function AdminUserTable(props: AdminUserTableProps): JSX.Element {
         </table>
       </div>
       <Show when={isEmpty()}>
-        <AsyncState kind="empty" title={t("admin-users-no-results")} detail="" />
+        <AsyncState kind="empty" title={t("admin-users-no-results")} />
       </Show>
       <AdminPager
         pagination={props.pagination}

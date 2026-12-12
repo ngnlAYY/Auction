@@ -167,6 +167,7 @@ nav-config = Config
 
 not-found-title = Page not found
 not-found-note = Please check that the link is correct.
+not-found-action = Back to dashboard
 admin-retry = Retry
 admin-error-generic = The operation failed. Reload the current data and try again.
 admin-error-network = The server could not be reached. Check the connection and try again.

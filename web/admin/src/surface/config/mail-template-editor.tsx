@@ -208,13 +208,16 @@ export function MailTemplateEditor(props: {
   };
 
   return (
-    <details class="admin-runtime-section admin-mail-template" open={expanded()}>
-      <summary>
+    <details
+      class="ui-disclosure ui-disclosure--panel admin-runtime-section admin-mail-template"
+      open={expanded()}
+    >
+      <summary class="ui-disclosure__summary">
         <span id={`${fieldId}-label`}>{label()}</span>
-        <span class="admin-mail-template__status">{status()}</span>
+        <span class="ui-disclosure__meta admin-mail-template__status">{status()}</span>
       </summary>
       <form
-        class="admin-runtime-section__body"
+        class="ui-disclosure__body admin-runtime-section__body"
         aria-labelledby={`${fieldId}-label`}
         novalidate
         onSubmit={beginSave}
@@ -244,12 +247,15 @@ export function MailTemplateEditor(props: {
             <p class="admin-runtime-section-note">{t("admin-mail-template-watch-limit")}</p>
           </Show>
         </div>
-        <div class="admin-runtime-field admin-runtime-field--template">
-          <label for={fieldId}>
+        <div class="ui-field admin-runtime-field admin-runtime-field--template">
+          <label class="ui-field__label" for={fieldId}>
             {label()}
-            <span aria-hidden="true"> *</span>
+            <span class="ui-field__required" aria-hidden="true">
+              {"*"}
+            </span>
           </label>
           <textarea
+            class="ui-input"
             id={fieldId}
             name="body"
             autocomplete="off"
@@ -266,7 +272,7 @@ export function MailTemplateEditor(props: {
         </div>
         <Show when={visibleProblem()}>
           {(problem) => (
-            <p class="admin-runtime-section-warning" id={errorId}>
+            <p class="ui-field__error" id={errorId}>
               {problemMessage(problem())}
             </p>
           )}
@@ -279,14 +285,14 @@ export function MailTemplateEditor(props: {
               fallback={
                 <div class="admin-mail-template__actions">
                   <button
-                    class="admin-btn-primary"
+                    class="ui-button ui-button--primary"
                     type="submit"
                     disabled={busy() || !listReady() || !dirty()}
                   >
                     {t("admin-mail-template-save")}
                   </button>
                   <button
-                    class="admin-btn-secondary"
+                    class="ui-button"
                     type="button"
                     disabled={busy() || !dirty()}
                     onClick={discard}
@@ -294,7 +300,7 @@ export function MailTemplateEditor(props: {
                     {t("admin-mail-template-discard")}
                   </button>
                   <button
-                    class="admin-btn-secondary"
+                    class="ui-button"
                     type="button"
                     disabled={busy() || !listReady() || !props.template.customized}
                     onClick={beginReset}
@@ -313,7 +319,7 @@ export function MailTemplateEditor(props: {
                   </p>
                   <div class="admin-mail-template__actions">
                     <button
-                      class="admin-btn-primary"
+                      class="ui-button ui-button--primary"
                       type="button"
                       disabled={occupied() || cardBusy() || !listReady()}
                       onClick={() => props.state.submit(pending())}
@@ -321,7 +327,7 @@ export function MailTemplateEditor(props: {
                       {t("admin-mail-template-confirm")}
                     </button>
                     <button
-                      class="admin-btn-secondary"
+                      class="ui-button"
                       type="button"
                       onClick={() => props.state.confirmation.set(null)}
                     >
@@ -333,11 +339,11 @@ export function MailTemplateEditor(props: {
             </Show>
           }
         >
-          <p class="admin-runtime-section-warning" role="status">
+          <p class="ui-notice ui-notice--warning" role="status">
             {t("admin-mail-template-draft-conflict")}
           </p>
           <button
-            class="admin-btn-secondary"
+            class="ui-button"
             type="button"
             disabled={occupied() || cardBusy() || (busy() && !confirming())}
             onClick={discard}

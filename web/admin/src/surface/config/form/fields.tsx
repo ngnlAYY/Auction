@@ -45,11 +45,11 @@ export function RuntimeSection(props: {
   readonly children: JSX.Element;
 }): JSX.Element {
   return (
-    <details class="admin-runtime-section" open={props.open}>
-      <summary>
+    <details class="ui-disclosure ui-disclosure--panel admin-runtime-section" open={props.open}>
+      <summary class="ui-disclosure__summary">
         <span>{props.title}</span>
       </summary>
-      <div class="admin-runtime-section__body">{props.children}</div>
+      <div class="ui-disclosure__body admin-runtime-section__body">{props.children}</div>
     </details>
   );
 }
@@ -71,7 +71,7 @@ export function SwitchField(props: { readonly path: string; readonly label: stri
   // 整份草稿会随每次输入变化；走按路径拆分的读取器，避免唤醒无关字段。
   const checked = createValueMemo(() => readers.readBoolean(props.path));
   return (
-    <label class="admin-runtime-switch">
+    <label class="ui-switch">
       <input
         id={fieldId(props.path)}
         name={props.path}
@@ -85,8 +85,8 @@ export function SwitchField(props: { readonly path: string; readonly label: stri
           readers.onDirty();
         }}
       />
-      <span class="admin-runtime-switch__track" aria-hidden="true" />
-      <span class="admin-runtime-switch__label">
+      <span class="ui-switch__track" aria-hidden="true" />
+      <span>
         {props.label}
         <Show when={isHot(props.path)}>
           <span class="admin-runtime-hot-badge" title={t("admin-runtime-hot-field-title")}>
@@ -102,8 +102,8 @@ export function TextField(props: { readonly path: string; readonly label: string
   const readers = useRuntimeConfigFieldReaders();
   const value = createValueMemo(() => readers.readInput(props.path));
   return (
-    <label class="admin-runtime-field">
-      <span>
+    <label class="ui-field admin-runtime-field">
+      <span class="ui-field__label">
         {props.label}
         <Show when={isHot(props.path)}>
           <span class="admin-runtime-hot-badge" title={t("admin-runtime-hot-field-title")}>
@@ -112,6 +112,7 @@ export function TextField(props: { readonly path: string; readonly label: string
         </Show>
       </span>
       <input
+        class="ui-input"
         id={fieldId(props.path)}
         name={props.path}
         autocomplete="off"
@@ -163,9 +164,10 @@ export function ListField(props: { readonly path: string; readonly label: string
   const readers = useRuntimeConfigFieldReaders();
   const value = createValueMemo(() => readers.readInput(props.path));
   return (
-    <label class="admin-runtime-field admin-runtime-field--list">
-      <span>{props.label}</span>
+    <label class="ui-field admin-runtime-field admin-runtime-field--list">
+      <span class="ui-field__label">{props.label}</span>
       <textarea
+        class="ui-input"
         id={fieldId(props.path)}
         name={props.path}
         autocomplete="off"
@@ -181,7 +183,7 @@ export function ListField(props: { readonly path: string; readonly label: string
           readers.onDirty();
         }}
       />
-      <small>{t("admin-runtime-list-hint")}</small>
+      <small class="ui-field__hint">{t("admin-runtime-list-hint")}</small>
     </label>
   );
 }
@@ -200,9 +202,10 @@ export function SelectField(props: {
     return options.some(([option]) => option === current) ? current : (options[0]?.[0] ?? "");
   };
   return (
-    <label class="admin-runtime-field">
-      <span>{props.label}</span>
+    <label class="ui-field admin-runtime-field">
+      <span class="ui-field__label">{props.label}</span>
       <select
+        class="ui-input ui-input--select"
         id={fieldId(props.path)}
         name={props.path}
         autocomplete="off"

@@ -134,12 +134,13 @@ export function AlertReasonInput(props: {
 
   return (
     <>
-      <p id="alert-console-reason-limit" class="admin-panel__note">
+      <p id="alert-console-reason-limit" class="ui-panel__note">
         {t("alert-console-reason-limit", { maximum: String(MAX_ALERT_REASON_BYTES) })}
       </p>
       <div class="admin-alert-console__reason">
         <label for={REASON_INPUT_ID}>{t("alert-console-reason")}</label>
         <input
+          class="ui-input"
           id={REASON_INPUT_ID}
           type="text"
           value={props.draft.value()}
@@ -172,7 +173,7 @@ export function AlertReasonInput(props: {
         />
       </div>
       <Show when={invalidNow()}>
-        <p id="alert-console-reason-error" class="admin-field-error">
+        <p id="alert-console-reason-error" class="ui-field__error">
           {message()}
         </p>
       </Show>

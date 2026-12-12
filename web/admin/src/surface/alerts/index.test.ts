@@ -94,7 +94,7 @@ async function retryAfterStale(action: "acknowledge" | "silence"): Promise<void>
       findAll(
         page.tree,
         (element) =>
-          element.getAttribute("class") === "admin-alert-console__count" &&
+          element.getAttribute("class") === "ui-table__num admin-alert-console__count" &&
           element.textContent === "18",
       ),
     ).toHaveLength(1);

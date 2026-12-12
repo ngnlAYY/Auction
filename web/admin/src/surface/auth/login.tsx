@@ -5,6 +5,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { unreachable } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import { createEffect, onSettled, Show } from "solid-js";
 import type { AdminSessionHost } from "../../api/session";
@@ -68,23 +69,20 @@ export function AdminLogin(props: {
   }
 
   return (
-    <main class="admin-login-page" aria-labelledby="admin-login-title">
-      <section class="admin-login-card" aria-labelledby="admin-login-title">
-        <div class="admin-login-brand">
-          <span class="admin-login-mark" aria-hidden="true" />
-          <div class="admin-login-brand__text">
-            <p class="admin-login-brand__eyebrow">HV-Auction</p>
-            <h1 id="admin-login-title">{t("page-login-title")}</h1>
-          </div>
-        </div>
-        <form
-          class="admin-auth-form"
-          aria-busy={props.submitting ? "true" : "false"}
-          onSubmit={submit}
-        >
-          <label for="admin-actor">{t("admin-login-actor")}</label>
+    <section class="admin-login-card" aria-labelledby="admin-login-title">
+      <PageHeader title={t("page-login-title")} headingId="admin-login-title" />
+      <form
+        class="admin-auth-form"
+        aria-busy={props.submitting ? "true" : "false"}
+        onSubmit={submit}
+      >
+        <div class="ui-field">
+          <label class="ui-field__label" for="admin-actor">
+            {t("admin-login-actor")}
+          </label>
           <input
             id="admin-actor"
+            class="ui-input"
             name="username"
             type="text"
             autocomplete="username"
@@ -106,9 +104,14 @@ export function AdminLogin(props: {
               props.onEdit();
             }}
           />
-          <label for="admin-secret">{t("admin-login-secret")}</label>
+        </div>
+        <div class="ui-field">
+          <label class="ui-field__label" for="admin-secret">
+            {t("admin-login-secret")}
+          </label>
           <input
             id="admin-secret"
+            class="ui-input"
             name="password"
             type="password"
             autocomplete="current-password"
@@ -127,24 +130,24 @@ export function AdminLogin(props: {
               props.onEdit();
             }}
           />
-          <button
-            class="admin-btn-primary"
-            type="submit"
-            disabled={props.submitting}
-            aria-busy={props.submitting ? "true" : "false"}
-          >
-            <Show when={props.submitting} fallback={t("admin-login-submit")}>
-              {t("admin-login-working")}
-            </Show>
-          </button>
-        </form>
-        <Show when={errorCode() !== null}>
-          <p id="admin-login-error" class="action-feedback action-feedback--error" role="alert">
-            {loginErrorMessage(errorCode() ?? "")}
-          </p>
-        </Show>
-      </section>
-    </main>
+        </div>
+        <button
+          class="ui-button ui-button--primary ui-button--block"
+          type="submit"
+          disabled={props.submitting}
+          aria-busy={props.submitting ? "true" : "false"}
+        >
+          <Show when={props.submitting} fallback={t("admin-login-submit")}>
+            {t("admin-login-working")}
+          </Show>
+        </button>
+      </form>
+      <Show when={errorCode() !== null}>
+        <p id="admin-login-error" class="ui-field-message ui-field-message--error" role="alert">
+          {loginErrorMessage(errorCode() ?? "")}
+        </p>
+      </Show>
+    </section>
   );
 }
 
@@ -161,22 +164,28 @@ export function AdminReadinessStatus(props: { state: AdminReadinessState }) {
   const presentation = () => readinessPresentation(props.state);
   return (
     <p
-      class={[
-        "admin-readiness-status",
-        {
-          "admin-readiness-status--checking": presentation().kind === "checking",
-          "admin-readiness-status--ready": presentation().kind === "ready",
-          "admin-readiness-status--degraded": presentation().kind === "degraded",
-        },
-      ]}
+      class={["console-status", readinessStatusClass(presentation().kind)]}
       data-state={presentation().kind}
       aria-live="polite"
       role="status"
     >
-      <span class="admin-readiness-status__indicator" aria-hidden="true" />
-      <span class="admin-readiness-status__label">{presentation().label}</span>
+      <span class="console-status__label">{presentation().label}</span>
     </p>
   );
+}
+
+/** 就绪状态到外壳状态点的映射：检查中是中性，就绪为绿，降级为黄（文字始终给出完整状态）。 */
+function readinessStatusClass(kind: AdminReadinessState): string {
+  switch (kind) {
+    case "checking":
+      return "console-status--idle";
+    case "ready":
+      return "console-status--ok";
+    case "degraded":
+      return "console-status--warn";
+    default:
+      return unreachable(kind);
+  }
 }
 
 function readinessPresentation(state: AdminReadinessState): {

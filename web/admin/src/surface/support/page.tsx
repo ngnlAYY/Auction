@@ -10,6 +10,7 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, type Result } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, Match, Show, Switch } from "solid-js";
@@ -126,11 +127,14 @@ export function page(): JSX.Element {
   });
 
   return (
-    <section class="admin-support-page" aria-labelledby="support-title">
-      <h1 id="support-title">{t("page-support-title")}</h1>
-      <form class="admin-delivery-lookup" onSubmit={submit}>
-        <label for="support-user">{t("support-user")}</label>
+    <section class="ui-page admin-support-page" aria-labelledby="support-title">
+      <PageHeader title={t("page-support-title")} headingId="support-title" />
+      <form class="ui-toolbar admin-delivery-lookup" onSubmit={submit}>
+        <label class="ui-field__label" for="support-user">
+          {t("support-user")}
+        </label>
         <input
+          class="ui-input"
           id="support-user"
           type="text"
           aria-invalid={invalidUser() ? "true" : "false"}
@@ -152,32 +156,35 @@ export function page(): JSX.Element {
               : null
           }
         />
-        <label for="support-reference">{t("support-search-reference")}</label>
+        <label class="ui-field__label" for="support-reference">
+          {t("support-search-reference")}
+        </label>
         <input
+          class="ui-input"
           id="support-reference"
           type="text"
           maxlength="36"
           value={referenceInput()}
           onInput={(event) => referenceInput.set(event.currentTarget.value)}
         />
-        <button type="submit">{t("support-search")}</button>
+        <button class="ui-button ui-button--primary" type="submit">
+          {t("support-search")}
+        </button>
         <Show when={invalid()}>
-          <p class="action-feedback action-feedback--error" role="alert">
+          <p class="ui-field-message ui-field-message--error" role="alert">
             {t("support-invalid-query")}
           </p>
         </Show>
       </form>
       <Switch>
         <Match when={result() === null && loading()}>
-          <AsyncState kind="loading" title={t("data-loading")} detail="" />
+          <AsyncState kind="loading" title={t("data-loading")} />
         </Match>
         <Match when={result() === null && !invalidUser() && !addressUserTooLong()}>
-          <p class="admin-panel__note">{t("support-idle")}</p>
+          <AsyncState kind="idle" variant="embedded" title={t("support-idle")} />
         </Match>
         <Match when={failed()}>
-          {(failure) => (
-            <AsyncState kind="error" title={adminApiErrorMessage(failure().code)} detail="" />
-          )}
+          {(failure) => <AsyncState kind="error" title={adminApiErrorMessage(failure().code)} />}
         </Match>
         <Match when={bundle()}>
           {(value) => (

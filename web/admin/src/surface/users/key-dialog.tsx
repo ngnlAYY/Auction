@@ -1,7 +1,7 @@
 // 一次性登录 Key 的脱敏封装、命令回执构造与展示弹窗；不依赖用户管理表单或 API 模块。
 
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
@@ -89,12 +89,14 @@ export function AdminUserGeneratedKeyDialog(props: {
         <p>{t("admin-users-generated-key-warning")}</p>
         <code>{props.generated.reveal()}</code>
         <Show when={copyState() === "failed"}>
-          <p role="alert">{t("admin-users-generated-key-copy-failed")}</p>
+          <p class="ui-field-message ui-field-message--error" role="alert">
+            {t("admin-users-generated-key-copy-failed")}
+          </p>
         </Show>
-        <div class="admin-shell__dialog-actions">
+        <DialogActions>
           <button
             type="button"
-            class="admin-btn-primary"
+            class="ui-button ui-button--primary"
             autofocus={true}
             onClick={() => void copyKey()}
           >
@@ -102,10 +104,10 @@ export function AdminUserGeneratedKeyDialog(props: {
               ? t("admin-users-generated-key-copied")
               : t("admin-users-generated-key-copy")}
           </button>
-          <button type="button" onClick={() => props.onClose()}>
+          <button type="button" class="ui-button" onClick={() => props.onClose()}>
             {t("admin-users-generated-key-dismiss")}
           </button>
-        </div>
+        </DialogActions>
       </div>
     </Dialog>
   );

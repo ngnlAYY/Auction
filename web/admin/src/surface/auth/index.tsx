@@ -6,6 +6,8 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { useRouter } from "@auction/web-shared/router";
 import { useAppBootReady } from "@auction/web-shared/ui/bootstrap";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import { createContext, For, Match, Show, Switch } from "solid-js";
 import type { AdminReadinessState } from "../../api/status";
@@ -14,6 +16,7 @@ import type { AdminReadinessResource } from "../index";
 import { adminApiErrorMessage } from "../presentation";
 import { restoreInitialAdminLocation } from "../router";
 import { useSession } from "./effects";
+import { AdminAuthFrame } from "./frame";
 import { KeyVisibilityContext } from "./key-visibility";
 import { AdminLogin } from "./login";
 import { AdminLoginRedirect, AdminReturnRedirect } from "./redirect";
@@ -114,39 +117,39 @@ export function AdminShell() {
             )}
           </Match>
           <Match when={snapshot().error !== null}>
-            <main class="admin-login-page">
-              <section
-                class="admin-login-card"
-                role="alert"
-                aria-labelledby="admin-session-error-title"
-              >
-                <h1 id="admin-session-error-title">{t("page-login-title")}</h1>
-                <p class="admin-panel__note">{adminApiErrorMessage(snapshot().error ?? "")}</p>
-                <button type="button" onClick={() => recheck()}>
-                  {t("admin-retry")}
-                </button>
-              </section>
-            </main>
+            <AdminAuthFrame mainClass="admin-login-page">
+              <div class="admin-login-card">
+                <PageHeader title={t("page-login-title")} />
+                <AsyncState
+                  variant="embedded"
+                  kind="error"
+                  title={adminApiErrorMessage(snapshot().error ?? "")}
+                  retry={{ label: t("admin-retry"), onRetry: () => recheck() }}
+                />
+              </div>
+            </AdminAuthFrame>
           </Match>
           <Match when={logoutRecovery()}>
             {(recovery) => (
-              <main class="admin-login-page">
+              <AdminAuthFrame mainClass="admin-login-page">
                 <LogoutRecovery
                   busy={recovery().busy}
                   onContinue={continueLogout}
                   onStay={stayAfterLogout}
                 />
-              </main>
+              </AdminAuthFrame>
             )}
           </Match>
           <Match when={snapshot().loggedOut}>
             <Show when={isLoginPath()} fallback={<AdminLoginRedirect />}>
-              <AdminLogin
-                submitting={snapshot().loginPending}
-                loginError={snapshot().loginError}
-                onEdit={() => dispatch({ kind: "login_input_changed" })}
-                onSubmit={submitLogin}
-              />
+              <AdminAuthFrame mainClass="admin-login-page" labelledBy="admin-login-title">
+                <AdminLogin
+                  submitting={snapshot().loginPending}
+                  loginError={snapshot().loginError}
+                  onEdit={() => dispatch({ kind: "login_input_changed" })}
+                  onSubmit={submitLogin}
+                />
+              </AdminAuthFrame>
             </Show>
           </Match>
         </Switch>

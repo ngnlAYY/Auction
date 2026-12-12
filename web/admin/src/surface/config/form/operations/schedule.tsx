@@ -160,9 +160,10 @@ function TimeField(props: { readonly path: string; readonly label: string }): JS
   });
   const errorId = `${fieldId(props.path)}-error`;
   return (
-    <label class="admin-runtime-field">
-      <span>{props.label}</span>
+    <label class="ui-field admin-runtime-field">
+      <span class="ui-field__label">{props.label}</span>
       <input
+        class="ui-input"
         id={fieldId(props.path)}
         type="time"
         step="60"
@@ -181,7 +182,7 @@ function TimeField(props: { readonly path: string; readonly label: string }): JS
       />
       <Show when={error()}>
         {(text) => (
-          <small id={errorId} class="admin-config-field-error">
+          <small id={errorId} class="ui-field__error">
             {text()}
           </small>
         )}

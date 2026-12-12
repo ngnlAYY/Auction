@@ -391,7 +391,7 @@ export function ErrorSummary(props: { readonly issues: readonly FieldIssue[] }):
   return (
     <section
       id="runtime-errors"
-      class="admin-config-errors"
+      class="ui-notice ui-notice--danger admin-config-errors"
       tabindex="-1"
       role="alert"
       aria-labelledby="runtime-errors-title"

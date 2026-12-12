@@ -64,7 +64,7 @@ function expectPageFailure({ document }: Fixture): void {
   const main = required(document.getElementById("admin-content"), "认证页面出口");
   const banner = main
     .querySelectorAll('[role="alert"]')
-    .find((node) => node.textContent === LOAD_ERROR);
+    .find((node) => node.querySelector(".ui-async-state__title")?.textContent === LOAD_ERROR);
   expect(banner).toBeDefined();
   expect(button(document, REFRESH)?.hasAttribute("disabled")).toBe(false);
   expect(dashboardLink(document)).toBeDefined();

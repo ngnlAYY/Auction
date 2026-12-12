@@ -2,7 +2,7 @@
 
 import type { AdminWorkerRestartStateDto } from "@auction/contracts/dto/admin/rules";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, For, onCleanup, Show, useContext } from "solid-js";
@@ -364,8 +364,8 @@ export function RuntimeConfigDocument(): JSX.Element {
               <p
                 class={
                   state() === "restart_required"
-                    ? "admin-panel__note admin-runtime-config__restart"
-                    : "admin-panel__note"
+                    ? "ui-panel__note admin-runtime-config__restart"
+                    : "ui-panel__note"
                 }
               >
                 {workerRestartMessage(state())}
@@ -376,12 +376,12 @@ export function RuntimeConfigDocument(): JSX.Element {
         <PendingCommandPanel owner={pending} />
         <div role="status">
           <Show when={notice()?.kind === "saved"}>
-            <p class="admin-panel__note action-feedback action-feedback--success">
+            <p class="ui-field-message ui-field-message--success">
               {noticeText({ kind: "saved" })}
             </p>
           </Show>
           <Show when={restartRequired() || readRequiresRestart()}>
-            <p class="admin-panel__note admin-runtime-config__restart">
+            <p class="ui-panel__note admin-runtime-config__restart">
               {t("admin-runtime-restart-required")}
             </p>
           </Show>
@@ -432,8 +432,8 @@ export function RuntimeConfigDocument(): JSX.Element {
                     <p
                       class={
                         current().kind === "validated"
-                          ? "admin-panel__note action-feedback action-feedback--success"
-                          : "admin-panel__note action-feedback action-feedback--error"
+                          ? "ui-field-message ui-field-message--success"
+                          : "ui-field-message ui-field-message--error"
                       }
                       role={current().kind === "validated" ? "status" : "alert"}
                     >
@@ -441,9 +441,9 @@ export function RuntimeConfigDocument(): JSX.Element {
                     </p>
                   )}
                 </Show>
-                <div class="admin-panel__actions">
+                <div class="ui-toolbar">
                   <button
-                    class="admin-btn-secondary"
+                    class="ui-button"
                     type="button"
                     disabled={frozen()}
                     onClick={() => {
@@ -459,15 +459,11 @@ export function RuntimeConfigDocument(): JSX.Element {
                   >
                     {t("admin-runtime-reload")}
                   </button>
-                  <button
-                    class="admin-btn-secondary"
-                    type="submit"
-                    disabled={frozen() || !matchesBaseline()}
-                  >
+                  <button class="ui-button" type="submit" disabled={frozen() || !matchesBaseline()}>
                     {busy() ? t("admin-action-working") : t("admin-runtime-validate")}
                   </button>
                   <button
-                    class="admin-btn-primary"
+                    class="ui-button ui-button--primary"
                     type="button"
                     disabled={!canUpdate()}
                     onClick={onUpdate}
@@ -486,7 +482,7 @@ export function RuntimeConfigDocument(): JSX.Element {
                       busy={busy()}
                       onClose={() => updateConfirmOpen.set(false)}
                     >
-                      <p class="admin-panel__note">
+                      <p class="ui-panel__note">
                         {t("admin-runtime-update-confirm-summary", {
                           fingerprint: pendingCommand().fingerprint,
                           fields: configChanges().length,
@@ -496,24 +492,24 @@ export function RuntimeConfigDocument(): JSX.Element {
                         changes={configChanges()}
                         pendingRestart={restartRequired()}
                       />
-                      <div class="admin-shell__dialog-actions">
+                      <DialogActions>
                         <button
-                          class="admin-btn-danger"
-                          type="button"
-                          disabled={frozen() || !canConfirm()}
-                          onClick={onConfirmUpdate}
-                        >
-                          {busy() ? t("admin-action-working") : t("admin-users-action-confirm")}
-                        </button>
-                        <button
-                          class="admin-btn-secondary"
+                          class="ui-button"
                           type="button"
                           disabled={busy()}
                           onClick={() => updateConfirmOpen.set(false)}
                         >
                           {t("admin-users-action-cancel")}
                         </button>
-                      </div>
+                        <button
+                          class="ui-button ui-button--danger"
+                          type="button"
+                          disabled={frozen() || !canConfirm()}
+                          onClick={onConfirmUpdate}
+                        >
+                          {busy() ? t("admin-action-working") : t("admin-users-action-confirm")}
+                        </button>
+                      </DialogActions>
                       {/* 常驻播报区域随本轮读取更新，取消后可在页面上重试。 */}
                       <div role="status" aria-atomic="true">
                         {confirmationReadFeedback()}
@@ -536,23 +532,19 @@ export function RuntimeConfigDocument(): JSX.Element {
             onClose={() => reloadConfirmOpen.set(false)}
           >
             <p>{t("admin-runtime-discard-detail")}</p>
-            <div class="admin-shell__dialog-actions">
-              <button
-                class="admin-btn-secondary"
-                type="button"
-                onClick={() => reloadConfirmOpen.set(false)}
-              >
+            <DialogActions>
+              <button class="ui-button" type="button" onClick={() => reloadConfirmOpen.set(false)}>
                 {t("admin-runtime-keep-editing")}
               </button>
               <button
-                class="admin-btn-danger"
+                class="ui-button ui-button--danger"
                 type="button"
                 disabled={frozen()}
                 onClick={discardAndReload}
               >
                 {t("admin-runtime-discard-reload")}
               </button>
-            </div>
+            </DialogActions>
           </Dialog>
         </Show>
       </FormIssuesContext>

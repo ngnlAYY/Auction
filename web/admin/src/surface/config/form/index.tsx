@@ -219,7 +219,7 @@ export function RuntimeConfigFields(props: {
           <ListenerSection />
 
           <RuntimeSection title={t("admin-runtime-section-security")} open={false}>
-            <p class="admin-runtime-section-warning">{t("admin-runtime-security-warning")}</p>
+            <p class="ui-notice ui-notice--warning">{t("admin-runtime-security-warning")}</p>
             <div class="admin-runtime-field-grid">
               <SwitchField
                 path="security.allowed_origins_enabled"

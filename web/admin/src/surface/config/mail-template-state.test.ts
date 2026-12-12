@@ -366,11 +366,11 @@ test("保存回执在随后的列表读取失败后仍然保留", async () => {
   clickButton(page.root, "确认");
   await settle();
   expect(noticeLine(page.root, "alert", ".ui-async-state__title", UNAVAILABLE)).not.toBeNull();
-  expect(noticeLine(page.root, "status", ".admin-shell__banner", SAVED_BANNER)).not.toBeNull();
+  expect(noticeLine(page.root, "status", ".ui-notice--success", SAVED_BANNER)).not.toBeNull();
   clickButton(page.root, "刷新");
   await settle();
   expect(page.root.textContent).not.toContain(UNAVAILABLE);
-  expect(noticeLine(page.root, "status", ".admin-shell__banner", SAVED_BANNER)).not.toBeNull();
+  expect(noticeLine(page.root, "status", ".ui-notice--success", SAVED_BANNER)).not.toBeNull();
   expect(page.requests.map(({ method }) => method)).toEqual(["GET", "PUT", "GET", "GET"]);
 });
 

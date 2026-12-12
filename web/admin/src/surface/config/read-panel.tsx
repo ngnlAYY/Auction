@@ -17,7 +17,7 @@ export function ReadFeedbackPanel(props: {
   return (
     <Switch>
       <Match when={props.feedback?.kind === "conflict"}>
-        <p class="admin-panel__note action-feedback action-feedback--error" role="alert">
+        <p class="ui-field-message ui-field-message--error" role="alert">
           {props.feedback?.title}
         </p>
       </Match>
@@ -26,9 +26,8 @@ export function ReadFeedbackPanel(props: {
           <AsyncState
             kind={feedback().kind === "error" ? "error" : "loading"}
             title={feedback().title}
-            detail=""
             {...(feedback().kind === "error"
-              ? { retryLabel: t("admin-retry"), onRetry: props.onRetry }
+              ? { retry: { label: t("admin-retry"), onRetry: props.onRetry } }
               : {})}
           />
         )}

@@ -183,17 +183,18 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
   return (
     <>
       <form
-        class="admin-credentials-import"
+        class="ui-panel admin-credentials-import"
         aria-busy={busy() ? "true" : "false"}
         method="post"
         novalidate
         aria-describedby={unknown() ? "import-unknown-help" : undefined}
         onSubmit={onSubmit}
       >
-        <h2>{t("admin-credentials-create-title")}</h2>
-        <label for="import-kind">
-          {t("admin-credentials-kind")}
+        <h2 class="ui-panel__title">{t("admin-credentials-create-title")}</h2>
+        <label class="ui-field" for="import-kind">
+          <span class="ui-field__label">{t("admin-credentials-kind")}</span>
           <select
+            class="ui-input ui-input--select"
             id="import-kind"
             name="kind"
             autocomplete="off"
@@ -210,9 +211,10 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
             <option value="forum_cookie">{t("admin-credentials-kind-forum")}</option>
           </select>
         </label>
-        <label for="import-label">
-          {t("admin-credentials-label")}
+        <label class="ui-field" for="import-label">
+          <span class="ui-field__label">{t("admin-credentials-label")}</span>
           <input
+            class="ui-input"
             id="import-label"
             name="label"
             autocomplete="off"
@@ -238,9 +240,10 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
           />
         </label>
         <CredentialFieldError id="import-label-error" issue={fields.error("label")} />
-        <label for="import-world">
-          {t("admin-credentials-world")}
+        <label class="ui-field" for="import-world">
+          <span class="ui-field__label">{t("admin-credentials-world")}</span>
           <select
+            class="ui-input ui-input--select"
             id="import-world"
             name="world"
             autocomplete="off"
@@ -259,9 +262,10 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
           </select>
         </label>
         <Show when={kind() === "mail_cookie"}>
-          <label for="import-player-name">
-            {t("admin-credentials-player-name")}
+          <label class="ui-field" for="import-player-name">
+            <span class="ui-field__label">{t("admin-credentials-player-name")}</span>
             <input
+              class="ui-input"
               id="import-player-name"
               name="player_name"
               type="text"
@@ -292,12 +296,15 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
               }}
             />
           </label>
-          <p id="import-player-name-help">{t("admin-credentials-player-name-help")}</p>
+          <p id="import-player-name-help" class="ui-field__hint">
+            {t("admin-credentials-player-name-help")}
+          </p>
           <CredentialFieldError id="import-player-name-error" issue={fields.error("player_name")} />
         </Show>
-        <label for="import-source">
-          {t("admin-credentials-source")}
+        <label class="ui-field" for="import-source">
+          <span class="ui-field__label">{t("admin-credentials-source")}</span>
           <select
+            class="ui-input ui-input--select"
             id="import-source"
             name="source"
             autocomplete="off"
@@ -320,14 +327,17 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
             <option value="forum_login">{t("admin-credentials-source-login")}</option>
           </select>
         </label>
-        <p id="import-source-help">{t("admin-credentials-source-help")}</p>
+        <p id="import-source-help" class="ui-field__hint">
+          {t("admin-credentials-source-help")}
+        </p>
         <Show
           when={source() === "cookie"}
           fallback={
             <>
-              <label for="import-username">
-                {t("admin-credentials-login-username")}
+              <label class="ui-field" for="import-username">
+                <span class="ui-field__label">{t("admin-credentials-login-username")}</span>
                 <input
+                  class="ui-input"
                   id="import-username"
                   name="username"
                   type="text"
@@ -361,9 +371,10 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
                 />
               </label>
               <CredentialFieldError id="import-username-error" issue={fields.error("username")} />
-              <label for="current-password">
-                {t("admin-credentials-login-password")}
+              <label class="ui-field" for="current-password">
+                <span class="ui-field__label">{t("admin-credentials-login-password")}</span>
                 <input
+                  class="ui-input"
                   id="current-password"
                   name="password"
                   type="password"
@@ -397,13 +408,16 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
                 />
               </label>
               <CredentialFieldError id="import-password-error" issue={fields.error("password")} />
-              <p id="import-login-help">{t("admin-credentials-login-help")}</p>
+              <p id="import-login-help" class="ui-field__hint">
+                {t("admin-credentials-login-help")}
+              </p>
             </>
           }
         >
-          <label for={credentialFieldId("secret")}>
-            {t("admin-credentials-secret")}
+          <label class="ui-field" for={credentialFieldId("secret")}>
+            <span class="ui-field__label">{t("admin-credentials-secret")}</span>
             <input
+              class="ui-input"
               id={credentialFieldId("secret")}
               name="cookie"
               type="password"
@@ -436,7 +450,9 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
             />
           </label>
           <CredentialFieldError id="import-secret-error" issue={fields.error("secret")} />
-          <p id="import-secret-help">{t("admin-credentials-secret-help")}</p>
+          <p id="import-secret-help" class="ui-field__hint">
+            {t("admin-credentials-secret-help")}
+          </p>
         </Show>
         <Show when={unknown()}>
           <p id="import-unknown-help" role="status">
@@ -448,15 +464,15 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
             <p
               class={
                 credentialFeedbackIsSuccess(current())
-                  ? "action-feedback action-feedback--success"
-                  : "action-feedback action-feedback--error"
+                  ? "ui-field-message ui-field-message--success"
+                  : "ui-field-message ui-field-message--error"
               }
             >
               {credentialFeedbackMessage(current())}
             </p>
           )}
         </Show>
-        <button type="submit" class="admin-btn-primary" disabled={blocked()}>
+        <button type="submit" class="ui-button ui-button--primary" disabled={blocked()}>
           {busy()
             ? t("admin-action-working")
             : source() === "forum_login"

@@ -1,4 +1,4 @@
-@layer foundation, surface, desktop, mobile;
+@layer foundation, surface, desktop, mobile, page;
 
 /* 手机与触控适配只改变布局，不挂载第二份页面、表单或未决命令。 */
 @layer mobile {
@@ -40,14 +40,6 @@
 @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
   .admin-console .console-body {
     flex-direction: column;
-  }
-
-  .admin-shell__nav-toggle {
-    display: inline-flex;
-    align-items: center;
-    margin-inline-start: auto;
-    flex: none;
-    white-space: nowrap;
   }
 
   .admin-shell__nav--mobile {
@@ -192,21 +184,6 @@
 }
 /* 手机工作区：重排表外表单和动作；业务表由各自的窄屏卡片规则重排，行顺序保持原样。 */
 @media screen and (max-width: 48rem) {
-  .admin-login-card {
-    inline-size: 100%;
-    margin-block: var(--space-5);
-    margin-inline: auto;
-    padding-inline: var(--space-3);
-  }
-
-  .admin-panel__actions {
-    gap: var(--space-3);
-  }
-
-  .admin-panel__actions label {
-    min-inline-size: 0;
-    max-inline-size: 100%;
-  }
 
   .admin-users-filter,
   .admin-users-renames-filter,
@@ -218,7 +195,7 @@
     gap: var(--space-3);
   }
 
-  .admin-users-filter label,
+  .admin-users-filter > .ui-field,
   .admin-users-renames-filter label,
   .admin-delivery-filter label,
   .admin-delivery-lookup label,
@@ -315,7 +292,7 @@
     min-block-size: var(--size-target);
   }
 
-  .admin-credentials-table td :is(time, .shared-truncated-text) {
+  .admin-credentials-table td :is(time, .ui-truncated-text) {
     white-space: normal;
     overflow-wrap: anywhere;
   }
@@ -390,7 +367,6 @@
     overflow-wrap: anywhere;
   }
 
-  .admin-shell__banner,
   .admin-dashboard-panel,
   .admin-pending,
   .admin-auction-filter > form {
@@ -412,31 +388,17 @@
     min-inline-size: 0;
     inline-size: 100%;
   }
-
-  .admin-panel__actions > label {
-    flex: 1 1 12rem;
-  }
-
-  .admin-panel__actions :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
-    min-inline-size: 0;
-    inline-size: 100%;
-  }
 }
 /* 整个标签承接触控点击，不放大原生复选框本身；仍保留桌面紧凑的只读文字。 */
 @media screen and (max-width: 48rem), screen and (pointer: coarse) {
-  :root {
-    --admin-control-height: var(--size-target);
-  }
-
   .admin-runtime-color-multi__option,
-  .admin-runtime-switch,
   .admin-setup__check {
     min-block-size: var(--size-target);
     align-items: center;
   }
 
   .admin-shell .admin-users-history-trigger,
-.admin-shell .admin-sort-trigger {
+  .admin-shell .ui-table__sort {
     inline-size: 100%;
     min-block-size: var(--size-target);
   }
@@ -455,18 +417,11 @@
     padding-block: var(--space-2);
   }
 
-  /* 顶栏退出按钮文字不折行；语言下拉宽度由共享 console.css 的手机 ticker 规则统一给出。 */
-  .admin-console .console-ticker .admin-shell__logout {
-    min-block-size: var(--size-target);
-    white-space: nowrap;
-  }
-
   .admin-console .console-ticker__right {
     flex-wrap: wrap;
     overflow-x: visible;
   }
 
-  .admin-shell__logout,
   .admin-shell__nav a,
   .admin-rules-tabs button,
   .admin-rules-actions > button,
@@ -479,15 +434,6 @@
 
 /* ===== 控制台外壳内的 Admin 专属规则 ===== */
 @media screen and (max-width: 48rem) {
-  .admin-dashboard-heading {
-    align-items: stretch;
-    gap: var(--space-1) var(--space-2);
-    padding: 0.5rem 0.625rem;
-  }
-
-  .admin-dashboard-heading h1 {
-    font-size: 1.125rem;
-  }
 
   .admin-delivery-filter {
     grid-template-columns: 1fr;
@@ -518,7 +464,7 @@
   }
 
   .admin-dashboard-heading__actions select,
-  .admin-dashboard-heading__actions .admin-btn-secondary {
+  .admin-dashboard-heading__actions .ui-button {
     inline-size: 100%;
   }
 
@@ -670,7 +616,7 @@
     > tbody
     > tr
     > td:not([colspan])
-    > :is(a, span, time, code, strong, small):not([role="tooltip"], .shared-truncated-text--wide, .ui-truncated-text--wide) {
+    > :is(a, span, time, code, strong, small):not([role="tooltip"], .ui-truncated-text--wide) {
     display: inline;
     overflow: visible;
     text-overflow: clip;
@@ -679,7 +625,7 @@
   }
 
   /* 必须保留省略的触发器（metadata、缩写编号）：命中高度做到触控下限，整格可点。 */
-  .admin-shell :is(.admin-card-table, .ui-card-table) > tbody > tr > td:not([colspan]) > :is(.shared-truncated-text, .ui-truncated-text)[data-truncated="true"] {
+  .admin-shell :is(.admin-card-table, .ui-card-table) > tbody > tr > td:not([colspan]) > .ui-truncated-text[data-truncated="true"] {
     display: block;
     min-inline-size: var(--size-target);
     min-block-size: var(--size-target);
@@ -687,7 +633,7 @@
   }
 
   /* 徽章与标签保持块状，避免被上面的 inline 重置压扁。 */
-  .admin-shell :is(.admin-card-table, .ui-card-table) > tbody > tr > td:not([colspan]) > :is(.admin-users-badge, .admin-audit-source, .admin-audit-result, .ui-badge) {
+  .admin-shell :is(.admin-card-table, .ui-card-table) > tbody > tr > td:not([colspan]) > .ui-badge {
     display: inline-block;
     justify-self: start;
   }
@@ -786,7 +732,7 @@
     gap: var(--space-1) var(--space-2);
   }
 
-  .admin-support-summary__facts dd :is(.shared-truncated-text, .ui-truncated-text) {
+  .admin-support-summary__facts dd .ui-truncated-text {
     display: block;
     min-block-size: var(--size-target);
     overflow-wrap: anywhere;
@@ -846,6 +792,16 @@
   .admin-users-table > tbody > tr {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-1) var(--space-3);
+  }
+
+  .admin-rules-tabs > .ui-segmented__item {
+    padding-inline: var(--space-2);
+  }
+
+  /* 卡片单元格是网格，徽章默认被拉成整行宽；贴着内容起点。共享 ui-card-table 应统一处理，第 3 波回收。 */
+  .admin-shell .ui-card-table > tbody > tr > td > .ui-badge {
+    justify-self: start;
+    align-self: start;
   }
 
   .admin-users-table > tbody > tr > td[data-label]:not(.admin-card-table__actions) {
@@ -917,10 +873,6 @@
       flex: 0 1 auto;
     }
 
-    .admin-console .console-ticker .admin-shell__nav-toggle {
-      margin-inline-start: var(--space-2);
-    }
-
     .admin-console .console-ticker__right {
       flex: 1 1 auto;
       flex-wrap: nowrap;
@@ -936,11 +888,7 @@
     padding-inline: var(--space-1);
   }
 
-  .admin-console .console-ticker .admin-shell__nav-toggle {
-    padding-inline: var(--space-2);
-  }
-
-  .admin-console .console-ticker .admin-readiness-status__label {
+  .admin-console .console-ticker .console-status__label {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;
@@ -949,7 +897,7 @@
     white-space: nowrap;
   }
 
-  .admin-console .console-ticker .admin-readiness-status {
+  .admin-console .console-ticker .console-status {
     padding-inline: var(--space-1);
   }
 
@@ -959,10 +907,6 @@
     background-position:
       right 0.625rem top 55%,
       right 0.3125rem top 55%;
-  }
-
-  .admin-console .console-ticker .admin-shell__logout {
-    padding-inline: var(--space-2);
   }
 
   .admin-shell__nav--mobile > .console-nav {

@@ -166,6 +166,7 @@ nav-config = 매개변수 설정
 
 not-found-title = 페이지를 찾을 수 없습니다
 not-found-note = 링크가 올바른지 확인해 주세요.
+not-found-action = 대시보드로 돌아가기
 admin-retry = 재시도
 admin-error-generic = 작업에 실패했습니다. 현재 데이터를 다시 불러온 뒤 재시도하세요.
 admin-error-network = 서버에 연결할 수 없습니다. 연결을 확인한 뒤 재시도하세요.

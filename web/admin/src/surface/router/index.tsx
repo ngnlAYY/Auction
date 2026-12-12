@@ -8,6 +8,8 @@ import {
   useRouter,
   writeLocationPreservingScroll,
 } from "@auction/web-shared/router";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createContext, createEffect, For, untrack, useContext } from "solid-js";
@@ -216,10 +218,14 @@ function currentBrowserSuffix(): string {
  * 地标，也不套用整屏高度的外壳类。 */
 export function NotFoundPage(): JSX.Element {
   return (
-    <section class="admin-panel" aria-labelledby="admin-not-found-title">
-      <h1 id="admin-not-found-title">{t("not-found-title")}</h1>
-      <p class="admin-panel__note">{t("not-found-note")}</p>
-    </section>
+    <div class="ui-page ui-page--narrow">
+      <PageHeader title={t("not-found-title")} headingId="admin-not-found-title" />
+      <AsyncState
+        kind="not-found"
+        title={t("not-found-note")}
+        action={{ label: t("not-found-action"), href: "/" }}
+      />
+    </div>
   );
 }
 

@@ -166,6 +166,7 @@ nav-config = 參數設定
 
 not-found-title = 頁面不存在
 not-found-note = 請檢查連結是否正確。
+not-found-action = 返回儀表板
 admin-retry = 重試
 admin-error-generic = 操作失敗。請重新載入目前資料後再試。
 admin-error-network = 暫時無法連線至伺服器。請檢查網路後重試。

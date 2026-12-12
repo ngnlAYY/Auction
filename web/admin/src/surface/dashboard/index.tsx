@@ -9,6 +9,7 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err } from "@auction/web-shared/result";
 import { useAppBootReady } from "@auction/web-shared/ui/bootstrap";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, onCleanup, Show, useContext } from "solid-js";
@@ -92,34 +93,35 @@ export function page(): JSX.Element {
 
   return (
     <PendingCommandsContext value={pending}>
-      <section class="admin-dashboard-page" aria-labelledby="dashboard-title">
-        <div class="admin-dashboard-heading">
-          <h1 id="dashboard-title">{t("page-dashboard-title")}</h1>
-          <div class="admin-dashboard-heading__actions">
-            <AutoPollControls
-              pollSeconds={pollSeconds()}
-              onChange={(seconds) => {
-                // 开关与间隔变更立即生效并写回地址栏。
-                query.push({ ...queryState(), pollSeconds: seconds });
-              }}
-            />
-            <button type="button" class="admin-btn-secondary" onClick={manualRefresh}>
-              {t("dashboard-refresh")}
-            </button>
-          </div>
-        </div>
+      <section class="ui-page admin-dashboard-page" aria-labelledby="dashboard-title">
+        <PageHeader
+          title={t("page-dashboard-title")}
+          headingId="dashboard-title"
+          actions={
+            <div class="admin-dashboard-heading__actions">
+              <AutoPollControls
+                pollSeconds={pollSeconds()}
+                onChange={(seconds) => {
+                  // 开关与间隔变更立即生效并写回地址栏。
+                  query.push({ ...queryState(), pollSeconds: seconds });
+                }}
+              />
+              <button type="button" class="ui-button" onClick={manualRefresh}>
+                {t("dashboard-refresh")}
+              </button>
+            </div>
+          }
+        />
         <PendingCommandPanel owner={pending} />
         <Show when={state() === undefined}>
-          <AsyncState kind="loading" title={t("dashboard-legacy-loading")} detail="" />
+          <AsyncState kind="loading" title={t("dashboard-legacy-loading")} />
         </Show>
         <Show when={error()}>
           {(code) => (
             <AsyncState
               kind="error"
               title={adminApiErrorMessage(code())}
-              detail=""
-              retryLabel={t("admin-retry")}
-              onRetry={manualRefresh}
+              retry={{ label: t("admin-retry"), onRetry: manualRefresh }}
             />
           )}
         </Show>
@@ -189,7 +191,7 @@ function MailPollerControls(props: MailPollerControlProps): JSX.Element {
     <>
       <div class="admin-dashboard-actions">
         <button
-          class="admin-btn-primary"
+          class="ui-button ui-button--primary"
           type="button"
           disabled={owner.contains("mail-poll-trigger")}
           onClick={() => {
@@ -232,7 +234,7 @@ function MailPollerControls(props: MailPollerControlProps): JSX.Element {
         <For each={pollerButtons()} keyed={(button) => button.polling.mailbox_key}>
           {(button) => (
             <button
-              class="admin-btn-secondary"
+              class="ui-button"
               type="button"
               disabled={
                 !readIsCurrent() ||
@@ -302,7 +304,7 @@ function MailPollerControls(props: MailPollerControlProps): JSX.Element {
       </div>
       <Show when={errorDisplay()}>
         {(message) => (
-          <p class="action-feedback action-feedback--error" role="alert">
+          <p class="ui-field-message ui-field-message--error" role="alert">
             {message()}
           </p>
         )}

@@ -5,6 +5,8 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Notice } from "@auction/web-shared/ui/components/notice";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, Match, Show, Switch, useContext } from "solid-js";
@@ -166,25 +168,24 @@ export function page(kind: AdminDocumentKind): JSX.Element {
 
   return (
     <PendingCommandsContext value={pending}>
-      <section class="admin-rules-page" aria-labelledby="rules-title">
-        <h1 id="rules-title">{kind === "rules" ? t("page-rules-title") : t("page-about-title")}</h1>
-        <p class="admin-rules-intro">
-          {kind === "rules" ? t("admin-rules-description") : t("admin-about-description")}
-        </p>
+      <section class="ui-page admin-rules-page" aria-labelledby="rules-title">
+        <PageHeader
+          title={kind === "rules" ? t("page-rules-title") : t("page-about-title")}
+          headingId="rules-title"
+          lede={kind === "rules" ? t("admin-rules-description") : t("admin-about-description")}
+        />
         <PendingCommandPanel owner={pending} />
         {/* 发布清理草稿后编辑器会卸载，已接受的发布仍由文档页面播报。 */}
         <div role="status">
           <Show when={notice()?.kind === "published"}>
-            <p class="admin-rules-ok">{noticeText({ kind: "published" })}</p>
+            <Notice tone="success">{noticeText({ kind: "published" })}</Notice>
           </Show>
         </div>
-        <Switch fallback={<AsyncState kind="loading" title={t("admin-rules-loading")} detail="" />}>
+        <Switch fallback={<AsyncState kind="loading" title={t("admin-rules-loading")} />}>
           <Match when={missingView()}>
             {(missing) => (
               <>
-                <p class="admin-rules-status" role="status">
-                  {t("admin-rules-missing")}
-                </p>
+                <Notice tone="info">{t("admin-rules-missing")}</Notice>
                 <AdminRulesWorkspace
                   kind={kind}
                   document={missing().document}
@@ -243,9 +244,10 @@ function AdminRulesLoadError(props: {
     <AsyncState
       kind="error"
       title={props.detail}
-      detail=""
-      retryLabel={t("admin-rules-retry")}
-      onRetry={() => advanceCommandReload(props.reloadGeneration)}
+      retry={{
+        label: t("admin-rules-retry"),
+        onRetry: () => advanceCommandReload(props.reloadGeneration),
+      }}
     />
   );
 }

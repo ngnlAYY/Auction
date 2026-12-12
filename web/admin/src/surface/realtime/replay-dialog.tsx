@@ -1,7 +1,7 @@
 // Realtime failure 的 replay 对话框：冻结提交输入，并把结果交给会话命令宿主。
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
@@ -103,36 +103,35 @@ export function RealtimeReplayDialog(props: RealtimeReplayDialogProps): JSX.Elem
       onClose={props.onClose}
     >
       <div class="admin-realtime-dialog">
-        <p class="admin-panel__note">
+        <p class="ui-panel__note">
           {t("realtime-replay-warning", { event_id: props.failure.event_id })}
         </p>
         <div role="status">
           <Show when={props.processed}>
-            <p class="admin-panel__note">{t("realtime-replay-processed")}</p>
+            <p class="ui-panel__note">{t("realtime-replay-processed")}</p>
           </Show>
         </div>
         <div role="alert">
           <Show when={props.readError}>
             {(code) => (
-              <p class="admin-panel__note action-feedback action-feedback--error">
-                {adminApiErrorMessage(code())}
-              </p>
+              <p class="ui-field-message ui-field-message--error">{adminApiErrorMessage(code())}</p>
             )}
           </Show>
         </div>
         <Show when={props.readError !== null}>
           <button
             type="button"
-            class="admin-btn-secondary"
+            class="ui-button"
             disabled={props.readPending}
             onClick={() => props.onRetryRead()}
           >
             {t("admin-retry")}
           </button>
         </Show>
-        <label>
-          {t("realtime-replay-schema")}
+        <label class="ui-field">
+          <span class="ui-field__label">{t("realtime-replay-schema")}</span>
           <input
+            class="ui-input"
             type="number"
             min="1"
             step="1"
@@ -148,9 +147,10 @@ export function RealtimeReplayDialog(props: RealtimeReplayDialogProps): JSX.Elem
             }}
           />
         </label>
-        <label>
-          {t("realtime-replay-payload")}
+        <label class="ui-field">
+          <span class="ui-field__label">{t("realtime-replay-payload")}</span>
           <textarea
+            class="ui-input"
             spellcheck="false"
             disabled={busy()}
             value={props.publicPayload()}
@@ -164,21 +164,23 @@ export function RealtimeReplayDialog(props: RealtimeReplayDialogProps): JSX.Elem
           />
         </label>
         <Show when={props.replayInvalid()}>
-          <p role="alert">{t("realtime-replay-invalid")}</p>
+          <p class="ui-field-message ui-field-message--error" role="alert">
+            {t("realtime-replay-invalid")}
+          </p>
         </Show>
-        <div class="admin-shell__dialog-actions">
-          <button type="button" disabled={submitDisabled()} onClick={submitReplay}>
+        <DialogActions>
+          <button
+            class="ui-button ui-button--primary"
+            type="button"
+            disabled={submitDisabled()}
+            onClick={submitReplay}
+          >
             {t("realtime-replay-submit")}
           </button>
-          <button
-            type="button"
-            class="admin-btn-secondary"
-            disabled={busy()}
-            onClick={props.onClose}
-          >
+          <button type="button" class="ui-button" disabled={busy()} onClick={props.onClose}>
             {t("realtime-replay-cancel")}
           </button>
-        </div>
+        </DialogActions>
       </div>
     </Dialog>
   );

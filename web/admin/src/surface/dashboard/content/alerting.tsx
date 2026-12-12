@@ -7,7 +7,7 @@ import { Show } from "solid-js";
 
 import type { AdminDashboardSnapshot } from "../../../api/dashboard";
 import { formatAdminTime } from "../../presentation";
-import { Badge, Card } from "./widgets";
+import { Badge, Card, DashboardNote } from "./widgets";
 
 /** 告警投递面板的输入；面板保持挂载，随快照更新。 */
 export interface AlertingPanelProps {
@@ -37,12 +37,15 @@ export function AlertingPanel(props: AlertingPanelProps): JSX.Element {
       : t("dashboard-legacy-alerting-status-degraded");
   });
   return (
-    <section class="admin-dashboard-panel" aria-labelledby="dashboard-alerting-title">
+    <section class="ui-panel admin-dashboard-panel" aria-labelledby="dashboard-alerting-title">
       <h2 id="dashboard-alerting-title">{t("dashboard-legacy-alerting-health")}</h2>
       <Show
         when={alerting()}
         fallback={
-          <p class="admin-dashboard-status">{t("dashboard-legacy-alerting-status-unavailable")}</p>
+          <DashboardNote
+            kind="unavailable"
+            text={t("dashboard-legacy-alerting-status-unavailable")}
+          />
         }
       >
         {(data) => (

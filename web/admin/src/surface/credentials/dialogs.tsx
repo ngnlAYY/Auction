@@ -1,6 +1,6 @@
 // 凭据删除确认对话框。
 
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 
@@ -26,10 +26,10 @@ export function CredentialDeleteDialog(props: CredentialDeleteDialogProps): JSX.
       onClose={() => props.onCancel()}
     >
       <p>{t("admin-credentials-delete-warning", { label: props.credential.label })}</p>
-      <div class="admin-shell__dialog-actions">
+      <DialogActions>
         <button
           type="button"
-          class="admin-btn-secondary"
+          class="ui-button"
           disabled={props.busy}
           autofocus={true}
           onClick={() => props.onCancel()}
@@ -38,13 +38,13 @@ export function CredentialDeleteDialog(props: CredentialDeleteDialogProps): JSX.
         </button>
         <button
           type="button"
-          class="admin-btn-danger"
+          class="ui-button ui-button--danger"
           disabled={props.busy || props.blocked}
           onClick={() => props.onConfirm(props.credential)}
         >
           {props.busy ? t("admin-action-working") : t("admin-credentials-action-delete")}
         </button>
-      </div>
+      </DialogActions>
     </Dialog>
   );
 }

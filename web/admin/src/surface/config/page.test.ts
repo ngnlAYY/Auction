@@ -107,7 +107,7 @@ function statusRegion(tree: TestElement, message: string, warning: boolean): Tes
     ),
     `Worker 状态「${message}」`,
   );
-  expect(line.matches(".admin-panel__note")).toBe(true);
+  expect(line.matches(".ui-panel__note")).toBe(true);
   expect(line.matches(".admin-runtime-config__restart")).toBe(warning);
   return required(line.parentElement, "Worker 状态容器");
 }
@@ -224,14 +224,14 @@ test("background_reads_keep_the_edited_field_and_its_error", async () => {
   await settle();
   expect(statusRegion(page.root, WORKER_CONSISTENT, false)).toBe(region);
   expect(statusMutations).toEqual([]);
-  expect(noticeLine(page.root, "alert", ".action-feedback--error", CONFLICT)).not.toBeNull();
+  expect(noticeLine(page.root, "alert", ".ui-field-message--error", CONFLICT)).not.toBeNull();
   expectFieldKept();
   expect(button(page.root, "校验候选配置").hasAttribute("disabled")).toBe(true);
   expect(button(page.root, "写入配置").hasAttribute("disabled")).toBe(true);
   initial.input("60");
   flush();
   expect(initial.getAttribute("aria-invalid")).toBe("false");
-  expect(noticeLine(page.root, "alert", ".action-feedback--error", CONFLICT)).not.toBeNull();
+  expect(noticeLine(page.root, "alert", ".ui-field-message--error", CONFLICT)).not.toBeNull();
   expect(page.requests.map(({ method }) => method)).toEqual(["GET", "GET", "GET"]);
 });
 
@@ -405,7 +405,7 @@ test("config_save_and_restart_receipt_remain_visible_when_the_read_after_save_fa
   await settle();
   expect(reads).toBe(2);
   expect(noticeLine(page.root, "alert", ".ui-async-state__title", UNAVAILABLE)).not.toBeNull();
-  expect(noticeLine(page.root, "status", ".action-feedback--success", saved)).not.toBeNull();
+  expect(noticeLine(page.root, "status", ".ui-field-message--success", saved)).not.toBeNull();
   expect(noticeLine(page.root, "status", ".admin-runtime-config__restart", restart)).not.toBeNull();
   expect(button(page.root, "写入配置").hasAttribute("disabled")).toBe(true);
   expect(statusRegion(page.root, WORKER_RESTART, true)).toBe(region);
@@ -416,7 +416,7 @@ test("config_save_and_restart_receipt_remain_visible_when_the_read_after_save_fa
   await settle();
   expect(reads).toBe(3);
   expect(page.root.textContent).not.toContain(UNAVAILABLE);
-  expect(noticeLine(page.root, "status", ".action-feedback--success", saved)).not.toBeNull();
+  expect(noticeLine(page.root, "status", ".ui-field-message--success", saved)).not.toBeNull();
   expect(noticeLine(page.root, "status", ".admin-runtime-config__restart", restart)).not.toBeNull();
   expect(statusRegion(page.root, WORKER_CONSISTENT, false)).toBe(region);
   expect(statusMutations).toEqual([]);
@@ -496,13 +496,13 @@ test("config_validation_receipt_follows_the_session_draft_across_navigation", as
         });
         expect(page.draft.checkedSignature.peek()).toBe("");
         expect(
-          noticeLine(page.root, "alert", ".action-feedback--error", UNAVAILABLE),
+          noticeLine(page.root, "alert", ".ui-field-message--error", UNAVAILABLE),
         ).not.toBeNull();
       } else {
         expect(page.draft.notice.peek()).toEqual({ kind: "validated" });
         expect(page.draft.checkedSignature.peek()).toBe(signature);
         expect(
-          noticeLine(page.root, "status", ".action-feedback--success", "候选已校验，可以写入。"),
+          noticeLine(page.root, "status", ".ui-field-message--success", "候选已校验，可以写入。"),
         ).not.toBeNull();
       }
       expect(button(page.root, "写入配置").hasAttribute("disabled")).toBe(

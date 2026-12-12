@@ -11,6 +11,7 @@ import type {
   AdminPlayerSupportObligationResponse,
 } from "@auction/contracts/dto/admin/delivery";
 import { Link } from "@auction/web-shared/router";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
@@ -25,18 +26,21 @@ import { adminWorldLabel, formatAdminTime, lotStatusLabel } from "../presentatio
 /** 汇总头部：用户身份与截断提示。 */
 export function summary(bundle: AdminPlayerSupportBundleResponse): JSX.Element {
   return (
-    <section class="admin-panel" aria-labelledby="support-summary-title">
+    <section class="ui-section" aria-labelledby="support-summary-title">
       <h2 id="support-summary-title">{t("support-summary-title")}</h2>
-      <Show when={bundle.user} fallback={<p class="admin-panel__note">{t("support-no-user")}</p>}>
+      <Show
+        when={bundle.user}
+        fallback={<AsyncState kind="empty" variant="embedded" title={t("support-no-user")} />}
+      >
         {(user) => (
           <dl class="admin-support-summary__facts">
             <dt>{t("support-user")}</dt>
             <dd>
-              <TruncatedText value={user().username} portal={true} legacyDom={true} />
+              <TruncatedText value={user().username} portal={true} />
             </dd>
             <dt>{t("support-user-id")}</dt>
             <dd>
-              <TruncatedText value={user().id} portal={true} legacyDom={true} />
+              <TruncatedText value={user().id} portal={true} />
             </dd>
             <dt>{t("support-user-status")}</dt>
             <dd>
@@ -49,7 +53,7 @@ export function summary(bundle: AdminPlayerSupportBundleResponse): JSX.Element {
                 <>
                   <dt>{t("support-user-game-id")}</dt>
                   <dd>
-                    <TruncatedText value={identity()} portal={true} legacyDom={true} />
+                    <TruncatedText value={identity()} portal={true} />
                   </dd>
                 </>
               )}
@@ -58,7 +62,7 @@ export function summary(bundle: AdminPlayerSupportBundleResponse): JSX.Element {
         )}
       </Show>
       <Show when={bundle.truncated}>
-        <p class="admin-panel__note" role="status">
+        <p class="ui-panel__note" role="status">
           {t("support-truncated")}
         </p>
       </Show>
@@ -84,8 +88,8 @@ export function bids(bids: readonly AdminPlayerSupportBidResponse[]): JSX.Elemen
       <Show
         when={bids.length === 0}
         fallback={
-          <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table admin-card-table admin-support-table">
+          <div class="ui-table-wrap">
+            <table class="ui-table ui-card-table admin-support-table">
               <TableColumns layout="admin-support-bids" widths={[18, 10, 10, 12, 12, 18, 20]} />
               <thead>
                 <tr>
@@ -102,7 +106,7 @@ export function bids(bids: readonly AdminPlayerSupportBidResponse[]): JSX.Elemen
                 <For each={bids} keyed={false}>
                   {(bid) => (
                     <tr>
-                      <td class="admin-card-table__full" data-label={t("support-lot")}>
+                      <td class="ui-card-table__full" data-label={t("support-lot")}>
                         {lotLink(bid().auction_id, bid().lot_id)}
                       </td>
                       <td data-label={t("support-world")}>{adminWorldLabel(bid().world_id)}</td>
@@ -125,7 +129,7 @@ export function bids(bids: readonly AdminPlayerSupportBidResponse[]): JSX.Elemen
           </div>
         }
       >
-        <p class="admin-panel__note">{t("support-empty")}</p>
+        <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
       </Show>
     </SupportSection>
   );
@@ -142,8 +146,8 @@ export function deals(deals: readonly AdminPlayerSupportDealResponse[]): JSX.Ele
       <Show
         when={deals.length === 0}
         fallback={
-          <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table admin-card-table admin-support-table">
+          <div class="ui-table-wrap">
+            <table class="ui-table ui-card-table admin-support-table">
               <TableColumns layout="admin-support-deals" widths={[18, 26, 10, 10, 14, 22]} />
               <thead>
                 <tr>
@@ -159,15 +163,11 @@ export function deals(deals: readonly AdminPlayerSupportDealResponse[]): JSX.Ele
                 <For each={deals} keyed={false}>
                   {(deal) => (
                     <tr>
-                      <td class="admin-card-table__full" data-label={t("support-lot")}>
+                      <td class="ui-card-table__full" data-label={t("support-lot")}>
                         {lotLink(deal().auction_id, deal().lot_id)}
                       </td>
                       <td data-label={t("support-equipment")}>
-                        <TruncatedText
-                          value={deal().equipment_name}
-                          portal={true}
-                          legacyDom={true}
-                        />
+                        <TruncatedText value={deal().equipment_name} portal={true} />
                       </td>
                       <td data-label={t("support-world")}>{adminWorldLabel(deal().world_id)}</td>
                       <td data-label={t("support-lot-number")}>{deal().lot_number}</td>
@@ -187,7 +187,7 @@ export function deals(deals: readonly AdminPlayerSupportDealResponse[]): JSX.Ele
           </div>
         }
       >
-        <p class="admin-panel__note">{t("support-empty")}</p>
+        <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
       </Show>
     </SupportSection>
   );
@@ -205,8 +205,8 @@ export function obligations(
       <Show
         when={obligations.length === 0}
         fallback={
-          <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table admin-card-table admin-support-table">
+          <div class="ui-table-wrap">
+            <table class="ui-table ui-card-table admin-support-table">
               <TableColumns
                 layout="admin-support-obligations"
                 widths={[18, 16, 10, 12, 12, 14, 18]}
@@ -226,12 +226,8 @@ export function obligations(
                 <For each={obligations} keyed={false}>
                   {(obligation) => (
                     <tr>
-                      <td class="admin-card-table__full" data-label={t("support-obligation")}>
-                        <TruncatedText
-                          value={obligation().obligation_id}
-                          portal={true}
-                          legacyDom={true}
-                        />
+                      <td class="ui-card-table__full" data-label={t("support-obligation")}>
+                        <TruncatedText value={obligation().obligation_id} portal={true} />
                       </td>
                       <td data-label={t("support-kind")}>
                         <code>{obligation().obligation_kind}</code>
@@ -250,7 +246,7 @@ export function obligations(
                           {(state) => <code>{state()}</code>}
                         </Show>
                         <Show when={obligation().fulfillment_error_code !== null}>
-                          <span class="admin-panel__note">
+                          <span class="ui-panel__note">
                             {" "}
                             ({obligation().fulfillment_error_code})
                           </span>
@@ -273,7 +269,7 @@ export function obligations(
           </div>
         }
       >
-        <p class="admin-panel__note">{t("support-empty")}</p>
+        <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
       </Show>
     </SupportSection>
   );
@@ -289,8 +285,8 @@ export function deliveries(deliveries: readonly Delivery[]): JSX.Element {
       <Show
         when={deliveries.length === 0}
         fallback={
-          <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table admin-card-table admin-support-table">
+          <div class="ui-table-wrap">
+            <table class="ui-table ui-card-table admin-support-table">
               <TableColumns
                 layout="admin-support-deliveries"
                 widths={[10, 20, 14, 12, 12, 12, 20]}
@@ -310,17 +306,13 @@ export function deliveries(deliveries: readonly Delivery[]): JSX.Element {
                 <For each={deliveries} keyed={false}>
                   {(delivery) => (
                     <tr>
-                      <td class="admin-card-table__full" data-label={t("delivery-id")}>
+                      <td class="ui-card-table__full" data-label={t("delivery-id")}>
                         <Link href={`/deliveries/${delivery().id}`}>
                           {Array.from(delivery().id).slice(0, 8).join("")}
                         </Link>
                       </td>
                       <td data-label={t("delivery-to")}>
-                        <TruncatedText
-                          value={delivery().recipient}
-                          portal={true}
-                          legacyDom={true}
-                        />
+                        <TruncatedText value={delivery().recipient} portal={true} />
                       </td>
                       <td data-label={t("delivery-template")}>
                         {delivery().template ?? t("value-empty")}
@@ -361,7 +353,7 @@ export function deliveries(deliveries: readonly Delivery[]): JSX.Element {
           </div>
         }
       >
-        <p class="admin-panel__note">{t("support-empty")}</p>
+        <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
       </Show>
     </SupportSection>
   );
@@ -379,8 +371,8 @@ export function notifications(
       <Show
         when={notifications.length === 0}
         fallback={
-          <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table admin-card-table admin-support-table">
+          <div class="ui-table-wrap">
+            <table class="ui-table ui-card-table admin-support-table">
               <TableColumns
                 layout="admin-support-notifications"
                 widths={[18, 10, 14, 12, 12, 18, 16]}
@@ -400,12 +392,8 @@ export function notifications(
                 <For each={notifications} keyed={false}>
                   {(notification) => (
                     <tr>
-                      <td class="admin-card-table__full" data-label={t("support-notification")}>
-                        <TruncatedText
-                          value={notification().notification_id}
-                          portal={true}
-                          legacyDom={true}
-                        />
+                      <td class="ui-card-table__full" data-label={t("support-notification")}>
+                        <TruncatedText value={notification().notification_id} portal={true} />
                       </td>
                       <td data-label={t("support-channel")}>
                         <code>{notification().channel}</code>
@@ -441,7 +429,7 @@ export function notifications(
           </div>
         }
       >
-        <p class="admin-panel__note">{t("support-empty")}</p>
+        <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
       </Show>
     </SupportSection>
   );
@@ -458,7 +446,7 @@ interface SupportSectionProps {
 /** 支持分区外壳：details 折叠，summary 里显示标题与条数；手机上只默认展开出价与成交。 */
 function SupportSection(props: SupportSectionProps): JSX.Element {
   return (
-    <section class="admin-panel admin-support-section" aria-labelledby={props.id}>
+    <section class="ui-section admin-support-section" aria-labelledby={props.id}>
       <details class="admin-support-section__details" open={props.open === true}>
         <summary class="admin-support-section__summary">
           <h2 id={props.id}>{props.title}</h2>
@@ -474,7 +462,7 @@ function SupportSection(props: SupportSectionProps): JSX.Element {
 function lotLink(auctionId: string, lotId: string): JSX.Element {
   return (
     <Link href={`/auctions/${auctionId}/lots`}>
-      <TruncatedText value={lotId} focusable={false} portal={true} legacyDom={true} />
+      <TruncatedText value={lotId} focusable={false} portal={true} />
     </Link>
   );
 }

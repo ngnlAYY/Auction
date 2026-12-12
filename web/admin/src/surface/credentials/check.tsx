@@ -47,6 +47,7 @@ export function CredentialCheckAction(props: CredentialCheckActionProps): JSX.El
     <>
       <button
         type="button"
+        class="ui-button ui-button--sm"
         disabled={props.busy() || props.blocked}
         aria-busy={checking() ? "true" : "false"}
         aria-describedby={describedBy()}

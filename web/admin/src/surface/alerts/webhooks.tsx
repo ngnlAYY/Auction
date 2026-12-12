@@ -4,6 +4,7 @@ import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err } from "@auction/web-shared/result";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -64,26 +65,23 @@ export function WebhookTable(props: { readonly refresh: Cell<number> }): JSX.Ele
   return (
     <Switch>
       <Match when={loadingView()}>
-        <p class="admin-panel__note">{t("alert-webhooks-loading")}</p>
+        <AsyncState kind="loading" variant="embedded" title={t("alert-webhooks-loading")} />
       </Match>
       <Match when={unavailableView()}>
-        <p class="admin-panel__note">{t("alert-webhooks-unavailable")}</p>
+        <AsyncState kind="unavailable" variant="embedded" title={t("alert-webhooks-unavailable")} />
       </Match>
       <Match when={emptyView()}>
         <section>
           <h3>{t("alert-webhooks-title")}</h3>
-          <p class="admin-panel__note">{t("alert-webhooks-empty")}</p>
+          <AsyncState kind="empty" variant="embedded" title={t("alert-webhooks-empty")} />
         </section>
       </Match>
       <Match when={entriesView()}>
         {(current) => (
           <section>
             <h3>{t("alert-webhooks-title")}</h3>
-            <div class="admin-shell__table-wrap">
-              <table
-                class="admin-shell__table admin-card-table"
-                aria-label={t("alert-webhooks-title")}
-              >
+            <div class="ui-table-wrap">
+              <table class="ui-table ui-card-table" aria-label={t("alert-webhooks-title")}>
                 <thead>
                   <tr>
                     <th scope="col">{t("alert-webhooks-status")}</th>

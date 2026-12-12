@@ -8,7 +8,7 @@ import type { AdminDashboardSnapshot } from "../../../api/dashboard";
 import { tableValue } from "../../label-table";
 import { adminWorldLabel } from "../../presentation";
 import type { DashboardDerived, DashboardTone } from "./derived";
-import { Badge, Card } from "./widgets";
+import { Badge, Card, DashboardNote } from "./widgets";
 
 /** 恢复健康面板的输入；面板保持挂载，随快照与共享派生值更新。 */
 export interface RecoveryPanelProps {
@@ -22,12 +22,15 @@ export function RecoveryPanel(props: RecoveryPanelProps): JSX.Element {
   const recoveryState = createValueMemo(() => props.derived.recoveryState);
   const recoveryStatus = createValueMemo(() => props.derived.recoveryStatus);
   return (
-    <section class="admin-dashboard-panel" aria-labelledby="dashboard-recovery-title">
+    <section class="ui-panel admin-dashboard-panel" aria-labelledby="dashboard-recovery-title">
       <h2 id="dashboard-recovery-title">{t("dashboard-legacy-recovery-health")}</h2>
       <Show
         when={recovery()}
         fallback={
-          <p class="admin-dashboard-status">{t("dashboard-legacy-recovery-status-unavailable")}</p>
+          <DashboardNote
+            kind="unavailable"
+            text={t("dashboard-legacy-recovery-status-unavailable")}
+          />
         }
       >
         {(data) => (

@@ -6,6 +6,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { err } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Match, onCleanup, Show, Switch } from "solid-js";
@@ -84,14 +85,18 @@ export function page(): JSX.Element {
 
   return (
     <PendingCommandsContext value={pending}>
-      <section class="admin-alert-console-page" aria-labelledby="alert-console-title">
-        <h1 id="alert-console-title">{t("page-alerts-title")}</h1>
-        <p class="admin-alert-console__hint">{t("alert-console-hint")}</p>
+      <section class="ui-page admin-alert-console-page" aria-labelledby="alert-console-title">
+        <PageHeader
+          title={t("page-alerts-title")}
+          headingId="alert-console-title"
+          lede={t("alert-console-hint")}
+        />
         <PendingCommandPanel owner={pending} />
-        <div class="admin-alert-console__filters">
-          <label>
-            {t("alert-console-status")}
+        <div class="ui-toolbar admin-alert-console__filters">
+          <label class="ui-field">
+            <span class="ui-field__label">{t("alert-console-status")}</span>
             <select
+              class="ui-input ui-input--select"
               value={queryState().status}
               onChange={(event) => {
                 // 未知值不改变筛选；切换筛选回到第一页，避免落在不存在的深页。
@@ -112,8 +117,8 @@ export function page(): JSX.Element {
             <p
               class={
                 adminActionFeedbackIsSuccess(feedback())
-                  ? "action-feedback action-feedback--success"
-                  : "action-feedback action-feedback--error"
+                  ? "ui-field-message ui-field-message--success"
+                  : "ui-field-message ui-field-message--error"
               }
               role={adminActionFeedbackIsSuccess(feedback()) ? "status" : "alert"}
             >
@@ -121,17 +126,13 @@ export function page(): JSX.Element {
             </p>
           )}
         </Show>
-        <Switch
-          fallback={<AsyncState kind="loading" title={t("alert-console-loading")} detail="" />}
-        >
+        <Switch fallback={<AsyncState kind="loading" title={t("alert-console-loading")} />}>
           <Match when={errorView()}>
             {(failure) => (
               <AsyncState
                 kind="error"
                 title={adminApiErrorMessage(failure().code)}
-                detail=""
-                retryLabel={t("admin-retry")}
-                onRetry={() => advanceCommandReload(refresh)}
+                retry={{ label: t("admin-retry"), onRetry: () => advanceCommandReload(refresh) }}
               />
             )}
           </Match>

@@ -200,17 +200,17 @@ export function ConfigurationForm(props: {
         submit(true);
       }}
     >
-      <p class="admin-setup__hint">{t("setup-form-help")}</p>
+      <p class="ui-field__hint">{t("setup-form-help")}</p>
       <SetupErrors issues={issues} advancedOpen={advancedOpen} />
       <For each={SETUP_FORM_GROUPS} keyed={(group) => group.legend}>
         {(group) => (
-          <fieldset disabled={busy()}>
+          <fieldset class="ui-fieldset" disabled={busy()}>
             <legend>{t(group().legend)}</legend>
             <Show when={group().legend === "setup-database"}>
-              <p class="admin-setup__hint">{t("setup-database-help")}</p>
+              <p class="ui-field__hint">{t("setup-database-help")}</p>
             </Show>
             <Show when={group().legend === "setup-listener"}>
-              <p class="admin-setup__hint">{t("setup-listener-help")}</p>
+              <p class="ui-field__hint">{t("setup-listener-help")}</p>
             </Show>
             <div class="admin-setup__grid">
               <For each={group().fields} keyed={(field) => setupFieldId(field)}>
@@ -221,7 +221,7 @@ export function ConfigurationForm(props: {
             </div>
             <Show when={group().legend === "setup-basic"}>
               <div class="admin-setup__options">
-                <label class="admin-setup__check">
+                <label class="ui-check">
                   <input
                     type="checkbox"
                     checked={props.draft().metricsEnabled}
@@ -239,7 +239,7 @@ export function ConfigurationForm(props: {
                   />
                   {t("setup-metrics")}
                 </label>
-                <p id="setup-metrics-help" class="admin-setup__hint">
+                <p id="setup-metrics-help" class="ui-field__hint">
                   {t("setup-metrics-help")}
                 </p>
               </div>
@@ -247,9 +247,9 @@ export function ConfigurationForm(props: {
           </fieldset>
         )}
       </For>
-      <fieldset disabled={busy()}>
+      <fieldset class="ui-fieldset" disabled={busy()}>
         <legend>{t("setup-schedule-settings")}</legend>
-        <label class="admin-setup__check">
+        <label class="ui-check">
           <input
             type="checkbox"
             checked={props.draft().scheduleEnabled}
@@ -270,7 +270,7 @@ export function ConfigurationForm(props: {
           />
           {t("setup-schedule")}
         </label>
-        <p id="setup-schedule-help" class="admin-setup__hint">
+        <p id="setup-schedule-help" class="ui-field__hint">
           {t("setup-schedule-help")}
         </p>
         <SetupInput field="schedule_timezone" draft={props.draft} issues={issues} busy={busy()} />
@@ -284,7 +284,7 @@ export function ConfigurationForm(props: {
       </fieldset>
       <div class="admin-setup__advanced">
         <button
-          class="admin-setup__toggle"
+          class="ui-button admin-setup__toggle"
           type="button"
           disabled={busy()}
           aria-expanded={advancedOpen() ? "true" : "false"}
@@ -293,12 +293,12 @@ export function ConfigurationForm(props: {
         >
           {advancedOpen() ? t("setup-advanced-hide") : t("setup-advanced-show")}
         </button>
-        <p class="admin-setup__hint">{t("setup-advanced-help")}</p>
+        <p class="ui-field__hint">{t("setup-advanced-help")}</p>
         <div id="setup-advanced-fields" hidden={!advancedOpen()}>
-          <fieldset disabled={busy()}>
+          <fieldset class="ui-fieldset" disabled={busy()}>
             <legend>{t("setup-advanced")}</legend>
             <button
-              class="admin-setup__reset"
+              class="ui-button admin-setup__reset"
               type="button"
               disabled={busy()}
               aria-describedby="setup-advanced-reset-help"
@@ -315,7 +315,7 @@ export function ConfigurationForm(props: {
             >
               {t("setup-advanced-reset")}
             </button>
-            <p id="setup-advanced-reset-help" class="admin-setup__hint">
+            <p id="setup-advanced-reset-help" class="ui-field__hint">
               {t("setup-advanced-reset-help")}
             </p>
             <div class="admin-setup__grid">
@@ -328,11 +328,11 @@ export function ConfigurationForm(props: {
           </fieldset>
         </div>
       </div>
-      <p id="setup-save-help" class="admin-setup__hint">
+      <p id="setup-save-help" class="ui-field__hint">
         {props.initializeAndStart ? t("setup-initialize-help") : t("setup-save-help")}
       </p>
       <Show when={props.initializeAndStart}>
-        <div class="admin-setup__check">
+        <div class="ui-check">
           <input
             id={CONFIRM_INITIALIZE_ID}
             name="confirm_initialize"
@@ -359,10 +359,10 @@ export function ConfigurationForm(props: {
         </div>
       </Show>
       <div class="admin-setup__actions">
-        <button type="button" disabled={busy()} onClick={() => submit(false)}>
+        <button type="button" class="ui-button" disabled={busy()} onClick={() => submit(false)}>
           {pending() === false ? t("setup-validating") : t("setup-validate")}
         </button>
-        <button class="admin-btn-primary" type="submit" disabled={busy()}>
+        <button class="ui-button ui-button--primary" type="submit" disabled={busy()}>
           {pending() === true
             ? t("setup-saving")
             : props.initializeAndStart

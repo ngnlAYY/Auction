@@ -2,6 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 import { createComponent } from "solid-js";
 import type { AdminProcessData, AdminRecoveryWorld } from "../../../api/dashboard";
 import { completePayload, dashboardSnapshot } from "../../../api/dashboard/dashboard-fixture";
@@ -84,9 +85,7 @@ function badges(tree: TestElement): TestElement[] {
     const classes = element.attributes.class;
     return (
       element.tag === "span" &&
-      (Array.isArray(classes)
-        ? classes.includes("admin-dashboard-badge")
-        : element.matches(".admin-dashboard-badge"))
+      (Array.isArray(classes) ? classes.includes("ui-badge") : element.matches(".ui-badge"))
     );
   });
 }
@@ -94,7 +93,7 @@ function badges(tree: TestElement): TestElement[] {
 function expectBadge(node: TestElement, state: string, value: string): void {
   const classes = node.attributes.class;
   expect(Array.isArray(classes) ? classes.join(" ") : classes).toBe(
-    `admin-dashboard-badge admin-dashboard-badge--${state}`,
+    badgeClass(state === "error" ? "danger" : (state as BadgeTone)),
   );
   expect(node.textContent).toBe(value);
 }

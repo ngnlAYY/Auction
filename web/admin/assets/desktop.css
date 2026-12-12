@@ -1,4 +1,4 @@
-@layer foundation, surface, desktop, mobile;
+@layer foundation, surface, desktop, mobile, page;
 
 /* 桌面布局不参与业务生命周期；手机断点的互补条件只控制纯展示。 */
 @layer desktop {

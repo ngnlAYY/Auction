@@ -1,6 +1,7 @@
 // 凭据页面的安全标签映射辅助。
 
 import { unreachable } from "@auction/web-shared/result";
+import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 import { t } from "@auction/web-shared/ui/i18n";
 
 import { adminApiErrorMessage, adminWorldLabel } from "../presentation";
@@ -76,16 +77,19 @@ export function credentialStatusLabel(status: string): string {
   }
 }
 
-/** 凭据状态单元格的类名；未知状态只保留基础类。 */
-export function credentialStatusClass(status: string): string {
+/** 凭据状态到徽标语气的映射：可用为绿，已禁用中性，失效为红；未知状态保持中性。 */
+export function credentialStatusTone(status: string): BadgeTone {
   switch (status) {
     case "active":
-      return "admin-credentials__status admin-credentials__status--active";
-    case "disabled":
-      return "admin-credentials__status admin-credentials__status--disabled";
+      return "ok";
     case "invalid":
-      return "admin-credentials__status admin-credentials__status--invalid";
+      return "danger";
     default:
-      return "admin-credentials__status";
+      return "neutral";
   }
+}
+
+/** 凭据状态单元格的徽标类名。 */
+export function credentialStatusClass(status: string): string {
+  return badgeClass(credentialStatusTone(status));
 }

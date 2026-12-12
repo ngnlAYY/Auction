@@ -2,7 +2,7 @@
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { onCleanup, Show, useContext } from "solid-js";
@@ -180,144 +180,173 @@ export function AdminUserCreateForm(props: AdminUserCreateFormProps): JSX.Elemen
           }
         }}
       >
-        <label for="create-username">
-          {t("admin-users-username")}
-          <span aria-hidden="true"> *</span>
-        </label>
-        <input
-          id="create-username"
-          name="username"
-          autocomplete="off"
-          autocapitalize="none"
-          spellcheck="false"
-          disabled={pending.contains("create-user")}
-          type="text"
-          required
-          aria-invalid={fieldErrors().username !== null ? "true" : "false"}
-          aria-describedby={fieldErrors().username !== null ? "create-username-error" : undefined}
-          value={username()}
-          onInput={(event) => {
-            if (pending.contains("create-user")) {
-              return;
-            }
-            const value = event.currentTarget.value;
-            if (fieldErrors.peek().username !== null) {
-              fieldErrors.update((current) => ({ ...current, username: usernameIssue(value) }));
-            }
-            username.set(value);
-          }}
-        />
-        <UserFieldError id="create-username-error" issue={fieldErrors().username} />
-        <label for="create-forum-account-id">{t("admin-users-forum-account-id")}</label>
-        <input
-          id="create-forum-account-id"
-          name="forum_account_id"
-          autocomplete="off"
-          disabled={pending.contains("create-user")}
-          type="text"
-          inputmode="numeric"
-          aria-describedby={
-            fieldErrors().forumAccount !== null
-              ? "forum-account-id-help create-forum-account-id-error"
-              : "forum-account-id-help"
-          }
-          aria-invalid={fieldErrors().forumAccount !== null ? "true" : "false"}
-          value={forumAccountId()}
-          onInput={(event) => {
-            if (pending.contains("create-user")) {
-              return;
-            }
-            const value = event.currentTarget.value;
-            if (fieldErrors.peek().forumAccount !== null) {
-              fieldErrors.update((current) => ({
-                ...current,
-                forumAccount: forumAccountIssue(value, false),
-              }));
-            }
-            forumAccountId.set(value);
-          }}
-        />
-        <p id="forum-account-id-help">{t("admin-users-forum-account-id-help")}</p>
-        <UserFieldError id="create-forum-account-id-error" issue={fieldErrors().forumAccount} />
-        <label for="create-key-mode">{t("admin-users-key-mode")}</label>
-        <select
-          id="create-key-mode"
-          name="key_mode"
-          autocomplete="off"
-          disabled={pending.contains("create-user")}
-          value={keyMode()}
-          onChange={(event) => {
-            if (pending.contains("create-user")) {
-              return;
-            }
-            keyMode.set(event.currentTarget.value);
-            manualKey.set("");
-            fieldErrors.update((current) => ({ ...current, manualKey: null }));
-          }}
-        >
-          <option value="generated">{t("admin-users-key-generated")}</option>
-          <option value="manual">{t("admin-users-key-manual")}</option>
-        </select>
-        <Show when={keyMode() === "manual"}>
-          <label for="create-key">
-            {t("admin-users-manual-key")}
-            <span aria-hidden="true"> *</span>
+        <div class="ui-field">
+          <label class="ui-field__label" for="create-username">
+            {t("admin-users-username")}
+            <span class="ui-field__required" aria-hidden="true">
+              {"*"}
+            </span>
           </label>
           <input
-            id="create-key"
-            name="login_key"
+            id="create-username"
+            class="ui-input"
+            name="username"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
             disabled={pending.contains("create-user")}
-            type="password"
-            autocomplete="new-password"
+            type="text"
             required
-            aria-invalid={fieldErrors().manualKey !== null ? "true" : "false"}
-            aria-describedby={
-              fieldErrors().manualKey === "manual_key"
-                ? "create-key-error"
-                : fieldErrors().manualKey !== null
-                  ? "create-key-help create-key-error"
-                  : "create-key-help"
-            }
-            value={manualKey()}
+            aria-invalid={fieldErrors().username !== null ? "true" : "false"}
+            aria-describedby={fieldErrors().username !== null ? "create-username-error" : undefined}
+            value={username()}
             onInput={(event) => {
               if (pending.contains("create-user")) {
                 return;
               }
               const value = event.currentTarget.value;
-              if (fieldErrors.peek().manualKey !== null) {
-                fieldErrors.update((current) => ({
-                  ...current,
-                  manualKey: manualKeyIssue(value),
-                }));
+              if (fieldErrors.peek().username !== null) {
+                fieldErrors.update((current) => ({ ...current, username: usernameIssue(value) }));
               }
-              manualKey.set(value);
+              username.set(value);
             }}
           />
-          <Show when={fieldErrors().manualKey !== "manual_key"}>
-            <p id="create-key-help">{t("admin-users-field-manual-key-short")}</p>
-          </Show>
-          <UserFieldError id="create-key-error" issue={fieldErrors().manualKey} />
+          <UserFieldError id="create-username-error" issue={fieldErrors().username} />
+        </div>
+        <div class="ui-field">
+          <label class="ui-field__label" for="create-forum-account-id">
+            {t("admin-users-forum-account-id")}
+          </label>
+          <input
+            id="create-forum-account-id"
+            class="ui-input"
+            name="forum_account_id"
+            autocomplete="off"
+            disabled={pending.contains("create-user")}
+            type="text"
+            inputmode="numeric"
+            aria-describedby={
+              fieldErrors().forumAccount !== null
+                ? "forum-account-id-help create-forum-account-id-error"
+                : "forum-account-id-help"
+            }
+            aria-invalid={fieldErrors().forumAccount !== null ? "true" : "false"}
+            value={forumAccountId()}
+            onInput={(event) => {
+              if (pending.contains("create-user")) {
+                return;
+              }
+              const value = event.currentTarget.value;
+              if (fieldErrors.peek().forumAccount !== null) {
+                fieldErrors.update((current) => ({
+                  ...current,
+                  forumAccount: forumAccountIssue(value, false),
+                }));
+              }
+              forumAccountId.set(value);
+            }}
+          />
+          <p id="forum-account-id-help" class="ui-field__hint">
+            {t("admin-users-forum-account-id-help")}
+          </p>
+          <UserFieldError id="create-forum-account-id-error" issue={fieldErrors().forumAccount} />
+        </div>
+        <div class="ui-field">
+          <label class="ui-field__label" for="create-key-mode">
+            {t("admin-users-key-mode")}
+          </label>
+          <select
+            id="create-key-mode"
+            class="ui-input ui-input--select"
+            name="key_mode"
+            autocomplete="off"
+            disabled={pending.contains("create-user")}
+            value={keyMode()}
+            onChange={(event) => {
+              if (pending.contains("create-user")) {
+                return;
+              }
+              keyMode.set(event.currentTarget.value);
+              manualKey.set("");
+              fieldErrors.update((current) => ({ ...current, manualKey: null }));
+            }}
+          >
+            <option value="generated">{t("admin-users-key-generated")}</option>
+            <option value="manual">{t("admin-users-key-manual")}</option>
+          </select>
+        </div>
+        <Show when={keyMode() === "manual"}>
+          <div class="ui-field">
+            <label class="ui-field__label" for="create-key">
+              {t("admin-users-manual-key")}
+              <span class="ui-field__required" aria-hidden="true">
+                {"*"}
+              </span>
+            </label>
+            <input
+              id="create-key"
+              class="ui-input"
+              name="login_key"
+              disabled={pending.contains("create-user")}
+              type="password"
+              autocomplete="new-password"
+              required
+              aria-invalid={fieldErrors().manualKey !== null ? "true" : "false"}
+              aria-describedby={
+                fieldErrors().manualKey === "manual_key"
+                  ? "create-key-error"
+                  : fieldErrors().manualKey !== null
+                    ? "create-key-help create-key-error"
+                    : "create-key-help"
+              }
+              value={manualKey()}
+              onInput={(event) => {
+                if (pending.contains("create-user")) {
+                  return;
+                }
+                const value = event.currentTarget.value;
+                if (fieldErrors.peek().manualKey !== null) {
+                  fieldErrors.update((current) => ({
+                    ...current,
+                    manualKey: manualKeyIssue(value),
+                  }));
+                }
+                manualKey.set(value);
+              }}
+            />
+            <Show when={fieldErrors().manualKey !== "manual_key"}>
+              <p id="create-key-help" class="ui-field__hint">
+                {t("admin-users-field-manual-key-short")}
+              </p>
+            </Show>
+            <UserFieldError id="create-key-error" issue={fieldErrors().manualKey} />
+          </div>
         </Show>
         <button
           type="submit"
-          class="admin-btn-primary"
+          class="ui-button ui-button--primary"
           disabled={pending.contains("create-user") || props.gate.blocked()}
         >
           {t("admin-users-create-submit")}
         </button>
       </form>
       <Show when={feedbackError()}>
-        {(current) => <p role="alert">{adminActionFeedbackMessage(current(), "")}</p>}
+        {(current) => (
+          <p class="ui-field-message ui-field-message--error" role="alert">
+            {adminActionFeedbackMessage(current(), "")}
+          </p>
+        )}
       </Show>
-      <div class="admin-shell__dialog-actions">
+      <DialogActions>
         <button
           type="button"
+          class="ui-button"
           disabled={pending.isBusy("create-user")}
           onClick={() => props.open.set(false)}
         >
           {t("admin-users-create-close")}
         </button>
-      </div>
+      </DialogActions>
     </Dialog>
   );
 }

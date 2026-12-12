@@ -2,6 +2,7 @@
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { unreachable } from "@auction/web-shared/result";
+import { DialogActions } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 
@@ -46,14 +47,19 @@ export function AdminUserDialogActions(props: {
   readonly confirmClass: string;
 }): JSX.Element {
   return (
-    <div class="admin-shell__dialog-actions">
-      <button type="button" disabled={props.busy} onClick={(event) => props.onCancel(event)}>
+    <DialogActions>
+      <button
+        type="button"
+        class="ui-button"
+        disabled={props.busy}
+        onClick={(event) => props.onCancel(event)}
+      >
         {t("admin-users-action-cancel")}
       </button>
       <button type="submit" class={props.confirmClass} disabled={props.busy || props.blocked}>
         {props.busy ? t("admin-action-working") : props.confirmLabel}
       </button>
-    </div>
+    </DialogActions>
   );
 }
 

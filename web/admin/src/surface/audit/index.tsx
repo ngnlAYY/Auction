@@ -5,6 +5,7 @@
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { err } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch } from "solid-js";
@@ -77,22 +78,23 @@ export function page(): JSX.Element {
   };
 
   return (
-    <section class="admin-audit-page" aria-labelledby="admin-audit-title">
-      <h1 id="admin-audit-title">{t("page-audit-title")}</h1>
+    <section class="ui-page admin-audit-page" aria-labelledby="admin-audit-title">
+      <PageHeader title={t("page-audit-title")} headingId="admin-audit-title" />
       <AuditFilters applied={appliedFilter()} onSubmit={applyFilter} />
       <Show when={requestedQuery() !== null}>
         <Switch fallback={null}>
           <Match when={view().kind === "loading"}>
-            <AsyncState kind="loading" title={t("admin-audit-loading")} detail="" />
+            <AsyncState kind="loading" title={t("admin-audit-loading")} />
           </Match>
           <Match when={failure()}>
             {(current) => (
               <AsyncState
                 kind="error"
                 title={adminApiErrorMessage(current().error)}
-                detail=""
-                retryLabel={t("admin-audit-retry")}
-                onRetry={() => advanceCommandReload(reload)}
+                retry={{
+                  label: t("admin-audit-retry"),
+                  onRetry: () => advanceCommandReload(reload),
+                }}
               />
             )}
           </Match>

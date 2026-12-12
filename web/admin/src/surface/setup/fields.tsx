@@ -92,7 +92,7 @@ export function SetupInput(props: {
     return value === null ? null : String(value);
   });
   const help = () => (
-    <p id={helpId()} class="admin-setup__hint">
+    <p id={helpId()} class="ui-field__hint">
       {t(`${id()}-help`)}
     </p>
   );
@@ -138,13 +138,16 @@ export function SetupInput(props: {
   };
 
   return (
-    <div class="admin-setup__field">
-      <label for={id()}>{t(id())}</label>
+    <div class="ui-field admin-setup__field">
+      <label class="ui-field__label" for={id()}>
+        {t(id())}
+      </label>
       <Show
         when={setupFieldIsWeekday(props.field)}
         fallback={
           <input
             id={id()}
+            class="ui-input"
             name={id()}
             type={
               props.field === "admin_secret" && revealSecret()
@@ -209,6 +212,7 @@ export function SetupInput(props: {
       >
         <select
           id={id()}
+          class="ui-input ui-input--select"
           name={id()}
           autocomplete="off"
           required={true}
@@ -235,6 +239,7 @@ export function SetupInput(props: {
         <div class="admin-setup__actions">
           <button
             type="button"
+            class="ui-button"
             disabled={props.busy}
             onClick={() => {
               if (props.busy) {
@@ -249,6 +254,7 @@ export function SetupInput(props: {
           </button>
           <button
             type="button"
+            class="ui-button"
             disabled={props.busy}
             aria-controls={id()}
             aria-pressed={revealSecret() ? "true" : "false"}
@@ -275,7 +281,7 @@ export function SetupInput(props: {
           {help()}
           <div aria-live={submittedIssue() !== null ? "off" : "polite"}>
             <Show when={error() !== null}>
-              <p id={errorId()} class="admin-field-error">
+              <p id={errorId()} class="ui-field__error">
                 {error()}
               </p>
             </Show>
@@ -294,7 +300,11 @@ export function SetupErrors(props: {
   const focusField = useFocusField();
   return (
     <Show when={props.issues().length > 0}>
-      <section class="admin-setup__errors" role="alert" aria-labelledby="setup-errors-title">
+      <section
+        class="ui-notice ui-notice--danger admin-setup__errors"
+        role="alert"
+        aria-labelledby="setup-errors-title"
+      >
         <h2 id="setup-errors-title">{t("setup-errors-title")}</h2>
         <ul>
           <For each={props.issues()} keyed={(issue) => setupFieldId(issue.field)}>

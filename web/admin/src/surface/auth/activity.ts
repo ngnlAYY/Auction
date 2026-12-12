@@ -4,7 +4,7 @@
 import type { AdminSession } from "../../api/session";
 import { sessionLifetimeMillis } from "./session/deadlines";
 
-/** 注销按钮选择器；输入监听用它把注销点击排除在续期活动之外。 */
+/** 注销按钮的挂钩类名（无样式）；输入监听用它把注销点击排除在续期活动之外，外观由 console-ticker__action 提供。 */
 export const LOGOUT_BUTTON_CLASS = "admin-shell__logout";
 
 const MAX_RENEWAL_INTERVAL_MS = 60_000;

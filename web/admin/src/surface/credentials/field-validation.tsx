@@ -264,12 +264,12 @@ export interface CredentialFieldErrorProps {
   readonly issue?: CredentialFieldIssue | null;
 }
 
-/** 有错误时渲染一行 `admin-field-error`；无错误时不输出节点。 */
+/** 有错误时渲染一行 `ui-field__error`；无错误时不输出节点。 */
 export function CredentialFieldError(props: CredentialFieldErrorProps): JSX.Element {
   return (
     <Show when={props.issue ?? null}>
       {(issue) => (
-        <p class="admin-field-error" id={props.id}>
+        <p class="ui-field__error" id={props.id}>
           {credentialFieldIssueMessage(issue())}
         </p>
       )}

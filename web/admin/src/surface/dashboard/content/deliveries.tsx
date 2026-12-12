@@ -6,7 +6,14 @@ import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 
 import type { AdminDashboardSnapshot } from "../../../api/dashboard";
-import { Badge, Card, DurationValue, sectionEmptyText } from "./widgets";
+import {
+  Badge,
+  Card,
+  DashboardNote,
+  DurationValue,
+  sectionEmptyKind,
+  sectionEmptyText,
+} from "./widgets";
 
 /** 投递水位面板的输入；面板保持挂载，随快照更新。 */
 export interface DeliveriesPanelProps {
@@ -17,11 +24,16 @@ export interface DeliveriesPanelProps {
 export function DeliveriesPanel(props: DeliveriesPanelProps): JSX.Element {
   const delivery = createValueMemo(() => props.snapshot.delivery.data);
   return (
-    <section class="admin-dashboard-panel" aria-labelledby="dashboard-deliveries-title">
+    <section class="ui-panel admin-dashboard-panel" aria-labelledby="dashboard-deliveries-title">
       <h2 id="dashboard-deliveries-title">{t("dashboard-legacy-deliveries-by-status")}</h2>
       <Show
         when={delivery()}
-        fallback={<p class="admin-dashboard-status">{sectionEmptyText(props.snapshot.delivery)}</p>}
+        fallback={
+          <DashboardNote
+            kind={sectionEmptyKind(props.snapshot.delivery)}
+            text={sectionEmptyText(props.snapshot.delivery)}
+          />
+        }
       >
         {(current) => (
           <div class="admin-dashboard-cards">

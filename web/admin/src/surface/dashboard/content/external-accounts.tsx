@@ -11,7 +11,7 @@ import type { AdminDashboardSnapshot, AdminExternalAccountsData } from "../../..
 import { credentialKindLabel, credentialWorldLabel } from "../../credentials/labels";
 import { formatAdminTime } from "../../presentation";
 import type { DashboardTone } from "./derived";
-import { Badge, Card, DurationValue } from "./widgets";
+import { Badge, Card, DashboardNote, DurationValue } from "./widgets";
 
 /** 外部账号面板的输入；面板保持挂载，随快照更新。 */
 export interface ExternalAccountsPanelProps {
@@ -22,11 +22,14 @@ export interface ExternalAccountsPanelProps {
 export function ExternalAccountsPanel(props: ExternalAccountsPanelProps): JSX.Element {
   const accounts = createValueMemo(() => props.snapshot.external_accounts.data);
   return (
-    <section class="admin-dashboard-panel" aria-labelledby="dashboard-external-accounts-title">
+    <section
+      class="ui-panel admin-dashboard-panel"
+      aria-labelledby="dashboard-external-accounts-title"
+    >
       <h2 id="dashboard-external-accounts-title">{t("dashboard-external-accounts-title")}</h2>
       <Show
         when={accounts()}
-        fallback={<p class="admin-dashboard-status">{t("dashboard-external-unavailable")}</p>}
+        fallback={<DashboardNote kind="unavailable" text={t("dashboard-external-unavailable")} />}
       >
         {(current) => (
           <>
@@ -154,10 +157,10 @@ function PollerSection(props: PollerSectionProps): JSX.Element {
         }
       >
         <Match when={pollers().status !== "available"}>
-          <p class="admin-dashboard-status">{t("dashboard-external-projection-unavailable")}</p>
+          <DashboardNote kind="unavailable" text={t("dashboard-external-projection-unavailable")} />
         </Match>
         <Match when={pollers().items.length === 0}>
-          <p class="admin-dashboard-status">{t("dashboard-legacy-no-data")}</p>
+          <DashboardNote kind="empty" text={t("dashboard-legacy-no-data")} />
         </Match>
       </Switch>
     </>
@@ -274,10 +277,10 @@ function CredentialsSection(props: CredentialsSectionProps): JSX.Element {
         }
       >
         <Match when={credentials().status !== "available"}>
-          <p class="admin-dashboard-status">{t("dashboard-external-projection-unavailable")}</p>
+          <DashboardNote kind="unavailable" text={t("dashboard-external-projection-unavailable")} />
         </Match>
         <Match when={credentials().items.length === 0}>
-          <p class="admin-dashboard-status">{t("dashboard-legacy-no-data")}</p>
+          <DashboardNote kind="empty" text={t("dashboard-legacy-no-data")} />
         </Match>
       </Switch>
     </>
