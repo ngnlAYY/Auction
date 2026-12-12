@@ -14,7 +14,7 @@ import { Drawer } from "@auction/web-shared/ui/components/drawer";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, For, Match, onCleanup, onSettled, Show, Switch, useContext } from "solid-js";
+import { For, Match, onCleanup, Show, Switch, useContext } from "solid-js";
 
 import { fetchLotDetail, LOT_DETAIL_FETCH_ERROR } from "../../../api/queries/lots";
 import { CompetitionCommandsContext } from "../../commands/host";
@@ -28,7 +28,6 @@ import {
   catalogCategoryLabel,
   countdownClass,
   equipmentGroupLabel,
-  isActivationKey,
   lotStatusLabel,
   lotStatusTone,
   useCountdownDisplay,
@@ -46,7 +45,7 @@ const TITLE_ID = "public-catalog-detail-title";
 const BID_REASON_ID = "public-catalog-detail-bid-reason";
 
 /** 抽屉之上再开弹窗（出价、完整竞价历史、价格历史）时记下入口。弹窗关闭后焦点陷阱把焦点交给
- * 抽屉内带 autofocus 的控件，于是回到打开它的按钮；刚打开抽屉时落在关闭按钮。 */
+ * 抽屉内带 autofocus 的控件，于是回到打开它的按钮；刚打开抽屉时落在关闭按钮（Drawer 的 autofocusClose）。 */
 type DetailFocus = "close" | "bid" | "history" | "price_history";
 
 /** 详情抽屉宿主。挂在拍卖作用域内（标记上下文之下），拍卖切换即卸载并关闭抽屉。 */
@@ -90,38 +89,6 @@ export function CatalogDetailDrawer(props: {
   const historyOpen = createCell(false);
   const priceHistoryOpen = createCell(false);
   const close = () => props.onClose();
-
-  // 局部补丁（第 3 波回收到共享 Drawer）：Drawer 的关闭键恒带 autofocus，嵌套弹窗关闭后焦点陷阱会落在
-  // 它上面而不是打开弹窗的按钮；这里让它只在“刚打开抽屉”时保留 autofocus。按住 Enter/Space 打开抽屉时的
-  // 重复按键会落到刚获得焦点的关闭键上，捕获阶段拦住，避免抽屉被同一次按键立刻关掉。
-  const drawerElement = (): HTMLElement | null =>
-    typeof document === "undefined" || typeof document.getElementById !== "function"
-      ? null
-      : (document.getElementById(TITLE_ID)?.closest<HTMLElement>(".ui-drawer") ?? null);
-  createEffect(
-    () => focus(),
-    (value) => {
-      const closeButton = drawerElement()?.querySelector(".ui-drawer__head .ui-overlay-close");
-      if (value === "close") {
-        closeButton?.setAttribute("autofocus", "");
-      } else {
-        closeButton?.removeAttribute("autofocus");
-      }
-    },
-  );
-  onSettled(() => {
-    const drawer = drawerElement();
-    if (drawer === null) {
-      return;
-    }
-    const guard = (event: KeyboardEvent): void => {
-      if (event.repeat && isActivationKey(event.key)) {
-        event.preventDefault();
-      }
-    };
-    drawer.addEventListener("keydown", guard, true);
-    return () => drawer.removeEventListener("keydown", guard, true);
-  });
 
   const row = createRefMemo(() => props.input.row);
   const bid = createRefMemo(() => props.input.bid);
@@ -186,6 +153,7 @@ export function CatalogDetailDrawer(props: {
         closeLabel={t("catalog-close")}
         inlineSize="26.25rem"
         headingId={TITLE_ID}
+        autofocusClose={focus() === "close"}
         onClose={close}
         footer={
           <div class="public-catalog-detail__foot">

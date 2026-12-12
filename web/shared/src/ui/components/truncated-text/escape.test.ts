@@ -238,7 +238,7 @@ test("静止与跨半像素边界的抖动都不写状态，放置方向保持�
       showTooltip(trigger, true, countedCell(false), interaction, {
         value: "Full text",
         tooltipId: "stationary-tooltip",
-        className: "shared-truncated-text__tooltip",
+        className: "ui-truncated-text__tooltip",
         portal: false,
       });
       const opened = writes;
@@ -461,7 +461,7 @@ test("浮层在视口右缘回退，并补偿 contain: layout 祖先造成的包
       showTooltip(trigger, true, createCell(false), interaction, {
         value: "Full text",
         tooltipId: "edge-tooltip",
-        className: "shared-truncated-text__tooltip",
+        className: "ui-truncated-text__tooltip",
         portal: false,
       });
       const position = interaction.position.peek();

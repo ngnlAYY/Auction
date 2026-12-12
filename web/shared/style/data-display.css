@@ -3,7 +3,7 @@
  *
  * 层序声明与 base.css 逐字一致；规则写在 foundation 层（卡片表等手机规则写在 mobile 层），
  * 加载顺序 base → controls → layout → data-display → feedback → surface → console。
- * 旧规则暂时保留：同层同特异度时后加载者胜，surface 样式（层外或更晚的层）始终优先。
+ * 同层同特异度时后加载者胜，surface 样式（更晚的层）始终优先。
  */
 @layer foundation, surface, desktop, mobile, page;
 
@@ -44,6 +44,12 @@
     white-space: nowrap;
   }
 
+  /* 表格里的截断文本以单元格宽度为界；--compact/--medium/--wide 的上限只用于单元格之外的场合。 */
+  .ui-table :is(th, td) > .ui-truncated-text {
+    max-inline-size: 100%;
+    vertical-align: bottom;
+  }
+
   .ui-table > thead > tr > th {
     block-size: var(--table-head-block-size);
     color: var(--color-text-muted);
@@ -64,19 +70,24 @@
     z-index: 2;
   }
 
-  /* 单元格修饰：重复类名把特异度抬过 base.css 的表格契约，页面不必再覆盖。 */
-  .ui-table .ui-table__num.ui-table__num {
+  /* 单元格内的焦点环向内偏移：单元格 overflow 裁剪，外扩的环会被切掉。 */
+  .ui-table :is(th, td) :focus-visible {
+    outline-offset: var(--focus-ring-inset);
+  }
+
+  /* 单元格修饰：类名叠在 .ui-table :is(th, td) 之上，页面不必再覆盖。 */
+  .ui-table .ui-table__num {
     font-variant-numeric: tabular-nums;
     text-align: end;
   }
 
-  .ui-table .ui-table__actions.ui-table__actions {
+  .ui-table .ui-table__actions {
     overflow: visible;
     text-align: end;
     white-space: nowrap;
   }
 
-  .ui-table .ui-table__wrap.ui-table__wrap {
+  .ui-table .ui-table__wrap {
     overflow: visible;
     text-overflow: clip;
     white-space: normal;
@@ -305,6 +316,25 @@
     /* 卡片网格默认把单元格内容拉满整格；徽章贴着内容起点，不被拉成整行宽。 */
     .ui-card-table > tbody > tr > td > .ui-badge {
       justify-self: start;
+    }
+
+    /* 单元格直接子级的链接、按钮与可聚焦的截断文字：命中高度不低于 --size-target。
+       只加高不改宽：截断状态若改变行内尺寸，重测会让截断标记来回翻转（ResizeObserver 循环）。 */
+    .ui-card-table > tbody > tr > td > :is(a:not(.ui-button), button:not(.ui-button)) {
+      display: inline-flex;
+      align-items: center;
+      min-block-size: var(--size-target);
+    }
+
+    /* 命中宽度的下限与截断状态无关（只随内容变化），否则状态翻转会改变宽度并触发 ResizeObserver 循环。 */
+    .ui-card-table > tbody > tr > td > .ui-truncated-text {
+      min-inline-size: var(--size-target);
+    }
+
+    .ui-card-table > tbody > tr > td > .ui-truncated-text[data-truncated="true"] {
+      display: block;
+      min-block-size: var(--size-target);
+      line-height: var(--size-target);
     }
 
     /* 标签在值上方。 */

@@ -323,7 +323,7 @@
     inset-inline-start: 0.14rem;
     inline-size: 0.88rem;
     block-size: 0.88rem;
-    border-radius: 50%;
+    border-radius: var(--radius-full);
     background: var(--color-text-muted);
     content: "";
     transition:
@@ -487,6 +487,36 @@
     select.ui-input {
       appearance: auto;
       background-image: none;
+    }
+
+    /* 主按钮与无效字段不能只靠底色/边色区分：强制颜色下底色与语气边色都被系统色替换。 */
+    .ui-button--primary {
+      border-color: Highlight;
+    }
+
+    .ui-input[aria-invalid="true"],
+    :where(input, select, textarea)[aria-invalid="true"] {
+      border-width: calc(2 * var(--border-width));
+    }
+
+    /* 开关的开/关只靠底色，强制颜色下改用 Highlight 底与 HighlightText 滑块。 */
+    .ui-switch__track {
+      border-color: ButtonText;
+      forced-color-adjust: none;
+      background: Canvas;
+    }
+
+    .ui-switch__track::after {
+      background: ButtonText;
+    }
+
+    .ui-switch > input:checked + .ui-switch__track {
+      border-color: Highlight;
+      background: Highlight;
+    }
+
+    .ui-switch > input:checked + .ui-switch__track::after {
+      background: HighlightText;
     }
   }
 }

@@ -2,7 +2,8 @@
 // 测试运行时把 JSX 求值为 jsx(tag, props) 调用；这里截获宿主元素的属性，不挂载真实 DOM。
 
 import { expect, test } from "bun:test";
-
+import { Show } from "solid-js";
+import { Link } from "../../router/link";
 import { AsyncState, type AsyncStateKind, asyncStateBusy, asyncStateRole } from "./async-state";
 import { badgeClass } from "./badge";
 import { Banner, bannerRole } from "./banner";
@@ -14,6 +15,8 @@ type Props = Record<string, unknown>;
 interface Captured {
   readonly tag: unknown;
   readonly props: Props;
+  /** jsx 的其余实参；条件渲染组件的子函数在这里。 */
+  readonly rest?: readonly unknown[];
 }
 
 /** 截获一次渲染里的全部 jsx 调用（组件本身不会被展开）。 */
@@ -22,8 +25,8 @@ function capture(render: () => unknown): Captured[] {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "jsx");
   Object.defineProperty(globalThis, "jsx", {
     configurable: true,
-    value(tag: unknown, props: Props | null) {
-      calls.push({ tag, props: props ?? {} });
+    value(tag: unknown, props: Props | null, ...rest: unknown[]) {
+      calls.push({ tag, props: props ?? {}, rest });
       return null;
     },
   });
@@ -145,6 +148,20 @@ test("PageHeader：标题是 h1，focusable 才带 tabindex=-1，hidden 视觉�
   expect(classes(host(hidden, "header").class)).toContain("ui-page-header--hidden");
 });
 
+test("PageHeader 的返回链接是路由内 Link，不是整页刷新的 <a>", () => {
+  const back = { label: "返回", href: "/lots" };
+  const outer = capture(() => PageHeader({ title: "页面", back }));
+  // 返回链接在 <Show when={back}> 的子函数里渲染；单独求值该子函数，截获其中的 jsx 调用。
+  const show = outer.find((call) => call.tag === Show && call.props.when === back);
+  const render = show?.rest?.[0] ?? show?.props.children;
+  if (typeof render !== "function") throw new Error("缺少返回链接的 Show");
+  const inner = capture(() => render(() => back));
+  const link = inner.find((call) => call.tag === Link);
+  expect(link?.props.href).toBe("/lots");
+  expect(classes(link?.props.class)).toEqual(["ui-page-header__back"]);
+  expect(inner.some((call) => call.tag === "a")).toBe(false);
+});
+
 function clickOf(call: Captured | undefined): (event: unknown) => void {
   const handler = call?.props.onClick;
   if (typeof handler !== "function") throw new Error("缺少 onClick");
@@ -195,6 +212,25 @@ test("Drawer 保持根壳层焦点陷阱契约：role=dialog、aria-modal、tabi
   onKeyDown(escapeKey.event);
   expect(closed).toBe(1);
   expect(escapeKey.log).toEqual({ prevented: 1, stopped: 1 });
+});
+
+test("Drawer 关闭键默认带 autofocus，autofocusClose=false 时去掉（嵌套弹窗关闭后还焦到触发按钮）", () => {
+  const closeButton = (autofocusClose?: boolean): unknown => {
+    const calls = capture(() =>
+      Drawer({
+        title: "a",
+        closeLabel: "x",
+        ...(autofocusClose === undefined ? {} : { autofocusClose }),
+        onClose: () => {},
+        children: null,
+      }),
+    );
+    const button = calls.find((call) => typeof call.tag === "function" && call.props.label === "x");
+    return button?.props.autofocus;
+  };
+  expect(closeButton()).toBe(true);
+  expect(closeButton(true)).toBe(true);
+  expect(closeButton(false)).toBe(false);
 });
 
 test("Drawer 的 busy 阻止 Escape 与遮罩关闭，dismissOnScrim=false 时遮罩不关闭", () => {

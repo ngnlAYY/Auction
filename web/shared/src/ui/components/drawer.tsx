@@ -4,7 +4,7 @@
 
 import type { JSX } from "@solidjs/web";
 import { Portal } from "@solidjs/web";
-import { Show } from "solid-js";
+import { onSettled, Show } from "solid-js";
 
 import { OverlayCloseButton } from "./dialog";
 
@@ -13,14 +13,19 @@ export interface DrawerProps {
   readonly title: string;
   readonly closeLabel: string;
   /** `end` 从右侧滑入（手机满屏），`bottom` 是底部面板；默认 `end`。 */
-  readonly side?: "end" | "bottom";
+  readonly side?: "end" | "bottom" | undefined;
   /** 抽屉宽度，写入 `--drawer-inline-size`（如 `28rem`）；省略取共享默认。 */
-  readonly inlineSize?: string;
+  readonly inlineSize?: string | undefined;
   /** 标题元素 id，供调用方的测试或外部引用；省略则自动生成。 */
-  readonly headingId?: string;
+  readonly headingId?: string | undefined;
   /** 点击遮罩是否关闭；有未提交输入的面板应设为 false。默认 true。 */
-  readonly dismissOnScrim?: boolean;
-  readonly busy?: boolean;
+  readonly dismissOnScrim?: boolean | undefined;
+  readonly busy?: boolean | undefined;
+  /**
+   * 关闭键是否带 autofocus，默认 true（打开时焦点落在关闭键）。抽屉内再开弹窗的页面在弹窗打开期间改传
+   * false：弹窗关闭后焦点陷阱会把焦点交给抽屉内带 autofocus 的控件，没有关闭键的 autofocus 时才能回到触发按钮。
+   */
+  readonly autofocusClose?: boolean | undefined;
   readonly onClose: () => void;
   readonly children: JSX.Element;
   readonly footer?: JSX.Element;
@@ -34,6 +39,27 @@ export function Drawer(props: DrawerProps): JSX.Element {
   const titleId = props.headingId ?? `ui-drawer-title-${nextDrawerId}`;
   nextDrawerId += 1;
   const side = props.side ?? "end";
+  let panel: HTMLElement | null = null;
+  // 长按 Enter/Space 打开抽屉时，重复按键会落到刚获得焦点的关闭键上；捕获阶段拦掉按钮类目标上的重复触发，
+  // 避免抽屉被同一次按压立刻关掉，也避免抽屉内按钮被重复点击。文本输入不受影响。
+  onSettled(() => {
+    const element = panel;
+    // 非浏览器宿主（测试用的轻量 DOM）没有事件监听接口，此时没有按键重复可拦。
+    if (element === null || typeof element.addEventListener !== "function") {
+      return undefined;
+    }
+    const guard = (event: KeyboardEvent): void => {
+      if (!event.repeat || (event.key !== "Enter" && event.key !== " ")) {
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("button, a[href], summary, [role=button]") != null) {
+        event.preventDefault();
+      }
+    };
+    element.addEventListener("keydown", guard, true);
+    return () => element.removeEventListener("keydown", guard, true);
+  });
   const requestClose = (): void => {
     if (props.busy !== true) {
       props.onClose();
@@ -58,6 +84,9 @@ export function Drawer(props: DrawerProps): JSX.Element {
         aria-modal="true"
         aria-labelledby={titleId}
         tabindex="-1"
+        ref={(element) => {
+          panel = element;
+        }}
         style={
           props.inlineSize === undefined ? undefined : { "--drawer-inline-size": props.inlineSize }
         }
@@ -77,7 +106,7 @@ export function Drawer(props: DrawerProps): JSX.Element {
           <OverlayCloseButton
             label={props.closeLabel}
             disabled={props.busy === true}
-            autofocus={true}
+            autofocus={props.autofocusClose !== false}
             onClose={requestClose}
           />
         </header>

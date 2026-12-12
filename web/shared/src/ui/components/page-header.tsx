@@ -4,7 +4,9 @@
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 
-/** 返回链接：文案与目标地址由调用方给出。 */
+import { Link } from "../../router/link";
+
+/** 返回链接：文案与目标地址由调用方给出；站内地址走路由内导航，不整页刷新。 */
 export interface PageHeaderBack {
   readonly label: string;
   readonly href: string;
@@ -13,13 +15,13 @@ export interface PageHeaderBack {
 /** 页头的标题、可见性、焦点与附属内容。 */
 export interface PageHeaderProps {
   readonly title: string;
-  readonly headingId?: string;
+  readonly headingId?: string | undefined;
   /** 为 true 时标题带 tabindex=-1，路由切换后可被程序化聚焦。 */
-  readonly focusable?: boolean;
+  readonly focusable?: boolean | undefined;
   /** 为 true 时整个页头视觉隐藏，只留给辅助技术（Public 数据页）。 */
-  readonly hidden?: boolean;
-  readonly back?: PageHeaderBack;
-  readonly lede?: string;
+  readonly hidden?: boolean | undefined;
+  readonly back?: PageHeaderBack | undefined;
+  readonly lede?: string | undefined;
   readonly actions?: JSX.Element;
   readonly badges?: JSX.Element;
 }
@@ -30,10 +32,10 @@ export function PageHeader(props: PageHeaderProps): JSX.Element {
     <header class={["ui-page-header", { "ui-page-header--hidden": props.hidden === true }]}>
       <Show when={props.back}>
         {(back) => (
-          <a class="ui-page-header__back" href={back().href}>
+          <Link class="ui-page-header__back" href={back().href}>
             <span aria-hidden="true">‹</span>
             {back().label}
-          </a>
+          </Link>
         )}
       </Show>
       <div class="ui-page-header__row">

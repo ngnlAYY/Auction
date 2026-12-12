@@ -85,9 +85,7 @@
   --shadow-1: 0 1px 2px rgb(0 0 0 / 28%);
   --shadow-2: 0 12px 32px rgb(0 0 0 / 35%);
   --shadow-surface: var(--shadow-2);
-  /* z-index 阶梯：表格吸顶 1/2 为局部值，不在此列。
-     旧 --z-float(40) 暂保留，待 Admin 迁移到新阶梯后删除。 */
-  --z-float: 40;
+  /* z-index 阶梯：表格吸顶 1/2 为局部值，不在此列。 */
   --z-sticky: 70;
   --z-popover-backdrop: 90;
   --z-popover: 91;
@@ -348,6 +346,12 @@ textarea {
   }
 }
 
+/* 胶囊与圆角控件：系统在手机上按元素的矩形框绘制点击高亮，圆角之外会露出方形底。
+   这些控件自带选中态，高亮改为透明；焦点环（outline）不受影响。 */
+:where(.ui-chip, .ui-segmented__item) {
+  -webkit-tap-highlight-color: transparent;
+}
+
 select {
   color: var(--color-text);
   background-color: var(--color-surface-raised);
@@ -373,28 +377,6 @@ button:disabled {
   opacity: var(--opacity-disabled);
 }
 
-.action-feedback {
-  margin-block: var(--space-3) 0;
-  font-size: var(--text-sm);
-}
-
-.action-feedback--success {
-  color: var(--color-success);
-}
-
-.action-feedback--error {
-  color: var(--color-danger);
-}
-
-/* 提示型反馈（被拦截的出价原因等）用强调色边框与页面其它段落区分；
-   只写 border-color 不会有任何绘制，这里给出完整边框与最小内边距。 */
-.action-feedback--notice {
-  padding: var(--space-1) var(--space-2);
-  border: var(--border-width) solid var(--color-accent);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-muted);
-}
-
 :focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: var(--focus-ring-offset);
@@ -417,45 +399,6 @@ button:disabled {
   from {
     transform: translateY(100%);
   }
-}
-
-/* 语言与主题切换器共用同一外观；两者都是带视觉隐藏标签的原生 select。 */
-.language-picker,
-.theme-picker {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.language-picker__label,
-.theme-picker__label {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  margin: -1px;
-  overflow: hidden;
-  padding: 0;
-  border: 0;
-  clip: rect(0 0 0 0);
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.language-picker__select,
-.theme-picker__select {
-  padding: var(--space-1) var(--space-2);
-  border: var(--border-width) solid var(--color-border-control);
-  border-radius: var(--radius-sm);
-  color: var(--color-text);
-  background: var(--color-field-bg);
-  font-size: inherit;
-}
-
-.language-picker__select:hover,
-.language-picker__select:focus-visible,
-.theme-picker__select:hover,
-.theme-picker__select:focus-visible {
-  border-color: var(--color-accent);
 }
 
 /* 刷新提示留在页首文档流中，键盘回到刷新按钮时在顶栏上方显示。 */
@@ -568,6 +511,8 @@ button:disabled {
   border: var(--border-width) solid var(--color-border);
   text-align: start;
   vertical-align: top;
+  /* 正文表格没有悬停提示，长段落必须换行；用 break-word 而不是 anywhere，auto 布局的正文表格不因 min-content 塌成单字符宽。 */
+  overflow-wrap: break-word;
 }
 
 .shared-markdown th {
@@ -580,7 +525,6 @@ button:disabled {
   block-size: auto;
 }
 
-.shared-truncated-text,
 .ui-truncated-text {
   display: inline-block;
   inline-size: fit-content;
@@ -591,31 +535,22 @@ button:disabled {
   white-space: nowrap;
 }
 
-.shared-truncated-text {
-  vertical-align: bottom;
-}
-
-.shared-truncated-text[data-truncated="true"],
 .ui-truncated-text[data-truncated="true"] {
   cursor: help;
 }
 
-.shared-truncated-text--compact,
 .ui-truncated-text--compact {
   --truncated-text-max-inline-size: 10rem;
 }
 
-.shared-truncated-text--medium,
 .ui-truncated-text--medium {
   --truncated-text-max-inline-size: 16rem;
 }
 
-.shared-truncated-text--wide,
 .ui-truncated-text--wide {
   --truncated-text-max-inline-size: 24rem;
 }
 
-.shared-truncated-text__tooltip,
 .ui-truncated-text__tooltip {
   position: fixed;
   inset-block-start: var(--truncated-text-tooltip-top);
@@ -631,7 +566,7 @@ button:disabled {
   border-radius: var(--radius-md);
   color: var(--color-text);
   background: var(--color-surface-raised);
-  box-shadow: var(--shadow-surface);
+  box-shadow: var(--shadow-2);
   overflow-wrap: anywhere;
   white-space: normal;
   /* 浮层支持移入后滚动、选择和复制；离开宽限与关闭由组件事件负责。 */
@@ -639,11 +574,9 @@ button:disabled {
   user-select: text;
 }
 
-.shared-truncated-text__tooltip[data-placement="above"],
 .ui-truncated-text__tooltip[data-placement="above"] {
   transform: translateY(-100%);
 }
-
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -842,61 +775,8 @@ button:disabled {
 }
 
 
-/* ===== 异步状态面板 ===== */
-
-.ui-async-state {
-  position: relative;
-  padding: var(--space-5);
-  border: var(--border-width) solid var(--color-border);
-  border-inline-start: calc(3 * var(--border-width)) solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  text-align: start;
-}
-
-.ui-async-state--loading {
-  border-inline-start-color: var(--color-accent);
-}
-
-.ui-async-state--error {
-  border-inline-start-color: var(--color-danger);
-}
-
-.ui-async-state__title {
-  margin: 0;
-  font-size: var(--text-lg);
-}
-
-.ui-async-state__detail {
-  max-inline-size: 68ch;
-  margin: var(--space-2) 0 0;
-  color: var(--color-text-muted);
-}
-
-.ui-async-state__retry {
-  min-block-size: var(--size-target);
-  margin-block-start: var(--space-4);
-  padding: var(--space-2) var(--space-4);
-  border: var(--border-width) solid var(--color-accent);
-  border-radius: var(--radius-sm);
-  color: var(--color-accent-contrast);
-  background: var(--color-accent);
-  font-weight: var(--font-weight-strong);
-}
-
-.ui-async-state__retry:focus-visible {
-  border-color: var(--color-link);
-}
-
-@media (hover: hover) {
-  .ui-async-state__retry:hover {
-    border-color: var(--color-text);
-    box-shadow: inset 0 0 0 var(--border-width) var(--color-accent-contrast);
-  }
-}
-
-/* ===== 全站百分比表格契约 ===== */
-/* 表格占满容器；列宽归业务组件，窄屏保留表头和行结构，通过完整文本提示查看截断内容。 */
+/* ===== 表格容器 ===== */
+/* 表格占满容器；列宽归业务组件，单元格密度与截断由 data-display.css 的 ui-table 承担。 */
 table {
   inline-size: 100%;
   min-inline-size: 0;
@@ -908,74 +788,6 @@ table {
   min-inline-size: 0;
   max-inline-size: 100%;
   overflow-x: clip;
-}
-
-@supports selector(:has(*)) {
-  :is(.public-shell, .admin-shell) :is(div, section):has(> table) {
-    min-inline-size: 0;
-    max-inline-size: 100%;
-    overflow-x: clip;
-  }
-}
-
-@media screen {
-  :is(.public-shell, .admin-shell, .shared-markdown) table > :is(thead, tbody, tfoot) > tr > :is(th, td):not([colspan]) {
-    overflow: hidden;
-    padding-inline: clamp(1px, 0.6vw, var(--space-3));
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  :is(.public-shell, .admin-shell, .shared-markdown) table :is(th, td):not([colspan]) > :is(a, span, time, code, strong, small):not([role="tooltip"]) {
-    display: inline-block;
-    min-inline-size: 0;
-    max-inline-size: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    vertical-align: bottom;
-  }
-
-  :is(.public-shell, .admin-shell, .shared-markdown) table :is(th, td):not([colspan]) :is(button, select, input) {
-    min-inline-size: 0;
-    max-inline-size: 100%;
-    padding-inline: min(var(--space-2), 1vw);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* 弹窗虽可由表格动作挂载，确认按钮仍需显示完整文字并在窄屏换行。 */
-  :is(.public-shell, .admin-shell) table :is(th, td):not([colspan]) .ui-dialog__panel button {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  /* 单元格需要截断内容，焦点轮廓向内偏移以免同时被裁掉。 */
-  :is(.public-shell, .admin-shell, .shared-markdown) table :is(th, td) :focus-visible {
-    outline-offset: var(--focus-ring-inset);
-  }
-
-  /* Markdown 正文表格退出单行截断契约：契约给单元格加 nowrap 与省略号，而正文表格没有
-     悬停提示，长段落会被永久裁掉。多一层 .shared-markdown 让这两条规则的 specificity 高于
-     上面的契约（契约按 shell 匹配，正文表格总在 shell 内），只作用于正文表格；
-     业务数据表与截断文本组件不受影响。 */
-  :is(.public-shell, .admin-shell, .shared-markdown) .shared-markdown table > :is(thead, tbody, tfoot) > tr > :is(th, td):not([colspan]) {
-    overflow: visible;
-    text-overflow: clip;
-    white-space: normal;
-    /* 用 break-word 而不是 anywhere：auto 布局的正文表格（规则页）不应因为
-       min-content 缩到 1 个字符而让列宽塌陷。 */
-    overflow-wrap: break-word;
-  }
-
-  :is(.public-shell, .admin-shell, .shared-markdown) .shared-markdown table :is(th, td):not([colspan]) > :is(a, span, time, code, strong, small):not([role="tooltip"]) {
-    display: inline;
-    overflow: visible;
-    text-overflow: clip;
-    white-space: normal;
-    vertical-align: baseline;
-  }
 }
 
 /* ===== 模态弹窗外壳（Dialog 组件） ===== */
@@ -1032,35 +844,8 @@ table {
   overflow-wrap: anywhere;
   font-size: var(--text-lg);
 }
-
-.ui-dialog__close {
-  flex: 0 0 auto;
-  min-block-size: var(--size-target);
-  min-inline-size: var(--size-target);
-  max-inline-size: 100%;
-  padding: var(--space-1) var(--space-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-muted);
-  background: transparent;
-  font: inherit;
-  font-size: var(--text-lg);
-  line-height: 1;
 }
 
-.ui-dialog__close:focus-visible {
-  color: var(--color-text);
-  border-color: var(--color-accent);
-}
-
-@media (hover: hover) {
-  .ui-dialog__close:hover:not(:disabled) {
-    color: var(--color-text);
-    border-color: var(--color-accent);
-  }
-}
-
-}
 /* ===== 打印样式（@media print，未分层） ===== */
 /* 存证打印场景（规则 / 黑名单 / 补偿流水）：整体切换浅色纸面配色（覆盖 dark color-scheme，
    仅重写 token，组件无需改动）；隐藏弹窗与悬浮 tooltip；截断文本还原全文（存证需要完整
@@ -1091,7 +876,7 @@ table {
   }
 
   body {
-    background: #ffffff;
+    background: var(--color-bg);
   }
 
   /* 阴影在纸面上只会形成灰雾，统一去除。 */
@@ -1104,7 +889,6 @@ table {
   /* 弹窗遮罩与悬浮 tooltip 不属于纸面内容。 */
   .ui-dialog,
   .shared-stale-build,
-  .shared-truncated-text__tooltip,
   .ui-truncated-text__tooltip {
     display: none !important;
   }
@@ -1115,7 +899,6 @@ table {
   }
 
   /* 截断文本组件：打印时还原完整文本。 */
-  .shared-truncated-text,
   .ui-truncated-text {
     max-inline-size: none;
     overflow: visible;
@@ -1123,16 +906,10 @@ table {
     white-space: normal;
   }
 
-  /* 打印时保留完整数据：表格、Markdown 表格容器与直接包裹表格的版面容器都放开溢出。 */
+  /* 打印时保留完整数据：表格与 Markdown 表格容器都放开溢出。 */
   .ui-table--fit,
   .shared-markdown__table-wrap {
     overflow: visible;
-  }
-
-  @supports selector(:has(*)) {
-    :is(.public-shell, .admin-shell) :is(div, section):has(> table) {
-      overflow: visible;
-    }
   }
 
   /* 表行与单元格避免跨页断裂。 */
@@ -1299,70 +1076,66 @@ table {
   }
 }
 
-/*
- * ===== 层外规则：单页分页器（手机） =====
- * 总数不超过每页数量时，触控断点只保留条目摘要行：隐藏翻页与数量控件，并取消 Public 页面级分页条的吸底。
- * 必须位于所有 @layer 之外，才能压过 public.css 层外的 sticky 规则（选择器更具体）。
- */
-@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
-  .ui-pager--single .ui-pager__controls,
-  .ui-pager--single .ui-pager__size {
-    display: none;
+/* 以下是依赖 Public 页面规则优先级的手机/矮屏覆盖，位于最后一层 page，与 public 页面样式同层并按源码顺序让位于更具体的选择器。 */
+@layer page {
+  /* 单页分页器（手机）：总数不超过每页数量时，触控断点只保留条目摘要行：隐藏翻页与数量控件，并取消 Public 页面级分页条的吸底。 */
+  @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+    .ui-pager--single .ui-pager__controls,
+    .ui-pager--single .ui-pager__size {
+      display: none;
+    }
+
+    .public-console .console-main .ui-pager--page.ui-pager--single:not([hidden], [hidden] *) {
+      position: static;
+      padding-block: var(--space-1);
+      border-block-start: none;
+      background: transparent;
+    }
   }
 
-  .public-console .console-main .ui-pager--page.ui-pager--single:not([hidden], [hidden] *) {
-    position: static;
-    padding-block: var(--space-1);
-    border-block-start: none;
-    background: transparent;
-  }
-}
+  /* 矮横屏的 Public 展开导航：展开菜单让整个顶栏滚动，滚到底后品牌与关闭键移出视口；
+     矮横屏改为只让菜单自身滚动，顶栏第一行保持吸顶；用重复类名压过 mobile-topbar.css 的特异度。 */
+  @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+    @media (orientation: landscape) and (max-height: 30rem) {
+      @supports selector(.public-console:has(.public-shell__nav--open)) {
+        .public-console .console-ticker.console-ticker:has(.public-shell__nav--open) {
+          max-block-size: none;
+          overflow-y: visible;
+        }
+      }
 
-/*
- * ===== 层外规则：矮横屏的 Public 展开导航 =====
- * 展开菜单由 mobile-topbar.css 的层外规则让整个顶栏滚动，滚到底后品牌与关闭键移出视口；
- * 矮横屏改为只让菜单自身滚动，顶栏第一行保持吸顶。同样必须在层外，用重复类名压过其特异度。
- */
-@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
-  @media (orientation: landscape) and (max-height: 30rem) {
-    @supports selector(.public-console:has(.public-shell__nav--open)) {
-      .public-console .console-ticker.console-ticker:has(.public-shell__nav--open) {
-        max-block-size: none;
-        overflow-y: visible;
+      .public-console .console-ticker.console-ticker .public-shell__nav--open {
+        max-block-size: calc(100dvh - 4.5rem);
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
       }
     }
+  }
 
-    .public-console .console-ticker.console-ticker .public-shell__nav--open {
-      max-block-size: calc(100dvh - 4.5rem);
-      overflow-y: auto;
-      overscroll-behavior-y: contain;
+  /* 320px 级窄屏的每页数量下拉：压过 Public 可定制 select 的内距，让页码与数量同行。 */
+  @media screen and (max-width: 23rem) {
+    .public-console .ui-pager--numbered .ui-pager__select.ui-pager__select {
+      padding-inline: var(--space-1);
     }
   }
-}
 
-/* 320px 级窄屏的每页数量下拉：Public 的可定制 select 在层外设置了内距，必须层外覆盖才能让页码与数量同行。 */
-@media screen and (max-width: 23rem) {
-  .public-console .ui-pager--numbered .ui-pager__select.ui-pager__select {
-    padding-inline: var(--space-1);
-  }
-}
+  /* 矮横屏的出价弹窗：表单的粘性操作区必须以面板滚动区为包含块（表单的网格行与表单盒都会把它夹在折叠线下），
+     故让表单不生成盒，其子项直接成为面板的纵向弹性子项并沿用表单的行距。 */
+  @media screen and (orientation: landscape) and (max-height: 30rem) {
+    @supports selector(:has(*)) {
+      .ui-dialog__panel:has(> .public-auction-bid-form) {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+      }
 
-/* 矮横屏的出价弹窗：表单的粘性操作区必须以面板滚动区为包含块（表单的网格行与表单盒都会把它夹在折叠线下），
-   故让表单不生成盒，其子项直接成为面板的纵向弹性子项并沿用表单的行距。 */
-@media screen and (orientation: landscape) and (max-height: 30rem) {
-  @supports selector(:has(*)) {
-    .ui-dialog__panel:has(> .public-auction-bid-form) {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-3);
-    }
+      .ui-dialog__panel:has(> .public-auction-bid-form) > .ui-dialog__header {
+        margin-block-end: 0;
+      }
 
-    .ui-dialog__panel:has(> .public-auction-bid-form) > .ui-dialog__header {
-      margin-block-end: 0;
-    }
-
-    .ui-dialog__panel > .public-auction-bid-form {
-      display: contents;
+      .ui-dialog__panel > .public-auction-bid-form {
+        display: contents;
+      }
     }
   }
 }

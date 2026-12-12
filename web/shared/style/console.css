@@ -16,12 +16,9 @@
     --console-sidebar-w: clamp(11.5rem, 12vw, 15rem);
     --console-sidebar-collapsed-w: 3rem;
     --console-gap: 1rem;
-    /* 面板圆角并入共享 8px；旧名保留为别名，各 surface 迁移后删除。 */
-    --console-radius: var(--radius-md);
     /* 正文内边距与页面节奏：.console-main 与页面根只读这些变量，Public 与 Admin 各自在自己的作用域覆盖。 */
     --console-main-block-start: var(--space-4);
     --console-main-inline: var(--space-5);
-    --console-main-block-end: 5rem;
     --console-page-gap: 0.625rem;
     display: flex;
     min-block-size: 100vh;
@@ -82,7 +79,7 @@
     inline-size: 6px;
     block-size: 6px;
     flex: none;
-    border-radius: 50%;
+    border-radius: var(--radius-full);
     background: var(--color-success);
   }
 
@@ -145,7 +142,7 @@
     white-space: nowrap;
   }
 
-  .console-ticker :is(.language-picker__select, .theme-picker__select, .public-world-switcher select, .public-connection-refresh) {
+  .console-ticker :is(.ui-picker__select, .public-world-switcher select, .public-connection-refresh) {
     min-block-size: 1.75rem;
     padding-block: 0;
     font-size: var(--text-sm);
@@ -348,7 +345,8 @@
   .console-main {
     min-inline-size: 0;
     flex: 1;
-    padding: var(--console-main-block-start) var(--console-main-inline) var(--console-main-block-end);
+    /* 底部留白默认取共享 --page-pad-block-end；只有 Public 为页底吸附元素预留，在 .public-console 上设 --console-main-block-end。 */
+    padding: var(--console-main-block-start) var(--console-main-inline) var(--console-main-block-end, var(--page-pad-block-end));
   }
 
   .console-skip {
@@ -417,6 +415,8 @@
   /* 连接 / 就绪状态：圆点 + 文字；状态类只由两端组件决定。仅圆点模式下文字视觉隐藏、保留为可访问名称。 */
   .console-status {
     --console-status-color: var(--color-text-muted);
+    /* Admin 里它是 <p>，不带段落默认外距。 */
+    margin: 0;
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
@@ -537,7 +537,7 @@
     grid-template-columns: repeat(5, minmax(0, 1fr));
     overflow: hidden;
     border: var(--border-width) solid var(--color-border);
-    border-radius: var(--console-radius);
+    border-radius: var(--radius-md);
     background: var(--color-surface);
     box-shadow: var(--shadow-1);
   }
@@ -609,9 +609,12 @@
   }
 
   /* ===== 响应式 ===== */
-  @media screen and (max-width: 68.75rem) {
+  @media screen and (max-width: 64rem) {
     :is(.public-console, .admin-console) {
       --console-main-inline: var(--space-3);
+    }
+
+    .public-console {
       --console-main-block-end: 6rem;
     }
 
@@ -685,6 +688,9 @@
     :is(.public-console, .admin-console) {
       --console-main-block-start: 0.75rem;
       --console-main-inline: var(--space-2);
+    }
+
+    .public-console {
       --console-main-block-end: 1.5rem;
     }
 

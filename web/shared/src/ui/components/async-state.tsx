@@ -26,18 +26,18 @@ export interface AsyncStateProps {
   /** 以结果开头的一句话。 */
   readonly title: string;
   /** 给出下一步；省略时不渲染。 */
-  readonly detail?: string;
+  readonly detail?: string | undefined;
   /** `card` 是独立卡片；`embedded` 无边无底，用于卡片、抽屉、弹窗与分区内部。 */
-  readonly variant?: "card" | "embedded";
+  readonly variant?: "card" | "embedded" | undefined;
   /** 需要进入文档大纲时指定标题级别；默认是普通段落。 */
-  readonly headingLevel?: 2 | 3 | 4;
-  readonly retry?: AsyncStateRetry;
-  readonly action?: AsyncStateAction;
+  readonly headingLevel?: 2 | 3 | 4 | undefined;
+  readonly retry?: AsyncStateRetry | undefined;
+  readonly action?: AsyncStateAction | undefined;
   /** 引导提示等附加内容。 */
   readonly children?: JSX.Element;
   /** 兼容旧接口：与 `onRetry` 同时提供时等价于 `retry`。 */
-  readonly retryLabel?: string;
-  readonly onRetry?: () => void;
+  readonly retryLabel?: string | undefined;
+  readonly onRetry?: (() => void) | undefined;
 }
 
 // 同一页面可能出现多个状态块，aria-labelledby 需要全页唯一 id。

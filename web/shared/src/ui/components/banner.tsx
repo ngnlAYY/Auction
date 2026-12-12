@@ -13,8 +13,8 @@ export interface BannerProps {
   readonly tone: BannerTone;
   readonly children: JSX.Element;
   readonly actions?: JSX.Element;
-  readonly onDismiss?: () => void;
-  readonly dismissLabel?: string;
+  readonly onDismiss?: (() => void) | undefined;
+  readonly dismissLabel?: string | undefined;
 }
 
 /** 只有危险横幅是 alert；其余是 status，不打断正在进行的操作。 */

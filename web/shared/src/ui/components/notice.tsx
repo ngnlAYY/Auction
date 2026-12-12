@@ -9,7 +9,7 @@ export type NoticeTone = "info" | "success" | "warning" | "danger";
 /** 提示的语气、可选标题、正文与操作区。 */
 export interface NoticeProps {
   readonly tone: NoticeTone;
-  readonly title?: string;
+  readonly title?: string | undefined;
   readonly children: JSX.Element;
   readonly actions?: JSX.Element;
 }

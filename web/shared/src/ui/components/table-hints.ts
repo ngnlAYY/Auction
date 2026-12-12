@@ -8,8 +8,7 @@ interface TableHintsGuard {
   cleanup(): void;
 }
 
-const EXCLUDED_TARGET =
-  ".shared-truncated-text, .ui-truncated-text, .admin-users-history-trigger, [role=dialog]";
+const EXCLUDED_TARGET = ".ui-truncated-text, .admin-users-history-trigger, [role=dialog]";
 const EXCLUDED_CONTROL = "input, textarea, [role=dialog]";
 const PREFERRED_CONTROL = "button, a, summary";
 
