@@ -61,7 +61,7 @@ test("启动错误使用已加载的语言，等待或切换失败时保留现�
     expect(banner.textContent).toBe("页面运行出现异常，请刷新页面重试。");
     missingLanguage.resolve(new Response(null, { status: 503 }));
     await waitFor(
-      () => app.find((node) => node.getAttribute("class") === "language-picker__error") !== null,
+      () => app.find((node) => node.getAttribute("class") === "ui-picker__error") !== null,
     );
     expect(banner.textContent).toBe("页面运行出现异常，请刷新页面重试。");
     input.value = "en";

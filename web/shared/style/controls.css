@@ -446,7 +446,7 @@
     }
   }
 
-  /* ===== ui-picker：语言与主题选择器（旧 language-picker / theme-picker 的新名） ===== */
+  /* ===== ui-picker：语言与主题选择器；修饰类 --language、--theme 只供页面区分两行，不带外观。 ===== */
   .ui-picker {
     display: inline-flex;
     align-items: center;
@@ -467,6 +467,13 @@
 
   .ui-picker__select {
     font-size: inherit;
+  }
+
+  /* 语言包读取失败的提示；定位由各 surface 的页头或设置页决定。 */
+  .ui-picker__error {
+    margin: 0;
+    color: var(--color-danger);
+    font-size: var(--text-xs);
   }
 
   /* ===== forced-colors：选中状态不能只靠底色 ===== */

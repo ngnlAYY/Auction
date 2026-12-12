@@ -899,14 +899,14 @@
     }
   }
 
-  .public-console .console-ticker .public-shell__preferences :is(select, .language-picker, .theme-picker) {
+  .public-console .console-ticker .public-shell__preferences :is(select, .ui-picker) {
     inline-size: 100%;
     min-inline-size: 0;
     max-inline-size: none;
   }
 
   /* 切换器行下方紧接导航面板，悬浮层会被面板盖住；语言加载失败的提示改为占满切换器下方一整行。 */
-  .console-ticker .language-picker__error {
+  .console-ticker .ui-picker__error {
     position: static;
     grid-column: 1 / -1;
     inline-size: auto;

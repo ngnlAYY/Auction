@@ -39,12 +39,12 @@ export function LanguagePicker(props: {
   const session = useLocaleSession();
   return (
     <>
-      <label class="ui-picker language-picker">
-        <span class="ui-picker__label language-picker__label">{props.label}</span>
+      <label class="ui-picker ui-picker--language">
+        <span class="ui-picker__label">{props.label}</span>
         <select
           id={props.id ?? "language"}
           name="language"
-          class="ui-input ui-input--select ui-picker__select language-picker__select"
+          class="ui-input ui-input--select ui-picker__select"
           value={session.selected()}
           onChange={(event) => session.switch(props.catalog, event.currentTarget.value)}
         >
@@ -58,7 +58,7 @@ export function LanguagePicker(props: {
         </select>
       </label>
       <Show when={session.error() !== null}>
-        <p class="language-picker__error" role="alert">
+        <p class="ui-picker__error" role="alert">
           {t("language-switch-failed")}
         </p>
       </Show>

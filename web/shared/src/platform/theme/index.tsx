@@ -87,12 +87,12 @@ export function ThemePicker(props: {
   const state = useContext(ThemeStateContext);
   const current = () => state.theme();
   return (
-    <label class="ui-picker theme-picker">
-      <span class="ui-picker__label theme-picker__label">{props.label}</span>
+    <label class="ui-picker ui-picker--theme">
+      <span class="ui-picker__label">{props.label}</span>
       <select
         id={props.id ?? "theme"}
         name="theme"
-        class="ui-input ui-input--select ui-picker__select theme-picker__select"
+        class="ui-input ui-input--select ui-picker__select"
         value={themeCode(current())}
         onChange={(event) => {
           const selected = themeParse(event.currentTarget.value) ?? "dark";

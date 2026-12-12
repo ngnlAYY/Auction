@@ -20,7 +20,7 @@
     box-shadow: var(--shadow-1);
   }
 
-  .public-settings-page__list > :is(.language-picker, .theme-picker) {
+  .public-settings-page__list > .ui-picker {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -31,12 +31,12 @@
 
   /* 主题行始终排在语言行之后；语言切换失败会在两者之间插入一行错误提示，
      分隔线不能靠相邻兄弟选择器，否则错误出现时主题行丢线上边框。 */
-  .public-settings-page__list > .theme-picker {
+  .public-settings-page__list > .ui-picker--theme {
     border-block-start: var(--border-width) solid var(--color-border);
   }
 
   /* 共用样式把这两个名称对视觉隐藏（顶栏里只显示下拉框）；设置页里要显示出来。 */
-  .public-settings-page__list :is(.language-picker__label, .theme-picker__label) {
+  .public-settings-page__list .ui-picker__label {
     position: static;
     inline-size: auto;
     block-size: auto;
@@ -49,7 +49,7 @@
     white-space: nowrap;
   }
 
-  .public-settings-page__list :is(.language-picker__select, .theme-picker__select) {
+  .public-settings-page__list .ui-picker__select {
     inline-size: 11rem;
     max-inline-size: 60%;
     /* 桌面 36px 的紧凑控件；触控断点由共用样式把紧凑高度提到 44px，取两者较大值。 */
@@ -58,11 +58,8 @@
     border-radius: var(--radius-control);
   }
 
-  .public-settings-page__list > .language-picker__error {
-    margin: 0;
+  .public-settings-page__list > .ui-picker__error {
     padding: 0 var(--space-3) var(--space-2);
-    color: var(--color-danger);
-    font-size: var(--text-xs);
   }
 
   .public-settings-page__hint {

@@ -202,7 +202,7 @@
 }
 
 /* 语言与主题选择器由共享层拥有，Admin 同样使用；只在 Public 页头内收紧尺寸。 */
-.public-shell__preferences :is(.language-picker__select, .theme-picker__select) {
+.public-shell__preferences .ui-picker__select {
   min-block-size: var(--size-control-compact);
   padding-block: 0;
   padding-inline: var(--space-2) 1.75rem;
@@ -3199,7 +3199,7 @@
 }
 
 /* 语言加载失败的提示悬在切换器下方，不把单行顶栏撑宽。 */
-.console-ticker .language-picker__error {
+.console-ticker .ui-picker__error {
   position: absolute;
   inset-block-start: calc(100% + var(--space-1));
   inset-inline-end: 0;
@@ -3215,7 +3215,7 @@
   white-space: normal;
 }
 
-.console-ticker .public-shell__preferences :is(select, .language-picker, .theme-picker) {
+.console-ticker .public-shell__preferences :is(select, .ui-picker) {
   gap: 2px;
   max-inline-size: 8.5rem;
 }
