@@ -813,7 +813,6 @@
   }
 }
 
-/* 手机卡片内的动作排布：用户动作两列外露、危险动作整行后置并以间距分隔；场次与拍品动作同样把危险动作排在最后。 */
 /* 列表与详情卡片的细化规则：必须晚于上面的共享卡片规则，同等特异性下才能覆盖。 */
 @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
   /* 玩家支持：折叠摘要满足触控高度；卡片首格整行，其余三列并排，压到约 4 行。 */
@@ -922,6 +921,7 @@
   }
 }
 
+/* 手机卡片内的动作排布：用户动作两列外露、危险动作整行后置并以间距分隔；场次与拍品动作同样把危险动作排在最后。 */
 @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
   .admin-shell table td:not([colspan]) .admin-users-actions {
     display: grid;

@@ -4812,6 +4812,7 @@
   text-overflow: clip;
   white-space: nowrap;
 }
+
 /* 结算页：分区之间留出间距，分页器与后续标题不再贴合。 */
 .admin-settlement-layout__report > :is(h2, h3, section):not(:first-child),
 .admin-settlement-layout__report :is(.ui-pager + h2, .ui-pager + h3) {

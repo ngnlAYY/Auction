@@ -1087,7 +1087,6 @@ table {
     .ui-pager button {
       min-inline-size: 2.5rem;
     }
-
   }
 
   /* 矮横屏（如 844x390）：弹窗头部与操作区吸附在面板滚动区的上下沿，关闭与提交始终可见。 */
