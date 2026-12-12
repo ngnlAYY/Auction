@@ -377,6 +377,7 @@ admin-settlement-world-all = 모든 월드
 admin-settlement-select-period = 정산 회차
 admin-settlement-no-periods = 정산 완료 회차 없음
 admin-settlement-period-option = { $world } #{ $sequence } · { $settled_at }
+admin-settlement-period-option-short = #{ $sequence } · { $settled_at }
 admin-settlement-catalog-loading = 정산 완료 회차를 불러오는 중…
 admin-settlement-invalid-link = 이 정산 링크의 매개변수가 잘못되었습니다. 주소를 확인한 뒤 다시 시도하세요.
 admin-settlement-report-panel-title = 보고서 상세

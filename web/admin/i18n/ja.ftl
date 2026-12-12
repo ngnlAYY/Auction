@@ -377,6 +377,7 @@ admin-settlement-world-all = すべてのワールド
 admin-settlement-select-period = 精算期
 admin-settlement-no-periods = 精算済みの期はありません
 admin-settlement-period-option = { $world } #{ $sequence } · { $settled_at }
+admin-settlement-period-option-short = #{ $sequence } · { $settled_at }
 admin-settlement-catalog-loading = 精算済みの期を読み込んでいます…
 admin-settlement-invalid-link = この精算リンクのパラメーターは無効です。アドレスを確認して再試行してください。
 admin-settlement-report-panel-title = レポート詳細

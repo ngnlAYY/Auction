@@ -225,7 +225,7 @@ export function AdminUserTable(props: AdminUserTableProps): JSX.Element {
       <div class="admin-users-table-wrap">
         <table class="admin-users-table admin-card-table" aria-label={t("page-users-title")}>
           {/* 列序：名称、论坛 ID、状态、封禁理由、次数、注册时间、操作；为四个操作按钮预留同排空间。 */}
-          <TableColumns layout="admin-users" widths={[11, 9, 9, 12, 8, 16, 35]} />
+          <TableColumns layout="admin-users" widths={[11, 9, 9, 12, 11, 16, 32]} />
           <thead>
             <tr>
               <SortableTh

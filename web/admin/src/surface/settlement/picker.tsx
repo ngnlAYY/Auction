@@ -115,7 +115,7 @@ export function AdminSettlementPicker(props: AdminSettlementPickerProps): JSX.El
                   value={entry().auctionId}
                   selected={entry().auctionId === props.selectedAuctionId()}
                 >
-                  {periodOptionLabel(entry())}
+                  {periodOptionLabel(entry(), props.worldFilter() === "all")}
                 </option>
               )}
             </For>
@@ -191,10 +191,18 @@ export function AdminSettlementCatalogPager(props: AdminSettlementCatalogPagerPr
   );
 }
 
-function periodOptionLabel(entry: AdminSettlementCatalogEntry): string {
+/** 世界筛选已限定到单个世界时选项不再重复世界名，窄屏下期号与日期才放得下。 */
+function periodOptionLabel(entry: AdminSettlementCatalogEntry, withWorld: boolean): string {
+  const settledAt = formatAdminTime(entry.settledAt);
+  if (!withWorld) {
+    return t("admin-settlement-period-option-short", {
+      sequence: entry.sequence,
+      settled_at: settledAt,
+    });
+  }
   return t("admin-settlement-period-option", {
     world: adminWorldLabel(entry.worldId),
     sequence: entry.sequence,
-    settled_at: formatAdminTime(entry.settledAt),
+    settled_at: settledAt,
   });
 }

@@ -318,6 +318,7 @@ admin-settlement-world-all = 全部世界
 admin-settlement-select-period = 结算期号
 admin-settlement-no-periods = 暂无已结算期号
 admin-settlement-period-option = { $world } 第 { $sequence } 场 · { $settled_at }
+admin-settlement-period-option-short = 第 { $sequence } 场 · { $settled_at }
 admin-settlement-catalog-loading = 正在加载已结算期号……
 admin-settlement-invalid-link = 此结算链接的参数无效，请核对地址后重试。
 admin-settlement-report-panel-title = 报表详情

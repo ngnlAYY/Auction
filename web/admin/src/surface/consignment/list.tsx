@@ -263,7 +263,7 @@ function ListingRow(props: { readonly row: AdminListingV2 }): JSX.Element {
   });
   return (
     <tr>
-      <td data-label={t("consignment-seller")}>
+      <td data-label={t("consignment-seller")} title={props.row.seller_name}>
         {props.row.seller_name}
         <Show when={props.row.seller_user_id === null}>
           <div>{t("consignment-seller-unverified")}</div>

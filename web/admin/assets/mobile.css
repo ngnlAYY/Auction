@@ -360,6 +360,32 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .admin-settlement-selector__fields select {
+    text-overflow: ellipsis;
+  }
+
+  /* 补偿池指标：两列等宽；奇数个时最后一张占满整行，避免参差不齐的宽度。 */
+  .admin-auction-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+    margin-block-end: var(--space-4);
+  }
+
+  .admin-auction-card {
+    min-inline-size: 0;
+    padding: var(--space-3);
+  }
+
+  .admin-auction-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  /* 结算页各分区之间保持统一间距。 */
+  .admin-settlement-layout__report > section + section {
+    margin-block-start: var(--space-5);
+  }
+
   .admin-dashboard-heading__actions {
     inline-size: 100%;
   }
@@ -434,6 +460,7 @@
   }
 
   .admin-audit-filter__advanced summary,
+  .admin-forum-status__summary,
   .admin-realtime-disclosure summary,
   .admin-mail-polling > summary,
   .admin-dashboard-details > summary {
@@ -652,7 +679,8 @@
     display: none;
   }
 
-  /* 卡片里的短字段完整换行；仅审计的 ID 与元数据（.admin-audit-code）保留省略与点按提示。 */
+  /* 卡片里能完整显示的字段（含审计的实体与请求 ID）一律换行，不再产生省略触发器；
+     只有宽幅的审计 metadata 与 delivery 的缩写编号保留省略与点按提示。 */
   .admin-shell .admin-card-table > tbody > tr > td:not([colspan]) {
     overflow: visible;
     text-overflow: clip;
@@ -665,12 +693,19 @@
     > tbody
     > tr
     > td:not([colspan])
-    > :is(a, span, time, code, strong, small):not([role="tooltip"], .admin-audit-code) {
+    > :is(a, span, time, code, strong, small):not([role="tooltip"], .shared-truncated-text--wide) {
     display: inline;
     overflow: visible;
     text-overflow: clip;
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+
+  /* 必须保留省略的触发器（metadata、缩写编号）：命中高度做到触控下限，整格可点。 */
+  .admin-shell .admin-card-table > tbody > tr > td:not([colspan]) > :is(.shared-truncated-text, .ui-truncated-text)[data-truncated="true"] {
+    display: block;
+    min-block-size: var(--size-target);
+    line-height: var(--size-target);
   }
 
   /* 徽章与标签保持块状，避免被上面的 inline 重置压扁。 */
@@ -752,6 +787,15 @@
 
   .admin-alert-console__table {
     min-inline-size: 42rem;
+  }
+
+  /* 实时失败表未卡片化：有数据时保持可横向滚动的最小宽度，列头不再被压成省略号；空列表只显示空态，不再留一行无意义的表头。 */
+  .admin-realtime-table:not(.admin-card-table) {
+    min-inline-size: 48rem;
+  }
+
+  .admin-shell__table-wrap--empty {
+    display: none;
   }
 }
 

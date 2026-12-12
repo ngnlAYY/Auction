@@ -377,6 +377,7 @@ admin-settlement-world-all = 全部世界
 admin-settlement-select-period = 結算期號
 admin-settlement-no-periods = 暫無已結算期號
 admin-settlement-period-option = { $world } 第 { $sequence } 場 · { $settled_at }
+admin-settlement-period-option-short = 第 { $sequence } 場 · { $settled_at }
 admin-settlement-catalog-loading = 正在載入已結算期號……
 admin-settlement-invalid-link = 此結算連結的參數無效，請核對網址後重試。
 admin-settlement-report-panel-title = 報表詳情

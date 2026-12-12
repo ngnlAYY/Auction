@@ -2658,6 +2658,13 @@
   gap: var(--admin-space-compact);
 }
 
+/* 禁用的行内动作只在本表局部提高可读性：保留描边与浅色文字，不改共享的全站 disabled 样式。 */
+.admin-users-actions > button:disabled {
+  border: var(--border-width) solid var(--color-border-strong);
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
 .admin-users-history-cell {
   max-inline-size: 14rem;
 }
@@ -4703,7 +4710,7 @@
 }
 
 /* 徽章与表头按英文文案放宽：徽章不再被省略号裁切，表头允许两行；时间列允许换行。 */
-.admin-shell table td > :is(.admin-users-badge, .admin-audit-source, .admin-audit-result) {
+.admin-shell table td > :is(.admin-users-badge, .admin-audit-source, .admin-audit-result, .admin-delivery-badge) {
   max-inline-size: none;
   overflow: visible;
   text-overflow: clip;
@@ -4717,13 +4724,46 @@
   overflow-wrap: anywhere;
 }
 
+/* 排序按钮是表头文字的真正载体，同样允许两行显示，避免英文列名被裁切。 */
+.admin-shell table th .admin-sort-trigger {
+  max-inline-size: 100%;
+  overflow: visible;
+  text-align: start;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
 .admin-shell .admin-audit-table td.admin-audit-table__time,
 .admin-shell .admin-users-table td:nth-child(6) {
   white-space: normal;
 }
 
+/* “从未封禁”提示是普通文字，不是截断触发器：允许换行，不用省略号。 */
+.admin-shell .admin-users-table td > .admin-users-history-empty {
+  display: inline;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
 .admin-shell .admin-audit-table td.admin-audit-table__time > time,
 .admin-shell .admin-users-table td:nth-child(6) > time {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+/* 审计的操作者与动作是普通文字：允许两行，不再用省略号；ID 与 metadata 仍走截断提示。 */
+.admin-shell .admin-audit-table td > .admin-audit-table__value.shared-truncated-text:not(.admin-audit-code) {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+/* 邮件收件时间：中文长日期允许两行，不再以省略号结尾。 */
+.admin-shell .admin-mail-table td > time {
   overflow: visible;
   text-overflow: clip;
   white-space: normal;

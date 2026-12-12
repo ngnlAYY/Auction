@@ -318,6 +318,7 @@ admin-settlement-world-all = All worlds
 admin-settlement-select-period = Settlement period
 admin-settlement-no-periods = No settled periods
 admin-settlement-period-option = { $world } #{ $sequence } · { $settled_at }
+admin-settlement-period-option-short = #{ $sequence } · { $settled_at }
 admin-settlement-catalog-loading = Loading settled periods…
 admin-settlement-invalid-link = This settlement link has invalid parameters. Check the address and try again.
 admin-settlement-report-panel-title = Report details
