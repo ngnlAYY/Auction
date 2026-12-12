@@ -209,6 +209,11 @@
     font-size: var(--text-sm);
   }
 
+  /* 退出登录按钮在窄屏或日文下不折行；ticker 右组已可横向滚动。 */
+  .console-ticker__right :is(button, a) {
+    white-space: nowrap;
+  }
+
   /* ===== 外壳 / 侧栏 ===== */
   .console-body {
     display: flex;
@@ -557,7 +562,14 @@
     }
 
     .console-ticker select {
-      max-inline-size: 5.5rem;
+      max-inline-size: 7.5rem;
+    }
+
+    /* 320px 级窄屏：语言/主题仍能完整显示，同时给退出登录留足一行（右组可横向滚动）。 */
+    @media (max-width: 23rem) {
+      .console-ticker select {
+        max-inline-size: 6.25rem;
+      }
     }
 
     .console-kpi__cell {

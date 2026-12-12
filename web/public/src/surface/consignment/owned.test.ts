@@ -158,7 +158,9 @@ test("本人挂单分页条显示条目范围，没有挂单时显示 0 项", as
     const page = await mountPrivate(`${MINE}?consignment_page=${pageNumber}`);
     await settle();
     const range = page.find((node) => node.attributes.class === "ui-pager__range");
-    expect(DOMText(range)).toBe(text);
+    // 总数为 0 时分页器整体不渲染，不再显示“0–0 / 0”。
+    if (total === 0) expect(range).toBeNull();
+    else expect(DOMText(range)).toBe(text);
     // 每轮独立挂载：下一轮开始前释放本轮的页面与 fetch 替身。
     page.dispose();
     transport.restore();
@@ -181,7 +183,9 @@ test("本人订单分页条显示条目范围，没有订单时显示 0 项", as
     const page = await mountPrivate("/consignment/orders");
     await settle();
     const range = page.find((node) => node.attributes.class === "ui-pager__range");
-    expect(DOMText(range)).toBe(text);
+    // 总数为 0 时分页器整体不渲染，不再显示“0–0 / 0”。
+    if (total === 0) expect(range).toBeNull();
+    else expect(DOMText(range)).toBe(text);
     page.dispose();
     transport.restore();
   }
@@ -224,19 +228,15 @@ test("换号立即撤下旧私有行、取消重读并丢弃迟到的旧列表",
   expect(page.find((node) => node.attributes.href === `${MINE}/${LISTING_A}`)).toBeNull();
 });
 
-test("本人挂单与订单在空列表和单页时保持页面级分页条直挂不包裹，越界订单页码自动写回地址栏", async () => {
+test("本人挂单与订单在空列表不渲染分页器、单页时保持页面级分页条直挂不包裹，越界订单页码自动写回地址栏", async () => {
   const isPagePager = (node: TestElement) =>
-    node.tag === "nav" && node.attributes.class === "ui-pager ui-pager--numbered ui-pager--page";
+    node.tag === "nav" && String(node.attributes.class).split(" ").includes("ui-pager--page");
   const ownedTransport = fakeFetch(({ url }) => response(pageData(url, [], 0)));
   const ownedPage = await mountPrivate(MINE);
   try {
     await settle();
-    const pager = ownedPage.find(isPagePager);
-    expect(pager).not.toBeNull();
-    expect(pager?.attributes.hidden).not.toBe(true);
-    expect(
-      ownedPage.find((node) => node.tag === "div" && findElement(node, isPagePager) !== null),
-    ).toBeNull();
+    // 空列表不渲染分页器，也不残留包裹 div。
+    expect(ownedPage.find(isPagePager)).toBeNull();
   } finally {
     ownedPage.dispose();
     ownedTransport.restore();

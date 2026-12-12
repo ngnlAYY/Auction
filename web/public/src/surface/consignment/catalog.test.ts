@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { createComponent } from "solid-js";
-import { findElement } from "../catalog/command-scope-fixture.test";
+import { findElement, type TestElement } from "../catalog/command-scope-fixture.test";
 import { detail, LISTINGS_PATH, pageResponse, summary } from "./order-fixture.test";
 import {
   controlEvent,
@@ -1106,13 +1106,14 @@ test("筛选结果展示挂单总数，空态激活筛选时支持一键重置�
   expect(page.text()).toContain("Fake Oak Staff");
 });
 
+// 空列表不渲染分页器；单页只带 ui-pager--single 标记（手机样式据此取消吸底）。
 test.each([
-  ["空列表", [], 0],
-  ["单页列表", [summary()], 1],
-  ["多页列表", [summary()], 60],
+  ["空列表", [], 0, null],
+  ["单页列表", [summary()], 1, "ui-pager ui-pager--numbered ui-pager--page ui-pager--single"],
+  ["多页列表", [summary()], 60, "ui-pager ui-pager--numbered ui-pager--page"],
 ] as const)(
   "公开寄售目录在%s下保持页面级分页条直挂在目录节内且不被隐藏或外层 div 包裹",
-  async (_, items, total) => {
+  async (_, items, total, pagerClass) => {
     const { ConsignmentCatalog } = await loadCatalog();
     fakeFetch(({ url }) =>
       url.pathname === STATUS_PATH ? response(status(true)) : pageResponse(url, [...items], total),
@@ -1121,24 +1122,17 @@ test.each([
       createComponent(ConsignmentCatalog, {}),
     );
     await settle();
-    const pager = page.find(
-      (node) =>
-        node.tag === "nav" &&
-        node.attributes.class === "ui-pager ui-pager--numbered ui-pager--page",
-    );
+    const isPager = (node: TestElement) =>
+      node.tag === "nav" && node.attributes.class === pagerClass;
+    const pager = page.find(isPager);
+    if (pagerClass === null) {
+      expect(pager).toBeNull();
+      return;
+    }
     expect(pager).not.toBeNull();
     expect(pager?.attributes.hidden).not.toBe(true);
     expect(
-      page.find(
-        (node) =>
-          node.tag === "div" &&
-          findElement(
-            node,
-            (child) =>
-              child.tag === "nav" &&
-              child.attributes.class === "ui-pager ui-pager--numbered ui-pager--page",
-          ) !== null,
-      ),
+      page.find((node) => node.tag === "div" && findElement(node, isPager) !== null),
     ).toBeNull();
   },
 );

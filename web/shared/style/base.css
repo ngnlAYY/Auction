@@ -1006,11 +1006,12 @@ table {
       border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     }
 
-    /* 分页按钮与字段在触控断点保持 --size-target；隐藏自定义数量和跳页控件，让较窄屏幕仍可单行显示。 */
+    /* 分页按钮与字段在触控断点保持 --size-target；隐藏自定义数量和跳页控件。
+       条目范围独占首行完整显示，页码与每页数量在第二行两端对齐，320px 也不横向溢出。 */
     .ui-pager {
       --size-control-compact: var(--size-target);
       --field-min-block-size: var(--size-target);
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
       justify-content: space-between;
       gap: var(--space-2);
     }
@@ -1035,20 +1036,64 @@ table {
 
     .ui-pager__range,
     .ui-pager__total {
-      flex: 0 1 auto;
+      flex: 1 0 100%;
       min-inline-size: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      margin-inline-end: 0;
+      overflow-wrap: anywhere;
+      white-space: normal;
     }
 
     .ui-pager__size {
-      flex: none;
+      flex: 0 1 auto;
+      min-inline-size: 0;
+    }
+
+    /* 每页数量与 console 的 select 同一套 appearance、底色与箭头，不再是原生白框。 */
+    .ui-pager__select {
+      appearance: none;
+      padding-inline-end: 1.75rem;
+      background-color: var(--color-input-bg, var(--color-surface-raised));
+      background-image:
+        linear-gradient(45deg, transparent 50%, var(--color-text-muted) 50%),
+        linear-gradient(135deg, var(--color-text-muted) 50%, transparent 50%);
+      background-position:
+        right 0.875rem top 55%,
+        right 0.5625rem top 55%;
+      background-size:
+        0.3125rem 0.3125rem,
+        0.3125rem 0.3125rem;
+      background-repeat: no-repeat;
+    }
+
+    @media (forced-colors: active) {
+      .ui-pager__select {
+        appearance: auto;
+        background-image: none;
+      }
     }
 
     .ui-pager__custom,
     .ui-pager__jump {
       display: none;
     }
+  }
+}
+
+/*
+ * ===== 层外规则：单页分页器（手机） =====
+ * 总数不超过每页数量时，触控断点只保留条目摘要行：隐藏翻页与数量控件，并取消 Public 页面级分页条的吸底。
+ * 必须位于所有 @layer 之外，才能压过 public.css 层外的 sticky 规则（选择器更具体）。
+ */
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  .ui-pager--single .ui-pager__controls,
+  .ui-pager--single .ui-pager__size {
+    display: none;
+  }
+
+  .public-console .console-main .ui-pager--page.ui-pager--single:not([hidden], [hidden] *) {
+    position: static;
+    padding-block: var(--space-1);
+    border-block-start: none;
+    background: transparent;
   }
 }

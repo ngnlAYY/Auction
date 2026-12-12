@@ -243,6 +243,8 @@ Admin 的写回执测试使用[写回执裁定样本](../crates/auction-contract
 
   | 位置 | 行为 |
   | --- | --- |
+  | `web/shared/style/base.css` 末尾层外块、`web/shared/src/ui/components/pager/`、`web/shared/style/console.css` | 单页分页器：`Pager` 在总数不超过每页数量时加 `ui-pager--single`，触控断点只留条目摘要、隐藏翻页与数量控件并取消 Public 页面级吸底（该规则必须在 `@layer` 之外）；总数为 0 时不渲染。手机 `.ui-pager__range` 规则只归 `base.css`，其他样式表不得再写。手机 ticker 的 select 上限为 `7.5rem`，`23rem` 以下为 `6.25rem`。 |
+  | `web/shared/src/ui/components/truncated-text/tooltip.ts` | 站内浮层按 `visualViewport` 宽度回退并限制宽度，并补偿祖先 transform/filter 形成的包含块偏移，避免最右列提示被裁。 |
   | `web/contracts/src/wire/index.ts`、`web/contracts/src/dto/public/catalog/compensation.ts`、`web/contracts/src/dto/admin/settlement.ts` | 超过 `2^53` 纳秒（约 104 天）的展示时长是近似值，整分钟前 1–2 纳秒的值可能舍入并显示为下一分钟（例如 `9071999999999999` 纳秒显示为 `105d 00h 00m`）。 |
   | `web/admin/src/surface/lots/presentation.ts`、`web/admin/src/surface/audit/table.tsx`、`web/admin/src/surface/returns/labels.ts`、`web/admin/src/surface/json.ts`、`web/admin/src/surface/config/runtime-switches.tsx`、`web/admin/src/surface/config/review.tsx` | Admin 展示自由 JSON（拍品的装备属性、审计 `metadata`、退件事件 `details`、运行时开关的值与配置评审差异）时，数字按 JavaScript 数值的写法显示：`1.0` 显示为 `1`，超出双精度的长小数与大整数可能与后端 JSON 原文的写法不同；拿得到响应原文的装备属性保留原文写法。只影响显示，不参与任何判定 |
   | `web/admin/src/api/realtime/replay.ts` | 实时事件重放的表单在提交前拒绝任意层的重复键，以及无法原样往返的数字写法（`1.0`、`1e3`、`-0`、双精度表示不了的大整数），草稿保留供修正。 |
