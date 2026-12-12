@@ -66,10 +66,10 @@ function ProxyForm(props: { readonly input: ProxyFormInput }): JSX.Element {
       fallback={
         <>
           <Show when={!input().canBid}>
-            <p role="status">{t("bid-unavailable")}</p>
+            <AsyncState kind="unavailable" variant="embedded" title={t("bid-unavailable")} />
           </Show>
           <Show when={input().canBid && proxy() === null}>
-            <p role="status">{t("proxy-loading")}</p>
+            <AsyncState kind="loading" variant="embedded" title={t("proxy-loading")} />
           </Show>
           <Show when={proxyError() !== null}>
             <AsyncState
@@ -116,7 +116,7 @@ function ProxyForm(props: { readonly input: ProxyFormInput }): JSX.Element {
       }
     >
       <Match when={!input().authenticated || (!input().canBid && confirmed() === null)}>
-        <p role="status">{t("bid-unavailable")}</p>
+        <AsyncState kind="unavailable" variant="embedded" title={t("bid-unavailable")} />
       </Match>
     </Switch>
   );

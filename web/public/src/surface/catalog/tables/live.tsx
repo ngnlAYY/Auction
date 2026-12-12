@@ -66,7 +66,7 @@ export function LiveCatalogTable(props: {
     <div class="public-auction-catalog">
       <CatalogHiddenColumnsContext value={hiddenColumns}>
         <table
-          class="ui-table ui-card-table ui-card-table--compact public-auction-catalog__table public-auction-catalog__table--live"
+          class="ui-table ui-card-table ui-card-table--compact ui-card-table--cols-2 public-auction-catalog__table public-auction-catalog__table--live"
           aria-label={t("auction-lots")}
         >
           <TableColumns layout={layout()} widths={widths()} />

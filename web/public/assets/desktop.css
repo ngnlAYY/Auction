@@ -83,7 +83,6 @@
   }
 
   .public-account-login-form :is(input, button),
-  .public-auction-empty button,
   :is(.public-shell, .public-console) .ui-async-state__retry {
     padding-block: 0;
   }
@@ -165,8 +164,8 @@
   }
 }
 
-/* 窄桌面（64–90rem）收紧补偿池批次与逐件明细表的字号与横向留白，保证千万级金额与结算时间完整显示。 */
-@media screen and (width > 64rem) and (width <= 90rem) {
+/* 窄桌面（64–80rem）收紧补偿池批次与逐件明细表的字号与横向留白，保证千万级金额与结算时间完整显示。 */
+@media screen and (width > 64rem) and (width <= 80rem) {
   .public-compensation-movements {
     padding-inline: var(--space-3);
   }

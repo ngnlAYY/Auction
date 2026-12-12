@@ -24,7 +24,7 @@
     background-color: var(--color-surface-raised);
     color: var(--color-text);
     font-size: var(--text-sm);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
   }
 
   .public-auction-bid-log-round-select:focus-visible,
@@ -58,7 +58,7 @@
     background: var(--color-surface-raised);
     color: var(--color-text);
     font-size: var(--text-sm);
-    font-weight: 400;
+    font-weight: initial;
     white-space: nowrap;
   }
 
@@ -77,11 +77,11 @@
     .public-history-world-options
     .public-auction-filter__tab[aria-pressed="true"] {
     position: relative;
-    z-index: var(--z-float);
+    z-index: 1;
     border-color: var(--color-accent);
     background-color: var(--color-accent);
     color: var(--color-accent-contrast);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
   }
 
   /* 已关闭的世界只在地址正指向它时出现，不可点。 */
@@ -196,11 +196,7 @@
 
   /* 强制颜色下选中的分段选项不能只靠字重区分：用系统高亮色填充；叠写 :root 提高优先级，压过各页面自己的强调色规则。 */
   @media (forced-colors: active) {
-    :root:root:root
-      :is(
-        .public-consignment-filter-sheet__option,
-        .public-auction-filter__tab
-      )[aria-pressed="true"] {
+    :root:root:root .public-auction-filter__tab[aria-pressed="true"] {
       border-color: Highlight;
       background-color: Highlight;
       color: HighlightText;

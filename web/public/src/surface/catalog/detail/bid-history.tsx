@@ -8,6 +8,7 @@ import type {
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
@@ -95,16 +96,12 @@ export function DetailLatestBids(props: {
       <Switch>
         <Match when={bids() === undefined}>{null}</Match>
         <Match when={failed()}>
-          <p class="public-catalog-detail__status" role="alert">
-            <span>{t("data-error")}</span>
-            <button
-              class="ui-button ui-button--sm public-catalog-detail__more"
-              type="button"
-              onClick={() => bids.restart()}
-            >
-              {t("data-retry")}
-            </button>
-          </p>
+          <AsyncState
+            kind="error"
+            variant="embedded"
+            title={t("data-error")}
+            retry={{ label: t("data-retry"), onRetry: () => bids.restart() }}
+          />
         </Match>
         <Match when={emptyPage()}>
           <p class="public-catalog-detail__empty">{t("lot-no-bids")}</p>
@@ -207,16 +204,12 @@ export function DetailBidHistoryDialog(props: {
         <Switch>
           <Match when={loaded() === undefined}>{null}</Match>
           <Match when={failed()}>
-            <p class="public-catalog-detail__status" role="alert">
-              <span>{t("data-error")}</span>
-              <button
-                class="ui-button ui-button--sm public-catalog-detail__more"
-                type="button"
-                onClick={() => bidLog.restart()}
-              >
-                {t("data-retry")}
-              </button>
-            </p>
+            <AsyncState
+              kind="error"
+              variant="embedded"
+              title={t("data-error")}
+              retry={{ label: t("data-retry"), onRetry: () => bidLog.restart() }}
+            />
           </Match>
           <Match when={loadedPage()}>
             {(current) => (

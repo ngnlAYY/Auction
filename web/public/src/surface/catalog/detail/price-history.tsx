@@ -8,6 +8,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, ok } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
@@ -118,16 +119,12 @@ export function DetailPriceHistoryDialog(props: {
         <Switch>
           <Match when={snapshot() === undefined}>{null}</Match>
           <Match when={failed()}>
-            <p class="public-catalog-detail__status" role="alert">
-              <span>{t("data-error")}</span>
-              <button
-                class="ui-button ui-button--sm public-catalog-detail__more"
-                type="button"
-                onClick={() => history.restart()}
-              >
-                {t("data-retry")}
-              </button>
-            </p>
+            <AsyncState
+              kind="error"
+              variant="embedded"
+              title={t("data-error")}
+              retry={{ label: t("data-retry"), onRetry: () => history.restart() }}
+            />
           </Match>
           <Match when={nonEmptyPage()}>
             {(current) => (

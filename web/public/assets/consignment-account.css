@@ -33,7 +33,7 @@
     padding-inline: var(--space-1);
     color: var(--color-text);
     font-size: var(--text-base);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
   }
 
   /* 列表自绘：清掉浏览器默认的 margin-block 与项目符号，行距只由 flex 的 gap 决定
@@ -66,7 +66,7 @@
     min-width: 0;
   }
 
-  @media screen and (min-width: 64.0625rem) {
+  @media screen and (width > 64rem) {
     .public-consignment-account > .public-consignment-account__notify {
       order: 8;
     }
@@ -104,7 +104,7 @@
 
   .public-consignment-account__row-title {
     color: var(--color-text);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     text-decoration: none;
     overflow-wrap: anywhere;
   }
@@ -144,7 +144,7 @@
   .public-consignment-account__row-price {
     color: var(--color-text);
     font-size: var(--text-base);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -160,7 +160,7 @@
     }
   }
 
-  @media screen and (max-width: 34rem) {
+  @media screen and (max-width: 48rem) {
     .public-consignment-account__row-side {
       inline-size: 100%;
       justify-content: space-between;
@@ -213,7 +213,7 @@
     color: var(--color-text);
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
   }
 
   .public-consignment-register-form .public-consignment-register-form__body {
@@ -242,7 +242,7 @@
     padding: 0;
     color: var(--color-text-muted);
     font-size: var(--text-sm);
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
   }
 
   .public-consignment-mode-group__grid {
@@ -251,9 +251,15 @@
     gap: var(--space-2);
   }
 
-  @media screen and (max-width: 34rem) {
+  @media screen and (max-width: 48rem) {
     .public-consignment-mode-group__grid {
       grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media screen and (max-width: 48rem) and (min-width: 40rem) {
+    .public-consignment-mode-group__grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
@@ -292,7 +298,7 @@
   .public-consignment-mode-card__title {
     color: var(--color-text);
     font-size: var(--text-base);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
   }
 
   .public-consignment-mode-card__badges {
@@ -365,7 +371,7 @@
   .public-consignment-register__accepted-title {
     margin: 0;
     color: var(--color-text);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
   }
 
   .public-consignment-register__accepted-progress {
@@ -394,7 +400,7 @@
     background-color: var(--color-surface-raised);
     color: var(--color-text);
     font: inherit;
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
     text-align: start;
     cursor: pointer;
   }
@@ -449,7 +455,7 @@
   .public-consignment-offers__price-label {
     color: var(--color-text-muted);
     font-size: var(--text-xs);
-    font-weight: 400;
+    font-weight: initial;
   }
 
   @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {

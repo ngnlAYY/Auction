@@ -97,7 +97,7 @@
       overflow: hidden;
       color: var(--color-text);
       font-size: 1.0625rem;
-      font-weight: 700;
+      font-weight: var(--font-weight-strong);
       line-height: 1.375rem;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -124,7 +124,7 @@
       background: var(--color-surface-raised);
       color: var(--color-text-muted);
       font-size: 0.6875rem;
-      font-weight: 600;
+      font-weight: var(--font-weight-semibold);
       line-height: 1.5;
       white-space: nowrap;
     }
@@ -193,7 +193,7 @@
       background-color: var(--color-accent);
       color: var(--color-accent-contrast);
       font-size: var(--text-sm);
-      font-weight: 600;
+      font-weight: var(--font-weight-semibold);
       line-height: 1;
       text-decoration: none;
       white-space: nowrap;
@@ -252,8 +252,8 @@
     /* 菜单按桌面侧栏分组：每组一行小标题，组内两列；末组没有标题，放“我的信息”与设置。 */
   }
 
-  /* 360px 以下第一行放不下“场次名 / 世界名”：整段隐藏世界名（世界仍在页面内的世界分段里），保留“拍卖 #编号”不被省略；登录按钮收紧内边距。 */
-  @media screen and (max-width: 22.5rem) {
+  /* 368px 以下（含 360 与 320）第一行放不下“场次名 / 世界名”：整段隐藏世界名（世界仍在页面内的世界分段里），保留“拍卖 #编号”不被省略；登录按钮收紧内边距。 */
+  @media screen and (max-width: 23rem) {
     .public-console .console-ticker .console-ticker__world {
       display: none;
     }
@@ -274,8 +274,8 @@
     }
   }
 
-  /* 340px 以下第一行很挤：场次名收小一号。 */
-  @media screen and (max-width: 21.25rem) {
+  /* 同一档极窄屏（320 宽最挤）：场次名收小一号。 */
+  @media screen and (max-width: 23rem) {
     .public-console .console-ticker .console-ticker__auction {
       font-size: 1rem;
     }

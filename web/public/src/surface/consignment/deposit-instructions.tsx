@@ -361,7 +361,7 @@ function ActiveInstructions(props: {
         </div>
         <Show when={props.copy()}>
           {(status) => (
-            <p role="status">
+            <Notice tone={status() === "failed" ? "danger" : "success"}>
               {status() === "copied"
                 ? t("consignment-deposit-copied")
                 : status() === "copied-bot"
@@ -369,7 +369,7 @@ function ActiveInstructions(props: {
                   : status() === "copied-subject"
                     ? t("consignment-deposit-copied-subject")
                     : t("consignment-deposit-copy-failed")}
-            </p>
+            </Notice>
           )}
         </Show>
       </Show>

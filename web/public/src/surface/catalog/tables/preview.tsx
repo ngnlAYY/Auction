@@ -33,7 +33,7 @@ export function PreviewCatalogTable(props: {
     <div class="public-auction-catalog">
       <CatalogHiddenColumnsContext value={hiddenColumns}>
         <table
-          class="ui-table ui-card-table ui-card-table--compact public-auction-catalog__table public-auction-catalog__table--preview"
+          class="ui-table ui-card-table ui-card-table--compact ui-card-table--cols-2 public-auction-catalog__table public-auction-catalog__table--preview"
           aria-label={t("auction-preview-lots")}
         >
           {/* 预览目录的操作列只有查看入口；隐藏列后按相同权重重新归一化。 */}

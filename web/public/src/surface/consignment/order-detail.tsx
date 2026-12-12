@@ -5,6 +5,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Notice } from "@auction/web-shared/ui/components/notice";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -108,7 +109,7 @@ function OrderBody(props: { readonly order: OrderV2 }): JSX.Element {
     <section class="ui-panel public-consignment-account__detail">
       <h2>{t(orderStateKey(props.order.order_state))}</h2>
       <Show when={props.order.order_state === "reconcile"}>
-        <p role="status">{t("consignment-order-reconcile-note")}</p>
+        <Notice tone="info">{t("consignment-order-reconcile-note")}</Notice>
       </Show>
       <dl class="ui-kv">
         <div class="ui-kv__row">

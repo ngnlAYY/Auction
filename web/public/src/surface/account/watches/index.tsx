@@ -60,8 +60,10 @@ export function CurrentWatches(props: { readonly userId: string }): JSX.Element 
   useContentLoading(() => identityCurrent() && worlds() === undefined);
   return (
     <Show when={identityCurrent()}>
-      <section class="public-account-section" aria-labelledby="account-watches-title">
-        <h2 id="account-watches-title">{t("account-watches-title")}</h2>
+      <section class="ui-panel public-account-panel" aria-labelledby="account-watches-title">
+        <h2 id="account-watches-title" class="ui-panel__title">
+          {t("account-watches-title")}
+        </h2>
         {/* 同一账号的后台世界目录重读保留已确认宿主，避免卸载世界列表及其分页。 */}
         <Switch>
           <Match when={worlds() === undefined}>{null}</Match>

@@ -276,7 +276,7 @@ function Relist(props: {
         {(current) => <Notice tone="danger">{relistMessage(current())}</Notice>}
       </Show>
       <Show when={done()}>
-        <p role="status">{t("consignment-relist-done")}</p>
+        <Notice tone="success">{t("consignment-relist-done")}</Notice>
       </Show>
       <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
         <Match when={failure()}>
@@ -328,7 +328,7 @@ function RelistSummary(props: {
                 {t(listingViewKey(props.listing.view.kind))}
               </span>
             </p>
-            <p role="status">{t("consignment-relist-unavailable")}</p>
+            <Notice tone="info">{t("consignment-relist-unavailable")}</Notice>
             <Link class="ui-button" href={ownedConsignmentHref(props.listing.listing_id)}>
               {t("consignment-detail")}
             </Link>

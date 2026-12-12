@@ -250,11 +250,11 @@ export function OutbidNotifications(props: { readonly userId: string }): JSX.Ele
   return (
     <section
       id="outbid-notifications"
-      class="public-outbid-preference"
+      class="ui-panel public-outbid-preference"
       aria-busy={busy() ? "true" : "false"}
     >
       <fieldset aria-describedby="outbid-feedback">
-        <legend>{t("outbid-title")}</legend>
+        <legend class="ui-panel__title">{t("outbid-title")}</legend>
         <div class="public-outbid-preference__choices">
           <div>
             <input

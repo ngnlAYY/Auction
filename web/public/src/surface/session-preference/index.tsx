@@ -98,7 +98,7 @@ export function SessionPreference(props: SessionPreferenceProps): JSX.Element {
   return (
     <section
       id="login-duration"
-      class="public-session-preference"
+      class="ui-panel public-session-preference"
       aria-busy={busy() ? "true" : "false"}
     >
       <form
@@ -108,7 +108,7 @@ export function SessionPreference(props: SessionPreferenceProps): JSX.Element {
         }}
       >
         <fieldset aria-describedby="session-duration-hint session-duration-feedback">
-          <legend>{t("session-duration-title")}</legend>
+          <legend class="ui-panel__title">{t("session-duration-title")}</legend>
           <p id="session-duration-hint" class="public-session-preference__hint">
             {t("session-duration-hint")}
           </p>

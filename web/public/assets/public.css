@@ -3,11 +3,6 @@
 @layer surface {
 /* 公开端样式：壳层、各页面布局、表格与控件；颜色、字号与间距 token 来自共享 base.css。 */
 
-:root {
-  /* 与共享 --radius-control 同值的别名；其余 Public 样式直接用共享变量，别名第 3 波随引用清零删除。 */
-  --public-control-radius: var(--radius-control);
-}
-
 :root .public-mobile {
   display: none;
 }
@@ -127,7 +122,7 @@
 
 :is(.public-shell, .public-console) .ui-pager button:not([aria-current="page"]) {
   border-color: var(--color-border-control);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 :is(.public-shell, .public-console) .ui-pager__select {
@@ -140,7 +135,7 @@
   background-color: var(--color-surface);
   color: var(--color-text);
   font-size: var(--text-sm);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 @media (hover: hover) {
@@ -152,13 +147,13 @@
 }
 
 :is(.public-shell, .public-console) .ui-async-state {
-  border-radius: var(--console-radius);
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-1);
 }
 
 :is(.public-shell, .public-console) .ui-async-state__retry {
   border-radius: var(--radius-control);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 /* 主按钮统一悬停与焦点反馈（深色提亮、浅色加深，自动适配双主题）。 */
@@ -286,7 +281,7 @@
   border: var(--border-width) solid var(--color-accent);
   border-radius: var(--radius-control);
   color: var(--color-accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-account-session-login:focus-visible {
@@ -328,11 +323,11 @@
   place-items: center;
   inline-size: 1.5rem;
   block-size: 1.5rem;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   color: var(--color-accent-contrast);
   background: var(--color-accent);
   font-size: 0.6875rem;
-  font-weight: 700;
+  font-weight: var(--font-weight-strong);
 }
 
 /* 用户名单行省略，不撑宽顶栏；完整名称在账户页可见。 */
@@ -340,7 +335,7 @@
   max-inline-size: 9rem;
   overflow: hidden;
   color: var(--color-text);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   line-height: 1.25;
   text-align: start;
   text-overflow: ellipsis;
@@ -570,7 +565,7 @@
   background: var(--color-surface-raised);
   color: var(--color-text-muted);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 /* 服务说明页的段落同样限制阅读行宽。 */
@@ -682,7 +677,7 @@
   background-color: var(--color-surface-raised);
   color: var(--color-text);
   font-size: var(--text-sm);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   text-decoration: none;
 }
 
@@ -765,7 +760,7 @@
 .public-auction-catalog__amount,
 .public-history-price,
 .public-account-amount {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   text-align: end;
 }
 
@@ -928,11 +923,6 @@
   grid-template-columns: minmax(0, 1fr) 5rem;
 }
 
-.public-history-field-error {
-  color: var(--color-danger);
-  font-size: var(--text-xs);
-}
-
 .public-history-name-hint,
 .public-history-player-hint,
 .public-history-results-scope,
@@ -1005,7 +995,7 @@
   padding: var(--space-2) var(--space-3);
   background: var(--color-surface-raised);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 /* 分组面板内的表格容器不是独立卡片。 */
@@ -1059,7 +1049,7 @@
   background: var(--color-surface);
   color: var(--color-text-muted);
   font-size: var(--text-xs);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1098,7 +1088,7 @@
   color: var(--color-text-muted);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
 }
@@ -1106,11 +1096,11 @@
 .public-history-equipment__cell > .ui-truncated-text {
   flex: 0 1 auto;
   min-inline-size: 0;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .public-history-equipment a {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-history-auction a {
@@ -1166,7 +1156,7 @@
 .public-history-stat dd {
   margin: 0;
   font-size: var(--text-lg);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1193,7 +1183,7 @@
   color: var(--color-text-muted);
   background-color: transparent;
   font-size: var(--text-sm);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   transition: border-color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
 }
 
@@ -1214,7 +1204,7 @@
   border-color: var(--color-accent);
   background-color: var(--color-accent-muted);
   color: var(--color-accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-auction-filter__count {
@@ -1225,7 +1215,7 @@
   color: var(--color-text-muted);
   background-color: var(--color-surface-raised);
   font-size: var(--text-xs);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
   text-align: center;
@@ -1278,10 +1268,8 @@
   cursor: pointer;
 }
 
-.public-catalog-level-filter__error {
-  margin: var(--space-1) 0 0;
-  color: var(--color-danger);
-  font-size: var(--text-sm);
+.public-catalog-level-filter > .ui-field__error {
+  margin-block-start: var(--space-1);
   overflow-wrap: anywhere;
 }
 
@@ -1297,18 +1285,6 @@
 /* 与同排筛选控件等高的方形图标按钮；名称来自 aria-label / title。 */
 
 /* 透明遮罩接住面板外的点击；勾选立即生效，没有待提交的输入，点外面即关闭。 */
-
-/* 下拉面板贴着按钮右缘向下展开：标题、全选与逐列勾选纵向排列，过长时面板内滚动。 */
-
-/* 复选框自绘基线见文件顶部的“统一交互控件基线”；此处只补面板选项内的继承光标与禁用文字淡化。 */
-
-/* 目录至少保留一列：最后一列的复选框禁用并淡化。 */
-
-/* 列偏好只隐藏单元格，不卸载命令宿主；屏幕与打印均保留相同可见列。 */
-.public-auction-catalog__table th[hidden],
-.public-auction-catalog__table td[hidden] {
-  display: none !important;
-}
 
 /* ===== 账户区（登录引导 / 账户表格） ===== */
 
@@ -1328,18 +1304,8 @@
   margin-block-end: var(--account-gap);
 }
 
-/* 偏好、标记、出价和代理五个顶层分区共用同一卡片外观；世界子分区不再嵌套卡片。 */
-.public-account-preferences > section,
-.public-account-bids-page > .public-account-section,
-.public-account-activity > section {
-  min-inline-size: 0;
-  margin: 0;
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-surface);
-}
-
-.public-account-bids-page > .public-account-section {
+/* 偏好、标记、出价和代理五个顶层分区都是 ui-panel；世界子分区不再嵌套卡片。 */
+.public-account-bids-page > .public-account-panel {
   margin-block-end: var(--account-gap);
 }
 
@@ -1358,11 +1324,6 @@
 .public-account-preferences .public-session-preference__choices,
 .public-account-preferences .public-session-preference__actions {
   margin-block-start: var(--space-1);
-}
-
-.public-account-preferences :is(.public-session-preference, .public-outbid-preference) legend {
-  margin-block-end: var(--space-2);
-  font-size: var(--text-base);
 }
 
 .public-account-preferences :is(.public-session-preference__hint, .public-outbid-preference p) {
@@ -1400,8 +1361,6 @@
 .public-outbid-preference legend {
   margin: 0 0 var(--space-3);
   padding: 0;
-  font-size: var(--text-lg);
-  font-weight: var(--font-weight-strong);
 }
 
 .public-session-preference legend + *,
@@ -1481,7 +1440,7 @@
   color: var(--color-text-muted);
   background-color: var(--color-surface-raised);
   font-size: var(--text-sm);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   white-space: nowrap;
   transition: border-color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
 }
@@ -1563,26 +1522,13 @@
   gap: var(--space-2);
 }
 
-.public-account-section {
-  margin-block-end: var(--space-4);
-}
-
-.public-account-section h2 {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-lg);
-}
-
 .public-account-section h3 {
   margin: 0 0 var(--space-1);
   font-size: var(--text-base);
 }
 
-.public-account-section .public-account-section:last-child {
-  margin-block-end: 0;
-}
-
-/* 同一卡片内的多个世界以分隔线区分，不嵌套边框。 */
-.public-account-section .public-account-section + .public-account-section {
+/* 同一面板内的多个世界以分隔线区分，不嵌套边框。 */
+.public-account-panel .public-account-section + .public-account-section {
   padding-block-start: var(--space-3);
   border-block-start: var(--border-width) solid var(--color-border);
 }
@@ -1599,7 +1545,7 @@
 .public-account-login-prompt {
   padding: var(--space-6) var(--space-5);
   border: var(--border-width) dashed var(--color-border);
-  border-radius: var(--console-radius);
+  border-radius: var(--radius-md);
   background: var(--color-surface);
   text-align: center;
 }
@@ -1631,14 +1577,14 @@
 .public-account-amount {
   font-family: var(--font-body);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 /* 拍品编号等宽加粗；出价历史里是纯文本，标记与代理列表里的链接继承同一字体。 */
 .public-account-code {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 /* 整行是详情入口，可用键盘聚焦。焦点环向内偏移：行的外轮廓会被表格容器与相邻行裁掉。 */
@@ -1672,7 +1618,7 @@
 .public-auction-catalog__code {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-auction-catalog__name {
@@ -1708,7 +1654,7 @@
 .public-auction-catalog__avg-roll {
   min-inline-size: 0;
   color: var(--color-accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1880,14 +1826,14 @@
 }
 
 .public-auction-bid-log-amount {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-auction-bid-log-code,
 .public-fulfillment__code {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-auction-bid-log-participant {
@@ -2077,7 +2023,7 @@
 }
 
 /* 视口不宽于抽屉最大宽度时抽屉贴住视口左缘，左侧同样让开刘海与圆角安全区。 */
-@media (max-width: 28rem) {
+@media (max-width: 48rem) {
   .public-catalog-detail__foot {
     padding-inline-start: max(var(--space-4), var(--safe-area-left));
   }
@@ -2113,7 +2059,7 @@
   overflow-wrap: anywhere;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 /* 读取失败的说明与重试；竞价历史弹窗沿用同一表现。 */
@@ -2146,7 +2092,7 @@
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 /* 文字按钮：“显示全部 / 查看全部 / 重试”。视觉保持紧凑，命中区域用内边距补足。 */
@@ -2216,13 +2162,13 @@
 
 .public-catalog-detail__bid-amount {
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 
 /* 被超过的出价仍是有效的历史事实：只降低字重，与出价记录页一致，不加删除线。 */
 .public-catalog-detail__bid-row:not(.public-catalog-detail__bid-row--leading) .public-catalog-detail__bid-amount {
-  font-weight: 400;
+  font-weight: initial;
 }
 
 .public-catalog-detail__bid-time {
@@ -2330,7 +2276,7 @@
   padding: var(--space-3) var(--space-4);
   border: var(--border-width) solid var(--color-border);
   border-inline-start: 3px solid var(--color-warning);
-  border-radius: var(--console-radius);
+  border-radius: var(--radius-md);
   background: var(--color-surface);
   box-shadow: var(--shadow-1);
 }
@@ -2418,7 +2364,7 @@
 .public-toast__code {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-toast__message {
@@ -2513,7 +2459,7 @@
   color: var(--color-text-muted);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   pointer-events: none;
 }
 
@@ -2528,7 +2474,7 @@
 .public-auction-bid-form p.public-auction-bid-form__amount-hint {
   color: var(--color-text);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-auction-bid-form p.public-auction-bid-form__amount-hint--invalid {
@@ -2552,7 +2498,7 @@
   align-items: flex-start;
   gap: 2px;
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-bid-dialog__lot-code {
@@ -2562,7 +2508,7 @@
   background: var(--color-surface-raised);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-bid-dialog__lot-title {
@@ -2634,7 +2580,7 @@
   background: var(--color-surface-raised);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-bid-confirm__lot-title {
@@ -2659,7 +2605,7 @@
   margin-block-start: 2px;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   overflow-wrap: anywhere;
 }
 
@@ -2727,11 +2673,11 @@
 
 .public-auction-rounds__round {
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-auction-rounds__table .public-auction-rounds__total {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-auction-rounds__status {
@@ -2742,7 +2688,7 @@
   color: var(--color-text-muted);
   background: var(--color-surface-raised);
   font-size: var(--text-xs);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 /* “查看”入口：四个入口排成等宽的四格并填满整列，文字比格子宽时格子按文字撑开。
@@ -2781,7 +2727,7 @@
   grid-column: 4;
 }
 
-@media screen and (min-width: 48.0625rem) {
+@media screen and (width > 48rem) {
   /* 列宽写在 col 的 style 属性里，只有 !important 能改写。 */
   .public-auction-rounds colgroup[data-table-layout="public-auction-history"] > col:last-child {
     width: var(--rounds-links-size) !important;
@@ -2841,7 +2787,7 @@
   background-color: var(--color-surface-raised);
   color: var(--color-text);
   font-size: var(--text-sm);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 @media (hover: hover) {
@@ -2890,7 +2836,7 @@
   margin: 0;
   padding: var(--space-5) var(--space-4);
   border: var(--border-width) dashed var(--color-border);
-  border-radius: var(--console-radius);
+  border-radius: var(--radius-md);
   background: var(--color-surface);
   color: var(--color-text-muted);
   text-align: center;
@@ -2941,7 +2887,7 @@
   margin: 0 0 var(--space-2);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-compensation-rules ol {
@@ -2954,7 +2900,7 @@
 
 .public-compensation-rules li::marker {
   color: var(--color-accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 /* 补偿表与逐件明细使用共享百分比布局，ui-table--fit 保证容器不产生横向滚动。 */
@@ -2966,7 +2912,7 @@
 .public-compensation-code {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .public-compensation-table .public-compensation-toggle-cell {
@@ -3056,7 +3002,7 @@
   background-color: var(--color-surface);
   color: var(--color-text);
   font-size: var(--text-sm);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 @media (hover: hover) {
@@ -3118,7 +3064,7 @@
   max-inline-size: 100%;
   color: var(--color-text-muted);
   font-size: var(--text-xs);
-  font-weight: normal;
+  font-weight: initial;
 }
 
 .public-compensation-party__name::before {
@@ -3138,54 +3084,8 @@
   color: var(--color-text-muted);
 }
 
-/* ===== Public 拍卖空状态 ===== */
-
-.public-auction-empty {
-  position: relative;
-  padding: var(--space-6) var(--space-5);
-  border: var(--border-width) dashed var(--color-border);
-  border-radius: var(--console-radius);
-  background: var(--color-surface);
-  text-align: center;
-}
-
-.public-auction-empty h1,
-.public-auction-empty p {
-  margin: 0;
-}
-
-.public-auction-empty__title {
-  color: var(--color-text);
-  font-size: var(--text-lg);
-}
-
-.public-auction-empty h1 {
-  font-size: var(--text-lg);
-  color: var(--color-text);
-}
-
-.public-auction-empty p {
-  margin-block-start: var(--space-2);
-  color: var(--color-text-muted);
-}
-
-.public-auction-empty p.public-auction-empty__title {
-  margin-block-start: 0;
-  color: var(--color-text);
-}
-
-.public-auction-empty button {
-  min-block-size: var(--size-target);
-  padding: var(--space-2) var(--space-4);
-  border: var(--border-width) solid var(--color-accent);
-  border-radius: var(--radius-control);
-  color: var(--color-accent-contrast);
-  background-color: var(--color-accent);
-  font-weight: 600;
-}
-
 .public-auction-lot__amount {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3239,7 +3139,7 @@
   color: var(--color-text);
   background-color: var(--color-surface-raised);
   font-size: var(--text-sm);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   text-decoration: none;
   white-space: nowrap;
 }
@@ -3341,7 +3241,7 @@
   gap: 0.375rem 0.5rem;
   padding: 0.375rem 0.625rem;
   border: var(--border-width) solid var(--color-border);
-  border-radius: var(--console-radius);
+  border-radius: var(--radius-md);
   background: var(--color-surface);
   box-shadow: var(--shadow-1);
 }
@@ -3391,7 +3291,7 @@
   min-inline-size: 0;
   overflow: hidden;
   border: var(--border-width) solid var(--color-border);
-  border-radius: var(--console-radius);
+  border-radius: var(--radius-md);
   background: var(--color-surface);
   box-shadow: var(--shadow-1);
 }
@@ -3451,11 +3351,8 @@
 .public-auction-rounds__table,
 .public-blacklist-table-wrap,
 .public-forum-card,
-.public-account-preferences > section,
-.public-account-bids-page > .public-account-section,
-.public-account-activity > section,
 .public-account-login-form {
-  border-radius: var(--console-radius);
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-1);
 }
 
@@ -3493,7 +3390,7 @@
 .public-fulfillment__heading {
   padding: 0.375rem 0.625rem;
   border: var(--border-width) solid var(--color-border);
-  border-radius: var(--console-radius);
+  border-radius: var(--radius-md);
   background: var(--color-surface);
   box-shadow: var(--shadow-1);
 }
@@ -3524,118 +3421,126 @@
 }
 }
 
-/*
- * ===== 层外规则：页面级分页条 =====
- * 页面级的数字分页条固定在内容区最下方：内容区是纵向弹性容器，从内容区到分页条的每一层祖先都撑满
- * 剩余高度，分页条靠 margin-block-start: auto 落到最下面；内容超过一屏时它再以 sticky 停在视口底部。
- * 以共享分页器的显式标记 .ui-pager--page 为准（调用方传 pageLevel / page_level）。旧规则靠 :has() 与
- * :nth-last-child(1 of …) 推断“每一层都是最后一个子元素、最多四层”，页面结构稍有不同就静默失效，
- * 还要整页排除账户页；显式标记不依赖层数与兄弟顺序，抽屉（position: fixed）排在后面也不影响。
- * 使用约定：只给位于页面内容末尾的页面级分页条加标记（往期拍卖、出价记录、履约进度、历史成交价、
- * 黑名单、补偿池批次、看板目录、寄售目录、我的挂单、我的订单）。账户页（/me）同页有多个各自独立的
- * 列表、拍品详情抽屉与补偿池展开行里的分页条都不在页面末尾，不标记，保持普通文档流。
- * 这些规则要压过各页面在 surface、desktop、mobile 三层里对自身布局（display、内外边距）的声明，
- * 逐层重写既冗长又容易漏掉某一页，所以集中写在层外。
- * 不支持 :has() 的浏览器保持分页条原来的文档流位置；仅限 screen 媒体，避免打印分页被弹性列布局破坏。
- */
-@media screen {
-  @supports selector(:has(*)) {
-    /* 内容区纵向弹性，分页条自己贴到最下面，内容区不再另留底部空白。 */
-    .public-console .console-main:has(.ui-pager--page:not([hidden], [hidden] *)) {
-      display: flex;
-      flex-direction: column;
-      padding-block-end: 0;
+@layer page {
+  /* 列偏好只隐藏单元格，不卸载命令宿主；屏幕与打印均保留相同可见列。写在 page 层才压得过手机卡片层对单元格 display 的声明。 */
+  .public-auction-catalog__table th[hidden],
+  .public-auction-catalog__table td[hidden] {
+    display: none;
+  }
+
+  /*
+   * ===== page 层：页面级分页条 =====
+   * 页面级的数字分页条固定在内容区最下方：内容区是纵向弹性容器，从内容区到分页条的每一层祖先都撑满
+   * 剩余高度，分页条靠 margin-block-start: auto 落到最下面；内容超过一屏时它再以 sticky 停在视口底部。
+   * 以共享分页器的显式标记 .ui-pager--page 为准（调用方传 pageLevel / page_level）。旧规则靠 :has() 与
+   * :nth-last-child(1 of …) 推断“每一层都是最后一个子元素、最多四层”，页面结构稍有不同就静默失效，
+   * 还要整页排除账户页；显式标记不依赖层数与兄弟顺序，抽屉（position: fixed）排在后面也不影响。
+   * 使用约定：只给位于页面内容末尾的页面级分页条加标记（往期拍卖、出价记录、履约进度、历史成交价、
+   * 黑名单、补偿池批次、看板目录、寄售目录、我的挂单、我的订单）。账户页（/me）同页有多个各自独立的
+   * 列表、拍品详情抽屉与补偿池展开行里的分页条都不在页面末尾，不标记，保持普通文档流。
+   * 这些规则要压过各页面在 surface、desktop、mobile 三层里对自身布局（display、内外边距）的声明，
+   * 逐层重写既冗长又容易漏掉某一页，所以集中写在层外。
+   * 不支持 :has() 的浏览器保持分页条原来的文档流位置；仅限 screen 媒体，避免打印分页被弹性列布局破坏。
+   */
+  @media screen {
+    @supports selector(:has(*)) {
+      /* 内容区纵向弹性，分页条自己贴到最下面，内容区不再另留底部空白。 */
+      .public-console .console-main:has(.ui-pager--page:not([hidden], [hidden] *)) {
+        display: flex;
+        flex-direction: column;
+        padding-block-end: 0;
+      }
+
+      /* 内容区到分页条之间的每一层祖先：纵向弹性并撑满剩余高度；跳过 [hidden] 容器避免覆盖隐藏语义。 */
+      .public-console .console-main :has(.ui-pager--page:not([hidden], [hidden] *)):not([hidden]) {
+        display: flex;
+        flex: 1 0 auto;
+        flex-direction: column;
+      }
+
+      .public-console .console-main .ui-pager--page:not([hidden], [hidden] *) {
+        position: sticky;
+        inset-block-end: 0;
+        z-index: var(--z-sticky);
+        flex: none;
+        margin-block-start: auto;
+        padding-block: var(--space-2) max(var(--space-2), env(safe-area-inset-bottom, 0px));
+        border-block-start: var(--border-width) solid var(--color-border);
+        background: var(--color-bg);
+      }
+
+      /* 空的纠偏提示区不参与弹性布局，免得容器的 gap 把分页条从最下面顶起；有内容时恢复为普通条目。 */
+      .public-console .console-main .ui-pager--page + .ui-pager__error:empty {
+        position: absolute;
+      }
+    }
+  }
+
+  /*
+   * 每页条数下拉框：分页条贴在视口底部后，原生下拉列表向下展开会被截掉或盖到窗口之外。
+   * 支持可定制 select 的浏览器里改由页面自己绘制选项列表（顶层弹出层），按可用空间决定展开在
+   * 控件下方还是上方、靠左还是靠右；不支持的浏览器保持原生下拉框（由系统决定展开方向）。
+   */
+  @supports (appearance: base-select) {
+    .public-console .ui-pager--numbered .ui-pager__select,
+    .public-console .ui-pager--numbered .ui-pager__select::picker(select) {
+      appearance: base-select;
     }
 
-    /* 内容区到分页条之间的每一层祖先：纵向弹性并撑满剩余高度；跳过 [hidden] 容器避免覆盖隐藏语义。 */
-    .public-console .console-main :has(.ui-pager--page:not([hidden], [hidden] *)):not([hidden]) {
-      display: flex;
-      flex: 1 0 auto;
-      flex-direction: column;
+    /* 按钮沿用分页条字段的边框、底色与高度；可定制形态下不再按最长选项撑宽，补上内距与不折行，并去掉背景绘制的双渐变箭头（改用 ::picker-icon）。 */
+    .public-console .ui-pager--numbered .ui-pager__select {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      min-block-size: var(--size-control-compact);
+      padding-inline: var(--space-2);
+      border-radius: var(--radius-control);
+      background-image: none;
+      white-space: nowrap;
+      cursor: pointer;
     }
 
-    .public-console .console-main .ui-pager--page:not([hidden], [hidden] *) {
-      position: sticky;
-      inset-block-end: 0;
-      z-index: var(--z-float);
-      flex: none;
-      margin-block-start: auto;
-      padding-block: var(--space-2) max(var(--space-2), env(safe-area-inset-bottom, 0px));
-      border-block-start: var(--border-width) solid var(--color-border);
-      background: var(--color-bg);
+    .public-console .ui-pager--numbered .ui-pager__select::picker-icon {
+      color: var(--color-text-muted);
+      font-size: 0.625em;
     }
 
-    /* 空的纠偏提示区不参与弹性布局，免得容器的 gap 把分页条从最下面顶起；有内容时恢复为普通条目。 */
-    .public-console .console-main .ui-pager--page + .ui-pager__error:empty {
-      position: absolute;
+    .public-console .ui-pager--numbered .ui-pager__select:open {
+      border-color: var(--color-accent);
     }
-  }
-}
 
-/*
- * 每页条数下拉框：分页条贴在视口底部后，原生下拉列表向下展开会被截掉或盖到窗口之外。
- * 支持可定制 select 的浏览器里改由页面自己绘制选项列表（顶层弹出层），按可用空间决定展开在
- * 控件下方还是上方、靠左还是靠右；不支持的浏览器保持原生下拉框（由系统决定展开方向）。
- */
-@supports (appearance: base-select) {
-  .public-console .ui-pager--numbered .ui-pager__select,
-  .public-console .ui-pager--numbered .ui-pager__select::picker(select) {
-    appearance: base-select;
-  }
+    .public-console .ui-pager--numbered .ui-pager__select::picker(select) {
+      /* 默认在控件下方、与控件起始边对齐；放不下时先上下翻转，再换对齐侧。 */
+      position-area: block-end span-inline-end;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      margin-block: var(--space-1);
+      padding: var(--space-1);
+      border: var(--border-width) solid var(--color-border);
+      border-radius: var(--radius-md);
+      background: var(--color-surface);
+      box-shadow: var(--shadow-2);
+      color: var(--color-text);
+      font-size: var(--text-sm);
+    }
 
-  /* 按钮沿用分页条字段的边框、底色与高度；可定制形态下不再按最长选项撑宽，补上内距与不折行，并去掉背景绘制的双渐变箭头（改用 ::picker-icon）。 */
-  .public-console .ui-pager--numbered .ui-pager__select {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    min-block-size: var(--size-control-compact);
-    padding-inline: var(--space-2);
-    border-radius: var(--radius-control);
-    background-image: none;
-    white-space: nowrap;
-    cursor: pointer;
-  }
+    .public-console .ui-pager--numbered .ui-pager__select option {
+      min-block-size: var(--size-control-compact);
+      padding: var(--space-1) var(--space-2);
+      border-radius: var(--radius-sm);
+      white-space: nowrap;
+    }
 
-  .public-console .ui-pager--numbered .ui-pager__select::picker-icon {
-    color: var(--color-text-muted);
-    font-size: 0.625em;
-  }
+    .public-console .ui-pager--numbered .ui-pager__select option:is(:hover, :focus-visible) {
+      background: var(--color-surface-raised);
+    }
 
-  .public-console .ui-pager--numbered .ui-pager__select:open {
-    border-color: var(--color-accent);
-  }
+    .public-console .ui-pager--numbered .ui-pager__select option:checked {
+      font-weight: var(--font-weight-semibold);
+    }
 
-  .public-console .ui-pager--numbered .ui-pager__select::picker(select) {
-    /* 默认在控件下方、与控件起始边对齐；放不下时先上下翻转，再换对齐侧。 */
-    position-area: block-end span-inline-end;
-    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
-    margin-block: var(--space-1);
-    padding: var(--space-1);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-surface);
-    box-shadow: var(--shadow-2);
-    color: var(--color-text);
-    font-size: var(--text-sm);
-  }
-
-  .public-console .ui-pager--numbered .ui-pager__select option {
-    min-block-size: var(--size-control-compact);
-    padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-sm);
-    white-space: nowrap;
-  }
-
-  .public-console .ui-pager--numbered .ui-pager__select option:is(:hover, :focus-visible) {
-    background: var(--color-surface-raised);
-  }
-
-  .public-console .ui-pager--numbered .ui-pager__select option:checked {
-    font-weight: 600;
-  }
-
-  .public-console .ui-pager--numbered .ui-pager__select option::checkmark {
-    color: var(--color-accent);
+    .public-console .ui-pager--numbered .ui-pager__select option::checkmark {
+      color: var(--color-accent);
+    }
   }
 }
 
@@ -3653,7 +3558,8 @@
   .public-shell__nav,
   .public-shell__connection,
   .public-shell__preferences,
-  .public-compensation-expand {
+  .public-compensation-expand,
+  .ui-columns-menu {
     display: none;
   }
 

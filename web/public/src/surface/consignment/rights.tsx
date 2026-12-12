@@ -481,7 +481,7 @@ export function RightsPage(): JSX.Element {
               <p>{t("consignment-right-read-only")}</p>
             </Show>
             <Show when={claimForView()}>
-              <p role="status">{t("consignment-pending")}</p>
+              <Notice tone="info">{t("consignment-pending")}</Notice>
               <div class="public-consignment-account__actions">
                 <button class="ui-button" type="button" disabled={busy()} onClick={checkClaim}>
                   {t("data-retry")}
@@ -500,7 +500,7 @@ export function RightsPage(): JSX.Element {
               </div>
             </Show>
             <Show when={claim() !== null && claimForView() === null}>
-              <p role="status">{t("consignment-pending")}</p>
+              <Notice tone="info">{t("consignment-pending")}</Notice>
             </Show>
             <div class="public-consignment-account__actions">
               <For each={current().allowed_actions} keyed={(action) => action}>

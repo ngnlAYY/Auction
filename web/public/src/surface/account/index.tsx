@@ -337,8 +337,10 @@ export function ownedBidRowKey(bid: Pick<OwnedBid, "id">): string {
 
 function BidSection(props: BidSectionProps): JSX.Element {
   return (
-    <section class="public-account-section" aria-labelledby="account-bids-title">
-      <h2 id="account-bids-title">{t("account-bids-title")}</h2>
+    <section class="ui-panel public-account-panel" aria-labelledby="account-bids-title">
+      <h2 id="account-bids-title" class="ui-panel__title">
+        {t("account-bids-title")}
+      </h2>
       <Show
         when={props.bids.length > 0}
         fallback={<AsyncState kind="empty" variant="embedded" title={t("account-no-bids")} />}
@@ -442,8 +444,10 @@ export function ownedProxyRowKey(proxy: Pick<OwnedProxy, "authorization_id">): s
 
 function ProxySection(props: ProxySectionProps): JSX.Element {
   return (
-    <section class="public-account-section" aria-labelledby="account-proxies-title">
-      <h2 id="account-proxies-title">{t("account-proxies-title")}</h2>
+    <section class="ui-panel public-account-panel" aria-labelledby="account-proxies-title">
+      <h2 id="account-proxies-title" class="ui-panel__title">
+        {t("account-proxies-title")}
+      </h2>
       <Show
         when={props.proxies.length > 0}
         fallback={<AsyncState kind="empty" variant="embedded" title={t("account-no-proxies")} />}

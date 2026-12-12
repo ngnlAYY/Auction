@@ -358,7 +358,7 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
             </label>
           </div>
           <Show when={levelInvalid()}>
-            <p id={LEVEL_ERROR_ID} class="public-catalog-level-filter__error" role="alert">
+            <p id={LEVEL_ERROR_ID} class="ui-field__error" role="alert">
               {t("filter-level-invalid")}
             </p>
           </Show>
@@ -463,7 +463,7 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
             {t("history-filter-name-hint")}
           </p>
           <Show when={nameInvalid() || props.rejected !== null}>
-            <p id={NAME_ERROR_ID} class="public-history-field-error" role="alert">
+            <p id={NAME_ERROR_ID} class="ui-field__error" role="alert">
               {t("history-filter-error-name-invalid")}
             </p>
           </Show>

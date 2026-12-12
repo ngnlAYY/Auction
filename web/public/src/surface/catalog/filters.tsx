@@ -148,11 +148,7 @@ export function CatalogGroupFilters(props: {
           </label>
         </div>
         <Show when={invalid()}>
-          <p
-            id="public-catalog-level-error"
-            class="public-catalog-level-filter__error"
-            role="alert"
-          >
+          <p id="public-catalog-level-error" class="ui-field__error" role="alert">
             {t("filter-level-invalid")}
           </p>
         </Show>

@@ -77,7 +77,14 @@ test.each(["lower", "create"] as const)(
       expect(page.need(submit).attributes.disabled).toBe(true);
 
       page.server.readProxy = () => retryRead.promise;
-      dispatch(page.need(retry), "Click");
+      // 抽屉里的历史读取失败也会渲染重试按钮，只点代理弹窗内的那一个。
+      dispatch(
+        page.need(
+          retry,
+          page.need((element) => hasClass(element, "ui-dialog__panel")),
+        ),
+        "Click",
+      );
       await waitFor(() => countProxy() === 4);
       dispatch(form(), "Submit");
       dispatch(form(), "Submit");

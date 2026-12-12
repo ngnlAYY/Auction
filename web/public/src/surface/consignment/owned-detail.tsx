@@ -143,7 +143,7 @@ function Detail(props: {
         {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
       </Show>
       <Show when={accepted()}>
-        <p role="status">{t("consignment-withdrawal-accepted")}</p>
+        <Notice tone="success">{t("consignment-withdrawal-accepted")}</Notice>
       </Show>
       <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
         <Match when={projection()}>

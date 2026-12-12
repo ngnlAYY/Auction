@@ -94,11 +94,11 @@
 
     .public-world-toolbar .public-auction-filter__tab[aria-current="true"] {
       position: relative;
-      z-index: var(--z-float);
+      z-index: 1;
       border-color: var(--color-accent);
       background-color: var(--color-accent);
       color: var(--color-accent-contrast);
-      font-weight: 600;
+      font-weight: var(--font-weight-semibold);
     }
 
     /* 本文件的 border 简写写在 page 层、优先级最高，会盖掉共用样式里 @layer 内的焦点边框；

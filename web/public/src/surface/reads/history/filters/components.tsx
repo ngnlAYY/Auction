@@ -350,7 +350,7 @@ export function PriceHistoryFilters(props: {
 function HistoryFieldError(props: { readonly feedback: FieldFeedback }): JSX.Element {
   return (
     <Show when={props.feedback.message() !== null}>
-      <p id={props.feedback.id} class="public-history-field-error" role="alert">
+      <p id={props.feedback.id} class="ui-field__error" role="alert">
         {props.feedback.message()}
         <Show when={props.feedback.original()}>
           {(raw) => (

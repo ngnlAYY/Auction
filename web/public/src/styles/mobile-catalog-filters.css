@@ -104,11 +104,11 @@
       .public-auction-group-toolbar
       .public-auction-filter__tab[aria-current="true"] {
       position: relative;
-      z-index: var(--z-float);
+      z-index: 1;
       border-color: var(--color-accent);
       background-color: var(--color-accent);
       color: var(--color-accent-contrast);
-      font-weight: 600;
+      font-weight: var(--font-weight-semibold);
     }
 
     /*
@@ -230,7 +230,7 @@
       position: absolute;
       inset-block-start: calc(100% - var(--space-1));
       inset-inline: var(--space-3);
-      z-index: calc(var(--z-dialog) - 3);
+      z-index: var(--z-popover);
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 0 var(--space-2);
@@ -238,7 +238,7 @@
       padding: var(--space-2);
       overflow-y: auto;
       border: var(--border-width) solid var(--color-border);
-      border-radius: var(--console-radius);
+      border-radius: var(--radius-md);
       background: var(--color-surface);
       box-shadow: var(--shadow-2);
     }
