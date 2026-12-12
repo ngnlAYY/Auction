@@ -15,13 +15,13 @@
 - **业务命令可追溯、可重试。** 业务变更带 `command_id`，有并发约束时携带期望版本。认证外壳持有已提交命令。登录、退出、校验与首次部署使用各自的请求协议。
 - **危险动作二次确认。** 取消场次、进入 Final、提前结算、撤下 lot、吊销 key、拉黑、投递对账等都经确认弹窗；提交中弹窗不可被 Escape、遮罩或关闭按钮打断。
 - **不泄漏敏感信息。** 凭据 Cookie 与论坛密码只驻留录入表单内存，未知结果时冻结保留，成功后清空。一次性登录 Key 通过专用对话框交付（首选焦点落在复制动作并提供整串选取样式，防止误按回车直接关闭销毁明文），来源页的串行门禁防止待确认结果被覆盖。诊断信息只展示后端给出的安全分类与标识。
-- **局部降级。** 仪表盘的各分区独立返回 `status` 与 `error_code`，某一分区不可用不影响其余分区展示。分区外壳的合法组合：`unknown` 必带非空 `error_code`，可带 `data` 与 `observed_at`（对账或邮件轮询报告陈旧时数据仍有参考价值）；`degraded` 可带 `error_code`（如 `mailbox_scope_mismatch`）；`ok` 与 `degraded` 必须有 `data`。单个分区的形状或跨字段语义不符时，前端只把该分区降级为 `status=unknown`、`error_code=section_invalid`、`data=null`，界面显示“不可用”，其余分区照常显示；`health`、`worker` 与响应外壳不符仍整份失败关闭。`section_invalid` 是前端本地约定，不属于后端契约。
+- **局部降级。** 仪表盘的各分区独立返回 `status` 与 `error_code`，某一分区不可用不影响其余分区展示。分区外壳的合法组合：`unknown` 必带非空 `error_code`，可带 `data` 与 `observed_at`（对账或邮件轮询报告陈旧时数据仍有参考价值）；`degraded` 可带 `error_code`（如 `mailbox_scope_mismatch`）；`ok` 与 `degraded` 必须有 `data`。单个分区的形状或跨字段语义不符时，前端只把该分区降级为 `status=unknown`、`error_code=section_invalid`、`data=null`，界面显示“该分区暂不可用”（`ok` 且没有数据时仍是“暂无数据”），其余分区照常显示；资产对账在 `unknown` 但仍带数据（报告过期）且无差异时显示“报告已过期”警示，不显示“无差异”，有差异时仍优先显示错误；`health`、`worker` 与响应外壳不符仍整份失败关闭。`section_invalid` 是前端本地约定，不属于后端契约。
 
 ## 视觉
 
 - 继承共享[web/shared/style/base.css](../shared/style/base.css)的深色默认主题、系统字体与 token；浅色主题同样只改写 token。
 - Admin 专属 token 定义在[web/admin/assets/admin.css](assets/admin.css)的 `:root`：表单控件中性灰边框与底色（`--color-input-border`、`--color-input-bg`）、高明度状态徽章三色（`--color-status-ok/warn/error`，配 12% 透明衬底）、危险按钮底色 `--color-danger-button`（白字对比约 5.7:1，与错误文字色分离），以及一组 `--admin-text-*`、`--admin-space-*` 密度变量。浅色主题在同一层覆盖这些 token。
-- 表格是主要的信息载体：桌面高密度、单行截断（`title` 保留全文）、长标识在容器内换行；手机与触屏平板上，列表与明细表统一用共享类 `.admin-card-table`（`mobile.css` 一份规则）改为带字段名的逐行卡片：表加该类，`td` 带 `data-label`（复用表头译文键）。修饰类：`admin-card-table__wide` 整行并加分隔线，`__actions` 整行、加分隔线且不显示标签，`__full` 整行不加分隔线，`__title` 无标签的标题格并排在最前；`td[data-empty="true"]` 在卡片里隐藏。卡片内时间、文本与链接完整换行；必须保留省略的提示触发器（审计 `metadata`、投递缩写编号）以 `display: block` 加 `--size-target` 行高达到触控命中高度。寄售列表卡片把编号与装备名、状态与价格各排一行，其余为标签与值同行的小字；用户卡片用 `:has` 在从未封禁时隐藏最近封禁理由。尚未卡片化的表（如告警控制台的主表、实时失败表）在手机上由 `.admin-shell__table-wrap` 提供横向触控滚动；空列表只显示空态，不渲染表头行（`.admin-shell__table-wrap--empty`）。桌面表头的排序按钮允许换行为两行，不省略。状态徽章必须同时包含文字。
+- 表格是主要的信息载体：桌面高密度、单行截断（`title` 保留全文）、长标识在容器内换行；手机与触屏平板上，列表与明细表统一用共享类 `.admin-card-table`（`mobile.css` 一份规则）改为带字段名的逐行卡片：表加该类，`td` 带 `data-label`（复用表头译文键）。修饰类：`admin-card-table__wide` 整行并加分隔线，`__actions` 整行、加分隔线且不显示标签，`__full` 整行不加分隔线，`__title` 无标签的标题格并排在最前；`td[data-empty="true"]` 在卡片里隐藏。卡片内时间、文本与链接完整换行；必须保留省略的提示触发器（审计 `metadata`、投递缩写编号）以 `display: block` 加 `--size-target` 行高达到触控命中高度。寄售列表卡片把编号与装备名、状态与价格各排一行，其余为标签与值同行的小字；用户卡片用 `:has` 在从未封禁时隐藏最近封禁理由；行内动作按钮的可访问名称带用户名（“动作 (用户名)”）。卡片里没有值的单元格标 `data-empty="true"`，不占标签行。投递详情的冻结尝试、证据与处置三张表同样卡片化；玩家支持页各分区是 `details`（出价与成交默认展开，摘要带条数），桌面同样折叠。仪表盘“长期未领取”清单有超期项时面板在桌面占整行。尚未卡片化的表（如告警控制台的主表、实时失败表）在手机上由 `.admin-shell__table-wrap` 提供横向触控滚动；空列表只显示空态，不渲染表头行（`.admin-shell__table-wrap--empty`）。桌面表头的排序按钮允许换行为两行，不省略。状态徽章必须同时包含文字。
 - 仪表盘上超过 1 小时的年龄（秒）用 `DurationValue` 显示“天/时/分”两级摘要，原始秒数放 `title`；不足 1 小时仍写“N 秒”。
 - 登录页使用独立居中卡片、品牌标记与整宽提交按钮；仪表盘顶部把常用操作、运行状态与邮件轮询动作收在同一个总览面板，危险/中性/主操作保持既有语义色。
 - 服务端列表端点不接受排序参数，表头排序只在浏览器内对当前页数据执行；排序与筛选、分页一起写入 URL，刷新、分享与前进/后退都能恢复。表头提示须说明“仅当前页”，不得让操作员误以为跨页重排。手机卡片视图的 `MobileSortControl` 用同一 URL 排序状态驱动列选择与方向，旁带可见小字“仅排序当前页”；提供 `defaultOrderLabel` 的列表以它作为未选列时的默认项，此时方向键禁用，选定列后才能切换方向。
@@ -38,7 +38,7 @@
 | `min-width: 30rem` 且 `max-width: 64rem`（不看指针） | 投递检索表单与其次要筛选网格为双列；更窄时单列 |
 | `print` | 隐藏导航、头部动作、告警横幅与弹窗按钮组 |
 
-手机顶栏保持两行：第一行是品牌与右侧的“后台功能”菜单键（品牌在前，键靠右），第二行是状态、语言、主题与退出登录，窄屏允许换行。语言下拉在手机上最宽 `7.5rem`，退出登录不折行且命中高度为 `--size-target`。导航菜单在顶栏下方内联展开，用 `column-count: 2` 的多列流均衡分列，分组允许跨列，分组标题与首项不拆开。
+手机顶栏保持两行：第一行是品牌与右侧的“后台功能”菜单键（品牌在前，键靠右），第二行是状态、语言、主题与退出登录。语言下拉在手机上最宽 `7.5rem`，退出登录不折行且命中高度为 `--size-target`。宽度不超过 `24rem` 时就绪状态只显示圆点（文字仍供读屏）、语言与主题下拉上限 `6.25rem`，保证 360/320 宽的中英日文仍是两行。手机布局内宽度不小于 `40rem`（平板）或矮横屏（`orientation: landscape` 且 `max-height: 30rem`）时顶栏合为一行，“后台功能”紧随品牌。导航菜单在顶栏下方内联展开，用 `column-count: 2` 的多列流均衡分列（`24rem` 以下单列），分组允许跨列，分组标题与首项不拆开。
 
 仪表盘分区使用独立行高的网格（CSS Grid，`align-items: start`）按阅读顺序排列，展开单个分区的详情不会引起后续分区跨列重排。手机与桌面导航由[web/admin/src/surface/auth/navigation/desktop.tsx](src/surface/auth/navigation/desktop.tsx)、[web/admin/src/surface/auth/navigation/mobile.tsx](src/surface/auth/navigation/mobile.tsx)分别提供，只接收展示状态与事件；业务子树、表单草稿与未决命令只挂载一份，断点切换不会重新请求或丢失状态。
 
