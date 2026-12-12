@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { createContext, createEffect, createRoot, flush, useContext } from "solid-js";
 
 import { createCell } from "../../reactive/cell";
-import { Dialog } from "./dialog";
+import { Dialog, OverlayCloseButton } from "./dialog";
 
 interface DivProps {
   readonly class?: string;
@@ -182,23 +182,37 @@ test("在无宿主上下文按 Escape 时不重新求值依赖 context 的懒 bu
 });
 
 test("头部关闭按钮只显示图标，可访问名称取 closeLabel，避免与底部取消重复", () => {
+  const closeButtons: { readonly label?: string; readonly extraClass?: string }[] = [];
   const buttons: { readonly "aria-label"?: string; readonly children?: unknown }[] = [];
   const previous = Object.getOwnPropertyDescriptor(globalThis, "jsx");
   Object.defineProperty(globalThis, "jsx", {
     configurable: true,
-    value(tag: unknown, props: { readonly children?: unknown; readonly "aria-label"?: string }) {
+    value(
+      tag: unknown,
+      props: {
+        readonly children?: unknown;
+        readonly label?: string;
+        readonly "aria-label"?: string;
+      },
+    ) {
+      if (tag === OverlayCloseButton) closeButtons.push(props);
       if (tag === "button") buttons.push(props);
       return props.children ?? null;
     },
   });
   try {
     Dialog({ title: "Title", closeLabel: "Cancel", onClose: () => {}, children: null });
+    expect(closeButtons).toHaveLength(1);
+    // 关闭键是共享的 OverlayCloseButton，保留 ui-dialog__close 别名；名称取 closeLabel。
+    expect(closeButtons[0]?.label).toBe("Cancel");
+    expect(closeButtons[0]?.extraClass).toBe("ui-dialog__close");
+    OverlayCloseButton({ label: "Cancel", onClose: () => {} });
   } finally {
     if (previous === undefined) Reflect.deleteProperty(globalThis, "jsx");
     else Object.defineProperty(globalThis, "jsx", previous);
   }
   expect(buttons).toHaveLength(1);
   expect(buttons[0]?.["aria-label"]).toBe("Cancel");
-  // 按钮内容是 aria-hidden 的图标“×”，不再渲染 closeLabel 文本。
+  // 按钮内容是 aria-hidden 的 SVG 图标，不再渲染 closeLabel 文本。
   expect(String(JSON.stringify(buttons[0]?.children ?? null))).not.toContain("Cancel");
 });

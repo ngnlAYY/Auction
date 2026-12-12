@@ -617,7 +617,7 @@ test("点击列表预览按钮后才按需请求详情，支持加载、重试�
     const retryButton = page.find(
       (node) =>
         node.tag === "button" &&
-        node.attributes.class === "ui-async-state__retry" &&
+        String(node.attributes.class).split(" ").includes("ui-async-state__retry") &&
         DOMText(node) === "Retry",
     );
     controlEvent(retryButton, "onClick");

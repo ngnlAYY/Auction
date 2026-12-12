@@ -160,7 +160,9 @@ test("dashboard_poll_receipt_survives_the_failed_aggregate_read", async () => {
         ),
         "聚合读取失败",
       );
-      expect(error.querySelector("h2")?.textContent).toBe("所需服务暂时不可用。请稍后再试。");
+      expect(error.querySelector(".ui-async-state__title")?.textContent).toBe(
+        "所需服务暂时不可用。请稍后再试。",
+      );
       expectPollingReceipt(tree);
       expect(t11Buttons(tree, "关闭回执")).toHaveLength(1);
 

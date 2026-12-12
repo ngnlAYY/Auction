@@ -79,7 +79,7 @@ for (const foregroundModal of [false, true]) {
           tree.mount(page);
           await settle();
           expect(
-            tree.elements((node) => node.textContent === "正在加载结算数据……" && node.tag === "h2"),
+            tree.elements((node) => node.textContent === "正在加载结算数据……" && node.tag === "p"),
           ).toHaveLength(1);
           expect(tree.find((node) => node.tag === "tbody")).toBeNull();
           loaded.resolve(new Response(adminContract("settlement-report")));

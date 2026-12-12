@@ -5,6 +5,7 @@
 import type { JSX } from "@solidjs/web";
 import { type Accessor, onCleanup, Show } from "solid-js";
 import { createCell } from "../../reactive/cell";
+import { Banner } from "../components/banner";
 import { buildIsStale, waitForBuildDrift } from "./drift";
 
 export {
@@ -41,12 +42,20 @@ export function StaleBuildBanner(props: { message: string; refreshLabel: string 
   const stale = useBuildDrift();
   return (
     <Show when={stale()}>
-      <div class="shared-stale-build" role="status">
-        <p class="shared-stale-build__message">{props.message}</p>
-        <button type="button" class="shared-stale-build__refresh" onClick={() => reloadPage()}>
-          {props.refreshLabel}
-        </button>
-      </div>
+      <Banner
+        tone="warning"
+        actions={
+          <button
+            type="button"
+            class="ui-button ui-button--sm ui-button--primary"
+            onClick={() => reloadPage()}
+          >
+            {props.refreshLabel}
+          </button>
+        }
+      >
+        {props.message}
+      </Banner>
     </Show>
   );
 }

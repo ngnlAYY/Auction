@@ -1,0 +1,636 @@
+/*
+ * feedback.css —— 共享状态与浮层原语：状态块、提示、横幅、Toast、关闭键、抽屉、弹窗补充、弹出层、列设置菜单与提示气泡。
+ *
+ * 层序声明与 base.css 逐字一致；规则写在 foundation 层（触控断点的覆盖写在 mobile 层），
+ * 加载顺序 base → controls → layout → data-display → feedback → surface → console。
+ * 旧的 .ui-async-state / .ui-dialog 规则仍在 base.css 里，本文件同名选择器后加载，逐项覆盖其声明。
+ */
+@layer foundation, surface, desktop, mobile, page;
+
+@layer foundation {
+  /* ===== ui-async-state：数据读取状态块（实线左强调卡；不用虚线、不居中、不加图标） ===== */
+  .ui-async-state {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    box-sizing: border-box;
+    min-inline-size: 0;
+    padding: var(--space-5);
+    border: var(--border-width) solid var(--color-border);
+    border-inline-start: var(--accent-bar-width) solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-1);
+    text-align: start;
+  }
+
+  .ui-async-state--loading {
+    border-inline-start-color: var(--color-accent);
+  }
+
+  .ui-async-state--error {
+    border-inline-start-color: var(--color-danger);
+  }
+
+  .ui-async-state--unavailable {
+    border-inline-start-color: var(--color-warning);
+  }
+
+  .ui-async-state--empty,
+  .ui-async-state--idle,
+  .ui-async-state--not-found {
+    border-inline-start-color: var(--color-border-strong);
+  }
+
+  /* 读取中只是一行提示：紧凑内边距。 */
+  .ui-async-state--loading {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  /* 嵌入形态：用在卡片、抽屉、弹窗与分区内部，不再套一层卡片。 */
+  .ui-async-state--embedded {
+    padding: var(--space-3) 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: var(--text-sm);
+  }
+
+  .ui-async-state__title {
+    margin: 0;
+    font-size: var(--text-base);
+    font-weight: var(--font-weight-strong);
+    line-height: var(--line-height-snug);
+  }
+
+  .ui-async-state--embedded .ui-async-state__title {
+    font-size: inherit;
+  }
+
+  .ui-async-state__detail {
+    max-inline-size: 68ch;
+    margin: 0;
+    color: var(--color-text-muted);
+  }
+
+  .ui-async-state__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-block-start: var(--space-1);
+  }
+
+  /* 重试键就是主要按钮；手写 DOM 的旧页面仍用 .ui-async-state__retry，外观与 ui-button--primary 一致。 */
+  .ui-async-state__retry {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-block-size: var(--size-control);
+    margin-block-start: var(--space-1);
+    padding: 0 var(--space-3);
+    border: var(--border-width) solid var(--color-accent);
+    border-radius: var(--radius-control);
+    color: var(--color-accent-contrast);
+    background: var(--color-accent);
+    font: inherit;
+    font-size: var(--text-base);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .ui-async-state__actions > .ui-async-state__retry {
+    margin-block-start: 0;
+  }
+
+  /* ===== ui-notice：区块内的语气提示；正文用正文色，语气色只用于线、边与图标 ===== */
+  .ui-notice,
+  .ui-banner,
+  .ui-toast {
+    --tone: var(--color-info);
+    --tone-muted: var(--color-info-muted);
+    --tone-border: var(--color-info-border);
+  }
+
+  .ui-notice--success,
+  .ui-banner--success,
+  .ui-toast--success {
+    --tone: var(--color-success);
+    --tone-muted: var(--color-success-muted);
+    --tone-border: var(--color-success-border);
+  }
+
+  .ui-notice--warning,
+  .ui-banner--warning,
+  .ui-toast--warning {
+    --tone: var(--color-warning);
+    --tone-muted: var(--color-warning-muted);
+    --tone-border: var(--color-warning-border);
+  }
+
+  .ui-notice--danger,
+  .ui-banner--danger,
+  .ui-toast--danger {
+    --tone: var(--color-danger);
+    --tone-muted: var(--color-danger-muted);
+    --tone-border: var(--color-danger-border);
+  }
+
+  .ui-notice,
+  .ui-banner,
+  .ui-toast {
+    box-sizing: border-box;
+    min-inline-size: 0;
+    padding: var(--space-2) var(--space-3);
+    border: var(--border-width) solid var(--tone-border);
+    border-inline-start: var(--accent-bar-width) solid var(--tone);
+    color: var(--color-text);
+    background-color: var(--color-surface-raised);
+    background-image: linear-gradient(var(--tone-muted), var(--tone-muted));
+    font-size: var(--text-sm);
+    line-height: var(--line-height-snug);
+    overflow-wrap: anywhere;
+  }
+
+  .ui-notice,
+  .ui-toast {
+    border-radius: var(--radius-md);
+  }
+
+  .ui-notice__title {
+    display: block;
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .ui-notice__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-block-start: var(--space-2);
+  }
+
+  /* ===== ui-banner：页面级横幅，全宽无圆角，下边一条语气线 ===== */
+  .ui-banner {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding-inline: max(var(--space-3), var(--safe-area-left)) max(var(--space-3), var(--safe-area-right));
+    border-inline-width: 0;
+    border-inline-start-width: var(--accent-bar-width);
+    border-block-start-width: 0;
+    border-radius: 0;
+  }
+
+  /* 键盘聚焦到横幅内的操作时，浮在顶栏之上。 */
+  .ui-banner:focus-within {
+    z-index: var(--z-popover);
+  }
+
+  .ui-banner__message {
+    flex: 1 1 8rem;
+    margin: 0;
+    min-inline-size: 0;
+  }
+
+  .ui-banner__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline-start: auto;
+  }
+
+  /* ===== ui-toast：短暂的结果提示 ===== */
+  .ui-toast-region {
+    position: fixed;
+    inset-block-end: calc(var(--toast-offset-block-end, var(--space-5)) + var(--safe-area-bottom));
+    inset-inline-end: calc(var(--toast-offset-inline-end, var(--space-5)) + var(--safe-area-right));
+    z-index: var(--z-toast);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-2);
+    max-inline-size: min(22.5rem, calc(100vw - 2 * var(--space-4)));
+    pointer-events: none;
+  }
+
+  .ui-toast {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    box-shadow: var(--shadow-2);
+    pointer-events: auto;
+    animation: ui-fade-in var(--motion-base) var(--motion-ease);
+  }
+
+  /* 右侧抽屉打开时让开它：提示移到抽屉左侧。 */
+  @supports selector(:has(*)) {
+    body:has(.ui-drawer--end) .ui-toast-region {
+      --toast-offset-inline-end: calc(var(--drawer-inline-size, 26rem) + var(--space-5));
+    }
+  }
+
+  /* ===== ui-field-message：单行字段消息，取代无前缀的 action-feedback ===== */
+  .ui-field-message {
+    margin-block: var(--space-3) 0;
+    font-size: var(--text-sm);
+  }
+
+  .ui-field-message--error {
+    color: var(--color-danger);
+  }
+
+  .ui-field-message--success {
+    color: var(--color-success);
+  }
+
+  .ui-field-message--hint {
+    color: var(--color-text-muted);
+  }
+
+  /* ===== ui-overlay-close：Dialog、Drawer 与原生投递弹窗共用的关闭键；ui-dialog__close 暂作别名 ===== */
+  .ui-overlay-close,
+  .ui-dialog__close {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    box-sizing: border-box;
+    min-block-size: 2rem;
+    min-inline-size: 2rem;
+    max-inline-size: 100%;
+    padding: 0 var(--space-1);
+    border: var(--border-width) solid var(--color-border-control);
+    border-radius: var(--radius-sm);
+    color: var(--color-text-muted);
+    background: transparent;
+    font: inherit;
+    font-size: var(--text-base);
+    line-height: var(--line-height-none);
+    cursor: pointer;
+  }
+
+  .ui-overlay-close > svg {
+    inline-size: 1rem;
+    block-size: 1rem;
+  }
+
+  .ui-overlay-close--sm {
+    min-block-size: 1.5rem;
+    min-inline-size: 1.5rem;
+  }
+
+  .ui-overlay-close:focus-visible,
+  .ui-dialog__close:focus-visible {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
+
+  .ui-overlay-close:disabled,
+  .ui-dialog__close:disabled {
+    cursor: not-allowed;
+    opacity: var(--opacity-disabled);
+  }
+
+  @media (hover: hover) {
+    .ui-overlay-close:hover:not(:disabled),
+    .ui-dialog__close:hover:not(:disabled) {
+      border-color: var(--color-accent);
+      color: var(--color-accent);
+    }
+  }
+
+  /* ===== Dialog 补充：宽版、正文与操作区 ===== */
+  .ui-dialog__panel--wide {
+    inline-size: min(40rem, 100%);
+  }
+
+  .ui-dialog__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .ui-dialog__body > :is(p, h3, ul, ol) {
+    margin: 0;
+  }
+
+  /* 操作区右对齐，主操作放在最后。 */
+  .ui-dialog__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    margin-block-start: var(--space-4);
+  }
+
+  /* 原生 <dialog> 形态的遮罩：只在浏览器支持 ::backdrop 时声明。 */
+  @supports selector(dialog::backdrop) {
+    dialog.ui-dialog__panel::backdrop {
+      overflow: hidden;
+      overscroll-behavior: contain;
+      background: var(--color-overlay);
+    }
+
+    dialog.ui-dialog__panel:modal {
+      overscroll-behavior: contain;
+    }
+  }
+
+  /* ===== ui-drawer：右侧抽屉与底部面板；Portal 渲染，遮罩与面板分属不同层级 ===== */
+  .ui-drawer__scrim {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-scrim);
+    background: var(--color-overlay);
+    animation: ui-fade-in var(--motion-base) var(--motion-ease);
+  }
+
+  .ui-drawer {
+    position: fixed;
+    z-index: var(--z-drawer);
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-inline-size: 0;
+    overscroll-behavior: contain;
+    color: var(--color-text);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-2);
+  }
+
+  .ui-drawer--end {
+    inset-block: 0;
+    inset-inline-end: 0;
+    inline-size: min(var(--drawer-inline-size, 26.25rem), 100%);
+    border-inline-start: var(--border-width) solid var(--color-border);
+    animation: ui-slide-in-end var(--motion-base) var(--motion-ease);
+  }
+
+  .ui-drawer--bottom {
+    inset-inline: 0;
+    inset-block-end: 0;
+    inline-size: min(100%, 40rem);
+    max-block-size: min(88vh, 44rem);
+    margin-inline: auto;
+    border: var(--border-width) solid var(--color-border);
+    border-block-end: 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    animation: ui-slide-in-bottom var(--motion-base) var(--motion-ease);
+  }
+
+  @supports (height: 100dvh) {
+    .ui-drawer--bottom {
+      max-block-size: min(88dvh, 44rem);
+    }
+  }
+
+  .ui-drawer__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-block-end: var(--border-width) solid var(--color-border);
+  }
+
+  .ui-drawer__title {
+    flex: 1 1 auto;
+    margin: 0;
+    min-inline-size: 0;
+    font-size: var(--text-section-title);
+    font-weight: var(--font-weight-strong);
+    line-height: var(--line-height-tight);
+  }
+
+  .ui-drawer__body {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    padding: var(--space-4);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .ui-drawer__foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4) max(var(--space-3), var(--safe-area-bottom));
+    border-block-start: var(--border-width) solid var(--color-border);
+  }
+
+  /* ===== ui-popover 与 ui-columns-menu ===== */
+  .ui-popover {
+    position: absolute;
+    z-index: var(--z-popover);
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-inline-size: 12rem;
+    padding: var(--space-2);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-raised);
+    box-shadow: var(--shadow-2);
+  }
+
+  /* 透明遮罩接住面板外的点击。 */
+  .ui-popover__backdrop,
+  .ui-columns-menu__backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-popover-backdrop);
+    background: transparent;
+  }
+
+  .ui-popover__option,
+  .ui-columns-menu__option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    min-block-size: var(--size-control-compact);
+    padding-inline: var(--space-3);
+    color: var(--color-text);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  @media (hover: hover) {
+    .ui-popover__option:hover,
+    .ui-columns-menu__option:hover {
+      background: var(--color-accent-selected);
+    }
+  }
+
+  /* 列设置：类型工具栏右端的图标按钮，点开后在按钮下方展开面板。 */
+  .ui-columns-menu {
+    position: relative;
+    flex: none;
+    margin-inline-start: auto;
+  }
+
+  .ui-columns-menu__toggle {
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    inline-size: var(--size-control-compact);
+    block-size: var(--size-control-compact);
+    padding: 0;
+    border: var(--border-width) solid var(--color-field-border);
+    border-radius: var(--radius-control);
+    color: var(--color-text-muted);
+    background: var(--color-field-bg);
+  }
+
+  .ui-columns-menu__toggle[aria-expanded="true"] {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
+
+  .ui-columns-menu__icon {
+    inline-size: 1rem;
+    block-size: 1rem;
+  }
+
+  .ui-columns-menu__panel {
+    position: absolute;
+    inset-block-start: calc(100% + var(--space-1));
+    inset-inline-end: 0;
+    z-index: var(--z-popover);
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    inline-size: max-content;
+    min-inline-size: 12rem;
+    max-inline-size: min(18rem, calc(100vw - 2 * var(--space-4)));
+    max-block-size: min(70vh, 32rem);
+    overflow-y: auto;
+    padding-block: var(--space-2);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-raised);
+    box-shadow: var(--shadow-2);
+  }
+
+  .ui-columns-menu__title {
+    padding: var(--space-1) var(--space-3) var(--space-2);
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .ui-columns-menu__option input {
+    accent-color: var(--color-accent);
+    cursor: inherit;
+  }
+
+  .ui-columns-menu__option span {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* 至少保留一列：最后一列的复选框禁用并淡化文字。 */
+  .ui-columns-menu__option input:disabled + span {
+    color: var(--color-text-muted);
+  }
+
+  /* ===== ui-tooltip：提示气泡，可选择与复制；定位由使用方的类给出 ===== */
+  .ui-tooltip {
+    z-index: var(--z-tooltip);
+    box-sizing: border-box;
+    padding: var(--space-2);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    color: var(--color-text);
+    background: var(--color-surface-raised);
+    box-shadow: var(--shadow-2);
+    overflow-wrap: anywhere;
+    white-space: normal;
+    pointer-events: auto;
+    user-select: text;
+  }
+
+  /* ===== forced-colors：状态块靠边框区分 ===== */
+  @media (forced-colors: active) {
+    .ui-async-state {
+      border-color: GrayText;
+    }
+
+    .ui-async-state--error,
+    .ui-async-state--unavailable {
+      border-color: CanvasText;
+    }
+
+    .ui-notice,
+    .ui-banner,
+    .ui-toast {
+      border-color: CanvasText;
+      background: none;
+    }
+  }
+}
+
+/* 触控断点：关闭键与操作区回到触控目标，底部面板有入场。 */
+@layer mobile {
+  @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+    .ui-overlay-close,
+    .ui-dialog__close {
+      min-block-size: var(--size-target);
+      min-inline-size: var(--size-target);
+    }
+
+    .ui-overlay-close--sm {
+      min-block-size: var(--size-target);
+      min-inline-size: var(--size-target);
+    }
+
+    .ui-drawer--end {
+      inline-size: 100%;
+      border-inline-start: 0;
+    }
+
+    .ui-dialog__panel {
+      animation: ui-slide-in-bottom var(--motion-base) var(--motion-ease);
+    }
+
+    /* 整行双按钮，主操作在后；单个按钮占满整行。 */
+    .ui-dialog__actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .ui-dialog__actions > :only-child {
+      grid-column: 1 / -1;
+    }
+
+    .ui-dialog__actions > * {
+      min-block-size: var(--size-target);
+    }
+
+    .ui-popover__option,
+    .ui-columns-menu__option {
+      min-block-size: var(--size-target);
+    }
+  }
+}
+
+@media print {
+  .ui-banner,
+  .ui-toast-region,
+  .ui-drawer,
+  .ui-drawer__scrim,
+  .ui-popover,
+  .ui-columns-menu__panel,
+  .ui-tooltip {
+    display: none;
+  }
+}

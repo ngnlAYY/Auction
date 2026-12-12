@@ -1,0 +1,386 @@
+/*
+ * data-display.css —— 共享数据展示原语：表格、手机卡片表、徽标、编号，以及分页器的统一边框与圆角。
+ *
+ * 层序声明与 base.css 逐字一致；规则写在 foundation 层（卡片表等手机规则写在 mobile 层），
+ * 加载顺序 base → controls → layout → data-display → feedback → surface → console。
+ * 旧规则暂时保留：同层同特异度时后加载者胜，surface 样式（层外或更晚的层）始终优先。
+ */
+@layer foundation, surface, desktop, mobile, page;
+
+@layer foundation {
+  /* ===== ui-table：两端共用的紧凑密度；列宽仍归业务组件（colgroup） ===== */
+  .ui-table-wrap {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-x: clip;
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-1);
+  }
+
+  .ui-table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: var(--table-font-size);
+    text-align: start;
+  }
+
+  /* 多行表（审计、outbox、结算）：单元格更松。 */
+  .ui-table--roomy {
+    --table-cell-pad-block: var(--space-2);
+    --table-cell-pad-inline: var(--space-3);
+  }
+
+  .ui-table :is(th, td) {
+    block-size: var(--table-row-min-block-size);
+    padding: var(--table-cell-pad-block) var(--table-cell-pad-inline);
+    border-block-end: var(--border-width) solid var(--color-border);
+    text-align: start;
+    vertical-align: middle;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ui-table > thead > tr > th {
+    block-size: var(--table-head-block-size);
+    color: var(--color-text-muted);
+    background: var(--color-surface-raised);
+    font-size: var(--table-head-font-size);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .ui-table > tbody > tr:last-child > :is(td, th) {
+    border-block-end: 0;
+  }
+
+  /* 长列表表头吸顶；容器用 overflow: clip，不创建滚动容器。 */
+  .ui-table--sticky-head > thead > tr > th {
+    position: sticky;
+    inset-block-start: 0;
+    /* 表格吸顶的局部层级（规范：1/2 不进全局阶梯），只在表格容器内比较。 */
+    z-index: 2;
+  }
+
+  /* 单元格修饰：重复类名把特异度抬过 base.css 的表格契约，页面不必再覆盖。 */
+  .ui-table .ui-table__num.ui-table__num {
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  .ui-table .ui-table__actions.ui-table__actions {
+    overflow: visible;
+    text-align: end;
+    white-space: nowrap;
+  }
+
+  .ui-table .ui-table__wrap.ui-table__wrap {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .ui-table__empty {
+    color: var(--color-text-muted);
+  }
+
+  /* 行标记：首格内侧一条强调线，forced-colors 下改用系统色边框。 */
+  .ui-table__row--mark > :first-child {
+    box-shadow: inset var(--accent-bar-width) 0 0 var(--color-accent);
+  }
+
+  /* 排序按钮：aria-sort 激活时用强调色，箭头由边框三角绘制。 */
+  .ui-table__sort {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    max-inline-size: 100%;
+    padding: 0;
+    border: 0;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .ui-table__sort::after {
+    flex: none;
+    inline-size: 0;
+    block-size: 0;
+    border-inline: 0.25rem solid transparent;
+    border-block-start: 0.3125rem solid currentcolor;
+    content: "";
+    opacity: 0.4;
+  }
+
+  :is(th[aria-sort="ascending"], th[aria-sort="descending"]) .ui-table__sort {
+    color: var(--color-accent);
+  }
+
+  th[aria-sort="ascending"] .ui-table__sort::after {
+    border-block-start: 0;
+    border-block-end: 0.3125rem solid currentcolor;
+    opacity: 1;
+  }
+
+  th[aria-sort="descending"] .ui-table__sort::after {
+    opacity: 1;
+  }
+
+  @media (hover: hover) {
+    .ui-table > tbody > tr:hover > :is(td, th) {
+      background: var(--table-row-hover);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .ui-table__row--mark > :first-child {
+      border-inline-start: var(--accent-bar-width) solid Highlight;
+      box-shadow: none;
+    }
+  }
+
+  /* ===== ui-card-table 的非布局部分：间距变量修饰 ===== */
+  .ui-card-table--compact {
+    --card-table-pad: var(--space-2);
+  }
+
+  /* ===== ui-badge：淡底 + 语气边 + 语气字；文字始终给出完整状态 ===== */
+  .ui-badge {
+    display: inline-flex;
+    align-items: center;
+    box-sizing: border-box;
+    max-inline-size: 100%;
+    padding: 0 var(--space-2);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-full);
+    color: var(--color-text-muted);
+    background: var(--color-surface-raised);
+    font-size: var(--text-xs);
+    font-weight: var(--font-weight-medium);
+    line-height: var(--line-height-snug);
+    white-space: nowrap;
+  }
+
+  .ui-badge--ok {
+    border-color: var(--color-success-border);
+    color: var(--color-success);
+    background: var(--color-success-muted);
+  }
+
+  .ui-badge--info {
+    border-color: var(--color-info-border);
+    color: var(--color-info);
+    background: var(--color-info-muted);
+  }
+
+  .ui-badge--warn {
+    border-color: var(--color-warning-border);
+    color: var(--color-warning);
+    background: var(--color-warning-muted);
+  }
+
+  .ui-badge--danger {
+    border-color: var(--color-danger-border);
+    color: var(--color-danger);
+    background: var(--color-danger-muted);
+  }
+
+  .ui-badge--md {
+    padding: var(--space-0) var(--space-3);
+    font-size: var(--text-sm);
+  }
+
+  .ui-badge--count {
+    justify-content: center;
+    min-inline-size: 1.25rem;
+    padding-inline: var(--space-1);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 长文案允许换行，圆角随之收小。 */
+  .ui-badge--wrap {
+    border-radius: var(--radius-md);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  @media (forced-colors: active) {
+    .ui-badge {
+      border-color: currentcolor;
+      background: none;
+    }
+  }
+
+  /* ===== ui-code：编号与标识 ===== */
+  .ui-code {
+    color: var(--color-text);
+    font-family: var(--font-mono);
+    font-weight: var(--font-weight-semibold);
+    overflow-wrap: anywhere;
+  }
+
+  .ui-code--muted {
+    color: var(--color-text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--font-weight-medium);
+  }
+
+  .ui-code--chip {
+    padding: 0 var(--space-1);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-raised);
+  }
+
+  /* ===== 分页器：圆角与边框取控件刻度，Admin 与 Public 一致 ===== */
+  .ui-pager button,
+  .ui-pager__input,
+  .ui-pager__select {
+    border-color: var(--color-border-control);
+    border-radius: var(--radius-control);
+  }
+}
+
+/* ===== ui-card-table：手机卡片表；显式类，不依赖 :has 识别 ===== */
+@layer mobile {
+  @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+    .ui-card-table {
+      display: block;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    .ui-card-table colgroup {
+      display: none;
+    }
+
+    /* 表头只留给辅助技术。 */
+    .ui-card-table > thead {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .ui-card-table > tbody {
+      display: grid;
+      gap: var(--card-table-list-gap);
+    }
+
+    .ui-card-table > tbody > tr {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--card-table-gap);
+      padding: var(--card-table-pad);
+      border: var(--border-width) solid var(--color-border);
+      border-radius: var(--radius-md);
+      background: var(--color-surface);
+      box-shadow: var(--shadow-1);
+    }
+
+    .ui-card-table > tbody > tr > :is(td, th) {
+      display: grid;
+      gap: var(--space-1);
+      min-inline-size: 0;
+      block-size: auto;
+      padding: 0;
+      border: 0;
+      overflow: visible;
+      text-overflow: clip;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      background: transparent;
+    }
+
+    /* 标签在值上方。 */
+    .ui-card-table > tbody > tr > td[data-label]::before {
+      color: var(--color-text-muted);
+      content: attr(data-label);
+      font-size: var(--text-xs);
+      font-weight: var(--font-weight-semibold);
+    }
+
+    .ui-card-table > tbody > tr > td[data-empty="true"] {
+      display: none;
+    }
+
+    .ui-card-table > tbody > tr > .ui-card-table__title {
+      grid-column: 1 / -1;
+      order: -2;
+      font-weight: var(--font-weight-strong);
+    }
+
+    .ui-card-table > tbody > tr > .ui-card-table__full {
+      grid-column: 1 / -1;
+    }
+
+    .ui-card-table > tbody > tr > :is(.ui-card-table__wide, .ui-card-table__actions) {
+      grid-column: 1 / -1;
+      padding-block-start: var(--space-2);
+      border-block-start: var(--border-width) solid var(--color-border);
+    }
+
+    .ui-card-table > tbody > tr > :is(.ui-card-table__title, .ui-card-table__actions)::before {
+      display: none;
+    }
+
+    .ui-card-table > tbody > tr > .ui-card-table__actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+    }
+
+    /* 右上角的图标按钮：命中区为 --size-target 方形，标题让出位置。 */
+    .ui-card-table > tbody > tr > .ui-card-table__corner {
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline-end: 0;
+      place-items: center;
+      min-inline-size: var(--size-target);
+      min-block-size: var(--size-target);
+    }
+
+    .ui-card-table > tbody > tr > .ui-card-table__corner::before {
+      display: none;
+    }
+
+    @supports selector(:has(*)) {
+      .ui-card-table > tbody > tr:has(> .ui-card-table__corner) > .ui-card-table__title {
+        padding-inline-end: var(--size-target);
+      }
+    }
+
+    /* 弹窗宿主行只承载对话框：不套卡片外框，也不显示标签。 */
+    .ui-card-table > tbody > tr.ui-card-table__dialog-row {
+      display: block;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    .ui-card-table > tbody > tr.ui-card-table__dialog-row > td {
+      display: block;
+    }
+
+    .ui-card-table > tbody > tr.ui-card-table__dialog-row > td::before {
+      display: none;
+    }
+
+    /* 触控断点内宽度不低于 40rem 时排两列。 */
+    @media (min-width: 40rem) {
+      .ui-card-table--cols-2 > tbody {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: start;
+      }
+    }
+  }
+}

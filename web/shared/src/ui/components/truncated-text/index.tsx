@@ -60,6 +60,7 @@ export interface TruncatedTextProps {
   readonly className?: string | null;
   readonly focusable?: boolean | null;
   readonly portal?: boolean | null;
+  /** @deprecated 已无效果：DOM 只有一套（`ui-truncated-text*`，并带 `shared-truncated-text*` 过渡别名）；调用点清理后删除本字段。 */
   readonly legacyDom?: boolean | null;
   /** 稳定锚点在列表中的位置，仅用来发现固定坐标已过期。 */
   readonly anchorOrder?: number | null;
@@ -70,7 +71,8 @@ export interface TruncatedTextProps {
  * `display` 用于调用方已提供缩写文本的场景，展示值与完整值不同也视为截断。浏览器端用
  * `ResizeObserver` 重测宽度，响应式变化后仍只把真正需要提示的文本加入 Tab 顺序；当
  * `focusable=false` 时内联浮层也不加入 Tab 顺序，避免在按钮或链接中产生嵌套焦点。
- * legacy DOM 模式省略 `title` 降级，只输出旧版显式 tooltip。
+ * DOM 只有一套 `ui-truncated-text*`；`shared-truncated-text*` 作为过渡别名同时输出，
+ * 供尚未迁移的 surface 样式继续命中，各 surface 迁移完成后删除。
  */
 export function TruncatedText(props: TruncatedTextProps): JSX.Element {
   // 在组件宿主内缓存事件处理器或延迟读取会消费的 props：Solid 2.0 会将动态 JSX 属性
@@ -85,16 +87,13 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
   const className = createValueMemo(() => props.className ?? "");
   const focusable = createValueMemo(() => props.focusable ?? true);
   const portal = createValueMemo(() => props.portal ?? false);
-  const legacyDom = createValueMemo(() => props.legacyDom ?? false);
-  const baseTriggerClass = createValueMemo(() =>
-    legacyDom()
-      ? ["ui-truncated-text", `ui-truncated-text--${size()}`]
-      : ["shared-truncated-text", `shared-truncated-text--${size()}`],
-  );
-  const tooltipClassName = createValueMemo(() =>
-    legacyDom() ? "ui-truncated-text__tooltip" : "shared-truncated-text__tooltip",
-  );
-  const dataFullValue = createValueMemo(() => (legacyDom() ? undefined : value()));
+  const baseTriggerClass = createValueMemo(() => [
+    "ui-truncated-text",
+    `ui-truncated-text--${size()}`,
+    "shared-truncated-text",
+    `shared-truncated-text--${size()}`,
+  ]);
+  const tooltipClassName = "ui-tooltip ui-truncated-text__tooltip shared-truncated-text__tooltip";
 
   const truncated = createCell(false);
   const focused = createMutableState(false);
@@ -105,9 +104,8 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
   const dismissed = createMutableState(false);
   const closeRevision = createMutableState(0);
   const tooltipPosition = createCell<TooltipPosition | null>(null);
-  // 仅在非 legacy 模式、确实发生截断且自定义浮层未展开时保留原生 title 兜底，消除未截断误弹与双层提示重叠。
-  const title = () =>
-    !legacyDom() && truncated() && tooltipPosition() === null ? value() : undefined;
+  // 仅在确实发生截断且自定义浮层未展开时保留原生 title 兜底，消除未截断误弹与双层提示重叠。
+  const title = () => (truncated() && tooltipPosition() === null ? value() : undefined);
   const tooltipId = `shared-truncated-tooltip-${nextTooltipId}`;
   nextTooltipId += 1;
 
@@ -317,7 +315,7 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
   const request = (): TooltipRequest => ({
     value: value(),
     tooltipId,
-    className: tooltipClassName(),
+    className: tooltipClassName,
     portal: portal(),
   });
 
@@ -334,7 +332,7 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
         role={role()}
         aria-expanded={ariaExpanded()}
         data-truncated={dataTruncated()}
-        data-full-value={dataFullValue()}
+        data-full-value={value()}
         ref={(element) => {
           triggerElement = element;
         }}
@@ -390,7 +388,7 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
         {(position) => (
           <span
             id={tooltipId}
-            class={tooltipClassName()}
+            class={tooltipClassName}
             role="tooltip"
             tabindex={focusable() ? "0" : undefined}
             data-placement={position().placement}

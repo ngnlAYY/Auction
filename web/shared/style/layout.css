@@ -1,0 +1,473 @@
+/*
+ * layout.css —— 共享版式原语：页面根、页头、面板、分区、键值、指标、工具条、页内标签页、折叠块与文档排版。
+ *
+ * 层序声明与 base.css 逐字一致；规则写在 foundation 层（卡片表等手机规则写在 mobile 层），
+ * 加载顺序 base → controls → layout → data-display → feedback → surface → console。
+ * 旧规则暂时保留：同层同特异度时后加载者胜，surface 样式（层外或更晚的层）始终优先。
+ */
+@layer foundation, surface, desktop, mobile, page;
+
+@layer foundation {
+  /* ===== ui-page：页面根，纵向节奏由 --page-gap 决定 ===== */
+  .ui-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--page-gap);
+    min-inline-size: 0;
+  }
+
+  .ui-page--tight {
+    gap: var(--page-gap-tight);
+  }
+
+  /* 窄页左对齐，不居中；不设全局最大宽度。 */
+  .ui-page--narrow {
+    max-inline-size: var(--measure-narrow);
+  }
+
+  .ui-page--form {
+    max-inline-size: var(--measure-form);
+  }
+
+  .ui-page--prose {
+    max-inline-size: var(--measure-prose);
+  }
+
+  /* ===== ui-page-header：返回链接、标题行、导语 ===== */
+  .ui-page-header {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .ui-page-header__back {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: var(--space-1);
+    min-block-size: var(--size-control-compact);
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .ui-page-header__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .ui-page-header__title {
+    margin: 0;
+    min-inline-size: 0;
+    font-size: var(--text-page-title);
+    font-weight: var(--font-weight-strong);
+    line-height: var(--line-height-tight);
+  }
+
+  .ui-page-header__title:focus {
+    outline: none;
+  }
+
+  .ui-page-header__badges,
+  .ui-page-header__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .ui-page-header__actions {
+    margin-inline-start: auto;
+  }
+
+  .ui-page-header__lede {
+    margin: 0;
+    max-inline-size: var(--measure-prose);
+    color: var(--color-text-muted);
+    font-size: var(--text-base);
+  }
+
+  /* Public 数据页的标题只供辅助技术与路由焦点使用：视觉隐藏，保留在文档流之外。 */
+  .ui-page-header--hidden {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* ===== ui-panel：含表单、键值、表格的分区 ===== */
+  .ui-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-inline-size: 0;
+    padding: var(--panel-pad);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-1);
+  }
+
+  /* 嵌套在面板里的次级面板：抬高底色、不再投影。 */
+  .ui-panel--raised {
+    background: var(--color-surface-raised);
+    box-shadow: none;
+  }
+
+  /* 表格容器：内边距交给表格自身，裁切圆角但不创建滚动容器。 */
+  .ui-panel--flush {
+    gap: 0;
+    padding: 0;
+    overflow: clip;
+  }
+
+  .ui-panel--status-ok {
+    border-inline-start: var(--accent-bar-width) solid var(--color-success);
+  }
+
+  .ui-panel--status-warn {
+    border-inline-start: var(--accent-bar-width) solid var(--color-warning);
+  }
+
+  .ui-panel--status-error {
+    border-inline-start: var(--accent-bar-width) solid var(--color-danger);
+  }
+
+  .ui-panel__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .ui-panel__title {
+    margin: 0;
+    font-size: var(--text-section-title);
+    font-weight: var(--font-weight-strong);
+    line-height: var(--line-height-tight);
+  }
+
+  .ui-panel__note {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .ui-panel__footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+
+  /* ===== ui-section：无框分区，纯文档与说明用 ===== */
+  .ui-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .ui-section--divided {
+    padding-block-start: var(--space-4);
+    border-block-start: var(--border-width) solid var(--color-border);
+  }
+
+  /* ===== ui-kv：键值列表（dl > div.ui-kv__row > dt + dd） ===== */
+  .ui-kv {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: var(--space-2) var(--space-4);
+    margin: 0;
+    min-inline-size: 0;
+  }
+
+  .ui-kv__row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-0);
+    min-inline-size: 0;
+  }
+
+  .ui-kv__term {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .ui-kv__value {
+    margin: 0;
+    min-inline-size: 0;
+    font-size: var(--text-base);
+    font-weight: var(--font-weight-medium);
+    overflow-wrap: anywhere;
+  }
+
+  /* 装备属性行：标签与值两端对齐，每行一对。 */
+  .ui-kv--stat {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+
+  .ui-kv--stat .ui-kv__row {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  /* 触控断点内两列卡片的约定宽度起，详情式键值才分成标签列与值列；更窄时上下堆叠。 */
+  @media (min-width: 40rem) {
+    .ui-kv--aligned {
+      grid-template-columns: max-content minmax(0, 1fr);
+      align-items: baseline;
+      gap: var(--space-2) var(--space-4);
+    }
+
+    .ui-kv--aligned .ui-kv__row {
+      display: contents;
+    }
+  }
+
+  /* ===== ui-stat：指标 ===== */
+  .ui-stat {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-0);
+    min-inline-size: 0;
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-raised);
+  }
+
+  .ui-stat__label,
+  .ui-stat__hint {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .ui-stat__value {
+    margin: 0;
+    font-size: var(--text-lg);
+    font-weight: var(--font-weight-strong);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--line-height-tight);
+    overflow-wrap: anywhere;
+  }
+
+  /* 独立指标卡：与面板同一签名。 */
+  .ui-stat--card {
+    padding: var(--panel-pad-compact);
+    border: var(--border-width) solid var(--color-border);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-1);
+  }
+
+  .ui-stat--ok {
+    border-inline-start: var(--accent-bar-width) solid var(--color-success);
+  }
+
+  .ui-stat--warn {
+    border-inline-start: var(--accent-bar-width) solid var(--color-warning);
+  }
+
+  .ui-stat--error {
+    border-inline-start: var(--accent-bar-width) solid var(--color-danger);
+  }
+
+  /* ===== ui-toolbar：筛选与操作条；筛选项不少于 3 个或带高级折叠时用 --card ===== */
+  .ui-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .ui-toolbar--card {
+    padding: var(--panel-pad-compact);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-1);
+  }
+
+  .ui-toolbar__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline-start: auto;
+  }
+
+  /* ===== ui-tabs：页内标签页，选中项填充并带 aria-current，不单靠颜色表达 ===== */
+  .ui-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1-5);
+    min-inline-size: 0;
+  }
+
+  .ui-tabs__tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-block-size: var(--size-control-compact);
+    padding: 0 var(--space-3);
+    border: var(--border-width) solid var(--color-field-border);
+    border-radius: var(--radius-full);
+    color: var(--color-text);
+    background: transparent;
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-medium);
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .ui-tabs__tab:is(:hover, :focus-visible) {
+    text-decoration: none;
+  }
+
+  .ui-tabs__tab:is([aria-current="page"], [aria-current="true"], [aria-selected="true"]) {
+    border-color: var(--color-accent);
+    color: var(--color-accent-contrast);
+    background: var(--color-accent);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  @media (hover: hover) {
+    .ui-tabs__tab:hover:not([aria-current="page"], [aria-current="true"], [aria-selected="true"]) {
+      border-color: var(--color-accent);
+      color: var(--color-accent);
+    }
+  }
+
+  /* ===== ui-disclosure：原生 details 的共享外观 ===== */
+  .ui-disclosure {
+    min-inline-size: 0;
+  }
+
+  .ui-disclosure__summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: var(--size-control);
+    color: var(--color-text);
+    font-weight: var(--font-weight-semibold);
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .ui-disclosure__summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .ui-disclosure__summary:focus-visible {
+    outline-offset: var(--focus-ring-inset);
+  }
+
+  .ui-disclosure__meta {
+    margin-inline-start: auto;
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-medium);
+  }
+
+  /* 卡片式：边框、+/− 标记与悬停底色。 */
+  .ui-disclosure--panel {
+    overflow: hidden;
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+  }
+
+  .ui-disclosure--panel > .ui-disclosure__summary {
+    min-block-size: var(--size-target);
+    padding: var(--space-2) var(--space-4);
+    font-weight: var(--font-weight-strong);
+  }
+
+  .ui-disclosure--panel > .ui-disclosure__summary::after {
+    margin-inline-start: auto;
+    color: var(--color-text-muted);
+    content: "+";
+  }
+
+  .ui-disclosure--panel[open] > .ui-disclosure__summary::after {
+    content: "−";
+  }
+
+  /* 摘要带 meta 时 meta 已靠右，标记紧随其后。 */
+  @supports selector(:has(*)) {
+    .ui-disclosure--panel > .ui-disclosure__summary:has(> .ui-disclosure__meta)::after {
+      margin-inline-start: 0;
+    }
+  }
+
+  .ui-disclosure__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border-block-start: var(--border-width) solid var(--color-border);
+  }
+
+  @media (hover: hover) {
+    .ui-disclosure--panel > .ui-disclosure__summary:hover {
+      background: var(--color-accent-muted);
+    }
+  }
+
+  /* 行内链接式：只有一行文字，不带边框。 */
+  .ui-disclosure--link > .ui-disclosure__summary {
+    display: inline-flex;
+    color: var(--color-link);
+  }
+
+  .ui-disclosure--link[open] > .ui-disclosure__summary {
+    margin-block-end: var(--space-2);
+  }
+
+  /* ===== 文档排版：Public 规则页与 Admin 预览共用 ===== */
+  .shared-markdown--document {
+    max-inline-size: var(--measure-prose);
+    line-height: 1.75;
+  }
+
+  .shared-markdown--document h2 {
+    margin-block: var(--space-6) var(--space-3);
+    padding-block-start: var(--space-4);
+    border-block-start: var(--border-width) solid var(--color-border);
+    font-size: var(--text-section-title);
+    font-weight: var(--font-weight-strong);
+  }
+
+  .shared-markdown--document > h2:first-child {
+    margin-block-start: 0;
+    padding-block-start: 0;
+    border-block-start: 0;
+  }
+
+  /* 强调色 h3 只保留在文档里。 */
+  .shared-markdown--document h3 {
+    color: var(--color-accent);
+    font-size: var(--text-subsection-title);
+    font-weight: var(--font-weight-strong);
+  }
+}

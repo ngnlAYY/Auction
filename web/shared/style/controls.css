@@ -1,0 +1,492 @@
+/*
+ * controls.css —— 共享控件原语：按钮、输入、字段、勾选、开关、分段、药丸。
+ *
+ * 层序声明与 base.css 逐字一致；本文件在 base.css 之后、surface 样式之前加载，规则写在 foundation 层。
+ * 零优先级兜底（:where）只让漏写类名的原生控件不回落到浏览器外观，任何带类的规则都能覆盖它。
+ * 控件高度全部读 --size-control / --size-control-compact；触控断点由 base.css 的 mobile 层把它们恢复为 --size-target。
+ */
+@layer foundation, surface, desktop, mobile, page;
+
+@layer foundation {
+  /* ===== ui-button：button 与 a 通用；默认为次要按钮 ===== */
+  .ui-button,
+  :where(button:not([class])) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    box-sizing: border-box;
+    min-block-size: var(--size-control);
+    max-inline-size: 100%;
+    padding: 0 var(--space-3);
+    border: var(--border-width) solid var(--color-field-border);
+    border-radius: var(--radius-control);
+    color: var(--color-text);
+    background: var(--color-field-bg);
+    font: inherit;
+    font-size: var(--text-base);
+    font-weight: var(--font-weight-medium);
+    line-height: var(--line-height-snug);
+    text-align: center;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .ui-button:is(:hover, :focus-visible) {
+    text-decoration: none;
+  }
+
+  .ui-button--primary {
+    border-color: var(--color-accent);
+    color: var(--color-accent-contrast);
+    background: var(--color-accent);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .ui-button--danger {
+    border-color: var(--color-danger-solid);
+    color: var(--color-on-danger);
+    background: var(--color-danger-solid);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .ui-button--ghost {
+    border-color: transparent;
+    color: var(--color-text-muted);
+    background: transparent;
+  }
+
+  .ui-button--icon {
+    inline-size: var(--size-control);
+    padding: 0;
+  }
+
+  .ui-button--sm {
+    min-block-size: var(--size-control-compact);
+    padding: 0 var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .ui-button--sm.ui-button--icon {
+    inline-size: var(--size-control-compact);
+    padding: 0;
+  }
+
+  .ui-button--block {
+    display: flex;
+    inline-size: 100%;
+  }
+
+  /* 选中态（开关式按钮）：用 aria-pressed 或 aria-current，颜色之外靠加粗区分。 */
+  .ui-button:is([aria-pressed="true"], [aria-current="true"], [aria-current="page"]):not(.ui-button--primary, .ui-button--danger) {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+    background: var(--color-accent-selected);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .ui-button:is(:disabled, [aria-disabled="true"]),
+  :where(button:not([class]):disabled) {
+    cursor: not-allowed;
+    opacity: var(--opacity-disabled);
+  }
+
+  /* 提交中：保持尺寸不变，阻止重复点击。 */
+  .ui-button[aria-busy="true"] {
+    cursor: progress;
+    pointer-events: none;
+  }
+
+  @media (hover: hover) {
+    .ui-button:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+      border-color: var(--color-accent);
+    }
+
+    .ui-button--primary:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]),
+    .ui-button--danger:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+      box-shadow: inset 0 0 0 var(--border-width) var(--color-text);
+    }
+
+    .ui-button--ghost:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+      color: var(--color-text);
+      background: var(--color-surface-raised);
+    }
+
+    :where(button:not([class]):hover:not(:disabled)) {
+      border-color: var(--color-accent);
+    }
+  }
+
+  @supports (color: color-mix(in srgb, red, black)) {
+    .ui-button:active:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+      background: color-mix(in srgb, var(--color-field-bg) 88%, var(--color-text));
+    }
+
+    .ui-button--primary:active:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+      background: color-mix(in srgb, var(--color-accent) 85%, black);
+    }
+
+    .ui-button--danger:active:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+      background: color-mix(in srgb, var(--color-danger-solid) 85%, black);
+    }
+  }
+
+  /* ===== ui-input：输入、select、textarea 的同一外观 ===== */
+  .ui-input,
+  :where(
+    input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"], [type="file"], [type="color"], [type="image"], [type="submit"], [type="button"], [type="reset"]),
+    select,
+    textarea
+  ) {
+    box-sizing: border-box;
+    min-block-size: var(--size-control);
+    max-inline-size: 100%;
+    padding: 0 var(--space-2);
+    border: var(--border-width) solid var(--color-field-border);
+    border-radius: var(--radius-control);
+    color: var(--color-text);
+    background-color: var(--color-field-bg);
+    font: inherit;
+    font-size: var(--text-base);
+    line-height: var(--line-height-snug);
+  }
+
+  .ui-input--sm {
+    min-block-size: var(--size-control-compact);
+    font-size: var(--text-sm);
+  }
+
+  :where(textarea),
+  textarea.ui-input {
+    padding-block: var(--space-2);
+    min-block-size: calc(2 * var(--size-control));
+    resize: vertical;
+  }
+
+  .ui-input::placeholder,
+  :where(input, textarea)::placeholder {
+    color: var(--color-text-muted);
+  }
+
+  .ui-input[aria-invalid="true"],
+  :where(input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"]) {
+    border-color: var(--color-danger);
+  }
+
+  .ui-input:disabled,
+  :where(input:disabled, select:disabled, textarea:disabled) {
+    cursor: not-allowed;
+    opacity: var(--opacity-disabled);
+  }
+
+  /* 自绘箭头的 select；不支持 appearance 时退回原生控件。 */
+  .ui-input--select,
+  select.ui-input {
+    appearance: none;
+    padding-inline-end: 1.75rem;
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--color-text-muted) 50%),
+      linear-gradient(135deg, var(--color-text-muted) 50%, transparent 50%);
+    background-position:
+      right 0.875rem top 55%,
+      right 0.5625rem top 55%;
+    background-size:
+      0.3125rem 0.3125rem,
+      0.3125rem 0.3125rem;
+    background-repeat: no-repeat;
+  }
+
+  @media (hover: hover) {
+    .ui-input:hover:not(:disabled) {
+      border-color: var(--color-accent);
+    }
+  }
+
+  /* ===== ui-field：标签 + 控件 + 提示/错误 ===== */
+  .ui-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .ui-field > .ui-input,
+  .ui-field > .ui-input--select {
+    inline-size: 100%;
+  }
+
+  .ui-field__label {
+    color: var(--color-text);
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-medium);
+    line-height: var(--line-height-snug);
+  }
+
+  /* 必填星号紧贴末词，不单独换行；符号不承载含义，控件需另设 aria-required。 */
+  .ui-field__required {
+    margin-inline-start: var(--space-0);
+    color: var(--color-danger);
+    white-space: nowrap;
+  }
+
+  .ui-field__hint,
+  .ui-field__error {
+    margin: 0;
+    font-size: var(--text-xs);
+    line-height: var(--line-height-snug);
+  }
+
+  .ui-field__hint {
+    color: var(--color-text-muted);
+  }
+
+  .ui-field__error {
+    color: var(--color-danger);
+  }
+
+  .ui-fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .ui-fieldset > legend {
+    padding: 0;
+    color: var(--color-text);
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-medium);
+  }
+
+  /* ===== ui-check / ui-switch ===== */
+  .ui-check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: var(--size-control);
+    color: var(--color-text);
+    font-size: var(--text-base);
+    cursor: pointer;
+  }
+
+  .ui-check input {
+    flex: none;
+    inline-size: 1rem;
+    block-size: 1rem;
+    margin: 0;
+    accent-color: var(--color-accent);
+    cursor: inherit;
+  }
+
+  .ui-check:has(input:disabled) {
+    cursor: not-allowed;
+    opacity: var(--opacity-disabled);
+  }
+
+  /* 立即生效的设置用开关；需要保存才生效的布尔值用 ui-check。 */
+  .ui-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: var(--size-control);
+    color: var(--color-text);
+    cursor: pointer;
+  }
+
+  .ui-switch > input {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    opacity: 0;
+  }
+
+  .ui-switch__track {
+    position: relative;
+    flex: none;
+    inline-size: 2.35rem;
+    block-size: 1.3rem;
+    border: var(--border-width) solid var(--color-field-border);
+    border-radius: var(--radius-full);
+    background: var(--color-field-bg);
+    transition:
+      background var(--motion-fast) var(--motion-ease),
+      border-color var(--motion-fast) var(--motion-ease);
+  }
+
+  .ui-switch__track::after {
+    position: absolute;
+    inset-block-start: 0.14rem;
+    inset-inline-start: 0.14rem;
+    inline-size: 0.88rem;
+    block-size: 0.88rem;
+    border-radius: 50%;
+    background: var(--color-text-muted);
+    content: "";
+    transition:
+      transform var(--motion-fast) var(--motion-ease),
+      background var(--motion-fast) var(--motion-ease);
+  }
+
+  .ui-switch > input:checked + .ui-switch__track {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+  }
+
+  .ui-switch > input:checked + .ui-switch__track::after {
+    background: var(--color-accent-contrast);
+    transform: translateX(1.02rem);
+  }
+
+  .ui-switch > input:focus-visible + .ui-switch__track {
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  .ui-switch:has(input:disabled) {
+    cursor: not-allowed;
+    opacity: var(--opacity-disabled);
+  }
+
+  /* ===== ui-segmented：互斥分段，选中为实心主色 ===== */
+  .ui-segmented {
+    display: inline-flex;
+    max-inline-size: 100%;
+    overflow: hidden;
+    border: var(--border-width) solid var(--color-field-border);
+    border-radius: var(--radius-control);
+  }
+
+  .ui-segmented__item {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    min-block-size: var(--size-control);
+    padding: 0 var(--space-3);
+    border: 0;
+    border-inline-start: var(--border-width) solid var(--color-field-border);
+    border-radius: 0;
+    color: var(--color-text);
+    background: var(--color-field-bg);
+    font: inherit;
+    font-size: var(--text-base);
+    font-weight: var(--font-weight-medium);
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .ui-segmented__item:first-child {
+    border-inline-start: 0;
+  }
+
+  .ui-segmented__item:is(:hover, :focus-visible) {
+    text-decoration: none;
+  }
+
+  .ui-segmented__item:focus-visible {
+    outline-offset: var(--focus-ring-inset);
+  }
+
+  .ui-segmented__item:is([aria-pressed="true"], [aria-current="true"], [aria-current="page"]) {
+    color: var(--color-accent-contrast);
+    background: var(--color-accent);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .ui-segmented__item:disabled {
+    cursor: not-allowed;
+    opacity: var(--opacity-disabled);
+  }
+
+  @media (hover: hover) {
+    .ui-segmented__item:hover:not(:disabled, [aria-pressed="true"], [aria-current="true"], [aria-current="page"]) {
+      color: var(--color-accent);
+    }
+  }
+
+  /* ===== ui-chip：多选药丸，选中为淡底 + 主色边 + 主色字 ===== */
+  .ui-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    box-sizing: border-box;
+    min-block-size: var(--size-control-compact);
+    max-inline-size: 100%;
+    padding: 0 var(--space-3);
+    border: var(--border-width) solid var(--color-field-border);
+    border-radius: var(--radius-full);
+    color: var(--color-text);
+    background: var(--color-field-bg);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-medium);
+    line-height: var(--line-height-snug);
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .ui-chip:is([aria-pressed="true"], [aria-current="true"]) {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+    background: var(--color-accent-muted);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .ui-chip--removable::after {
+    color: var(--color-text-muted);
+    content: "×";
+  }
+
+  @media (hover: hover) {
+    .ui-chip:hover:not(:disabled) {
+      border-color: var(--color-accent);
+    }
+  }
+
+  /* ===== ui-picker：语言与主题选择器（旧 language-picker / theme-picker 的新名） ===== */
+  .ui-picker {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .ui-picker__label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .ui-picker__select {
+    font-size: inherit;
+  }
+
+  /* ===== forced-colors：选中状态不能只靠底色 ===== */
+  @media (forced-colors: active) {
+    .ui-segmented__item:is([aria-pressed="true"], [aria-current="true"], [aria-current="page"]) {
+      color: HighlightText;
+      background: Highlight;
+      forced-color-adjust: none;
+    }
+
+    .ui-button:is([aria-pressed="true"], [aria-current="true"], [aria-current="page"]),
+    .ui-chip:is([aria-pressed="true"], [aria-current="true"]) {
+      border-color: Highlight;
+      border-width: calc(2 * var(--border-width));
+    }
+
+    .ui-input--select,
+    select.ui-input {
+      appearance: auto;
+      background-image: none;
+    }
+  }
+}

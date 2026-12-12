@@ -3,6 +3,7 @@
 // `[role="dialog"][aria-modal="true"]`）；本组件只负责 markup 与关闭语义。
 // `busy` 时 Escape 与关闭按钮禁用；内容区取消按钮由调用方同步保护。
 // 头部关闭按钮只显示图标“×”，可访问名称取 closeLabel，避免与内容区底部的取消按钮重复显示两个“取消”。
+// 内容区按需使用 `ui-dialog__body` 与 `DialogActions`（右对齐，主操作放在最后；破坏性弹窗把初始焦点放在“取消”上）。
 
 import type { JSX } from "@solidjs/web";
 
@@ -13,6 +14,8 @@ export interface DialogProps {
   readonly title: string;
   readonly closeLabel: string;
   readonly busy?: boolean;
+  /** `wide` 取 40rem 宽度（默认 32rem），取代按内容探测的特例。 */
+  readonly size?: "wide";
   readonly onClose: () => void;
   readonly children: JSX.Element;
 }
@@ -47,7 +50,7 @@ export function Dialog(props: DialogProps): JSX.Element {
     >
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: 面板只阻止点击冒泡，键盘关闭由遮罩根统一处理。 */}
       <section
-        class="ui-dialog__panel"
+        class={["ui-dialog__panel", { "ui-dialog__panel--wide": props.size === "wide" }]}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -58,18 +61,61 @@ export function Dialog(props: DialogProps): JSX.Element {
           <h2 class="ui-dialog__title" id={titleId}>
             {props.title}
           </h2>
-          <button
-            type="button"
-            class="ui-dialog__close"
-            aria-label={props.closeLabel}
+          <OverlayCloseButton
+            label={props.closeLabel}
             disabled={busy()}
-            onClick={() => props.onClose()}
-          >
-            <span aria-hidden="true">×</span>
-          </button>
+            extraClass="ui-dialog__close"
+            onClose={() => props.onClose()}
+          />
         </div>
         {props.children}
       </section>
     </div>
+  );
+}
+
+/** 弹窗操作区：右对齐、主操作在后；触控断点改为整行双按钮。 */
+export function DialogActions(props: { readonly children: JSX.Element }): JSX.Element {
+  return <div class="ui-dialog__actions">{props.children}</div>;
+}
+
+// 关闭键放在本文件而非独立模块：测试夹具按源码名单加载 dialog.tsx，独立模块会落到名单外而渲染为空。
+/** 关闭键的名称、尺寸与行为；`extraClass` 让调用方追加别名或定位类。 */
+export interface OverlayCloseButtonProps {
+  readonly label: string;
+  readonly onClose: () => void;
+  readonly disabled?: boolean;
+  readonly small?: boolean;
+  readonly autofocus?: boolean;
+  readonly extraClass?: string;
+}
+
+/** 渲染统一外观的关闭键；触控断点由样式放大到 `--size-target`。 */
+export function OverlayCloseButton(props: OverlayCloseButtonProps): JSX.Element {
+  return (
+    <button
+      type="button"
+      class={[
+        "ui-overlay-close",
+        { "ui-overlay-close--sm": props.small === true },
+        props.extraClass ?? "",
+      ]}
+      aria-label={props.label}
+      title={props.label}
+      disabled={props.disabled === true}
+      autofocus={props.autofocus === true}
+      onClick={() => props.onClose()}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        aria-hidden="true"
+      >
+        <path d="M6 6l12 12M18 6L6 18" />
+      </svg>
+    </button>
   );
 }

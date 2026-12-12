@@ -213,8 +213,11 @@ test("取消打开既有确认对话框，返回不发包；确认后以原版�
   controlEvent(page.button(WITHDRAW), "onClick");
   expect(page.text()).toContain("Cancel this listing?");
   expect(transport.requests.filter(isWrite)).toHaveLength(0);
-  // 头部关闭按钮只显示图标“×”，可访问名称仍是“Cancel”。
-  controlEvent(page.button("×"), "onClick");
+  // 头部关闭按钮只显示图标（内联 SVG），可访问名称仍是“Cancel”。
+  controlEvent(
+    page.find((node) => node.tag === "button" && node.attributes["aria-label"] === "Cancel"),
+    "onClick",
+  );
   expect(page.form(WITHDRAW)).toBeNull();
   expect(transport.requests.filter(isWrite)).toHaveLength(0);
   controlEvent(page.button(WITHDRAW), "onClick");

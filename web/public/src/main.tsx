@@ -1,6 +1,10 @@
 // Public 浏览器入口：安装错误钩子、按固定顺序加载样式并挂载根组件。
 
 import "../../shared/style/base.css";
+import "../../shared/style/controls.css";
+import "../../shared/style/layout.css";
+import "../../shared/style/data-display.css";
+import "../../shared/style/feedback.css";
 import "../assets/public.css";
 import "../assets/desktop.css";
 import "../assets/mobile.css";
