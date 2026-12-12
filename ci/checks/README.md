@@ -116,6 +116,22 @@ bash ci/checks/web-boundaries-test.sh
 
 动态导入只接受字符串字面量或无插值模板字面量；带插值或非字面量参数报错（无法静态判定）。唯一例外是[web/tooling/boundary-rules.ts](../../web/tooling/boundary-rules.ts)的 `VIRTUAL_MODULE_TEST_FILES` 点名的几个测试夹具里的非字面量 `import()`（Bun 测试插件的虚拟模块）；新增同类夹具优先经[web/tooling/test-solid-render.ts](../../web/tooling/test-solid-render.ts)加载，不再进这张清单，只有自带 Bun 插件的夹具才需要把完整路径加进去；其他文件的非字面量 `import()` 与所有非字面量 `require()` 都报错，调用目标外面套任意层括号不影响 `require()` 识别。四个包的源码目录都必须存在；源码目录缺失或读取失败、`package.json`/tsconfig 解析失败、配置不一致、实现模块加载失败或扫描结果为空都以退出码 2 失败。退出码 1 仅表示发现越界导入。`ci/checks/web-boundaries-test.sh` 用临时仓库覆盖允许、拒绝与退出码 2 用例；启用 TypeScript 解析器的整体用例在能运行解析器的环境中执行。
 
+## Web 样式
+
+```bash
+bash ci/checks/check.sh web-css
+bash ci/checks/web-css-test.sh
+```
+
+[ci/checks/web-css.pl](web-css.pl)扫描 `web/` 下全部未忽略的 `.css`，先去掉注释，字符串里的花括号与分号不参与切分，再按[web/README.md](../../web/README.md#样式)的样式约定检查四类问题：
+
+- 层：顶层只允许 `@layer`、`@import`、`@charset` 与 `@media print`；其余规则、`@media`、`@supports`、`@keyframes` 都写在某个 `@layer` 块内，层序由 `web/shared/style/base.css` 声明。
+- 断点：`@media` 条件按原子特性比对允许集。触控用 `(max-width: 48rem)`、`(max-width: 64rem)` 与 `(pointer: coarse)`，其补集用 `(width > 48rem)`；桌面用 `(width > 64rem)`、`(width > 80rem)`、`(width <= 80rem)`；触控断点内两列用 `(min-width: 40rem)`，极窄手机用 `(max-width: 23rem)`，矮横屏用 `(orientation: landscape)` 与 `(max-height: 30rem)`，小屏竖屏与横屏共用的矮视口用 `(max-height: 40rem)`；另有 `(hover: hover)`、`(prefers-reduced-motion: reduce)`、`(forced-colors: active)`、`(prefers-contrast: more)`。特性之间的组合方式不限，媒体类型只允许 `screen`、`print`、`all`。
+- 字面量：`z-index` 只取 `var(--z-*)`，或局部叠放用的 `auto`、`-1`、`0`、`1`、`2`；`border-*-radius` 只取 `var(--radius-*)` 或 0；`font-weight` 只取 `var(--font-weight-*)` 或 `inherit` 等全局关键字。
+- 颜色：十六进制颜色只出现在 `web/shared/style/base.css` 的自定义属性定义里；其他文件的自定义属性和 `var()` 回退值同样计为违规。字符串与 `url()` 里的 `#` 不计。
+
+新增断点或例外时，先改 web/README.md 的样式约定，再同步脚本开头的允许集与本节。门禁只做词法检查，不解析选择器，也不证明层内优先级正确；`rgb()`、`hsl()` 等函数色与 `44px` 一类尺寸字面量由评审把关。自测覆盖合法夹具的零输出，以及每类违规的诊断表头与行号。
+
 ## 译文门禁（i18n）
 
 ```bash

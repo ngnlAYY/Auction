@@ -688,6 +688,12 @@ check_sql_clock() {
 		perl ci/checks/sql-clock.pl
 }
 
+# Web 样式的层归属、断点允许集与层级/圆角/字重/颜色字面量，口径见 web-css.pl。
+check_web_css() {
+	rg --files --null web -g '*.css' |
+		perl ci/checks/web-css.pl
+}
+
 # 生产 SQL 所需的运行账号权限对照 ci/checks/runtime-privileges.manifest，口径见 runtime-grants.pl。
 check_runtime_grants() {
 	rg --files --null crates/auction-storage/src -g '*.rs' |
@@ -894,6 +900,7 @@ run_checks() {
 		ratchet-counts) check_source_ratchet --counts ;;
 		audit-writes) check_audit_writes ;;
 		sql-clock) check_sql_clock ;;
+		web-css) check_web_css ;;
 		runtime-grants) check_runtime_grants ;;
 		db-test-selection) check_db_test_selection ;;
 		import-groups) check_import_groups ;;
@@ -922,7 +929,7 @@ run_checks() {
 		web-dependency-audit) check_web_dependency_audit ;;
 		release-dependency-audit) bash ci/checks/release-dependency-audit.sh ;;
 		dependency-unused) cargo machete ;;
-		all) run_concurrently run_checks repository rust-version public-redaction layout import-groups module-docs hot-fields config systemd-templates i18n equipment-contract ratchet audit-writes sql-clock runtime-grants db-test-selection test-module-paths work-item-ids markdown-links migration-compatibility published-migrations ;;
+		all) run_concurrently run_checks repository rust-version public-redaction layout import-groups module-docs hot-fields config systemd-templates i18n equipment-contract ratchet audit-writes sql-clock web-css runtime-grants db-test-selection test-module-paths work-item-ids markdown-links migration-compatibility published-migrations ;;
 		*)
 			printf '未知静态检查：%s\n' "$check" >&2
 			return 2

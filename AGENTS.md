@@ -87,7 +87,7 @@
 - DTO、数据库记录与领域聚合分离，在边界映射。
 - 只做需求相关的最小修改，不顺手重构或改名；新增 `pub` 接口前确认有调用方。
 - 命名：模块、文件、函数、变量、字段用 `snake_case`；类型与 trait 用 `PascalCase`；常量用 `SCREAMING_SNAKE_CASE`；缩写按 Rust 风格（`HttpClient`、`ApiError`）。孤立的业务标识带上下文（`auction_id`、`lot_id`、`command_id`），避免含混的 `id`/`data`/`item`；类型已提供上下文的字段（如 `Auction.id`）与已发布的路径、事件名和字段按契约保留。新 URL 用小写连字符；JSON、TOML、SQL 名用 `snake_case`。
-- CSS 两空格缩进，类名用小写连字符与 BEM，选择器带 surface 前缀（如 `public-auction-catalog__name`、`admin-`）；颜色、字号、间距使用[web/shared/style/base.css](web/shared/style/base.css)与[web/shared/style/console.css](web/shared/style/console.css)的共享变量，surface 专属规则留在 `web/public/assets/`、`web/admin/assets/` 与应用专属的 `web/public/src/styles/`（需在 `web/README.md` 登记）。
+- CSS 两空格缩进，类名用小写连字符与 BEM；颜色、字号、间距、圆角、层级只用[web/shared/style/base.css](web/shared/style/base.css)定义的共享变量，surface 专属规则留在 `web/public/assets/`、`web/admin/assets/` 与应用专属的 `web/public/src/styles/`（需在 `web/README.md` 登记）。类名前缀按归属区分：共享原语 `ui-`，外壳 `console-`，surface 专属 `public-`/`admin-`（如 `public-auction-catalog__name`）；共享样式按职责分在 `web/shared/style/` 的 `base`、`controls`、`layout`、`data-display`、`feedback`、`console` 六个文件，层、断点与例外见[web/README.md](web/README.md#样式)，由 `web-css` 门禁检查。
 
 ## 注释与文档
 
@@ -119,7 +119,7 @@
 ## Web
 
 - Public/Admin 各有一套独立的 SolidJS 纯客户端渲染 SPA（`web/public`、`web/admin`），各自拥有路由、译文与资源。不启用 SSR 或 hydration；运行期依赖限于 `web/README.md` 列出的几项。
-- `web/` 的规则以[web/README.md](web/README.md)为准。两个 surface 共用样式表（`web/shared/style/` 下的 `base.css`、`console.css`，以及各 surface 的 `assets/`）与译文（各 surface 的 `i18n/*.ftl`）；应用专属样式规则放在 `web/public/src/styles/` 等各自目录并在 `web/README.md` 登记。
+- `web/` 的规则以[web/README.md](web/README.md)为准。两个 surface 共用样式表（`web/shared/style/` 下的共享样式，以及各 surface 的 `assets/`）与译文（各 surface 的 `i18n/*.ftl`）；应用专属样式规则放在 `web/public/src/styles/` 等各自目录并在 `web/README.md` 登记。
 - 页面只有 Solid 一种实现，没有技术栈开关：`AUCTION_WEB_STACK` 被设置且不是 `solid` 时 `ci/release/build-identity.sh` 以中文错误拒绝，见[ci/README.md#制品变体](ci/README.md#制品变体)。
 - `mise run web-build` 构建页面产物，由后端 `web-embed` 内嵌（未构建时页面路由返回 503，未启用时使用固定空资源目录）；Public 二进制不得包含 Admin 资源，反之亦然，构建细节见[web/README.md](web/README.md)。
 - 正式发行（`v<版本>` tag）只由 `release.yml` 的 tag push 触发，身份判定与失败关闭见[ci/README.md](ci/README.md)的版本发布一节。手动触发的候选构建（含在 tag 上触发）包名带 `-candidate`，候选包不可部署。

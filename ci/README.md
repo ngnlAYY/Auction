@@ -33,6 +33,7 @@ bash ci/checks/check.sh <检查项>...
 | `ratchet-counts` | 仅输出全部计数项的当前值，不修改基线；供人工审阅下调 |
 | `audit-writes` | `crates/auction-storage/src` 中写入 `audit_records` 的 SQL 须接入审计失败分类，口径见[ci/checks/README.md#审计写入失败分类](checks/README.md#审计写入失败分类) |
 | `sql-clock` | 每个 SQL 字面量最多调用一次 `clock_timestamp()`，口径见[ci/checks/README.md#sql-时钟](checks/README.md#sql-时钟) |
+| `web-css` | `web/` 下的 CSS 规则都写在 `@layer` 内（只有顶层 `@media print` 例外），媒体查询只用约定断点，`z-index`、圆角与字重取共享变量，十六进制颜色只出现在 `web/shared/style/base.css` 的变量定义中；口径见[ci/checks/README.md#web-样式](checks/README.md#web-样式) |
 | `runtime-grants` | SQL 字面量所需的运行账号权限对照[ci/checks/runtime-privileges.manifest](checks/runtime-privileges.manifest)核对，口径见[ci/checks/README.md#运行账号权限](checks/README.md#运行账号权限) |
 | `db-test-selection` | 每个数据库用例都会被 `mise run test-db` 选中且 `mise.toml` 的过滤字面量未变，口径见[ci/checks/README.md#数据库用例选择](checks/README.md#数据库用例选择) |
 | `work-item-ids` | 未被忽略的文本文件不得引用已删除计划台账的工作项编号（`W<数字>.<数字>`）、决策编号或台账措辞（“本切片”“按决策”）；已发布迁移 SQL、锁文件、测试夹具与迁移演练回执的 `W11.4` 豁免，词表与扫描范围以 `check_work_item_ids` 为准 |
