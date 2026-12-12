@@ -236,7 +236,7 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    min-block-size: 2.125rem;
+    min-block-size: var(--size-target);
     padding: 0 0.875rem;
     border: 0;
     border-radius: var(--public-control-radius, 0.375rem);
@@ -329,6 +329,35 @@
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
+  }
+}
+
+/* 360px 以下第一行放不下“场次名 / 世界名”：整段隐藏世界名（世界仍在页面内的世界分段里），保留“拍卖 #编号”不被省略；登录按钮收紧内边距。 */
+@media screen and (max-width: 22.5rem) {
+  .public-console .console-ticker .console-ticker__world {
+    display: none;
+  }
+
+  /* 世界名隐藏后不再为它预留宽度。 */
+  .public-console .console-ticker .console-ticker__auction {
+    max-inline-size: 100%;
+  }
+
+  .public-console .console-ticker .public-account-session-menu > .public-account-session-login {
+    padding-inline: 0.5rem;
+    font-size: var(--text-xs);
+  }
+
+  /* 连接圆点叠在刷新键右上角，不再单独占宽，让“状态标签 + 倒计时”留在第二行。 */
+  .public-console .console-ticker .public-shell__connection {
+    position: relative;
+  }
+
+  .public-console .console-ticker .public-connection-badge {
+    position: absolute;
+    inset-block-start: 0.5rem;
+    inset-inline-start: 0.125rem;
+    margin: 0;
   }
 }
 

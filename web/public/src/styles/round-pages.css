@@ -192,3 +192,17 @@
       0.375rem 0.375rem;
   }
 }
+
+/* 强制颜色下选中的分段选项不能只靠字重区分：用系统高亮色填充；叠写 :root 提高优先级，压过各页面自己的强调色规则。 */
+@media (forced-colors: active) {
+  :root:root:root
+    :is(
+      .public-consignment-filter-sheet__option,
+      .public-auction-filter__tab
+    )[aria-pressed="true"] {
+    border-color: Highlight;
+    background-color: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}

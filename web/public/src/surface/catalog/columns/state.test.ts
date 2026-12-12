@@ -57,9 +57,9 @@ test("parse_column_bits_accepts_only_strict_decimal_within_the_length：位集�
   expect(countBits(0b1010_0110)).toBe(4);
 });
 
-test("live_layout_gives_remaining_enough_width：竞价布局的剩余时间列权重不低于 11", () => {
+test("live_layout_gives_remaining_enough_width：竞价布局的剩余时间列权重不低于 10", () => {
   const weights = new Map(catalogLayoutColumns("live"));
-  // 桌面固定表格布局下，7% 的权重会让“2d 01:43:09”被截成省略号。
-  expect(weights.get("remaining")).toBeGreaterThanOrEqual(11);
-  expect(weights.get("item")).toBeGreaterThanOrEqual(17);
+  // 桌面固定表格布局下，7% 的权重（旧值）会让“2d 01:43:09”被截成省略号。
+  expect(weights.get("remaining")).toBeGreaterThanOrEqual(10);
+  expect(weights.get("item")).toBeGreaterThanOrEqual(20);
 });

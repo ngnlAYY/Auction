@@ -4,6 +4,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { TaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { MarkdownBlocks, withoutLeadingTitle } from "@auction/web-shared/ui/components/markdown";
 import { currentLanguage, t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -75,20 +76,16 @@ export function page(kind: SiteDocument): JSX.Element {
             when={unpublished()}
             fallback={
               <article class="public-rules-page" aria-label={pageName()}>
-                <div role="alert">
-                  <h1>{t("rules-load-error-title")}</h1>
-                  <p class="public-page-status">{t("rules-load-error-detail")}</p>
-                  <button
-                    class="public-state-retry"
-                    type="button"
-                    onClick={() => {
-                      const generation = refreshGeneration.peek();
-                      refreshGeneration.set(Math.min(generation + 1, Number.MAX_SAFE_INTEGER));
-                    }}
-                  >
-                    {t("data-retry")}
-                  </button>
-                </div>
+                <AsyncState
+                  kind="error"
+                  title={pageName()}
+                  detail={t("rules-load-error-detail")}
+                  retryLabel={t("data-retry")}
+                  onRetry={() => {
+                    const generation = refreshGeneration.peek();
+                    refreshGeneration.set(Math.min(generation + 1, Number.MAX_SAFE_INTEGER));
+                  }}
+                />
               </article>
             }
           >

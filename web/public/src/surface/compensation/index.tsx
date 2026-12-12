@@ -201,7 +201,7 @@ export function poolPage(): JSX.Element {
           <AsyncState
             kind="error"
             title={t("page-compensation-pool-title")}
-            detail={t("data-error")}
+            detail={t("compensation-load-error")}
             retryLabel={t("data-retry")}
             onRetry={() => (bounds.failed("page") ? bounds.retry() : retry())}
           />

@@ -218,6 +218,10 @@ function ForumAuctionPanel(props: { readonly auction: CurrentAuctionItemResponse
     return loaded[1];
   });
   useContentLoading(() => threadState() === null);
+  // 明确失败后轮询已暂停；重试只递增代数，让线程读取重新发起，不改变任何服务端状态。
+  const retryThread = () => {
+    pollGeneration.set(Math.min(pollGeneration.peek() + 1, Number.MAX_SAFE_INTEGER));
+  };
   const threadNotFound = createValueMemo(() => {
     const result = threadState();
     return result !== null && !result.ok && result.error === "not_found";
@@ -246,7 +250,7 @@ function ForumAuctionPanel(props: { readonly auction: CurrentAuctionItemResponse
         >
           <Show
             when={!threadError()}
-            fallback={forumPageState(() => t("forum-unavailable-note"), true)}
+            fallback={forumPageState(() => t("forum-unavailable-note"), true, retryThread)}
           >
             <Show when={threadDetails()}>
               {(details) => <ForumThreadDetails thread={details()} />}

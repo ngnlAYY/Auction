@@ -106,7 +106,7 @@ export function page(): JSX.Element {
         <AsyncState
           kind="error"
           title={t("page-blacklist-title")}
-          detail={t("data-error")}
+          detail={t("blacklist-load-error")}
           retryLabel={t("data-retry")}
           onRetry={bounds.retry}
         />
@@ -116,7 +116,7 @@ export function page(): JSX.Element {
         <AsyncState
           kind="error"
           title={t("page-blacklist-title")}
-          detail={t("data-error")}
+          detail={t("blacklist-load-error")}
           retryLabel={t("data-retry")}
           onRetry={retry}
         />
