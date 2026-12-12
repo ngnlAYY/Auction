@@ -347,7 +347,9 @@ test("非寄售、待寄与可购列表行按状态展示告知和购买入口",
   expect(DOMText(deposit)).not.toContain("not verified");
   expect(DOMText(direct)).toContain("Contact the seller in game");
   expect(DOMText(direct)).not.toContain("does not yet hold");
-  expect(DOMText(deposit)).toContain("does not yet hold the equipment");
+  // 待寄行的状态徽标已表达同一信息，列表不再重复渲染提示行。
+  expect(DOMText(deposit)).toContain("Awaiting equipment delivery");
+  expect(DOMText(deposit)).not.toContain("does not yet hold the equipment");
   expect(DOMText(deposit)).not.toContain("Contact the seller");
   expect(DOMText(available)).toContain("Buy now");
   expect(DOMText(available)).not.toContain("does not yet hold");
@@ -828,11 +830,11 @@ test("列设置支持逐列显隐、全选与仅保留装备列，并同步 colg
 
   store.set("hv.public.consignment-columns.v1", "0");
   expect(consignmentVisibleWidths(consignmentColumnsLoad())).toEqual([
-    23, 8, 7, 7, 10, 11, 12, 14, 8,
+    20, 8, 7, 7, 13, 11, 12, 14, 8,
   ]);
   store.set("hv.public.consignment-columns.v1", "9999");
   expect(consignmentVisibleWidths(consignmentColumnsLoad())).toEqual([
-    23, 8, 7, 7, 10, 11, 12, 14, 8,
+    20, 8, 7, 7, 13, 11, 12, 14, 8,
   ]);
   store.clear();
 

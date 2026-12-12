@@ -28,11 +28,11 @@ export interface ConsignmentColumnVisibility {
 }
 
 const CONSIGNMENT_COLUMNS: readonly (readonly [ConsignmentColumn, number])[] = [
-  ["item", 24],
+  ["item", 21],
   ["category", 8],
   ["level", 7],
   ["world", 7],
-  ["mode", 10],
+  ["mode", 13],
   ["seller", 11],
   ["price", 12],
   ["status", 15],

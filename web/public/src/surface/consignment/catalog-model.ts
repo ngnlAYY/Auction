@@ -100,7 +100,7 @@ function compactListingNote(
 
 function listingNoticeText(listing: ListingSummaryV2): string | null {
   if (listing.mode === "direct") return t("consignment-direct-notice");
-  if (listing.state === "awaiting_deposit") return t("consignment-deposit-notice");
+  // 等待到货时状态徽标已完整表达同一信息，列表不再重复渲染同义提示行（详情页仍保留）。
   return null;
 }
 

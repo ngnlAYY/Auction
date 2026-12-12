@@ -39,6 +39,7 @@ import {
 } from "./columns";
 import { DEFAULT_CONSIGNMENT_QUERY, Filters, useConsignmentCatalogQuery } from "./filters";
 import { ConsignmentPreviewDrawer, PreviewEyeIcon } from "./preview-drawer";
+import { createPreviewFocusOrigin, findNameLink } from "./preview-focus";
 import { ConsignmentCapabilityGate, ConsignmentEmpty, ConsignmentReadNotice } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
 
@@ -77,7 +78,7 @@ function ListingTable(props: {
   readonly sort: ConsignmentCatalogSort;
   readonly activeListingId: string | null;
   readonly onSort: (sort: ConsignmentCatalogSort) => void;
-  readonly onPreview: (listing: ListingSummaryV2) => void;
+  readonly onPreview: (listing: ListingSummaryV2, origin: HTMLElement | null) => void;
 }): JSX.Element {
   const widths = createValueMemo(() => consignmentVisibleWidths(props.visibility));
   const isActiveRow = createKeySelector(() => props.activeListingId);
@@ -193,7 +194,7 @@ function ListingRow(props: {
   readonly listing: ListingSummaryV2;
   readonly visibility: ConsignmentColumnVisibility;
   readonly active: boolean;
-  readonly onPreview: (listing: ListingSummaryV2) => void;
+  readonly onPreview: (listing: ListingSummaryV2, origin: HTMLElement | null) => void;
 }): JSX.Element {
   const view = createValueMemo(() => buildCatalogRowPresentation(props.listing));
   const allowOffers = createValueMemo(() => props.listing.allow_offers);
@@ -208,7 +209,8 @@ function ListingRow(props: {
       }
       onClick={(event) => {
         if (!isInteractiveTarget(event.target)) {
-          props.onPreview(props.listing);
+          // 整卡点击没有可聚焦的触发元素，记下行内名称链接，抽屉关闭后用它还焦。
+          props.onPreview(props.listing, findNameLink(event.currentTarget));
         }
       }}
     >
@@ -339,7 +341,7 @@ function ListingRow(props: {
             title={t("consignment-preview-action")}
             onClick={(event) => {
               event.stopPropagation?.();
-              props.onPreview(props.listing);
+              props.onPreview(props.listing, null);
             }}
           >
             <PreviewEyeIcon />
@@ -420,6 +422,12 @@ export function ConsignmentCatalog(): JSX.Element {
     return result?.ok ? result.value : null;
   });
   const previewTarget = createCell<ListingSummaryV2 | null>(null);
+  // 整卡点击打开预览时记下行内名称链接，抽屉关闭后按需还焦。
+  const previewFocus = createPreviewFocusOrigin();
+  const closePreview = () => {
+    previewTarget.set(null);
+    previewFocus.restore();
+  };
   createEffect(
     () => request(),
     () => {
@@ -496,7 +504,10 @@ export function ConsignmentCatalog(): JSX.Element {
                               const current = query();
                               if (current !== null) location.push({ ...current, sort, page: 1 });
                             }}
-                            onPreview={(item) => previewTarget.set(item)}
+                            onPreview={(item, origin) => {
+                              previewFocus.remember(origin);
+                              previewTarget.set(item);
+                            }}
                           />
                         </Show>
                         <Show when={value().total > 0}>
@@ -535,7 +546,7 @@ export function ConsignmentCatalog(): JSX.Element {
               summary={item()}
               items={currentPage()?.items ?? []}
               onSelect={(next) => previewTarget.set(next)}
-              onClose={() => previewTarget.set(null)}
+              onClose={closePreview}
             />
           )}
         </Show>
