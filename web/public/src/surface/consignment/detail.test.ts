@@ -1,6 +1,7 @@
 // 公开详情的可见投影、路由身份切换和可取消重读测试。
 
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createComponent, flush } from "solid-js";
 import { detail, LISTINGS_PATH } from "./order-fixture.test";
@@ -317,4 +318,17 @@ test("详情价格区仅在缩写时补全完整金额，并渲染状态、砍�
   page.focus();
   await settle();
   expect(page.text()).toContain("100K (100,000)");
+});
+
+// 手机详情页用 CSS order 把装备属性挪到互动区之后；只要装备面板内没有可聚焦元素，
+// 视觉顺序与 Tab 顺序就不会错位。这里锁住该前提：面板里加入链接或按钮时必须改用 DOM 重排。
+test("装备属性面板不含可聚焦元素，手机 order 重排不会打乱焦点顺序", () => {
+  const source = readFileSync(new URL("./detail.tsx", import.meta.url), "utf8");
+  const start = source.indexOf("export function EquipmentPanel");
+  const end = source.indexOf("function optionalSession");
+  expect(start).toBeGreaterThan(-1);
+  expect(end).toBeGreaterThan(start);
+  expect(source.slice(start, end)).not.toMatch(
+    /<(a|button|input|select|textarea|summary)[\s>]|tabIndex|tabindex/,
+  );
 });

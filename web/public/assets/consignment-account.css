@@ -93,6 +93,24 @@
   align-items: end;
 }
 
+/* 通知设置入口与面板成组；桌面上分页条吸底，入口排到分页条之前，否则要滚到页尾才露出。
+   手机沿用 DOM 顺序（分页条在前），所以只在桌面声明 order。 */
+.public-consignment-account__notify {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+@media screen and (min-width: 64.0625rem) {
+  .public-consignment-account > .public-consignment-account__notify {
+    order: 8;
+  }
+
+  .public-consignment-account > .ui-pager--page {
+    order: 9;
+  }
+}
+
 .public-consignment-account__filters-clear {
   margin-inline-start: auto;
   align-self: end;
@@ -967,6 +985,11 @@
   /* 复选框行：不叠加额外间距，字号继承正文。 */
   .public-consignment-notify .public-consignment-account__form {
     gap: var(--space-1);
+  }
+
+  /* 复选框行间距收紧后，保存按钮与最后一行拉开，避免贴在一起。 */
+  .public-consignment-notify .public-consignment-account__form > button {
+    margin-block-start: var(--space-2);
   }
 
   .public-consignment-account__form label.public-consignment-checkbox-row {

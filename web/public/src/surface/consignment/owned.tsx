@@ -167,19 +167,21 @@ function OwnedListings(props: {
           )}
         </Match>
       </Switch>
-      {/* 通知设置是低频动作，放在页尾，不占首屏。 */}
-      <div class="public-consignment-account__actions">
-        <button
-          type="button"
-          aria-expanded={showNotifications() ? "true" : "false"}
-          onClick={() => showNotifications.set(!showNotifications.peek())}
-        >
-          {t("consignment-mm-notify-settings")}
-        </button>
+      {/* 通知设置是低频动作，放在页尾，不占首屏；桌面由 CSS order 排到吸底分页条之前，DOM 与手机顺序不变。 */}
+      <div class="public-consignment-account__notify">
+        <div class="public-consignment-account__actions">
+          <button
+            type="button"
+            aria-expanded={showNotifications() ? "true" : "false"}
+            onClick={() => showNotifications.set(!showNotifications.peek())}
+          >
+            {t("consignment-mm-notify-settings")}
+          </button>
+        </div>
+        <Show when={showNotifications()}>
+          <NotificationPreferencePanel userId={props.userId} canUse={props.canUse} />
+        </Show>
       </div>
-      <Show when={showNotifications()}>
-        <NotificationPreferencePanel userId={props.userId} canUse={props.canUse} />
-      </Show>
     </>
   );
 }

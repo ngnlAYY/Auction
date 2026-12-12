@@ -994,7 +994,8 @@
 
     .public-consignment-catalog__table thead th {
       position: sticky;
-      inset-block-start: 0;
+      /* 顶栏本身是 sticky 的，表头要停在顶栏下沿，否则被顶栏盖住看不见。 */
+      inset-block-start: var(--console-ticker-h, 0px);
       z-index: 1;
     }
   }
@@ -1449,6 +1450,12 @@
     display: none;
   }
 
+  /* 表头在手机卡片里只是视觉隐藏，其中的排序按钮仍可聚焦；手机排序走筛选面板，
+     这里整体 visibility: hidden，避免键盘焦点落进看不见的控件。 */
+  .public-consignment-catalog .public-consignment-catalog__table > thead {
+    visibility: hidden;
+  }
+
   /* 列偏好在手机上不可编辑（列设置按钮已隐藏），卡片一律显示全部字段。 */
   .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td[hidden] {
     display: block !important;
@@ -1501,10 +1508,33 @@
     order: 7;
   }
 
+  /* 分隔点与文字同字号同基线：单元格按基线对齐，点本身不缩放、不换行。 */
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(n + 2):nth-child(-n + 5) {
+    align-items: baseline;
+  }
+
   .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(n + 3):nth-child(-n + 5)::before {
     display: inline;
-    margin-inline-start: var(--space-1);
+    flex: none;
+    font-size: inherit;
+    line-height: inherit;
     content: "·";
+  }
+
+  /* 模式胶囊在 meta 行里降为纯文字（保留语义配色），与前几项同一行；
+     剩余宽度不足时单行省略，不再单独换到下一行把卡片撑高。 */
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(5) {
+    flex: 1 1 0;
+    min-inline-size: 4rem;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(5) .public-consignment-mode-pill {
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: inherit;
   }
 
   .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(3):nth-child(n + 3)::before {
@@ -1522,8 +1552,9 @@
 
   .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(6) {
     order: 9;
-    flex: 1 1 0;
+    flex: 0 1 auto;
     min-inline-size: 3rem;
+    max-inline-size: 50%;
     overflow: hidden;
     color: var(--color-text-muted);
     font-size: var(--text-sm);
@@ -1544,20 +1575,13 @@
     white-space: nowrap;
   }
 
-  /* 卖家名（含自报说明）保持单行，过长以省略号收尾，完整文本在 title 与抽屉。 */
-  .public-consignment-catalog .public-consignment-catalog__table > tbody > tr > td:nth-child(6) .shared-truncated-text {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   .public-consignment-catalog .public-consignment-catalog__table > tbody > tr .public-consignment-catalog__status-badges {
     order: 10;
-    flex: 0 1 auto;
+    /* 基础尺寸为 0：状态徽标总与卖家名同一行，放不下的徽标文字以省略号收尾，不再整体换行。 */
+    flex: 1 1 0;
     flex-wrap: nowrap;
     justify-content: flex-end;
-    min-inline-size: 0;
+    min-inline-size: 6rem;
     overflow: hidden;
   }
 
