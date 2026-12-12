@@ -1,11 +1,12 @@
 /*
  * console.css —— Public / Admin 统一控制台外壳。
  *
- * 只放两端都会命中的壳层、ticker、侧栏、KPI 与页面节奏；只可能在单个 surface 命中的规则
- * 归各自的 public.css / admin.css（含 mobile.css）。颜色以 `.public-console` /
- * `.admin-console` 为作用域重写基础 token，保证两端一致。
+ * 只放两端都会命中的壳层、ticker、侧栏、KPI 与页面节奏，以及外壳原语（console-ticker__action、
+ * console-status、console-nav--menu、console-ticker__menu）；只可能在单个 surface 命中的规则
+ * 归各自的 public.css / admin.css（含 mobile.css）。调色板只在 base.css 一份，这里不再重写颜色 token；
+ * 主题由 <html data-theme> 决定（ThemeProvider 在挂载时写入，挂载前由各 index.html 的首屏样式兜底深色）。
  */
-@layer foundation, surface, desktop, mobile;
+@layer foundation, surface, desktop, mobile, page;
 
 @layer surface {
   .public-console,
@@ -15,8 +16,13 @@
     --console-sidebar-w: clamp(11.5rem, 12vw, 15rem);
     --console-sidebar-collapsed-w: 3rem;
     --console-gap: 1rem;
-    --console-radius: 0.625rem;
-    --font-weight-strong: 650;
+    /* 面板圆角并入共享 8px；旧名保留为别名，各 surface 迁移后删除。 */
+    --console-radius: var(--radius-md);
+    /* 正文内边距与页面节奏：.console-main 与页面根只读这些变量，Public 与 Admin 各自在自己的作用域覆盖。 */
+    --console-main-block-start: var(--space-4);
+    --console-main-inline: var(--space-5);
+    --console-main-block-end: 5rem;
+    --console-page-gap: 0.625rem;
     display: flex;
     min-block-size: 100vh;
     min-block-size: 100dvh;
@@ -25,75 +31,11 @@
     background: var(--color-bg);
   }
 
-  /* 打印沿用 base.css 的纸面变量。 */
-  @media screen {
-    .public-console,
-    .admin-console {
-      color-scheme: light;
-      --color-bg: #f3f6fa;
-      --color-surface: #ffffff;
-      --color-surface-raised: #f6f8fb;
-      --color-border: #e3e8ef;
-      --color-border-strong: #cbd5e1;
-      --color-border-control: #6e7d92;
-      --color-text: #101828;
-      --color-text-muted: #566171;
-      --color-accent: #245be8;
-      --color-accent-contrast: #ffffff;
-      --color-live: #0b786c;
-      --color-success: var(--color-live);
-      --color-warning: #a05304;
-      --color-danger: #c2413b;
-      --color-link: #2054e0;
-      --color-action-primary: #2862ed;
-      --color-overlay: rgb(15 23 42 / 32%);
-      --shadow-1: 0 1px 2px rgb(15 23 42 / 6%);
-      --shadow-2: 0 10px 28px rgb(15 23 42 / 12%);
-    }
-
-    :root[data-theme="dark"] .public-console,
-    :root[data-theme="dark"] .admin-console {
-      color-scheme: dark;
-      --color-bg: #0b1017;
-      --color-surface: #111823;
-      --color-surface-raised: #16202e;
-      --color-border: #223044;
-      --color-border-strong: #33455c;
-      --color-border-control: #5a6d85;
-      --color-text: #e7eef6;
-      --color-text-muted: #94a3b8;
-      --color-accent: #6ea8fe;
-      --color-accent-contrast: #0b1017;
-      --color-live: #34d399;
-      --color-success: #34d399;
-      --color-warning: #fbbf24;
-      --color-danger: #f87171;
-      --color-link: #7dd3fc;
-      --color-action-primary: #6ea8fe;
-      --color-overlay: rgb(3 7 12 / 58%);
-      --shadow-1: 0 1px 2px rgb(0 0 0 / 28%);
-      --shadow-2: 0 12px 32px rgb(0 0 0 / 35%);
-    }
-  }
-
-  /* 控制台局部色板覆盖根变量，高对比模式下恢复边界和次要文字的继承。 */
-  @media screen and (prefers-contrast: more) {
-    .public-console,
-    .admin-console,
-    :root[data-theme="dark"] .public-console,
-    :root[data-theme="dark"] .admin-console {
-      --color-border: inherit;
-      --color-border-strong: inherit;
-      --color-border-control: inherit;
-      --color-text-muted: inherit;
-    }
-  }
-
   /* ===== 顶部 ticker ===== */
   .console-ticker {
     position: sticky;
     inset-block-start: 0;
-    z-index: 70;
+    z-index: var(--z-sticky);
     display: flex;
     min-block-size: var(--console-ticker-h);
     flex: 0 0 var(--console-ticker-h);
@@ -174,7 +116,7 @@
   .console-ticker__spinner {
     display: inline-block;
     color: var(--color-accent);
-    animation: console-ticker-spin 0.8s linear infinite;
+    animation: console-ticker-spin var(--motion-spin) linear infinite;
   }
 
   @keyframes console-ticker-spin {
@@ -271,7 +213,7 @@
     padding: 0 var(--space-1) var(--space-1);
     color: var(--color-text-muted);
     font-size: var(--text-xs);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
   }
 
   .console-nav__link {
@@ -281,7 +223,7 @@
     align-items: center;
     gap: var(--space-2);
     padding-inline: var(--space-1);
-    border-radius: 0.5rem;
+    border-radius: var(--radius-md);
     color: var(--color-text-muted);
     font-size: var(--text-base);
     text-decoration: none;
@@ -304,12 +246,20 @@
   .console-nav__link[aria-current="page"] {
     color: var(--color-accent);
     background: var(--color-accent-muted);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
   }
 
   @supports (background: color-mix(in srgb, black 10%, transparent)) {
     .console-nav__link[aria-current="page"] {
       background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+    }
+  }
+
+  /* 强制颜色模式下淡底不显示，选中项改用高亮轮廓。 */
+  @media (forced-colors: active) {
+    .console-nav__link[aria-current="page"] {
+      outline: var(--focus-ring-width) solid Highlight;
+      outline-offset: var(--focus-ring-inset);
     }
   }
 
@@ -328,7 +278,7 @@
     margin-inline-start: auto;
     color: var(--color-warning);
     font-size: var(--text-xs);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
   }
 
   .console-sidebar__foot {
@@ -345,11 +295,11 @@
     gap: var(--space-2);
     padding-inline: var(--space-2);
     border: 0;
-    border-radius: 0.375rem;
+    border-radius: var(--radius-control);
     color: var(--color-text-muted);
     background: transparent;
     font-size: var(--text-xs);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     text-align: start;
   }
 
@@ -362,7 +312,7 @@
     inline-size: 1rem;
     block-size: 1rem;
     flex: none;
-    transition: transform 160ms ease;
+    transition: transform var(--motion-fast) var(--motion-ease);
   }
 
   :is(.public-console, .admin-console).is-sidebar-collapsed .console-sidebar .console-nav__head,
@@ -398,7 +348,7 @@
   .console-main {
     min-inline-size: 0;
     flex: 1;
-    padding: var(--space-4) var(--space-5) 5rem;
+    padding: var(--console-main-block-start) var(--console-main-inline) var(--console-main-block-end);
   }
 
   .console-skip {
@@ -420,13 +370,166 @@
     transform: translateY(0);
   }
 
+  /* ===== 外壳原语 ===== */
+
+  /* 顶栏描边小按钮：Admin 退出登录、Public 登录入口与刷新键共用；高度随 --size-control-compact，
+     触控断点由 base.css 的 mobile 层把它恢复为 --size-target，这里不写 44px。 */
+  .console-ticker__action {
+    display: inline-flex;
+    min-block-size: var(--size-control-compact);
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+    border: var(--border-width) solid var(--color-border-control);
+    border-radius: var(--radius-control);
+    color: var(--color-text);
+    background: var(--color-surface-raised);
+    font: inherit;
+    font-size: var(--text-sm);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .console-ticker__action--primary {
+    border-color: var(--color-accent);
+    color: var(--color-accent-contrast);
+    background: var(--color-accent);
+  }
+
+  @media (hover: hover) {
+    .console-ticker__action:hover {
+      border-color: var(--color-accent);
+      text-decoration: none;
+    }
+  }
+
+  .console-ticker__action:focus-visible {
+    text-decoration: none;
+  }
+
+  @media (forced-colors: active) {
+    .console-ticker__action {
+      border-color: ButtonText;
+    }
+  }
+
+  /* 连接 / 就绪状态：圆点 + 文字；状态类只由两端组件决定。仅圆点模式下文字视觉隐藏、保留为可访问名称。 */
+  .console-status {
+    --console-status-color: var(--color-text-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+  }
+
+  .console-status::before {
+    content: "";
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    flex: none;
+    border-radius: var(--radius-full);
+    background: var(--console-status-color);
+  }
+
+  .console-status--ok {
+    --console-status-color: var(--color-success);
+  }
+
+  .console-status--warn {
+    --console-status-color: var(--color-warning);
+  }
+
+  .console-status--danger {
+    --console-status-color: var(--color-danger);
+  }
+
+  .console-status--idle {
+    --console-status-color: var(--color-text-muted);
+  }
+
+  .console-status--dot-only .console-status__label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  @media (forced-colors: active) {
+    .console-status::before {
+      background: CanvasText;
+    }
+  }
+
+  /* 手机菜单开关：纯 CSS 三横线，展开时变叉；只在触控断点显示（与 nav-toggle 同一显示规则）。 */
+  .console-ticker__menu {
+    position: relative;
+    display: none;
+    inline-size: var(--size-target);
+    block-size: var(--size-target);
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-control);
+    color: var(--color-text);
+    background: transparent;
+  }
+
+  .console-ticker__menu::before,
+  .console-ticker__menu::after {
+    content: "";
+    inline-size: 1.125rem;
+    block-size: calc(2 * var(--border-width));
+    border-radius: var(--radius-full);
+    background: currentcolor;
+  }
+
+  .console-ticker__menu::before {
+    box-shadow: 0 -0.3125rem 0 currentcolor, 0 0.3125rem 0 currentcolor;
+  }
+
+  .console-ticker__menu::after {
+    position: absolute;
+    opacity: 0;
+  }
+
+  .console-ticker__menu[aria-expanded="true"]::before {
+    box-shadow: none;
+    transform: rotate(45deg);
+  }
+
+  .console-ticker__menu[aria-expanded="true"]::after {
+    opacity: 1;
+    transform: rotate(-45deg);
+  }
+
+  @media (forced-colors: active) {
+    .console-ticker__menu::before,
+    .console-ticker__menu::after {
+      background: ButtonText;
+    }
+
+    .console-ticker__menu::before {
+      box-shadow: 0 -0.3125rem 0 ButtonText, 0 0.3125rem 0 ButtonText;
+    }
+  }
+
   /* ===== 页面节奏与卡片 ===== */
   .public-auction-page,
   .admin-dashboard-page {
     display: flex;
     min-inline-size: 0;
     flex-direction: column;
-    gap: 0.625rem;
+    gap: var(--console-page-gap);
   }
 
   .console-kpi {
@@ -466,7 +569,7 @@
     overflow: hidden;
     color: var(--color-text);
     font-size: 1.125rem;
-    font-weight: 650;
+    font-weight: var(--font-weight-semibold);
     line-height: 1.2;
     font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
@@ -484,7 +587,10 @@
   @media print {
     .console-ticker,
     .console-sidebar,
-    .console-skip {
+    .console-skip,
+    .console-ticker__action,
+    .console-ticker__menu,
+    .console-nav--menu {
       display: none;
     }
 
@@ -504,8 +610,9 @@
 
   /* ===== 响应式 ===== */
   @media screen and (max-width: 68.75rem) {
-    .console-main {
-      padding: var(--space-4) var(--space-3) 6rem;
+    :is(.public-console, .admin-console) {
+      --console-main-inline: var(--space-3);
+      --console-main-block-end: 6rem;
     }
 
     .console-ticker__auction {
@@ -532,8 +639,29 @@
     }
 
     .console-ticker .public-shell__nav-toggle,
-    .console-ticker .admin-shell__nav-toggle {
+    .console-ticker .admin-shell__nav-toggle,
+    .console-ticker__menu {
       display: inline-flex;
+    }
+
+    /* 手机导航菜单：沿用桌面侧栏的 console-nav__link / console-nav__icon，只把项高放大到触控目标；
+       选中态是“强调色文字 + 淡底”，不再有实心填充与下划线。 */
+    .console-nav--menu .console-nav__link {
+      block-size: auto;
+      min-block-size: var(--size-target);
+      padding-inline: var(--space-2);
+      border-radius: var(--radius-md);
+      text-decoration: none;
+    }
+
+    .console-nav--menu .console-nav__link[aria-current="page"] {
+      color: var(--color-accent);
+      background: var(--color-accent-muted);
+      text-decoration: none;
+    }
+
+    .console-nav--menu .console-nav__icon {
+      display: block;
     }
   }
 
@@ -554,8 +682,10 @@
 
 @layer mobile {
   @media screen and (max-width: 48rem) {
-    .console-main {
-      padding: 0.75rem 0.5rem 1.5rem;
+    :is(.public-console, .admin-console) {
+      --console-main-block-start: 0.75rem;
+      --console-main-inline: var(--space-2);
+      --console-main-block-end: 1.5rem;
     }
 
     .console-ticker__left {
@@ -594,7 +724,7 @@
     .public-auction-page,
     .admin-dashboard-page,
     .public-auction-live {
-      gap: 0.5rem;
+      gap: var(--space-2);
     }
   }
 

@@ -1,11 +1,14 @@
 /*
  * base.css —— 全站共享设计地基（token / reset / 通用组件），末尾为通用组件的手机默认值（mobile 层）。
  *
+ * 层顺序只在本文件声明一次（foundation, surface, desktop, mobile, page）；其余样式文件的同名声明行与此逐字一致。
+ * page 层承接页面独有规则；只有 @media print 可以层外。
+ *
  * 基础断点为 48rem（手机）、64rem（平板）和 75rem（窄桌面布局）。
  * Admin 仪表盘沿用 100rem 三栏阈值，由其 desktop.css 单独维护。
  * @media 不能引用 CSS 变量；新增设备断点须同步所属 surface 设计。
  */
-@layer foundation, surface, desktop, mobile;
+@layer foundation, surface, desktop, mobile, page;
 
 @layer foundation {
 :root {
@@ -22,12 +25,31 @@
   --color-accent: #6ea8fe;
   --color-accent-contrast: #0b1017;
   --color-accent-muted: rgb(110 168 254 / 12%);
-  --color-live: #34d399;
-  /* 通用成功状态与 live 状态同色，调用方按语义选用。 */
-  --color-success: var(--color-live);
+  /* 选中底：比 -muted 更淡，用于列表与导航项的选中态。 */
+  --color-accent-selected: rgb(110 168 254 / 8%);
+  /* 语气色：文字、图标、强调条用本色；底用 -muted，边用 -border。
+     -muted 先写 rgb 字面量，支持 color-mix 的浏览器由下方 @supports 块改为随语气色派生。 */
+  --color-success: #34d399;
+  /* 在线 / 竞拍中状态与成功同色，旧名保留为别名。 */
+  --color-live: var(--color-success);
   --color-warning: #fbbf24;
-  /* 错误文字在 raised 底上仍满足 4.5:1；白字危险按钮使用各 surface 的深红底色。 */
+  /* 错误文字在 raised 底上仍满足 4.5:1；白字危险按钮使用 --color-danger-solid 实心底。 */
   --color-danger: #f87171;
+  --color-info: var(--color-accent);
+  --color-success-muted: rgb(52 211 153 / 12%);
+  --color-warning-muted: rgb(251 191 36 / 12%);
+  --color-danger-muted: rgb(248 113 113 / 12%);
+  --color-info-muted: var(--color-accent-muted);
+  --color-success-border: var(--color-success);
+  --color-warning-border: var(--color-warning);
+  --color-danger-border: var(--color-danger);
+  --color-info-border: var(--color-info);
+  /* 实心危险按钮：白字在此底色上约 5.7:1，深浅主题共用。 */
+  --color-danger-solid: #b93838;
+  --color-on-danger: #fff;
+  /* 字段：底色随主题，边界即控件边界。 */
+  --color-field-bg: #16202e;
+  --color-field-border: var(--color-border-control);
   --color-link: #7dd3fc;
   --color-action-primary: #6ea8fe;
   --color-overlay: rgb(3 7 12 / 58%);
@@ -36,34 +58,91 @@
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
     "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
   --font-weight-strong: 700;
   --line-height-body: 1.5;
+  --line-height-snug: 1.4;
+  --line-height-tight: 1.3;
+  --line-height-none: 1;
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
   --text-base: 0.9375rem;
+  /* 仅用于触控输入防缩放与既有的 1rem。 */
+  --text-md: 1rem;
   --text-lg: 1.125rem;
   --text-xl: 1.5rem;
+  /* 标题阶梯：页面标题在触控断点（本文件末尾 mobile 层）收到 1.25rem。 */
+  --text-page-title: var(--text-xl);
+  --text-section-title: var(--text-lg);
+  --text-subsection-title: var(--text-base);
+  --text-label-title: var(--text-xs);
   --radius-sm: 0.25rem;
+  --radius-control: 0.375rem;
   --radius-md: 0.5rem;
   --radius-lg: 0.75rem;
   --radius-full: 999rem;
   --shadow-1: 0 1px 2px rgb(0 0 0 / 28%);
   --shadow-2: 0 12px 32px rgb(0 0 0 / 35%);
   --shadow-surface: var(--shadow-2);
-  /* 浮层变量层级：popover(20) < float(40) < dialog(100)。 */
-  --z-popover: 20;
+  /* z-index 阶梯：表格吸顶 1/2 为局部值，不在此列。
+     旧 --z-float(40) 暂保留，待 Admin 迁移到新阶梯后删除。 */
   --z-float: 40;
+  --z-sticky: 70;
+  --z-popover-backdrop: 90;
+  --z-popover: 91;
+  --z-scrim: 98;
+  --z-drawer: 99;
   --z-dialog: 100;
+  --z-toast: 110;
+  --z-tooltip: 120;
+  /* 动效：抽屉与底部面板有入场，桌面 Dialog 与弹出层无动画；减弱动效由本文件全局块处理。 */
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-ease: ease;
+  --motion-spin: 800ms;
+  /* 焦点环：组件不得改色，只能读这些变量；单元格等需要内缩时用 --focus-ring-inset。 */
+  --focus-ring-width: 2px;
+  --focus-ring-color: var(--color-link);
+  --focus-ring-offset: 2px;
+  --focus-ring-inset: -2px;
+  --opacity-disabled: 0.6;
   --border-width: 1px;
+  --accent-bar-width: 0.1875rem;
+  --space-0: 0.125rem;
   --space-1: 0.25rem;
+  --space-1-5: 0.375rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
   --space-4: 1rem;
   --space-5: 1.5rem;
   --space-6: 2rem;
   --size-target: 2.75rem;
-  /* 分页器与页头等高频辅助控件的桌面紧凑高度；触控断点由本文件末尾的 mobile 层恢复为 --size-target。 */
+  /* 控件标准高度与紧凑高度；触控断点由本文件末尾的 mobile 层都恢复为 --size-target。 */
+  --size-control: 2.25rem;
   --size-control-compact: 1.75rem;
+  /* 表格密度：默认紧凑，多行表（审计、outbox、结算）的 --roomy 修饰在 data-display.css 换成 space-2 / space-3。 */
+  --table-cell-pad-block: var(--space-1);
+  --table-cell-pad-inline: var(--space-2);
+  --table-font-size: var(--text-sm);
+  --table-head-font-size: var(--text-xs);
+  --table-row-min-block-size: 2.25rem;
+  --table-head-block-size: 2rem;
+  --table-row-hover: var(--color-surface-raised);
+  /* 手机卡片表。 */
+  --card-table-pad: var(--space-3);
+  --card-table-gap: var(--space-2) var(--space-3);
+  --card-table-list-gap: var(--space-3);
+  /* 面板、页面节奏与版心宽度；手机值在本文件末尾的 mobile 层。 */
+  --panel-pad: var(--space-4);
+  --panel-pad-compact: var(--space-3);
+  --page-gap: var(--space-4);
+  --page-gap-tight: 0.625rem;
+  --page-pad-block-start: var(--space-4);
+  --page-pad-block-end: var(--space-6);
+  --measure-narrow: 32rem;
+  --measure-form: 40rem;
+  --measure-prose: 70ch;
   --safe-area-top: env(safe-area-inset-top, 0px);
   --safe-area-right: env(safe-area-inset-right, 0px);
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
@@ -90,10 +169,18 @@
   --color-accent: #245be8;
   --color-accent-contrast: #ffffff;
   --color-accent-muted: rgb(36 91 232 / 12%);
-  --color-live: #0b786c;
-  --color-warning: #a05304;
-  --color-danger: #c2413b;
+  --color-accent-selected: rgb(36 91 232 / 8%);
+  /* 浅色语气色对 bg / surface / raised 三层底及各自的 12% 淡底均不低于 4.5:1。 */
+  --color-success: #17733a;
+  --color-warning: #895b00;
+  --color-danger: #b82e2e;
+  --color-success-muted: rgb(23 115 58 / 12%);
+  --color-warning-muted: rgb(137 91 0 / 12%);
+  --color-danger-muted: rgb(184 46 46 / 12%);
+  --color-field-bg: #ffffff;
   --color-link: #2054e0;
+  /* 浅色 info 文字取链接蓝：强调蓝叠自身 12% 淡底只有 4.4:1，链接蓝在三层淡底上不低于 4.79:1。 */
+  --color-info: var(--color-link);
   --color-action-primary: #2862ed;
   --color-overlay: rgb(15 23 42 / 32%);
   --shadow-1: 0 1px 2px rgb(15 23 42 / 6%);
@@ -104,6 +191,27 @@
   :root,
   :root[data-theme="light"] {
     --color-accent-muted: color-mix(in srgb, var(--color-accent) 12%, transparent);
+    --color-accent-selected: color-mix(in srgb, var(--color-accent) 8%, transparent);
+    --color-success-muted: color-mix(in srgb, var(--color-success) 12%, transparent);
+    --color-warning-muted: color-mix(in srgb, var(--color-warning) 12%, transparent);
+    --color-danger-muted: color-mix(in srgb, var(--color-danger) 12%, transparent);
+    --color-success-border: color-mix(in srgb, var(--color-success) 50%, var(--color-border));
+    --color-warning-border: color-mix(in srgb, var(--color-warning) 50%, var(--color-border));
+    --color-danger-border: color-mix(in srgb, var(--color-danger) 50%, var(--color-border));
+    --color-info-border: color-mix(in srgb, var(--color-info) 50%, var(--color-border));
+  }
+}
+
+/* 强制颜色模式下淡底不绘制，状态由边框与文字承担。 */
+@media (forced-colors: active) {
+  :root,
+  :root[data-theme="light"] {
+    --color-accent-muted: transparent;
+    --color-accent-selected: transparent;
+    --color-success-muted: transparent;
+    --color-warning-muted: transparent;
+    --color-danger-muted: transparent;
+    --color-info-muted: transparent;
   }
 }
 
@@ -158,7 +266,7 @@ p {
 
 /* 数据页以标题和数值建立层级；长译文和玩家内容不能撑开布局。 */
 :where(h1, h2, h3, h4, h5, h6) {
-  line-height: 1.3;
+  line-height: var(--line-height-tight);
   text-wrap: balance;
   overflow-wrap: anywhere;
   scroll-margin-block-start: var(--space-5);
@@ -168,13 +276,55 @@ p {
   overflow-wrap: anywhere;
 }
 
-h1 {
+/* 控制台之外的无 class 标题保留原有尺度；控制台正文内由下方基线接管。 */
+:where(h1) {
   margin-block-end: var(--space-4);
   font-size: var(--text-xl);
 }
 
-h2 {
+:where(h2) {
   font-size: var(--text-lg);
+}
+
+/* 标题基线：整个选择器零优先级（:where），任何带 class 的标题规则都能覆盖；
+   落回浏览器默认的无 class 标题因此统一吃到这套尺度。h3 不再使用强调色，h4 是灰色小标签。 */
+:where(.console-main h1) {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-page-title);
+  font-weight: var(--font-weight-strong);
+}
+
+:where(.console-main h2) {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-section-title);
+  font-weight: var(--font-weight-strong);
+}
+
+:where(.console-main h3) {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-subsection-title);
+  font-weight: var(--font-weight-strong);
+}
+
+:where(.console-main h4) {
+  margin: var(--space-3) 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-label-title);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* 标题处于 flex/grid 容器（自带 gap）时不再叠加下边距。 */
+:where(.ui-page-header, .ui-panel__header, .ui-section__header, .ui-toolbar) > :where(h1, h2, h3, h4) {
+  margin-block: 0;
+}
+
+:where(.console-main h4:first-child) {
+  margin-block-start: 0;
+}
+
+/* 数字列与时间对齐：零优先级，页面显式写 normal 时可覆盖。 */
+:where(td, th, time, output, dd) {
+  font-variant-numeric: tabular-nums;
 }
 
 button,
@@ -189,6 +339,13 @@ textarea {
 :where(a, button, input, select, textarea, summary, label) {
   touch-action: manipulation;
   -webkit-tap-highlight-color: rgb(110 168 254 / 20%);
+}
+
+/* 点击高亮随主题取强调色；不支持 color-mix 时保留上面的深色字面量。 */
+@supports (color: color-mix(in srgb, red, transparent)) {
+  :where(a, button, input, select, textarea, summary, label) {
+    -webkit-tap-highlight-color: color-mix(in srgb, var(--color-accent) 20%, transparent);
+  }
 }
 
 select {
@@ -213,7 +370,7 @@ select {
 
 button:disabled {
   cursor: not-allowed;
-  opacity: 0.65;
+  opacity: var(--opacity-disabled);
 }
 
 .action-feedback {
@@ -222,7 +379,7 @@ button:disabled {
 }
 
 .action-feedback--success {
-  color: var(--color-live);
+  color: var(--color-success);
 }
 
 .action-feedback--error {
@@ -239,8 +396,27 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: calc(2 * var(--border-width)) solid var(--color-link);
-  outline-offset: calc(2 * var(--border-width));
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* 共享入场动画：抽屉与底部面板使用，桌面 Dialog 与弹出层无动画；减弱动效由全局块压到 0.01ms。 */
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ui-slide-in-end {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes ui-slide-in-bottom {
+  from {
+    transform: translateY(100%);
+  }
 }
 
 /* 语言与主题切换器共用同一外观；两者都是带视觉隐藏标签的原生 select。 */
@@ -271,7 +447,7 @@ button:disabled {
   border: var(--border-width) solid var(--color-border-control);
   border-radius: var(--radius-sm);
   color: var(--color-text);
-  background: var(--color-surface-raised);
+  background: var(--color-field-bg);
   font-size: inherit;
 }
 
@@ -444,7 +620,7 @@ button:disabled {
   position: fixed;
   inset-block-start: var(--truncated-text-tooltip-top);
   inset-inline-start: var(--truncated-text-tooltip-left);
-  z-index: var(--z-popover);
+  z-index: var(--z-tooltip);
   box-sizing: border-box;
   inline-size: var(--truncated-text-tooltip-width);
   max-block-size: min(60vh, 30rem, var(--truncated-text-tooltip-max-height));
@@ -588,7 +764,7 @@ button:disabled {
 .ui-pager button:disabled {
   color: var(--color-text-muted);
   cursor: default;
-  opacity: 0.6;
+  opacity: var(--opacity-disabled);
 }
 
 .ui-pager__status,
@@ -777,7 +953,7 @@ table {
 
   /* 单元格需要截断内容，焦点轮廓向内偏移以免同时被裁掉。 */
   :is(.public-shell, .admin-shell, .shared-markdown) table :is(th, td) :focus-visible {
-    outline-offset: calc(-2 * var(--border-width));
+    outline-offset: var(--focus-ring-inset);
   }
 
   /* Markdown 正文表格退出单行截断契约：契约给单元格加 nowrap 与省略号，而正文表格没有
@@ -907,7 +1083,7 @@ table {
     --color-text-muted: #4a5462;
     --color-accent: #8a6410;
     --color-accent-contrast: #14181f;
-    --color-live: #1f7a45;
+    --color-success: #1f7a45;
     --color-warning: #8a6410;
     --color-danger: #b03030;
     --color-link: #1a56c4;
@@ -975,7 +1151,18 @@ table {
   @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
     /* 桌面紧凑控件在手机和触控横屏恢复 44px 触控目标。 */
     :root {
+      --size-control: var(--size-target);
       --size-control-compact: var(--size-target);
+      --text-page-title: 1.25rem;
+      --panel-pad: var(--space-3);
+      --panel-pad-compact: var(--space-2);
+      --page-gap: var(--space-2);
+      --page-gap-tight: var(--space-2);
+      --page-pad-block-start: 0.75rem;
+      --page-pad-block-end: 1.5rem;
+      --measure-narrow: 100%;
+      --measure-form: 100%;
+      --measure-prose: 100%;
     }
 
     body {
@@ -1056,7 +1243,7 @@ table {
     .ui-pager__select {
       appearance: none;
       padding-inline-end: 1.75rem;
-      background-color: var(--color-input-bg, var(--color-surface-raised));
+      background-color: var(--color-field-bg);
       background-image:
         linear-gradient(45deg, transparent 50%, var(--color-text-muted) 50%),
         linear-gradient(135deg, var(--color-text-muted) 50%, transparent 50%);

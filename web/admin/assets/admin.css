@@ -4,36 +4,32 @@
 /* 管理端样式：壳层、间距、表格与控件；颜色、字号与间距 token 来自共享 base.css。 */
 
 :root {
+  /* 过渡别名：以下旧变量先指向 base.css 的共享变量，使尚未迁移的页面视觉保持；
+     各页迁移到共享变量后整组删除，surface 层不再定义颜色变量。 */
   --color-text-on-accent: var(--color-accent-contrast);
-  /* 危险按钮底色与错误文字色分离；白字在此深红底上的对比度约为 5.70:1。 */
-  --color-text-on-danger: #fff;
-  --color-danger-button: #b93838;
-  /* 管理端表单沿用中性灰边框；边界在控件内侧与面板一侧均需满足 3:1（WCAG 1.4.11）。 */
-  --color-input-border: #5a6d85;
-  --color-login-input-border: #5a6d85;
-  --color-input-bg: #16202e;
-  /* 状态徽章三色系：比 base 语义色（--color-success/--color-warning/--color-danger）更高明度，
-     用于深色背景上的小字号徽章，并配套下方 12% 透明底色，admin 专属保留。 */
-  --color-status-ok: #34d399;
-  --color-status-warn: #fbbf24;
-  --color-status-error: #f87171;
+  --color-text-on-danger: var(--color-on-danger);
+  --color-danger-button: var(--color-danger-solid);
+  --color-input-border: var(--color-field-border);
+  --color-login-input-border: var(--color-field-border);
+  --color-input-bg: var(--color-field-bg);
+  /* 状态徽章三色：并入共享语气色，-muted 同样取共享值。 */
+  --color-status-ok: var(--color-success);
+  --color-status-warn: var(--color-warning);
+  --color-status-error: var(--color-danger);
+  --color-status-ok-muted: var(--color-success-muted);
+  --color-status-warn-muted: var(--color-warning-muted);
+  --color-status-error-muted: var(--color-danger-muted);
   /* 比 --color-border 更暗一档的内部分隔色，仅用于高密度表格/清单的次级分隔。 */
   --color-border-subtle: #232b37;
   /* 介于 --color-bg 与 --color-surface 之间的弱化底色，用于表体与卡片次级区域。 */
   --color-bg-muted: #12171e;
-  /* 以上状态色与 --color-accent 的 12% 透明度衬底；rgba 透明度无法经 var() 派生，
-     保留字面值，调整对应色相 token 时须同步此处。 */
-  --color-status-ok-muted: rgb(52 211 153 / 12%);
-  --color-status-warn-muted: rgb(251 191 36 / 12%);
-  --color-status-error-muted: rgb(248 113 113 / 12%);
-  --color-accent-muted: rgb(110 168 254 / 12%);
   /* 与 base --radius-full 同值，直接引用以避免平行定义。 */
   --radius-round: var(--radius-full);
   /* --z-float(40) / --z-dialog(100) 已由 base.css z-index 阶梯定义，此处不再重复声明。 */
   --admin-text-label: 0.8rem;
   --admin-text-note: 0.85rem;
   --admin-text-table: 0.9rem;
-  --admin-text-small: 0.75rem;
+  --admin-text-small: var(--text-xs);
   --admin-text-caption: var(--admin-text-small);
   --admin-text-title: 1.4rem;
   --admin-space-tiny: 0.1rem;
@@ -48,48 +44,17 @@
   --admin-space-content: 1.25rem;
   --admin-native-input-block: var(--admin-space-compact);
   --admin-native-input-inline: var(--admin-space-input-inline);
-  --admin-radius-button: 0.35rem;
-  --admin-radius-input: 0.35rem;
-  --admin-control-height: 2.25rem;
+  --admin-radius-button: var(--radius-control);
+  --admin-radius-input: var(--radius-control);
+  --admin-control-height: var(--size-control);
 }
 
-/* 浅色主题下的 admin 专属 token：位于 surface 层，必须在这里覆盖，base 的 foundation 层覆盖不到。
-   输入框边框 #6e7d92 与危险按钮在浅色底上仍满足 3:1 与 4.5:1。 */
+/* 浅色主题下的 admin 专属分隔与弱化底色：位于 surface 层，必须在这里覆盖，base 的 foundation 层覆盖不到。 */
 :root[data-theme="light"] {
-  --color-input-border: #6e7d92;
-  --color-login-input-border: #6e7d92;
-  --color-input-bg: #ffffff;
-  --color-status-ok: #17733a;
-  --color-status-warn: #895b00;
-  --color-status-error: #c22b2b;
   --color-border-subtle: #e4e9ef;
   --color-bg-muted: #f1f4f8;
-  --color-status-ok-muted: rgb(23 115 58 / 12%);
-  --color-status-warn-muted: rgb(137 91 0 / 12%);
-  --color-status-error-muted: rgb(194 43 43 / 12%);
-  --color-accent-muted: rgb(36 91 232 / 12%);
 }
 
-@supports (color: color-mix(in srgb, red, transparent)) {
-  :root,
-  :root[data-theme="light"] {
-    --color-accent-muted: color-mix(in srgb, var(--color-accent) 12%, transparent);
-  }
-}
-
-/* 控制台外壳在 console.css 中默认浅色、仅 [data-theme="dark"] 切回深色；
-   控件令牌同步按同一作用域覆盖，确保双主题下文字 >= 4.5:1、边框 >= 3:1。 */
-@media screen {
-  .admin-console {
-    --color-input-border: #6e7d92;
-    --color-input-bg: #ffffff;
-  }
-
-  :root[data-theme="dark"] .admin-console {
-    --color-input-border: #5a6d85;
-    --color-input-bg: #16202e;
-  }
-}
 .admin-shell {
   display: flex;
   min-block-size: 100vh;
