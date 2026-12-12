@@ -344,8 +344,7 @@
     font-size: 1rem;
   }
 
-  .public-account-login-form,
-  .public-account-login-prompt {
+  .public-account-login-form {
     padding: var(--space-4);
   }
 

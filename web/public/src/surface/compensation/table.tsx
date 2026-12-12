@@ -2,6 +2,7 @@
 
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { Result } from "@auction/web-shared/result";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
@@ -74,7 +75,7 @@ export function CompensationPoolTable(props: {
       </div>
       <Show
         when={props.page.rounds.length > 0}
-        fallback={<p class="public-compensation-empty">{t("compensation-empty")}</p>}
+        fallback={<AsyncState kind="empty" title={t("compensation-empty")} />}
       >
         <div class="ui-table-wrap public-compensation-table-wrap ui-table--fit">
           <table

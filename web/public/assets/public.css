@@ -1536,24 +1536,6 @@
   font-size: var(--text-sm);
 }
 
-.public-account-login-prompt {
-  padding: var(--space-6) var(--space-5);
-  border: var(--border-width) dashed var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  text-align: center;
-}
-
-.public-account-login-prompt p {
-  margin: 0 0 var(--space-3);
-}
-
-.public-account-login-cta {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
 /* 表格已位于账户卡片内，不再叠加第二层边框和底色。 */
 .public-account-table-wrap {
   overflow-x: clip;
@@ -2016,13 +1998,6 @@
   font-size: var(--text-xs);
 }
 
-/* 视口不宽于抽屉最大宽度时抽屉贴住视口左缘，左侧同样让开刘海与圆角安全区。 */
-@media (max-width: 48rem) {
-  .public-catalog-detail__foot {
-    padding-inline-start: max(var(--space-4), var(--safe-area-left));
-  }
-}
-
 /* 关闭按钮保留完整命中区域；负外边距抵消它相对标题行多出的高度，让图标与标题区顶端对齐。 */
 
 .public-catalog-detail__facts {
@@ -2172,14 +2147,13 @@
   white-space: nowrap;
 }
 
+/* 底栏放在共享抽屉的 ui-drawer__foot 里：分隔线与含安全区的内距由外层提供，这里占满整行并纵向排布提示与操作。 */
 .public-catalog-detail__foot {
   display: flex;
   flex-direction: column;
-  flex: 0 0 auto;
+  flex: 1 1 100%;
   gap: var(--space-2);
-  padding: var(--space-3) max(var(--space-4), var(--safe-area-right)) max(var(--space-3), var(--safe-area-bottom)) var(--space-4);
-  border-block-start: var(--border-width) solid var(--color-border);
-  background: var(--color-surface);
+  min-inline-size: 0;
 }
 
 .public-catalog-detail__reason {
@@ -2824,16 +2798,6 @@
   margin: 0 0 var(--space-2);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
-}
-
-.public-compensation-empty {
-  margin: 0;
-  padding: var(--space-5) var(--space-4);
-  border: var(--border-width) dashed var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text-muted);
-  text-align: center;
 }
 
 /* 余额卡片与计算方式并排；余额是页面的首要结论，用强调色左边框突出。 */

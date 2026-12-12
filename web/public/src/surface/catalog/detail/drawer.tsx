@@ -198,7 +198,7 @@ export function CatalogDetailDrawer(props: {
                 <LotWatchButton lotId={row().lotId} lotCode={row().code} iconOnly={false} />
               </Show>
               <button
-                class="ui-button public-catalog-detail__price-history"
+                class="ui-button ui-button--sm public-catalog-detail__price-history"
                 type="button"
                 aria-haspopup="dialog"
                 autofocus={focus() === "price_history"}
@@ -211,7 +211,7 @@ export function CatalogDetailDrawer(props: {
               </button>
               <Show when={gameUrl() !== ""}>
                 <a
-                  class="ui-button public-catalog-detail__game-link"
+                  class="ui-button ui-button--sm public-catalog-detail__game-link"
                   href={gameUrl()}
                   target="_blank"
                   rel="noopener noreferrer"
