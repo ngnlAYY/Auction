@@ -6,6 +6,7 @@ import type {
 } from "@auction/contracts/dto/public/catalog/history";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -55,9 +56,11 @@ export function BidLogTable(props: {
       <Show
         when={bids().length > 0}
         fallback={
-          <p class="public-auction-bid-log-empty">
-            {props.lotFilter === "" ? t("bidlog-empty") : t("bidlog-filter-empty")}
-          </p>
+          <AsyncState
+            kind="empty"
+            title={t("page-bidlog-title")}
+            detail={props.lotFilter === "" ? t("bidlog-empty") : t("bidlog-filter-empty")}
+          />
         }
       >
         <div class="public-auction-bid-log-table-wrap">

@@ -249,13 +249,16 @@
     font-size: var(--text-sm);
   }
 
+  /* 触控命中区 44px，靠负外距抵消，不撑高标签。 */
   .public-history-page .public-history-filter-chip__remove {
-    inline-size: 1.75rem;
-    block-size: 1.75rem;
+    inline-size: var(--size-target);
+    block-size: var(--size-target);
+    margin-block: calc((2rem - var(--size-target)) / 2);
+    margin-inline-end: calc((1.75rem - var(--size-target)) / 2);
   }
 
   .public-history-page .public-history-active-filters__clear {
-    min-block-size: 2rem;
+    min-block-size: var(--size-target);
     padding-inline: var(--space-3);
     font-size: var(--text-sm);
   }
@@ -268,15 +271,68 @@
     padding-inline: var(--space-3);
   }
 
+  /* 高级筛选面板打开时，搜索行的“应用”与面板底部的“应用”重复，隐藏前者；
+     面板底部操作条吸底，长面板里随时可点。:has 不受支持时保留两处按钮，功能不变。 */
+  @supports selector(:has(*)) {
+    .public-history-page
+      .public-history-filters:has(> .public-history-settings-panel)
+      .public-history-filter-toolbar
+      > .public-history-filter-actions__apply {
+      display: none;
+    }
+  }
+
+  .public-history-page .public-history-settings-panel .public-history-filter-actions {
+    position: sticky;
+    inset-block-end: var(--safe-area-bottom, 0px);
+    z-index: 1;
+    padding-block: var(--space-2);
+    border-block-start: var(--border-width) solid var(--color-border);
+    background: var(--color-surface);
+  }
+
+  /* 拍卖场次链接在卡片内只有数字宽；用内边距加负外距把命中区放大到 44px，不改变卡片高度。 */
+  .public-history-page .public-history-auction a {
+    display: inline-block;
+    padding: calc((var(--size-target) - 1.4em) / 2) var(--space-2);
+    margin: calc((var(--size-target) - 1.4em) / -2) calc(var(--space-2) * -1);
+    line-height: 1.4;
+  }
+
+  /* 排序与分组并排，标签叠在各自下拉之上；说明文字降为小字，结果更早进入首屏。 */
   .public-history-page .public-history-results-bar .public-history-view-controls {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    align-items: center;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
     gap: var(--space-2);
   }
 
   .public-history-page .public-history-results-bar .public-history-view-controls > label {
-    display: contents;
+    display: grid;
+    gap: var(--space-1);
+    min-inline-size: 0;
     white-space: nowrap;
+  }
+
+  .public-history-page .public-history-results-bar .public-history-results-scope {
+    font-size: var(--text-xs);
+    line-height: 1.3;
+  }
+
+  .public-history-page .public-history-results-bar {
+    gap: var(--space-1);
+    margin-block-end: var(--space-2);
+  }
+}
+
+/* 320px 级窄屏放不下两个并排下拉，退回标签在左、下拉在右的单列。 */
+@media screen and (max-width: 24rem) {
+  .public-history-page .public-history-results-bar .public-history-view-controls {
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .public-history-page .public-history-results-bar .public-history-view-controls > label {
+    display: contents;
   }
 }

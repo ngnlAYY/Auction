@@ -19,7 +19,7 @@ import { worldLabel } from "../board/world";
 import { LotDetailLookupButton } from "../catalog/detail/lookup";
 import { formatAuctionTime } from "../catalog/presentation";
 import { useContentLoading } from "../loading";
-import { PublicPager } from "../pagination";
+import { PUBLIC_PAGE_SIZES, PublicPager } from "../pagination";
 import { credits, signedAmount } from ".";
 
 interface CompensationLotKind {
@@ -141,17 +141,25 @@ export function CompensationLotDetails(props: {
                     </table>
                   </div>
                 </Show>
-                <PublicPager
-                  page={page().page}
-                  pageSize={page().page_size}
-                  total={page().total}
-                  hasMore={false}
-                  label={t("compensation-lots")}
-                  movement={true}
-                  onPageChange={props.onLotPageChange}
-                  onPageClamp={props.onLotPageClamp}
-                  onPageSizeChange={props.onLotPageSizeChange}
-                />
+                {/* 单页明细（总数不超过最小页大小）在手机上不显示内层分页器，避免第二条吸底分页；桌面保持原样。 */}
+                <div
+                  class="public-compensation-movements__pager"
+                  data-single-page={
+                    page().page <= 1 && page().total <= PUBLIC_PAGE_SIZES[0] ? "true" : "false"
+                  }
+                >
+                  <PublicPager
+                    page={page().page}
+                    pageSize={page().page_size}
+                    total={page().total}
+                    hasMore={false}
+                    label={t("compensation-lots")}
+                    movement={true}
+                    onPageChange={props.onLotPageChange}
+                    onPageClamp={props.onLotPageClamp}
+                    onPageSizeChange={props.onLotPageSizeChange}
+                  />
+                </div>
               </>
             );
           }}
@@ -339,7 +347,7 @@ function CompensationParty(props: {
 function lotColumnWidths(showReversal: boolean): readonly number[] {
   // 末列是查看按钮；权重按总和归一化，其余列等比例让出宽度。
   if (showReversal) {
-    return [62, 76, 58, 68, 70, 90, 74, 90, 94, 98, 96, 80, 44];
+    return [58, 148, 50, 60, 62, 100, 68, 82, 86, 88, 88, 70, 40];
   }
-  return [66, 96, 62, 72, 74, 98, 78, 98, 102, 106, 104, 44];
+  return [62, 176, 52, 62, 64, 104, 70, 88, 92, 96, 94, 40];
 }

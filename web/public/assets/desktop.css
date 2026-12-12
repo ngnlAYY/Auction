@@ -238,6 +238,14 @@
     padding-inline-start: var(--space-3);
   }
 
+  /* 代理表的“代理出价次数”与授权状态历史在窄列里折行，不用省略号截断，无需悬停即可读全。 */
+  .public-account-table > tbody > tr > :is(.public-account-uses, .public-account-history),
+  .public-account-table > tbody > tr > .public-account-history > .public-desktop {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
   /* 右对齐数字列紧邻左对齐文本/时间/状态列时留出右侧呼吸感，消除跨对齐方式的视觉粘连。 */
   .public-history-table > :is(thead, tbody) > tr > :is(th, td).public-history-price,
   .public-fulfillment__table > :is(thead, tbody) > tr > :is(th, td).public-fulfillment__number,

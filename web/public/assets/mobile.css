@@ -112,6 +112,32 @@
     }
   }
 
+  /* 账户页分区导航：单行横向滚动的标签，滚动捕捉到标签起点，命中高度 44px。 */
+  .public-account-chips.public-mobile {
+    display: flex;
+    gap: var(--space-2);
+    overflow-x: auto;
+    padding-block-end: var(--space-1);
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+
+  .public-account-chips a {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    min-block-size: var(--size-target);
+    padding-inline: var(--space-3);
+    border: var(--border-width) solid var(--color-border-control);
+    border-radius: var(--public-control-radius);
+    background: var(--color-surface-raised);
+    color: var(--color-text);
+    font-size: var(--text-sm);
+    text-decoration: none;
+    white-space: nowrap;
+    scroll-snap-align: start;
+  }
+
   .public-account-navigation.public-mobile {
     display: block;
     padding-block-end: var(--space-2);
@@ -162,6 +188,11 @@
     overflow-wrap: anywhere;
   }
 
+  /* 登录时长两枚按钮改单列整行，英文长按钮名不再折行；两枚按钮的字号均为 --text-sm。 */
+  .public-session-preference__actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
   .public-account-login-page {
     inline-size: 100%;
     margin-inline: auto;
@@ -346,17 +377,23 @@
     min-inline-size: 0;
   }
 
+  /* 统计卡手机上压成四列紧凑横条：四项指标同屏，标签与数值各一行。 */
   .public-history-stats {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-3);
-    padding: var(--space-3);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
   }
 
   .public-history-stat {
     min-inline-size: 0;
     padding-inline: 0;
+    gap: 0;
     overflow-wrap: anywhere;
+  }
+
+  .public-history-stat dd {
+    font-size: var(--text-sm);
   }
 
   .public-history-stat + .public-history-stat {
@@ -471,6 +508,112 @@
   .public-shell .public-account-table > tbody > tr:not(.public-account-leading) {
     background: var(--color-surface-raised);
     box-shadow: none;
+  }
+
+  /* 账户页出价与代理卡片：拍品编号作标题居左，查看图标按钮在右上角（44px，无“操作”标签行）；
+     装备名、授权状态历史独占整行，其余字段两列并排。 */
+  .public-shell .public-account-table > tbody > tr > .public-account-code {
+    grid-row: 1;
+    grid-column: 1;
+    align-self: center;
+    font-size: var(--text-lg);
+  }
+
+  .public-shell .public-account-table > tbody > tr > .public-lot-view-cell {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+    inline-size: var(--size-target);
+  }
+
+  .public-shell .public-account-table > tbody > tr > :is(.public-account-code, .public-account-equipment, .public-lot-view-cell)::before {
+    display: none;
+  }
+
+  .public-shell .public-account-table > tbody > tr > :is(.public-account-equipment, .public-account-history) {
+    grid-column: 1 / -1;
+  }
+
+  .public-account-transitions {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* 代理卡：首行是编号、状态与查看按钮；授权上限与模式并排，次数文字单行，状态历史最后。 */
+  .public-shell .public-account-table--proxies > tbody > tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .public-shell .public-account-table--proxies > tbody > tr > .public-lot-view-cell {
+    grid-column: 3;
+    justify-self: end;
+  }
+
+  .public-shell .public-account-table--proxies > tbody > tr > .public-account-status {
+    grid-row: 1;
+    grid-column: 2;
+    align-self: center;
+    justify-self: end;
+    padding-inline-end: var(--space-2);
+    white-space: nowrap;
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    text-align: end;
+  }
+
+  .public-shell .public-account-table--proxies > tbody > tr > .public-account-status::before {
+    display: none;
+  }
+
+  .public-shell .public-account-table--proxies > tbody > tr > .public-account-uses {
+    white-space: nowrap;
+  }
+
+  /* 状态历史不写标签行，步骤紧凑横排，压低代理卡高度。 */
+  .public-shell .public-account-table--proxies > tbody > tr > .public-account-history {
+    order: 1;
+  }
+
+  .public-shell .public-account-table--proxies > tbody > tr > .public-account-history::before {
+    display: none;
+  }
+
+  .public-shell .public-account-table--proxies .public-account-transitions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    font-size: var(--text-sm);
+  }
+
+  /* 其余表（往期履约、历史成交、出价记录、补偿明细等）：查看图标按钮固定在卡片右上角（44px，无“操作”标签行）；
+     卡片首格右侧让出按钮宽度，避免标题压到按钮下。账户表由上方规则按网格放置。 */
+  .public-shell table:not(.public-account-table) > tbody > tr:has(> .public-lot-view-cell) {
+    position: relative;
+  }
+
+  .public-shell table:not(.public-account-table) > tbody > tr > .public-lot-view-cell {
+    position: absolute;
+    inset-block-start: var(--space-2);
+    inset-inline-end: var(--space-2);
+    inline-size: var(--size-target);
+  }
+
+  .public-shell table:not(.public-account-table) > tbody > tr > .public-lot-view-cell::before {
+    display: none;
+  }
+
+  .public-shell table:not(.public-account-table) > tbody > tr:has(> .public-lot-view-cell) > :first-child {
+    padding-inline-end: var(--size-target);
+  }
+
+  /* 平板与手机横屏（卡片宽度 ≥ 40rem）：字段栅格随容器宽度自动增列，一行放 3–4 个字段；手机保持两列。 */
+  @media (min-width: 40rem) {
+    .public-shell table:not(.public-account-table):is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > tbody > tr {
+      grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    }
   }
 
   /* 手机卡片的领先左缘色条直接画在整张卡片内侧，顺应圆角而不由首格伪元素穿出边角。 */
@@ -606,29 +749,70 @@
     overflow-wrap: anywhere;
   }
 
-  /* 展开入口沿用历史分组控件；手机保留整行说明与 44px 图标触控区域。 */
+  /* 卡头：场次号作标题居左，展开按钮居右同一行；按钮的伪元素铺满卡头，整行都是命中区。
+     场次号单元格与 toggle 单元格同占第一行，场次号不接收指针以便点击落到按钮上。 */
   .public-shell .public-compensation-table > tbody > tr > .public-compensation-toggle-cell {
+    position: relative;
     display: flex;
+    grid-row: 1;
+    grid-column: 1 / -1;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    padding-block-end: var(--space-2);
-    border-block-end: var(--border-width) solid var(--color-border);
+    justify-content: flex-end;
+    min-block-size: var(--size-target);
   }
 
-  .public-shell .public-compensation-table .public-compensation-toggle-cell::before {
-    margin-block-end: 0;
+  .public-shell .public-compensation-table .public-compensation-toggle-cell::before,
+  .public-shell .public-compensation-table > tbody > .public-compensation-round > td:nth-child(2)::before {
+    display: none;
   }
 
-  .public-shell .public-compensation-table > tbody > .public-compensation-details-row {
+  .public-shell .public-compensation-table > tbody > .public-compensation-round > td:nth-child(2) {
+    grid-row: 1;
+    grid-column: 1;
+    align-self: center;
+    pointer-events: none;
+    font-family: var(--font-mono);
+    font-size: var(--text-lg);
+    font-weight: 600;
+  }
+
+  .public-shell .public-compensation-table .public-compensation-expand::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+  }
+
+  .public-compensation-rules--folded.public-mobile {
+    display: block;
+    padding-block: 0;
+  }
+
+  .public-compensation-rules--folded > summary {
+    min-block-size: var(--size-target);
+    padding-block: var(--space-2);
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  /* 单页明细不显示内层分页器；多页时分页器保留。 */
+  .public-compensation-movements__pager[data-single-page="true"] {
+    display: none;
+  }
+
+  .public-shell .public-compensation-page .public-compensation-table > tbody > tr.public-compensation-details-row {
     display: block;
     padding: 0;
     border: 0;
+    background: transparent;
+    box-shadow: none;
   }
 
+  /* 展开区直接铺在卡片下方：不画左侧强调线，逐件卡片自带边框，不再嵌套。 */
   .public-compensation-movements {
-    padding: var(--space-2);
-    border-inline-start: 2px solid var(--color-accent);
+    padding: var(--space-2) 0 0;
+    border-inline-start: 0;
   }
 }
 

@@ -68,15 +68,16 @@ export function proxyQuotaLabel(proxy: OwnedProxy): string {
   });
 }
 
+/** 按服务端顺序列出代理迁移历史的每一步；空历史返回空数组。 */
+export function proxyTransitionSteps(proxy: OwnedProxy): readonly string[] {
+  return proxy.transitions.map(
+    (transition) =>
+      `${transition.transition_number}: ${proxyTransitionLabel(transition.kind)} · ${formatCreditAmount(transition.new_maximum_amount)}`,
+  );
+}
+
 /** 按服务端顺序拼接代理迁移历史；空历史显示空值文案。 */
 export function proxyTransitionSummary(proxy: OwnedProxy): string {
-  if (proxy.transitions.length === 0) {
-    return t("value-empty");
-  }
-  return proxy.transitions
-    .map(
-      (transition) =>
-        `${transition.transition_number}: ${proxyTransitionLabel(transition.kind)} · ${formatCreditAmount(transition.new_maximum_amount)}`,
-    )
-    .join(", ");
+  const steps = proxyTransitionSteps(proxy);
+  return steps.length === 0 ? t("value-empty") : steps.join(", ");
 }

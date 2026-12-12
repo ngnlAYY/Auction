@@ -2,9 +2,10 @@
 
 import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/catalog/auction";
 import { sleepWhileVisible } from "@auction/web-shared/platform/visibility";
-import { createCell } from "@auction/web-shared/reactive/cell";
+import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
+import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show, useContext } from "solid-js";
@@ -48,6 +49,8 @@ export function page(): JSX.Element {
     },
   );
   useContentLoading(() => syncEnabled() === undefined);
+  // 重试只推进共享刷新代数，读取仍由上面的资源发起。
+  const retryRead = (): void => advanceRefreshGeneration(refreshGeneration);
   const syncError = createValueMemo(() => syncEnabled()?.ok === false);
   const syncDisabled = createValueMemo(() => {
     const snapshot = syncEnabled();
@@ -65,7 +68,10 @@ export function page(): JSX.Element {
         <WorldTabs />
       </div>
       <Show when={syncEnabled() !== undefined} fallback={null}>
-        <Show when={!syncError()} fallback={forumPageState(() => t("forum-unavailable"), true)}>
+        <Show
+          when={!syncError()}
+          fallback={forumPageState(() => t("forum-unavailable"), true, retryRead)}
+        >
           <Show
             when={!syncDisabled()}
             fallback={forumPageState(() => t("forum-sync-disabled"), false)}
@@ -80,7 +86,14 @@ export function page(): JSX.Element {
   );
 }
 
+/** 重试只推进共享刷新代数，读取仍由各自资源发起。 */
+function advanceRefreshGeneration(generation: Cell<number>): void {
+  generation.set(Math.min(generation.peek() + 1, Number.MAX_SAFE_INTEGER));
+}
+
 function ForumCurrentAuction(): JSX.Element {
+  const refreshGeneration = useContext(PublicRefreshGenerationContext);
+  const retryRead = (): void => advanceRefreshGeneration(refreshGeneration);
   const selectedWorld = useContext(SelectedWorldContext);
   const currentAuction = useContext(CurrentAuctionContext);
   const current = createValueMemo(() => {
@@ -99,14 +112,18 @@ function ForumCurrentAuction(): JSX.Element {
 
   return (
     <Show when={current() !== null} fallback={null}>
-      <Show when={!error()} fallback={forumPageState(() => t("forum-unavailable-note"), true)}>
+      <Show
+        when={!error()}
+        fallback={forumPageState(() => t("forum-unavailable-note"), true, retryRead)}
+      >
         <Show
           when={presentAuction()}
           fallback={
-            <section class="public-forum-state" role="status" aria-live="polite">
-              <h2>{t("forum-no-auction")}</h2>
-              <p>{t("forum-no-auction-note")}</p>
-            </section>
+            <AsyncState
+              kind="empty"
+              title={t("forum-no-auction")}
+              detail={t("forum-no-auction-note")}
+            />
           }
         >
           {(auction) => <ForumAuctionPanel auction={auction()} />}
@@ -116,11 +133,25 @@ function ForumCurrentAuction(): JSX.Element {
   );
 }
 
-function forumPageState(message: () => string, alert: boolean): JSX.Element {
+/** 论坛页的空态与错误态统一用共享状态面板：标题加说明，错误态为 alert 并带重试。 */
+function forumPageState(message: () => string, alert: boolean, onRetry?: () => void): JSX.Element {
+  if (onRetry === undefined) {
+    return (
+      <AsyncState
+        kind={alert ? "error" : "empty"}
+        title={t("page-forum-title")}
+        detail={message()}
+      />
+    );
+  }
   return (
-    <section class="public-forum-state" role={alert ? "alert" : "status"} aria-live="polite">
-      <p>{message()}</p>
-    </section>
+    <AsyncState
+      kind={alert ? "error" : "empty"}
+      title={t("page-forum-title")}
+      detail={message()}
+      retryLabel={t("data-retry")}
+      onRetry={onRetry}
+    />
   );
 }
 

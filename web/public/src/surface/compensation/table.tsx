@@ -57,16 +57,18 @@ export function CompensationPoolTable(props: {
             </time>
           </small>
         </div>
-        <section class="public-compensation-rules" aria-labelledby="compensation-rules-title">
+        {/* 桌面常驻展示；手机改成默认折叠的 details，两者只有一个可见，规则文字不增删。 */}
+        <section
+          class="public-compensation-rules public-desktop"
+          aria-labelledby="compensation-rules-title"
+        >
           <h2 id="compensation-rules-title">{t("compensation-rules-title")}</h2>
-          {/* 补偿池的一句话说明是公式之外唯一的白话解释，随计算方式卡片展示。 */}
-          <p class="public-compensation-intro">{t("page-compensation-pool-note")}</p>
-          <ol>
-            <li>{t("compensation-rule-available")}</li>
-            <li>{t("compensation-rule-share")}</li>
-            <li>{t("compensation-rule-reversal")}</li>
-          </ol>
+          <CompensationRulesBody />
         </section>
+        <details class="public-compensation-rules public-compensation-rules--folded public-mobile">
+          <summary>{t("compensation-rules-title")}</summary>
+          <CompensationRulesBody />
+        </details>
       </div>
       <Show
         when={props.page.rounds.length > 0}
@@ -149,6 +151,20 @@ export function CompensationPoolTable(props: {
         onPageSizeChange={props.onPageSizeChange}
       />
     </section>
+  );
+}
+
+/** 补偿池的一句话说明是公式之外唯一的白话解释，与公式列表同随计算方式展示。 */
+function CompensationRulesBody(): JSX.Element {
+  return (
+    <>
+      <p class="public-compensation-intro">{t("page-compensation-pool-note")}</p>
+      <ol>
+        <li>{t("compensation-rule-available")}</li>
+        <li>{t("compensation-rule-share")}</li>
+        <li>{t("compensation-rule-reversal")}</li>
+      </ol>
+    </>
   );
 }
 
