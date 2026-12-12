@@ -316,7 +316,7 @@ auction-cli db migrate --owner-secrets /etc/auction/owner/postgres.toml
 auction-cli db grants --owner-secrets /etc/auction/owner/postgres.toml
 ```
 
-以迁移 owner 重放 `public.apply_auction_runtime_privileges()`，按[docs/contracts/database.md#数据库账号与权限](../../docs/contracts/database.md#数据库账号与权限)的矩阵重建运行账号权限并恢复默认权限。备份恢复使用 `--no-owner --no-privileges`，ACL 与默认权限都不在 dump 中，因此 `backup restore` 会在核对 schema 后自动调用该函数；手工换库、手工授权变更或需要重新收口权限时使用本命令。数据库尚未执行迁移 081 时命令明确失败并提示先 `db migrate`。
+以迁移 owner 重放 `public.apply_auction_runtime_privileges()`，按[docs/contracts/database.md#数据库账号与权限](../../docs/contracts/database.md#数据库账号与权限)的矩阵重建运行账号权限、函数级执行权（迁移 `000163` 起）并恢复默认权限。备份恢复使用 `--no-owner --no-privileges`，ACL 与默认权限都不在 dump 中，因此 `backup restore` 会在核对 schema 后自动调用该函数；手工换库、手工授权变更或需要重新收口权限时使用本命令。数据库尚未执行迁移 081 时命令明确失败并提示先 `db migrate`。
 
 ### 建库
 

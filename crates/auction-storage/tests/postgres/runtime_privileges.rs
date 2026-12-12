@@ -5,6 +5,8 @@
 //! 因此服务必须以非 owner 的运行账号连接。这里断言权限层（SQLSTATE `42501`）先于只追加触发器拒绝。
 //! 入口见 `mise run test-db`。
 
+use std::collections::BTreeSet;
+
 use auction_storage::{DatabaseStore, apply_runtime_privileges};
 
 use crate::support;
@@ -40,7 +42,7 @@ const APPEND_ONLY_TABLES: [&str; 23] = [
 const INSUFFICIENT_PRIVILEGE: &str = "42501";
 
 /// 授权链上的全部入口：公开入口与逐版改名得到的前驱；都必须只允许 owner 执行。
-const RUNTIME_PRIVILEGE_FUNCTIONS: [&str; 13] = [
+const RUNTIME_PRIVILEGE_FUNCTIONS: [&str; 14] = [
     "public.apply_auction_runtime_privileges()",
     "public.apply_auction_runtime_privileges_000117()",
     "public.apply_auction_runtime_privileges_000122()",
@@ -54,6 +56,7 @@ const RUNTIME_PRIVILEGE_FUNCTIONS: [&str; 13] = [
     "public.apply_auction_runtime_privileges_000155()",
     "public.apply_auction_runtime_privileges_000156()",
     "public.apply_auction_runtime_privileges_000157()",
+    "public.apply_auction_runtime_privileges_000161()",
 ];
 
 /// 执行一条语句并返回数据库错误码；成功返回 `None`。
@@ -123,6 +126,136 @@ async fn restore_default_function_acls(store: &DatabaseStore) {
             .await
             .expect("恢复默认函数 ACL");
     }
+}
+
+/// 迁移目标 schema（`public`）里全部函数、表、视图、序列与列的显式授权项，每项一行
+/// `对象种类 对象名 受权者 权限[ WITH GRANT OPTION]`；默认 ACL 按 `acldefault` 展开，对象 owner 记作
+/// `OWNER`，与迁移账号的角色名无关。不比较授权者：恢复与迁移都由 owner 授出。
+async fn acl_snapshot(store: &DatabaseStore) -> BTreeSet<String> {
+    sqlx::query_scalar(
+        "SELECT acl_entry.object_kind || ' ' || acl_entry.object_name || ' '
+                || CASE WHEN acl_entry.grantee = acl_entry.owner_oid THEN 'OWNER'
+                        WHEN acl_entry.grantee = 0 THEN 'PUBLIC'
+                        ELSE acl_entry.grantee::pg_catalog.regrole::text END
+                || ' ' || acl_entry.privilege_type
+                || CASE WHEN acl_entry.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END
+         FROM (
+             SELECT 'function' AS object_kind,
+                    procedure.oid::pg_catalog.regprocedure::text AS object_name,
+                    procedure.proowner AS owner_oid, entry.grantee, entry.privilege_type,
+                    entry.is_grantable
+             FROM pg_catalog.pg_proc AS procedure
+             CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(
+                 procedure.proacl, pg_catalog.acldefault('f'::\"char\", procedure.proowner)
+             )) AS entry
+             WHERE procedure.pronamespace = 'public'::pg_catalog.regnamespace
+             UNION ALL
+             SELECT CASE WHEN relation.relkind = 'S' THEN 'sequence' ELSE 'relation' END,
+                    relation.oid::pg_catalog.regclass::text, relation.relowner, entry.grantee,
+                    entry.privilege_type, entry.is_grantable
+             FROM pg_catalog.pg_class AS relation
+             CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(
+                 relation.relacl,
+                 pg_catalog.acldefault(
+                     CASE WHEN relation.relkind = 'S' THEN 's'::\"char\" ELSE 'r'::\"char\" END,
+                     relation.relowner
+                 )
+             )) AS entry
+             WHERE relation.relnamespace = 'public'::pg_catalog.regnamespace
+               AND relation.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+             UNION ALL
+             SELECT 'column',
+                    relation.oid::pg_catalog.regclass::text || '.'
+                        || pg_catalog.quote_ident(attribute.attname),
+                    relation.relowner, entry.grantee, entry.privilege_type, entry.is_grantable
+             FROM pg_catalog.pg_attribute AS attribute
+             JOIN pg_catalog.pg_class AS relation ON relation.oid = attribute.attrelid
+             CROSS JOIN LATERAL pg_catalog.aclexplode(attribute.attacl) AS entry
+             WHERE relation.relnamespace = 'public'::pg_catalog.regnamespace
+               AND attribute.attnum > 0 AND NOT attribute.attisdropped
+         ) AS acl_entry",
+    )
+    .fetch_all(store.postgres_pool())
+    .await
+    .expect("读取 public 对象 ACL")
+    .into_iter()
+    .collect()
+}
+
+/// 把 `public` 全部函数、表、视图与序列的 ACL 置成 `--no-owner --no-privileges` 恢复后的样子：
+/// 收回 owner 以外所有受权者（含 PUBLIC 与列级授权）的权限，再按 `acldefault` 补回 owner 的全部权限与
+/// 函数的 PUBLIC EXECUTE。属主不变，与以迁移 owner 执行的 `backup restore` 一致。
+async fn reset_acls_as_restored(store: &DatabaseStore) {
+    sqlx::raw_sql(
+        "DO $reset$
+         DECLARE
+             target record;
+             grantee_name text;
+         BEGIN
+             FOR target IN
+                 SELECT procedure.oid::pg_catalog.regprocedure::text AS object_name,
+                        procedure.proowner AS owner_oid,
+                        COALESCE(procedure.proacl,
+                                 pg_catalog.acldefault('f'::\"char\", procedure.proowner)) AS acl
+                 FROM pg_catalog.pg_proc AS procedure
+                 WHERE procedure.pronamespace = 'public'::pg_catalog.regnamespace
+             LOOP
+                 FOR grantee_name IN
+                     SELECT DISTINCT CASE WHEN entry.grantee = 0 THEN 'PUBLIC'
+                                          ELSE pg_catalog.quote_ident(role.rolname) END
+                     FROM pg_catalog.aclexplode(target.acl) AS entry
+                     LEFT JOIN pg_catalog.pg_roles AS role ON role.oid = entry.grantee
+                     WHERE entry.grantee <> target.owner_oid
+                 LOOP
+                     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM %s',
+                                    target.object_name, grantee_name);
+                 END LOOP;
+                 EXECUTE format('GRANT ALL ON FUNCTION %s TO %I, PUBLIC',
+                                target.object_name, target.owner_oid::pg_catalog.regrole);
+             END LOOP;
+
+             FOR target IN
+                 SELECT relation.oid AS relation_oid,
+                        relation.oid::pg_catalog.regclass::text AS object_name,
+                        CASE WHEN relation.relkind = 'S' THEN 'SEQUENCE' ELSE 'TABLE' END
+                            AS object_kind,
+                        relation.relowner AS owner_oid,
+                        COALESCE(relation.relacl, pg_catalog.acldefault(
+                            CASE WHEN relation.relkind = 'S' THEN 's'::\"char\"
+                                 ELSE 'r'::\"char\" END,
+                            relation.relowner
+                        )) AS acl
+                 FROM pg_catalog.pg_class AS relation
+                 WHERE relation.relnamespace = 'public'::pg_catalog.regnamespace
+                   AND relation.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+             LOOP
+                 FOR grantee_name IN
+                     SELECT DISTINCT CASE WHEN granted.grantee = 0 THEN 'PUBLIC'
+                                          ELSE pg_catalog.quote_ident(role.rolname) END
+                     FROM (
+                         SELECT entry.grantee FROM pg_catalog.aclexplode(target.acl) AS entry
+                         UNION
+                         SELECT entry.grantee
+                         FROM pg_catalog.pg_attribute AS attribute
+                         CROSS JOIN LATERAL pg_catalog.aclexplode(attribute.attacl) AS entry
+                         WHERE attribute.attrelid = target.relation_oid
+                           AND attribute.attnum > 0 AND NOT attribute.attisdropped
+                     ) AS granted
+                     LEFT JOIN pg_catalog.pg_roles AS role ON role.oid = granted.grantee
+                     WHERE granted.grantee <> target.owner_oid
+                 LOOP
+                     EXECUTE format('REVOKE ALL ON %s %s FROM %s',
+                                    target.object_kind, target.object_name, grantee_name);
+                 END LOOP;
+                 EXECUTE format('GRANT ALL ON %s %s TO %I', target.object_kind,
+                                target.object_name, target.owner_oid::pg_catalog.regrole);
+             END LOOP;
+         END
+         $reset$",
+    )
+    .execute(store.postgres_pool())
+    .await
+    .expect("把 public 对象 ACL 置成恢复后的默认状态");
 }
 
 #[tokio::test]
@@ -260,6 +393,41 @@ async fn postgres_runtime_privileges_replay_keeps_funding_source_write_limits() 
         .await
         .as_deref(),
         Some(INSUFFICIENT_PRIVILEGE)
+    );
+}
+
+/// 授权重放必须把 `--no-privileges` 恢复后的库带回迁移后的完整 ACL：函数、表、视图、序列与列的每一项
+/// 显式授权都由 `apply_auction_runtime_privileges()` 重建，迁移里只写在授权函数之外的 REVOKE/GRANT 会在
+/// 这里以差异列出。
+#[tokio::test]
+async fn postgres_runtime_privileges_replay_rebuilds_every_migrated_acl() {
+    let (_database, owner) = support::TestDatabase::owner().await;
+    let migrated = acl_snapshot(&owner).await;
+
+    reset_acls_as_restored(&owner).await;
+    // 前提：模拟确实回到了恢复后的默认 ACL：没有列级授权，表与序列只剩 owner，函数只剩 owner 与 PUBLIC。
+    let restored = acl_snapshot(&owner).await;
+    let unexpected: Vec<&String> = restored
+        .iter()
+        .filter(|entry| {
+            let mut fields = entry.split(' ');
+            let (kind, grantee) = (fields.next(), fields.nth(1));
+            kind == Some("column")
+                || !(grantee == Some("OWNER")
+                    || (kind == Some("function") && grantee == Some("PUBLIC")))
+        })
+        .collect();
+    assert!(unexpected.is_empty(), "模拟恢复后仍有非默认授权：{unexpected:?}");
+    assert_ne!(restored, migrated, "模拟恢复应改变迁移后的 ACL");
+
+    apply_runtime_privileges(owner.postgres_pool()).await.expect("重放运行账号授权函数");
+
+    let replayed = acl_snapshot(&owner).await;
+    let missing: Vec<&String> = migrated.difference(&replayed).collect();
+    let extra: Vec<&String> = replayed.difference(&migrated).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "授权重放后的 ACL 与迁移后不一致\n缺少：{missing:#?}\n多出：{extra:#?}"
     );
 }
 

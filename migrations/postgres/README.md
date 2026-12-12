@@ -13,7 +13,7 @@
 5. **并发安全**：修改被运行中进程写入的表时，先 `LOCK TABLE … IN SHARE ROW EXCLUSIVE MODE` 等方式阻止并发写，再检查与改写。迁移本身只在停机门禁下执行。
 6. **约束在数据库层强制**：状态闭集、金额范围、互斥字段、只追加（触发器）等规则写成 CHECK、唯一约束或触发器，不只依赖应用代码。
 7. **同步更新**：每次新增迁移都把[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 更新为新的最高版本（否则 `auction-cli db inventory`、`db retention-dry-run` 与 `db retention-purge` 拒绝运行）；新增表还须加入对应数据族；同步[docs/contracts/database.md](../../docs/contracts/database.md)。
-8. **运行账号授权**：迁移 `000081` 起 Public/Admin/Worker 共用的 `auction_runtime` 只有读取面与显式写入面，权限矩阵见[docs/contracts/database.md#数据库账号与权限](../../docs/contracts/database.md#数据库账号与权限)。owner 之后新建的表默认只获得 `SELECT`（序列 `USAGE`/`SELECT`），因此**新增表或新增写入面的迁移必须按该矩阵显式 `GRANT`**，授权对象固定为 `auction_runtime`。新增写入面还必须加入 `public.apply_auction_runtime_privileges()` 并重新执行该函数。普通可变表加入整表授权列表；按列控制的投影在统一撤权并恢复 `SELECT` 后单独授权。恢复不带原 ACL 时靠该函数重建写入面。
+8. **运行账号授权**：迁移 `000081` 起 Public/Admin/Worker 共用的 `auction_runtime` 只有读取面与显式写入面，权限矩阵见[docs/contracts/database.md#数据库账号与权限](../../docs/contracts/database.md#数据库账号与权限)。owner 之后新建的表默认只获得 `SELECT`（序列 `USAGE`/`SELECT`），因此**新增表或新增写入面的迁移必须按该矩阵显式 `GRANT`**，授权对象固定为 `auction_runtime`。新增写入面还必须加入 `public.apply_auction_runtime_privileges()` 并重新执行该函数。普通可变表加入整表授权列表；按列控制的投影在统一撤权并恢复 `SELECT` 后单独授权。恢复不带原 ACL 时靠该函数重建写入面。函数级授权同理：迁移对函数写的 `REVOKE … FROM PUBLIC` 或 `GRANT EXECUTE` 必须在同一迁移里并入该函数（`000163` 补齐了此前散落的 19 处），否则 `--no-privileges` 恢复后该函数回到 PUBLIC 可执行；测试 `postgres_runtime_privileges_replay_rebuilds_every_migrated_acl` 比对迁移后与模拟恢复并重放后的全部 ACL。
 9. **部署顺序**：迁移若要求旧 Worker 先停止（例如新增发送证明字段），在文件注释中写明；分体部署的 `service restart` 与合并部署的停服迁移都满足这一点。
 10. **兼容登记**：075 起每个文件在自身事务末尾恰好登记本版本一次；规范与默认 breaking 规则见下节，CI 静态门禁强制。
 
@@ -49,6 +49,6 @@ VALUES (76, 'breaking');
 
 ## 索引
 
-当前 head 为 `000162`，与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
+当前 head 为 `000163`，与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
 
 各迁移的主题、owner 与不变量写在文件开头的中文注释里（规则 3），按编号浏览本目录即可；`000001`–`000116` 随 v0.1.8 发布，`000117` 起是寄售、审计加固与运维补充。

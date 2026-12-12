@@ -685,7 +685,7 @@ auction-cli --config-dir /etc/auction backup restore --database auction \
 
 恢复前再次校验 archive，用 `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` 执行，完成后核对 schema 身份与迁移版本等于备份版本，写 `auction-postgres-restore.v1` 回执。单事务只保证提交前失败可回滚；客户端报错、连接中断或回执缺失都不能证明目标仍为空——保持停机用 `db preflight` 核对，若已提交则不能直接重跑恢复。
 
-备份 schema 不得高于当前 CLI；恢复后对象归迁移 owner（`ownership_restored=false`）。恢复后命令以授权函数 `apply_auction_runtime_privileges()` 是否存在为准（不依赖迁移号）：存在即由迁移 owner 重放（`runtime_privileges_applied=true`），否则服务账号没有对象权限；函数不存在（备份早于最小权限迁移）时回执记 `runtime_privileges_applied=false`、命令仍成功，须先 `db migrate`（或手工 `db grants`）再启动。`pg_restore` 提交后的重连、preflight、schema 身份与授权重放任一步失败，命令以非零退出，并在 `--receipt` 路径写入失败回执（`outcome=failed`、`stage` 为 `reconnect`/`preflight`/`schema_identity`/`runtime_privileges`、`error`，无 `restored_at`）；此时目标库已被覆盖，保持停机并人工核对。
+备份 schema 不得高于当前 CLI；恢复后对象归迁移 owner（`ownership_restored=false`）。恢复后命令以授权函数 `apply_auction_runtime_privileges()` 是否存在为准（不依赖迁移号）：存在即由迁移 owner 重放（`runtime_privileges_applied=true`），否则服务账号没有对象权限；函数不存在（备份早于最小权限迁移）时回执记 `runtime_privileges_applied=false`、命令仍成功，须先 `db migrate`（或手工 `db grants`）再启动。重放的是备份里那一版授权函数：备份早于迁移 `000163` 时，十几个守卫触发器函数与 `signal_delivery_ready()` 等仍为 PUBLIC 可执行（功能不受影响），随后 `db migrate` 到 `000163` 即收口。`pg_restore` 提交后的重连、preflight、schema 身份与授权重放任一步失败，命令以非零退出，并在 `--receipt` 路径写入失败回执（`outcome=failed`、`stage` 为 `reconnect`/`preflight`/`schema_identity`/`runtime_privileges`、`error`，无 `restored_at`）；此时目标库已被覆盖，保持停机并人工核对。
 
 ### 5. 迁移与权限
 
