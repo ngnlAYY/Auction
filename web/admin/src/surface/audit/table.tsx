@@ -52,7 +52,7 @@ export function AuditTable(props: {
           class="admin-shell__table admin-audit-table admin-card-table"
           aria-label={t("page-audit-title")}
         >
-          <TableColumns layout="admin-audit" widths={[12, 15, 15, 12, 10, 11, 9, 16]} />
+          <TableColumns layout="admin-audit" widths={[12, 13, 23, 10, 9, 10, 9, 14]} />
           <thead>
             <tr>
               <SortableTh

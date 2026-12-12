@@ -64,3 +64,28 @@ test("invalid_delivery_time_blocks_submit_and_unedited_prefill_keeps_precision",
     }),
   );
 });
+
+test("category_and_world_selects_use_their_own_all_option_labels", async () => {
+  const { DeliveryFilters } = await DELIVERY_RENDER.filters();
+  await withDeliveryDom("https://auction.test/deliveries", async (dom, mount) => {
+    mount(() =>
+      createComponent(DeliveryFilters, {
+        status: "",
+        recipient: "",
+        reference: "",
+        template: "",
+        category: "",
+        world: "",
+        createdFrom: "",
+        createdTo: "",
+        onStatusChange: () => {},
+        onFiltersChange: () => {},
+      }),
+    );
+    await settle();
+    // 类别与世界下拉的默认项不得复用“全部状态”。
+    expect(dom.hasExactText("全部类别")).toBe(true);
+    expect(dom.hasExactText("全部世界")).toBe(true);
+    expect(dom.hasExactText("全部状态")).toBe(true);
+  });
+});

@@ -261,7 +261,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
                   draft.update((current) => ({ ...current, category: event.currentTarget.value }))
                 }
               >
-                <option value="">{t("delivery-all")}</option>
+                <option value="">{t("delivery-category-all")}</option>
                 <For each={DELIVERY_CATEGORY_VALUES} keyed={false}>
                   {(value) => <option value={value()}>{deliveryCategoryLabel(value())}</option>}
                 </For>
@@ -276,7 +276,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
                   draft.update((current) => ({ ...current, world: event.currentTarget.value }))
                 }
               >
-                <option value="">{t("delivery-all")}</option>
+                <option value="">{t("delivery-world-all")}</option>
                 <option value="main">{adminWorldLabel("main")}</option>
                 <option value="isekai">{adminWorldLabel("isekai")}</option>
               </select>

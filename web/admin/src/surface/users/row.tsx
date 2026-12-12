@@ -70,6 +70,9 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
   const blocked = createValueMemo(
     () => !readIsCurrent() || owner.contains(userCommandEntity(props.user.id)),
   );
+  // 行内同名按钮在读屏里需区分对象：可见文字在前，用户名跟在括号里。
+  const actionLabel = (action: string): string =>
+    t("admin-users-action-with-user", { action, username: props.user.username });
   const statusLabel = createValueMemo(() => {
     const status = props.user.status;
     if (status === "active") return t("admin-users-status-active");
@@ -112,6 +115,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
         <td class="admin-card-table__actions" data-label={t("admin-users-actions")}>
           <div class="admin-users-actions">
             <button
+              aria-label={actionLabel(t("admin-users-action-set-forum-account-id"))}
               type="button"
               disabled={props.busy() || blocked()}
               onClick={() => {
@@ -124,6 +128,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
               {t("admin-users-action-set-forum-account-id")}
             </button>
             <button
+              aria-label={actionLabel(t("admin-users-action-reissue-key"))}
               type="button"
               disabled={props.busy() || blocked()}
               onClick={() => {
@@ -133,6 +138,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
               {t("admin-users-action-reissue-key")}
             </button>
             <button
+              aria-label={actionLabel(t("admin-users-action-revoke-key"))}
               type="button"
               disabled={props.busy() || blocked() || props.user.key_status === "revoked"}
               onClick={() => {
@@ -145,6 +151,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
               when={props.user.status === "blacklisted"}
               fallback={
                 <button
+                  aria-label={actionLabel(t("admin-users-action-blacklist"))}
                   type="button"
                   class="admin-btn-danger"
                   disabled={props.busy() || blocked()}
@@ -160,6 +167,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
               }
             >
               <button
+                aria-label={actionLabel(t("admin-users-action-unblacklist"))}
                 type="button"
                 class="admin-btn-secondary"
                 disabled={props.busy() || blocked()}

@@ -234,7 +234,7 @@ function DeliveryRow(props: {
         <td class="admin-delivery-num" data-label={t("delivery-attempts")}>
           {props.delivery.attempt_count}
         </td>
-        <td data-label={t("delivery-outcome")}>
+        <td data-label={t("delivery-outcome")} data-empty={outcome() === "" ? "true" : undefined}>
           <TruncatedText value={outcome()} portal={true} legacyDom={true} />
         </td>
         <td class="admin-delivery-actions-cell">

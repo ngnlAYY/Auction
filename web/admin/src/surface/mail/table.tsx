@@ -47,7 +47,7 @@ export function MailIntakeTable(props: MailIntakeTableProps): JSX.Element {
           aria-label={t("admin-mail-intake-title")}
         >
           {/* 列序：邮件 ID、世界、发件人、标题、类型、状态、错误、原始信息、时间；比例总和为 100%。 */}
-          <TableColumns layout="admin-mails" widths={[7, 7, 13, 18, 8, 9, 15, 12, 11]} />
+          <TableColumns layout="admin-mails" widths={[11, 7, 11, 13, 8, 9, 12, 9, 20]} />
           <thead>
             <tr>
               <th scope="col">{t("admin-mail-external-id")}</th>
@@ -153,7 +153,7 @@ function MailIntakeRow(props: MailIntakeRowProps): JSX.Element {
       <td data-label={t("admin-mail-intake-from")}>
         <TruncatedText value={sender()} size="compact" />
       </td>
-      <td data-label={t("admin-mail-intake-subject")}>
+      <td class="admin-card-table__full" data-label={t("admin-mail-intake-subject")}>
         <TruncatedText value={subject()} size="wide" />
       </td>
       <td data-label={t("admin-mail-intake-kind")}>
@@ -164,7 +164,11 @@ function MailIntakeRow(props: MailIntakeRowProps): JSX.Element {
           <TruncatedText value={mailStatusLabel(props.intake.status)} size="compact" />
         </span>
       </td>
-      <td data-label={t("admin-mail-intake-error")}>
+      <td
+        class="admin-card-table__full"
+        data-label={t("admin-mail-intake-error")}
+        data-empty={decision() === "" ? "true" : undefined}
+      >
         <TruncatedText value={decision()} size="wide" />
       </td>
       <td data-label={t("admin-mail-original")}>

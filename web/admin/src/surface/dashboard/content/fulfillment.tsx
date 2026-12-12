@@ -2,6 +2,7 @@
 
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link } from "@auction/web-shared/router";
+import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -27,8 +28,15 @@ export function FulfillmentPanel(props: FulfillmentPanelProps): JSX.Element {
   const fulfillment = createValueMemo(() => props.snapshot.fulfillment.data);
   const fulfillmentState = createValueMemo(() => props.derived.fulfillmentState);
   const fulfillmentBacklog = createValueMemo(() => props.derived.fulfillmentBacklog);
+  // 有长期未领取清单时整行展示（桌面两栏下宽表不再被截断）。
+  const hasOverdue = createValueMemo(
+    () => (props.snapshot.fulfillment.data?.collection_overdue_items.length ?? 0) > 0,
+  );
   return (
-    <section class="admin-dashboard-panel" aria-labelledby="dashboard-fulfillment-title">
+    <section
+      class={["admin-dashboard-panel", { "admin-dashboard-panel--wide": hasOverdue() }]}
+      aria-labelledby="dashboard-fulfillment-title"
+    >
       <h2 id="dashboard-fulfillment-title">{t("dashboard-legacy-fulfillment-health")}</h2>
       <Show
         when={fulfillment()}
@@ -187,9 +195,10 @@ function OverdueList(props: OverdueListProps): JSX.Element {
       </p>
       <div class="admin-shell__table-wrap">
         <table
-          class="admin-shell__table admin-card-table"
+          class="admin-shell__table admin-card-table admin-dashboard-overdue-table"
           aria-labelledby="dashboard-fulfillment-overdue-title"
         >
+          <TableColumns layout="admin-dashboard-overdue" widths={[15, 25, 9, 14, 15, 8, 14]} />
           <thead>
             <tr>
               <th scope="col">{t("dashboard-fulfillment-overdue-lot")}</th>
@@ -212,7 +221,10 @@ function OverdueList(props: OverdueListProps): JSX.Element {
                     })}{" "}
                     {overdueLotCode(item())}
                   </td>
-                  <td data-label={t("dashboard-fulfillment-overdue-equipment")}>
+                  <td
+                    class="admin-card-table__full"
+                    data-label={t("dashboard-fulfillment-overdue-equipment")}
+                  >
                     {item().equipment_name}
                   </td>
                   <td data-label={t("dashboard-fulfillment-overdue-kind")}>

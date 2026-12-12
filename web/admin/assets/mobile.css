@@ -381,6 +381,19 @@
     grid-column: 1 / -1;
   }
 
+  /* 指标数值在窄卡片里允许换行，避免 320px 下撑出横向滚动。 */
+  .admin-auction-card-value {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    font-size: var(--text-lg);
+  }
+
+  @media (max-width: 22rem) {
+    .admin-auction-cards {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
   /* 结算页各分区之间保持统一间距。 */
   .admin-settlement-layout__report > section + section {
     margin-block-start: var(--space-5);
@@ -801,6 +814,114 @@
 }
 
 /* 手机卡片内的动作排布：用户动作两列外露、危险动作整行后置并以间距分隔；场次与拍品动作同样把危险动作排在最后。 */
+/* 列表与详情卡片的细化规则：必须晚于上面的共享卡片规则，同等特异性下才能覆盖。 */
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  /* 玩家支持：折叠摘要满足触控高度；卡片首格整行，其余三列并排，压到约 4 行。 */
+  .admin-support-section__summary {
+    align-items: center;
+    min-block-size: var(--size-target);
+  }
+
+  .admin-support-table > tbody > tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-1) var(--space-2);
+  }
+
+  .admin-support-summary__facts dd :is(.shared-truncated-text, .ui-truncated-text) {
+    display: block;
+    min-block-size: var(--size-target);
+    overflow-wrap: anywhere;
+    white-space: normal;
+    line-height: 1.4;
+    padding-block: calc((var(--size-target) - 2.8em) / 2);
+  }
+
+  /* 邮件/投递卡片：模板名、邮件 ID 等长标识允许在任意位置换行；收件时间在卡片里恢复换行。 */
+  .admin-mail-table > tbody > tr > td,
+  .admin-delivery-table > tbody > tr > td {
+    overflow-wrap: anywhere;
+  }
+
+  .admin-shell .admin-mail-table td > time {
+    white-space: normal;
+    overflow-wrap: normal;
+  }
+
+  /* 拍品卡片：短值触发器保证触控宽度；折行的装备名只保留常规行距，整块高度由 min-block-size 撑到触控下限。 */
+  .admin-shell .admin-auction-lot-table.admin-card-table > tbody > tr > td:not([colspan]) > .shared-truncated-text--compact {
+    min-inline-size: var(--size-target);
+  }
+
+  .admin-shell .admin-auction-lot-table.admin-card-table > tbody > tr > td.admin-card-table__title:not([colspan]) > .shared-truncated-text {
+    display: flex;
+    align-items: center;
+    min-block-size: var(--size-target);
+    line-height: 1.3;
+  }
+
+  /* 用户对话框里的原因输入框与按钮同宽。 */
+  .admin-users-dialog-row textarea {
+    inline-size: 100%;
+    box-sizing: border-box;
+  }
+
+  /* 结算卡片：成对字段上下两行保持块状并留出间距，副值与主值同色；
+     装备等长文本在卡片里换行，不再套用 44px 行高的省略触发器。 */
+  .admin-shell .admin-auction-table.admin-card-table > tbody > tr > td:not([colspan]) > .admin-settlement__line {
+    display: block;
+    color: inherit;
+  }
+
+  .admin-shell .admin-auction-table.admin-card-table > tbody > tr > td:not([colspan]) > .admin-settlement__line + .admin-settlement__line {
+    margin-block-start: var(--space-2);
+  }
+
+  .admin-shell .admin-settlement__table-wrap .admin-card-table > tbody > tr > td:not([colspan]) > .shared-truncated-text,
+  .admin-shell .admin-settlement__table-wrap .admin-card-table > tbody > tr > td:not([colspan]) > .admin-settlement__line > .shared-truncated-text {
+    display: block;
+    min-block-size: 0;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+    line-height: inherit;
+  }
+
+  /* 长期未领取清单：装备名整行置顶，其余字段三列并排，单卡压到约 4 行。 */
+  .admin-dashboard-overdue-table > tbody > tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-1) var(--space-2);
+  }
+
+  .admin-shell .admin-dashboard-overdue-table > tbody > tr > td:not([colspan]) > time {
+    overflow-wrap: normal;
+  }
+
+  .admin-dashboard-overdue-table > tbody > tr > td.admin-card-table__full {
+    order: -1;
+    font-weight: 600;
+  }
+
+  /* 邮件卡片：ID 与主题两行置顶，世界/发件人/类型与状态/原文/时间各占三列并排。 */
+  .admin-mail-table > tbody > tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .admin-mail-table > tbody > tr > td:first-child {
+    order: -2;
+  }
+
+  .admin-mail-table > tbody > tr > td.admin-card-table__full:nth-child(4) {
+    order: -1;
+  }
+
+  .admin-delivery-detail__back {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--size-target);
+  }
+}
+
 @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
   .admin-shell table td:not([colspan]) .admin-users-actions {
     display: grid;

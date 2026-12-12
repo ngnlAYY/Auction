@@ -170,7 +170,7 @@ function AdminRecoveryRow(props: {
   return (
     <tr>
       <td data-label={t("admin-recovery-lot")}>{lotCode()}</td>
-      <td data-label={t("admin-recovery-equipment")}>
+      <td class="admin-card-table__full" data-label={t("admin-recovery-equipment")}>
         <TruncatedText value={displayEquipmentIdentity()} size="wide" portal={true} />
       </td>
       <td data-label={t("admin-recovery-stage")}>{recoveryStageLabel(props.recovery.stage)}</td>
@@ -183,7 +183,11 @@ function AdminRecoveryRow(props: {
       <td data-label={t("admin-recovery-actions")}>
         <TruncatedText value={actions()} size="wide" portal={true} />
       </td>
-      <td class="admin-card-table__wide" data-label={t("admin-recovery-commands")}>
+      <td
+        class="admin-card-table__wide"
+        data-label={t("admin-recovery-commands")}
+        data-empty={props.recovery.allowed_commands.length === 0 ? "true" : undefined}
+      >
         <div class="admin-auction-actions">
           <For each={props.recovery.allowed_commands} keyed={false}>
             {(action) => (

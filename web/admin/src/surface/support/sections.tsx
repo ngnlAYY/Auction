@@ -75,13 +75,17 @@ export function summary(bundle: AdminPlayerSupportBundleResponse): JSX.Element {
 
 export function bids(bids: readonly AdminPlayerSupportBidResponse[]): JSX.Element {
   return (
-    <section class="admin-panel admin-support-section" aria-labelledby="support-bids-title">
-      <h2 id="support-bids-title">{t("support-bids-title")}</h2>
+    <SupportSection
+      id="support-bids-title"
+      title={t("support-bids-title")}
+      count={bids.length}
+      open
+    >
       <Show
         when={bids.length === 0}
         fallback={
           <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table admin-card-table">
+            <table class="admin-shell__table admin-card-table admin-support-table">
               <TableColumns layout="admin-support-bids" widths={[18, 10, 10, 12, 12, 18, 20]} />
               <thead>
                 <tr>
@@ -98,7 +102,7 @@ export function bids(bids: readonly AdminPlayerSupportBidResponse[]): JSX.Elemen
                 <For each={bids} keyed={false}>
                   {(bid) => (
                     <tr>
-                      <td data-label={t("support-lot")}>
+                      <td class="admin-card-table__full" data-label={t("support-lot")}>
                         {lotLink(bid().auction_id, bid().lot_id)}
                       </td>
                       <td data-label={t("support-world")}>{adminWorldLabel(bid().world_id)}</td>
@@ -123,19 +127,23 @@ export function bids(bids: readonly AdminPlayerSupportBidResponse[]): JSX.Elemen
       >
         <p class="admin-panel__note">{t("support-empty")}</p>
       </Show>
-    </section>
+    </SupportSection>
   );
 }
 
 export function deals(deals: readonly AdminPlayerSupportDealResponse[]): JSX.Element {
   return (
-    <section class="admin-panel admin-support-section" aria-labelledby="support-deals-title">
-      <h2 id="support-deals-title">{t("support-deals-title")}</h2>
+    <SupportSection
+      id="support-deals-title"
+      title={t("support-deals-title")}
+      count={deals.length}
+      open
+    >
       <Show
         when={deals.length === 0}
         fallback={
           <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table admin-card-table">
+            <table class="admin-shell__table admin-card-table admin-support-table">
               <TableColumns layout="admin-support-deals" widths={[18, 26, 10, 10, 14, 22]} />
               <thead>
                 <tr>
@@ -151,7 +159,7 @@ export function deals(deals: readonly AdminPlayerSupportDealResponse[]): JSX.Ele
                 <For each={deals} keyed={false}>
                   {(deal) => (
                     <tr>
-                      <td data-label={t("support-lot")}>
+                      <td class="admin-card-table__full" data-label={t("support-lot")}>
                         {lotLink(deal().auction_id, deal().lot_id)}
                       </td>
                       <td data-label={t("support-equipment")}>
@@ -181,7 +189,7 @@ export function deals(deals: readonly AdminPlayerSupportDealResponse[]): JSX.Ele
       >
         <p class="admin-panel__note">{t("support-empty")}</p>
       </Show>
-    </section>
+    </SupportSection>
   );
 }
 
@@ -189,13 +197,16 @@ export function obligations(
   obligations: readonly AdminPlayerSupportObligationResponse[],
 ): JSX.Element {
   return (
-    <section class="admin-panel admin-support-section" aria-labelledby="support-obligations-title">
-      <h2 id="support-obligations-title">{t("support-obligations-title")}</h2>
+    <SupportSection
+      id="support-obligations-title"
+      title={t("support-obligations-title")}
+      count={obligations.length}
+    >
       <Show
         when={obligations.length === 0}
         fallback={
           <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table admin-card-table">
+            <table class="admin-shell__table admin-card-table admin-support-table">
               <TableColumns
                 layout="admin-support-obligations"
                 widths={[18, 16, 10, 12, 12, 14, 18]}
@@ -215,7 +226,7 @@ export function obligations(
                 <For each={obligations} keyed={false}>
                   {(obligation) => (
                     <tr>
-                      <td data-label={t("support-obligation")}>
+                      <td class="admin-card-table__full" data-label={t("support-obligation")}>
                         <TruncatedText
                           value={obligation().obligation_id}
                           portal={true}
@@ -264,19 +275,22 @@ export function obligations(
       >
         <p class="admin-panel__note">{t("support-empty")}</p>
       </Show>
-    </section>
+    </SupportSection>
   );
 }
 
 export function deliveries(deliveries: readonly Delivery[]): JSX.Element {
   return (
-    <section class="admin-panel admin-support-section" aria-labelledby="support-deliveries-title">
-      <h2 id="support-deliveries-title">{t("support-deliveries-title")}</h2>
+    <SupportSection
+      id="support-deliveries-title"
+      title={t("support-deliveries-title")}
+      count={deliveries.length}
+    >
       <Show
         when={deliveries.length === 0}
         fallback={
           <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table admin-card-table">
+            <table class="admin-shell__table admin-card-table admin-support-table">
               <TableColumns
                 layout="admin-support-deliveries"
                 widths={[10, 20, 14, 12, 12, 12, 20]}
@@ -296,7 +310,7 @@ export function deliveries(deliveries: readonly Delivery[]): JSX.Element {
                 <For each={deliveries} keyed={false}>
                   {(delivery) => (
                     <tr>
-                      <td data-label={t("delivery-id")}>
+                      <td class="admin-card-table__full" data-label={t("delivery-id")}>
                         <Link href={`/deliveries/${delivery().id}`}>
                           {Array.from(delivery().id).slice(0, 8).join("")}
                         </Link>
@@ -349,7 +363,7 @@ export function deliveries(deliveries: readonly Delivery[]): JSX.Element {
       >
         <p class="admin-panel__note">{t("support-empty")}</p>
       </Show>
-    </section>
+    </SupportSection>
   );
 }
 
@@ -357,16 +371,16 @@ export function notifications(
   notifications: readonly AdminPlayerSupportNotificationResponse[],
 ): JSX.Element {
   return (
-    <section
-      class="admin-panel admin-support-section"
-      aria-labelledby="support-notifications-title"
+    <SupportSection
+      id="support-notifications-title"
+      title={t("support-notifications-title")}
+      count={notifications.length}
     >
-      <h2 id="support-notifications-title">{t("support-notifications-title")}</h2>
       <Show
         when={notifications.length === 0}
         fallback={
           <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table admin-card-table">
+            <table class="admin-shell__table admin-card-table admin-support-table">
               <TableColumns
                 layout="admin-support-notifications"
                 widths={[18, 10, 14, 12, 12, 18, 16]}
@@ -386,7 +400,7 @@ export function notifications(
                 <For each={notifications} keyed={false}>
                   {(notification) => (
                     <tr>
-                      <td data-label={t("support-notification")}>
+                      <td class="admin-card-table__full" data-label={t("support-notification")}>
                         <TruncatedText
                           value={notification().notification_id}
                           portal={true}
@@ -429,6 +443,29 @@ export function notifications(
       >
         <p class="admin-panel__note">{t("support-empty")}</p>
       </Show>
+    </SupportSection>
+  );
+}
+
+interface SupportSectionProps {
+  readonly id: string;
+  readonly title: string;
+  readonly count: number;
+  readonly open?: boolean;
+  readonly children: JSX.Element;
+}
+
+/** 支持分区外壳：details 折叠，summary 里显示标题与条数；手机上只默认展开出价与成交。 */
+function SupportSection(props: SupportSectionProps): JSX.Element {
+  return (
+    <section class="admin-panel admin-support-section" aria-labelledby={props.id}>
+      <details class="admin-support-section__details" open={props.open === true}>
+        <summary class="admin-support-section__summary">
+          <h2 id={props.id}>{props.title}</h2>
+          <span class="admin-support-section__count">{props.count}</span>
+        </summary>
+        {props.children}
+      </details>
     </section>
   );
 }

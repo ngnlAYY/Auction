@@ -3184,6 +3184,15 @@
   font-weight: 600;
 }
 
+/* 结算报告与恢复表头允许换行，不再以省略号截断（与用户表、寄售表一致）。 */
+.admin-shell .admin-settlement__table-wrap thead > tr > th:not([colspan]),
+.admin-shell .admin-settlement__table-wrap thead > tr > th:not([colspan]) > .admin-settlement__line {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 @media (hover: hover) {
   .admin-settlement__table-wrap tbody tr:hover {
     background: var(--color-surface);
@@ -3349,6 +3358,19 @@
   border-inline-start-width: 3px;
   border-inline-start-color: var(--color-status-error);
   background: var(--color-status-error-muted);
+}
+
+.admin-dashboard-overdue-table .admin-dashboard-badge {
+  white-space: nowrap;
+}
+
+/* 长期未领取清单整行展示后，装备名、收件人与寄出时间允许换行，不再被省略号截断。 */
+.admin-shell .admin-dashboard-overdue-table > tbody > tr > td:not([colspan]),
+.admin-shell .admin-dashboard-overdue-table > tbody > tr > td:not([colspan]) > time {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .admin-dashboard-badge {
@@ -4446,6 +4468,28 @@
   margin-block-start: var(--space-4);
 }
 
+/* 分区折叠：summary 内是标题与条数，标题保持原有外观。 */
+.admin-support-section__summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.admin-support-section__summary > h2 {
+  display: inline;
+  margin: 0;
+}
+
+.admin-support-section__count {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-support-section__details[open] > .admin-support-section__summary {
+  margin-block-end: var(--space-3);
+}
+
 .admin-alert-console-page {
   display: flex;
   flex-direction: column;
@@ -4762,13 +4806,12 @@
   overflow-wrap: break-word;
 }
 
-/* 邮件收件时间：中文长日期允许两行，不再以省略号结尾。 */
+/* 邮件收件时间：桌面保持单行不断开（列宽已为长日期留足）；手机卡片规则另行允许换行。 */
 .admin-shell .admin-mail-table td > time {
   overflow: visible;
   text-overflow: clip;
-  white-space: normal;
+  white-space: nowrap;
 }
-
 /* 结算页：分区之间留出间距，分页器与后续标题不再贴合。 */
 .admin-settlement-layout__report > :is(h2, h3, section):not(:first-child),
 .admin-settlement-layout__report :is(.ui-pager + h2, .ui-pager + h3) {
