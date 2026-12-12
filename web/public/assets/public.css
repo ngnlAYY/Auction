@@ -1999,18 +1999,6 @@
   font-size: var(--text-xs);
 }
 
-.public-account-navigation {
-  min-inline-size: 0;
-  margin-block-end: var(--account-gap);
-  border-block-end: var(--border-width) solid var(--color-border);
-}
-
-.public-account-navigation a {
-  min-inline-size: 0;
-  padding: var(--space-2);
-  overflow-wrap: anywhere;
-}
-
 .public-account-bids-page :is(h2[id], section[id]),
 .public-rules-page__document :is(h1, h2, h3, h4, h5, h6)[id] {
   scroll-margin-top: calc(max(var(--console-ticker-h), var(--size-target)) + var(--space-4) + var(--safe-area-top));
@@ -5337,7 +5325,6 @@
 
 @media print {
   .public-mobile,
-  .public-account-navigation,
   .public-shell__nav,
   .public-shell__nav-toggle,
   .public-shell__connection,

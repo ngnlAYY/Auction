@@ -138,30 +138,6 @@
     scroll-snap-align: start;
   }
 
-  .public-account-navigation.public-mobile {
-    display: block;
-    padding-block-end: var(--space-2);
-  }
-
-  .public-account-navigation summary {
-    min-block-size: var(--size-target);
-    padding: var(--space-2);
-    cursor: pointer;
-    overflow-wrap: anywhere;
-  }
-
-  .public-account-navigation nav {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-2);
-  }
-
-  .public-account-navigation a {
-    display: flex;
-    align-items: center;
-    min-block-size: var(--size-target);
-  }
-
   .public-account-preferences > section,
   .public-account-bids-page > .public-account-section,
   .public-account-activity > section {
@@ -281,7 +257,7 @@
     display: none;
     grid-column: 1 / -1;
     inline-size: 100%;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2) var(--space-4);
   }
 
@@ -490,6 +466,7 @@
   }
 
   .public-shell table:is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > tbody > tr {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2) var(--space-3);
@@ -534,6 +511,17 @@
     grid-column: 1 / -1;
   }
 
+  /* 出价卡：金额按内容定宽，时间占余下一列并用小字，避免日期与时分秒折成两行。 */
+  @supports selector(:has(*)) {
+    .public-shell .public-account-table > tbody > tr:has(> .public-account-time) {
+      grid-template-columns: max-content minmax(0, 1fr);
+    }
+
+    .public-shell .public-account-table > tbody > tr > .public-account-time {
+      font-size: var(--text-sm);
+    }
+  }
+
   .public-account-transitions {
     display: grid;
     gap: var(--space-1);
@@ -542,23 +530,28 @@
     list-style: none;
   }
 
-  /* 代理卡：首行是编号、状态与查看按钮；授权上限与模式并排，次数文字单行，状态历史最后。 */
-  .public-shell .public-account-table--proxies > tbody > tr {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  /* 代理卡用四列：首行是编号、状态与 44px 查看按钮；授权上限与模式各占两列，次数与状态历史独占整行。
+     四列模板需压过上方通用的两列模板（其 :is(:has()) 特异性更高），故选择器带同样的 :is(:has())。
+     320–360 宽也不会把模式列挤成逐字折行；次数与状态允许换行而不省略。 */
+  .public-shell table.public-account-table--proxies:is(:has(> tbody > tr > [data-label])) > tbody > tr {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .public-shell .public-account-table--proxies > tbody > tr > .public-account-code {
+    grid-column: 1 / span 2;
   }
 
   .public-shell .public-account-table--proxies > tbody > tr > .public-lot-view-cell {
-    grid-column: 3;
+    grid-column: 4;
     justify-self: end;
   }
 
   .public-shell .public-account-table--proxies > tbody > tr > .public-account-status {
     grid-row: 1;
-    grid-column: 2;
+    grid-column: 2 / span 2;
     align-self: center;
     justify-self: end;
     padding-inline-end: var(--space-2);
-    white-space: nowrap;
     color: var(--color-text-muted);
     font-size: var(--text-sm);
     text-align: end;
@@ -568,8 +561,38 @@
     display: none;
   }
 
+  .public-shell .public-account-table--proxies > tbody > tr > :is(.public-account-amount, .public-account-mode) {
+    grid-column: span 2;
+  }
+
+  .public-shell .public-account-table--proxies > tbody > tr > :is(.public-account-uses, .public-account-history) {
+    grid-column: 1 / -1;
+  }
+
   .public-shell .public-account-table--proxies > tbody > tr > .public-account-uses {
-    white-space: nowrap;
+    white-space: normal;
+    text-overflow: clip;
+  }
+
+  /* 宽度 ≥ 40rem（平板、手机横屏）：编号、状态靠左相邻，上限、模式、次数同排，历史独占整行。 */
+  @media (min-width: 40rem) {
+    .public-shell .public-account-table--proxies > tbody > tr > .public-account-code {
+      grid-column: 1;
+    }
+
+    .public-shell .public-account-table--proxies > tbody > tr > .public-account-status {
+      grid-column: 2 / span 2;
+      justify-self: start;
+      text-align: start;
+    }
+
+    .public-shell .public-account-table--proxies > tbody > tr > :is(.public-account-amount, .public-account-mode) {
+      grid-column: span 1;
+    }
+
+    .public-shell .public-account-table--proxies > tbody > tr > .public-account-uses {
+      grid-column: span 2;
+    }
   }
 
   /* 状态历史不写标签行，步骤紧凑横排，压低代理卡高度。 */
@@ -586,27 +609,6 @@
     flex-wrap: wrap;
     gap: var(--space-1) var(--space-3);
     font-size: var(--text-sm);
-  }
-
-  /* 其余表（往期履约、历史成交、出价记录、补偿明细等）：查看图标按钮固定在卡片右上角（44px，无“操作”标签行）；
-     卡片首格右侧让出按钮宽度，避免标题压到按钮下。账户表由上方规则按网格放置。 */
-  .public-shell table:not(.public-account-table) > tbody > tr:has(> .public-lot-view-cell) {
-    position: relative;
-  }
-
-  .public-shell table:not(.public-account-table) > tbody > tr > .public-lot-view-cell {
-    position: absolute;
-    inset-block-start: var(--space-2);
-    inset-inline-end: var(--space-2);
-    inline-size: var(--size-target);
-  }
-
-  .public-shell table:not(.public-account-table) > tbody > tr > .public-lot-view-cell::before {
-    display: none;
-  }
-
-  .public-shell table:not(.public-account-table) > tbody > tr:has(> .public-lot-view-cell) > :first-child {
-    padding-inline-end: var(--size-target);
   }
 
   /* 平板与手机横屏（卡片宽度 ≥ 40rem）：字段栅格随容器宽度自动增列，一行放 3–4 个字段；手机保持两列。 */
@@ -652,23 +654,30 @@
     grid-column: 1 / -1;
   }
 
-  /* 纯图标“查看”单元格（出价记录、履约、历史、账户列表）：按钮自带 aria-label，
-     不再另起一整行并画“操作”标签，而是与首格同处第一行、按钮靠右（44px 命中区）。 */
+  /* 纯图标“查看”单元格（出价记录、履约、历史、补偿、账户列表）：按钮自带 aria-label，不另起一行也不画
+     “操作”标签，绝对定位在卡片右上角（44px 命中区）；不占栅格单元，字段排布与栅格列数无关。
+     首格固定首行首列并在右侧让出按钮宽度，标题不压到按钮下。账户表由上方规则按栅格放置。 */
   .public-shell table > tbody > tr > .public-lot-view-cell::before {
     content: none;
   }
 
+  .public-shell table:not(.public-account-table) > tbody > tr > .public-lot-view-cell {
+    position: absolute;
+    inset-block-start: var(--space-2);
+    inset-inline-end: var(--space-2);
+    inline-size: var(--size-target);
+  }
+
   @supports selector(:has(*)) {
-    .public-shell table > tbody > tr:has(> .public-lot-view-cell) > :first-child {
+    .public-shell table:not(.public-account-table) > tbody > tr:has(> .public-lot-view-cell) > :first-child {
       grid-row: 1;
       grid-column: 1;
+      padding-inline-end: var(--size-target);
     }
 
-    .public-shell table > tbody > tr > .public-lot-view-cell {
-      grid-row: 1;
-      grid-column: 2;
-      justify-self: end;
-      align-self: start;
+    /* 历史成交的装备名较长，占满首行（右侧仍让出按钮），不挤在半列里逐字折行。 */
+    .public-shell table:not(.public-account-table) > tbody > tr:has(> .public-lot-view-cell) > .public-history-equipment {
+      grid-column: 1 / -1;
     }
   }
 

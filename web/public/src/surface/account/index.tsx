@@ -413,7 +413,7 @@ function BidRow(props: { readonly bid: OwnedBid }): JSX.Element {
       >
         {formatCreditAmount(props.bid.amount)}
       </td>
-      <td data-label={t("account-time")}>
+      <td class="public-account-time" data-label={t("account-time")}>
         <Time value={props.bid.created_at} />
       </td>
       <td class="public-lot-view-cell" data-label={t("catalog-actions")}>

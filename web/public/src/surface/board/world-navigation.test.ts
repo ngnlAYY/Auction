@@ -175,43 +175,68 @@ test("手机设置到出价记录保留世界，桌面与手机通用入口都�
   ).toBe("main");
 });
 
-test.each(["手机导航", "顶栏会话", "会话结束提示"])(
-  "实际 %s 的登录入口继承世界",
-  async (source) => {
-    const page = await mountPage();
-    await waitFor(
-      () =>
-        page.find((element) => element.getAttribute("id") === "public-account-session-trigger") !==
-        null,
+test("匿名时手机导航不再重复登录入口，设置在末组，分组沿用桌面侧栏", async () => {
+  const page = await mountPage();
+  await waitFor(
+    () =>
+      page.find((element) => element.getAttribute("id") === "public-account-session-trigger") !==
+      null,
+  );
+  page.endSession();
+  const nav = () => page.find((element) => element.getAttribute("id") === PRIMARY);
+  await waitFor(
+    () =>
+      page.find(
+        (element) =>
+          element.tag === "a" &&
+          element.attributes.class?.toString().includes("public-account-session-login") === true,
+      ) !== null,
+  );
+  const root = nav();
+  if (root === null) throw new Error("手机导航未渲染");
+  expect(
+    page.find((element) => element.getAttribute("href")?.startsWith("/login") === true, root),
+  ).toBeNull();
+  expect(
+    page.find(
+      (element) => element.attributes.class?.toString().includes("public-shell__nav-head") === true,
+      root,
+    ),
+  ).not.toBeNull();
+  expect(href(page, "/settings", root)).toBe("/settings?world=main");
+});
+
+test.each(["顶栏会话", "会话结束提示"])("实际 %s 的登录入口继承世界", async (source) => {
+  const page = await mountPage();
+  await waitFor(
+    () =>
+      page.find((element) => element.getAttribute("id") === "public-account-session-trigger") !==
+      null,
+  );
+  page.endSession();
+  const loginClass =
+    source === "会话结束提示"
+      ? "public-shell__session-ended-login"
+      : "public-account-session-login";
+  const region = () =>
+    page.find(
+      (element) =>
+        element.tag === "a" && element.attributes.class?.toString().includes(loginClass) === true,
     );
-    page.endSession();
-    const loginClass =
-      source === "会话结束提示"
-        ? "public-shell__session-ended-login"
-        : "public-account-session-login";
-    const region = () =>
-      source === "手机导航"
-        ? page.find((element) => element.getAttribute("id") === PRIMARY)
-        : page.find(
-            (element) =>
-              element.tag === "a" &&
-              element.attributes.class?.toString().includes(loginClass) === true,
-          );
-    await waitFor(
-      () =>
-        region() !== null &&
-        page.find(
-          (element) => element.getAttribute("href")?.startsWith("/login") === true,
-          region() ?? undefined,
-        ) !== null,
-    );
-    const login = href(page, "/login", region() ?? undefined);
-    expect(login).toBe("/login?world=main");
-    page.router.push(login);
-    flush();
-    expect(page.router.currentLocationString()).toBe("/login?world=main");
-  },
-);
+  await waitFor(
+    () =>
+      region() !== null &&
+      page.find(
+        (element) => element.getAttribute("href")?.startsWith("/login") === true,
+        region() ?? undefined,
+      ) !== null,
+  );
+  const login = href(page, "/login", region() ?? undefined);
+  expect(login).toBe("/login?world=main");
+  page.router.push(login);
+  flush();
+  expect(page.router.currentLocationString()).toBe("/login?world=main");
+});
 
 test("从历史看板切回唯一开放的主世界，实际出价、我的和履约保持范围", async () => {
   const page = await mountPage(`/?world=isekai&auction=${HISTORICAL_ID}`);

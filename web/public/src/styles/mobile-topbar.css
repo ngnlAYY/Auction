@@ -312,6 +312,24 @@
     color: var(--color-accent);
     font-weight: 600;
   }
+
+  /* 菜单按桌面侧栏分组：每组一行小标题，组内两列；末组没有标题，放“我的信息”与设置。 */
+  .public-console .console-ticker .public-shell__nav-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1) var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .public-console .console-ticker .public-shell__nav-head {
+    grid-column: 1 / -1;
+    padding-inline: var(--space-3);
+    color: var(--color-text-muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
 }
 
 /* 340px 以下第一行很挤：场次名收小一号。 */
