@@ -27,7 +27,7 @@ description: 更新 Auction 本地隔离环境的 Public/Admin：冻结源码、
 
 - 入口：Public `<Public 端口>`、Admin `<Admin 端口>`，应用只监听回环；Admin 每次启动都撤销旧会话。PID 在 `state/{admin,public}.pid`，日志在 `logs/{public-api,admin-api}.log`。局域网 `<局域网地址>` 入口与本机监控由用户级 unit（Caddy、Prometheus 与两个 exporter）提供，配置在 `<本地环境根>/monitoring/`；该目录缺失时这些 unit 持续重启、只有回环入口可用，不属于重建范围。
 - 四个程序都安装为 0755（`app-local.sh` 的隔离检查要求 Worker 可执行）。论坛、MoogleMail 等外部功能保持关闭，不得导入 Cookie 或开启外部功能。
-- 迁移 owner 凭据 `config/owner/postgres.toml`、维护账号凭据 `config/maintenance/postgres.toml` 只按路径传给 CLI，不读取内容。`db migrate`、`db rebuild`、`backup restore` 都带 `--no-systemd` 与 `--state-dir state/deployment`，迁移回执为 `guard=unmanaged`。不得手工创建 `owner.lock`、执行迁移 SQL 或伪造迁移账本。
+- 迁移 owner 凭据 `<本地环境根>/config/owner/postgres.toml`、维护账号凭据 `<本地环境根>/config/maintenance/postgres.toml` 只按路径传给 CLI，不读取内容。CLI 要求凭据路径是绝对且不经符号链接的规范路径，相对路径在连接前就被拒绝（`sensitive TOML path is invalid`）；manifest、`--output`、`--receipt` 等文件参数也一律写绝对路径。`db migrate`、`db rebuild`、`backup restore` 都带 `--no-systemd` 与 `--state-dir <本地环境根>/state/deployment`，迁移回执为 `guard=unmanaged`。不得手工创建 `owner.lock`、执行迁移 SQL 或伪造迁移账本。
 
 # 可复用工具链
 
@@ -84,7 +84,7 @@ description: 更新 Auction 本地隔离环境的 Public/Admin：冻结源码、
    - 用匹配当前 schema 的**旧 CLI** `backup create --database <本地库> --output …` 建立恢复点，再用新、旧 CLI 各 `backup verify --database … --manifest …` 一次；
    - 核对目标库精确为 `<本地 PG>/<本地库>`、全部角色已停止且没有其他数据库会话；
    - 运行 `db_snapshot.py` 记录迁移前快照。
-3. 安装四个程序（0755）。有待执行迁移时用刚安装的 CLI 执行 `db migrate --owner-secrets config/owner/postgres.toml --no-systemd --state-dir state/deployment`，回执应为 `guard=unmanaged`；再取迁移后快照，SQLx checksum、表集合、行数与既有字段摘要只允许出现本轮预期的变化，新增的可空列不算改写既有数据。
+3. 安装四个程序（0755）。有待执行迁移时用刚安装的 CLI 执行 `db migrate --owner-secrets <本地环境根>/config/owner/postgres.toml --no-systemd --state-dir <本地环境根>/state/deployment`，回执应为 `guard=unmanaged`；再取迁移后快照，SQLx checksum、表集合、行数与既有字段摘要只允许出现本轮预期的变化，新增的可空列不算改写既有数据。
 4. 只启动 Admin 与 Public（见“环境事实”）。
 
 ## 5. 迁移 checksum 失配时的保数据重建
@@ -101,13 +101,13 @@ description: 更新 Auction 本地隔离环境的 Public/Admin：冻结源码、
 
    ```bash
    <候选>/auction-cli --config-dir config db rebuild --database <本地库> \
-     --maintenance-secrets config/maintenance/postgres.toml --owner-secrets config/owner/postgres.toml \
+     --maintenance-secrets <本地环境根>/config/maintenance/postgres.toml --owner-secrets <本地环境根>/config/owner/postgres.toml \
      --mode empty-for-restore --backup-manifest <R0 manifest> \
      --execute --confirm "REBUILD <本地库>" --receipt <本轮目录>/rebuild-receipt.json \
-     --no-systemd --state-dir state/deployment
+     --no-systemd --state-dir <本地环境根>/state/deployment
    <候选>/auction-cli --config-dir config backup restore --manifest <M manifest> --database <本地库> \
-     --owner-secrets config/owner/postgres.toml --receipt <本轮目录>/restore-receipt.json \
-     --no-systemd --state-dir state/deployment
+     --owner-secrets <本地环境根>/config/owner/postgres.toml --receipt <本轮目录>/restore-receipt.json \
+     --no-systemd --state-dir <本地环境根>/state/deployment
    ```
 8. 迁移 `000163` 之前的授权函数不重放函数级 ACL：用早于它的 CLI 或备份恢复时，恢复库与迁移库的函数 ACL 差异属预期，迁到 `000163` 后消失。
 
