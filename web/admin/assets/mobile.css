@@ -555,6 +555,7 @@
   .admin-runtime-mm-notify > button {
     inline-size: 100%;
     justify-self: stretch;
+    white-space: normal;
   }
 
   .admin-config-form > .admin-panel__actions > button,
@@ -877,6 +878,85 @@
 
   .admin-delivery-search {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 顶栏单行：宽度 >= 40rem 或矮横屏时左右两组同行，“后台功能”紧随品牌，吸顶只占一行高度。 */
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  @media (min-width: 40rem), (orientation: landscape) and (max-height: 30rem) {
+    .admin-console .console-ticker {
+      flex-wrap: nowrap;
+      row-gap: 0;
+    }
+
+    .admin-console .console-ticker__left {
+      flex: 0 1 auto;
+    }
+
+    .admin-console .console-ticker .admin-shell__nav-toggle {
+      margin-inline-start: var(--space-2);
+    }
+
+    .admin-console .console-ticker__right {
+      flex: 1 1 auto;
+      flex-wrap: nowrap;
+      justify-content: flex-end;
+      overflow-x: visible;
+    }
+  }
+}
+
+/* 窄屏（含 360px）顶栏两行放得下：就绪状态只留圆点（文字仍供读屏），下拉与按钮收窄，导航改单列。 */
+@media screen and (max-width: 24rem) {
+  .admin-console .console-ticker {
+    padding-inline: var(--space-1);
+  }
+
+  .admin-console .console-ticker .admin-shell__nav-toggle {
+    padding-inline: var(--space-2);
+  }
+
+  .admin-console .console-ticker .admin-readiness-status__label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .admin-console .console-ticker .admin-readiness-status {
+    padding-inline: var(--space-1);
+  }
+
+  .admin-console .console-ticker select {
+    max-inline-size: 6.25rem;
+    padding-inline: var(--space-2) 1.5rem;
+    background-position:
+      right 0.625rem top 55%,
+      right 0.3125rem top 55%;
+  }
+
+  .admin-console .console-ticker .admin-shell__logout {
+    padding-inline: var(--space-2);
+  }
+
+  .admin-shell__nav--mobile > .console-nav {
+    column-count: 1;
+  }
+
+  .admin-shell__nav--mobile .console-nav__head:not(:first-child) {
+    margin-block-start: var(--space-3);
+  }
+}
+
+/* 凭据卡片：预期完整玩家名称另起一行，与账号名分开。 */
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  .admin-shell .admin-credentials-table.admin-card-table > tbody > tr > td:not([colspan]) > .admin-credentials__player-name {
+    display: block;
+    margin-block-start: var(--space-1);
+    color: var(--color-text-muted);
+    font-size: var(--admin-text-label);
   }
 }
 

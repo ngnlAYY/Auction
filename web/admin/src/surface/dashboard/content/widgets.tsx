@@ -5,6 +5,16 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 
+/** 分区没有可展示数据时的文案：形状非法或状态未知为“不可用”，正常但无数据为“暂无数据”。 */
+export function sectionEmptyText(section: {
+  readonly status: string;
+  readonly error_code: string | null;
+}): string {
+  return section.error_code === "section_invalid" || section.status === "unknown"
+    ? t("dashboard-section-unavailable")
+    : t("dashboard-legacy-no-data");
+}
+
 /** 指标卡片：上方为值，下方为标签。 */
 export function Card(props: { readonly label: string; readonly value: JSX.Element }): JSX.Element {
   return (

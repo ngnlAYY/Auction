@@ -21,6 +21,7 @@ export function ReconciliationPanel(props: ReconciliationPanelProps): JSX.Elemen
   const reconciliation = createValueMemo(() => props.snapshot.reconciliation.data);
   const reconciliationState = createValueMemo(() => props.derived.reconciliationState);
   const reconciliationDrift = createValueMemo(() => props.derived.reconciliationDrift);
+  const reconciliationStale = createValueMemo(() => props.derived.reconciliationStale);
   return (
     <section class="admin-dashboard-panel" aria-labelledby="dashboard-reconciliation-title">
       <h2 id="dashboard-reconciliation-title">{t("dashboard-reconciliation-title")}</h2>
@@ -41,7 +42,9 @@ export function ReconciliationPanel(props: ReconciliationPanelProps): JSX.Elemen
                     value={
                       reconciliationDrift()
                         ? t("dashboard-reconciliation-differences")
-                        : t("dashboard-reconciliation-ok")
+                        : reconciliationStale()
+                          ? t("dashboard-reconciliation-stale")
+                          : t("dashboard-reconciliation-ok")
                     }
                   />
                 }

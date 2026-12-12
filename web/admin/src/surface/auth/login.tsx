@@ -174,7 +174,7 @@ export function AdminReadinessStatus(props: { state: AdminReadinessState }) {
       role="status"
     >
       <span class="admin-readiness-status__indicator" aria-hidden="true" />
-      {presentation().label}
+      <span class="admin-readiness-status__label">{presentation().label}</span>
     </p>
   );
 }

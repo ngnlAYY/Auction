@@ -562,6 +562,11 @@
       flex: 1 1 auto;
     }
 
+    /* 世界名与右侧连接状态圆点之间保留间距。 */
+    .console-ticker__world {
+      margin-inline-end: var(--space-2);
+    }
+
     .console-ticker select {
       max-inline-size: 7.5rem;
     }

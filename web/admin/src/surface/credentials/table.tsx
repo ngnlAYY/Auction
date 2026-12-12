@@ -189,7 +189,10 @@ export function CredentialRow(props: CredentialRowProps): JSX.Element {
         <td data-label={t("admin-credentials-label")}>
           <TruncatedText value={props.credential.label} />
           <Show when={props.credential.player_name !== null}>
-            <span title={t("admin-credentials-player-name-help")}>
+            <span
+              class="admin-credentials__player-name"
+              title={t("admin-credentials-player-name-help")}
+            >
               {t("admin-credentials-player-name")}
               <TruncatedText value={props.credential.player_name ?? ""} size="compact" />
             </span>

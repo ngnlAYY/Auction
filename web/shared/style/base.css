@@ -1081,6 +1081,36 @@ table {
       display: none;
     }
   }
+
+  /* 320px 级窄屏：页码键横向收到 40px（高度仍是 44px）并收窄每页数量下拉，页码与数量留在同一行。 */
+  @media screen and (max-width: 23rem) {
+    .ui-pager button {
+      min-inline-size: 2.5rem;
+    }
+
+  }
+
+  /* 矮横屏（如 844x390）：弹窗头部与操作区吸附在面板滚动区的上下沿，关闭与提交始终可见。 */
+  @media screen and (orientation: landscape) and (max-height: 30rem) {
+    /* 粘性定位贴在面板内容边缘（内距之内）：头部用负偏移与同量内距推到面板边框处，操作区用同色阴影补满下内距，避免内容从缝隙露出。 */
+    .ui-dialog__header {
+      position: sticky;
+      inset-block-start: calc(-1 * var(--space-4));
+      z-index: 1;
+      margin-block-start: calc(-1 * var(--space-4));
+      padding-block: var(--space-4) var(--space-2);
+      background: var(--color-surface-raised);
+    }
+
+    .ui-dialog__panel :is(.public-auction-bid-form__actions, .admin-shell__dialog-actions) {
+      position: sticky;
+      inset-block-end: 0;
+      z-index: 1;
+      padding-block-start: var(--space-2);
+      background: var(--color-surface-raised);
+      box-shadow: 0 max(var(--space-4), var(--safe-area-bottom)) 0 0 var(--color-surface-raised);
+    }
+  }
 }
 
 /*
@@ -1099,5 +1129,54 @@ table {
     padding-block: var(--space-1);
     border-block-start: none;
     background: transparent;
+  }
+}
+
+/*
+ * ===== 层外规则：矮横屏的 Public 展开导航 =====
+ * 展开菜单由 mobile-topbar.css 的层外规则让整个顶栏滚动，滚到底后品牌与关闭键移出视口；
+ * 矮横屏改为只让菜单自身滚动，顶栏第一行保持吸顶。同样必须在层外，用重复类名压过其特异度。
+ */
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  @media (orientation: landscape) and (max-height: 30rem) {
+    @supports selector(.public-console:has(.public-shell__nav--open)) {
+      .public-console .console-ticker.console-ticker:has(.public-shell__nav--open) {
+        max-block-size: none;
+        overflow-y: visible;
+      }
+    }
+
+    .public-console .console-ticker.console-ticker .public-shell__nav--open {
+      max-block-size: calc(100dvh - 4.5rem);
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
+    }
+  }
+}
+
+/* 320px 级窄屏的每页数量下拉：Public 的可定制 select 在层外设置了内距，必须层外覆盖才能让页码与数量同行。 */
+@media screen and (max-width: 23rem) {
+  .public-console .ui-pager--numbered .ui-pager__select.ui-pager__select {
+    padding-inline: var(--space-1);
+  }
+}
+
+/* 矮横屏的出价弹窗：表单的粘性操作区必须以面板滚动区为包含块（表单的网格行与表单盒都会把它夹在折叠线下），
+   故让表单不生成盒，其子项直接成为面板的纵向弹性子项并沿用表单的行距。 */
+@media screen and (orientation: landscape) and (max-height: 30rem) {
+  @supports selector(:has(*)) {
+    .ui-dialog__panel:has(> .public-auction-bid-form) {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+    }
+
+    .ui-dialog__panel:has(> .public-auction-bid-form) > .ui-dialog__header {
+      margin-block-end: 0;
+    }
+
+    .ui-dialog__panel > .public-auction-bid-form {
+      display: contents;
+    }
   }
 }

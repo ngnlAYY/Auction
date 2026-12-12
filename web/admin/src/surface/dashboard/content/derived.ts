@@ -27,6 +27,8 @@ export interface DashboardDerived {
   readonly recoveryStatus: string;
   readonly reconciliationDrift: boolean;
   readonly reconciliationState: DashboardTone;
+  /** 报告已过期（分区 unknown 但仍带数据）；无差异时用它避免显示成绿色“无差异”。 */
+  readonly reconciliationStale: boolean;
 }
 
 /** 从同一快照推导面板共享状态；普通对象让装配层的按值比较能识别等价快照。 */
@@ -84,11 +86,16 @@ export function deriveDashboard(snapshot: AdminDashboardSnapshot): DashboardDeri
     reconciliation?.worlds.some(
       (world) => world.custody_missing_count > 0 || world.solvency_shortfall_credits > 0,
     ) ?? false;
+  // 分区 unknown 且仍带数据（如报告过期）时，不能把“没有差异”当成已确认；drift 仍优先。
+  const reconciliationStale =
+    reconciliation !== null && snapshot.reconciliation.status === "unknown";
   let reconciliationState: DashboardTone;
   if (reconciliation === null) {
     reconciliationState = "neutral";
   } else if (reconciliationDrift) {
     reconciliationState = "error";
+  } else if (reconciliationStale) {
+    reconciliationState = "warn";
   } else {
     reconciliationState = "ok";
   }
@@ -181,5 +188,6 @@ export function deriveDashboard(snapshot: AdminDashboardSnapshot): DashboardDeri
     recoveryStatus,
     reconciliationDrift,
     reconciliationState,
+    reconciliationStale,
   };
 }
