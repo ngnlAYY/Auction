@@ -41,6 +41,7 @@ export function AdminAuctionForumStatus(props: {
             <p>{t("admin-forum-readonly-note")}</p>
             <label for="admin-forum-auction">{t("admin-forum-auction")}</label>
             <select
+              class="ui-input ui-input--select"
               id="admin-forum-auction"
               value={auction().id}
               onChange={(event) => selected.set(event.currentTarget.value)}
@@ -106,7 +107,7 @@ function ForumStatusReadout(props: { readonly auctionId: string }): JSX.Element 
     <>
       <button
         type="button"
-        class="admin-btn-secondary"
+        class="ui-button"
         disabled={busy()}
         onClick={() => {
           generation.update((value) => (value < Number.MAX_SAFE_INTEGER ? value + 1 : value));
@@ -132,7 +133,7 @@ function ForumReadoutResult(props: {
       fallback={<Show when={success()}>{(status) => <>{forumDetails(status())}</>}</Show>}
     >
       {(error) => (
-        <p role="alert" class="admin-forum-status__error">
+        <p role="alert" class="ui-field-message ui-field-message--error admin-forum-status__error">
           {t("admin-forum-error", { message: adminApiErrorMessage(error().code) })}
         </p>
       )}
@@ -237,7 +238,7 @@ function forumContentDetails(thread: PublicForumResponse): JSX.Element {
         )}
       </dl>
       {contentLastErrorCode === null ? null : (
-        <p class="admin-forum-content__error" role="alert">
+        <p class="ui-field-message admin-forum-content__error" role="alert">
           {t("admin-forum-content-error", { code: contentLastErrorCode })}
         </p>
       )}

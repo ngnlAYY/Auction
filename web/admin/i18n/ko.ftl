@@ -345,6 +345,7 @@ admin-field-required = 이 필드는 필수입니다.
 admin-field-max-utf8-bytes = UTF-8 기준 { $max }바이트 이내로 입력하세요.
 admin-field-no-control-characters = 줄 바꿈이나 탭과 같은 제어 문자를 제거하세요.
 admin-record-stale = 다른 작업에서 이 기록을 변경했습니다. 이번 변경 사항은 적용되지 않았습니다.
+admin-record-not-found = 이 기록이 없거나 삭제되었습니다.
 admin-record-close = 닫기
 admin-record-close-and-refresh = 닫고 목록 새로고침
 admin-record-refresh = 기록 새로고침
@@ -560,7 +561,7 @@ admin-lots-proxy-usage = 사용 횟수
 admin-lots-proxy-identity = 승인 #{ $authorization_sequence } · { $usage_number }번째 사용
 admin-lots-proxy-created = 생성 시간
 admin-lots-proxy-pagination = 자동 입찰 기록
-admin-lots-back = ← 경매 목록으로
+admin-lots-back = 경매 목록으로
 admin-lots-retry = 재시도
 admin-lots-slow-schedule = 느린 자동 입찰 { $generation }세대, 다음 자동 입찰 예정 시각: { $time }
 admin-lots-reprice-title = 시작가 변경 — { $code }
@@ -2173,6 +2174,8 @@ admin-error-settlement-return-observation-required = 다시 회수하려면 원�
 
 # 一口价挂单 · 管理
 consignment-admin-title = 위탁 판매 마켓 관리
+consignment-loading = 위탁 판매 데이터를 불러오는 중…
+consignment-empty = 현재 필터에 맞는 위탁 판매 등록이 없습니다.
 consignment-seller-id = 판매자 ID
 consignment-seller-unverified = 판매자 자체 입력, 미확인(사이트 계정 없음)
 consignment-stored-state = 저장된 상태
@@ -2418,6 +2421,8 @@ consignment-resolve-rechecked = 재확인이 예약되었습니다. 작업 { $id
 
 # 정가 주문 및 증거.
 consignment-orders-title = 위탁 판매 주문
+consignment-orders-empty = 현재 필터에 맞는 위탁 판매 주문이 없습니다.
+consignment-order-evidence-empty = 이 주문에 기록된 증거가 없습니다.
 consignment-order-detail-title = 주문 상세
 consignment-order-state = 주문 상태
 consignment-buyer = 구매자

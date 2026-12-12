@@ -4,8 +4,8 @@ import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { err } from "@auction/web-shared/result";
-import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, onCleanup, Show, Switch, untrack } from "solid-js";
@@ -153,7 +153,7 @@ function AdminAuctionLotsPage(props: { readonly auctionId: string }): JSX.Elemen
       <div role="status">
         <Show when={notice()}>
           {(receipt) => (
-            <p class="action-feedback action-feedback--success">
+            <p class="ui-field-message ui-field-message--success">
               {lotUpdateNoticeLabel(receipt())}
             </p>
           )}
@@ -217,13 +217,14 @@ function AdminAuctionLotsPage(props: { readonly auctionId: string }): JSX.Elemen
 
 function AdminLotLoading(): JSX.Element {
   return (
-    <section class="admin-auction-page" aria-labelledby="auction-title">
-      <h1 id="auction-title">{t("page-auction-lots-title", { auction: "…" })}</h1>
-      <p class="admin-auction-intro">
-        <Link href="/auctions">{t("admin-lots-back")}</Link>
-      </p>
+    <section class="ui-page" aria-labelledby="auction-title">
+      <PageHeader
+        title={t("page-auction-lots-title", { auction: "…" })}
+        headingId="auction-title"
+        back={{ label: t("admin-lots-back"), href: "/auctions" }}
+      />
       <section>
-        <AsyncState kind="loading" title={t("admin-lots-loading")} detail="" />
+        <AsyncState kind="loading" title={t("admin-lots-loading")} />
       </section>
     </section>
   );
@@ -234,16 +235,16 @@ function AdminLotLoadError(props: {
   readonly reloadGeneration: Cell<number>;
 }): JSX.Element {
   return (
-    <section class="admin-auction-page" aria-labelledby="auction-title">
-      <h1 id="auction-title">{t("page-auction-lots-title", { auction: "…" })}</h1>
-      <p class="admin-auction-intro">
-        <Link href="/auctions">{t("admin-lots-back")}</Link>
-      </p>
+    <section class="ui-page" aria-labelledby="auction-title">
+      <PageHeader
+        title={t("page-auction-lots-title", { auction: "…" })}
+        headingId="auction-title"
+        back={{ label: t("admin-lots-back"), href: "/auctions" }}
+      />
       <section>
         <AsyncState
           kind="error"
           title={props.detail}
-          detail=""
           retryLabel={t("admin-lots-retry")}
           onRetry={() => advanceCommandReload(props.reloadGeneration)}
         />

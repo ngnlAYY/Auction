@@ -93,11 +93,11 @@ export function lifecycleActionButtonClass(action: AdminAuctionLifecycleAction):
   switch (action) {
     case "preview":
     case "open":
-      return "admin-btn-primary";
+      return "ui-button ui-button--primary";
     case "cancel":
     case "final-phase":
     case "early-settlement":
-      return "admin-btn-danger";
+      return "ui-button ui-button--danger";
     default:
       return unreachable(action);
   }

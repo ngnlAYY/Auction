@@ -11,13 +11,14 @@ import type {
 } from "@auction/contracts/dto/admin/returns";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link } from "@auction/web-shared/router";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 
-import { deliveryStatusLabel } from "../deliveries/labels";
+import { deliveryStatusBadgeClass, deliveryStatusLabel } from "../deliveries/labels";
 import { adminWorldLabel } from "../presentation";
 import {
   eventDetailsText,
@@ -64,85 +65,123 @@ export function SummarySection(props: {
   });
 
   return (
-    <section class="admin-panel" aria-labelledby="settlement-return-summary-title">
+    <section class="ui-panel" aria-labelledby="settlement-return-summary-title">
       <h2 id="settlement-return-summary-title">{t("settlement-return-summary-title")}</h2>
       <Show
         when={showsAssetLocation(props.summary.status)}
-        fallback={
-          <p class="admin-panel__note">{t("settlement-return-location-resent-in-transit")}</p>
-        }
+        fallback={<p class="ui-panel__note">{t("settlement-return-location-resent-in-transit")}</p>}
       >
-        <p class="admin-panel__note">{t("settlement-return-location-note")}</p>
+        <p class="ui-panel__note">{t("settlement-return-location-note")}</p>
       </Show>
-      <dl class="admin-delivery-detail__grid">
+      <dl class="ui-kv">
         <Show when={showsAssetLocation(props.summary.status)}>
-          <dt>{t("settlement-return-field-location")}</dt>
-          <dd>
-            <strong>{label(locationKey, props.summary.asset_location)}</strong>
-          </dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("settlement-return-field-location")}</dt>
+            <dd class="ui-kv__value">
+              <strong>{label(locationKey, props.summary.asset_location)}</strong>
+            </dd>
+          </div>
         </Show>
-        <dt>{t("settlement-return-column-status")}</dt>
-        <dd>{label(statusKey, props.summary.status)}</dd>
-        <dt>{t("settlement-return-field-id")}</dt>
-        <dd>
-          <TruncatedText value={props.summary.return_id} portal />
-        </dd>
-        <dt>{t("settlement-return-field-version")}</dt>
-        <dd>{props.summary.case_version}</dd>
-        <dt>{t("settlement-return-column-match")}</dt>
-        <dd>{label(matchKey, props.summary.match_state)}</dd>
-        <dt>{t("settlement-return-field-reason")}</dt>
-        <dd>{label(reasonKey, props.summary.reason_code)}</dd>
-        <dt>{t("settlement-return-column-world")}</dt>
-        <dd>{adminWorldLabel(props.summary.world_id)}</dd>
-        <dt>{t("settlement-return-field-mid")}</dt>
-        <dd>{props.summary.external_mail_id}</dd>
-        <dt>{t("settlement-return-column-received")}</dt>
-        <dd>
-          <Time value={props.summary.received_at} />
-        </dd>
-        <dt>{t("settlement-return-column-kind")}</dt>
-        <dd>{kind()}</dd>
-        <dt>{t("settlement-return-field-obligation")}</dt>
-        <dd>
-          <TruncatedText value={props.summary.obligation_id ?? empty()} portal />
-        </dd>
-        <dt>{t("settlement-return-field-returned-delivery")}</dt>
-        <dd>
-          <Show when={props.summary.delivery_id} fallback={empty()}>
-            {(deliveryId) => (
-              <Link href={`/deliveries/${deliveryId()}`}>
-                <TruncatedText value={deliveryId()} portal />
-              </Link>
-            )}
-          </Show>
-        </dd>
-        <dt>{t("settlement-return-field-dispatch")}</dt>
-        <dd>{dispatch()}</dd>
-        <dt>{t("settlement-return-column-recipient")}</dt>
-        <dd>
-          <TruncatedText value={props.summary.recipient ?? empty()} portal />
-        </dd>
-        <dt>{t("settlement-return-column-assets")}</dt>
-        <dd>{assetsText(props.summary)}</dd>
-        <dt>{t("settlement-return-field-plan")}</dt>
-        <dd>{plan()}</dd>
-        <dt>{t("settlement-return-field-resends")}</dt>
-        <dd>{resends()}</dd>
-        <dt>{t("settlement-return-field-created")}</dt>
-        <dd>
-          <Time value={props.summary.created_at} />
-        </dd>
-        <dt>{t("settlement-return-field-updated")}</dt>
-        <dd>
-          <Time value={props.summary.updated_at} />
-        </dd>
-        <dt>{t("settlement-return-field-closed")}</dt>
-        <dd>
-          <Show when={props.summary.closed_at} fallback={empty()}>
-            {(closedAt) => <Time value={closedAt()} />}
-          </Show>
-        </dd>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-column-status")}</dt>
+          <dd class="ui-kv__value">{label(statusKey, props.summary.status)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-field-id")}</dt>
+          <dd class="ui-kv__value">
+            <TruncatedText value={props.summary.return_id} portal />
+          </dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-field-version")}</dt>
+          <dd class="ui-kv__value">{props.summary.case_version}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-column-match")}</dt>
+          <dd class="ui-kv__value">{label(matchKey, props.summary.match_state)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-field-reason")}</dt>
+          <dd class="ui-kv__value">{label(reasonKey, props.summary.reason_code)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-column-world")}</dt>
+          <dd class="ui-kv__value">{adminWorldLabel(props.summary.world_id)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-field-mid")}</dt>
+          <dd class="ui-kv__value">{props.summary.external_mail_id}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-column-received")}</dt>
+          <dd class="ui-kv__value">
+            <Time value={props.summary.received_at} />
+          </dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-column-kind")}</dt>
+          <dd class="ui-kv__value">{kind()}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-field-obligation")}</dt>
+          <dd class="ui-kv__value">
+            <TruncatedText value={props.summary.obligation_id ?? empty()} portal />
+          </dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-field-returned-delivery")}</dt>
+          <dd class="ui-kv__value">
+            <Show when={props.summary.delivery_id} fallback={empty()}>
+              {(deliveryId) => (
+                <Link href={`/deliveries/${deliveryId()}`}>
+                  <TruncatedText value={deliveryId()} portal />
+                </Link>
+              )}
+            </Show>
+          </dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-field-dispatch")}</dt>
+          <dd class="ui-kv__value">{dispatch()}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-column-recipient")}</dt>
+          <dd class="ui-kv__value">
+            <TruncatedText value={props.summary.recipient ?? empty()} portal />
+          </dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-column-assets")}</dt>
+          <dd class="ui-kv__value">{assetsText(props.summary)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-field-plan")}</dt>
+          <dd class="ui-kv__value">{plan()}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-field-resends")}</dt>
+          <dd class="ui-kv__value">{resends()}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-field-created")}</dt>
+          <dd class="ui-kv__value">
+            <Time value={props.summary.created_at} />
+          </dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-field-updated")}</dt>
+          <dd class="ui-kv__value">
+            <Time value={props.summary.updated_at} />
+          </dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-field-closed")}</dt>
+          <dd class="ui-kv__value">
+            <Show when={props.summary.closed_at} fallback={empty()}>
+              {(closedAt) => <Time value={closedAt()} />}
+            </Show>
+          </dd>
+        </div>
       </dl>
     </section>
   );
@@ -160,17 +199,17 @@ export function TakeSection(props: {
     return value === null || value === undefined ? empty() : deliveryStatusLabel(value);
   });
   return (
-    <section class="admin-panel" aria-labelledby="settlement-return-take-title">
+    <section class="ui-panel" aria-labelledby="settlement-return-take-title">
       <h2 id="settlement-return-take-title">{t("settlement-return-take-title")}</h2>
       <Show when={props.status === "take_unknown"}>
-        <p class="action-feedback action-feedback--error" role="note">
+        <p class="ui-field-message ui-field-message--error" role="note">
           {t("settlement-return-take-unknown-warning")}
         </p>
       </Show>
       {/* 结果未知的具体原因（最近一次原会话观察或由持久事实推出）与对应处置指引。 */}
       <Show when={props.unknownReason}>
         {(reason) => (
-          <p class="admin-panel__note" role="note">
+          <p class="ui-panel__note" role="note">
             {t("settlement-return-take-unknown-reason", {
               reason: label(takeUnknownReasonKey, reason()),
             })}{" "}
@@ -180,32 +219,42 @@ export function TakeSection(props: {
       </Show>
       <Show
         when={props.take}
-        fallback={<p class="admin-panel__note">{t("settlement-return-take-none")}</p>}
+        fallback={<p class="ui-panel__note">{t("settlement-return-take-none")}</p>}
       >
         {(take) => (
-          <dl class="admin-delivery-detail__grid">
-            <dt>{t("settlement-return-take-state")}</dt>
-            <dd>{label(takeStateKey, take().execution_state)}</dd>
-            <dt>{t("settlement-return-take-delivery")}</dt>
-            <dd>
-              <Show when={take().delivery_id} fallback={empty()}>
-                {(deliveryId) => (
-                  <Link href={`/deliveries/${deliveryId()}`}>
-                    <TruncatedText value={deliveryId()} portal />
-                  </Link>
-                )}
-              </Show>
-            </dd>
-            <dt>{t("settlement-return-take-delivery-status")}</dt>
-            <dd>{deliveryStatus()}</dd>
-            <dt>{t("settlement-return-take-failure")}</dt>
-            <dd>{take().failure_code ?? empty()}</dd>
-            <dt>{t("settlement-return-take-proven")}</dt>
-            <dd>
-              <Show when={take().proven_at} fallback={empty()}>
-                {(provenAt) => <Time value={provenAt()} />}
-              </Show>
-            </dd>
+          <dl class="ui-kv">
+            <div class="ui-kv__row">
+              <dt class="ui-kv__term">{t("settlement-return-take-state")}</dt>
+              <dd class="ui-kv__value">{label(takeStateKey, take().execution_state)}</dd>
+            </div>
+            <div class="ui-kv__row">
+              <dt class="ui-kv__term">{t("settlement-return-take-delivery")}</dt>
+              <dd class="ui-kv__value">
+                <Show when={take().delivery_id} fallback={empty()}>
+                  {(deliveryId) => (
+                    <Link href={`/deliveries/${deliveryId()}`}>
+                      <TruncatedText value={deliveryId()} portal />
+                    </Link>
+                  )}
+                </Show>
+              </dd>
+            </div>
+            <div class="ui-kv__row">
+              <dt class="ui-kv__term">{t("settlement-return-take-delivery-status")}</dt>
+              <dd class="ui-kv__value">{deliveryStatus()}</dd>
+            </div>
+            <div class="ui-kv__row">
+              <dt class="ui-kv__term">{t("settlement-return-take-failure")}</dt>
+              <dd class="ui-kv__value">{take().failure_code ?? empty()}</dd>
+            </div>
+            <div class="ui-kv__row">
+              <dt class="ui-kv__term">{t("settlement-return-take-proven")}</dt>
+              <dd class="ui-kv__value">
+                <Show when={take().proven_at} fallback={empty()}>
+                  {(provenAt) => <Time value={provenAt()} />}
+                </Show>
+              </dd>
+            </div>
           </dl>
         )}
       </Show>
@@ -223,20 +272,26 @@ export function CustodySection(props: {
       : props.custody.equipment_ids.join(", "),
   );
   return (
-    <section class="admin-panel" aria-labelledby="settlement-return-custody-title">
+    <section class="ui-panel" aria-labelledby="settlement-return-custody-title">
       <h2 id="settlement-return-custody-title">{t("settlement-return-custody-title")}</h2>
-      <p class="admin-panel__note">{t("settlement-return-custody-note")}</p>
-      <dl class="admin-delivery-detail__grid">
-        <dt>{t("settlement-return-custody-beneficiary")}</dt>
-        <dd>
-          <TruncatedText value={props.custody.beneficiary} portal />
-        </dd>
-        <dt>{t("settlement-return-custody-credits")}</dt>
-        <dd>{props.custody.credits}</dd>
-        <dt>{t("settlement-return-custody-equipment")}</dt>
-        <dd>
-          <TruncatedText value={equipment()} size="wide" portal />
-        </dd>
+      <p class="ui-panel__note">{t("settlement-return-custody-note")}</p>
+      <dl class="ui-kv">
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-custody-beneficiary")}</dt>
+          <dd class="ui-kv__value">
+            <TruncatedText value={props.custody.beneficiary} portal />
+          </dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-custody-credits")}</dt>
+          <dd class="ui-kv__value">{props.custody.credits}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-custody-equipment")}</dt>
+          <dd class="ui-kv__value">
+            <TruncatedText value={equipment()} size="wide" portal />
+          </dd>
+        </div>
       </dl>
     </section>
   );
@@ -249,14 +304,14 @@ export function DispatchSection(props: {
   readonly resendDispatchNo: number | null;
 }): JSX.Element {
   return (
-    <section class="admin-panel" aria-labelledby="settlement-return-dispatches-title">
+    <section class="ui-panel" aria-labelledby="settlement-return-dispatches-title">
       <h2 id="settlement-return-dispatches-title">{t("settlement-return-dispatches-title")}</h2>
-      <p class="admin-panel__note">{t("settlement-return-dispatches-note")}</p>
+      <p class="ui-panel__note">{t("settlement-return-dispatches-note")}</p>
       <Show
         when={props.dispatches.length === 0}
         fallback={
-          <div class="admin-shell__table-wrap">
-            <table class="admin-shell__table" aria-label={t("settlement-return-dispatches-title")}>
+          <div class="ui-table-wrap">
+            <table class="ui-table" aria-label={t("settlement-return-dispatches-title")}>
               <thead>
                 <tr>
                   <th scope="col">{t("settlement-return-dispatch-no")}</th>
@@ -282,7 +337,7 @@ export function DispatchSection(props: {
           </div>
         }
       >
-        <p class="admin-panel__note">{t("settlement-return-dispatches-empty")}</p>
+        <p class="ui-panel__note">{t("settlement-return-dispatches-empty")}</p>
       </Show>
     </section>
   );
@@ -309,15 +364,11 @@ function DispatchRow(props: {
         {number()}
         <Show when={props.returned}>
           {" "}
-          <span class="admin-dashboard-badge admin-dashboard-badge--warn">
-            {t("settlement-return-dispatch-returned")}
-          </span>
+          <span class={badgeClass("warn")}>{t("settlement-return-dispatch-returned")}</span>
         </Show>
         <Show when={props.resend}>
           {" "}
-          <span class="admin-dashboard-badge admin-dashboard-badge--neutral">
-            {t("settlement-return-dispatch-this-case")}
-          </span>
+          <span class={badgeClass("neutral")}>{t("settlement-return-dispatch-this-case")}</span>
         </Show>
       </td>
       <td>
@@ -325,7 +376,13 @@ function DispatchRow(props: {
           <TruncatedText value={props.dispatch.delivery_id} portal />
         </Link>
       </td>
-      <td>{status()}</td>
+      <td>
+        <Show when={props.dispatch.delivery_status} fallback={status()}>
+          {(deliveryStatus) => (
+            <span class={deliveryStatusBadgeClass(deliveryStatus())}>{status()}</span>
+          )}
+        </Show>
+      </td>
       <td>
         <Show when={props.dispatch.sending_at} fallback={empty()}>
           {(sendingAt) => <Time value={sendingAt()} />}
@@ -354,10 +411,10 @@ export function EventSection(props: {
   readonly events: readonly AdminSettlementReturnEventResponse[];
 }): JSX.Element {
   return (
-    <section class="admin-panel" aria-labelledby="settlement-return-events-title">
+    <section class="ui-panel" aria-labelledby="settlement-return-events-title">
       <h2 id="settlement-return-events-title">{t("settlement-return-events-title")}</h2>
-      <div class="admin-shell__table-wrap">
-        <table class="admin-shell__table" aria-label={t("settlement-return-events-title")}>
+      <div class="ui-table-wrap">
+        <table class="ui-table" aria-label={t("settlement-return-events-title")}>
           <thead>
             <tr>
               <th scope="col">{t("settlement-return-field-version")}</th>

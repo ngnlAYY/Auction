@@ -30,7 +30,11 @@ import {
   DeliveryEvidenceStatus,
   ReconcileEvidenceCandidates,
 } from "../deliveries/dialog";
-import { actionBlockerLabel, deliveryStatusLabel } from "../deliveries/labels";
+import {
+  actionBlockerLabel,
+  deliveryStatusBadgeClass,
+  deliveryStatusLabel,
+} from "../deliveries/labels";
 import { closeDeliveryModal, DeliveryModal } from "../deliveries/modal";
 import { AdminPager, useAdminPagination } from "../pagination";
 import { commandDeliveryReported, requirePendingCommands } from "../pending";
@@ -152,12 +156,9 @@ export function MailDeliveriesPanel(props: MailDeliveriesPanelProps): JSX.Elemen
   return (
     <section class="admin-mail-deliveries" aria-labelledby="admin-mail-deliveries-title">
       <h3 id="admin-mail-deliveries-title">{t("admin-mail-deliveries-title")}</h3>
-      <p class="admin-panel__note">{t("admin-mail-deliveries-help")}</p>
-      <div class="admin-shell__table-wrap">
-        <table
-          class="admin-shell__table admin-mail-deliveries__table"
-          aria-label={t("admin-mail-deliveries-title")}
-        >
+      <p class="ui-panel__note">{t("admin-mail-deliveries-help")}</p>
+      <div class="ui-table-wrap">
+        <table class="ui-table" aria-label={t("admin-mail-deliveries-title")}>
           {/* 操作类型、收件人、任务 ID、状态、尝试、失败原因、操作合计 100%。 */}
           <TableColumns layout="admin-mail-deliveries" widths={[12, 14, 20, 14, 6, 19, 15]} />
           <thead>
@@ -191,7 +192,7 @@ export function MailDeliveriesPanel(props: MailDeliveriesPanelProps): JSX.Elemen
         </table>
       </div>
       <Show when={total() === 0}>
-        <p class="admin-panel__note">{t("admin-mail-deliveries-empty")}</p>
+        <p class="ui-panel__note">{t("admin-mail-deliveries-empty")}</p>
       </Show>
       <AdminPager
         pagination={pagination}
@@ -291,10 +292,15 @@ function MailRetryDialog(props: MailRetryDialogProps): JSX.Element {
       <DeliveryEvidenceStatus message={evidenceStatus()} />
       <div>
         <Show when={loadError() !== null}>
-          <p class="action-feedback action-feedback--error" role="alert">
+          <p class="ui-field-message ui-field-message--error" role="alert">
             {t("delivery-reconcile-sightings-error")}
           </p>
-          <button type="button" disabled={props.busy} onClick={() => resource.restart()}>
+          <button
+            class="ui-button"
+            type="button"
+            disabled={props.busy}
+            onClick={() => resource.restart()}
+          >
             {t("admin-retry")}
           </button>
         </Show>
@@ -303,7 +309,7 @@ function MailRetryDialog(props: MailRetryDialogProps): JSX.Element {
             <Show
               when={sameFence()}
               fallback={
-                <p class="action-feedback action-feedback--error" role="alert">
+                <p class="ui-field-message ui-field-message--error" role="alert">
                   {t("delivery-action-blocked-stale")}
                 </p>
               }
@@ -312,7 +318,7 @@ function MailRetryDialog(props: MailRetryDialogProps): JSX.Element {
                 when={retrySuccess()}
                 fallback={
                   <Show when={retryBlocker()}>
-                    {(blocker) => <p class="admin-panel__note">{actionBlockerLabel(blocker())}</p>}
+                    {(blocker) => <p class="ui-panel__note">{actionBlockerLabel(blocker())}</p>}
                   </Show>
                 }
               >
@@ -327,7 +333,7 @@ function MailRetryDialog(props: MailRetryDialogProps): JSX.Element {
                     </Show>
                     <button
                       type="button"
-                      class="admin-btn-primary"
+                      class="ui-button ui-button--primary"
                       disabled={props.busy}
                       onClick={() =>
                         props.onSubmit([
@@ -371,14 +377,21 @@ function MailDeliveryRow(props: MailDeliveryRowProps): JSX.Element {
         <TruncatedText value={props.delivery.id} />
       </td>
       <td>
-        <span class="admin-delivery-badge">{deliveryStatusLabel(props.delivery.status)}</span>
+        <span class={deliveryStatusBadgeClass(props.delivery.status)}>
+          {deliveryStatusLabel(props.delivery.status)}
+        </span>
       </td>
-      <td>{props.delivery.attempt_count}</td>
+      <td class="ui-table__num">{props.delivery.attempt_count}</td>
       <td>
         <TruncatedText value={props.delivery.failure_code ?? t("value-empty")} />
       </td>
-      <td>
-        <button type="button" disabled={props.busy} onClick={() => props.onRetry(target())}>
+      <td class="ui-table__actions">
+        <button
+          type="button"
+          class="ui-button ui-button--sm"
+          disabled={props.busy}
+          onClick={() => props.onRetry(target())}
+        >
           {t("delivery-review-actions")}
         </button>
       </td>

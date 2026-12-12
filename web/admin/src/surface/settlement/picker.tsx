@@ -41,6 +41,7 @@ export function AdminSettlementPicker(props: AdminSettlementPickerProps): JSX.El
       <label for="settlement-world">
         {t("admin-settlement-select-world")}
         <select
+          class="ui-input ui-input--select"
           id="settlement-world"
           value={props.worldFilter()}
           onChange={(event) => {
@@ -74,6 +75,7 @@ export function AdminSettlementPicker(props: AdminSettlementPickerProps): JSX.El
       <label for="settlement-period">
         {t("admin-settlement-select-period")}
         <select
+          class="ui-input ui-input--select"
           id="settlement-period"
           disabled={periodDisabled()}
           value={props.selectedAuctionId()}

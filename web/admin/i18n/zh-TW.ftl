@@ -345,6 +345,7 @@ admin-field-required = 請填寫此欄位。
 admin-field-max-utf8-bytes = 請輸入不超過 { $max } 個 UTF-8 位元組的內容。
 admin-field-no-control-characters = 請移除換行、定位字元等控制字元。
 admin-record-stale = 這筆記錄已被其他操作更新，本次變更未生效。
+admin-record-not-found = 該記錄不存在或已被移除。
 admin-record-close = 關閉
 admin-record-close-and-refresh = 關閉並重新整理清單
 admin-record-refresh = 重新讀取記錄
@@ -560,7 +561,7 @@ admin-lots-proxy-usage = 使用次數
 admin-lots-proxy-identity = 授權 #{ $authorization_sequence } · 第 { $usage_number } 次使用
 admin-lots-proxy-created = 建立時間
 admin-lots-proxy-pagination = 代理出價記錄
-admin-lots-back = ← 返回場次列表
+admin-lots-back = 返回場次列表
 admin-lots-retry = 重試
 admin-lots-slow-schedule = 慢速代理第 { $generation } 代，下次反擊時間：{ $time }
 admin-lots-reprice-title = 修改起拍價 — { $code }
@@ -2173,6 +2174,8 @@ admin-error-settlement-return-observation-required = 再次領回需要最近一
 
 # 一口价挂单 · 管理
 consignment-admin-title = 寄售市場管理
+consignment-loading = 正在載入寄售資料…
+consignment-empty = 沒有符合目前篩選條件的寄售掛單。
 consignment-seller-id = 賣家編號
 consignment-seller-unverified = 賣家自填、未驗證（無站內帳號）
 consignment-stored-state = 已記錄狀態
@@ -2418,6 +2421,8 @@ consignment-resolve-rechecked = 複核已排隊，工作 { $id }。
 
 # 一口價訂單與證據。
 consignment-orders-title = 寄售訂單
+consignment-orders-empty = 沒有符合目前篩選條件的寄售訂單。
+consignment-order-evidence-empty = 此訂單尚無證據紀錄。
 consignment-order-detail-title = 訂單詳情
 consignment-order-state = 訂單狀態
 consignment-buyer = 買家

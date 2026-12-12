@@ -23,6 +23,7 @@ import {
   deliveryDisplayId,
   deliveryDisplayType,
   deliveryOutcomeLabel,
+  deliveryStatusBadgeClass,
   deliveryStatusLabel,
 } from "./labels";
 import {
@@ -76,11 +77,8 @@ export function DeliveryTable(props: DeliveryTableProps): JSX.Element {
         defaultOrderLabel={t("admin-sort-default-order")}
         onSortChange={props.onSortChange}
       />
-      <div class="admin-delivery-table-wrap">
-        <table
-          class="admin-delivery-table admin-card-table"
-          aria-label={t("page-deliveries-title")}
-        >
+      <div class="ui-table-wrap">
+        <table class="ui-table ui-card-table" aria-label={t("page-deliveries-title")}>
           <TableColumns layout="admin-deliveries" widths={[7, 9, 11, 10, 10, 7, 10, 9, 17, 10]} />
           <thead>
             <tr>
@@ -151,7 +149,7 @@ export function DeliveryTable(props: DeliveryTableProps): JSX.Element {
         </table>
       </div>
       <Show when={isEmpty()}>
-        <AsyncState kind="empty" title={t("delivery-empty")} detail="" />
+        <AsyncState kind="empty" title={t("delivery-empty")} />
       </Show>
     </>
   );
@@ -210,43 +208,46 @@ function DeliveryRow(props: {
             display={displayIdentifier()}
             size="compact"
             portal={true}
-            legacyDom={true}
           />
         </td>
         <td data-label={t("delivery-type")}>
-          <TruncatedText value={displayType()} portal={true} legacyDom={true} />
+          <TruncatedText value={displayType()} portal={true} />
         </td>
         <td data-label={t("delivery-to")}>
-          <TruncatedText value={recipient()} portal={true} legacyDom={true} />
+          <TruncatedText value={recipient()} portal={true} />
         </td>
         <td data-label={t("delivery-template")}>
-          <TruncatedText value={template()} portal={true} legacyDom={true} />
+          <TruncatedText value={template()} portal={true} />
         </td>
         <td data-label={t("delivery-category")}>
-          <TruncatedText value={category()} portal={true} legacyDom={true} />
+          <TruncatedText value={category()} portal={true} />
         </td>
-        <td class="admin-delivery-num" data-label={t("delivery-cod")}>
+        <td class="ui-table__num" data-label={t("delivery-cod")}>
           {cod()}
         </td>
         <td data-label={t("delivery-status")}>
-          <span class="admin-delivery-badge">{status()}</span>
+          <span class={deliveryStatusBadgeClass(props.delivery.status)}>{status()}</span>
         </td>
-        <td class="admin-delivery-num" data-label={t("delivery-attempts")}>
+        <td class="ui-table__num" data-label={t("delivery-attempts")}>
           {props.delivery.attempt_count}
         </td>
-        <td data-label={t("delivery-outcome")} data-empty={outcome() === "" ? "true" : undefined}>
-          <TruncatedText value={outcome()} portal={true} legacyDom={true} />
+        <td
+          class="ui-card-table__full"
+          data-label={t("delivery-outcome")}
+          data-empty={outcome() === "" ? "true" : undefined}
+        >
+          <TruncatedText value={outcome()} portal={true} />
         </td>
-        <td class="admin-delivery-actions-cell">
+        <td class="ui-table__actions ui-card-table__actions" data-label={t("catalog-actions")}>
           <div class="admin-delivery-actions">
-            <Link class="admin-delivery-detail-link" href={`/deliveries/${props.delivery.id}`}>
+            <Link class="ui-button ui-button--sm" href={`/deliveries/${props.delivery.id}`}>
               {t("delivery-detail-open")}
             </Link>
             <Show when={kind()}>
               {(dialogKind) => (
                 <button
                   type="button"
-                  class="admin-btn-primary"
+                  class="ui-button ui-button--primary ui-button--sm"
                   disabled={disabled()}
                   onClick={() => props.onOpen([props.delivery, dialogKind()])}
                 >
@@ -259,7 +260,7 @@ function DeliveryRow(props: {
       </tr>
       <Show when={props.pendingDialog}>
         {(dialog) => (
-          <tr class="admin-delivery-dialog-row">
+          <tr class="ui-card-table__dialog-row">
             <td colspan="10">
               <DeliveryDialog
                 delivery={dialog().delivery}

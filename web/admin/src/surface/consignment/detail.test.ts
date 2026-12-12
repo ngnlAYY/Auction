@@ -661,7 +661,7 @@ for (const [status, code, message, refreshed] of [
         expect(
           tree.find(
             (node) =>
-              node.getAttribute("class") === "action-feedback action-feedback--error" &&
+              node.getAttribute("class") === "ui-field-message ui-field-message--error" &&
               node.getAttribute("role") === "alert" &&
               node.textContent === message,
           ),
@@ -864,27 +864,17 @@ test("装备卡片展示多属性分组、无 base 值属性、空属性组与�
     expect(present(tree, "Peerless Edge")).toBe(true);
     expect(present(tree, "Katana · 450")).toBe(true);
     expect(present(tree, "装备不可交易")).toBe(false);
-    expect(
-      tree.find((node) => node.matches(".admin-consignment-equipment__badge--warn")),
-    ).toBeNull();
+    expect(tree.find((node) => node.matches(".ui-badge--warn"))).toBeNull();
 
-    const groups = tree.elements((node) => node.matches(".admin-consignment-equipment__group"));
+    const groups = tree.elements((node) => node.matches(".ui-panel--raised"));
     expect(groups).toHaveLength(3);
-    expect(groups[2]?.querySelector(".admin-consignment-equipment__empty")?.textContent).toBe("—");
+    expect(groups[2]?.querySelector(".ui-panel__note")?.textContent).toBe("—");
 
-    const statValues = tree.elements((node) =>
-      node.matches(".admin-consignment-equipment__stat-value"),
-    );
+    const statValues = groups.flatMap((group) => group.querySelectorAll(".ui-kv__value"));
     expect(statValues.map((node) => node.textContent)).toEqual(["42.5 (18)", "12", "8.2 (0)"]);
-    expect(
-      statValues[0]?.querySelector(".admin-consignment-equipment__stat-current")?.textContent,
-    ).toBe("42.5");
     expect(
       statValues[0]?.querySelector(".admin-consignment-equipment__stat-base")?.textContent,
     ).toBe("(18)");
-    expect(
-      statValues[1]?.querySelector(".admin-consignment-equipment__stat-current")?.textContent,
-    ).toBe("12");
     expect(statValues[1]?.querySelector(".admin-consignment-equipment__stat-base")).toBeNull();
   });
 });
@@ -914,15 +904,21 @@ test("装备卡片在无别名、空属性分组及不可交易/魂绑等级边�
     await settle();
 
     expect(present(tree, "Plain Staff")).toBe(true);
-    expect(tree.find((node) => node.matches(".admin-consignment-equipment__alt"))).toBeNull();
-    expect(present(tree, "Staff · —")).toBe(true);
     expect(
-      tree.elements((node) => node.matches(".admin-consignment-equipment__badge--warn")),
-    ).toHaveLength(1);
+      requireElement(
+        tree.find((node) => node.matches(".admin-consignment-equipment__identity")),
+        "装备名称区",
+      ).querySelector(".ui-panel__note"),
+    ).toBeNull();
+    expect(present(tree, "Staff · —")).toBe(true);
+    expect(tree.elements((node) => node.matches(".ui-badge--warn"))).toHaveLength(1);
     expect(present(tree, "装备不可交易")).toBe(true);
     expect(tree.find((node) => node.matches(".admin-consignment-equipment__groups"))).toBeNull();
     expect(
-      tree.find((node) => node.matches(".admin-consignment-equipment__empty"))?.textContent,
+      requireElement(
+        tree.find((node) => node.matches(".admin-consignment-equipment")),
+        "装备卡片",
+      ).querySelector(".ui-panel__note")?.textContent,
     ).toBe("—");
   });
 
@@ -953,9 +949,9 @@ test("装备卡片在无别名、空属性分组及不可交易/魂绑等级边�
       tree.find((node) => node.matches(".admin-consignment-equipment")),
       "装备卡片",
     );
-    const badges = equipmentCard.querySelectorAll(".admin-consignment-equipment__badge");
+    const badges = equipmentCard.querySelectorAll(".ui-badge");
     expect(badges).toHaveLength(1);
-    expect(badges[0]?.matches(".admin-consignment-equipment__badge--warn")).toBe(true);
+    expect(badges[0]?.matches(".ui-badge--warn")).toBe(true);
     expect(badges[0]?.textContent).toBe("Ring · 装备不可交易");
   });
 });

@@ -3,6 +3,7 @@
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
 import { unreachable } from "@auction/web-shared/result";
 import { compareText, rustTrim } from "@auction/web-shared/text";
+import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 import { t } from "@auction/web-shared/ui/i18n";
 import { equipmentAttributesSource } from "../../api/lots";
 import { tableValue } from "../label-table";
@@ -221,4 +222,23 @@ function jsonStringEnd(text: string, start: number): number {
     index += 1;
   }
   return text.length;
+}
+
+// 拍品状态的语气：待开拍 warn，竞拍中与已成交 ok，流拍与撤拍中性。
+const LOT_STATUS_TONES = {
+  pending: "warn",
+  live: "ok",
+  sold: "ok",
+  unsold: "neutral",
+  withdrawn: "neutral",
+} satisfies Record<string, BadgeTone>;
+
+/** 拍品状态的徽标语气；未知状态按中性显示。 */
+export function lotStatusTone(status: string): BadgeTone {
+  return tableValue<BadgeTone>(LOT_STATUS_TONES, status) ?? "neutral";
+}
+
+/** 拍品状态徽标的类名。 */
+export function lotStatusBadgeClass(status: string): string {
+  return badgeClass(lotStatusTone(status));
 }

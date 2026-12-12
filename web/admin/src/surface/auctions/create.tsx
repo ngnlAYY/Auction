@@ -126,7 +126,7 @@ export function AdminAuctionCreateForm(props: {
   return (
     <>
       <button
-        class="admin-btn-primary admin-auction-create-opener"
+        class="ui-button ui-button--primary admin-auction-create-opener"
         type="button"
         disabled={pending.contains("create-auction")}
         onClick={() => {
@@ -299,9 +299,10 @@ function AdminAuctionCreateFields(props: {
         aria-busy={busy() ? "true" : "false"}
         onSubmit={onSubmit}
       >
-        <p class="admin-panel__note">{t("admin-auctions-create-timezone")}</p>
+        <p class="ui-panel__note">{t("admin-auctions-create-timezone")}</p>
         <label for="create-world">{t("admin-auctions-create-world")}</label>
         <select
+          class="ui-input ui-input--select"
           id="create-world"
           name="world"
           autocomplete="off"
@@ -329,6 +330,7 @@ function AdminAuctionCreateFields(props: {
         <FieldError id="create-world-error" message={worldMessage()} />
         <label for="create-sequence">{t("admin-auctions-create-sequence")}</label>
         <input
+          class="ui-input"
           id="create-sequence"
           name="sequence"
           autocomplete="off"
@@ -353,6 +355,7 @@ function AdminAuctionCreateFields(props: {
         <FieldError id="create-sequence-error" message={sequenceMessage()} />
         <label for="create-preview">{t("admin-auctions-create-preview")}</label>
         <input
+          class="ui-input"
           id="create-preview"
           name="preview_scheduled_at"
           autocomplete="off"
@@ -374,6 +377,7 @@ function AdminAuctionCreateFields(props: {
         <FieldError id="create-preview-error" message={previewMessage()} />
         <label for="create-open">{t("admin-auctions-create-open")}</label>
         <input
+          class="ui-input"
           id="create-open"
           name="scheduled_open_at"
           autocomplete="off"
@@ -395,6 +399,7 @@ function AdminAuctionCreateFields(props: {
         <FieldError id="create-open-error" message={openMessage()} />
         <label for="create-end">{t("admin-auctions-create-end")}</label>
         <input
+          class="ui-input"
           id="create-end"
           name="scheduled_end_at"
           autocomplete="off"
@@ -414,7 +419,7 @@ function AdminAuctionCreateFields(props: {
           }}
         />
         <FieldError id="create-end-error" message={endMessage()} />
-        <button type="submit" disabled={frozen()}>
+        <button class="ui-button" type="submit" disabled={frozen()}>
           {busy() ? t("admin-action-working") : t("admin-auctions-create-submit")}
         </button>
         <Show when={feedback()}>
@@ -422,8 +427,8 @@ function AdminAuctionCreateFields(props: {
             <p
               class={
                 current().kind === "success"
-                  ? "admin-panel__note action-feedback action-feedback--success"
-                  : "admin-panel__note action-feedback action-feedback--error"
+                  ? "ui-panel__note ui-field-message ui-field-message--success"
+                  : "ui-panel__note ui-field-message ui-field-message--error"
               }
               role={current().kind === "success" ? "status" : "alert"}
             >
@@ -434,8 +439,13 @@ function AdminAuctionCreateFields(props: {
           )}
         </Show>
       </form>
-      <div class="admin-shell__dialog-actions">
-        <button type="button" disabled={busy()} onClick={() => props.open.set(false)}>
+      <div class="ui-dialog__actions">
+        <button
+          class="ui-button"
+          type="button"
+          disabled={busy()}
+          onClick={() => props.open.set(false)}
+        >
           {t("admin-auctions-create-close")}
         </button>
       </div>

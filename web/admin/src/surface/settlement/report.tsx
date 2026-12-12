@@ -104,15 +104,15 @@ function AdminSettlementLots(props: {
   );
   return (
     <>
-      <div class="admin-settlement__table-wrap">
+      <div class="ui-table-wrap admin-settlement__table-wrap">
         <table
-          class="admin-shell__table admin-auction-table admin-card-table"
+          class="ui-table ui-card-table ui-table--roomy"
           aria-label={t("page-settlement-title")}
         >
           <TableColumns layout="admin-settlement" widths={[7, 20, 11, 9, 10, 10, 13, 9, 11]} />
           <thead>
             <tr>
-              <th class="admin-auction-num" scope="col">
+              <th class="ui-table__num" scope="col">
                 {t("admin-settlement-lot-id")}
               </th>
               <th scope="col">{t("admin-settlement-equipment")}</th>
@@ -123,30 +123,30 @@ function AdminSettlementLots(props: {
                   secondaryLabel={null}
                 />
               </th>
-              <th class="admin-auction-num" scope="col">
+              <th class="ui-table__num" scope="col">
                 {t("admin-settlement-final-price")}
               </th>
-              <th class="admin-auction-num" scope="col">
+              <th class="ui-table__num" scope="col">
                 <StackedPair
                   primary={t("admin-settlement-hold")}
                   secondary={t("admin-settlement-adjustment")}
                   secondaryLabel={null}
                 />
               </th>
-              <th class="admin-auction-num" scope="col">
+              <th class="ui-table__num" scope="col">
                 {t("admin-settlement-held-time")}
               </th>
-              <th class="admin-auction-num" scope="col">
+              <th class="ui-table__num" scope="col">
                 <StackedPair
                   primary={t("admin-settlement-discount-penalty")}
                   secondary={t("admin-settlement-listed-price")}
                   secondaryLabel={null}
                 />
               </th>
-              <th class="admin-auction-num" scope="col">
+              <th class="ui-table__num" scope="col">
                 {t("admin-settlement-compensation")}
               </th>
-              <th class="admin-auction-num" scope="col">
+              <th class="ui-table__num" scope="col">
                 <StackedPair
                   primary={t("admin-settlement-buyer")}
                   secondary={t("admin-settlement-seller-amount")}
@@ -163,7 +163,7 @@ function AdminSettlementLots(props: {
         </table>
       </div>
       <Show when={props.report.lots.length === 0}>
-        <AsyncState kind="empty" title={t("admin-settlement-no-lots")} detail="" />
+        <AsyncState kind="empty" title={t("admin-settlement-no-lots")} />
       </Show>
       <AdminSettlementPager
         currentPage={currentLotPage()}
@@ -187,7 +187,7 @@ function AdminSettlementLotRow(props: { readonly lot: AdminSettlementLot }): JSX
   const winner = (): string => props.lot.winner ?? t("value-empty");
   return (
     <tr>
-      <td class="admin-auction-num" data-label={t("admin-settlement-lot-id")}>
+      <td class="ui-table__num" data-label={t("admin-settlement-lot-id")}>
         {lotCode()}
       </td>
       <td data-label={t("admin-settlement-equipment")}>
@@ -214,30 +214,30 @@ function AdminSettlementLotRow(props: { readonly lot: AdminSettlementLot }): JSX
           truncated={true}
         />
       </td>
-      <td class="admin-auction-num" data-label={t("admin-settlement-final-price")}>
+      <td class="ui-table__num" data-label={t("admin-settlement-final-price")}>
         {formatCreditAmount(props.lot.final_price)}
       </td>
-      <td class="admin-auction-num" data-label={t("admin-settlement-hold")}>
+      <td class="ui-table__num" data-label={t("admin-settlement-hold")}>
         <StackedPair
           primary={holdShare()}
           secondary={adjustmentRate()}
           secondaryLabel={t("admin-settlement-adjustment")}
         />
       </td>
-      <td class="admin-auction-num" data-label={t("admin-settlement-held-time")}>
+      <td class="ui-table__num" data-label={t("admin-settlement-held-time")}>
         {heldTime()}
       </td>
-      <td class="admin-auction-num" data-label={t("admin-settlement-discount-penalty")}>
+      <td class="ui-table__num" data-label={t("admin-settlement-discount-penalty")}>
         <StackedPair
           primary={priceAdjustment()}
           secondary={formatCreditAmount(props.lot.listed_price)}
           secondaryLabel={t("admin-settlement-listed-price")}
         />
       </td>
-      <td class="admin-auction-num" data-label={t("admin-settlement-compensation")}>
+      <td class="ui-table__num" data-label={t("admin-settlement-compensation")}>
         {formatCreditAmount(props.lot.compensation_amount)}
       </td>
-      <td class="admin-auction-num admin-card-table__wide" data-label={t("admin-settlement-buyer")}>
+      <td class="ui-table__num ui-card-table__wide" data-label={t("admin-settlement-buyer")}>
         <StackedPair
           primary={formatCreditAmount(props.lot.buyer_amount)}
           secondary={formatCreditAmount(props.lot.seller_amount)}

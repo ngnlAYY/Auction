@@ -3,7 +3,12 @@
 import { expect, test } from "bun:test";
 
 import { installAdminTranslation } from "../admin-locale-fixture.test";
-import { DELIVERY_STATUS_VALUES, deliveryStatusLabel } from "./labels";
+import {
+  DELIVERY_STATUS_VALUES,
+  deliveryStatusBadgeClass,
+  deliveryStatusLabel,
+  deliveryStatusTone,
+} from "./labels";
 
 test("已知投递状态返回译文而不是键名，未知状态保留原文", () => {
   const restore = installAdminTranslation((id) => `译:${id}`);
@@ -16,4 +21,16 @@ test("已知投递状态返回译文而不是键名，未知状态保留原文",
   } finally {
     restore();
   }
+});
+
+test("每个投递状态都有语气，失败为 danger、成功为 ok、待对账为 warn、未知为中性", () => {
+  for (const status of DELIVERY_STATUS_VALUES) {
+    expect(["ok", "info", "warn", "danger"]).toContain(deliveryStatusTone(status));
+  }
+  expect(deliveryStatusTone("succeeded")).toBe("ok");
+  expect(deliveryStatusTone("failed")).toBe("danger");
+  expect(deliveryStatusTone("manual_reconcile")).toBe("warn");
+  expect(deliveryStatusTone("sending")).toBe("info");
+  expect(deliveryStatusTone("constructor")).toBe("neutral");
+  expect(deliveryStatusBadgeClass("failed")).toBe("ui-badge ui-badge--danger");
 });

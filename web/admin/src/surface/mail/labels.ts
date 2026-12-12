@@ -1,19 +1,25 @@
 // Admin 邮件入站列表的状态和闭集标签映射。
 
+import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 import { t } from "@auction/web-shared/ui/i18n";
 import { tableValue } from "../label-table";
 
-/** 列表状态对应的徽标类名；未知状态按待处理样式显示。 */
-export function mailStatusClass(status: string): string {
+/** 邮件处理状态的徽标语气：已接收 ok，拒收与失败 danger，其余（待处理等）warn。 */
+export function mailStatusTone(status: string): BadgeTone {
   switch (status) {
     case "accepted":
-      return "admin-mail__status admin-mail__status--accepted";
+      return "ok";
     case "rejected":
     case "failed":
-      return "admin-mail__status admin-mail__status--failed";
+      return "danger";
     default:
-      return "admin-mail__status admin-mail__status--pending";
+      return "warn";
   }
+}
+
+/** 列表状态对应的徽标类名；未知状态按待处理（warn）显示。 */
+export function mailStatusClass(status: string): string {
+  return badgeClass(mailStatusTone(status));
 }
 
 const MAIL_KIND_LABELS: Readonly<Record<string, () => string>> = {

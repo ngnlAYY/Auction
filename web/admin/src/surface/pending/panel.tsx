@@ -60,10 +60,10 @@ export function PendingCommandPanel(props: { readonly owner: PendingCommands }):
   ];
   return (
     <Show when={hasActive() || rejections().length > 0}>
-      <section class="admin-panel admin-pending" aria-label={t("admin-pending-title")}>
+      <section class="ui-panel admin-pending" aria-label={t("admin-pending-title")}>
         <h2>{t("admin-pending-title")}</h2>
         <Show when={hasActive()}>
-          <p class="admin-panel__note">{t("admin-pending-session-help")}</p>
+          <p class="ui-panel__note">{t("admin-pending-session-help")}</p>
         </Show>
         <ul class="admin-pending__list">
           <For each={rows()} keyed={(row) => row.commandId}>
@@ -77,7 +77,7 @@ export function PendingCommandPanel(props: { readonly owner: PendingCommands }):
                     <Show when={row().active === null}>{t("admin-pending-rejected")}</Show>
                   </p>
                   <Show when={row().error !== null}>
-                    <p class="action-feedback action-feedback--error">
+                    <p class="ui-field-message ui-field-message--error">
                       {adminApiErrorMessage(row().error ?? "")}
                     </p>
                   </Show>
@@ -86,6 +86,7 @@ export function PendingCommandPanel(props: { readonly owner: PendingCommands }):
                   <Show when={row().active?.unknown === true ? row().active : null}>
                     {(entry) => (
                       <button
+                        class="ui-button"
                         type="button"
                         disabled={
                           writesBlocked() || pendingCommandRetryBlocked(entry(), props.owner.host)
@@ -97,7 +98,11 @@ export function PendingCommandPanel(props: { readonly owner: PendingCommands }):
                     )}
                   </Show>
                   <Show when={row().active === null}>
-                    <button type="button" onClick={() => props.owner.dismiss(row().commandId)}>
+                    <button
+                      class="ui-button"
+                      type="button"
+                      onClick={() => props.owner.dismiss(row().commandId)}
+                    >
                       {t("admin-pending-dismiss")}
                     </button>
                   </Show>
@@ -152,13 +157,13 @@ export function PendingCommandNotices(props: { readonly host: PendingCommandHost
       </p>
       <Show when={count() > 0}>
         <section
-          class="admin-panel admin-pending admin-command-notices"
+          class="ui-panel admin-pending admin-command-notices"
           aria-labelledby="admin-command-notices-title"
         >
           <h2 id="admin-command-notices-title">
             {t("admin-pending-unknown-count", { count: count() })}
           </h2>
-          <p class="admin-panel__note">{t("admin-pending-session-help")}</p>
+          <p class="ui-panel__note">{t("admin-pending-session-help")}</p>
           <ul class="admin-pending__list">
             <For each={unknown()} keyed={(entry) => entry.identity.commandId}>
               {(entry) => (
@@ -169,13 +174,14 @@ export function PendingCommandNotices(props: { readonly host: PendingCommandHost
                       <p>{t("admin-pending-busy")}</p>
                     </Show>
                     <Show when={entry().error !== null}>
-                      <p class="action-feedback action-feedback--error">
+                      <p class="ui-field-message ui-field-message--error">
                         {adminApiErrorMessage(entry().error ?? "")}
                       </p>
                     </Show>
                   </div>
                   <div class="admin-pending__actions">
                     <button
+                      class="ui-button"
                       id={recordButtonId(entry().identity.commandId, "retry")}
                       type="button"
                       disabled={writesBlocked() || pendingCommandRetryBlocked(entry(), props.host)}
@@ -184,6 +190,7 @@ export function PendingCommandNotices(props: { readonly host: PendingCommandHost
                       {t("admin-pending-retry")}
                     </button>
                     <button
+                      class="ui-button"
                       id={recordButtonId(entry().identity.commandId, "abandon")}
                       type="button"
                       disabled={entry().busy}
@@ -207,10 +214,10 @@ export function PendingCommandNotices(props: { readonly host: PendingCommandHost
           >
             {commandIdentity(entry().identity)}
             <p>{t("admin-pending-abandon-detail")}</p>
-            <div class="admin-shell__dialog-actions">
+            <div class="ui-dialog__actions">
               <button
                 type="button"
-                class="admin-btn-secondary"
+                class="ui-button"
                 autofocus={true}
                 onClick={() => confirmAbandon.set(null)}
               >
@@ -218,7 +225,7 @@ export function PendingCommandNotices(props: { readonly host: PendingCommandHost
               </button>
               <button
                 type="button"
-                class="admin-btn-danger"
+                class="ui-button ui-button--danger"
                 onClick={() => {
                   const commandId = entry().identity.commandId;
                   const focus = focusTargetsAfter(props.host, commandId);
@@ -281,7 +288,7 @@ function CommandReceipts(props: { readonly host: PendingCommandHost }): JSX.Elem
       </div>
       <Show when={visible().length > 0}>
         <section
-          class="admin-panel admin-pending admin-command-notices"
+          class="ui-panel admin-pending admin-command-notices"
           aria-label={t("admin-pending-receipts")}
         >
           <ul class="admin-pending__list">
@@ -291,12 +298,13 @@ function CommandReceipts(props: { readonly host: PendingCommandHost }): JSX.Elem
                 <li class="admin-command-notices__receipt">
                   <p>{receiptMessage(notice().identity, notice().result)}</p>
                   <Show when={receiptText(notice().result) !== null}>
-                    <p class="admin-panel__note">{receiptText(notice().result)}</p>
+                    <p class="ui-panel__note">{receiptText(notice().result)}</p>
                   </Show>
                   <Show
                     when={generatedKeyOf(notice().result)}
                     fallback={
                       <button
+                        class="ui-button"
                         id={recordButtonId(notice().identity.commandId, "receipt")}
                         type="button"
                         onClick={() => closeReceipt(props.host, notice().identity.commandId, tasks)}
@@ -306,6 +314,7 @@ function CommandReceipts(props: { readonly host: PendingCommandHost }): JSX.Elem
                     }
                   >
                     <button
+                      class="ui-button"
                       id={recordButtonId(notice().identity.commandId, "receipt")}
                       type="button"
                       disabled={visibility().hidden}
@@ -322,7 +331,7 @@ function CommandReceipts(props: { readonly host: PendingCommandHost }): JSX.Elem
                       {t("admin-pending-view-key")}
                     </button>
                     <Show when={visibility().hidden}>
-                      <p class="admin-panel__note">{t("admin-session-key-hidden")}</p>
+                      <p class="ui-panel__note">{t("admin-session-key-hidden")}</p>
                     </Show>
                   </Show>
                 </li>

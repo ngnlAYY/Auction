@@ -122,9 +122,9 @@ export function page(): JSX.Element {
   };
 
   return (
-    <section class="admin-consignment-list" aria-labelledby="consignment-list-title">
+    <section class="ui-page" aria-labelledby="consignment-list-title">
       <ConsignmentListHeader active="listings" titleId="consignment-list-title" />
-      <div class="admin-consignment-filters">
+      <div class="ui-toolbar ui-toolbar--card admin-consignment-filters">
         <ConsignmentSelectFilter
           label={t("consignment-world")}
           value={query.state().world}
@@ -147,9 +147,12 @@ export function page(): JSX.Element {
           onChange={(state) => applyFilter({ state })}
         />
         <form class="admin-consignment-filters__seller" onSubmit={applySeller}>
-          <label for="consignment-seller-id">{t("consignment-seller-id")}</label>
+          <label class="ui-field__label" for="consignment-seller-id">
+            {t("consignment-seller-id")}
+          </label>
           <input
             id="consignment-seller-id"
+            class="ui-input"
             type="text"
             value={sellerDraft()}
             aria-invalid={invalidSeller() ? "true" : "false"}
@@ -159,11 +162,13 @@ export function page(): JSX.Element {
               invalidSeller.set(false);
             }}
           />
-          <button type="submit">{t("admin-pagination-apply")}</button>
+          <button class="ui-button" type="submit">
+            {t("admin-pagination-apply")}
+          </button>
           <Show when={invalidSeller()}>
             <p
               id="consignment-seller-error"
-              class="action-feedback action-feedback--error"
+              class="ui-field-message ui-field-message--error"
               role="alert"
             >
               {consignmentErrorMessage("invalid_query")}
@@ -173,22 +178,19 @@ export function page(): JSX.Element {
         <Show when={hasActiveFilters()}>
           <button
             type="button"
-            class="admin-btn-secondary admin-consignment-filters__clear"
+            class="ui-button admin-consignment-filters__clear"
             onClick={clearFilters}
           >
             {t("admin-audit-clear")}
           </button>
         </Show>
       </div>
-      <Switch
-        fallback={<AsyncState kind="loading" title={t("dashboard-legacy-loading")} detail="" />}
-      >
+      <Switch fallback={<AsyncState kind="loading" title={t("consignment-loading")} />}>
         <Match when={loadError()}>
           {(error) => (
             <AsyncState
               kind="error"
               title={consignmentErrorMessage(error())}
-              detail=""
               retryLabel={t("admin-retry")}
               onRetry={() => advanceCommandReload(refresh)}
             />
@@ -197,7 +199,10 @@ export function page(): JSX.Element {
         <Match when={loadedPage()}>
           {(ready) => (
             <>
-              <ListingTable listingPage={ready()} />
+              <ListingTable
+                listingPage={ready()}
+                onClearFilters={hasActiveFilters() ? clearFilters : null}
+              />
               <Show when={ready().total > 0}>
                 <AdminPager
                   pagination={pagination}
@@ -218,17 +223,31 @@ export function page(): JSX.Element {
   );
 }
 
-function ListingTable(props: { readonly listingPage: AdminListingPageV2 }): JSX.Element {
+function ListingTable(props: {
+  readonly listingPage: AdminListingPageV2;
+  /** 有筛选条件时提供“清除筛选”入口；无筛选时为 null。 */
+  readonly onClearFilters: (() => void) | null;
+}): JSX.Element {
   return (
     <Show
       when={props.listingPage.items.length > 0}
-      fallback={<AsyncState kind="empty" title={t("admin-auctions-empty")} detail="" />}
-    >
-      <div class="admin-shell__table-wrap">
-        <table
-          class="admin-shell__table admin-consignment-list__table admin-card-table"
-          aria-label={t("consignment-admin-title")}
+      fallback={
+        <Show
+          when={props.onClearFilters}
+          fallback={<AsyncState kind="empty" title={t("consignment-empty")} />}
         >
+          {(clear) => (
+            <AsyncState
+              kind="empty"
+              title={t("consignment-empty")}
+              action={{ label: t("admin-audit-clear"), onClick: clear() }}
+            />
+          )}
+        </Show>
+      }
+    >
+      <div class="ui-table-wrap">
+        <table class="ui-table ui-card-table" aria-label={t("consignment-admin-title")}>
           <TableColumns layout="admin-consignment-listings" widths={[13, 20, 10, 14, 10, 15, 18]} />
           <thead>
             <tr>
@@ -236,7 +255,7 @@ function ListingTable(props: { readonly listingPage: AdminListingPageV2 }): JSX.
               <th scope="col">{t("consignment-eid")}</th>
               <th scope="col">{t("consignment-world")}</th>
               <th scope="col">{t("consignment-mode")}</th>
-              <th scope="col" class="admin-consignment-list__price">
+              <th scope="col" class="ui-table__num">
                 {t("consignment-price")}
               </th>
               <th scope="col">{t("consignment-effective-state")}</th>
@@ -263,13 +282,13 @@ function ListingRow(props: { readonly row: AdminListingV2 }): JSX.Element {
   });
   return (
     <tr>
-      <td data-label={t("consignment-seller")} title={props.row.seller_name}>
+      <td class="ui-table__wrap" data-label={t("consignment-seller")} title={props.row.seller_name}>
         {props.row.seller_name}
         <Show when={props.row.seller_user_id === null}>
           <div>{t("consignment-seller-unverified")}</div>
         </Show>
       </td>
-      <td class="admin-consignment-list__eid" data-label={t("consignment-eid")}>
+      <td class="ui-table__wrap ui-card-table__title" data-label={t("consignment-eid")}>
         <Link href={`/consignment/listings/${listing().listing_id}`}>
           {listing().external_equipment_id}
         </Link>
@@ -277,10 +296,10 @@ function ListingRow(props: { readonly row: AdminListingV2 }): JSX.Element {
       </td>
       <td data-label={t("consignment-world")}>{adminWorldLabel(listing().world_id)}</td>
       <td data-label={t("consignment-mode")}>{t(listingModeKey(listing().mode))}</td>
-      <td data-label={t("consignment-price")} class="admin-consignment-list__price">
+      <td class="ui-table__num" data-label={t("consignment-price")}>
         {formatCreditAmountFull(listing().price)}
       </td>
-      <td class="admin-consignment-list__state" data-label={t("consignment-effective-state")}>
+      <td class="ui-table__wrap" data-label={t("consignment-effective-state")}>
         <span class={listingStateBadgeClass(listing().effective_state)}>
           {t(listingStateKey(listing().effective_state))}
         </span>

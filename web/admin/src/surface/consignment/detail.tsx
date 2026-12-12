@@ -4,8 +4,9 @@ import type { LossProofReceipt } from "@auction/contracts/dto/admin/consignment/
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
-import { Link, type RoutePageProps, useRouter } from "@auction/web-shared/router";
+import { type RoutePageProps, useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, onCleanup, Show, Switch, untrack } from "solid-js";
@@ -14,6 +15,7 @@ import { fetchAdminListingV2 } from "../../api/consignment/read-v2";
 import { useAdminSessionHost } from "../auth/shell";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
+import { RecordLoadFailure } from "../record-load-failure";
 import { DelistAction, type DelistFeedback } from "./actions";
 import { ListingDetailSections } from "./detail-sections";
 import { lossCasePath, PositionLossEntry } from "./position-loss";
@@ -71,20 +73,20 @@ function Detail(props: { readonly listingId: string }): JSX.Element {
   });
 
   return (
-    <section class="admin-consignment-detail" aria-labelledby="consignment-detail-title">
-      <div class="admin-consignment-detail__header">
-        <h1 id="consignment-detail-title" tabindex="-1">
-          {heading()}
-        </h1>
-        <Link class="admin-consignment-detail__back" href="/consignment">
-          {t("consignment-admin-title")}
-        </Link>
-        <Show when={projection()}>
-          <button type="button" onClick={() => advanceCommandReload(refresh)}>
-            {t("admin-record-refresh")}
-          </button>
-        </Show>
-      </div>
+    <section class="ui-page" aria-labelledby="consignment-detail-title">
+      <PageHeader
+        title={heading()}
+        headingId="consignment-detail-title"
+        focusable={true}
+        back={{ label: t("consignment-admin-title"), href: "/consignment" }}
+        actions={
+          <Show when={projection()}>
+            <button type="button" class="ui-button" onClick={() => advanceCommandReload(refresh)}>
+              {t("admin-record-refresh")}
+            </button>
+          </Show>
+        }
+      />
       <Show when={feedback()}>
         {(notice) => {
           const error = () => {
@@ -109,7 +111,7 @@ function Detail(props: { readonly listingId: string }): JSX.Element {
               }
             >
               {(code) => (
-                <p role="alert" class="action-feedback action-feedback--error">
+                <p role="alert" class="ui-field-message ui-field-message--error">
                   {consignmentErrorMessage(code())}
                 </p>
               )}
@@ -118,16 +120,13 @@ function Detail(props: { readonly listingId: string }): JSX.Element {
         }}
       </Show>
       <PendingCommandPanel owner={commands} />
-      <Switch
-        fallback={<AsyncState kind="loading" title={t("dashboard-legacy-loading")} detail="" />}
-      >
+      <Switch fallback={<AsyncState kind="loading" title={t("consignment-loading")} />}>
         <Match when={loadError()}>
           {(error) => (
-            <AsyncState
-              kind="error"
-              title={consignmentErrorMessage(error())}
-              detail=""
-              retryLabel={t("admin-retry")}
+            <RecordLoadFailure
+              code={error()}
+              message={consignmentErrorMessage(error())}
+              back={{ label: t("consignment-admin-title"), href: "/consignment" }}
               onRetry={() => advanceCommandReload(refresh)}
             />
           )}
@@ -137,7 +136,7 @@ function Detail(props: { readonly listingId: string }): JSX.Element {
             <>
               <ListingDetailSections detail={current()} />
               <section
-                class="admin-panel admin-consignment-detail__operations"
+                class="ui-panel admin-consignment-detail__operations"
                 aria-labelledby="consignment-operations-title"
               >
                 <h2 id="consignment-operations-title">{t("consignment-operations")}</h2>

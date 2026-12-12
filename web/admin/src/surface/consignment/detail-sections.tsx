@@ -3,6 +3,7 @@
 import type { AdminListingDetailV2 } from "@auction/contracts/dto/admin/consignment/listing-v2";
 import type { EquipmentLevel, EquipmentView } from "@auction/contracts/dto/public/consignment";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -38,40 +39,42 @@ export function ListingDetailSections(props: {
 
   return (
     <>
-      <div class="admin-panel admin-consignment-detail__record">
-        <dl class="admin-delivery-detail__grid">
-          <div class={"admin-consignment-detail__field"}>
-            <dt>{t("consignment-seller")}</dt>
-            <dd>{record().seller_name}</dd>
+      <div class="ui-panel admin-consignment-detail__record">
+        <dl class="ui-kv">
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-seller")}</dt>
+            <dd class="ui-kv__value">{record().seller_name}</dd>
           </div>
-          <div class={"admin-consignment-detail__field admin-consignment-detail__field--wide"}>
-            <dt>{t("consignment-seller-id")}</dt>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-seller-id")}</dt>
             {/* 免登录非寄售挂单没有站内账户，卖家名是登记人自填的游戏角色名。 */}
-            <dd>{record().seller_user_id ?? t("consignment-seller-unverified")}</dd>
+            <dd class="ui-kv__value">
+              {record().seller_user_id ?? t("consignment-seller-unverified")}
+            </dd>
           </div>
-          <div class={"admin-consignment-detail__field"}>
-            <dt>{t("consignment-world")}</dt>
-            <dd>{adminWorldLabel(listing().world_id)}</dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-world")}</dt>
+            <dd class="ui-kv__value">{adminWorldLabel(listing().world_id)}</dd>
           </div>
-          <div class={"admin-consignment-detail__field"}>
-            <dt>{t("consignment-eid")}</dt>
-            <dd>{listing().external_equipment_id}</dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-eid")}</dt>
+            <dd class="ui-kv__value">{listing().external_equipment_id}</dd>
           </div>
-          <div class={"admin-consignment-detail__field"}>
-            <dt>{t("consignment-mode")}</dt>
-            <dd>{t(listingModeKey(listing().mode))}</dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-mode")}</dt>
+            <dd class="ui-kv__value">{t(listingModeKey(listing().mode))}</dd>
           </div>
-          <div class={"admin-consignment-detail__field"}>
-            <dt>{t("consignment-price")}</dt>
-            <dd>{formatCreditAmountFull(listing().price)}</dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-price")}</dt>
+            <dd class="ui-kv__value">{formatCreditAmountFull(listing().price)}</dd>
           </div>
-          <div class={"admin-consignment-detail__field"}>
-            <dt>{t("consignment-stored-state")}</dt>
-            <dd>{t(listingStateKey(listing().stored_state))}</dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-stored-state")}</dt>
+            <dd class="ui-kv__value">{t(listingStateKey(listing().stored_state))}</dd>
           </div>
-          <div class={"admin-consignment-detail__field admin-consignment-detail__field--wide"}>
-            <dt>{t("consignment-effective-state")}</dt>
-            <dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-effective-state")}</dt>
+            <dd class="ui-kv__value">
               {t(listingStateKey(listing().effective_state))}
               <Show when={listing().effective_state === "rejected"}>
                 <div>{t(listingViewKey(view().kind))}</div>
@@ -85,15 +88,15 @@ export function ListingDetailSections(props: {
               <Show when={progress()}>{(ready) => <ListingProgress progress={ready()} />}</Show>
             </dd>
           </div>
-          <div class={"admin-consignment-detail__field"}>
-            <dt>{t("delivery-detail-updated")}</dt>
-            <dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("delivery-detail-updated")}</dt>
+            <dd class="ui-kv__value">
               <Time value={listing().updated_at} />
             </dd>
           </div>
-          <div class={"admin-consignment-detail__field"}>
-            <dt>{t("consignment-expires")}</dt>
-            <dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-expires")}</dt>
+            <dd class="ui-kv__value">
               <Time value={listing().expires_at} />
             </dd>
           </div>
@@ -103,12 +106,14 @@ export function ListingDetailSections(props: {
                 <div
                   class={"admin-consignment-detail__field admin-consignment-detail__field--wide"}
                 >
-                  <dt>{t("consignment-hold-id")}</dt>
-                  <dd>{hold().hold_id}</dd>
+                  <div class="ui-kv__row">
+                    <dt class="ui-kv__term">{t("consignment-hold-id")}</dt>
+                    <dd class="ui-kv__value">{hold().hold_id}</dd>
+                  </div>
                 </div>
-                <div class={"admin-consignment-detail__field"}>
-                  <dt>{t("consignment-hold-since")}</dt>
-                  <dd>
+                <div class="ui-kv__row">
+                  <dt class="ui-kv__term">{t("consignment-hold-since")}</dt>
+                  <dd class="ui-kv__value">
                     <Time value={hold().set_at} />
                   </dd>
                 </div>
@@ -121,8 +126,10 @@ export function ListingDetailSections(props: {
                 <div
                   class={"admin-consignment-detail__field admin-consignment-detail__field--wide"}
                 >
-                  <dt>{t("consignment-delist-reason")}</dt>
-                  <dd>{reason()}</dd>
+                  <div class="ui-kv__row">
+                    <dt class="ui-kv__term">{t("consignment-delist-reason")}</dt>
+                    <dd class="ui-kv__value">{reason()}</dd>
+                  </div>
                 </div>
               </>
             )}
@@ -131,12 +138,14 @@ export function ListingDetailSections(props: {
       </div>
       <Show when={equipment()}>{(snapshot) => <Equipment equipment={snapshot()} />}</Show>
       <section
-        class="admin-panel admin-consignment-collisions"
+        class="ui-panel admin-consignment-collisions"
         aria-labelledby="consignment-collisions-title"
       >
-        <h2 id="consignment-collisions-title">{t("consignment-collisions")}</h2>
+        <h2 id="consignment-collisions-title" class="ui-panel__title">
+          {t("consignment-collisions")}
+        </h2>
         <Show when={props.detail.conflicts_truncated}>
-          <p class="admin-panel__note">{t("consignment-truncated")}</p>
+          <p class="ui-panel__note">{t("consignment-truncated")}</p>
         </Show>
         <Show when={props.detail.conflicts.length > 0} fallback={<p>{t("value-empty")}</p>}>
           <ul class="admin-consignment-collisions__list">
@@ -164,36 +173,28 @@ function levelText(level: EquipmentLevel): string {
 function Equipment(props: { readonly equipment: EquipmentView }): JSX.Element {
   return (
     <section
-      class="admin-panel admin-consignment-equipment"
+      class="ui-panel admin-consignment-equipment"
       aria-labelledby="consignment-equipment-title"
     >
-      <header class="admin-consignment-equipment__header">
+      <header class="ui-panel__header admin-consignment-equipment__header">
         <div class="admin-consignment-equipment__identity">
           <div class="admin-consignment-equipment__title-row">
-            <h2 id="consignment-equipment-title" class="admin-consignment-equipment__title">
+            <h2 id="consignment-equipment-title" class="ui-panel__title">
               {props.equipment.name}
             </h2>
             <div class="admin-consignment-equipment__badges">
               <span
-                class={[
-                  "admin-consignment-equipment__badge",
-                  {
-                    "admin-consignment-equipment__badge--warn":
-                      props.equipment.level.kind === "soulbound",
-                  },
-                ]}
+                class={badgeClass(props.equipment.level.kind === "soulbound" ? "warn" : "neutral")}
               >
                 {props.equipment.category} · {levelText(props.equipment.level)}
               </span>
               <Show when={!props.equipment.tradeable && props.equipment.level.kind !== "soulbound"}>
-                <span class="admin-consignment-equipment__badge admin-consignment-equipment__badge--warn">
-                  {t("consignment-not-tradeable")}
-                </span>
+                <span class={badgeClass("warn")}>{t("consignment-not-tradeable")}</span>
               </Show>
             </div>
           </div>
           <Show when={props.equipment.alt_name}>
-            {(name) => <p class="admin-consignment-equipment__alt">{name()}</p>}
+            {(name) => <p class="ui-panel__note">{name()}</p>}
           </Show>
         </div>
         <div class="admin-consignment-equipment__observed">
@@ -207,26 +208,26 @@ function Equipment(props: { readonly equipment: EquipmentView }): JSX.Element {
       </header>
       <Show
         when={props.equipment.stat_groups.length > 0}
-        fallback={<p class="admin-consignment-equipment__empty">{t("value-empty")}</p>}
+        fallback={<p class="ui-panel__note">{t("value-empty")}</p>}
       >
         <div class="admin-consignment-equipment__groups">
           <For each={props.equipment.stat_groups} keyed={false}>
             {(group) => (
-              <section class="admin-consignment-equipment__group">
-                <h3 class="admin-consignment-equipment__group-title">{group().name}</h3>
+              <section class="ui-panel ui-panel--raised">
+                <h3 class="ui-panel__title admin-consignment-equipment__group-title">
+                  {group().name}
+                </h3>
                 <Show
                   when={group().stats.length > 0}
-                  fallback={<p class="admin-consignment-equipment__empty">{t("value-empty")}</p>}
+                  fallback={<p class="ui-panel__note">{t("value-empty")}</p>}
                 >
-                  <dl class="admin-consignment-equipment__stats">
+                  <dl class="ui-kv ui-kv--stat">
                     <For each={group().stats} keyed={false}>
                       {(stat) => (
-                        <div class="admin-consignment-equipment__stat">
-                          <dt class="admin-consignment-equipment__stat-name">{stat().name}</dt>
-                          <dd class="admin-consignment-equipment__stat-value">
-                            <span class="admin-consignment-equipment__stat-current">
-                              {stat().value}
-                            </span>
+                        <div class="ui-kv__row">
+                          <dt class="ui-kv__term">{stat().name}</dt>
+                          <dd class="ui-kv__value">
+                            {stat().value}
                             <Show when={stat().base !== null}>
                               {" "}
                               <span class="admin-consignment-equipment__stat-base">

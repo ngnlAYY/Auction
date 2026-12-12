@@ -3,7 +3,9 @@
 // 每个闭集取值都有固定的 Fluent 键；解码已拒绝闭集外的值，这里只兜底原样显示。键映射与
 // 取译文分开，单元测试据此核对契约闭集逐项有译文、五种语言键集合一致。
 
+import type { ADMIN_SETTLEMENT_RETURN_STATUSES } from "@auction/contracts/dto/admin/returns";
 import { compareText } from "@auction/web-shared/text";
+import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 import { t } from "@auction/web-shared/ui/i18n";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import { tableValue } from "../label-table";
@@ -27,6 +29,30 @@ function keyTable(table: Readonly<Record<string, string>>): (value: string) => s
 }
 
 export const statusKey = keyTable(STATUS_KEYS);
+
+// 退件状态的语气：需要人工核对的 danger，等待中的 warn，已结案中性。
+const STATUS_TONES = {
+  quarantined: "danger",
+  take_unknown: "danger",
+  awaiting_decision: "warn",
+  recheck_pending: "warn",
+  take_pending: "warn",
+  resend_pending: "warn",
+  held: "neutral",
+  resent: "neutral",
+  inbox_closed: "neutral",
+  reviewed: "neutral",
+} satisfies Record<(typeof ADMIN_SETTLEMENT_RETURN_STATUSES)[number], BadgeTone>;
+
+/** 退件状态的徽标语气；闭集外的值按中性显示。 */
+export function returnStatusTone(status: string): BadgeTone {
+  return tableValue<BadgeTone>(STATUS_TONES, status) ?? "neutral";
+}
+
+/** 退件状态徽标的类名。 */
+export function returnStatusBadgeClass(status: string): string {
+  return badgeClass(returnStatusTone(status));
+}
 
 const MATCH_KEYS = {
   untrusted: "settlement-return-match-untrusted",

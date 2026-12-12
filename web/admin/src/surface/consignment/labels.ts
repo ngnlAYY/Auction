@@ -10,7 +10,7 @@ import type {
   ListingStateV2,
   ListingViewV2,
 } from "@auction/contracts/dto/public/consignment/listing-v2";
-import { unreachable } from "@auction/web-shared/result";
+import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 
 const MODE_KEYS = {
   direct: "consignment-direct",
@@ -143,25 +143,27 @@ export function listingWriteErrorKey(code: string): string | null {
   return isMappedWriteCode(code) ? WRITE_ERROR_KEYS[code] : null;
 }
 
-/** 挂单有效状态对应的徽章语义修饰类。 */
+// 每个挂单有效状态都有语气：可成交 ok，等待与挂起 warn，被拒 danger，其余终止或未定 neutral。
+const LISTING_STATE_TONES = {
+  available: "ok",
+  deposit_accepted: "ok",
+  displayed: "ok",
+  awaiting_deposit: "warn",
+  sale_pending: "warn",
+  held_off_market: "warn",
+  withdrawal_pending: "warn",
+  rejected: "danger",
+  resolving: "neutral",
+  expired: "neutral",
+  closed: "neutral",
+} satisfies Record<ListingStateV2, BadgeTone>;
+
+/** 挂单有效状态的徽标语气。 */
+export function listingStateTone(state: ListingStateV2): BadgeTone {
+  return LISTING_STATE_TONES[state];
+}
+
+/** 挂单有效状态对应的徽标类名。 */
 export function listingStateBadgeClass(state: ListingStateV2): string {
-  switch (state) {
-    case "available":
-    case "deposit_accepted":
-    case "displayed":
-      return "admin-dashboard-badge admin-dashboard-badge--ok";
-    case "awaiting_deposit":
-    case "sale_pending":
-    case "held_off_market":
-    case "withdrawal_pending":
-      return "admin-dashboard-badge admin-dashboard-badge--warn";
-    case "rejected":
-      return "admin-dashboard-badge admin-dashboard-badge--error";
-    case "resolving":
-    case "expired":
-    case "closed":
-      return "admin-dashboard-badge admin-dashboard-badge--neutral";
-    default:
-      return unreachable(state);
-  }
+  return badgeClass(listingStateTone(state));
 }

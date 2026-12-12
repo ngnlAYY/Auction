@@ -124,7 +124,7 @@ export function DraftFeedback(props: {
       fallback={
         <>
           <Show when={failureMessage() !== null}>
-            <p role="alert" class="action-feedback action-feedback--error">
+            <p role="alert" class="ui-field-message ui-field-message--error">
               {failureMessage() ?? ""}
             </p>
           </Show>
@@ -133,7 +133,7 @@ export function DraftFeedback(props: {
               <p role="status">{t("admin-record-refresh-loading")}</p>
             </Match>
             <Match when={failedCode() !== null}>
-              <p role="alert" class="action-feedback action-feedback--error">
+              <p role="alert" class="ui-field-message ui-field-message--error">
                 {t("admin-record-refresh-failed", {
                   detail: adminApiErrorMessage(failedCode() ?? ""),
                 })}
@@ -143,7 +143,7 @@ export function DraftFeedback(props: {
         </>
       }
     >
-      <p role="alert" class="action-feedback action-feedback--error">
+      <p role="alert" class="ui-field-message ui-field-message--error">
         {t("admin-record-stale")}
       </p>
     </Show>
@@ -173,7 +173,7 @@ export function DraftRefreshButton(props: {
   return (
     <button
       type="button"
-      class={props.conflict ? "admin-btn-primary" : ""}
+      class={props.conflict ? "ui-button ui-button--primary" : ""}
       disabled={loading()}
       onClick={() => {
         if (loading()) {

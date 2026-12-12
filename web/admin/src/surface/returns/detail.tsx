@@ -12,8 +12,8 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import type { Result } from "@auction/web-shared/result";
-import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import type { JSX } from "@solidjs/web";
@@ -25,6 +25,7 @@ import { PendingCommandsContext } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { type AdminActionFeedback, adminApiErrorMessage } from "../presentation";
+import { RecordLoadFailure } from "../record-load-failure";
 import { ActionSection } from "./actions";
 import {
   CustodySection,
@@ -135,53 +136,48 @@ function ReturnDetailPage(props: ReturnDetailPageProps): JSX.Element {
         class="admin-settlement-return-detail"
         aria-labelledby="settlement-return-detail-title"
       >
-        <div class="admin-settlement-return-detail__head">
-          <h1 id="settlement-return-detail-title" tabindex="-1">
-            {t("settlement-return-detail-title")}
-          </h1>
-          <Link href="/settlement-returns" class="admin-settlement-return-detail__back">
-            {t("settlement-return-detail-back")}
-          </Link>
-          <Show when={canRefresh()}>
-            <button type="button" onClick={() => advanceCommandReload(refresh)}>
-              {t("settlement-return-refresh-case")}
-            </button>
-          </Show>
-        </div>
+        <PageHeader
+          title={t("settlement-return-detail-title")}
+          headingId="settlement-return-detail-title"
+          focusable={true}
+          back={{ label: t("settlement-return-detail-back"), href: "/settlement-returns" }}
+          actions={
+            <Show when={canRefresh()}>
+              <button class="ui-button" type="button" onClick={() => advanceCommandReload(refresh)}>
+                {t("settlement-return-refresh-case")}
+              </button>
+            </Show>
+          }
+        />
         <PendingCommandPanel owner={commands} />
         {/* 案件详情重读会卸载动作区，处理回执仍须保留。 */}
         <div role="status">
           <Show when={notice()?.kind === "success"}>
-            <p class="action-feedback action-feedback--success">
+            <p class="ui-field-message ui-field-message--success">
               {t("settlement-return-action-success")}
             </p>
           </Show>
         </div>
         <Show when={noticeError()}>
           {(error) => (
-            <p class="action-feedback action-feedback--error" role="alert">
+            <p class="ui-field-message ui-field-message--error" role="alert">
               {adminApiErrorMessage(error().code)}
             </p>
           )}
         </Show>
         <Switch fallback={null}>
           <Match when={invalidIdView()}>
-            <AsyncState
-              kind="error"
-              title={adminApiErrorMessage("invalid_settlement_return_id")}
-              detail=""
-            />
+            <AsyncState kind="error" title={adminApiErrorMessage("invalid_settlement_return_id")} />
           </Match>
           <Match when={loadingView()}>
-            <AsyncState kind="loading" title={t("settlement-return-detail-loading")} detail="" />
+            <AsyncState kind="loading" title={t("settlement-return-detail-loading")} />
           </Match>
           <Match when={errorView()}>
             {(error) => (
-              <AsyncState
-                kind="error"
-                title={adminApiErrorMessage(error().code)}
-                detail=""
-                retryLabel={t("admin-retry")}
+              <RecordLoadFailure
+                code={error().code}
+                message={adminApiErrorMessage(error().code)}
+                back={{ label: t("settlement-return-detail-back"), href: "/settlement-returns" }}
                 onRetry={() => advanceCommandReload(refresh)}
               />
             )}
@@ -191,13 +187,13 @@ function ReturnDetailPage(props: ReturnDetailPageProps): JSX.Element {
               <>
                 {/* 待重新核验但没有能读取该世界 MoogleMail 的在线 Worker：说明案件为何不前进。 */}
                 <Show when={loadedDetail().recheck_unavailable}>
-                  <p class="action-feedback action-feedback--error" role="note">
+                  <p class="ui-field-message ui-field-message--error" role="note">
                     {t("settlement-return-recheck-unavailable")}
                   </p>
                 </Show>
                 {/* 待领回但没有 Worker 能以数据库凭据身份执行该世界的 Take：说明案件为何不前进。 */}
                 <Show when={loadedDetail().take_unavailable}>
-                  <p class="action-feedback action-feedback--error" role="note">
+                  <p class="ui-field-message ui-field-message--error" role="note">
                     {t("settlement-return-take-unavailable")}
                   </p>
                 </Show>

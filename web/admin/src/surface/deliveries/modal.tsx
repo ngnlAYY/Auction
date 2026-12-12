@@ -42,13 +42,9 @@ export function DeliveryModal(props: DeliveryModalProps): JSX.Element {
         </Dialog>
       }
     >
-      <style>
-        {"dialog.admin-delivery-modal:modal { overscroll-behavior: contain; }\n" +
-          "dialog.admin-delivery-modal::backdrop { overflow: hidden; overscroll-behavior: contain; background: var(--color-overlay); }"}
-      </style>
       <dialog
         id={props.dialogId}
-        class="ui-dialog__panel admin-delivery-modal"
+        class="ui-dialog__panel"
         aria-labelledby={titleId()}
         ref={(element) => {
           dialogElement = element;
@@ -57,6 +53,9 @@ export function DeliveryModal(props: DeliveryModalProps): JSX.Element {
           if (props.busy) {
             event.preventDefault();
           } else {
+            // 与关闭键同一路径：先显式 close 让浏览器还焦，再卸载。
+            event.preventDefault();
+            closeDeliveryModal(props.dialogId);
             props.onCancel();
           }
         }}
@@ -67,7 +66,7 @@ export function DeliveryModal(props: DeliveryModalProps): JSX.Element {
           </h2>
           <button
             type="button"
-            class="ui-dialog__close"
+            class="ui-overlay-close"
             disabled={props.busy}
             autofocus={true}
             onClick={() => {

@@ -3,9 +3,9 @@
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
-import { Link } from "@auction/web-shared/router";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -53,13 +53,12 @@ export function AdminLotTable(props: AdminLotTableProps): JSX.Element {
   });
 
   return (
-    <section class="admin-auction-page" aria-labelledby="auction-title">
-      <h1 id="auction-title">
-        {t("page-auction-lots-title", { auction: props.page.auction.sequence })}
-      </h1>
-      <p class="admin-auction-intro">
-        <Link href="/auctions">{t("admin-lots-back")}</Link>
-      </p>
+    <section class="ui-page" aria-labelledby="auction-title">
+      <PageHeader
+        title={t("page-auction-lots-title", { auction: props.page.auction.sequence })}
+        headingId="auction-title"
+        back={{ label: t("admin-lots-back"), href: "/auctions" }}
+      />
       <section>
         <Show
           when={
@@ -76,9 +75,9 @@ export function AdminLotTable(props: AdminLotTableProps): JSX.Element {
           direction={props.direction}
           onSortChange={props.onSortChange}
         />
-        <div class="admin-auction-table-wrap admin-auction-lot-table-wrap">
+        <div class="ui-table-wrap">
           <table
-            class="admin-auction-table admin-auction-lot-table admin-card-table"
+            class="ui-table ui-card-table"
             aria-label={t("page-auction-lots-title", { auction: props.page.auction.sequence })}
           >
             <TableColumns layout="admin-lots" widths={[7, 28, 10, 7, 9, 9, 12, 18]} />
@@ -144,7 +143,7 @@ export function AdminLotTable(props: AdminLotTableProps): JSX.Element {
           </table>
         </div>
         <Show when={isEmpty()}>
-          <AsyncState kind="empty" title={t("admin-lots-empty")} detail="" />
+          <AsyncState kind="empty" title={t("admin-lots-empty")} />
         </Show>
         <AdminPager
           pagination={props.pagination}

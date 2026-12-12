@@ -180,14 +180,15 @@ export function SentProofDialog(props: {
           submitProof(detail().delivery.id, fence(), draft, review, props.onSubmit);
         }}
       >
-        <p class="admin-panel__note">{t("delivery-sent-proof-help")}</p>
+        <p class="ui-panel__note">{t("delivery-sent-proof-help")}</p>
         <Show when={blocked()}>
-          <p id="admin-sent-proof-occupied" class="admin-panel__note">
+          <p id="admin-sent-proof-occupied" class="ui-panel__note">
             {t("delivery-command-occupied")}
           </p>
         </Show>
         <label for="delivery-sent-evidence">{t("delivery-sent-proof-evidence")}</label>
         <select
+          class="ui-input ui-input--select"
           id="delivery-sent-evidence"
           name="evidence_reference"
           disabled={disabled()}
@@ -222,34 +223,46 @@ export function SentProofDialog(props: {
         </select>
         {fieldError(localIssue(), "delivery-sent-evidence")}
         <Show when={missingIds()}>
-          <p id="delivery-sent-evidence-missing-ids" class="admin-panel__note">
+          <p id="delivery-sent-evidence-missing-ids" class="ui-panel__note">
             {t("delivery-sent-proof-missing-observed-ids")}
           </p>
         </Show>
         <dl
-          class="admin-delivery-sent-proof__grid"
+          class="ui-kv"
           id="delivery-sent-evidence-summary"
           tabindex="-1"
           aria-describedby={
             fieldErrorId(localIssue(), "delivery-sent-evidence-summary") ?? undefined
           }
         >
-          <dt>{t("delivery-sent-proof-world")}</dt>
-          <dd>{world() ?? t("value-empty")}</dd>
-          <dt>{t("delivery-sent-proof-mid")}</dt>
-          <dd>{mid() ?? t("value-empty")}</dd>
-          <dt>{t("delivery-sent-proof-recipient")}</dt>
-          <dd>{recipient() ?? t("value-empty")}</dd>
-          <dt>{t("delivery-sent-proof-subject")}</dt>
-          <dd>{subject() ?? t("value-empty")}</dd>
-          <dt>{t("delivery-sent-proof-original-digest")}</dt>
-          <dd>
-            <code>{originalDigest() ?? t("value-empty")}</code>
-          </dd>
-          <dt>{t("delivery-sent-proof-observed-digest")}</dt>
-          <dd>
-            <code>{observedDigest() ?? t("value-empty")}</code>
-          </dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("delivery-sent-proof-world")}</dt>
+            <dd class="ui-kv__value">{world() ?? t("value-empty")}</dd>
+          </div>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("delivery-sent-proof-mid")}</dt>
+            <dd class="ui-kv__value">{mid() ?? t("value-empty")}</dd>
+          </div>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("delivery-sent-proof-recipient")}</dt>
+            <dd class="ui-kv__value">{recipient() ?? t("value-empty")}</dd>
+          </div>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("delivery-sent-proof-subject")}</dt>
+            <dd class="ui-kv__value">{subject() ?? t("value-empty")}</dd>
+          </div>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("delivery-sent-proof-original-digest")}</dt>
+            <dd class="ui-kv__value">
+              <code>{originalDigest() ?? t("value-empty")}</code>
+            </dd>
+          </div>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("delivery-sent-proof-observed-digest")}</dt>
+            <dd class="ui-kv__value">
+              <code>{observedDigest() ?? t("value-empty")}</code>
+            </dd>
+          </div>
         </dl>
         {fieldError(localIssue(), "delivery-sent-evidence-summary")}
         <div class="admin-delivery-sent-proof__grid">
@@ -266,12 +279,15 @@ export function SentProofDialog(props: {
             </Show>
           </dl>
         </div>
-        <dl class="admin-delivery-sent-proof__grid">
-          <dt>{t("delivery-sent-proof-ids-comparison")}</dt>
-          <dd>{idsComparisonText(idsMatch())}</dd>
+        <dl class="ui-kv">
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("delivery-sent-proof-ids-comparison")}</dt>
+            <dd class="ui-kv__value">{idsComparisonText(idsMatch())}</dd>
+          </div>
         </dl>
         <label for="delivery-sent-sender-name">{t("delivery-sent-proof-sender-name")}</label>
         <input
+          class="ui-input"
           id="delivery-sent-sender-name"
           name="sender_name"
           type="text"
@@ -290,6 +306,7 @@ export function SentProofDialog(props: {
         {fieldError(localIssue(), "delivery-sent-sender-name")}
         <label for="delivery-sent-sender-uid">{t("delivery-sent-proof-sender-uid")}</label>
         <input
+          class="ui-input"
           id="delivery-sent-sender-uid"
           name="sender_uid"
           type="text"
@@ -307,6 +324,7 @@ export function SentProofDialog(props: {
         {fieldError(localIssue(), "delivery-sent-sender-uid")}
         <label for="delivery-sent-minute">{t("delivery-sent-proof-sent-minute")}</label>
         <input
+          class="ui-input"
           id="delivery-sent-minute"
           name="sent_minute"
           type="datetime-local"
@@ -330,6 +348,7 @@ export function SentProofDialog(props: {
           {t("delivery-sent-proof-remaining-credits")}
         </label>
         <input
+          class="ui-input"
           id="delivery-sent-remaining-credits"
           name="remaining_credits"
           type="number"
@@ -354,6 +373,7 @@ export function SentProofDialog(props: {
         {fieldError(localIssue(), "delivery-sent-remaining-credits")}
         <label for="delivery-sent-cod-pending">{t("delivery-sent-proof-cod-pending")}</label>
         <input
+          class="ui-input"
           id="delivery-sent-cod-pending"
           name="cod_pending"
           type="number"
@@ -391,6 +411,7 @@ export function SentProofDialog(props: {
         <Show when={current().collected}>
           <label for="delivery-sent-receipt">{t("delivery-sent-proof-receipt")}</label>
           <textarea
+            class="ui-input"
             id="delivery-sent-receipt"
             name="receipt"
             rows="3"
@@ -407,6 +428,7 @@ export function SentProofDialog(props: {
         </Show>
         <label for="delivery-sent-reason">{t("delivery-sent-proof-reason")}</label>
         <textarea
+          class="ui-input"
           id="delivery-sent-reason"
           name="reason"
           rows="3"
@@ -421,24 +443,34 @@ export function SentProofDialog(props: {
         />
         <Show when={reasonError()}>
           {(error) => (
-            <p id="delivery-sent-reason-error" class="action-feedback action-feedback--error">
+            <p id="delivery-sent-reason-error" class="ui-field-message ui-field-message--error">
               {error()}
             </p>
           )}
         </Show>
-        <p class="admin-panel__note">{t("delivery-sent-proof-note")}</p>
-        <div class="admin-shell__dialog-actions">
+        <p class="ui-panel__note">{t("delivery-sent-proof-note")}</p>
+        <div class="ui-dialog__actions">
           <button
+            class="ui-button"
             type="button"
             disabled={disabled() || reviewState().pending || missingIds()}
             onClick={() => triggerPreview()}
           >
             {previewLabel()}
           </button>
-          <button type="button" disabled={props.busy} onClick={() => props.onCancel()}>
+          <button
+            class="ui-button"
+            type="button"
+            disabled={props.busy}
+            onClick={() => props.onCancel()}
+          >
             {t("delivery-cancel")}
           </button>
-          <button type="submit" class="admin-btn-primary" disabled={disabled() || !canConfirm()}>
+          <button
+            type="submit"
+            class="ui-button ui-button--primary"
+            disabled={disabled() || !canConfirm()}
+          >
             {confirmLabel()}
           </button>
         </div>
@@ -477,7 +509,7 @@ function fieldError(issue: SentProofIssue | null, field: string): JSX.Element {
   const current = issue !== null && sentProofIssueFieldId(issue) === field ? issue : null;
   return (
     <Show when={current !== null}>
-      <p id={`${field}-error`} class="action-feedback action-feedback--error">
+      <p id={`${field}-error`} class="ui-field-message ui-field-message--error">
         {current === null ? "" : sentProofIssueMessage(current)}
       </p>
     </Show>

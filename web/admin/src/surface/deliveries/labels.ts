@@ -3,6 +3,7 @@
 import type { AdminDeliveryActionBlocker } from "@auction/contracts/dto/admin/delivery";
 import { unreachable } from "@auction/web-shared/result";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 import { t } from "@auction/web-shared/ui/i18n";
 
 import { MAX_DELIVERY_REASON_BYTES, validDeliveryReason } from "../../api/delivery";
@@ -103,6 +104,29 @@ const DELIVERY_STATUS_KEYS = {
   failed: "delivery-status-failed",
   manual_reconcile: "delivery-status-manual",
 } satisfies Record<DeliveryStatus, string>;
+
+// 每个投递状态都有语气：终态成功 ok、失败 danger、待人工对账 warn，其余在途状态 info。
+const DELIVERY_STATUS_TONES = {
+  prepared: "info",
+  pending: "info",
+  claimed: "info",
+  sending: "info",
+  succeeded: "ok",
+  failed: "danger",
+  manual_reconcile: "warn",
+} satisfies Record<DeliveryStatus, BadgeTone>;
+
+/** 投递状态的徽标语气；未知状态按中性显示。 */
+export function deliveryStatusTone(status: string): BadgeTone {
+  return Object.hasOwn(DELIVERY_STATUS_TONES, status)
+    ? DELIVERY_STATUS_TONES[status as DeliveryStatus]
+    : "neutral";
+}
+
+/** 投递状态徽标的类名；语气由 `deliveryStatusTone` 决定。 */
+export function deliveryStatusBadgeClass(status: string): string {
+  return badgeClass(deliveryStatusTone(status));
+}
 
 /** 投递状态标签；未知状态返回原文。 */
 export function deliveryStatusLabel(status: string): string {

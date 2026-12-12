@@ -41,11 +41,8 @@ export function MailIntakeTable(props: MailIntakeTableProps): JSX.Element {
   });
   return (
     <>
-      <div class="admin-shell__table-wrap">
-        <table
-          class="admin-shell__table admin-mail-table admin-card-table"
-          aria-label={t("admin-mail-intake-title")}
-        >
+      <div class="ui-table-wrap">
+        <table class="ui-table ui-card-table" aria-label={t("admin-mail-intake-title")}>
           {/* 列序：邮件 ID、世界、发件人、标题、类型、状态、错误、原始信息、时间；比例总和为 100%。 */}
           <TableColumns layout="admin-mails" widths={[11, 7, 11, 13, 8, 9, 12, 9, 20]} />
           <thead>
@@ -93,7 +90,7 @@ export function MailIntakeTable(props: MailIntakeTableProps): JSX.Element {
         </table>
       </div>
       <Show when={isEmpty()}>
-        <AsyncState kind="empty" title={t("admin-mail-empty")} detail="" />
+        <AsyncState kind="empty" title={t("admin-mail-empty")} />
       </Show>
       <AdminPager
         pagination={props.pagination}
@@ -134,7 +131,7 @@ function MailIntakeRow(props: MailIntakeRowProps): JSX.Element {
   );
   return (
     <tr class="admin-mail__row">
-      <td class="admin-card-table__full" data-label={t("admin-mail-external-id")}>
+      <td class="ui-card-table__full" data-label={t("admin-mail-external-id")}>
         <button
           class="admin-mail__detail-trigger"
           type="button"
@@ -142,9 +139,7 @@ function MailIntakeRow(props: MailIntakeRowProps): JSX.Element {
           aria-label={detailLabel()}
           onClick={() => props.onSelect(intakeId())}
         >
-          <span class="shared-truncated-text shared-truncated-text--compact">
-            {props.intake.external_mail_id}
-          </span>
+          <span class="ui-code ui-code--muted">{props.intake.external_mail_id}</span>
         </button>
       </td>
       <td data-label={t("admin-mail-intake-world")}>
@@ -153,7 +148,7 @@ function MailIntakeRow(props: MailIntakeRowProps): JSX.Element {
       <td data-label={t("admin-mail-intake-from")}>
         <TruncatedText value={sender()} size="compact" />
       </td>
-      <td class="admin-card-table__full" data-label={t("admin-mail-intake-subject")}>
+      <td class="ui-card-table__full" data-label={t("admin-mail-intake-subject")}>
         <TruncatedText value={subject()} size="wide" />
       </td>
       <td data-label={t("admin-mail-intake-kind")}>
@@ -161,11 +156,11 @@ function MailIntakeRow(props: MailIntakeRowProps): JSX.Element {
       </td>
       <td data-label={t("admin-mail-intake-status")}>
         <span class={mailStatusClass(props.intake.status)}>
-          <TruncatedText value={mailStatusLabel(props.intake.status)} size="compact" />
+          {mailStatusLabel(props.intake.status)}
         </span>
       </td>
       <td
-        class="admin-card-table__full"
+        class="ui-card-table__full"
         data-label={t("admin-mail-intake-error")}
         data-empty={decision() === "" ? "true" : undefined}
       >

@@ -58,14 +58,13 @@ export function AdminProxyHistory(props: AdminProxyHistoryProps): JSX.Element {
       <div class="admin-auction-proxy">
         <Switch>
           <Match when={view().kind === "loading"}>
-            <AsyncState kind="loading" title={t("admin-lots-proxy-loading")} detail="" />
+            <AsyncState kind="loading" title={t("admin-lots-proxy-loading")} />
           </Match>
           <Match when={loadError()}>
             {(error) => (
               <AsyncState
                 kind="error"
                 title={adminApiErrorMessage(error().code)}
-                detail=""
                 retryLabel={t("admin-lots-retry")}
                 onRetry={() => advanceCommandReload(props.reloadGeneration)}
               />
@@ -81,8 +80,13 @@ export function AdminProxyHistory(props: AdminProxyHistoryProps): JSX.Element {
             )}
           </Match>
         </Switch>
-        <div class="admin-shell__dialog-actions">
-          <button type="button" autofocus onClick={() => props.selectedLot.set(null)}>
+        <div class="ui-dialog__actions">
+          <button
+            class="ui-button"
+            type="button"
+            autofocus
+            onClick={() => props.selectedLot.set(null)}
+          >
             {t("admin-lots-proxy-close")}
           </button>
         </div>
@@ -112,13 +116,10 @@ function AdminProxyHistoryTable(props: AdminProxyHistoryTableProps): JSX.Element
     <>
       <Show
         when={!empty()}
-        fallback={<AsyncState kind="empty" title={t("admin-lots-proxy-empty")} detail="" />}
+        fallback={<AsyncState kind="empty" title={t("admin-lots-proxy-empty")} />}
       >
-        <div class="admin-auction-table-wrap">
-          <table
-            class="admin-auction-table admin-card-table"
-            aria-label={t("admin-lots-proxy-pagination")}
-          >
+        <div class="ui-table-wrap">
+          <table class="ui-table ui-card-table" aria-label={t("admin-lots-proxy-pagination")}>
             <TableColumns layout="admin-proxy-history" widths={[22, 18, 10, 12, 10, 28]} />
             <thead>
               <tr>

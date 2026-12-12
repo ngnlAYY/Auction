@@ -8,6 +8,7 @@ import { err } from "@auction/web-shared/result";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -126,13 +127,14 @@ export function page(): JSX.Element {
 
   return (
     <PendingCommandsContext value={pending}>
-      <section class="admin-users-page" aria-labelledby="admin-renames-title">
-        <h1 id="admin-renames-title">{t("page-renames-title")}</h1>
+      <section class="ui-page" aria-labelledby="admin-renames-title">
+        <PageHeader title={t("page-renames-title")} headingId="admin-renames-title" />
         <PendingCommandPanel owner={pending} />
         <div class="admin-users-renames-filter">
           <label for="rename-name">
             {t("admin-renames-name-filter")}
             <input
+              class="ui-input"
               id="rename-name"
               name="name"
               autocomplete="off"
@@ -152,20 +154,19 @@ export function page(): JSX.Element {
         </div>
         {/* 已确认的回滚在来源页交付，列表读取状态不影响回执展示。 */}
         <Show when={notice()?.kind === "success"}>
-          <p class="action-feedback action-feedback--success" role="status">
+          <p class="ui-field-message ui-field-message--success" role="status">
             {t("admin-renames-revert-success")}
           </p>
         </Show>
         <Switch fallback={null}>
           <Match when={view().kind === "loading"}>
-            <AsyncState kind="loading" title={t("admin-renames-loading")} detail="" />
+            <AsyncState kind="loading" title={t("admin-renames-loading")} />
           </Match>
           <Match when={loadError()}>
             {(error) => (
               <AsyncState
                 kind="error"
                 title={adminApiErrorMessage(error().code)}
-                detail=""
                 retryLabel={t("admin-retry")}
                 onRetry={() => advanceCommandReload(reload)}
               />
@@ -190,11 +191,11 @@ export function page(): JSX.Element {
                 }}
               />
               <Show when={current().renames.length === 0}>
-                <AsyncState kind="empty" title={t("admin-renames-empty")} detail="" />
+                <AsyncState kind="empty" title={t("admin-renames-empty")} />
               </Show>
               <Show when={revertError()}>
                 {(feedback) => (
-                  <p class="action-feedback action-feedback--error" role="alert">
+                  <p class="ui-field-message ui-field-message--error" role="alert">
                     {adminApiErrorMessage(feedback().code)}
                   </p>
                 )}
@@ -227,8 +228,9 @@ export function page(): JSX.Element {
                   to: rename().previous_username,
                 })}
               </p>
-              <div class="admin-shell__dialog-actions">
+              <div class="ui-dialog__actions">
                 <button
+                  class="ui-button"
                   type="button"
                   disabled={
                     pending.anyBusy() || pending.contains(userCommandEntity(rename().user_id))
@@ -238,6 +240,7 @@ export function page(): JSX.Element {
                   {t("admin-users-action-confirm")}
                 </button>
                 <button
+                  class="ui-button"
                   type="button"
                   autofocus={true}
                   disabled={pending.anyBusy()}
@@ -284,9 +287,9 @@ function RenameTable(props: {
         defaultOrderLabel={t("admin-sort-default-order")}
         onSortChange={props.onSortChange}
       />
-      <div class="admin-shell__table-wrap">
+      <div class="ui-table-wrap">
         <table
-          class="admin-shell__table admin-card-table"
+          class="ui-table ui-card-table"
           aria-busy={pending.anyBusy() ? "true" : "false"}
           aria-label={t("page-renames-title")}
         >
@@ -361,11 +364,12 @@ function RenameRow(props: {
           {(revertedAt) => <Time value={revertedAt()} />}
         </Show>
       </td>
-      <td class="admin-card-table__actions" data-label={t("admin-users-actions")}>
+      <td class="ui-card-table__actions" data-label={t("admin-users-actions")}>
         <Show
           when={props.rename.reverted_at !== null}
           fallback={
             <button
+              class="ui-button ui-button--sm"
               type="button"
               disabled={
                 pending.anyBusy() || pending.contains(userCommandEntity(props.rename.user_id))

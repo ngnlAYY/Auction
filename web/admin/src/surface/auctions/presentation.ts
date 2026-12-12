@@ -2,6 +2,7 @@
 
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
 import { utf8ByteLength } from "@auction/web-shared/text";
+import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 import { t } from "@auction/web-shared/ui/i18n";
 import { parseStrictRfc3339 } from "../../api/session-time";
 import { type LocalTimeError, parseLocalDatetime } from "../../api/validation";
@@ -19,6 +20,27 @@ const ADMIN_AUCTION_STATUS_LABELS: Readonly<Record<string, () => string>> = {
 
 export function adminAuctionStatusLabel(status: string): string {
   return tableValue(ADMIN_AUCTION_STATUS_LABELS, status)?.() ?? status;
+}
+
+// 场次状态的语气：竞拍中 ok，预览与终盘 info，结算中 warn，草稿、已结算与已取消中性。
+const ADMIN_AUCTION_STATUS_TONES = {
+  draft: "neutral",
+  preview: "info",
+  live: "ok",
+  final: "info",
+  settling: "warn",
+  settled: "neutral",
+  cancelled: "neutral",
+} satisfies Record<string, BadgeTone>;
+
+/** 场次状态的徽标语气；未知状态按中性显示。 */
+export function adminAuctionStatusTone(status: string): BadgeTone {
+  return tableValue<BadgeTone>(ADMIN_AUCTION_STATUS_TONES, status) ?? "neutral";
+}
+
+/** 场次状态徽标的类名。 */
+export function adminAuctionStatusBadgeClass(status: string): string {
+  return badgeClass(adminAuctionStatusTone(status));
 }
 
 export function currentTimeMillis(): number {

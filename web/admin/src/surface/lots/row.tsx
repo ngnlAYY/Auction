@@ -12,7 +12,7 @@ import type { AdminLot } from "../../api/lots";
 import { requirePendingCommands } from "../pending";
 import { formatAdminTime, lotStatusLabel } from "../presentation";
 import { type LotEdit, lotSnapshotFromLot, openLotEdit } from "./edit";
-import { equipmentDetails, submissionIdDisplay } from "./presentation";
+import { equipmentDetails, lotStatusBadgeClass, submissionIdDisplay } from "./presentation";
 import type { LotUpdateNotice } from "./state";
 
 /** 拍品列表行的安全投影、页面共享的选择状态与编辑草稿。 */
@@ -54,9 +54,9 @@ export function AdminLotRow(props: AdminLotRowProps): JSX.Element {
   return (
     <tr class="admin-lots__row">
       <td data-label={t("admin-lots-code")}>
-        <span class="admin-lots__code">{lotCode()}</span>
+        <span class="ui-code">{lotCode()}</span>
       </td>
-      <td class="admin-card-table__title" data-label={t("admin-lots-equipment")}>
+      <td class="ui-card-table__title" data-label={t("admin-lots-equipment")}>
         <TruncatedText
           value={equipmentDetails(props.lot.equipment_name, props.lot.equipment_attributes)}
           display={props.lot.equipment_name}
@@ -72,7 +72,7 @@ export function AdminLotRow(props: AdminLotRowProps): JSX.Element {
       <td data-label={t("admin-lots-submission")}>
         <Show
           when={submission()}
-          fallback={<span class="admin-lots__empty-value">{t("value-empty")}</span>}
+          fallback={<span class="ui-table__empty">{t("value-empty")}</span>}
         >
           {(value) => (
             <TruncatedText value={value().value} display={value().display} size="compact" />
@@ -80,7 +80,7 @@ export function AdminLotRow(props: AdminLotRowProps): JSX.Element {
         </Show>
       </td>
       <td class="admin-lots__status-cell" data-label={t("admin-lots-status")}>
-        <span class={["admin-auction-badge", `admin-lots__status--${props.lot.status}`]}>
+        <span class={lotStatusBadgeClass(props.lot.status)}>
           {lotStatusLabel(props.lot.status)}
         </span>
         <Show when={slowSchedule()}>
@@ -94,25 +94,22 @@ export function AdminLotRow(props: AdminLotRowProps): JSX.Element {
           )}
         </Show>
       </td>
-      <td
-        class="admin-auction-num admin-lots__start-price"
-        data-label={t("admin-lots-start-price")}
-      >
+      <td class="ui-table__num admin-lots__start-price" data-label={t("admin-lots-start-price")}>
         <span class="admin-lots__price-value">{formatCreditAmount(props.lot.start_price)}</span>
       </td>
-      <td class="admin-auction-num admin-lots__current-price" data-label={t("admin-lots-price")}>
+      <td class="ui-table__num admin-lots__current-price" data-label={t("admin-lots-price")}>
         <strong class="admin-lots__price-value">
           {formatCreditAmount(props.lot.current_price)}
         </strong>
       </td>
       <td
-        class="admin-lots__actions-cell admin-card-table__actions"
+        class="admin-lots__actions-cell ui-card-table__actions"
         data-label={t("admin-lots-actions")}
       >
         <div class="admin-auction-actions">
           <Show when={canUpdate()}>
             <button
-              class="admin-btn-primary"
+              class="ui-button ui-button--primary ui-button--sm"
               type="button"
               disabled={editDisabled()}
               onClick={() => {
@@ -124,7 +121,7 @@ export function AdminLotRow(props: AdminLotRowProps): JSX.Element {
               {t("admin-lots-reprice")}
             </button>
             <button
-              class="admin-btn-danger"
+              class="ui-button ui-button--danger ui-button--sm"
               type="button"
               disabled={editDisabled()}
               onClick={() => {
@@ -137,7 +134,7 @@ export function AdminLotRow(props: AdminLotRowProps): JSX.Element {
             </button>
           </Show>
           <button
-            class="admin-btn-secondary"
+            class="ui-button ui-button--sm"
             type="button"
             disabled={frozen()}
             onClick={() => {

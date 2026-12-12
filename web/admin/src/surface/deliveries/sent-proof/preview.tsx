@@ -186,7 +186,7 @@ export function PreviewPanel(props: {
     <Switch fallback={null}>
       <Match when={apiFailure()}>
         {(failure) => (
-          <p class="action-feedback action-feedback--error" role="alert">
+          <p class="ui-field-message ui-field-message--error" role="alert">
             {adminApiErrorMessage(failure().code)}
           </p>
         )}
@@ -200,7 +200,7 @@ export function PreviewPanel(props: {
               <Show
                 when={preview().eligible}
                 fallback={
-                  <p class="action-feedback action-feedback--error">
+                  <p class="ui-field-message ui-field-message--error">
                     {t("delivery-sent-proof-blocked")}
                   </p>
                 }
@@ -208,7 +208,7 @@ export function PreviewPanel(props: {
                 <p>{t("delivery-sent-proof-eligible")}</p>
               </Show>
               <Show when={preview().corrects_admin_failure}>
-                <p class="admin-panel__note">{t("delivery-sent-proof-corrects-failure")}</p>
+                <p class="ui-panel__note">{t("delivery-sent-proof-corrects-failure")}</p>
               </Show>
               <Show when={preview().blockers.length > 0}>
                 <ul class="admin-delivery-sent-proof__blockers">

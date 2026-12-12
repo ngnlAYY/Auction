@@ -116,7 +116,7 @@ export function DelistAction(props: {
       <div class="admin-consignment-actions">
         <button
           type="button"
-          class="admin-btn-danger"
+          class="ui-button ui-button--danger"
           disabled={!canSubmit()}
           onClick={() => {
             if (!canSubmit()) return;
@@ -136,6 +136,7 @@ export function DelistAction(props: {
             <form class="admin-consignment-actions__form" novalidate onSubmit={submit}>
               <label for="consignment-delist-reason">{t("consignment-delist-reason")}</label>
               <textarea
+                class="ui-input"
                 id="consignment-delist-reason"
                 required
                 autocomplete="off"
@@ -153,7 +154,7 @@ export function DelistAction(props: {
                 {(problem) => (
                   <p
                     id="consignment-reason-error"
-                    class="action-feedback action-feedback--error"
+                    class="ui-field-message ui-field-message--error"
                     role="alert"
                   >
                     {problem() === "required"
@@ -162,16 +163,16 @@ export function DelistAction(props: {
                   </p>
                 )}
               </Show>
-              <div class="admin-shell__dialog-actions">
+              <div class="ui-dialog__actions">
                 <button
-                  class="admin-btn-secondary"
+                  class="ui-button"
                   type="button"
                   disabled={props.commands.anyBusy() || preparing()}
                   onClick={cancel}
                 >
                   {t("settlement-return-cancel")}
                 </button>
-                <button class="admin-btn-primary" type="submit" disabled={!canSubmit()}>
+                <button class="ui-button ui-button--primary" type="submit" disabled={!canSubmit()}>
                   {t("settlement-return-confirm")}
                 </button>
               </div>

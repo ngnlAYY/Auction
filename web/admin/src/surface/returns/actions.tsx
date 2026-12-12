@@ -67,7 +67,7 @@ export function ActionSection(props: {
 
   return (
     <section
-      class="admin-panel admin-settlement-return-actions"
+      class="ui-panel admin-settlement-return-actions"
       aria-labelledby="settlement-return-actions-title"
     >
       <h2 id="settlement-return-actions-title">{t("settlement-return-actions-title")}</h2>
@@ -78,7 +78,7 @@ export function ActionSection(props: {
             <For each={buttons()} keyed={(button) => button.action}>
               {(button) => (
                 <button
-                  class="admin-btn-primary"
+                  class="ui-button ui-button--primary"
                   type="button"
                   disabled={!canOpen()}
                   onClick={() => {
@@ -99,7 +99,7 @@ export function ActionSection(props: {
           </div>
         }
       >
-        <p class="admin-panel__note">{t("settlement-return-actions-none")}</p>
+        <p class="ui-panel__note">{t("settlement-return-actions-none")}</p>
       </Show>
       <Show when={blockers().length > 0}>
         <h3>{t("settlement-return-blocked-title")}</h3>
@@ -215,17 +215,23 @@ function ConfirmDialog(props: {
       onClose={() => props.confirming.set(null)}
     >
       <p>{effect()}</p>
-      <dl class="admin-delivery-detail__grid">
-        <dt>{t("settlement-return-column-recipient")}</dt>
-        <dd>{recipient()}</dd>
-        <dt>{t("settlement-return-column-assets")}</dt>
-        <dd>{assets()}</dd>
-        <dt>{t("settlement-return-field-version")}</dt>
-        <dd>{expectedVersion()}</dd>
+      <dl class="ui-kv">
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-column-recipient")}</dt>
+          <dd class="ui-kv__value">{recipient()}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-column-assets")}</dt>
+          <dd class="ui-kv__value">{assets()}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("settlement-return-field-version")}</dt>
+          <dd class="ui-kv__value">{expectedVersion()}</dd>
+        </div>
       </dl>
-      <div class="admin-shell__dialog-actions">
+      <div class="ui-dialog__actions">
         <button
-          class="admin-btn-secondary"
+          class="ui-button"
           type="button"
           disabled={commands.anyBusy()}
           autofocus
@@ -233,7 +239,12 @@ function ConfirmDialog(props: {
         >
           {t("settlement-return-cancel")}
         </button>
-        <button class="admin-btn-primary" type="button" disabled={blocked()} onClick={submit}>
+        <button
+          class="ui-button ui-button--primary"
+          type="button"
+          disabled={blocked()}
+          onClick={submit}
+        >
           {t("settlement-return-confirm")}
         </button>
       </div>

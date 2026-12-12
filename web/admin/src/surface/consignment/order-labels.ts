@@ -8,7 +8,7 @@ import type {
   OrderStateV2,
   PaymentStageV2,
 } from "@auction/contracts/dto/public/consignment/order-v2";
-import { unreachable } from "@auction/web-shared/result";
+import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 
 const STATE_KEYS = {
   awaiting_payment: "consignment-order-state-awaiting-payment",
@@ -144,22 +144,24 @@ export const evidenceKeys = {
   action: (action: Evidence<"resolution">["action"]) => RESOLVE_ACTION_KEYS[action],
 };
 
-/** 订单状态对应的徽章语义修饰类。 */
+// 每个订单状态都有语气：完成 ok，等待与退款类 warn，需对账 danger，已取消 neutral。
+const ORDER_STATE_TONES = {
+  completed: "ok",
+  awaiting_payment: "warn",
+  awaiting_handoff: "warn",
+  awaiting_payout: "warn",
+  refunding: "warn",
+  withdrawing: "warn",
+  reconcile: "danger",
+  cancelled: "neutral",
+} satisfies Record<OrderStateV2, BadgeTone>;
+
+/** 订单状态的徽标语气。 */
+export function orderStateTone(state: OrderStateV2): BadgeTone {
+  return ORDER_STATE_TONES[state];
+}
+
+/** 订单状态对应的徽标类名。 */
 export function orderStateBadgeClass(state: OrderStateV2): string {
-  switch (state) {
-    case "completed":
-      return "admin-dashboard-badge admin-dashboard-badge--ok";
-    case "awaiting_payment":
-    case "awaiting_handoff":
-    case "awaiting_payout":
-    case "refunding":
-    case "withdrawing":
-      return "admin-dashboard-badge admin-dashboard-badge--warn";
-    case "reconcile":
-      return "admin-dashboard-badge admin-dashboard-badge--error";
-    case "cancelled":
-      return "admin-dashboard-badge admin-dashboard-badge--neutral";
-    default:
-      return unreachable(state);
-  }
+  return badgeClass(orderStateTone(state));
 }

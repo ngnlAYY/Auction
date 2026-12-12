@@ -3,7 +3,12 @@
 import { expect, test } from "bun:test";
 import { ok } from "@auction/web-shared/result";
 import { withUtc } from "./auction-time-fixture.test";
-import { parseLocalScheduleTime, validateSchedule } from "./presentation";
+import {
+  adminAuctionStatusBadgeClass,
+  adminAuctionStatusTone,
+  parseLocalScheduleTime,
+  validateSchedule,
+} from "./presentation";
 
 test("creation_requires_open_strictly_after_preview", () => {
   const now = Date.parse("2099-04-01T11:00:00Z");
@@ -28,3 +33,15 @@ test("schedule_still_requires_local_minute_input", () =>
       expect(parseLocalScheduleTime(input)).toEqual({ ok: false, error: "invalid_time" });
     }
   }));
+
+test("every_auction_status_has_a_tone_and_live_is_ok", () => {
+  const statuses = ["draft", "preview", "live", "final", "settling", "settled", "cancelled"];
+  for (const status of statuses) {
+    expect(["ok", "info", "warn", "danger", "neutral"], status).toContain(
+      adminAuctionStatusTone(status),
+    );
+  }
+  expect(adminAuctionStatusTone("live")).toBe("ok");
+  expect(adminAuctionStatusTone("unknown")).toBe("neutral");
+  expect(adminAuctionStatusBadgeClass("live")).toBe("ui-badge ui-badge--ok");
+});

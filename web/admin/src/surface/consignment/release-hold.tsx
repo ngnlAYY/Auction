@@ -112,7 +112,7 @@ export function ReleaseHoldAction(props: {
         <div class="admin-consignment-actions">
           <button
             type="button"
-            class="admin-btn-primary"
+            class="ui-button ui-button--primary"
             disabled={!canSubmit()}
             onClick={() => {
               if (!canSubmit()) return;
@@ -136,16 +136,20 @@ export function ReleaseHoldAction(props: {
                   void submit();
                 }}
               >
-                <div class="admin-shell__dialog-actions">
+                <div class="ui-dialog__actions">
                   <button
-                    class="admin-btn-secondary"
+                    class="ui-button"
                     type="button"
                     disabled={props.commands.anyBusy() || preparing()}
                     onClick={() => confirming.set(null)}
                   >
                     {t("settlement-return-cancel")}
                   </button>
-                  <button class="admin-btn-primary" type="submit" disabled={!canSubmit()}>
+                  <button
+                    class="ui-button ui-button--primary"
+                    type="submit"
+                    disabled={!canSubmit()}
+                  >
                     {t("settlement-return-confirm")}
                   </button>
                 </div>

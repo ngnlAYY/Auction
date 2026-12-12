@@ -64,20 +64,22 @@ export function PositionLossEntry(props: {
   return (
     <section class="admin-consignment-position" aria-labelledby="consignment-position-title">
       <h2 id="consignment-position-title">{t("consignment-position-title")}</h2>
-      <dl class="admin-consignment-facts">
-        <div>
-          <dt>{t("consignment-position-id")}</dt>
-          <dd>
+      <dl class="ui-kv">
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-position-id")}</dt>
+          <dd class="ui-kv__value">
             <code>{props.position.position_id}</code>
           </dd>
         </div>
-        <div>
-          <dt>{t("consignment-position-state")}</dt>
-          <dd>{t(POSITION_STATE_KEYS[props.position.state])}</dd>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-position-state")}</dt>
+          <dd class="ui-kv__value">{t(POSITION_STATE_KEYS[props.position.state])}</dd>
         </div>
-        <div>
-          <dt>{t("consignment-loss-generation")}</dt>
-          <dd>{props.position.generation === null ? "—" : String(props.position.generation)}</dd>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-loss-generation")}</dt>
+          <dd class="ui-kv__value">
+            {props.position.generation === null ? "—" : String(props.position.generation)}
+          </dd>
         </div>
       </dl>
       <Link href={lossCasePath(props.position.position_id)}>
@@ -228,6 +230,7 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
           <form class="admin-consignment-actions__form" novalidate onSubmit={submitProof}>
             <label for="loss-proof-source">{t("consignment-loss-proof-source")}</label>
             <input
+              class="ui-input"
               id="loss-proof-source"
               autocomplete="off"
               spellcheck={false}
@@ -244,6 +247,7 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
             />
             <label for="loss-proof-observation">{t("consignment-loss-proof-observation")}</label>
             <input
+              class="ui-input"
               id="loss-proof-observation"
               autocomplete="off"
               spellcheck={false}
@@ -260,6 +264,7 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
             />
             <label for="loss-proof-last-known">{t("consignment-loss-proof-last-known")}</label>
             <input
+              class="ui-input"
               id="loss-proof-last-known"
               autocomplete="off"
               spellcheck={false}
@@ -276,6 +281,7 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
             />
             <label for="loss-proof-note">{t("consignment-loss-note-field")}</label>
             <textarea
+              class="ui-input"
               id="loss-proof-note"
               autocomplete="off"
               spellcheck={false}
@@ -292,7 +298,7 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
               }}
             />
             <Problem id="loss-proof-error" problem={problem()} />
-            <button class="admin-btn-primary" type="submit" disabled={!canSubmit()}>
+            <button class="ui-button ui-button--primary" type="submit" disabled={!canSubmit()}>
               {t("consignment-loss-proof-submit")}
             </button>
           </form>
@@ -304,6 +310,7 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
               {t("consignment-loss-proof-recorded")} <code>{evidence().proof_id}</code>
             </p>
             <button
+              class="ui-button"
               type="button"
               disabled={!canSubmit()}
               onClick={() => {
@@ -319,6 +326,7 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
             </button>
             <label for="loss-confirm-reason">{t("consignment-loss-confirm-reason")}</label>
             <textarea
+              class="ui-input"
               id="loss-confirm-reason"
               autocomplete="off"
               spellcheck={false}
@@ -335,7 +343,7 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
               }}
             />
             <Problem id="loss-confirm-error" problem={problem()} />
-            <button class="admin-btn-danger" type="submit" disabled={!canSubmit()}>
+            <button class="ui-button ui-button--danger" type="submit" disabled={!canSubmit()}>
               {t("consignment-loss-confirm-submit")}
             </button>
           </form>
@@ -389,7 +397,7 @@ function Problem(props: {
   return (
     <Show when={message()}>
       {(text) => (
-        <p id={props.id} class="action-feedback action-feedback--error" role="alert">
+        <p id={props.id} class="ui-field-message ui-field-message--error" role="alert">
           {text()}
         </p>
       )}

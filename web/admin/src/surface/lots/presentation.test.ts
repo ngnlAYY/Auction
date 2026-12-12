@@ -1,7 +1,12 @@
 // 拍品编号和起拍价边界。
 
 import { expect, test } from "bun:test";
-import { adminLotCodeFor, parseStartPrice } from "./presentation";
+import {
+  adminLotCodeFor,
+  lotStatusBadgeClass,
+  lotStatusTone,
+  parseStartPrice,
+} from "./presentation";
 
 test("lot_codes_match_forum_prefixes_and_fall_back_to_lot", () => {
   expect(adminLotCodeFor("Two-Handed", 7)).toBe("Two07");
@@ -15,4 +20,19 @@ test("new_start_prices_stay_within_the_bid_range", () => {
   for (const input of ["0", "1000000001", "-1", "1.5", "99999999999999999999"]) {
     expect(parseStartPrice(input)).toBeNull();
   }
+});
+
+test("every_lot_status_has_a_tone_and_unknown_statuses_are_neutral", () => {
+  const expected = {
+    pending: "warn",
+    live: "ok",
+    sold: "ok",
+    unsold: "neutral",
+    withdrawn: "neutral",
+  } as const;
+  for (const [status, tone] of Object.entries(expected)) {
+    expect(lotStatusTone(status), status).toBe(tone);
+  }
+  expect(lotStatusTone("constructor")).toBe("neutral");
+  expect(lotStatusBadgeClass("live")).toBe("ui-badge ui-badge--ok");
 });

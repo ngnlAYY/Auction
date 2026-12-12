@@ -238,11 +238,11 @@ test("改名历史 GET 的 409 只表示未发送；明确写拒绝等列表恢�
         expect(notices(view, SUCCESS)).toHaveLength(0);
         expect(notices(view, READ_ERROR)).toHaveLength(1);
         const errors = () =>
-          byId(view.document, "admin-renames-title")
-            .parentElement?.querySelectorAll("p")
+          view.document
+            .querySelectorAll("p")
             .filter(
               (node) =>
-                node.getAttribute("role") === "alert" && node.matches(".action-feedback--error"),
+                node.getAttribute("role") === "alert" && node.matches(".ui-field-message--error"),
             ) ?? [];
         expect(errors()).toHaveLength(0);
         await input(byId(view.document, "rename-name"), "recover");

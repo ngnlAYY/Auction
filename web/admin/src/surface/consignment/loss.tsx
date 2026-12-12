@@ -12,9 +12,10 @@ import { ConsignmentUuidSchema } from "@auction/contracts/dto/public/consignment
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
-import { Link, type RoutePageProps } from "@auction/web-shared/router";
+import type { RoutePageProps } from "@auction/web-shared/router";
 import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -27,6 +28,7 @@ import { adminSessionWritesAllowed } from "../../api/session";
 import { useAdminSessionHost } from "../auth/shell";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
+import { RecordLoadFailure } from "../record-load-failure";
 import { useFocusField } from "../validation";
 import { consignmentErrorMessage } from "./presentation";
 
@@ -141,33 +143,30 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
   };
 
   return (
-    <section class="admin-consignment-detail" aria-labelledby="admin-loss-title">
-      <div class="admin-consignment-detail__header">
-        <h1 id="admin-loss-title" tabindex="-1">
-          {t("consignment-loss-title")}
-        </h1>
-        <Link class="admin-consignment-detail__back" href="/consignment">
-          {t("consignment-admin-title")}
-        </Link>
-        <Show when={projection()}>
-          <button type="button" onClick={() => advanceCommandReload(refresh)}>
-            {t("admin-record-refresh")}
-          </button>
-        </Show>
-      </div>
+    <section class="ui-page" aria-labelledby="admin-loss-title">
+      <PageHeader
+        title={t("consignment-loss-title")}
+        headingId="admin-loss-title"
+        focusable={true}
+        back={{ label: t("consignment-admin-title"), href: "/consignment" }}
+        actions={
+          <Show when={projection()}>
+            <button type="button" class="ui-button" onClick={() => advanceCommandReload(refresh)}>
+              {t("admin-record-refresh")}
+            </button>
+          </Show>
+        }
+      />
       <p>{t("consignment-loss-no-money")}</p>
       <Show when={feedback()}>{(notice) => <FeedbackPanel feedback={notice()} />}</Show>
       <PendingCommandPanel owner={commands} />
-      <Switch
-        fallback={<AsyncState kind="loading" title={t("dashboard-legacy-loading")} detail="" />}
-      >
+      <Switch fallback={<AsyncState kind="loading" title={t("consignment-loading")} />}>
         <Match when={loadError()}>
           {(error) => (
-            <AsyncState
-              kind="error"
-              title={consignmentErrorMessage(error())}
-              detail=""
-              retryLabel={t("admin-retry")}
+            <RecordLoadFailure
+              code={error()}
+              message={consignmentErrorMessage(error())}
+              back={{ label: t("consignment-admin-title"), href: "/consignment" }}
               onRetry={() => advanceCommandReload(refresh)}
             />
           )}
@@ -185,6 +184,7 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
                   <h2>{t("consignment-loss-record")}</h2>
                   <label for="loss-outcome">{t("consignment-loss-outcome-field")}</label>
                   <select
+                    class="ui-input ui-input--select"
                     id="loss-outcome"
                     value={outcome()}
                     onChange={(event) =>
@@ -196,6 +196,7 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
                   </select>
                   <label for="loss-basis">{t("consignment-loss-basis-field")}</label>
                   <input
+                    class="ui-input"
                     id="loss-basis"
                     type="text"
                     autocomplete="off"
@@ -210,6 +211,7 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
                   />
                   <label for="loss-note">{t("consignment-loss-note-field")}</label>
                   <textarea
+                    class="ui-input"
                     id="loss-note"
                     required
                     autocomplete="off"
@@ -233,14 +235,18 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
                     {(reason) => (
                       <p
                         id="loss-form-error"
-                        class="action-feedback action-feedback--error"
+                        class="ui-field-message ui-field-message--error"
                         role="alert"
                       >
                         {problemMessage(reason())}
                       </p>
                     )}
                   </Show>
-                  <button class="admin-btn-primary" type="submit" disabled={!canSubmit()}>
+                  <button
+                    class="ui-button ui-button--primary"
+                    type="submit"
+                    disabled={!canSubmit()}
+                  >
                     {t("consignment-loss-submit")}
                   </button>
                 </form>
@@ -266,7 +272,7 @@ function problemMessage(reason: "basis" | "required" | "invalid"): string {
 
 function CaseSummary(props: { readonly current: AdminLossCase }): JSX.Element {
   return (
-    <dl class="admin-consignment-facts">
+    <dl class="ui-kv">
       <Fact label="consignment-loss-case-id" value={props.current.case_id} code />
       <Fact label="consignment-loss-state" value={t(STATE_KEYS[props.current.state])} />
       <Fact label="consignment-loss-version" value={String(props.current.case_version)} />
@@ -285,9 +291,9 @@ function Fact(props: {
   readonly code?: boolean;
 }): JSX.Element {
   return (
-    <div>
-      <dt>{t(props.label)}</dt>
-      <dd>{props.code === true ? <code>{props.value}</code> : props.value}</dd>
+    <div class="ui-kv__row">
+      <dt class="ui-kv__term">{t(props.label)}</dt>
+      <dd class="ui-kv__value">{props.code === true ? <code>{props.value}</code> : props.value}</dd>
     </div>
   );
 }
@@ -327,14 +333,14 @@ function FeedbackPanel(props: { readonly feedback: Feedback }): JSX.Element {
     <Switch>
       <Match when={props.feedback.kind === "error" && props.feedback}>
         {(failure) => (
-          <p class="action-feedback action-feedback--error" role="alert">
+          <p class="ui-field-message ui-field-message--error" role="alert">
             {lossErrorMessage((failure() as { readonly code: string }).code)}
           </p>
         )}
       </Match>
       <Match when={props.feedback.kind === "recorded" && props.feedback}>
         {(done) => (
-          <p class="action-feedback" role="status">
+          <p class="ui-field-message" role="status">
             {t("consignment-loss-recorded", {
               version: String(
                 (done() as { readonly receipt: LossCaseOutcomeReceipt }).receipt.case_version,

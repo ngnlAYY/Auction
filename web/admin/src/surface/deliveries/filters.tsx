@@ -202,6 +202,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
       <label for="delivery-status">
         {t("delivery-filter")}
         <select
+          class="ui-input ui-input--select"
           id="delivery-status"
           value={props.status}
           onChange={(event) => props.onStatusChange(event.currentTarget.value)}
@@ -216,6 +217,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
         <label for="delivery-recipient">
           <span>{t("delivery-search-recipient")}</span>
           <input
+            class="ui-input"
             id="delivery-recipient"
             type="text"
             maxlength="256"
@@ -228,6 +230,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
         <label for="delivery-reference">
           <span>{t("delivery-search-reference")}</span>
           <input
+            class="ui-input"
             id="delivery-reference"
             type="text"
             maxlength="36"
@@ -243,6 +246,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
             <label for="delivery-template">
               <span>{t("delivery-template")}</span>
               <input
+                class="ui-input"
                 id="delivery-template"
                 type="text"
                 maxlength="64"
@@ -255,6 +259,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
             <label for="delivery-category">
               <span>{t("delivery-category")}</span>
               <select
+                class="ui-input ui-input--select"
                 id="delivery-category"
                 value={draft().category}
                 onChange={(event) =>
@@ -270,6 +275,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
             <label for="delivery-world">
               <span>{t("delivery-world")}</span>
               <select
+                class="ui-input ui-input--select"
                 id="delivery-world"
                 value={draft().world}
                 onChange={(event) =>
@@ -284,6 +290,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
             <label for={CREATED_FROM_FIELD}>
               <span>{t("delivery-created-from")}</span>
               <input
+                class="ui-input"
                 id={CREATED_FROM_FIELD}
                 type="datetime-local"
                 aria-invalid={fromError() === null ? "false" : "true"}
@@ -302,7 +309,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
               />
               <Show when={fromError()}>
                 {(issue) => (
-                  <small id="delivery-created-from-error" class="admin-field-error" role="alert">
+                  <small id="delivery-created-from-error" class="ui-field__error" role="alert">
                     {timeBoundError(issue())}
                   </small>
                 )}
@@ -311,6 +318,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
             <label for={CREATED_TO_FIELD}>
               <span>{t("delivery-created-to")}</span>
               <input
+                class="ui-input"
                 id={CREATED_TO_FIELD}
                 type="datetime-local"
                 aria-invalid={toError() === null && !rangeError() ? "false" : "true"}
@@ -335,13 +343,13 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
               />
               <Show when={toError()}>
                 {(issue) => (
-                  <small id="delivery-created-to-error" class="admin-field-error" role="alert">
+                  <small id="delivery-created-to-error" class="ui-field__error" role="alert">
                     {timeBoundError(issue())}
                   </small>
                 )}
               </Show>
               <Show when={rangeError()}>
-                <small id="delivery-created-range-error" class="admin-field-error" role="alert">
+                <small id="delivery-created-range-error" class="ui-field__error" role="alert">
                   {t("delivery-created-range")}
                 </small>
               </Show>
@@ -349,11 +357,11 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
           </div>
         </details>
         <div class="admin-delivery-search__actions">
-          <button class="admin-btn-primary" type="submit">
+          <button class="ui-button ui-button--primary" type="submit">
             {t("delivery-search-apply")}
           </button>
           <Show when={hasClearableFilters()}>
-            <button class="admin-btn-secondary" type="button" onClick={clearFilters}>
+            <button class="ui-button" type="button" onClick={clearFilters}>
               {t("admin-audit-clear")}
             </button>
           </Show>

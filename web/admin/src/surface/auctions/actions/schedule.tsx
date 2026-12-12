@@ -143,7 +143,7 @@ export function AdminAuctionScheduleDialog(props: AdminAuctionScheduleDialogProp
             onClose={onClose}
           >
             <form class="admin-auction-open" novalidate onSubmit={onSubmit}>
-              <p class="admin-panel__note">{t("admin-auctions-schedule-note")}</p>
+              <p class="ui-panel__note">{t("admin-auctions-schedule-note")}</p>
               <For each={SCHEDULE_FIELDS} keyed={false}>
                 {(field) => (
                   <ScheduleInputField
@@ -165,9 +165,9 @@ export function AdminAuctionScheduleDialog(props: AdminAuctionScheduleDialogProp
                   failure={failure()?.displayCode ?? null}
                 />
               </Show>
-              <div class="admin-shell__dialog-actions">
+              <div class="ui-dialog__actions">
                 <Show when={!conflict()}>
-                  <button type="button" disabled={busy()} onClick={onClose}>
+                  <button class="ui-button" type="button" disabled={busy()} onClick={onClose}>
                     {t("admin-auctions-action-close")}
                   </button>
                 </Show>
@@ -180,7 +180,11 @@ export function AdminAuctionScheduleDialog(props: AdminAuctionScheduleDialogProp
                   />
                 </Show>
                 <Show when={!conflict() && (!blocked() || busy())}>
-                  <button class="admin-btn-primary" type="submit" disabled={!canSubmit()}>
+                  <button
+                    class="ui-button ui-button--primary"
+                    type="submit"
+                    disabled={!canSubmit()}
+                  >
                     {busy() ? t("admin-action-working") : t("admin-auctions-schedule-submit")}
                   </button>
                 </Show>
@@ -227,6 +231,7 @@ function ScheduleInputField(props: {
     <>
       <label for={inputId()}>{label()}</label>
       <input
+        class="ui-input"
         id={inputId()}
         name={scheduleFieldName(props.field)}
         type={

@@ -8,6 +8,7 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { compareText, rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, Match, Switch } from "solid-js";
@@ -271,8 +272,8 @@ export function page(): JSX.Element {
 
   return (
     <PendingCommandsContext value={deliveryCommands}>
-      <section class="admin-mail-page" aria-labelledby="mail-title">
-        <h1 id="mail-title">{t("page-mails-title")}</h1>
+      <section class="ui-page" aria-labelledby="mail-title">
+        <PageHeader title={t("page-mails-title")} headingId="mail-title" />
         <PendingCommandPanel owner={deliveryCommands} />
         <div class="admin-mail-filters">
           <label for="mail-world">
@@ -342,13 +343,12 @@ export function page(): JSX.Element {
             </select>
           </label>
         </div>
-        <Switch fallback={<AsyncState kind="loading" title={t("admin-mail-loading")} detail="" />}>
+        <Switch fallback={<AsyncState kind="loading" title={t("admin-mail-loading")} />}>
           <Match when={intakeError()}>
             {(error) => (
               <AsyncState
                 kind="error"
                 title={adminApiErrorMessage(error().code)}
-                detail=""
                 retryLabel={t("admin-retry")}
                 onRetry={() => advanceCommandReload(refresh)}
               />
@@ -407,9 +407,9 @@ export function page(): JSX.Element {
             return (
               <p
                 class={[
-                  "admin-panel__note",
-                  "action-feedback",
-                  success() ? "action-feedback--success" : "action-feedback--error",
+                  "ui-panel__note",
+                  "ui-field-message",
+                  success() ? "ui-field-message--success" : "ui-field-message--error",
                 ]}
                 role={success() ? "status" : "alert"}
               >
@@ -423,6 +423,7 @@ export function page(): JSX.Element {
           <form class="admin-mail-search" onSubmit={loadPolling}>
             <label for="mailbox-key">{t("admin-mail-mailbox")}</label>
             <input
+              class="ui-input"
               id="mailbox-key"
               name="mailbox_key"
               autocomplete="off"
@@ -434,13 +435,13 @@ export function page(): JSX.Element {
               value={mailboxKey()}
               onInput={(event) => mailboxKey.set(event.currentTarget.value)}
             />
-            <button type="submit">{t("admin-mail-load")}</button>
+            <button class="ui-button" type="submit">
+              {t("admin-mail-load")}
+            </button>
           </form>
           <MailPollingCommands refresh={pollingRefresh} activeMailbox={activeMailbox}>
             <MailTriggerButton />
-            <Switch
-              fallback={<AsyncState kind="loading" title={t("admin-mail-loading")} detail="" />}
-            >
+            <Switch fallback={<AsyncState kind="loading" title={t("admin-mail-loading")} />}>
               <Match when={pollingView().kind === "idle" || pollingView().kind === "not-loaded"}>
                 <p>{t("admin-mail-polling-not-loaded")}</p>
               </Match>
@@ -449,7 +450,6 @@ export function page(): JSX.Element {
                   <AsyncState
                     kind="error"
                     title={adminApiErrorMessage(error().code)}
-                    detail=""
                     retryLabel={t("admin-retry")}
                     onRetry={() => advanceCommandReload(pollingRefresh)}
                   />

@@ -70,16 +70,16 @@ test("filter_choices_stay_in_the_closed_set", async () => {
 test("status_badges_separate_review_pending_and_closed", async () => {
   const { page } = await loadList();
   const examples = [
-    { status: "quarantined", closed_at: null, suffix: "--error" },
-    { status: "take_unknown", closed_at: null, suffix: "--error" },
-    { status: "awaiting_decision", closed_at: null, suffix: "--warn" },
-    { status: "recheck_pending", closed_at: null, suffix: "--warn" },
-    { status: "take_pending", closed_at: null, suffix: "--warn" },
-    { status: "resend_pending", closed_at: null, suffix: "--warn" },
-    { status: "held", closed_at: CLOSED_AT, suffix: "--neutral" },
-    { status: "resent", closed_at: CLOSED_AT, suffix: "--neutral" },
-    { status: "inbox_closed", closed_at: CLOSED_AT, suffix: "--neutral" },
-    { status: "reviewed", closed_at: CLOSED_AT, suffix: "--neutral" },
+    { status: "quarantined", closed_at: null, badge: "ui-badge ui-badge--danger" },
+    { status: "take_unknown", closed_at: null, badge: "ui-badge ui-badge--danger" },
+    { status: "awaiting_decision", closed_at: null, badge: "ui-badge ui-badge--warn" },
+    { status: "recheck_pending", closed_at: null, badge: "ui-badge ui-badge--warn" },
+    { status: "take_pending", closed_at: null, badge: "ui-badge ui-badge--warn" },
+    { status: "resend_pending", closed_at: null, badge: "ui-badge ui-badge--warn" },
+    { status: "held", closed_at: CLOSED_AT, badge: "ui-badge" },
+    { status: "resent", closed_at: CLOSED_AT, badge: "ui-badge" },
+    { status: "inbox_closed", closed_at: CLOSED_AT, badge: "ui-badge" },
+    { status: "reviewed", closed_at: CLOSED_AT, badge: "ui-badge" },
   ] as const;
   const items = examples.map(({ status, closed_at }, index) => ({
     ...returnSummary(),
@@ -107,10 +107,10 @@ test("status_badges_separate_review_pending_and_closed", async () => {
     );
     const rows = tbody.querySelectorAll("tr");
     expect(rows).toHaveLength(10);
-    for (const [index, { status, suffix }] of examples.entries()) {
+    for (const [index, { status, badge }] of examples.entries()) {
       const row = requireElement(rows[index] ?? null, status);
-      const badge = requireElement(row.querySelector(".admin-dashboard-badge"), status);
-      expect(badge.getAttribute("class")?.endsWith(suffix), status).toBe(true);
+      const badgeElement = requireElement(row.querySelector(".ui-badge"), status);
+      expect(badgeElement.getAttribute("class"), status).toBe(badge);
       expect(row.querySelector("a")?.getAttribute("href")).toBe(
         `/settlement-returns/00000000-0000-4000-8000-00000000001${index}`,
       );

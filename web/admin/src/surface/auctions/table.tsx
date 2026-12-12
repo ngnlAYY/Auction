@@ -5,6 +5,7 @@ import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/mem
 import type { Result } from "@auction/web-shared/result";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -47,8 +48,8 @@ export function AdminAuctionTable(props: AdminAuctionTableProps): JSX.Element {
     error: loadError,
   } = useSectionReads(() => props.state, createValueMemo);
   return (
-    <section class="admin-auction-page" aria-labelledby="auction-title">
-      <h1 id="auction-title">{t("page-auctions-title")}</h1>
+    <section class="ui-page" aria-labelledby="auction-title">
+      <PageHeader title={t("page-auctions-title")} headingId="auction-title" />
       <div class="admin-auction-filter">
         <form onSubmit={(event) => event.preventDefault()}>
           <label for="auction-world">
@@ -81,7 +82,7 @@ export function AdminAuctionTable(props: AdminAuctionTableProps): JSX.Element {
       </div>
       <Show when={props.notice()}>
         {(notice) => (
-          <p class="action-feedback action-feedback--success" role="status">
+          <p class="ui-field-message ui-field-message--success" role="status">
             {auctionNoticeLabel(notice())}
           </p>
         )}
@@ -106,14 +107,13 @@ export function AdminAuctionTable(props: AdminAuctionTableProps): JSX.Element {
         }
       >
         <Match when={view().kind === "loading"}>
-          <AsyncState kind="loading" title={t("admin-auctions-loading")} detail="" />
+          <AsyncState kind="loading" title={t("admin-auctions-loading")} />
         </Match>
         <Match when={loadError()}>
           {(error) => (
             <AsyncState
               kind="error"
               title={error().code}
-              detail=""
               retryLabel={t("admin-retry")}
               onRetry={() => props.onRetry()}
             />
@@ -168,8 +168,8 @@ function AdminAuctionTableContent(props: AdminAuctionTableContentProps): JSX.Ele
         defaultOrderLabel={t("admin-sort-default-order")}
         onSortChange={(value) => props.onSortChange(value)}
       />
-      <div class="admin-auction-table-wrap">
-        <table class="admin-auction-table admin-card-table" aria-label={t("page-auctions-title")}>
+      <div class="ui-table-wrap">
+        <table class="ui-table ui-card-table" aria-label={t("page-auctions-title")}>
           <TableColumns layout="admin-auctions" widths={[6, 6, 8, 18, 18, 15, 29]} />
           <thead>
             <tr>
@@ -221,7 +221,7 @@ function AdminAuctionTableContent(props: AdminAuctionTableContentProps): JSX.Ele
         </table>
       </div>
       <Show when={isEmpty()}>
-        <AsyncState kind="empty" title={t("admin-auctions-empty")} detail="" />
+        <AsyncState kind="empty" title={t("admin-auctions-empty")} />
       </Show>
       <AdminPager
         pagination={props.pagination}

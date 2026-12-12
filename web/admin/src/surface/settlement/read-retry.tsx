@@ -47,7 +47,7 @@ export function SettlementReadRetry(props: {
 }): JSX.Element {
   return (
     <div>
-      <AsyncState kind="error" title={props.message} detail="" />
+      <AsyncState kind="error" title={props.message} />
       <button
         id={READ_TARGETS[props.read].retryId}
         data-read-scope={props.scope}

@@ -8,8 +8,9 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { unreachable } from "@auction/web-shared/result";
-import { Link, type RoutePageProps } from "@auction/web-shared/router";
+import type { RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -21,6 +22,7 @@ import { useAdminSessionHost } from "../auth/shell";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminWorldLabel } from "../presentation";
+import { RecordLoadFailure } from "../record-load-failure";
 import { isRecoveryEvidence, RecoveryEvidenceFields } from "./evidence-recovery";
 import {
   evidenceKeys,
@@ -72,30 +74,29 @@ function Detail(props: { readonly contractId: string }): JSX.Element {
   });
 
   return (
-    <section class="admin-consignment-detail" aria-labelledby="consignment-order-title">
-      <div class="admin-consignment-detail__header">
-        <h1 id="consignment-order-title" tabindex="-1">
-          {t("consignment-order-detail-title")}
-        </h1>
-        <Link href="/consignment/orders">{t("consignment-orders-title")}</Link>
-        <Show when={order()}>
-          <button type="button" onClick={() => advanceCommandReload(refresh)}>
-            {t("admin-record-refresh")}
-          </button>
-        </Show>
-      </div>
+    <section class="ui-page" aria-labelledby="consignment-order-title">
+      <PageHeader
+        title={t("consignment-order-detail-title")}
+        headingId="consignment-order-title"
+        focusable={true}
+        back={{ label: t("consignment-orders-title"), href: "/consignment/orders" }}
+        actions={
+          <Show when={order()}>
+            <button type="button" class="ui-button" onClick={() => advanceCommandReload(refresh)}>
+              {t("admin-record-refresh")}
+            </button>
+          </Show>
+        }
+      />
       <Show when={feedback()}>{(notice) => <ResolveFeedbackPanel feedback={notice()} />}</Show>
       <PendingCommandPanel owner={commands} />
-      <Switch
-        fallback={<AsyncState kind="loading" title={t("dashboard-legacy-loading")} detail="" />}
-      >
+      <Switch fallback={<AsyncState kind="loading" title={t("consignment-loading")} />}>
         <Match when={loadError()}>
           {(error) => (
-            <AsyncState
-              kind="error"
-              title={consignmentErrorMessage(error())}
-              detail=""
-              retryLabel={t("admin-retry")}
+            <RecordLoadFailure
+              code={error()}
+              message={consignmentErrorMessage(error())}
+              back={{ label: t("consignment-orders-title"), href: "/consignment/orders" }}
               onRetry={() => advanceCommandReload(refresh)}
             />
           )}
@@ -123,82 +124,82 @@ function Detail(props: { readonly contractId: string }): JSX.Element {
 
 function OrderFacts(props: { readonly order: AdminOrderV2 }): JSX.Element {
   return (
-    <dl class="admin-consignment-detail__facts">
-      <div>
-        <dt>{t("consignment-order-state")}</dt>
-        <dd>{t(orderStateKey(props.order.order_state))}</dd>
+    <dl class="ui-kv">
+      <div class="ui-kv__row">
+        <dt class="ui-kv__term">{t("consignment-order-state")}</dt>
+        <dd class="ui-kv__value">{t(orderStateKey(props.order.order_state))}</dd>
       </div>
-      <div>
-        <dt>{t("consignment-order-kind")}</dt>
-        <dd>{t(orderKindKey(props.order.kind))}</dd>
+      <div class="ui-kv__row">
+        <dt class="ui-kv__term">{t("consignment-order-kind")}</dt>
+        <dd class="ui-kv__value">{t(orderKindKey(props.order.kind))}</dd>
       </div>
-      <div>
-        <dt>{t("consignment-world")}</dt>
-        <dd>{adminWorldLabel(props.order.world)}</dd>
+      <div class="ui-kv__row">
+        <dt class="ui-kv__term">{t("consignment-world")}</dt>
+        <dd class="ui-kv__value">{adminWorldLabel(props.order.world)}</dd>
       </div>
-      <div>
-        <dt>{t("consignment-seller")}</dt>
-        <dd>{props.order.seller_name}</dd>
+      <div class="ui-kv__row">
+        <dt class="ui-kv__term">{t("consignment-seller")}</dt>
+        <dd class="ui-kv__value">{props.order.seller_name}</dd>
       </div>
       <Show when={props.order.buyer_name}>
         {(name) => (
-          <div>
-            <dt>{t("consignment-buyer")}</dt>
-            <dd>{name()}</dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-buyer")}</dt>
+            <dd class="ui-kv__value">{name()}</dd>
           </div>
         )}
       </Show>
       <Show when={props.order.price}>
         {(price) => (
-          <div>
-            <dt>{t("consignment-price")}</dt>
-            <dd>{formatCreditAmountFull(price())}</dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-price")}</dt>
+            <dd class="ui-kv__value">{formatCreditAmountFull(price())}</dd>
           </div>
         )}
       </Show>
       <Show when={props.order.fee !== null}>
-        <div>
-          <dt>{t("consignment-order-fee")}</dt>
-          <dd>{formatCreditAmountFull(props.order.fee ?? 0)}</dd>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("consignment-order-fee")}</dt>
+          <dd class="ui-kv__value">{formatCreditAmountFull(props.order.fee ?? 0)}</dd>
         </div>
       </Show>
       <Show when={props.order.seller_amount}>
         {(amount) => (
-          <div>
-            <dt>{t("consignment-order-seller-amount")}</dt>
-            <dd>{formatCreditAmountFull(amount())}</dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-order-seller-amount")}</dt>
+            <dd class="ui-kv__value">{formatCreditAmountFull(amount())}</dd>
           </div>
         )}
       </Show>
       <Show when={props.order.deadline_at}>
         {(deadline) => (
-          <div>
-            <dt>{t("consignment-order-deadline")}</dt>
-            <dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("consignment-order-deadline")}</dt>
+            <dd class="ui-kv__value">
               <Time value={deadline()} />
             </dd>
           </div>
         )}
       </Show>
-      <div>
-        <dt>{t("consignment-order-stage-delivery")}</dt>
-        <dd>{t(stageKey(props.order.delivery_stage))}</dd>
+      <div class="ui-kv__row">
+        <dt class="ui-kv__term">{t("consignment-order-stage-delivery")}</dt>
+        <dd class="ui-kv__value">{t(stageKey(props.order.delivery_stage))}</dd>
       </div>
-      <div>
-        <dt>{t("consignment-order-stage-payment")}</dt>
-        <dd>{t(stageKey(props.order.payment_stage))}</dd>
+      <div class="ui-kv__row">
+        <dt class="ui-kv__term">{t("consignment-order-stage-payment")}</dt>
+        <dd class="ui-kv__value">{t(stageKey(props.order.payment_stage))}</dd>
       </div>
-      <div>
-        <dt>{t("consignment-order-stage-payout")}</dt>
-        <dd>{t(stageKey(props.order.payout_stage))}</dd>
+      <div class="ui-kv__row">
+        <dt class="ui-kv__term">{t("consignment-order-stage-payout")}</dt>
+        <dd class="ui-kv__value">{t(stageKey(props.order.payout_stage))}</dd>
       </div>
-      <div>
-        <dt>{t("consignment-order-stage-refund")}</dt>
-        <dd>{t(stageKey(props.order.refund_stage))}</dd>
+      <div class="ui-kv__row">
+        <dt class="ui-kv__term">{t("consignment-order-stage-refund")}</dt>
+        <dd class="ui-kv__value">{t(stageKey(props.order.refund_stage))}</dd>
       </div>
-      <div>
-        <dt>{t("delivery-detail-updated")}</dt>
-        <dd>
+      <div class="ui-kv__row">
+        <dt class="ui-kv__term">{t("delivery-detail-updated")}</dt>
+        <dd class="ui-kv__value">
           <Time value={props.order.updated_at} />
         </dd>
       </div>
@@ -244,11 +245,11 @@ function Evidence(props: {
     <section class="admin-consignment-detail__evidence">
       <h2>{t("consignment-order-evidence")}</h2>
       <Switch
-        fallback={<AsyncState kind="loading" title={t("dashboard-legacy-loading")} detail="" />}
+        fallback={<AsyncState kind="loading" variant="embedded" title={t("consignment-loading")} />}
       >
         <Match when={failure()}>
           {(error) => (
-            <AsyncState kind="error" title={consignmentErrorMessage(error())} detail="" />
+            <AsyncState kind="error" variant="embedded" title={consignmentErrorMessage(error())} />
           )}
         </Match>
         <Match when={evidence()}>
@@ -256,7 +257,13 @@ function Evidence(props: {
             <>
               <Show
                 when={ready().items.length > 0}
-                fallback={<AsyncState kind="empty" title={t("admin-auctions-empty")} detail="" />}
+                fallback={
+                  <AsyncState
+                    kind="empty"
+                    variant="embedded"
+                    title={t("consignment-order-evidence-empty")}
+                  />
+                }
               >
                 <ul class="admin-consignment-detail__evidence-list">
                   <For each={keyedEvidenceItems(ready().items)} keyed={(entry) => entry.key}>
@@ -266,6 +273,7 @@ function Evidence(props: {
               </Show>
               <div class="admin-consignment-detail__evidence-pager">
                 <button
+                  class="ui-button"
                   type="button"
                   disabled={page() <= 1}
                   onClick={() => page.set(page.peek() - 1)}
@@ -274,6 +282,7 @@ function Evidence(props: {
                 </button>
                 <span>{t("admin-pagination-total", { count: String(ready().total) })}</span>
                 <button
+                  class="ui-button"
                   type="button"
                   disabled={ready().page * ready().page_size >= ready().total}
                   onClick={() => page.set(page.peek() + 1)}

@@ -127,7 +127,10 @@ export function AdminAuctionActions(props: AdminAuctionActionsProps): JSX.Elemen
 
   return (
     <div class="admin-auctions__actions">
-      <Link class="admin-auctions__open-link" href={`/auctions/${auction().id}/lots`}>
+      <Link
+        class="ui-button ui-button--sm admin-auctions__open-link"
+        href={`/auctions/${auction().id}/lots`}
+      >
         {t("admin-auctions-open")}
       </Link>
       <Show when={waitingUntil()}>
@@ -154,7 +157,7 @@ export function AdminAuctionActions(props: AdminAuctionActionsProps): JSX.Elemen
       </For>
       <Show when={canEditSchedule()}>
         <button
-          class="admin-btn-secondary"
+          class="ui-button ui-button--sm"
           type="button"
           disabled={blocked()}
           onClick={() => {
@@ -205,7 +208,7 @@ function AdminAuctionActionButton(props: {
 }): JSX.Element {
   return (
     <button
-      class={lifecycleActionButtonClass(props.action)}
+      class={`${lifecycleActionButtonClass(props.action)} ui-button--sm`}
       type="button"
       disabled={props.blocked}
       onClick={() => {
@@ -366,6 +369,7 @@ export function AdminAuctionActionDialog(props: AdminAuctionActionDialogProps): 
                     : t("admin-auctions-early-settlement-reason")}
                 </label>
                 <textarea
+                  class="ui-input"
                   id={reasonId()}
                   name="reason"
                   required
@@ -391,9 +395,10 @@ export function AdminAuctionActionDialog(props: AdminAuctionActionDialogProps): 
                   failure={failure()?.displayCode ?? null}
                 />
               </Show>
-              <div class="admin-shell__dialog-actions">
+              <div class="ui-dialog__actions">
                 <Show when={!conflict()}>
                   <button
+                    class="ui-button"
                     type="button"
                     disabled={busy()}
                     autofocus={!requiresReason()}

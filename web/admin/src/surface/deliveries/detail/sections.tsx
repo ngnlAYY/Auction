@@ -18,7 +18,7 @@ import { For, Show } from "solid-js";
 
 import { adminWorldLabel, formatAdminTime } from "../../presentation";
 import { settlementReturnCase } from "../../returns/labels";
-import { deliveryDisplayType, deliveryStatusLabel } from "../labels";
+import { deliveryDisplayType, deliveryStatusBadgeClass, deliveryStatusLabel } from "../labels";
 import { evidenceKindLabel } from "../sent-proof/render";
 import {
   attemptAmounts,
@@ -39,64 +39,106 @@ export interface DeliverySummaryProps {
 export function DeliverySummary(props: DeliverySummaryProps): JSX.Element {
   const delivery = () => props.detail.delivery;
   return (
-    <section class="admin-panel" aria-labelledby="delivery-detail-summary-title">
+    <section class="ui-panel" aria-labelledby="delivery-detail-summary-title">
       <h2 id="delivery-detail-summary-title">{t("delivery-detail-summary")}</h2>
-      <dl class="admin-delivery-detail__grid">
-        <dt>{t("delivery-id")}</dt>
-        <dd class="admin-delivery-detail__id">{delivery().id}</dd>
-        <dt>{t("delivery-type")}</dt>
-        <dd>{deliveryDisplayType(delivery().origin_kind)}</dd>
-        <dt>{t("delivery-origin-id")}</dt>
-        <dd>
-          <TruncatedText value={delivery().origin_id} portal />
-        </dd>
+      <dl class="ui-kv">
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-id")}</dt>
+          <dd class="ui-kv__value admin-delivery-detail__id">{delivery().id}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-type")}</dt>
+          <dd class="ui-kv__value">{deliveryDisplayType(delivery().origin_kind)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-origin-id")}</dt>
+          <dd class="ui-kv__value">
+            <TruncatedText value={delivery().origin_id} portal />
+          </dd>
+        </div>
         {/* 结算退件 Take 由退件案件推进；投递台不提供人工动作，处理入口在案件页。 */}
         <Show when={settlementReturnCase(delivery().origin_kind, delivery().origin_id)}>
           {(caseId) => (
             <>
-              <dt>{t("delivery-detail-settlement-return")}</dt>
-              <dd>
-                <Link href={`/settlement-returns/${caseId()}`}>
-                  {t("delivery-detail-settlement-return-open")}
-                </Link>
-              </dd>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-settlement-return")}</dt>
+                <dd class="ui-kv__value">
+                  <Link href={`/settlement-returns/${caseId()}`}>
+                    {t("delivery-detail-settlement-return-open")}
+                  </Link>
+                </dd>
+              </div>
             </>
           )}
         </Show>
-        <dt>{t("delivery-to")}</dt>
-        <dd>{delivery().recipient}</dd>
-        <dt>{t("delivery-cod")}</dt>
-        <dd>{optionalInteger(delivery().cod)}</dd>
-        <dt>{t("delivery-status")}</dt>
-        <dd>
-          <span class="admin-delivery-badge">{deliveryStatusLabel(delivery().status)}</span>
-        </dd>
-        <dt>{t("delivery-detail-fencing")}</dt>
-        <dd>{delivery().fencing_version}</dd>
-        <dt>{t("delivery-attempts")}</dt>
-        <dd>{delivery().attempt_count}</dd>
-        <dt>{t("delivery-detail-created")}</dt>
-        <dd>{formatAdminTime(delivery().created_at)}</dd>
-        <dt>{t("delivery-detail-updated")}</dt>
-        <dd>{formatAdminTime(delivery().updated_at)}</dd>
-        <dt>{t("delivery-detail-claimed")}</dt>
-        <dd>{formatAdminTime(optionalText(delivery().claimed_at))}</dd>
-        <dt>{t("delivery-detail-sending")}</dt>
-        <dd>{formatAdminTime(optionalText(delivery().sending_at))}</dd>
-        <dt>{t("delivery-detail-completed")}</dt>
-        <dd>{formatAdminTime(optionalText(delivery().completed_at))}</dd>
-        <dt>{t("delivery-external-reference")}</dt>
-        <dd>
-          <TruncatedText value={optionalText(delivery().external_reference)} portal />
-        </dd>
-        <dt>{t("delivery-failure-code")}</dt>
-        <dd>{optionalText(delivery().failure_code)}</dd>
-        <dt>{t("delivery-detail-reason-code")}</dt>
-        <dd>{optionalText(delivery().reason_code)}</dd>
-        <dt>{t("delivery-detail-returned-mid")}</dt>
-        <dd>{optionalText(delivery().returned_mail_id)}</dd>
-        <dt>{t("delivery-detail-take-required")}</dt>
-        <dd>{delivery().take_required ? t("delivery-detail-yes") : t("delivery-detail-no")}</dd>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-to")}</dt>
+          <dd class="ui-kv__value">{delivery().recipient}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-cod")}</dt>
+          <dd class="ui-kv__value">{optionalInteger(delivery().cod)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-status")}</dt>
+          <dd class="ui-kv__value">
+            <span class={deliveryStatusBadgeClass(delivery().status)}>
+              {deliveryStatusLabel(delivery().status)}
+            </span>
+          </dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-fencing")}</dt>
+          <dd class="ui-kv__value">{delivery().fencing_version}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-attempts")}</dt>
+          <dd class="ui-kv__value">{delivery().attempt_count}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-created")}</dt>
+          <dd class="ui-kv__value">{formatAdminTime(delivery().created_at)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-updated")}</dt>
+          <dd class="ui-kv__value">{formatAdminTime(delivery().updated_at)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-claimed")}</dt>
+          <dd class="ui-kv__value">{formatAdminTime(optionalText(delivery().claimed_at))}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-sending")}</dt>
+          <dd class="ui-kv__value">{formatAdminTime(optionalText(delivery().sending_at))}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-completed")}</dt>
+          <dd class="ui-kv__value">{formatAdminTime(optionalText(delivery().completed_at))}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-external-reference")}</dt>
+          <dd class="ui-kv__value">
+            <TruncatedText value={optionalText(delivery().external_reference)} portal />
+          </dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-failure-code")}</dt>
+          <dd class="ui-kv__value">{optionalText(delivery().failure_code)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-reason-code")}</dt>
+          <dd class="ui-kv__value">{optionalText(delivery().reason_code)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-returned-mid")}</dt>
+          <dd class="ui-kv__value">{optionalText(delivery().returned_mail_id)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-take-required")}</dt>
+          <dd class="ui-kv__value">
+            {delivery().take_required ? t("delivery-detail-yes") : t("delivery-detail-no")}
+          </dd>
+        </div>
       </dl>
     </section>
   );
@@ -109,16 +151,13 @@ export interface AttemptSectionProps {
 /** 冻结的 Send/Take 尝试历史；没有尝试时只显示说明。 */
 export function AttemptSection(props: AttemptSectionProps): JSX.Element {
   return (
-    <section class="admin-panel" aria-labelledby="delivery-detail-attempts-title">
+    <section class="ui-panel" aria-labelledby="delivery-detail-attempts-title">
       <h2 id="delivery-detail-attempts-title">{t("delivery-detail-attempts")}</h2>
       <Show
         when={props.attempts.length === 0}
         fallback={
-          <div class="admin-shell__table-wrap">
-            <table
-              class="admin-shell__table admin-delivery-detail__table admin-card-table"
-              aria-label={t("delivery-detail-attempts")}
-            >
+          <div class="ui-table-wrap">
+            <table class="ui-table ui-card-table" aria-label={t("delivery-detail-attempts")}>
               <TableColumns
                 layout="admin-delivery-attempts"
                 widths={[9, 12, 9, 8, 12, 16, 12, 10, 12]}
@@ -180,7 +219,7 @@ export function AttemptSection(props: AttemptSectionProps): JSX.Element {
           </div>
         }
       >
-        <p class="admin-panel__note">{t("delivery-detail-attempts-empty")}</p>
+        <p class="ui-panel__note">{t("delivery-detail-attempts-empty")}</p>
       </Show>
     </section>
   );
@@ -193,16 +232,13 @@ export interface EvidenceSectionProps {
 /** 维护流程写入的可引用 Sent 证据；观测时间与发送时间同时展示。 */
 export function EvidenceSection(props: EvidenceSectionProps): JSX.Element {
   return (
-    <section class="admin-panel" aria-labelledby="delivery-detail-evidence-title">
+    <section class="ui-panel" aria-labelledby="delivery-detail-evidence-title">
       <h2 id="delivery-detail-evidence-title">{t("delivery-detail-evidence")}</h2>
       <Show
         when={props.evidence.length === 0}
         fallback={
-          <div class="admin-shell__table-wrap">
-            <table
-              class="admin-shell__table admin-delivery-detail__table admin-card-table"
-              aria-label={t("delivery-detail-evidence")}
-            >
+          <div class="ui-table-wrap">
+            <table class="ui-table ui-card-table" aria-label={t("delivery-detail-evidence")}>
               <TableColumns
                 layout="admin-delivery-evidence"
                 widths={[10, 14, 12, 20, 14, 14, 16]}
@@ -256,7 +292,7 @@ export function EvidenceSection(props: EvidenceSectionProps): JSX.Element {
           </div>
         }
       >
-        <p class="admin-panel__note">{t("delivery-detail-evidence-empty")}</p>
+        <p class="ui-panel__note">{t("delivery-detail-evidence-empty")}</p>
       </Show>
     </section>
   );
@@ -283,29 +319,41 @@ export function CustodySection(props: CustodySectionProps): JSX.Element {
     return t("delivery-detail-custody-unobserved");
   };
   return (
-    <section class="admin-panel" aria-labelledby="delivery-detail-custody-title">
+    <section class="ui-panel" aria-labelledby="delivery-detail-custody-title">
       <h2 id="delivery-detail-custody-title">{t("delivery-detail-custody")}</h2>
-      <dl class="admin-delivery-detail__grid">
-        <dt>{t("delivery-detail-custody-collected")}</dt>
-        <dd>{collected()}</dd>
-        <dt>{t("delivery-detail-custody-cod-pending")}</dt>
-        <dd>{optionalInteger(custody().cod_pending)}</dd>
-        <dt>{t("delivery-detail-custody-remaining-credits")}</dt>
-        <dd>{optionalInteger(custody().remaining_credits)}</dd>
-        <dt>{t("delivery-detail-custody-observed")}</dt>
-        <dd>{observed()}</dd>
-        <dt>{t("delivery-detail-custody-confirmed")}</dt>
-        <dd>
-          {custody().operator_confirmed_collected
-            ? t("delivery-detail-yes")
-            : t("delivery-detail-no")}
-        </dd>
-        <dt>{t("delivery-detail-custody-receipt")}</dt>
-        <dd>
-          <Show when={custody().receipt !== null} fallback={t("value-empty")}>
-            <pre class="admin-delivery-detail__receipt">{custody().receipt}</pre>
-          </Show>
-        </dd>
+      <dl class="ui-kv">
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-custody-collected")}</dt>
+          <dd class="ui-kv__value">{collected()}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-custody-cod-pending")}</dt>
+          <dd class="ui-kv__value">{optionalInteger(custody().cod_pending)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-custody-remaining-credits")}</dt>
+          <dd class="ui-kv__value">{optionalInteger(custody().remaining_credits)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-custody-observed")}</dt>
+          <dd class="ui-kv__value">{observed()}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-custody-confirmed")}</dt>
+          <dd class="ui-kv__value">
+            {custody().operator_confirmed_collected
+              ? t("delivery-detail-yes")
+              : t("delivery-detail-no")}
+          </dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-detail-custody-receipt")}</dt>
+          <dd class="ui-kv__value">
+            <Show when={custody().receipt !== null} fallback={t("value-empty")}>
+              <pre class="admin-delivery-detail__receipt">{custody().receipt}</pre>
+            </Show>
+          </dd>
+        </div>
       </dl>
     </section>
   );
@@ -318,16 +366,13 @@ export interface DispositionSectionProps {
 /** 追加式处置事实；未知种类原样显示，不推测状态。 */
 export function DispositionSection(props: DispositionSectionProps): JSX.Element {
   return (
-    <section class="admin-panel" aria-labelledby="delivery-detail-dispositions-title">
+    <section class="ui-panel" aria-labelledby="delivery-detail-dispositions-title">
       <h2 id="delivery-detail-dispositions-title">{t("delivery-detail-dispositions")}</h2>
       <Show
         when={props.dispositions.length === 0}
         fallback={
-          <div class="admin-shell__table-wrap">
-            <table
-              class="admin-shell__table admin-delivery-detail__table admin-card-table"
-              aria-label={t("delivery-detail-dispositions")}
-            >
+          <div class="ui-table-wrap">
+            <table class="ui-table ui-card-table" aria-label={t("delivery-detail-dispositions")}>
               <TableColumns
                 layout="admin-delivery-dispositions"
                 widths={[16, 16, 22, 14, 16, 16]}
@@ -377,7 +422,7 @@ export function DispositionSection(props: DispositionSectionProps): JSX.Element 
           </div>
         }
       >
-        <p class="admin-panel__note">{t("delivery-detail-dispositions-empty")}</p>
+        <p class="ui-panel__note">{t("delivery-detail-dispositions-empty")}</p>
       </Show>
     </section>
   );
@@ -392,68 +437,102 @@ export interface ObligationSectionProps {
 export function ObligationSection(props: ObligationSectionProps): JSX.Element {
   return (
     <>
-      <section class="admin-panel" aria-labelledby="delivery-detail-obligation-title">
+      <section class="ui-panel" aria-labelledby="delivery-detail-obligation-title">
         <h2 id="delivery-detail-obligation-title">{t("delivery-detail-obligation")}</h2>
         <Show
           when={props.obligation}
-          fallback={<p class="admin-panel__note">{t("delivery-detail-obligation-none")}</p>}
+          fallback={<p class="ui-panel__note">{t("delivery-detail-obligation-none")}</p>}
         >
           {(obligation) => (
-            <dl class="admin-delivery-detail__grid">
-              <dt>{t("delivery-detail-obligation-id")}</dt>
-              <dd>
-                <TruncatedText value={obligation().obligation_id} portal />
-              </dd>
-              <dt>{t("delivery-detail-obligation-auction")}</dt>
-              <dd>
-                <TruncatedText value={obligation().auction_id} portal />
-              </dd>
-              <dt>{t("delivery-detail-obligation-lot")}</dt>
-              <dd>
-                <TruncatedText value={obligation().lot_id} portal />
-              </dd>
-              <dt>{t("delivery-detail-obligation-world")}</dt>
-              <dd>{adminWorldLabel(obligation().world_id)}</dd>
-              <dt>{t("delivery-detail-obligation-kind")}</dt>
-              <dd>{obligation().obligation_kind}</dd>
-              <dt>{t("delivery-detail-obligation-state")}</dt>
-              <dd>{obligation().business_state}</dd>
-              <dt>{t("delivery-detail-obligation-amount")}</dt>
-              <dd>{obligation().amount}</dd>
-              <dt>{t("delivery-detail-obligation-fulfillment")}</dt>
-              <dd>{optionalText(obligation().fulfillment_state)}</dd>
-              <dt>{t("delivery-detail-obligation-fulfillment-error")}</dt>
-              <dd>{optionalText(obligation().fulfillment_error_code)}</dd>
+            <dl class="ui-kv">
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-obligation-id")}</dt>
+                <dd class="ui-kv__value">
+                  <TruncatedText value={obligation().obligation_id} portal />
+                </dd>
+              </div>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-obligation-auction")}</dt>
+                <dd class="ui-kv__value">
+                  <TruncatedText value={obligation().auction_id} portal />
+                </dd>
+              </div>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-obligation-lot")}</dt>
+                <dd class="ui-kv__value">
+                  <TruncatedText value={obligation().lot_id} portal />
+                </dd>
+              </div>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-obligation-world")}</dt>
+                <dd class="ui-kv__value">{adminWorldLabel(obligation().world_id)}</dd>
+              </div>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-obligation-kind")}</dt>
+                <dd class="ui-kv__value">{obligation().obligation_kind}</dd>
+              </div>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-obligation-state")}</dt>
+                <dd class="ui-kv__value">{obligation().business_state}</dd>
+              </div>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-obligation-amount")}</dt>
+                <dd class="ui-kv__value">{obligation().amount}</dd>
+              </div>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-obligation-fulfillment")}</dt>
+                <dd class="ui-kv__value">{optionalText(obligation().fulfillment_state)}</dd>
+              </div>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-obligation-fulfillment-error")}</dt>
+                <dd class="ui-kv__value">{optionalText(obligation().fulfillment_error_code)}</dd>
+              </div>
             </dl>
           )}
         </Show>
       </section>
-      <section class="admin-panel" aria-labelledby="delivery-detail-recovery-title">
+      <section class="ui-panel" aria-labelledby="delivery-detail-recovery-title">
         <h2 id="delivery-detail-recovery-title">{t("delivery-detail-recovery")}</h2>
         <Show
           when={props.recovery}
-          fallback={<p class="admin-panel__note">{t("delivery-detail-recovery-none")}</p>}
+          fallback={<p class="ui-panel__note">{t("delivery-detail-recovery-none")}</p>}
         >
           {(recovery) => (
-            <dl class="admin-delivery-detail__grid">
-              <dt>{t("delivery-detail-recovery-id")}</dt>
-              <dd>
-                <TruncatedText value={recovery().recovery_id} portal />
-              </dd>
-              <dt>{t("delivery-detail-recovery-stage")}</dt>
-              <dd>{recovery().stage}</dd>
-              <dt>{t("delivery-detail-recovery-resolution")}</dt>
-              <dd>{optionalText(recovery().resolution)}</dd>
-              <dt>{t("delivery-detail-recovery-deadline")}</dt>
-              <dd>{formatAdminTime(recovery().payment_deadline_at)}</dd>
-              <dt>{t("delivery-detail-recovery-payment-obligation")}</dt>
-              <dd>
-                <TruncatedText value={recovery().payment_obligation_id} portal />
-              </dd>
-              <dt>{t("delivery-detail-recovery-blocking")}</dt>
-              <dd>{optionalText(recovery().blocking_code)}</dd>
-              <dt>{t("delivery-detail-recovery-manual-delivery")}</dt>
-              <dd>{optionalText(recovery().manual_reconcile_delivery_id)}</dd>
+            <dl class="ui-kv">
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-recovery-id")}</dt>
+                <dd class="ui-kv__value">
+                  <TruncatedText value={recovery().recovery_id} portal />
+                </dd>
+              </div>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-recovery-stage")}</dt>
+                <dd class="ui-kv__value">{recovery().stage}</dd>
+              </div>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-recovery-resolution")}</dt>
+                <dd class="ui-kv__value">{optionalText(recovery().resolution)}</dd>
+              </div>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-recovery-deadline")}</dt>
+                <dd class="ui-kv__value">{formatAdminTime(recovery().payment_deadline_at)}</dd>
+              </div>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-recovery-payment-obligation")}</dt>
+                <dd class="ui-kv__value">
+                  <TruncatedText value={recovery().payment_obligation_id} portal />
+                </dd>
+              </div>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-recovery-blocking")}</dt>
+                <dd class="ui-kv__value">{optionalText(recovery().blocking_code)}</dd>
+              </div>
+              <div class="ui-kv__row">
+                <dt class="ui-kv__term">{t("delivery-detail-recovery-manual-delivery")}</dt>
+                <dd class="ui-kv__value">
+                  {optionalText(recovery().manual_reconcile_delivery_id)}
+                </dd>
+              </div>
             </dl>
           )}
         </Show>

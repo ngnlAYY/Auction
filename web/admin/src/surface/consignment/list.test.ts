@@ -285,11 +285,11 @@ test("列表头部含双向视图导航，状态徽章按语义区分且支持�
     expect(
       tree.find((node) => node.tag === "a" && node.getAttribute("href") === "/consignment/orders"),
     ).not.toBeNull();
-    const badges = tree.elements((node) => node.matches(".admin-dashboard-badge"));
+    const badges = tree.elements((node) => node.matches(".ui-badge"));
     expect(badges.map((badge) => badge.getAttribute("class"))).toEqual([
-      "admin-dashboard-badge admin-dashboard-badge--warn",
-      "admin-dashboard-badge admin-dashboard-badge--error",
-      "admin-dashboard-badge admin-dashboard-badge--neutral",
+      "ui-badge ui-badge--warn",
+      "ui-badge ui-badge--danger",
+      "ui-badge",
     ]);
     const clear = requireElement(
       tree.find((node) => node.tag === "button" && node.textContent === "清除条件"),

@@ -6,6 +6,7 @@ import { err, unreachable } from "@auction/web-shared/result";
 import { useRouter } from "@auction/web-shared/router";
 import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import type { JSX } from "@solidjs/web";
@@ -217,13 +218,14 @@ export function page(): JSX.Element {
 
   return (
     <PendingCommandsContext value={commands}>
-      <section class="admin-delivery-page" aria-labelledby="delivery-title">
-        <h1 id="delivery-title">{t("page-deliveries-title")}</h1>
+      <section class="ui-page" aria-labelledby="delivery-title">
+        <PageHeader title={t("page-deliveries-title")} headingId="delivery-title" />
         <PendingCommandPanel owner={commands} />
         <form class="admin-delivery-lookup" onSubmit={openLookup}>
           <label for="delivery-lookup-id">
             <span>{t("delivery-detail-lookup-label")}</span>
             <input
+              class="ui-input"
               id="delivery-lookup-id"
               type="text"
               value={lookup()}
@@ -235,11 +237,13 @@ export function page(): JSX.Element {
               }}
             />
           </label>
-          <button type="submit">{t("delivery-detail-lookup-open")}</button>
+          <button class="ui-button" type="submit">
+            {t("delivery-detail-lookup-open")}
+          </button>
           <Show when={lookupInvalid()}>
             <p
               id="delivery-lookup-error"
-              class="action-feedback action-feedback--error"
+              class="ui-field-message ui-field-message--error"
               role="alert"
             >
               {t("delivery-detail-lookup-invalid")}
@@ -290,7 +294,7 @@ export function page(): JSX.Element {
             });
           }}
         />
-        <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
+        <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} />}>
           <Match when={readyPage()}>
             {(current) => (
               <>
@@ -320,7 +324,6 @@ export function page(): JSX.Element {
               <AsyncState
                 kind="error"
                 title={adminApiErrorMessage(error().code)}
-                detail=""
                 retryLabel={t("admin-retry")}
                 onRetry={() => advanceCommandReload(refresh)}
               />
@@ -332,8 +335,8 @@ export function page(): JSX.Element {
             <p
               class={
                 feedback().kind === "success"
-                  ? "action-feedback action-feedback--success"
-                  : "action-feedback action-feedback--error"
+                  ? "ui-field-message ui-field-message--success"
+                  : "ui-field-message ui-field-message--error"
               }
               role={feedback().kind === "success" ? "status" : "alert"}
             >

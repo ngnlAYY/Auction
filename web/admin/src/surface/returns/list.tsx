@@ -14,6 +14,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link, useRouter } from "@auction/web-shared/router";
 import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -35,6 +36,7 @@ import {
   locationKey,
   matchKey,
   reasonKey,
+  returnStatusBadgeClass,
   showsAssetLocation,
   statusKey,
 } from "./labels";
@@ -77,15 +79,19 @@ export function page(): JSX.Element {
   return (
     <PendingCommandsContext value={commands}>
       <section class="admin-settlement-returns" aria-labelledby="settlement-returns-title">
-        <h1 id="settlement-returns-title">{t("page-settlement-returns-title")}</h1>
+        <PageHeader
+          title={t("page-settlement-returns-title")}
+          headingId="settlement-returns-title"
+        />
         <details class="admin-settlement-returns__intro">
           <summary>{t("settlement-return-intro-toggle")}</summary>
-          <p class="admin-panel__note">{t("settlement-return-intro")}</p>
+          <p class="ui-panel__note">{t("settlement-return-intro")}</p>
         </details>
         <form class="admin-settlement-returns__lookup" onSubmit={openLookup}>
           <label for="settlement-return-lookup-id">
             <span>{t("settlement-return-lookup-label")}</span>
             <input
+              class="ui-input"
               id="settlement-return-lookup-id"
               type="text"
               value={lookup()}
@@ -97,11 +103,13 @@ export function page(): JSX.Element {
               }}
             />
           </label>
-          <button type="submit">{t("settlement-return-lookup-open")}</button>
+          <button class="ui-button" type="submit">
+            {t("settlement-return-lookup-open")}
+          </button>
           <Show when={lookupInvalid()}>
             <p
               id="settlement-return-lookup-error"
-              class="action-feedback action-feedback--error"
+              class="ui-field-message ui-field-message--error"
               role="alert"
             >
               {t("settlement-return-lookup-invalid")}
@@ -112,6 +120,7 @@ export function page(): JSX.Element {
           <label>
             {t("settlement-return-filter-scope")}
             <select
+              class="ui-input ui-input--select"
               value={current().all ? "all" : "open"}
               onChange={(event) => {
                 pushFilter(query, (next) => {
@@ -126,6 +135,7 @@ export function page(): JSX.Element {
           <label>
             {t("settlement-return-filter-status")}
             <select
+              class="ui-input ui-input--select"
               value={current().status}
               onChange={(event) => {
                 pushFilter(query, (next) => {
@@ -145,6 +155,7 @@ export function page(): JSX.Element {
           <label>
             {t("settlement-return-filter-match")}
             <select
+              class="ui-input ui-input--select"
               value={current().matchState}
               onChange={(event) => {
                 pushFilter(query, (next) => {
@@ -164,6 +175,7 @@ export function page(): JSX.Element {
           <label>
             {t("settlement-return-filter-kind")}
             <select
+              class="ui-input ui-input--select"
               value={current().obligationKind}
               onChange={(event) => {
                 pushFilter(query, (next) => {
@@ -183,6 +195,7 @@ export function page(): JSX.Element {
           <label>
             {t("settlement-return-filter-world")}
             <select
+              class="ui-input ui-input--select"
               value={current().world}
               onChange={(event) => {
                 pushFilter(query, (next) => {
@@ -196,15 +209,12 @@ export function page(): JSX.Element {
             </select>
           </label>
         </div>
-        <Switch
-          fallback={<AsyncState kind="loading" title={t("settlement-return-loading")} detail="" />}
-        >
+        <Switch fallback={<AsyncState kind="loading" title={t("settlement-return-loading")} />}>
           <Match when={loadError()}>
             {(error) => (
               <AsyncState
                 kind="error"
                 title={adminApiErrorMessage(error().code)}
-                detail=""
                 retryLabel={t("admin-retry")}
                 onRetry={() => advanceCommandReload(refresh)}
               />
@@ -250,13 +260,10 @@ function ReturnsTable(props: { readonly page: AdminSettlementReturnListResponse 
   return (
     <Show
       when={props.page.returns.length > 0}
-      fallback={<AsyncState kind="empty" title={t("settlement-return-empty")} detail="" />}
+      fallback={<AsyncState kind="empty" title={t("settlement-return-empty")} />}
     >
-      <div class="admin-shell__table-wrap">
-        <table
-          class="admin-shell__table admin-settlement-returns__table admin-card-table"
-          aria-label={t("page-settlement-returns-title")}
-        >
+      <div class="ui-table-wrap">
+        <table class="ui-table ui-card-table" aria-label={t("page-settlement-returns-title")}>
           <thead>
             <tr>
               <th scope="col">{t("settlement-return-column-received")}</th>
@@ -300,7 +307,9 @@ function ReturnRow(props: { readonly item: AdminSettlementReturnSummaryResponse 
         <Time value={props.item.received_at} />
       </td>
       <td data-label={t("settlement-return-column-status")}>
-        <span class={statusBadge(props.item.status)}>{label(statusKey, props.item.status)}</span>
+        <span class={returnStatusBadgeClass(props.item.status)}>
+          {label(statusKey, props.item.status)}
+        </span>
       </td>
       <td data-label={t("settlement-return-column-location")}>
         {showsAssetLocation(props.item.status)
@@ -318,7 +327,7 @@ function ReturnRow(props: { readonly item: AdminSettlementReturnSummaryResponse 
       <td data-label={t("settlement-return-column-world")}>
         {adminWorldLabel(props.item.world_id)}
       </td>
-      <td class="admin-card-table__wide" data-label={t("settlement-return-column-case")}>
+      <td class="ui-card-table__wide" data-label={t("settlement-return-column-case")}>
         <Link href={`/settlement-returns/${props.item.return_id}`} title={props.item.return_id}>
           {shortId()}
         </Link>
@@ -334,20 +343,4 @@ export function assetsText(item: AdminSettlementReturnSummaryResponse): string {
     cod: String(item.cod),
     attachments: String(item.attachment_count),
   });
-}
-
-/** 状态徽标：未结案按是否需要人工核对分级，已结案为中性。 */
-function statusBadge(status: string): string {
-  switch (status) {
-    case "quarantined":
-    case "take_unknown":
-      return "admin-dashboard-badge admin-dashboard-badge--error";
-    case "awaiting_decision":
-    case "recheck_pending":
-    case "take_pending":
-    case "resend_pending":
-      return "admin-dashboard-badge admin-dashboard-badge--warn";
-    default:
-      return "admin-dashboard-badge admin-dashboard-badge--neutral";
-  }
 }

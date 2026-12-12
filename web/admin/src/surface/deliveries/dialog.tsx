@@ -153,15 +153,20 @@ export function DeliveryDialog(props: DeliveryDialogProps): JSX.Element {
         <Switch fallback={null}>
           <Match when={view().kind === "empty"}>{null}</Match>
           <Match when={view().kind === "error"}>
-            <p class="action-feedback action-feedback--error" role="alert">
+            <p class="ui-field-message ui-field-message--error" role="alert">
               {t("delivery-reconcile-sightings-error")}
             </p>
-            <button type="button" disabled={props.busy} onClick={() => resource.restart()}>
+            <button
+              class="ui-button"
+              type="button"
+              disabled={props.busy}
+              onClick={() => resource.restart()}
+            >
               {t("admin-retry")}
             </button>
           </Match>
           <Match when={view().kind === "stale"}>
-            <p class="action-feedback action-feedback--error" role="alert">
+            <p class="ui-field-message ui-field-message--error" role="alert">
               {t("delivery-action-blocked-stale")}
             </p>
           </Match>
@@ -184,38 +189,45 @@ export function DeliveryDialog(props: DeliveryDialogProps): JSX.Element {
             {(current) => (
               <>
                 <DeliveryConfirmationFacts delivery={current().detail.delivery} />
-                <Show
-                  when={actionBlocker()}
-                  fallback={
-                    <button
-                      type="button"
-                      class="admin-btn-primary"
-                      disabled={props.busy}
-                      onClick={() =>
-                        props.onConfirm({
-                          deliveryId: current().detail.delivery.id,
-                          action: action(),
-                          expectedFencingVersion: current().detail.delivery.fencing_version,
-                          externalReference: null,
-                          failureCode: null,
-                        })
-                      }
-                    >
-                      {t("delivery-confirm")}
-                    </button>
-                  }
-                >
-                  {(blocker) => <p class="admin-panel__note">{actionBlockerLabel(blocker())}</p>}
+                <Show when={actionBlocker()}>
+                  {(blocker) => <p class="ui-panel__note">{actionBlockerLabel(blocker())}</p>}
                 </Show>
               </>
             )}
           </Match>
         </Switch>
       </div>
-      <div class="admin-shell__dialog-actions">
-        <button type="button" disabled={props.busy} ref={cancelButton.ref} onClick={cancel}>
+      <div class="ui-dialog__actions">
+        {/* 确认按钮放进动作行：准入无阻塞时才出现，与取消同排，主按钮在末位。 */}
+        <button
+          class="ui-button"
+          type="button"
+          disabled={props.busy}
+          ref={cancelButton.ref}
+          onClick={cancel}
+        >
           {t("delivery-cancel")}
         </button>
+        <Show when={actionBlocker() === null ? actionCurrent() : null}>
+          {(current) => (
+            <button
+              type="button"
+              class="ui-button ui-button--primary"
+              disabled={props.busy}
+              onClick={() =>
+                props.onConfirm({
+                  deliveryId: current().detail.delivery.id,
+                  action: action(),
+                  expectedFencingVersion: current().detail.delivery.fencing_version,
+                  externalReference: null,
+                  failureCode: null,
+                })
+              }
+            >
+              {t("delivery-confirm")}
+            </button>
+          )}
+        </Show>
       </div>
     </DeliveryModal>
   );
@@ -260,7 +272,7 @@ export function DeliveryEvidenceStatus(props: DeliveryEvidenceStatusProps): JSX.
   return (
     <div role="status" aria-atomic="true">
       <Show when={announced() !== null}>
-        <p class="admin-panel__note">{announced()}</p>
+        <p class="ui-panel__note">{announced()}</p>
       </Show>
     </div>
   );
@@ -328,6 +340,7 @@ function ReconcileForm(props: ReconcileFormProps): JSX.Element {
         <form class="admin-delivery-reconcile" onSubmit={submit}>
           <label for="delivery-reconcile-action">{t("delivery-reconcile-action")}</label>
           <select
+            class="ui-input ui-input--select"
             id="delivery-reconcile-action"
             required
             value={selection()}
@@ -355,7 +368,7 @@ function ReconcileForm(props: ReconcileFormProps): JSX.Element {
             {(option) => (
               <Show when={reconcileOptionBlocker(option())}>
                 {(blocker) => (
-                  <p class="admin-panel__note">
+                  <p class="ui-panel__note">
                     {`${option().label} · ${actionBlockerLabel(blocker())}`}
                   </p>
                 )}
@@ -365,6 +378,7 @@ function ReconcileForm(props: ReconcileFormProps): JSX.Element {
           <Show when={selected() === "reconcile_succeeded"}>
             <label for="delivery-external-reference">{t("delivery-external-reference")}</label>
             <input
+              class="ui-input"
               id="delivery-external-reference"
               type="text"
               required
@@ -380,6 +394,7 @@ function ReconcileForm(props: ReconcileFormProps): JSX.Element {
           <Show when={selected() === "reconcile_failed"}>
             <label for="delivery-failure-code">{t("delivery-failure-code")}</label>
             <select
+              class="ui-input ui-input--select"
               id="delivery-failure-code"
               required
               value={props.draft.failureCode}
@@ -402,7 +417,7 @@ function ReconcileForm(props: ReconcileFormProps): JSX.Element {
               </For>
             </select>
           </Show>
-          <button type="submit" class="admin-btn-primary" disabled={props.busy}>
+          <button type="submit" class="ui-button ui-button--primary" disabled={props.busy}>
             {selected() === "reconcile_retry" ? t("delivery-retry") : t("delivery-reconcile")}
           </button>
         </form>
@@ -412,9 +427,7 @@ function ReconcileForm(props: ReconcileFormProps): JSX.Element {
         {(option) => (
           <Show when={reconcileOptionBlocker(option())}>
             {(blocker) => (
-              <p class="admin-panel__note">
-                {`${option().label} · ${actionBlockerLabel(blocker())}`}
-              </p>
+              <p class="ui-panel__note">{`${option().label} · ${actionBlockerLabel(blocker())}`}</p>
             )}
           </Show>
         )}
@@ -432,31 +445,43 @@ export interface DeliveryConfirmationFactsProps {
 export function DeliveryConfirmationFacts(props: DeliveryConfirmationFactsProps): JSX.Element {
   return (
     <>
-      <dl class="admin-delivery-detail__grid">
-        <dt>{t("admin-mail-delivery-id")}</dt>
-        <dd>
-          <code>{props.delivery.id}</code>
-        </dd>
-        <dt>{t("delivery-to")}</dt>
-        <dd>{props.delivery.recipient}</dd>
-        <dt>{t("delivery-status")}</dt>
-        <dd>{deliveryStatusLabel(props.delivery.status)}</dd>
-        <dt>{t("delivery-template")}</dt>
-        <dd>
-          <Show when={props.delivery.template !== null} fallback={t("value-empty")}>
-            {props.delivery.template}
-          </Show>
-        </dd>
+      <dl class="ui-kv">
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("admin-mail-delivery-id")}</dt>
+          <dd class="ui-kv__value">
+            <code>{props.delivery.id}</code>
+          </dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-to")}</dt>
+          <dd class="ui-kv__value">{props.delivery.recipient}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-status")}</dt>
+          <dd class="ui-kv__value">{deliveryStatusLabel(props.delivery.status)}</dd>
+        </div>
+        <div class="ui-kv__row">
+          <dt class="ui-kv__term">{t("delivery-template")}</dt>
+          <dd class="ui-kv__value">
+            <Show when={props.delivery.template !== null} fallback={t("value-empty")}>
+              {props.delivery.template}
+            </Show>
+          </dd>
+        </div>
         <Show when={props.delivery.failure_code !== null}>
-          <dt>{t("delivery-failure-code")}</dt>
-          <dd>{props.delivery.failure_code}</dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("delivery-failure-code")}</dt>
+            <dd class="ui-kv__value">{props.delivery.failure_code}</dd>
+          </div>
         </Show>
         <Show when={props.delivery.external_reference !== null}>
-          <dt>{t("delivery-external-reference")}</dt>
-          <dd>{props.delivery.external_reference}</dd>
+          <div class="ui-kv__row">
+            <dt class="ui-kv__term">{t("delivery-external-reference")}</dt>
+            <dd class="ui-kv__value">{props.delivery.external_reference}</dd>
+          </div>
         </Show>
       </dl>
-      <p class="admin-panel__note">{t("delivery-requeue-consequence")}</p>
+      <p class="ui-panel__note">{t("delivery-requeue-consequence")}</p>
     </>
   );
 }
@@ -470,7 +495,7 @@ export function ReconcileEvidenceCandidates(props: ReconcileEvidenceCandidatesPr
   return (
     <section class="admin-delivery-reconcile__evidence">
       <h3>{t("delivery-reconcile-sightings")}</h3>
-      <p class="admin-panel__note">{t("delivery-reconcile-sightings-help")}</p>
+      <p class="ui-panel__note">{t("delivery-reconcile-sightings-help")}</p>
       <Show when={props.evidence.length !== 0}>
         <ul class="admin-delivery-reconcile__sightings">
           <For each={props.evidence} keyed={(item) => item.reference}>

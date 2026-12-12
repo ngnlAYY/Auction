@@ -6,6 +6,7 @@ import { sleep } from "@auction/web-shared/platform/timer";
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { type Accessor, createEffect, For, Show } from "solid-js";
@@ -94,8 +95,8 @@ export function AdminSettlementPageView(props: {
   );
   return (
     <PendingCommandsContext value={state.pending}>
-      <section class="admin-auction-page admin-settlement-page" aria-labelledby="settlement-title">
-        <h1 id="settlement-title">{t("page-settlement-title")}</h1>
+      <section class="ui-page" aria-labelledby="settlement-title">
+        <PageHeader title={t("page-settlement-title")} headingId="settlement-title" />
         <PendingCommandPanel owner={state.pending} />
         <div class="admin-settlement-layout">
           <section
@@ -121,12 +122,12 @@ export function AdminSettlementPageView(props: {
               selectionGeneration={state.selectionGeneration}
             />
             <Show when={state.catalogLoading()}>
-              <AsyncState kind="loading" title={t("admin-settlement-catalog-loading")} detail="" />
+              <AsyncState kind="loading" title={t("admin-settlement-catalog-loading")} />
             </Show>
             <ReadError state={state} read="catalog" />
             <ReadError state={state} read="catalogLookup" />
             <Show when={state.contradictoryLink()}>
-              <AsyncState kind="error" title={adminApiErrorMessage("invalid_response")} detail="" />
+              <AsyncState kind="error" title={adminApiErrorMessage("invalid_response")} />
             </Show>
             <Show when={state.catalogPageForPager()}>
               {(current) => (
@@ -164,7 +165,7 @@ export function AdminSettlementPageView(props: {
               {(auctionId: Accessor<string>) => (
                 <>
                   <Show when={state.detailLoading("settlement")}>
-                    <AsyncState kind="loading" title={t("admin-settlement-loading")} detail="" />
+                    <AsyncState kind="loading" title={t("admin-settlement-loading")} />
                   </Show>
                   <ReadError state={state} read="settlement" />
                   <For each={[auctionId()]} keyed={(currentId) => currentId}>
@@ -182,11 +183,7 @@ export function AdminSettlementPageView(props: {
                         recoveryStatus={
                           <>
                             <Show when={state.detailLoading("recovery")}>
-                              <AsyncState
-                                kind="loading"
-                                title={t("admin-settlement-loading")}
-                                detail=""
-                              />
+                              <AsyncState kind="loading" title={t("admin-settlement-loading")} />
                             </Show>
                             <ReadError state={state} read="recovery" />
                           </>
@@ -201,10 +198,10 @@ export function AdminSettlementPageView(props: {
               {(feedback) => (
                 <p
                   class={[
-                    "action-feedback",
+                    "ui-field-message",
                     {
-                      "action-feedback--success": adminActionFeedbackIsSuccess(feedback()),
-                      "action-feedback--error": !adminActionFeedbackIsSuccess(feedback()),
+                      "ui-field-message--success": adminActionFeedbackIsSuccess(feedback()),
+                      "ui-field-message--error": !adminActionFeedbackIsSuccess(feedback()),
                     },
                   ]}
                   role={adminActionFeedbackIsSuccess(feedback()) ? "status" : "alert"}

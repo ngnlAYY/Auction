@@ -92,9 +92,9 @@ export function AdminRecoveryTable(props: {
           <Show
             when={report().recoveries.length === 0}
             fallback={
-              <div class="admin-settlement__table-wrap">
+              <div class="ui-table-wrap admin-settlement__table-wrap">
                 <table
-                  class="admin-shell__table admin-auction-table admin-card-table"
+                  class="ui-table ui-card-table ui-table--roomy"
                   aria-label={t("admin-recovery-title")}
                 >
                   <TableColumns layout="admin-recovery" widths={[6, 27, 10, 18, 14, 12, 13]} />
@@ -127,7 +127,7 @@ export function AdminRecoveryTable(props: {
               </div>
             }
           >
-            <AsyncState kind="empty" title={t("admin-recovery-empty")} detail="" />
+            <AsyncState kind="empty" title={t("admin-recovery-empty")} />
           </Show>
           <AdminSettlementPager
             currentPage={props.page()}
@@ -170,7 +170,7 @@ function AdminRecoveryRow(props: {
   return (
     <tr>
       <td data-label={t("admin-recovery-lot")}>{lotCode()}</td>
-      <td class="admin-card-table__full" data-label={t("admin-recovery-equipment")}>
+      <td class="ui-card-table__full" data-label={t("admin-recovery-equipment")}>
         <TruncatedText value={displayEquipmentIdentity()} size="wide" portal={true} />
       </td>
       <td data-label={t("admin-recovery-stage")}>{recoveryStageLabel(props.recovery.stage)}</td>
@@ -184,7 +184,7 @@ function AdminRecoveryRow(props: {
         <TruncatedText value={actions()} size="wide" portal={true} />
       </td>
       <td
-        class="admin-card-table__wide"
+        class="ui-card-table__wide"
         data-label={t("admin-recovery-commands")}
         data-empty={props.recovery.allowed_commands.length === 0 ? "true" : undefined}
       >
@@ -192,7 +192,7 @@ function AdminRecoveryRow(props: {
           <For each={props.recovery.allowed_commands} keyed={false}>
             {(action) => (
               <button
-                class="admin-btn-primary admin-auction-recovery-action"
+                class="ui-button ui-button--primary ui-button--sm"
                 type="button"
                 disabled={
                   !recoveryReadIsCurrent(props.recoveryRead) ||
@@ -392,6 +392,7 @@ export function AdminRecoveryDialog(props: {
           <label for="admin-recovery-reason">
             {t("admin-recovery-reason")}
             <textarea
+              class="ui-input"
               id="admin-recovery-reason"
               name="reason"
               rows="4"
@@ -407,9 +408,9 @@ export function AdminRecoveryDialog(props: {
           </label>
           <FieldError id="admin-recovery-reason-error" message={issueMessage()} />
         </Show>
-        <div class="admin-shell__dialog-actions">
+        <div class="ui-dialog__actions">
           <button
-            class="admin-btn-secondary admin-auction-recovery-action"
+            class="ui-button admin-auction-recovery-action"
             type="button"
             disabled={props.busy()}
             autofocus={true}
@@ -422,7 +423,7 @@ export function AdminRecoveryDialog(props: {
             {t("admin-recovery-cancel")}
           </button>
           <button
-            class="admin-btn-primary admin-auction-recovery-action"
+            class="ui-button ui-button--primary admin-auction-recovery-action"
             type="submit"
             disabled={props.busy() || blocked() || !recoveryReadIsCurrent(props.recoveryRead)}
           >

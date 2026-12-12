@@ -3,6 +3,7 @@
 import type { EquipmentView, LookupProgress } from "@auction/contracts/dto/public/consignment";
 import type { ListingViewV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { Link } from "@auction/web-shared/router";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -55,33 +56,30 @@ export function ConsignmentListHeader(props: {
   readonly titleId: string;
 }): JSX.Element {
   return (
-    <header class="admin-consignment-list__header">
-      <h1 id={props.titleId}>
-        {t(props.active === "listings" ? "consignment-admin-title" : "consignment-orders-title")}
-      </h1>
-      <nav class="admin-consignment-list__nav" aria-label={t("consignment-admin-title")}>
+    <>
+      <PageHeader
+        title={t(
+          props.active === "listings" ? "consignment-admin-title" : "consignment-orders-title",
+        )}
+        headingId={props.titleId}
+      />
+      <nav class="ui-tabs" aria-label={t("consignment-admin-title")}>
         <Link
-          class={[
-            "admin-consignment-list__nav-link",
-            { "admin-consignment-list__nav-link--active": props.active === "listings" },
-          ]}
+          class="ui-tabs__tab"
           href="/consignment"
           aria-current={props.active === "listings" ? "page" : undefined}
         >
           {t("consignment-admin-title")}
         </Link>
         <Link
-          class={[
-            "admin-consignment-list__nav-link",
-            { "admin-consignment-list__nav-link--active": props.active === "orders" },
-          ]}
+          class="ui-tabs__tab"
           href="/consignment/orders"
           aria-current={props.active === "orders" ? "page" : undefined}
         >
           {t("consignment-orders-title")}
         </Link>
       </nav>
-    </header>
+    </>
   );
 }
 
@@ -94,9 +92,13 @@ export function ConsignmentSelectFilter<Choice extends string>(props: {
   readonly onChange: (value: string) => void;
 }): JSX.Element {
   return (
-    <label>
-      <span>{props.label}</span>
-      <select value={props.value} onChange={(event) => props.onChange(event.currentTarget.value)}>
+    <label class="ui-field">
+      <span class="ui-field__label">{props.label}</span>
+      <select
+        class="ui-input ui-input--select"
+        value={props.value}
+        onChange={(event) => props.onChange(event.currentTarget.value)}
+      >
         <option value="">{t("admin-audit-all")}</option>
         <For each={props.options} keyed={false}>
           {(choice) => <option value={choice()}>{props.optionLabel(choice())}</option>}

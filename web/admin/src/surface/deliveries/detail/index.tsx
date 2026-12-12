@@ -11,9 +11,9 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { ok, type Result } from "@auction/web-shared/result";
-import { Link } from "@auction/web-shared/router";
 import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import type { JSX } from "@solidjs/web";
@@ -37,6 +37,7 @@ import {
   usePendingCommands,
 } from "../../pending/sources";
 import { adminApiErrorMessage } from "../../presentation";
+import { RecordLoadFailure } from "../../record-load-failure";
 import { deliveryCommandEntity } from "..";
 import { actionBlockerLabel, deliveryReasonError } from "../labels";
 import { selectableEvidence } from "../sent-proof/evidence";
@@ -234,17 +235,16 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
 
   return (
     <PendingCommandsContext value={commands}>
-      <section class="admin-delivery-detail" aria-labelledby="delivery-detail-title">
-        <div class="admin-delivery-detail__head">
-          <h1 id="delivery-detail-title">{t("delivery-detail-title")}</h1>
-          <Link href="/deliveries" class="admin-delivery-detail__back">
-            {t("delivery-detail-back")}
-          </Link>
-        </div>
+      <section class="ui-page" aria-labelledby="delivery-detail-title">
+        <PageHeader
+          title={t("delivery-detail-title")}
+          headingId="delivery-detail-title"
+          back={{ label: t("delivery-detail-back"), href: "/deliveries" }}
+        />
         <PendingCommandPanel owner={commands} />
         <Show when={blockedNote()}>
           {(note) => (
-            <p id={note()} class="admin-panel__note">
+            <p id={note()} class="ui-panel__note">
               {t("delivery-command-occupied")}
             </p>
           )}
@@ -276,39 +276,38 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
                   }
                 >
                   {(code) => (
-                    <AsyncState
-                      kind="error"
-                      title={adminApiErrorMessage(code())}
-                      detail=""
-                      retryLabel={t("admin-retry")}
+                    <RecordLoadFailure
+                      code={code()}
+                      message={adminApiErrorMessage(code())}
+                      back={{ label: t("delivery-detail-back"), href: "/deliveries" }}
                       onRetry={() => advanceCommandReload(refresh)}
                     />
                   )}
                 </Show>
               }
             >
-              <AsyncState kind="loading" title={t("delivery-detail-loading")} detail="" />
+              <AsyncState kind="loading" title={t("delivery-detail-loading")} />
             </Show>
           }
         >
-          <AsyncState kind="error" title={adminApiErrorMessage("invalid_delivery_id")} detail="" />
+          <AsyncState kind="error" title={adminApiErrorMessage("invalid_delivery_id")} />
         </Show>
         {/* 详情与证明入口随读取卸载，已接受的写入仍由投递页面交付。 */}
         <div role="status">
           <Show when={acknowledged()}>
-            <p class="action-feedback action-feedback--success">
+            <p class="ui-field-message ui-field-message--success">
               {t("delivery-detail-acknowledge-success")}
             </p>
           </Show>
           <Show when={sentSubmitted()}>
-            <p class="action-feedback action-feedback--success">
+            <p class="ui-field-message ui-field-message--success">
               {t("delivery-sent-proof-submitted")}
             </p>
           </Show>
         </div>
         <Show when={actionError()}>
           {(code) => (
-            <p class="action-feedback action-feedback--error" role="alert">
+            <p class="ui-field-message ui-field-message--error" role="alert">
               {adminApiErrorMessage(code())}
             </p>
           )}
@@ -324,16 +323,17 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
                   when={blocker()}
                   fallback={
                     <section
-                      class="admin-panel admin-delivery-acknowledge"
+                      class="ui-panel admin-delivery-acknowledge"
                       aria-labelledby="delivery-acknowledge-title"
                     >
                       <h2 id="delivery-acknowledge-title">
                         {t("delivery-detail-acknowledge-title")}
                       </h2>
-                      <p class="admin-panel__note">{t("delivery-detail-acknowledge-intro")}</p>
-                      <label class="admin-field">
+                      <p class="ui-panel__note">{t("delivery-detail-acknowledge-intro")}</p>
+                      <label class="ui-field">
                         <span>{t("delivery-detail-acknowledge-reason")}</span>
                         <textarea
+                          class="ui-input"
                           rows="3"
                           disabled={occupied() || busy()}
                           aria-invalid={reasonError() === null ? "false" : "true"}
@@ -346,7 +346,7 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
                         {(error) => (
                           <p
                             id={ACKNOWLEDGE_REASON_ERROR_ID}
-                            class="action-feedback action-feedback--error"
+                            class="ui-field-message ui-field-message--error"
                           >
                             {error()}
                           </p>
@@ -354,7 +354,7 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
                       </Show>
                       <button
                         type="button"
-                        class="admin-btn-primary"
+                        class="ui-button ui-button--primary"
                         disabled={occupied() || busy() || reasonError() !== null}
                         aria-describedby={reasonDescription()}
                         onClick={acknowledge}
@@ -364,7 +364,7 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
                     </section>
                   }
                 >
-                  {(current) => <p class="admin-panel__note">{actionBlockerLabel(current())}</p>}
+                  {(current) => <p class="ui-panel__note">{actionBlockerLabel(current())}</p>}
                 </Show>
               </Show>
             );
@@ -383,31 +383,29 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
               <>
                 {/* 证明入口只有在存在可引用证据且投递处于可准入状态时出现；服务端仍会重新判定。 */}
                 <section
-                  class="admin-panel admin-delivery-sent-proof-entry"
+                  class="ui-panel admin-delivery-sent-proof-entry"
                   aria-labelledby="delivery-sent-proof-entry-title"
                 >
                   <h2 id="delivery-sent-proof-entry-title">{t("delivery-detail-sent-proof")}</h2>
-                  <p class="admin-panel__note">{t("delivery-detail-sent-proof-intro")}</p>
+                  <p class="ui-panel__note">{t("delivery-detail-sent-proof-intro")}</p>
                   <Show
                     when={canProve()}
                     fallback={
                       <Show
                         when={!candidates()}
                         fallback={
-                          <p class="admin-panel__note">
+                          <p class="ui-panel__note">
                             {t("delivery-detail-sent-proof-not-applicable")}
                           </p>
                         }
                       >
-                        <p class="admin-panel__note">
-                          {t("delivery-detail-sent-proof-no-evidence")}
-                        </p>
+                        <p class="ui-panel__note">{t("delivery-detail-sent-proof-no-evidence")}</p>
                       </Show>
                     }
                   >
                     <button
                       type="button"
-                      class="admin-btn-primary"
+                      class="ui-button ui-button--primary"
                       disabled={occupied() || busy()}
                       aria-describedby={blockedNote() ?? undefined}
                       onClick={() => {

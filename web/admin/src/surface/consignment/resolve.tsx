@@ -153,13 +153,14 @@ export function OrderResolvePanel(props: {
       <Show when={ownsHost}>
         <PendingCommandPanel owner={commands} />
       </Show>
-      <button type="button" disabled={!canSubmit()} onClick={recheck}>
+      <button class="ui-button" type="button" disabled={!canSubmit()} onClick={recheck}>
         {t("consignment-resolve-recheck")}
       </button>
       <Show when={props.sale}>
         <form class="admin-consignment-actions__form" novalidate onSubmit={submit}>
           <label for="resolve-action">{t("consignment-resolve-action-field")}</label>
           <select
+            class="ui-input ui-input--select"
             id="resolve-action"
             value={action()}
             onChange={(event) => {
@@ -173,6 +174,7 @@ export function OrderResolvePanel(props: {
           </select>
           <label for="resolve-evidence">{t("consignment-resolve-evidence-field")}</label>
           <input
+            class="ui-input"
             id="resolve-evidence"
             type="text"
             autocomplete="off"
@@ -188,13 +190,13 @@ export function OrderResolvePanel(props: {
           <Show when={invalidEvidence()}>
             <p
               id="resolve-evidence-error"
-              class="action-feedback action-feedback--error"
+              class="ui-field-message ui-field-message--error"
               role="alert"
             >
               {t("consignment-resolve-evidence-invalid")}
             </p>
           </Show>
-          <button class="admin-btn-primary" type="submit" disabled={!canSubmit()}>
+          <button class="ui-button ui-button--primary" type="submit" disabled={!canSubmit()}>
             {t("consignment-resolve-submit")}
           </button>
         </form>
@@ -212,14 +214,14 @@ function renderFeedback(feedback: ResolveFeedback): JSX.Element {
   switch (feedback.kind) {
     case "error":
       return (
-        <p class="action-feedback action-feedback--error" role="alert">
+        <p class="ui-field-message ui-field-message--error" role="alert">
           {resolveErrorMessage(feedback.code)}
         </p>
       );
     case "resolved": {
       const { receipt } = feedback;
       return (
-        <p class="action-feedback" role="status">
+        <p class="ui-field-message" role="status">
           {receipt.status === 200
             ? t("consignment-resolve-recorded", {
                 version: String(receipt.receipt.contract_version),
@@ -230,7 +232,7 @@ function renderFeedback(feedback: ResolveFeedback): JSX.Element {
     }
     case "rechecked":
       return (
-        <p class="action-feedback" role="status">
+        <p class="ui-field-message" role="status">
           {t("consignment-resolve-rechecked", { id: feedback.workId })}
         </p>
       );

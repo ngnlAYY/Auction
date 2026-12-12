@@ -571,7 +571,7 @@ test("结算页 A→B→A 后迟到的成功回执只交给认证外壳一次", 
       expect(
         pending.notices.peek().map(({ identity, result }) => [identity.commandId, result]),
       ).toEqual([[commandId, { ok: true, value: null }]]);
-      expect(tree.find((node) => node.matches(".action-feedback"))).toBeNull();
+      expect(tree.find((node) => node.matches(".ui-field-message"))).toBeNull();
       expect(posts()).toEqual(sent);
     } finally {
       posted.resolve(new Response("{", { status: 409 }));

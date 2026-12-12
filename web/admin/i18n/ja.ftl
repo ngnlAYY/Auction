@@ -345,6 +345,7 @@ admin-field-required = この項目は必須です。
 admin-field-max-utf8-bytes = UTF-8 で { $max } バイト以内で入力してください。
 admin-field-no-control-characters = 改行やタブなどの制御文字を取り除いてください。
 admin-record-stale = 別の操作でこのレコードが更新されました。今回の変更は反映されていません。
+admin-record-not-found = このレコードは存在しないか、削除されました。
 admin-record-close = 閉じる
 admin-record-close-and-refresh = 閉じて一覧を更新
 admin-record-refresh = 最新の記録を取得
@@ -560,7 +561,7 @@ admin-lots-proxy-usage = 使用回数
 admin-lots-proxy-identity = 承認 #{ $authorization_sequence } · { $usage_number } 回目の使用
 admin-lots-proxy-created = 作成日時
 admin-lots-proxy-pagination = 代理入札履歴
-admin-lots-back = ← オークション一覧に戻る
+admin-lots-back = オークション一覧に戻る
 admin-lots-retry = 再試行
 admin-lots-slow-schedule = 低速代理入札第 { $generation } 世代、次回の代理入札予定時刻：{ $time }
 admin-lots-reprice-title = 開始価格を変更 — { $code }
@@ -2173,6 +2174,8 @@ admin-error-settlement-return-observation-required = 再回収には、元の Ta
 
 # 一口价挂单 · 管理
 consignment-admin-title = 委託販売マーケット管理
+consignment-loading = 委託販売データを読み込み中…
+consignment-empty = 条件に一致する委託販売の出品はありません。
 consignment-seller-id = 出品者 ID
 consignment-seller-unverified = 出品者の自己申告・未確認（サイトアカウントなし）
 consignment-stored-state = 記録上の状態
@@ -2418,6 +2421,8 @@ consignment-resolve-rechecked = 再確認を予約しました。ジョブ { $id
 
 # 一口価格の注文と証拠。
 consignment-orders-title = 委託販売の注文
+consignment-orders-empty = 条件に一致する委託販売の注文はありません。
+consignment-order-evidence-empty = この注文に記録された証拠はありません。
 consignment-order-detail-title = 注文の詳細
 consignment-order-state = 注文の状態
 consignment-buyer = 購入者

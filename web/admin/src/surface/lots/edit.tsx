@@ -197,6 +197,7 @@ export function AdminLotEditDialog(props: AdminLotEditDialogProps): JSX.Element 
               >
                 <label for={priceInputId()}>{t("admin-lots-start-price-label")}</label>
                 <input
+                  class="ui-input"
                   id={priceInputId()}
                   name="start_price"
                   type={conflict() ? "text" : "number"}
@@ -226,9 +227,14 @@ export function AdminLotEditDialog(props: AdminLotEditDialogProps): JSX.Element 
                   failure={writeFeedback()?.displayCode ?? null}
                 />
               </Show>
-              <div class="admin-shell__dialog-actions">
+              <div class="ui-dialog__actions">
                 <Show when={!conflict()}>
-                  <button type="button" disabled={busy()} onClick={() => onClose()}>
+                  <button
+                    class="ui-button"
+                    type="button"
+                    disabled={busy()}
+                    onClick={() => onClose()}
+                  >
                     {t("admin-lots-action-cancel")}
                   </button>
                 </Show>
@@ -243,8 +249,8 @@ export function AdminLotEditDialog(props: AdminLotEditDialogProps): JSX.Element 
                 <Show when={!conflict() && (!frozen() || busy())}>
                   <button
                     class={{
-                      "admin-btn-primary": reprice(),
-                      "admin-btn-danger": !reprice(),
+                      "ui-button ui-button--primary": reprice(),
+                      "ui-button ui-button--danger": !reprice(),
                     }}
                     type="submit"
                     disabled={!canSubmit()}

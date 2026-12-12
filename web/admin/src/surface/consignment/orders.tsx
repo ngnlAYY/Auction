@@ -103,9 +103,9 @@ export function page(): JSX.Element {
   };
 
   return (
-    <section class="admin-consignment-list" aria-labelledby="consignment-orders-title">
+    <section class="ui-page" aria-labelledby="consignment-orders-title">
       <ConsignmentListHeader active="orders" titleId="consignment-orders-title" />
-      <div class="admin-consignment-filters">
+      <div class="ui-toolbar ui-toolbar--card admin-consignment-filters">
         <ConsignmentSelectFilter
           label={t("consignment-world")}
           value={query.state().world}
@@ -123,22 +123,19 @@ export function page(): JSX.Element {
         <Show when={hasActiveFilters()}>
           <button
             type="button"
-            class="admin-btn-secondary admin-consignment-filters__clear"
+            class="ui-button admin-consignment-filters__clear"
             onClick={clearFilters}
           >
             {t("admin-audit-clear")}
           </button>
         </Show>
       </div>
-      <Switch
-        fallback={<AsyncState kind="loading" title={t("dashboard-legacy-loading")} detail="" />}
-      >
+      <Switch fallback={<AsyncState kind="loading" title={t("consignment-loading")} />}>
         <Match when={loadError()}>
           {(error) => (
             <AsyncState
               kind="error"
               title={consignmentErrorMessage(error())}
-              detail=""
               retryLabel={t("admin-retry")}
               onRetry={() => {
                 // 重复筛选键由地址本身决定，重取同一地址只会再次失败；改写为规范地址。
@@ -154,7 +151,10 @@ export function page(): JSX.Element {
         <Match when={loadedPage()}>
           {(ready) => (
             <>
-              <OrderTable orderPage={ready()} />
+              <OrderTable
+                orderPage={ready()}
+                onClearFilters={hasActiveFilters() ? clearFilters : null}
+              />
               <Show when={ready().total > 0}>
                 <AdminPager
                   pagination={pagination}
@@ -175,17 +175,31 @@ export function page(): JSX.Element {
   );
 }
 
-function OrderTable(props: { readonly orderPage: AdminOrderPageV2 }): JSX.Element {
+function OrderTable(props: {
+  readonly orderPage: AdminOrderPageV2;
+  /** 有筛选条件时提供“清除筛选”入口；无筛选时为 null。 */
+  readonly onClearFilters: (() => void) | null;
+}): JSX.Element {
   return (
     <Show
       when={props.orderPage.items.length > 0}
-      fallback={<AsyncState kind="empty" title={t("admin-auctions-empty")} detail="" />}
-    >
-      <div class="admin-shell__table-wrap">
-        <table
-          class="admin-shell__table admin-consignment-list__table admin-card-table"
-          aria-label={t("consignment-orders-title")}
+      fallback={
+        <Show
+          when={props.onClearFilters}
+          fallback={<AsyncState kind="empty" title={t("consignment-orders-empty")} />}
         >
+          {(clear) => (
+            <AsyncState
+              kind="empty"
+              title={t("consignment-orders-empty")}
+              action={{ label: t("admin-audit-clear"), onClick: clear() }}
+            />
+          )}
+        </Show>
+      }
+    >
+      <div class="ui-table-wrap">
+        <table class="ui-table ui-card-table" aria-label={t("consignment-orders-title")}>
           <TableColumns layout="admin-consignment-orders" widths={[14, 17, 17, 10, 12, 16, 14]} />
           <thead>
             <tr>
@@ -193,7 +207,7 @@ function OrderTable(props: { readonly orderPage: AdminOrderPageV2 }): JSX.Elemen
               <th scope="col">{t("consignment-seller")}</th>
               <th scope="col">{t("consignment-buyer")}</th>
               <th scope="col">{t("consignment-world")}</th>
-              <th scope="col" class="admin-consignment-list__price">
+              <th scope="col" class="ui-table__num">
                 {t("consignment-price")}
               </th>
               <th scope="col">{t("consignment-order-state")}</th>
@@ -222,7 +236,7 @@ function OrderRow(props: { readonly order: AdminOrderV2 }): JSX.Element {
       <td data-label={t("consignment-seller")}>{props.order.seller_name}</td>
       <td data-label={t("consignment-buyer")}>{props.order.buyer_name ?? "—"}</td>
       <td data-label={t("consignment-world")}>{adminWorldLabel(props.order.world)}</td>
-      <td data-label={t("consignment-price")} class="admin-consignment-list__price">
+      <td class="ui-table__num" data-label={t("consignment-price")}>
         {props.order.price === null ? "—" : formatCreditAmountFull(props.order.price)}
       </td>
       <td data-label={t("consignment-order-state")}>

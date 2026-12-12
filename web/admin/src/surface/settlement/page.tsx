@@ -6,6 +6,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, onCleanup, Show, untrack } from "solid-js";
@@ -66,12 +67,9 @@ export function page(): JSX.Element {
     <Show
       when={initialQuery()}
       fallback={
-        <section
-          class="admin-auction-page admin-settlement-page"
-          aria-labelledby="settlement-title"
-        >
-          <h1 id="settlement-title">{t("page-settlement-title")}</h1>
-          <AsyncState kind="error" title={t("admin-settlement-invalid-link")} detail="" />
+        <section class="ui-page" aria-labelledby="settlement-title">
+          <PageHeader title={t("page-settlement-title")} headingId="settlement-title" />
+          <AsyncState kind="error" title={t("admin-settlement-invalid-link")} />
         </section>
       }
     >

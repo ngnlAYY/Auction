@@ -76,7 +76,7 @@ export function MailTriggerButton(): JSX.Element {
   return (
     <>
       <button
-        class="admin-btn-primary"
+        class="ui-button ui-button--primary"
         type="button"
         disabled={blocked()}
         onClick={() => {
@@ -114,7 +114,7 @@ export function MailTriggerButton(): JSX.Element {
       <div role="status">
         <Show when={accepted()}>
           {(current) => (
-            <p class="admin-panel__note action-feedback action-feedback--success">
+            <p class="ui-panel__note ui-field-message ui-field-message--success">
               {t("admin-mail-trigger-accepted", { pollers: current().pollers })}
             </p>
           )}
@@ -122,7 +122,7 @@ export function MailTriggerButton(): JSX.Element {
       </div>
       <Show when={failure()}>
         {(code) => (
-          <p class="admin-panel__note action-feedback action-feedback--error" role="alert">
+          <p class="ui-panel__note ui-field-message ui-field-message--error" role="alert">
             {adminApiErrorMessage(code())}
           </p>
         )}
@@ -178,6 +178,7 @@ export function MailPollingCard(props: MailPollingCardProps): JSX.Element {
       </dl>
       <MailPollingProgress diagnostics={props.polling.diagnostics} />
       <button
+        class="ui-button"
         type="button"
         disabled={blocked() || !readIsCurrent()}
         onClick={() => {
@@ -223,7 +224,7 @@ export function MailPollingCard(props: MailPollingCardProps): JSX.Element {
       </button>
       <Show when={errorCode()}>
         {(code) => (
-          <p class="admin-panel__note action-feedback action-feedback--error" role="alert">
+          <p class="ui-panel__note ui-field-message ui-field-message--error" role="alert">
             {adminApiErrorMessage(code())}
           </p>
         )}

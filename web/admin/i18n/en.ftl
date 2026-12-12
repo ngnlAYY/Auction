@@ -286,6 +286,7 @@ admin-field-required = This field is required.
 admin-field-max-utf8-bytes = Enter no more than { $max } UTF-8 bytes.
 admin-field-no-control-characters = Remove control characters such as line breaks and tabs.
 admin-record-stale = Another operation updated this record. Your change was not applied.
+admin-record-not-found = This record does not exist or has been removed.
 admin-record-close = Close
 admin-record-close-and-refresh = Close and refresh the list
 admin-record-refresh = Refresh record
@@ -501,7 +502,7 @@ admin-lots-proxy-usage = Usage
 admin-lots-proxy-identity = Authorization #{ $authorization_sequence } · usage #{ $usage_number }
 admin-lots-proxy-created = Created
 admin-lots-proxy-pagination = Proxy bid history
-admin-lots-back = ← Back to auctions
+admin-lots-back = Back to auctions
 admin-lots-retry = Retry
 admin-lots-slow-schedule = Slow proxy generation { $generation }, next bid due { $time }
 admin-lots-reprice-title = Edit start price — { $code }
@@ -2174,6 +2175,8 @@ admin-error-settlement-return-observation-required = Taking again needs the late
 
 # 一口价挂单 · 管理
 consignment-admin-title = Consignment market management
+consignment-loading = Loading consignment data…
+consignment-empty = No consignment listings match the current filters.
 consignment-seller-id = Seller ID
 consignment-seller-unverified = Self-reported, not verified (no site account)
 consignment-stored-state = Stored status
@@ -2419,6 +2422,8 @@ consignment-resolve-rechecked = Recheck queued, work { $id }.
 
 # Fixed-price orders and evidence.
 consignment-orders-title = Consignment orders
+consignment-orders-empty = No consignment orders match the current filters.
+consignment-order-evidence-empty = No evidence has been recorded for this order.
 consignment-order-detail-title = Order details
 consignment-order-state = Order status
 consignment-buyer = Buyer
