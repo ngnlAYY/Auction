@@ -194,3 +194,37 @@ test("已有生效代理时普通出价被禁用，但不渲染空的说明节�
     expect(edit.find(isSubmitButton)?.attributes["aria-describedby"]).toBeUndefined();
   });
 });
+
+test("金额输入框的 ref 回调只保存元素，不在回调内创建响应式原语也不同步聚焦", () => {
+  createRoot((dispose) => {
+    cleanupAfterTest(dispose);
+    const command = useConfirmCommand<PendingBidCommand>();
+    const elements = renderForm({
+      lotId: "lot-1",
+      nextBid: 126_000,
+      lotStatus: "live",
+      canBid: true,
+      canSubmit: true,
+      blocked: false,
+      blockedReason: "",
+      command,
+      onSubmit: () => {},
+      onClose: () => {},
+    });
+    const amount = elements.find((node) => node.tag === "input");
+    const ref = amount?.attributes.ref;
+    if (typeof ref !== "function") {
+      throw new Error("金额输入框未绑定 ref 回调");
+    }
+    const focused: number[] = [];
+    expect(() =>
+      ref({
+        focus: () => {
+          focused.push(1);
+        },
+      }),
+    ).not.toThrow();
+    // 聚焦由组件体内的 onSettled 执行，ref 回调本身不得触发。
+    expect(focused).toEqual([]);
+  });
+});

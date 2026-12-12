@@ -16,6 +16,11 @@
   font-weight: 700;
 }
 
+/* 设置页之外的页面（服务状态、往期拍卖）在手机上借用同一个标题样式，与下方内容留出间距。 */
+.public-settings-page__title.public-mobile {
+  margin-block-end: var(--space-3);
+}
+
 .public-settings-page__list {
   display: grid;
   border: var(--border-width) solid var(--color-border);

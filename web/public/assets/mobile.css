@@ -504,9 +504,93 @@
     content: attr(data-label);
   }
 
-  .public-shell table > tbody > tr > :is(:first-child, .public-auction-catalog__name, .public-auction-catalog__actions, .public-lot-view-cell, .public-history-equipment, .public-auction-rounds__links-cell, [colspan]),
+  .public-shell table > tbody > tr > :is(:first-child, .public-auction-catalog__name, .public-auction-catalog__actions, .public-history-equipment, .public-auction-rounds__links-cell, [colspan]),
   .public-shell .public-blacklist-table td:nth-child(2) {
     grid-column: 1 / -1;
+  }
+
+  /* 纯图标“查看”单元格（出价记录、履约、历史、账户列表）：按钮自带 aria-label，
+     不再另起一整行并画“操作”标签，而是与首格同处第一行、按钮靠右（44px 命中区）。 */
+  .public-shell table > tbody > tr > .public-lot-view-cell::before {
+    content: none;
+  }
+
+  @supports selector(:has(*)) {
+    .public-shell table > tbody > tr:has(> .public-lot-view-cell) > :first-child {
+      grid-row: 1;
+      grid-column: 1;
+    }
+
+    .public-shell table > tbody > tr > .public-lot-view-cell {
+      grid-row: 1;
+      grid-column: 2;
+      justify-self: end;
+      align-self: start;
+    }
+  }
+
+  /* 目录卡片：编号与状态同行，装备名独占一行，价格并排，领先者与操作图标同行。
+     编号、装备、操作的值自解释（操作按钮有 aria-label），隐藏它们的标签行。 */
+  .public-shell table.public-auction-catalog__table > tbody > tr {
+    gap: var(--space-2);
+  }
+
+  .public-shell table.public-auction-catalog__table > tbody > tr > :is(:first-child, .public-auction-catalog__name, .public-auction-catalog__actions, .public-auction-catalog__status)::before {
+    content: none;
+  }
+
+  .public-shell table.public-auction-catalog__table > tbody > tr > :first-child {
+    grid-row: 1;
+    grid-column: 1;
+    align-self: center;
+  }
+
+  .public-shell table.public-auction-catalog__table > tbody > tr > .public-auction-catalog__status {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+    align-self: center;
+  }
+
+  .public-shell table.public-auction-catalog__table > tbody > tr > .public-auction-catalog__name {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .public-shell table.public-auction-catalog__table > tbody > tr > .public-auction-catalog__actions {
+    grid-row: 4;
+    grid-column: 2;
+    justify-self: end;
+    align-self: end;
+  }
+
+  /* 装备名链接是直达详情的入口：命中高度 44px，负外边距抵消多出的高度，卡片不变高。 */
+  .public-shell .public-auction-catalog__equipment-link {
+    display: block;
+    padding-block: 0.6875rem;
+    margin-block: -0.6875rem;
+  }
+
+  /* 卡片里装备名放得下就一行，放不下就折行完整显示，而不是被截成一行裁掉下半。 */
+  .public-shell .public-auction-catalog__table .public-auction-catalog__equipment {
+    overflow: visible;
+  }
+
+  .public-shell .public-auction-catalog__table .public-auction-catalog__name .ui-truncated-text {
+    block-size: auto;
+    max-block-size: none;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* 卡片列表里每张卡片的两列布局：宽度 >= 40rem 时并排。 */
+  @media (min-width: 40rem) {
+    .public-shell table.public-auction-catalog__table > tbody {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
   }
 
   @supports selector(:has(*)) {
@@ -610,6 +694,37 @@
     align-items: center;
   }
 
+  /* 抽屉属性名允许折行，不再被省略号截断。 */
+  .public-catalog-detail__facts dt,
+  .public-catalog-detail__stat dt {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  /* 矮视口（手机竖屏的小屏机与横屏）：底部操作栏两两并排——出价与标记一行，历史成交价与游戏内查看一行。 */
+  @media (max-height: 40rem) {
+    .public-catalog-detail__foot-actions > * {
+      flex: 1 1 calc(50% - var(--space-2));
+    }
+  }
+
+  /* 账号菜单：每项达到 44px 命中高度并垂直居中，面板略放宽以免文字贴边。 */
+  .public-account-session-panel {
+    min-inline-size: 12rem;
+  }
+
+  .public-account-session-item {
+    display: flex;
+    align-items: center;
+    min-block-size: var(--size-target);
+  }
+
+  .public-account-session-heading {
+    padding-block: var(--space-2) var(--space-1);
+  }
+
   /* 往期拍卖卡片的“查看”入口：四个入口等分整行并画成按钮，文字放不下时截断。 */
   .public-auction-rounds__links {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -633,9 +748,36 @@
   /* 目录行与列表查看入口的图标按钮在触控设备上填满各自槽位并达到最小命中高度；桌面保持 24px 方块。 */
   .public-shell .public-auction-catalog td.public-auction-catalog__actions :is(.public-auction-catalog__icon-action, .public-lot-watch__toggle, .public-lot-watch__login),
   .public-lot-view {
-    inline-size: 100%;
+    inline-size: var(--size-target);
     block-size: auto;
+    min-inline-size: var(--size-target);
     min-block-size: var(--size-target);
+  }
+
+  /* 三个操作槽位各为 44px 的方块，靠卡片右缘排列；整表只有查看入口时只有一个槽位。 */
+  .public-auction-catalog__action-controls {
+    grid-template-columns: repeat(3, var(--size-target));
+    justify-content: end;
+    gap: var(--space-1);
+  }
+
+  .public-auction-catalog__action-controls--view-only {
+    grid-template-columns: var(--size-target);
+  }
+
+  /* 手机顶栏只显示场次；没有自带标题的页面（服务状态、往期拍卖）用这个标题显示页面名。 */
+  .public-settings-page__title.public-mobile {
+    display: block;
+  }
+
+  /* 登录页标题与设置页一致：左对齐，表单随内容区铺满。 */
+  .public-account-login-page > h1 {
+    text-align: start;
+  }
+
+  .public-account-login-form {
+    inline-size: 100%;
+    margin-inline: 0;
   }
 
   .public-auction-bid-form__mode {

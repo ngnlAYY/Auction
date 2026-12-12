@@ -49,7 +49,7 @@ const COLUMN_BITS: Readonly<Record<CatalogColumn, number>> = {
 const LIVE_COLUMNS: readonly (readonly [CatalogColumn, number])[] = [
   ["code", 6],
   // Item 拿到可容纳常见装备全名的宽度；开拍后新增的 Actions 列不能挤掉它。
-  ["item", 20],
+  ["item", 17],
   ["group", 5],
   ["average_roll", 8],
   ["level", 5],
@@ -58,9 +58,9 @@ const LIVE_COLUMNS: readonly (readonly [CatalogColumn, number])[] = [
   ["price", 8],
   ["next_bid", 9],
   ["leader", 8],
-  ["remaining", 7],
+  ["remaining", 11],
   ["status", 7],
-  ["actions", 10],
+  ["actions", 9],
 ];
 
 const SETTLED_COLUMNS: readonly (readonly [CatalogColumn, number])[] = [

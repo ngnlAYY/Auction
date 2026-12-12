@@ -8,6 +8,8 @@ import type { JSX } from "@solidjs/web";
 export function page(): JSX.Element {
   return (
     <section class="public-status-page" aria-label={t("page-status-title")}>
+      {/* 手机顶栏只显示场次，页面名由这里的标题给出；桌面端侧栏已高亮当前页。 */}
+      <h1 class="public-settings-page__title public-mobile">{t("page-status-title")}</h1>
       <p>{t("page-status-note")}</p>
     </section>
   );

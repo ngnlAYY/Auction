@@ -75,11 +75,14 @@ export function ProxyCreateForm(props: {
     };
   });
   const confirming = () => confirmation() !== null;
-  const focusMaximum = (element: HTMLInputElement) => {
-    onSettled(() => {
-      element.focus();
-    });
+  // ref 回调内不能创建 onSettled；聚焦放在组件体内，晚于 ref 赋值执行。
+  let maximumInput: HTMLInputElement | undefined;
+  const saveMaximumInput = (element: HTMLInputElement) => {
+    maximumInput = element;
   };
+  onSettled(() => {
+    maximumInput?.focus();
+  });
 
   return (
     <section class="public-auction-bid-form">
@@ -185,7 +188,7 @@ export function ProxyCreateForm(props: {
                 }
                 disabled={blocked()}
                 value={maximumAmount()}
-                ref={focusMaximum}
+                ref={saveMaximumInput}
                 onInput={(event) => {
                   maximumAmount.set(event.currentTarget.value);
                   if (validation.peek() !== null) {
