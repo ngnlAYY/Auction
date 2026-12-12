@@ -744,8 +744,8 @@
     white-space: normal;
   }
 
-  /* 矮视口（手机横屏）：底部操作栏两两并排——出价与标记一行，历史成交价与游戏内查看一行。 */
-  @media (max-height: 30rem) {
+  /* 矮视口（手机竖屏的小屏机与横屏）：底部操作栏两两并排——出价与标记一行，历史成交价与游戏内查看一行。 */
+  @media (max-height: 40rem) {
     .public-catalog-detail__foot-actions > * {
       flex: 1 1 calc(50% - var(--space-2));
     }
