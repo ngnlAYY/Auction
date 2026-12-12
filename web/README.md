@@ -234,51 +234,153 @@ export function Blacklist(): JSX.Element {
 
 Admin 的写回执测试使用[写回执裁定样本](../crates/auction-contracts/tests/fixtures/admin/write-receipt-rejections.json)。修改拒绝码表时同步更新样本。
 
-## 样式与译文
+## 样式
 
-- 样式文件与类名沿用现有定义：共享设计变量与控制台外壳在 `web/shared/style/`，各应用的规则在各自的 `assets/`。装配顺序固定为 base → surface → desktop → mobile → console。
-- 类名用小写连字符与 BEM，并带 `public-` 或 `admin-` 前缀；颜色、字号、间距只用共享变量。
-- 浏览器支持口径见[AGENTS.md#web](../AGENTS.md#web)：较新的特性先做特性检测并保留退路，不引入 polyfill。
-- 应用专属的样式放在各应用的 `src/styles/`，在入口里排在共用样式之后导入，规则写在 `@layer` 之外（因此优先于共用样式），只用共享变量；其中 Public 寄售路由样式（`consignment.css`、`consignment-account.css`）只在寄售懒加载分块按需导入，Admin 入口 `web/admin/src/main.ts` 静态导入 `web/admin/assets/consignment.css`。新增这类规则时在下表登记。目前登记的页面行为与展示取舍：
+本节是前端样式约定的 owner；[AGENTS.md](../AGENTS.md)与[ci/checks/README.md](../ci/checks/README.md#web-样式)链接到这里。Public 与 Admin 共用同一套令牌与原语，surface 只在各自 `assets/` 与 `src/styles/` 里写本页独有的排布；两端的差异只剩信息密度（如多行表格用 `ui-table--roomy`）与页面行为，设计取向见[web/public/DESIGN.md](public/DESIGN.md)与[web/admin/DESIGN.md](admin/DESIGN.md)。浏览器支持口径见[AGENTS.md#web](../AGENTS.md#web)：较新的特性先做特性检测并保留退路，不引入 polyfill。
 
-  | 位置 | 行为 |
-  | --- | --- |
-  | `web/shared/style/base.css` 末尾层外块、`web/shared/src/ui/components/pager/`、`web/shared/style/console.css` | 单页分页器：`Pager` 在总数不超过每页数量时加 `ui-pager--single`，触控断点只留条目摘要、隐藏翻页与数量控件并取消 Public 页面级吸底（该规则必须在 `@layer` 之外）；总数为 0 时不渲染。手机 `.ui-pager__range` 规则只归 `base.css`，其他样式表不得再写。手机 ticker 的 select 上限为 `7.5rem`，`23rem` 以下为 `6.25rem`；`23rem` 以下页码键收窄到 `2.5rem`，让页码与每页数量同行。末尾层外块另含矮横屏（`orientation: landscape` 且 `max-height: 30rem`）规则：弹窗头部与操作区吸附（Public 出价弹窗在支持 `:has()` 时让表单 `display: contents`），Public 展开的导航菜单自身滚动、顶栏首行保持；这些规则要压过 `public.css` 与 `mobile-topbar.css` 的层外规则，所以放在 `base.css` 末尾。 |
-  | `web/shared/src/ui/components/truncated-text/tooltip.ts` | 站内浮层按 `visualViewport` 宽度回退并限制宽度，并补偿祖先 transform/filter 形成的包含块偏移，避免最右列提示被裁。 |
-  | `web/contracts/src/wire/index.ts`、`web/contracts/src/dto/public/catalog/compensation.ts`、`web/contracts/src/dto/admin/settlement.ts` | 超过 `2^53` 纳秒（约 104 天）的展示时长是近似值，整分钟前 1–2 纳秒的值可能舍入并显示为下一分钟（例如 `9071999999999999` 纳秒显示为 `105d 00h 00m`）。 |
-  | `web/admin/src/surface/lots/presentation.ts`、`web/admin/src/surface/audit/table.tsx`、`web/admin/src/surface/returns/labels.ts`、`web/admin/src/surface/json.ts`、`web/admin/src/surface/config/runtime-switches.tsx`、`web/admin/src/surface/config/review.tsx` | Admin 展示自由 JSON（拍品的装备属性、审计 `metadata`、退件事件 `details`、运行时开关的值与配置评审差异）时，数字按 JavaScript 数值的写法显示：`1.0` 显示为 `1`，超出双精度的长小数与大整数可能与后端 JSON 原文的写法不同；拿得到响应原文的装备属性保留原文写法。只影响显示，不参与任何判定 |
-  | `web/admin/src/api/realtime/replay.ts` | 实时事件重放的表单在提交前拒绝任意层的重复键，以及无法原样往返的数字写法（`1.0`、`1e3`、`-0`、双精度表示不了的大整数），草稿保留供修正。 |
-  | `web/admin/src/api/intake.ts`、`web/admin/src/surface/intake/validation.ts` | 手工录入的装备 JSON：同名属性重复出现时只校验最后一次出现的值（发出的正文只含最后一个值）。属性的 `base` 为负零时，浏览器没有 `JSON.rawJSON` 则按 `0` 发送，有则发送 `-0.0` |
-  | `web/admin/src/surface/setup/host.ts` | 首次设置对数据库主机与站点 Origin 的预检使用浏览器的 URL 与 IDNA 实现，个别国际化域名的接受范围与后端 `url` 库不同（例如预先拒绝 `xn---bcher-4ya.example`）。最终校验以后端为准 |
-  | `web/admin/src/surface/index.tsx`、`web/admin/src/surface/auth/redirect.ts` | 直接打开带片段的后台地址（如 `/#dashboard-deliveries-title`），或未登录时打开后完成登录：在目标挂载后滚到片段指向的位置。登录回跳的 `return` 地址会被规范化（去掉尾斜杠与裸 `?`） |
-  | `web/admin/src/surface/realtime/filters.tsx` | 无效书签的错误提示里回显原始参数时，未分配码点是否转义取决于浏览器的 Unicode 版本，同一条书签在不同浏览器的提示文字可能不同 |
-  | Admin 的文本输入 | 输入里未配对的代理项（畸形 UTF-16，键盘输入与正常粘贴不会产生）：原样序列化，请求可能被服务端以 400 拒绝。首次设置表单例外，提交前替换为 U+FFFD |
-  | `web/public/src/styles/mobile-topbar.css` | 手机顶栏改为两行应用栏：第一行是当前场次与所在世界（放不下时先截断世界名），第二行是状态标签与倒计时（倒计时不截断）；不显示品牌名；`48rem`–`64rem` 的触屏平板同走这一布局；菜单、刷新与会话入口命中区为 `--size-target`，语言与主题移到设置页，顶栏没有任何切换器；菜单与刷新是无边框图标 |
-  | `web/public/src/styles/round-pages.css` | 出价记录与履约进度的场次区：场次下拉框就是场次标题；手机上去掉卡片，下拉框与搜索框共两行。成交历史页的“筛选条件”面板由本文件把世界筛选渲染为独占一行的相连按钮组 |
-  | `web/public/src/styles/mobile-catalog-filters.css` | 手机上看板筛选区排成带标签的三行（分组按钮、窄等级输入框与复选项、类型下拉框与列设置）；列设置面板改为整宽多列网格 |
-  | `web/public/src/surface/query/world-scope.ts`、`web/public/src/surface/board/world.tsx`、`web/public/src/styles/world-tabs.css` | 世界切换是页面里的按钮组（`WorldTabs`，“世界 [全部世界][主世界][异世界]”），顶栏与页面里都没有世界下拉框；状态与写回逻辑在外壳的控制器里。按钮只列配置里开放的世界，只有一个可选时整组不显示；关闭的世界不作为选项，但它的历史在跨世界页仍可见。往期拍卖、出价记录、履约进度是跨世界页：有“全部世界”，`world` 缺省 = 全部；看板与论坛同步只有各个世界，缺省 = 主世界。导航链接把显式选择的世界带到目标页。历史成交价是例外：世界是该页“筛选条件”面板里的一项搜索条件（默认全部世界，点“应用”生效），不参与导航继承；未提交任何筛选条件时不自动查询 |
-  | `web/public/src/surface/reads/history/`、`web/public/src/styles/history-toolbar.css` | 历史成交价：① 本页分组缺省为平铺的一张表；地址栏省略的是 `history_group=flat`，选择按装备名分组时显式写出 `history_group=equipment`。② 没有任何有效筛选条件或条件非法/重复时不发起查询，空条件时展示搜索引导卡片。③ 顶部筛选卡片只放装备名称、“筛选条件”与“应用”（展开的高级筛选面板融入卡片内分隔区，有已应用条件时下方呈现可逐项移除的条件标签条与一键清空），名称分词说明在筛选栏只作无障碍描述与悬停提示（未搜索时也在引导卡片展示）；全部结果排序与本页分组仅在已发起搜索后呈现在结果区顶部的视图栏。④ 按装备名分组时组头已是完整名称，行内装备列只显示拍品编号 |
-  | `web/public/src/surface/pages/history.tsx` | 往期拍卖没有状态筛选，只列已结算；地址栏里的 `status` 读到后即移除 |
-  | `web/public/src/surface/account/index.tsx`、`web/public/src/surface/account/watches/table.tsx` | “我的”页的出价、代理、关注三个列表是数字页码并显示条目范围（无每页数量选择器，每页仍 10 条，不固定到页面底部，单页时仍隐藏） |
-  | `web/public/src/surface/reads/bid-log/`、`web/public/src/surface/reads/fulfillment/` | 场次下拉框并入场次标题（全部世界时按世界分组），页面上方不再有单独的控件行；出价记录的选项只显示期数，状态由旁边的标签给出 |
-  | `web/public/src/surface/query/category.ts`、`web/public/src/surface/presentation/desktop.tsx`、`web/public/src/surface/presentation/mobile.tsx` | 装备分类多选：地址栏 `type` 与接口 `category` 是逗号分隔的分类键列表；桌面是可多选的开关按钮，手机是多选下拉面板，面板里的勾选是草稿、关闭面板时一次生效 |
-  | `web/shared/src/router/outlet.tsx`、`web/shared/src/ui/bootstrap/page-load-recovery.ts`、`web/admin/src/surface/router/page-load.tsx`、`web/public/src/surface/shell/index.tsx` | Public 与 Admin 在目标页面的代码尚未加载时立即卸载上一个页面。分块加载失败时，用当前标签页在 `sessionStorage` 保留的最近 8 条路径与时间判断是否重载，路径不含查询与片段。30 秒内已重载过同一路径或存储不可用时显示错误横幅。Admin 有在途或结果未知的命令、未关闭的回执（含一次性 Key）、退出在途或退出未确认、运行配置或“规则”“关于”的未保存草稿时，跳过自动重载。会话内仍有运行配置的通用重启提醒时也跳过自动重载。Admin 的失败提示和手动刷新按钮位于页面区，认证外壳与导航继续可用。手动刷新时，有未保存草稿就沿用草稿的原生离开确认；没有草稿但仍有上述任一会话状态时，先弹出确认说明将清除哪些记录，取消则留在当前页。手动刷新不写入自动重载标记。Public 同样在页面区提供恢复入口，自动重载须先检查[Public 竞价命令恢复](#public-竞价命令恢复)所述的在途请求、未知结果与回执 |
-  | `web/public/src/surface/catalog/detail/lookup-bid.tsx`、`web/public/src/surface/account/index.tsx` | “我的”页（标记、出价、代理三张列表）的“查看”抽屉：带出价与代理入口，资格、提示文案、确认流程与结果反馈与目录详情抽屉一致；进行中的拍品先读取所在场次（世界、是否开放出价、代理默认模式），读取失败或不可出价时不提供入口（失败关闭）。看板拍品直达链接的回退抽屉保持只读 |
-  | `web/public/src/surface/settings.tsx`、`web/public/src/styles/settings-page.css` | 设置页 `/settings`（语言与主题）：入口只在手机导航里，桌面顶栏仍保留两个切换器；`.public-settings-page__title.public-mobile` 也供 `/status`、`/auctions` 的手机页标题使用 |
-  | `web/public/src/surface/consignment/filter-sheet.tsx`、`web/public/src/surface/consignment/touch-layout.ts`、`web/public/src/surface/consignment/preview-focus.ts`、`web/public/assets/consignment.css` | 寄售目录手机筛选面板与整卡预览（`preview-focus.ts` 记录被点的行，抽屉关闭后把焦点还给该行装备名链接）：触控布局下目录只常驻名称搜索、“筛选 (n)”、世界分段与登记入口，其余条件在底部面板（`public-consignment-filter-sheet__*`）里改草稿，关闭时一次写入查询。面板是 `web/public` 里第一个用 `Portal` 的组件，不再调用 `useDialogFocusTrap`：根壳层已接管 `[role=dialog][aria-modal=true]` 的焦点循环、滚动锁与还焦。`createTouchLayoutCell` 的媒体条件与 CSS 触控断点逐字一致，改一处要同步另一处；目录卡片与世界分段只在触控布局内再叠加 `min-width: 40rem`（两列），不是新断点 |
-  | `web/public/assets/consignment-account.css` | 详情、购买确认与个人页在触控布局下用 `order` 重排信息次序（互动区 `display: contents`），视觉顺序与 Tab 顺序在装备属性处不一致；本文件须晚于 `consignment.css` 加载（私有页的导入顺序保证），手机规则依赖这一顺序覆盖目录样式 |
-  | `web/public/src/surface/account/section-nav.tsx`、`web/public/src/surface/proxy.ts` | “我的”页手机分区导航是常驻的横向滚动标签行（`AccountSectionChips`），取代原先的折叠入口；代理授权状态历史由 `proxyTransitionSteps` 逐步给出，手机逐步横排，桌面用 `proxyTransitionSummary` 的逗号摘要 |
-  | `web/admin/assets/mobile.css`、`web/admin/assets/admin.css` | 手机与触屏平板的表转卡片统一用共享类 `.admin-card-table`（表加类、`td` 带 `data-label`，修饰类 `__wide`、`__actions`、`__full`、`__title`；`td[data-empty="true"]` 在卡片里隐藏），不再逐表写选择器。卡片列表在手机布局内宽度不小于 `40rem` 时排两列。投递检索表单在 `30rem`–`64rem` 为双列。投递次要筛选与退件说明是 `details`：支持 `::details-content` 的浏览器在桌面保持展开排布（摘要隐藏），触控布局恢复折叠，有已填值或校验错误时默认展开；不支持时桌面也显示可折叠摘要 |
-  | `web/admin/src/api/dashboard/decode.ts` | 仪表盘单个分区的形状或跨字段语义不符时，只把该分区降级为 `status=unknown`、`error_code=section_invalid`、`data=null`，界面显示“不可用”，其余分区照常显示；`health`、`worker` 与响应外壳不符仍整份失败关闭。`section_invalid` 是前端本地约定，不属于后端契约 |
-  | `web/public/src/surface/consignment/`、`web/admin/src/surface/consignment/` | 提供寄售市场页面。Public 为 `/consignment`、`/consignment/new`、`/consignment/me`、`/consignment/me/{listing_id}`、`/consignment/listings/{listing_id}`，Admin 为 `/consignment`、`/consignment/listings/{listing_id}`。Public 导航由状态接口的服务能力控制：“登记装备”在寄售目录页世界与挂单模式工具栏的右端，登记就绪时显示、不看是否登录；“我的挂单”“我的订单”两个入口不在寄售页上，放在账号弹出框的“寄售信息”分组，随同一能力显示。目录筛选沿用拍卖页的查询键（世界 `world`、挂单模式 `mode`、装备分类 `type` 多选逗号列表、名称 `name`），只有分页使用独立的 `consignment_page`、`consignment_page_size`；`/consignment` 属于跨世界（multi）路由，世界缺省为全部。Admin 已认证的历史入口受会话控制，可以直接打开列表和详情。Solid Admin 的会话与状态读取没有寄售服务开关投影，寄售菜单常显，页面按 API 结果显示。浏览器入口见[路由契约](../docs/contracts/routes.md#浏览器入口) |
-  | `web/public/src/surface/consignment/deposit-instructions.tsx`、`web/public/src/surface/router/route.ts` | `/consignment/me/{listing_id}/deposit-instructions` 经 `lazyPage` 动态加载、不进入首屏。本地访问方式见[docs/development.md#本地寄售市场预览](../docs/development.md#本地寄售市场预览) |
-  | `web/admin/src/surface/consignment/quarantine.tsx`、`web/admin/src/surface/router/route.ts`、`web/admin/src/surface/router/index.tsx` | `/consignment/deposits/{quarantine_id}` 经 `lazyPage` 动态加载、不进入首屏。本地访问方式见[docs/development.md#本地寄售市场预览](../docs/development.md#本地寄售市场预览) |
-  | `web/public/src/surface/consignment/purchase-confirm.tsx`、`web/public/src/surface/consignment/orders.tsx`、`web/public/src/surface/consignment/order-detail.tsx`、`web/public/src/surface/consignment/rights.tsx`、`web/public/src/surface/consignment/relist.tsx`、`web/public/src/surface/consignment/loss-receipt.tsx`、`web/public/src/surface/router/route.ts` | `/consignment/listings/{listing_id}/purchase`、`/consignment/orders[/{contract_id}]`、`/consignment/rights`、`/consignment/me/{listing_id}/relist`、`/consignment/loss/{position_id}` 经 `lazyPage` 动态加载、不进入首屏；全部在 `/consignment` 独立入口前缀下 |
-  | `web/admin/src/surface/consignment/orders.tsx`、`web/admin/src/surface/consignment/order-detail.tsx`、`web/admin/src/surface/consignment/loss.tsx`、`web/admin/src/surface/consignment/resolve.tsx`、`web/admin/src/surface/consignment/evidence-recovery.tsx`、`web/admin/src/surface/router/route.ts`、`web/admin/src/surface/router/index.tsx` | `/consignment/orders[/{contract_id}]` 与 `/consignment/positions/{position_id}/loss-case` 经 `lazyPage` 动态加载、不进入首屏；订单详情内嵌 `OrderResolvePanel`（`resolve.tsx`，排入复核与 6 项闭集处置动作）及 `RecoveryEvidenceFields`（`evidence-recovery.tsx`，只展示封闭、处置与复核记录的 ID、动作和时刻） |
-  | `web/admin/src/surface/consignment/detail.tsx`、`web/admin/src/surface/consignment/position-loss.tsx`、`web/admin/src/api/consignment/loss.ts` | Admin 挂单详情显示代管 position 摘要与损失案件链接，并在 position 仍占用实物（`in_custody`、`committed`、`in_transit`、`reconcile`）时提供“录入灭失证据 → 确认灭失”：先调 `POST /api/v2/admin/consignment/positions/{position_id}/loss-proofs`，再以回执的 `proof_id` 与详情读到的 position 版本调 `/confirm-loss`，成功后进入损失案件页。两个写动作各带命令 ID，结果未知只能原样重送；`stale_version` 只提示刷新详情 |
-  | `web/admin/src/surface/consignment/` | 下架没有命令回执查询入口。整页重载会清除内存中的未决记录，运营人员先重读详情，再按当前状态和版本确认是否再次下架，由服务端按版本仲裁 |
-  | `web/admin/src/surface/consignment/list.tsx`、`web/admin/src/surface/consignment/detail.tsx`、`web/admin/src/surface/consignment/release-hold.tsx`、`web/admin/src/api/consignment/read-v2.ts`、`web/admin/src/api/consignment/quarantine.ts` | Solid Admin 寄售列表与详情已采用 v2 读模型（`GET /api/v2/admin/consignment/listings` 与 `/listings/{listing_id}`），呈现代管态（`position`）与有效止售（`hold`）；详情页的下架按钮走 v2 `POST /api/v2/admin/consignment/listings/{listing_id}/delist`（未代管件关闭并返回 `closed`，代管件设置运营止售并返回 `hold_set`），并在 `admin_actions` 包含 `release_hold` 且存在有效止售时由 `release-hold` 提供解除运营止售（`POST /api/v2/admin/consignment/listings/{listing_id}/release-hold`，绑定 `hold_id` 与预期版本，返回 `hold_released`） |
-  | `web/public/src/surface/catalog/presentation.ts`（`countdownDisplay`） | 倒计时按整秒向上取整：剩余 61.5 秒显示 `00:01:02`，最后不足一秒仍显示 `00:00:01`，到真实截止才显示“已结束”。只影响显示，竞价资格与截止仍以服务端为准 |
+### 令牌
+
+令牌只在[web/shared/style/base.css](shared/style/base.css)的 `:root` 与 `:root[data-theme="light"]` 定义，其他文件（含 surface 与 `console.css`）不得再定义颜色变量，也不写颜色、圆角、字重、层级的字面量，一律经 `var()` 取用；十六进制颜色只允许出现在 `base.css` 的变量定义行。
+
+- 颜色：默认深色，浅色主题只改写令牌。语气色为 `--color-success`、`--color-warning`、`--color-danger`、`--color-info`，各带 `-muted`（淡底）与 `-border`（语气边）；`--color-live` 是 success 的别名。浅色主题的语气色整体加深，使文字对自身淡底仍达到 4.5:1，输入框与字段底在浅色下为白色（`--color-field-bg`、`--color-field-border`）。实心危险钮用 `--color-danger-solid` 配 `--color-on-danger`。控件与可点击元素的边框用 `--color-border-control`，分隔线与卡片边框用 `--color-border`。
+- 字号、间距、圆角：字号只用 `--text-*` 阶梯，标题阶梯 `--text-page-title`（桌面 24px、触控布局 20px）、`--text-section-title`、`--text-subsection-title`；间距用 `--space-*`；圆角为 `--radius-sm`（徽标、代码）、`--radius-control`（按钮、输入、选择器，6px）、`--radius-md`（卡片、面板、状态块、提示，8px）、`--radius-lg`（弹窗、底部面板、登录卡）与 `--radius-full`。字重只用 `--font-weight-*`。
+- 尺寸与密度：控件高度 `--size-control`、`--size-control-compact` 与触控目标 `--size-target`（触控布局内前两者回到 `--size-target`，原语里不写 44px 字面量）；表格密度 `--table-*`（正文 13px、表头 12px、行最小 2.25rem）、卡片表 `--card-table-*`、面板与页面留白 `--panel-pad`、`--page-*`、`--measure-*`；这些变量在触控布局内有各自的手机取值。
+- 层级、阴影与动效：`--z-*` 阶梯、`--shadow-1`/`--shadow-2`、`--accent-bar-width`（状态块与提示的左强调条宽度）、`--motion-*`、焦点环 `--focus-ring-*`；组件不得改焦点环颜色。
+
+### 层序与共享文件
+
+层序 `foundation, surface, desktop, mobile, page` 在 `base.css` 声明，其余样式文件的同名声明行与之逐字相同。层内含义：
+
+| 层 | 放什么 |
+| --- | --- |
+| `foundation` | 令牌、重置、元素默认与共享原语的基础外观 |
+| `surface` | surface 的设备无关组件样式（`public.css`、`admin.css`）与控制台外壳（`console.css`） |
+| `desktop` | 桌面紧凑密度（`width > 64rem`） |
+| `mobile` | 手机与触控布局，含共享原语在手机上的取值（`ui-card-table` 卡片、导航菜单等） |
+| `page` | 本页独有的规则，如寄售、历史成交价、顶栏两行布局；用来压过前几层，但不得改变共享原语的视觉体 |
+
+所有规则都写在某个层内，只有 `@media print` 可以留在层外（见[已登记的例外](#已登记的例外)）。`web/shared/style/` 的六个共享文件按职责划分：
+
+| 文件 | 职责 |
+| --- | --- |
+| `base.css` | 全部令牌、层序声明、重置、元素默认与标题基线（`:where(.console-main)` 零优先级覆盖 h1–h4）、分页器与弹窗外壳等通用组件、手机默认值、打印样式 |
+| `controls.css` | 按钮、输入、字段、勾选、开关、互斥分段、芯片与语言/主题选择器；另以零优先级的 `:where(button:not([class]))` 等选择器给漏写类的原生控件兜底外观 |
+| `layout.css` | 页面根与页头、面板、无框分区、键值、指标、工具条、页内标签页与折叠块 |
+| `data-display.css` | 表格与表格外框、手机卡片表、徽标、编号 |
+| `feedback.css` | 状态块、区块提示、页面级横幅、Toast、弹出层、Tooltip、抽屉、弹窗补充、单行字段消息、关闭键 |
+| `console.css` | 控制台外壳：顶栏、侧栏、导航、跳过链接、状态点与指标条 |
+
+入口按固定顺序装配：`base` → `controls` → `layout` → `data-display` → `feedback` → surface 的 `assets/` → `console`，随后（Public）才是 `src/styles/`；发布构建把样式表固定为同一顺序（见[ci/README.md](../ci/README.md#web-payloadcireleaseweb-bundlesh)）。
+
+### 类名前缀与原语
+
+类名用小写连字符与 BEM，前缀表明归属：`ui-` 是共享原语，`console-` 是控制台外壳，`public-`、`admin-` 是 surface 专属；`shared-` 只留给 Markdown 渲染与 stale-build 横幅。可复用的外观先找共享原语，缺口补进共享文件而不是在 surface 里另写一份。主要原语（修饰类写在括号里，组件在 `web/shared/src/ui/components/`）：
+
+| 原语 | 说明 |
+| --- | --- |
+| `ui-button` | `button` 与 `a` 通用；默认是次要按钮，修饰类 `--primary`、`--danger`、`--ghost`、`--icon`、`--sm`、`--block`；一个操作区至多一个 `--primary`，行内表格动作用 `--sm` |
+| `ui-input`、`ui-field`、`ui-fieldset` | 输入（`--sm`、`--select`；`aria-invalid="true"` 显示危险边框）与字段包装（`__label`、`__required`、`__hint`、`__error`） |
+| `ui-check`、`ui-switch` | 勾选框与开关外观（`__track`）；两者都是原生 `checkbox`，是否立即生效由页面决定 |
+| `ui-segmented`、`ui-chip` | 互斥分段（`__item`，选中为实心主色）与多选芯片（`--removable`，选中为淡底加主色边） |
+| `ui-picker` | 语言与主题选择器（`__label`、`__select`、`__error`）；修饰类 `--language`、`--theme` 只供页面区分，不带样式，内部是 `ui-input ui-input--select` |
+| `ui-page`、`ui-page-header` | 页面根（`--narrow`、`--form`、`--prose`、`--tight`）与页头（`__row`、`__title`、`__back`、`__lede`、`__actions`、`__badges`、`--hidden`）；组件 `PageHeader` 的返回链接走路由内导航，`hidden` 时视觉隐藏只留给辅助技术 |
+| `ui-panel` | 有框面板（`--raised`、`--flush`、`--status-ok`/`--status-warn`/`--status-error`；`__header`、`__title`、`__note`、`__footer`）；含表单、键值与表格的分区用它 |
+| `ui-section` | 无框分区（`--divided`、`__header`），用于纯文档与说明 |
+| `ui-kv`、`ui-stat` | 键值（`--aligned`、`--stat`；`__row`、`__term`、`__value`）与指标（`--card`、`--ok`/`--warn`/`--error`；`__label`、`__value`、`__hint`） |
+| `ui-toolbar`、`ui-tabs` | 工具条（`--card` 套面板外观，筛选项不少于 3 个或带高级折叠时使用；`__actions`）与页内标签页（`__tab`，选中带 `aria-current`） |
+| `ui-disclosure` | 折叠块（`--panel`、`--link`；`__summary`、`__body`、`__meta`），触控布局内摘要不低于 `--size-target` |
+| `ui-table`、`ui-table-wrap` | 表格与外框：`--roomy`（多行表）、`--sticky-head`、`--fit`；单元格类 `__num`、`__actions`、`__wrap`、`__empty`、`__sort`，行标记 `__row--mark` |
+| `ui-card-table` | 手机卡片表，须与 `ui-table` 同用；修饰类 `--compact`、`--cols-2`，单元格类 `__title`、`__full`、`__wide`、`__actions`、`__corner`，行类 `__dialog-row` |
+| `ui-badge`、`ui-code` | 徽标（`--ok`、`--info`、`--warn`、`--danger`，另有 `--md`、`--count`、`--wrap`）与编号（`--muted`、`--chip`）；徽标类名一律经 `badgeClass(tone)`（`badge.ts`）生成，业务状态到语气的映射写在各页的 `labels.ts`，CSS 里不出现业务名 |
+| `ui-async-state`（`AsyncState`） | 数据读取状态块，`kind` 为 `loading`、`empty`、`idle`、`error`、`unavailable`、`not-found`，形态 `variant` 为独立卡片（默认）或 `embedded`；角色由组件按 `kind` 决定，`retry` 与 `action` 渲染为 `ui-button`；外观是实线、左对齐、按语气着色的左强调条卡片，`embedded` 无边无底，用于卡片、抽屉、弹窗与分区内部；不用虚线、不居中、不加图标 |
+| `ui-notice`（`Notice`） | 区块内语气提示：`--info`、`--success`、`--warning`、`--danger`，带 `__title`、`__actions`；危险与警告为 `role="alert"`，其余为 `status` |
+| `ui-banner`（`Banner`） | 页面级横幅，语气同上，带 `__message`、`__actions`，`onDismiss` 与 `dismissLabel` 同时提供才显示关闭键 |
+| `ui-field-message` | 单行字段消息（`--error`、`--success`、`--hint`） |
+| `ui-toast-region`、`ui-toast` | 浮动反馈，`--success`、`--warning`、`--danger` |
+| `ui-popover`、`ui-columns-menu`、`ui-tooltip` | 弹出层、列设置菜单（`TableColumns`）与提示 |
+| `ui-dialog`（`Dialog`） | 模态弹窗：`__panel`（`--wide` 对应 `size="wide"`）、`__header`、`__title`、`__body`、`__actions`（`DialogActions`，取消在前）；桌面居中，触控布局贴底 |
+| `ui-drawer`（`Drawer`） | 抽屉与底部面板：`--end`（右侧，宽度经 `--drawer-inline-size` 设置）、`--bottom`；`__scrim`、`__head`、`__title`、`__body`、`__foot`；经 `Portal` 渲染，暴露 `[role="dialog"][aria-modal="true"]` 接入根壳层的焦点陷阱 |
+| `ui-overlay-close` | 弹窗、抽屉与横幅共用的关闭键（`--sm`）；`ui-dialog__close` 暂作别名 |
+| `ui-pager`、`ui-truncated-text` | 分页器（`Pager`）与截断文本（只有一套 DOM） |
+| `console-*` | 外壳：`console-ticker`（含 `__action`、`__menu`）、`console-sidebar`、`console-nav`（`console-nav--menu` 是手机导航菜单，只在触控布局内由各 surface 按展开状态显示）、`console-status`（`--ok`、`--warn`、`--danger`、`--idle`、`--dot-only`）、`console-kpi`、`console-skip` |
+
+### 断点
+
+`@media` 条件按原子特性取自下面的允许集，特性之间的组合方式不限，媒体类型只用 `screen`、`print`、`all`。允许集以[ci/checks/web-css.pl](../ci/checks/web-css.pl)开头的列表为准；新增断点先改本节，再同步脚本与[ci/checks/README.md#web-样式](../ci/checks/README.md#web-样式)。
+
+| 条件 | 含义 |
+| --- | --- |
+| `(max-width: 48rem)`，或 `(max-width: 64rem)` 且 `(pointer: coarse)` | 触控布局（手机与触屏平板）；`web/public/src/surface/consignment/touch-layout.ts` 的 `createTouchLayoutCell` 与之逐字一致，改一处要同步另一处 |
+| `(width > 48rem)` | 触控窄屏的补集，与 `not (pointer: coarse)` 同用 |
+| `(width > 64rem)` | 桌面 |
+| `(width > 80rem)`、`(width <= 80rem)` | 宽桌面与窄桌面（与 `(width > 64rem)` 同用） |
+| `(min-width: 40rem)` | 只叠加在触控布局内：宽度不小于 40rem 的平板与手机横屏，卡片字段增列、卡片排两列 |
+| `(max-width: 23rem)` | 极窄手机 |
+| `(orientation: landscape)` 与 `(max-height: 30rem)` | 矮横屏 |
+| `(max-height: 40rem)` | 矮视口：小屏手机竖屏与横屏共用（如拍品抽屉底部操作栏） |
+| `(hover: hover)` | 悬停效果只在支持悬停的设备上启用 |
+| `(prefers-reduced-motion: reduce)`、`(forced-colors: active)`、`(prefers-contrast: more)` | 用户偏好；强制颜色下选中态与边界不得只靠颜色区分 |
+
+### 已登记的例外
+
+- `@media print`：打印样式不分层，必须压过全部层，所以写在层外（`base.css` 的存证打印块，以及 `public.css`、`admin.css`、`consignment.css` 里各页的隐藏规则）。
+- `!important` 只有三类：`base.css` 的全局减弱动效块（`prefers-reduced-motion: reduce` 下的滚动、过渡与动画时长）、`base.css` 打印块里的去阴影与隐藏弹窗，以及 `web/public/assets/public.css` 往期拍卖表的最后一列宽度（列宽写在 `col` 的 `style` 属性里，只有 `!important` 能改写）。按钮色等其他场景不得再用。
+
+### 应用专属样式与登记
+
+surface 专属规则只放在下列位置，且只用共享变量；新增这类文件或规则时在后面的表中登记。
+
+| 位置 | 层 | 说明 |
+| --- | --- | --- |
+| `web/public/assets/public.css`、`desktop.css`、`mobile.css` | `surface`、`desktop`、`mobile` | Public 的设备无关样式、桌面紧凑密度与手机布局，入口静态导入 |
+| `web/public/src/styles/`（`mobile-topbar.css`、`round-pages.css`、`history-toolbar.css`、`mobile-catalog-filters.css`、`settings-page.css`、`world-tabs.css`） | `page` | Public 页面级排布，入口在共享样式与 `assets/` 之后导入 |
+| `web/public/assets/consignment.css`、`consignment-account.css` | `page` | Public 寄售路由样式，只在寄售懒加载分块按需导入；后者须晚于前者加载 |
+| `web/admin/assets/admin.css`、`desktop.css`、`mobile.css` | `surface`、`desktop`、`mobile` | Admin 的设备无关样式、桌面布局与手机布局，入口静态导入 |
+| `web/admin/assets/consignment.css` | `page` | Admin 寄售页的布局规则；入口 `web/admin/src/main.ts` 静态导入 |
+
+下表登记页面行为与展示取舍：
+
+| 位置 | 行为 |
+| --- | --- |
+| `web/shared/style/base.css` 末尾 `@layer page` 块、`web/shared/src/ui/components/pager/`、`web/shared/style/console.css` | 单页分页器：`Pager` 在总数不超过每页数量时加 `ui-pager--single`，触控断点只留条目摘要、隐藏翻页与数量控件并取消 Public 页面级吸底；总数为 0 时不渲染。手机 `.ui-pager__range` 规则只归 `base.css`，其他样式表不得再写。手机 ticker 的 select 上限为 `7.5rem`，`23rem` 以下为 `6.25rem`；`23rem` 以下页码键收窄到 `2.5rem`，让页码与每页数量同行。`base.css` 的 `@layer page` 块另含矮横屏（`orientation: landscape` 且 `max-height: 30rem`）规则：弹窗头部与操作区吸附（Public 出价弹窗在支持 `:has()` 时让表单 `display: contents`），Public 展开的导航菜单自身滚动、顶栏首行保持；这些规则要压过 `public.css` 与 `mobile-topbar.css` 的同类规则，所以放在最后一层 `page`。 |
+| `web/shared/src/ui/components/truncated-text/tooltip.ts` | 站内浮层按 `visualViewport` 宽度回退并限制宽度，并补偿祖先 transform/filter 形成的包含块偏移，避免最右列提示被裁。 |
+| `web/contracts/src/wire/index.ts`、`web/contracts/src/dto/public/catalog/compensation.ts`、`web/contracts/src/dto/admin/settlement.ts` | 超过 `2^53` 纳秒（约 104 天）的展示时长是近似值，整分钟前 1–2 纳秒的值可能舍入并显示为下一分钟（例如 `9071999999999999` 纳秒显示为 `105d 00h 00m`）。 |
+| `web/admin/src/surface/lots/presentation.ts`、`web/admin/src/surface/audit/table.tsx`、`web/admin/src/surface/returns/labels.ts`、`web/admin/src/surface/json.ts`、`web/admin/src/surface/config/runtime-switches.tsx`、`web/admin/src/surface/config/review.tsx` | Admin 展示自由 JSON（拍品的装备属性、审计 `metadata`、退件事件 `details`、运行时开关的值与配置评审差异）时，数字按 JavaScript 数值的写法显示：`1.0` 显示为 `1`，超出双精度的长小数与大整数可能与后端 JSON 原文的写法不同；拿得到响应原文的装备属性保留原文写法。只影响显示，不参与任何判定 |
+| `web/admin/src/api/realtime/replay.ts` | 实时事件重放的表单在提交前拒绝任意层的重复键，以及无法原样往返的数字写法（`1.0`、`1e3`、`-0`、双精度表示不了的大整数），草稿保留供修正。 |
+| `web/admin/src/api/intake.ts`、`web/admin/src/surface/intake/validation.ts` | 手工录入的装备 JSON：同名属性重复出现时只校验最后一次出现的值（发出的正文只含最后一个值）。属性的 `base` 为负零时，浏览器没有 `JSON.rawJSON` 则按 `0` 发送，有则发送 `-0.0` |
+| `web/admin/src/surface/setup/host.ts` | 首次设置对数据库主机与站点 Origin 的预检使用浏览器的 URL 与 IDNA 实现，个别国际化域名的接受范围与后端 `url` 库不同（例如预先拒绝 `xn---bcher-4ya.example`）。最终校验以后端为准 |
+| `web/admin/src/surface/index.tsx`、`web/admin/src/surface/auth/redirect.ts` | 直接打开带片段的后台地址（如 `/#dashboard-deliveries-title`），或未登录时打开后完成登录：在目标挂载后滚到片段指向的位置。登录回跳的 `return` 地址会被规范化（去掉尾斜杠与裸 `?`） |
+| `web/admin/src/surface/realtime/filters.tsx` | 无效书签的错误提示里回显原始参数时，未分配码点是否转义取决于浏览器的 Unicode 版本，同一条书签在不同浏览器的提示文字可能不同 |
+| Admin 的文本输入 | 输入里未配对的代理项（畸形 UTF-16，键盘输入与正常粘贴不会产生）：原样序列化，请求可能被服务端以 400 拒绝。首次设置表单例外，提交前替换为 U+FFFD |
+| `web/public/src/styles/mobile-topbar.css` | 手机顶栏改为两行应用栏：第一行是当前场次与所在世界（放不下时先截断世界名），第二行是状态标签与倒计时（倒计时不截断）；不显示品牌名；`48rem`–`64rem` 的触屏平板同走这一布局；菜单、刷新与会话入口命中区为 `--size-target`，语言与主题移到设置页，顶栏没有任何切换器；菜单与刷新是无边框图标 |
+| `web/public/src/styles/round-pages.css` | 出价记录与履约进度的场次区：场次下拉框就是场次标题；手机上去掉卡片，下拉框与搜索框共两行。成交历史页的“筛选条件”面板由本文件把世界筛选渲染为独占一行的相连按钮组 |
+| `web/public/src/styles/mobile-catalog-filters.css` | 手机上看板筛选区排成带标签的三行（分组按钮、窄等级输入框与复选项、类型下拉框与列设置）；列设置面板改为整宽多列网格 |
+| `web/public/src/surface/query/world-scope.ts`、`web/public/src/surface/board/world.tsx`、`web/public/src/styles/world-tabs.css` | 世界切换是页面里的按钮组（`WorldTabs`，“世界 [全部世界][主世界][异世界]”），顶栏与页面里都没有世界下拉框；状态与写回逻辑在外壳的控制器里。按钮只列配置里开放的世界，只有一个可选时整组不显示；关闭的世界不作为选项，但它的历史在跨世界页仍可见。往期拍卖、出价记录、履约进度是跨世界页：有“全部世界”，`world` 缺省 = 全部；看板与论坛同步只有各个世界，缺省 = 主世界。导航链接把显式选择的世界带到目标页。历史成交价是例外：世界是该页“筛选条件”面板里的一项搜索条件（默认全部世界，点“应用”生效），不参与导航继承；未提交任何筛选条件时不自动查询 |
+| `web/public/src/surface/reads/history/`、`web/public/src/styles/history-toolbar.css` | 历史成交价：① 本页分组缺省为平铺的一张表；地址栏省略的是 `history_group=flat`，选择按装备名分组时显式写出 `history_group=equipment`。② 没有任何有效筛选条件或条件非法/重复时不发起查询，空条件时展示搜索引导卡片。③ 顶部筛选卡片只放装备名称、“筛选条件”与“应用”（展开的高级筛选面板融入卡片内分隔区，有已应用条件时下方呈现可逐项移除的条件标签条与一键清空），名称分词说明在筛选栏只作无障碍描述与悬停提示（未搜索时也在引导卡片展示）；全部结果排序与本页分组仅在已发起搜索后呈现在结果区顶部的视图栏。④ 按装备名分组时组头已是完整名称，行内装备列只显示拍品编号 |
+| `web/public/src/surface/pages/history.tsx` | 往期拍卖没有状态筛选，只列已结算；地址栏里的 `status` 读到后即移除 |
+| `web/public/src/surface/account/index.tsx`、`web/public/src/surface/account/watches/table.tsx` | “我的”页的出价、代理、关注三个列表是数字页码并显示条目范围（无每页数量选择器，每页仍 10 条，不固定到页面底部，单页时仍隐藏） |
+| `web/public/src/surface/reads/bid-log/`、`web/public/src/surface/reads/fulfillment/` | 场次下拉框并入场次标题（全部世界时按世界分组），页面上方不再有单独的控件行；出价记录的选项只显示期数，状态由旁边的标签给出 |
+| `web/public/src/surface/query/category.ts`、`web/public/src/surface/presentation/desktop.tsx`、`web/public/src/surface/presentation/mobile.tsx` | 装备分类多选：地址栏 `type` 与接口 `category` 是逗号分隔的分类键列表；桌面是可多选的开关按钮，手机是多选下拉面板，面板里的勾选是草稿、关闭面板时一次生效 |
+| `web/shared/src/router/outlet.tsx`、`web/shared/src/ui/bootstrap/page-load-recovery.ts`、`web/admin/src/surface/router/page-load.tsx`、`web/public/src/surface/shell/index.tsx` | Public 与 Admin 在目标页面的代码尚未加载时立即卸载上一个页面。分块加载失败时，用当前标签页在 `sessionStorage` 保留的最近 8 条路径与时间判断是否重载，路径不含查询与片段。30 秒内已重载过同一路径或存储不可用时显示错误横幅。Admin 有在途或结果未知的命令、未关闭的回执（含一次性 Key）、退出在途或退出未确认、运行配置或“规则”“关于”的未保存草稿时，跳过自动重载。会话内仍有运行配置的通用重启提醒时也跳过自动重载。Admin 的失败提示和手动刷新按钮位于页面区，认证外壳与导航继续可用。手动刷新时，有未保存草稿就沿用草稿的原生离开确认；没有草稿但仍有上述任一会话状态时，先弹出确认说明将清除哪些记录，取消则留在当前页。手动刷新不写入自动重载标记。Public 同样在页面区提供恢复入口，自动重载须先检查[Public 竞价命令恢复](#public-竞价命令恢复)所述的在途请求、未知结果与回执 |
+| `web/public/src/surface/catalog/detail/lookup-bid.tsx`、`web/public/src/surface/account/index.tsx` | “我的”页（标记、出价、代理三张列表）的“查看”抽屉：带出价与代理入口，资格、提示文案、确认流程与结果反馈与目录详情抽屉一致；进行中的拍品先读取所在场次（世界、是否开放出价、代理默认模式），读取失败或不可出价时不提供入口（失败关闭）。看板拍品直达链接的回退抽屉保持只读 |
+| `web/public/src/surface/settings.tsx`、`web/public/src/styles/settings-page.css` | 设置页 `/settings`（语言与主题）：入口只在手机导航里，桌面顶栏仍保留两个切换器；`.public-settings-page__title.public-mobile` 也供 `/status`、`/auctions` 的手机页标题使用 |
+| `web/public/src/surface/consignment/filter-sheet.tsx`、`web/public/src/surface/consignment/touch-layout.ts`、`web/public/src/surface/consignment/preview-focus.ts`、`web/public/assets/consignment.css` | 寄售目录手机筛选面板与整卡预览（`preview-focus.ts` 记录被点的行，抽屉关闭后把焦点还给该行装备名链接）：触控布局下目录只常驻名称搜索、“筛选 (n)”、世界分段与登记入口，其余条件在底部面板（`public-consignment-filter-sheet__*`）里改草稿，关闭时一次写入查询。面板是 `web/public` 里第一个用 `Portal` 的组件，不再调用 `useDialogFocusTrap`：根壳层已接管 `[role=dialog][aria-modal=true]` 的焦点循环、滚动锁与还焦。`createTouchLayoutCell` 的媒体条件与 CSS 触控断点逐字一致，改一处要同步另一处；目录卡片与世界分段只在触控布局内再叠加 `min-width: 40rem`（两列），不是新断点 |
+| `web/public/assets/consignment-account.css` | 详情、购买确认与个人页在触控布局下用 `order` 重排信息次序（互动区 `display: contents`），视觉顺序与 Tab 顺序在装备属性处不一致；本文件须晚于 `consignment.css` 加载（私有页的导入顺序保证），手机规则依赖这一顺序覆盖目录样式 |
+| `web/public/src/surface/account/section-nav.tsx`、`web/public/src/surface/proxy.ts` | “我的”页手机分区导航是常驻的横向滚动标签行（`AccountSectionChips`），取代原先的折叠入口；代理授权状态历史由 `proxyTransitionSteps` 逐步给出，手机逐步横排，桌面用 `proxyTransitionSummary` 的逗号摘要 |
+| `web/shared/style/data-display.css`、`web/admin/assets/mobile.css`、`web/admin/assets/admin.css` | 手机与触屏平板的表转卡片统一用共享类 `ui-card-table`（表同时带 `ui-table ui-card-table`，`td` 带 `data-label`，修饰类 `ui-card-table__wide`、`__actions`、`__full`、`__title`；`td[data-empty="true"]` 在卡片里隐藏），不再逐表写选择器。字段区默认两列网格；触控断点内卡片宽度不小于 `40rem` 时字段随宽度自动增列，加 `ui-card-table--cols-2` 的列表把卡片本身排两列。投递次要筛选与退件说明是带 `admin-expand-on-desktop` 的 `details`（`ui-disclosure--link`）：支持 `::details-content` 的浏览器在桌面保持展开排布（摘要隐藏），触控布局恢复折叠，有已填值或校验错误时默认展开；不支持时桌面也显示可折叠摘要。审计页的高级条件始终保持折叠 |
+| `web/admin/src/surface/auth/frame.tsx`、`web/admin/assets/admin.css` | `AdminAuthFrame` 供登录、首次设置与会话错误页共用：跳过链接、精简的 `console-ticker` 顶栏（品牌、语言与主题选择）与主区 `main#admin-auth-main`；卡片与表单仍由各页面持有，对应 `.admin-auth-frame`、`.admin-login-page`、`.admin-login-card`。登录卡片没有光晕，用 `--radius-lg` 与 `--shadow-2` |
+| `web/admin/src/api/dashboard/decode.ts` | 仪表盘单个分区的形状或跨字段语义不符时，只把该分区降级为 `status=unknown`、`error_code=section_invalid`、`data=null`，界面显示“不可用”，其余分区照常显示；`health`、`worker` 与响应外壳不符仍整份失败关闭。`section_invalid` 是前端本地约定，不属于后端契约 |
+| `web/public/src/surface/consignment/`、`web/admin/src/surface/consignment/` | 提供寄售市场页面。Public 为 `/consignment`、`/consignment/new`、`/consignment/me`、`/consignment/me/{listing_id}`、`/consignment/listings/{listing_id}`，Admin 为 `/consignment`、`/consignment/listings/{listing_id}`。Public 导航由状态接口的服务能力控制：“登记装备”在寄售目录页世界与挂单模式工具栏的右端，登记就绪时显示、不看是否登录；“我的挂单”“我的订单”两个入口不在寄售页上，放在账号弹出框的“寄售信息”分组，随同一能力显示。目录筛选沿用拍卖页的查询键（世界 `world`、挂单模式 `mode`、装备分类 `type` 多选逗号列表、名称 `name`），只有分页使用独立的 `consignment_page`、`consignment_page_size`；`/consignment` 属于跨世界（multi）路由，世界缺省为全部。Admin 已认证的历史入口受会话控制，可以直接打开列表和详情。Solid Admin 的会话与状态读取没有寄售服务开关投影，寄售菜单常显，页面按 API 结果显示。浏览器入口见[路由契约](../docs/contracts/routes.md#浏览器入口) |
+| `web/public/src/surface/consignment/deposit-instructions.tsx`、`web/public/src/surface/router/route.ts` | `/consignment/me/{listing_id}/deposit-instructions` 经 `lazyPage` 动态加载、不进入首屏。本地访问方式见[docs/development.md#本地寄售市场预览](../docs/development.md#本地寄售市场预览) |
+| `web/admin/src/surface/consignment/quarantine.tsx`、`web/admin/src/surface/router/route.ts`、`web/admin/src/surface/router/index.tsx` | `/consignment/deposits/{quarantine_id}` 经 `lazyPage` 动态加载、不进入首屏。本地访问方式见[docs/development.md#本地寄售市场预览](../docs/development.md#本地寄售市场预览) |
+| `web/public/src/surface/consignment/purchase-confirm.tsx`、`web/public/src/surface/consignment/orders.tsx`、`web/public/src/surface/consignment/order-detail.tsx`、`web/public/src/surface/consignment/rights.tsx`、`web/public/src/surface/consignment/relist.tsx`、`web/public/src/surface/consignment/loss-receipt.tsx`、`web/public/src/surface/router/route.ts` | `/consignment/listings/{listing_id}/purchase`、`/consignment/orders[/{contract_id}]`、`/consignment/rights`、`/consignment/me/{listing_id}/relist`、`/consignment/loss/{position_id}` 经 `lazyPage` 动态加载、不进入首屏；全部在 `/consignment` 独立入口前缀下 |
+| `web/admin/src/surface/consignment/orders.tsx`、`web/admin/src/surface/consignment/order-detail.tsx`、`web/admin/src/surface/consignment/loss.tsx`、`web/admin/src/surface/consignment/resolve.tsx`、`web/admin/src/surface/consignment/evidence-recovery.tsx`、`web/admin/src/surface/router/route.ts`、`web/admin/src/surface/router/index.tsx` | `/consignment/orders[/{contract_id}]` 与 `/consignment/positions/{position_id}/loss-case` 经 `lazyPage` 动态加载、不进入首屏；订单详情内嵌 `OrderResolvePanel`（`resolve.tsx`，排入复核与 6 项闭集处置动作）及 `RecoveryEvidenceFields`（`evidence-recovery.tsx`，只展示封闭、处置与复核记录的 ID、动作和时刻） |
+| `web/admin/src/surface/consignment/detail.tsx`、`web/admin/src/surface/consignment/position-loss.tsx`、`web/admin/src/api/consignment/loss.ts` | Admin 挂单详情显示代管 position 摘要与损失案件链接，并在 position 仍占用实物（`in_custody`、`committed`、`in_transit`、`reconcile`）时提供“录入灭失证据 → 确认灭失”：先调 `POST /api/v2/admin/consignment/positions/{position_id}/loss-proofs`，再以回执的 `proof_id` 与详情读到的 position 版本调 `/confirm-loss`，成功后进入损失案件页。两个写动作各带命令 ID，结果未知只能原样重送；`stale_version` 只提示刷新详情 |
+| `web/admin/src/surface/consignment/` | 下架没有命令回执查询入口。整页重载会清除内存中的未决记录，运营人员先重读详情，再按当前状态和版本确认是否再次下架，由服务端按版本仲裁 |
+| `web/admin/src/surface/consignment/list.tsx`、`web/admin/src/surface/consignment/detail.tsx`、`web/admin/src/surface/consignment/release-hold.tsx`、`web/admin/src/api/consignment/read-v2.ts`、`web/admin/src/api/consignment/quarantine.ts` | Solid Admin 寄售列表与详情已采用 v2 读模型（`GET /api/v2/admin/consignment/listings` 与 `/listings/{listing_id}`），呈现代管态（`position`）与有效止售（`hold`）；详情页的下架按钮走 v2 `POST /api/v2/admin/consignment/listings/{listing_id}/delist`（未代管件关闭并返回 `closed`，代管件设置运营止售并返回 `hold_set`），并在 `admin_actions` 包含 `release_hold` 且存在有效止售时由 `release-hold` 提供解除运营止售（`POST /api/v2/admin/consignment/listings/{listing_id}/release-hold`，绑定 `hold_id` 与预期版本，返回 `hold_released`） |
+| `web/public/src/surface/catalog/presentation.ts`（`countdownDisplay`） | 倒计时按整秒向上取整：剩余 61.5 秒显示 `00:01:02`，最后不足一秒仍显示 `00:00:01`，到真实截止才显示“已结束”。只影响显示，竞价资格与截止仍以服务端为准 |
+
+## 译文
 
 - 译文是各应用 `i18n/` 下的五个 `.ftl` 文件（en、zh-CN、zh-TW、ja、ko），键集合一致，键名用连字符。译文只使用 Fluent 的平铺子集：每条消息占一行，写成 `键 = 文本`，文本里的占位只有 `{ $变量 }` 与字符串字面量 `{"…"}` 两种；加载器遇到子集之外的写法会拒绝整份译文。该子集由 `i18n` 门禁的[ci/checks/i18n-flat-subset.pl](../ci/checks/i18n-flat-subset.pl)静态核对，扩展加载器语法时两边一起改。Public 默认 en，Admin 默认 zh-CN；偏好键 `hv.lang` 与 `hv.theme` 是固定契约。
 
