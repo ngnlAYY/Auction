@@ -100,6 +100,9 @@ export function installErrorHook(): void {
   }
   errorHookInstalled = true;
   window.addEventListener("error", (event) => {
+    if (isBenignResizeObserverLoop(event)) {
+      return;
+    }
     handleBrowserFailure(event.error ?? event.message);
   });
   window.addEventListener("unhandledrejection", (event) => {
@@ -119,6 +122,22 @@ export function reportBrowserErrorWithBuildId(errorClass: BrowserErrorClass, val
   } catch {
     // fetch 可能同步抛出（宿主缺少 fetch 或实现被替换）；信标失败不能反过来影响页面或递归进失败钩子。
   }
+}
+
+/** ResizeObserver 单帧内未能送达全部通知时，浏览器按规范向 window 派发的 error 事件：
+ * Chromium 与 Firefox 的 message 为下列首条，旧版 Chromium 为第二条；均无 "Uncaught " 前缀
+ * （该前缀只加在被抛出的异常上），且 event.error 为 null（没有异常对象）。
+ * 只认 error 为空且 message 精确相等：页面代码自己抛出的同文本 Error 带有异常对象，仍按真实失败处理。 */
+const RESIZE_OBSERVER_LOOP_MESSAGES: readonly string[] = [
+  "ResizeObserver loop completed with undelivered notifications.",
+  "ResizeObserver loop limit exceeded",
+];
+
+function isBenignResizeObserverLoop(event: ErrorEvent): boolean {
+  return (
+    (event.error === null || event.error === undefined) &&
+    RESIZE_OBSERVER_LOOP_MESSAGES.includes(event.message)
+  );
 }
 
 function handleBrowserFailure(value: unknown): void {
