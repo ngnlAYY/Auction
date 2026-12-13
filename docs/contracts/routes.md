@@ -105,7 +105,7 @@ Public/Admin 的 `/metrics` 默认拒绝任意来源携带 `Forwarded`、任何 
 | --- | --- | --- |
 | POST | `/api/v1/browser-errors` | 匿名、限流、无请求体。查询参数 `class` 为闭集 `wasm_panic`（已发布的协议值，当前页面沿用它上报 panic）、`dto_decode`、`realtime_protocol`、`i18n_format`（发布构建中译文格式化失败、界面已退回显示消息 ID）；`build` 为 1–64 位 `[A-Za-z0-9._-]`。两者必须各出现一次；请求体必须为空。服务端只累加进程内计数，不写数据库、不记录查询值或错误正文。成功为 204 无正文；缺失、重复或非法参数为 400 `invalid_query`；任何非空请求体为 400 `unexpected_body`；超过每来源固定窗口上限为 429 `rate_limited`（带 `Retry-After`）。`build` 与当前进程构建号不同只增加构建偏差计数，不改变响应，也不进入指标标签。 |
 
-信标使用独立的每来源限流账本，不消耗登录或业务 mutation 配额；拒绝计入 `auction_http_rate_limit_rejections_total{kind="browser_error"}`。`auction_browser_errors_total{class}` 只接受上述四类；`auction_browser_error_build_mismatches_total` 表示部署后仍在使用旧构建的页面。前端发送实现位于 `web/shared/src/ui/bootstrap/`。
+信标使用独立的每来源限流账本，不消耗登录或业务 mutation 配额；拒绝计入 `auction_http_rate_limit_rejections_total{kind="browser_error"}`。`auction_browser_errors_total{class}` 只接受上述四类；`auction_browser_error_build_mismatches_total` 表示部署后仍在使用旧构建的页面。前端发送实现位于 `web/shared/src/ui/bootstrap/`。浏览器因 ResizeObserver 单帧未送达完通知而派发的无害 `error` 事件（`error` 为空，消息精确为 “ResizeObserver loop completed with undelivered notifications.” 或 “ResizeObserver loop limit exceeded”）不算页面 panic，不上报，也不显示失败横幅。
 
 ## Public API
 

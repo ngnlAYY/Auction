@@ -304,6 +304,13 @@ Admin 的写回执测试使用[写回执裁定样本](../crates/auction-contract
 | `ui-pager`、`ui-truncated-text` | 分页器（`Pager`）与截断文本（只有一套 DOM） |
 | `console-*` | 外壳：`console-ticker`（含 `__action`、`__menu`）、`console-sidebar`、`console-nav`（`console-nav--menu` 是手机导航菜单，只在触控布局内由各 surface 按展开状态显示）、`console-status`（`--ok`、`--warn`、`--danger`、`--idle`、`--dot-only`）、`console-kpi`、`console-skip` |
 
+### 交互状态
+
+- **按压反馈**：共享可点控件（chip、分段按钮、页内标签页、分页按钮、表头排序、列设置按钮、弹出选项、`--panel` 折叠头、导航链接与顶栏动作）的 `:active` 集中在 `web/shared/style/base.css`：在原背景上叠一层 `--color-text` 12% 的 inset 阴影（不支持 `color-mix` 时退回半透明灰），不改尺寸与边框；禁用、`aria-disabled` 与 `aria-busy` 不响应，强制颜色模式改用 `Highlight` 边框色。`.ui-button` 三个变体在 `controls.css` 自带按压底色，不在此列。
+- **点击高亮**：同一文件里有 `:active` 反馈的控件把 `-webkit-tap-highlight-color` 设为透明，没有反馈的链接与表单控件保留系统高亮。新增共享可点控件时，把选择器同时加进点击高亮与按压反馈两份清单。
+- **surface 覆盖**：surface 与页面样式不得用 `box-shadow: none` 之类的声明盖掉按压叠层。为 `.ui-button` 改写 `background`/`background-color` 的规则会压过 foundation 层的按压底色，须在同层补一条同公式的 `:active` 加深（排除 `:disabled`、`aria-disabled`、`aria-busy`，以及已标记的 `aria-pressed="true"`），或者不设底色。
+- **悬停**：悬停样式一律写在 `@media (hover: hover)` 内（含链接下划线与 `.console-collapse:hover`），触屏点按后不残留；`:focus-visible` 不受此限。
+
 ### 断点
 
 `@media` 条件按原子特性取自下面的允许集，特性之间的组合方式不限，媒体类型只用 `screen`、`print`、`all`。允许集以[ci/checks/web-css.pl](../ci/checks/web-css.pl)开头的列表为准；新增断点先改本节，再同步脚本与[ci/checks/README.md#web-样式](../ci/checks/README.md#web-样式)。
@@ -378,6 +385,10 @@ surface 专属规则只放在下列位置，且只用共享变量；新增这类
 | `web/admin/src/surface/consignment/detail.tsx`、`web/admin/src/surface/consignment/position-loss.tsx`、`web/admin/src/api/consignment/loss.ts` | Admin 挂单详情显示代管 position 摘要与损失案件链接，并在 position 仍占用实物（`in_custody`、`committed`、`in_transit`、`reconcile`）时提供“录入灭失证据 → 确认灭失”：先调 `POST /api/v2/admin/consignment/positions/{position_id}/loss-proofs`，再以回执的 `proof_id` 与详情读到的 position 版本调 `/confirm-loss`，成功后进入损失案件页。两个写动作各带命令 ID，结果未知只能原样重送；`stale_version` 只提示刷新详情 |
 | `web/admin/src/surface/consignment/` | 下架没有命令回执查询入口。整页重载会清除内存中的未决记录，运营人员先重读详情，再按当前状态和版本确认是否再次下架，由服务端按版本仲裁 |
 | `web/admin/src/surface/consignment/list.tsx`、`web/admin/src/surface/consignment/detail.tsx`、`web/admin/src/surface/consignment/release-hold.tsx`、`web/admin/src/api/consignment/read-v2.ts`、`web/admin/src/api/consignment/quarantine.ts` | Solid Admin 寄售列表与详情已采用 v2 读模型（`GET /api/v2/admin/consignment/listings` 与 `/listings/{listing_id}`），呈现代管态（`position`）与有效止售（`hold`）；详情页的下架按钮走 v2 `POST /api/v2/admin/consignment/listings/{listing_id}/delist`（未代管件关闭并返回 `closed`，代管件设置运营止售并返回 `hold_set`），并在 `admin_actions` 包含 `release_hold` 且存在有效止售时由 `release-hold` 提供解除运营止售（`POST /api/v2/admin/consignment/listings/{listing_id}/release-hold`，绑定 `hold_id` 与预期版本，返回 `hold_released`） |
+| `web/public/assets/consignment.css` | 寄售目录筛选区在非触控布局（`(width > 48rem) and (not (pointer: coarse))` 或 `(width > 64rem)`，即触控布局的补集）下由同一个块排布：筛选组整组换行、组标签淡色、名称搜索占满剩余宽度；不是新断点，行为见[web/public/DESIGN.md#寄售市场](public/DESIGN.md#寄售市场) |
+| `web/public/src/surface/catalog/tables/empty.tsx`、`web/public/src/surface/filter-focus.ts` | 拍卖目录空态 `CatalogEmptyState` 区分没有数据与筛选后无结果；清除全部用户筛选后的焦点交接统一由 `useClearFiltersWithFocus` 处理，新增带用户筛选的 Public 列表用它包装清除函数。行为见[web/public/DESIGN.md#空态与筛选](public/DESIGN.md#空态与筛选) |
+| `web/admin/src/surface/filter-empty.tsx` | 筛选感知的列表空态 `FilterEmptyState`：新增带用户筛选的 Admin 列表必须用它，不直接用 `AsyncState` 的 `kind="empty"`。行为见[web/admin/DESIGN.md#交互模式](admin/DESIGN.md#交互模式) |
+| `web/shared/src/ui/bootstrap/index.ts` | `installErrorHook` 忽略 `error` 为空、且消息精确匹配 ResizeObserver 循环文本的 `error` 事件；其余未处理错误与 `unhandledrejection` 照常显示失败横幅，只上报一次信标（见[docs/contracts/routes.md#浏览器错误信标publicadmin](../docs/contracts/routes.md#浏览器错误信标publicadmin)）。其他代码不在 `window` 的 `error` 监听里重复过滤 |
 | `web/public/src/surface/catalog/presentation.ts`（`countdownDisplay`） | 倒计时按整秒向上取整：剩余 61.5 秒显示 `00:01:02`，最后不足一秒仍显示 `00:00:01`，到真实截止才显示“已结束”。只影响显示，竞价资格与截止仍以服务端为准 |
 
 ## 译文
