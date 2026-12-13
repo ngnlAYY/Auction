@@ -306,9 +306,11 @@
     text-align: start;
   }
 
-  .console-collapse:hover {
-    color: var(--color-text);
-    background: var(--color-surface-raised);
+  @media (hover: hover) {
+    .console-collapse:hover {
+      color: var(--color-text);
+      background: var(--color-surface-raised);
+    }
   }
 
   .console-collapse svg {
