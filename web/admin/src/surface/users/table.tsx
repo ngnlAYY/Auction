@@ -3,13 +3,13 @@
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { compareText } from "@auction/web-shared/text";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, Show, untrack } from "solid-js";
 
 import type { AdminUser, AdminUserPage, AdminUserStatusFilter } from "../../api/users";
+import { FilterEmptyState } from "../filter-empty";
 import { AdminPager, type AdminPagination } from "../pagination";
 import type { AdminActionFeedback } from "../presentation";
 import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "../sort";
@@ -203,6 +203,9 @@ export interface AdminUserTableProps {
   readonly loadedGeneration: number;
   readonly actionBusy: Cell<boolean>;
   readonly actionFeedback: Cell<AdminActionFeedback | null>;
+  /** 名称或状态筛选是否生效；空页据此区分“没有用户”与“筛选后无结果”。 */
+  readonly filtered: boolean;
+  readonly onClearFilters: () => void;
 }
 
 /** 用户表格；排序在浏览器内对当前页副本进行，不改变服务端返回对象。 */
@@ -286,7 +289,13 @@ export function AdminUserTable(props: AdminUserTableProps): JSX.Element {
         </table>
       </div>
       <Show when={isEmpty()}>
-        <AsyncState kind="empty" title={t("admin-users-no-results")} />
+        <FilterEmptyState
+          filtered={props.filtered}
+          title={t("admin-users-no-results")}
+          filteredTitle={t("admin-filter-no-match")}
+          onClear={props.onClearFilters}
+          focusId="user-name-filter"
+        />
       </Show>
       <AdminPager
         pagination={props.pagination}

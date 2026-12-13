@@ -29,6 +29,11 @@ export interface RenamesQuery {
   direction: SortDirection;
 }
 
+/** 名称筛选生效；排序与页码不算筛选。 */
+export function renamesQueryFiltered(query: RenamesQuery): boolean {
+  return query.name !== "";
+}
+
 /** 改名历史的 URL query 状态：名称筛选在每次输入时 replace，并回到第 1 页。 */
 export function useRenamesQueryState(): QueryState<RenamesQuery> {
   return useQueryState(

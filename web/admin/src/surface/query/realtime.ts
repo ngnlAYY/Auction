@@ -8,6 +8,7 @@ import {
   type FilterField,
   type FilterValue,
   filterFieldNormalize,
+  filterValueActive,
   filterValueAppendPairs,
   filterValueFromText,
   filterValueRestore,
@@ -112,6 +113,34 @@ export function realtimeQueryWithFailureFilters(
     failureConsumer: filterValueFromText(consumer),
     failureCode: filterValueFromText(code),
     failurePage: 1n,
+  };
+}
+
+/** 事件的流或种类筛选生效；分页不算筛选。 */
+export function realtimeQueryEventFiltered(query: RealtimeQuery): boolean {
+  return filterValueActive(query.eventStream) || filterValueActive(query.eventKind);
+}
+
+/** 失败的流、消费者、错误码或状态筛选生效；分页不算筛选。 */
+export function realtimeQueryFailureFiltered(query: RealtimeQuery): boolean {
+  return (
+    filterValueActive(query.failureStream) ||
+    filterValueActive(query.failureConsumer) ||
+    filterValueActive(query.failureCode) ||
+    filterValueActive(query.failureState)
+  );
+}
+
+/** 清除事件筛选并回到事件第一页，其余分区状态不动。 */
+export function realtimeQueryWithoutEventFilters(query: RealtimeQuery): RealtimeQuery {
+  return realtimeQueryWithEventFilters(query, ["", ""]);
+}
+
+/** 清除失败的全部筛选（含状态）并回到失败第一页，其余分区状态不动。 */
+export function realtimeQueryWithoutFailureFilters(query: RealtimeQuery): RealtimeQuery {
+  return {
+    ...realtimeQueryWithFailureFilters(query, ["", "", ""]),
+    failureState: filterValueFromText(""),
   };
 }
 

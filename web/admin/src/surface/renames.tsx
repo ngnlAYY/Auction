@@ -19,6 +19,7 @@ import { writeNotSent } from "../api/failure";
 import type { AdminRename, AdminRenamePage, AdminRenameRevertCommand } from "../api/renames";
 import { fetchAdminRenames, prepareAdminRenameRevert, revertAdminRename } from "../api/renames";
 import { useAdminSessionHost } from "./auth/shell";
+import { FilterEmptyState } from "./filter-empty";
 import { AdminPager, useAdminPage, useAdminPagination } from "./pagination";
 import {
   PendingCommandsContext,
@@ -33,7 +34,7 @@ import {
   usePendingCommandsWithGate,
 } from "./pending/sources";
 import { type AdminActionFeedback, adminApiErrorMessage } from "./presentation";
-import { useRenamesQueryState } from "./query/renames";
+import { renamesQueryFiltered, useRenamesQueryState } from "./query/renames";
 import { useSectionReads } from "./section-reads";
 import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "./sort";
 import { userCommandEntity } from "./users";
@@ -191,7 +192,13 @@ export function page(): JSX.Element {
                 }}
               />
               <Show when={current().renames.length === 0}>
-                <AsyncState kind="empty" title={t("admin-renames-empty")} />
+                <FilterEmptyState
+                  filtered={renamesQueryFiltered(queryState())}
+                  title={t("admin-renames-empty")}
+                  filteredTitle={t("admin-filter-no-match")}
+                  onClear={() => query.replace({ ...queryState(), name: "", page: 1n })}
+                  focusId="rename-name"
+                />
               </Show>
               <Show when={revertError()}>
                 {(feedback) => (

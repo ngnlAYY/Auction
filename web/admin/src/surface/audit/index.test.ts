@@ -83,7 +83,8 @@ test("audit_retries_failed_read_after_two_page_renders", async () => {
     async (page) => {
       const title = byId(page.document, "admin-audit-title");
       const failed = "所需服务暂时不可用。请稍后再试。";
-      const empty = "没有符合条件的审计记录。";
+      // 无筛选的空结果现在显示“暂无审计记录。”，筛选后无结果才是“没有符合条件…”。
+      const empty = "暂无审计记录。";
       expect(textParts(page.document.roots)).toContain(failed);
       expect(textParts(page.document.roots)).not.toContain(empty);
       await page.translateIn("en");

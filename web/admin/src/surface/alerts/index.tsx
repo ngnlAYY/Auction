@@ -23,7 +23,13 @@ import {
   adminActionFeedbackMessage,
   adminApiErrorMessage,
 } from "../presentation";
-import { type AlertsQuery, alertStatusChoice, useAlertsQueryState } from "../query/alerts";
+import {
+  type AlertsQuery,
+  alertStatusChoice,
+  alertsQueryCleared,
+  alertsQueryFiltered,
+  useAlertsQueryState,
+} from "../query/alerts";
 import { useAlertReasonDraft } from "./reason";
 import { AlertTable } from "./table";
 import { WebhookTable } from "./webhooks";
@@ -96,6 +102,7 @@ export function page(): JSX.Element {
           <label class="ui-field">
             <span class="ui-field__label">{t("alert-console-status")}</span>
             <select
+              id="alert-console-status"
               class="ui-input ui-input--select"
               value={queryState().status}
               onChange={(event) => {
@@ -145,6 +152,8 @@ export function page(): JSX.Element {
                   notice={notice}
                   refresh={refresh}
                   pageAlive={() => alive}
+                  filtered={alertsQueryFiltered(queryState())}
+                  onClearFilters={() => query.push(alertsQueryCleared())}
                 />
                 <AdminPager
                   pagination={pagination}

@@ -23,11 +23,18 @@ import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch } from "solid-js";
 import { fetchSettlementReturns } from "../../api/returns";
 import { useAdminSessionHost } from "../auth/shell";
+import { FilterEmptyState } from "../filter-empty";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { PendingCommandsContext } from "../pending";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminApiErrorMessage, adminWorldLabel } from "../presentation";
-import { type ReturnsQuery, returnsQueryFilters, useReturnsQueryState } from "../query/returns";
+import {
+  type ReturnsQuery,
+  returnsQueryCleared,
+  returnsQueryFiltered,
+  returnsQueryFilters,
+  useReturnsQueryState,
+} from "../query/returns";
 import { useSectionReads } from "../section-reads";
 import { useFocusField } from "../validation";
 import {
@@ -133,6 +140,7 @@ export function page(): JSX.Element {
           <label class="ui-field">
             <span class="ui-field__label">{t("settlement-return-filter-status")}</span>
             <select
+              id="settlement-return-status"
               class="ui-input ui-input--select"
               value={current().status}
               onChange={(event) => {
@@ -221,7 +229,11 @@ export function page(): JSX.Element {
           <Match when={readyPage()}>
             {(page) => (
               <>
-                <ReturnsTable page={page()} />
+                <ReturnsTable
+                  page={page()}
+                  filtered={returnsQueryFiltered(current())}
+                  onClearFilters={() => query.push(returnsQueryCleared(queryState()))}
+                />
                 <AdminPager
                   pagination={pagination}
                   page={page().pagination.page}
@@ -254,11 +266,24 @@ function closedChoice(allowed: readonly string[], value: string): string {
   return allowed.includes(value) ? value : "";
 }
 
-function ReturnsTable(props: { readonly page: AdminSettlementReturnListResponse }): JSX.Element {
+function ReturnsTable(props: {
+  readonly page: AdminSettlementReturnListResponse;
+  /** 状态、证据分类、义务种类或世界筛选是否生效；空页据此区分两种空态。 */
+  readonly filtered: boolean;
+  readonly onClearFilters: () => void;
+}): JSX.Element {
   return (
     <Show
       when={props.page.returns.length > 0}
-      fallback={<AsyncState kind="empty" title={t("settlement-return-empty")} />}
+      fallback={
+        <FilterEmptyState
+          filtered={props.filtered}
+          title={t("settlement-return-empty-none")}
+          filteredTitle={t("settlement-return-empty")}
+          onClear={props.onClearFilters}
+          focusId="settlement-return-status"
+        />
+      }
     >
       <div class="ui-table-wrap">
         <table class="ui-table ui-card-table" aria-label={t("page-settlement-returns-title")}>

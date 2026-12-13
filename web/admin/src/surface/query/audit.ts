@@ -7,6 +7,8 @@ import type { AdminAuditFilter } from "../../api/audit";
 import {
   type AuditFilterState,
   auditFilterStateAppendPairs,
+  auditFilterStateDefault,
+  auditFilterStateEquals,
   auditFilterStateFromFilter,
   auditFilterStateRequest,
   auditFilterStateRestore,
@@ -51,6 +53,11 @@ export interface AuditQuery {
 /** 提交筛选从第一页开始，并沿用当前排序。 */
 export function auditQueryWithFilter(query: AuditQuery, filter: AdminAuditFilter): AuditQuery {
   return { ...query, filter: auditFilterStateFromFilter(filter), page: 1n };
+}
+
+/** 任一筛选条件生效（含保留待更正的无效值）；排序与页码不算筛选。 */
+export function auditQueryFiltered(query: AuditQuery): boolean {
+  return !auditFilterStateEquals(query.filter, auditFilterStateDefault());
 }
 
 /** 无效地址等待更正，不能按缺省筛选读取审计记录。 */

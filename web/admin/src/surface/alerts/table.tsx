@@ -3,7 +3,6 @@
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -12,6 +11,7 @@ import { For, Show } from "solid-js";
 
 import type { AdminAlert, AdminAlertPage } from "../../api/alerts";
 import { useAdminSessionHost } from "../auth/shell";
+import { FilterEmptyState } from "../filter-empty";
 import { requirePendingCommands } from "../pending";
 import type { AdminActionFeedback } from "../presentation";
 import {
@@ -37,6 +37,9 @@ export function AlertTable(props: {
   readonly notice: Cell<AdminActionFeedback | null>;
   readonly refresh: Cell<number>;
   readonly pageAlive: () => boolean;
+  /** 状态筛选是否偏离缺省；空页据此区分“没有活动告警”与“筛选后无结果”。 */
+  readonly filtered: boolean;
+  readonly onClearFilters: () => void;
 }): JSX.Element {
   const host = useAdminSessionHost();
   const pending = requirePendingCommands();
@@ -53,7 +56,15 @@ export function AlertTable(props: {
   return (
     <Show
       when={hasAlerts()}
-      fallback={<AsyncState kind="empty" title={t("alert-console-empty")} />}
+      fallback={
+        <FilterEmptyState
+          filtered={props.filtered}
+          title={t("alert-console-empty-none")}
+          filteredTitle={t("alert-console-empty")}
+          onClear={props.onClearFilters}
+          focusId="alert-console-status"
+        />
+      }
     >
       <div class="ui-table-wrap">
         <table

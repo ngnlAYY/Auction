@@ -2,7 +2,6 @@
 
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { compareText } from "@auction/web-shared/text";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
@@ -12,6 +11,7 @@ import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 
 import type { AdminAuditPage, AdminAuditRecord } from "../../api/audit";
+import { FilterEmptyState } from "../filter-empty";
 import { rustJsonText } from "../json";
 import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "../sort";
 import { auditActorTypeLabel, auditResultLabel, auditResultTone, auditSourceLabel } from "./labels";
@@ -23,6 +23,9 @@ export function AuditTable(props: {
   readonly sort: string;
   readonly direction: SortDirection;
   readonly onSortChange: (value: [string, SortDirection]) => void;
+  /** 筛选条件是否生效；空页据此区分“没有记录”与“筛选后无结果”。 */
+  readonly filtered: boolean;
+  readonly onClearFilters: () => void;
 }): JSX.Element {
   const empty = createValueMemo(() => props.page.records.length === 0);
   const records = createRefMemo(() => {
@@ -113,7 +116,13 @@ export function AuditTable(props: {
         </table>
       </div>
       <Show when={empty()}>
-        <AsyncState kind="empty" title={t("admin-audit-empty")} />
+        <FilterEmptyState
+          filtered={props.filtered}
+          title={t("admin-audit-empty-none")}
+          filteredTitle={t("admin-audit-empty")}
+          onClear={props.onClearFilters}
+          focusId="audit-actor"
+        />
       </Show>
     </>
   );

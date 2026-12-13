@@ -25,7 +25,12 @@ import { PendingCommandsContext, setIfAlive } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { type AdminActionFeedback, adminApiErrorMessage } from "../presentation";
-import { deliveriesQueryFilters, useDeliveriesQueryState } from "../query/deliveries";
+import {
+  deliveriesQueryCleared,
+  deliveriesQueryFiltered,
+  deliveriesQueryFilters,
+  useDeliveriesQueryState,
+} from "../query/deliveries";
 import { useFocusField } from "../validation";
 import { deliveryCommandEntity } from ".";
 import { DeliveryDialog, DIALOG_ID } from "./dialog";
@@ -277,20 +282,7 @@ export function page(): JSX.Element {
             };
             query.push(next);
           }}
-          onClear={() => {
-            query.push({
-              ...queryState(),
-              status: "",
-              recipient: "",
-              reference: "",
-              template: "",
-              category: "",
-              world: "",
-              createdFrom: "",
-              createdTo: "",
-              page: 1n,
-            });
-          }}
+          onClear={() => query.push(deliveriesQueryCleared(queryState()))}
         />
         <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} />}>
           <Match when={readyPage()}>
@@ -313,6 +305,8 @@ export function page(): JSX.Element {
                     pendingDialog.set(null);
                     reconcileDraft.set(null);
                   }}
+                  filtered={deliveriesQueryFiltered(queryState())}
+                  onClearFilters={() => query.push(deliveriesQueryCleared(queryState()))}
                 />
               </>
             )}

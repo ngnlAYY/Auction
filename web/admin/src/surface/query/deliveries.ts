@@ -90,6 +90,36 @@ export function deliveriesQueryFilters(query: DeliveriesQuery): DeliverySearchFi
   };
 }
 
+/** 状态或任一检索条件生效；排序与页码不算筛选。 */
+export function deliveriesQueryFiltered(query: DeliveriesQuery): boolean {
+  return (
+    query.status !== "" ||
+    query.recipient !== "" ||
+    query.reference !== "" ||
+    query.template !== "" ||
+    query.category !== "" ||
+    query.world !== "" ||
+    query.createdFrom !== "" ||
+    query.createdTo !== ""
+  );
+}
+
+/** 清除状态与全部检索条件并回到第一页，保留排序。 */
+export function deliveriesQueryCleared(query: DeliveriesQuery): DeliveriesQuery {
+  return {
+    ...query,
+    status: "",
+    recipient: "",
+    reference: "",
+    template: "",
+    category: "",
+    world: "",
+    createdFrom: "",
+    createdTo: "",
+    page: 1n,
+  };
+}
+
 /** 模板键只允许小写字母、数字、下划线与连字符，最长 64 字符。 */
 function parseTemplateText(pairs: readonly QueryPair[]): string {
   const value = parseText(pairs, "template", 64);

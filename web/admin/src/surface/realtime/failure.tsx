@@ -2,7 +2,6 @@
 
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { utf8ByteLength } from "@auction/web-shared/text";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
@@ -12,6 +11,7 @@ import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 
 import type { RealtimeFailure, RealtimeFailurePage } from "../../api/realtime";
+import { FilterEmptyState } from "../filter-empty";
 import { requirePendingCommands } from "../pending";
 
 interface FailureRow {
@@ -23,6 +23,9 @@ interface FailureRow {
 export function RealtimeFailureTable(props: {
   readonly page: RealtimeFailurePage;
   readonly onSelect: (failure: RealtimeFailure) => void;
+  /** 流、消费者、错误码或状态筛选是否生效；空页据此区分两种空态。 */
+  readonly filtered: boolean;
+  readonly onClearFilters: () => void;
 }): JSX.Element {
   const pending = requirePendingCommands();
   // 操作负载与错误详情在渲染循环外配好，循环体根节点才能直接是带 key 的行。
@@ -120,7 +123,13 @@ export function RealtimeFailureTable(props: {
         </table>
       </div>
       <Show when={props.page.failures.length === 0}>
-        <AsyncState kind="empty" title={t("realtime-failure-empty")} />
+        <FilterEmptyState
+          filtered={props.filtered}
+          title={t("realtime-failure-empty-none")}
+          filteredTitle={t("realtime-failure-empty")}
+          onClear={props.onClearFilters}
+          focusId="outbox-status"
+        />
       </Show>
     </>
   );

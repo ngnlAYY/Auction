@@ -31,10 +31,14 @@ import {
   adminApiErrorMessage,
 } from "../presentation";
 import {
+  realtimeQueryEventFiltered,
   realtimeQueryEventPageRequest,
+  realtimeQueryFailureFiltered,
   realtimeQueryFailurePageRequest,
   realtimeQueryWithEventFilters,
   realtimeQueryWithFailureFilters,
+  realtimeQueryWithoutEventFilters,
+  realtimeQueryWithoutFailureFilters,
   useRealtimeQueryState,
 } from "../query/realtime";
 import { useSectionReads } from "../section-reads";
@@ -374,7 +378,17 @@ function pageWithCopy(): JSX.Element {
                   />
                 )}
               </Match>
-              <Match when={eventPage()}>{(page) => <RealtimeEventTable page={page()} />}</Match>
+              <Match when={eventPage()}>
+                {(page) => (
+                  <RealtimeEventTable
+                    page={page()}
+                    filtered={realtimeQueryEventFiltered(queryState())}
+                    onClearFilters={() =>
+                      query.push(realtimeQueryWithoutEventFilters(queryState()))
+                    }
+                  />
+                )}
+              </Match>
             </Switch>
             <Show when={eventPage()}>
               {(page) => (
@@ -462,7 +476,17 @@ function pageWithCopy(): JSX.Element {
                 )}
               </Match>
               <Match when={failurePage()}>
-                {(page) => <RealtimeFailureTable page={page()} onSelect={selectFailure} />}
+                {(page) => (
+                  <RealtimeFailureTable
+                    page={page()}
+                    onSelect={selectFailure}
+                    filtered={realtimeQueryFailureFiltered(queryState())}
+                    onClearFilters={() => {
+                      query.push(realtimeQueryWithoutFailureFilters(queryState()));
+                      selectedFailure.set(null);
+                    }}
+                  />
+                )}
               </Match>
             </Switch>
           </Show>

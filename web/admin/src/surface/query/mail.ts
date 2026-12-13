@@ -47,6 +47,16 @@ export function mailQueryToIntakeQuery(query: MailQuery): AdminMailIntakeQuery {
   };
 }
 
+/** 世界、类型或状态任一筛选生效；排序与页码不算筛选。 */
+export function mailQueryFiltered(query: MailQuery): boolean {
+  return query.world !== "" || query.kind !== "" || query.status !== "";
+}
+
+/** 清除全部筛选并回到第一页，保留排序。 */
+export function mailQueryCleared(query: MailQuery): MailQuery {
+  return { ...query, world: "", kind: "", status: "", page: 1n };
+}
+
 /** 邮件入站列表的筛选、页码与排序；从地址栏读取并写回。 */
 export function useMailQueryState(): QueryState<MailQuery> {
   return useQueryState(

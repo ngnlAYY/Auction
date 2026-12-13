@@ -32,7 +32,13 @@ import {
   adminApiErrorMessage,
   adminWorldLabel,
 } from "../presentation";
-import { type MailQuery, mailQueryToIntakeQuery, useMailQueryState } from "../query/mail";
+import {
+  type MailQuery,
+  mailQueryCleared,
+  mailQueryFiltered,
+  mailQueryToIntakeQuery,
+  useMailQueryState,
+} from "../query/mail";
 import { MailPollingCard, MailPollingCommands, MailTriggerButton } from "./actions";
 import type { MailDeliveryNoticeWriter } from "./deliveries";
 import { MailIntakeDetailPanel } from "./detail";
@@ -373,6 +379,8 @@ export function page(): JSX.Element {
                   };
                   query.push(next);
                 }}
+                filtered={mailQueryFiltered(queryState())}
+                onClearFilters={() => query.push(mailQueryCleared(queryState()))}
                 onSelect={(intakeId) => {
                   selectedIntake.set({
                     intakeId,

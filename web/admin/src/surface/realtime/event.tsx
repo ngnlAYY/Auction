@@ -1,6 +1,5 @@
 // Realtime 事件元数据表格与分页组件。
 
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -9,9 +8,15 @@ import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 
 import type { RealtimeEventPage } from "../../api/realtime";
+import { FilterEmptyState } from "../filter-empty";
 
 /** 展示不含 payload 与内部来源字段的最近事件元数据。 */
-export function RealtimeEventTable(props: { readonly page: RealtimeEventPage }): JSX.Element {
+export function RealtimeEventTable(props: {
+  readonly page: RealtimeEventPage;
+  /** 流或种类筛选是否生效；空页据此区分“没有事件”与“筛选后无结果”。 */
+  readonly filtered: boolean;
+  readonly onClearFilters: () => void;
+}): JSX.Element {
   return (
     <>
       <div class="ui-table-wrap">
@@ -60,7 +65,13 @@ export function RealtimeEventTable(props: { readonly page: RealtimeEventPage }):
         </table>
       </div>
       <Show when={props.page.events.length === 0}>
-        <AsyncState kind="empty" title={t("realtime-event-empty")} />
+        <FilterEmptyState
+          filtered={props.filtered}
+          title={t("realtime-event-empty-none")}
+          filteredTitle={t("realtime-event-empty")}
+          onClear={props.onClearFilters}
+          focusId="realtime-event-stream"
+        />
       </Show>
     </>
   );

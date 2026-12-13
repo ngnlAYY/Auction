@@ -11,12 +11,17 @@ import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch } from "solid-js";
 
 import type { AdminAuditFilter, AdminAuditPage } from "../../api/audit";
-import { fetchAdminAudit } from "../../api/audit";
+import { adminAuditFilterDefault, fetchAdminAudit } from "../../api/audit";
 import { useAdminSessionHost } from "../auth/shell";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { advanceCommandReload, createCommandReload } from "../pending/sources";
 import { adminApiErrorMessage } from "../presentation";
-import { auditQueryPageRequest, auditQueryWithFilter, useAuditQueryState } from "../query/audit";
+import {
+  auditQueryFiltered,
+  auditQueryPageRequest,
+  auditQueryWithFilter,
+  useAuditQueryState,
+} from "../query/audit";
 import { fetchFiltered } from "../realtime/filter-field";
 import type { SortDirection } from "../sort";
 import { AuditFilters } from "./filters";
@@ -109,6 +114,8 @@ export function page(): JSX.Element {
                     const [sort, direction] = value;
                     query.push({ ...queryState(), sort, direction });
                   }}
+                  filtered={auditQueryFiltered(queryState())}
+                  onClearFilters={() => applyFilter(adminAuditFilterDefault())}
                 />
                 <AdminPager
                   pagination={pagination}

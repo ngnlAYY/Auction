@@ -26,6 +26,16 @@ export interface AlertsQuery {
   readonly page: bigint;
 }
 
+/** 状态不在缺省的 `active` 时即为生效筛选；页码不算筛选。 */
+export function alertsQueryFiltered(query: AlertsQuery): boolean {
+  return query.status !== DEFAULT_ALERT_STATUS;
+}
+
+/** 清除筛选：状态回到缺省的活动告警并回到第一页。 */
+export function alertsQueryCleared(): AlertsQuery {
+  return { status: DEFAULT_ALERT_STATUS, page: 1n };
+}
+
 /** 把输入映射到状态闭集；未知值返回 `null`，由调用方决定回退或忽略。 */
 export function alertStatusChoice(value: string): AdminAlertStatus | null {
   return ALERT_STATUS_VALUES.find((status) => status === value) ?? null;

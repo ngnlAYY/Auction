@@ -5,7 +5,6 @@ import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/mem
 import { createKeySelector } from "@auction/web-shared/reactive/selector";
 import { Link } from "@auction/web-shared/router";
 import { compareText } from "@auction/web-shared/text";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
@@ -14,6 +13,7 @@ import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 
 import type { Delivery, DeliveryPage } from "../../api/delivery/decode";
+import { FilterEmptyState } from "../filter-empty";
 import { requirePendingCommands } from "../pending";
 import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "../sort";
 import { deliveryCommandEntity } from ".";
@@ -48,6 +48,9 @@ export interface DeliveryTableProps {
   readonly onDraftChange: (draft: DeliveryReconcileDraft) => void;
   readonly onConfirm: (request: DeliveryActionRequest) => void;
   readonly onCancel: () => void;
+  /** 状态或检索条件是否生效；空页据此区分“没有投递”与“筛选后无结果”。 */
+  readonly filtered: boolean;
+  readonly onClearFilters: () => void;
 }
 
 /** 展示后端返回的 delivery 安全投影。 */
@@ -149,7 +152,13 @@ export function DeliveryTable(props: DeliveryTableProps): JSX.Element {
         </table>
       </div>
       <Show when={isEmpty()}>
-        <AsyncState kind="empty" title={t("delivery-empty")} />
+        <FilterEmptyState
+          filtered={props.filtered}
+          title={t("delivery-empty-none")}
+          filteredTitle={t("delivery-empty")}
+          onClear={props.onClearFilters}
+          focusId="delivery-status"
+        />
       </Show>
     </>
   );

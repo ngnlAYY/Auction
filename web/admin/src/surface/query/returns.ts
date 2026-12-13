@@ -46,6 +46,21 @@ export function returnsQueryFilters(query: ReturnsQuery): SettlementReturnFilter
   };
 }
 
+/** 状态、证据分类、义务种类或世界任一生效；范围（未结案/全部）是视图模式，不算筛选。 */
+export function returnsQueryFiltered(query: ReturnsQuery): boolean {
+  return (
+    query.status !== "" ||
+    query.matchState !== "" ||
+    query.obligationKind !== "" ||
+    query.world !== ""
+  );
+}
+
+/** 清除四项筛选并回到第一页，保留范围。 */
+export function returnsQueryCleared(query: ReturnsQuery): ReturnsQuery {
+  return { ...query, status: "", matchState: "", obligationKind: "", world: "", page: 1n };
+}
+
 function parseReturnsQuery(pairs: readonly QueryPair[]): ReturnsQuery {
   return {
     all: pairValue(pairs, "scope") === "all",

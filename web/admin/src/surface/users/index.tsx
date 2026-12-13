@@ -158,6 +158,11 @@ export function page(): JSX.Element {
   const applyStatus = (status: AdminUserStatusFilter): void => {
     usersQueryApply({ ...queryState(), status, page: 1n }, query);
   };
+  // 只清除用户追加的名称与状态条件，排序保留；同时让名称草稿回到已应用值。
+  const clearFilters = (): void => {
+    historyRevision.update((revision) => revision + 1);
+    usersQueryApply({ ...queryState(), name: "", status: "all", page: 1n }, query);
+  };
   const changePage = (nextPage: number): void => {
     usersQueryApply({ ...queryState(), page: BigInt(nextPage) }, query);
   };
@@ -264,6 +269,8 @@ export function page(): JSX.Element {
                 loadedGeneration={current().generation}
                 actionBusy={actionBusy}
                 actionFeedback={actionFeedback}
+                filtered={appliedFilter()[0] !== "" || appliedFilter()[1] !== "all"}
+                onClearFilters={clearFilters}
               />
             )}
           </Match>

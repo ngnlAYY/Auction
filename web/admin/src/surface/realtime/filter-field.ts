@@ -20,6 +20,11 @@ export function filterValueFromText(value: string): FilterValue {
   return { kind: "text", value };
 }
 
+/** 筛选值生效：非空文本，或保留待更正的无效原值。 */
+export function filterValueActive(value: FilterValue): boolean {
+  return value.kind === "invalid" || value.value !== "";
+}
+
 /** 仅单值可以通过校验。重复值的顺序、空值和相同值都保留。 */
 export function filterValueRestore(
   pairs: readonly (readonly [string, string])[],

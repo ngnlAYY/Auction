@@ -2,7 +2,6 @@
 
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { compareText } from "@auction/web-shared/text";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -11,6 +10,7 @@ import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 
 import type { AdminMailIntake, AdminMailIntakePage } from "../../api/mail";
+import { FilterEmptyState } from "../filter-empty";
 import { AdminPager, type AdminPagination } from "../pagination";
 import { adminWorldLabel } from "../presentation";
 import { SortableTh, type SortDirection, sortRows } from "../sort";
@@ -28,6 +28,9 @@ export interface MailIntakeTableProps {
   readonly onPageChange: (page: number) => void;
   readonly onSortChange: (value: readonly [string, SortDirection]) => void;
   readonly onSelect: (intakeId: string) => void;
+  /** 世界、类型或状态筛选是否生效；空页据此区分“没有数据”与“筛选后无结果”。 */
+  readonly filtered: boolean;
+  readonly onClearFilters: () => void;
 }
 
 /** 入站邮件摘要表：当前页排序、详情入口、空态与分页。 */
@@ -93,7 +96,13 @@ export function MailIntakeTable(props: MailIntakeTableProps): JSX.Element {
         </table>
       </div>
       <Show when={isEmpty()}>
-        <AsyncState kind="empty" title={t("admin-mail-empty")} />
+        <FilterEmptyState
+          filtered={props.filtered}
+          title={t("admin-mail-empty")}
+          filteredTitle={t("admin-filter-no-match")}
+          onClear={props.onClearFilters}
+          focusId="mail-world"
+        />
       </Show>
       <AdminPager
         pagination={props.pagination}

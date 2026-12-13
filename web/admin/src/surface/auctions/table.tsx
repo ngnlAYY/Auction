@@ -11,6 +11,7 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch } from "solid-js";
 import type { AdminAuction, AdminAuctionPage } from "../../api/auctions";
+import { FilterEmptyState } from "../filter-empty";
 import { AdminIntakeForm } from "../intake";
 import { AdminPager, type AdminPagination } from "../pagination";
 import { requirePendingCommands } from "../pending";
@@ -101,6 +102,18 @@ export function AdminAuctionTable(props: AdminAuctionTableProps): JSX.Element {
                 onQueryChange={props.onQueryChange}
                 onSortChange={props.onSortChange}
                 notice={props.notice}
+                onClearFilter={() => {
+                  // 与世界下拉框同一门禁：手动入库进行中不切换世界，避免卸载在途表单。
+                  if (intakeBusy()) {
+                    return;
+                  }
+                  props.onQueryChange({
+                    world: "",
+                    page: 1n,
+                    sort: props.sort,
+                    direction: props.direction,
+                  });
+                }}
               />
             )}
           </Show>
@@ -134,6 +147,8 @@ interface AdminAuctionTableContentProps {
   readonly onQueryChange: (query: AuctionsQuery) => void;
   readonly onSortChange: (value: readonly [string, SortDirection]) => void;
   readonly notice: Cell<AdminAuctionNotice | null>;
+  /** 清除世界筛选并回到第一页；是否可切换由外层的入库门禁决定。 */
+  readonly onClearFilter: () => void;
 }
 
 function AdminAuctionTableContent(props: AdminAuctionTableContentProps): JSX.Element {
@@ -221,7 +236,13 @@ function AdminAuctionTableContent(props: AdminAuctionTableContentProps): JSX.Ele
         </table>
       </div>
       <Show when={isEmpty()}>
-        <AsyncState kind="empty" title={t("admin-auctions-empty")} />
+        <FilterEmptyState
+          filtered={props.world !== ""}
+          title={t("admin-auctions-empty")}
+          filteredTitle={t("admin-filter-no-match")}
+          onClear={props.onClearFilter}
+          focusId="auction-world"
+        />
       </Show>
       <AdminPager
         pagination={props.pagination}
