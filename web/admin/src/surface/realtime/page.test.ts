@@ -133,7 +133,7 @@ test("realtime_retries_failed_read_after_two_page_renders", async () => {
         throw new Error("缺少消费延迟分区");
       }
       const failed = "所需服务暂时不可用。请稍后再试。";
-      const empty = "当前筛选没有匹配的消费延迟。";
+      const empty = "暂无消费延迟。";
       expect(textParts(lag)).toContain(failed);
       expect(textParts(lag)).not.toContain(empty);
       await page.translateIn("en");

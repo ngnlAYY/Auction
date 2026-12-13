@@ -303,11 +303,11 @@ test("列表头部含双向视图导航，状态徽章按语义区分且支持�
   });
 });
 
-test("列表与订单筛选后无结果：给出“清除筛选”动作并清空条件，无筛选的空列表只说暂无", async () => {
+test("列表与订单筛选后无结果：给出“清除条件”动作并清空条件，无筛选的空列表只说暂无", async () => {
   type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];
   const empty = success({ items: [], total: 0, page: 1, page_size: 20 });
   const action = (tree: Tree) =>
-    tree.find((node) => node.tag === "button" && node.textContent === "清除筛选");
+    tree.find((node) => node.tag === "button" && node.textContent === "清除条件");
   const titles = (tree: Tree) =>
     tree
       .elements((node) => node.matches(".ui-async-state__title"))

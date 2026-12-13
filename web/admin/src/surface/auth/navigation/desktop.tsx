@@ -13,12 +13,14 @@ export function Navigation(props: {
 }) {
   const collapseLabel = () => (props.collapsed ? t("console-expand") : t("console-collapse"));
   return (
-    <aside class="console-sidebar" aria-label={t("nav-label")}>
+    <aside id="admin-sidebar" class="console-sidebar" aria-label={t("nav-label")}>
       <NavigationLinks currentRoute={props.currentRoute} />
       <div class="console-sidebar__foot">
         <button
           class="console-collapse"
           type="button"
+          aria-label={t("console-sidebar-toggle")}
+          aria-controls="admin-sidebar"
           aria-expanded={props.collapsed ? "false" : "true"}
           title={collapseLabel()}
           onClick={() => props.onToggle()}

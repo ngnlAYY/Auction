@@ -947,6 +947,7 @@
 .admin-filter-advanced__grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: end;
   gap: var(--space-3);
 }
 
@@ -1389,8 +1390,7 @@
   border: 0;
 }
 
-.admin-users-create,
-.admin-users-create label {
+.admin-users-create {
   display: grid;
   gap: var(--space-2);
 }
@@ -1917,9 +1917,20 @@
 
 .admin-dashboard-recovery-world {
   display: grid;
+  min-inline-size: 0;
+  max-inline-size: 100%;
   gap: var(--space-0);
   justify-items: start;
   font-size: var(--text-base);
+}
+
+/* 恢复来源徽标文案较长，允许在卡片内换行，不撑出卡片右缘。 */
+.admin-dashboard-recovery-world .ui-badge,
+.admin-dashboard-recovery-world .admin-dashboard-label {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .admin-dashboard-metric-stack {

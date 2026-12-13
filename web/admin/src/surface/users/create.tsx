@@ -118,6 +118,7 @@ export function AdminUserCreateForm(props: AdminUserCreateFormProps): JSX.Elemen
       onClose={() => props.open.set(false)}
     >
       <form
+        id="admin-users-create-form"
         class="admin-users-create"
         method="post"
         action="/api/v1/admin/users"
@@ -190,6 +191,7 @@ export function AdminUserCreateForm(props: AdminUserCreateFormProps): JSX.Elemen
           <input
             id="create-username"
             class="ui-input"
+            autofocus={true}
             name="username"
             autocomplete="off"
             autocapitalize="none"
@@ -322,13 +324,6 @@ export function AdminUserCreateForm(props: AdminUserCreateFormProps): JSX.Elemen
             <UserFieldError id="create-key-error" issue={fieldErrors().manualKey} />
           </div>
         </Show>
-        <button
-          type="submit"
-          class="ui-button ui-button--primary"
-          disabled={pending.contains("create-user") || props.gate.blocked()}
-        >
-          {t("admin-users-create-submit")}
-        </button>
       </form>
       <Show when={feedbackError()}>
         {(current) => (
@@ -345,6 +340,14 @@ export function AdminUserCreateForm(props: AdminUserCreateFormProps): JSX.Elemen
           onClick={() => props.open.set(false)}
         >
           {t("admin-users-create-close")}
+        </button>
+        <button
+          type="submit"
+          form="admin-users-create-form"
+          class="ui-button ui-button--primary"
+          disabled={pending.contains("create-user") || props.gate.blocked()}
+        >
+          {t("admin-users-create-submit")}
         </button>
       </DialogActions>
     </Dialog>

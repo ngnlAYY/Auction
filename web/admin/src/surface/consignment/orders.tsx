@@ -177,7 +177,7 @@ export function page(): JSX.Element {
 
 function OrderTable(props: {
   readonly orderPage: AdminOrderPageV2;
-  /** 有筛选条件时提供“清除筛选”入口；无筛选时为 null。 */
+  /** 有筛选条件时提供“清除条件”入口；无筛选时为 null。 */
   readonly onClearFilters: (() => void) | null;
 }): JSX.Element {
   return (
@@ -192,7 +192,7 @@ function OrderTable(props: {
             <AsyncState
               kind="empty"
               title={t("consignment-orders-empty")}
-              action={{ label: t("consignment-filter-clear"), onClick: clear() }}
+              action={{ label: t("admin-audit-clear"), onClick: clear() }}
             />
           )}
         </Show>

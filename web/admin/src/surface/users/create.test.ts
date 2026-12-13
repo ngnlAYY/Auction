@@ -83,6 +83,8 @@ async function withUserCreate(
     await withT10View(
       () => Fixture({ host }),
       async (document) => {
+        // 初始焦点落在第一个输入框，与其他表单弹窗一致。
+        expect(field(document, "create-username").hasAttribute("autofocus")).toBe(true);
         field(document, "create-username").input("玩家");
         if (!generateKey) {
           field(document, "create-key-mode").change("manual");

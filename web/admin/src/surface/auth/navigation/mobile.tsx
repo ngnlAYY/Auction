@@ -23,6 +23,15 @@ export function NavigationToggle(props: {
       }}
       onClick={() => props.onToggle()}
       onKeyDown={(event) => {
+        // 菜单在 DOM 中位于头部其他控件之后；展开时 Tab 直达首个菜单链接。
+        if (props.open && event.key === "Tab" && !event.shiftKey) {
+          const first = document.querySelector<HTMLElement>("#admin-primary-navigation a[href]");
+          if (first !== null) {
+            event.preventDefault();
+            first.focus();
+          }
+          return;
+        }
         if (props.open && event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
