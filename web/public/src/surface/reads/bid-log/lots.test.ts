@@ -202,3 +202,17 @@ test.each([
   expect(mounted.params().getAll("lot")).toEqual(["One12"]);
   expect(mounted.lot.appliedValid()).toBe(true);
 });
+
+test.each(["/bidlog", "/fulfillment"])(
+  "%s：空态“清除筛选”走的 clear 只去掉 lot 与页码，保留世界与场次上下文",
+  (pathname) => {
+    const mounted = mountLotDraft(`${pathname}?world=main&auction=${AUCTION_A}&lot=One12&page=3`);
+    mounted.lot.clear();
+    flush();
+    expect(mounted.params().get("lot")).toBeNull();
+    expect(mounted.params().get("page")).toBeNull();
+    expect(mounted.params().get("world")).toBe("main");
+    expect(mounted.params().get("auction")).toBe(AUCTION_A);
+    expect(mounted.lot.appliedLot()).toBe("");
+  },
+);

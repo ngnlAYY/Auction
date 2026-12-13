@@ -77,6 +77,7 @@ filter-level-invalid = レベル上限（0以上の整数または空欄）と�
 filter-error-duplicate = この絞り込み条件が重複しています。値を一つにしてください。
 filter-category-invalid = 装備タイプの絞り込み条件が無効です。条件を解除すると一覧を読み込めます。
 filter-category-clear = 装備タイプの絞り込みを解除
+filter-clear = フィルターを解除
 filter-all = すべて
 filter-category-selected = { $count } 種類を選択中
 filter-done = 完了

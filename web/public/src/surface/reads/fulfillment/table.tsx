@@ -24,6 +24,8 @@ export function FulfillmentTable(props: {
   readonly page: FulfillmentPage;
   readonly currentPage: number;
   readonly lotFilter: string;
+  /** 清除 lot 筛选（与筛选栏的“清除”按钮同一入口）。 */
+  readonly onClearFilter: () => void;
   readonly onPageChange: (page: number) => boolean;
   readonly onPageClamp: (page: number) => boolean;
   readonly onPageSizeChange: (size: number) => unknown;
@@ -38,6 +40,11 @@ export function FulfillmentTable(props: {
           <AsyncState
             kind="empty"
             title={props.lotFilter === "" ? t("fulfillment-empty") : t("fulfillment-filter-empty")}
+            action={
+              props.lotFilter === ""
+                ? undefined
+                : { label: t("filter-clear"), onClick: props.onClearFilter }
+            }
           />
         }
       >

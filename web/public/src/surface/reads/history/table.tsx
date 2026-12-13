@@ -29,6 +29,8 @@ export function PriceHistoryTable(props: {
   readonly page: PublicPriceHistoryListResponse;
   readonly grouping: string;
   readonly currentPage: number;
+  /** 清除全部已应用筛选（与筛选标签条的“清空”同一入口）；省略时空态不带动作。 */
+  readonly onClearFilters?: (() => void) | undefined;
   readonly onBuyerFilter: (buyer: string) => void;
   readonly onSellerFilter: (seller: string) => void;
   readonly onPageChange: (page: number) => boolean;
@@ -93,6 +95,11 @@ export function PriceHistoryTable(props: {
           kind="empty"
           title={t("history-empty-title")}
           detail={t("history-empty-hint")}
+          action={
+            props.onClearFilters === undefined
+              ? undefined
+              : { label: t("filter-clear"), onClick: props.onClearFilters }
+          }
         />
       </Show>
       <PublicPager

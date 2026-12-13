@@ -77,6 +77,7 @@ filter-level-invalid = 레벨 상한(0 이상의 정수 또는 빈칸)과 레벨
 filter-error-duplicate = 이 필터가 중복되었습니다. 값 하나만 입력하세요.
 filter-category-invalid = 장비 유형 필터가 잘못되었습니다. 목록을 불러오려면 필터를 지우세요.
 filter-category-clear = 장비 유형 필터 지우기
+filter-clear = 필터 지우기
 filter-all = 전체
 filter-category-selected = { $count }개 유형 선택됨
 filter-done = 완료

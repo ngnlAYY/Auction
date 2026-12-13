@@ -384,6 +384,7 @@ export function Fulfillment(): JSX.Element {
                   page={read().page}
                   currentPage={pageNumber()}
                   lotFilter={lotFilter()}
+                  onClearFilter={lot.clear}
                   onPageChange={(nextPage) => updatePublicPage(queryStateSignal, nextPage, "push")}
                   onPageClamp={(nextPage) =>
                     routeStillOnPage() && updatePublicPage(queryStateSignal, nextPage, "replace")

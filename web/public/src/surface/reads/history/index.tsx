@@ -228,6 +228,7 @@ export function History(): JSX.Element {
                       page={entry().page}
                       grouping={queryStateSignal().historyGroup}
                       currentPage={appliedQuery().page}
+                      onClearFilters={filters.reset}
                       onBuyerFilter={(name) =>
                         updatePublicQueryPairs(
                           queryStateSignal,

@@ -27,6 +27,8 @@ export function BidLogTable(props: {
   readonly currentPage: number;
   readonly world: string | null;
   readonly lotFilter: string;
+  /** 清除 lot 筛选（与筛选栏的“清除”按钮同一入口）。 */
+  readonly onClearFilter: () => void;
   readonly onPageChange: (page: number) => boolean;
   readonly onPageClamp: (page: number) => boolean;
   readonly onPageSizeChange: (size: number) => unknown;
@@ -60,6 +62,11 @@ export function BidLogTable(props: {
           <AsyncState
             kind="empty"
             title={props.lotFilter === "" ? t("bidlog-empty") : t("bidlog-filter-empty")}
+            action={
+              props.lotFilter === ""
+                ? undefined
+                : { label: t("filter-clear"), onClick: props.onClearFilter }
+            }
           />
         }
       >

@@ -78,6 +78,7 @@ filter-level-invalid = Check the level limit (a non-negative whole number or bla
 filter-error-duplicate = This filter appears more than once. Enter a single value.
 filter-category-invalid = The equipment type filter is invalid. Clear it to load the catalog.
 filter-category-clear = Clear equipment type filter
+filter-clear = Clear filters
 filter-all = All
 filter-category-selected = { $count } types selected
 filter-done = Done

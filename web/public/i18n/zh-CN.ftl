@@ -77,6 +77,7 @@ filter-level-invalid = 请检查等级上限（非负整数或留空），并确
 filter-error-duplicate = 此筛选条件重复，请只保留一个值。
 filter-category-invalid = 装备类型筛选无效，清除后可读取目录。
 filter-category-clear = 清除装备类型筛选
+filter-clear = 清除筛选
 filter-all = 全部
 filter-category-selected = 已选 { $count } 类
 filter-done = 完成

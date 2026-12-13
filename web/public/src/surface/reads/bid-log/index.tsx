@@ -450,6 +450,7 @@ export function BidLog(): JSX.Element {
                 currentPage={currentPage()}
                 world={selectedAuction()?.world_id ?? null}
                 lotFilter={currentLotFilter()}
+                onClearFilter={lot.clear}
                 onPageChange={(nextPage) => updatePublicPage(queryStateSignal, nextPage, "push")}
                 onPageClamp={(nextPage) =>
                   routeStillOnPage() && updatePublicPage(queryStateSignal, nextPage, "replace")

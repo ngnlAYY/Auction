@@ -391,6 +391,23 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
                   "push",
                 );
               }}
+              onClearFilters={() => {
+                if (!routeStillOnBoard()) {
+                  return;
+                }
+                // 与分组、等级筛选同一写入路径：只清用户追加的条件，世界与场次不动。
+                updatePublicQueryState(
+                  queryStateSignal,
+                  (query) => {
+                    query.category = null;
+                    query.equipmentGroup = null;
+                    query.maxLevel = null;
+                    query.includeUnleveled = "true";
+                    query.page = 1;
+                  },
+                  "push",
+                );
+              }}
               onPageChange={(page) => {
                 updatePublicQueryState(
                   queryStateSignal,

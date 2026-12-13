@@ -3,7 +3,6 @@
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Match, Switch } from "solid-js";
@@ -17,6 +16,7 @@ import { CatalogColumnsMenu } from "../columns";
 import type { CatalogLayout } from "../columns/state";
 import { catalogVisibilityForLayout, catalogVisibilityLoad } from "../columns/state";
 import { catalogCategoryKey, catalogCount } from "../presentation";
+import { CatalogEmptyState } from "./empty";
 import { LiveCatalogTable } from "./live";
 import { PreviewCatalogTable } from "./preview";
 
@@ -32,6 +32,8 @@ export function CatalogTable(props: {
   readonly levelFiltered: boolean;
   readonly pageNumber: number;
   readonly onCategoryChange: (category: string) => boolean;
+  /** 清除装备类型、装备分组与等级上限，回到默认查询第一页。 */
+  readonly onClearFilters: () => void;
   readonly onPageChange: (page: number) => void;
   readonly onPageClamp: (page: number) => void;
   readonly onPageSizeChange: (size: number) => void;
@@ -115,15 +117,11 @@ export function CatalogTable(props: {
         }
       >
         <Match when={indices().length === 0}>
-          <AsyncState
-            kind="empty"
-            title={
-              props.activeEquipmentGroup !== "all" || props.levelFiltered
-                ? t("catalog-empty-filtered")
-                : catalogCategoryKeys(props.activeCategory).length === 0
-                  ? t("catalog-empty-all")
-                  : t("catalog-empty-category")
-            }
+          <CatalogEmptyState
+            activeCategory={props.activeCategory}
+            activeEquipmentGroup={props.activeEquipmentGroup}
+            levelFiltered={props.levelFiltered}
+            onClearFilters={props.onClearFilters}
           />
         </Match>
         <Match when={isLive()}>
