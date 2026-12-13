@@ -2178,6 +2178,7 @@ admin-error-settlement-return-observation-required = 再次领回需要最近一
 consignment-admin-title = 寄售市场管理
 consignment-loading = 正在加载寄售数据…
 consignment-empty = 没有符合当前筛选条件的寄售挂单。
+consignment-empty-unfiltered = 暂无寄售挂单。
 consignment-seller-id = 卖家编号
 consignment-seller-unverified = 卖家自填、未验证（无站内账户）
 consignment-stored-state = 已记录状态
@@ -2424,6 +2425,8 @@ consignment-resolve-rechecked = 复核已排队，工作 { $id }。
 # 一口价订单与证据。
 consignment-orders-title = 寄售订单
 consignment-orders-empty = 没有符合当前筛选条件的寄售订单。
+consignment-orders-empty-unfiltered = 暂无寄售订单。
+consignment-filter-clear = 清除筛选
 consignment-order-evidence-empty = 该订单暂无证据记录。
 consignment-order-detail-title = 订单详情
 consignment-order-state = 订单状态

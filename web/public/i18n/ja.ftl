@@ -668,6 +668,7 @@ consignment-account-nav = 委託アカウントのナビゲーション
 consignment-rights-nav = 自分の権利
 consignment-detail = 出品詳細
 consignment-empty = 条件に一致する出品はありません。
+consignment-empty-unfiltered = 出品はまだありません。
 
 # 一口价挂单 · 字段
 consignment-mode = 出品方式
@@ -883,6 +884,7 @@ consignment-purchase-funding-unavailable = 購入は一時的に利用できま�
 consignment-orders = 自分の注文
 consignment-order-detail = 注文の詳細
 consignment-order-empty = 条件に一致する注文はありません。
+consignment-order-empty-unfiltered = 注文はまだありません。
 consignment-order-not-found = この注文は存在しません。
 consignment-order-refresh = 更新
 consignment-order-role = あなたの役割
@@ -1010,6 +1012,7 @@ consignment-sort-expires-asc = 期限が近い順
 consignment-filter-offers-only = 交渉可のみ
 consignment-results-count = 全 { $total } 件
 consignment-filter-reset = 絞り込みをリセット
+consignment-filter-clear = 絞り込みをクリア
 consignment-preview-prev = 前の装備
 consignment-preview-next = 次の装備
 consignment-preview-position = { $index } / { $total } 件目

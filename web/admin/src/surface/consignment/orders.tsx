@@ -186,13 +186,13 @@ function OrderTable(props: {
       fallback={
         <Show
           when={props.onClearFilters}
-          fallback={<AsyncState kind="empty" title={t("consignment-orders-empty")} />}
+          fallback={<AsyncState kind="empty" title={t("consignment-orders-empty-unfiltered")} />}
         >
           {(clear) => (
             <AsyncState
               kind="empty"
               title={t("consignment-orders-empty")}
-              action={{ label: t("admin-audit-clear"), onClick: clear() }}
+              action={{ label: t("consignment-filter-clear"), onClick: clear() }}
             />
           )}
         </Show>

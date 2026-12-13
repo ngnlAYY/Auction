@@ -36,7 +36,7 @@ import {
   orderStateKey,
 } from "./order-labels";
 import { PrivateConsignmentPage, PrivateReadError } from "./private-page";
-import { ConsignmentEmpty } from "./read-view";
+import { ConsignmentListEmpty } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
 
 const KEYS = ["order_role", "order_world", "order_state", "order_page", "order_page_size"];
@@ -166,24 +166,13 @@ function OwnedOrders(props: {
                     <Show
                       when={page().items.length > 0}
                       fallback={
-                        <ConsignmentEmpty
-                          title={t("consignment-order-empty")}
-                          action={
-                            filter().role !== null ||
-                            filter().world !== null ||
-                            filter().state !== null
-                              ? {
-                                  label: t("history-filter-clear"),
-                                  onClick: () =>
-                                    location.push({
-                                      ...filter(),
-                                      role: null,
-                                      world: null,
-                                      state: null,
-                                      page: 1,
-                                    }),
-                                }
-                              : undefined
+                        <ConsignmentListEmpty
+                          noneTitle={t("consignment-order-empty-unfiltered")}
+                          filteredTitle={t("consignment-order-empty")}
+                          onClearFilters={
+                            hasOrderFilters(filter())
+                              ? () => location.push(clearedOrderQuery(filter()))
+                              : null
                           }
                         />
                       }
@@ -212,6 +201,16 @@ function OwnedOrders(props: {
       </Match>
     </Switch>
   );
+}
+
+/** 角色、世界、状态任一已选即视为有生效筛选。 */
+function hasOrderFilters(query: OwnedOrderQuery): boolean {
+  return query.role !== null || query.world !== null || query.state !== null;
+}
+
+/** 清除筛选并回到第一页；筛选条的“清除”按钮与空态的“清除筛选”共用这一条路径。 */
+function clearedOrderQuery(query: OwnedOrderQuery): OwnedOrderQuery {
+  return { ...query, role: null, world: null, state: null, page: 1 };
 }
 
 function OrderFilter(props: {
@@ -277,21 +276,11 @@ function OrderFilter(props: {
           </For>
         </select>
       </label>
-      <Show
-        when={props.query.role !== null || props.query.world !== null || props.query.state !== null}
-      >
+      <Show when={hasOrderFilters(props.query)}>
         <button
           type="button"
           class="ui-button ui-button--sm public-consignment-account__filters-clear"
-          onClick={() =>
-            props.onChange({
-              ...props.query,
-              role: null,
-              world: null,
-              state: null,
-              page: 1,
-            })
-          }
+          onClick={() => props.onChange(clearedOrderQuery(props.query))}
         >
           {t("history-filter-clear")}
         </button>

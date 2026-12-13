@@ -671,6 +671,7 @@ consignment-account-nav = Consignment account
 consignment-rights-nav = My rights
 consignment-detail = Listing details
 consignment-empty = No listings match the selected filters.
+consignment-empty-unfiltered = No listings yet.
 
 # 一口价挂单 · 字段
 consignment-mode = Listing mode
@@ -886,6 +887,7 @@ consignment-purchase-funding-unavailable = Purchases are temporarily unavailable
 consignment-orders = My orders
 consignment-order-detail = Order details
 consignment-order-empty = No orders match the selected filters.
+consignment-order-empty-unfiltered = No orders yet.
 consignment-order-not-found = This order does not exist.
 consignment-order-refresh = Refresh
 consignment-order-role = Your role
@@ -1013,6 +1015,7 @@ consignment-sort-expires-asc = Expiring soonest
 consignment-filter-offers-only = Offers open only
 consignment-results-count = { $total } listings
 consignment-filter-reset = Reset filters
+consignment-filter-clear = Clear filters
 consignment-preview-prev = Previous item
 consignment-preview-next = Next item
 consignment-preview-position = { $index } / { $total }

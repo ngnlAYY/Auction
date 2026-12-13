@@ -234,13 +234,13 @@ function ListingTable(props: {
       fallback={
         <Show
           when={props.onClearFilters}
-          fallback={<AsyncState kind="empty" title={t("consignment-empty")} />}
+          fallback={<AsyncState kind="empty" title={t("consignment-empty-unfiltered")} />}
         >
           {(clear) => (
             <AsyncState
               kind="empty"
               title={t("consignment-empty")}
-              action={{ label: t("admin-audit-clear"), onClick: clear() }}
+              action={{ label: t("consignment-filter-clear"), onClick: clear() }}
             />
           )}
         </Show>

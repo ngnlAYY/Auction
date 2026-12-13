@@ -133,6 +133,27 @@ export function ConsignmentCapabilityGate(props: {
   );
 }
 
+/**
+ * 列表无结果：没有生效筛选时只说“暂无…”；有生效筛选时说明是筛选所致，并给出“清除筛选”动作。
+ * `onClearFilters` 必须是该页已有的清除筛选路径（与筛选条里的“清除”按钮同一条）。
+ */
+export function ConsignmentListEmpty(props: {
+  readonly noneTitle: string;
+  readonly filteredTitle: string;
+  readonly onClearFilters: (() => void) | null;
+}): JSX.Element {
+  return (
+    <Show when={props.onClearFilters} fallback={<ConsignmentEmpty title={props.noneTitle} />}>
+      {(clear) => (
+        <ConsignmentEmpty
+          title={props.filteredTitle}
+          action={{ label: t("consignment-filter-clear"), onClick: clear() }}
+        />
+      )}
+    </Show>
+  );
+}
+
 /** 等级使用已解码的判别联合。未分配沿用目录占位，魂绑在公开契约中会被拒绝。 */
 export function consignmentLevelLabel(level: EquipmentLevel): string {
   switch (level.kind) {

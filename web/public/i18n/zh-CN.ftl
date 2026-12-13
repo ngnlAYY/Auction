@@ -667,7 +667,8 @@ consignment-mine = 我的挂单
 consignment-account-nav = 寄售账户导航
 consignment-rights-nav = 我的权利
 consignment-detail = 挂单详情
-consignment-empty = 没有符合条件的挂单
+consignment-empty = 没有符合当前筛选条件的挂单。
+consignment-empty-unfiltered = 暂无挂单。
 
 # 一口价挂单 · 字段
 consignment-mode = 挂单模式
@@ -883,6 +884,7 @@ consignment-purchase-funding-unavailable = 购买暂时不可用，未产生任�
 consignment-orders = 我的订单
 consignment-order-detail = 订单详情
 consignment-order-empty = 没有符合筛选条件的订单。
+consignment-order-empty-unfiltered = 暂无订单。
 consignment-order-not-found = 订单不存在。
 consignment-order-refresh = 刷新
 consignment-order-role = 你的角色
@@ -1010,6 +1012,7 @@ consignment-sort-expires-asc = 即将到期优先
 consignment-filter-offers-only = 仅看可砍价
 consignment-results-count = 共 { $total } 件挂单
 consignment-filter-reset = 重置筛选
+consignment-filter-clear = 清除筛选
 consignment-preview-prev = 上一件
 consignment-preview-next = 下一件
 consignment-preview-position = 第 { $index } / { $total } 件

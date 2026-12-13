@@ -302,3 +302,41 @@ test("列表头部含双向视图导航，状态徽章按语义区分且支持�
     expect(requests.at(-1)?.url).toBe(`${LISTINGS}?page=1&page_size=20`);
   });
 });
+
+test("列表与订单筛选后无结果：给出“清除筛选”动作并清空条件，无筛选的空列表只说暂无", async () => {
+  type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];
+  const empty = success({ items: [], total: 0, page: 1, page_size: 20 });
+  const action = (tree: Tree) =>
+    tree.find((node) => node.tag === "button" && node.textContent === "清除筛选");
+  const titles = (tree: Tree) =>
+    tree
+      .elements((node) => node.matches(".ui-async-state__title"))
+      .map((node) => node.textContent.trim());
+  const listModule = await loadList();
+  await withAdminTree("/consignment?world=isekai&page_size=20", async (tree) => {
+    tree.requests.installFetch([empty, empty]);
+    tree.mount(listModule.page);
+    await settle();
+    expect(titles(tree)).toEqual(["没有符合当前筛选条件的寄售挂单。"]);
+    requireElement(action(tree), "清除筛选动作").click();
+    await settle();
+    expect(tree.fake.location.searchParams.has("world")).toBe(false);
+    expect(titles(tree)).toEqual(["暂无寄售挂单。"]);
+    expect(action(tree)).toBeNull();
+  });
+  const ordersModule = await loadRenderModule<typeof import("./orders")>(
+    `${import.meta.dir}/orders.tsx`,
+    "page",
+  );
+  await withAdminTree("/consignment/orders?order_world=isekai&page_size=20", async (tree) => {
+    tree.requests.installFetch([empty, empty]);
+    tree.mount(ordersModule.page);
+    await settle();
+    expect(titles(tree)).toEqual(["没有符合当前筛选条件的寄售订单。"]);
+    requireElement(action(tree), "清除筛选动作").click();
+    await settle();
+    expect(tree.fake.location.searchParams.has("order_world")).toBe(false);
+    expect(titles(tree)).toEqual(["暂无寄售订单。"]);
+    expect(action(tree)).toBeNull();
+  });
+});

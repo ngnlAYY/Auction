@@ -39,10 +39,19 @@ import {
   consignmentColumnVisible,
   consignmentVisibleWidths,
 } from "./columns";
-import { DEFAULT_CONSIGNMENT_QUERY, Filters, useConsignmentCatalogQuery } from "./filters";
+import {
+  DEFAULT_CONSIGNMENT_QUERY,
+  Filters,
+  hasActiveConsignmentFilters,
+  useConsignmentCatalogQuery,
+} from "./filters";
 import { ConsignmentPreviewDrawer, PreviewEyeIcon } from "./preview-drawer";
 import { createPreviewFocusOrigin, findNameLink } from "./preview-focus";
-import { ConsignmentCapabilityGate, ConsignmentEmpty, ConsignmentReadNotice } from "./read-view";
+import {
+  ConsignmentCapabilityGate,
+  ConsignmentListEmpty,
+  ConsignmentReadNotice,
+} from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
 
 function ListingTable(props: {
@@ -370,6 +379,14 @@ export function ConsignmentCatalog(): JSX.Element {
     };
   };
   const clearFilters = () => location.replace(defaultWithStoredSize());
+  // 空态是否由筛选造成：排序只改次序、不会让结果变空，所以不计入。
+  const hasFilterConditions = createValueMemo(() => {
+    const current = query();
+    return (
+      current !== null &&
+      hasActiveConsignmentFilters({ ...current, sort: DEFAULT_CONSIGNMENT_QUERY.sort }, world())
+    );
+  });
   const clearAll = () => {
     location.replace(defaultWithStoredSize());
     if (world() !== null) {
@@ -455,7 +472,13 @@ export function ConsignmentCatalog(): JSX.Element {
                       <>
                         <Show
                           when={value().items.length > 0}
-                          fallback={<ConsignmentEmpty title={t("consignment-empty")} />}
+                          fallback={
+                            <ConsignmentListEmpty
+                              noneTitle={t("consignment-empty-unfiltered")}
+                              filteredTitle={t("consignment-empty")}
+                              onClearFilters={hasFilterConditions() ? clearAll : null}
+                            />
+                          }
                         >
                           <ListingTable
                             items={value().items}

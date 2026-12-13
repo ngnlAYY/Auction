@@ -2177,6 +2177,7 @@ admin-error-settlement-return-observation-required = 再回収には、元の Ta
 consignment-admin-title = 委託販売マーケット管理
 consignment-loading = 委託販売データを読み込み中…
 consignment-empty = 条件に一致する委託販売の出品はありません。
+consignment-empty-unfiltered = 委託販売の出品はまだありません。
 consignment-seller-id = 出品者 ID
 consignment-seller-unverified = 出品者の自己申告・未確認（サイトアカウントなし）
 consignment-stored-state = 記録上の状態
@@ -2423,6 +2424,8 @@ consignment-resolve-rechecked = 再確認を予約しました。ジョブ { $id
 # 一口価格の注文と証拠。
 consignment-orders-title = 委託販売の注文
 consignment-orders-empty = 条件に一致する委託販売の注文はありません。
+consignment-orders-empty-unfiltered = 委託販売の注文はまだありません。
+consignment-filter-clear = 絞り込みをクリア
 consignment-order-evidence-empty = この注文に記録された証拠はありません。
 consignment-order-detail-title = 注文の詳細
 consignment-order-state = 注文の状態

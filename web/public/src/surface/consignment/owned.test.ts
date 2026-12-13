@@ -401,3 +401,38 @@ test("本人挂单与本人订单页长偏好各自缓存到本地，重进恢�
   await settle();
   expect(orderTransport.requests.at(-1)?.url.searchParams.get("page_size")).toBe("10");
 });
+
+test("本人挂单与订单筛选后无结果：给出“清除筛选”动作并清空查询，无筛选的空列表只说暂无", async () => {
+  const ownedTransport = fakeFetch(({ url }) => response(pageData(url, [], 0)));
+  const owned = await mountPrivate(`${MINE}?consignment_mode=direct`);
+  await settle();
+  const clearAction = (page: typeof owned) =>
+    page.find((node) => node.tag === "button" && DOMText(node) === "Clear filters");
+  expect(owned.text()).toContain("No listings match the selected filters");
+  controlEvent(clearAction(owned), "onClick");
+  await settle();
+  expect(owned.location.search).toBe("");
+  expect(owned.text()).toContain("No listings yet.");
+  expect(clearAction(owned)).toBeNull();
+  owned.dispose();
+  ownedTransport.restore();
+
+  const orderTransport = fakeFetch(({ url }) =>
+    response({
+      items: [],
+      total: 0,
+      page: Number(url.searchParams.get("page")),
+      page_size: Number(url.searchParams.get("page_size")),
+    }),
+  );
+  const orders = await mountPrivate("/consignment/orders?order_role=buyer");
+  await settle();
+  expect(orders.text()).toContain("No orders match the selected filters");
+  controlEvent(clearAction(orders), "onClick");
+  await settle();
+  expect(orders.location.search).toBe("");
+  expect(orders.text()).toContain("No orders yet.");
+  expect(clearAction(orders)).toBeNull();
+  orders.dispose();
+  orderTransport.restore();
+});

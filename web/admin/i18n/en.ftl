@@ -2178,6 +2178,7 @@ admin-error-settlement-return-observation-required = Taking again needs the late
 consignment-admin-title = Consignment market management
 consignment-loading = Loading consignment data…
 consignment-empty = No consignment listings match the current filters.
+consignment-empty-unfiltered = No consignment listings yet.
 consignment-seller-id = Seller ID
 consignment-seller-unverified = Self-reported, not verified (no site account)
 consignment-stored-state = Stored status
@@ -2424,6 +2425,8 @@ consignment-resolve-rechecked = Recheck queued, work { $id }.
 # Fixed-price orders and evidence.
 consignment-orders-title = Consignment orders
 consignment-orders-empty = No consignment orders match the current filters.
+consignment-orders-empty-unfiltered = No consignment orders yet.
+consignment-filter-clear = Clear filters
 consignment-order-evidence-empty = No evidence has been recorded for this order.
 consignment-order-detail-title = Order details
 consignment-order-state = Order status

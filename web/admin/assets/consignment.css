@@ -127,12 +127,22 @@
 
   /* 与共用卡片表同一条件：手机、触屏平板与手机横屏统一走手机布局。 */
   @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
-    /* 世界、挂单模式、状态并排三列，卖家编号与应用键同行。 */
+    /* 下拉筛选按宽度自动分列（每列不少于 6.5rem，放不下时整组换到下一行），不再强制三列：
+       强制三列会在 320px 宽把“当前有效状态”等标签压成逐字折行。标签折行时控件底部对齐。 */
     .admin-consignment-filters {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      align-items: stretch;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+      align-items: end;
       gap: var(--space-2) var(--space-3);
+    }
+
+    .admin-consignment-filters > .ui-field {
+      min-inline-size: 0;
+    }
+
+    .admin-consignment-filters > .ui-field > select {
+      inline-size: 100%;
+      min-inline-size: 0;
     }
 
     .admin-consignment-filters__seller {

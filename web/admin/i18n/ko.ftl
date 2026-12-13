@@ -2177,6 +2177,7 @@ admin-error-settlement-return-observation-required = 다시 회수하려면 원�
 consignment-admin-title = 위탁 판매 마켓 관리
 consignment-loading = 위탁 판매 데이터를 불러오는 중…
 consignment-empty = 현재 필터에 맞는 위탁 판매 등록이 없습니다.
+consignment-empty-unfiltered = 위탁 판매 등록이 아직 없습니다.
 consignment-seller-id = 판매자 ID
 consignment-seller-unverified = 판매자 자체 입력, 미확인(사이트 계정 없음)
 consignment-stored-state = 저장된 상태
@@ -2423,6 +2424,8 @@ consignment-resolve-rechecked = 재확인이 예약되었습니다. 작업 { $id
 # 정가 주문 및 증거.
 consignment-orders-title = 위탁 판매 주문
 consignment-orders-empty = 현재 필터에 맞는 위탁 판매 주문이 없습니다.
+consignment-orders-empty-unfiltered = 위탁 판매 주문이 아직 없습니다.
+consignment-filter-clear = 필터 지우기
 consignment-order-evidence-empty = 이 주문에 기록된 증거가 없습니다.
 consignment-order-detail-title = 주문 상세
 consignment-order-state = 주문 상태

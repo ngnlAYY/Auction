@@ -668,6 +668,7 @@ consignment-account-nav = 위탁 계정 탐색
 consignment-rights-nav = 내 권리
 consignment-detail = 판매 상세
 consignment-empty = 조건에 맞는 판매 항목이 없습니다.
+consignment-empty-unfiltered = 판매 항목이 아직 없습니다.
 
 # 一口价挂单 · 字段
 consignment-mode = 판매 방식
@@ -883,6 +884,7 @@ consignment-purchase-funding-unavailable = 구매를 일시적으로 사용할 �
 consignment-orders = 내 주문
 consignment-order-detail = 주문 상세
 consignment-order-empty = 선택한 필터에 맞는 주문이 없습니다.
+consignment-order-empty-unfiltered = 주문이 아직 없습니다.
 consignment-order-not-found = 이 주문이 존재하지 않습니다.
 consignment-order-refresh = 새로고침
 consignment-order-role = 내 역할
@@ -1010,6 +1012,7 @@ consignment-sort-expires-asc = 만료 임박순
 consignment-filter-offers-only = 가격 제안 가능만
 consignment-results-count = 총 { $total }건
 consignment-filter-reset = 필터 초기화
+consignment-filter-clear = 필터 지우기
 consignment-preview-prev = 이전 물품
 consignment-preview-next = 다음 물품
 consignment-preview-position = { $index } / { $total }

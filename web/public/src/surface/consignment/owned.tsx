@@ -50,7 +50,7 @@ import {
   PrivateConsignmentPage,
   PrivateReadError,
 } from "./private-page";
-import { ConsignmentEmpty } from "./read-view";
+import { ConsignmentListEmpty } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
 
 /** 认证的本人列表；服务开关不参与历史读取。 */
@@ -145,24 +145,13 @@ function OwnedListings(props: {
                       <Show
                         when={page().items.length > 0}
                         fallback={
-                          <ConsignmentEmpty
-                            title={t("consignment-empty")}
-                            action={
-                              filter().world !== null ||
-                              filter().mode !== null ||
-                              filter().state !== null
-                                ? {
-                                    label: t("history-filter-clear"),
-                                    onClick: () =>
-                                      location.push({
-                                        ...filter(),
-                                        world: null,
-                                        mode: null,
-                                        state: null,
-                                        page: 1,
-                                      }),
-                                  }
-                                : undefined
+                          <ConsignmentListEmpty
+                            noneTitle={t("consignment-empty-unfiltered")}
+                            filteredTitle={t("consignment-empty")}
+                            onClearFilters={
+                              hasOwnedFilters(filter())
+                                ? () => location.push(clearedOwnedQuery(filter()))
+                                : null
                             }
                           />
                         }
@@ -206,6 +195,16 @@ function OwnedListings(props: {
       </div>
     </>
   );
+}
+
+/** 世界、挂单模式、状态任一已选即视为有生效筛选。 */
+function hasOwnedFilters(query: OwnedConsignmentQueryV2): boolean {
+  return query.world !== null || query.mode !== null || query.state !== null;
+}
+
+/** 清除筛选并回到第一页；筛选条的“清除”按钮与空态的“清除筛选”共用这一条路径。 */
+function clearedOwnedQuery(query: OwnedConsignmentQueryV2): OwnedConsignmentQueryV2 {
+  return { ...query, world: null, mode: null, state: null, page: 1 };
 }
 
 function StateFilter(props: {
@@ -283,21 +282,11 @@ function StateFilter(props: {
           </For>
         </select>
       </label>
-      <Show
-        when={props.query.world !== null || props.query.mode !== null || props.query.state !== null}
-      >
+      <Show when={hasOwnedFilters(props.query)}>
         <button
           type="button"
           class="ui-button ui-button--sm public-consignment-account__filters-clear"
-          onClick={() =>
-            props.onChange({
-              ...props.query,
-              world: null,
-              mode: null,
-              state: null,
-              page: 1,
-            })
-          }
+          onClick={() => props.onChange(clearedOwnedQuery(props.query))}
         >
           {t("history-filter-clear")}
         </button>

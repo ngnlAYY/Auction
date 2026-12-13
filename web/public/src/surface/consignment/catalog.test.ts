@@ -432,6 +432,32 @@ function findTransactionControl(region: unknown, detailsHref: string): boolean {
   );
 }
 
+test("目录筛选后无结果：给出“清除筛选”动作，点击后重置全部筛选", async () => {
+  const { ConsignmentCatalog } = await loadCatalog();
+  fakeFetch(({ url }) =>
+    url.pathname === STATUS_PATH ? response(status(true)) : pageResponse(url, [], 0),
+  );
+  const page = await mountConsignment("/consignment?mode=consigned&name=staff%20oak", () =>
+    createComponent(ConsignmentCatalog, {}),
+  );
+  await settle();
+  expect(page.text()).toContain("No listings match the selected filters");
+  const action = page.find(
+    (node) =>
+      node.tag === "button" &&
+      DOMText(node) === "Clear filters" &&
+      node.attributes.type === "button" &&
+      typeof node.attributes.onClick === "function" &&
+      !String(node.attributes.class ?? "").includes("ui-chip"),
+  );
+  expect(action).not.toBeNull();
+  controlEvent(action, "onClick");
+  await settle();
+  expect(page.location.searchParams.has("mode")).toBe(false);
+  expect(page.location.searchParams.has("name")).toBe(false);
+  expect(page.text()).toContain("No listings yet.");
+});
+
 test("服务返回合法空页时保留页码和空态", async () => {
   const { ConsignmentCatalog } = await loadCatalog();
   const transport = fakeFetch(({ url }) =>
@@ -441,7 +467,8 @@ test("服务返回合法空页时保留页码和空态", async () => {
     createComponent(ConsignmentCatalog, {}),
   );
   await settle();
-  expect(page.text()).toContain("No listings match the selected filters");
+  expect(page.text()).toContain("No listings yet.");
+  expect(page.text()).not.toContain("Clear filters");
   expect(page.location.searchParams.get("consignment_page")).toBe("3");
   expect(transport.requests).toHaveLength(2);
   expect(page.find((node) => node.tag === "table")).toBeNull();
@@ -501,7 +528,7 @@ test("可见目录重读后撤下旧列表行，退出取消可见轮询", async
   expect(page.text()).toContain("Fake Oak Staff");
   await clock.advance(30_000);
   expect(page.text()).not.toContain("Fake Oak Staff");
-  expect(page.text()).toContain("No listings match the selected filters");
+  expect(page.text()).toContain("No listings yet.");
   expect(reads).toBe(2);
   page.focus();
   await settle();

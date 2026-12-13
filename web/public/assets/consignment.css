@@ -151,16 +151,21 @@
     border: 0;
   }
 
+  /* 面板里的选项组按“整枚标签”换行：标签按文字宽度铺满本行，放不下再整枚换到下一行；
+     只有单枚标签比面板还宽时才在枚内折行（不会把“等待寄来装备”之类逐字拆开）。 */
   .public-consignment-filter-sheet__grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--space-2);
   }
 
   .public-consignment-filter-sheet__grid > .ui-chip {
     display: flex;
+    flex: 1 1 auto;
     align-items: center;
     justify-content: center;
+    max-inline-size: 100%;
+    text-align: center;
   }
 
   .public-consignment-filter-sheet__level {
@@ -1008,18 +1013,71 @@
     gap: var(--space-2) var(--space-3);
   }
 
-  /* 桌面：世界、模式与状态组紧凑排布，en/ja 下尽量保持同一行，工具栏不超过两层。 */
-  @media screen and (width > 64rem) {
-    .public-consignment-catalog .public-auction-group-toolbar {
+  /* 非触控布局（桌面，以及 48–64rem 的缩小桌面窗口）：每个筛选组（标签加控件）是不可拆分的单元，
+     宽度不够时整组换到下一行，组间留 --space-5 的列距；单个分段组本身比容器还宽时，标签留在行首、按钮在组内折行。
+     这里没有桌面“一行塞满”的压缩间距，也没有按宽度切换的断点：排布只随内容与容器宽度连续变化。 */
+  @media screen and (width > 48rem) and (not (pointer: coarse)), screen and (width > 64rem) {
+    .public-consignment-catalog .public-auction-live :is(.public-auction-group-toolbar, .public-auction-type-toolbar) {
+      align-items: center;
+      gap: var(--space-2) var(--space-5);
+    }
+
+    .public-consignment-catalog .public-auction-live .public-auction-filter {
+      flex: 0 1 auto;
+      column-gap: var(--space-1);
+      row-gap: var(--space-1);
+      align-items: center;
+    }
+
+    /* 类型栏的分类组（共享规则让它吃满剩余宽度）仍可按内容换行，但不被挤到比一个按钮更窄。 */
+    .public-consignment-catalog .public-auction-live .public-auction-type-toolbar > .public-auction-filter {
+      flex: 1 1 auto;
+    }
+
+    .public-consignment-catalog .public-auction-live .public-auction-filter__label,
+    .public-consignment-catalog .public-auction-live .public-catalog-level-filter__maximum > span,
+    .public-consignment-sort__label,
+    .public-consignment-search .public-history-primary-filters > label {
+      flex: none;
+      margin-inline-end: var(--space-1);
+      color: var(--color-text-muted);
+      font-size: var(--text-sm);
+      white-space: nowrap;
+    }
+
+    .public-consignment-catalog .public-auction-live .public-auction-filter__tab,
+    .public-consignment-catalog .public-auction-live .public-auction-filter .ui-chip,
+    .public-consignment-catalog .public-auction-live .public-auction-filter .ui-segmented__item {
+      white-space: nowrap;
+    }
+
+    .public-consignment-catalog .public-auction-live .public-consignment-level-filter {
+      flex: 0 0 auto;
+    }
+
+    .public-consignment-catalog .public-auction-live .public-consignment-level-filter .public-catalog-level-filter__controls {
+      gap: var(--space-1) var(--space-3);
+    }
+
+    /* 排序下拉按当前选项自适应宽度，不低于完整显示选项文字。 */
+    .public-consignment-catalog .public-auction-live .public-consignment-sort {
+      flex: none;
+      margin: 0;
+    }
+
+    /* 名称搜索吃满本行剩余宽度，至少 28rem 才与别的组同行（输入框不低于约 15rem，占位文字完整可见）；放不下时整组换行并占满整行。 */
+    .public-consignment-catalog .public-auction-live .public-consignment-search {
+      flex: 1 1 28rem;
+      min-inline-size: min(100%, 28rem);
+    }
+
+    .public-consignment-catalog .public-auction-live .public-consignment-search .public-history-primary-filters {
+      grid-template-columns: auto minmax(10rem, 1fr) auto;
       column-gap: var(--space-2);
     }
 
-    .public-consignment-catalog .public-auction-group-toolbar .public-auction-filter__tab {
-      padding-inline: var(--space-1);
-    }
-
-    .public-consignment-catalog .public-auction-group-toolbar .public-auction-filter {
-      gap: calc(var(--space-1) / 2);
+    .public-consignment-catalog .public-auction-live .public-consignment-register {
+      flex: none;
     }
   }
 
