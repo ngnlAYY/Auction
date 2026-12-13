@@ -22,6 +22,7 @@ import {
   LotDetailLookupHost,
   useLotDetailLookup,
 } from "../../catalog/detail/lookup";
+import { useClearFiltersWithFocus } from "../../filter-focus";
 import { useContentLoading } from "../../loading";
 import { publicPageMatches, updatePublicPage, updatePublicPageSize } from "../../pagination";
 import { usePublicPageBounds } from "../../pagination/bounds";
@@ -59,6 +60,7 @@ export function History(): JSX.Element {
   const pageSize = createValueMemo(() => queryStateSignal().pageSize);
   const worldOptions = createValueMemo(() => worldSwitch.options());
   const filters = useHistoryFilters(queryStateSignal, worldOptions);
+  const clearFilters = useClearFiltersWithFocus(["public-history-name"], () => filters.reset());
   const appliedQuery = createValueMemo(() => filters.applied().query);
   const activeFilterCount = createValueMemo(() => historyActiveFilterCount(appliedQuery()));
   // 只有至少有一项有效筛选条件且无深链错误时才读取：默认不自动拉取全表，非法条件也不得放宽查询。
@@ -228,7 +230,7 @@ export function History(): JSX.Element {
                       page={entry().page}
                       grouping={queryStateSignal().historyGroup}
                       currentPage={appliedQuery().page}
-                      onClearFilters={filters.reset}
+                      onClearFilters={clearFilters}
                       onBuyerFilter={(name) =>
                         updatePublicQueryPairs(
                           queryStateSignal,

@@ -29,6 +29,7 @@ import {
   useLotDetailLookup,
 } from "../../catalog/detail/lookup";
 import { formatAuctionTime } from "../../catalog/presentation";
+import { useClearFiltersWithFocus } from "../../filter-focus";
 import { useContentLoading } from "../../loading";
 import { publicPageMatches, updatePublicPage, updatePublicPageSize } from "../../pagination";
 import { usePublicPageBounds } from "../../pagination/bounds";
@@ -82,6 +83,7 @@ export function Fulfillment(): JSX.Element {
       : [["page", Math.min(query.pageSize, MAX_FULFILLMENT_PAGE_SIZE)]],
   );
   const lot = useLotFilterDraft(queryStateSignal, "Fulfillment", LOT_FILTER_WRITE_DEBOUNCE_MILLIS);
+  const clearLotFilter = useClearFiltersWithFocus(["public-fulfillment-filter"], () => lot.clear());
   const lotFilter = lot.appliedLot;
   const rounds = useReadRoundDirectory(
     "fulfillment",
@@ -321,7 +323,7 @@ export function Fulfillment(): JSX.Element {
               onBlur={lot.blur}
             />
             <Show when={lot.draft() !== "" || !lot.appliedValid()}>
-              <button type="button" disabled={worldScope() === null} onClick={lot.clear}>
+              <button type="button" disabled={worldScope() === null} onClick={clearLotFilter}>
                 {t("fulfillment-filter-clear")}
               </button>
             </Show>
@@ -384,7 +386,7 @@ export function Fulfillment(): JSX.Element {
                   page={read().page}
                   currentPage={pageNumber()}
                   lotFilter={lotFilter()}
-                  onClearFilter={lot.clear}
+                  onClearFilter={clearLotFilter}
                   onPageChange={(nextPage) => updatePublicPage(queryStateSignal, nextPage, "push")}
                   onPageClamp={(nextPage) =>
                     routeStillOnPage() && updatePublicPage(queryStateSignal, nextPage, "replace")

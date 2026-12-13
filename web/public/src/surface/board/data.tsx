@@ -26,6 +26,7 @@ import { fetchCurrentLots } from "../../api/queries/lots";
 import { PublicSessionResourceContext, PublicSessionView } from "..";
 import { CatalogGroupFilters } from "../catalog/filters";
 import { CatalogTable } from "../catalog/tables";
+import { CATEGORY_FILTER_FOCUS_IDS, useClearFiltersWithFocus } from "../filter-focus";
 import { useContentLoading } from "../loading";
 import { publicPageMatches, updatePublicPage, updatePublicPageSize } from "../pagination";
 import {
@@ -240,6 +241,23 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
   // 手机分类面板应用新分类会让目录重新读取并卸载承载工具栏的目录表。请求必须放在始终挂载的
   // 看板层，下一次工具栏挂载后才能把焦点还给分类开关；面板自身随目录表一起不存在。
   const categoryFocusRequest = createCell(false);
+  const clearFilters = useClearFiltersWithFocus(CATEGORY_FILTER_FOCUS_IDS, () => {
+    if (!routeStillOnBoard()) {
+      return;
+    }
+    // 与分组、等级筛选同一写入路径：只清用户追加的条件，世界与场次不动。
+    updatePublicQueryState(
+      queryStateSignal,
+      (query) => {
+        query.category = null;
+        query.equipmentGroup = null;
+        query.maxLevel = null;
+        query.includeUnleveled = "true";
+        query.page = 1;
+      },
+      "push",
+    );
+  });
   const activeEquipmentGroup = createValueMemo(() => queryStateSignal().equipmentGroup ?? "all");
   const activeMaxLevel = createValueMemo(() => queryStateSignal().maxLevel);
   const activeIncludeUnleveled = createValueMemo(() => queryStateSignal().includeUnleveled);
@@ -391,23 +409,7 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
                   "push",
                 );
               }}
-              onClearFilters={() => {
-                if (!routeStillOnBoard()) {
-                  return;
-                }
-                // 与分组、等级筛选同一写入路径：只清用户追加的条件，世界与场次不动。
-                updatePublicQueryState(
-                  queryStateSignal,
-                  (query) => {
-                    query.category = null;
-                    query.equipmentGroup = null;
-                    query.maxLevel = null;
-                    query.includeUnleveled = "true";
-                    query.page = 1;
-                  },
-                  "push",
-                );
-              }}
+              onClearFilters={clearFilters}
               onPageChange={(page) => {
                 updatePublicQueryState(
                   queryStateSignal,

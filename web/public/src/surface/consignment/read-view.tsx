@@ -68,9 +68,7 @@ export function ConsignmentReadNotice(props: {
           title={title()}
           detail={props.error.kind === "invalid-query" ? t("history-empty-hint") : ""}
           variant={props.variant ?? "card"}
-          retryLabel={
-            props.error.kind === "invalid-query" ? t("history-filter-clear") : t("data-retry")
-          }
+          retryLabel={props.error.kind === "invalid-query" ? t("filter-clear") : t("data-retry")}
           onRetry={props.onRetry}
         />
       </Match>
@@ -147,7 +145,7 @@ export function ConsignmentListEmpty(props: {
       {(clear) => (
         <ConsignmentEmpty
           title={props.filteredTitle}
-          action={{ label: t("consignment-filter-clear"), onClick: clear() }}
+          action={{ label: t("filter-clear"), onClick: clear() }}
         />
       )}
     </Show>

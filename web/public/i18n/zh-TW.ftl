@@ -174,7 +174,7 @@ auction-clear-selection = 清除場次選擇
 
 
 page-auctions-title = 拍賣歷史
-auction-history-empty-title = 沒有符合篩選條件的拍賣
+auction-history-empty-title = 暫無拍賣
 page-bidlog-title = 出價紀錄
 page-fulfillment-title = 履約進度
 page-history-title = 歷史成交價
@@ -370,7 +370,6 @@ history-filter-apply = 套用
 history-filter-settings = 篩選條件
 history-filter-settings-close = 關閉
 history-filter-settings-applied = 已套用 { $count } 項
-history-filter-clear = 清空
 history-active-filters-label = 已套用的篩選條件
 history-filter-chip = { $label }：{ $value }
 history-filter-remove = 移除篩選：{ $label }
@@ -1012,8 +1011,6 @@ consignment-sort-level-asc = 等級：從低到高
 consignment-sort-expires-asc = 即將到期優先
 consignment-filter-offers-only = 僅看可議價
 consignment-results-count = 共 { $total } 件掛單
-consignment-filter-reset = 重設篩選
-consignment-filter-clear = 清除篩選
 consignment-preview-prev = 上一件
 consignment-preview-next = 下一件
 consignment-preview-position = 第 { $index } / { $total } 件

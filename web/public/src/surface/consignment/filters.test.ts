@@ -11,9 +11,12 @@ import { children, createComponent, createEffect, createRoot, flush } from "soli
 import { solidRenderer } from "../../../../tooling/test-solid-render";
 import { consignmentCatalogParams } from "../../api/consignment-catalog";
 import { findElement } from "../catalog/command-scope-fixture.test";
+import { CATEGORY_FILTER_FOCUS_IDS, firstVisibleFilterId } from "../filter-focus";
 import { PUBLIC_ROUTES } from "../router/route";
 import { WorldSwitchContext } from "../shell/contexts";
 import {
+  CONSIGNMENT_FILTER_FOCUS_IDS,
+  CONSIGNMENT_FILTER_OPEN_ID,
   type ConsignmentFilterQuery,
   DEFAULT_CONSIGNMENT_QUERY,
   hasActiveConsignmentFilters,
@@ -222,6 +225,19 @@ test("Filters 触发状态/可砍价/等级/排序/搜索清除回调与结果�
   expect(page.text()).toContain("12 listings");
   // 手机筛选按钮显示已选条件数（与摘要栏标签条一致）；排序标签只显示取值，不带前缀。
   expect(page.text()).toContain("Filters (6)");
+  // 清除筛选后的焦点接线：触控布局分类控件都隐藏时，焦点候选必须落到带 id 的“筛选”按钮上。
+  const openBtn = page.find(
+    (node) =>
+      node.tag === "button" &&
+      String(node.attributes.class).includes("public-consignment-filter-open"),
+  );
+  expect(openBtn?.attributes.id).toBe(CONSIGNMENT_FILTER_OPEN_ID);
+  expect(
+    firstVisibleFilterId(CONSIGNMENT_FILTER_FOCUS_IDS, (id) => id === CONSIGNMENT_FILTER_OPEN_ID),
+  ).toBe(CONSIGNMENT_FILTER_OPEN_ID);
+  expect(firstVisibleFilterId(CONSIGNMENT_FILTER_FOCUS_IDS, () => true)).toBe(
+    CATEGORY_FILTER_FOCUS_IDS[0] ?? null,
+  );
   expect(page.text()).not.toContain("Sort listings: ");
   expect(
     page.find((node) => node.attributes.class === "public-consignment-filter-bar"),
@@ -255,7 +271,7 @@ test("Filters 触发状态/可砍价/等级/排序/搜索清除回调与结果�
   expect(applied.at(-1)?.q).toBe("");
 
   // 点击一键重置触发 onClearAll。
-  const resetBtn = page.find((node) => node.tag === "button" && DOMText(node) === "Reset filters");
+  const resetBtn = page.find((node) => node.tag === "button" && DOMText(node) === "Clear filters");
   controlEvent(resetBtn, "onClick");
   expect(clearedAll).toBe(1);
 });
@@ -393,7 +409,7 @@ test("Filters 等级上限校验/微任务失焦防冲突、标签逐项移除�
   expect(applied.at(-1)?.maxLevel).toBeNull();
 
   // 未传 onClearAll 时点击重置按钮应回退调用 onApply(DEFAULT_CONSIGNMENT_QUERY)。
-  const resetBtn = page.find((node) => node.tag === "button" && DOMText(node) === "Reset filters");
+  const resetBtn = page.find((node) => node.tag === "button" && DOMText(node) === "Clear filters");
   controlEvent(resetBtn, "onClick");
   expect(applied.at(-1)).toEqual(DEFAULT_CONSIGNMENT_QUERY);
 });

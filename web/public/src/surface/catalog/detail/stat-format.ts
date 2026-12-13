@@ -36,6 +36,18 @@ export function statValueLabel(
   return value;
 }
 
+/** 把 `statValueLabel` 的结果拆成数值主体与括号部分（含括号）；没有括号时 detail 为 null。
+ * 窄抽屉里括号部分整体不断行，放不下时整体换到下一行，避免右括号孤立成行。 */
+export function splitStatValue(label: string): {
+  readonly main: string;
+  readonly detail: string | null;
+} {
+  const at = label.indexOf("(");
+  return at <= 0
+    ? { main: label, detail: null }
+    : { main: label.slice(0, at), detail: label.slice(at) };
+}
+
 /** 最短十进制写法，不用科学计数法：`String` 在 0 < |x| < 1e-6 与 |x| ≥ 1e21 时给出指数形式，这里按位展开。 */
 function plainNumber(value: number): string {
   const text = String(value);

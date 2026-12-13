@@ -174,7 +174,7 @@ auction-clear-selection = オークションの選択を解除
 
 
 page-auctions-title = オークション履歴
-auction-history-empty-title = 選択した条件に一致するオークションはありません
+auction-history-empty-title = オークションはまだありません
 page-bidlog-title = 入札ログ
 page-fulfillment-title = 取引状況
 page-history-title = 落札価格の履歴
@@ -370,7 +370,6 @@ history-filter-apply = 適用
 history-filter-settings = 絞り込み
 history-filter-settings-close = 閉じる
 history-filter-settings-applied = { $count }件適用中
-history-filter-clear = クリア
 history-active-filters-label = 適用中の絞り込み条件
 history-filter-chip = { $label }：{ $value }
 history-filter-remove = 絞り込みを解除：{ $label }
@@ -1012,8 +1011,6 @@ consignment-sort-level-asc = レベル：低い順
 consignment-sort-expires-asc = 期限が近い順
 consignment-filter-offers-only = 交渉可のみ
 consignment-results-count = 全 { $total } 件
-consignment-filter-reset = 絞り込みをリセット
-consignment-filter-clear = 絞り込みをクリア
 consignment-preview-prev = 前の装備
 consignment-preview-next = 次の装備
 consignment-preview-position = { $index } / { $total } 件目

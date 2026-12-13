@@ -177,7 +177,7 @@ auction-clear-selection = Clear auction selection
 
 
 page-auctions-title = Auction history
-auction-history-empty-title = No auctions match the selected filters
+auction-history-empty-title = No auctions yet
 page-bidlog-title = Bid log
 page-fulfillment-title = Fulfillment
 page-history-title = Price history
@@ -373,7 +373,6 @@ history-filter-apply = Submit
 history-filter-settings = Filters
 history-filter-settings-close = Close
 history-filter-settings-applied = { $count } applied
-history-filter-clear = Clear
 history-active-filters-label = Active filters
 history-filter-chip = { $label }: { $value }
 history-filter-remove = Remove filter: { $label }
@@ -1015,8 +1014,6 @@ consignment-sort-level-asc = Level: low to high
 consignment-sort-expires-asc = Expiring soonest
 consignment-filter-offers-only = Offers open only
 consignment-results-count = { $total } listings
-consignment-filter-reset = Reset filters
-consignment-filter-clear = Clear filters
 consignment-preview-prev = Previous item
 consignment-preview-next = Next item
 consignment-preview-position = { $index } / { $total }

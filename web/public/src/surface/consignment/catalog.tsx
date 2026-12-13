@@ -17,6 +17,7 @@ import { createEffect, For, Match, Show, Switch } from "solid-js";
 
 import type { ConsignmentCatalogSort } from "../../api/consignment-catalog";
 import { fetchConsignmentCatalogV2 } from "../../api/consignment-orders";
+import { useClearFiltersWithFocus } from "../filter-focus";
 import { PUBLIC_PAGE_SIZES } from "../pagination";
 import { publicOffsetLastPage } from "../pagination/parameters";
 import { commitScopedPublicPageSize, storedPublicPageSize } from "../pagination/preferences";
@@ -40,6 +41,7 @@ import {
   consignmentVisibleWidths,
 } from "./columns";
 import {
+  CONSIGNMENT_FILTER_FOCUS_IDS,
   DEFAULT_CONSIGNMENT_QUERY,
   Filters,
   hasActiveConsignmentFilters,
@@ -397,6 +399,7 @@ export function ConsignmentCatalog(): JSX.Element {
       }
     }
   };
+  const clearAllWithFocus = useClearFiltersWithFocus(CONSIGNMENT_FILTER_FOCUS_IDS, clearAll);
   const currentResult = () => {
     const loaded = listings();
     return loaded?.requested === request() ? loaded.result : null;
@@ -436,7 +439,7 @@ export function ConsignmentCatalog(): JSX.Element {
           toolbarEnd={<ConsignmentColumnsMenu visibility={visibility} />}
           onApply={(next) => location.push(next)}
           onReject={(field) => location.state.set(field)}
-          onClearAll={clearAll}
+          onClearAll={clearAllWithFocus}
         />
         <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
           <Match when={query() === null}>
@@ -476,7 +479,7 @@ export function ConsignmentCatalog(): JSX.Element {
                             <ConsignmentListEmpty
                               noneTitle={t("consignment-empty-unfiltered")}
                               filteredTitle={t("consignment-empty")}
-                              onClearFilters={hasFilterConditions() ? clearAll : null}
+                              onClearFilters={hasFilterConditions() ? clearAllWithFocus : null}
                             />
                           }
                         >

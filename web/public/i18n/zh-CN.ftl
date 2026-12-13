@@ -174,7 +174,7 @@ auction-clear-selection = 清除场次选择
 
 
 page-auctions-title = 拍卖历史
-auction-history-empty-title = 没有符合筛选条件的拍卖
+auction-history-empty-title = 暂无拍卖
 page-bidlog-title = 出价记录
 page-fulfillment-title = 履约进度
 page-history-title = 历史成交价
@@ -370,7 +370,6 @@ history-filter-apply = 应用
 history-filter-settings = 筛选条件
 history-filter-settings-close = 关闭
 history-filter-settings-applied = 已应用 { $count } 项
-history-filter-clear = 清空
 history-active-filters-label = 已应用的筛选条件
 history-filter-chip = { $label }：{ $value }
 history-filter-remove = 移除筛选：{ $label }
@@ -1012,8 +1011,6 @@ consignment-sort-level-asc = 等级：从低到高
 consignment-sort-expires-asc = 即将到期优先
 consignment-filter-offers-only = 仅看可砍价
 consignment-results-count = 共 { $total } 件挂单
-consignment-filter-reset = 重置筛选
-consignment-filter-clear = 清除筛选
 consignment-preview-prev = 上一件
 consignment-preview-next = 下一件
 consignment-preview-position = 第 { $index } / { $total } 件

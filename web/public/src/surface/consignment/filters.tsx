@@ -24,6 +24,7 @@ import {
 } from "solid-js";
 
 import { WorldTabs } from "../board/world";
+import { CATEGORY_FILTER_FOCUS_IDS } from "../filter-focus";
 import { CategoryFilter as DesktopCategoryFilter } from "../presentation/desktop";
 import { CategoryFilter as MobileCategoryFilter } from "../presentation/mobile";
 import { normalizedWorldQuery, usePublicQueryState, type WorldScope } from "../query";
@@ -71,6 +72,15 @@ const MAX_LEVEL_ID = "public-consignment-max-level";
 const UNLEVELED_ID = "public-consignment-include-unleveled";
 const LEVEL_ERROR_ID = "public-consignment-level-error";
 const SORT_ID = "public-consignment-sort";
+
+/** 触控布局的“筛选”按钮：分类收进筛选面板后，它是工具栏里第一个可见的筛选控件。 */
+export const CONSIGNMENT_FILTER_OPEN_ID = "public-consignment-filter-open";
+
+/** 寄售目录清除筛选后的焦点候选：宽屏交给分类条“全部”，触控布局两个分类控件都不可见，交给“筛选”按钮。 */
+export const CONSIGNMENT_FILTER_FOCUS_IDS: readonly string[] = [
+  ...CATEGORY_FILTER_FOCUS_IDS,
+  CONSIGNMENT_FILTER_OPEN_ID,
+];
 
 function optionalContext<T>(context: Context<T>): T | null {
   try {
@@ -469,6 +479,7 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
           </Show>
         </form>
         <button
+          id={CONSIGNMENT_FILTER_OPEN_ID}
           type="button"
           class="ui-button public-consignment-filter-open"
           aria-haspopup="dialog"
@@ -521,7 +532,7 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
                   props.onClearAll ? props.onClearAll() : props.onApply(DEFAULT_CONSIGNMENT_QUERY)
                 }
               >
-                {t("consignment-filter-reset")}
+                {t("filter-clear")}
               </button>
             </div>
           </Show>

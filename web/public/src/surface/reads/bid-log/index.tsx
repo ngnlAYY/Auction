@@ -31,6 +31,7 @@ import {
   LotDetailLookupHost,
   useLotDetailLookup,
 } from "../../catalog/detail/lookup";
+import { useClearFiltersWithFocus } from "../../filter-focus";
 import { useContentLoading } from "../../loading";
 import { publicPageMatches, updatePublicPage, updatePublicPageSize } from "../../pagination";
 import { usePublicPageBounds } from "../../pagination/bounds";
@@ -107,6 +108,9 @@ export function BidLog(): JSX.Element {
   const pageNumber = createValueMemo(() => queryStateSignal().page);
   const pageSize = createValueMemo(() => queryStateSignal().pageSize);
   const lot = useLotFilterDraft(queryStateSignal, "BidLog", LOT_FILTER_WRITE_DEBOUNCE_MILLIS);
+  const clearLotFilter = useClearFiltersWithFocus(["public-auction-bid-log-filter"], () =>
+    lot.clear(),
+  );
   // 缺省场次会和第一页一起写址，先纠偏页码会生成另一次无意义的 replace。
   const bounds = usePublicPageBounds(queryStateSignal, "BidLog", (query) =>
     query.invalidWorld !== null || query.auction.kind !== "selected"
@@ -397,7 +401,7 @@ export function BidLog(): JSX.Element {
               onBlur={lot.blur}
             />
             <Show when={lot.draft() !== "" || !lot.appliedValid()}>
-              <button type="button" disabled={worldScope() === null} onClick={lot.clear}>
+              <button type="button" disabled={worldScope() === null} onClick={clearLotFilter}>
                 {t("bidlog-filter-clear")}
               </button>
             </Show>
@@ -450,7 +454,7 @@ export function BidLog(): JSX.Element {
                 currentPage={currentPage()}
                 world={selectedAuction()?.world_id ?? null}
                 lotFilter={currentLotFilter()}
-                onClearFilter={lot.clear}
+                onClearFilter={clearLotFilter}
                 onPageChange={(nextPage) => updatePublicPage(queryStateSignal, nextPage, "push")}
                 onPageClamp={(nextPage) =>
                   routeStillOnPage() && updatePublicPage(queryStateSignal, nextPage, "replace")

@@ -2031,6 +2031,12 @@
   font-weight: var(--font-weight-semibold);
 }
 
+/* 属性值的括号部分（基础值与 roll）整体不断行，窄抽屉里放不下时整体换到下一行。 */
+.public-catalog-detail__stat-detail {
+  display: inline-block;
+  white-space: nowrap;
+}
+
 /* 读取失败的说明与重试；竞价历史弹窗沿用同一表现。 */
 .public-catalog-detail__status {
   display: flex;
@@ -3109,6 +3115,15 @@
   outline-offset: 2px;
 }
 
+/* 上面的底色在 surface 层，压过 foundation 层 .ui-button 的按下反馈，这里补回同一套“加深”；已标记的开关保持强调色。 */
+@supports (color: color-mix(in srgb, red, black)) {
+  .public-lot-watch button:active:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [aria-pressed="true"]),
+  .public-lot-watch__login:active:not([aria-disabled="true"], [aria-busy="true"]),
+  .public-lot-watches__sync button:active:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+    background-color: color-mix(in srgb, var(--color-surface-raised) 88%, var(--color-text));
+  }
+}
+
 /* 图标是行内 svg：外层用网格居中，避免基线下方的留白把图标顶离按钮中心。 */
 .public-lot-watch__icon {
   display: inline-grid;
@@ -3256,6 +3271,13 @@
 
 .public-auction-catalog__table thead th.public-auction-catalog__actions-head {
   text-align: center;
+}
+
+/* 列宽按权重分配，日文“入札受付中”等较长状态文案可能比列内容宽度更宽；徽标默认不换行并被
+   max-inline-size 夹在单元格内，文字会越出圆角边框。放开换行，装不下时在徽标内折行而不越界。 */
+.public-auction-catalog__table td.public-auction-catalog__status > .ui-badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* 行状态。“已标记”是行首的左缘色条，“领先”是整行底色；两者互不依赖，可以同时出现。

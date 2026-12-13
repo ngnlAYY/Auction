@@ -161,7 +161,7 @@ test.each(["name"] as const)("粘贴装备链接提交 %s 时拒绝写历史和�
   expect(reads()).toHaveLength(readCount);
   expect(transport.requests.some(({ url }) => url.searchParams.has(field))).toBe(false);
   expect(page.text()).toContain(INVALID_LINK_NOTICE);
-  const clear = page.find((node) => node.tag === "button" && DOMText(node) === "Clear");
+  const clear = page.find((node) => node.tag === "button" && DOMText(node) === "Clear filters");
   controlEvent(clear, "onClick");
   await settle();
   expect(transport.requests.at(-1)?.url.search).toBe("?world=main&page=1&page_size=10");
@@ -190,7 +190,7 @@ test.each(["name"] as const)(
     expect(page.text().includes(FAKE_EQUIPMENT_LINK)).toBe(false);
     expect(page.text()).toContain(INVALID_LINK_NOTICE);
     controlEvent(
-      page.find((node) => node.tag === "button" && DOMText(node) === "Clear"),
+      page.find((node) => node.tag === "button" && DOMText(node) === "Clear filters"),
       "onClick",
     );
     await settle();
@@ -505,7 +505,7 @@ test.each([
   expect(page.text()).not.toContain("No listings match");
   resolved = true;
   const button = page.find(
-    (node) => node.tag === "button" && ["Retry", "Clear"].includes(DOMText(node)),
+    (node) => node.tag === "button" && ["Retry", "Clear filters"].includes(DOMText(node)),
   );
   controlEvent(button, "onClick");
   await settle();
@@ -552,7 +552,7 @@ test("非法书签不读取目录，清除筛选后才发起默认查询", async
   expect(transport.requests.map(({ url }) => url.pathname)).toEqual([STATUS_PATH]);
   expect(page.text()).toContain("Try widening your filters");
   controlEvent(
-    page.find((node) => node.tag === "button" && DOMText(node) === "Clear"),
+    page.find((node) => node.tag === "button" && DOMText(node) === "Clear filters"),
     "onClick",
   );
   await settle();
@@ -1137,11 +1137,11 @@ test("筛选结果展示挂单总数，空态激活筛选时支持一键重置�
   expect(page.text()).toContain("0 listings");
   expect(page.text()).toContain("No listings match the selected filters");
 
-  // 重置入口只保留筛选摘要栏里的一个，空态块不带重复的重置动作。
-  const isReset = (node: TestElement) => node.tag === "button" && DOMText(node) === "Reset filters";
+  // 摘要栏与空态块的清除动作用同一说法“Clear filters”，走同一条清除路径。
+  const isReset = (node: TestElement) => node.tag === "button" && DOMText(node) === "Clear filters";
   const inFilterBar = (node: TestElement) =>
     String(node.attributes.class).includes("public-consignment-filter-bar__reset");
-  expect(page.find((node) => isReset(node) && !inFilterBar(node))).toBeNull();
+  expect(page.find((node) => isReset(node) && !inFilterBar(node))).not.toBeNull();
   const resetInEmpty = page.find((node) => isReset(node) && inFilterBar(node));
   expect(resetInEmpty).not.toBeNull();
 

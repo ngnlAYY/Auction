@@ -27,6 +27,7 @@ import {
   type OwnedConsignmentQueryV2,
 } from "../../api/consignment-owned-v2";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
+import { useClearFiltersWithFocus } from "../filter-focus";
 import { PUBLIC_PAGE_SIZES } from "../pagination";
 import { publicOffsetLastPage } from "../pagination/parameters";
 import { commitScopedPublicPageSize } from "../pagination/preferences";
@@ -69,6 +70,10 @@ function OwnedListings(props: {
   const location = useOwnedConsignmentQuery();
   const router = useRouter();
   const query = location.state;
+  const clearFilters = useClearFiltersWithFocus([FIRST_FILTER_ID], () => {
+    const current = query();
+    if (current !== null) location.push(clearedOwnedQuery(current));
+  });
   const request = createValueMemo(() => (props.canUse() ? query() : null));
   const read = createTaskResource(request, async (requested, context) =>
     requested === null
@@ -127,14 +132,14 @@ function OwnedListings(props: {
             kind="error"
             title={t("history-filter-settings")}
             detail=""
-            retryLabel={t("history-filter-clear")}
+            retryLabel={t("filter-clear")}
             onRetry={location.clear}
           />
         </Match>
         <Match when={query()}>
           {(filter) => (
             <>
-              <StateFilter query={filter()} onChange={location.push} />
+              <StateFilter query={filter()} onChange={location.push} onClear={clearFilters} />
               <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
                 <Match when={readError()}>
                   {(error) => <PrivateReadError error={error()} retry={read.restart} />}
@@ -148,11 +153,7 @@ function OwnedListings(props: {
                           <ConsignmentListEmpty
                             noneTitle={t("consignment-empty-unfiltered")}
                             filteredTitle={t("consignment-empty")}
-                            onClearFilters={
-                              hasOwnedFilters(filter())
-                                ? () => location.push(clearedOwnedQuery(filter()))
-                                : null
-                            }
+                            onClearFilters={hasOwnedFilters(filter()) ? clearFilters : null}
                           />
                         }
                       >
@@ -207,15 +208,20 @@ function clearedOwnedQuery(query: OwnedConsignmentQueryV2): OwnedConsignmentQuer
   return { ...query, world: null, mode: null, state: null, page: 1 };
 }
 
+/** 筛选条第一个控件（世界）的元素 ID；清除筛选后焦点交给它。 */
+const FIRST_FILTER_ID = "public-consignment-listings-filter";
+
 function StateFilter(props: {
   readonly query: OwnedConsignmentQueryV2;
   readonly onChange: (query: OwnedConsignmentQueryV2) => void;
+  readonly onClear: () => void;
 }): JSX.Element {
   return (
     <div class="ui-toolbar ui-toolbar--card public-consignment-account__filters">
       <label class="ui-field">
         {t("consignment-world")}
         <select
+          id={FIRST_FILTER_ID}
           class="ui-input ui-input--select"
           name="world"
           value={props.query.world ?? ""}
@@ -286,9 +292,9 @@ function StateFilter(props: {
         <button
           type="button"
           class="ui-button ui-button--sm public-consignment-account__filters-clear"
-          onClick={() => props.onChange(clearedOwnedQuery(props.query))}
+          onClick={props.onClear}
         >
-          {t("history-filter-clear")}
+          {t("filter-clear")}
         </button>
       </Show>
     </div>

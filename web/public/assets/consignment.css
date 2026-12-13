@@ -1029,6 +1029,13 @@
       align-items: center;
     }
 
+    /* 世界、模式、状态三组各自成框：组与组之间有明确的边界，整组换行时每组仍是独立的一块。 */
+    .public-consignment-catalog .public-auction-live .public-auction-group-toolbar > .public-auction-filter {
+      padding: var(--space-1) var(--space-2);
+      border: var(--border-width) solid var(--color-border);
+      border-radius: var(--radius-md);
+    }
+
     /* 类型栏的分类组（共享规则让它吃满剩余宽度）仍可按内容换行，但不被挤到比一个按钮更窄。 */
     .public-consignment-catalog .public-auction-live .public-auction-type-toolbar > .public-auction-filter {
       flex: 1 1 auto;

@@ -174,7 +174,7 @@ auction-clear-selection = 경매 선택 해제
 
 
 page-auctions-title = 경매 이력
-auction-history-empty-title = 선택한 조건에 맞는 경매가 없습니다
+auction-history-empty-title = 경매가 아직 없습니다
 page-bidlog-title = 입찰 로그
 page-fulfillment-title = 거래 현황
 page-history-title = 낙찰가 이력
@@ -370,7 +370,6 @@ history-filter-apply = 적용
 history-filter-settings = 필터
 history-filter-settings-close = 닫기
 history-filter-settings-applied = { $count }개 적용됨
-history-filter-clear = 지우기
 history-active-filters-label = 적용된 필터
 history-filter-chip = { $label }: { $value }
 history-filter-remove = 필터 제거: { $label }
@@ -1012,8 +1011,6 @@ consignment-sort-level-asc = 레벨: 낮은순
 consignment-sort-expires-asc = 만료 임박순
 consignment-filter-offers-only = 가격 제안 가능만
 consignment-results-count = 총 { $total }건
-consignment-filter-reset = 필터 초기화
-consignment-filter-clear = 필터 지우기
 consignment-preview-prev = 이전 물품
 consignment-preview-next = 다음 물품
 consignment-preview-position = { $index } / { $total }

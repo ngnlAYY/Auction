@@ -10,6 +10,7 @@ import type { JSX } from "@solidjs/web";
 import { For, onSettled, Show } from "solid-js";
 
 import { worldLabel } from "../../../board/world";
+import { useClearFiltersWithFocus } from "../../../filter-focus";
 import { HistoryApply } from "../../../presentation/mobile";
 import type { WorldSwitchOption } from "../../../query";
 import { HistoryActiveFilterChips } from "./active-chips";
@@ -58,6 +59,10 @@ export function PriceHistoryFilters(props: {
       announcer.set("");
     }
   };
+  const clearAllFilters = useClearFiltersWithFocus(["public-history-name"], () => {
+    clearAnnouncement();
+    filters.reset();
+  });
   const field = (key: HistoryFilterField, label: () => string): FieldFeedback => {
     const id = `public-history-${key}-error`;
     const fieldError = createValueMemo(() => filters.errors()[key]);
@@ -206,10 +211,7 @@ export function PriceHistoryFilters(props: {
             clearAnnouncement();
             props.onRemoveFilter?.(paramKey);
           }}
-          onClearAll={() => {
-            clearAnnouncement();
-            filters.reset();
-          }}
+          onClearAll={clearAllFilters}
         />
       </Show>
       <p class="ui-pager__sr-only" role="status" aria-live="polite">
@@ -337,7 +339,7 @@ export function PriceHistoryFilters(props: {
                 filters.reset();
               }}
             >
-              {t("history-filter-clear")}
+              {t("filter-clear")}
             </button>
             <HistoryApply />
           </div>

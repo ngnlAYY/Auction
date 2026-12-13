@@ -9,6 +9,9 @@ import { For, Show } from "solid-js";
 import { catalogCategoryLabel } from "../catalog/presentation";
 import { catalogCategoryKeys, toggleCatalogCategory } from "../query";
 
+/** 桌面分类条第一个按钮（“全部”）的元素 ID；清除筛选后的焦点候选之一。 */
+export const DESKTOP_CATEGORY_FIRST_ID = "public-catalog-category-all";
+
 /** 分类标签是多选开关。回调收到新的当前值。 */
 export function CategoryFilter(props: {
   active: string;
@@ -20,6 +23,7 @@ export function CategoryFilter(props: {
     <nav class="public-auction-filter public-desktop" aria-label={t("filter-label")}>
       <span class="public-auction-filter__label">{t("filter-equipment-type")}</span>
       <button
+        id={DESKTOP_CATEGORY_FIRST_ID}
         type="button"
         class="ui-chip"
         aria-pressed={catalogCategoryKeys(props.active).length === 0 ? "true" : "false"}

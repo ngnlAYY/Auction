@@ -23,7 +23,8 @@ import { MenuLink, NavigationLinks } from "./index";
 /** 导航开关按钮的元素 ID；在导航内按 Escape 收起时按 ID 把焦点还给它。 */
 const NAVIGATION_TOGGLE_ID = "public-navigation-toggle";
 
-const CATEGORY_TOGGLE_ID = "public-catalog-category";
+/** 手机分类开关的元素 ID；清除筛选后的焦点候选之一。 */
+export const CATEGORY_TOGGLE_ID = "public-catalog-category";
 const CATEGORY_PANEL_ID = "public-catalog-category-panel";
 const CATEGORY_LABEL_ID = "public-catalog-category-label";
 

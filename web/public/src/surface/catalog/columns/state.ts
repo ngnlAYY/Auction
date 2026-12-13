@@ -59,7 +59,7 @@ const LIVE_COLUMNS: readonly (readonly [CatalogColumn, number])[] = [
   ["next_bid", 9],
   ["leader", 8],
   ["remaining", 10],
-  ["status", 7],
+  ["status", 10],
   ["actions", 8],
 ];
 
@@ -75,7 +75,7 @@ const SETTLED_COLUMNS: readonly (readonly [CatalogColumn, number])[] = [
   ["next_bid", 9],
   ["leader", 9],
   ["remaining", 7],
-  ["status", 7],
+  ["status", 10],
   // 结算后操作列只剩查看入口，只需一个图标的宽度。
   ["actions", 5],
 ];
@@ -91,7 +91,7 @@ const PREVIEW_COLUMNS: readonly (readonly [CatalogColumn, number])[] = [
   ["price", 11],
   ["leader", 8],
   ["remaining", 7],
-  ["status", 7],
+  ["status", 10],
   ["actions", 5],
 ];
 

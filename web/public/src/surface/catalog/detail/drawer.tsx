@@ -37,7 +37,7 @@ import { CatalogDetailDialogContext } from ".";
 import { DetailBidHistoryDialog, DetailLatestBids } from "./bid-history";
 import { DetailOwnProxy, ownProxy } from "./own-proxy";
 import { DetailPriceHistoryDialog } from "./price-history";
-import { statRows } from "./stat-format";
+import { splitStatValue, statRows } from "./stat-format";
 
 /** 属性默认展示的条数；超过时提供“显示全部（N）”。 */
 const COLLAPSED_STATS = 6;
@@ -424,7 +424,14 @@ function DetailStats(props: { readonly lotId: string }): JSX.Element {
                 {(stat) => (
                   <div class="public-catalog-detail__stat">
                     <dt>{stat().name}</dt>
-                    <dd>{stat().value}</dd>
+                    <dd>
+                      {splitStatValue(stat().value).main}
+                      <Show when={splitStatValue(stat().value).detail}>
+                        {(detail) => (
+                          <span class="public-catalog-detail__stat-detail">{detail()}</span>
+                        )}
+                      </Show>
+                    </dd>
                   </div>
                 )}
               </For>

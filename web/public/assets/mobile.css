@@ -171,7 +171,6 @@
   .public-history-filter-actions__apply {
     color: var(--color-accent-contrast);
     border-color: var(--color-accent);
-    background: var(--color-accent);
   }
 
   .public-auction-bid-log-heading,
@@ -262,6 +261,15 @@
     border: var(--border-width) solid var(--color-border-control);
     border-radius: var(--radius-control);
     background-color: var(--color-surface-raised);
+  }
+
+  /* 上面的底色覆盖了 .ui-button 的按下反馈（同为本层之后的规则胜出），这里补回同一套“加深”；
+     已标记的开关保持强调色。 */
+  @supports (color: color-mix(in srgb, red, black)) {
+    .public-shell .public-auction-catalog td.public-auction-catalog__actions :is(.public-auction-catalog__icon-action, .public-lot-watch__toggle, .public-lot-watch__login):active:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [aria-pressed="true"]),
+    .public-lot-view:active:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+      background-color: color-mix(in srgb, var(--color-surface-raised) 88%, var(--color-text));
+    }
   }
 
   .public-shell .public-auction-catalog td.public-auction-catalog__actions .public-lot-watch__toggle[aria-pressed="true"] {
