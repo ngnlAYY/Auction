@@ -299,8 +299,9 @@ mkdir -p "$packages"
 backtick=$'\x60'
 
 # make_package <目录名> <版本> [变异函数]：在写校验清单之前调用变异函数，使篡改后的包仍自洽。
+# 包内 SHA256SUMS 与 release.sh 的产物同一口径：覆盖除自身外的全部文件，含 RELEASE-MANIFEST.v1。
 make_package() {
-	local name=$1 package_version=$2 mutate=${3:-:} directory root surface manifest_extra=
+	local name=$1 package_version=$2 mutate=${3:-:} directory root surface manifest_extra= checksum_skip=
 	directory=$packages/$name
 	root=$directory/auction-rust-$package_version-${commit:0:12}
 	mkdir -p "$root/docs"
@@ -324,7 +325,7 @@ make_package() {
 		(cd "$root" && find . -type f ! -name RELEASE-MANIFEST.v1 ! -name SHA256SUMS -printf '644 %P\n')
 		printf '644 RELEASE-MANIFEST.v1\n644 SHA256SUMS\n'
 	} >"$root/RELEASE-MANIFEST.v1"
-	(cd "$root" && find . -type f ! -name SHA256SUMS ! -name RELEASE-MANIFEST.v1 -printf '%P\0' |
+	(cd "$root" && find . -type f ! -name SHA256SUMS ! -name "${checksum_skip:-SHA256SUMS}" -printf '%P\0' |
 		LC_ALL=C sort -z | xargs -0 sha256sum >SHA256SUMS)
 	tar --create --gzip --file "$directory/${root##*/}.tar.gz" --directory "$directory" "${root##*/}"
 	cp "$root/docs/DEPENDENCIES.md" "$directory/DEPENDENCIES.md"
@@ -351,6 +352,8 @@ mutate_dioxus() { sed -i 's/^admin_stack=solid/admin_stack=dioxus/' "$1/docs/WEB
 mutate_missing_file() { rm -f "$1/web-assets/admin/assets/app-abc.js.br"; }
 mutate_header() { manifest_extra=$'web_stack=solid\n'; }
 mutate_legacy() { rm -rf "$1/docs/WEB-STACK.v1" "$1/web-assets"; }
+# auction-cli deploy 要求摘要清单覆盖 RELEASE-MANIFEST.v1；漏掉它的包部署端也必须拒绝。
+mutate_checksum_gap() { checksum_skip=RELEASE-MANIFEST.v1; }
 # 栈凭据的来源必须与清单头一致：把别的提交或指纹的凭据拼进正式包必须被拒。
 mutate_source_commit() { sed -i "s/^source_commit=.*/source_commit=$(printf 'f%.0s' {1..40})/" "$1/docs/WEB-STACK.v1"; }
 mutate_source_fingerprint() { sed -i "s/^source_fingerprint=.*/source_fingerprint=$(printf 'e%.0s' {1..64})/" "$1/docs/WEB-STACK.v1"; }
@@ -394,6 +397,7 @@ expect_reject 'web-assets 多出第三棵树' stray-tree 0.1.9 mutate_stray_tree
 expect_reject '凭据声明 dioxus' dioxus 0.1.9 mutate_dioxus
 expect_reject '导出树缺文件' missing-file 0.1.9 mutate_missing_file
 expect_reject '清单头白名单被放宽' header 0.1.9 mutate_header
+expect_reject '摘要清单漏掉 RELEASE-MANIFEST.v1' checksum-gap 0.1.9 mutate_checksum_gap
 expect_reject '凭据来源提交与清单头不符' source-commit 0.1.9 mutate_source_commit
 expect_reject '凭据来源指纹与清单头不符' source-fingerprint 0.1.9 mutate_source_fingerprint
 

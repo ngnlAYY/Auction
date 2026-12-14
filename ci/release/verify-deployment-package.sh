@@ -215,7 +215,8 @@ manifest="$package_root/RELEASE-MANIFEST.v1"
 	}' "$manifest" || fail 'RELEASE-MANIFEST.v1 含重复、未知或缺失的头部字段'
 
 # sha256sum --check 只核验被列出的行；files= 白名单必须与包内普通文件完全一致，
-# 且 SHA256SUMS 必须精确覆盖除清单与摘要自身外的全部文件。
+# 且 SHA256SUMS 必须精确覆盖除自身外的全部文件（含 RELEASE-MANIFEST.v1），与 release.sh 的产物、
+# auction-cli deploy 的静态校验同一口径。
 manifest_files="$temporary_root/manifest.files"
 awk '
 {
@@ -264,10 +265,10 @@ awk '
 END { exit bad }
 ' "$package_root/SHA256SUMS" >"$checksum_files" || fail '包内 SHA256SUMS 行格式无效'
 LC_ALL=C sort "$checksum_files" >"$temporary_root/checksums.sorted"
-awk '$0 != "RELEASE-MANIFEST.v1" && $0 != "SHA256SUMS"' \
+awk '$0 != "SHA256SUMS"' \
 	"$temporary_root/manifest.sorted" >"$temporary_root/checksums.expected"
 cmp -s "$temporary_root/checksums.expected" "$temporary_root/checksums.sorted" ||
-	fail '包内 SHA256SUMS 未精确覆盖清单中除清单与摘要外的全部文件'
+	fail '包内 SHA256SUMS 未精确覆盖清单中除自身外的全部文件'
 [[ $(web_stack_read "$manifest" schema) == auction-release-manifest/1 ]] ||
 	fail 'RELEASE-MANIFEST.v1 的 schema 不受支持'
 [[ $(web_stack_read "$manifest" package) == "$base" ]] ||
