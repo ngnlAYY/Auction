@@ -91,7 +91,7 @@ Bot 通过 HentaiVerse 的 MoogleMail 与玩家交互：玩家寄来投稿、注
 
 退件证据由 recovery Worker 在 Serializable 事务内按持久化的发件人与主题再次核对来源，并按义务分成互斥的两路消费，每封只消费一次：
 
-- 恢复记录的付款或交付义务（main 装备 COD、isekai 载体 COD、isekai 装备交付）的退件由恢复流程与义务的预期退件（原装备或原载体 Credits，COD 为 0）严格比对，不符即隔离转人工，相符才决定收回装备、重寄 COD 或寄回卖家，见[docs/guide/settlement.md#4-恢复付款超时与拒收](settlement.md#4-恢复付款超时与拒收)。
+- 恢复记录的付款或交付义务（main 装备 COD、isekai 载体 COD、isekai 装备交付）的退件（含付款违约后被 Bot 召回而回到收件箱的 `[RTS]` 退件，它同事务收口 `payment_recall` 动作）由恢复流程与义务的预期退件（原装备或原载体 Credits，COD 为 0）严格比对，不符即隔离转人工，相符才决定收回装备、重寄 COD 或寄回卖家，见[docs/guide/settlement.md#4-恢复付款超时与拒收](settlement.md#4-恢复付款超时与拒收)。
 - 其余退件（卖方货款、买方退款、流拍/撤拍寄回，以及没有恢复记录的付款）只追加 `settlement_return_evidence` 证据并同事务建立退件案件：能唯一绑定原派发且履约尚未终结时，同事务把履约转为人工对账（`manual_reconcile`，失败码 `settlement_mail_returned`）；履约已终结时只留证；无法绑定（未知义务、主题与义务种类不符、派发未知或不唯一、补寄正文无法证明、原派发未发送、世界不符或派发已被取代）时只隔离。消费本身不领取、不退回、不重发，也不改变资金。
 - 来源无法证明的历史记录（撤掉的无前缀兼容入口留下的）只隔离为 `untrusted`，不计入恢复退回次数，也不改变恢复状态。
 
@@ -168,7 +168,7 @@ Admin “结算退件”页（`/settlement-returns`）按案件列出全部退�
 | `user_assets_rejected` | 账号类主题（`register`/`rebind`/`rekey`）携带资产 | 发件人游戏名 | MM | account | `deliveries` outbox / delivery 循环 | 发件人 24 小时说明信上限（抑制）；资产照常退回 | 收件人、主题、退回邮件身份；正文无占位符 |
 | `settlement_winner_equipment_cod` | 结算产生竞得装备 COD 义务并准备发送 | 买家游戏名 | MM | settlement（含装备时为 equipment） | `deliveries` outbox / delivery 循环 | 义务被取消或前置未满足（不进围栏）；未领取 COD 超过付款期限转恢复流程 | 收件人、义务 ID、装备 ID 与名称、COD 金额、结算明细、冻结付款期限；占位符 `{item_name}`、`{amount}`、`{reference}`、`{price_breakdown}`、`{payment_deadline}` |
 | `settlement_payment_carrier` | 异世界竞得者需向 main 支付 1 Credit 载体 | 买家游戏名 | MM | settlement | `deliveries` outbox / delivery 循环 | 前置义务未完成；COD 未领取超过期限转恢复 | 收件人、义务 ID、装备名、Credits 与 COD、冻结付款期限；占位符 `{item_name}`、`{amount}`、`{reference}`、`{payment_deadline}` |
-| `settlement_payment_reminder`（payload 身份 `recovery_payment_reminder`） | 恢复流程判定 COD 款项逾期仍未领取 | 买家游戏名（固定 main） | MM | settlement | `deliveries` outbox / delivery 循环 | 付款/领取已完成或恢复动作已终结即不再创建；已创建不重发 | 收件人、recovery 身份、原邮件 ID；占位符 `{reference}` |
+| `settlement_payment_reminder`（payload 身份 `recovery_payment_reminder`） | 恢复流程判定 COD 款项逾期仍未领取 | 买家游戏名（固定 main） | MM | settlement | `deliveries` outbox / delivery 循环 | 付款/领取已完成或恢复动作已终结即不再创建；已创建不重发；买家账号不可收信（例如已拉黑）时不再寄提醒 | 收件人、recovery 身份、原邮件 ID；占位符 `{reference}` |
 | `settlement_equipment_handoff` | 结算需要把装备交给买家（非 COD 路径） | 买家游戏名 | MM | equipment | `deliveries` outbox / delivery 循环 | 前置义务未满足；退件由恢复流程重新决定 | 收件人、义务 ID、装备 ID；占位符 `{item_name}`、`{reference}` |
 | `settlement_seller_payout` | 结算确认买方付款后向卖家支付货款 | 卖家游戏名 | MM | settlement | `deliveries` outbox / delivery 循环 | 存在前置义务或被冲正；只按冻结义务发送 | 收件人、义务 ID、装备名、金额；占位符 `{item_name}`、`{amount}`、`{reference}` |
 | `settlement_buyer_refund` | 恢复/撤拍决定退还买方 Credits | 买家游戏名 | MM | settlement | `deliveries` outbox / delivery 循环 | 前置证据不足或已完成 | 收件人、义务 ID、装备名、金额；占位符 `{item_name}`、`{amount}`、`{reference}` |
@@ -195,7 +195,7 @@ PM 渠道没有独立 outbox：`lot_watch_pm` 的 `created`、`suppressed`（`re
 
 入站处理、恢复动作、运维告警、出价被超提醒、卖方汇总、换季提醒、寄售通知与寄售处置写入 `deliveries` 的普通（非结算）投递，在入队校验、发送前解码与内部履约的资产冲突排除三处使用同一判定（`auction-application` 的 `MailDeliveryShape`），任一处都不单独放宽或收紧：
 
-- 来源 × 操作：入站邮件（`mail_intake`）可 Send、Return、Take；恢复动作（`settlement_recovery_action`）只 Send 付款提醒与 Take 退件，结算退件动作（`settlement_return_action`，`origin_id` 为 `settlement_return:<案件 ID>`）只 Take，两者 Take 的附件按字符串严格升序；运维告警、出价被超提醒、卖方汇总、换季提醒与寄售通知（`consignment_notice`）只 Send；寄售处置（`consignment_disposition`）只 Take 与 Return（由寄售专用链在一次性起写许可下执行，通用投递循环按来源排除）。闭集外的组合三处都拒绝。
+- 来源 × 操作：入站邮件（`mail_intake`）可 Send、Return、Take；恢复动作（`settlement_recovery_action`）只 Send 付款提醒、Take 退件与 Return（付款违约后 Bot 在自己的 Sent 详情页召回原付款邮件，即 `payment_recall`，世界固定 main；收回 Take 的收件人字段是系统发件人 `MoogleMail`，不是买家名），结算退件动作（`settlement_return_action`，`origin_id` 为 `settlement_return:<案件 ID>`）只 Take，两者 Take 的附件按字符串严格升序；运维告警、出价被超提醒、卖方汇总、换季提醒与寄售通知（`consignment_notice`）只 Send；寄售处置（`consignment_disposition`）只 Take 与 Return（由寄售专用链在一次性起写许可下执行，通用投递循环按来源排除）。闭集外的组合三处都拒绝。
 - UUID 与来源标识：`origin_id` 与邮件 ID 中的 UUID（恢复记录、告警批次、由命令 ID 派生的邮件 ID、寄售通知与寄售处置）一律是小写连字符规范形式且非 nil；大写、无连字符、花括号与 urn 写法都拒绝。`consignment_notice` 要求 `origin_id` 为 `consignment_notice:<通知 UUID>` 且 `external_mail_id` 为 `consignment-notice:<通知 UUID>`；`consignment_disposition` 要求 `origin_id` 为 `consignment:<决定 UUID>:<工作 UUID>`。
 - 附件装备 ID：1–32 位十进制、不全为零且不重复，最多 1000 件。`consignment_disposition` 的 Take 与 Return 均须至少携带 1 件合法附件。入站邮件业务 envelope 的校验复用同一附件判定，附件越界的邮件在入站处理开始时即按无效 envelope 拒绝，不会等到入队才失败。
 - `external_mail_id`：不超过 256 字节的规范单行文本；资金预览、入库闭合等需要正整数的路径另外要求无前导零的正整数。
