@@ -128,26 +128,32 @@ fn succeeded_outcome(
                 claim.world_id.as_str(),
                 "delivery_recovery_take_succeeded",
                 Some(expected_reference),
-                result_metadata.get("operation").and_then(serde_json::Value::as_str)
-                    == Some("take")
-                    && result_metadata.get("external_mail_id").and_then(serde_json::Value::as_str)
-                        == Some(expected_reference)
-                    && result_metadata.get("proof").and_then(serde_json::Value::as_str)
-                        == Some("action_removed_or_success_page")
-                    && result_metadata.get("expected_credits").and_then(serde_json::Value::as_i64)
-                        == Some(claim.expected_credits)
-                    && result_metadata.get("expected_cod").and_then(serde_json::Value::as_i64)
-                        == Some(claim.expected_cod)
-                    && result_metadata
-                        .get("expected_attachment_ids")
-                        .and_then(serde_json::Value::as_array)
-                        .is_some_and(|values| {
-                            values.len() == claim.expected_attachment_ids.len()
-                                && values
-                                    .iter()
-                                    .zip(&claim.expected_attachment_ids)
-                                    .all(|(value, expected)| value.as_str() == Some(expected))
-                        }),
+                mail_action_proven(
+                    result_metadata,
+                    claim,
+                    "take",
+                    "action_removed_or_success_page",
+                    expected_reference,
+                ),
+            )
+        }
+        // 召回的目标是 Sent 侧的原付款邮件：回执必须指向同一 MID 并带 Sent 侧的召回观察证明。
+        "payment_recall" => {
+            let Some(expected_reference) = claim.source_external_mail_id.as_deref() else {
+                return Ok(manual_outcome("recovery_delivery_conflict"));
+            };
+            (
+                "return",
+                "main",
+                "delivery_recovery_recall_succeeded",
+                Some(expected_reference),
+                mail_action_proven(
+                    result_metadata,
+                    claim,
+                    "return",
+                    "sent_recall_observed_v1",
+                    expected_reference,
+                ),
             )
         }
         _ => return Ok(manual_outcome("recovery_delivery_conflict")),
@@ -191,6 +197,35 @@ fn succeeded_outcome(
             proof_observed_at: observed_at,
         },
     ))
+}
+
+/// 对已有邮件的动作（收回、召回）回执：操作、目标邮件、证明种类与冻结的资产预期都必须与动作
+/// 一致，任一不符都不构成证明。
+fn mail_action_proven(
+    result_metadata: &serde_json::Value,
+    claim: &RecoveryActionClaim,
+    operation: &str,
+    proof: &str,
+    expected_reference: &str,
+) -> bool {
+    result_metadata.get("operation").and_then(serde_json::Value::as_str) == Some(operation)
+        && result_metadata.get("external_mail_id").and_then(serde_json::Value::as_str)
+            == Some(expected_reference)
+        && result_metadata.get("proof").and_then(serde_json::Value::as_str) == Some(proof)
+        && result_metadata.get("expected_credits").and_then(serde_json::Value::as_i64)
+            == Some(claim.expected_credits)
+        && result_metadata.get("expected_cod").and_then(serde_json::Value::as_i64)
+            == Some(claim.expected_cod)
+        && result_metadata
+            .get("expected_attachment_ids")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|values| {
+                values.len() == claim.expected_attachment_ids.len()
+                    && values
+                        .iter()
+                        .zip(&claim.expected_attachment_ids)
+                        .all(|(value, expected)| value.as_str() == Some(expected))
+            })
 }
 
 fn valid_reminder_delivery(
@@ -303,7 +338,8 @@ fn recovery_delivery_proof_digest(
         external_reference,
         world: world_id,
         operation,
-        source_external_mail_id: (operation == "take")
+        // 提醒是新寄出的邮件、没有来源邮件；收回与召回都把目标邮件写入摘要。
+        source_external_mail_id: (operation != "send")
             .then_some(claim.source_external_mail_id.as_deref())
             .flatten(),
         expected_credits: claim.expected_credits,

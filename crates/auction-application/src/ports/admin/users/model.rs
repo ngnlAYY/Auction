@@ -17,6 +17,8 @@ pub const MAX_ADMIN_USER_OFFSET: i64 = 2_147_483_647;
 pub const RECOVERY_BUYER_BLACKLIST_LEGACY_PUBLIC_REASON: &str = "反复退回COD导致拉黑";
 /// 默认三次退回时的买家黑名单公开原因。
 pub const RECOVERY_BUYER_BLACKLIST_PUBLIC_REASON: &str = "连续三次退回COD邮件";
+/// 付款违约（逾期提醒后宽限期内仍未支付、COD 被召回）的买家黑名单公开原因。
+pub const RECOVERY_BUYER_BLACKLIST_PAYMENT_DEFAULT_REASON: &str = "逾期未支付COD邮件";
 
 // 生成与识别共用同一闭集；识别旧账本原因时不逐次格式化临时字符串。
 const RECOVERY_RETURN_COUNT_NUMERALS: [&str; 10] =
@@ -33,11 +35,12 @@ pub fn recovery_buyer_blacklist_reason(return_count: u32) -> String {
     format!("连续{numeral}次退回COD邮件")
 }
 
-/// 只接受 recovery 生成的次数理由或旧版固定原因。
+/// 只接受 recovery 生成的次数理由、付款违约理由或旧版固定原因。
 /// 与 [`recovery_buyer_blacklist_reason`] 互为逆：1..=10 用中文数字，其余次数用阿拉伯
 /// 数字（生成器的既有回退），两者都必须被接受。
 pub fn is_recovery_buyer_blacklist_reason(value: &str) -> bool {
     value == RECOVERY_BUYER_BLACKLIST_LEGACY_PUBLIC_REASON
+        || value == RECOVERY_BUYER_BLACKLIST_PAYMENT_DEFAULT_REASON
         || value.strip_circumfix("连续", "次退回COD邮件").is_some_and(|numeral| {
             RECOVERY_RETURN_COUNT_NUMERALS.contains(&numeral)
                 || numeral

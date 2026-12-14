@@ -32,6 +32,8 @@ auction_domain::closed_enum! {
         AwaitingPayment => "awaiting_payment",
         /// 已过付款期限，系统仍未确认收款；只表示付款义务尚未收口，不断言买家没有付款。
         PaymentOverdue => "payment_overdue",
+        /// 逾期提醒后宽限期内仍未付款，已判定违约：系统正在收回付款邮件，成交即将撤销。
+        PaymentDefaulted => "payment_defaulted",
         /// 付款邮件处理中：投递失败、待人工核对，或期限已过仍无寄出证明。
         PaymentOnHold => "payment_on_hold",
         /// COD 被买家退回，退件处理中；不指明资产：异世界的载体 COD 只有 Credits，没有装备。
@@ -154,13 +156,15 @@ pub fn public_fulfillment_view(
     )
     .then(|| lot.recovery.as_ref().map(|recovery| recovery.payment_deadline_at))
     .flatten();
-    let cod_returns =
-        lot.recovery.as_ref().filter(|recovery| sold && recovery.cod_return_count > 0).map(
-            |recovery| PublicFulfillmentCodReturns {
-                count: recovery.cod_return_count,
-                limit: recovery.cod_return_limit,
-            },
-        );
+    // 违约后的计数包含 Bot 召回的那一次，不是买家退回的次数：不对外展示，原因由状态表达。
+    let cod_returns = lot
+        .recovery
+        .as_ref()
+        .filter(|recovery| sold && recovery.cod_return_count > 0 && !recovery.payment_defaulted)
+        .map(|recovery| PublicFulfillmentCodReturns {
+            count: recovery.cod_return_count,
+            limit: recovery.cod_return_limit,
+        });
     Ok(PublicFulfillmentView { status, sale, payment_deadline_at, cod_returns })
 }
 
@@ -203,10 +207,13 @@ fn sold_status(
     // recovery 缺失（历史成交）时不判逾期，也没有退回计数。
     let overdue = recovery.is_some_and(|recovery| recovery.facts.payment_deadline_at <= read_at);
     let returned = recovery.is_some_and(|recovery| recovery.facts.cod_return_count > 0);
+    let defaulted = recovery.is_some_and(|recovery| recovery.facts.payment_defaulted);
     match payment.phase {
         Phase::Hold => return PublicFulfillmentStatus::PaymentOnHold,
         // 期限已过仍没有寄出证明：Worker 只延后、不提醒，转运维核对，对外显示处理中。
         Phase::Pending if overdue => return PublicFulfillmentStatus::PaymentOnHold,
+        // 违约判定只在付款义务仍未收口时公开；付款先一步成立则照常走后续流程。
+        Phase::Sent if defaulted => return PublicFulfillmentStatus::PaymentDefaulted,
         Phase::Sent if overdue => return PublicFulfillmentStatus::PaymentOverdue,
         Phase::Sent if returned => return PublicFulfillmentStatus::CodResentAwaitingPayment,
         Phase::Sent => return PublicFulfillmentStatus::AwaitingPayment,
@@ -253,6 +260,9 @@ fn recovery_status(
             && steps.payment(world).is_some_and(|payment| payment.phase == Phase::Done)
         {
             PublicFulfillmentStatus::HandoffReturnedByBuyer
+        } else if recovery.facts.payment_defaulted {
+            // 违约后收回的是 Bot 召回的付款邮件，不是买家退回，也不会重寄。
+            PublicFulfillmentStatus::PaymentDefaulted
         } else if world == SettlementWorld::Main
             && recovery.facts.cod_return_count >= recovery.facts.cod_return_limit
         {
@@ -275,7 +285,7 @@ fn voided_status(
 ) -> PublicFulfillmentStatus {
     match resolution {
         Resolution::ReturnedAfterCodReturns => {
-            // 退回达上限后由撤拍寄回义务把装备还给卖家；义务尚未建立时视为待寄回。
+            // 退回达上限或付款违约后由撤拍寄回义务把装备还给卖家；义务尚未建立时视为待寄回。
             return match steps.withdrawn_return.map(|step| step.phase) {
                 Some(Phase::Done) => PublicFulfillmentStatus::VoidedReturned,
                 Some(Phase::Hold) => PublicFulfillmentStatus::VoidedOnHold,
@@ -500,6 +510,7 @@ mod tests {
             payment_deadline_at: now() + Duration::days(7),
             cod_return_count: 0,
             cod_return_limit: 3,
+            payment_defaulted: false,
             blocking_code: None,
             manual_reconcile: false,
             relisted: false,
@@ -810,6 +821,40 @@ mod tests {
         // 重寄后再逾期仍按期限判定。
         recovery_mut(&mut lot).payment_deadline_at = now() - Duration::hours(1);
         assert_eq!(main_status(&lot), PublicFulfillmentStatus::PaymentOverdue);
+    }
+
+    #[test]
+    fn payment_default_is_public_until_the_sale_is_voided_or_paid() {
+        // 逾期且已判定违约：不再显示“已逾期”，也不给付款期限。
+        let mut lot = sold_main();
+        set(&mut lot, "winner_equipment_cod", "ready", Some("enqueued"), Some("succeeded"));
+        let recovery = recovery_mut(&mut lot);
+        recovery.stage = "payment_overdue".to_owned();
+        recovery.payment_deadline_at = now() - Duration::days(2);
+        assert_eq!(main_status(&lot), PublicFulfillmentStatus::PaymentOverdue);
+        recovery_mut(&mut lot).payment_defaulted = true;
+        let shown = view(&lot, "main");
+        assert_eq!(shown.status, PublicFulfillmentStatus::PaymentDefaulted);
+        assert_eq!(shown.payment_deadline_at, None);
+
+        // 召回的付款邮件收回中：不是买家退回，也不提示重寄；阻断仍优先。
+        let mut lot = reclaiming_main(1);
+        assert!(view(&lot, "main").cod_returns.is_some());
+        recovery_mut(&mut lot).payment_defaulted = true;
+        assert_eq!(main_status(&lot), PublicFulfillmentStatus::PaymentDefaulted);
+        assert_eq!(view(&lot, "main").cod_returns, None, "召回不计作买家退回");
+        recovery_mut(&mut lot).blocking_code = Some("evidence_mismatch".to_owned());
+        assert_eq!(main_status(&lot), PublicFulfillmentStatus::ReturnedOnHold);
+
+        // 反例：违约判定后买家赶在召回前付款，付款义务已收口，照常进入货款流程。
+        let mut lot = sold_main();
+        set(&mut lot, "winner_equipment_cod", "ready", Some("satisfied"), Some("succeeded"));
+        set(&mut lot, "seller_payout", "ready", Some("pending"), None);
+        let recovery = recovery_mut(&mut lot);
+        recovery.stage = "payment_overdue".to_owned();
+        recovery.payment_deadline_at = now() - Duration::days(2);
+        recovery.payment_defaulted = true;
+        assert_eq!(main_status(&lot), PublicFulfillmentStatus::PayoutPending);
     }
 
     #[test]

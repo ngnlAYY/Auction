@@ -69,7 +69,8 @@ pub(in crate::database::recovery::commands) async fn lock_recovery(
                   stage, resolution, state_version, blocking_code,
                   manual_reconcile_delivery_id, relisted_auction_id, relisted_lot_id,
                   custody_proof_kind, custody_proof_reference, custody_proof_digest,
-                  custody_proof_observed_at, cod_return_count, cod_return_limit, created_at
+                  custody_proof_observed_at, cod_return_count, cod_return_limit,
+                  payment_default_at, created_at
            FROM public.settlement_recoveries
            WHERE id = $1
            FOR UPDATE"#,

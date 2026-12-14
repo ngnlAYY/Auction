@@ -24,14 +24,12 @@ const MAX_ATTACHMENT_ID_DIGITS: usize = 32;
 const MAX_EXTERNAL_MAIL_ID_BYTES: usize = 256;
 
 impl MailDeliveryOrigin {
-    /// 来源 × 操作组合闭集：入站邮件可寄出、退回与领取；恢复动作只寄付款提醒与领取退件；
-    /// 结算退件动作只领取；告警、出价被超提醒、卖方汇总与换季提醒只寄出。
+    /// 来源 × 操作组合闭集：入站邮件可寄出、退回与领取；恢复动作寄付款提醒、领取退件，并在付款
+    /// 违约后召回自己寄出的付款邮件（`Return` 作用于 Sent 侧原邮件）；结算退件动作只领取；告警、
+    /// 出价被超提醒、卖方汇总与换季提醒只寄出。
     pub(crate) const fn admits_operation(self, operation: MailDeliveryOperation) -> bool {
         match self {
-            Self::MailIntake => true,
-            Self::SettlementRecoveryAction => {
-                matches!(operation, MailDeliveryOperation::Send | MailDeliveryOperation::Take)
-            }
+            Self::MailIntake | Self::SettlementRecoveryAction => true,
             Self::SettlementReturnAction => matches!(operation, MailDeliveryOperation::Take),
             Self::OperationsAlert
             | Self::LotWatch
@@ -111,8 +109,8 @@ impl MailDeliveryShape<'_> {
         Ok(())
     }
 
-    /// 金额非负，附件逐项合法且不重复。寄出不带资产；入站邮件的退回与领取不带金额；恢复领取的
-    /// 附件严格升序，与冻结的预期动作逐项比对。
+    /// 金额非负，附件逐项合法且不重复。寄出不带资产；入站邮件的退回与领取不带金额；恢复领取与
+    /// 恢复召回的附件严格升序，与冻结的预期动作逐项比对。
     fn assets_admitted(&self) -> bool {
         // 先判数量上限再建去重集合，越界的历史载荷不按其长度分配内存。
         if self.credits < 0 || self.cod < 0 || self.attachment_ids.len() > MAX_DELIVERY_ATTACHMENTS
@@ -136,7 +134,10 @@ impl MailDeliveryShape<'_> {
                 MailDeliveryOrigin::SettlementRecoveryAction
                 | MailDeliveryOrigin::SettlementReturnAction,
                 MailDeliveryOperation::Take,
-            ) => self.attachment_ids.windows(2).all(|pair| pair[0] < pair[1]),
+            )
+            | (MailDeliveryOrigin::SettlementRecoveryAction, MailDeliveryOperation::Return) => {
+                self.attachment_ids.windows(2).all(|pair| pair[0] < pair[1])
+            }
             (MailDeliveryOrigin::ConsignmentDisposition, MailDeliveryOperation::Take) => {
                 // 整封接受禁止含 Credits / COD 的寄件，Take 不会遇到现金；
                 // 这里仍要求两者为零，避免未来形状被静默放行。
@@ -305,6 +306,7 @@ mod tests {
                 (MailDeliveryOrigin::MailIntake, MailDeliveryOperation::Return),
                 (MailDeliveryOrigin::MailIntake, MailDeliveryOperation::Take),
                 (MailDeliveryOrigin::SettlementRecoveryAction, MailDeliveryOperation::Send),
+                (MailDeliveryOrigin::SettlementRecoveryAction, MailDeliveryOperation::Return),
                 (MailDeliveryOrigin::SettlementRecoveryAction, MailDeliveryOperation::Take),
                 (MailDeliveryOrigin::SettlementReturnAction, MailDeliveryOperation::Take),
                 (MailDeliveryOrigin::OperationsAlert, MailDeliveryOperation::Send),

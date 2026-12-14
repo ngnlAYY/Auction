@@ -134,6 +134,16 @@ impl MoogleMailParser {
             Ok(state) => return Ok(Some(state)),
             Err(error) => error,
         };
+        self.confirm_mail_missing(document, world, error)
+    }
+
+    /// 完整的“邮件不存在”提示才证明缺失，否则原样返回给定错误；Inbox 与 Sent 详情共用。
+    pub(crate) fn confirm_mail_missing(
+        &self,
+        document: &[u8],
+        world: MoogleMailWorld,
+        error: MoogleMailError,
+    ) -> Result<Option<MoogleMailActionState>, MoogleMailError> {
         let source = str::from_utf8(document).map_err(safe_diagnostics::warn_map_world(
             "mooglemail_read",
             "decode_missing_detail",

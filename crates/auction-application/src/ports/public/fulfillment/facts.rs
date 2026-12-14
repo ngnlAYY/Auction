@@ -31,6 +31,8 @@ pub struct PublicFulfillmentRecovery {
     pub cod_return_count: i32,
     /// 该 recovery 冻结的 COD 退回上限。
     pub cod_return_limit: i32,
+    /// 是否已判定付款违约（逾期提醒后宽限期内仍未付款）；只用于判定，不公开判定时刻。
+    pub payment_defaulted: bool,
     /// 阻断码原值，只用于判定、不进入公开输出；付款提醒失败同样写它，因此只在撤销与退件阶段
     /// 生效。
     pub blocking_code: Option<String>,

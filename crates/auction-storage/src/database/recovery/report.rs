@@ -69,6 +69,7 @@ async fn postgres_report(
                recovery.reminder_limit,
                recovery.cod_return_count,
                recovery.cod_return_limit,
+               recovery.payment_default_at,
                recovery.custody_proof_kind,
                recovery.custody_proof_observed_at,
                recovery.blocking_code,
@@ -180,6 +181,8 @@ async fn postgres_report(
             reminder_limit: row.field("reminder_limit", "读取 recovery 提醒上限失败")?,
             cod_return_count: row.field("cod_return_count", "读取 recovery COD 退回次数失败")?,
             cod_return_limit: row.field("cod_return_limit", "读取 recovery COD 退回上限失败")?,
+            payment_default_at: row
+                .field("payment_default_at", "读取 recovery 付款违约时间失败")?,
             custody_proof_kind: row
                 .field("custody_proof_kind", "读取 recovery custody 证明类型失败")?,
             custody_proof_observed_at: row

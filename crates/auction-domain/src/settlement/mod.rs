@@ -33,8 +33,8 @@ pub use policy::{
     SettlementMode, SettlementPolicy,
 };
 pub use recovery_advance::{
-    RecoveryAdvance, RecoveryAdvanceError, RecoveryAdvanceFacts, RecoveryStage,
-    next_recovery_advance,
+    PaymentDefaultFacts, RecoveryAdvance, RecoveryAdvanceError, RecoveryAdvanceFacts,
+    RecoveryStage, next_recovery_advance, payment_default_due_at,
 };
 pub use returns::{
     DISPATCH_REFERENCE_LINE_PREFIX, FIRST_DISPATCH_NO, SETTLEMENT_RETURN_RESEND_LIMIT,

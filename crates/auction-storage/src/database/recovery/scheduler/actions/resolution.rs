@@ -234,22 +234,22 @@ pub(super) async fn complete_action_in_transaction(
         sqlx::query(
             r#"UPDATE public.settlement_recoveries AS recovery
                SET custody_proof_kind = CASE
-                       WHEN action.kind IN ('payment_reminder', 'buyer_blacklist')
+                       WHEN action.kind IN ('payment_reminder', 'buyer_blacklist', 'payment_recall')
                            THEN recovery.custody_proof_kind
                        ELSE $1
                    END,
                    custody_proof_reference = CASE
-                       WHEN action.kind IN ('payment_reminder', 'buyer_blacklist')
+                       WHEN action.kind IN ('payment_reminder', 'buyer_blacklist', 'payment_recall')
                            THEN recovery.custody_proof_reference
                        ELSE $2
                    END,
                    custody_proof_digest = CASE
-                       WHEN action.kind IN ('payment_reminder', 'buyer_blacklist')
+                       WHEN action.kind IN ('payment_reminder', 'buyer_blacklist', 'payment_recall')
                            THEN recovery.custody_proof_digest
                        ELSE $3
                    END,
                    custody_proof_observed_at = CASE
-                       WHEN action.kind IN ('payment_reminder', 'buyer_blacklist')
+                       WHEN action.kind IN ('payment_reminder', 'buyer_blacklist', 'payment_recall')
                            THEN recovery.custody_proof_observed_at
                        ELSE $4
                    END,

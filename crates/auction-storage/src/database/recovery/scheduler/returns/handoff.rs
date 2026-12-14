@@ -65,8 +65,8 @@ pub(crate) async fn handoff_recovery_return_in_tx(
 
     let recovery = sqlx::query(
         "SELECT id, world_id, equipment_id, payment_obligation_id, equipment_obligation_id,
-                return_mail_id, stage, cod_return_count, cod_return_limit, state_version,
-                created_at
+                return_mail_id, stage, cod_return_count, cod_return_limit, payment_default_at,
+                state_version, created_at
          FROM public.settlement_recoveries
          WHERE id = $1
          FOR UPDATE",
@@ -194,6 +194,7 @@ pub(crate) async fn handoff_recovery_return_in_tx(
         cod_return_limit: recovery.try_get("cod_return_limit")?,
         payment_obligation_id,
         equipment_obligation_id,
+        payment_default_at: recovery.try_get("payment_default_at")?,
         state_version: recovery.try_get("state_version")?,
         created_at: recovery.try_get("created_at")?,
     };

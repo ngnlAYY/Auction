@@ -214,6 +214,7 @@ mod tests {
             payment_deadline_at: read_at() + Duration::days(1) + Duration::milliseconds(750),
             cod_return_count,
             cod_return_limit: 3,
+            payment_defaulted: false,
             blocking_code: Some("recovery_delivery_failed".to_owned()),
             manual_reconcile: false,
             relisted: false,

@@ -182,7 +182,7 @@ pub(crate) async fn insert_sale(
 
 /// 已接受的系统 COD 退件；收件箱时间按调用方给出的分钟精度写入。入站展示快照记录系统发件人
 /// 与 `[RTS] ` + canonical 主题，恢复流程据此证明来源。
-async fn insert_return_mail(
+pub(crate) async fn insert_return_mail(
     pool: &PgPool,
     sale: &CodSale,
     external_mail_id: &str,
@@ -446,7 +446,11 @@ async fn blocked_return_audits(pool: &PgPool, recovery_id: Uuid) -> Vec<serde_js
 }
 
 /// 第 1 次退回已被取回（回收动作已满足）、等待重发 COD 的恢复事实；返回 recovery ID。
-async fn insert_reclaimed_cod(pool: &PgPool, sequence: i64, policy_version: i32) -> Uuid {
+pub(crate) async fn insert_reclaimed_cod(
+    pool: &PgPool,
+    sequence: i64,
+    policy_version: i32,
+) -> Uuid {
     let at = Timestamp::now() - Duration::hours(1);
     let sale = insert_sale(pool, sequence, at - Duration::hours(1), policy_version).await;
     let recovery_id = Uuid::new_v4();
@@ -1504,20 +1508,9 @@ async fn postgres_handoff_allows_round_two_and_three_after_consumption_and_rejec
 }
 
 /// `[ST-P2-8]`：`cod_return/seller.rs` 退回卖家收口同事务写入 `audit_records`。
-#[tokio::test]
-async fn postgres_cod_return_to_seller_writes_recovery_audit() {
-    let (_database, store) = support::TestDatabase::runtime().await;
-    let pool = store.postgres_pool();
-
-    let recovery_id = insert_reclaimed_cod(pool, 7_220_001, 1).await;
-    sqlx::query(
-        "UPDATE public.settlement_recoveries
-         SET cod_return_count = 3, cod_return_limit = 3
-         WHERE id = $1",
-    )
-    .bind(recovery_id)
-    .run(pool, "置为达到退回上限")
-    .await;
+/// 退回卖家所需的其余事实：已满足的买家拉黑动作、卖家货款的待发履约，以及补偿池冲正要读取的
+/// 场次与 lot 结算事实。
+pub(crate) async fn seed_seller_return_facts(pool: &PgPool, recovery_id: Uuid) {
     sqlx::query(
         "INSERT INTO public.settlement_recovery_actions
             (id, recovery_id, kind, ordinal, execution_state, state_version,
@@ -1577,6 +1570,23 @@ async fn postgres_cod_return_to_seller_writes_recovery_audit() {
     .bind(lot_id)
     .run(pool, "写入 lot 结算事实")
     .await;
+}
+
+#[tokio::test]
+async fn postgres_cod_return_to_seller_writes_recovery_audit() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+
+    let recovery_id = insert_reclaimed_cod(pool, 7_220_001, 1).await;
+    sqlx::query(
+        "UPDATE public.settlement_recoveries
+         SET cod_return_count = 3, cod_return_limit = 3
+         WHERE id = $1",
+    )
+    .bind(recovery_id)
+    .run(pool, "置为达到退回上限")
+    .await;
+    seed_seller_return_facts(pool, recovery_id).await;
 
     let advance = store
         .advance_due_cod_return(Timestamp::now())

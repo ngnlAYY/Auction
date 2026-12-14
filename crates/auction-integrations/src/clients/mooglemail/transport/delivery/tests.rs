@@ -581,17 +581,23 @@ fn send_decoding_rejects_shapes_outside_the_unified_judgement() {
         &["200", "100"],
     );
     assert!(decode_payload(&unsorted).is_err(), "恢复领取附件必须升序");
+    // 付款违约召回：Return 作用于 Sent 侧原邮件，带冻结资产且附件同样严格升序。
+    let recall = |attachments: &[&str]| {
+        asset_claim(
+            MailDeliveryOrigin::SettlementRecoveryAction,
+            "return",
+            recovery.clone(),
+            Uuid::new_v4(),
+            "4242",
+            attachments,
+        )
+    };
+    assert!(decode_payload(&recall(&["100", "200"])).is_ok());
+    assert!(decode_payload(&recall(&["200", "100"])).is_err(), "恢复召回附件必须升序");
     let lot_watch = Uuid::new_v4();
     let summary_command = Uuid::new_v4();
     let alert_batch = Uuid::new_v4();
     for (origin, operation, origin_id, command_id, external_mail_id) in [
-        (
-            MailDeliveryOrigin::SettlementRecoveryAction,
-            "return",
-            recovery,
-            Uuid::new_v4(),
-            "4242".to_owned(),
-        ),
         (
             MailDeliveryOrigin::LotWatch,
             "take",

@@ -4,8 +4,8 @@
 use auction_application::core::ApplicationFuture;
 use auction_application::core::{ApplicationError, RequestHash};
 use auction_application::recovery::{
-    RecoveryActionClaim, RecoveryActionOutcome, RecoveryCaseAdvance, RecoveryReturnAdvance,
-    RecoveryWorkStore,
+    RecoveryActionClaim, RecoveryActionOutcome, RecoveryCaseAdvance, RecoveryPaymentDefault,
+    RecoveryReturnAdvance, RecoveryWorkStore,
 };
 use auction_domain::CommandId;
 use auction_time::Timestamp;
@@ -20,11 +20,13 @@ use self::actions::resolution::{
 };
 use self::advance::advance_postgres;
 use self::mapping::valid_failure_code;
+use self::payment_default::declare_payment_default_postgres;
 use self::returns::record::record_return_postgres;
 use crate::database::DatabaseStore;
 mod actions;
 mod advance;
 mod mapping;
+mod payment_default;
 mod returns;
 pub(crate) use returns::{RecoveryHandoffError, handoff_recovery_return_in_tx};
 
@@ -66,6 +68,18 @@ impl RecoveryWorkStore for DatabaseStore {
                 return Err(repository_error("recovery Worker 时间无效").into());
             }
             advance_postgres(self.pool(), now).await.map_err(ApplicationError::from)
+        })
+    }
+
+    fn declare_due_payment_default(
+        &self,
+        now: Timestamp,
+    ) -> ApplicationFuture<'_, Option<RecoveryPaymentDefault>> {
+        Box::pin(async move {
+            if now.timestamp_nanos_opt().is_none() {
+                return Err(repository_error("recovery 付款违约判定时间无效").into());
+            }
+            declare_payment_default_postgres(self.pool(), now).await.map_err(ApplicationError::from)
         })
     }
 

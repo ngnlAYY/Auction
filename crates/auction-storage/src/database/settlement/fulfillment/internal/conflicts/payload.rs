@@ -403,9 +403,23 @@ mod tests {
         );
         assert!(!long.unrelated(), "超过 256 字节的 external_mail_id 必须按冲突失败关闭");
 
+        // 付款违约后的召回（恢复来源的 Return）在统一判定内：不涉及目标装备时可以排除，召回的
+        // 正是目标装备时必须进入冲突门，由召回动作的完成证明决定是否放行。
+        let recall = |attachments: &[&str]| {
+            asset_action(
+                "settlement_recovery_action",
+                "return",
+                canonical.clone(),
+                "4243",
+                attachments,
+            )
+        };
+        assert!(recall(&["7"]).unrelated());
+        assert!(!recall(&["424242"]).unrelated(), "召回目标装备的投递不能证明与装备无关");
+        assert!(!recall(&["9", "10"]).unrelated(), "恢复召回附件必须按字符串升序");
+
         let summary = Uuid::new_v4();
         for (origin, operation, origin_id, external_mail_id) in [
-            ("settlement_recovery_action", "return", canonical.clone(), "4243".to_owned()),
             (
                 "seller_summary",
                 "return",

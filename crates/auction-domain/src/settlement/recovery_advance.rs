@@ -4,6 +4,7 @@
 
 use auction_time::Timestamp;
 
+use crate::RecoveryPolicy;
 use crate::SettlementWorld;
 
 /// 恢复阶段闭集；与 `settlement_recoveries.stage` 的持久化取值一一对应，名称表由
@@ -62,6 +63,30 @@ pub enum RecoveryAdvanceError {
     ReminderLimitExceeded,
     #[error("recovery due case 状态不支持推进")]
     UnsupportedStage,
+}
+
+/// 付款违约判定所需的锁定事实；只对已进入 `payment_overdue` 且付款未成立的记录有意义，阶段与
+/// 付款状态由调用方在同一事务内核对。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaymentDefaultFacts {
+    /// 恢复记录当前的付款期限（COD 收回重寄后是重新起算的期限）。
+    pub payment_deadline_at: Timestamp,
+    /// 逾期提醒的发送证明时刻；提醒尚未寄出或无证明时为 `None`。
+    pub reminder_proven_at: Option<Timestamp>,
+    /// 买家账号当前仍可接收提醒；已拉黑的账号不会再寄提醒，不能让违约判定永远等待它。
+    pub buyer_remindable: bool,
+}
+
+/// 付款违约的生效时刻：提醒证明成立后再过宽限期；重寄后的新一轮期限晚于旧提醒时以期限为起点。
+/// 买家已无法提醒时从付款期限起算；仍可提醒而提醒尚无证明时返回 `None`，不提前判定。时间溢出
+/// 同样返回 `None`，调用方失败关闭。
+pub fn payment_default_due_at(facts: &PaymentDefaultFacts) -> Option<Timestamp> {
+    let anchor = match facts.reminder_proven_at {
+        Some(proven_at) => proven_at.max(facts.payment_deadline_at),
+        None if !facts.buyer_remindable => facts.payment_deadline_at,
+        None => return None,
+    };
+    anchor.checked_add_signed(RecoveryPolicy::payment_default_grace())
 }
 
 /// 计算下一次推进；同一组事实的结论唯一，且不依赖本地时区或调用顺序。
@@ -238,6 +263,29 @@ mod tests {
             next_recovery_advance(&never_overflow),
             Ok(RecoveryAdvance::RemindPayment { reminder_count: i32::MAX })
         );
+    }
+
+    #[test]
+    fn payment_default_waits_for_reminder_proof_then_grace() {
+        let deadline = at(10);
+        let grace = RecoveryPolicy::payment_default_grace();
+        assert_eq!(grace, auction_time::Duration::hours(24));
+        // 提醒证明晚于期限：从证明时刻起算。
+        let reminded = PaymentDefaultFacts {
+            payment_deadline_at: deadline,
+            reminder_proven_at: Some(at(12)),
+            buyer_remindable: true,
+        };
+        assert_eq!(payment_default_due_at(&reminded), Some(at(12) + grace));
+        // 重寄后的新期限晚于旧提醒：从期限起算，不凭旧提醒立即违约。
+        let resent = PaymentDefaultFacts { reminder_proven_at: Some(at(5)), ..reminded };
+        assert_eq!(payment_default_due_at(&resent), Some(deadline + grace));
+        // 仍可提醒但提醒尚无证明：不判定。
+        let unproven = PaymentDefaultFacts { reminder_proven_at: None, ..reminded };
+        assert_eq!(payment_default_due_at(&unproven), None);
+        // 买家已无法提醒：从期限起算。
+        let unreachable = PaymentDefaultFacts { buyer_remindable: false, ..unproven };
+        assert_eq!(payment_default_due_at(&unreachable), Some(deadline + grace));
     }
 
     #[test]

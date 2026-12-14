@@ -1,9 +1,9 @@
-//! 未付款 COD 被退回后的重发与达到冻结上限的收口。
+//! 未付款 COD 被退回后的重发，以及达到冻结上限或付款违约的收口。
 //!
-//! 未达 recovery 冻结的退回上限：把原 COD 投递重置为 pending 并重新排队履约，沿用原金额与装备，
-//! 付款窗口按冻结的恢复策略版本重新起算；
-//! 达到冻结上限：为卖家建立 withdrawn_return 义务把装备寄回，并把原 COD 与卖家收款按失败收口；
-//! 成交随之撤销，同事务冲正补偿池。
+//! 未达 recovery 冻结的退回上限且未违约：把原 COD 投递重置为 pending 并重新排队履约，沿用原金额
+//! 与装备，付款窗口按冻结的恢复策略版本重新起算；
+//! 达到冻结上限，或付款已违约（原付款邮件被召回）：不再重寄，为卖家建立 withdrawn_return 义务把
+//! 装备寄回，并把原 COD 与卖家收款按失败收口；成交随之撤销，同事务冲正补偿池。
 //! 两条路径都以当前退件与 Take 为依据，先按与 Admin 确认同一谓词核对退件能否把原 COD 的每一次
 //! 可能外达发送逐一归属；不成立时以阻断码 `send_unattributed` 停下，什么都不收口、不重寄。已阻断的
 //! 记录按固定间隔由机器复核：新的持久事实（例如 Sent 观察到的远端 MID）让归属成立时解除阻断并在
@@ -53,7 +53,8 @@ async fn advance_cod_return_postgres_once(
                   recovery.auction_id,
                   recovery.world_id,
                   recovery.cod_return_count,
-                  recovery.cod_return_limit
+                  recovery.cod_return_limit,
+                  recovery.payment_default_at IS NOT NULL AS payment_defaulted
            FROM public.settlement_recoveries AS recovery
            WHERE recovery.stage = 'reclaiming'
              AND recovery.world_id = 'main'
@@ -70,7 +71,8 @@ async fn advance_cod_return_postgres_once(
                    AND reclaim.execution_state = 'satisfied'
              )
              AND (
-                 recovery.cod_return_count < recovery.cod_return_limit
+                 (recovery.cod_return_count < recovery.cod_return_limit
+                  AND recovery.payment_default_at IS NULL)
                  OR EXISTS (
                      SELECT 1
                      FROM public.settlement_recovery_actions AS blacklist
@@ -100,6 +102,8 @@ async fn advance_cod_return_postgres_once(
         candidate_scope.try_get("cod_return_count").map_err(map_sql_error)?;
     let candidate_return_limit: i32 =
         candidate_scope.try_get("cod_return_limit").map_err(map_sql_error)?;
+    let candidate_defaulted: bool =
+        candidate_scope.try_get("payment_defaulted").map_err(map_sql_error)?;
     if !(1..=10).contains(&candidate_return_limit)
         || candidate_return_count > candidate_return_limit
     {
@@ -107,7 +111,7 @@ async fn advance_cod_return_postgres_once(
     }
 
     // 与确认命令一致的全局锁序：先锁补偿池（需要退回卖家冲正时）、世界、拍卖，最后锁恢复记录本身。
-    let pool_locked = if candidate_return_count >= candidate_return_limit {
+    let pool_locked = if candidate_defaulted || candidate_return_count >= candidate_return_limit {
         crate::database::settlement::compensation_reversal::lock_pool(&mut transaction)
             .await
             .map_err(map_reversal_error)?;
@@ -128,6 +132,7 @@ async fn advance_cod_return_postgres_once(
                   recovery.cod_return_count,
                   recovery.cod_return_limit,
                   recovery.policy_version,
+                  recovery.payment_default_at,
                   recovery.state_version,
                   recovery.blocking_code IS NOT NULL AS blocked
            FROM public.settlement_recoveries AS recovery
@@ -147,7 +152,8 @@ async fn advance_cod_return_postgres_once(
                    AND reclaim.execution_state = 'satisfied'
              )
              AND (
-                 recovery.cod_return_count < recovery.cod_return_limit
+                 (recovery.cod_return_count < recovery.cod_return_limit
+                  AND recovery.payment_default_at IS NULL)
                  OR EXISTS (
                      SELECT 1
                      FROM public.settlement_recovery_actions AS blacklist
@@ -181,7 +187,12 @@ async fn advance_cod_return_postgres_once(
     if !(1..=10).contains(&cod_return_limit) || cod_return_count > cod_return_limit {
         return Err(RecoveryCommandError::InvalidStoredResult);
     }
-    if cod_return_count >= cod_return_limit && !pool_locked {
+    // 违约的记录不再重寄：买家已错过提醒后的宽限期，原付款邮件由 Bot 召回，与达到退回上限同样
+    // 收口。两次读取之间才出现的收口条件没有持有补偿池锁，按过期状态重试。
+    let payment_default_at: Option<Timestamp> =
+        candidate.try_get("payment_default_at").map_err(map_sql_error)?;
+    let returns_to_seller = payment_default_at.is_some() || cod_return_count >= cod_return_limit;
+    if returns_to_seller && !pool_locked {
         return Err(RecoveryCommandError::StaleState);
     }
     let policy_version: i32 = candidate.try_get("policy_version").map_err(map_sql_error)?;
@@ -223,7 +234,7 @@ async fn advance_cod_return_postgres_once(
         }
     }
 
-    let (stage, resolution, next_state_version) = if cod_return_count < cod_return_limit {
+    let (stage, resolution, next_state_version) = if !returns_to_seller {
         // 冻结版本未知或截止溢出是持久事实无效：在任何写入前失败关闭，不能退化为 StaleState。
         let payment_deadline_at = recovery_payment_timeout(policy_version)
             .and_then(|timeout| now.checked_add_signed(timeout))
@@ -251,6 +262,7 @@ async fn advance_cod_return_postgres_once(
                 equipment_id,
                 cod_return_count,
                 cod_return_limit,
+                payment_default_at,
             },
         )
         .await?

@@ -172,6 +172,10 @@ pub(super) fn post_allowed(
         MoogleMailOperation::Detail => {
             matches!(form_operation, MoogleMailOperation::ReturnMessage | MoogleMailOperation::Take)
         }
+        // 发件人在 Sent 详情页召回未取走的邮件，沿用同一个 return_mail 表单动作。
+        MoogleMailOperation::SentDetail => {
+            matches!(form_operation, MoogleMailOperation::ReturnMessage)
+        }
         MoogleMailOperation::InventoryOrganize => matches!(
             form_operation,
             MoogleMailOperation::EquipmentUnstore | MoogleMailOperation::EquipmentUnlock

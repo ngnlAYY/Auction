@@ -300,6 +300,7 @@ mod tests {
                 + Duration::days(1),
             cod_return_count: 0,
             cod_return_limit: 0,
+            payment_defaulted: false,
             blocking_code: None,
             manual_reconcile: false,
             relisted: false,

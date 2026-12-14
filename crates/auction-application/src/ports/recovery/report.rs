@@ -40,6 +40,8 @@ pub struct RecoveryReportEntry {
     /// 已计入的 COD 退回次数与冻结上限；决定确认是否须先完成买家拉黑。
     pub cod_return_count: i32,
     pub cod_return_limit: i32,
+    /// 付款违约判定时刻；违约后不重寄，退件收回后直接拉黑并退回卖家 / 等待取消确认。
+    pub payment_default_at: Option<Timestamp>,
     pub custody_proof_kind: Option<String>,
     pub custody_proof_observed_at: Option<Timestamp>,
     pub blocking_code: Option<String>,
@@ -84,16 +86,19 @@ pub trait RecoveryReportReader: Send + Sync {
 /// - `reclaimed`（main）：未达冻结上限的退回由系统自动重寄，只有达到上限后才可确认，始终要求
 ///   既定拉黑已完成；
 /// - `cancelled`（isekai）：载体没有自动重寄，载体收回证明成立后即可由 Admin 收口；退回次数未达
-///   冻结上限时不拉黑（不改变冻结的处罚阈值），达到上限仍要求既定拉黑已完成；
+///   冻结上限时不拉黑（不改变冻结的处罚阈值），达到上限或买家已付款违约时仍要求既定拉黑已完成；
 /// - `equipment_recovered`：买方已付款，不涉及拉黑。
 pub fn recovery_confirmation_requires_blacklist(
     action: RecoveryConfirmationAction,
     cod_return_count: i32,
     cod_return_limit: i32,
+    payment_defaulted: bool,
 ) -> bool {
     match action {
         RecoveryConfirmationAction::Reclaimed => true,
-        RecoveryConfirmationAction::Cancelled => cod_return_count >= cod_return_limit,
+        RecoveryConfirmationAction::Cancelled => {
+            payment_defaulted || cod_return_count >= cod_return_limit
+        }
         RecoveryConfirmationAction::EquipmentRecovered => false,
     }
 }
@@ -157,6 +162,7 @@ pub fn allowed_recovery_commands(entry: &RecoveryReportEntry) -> Vec<String> {
                     action,
                     entry.cod_return_count,
                     entry.cod_return_limit,
+                    entry.payment_default_at.is_some(),
                 ) =>
         {
             vec![action.as_str().to_owned()]
@@ -217,6 +223,7 @@ mod tests {
             reminder_limit: 1,
             cod_return_count: count,
             cod_return_limit: limit,
+            payment_default_at: None,
             custody_proof_kind: Some("delivery_recovery_take_succeeded".to_owned()),
             custody_proof_observed_at: Some(at),
             blocking_code: None,
@@ -236,23 +243,43 @@ mod tests {
             assert!(recovery_confirmation_requires_blacklist(
                 RecoveryConfirmationAction::Reclaimed,
                 count,
-                limit
+                limit,
+                false
             ));
             assert!(!recovery_confirmation_requires_blacklist(
                 RecoveryConfirmationAction::EquipmentRecovered,
                 count,
-                limit
+                limit,
+                true
             ));
             assert_eq!(
                 recovery_confirmation_requires_blacklist(
                     RecoveryConfirmationAction::Cancelled,
                     count,
-                    limit
+                    limit,
+                    false
                 ),
                 count >= limit,
                 "count={count} limit={limit}"
             );
+            // 付款违约后取消成交始终要求既定拉黑已完成，与退回次数无关。
+            assert!(recovery_confirmation_requires_blacklist(
+                RecoveryConfirmationAction::Cancelled,
+                count,
+                limit,
+                true
+            ));
         }
+    }
+
+    #[test]
+    fn payment_default_cancel_button_waits_for_the_blacklist() {
+        let take = || vec![action("cancel_carrier_take", "satisfied")];
+        let mut defaulted = entry("isekai", 1, 3, take());
+        defaulted.payment_default_at = Some(observed());
+        assert!(allowed_recovery_commands(&defaulted).is_empty());
+        defaulted.actions.push(action("buyer_blacklist", "satisfied"));
+        assert_eq!(allowed_recovery_commands(&defaulted), ["cancelled"]);
     }
 
     #[test]

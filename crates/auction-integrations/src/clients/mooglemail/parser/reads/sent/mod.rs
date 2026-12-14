@@ -14,6 +14,7 @@ use crate::clients::mooglemail::{MoogleMailError, MoogleMailOperation, MoogleMai
 use crate::safe_diagnostics;
 
 mod detail;
+mod recall;
 
 impl MoogleMailParser {
     /// 解析一页 Sent，去重已见 MID；非空页若全部重复仍按协议漂移处理。

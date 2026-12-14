@@ -9,6 +9,9 @@ use uuid::Uuid;
 use super::mapping::map_due_recovery_row;
 use super::mapping::map_storage_error;
 use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::recovery::scheduler::payment_default::{
+    RecallClosure, close_payment_recall, lift_recall_block,
+};
 use crate::database::recovery::scheduler::repository_error;
 
 #[derive(Debug)]
@@ -31,7 +34,7 @@ pub(super) struct DueRecoveryRow {
 const PAYMENT_MAIL_UNPROVEN_RETRY_MINUTES: i64 = 15;
 
 #[derive(Debug, thiserror::Error)]
-enum AdvanceError {
+pub(super) enum AdvanceError {
     #[error(transparent)]
     Sqlx(#[from] sqlx::Error),
     #[error(transparent)]
@@ -39,11 +42,11 @@ enum AdvanceError {
 }
 
 impl AdvanceError {
-    fn retryable(&self) -> bool {
+    pub(super) fn retryable(&self) -> bool {
         matches!(self, Self::Sqlx(error) if crate::database::observed_serialization_conflict(error))
     }
 
-    fn into_repository(self) -> auction_application::core::RepositoryError {
+    pub(super) fn into_repository(self) -> auction_application::core::RepositoryError {
         match self {
             Self::Sqlx(error) => map_storage_error(error),
             Self::Repo(error) => error,
@@ -253,6 +256,21 @@ async fn advance_postgres_once(
         }
     }
 
+    // 付款成立即取代召回：尚未完成的 payment_recall 同事务收口，它留下的阻断与人工核对指针一并
+    // 解除；否则已完成或进入交付的记录会带着无法再执行的召回与清不掉的失败告警。
+    if payment_satisfied
+        && row.stage == "payment_overdue"
+        && close_payment_recall::<AdvanceError>(
+            &mut transaction,
+            row.id,
+            RecallClosure::PaymentObserved,
+            now,
+        )
+        .await?
+    {
+        lift_recall_block(&mut transaction, row.id).await?;
+    }
+
     let recovery_id: Uuid = updated.try_get("id")?;
     let stage: String = updated.try_get("stage")?;
     let reminder_count: i32 = updated.try_get("reminder_count")?;
@@ -289,7 +307,7 @@ async fn advance_postgres_once(
     }))
 }
 
-async fn insert_advance_audit(
+pub(super) async fn insert_advance_audit(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     recovery_id: Uuid,
     occurred_at: Timestamp,

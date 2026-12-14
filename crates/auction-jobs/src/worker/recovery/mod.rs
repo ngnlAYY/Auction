@@ -21,14 +21,14 @@ mod settlement_returns;
 
 use actions::process_actions;
 use assets::reconcile_assets;
-use cases::advance_cases;
+use cases::{advance_cases, declare_payment_defaults};
 use health::refresh_health;
 use resolutions::{advance_cod_returns, advance_relists, complete_refunds};
 use returns::record_returns;
 use settlement_returns::advance_settlement_returns;
 
-/// 立即依次推进 health、资产对账、case、return、结算退件案件、action、COD return、relist 与
-/// refund，随后按旧版 cadence 重试。
+/// 立即依次推进 health、资产对账、case、return、结算退件案件、付款违约判定、action、COD return、
+/// relist 与 refund，随后按旧版 cadence 重试。
 pub(super) async fn run_loop<C>(
     worker: Arc<PersistentWorker<C>>,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
@@ -112,6 +112,8 @@ where
     advance_cases(worker, &mut batch_result).await;
     record_returns(worker, &mut batch_result).await;
     advance_settlement_returns(worker, &mut batch_result).await;
+    // 违约判定排在退件消费之后：买家已自行退回的邮件先按普通退件处理，不再发起召回。
+    declare_payment_defaults(worker, &mut batch_result).await;
     process_actions(worker, &mut batch_result).await;
     advance_cod_returns(worker, &mut batch_result).await;
     advance_relists(worker, &mut batch_result).await;

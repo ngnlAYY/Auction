@@ -68,8 +68,22 @@ async fn claim_action_in_transaction(
                   recovery.world_id,
                   recovery.winner_user_id AS buyer_user_id,
                   recovery.payment_obligation_id,
-                  source_mail.external_mail_id AS source_external_mail_id,
-                  recipient.username AS recipient_player_name,
+                  -- 召回的目标是原付款邮件的 Sent MID：投递准备后以其冻结载荷为准，之前取付款投递
+                  -- 的发送回执。
+                  COALESCE(
+                      source_mail.external_mail_id,
+                      CASE WHEN action.kind = 'payment_recall' THEN COALESCE(
+                          recall_d.payload ->> 'external_mail_id',
+                          substring(payment_d.external_reference
+                                    from '^mooglemail:main:send:([0-9]{1,20})$')
+                      ) END
+                  ) AS source_external_mail_id,
+                  -- 召回核对的是原付款邮件寄出时冻结的收件人，买家之后改名不影响；其余动作取当前
+                  -- 用户名。
+                  CASE WHEN action.kind = 'payment_recall'
+                       THEN COALESCE(recall_d.recipient, payment_d.recipient)
+                       ELSE recipient.username
+                  END AS recipient_player_name,
                   COALESCE(recipient.status = 'active', false) AS recipient_eligible,
                   COALESCE(recipient.state_version, 0) AS recipient_state_version
            FROM public.settlement_recovery_actions AS action
@@ -79,12 +93,21 @@ async fn claim_action_in_transaction(
                ON source_mail.id = action.source_mail_id
            LEFT JOIN public.users AS recipient
                ON recipient.id = recovery.winner_user_id
+           LEFT JOIN public.deliveries AS recall_d
+               ON recall_d.id = action.delivery_id
+              AND action.kind = 'payment_recall'
+           LEFT JOIN public.settlement_obligation_fulfillments AS payment_f
+               ON payment_f.obligation_id = recovery.payment_obligation_id
+              AND action.kind = 'payment_recall'
+           LEFT JOIN public.deliveries AS payment_d
+               ON payment_d.id = payment_f.delivery_id
            WHERE action.kind IN (
                      'payment_reminder',
                      'reclaim_equipment_take',
                      'cancel_carrier_take',
                      'recover_equipment_take',
-                     'buyer_blacklist'
+                     'buyer_blacklist',
+                     'payment_recall'
                  )
              AND action.execution_state IN ('pending', 'prepared', 'enqueued')
              AND recovery.stage <> 'completed'
@@ -98,6 +121,20 @@ async fn claim_action_in_transaction(
                        AND prerequisite.ordinal = 1
                        AND prerequisite.kind IN ('reclaim_equipment_take', 'cancel_carrier_take')
                        AND prerequisite.execution_state = 'satisfied'
+                 )
+             )
+             -- 召回只在仍逾期且没有退件时发起；已排队的投递任何未完成阶段都要观察结果。目标 MID
+             -- 无法确定的召回不领取而不是报错，避免占住 LIMIT 1 队头（不变量 6）。
+             AND (
+                 action.kind <> 'payment_recall'
+                 OR (
+                     (action.execution_state = 'enqueued'
+                      OR (recovery.stage = 'payment_overdue' AND recovery.return_mail_id IS NULL))
+                     AND COALESCE(
+                             recall_d.payload ->> 'external_mail_id',
+                             substring(payment_d.external_reference
+                                       from '^mooglemail:main:send:([0-9]{1,20})$')
+                         ) IS NOT NULL
                  )
              )
              AND (action.claim_token IS NULL OR action.claim_expires_at <= (SELECT at FROM sql_clock))
@@ -153,6 +190,7 @@ async fn claim_action_in_transaction(
                 | "cancel_carrier_take"
                 | "recover_equipment_take"
                 | "buyer_blacklist"
+                | "payment_recall"
         )
         || !matches!(execution_state.as_str(), "pending" | "prepared" | "enqueued")
         || (execution_state == "enqueued" && delivery_id.is_none_or(|value| value.is_nil()))
@@ -192,6 +230,11 @@ async fn claim_action_in_transaction(
             || source_external_mail_id
                 .as_deref()
                 .is_none_or(|value| !valid_external_reference(value))))
+        || (kind == "payment_recall"
+            && (source_mail_id.is_some()
+                || source_external_mail_id
+                    .as_deref()
+                    .is_none_or(|value| !valid_external_reference(value))))
         || (kind == "buyer_blacklist"
             && (source_mail_id.is_some()
                 || source_external_mail_id.is_some()
@@ -205,7 +248,8 @@ async fn claim_action_in_transaction(
         return Err(repository_error("recovery action 持久化事实无效").into());
     }
     let world_id = match kind.as_str() {
-        "payment_reminder" => "main".to_owned(),
+        // 付款邮件（含 isekai 的载体 COD）一律由 main 账号寄出，提醒与召回都在 main 执行。
+        "payment_reminder" | "payment_recall" => "main".to_owned(),
         "cancel_carrier_take" => {
             if recovery_world_id != "isekai" {
                 return Err(repository_error("recovery carrier action 世界不匹配").into());

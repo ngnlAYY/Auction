@@ -24,6 +24,8 @@ pub(super) struct RecoveryReturnRow {
     pub(super) cod_return_limit: i32,
     pub(super) payment_obligation_id: Uuid,
     pub(super) equipment_obligation_id: Option<Uuid>,
+    /// 付款违约时刻；已违约的记录在原付款邮件退回后同样拉黑买家。
+    pub(super) payment_default_at: Option<Timestamp>,
     pub(super) state_version: i64,
     pub(super) created_at: Timestamp,
 }

@@ -219,6 +219,7 @@ pub(super) fn valid_recovery_report(report: &RecoveryReport, auction_id: Uuid) -
             || !(1..=10).contains(&recovery.cod_return_limit)
             || recovery.cod_return_count < 0
             || recovery.cod_return_count > recovery.cod_return_limit
+            || recovery.payment_default_at.is_some_and(|at| !valid_report_time(at))
             || !valid_report_time(recovery.updated_at)
             || recovery.blocking_code.as_ref().is_some_and(std::string::String::is_empty)
             || recovery.send_attribution_blocker.as_deref().is_some_and(|blocker| {
@@ -244,6 +245,7 @@ pub(super) fn valid_recovery_report(report: &RecoveryReport, auction_id: Uuid) -
                         | "cancel_carrier_take"
                         | "recover_equipment_take"
                         | "buyer_blacklist"
+                        | "payment_recall"
                 )
                 || !matches!(
                     action.state.as_str(),
@@ -312,6 +314,7 @@ mod tests {
                 reminder_limit: 1,
                 cod_return_count: 3,
                 cod_return_limit: 3,
+                payment_default_at: None,
                 custody_proof_kind: Some("delivery_recovery_take_succeeded".to_owned()),
                 custody_proof_observed_at: Some(observed),
                 blocking_code: Some("send_unattributed".to_owned()),

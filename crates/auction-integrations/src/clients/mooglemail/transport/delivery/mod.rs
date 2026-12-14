@@ -28,6 +28,7 @@ mod credentials;
 mod disposition;
 mod messages;
 mod notice;
+mod recall;
 mod settlement_secrets;
 #[cfg(test)]
 mod tests;
@@ -154,6 +155,20 @@ impl MoogleMailDeliveryTransport {
         }
         let (payload, world) = decode_payload(&claim)?;
         match payload.operation.as_str() {
+            // 付款违约召回：原邮件在 Bot 自己的 Sent 侧，走 Sent 详情召回而非入站退回。
+            "return" if claim.origin_kind == "settlement_recovery_action" => {
+                self.recall_sent_mail(
+                    &claim,
+                    &payload.external_mail_id,
+                    world,
+                    ActionExpectation {
+                        credits: payload.credits,
+                        cod: payload.cod,
+                        attachment_ids: payload.attachment_ids,
+                    },
+                )
+                .await
+            }
             "return" => {
                 let session = self
                     .credentials

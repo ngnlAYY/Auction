@@ -48,12 +48,23 @@ pub struct RecoveryReturnAdvance {
     pub recorded_at: Timestamp,
 }
 
+/// Worker 判定一条恢复记录付款违约后返回的安全摘要；违约时刻、召回动作与审计已同事务写入。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecoveryPaymentDefault {
+    pub recovery_id: SettlementId,
+    pub state_version: i64,
+    pub declared_at: Timestamp,
+}
+
 /// Worker 领取的一条 recovery action。
-/// `recipient` 可能为空，表示 Users owner 没有可用的 MM 收件人名称；这种确定性事实必须进入
-/// manual reconcile，而不能由 Worker 猜测收件人或静默丢弃 action。`recipient_eligible` 是
-/// Users owner 在同一读取投影中给出的 active 状态；prepare/activation 前必须为 true，已经
-/// enqueued 的 action 观察结果时不再用它回滚外部事实。`recipient_state_version` 用于校验
-/// 这份 Users 安全投影确实来自有效的用户事实。
+/// `recipient` 是买家当前的 MM 名称，可能为空，表示 Users owner 没有可用名称；这种确定性事实必须
+/// 进入 manual reconcile，而不能由 Worker 猜测或静默丢弃 action。`recipient_eligible` 是 Users
+/// owner 在同一读取投影中给出的 active 状态：只约束寄给买家的付款提醒（prepare/activation 前必须
+/// 为 true）；收回退件与召回付款邮件操作的是 Bot 自己的邮箱，不受买家状态影响——买家被拉黑后其
+/// 名下其他恢复记录仍须收回。已经 enqueued 的 action 观察结果时不再用它回滚外部事实。
+/// `recipient_state_version` 用于校验这份 Users 安全投影确实来自有效的用户事实。
+/// `source_external_mail_id` 是动作作用的邮件：收回动作为已消费退件的入站 MID，`payment_recall`
+/// 为原付款邮件的 Sent MID。
 /// `Debug` 隐去 `recipient` 与 `claim_token`。
 #[derive(Clone, PartialEq, Eq)]
 pub struct RecoveryActionClaim {
@@ -153,6 +164,14 @@ pub trait RecoveryWorkStore: Send + Sync {
         now: Timestamp,
     ) -> ApplicationFuture<'_, Option<RecoveryCaseAdvance>>;
 
+    /// 判定一条到期的付款违约：`payment_overdue` 的记录在逾期提醒寄出后宽限期内仍未付款时，
+    /// 同事务写入违约时刻并创建 `payment_recall` 动作（召回原付款邮件）。对全部已冻结策略版本
+    /// 生效；没有到期记录时返回 `None`。
+    fn declare_due_payment_default(
+        &self,
+        now: Timestamp,
+    ) -> ApplicationFuture<'_, Option<RecoveryPaymentDefault>>;
+
     /// 领取一条 payment reminder 或后续 recovery action；返回值必须来自数据库 fence。
     fn claim_due_action(
         &self,
@@ -229,7 +248,8 @@ pub trait RecoveryResolutionStore: Send + Sync {
         now: Timestamp,
     ) -> ApplicationFuture<'_, Option<RecoveryResolutionAdvance>>;
 
-    /// 推进已取回装备的 COD 退回：前两次重发 COD，第三次把装备退回卖家并收口原成交。
+    /// 推进已取回装备的 COD 退回：未达冻结上限时重发 COD；达到上限或买家已付款违约时把装备
+    /// 退回卖家并收口原成交。
     fn advance_due_cod_return(
         &self,
         now: Timestamp,

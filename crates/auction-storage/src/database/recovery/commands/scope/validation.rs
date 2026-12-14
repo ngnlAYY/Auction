@@ -86,12 +86,13 @@ pub(in crate::database::recovery::commands) fn validate_actions<'a>(
     {
         return Err(RecoveryCommandError::EvidenceUnresolved);
     }
-    // 与 Admin 确认按钮同一规则：isekai 取消在退回次数未达冻结上限时不要求拉黑，达到上限与
-    // main 收回仍要求既定拉黑已完成（冻结的处罚阈值不变，不变量 10）。
+    // 与 Admin 确认按钮同一规则：isekai 取消在退回次数未达冻结上限且未违约时不要求拉黑；达到
+    // 上限、付款违约与 main 收回都要求既定拉黑已完成。
     if recovery_confirmation_requires_blacklist(
         requested,
         recovery.cod_return_count,
         recovery.cod_return_limit,
+        recovery.payment_default_at.is_some(),
     ) && !blacklist_satisfied
     {
         return Err(RecoveryCommandError::NotConfirmable);

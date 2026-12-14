@@ -77,6 +77,13 @@ async fn postgres_migration_118_preserves_proven_scheduled_relist_event_origin()
     let database = support::TestDatabase::create_empty().await.expect("新建空库");
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
     postgres_migrate_to(maintenance.postgres_pool(), 117).await.expect("迁移到 000117");
+    // 恢复命令的当前代码读取 000164 才加入的违约时刻列。本用例只借当前代码在 117 的结构上产生
+    // 历史事实，先由维护账号补上该列；它不参与 118 的验证，用例之后也不再迁移到 164。
+    sqlx::query(
+        "ALTER TABLE public.settlement_recoveries ADD COLUMN payment_default_at timestamptz",
+    )
+    .run(maintenance.postgres_pool(), "补上当前代码读取的违约时刻列")
+    .await;
 
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();

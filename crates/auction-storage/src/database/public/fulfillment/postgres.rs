@@ -110,6 +110,7 @@ pub(super) async fn list(
             recovery.payment_deadline_at AS recovery_payment_deadline_at,
             recovery.cod_return_count AS recovery_cod_return_count,
             recovery.cod_return_limit AS recovery_cod_return_limit,
+            recovery.payment_default_at IS NOT NULL AS recovery_payment_defaulted,
             recovery.blocking_code AS recovery_blocking_code,
             recovery.manual_reconcile_delivery_id IS NOT NULL AS recovery_manual_reconcile,
             recovery.relisted_lot_id IS NOT NULL AS recovery_relisted
@@ -241,6 +242,8 @@ fn map_recovery(row: &PgRow) -> Result<Option<PublicFulfillmentRecovery>, Applic
         payment_deadline_at,
         cod_return_count,
         cod_return_limit,
+        payment_defaulted: row
+            .field("recovery_payment_defaulted", "读取公开履约付款违约标记失败")?,
         blocking_code: row.field("recovery_blocking_code", "读取公开履约 recovery 阻断失败")?,
         manual_reconcile: row.field("recovery_manual_reconcile", "读取公开履约人工对账标记失败")?,
         relisted: row.field("recovery_relisted", "读取公开履约重挂标记失败")?,

@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::recovery::scheduler::mapping::valid_external_reference;
+use crate::database::recovery::scheduler::payment_default::{RecallClosure, close_payment_recall};
 use crate::database::recovery::scheduler::repository_error;
 use crate::database::recovery::scheduler::returns::action::{
     RecoveryActionError, insert_recovery_action,
@@ -64,6 +65,7 @@ async fn record_return_postgres_once(
                   recovery.cod_return_limit,
                   recovery.payment_obligation_id,
                   recovery.equipment_obligation_id,
+                  recovery.payment_default_at,
                   recovery.state_version,
                   recovery.created_at
            FROM public.settlement_recoveries AS recovery
@@ -84,10 +86,20 @@ async fn record_return_postgres_once(
                  OR (recovery.return_mail_id = inbound.id AND handoff.id IS NOT NULL)
              )
              AND recovery.stage <> 'completed'
-             -- 带人工核对投递指针的记录不自动推进：相符退件的 UPDATE 会清空阻断码而指针仍在，
-             -- 违反 settlement_recoveries_check9（23514）并让该行每轮占住 LIMIT 1 队头（不变量 6）。
+             -- 带人工核对投递指针的记录不自动推进：指针属于别的动作时，退件不能替它作出结论。
              -- 退件保持未消费；管理员经 delivery_retry 清掉阻断与指针后由本函数照常消费。
-             AND recovery.manual_reconcile_delivery_id IS NULL
+             -- 唯一例外是指针属于本记录的召回动作：原付款邮件的退件到达即是召回的结果（维护者
+             -- 手工召回或买家自行退回同理），照常消费并在下面的 UPDATE 中清空指针。
+             AND (
+                 recovery.manual_reconcile_delivery_id IS NULL
+                 OR EXISTS (
+                     SELECT 1
+                     FROM public.settlement_recovery_actions AS recall
+                     WHERE recall.recovery_id = recovery.id
+                       AND recall.kind = 'payment_recall'
+                       AND recall.delivery_id = recovery.manual_reconcile_delivery_id
+                 )
+             )
              AND inbound.mail_kind = 'delivery'
              AND inbound.status = 'accepted'
              AND inbound.received_at <= $1
@@ -204,6 +216,9 @@ async fn record_return_postgres_once(
                return_external_mail_id = $2,
                stage = 'reclaiming',
                blocking_code = $3,
+               -- 候选条件保证指针为空或属于召回动作；阻断码可能被清空，指针必须一并清空
+               -- （settlement_recoveries_check9）。
+               manual_reconcile_delivery_id = NULL,
                cod_return_count = $4,
                resolution = NULL,
                relisted_auction_id = NULL,
@@ -259,6 +274,18 @@ async fn record_return_postgres_once(
         .record_audit_failure()?;
     }
 
+    // 原付款邮件已退回 Bot：召回动作同事务收口，不再等待 Sent 侧观察；证据不符的退件同样让召回
+    // 失去对象，后续由人工核对接管。
+    if row.returned_obligation_id == row.payment_obligation_id {
+        close_payment_recall::<RecoveryActionError>(
+            &mut transaction,
+            row.recovery_id,
+            RecallClosure::ReturnRecorded { return_external_mail_id: &row.return_external_mail_id },
+            now,
+        )
+        .await?;
+    }
+
     let mut action_kinds = Vec::new();
     if let Some(expected) = expected.filter(|_| blocking_code.is_none()) {
         insert_recovery_action(
@@ -279,14 +306,21 @@ async fn record_return_postgres_once(
         .await?;
         action_kinds.push(expected.kind.to_owned());
 
-        // 达到该 recovery 冻结的退回上限时拉黑买家，并把实际次数写入公开理由。
-        if next_return_count >= row.cod_return_limit
+        // 付款违约，或达到该 recovery 冻结的退回上限时拉黑买家：违约用固定的公开理由，退回达到
+        // 上限把实际次数写入公开理由。
+        let defaulted = row.payment_default_at.is_some();
+        if (defaulted || next_return_count >= row.cod_return_limit)
             && matches!(expected.kind, "reclaim_equipment_take" | "cancel_carrier_take")
         {
-            let reason = auction_application::admin::recovery_buyer_blacklist_reason(
-                u32::try_from(next_return_count)
-                    .map_err(|_| repository_error("recovery COD 退回次数无效"))?,
-            );
+            let reason = if defaulted {
+                auction_application::admin::RECOVERY_BUYER_BLACKLIST_PAYMENT_DEFAULT_REASON
+                    .to_owned()
+            } else {
+                auction_application::admin::recovery_buyer_blacklist_reason(
+                    u32::try_from(next_return_count)
+                        .map_err(|_| repository_error("recovery COD 退回次数无效"))?,
+                )
+            };
             insert_recovery_action(
                 &mut transaction,
                 RecoveryActionInsert {

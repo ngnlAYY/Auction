@@ -36,6 +36,8 @@ pub(in crate::database::recovery::commands) struct RecoveryRow {
     /// 已计入的 COD 退回次数与冻结上限；决定确认是否须先完成拉黑。
     pub(in crate::database::recovery::commands) cod_return_count: i32,
     pub(in crate::database::recovery::commands) cod_return_limit: i32,
+    /// 付款违约时刻；违约后的取消确认同样须先完成拉黑。
+    pub(in crate::database::recovery::commands) payment_default_at: Option<Timestamp>,
     pub(in crate::database::recovery::commands) created_at: Timestamp,
 }
 

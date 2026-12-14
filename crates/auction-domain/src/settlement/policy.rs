@@ -33,6 +33,8 @@ const MAX_COD_RETURN_LIMIT: u32 = 10;
 const RECOVERY_V1_PAYMENT_TIMEOUT: Duration = Duration::days(7);
 /// 恢复策略 v2 的付款期限：24 小时，供赛季前场次在 isekai 关服换季前完成付款与交付。
 pub(crate) const RECOVERY_V2_PAYMENT_TIMEOUT: Duration = Duration::hours(24);
+/// 付款违约宽限期：逾期提醒寄出后再给 24 小时。
+const PAYMENT_DEFAULT_GRACE: Duration = Duration::hours(24);
 
 fn default_cod_return_limit() -> u32 {
     DEFAULT_COD_RETURN_LIMIT
@@ -78,6 +80,13 @@ impl RecoveryPolicy {
             2 => Some(RECOVERY_V2_PAYMENT_TIMEOUT),
             _ => None,
         }
+    }
+
+    /// 付款违约宽限期：逾期提醒的发送证明成立后仍未付款满这段时间即判定违约。它不随策略版本
+    /// 冻结——维护者 2026-12-14 决定对已冻结 v1 / v2 的恢复记录同样适用，因此不进入快照，也不
+    /// 改变任何已冻结的付款期限。
+    pub const fn payment_default_grace() -> Duration {
+        PAYMENT_DEFAULT_GRACE
     }
 
     /// 结算建立恢复记录时冻结的首寄付款期限 D0：恢复记录创建时刻加冻结版本的付款期限。

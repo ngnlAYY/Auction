@@ -374,16 +374,20 @@ mod tests {
             ))
             .is_ok()
         );
+        // 付款违约后的召回：恢复来源对 Sent 侧原付款邮件的 Return，带原 COD 金额与装备。
+        let mut recall = asset_command(
+            MailDeliveryOrigin::SettlementRecoveryAction,
+            MailDeliveryOperation::Return,
+            recovery.clone(),
+            "4242",
+            &["100"],
+        );
+        recall.cod = 222_973;
+        assert!(validate_command(&recall).is_ok());
         let lot_watch = Uuid::new_v4();
         let summary = Uuid::new_v4();
         let alert_batch = Uuid::new_v4();
         for (origin, operation, origin_id, external_mail_id) in [
-            (
-                MailDeliveryOrigin::SettlementRecoveryAction,
-                MailDeliveryOperation::Return,
-                recovery.clone(),
-                "4242".to_owned(),
-            ),
             (
                 MailDeliveryOrigin::LotWatch,
                 MailDeliveryOperation::Take,
@@ -412,13 +416,15 @@ mod tests {
             let command = asset_command(origin, operation, origin_id, &external_mail_id, &["4242"]);
             assert!(validate_command(&command).is_err(), "{origin:?}/{operation:?}");
         }
-        let unsorted = asset_command(
-            MailDeliveryOrigin::SettlementRecoveryAction,
-            MailDeliveryOperation::Take,
-            recovery,
-            "4242",
-            &["200", "100"],
-        );
-        assert!(validate_command(&unsorted).is_err(), "恢复领取附件必须升序");
+        for operation in [MailDeliveryOperation::Take, MailDeliveryOperation::Return] {
+            let unsorted = asset_command(
+                MailDeliveryOrigin::SettlementRecoveryAction,
+                operation,
+                recovery.clone(),
+                "4242",
+                &["200", "100"],
+            );
+            assert!(validate_command(&unsorted).is_err(), "恢复领取与召回的附件必须升序");
+        }
     }
 }

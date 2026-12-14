@@ -1,5 +1,5 @@
-//! 达到冻结退回上限的 COD 退回：装备寄回卖家并收口原成交；被恢复接管而停在待发的原 COD 投递
-//! 同事务终结。
+//! 达到冻结退回上限或付款违约的 COD 退回：装备寄回卖家并收口原成交；被恢复接管而停在待发的
+//! 原 COD 投递同事务终结。
 
 use auction_application::recovery::RecoveryCommandError;
 use auction_domain::legacy_natural_key_uuid;
@@ -26,9 +26,11 @@ pub(super) struct SellerReturnContext {
     pub(super) equipment_id: Uuid,
     pub(super) cod_return_count: i32,
     pub(super) cod_return_limit: i32,
+    /// 付款违约时刻；有值表示本次收口由违约召回触发，而不是退回达到上限。
+    pub(super) payment_default_at: Option<Timestamp>,
 }
 
-/// 退回达到冻结上限：装备寄回卖家；原 COD 与卖家收款义务按失败收口并记录理由。
+/// 退回达到冻结上限或付款违约：装备寄回卖家；原 COD 与卖家收款义务按失败收口并记录理由。
 pub(super) async fn return_to_seller(
     transaction: &mut Transaction<'_, Postgres>,
     now: Timestamp,
@@ -44,6 +46,7 @@ pub(super) async fn return_to_seller(
         equipment_id,
         cod_return_count,
         cod_return_limit,
+        payment_default_at,
     } = context;
     // 补偿池、世界、拍卖与恢复行已由调用方按全局锁序持有；这里只创建退出义务与收口履约。
     let obligation_id = legacy_natural_key_uuid(
@@ -186,9 +189,18 @@ pub(super) async fn return_to_seller(
     // COD 退回达到冻结上限后以统一处置事实收口；读取侧据此解除两个失败义务的告警。
     // 处置身份仍绑定原 COD 投递，来源引用恢复记录；缺失投递时保留告警，不伪造事实。
     // 稳定码沿用 cod_returned_three_times，理由写实际次数与冻结上限；已追加的历史事实不改写。
-    let reason = format!(
-        "COD returned to seller after {cod_return_count} returns (limit {cod_return_limit})"
-    );
+    // 违约召回与退回达到上限共用稳定码（公开证据与告警口径都以它为准），由理由文本与恢复记录的
+    // 违约时刻区分。
+    let reason = if payment_default_at.is_some() {
+        format!(
+            "COD recalled after payment default and returned to seller \
+             ({cod_return_count} returns, limit {cod_return_limit})"
+        )
+    } else {
+        format!(
+            "COD returned to seller after {cod_return_count} returns (limit {cod_return_limit})"
+        )
+    };
     let payment_delivery: Option<(Uuid, i64)> = sqlx::query_as(
         r#"SELECT fulfillment.delivery_id, delivery.fencing_version
            FROM public.settlement_obligation_fulfillments AS fulfillment
@@ -273,6 +285,7 @@ pub(super) async fn return_to_seller(
             "withdrawn_return_obligation_id": obligation_id,
             "cod_return_count": cod_return_count,
             "cod_return_limit": cod_return_limit,
+            "payment_default_at": payment_default_at,
         }),
     )
     .await?;

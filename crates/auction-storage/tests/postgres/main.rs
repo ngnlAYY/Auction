@@ -40,6 +40,7 @@ mod maintenance_evidence;
 mod migration_compatibility;
 mod migration_integrity;
 mod operations_alert;
+mod payment_default;
 mod poll_lease_fence;
 mod poll_operator_skips;
 mod realtime_relay;
