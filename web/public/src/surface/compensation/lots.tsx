@@ -348,7 +348,7 @@ function CompensationParty(props: {
 function lotColumnWidths(showReversal: boolean): readonly number[] {
   // 末列是查看按钮；权重按总和归一化，其余列等比例让出宽度。
   if (showReversal) {
-    return [58, 148, 50, 60, 62, 100, 68, 82, 86, 88, 88, 70, 40];
+    return [58, 132, 50, 68, 70, 100, 68, 82, 86, 88, 88, 70, 40];
   }
-  return [62, 176, 52, 62, 64, 104, 70, 88, 92, 96, 94, 40];
+  return [62, 160, 52, 70, 72, 104, 70, 88, 92, 96, 94, 40];
 }

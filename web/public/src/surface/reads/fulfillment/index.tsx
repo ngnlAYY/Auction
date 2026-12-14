@@ -306,7 +306,7 @@ export function Fulfillment(): JSX.Element {
           <div class="public-fulfillment__toolbar">
             <label for="public-fulfillment-filter">{t("fulfillment-filter-label")}</label>
             <input
-              class="ui-input"
+              class="ui-input ui-input--sm"
               id="public-fulfillment-filter"
               name="lot"
               autocomplete="off"
@@ -323,7 +323,12 @@ export function Fulfillment(): JSX.Element {
               onBlur={lot.blur}
             />
             <Show when={lot.draft() !== "" || !lot.appliedValid()}>
-              <button type="button" disabled={worldScope() === null} onClick={clearLotFilter}>
+              <button
+                type="button"
+                class="ui-button ui-button--sm"
+                disabled={worldScope() === null}
+                onClick={clearLotFilter}
+              >
                 {t("fulfillment-filter-clear")}
               </button>
             </Show>

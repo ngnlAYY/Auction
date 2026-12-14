@@ -93,7 +93,7 @@ export function CatalogGroupFilters(props: {
           <label class="public-catalog-level-filter__maximum" for="public-catalog-max-level">
             <span>{t("filter-max-level")}</span>
             <input
-              class="ui-input"
+              class="ui-input ui-input--sm"
               id="public-catalog-max-level"
               name="max_level"
               type="text"

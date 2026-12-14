@@ -107,8 +107,8 @@
     align-items: stretch;
   }
 
-  /* 出价记录与履约进度的拍品筛选与页内其他筛选控件同高。 */
-
+  /* 出价记录与履约进度的拍品筛选经 ui-input--sm、ui-button--sm 与页内其他筛选控件同高；
+     这里只放开清除按钮的最小宽度。 */
   .public-auction-bid-log-toolbar button,
   .public-fulfillment__toolbar button {
     min-inline-size: auto;
@@ -139,6 +139,13 @@
   }
 
   /* 右对齐数字列紧邻左对齐文本/时间/状态列时留出右侧呼吸感，消除跨对齐方式的视觉粘连。 */
+
+  /* 补偿池逐件明细有十二三列，列宽（lots.tsx 的 lotColumnWidths）按小号字与 4px 横向内边距预留：
+     桌面一律用这套密度，持有占比与调整率才不被截断。 */
+  .public-compensation-movement-table {
+    --table-font-size: var(--text-xs);
+    --table-cell-pad-inline: var(--space-1);
+  }
 }
 
 /* 宽桌面下紧凑等级列（目录与历史成交价）也补齐与右侧文本列之间的呼吸感。 */
@@ -168,6 +175,11 @@
 @media screen and (width > 64rem) and (width <= 80rem) {
   .public-compensation-movements {
     padding-inline: var(--space-3);
+  }
+
+  .public-compensation-table {
+    --table-font-size: var(--text-xs);
+    --table-cell-pad-inline: var(--space-1);
   }
 
   /* 带上 table 元素以匹配统一密度段 :is(..., .public-auction-rounds__table table) 的特异度。 */

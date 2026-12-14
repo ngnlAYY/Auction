@@ -384,7 +384,7 @@ export function BidLog(): JSX.Element {
           <div class="public-auction-bid-log-toolbar">
             <label for="public-auction-bid-log-filter">{t("bidlog-filter-label")}</label>
             <input
-              class="ui-input"
+              class="ui-input ui-input--sm"
               id="public-auction-bid-log-filter"
               name="lot"
               autocomplete="off"
@@ -401,7 +401,12 @@ export function BidLog(): JSX.Element {
               onBlur={lot.blur}
             />
             <Show when={lot.draft() !== "" || !lot.appliedValid()}>
-              <button type="button" disabled={worldScope() === null} onClick={clearLotFilter}>
+              <button
+                type="button"
+                class="ui-button ui-button--sm"
+                disabled={worldScope() === null}
+                onClick={clearLotFilter}
+              >
                 {t("bidlog-filter-clear")}
               </button>
             </Show>

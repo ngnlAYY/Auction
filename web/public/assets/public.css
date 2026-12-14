@@ -1225,6 +1225,17 @@
   margin: 0;
 }
 
+/* 筛选条里的互斥分段（装备分组、世界）在非触控布局与同条的芯片、等级输入同为紧凑高度与小号字。
+   分段外框占去上下两条边线，分段项相应减去，整组才与相邻控件等高。
+   触控布局沿用原语的触控高度与正文字号。 */
+@media screen and (width > 48rem) and (not (pointer: coarse)), screen and (width > 64rem) {
+  .public-auction-filter .ui-segmented__item {
+    min-block-size: calc(var(--size-control-compact) - 2 * var(--border-width));
+    padding-inline: var(--space-2);
+    font-size: var(--text-sm);
+  }
+}
+
 .public-catalog-level-filter {
   min-inline-size: 0;
   max-inline-size: 100%;
@@ -1252,8 +1263,9 @@
   margin: 0;
 }
 
+/* 宽度以最长的占位文字（英文 “Unlimited”）为准并留出余量：字体因系统而异，卡着边会截掉末字母。 */
 .public-catalog-level-filter input[type="text"] {
-  inline-size: 5rem;
+  inline-size: 5.5rem;
   min-inline-size: 0;
   max-inline-size: 100%;
 }
@@ -1940,7 +1952,47 @@
   min-inline-size: 0;
 }
 
-/* 已标记的拍品：实心图标之外再用强调色区分，不依赖悬停。 */
+/* 非触控布局里，表格行内的图标动作（目录的查看、出价、标记槽位，其他列表的查看入口，补偿池的展开键）
+   是无边框的 24px 图标：每行一排带框按钮会压过表格内容，底色只在悬停与按下时出现。
+   触控布局里它们是带边框的触控按钮（mobile.css），不走这一段。 */
+@media screen and (width > 48rem) and (not (pointer: coarse)), screen and (width > 64rem) {
+  .public-shell .public-auction-catalog td.public-auction-catalog__actions
+    :is(.public-auction-catalog__icon-action, .public-lot-watch__toggle, .public-lot-watch__login),
+  .public-lot-view,
+  .public-compensation-expand {
+    min-block-size: 1.5rem;
+    padding: 0;
+    border-color: transparent;
+    color: var(--color-text-muted);
+    background: transparent;
+  }
+
+  @media (hover: hover) {
+    .public-shell .public-auction-catalog td.public-auction-catalog__actions
+      :is(.public-auction-catalog__icon-action, .public-lot-watch__toggle, .public-lot-watch__login):hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]),
+    .public-lot-view:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]),
+    .public-compensation-expand:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+      color: var(--color-accent);
+      background: var(--color-accent-muted);
+    }
+  }
+
+  /* 上面清掉的底色在 surface 层，压过 foundation 层 .ui-button 的按下反馈，这里补回同一套“加深”。 */
+  @supports (color: color-mix(in srgb, red, black)) {
+    .public-shell .public-auction-catalog td.public-auction-catalog__actions
+      :is(.public-auction-catalog__icon-action, .public-lot-watch__toggle, .public-lot-watch__login):active:not(:disabled, [aria-disabled="true"], [aria-busy="true"]),
+    .public-lot-view:active:not(:disabled, [aria-disabled="true"], [aria-busy="true"]),
+    .public-compensation-expand:active:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+      background: color-mix(in srgb, transparent 88%, var(--color-text));
+    }
+  }
+
+  /* 已标记的拍品与已展开的批次：图标形态之外再用强调色区分，不依赖悬停。 */
+  .public-shell .public-auction-catalog td.public-auction-catalog__actions .public-lot-watch__toggle[aria-pressed="true"],
+  .public-compensation-expand[aria-expanded="true"] {
+    color: var(--color-accent);
+  }
+}
 
 /* 目录之外的列表（账户出价历史、出价记录）的操作列只有查看入口：图标在窄列内居中。
    读取拍品详情期间按钮保持可聚焦（抽屉关闭后焦点回到这里），只用光标与透明度表达忙碌。 */
@@ -2870,6 +2922,16 @@
 /* 补偿表与逐件明细使用共享百分比布局，ui-table--fit 保证容器不产生横向滚动。 */
 
 /* 表头允许折行而不是省略：数字列较窄，较长的列名截断后无法辨认；优先在空格处断行。 */
+.public-compensation-table > thead > tr > th,
+.public-compensation-movement-table > thead > tr > th {
+  line-height: var(--line-height-snug);
+  vertical-align: bottom;
+  white-space: normal;
+  text-overflow: clip;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
 
 /* 逐件明细的装备名较长：折行完整显示，不再靠悬停提示读全。 */
 
@@ -2980,6 +3042,16 @@
 /* 逐件明细的“类型”列：居中的小标签，税收与补偿用与金额相同的颜色区分。 */
 .public-compensation-movement-table .public-compensation-kind-cell {
   text-align: center;
+}
+
+/* 标签放不下时在标签内以省略号收尾（完整文字在 title 里），不让单元格切掉它的右缘。 */
+.public-compensation-movement-table .public-compensation-kind-cell > .public-compensation-kind {
+  display: inline-block;
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
 }
 
 .public-compensation-kind {
