@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::super::disk::{DiskUsage, usage};
+use super::super::file_lock::FileLock;
 use super::super::{effective_uid, ensure_private_dir, sync_parent};
 use super::path_helpers::{
     name_component, open_trusted_ancestors, require_private_file, require_safe_path,
@@ -307,14 +308,10 @@ impl PrivateDirectory {
     }
 
     /// 返回 None 表示另一个活跃进程仍持有锁；不等待，也不把活跃运行标成 interrupted。
-    pub(crate) fn try_lock(&self, name: &str) -> anyhow::Result<Option<File>> {
+    pub(crate) fn try_lock(&self, name: &str) -> anyhow::Result<Option<FileLock>> {
         let file = self.open_at(name, libc::O_RDWR | libc::O_CREAT | libc::O_NONBLOCK, 0o600)?;
         require_private_file(&file)?;
-        match file.try_lock() {
-            Ok(()) => Ok(Some(file)),
-            Err(fs::TryLockError::WouldBlock) => Ok(None),
-            Err(fs::TryLockError::Error(error)) => Err(error).context("取得私有目录锁失败"),
-        }
+        FileLock::try_acquire(file).context("取得私有目录锁失败")
     }
 
     /// `replace` 为假时无覆盖发布（回执、终态与完成事实）；只有运行中状态允许原子替换。

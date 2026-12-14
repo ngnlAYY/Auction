@@ -1,11 +1,12 @@
 //! 私有文件、锁文件与原子发布的唯一边界：拒绝符号链接与特殊文件，新文件只以 create_new
 //! 和 0600 发布，并在报告成功前同步文件与父目录。`directory` 提供以目录描述符固定的私有目录
 //! （无覆盖或可替换发布、按身份删除、相对描述符派生子目录），`disk` 读取文件系统容量，
-//! `evidence` 写一次性证据文件，`trust` 是祖先目录信任的纯判定。
+//! `evidence` 写一次性证据文件，`file_lock` 是释放时显式解锁的锁持有者，`trust` 是祖先目录信任的
+//! 纯判定。
 
 use std::{
     ffi::CString,
-    fs::{self, File, OpenOptions},
+    fs::{File, OpenOptions},
     io::{ErrorKind, Read},
     os::{
         fd::{AsRawFd, FromRawFd},
@@ -22,6 +23,7 @@ use anyhow::Context;
 mod directory;
 mod disk;
 mod evidence;
+mod file_lock;
 mod trust;
 
 pub(crate) use directory::{
@@ -31,6 +33,7 @@ pub(crate) use disk::{BTRFS_FILESYSTEM_TYPE, DiskUsage, disk_usage};
 pub(crate) use evidence::{
     require_private_directory, require_private_target, sync_parent, write_private,
 };
+pub(crate) use file_lock::FileLock;
 pub(crate) use trust::{Facts, Kind, ancestor_problem};
 
 /// 当前进程的有效 UID。
@@ -220,8 +223,8 @@ fn open_existing_dir_step(
     Ok(Some(next))
 }
 
-/// 以非阻塞方式取得进程级独占锁文件；文件描述符关闭即释放锁。
-pub(crate) fn lock_file(path: &Path, busy: &str) -> anyhow::Result<File> {
+/// 以非阻塞方式取得进程级独占锁文件；锁随返回值释放（见 [`FileLock`]）。
+pub(crate) fn lock_file(path: &Path, busy: &str) -> anyhow::Result<FileLock> {
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -232,12 +235,11 @@ pub(crate) fn lock_file(path: &Path, busy: &str) -> anyhow::Result<File> {
         .open(path)
         .with_context(|| format!("打开锁文件失败：{}", path.display()))?;
     verify_owner_only(&file, path)?;
-    try_lock(&file, busy)?;
-    Ok(file)
+    acquire(file, busy)
 }
 
 /// 打开已存在的锁文件并取得独占锁；文件缺失时返回 None，不创建新锁。
-pub(crate) fn lock_existing(path: &Path, busy: &str) -> anyhow::Result<Option<File>> {
+pub(crate) fn lock_existing(path: &Path, busy: &str) -> anyhow::Result<Option<FileLock>> {
     let file = match OpenOptions::new()
         .read(true)
         .write(true)
@@ -251,8 +253,7 @@ pub(crate) fn lock_existing(path: &Path, busy: &str) -> anyhow::Result<Option<Fi
         }
     };
     verify_owner_only(&file, path)?;
-    try_lock(&file, busy)?;
-    Ok(Some(file))
+    acquire(file, busy).map(Some)
 }
 
 fn verify_owner_only(file: &File, path: &Path) -> anyhow::Result<()> {
@@ -267,11 +268,10 @@ fn verify_owner_only(file: &File, path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn try_lock(file: &File, busy: &str) -> anyhow::Result<()> {
-    match file.try_lock() {
-        Ok(()) => Ok(()),
-        Err(fs::TryLockError::WouldBlock) => anyhow::bail!("{busy}"),
-        Err(fs::TryLockError::Error(error)) => Err(error).context("获取文件锁失败"),
+fn acquire(file: File, busy: &str) -> anyhow::Result<FileLock> {
+    match FileLock::try_acquire(file).context("获取文件锁失败")? {
+        Some(lock) => Ok(lock),
+        None => anyhow::bail!("{busy}"),
     }
 }
 

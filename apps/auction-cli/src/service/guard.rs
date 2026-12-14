@@ -1,8 +1,6 @@
 //! 写数据库的维护命令的停机门禁：合并部署以 owner.lock 证明 supervisor 已退出，
 //! 分体部署以 systemd 状态证明三角色均已停止，并与 service 命令共用部署锁。
 
-use std::fs::File;
-
 use super::state::DeploymentState;
 use super::systemd::{ManagedRole, Systemctl};
 use crate::cli::{MaintenanceArgs, UnitArgs};
@@ -11,13 +9,13 @@ use crate::support::files;
 
 /// 持有期间阻止 supervisor 或另一个部署操作启动；Drop 时释放全部锁。
 pub(crate) struct MaintenanceGuard {
-    _managed: Option<File>,
+    _managed: Option<files::FileLock>,
     _deployment: Option<DeploymentState>,
     pub(crate) mode: &'static str,
 }
 
 /// 合并部署的 supervisor 运行目录锁；存在即表示该配置目录由 auction-server 管理。
-pub(super) fn managed_lock(config_dir: &ConfigDir) -> anyhow::Result<Option<File>> {
+pub(super) fn managed_lock(config_dir: &ConfigDir) -> anyhow::Result<Option<files::FileLock>> {
     let runtime = auction_config::managed_runtime_directory(config_dir.path())
         .map_err(|_| anyhow::anyhow!("无法推导合并部署运行目录"))?;
     files::lock_existing(

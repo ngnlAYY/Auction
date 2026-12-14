@@ -1,6 +1,6 @@
 //! 状态目录独占锁内的运行记录与中断收口；终态只追加，运行中状态只有一个可替换文件。
 
-use std::{fs::File, path::Path};
+use std::path::Path;
 
 use anyhow::Context;
 use auction_time::Timestamp;
@@ -8,14 +8,14 @@ use uuid::Uuid;
 
 use super::model::{FORMAT, Failure, Outcome, RunReceipt};
 use crate::app::progress;
-use crate::support::files::{FileIdentity, PrivateDirectory};
+use crate::support::files::{FileIdentity, FileLock, PrivateDirectory};
 
 const RUNNING_FILE: &str = "running.json";
 
 pub(super) struct Journal {
     pub(super) state: PrivateDirectory,
     pub(super) receipts: PrivateDirectory,
-    _lock: File,
+    _lock: FileLock,
 }
 
 impl Journal {

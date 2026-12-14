@@ -8,11 +8,11 @@
 //! 回执、回滚记录与保留程序都相对固定的描述符访问并核对属主与权限；停机前再核对路径仍指向同一
 //! 目录，被改名或替换时失败关闭。门禁只读，不自动 chown/chmod。
 
-use std::{fs::File, path::Path};
+use std::path::Path;
 
 use anyhow::Context;
 
-use crate::support::files::PrivateDirectory;
+use crate::support::files::{FileLock, PrivateDirectory};
 
 /// 部署控制锁的文件名。
 pub(super) const DEPLOYMENT_LOCK: &str = "deployment-control.lock";
@@ -26,7 +26,7 @@ const STANDARD_LAYOUT: &str = "不会自动修改属主或权限：按 ops/READM
 /// 已取得部署锁的控制目录；锁随本值释放。
 pub(crate) struct DeploymentState {
     directory: PrivateDirectory,
-    _lock: File,
+    _lock: FileLock,
 }
 
 impl DeploymentState {
