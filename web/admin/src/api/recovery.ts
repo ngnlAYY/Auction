@@ -389,6 +389,7 @@ function validRecoveryActionKind(value: string): boolean {
   return inClosedSet(
     [
       "payment_reminder",
+      "payment_recall",
       "reclaim_equipment_take",
       "cancel_carrier_take",
       "recover_equipment_take",

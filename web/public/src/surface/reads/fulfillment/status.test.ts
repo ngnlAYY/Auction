@@ -38,6 +38,7 @@ test("every_status_has_a_tone_group：每个状态都有语气分组", () => {
   }
   expect(statusTone("completed")).toBe("ok");
   expect(statusTone("payment_overdue")).toBe("warn");
+  expect(statusTone("payment_defaulted")).toBe("warn");
   expect(statusTone("awaiting_payment")).toBe("info");
   for (const status of FULFILLMENT_STATUSES.filter((value) => value.startsWith("voided_"))) {
     expect(statusTone(status)).toBe("danger");

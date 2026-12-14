@@ -430,6 +430,7 @@ admin-recovery-stage-relist-pending = 等待重新上架
 admin-recovery-stage-refunding = 退款中
 admin-recovery-stage-completed = 已完成
 admin-recovery-action-payment-reminder = 付款提醒
+admin-recovery-action-payment-recall = 召回付款郵件
 admin-recovery-action-reclaim = 回收裝備
 admin-recovery-action-cancel-carrier = 領回退回的付款載體郵件中的 Credits
 admin-recovery-action-recover-equipment = 恢復裝備取件

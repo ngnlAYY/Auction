@@ -19,6 +19,8 @@ export function statusKey(status: string): string {
       return "fulfillment-status-awaiting-payment";
     case "payment_overdue":
       return "fulfillment-status-payment-overdue";
+    case "payment_defaulted":
+      return "fulfillment-status-payment-defaulted";
     case "payment_on_hold":
       return "fulfillment-status-payment-on-hold";
     case "returned_by_buyer":
@@ -89,6 +91,7 @@ export function statusTone(status: string): BadgeTone {
       return "info";
     case "unsold_return_on_hold":
     case "payment_overdue":
+    case "payment_defaulted":
     case "payment_on_hold":
     case "returned_by_buyer":
     case "returned_on_hold":

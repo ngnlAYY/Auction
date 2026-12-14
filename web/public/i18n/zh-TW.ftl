@@ -308,6 +308,7 @@ fulfillment-status-unsold-return-on-hold = 退回處理中
 fulfillment-status-payment-mail-pending = 待寄出 COD
 fulfillment-status-awaiting-payment = COD 已寄出，待確認收款
 fulfillment-status-payment-overdue = 付款期限已過，尚未確認收款
+fulfillment-status-payment-defaulted = 付款違約，正在收回付款郵件，成交將撤銷
 fulfillment-status-payment-on-hold = COD 郵件處理中
 fulfillment-status-returned-by-buyer = COD 已退回，退件處理中
 fulfillment-status-returned-on-hold = 退件核對中

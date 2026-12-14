@@ -16,6 +16,7 @@ export const PublicFulfillmentStatusSchema = v.picklist([
   "payment_mail_pending",
   "awaiting_payment",
   "payment_overdue",
+  "payment_defaulted",
   "payment_on_hold",
   "returned_by_buyer",
   "returned_on_hold",

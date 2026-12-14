@@ -56,6 +56,7 @@ export function priceAdjustmentLabel(lot: AdminSettlementLot): string {
 
 const RECOVERY_ACTION_KIND_LABELS: Readonly<Record<string, () => string>> = {
   payment_reminder: () => t("admin-recovery-action-payment-reminder"),
+  payment_recall: () => t("admin-recovery-action-payment-recall"),
   reclaim_equipment_take: () => t("admin-recovery-action-reclaim"),
   cancel_carrier_take: () => t("admin-recovery-action-cancel-carrier"),
   recover_equipment_take: () => t("admin-recovery-action-recover-equipment"),

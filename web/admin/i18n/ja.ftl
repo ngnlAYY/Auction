@@ -430,6 +430,7 @@ admin-recovery-stage-relist-pending = 再出品待ち
 admin-recovery-stage-refunding = 返金中
 admin-recovery-stage-completed = 完了
 admin-recovery-action-payment-reminder = 支払リマインダー
+admin-recovery-action-payment-recall = 支払メールの回収
 admin-recovery-action-reclaim = 装備回収
 admin-recovery-action-cancel-carrier = 返送された支払い用メールの Credits を回収
 admin-recovery-action-recover-equipment = 装備回収を復旧

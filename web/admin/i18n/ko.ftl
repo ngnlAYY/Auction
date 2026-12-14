@@ -430,6 +430,7 @@ admin-recovery-stage-relist-pending = 재등록 대기
 admin-recovery-stage-refunding = 환불 중
 admin-recovery-stage-completed = 완료
 admin-recovery-action-payment-reminder = 결제 알림
+admin-recovery-action-payment-recall = 결제 메일 회수
 admin-recovery-action-reclaim = 장비 회수
 admin-recovery-action-cancel-carrier = 반송된 결제용 메일의 Credits 회수
 admin-recovery-action-recover-equipment = 장비 회수 복구

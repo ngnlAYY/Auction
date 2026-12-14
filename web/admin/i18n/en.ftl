@@ -371,6 +371,7 @@ admin-recovery-stage-relist-pending = Relist pending
 admin-recovery-stage-refunding = Refunding
 admin-recovery-stage-completed = Completed
 admin-recovery-action-payment-reminder = Payment reminder
+admin-recovery-action-payment-recall = Recall payment mail
 admin-recovery-action-reclaim = Reclaim equipment
 admin-recovery-action-cancel-carrier = Reclaim Credits from returned payment mail
 admin-recovery-action-recover-equipment = Recover equipment take

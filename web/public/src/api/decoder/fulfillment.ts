@@ -256,6 +256,8 @@ function validCodReturns(lot: JsonObject, status: string): boolean {
     }
     return (
       !unsoldStatus(status) &&
+      // 已违约的计数含 Bot 召回的那一次、不是买家退回次数，服务端不公开；带次数即矛盾组合。
+      status !== "payment_defaulted" &&
       status !== "payment_mail_pending" &&
       status !== "awaiting_payment" &&
       count >= 1 &&

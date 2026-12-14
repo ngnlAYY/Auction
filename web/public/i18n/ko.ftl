@@ -308,6 +308,7 @@ fulfillment-status-unsold-return-on-hold = 반환 확인 중
 fulfillment-status-payment-mail-pending = COD 발송 전
 fulfillment-status-awaiting-payment = COD 발송됨 · 결제 확인 대기
 fulfillment-status-payment-overdue = 결제 기한 경과 · 결제 미확인
+fulfillment-status-payment-defaulted = 결제 불이행 · 결제 메일 회수 중, 거래 취소 예정
 fulfillment-status-payment-on-hold = COD 메일 확인 중
 fulfillment-status-returned-by-buyer = COD 반송됨 · 처리 중
 fulfillment-status-returned-on-hold = 반송 메일 확인 중

@@ -311,6 +311,7 @@ fulfillment-status-unsold-return-on-hold = Return under review
 fulfillment-status-payment-mail-pending = COD not sent yet
 fulfillment-status-awaiting-payment = COD sent; awaiting payment confirmation
 fulfillment-status-payment-overdue = Payment deadline passed; payment unconfirmed
+fulfillment-status-payment-defaulted = Payment defaulted; recalling COD mail, sale to be voided
 fulfillment-status-payment-on-hold = COD mail under review
 fulfillment-status-returned-by-buyer = COD returned; processing return
 fulfillment-status-returned-on-hold = Returned mail under review

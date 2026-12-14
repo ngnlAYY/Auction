@@ -43,7 +43,7 @@ function accepted(value: unknown): boolean {
 test("statuses_are_a_closed_set_of_distinct_values：履约状态是互不重复的闭集", () => {
   const statuses = [...FULFILLMENT_STATUSES].sort(compareText);
   const distinct = [...new Set(statuses)];
-  expect(distinct.length).toBe(31);
+  expect(distinct.length).toBe(32);
   expect(validLot(lot("withdrawn")), "闭集外的状态整页拒绝").toBe(false);
   expect(validLot(lot("UNSOLD_RETURNED"))).toBe(false);
 });
@@ -204,4 +204,12 @@ test("cod_returns_are_paired_and_bounded：COD 退回次数成对且受上限约
   };
   expect(validLot(overdue)).toBe(true);
   expect(validLot(withReturns("payment_on_hold", 2, 3))).toBe(true);
+  // 已违约：不带付款期限与退回次数。
+  expect(validLot(sold("payment_defaulted"))).toBe(true);
+  expect(validLot(withReturns("payment_defaulted", 1, 3)), "违约不公开退回次数").toBe(false);
+  const defaultedDeadline = {
+    ...sold("payment_defaulted"),
+    payment_deadline_at: "2026-11-16T09:46:40Z",
+  };
+  expect(validLot(defaultedDeadline), "违约不公开付款期限").toBe(false);
 });

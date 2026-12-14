@@ -308,6 +308,7 @@ fulfillment-status-unsold-return-on-hold = 返却を確認中
 fulfillment-status-payment-mail-pending = COD 未送付
 fulfillment-status-awaiting-payment = COD 送付済み・入金確認待ち
 fulfillment-status-payment-overdue = 支払期限超過・入金未確認
+fulfillment-status-payment-defaulted = 支払違約・支払メールを回収中、取引取消予定
 fulfillment-status-payment-on-hold = COD メールを確認中
 fulfillment-status-returned-by-buyer = COD 返送済み・対応中
 fulfillment-status-returned-on-hold = 返送メールを確認中
