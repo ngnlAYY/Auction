@@ -6,7 +6,7 @@ import { err } from "@auction/web-shared/result";
 import { stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
 
 import { resetStoreForTest } from "../swr-cache";
-import { fetchBidLogAuctionStatus, fetchBidLogAuctions } from "./bid-log";
+import { fetchBidLogAuctionStatus, fetchBidLogAuctions, fetchBidLogPage } from "./bid-log";
 
 const MAIN_LIVE_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -179,3 +179,71 @@ test("specified_world_bid_log_directory_rejects_another_world：指定世界目�
     resetStoreForTest();
   }
 });
+
+const LOT_ID = "00000000-0000-4000-8000-0000000000a1";
+const OTHER_LOT_ID = "00000000-0000-4000-8000-0000000000a2";
+
+function bidLogEnvelope(): string {
+  return JSON.stringify({
+    code: "ok",
+    message: "ok",
+    data: {
+      bids: [
+        {
+          id: "00000000-0000-4000-8000-0000000000b1",
+          auction_id: MAIN_LIVE_ID,
+          lot_id: LOT_ID,
+          lot_number: 1,
+          amount: 50000,
+          equipment_name: "Legendary Staff",
+          equipment_category: "Staff",
+          bidder_name: "bidder",
+          valid: true,
+          accepted_state_version: 2,
+          fact_index: 1,
+          mechanism: "ordinary",
+          created_at: "2026-12-13T06:26:23.834542Z",
+        },
+      ],
+      page: 1,
+      page_size: 10,
+      total: 1,
+    },
+  });
+}
+
+test.each([
+  ["Sta01", true],
+  [LOT_ID, true],
+  [OTHER_LOT_ID, false],
+])(
+  "bid_log_lot_filter_binds_rows_only_for_uuid：lot=%s 时页面接受结果为 %p",
+  async (lot, accepted) => {
+    resetStoreForTest();
+    try {
+      stubFetch(
+        async () =>
+          new Response(bidLogEnvelope(), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+      );
+
+      // 编号筛选无从与行里的 lot_id 比对，只绑定场次与页码；UUID 筛选仍逐行绑定该 lot。
+      const result = await fetchBidLogPage(
+        MAIN_LIVE_ID,
+        1,
+        "main",
+        lot,
+        10,
+        new AbortController().signal,
+      );
+      expect(result.ok).toBe(accepted);
+      if (!accepted) {
+        expect(result).toEqual(err("invalid_response"));
+      }
+    } finally {
+      resetStoreForTest();
+    }
+  },
+);

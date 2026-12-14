@@ -5,6 +5,7 @@ import type { PublicBidLogListResponse } from "@auction/contracts/dto/public/cat
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { compareText } from "@auction/web-shared/text";
+import { validUuid } from "@auction/web-shared/ui/validation";
 import { decodeBidLogPage } from "../decoder/catalog";
 import { LIVE_TTL_MILLIS } from "../swr-cache";
 import { cachedPublicGet } from "./cached-get";
@@ -226,14 +227,17 @@ export function fetchLotBidLog(
 }
 
 /** 竞价日志页必须回答本次请求：同一场次与页码/页长，逐行绑定路径中的场次；
- * 按 lot 读取时每一行还必须属于该 lot，否则同场次其他 lot 的历史会被当成这一条。 */
+ * 按 lot 的 UUID 读取时每一行还必须属于该 lot，否则同场次其他 lot 的历史会被当成这一条。
+ * `lot` 也可以是拍品编号（如 `Sta01`，出价记录页的筛选框）：编号到拍品的解析口径归服务端，
+ * 行里只有 UUID，无从逐行比对，这时只绑定场次与页码。 */
 function bindBidLogPage(
   result: Result<PublicBidLogListResponse, string>,
   auctionId: string,
   page: number,
   pageSize: number,
-  lotId: string | null,
+  lot: string | null,
 ): Result<PublicBidLogListResponse, string> {
+  const lotId = lot !== null && validUuid(lot) ? lot : null;
   return result.ok &&
     (result.value.page !== page ||
       result.value.page_size !== pageSize ||
