@@ -56,7 +56,14 @@ where
                     claim.clone(),
                     bounded_fulfillment(
                         deadline,
-                        fulfillment_commands.prepare_classified(claim, clock.now(), retry_delay),
+                        // 阶段 future 内联了应用服务的整个状态机。按值嵌入时，单项 future 及其每次
+                        // 移动（instrument、timeout、spawn）都按它的大小占栈，领取循环的 poll
+                        // 栈帧会放大到数百 KB；装箱后外层只持有指针。其余两个阶段同理。
+                        Box::pin(fulfillment_commands.prepare_classified(
+                            claim,
+                            clock.now(),
+                            retry_delay,
+                        )),
                     ),
                 )
                 .await
@@ -136,7 +143,7 @@ where
                     claim.clone(),
                     bounded_fulfillment(
                         deadline,
-                        fulfillment_commands.activate_now(claim, now, retry_delay),
+                        Box::pin(fulfillment_commands.activate_now(claim, now, retry_delay)),
                     ),
                 )
                 .await
@@ -211,7 +218,7 @@ where
                     claim.clone(),
                     bounded_fulfillment(
                         deadline,
-                        fulfillment_commands.reconcile_now(claim, observed_at, retry_at),
+                        Box::pin(fulfillment_commands.reconcile_now(claim, observed_at, retry_at)),
                     ),
                 )
                 .await
@@ -542,7 +549,8 @@ mod tests {
     use super::{
         Arc, SettleAuctionCommand, SettlementCommandPort, SettlementTransactionError,
         SettlementWorkClaim, SettlementWorkStore, TimeDelta, Timestamp, WorkerResult,
-        bounded_fulfillment, process_settlement_claim, settlement_failure_code,
+        bounded_fulfillment, process_fulfillment_claim, process_settlement_claim,
+        settlement_failure_code,
     };
     use crate::worker::runtime::test_fixture::{PausedClock, base_time};
 
@@ -595,6 +603,17 @@ mod tests {
         })
         .await;
         assert!(matches!(slow, Err(ApplicationError::FulfillmentDependencyUnavailable)));
+    }
+
+    /// 单项 future 会被 instrument、timeout 与 spawn 按值移动，每次移动都按它的大小占栈。阶段
+    /// future 未装箱时它约 150KB，领取循环的 poll 栈帧随之放大到数百 KB，挤占线程栈余量。
+    #[test]
+    fn fulfillment_claim_future_stays_cheap_to_move() {
+        fn future_size<A, B, C, D, E, F, Fut>(_: impl FnOnce(A, B, C, D, E, F) -> Fut) -> usize {
+            std::mem::size_of::<Fut>()
+        }
+        let size = future_size(process_fulfillment_claim::<PausedClock>);
+        assert!(size <= 16 * 1024, "process_fulfillment_claim 的 future 为 {size} 字节");
     }
 
     #[derive(Default)]
