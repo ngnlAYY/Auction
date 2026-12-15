@@ -16,6 +16,9 @@ use crate::database::recovery::scheduler::mapping::valid_external_reference;
 use crate::database::recovery::scheduler::mapping::valid_failure_code;
 use crate::database::recovery::scheduler::repository_error;
 
+/// 召回投递回执可携带的证明口径：POST 后 Sent 详情不再可召回，或同一 MID 已回到收件箱。
+const RECALL_PROOFS: [&str; 2] = ["sent_recall_observed_v1", "returned_inbox_observed_v1"];
+
 pub(crate) async fn observe_action_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     claim: &RecoveryActionClaim,
@@ -137,7 +140,8 @@ fn succeeded_outcome(
                 ),
             )
         }
-        // 召回的目标是 Sent 侧的原付款邮件：回执必须指向同一 MID 并带 Sent 侧的召回观察证明。
+        // 召回的目标是 Sent 侧的原付款邮件：回执必须指向同一 MID，并带 Sent 侧的召回观察证明，或
+        // 同一 MID 已作为系统退件回到收件箱的观察证明。
         "payment_recall" => {
             let Some(expected_reference) = claim.source_external_mail_id.as_deref() else {
                 return Ok(manual_outcome("recovery_delivery_conflict"));
@@ -147,13 +151,9 @@ fn succeeded_outcome(
                 "main",
                 "delivery_recovery_recall_succeeded",
                 Some(expected_reference),
-                mail_action_proven(
-                    result_metadata,
-                    claim,
-                    "return",
-                    "sent_recall_observed_v1",
-                    expected_reference,
-                ),
+                RECALL_PROOFS.iter().any(|proof| {
+                    mail_action_proven(result_metadata, claim, "return", proof, expected_reference)
+                }),
             )
         }
         _ => return Ok(manual_outcome("recovery_delivery_conflict")),

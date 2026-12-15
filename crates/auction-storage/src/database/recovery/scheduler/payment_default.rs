@@ -13,11 +13,18 @@ use serde::Serialize;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
+use crate::database::delivery::audit::DeliveryAudit;
+use crate::database::delivery::audit::SUCCEED;
+use crate::database::delivery::audit::append as append_delivery_audit;
+use crate::database::delivery::audit::worker_state_metadata;
 use crate::database::recovery::scheduler::advance::{AdvanceError, insert_advance_audit};
 use crate::database::recovery::scheduler::repository_error;
 
 /// 召回动作在同一恢复记录内的固定序号（提醒 0、收回 1、拉黑 2）。
 const PAYMENT_RECALL_ORDINAL: i32 = 3;
+
+/// 结果未知的召回投递凭已消费的同 MID 系统退件收口为成功时的证明口径。
+const RETURN_RECORDED_DELIVERY_PROOF: &str = "return_inbound_recorded_v1";
 
 pub(super) async fn declare_payment_default_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
@@ -290,9 +297,9 @@ where
     };
     let action_id: Uuid = row.try_get("id")?;
     let previous_state: String = row.try_get("execution_state")?;
-    let (proof_kind, proof_reference) = match closure {
+    let (proof_kind, proof_reference) = match &closure {
         RecallClosure::ReturnRecorded { return_external_mail_id } => {
-            ("recovery_recall_return_recorded", return_external_mail_id.to_owned())
+            ("recovery_recall_return_recorded", (*return_external_mail_id).to_owned())
         }
         RecallClosure::PaymentObserved => (
             "recovery_recall_payment_observed",
@@ -340,6 +347,16 @@ where
     if updated.rows_affected() != 1 {
         return Err(repository_error("recovery 召回 action 收口 fence 已失效").into());
     }
+    if let RecallClosure::ReturnRecorded { return_external_mail_id } = closure {
+        settle_unknown_recall_delivery(
+            transaction,
+            recovery_id,
+            action_id,
+            return_external_mail_id,
+            observed_at,
+        )
+        .await?;
+    }
 
     insert_advance_audit(
         transaction,
@@ -355,6 +372,89 @@ where
     )
     .await?;
     Ok(matches!(previous_state.as_str(), "failed" | "manual_reconcile"))
+}
+
+/// 召回投递停在结果未知（`manual_reconcile`）而被召回的邮件已作为系统退件入站并消费：退件沿用原
+/// 邮件的 MID，同一 MID 的退件就是这次召回的结果，投递同事务收口为成功，不再留给人工对账。
+///
+/// 只收口本恢复记录、目标 MID 与退件 MID 相同、已进入发送且仍处于结果未知的召回投递；已成功、
+/// 已失败、仍在执行或从未进入发送的投递不动。不产生任何外部写入（不变量 4）；推进 fence 让旧
+/// 领取失效，并追加 `delivery.succeed` 审计，原先的未知结论保留在既有审计里（不变量 8）。
+async fn settle_unknown_recall_delivery(
+    transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
+    recovery_id: Uuid,
+    action_id: Uuid,
+    return_external_mail_id: &str,
+    observed_at: Timestamp,
+) -> Result<(), sqlx::Error> {
+    let Some(row) = sqlx::query(
+        r#"UPDATE public.deliveries AS delivery
+           SET status = 'succeeded', lease_token = NULL, lease_expires_at = NULL,
+               completed_at = GREATEST($4, delivery.created_at, delivery.claimed_at,
+                                       delivery.sending_at),
+               external_reference = 'mooglemail:' || COALESCE(delivery.payload_world, 'main')
+                                    || ':return:' || $3,
+               failure_code = NULL,
+               result_metadata = jsonb_build_object(
+                   'operation', 'return', 'external_mail_id', $3, 'proof', $5,
+                   'outcome_unknown', false, 'settlement_recovery_id', $2::text,
+                   'previous_failure_code', delivery.failure_code),
+               fencing_version = delivery.fencing_version + 1,
+               updated_at = GREATEST(CURRENT_TIMESTAMP, $4, delivery.created_at,
+                                     delivery.claimed_at, delivery.sending_at)
+           FROM public.settlement_recovery_actions AS action
+           WHERE action.id = $1
+             AND delivery.id = action.delivery_id
+             AND delivery.origin_kind = 'settlement_recovery_action'
+             AND delivery.origin_id = 'recovery:' || $2::text
+             AND delivery.payload_operation = 'return'
+             AND delivery.payload ->> 'external_mail_id' = $3
+             AND delivery.status = 'manual_reconcile'
+             AND delivery.claimed_at IS NOT NULL
+             AND delivery.sending_at IS NOT NULL
+           RETURNING delivery.id, delivery.command_id, delivery.fencing_version,
+                     delivery.attempt_count"#,
+    )
+    .bind(action_id)
+    .bind(recovery_id)
+    .bind(return_external_mail_id)
+    .bind(observed_at)
+    .bind(RETURN_RECORDED_DELIVERY_PROOF)
+    .fetch_optional(&mut **transaction)
+    .await?
+    else {
+        return Ok(());
+    };
+    let delivery_id: Uuid = row.try_get("id")?;
+    let command_id: Uuid = row.try_get("command_id")?;
+    let fencing_version: i64 = row.try_get("fencing_version")?;
+    let attempt_count: i32 = row.try_get("attempt_count")?;
+    let request_id = command_id.to_string();
+    let mut metadata = worker_state_metadata(
+        "succeeded",
+        fencing_version,
+        u32::try_from(attempt_count).unwrap_or_default(),
+        None,
+    );
+    if let Some(object) = metadata.as_object_mut() {
+        object.insert("proof".to_owned(), RETURN_RECORDED_DELIVERY_PROOF.into());
+        object.insert("settlement_recovery_id".to_owned(), recovery_id.to_string().into());
+    }
+    append_delivery_audit(
+        transaction,
+        DeliveryAudit {
+            occurred_at: observed_at,
+            actor_type: "system",
+            actor_id: "auction-recovery",
+            action: SUCCEED,
+            delivery_id,
+            request_id: Some(&request_id),
+            source: "worker",
+            metadata,
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 /// 召回动作收口后重算恢复记录上由动作留下的阻断与人工核对指针，口径与动作完成时的投影一致：

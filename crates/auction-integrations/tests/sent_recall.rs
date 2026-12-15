@@ -2,7 +2,9 @@
 //!
 //! - 可召回且身份资产相符：发出一次召回 POST，重读 Sent 详情已无召回按钮，成功；
 //! - 无召回按钮：确定性失败 `recall_unavailable`，不发出 POST；
-//! - 收件人或资产不符：`preflight_unproven`（结果未知转人工），不发出 POST。
+//! - 收件人或资产不符：`preflight_unproven`（结果未知转人工），不发出 POST；
+//! - 召回后邮件离开 Sent、同一 MID 作为系统结算退件回到收件箱：以收件箱观察为证明成功；
+//! - 写入前邮件已回到收件箱：不发出 POST，直接成功。
 
 // 测试夹具的固定值失败即测试失败；不对测试装配伪造回退。
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -25,6 +27,7 @@ use uuid::Uuid;
 const SENT_DETAIL: &str = include_str!("fixtures/mooglemail/sentdetail-3125344.html");
 const RECALL_BUTTON: &str =
     "<img src=\"/y/mmail/recallmail.png\" onclick=\"mooglemail.return_mail()\" />";
+const TAKEN: &str = include_str!("fixtures/mooglemail/taken-3125358.html");
 const MID: &str = "3125344";
 /// 夹具中的收件人与挂着的 Credits。
 const RECIPIENT: &str = "Obtbmjz";
@@ -34,6 +37,33 @@ const CREDITS: i64 = 98_980;
 fn recalled_page() -> String {
     assert!(SENT_DETAIL.contains(RECALL_BUTTON), "夹具应含召回按钮");
     SENT_DETAIL.replacen(RECALL_BUTTON, "", 1)
+}
+
+/// 被召回的邮件回到收件箱后的详情：系统发件人、`[RTS] ` 加结算规范主题、附件可领取。退件沿用原
+/// MID，替身不区分 Sent 与收件箱，按同一 MID 读取都得到这一页。
+fn returned_inbox_page() -> String {
+    TAKEN
+        .replacen("value=\"Pnfcgarl\"", "value=\"MoogleMail\"", 1)
+        .replacen(
+            "value=\"auction\"",
+            "value=\"[RTS] Auction equipment delivery [5b1c2a9e-1f0d-4c6b-9a7e-3d2f1e0c9b8a]\"",
+            1,
+        )
+        .replacen(
+            "<div id=\"mmail_attachbuttons\"></div>",
+            "<div id=\"mmail_attachbuttons\"><img src=\"/y/mmail/attach_take.png\" \
+             onclick=\"mooglemail.remove_attachment(0)\" /></div>",
+            1,
+        )
+        .replacen(
+            "<div id=\"mmail_attachinfo\">\n\t\t</div>",
+            "<div id=\"mmail_attachinfo\"><div id=\"mmail_attachcount\"><div class=\"fc4 fac fcb\">\
+             <div>1 / 10 items attached</div></div></div><div id=\"mmail_attachlist\"><div>\
+             <div>90 Credits</div><div></div></div></div></div>",
+            1,
+        )
+        .replacen("var attach_count = 0;", "var attach_count = 1;", 1)
+        .replacen("var mail_state = 2;", "var mail_state = 1;", 1)
 }
 
 fn transport(server: &MailDouble) -> MoogleMailDeliveryTransport {
@@ -174,4 +204,33 @@ async fn recall_still_offered_after_post_is_unproven() {
 
     assert_eq!((unknown, code.as_str()), (true, "write_unknown"));
     assert_eq!(server.return_counts().1, 1, "POST 只发一次，不自动重发");
+}
+
+/// 召回生效后邮件离开 Sent：重读 Sent 详情得到的不再是可解析的 Sent 页面，改以同一 MID 已作为
+/// 系统结算退件回到收件箱为证明，不转人工。
+#[tokio::test]
+async fn recalled_mail_back_in_the_inbox_proves_the_recall() {
+    let server = double(SENT_DETAIL.to_owned(), returned_inbox_page()).await;
+    let transport = transport(&server);
+
+    let (reference, metadata) =
+        execute(&transport, recall_claim(RECIPIENT, CREDITS)).await.expect("召回应成功");
+
+    assert_eq!(reference, format!("mooglemail:main:return:{MID}"));
+    assert_eq!(metadata["proof"], "returned_inbox_observed_v1");
+    assert_eq!(server.return_counts(), (1, 1), "只发出一次召回 POST");
+}
+
+/// 写入前邮件已回到收件箱（此前的召回已生效，或买家自行退回）：目标状态已成立，不发出 POST。
+#[tokio::test]
+async fn mail_already_back_in_the_inbox_succeeds_without_post() {
+    let server = double(returned_inbox_page(), returned_inbox_page()).await;
+    let transport = transport(&server);
+
+    let (reference, metadata) =
+        execute(&transport, recall_claim(RECIPIENT, CREDITS)).await.expect("已退回即成功");
+
+    assert_eq!(reference, format!("mooglemail:main:return:{MID}"));
+    assert_eq!(metadata["proof"], "returned_inbox_observed_v1");
+    assert_eq!(server.return_counts(), (0, 0), "不发出 POST");
 }

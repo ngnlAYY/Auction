@@ -269,16 +269,17 @@ async fn postgres_recalled_payment_return_blacklists_and_closes_the_recall() {
     let overdue = seed_overdue(pool, &store, 7_500_002).await;
     let declared_at = declare_default(pool, &store, &overdue).await;
 
-    // 召回结果未知转人工：动作 manual_reconcile，恢复记录带阻断码与指向召回投递的指针。之后
-    // 维护者手工在 HV 召回，退件照常到达。
+    // 召回的 POST 已发出而校验无法证明：投递与动作停在 manual_reconcile，恢复记录带阻断码与指向
+    // 召回投递的指针。被召回的邮件沿用原 MID 作为系统退件回到收件箱并入站。
     let recall_delivery = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO public.deliveries
             (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status,
              fencing_version, attempt_count, claimed_at, sending_at, completed_at,
-             external_reference, result_metadata, created_at, updated_at)
+             failure_code, result_metadata, created_at, updated_at)
          VALUES ($1, $2, decode(repeat('42', 32), 'hex'), 'settlement_recovery_action', $3,
-                 'Winner', $4, 'succeeded', 1, 1, $5, $5, $5, $6, '{}'::jsonb, $5, $5)",
+                 'Winner', $4, 'manual_reconcile', 1, 1, $5, $5, $5, 'write_unknown', $6, $5,
+                 $5)",
     )
     .bind(recall_delivery)
     .bind(Uuid::new_v4())
@@ -290,8 +291,8 @@ async fn postgres_recalled_payment_return_blacklists_and_closes_the_recall() {
         "external_mail_id": overdue.sent_mid,
     }))
     .bind(declared_at)
-    .bind(format!("mooglemail:main:return:{}", overdue.sent_mid))
-    .run(pool, "写入召回投递")
+    .bind(json!({ "operation": "return_message", "outcome_unknown": true }))
+    .run(pool, "写入结果未知的召回投递")
     .await;
     sqlx::query(
         "UPDATE public.settlement_recovery_actions
@@ -315,7 +316,7 @@ async fn postgres_recalled_payment_return_blacklists_and_closes_the_recall() {
     .await;
 
     let received_at = declared_at + Duration::minutes(10);
-    let mail_id = insert_return_mail(pool, &overdue.sale, "8805002", received_at).await;
+    let mail_id = insert_return_mail(pool, &overdue.sale, &overdue.sent_mid, received_at).await;
     let recorded = store
         .record_due_return(received_at + Duration::minutes(5))
         .await
@@ -344,7 +345,34 @@ async fn postgres_recalled_payment_return_blacklists_and_closes_the_recall() {
     let (state, proof_kind, proof_reference) = recall_state(pool, overdue.recovery_id).await;
     assert_eq!(state, "satisfied");
     assert_eq!(proof_kind.as_deref(), Some("recovery_recall_return_recorded"));
-    assert_eq!(proof_reference.as_deref(), Some("8805002"));
+    assert_eq!(proof_reference.as_deref(), Some(overdue.sent_mid.as_str()));
+
+    // 同一 MID 的退件就是这次召回的结果：结果未知的召回投递同事务收口为成功，不留人工对账。
+    let (status, reference, failure, fence, proof): (
+        String,
+        Option<String>,
+        Option<String>,
+        i64,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT status, external_reference, failure_code, fencing_version,
+                result_metadata ->> 'proof'
+         FROM public.deliveries WHERE id = $1",
+    )
+    .bind(recall_delivery)
+    .one(pool, "读取召回投递")
+    .await;
+    assert_eq!((status.as_str(), failure, fence), ("succeeded", None, 2));
+    assert_eq!(reference, Some(format!("mooglemail:main:return:{}", overdue.sent_mid)));
+    assert_eq!(proof.as_deref(), Some("return_inbound_recorded_v1"));
+    let audits: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.audit_records
+         WHERE action = 'delivery.succeed' AND entity_type = 'delivery' AND entity_id = $1",
+    )
+    .bind(recall_delivery.to_string())
+    .one(pool, "统计召回投递收口审计")
+    .await;
+    assert_eq!(audits, 1);
 }
 
 #[tokio::test]
