@@ -19,7 +19,7 @@ pub use cases::{
     SettlementReturnListRequest, SettlementReturnPage, SettlementReturnTake,
 };
 pub use consignment_source::{
-    ConsignmentSubjectKind, canonical_consignment_subject,
+    ConsignmentSubjectKind, canonical_consignment_subject, system_returned_consignment_list_row,
     system_returned_consignment_obligation_id,
 };
 pub use evidence::{

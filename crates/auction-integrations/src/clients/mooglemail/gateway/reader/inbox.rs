@@ -19,6 +19,7 @@ use super::consignment_candidate::{
 };
 use super::error::{fetch_budget_exhausted, read_journal_unavailable};
 use super::operator_skip::{LiveListIdentities, skipped_mail_ids, warn_page_aborted};
+use super::scan::ReturnedAdmission;
 use super::window::pending_anchor;
 use super::{MoogleMailGateway, ReadJournalContext};
 use crate::clients::mooglemail::error::{MoogleMailError, MoogleMailErrorCategory};
@@ -344,8 +345,10 @@ impl MoogleMailGateway {
             // 历史列表只定位既有账本 MID；两表都缺失仍按原 MID 读取，不删除或新增 pending。
         } else {
             // 列表显示名不代表完整身份；窗口只是候选，白名单与内容证明在详情解析后判断。
-            window =
-                self.select_incoming_window(world, cookie, &round, cursor, limit, journal).await?;
+            let admission = ReturnedAdmission { journal, consignment_candidates };
+            window = self
+                .select_incoming_window(world, cookie, &round, cursor, limit, admission)
+                .await?;
         }
         let had_candidates = !window.is_empty();
         if had_candidates

@@ -13,7 +13,7 @@ use auction_application::consignment::{
 use auction_application::core::RequestHash;
 use auction_application::mail::{
     MailAuctionIntakeCommand, MailAuctionIntakeLookup, MailAuctionIntakeService, MailAuctionItem,
-    MailPollClaim, mail_auction_aggregate_id,
+    MailPollClaim, MailPollReadJournal, mail_auction_aggregate_id,
 };
 use auction_application::recovery::RecoveryWorkStore;
 use auction_domain::consignment::OriginalMailKey;
@@ -407,6 +407,42 @@ async fn postgres_quarantine_prefix_advances_once() {
     .one(pool, "读取重放后的决定数")
     .await;
     assert_eq!(after, (1, 1), "重放不得产生第二份隔离");
+
+    // 系统退件沿用原邮件的 MID：游标之前的候选照常同事务落定并释放租约，游标保持不变；之后的
+    // 窗口选择凭首次决定认出它已处理，不再读取（不变量 5）。
+    let returned_token = Uuid::new_v4();
+    seed_poll_state(pool, "mooglemail:main", returned_token, "30").await;
+    let returned_key =
+        OriginalMailKey::new("12345", SettlementWorld::Main, "22").expect("退件原信键");
+    let returned_claim = claim("mooglemail:main", returned_token, 1, "30");
+    let returned_write =
+        poll_write(returned_key, observation(Uuid::new_v4(), "22"), returned_claim.clone(), "22");
+    store.decide_envelope_in_poll(returned_write).await.expect("游标之前的候选照常落定");
+    let returned_state: (Option<String>, i64, Option<Uuid>) = sqlx::query_as(
+        "SELECT cursor_value, state_version, claim_token
+         FROM public.mail_poll_state WHERE mailbox_key = 'mooglemail:main'",
+    )
+    .one(pool, "读取退件提交后的前缀")
+    .await;
+    assert_eq!(returned_state, (Some("30".to_owned()), 2, None), "游标不回退，租约已释放");
+    sqlx::query(
+        "UPDATE public.mail_poll_state
+         SET claim_token = $1, claim_owner = $2,
+             claim_expires_at = clock_timestamp() + interval '1 hour'
+         WHERE mailbox_key = 'mooglemail:main'",
+    )
+    .bind(returned_token)
+    .bind(&returned_claim.worker_id)
+    .run(pool, "重新领取轮询租约")
+    .await;
+    let recorded = store
+        .recorded_reads(
+            MailPollClaim { state_version: 2, ..returned_claim },
+            vec!["22".to_owned(), "23".to_owned()],
+        )
+        .await
+        .expect("查询入站事实");
+    assert_eq!(recorded, std::collections::HashSet::from(["22".to_owned()]));
 
     // 故障注入：游标 CAS 必须与决定同事务；使用陈旧 state_version 时决定整体回滚。
     let rollback_token = Uuid::new_v4();

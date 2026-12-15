@@ -12,6 +12,9 @@ use super::source::SYSTEM_RETURN_SENDER;
 /// 系统退信加在原主题前的前缀（ASCII 小写形式），与拍卖退件一致。
 const RETURNED_SUBJECT_PREFIX: &str = "[rts] ";
 
+/// 系统寄售退件的列表主题前缀：退信前缀加七个基名共有的 `Consignment `。
+const RETURNED_LIST_PREFIX: &str = "[RTS] Consignment ";
+
 /// 寄售发送邮件的七种主题种类；与七个发送模板一一对应。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConsignmentSubjectKind {
@@ -83,6 +86,19 @@ pub fn system_returned_consignment_obligation_id(
         .then_some((kind, obligation_id))
 }
 
+/// 列表行是否为系统寄售退件的投影：发件人恰为系统，主题以 `[RTS] Consignment ` 开头（ASCII
+/// 不区分大小写）。
+///
+/// 列表主题按 35 字节截断，较长的基名加前缀已超过 35 字节，这里只认七个基名共有的前缀，不解析
+/// 基名与义务 ID。只用于决定是否读取详情，来源认证仍由详情完整主题上的
+/// [`system_returned_consignment_obligation_id`] 完成。
+pub fn system_returned_consignment_list_row(sender: &str, list_subject: &str) -> bool {
+    sender == SYSTEM_RETURN_SENDER
+        && list_subject
+            .get(..RETURNED_LIST_PREFIX.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(RETURNED_LIST_PREFIX))
+}
+
 #[cfg(test)]
 mod tests {
     use auction_domain::SettlementId;
@@ -90,7 +106,7 @@ mod tests {
 
     use super::{
         ConsignmentSubjectKind, canonical_consignment_subject,
-        system_returned_consignment_obligation_id,
+        system_returned_consignment_list_row, system_returned_consignment_obligation_id,
     };
     use crate::ports::settlement::returns::source::SYSTEM_RETURN_SENDER;
 
@@ -113,6 +129,24 @@ mod tests {
                 ),
                 Some((kind, Uuid::parse_str(ID).unwrap()))
             );
+        }
+    }
+
+    /// 七个主题的退件按 35 字节截断后仍能从列表认出；玩家发件人、拍卖退件与寄存来信都不算。
+    #[test]
+    fn list_row_survives_truncation_and_rejects_other_mail() {
+        for kind in ConsignmentSubjectKind::ALL {
+            let full = format!("[RTS] {}", canonical_consignment_subject(kind, obligation()));
+            let truncated = &full[..35];
+            assert!(system_returned_consignment_list_row(SYSTEM_RETURN_SENDER, &full), "{full}");
+            assert!(
+                system_returned_consignment_list_row(SYSTEM_RETURN_SENDER, truncated),
+                "{truncated}"
+            );
+            assert!(!system_returned_consignment_list_row("Player", truncated));
+        }
+        for subject in ["[RTS] Auction equipment delivery [0f3c", "[RTS] consign", "consign"] {
+            assert!(!system_returned_consignment_list_row(SYSTEM_RETURN_SENDER, subject));
         }
     }
 

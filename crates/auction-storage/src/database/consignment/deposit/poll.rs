@@ -10,6 +10,7 @@ use auction_application::consignment::{
     EnvelopeReceipt, MailReadinessGate, PollEnvelopeStore, PollEnvelopeWrite,
 };
 use auction_application::core::ApplicationFuture;
+use auction_application::mail::advance_mail_poll_cursor;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
     EnvelopeCapabilities, EnvelopeObservation, ReservationBinding,
@@ -85,17 +86,18 @@ fn prefix_unavailable(error: sqlx::Error) -> WriteError {
 
 /// 在同一事务内推进 Inbox 前缀并释放本轮租约。
 ///
-/// 不变量 3、5：只有租约、版本与锁内游标全部匹配时才写入；游标不倒退。
+/// 不变量 3、5：只有租约、版本与锁内游标全部匹配时才写入；游标只前进。系统退件沿用原邮件的
+/// MID，完成项的 MID 可能不大于游标：这时游标保持不变，其余字段照常写入并释放租约，否则游标
+/// 之后已入站的邮件下一轮会重新进入窗口。
 pub(crate) async fn advance_prefix_in_tx(
     connection: &mut PgConnection,
     claim: &PrefixClaim<'_>,
 ) -> Result<(), WriteError> {
-    if claim.next_cursor.is_empty()
-        || claim.next_cursor != claim.next_cursor.trim()
-        || claim.expected_cursor.is_some_and(|value| value == claim.next_cursor)
-    {
+    if claim.next_cursor.is_empty() || claim.next_cursor != claim.next_cursor.trim() {
         return Err(ConsignmentError::Unavailable.into());
     }
+    let cursor = advance_mail_poll_cursor(claim.expected_cursor, Some(claim.next_cursor))
+        .unwrap_or(claim.next_cursor);
     let updated = sqlx::query(
         "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
          UPDATE public.mail_poll_state
@@ -119,6 +121,7 @@ pub(crate) async fn advance_prefix_in_tx(
            AND cursor_value IS NOT DISTINCT FROM $8
            AND (
                $8 IS NULL
+               OR $5 = $8
                OR (
                    $5 COLLATE \"C\" ~ '^[1-9][0-9]*$'
                    AND $8 COLLATE \"C\" ~ '^[1-9][0-9]*$'
@@ -135,7 +138,7 @@ pub(crate) async fn advance_prefix_in_tx(
     .bind(claim.claim_token)
     .bind(claim.claim_owner)
     .bind(claim.state_version)
-    .bind(claim.next_cursor)
+    .bind(cursor)
     .bind(claim.polled_at)
     .bind(claim.next_poll_at)
     .bind(claim.expected_cursor)

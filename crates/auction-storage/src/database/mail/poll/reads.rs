@@ -162,8 +162,10 @@ pub(super) async fn skipped(
     Ok(skipped)
 }
 
-/// 给定 MID 中本邮箱已有入站事实的子集，按入站事实的唯一键 `(mailbox_key, external_mail_id)`
-/// 查询。随租约校验读取，查询失败整体失败，调用方整页失败关闭（不变量 6）。
+/// 给定 MID 中本邮箱已有入站事实的子集：旧信按入站事实的唯一键 `(mailbox_key, external_mail_id)`
+/// 查 `inbound_mail`，寄售候选按同一世界的首次决定查 `mail_initial_decisions`（候选由寄售事务
+/// 落定，不写 `inbound_mail`；邮箱键固定为 `mooglemail:<world>`）。随租约校验读取，查询失败整体
+/// 失败，调用方整页失败关闭（不变量 6）。
 pub(super) async fn recorded(
     pool: &TrackedPool<Postgres>,
     claim: &MailPollClaim,
@@ -173,7 +175,10 @@ pub(super) async fn recorded(
     check_live_claim(&mut transaction, claim).await?;
     let recorded: Vec<String> = sqlx::query_scalar(
         "SELECT external_mail_id FROM public.inbound_mail
-         WHERE mailbox_key = $1 AND external_mail_id = ANY($2)",
+         WHERE mailbox_key = $1 AND external_mail_id = ANY($2)
+         UNION
+         SELECT decision.external_mid FROM public.mail_initial_decisions AS decision
+         WHERE 'mooglemail:' || decision.world_id = $1 AND decision.external_mid = ANY($2)",
     )
     .bind(&claim.mailbox_key)
     .bind(external_mail_ids)

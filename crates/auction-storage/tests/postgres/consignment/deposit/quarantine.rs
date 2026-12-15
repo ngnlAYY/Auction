@@ -1551,7 +1551,17 @@ async fn postgres_quarantine_prefix_advances_once() {
     assert_eq!(row.get::<i64, _>("state_version"), 2);
     let mut third = pool.acquire().await.expect("第三连接");
     let mut third_tx = third.begin().await.expect("第三事务");
-    let rollback = repository
+    // 系统退件沿用原邮件的 MID：完成一封 MID 不大于游标的邮件照常提交并释放租约，游标不回退。
+    sqlx::query(
+        "UPDATE public.mail_poll_state
+         SET claim_token = $1, claim_owner = 'worker-a',
+             claim_expires_at = clock_timestamp() + interval '1 hour'
+         WHERE mailbox_key = 'prefix-mailbox'",
+    )
+    .bind(token)
+    .run(pool, "重新领取轮询租约")
+    .await;
+    repository
         .test_advance_prefix(
             &mut third_tx,
             "prefix-mailbox",
@@ -1563,15 +1573,18 @@ async fn postgres_quarantine_prefix_advances_once() {
             at("2026-11-22T00:00:00Z"),
             at("2026-11-22T01:00:00Z"),
         )
-        .await;
-    assert!(rollback.is_err());
-    third_tx.rollback().await.expect("回滚倒退尝试");
-    let cursor: String = sqlx::query_scalar(
-        "SELECT cursor_value FROM public.mail_poll_state WHERE mailbox_key='prefix-mailbox'",
+        .await
+        .expect("完成游标之前的退件");
+    third_tx.commit().await.expect("提交退件完成");
+    let row = sqlx::query(
+        "SELECT cursor_value, state_version, claim_token FROM public.mail_poll_state
+         WHERE mailbox_key='prefix-mailbox'",
     )
     .one(pool, "读取最终前缀")
     .await;
-    assert_eq!(cursor, "11");
+    assert_eq!(row.get::<String, _>("cursor_value"), "11", "游标不回退");
+    assert_eq!(row.get::<i64, _>("state_version"), 3);
+    assert_eq!(row.get::<Option<Uuid>, _>("claim_token"), None, "租约已释放");
 }
 
 #[tokio::test]

@@ -27,6 +27,15 @@ use crate::clients::mooglemail::protocol::{
 use crate::clients::mooglemail::scan_checkpoint::advance_scan_checkpoint;
 use crate::safe_diagnostics;
 
+/// 游标之前的系统退件能否并入窗口所需的上下文。
+#[derive(Clone, Copy)]
+pub(super) struct ReturnedAdmission<'a> {
+    /// 读取日志；没有时无法判断是否已入站，不放行。
+    pub(super) journal: Option<ReadJournalContext<'a>>,
+    /// 寄售收件门控是否打开：打开时寄售退件由候选路径处理，一并放行。
+    pub(super) consignment_candidates: bool,
+}
+
 impl MoogleMailGateway {
     fn scan_plan(
         &self,
@@ -143,7 +152,7 @@ impl MoogleMailGateway {
         round: &MoogleMailReadRound,
         cursor: Option<&str>,
         limit: usize,
-        journal: Option<ReadJournalContext<'_>>,
+        admission: ReturnedAdmission<'_>,
     ) -> Result<VecDeque<MoogleMailSummary>, MoogleMailError> {
         let plan = self.scan_plan(world, MailScanStream::Inbox);
         self.observe_scan(
@@ -206,7 +215,7 @@ impl MoogleMailGateway {
                 round.observed_at(),
                 false,
             );
-            return self.incoming_window(world, journal, &prefix.summaries, cursor, limit).await;
+            return self.incoming_window(world, admission, &prefix.summaries, cursor, limit).await;
         }
         let full = match self
             .client
@@ -239,7 +248,7 @@ impl MoogleMailGateway {
                         "MoogleMail 完整校验读取失败；沿用已确认的前缀窗口"
                     );
                     return self
-                        .incoming_window(world, journal, &prefix.summaries, cursor, limit)
+                        .incoming_window(world, admission, &prefix.summaries, cursor, limit)
                         .await;
                 }
                 return Err(error);
@@ -283,7 +292,7 @@ impl MoogleMailGateway {
             // 超过页数上限只告警；若前缀已确认窗口完整则继续轮询，否则维持原失败关闭。
             if let Some(prefix) = &prefix {
                 return self
-                    .incoming_window(world, journal, &prefix.summaries, cursor, limit)
+                    .incoming_window(world, admission, &prefix.summaries, cursor, limit)
                     .await;
             }
             return Err(protocol_error(world, MoogleMailOperation::Inbox));
@@ -291,25 +300,27 @@ impl MoogleMailGateway {
         if let Some(prefix) = &prefix {
             self.compare_incoming_shadow(world, &full.summaries, &prefix.summaries, cursor);
         }
-        self.incoming_window(world, journal, &full.summaries, cursor, limit).await
+        self.incoming_window(world, admission, &full.summaries, cursor, limit).await
     }
 
-    /// 游标之后的新邮件窗口，并入被游标挡住、本地尚无入站事实的系统结算退件行。
+    /// 游标之后的新邮件窗口，并入被游标挡住、本地尚无入站事实的系统退件行（结算退件；寄售收件
+    /// 门控打开时也包括寄售退件）。
     ///
-    /// 退件沿用原邮件的 MID，可能不大于游标；买家退回或付款违约召回的结算邮件只有这样才能入站
+    /// 退件沿用原邮件的 MID，可能不大于游标；买家退回或付款违约召回的邮件只有这样才能入站
     /// （不变量 5：是否处理过以持久入站事实为准，不靠游标推断）。没有读取日志的入口无法判断是否
     /// 已入站，不放行；入站事实查询失败整页失败关闭（不变量 6）。前缀只观察到游标行为止，比
     /// 游标行更旧的退件行由启动后首轮与每日的完整枚举覆盖。
     async fn incoming_window(
         &self,
         world: MoogleMailWorld,
-        journal: Option<ReadJournalContext<'_>>,
+        admission: ReturnedAdmission<'_>,
         rows: &[MoogleMailSummary],
         cursor: Option<&str>,
         limit: usize,
     ) -> Result<VecDeque<MoogleMailSummary>, MoogleMailError> {
-        let candidates = returned_rows_behind_cursor(rows, cursor);
-        let Some((store, claim)) = journal.filter(|_| !candidates.is_empty()) else {
+        let candidates =
+            returned_rows_behind_cursor(rows, cursor, admission.consignment_candidates);
+        let Some((store, claim)) = admission.journal.filter(|_| !candidates.is_empty()) else {
             return Ok(incoming_window_rows(rows, cursor, limit));
         };
         let listed: Vec<String> =
@@ -331,7 +342,7 @@ impl MoogleMailGateway {
             tracing::info!(
                 world_id = world.as_str(),
                 returned = returned.len(),
-                "MoogleMail 收件窗口放行游标之前尚未入站的系统结算退件"
+                "MoogleMail 收件窗口放行游标之前尚未入站的系统退件"
             );
         }
         Ok(incoming_window_with_returns(rows, cursor, limit, returned))
