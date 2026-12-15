@@ -84,6 +84,23 @@ impl MailPollReadJournal for DatabaseStore {
             Ok(skipped.into_iter().collect())
         })
     }
+
+    fn recorded_reads(
+        &self,
+        claim: MailPollClaim,
+        external_mail_ids: Vec<String>,
+    ) -> ApplicationFuture<'_, std::collections::HashSet<String>> {
+        Box::pin(async move {
+            if !claim.validate()
+                || external_mail_ids.len() > usize::from(MAX_MAIL_POLL_BATCH_SIZE)
+                || external_mail_ids.iter().any(|mail_id| !valid_text(mail_id, 256))
+            {
+                return Err(storage_error("MoogleMail 入站事实查询参数无效"));
+            }
+            let recorded = reads::recorded(self.pool(), &claim, &external_mail_ids).await?;
+            Ok(recorded.into_iter().collect())
+        })
+    }
 }
 
 impl MailPollStore for DatabaseStore {

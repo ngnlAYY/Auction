@@ -12,6 +12,9 @@ use crate::ports::admin::AdminMailPollState;
 use crate::ports::core::ApplicationFuture;
 use crate::ports::mail::MailDisplaySnapshot;
 
+mod cursor;
+pub use cursor::advance_mail_poll_cursor;
+
 mod progress;
 pub use progress::{
     MAX_MAIL_PROGRESS_POLLERS, MailPollProgressFailure, MailPollProgressObserver,

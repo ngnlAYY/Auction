@@ -81,4 +81,13 @@ pub trait MailPollReadJournal: Send + Sync {
         world_id: String,
         external_mail_ids: Vec<String>,
     ) -> ApplicationFuture<'_, std::collections::HashSet<String>>;
+
+    /// 给定 MID 中本邮箱已有入站事实的子集；收件窗口据此只放行尚未入站的系统退件行（退件沿用
+    /// 原邮件的 MID，可能不大于游标）。查询失败必须返回 Err，调用方整页失败关闭：当作“都没
+    /// 入站”会重读已处理的退件，当作“都已入站”会漏掉退件。
+    fn recorded_reads(
+        &self,
+        claim: MailPollClaim,
+        external_mail_ids: Vec<String>,
+    ) -> ApplicationFuture<'_, std::collections::HashSet<String>>;
 }

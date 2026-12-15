@@ -3,17 +3,21 @@
 //! 检查点只决定“是否需要完整校验”，提交游标仍由 claim 持有；前缀扫描只缩小
 //! 观察范围，窗口内容仍需逐封详情解析与既有证明流程。
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use auction_application::mail::{
-    MailScanAnchor, MailScanEvent, MailScanOutcome, MailScanReason, MailScanStream,
-    MailScanWatermark, plan_mail_scan,
+    MAX_MAIL_POLL_BATCH_SIZE, MailScanAnchor, MailScanEvent, MailScanOutcome, MailScanReason,
+    MailScanStream, MailScanWatermark, plan_mail_scan,
 };
 use auction_time::Timestamp;
 
 use super::super::super::client::MoogleMailReadRound;
-use super::MoogleMailGateway;
-use super::window::{RecoveryRows, incoming_window_rows, new_mail_ids};
+use super::error::read_journal_unavailable;
+use super::window::{
+    RecoveryRows, incoming_window_rows, incoming_window_with_returns, new_mail_ids,
+    returned_rows_behind_cursor,
+};
+use super::{MoogleMailGateway, ReadJournalContext};
 use crate::clients::mooglemail::error::MoogleMailError;
 use crate::clients::mooglemail::gateway::protocol_error;
 use crate::clients::mooglemail::parser::MoogleMailSummary;
@@ -21,6 +25,7 @@ use crate::clients::mooglemail::protocol::{
     MoogleMailCookie, MoogleMailOperation, MoogleMailWorld,
 };
 use crate::clients::mooglemail::scan_checkpoint::advance_scan_checkpoint;
+use crate::safe_diagnostics;
 
 impl MoogleMailGateway {
     fn scan_plan(
@@ -138,6 +143,7 @@ impl MoogleMailGateway {
         round: &MoogleMailReadRound,
         cursor: Option<&str>,
         limit: usize,
+        journal: Option<ReadJournalContext<'_>>,
     ) -> Result<VecDeque<MoogleMailSummary>, MoogleMailError> {
         let plan = self.scan_plan(world, MailScanStream::Inbox);
         self.observe_scan(
@@ -200,7 +206,7 @@ impl MoogleMailGateway {
                 round.observed_at(),
                 false,
             );
-            return Ok(incoming_window_rows(&prefix.summaries, cursor, limit));
+            return self.incoming_window(world, journal, &prefix.summaries, cursor, limit).await;
         }
         let full = match self
             .client
@@ -232,7 +238,9 @@ impl MoogleMailGateway {
                         world = world.as_str(),
                         "MoogleMail 完整校验读取失败；沿用已确认的前缀窗口"
                     );
-                    return Ok(incoming_window_rows(&prefix.summaries, cursor, limit));
+                    return self
+                        .incoming_window(world, journal, &prefix.summaries, cursor, limit)
+                        .await;
                 }
                 return Err(error);
             }
@@ -274,14 +282,59 @@ impl MoogleMailGateway {
         if !full.complete {
             // 超过页数上限只告警；若前缀已确认窗口完整则继续轮询，否则维持原失败关闭。
             if let Some(prefix) = &prefix {
-                return Ok(incoming_window_rows(&prefix.summaries, cursor, limit));
+                return self
+                    .incoming_window(world, journal, &prefix.summaries, cursor, limit)
+                    .await;
             }
             return Err(protocol_error(world, MoogleMailOperation::Inbox));
         }
         if let Some(prefix) = &prefix {
             self.compare_incoming_shadow(world, &full.summaries, &prefix.summaries, cursor);
         }
-        Ok(incoming_window_rows(&full.summaries, cursor, limit))
+        self.incoming_window(world, journal, &full.summaries, cursor, limit).await
+    }
+
+    /// 游标之后的新邮件窗口，并入被游标挡住、本地尚无入站事实的系统结算退件行。
+    ///
+    /// 退件沿用原邮件的 MID，可能不大于游标；买家退回或付款违约召回的结算邮件只有这样才能入站
+    /// （不变量 5：是否处理过以持久入站事实为准，不靠游标推断）。没有读取日志的入口无法判断是否
+    /// 已入站，不放行；入站事实查询失败整页失败关闭（不变量 6）。前缀只观察到游标行为止，比
+    /// 游标行更旧的退件行由启动后首轮与每日的完整枚举覆盖。
+    async fn incoming_window(
+        &self,
+        world: MoogleMailWorld,
+        journal: Option<ReadJournalContext<'_>>,
+        rows: &[MoogleMailSummary],
+        cursor: Option<&str>,
+        limit: usize,
+    ) -> Result<VecDeque<MoogleMailSummary>, MoogleMailError> {
+        let candidates = returned_rows_behind_cursor(rows, cursor);
+        let Some((store, claim)) = journal.filter(|_| !candidates.is_empty()) else {
+            return Ok(incoming_window_rows(rows, cursor, limit));
+        };
+        let listed: Vec<String> =
+            candidates.iter().map(|summary| summary.external_mail_id.clone()).collect();
+        let mut recorded = HashSet::with_capacity(listed.len());
+        for chunk in listed.chunks(usize::from(MAX_MAIL_POLL_BATCH_SIZE)) {
+            recorded.extend(store.recorded_reads(claim.clone(), chunk.to_vec()).await.map_err(
+                safe_diagnostics::warn_map("mooglemail_read", "recorded_reads", || {
+                    read_journal_unavailable(world)
+                }),
+            )?);
+        }
+        let returned: Vec<MoogleMailSummary> = candidates
+            .into_iter()
+            .filter(|summary| !recorded.contains(&summary.external_mail_id))
+            .cloned()
+            .collect();
+        if !returned.is_empty() {
+            tracing::info!(
+                world_id = world.as_str(),
+                returned = returned.len(),
+                "MoogleMail 收件窗口放行游标之前尚未入站的系统结算退件"
+            );
+        }
+        Ok(incoming_window_with_returns(rows, cursor, limit, returned))
     }
 
     fn compare_incoming_shadow(

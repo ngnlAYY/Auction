@@ -36,7 +36,7 @@ pub use poll::{
     MAX_MAIL_POLL_FAILURE_DETAIL_BYTES, MAX_MAIL_PROGRESS_POLLERS, MailPollBatch, MailPollClaim,
     MailPollCompletion, MailPollIntake, MailPollProgressFailure, MailPollProgressObserver,
     MailPollProgressOutcome, MailPollProgressSnapshot, MailPollProgressStage, MailPollReadJournal,
-    MailPollReadSummary, MailPollStore, is_safe_mail_poll_id,
+    MailPollReadSummary, MailPollStore, advance_mail_poll_cursor, is_safe_mail_poll_id,
 };
 pub use processing::{
     EquipmentFilterBoundsError, EquipmentRejectionReason, MailAuctionAcceptance,

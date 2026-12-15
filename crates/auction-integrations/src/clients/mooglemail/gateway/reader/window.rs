@@ -6,6 +6,7 @@ use std::{
 };
 
 use auction_application::mail::MailScanAnchor;
+use auction_application::settlement::system_returned_settlement_list_row;
 
 use super::super::super::client::{MoogleMailIncomingList, MoogleMailIncomingPrefix};
 use crate::clients::mooglemail::parser::MoogleMailSummary;
@@ -46,6 +47,43 @@ pub(super) fn incoming_window_rows(
             window.pop_front();
         }
     }
+    window
+}
+
+/// 被游标挡在窗口外的系统结算退件行：MID 不大于游标，列表投影是结算退件。
+///
+/// 退件沿用原邮件的 MID、只刷新列表时间：原邮件寄出后只要处理过更新的来信，退件就落在游标
+/// 之前，[`incoming_window_rows`] 永远不会选中它。这里不受游标行时间的截断限制；调用方须按入站
+/// 事实去掉已经处理过的行。没有十进制游标时所有行都归普通窗口，返回空。
+pub(super) fn returned_rows_behind_cursor<'a>(
+    rows: &'a [MoogleMailSummary],
+    cursor: Option<&str>,
+) -> Vec<&'a MoogleMailSummary> {
+    let Some(anchor) = cursor.and_then(auction_application::mail::numeric_mail_scan_id) else {
+        return Vec::new();
+    };
+    rows.iter()
+        .filter(|summary| {
+            auction_application::mail::numeric_mail_scan_id(&summary.external_mail_id)
+                .is_some_and(|value| value <= anchor)
+                && system_returned_settlement_list_row(&summary.sender, &summary.subject)
+        })
+        .collect()
+}
+
+/// 把尚无入站事实的退件行并入窗口。退件排在窗口末尾（处理时反向遍历，即最先处理）并优先占用
+/// 上限：完成前缀的末项仍是最新的普通邮件，提交时游标照常前进；只完成退件时游标保持不变。
+/// 超过上限时与普通窗口一样保留最旧的行。
+pub(super) fn incoming_window_with_returns(
+    rows: &[MoogleMailSummary],
+    cursor: Option<&str>,
+    limit: usize,
+    mut returned: Vec<MoogleMailSummary>,
+) -> VecDeque<MoogleMailSummary> {
+    let excess = returned.len().saturating_sub(limit);
+    returned.drain(..excess);
+    let mut window = incoming_window_rows(rows, cursor, limit - returned.len());
+    window.extend(returned);
     window
 }
 
@@ -158,6 +196,53 @@ mod tests {
             window.iter().map(|summary| summary.external_mail_id.as_str()).collect::<Vec<_>>(),
             vec!["106", "104"]
         );
+    }
+
+    fn returned(id: &str, minute: u32) -> MoogleMailSummary {
+        MoogleMailSummary {
+            sender: "MoogleMail".to_owned(),
+            subject: "[RTS] Auction payment request [0f3c".to_owned(),
+            ..summary(id, minute)
+        }
+    }
+
+    fn ids(window: &VecDeque<MoogleMailSummary>) -> Vec<&str> {
+        window.iter().map(|summary| summary.external_mail_id.as_str()).collect()
+    }
+
+    /// 退件沿用原 MID：游标之前的结算退件行不进普通窗口，也不受游标行时间截断；并入后排在窗口
+    /// 末尾（最先处理）并优先占用上限。
+    #[test]
+    fn returned_rows_behind_cursor_join_the_window_and_are_processed_first() {
+        let rows = vec![
+            returned("90", 10),
+            summary("105", 9),
+            returned("98", 9),
+            summary("104", 8),
+            summary("100", 6),
+            returned("95", 3),
+            summary("94", 2),
+        ];
+        assert_eq!(ids(&incoming_window_rows(&rows, Some("100"), 10)), vec!["105", "104"]);
+        let behind = returned_rows_behind_cursor(&rows, Some("100"));
+        assert_eq!(
+            behind.iter().map(|summary| summary.external_mail_id.as_str()).collect::<Vec<_>>(),
+            vec!["90", "98", "95"],
+            "只挑系统结算退件行；比游标行更旧的退件行同样挑出"
+        );
+        assert!(returned_rows_behind_cursor(&rows, None).is_empty(), "没有游标时都归普通窗口");
+        assert!(
+            returned_rows_behind_cursor(&rows, Some("80")).is_empty(),
+            "MID 大于游标的退件行归普通窗口"
+        );
+
+        let unrecorded = vec![returned("90", 10), returned("95", 3)];
+        let window = incoming_window_with_returns(&rows, Some("100"), 10, unrecorded.clone());
+        assert_eq!(ids(&window), vec!["105", "104", "90", "95"]);
+        let window = incoming_window_with_returns(&rows, Some("100"), 3, unrecorded.clone());
+        assert_eq!(ids(&window), vec!["104", "90", "95"], "退件优先占用上限，其余留给最旧的新邮件");
+        let window = incoming_window_with_returns(&rows, Some("100"), 1, unrecorded);
+        assert_eq!(ids(&window), vec!["95"]);
     }
 
     #[test]

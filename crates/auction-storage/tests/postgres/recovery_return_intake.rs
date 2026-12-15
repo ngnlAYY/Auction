@@ -17,9 +17,10 @@ use auction_application::mail::{
     MailAuctionIntakePort, MailAuctionIntakeResult, MailDeliveryActivation, MailDeliveryCommand,
     MailDeliveryEnqueuer, MailDeliveryResult, MailEquipmentAttachment, MailEquipmentFilter,
     MailEquipmentReader, MailMessage, MailNoticeEnqueue, MailNoticeLimit, MailPollBatch,
-    MailPollIntake, MailPollStore, MailProcessor, MailProcessorConfig, MailProcessorService,
-    MailReplyPolicy, MailReplyPolicySource, MailUserPort, MailUserRebindCommand,
-    MailUserRegisterCommand, MailUserRekeyCommand, MailUserResult, SubmissionReceiptFacts,
+    MailPollClaim, MailPollIntake, MailPollReadJournal, MailPollReadSummary, MailPollStore,
+    MailProcessor, MailProcessorConfig, MailProcessorService, MailReplyPolicy,
+    MailReplyPolicySource, MailUserPort, MailUserRebindCommand, MailUserRegisterCommand,
+    MailUserRekeyCommand, MailUserResult, SubmissionReceiptFacts,
 };
 use auction_application::recovery::RecoveryWorkStore;
 use auction_domain::EquipmentKey;
@@ -235,8 +236,8 @@ async fn intake(message: MailMessage, processor: &Processor, now: Timestamp) -> 
     }
 }
 
-/// 经生产端口领取邮箱租约并原子提交整批入站事实。
-async fn commit(store: &DatabaseStore, items: Vec<MailPollIntake>, now: Timestamp) {
+/// 经生产端口领取邮箱租约。
+async fn claim(store: &DatabaseStore, now: Timestamp) -> MailPollClaim {
     store
         .ensure_state(
             MAILBOX.to_owned(),
@@ -246,7 +247,7 @@ async fn commit(store: &DatabaseStore, items: Vec<MailPollIntake>, now: Timestam
         )
         .await
         .expect("初始化邮箱状态");
-    let claim = MailPollStore::claim_due(
+    MailPollStore::claim_due(
         store,
         MAILBOX.to_owned(),
         "return-intake-worker".to_owned(),
@@ -258,7 +259,12 @@ async fn commit(store: &DatabaseStore, items: Vec<MailPollIntake>, now: Timestam
     .await
     .expect("领取邮箱")
     .pop()
-    .expect("强制领取必须返回邮箱租约");
+    .expect("强制领取必须返回邮箱租约")
+}
+
+/// 经生产端口领取邮箱租约并原子提交整批入站事实。
+async fn commit(store: &DatabaseStore, items: Vec<MailPollIntake>, now: Timestamp) {
+    let claim = claim(store, now).await;
     let next_cursor = items.last().map(|item| item.external_mail_id.clone());
     let batch = MailPollBatch {
         mailbox_key: claim.mailbox_key.clone(),
@@ -353,4 +359,71 @@ async fn postgres_recovery_return_with_dispatch_reference_is_isolated() {
     assert_eq!(advance.blocking_code.as_deref(), Some("evidence_mismatch"));
     assert!(advance.action_kinds.is_empty());
     assert_eq!(consumed_returns(pool, recovery_id).await, 1);
+}
+
+/// 退件沿用原邮件的 MID，可能不大于游标：入站事实查询只返回已入站的 MID，完成它的提交照常
+/// 删除待读前缀但不把游标拉回去，恢复流程照常消费（不变量 5：是否处理过以持久入站事实为准）。
+#[tokio::test]
+async fn postgres_returned_mail_behind_cursor_commits_without_moving_cursor_back() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    let (minute, settled_at) = settlement_minute();
+    let newer_sale = insert_sale(pool, 7_400_201, settled_at, 1).await;
+    insert_awaiting_recovery(pool, &newer_sale, settled_at).await;
+    let sale = insert_sale(pool, 7_400_202, settled_at, 1).await;
+    let recovery_id = insert_awaiting_recovery(pool, &sale, settled_at).await;
+
+    let now = Timestamp::now();
+    let processor = processor(now);
+    // 先入站一封 MID 更大的邮件，游标停在 990302。
+    let newer = returned_cod(&newer_sale, "990302", minute + Duration::minutes(30));
+    commit(&store, vec![intake(newer, &processor, now).await], now).await;
+
+    let claim = claim(&store, now).await;
+    assert_eq!(claim.cursor_value.as_deref(), Some("990302"));
+    let recorded = store
+        .recorded_reads(claim.clone(), vec!["990301".to_owned(), "990302".to_owned()])
+        .await
+        .expect("查询入站事实");
+    assert_eq!(recorded, std::collections::HashSet::from(["990302".to_owned()]));
+
+    let received_at = minute + Duration::minutes(31);
+    store
+        .stage_reads(
+            claim.clone(),
+            "main".to_owned(),
+            vec![MailPollReadSummary {
+                external_mail_id: "990301".to_owned(),
+                world_id: "main".to_owned(),
+                sender: "MoogleMail".to_owned(),
+                subject: "[RTS] Auction equipment delivery [0".to_owned(),
+                received_at,
+                list_world_marker: Some("main".to_owned()),
+                received_minute_raw: Some("2026-11-02 03:45".to_owned()),
+            }],
+        )
+        .await
+        .expect("登记待读退件");
+    let item = intake(returned_cod(&sale, "990301", received_at), &processor, now).await;
+    let batch = MailPollBatch {
+        mailbox_key: claim.mailbox_key.clone(),
+        claim_token: claim.claim_token,
+        next_cursor: Some("990301".to_owned()),
+        polled_at: now,
+        next_poll_at: now + Duration::minutes(1),
+        items: vec![item],
+    };
+    let state = MailPollStore::commit(&store, claim, batch).await.expect("提交游标之前的退件");
+    assert_eq!(state.cursor_value.as_deref(), Some("990302"), "完成退件不得把游标拉回去");
+    let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM public.mail_poll_pending_reads")
+        .one(pool, "统计待读行")
+        .await;
+    assert_eq!(pending, 0, "完成前缀照常删除");
+
+    while store.record_due_return(Timestamp::now()).await.expect("消费退件").is_some() {}
+    assert_eq!(
+        consumed_returns(pool, recovery_id).await,
+        1,
+        "游标之前入站的退件同样被恢复流程消费"
+    );
 }

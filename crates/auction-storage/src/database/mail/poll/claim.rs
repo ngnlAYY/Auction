@@ -2,7 +2,7 @@
 
 use auction_application::admin::AdminMailPollState;
 use auction_application::core::ApplicationError;
-use auction_application::mail::{MailPollBatch, MailPollClaim};
+use auction_application::mail::{MailPollBatch, MailPollClaim, advance_mail_poll_cursor};
 use auction_time::Timestamp;
 use sqlx::Postgres;
 use uuid::Uuid;
@@ -134,6 +134,8 @@ pub(crate) async fn commit(
     let expires_at: Option<Timestamp> =
         state.field("claim_expires_at", "读取 MoogleMail 租约过期时间失败")?;
     let current_version: i64 = state.field("state_version", "读取 MoogleMail 提交版本失败")?;
+    let stored_cursor: Option<String> =
+        state.field("cursor_value", "读取 MoogleMail 提交游标失败")?;
     if stored_token != Some(claim.claim_token)
         || stored_owner.as_deref() != Some(claim.worker_id.as_str())
         || current_version != claim.state_version
@@ -156,7 +158,9 @@ pub(crate) async fn commit(
     .await
     .sql_context("完成 MoogleMail 待读前缀失败")?;
 
-    let cursor = batch.next_cursor.as_deref().or(claim.cursor_value.as_deref());
+    // 待读前缀按完成末项删除，游标只前进：系统退件沿用原邮件的 MID，完成它不得把游标拉回去，
+    // 否则游标之后已入站的邮件下一轮会重新进入窗口。与本事务已锁定的库内游标比较。
+    let cursor = advance_mail_poll_cursor(stored_cursor.as_deref(), batch.next_cursor.as_deref());
     // 入站写入及锁等待可能跨越租约截止；最后的 cursor CAS 必须使用实时数据库时间。
     let updated = sqlx::query(
         "UPDATE public.mail_poll_state

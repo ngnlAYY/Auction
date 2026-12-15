@@ -162,6 +162,28 @@ pub(super) async fn skipped(
     Ok(skipped)
 }
 
+/// 给定 MID 中本邮箱已有入站事实的子集，按入站事实的唯一键 `(mailbox_key, external_mail_id)`
+/// 查询。随租约校验读取，查询失败整体失败，调用方整页失败关闭（不变量 6）。
+pub(super) async fn recorded(
+    pool: &TrackedPool<Postgres>,
+    claim: &MailPollClaim,
+    external_mail_ids: &[String],
+) -> Result<Vec<String>, ApplicationError> {
+    let mut transaction = pool.begin().await.sql_context("开启 MoogleMail 入站事实查询事务失败")?;
+    check_live_claim(&mut transaction, claim).await?;
+    let recorded: Vec<String> = sqlx::query_scalar(
+        "SELECT external_mail_id FROM public.inbound_mail
+         WHERE mailbox_key = $1 AND external_mail_id = ANY($2)",
+    )
+    .bind(&claim.mailbox_key)
+    .bind(external_mail_ids)
+    .fetch_all(&mut *transaction)
+    .await
+    .sql_context("读取 MoogleMail 已入站 MID 失败")?;
+    transaction.commit().await.sql_context("提交 MoogleMail 入站事实查询失败")?;
+    Ok(recorded)
+}
+
 async fn lock_claim(
     transaction: &mut Transaction<'_, Postgres>,
     claim: &MailPollClaim,

@@ -344,7 +344,8 @@ impl MoogleMailGateway {
             // 历史列表只定位既有账本 MID；两表都缺失仍按原 MID 读取，不删除或新增 pending。
         } else {
             // 列表显示名不代表完整身份；窗口只是候选，白名单与内容证明在详情解析后判断。
-            window = self.select_incoming_window(world, cookie, &round, cursor, limit).await?;
+            window =
+                self.select_incoming_window(world, cookie, &round, cursor, limit, journal).await?;
         }
         let had_candidates = !window.is_empty();
         if had_candidates
@@ -594,6 +595,12 @@ mod tests {
     const SINGLE_DETAIL: &str =
         include_str!("../../../../../tests/fixtures/mooglemail/consign-detail-main-single.html");
 
+    /// 真实系统退件详情页；用例只替换主题。
+    const RETURNED_DETAIL: &str =
+        include_str!("../../../../../tests/fixtures/mooglemail/readdetail-inbox-3125357.html");
+    const RETURNED_SUBJECT: &str =
+        "[RTS] Auction payment request [0f3c2a1b-4d5e-6f70-8192-a3b4c5d6e7f8]";
+
     #[test]
     fn disabled_gate_keeps_the_old_detail_result_for_consign_with_duplicate_eid() {
         let mut seen = HashSet::new();
@@ -673,6 +680,13 @@ mod tests {
             &self,
             _claim: MailPollClaim,
             _world_id: String,
+            _external_mail_ids: Vec<String>,
+        ) -> ApplicationFuture<'_, HashSet<String>> {
+            Box::pin(async { Ok(HashSet::new()) })
+        }
+        fn recorded_reads(
+            &self,
+            _claim: MailPollClaim,
             _external_mail_ids: Vec<String>,
         ) -> ApplicationFuture<'_, HashSet<String>> {
             Box::pin(async { Ok(HashSet::new()) })
@@ -784,6 +798,19 @@ mod tests {
 </body></html>"#
     }
 
+    /// 单封系统结算退件行：发件人是系统，主题按列表的 35 字节截断，义务 ID 不完整。
+    fn returned_list_page() -> &'static str {
+        r#"<!DOCTYPE html><html><body>
+<div id="world_text"><div><p>Currently playing on Persistent</p></div></div>
+<table id="mmail_list">
+<tr><th>From</th><th>Subject</th><th>Sent</th><th>Read</th></tr>
+<tr onclick="document.location='https://hentaiverse.org/?s=Bazaar&amp;ss=mm&amp;filter=read&amp;mid=900004'">
+<td>MoogleMail</td><td>[RTS] Auction payment request [0f3c</td><td>2026-11-02 03:45</td><td>2026-11-02 03:45</td>
+</tr></table>
+<div id="mmail_pager"><div></div><div><span>Next &gt;</span></div></div>
+</body></html>"#
+    }
+
     fn poll_claim() -> MailPollClaim {
         MailPollClaim {
             mailbox_key: "fixture-mailbox".to_owned(),
@@ -798,6 +825,13 @@ mod tests {
     }
 
     async fn fixture_gateway(server: &FixtureServer) -> MoogleMailGateway {
+        fixture_gateway_allowing(server, "FixtureSeller").await
+    }
+
+    async fn fixture_gateway_allowing(
+        server: &FixtureServer,
+        allowed_sender: &str,
+    ) -> MoogleMailGateway {
         let client = loopback_client(server.endpoint.clone(), Duration::from_secs(2));
         let credentials = MoogleMailCredentialSet::from_owned_cookie(
             MoogleMailCookie::new("ipb_member_id=fixture; ipb_pass_hash=fixture")
@@ -810,7 +844,7 @@ mod tests {
             credentials,
             MoogleMailGatewayConfig {
                 maximum_pages: 10,
-                sender_allowlist: vec!["FixtureSeller".to_owned()],
+                sender_allowlist: vec![allowed_sender.to_owned()],
                 sender_allowlist_disabled: false,
                 fetch_budget: Duration::from_secs(3),
             },
@@ -1032,6 +1066,13 @@ mod tests {
         ) -> ApplicationFuture<'_, HashSet<String>> {
             Box::pin(async { Ok(HashSet::new()) })
         }
+        fn recorded_reads(
+            &self,
+            _claim: MailPollClaim,
+            _external_mail_ids: Vec<String>,
+        ) -> ApplicationFuture<'_, HashSet<String>> {
+            Box::pin(async { Ok(HashSet::new()) })
+        }
     }
 
     #[tokio::test]
@@ -1070,6 +1111,8 @@ mod tests {
         /// 预置的人工跳过 MID；`skipped_fails` 为真时查询失败。
         skipped: Vec<String>,
         skipped_fails: bool,
+        /// 预置的已有入站事实的 MID。
+        recorded: Vec<String>,
     }
 
     impl RecordingJournal {
@@ -1085,6 +1128,7 @@ mod tests {
                 detail_gets_at_stage: Mutex::new(None),
                 skipped: Vec::new(),
                 skipped_fails: false,
+                recorded: Vec::new(),
             }
         }
     }
@@ -1138,6 +1182,20 @@ mod tests {
                     Ok(skipped)
                 }
             })
+        }
+
+        fn recorded_reads(
+            &self,
+            _claim: MailPollClaim,
+            external_mail_ids: Vec<String>,
+        ) -> ApplicationFuture<'_, HashSet<String>> {
+            let recorded = self
+                .recorded
+                .iter()
+                .filter(|mail_id| external_mail_ids.contains(mail_id))
+                .cloned()
+                .collect();
+            Box::pin(async move { Ok(recorded) })
         }
     }
 
@@ -1237,6 +1295,53 @@ mod tests {
         let page = claimed(&gateway, &journal).await.expect("候选形状照常读取");
         assert!(!matches!(page.messages[0], MoogleMailPageMessage::OperatorSkipped(_)));
         assert_eq!(detail_gets(&server.requests), 1);
+    }
+
+    /// 退件沿用原邮件的 MID，可能不大于游标：本地没有入站事实时照常登记并读取详情，已有入站
+    /// 事实时不再读取（不变量 5：是否处理过以持久入站事实为准，不靠游标推断）。
+    #[tokio::test]
+    async fn returned_settlement_mail_behind_cursor_is_read_until_recorded() {
+        let detail: &'static str = Box::leak(
+            RETURNED_DETAIL
+                .replace("[RTS] Auction payment overdue", RETURNED_SUBJECT)
+                .into_boxed_str(),
+        );
+        assert_ne!(detail, RETURNED_DETAIL, "夹具须含可替换的主题");
+        let claim = MailPollClaim { cursor_value: Some("900010".to_owned()), ..poll_claim() };
+        let fetch = async |journal: &RecordingJournal, gateway: &MoogleMailGateway| {
+            gateway
+                .fetch_claimed(
+                    MoogleMailWorld::Main,
+                    10,
+                    Some(Instant::now() + Duration::from_secs(3)),
+                    journal,
+                    &claim,
+                    false,
+                )
+                .await
+        };
+
+        let server = fixture_server_with_list(detail, returned_list_page()).await;
+        let gateway = fixture_gateway_allowing(&server, "MoogleMail").await;
+        let journal = RecordingJournal::new(&server, Vec::new(), false);
+        let page = fetch(&journal, &gateway).await.expect("游标之前的退件应被读取");
+        assert_eq!(page.messages.len(), 1);
+        let MoogleMailPageMessage::Legacy(message) = &page.messages[0] else {
+            panic!("结算退件走通用解析：{:?}", page.messages[0]);
+        };
+        assert_eq!(message.subject, RETURNED_SUBJECT);
+        // 交出的完成末项是退件自己的 MID；提交时游标只前进，不会被它拉回去。
+        assert_eq!(page.next_cursor.as_deref(), Some("900004"));
+        assert_eq!(*journal.detail_gets_at_stage.lock().expect("登记记录"), Some(0));
+
+        let server = fixture_server_with_list(detail, returned_list_page()).await;
+        let gateway = fixture_gateway_allowing(&server, "MoogleMail").await;
+        let mut journal = RecordingJournal::new(&server, Vec::new(), false);
+        journal.recorded = vec!["900004".to_owned()];
+        let page = fetch(&journal, &gateway).await.expect("已入站的退件不构成窗口");
+        assert!(page.messages.is_empty());
+        assert_eq!(page.next_cursor.as_deref(), Some("900010"));
+        assert_eq!(detail_gets(&server.requests), 0, "已有入站事实的退件不得再读详情");
     }
 
     fn error(category: MoogleMailErrorCategory) -> MoogleMailError {

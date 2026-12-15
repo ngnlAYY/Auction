@@ -30,7 +30,7 @@ pub use evidence::{
     settlement_return_assets, settlement_return_dispatch_request, settlement_return_original_body,
 };
 pub use source::{
-    SYSTEM_RETURN_SENDER, system_return_matches_obligation,
+    SYSTEM_RETURN_SENDER, system_return_matches_obligation, system_returned_settlement_list_row,
     system_returned_settlement_obligation_id,
 };
 pub use work::{

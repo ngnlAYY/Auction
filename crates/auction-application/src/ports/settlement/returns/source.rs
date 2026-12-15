@@ -45,6 +45,24 @@ pub fn system_returned_settlement_obligation_id(sender: &str, subject: &str) -> 
         .then_some(obligation_id)
 }
 
+/// 列表行是否为系统结算退件的投影：发件人恰为系统，主题是 `[RTS] ` 加四种结算主题基名之一。
+///
+/// 列表主题按 35 字节截断，义务 ID 通常不完整，这里不解析也不认证义务 ID；四个基名加前缀与
+/// 其后的 ` [` 都不超过 35 字节，截断切不到基名。只用于决定是否读取详情与能否人工跳过，来源
+/// 认证仍由详情完整主题上的 [`system_returned_settlement_obligation_id`] 完成。
+pub fn system_returned_settlement_list_row(sender: &str, list_subject: &str) -> bool {
+    if sender != SYSTEM_RETURN_SENDER {
+        return false;
+    }
+    let lowered = list_subject.to_ascii_lowercase();
+    let Some(rest) = lowered.strip_prefix(RETURNED_SUBJECT_PREFIX) else {
+        return false;
+    };
+    SETTLEMENT_SUBJECT_BASES.iter().any(|base| {
+        rest.strip_prefix(base).is_some_and(|tail| tail.is_empty() || tail.starts_with(" ["))
+    })
+}
+
 /// 系统退件的主题是否恰为该义务种类的 canonical 主题加 `[RTS] ` 前缀（ASCII 不区分大小写）；
 /// 比 [`system_returned_settlement_obligation_id`] 更严格，同时绑定义务种类。
 pub fn system_return_matches_obligation(
@@ -64,7 +82,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        SETTLEMENT_SUBJECT_BASES, SYSTEM_RETURN_SENDER, system_returned_settlement_obligation_id,
+        RETURNED_SUBJECT_PREFIX, SETTLEMENT_SUBJECT_BASES, SYSTEM_RETURN_SENDER,
+        system_returned_settlement_list_row, system_returned_settlement_obligation_id,
     };
     use crate::ports::settlement::returns::consignment_source::{
         ConsignmentSubjectKind, canonical_consignment_subject,
@@ -89,6 +108,32 @@ mod tests {
                 "{subject}"
             );
         }
+    }
+
+    /// 列表主题按 35 字节截断后仍能认出结算退件行；玩家发件人、其他系统退信与寄售退件都不算。
+    #[test]
+    fn list_row_survives_truncation_and_rejects_other_returns() {
+        for base in SETTLEMENT_SUBJECT_BASES {
+            assert!(RETURNED_SUBJECT_PREFIX.len() + base.len() + 2 <= 35, "{base}");
+        }
+        let id = Uuid::from_u128(0x0f3c_2a1b_4d5e_6f70_8192_a3b4_c5d6_e7f8);
+        let full = format!("[RTS] Auction equipment delivery [{id}]");
+        let truncated = &full[..35];
+        assert!(system_returned_settlement_list_row(SYSTEM_RETURN_SENDER, &full));
+        assert!(system_returned_settlement_list_row(SYSTEM_RETURN_SENDER, truncated));
+        assert!(
+            system_returned_settlement_obligation_id(SYSTEM_RETURN_SENDER, truncated).is_none()
+        );
+        assert!(!system_returned_settlement_list_row("Player", truncated));
+        assert!(!system_returned_settlement_list_row(
+            SYSTEM_RETURN_SENDER,
+            "[RTS] Auction payment overdue"
+        ));
+        assert!(!system_returned_settlement_list_row(SYSTEM_RETURN_SENDER, "[RTS] consign"));
+        assert!(!system_returned_settlement_list_row(
+            SYSTEM_RETURN_SENDER,
+            "Auction equipment delivery [0f3c2a1b"
+        ));
     }
 
     /// 基名按 ASCII 忽略大小写比较，但主题里的 UUID 必须是规范小写；大写 hex 不能通过来源认证。

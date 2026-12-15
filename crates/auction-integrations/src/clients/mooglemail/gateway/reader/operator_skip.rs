@@ -1,12 +1,14 @@
 //! 人工跳过清单在详情 GET 之前的过滤，以及整页失败时的 MID 定位日志。
 //!
 //! 保护的不变量：4（被跳过邮件不发详情 GET，不改变远端已读状态，也没有任何外部写入）、
-//! 6（清单查询失败整页失败关闭；寄售形状邮件即使在清单里也不过滤，口径只有
-//! [`list_is_candidate`] 一份）、7（日志只含世界、MID 与错误分类，不含正文、发件人、主题）。
+//! 6（清单查询失败整页失败关闭；寄售形状邮件即使在清单里也不过滤，口径是 [`list_is_candidate`]，
+//! 只把列表投影可认出的系统结算退件行排除在外）、7（日志只含世界、MID 与错误分类，不含正文、
+//! 发件人、主题）。
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use auction_application::mail::MAIL_POLL_SUBJECT_DIGEST_PREFIX;
+use auction_application::settlement::system_returned_settlement_list_row;
 
 use super::ReadJournalContext;
 use super::consignment_candidate::list_is_candidate;
@@ -65,7 +67,9 @@ fn non_candidate_shape(summary: &MoogleMailSummary, live: &LiveListIdentities) -
     } else {
         (summary.sender.as_str(), summary.subject.as_str())
     };
-    !list_is_candidate(sender, subject)
+    // 系统结算退件行的列表主题被截断、解析不出义务 ID，会被 list_is_candidate 归入候选；它由
+    // 结算 owner 处理，不是寄售邮件。放行跳过，让这类行在详情解析或处理中确定性失败时仍有出口。
+    !list_is_candidate(sender, subject) || system_returned_settlement_list_row(sender, subject)
 }
 
 /// 整页读取因某封邮件中止时记录其 MID，供操作员用 `auction-cli mail skip-message` 定位。
@@ -110,6 +114,11 @@ mod tests {
         assert!(non_candidate_shape(&summary("Someone", "hello"), &live));
         assert!(!non_candidate_shape(&summary("Someone", "consign"), &live));
         assert!(!non_candidate_shape(&summary("MoogleMail", "[RTS] consign"), &live));
+        // 截断的结算退件行解析不出义务 ID，但按基名可认出，不属于寄售。
+        assert!(non_candidate_shape(
+            &summary("MoogleMail", "[RTS] Auction payment request [f3b1"),
+            &live
+        ));
     }
 
     #[test]
