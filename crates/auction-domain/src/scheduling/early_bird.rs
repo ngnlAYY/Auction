@@ -15,7 +15,7 @@ use super::source::{
 };
 use super::wall_clock::parse_timezone;
 use crate::settlement::RECOVERY_V2_PAYMENT_TIMEOUT;
-use crate::{DomainError, valid_text};
+use crate::{DomainError, World, valid_text};
 
 /// 早鸟窗口、场次日与赛季前场次提前天数的最大天数。
 pub const MAX_EARLY_BIRD_DAYS: u32 = 31;
@@ -108,7 +108,7 @@ impl AuctionEarlyBirdConfig {
         let timezone = parse_timezone(&self.timezone).ok_or("timezone")?;
         if self.worlds.is_empty()
             || self.worlds.len() > 2
-            || self.worlds.iter().any(|world| !matches!(world.as_str(), "main" | "isekai"))
+            || self.worlds.iter().any(|world| !World::is_code(world))
             || self.worlds.windows(2).any(|pair| pair[0] == pair[1])
         {
             return Err("worlds");

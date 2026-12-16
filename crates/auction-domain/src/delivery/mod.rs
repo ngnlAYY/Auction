@@ -8,6 +8,7 @@
 
 use uuid::Uuid;
 
+use crate::World;
 use crate::text::{valid_positive_decimal, valid_text};
 
 mod original;
@@ -183,8 +184,7 @@ impl DeliveryDispositionSource {
     /// 校验引用与种类一一对应，且引用本身形状有效；不读取任何数据库事实。
     pub fn validate(&self, kind: DeliveryDispositionKind) -> Result<(), DeliveryDispositionError> {
         if let Some((world, external_mail_id)) = &self.sent_binding
-            && (!matches!(world.as_str(), "main" | "isekai")
-                || !valid_positive_decimal(external_mail_id, 64))
+            && (!World::is_code(world) || !valid_positive_decimal(external_mail_id, 64))
         {
             return Err(DeliveryDispositionError::InvalidSource);
         }

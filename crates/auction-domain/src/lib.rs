@@ -18,6 +18,7 @@ mod settlement;
 mod stable_name;
 mod text;
 mod watch;
+mod world;
 
 pub use watch::{LotLeadership, LotWatchChannel, LotWatchChannels};
 
@@ -75,3 +76,4 @@ pub use settlement::{
     resend_prepare_command_id, resend_supported,
 };
 pub use text::{valid_optional_text, valid_positive_decimal, valid_text, valid_text_allow_empty};
+pub use world::{UnknownWorld, World};

@@ -24,6 +24,10 @@
 
 `DataKeyDomain` 是父密钥用途闭集（`equipment`、`user_login`、`credential`、`mail_diagnostics`），字符串同时用于敏感 TOML 前缀、CLI `--domain` 与 MoogleMail 诊断归档头部；新增域必须同步扩展配置装配与归档格式校验。
 
+## 世界闭集
+
+`World`（`main`、`isekai`）是系统服务的游戏世界闭集，`SettlementWorld` 是同一类型的历史名。世界代码由 `stable_name` 的名称表给出；判断或解析字符串一律用 `World::is_code`、`World::from_name` 或 `str::parse`，不手写代码清单。新增世界必须同步扩展迁移里的 `world_id` CHECK 约束、`worlds` 表与配置校验，不能只在本枚举里追加成员。
+
 ## 维护约定
 
 - 新增闭集值时同步更新 `stable_name` 与持久化映射，并为历史快照保留读取路径。

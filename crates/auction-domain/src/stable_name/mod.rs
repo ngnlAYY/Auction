@@ -96,7 +96,7 @@ stable_names! {
         Blocked => "blocked",
         Contingent => "contingent",
     }
-    crate::SettlementWorld {
+    crate::World {
         Main => "main",
         Isekai => "isekai",
     }

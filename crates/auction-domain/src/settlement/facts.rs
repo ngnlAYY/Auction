@@ -4,14 +4,10 @@ use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::{SETTLEMENT_PPM, SettlementAmount, SettlementMode};
-use crate::{DomainError, EquipmentId, LotId, SubmissionId, UserId};
+use crate::{DomainError, EquipmentId, LotId, SubmissionId, UserId, World};
 
-/// 结算业务使用的世界闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SettlementWorld {
-    Main,
-    Isekai,
-}
+/// 结算、投递与寄售代码沿用的世界类型名；与 [`World`] 是同一个类型。
+pub type SettlementWorld = World;
 
 /// 结算计算时从锁内读取的不可变 lot 事实。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -11,19 +11,12 @@ use crate::SettlementWorld;
 
 /// 返回数据库、HTTP 与规范编码共用的世界代码。
 pub const fn settlement_world_code(world: SettlementWorld) -> &'static str {
-    match world {
-        SettlementWorld::Main => "main",
-        SettlementWorld::Isekai => "isekai",
-    }
+    world.as_str()
 }
 
 /// 只接受闭集内的世界代码；未知值失败关闭。
 pub fn parse_settlement_world(value: &str) -> Option<SettlementWorld> {
-    match value {
-        "main" => Some(SettlementWorld::Main),
-        "isekai" => Some(SettlementWorld::Isekai),
-        _ => None,
-    }
+    SettlementWorld::from_name(value)
 }
 
 /// 原信键构造失败的安全分类，不回显原输入。
