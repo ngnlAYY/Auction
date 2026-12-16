@@ -173,7 +173,8 @@ mod tests {
         PublicFulfillmentRequest,
     };
     use auction_domain::{
-        DeliveryStatus, FulfillmentExecutionState, LotStatus, SettlementObligationState,
+        DeliveryStatus, FulfillmentExecutionState, LotStatus, RecoveryStage,
+        SettlementObligationState,
     };
     use auction_time::{Duration, Timestamp};
     use axum::Router;
@@ -215,7 +216,7 @@ mod tests {
 
     fn recovery(stage: &str, cod_return_count: i32) -> PublicFulfillmentRecovery {
         PublicFulfillmentRecovery {
-            stage: stage.to_owned(),
+            stage: RecoveryStage::from_name(stage).expect("测试用状态代码"),
             resolution: None,
             // 带亚秒部分：响应只保留到秒。
             payment_deadline_at: read_at() + Duration::days(1) + Duration::milliseconds(750),

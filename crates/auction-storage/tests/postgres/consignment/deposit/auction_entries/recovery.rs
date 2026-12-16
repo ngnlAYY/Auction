@@ -9,7 +9,7 @@ use auction_application::recovery::{
     RecoveryConfirmationCommand, RecoveryResolutionStore,
 };
 use auction_domain::consignment::ListingEquipmentIdentity;
-use auction_domain::{AuctionId, CommandId, SettlementId};
+use auction_domain::{AuctionId, CommandId, RecoveryStage, SettlementId};
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -83,7 +83,7 @@ async fn postgres_confirm_entry_strong_claim_blocks_relist_without_new_lot() {
 
     let command = confirmation(sale.recovery_id, 5);
     let result = store.confirm_recovery(command.clone()).await.expect("确认必须提交");
-    assert_eq!(result.stage, "relist_pending");
+    assert_eq!(result.stage, RecoveryStage::RelistPending);
     assert_eq!(result.resolution, "reclaimed");
     assert!(result.relisted_auction_id.is_none());
     assert!(result.relisted_lot_id.is_none());
@@ -112,7 +112,7 @@ async fn postgres_scheduled_relist_strong_claim_blocks_relist_without_new_lot() 
         .expect("自动重列必须返回结果")
         .expect("取得待重列记录");
     assert_eq!(advance.recovery_id.as_uuid(), recovery_id);
-    assert_eq!(advance.stage, "relist_pending");
+    assert_eq!(advance.stage, RecoveryStage::RelistPending);
     assert!(advance.relisted_auction_id.is_none());
     assert!(advance.relisted_lot_id.is_none());
     assert!(!advance.completed);
@@ -137,7 +137,7 @@ async fn postgres_scheduled_relist_position_claim_blocks_relist_without_new_lot(
         .expect("自动重列必须返回结果")
         .expect("取得待重列记录");
     assert_eq!(advance.recovery_id.as_uuid(), recovery_id);
-    assert_eq!(advance.stage, "relist_pending");
+    assert_eq!(advance.stage, RecoveryStage::RelistPending);
     assert!(advance.relisted_auction_id.is_none());
     assert!(advance.relisted_lot_id.is_none());
     assert_eq!(recovery_state(pool, recovery_id).await.1.as_deref(), Some("relist_equipment_held"));
@@ -159,7 +159,7 @@ async fn postgres_confirm_entry_alias_claim_blocks_relist() {
     seed_reservation_claim(pool).await;
     let before = count_equipment_lots(pool, sale.sale.equipment_id).await;
     let result = store.confirm_recovery(confirmation(sale.recovery_id, 5)).await.expect("确认提交");
-    assert_eq!(result.stage, "relist_pending");
+    assert_eq!(result.stage, RecoveryStage::RelistPending);
     assert_eq!(
         recovery_state(pool, sale.recovery_id).await.1.as_deref(),
         Some("relist_equipment_held")
@@ -214,7 +214,7 @@ async fn postgres_confirm_entry_without_claim_still_relists() {
         .confirm_recovery(confirmation(sale.recovery_id, 5))
         .await
         .expect("无强占用时照常确认");
-    assert_eq!(result.stage, "completed");
+    assert_eq!(result.stage, RecoveryStage::Completed);
     assert_eq!(result.relisted_auction_id, Some(AuctionId::from_uuid(draft)));
     assert!(result.relisted_lot_id.is_some());
     assert_eq!(count_equipment_lots(pool, sale.sale.equipment_id).await, before + 1);
@@ -233,7 +233,7 @@ async fn postgres_confirm_entry_skips_unclaimed_equipment_lock_even_when_held() 
         .confirm_recovery(confirmation(sale.recovery_id, 5))
         .await
         .expect("无寄售持有时不得取实物锁，外部会话锁不应阻塞确认");
-    assert_eq!(result.stage, "completed");
+    assert_eq!(result.stage, RecoveryStage::Completed);
     assert_eq!(result.relisted_auction_id, Some(AuctionId::from_uuid(draft)));
     assert_eq!(count_equipment_lots(pool, sale.sale.equipment_id).await, before + 1);
 }

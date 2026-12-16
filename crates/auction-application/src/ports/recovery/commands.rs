@@ -1,6 +1,6 @@
 //! Recovery 人工确认的命令、结果与端口。
 
-use auction_domain::{AuctionId, CommandId, LotId, SettlementId};
+use auction_domain::{AuctionId, CommandId, LotId, RecoveryStage, SettlementId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
@@ -102,7 +102,7 @@ impl RecoveryConfirmationCommand {
 pub struct RecoveryConfirmationResult {
     pub recovery_id: SettlementId,
     pub action: RecoveryConfirmationAction,
-    pub stage: String,
+    pub stage: RecoveryStage,
     pub resolution: String,
     pub state_version: i64,
     pub relisted_auction_id: Option<AuctionId>,
@@ -122,22 +122,19 @@ impl RecoveryConfirmationResult {
             return Err(RecoveryCommandError::InvalidStoredResult);
         }
 
-        match self.stage.as_str() {
-            "relist_pending" if self.relisted_auction_id.is_none() => Ok(()),
-            "refunding"
-                if self.action == RecoveryConfirmationAction::EquipmentRecovered
-                    && self.relisted_auction_id.is_some() =>
-            {
-                Ok(())
-            }
-            "completed"
-                if self.action != RecoveryConfirmationAction::EquipmentRecovered
-                    && self.relisted_auction_id.is_some() =>
-            {
-                Ok(())
-            }
-            _ => Err(RecoveryCommandError::InvalidStoredResult),
-        }
+        // 确认命令只会把 recovery 推到重挂、退款或完成；结果里出现其余阶段即账本内容损坏。
+        let relisted = self.relisted_auction_id.is_some();
+        let equipment_recovered = self.action == RecoveryConfirmationAction::EquipmentRecovered;
+        let valid = match self.stage {
+            RecoveryStage::RelistPending => !relisted,
+            RecoveryStage::Refunding => equipment_recovered && relisted,
+            RecoveryStage::Completed => !equipment_recovered && relisted,
+            RecoveryStage::AwaitingPayment
+            | RecoveryStage::PaymentOverdue
+            | RecoveryStage::DeliveringEquipment
+            | RecoveryStage::Reclaiming => false,
+        };
+        if valid { Ok(()) } else { Err(RecoveryCommandError::InvalidStoredResult) }
     }
 }
 

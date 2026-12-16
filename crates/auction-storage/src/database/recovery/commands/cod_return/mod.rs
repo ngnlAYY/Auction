@@ -13,7 +13,7 @@ mod resend;
 mod seller;
 
 use auction_application::recovery::{RecoveryCommandError, RecoveryResolutionAdvance};
-use auction_domain::{RecoveryPolicy, SettlementObligationId, SettlementRecoveryId};
+use auction_domain::{RecoveryPolicy, RecoveryStage, SettlementObligationId, SettlementRecoveryId};
 use auction_time::{Duration, Timestamp};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -279,12 +279,12 @@ async fn advance_cod_return_postgres_once(
     transaction.commit().await.map_err(map_sql_error)?;
     Ok(Some(RecoveryResolutionAdvance {
         recovery_id: recovery_id.into(),
-        stage: stage.clone(),
+        stage,
         resolution,
         relisted_auction_id: None,
         relisted_lot_id: None,
         state_version: next_state_version,
-        completed: stage == "completed",
+        completed: stage == RecoveryStage::Completed,
     }))
 }
 
@@ -292,7 +292,7 @@ async fn advance_cod_return_postgres_once(
 fn still_reclaiming(recovery_id: Uuid, state_version: i64) -> RecoveryResolutionAdvance {
     RecoveryResolutionAdvance {
         recovery_id: recovery_id.into(),
-        stage: "reclaiming".to_owned(),
+        stage: RecoveryStage::Reclaiming,
         resolution: None,
         relisted_auction_id: None,
         relisted_lot_id: None,

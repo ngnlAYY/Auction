@@ -1,13 +1,14 @@
 //! Recovery case 到期推进；事务入口和外部副作用由父模块统一约束。
 
 use auction_application::recovery::RecoveryCaseAdvance;
-use auction_domain::{CommandId, SettlementId, deterministic_uuid};
+use auction_domain::{CommandId, RecoveryStage, SettlementId, deterministic_uuid};
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use super::mapping::map_due_recovery_row;
 use super::mapping::map_storage_error;
+use crate::database::RowField;
 use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::recovery::scheduler::payment_default::{
     RecallClosure, close_payment_recall, lift_recall_block,
@@ -137,7 +138,7 @@ async fn advance_postgres_once(
             "isekai" => auction_domain::World::Isekai,
             _ => return Err(repository_error("recovery world 不受支持").into()),
         },
-        stage: auction_domain::RecoveryStage::from_name(&row.stage)
+        stage: RecoveryStage::from_name(&row.stage)
             .ok_or_else(|| repository_error("recovery due case 状态不支持推进"))?,
         payment_satisfied,
         payment_completed_at: row.payment_completed_at,
@@ -186,7 +187,7 @@ async fn advance_postgres_once(
                 transaction.commit().await?;
                 return Ok(Some(RecoveryCaseAdvance {
                     recovery_id: SettlementId::from_uuid(row.id),
-                    stage: row.stage,
+                    stage: facts.stage,
                     reminder_count: row.reminder_count,
                     state_version: row.state_version,
                     completed: false,
@@ -272,13 +273,13 @@ async fn advance_postgres_once(
     }
 
     let recovery_id: Uuid = updated.try_get("id")?;
-    let stage: String = updated.try_get("stage")?;
+    let stage = updated.try_named("stage", RecoveryStage::from_name)?;
     let reminder_count: i32 = updated.try_get("reminder_count")?;
     let state_version: i64 = updated.try_get("state_version")?;
-    let audit_action = match stage.as_str() {
-        "completed" => "recovery.completed",
-        "delivering_equipment" => "recovery.delivering_equipment",
-        "payment_overdue" => "recovery.payment_overdue",
+    let audit_action = match stage {
+        RecoveryStage::Completed => "recovery.completed",
+        RecoveryStage::DeliveringEquipment => "recovery.delivering_equipment",
+        RecoveryStage::PaymentOverdue => "recovery.payment_overdue",
         _ => return Err(repository_error("recovery case 推进后阶段未知").into()),
     };
     insert_advance_audit(
@@ -300,7 +301,7 @@ async fn advance_postgres_once(
     transaction.commit().await?;
     Ok(Some(RecoveryCaseAdvance {
         recovery_id: SettlementId::from_uuid(recovery_id),
-        completed: stage == "completed",
+        completed: stage == RecoveryStage::Completed,
         stage,
         reminder_count,
         state_version,

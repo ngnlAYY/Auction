@@ -1,5 +1,6 @@
 //! Recovery 锁定范围和数据库行模型。
 
+use auction_domain::RecoveryStage;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -79,7 +80,7 @@ pub(in crate::database::recovery::commands) struct ActionRow {
 }
 
 pub(in crate::database::recovery::commands) struct RelistResult {
-    pub(in crate::database::recovery::commands) stage: &'static str,
+    pub(in crate::database::recovery::commands) stage: RecoveryStage,
     pub(in crate::database::recovery::commands) resolution: &'static str,
     pub(in crate::database::recovery::commands) auction_id: Option<Uuid>,
     pub(in crate::database::recovery::commands) lot_id: Option<Uuid>,

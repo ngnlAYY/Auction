@@ -73,7 +73,7 @@ pub(super) async fn advance_cod_returns<C>(
 fn record(advance: &RecoveryResolutionAdvance, phase: &str) {
     tracing::info!(
         recovery_id = %advance.recovery_id,
-        stage = %advance.stage,
+        stage = advance.stage.as_str(),
         resolution = ?advance.resolution,
         relisted_auction_id = ?advance.relisted_auction_id,
         relisted_lot_id = ?advance.relisted_lot_id,

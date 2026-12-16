@@ -21,7 +21,7 @@ where
         |advance| {
             tracing::info!(
                 recovery_id = %advance.recovery_id,
-                stage = %advance.stage,
+                stage = advance.stage.as_str(),
                 reminder_count = advance.reminder_count,
                 state_version = advance.state_version,
                 completed = advance.completed,

@@ -18,6 +18,7 @@ use auction_application::delivery::{
     DeliverySendExpectation, DeliveryWorkClaim, DeliveryWorkStore,
 };
 use auction_application::recovery::{RecoveryResolutionStore, RecoveryWorkStore};
+use auction_domain::RecoveryStage;
 use auction_domain::consignment::FeeBps;
 use auction_storage::{DatabaseStore, DepositRepository, DepositSettings};
 use auction_time::{Duration, Timestamp};
@@ -278,7 +279,7 @@ async fn postgres_return_shown_in_the_settlement_minute_is_recorded() {
         .expect("必须领取到该退件");
     assert_eq!(advance.recovery_id, recovery_id.into());
     assert_eq!(advance.return_mail_id, mail_id);
-    assert_eq!(advance.stage, "reclaiming");
+    assert_eq!(advance.stage, RecoveryStage::Reclaiming);
     assert!(advance.blocking_code.is_none(), "证据匹配的退件不得被阻断");
     assert_eq!(advance.action_kinds, vec!["reclaim_equipment_take".to_owned()]);
 
@@ -350,7 +351,7 @@ async fn postgres_return_before_the_clock_slack_is_isolated_and_the_queue_advanc
         .expect("必须领取到越界退件");
     assert_eq!(isolated.recovery_id, early_recovery.into());
     assert_eq!(isolated.return_mail_id, early_mail);
-    assert_eq!(isolated.stage, "reclaiming");
+    assert_eq!(isolated.stage, RecoveryStage::Reclaiming);
     assert_eq!(isolated.blocking_code.as_deref(), Some("evidence_mismatch"));
     assert!(isolated.action_kinds.is_empty(), "隔离的退件不得建立自动动作");
     assert_eq!(consumed_returns(pool, early_recovery).await, 1, "越界退件只消费一次");
@@ -562,7 +563,7 @@ async fn resend_due_cod(store: &DatabaseStore) -> (Uuid, Timestamp) {
         .await
         .expect("未达上限的退回必须重发 COD")
         .expect("必须领取到待重发的 recovery");
-    assert_eq!(advance.stage, "awaiting_payment");
+    assert_eq!(advance.stage, RecoveryStage::AwaitingPayment);
     assert!(advance.resolution.is_none());
     assert!(!advance.completed);
     (advance.recovery_id.as_uuid(), now)
@@ -1696,7 +1697,7 @@ async fn postgres_advance_due_recovery_writes_audit_records_for_all_transitions(
         .await
         .expect("推进到 payment_overdue")
         .expect("应推进逾期 recovery");
-    assert_eq!(overdue.stage, "payment_overdue");
+    assert_eq!(overdue.stage, RecoveryStage::PaymentOverdue);
     let overdue_audit: (String, serde_json::Value) = sqlx::query_as(
         "SELECT action, metadata FROM public.audit_records
          WHERE entity_type = 'settlement_recovery' AND entity_id = $1
@@ -1773,7 +1774,7 @@ async fn postgres_advance_due_recovery_writes_audit_records_for_all_transitions(
         .await
         .expect("推进到 delivering_equipment")
         .expect("应领取 isekai recovery");
-    assert_eq!(delivering.stage, "delivering_equipment");
+    assert_eq!(delivering.stage, RecoveryStage::DeliveringEquipment);
     let deliver_audit: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.audit_records
          WHERE entity_type = 'settlement_recovery' AND entity_id = $1

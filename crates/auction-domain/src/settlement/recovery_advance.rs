@@ -3,17 +3,25 @@
 //! 在同一事务内完成，本模块不读取数据库也不写日志。
 
 use auction_time::Timestamp;
+use serde::{Deserialize, Serialize};
 
 use crate::RecoveryPolicy;
 use crate::World;
 
 /// 恢复阶段闭集；与 `settlement_recoveries.stage` 的持久化取值一一对应，名称表由
-/// `stable_names!` 统一生成，未知阶段失败关闭、不做别名映射。完成态只由本模块的推进结果写入。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// `stable_names!` 统一生成，未知阶段失败关闭、不做别名映射。serde 形式与稳定名称相同。
+///
+/// 本模块的自动推进只处理付款与交付阶段；`Reclaiming`、`RelistPending`、`Refunding` 属于
+/// 撤销链路，由各自的确认命令推进。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RecoveryStage {
     AwaitingPayment,
     PaymentOverdue,
     DeliveringEquipment,
+    Reclaiming,
+    RelistPending,
+    Refunding,
     Completed,
 }
 
@@ -93,7 +101,14 @@ pub fn payment_default_due_at(facts: &PaymentDefaultFacts) -> Option<Timestamp> 
 pub fn next_recovery_advance(
     facts: &RecoveryAdvanceFacts,
 ) -> Result<RecoveryAdvance, RecoveryAdvanceError> {
-    if facts.stage == RecoveryStage::Completed {
+    // 完成态与撤销链路上的阶段都不在自动推进范围内，即使付款事实已满足也不在这里结束。
+    if matches!(
+        facts.stage,
+        RecoveryStage::Completed
+            | RecoveryStage::Reclaiming
+            | RecoveryStage::RelistPending
+            | RecoveryStage::Refunding
+    ) {
         return Err(RecoveryAdvanceError::UnsupportedStage);
     }
     if facts.world == World::Main && facts.stage == RecoveryStage::DeliveringEquipment {
@@ -161,20 +176,21 @@ mod tests {
 
     #[test]
     fn stage_strings_round_trip_and_reject_unknown() {
-        for stage in [
-            RecoveryStage::AwaitingPayment,
-            RecoveryStage::PaymentOverdue,
-            RecoveryStage::DeliveringEquipment,
-            RecoveryStage::Completed,
+        // 持久化取值逐值固定；serde 形式必须与稳定名称相同，带 serde 的结果才能原样重放。
+        for (stage, name) in [
+            (RecoveryStage::AwaitingPayment, "awaiting_payment"),
+            (RecoveryStage::PaymentOverdue, "payment_overdue"),
+            (RecoveryStage::DeliveringEquipment, "delivering_equipment"),
+            (RecoveryStage::Reclaiming, "reclaiming"),
+            (RecoveryStage::RelistPending, "relist_pending"),
+            (RecoveryStage::Refunding, "refunding"),
+            (RecoveryStage::Completed, "completed"),
         ] {
-            assert_eq!(RecoveryStage::from_name(stage.as_str()), Some(stage));
+            assert_eq!(stage.as_str(), name);
+            assert_eq!(RecoveryStage::from_name(name), Some(stage));
+            assert_eq!(serde_json::to_value(stage).unwrap(), serde_json::Value::from(name));
         }
         assert_eq!(RecoveryStage::from_name("refunded"), None);
-        // 持久化取值逐值固定。
-        assert_eq!(RecoveryStage::AwaitingPayment.as_str(), "awaiting_payment");
-        assert_eq!(RecoveryStage::PaymentOverdue.as_str(), "payment_overdue");
-        assert_eq!(RecoveryStage::DeliveringEquipment.as_str(), "delivering_equipment");
-        assert_eq!(RecoveryStage::Completed.as_str(), "completed");
     }
 
     #[test]
@@ -294,6 +310,18 @@ mod tests {
         ] {
             let facts = RecoveryAdvanceFacts { stage, ..facts() };
             assert_eq!(next_recovery_advance(&facts), Err(RecoveryAdvanceError::UnsupportedStage));
+        }
+        // 撤销链路上的阶段即使付款已到账也不由自动推进结束。
+        for stage in
+            [RecoveryStage::Reclaiming, RecoveryStage::RelistPending, RecoveryStage::Refunding]
+        {
+            let paid = RecoveryAdvanceFacts {
+                stage,
+                payment_satisfied: true,
+                payment_completed_at: Some(at(5)),
+                ..facts()
+            };
+            assert_eq!(next_recovery_advance(&paid), Err(RecoveryAdvanceError::UnsupportedStage));
         }
         // 异世界装备已交付但付款未到不能跳过付款。
         let isekai = RecoveryAdvanceFacts {

@@ -75,6 +75,9 @@ stable_names! {
         AwaitingPayment => "awaiting_payment",
         PaymentOverdue => "payment_overdue",
         DeliveringEquipment => "delivering_equipment",
+        Reclaiming => "reclaiming",
+        RelistPending => "relist_pending",
+        Refunding => "refunding",
         Completed => "completed",
     }
     crate::SettlementMode {

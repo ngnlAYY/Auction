@@ -24,7 +24,7 @@ where
             tracing::info!(
                 recovery_id = %recorded.recovery_id,
                 return_mail_id = %recorded.return_mail_id,
-                stage = %recorded.stage,
+                stage = recorded.stage.as_str(),
                 blocking_code = ?recorded.blocking_code,
                 action_kinds = ?recorded.action_kinds,
                 state_version = recorded.state_version,

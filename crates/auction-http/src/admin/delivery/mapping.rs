@@ -195,7 +195,7 @@ pub(crate) fn map_detail(
         }),
         recovery: detail.recovery.map(|item| auction_contracts::AdminDeliveryRecoveryResponse {
             recovery_id: item.recovery_id.to_string(),
-            stage: item.stage,
+            stage: item.stage.as_str().to_owned(),
             resolution: item.resolution,
             payment_deadline_at: timestamp(item.payment_deadline_at),
             payment_obligation_id: item.payment_obligation_id.to_string(),
@@ -349,7 +349,8 @@ mod tests {
         AdminDeliverySentEvidenceRequest, AdminDeliverySentProofPreviewRequest,
     };
     use auction_domain::{
-        DeliveryStatus, FulfillmentExecutionState, LotStatus, SettlementObligationState,
+        DeliveryStatus, FulfillmentExecutionState, LotStatus, RecoveryStage,
+        SettlementObligationState,
     };
     use auction_time::Timestamp;
     use axum::extract::{Path, State};
@@ -465,7 +466,7 @@ mod tests {
             }),
             recovery: Some(DeliveryAdminRecovery {
                 recovery_id: uuid::Uuid::from_u128(7),
-                stage: "awaiting_payment".to_owned(),
+                stage: RecoveryStage::AwaitingPayment,
                 resolution: None,
                 payment_deadline_at: time(),
                 payment_obligation_id: uuid::Uuid::from_u128(4),

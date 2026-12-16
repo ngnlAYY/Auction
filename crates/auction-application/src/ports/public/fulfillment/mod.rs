@@ -148,7 +148,9 @@ pub trait PublicFulfillmentReader: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::{FulfillmentExecutionState, LotStatus, SettlementObligationState};
+    use auction_domain::{
+        FulfillmentExecutionState, LotStatus, RecoveryStage, SettlementObligationState,
+    };
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
 
@@ -295,7 +297,7 @@ mod tests {
         lot.buyer_name = Some("buyer".to_owned());
         lot.final_price = Some(10);
         lot.recovery = Some(PublicFulfillmentRecovery {
-            stage: "awaiting_payment".to_owned(),
+            stage: RecoveryStage::AwaitingPayment,
             resolution: None,
             payment_deadline_at: Timestamp::from_timestamp(1_763_200_000, 0).expect("期限")
                 + Duration::days(1),

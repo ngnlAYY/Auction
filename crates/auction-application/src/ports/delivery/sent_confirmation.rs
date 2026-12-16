@@ -3,7 +3,7 @@
 //! 两种准入：结果未知（`manual_reconcile`/`write_unknown`）的发送，以及被 Admin 对账为失败、
 //! 但原生 Sent 证明实际已寄出的发送。后者只追加更正事实，原失败命令与审计保持不变。
 
-use auction_domain::{DeliveryStatus, FulfillmentExecutionState};
+use auction_domain::{DeliveryStatus, FulfillmentExecutionState, RecoveryStage};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -119,8 +119,10 @@ impl SentAdmissionSnapshot {
         check(
             &mut blockers,
             self.recovery.as_ref().is_none_or(|recovery| {
-                matches!(recovery.stage.as_deref(), Some("awaiting_payment" | "payment_overdue"))
-                    && recovery.resolution.is_none()
+                matches!(
+                    recovery.stage,
+                    Some(RecoveryStage::AwaitingPayment | RecoveryStage::PaymentOverdue)
+                ) && recovery.resolution.is_none()
                     && recovery.blocking_code.is_none()
                     && recovery.manual_reconcile_delivery_id.is_none()
                     && recovery.claim_token.is_none()

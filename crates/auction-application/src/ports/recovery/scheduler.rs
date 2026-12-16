@@ -1,6 +1,6 @@
 //! Worker 推进 recovery 的工作项、结果与存储端口。
 
-use auction_domain::{CommandId, FulfillmentExecutionState, SettlementId};
+use auction_domain::{CommandId, FulfillmentExecutionState, RecoveryStage, SettlementId};
 use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
@@ -13,7 +13,7 @@ use crate::ports::core::RequestHash;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryCaseAdvance {
     pub recovery_id: SettlementId,
-    pub stage: String,
+    pub stage: RecoveryStage,
     pub reminder_count: i32,
     pub state_version: i64,
     pub completed: bool,
@@ -25,7 +25,7 @@ pub struct RecoveryCaseAdvance {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryResolutionAdvance {
     pub recovery_id: SettlementId,
-    pub stage: String,
+    pub stage: RecoveryStage,
     pub resolution: Option<String>,
     pub relisted_auction_id: Option<Uuid>,
     pub relisted_lot_id: Option<Uuid>,
@@ -41,7 +41,7 @@ pub struct RecoveryResolutionAdvance {
 pub struct RecoveryReturnAdvance {
     pub recovery_id: SettlementId,
     pub return_mail_id: Uuid,
-    pub stage: String,
+    pub stage: RecoveryStage,
     pub blocking_code: Option<String>,
     pub action_kinds: Vec<String>,
     pub state_version: i64,

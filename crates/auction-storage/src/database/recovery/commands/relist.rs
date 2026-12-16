@@ -5,7 +5,7 @@ use auction_application::recovery::{
     RecoveryConfirmationResult,
 };
 use auction_domain::consignment::ListingEquipmentIdentity;
-use auction_domain::{AuctionId, legacy_natural_key_uuid};
+use auction_domain::{AuctionId, RecoveryStage, legacy_natural_key_uuid};
 use auction_time::{TimeDelta, Timestamp};
 use serde_json::json;
 use sqlx::postgres::PgRow;
@@ -69,7 +69,7 @@ pub(super) async fn relist_recovery(
     .map_err(map_sql_error)?;
     if season_closed {
         return Ok(RelistResult {
-            stage: "relist_pending",
+            stage: RecoveryStage::RelistPending,
             resolution: action.as_str(),
             auction_id: None,
             lot_id: None,
@@ -98,7 +98,7 @@ pub(super) async fn relist_recovery(
         .map_err(map_sql_error)?;
         if equipment_held {
             return Ok(RelistResult {
-                stage: "relist_pending",
+                stage: RecoveryStage::RelistPending,
                 resolution: action.as_str(),
                 auction_id: None,
                 lot_id: None,
@@ -125,7 +125,7 @@ pub(super) async fn relist_recovery(
     .map_err(map_sql_error)?;
     let Some(target) = row else {
         return Ok(RelistResult {
-            stage: "relist_pending",
+            stage: RecoveryStage::RelistPending,
             resolution: action.as_str(),
             auction_id: None,
             lot_id: None,
@@ -226,9 +226,9 @@ pub(super) async fn relist_recovery(
     .await?;
 
     let stage = if action == RecoveryConfirmationAction::EquipmentRecovered {
-        "refunding"
+        RecoveryStage::Refunding
     } else {
-        "completed"
+        RecoveryStage::Completed
     };
     Ok(RelistResult {
         stage,
@@ -408,15 +408,16 @@ pub(super) async fn update_recovery(
     next_state_version: i64,
     now: Timestamp,
 ) -> Result<i64, RecoveryCommandError> {
-    let completed_at = (relist.stage == "completed").then_some(now);
+    let completed_at = (relist.stage == RecoveryStage::Completed).then_some(now);
     // 永久阻断的重挂不再安排自动重试，等待 Admin 按阻断码处理。
-    let next_attempt_at = if relist.stage == "relist_pending" && relist.blocking_code.is_none() {
-        Some(now.checked_add_signed(TimeDelta::minutes(1)).ok_or_else(|| {
-            RecoveryCommandError::Failed("recovery relist 重试时间溢出".to_owned())
-        })?)
-    } else {
-        None
-    };
+    let next_attempt_at =
+        if relist.stage == RecoveryStage::RelistPending && relist.blocking_code.is_none() {
+            Some(now.checked_add_signed(TimeDelta::minutes(1)).ok_or_else(|| {
+                RecoveryCommandError::Failed("recovery relist 重试时间溢出".to_owned())
+            })?)
+        } else {
+            None
+        };
     let row = sqlx::query(
         r#"UPDATE public.settlement_recoveries
            SET stage = $1, resolution = $2, relisted_auction_id = $3, relisted_lot_id = $4,
@@ -426,7 +427,7 @@ pub(super) async fn update_recovery(
              AND state_version = $10 AND relisted_auction_id IS NULL AND relisted_lot_id IS NULL
            RETURNING state_version"#,
     )
-    .bind(relist.stage)
+    .bind(relist.stage.as_str())
     .bind(relist.resolution)
     .bind(relist.auction_id)
     .bind(relist.lot_id)

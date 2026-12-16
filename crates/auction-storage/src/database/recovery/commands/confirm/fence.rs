@@ -1,7 +1,7 @@
 //! Recovery relist/refund 共用的稳定命令、状态 fence 和审计写入辅助。
 
 use auction_application::recovery::RecoveryCommandError;
-use auction_domain::{AuctionId, CommandId, LotId, legacy_natural_key_uuid};
+use auction_domain::{AuctionId, CommandId, LotId, RecoveryStage, legacy_natural_key_uuid};
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::{Postgres, Row};
@@ -105,10 +105,10 @@ pub(in crate::database::recovery::commands) async fn complete_recovery_relist(
     next_state_version: i64,
     now: Timestamp,
 ) -> Result<i64, RecoveryCommandError> {
-    if !matches!(relist.stage, "refunding" | "completed") {
+    if !matches!(relist.stage, RecoveryStage::Refunding | RecoveryStage::Completed) {
         return Err(RecoveryCommandError::InvalidStoredResult);
     }
-    let completed_at = (relist.stage == "completed").then_some(now);
+    let completed_at = (relist.stage == RecoveryStage::Completed).then_some(now);
     let state_version = sqlx::query(
         r#"UPDATE public.settlement_recoveries
            SET stage = $1,
@@ -129,7 +129,7 @@ pub(in crate::database::recovery::commands) async fn complete_recovery_relist(
              AND manual_reconcile_delivery_id IS NULL
            RETURNING state_version"#,
     )
-    .bind(relist.stage)
+    .bind(relist.stage.as_str())
     .bind(relisted_auction_id.as_uuid())
     .bind(relisted_lot_id.as_uuid())
     .bind(completed_at)

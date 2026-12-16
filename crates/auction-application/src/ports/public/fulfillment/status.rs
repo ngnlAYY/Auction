@@ -7,7 +7,7 @@
 //! 付款收口。任何未知原值都让判定失败关闭，不猜成相邻的正常阶段。
 
 use auction_domain::{
-    DeliveryStatus, FulfillmentExecutionState, LotStatus, SettlementObligationKind,
+    DeliveryStatus, FulfillmentExecutionState, LotStatus, RecoveryStage, SettlementObligationKind,
     SettlementObligationState, World,
 };
 use auction_time::Timestamp;
@@ -259,8 +259,10 @@ fn recovery_status(
     }
     match recovery.stage {
         // 重挂与退款阶段必然带撤销结论；缺结论的组合无法解释。
-        Stage::RelistPending | Stage::Refunding => Some(PublicFulfillmentStatus::Unknown),
-        Stage::Reclaiming => Some(if recovery.blocked() {
+        RecoveryStage::RelistPending | RecoveryStage::Refunding => {
+            Some(PublicFulfillmentStatus::Unknown)
+        }
+        RecoveryStage::Reclaiming => Some(if recovery.blocked() {
             PublicFulfillmentStatus::ReturnedOnHold
         } else if world == World::Isekai
             && steps.payment(world).is_some_and(|payment| payment.phase == Phase::Done)
@@ -276,10 +278,10 @@ fn recovery_status(
         } else {
             PublicFulfillmentStatus::ReturnedByBuyer
         }),
-        Stage::AwaitingPayment
-        | Stage::PaymentOverdue
-        | Stage::DeliveringEquipment
-        | Stage::Completed => None,
+        RecoveryStage::AwaitingPayment
+        | RecoveryStage::PaymentOverdue
+        | RecoveryStage::DeliveringEquipment
+        | RecoveryStage::Completed => None,
     }
 }
 
@@ -424,18 +426,6 @@ impl Steps {
     }
 }
 
-/// recovery 阶段闭集；领域 `RecoveryStage` 只建模了自动推进的四个阶段。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stage {
-    AwaitingPayment,
-    PaymentOverdue,
-    DeliveringEquipment,
-    Reclaiming,
-    RelistPending,
-    Refunding,
-    Completed,
-}
-
 /// 撤销结论闭集。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Resolution {
@@ -448,23 +438,13 @@ enum Resolution {
 /// 已解析的 recovery。
 #[derive(Debug)]
 struct Recovery<'a> {
-    stage: Stage,
+    stage: RecoveryStage,
     resolution: Option<Resolution>,
     facts: &'a PublicFulfillmentRecovery,
 }
 
 impl<'a> Recovery<'a> {
     fn parse(facts: &'a PublicFulfillmentRecovery) -> Result<Self, &'static str> {
-        let stage = match facts.stage.as_str() {
-            "awaiting_payment" => Stage::AwaitingPayment,
-            "payment_overdue" => Stage::PaymentOverdue,
-            "delivering_equipment" => Stage::DeliveringEquipment,
-            "reclaiming" => Stage::Reclaiming,
-            "relist_pending" => Stage::RelistPending,
-            "refunding" => Stage::Refunding,
-            "completed" => Stage::Completed,
-            _ => return Err("公开履约 recovery 阶段不在闭集内"),
-        };
         let resolution = match facts.resolution.as_deref() {
             None => None,
             Some("reclaimed") => Some(Resolution::Reclaimed),
@@ -473,7 +453,7 @@ impl<'a> Recovery<'a> {
             Some("returned_after_three_cod_returns") => Some(Resolution::ReturnedAfterCodReturns),
             Some(_) => return Err("公开履约 recovery 撤销结论不在闭集内"),
         };
-        Ok(Self { stage, resolution, facts })
+        Ok(Self { stage: facts.stage, resolution, facts })
     }
 
     /// recovery 是否被阻断或登记了待人工对账的投递。
@@ -485,7 +465,8 @@ impl<'a> Recovery<'a> {
 #[cfg(test)]
 mod tests {
     use auction_domain::{
-        DeliveryStatus, FulfillmentExecutionState, LotStatus, SettlementObligationState,
+        DeliveryStatus, FulfillmentExecutionState, LotStatus, RecoveryStage,
+        SettlementObligationState,
     };
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
@@ -521,7 +502,7 @@ mod tests {
 
     fn recovery(stage: &str) -> PublicFulfillmentRecovery {
         PublicFulfillmentRecovery {
-            stage: stage.to_owned(),
+            stage: RecoveryStage::from_name(stage).expect("测试用状态代码"),
             resolution: None,
             payment_deadline_at: now() + Duration::days(7),
             cod_return_count: 0,
@@ -617,7 +598,7 @@ mod tests {
     /// 主世界已付款：COD 满足，货款解锁。
     fn paid_main() -> PublicFulfillmentLot {
         let mut lot = sold_main();
-        recovery_mut(&mut lot).stage = "completed".to_owned();
+        recovery_mut(&mut lot).stage = RecoveryStage::Completed;
         set(&mut lot, "winner_equipment_cod", "ready", Some("satisfied"), Some("succeeded"));
         set(&mut lot, "seller_payout", "ready", Some("pending"), None);
         lot
@@ -626,7 +607,7 @@ mod tests {
     /// 异世界已付款：载体满足，交付解锁。
     fn paid_isekai() -> PublicFulfillmentLot {
         let mut lot = sold_isekai();
-        recovery_mut(&mut lot).stage = "delivering_equipment".to_owned();
+        recovery_mut(&mut lot).stage = RecoveryStage::DeliveringEquipment;
         set(&mut lot, "winner_payment_carrier_cod", "ready", Some("satisfied"), Some("succeeded"));
         set(&mut lot, "winner_equipment_handoff", "ready", Some("pending"), None);
         lot
@@ -637,7 +618,7 @@ mod tests {
         let mut lot = sold_main();
         set(&mut lot, "winner_equipment_cod", "ready", Some("enqueued"), Some("succeeded"));
         let recovery = recovery_mut(&mut lot);
-        recovery.stage = "reclaiming".to_owned();
+        recovery.stage = RecoveryStage::Reclaiming;
         recovery.cod_return_count = count;
         lot
     }
@@ -648,7 +629,7 @@ mod tests {
         set(&mut lot, "winner_equipment_cod", "ready", Some("failed"), Some("succeeded"));
         set(&mut lot, "seller_payout", "blocked", Some("failed"), None);
         let recovery = recovery_mut(&mut lot);
-        recovery.stage = "completed".to_owned();
+        recovery.stage = RecoveryStage::Completed;
         recovery.resolution = Some("returned_after_three_cod_returns".to_owned());
         recovery.cod_return_count = 3;
         lot
@@ -658,7 +639,7 @@ mod tests {
     fn voided_reclaimed() -> PublicFulfillmentLot {
         let mut lot = reclaiming_main(1);
         let recovery = recovery_mut(&mut lot);
-        recovery.stage = "relist_pending".to_owned();
+        recovery.stage = RecoveryStage::RelistPending;
         recovery.resolution = Some("reclaimed".to_owned());
         lot
     }
@@ -668,7 +649,7 @@ mod tests {
         let mut lot = paid_isekai();
         set(&mut lot, "buyer_refund", "ready", Some("pending"), None);
         let recovery = recovery_mut(&mut lot);
-        recovery.stage = "refunding".to_owned();
+        recovery.stage = RecoveryStage::Refunding;
         recovery.resolution = Some("equipment_recovered".to_owned());
         lot
     }
@@ -783,7 +764,7 @@ mod tests {
 
         // 付款提醒失败写入的阻断码不公开，付款阶段照常判定。
         let recovery = recovery_mut(&mut lot);
-        recovery.stage = "payment_overdue".to_owned();
+        recovery.stage = RecoveryStage::PaymentOverdue;
         recovery.blocking_code = Some("recovery_delivery_failed".to_owned());
         recovery.manual_reconcile = true;
         assert_eq!(main_status(&lot), PublicFulfillmentStatus::PaymentOverdue);
@@ -825,7 +806,7 @@ mod tests {
 
         // 自动重寄：原投递重置为待发送，recovery 回到等待付款，计数保留。
         let mut lot = reclaiming_main(1);
-        recovery_mut(&mut lot).stage = "awaiting_payment".to_owned();
+        recovery_mut(&mut lot).stage = RecoveryStage::AwaitingPayment;
         set(&mut lot, "winner_equipment_cod", "ready", Some("enqueued"), Some("pending"));
         assert_eq!(main_status(&lot), PublicFulfillmentStatus::CodResendPending);
         set(&mut lot, "winner_equipment_cod", "ready", Some("enqueued"), Some("succeeded"));
@@ -845,7 +826,7 @@ mod tests {
         let mut lot = sold_main();
         set(&mut lot, "winner_equipment_cod", "ready", Some("enqueued"), Some("succeeded"));
         let recovery = recovery_mut(&mut lot);
-        recovery.stage = "payment_overdue".to_owned();
+        recovery.stage = RecoveryStage::PaymentOverdue;
         recovery.payment_deadline_at = now() - Duration::days(2);
         assert_eq!(main_status(&lot), PublicFulfillmentStatus::PaymentOverdue);
         recovery_mut(&mut lot).payment_defaulted = true;
@@ -867,7 +848,7 @@ mod tests {
         set(&mut lot, "winner_equipment_cod", "ready", Some("satisfied"), Some("succeeded"));
         set(&mut lot, "seller_payout", "ready", Some("pending"), None);
         let recovery = recovery_mut(&mut lot);
-        recovery.stage = "payment_overdue".to_owned();
+        recovery.stage = RecoveryStage::PaymentOverdue;
         recovery.payment_deadline_at = now() - Duration::days(2);
         recovery.payment_defaulted = true;
         assert_eq!(main_status(&lot), PublicFulfillmentStatus::PayoutPending);
@@ -888,7 +869,7 @@ mod tests {
         // 达上限只适用于主世界的 COD 退回。
         let mut lot = sold_isekai();
         let recovery = recovery_mut(&mut lot);
-        recovery.stage = "reclaiming".to_owned();
+        recovery.stage = RecoveryStage::Reclaiming;
         recovery.cod_return_count = 3;
         assert_eq!(isekai_status(&lot), PublicFulfillmentStatus::ReturnedByBuyer);
     }
@@ -911,7 +892,7 @@ mod tests {
 
         let mut lot = paid_isekai();
         set(&mut lot, "winner_equipment_handoff", "ready", Some("enqueued"), Some("succeeded"));
-        recovery_mut(&mut lot).stage = "reclaiming".to_owned();
+        recovery_mut(&mut lot).stage = RecoveryStage::Reclaiming;
         assert_eq!(isekai_status(&lot), PublicFulfillmentStatus::HandoffReturnedByBuyer);
 
         let mut lot = paid_isekai();
@@ -963,7 +944,7 @@ mod tests {
         let mut lot = sold_main();
         set(&mut lot, "winner_equipment_cod", "ready", Some("satisfied"), Some("failed"));
         lot.equipment_lost = true;
-        recovery_mut(&mut lot).stage = "completed".to_owned();
+        recovery_mut(&mut lot).stage = RecoveryStage::Completed;
         assert_eq!(main_status(&lot), PublicFulfillmentStatus::EquipmentLost);
     }
 
@@ -1013,7 +994,7 @@ mod tests {
         // 异世界取消成交同样按重挂进度公开。
         let mut lot = paid_isekai();
         let recovery = recovery_mut(&mut lot);
-        recovery.stage = "completed".to_owned();
+        recovery.stage = RecoveryStage::Completed;
         recovery.resolution = Some("cancelled".to_owned());
         assert_eq!(isekai_status(&lot), PublicFulfillmentStatus::VoidedRelistPending);
     }
@@ -1028,19 +1009,18 @@ mod tests {
         assert_eq!(shown.status, PublicFulfillmentStatus::VoidedRelistPending);
         assert_eq!(shown.payment_deadline_at, None);
         // 重挂与退款阶段缺撤销结论无法解释。
-        for stage in ["relist_pending", "refunding"] {
+        for stage in [RecoveryStage::RelistPending, RecoveryStage::Refunding] {
             let mut lot = sold_main();
-            recovery_mut(&mut lot).stage = stage.to_owned();
-            assert_eq!(main_status(&lot), PublicFulfillmentStatus::Unknown, "{stage}");
+            recovery_mut(&mut lot).stage = stage;
+            assert_eq!(main_status(&lot), PublicFulfillmentStatus::Unknown, "{stage:?}");
         }
     }
 
     #[test]
     fn unknown_raw_values_fail_closed() {
-        let cases: [fn(&mut PublicFulfillmentLot); 6] = [
+        let cases: [fn(&mut PublicFulfillmentLot); 5] = [
             |lot| lot.obligations.push(obligation("seller_bonus", "ready", None, None)),
             |lot| lot.obligations.push(obligation("seller_payout", "ready", None, None)),
-            |lot| recovery_mut(lot).stage = "relisting".to_owned(),
             |lot| recovery_mut(lot).resolution = Some("refunded".to_owned()),
             |lot| lot.lot_status = LotStatus::Withdrawn,
             |lot| set(lot, "seller_payout", "blocked", None, Some("pending")),

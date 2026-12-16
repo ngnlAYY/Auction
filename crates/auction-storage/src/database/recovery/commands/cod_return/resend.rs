@@ -1,7 +1,7 @@
 //! 未达冻结上限的 COD 退回：恢复 owner 重寄原 COD 投递。
 
 use auction_application::recovery::RecoveryCommandError;
-use auction_domain::{SettlementObligationId, SettlementRecoveryId};
+use auction_domain::{RecoveryStage, SettlementObligationId, SettlementRecoveryId};
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::{Postgres, Row};
@@ -23,7 +23,7 @@ pub(super) async fn resend_cod(
     payment_obligation_id: SettlementObligationId,
     state_version: i64,
     payment_deadline_at: Timestamp,
-) -> Result<(String, Option<String>, i64), RecoveryCommandError> {
+) -> Result<(RecoveryStage, Option<String>, i64), RecoveryCommandError> {
     // 清空当前结果之前冻结安全投影；退件证明只授权本次回收重排，不补造旧 Sent 证明。
     let previous = sqlx::query(
         r#"SELECT delivery.id, delivery.command_id, delivery.fencing_version,
@@ -226,5 +226,5 @@ pub(super) async fn resend_cod(
     .map_err(map_sql_error)?
     .ok_or(RecoveryCommandError::StaleState)?;
 
-    Ok(("awaiting_payment".to_owned(), None, next_state_version))
+    Ok((RecoveryStage::AwaitingPayment, None, next_state_version))
 }

@@ -36,7 +36,7 @@ use auction_application::recovery::{
 };
 use auction_application::runtime_switches::{RuntimeSwitchRole, RuntimeSwitches};
 use auction_application::settlement::{SettlementFulfillmentProof, SettlementFulfillmentStore};
-use auction_domain::{CommandId, SettlementId};
+use auction_domain::{CommandId, RecoveryStage, SettlementId};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
@@ -134,7 +134,7 @@ async fn postgres_reclaim_confirmation_closes_payment_and_dependents() {
     let command = confirmation(&sale, RecoveryConfirmationAction::Reclaimed);
     let result = store.confirm_recovery(command.clone()).await.expect("确认 reclaimed");
     assert_eq!(result.resolution, "reclaimed");
-    assert_eq!(result.stage, "relist_pending");
+    assert_eq!(result.stage, RecoveryStage::RelistPending);
 
     assert_eq!(
         fulfillment(pool, sale.payment).await,
@@ -525,7 +525,7 @@ async fn postgres_advance_due_relist_writes_audit_records_when_deferred_or_block
         .expect("延迟重挂")
         .expect("应领取 relist_pending");
     assert!(!deferred.completed);
-    assert_eq!(deferred.stage, "relist_pending");
+    assert_eq!(deferred.stage, RecoveryStage::RelistPending);
     let deferred_audits: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.audit_records
          WHERE entity_type = 'settlement_recovery' AND entity_id = $1

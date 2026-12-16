@@ -1,6 +1,6 @@
 //! Admin recovery 报告的安全投影与读取端口。
 
-use auction_domain::{AuctionId, FulfillmentExecutionState, LotId, SettlementId};
+use auction_domain::{AuctionId, FulfillmentExecutionState, LotId, RecoveryStage, SettlementId};
 use auction_time::Timestamp;
 
 use crate::ports::core::ApplicationFuture;
@@ -31,7 +31,7 @@ pub struct RecoveryReportEntry {
     pub world_id: String,
     pub equipment_name: String,
     pub equipment_category: String,
-    pub stage: String,
+    pub stage: RecoveryStage,
     pub resolution: Option<String>,
     pub state_version: i64,
     pub payment_deadline_at: Timestamp,
@@ -109,7 +109,7 @@ pub fn recovery_confirmation_requires_blacklist(
 /// `validate_actions`/`validate_custody_evidence` 对齐：投影里能看到的字段先挡掉必然失败的
 /// 命令，reference/digest 不在安全投影内，仍由确认事务重新校验。
 pub fn allowed_recovery_commands(entry: &RecoveryReportEntry) -> Vec<String> {
-    if entry.stage != "reclaiming"
+    if entry.stage != RecoveryStage::Reclaiming
         || entry.blocking_code.is_some()
         || entry.send_attribution_blocker.is_some()
         // 人工对账中的投递必须先由 Admin 处理；确认事务在任何证据校验之前就拒绝。
@@ -173,7 +173,9 @@ pub fn allowed_recovery_commands(entry: &RecoveryReportEntry) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::{AuctionId, FulfillmentExecutionState, LotId, SettlementId};
+    use auction_domain::{
+        AuctionId, FulfillmentExecutionState, LotId, RecoveryStage, SettlementId,
+    };
     use auction_time::Timestamp;
     use uuid::Uuid;
 
@@ -215,7 +217,7 @@ mod tests {
             world_id: world.to_owned(),
             equipment_name: "Fixture".to_owned(),
             equipment_category: "weapon".to_owned(),
-            stage: "reclaiming".to_owned(),
+            stage: RecoveryStage::Reclaiming,
             resolution: None,
             state_version: 4,
             payment_deadline_at: at,

@@ -23,7 +23,7 @@ use auction_application::mail::{
     MailUserRekeyCommand, MailUserResult, SubmissionReceiptFacts,
 };
 use auction_application::recovery::RecoveryWorkStore;
-use auction_domain::EquipmentKey;
+use auction_domain::{EquipmentKey, RecoveryStage};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
@@ -307,7 +307,7 @@ async fn postgres_processor_return_evidence_is_consumed_by_recovery() {
             .expect("必须领取到排在队头的退件");
         assert_eq!(advance.recovery_id, recovery_id.into());
         assert_eq!(advance.return_mail_id, mail_id);
-        assert_eq!(advance.stage, "reclaiming");
+        assert_eq!(advance.stage, RecoveryStage::Reclaiming);
         assert!(advance.blocking_code.is_none(), "证据与冻结预期一致，不得隔离");
         assert_eq!(advance.action_kinds, vec!["reclaim_equipment_take".to_owned()]);
         assert_eq!(consumed_returns(pool, recovery_id).await, 1);

@@ -5,6 +5,7 @@
 //! 只有阻断码、没有指针的记录行为不变。全部经 `RecoveryWorkStore` 端口驱动。
 
 use auction_application::recovery::RecoveryWorkStore;
+use auction_domain::RecoveryStage;
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
@@ -123,7 +124,7 @@ async fn postgres_return_for_a_recovery_under_manual_reconcile_is_skipped_withou
         .expect("解除后记录")
         .expect("解除后必须消费");
     assert_eq!((resumed.recovery_id, resumed.return_mail_id), (held.into(), held_mail));
-    assert_eq!(resumed.stage, "reclaiming");
+    assert_eq!(resumed.stage, RecoveryStage::Reclaiming);
     assert_eq!(resumed.action_kinds, vec!["reclaim_equipment_take".to_owned()]);
     assert_eq!(consumed_returns(pool, held).await, 1);
 }
@@ -148,7 +149,7 @@ async fn postgres_return_for_a_recovery_with_only_a_blocking_code_is_still_recor
 
     let advance = recorded(&store).await;
     assert_eq!((advance.recovery_id, advance.return_mail_id), (recovery.into(), mail));
-    assert_eq!(advance.stage, "reclaiming");
+    assert_eq!(advance.stage, RecoveryStage::Reclaiming);
     assert!(advance.blocking_code.is_none());
     assert_eq!(advance.action_kinds, vec!["reclaim_equipment_take".to_owned()]);
     assert_eq!(consumed_returns(pool, recovery).await, 1);

@@ -4,7 +4,7 @@ use auction_application::core::CompetitionTransactionError;
 use auction_application::recovery::{
     RecoveryCommandError, RecoveryConfirmationAction, RecoveryResolutionAdvance,
 };
-use auction_domain::{AuctionId, EquipmentId, LotId};
+use auction_domain::{AuctionId, EquipmentId, LotId, RecoveryStage};
 use auction_time::{TimeDelta, Timestamp};
 use serde_json::json;
 use sqlx::{Postgres, Row};
@@ -303,7 +303,7 @@ async fn advance_relist_postgres_once_locked(
         transaction.commit().await.map_err(map_sql_error)?;
         return Ok(Some(RecoveryResolutionAdvance {
             recovery_id: recovery.id.into(),
-            stage: "relist_pending".to_owned(),
+            stage: RecoveryStage::RelistPending,
             resolution: Some(relist.resolution.to_owned()),
             relisted_auction_id: None,
             relisted_lot_id: None,
@@ -353,12 +353,12 @@ async fn advance_relist_postgres_once_locked(
     transaction.commit().await.map_err(map_sql_error)?;
     Ok(Some(RecoveryResolutionAdvance {
         recovery_id: recovery.id.into(),
-        stage: relist.stage.to_owned(),
+        stage: relist.stage,
         resolution: Some(relist.resolution.to_owned()),
         relisted_auction_id: Some(relisted_auction_id),
         relisted_lot_id: Some(relisted_lot_id),
         state_version: updated_state_version,
-        completed: relist.stage == "completed",
+        completed: relist.stage == RecoveryStage::Completed,
     }))
 }
 

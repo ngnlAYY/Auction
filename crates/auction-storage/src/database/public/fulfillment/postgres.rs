@@ -12,7 +12,7 @@ use auction_application::public::{
     PublicFulfillmentPage, PublicFulfillmentRecovery, PublicFulfillmentRequest,
 };
 use auction_domain::{
-    DeliveryStatus, FulfillmentExecutionState, LotStatus, SettlementObligationState,
+    DeliveryStatus, FulfillmentExecutionState, LotStatus, RecoveryStage, SettlementObligationState,
 };
 use auction_time::Timestamp;
 use sqlx::Row;
@@ -236,7 +236,11 @@ fn map_lot(
 
 /// recovery 由 LEFT JOIN 取得：阶段为空即没有 recovery 行；有行时其余必填列都必须存在。
 fn map_recovery(row: &PgRow) -> Result<Option<PublicFulfillmentRecovery>, ApplicationError> {
-    let stage: Option<String> = row.field("recovery_stage", "读取公开履约 recovery 阶段失败")?;
+    let stage = row.named_optional(
+        "recovery_stage",
+        RecoveryStage::from_name,
+        "读取公开履约 recovery 阶段失败",
+    )?;
     let Some(stage) = stage else {
         return Ok(None);
     };

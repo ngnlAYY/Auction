@@ -7,11 +7,13 @@
 //!   补寄照常经退件案件执行，不受恢复记录已完成影响。
 
 use auction_application::recovery::{RecoveryCommandError, RecoveryResolutionAdvance};
+use auction_domain::RecoveryStage;
 use auction_time::Timestamp;
 use serde_json::json;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
+use crate::database::RowField;
 use crate::database::recovery::commands::confirm::insert_worker_recovery_audit;
 use crate::database::recovery::commands::mapping::is_conflict;
 use crate::database::recovery::commands::mapping::map_sql_error;
@@ -143,12 +145,12 @@ pub(in crate::database::recovery::commands) async fn complete_refund_postgres_on
     .await
     .map_err(map_sql_error)?
     .ok_or(RecoveryCommandError::StaleState)?;
-    let stage: String = updated.try_get("stage").map_err(map_sql_error)?;
+    let stage = updated.try_named("stage", RecoveryStage::from_name).map_err(map_sql_error)?;
     let resolution: Option<String> = updated.try_get("resolution").map_err(map_sql_error)?;
     let state_version: i64 = updated.try_get("state_version").map_err(map_sql_error)?;
     let updated_completed_at: Option<Timestamp> =
         updated.try_get("completed_at").map_err(map_sql_error)?;
-    if stage != "completed"
+    if stage != RecoveryStage::Completed
         || resolution.as_deref() != Some("equipment_recovered")
         || updated_completed_at != Some(completed_at)
     {
@@ -284,7 +286,7 @@ async fn complete_refund_custody_once(
     .await
     .map_err(map_sql_error)?
     .ok_or(RecoveryCommandError::StaleState)?;
-    let stage: String = updated.try_get("stage").map_err(map_sql_error)?;
+    let stage = updated.try_named("stage", RecoveryStage::from_name).map_err(map_sql_error)?;
     let resolution: Option<String> = updated.try_get("resolution").map_err(map_sql_error)?;
     let state_version: i64 = updated.try_get("state_version").map_err(map_sql_error)?;
     insert_worker_recovery_audit(

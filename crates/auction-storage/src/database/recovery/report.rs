@@ -8,7 +8,8 @@ use auction_application::recovery::{
 };
 use auction_application::recovery::{RecoveryReport, RecoveryReportReader};
 use auction_domain::{
-    AuctionId, FulfillmentExecutionState, SettlementObligationId, SettlementRecoveryId,
+    AuctionId, FulfillmentExecutionState, RecoveryStage, SettlementObligationId,
+    SettlementRecoveryId,
 };
 use auction_domain::{LotId, SettlementId};
 
@@ -176,7 +177,7 @@ async fn postgres_report(
             world_id: row.field("world_id", "读取 recovery 世界失败")?,
             equipment_name: row.field("equipment_name", "读取 recovery 装备名称失败")?,
             equipment_category: row.field("equipment_category", "读取 recovery 装备分类失败")?,
-            stage: row.field("stage", "读取 recovery 阶段失败")?,
+            stage: row.named("stage", RecoveryStage::from_name, "读取 recovery 阶段失败")?,
             resolution: row.field("resolution", "读取 recovery 结论失败")?,
             state_version: row.field("state_version", "读取 recovery 状态版本失败")?,
             payment_deadline_at: row

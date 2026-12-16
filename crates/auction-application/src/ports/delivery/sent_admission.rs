@@ -4,7 +4,7 @@
 //! 存储层按固定锁序读取并投影成本结构；本模块只做纯判定，不访问数据库、不写日志。
 //! 阻断项文案是 CLI 与运维契约，不能被静默改写。
 
-use auction_domain::{DeliveryStatus, FulfillmentExecutionState};
+use auction_domain::{DeliveryStatus, FulfillmentExecutionState, RecoveryStage};
 use auction_time::Timestamp;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -152,7 +152,7 @@ auction_domain::redacted_debug!(SentFulfillment |v| {
 /// 恢复 case 的并存处置。
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct SentRecovery {
-    pub stage: Option<String>,
+    pub stage: Option<RecoveryStage>,
     pub resolution: Option<String>,
     pub blocking_code: Option<String>,
     pub manual_reconcile_delivery_id: Option<Uuid>,

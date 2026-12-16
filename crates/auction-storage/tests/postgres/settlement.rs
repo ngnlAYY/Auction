@@ -35,8 +35,8 @@ use auction_application::settlement::{
     settlement_complete_request_hash,
 };
 use auction_domain::{
-    AuctionId, BidAmount, CommandId, LotId, LotStatus, ProxyMode, SettlementObligationKind,
-    SettlementObligationState, SettlementPlan, UserId,
+    AuctionId, BidAmount, CommandId, LotId, LotStatus, ProxyMode, RecoveryStage,
+    SettlementObligationKind, SettlementObligationState, SettlementPlan, UserId,
 };
 use auction_storage::{
     DatabaseAuctionLifecycleCommands, DatabaseCompetitionCommands, DatabaseSettlementCommands,
@@ -712,7 +712,7 @@ async fn postgres_recovery_defers_overdue_reminder_without_payment_mail_proof_as
         .expect("逾期推进")
         .expect("逾期 case 必须被处理");
     assert_eq!(deferred.recovery_id.as_uuid(), recovery_id);
-    assert_eq!(deferred.stage, "awaiting_payment");
+    assert_eq!(deferred.stage, RecoveryStage::AwaitingPayment);
     assert_eq!(deferred.reminder_count, 0);
     assert_eq!(deferred.state_version, version, "延后不推进状态版本");
     assert!(!deferred.completed);
@@ -745,7 +745,7 @@ async fn postgres_recovery_defers_overdue_reminder_without_payment_mail_proof_as
         .await
         .expect("窗口后推进")
         .expect("窗口后再次处理");
-    assert_eq!(again.stage, "awaiting_payment");
+    assert_eq!(again.stage, RecoveryStage::AwaitingPayment);
     assert_eq!(deferred_audits(pool, recovery_id).await, 2);
 }
 

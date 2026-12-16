@@ -4,11 +4,12 @@ use auction_application::recovery::RecoveryReturnAdvance;
 use auction_application::settlement::{
     SettlementReturnDispatchRequest, recovery_return_evidence, system_return_matches_obligation,
 };
-use auction_domain::SettlementObligationKind;
+use auction_domain::{RecoveryStage, SettlementObligationKind};
 use auction_time::{TimeDelta, Timestamp};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
+use crate::database::RowField;
 use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::recovery::scheduler::mapping::valid_external_reference;
 use crate::database::recovery::scheduler::payment_default::{RecallClosure, close_payment_recall};
@@ -342,7 +343,7 @@ async fn record_return_postgres_once(
     }
 
     let recovery_id: Uuid = updated.try_get("id")?;
-    let stage: String = updated.try_get("stage")?;
+    let stage = updated.try_named("stage", RecoveryStage::from_name)?;
     let state_version: i64 = updated.try_get("state_version")?;
     transaction.commit().await?;
     Ok(Some(RecoveryReturnAdvance {

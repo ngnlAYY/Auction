@@ -139,7 +139,7 @@ fn map_recovery_confirmation(
     AdminRecoveryConfirmationResultResponse {
         recovery_id: result.recovery_id.to_string(),
         action: result.action.as_str().to_owned(),
-        stage: result.stage,
+        stage: result.stage.as_str().to_owned(),
         resolution: result.resolution,
         state_version: result.state_version,
         relisted_auction_id: result.relisted_auction_id.map(|id| id.to_string()),
@@ -156,6 +156,7 @@ mod tests {
         RecoveryCommandError, RecoveryCommandPort, RecoveryConfirmationCommand,
         RecoveryConfirmationResult,
     };
+    use auction_domain::RecoveryStage;
     use axum::Router;
     use axum::body::{Body, to_bytes};
     use axum::http::{Method, StatusCode, header};
@@ -185,7 +186,7 @@ mod tests {
             let result = RecoveryConfirmationResult {
                 recovery_id: command.recovery_id,
                 action: command.action,
-                stage: "resolved".to_owned(),
+                stage: RecoveryStage::Completed,
                 resolution: "ok".to_owned(),
                 state_version: command.expected_state_version + self.bump,
                 relisted_auction_id: None,

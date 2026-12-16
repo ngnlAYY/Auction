@@ -207,7 +207,7 @@ async fn confirm_postgres_once_locked(
     let result = RecoveryConfirmationResult {
         recovery_id: recovery.id.into(),
         action: command.action,
-        stage: relist.stage.to_owned(),
+        stage: relist.stage,
         resolution: command.action.as_str().to_owned(),
         state_version: updated_state_version,
         relisted_auction_id: relist.auction_id.map(auction_domain::AuctionId::from_uuid),

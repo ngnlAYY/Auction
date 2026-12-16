@@ -9,7 +9,7 @@
 
 use auction_application::admin::RECOVERY_BUYER_BLACKLIST_PAYMENT_DEFAULT_REASON;
 use auction_application::recovery::{RecoveryResolutionStore, RecoveryWorkStore};
-use auction_domain::RecoveryPolicy;
+use auction_domain::{RecoveryPolicy, RecoveryStage};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
@@ -115,7 +115,7 @@ async fn seed_overdue(pool: &PgPool, store: &DatabaseStore, sequence: i64) -> Ov
         .await
         .expect("推进到 payment_overdue")
         .expect("应推进逾期 recovery");
-    assert_eq!(advanced.stage, "payment_overdue");
+    assert_eq!(advanced.stage, RecoveryStage::PaymentOverdue);
     Overdue { sale, recovery_id, overdue_at, sent_mid }
 }
 
@@ -323,7 +323,7 @@ async fn postgres_recalled_payment_return_blacklists_and_closes_the_recall() {
         .expect("记录召回退件")
         .expect("召回动作的人工核对指针不得挡住它自己的退件");
     assert_eq!(recorded.return_mail_id, mail_id);
-    assert_eq!(recorded.stage, "reclaiming");
+    assert_eq!(recorded.stage, RecoveryStage::Reclaiming);
     assert_eq!(recorded.blocking_code, None);
     // 只退回一次、上限三次：违约仍然拉黑。
     assert_eq!(recorded.action_kinds, ["reclaim_equipment_take", "buyer_blacklist"]);
@@ -402,7 +402,7 @@ async fn postgres_defaulted_cod_is_returned_to_the_seller_instead_of_resent() {
         .await
         .expect("推进退回卖家")
         .expect("违约且拉黑完成的记录必须收口");
-    assert_eq!(advance.stage, "completed");
+    assert_eq!(advance.stage, RecoveryStage::Completed);
     assert_eq!(advance.resolution.as_deref(), Some("returned_after_three_cod_returns"));
     let meta: serde_json::Value = sqlx::query_scalar(
         "SELECT metadata FROM public.audit_records

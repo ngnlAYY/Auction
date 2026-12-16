@@ -7,7 +7,7 @@ use auction_application::recovery::{
 use auction_contracts::{
     AdminRecoveryActionResponse, AdminRecoveryReportResponse, AdminRecoveryResponse,
 };
-use auction_domain::{SettlementId, World};
+use auction_domain::{RecoveryStage, SettlementId, World};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -151,7 +151,7 @@ pub(super) fn map_recovery_report(
                 world_id: recovery.world_id,
                 equipment_name: recovery.equipment_name,
                 equipment_category: recovery.equipment_category,
-                stage: recovery.stage,
+                stage: recovery.stage.as_str().to_owned(),
                 resolution: recovery.resolution,
                 state_version: recovery.state_version,
                 payment_deadline_at: timestamp(recovery.payment_deadline_at),
@@ -191,16 +191,6 @@ pub(super) fn valid_recovery_report(report: &RecoveryReport, auction_id: Uuid) -
             || !World::is_code(recovery.world_id.as_str())
             || recovery.equipment_name.is_empty()
             || recovery.equipment_category.is_empty()
-            || !matches!(
-                recovery.stage.as_str(),
-                "awaiting_payment"
-                    | "payment_overdue"
-                    | "delivering_equipment"
-                    | "reclaiming"
-                    | "relist_pending"
-                    | "refunding"
-                    | "completed"
-            )
             || recovery.resolution.as_ref().is_some_and(|resolution| {
                 !matches!(
                     resolution.as_str(),
@@ -223,7 +213,7 @@ pub(super) fn valid_recovery_report(report: &RecoveryReport, auction_id: Uuid) -
             || !valid_report_time(recovery.updated_at)
             || recovery.blocking_code.as_ref().is_some_and(std::string::String::is_empty)
             || recovery.send_attribution_blocker.as_deref().is_some_and(|blocker| {
-                recovery.stage != "reclaiming"
+                recovery.stage != RecoveryStage::Reclaiming
                     || !RECOVERY_SEND_ATTRIBUTION_BLOCKERS.contains(&blocker)
             })
             || recovery.manual_reconcile_delivery_id.is_some_and(SettlementId::is_nil)
@@ -278,7 +268,9 @@ mod tests {
     use auction_application::recovery::{
         RecoveryActionReport, RecoveryReport, RecoveryReportEntry,
     };
-    use auction_domain::{AuctionId, FulfillmentExecutionState, LotId, SettlementId};
+    use auction_domain::{
+        AuctionId, FulfillmentExecutionState, LotId, RecoveryStage, SettlementId,
+    };
     use uuid::Uuid;
 
     use super::{map_optional_recovery_error_code, map_recovery_report, valid_recovery_report};
@@ -297,7 +289,7 @@ mod tests {
                 world_id: "main".to_owned(),
                 equipment_name: "Fixture".to_owned(),
                 equipment_category: "weapon".to_owned(),
-                stage: "reclaiming".to_owned(),
+                stage: RecoveryStage::Reclaiming,
                 resolution: None,
                 state_version: 4,
                 payment_deadline_at: at,
@@ -410,7 +402,7 @@ mod tests {
             Uuid::from_u128(0x4000_8000_0000_0000_0002)
         ));
         let mut completed = report(Some("send_in_flight"));
-        completed.recoveries[0].stage = "completed".to_owned();
+        completed.recoveries[0].stage = RecoveryStage::Completed;
         assert!(!valid_recovery_report(&completed, Uuid::from_u128(0x4000_8000_0000_0000_0002)));
     }
 

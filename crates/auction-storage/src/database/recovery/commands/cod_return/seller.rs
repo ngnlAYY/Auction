@@ -2,7 +2,9 @@
 //! 原 COD 投递同事务终结。
 
 use auction_application::recovery::RecoveryCommandError;
-use auction_domain::{SettlementObligationId, SettlementRecoveryId, legacy_natural_key_uuid};
+use auction_domain::{
+    RecoveryStage, SettlementObligationId, SettlementRecoveryId, legacy_natural_key_uuid,
+};
 use auction_time::Timestamp;
 use serde_json::json;
 use sqlx::Postgres;
@@ -35,7 +37,7 @@ pub(super) async fn return_to_seller(
     transaction: &mut Transaction<'_, Postgres>,
     now: Timestamp,
     context: SellerReturnContext,
-) -> Result<(String, Option<String>, i64), RecoveryCommandError> {
+) -> Result<(RecoveryStage, Option<String>, i64), RecoveryCommandError> {
     let SellerReturnContext {
         recovery_id,
         state_version,
@@ -291,7 +293,7 @@ pub(super) async fn return_to_seller(
     .await?;
 
     Ok((
-        "completed".to_owned(),
+        RecoveryStage::Completed,
         Some("returned_after_three_cod_returns".to_owned()),
         next_state_version,
     ))

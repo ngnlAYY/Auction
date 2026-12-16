@@ -12,7 +12,7 @@ use auction_application::delivery::{
     DeliveryAdminObligation, DeliveryAdminRecovery, DeliveryAdminSentEvidence,
     DeliverySendExpectation, DeliveryTakeExpectation, SentObservedAttachments,
 };
-use auction_domain::{FulfillmentExecutionState, SettlementObligationState};
+use auction_domain::{FulfillmentExecutionState, RecoveryStage, SettlementObligationState};
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::{Postgres, Row};
@@ -557,7 +557,7 @@ async fn origin_chain(
         None => None,
         Some(recovery_id) => Some(DeliveryAdminRecovery {
             recovery_id,
-            stage: row.try_get("stage").map_err(map_storage_error)?,
+            stage: row.try_named("stage", RecoveryStage::from_name).map_err(map_storage_error)?,
             resolution: row.try_get("resolution").map_err(map_storage_error)?,
             payment_deadline_at: row.try_get("payment_deadline_at").map_err(map_storage_error)?,
             payment_obligation_id: row

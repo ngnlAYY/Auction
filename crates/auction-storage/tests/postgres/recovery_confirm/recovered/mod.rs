@@ -28,7 +28,7 @@ use auction_application::settlement::{
     SettlementFulfillmentState, SettlementFulfillmentStore, SettlementInternalCommand,
     SettlementInternalCommitOutcome, SettlementInternalFulfillmentStore,
 };
-use auction_domain::CommandId;
+use auction_domain::{CommandId, RecoveryStage};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
@@ -302,7 +302,7 @@ async fn postgres_equipment_recovered_with_legacy_reference_proof_funds_refund()
         ))
         .await
         .expect("旧格式引用恢复证明照常确认 equipment_recovered");
-    assert_eq!(result.stage, "refunding");
+    assert_eq!(result.stage, RecoveryStage::Refunding);
     fund_and_activate_refund(&store, &recovered, credential).await;
 
     let lot = recovered.lot_id.to_string();

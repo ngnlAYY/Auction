@@ -4,7 +4,7 @@
 //! 闭集字符串，由 `status` 模块解析，遇到未知值时失败关闭；这里只校验标识、文本与数值形状。
 
 use auction_domain::{
-    DeliveryStatus, FulfillmentExecutionState, LotStatus, SettlementObligationState,
+    DeliveryStatus, FulfillmentExecutionState, LotStatus, RecoveryStage, SettlementObligationState,
 };
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -26,7 +26,7 @@ pub struct PublicFulfillmentObligation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicFulfillmentRecovery {
     /// `settlement_recoveries.stage` 原值。
-    pub stage: String,
+    pub stage: RecoveryStage,
     /// 撤销结论原值；首次落定即表示成交已撤销。
     pub resolution: Option<String>,
     /// 当前付款期限；COD 重寄时从重寄时刻重新起算。
