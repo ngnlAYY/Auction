@@ -32,7 +32,7 @@ pub(super) fn map_auction_summary(summary: PublicAuctionSummary) -> AuctionSumma
         id: summary.id.to_string(),
         world_id: summary.world_id,
         sequence: summary.sequence,
-        status: summary.status,
+        status: summary.status.as_str().to_owned(),
         scheduled_open_at: public_timestamp(summary.scheduled_open_at),
         opened_at: summary.opened_at.map(public_timestamp),
         final_phase_at: summary.final_phase_at.map(public_timestamp),
@@ -66,7 +66,7 @@ pub(super) fn map_current_auction(
         id: auction.id.to_string(),
         world: auction.world_id,
         number: auction.sequence,
-        status: auction.status,
+        status: auction.status.as_str().to_owned(),
         opens_at: public_timestamp(auction.opens_at),
         scheduled_ends_at: auction.scheduled_ends_at.map(public_timestamp),
         presentation_mode: auction.presentation_mode,
@@ -234,7 +234,7 @@ pub(super) fn map_lot_detail(
 fn map_lot_envelope(projection: PublicAuctionProjection) -> PublicLotEnvelopeResponse {
     PublicLotEnvelopeResponse {
         auction_id: projection.auction_id.to_string(),
-        auction_status: projection.auction_status,
+        auction_status: projection.auction_status.as_str().to_owned(),
         projection_kind: projection.projection_kind,
         presentation_mode: projection.presentation_mode,
         bidding_open: projection.bidding_open,

@@ -6,6 +6,7 @@ use auction_application::auction::{
 };
 use auction_application::core::ApplicationError;
 use auction_application::public::SettledAuctionSummary;
+use auction_domain::AuctionStatus;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -67,7 +68,7 @@ pub(super) async fn list(
                 public_auction_world_visibility_sql!(),
                 " AND ($2::text IS NULL OR a.world_id = $2)"
             ))
-            .bind(&request.status)
+            .bind(request.status.as_str())
             .bind(request.world_id.as_deref())
             .fetch_one(&mut *transaction)
             .await
@@ -129,7 +130,7 @@ pub(super) async fn list(
           AND f.content_revision > 0 AND f.content_synced_at IS NOT NULL
          ORDER BY a.sequence DESC, a.id DESC"
     ))
-    .bind(&request.status)
+    .bind(request.status.as_str())
     .bind(request.world_id.as_deref())
     .bind(use_boundary)
     .bind(cursor_sequence)
@@ -257,14 +258,14 @@ pub(super) async fn realtime_status(
 
     row.map(|row| {
         let status: String = row.field("status", "读取 Public realtime 拍卖状态失败")?;
-        if status == "settled" {
-            return map_realtime_status(&status);
+        if status == AuctionStatus::Settled.as_str() {
+            return map_realtime_status(AuctionStatus::Settled);
         }
         let snapshot = map_postgres_current(row)?;
         if snapshot.id != auction_id {
             return Err(storage_error("Public realtime 拍卖标识不一致"));
         }
-        map_realtime_status(&snapshot.status)
+        map_realtime_status(snapshot.status)
     })
     .transpose()
 }

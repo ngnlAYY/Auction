@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use auction_domain::{CommandId, EquipmentId, EquipmentKey, EquipmentKeyEnvelope};
+use auction_domain::{AuctionStatus, CommandId, EquipmentId, EquipmentKey, EquipmentKeyEnvelope};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -167,10 +167,7 @@ impl SubmissionReceiptFacts {
                 && code.bytes().all(|byte| byte.is_ascii_alphanumeric())
         };
         if self.session <= 0
-            || !matches!(
-                self.auction_status.as_str(),
-                "draft" | "preview" | "live" | "final" | "settling" | "settled" | "cancelled"
-            )
+            || AuctionStatus::from_name(&self.auction_status).is_none()
             || self.lots.is_empty()
             || self.lots.len() > 1000
             || self.lots.iter().any(|lot| {

@@ -1,6 +1,6 @@
 //! Admin 拍卖列表读取端口。
 
-use auction_domain::{valid_optional_text, valid_text};
+use auction_domain::{AuctionStatus, valid_optional_text, valid_text};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -13,10 +13,6 @@ pub const MAX_ADMIN_AUCTION_PAGE_SIZE: i64 = 100;
 
 /// Admin 拍卖列表允许的最大 offset。
 pub const MAX_ADMIN_AUCTION_OFFSET: i64 = 100_000;
-
-/// Admin 拍卖列表允许的状态闭集。
-pub const ADMIN_AUCTION_STATUSES: [&str; 7] =
-    ["draft", "preview", "live", "final", "settling", "settled", "cancelled"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdminAuctionListRequest {
@@ -31,7 +27,10 @@ impl AdminAuctionListRequest {
     #[must_use]
     pub fn validate(&self) -> bool {
         valid_optional_text(self.world_id.as_deref(), 64, false)
-            && self.status.as_deref().is_none_or(|status| ADMIN_AUCTION_STATUSES.contains(&status))
+            && self
+                .status
+                .as_deref()
+                .is_none_or(|status| AuctionStatus::from_name(status).is_some())
             && valid_page_window(
                 self.limit,
                 self.offset,
@@ -56,7 +55,7 @@ impl AdminAuctionSummary {
         let auction = &self.auction;
         !auction.id.is_nil()
             && valid_text(&auction.world_id, 64)
-            && ADMIN_AUCTION_STATUSES.contains(&auction.status.as_str())
+            && AuctionStatus::from_name(&auction.status).is_some()
             && auction.sequence > 0
             && valid_time(auction.preview_scheduled_at)
             && valid_time(auction.scheduled_open_at)
@@ -143,19 +142,24 @@ fn valid_lifecycle(auction: &SettlementAuctionSnapshot) -> bool {
     let opened = auction.opened_at;
     let final_phase = auction.final_phase_at;
     let settled = auction.settled_at;
-    match auction.status.as_str() {
-        "draft" => {
+    let Some(status) = AuctionStatus::from_name(&auction.status) else {
+        return false;
+    };
+    match status {
+        AuctionStatus::Draft => {
             preview_opened.is_none()
                 && opened.is_none()
                 && final_phase.is_none()
                 && settled.is_none()
         }
-        "preview" => opened.is_none() && final_phase.is_none() && settled.is_none(),
-        "live" => opened.is_some() && final_phase.is_none() && settled.is_none(),
-        "final" | "settling" => opened.is_some() && final_phase.is_some() && settled.is_none(),
-        "settled" => opened.is_some() && final_phase.is_some() && settled.is_some(),
-        "cancelled" => opened.is_none() && final_phase.is_none() && settled.is_none(),
-        _ => false,
+        AuctionStatus::Preview | AuctionStatus::Cancelled => {
+            opened.is_none() && final_phase.is_none() && settled.is_none()
+        }
+        AuctionStatus::Live => opened.is_some() && final_phase.is_none() && settled.is_none(),
+        AuctionStatus::Final | AuctionStatus::Settling => {
+            opened.is_some() && final_phase.is_some() && settled.is_none()
+        }
+        AuctionStatus::Settled => opened.is_some() && final_phase.is_some() && settled.is_some(),
     }
 }
 

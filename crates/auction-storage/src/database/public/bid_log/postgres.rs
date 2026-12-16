@@ -5,6 +5,7 @@ use auction_application::auction::{
     PublicDefeatedProxy,
 };
 use auction_application::core::ApplicationError;
+use auction_domain::AuctionStatus;
 
 use super::cursor::{cursor_values, entry_cursor, validate_entries};
 use crate::database::DatabaseStore;
@@ -170,6 +171,9 @@ pub(super) async fn list_postgres(
         return Ok(None);
     };
     let auction_status: String = projection.field("status", "读取公开竞价日志拍卖状态失败")?;
+    // 行里的场次状态必须在领域闭集内；未知值失败关闭（不变量 6）。
+    let auction_status = AuctionStatus::from_name(&auction_status)
+        .ok_or_else(|| storage_error("公开竞价日志拍卖状态无效"))?;
 
     let rows = sqlx::query(page_query_sql())
         .bind(request.auction_id)

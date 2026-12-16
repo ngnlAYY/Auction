@@ -1,5 +1,6 @@
 //! Public 拍卖目录和当前拍卖读取端口。
 
+use auction_domain::AuctionStatus;
 use auction_domain::ProxyMode;
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -9,7 +10,7 @@ use crate::ports::core::ApplicationFuture;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicAuctionListRequest {
     pub world_id: Option<String>,
-    pub status: String,
+    pub status: AuctionStatus,
     pub limit: i64,
     pub offset: i64,
     pub cursor: Option<PublicAuctionCursor>,
@@ -30,7 +31,7 @@ pub struct PublicAuctionSummary {
     pub id: Uuid,
     pub world_id: String,
     pub sequence: i64,
-    pub status: String,
+    pub status: AuctionStatus,
     pub scheduled_open_at: Timestamp,
     pub opened_at: Option<Timestamp>,
     pub final_phase_at: Option<Timestamp>,
@@ -61,7 +62,7 @@ pub struct CurrentAuctionSnapshot {
     pub id: Uuid,
     pub world_id: String,
     pub sequence: i64,
-    pub status: String,
+    pub status: AuctionStatus,
     pub opens_at: Timestamp,
     pub scheduled_ends_at: Option<Timestamp>,
     pub presentation_mode: String,
@@ -85,8 +86,8 @@ impl CurrentAuctionSnapshot {
             return Err("公开当前拍卖快照无效");
         }
 
-        match self.status.as_str() {
-            "preview" => {
+        match self.status {
+            AuctionStatus::Preview => {
                 if !matches!(self.presentation_mode.as_str(), "preview" | "opening")
                     || self.bidding_open
                     || self.scheduled_ends_at.is_some()
@@ -94,12 +95,12 @@ impl CurrentAuctionSnapshot {
                     return Err("公开预览拍卖快照无效");
                 }
             }
-            "live" | "final" => {
+            AuctionStatus::Live | AuctionStatus::Final => {
                 if self.presentation_mode != "live" || !self.bidding_open {
                     return Err("公开竞价拍卖快照无效");
                 }
             }
-            "settling" | "settled" => {
+            AuctionStatus::Settling | AuctionStatus::Settled => {
                 if self.presentation_mode != "live" || self.bidding_open {
                     return Err("公开收口拍卖快照无效");
                 }

@@ -546,7 +546,7 @@ mod tests {
     };
     use auction_contracts::ApiErrorResponse;
     use auction_domain::consignment::FeeBps;
-    use auction_domain::{AuctionId, EquipmentId, LotId, UserId};
+    use auction_domain::{AuctionId, AuctionStatus, EquipmentId, LotId, UserId};
     use auction_time::{Duration, Timestamp};
     use axum::{
         Router,
@@ -2257,7 +2257,7 @@ mod tests {
                         auction_id,
                         world_id: "main".to_owned(),
                         sequence: 5,
-                        auction_status: "live".to_owned(),
+                        auction_status: AuctionStatus::Live,
                         projection_kind: "live".to_owned(),
                         presentation_mode: "live".to_owned(),
                         bidding_open: true,

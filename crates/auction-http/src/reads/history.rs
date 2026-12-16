@@ -6,6 +6,7 @@ use auction_application::auction::{
 };
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
 use auction_contracts::{ApiErrorResponse, ApiResponse};
+use auction_domain::AuctionStatus;
 use auction_time::{Duration, Timestamp};
 use axum::Json;
 use axum::extract::{Path, State};
@@ -124,7 +125,7 @@ pub(crate) async fn list_bid_log(
             "公开竞价日志暂不可用",
         ));
     }
-    let settled = page_result.auction_status == "settled";
+    let settled = page_result.auction_status == AuctionStatus::Settled;
     let response = map_bid_log_page(page_result, page, cursor_raw, include_defeated_proxy);
     let mut response = Json(ApiResponse::ok("竞价日志已加载", response)).into_response();
     if settled {
@@ -387,6 +388,7 @@ mod tests {
         PublicPriceHistoryPage, PublicPriceHistoryReader, PublicPriceHistoryStats,
     };
     use auction_application::core::ApplicationFuture;
+    use auction_domain::AuctionStatus;
     use auction_time::Timestamp;
     use axum::Router;
     use axum::body::{Body, to_bytes};
@@ -474,7 +476,11 @@ mod tests {
                     entries.insert(0, later);
                 }
                 Ok(Some(PublicBidLogPage {
-                    auction_status: if final_phase { "final" } else { "live" }.to_owned(),
+                    auction_status: if final_phase {
+                        AuctionStatus::Final
+                    } else {
+                        AuctionStatus::Live
+                    },
                     total: request
                         .cursor
                         .is_none()

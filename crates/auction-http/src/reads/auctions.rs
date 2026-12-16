@@ -6,6 +6,7 @@ use auction_application::public::settled_auction_summary;
 use auction_contracts::{
     ApiErrorResponse, ApiResponse, CurrentAuctionResponse, SettledAuctionSummaryResponse,
 };
+use auction_domain::AuctionStatus;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, Uri, header};
@@ -56,13 +57,14 @@ where
         return Err(query_rejection());
     }
 
-    let status = query
-        .remove("status")
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "settled".to_owned());
-    if !matches!(status.as_str(), "live" | "final" | "settled") {
-        return Err(query_rejection());
-    }
+    let status = query.remove("status").filter(|value| !value.is_empty());
+    let status = match status.as_deref().map(AuctionStatus::from_name) {
+        None => AuctionStatus::Settled,
+        Some(Some(
+            status @ (AuctionStatus::Live | AuctionStatus::Final | AuctionStatus::Settled),
+        )) => status,
+        Some(_) => return Err(query_rejection()),
+    };
 
     let page = parse_positive_i64(query.get("page"), 1, None).map_err(|()| query_rejection())?;
     let page_size =
@@ -82,7 +84,7 @@ where
         page_offset(page, page_size, Some(10_000)).ok_or_else(query_rejection)?
     };
 
-    let settled = status == "settled";
+    let settled = status == AuctionStatus::Settled;
     let Some(reader) = state.auctions() else {
         return Err(api_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -227,7 +229,7 @@ mod tests {
     };
     use auction_application::core::ApplicationFuture;
     use auction_application::forum::PublicForumLink;
-    use auction_domain::ProxyMode;
+    use auction_domain::{AuctionStatus, ProxyMode};
     use auction_time::{Duration, Timestamp};
     use axum::Router;
     use axum::body::{Body, to_bytes};
@@ -254,7 +256,7 @@ mod tests {
         ) -> ApplicationFuture<'_, PublicAuctionPage> {
             Box::pin(async move {
                 let opened = Timestamp::from_timestamp(1_763_200_000, 0).expect("开拍时刻");
-                let settled = request.status == "settled";
+                let settled = request.status == AuctionStatus::Settled;
                 Ok(PublicAuctionPage {
                     entries: vec![PublicAuctionSummary {
                         id: AUCTION_ID,
@@ -318,7 +320,7 @@ mod tests {
             id: AUCTION_ID,
             world_id: "main".to_owned(),
             sequence: 5,
-            status: "live".to_owned(),
+            status: AuctionStatus::Live,
             opens_at,
             scheduled_ends_at: Some(opens_at + Duration::days(2)),
             presentation_mode: "live".to_owned(),
@@ -420,7 +422,7 @@ mod tests {
     #[tokio::test]
     async fn auction_read_contract_fixtures() {
         let mut preview = live(ProxyMode::Fast);
-        preview.status = "preview".to_owned();
+        preview.status = AuctionStatus::Preview;
         preview.presentation_mode = "opening".to_owned();
         preview.bidding_open = false;
         preview.scheduled_ends_at = None;

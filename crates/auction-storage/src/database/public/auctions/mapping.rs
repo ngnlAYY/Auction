@@ -6,7 +6,7 @@ use auction_application::auction::{
 };
 use auction_application::core::ApplicationError;
 use auction_application::forum::PublicForumLink;
-use auction_domain::ProxyMode;
+use auction_domain::{AuctionStatus, ProxyMode};
 
 use crate::database::RowField;
 
@@ -21,7 +21,7 @@ pub(super) fn map_postgres_summary(
         id: auction_id,
         world_id: row.field("world_id", "读取公开拍卖世界失败")?,
         sequence: row.field("sequence", "读取公开拍卖序号失败")?,
-        status: row.field("status", "读取公开拍卖状态失败")?,
+        status: auction_status(row.field("status", "读取公开拍卖状态失败")?)?,
         scheduled_open_at: row.field("scheduled_open_at", "读取公开拍卖开始时间失败")?,
         opened_at: row.field("opened_at", "读取公开拍卖开放时间失败")?,
         final_phase_at: row.field("final_phase_at", "读取公开拍卖终阶段时间失败")?,
@@ -60,7 +60,7 @@ pub(super) fn map_postgres_current(
         id: row.field("id", "读取当前拍卖标识失败")?,
         world_id: row.field("world_id", "读取当前拍卖世界失败")?,
         sequence: row.field("sequence", "读取当前拍卖序号失败")?,
-        status: row.field("status", "读取当前拍卖状态失败")?,
+        status: auction_status(row.field("status", "读取当前拍卖状态失败")?)?,
         opens_at: row.field("scheduled_open_at", "读取当前拍卖开始时间失败")?,
         scheduled_ends_at: row.field("scheduled_ends_at", "读取当前拍卖结束时间失败")?,
         presentation_mode: row.field("presentation_mode", "读取当前拍卖展示模式失败")?,
@@ -70,6 +70,11 @@ pub(super) fn map_postgres_current(
     };
     snapshot.validate().map_err(storage_error)?;
     Ok(snapshot)
+}
+
+/// 行里的场次状态必须在领域闭集内；未知值失败关闭（不变量 6）。
+fn auction_status(value: String) -> Result<AuctionStatus, ApplicationError> {
+    AuctionStatus::from_name(&value).ok_or_else(|| storage_error("公开拍卖状态无效"))
 }
 
 /// 冻结策略的代理默认模式。形状 CHECK 的 `IN ('fast', 'slow')` 对 JSON null 放行（`->>` 得
@@ -85,12 +90,7 @@ fn map_proxy_default_mode(row: &sqlx::postgres::PgRow) -> Result<ProxyMode, Appl
 pub(super) fn validate_list_request(
     request: &PublicAuctionListRequest,
 ) -> Result<(), ApplicationError> {
-    if request.status.trim().is_empty()
-        || request.status != request.status.trim()
-        || request.limit < 1
-        || request.offset < 0
-        || request.cursor.is_some() && request.offset != 0
-    {
+    if request.limit < 1 || request.offset < 0 || request.cursor.is_some() && request.offset != 0 {
         return Err(storage_error("公开拍卖列表参数无效"));
     }
     if request
@@ -104,14 +104,17 @@ pub(super) fn validate_list_request(
 }
 
 pub(super) fn map_realtime_status(
-    status: &str,
+    status: AuctionStatus,
 ) -> Result<PublicRealtimeAuctionStatus, ApplicationError> {
     match status {
-        "preview" => Ok(PublicRealtimeAuctionStatus::Preview),
-        "live" => Ok(PublicRealtimeAuctionStatus::Live),
-        "final" => Ok(PublicRealtimeAuctionStatus::Final),
-        "settling" => Ok(PublicRealtimeAuctionStatus::Settling),
-        "settled" => Ok(PublicRealtimeAuctionStatus::Settled),
-        _ => Err(storage_error("读取 Public realtime 拍卖状态失败")),
+        AuctionStatus::Preview => Ok(PublicRealtimeAuctionStatus::Preview),
+        AuctionStatus::Live => Ok(PublicRealtimeAuctionStatus::Live),
+        AuctionStatus::Final => Ok(PublicRealtimeAuctionStatus::Final),
+        AuctionStatus::Settling => Ok(PublicRealtimeAuctionStatus::Settling),
+        AuctionStatus::Settled => Ok(PublicRealtimeAuctionStatus::Settled),
+        // 草稿与已取消场次没有公开实时状态。
+        AuctionStatus::Draft | AuctionStatus::Cancelled => {
+            Err(storage_error("读取 Public realtime 拍卖状态失败"))
+        }
     }
 }

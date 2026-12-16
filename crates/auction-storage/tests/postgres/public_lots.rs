@@ -11,8 +11,8 @@ use auction_application::auction::{
     PublicLotCategorySelection, PublicLotListRequest, PublicLotReader, PublicPreviewLotSummary,
 };
 use auction_application::public::{PublicAuctionSummaryReader, SettledAuctionSummary, lot_code};
-use auction_domain::ProxyMode;
 use auction_domain::equipment::taxonomy::EquipmentCategory;
+use auction_domain::{AuctionStatus, ProxyMode};
 use auction_time::{Duration, Timestamp};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -241,7 +241,7 @@ async fn postgres_public_settled_auction_summary_uses_directory_visibility_and_d
     let directory = store
         .list_public_auctions(PublicAuctionListRequest {
             world_id: None,
-            status: "settled".to_owned(),
+            status: AuctionStatus::Settled,
             limit: 20,
             offset: 0,
             cursor: None,
@@ -341,7 +341,7 @@ async fn postgres_public_lot_counts_follow_the_auction_status_in_one_query() {
 
     let page =
         reader.list_public_lots(settled, counts_only(&[])).await.expect("读取").expect("可见");
-    assert_eq!(page.projection.auction_status, "settled");
+    assert_eq!(page.projection.auction_status, AuctionStatus::Settled);
     assert_eq!(page.category_counts, expected(&[("all", 2), ("two", 1), ("hea", 1)]));
     assert_eq!(page.total, 2);
 

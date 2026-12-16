@@ -13,7 +13,7 @@ use auction_application::forum::{
     EquipmentColorFacts, EquipmentColorRule, EquipmentGroup, equipment_color_decision,
 };
 use auction_application::public::lot_code;
-use auction_domain::{AuctionId, AuctionRules, BidAmount, EquipmentId, World};
+use auction_domain::{AuctionId, AuctionRules, AuctionStatus, BidAmount, EquipmentId, World};
 use auction_time::Timestamp;
 use serde::Deserialize;
 use serde_json::Value;
@@ -35,15 +35,21 @@ pub(super) fn map_projection(
     presentation_mode: String,
     bidding_open: bool,
 ) -> Result<PublicAuctionProjection, ApplicationError> {
+    // 行里的场次状态必须在领域闭集内；未知值失败关闭（不变量 6）。
+    let auction_status = AuctionStatus::from_name(&auction_status)
+        .ok_or_else(|| storage_error("公开 lot projection 状态无效"))?;
+    let preview = auction_status == AuctionStatus::Preview;
     let projection = PublicAuctionProjection {
         auction_id,
         world_id,
         sequence,
-        projection_kind: if auction_status == "preview" { "preview" } else { "live" }.to_owned(),
-        final_restriction: (auction_status == "final").then_some(PublicFinalRestriction {
-            new_slow_proxy_allowed: false,
-            existing_slow_proxy_converted: true,
-        }),
+        projection_kind: if preview { "preview" } else { "live" }.to_owned(),
+        final_restriction: (auction_status == AuctionStatus::Final).then_some(
+            PublicFinalRestriction {
+                new_slow_proxy_allowed: false,
+                existing_slow_proxy_converted: true,
+            },
+        ),
         auction_status,
         presentation_mode,
         bidding_open,
@@ -192,7 +198,7 @@ pub(super) fn map_live_fields(
         state_version,
         equipment,
     };
-    summary.validate("live", Timestamp::default()).map_err(storage_error)?;
+    summary.validate(AuctionStatus::Live.as_str(), Timestamp::default()).map_err(storage_error)?;
     Ok(summary)
 }
 

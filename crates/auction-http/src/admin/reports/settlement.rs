@@ -11,6 +11,7 @@ use auction_contracts::{
     AdminSettlementAdjustmentResponse, AdminSettlementAuctionResponse, AdminSettlementLotResponse,
     AdminSettlementReportResponse, AdminSettlementSummaryResponse,
 };
+use auction_domain::AuctionStatus;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -85,10 +86,6 @@ pub(super) fn valid_settlement_report(report: &SettlementReport, auction_id: Uui
         || auction.sequence <= 0
         || auction.state_version <= 0
         || !valid_report_text(&auction.world_id, 64)
-        || !matches!(
-            auction.status.as_str(),
-            "draft" | "preview" | "live" | "final" | "settling" | "settled" | "cancelled"
-        )
         || !valid_report_time(auction.preview_scheduled_at)
         || auction.scheduled_open_at < auction.preview_scheduled_at
         || auction.preview_revision < 0
@@ -193,25 +190,30 @@ fn valid_report_auction_lifecycle(auction: &SettlementAuctionSnapshot) -> bool {
     {
         return false;
     }
-    // 与 Admin 页面解码的闭集一致：状态决定各阶段时刻是否必须存在，防止不一致快照进入 wire。
-    let lifecycle_matches = match auction.status.as_str() {
-        "draft" => {
+    // 状态不在领域闭集内的快照失败关闭；状态决定各阶段时刻是否必须存在，防止不一致快照进入 wire。
+    let Some(status) = AuctionStatus::from_name(&auction.status) else {
+        return false;
+    };
+    let lifecycle_matches = match status {
+        AuctionStatus::Draft => {
             preview_opened.is_none()
                 && opened.is_none()
                 && final_phase.is_none()
                 && settled.is_none()
         }
-        "preview" => opened.is_none() && final_phase.is_none() && settled.is_none(),
-        "live" => opened.is_some() && final_phase.is_none() && settled.is_none(),
-        "final" | "settling" => opened.is_some() && final_phase.is_some() && settled.is_none(),
-        "settled" => opened.is_some() && final_phase.is_some() && settled.is_some(),
-        "cancelled" => opened.is_none() && final_phase.is_none() && settled.is_none(),
-        _ => false,
+        AuctionStatus::Preview | AuctionStatus::Cancelled => {
+            opened.is_none() && final_phase.is_none() && settled.is_none()
+        }
+        AuctionStatus::Live => opened.is_some() && final_phase.is_none() && settled.is_none(),
+        AuctionStatus::Final | AuctionStatus::Settling => {
+            opened.is_some() && final_phase.is_some() && settled.is_none()
+        }
+        AuctionStatus::Settled => opened.is_some() && final_phase.is_some() && settled.is_some(),
     };
     if !lifecycle_matches {
         return false;
     }
-    let cancelled = auction.status == "cancelled";
+    let cancelled = status == AuctionStatus::Cancelled;
     let has_any_cancel_metadata = auction.cancelled_at.is_some()
         || auction.cancelled_reason.is_some()
         || auction.cancelled_by.is_some();

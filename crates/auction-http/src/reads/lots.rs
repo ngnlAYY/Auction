@@ -245,7 +245,7 @@ mod tests {
     use auction_application::public::{
         PublicEquipmentGameLink, PublicEquipmentLinkResolver, PublicEquipmentLinkTarget,
     };
-    use auction_domain::EquipmentId;
+    use auction_domain::{AuctionStatus, EquipmentId};
     use auction_time::{Duration, Timestamp};
     use axum::Router;
     use axum::body::{Body, to_bytes};
@@ -376,7 +376,7 @@ mod tests {
             auction_id: AUCTION_ID,
             world_id: "main".to_owned(),
             sequence: 5,
-            auction_status: auction_status.to_owned(),
+            auction_status: AuctionStatus::from_name(auction_status).expect("场次状态"),
             projection_kind: if preview { "preview" } else { "live" }.to_owned(),
             presentation_mode: if preview { "preview" } else { "live" }.to_owned(),
             bidding_open: !preview,
@@ -572,7 +572,7 @@ mod tests {
     #[tokio::test]
     async fn lot_read_contract_fixtures() {
         let mut final_page = live_page();
-        final_page.projection.auction_status = "final".to_owned();
+        final_page.projection.auction_status = AuctionStatus::Final;
         final_page.projection.final_restriction = Some(PublicFinalRestriction {
             new_slow_proxy_allowed: false,
             existing_slow_proxy_converted: true,

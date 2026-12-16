@@ -2,9 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use auction_domain::EquipmentId;
 use auction_domain::equipment::taxonomy::EquipmentCategory;
 use auction_domain::valid_text as public_text;
+use auction_domain::{AuctionStatus, EquipmentId};
 use auction_time::Timestamp;
 use serde_json::Value;
 use uuid::Uuid;
@@ -110,7 +110,7 @@ pub struct PublicAuctionProjection {
     pub auction_id: Uuid,
     pub world_id: String,
     pub sequence: i64,
-    pub auction_status: String,
+    pub auction_status: AuctionStatus,
     pub projection_kind: String,
     pub presentation_mode: String,
     pub bidding_open: bool,
@@ -131,8 +131,8 @@ impl PublicAuctionProjection {
         {
             return Err("公开 lot projection 无效");
         }
-        match self.auction_status.as_str() {
-            "preview" => {
+        match self.auction_status {
+            AuctionStatus::Preview => {
                 if self.projection_kind != "preview"
                     || !matches!(self.presentation_mode.as_str(), "preview" | "opening")
                     || self.bidding_open
@@ -142,7 +142,7 @@ impl PublicAuctionProjection {
                     return Err("公开预览 lot projection 无效");
                 }
             }
-            "live" => {
+            AuctionStatus::Live => {
                 if self.projection_kind != "live"
                     || self.presentation_mode != "live"
                     || !self.bidding_open
@@ -151,7 +151,7 @@ impl PublicAuctionProjection {
                     return Err("公开正式 lot projection 无效");
                 }
             }
-            "final" => {
+            AuctionStatus::Final => {
                 let Some(restriction) = self.final_restriction else {
                     return Err("公开终阶段 lot projection 缺少限制");
                 };
@@ -164,7 +164,7 @@ impl PublicAuctionProjection {
                     return Err("公开终阶段 lot projection 无效");
                 }
             }
-            "settling" | "settled" => {
+            AuctionStatus::Settling | AuctionStatus::Settled => {
                 if self.projection_kind != "live"
                     || self.presentation_mode != "live"
                     || self.bidding_open
@@ -300,7 +300,7 @@ impl PublicLiveLotSummary {
             || self.status != "unsold" && self.effective_end_at.is_none()
             || self.status == "sold" && !self.has_leader
             || self.status == "unsold" && self.has_leader
-            || auction_status == "settled" && self.status == "live"
+            || auction_status == AuctionStatus::Settled.as_str() && self.status == "live"
         {
             return Err("公开正式 lot 无效");
         }
@@ -444,7 +444,7 @@ impl PublicLotDetail {
         {
             return Err("公开正式 lot 详情归属无效");
         }
-        live.validate(&self.projection.auction_status, self.projection.opens_at)
+        live.validate(self.projection.auction_status.as_str(), self.projection.opens_at)
     }
 }
 
@@ -548,7 +548,7 @@ impl PublicLotPage {
                 {
                     return Err("公开正式 lot 页归属或分类无效");
                 }
-                lot.validate(&self.projection.auction_status, self.projection.opens_at)?;
+                lot.validate(self.projection.auction_status.as_str(), self.projection.opens_at)?;
             }
         }
         Ok(())
@@ -601,8 +601,8 @@ pub trait PublicLotReader: Send + Sync {
 mod tests {
     use std::collections::BTreeMap;
 
-    use auction_domain::EquipmentId;
     use auction_domain::equipment::taxonomy::EquipmentCategory;
+    use auction_domain::{AuctionStatus, EquipmentId};
     use auction_time::Timestamp;
     use uuid::Uuid;
 
@@ -718,7 +718,7 @@ mod tests {
             auction_id: AUCTION_ID,
             world_id: "main".to_owned(),
             sequence: 1,
-            auction_status: "preview".to_owned(),
+            auction_status: AuctionStatus::Preview,
             projection_kind: "preview".to_owned(),
             presentation_mode: "preview".to_owned(),
             bidding_open: false,
@@ -781,7 +781,7 @@ mod tests {
 
     fn live_projection() -> PublicAuctionProjection {
         PublicAuctionProjection {
-            auction_status: "live".to_owned(),
+            auction_status: AuctionStatus::Live,
             projection_kind: "live".to_owned(),
             presentation_mode: "live".to_owned(),
             bidding_open: true,
