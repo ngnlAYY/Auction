@@ -1,6 +1,6 @@
 //! Admin recovery 报告的安全投影与读取端口。
 
-use auction_domain::{AuctionId, LotId, SettlementId};
+use auction_domain::{AuctionId, FulfillmentExecutionState, LotId, SettlementId};
 use auction_time::Timestamp;
 
 use crate::ports::core::ApplicationFuture;
@@ -13,7 +13,7 @@ use crate::ports::recovery::commands::RecoveryConfirmationAction;
 pub struct RecoveryActionReport {
     pub id: SettlementId,
     pub kind: String,
-    pub state: String,
+    pub state: FulfillmentExecutionState,
     pub delivery_id: Option<SettlementId>,
     pub failure_code: Option<String>,
     pub proof_kind: Option<String>,
@@ -124,7 +124,7 @@ pub fn allowed_recovery_commands(entry: &RecoveryReportEntry) -> Vec<String> {
     let mut blacklist_satisfied = false;
     let mut candidate = None;
     for action in &entry.actions {
-        if action.state != "satisfied" {
+        if action.state != FulfillmentExecutionState::Satisfied {
             continue;
         }
         if action.kind == "buyer_blacklist" {
@@ -173,7 +173,7 @@ pub fn allowed_recovery_commands(entry: &RecoveryReportEntry) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::{AuctionId, LotId, SettlementId};
+    use auction_domain::{AuctionId, FulfillmentExecutionState, LotId, SettlementId};
     use auction_time::Timestamp;
     use uuid::Uuid;
 
@@ -192,7 +192,7 @@ mod tests {
         RecoveryActionReport {
             id: SettlementId::from_uuid(Uuid::new_v4()),
             kind: kind.to_owned(),
-            state: state.to_owned(),
+            state: FulfillmentExecutionState::from_name(state).expect("测试用状态代码"),
             delivery_id: Some(SettlementId::from_uuid(Uuid::new_v4())),
             failure_code: None,
             proof_kind: Some("delivery_recovery_take_succeeded".to_owned()),

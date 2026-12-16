@@ -12,7 +12,7 @@ use auction_contracts::{
     AdminProxyEventListResponse, AdminProxyEventPaginationResponse, AdminProxyEventResponse,
     ApiResponse,
 };
-use auction_domain::LotId;
+use auction_domain::{LotId, ProxyStatus};
 use axum::{
     Json,
     extract::{Path, State},
@@ -139,7 +139,12 @@ fn map_event(event: AdminProxyEvent) -> AdminProxyEventResponse {
         mode: event.mode,
         state_version: event.state_version,
         // `final_fast` 是新版内部状态；旧 v1 Admin wire 只认识 active，不能把内部建模泄漏给旧客户端。
-        status: if event.status == "final_fast" { "active".to_owned() } else { event.status },
+        status: match event.status {
+            ProxyStatus::Active | ProxyStatus::FinalFast => ProxyStatus::Active,
+            ProxyStatus::Exhausted | ProxyStatus::Frozen | ProxyStatus::Closed => event.status,
+        }
+        .as_str()
+        .to_owned(),
         user_id: event.user_id.to_string(),
         usage_number: event.usage_number,
         username: event.username,
@@ -174,7 +179,7 @@ mod tests {
         AdminProxyEventReader, UNKNOWN_ADMIN_PROXY_EVENT_TOTAL,
     };
     use auction_application::core::ApplicationFuture;
-    use auction_domain::LotId;
+    use auction_domain::{LotId, ProxyStatus};
     use axum::http::StatusCode;
     use uuid::Uuid;
 
@@ -208,7 +213,7 @@ mod tests {
                 username: "ExamplePlayer".to_owned(),
                 mode: mode.to_owned(),
                 maximum_amount: 5_000,
-                status: if self.finalized { "final_fast" } else { "active" }.to_owned(),
+                status: if self.finalized { ProxyStatus::FinalFast } else { ProxyStatus::Active },
                 state_version: if self.finalized { 2 } else { 1 },
                 created_at: time(),
             };

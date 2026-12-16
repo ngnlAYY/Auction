@@ -4,6 +4,7 @@ use auction_application::admin::AdminAuctionSummary;
 use auction_application::admin::{AdminAuctionListRequest, AdminAuctionPage, AdminAuctionReader};
 use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
+use auction_domain::AuctionStatus;
 
 use crate::database::DatabaseStore;
 use crate::database::RowField;
@@ -40,7 +41,7 @@ async fn list_postgres(
            AND ($2::text IS NULL OR a.status = $2)",
     )
     .bind(request.world_id.as_deref())
-    .bind(request.status.as_deref())
+    .bind(request.status.map(AuctionStatus::as_str))
     .fetch_one(&mut *transaction)
     .await
     .sql_context("读取 Admin 拍卖列表总数失败")?;
@@ -72,7 +73,7 @@ async fn list_postgres(
          ORDER BY a.created_at DESC, a.id DESC"
     ))
     .bind(request.world_id.as_deref())
-    .bind(request.status.as_deref())
+    .bind(request.status.map(AuctionStatus::as_str))
     .bind(request.limit)
     .bind(request.offset)
     .fetch_all(&mut *transaction)
@@ -95,7 +96,7 @@ async fn list_postgres(
                     .world_id
                     .as_deref()
                     .is_some_and(|world| summary.auction.world_id != world)
-                || request.status.as_deref().is_some_and(|status| summary.auction.status != status)
+                || request.status.is_some_and(|status| summary.auction.status != status.as_str())
             {
                 return Err(storage_error("Admin 拍卖列表返回筛选漂移"));
             }

@@ -3,6 +3,8 @@
 //! 回执只引用已持久化的场次、lot 代码、装备名与起拍价；不读取配置、时钟或装备 key。
 //! 同一事实必须产生同一正文，重放时请求摘要与已入队通知才能一致。
 
+use auction_domain::AuctionStatus;
+
 use crate::ports::mail::SubmissionReceiptFacts;
 use crate::services::public::format_credits;
 
@@ -16,8 +18,15 @@ pub const SUBMISSION_RECEIPT_SUBJECT: &str = "Auction submission received";
 ///
 /// 失效条件：场次已开拍（`live`/`final`/`settling`/`settled`）或已撤场，
 /// 回执在 sending 围栏前退役，不进入发送或人工对账。
-pub fn submission_receipt_invalid_reason(auction_status: &str) -> Option<&'static str> {
-    (!matches!(auction_status, "draft" | "preview")).then_some("auction_opened")
+pub fn submission_receipt_invalid_reason(auction_status: AuctionStatus) -> Option<&'static str> {
+    match auction_status {
+        AuctionStatus::Draft | AuctionStatus::Preview => None,
+        AuctionStatus::Live
+        | AuctionStatus::Final
+        | AuctionStatus::Settling
+        | AuctionStatus::Settled
+        | AuctionStatus::Cancelled => Some("auction_opened"),
+    }
 }
 
 /// 由已校验事实生成冻结正文；超出正文预算返回 `None`。
@@ -44,7 +53,7 @@ mod tests {
     use crate::ports::mail::SubmissionReceiptLot;
 
     fn facts(lots: Vec<SubmissionReceiptLot>) -> SubmissionReceiptFacts {
-        SubmissionReceiptFacts { session: 42, auction_status: "preview".to_owned(), lots }
+        SubmissionReceiptFacts { session: 42, auction_status: AuctionStatus::Preview, lots }
     }
 
     fn lot(code: &str, name: &str, price: i64) -> SubmissionReceiptLot {
@@ -79,14 +88,20 @@ mod tests {
 
     #[test]
     fn receipt_is_not_sent_once_the_session_opened() {
-        for status in ["draft", "preview"] {
-            assert_eq!(submission_receipt_invalid_reason(status), None, "{status}");
+        for status in [AuctionStatus::Draft, AuctionStatus::Preview] {
+            assert_eq!(submission_receipt_invalid_reason(status), None, "{status:?}");
         }
-        for status in ["live", "final", "settling", "settled", "cancelled"] {
+        for status in [
+            AuctionStatus::Live,
+            AuctionStatus::Final,
+            AuctionStatus::Settling,
+            AuctionStatus::Settled,
+            AuctionStatus::Cancelled,
+        ] {
             assert_eq!(
                 submission_receipt_invalid_reason(status),
                 Some("auction_opened"),
-                "{status}"
+                "{status:?}"
             );
         }
     }

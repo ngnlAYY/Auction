@@ -17,7 +17,7 @@ pub const MAX_ADMIN_AUCTION_OFFSET: i64 = 100_000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdminAuctionListRequest {
     pub world_id: Option<String>,
-    pub status: Option<String>,
+    pub status: Option<AuctionStatus>,
     pub limit: i64,
     pub offset: i64,
 }
@@ -27,10 +27,6 @@ impl AdminAuctionListRequest {
     #[must_use]
     pub fn validate(&self) -> bool {
         valid_optional_text(self.world_id.as_deref(), 64, false)
-            && self
-                .status
-                .as_deref()
-                .is_none_or(|status| AuctionStatus::from_name(status).is_some())
             && valid_page_window(
                 self.limit,
                 self.offset,
@@ -109,8 +105,8 @@ impl AdminAuctionPage {
                 .world_id
                 .as_deref()
                 .is_none_or(|world| self.entries.iter().all(|entry| entry.auction.world_id == world))
-            && request.status.as_deref().is_none_or(|status| {
-                self.entries.iter().all(|entry| entry.auction.status.as_str() == status)
+            && request.status.is_none_or(|status| {
+                self.entries.iter().all(|entry| entry.auction.status == status.as_str())
             })
     }
 }

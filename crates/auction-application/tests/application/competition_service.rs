@@ -941,7 +941,7 @@ fn admin_world(lot: AdminLotSummary, auction_status: &str, store_result: AdminLo
     let mut world = world(lot.id, 100_000, UserId::new(), None);
     world.admin_lot = Some(AdminLotUpdateSnapshot {
         lot,
-        auction_status: auction_status.to_owned(),
+        auction_status: AuctionStatus::from_name(auction_status).expect("测试用状态代码"),
         world_id: "main".to_owned(),
         auction_state_version: ADMIN_AUCTION_VERSION,
         preview_revision: 0,

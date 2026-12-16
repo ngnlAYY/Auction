@@ -74,7 +74,7 @@ impl AdminLotUpdateCommand {
 #[derive(Debug, Clone)]
 pub struct AdminLotUpdateSnapshot {
     pub lot: AdminLotSummary,
-    pub auction_status: String,
+    pub auction_status: AuctionStatus,
     pub world_id: String,
     pub auction_state_version: i64,
     pub preview_revision: i64,
@@ -86,8 +86,6 @@ impl AdminLotUpdateSnapshot {
     #[must_use]
     pub fn validate(&self) -> bool {
         self.lot.validate()
-            // 状态闭集复用领域稳定名称表；新增/改名状态时这里不会静默漂移。
-            && AuctionStatus::from_name(&self.auction_status).is_some()
             && valid_text(&self.world_id, 64)
             && self.auction_state_version > 0
             && self.preview_revision >= 0

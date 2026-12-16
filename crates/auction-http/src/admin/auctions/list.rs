@@ -7,6 +7,7 @@ use auction_contracts::{
     AdminAuctionCapabilitiesResponse, AdminAuctionListResponse, AdminAuctionPaginationResponse,
     ApiResponse,
 };
+use auction_domain::AuctionStatus;
 use axum::{
     Json,
     extract::State,
@@ -41,7 +42,10 @@ pub(crate) async fn list(
     .map_err(|()| query_rejection())?;
     let request = AdminAuctionListRequest {
         world_id: query.remove("world_id"),
-        status: query.remove("status"),
+        status: query
+            .remove("status")
+            .map(|status| AuctionStatus::from_name(&status).ok_or_else(query_rejection))
+            .transpose()?,
         limit: page_size,
         offset,
     };
@@ -95,7 +99,7 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
-    use super::{AdminAuctionListRequest, StatusCode};
+    use super::{AdminAuctionListRequest, AuctionStatus, StatusCode};
     use crate::server::contract_fixtures::{
         AdminPorts, admin_get, admin_request, admin_state_with, assert_http, draft_auction,
     };
@@ -110,7 +114,7 @@ mod tests {
             Box::pin(async move {
                 let filtered = request.offset == 1;
                 assert_eq!(request.world_id.as_deref(), filtered.then_some("main"));
-                assert_eq!(request.status.as_deref(), filtered.then_some("draft"));
+                assert_eq!(request.status, filtered.then_some(AuctionStatus::Draft));
                 let auction = draft_auction();
                 let scheduled_ends_at =
                     Some(auction.scheduled_open_at + auction_time::Duration::hours(1));

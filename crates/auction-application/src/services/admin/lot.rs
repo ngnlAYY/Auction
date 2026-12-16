@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use auction_domain::LotStatus;
+use auction_domain::{AuctionStatus, LotStatus};
 
 use crate::errors::ApplicationError;
 use crate::ports::admin::{
@@ -90,7 +90,7 @@ where
                         return Err(CompetitionTransactionError::StaleState.into());
                     }
                     if snapshot.lot.status != LotStatus::Pending
-                        || snapshot.auction_status != "draft"
+                        || snapshot.auction_status != AuctionStatus::Draft
                     {
                         return Err(CompetitionTransactionError::InvalidState.into());
                     }

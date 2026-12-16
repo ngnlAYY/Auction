@@ -2,10 +2,12 @@
 
 use auction_application::admin::AdminLotUpdateSnapshot;
 use auction_application::core::CompetitionTransactionError;
+use auction_domain::AuctionStatus;
 use auction_domain::LotId;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::database::RowField;
 use crate::database::auction::competition::PostgresCompetitionTransaction;
 use crate::database::auction::competition::admin::row_mapping::map_admin_lot_row;
 use crate::database::auction::competition::mapping::invalid_state;
@@ -93,7 +95,8 @@ pub(super) async fn load_admin_lot_update_inner(
     let Some(row) = row else {
         return Ok(None);
     };
-    let auction_status: String = row.try_get("auction_status").map_err(map_sql_error)?;
+    let auction_status =
+        row.try_named("auction_status", AuctionStatus::from_name).map_err(map_sql_error)?;
     let auction_state_version: i64 = row.try_get("auction_state_version").map_err(map_sql_error)?;
     let preview_revision: i64 = row.try_get("preview_revision").map_err(map_sql_error)?;
     let policy_version: i32 = row.try_get("policy_version").map_err(map_sql_error)?;

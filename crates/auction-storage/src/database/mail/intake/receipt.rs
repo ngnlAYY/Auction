@@ -3,10 +3,12 @@
 use auction_application::core::CompetitionTransactionError;
 use auction_application::mail::{SubmissionReceiptFacts, SubmissionReceiptLot};
 use auction_application::public::lot_code;
+use auction_domain::AuctionStatus;
 use sqlx::Row;
 use uuid::Uuid;
 
 use super::failed;
+use crate::database::RowField;
 use crate::database::auction::competition::{PostgresCompetitionTransaction, map_sql_error};
 
 pub(super) async fn load_submission_receipt(
@@ -35,7 +37,7 @@ pub(super) async fn load_submission_receipt(
     let mut facts: Option<SubmissionReceiptFacts> = None;
     for row in rows {
         let session: i64 = row.try_get("sequence").map_err(map_sql_error)?;
-        let status: String = row.try_get("status").map_err(map_sql_error)?;
+        let status = row.try_named("status", AuctionStatus::from_name).map_err(map_sql_error)?;
         let item_name: String = row.try_get("name").map_err(map_sql_error)?;
         let category: String = row.try_get("category_key").map_err(map_sql_error)?;
         let category_number: i32 = row.try_get("category_number").map_err(map_sql_error)?;

@@ -8,6 +8,7 @@ use auction_application::admin::{
 };
 use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
+use auction_domain::ProxyStatus;
 
 use crate::database::DatabaseStore;
 use crate::database::RowField;
@@ -154,7 +155,7 @@ async fn list_postgres(
             username: row.field("username", "读取 Admin 代理历史用户名失败")?,
             mode: row.field("mode", "读取 Admin 代理历史模式失败")?,
             maximum_amount: row.field("maximum_amount", "读取 Admin 代理历史上限失败")?,
-            status: row.field("status", "读取 Admin 代理历史状态失败")?,
+            status: row.named("status", ProxyStatus::from_name, "读取 Admin 代理历史状态失败")?,
             state_version: row.field("state_version", "读取 Admin 代理历史状态版本失败")?,
             created_at,
         };

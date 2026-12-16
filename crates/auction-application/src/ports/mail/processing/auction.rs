@@ -154,7 +154,7 @@ pub struct SubmissionReceiptLot {
 pub struct SubmissionReceiptFacts {
     pub session: i64,
     /// 录入时的拍卖状态；已离开 draft/preview 的场次不再补寄回执。
-    pub auction_status: String,
+    pub auction_status: AuctionStatus,
     pub lots: Vec<SubmissionReceiptLot>,
 }
 
@@ -167,7 +167,6 @@ impl SubmissionReceiptFacts {
                 && code.bytes().all(|byte| byte.is_ascii_alphanumeric())
         };
         if self.session <= 0
-            || AuctionStatus::from_name(&self.auction_status).is_none()
             || self.lots.is_empty()
             || self.lots.len() > 1000
             || self.lots.iter().any(|lot| {

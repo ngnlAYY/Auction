@@ -106,7 +106,7 @@ where
         let Some(facts) = self.auctions.load_submission_receipt(submission_id).await? else {
             return Ok(None);
         };
-        if crate::services::mail::submission_receipt_invalid_reason(&facts.auction_status).is_some()
+        if crate::services::mail::submission_receipt_invalid_reason(facts.auction_status).is_some()
         {
             return Ok(None);
         }

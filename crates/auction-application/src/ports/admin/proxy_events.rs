@@ -2,7 +2,7 @@
 //! 代理历史只读取已经提交的代理命令结果，不把代理上限、Cookie 或数据库原始负载直接暴露给
 //! HTTP。PostgreSQL 适配器从同一 Serializable 快照读取命令账本、代理结果和用户投影。
 
-use auction_domain::{LotId, valid_text};
+use auction_domain::{LotId, ProxyStatus, valid_text};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -74,7 +74,7 @@ pub struct AdminProxyEvent {
     pub username: String,
     pub mode: String,
     pub maximum_amount: i64,
-    pub status: String,
+    pub status: ProxyStatus,
     pub state_version: i64,
     pub created_at: Timestamp,
 }
@@ -93,10 +93,6 @@ impl AdminProxyEvent {
             && valid_text(&self.username, 256)
             && matches!(self.mode.as_str(), "fast" | "slow")
             && self.maximum_amount > 0
-            && matches!(
-                self.status.as_str(),
-                "active" | "final_fast" | "exhausted" | "frozen" | "closed"
-            )
             && self.state_version > 0
             && self.created_at.timestamp_micros() != 0
     }

@@ -134,7 +134,7 @@ pub(super) fn map_recovery_report(
                     Ok(AdminRecoveryActionResponse {
                         id: action.id.to_string(),
                         kind: action.kind,
-                        state: action.state,
+                        state: action.state.as_str().to_owned(),
                         delivery_id: action.delivery_id.map(|id| id.to_string()),
                         failure_code: map_optional_recovery_error_code(action.failure_code)?,
                         proof_kind: action.proof_kind,
@@ -247,15 +247,6 @@ pub(super) fn valid_recovery_report(report: &RecoveryReport, auction_id: Uuid) -
                         | "buyer_blacklist"
                         | "payment_recall"
                 )
-                || !matches!(
-                    action.state.as_str(),
-                    "pending"
-                        | "prepared"
-                        | "enqueued"
-                        | "satisfied"
-                        | "failed"
-                        | "manual_reconcile"
-                )
                 || action.delivery_id.is_some_and(SettlementId::is_nil)
                 || action.failure_code.as_ref().is_some_and(std::string::String::is_empty)
                 || action.proof_kind.as_ref().is_some_and(String::is_empty)
@@ -287,7 +278,7 @@ mod tests {
     use auction_application::recovery::{
         RecoveryActionReport, RecoveryReport, RecoveryReportEntry,
     };
-    use auction_domain::{AuctionId, LotId, SettlementId};
+    use auction_domain::{AuctionId, FulfillmentExecutionState, LotId, SettlementId};
     use uuid::Uuid;
 
     use super::{map_optional_recovery_error_code, map_recovery_report, valid_recovery_report};
@@ -326,7 +317,7 @@ mod tests {
                     RecoveryActionReport {
                         id: Uuid::from_u128(0x4000_8000_0000_0000_0006).into(),
                         kind: "buyer_blacklist".to_owned(),
-                        state: "satisfied".to_owned(),
+                        state: FulfillmentExecutionState::Satisfied,
                         delivery_id: None,
                         failure_code: None,
                         proof_kind: Some("users_blacklist_applied".to_owned()),
@@ -336,7 +327,7 @@ mod tests {
                     RecoveryActionReport {
                         id: Uuid::from_u128(0x4000_8000_0000_0000_0004).into(),
                         kind: "reclaim_equipment_take".to_owned(),
-                        state: "satisfied".to_owned(),
+                        state: FulfillmentExecutionState::Satisfied,
                         delivery_id: Some(Uuid::from_u128(0x4000_8000_0000_0000_0005).into()),
                         failure_code: None,
                         proof_kind: Some("delivery_recovery_take_succeeded".to_owned()),

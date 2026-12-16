@@ -7,7 +7,9 @@ use auction_application::recovery::{
     RecoveryActionReport, RecoveryReportEntry, allowed_recovery_commands,
 };
 use auction_application::recovery::{RecoveryReport, RecoveryReportReader};
-use auction_domain::{AuctionId, SettlementObligationId, SettlementRecoveryId};
+use auction_domain::{
+    AuctionId, FulfillmentExecutionState, SettlementObligationId, SettlementRecoveryId,
+};
 use auction_domain::{LotId, SettlementId};
 
 use crate::database::DatabaseStore;
@@ -125,9 +127,11 @@ async fn postgres_report(
                     kind: action_row.try_get("kind").map_err(|error| {
                         storage_error_from(error, "读取 recovery action 类型失败")
                     })?,
-                    state: action_row.try_get("execution_state").map_err(|error| {
-                        storage_error_from(error, "读取 recovery action 状态失败")
-                    })?,
+                    state: action_row.named(
+                        "execution_state",
+                        FulfillmentExecutionState::from_name,
+                        "读取 recovery action 状态失败",
+                    )?,
                     delivery_id: action_row
                         .try_get::<Option<Uuid>, _>("delivery_id")
                         .map_err(|error| {
