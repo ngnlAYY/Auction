@@ -22,7 +22,7 @@ const STATE_SCAN_BATCH: usize = 500;
 pub(super) struct Scope {
     pub(super) user_id: Option<Uuid>,
     pub(super) role: Option<OrderRole>,
-    pub(super) world: Option<auction_application::consignment::ListingWorld>,
+    pub(super) world: Option<auction_domain::World>,
 }
 
 pub(super) fn candidates(select: &str, scope: &Scope) -> QueryBuilder<Postgres> {

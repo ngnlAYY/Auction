@@ -4,7 +4,8 @@
 //! 1000 名买家，每 20 份有一份买家就是卖家本人，覆盖“同一用户兼任买卖双方”的去重）。本事务内停用相关表的
 //! 用户触发器，外键与检查约束照常生效。保护不变量 6：只换取数路径，行集、排序与总数不变。
 
-use auction_application::consignment::{ListingWorld, OrderRole};
+use auction_application::consignment::OrderRole;
+use auction_domain::World;
 use auction_storage::DatabaseStore;
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
@@ -99,7 +100,7 @@ async fn old_form(
     owner: &sqlx::PgPool,
     user: Option<Uuid>,
     role: Option<OrderRole>,
-    world: Option<ListingWorld>,
+    world: Option<World>,
 ) -> (Vec<Uuid>, u64) {
     let mut filter = String::new();
     if let Some(user) = user {
@@ -145,8 +146,7 @@ async fn postgres_order_candidates_use_indexes_and_match_the_or_form() {
     seed_main_custody(owner.postgres_pool()).await;
     succeeds(owner.postgres_pool(), &contracts_sql(COUNT)).await;
     let store: DatabaseStore = database.store().await.expect("运行连接");
-    let (seller, member, main) =
-        (USER_1.parse::<Uuid>().expect("卖家"), buyer(7), ListingWorld::Main);
+    let (seller, member, main) = (USER_1.parse::<Uuid>().expect("卖家"), buyer(7), World::Main);
 
     let cases = [
         ("admin 无筛选", None, None, None),

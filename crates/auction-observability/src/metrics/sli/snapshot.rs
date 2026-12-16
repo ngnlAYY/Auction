@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use auction_application::runtime_switches::RuntimeSwitches;
 use auction_application::sli::{
-    SLI_SLOW_PROXY_FLOW, SliBidKind, SliDeadlineState, SliFlow, SliOutbidChannel, SliWorld,
+    SLI_SLOW_PROXY_FLOW, SliBidKind, SliDeadlineState, SliFlow, SliOutbidChannel,
 };
+use auction_domain::World;
 use prometheus::{
     Gauge, GaugeVec, IntGauge, IntGaugeVec, Opts,
     core::{Collector as PrometheusCollector, Desc},
@@ -157,20 +158,20 @@ impl PrometheusCollector for Collector {
         if let Some(snapshot) = snapshot.as_ref() {
             let timestamp = snapshot.value.observed_at.timestamp_micros() as f64 / 1_000_000.0;
             self.last_success.set(timestamp);
-            for (world_index, world) in SliWorld::ALL.into_iter().enumerate() {
+            for (world_index, world) in World::ALL.into_iter().enumerate() {
                 for (kind_index, kind) in SliBidKind::ALL.into_iter().enumerate() {
                     let capacity = snapshot.value.final_bids[world_index][kind_index];
-                    let labels = [world.label(), kind.label()];
+                    let labels = [world.as_str(), kind.label()];
                     self.rate.with_label_values(&labels).set(capacity.per_second);
                     self.peak.with_label_values(&labels).set(capacity.peak_per_second as f64);
                 }
                 let pending = snapshot.value.slow_pending[world_index];
-                let labels = [SLI_SLOW_PROXY_FLOW, world.label()];
+                let labels = [SLI_SLOW_PROXY_FLOW, world.as_str()];
                 self.pending.with_label_values(&labels).set(pending.count as f64);
                 self.oldest.with_label_values(&labels).set(pending.oldest_seconds);
                 for flow in SliFlow::ALL {
                     let window = snapshot.value.windows[world_index][flow.index()];
-                    let labels = [flow.label(), world.label()];
+                    let labels = [flow.label(), world.as_str()];
                     self.window_samples.with_label_values(&labels).set(window.samples as f64);
                     self.window_unknown.with_label_values(&labels).set(window.unknown as f64);
                     self.window_incomplete_available
@@ -194,7 +195,7 @@ impl PrometheusCollector for Collector {
                     {
                         set_optional(
                             &self.window_duration,
-                            &[flow.label(), world.label(), quantile],
+                            &[flow.label(), world.as_str(), quantile],
                             value,
                         );
                     }
@@ -203,7 +204,7 @@ impl PrometheusCollector for Collector {
                     for state in SliDeadlineState::ALL {
                         let margin =
                             snapshot.value.outbid[world_index][channel.index()][state.index()];
-                        let labels = [world.label(), channel.label(), state.label()];
+                        let labels = [world.as_str(), channel.label(), state.label()];
                         if margin.samples == 0 {
                             // 没有样本时只抑制分位数；覆盖缺口（unknown）必须继续上报。
                             self.outbid_samples.with_label_values(&labels).set(0.0);
@@ -213,7 +214,7 @@ impl PrometheusCollector for Collector {
                                 .set(margin.unknown as f64);
                             for quantile in ["p01", "p05"] {
                                 let _ = self.outbid_margin.remove_label_values(&[
-                                    world.label(),
+                                    world.as_str(),
                                     channel.label(),
                                     state.label(),
                                     quantile,
@@ -229,7 +230,7 @@ impl PrometheusCollector for Collector {
                         for (quantile, value) in [("p01", margin.p01), ("p05", margin.p05)] {
                             set_optional(
                                 &self.outbid_margin,
-                                &[world.label(), channel.label(), state.label(), quantile],
+                                &[world.as_str(), channel.label(), state.label(), quantile],
                                 value,
                             );
                         }

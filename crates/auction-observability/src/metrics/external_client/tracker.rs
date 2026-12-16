@@ -11,8 +11,9 @@ use auction_application::external_accounts::{
 };
 use auction_application::external_metrics::{
     ExternalMetricsEvent, ExternalMetricsObserver, ForumRequestCategory, MailMaintenanceOutcome,
-    MailOperation, MailRequestCategory, MailSignal, MailWorld,
+    MailOperation, MailRequestCategory, MailSignal,
 };
+use auction_domain::World;
 use auction_time::Timestamp;
 
 /// 进程内外部账号快照 owner；克隆共享同一份状态。
@@ -40,20 +41,20 @@ struct TrackerState {
 }
 
 struct MailBusyObservation {
-    world: MailWorld,
+    world: World,
     since: Timestamp,
     sequence: u128,
 }
 
 struct MailRequestObservation {
     sequence: u128,
-    world: MailWorld,
+    world: World,
     operation: MailOperation,
 }
 
 #[derive(Clone)]
 struct MaintenanceWorldObservation {
-    world: MailWorld,
+    world: World,
     state: ExternalMaintenanceState,
     failed: bool,
     running_since: Option<Timestamp>,
@@ -65,7 +66,7 @@ struct MaintenanceWorldObservation {
 }
 
 impl MaintenanceWorldObservation {
-    fn new(world: MailWorld) -> Self {
+    fn new(world: World) -> Self {
         Self {
             world,
             state: ExternalMaintenanceState::Idle,
@@ -170,7 +171,7 @@ impl ExternalMetricsObserver for ExternalAccountTracker {
 }
 
 impl TrackerState {
-    fn maintenance_entry(&mut self, world: MailWorld) -> &mut MaintenanceWorldObservation {
+    fn maintenance_entry(&mut self, world: World) -> &mut MaintenanceWorldObservation {
         if let Some(index) = self.maintenance_worlds.iter().position(|entry| entry.world == world) {
             return &mut self.maintenance_worlds[index];
         }
@@ -179,7 +180,7 @@ impl TrackerState {
         &mut self.maintenance_worlds[index]
     }
 
-    fn start_mail_request(&mut self, world: MailWorld, operation: MailOperation) {
+    fn start_mail_request(&mut self, world: World, operation: MailOperation) {
         self.mail_request_sequence = self.mail_request_sequence.saturating_add(1);
         self.mail_in_flight.push(MailRequestObservation {
             sequence: self.mail_request_sequence,
@@ -188,7 +189,7 @@ impl TrackerState {
         });
     }
 
-    fn finish_mail_request(&mut self, world: MailWorld, operation: MailOperation) -> Option<u128> {
+    fn finish_mail_request(&mut self, world: World, operation: MailOperation) -> Option<u128> {
         let index = self
             .mail_in_flight
             .iter()
@@ -196,11 +197,7 @@ impl TrackerState {
         Some(self.mail_in_flight.remove(index).sequence)
     }
 
-    fn active_mail_request_sequence(
-        &self,
-        world: MailWorld,
-        operation: MailOperation,
-    ) -> Option<u128> {
+    fn active_mail_request_sequence(&self, world: World, operation: MailOperation) -> Option<u128> {
         self.mail_in_flight
             .iter()
             .filter(|request| request.world == world && request.operation == operation)
@@ -208,7 +205,7 @@ impl TrackerState {
             .max()
     }
 
-    fn record_mail_busy(&mut self, world: MailWorld, sequence: Option<u128>, now: Timestamp) {
+    fn record_mail_busy(&mut self, world: World, sequence: Option<u128>, now: Timestamp) {
         let sequence = sequence.unwrap_or(self.mail_request_sequence);
         if let Some(busy) = self.mail_busy.iter_mut().find(|busy| busy.world == world) {
             busy.sequence = busy.sequence.max(sequence);
@@ -217,7 +214,7 @@ impl TrackerState {
         }
     }
 
-    fn clear_mail_busy_after_success(&mut self, world: MailWorld, sequence: Option<u128>) {
+    fn clear_mail_busy_after_success(&mut self, world: World, sequence: Option<u128>) {
         let Some(sequence) = sequence else { return };
         if let Some(index) =
             self.mail_busy.iter().position(|busy| busy.world == world && sequence > busy.sequence)
@@ -348,8 +345,8 @@ mod tests {
     use auction_application::external_metrics::{
         ExternalMetricsEvent, ExternalMetricsObserver, ForumOperation, ForumRequestCategory,
         ForumWorld, MailMaintenanceOutcome, MailOperation, MailRequestCategory, MailSignal,
-        MailWorld,
     };
+    use auction_domain::World;
 
     use super::ExternalAccountTracker;
 
@@ -358,11 +355,11 @@ mod tests {
         let tracker = ExternalAccountTracker::default();
         let observer: &dyn ExternalMetricsObserver = &tracker;
         observer.observe(ExternalMetricsEvent::MailRequestStarted {
-            world: MailWorld::Main,
+            world: World::Main,
             operation: MailOperation::Inbox,
         });
         observer.observe(ExternalMetricsEvent::MailRequestStarted {
-            world: MailWorld::Main,
+            world: World::Main,
             operation: MailOperation::Sent,
         });
         let status = tracker.snapshot().expect("请求快照");
@@ -371,48 +368,48 @@ mod tests {
         assert!(status.mail.last_request_at.is_some());
 
         observer.observe(ExternalMetricsEvent::MailRequestSignal {
-            world: MailWorld::Main,
+            world: World::Main,
             operation: MailOperation::Sent,
             signal: MailSignal::AccountBusy,
         });
         assert!(tracker.snapshot().expect("账号忙碌快照").mail.busy);
         observer.observe(ExternalMetricsEvent::MailRequestFinished {
-            world: MailWorld::Main,
+            world: World::Main,
             operation: MailOperation::Inbox,
             category: MailRequestCategory::Ok,
         });
         assert!(tracker.snapshot().expect("较早成功快照").mail.busy);
         observer.observe(ExternalMetricsEvent::MailRequestFinished {
-            world: MailWorld::Main,
+            world: World::Main,
             operation: MailOperation::Sent,
             category: MailRequestCategory::AccountBusy,
         });
 
         observer.observe(ExternalMetricsEvent::MailRequestStarted {
-            world: MailWorld::Isekai,
+            world: World::Isekai,
             operation: MailOperation::Inbox,
         });
         observer.observe(ExternalMetricsEvent::MailRequestFinished {
-            world: MailWorld::Isekai,
+            world: World::Isekai,
             operation: MailOperation::Inbox,
             category: MailRequestCategory::AccountBusy,
         });
         observer.observe(ExternalMetricsEvent::MailRequestStarted {
-            world: MailWorld::Main,
+            world: World::Main,
             operation: MailOperation::Inbox,
         });
         observer.observe(ExternalMetricsEvent::MailRequestFinished {
-            world: MailWorld::Main,
+            world: World::Main,
             operation: MailOperation::Inbox,
             category: MailRequestCategory::Ok,
         });
         assert!(tracker.snapshot().expect("Isekai 忙碌快照").mail.busy);
         observer.observe(ExternalMetricsEvent::MailRequestStarted {
-            world: MailWorld::Isekai,
+            world: World::Isekai,
             operation: MailOperation::Inbox,
         });
         observer.observe(ExternalMetricsEvent::MailRequestFinished {
-            world: MailWorld::Isekai,
+            world: World::Isekai,
             operation: MailOperation::Inbox,
             category: MailRequestCategory::Ok,
         });
@@ -429,12 +426,12 @@ mod tests {
         let tracker = ExternalAccountTracker::default();
         let observer: &dyn ExternalMetricsObserver = &tracker;
         observer.observe(ExternalMetricsEvent::MailRequestSignal {
-            world: MailWorld::Main,
+            world: World::Main,
             operation: MailOperation::Inbox,
             signal: MailSignal::AccountBusy,
         });
         observer.observe(ExternalMetricsEvent::MailRequestFinished {
-            world: MailWorld::Main,
+            world: World::Main,
             operation: MailOperation::CredentialCheck,
             category: MailRequestCategory::Ok,
         });
@@ -448,7 +445,7 @@ mod tests {
         let tracker = ExternalAccountTracker::default();
         let observer: &dyn ExternalMetricsObserver = &tracker;
         observer.observe(ExternalMetricsEvent::MailRequestFinished {
-            world: MailWorld::Main,
+            world: World::Main,
             operation: MailOperation::Detail,
             category: MailRequestCategory::Canceled,
         });
@@ -467,7 +464,7 @@ mod tests {
             (auction_application::external_metrics::WaitOutcome::Canceled, 900_u64),
         ] {
             observer.observe(ExternalMetricsEvent::MailGateWait {
-                world: MailWorld::Main,
+                world: World::Main,
                 operation: MailOperation::Send,
                 outcome,
                 waited: std::time::Duration::from_millis(millis),
@@ -506,13 +503,13 @@ mod tests {
     fn maintenance_cycles_transition_through_running_and_finish() {
         let tracker = ExternalAccountTracker::default();
         let observer: &dyn ExternalMetricsObserver = &tracker;
-        observer.observe(ExternalMetricsEvent::MailMaintenanceStarted { world: MailWorld::Main });
+        observer.observe(ExternalMetricsEvent::MailMaintenanceStarted { world: World::Main });
         let status = tracker.snapshot().expect("运行中维护");
         assert_eq!(status.maintenance.state, ExternalMaintenanceState::Running);
         assert_eq!(status.maintenance.running_age_seconds, Some(0));
 
         observer.observe(ExternalMetricsEvent::MailMaintenanceFinished {
-            world: MailWorld::Main,
+            world: World::Main,
             outcome: MailMaintenanceOutcome::Succeeded,
         });
         let status = tracker.snapshot().expect("成功维护");
@@ -520,18 +517,18 @@ mod tests {
         assert_eq!(status.maintenance.running_age_seconds, None);
         assert!(status.maintenance.last_success_at.is_some());
 
-        observer.observe(ExternalMetricsEvent::MailMaintenanceStarted { world: MailWorld::Isekai });
+        observer.observe(ExternalMetricsEvent::MailMaintenanceStarted { world: World::Isekai });
         observer.observe(ExternalMetricsEvent::MailMaintenanceFinished {
-            world: MailWorld::Isekai,
+            world: World::Isekai,
             outcome: MailMaintenanceOutcome::Failed,
         });
         let status = tracker.snapshot().expect("失败维护");
         assert_eq!(status.maintenance.state, ExternalMaintenanceState::Failed);
         assert!(status.maintenance.last_failure_at.is_some());
 
-        observer.observe(ExternalMetricsEvent::MailMaintenanceStarted { world: MailWorld::Main });
+        observer.observe(ExternalMetricsEvent::MailMaintenanceStarted { world: World::Main });
         observer.observe(ExternalMetricsEvent::MailMaintenanceFinished {
-            world: MailWorld::Main,
+            world: World::Main,
             outcome: MailMaintenanceOutcome::Canceled,
         });
         let status = tracker.snapshot().expect("取消维护");
@@ -543,9 +540,9 @@ mod tests {
         assert!(status.maintenance.last_canceled_at.is_some());
         assert!(status.maintenance.last_failure_at.is_some());
 
-        observer.observe(ExternalMetricsEvent::MailMaintenanceStarted { world: MailWorld::Isekai });
+        observer.observe(ExternalMetricsEvent::MailMaintenanceStarted { world: World::Isekai });
         observer.observe(ExternalMetricsEvent::MailMaintenanceFinished {
-            world: MailWorld::Isekai,
+            world: World::Isekai,
             outcome: MailMaintenanceOutcome::Succeeded,
         });
         let status = tracker.snapshot().expect("失败世界已恢复");

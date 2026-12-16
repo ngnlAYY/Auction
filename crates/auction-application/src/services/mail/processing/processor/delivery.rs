@@ -1,5 +1,6 @@
 //! MoogleMail delivery outbox 的无密文编排。
 
+use auction_domain::World;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -18,7 +19,7 @@ use crate::ports::mail::{
     MailNoticeLimit, MailNotificationTemplate, MailProcessingDecision, MailProcessingError,
     MailUserPort,
 };
-use crate::ports::observability::external_metrics::{MailNoticeClass, MailWorld};
+use crate::ports::observability::external_metrics::MailNoticeClass;
 
 /// 账号回信模板：注册与轮换各自独立计数，但同一窗口内只回一次。
 pub(super) const REGISTER_REPLY_TEMPLATES: &[&str] = &["register_key", "register_result"];
@@ -274,7 +275,7 @@ where
     }
 
     fn observe_suppression(&self, message: &MailMessage, class: MailNoticeClass) {
-        let world = if message.world_id == "main" { MailWorld::Main } else { MailWorld::Isekai };
+        let world = if message.world_id == "main" { World::Main } else { World::Isekai };
         self.metrics.observe(
             crate::ports::observability::external_metrics::ExternalMetricsEvent::MailNoticeSuppressed {
                 world,

@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use auction_domain::World;
+
 use super::forum::{ForumBudgetPhase, ForumOperation, ForumRequestCategory, ForumSignal};
 use super::mail::{
     MailBudget, MailNoticeClass, MailOperation, MailPhase, MailRequestCategory, MailSignal,
@@ -10,40 +12,40 @@ use super::pm::{ForumPmCategory, ForumPmOutcome, ForumPmPhase};
 use super::reply_delay::{ReplyDelayMethod, ReplyDelayPhase, ReplyDelaySampleOutcome};
 use super::topic::{ForumTopicScanMeasure, ForumTopicScanMode, ForumTopicScanOutcome};
 use super::wait::{MailLock, MailLockOutcome, WaitOutcome};
-use super::world::{ForumWorld, MailWorld};
+use super::world::ForumWorld;
 
 /// 同步观测事件；数值只来自调用点已有的时钟或已观察页数。
 #[derive(Debug, Clone, Copy)]
 pub enum ExternalMetricsEvent {
     MailRequestStarted {
-        world: MailWorld,
+        world: World,
         operation: MailOperation,
     },
     MailRequestFinished {
-        world: MailWorld,
+        world: World,
         operation: MailOperation,
         category: MailRequestCategory,
     },
     MailRequestSignal {
-        world: MailWorld,
+        world: World,
         operation: MailOperation,
         signal: MailSignal,
     },
     MailGateWait {
-        world: MailWorld,
+        world: World,
         operation: MailOperation,
         outcome: WaitOutcome,
         waited: Duration,
     },
     MailLockWait {
-        world: MailWorld,
+        world: World,
         operation: MailOperation,
         lock: MailLock,
         outcome: MailLockOutcome,
         waited: Duration,
     },
     MailBudgetExhausted {
-        world: MailWorld,
+        world: World,
         phase: MailPhase,
         budget: MailBudget,
     },
@@ -110,16 +112,16 @@ pub enum ExternalMetricsEvent {
     },
     /// 说明信或账号回信因 24 小时预算被抑制；入站命令与审计仍已记录。
     MailNoticeSuppressed {
-        world: MailWorld,
+        world: World,
         class: MailNoticeClass,
     },
     /// 维护轮次开始；只用于当前进程的外部账号快照，不改变调度或完成判定。
     MailMaintenanceStarted {
-        world: MailWorld,
+        world: World,
     },
     /// 维护轮次结束；`Canceled` 不等于失败，也不授权重试或重发。
     MailMaintenanceFinished {
-        world: MailWorld,
+        world: World,
         outcome: MailMaintenanceOutcome,
     },
 }

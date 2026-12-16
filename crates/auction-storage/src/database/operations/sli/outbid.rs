@@ -2,8 +2,9 @@
 //! 先按成功完成时间入口限界，再关联通知/场次；不先扫描稀疏目标。
 
 use auction_application::sli::{
-    SliDeadlineState, SliOutbidChannel, SliOutbidMargin, SliSnapshotError, SliWorld,
+    SliDeadlineState, SliOutbidChannel, SliOutbidMargin, SliSnapshotError,
 };
+use auction_domain::World;
 use sqlx::{PgConnection, Row};
 
 use super::{Window, count, ensure_complete, ensure_valid, storage, world_index};
@@ -115,7 +116,7 @@ const PM_AGGREGATE: &str = concat!(
 
 /// 下标依次为 world、渠道、截止状态。
 type Margins = [[[SliOutbidMargin; SliDeadlineState::ALL.len()]; SliOutbidChannel::ALL.len()];
-    SliWorld::ALL.len()];
+    World::ALL.len()];
 
 pub(super) async fn read(
     connection: &mut PgConnection,

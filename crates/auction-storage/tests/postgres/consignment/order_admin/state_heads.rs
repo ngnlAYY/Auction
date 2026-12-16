@@ -6,8 +6,9 @@
 
 use auction_application::consignment::{
     AdminOrder, AdminOrderQuery, AdminOrderRead, ConsignmentError, ListingPageWindow,
-    ListingReadPage, ListingWorld,
+    ListingReadPage,
 };
+use auction_domain::World;
 use auction_domain::consignment::OrderState;
 use auction_storage::{DatabaseStore, OrderHeadsRefresh};
 use sqlx::PgPool;
@@ -112,20 +113,18 @@ async fn postgres_admin_orders_state_filter_is_scoped_by_world_on_both_paths() {
     let (database, store) = seeded(6).await;
     let owner = database.maintenance_store().await.expect("维护连接");
     let owner = owner.postgres_pool();
-    let scoped = |world: ListingWorld, state: OrderState| AdminOrderQuery {
-        world: Some(world),
-        ..query(1, state)
-    };
+    let scoped =
+        |world: World, state: OrderState| AdminOrderQuery { world: Some(world), ..query(1, state) };
     let withdrawing_count = (1..=6).filter(|n| withdrawing(*n)).count() as u64;
 
     // 没有任何持久行：范围内缺行，回退扫描，仍按世界过滤。
     let scanned = store
-        .list_admin_orders(scoped(ListingWorld::Main, OrderState::Withdrawing))
+        .list_admin_orders(scoped(World::Main, OrderState::Withdrawing))
         .await
         .expect("扫描路径");
     assert_eq!(scanned.total, withdrawing_count);
     let other = store
-        .list_admin_orders(scoped(ListingWorld::Isekai, OrderState::Withdrawing))
+        .list_admin_orders(scoped(World::Isekai, OrderState::Withdrawing))
         .await
         .expect("其它世界");
     assert_eq!((other.total, other.items.len()), (0, 0));
@@ -133,7 +132,7 @@ async fn postgres_admin_orders_state_filter_is_scoped_by_world_on_both_paths() {
     // 持久行齐全：走持久行索引，结果与扫描一致。
     put_heads_except(owner, 0).await;
     let indexed = store
-        .list_admin_orders(scoped(ListingWorld::Main, OrderState::Withdrawing))
+        .list_admin_orders(scoped(World::Main, OrderState::Withdrawing))
         .await
         .expect("索引路径");
     assert_eq!(indexed.total, scanned.total);
@@ -142,7 +141,7 @@ async fn postgres_admin_orders_state_filter_is_scoped_by_world_on_both_paths() {
     };
     assert_eq!(ids(&indexed), ids(&scanned));
     let other = store
-        .list_admin_orders(scoped(ListingWorld::Isekai, OrderState::Reconcile))
+        .list_admin_orders(scoped(World::Isekai, OrderState::Reconcile))
         .await
         .expect("其它世界索引路径");
     assert_eq!(other.total, 0);

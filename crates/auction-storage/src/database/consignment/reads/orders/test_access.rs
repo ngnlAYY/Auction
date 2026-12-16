@@ -1,6 +1,7 @@
 //! 订单阶段变更入口的 PG 测试窄入口；只在 `test-db` 构建。
 
-use auction_application::consignment::{ConsignmentError, ListingWorld, OrderRole};
+use auction_application::consignment::{ConsignmentError, OrderRole};
+use auction_domain::World;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -48,7 +49,7 @@ impl DatabaseStore {
         &self,
         user_id: Option<Uuid>,
         role: Option<OrderRole>,
-        world: Option<ListingWorld>,
+        world: Option<World>,
         limit: i64,
     ) -> Result<(Vec<Uuid>, u64), ConsignmentError> {
         let (mut tx, _) = snapshot(self, false).await?;
@@ -70,7 +71,7 @@ impl DatabaseStore {
         &self,
         user_id: Option<Uuid>,
         role: Option<OrderRole>,
-        world: Option<ListingWorld>,
+        world: Option<World>,
         limit: i64,
     ) -> Result<Vec<(&'static str, Vec<String>)>, ConsignmentError> {
         let (mut tx, _) = snapshot(self, false).await?;

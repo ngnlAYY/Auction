@@ -57,14 +57,6 @@ pub(super) const fn leg_code(leg: CodLeg) -> &'static str {
     }
 }
 
-/// 世界的持久码。
-const fn world_code(world: SettlementWorld) -> &'static str {
-    match world {
-        SettlementWorld::Main => "main",
-        SettlementWorld::Isekai => "isekai",
-    }
-}
-
 /// 资金模式的持久码。
 pub(super) const fn mode_code(mode: FundingMode) -> &'static str {
     match mode {
@@ -245,7 +237,7 @@ impl ReceiptFacts {
     /// 命令必须逐项等于冻结事实（不变量 6）：冻结金额、世界与腿、UID 与模式、付款人、履约与派发状态、
     /// 原 Send 严格晚于开户边界。不符是冲突或未证明，不做修正。
     pub(super) fn verify(&self, command: &CertifyCod) -> Result<(), FundingError> {
-        let world = world_code(command.world);
+        let world = command.world.as_str();
         let (kind, principal) = match command.receipt.leg {
             CodLeg::Original => ("winner_equipment_cod", 0),
             CodLeg::Carrier => ("winner_payment_carrier_cod", 1),

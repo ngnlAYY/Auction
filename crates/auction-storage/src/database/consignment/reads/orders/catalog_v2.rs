@@ -6,10 +6,11 @@
 
 use auction_application::consignment::{
     CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED, ConsignmentError, ConsignmentFuture, ListingPageWindow,
-    ListingReadPage, ListingWorld, PublicCatalogDetailV2, PublicCatalogEntryV2,
-    PublicCatalogReadV2, PublicListingQuery, PublicListingSort,
+    ListingReadPage, PublicCatalogDetailV2, PublicCatalogEntryV2, PublicCatalogReadV2,
+    PublicListingQuery, PublicListingSort,
 };
 use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::{
     ListingEquipmentIdentity, ListingMode, ListingPrice, ListingState, ListingVersion, SeasonState,
 };
@@ -38,7 +39,7 @@ const COLUMNS: &str = "SELECT l.id, l.world_id, l.external_equipment_id, l.state
 ///
 /// `signed` 取自应用层的签收清单。
 pub(crate) fn purchase_ready(
-    world: ListingWorld,
+    world: World,
     mail_ready: bool,
     season: SeasonState,
     funding_ready: bool,
@@ -83,8 +84,8 @@ async fn world_gates(
     let window = current_season(&mut *conn, now).await.map_err(WriteError::into_application)?;
     let state = season_state(SettlementWorld::Isekai, window.as_ref(), now);
     Ok((
-        purchase_ready(ListingWorld::Main, main, SeasonState::NotSeasonal, funding),
-        purchase_ready(ListingWorld::Isekai, isekai, state, funding),
+        purchase_ready(World::Main, main, SeasonState::NotSeasonal, funding),
+        purchase_ready(World::Isekai, isekai, state, funding),
     ))
 }
 

@@ -33,7 +33,7 @@ impl MoogleMailSender {
     ) {
         self.client.external_metrics().observe(
             auction_application::external_metrics::ExternalMetricsEvent::MailBudgetExhausted {
-                world: crate::clients::metrics::mail_world(world),
+                world: auction_domain::World::from(world),
                 phase,
                 budget,
             },

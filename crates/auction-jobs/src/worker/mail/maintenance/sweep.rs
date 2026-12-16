@@ -4,10 +4,11 @@ use auction_application::core::diagnostics::{
     DiagnosticContext, DiagnosticError, diagnostic_world,
 };
 use auction_application::mail::ComposeCleanupFailure;
+use auction_domain::World;
 use auction_observability::WorkerResult;
 
 use super::super::poll::MailPollRuntime;
-use super::metrics::{MaintenanceObservation, mail_world};
+use super::metrics::MaintenanceObservation;
 use crate::worker::diagnostics;
 
 /// 一次维护只建立一个截止点；超时或取消保留未知外写围栏，不授权自动重发。
@@ -18,7 +19,7 @@ pub(in crate::worker::mail) async fn run_maintenance(
     if runtime.maintenance.is_none() {
         return WorkerResult::Success;
     }
-    let observation = mail_world(&runtime.world_id)
+    let observation = World::from_name(&runtime.world_id)
         .map(|world| MaintenanceObservation::begin(runtime.external_metrics.clone(), world));
     let result = run_maintenance_inner(runtime, lifecycle).await;
     if let Some(observation) = observation {

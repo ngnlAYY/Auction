@@ -5,6 +5,7 @@
 //! [`OwnedOrder::new`] 构造时完成，调用方拿不到“买方的手续费”这种不该出现的组合。
 
 use auction_domain::UserId;
+use auction_domain::World;
 use auction_domain::consignment::{
     ListingEquipmentIdentity, ListingPrice, ListingVersion, OrderKind, OrderStages, OrderState,
 };
@@ -13,9 +14,7 @@ use uuid::Uuid;
 
 use crate::ports::consignment::equipment::ListingEquipmentDetails;
 use crate::ports::consignment::errors::ConsignmentFuture;
-use crate::ports::consignment::reads::{
-    ListingPageWindow, ListingReadPage, ListingWorld, PublicListingQuery,
-};
+use crate::ports::consignment::reads::{ListingPageWindow, ListingReadPage, PublicListingQuery};
 
 /// 购买能力的验证器签收清单：按世界给出“原件 / 载体 / 现金验证器已签收”。
 ///
@@ -32,10 +31,10 @@ pub const CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED: PurchaseValidatorsSigned =
 
 impl PurchaseValidatorsSigned {
     /// 指定世界是否已签收。
-    pub const fn signed(self, world: ListingWorld) -> bool {
+    pub const fn signed(self, world: World) -> bool {
         match world {
-            ListingWorld::Main => self.main,
-            ListingWorld::Isekai => self.isekai,
+            World::Main => self.main,
+            World::Isekai => self.isekai,
         }
     }
 }
@@ -52,7 +51,7 @@ pub enum OrderRole {
 pub struct OrderQuery {
     pub window: ListingPageWindow,
     pub role: Option<OrderRole>,
-    pub world: Option<ListingWorld>,
+    pub world: Option<World>,
     pub state: Option<OrderState>,
 }
 
@@ -60,7 +59,7 @@ pub struct OrderQuery {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AdminOrderQuery {
     pub window: ListingPageWindow,
-    pub world: Option<ListingWorld>,
+    pub world: Option<World>,
     pub state: Option<OrderState>,
 }
 
@@ -71,7 +70,7 @@ pub struct OrderCore {
     pub kind: OrderKind,
     pub listing_id: Uuid,
     pub equipment_id: Uuid,
-    pub world: ListingWorld,
+    pub world: World,
     /// 投影后的订单态与阶段。
     pub stages: OrderStages,
     /// 订单版本：订单阶段事件流的头部序号，至少为 1。

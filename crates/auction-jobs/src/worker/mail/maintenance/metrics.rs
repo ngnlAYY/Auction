@@ -3,8 +3,9 @@
 use std::{sync::Arc, time::Instant};
 
 use auction_application::external_metrics::{
-    ExternalMetricsEvent, ExternalMetricsObserver, MailMaintenanceOutcome, MailWorld,
+    ExternalMetricsEvent, ExternalMetricsObserver, MailMaintenanceOutcome,
 };
+use auction_domain::World;
 use auction_observability::{WorkerLoop, WorkerRecorder, WorkerResult};
 
 /// 在途阶段在取消时仍记录一次 Canceled，正常结束后以实际结果记录一次。
@@ -37,12 +38,12 @@ impl Drop for IterationGuard {
 /// 未显式结束（超时取消、panic 收口）按 `Canceled` 记录，与轮询指标的取消口径一致。
 pub(super) struct MaintenanceObservation {
     observer: Arc<dyn ExternalMetricsObserver>,
-    world: MailWorld,
+    world: World,
     outcome: MailMaintenanceOutcome,
 }
 
 impl MaintenanceObservation {
-    pub(super) fn begin(observer: Arc<dyn ExternalMetricsObserver>, world: MailWorld) -> Self {
+    pub(super) fn begin(observer: Arc<dyn ExternalMetricsObserver>, world: World) -> Self {
         observer.observe(ExternalMetricsEvent::MailMaintenanceStarted { world });
         Self { observer, world, outcome: MailMaintenanceOutcome::Canceled }
     }
@@ -65,23 +66,15 @@ impl Drop for MaintenanceObservation {
     }
 }
 
-/// 把 Worker 的 world 字符串映射到快照闭集；未知 world 不产生观察。
-pub(super) fn mail_world(world_id: &str) -> Option<MailWorld> {
-    match world_id {
-        "main" => Some(MailWorld::Main),
-        "isekai" => Some(MailWorld::Isekai),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::assert_matches;
     use std::sync::{Arc, Mutex};
 
     use auction_application::external_metrics::{
-        ExternalMetricsEvent, ExternalMetricsObserver, MailMaintenanceOutcome, MailWorld,
+        ExternalMetricsEvent, ExternalMetricsObserver, MailMaintenanceOutcome,
     };
+    use auction_domain::World;
     use auction_observability::WorkerResult;
 
     use super::MaintenanceObservation;
@@ -98,7 +91,7 @@ mod tests {
     fn begin(observer: &Arc<RecordingObserver>) -> MaintenanceObservation {
         MaintenanceObservation::begin(
             Arc::clone(observer) as Arc<dyn ExternalMetricsObserver>,
-            MailWorld::Main,
+            World::Main,
         )
     }
 
@@ -107,10 +100,10 @@ mod tests {
         assert_eq!(events.len(), 2);
         assert_matches!(
             events[0],
-            ExternalMetricsEvent::MailMaintenanceStarted { world: MailWorld::Main }
+            ExternalMetricsEvent::MailMaintenanceStarted { world: World::Main }
         );
         match events[1] {
-            ExternalMetricsEvent::MailMaintenanceFinished { world: MailWorld::Main, outcome } => {
+            ExternalMetricsEvent::MailMaintenanceFinished { world: World::Main, outcome } => {
                 outcome
             }
             _ => panic!("维护结束事件缺失"),

@@ -4,16 +4,17 @@ use std::{sync::Arc, time::Instant};
 
 use auction_application::external_metrics::{
     ExternalMetricsEvent, ExternalMetricsObserver, MailLock, MailLockOutcome, MailOperation,
-    MailRequestCategory, MailSignal, MailWorld, WaitOutcome,
+    MailRequestCategory, MailSignal, WaitOutcome,
 };
+use auction_domain::World;
 
 use super::super::mooglemail::{MoogleMailOperation, MoogleMailWorld};
-use super::mapping::{mail_operation, mail_world};
+use super::mapping::mail_operation;
 use super::observation::{observe_dyn_safely, observe_safely};
 
 pub(crate) struct MailRequestGuard {
     observer: Arc<dyn ExternalMetricsObserver>,
-    world: MailWorld,
+    world: World,
     operation: MailOperation,
     completed: bool,
 }
@@ -24,7 +25,7 @@ impl MailRequestGuard {
         world: MoogleMailWorld,
         operation: MoogleMailOperation,
     ) -> Self {
-        let world = mail_world(world);
+        let world = World::from(world);
         let operation = mail_operation(operation);
         observe_safely(&observer, ExternalMetricsEvent::MailRequestStarted { world, operation });
         Self { observer, world, operation, completed: false }
@@ -60,7 +61,7 @@ impl Drop for MailRequestGuard {
 
 pub(crate) struct MailGateWaitGuard {
     observer: Arc<dyn ExternalMetricsObserver>,
-    world: MailWorld,
+    world: World,
     operation: MailOperation,
     started: Instant,
     completed: bool,
@@ -74,7 +75,7 @@ impl MailGateWaitGuard {
     ) -> Self {
         Self {
             observer,
-            world: mail_world(world),
+            world: World::from(world),
             operation: mail_operation(operation),
             started: Instant::now(),
             completed: false,
@@ -113,7 +114,7 @@ impl Drop for MailGateWaitGuard {
 
 pub(crate) struct MailLockWaitGuard {
     observer: Arc<dyn ExternalMetricsObserver>,
-    world: MailWorld,
+    world: World,
     operation: MailOperation,
     lock: MailLock,
     started: Instant,
@@ -129,7 +130,7 @@ impl MailLockWaitGuard {
     ) -> Self {
         Self {
             observer,
-            world: mail_world(world),
+            world: World::from(world),
             operation: mail_operation(operation),
             lock,
             started: Instant::now(),
@@ -178,7 +179,7 @@ pub(crate) fn mail_signal(
     observe_dyn_safely(
         observer,
         ExternalMetricsEvent::MailRequestSignal {
-            world: mail_world(world),
+            world: World::from(world),
             operation: mail_operation(operation),
             signal,
         },

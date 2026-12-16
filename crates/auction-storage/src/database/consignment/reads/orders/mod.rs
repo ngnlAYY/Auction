@@ -14,7 +14,8 @@ mod test_access;
 
 use std::collections::HashMap;
 
-use auction_application::consignment::{ListingWorld, OrderCore};
+use auction_application::consignment::OrderCore;
+use auction_domain::World;
 use auction_domain::consignment::{
     ListingPrice, OrderDeliveryStage, OrderFacts, OrderKind, OrderLegStage, OrderOutcome,
     OrderPaymentStage, project_order_stages,
@@ -229,7 +230,7 @@ pub(super) fn protocol_from(error: impl std::fmt::Display) -> sqlx::Error {
 /// 把义务腿与资金投影收成领域事实。改动这里的取腿或判定口径必须递增 `ORDER_PROJECTION_VERSION`。
 fn facts_of(
     kind: OrderKind,
-    world: ListingWorld,
+    world: World,
     (funded, closure): (Option<&str>, Option<&str>),
     legs: &Legs,
 ) -> OrderFacts {
@@ -240,8 +241,8 @@ fn facts_of(
     // 原件所在腿：Withdrawal 是撤回件；main 成交是 COD 付款腿本身；isekai 成交是后放行的交接腿。
     let delivery_leg = match (kind, world) {
         (OrderKind::Withdrawal, _) => legs.withdrawn.as_ref(),
-        (OrderKind::Sale, ListingWorld::Main) => legs.payment.as_ref(),
-        (OrderKind::Sale, ListingWorld::Isekai) => legs.handoff.as_ref(),
+        (OrderKind::Sale, World::Main) => legs.payment.as_ref(),
+        (OrderKind::Sale, World::Isekai) => legs.handoff.as_ref(),
     };
     let delivery = delivery_leg.map_or(D::Unknown, LegFacts::delivery_stage);
     let payout = legs.payout.as_ref().map_or(L::NotApplicable, LegFacts::cash_stage);
@@ -328,8 +329,7 @@ fn loaded_order(row: &PgRow, legs: &HashMap<Uuid, Legs>) -> Result<LoadedOrder, 
         "withdrawal" => OrderKind::Withdrawal,
         _ => return Err(protocol("寄售合同种类未知")),
     };
-    let world =
-        row.try_get::<&str, _>("world_id")?.parse::<ListingWorld>().map_err(protocol_from)?;
+    let world = row.try_get::<&str, _>("world_id")?.parse::<World>().map_err(protocol_from)?;
     let funded: Option<String> = row.try_get("funded_disposition")?;
     let closure: Option<String> = row.try_get("closure_kind")?;
     let empty = Legs::default();

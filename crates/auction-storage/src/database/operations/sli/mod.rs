@@ -3,8 +3,9 @@
 
 use auction_application::sli::{
     SLI_CANDIDATE_LIMIT, SLI_WINDOW_SECONDS, SliFlow, SliFlowWindow, SliSnapshot, SliSnapshotError,
-    SliSnapshotReader, SliWorld,
+    SliSnapshotReader,
 };
+use auction_domain::World;
 use auction_time::Timestamp;
 use sqlx::postgres::PgRow;
 use sqlx::{Connection, PgConnection, Row};
@@ -19,8 +20,8 @@ mod pending;
 mod settlement_mail;
 mod slow_history;
 
-/// 每个 world 一个流程窗口，下标与 [`SliWorld::ALL`] 一致。
-type WorldWindows = [SliFlowWindow; SliWorld::ALL.len()];
+/// 每个 world 一个流程窗口，下标与 [`World::ALL`] 一致。
+type WorldWindows = [SliFlowWindow; World::ALL.len()];
 
 impl SliSnapshotReader for DatabaseStore {
     fn read_sli_snapshot(
@@ -75,7 +76,7 @@ async fn read(connection: &mut PgConnection) -> Result<SliSnapshot, SliSnapshotE
     let (settlement_first, settlement_last) =
         settlement_mail::read(&mut transaction, window).await?;
     let payout = payout::read(&mut transaction, window).await?;
-    let mut windows = [[SliFlowWindow::default(); SliFlow::ALL.len()]; SliWorld::ALL.len()];
+    let mut windows = [[SliFlowWindow::default(); SliFlow::ALL.len()]; World::ALL.len()];
     for (flow, by_world) in [
         (SliFlow::SlowProxyExecution, slow_history),
         (SliFlow::RegisterKey, register_key),
@@ -162,9 +163,9 @@ fn ensure_valid(row: &PgRow) -> Result<(), SliSnapshotError> {
 
 fn world_index(row: &PgRow) -> Result<usize, SliSnapshotError> {
     let world: String = row.try_get("world_id").map_err(storage)?;
-    SliWorld::ALL
+    World::ALL
         .iter()
-        .position(|candidate| candidate.label() == world)
+        .position(|candidate| candidate.as_str() == world)
         .ok_or(SliSnapshotError::InvalidData)
 }
 

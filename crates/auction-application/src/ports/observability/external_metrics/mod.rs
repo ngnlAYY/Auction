@@ -8,7 +8,7 @@ pub use model::{
     ForumPmPhase, ForumRequestCategory, ForumSignal, ForumTopicScanMeasure, ForumTopicScanMode,
     ForumTopicScanOutcome, ForumWorld, MailBudget, MailLock, MailLockOutcome,
     MailMaintenanceOutcome, MailNoticeClass, MailOperation, MailPhase, MailRequestCategory,
-    MailSignal, MailWorld, ReplyDelayBound, ReplyDelayMethod, ReplyDelayPhase,
-    ReplyDelaySampleOutcome, WaitOutcome,
+    MailSignal, ReplyDelayBound, ReplyDelayMethod, ReplyDelayPhase, ReplyDelaySampleOutcome,
+    WaitOutcome,
 };
 pub use observer::{ExternalMetricsObserver, noop_external_metrics_observer};

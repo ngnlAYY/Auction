@@ -1,19 +1,10 @@
 //! 外部客户端与指标枚举之间的闭集映射。
 use auction_application::external_metrics::{
-    ForumOperation, ForumRequestCategory, ForumWorld, MailOperation, MailRequestCategory, MailWorld,
+    ForumOperation, ForumRequestCategory, ForumWorld, MailOperation, MailRequestCategory,
 };
 
 use super::super::ehentai::{EhentaiError, EhentaiErrorCategory, EhentaiOperation};
-use super::super::mooglemail::{
-    MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation, MoogleMailWorld,
-};
-
-pub(crate) fn mail_world(world: MoogleMailWorld) -> MailWorld {
-    match world {
-        MoogleMailWorld::Main => MailWorld::Main,
-        MoogleMailWorld::Isekai => MailWorld::Isekai,
-    }
-}
+use super::super::mooglemail::{MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation};
 
 pub(crate) fn mail_operation(operation: MoogleMailOperation) -> MailOperation {
     match operation {

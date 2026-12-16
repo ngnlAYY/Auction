@@ -2,10 +2,11 @@
 
 use auction_application::consignment::{
     ActiveDepositInstructions, ConsignmentError, ConsignmentFuture, DepositRead, DepositStatus,
-    DepositWorldStatus, DepositWorlds, ListingWorld, OwnedDepositInstructions,
-    ReservationSecretAad, SealedReservationSecret,
+    DepositWorldStatus, DepositWorlds, OwnedDepositInstructions, ReservationSecretAad,
+    SealedReservationSecret,
 };
 use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::ListingState;
 use sqlx::Row;
 
@@ -44,13 +45,13 @@ impl DepositRead for DepositRepository {
             let isekai_state = season_state(SettlementWorld::Isekai, window.as_ref(), now);
             // 购买能力可计算；验证器签收清单全为 false 时恒为 false。
             let main_purchase = purchase_ready(
-                ListingWorld::Main,
+                World::Main,
                 main_ready,
                 auction_domain::consignment::SeasonState::NotSeasonal,
                 funding,
             );
             let isekai_purchase =
-                purchase_ready(ListingWorld::Isekai, isekai_ready, isekai_state, funding);
+                purchase_ready(World::Isekai, isekai_ready, isekai_state, funding);
             let registration_ready = admitting && worker_ready;
             let registration_modes = if registration_ready {
                 vec![

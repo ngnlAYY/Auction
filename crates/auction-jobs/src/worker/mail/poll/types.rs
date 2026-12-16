@@ -3,7 +3,7 @@
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use auction_application::external_metrics::{
-    ExternalMetricsEvent, ExternalMetricsObserver, MailBudget, MailPhase, MailWorld,
+    ExternalMetricsEvent, ExternalMetricsObserver, MailBudget, MailPhase,
 };
 use auction_application::mail::{
     MAX_MAIL_POLL_BATCH_SIZE, MailDiagnosticRecorder, MailMessage, MailPollClaim,
@@ -12,6 +12,7 @@ use auction_application::mail::{
 use auction_application::runtime_switches::RuntimeSwitches;
 use auction_application::scheduling::RecurringSchedule;
 use auction_application::settlement::MailAccountEvidenceBinding;
+use auction_domain::World;
 use auction_domain::consignment::deposit::{EnvelopeObservation, LegacyReturnEvidence};
 use auction_observability::WorkerLoop;
 use auction_time::Timestamp;
@@ -93,7 +94,7 @@ impl MailPollConsignmentCandidate {
     /// 候选必须与同封通用解析结果指向同一身份，且绑定与观察摘要不是占位值。
     #[must_use]
     pub fn validate(&self) -> bool {
-        matches!(self.world_id.as_str(), "main" | "isekai")
+        World::is_code(self.world_id.as_str())
             && !self.external_mail_id.is_empty()
             && self.observation.manifest_digest != [0; 32]
             && self.binding.validate()
@@ -377,7 +378,7 @@ impl MailPollRuntime {
     #[must_use]
     pub(in crate::worker) fn validate(&self) -> bool {
         let now = Timestamp::now();
-        matches!(self.world_id.as_str(), "main" | "isekai")
+        World::is_code(self.world_id.as_str())
             && auction_domain::valid_text(&self.mailbox_key, 256)
             && self.schedule.next_after(now).is_some_and(|next| next > now)
             && self.phased_schedule.next_after(now).is_some_and(|next| next > now)
@@ -398,10 +399,8 @@ pub(crate) fn observe_budget(
     phase: MailPhase,
     budget: MailBudget,
 ) {
-    let world = match world_id {
-        "main" => MailWorld::Main,
-        "isekai" => MailWorld::Isekai,
-        _ => return,
+    let Some(world) = World::from_name(world_id) else {
+        return;
     };
     observer.observe(ExternalMetricsEvent::MailBudgetExhausted { world, phase, budget });
 }

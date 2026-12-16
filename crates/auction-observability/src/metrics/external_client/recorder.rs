@@ -41,27 +41,27 @@ impl ExternalMetricsObserver for ExternalClientMetrics {
     fn observe(&self, event: ExternalMetricsEvent) {
         match event {
             ExternalMetricsEvent::MailRequestStarted { world, operation } => {
-                self.mail_requests.with_label_values(&[world.label(), operation.label()]).inc();
+                self.mail_requests.with_label_values(&[world.as_str(), operation.label()]).inc();
             }
             ExternalMetricsEvent::MailRequestFinished { world, operation, category } => {
                 self.mail_results
-                    .with_label_values(&[world.label(), operation.label(), category.label()])
+                    .with_label_values(&[world.as_str(), operation.label(), category.label()])
                     .inc();
             }
             ExternalMetricsEvent::MailRequestSignal { world, operation, signal } => {
                 self.mail_signals
-                    .with_label_values(&[world.label(), operation.label(), signal.label()])
+                    .with_label_values(&[world.as_str(), operation.label(), signal.label()])
                     .inc();
             }
             ExternalMetricsEvent::MailGateWait { world, operation, outcome, waited } => {
                 self.mail_gate_wait
-                    .with_label_values(&[world.label(), operation.label(), outcome.label()])
+                    .with_label_values(&[world.as_str(), operation.label(), outcome.label()])
                     .observe(waited.as_secs_f64());
             }
             ExternalMetricsEvent::MailLockWait { world, operation, lock, outcome, waited } => {
                 self.mail_lock_wait
                     .with_label_values(&[
-                        world.label(),
+                        world.as_str(),
                         operation.label(),
                         lock.label(),
                         outcome.label(),
@@ -70,7 +70,7 @@ impl ExternalMetricsObserver for ExternalClientMetrics {
             }
             ExternalMetricsEvent::MailBudgetExhausted { world, phase, budget } => {
                 self.mail_budget_exhaustions
-                    .with_label_values(&[world.label(), phase.label(), budget.label()])
+                    .with_label_values(&[world.as_str(), phase.label(), budget.label()])
                     .inc();
             }
             ExternalMetricsEvent::MailRequestInterval { interval } => {
@@ -162,7 +162,7 @@ impl ExternalMetricsObserver for ExternalClientMetrics {
             }
             ExternalMetricsEvent::MailNoticeSuppressed { world, class } => {
                 self.mail_notice_suppressed
-                    .with_label_values(&[world.label(), class.label()])
+                    .with_label_values(&[world.as_str(), class.label()])
                     .inc();
             }
             // 维护轮次只进入同进程的 external account 快照；既有 Prometheus 族保持不变。

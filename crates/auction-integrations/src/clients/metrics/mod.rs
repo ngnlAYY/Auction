@@ -12,5 +12,5 @@ pub(crate) use forum::{
 pub(crate) use mail::{MailGateWaitGuard, MailLockWaitGuard, MailRequestGuard, mail_signal};
 pub(crate) use mapping::{
     forum_operation, forum_pm_category, forum_pm_request_result, forum_result, forum_world,
-    mail_result, mail_world,
+    mail_result,
 };

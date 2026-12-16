@@ -32,8 +32,7 @@ use crate::ports::consignment::projection::{
     ListingLookupProgress, PrivateListingView, PrivateListingViewKind,
 };
 use crate::ports::consignment::reads::{
-    ListingCategoryFilter, ListingNameQuery, ListingPageWindow, ListingWorld, ListingWorlds,
-    PrivateListing,
+    ListingCategoryFilter, ListingNameQuery, ListingPageWindow, ListingWorlds, PrivateListing,
 };
 use crate::ports::consignment::work::{
     ListingLookupBudget, ListingLookupClaim, LookupClaimRequest, LookupFence,
@@ -361,9 +360,6 @@ fn filters_use_distinct_byte_and_character_budgets() {
         format!("{:?}", ListingCategoryFilter::new(sensitive_query).fixture()),
         "[REDACTED]"
     );
-    assert_eq!("main".parse::<ListingWorld>(), Ok(ListingWorld::Main));
-    assert_eq!("isekai".parse::<ListingWorld>(), Ok(ListingWorld::Isekai));
-    assert_eq!("Main".parse::<ListingWorld>(), Err(ConsignmentError::InvalidQuery));
     assert_eq!(ListingCategoryFilter::new("é".repeat(64)).fixture().as_slice()[0].len(), 128);
     assert_eq!(ListingCategoryFilter::new("é".repeat(65)), Err(ConsignmentError::InvalidQuery));
     // 整串 80 个 Unicode 字符，单段 128 UTF-8 字节（与价格历史同口径）。

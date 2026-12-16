@@ -356,8 +356,9 @@ mod tests {
     use std::assert_matches;
 
     use auction_application::external_metrics::{
-        ExternalMetricsEvent, MailOperation, MailRequestCategory, MailWorld,
+        ExternalMetricsEvent, MailOperation, MailRequestCategory,
     };
+    use auction_domain::World;
 
     use super::ProcessMetrics;
     use crate::metrics::MetricsError;
@@ -369,7 +370,7 @@ mod tests {
         let accounts = metrics.external_accounts().expect("Worker 关闭指标仍保留进程内快照");
         assert!(!accounts.snapshot().expect("初始快照").mail.busy);
         metrics.external_metrics().observe(ExternalMetricsEvent::MailRequestFinished {
-            world: MailWorld::Main,
+            world: World::Main,
             operation: MailOperation::Inbox,
             category: MailRequestCategory::AccountBusy,
         });

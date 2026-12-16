@@ -3,10 +3,11 @@
 use auction_application::consignment::{
     AdminListingQuery, AdminListingReadV2, ListingBusinessRejection, ListingEquipmentDetails,
     ListingEquipmentLabel, ListingEquipmentLevel, ListingLookupProgress, ListingPriceDisposition,
-    ListingWorld, LookupTransientReason, OwnedListingDecision, OwnedListingRead,
-    OwnedListingReadV2, PrivateListingQuery, PrivateListingV2, PrivateListingViewKind,
-    PrivateListingViewV2, StoredListingDecision,
+    LookupTransientReason, OwnedListingDecision, OwnedListingRead, OwnedListingReadV2,
+    PrivateListingQuery, PrivateListingV2, PrivateListingViewKind, PrivateListingViewV2,
+    StoredListingDecision,
 };
+use auction_domain::World;
 use auction_domain::consignment::deposit::{AdminAction, SellerAction};
 use auction_domain::consignment::{ListingMode, ListingReason, ListingState};
 use auction_domain::{CommandId, UserId};
@@ -50,7 +51,7 @@ async fn postgres_private_and_admin_scope_filters_and_effective_actions() {
     assert!(fixture.store.owned_detail_v2(seller(), c.id).await.unwrap().is_none());
     assert!(fixture.store.owned_detail_v2(seller(), Uuid::from_u128(999)).await.unwrap().is_none());
     for (query, expected) in [
-        (PrivateListingQuery { world: Some(ListingWorld::Isekai), ..private_query() }, vec![b.id]),
+        (PrivateListingQuery { world: Some(World::Isekai), ..private_query() }, vec![b.id]),
         (PrivateListingQuery { mode: Some(ListingMode::Direct), ..private_query() }, vec![a.id]),
         (PrivateListingQuery { state: Some(ListingState::Closed), ..private_query() }, vec![b.id]),
         (
@@ -89,7 +90,7 @@ async fn postgres_private_and_admin_scope_filters_and_effective_actions() {
     );
     let filtered = admin(
         PrivateListingQuery {
-            world: Some(ListingWorld::Isekai),
+            world: Some(World::Isekai),
             mode: Some(ListingMode::Consigned),
             state: Some(ListingState::Closed),
             ..private_query()

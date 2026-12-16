@@ -10,14 +10,15 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use auction_application::consignment::{
-    ConsignmentError, ConsignmentFuture, ListingMaxLevel, ListingReadPage, ListingWorld, OrderCore,
-    OrderQuery, OrderRole, OwnedOrder, OwnedOrderRead, PublicCatalogDetailV2, PublicCatalogEntryV2,
+    ConsignmentError, ConsignmentFuture, ListingMaxLevel, ListingReadPage, OrderCore, OrderQuery,
+    OrderRole, OwnedOrder, OwnedOrderRead, PublicCatalogDetailV2, PublicCatalogEntryV2,
     PublicCatalogReadV2, PublicListingQuery, PublicListingSort, PublicListingStateFilter,
     PurchaseCommand, PurchaseCommandService, PurchaseOutcome, PurchaseReceipt, PurchaseStore,
     RepriceV2Command, RepriceV2Outcome, RepriceV2Store,
 };
 use auction_application::core::RequestHash;
 use auction_contracts::PUBLIC_EXPECTED_USER_ID_HEADER;
+use auction_domain::World;
 use auction_domain::consignment::purchase::PurchaseRejection;
 use auction_domain::consignment::{
     ListingMode, ListingPrice, ListingVersion, OrderDeliveryStage, OrderKind, OrderLegStage,
@@ -61,7 +62,7 @@ fn core() -> OrderCore {
         kind: OrderKind::Sale,
         listing_id: LISTING,
         equipment_id: EQUIPMENT,
-        world: ListingWorld::Main,
+        world: World::Main,
         stages: OrderStages {
             order_state: OrderState::AwaitingPayment,
             delivery: OrderDeliveryStage::Prepared,
@@ -718,7 +719,7 @@ async fn public_catalog_v2_parses_new_filters_and_sorts_with_strict_defaults() {
     assert_eq!(full_wire.status, 200, "{}", full_wire.body);
     let taken = catalog.take();
     let [full] = taken.as_slice() else { panic!("应记录全量查询") };
-    assert_eq!(full.world, Some(ListingWorld::Main));
+    assert_eq!(full.world, Some(World::Main));
     assert_eq!(full.mode, Some(ListingMode::Consigned));
     assert_eq!(full.state, Some(PublicListingStateFilter::Available));
     assert!(full.allow_offers);

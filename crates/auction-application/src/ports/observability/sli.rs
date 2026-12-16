@@ -2,6 +2,7 @@
 
 use std::{future::Future, pin::Pin, time::Duration};
 
+use auction_domain::World;
 use auction_time::Timestamp;
 
 /// 完成窗口固定七天；未完成慢速代理另作当前积压快照。
@@ -10,25 +11,6 @@ pub const SLI_WINDOW_SECONDS: i64 = 7 * 24 * 60 * 60;
 pub const SLI_CANDIDATE_LIMIT: usize = 10_000;
 /// 慢速代理当前积压的固定 flow 标签。
 pub const SLI_SLOW_PROXY_FLOW: &str = "slow_proxy_execution";
-
-/// 指标支持的固定世界集合。
-#[derive(Debug, Clone, Copy)]
-pub enum SliWorld {
-    Main,
-    Isekai,
-}
-
-impl SliWorld {
-    /// 顺序只用于固定快照槽位。
-    pub const ALL: [Self; 2] = [Self::Main, Self::Isekai];
-    /// 世界标签不接受任意数据库字符串。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Main => "main",
-            Self::Isekai => "isekai",
-        }
-    }
-}
 
 /// 容量观测按逻辑命令区分；自动反击事实不增加命令数。
 #[derive(Debug, Clone, Copy)]
@@ -203,15 +185,15 @@ pub struct SliOutbidMargin {
 #[derive(Debug, Clone)]
 pub struct SliSnapshot {
     pub observed_at: Timestamp,
-    /// 槽位依次对应 SliWorld::ALL 与 SliBidKind::ALL。
-    pub final_bids: [[SliBidCapacity; SliBidKind::ALL.len()]; SliWorld::ALL.len()],
+    /// 槽位依次对应 World::ALL 与 SliBidKind::ALL。
+    pub final_bids: [[SliBidCapacity; SliBidKind::ALL.len()]; World::ALL.len()],
     /// 每个世界当前尚留在 lot 上的到期慢速代理。
-    pub slow_pending: [SliPending; SliWorld::ALL.len()],
-    /// 槽位依次对应 SliWorld::ALL 与 SliFlow::ALL。
-    pub windows: [[SliFlowWindow; SliFlow::ALL.len()]; SliWorld::ALL.len()],
-    /// 槽位依次对应 SliWorld、SliOutbidChannel 与 SliDeadlineState。
+    pub slow_pending: [SliPending; World::ALL.len()],
+    /// 槽位依次对应 World::ALL 与 SliFlow::ALL。
+    pub windows: [[SliFlowWindow; SliFlow::ALL.len()]; World::ALL.len()],
+    /// 槽位依次对应 World、SliOutbidChannel 与 SliDeadlineState。
     pub outbid: [[[SliOutbidMargin; SliDeadlineState::ALL.len()]; SliOutbidChannel::ALL.len()];
-        SliWorld::ALL.len()],
+        World::ALL.len()],
 }
 
 impl SliSnapshot {

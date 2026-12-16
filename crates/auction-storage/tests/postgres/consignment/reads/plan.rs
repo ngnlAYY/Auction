@@ -2,7 +2,8 @@
 
 use std::io::{Write, stdout};
 
-use auction_application::consignment::{AdminListingQuery, ListingWorld, PrivateListingQuery};
+use auction_application::consignment::{AdminListingQuery, PrivateListingQuery};
+use auction_domain::World;
 use auction_domain::consignment::ListingMode;
 
 use super::fixture::{Fixture, SELLER, batch, private_query, seller};
@@ -59,7 +60,7 @@ async fn postgres_read_access_paths_with_large_history() {
     tx.commit().await.unwrap();
     fixture.sql("ANALYZE").await;
     let filtered = PrivateListingQuery {
-        world: Some(ListingWorld::Main),
+        world: Some(World::Main),
         mode: Some(ListingMode::Direct),
         ..private_query()
     };

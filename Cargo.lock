@@ -318,6 +318,7 @@ name = "auction-observability"
 version = "0.1.11"
 dependencies = [
  "auction-application",
+ "auction-domain",
  "auction-process",
  "auction-time",
  "libc",

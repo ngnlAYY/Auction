@@ -12,6 +12,7 @@ ignored = ["reqwest"]
 
 [dependencies]
 auction-application.workspace = true
+auction-domain.workspace = true
 auction-process.workspace = true
 auction-time.workspace = true
 libc.workspace = true

@@ -1,6 +1,7 @@
 //! 使用 lots_due_slow_idx 读取当前到期调度，保留过期尚未清除的条目。
 
-use auction_application::sli::{SLI_CANDIDATE_LIMIT, SliPending, SliSnapshotError, SliWorld};
+use auction_application::sli::{SLI_CANDIDATE_LIMIT, SliPending, SliSnapshotError};
+use auction_domain::World;
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 
@@ -9,7 +10,7 @@ use super::{candidate_limit, storage, world_index};
 pub(super) async fn read(
     connection: &mut PgConnection,
     now: Timestamp,
-) -> Result<[SliPending; SliWorld::ALL.len()], SliSnapshotError> {
+) -> Result<[SliPending; World::ALL.len()], SliSnapshotError> {
     let rows = sqlx::query(
         "WITH due AS MATERIALIZED (
             SELECT auction_id,slow_due_at FROM public.lots
@@ -29,7 +30,7 @@ pub(super) async fn read(
     if rows.len() > SLI_CANDIDATE_LIMIT {
         return Err(SliSnapshotError::Limited);
     }
-    let mut pending = [SliPending::default(); SliWorld::ALL.len()];
+    let mut pending = [SliPending::default(); World::ALL.len()];
     for row in rows {
         let index = world_index(&row)?;
         let due: Timestamp = row.try_get("slow_due_at").map_err(storage)?;

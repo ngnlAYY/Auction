@@ -20,4 +20,4 @@ pub use reply_delay::{
 };
 pub use topic::{ForumTopicScanMeasure, ForumTopicScanMode, ForumTopicScanOutcome};
 pub use wait::{MailLock, MailLockOutcome, WaitOutcome};
-pub use world::{ForumWorld, MailWorld};
+pub use world::ForumWorld;

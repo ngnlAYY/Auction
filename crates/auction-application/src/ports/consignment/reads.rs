@@ -5,7 +5,7 @@ use std::str::FromStr;
 use auction_domain::consignment::{
     FeeBps, ListingEquipmentIdentity, ListingMode, ListingPrice, ListingState, ListingVersion,
 };
-use auction_domain::{CommandId, LotId, UserId, valid_text};
+use auction_domain::{CommandId, LotId, UserId, World, valid_text};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -15,27 +15,6 @@ use crate::ports::consignment::equipment::RegistrationReplayCrypto;
 use crate::ports::consignment::errors::{ConsignmentError, ConsignmentFuture};
 use crate::ports::consignment::projection::PrivateListingView;
 use crate::ports::core::valid_page_window;
-
-auction_domain::closed_enum! {
-    /// 寄售查询的世界闭集。
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum ListingWorld {
-        Main => "main",
-        Isekai => "isekai",
-    }
-}
-
-impl FromStr for ListingWorld {
-    type Err = ConsignmentError;
-
-    fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        match raw {
-            "main" => Ok(Self::Main),
-            "isekai" => Ok(Self::Isekai),
-            _ => Err(ConsignmentError::InvalidQuery),
-        }
-    }
-}
 
 auction_domain::closed_enum! {
     /// 公开寄售目录可筛选的挂单状态闭集。
@@ -250,7 +229,7 @@ impl ListingNameQuery {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicListingQuery {
     pub window: ListingPageWindow,
-    pub world: Option<ListingWorld>,
+    pub world: Option<World>,
     pub mode: Option<ListingMode>,
     /// 可选的公开状态筛选。
     pub state: Option<PublicListingStateFilter>,
@@ -272,7 +251,7 @@ pub struct PublicListingQuery {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PrivateListingQuery {
     pub window: ListingPageWindow,
-    pub world: Option<ListingWorld>,
+    pub world: Option<World>,
     pub mode: Option<ListingMode>,
     pub state: Option<ListingState>,
 }

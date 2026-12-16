@@ -7,11 +7,11 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    ConsignmentError, ListingBusinessRejection, ListingWorld, OrderQuery, OrderRole, OwnedOrder,
-    OwnedOrderRead,
+    ConsignmentError, ListingBusinessRejection, OrderQuery, OrderRole, OwnedOrder, OwnedOrderRead,
 };
 use auction_contracts::{OrderKindV2, OrderRoleV2, OrderV2};
 use auction_domain::UserId;
+use auction_domain::World;
 use auction_domain::consignment::{OrderKind, OrderState};
 use axum::Router;
 use axum::extract::rejection::PathRejection;
@@ -86,7 +86,7 @@ fn order_query(uri: &Uri) -> Result<OrderQuery, ConsignmentError> {
     Ok(OrderQuery {
         window: input::page_window(&query)?,
         role,
-        world: input::enum_filter::<ListingWorld>(&query, "world")?,
+        world: input::enum_filter::<World>(&query, "world")?,
         state,
     })
 }

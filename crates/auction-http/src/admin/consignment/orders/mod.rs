@@ -11,13 +11,14 @@ use std::time::Duration;
 
 use auction_application::consignment::{
     AdminOrder, AdminOrderQuery, AdminOrderRead, ConsignmentError, ListingBusinessRejection,
-    ListingPageWindow, ListingReadPage, ListingWorld, OrderAdminService, OrderEvidence,
+    ListingPageWindow, ListingReadPage, OrderAdminService, OrderEvidence,
 };
 use auction_application::core::diagnostics::SafeErrorKind;
 use auction_contracts::{
     AdminOrderV2, ListingPage, OrderEvidenceItemV2, OrderEvidencePageV2, OrderKindV2,
 };
 use auction_domain::UserId;
+use auction_domain::World;
 use auction_domain::consignment::{OrderKind, OrderState};
 use axum::Router;
 use axum::extract::rejection::PathRejection;
@@ -134,7 +135,7 @@ fn list_query(uri: &Uri) -> Result<AdminOrderQuery, ConsignmentError> {
         .transpose()?;
     Ok(AdminOrderQuery {
         window: window(&query)?,
-        world: filter::<ListingWorld>(query.get("world").map(String::as_str))?,
+        world: filter::<World>(query.get("world").map(String::as_str))?,
         state,
     })
 }

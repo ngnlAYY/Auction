@@ -2,11 +2,12 @@
 
 use auction_application::consignment::{
     ListingCategoryFilter, ListingCredentialError, ListingEquipmentLevel, ListingMaxLevel,
-    ListingNameQuery, ListingPageWindow, ListingRegistrationAvailability, ListingWorld,
-    ListingWorlds, OwnedListingReadV2, PublicCatalogReadV2, PublicListingQuery, PublicListingRead,
+    ListingNameQuery, ListingPageWindow, ListingRegistrationAvailability, ListingWorlds,
+    OwnedListingReadV2, PublicCatalogReadV2, PublicListingQuery, PublicListingRead,
     PublicListingSort, PublicListingStateFilter, RegistrationInput, RegistrationReplayCrypto,
     RegistrationRequestMac, WrappedRegistrationReplayKey,
 };
+use auction_domain::World;
 use auction_domain::consignment::{ListingMode, ListingReason, ListingState};
 use auction_time::Duration;
 use uuid::Uuid;
@@ -186,10 +187,7 @@ async fn postgres_public_filters_world_mode_category_and_literal_names() {
     let fixture = Fixture::new().await;
     let [a, b, c] = catalog_fixture(&fixture).await;
     let cases = [
-        (
-            PublicListingQuery { world: Some(ListingWorld::Main), ..public_query() },
-            vec![a.id, c.id],
-        ),
+        (PublicListingQuery { world: Some(World::Main), ..public_query() }, vec![a.id, c.id]),
         (PublicListingQuery { mode: Some(ListingMode::Consigned), ..public_query() }, vec![b.id]),
         (
             PublicListingQuery {

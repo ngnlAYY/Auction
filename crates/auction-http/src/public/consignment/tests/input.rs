@@ -1,6 +1,7 @@
 //! 公开目录与本人列表的查询解析和分页回显：v2 目录与本人列表共用这些入口。
 
-use auction_application::consignment::{ConsignmentError, ListingReadPage, ListingWorld};
+use auction_application::consignment::{ConsignmentError, ListingReadPage};
+use auction_domain::World;
 use auction_domain::consignment::{ListingMode, ListingState};
 use axum::http::Uri;
 use serde_json::json;
@@ -122,7 +123,7 @@ fn page_limits_and_literal_filters_parse_and_echo_the_requested_window() {
     let query =
         public_query(&uri(&format!("world=isekai&mode=consigned&category={category}&q={q}")))
             .expect("目录筛选");
-    assert_eq!(query.world, Some(ListingWorld::Isekai));
+    assert_eq!(query.world, Some(World::Isekai));
     assert_eq!(query.mode, Some(ListingMode::Consigned));
     assert_eq!(query.category.as_ref().expect("分类").as_slice(), ["水".repeat(42) + "ab"]);
     assert_eq!(
@@ -134,7 +135,7 @@ fn page_limits_and_literal_filters_parse_and_echo_the_requested_window() {
     assert_eq!(query.category.as_ref().expect("分类").as_slice(), ["Cloth", "Staff"]);
 
     let query = private_query(&uri("world=main&mode=direct&state=expired")).expect("本人筛选");
-    assert_eq!(query.world, Some(ListingWorld::Main));
+    assert_eq!(query.world, Some(World::Main));
     assert_eq!(query.mode, Some(ListingMode::Direct));
     assert_eq!(query.state, Some(ListingState::Expired));
 }

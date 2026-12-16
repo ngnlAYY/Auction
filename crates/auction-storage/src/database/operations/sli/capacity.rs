@@ -5,9 +5,8 @@ use std::collections::BTreeMap;
 use auction_application::auction::{
     CREATE_PROXY_COMMAND_KIND, PLACE_BID_COMMAND_KIND, SLOW_PROXY_COMMAND_KIND,
 };
-use auction_application::sli::{
-    SLI_CANDIDATE_LIMIT, SliBidCapacity, SliBidKind, SliSnapshotError, SliWorld,
-};
+use auction_application::sli::{SLI_CANDIDATE_LIMIT, SliBidCapacity, SliBidKind, SliSnapshotError};
+use auction_domain::World;
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -20,7 +19,7 @@ const COMMAND_KINDS: [&str; SliBidKind::ALL.len()] =
 pub(super) async fn read(
     connection: &mut PgConnection,
     window: Window,
-) -> Result<[[SliBidCapacity; SliBidKind::ALL.len()]; SliWorld::ALL.len()], SliSnapshotError> {
+) -> Result<[[SliBidCapacity; SliBidKind::ALL.len()]; World::ALL.len()], SliSnapshotError> {
     // LIMIT 位于 kind/replay 过滤之前，避免沿时间索引无限跳过无关事件。
     let candidates = window
         .all(
@@ -85,7 +84,7 @@ pub(super) async fn read(
         let first = commands.entry((world, kind, command)).or_insert(at);
         *first = (*first).min(at);
     }
-    let mut capacity = [[SliBidCapacity::default(); SliBidKind::ALL.len()]; SliWorld::ALL.len()];
+    let mut capacity = [[SliBidCapacity::default(); SliBidKind::ALL.len()]; World::ALL.len()];
     let mut seconds = BTreeMap::<_, u64>::new();
     let rate_since = window
         .now

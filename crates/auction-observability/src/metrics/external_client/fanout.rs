@@ -34,8 +34,9 @@ mod tests {
     };
 
     use auction_application::external_metrics::{
-        ExternalMetricsEvent, ExternalMetricsObserver, MailOperation, MailWorld,
+        ExternalMetricsEvent, ExternalMetricsObserver, MailOperation,
     };
+    use auction_domain::World;
 
     use super::ExternalMetricsFanout;
 
@@ -56,7 +57,7 @@ mod tests {
             Arc::clone(&second) as Arc<dyn ExternalMetricsObserver>,
         ]);
         fanout.observe(ExternalMetricsEvent::MailRequestStarted {
-            world: MailWorld::Main,
+            world: World::Main,
             operation: MailOperation::Inbox,
         });
         assert_eq!(first.0.load(Ordering::Relaxed), 1);

@@ -104,10 +104,7 @@ pub fn record_error(
 /// 输出经过安全投影的事件；供日志门在窗口首条或未启用去重时调用。
 pub fn emit_safe_diagnostic(diagnostic: &SafeDiagnostic<'_>) {
     let SafeDiagnostic { level, safe_kind, kind, phase, context } = diagnostic;
-    let world = context.world.map(|world| match world {
-        SettlementWorld::Main => "main",
-        SettlementWorld::Isekai => "isekai",
-    });
+    let world = context.world.map(SettlementWorld::as_str);
     let disposition = context.disposition.map(DiagnosticDisposition::label);
     macro_rules! emit {
         ($level:expr) => {
