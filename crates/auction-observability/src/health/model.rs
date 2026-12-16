@@ -165,6 +165,7 @@ pub struct TracingHealth {
 
 impl TracingHealth {
     /// 校验 tracing 计数、时间和错误码的组合，避免把损坏状态展示为健康。
+    #[must_use]
     pub fn validate(&self) -> bool {
         if self.dropped_span_count < 0
             || self.export_failure_count < 0

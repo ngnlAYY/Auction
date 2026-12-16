@@ -33,6 +33,7 @@ pub struct AdminCreateAuctionCommand {
 
 impl AdminCreateAuctionCommand {
     /// 校验不依赖数据库状态的命令字段。
+    #[must_use]
     pub fn validate(&self) -> bool {
         let auction_id = self.auction_id.as_uuid();
         // 新场次必须可由两版 Public 与公开事件读取；违反契约的命令在写入前拒绝。

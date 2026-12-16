@@ -135,6 +135,7 @@ pub struct AdminCredentialDeleteResult {
 
 impl AdminCredentialDeleteResult {
     /// 校验删除结果，不依赖已删除的凭据行。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.credential_id.is_nil() && self.state_version > 1
     }
@@ -149,6 +150,7 @@ pub struct AdminCredentialCommandResult {
 
 impl AdminCredentialCommandResult {
     /// 校验命令结果的互斥形状和安全投影。
+    #[must_use]
     pub fn validate(&self) -> bool {
         matches!((&self.credential, &self.deleted), (Some(credential), None) if credential.validate())
             || matches!((&self.credential, &self.deleted), (None, Some(deleted)) if deleted.validate())

@@ -106,6 +106,7 @@ pub struct AdminUser {
 
 impl AdminUser {
     /// 校验 owner 返回的用户投影。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.id.is_nil()
             && valid_text(&self.username, 256)
@@ -152,6 +153,7 @@ pub struct AdminUserBlacklistHistoryEntry {
 
 impl AdminUserBlacklistHistoryEntry {
     /// 校验历史记录不携带内部 actor 或敏感材料，且时间与原因可安全展示。
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_text(&self.public_reason, 1024) && valid_time(self.blacklisted_at)
     }
@@ -167,6 +169,7 @@ pub struct AdminUserListItem {
 
 impl AdminUserListItem {
     /// 校验历史最多返回最近十条，并保持数据库的倒序排列。
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.user.validate()
             && self.blacklist_count >= 0
@@ -190,6 +193,7 @@ pub struct AdminUserListRequest {
 
 impl AdminUserListRequest {
     /// 校验筛选文本和有限数字分页。
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_optional_text(self.name.as_deref(), 256, true)
             && valid_page_window(
@@ -211,6 +215,7 @@ pub struct AdminUserPage {
 
 impl AdminUserPage {
     /// 校验筛选命中、页大小和 username/id 稳定排序。
+    #[must_use]
     pub fn validate(&self, request: &AdminUserListRequest) -> bool {
         request.validate()
             && self.total >= 0

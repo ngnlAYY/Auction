@@ -27,6 +27,7 @@ pub struct WorkerMailCredentialCheckRequest {
 
 impl WorkerMailCredentialCheckRequest {
     /// 凭据 ID 非空且期望版本为正。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.credential_id.is_nil() && self.expected_state_version > 0
     }

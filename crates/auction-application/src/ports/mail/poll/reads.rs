@@ -27,6 +27,7 @@ pub struct MailPollReadSummary {
 
 impl MailPollReadSummary {
     /// 无效身份不得进入持久队列或直接 MID 读取路径。
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_text(&self.external_mail_id, 256)
             && matches!(self.world_id.as_str(), "main" | "isekai")

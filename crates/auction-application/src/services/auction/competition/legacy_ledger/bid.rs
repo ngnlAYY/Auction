@@ -66,6 +66,7 @@ impl LegacyAcceptedBidTransition {
         })
     }
 
+    #[must_use]
     pub(super) fn validate(&self, lot_id: Uuid, command_id: Uuid) -> bool {
         let bid_id = Uuid::from_bytes(self.bid_id);
         let leader_id = Uuid::from_bytes(self.leader_id);
@@ -128,6 +129,7 @@ impl LegacyBidResult {
         })
     }
 
+    #[must_use]
     pub(super) fn validate(&self, lot_id: Uuid, command_id: Uuid) -> bool {
         if lot_id.is_nil()
             || command_id.is_nil()
@@ -158,6 +160,7 @@ impl LegacyBidResult {
             && self.state_version == last.accepted_state_version
     }
 
+    #[must_use]
     pub(super) fn validate_place_bid(
         &self,
         command: &crate::services::auction::PlaceBidCommand,

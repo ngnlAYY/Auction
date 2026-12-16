@@ -63,6 +63,7 @@ pub struct QuarantineRecheckClaim {
 
 impl QuarantineRecheckClaim {
     /// 校验工作形状。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.work_id.is_nil()
             && !self.quarantine_id.is_nil()

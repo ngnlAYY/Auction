@@ -51,6 +51,7 @@ pub struct AdminAuditListRequest {
 
 impl AdminAuditListRequest {
     /// 校验筛选闭集、时间区间和两种分页形状的边界。
+    #[must_use]
     pub fn validate(&self) -> bool {
         if self.page.is_some() && self.cursor.is_some()
             || self.page_size <= 0
@@ -110,6 +111,7 @@ pub struct AdminAuditRecord {
 
 impl AdminAuditRecord {
     /// 校验存储层返回的枚举、文本和 metadata 对象边界。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.id.is_nil()
             && !self.occurred_at.timestamp_nanos_opt().is_none()
@@ -139,6 +141,7 @@ pub struct AdminAuditPage {
 
 impl AdminAuditPage {
     /// 校验分页结果没有越过应用端口声明的边界。
+    #[must_use]
     pub fn validate(&self, request: &AdminAuditListRequest) -> bool {
         request.validate()
             && self.page == request.page

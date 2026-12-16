@@ -27,6 +27,7 @@ pub struct MailEquipmentDiagnosticContext {
 
 impl MailEquipmentDiagnosticContext {
     /// 在发送请求前核对有界身份，防止把非关联文本写入日志或证据头。
+    #[must_use]
     pub fn validate(&self) -> bool {
         safe_text(&self.mailbox_key, 256)
             && matches!(self.world_id.as_str(), "main" | "isekai")
@@ -106,6 +107,7 @@ pub struct MailEquipmentDiagnosticSnapshot {
 
 impl MailEquipmentDiagnosticSnapshot {
     /// 校验版本、枚举和留存状态矩阵，禁止任意说明文本或敏感内容进入投影。
+    #[must_use]
     pub fn validate(&self) -> bool {
         let detail_valid = match (self.category, self.detail_code.as_deref()) {
             (MailEquipmentDiagnosticCategory::ProtocolDrift, Some(value))

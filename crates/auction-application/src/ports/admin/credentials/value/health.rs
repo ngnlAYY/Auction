@@ -19,6 +19,7 @@ pub struct AdminCredentialHealthScope {
 
 impl AdminCredentialHealthScope {
     /// 校验计数和时间不会以负数、溢出或无来源状态进入 Admin dashboard。
+    #[must_use]
     pub fn validate(&self) -> bool {
         let total = self
             .active_count
@@ -48,6 +49,7 @@ pub struct AdminCredentialHealthSnapshot {
 
 impl AdminCredentialHealthSnapshot {
     /// 校验范围唯一性和有界计数；聚合行的顺序属于展示，不参与本值对象的不变量。
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.observed_at.timestamp_nanos_opt().is_some()
             && self.last_admin_change_at.is_none_or(|value| value.timestamp_nanos_opt().is_some())

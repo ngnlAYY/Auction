@@ -89,6 +89,7 @@ pub struct SettlementReturnListRequest {
 
 impl SettlementReturnListRequest {
     /// 校验有界查询与闭集筛选。
+    #[must_use]
     pub fn validate(&self) -> bool {
         (1..=MAX_SETTLEMENT_RETURN_PAGE_SIZE).contains(&self.limit)
             && (0..=MAX_SETTLEMENT_RETURN_OFFSET).contains(&self.offset)

@@ -47,6 +47,7 @@ pub struct MoogleMailSendRequest {
 }
 
 impl MoogleMailSendRequest {
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.message.validate()
             && self.credits >= 0

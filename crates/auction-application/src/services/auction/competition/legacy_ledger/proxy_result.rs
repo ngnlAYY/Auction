@@ -178,6 +178,7 @@ impl LegacyProxyResult {
         bid.validate(lot_id, command_id) && bid.facts == self.facts
     }
 
+    #[must_use]
     pub(super) fn validate_create_proxy(
         &self,
         command: &crate::services::auction::CreateProxyCommand,
@@ -198,6 +199,7 @@ impl LegacyProxyResult {
             && self.facts[0].mechanism == LegacyBidMechanism::Proxy
     }
 
+    #[must_use]
     pub(super) fn validate_lower_proxy(
         &self,
         command: &crate::services::auction::LowerProxyCommand,

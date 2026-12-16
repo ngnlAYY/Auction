@@ -29,6 +29,7 @@ auction_domain::redacted_debug!(AdminCredentialRuntimeRecord {
 
 impl AdminCredentialRuntimeRecord {
     /// 校验 Worker 读取的内部 scope、密文信封和稳定排序字段。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.id.is_nil()
             && self.state_version > 0

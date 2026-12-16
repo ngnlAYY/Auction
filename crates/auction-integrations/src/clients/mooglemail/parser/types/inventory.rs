@@ -19,6 +19,7 @@ pub struct MoogleMailInventorySnapshot {
 }
 
 impl MoogleMailInventorySnapshot {
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.observed_at.timestamp_nanos_opt().is_some()
             && self.equipment_ids.len() <= 100_000

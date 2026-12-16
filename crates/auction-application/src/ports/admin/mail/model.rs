@@ -28,6 +28,7 @@ pub struct AdminMailPollState {
 
 impl AdminMailPollState {
     /// 校验轮询状态的时间、版本和文本边界，避免损坏状态进入 Admin surface。
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_text(&self.mailbox_key, MAX_ADMIN_MAILBOX_KEY_BYTES)
             && valid_optional_text(self.cursor_value.as_deref(), 1024, true)
@@ -57,6 +58,7 @@ pub struct AdminMailPollerSnapshot {
 
 impl AdminMailPollerSnapshot {
     /// 校验轮询器摘要的时间、版本和文本边界。
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_text(&self.mailbox_key, MAX_ADMIN_MAILBOX_KEY_BYTES)
             && self.last_poll_at.timestamp_nanos_opt().is_some()
@@ -78,6 +80,7 @@ pub struct AdminMailDashboardSnapshot {
 
 impl AdminMailDashboardSnapshot {
     /// 校验观察时间、数量上限和 mailbox_key 唯一性。
+    #[must_use]
     pub fn validate(&self) -> bool {
         if self.observed_at.timestamp_nanos_opt().is_none()
             || self.pollers.len() > MAX_ADMIN_MAIL_POLLER_COUNT
@@ -178,6 +181,7 @@ pub struct AdminMailIntakeSummary {
 
 impl AdminMailIntakeSummary {
     /// 校验摘要只包含允许展示的稳定字段。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.id.is_nil()
             && valid_text(&self.mailbox_key, MAX_ADMIN_MAILBOX_KEY_BYTES)
@@ -214,6 +218,7 @@ pub struct AdminMailIntakeMetadata {
 
 impl AdminMailIntakeMetadata {
     /// 校验 JSON 决定元数据的固定字段闭集，不把未知键传播到 DTO。
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.added_count >= 0
             && self.existing_count >= 0
@@ -246,6 +251,7 @@ pub struct AdminMailIntakeDelivery {
 
 impl AdminMailIntakeDelivery {
     /// 校验 delivery 只暴露可供 Admin 重发/对账使用的稳定字段。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.id.is_nil()
             && matches!(self.operation.as_str(), "send" | "return" | "take")
@@ -288,6 +294,7 @@ pub struct AdminMailIntakePage {
 
 impl AdminMailIntakePage {
     /// 校验存储适配器没有越过请求的分页与投影边界。
+    #[must_use]
     pub fn validate(&self, request: &AdminMailIntakeFilter) -> bool {
         request.validate().is_ok()
             && self.page == request.page

@@ -56,6 +56,7 @@ auction_domain::redacted_debug!(WorkerEquipmentReadRequest |v| {
 
 impl WorkerEquipmentReadRequest {
     /// 世界闭集与 URL 长度边界；与 control 请求体上限一起保证有界。
+    #[must_use]
     pub fn validate(&self) -> bool {
         matches!(self.world_id.as_str(), "main" | "isekai")
             && !self.equipment_url.is_empty()
@@ -151,6 +152,7 @@ pub struct WorkerSentLookupRequest {
 }
 
 impl WorkerSentLookupRequest {
+    #[must_use]
     pub fn validate(&self) -> bool {
         matches!(self.world.as_str(), "main" | "isekai")
             && auction_domain::valid_text(&self.recipient, 256)
@@ -183,6 +185,7 @@ impl WorkerSentLookupCandidate {
     /// 恢复核对用这些值判断“未证明发送”是否仍可能已在远端出现；字段口径必须与本地
     /// `DeliverySendExpectation`/`ManualSentEvidence` 相同，否则损坏或越界的详情会被下游
     /// 当作“不是本投递”，从而放行失败或重试，可能重复外部写入（不变量 4、6）。
+    #[must_use]
     pub fn validate(&self) -> bool {
         matches!(self.world.as_str(), "main" | "isekai")
             && auction_domain::valid_text(&self.external_mail_id, 64)
@@ -228,6 +231,7 @@ impl WorkerSentLookupResponse {
     /// 闭集），未知值直接拒绝，避免任意文本进入 CLI 证据；未通过完整校验的详情也不能进入
     /// 恢复核对，否则越界值会放大内存，或让已发送的邮件被当作不存在并放行失败/重试
     /// （不变量 4、6）。
+    #[must_use]
     pub fn validate_for_world(&self, world: &str) -> bool {
         matches!(world, "main" | "isekai")
             && matches!(
@@ -273,6 +277,7 @@ pub struct WorkerRecoveryMailRef {
 }
 
 impl WorkerRecoveryMailRef {
+    #[must_use]
     pub fn validate(&self) -> bool {
         matches!(self.world.as_str(), "main" | "isekai")
             && auction_domain::valid_positive_decimal(&self.external_mail_id, 64)
@@ -289,6 +294,7 @@ pub struct WorkerRecoveryForumTarget {
 }
 
 impl WorkerRecoveryForumTarget {
+    #[must_use]
     pub fn validate(&self) -> bool {
         matches!(self.world.as_str(), "main" | "isekai")
             && auction_domain::valid_positive_decimal(&self.thread_id, 32)
@@ -318,6 +324,7 @@ pub struct WorkerRecoveryScanRequest {
 }
 
 impl WorkerRecoveryScanRequest {
+    #[must_use]
     pub fn validate(&self) -> bool {
         let valid_worlds = |worlds: &[String]| {
             worlds.len() <= 2
@@ -403,6 +410,7 @@ pub struct WorkerRecoveryScanResponse {
 
 impl WorkerRecoveryScanResponse {
     /// 稳定形状校验；任何不可验证的响应都按协议不兼容处理。
+    #[must_use]
     pub fn validate(&self) -> bool {
         matches!(self.status.as_str(), "complete" | "truncated" | "partial")
             && self.observed_at.timestamp_nanos_opt().is_some()

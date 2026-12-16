@@ -78,6 +78,7 @@ impl WorkerControlMailProgress {
     }
 
     /// 校验可选能力与快照的字段关联、唯一性和数量边界。
+    #[must_use]
     pub fn validate(&self) -> bool {
         if self.condition != WorkerControlCondition::Available {
             return self.observed_at.is_none() && self.pollers.is_empty();
@@ -108,6 +109,7 @@ impl WorkerControlExternalAccounts {
     }
 
     /// 校验条件与快照字段关联；`Available` 必须携带合法快照。
+    #[must_use]
     pub fn validate(&self) -> bool {
         if self.condition != WorkerControlCondition::Available {
             return self.status.is_none();

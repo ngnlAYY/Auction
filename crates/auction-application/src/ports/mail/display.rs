@@ -115,6 +115,7 @@ impl MailDisplaySnapshot {
     }
 
     /// 校验展示投影边界和版本闭集。
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.schema_version == MAIL_DISPLAY_SCHEMA_VERSION
             && self.redaction_version == MAIL_DISPLAY_REDACTION_VERSION

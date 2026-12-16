@@ -15,6 +15,7 @@ pub struct DeliverySendCredentialBinding {
 }
 
 impl DeliverySendCredentialBinding {
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.credential_id.is_nil() && self.credential_version > 0 && self.runtime_generation > 0
     }
@@ -38,6 +39,7 @@ pub struct DeliverySendExpectation {
 
 impl DeliverySendExpectation {
     /// 验证规范形状；摘要必须来自消费同一渲染请求的可信传输边界。
+    #[must_use]
     pub fn validate(&self) -> bool {
         matches!(self.world_id.as_str(), "main" | "isekai")
             && crate::ports::admin::valid_mail_player_name(&self.recipient)
@@ -67,6 +69,7 @@ pub struct DeliveryTakeExpectation {
 
 impl DeliveryTakeExpectation {
     /// MID 保持规范正十进制文本，不收窄为数据库整数或推断跨账号唯一。
+    #[must_use]
     pub fn validate(&self) -> bool {
         matches!(self.world_id.as_str(), "main" | "isekai")
             && auction_domain::valid_positive_decimal(&self.external_mail_id, 64)

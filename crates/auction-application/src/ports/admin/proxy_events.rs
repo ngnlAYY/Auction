@@ -81,6 +81,7 @@ pub struct AdminProxyEvent {
 
 impl AdminProxyEvent {
     /// 校验浏览器可见代理历史的闭集字段和身份关系。
+    #[must_use]
     pub fn validate(&self, lot_id: LotId) -> bool {
         !self.command_id.is_nil()
             && !self.authorization_id.is_nil()
@@ -116,6 +117,7 @@ pub struct AdminProxyEventPage {
 
 impl AdminProxyEventPage {
     /// 校验页形状、游标模式和所有安全投影。
+    #[must_use]
     pub fn validate(&self, request: AdminProxyEventListRequest) -> bool {
         let cursor_mode = request.cursor.is_some();
         request.validate()

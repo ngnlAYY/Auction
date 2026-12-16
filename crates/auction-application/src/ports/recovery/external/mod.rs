@@ -61,6 +61,7 @@ pub struct ExternalRecoveryDeliveryExpectation {
 }
 
 impl ExternalRecoveryDeliveryExpectation {
+    #[must_use]
     pub fn validate(&self) -> bool {
         let evidence_shape = match self.evidence {
             ExternalRecoverySendEvidence::Frozen => {
@@ -97,6 +98,7 @@ pub struct ExternalRecoveryForumThread {
 }
 
 impl ExternalRecoveryForumThread {
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.auction_id.is_nil()
             && matches!(self.world_id.as_str(), "main" | "isekai")
@@ -126,6 +128,7 @@ pub struct ExternalRecoveryQuarantineMatch {
 }
 
 impl ExternalRecoveryQuarantineMatch {
+    #[must_use]
     pub fn validate(&self) -> bool {
         // 隔离证据表要求 fence >=1；pending fence=0 的匹配由 CLI 路由到未决阻塞。
         !self.delivery_id.is_nil()
@@ -161,6 +164,7 @@ pub struct ExternalRecoveryUnresolvedBlock {
 }
 
 impl ExternalRecoveryUnresolvedBlock {
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.delivery_id.is_nil()
             && self.fencing_version >= 0

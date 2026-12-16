@@ -25,6 +25,7 @@ pub struct MailScanCheckpointKey {
 
 impl MailScanCheckpointKey {
     /// 闭集校验；无效作用域只能退回内存或完整扫描。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.credential_id.is_nil()
             && self.credential_version > 0

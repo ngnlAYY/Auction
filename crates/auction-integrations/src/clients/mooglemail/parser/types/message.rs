@@ -39,6 +39,7 @@ auction_domain::redacted_debug!(MoogleMailSummary {
 });
 
 impl MoogleMailSummary {
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_opaque_id(&self.external_mail_id)
             && valid_line(&self.sender, 256, false)
@@ -149,6 +150,7 @@ auction_domain::redacted_debug!(MoogleMailMessage |v| {
 
 impl MoogleMailMessage {
     /// 校验 envelope 的稳定字段、不变量和附件唯一性。
+    #[must_use]
     pub fn validate(&self) -> bool {
         if !valid_opaque_id(&self.external_mail_id)
             || self.received_at.timestamp_nanos_opt().is_none()

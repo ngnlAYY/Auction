@@ -29,6 +29,7 @@ auction_domain::redacted_debug!(MoogleMailSentSummary {
 });
 
 impl MoogleMailSentSummary {
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_opaque_id(&self.external_mail_id)
             && valid_line(&self.recipient, 256, false)
@@ -79,6 +80,7 @@ auction_domain::redacted_debug!(MoogleMailSentContentProof {
 });
 
 impl MoogleMailSentContentProof {
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_opaque_id(&self.external_mail_id)
             && valid_line(&self.recipient, 256, false)
@@ -129,6 +131,7 @@ auction_domain::redacted_debug!(MoogleMailSentSnapshot {
 
 impl MoogleMailSentSnapshot {
     /// 校验 Sent snapshot 的身份、时间和 remaining/collected 矩阵。
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_opaque_id(&self.external_mail_id)
             && valid_line(&self.recipient, 256, false)

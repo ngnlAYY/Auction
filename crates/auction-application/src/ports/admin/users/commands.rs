@@ -28,6 +28,7 @@ pub struct RecoveryBuyerBlacklistCommand {
 
 impl RecoveryBuyerBlacklistCommand {
     /// 校验 recovery 固定命令字段和不含敏感数据的请求摘要。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.command_id.is_nil()
             && !self.request_hash.as_bytes().iter().all(|byte| *byte == 0)
@@ -54,6 +55,7 @@ pub struct RecoveryBuyerBlacklistResult {
 
 impl RecoveryBuyerBlacklistResult {
     /// 校验结果仍然绑定原 recovery/action，且不会把 key 材料带回 Worker。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.command_id.is_nil()
             && !self.recovery_id.is_nil()
@@ -271,6 +273,7 @@ pub struct AdminUserCommandResult {
 
 impl AdminUserCommandResult {
     /// 校验结果投影与可选密文信封。
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.user.validate()
             && self.response_envelope.as_ref().is_none_or(|envelope| {

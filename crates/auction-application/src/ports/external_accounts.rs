@@ -80,6 +80,7 @@ pub struct ExternalAccountStatus {
 
 impl ExternalAccountStatus {
     /// 校验计数、可选时间与维护状态之间的字段关联；不合法快照不得进入 Admin。
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.observed_at.timestamp_nanos_opt().is_some()
             && valid_time(self.mail.last_request_at, self.observed_at)

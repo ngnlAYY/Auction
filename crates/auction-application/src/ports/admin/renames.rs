@@ -26,6 +26,7 @@ pub struct AdminRenameListRequest {
 
 impl AdminRenameListRequest {
     /// 校验用户筛选、名称筛选和有界数字分页。
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.user_id.is_none_or(|id| !id.is_nil())
             && valid_optional_text(self.name.as_deref(), 256, true)
@@ -54,6 +55,7 @@ pub struct AdminRenameRecord {
 
 impl AdminRenameRecord {
     /// 校验追加式改名事实的身份、文本和时间边界。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.id.is_nil()
             && !self.user_id.is_nil()
@@ -78,6 +80,7 @@ pub struct AdminRenamePage {
 
 impl AdminRenamePage {
     /// 校验存储 owner 返回的分页形状、筛选命中和稳定排序。
+    #[must_use]
     pub fn validate(&self, request: &AdminRenameListRequest) -> bool {
         request.validate()
             && self.total >= 0

@@ -28,6 +28,7 @@ pub struct AdminAuctionListRequest {
 
 impl AdminAuctionListRequest {
     /// 校验筛选器和有界分页。
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_optional_text(self.world_id.as_deref(), 64, false)
             && self.status.as_deref().is_none_or(|status| ADMIN_AUCTION_STATUSES.contains(&status))
@@ -50,6 +51,7 @@ pub struct AdminAuctionSummary {
 
 impl AdminAuctionSummary {
     /// 校验列表条目的安全生命周期字段。
+    #[must_use]
     pub fn validate(&self) -> bool {
         let auction = &self.auction;
         !auction.id.is_nil()
@@ -95,6 +97,7 @@ pub struct AdminAuctionPage {
 
 impl AdminAuctionPage {
     /// 校验分页和每个生命周期快照。
+    #[must_use]
     pub fn validate(&self, request: &AdminAuctionListRequest) -> bool {
         request.validate()
             && self.total >= 0

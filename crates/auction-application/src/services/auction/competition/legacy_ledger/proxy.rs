@@ -268,6 +268,7 @@ impl LegacyProxyTransitionRecord {
         })
     }
 
+    #[must_use]
     pub(super) fn validate(&self) -> bool {
         if self.transition_number <= 0
             || self.new_maximum_amount <= 0

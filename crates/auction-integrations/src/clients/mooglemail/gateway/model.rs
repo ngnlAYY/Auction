@@ -62,6 +62,7 @@ auction_domain::redacted_debug!(MoogleMailSentLookupRequest {
 });
 
 impl MoogleMailSentLookupRequest {
+    #[must_use]
     pub fn validate(&self, configured_pages: usize) -> bool {
         auction_domain::valid_text(&self.recipient, 256)
             && auction_domain::valid_text(&self.subject, 512)

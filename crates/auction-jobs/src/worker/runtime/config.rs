@@ -23,6 +23,7 @@ pub struct AuctionScheduleRuntimeConfig {
 }
 
 impl AuctionScheduleRuntimeConfig {
+    #[must_use]
     pub(super) fn validate(&self) -> bool {
         // 周计划的时区、星期、钟点与暂停窗口已由领域构造器校验，这里只复核装配根的其余投影。
         self.enabled

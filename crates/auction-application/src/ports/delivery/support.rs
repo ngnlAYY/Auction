@@ -36,6 +36,7 @@ pub struct PlayerSupportRequest {
 
 impl PlayerSupportRequest {
     /// 校验单一检索入口；UUID 形用户输入与参考编号都必须为规范非零 UUID。
+    #[must_use]
     pub fn validate(&self) -> bool {
         match &self.selector {
             PlayerSupportSelector::User(value) => valid_user_selector(value),

@@ -83,6 +83,7 @@ pub struct AdminLotUpdateSnapshot {
 
 impl AdminLotUpdateSnapshot {
     /// 校验锁内跨表投影，避免把错误归属或无效策略版本带入履约义务。
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.lot.validate()
             // 状态闭集复用领域稳定名称表；新增/改名状态时这里不会静默漂移。

@@ -91,6 +91,7 @@ pub struct MailPollConsignmentCandidate {
 
 impl MailPollConsignmentCandidate {
     /// 候选必须与同封通用解析结果指向同一身份，且绑定与观察摘要不是占位值。
+    #[must_use]
     pub fn validate(&self) -> bool {
         matches!(self.world_id.as_str(), "main" | "isekai")
             && !self.external_mail_id.is_empty()
@@ -373,6 +374,7 @@ impl MailPollRuntime {
         self.wakeup.notify_one();
     }
 
+    #[must_use]
     pub(in crate::worker) fn validate(&self) -> bool {
         let now = Timestamp::now();
         matches!(self.world_id.as_str(), "main" | "isekai")

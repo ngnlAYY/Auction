@@ -24,6 +24,7 @@ pub struct MoogleMailMessageFields {
 
 impl MoogleMailMessageFields {
     /// 校验字段可以安全编码为 MoogleMail 表单。
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_line(&self.recipient, MAX_RECIPIENT_BYTES, false)
             && valid_line(&self.subject, MAX_SUBJECT_BYTES, false)

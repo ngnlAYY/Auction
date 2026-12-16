@@ -36,6 +36,7 @@ impl AssetArmoryObservation {
     }
 
     /// 校验 ID 闭集与时间边界；不合法观察不得进入报告。
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.observed_at.timestamp_nanos_opt().is_some()
             && self.equipment_ids.len() <= 100_000

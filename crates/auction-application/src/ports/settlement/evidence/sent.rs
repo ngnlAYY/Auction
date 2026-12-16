@@ -20,6 +20,7 @@ pub struct InternalSentCollectionTarget {
 
 impl InternalSentCollectionTarget {
     /// 这里只校验读取参数，关联原 delivery/义务和冻结 COD 由事务 owner 核验。
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_text(&self.external_mail_id, 256)
             && crate::ports::admin::valid_mail_player_name(&self.recipient)
@@ -68,6 +69,7 @@ impl VerifiedMailSentCollectionObservation {
     }
 
     /// 只接纳明确全部领取；原资金化授权还须锁验成功 payload 和唯一义务来源。
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.binding.validate()
             && valid_text(&self.external_mail_id, 256)

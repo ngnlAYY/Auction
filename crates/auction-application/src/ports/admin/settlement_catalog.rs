@@ -18,6 +18,7 @@ pub struct SettlementCatalogRequest {
 }
 
 impl SettlementCatalogRequest {
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.world_id.as_deref().is_none_or(|world| matches!(world, "main" | "isekai"))
             && self.sequence.is_none_or(|sequence| sequence > 0)
@@ -39,6 +40,7 @@ pub struct SettlementCatalogEntry {
 }
 
 impl SettlementCatalogEntry {
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.auction_id.is_nil()
             && matches!(self.world_id.as_str(), "main" | "isekai")
@@ -59,6 +61,7 @@ pub struct SettlementCatalogPage {
 }
 
 impl SettlementCatalogPage {
+    #[must_use]
     pub fn validate(&self, request: &SettlementCatalogRequest) -> bool {
         request.validate()
             && self.total >= 0

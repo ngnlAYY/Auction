@@ -102,6 +102,7 @@ pub struct DeliveryAdminListRequest {
 impl DeliveryAdminListRequest {
     /// 校验有界查询，避免 Admin 端通过未限制的 offset 扫描整个 outbox。
     /// 所有筛选都是精确值；自由文本只允许已裁剪、无控制字符且有上限的单个值。
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_page_window(
             self.limit,

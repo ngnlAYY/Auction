@@ -39,6 +39,7 @@ pub(super) struct SettlementDeliveryIntent {
 
 impl SettlementDeliveryIntent {
     /// 按义务种类校验完整闭集组合，流拍与撤拍返还必须单独发送原装备。
+    #[must_use]
     pub(super) fn validate(&self) -> bool {
         if self.obligation_id.is_nil()
             || self.operation != "send"

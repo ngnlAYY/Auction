@@ -49,6 +49,7 @@ pub struct DispositionManifest {
 
 impl DispositionManifest {
     /// 校验可进入处置准备的最小形状；不在此替代 适配器的逐项预检。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.external_mail_id.is_empty()
             && !self.sender.is_empty()
@@ -95,6 +96,7 @@ pub struct DispositionWorkClaim {
 
 impl DispositionWorkClaim {
     /// 校验存储适配器返回的工作形状。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.work_id.is_nil()
             && !self.final_decision_id.is_nil()

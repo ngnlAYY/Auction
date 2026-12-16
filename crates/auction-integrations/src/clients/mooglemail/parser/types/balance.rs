@@ -14,6 +14,7 @@ pub struct MoogleMailBalanceSnapshot {
 }
 
 impl MoogleMailBalanceSnapshot {
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.credits >= 0 && self.observed_at.timestamp_nanos_opt().is_some()
     }

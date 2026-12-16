@@ -87,6 +87,7 @@ impl DispositionRequest {
     }
 
     /// 构造后自检。
+    #[must_use]
     pub fn validate(&self) -> bool {
         let target = self.target();
         !target.final_decision_id.is_nil()

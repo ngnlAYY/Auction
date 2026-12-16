@@ -45,6 +45,7 @@ pub struct MailPollSkipCommand {
 
 impl MailPollSkipCommand {
     /// 校验命令边界；失败即拒绝，不修正任何字段。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.command_id.is_nil()
             && self.attachments_acknowledged

@@ -61,6 +61,7 @@ pub struct MailPollProgressSnapshot {
 
 impl MailPollProgressSnapshot {
     /// 校验跨进程观测的闭集、字段关联和时间边界；不接受任意文本游标。
+    #[must_use]
     pub fn validate(&self, observed_at: Timestamp) -> bool {
         let has_mail_stage = matches!(
             self.stage,

@@ -37,6 +37,7 @@ impl DeliverySendIntervals {
     }
 
     /// 配置边界严格拒绝越界，不静默缩短等待。
+    #[must_use]
     pub fn is_valid(&self) -> bool {
         self.values().iter().all(|(_, seconds)| *seconds <= 86_400)
     }

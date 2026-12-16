@@ -94,6 +94,7 @@ pub struct MailScanPageObservation {
 }
 
 impl MailScanPageObservation {
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.credential_id.is_nil()
             && self.credential_version > 0

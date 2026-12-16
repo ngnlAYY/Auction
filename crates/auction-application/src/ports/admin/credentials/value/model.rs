@@ -86,6 +86,7 @@ pub struct AdminCredential {
 
 impl AdminCredential {
     /// 校验 storage 返回的投影，防止未知 kind、scope 或非法版本进入 HTTP。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.id.is_nil()
             && valid_text(&self.label, 256)
@@ -116,6 +117,7 @@ pub struct AdminCredentialListRequest {
 
 impl AdminCredentialListRequest {
     /// 校验闭集筛选和有界数字分页。
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_page_window(
             self.limit,
@@ -137,6 +139,7 @@ pub struct AdminCredentialPage {
 
 impl AdminCredentialPage {
     /// 校验页边界、筛选命中和稳定排序。
+    #[must_use]
     pub fn validate(&self, request: &AdminCredentialListRequest) -> bool {
         request.validate()
             && self.total >= 0

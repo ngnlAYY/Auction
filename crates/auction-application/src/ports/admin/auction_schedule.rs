@@ -28,6 +28,7 @@ pub struct AdminUpdateAuctionScheduleCommand {
 
 impl AdminUpdateAuctionScheduleCommand {
     /// 校验不依赖数据库状态的命令字段。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.command_id.is_nil()
             && !self.auction_id.is_nil()
@@ -67,6 +68,7 @@ pub struct AdminAuctionScheduleSnapshot {
 
 impl AdminAuctionScheduleSnapshot {
     /// 验证策略快照、调度记录和 Admin 投影来自同一份严格有序计划。
+    #[must_use]
     pub fn validate(&self) -> bool {
         let auction = &self.summary.auction;
         self.summary.validate()

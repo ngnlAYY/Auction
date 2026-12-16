@@ -56,6 +56,7 @@ impl MailPollClaim {
     /// 校验存储适配器返回的租约边界，防止错误状态进入远程请求路径。
     /// `paused` 只表示领取时的自动调度状态；管理员手动触发可以在不改变该状态的情况下
     /// 执行一次轮询，因此这里不能把暂停本身视为租约无效。
+    #[must_use]
     pub fn validate(&self) -> bool {
         valid_text(&self.mailbox_key, 256)
             && valid_text(&self.worker_id, 256)
@@ -98,6 +99,7 @@ pub enum MailPollCompletion {
 
 impl MailPollIntake {
     /// 校验入站事实的闭集、摘要、JSON 对象和时间边界。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.id.is_nil()
             && valid_text(&self.external_mail_id, 512)
@@ -137,6 +139,7 @@ pub struct MailPollBatch {
 
 impl MailPollBatch {
     /// 校验批次必须与领取的邮箱和租约对应，且整批才能进入同一数据库事务。
+    #[must_use]
     pub fn validate(&self, claim: &MailPollClaim) -> bool {
         if !claim.validate()
             || self.mailbox_key != claim.mailbox_key

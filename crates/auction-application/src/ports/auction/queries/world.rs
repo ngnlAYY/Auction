@@ -15,6 +15,7 @@ pub struct WorldSnapshot {
 
 impl WorldSnapshot {
     /// 校验数据库与命令账本返回的业务世界安全投影。
+    #[must_use]
     pub fn validate(&self) -> bool {
         matches!(self.id.as_str(), "main" | "isekai")
             && matches!(self.availability.as_str(), "available" | "degraded" | "unavailable")

@@ -22,6 +22,7 @@ pub struct ReturnTakeClaim {
 
 impl ReturnTakeClaim {
     /// 校验存储适配器返回的形状：接管非空、动作只能是 Take，工作领取本身合法。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.intake_id.is_nil()
             && self.work.action == DispositionAction::Take

@@ -29,6 +29,7 @@ pub struct RealtimeEventListRequest {
 
 impl RealtimeEventListRequest {
     /// 校验有界筛选与分页；事件 payload 不属于该查询边界。
+    #[must_use]
     pub fn validate(&self) -> bool {
         auction_domain::valid_optional_text(self.stream_key.as_deref(), 256, false)
             && auction_domain::valid_optional_text(self.kind.as_deref(), 128, false)
@@ -85,6 +86,7 @@ pub struct RealtimeLagListRequest {
 
 impl RealtimeLagListRequest {
     /// 校验有界的 lag 查询。
+    #[must_use]
     pub fn validate(&self) -> bool {
         auction_domain::valid_optional_text(self.stream_prefix.as_deref(), 256, false)
             && auction_domain::valid_optional_text(self.consumer_key.as_deref(), 128, false)
@@ -126,6 +128,7 @@ pub struct RealtimeFailureWater {
 
 impl RealtimeFailureWater {
     /// 校验计数、最早时间和最新错误码之间的一致性。
+    #[must_use]
     pub fn validate(&self) -> bool {
         if self.count < 0
             || self.oldest_at.is_some_and(|value| value.timestamp_nanos_opt().is_none())
@@ -154,6 +157,7 @@ pub struct RealtimeDashboardSnapshot {
 
 impl RealtimeDashboardSnapshot {
     /// 校验观察时间、全量及明细 lag 数值和稳定排序，防止损坏投影进入 dashboard。
+    #[must_use]
     pub fn validate(&self) -> bool {
         if self.observed_at.timestamp_nanos_opt().is_none()
             || self.total_lag < 0
@@ -201,6 +205,7 @@ pub struct RealtimeFailureListRequest {
 
 impl RealtimeFailureListRequest {
     /// 校验 failure 筛选和分页边界。
+    #[must_use]
     pub fn validate(&self) -> bool {
         auction_domain::valid_optional_text(self.stream_key.as_deref(), 256, false)
             && auction_domain::valid_optional_text(self.consumer_key.as_deref(), 128, false)
@@ -256,6 +261,7 @@ pub struct RealtimeReplayCommand {
 
 impl RealtimeReplayCommand {
     /// 校验 replay 的幂等标识、审计关联和公共 payload 边界。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.command_id.is_nil()
             && !self.failure_id.is_nil()

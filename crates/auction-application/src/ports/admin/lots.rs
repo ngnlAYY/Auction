@@ -74,6 +74,7 @@ pub struct AdminLotSummary {
 
 impl AdminLotSummary {
     /// 校验跨表投影、来源闭集和慢速代理状态的形状。
+    #[must_use]
     pub fn validate(&self) -> bool {
         if self.id.is_nil()
             || self.auction_id.is_nil()
@@ -155,6 +156,7 @@ pub struct AdminLotPage {
 
 impl AdminLotPage {
     /// 校验分页边界、拍卖归属和安全投影。
+    #[must_use]
     pub fn validate(&self, request: AdminLotListRequest) -> bool {
         request.validate()
             && self.auction.id.as_uuid() == request.auction_id.as_uuid()

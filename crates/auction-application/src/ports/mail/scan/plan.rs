@@ -35,6 +35,7 @@ pub struct MailScanWatermark {
 
 impl MailScanWatermark {
     /// 空 ID、前导零、非十进制或非法时间都不能进入水位比较。
+    #[must_use]
     pub fn validate(&self) -> bool {
         numeric_mail_scan_id(&self.mail_id).is_some()
             && self.observed_at.timestamp_nanos_opt().is_some()
@@ -65,6 +66,7 @@ impl MailScanAnchor {
     }
 
     /// 锚点必须是无前导零的十进制 MID；时间可缺失（持久游标只知道 MID）。
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.numeric().is_some()
             && self.observed_at.is_none_or(|time| time.timestamp_nanos_opt().is_some())
@@ -82,6 +84,7 @@ pub struct MailScanCheckpoint {
 
 impl MailScanCheckpoint {
     /// 无效水位不能驱动增量读取；时间必须可表示。
+    #[must_use]
     pub fn validate(&self) -> bool {
         // 增量轮会把水位推进到最近一次完整校验之后，二者没有全局先后关系。
         self.watermark.as_ref().is_none_or(MailScanWatermark::validate)

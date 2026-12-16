@@ -51,6 +51,7 @@ pub enum InternalEvidencePurpose {
 
 impl InternalEvidencePurpose {
     /// 仅校验身份形状；数据库仍必须核验具体 claim、租约与稳定命令。
+    #[must_use]
     pub fn validate(&self) -> bool {
         match self {
             Self::SettlementClaim { obligation_id, claim_token, claim_fencing, .. } => {
@@ -132,6 +133,7 @@ pub struct InternalEvidenceRequest {
 
 impl InternalEvidenceRequest {
     /// 只检查请求形状，不替代业务 claim 或资金运维授权。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.operation_id.is_nil()
             && self.purpose.validate()
@@ -160,6 +162,7 @@ pub struct MailAccountEvidenceBinding {
 
 impl MailAccountEvidenceBinding {
     /// 校验绑定形状与规范摘要；真实性由持有会话的集成边界负责。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.credential_id.is_nil()
             && self.credential_version > 0
@@ -272,6 +275,7 @@ impl SettlementInternalEvidenceSnapshot {
     }
 
     /// 结构及交叉绑定校验；时效必须另以数据库 clock_timestamp 复核。
+    #[must_use]
     pub fn validate(&self) -> bool {
         !self.operation_id.is_nil()
             && self.purpose.validate()

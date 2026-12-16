@@ -49,6 +49,7 @@ pub struct HeartbeatCommand {
 
 impl HeartbeatCommand {
     /// 校验身份闭集、递增序列、TTL 和安全 JSON 对象。
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.service_name.role() == self.process_role
             && valid_text(&self.instance_id, 128)
@@ -266,6 +267,7 @@ pub struct Heartbeat {
 
 impl Heartbeat {
     /// 校验数据库返回的安全投影；details 不在 dashboard 快照中读取。
+    #[must_use]
     pub fn validate(&self) -> bool {
         self.service_name.role() == self.process_role
             && valid_text(&self.instance_id, 128)
