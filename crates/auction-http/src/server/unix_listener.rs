@@ -13,7 +13,6 @@ use std::{
     os::unix::{
         ffi::OsStrExt,
         fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-        io::AsRawFd,
     },
     path::{Path, PathBuf},
     time::Duration,
@@ -241,18 +240,14 @@ fn acquire_instance_lock(runtime_directory: &Path, lock_file_name: &str) -> io::
     {
         return Err(invalid("Unix listener 单实例锁不满足安全约束"));
     }
-    // SAFETY: fd 来自仍由当前函数持有的 regular file；flock 不修改 Rust 管理的内存。
-    let result = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-    if result != 0 {
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() == Some(libc::EWOULDBLOCK)
-            || error.raw_os_error() == Some(libc::EAGAIN)
-        {
-            return Err(invalid("Unix listener 已由其他进程占用"));
+    // 标准库的非阻塞独占锁在 Linux 上即 flock(LOCK_EX | LOCK_NB)，锁随打开文件描述存续。
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(fs::TryLockError::WouldBlock) => Err(invalid("Unix listener 已由其他进程占用")),
+        Err(fs::TryLockError::Error(error)) => {
+            Err(with_context(error, "获取 Unix listener 单实例锁失败"))
         }
-        return Err(with_context(error, "获取 Unix listener 单实例锁失败"));
     }
-    Ok(lock)
 }
 
 async fn prepare_socket_path(path: &Path) -> io::Result<()> {

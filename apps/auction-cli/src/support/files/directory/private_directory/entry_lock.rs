@@ -23,14 +23,12 @@ pub(super) fn lock_directory_entries(directory: &File) -> anyhow::Result<File> {
     }
     // SAFETY：openat 成功，descriptor 由当前调用独占拥有。
     let lock = unsafe { File::from_raw_fd(descriptor) };
+    // 标准库的阻塞独占锁在 Linux 上即 flock(LOCK_EX)；被信号打断时重试，与原先的循环一致。
     loop {
-        // SAFETY：lock 持有的描述符在调用期间有效；flock 不接收指针。
-        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } == 0 {
-            return Ok(lock);
-        }
-        let error = std::io::Error::last_os_error();
-        if error.kind() != ErrorKind::Interrupted {
-            return Err(error).context("取得私有目录变更锁失败");
+        match lock.lock() {
+            Ok(()) => return Ok(lock),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error).context("取得私有目录变更锁失败"),
         }
     }
 }
