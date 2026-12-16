@@ -132,6 +132,8 @@ auction_domain::redacted_debug!(ForumTopicScan |v| {
 pub enum ForumReplyPhase {
     Normal,
     Final,
+    /// 预览期：回帖只收录不生效；只用于扫描节奏，延迟指标仍归入未知阶段。
+    Preview,
     Unknown,
 }
 
@@ -141,8 +143,14 @@ impl ForumReplyPhase {
         match status.as_bytes() {
             b"live" => Self::Normal,
             b"final" => Self::Final,
+            b"preview" => Self::Preview,
             _ => Self::Unknown,
         }
+    }
+
+    /// 是否按临近时刻收紧扫描间隔：Final 看最早 lot 有效截止，预览期看计划开拍时刻。
+    pub const fn tightens_scan_cadence(self) -> bool {
+        matches!(self, Self::Final | Self::Preview)
     }
 }
 
@@ -418,6 +426,10 @@ pub trait ForumReplyStore: Send + Sync {
         &self,
         auction_id: AuctionId,
     ) -> ApplicationFuture<'_, Option<Timestamp>>;
+
+    /// 读取预览期场次的计划开拍时刻，用于临近开拍时收紧扫描节奏；场次不在预览期时返回 None。
+    /// 只影响读取节奏，回帖是否生效仍由 [`Self::begin_command`] 在拍卖锁内裁决。
+    fn pre_open_deadline(&self, auction_id: AuctionId) -> ApplicationFuture<'_, Option<Timestamp>>;
 
     /// 读取当前权威拍卖快照，用于竞价命令提交后刷新所有目录页。
     fn load_current_snapshot(

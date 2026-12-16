@@ -449,7 +449,8 @@ fn reply_delay_phase(phase: ForumReplyPhase) -> ReplyDelayPhase {
     match phase {
         ForumReplyPhase::Normal => ReplyDelayPhase::Normal,
         ForumReplyPhase::Final => ReplyDelayPhase::Final,
-        ForumReplyPhase::Unknown => ReplyDelayPhase::Unknown,
+        // 预览期的回帖只收录不生效，不属于导入延迟 SLA 的任何阶段。
+        ForumReplyPhase::Preview | ForumReplyPhase::Unknown => ReplyDelayPhase::Unknown,
     }
 }
 

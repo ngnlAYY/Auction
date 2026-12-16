@@ -30,8 +30,8 @@ use fixed_posts::{
 use identity::resolve_bidder_postgres;
 use queries::{
     claim_published_topics_postgres, command_outcomes_postgres,
-    earliest_live_lot_deadline_postgres, lot_targets_postgres, reply_cursor_postgres,
-    reply_intake_postgres,
+    earliest_live_lot_deadline_postgres, lot_targets_postgres, pre_open_deadline_postgres,
+    reply_cursor_postgres, reply_intake_postgres,
 };
 use subscribe::subscribe_notify_postgres;
 use validation::{
@@ -198,6 +198,15 @@ impl ForumReplyStore for DatabaseStore {
                 return Err(storage_error("论坛回帖截止查询参数无效"));
             }
             earliest_live_lot_deadline_postgres(self, auction_id).await
+        })
+    }
+
+    fn pre_open_deadline(&self, auction_id: AuctionId) -> ApplicationFuture<'_, Option<Timestamp>> {
+        Box::pin(async move {
+            if auction_id.is_nil() {
+                return Err(storage_error("论坛回帖拍卖标识无效"));
+            }
+            pre_open_deadline_postgres(self, auction_id).await
         })
     }
 

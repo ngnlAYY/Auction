@@ -222,6 +222,21 @@ pub(super) async fn earliest_live_lot_deadline_postgres(
     .sql_context("读取论坛回帖最早 lot 截止失败")
 }
 
+pub(super) async fn pre_open_deadline_postgres(
+    store: &DatabaseStore,
+    auction_id: AuctionId,
+) -> Result<Option<auction_time::Timestamp>, ApplicationError> {
+    // 只在预览期返回：开拍后该行不再匹配，扫描节奏回到常规轮询或 Final 收紧。
+    let scheduled_open_at = sqlx::query_scalar::<_, Option<auction_time::Timestamp>>(
+        "SELECT scheduled_open_at FROM public.auctions WHERE id = $1 AND status = 'preview'",
+    )
+    .bind(auction_id.as_uuid())
+    .fetch_optional(store.pool())
+    .await
+    .sql_context("读取论坛回帖计划开拍时刻失败")?;
+    Ok(scheduled_open_at.flatten())
+}
+
 pub(super) async fn reply_intake_postgres(
     store: &DatabaseStore,
     auction_id: AuctionId,

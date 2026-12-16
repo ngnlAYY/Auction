@@ -1,7 +1,8 @@
-//! 下一轮主题扫描时刻：Final 阶段按最早有效截止收紧读取间隔。
+//! 下一轮主题扫描时刻：Final 阶段按最早有效截止、预览期按计划开拍时刻收紧读取间隔。
 
 use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, diagnostic_id};
+use auction_application::forum::ForumReplyPhase;
 
 use super::super::ForumReplyRuntime;
 use super::super::completion::repository_error;
@@ -23,30 +24,40 @@ pub(super) async fn completed_scan_times(
     Ok((completed_at, next_scan_at))
 }
 
-/// 计算下一次导入时刻；非 Final 阶段或没有有效截止时使用常规轮询间隔。
+/// 计算下一次导入时刻；Final 与预览期之外的阶段，或读不到对应时刻时，使用常规轮询间隔。
 pub(super) async fn next_scan_at(
     runtime: &ForumReplyRuntime,
     topic: &auction_application::forum::ForumReplyTopic,
     completed_at: auction_time::Timestamp,
     poll_interval: auction_time::Duration,
 ) -> Result<auction_time::Timestamp, ApplicationError> {
-    let interval = if topic.reply_phase == auction_application::forum::ForumReplyPhase::Final {
-        match runtime.store.earliest_live_lot_deadline(topic.auction_id).await? {
-            Some(earliest_deadline) => {
-                final_scan_interval(completed_at, earliest_deadline, poll_interval)
+    let interval = match topic.reply_phase {
+        ForumReplyPhase::Final => {
+            match runtime.store.earliest_live_lot_deadline(topic.auction_id).await? {
+                Some(earliest_deadline) => {
+                    final_scan_interval(completed_at, earliest_deadline, poll_interval)
+                }
+                None => poll_interval,
             }
-            None => poll_interval,
         }
-    } else {
-        poll_interval
+        ForumReplyPhase::Preview => {
+            match runtime.store.pre_open_deadline(topic.auction_id).await? {
+                Some(scheduled_open_at) => {
+                    pre_open_scan_interval(completed_at, scheduled_open_at, poll_interval)
+                }
+                None => poll_interval,
+            }
+        }
+        ForumReplyPhase::Normal | ForumReplyPhase::Unknown => poll_interval,
     };
     completed_at
         .checked_add_signed(interval)
         .ok_or_else(|| repository_error("论坛下一次扫描时间超出可表示范围"))
 }
 
-/// 失败重试或同轮重复领取后的下一次扫描时刻；`final_cadence` 由调用方按阶段与错误码判定。
+/// 失败重试或同轮重复领取后的下一次扫描时刻；`tight_cadence` 由调用方按阶段与错误码判定。
 ///
+/// 预览期临近开拍时同样沿用收紧节奏，失败不能把“只收录”的最后一次扫描推到常规轮询之后。
 /// Final 阶段沿用与成功扫描相同的收紧节奏：一次可重试失败（例如竞价序列化冲突留下的
 /// pending 账本）或同轮重复领取，都不能把截止前的回帖推迟到常规轮询之后，否则导入时已过
 /// 截止会按 `auction_closed` 拒绝。截止读取失败时退回常规轮询；这里只改变读取节奏，不改变
@@ -56,9 +67,9 @@ pub(in crate::worker::forum::reply) async fn retry_scan_at(
     topic: &auction_application::forum::ForumReplyTopic,
     failed_at: auction_time::Timestamp,
     poll_interval: auction_time::Duration,
-    final_cadence: bool,
+    tight_cadence: bool,
 ) -> Option<auction_time::Timestamp> {
-    if !final_cadence {
+    if !tight_cadence {
         return failed_at.checked_add_signed(poll_interval);
     }
     match next_scan_at(runtime, topic, failed_at, poll_interval).await {
@@ -104,9 +115,51 @@ fn final_scan_interval(
     }
 }
 
+/// 预览期临近计划开拍时沿用 Final 的收紧公式：最后一次“只收录”扫描与开拍之间的窗口随之
+/// 缩到最短间隔，开拍前发出的回帖基本都在开拍前登记为不生效。计划时刻已过超过一个常规
+/// 间隔仍未开拍（例如同世界前一场尚未结束）时退回常规轮询，不长期高频读取远端。
+/// 这里只改变读取节奏，回帖是否生效仍由命令账本入口在拍卖锁内裁决。
+fn pre_open_scan_interval(
+    completed_at: auction_time::Timestamp,
+    scheduled_open_at: auction_time::Timestamp,
+    poll_interval: auction_time::Duration,
+) -> auction_time::Duration {
+    if completed_at.signed_duration_since(scheduled_open_at) > poll_interval {
+        return poll_interval;
+    }
+    final_scan_interval(completed_at, scheduled_open_at, poll_interval)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pre_open_scan_interval_tightens_until_opening_is_long_overdue() {
+        let completed_at = auction_time::Timestamp::parse_from_rfc3339("2026-11-04T10:00:00Z")
+            .unwrap_or_else(|error| panic!("时间应合法: {error:?}"));
+        let poll = auction_time::Duration::minutes(5);
+        let minimum = auction_time::Duration::seconds(FINAL_SCAN_MINIMUM_INTERVAL_SECONDS);
+
+        // 距计划开拍还有一小时：常规轮询。
+        let far = completed_at + auction_time::Duration::minutes(60);
+        assert_eq!(pre_open_scan_interval(completed_at, far, poll), poll);
+
+        // 距计划开拍 60 秒：按 1/6 收紧到 10 秒。
+        let near = completed_at + auction_time::Duration::seconds(60);
+        assert_eq!(
+            pre_open_scan_interval(completed_at, near, poll),
+            auction_time::Duration::seconds(10)
+        );
+
+        // 计划时刻刚过、生命周期尚未提交开拍：保持最短间隔。
+        let just_passed = completed_at - auction_time::Duration::seconds(30);
+        assert_eq!(pre_open_scan_interval(completed_at, just_passed, poll), minimum);
+
+        // 计划时刻已过超过一个常规间隔仍在预览：退回常规轮询。
+        let overdue = completed_at - auction_time::Duration::minutes(6);
+        assert_eq!(pre_open_scan_interval(completed_at, overdue, poll), poll);
+    }
 
     #[test]
     fn final_scan_interval_tightens_near_earliest_deadline() {

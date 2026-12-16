@@ -1,7 +1,7 @@
 //! 主题扫描失败的持久处置：失败码收敛、未知写入门禁与重试排期。
 
 use auction_application::core::ApplicationError;
-use auction_application::forum::{ForumReplyPhase, ForumReplyTopic, ForumWriteProgress};
+use auction_application::forum::{ForumReplyTopic, ForumWriteProgress};
 use auction_time::Timestamp;
 
 use super::ForumReplyRuntime;
@@ -54,13 +54,14 @@ pub(super) async fn record_topic_failure_code(
         failure_code
     };
     // 不变量：只调整重试排期，失败码与未知写入门禁不变。未知写入维持常规轮询，
-    // 只读对账不随 Final 放大；其余 Final 失败按收紧节奏重读，避免截止前回帖迟到。
-    let final_cadence =
-        topic.reply_phase == ForumReplyPhase::Final && failure_code != "write_unknown";
-    let retry_at = retry_scan_at(runtime, &topic, failed_at, poll_interval, final_cadence)
+    // 只读对账不随 Final 放大；其余 Final 失败按收紧节奏重读，避免截止前回帖迟到，
+    // 预览期失败同理，避免开拍前的回帖拖到开拍后才登记。
+    let tight_cadence =
+        topic.reply_phase.tightens_scan_cadence() && failure_code != "write_unknown";
+    let retry_at = retry_scan_at(runtime, &topic, failed_at, poll_interval, tight_cadence)
         .await
         .ok_or(WorkerError::InvalidForumConfiguration)?;
     runtime.store.fail_topic_scan(topic, failed_at, retry_at, failure_code.to_owned()).await?;
     write_progress.confirm_write();
-    Ok(final_cadence.then_some(retry_at))
+    Ok(tight_cadence.then_some(retry_at))
 }

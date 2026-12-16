@@ -3,7 +3,7 @@
 use auction_application::forum::{
     FORUM_PRE_OPEN_REJECTION_CODE, ForumBidCommandRecord, ForumCommandStatus, ForumPublishedLayout,
     ForumPublishedThread, ForumRenderedPost, ForumRenderedThread, ForumReplyIntake,
-    ForumReplyStore, ForumSyncStore,
+    ForumReplyPhase, ForumReplyStore, ForumSyncStore,
 };
 use auction_domain::{AuctionId, AuctionStatus, SettlementWorld};
 use auction_time::{Duration, Timestamp};
@@ -290,6 +290,7 @@ async fn postgres_visible_preview_seeds_claims_publishes_and_transitions() {
     .expect("领取已发布 Preview 主题");
     assert_eq!(reply_topics.len(), 1);
     assert_eq!(reply_topics[0].auction_id.as_uuid(), preview_id);
+    assert_eq!(reply_topics[0].reply_phase, ForumReplyPhase::Preview);
 
     // 取消已发布的 Preview 场次后，reply 循环仍应能领取并读取终态快照以刷新帖子为 Cancelled。
     let mut cancel_tx = pool.begin().await.expect("开启取消测试事务");
@@ -414,6 +415,19 @@ async fn postgres_preview_replies_are_recorded_and_stay_rejected_after_opening()
         (ForumCommandStatus::Rejected, false, false)
     );
 
+    // 预览期能读到计划开拍时刻，供临近开拍时收紧扫描节奏。
+    let scheduled_open_at: Timestamp = scalar(
+        pool,
+        "SELECT scheduled_open_at FROM public.auctions WHERE id = $1",
+        auction_uuid,
+        "读取计划开拍时刻",
+    )
+    .await;
+    let deadline = ForumReplyStore::pre_open_deadline(&store, auction_id)
+        .await
+        .expect("读取预览期计划开拍时刻");
+    assert_eq!(deadline, Some(scheduled_open_at));
+
     let mut open_tx = pool.begin().await.expect("开启开拍测试事务");
     sqlx::query(
         "UPDATE public.auctions
@@ -437,6 +451,10 @@ async fn postgres_preview_replies_are_recorded_and_stay_rejected_after_opening()
     let intake =
         ForumReplyStore::reply_intake(&store, auction_id).await.expect("读取开拍后的导入阶段");
     assert_eq!(intake, ForumReplyIntake::Open);
+    let deadline = ForumReplyStore::pre_open_deadline(&store, auction_id)
+        .await
+        .expect("读取开拍后的计划开拍时刻");
+    assert_eq!(deadline, None, "开拍后不再按开拍时刻收紧节奏");
     let after_open =
         ForumReplyStore::begin_command(&store, early).await.expect("开拍后重扫预览期回帖");
     assert_eq!(

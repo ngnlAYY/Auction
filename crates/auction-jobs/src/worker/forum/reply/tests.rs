@@ -352,6 +352,15 @@ impl ForumReplyStore for FakeReplyStore {
         Box::pin(async move { Ok(Some(deadline)) })
     }
 
+    fn pre_open_deadline(
+        &self,
+        _auction_id: AuctionId,
+    ) -> ApplicationFuture<'_, Option<Timestamp>> {
+        // 与 Final 截止共用同一时刻：60 秒后。
+        let scheduled_open_at = self.earliest_deadline;
+        Box::pin(async move { Ok(Some(scheduled_open_at)) })
+    }
+
     fn load_current_snapshot(
         &self,
         auction_id: AuctionId,
@@ -1089,7 +1098,7 @@ async fn preview_replies_are_recorded_without_reaching_the_bid_port() {
     let auction_id = AuctionId::new();
     let store = Arc::new(
         FakeReplyStore::new(
-            vec![row(topic(auction_id, ForumReplyPhase::Unknown), base_time())],
+            vec![row(topic(auction_id, ForumReplyPhase::Preview), base_time())],
             Vec::new(),
         )
         .with_bidder(1_500)
@@ -1110,6 +1119,27 @@ async fn preview_replies_are_recorded_without_reaching_the_bid_port() {
     assert_eq!((begun[0].command_kind.as_str(), begun[0].lot_code.as_str()), ("bid", "A01"));
     assert!(commands.amounts.lock().unwrap().is_empty(), "预览期回帖不得到达竞价端口");
     assert!(store.finished.lock().unwrap().is_empty());
+}
+
+/// 预览期距计划开拍 60 秒时，下一次扫描排在 10 秒后并提前唤醒论坛循环，而不是等满常规的
+/// 300 秒：最后一次“只收录”扫描贴近开拍，开拍前的回帖不会拖到开拍后才登记成有效出价。
+#[tokio::test(start_paused = true)]
+async fn preview_scan_tightens_before_the_scheduled_opening() {
+    let auction_id = AuctionId::new();
+    let store = Arc::new(
+        FakeReplyStore::new(
+            vec![row(topic(auction_id, ForumReplyPhase::Preview), base_time())],
+            Vec::new(),
+        )
+        .in_preview(),
+    );
+    let worker = reply_worker(store.clone(), FakeTopicReader::default());
+
+    let outcome = run_reply_cycle(&worker).await;
+
+    assert!(outcome.result.is_ok());
+    assert_eq!(store.persisted(auction_id), (at(Duration::from_secs(10)), None));
+    assert_eq!(outcome.earliest_final_scan, Some(Duration::from_secs(10)));
 }
 
 /// 按帖子 ID 保存远端内容的写入替身；读写顺序记入与存储替身共享的事件表，编辑会更新远端。

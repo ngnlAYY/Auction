@@ -1,11 +1,12 @@
-//! 论坛回帖一轮：领取、按主题处理与跨轮的 Final 唤醒排期；失败处置见 `failure.rs`。
+//! 论坛回帖一轮：领取、按主题处理与跨轮的 Final 唤醒排期（预览期临近开拍的收紧排期同样
+//! 记入其中）；失败处置见 `failure.rs`。
 
 use std::collections::{HashMap, HashSet};
 
 use auction_application::core::diagnostics::{
     DiagnosticContext, DiagnosticError, SafeErrorKind, diagnostic_id,
 };
-use auction_application::forum::{ForumReplyPhase, ForumWriteProgress};
+use auction_application::forum::ForumWriteProgress;
 use auction_domain::AuctionId;
 use auction_time::{Duration, Timestamp};
 
@@ -269,10 +270,10 @@ where
             // 处理其他主题耗时超过 Final 间隔时会重领到它，释放时仍须沿用 Final 节奏，
             // 不能推到常规轮询之后；未知写入维持常规轮询。
             let scanned_at = worker.clock.now();
-            let final_cadence = topic.reply_phase == ForumReplyPhase::Final
+            let tight_cadence = topic.reply_phase.tightens_scan_cadence()
                 && topic.content_last_error_code.as_deref() != Some("write_unknown");
             let next_scan_at =
-                retry_scan_at(runtime, &topic, scanned_at, poll_interval, final_cadence)
+                retry_scan_at(runtime, &topic, scanned_at, poll_interval, tight_cadence)
                     .await
                     .ok_or(WorkerError::InvalidForumConfiguration)
                     .inspect_err(|error| {
@@ -323,7 +324,7 @@ where
                         );
                     })?;
             }
-            final_scans.record(diagnostic_auction_id, final_cadence.then_some(next_scan_at));
+            final_scans.record(diagnostic_auction_id, tight_cadence.then_some(next_scan_at));
             break;
         }
         processed += 1;
@@ -349,10 +350,10 @@ where
             .await
             {
                 Ok(Ok(next_scan_at)) => {
-                    // 只有 Final 阶段收紧的排期才提前唤醒；离开 Final 的主题回到常规轮询节奏，
+                    // 只有收紧节奏的阶段（Final 与预览期）才提前唤醒；其余主题回到常规轮询节奏，
                     // 与失败、重复领取路径一样移除旧提示，作废排期不会让循环多跑空轮。
                     let final_scan =
-                        next_scan_at.filter(|_| topic.reply_phase == ForumReplyPhase::Final);
+                        next_scan_at.filter(|_| topic.reply_phase.tightens_scan_cadence());
                     final_scans.record(diagnostic_auction_id, final_scan);
                 }
                 Ok(Err(error)) => {
