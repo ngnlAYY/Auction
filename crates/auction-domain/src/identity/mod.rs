@@ -16,6 +16,9 @@ macro_rules! typed_id {
         pub struct $name(Uuid);
 
         impl $name {
+            /// 生成随机标识。不实现 `Default`：缺省值应是确定值，随机标识不能由
+            /// `unwrap_or_default()` 或结构更新语法悄悄造出来（不变量 6）。
+            #[expect(clippy::new_without_default, reason = "随机标识不提供 Default，见上方说明")]
             pub fn new() -> Self {
                 Self(Uuid::new_v4())
             }
@@ -32,12 +35,6 @@ macro_rules! typed_id {
 
             pub fn is_nil(self) -> bool {
                 self.0.is_nil()
-            }
-        }
-
-        impl Default for $name {
-            fn default() -> Self {
-                Self::new()
             }
         }
 
