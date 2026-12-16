@@ -1,7 +1,7 @@
 //! PostgreSQL 装备 key 密文信封的统一只读 owner；写入仍在 Admin/MoogleMail intake 权威事务内。
 //! 运行时读取共享同一列集合、结构校验和缺行语义，避免 Public 与 Worker 各自复制 secret SQL。
 
-use auction_domain::{EquipmentId, EquipmentKeyEnvelope};
+use auction_domain::{EquipmentId, EquipmentKeyEnvelope, World};
 use sqlx::{Row, postgres::PgRow};
 
 use crate::database::TrackedPool;
@@ -133,7 +133,7 @@ fn map_stored_equipment_secret(
     })?;
 
     if stored_equipment_id.is_nil()
-        || !matches!(world_id.as_str(), "main" | "isekai")
+        || !World::is_code(world_id.as_str())
         || external_equipment_id.is_empty()
         || external_equipment_id != external_equipment_id.trim()
         || external_equipment_id.chars().any(char::is_control)

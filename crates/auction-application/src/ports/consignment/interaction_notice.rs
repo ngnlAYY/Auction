@@ -3,7 +3,7 @@
 //! 通知只走 `consignment_notice` 通用 Send 投递，正文在业务事务内按安全摘要冻结；
 //! 严禁写入装备链接、登录 key 或寄件预约码。
 
-use auction_domain::CommandId;
+use auction_domain::{CommandId, World};
 use uuid::Uuid;
 
 use crate::errors::diagnostics::{
@@ -56,7 +56,7 @@ pub fn interaction_notice_delivery_command(
     body: String,
 ) -> Result<MailDeliveryCommand, ConsignmentError> {
     if notice_id.is_nil()
-        || !matches!(world, "main" | "isekai")
+        || !World::is_code(world)
         || !auction_domain::valid_text(recipient, 256)
         || interaction_notice_subject(result_code).is_none()
         || !valid_notification_body(Some(&body))

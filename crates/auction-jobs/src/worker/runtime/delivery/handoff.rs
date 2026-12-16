@@ -11,6 +11,7 @@ use auction_application::delivery::{
 };
 use auction_application::operations::ExternalWriteActivity;
 use auction_application::runtime_switches::RuntimeSwitches;
+use auction_domain::World;
 use auction_observability::WorkerResult;
 use auction_time::TimeDelta;
 
@@ -404,7 +405,7 @@ pub(super) async fn release_unstarted_delivery_with_activity<C: Clock>(
             .get("world")
             .and_then(serde_json::Value::as_str)
             .filter(|world| {
-                matches!(*world, "main" | "isekai")
+                World::is_code(world)
                     && claim.payload.get("operation").and_then(serde_json::Value::as_str)
                         == Some("send")
             })

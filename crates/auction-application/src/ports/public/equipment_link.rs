@@ -1,6 +1,6 @@
 //! 公开页面和论坛拍卖主题查看游戏装备时使用的窄端口和脱敏值对象。
 
-use auction_domain::{EquipmentId, EquipmentKeyEnvelope};
+use auction_domain::{EquipmentId, EquipmentKeyEnvelope, World};
 use uuid::Uuid;
 
 use crate::ports::core::ApplicationFuture;
@@ -18,7 +18,7 @@ impl PublicEquipmentLinkSecret {
     /// 拒绝无法安全构造 HentaVerse 装备链接的持久化投影。
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.equipment_id.is_nil()
-            || !matches!(self.world_id.as_str(), "main" | "isekai")
+            || !World::is_code(self.world_id.as_str())
             || self.external_equipment_id.is_empty()
             || self.external_equipment_id.len() > 32
             || !self.external_equipment_id.bytes().all(|byte| byte.is_ascii_digit())

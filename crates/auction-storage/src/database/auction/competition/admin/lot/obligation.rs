@@ -2,7 +2,7 @@
 
 use auction_application::admin::{AdminLotUpdateCommand, AdminLotUpdateSnapshot};
 use auction_application::core::CompetitionTransactionError;
-use auction_domain::deterministic_uuid;
+use auction_domain::{World, deterministic_uuid};
 use auction_time::Timestamp;
 
 use crate::database::auction::competition::PostgresCompetitionTransaction;
@@ -16,7 +16,7 @@ pub(super) async fn insert_withdrawn_return_obligation_inner(
     now: Timestamp,
 ) -> Result<(), CompetitionTransactionError> {
     let seller = snapshot.lot.seller.as_deref().ok_or(CompetitionTransactionError::InvalidState)?;
-    if !matches!(snapshot.world_id.as_str(), "main" | "isekai") {
+    if !World::is_code(snapshot.world_id.as_str()) {
         return Err(invalid_state("withdrawn-return 世界不在允许集合内"));
     }
     let obligation_id = deterministic_uuid(

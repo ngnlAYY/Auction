@@ -3,8 +3,8 @@
 //! 每合同一次：到期且已证寄出、仍未付才排一封通用投递；派前再验，可能已派零补发。
 //! 提醒是无秘密的通知，走 `consignment_notice` 通用投递，不进专用 outbox。
 
-use auction_domain::CommandId;
 use auction_domain::consignment::recovery::ReminderDecision;
+use auction_domain::{CommandId, World};
 use uuid::Uuid;
 
 use crate::errors::diagnostics::{
@@ -42,9 +42,7 @@ pub fn payment_reminder_delivery_command(
     world: &str,
     recipient: &str,
 ) -> Result<MailDeliveryCommand, ConsignmentError> {
-    if contract_id.is_nil()
-        || !matches!(world, "main" | "isekai")
-        || !auction_domain::valid_text(recipient, 256)
+    if contract_id.is_nil() || !World::is_code(world) || !auction_domain::valid_text(recipient, 256)
     {
         return Err(ConsignmentError::Unavailable);
     }

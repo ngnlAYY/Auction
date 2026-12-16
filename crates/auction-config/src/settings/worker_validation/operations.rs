@@ -1,6 +1,6 @@
 //! 运维告警 Worker 配置的边界校验。
 
-use auction_domain::valid_text;
+use auction_domain::{World, valid_text};
 
 use super::super::{ConfigError, MoogleMailWorkerConfig, OperationsAlertWorkerConfig, Role};
 use crate::settings::secrets::model::AppSecrets;
@@ -45,7 +45,7 @@ pub(crate) fn validate_operations_alert_worker(
             "启用 webhook 通知时必须同时启用扫描",
         ));
     }
-    if !matches!(config.world_id.as_str(), "main" | "isekai") {
+    if !World::is_code(config.world_id.as_str()) {
         return Err(ConfigError::InvalidOperationsAlertConfig("world_id 只能是 main 或 isekai"));
     }
     if role == Role::Worker && config.notify_enabled() && !mooglemail.enabled {

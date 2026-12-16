@@ -2,6 +2,7 @@
 
 use std::{future::Future, pin::Pin};
 
+use auction_domain::World;
 use auction_domain::valid_text as safe_text;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -30,7 +31,7 @@ impl MailEquipmentDiagnosticContext {
     #[must_use]
     pub fn validate(&self) -> bool {
         safe_text(&self.mailbox_key, 256)
-            && matches!(self.world_id.as_str(), "main" | "isekai")
+            && World::is_code(self.world_id.as_str())
             && safe_text(&self.external_mail_id, 512)
             && decimal_identity(&self.external_equipment_id)
             && (1..=1000).contains(&self.attachment_position)

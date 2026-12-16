@@ -2,6 +2,7 @@
 
 use auction_application::core::RepositoryError;
 use auction_application::scheduling::ScheduledRoundSnapshot;
+use auction_domain::World;
 use jiff::civil;
 use jiff_sqlx::ToSqlx;
 
@@ -38,7 +39,7 @@ pub(super) async fn slot_postgres(
     world_id: &str,
     slot_key: &str,
 ) -> Result<Option<ScheduledRoundSnapshot>, RepositoryError> {
-    if !matches!(world_id, "main" | "isekai") || !bootstrap::valid_slot_key(slot_key) {
+    if !World::is_code(world_id) || !bootstrap::valid_slot_key(slot_key) {
         return Err(repository_error("早鸟轮次读取身份无效"));
     }
     sqlx::query(
@@ -58,7 +59,7 @@ pub(super) async fn slot_postgres(
 }
 
 fn validate_key(world_id: &str, local_week: civil::Date) -> Result<(), RepositoryError> {
-    if !matches!(world_id, "main" | "isekai") || local_week.weekday() != civil::Weekday::Monday {
+    if !World::is_code(world_id) || local_week.weekday() != civil::Weekday::Monday {
         return Err(repository_error("周计划读取身份无效"));
     }
     Ok(())

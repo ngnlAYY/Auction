@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use auction_domain::{CommandId, valid_text};
+use auction_domain::{CommandId, World, valid_text};
 use serde::Serialize;
 use thiserror::Error;
 use uuid::Uuid;
@@ -28,7 +28,7 @@ impl AdminWorldSetEnabledCommand {
     /// 校验不依赖数据库状态的闭集字段。
     pub fn validate(&self) -> Result<(), AdminWorldError> {
         if self.command_id.is_nil()
-            || !matches!(self.world_id.as_str(), "main" | "isekai")
+            || !World::is_code(self.world_id.as_str())
             || self.expected_policy_revision <= 0
             || !valid_text(&self.actor_id, 128)
             || self.request_id.as_deref().is_some_and(|value| !valid_text(value, 128))

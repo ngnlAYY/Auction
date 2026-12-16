@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use auction_application::mail::{EquipmentFilterBoundsError, validate_equipment_filter_bounds};
 use auction_application::scheduling::RecurringSchedule;
-use auction_domain::{DataKeyDomain, valid_key_id, valid_text};
+use auction_domain::{DataKeyDomain, World, valid_key_id, valid_text};
 use auction_time::Timestamp;
 use url::Url;
 
@@ -323,7 +323,7 @@ pub(crate) fn validate_mooglemail_world(
     if !valid_text(mailbox_key, 256) {
         return Err(ConfigError::InvalidMoogleMailConfig("mailbox_key 无效"));
     }
-    if !matches!(world_id, "main" | "isekai") {
+    if !World::is_code(world_id) {
         return Err(ConfigError::InvalidMoogleMailConfig("world_id 只能是 main 或 isekai"));
     }
     if sender_allowlist.len() > 1000 {

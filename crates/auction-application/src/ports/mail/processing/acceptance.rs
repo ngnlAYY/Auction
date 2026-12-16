@@ -1,6 +1,6 @@
 //! 邮件拍卖已接受决定的恢复身份和无密钥资产投影。
 
-use auction_domain::{CommandId, valid_text};
+use auction_domain::{CommandId, World, valid_text};
 use auction_time::Timestamp;
 
 use super::{auction::MailAuctionIntakeResult, errors::MailProcessingError};
@@ -23,7 +23,7 @@ impl MailAuctionIntakeLookup {
     /// 拒绝无法绑定原邮件身份的恢复查询。
     pub fn validate(&self) -> Result<(), MailProcessingError> {
         if self.command_id.is_nil()
-            || !matches!(self.world_id.as_str(), "main" | "isekai")
+            || !World::is_code(self.world_id.as_str())
             || !valid_text(&self.mailbox_key, 256)
             || !valid_text(&self.external_mail_id, 512)
             || !valid_text(&self.seller, 256)

@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use auction_domain::SettlementReturnTakeUnknownReason;
+use auction_domain::{SettlementReturnTakeUnknownReason, World};
 use serde_json::json;
 
 use super::MailboxMaintenanceService;
@@ -43,7 +43,7 @@ impl MailboxMaintenanceService {
         world_id: &str,
         deadline: Instant,
     ) -> Result<usize, ApplicationError> {
-        if !matches!(world_id, "main" | "isekai") {
+        if !World::is_code(world_id) {
             return Err(repository_error("维护世界无效"));
         }
         check_deadline(deadline)?;

@@ -2,7 +2,7 @@
 
 use auction_application::auction::{AuctionLifecycleCommand, AuctionPreviewSuccessorPlan};
 use auction_application::core::CompetitionTransactionError;
-use auction_domain::{Auction, EquipmentId, LotId, deterministic_uuid};
+use auction_domain::{Auction, EquipmentId, LotId, World, deterministic_uuid};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -99,7 +99,7 @@ pub(super) async fn apply_cancel_plan_postgres(
             .filter(|value| !value.trim().is_empty() && value == value.trim())
             .ok_or_else(|| invalid_state("取消返还义务缺少卖方 MM 收件人名称"))?;
         let world_id: String = lot.try_get("world_id").map_err(map_sql_error)?;
-        if !matches!(world_id.as_str(), "main" | "isekai") {
+        if !World::is_code(world_id.as_str()) {
             return Err(invalid_state("取消返还义务的世界不在允许集合内"));
         }
         let policy_version: i32 = lot.try_get("policy_version").map_err(map_sql_error)?;

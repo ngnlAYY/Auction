@@ -9,7 +9,7 @@ use auction_application::core::ApplicationError;
 use auction_application::mail::MailDeliveryOrigin;
 use auction_application::settlement::{FundingMutation, SettlementReturnProgress};
 use auction_domain::{
-    SettlementReturnBlocker, SettlementReturnCaseStatus, SettlementReturnPlan, cash_return,
+    SettlementReturnBlocker, SettlementReturnCaseStatus, SettlementReturnPlan, World, cash_return,
 };
 use auction_time::Timestamp;
 use serde_json::json;
@@ -47,7 +47,7 @@ pub(super) async fn activate_due_take_postgres(
     now: Timestamp,
     take_worlds: &[String],
 ) -> Result<Option<SettlementReturnProgress>, ApplicationError> {
-    if take_worlds.iter().any(|world| !matches!(world.as_str(), "main" | "isekai")) {
+    if take_worlds.iter().any(|world| !World::is_code(world.as_str())) {
         return Err(crate::database::repository_error("结算退件 Take 世界参数无效").into());
     }
     crate::database::retry_serializable(

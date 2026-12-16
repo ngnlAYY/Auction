@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use auction_domain::World;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -41,7 +42,7 @@ impl DeliverySendExpectation {
     /// 验证规范形状；摘要必须来自消费同一渲染请求的可信传输边界。
     #[must_use]
     pub fn validate(&self) -> bool {
-        matches!(self.world_id.as_str(), "main" | "isekai")
+        World::is_code(self.world_id.as_str())
             && crate::ports::admin::valid_mail_player_name(&self.recipient)
             && auction_domain::valid_text(&self.subject, 512)
             && self.body_digest != [0; 32]
@@ -71,7 +72,7 @@ impl DeliveryTakeExpectation {
     /// MID 保持规范正十进制文本，不收窄为数据库整数或推断跨账号唯一。
     #[must_use]
     pub fn validate(&self) -> bool {
-        matches!(self.world_id.as_str(), "main" | "isekai")
+        World::is_code(self.world_id.as_str())
             && auction_domain::valid_positive_decimal(&self.external_mail_id, 64)
             && self.credential.as_ref().is_none_or(DeliverySendCredentialBinding::validate)
     }

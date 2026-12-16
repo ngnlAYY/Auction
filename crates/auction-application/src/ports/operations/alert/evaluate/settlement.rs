@@ -1,6 +1,6 @@
 //! 结算面的投递、履约与恢复阈值评估。
 
-use auction_domain::SettlementReturnTakeUnknownReason;
+use auction_domain::{SettlementReturnTakeUnknownReason, World};
 
 use super::super::OperationsAlertError;
 use super::super::assessment::{assess_delivery, assess_fulfillment, assess_recovery};
@@ -303,7 +303,7 @@ pub(super) fn evaluate_recovery(
     let mut worlds = Vec::new();
     let mut available = true;
     for world in &snapshot.worlds {
-        if !matches!(world.world.as_str(), "main" | "isekai")
+        if !World::is_code(world.world.as_str())
             || worlds.iter().any(|value: &String| value == &world.world)
             || world.balance_credits < 0
             || world.evidence_age_seconds < 0

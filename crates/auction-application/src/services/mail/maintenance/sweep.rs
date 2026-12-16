@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use auction_domain::DeliveryId;
+use auction_domain::{DeliveryId, World};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -42,7 +42,7 @@ impl MailboxMaintenanceService {
         deadline: Instant,
         activity: &ExternalWriteActivity,
     ) -> Result<MailboxMaintenanceReport, ApplicationError> {
-        if !matches!(world_id, "main" | "isekai") {
+        if !World::is_code(world_id) {
             return Err(repository_error("维护世界无效"));
         }
         check_deadline(deadline)?;

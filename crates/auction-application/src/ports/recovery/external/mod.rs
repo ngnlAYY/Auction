@@ -12,7 +12,7 @@
 //! - 列表投影不是身份证明，只有详情读取后的完整字段才可产生隔离；
 //! - 同一投递与 fence 的隔离事实只追加一次；重复执行幂等返回既有结果，不新增审计。
 
-use auction_domain::valid_text;
+use auction_domain::{World, valid_text};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -73,7 +73,7 @@ impl ExternalRecoveryDeliveryExpectation {
             }
         };
         !self.delivery_id.is_nil()
-            && matches!(self.world_id.as_str(), "main" | "isekai")
+            && World::is_code(self.world_id.as_str())
             && crate::ports::admin::valid_mail_player_name(&self.recipient)
             && self.subject.as_deref().is_none_or(|subject| valid_text(subject, 512))
             && evidence_shape
@@ -101,7 +101,7 @@ impl ExternalRecoveryForumThread {
     #[must_use]
     pub fn validate(&self) -> bool {
         !self.auction_id.is_nil()
-            && matches!(self.world_id.as_str(), "main" | "isekai")
+            && World::is_code(self.world_id.as_str())
             && auction_domain::valid_positive_decimal(&self.thread_id, 32)
             && self.after_post_number >= 1
     }
@@ -133,7 +133,7 @@ impl ExternalRecoveryQuarantineMatch {
         // 隔离证据表要求 fence >=1；pending fence=0 的匹配由 CLI 路由到未决阻塞。
         !self.delivery_id.is_nil()
             && self.fencing_version > 0
-            && matches!(self.world_id.as_str(), "main" | "isekai")
+            && World::is_code(self.world_id.as_str())
             && auction_domain::valid_positive_decimal(&self.external_mail_id, 64)
             && crate::ports::admin::valid_mail_player_name(&self.recipient)
             && valid_text(&self.subject, 512)

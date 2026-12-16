@@ -21,6 +21,7 @@ use auction_application::recovery::{
     EXTERNAL_RECOVERY_RECEIPT_FORMAT, ExternalRecoveryStore, MAX_EXTERNAL_RECOVERY_DELIVERIES,
 };
 use auction_config::AppConfig;
+use auction_domain::World;
 use auction_storage::DatabaseStore;
 use auction_time::{TimeDelta, Timestamp};
 use serde_json::{Value, json};
@@ -446,7 +447,7 @@ fn configured_mail_worlds(config: &AppConfig) -> anyhow::Result<Vec<String>> {
     }
     let mut worlds = Vec::new();
     for world in config.worker.mooglemail.configured_worlds() {
-        if !matches!(world.world_id.as_str(), "main" | "isekai") {
+        if !World::is_code(world.world_id.as_str()) {
             anyhow::bail!(
                 "MoogleMail 配置的世界 `{}` 不在 main/isekai 闭集内；恢复核对拒绝基于不完整的世界列表运行",
                 world.world_id

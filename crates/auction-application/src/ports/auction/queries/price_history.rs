@@ -1,5 +1,6 @@
 //! Public 成交价格历史查询端口。
 
+use auction_domain::World;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -256,7 +257,7 @@ impl PublicPriceHistoryPage {
 fn valid_price_history_entry(entry: &PublicPriceHistoryEntry) -> bool {
     !entry.lot_id.is_nil()
         && !entry.auction_id.is_nil()
-        && matches!(entry.world_id.as_str(), "main" | "isekai")
+        && World::is_code(entry.world_id.as_str())
         && auction_domain::valid_text(&entry.world_id, 64)
         && entry.auction_sequence > 0
         && entry.ordering_lot_number > 0

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use auction_domain::{SettlementLine, SettlementMode, SettlementObligationKind};
+use auction_domain::{SettlementLine, SettlementMode, SettlementObligationKind, World};
 use auction_time::Timestamp;
 use serde::Serialize;
 use uuid::Uuid;
@@ -43,7 +43,7 @@ impl SettlementDeliveryIntent {
     pub(super) fn validate(&self) -> bool {
         if self.obligation_id.is_nil()
             || self.operation != "send"
-            || !matches!(self.world, "main" | "isekai")
+            || !World::is_code(self.world)
             || !trimmed_non_empty(&self.recipient)
             || self.credits < 0
             || self.cod < 0

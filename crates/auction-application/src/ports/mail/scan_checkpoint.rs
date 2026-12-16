@@ -5,6 +5,7 @@
 //! Inbox 仍以 `mail_poll_state.cursor_value` 为唯一权威游标，恢复队列独立登记。
 //! 作用域不匹配、行损坏或读取失败都必须回退完整扫描，不能把旧检查点当作本轮观测。
 
+use auction_domain::World;
 use uuid::Uuid;
 
 use crate::ports::core::ApplicationFuture;
@@ -29,7 +30,7 @@ impl MailScanCheckpointKey {
     pub fn validate(&self) -> bool {
         !self.credential_id.is_nil()
             && self.credential_version > 0
-            && matches!(self.world_id.as_str(), "main" | "isekai")
+            && World::is_code(self.world_id.as_str())
             && matches!(self.stream, MailScanStream::Sent | MailScanStream::ReadMail)
             && auction_domain::valid_text(&self.endpoint_scope, 512)
     }

@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use auction_domain::{EquipmentKey, valid_text};
+use auction_domain::{EquipmentKey, World, valid_text};
 use auction_time::Timestamp;
 
 use super::delivery_shape::{canonical_attachment_id, valid_attachment_id};
@@ -85,7 +85,7 @@ impl MailMessage {
             || self.mailbox_key.contains('/')
             || self.external_mail_id.contains('/')
             || !valid_text(&self.external_mail_id, 512)
-            || !matches!(self.world_id.as_str(), "main" | "isekai")
+            || !World::is_code(self.world_id.as_str())
             || self.received_at.timestamp_nanos_opt().is_none()
             || !valid_text(&self.sender, 256)
             || !valid_text(&self.subject, 512)

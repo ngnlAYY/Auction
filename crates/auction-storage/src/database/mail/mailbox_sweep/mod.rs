@@ -13,7 +13,7 @@ use auction_application::mail::{
     MailScanPageObservation, MoogleMailboxEvidenceStore, MoogleMailboxFailedSendSlot,
     MoogleMailboxSentEntry, MoogleMailboxSweepBatch, MoogleMailboxSweepPosition,
 };
-use auction_domain::{DeliveryId, SettlementReturnTakeUnknownReason};
+use auction_domain::{DeliveryId, SettlementReturnTakeUnknownReason, World};
 use auction_time::Timestamp;
 use serde_json::Value;
 use uuid::Uuid;
@@ -39,7 +39,7 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
         limit: i64,
     ) -> ApplicationFuture<'a, MoogleMailboxSweepBatch> {
         Box::pin(async move {
-            if !matches!(world_id, "main" | "isekai") || !(1..=500).contains(&limit) {
+            if !World::is_code(world_id) || !(1..=500).contains(&limit) {
                 return Err(storage_error("MoogleMail 维护查询参数无效"));
             }
             unproven_sends(self.pool(), world_id, limit).await
@@ -52,7 +52,7 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
         delivery_id: Uuid,
     ) -> ApplicationFuture<'a, bool> {
         Box::pin(async move {
-            if !matches!(world_id, "main" | "isekai") || delivery_id.is_nil() {
+            if !World::is_code(world_id) || delivery_id.is_nil() {
                 return Err(storage_error("MoogleMail 维护轮转参数无效"));
             }
             record_sweep_attempt(self.pool(), world_id, delivery_id, None, None, None, None).await
@@ -68,7 +68,7 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
         oldest_visible: Option<Timestamp>,
     ) -> ApplicationFuture<'a, bool> {
         Box::pin(async move {
-            if !matches!(world_id, "main" | "isekai")
+            if !World::is_code(world_id)
                 || delivery_id.is_nil()
                 || sweep_id.is_nil()
                 || failed_fence.is_some_and(|fence| fence <= 0)

@@ -1,6 +1,6 @@
 //! 使用部署同一周时间语义校验候选排期；不访问数据库或建立轮次。
 
-use auction_domain::{AuctionEarlyBirdConfig, AuctionWeeklySchedule};
+use auction_domain::{AuctionEarlyBirdConfig, AuctionWeeklySchedule, World};
 use serde::{Deserialize, Serialize};
 
 use super::{invalid, require};
@@ -54,7 +54,7 @@ impl AdminRuntimeScheduleConfig {
         require(
             !self.worlds.is_empty()
                 && self.worlds.len() <= 2
-                && self.worlds.iter().all(|world| matches!(world.as_str(), "main" | "isekai"))
+                && self.worlds.iter().all(|world| World::is_code(world.as_str()))
                 && (self.worlds.len() == 1 || self.worlds[0] != self.worlds[1]),
             "schedule.worlds",
         )?;

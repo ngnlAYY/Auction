@@ -15,7 +15,7 @@ use auction_application::core::{
 use auction_contracts::{
     AdminCanonicalEquipmentRequest, AdminIntakeRequest, AdminIntakeResponse, ApiResponse,
 };
-use auction_domain::{CommandId, MAX_BID_AMOUNT};
+use auction_domain::{CommandId, MAX_BID_AMOUNT, World};
 use axum::{
     Json,
     body::Bytes,
@@ -48,7 +48,7 @@ pub(crate) async fn add_item(
 ) -> Result<Response, Reject> {
     let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
     mutation_boundary(&uri)?;
-    if !matches!(world_id.as_str(), "main" | "isekai") {
+    if !World::is_code(world_id.as_str()) {
         return Err(api_response(StatusCode::BAD_REQUEST, "invalid_world", "拍卖世界无效").into());
     }
     let mut input: AdminIntakeRequest = match serde_json::from_slice(&body) {

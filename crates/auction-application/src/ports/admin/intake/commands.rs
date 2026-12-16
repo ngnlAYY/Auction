@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use auction_domain::{CommandId, MAX_BID_AMOUNT, valid_text};
+use auction_domain::{CommandId, MAX_BID_AMOUNT, World, valid_text};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -66,7 +66,7 @@ impl AdminIntakeCommand {
     pub fn validate(&self) -> Result<(), AdminIntakeError> {
         // 起拍价超过合法出价上限时拒绝录入，避免持久化无法竞价的拍品。
         if self.command_id.is_nil()
-            || !matches!(self.world_id.as_str(), "main" | "isekai")
+            || !World::is_code(self.world_id.as_str())
             || !(1..=MAX_BID_AMOUNT).contains(&self.start_price)
             || !valid_text(&self.player_id, 256)
             || !valid_text(&self.actor_id, 128)

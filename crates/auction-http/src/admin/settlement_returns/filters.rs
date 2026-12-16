@@ -7,7 +7,7 @@ use auction_application::settlement::{
     MAX_SETTLEMENT_RETURN_OFFSET, MAX_SETTLEMENT_RETURN_PAGE_SIZE, SettlementReturnListRequest,
     SettlementReturnMatch,
 };
-use auction_domain::{SettlementObligationKind, SettlementReturnCaseStatus};
+use auction_domain::{SettlementObligationKind, SettlementReturnCaseStatus, World};
 use axum::http::Uri;
 
 use crate::admin::delivery::{parse_optional_reference, parse_optional_timestamp};
@@ -56,9 +56,7 @@ pub(super) fn list_query(uri: &Uri) -> Result<ListQuery, ()> {
         Some(_) => return Err(()),
     };
     let request = SettlementReturnListRequest {
-        world: closed(&query, "world", |value| {
-            matches!(value, "main" | "isekai").then(|| value.to_owned())
-        })?,
+        world: closed(&query, "world", |value| World::is_code(value).then(|| value.to_owned()))?,
         match_state: closed(&query, "match_state", SettlementReturnMatch::from_name)?,
         status: closed(&query, "status", SettlementReturnCaseStatus::from_name)?,
         obligation_kind: closed(&query, "obligation_kind", SettlementObligationKind::from_name)?,

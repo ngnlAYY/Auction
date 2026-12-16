@@ -1,7 +1,7 @@
 //! 装备来源 URL、主机和路径约束。
 
 use auction_application::admin::AdminIntakeError;
-use auction_domain::EquipmentKey;
+use auction_domain::{EquipmentKey, World};
 use url::Url;
 
 use super::super::config::EquipmentSourcePolicy;
@@ -12,7 +12,7 @@ pub(crate) fn parse_equipment_url(
     world_id: &str,
     raw_url: &str,
 ) -> Result<(Url, String, String), AdminIntakeError> {
-    if !matches!(world_id, "main" | "isekai")
+    if !World::is_code(world_id)
         || !auction_domain::valid_text(raw_url, 2048)
         || raw_url.contains('\\')
     {

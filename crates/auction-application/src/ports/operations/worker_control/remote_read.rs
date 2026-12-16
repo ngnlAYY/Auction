@@ -6,7 +6,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use auction_domain::EquipmentKey;
+use auction_domain::{EquipmentKey, World};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -58,7 +58,7 @@ impl WorkerEquipmentReadRequest {
     /// 世界闭集与 URL 长度边界；与 control 请求体上限一起保证有界。
     #[must_use]
     pub fn validate(&self) -> bool {
-        matches!(self.world_id.as_str(), "main" | "isekai")
+        World::is_code(self.world_id.as_str())
             && !self.equipment_url.is_empty()
             && self.equipment_url.len() <= 512
     }
@@ -154,7 +154,7 @@ pub struct WorkerSentLookupRequest {
 impl WorkerSentLookupRequest {
     #[must_use]
     pub fn validate(&self) -> bool {
-        matches!(self.world.as_str(), "main" | "isekai")
+        World::is_code(self.world.as_str())
             && auction_domain::valid_text(&self.recipient, 256)
             && auction_domain::valid_text(&self.subject, 512)
             && !self.external_equipment_id.is_empty()
@@ -187,7 +187,7 @@ impl WorkerSentLookupCandidate {
     /// 当作“不是本投递”，从而放行失败或重试，可能重复外部写入（不变量 4、6）。
     #[must_use]
     pub fn validate(&self) -> bool {
-        matches!(self.world.as_str(), "main" | "isekai")
+        World::is_code(self.world.as_str())
             && auction_domain::valid_text(&self.external_mail_id, 64)
             && crate::ports::admin::valid_mail_player_name(&self.recipient)
             && auction_domain::valid_text(&self.subject, 512)
@@ -233,7 +233,7 @@ impl WorkerSentLookupResponse {
     /// （不变量 4、6）。
     #[must_use]
     pub fn validate_for_world(&self, world: &str) -> bool {
-        matches!(world, "main" | "isekai")
+        World::is_code(world)
             && matches!(
                 self.status.as_str(),
                 "Unique" | "CollectedUnproven" | "Multiple" | "NotObserved" | "Incomplete"
@@ -279,7 +279,7 @@ pub struct WorkerRecoveryMailRef {
 impl WorkerRecoveryMailRef {
     #[must_use]
     pub fn validate(&self) -> bool {
-        matches!(self.world.as_str(), "main" | "isekai")
+        World::is_code(self.world.as_str())
             && auction_domain::valid_positive_decimal(&self.external_mail_id, 64)
     }
 }
@@ -296,7 +296,7 @@ pub struct WorkerRecoveryForumTarget {
 impl WorkerRecoveryForumTarget {
     #[must_use]
     pub fn validate(&self) -> bool {
-        matches!(self.world.as_str(), "main" | "isekai")
+        World::is_code(self.world.as_str())
             && auction_domain::valid_positive_decimal(&self.thread_id, 32)
             && self.after_post_number >= 1
     }
@@ -328,7 +328,7 @@ impl WorkerRecoveryScanRequest {
     pub fn validate(&self) -> bool {
         let valid_worlds = |worlds: &[String]| {
             worlds.len() <= 2
-                && worlds.iter().all(|world| matches!(world.as_str(), "main" | "isekai"))
+                && worlds.iter().all(|world| World::is_code(world.as_str()))
                 && worlds
                     .iter()
                     .enumerate()
@@ -427,20 +427,20 @@ impl WorkerRecoveryScanResponse {
             && self.sent_details.len() <= MAX_RECOVERY_SENT_DETAILS
             && self.forum.len() <= MAX_RECOVERY_FORUM_THREADS * 1_000
             && self.sent.iter().all(|entry| {
-                matches!(entry.world.as_str(), "main" | "isekai")
+                World::is_code(entry.world.as_str())
                     && auction_domain::valid_positive_decimal(&entry.external_mail_id, 64)
                     && !entry.recipient.is_empty()
                     && !entry.subject.is_empty()
             })
             && self.read_mail.iter().all(|entry| {
-                matches!(entry.world.as_str(), "main" | "isekai")
+                World::is_code(entry.world.as_str())
                     && auction_domain::valid_positive_decimal(&entry.external_mail_id, 64)
                     && !entry.sender.is_empty()
                     && !entry.subject.is_empty()
             })
             && self.sent_details.iter().all(WorkerSentLookupCandidate::validate)
             && self.forum.iter().all(|post| {
-                matches!(post.world.as_str(), "main" | "isekai")
+                World::is_code(post.world.as_str())
                     && auction_domain::valid_positive_decimal(&post.thread_id, 32)
                     && auction_domain::valid_positive_decimal(&post.post_id, 32)
                     && post.post_number >= 1

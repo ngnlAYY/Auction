@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 
+use auction_domain::World;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -91,7 +92,7 @@ impl MailDeliveryShape<'_> {
         if !self.origin.admits_operation(self.operation) {
             return Err(MailDeliveryShapeError::Operation);
         }
-        if !matches!(self.world, "main" | "isekai") {
+        if !World::is_code(self.world) {
             return Err(MailDeliveryShapeError::World);
         }
         if !auction_domain::valid_text(self.external_mail_id, MAX_EXTERNAL_MAIL_ID_BYTES) {

@@ -6,6 +6,7 @@ use auction_application::delivery::{
     DeliveryClaimExclusions, DeliverySendResult, DeliveryTransportError, DeliveryWorkClaim,
     DeliveryWorkStore,
 };
+use auction_domain::World;
 use auction_time::Timestamp;
 
 use self::claims::{begin_claim_cycle_postgres, claim_postgres};
@@ -306,20 +307,17 @@ impl DeliveryWorkStore for DatabaseStore {
                 || limit == 0
                 || lease_until <= now
                 || exclusions.unavailable_worlds.len() > 2
-                || exclusions
-                    .unavailable_worlds
-                    .iter()
-                    .any(|world| !matches!(world.as_str(), "main" | "isekai"))
+                || exclusions.unavailable_worlds.iter().any(|world| !World::is_code(world.as_str()))
                 || exclusions.unavailable_send_worlds.len() > 2
                 || exclusions
                     .unavailable_send_worlds
                     .iter()
-                    .any(|world| !matches!(world.as_str(), "main" | "isekai"))
+                    .any(|world| !World::is_code(world.as_str()))
                 || exclusions.unidentified_take_worlds.len() > 2
                 || exclusions
                     .unidentified_take_worlds
                     .iter()
-                    .any(|world| !matches!(world.as_str(), "main" | "isekai"))
+                    .any(|world| !World::is_code(world.as_str()))
                 || exclusions.recipients.len() > usize::from(u16::MAX)
                 || exclusions.recipients.iter().any(|excluded| {
                     excluded.world.is_empty()

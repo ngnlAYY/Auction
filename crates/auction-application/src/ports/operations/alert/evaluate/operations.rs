@@ -1,5 +1,7 @@
 //! 进程、生命周期与资产对账面的阈值评估。
 
+use auction_domain::World;
+
 use super::super::OperationsAlertError;
 use super::super::model::{
     OperationsAlertLifecycleSnapshot, OperationsAlertProcessSnapshot,
@@ -136,7 +138,7 @@ pub(super) fn evaluate_reconciliation(
         || solvency_age < 0
         || snapshot.worlds.len() != 2
         || snapshot.worlds.iter().any(|world| {
-            !matches!(world.world, "main" | "isekai")
+            !World::is_code(world.world)
                 || world.custody_missing_count < 0
                 || world.custody_in_transit_count < 0
                 || world.solvency_shortfall_credits < 0

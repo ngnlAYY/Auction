@@ -3,6 +3,7 @@
 use auction_application::delivery::{
     DeliverySendCredentialBinding, DeliverySendExpectation, DeliveryWorkClaim,
 };
+use auction_domain::World;
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::Postgres;
@@ -164,7 +165,7 @@ pub(in crate::database) async fn bind_sent(
     external_mail_id: &str,
     has_expectation: bool,
 ) -> Result<bool, sqlx::Error> {
-    if !matches!(world_id, "main" | "isekai")
+    if !World::is_code(world_id)
         || !auction_domain::valid_positive_decimal(external_mail_id, 64)
         || fencing_version <= 0
     {

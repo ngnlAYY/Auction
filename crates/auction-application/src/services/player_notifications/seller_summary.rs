@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use auction_domain::{CommandId, valid_text};
+use auction_domain::{CommandId, World, valid_text};
 use uuid::Uuid;
 
 use crate::errors::diagnostics::{
@@ -78,7 +78,7 @@ pub fn group_seller_summaries(
     let mut grouped: BTreeMap<(Uuid, String), SellerSummary> = BTreeMap::new();
     for fact in facts {
         if fact.auction_id.is_nil()
-            || !matches!(fact.world.as_str(), "main" | "isekai")
+            || !World::is_code(fact.world.as_str())
             || fact.sequence <= 0
             || !valid_text(&fact.seller, 256)
             || fact.lot_number == 0

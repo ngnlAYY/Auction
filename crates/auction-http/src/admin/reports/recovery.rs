@@ -7,7 +7,7 @@ use auction_application::recovery::{
 use auction_contracts::{
     AdminRecoveryActionResponse, AdminRecoveryReportResponse, AdminRecoveryResponse,
 };
-use auction_domain::SettlementId;
+use auction_domain::{SettlementId, World};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -188,7 +188,7 @@ pub(super) fn valid_recovery_report(report: &RecoveryReport, auction_id: Uuid) -
             || recovery.auction_id.as_uuid() != auction_id
             || recovery.lot_id.is_nil()
             || recovery.lot_number <= 0
-            || !matches!(recovery.world_id.as_str(), "main" | "isekai")
+            || !World::is_code(recovery.world_id.as_str())
             || recovery.equipment_name.is_empty()
             || recovery.equipment_category.is_empty()
             || !matches!(

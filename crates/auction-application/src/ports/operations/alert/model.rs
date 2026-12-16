@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use auction_domain::{SettlementObligationKind, SettlementReturnTakeUnknownReason};
+use auction_domain::{SettlementObligationKind, SettlementReturnTakeUnknownReason, World};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -425,7 +425,7 @@ pub struct OperationsAlertTarget {
 impl OperationsAlertTarget {
     /// 校验 world 和收件人边界；收件人不会进入 signal fingerprint。
     pub fn validate(&self) -> Result<(), OperationsAlertError> {
-        if !matches!(self.world_id.as_str(), "main" | "isekai")
+        if !World::is_code(self.world_id.as_str())
             || !auction_domain::valid_text(&self.recipient, 256)
         {
             return Err(OperationsAlertError::Invalid);

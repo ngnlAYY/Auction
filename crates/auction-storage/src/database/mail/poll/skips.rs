@@ -10,6 +10,7 @@ use auction_application::mail::{
     MailPollPendingView, MailPollSkipCommand, MailPollSkipOutcome, MailPollSkipStore,
     MailPollStatusView,
 };
+use auction_domain::World;
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -50,8 +51,7 @@ impl MailPollSkipStore for DatabaseStore {
         world_id: String,
     ) -> auction_application::core::ApplicationFuture<'_, Option<MailPollStatusView>> {
         Box::pin(async move {
-            if !matches!(world_id.as_str(), "main" | "isekai")
-                || !auction_domain::valid_text(&mailbox_key, 256)
+            if !World::is_code(world_id.as_str()) || !auction_domain::valid_text(&mailbox_key, 256)
             {
                 return Err(storage_error("MoogleMail 轮询状态查询参数无效"));
             }

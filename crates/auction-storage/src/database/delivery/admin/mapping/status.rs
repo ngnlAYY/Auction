@@ -1,5 +1,6 @@
 //! payload 与状态推导出的安全展示投影：类别、世界、模板、COD 及退役/抑制原因。
 
+use auction_domain::World;
 use serde_json::Value;
 
 pub(super) fn cod_from_payload(payload: &Value) -> Option<i64> {
@@ -22,7 +23,7 @@ pub(super) fn template_from_payload(payload: &Value) -> Option<String> {
 pub(super) fn world_from_payload(payload: &Value) -> Option<String> {
     match payload.get("world").and_then(Value::as_str) {
         None => Some("main".to_owned()),
-        Some(world @ ("main" | "isekai")) => Some(world.to_owned()),
+        Some(world) if World::is_code(world) => Some(world.to_owned()),
         // 未知世界不猜测归类，保留为 `None` 让界面显示原值缺失。
         Some(_) => None,
     }

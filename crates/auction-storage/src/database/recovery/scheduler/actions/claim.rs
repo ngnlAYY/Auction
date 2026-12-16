@@ -1,8 +1,8 @@
 //! Recovery action 的领取与 fencing。
 
 use auction_application::recovery::RecoveryActionClaim;
-use auction_domain::CommandId;
 use auction_domain::valid_text as valid_recovery_text;
+use auction_domain::{CommandId, World};
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -211,7 +211,7 @@ async fn claim_action_in_transaction(
                 || prepare_request_digest.as_deref().is_none_or(|value| value.len() != 32)
                 || activate_command_id.is_none_or(|value| value.is_nil())
                 || activate_request_digest.as_deref().is_none_or(|value| value.len() != 32)))
-        || !matches!(recovery_world_id.as_str(), "main" | "isekai")
+        || !World::is_code(&recovery_world_id)
         || expected_credits < 0
         || expected_cod < 0
         || expected_attachment_ids.len() > 1000

@@ -18,6 +18,7 @@ use auction_application::recovery::{
     ExternalRecoverySendEvidence, ExternalRecoveryStore, ExternalRecoveryUnresolvedBlock,
     MAX_EXTERNAL_RECOVERY_DELIVERIES,
 };
+use auction_domain::World;
 use auction_time::Timestamp;
 use sqlx::Postgres;
 use uuid::Uuid;
@@ -65,7 +66,7 @@ impl ExternalRecoveryStore for DatabaseStore {
             let mut worlds = Vec::with_capacity(candidates.len());
             let mut mail_ids = Vec::with_capacity(candidates.len());
             for (world, mail_id) in &candidates {
-                if !matches!(world.as_str(), "main" | "isekai")
+                if !World::is_code(world.as_str())
                     || !auction_domain::valid_positive_decimal(mail_id, 64)
                 {
                     return Err(storage_error("已知入站邮件核对候选无效"));

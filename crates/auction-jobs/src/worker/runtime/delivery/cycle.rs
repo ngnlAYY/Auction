@@ -11,6 +11,7 @@ use auction_application::delivery::{
     DeliveryClaimExclusions, DeliveryRecipientExclusion, DeliveryTransportError,
 };
 use auction_application::operations::CriticalWriteKind;
+use auction_domain::World;
 use auction_observability::{WorkerLoop, WorkerResult, WorkerRetryKind};
 use auction_time::TimeDelta;
 use tokio::task::JoinSet;
@@ -251,7 +252,7 @@ where
                     }
                 }
                 let world = claim.payload.get("world").and_then(serde_json::Value::as_str);
-                let Some(world @ ("main" | "isekai")) = world else {
+                let Some(world) = world.filter(|world| World::is_code(world)) else {
                     // false 只能表示有效世界没有凭据；违约适配器不能令同一 claim 紧密重复领取。
                     claim_error = Some(ApplicationError::CapabilityUnavailable(
                         "delivery transport 为无效世界返回了不可用状态",

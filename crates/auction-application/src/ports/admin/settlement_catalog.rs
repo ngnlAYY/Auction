@@ -1,6 +1,6 @@
 //! Admin 结算报表选择目录的窄只读端口。
 
-use auction_domain::AuctionId;
+use auction_domain::{AuctionId, World};
 use auction_time::Timestamp;
 
 use crate::ports::core::ApplicationFuture;
@@ -20,7 +20,7 @@ pub struct SettlementCatalogRequest {
 impl SettlementCatalogRequest {
     #[must_use]
     pub fn validate(&self) -> bool {
-        self.world_id.as_deref().is_none_or(|world| matches!(world, "main" | "isekai"))
+        self.world_id.as_deref().is_none_or(World::is_code)
             && self.sequence.is_none_or(|sequence| sequence > 0)
             && valid_page_window(
                 self.limit,
@@ -43,7 +43,7 @@ impl SettlementCatalogEntry {
     #[must_use]
     pub fn validate(&self) -> bool {
         !self.auction_id.is_nil()
-            && matches!(self.world_id.as_str(), "main" | "isekai")
+            && World::is_code(self.world_id.as_str())
             && self.sequence > 0
             // 结算时间必须是可表示的纳秒时刻，且不能是未写入的纪元零值。
             && self.settled_at.timestamp_micros() != 0

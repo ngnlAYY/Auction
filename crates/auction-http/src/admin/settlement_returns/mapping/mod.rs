@@ -21,7 +21,7 @@ use auction_contracts::{
 };
 use auction_domain::{
     SettlementReturnAction, SettlementReturnBlocker, SettlementReturnCaseStatus,
-    SettlementReturnPlan, valid_text,
+    SettlementReturnPlan, World, valid_text,
 };
 use uuid::Uuid;
 
@@ -64,7 +64,7 @@ pub(super) fn map_summary(
 ) -> Option<AdminSettlementReturnSummaryResponse> {
     if summary.case_version < 1
         || !valid_summary_binding(&summary)
-        || !matches!(summary.world_id.as_str(), "main" | "isekai")
+        || !World::is_code(summary.world_id.as_str())
         || summary.credits < 0
         || summary.cod < 0
         || !valid_text(&summary.external_mail_id, 256)

@@ -9,7 +9,7 @@ use auction_application::mail::{
     MailPollBatch, MailPollClaim, MailPollCompletion, MailPollReadJournal, MailPollReadSummary,
     MailPollStore,
 };
-use auction_domain::valid_text;
+use auction_domain::{World, valid_text};
 use auction_time::Timestamp;
 
 use crate::database::DatabaseStore;
@@ -32,7 +32,7 @@ impl MailPollReadJournal for DatabaseStore {
     ) -> ApplicationFuture<'_, Vec<MailPollReadSummary>> {
         Box::pin(async move {
             if !claim.validate()
-                || !matches!(world_id.as_str(), "main" | "isekai")
+                || !World::is_code(world_id.as_str())
                 || !(1..=MAX_MAIL_POLL_BATCH_SIZE).contains(&limit)
             {
                 return Err(storage_error("MoogleMail 待读查询参数无效"));
@@ -50,7 +50,7 @@ impl MailPollReadJournal for DatabaseStore {
         Box::pin(async move {
             let mut seen = std::collections::HashSet::new();
             if !claim.validate()
-                || !matches!(world_id.as_str(), "main" | "isekai")
+                || !World::is_code(world_id.as_str())
                 || summaries.is_empty()
                 || summaries.len() > usize::from(MAX_MAIL_POLL_BATCH_SIZE)
                 || summaries.iter().any(|summary| {
@@ -73,7 +73,7 @@ impl MailPollReadJournal for DatabaseStore {
     ) -> ApplicationFuture<'_, std::collections::HashSet<String>> {
         Box::pin(async move {
             if !claim.validate()
-                || !matches!(world_id.as_str(), "main" | "isekai")
+                || !World::is_code(world_id.as_str())
                 || external_mail_ids.len() > usize::from(MAX_MAIL_POLL_BATCH_SIZE)
                 || external_mail_ids.iter().any(|mail_id| !valid_text(mail_id, 256))
             {

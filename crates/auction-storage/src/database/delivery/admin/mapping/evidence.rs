@@ -1,6 +1,7 @@
 //! result metadata 证据校验：失败引用、准备拒绝、watch 失效、告警终止与隔离处置。
 
 use auction_application::delivery::DeliveryAdminSnapshot;
+use auction_domain::World;
 use serde_json::Value;
 
 pub(super) fn reason_code_from_metadata(metadata: &Value) -> Option<String> {
@@ -47,7 +48,7 @@ pub(super) fn valid_failed_reference_metadata(
         return true;
     }
     valid_returned_reference(snapshot)
-        && matches!(payload.get("world").and_then(Value::as_str), Some("main" | "isekai"))
+        && payload.get("world").and_then(Value::as_str).is_some_and(World::is_code)
         && metadata.get("stage").and_then(Value::as_str) == Some("send")
         && metadata.get("operation").and_then(Value::as_str) == Some("send")
         && metadata.get("category").and_then(Value::as_str) == Some("recipient_not_found")

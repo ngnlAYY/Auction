@@ -6,7 +6,7 @@
 
 use auction_domain::{
     CommandId, SettlementObligationKind, SettlementReturnAction, SettlementReturnBlocker,
-    SettlementReturnCaseStatus, SettlementReturnPlan, SettlementReturnTakeUnknownReason,
+    SettlementReturnCaseStatus, SettlementReturnPlan, SettlementReturnTakeUnknownReason, World,
 };
 use auction_time::Timestamp;
 use serde::Serialize;
@@ -93,7 +93,7 @@ impl SettlementReturnListRequest {
     pub fn validate(&self) -> bool {
         (1..=MAX_SETTLEMENT_RETURN_PAGE_SIZE).contains(&self.limit)
             && (0..=MAX_SETTLEMENT_RETURN_OFFSET).contains(&self.offset)
-            && self.world.as_deref().is_none_or(|world| matches!(world, "main" | "isekai"))
+            && self.world.as_deref().is_none_or(World::is_code)
             && self.reference.is_none_or(|reference| !reference.is_nil())
             && self.received_from.zip(self.received_to).is_none_or(|(from, to)| from <= to)
     }

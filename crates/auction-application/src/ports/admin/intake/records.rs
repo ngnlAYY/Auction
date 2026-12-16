@@ -1,6 +1,8 @@
 //! 进入事务的脱敏录入载荷、结果和审计记录。
 
-use auction_domain::{CommandId, EquipmentId, EquipmentKeyEnvelope, MAX_BID_AMOUNT, valid_text};
+use auction_domain::{
+    CommandId, EquipmentId, EquipmentKeyEnvelope, MAX_BID_AMOUNT, World, valid_text,
+};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -41,7 +43,7 @@ impl AdminIntakeWrite {
     pub fn validate(&self) -> Result<(), AdminIntakeError> {
         if self.command_id.is_nil()
             || self.aggregate_id.is_nil()
-            || !matches!(self.world_id.as_str(), "main" | "isekai")
+            || !World::is_code(self.world_id.as_str())
             || !valid_text(&self.source_reference, 512)
             || self.source_fingerprint == [0; 32]
             || !valid_text(&self.actor_id, 128)

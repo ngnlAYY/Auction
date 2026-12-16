@@ -1,5 +1,6 @@
 //! Public 世界目录读取端口。
 
+use auction_domain::World;
 use serde::{Deserialize, Serialize};
 
 use crate::ports::core::ApplicationFuture;
@@ -17,7 +18,7 @@ impl WorldSnapshot {
     /// 校验数据库与命令账本返回的业务世界安全投影。
     #[must_use]
     pub fn validate(&self) -> bool {
-        matches!(self.id.as_str(), "main" | "isekai")
+        World::is_code(self.id.as_str())
             && matches!(self.availability.as_str(), "available" | "degraded" | "unavailable")
             && self.policy_revision > 0
     }

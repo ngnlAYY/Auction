@@ -1,6 +1,7 @@
 //! MoogleMail 远端消息到 Worker poll envelope 的安全字段映射。
 
 use auction_application::mail::MailDisplaySnapshot;
+use auction_domain::World;
 use auction_integrations::mooglemail::{
     MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation, MoogleMailPageMessage,
     MoogleMailWorld, into_application_message,
@@ -120,7 +121,7 @@ impl EnvelopeSummary {
     ) -> Result<MailPollFetchedMessage, MoogleMailError> {
         let world_id = self.world.as_str();
         if !auction_domain::valid_text(&self.external_mail_id, 256)
-            || !matches!(world_id, "main" | "isekai")
+            || !World::is_code(world_id)
             || self.received_at.timestamp_nanos_opt().is_none()
             || self.content_digest == [0; 32]
         {

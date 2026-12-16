@@ -1,7 +1,7 @@
 //! 装备来源快照归一：把 canonical JSON 与解析后的页面事实折叠成同一份脱敏快照。
 
 use auction_application::admin::{AdminIntakeError, AdminIntakeSourceSnapshot, CanonicalEquipment};
-use auction_domain::EquipmentKey;
+use auction_domain::{EquipmentKey, World};
 use auction_time::Timestamp;
 
 use super::super::model::{EquipmentFacts, canonical_facts, canonical_fingerprint, sha256};
@@ -12,7 +12,7 @@ pub(crate) fn canonical_json_snapshot(
     world_id: &str,
     input: CanonicalEquipment,
 ) -> Result<AdminIntakeSourceSnapshot, AdminIntakeError> {
-    if !matches!(world_id, "main" | "isekai") {
+    if !World::is_code(world_id) {
         return Err(AdminIntakeError::InvalidCommand);
     }
     input.validate()?;

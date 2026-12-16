@@ -1,5 +1,7 @@
 //! 拍卖经济、结算和恢复策略校验。
 
+use auction_domain::World;
+
 use crate::settings::errors::ConfigError;
 use crate::settings::{AuctionConfig, AuctionScheduleConfig};
 
@@ -40,7 +42,7 @@ fn validate_early_bird(schedule: &AuctionScheduleConfig) -> Result<(), ConfigErr
 fn validate_schedule(schedule: &AuctionScheduleConfig) -> Result<(), ConfigError> {
     if schedule.worlds.is_empty()
         || schedule.worlds.len() > 2
-        || schedule.worlds.iter().any(|world| !matches!(world.as_str(), "main" | "isekai"))
+        || schedule.worlds.iter().any(|world| !World::is_code(world.as_str()))
         || schedule.worlds.windows(2).any(|pair| pair[0] == pair[1])
     {
         return Err(ConfigError::InvalidAuctionConfig("auction.schedule 字段无效"));

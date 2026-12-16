@@ -10,6 +10,7 @@ use auction_application::mail::{
     MailPollProgressOutcome, MailPollProgressSnapshot, MailPollProgressStage, is_safe_mail_poll_id,
 };
 use auction_application::operations::{WorkerControlCondition, WorkerControlMailProgress};
+use auction_domain::World;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -52,7 +53,7 @@ impl MailPollProgressTracker {
 
 impl MailPollProgressObserver for MailPollProgressTracker {
     fn begin(&self, claim: &MailPollClaim, world_id: &str) {
-        if !claim.validate() || !matches!(world_id, "main" | "isekai") {
+        if !claim.validate() || !World::is_code(world_id) {
             return;
         }
         let Ok(mut records) = self.records.lock() else { return };

@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use auction_domain::World;
+
 use crate::ports::core::Clock;
 use crate::ports::mail::{
     MailAuctionIntakePort, MailDeliveryEnqueuer, MailEquipmentFilter, MailEquipmentReader,
@@ -65,7 +67,7 @@ where
         clock: Arc<C>,
     ) -> Result<Self, MailProcessingError> {
         if world_ids.is_empty()
-            || world_ids.iter().any(|world_id| !matches!(world_id.as_str(), "main" | "isekai"))
+            || world_ids.iter().any(|world_id| !World::is_code(world_id.as_str()))
             || world_ids
                 .iter()
                 .enumerate()

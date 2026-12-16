@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use auction_domain::{CommandId, MAX_BID_AMOUNT, valid_text};
+use auction_domain::{CommandId, MAX_BID_AMOUNT, World, valid_text};
 use auction_time::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
@@ -23,7 +23,7 @@ pub(super) fn validate_command(command: &MailAuctionIntakeCommand) -> Result<(),
     if command.command_id.is_nil()
         || command.aggregate_id.is_nil()
         || command.request_hash.as_bytes() == [0; 32]
-        || !matches!(command.world_id.as_str(), "main" | "isekai")
+        || !World::is_code(command.world_id.as_str())
         || !valid_text(&command.mailbox_key, 256)
         || !valid_text(&command.external_mail_id, 512)
         || !valid_text(&command.seller, 256)

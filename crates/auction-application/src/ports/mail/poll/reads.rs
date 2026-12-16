@@ -1,6 +1,6 @@
 //! 详情 GET 可能改变远端已读状态；先持久登记 MID 与列表身份，再读取详情。
 
-use auction_domain::valid_text;
+use auction_domain::{World, valid_text};
 use auction_time::Timestamp;
 
 use crate::ports::core::ApplicationFuture;
@@ -30,16 +30,13 @@ impl MailPollReadSummary {
     #[must_use]
     pub fn validate(&self) -> bool {
         valid_text(&self.external_mail_id, 256)
-            && matches!(self.world_id.as_str(), "main" | "isekai")
+            && World::is_code(self.world_id.as_str())
             && valid_text(&self.sender, 256)
             && self.subject.len() <= 512
             && self.subject == self.subject.trim()
             && !self.subject.chars().any(char::is_control)
             && self.received_at.timestamp_nanos_opt().is_some()
-            && self
-                .list_world_marker
-                .as_deref()
-                .is_none_or(|marker| matches!(marker, "main" | "isekai"))
+            && self.list_world_marker.as_deref().is_none_or(World::is_code)
             && self.received_minute_raw.as_deref().is_none_or(|minute| valid_text(minute, 64))
             && (self.received_minute_raw.is_some() || self.list_world_marker.is_none())
     }

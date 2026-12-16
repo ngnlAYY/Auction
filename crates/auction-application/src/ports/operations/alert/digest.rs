@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use auction_domain::CommandId;
+use auction_domain::{CommandId, World};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -224,10 +224,10 @@ pub(super) fn valid_signal_identity(
             source == OperationsAlertSource::Recovery && scope == "auction"
         }
         OperationsAlertKind::BalanceLow | OperationsAlertKind::EvidenceStale => {
-            source == OperationsAlertSource::Recovery && matches!(scope, "main" | "isekai")
+            source == OperationsAlertSource::Recovery && World::is_code(scope)
         }
         OperationsAlertKind::AccountBusy => {
-            source == OperationsAlertSource::Recovery && matches!(scope, "main" | "isekai")
+            source == OperationsAlertSource::Recovery && World::is_code(scope)
         }
         OperationsAlertKind::MailPollStalled
         | OperationsAlertKind::MailSentPageLimitApproaching => {
@@ -261,7 +261,7 @@ pub(super) fn valid_signal_identity(
             source == OperationsAlertSource::Wal && scope == "wal"
         }
         OperationsAlertKind::CustodyDrift | OperationsAlertKind::SolvencyShortfall => {
-            source == OperationsAlertSource::Reconciliation && matches!(scope, "main" | "isekai")
+            source == OperationsAlertSource::Reconciliation && World::is_code(scope)
         }
         OperationsAlertKind::ReconciliationStale => {
             source == OperationsAlertSource::Reconciliation

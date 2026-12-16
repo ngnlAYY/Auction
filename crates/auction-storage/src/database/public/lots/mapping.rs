@@ -13,7 +13,7 @@ use auction_application::forum::{
     EquipmentColorFacts, EquipmentColorRule, EquipmentGroup, equipment_color_decision,
 };
 use auction_application::public::lot_code;
-use auction_domain::{AuctionId, AuctionRules, BidAmount, EquipmentId};
+use auction_domain::{AuctionId, AuctionRules, BidAmount, EquipmentId, World};
 use auction_time::Timestamp;
 use serde::Deserialize;
 use serde_json::Value;
@@ -216,7 +216,7 @@ pub(super) fn map_equipment(
     category_required: bool,
     colors: &[EquipmentColorRule],
 ) -> Result<PublicEquipment, ApplicationError> {
-    if !matches!(world_id, "main" | "isekai")
+    if !World::is_code(world_id)
         || external_id.is_empty()
         || external_id.len() > 32
         || !external_id.bytes().all(|byte| byte.is_ascii_digit())

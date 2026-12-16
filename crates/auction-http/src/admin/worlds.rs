@@ -12,7 +12,7 @@ use auction_contracts::{
     AdminWorldListResponse, AdminWorldResponse, AdminWorldSetEnabledRequest,
     AdminWorldSetEnabledResponse, ApiResponse,
 };
-use auction_domain::CommandId;
+use auction_domain::{CommandId, World};
 use axum::{
     Json,
     extract::{ConnectInfo, Path, Request, State},
@@ -76,7 +76,7 @@ pub(crate) async fn set_enabled(
         )
         .into());
     }
-    if !matches!(world_id.as_str(), "main" | "isekai") {
+    if !World::is_code(world_id.as_str()) {
         return Err(api_response(StatusCode::BAD_REQUEST, "invalid_world", "业务世界无效").into());
     }
     let input: AdminWorldSetEnabledRequest =

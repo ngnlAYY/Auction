@@ -6,6 +6,7 @@ use auction_application::mail::{
     MailDiagnosticContext, MailDiagnosticError, MailDiagnosticOutcome, MailDiagnosticStage,
     MailMessage,
 };
+use auction_domain::World;
 use serde::{Deserialize, Serialize};
 
 use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
@@ -112,7 +113,7 @@ pub fn context(c: &MailDiagnosticContext) -> Result<ContextWire, MailDiagnosticE
         || c.operation.len() > 128
         || !code(&c.operation)
         || c.world_id.len() > 16
-        || !matches!(c.world_id.as_str(), "main" | "isekai")
+        || !World::is_code(c.world_id.as_str())
         || !valid_opt(&c.mailbox_key, 256)
         || !valid_opt(&c.external_mail_id, 512)
         || !valid_equipment_id(&c.external_equipment_id)

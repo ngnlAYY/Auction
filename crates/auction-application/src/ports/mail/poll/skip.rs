@@ -4,7 +4,7 @@
 //! Worker 在详情 GET 之前读取它（见 [`super::MailPollReadJournal::skipped_reads`]）。
 //! 系统不会因此对被跳过邮件的附件做任何外部写入，附件仍留在游戏邮箱由操作员人工处置。
 
-use auction_domain::valid_text;
+use auction_domain::{World, valid_text};
 use auction_time::Timestamp;
 use serde::Serialize;
 use uuid::Uuid;
@@ -50,7 +50,7 @@ impl MailPollSkipCommand {
         !self.command_id.is_nil()
             && self.attachments_acknowledged
             && valid_text(&self.mailbox_key, 256)
-            && matches!(self.world_id.as_str(), "main" | "isekai")
+            && World::is_code(self.world_id.as_str())
             && valid_text(&self.external_mail_id, 256)
             && valid_text(&self.reason, 512)
             && valid_text(&self.actor_id, 128)

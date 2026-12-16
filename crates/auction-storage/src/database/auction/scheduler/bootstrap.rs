@@ -1,6 +1,7 @@
 //! 每周拍卖轮次与赛季早鸟轮次的数据库时间、幂等 bootstrap 和安全投影。
 
 use auction_application::scheduling::{ScheduledRoundBootstrap, ScheduledRoundSnapshot};
+use auction_domain::World;
 use auction_time::Timestamp;
 use jiff::civil::Weekday;
 use jiff_sqlx::ToSqlx;
@@ -311,7 +312,7 @@ fn validate_request(
     if request.round_id.is_nil()
         || request.auction_id.is_nil()
         || request.create_command_id.is_nil()
-        || !matches!(request.world_id.as_str(), "main" | "isekai")
+        || !World::is_code(request.world_id.as_str())
         || request.local_week.weekday() != Weekday::Monday
         || request.preview_due_at >= request.open_due_at
         || request.open_due_at >= request.scheduled_end_at

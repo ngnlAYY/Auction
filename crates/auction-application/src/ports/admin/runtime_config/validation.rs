@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, path::Path};
 
-use auction_domain::valid_text;
+use auction_domain::{World, valid_text};
 use url::Url;
 
 use super::{
@@ -147,7 +147,7 @@ pub(super) fn validate_dashboard_mailboxes(
         return Err(AdminRuntimeConfigError::invalid("dashboard_mailboxes 最多只能配置两个 world"));
     }
     for (index, mailbox) in mailboxes.iter().enumerate() {
-        if !matches!(mailbox.world_id.as_str(), "main" | "isekai")
+        if !World::is_code(mailbox.world_id.as_str())
             || !valid_text(&mailbox.mailbox_key, 256)
             || mailboxes[..index].iter().any(|previous| {
                 previous.world_id == mailbox.world_id || previous.mailbox_key == mailbox.mailbox_key

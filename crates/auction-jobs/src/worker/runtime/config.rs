@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 
 use auction_application::admin::AdminMailPort;
 use auction_application::auction::AuctionPolicyTemplate;
-use auction_domain::{AuctionEarlyBirdCalendar, AuctionWeeklySchedule};
+use auction_domain::{AuctionEarlyBirdCalendar, AuctionWeeklySchedule, World};
 
 /// 每周拍卖轮次生成所需的已解析配置。
 #[derive(Clone)]
@@ -29,7 +29,7 @@ impl AuctionScheduleRuntimeConfig {
         self.enabled
             && !self.worlds.is_empty()
             && self.worlds.len() <= 2
-            && self.worlds.iter().all(|world| matches!(world.as_str(), "main" | "isekai"))
+            && self.worlds.iter().all(|world| World::is_code(world.as_str()))
             && self.worlds.windows(2).all(|pair| pair[0] != pair[1])
             && self.policy.validate().is_ok()
     }

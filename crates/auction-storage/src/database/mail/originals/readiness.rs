@@ -7,7 +7,7 @@ use auction_application::consignment::{
     ConsignmentError, MailEvidenceReadinessRecord, MailEvidenceReadinessStore, MailReadinessReceipt,
 };
 use auction_application::core::TransactionFuture;
-use auction_domain::valid_text;
+use auction_domain::{World, valid_text};
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -158,7 +158,7 @@ fn valid_record(record: &MailEvidenceReadinessRecord) -> bool {
     let session = &record.session;
     let policy = &record.policy;
     !session.session_id.is_nil()
-        && matches!(session.world.as_str(), "main" | "isekai")
+        && World::is_code(session.world.as_str())
         && valid_bot_uid(&session.bot_uid)
         && valid_text(&session.player_name, 256)
         && !session.credential_id.is_nil()

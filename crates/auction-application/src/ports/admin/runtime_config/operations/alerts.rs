@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use auction_domain::World;
 use serde::{Deserialize, Serialize};
 
 use super::{invalid, require};
@@ -154,7 +155,7 @@ impl AdminRuntimeAlertsConfig {
         }
         .validate()
         .map_err(|_| invalid("alerts"))?;
-        require(matches!(self.world_id.as_str(), "main" | "isekai"), "alerts.world_id")?;
+        require(World::is_code(self.world_id.as_str()), "alerts.world_id")?;
         if !self.recipient.is_empty() {
             OperationsAlertTarget {
                 world_id: self.world_id.clone(),

@@ -1,6 +1,7 @@
 //! delivery终态与资金结果同事务；Sent支出，失败/未知均不释放资金。
 
 use auction_application::delivery::{DeliverySendResult, DeliveryWorkClaim};
+use auction_domain::World;
 use auction_time::Timestamp;
 use sqlx::Postgres;
 
@@ -371,8 +372,11 @@ impl OutcomeError {
 }
 
 fn verified_sent_result(claim: &DeliveryWorkClaim, result: &DeliverySendResult) -> bool {
-    let Some(world @ ("main" | "isekai")) =
-        claim.payload.get("world").and_then(serde_json::Value::as_str)
+    let Some(world) = claim
+        .payload
+        .get("world")
+        .and_then(serde_json::Value::as_str)
+        .filter(|world| World::is_code(world))
     else {
         return false;
     };

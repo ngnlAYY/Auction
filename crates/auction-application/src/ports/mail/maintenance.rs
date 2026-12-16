@@ -2,7 +2,7 @@
 //!
 //! 维护读取远端页面并记录观察；只有可证明的恢复才同事务迁移投递、资金、履约与审计。
 
-use auction_domain::DeliveryId;
+use auction_domain::{DeliveryId, World};
 use auction_time::{TimeDelta, Timestamp};
 use serde_json::Value;
 use uuid::Uuid;
@@ -99,7 +99,7 @@ impl MailScanPageObservation {
     pub fn validate(&self) -> bool {
         !self.credential_id.is_nil()
             && self.credential_version > 0
-            && matches!(self.world_id.as_str(), "main" | "isekai")
+            && World::is_code(self.world_id.as_str())
             && auction_domain::valid_text(&self.endpoint_scope, 512)
             && (1..=1_000).contains(&self.page_limit)
             && (1..=self.page_limit).contains(&self.pages_scanned)

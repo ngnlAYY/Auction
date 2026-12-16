@@ -1,5 +1,6 @@
 //! 邮件轮询的只读运行观测；不参与租约、业务授权、游标或命令结果。
 
+use auction_domain::World;
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -68,7 +69,7 @@ impl MailPollProgressSnapshot {
             MailPollProgressStage::ReadingDetail | MailPollProgressStage::Processing
         );
         auction_domain::valid_text(&self.mailbox_key, 256)
-            && matches!(self.world_id.as_str(), "main" | "isekai")
+            && World::is_code(self.world_id.as_str())
             && self.updated_at.timestamp_nanos_opt().is_some()
             && self.updated_at <= observed_at
             && self.external_mail_id.as_deref().is_none_or(is_safe_mail_poll_id)
