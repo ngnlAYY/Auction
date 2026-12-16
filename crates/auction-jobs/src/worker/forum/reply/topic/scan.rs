@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, diagnostic_id};
-use auction_application::forum::{ForumCommandStatus, ForumWriteProgress};
+use auction_application::forum::{ForumCommandStatus, ForumReplyIntake, ForumWriteProgress};
 
 use super::super::command::process_command;
 use super::super::completion::repository_error;
@@ -111,9 +111,12 @@ pub(in crate::worker::forum::reply) async fn process_topic(
         .collect::<HashMap<_, _>>();
     let fixed_floor = topic.system_log_post_number();
     let mut system_entries = warning_entries(&topic, &preview, &post_numbers);
-    let commands_open = runtime.store.reply_commands_open(topic.auction_id).await?;
+    // 预览期同样逐楼读取并登记命令：是否生效由 begin_command 在拍卖锁内裁决，预览期登记的
+    // 命令直接以拒绝收口（只收录不生效），本循环无需另设分支。
+    let intake = runtime.store.reply_intake(topic.auction_id).await?;
+    let commands_open = intake != ForumReplyIntake::Closed;
     let target_by_code = if commands_open {
-        target_map(runtime.store.lot_targets(topic.auction_id).await?)?
+        target_map(runtime.store.lot_targets(topic.auction_id).await?, intake)?
     } else {
         // 流拍场也能刷新；终态不需要可竞价 lot 映射，更不能解析身份或重放回帖。
         system_entries
@@ -145,7 +148,7 @@ pub(in crate::worker::forum::reply) async fn process_topic(
         }
         // 领取时 live 不保证扫描时仍 live；停止新回帖消费，最终快照仍须走全页证明。
         // begin_command 在拍卖锁内再次复核，覆盖此只读检查之后的状态竞争。
-        if !runtime.store.reply_commands_open(topic.auction_id).await? {
+        if runtime.store.reply_intake(topic.auction_id).await? == ForumReplyIntake::Closed {
             processed_through_post_number =
                 processed_through_post_number.max(topic.processed_through_post_number as usize);
             break 'posts;
@@ -345,6 +348,7 @@ fn requires_bidder_identity(post: &auction_application::admin::AdminForumBidPost
 
 fn target_map(
     targets: Vec<auction_application::forum::ForumLotTarget>,
+    intake: ForumReplyIntake,
 ) -> Result<HashMap<String, (auction_domain::LotId, auction_domain::BidAmount)>, ApplicationError> {
     let mut result = HashMap::with_capacity(targets.len());
     for target in targets {
@@ -355,7 +359,8 @@ fn target_map(
             return Err(repository_error("论坛 lot 映射重复或无效"));
         }
     }
-    if result.is_empty() {
+    // 预览期的 lot 可以全部撤下，此时只剩固定楼层刷新；live/final 没有映射是损坏状态。
+    if result.is_empty() && intake != ForumReplyIntake::PreOpen {
         return Err(repository_error("论坛 lot 映射为空"));
     }
     Ok(result)

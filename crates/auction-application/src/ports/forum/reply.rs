@@ -2,7 +2,7 @@
 //! 论坛帖子只是外部输入。Worker 必须先通过身份和 lot 投影解析，再使用现有竞价命令端口；
 //! 本模块不允许论坛适配器直接写拍卖状态。
 
-use auction_domain::{AuctionId, BidAmount, LotId, SettlementWorld, UserId};
+use auction_domain::{AuctionId, AuctionStatus, BidAmount, LotId, SettlementWorld, UserId};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -146,6 +146,32 @@ impl ForumReplyPhase {
     }
 }
 
+/// 预览期回帖账本行的拒绝分类：回帖已收录，但拍卖尚未正式开启，命令不生效。
+pub const FORUM_PRE_OPEN_REJECTION_CODE: &str = "auction_not_open";
+
+/// 回帖导入阶段，由权威拍卖状态映射；Worker 的扫描与存储的命令账本入口共用这一处判定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForumReplyIntake {
+    /// 草稿、结算中与终态：不读取回帖命令。
+    Closed,
+    /// 预览期：回帖照常收录进命令账本，但直接以 [`FORUM_PRE_OPEN_REJECTION_CODE`] 拒绝收口；
+    /// 命令身份稳定，开拍后重扫同一回帖也不会补出价或补订阅。
+    PreOpen,
+    /// live/final：回帖按导入时刻裁决。
+    Open,
+}
+
+impl ForumReplyIntake {
+    /// 名称表之外的状态失败关闭为 `Closed`。
+    pub fn from_auction_status(status: &str) -> Self {
+        match AuctionStatus::from_name(status) {
+            Some(AuctionStatus::Preview) => Self::PreOpen,
+            Some(AuctionStatus::Live | AuctionStatus::Final) => Self::Open,
+            _ => Self::Closed,
+        }
+    }
+}
+
 /// 已发布论坛主题的最小扫描目标。
 #[derive(Clone, PartialEq, Eq)]
 pub struct ForumReplyTopic {
@@ -254,7 +280,8 @@ pub struct ForumCommandOutcome {
 pub struct ForumLotTarget {
     pub code: String,
     pub lot_id: LotId,
-    /// lot 的权威起拍价，`start` 命令据此计算首口出价；只映射 live/sold lot，其起拍价已不可再改。
+    /// lot 的权威起拍价，`start` 命令据此计算首口出价。live/sold lot 的起拍价已不可再改；
+    /// 预览期的 pending lot 仍可调整，其金额只写入不生效的账本行。
     pub start_price: BidAmount,
 }
 
@@ -329,8 +356,9 @@ pub trait ForumReplyStore: Send + Sync {
         limit: u16,
     ) -> ApplicationFuture<'_, Vec<ForumReplyTopic>>;
 
-    /// 读取权威 live/final 状态以停止终态新回帖消费；命令开始仍须在锁内再次复核。
-    fn reply_commands_open(&self, auction_id: AuctionId) -> ApplicationFuture<'_, bool>;
+    /// 读取权威拍卖状态对应的导入阶段，决定本轮是否读取回帖命令并在终态停止消费；
+    /// 命令是否生效由 [`Self::begin_command`] 在拍卖锁内按当时状态裁决。
+    fn reply_intake(&self, auction_id: AuctionId) -> ApplicationFuture<'_, ForumReplyIntake>;
 
     fn lot_targets(&self, auction_id: AuctionId) -> ApplicationFuture<'_, Vec<ForumLotTarget>>;
 
@@ -341,6 +369,9 @@ pub trait ForumReplyStore: Send + Sync {
         player_name: String,
     ) -> ApplicationFuture<'_, ForumBidderIdentity>;
 
+    /// 在拍卖行锁内登记命令。live/final 写入 pending 并交给调用方执行；预览期直接写入以
+    /// [`FORUM_PRE_OPEN_REJECTION_CODE`] 收口的拒绝行，`should_run` 为 false。同一命令身份
+    /// 再次进入时返回既有结果，预览期收录的命令在开拍后不会重新执行。
     fn begin_command(
         &self,
         record: ForumBidCommandRecord,

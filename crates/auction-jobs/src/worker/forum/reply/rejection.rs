@@ -73,6 +73,10 @@ pub(super) fn rejection_message(
             "auction_closed",
             "The effective bidding deadline had passed when processed; this bid was not accepted. Check the final auction status; reposting cannot reopen bidding.",
         ),
+        "auction_not_open" => (
+            "auction_not_open",
+            "The auction had not opened when this reply was processed; replies made during the preview are recorded but do not count. Submit a new reply after the auction opens; editing this reply will not retry it.",
+        ),
         "lot_not_found" => (
             "lot_not_found",
             "Auction lot could not be found. Check the latest catalog and auction status before submitting a new reply with the correct lot code.",
@@ -336,6 +340,7 @@ mod tests {
             "start_unavailable",
             "invalid_amount",
             "auction_closed",
+            auction_application::forum::FORUM_PRE_OPEN_REJECTION_CODE,
             "lot_not_found",
             "bidder_ineligible",
             "state_changed",

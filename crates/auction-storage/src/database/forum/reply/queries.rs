@@ -2,7 +2,8 @@
 
 use auction_application::core::ApplicationError;
 use auction_application::forum::{
-    ForumCommandOutcome, ForumCommandStatus, ForumLotTarget, ForumReplyPhase, ForumReplyTopic,
+    ForumCommandOutcome, ForumCommandStatus, ForumLotTarget, ForumReplyIntake, ForumReplyPhase,
+    ForumReplyTopic,
 };
 use auction_domain::{AuctionId, BidAmount, LotId};
 use uuid::Uuid;
@@ -221,17 +222,17 @@ pub(super) async fn earliest_live_lot_deadline_postgres(
     .sql_context("读取论坛回帖最早 lot 截止失败")
 }
 
-pub(super) async fn reply_commands_open_postgres(
+pub(super) async fn reply_intake_postgres(
     store: &DatabaseStore,
     auction_id: AuctionId,
-) -> Result<bool, ApplicationError> {
-    sqlx::query_scalar::<_, bool>(
-        "SELECT status IN ('live', 'final') FROM public.auctions WHERE id = $1",
-    )
-    .bind(auction_id.as_uuid())
-    .fetch_one(store.pool())
-    .await
-    .sql_context("读取论坛回帖接收状态失败")
+) -> Result<ForumReplyIntake, ApplicationError> {
+    let status =
+        sqlx::query_scalar::<_, String>("SELECT status FROM public.auctions WHERE id = $1")
+            .bind(auction_id.as_uuid())
+            .fetch_one(store.pool())
+            .await
+            .sql_context("读取论坛回帖接收状态失败")?;
+    Ok(ForumReplyIntake::from_auction_status(&status))
 }
 
 pub(super) async fn command_outcomes_postgres(
@@ -291,11 +292,13 @@ pub(super) async fn lot_targets_postgres(
                 equipment.category,
                 lot.start_price
          FROM public.lots AS lot
+         JOIN public.auctions AS auction ON auction.id = lot.auction_id
          JOIN public.auction_forum_sync AS sync
            ON sync.auction_id = lot.auction_id AND sync.status = 'published'
          JOIN public.equipment AS equipment ON equipment.id = lot.equipment_id
          WHERE lot.auction_id = $1
-           AND lot.status IN ('live', 'sold')
+           AND (lot.status IN ('live', 'sold')
+                OR (auction.status = 'preview' AND lot.status = 'pending'))
          ORDER BY lot.lot_number ASC, lot.id ASC",
     )
     .bind(auction_id.as_uuid())
@@ -316,6 +319,10 @@ pub(super) async fn lot_targets_postgres(
         targets.push(ForumLotTarget { code, lot_id: LotId::from_uuid(lot_uuid), start_price });
     }
     if targets.is_empty() {
+        // 预览期的 lot 可能已全部撤下：固定楼层仍要刷新，回帖命令按映射缺失记入系统日志。
+        if reply_intake_postgres(store, auction_id).await? == ForumReplyIntake::PreOpen {
+            return Ok(targets);
+        }
         return Err(storage_error("论坛回帖拍卖缺少 lot 映射"));
     }
     Ok(targets)

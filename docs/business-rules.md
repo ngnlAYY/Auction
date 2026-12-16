@@ -113,6 +113,7 @@ Admin 也可在后台手工录入装备（需要 `equipment_data_key`）。草�
 - 网站新建代理表单的初始模式取本场冻结的 `proxy_default_mode`（Final 阶段不能新建 Slow 时为 Fast），玩家可以切换；提交的授权总是显式携带模式。
 - 本场可整体关闭代理（`proxy_enabled = false`）。
 - 论坛回帖只支持普通出价，代理只能在网站设置。`<lot 代码> start` 是以起拍价开出尚无出价的 lot 的普通出价（非整千的历史起拍价向上取整到 1,000 网格）；lot 一旦有出价，它就低于最低价而被拒绝，写法见[docs/guide/forum.md#回帖出价语法](guide/forum.md#回帖出价语法)。
+- 论坛回帖只在场次正式开拍后生效：预览期的回帖只收录进命令账本、不生效，开拍后也不会补出价，见[docs/guide/forum.md#出价判定时刻](guide/forum.md#出价判定时刻)。
 
 ## 装备标记与提醒
 

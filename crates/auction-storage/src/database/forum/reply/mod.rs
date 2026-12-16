@@ -4,7 +4,7 @@ use auction_application::core::ApplicationFuture;
 use auction_application::forum::{
     ForumAuctionSnapshot, ForumBidCommandRecord, ForumBidderIdentity, ForumCommandOutcome,
     ForumCommandStart, ForumFixedPostContents, ForumLotTarget, ForumRenderedPost,
-    ForumRenderedThread, ForumReplyStore, ForumReplyTopic, NotifySubscription,
+    ForumRenderedThread, ForumReplyIntake, ForumReplyStore, ForumReplyTopic, NotifySubscription,
 };
 use auction_domain::{AuctionId, LotId, SettlementWorld, UserId};
 use auction_time::Timestamp;
@@ -30,8 +30,8 @@ use fixed_posts::{
 use identity::resolve_bidder_postgres;
 use queries::{
     claim_published_topics_postgres, command_outcomes_postgres,
-    earliest_live_lot_deadline_postgres, lot_targets_postgres, reply_commands_open_postgres,
-    reply_cursor_postgres,
+    earliest_live_lot_deadline_postgres, lot_targets_postgres, reply_cursor_postgres,
+    reply_intake_postgres,
 };
 use subscribe::subscribe_notify_postgres;
 use validation::{
@@ -79,12 +79,12 @@ impl ForumReplyStore for DatabaseStore {
         })
     }
 
-    fn reply_commands_open(&self, auction_id: AuctionId) -> ApplicationFuture<'_, bool> {
+    fn reply_intake(&self, auction_id: AuctionId) -> ApplicationFuture<'_, ForumReplyIntake> {
         Box::pin(async move {
             if auction_id.is_nil() {
                 return Err(storage_error("论坛回帖拍卖标识无效"));
             }
-            reply_commands_open_postgres(self, auction_id).await
+            reply_intake_postgres(self, auction_id).await
         })
     }
 

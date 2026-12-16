@@ -1,10 +1,11 @@
 //! 论坛同步在拍卖进入可见 Preview 阶段时提前建帖与状态转换的 PostgreSQL 18 用例。
 
 use auction_application::forum::{
-    ForumPublishedLayout, ForumPublishedThread, ForumRenderedPost, ForumRenderedThread,
+    FORUM_PRE_OPEN_REJECTION_CODE, ForumBidCommandRecord, ForumCommandStatus, ForumPublishedLayout,
+    ForumPublishedThread, ForumRenderedPost, ForumRenderedThread, ForumReplyIntake,
     ForumReplyStore, ForumSyncStore,
 };
-use auction_domain::{AuctionStatus, SettlementWorld};
+use auction_domain::{AuctionId, AuctionStatus, SettlementWorld};
 use auction_time::{Duration, Timestamp};
 use sqlx::Row;
 use uuid::Uuid;
@@ -268,10 +269,14 @@ async fn postgres_visible_preview_seeds_claims_publishes_and_transitions() {
     .await
     .expect("提交 Preview 论坛发布证明");
 
-    let open = ForumReplyStore::reply_commands_open(&store, snapshot.auction_id)
+    let intake = ForumReplyStore::reply_intake(&store, snapshot.auction_id)
         .await
-        .expect("读取 Preview 回帖门禁");
-    assert!(!open, "Preview 阶段禁止导入论坛回帖出价");
+        .expect("读取 Preview 回帖导入阶段");
+    assert_eq!(intake, ForumReplyIntake::PreOpen, "Preview 阶段的回帖只收录不生效");
+    let targets = ForumReplyStore::lot_targets(&store, snapshot.auction_id)
+        .await
+        .expect("读取 Preview lot 映射");
+    assert_eq!(targets.len(), 1, "预览期的 pending lot 进入回帖映射，用于登记命令");
 
     let reply_topics = ForumReplyStore::claim_published_topics(
         &store,
@@ -335,6 +340,118 @@ async fn postgres_visible_preview_seeds_claims_publishes_and_transitions() {
     assert_eq!(cancelled_snapshot.state, AuctionStatus::Cancelled);
     assert_eq!(cancelled_snapshot.lots.len(), 1);
     assert_eq!(cancelled_snapshot.lots[0].status, "withdrawn");
+}
+
+fn reply_record(auction_id: AuctionId, post_id: &str, post_number: i32) -> ForumBidCommandRecord {
+    ForumBidCommandRecord {
+        command_id: stable_id(SEED, &format!("reply-command-{post_id}")),
+        auction_id,
+        world: SettlementWorld::Main,
+        thread_id: "305002".to_owned(),
+        post_id: post_id.to_owned(),
+        post_number,
+        line_number: 1,
+        lot_code: "One01".to_owned(),
+        actor: "1000001".to_owned(),
+        command_kind: "bid".to_owned(),
+        amount: 50_000,
+    }
+}
+
+/// 不变量 1、3：预览期的回帖与其拒绝结果同事务落账；开拍后重扫同一回帖读回原结果，不会补出价，
+/// 只有开拍后才登记的回帖进入 pending 交给竞价命令裁决。
+#[tokio::test]
+async fn postgres_preview_replies_are_recorded_and_stay_rejected_after_opening() {
+    let (database, store) = support::TestDatabase::runtime().await;
+    let admin = database.maintenance_store().await.expect("以维护账号连接");
+    let pool = admin.postgres_pool();
+    seed_user(pool, stable_id(SEED, "seller-3"), "PreviewSeller").await;
+    let now = Timestamp::now();
+    let auction_uuid = seed_auction_with_lot(
+        pool,
+        AuctionSeed {
+            suffix: "pre-open-replies",
+            world: "main",
+            sequence: 401,
+            status: "preview",
+            preview_opened_at: Some(now - Duration::minutes(10)),
+            opened_at: None,
+            lot_status: "pending",
+        },
+    )
+    .await;
+    let auction_id = AuctionId::from_uuid(auction_uuid);
+
+    let early = reply_record(auction_id, "6990003", 3);
+    let start =
+        ForumReplyStore::begin_command(&store, early.clone()).await.expect("预览期登记回帖命令");
+    assert_eq!(
+        (start.status, start.should_run, start.is_new),
+        (ForumCommandStatus::Rejected, false, true),
+        "预览期回帖只收录：账本行直接以拒绝收口"
+    );
+    let row = sqlx::query(
+        "SELECT status, last_error_code, attempt_count
+         FROM public.auction_forum_bid_commands WHERE command_id = $1",
+    )
+    .bind(early.command_id)
+    .fetch_one(pool)
+    .await
+    .expect("读取预览期账本行");
+    assert_eq!(row.get::<String, _>("status"), "rejected");
+    assert_eq!(
+        row.get::<Option<String>, _>("last_error_code").as_deref(),
+        Some(FORUM_PRE_OPEN_REJECTION_CODE)
+    );
+    assert_eq!(row.get::<i32, _>("attempt_count"), 1);
+
+    // `start` 的金额由起拍价推出；预览期调整起拍价后重扫，不能因推导金额变化报负载冲突。
+    let repriced = ForumBidCommandRecord { amount: 60_000, ..early.clone() };
+    let replay =
+        ForumReplyStore::begin_command(&store, repriced).await.expect("起拍价调整后重扫预览期回帖");
+    assert_eq!(
+        (replay.status, replay.should_run, replay.is_new),
+        (ForumCommandStatus::Rejected, false, false)
+    );
+
+    let mut open_tx = pool.begin().await.expect("开启开拍测试事务");
+    sqlx::query(
+        "UPDATE public.auctions
+         SET status = 'live', opened_at = $2, state_version = state_version + 1
+         WHERE id = $1",
+    )
+    .bind(auction_uuid)
+    .bind(now)
+    .run(&mut *open_tx, "将 Preview 场次转为 live")
+    .await;
+    sqlx::query("DELETE FROM public.auction_intake_targets WHERE auction_id = $1")
+        .bind(auction_uuid)
+        .run(&mut *open_tx, "清理开拍场次的收件目标")
+        .await;
+    sqlx::query("UPDATE public.lots SET status = 'live' WHERE auction_id = $1")
+        .bind(auction_uuid)
+        .run(&mut *open_tx, "将 lot 转为 live")
+        .await;
+    open_tx.commit().await.expect("提交开拍测试事务");
+
+    let intake =
+        ForumReplyStore::reply_intake(&store, auction_id).await.expect("读取开拍后的导入阶段");
+    assert_eq!(intake, ForumReplyIntake::Open);
+    let after_open =
+        ForumReplyStore::begin_command(&store, early).await.expect("开拍后重扫预览期回帖");
+    assert_eq!(
+        (after_open.status, after_open.should_run, after_open.is_new),
+        (ForumCommandStatus::Rejected, false, false),
+        "预览期收录的回帖在开拍后不得补出价"
+    );
+    let late = ForumReplyStore::begin_command(&store, reply_record(auction_id, "6990004", 4))
+        .await
+        .expect("开拍后登记新回帖");
+    assert_eq!(
+        (late.status, late.should_run, late.is_new),
+        (ForumCommandStatus::Pending, true, true),
+        "开拍后的回帖按导入时刻交给竞价命令裁决"
+    );
 }
 
 #[tokio::test]

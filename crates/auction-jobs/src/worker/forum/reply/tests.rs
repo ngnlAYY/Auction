@@ -24,9 +24,9 @@ use auction_application::forum::{
     ForumCommandOutcome, ForumCommandStart, ForumCommandStatus, ForumCredentialAvailability,
     ForumFixedPostContents, ForumLotTarget, ForumPostWriter, ForumPublishedPost, ForumReadPost,
     ForumRemoteError, ForumRenderError, ForumRenderedPost, ForumRenderedThread, ForumRenderer,
-    ForumReplyPhase, ForumReplyStore, ForumReplyTopic, ForumSystemLogEntry, ForumTopicCursor,
-    ForumTopicMetadata, ForumTopicReader, ForumTopicScan, ForumWriteProgress, NotifySubscription,
-    forum_catalog_marker, forum_system_log_marker,
+    ForumReplyIntake, ForumReplyPhase, ForumReplyStore, ForumReplyTopic, ForumSystemLogEntry,
+    ForumTopicCursor, ForumTopicMetadata, ForumTopicReader, ForumTopicScan, ForumWriteProgress,
+    NotifySubscription, forum_catalog_marker, forum_system_log_marker,
 };
 use auction_application::public::{
     PublicEquipmentGameLink, PublicEquipmentLinkResolver, PublicEquipmentLinkTarget,
@@ -115,6 +115,8 @@ struct FakeReplyStore {
     bidder: Option<ForumBidderIdentity>,
     /// lot A01 的权威起拍价。
     start_price: BidAmount,
+    /// 拍卖状态对应的导入阶段；预览期登记的命令按存储语义直接以拒绝收口。
+    intake: ForumReplyIntake,
     begun: Mutex<Vec<ForumBidCommandRecord>>,
     /// 收口的命令状态与错误码。
     finished: Mutex<Vec<(String, String)>>,
@@ -136,6 +138,7 @@ impl FakeReplyStore {
             earliest_deadline: at(DEADLINE_AFTER),
             bidder: None,
             start_price: BidAmount::new(50_000).unwrap(),
+            intake: ForumReplyIntake::Open,
             begun: Mutex::new(Vec::new()),
             finished: Mutex::new(Vec::new()),
             events: Arc::new(Mutex::new(Vec::new())),
@@ -151,6 +154,12 @@ impl FakeReplyStore {
             player_name: "FixtureBidder".to_owned(),
         });
         self.start_price = BidAmount::from_persisted_positive(start_price).unwrap();
+        self
+    }
+
+    /// 拍卖仍在预览期：回帖只收录不生效。
+    fn in_preview(mut self) -> Self {
+        self.intake = ForumReplyIntake::PreOpen;
         self
     }
 
@@ -232,8 +241,9 @@ impl ForumReplyStore for FakeReplyStore {
         Box::pin(async move { Ok(claimed) })
     }
 
-    fn reply_commands_open(&self, _auction_id: AuctionId) -> ApplicationFuture<'_, bool> {
-        Box::pin(async { Ok(true) })
+    fn reply_intake(&self, _auction_id: AuctionId) -> ApplicationFuture<'_, ForumReplyIntake> {
+        let intake = self.intake;
+        Box::pin(async move { Ok(intake) })
     }
 
     fn lot_targets(&self, _auction_id: AuctionId) -> ApplicationFuture<'_, Vec<ForumLotTarget>> {
@@ -262,10 +272,15 @@ impl ForumReplyStore for FakeReplyStore {
         if self.bidder.is_none() {
             return unavailable();
         }
+        let pre_open = self.intake == ForumReplyIntake::PreOpen;
         let start = ForumCommandStart {
             command_id: record.command_id,
-            status: ForumCommandStatus::Pending,
-            should_run: true,
+            status: if pre_open {
+                ForumCommandStatus::Rejected
+            } else {
+                ForumCommandStatus::Pending
+            },
+            should_run: !pre_open,
             is_new: true,
         };
         self.begun.lock().unwrap().push(record);
@@ -1065,6 +1080,36 @@ async fn forum_start_bids_the_opening_bid_only_on_lots_without_bids() {
         assert_eq!(*commands.amounts.lock().unwrap(), [2_000]);
         assert_eq!(*store.finished.lock().unwrap(), [(status.to_owned(), error_code.to_owned())]);
     }
+}
+
+/// 预览期的回帖照常逐楼登记进命令账本（收录），但账本入口直接以拒绝收口：不调用竞价端口，
+/// 也不再写完成状态，开拍前的 `start` 不会抢到首口出价。
+#[tokio::test(start_paused = true)]
+async fn preview_replies_are_recorded_without_reaching_the_bid_port() {
+    let auction_id = AuctionId::new();
+    let store = Arc::new(
+        FakeReplyStore::new(
+            vec![row(topic(auction_id, ForumReplyPhase::Unknown), base_time())],
+            Vec::new(),
+        )
+        .with_bidder(1_500)
+        .in_preview(),
+    );
+    let reader = FakeTopicReader { user_posts: vec![start_post()], ..FakeTopicReader::default() };
+    let commands = Arc::new(PlannedCommands {
+        start_price: BidAmount::from_persisted_positive(1_500).unwrap(),
+        current_price: None,
+        amounts: Mutex::new(Vec::new()),
+    });
+    let worker = reply_worker_with(Arc::clone(&store), reader, commands.clone());
+
+    run_reply_cycle(&worker).await;
+
+    let begun = store.begun.lock().unwrap();
+    assert_eq!(begun.len(), 1, "预览期回帖仍要登记进命令账本");
+    assert_eq!((begun[0].command_kind.as_str(), begun[0].lot_code.as_str()), ("bid", "A01"));
+    assert!(commands.amounts.lock().unwrap().is_empty(), "预览期回帖不得到达竞价端口");
+    assert!(store.finished.lock().unwrap().is_empty());
 }
 
 /// 按帖子 ID 保存远端内容的写入替身；读写顺序记入与存储替身共享的事件表，编辑会更新远端。
