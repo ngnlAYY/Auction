@@ -58,4 +58,5 @@ mod settlement_returns;
 mod shutdown_window;
 mod site_documents;
 mod snapshot_timezone;
+mod status_closed_sets;
 mod storage;
