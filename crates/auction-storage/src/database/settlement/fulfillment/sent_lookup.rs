@@ -5,7 +5,7 @@ use auction_application::core::ApplicationFuture;
 use auction_application::settlement::{
     SettlementFulfillmentSentLookupReader, SettlementFulfillmentSentLookupTarget,
 };
-use auction_domain::{SettlementId, SettlementWorld};
+use auction_domain::{SettlementId, World};
 use uuid::Uuid;
 
 use crate::database::{DatabaseStore, RowField, storage_error};
@@ -55,8 +55,7 @@ async fn read_postgres(
     .ok_or_else(|| storage_error("撤拍 Sent 目标不存在或冻结条件不满足"))?;
     // 列解码失败经 RowField 保留驱动错误的安全分类，不再整体丢弃（不变量 6：失败关闭且可诊断）。
     let world_name: String = row.field("world_id", "读取撤拍 Sent 世界失败")?;
-    let world = SettlementWorld::from_name(&world_name)
-        .ok_or_else(|| storage_error("撤拍 Sent 世界无效"))?;
+    let world = World::from_name(&world_name).ok_or_else(|| storage_error("撤拍 Sent 世界无效"))?;
     let recipient: String = row.field("recipient_game_identity", "读取撤拍 Sent 收件人失败")?;
     let delivery_recipient: String =
         row.field("delivery_recipient", "读取撤拍 delivery 收件人失败")?;

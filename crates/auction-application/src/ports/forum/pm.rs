@@ -60,13 +60,13 @@ pub trait ForumPmSender: crate::ports::forum::ForumCredentialAvailability {
     /// 仅 GET/解析，无远端写入；world 是通知来源 lot 的权威世界。
     fn prepare<'a>(
         &'a self,
-        world: auction_domain::SettlementWorld,
+        world: auction_domain::World,
         message: &'a ForumPmMessage,
     ) -> ForumPmFuture<'a, Box<dyn PreparedForumPm>>;
     /// 仅原 sender 的只读 Sent 核对，不授权重新发送。
     fn reconcile<'a>(
         &'a self,
-        world: auction_domain::SettlementWorld,
+        world: auction_domain::World,
         message: &'a ForumPmMessage,
         sender_forum_account_id: &'a str,
     ) -> ForumPmFuture<'a, Option<ForumPmReceipt>>;

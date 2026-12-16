@@ -4,7 +4,7 @@
 use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::SafeErrorKind;
 use auction_application::settlement::{MailRuntimeBinding, SettlementInternalEvidenceSnapshot};
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use sqlx::{PgConnection, Row};
 
 use crate::database::storage_error;
@@ -198,8 +198,8 @@ pub async fn lock_mail_evidence_credentials(
     let expected: Option<String> = row.try_get("player_name")?;
     let accepts = |world| {
         let world = match world {
-            SettlementWorld::Main => auction_application::admin::AdminCredentialWorld::Main,
-            SettlementWorld::Isekai => auction_application::admin::AdminCredentialWorld::Isekai,
+            World::Main => auction_application::admin::AdminCredentialWorld::Main,
+            World::Isekai => auction_application::admin::AdminCredentialWorld::Isekai,
         };
         scope == world.scope(auction_application::admin::AdminCredentialKind::MailCookie)
             || scope

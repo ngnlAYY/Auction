@@ -11,7 +11,7 @@ use auction_application::settlement::{
 use auction_domain::consignment::funding::FundingMode;
 use auction_domain::consignment::purchase::{PurchaseInput, RepriceInput};
 use auction_domain::consignment::{ConsignmentSalePolicy, ListingPrice, ListingVersion};
-use auction_domain::{CommandId, SettlementWorld, UserId};
+use auction_domain::{CommandId, UserId, World};
 use auction_storage::{DatabaseStore, PurchaseRepository};
 use auction_time::Timestamp;
 use sqlx::{AssertSqlSafe, PgPool};
@@ -74,7 +74,7 @@ impl FakePreflight {
 }
 
 impl ConsignmentFundingPreflight for FakePreflight {
-    fn preflight(&self, _world: SettlementWorld) -> FundingFuture<'_, FundingPreflightFact> {
+    fn preflight(&self, _world: World) -> FundingFuture<'_, FundingPreflightFact> {
         let funding = *self.funding.lock().expect("夹具锁");
         Box::pin(async move {
             let seen = advisory_lock_count(&self.probe).await;

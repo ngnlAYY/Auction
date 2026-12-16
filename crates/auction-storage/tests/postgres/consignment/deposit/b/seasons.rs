@@ -4,7 +4,7 @@ use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, ReservationStore, SeasonCloseCommand,
     SeasonCloseTarget, SeasonNoticeCommand, SeasonNoticeKind, SeasonNoticeReceipt, SeasonStore,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::CalendarVersion;
 use auction_domain::consignment::FrozenSeason;
 use sqlx::PgPool;
@@ -187,7 +187,7 @@ fn season_command(
     SeasonCloseCommand {
         command_id: auction_domain::CommandId::from_uuid(command_id),
         season: FrozenSeason {
-            world: SettlementWorld::Isekai,
+            world: World::Isekai,
             season_id: SEASON.to_owned(),
             start_utc: season.start,
             end_utc: season.end,
@@ -204,7 +204,7 @@ fn season_command(
 async fn postgres_season_cutoff_preserves_valid_prior_reservation() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), SettlementWorld::Isekai).await;
+    seed_listing(pool, listing_id(), World::Isekai).await;
     seed_isekai_ready(pool).await;
     let season = seed_open_season(pool).await;
     seed_open_season_reservation(pool, &season).await;
@@ -237,7 +237,7 @@ async fn postgres_season_notice_deduplicates_and_replays() {
     let command = SeasonNoticeCommand {
         command_id: worker_command(74),
         season: FrozenSeason {
-            world: SettlementWorld::Isekai,
+            world: World::Isekai,
             season_id: SEASON.to_owned(),
             start_utc: season.start,
             end_utc: season.end,
@@ -275,7 +275,7 @@ async fn postgres_season_notice_deduplicates_across_different_commands() {
     let command = |command_id| SeasonNoticeCommand {
         command_id,
         season: FrozenSeason {
-            world: SettlementWorld::Isekai,
+            world: World::Isekai,
             season_id: SEASON.to_owned(),
             start_utc: season.start,
             end_utc: season.end,
@@ -312,7 +312,7 @@ async fn postgres_season_notice_deduplicates_across_different_commands() {
 async fn postgres_season_close_writes_reason_and_closed_ids() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), SettlementWorld::Isekai).await;
+    seed_listing(pool, listing_id(), World::Isekai).await;
     seed_isekai_ready(pool).await;
     let season = seed_open_season(pool).await;
     seed_season_reservation(pool, &season).await;
@@ -320,7 +320,7 @@ async fn postgres_season_close_writes_reason_and_closed_ids() {
     let command = season_command(
         worker_command(71).as_uuid(),
         &season,
-        SeasonCloseTarget::World(SettlementWorld::Isekai),
+        SeasonCloseTarget::World(World::Isekai),
     );
     let receipt =
         repository.test_close_season_at(command.clone(), season.end).await.expect("关闭旧季");
@@ -347,14 +347,14 @@ async fn postgres_season_close_writes_reason_and_closed_ids() {
 async fn postgres_season_close_rejects_early_and_unknown_window() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), SettlementWorld::Isekai).await;
+    seed_listing(pool, listing_id(), World::Isekai).await;
     seed_isekai_ready(pool).await;
     let season = seed_season(pool).await;
     let repository = repository(&database).await;
     let mut early = season_command(
         worker_command(72).as_uuid(),
         &season,
-        SeasonCloseTarget::World(SettlementWorld::Isekai),
+        SeasonCloseTarget::World(World::Isekai),
     );
     early.season.end_utc = early
         .season
@@ -389,7 +389,7 @@ async fn postgres_season_close_world_scope_uses_registration_time_and_world() {
     seed_displayed_listing_eid_at(
         pool,
         displayed,
-        SettlementWorld::Isekai,
+        World::Isekai,
         season.end.checked_add_signed(auction_time::Duration::hours(-2)).expect("两小时前"),
         auction_time::Timestamp::parse_from_rfc3339("2099-01-01T00:00:00Z").expect("远期"),
         "42",
@@ -399,20 +399,20 @@ async fn postgres_season_close_world_scope_uses_registration_time_and_world() {
     seed_listing_eid_at(
         pool,
         new_season,
-        SettlementWorld::Isekai,
+        World::Isekai,
         season.end.checked_add_signed(auction_time::Duration::minutes(30)).expect("新季登记"),
         auction_time::Timestamp::parse_from_rfc3339("2099-02-01T00:00:00Z").expect("远期"),
         "43",
     )
     .await;
     let main = Uuid::new_v4();
-    seed_listing(pool, main, SettlementWorld::Main).await;
+    seed_listing(pool, main, World::Main).await;
     let repository = repository(&database).await;
     let receipt = repository
         .close_season(season_command(
             worker_command(77).as_uuid(),
             &season,
-            SeasonCloseTarget::World(SettlementWorld::Isekai),
+            SeasonCloseTarget::World(World::Isekai),
         ))
         .await
         .expect("关闭旧季");
@@ -546,7 +546,7 @@ async fn postgres_season_close_resolving_listing_cancels_lookup_and_retires_secr
         .close_season(season_command(
             worker_command(78).as_uuid(),
             &season,
-            SeasonCloseTarget::World(SettlementWorld::Isekai),
+            SeasonCloseTarget::World(World::Isekai),
         ))
         .await
         .expect("关闭旧季");

@@ -18,7 +18,7 @@ struct AssetConflictTarget<'a> {
     obligation_id: auction_domain::SettlementId,
     lot_id: auction_domain::LotId,
     external_equipment_id: &'a str,
-    equipment_world: auction_domain::SettlementWorld,
+    equipment_world: auction_domain::World,
 }
 
 pub(super) async fn exclude_asset_conflicts(
@@ -48,7 +48,7 @@ pub(crate) async fn exclude_equipment_loss_conflicts(
         obligation_id: auction_domain::SettlementId::from_uuid(payment_id),
         lot_id: LotId::from_uuid(lot_id.as_uuid()),
         external_equipment_id,
-        equipment_world: auction_domain::SettlementWorld::Main,
+        equipment_world: auction_domain::World::Main,
     };
     gate::exclude_conflicts(tx, &target, Some(delivery_id.as_uuid())).await
 }

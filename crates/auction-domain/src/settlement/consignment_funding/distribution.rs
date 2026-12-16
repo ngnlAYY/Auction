@@ -2,8 +2,8 @@
 
 use super::errors::FundingRuleError;
 use super::receipt_split::CodReceiptSplit;
+use crate::World;
 use crate::consignment::{ListingPrice, ListingQuote};
-use crate::settlement::SettlementWorld;
 
 /// 资金账户模式；寄售只用 main Credits。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,10 +16,10 @@ pub enum FundingMode {
 const CARRIER_PRINCIPAL: i64 = 1;
 
 /// main 付款毛额 = P；isekai 载体毛额 = P + 1。
-pub const fn expected_gross(world: SettlementWorld, price: i64) -> i64 {
+pub const fn expected_gross(world: World, price: i64) -> i64 {
     match world {
-        SettlementWorld::Main => price,
-        SettlementWorld::Isekai => price + CARRIER_PRINCIPAL,
+        World::Main => price,
+        World::Isekai => price + CARRIER_PRINCIPAL,
     }
 }
 
@@ -71,7 +71,7 @@ impl TransitPlan {
 
 /// 计算 COD 收款计划。保护不变量 6：borrow + issue == gross == outputs 合计，否则失败关闭。
 pub fn plan_cod_funding(
-    world: SettlementWorld,
+    world: World,
     mode: FundingMode,
     price: ListingPrice,
     quote: ListingQuote,
@@ -87,7 +87,7 @@ pub fn plan_cod_funding(
         outputs.push(TransitOutput::Fee(quote.fee));
     }
     // 只有 isekai 载体带 1 Credit 本金。
-    if world == SettlementWorld::Isekai {
+    if world == World::Isekai {
         outputs.push(TransitOutput::Principal { amount: CARRIER_PRINCIPAL, mode });
     }
     let plan = TransitPlan {

@@ -4,7 +4,7 @@ use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, DepositRead, OwnedDepositInstructions,
     SeasonCloseCommand, SeasonCloseTarget,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::{CalendarVersion, FrozenSeason};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -74,7 +74,7 @@ fn close_command(seed: u128, season: &Season) -> SeasonCloseCommand {
     SeasonCloseCommand {
         command_id: worker_command(seed),
         season: FrozenSeason {
-            world: SettlementWorld::Isekai,
+            world: World::Isekai,
             season_id: "2026-isekai-boundary".to_owned(),
             start_utc: season.start,
             end_utc: season.end,
@@ -82,7 +82,7 @@ fn close_command(seed: u128, season: &Season) -> SeasonCloseCommand {
             calendar_version: CalendarVersion::from_bytes(season.calendar),
             preclose_days: 3,
         },
-        target: SeasonCloseTarget::World(SettlementWorld::Isekai),
+        target: SeasonCloseTarget::World(World::Isekai),
         request_hash: hash(0xb1),
     }
 }
@@ -105,7 +105,7 @@ async fn postgres_season_close_rejects_one_microsecond_before_and_accepts_at_end
     seed_listing_at(
         pool,
         parse_uuid(LISTING),
-        SettlementWorld::Isekai,
+        World::Isekai,
         at.checked_add_signed(auction_time::Duration::hours(-2)).expect("两小时前"),
         at.checked_add_signed(auction_time::Duration::days(1)).expect("一日后"),
     )
@@ -149,7 +149,7 @@ async fn postgres_issue_reservation_uses_earliest_deadline_ttl_and_season_end() 
     seed_listing_eid_at(
         pool,
         ttl_listing,
-        SettlementWorld::Main,
+        World::Main,
         at.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前"),
         at.checked_add_signed(auction_time::Duration::hours(25)).expect("二十五小时后"),
         "52",
@@ -165,7 +165,7 @@ async fn postgres_issue_reservation_uses_earliest_deadline_ttl_and_season_end() 
     seed_listing_eid_at(
         pool,
         deadline_listing,
-        SettlementWorld::Main,
+        World::Main,
         at.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前"),
         at.checked_add_signed(auction_time::Duration::hours(1)).expect("一小时后"),
         "53",
@@ -187,7 +187,7 @@ async fn postgres_issue_reservation_uses_earliest_deadline_ttl_and_season_end() 
     seed_listing_eid_at(
         season_pool,
         season_listing,
-        SettlementWorld::Isekai,
+        World::Isekai,
         at.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前"),
         at.checked_add_signed(auction_time::Duration::hours(25)).expect("二十五小时后"),
         "54",
@@ -225,7 +225,7 @@ async fn postgres_issue_reservation_rejects_exact_listing_deadline_and_accepts_o
     seed_listing_eid_at(
         pool,
         valid_listing,
-        SettlementWorld::Main,
+        World::Main,
         now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前"),
         deadline,
         "55",
@@ -241,7 +241,7 @@ async fn postgres_issue_reservation_rejects_exact_listing_deadline_and_accepts_o
     seed_listing_eid_at(
         pool,
         expired_listing,
-        SettlementWorld::Main,
+        World::Main,
         now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前"),
         deadline,
         "56",
@@ -265,7 +265,7 @@ async fn postgres_instructions_hide_active_but_expired_reservation() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let listing_id = Uuid::new_v4();
-    super::helpers::seed_listing(pool, listing_id, SettlementWorld::Main).await;
+    super::helpers::seed_listing(pool, listing_id, World::Main).await;
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
         sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
@@ -296,7 +296,7 @@ async fn postgres_instructions_boundary_accepts_one_microsecond_before_and_rejec
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let listing_id = Uuid::new_v4();
-    super::helpers::seed_listing(pool, listing_id, SettlementWorld::Main).await;
+    super::helpers::seed_listing(pool, listing_id, World::Main).await;
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
         sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
@@ -341,7 +341,7 @@ async fn postgres_expire_reservation_rejects_one_microsecond_before_and_retires_
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let listing_id = Uuid::new_v4();
-    super::helpers::seed_listing(pool, listing_id, SettlementWorld::Main).await;
+    super::helpers::seed_listing(pool, listing_id, World::Main).await;
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
         sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");

@@ -19,7 +19,7 @@ use auction_domain::consignment::deposit::{
     EnvelopeObservation, LegacyAuctionOwner, LockedEnvelopeFacts, QuarantineReason, ReleaseKind,
     SenderIdentity,
 };
-use auction_domain::{EnvelopeObservationId, SettlementWorld};
+use auction_domain::{EnvelopeObservationId, World};
 use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
 use serde_json::{Value, json};
@@ -68,7 +68,7 @@ impl QuarantineRecheckReader for OwnerReader {
 }
 
 fn key() -> OriginalMailKey {
-    OriginalMailKey::new(BOT_UID, SettlementWorld::Main, MID).expect("原信键")
+    OriginalMailKey::new(BOT_UID, World::Main, MID).expect("原信键")
 }
 
 fn equipment_item(external_eid: &str) -> EnvelopeItemObservation {
@@ -79,7 +79,7 @@ fn equipment_item(external_eid: &str) -> EnvelopeItemObservation {
         raw_eid: Some(external_eid.to_owned()),
         canonical_eid: Some(external_eid.to_owned()),
         amount: None,
-        world: Some(SettlementWorld::Main),
+        world: Some(World::Main),
         seller_user_id: None,
         tradeable: true,
         history_ok: true,

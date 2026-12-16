@@ -10,7 +10,7 @@ use auction_application::forum::{
     ForumPublisher, ForumReadPost, ForumRenderedPost, ForumRenderedThread, ForumTopicMetadata,
     ForumTopicReader,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 
 use super::client::EhentaiClient;
 use super::credentials::{EhentaiCredentialSession, EhentaiCredentialSet};
@@ -41,7 +41,7 @@ impl EhentaiGateway {
     /// 创建主题；读侧会话失效返回凭据不可用，写后失效保留原写入未知标记。
     pub async fn create_topic(
         &self,
-        world: SettlementWorld,
+        world: World,
         rendered: ForumRenderedThread,
         progress: auction_application::forum::ForumWriteProgress,
     ) -> Result<auction_application::forum::ForumTopicPublication, EhentaiError> {
@@ -63,7 +63,7 @@ impl EhentaiGateway {
     /// 只读按有界精确标题集合查找唯一主题；会话失效后停止，不切换 Cookie。
     pub async fn find_topic_by_titles(
         &self,
-        world: SettlementWorld,
+        world: World,
         titles: &[String],
     ) -> Result<Option<auction_application::forum::ForumPublishedThread>, EhentaiError> {
         let mut session = self.credentials.begin(Some(world))?;
@@ -74,7 +74,7 @@ impl EhentaiGateway {
     /// 读取主题；明确会话失效时回写并返回，不重试当前逻辑操作。
     pub async fn fetch_topic(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: &str,
     ) -> Result<AdminForumPreviewResult, EhentaiError> {
         let mut session = self.credentials.begin(Some(world))?;
@@ -85,7 +85,7 @@ impl EhentaiGateway {
     /// 按游标读取主题；游标页不再包含该帖子时客户端自行回退完整读取。
     pub async fn fetch_topic_incremental(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: &str,
         cursor: Option<&auction_application::forum::ForumTopicCursor>,
         fixed_through_post_number: u32,
@@ -107,7 +107,7 @@ impl EhentaiGateway {
     /// 建立目录续页或系统日志；正文只移交一次，POST 开始后保持写入未知边界。
     pub async fn reply_topic(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: &str,
         body: ForumRenderedPost,
         progress: auction_application::forum::ForumWriteProgress,
@@ -130,7 +130,7 @@ impl EhentaiGateway {
     /// 编辑固定目录页或系统日志；POST 开始后绝不切换 Cookie 重发。
     pub async fn edit_post(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: &str,
         post_id: &str,
         metadata: Option<&ForumTopicMetadata>,
@@ -156,7 +156,7 @@ impl EhentaiGateway {
     /// 只读回读固定楼层原始 BBCode 与首帖元数据；明确失效后返回凭据不可用。
     pub async fn read_post(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: &str,
         post_id: &str,
     ) -> Result<ForumReadPost, EhentaiError> {
@@ -233,7 +233,7 @@ impl auction_application::forum::ForumTargetProfileReader for EhentaiGateway {
 impl auction_application::forum::ForumPmSender for EhentaiGateway {
     fn prepare<'a>(
         &'a self,
-        world: SettlementWorld,
+        world: World,
         message: &'a auction_application::forum::ForumPmMessage,
     ) -> auction_application::forum::ForumPmFuture<
         'a,
@@ -279,7 +279,7 @@ impl auction_application::forum::ForumPmSender for EhentaiGateway {
 
     fn reconcile<'a>(
         &'a self,
-        world: SettlementWorld,
+        world: World,
         message: &'a auction_application::forum::ForumPmMessage,
         sender_forum_account_id: &'a str,
     ) -> auction_application::forum::ForumPmFuture<
@@ -333,7 +333,7 @@ impl auction_application::forum::ForumPmSender for EhentaiGateway {
 }
 
 impl ForumCredentialAvailability for EhentaiGateway {
-    fn has_available_forum_credential(&self, world: SettlementWorld) -> bool {
+    fn has_available_forum_credential(&self, world: World) -> bool {
         self.credentials.available(world)
     }
 }
@@ -343,7 +343,7 @@ auction_domain::redacted_debug!(EhentaiGateway { client, credentials });
 impl ForumPublisher for EhentaiGateway {
     fn find_topic_by_titles(
         &self,
-        world: SettlementWorld,
+        world: World,
         titles: Vec<String>,
     ) -> ApplicationFuture<'_, Option<ForumPublishedThread>> {
         Box::pin(async move {
@@ -355,7 +355,7 @@ impl ForumPublisher for EhentaiGateway {
 
     fn create_topic(
         &self,
-        world: SettlementWorld,
+        world: World,
         rendered: ForumRenderedThread,
         progress: auction_application::forum::ForumWriteProgress,
     ) -> ApplicationFuture<'_, auction_application::forum::ForumTopicPublication> {
@@ -370,7 +370,7 @@ impl ForumPublisher for EhentaiGateway {
 impl ForumPostWriter for EhentaiGateway {
     fn reply_topic(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: String,
         body: ForumRenderedPost,
         progress: auction_application::forum::ForumWriteProgress,
@@ -384,7 +384,7 @@ impl ForumPostWriter for EhentaiGateway {
 
     fn edit_post(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: String,
         post_id: String,
         metadata: Option<ForumTopicMetadata>,
@@ -408,7 +408,7 @@ impl ForumPostWriter for EhentaiGateway {
 
     fn read_post(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: String,
         post_id: String,
     ) -> ApplicationFuture<'_, ForumReadPost> {
@@ -423,7 +423,7 @@ impl ForumPostWriter for EhentaiGateway {
 impl ForumTopicReader for EhentaiGateway {
     fn fetch_topic(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: String,
     ) -> ApplicationFuture<'_, AdminForumPreviewResult> {
         Box::pin(async move {
@@ -435,7 +435,7 @@ impl ForumTopicReader for EhentaiGateway {
 
     fn fetch_topic_since(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: String,
         cursor: Option<auction_application::forum::ForumTopicCursor>,
         fixed_through_post_number: u32,
@@ -470,7 +470,7 @@ fn observed_application_error(error: EhentaiError) -> ApplicationError {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
 
     use super::settle_session;
     use crate::clients::ehentai::credentials::{EhentaiCookie, EhentaiCredentialSet};
@@ -485,7 +485,7 @@ mod tests {
     #[tokio::test]
     async fn read_side_expiry_revokes_cookie_and_reports_credential_unavailable() {
         let set = credentials();
-        let mut session = set.begin(Some(SettlementWorld::Main)).expect("session");
+        let mut session = set.begin(Some(World::Main)).expect("session");
         let result: Result<(), EhentaiError> =
             Err(EhentaiError::session_expired(EhentaiOperation::FetchTopic));
 
@@ -494,13 +494,13 @@ mod tests {
             .expect_err("失效必须失败");
         assert_eq!(error.category(), EhentaiErrorCategory::CredentialUnavailable);
         assert!(!error.write_started());
-        assert!(!set.available(SettlementWorld::Main), "失效 Cookie 必须撤销");
+        assert!(!set.available(World::Main), "失效 Cookie 必须撤销");
     }
 
     #[tokio::test]
     async fn post_write_expiry_revokes_cookie_and_keeps_write_started() {
         let set = credentials();
-        let mut session = set.begin(Some(SettlementWorld::Main)).expect("session");
+        let mut session = set.begin(Some(World::Main)).expect("session");
         let expired = EhentaiError::new(
             EhentaiOperation::ReplyTopic,
             EhentaiErrorCategory::SessionExpired,
@@ -515,13 +515,13 @@ mod tests {
         // 写后失效保留原错误与写入栅栏，上层只能对账，不能当作未发送重发。
         assert_eq!(error, expired);
         assert!(error.write_started());
-        assert!(!set.available(SettlementWorld::Main), "失效 Cookie 必须撤销");
+        assert!(!set.available(World::Main), "失效 Cookie 必须撤销");
     }
 
     #[tokio::test]
     async fn other_outcomes_pass_through_without_revoking() {
         let set = credentials();
-        let mut session = set.begin(Some(SettlementWorld::Main)).expect("session");
+        let mut session = set.begin(Some(World::Main)).expect("session");
         let temporary = EhentaiError::remote_temporary(EhentaiOperation::FetchTopic, false);
 
         let error =
@@ -531,6 +531,6 @@ mod tests {
         assert_eq!(error, temporary);
         let value = settle_session(&mut session, EhentaiOperation::FetchTopic, Ok(7)).await;
         assert_eq!(value, Ok(7));
-        assert!(set.available(SettlementWorld::Main), "非会话失效不撤销 Cookie");
+        assert!(set.available(World::Main), "非会话失效不撤销 Cookie");
     }
 }

@@ -28,7 +28,7 @@ use auction_domain::consignment::{
     FeeBps, ListingPrice, ListingState, ListingVersion, SeasonState,
 };
 use auction_domain::{
-    CommandId, ConsignmentContractId, ConsignmentListingId, EquipmentId, SettlementWorld, UserId,
+    CommandId, ConsignmentContractId, ConsignmentListingId, EquipmentId, UserId, World,
 };
 use auction_time::Timestamp;
 use axum::Router;
@@ -76,11 +76,7 @@ fn status(enabled: bool) -> DepositStatus {
         } else {
             Vec::new()
         },
-        registration_worlds: if enabled {
-            vec![SettlementWorld::Main, SettlementWorld::Isekai]
-        } else {
-            Vec::new()
-        },
+        registration_worlds: if enabled { vec![World::Main, World::Isekai] } else { Vec::new() },
         fee_bps: FeeBps::DEFAULT_CONSIGNED,
         min_price: ListingPrice::new(ListingPrice::MIN).expect("最低价"),
         max_price: ListingPrice::new(ListingPrice::MAX).expect("最高价"),
@@ -107,7 +103,7 @@ fn status(enabled: bool) -> DepositStatus {
 
 fn active() -> OwnedDepositInstructions {
     OwnedDepositInstructions::Active(ActiveDepositInstructions {
-        world: SettlementWorld::Main,
+        world: World::Main,
         bot: "FixtureBot".to_owned(),
         subject: "consign".to_owned(),
         body: format_token([0; 32]),

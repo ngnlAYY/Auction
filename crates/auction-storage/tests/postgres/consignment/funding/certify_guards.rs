@@ -2,7 +2,7 @@
 //! 以及与本金结论写口的并发。每个反例都断言整笔回滚：资金、回执、审计与履约状态逐字不变。
 
 use auction_application::settlement::FundingError;
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::funding::{FundingMode, PrincipalConclusion};
 use auction_domain::consignment::{ListingPrice, ListingQuote};
 use auction_time::{Duration, Timestamp};
@@ -434,7 +434,7 @@ async fn postgres_consignment_funding_certify_cod_cross_command_replay_checks_fr
 
     // 3) 篡改 world：入口 check_leg 即拒（Invalid）。
     let mut bad_world = certify(5, None);
-    bad_world.world = SettlementWorld::Main;
+    bad_world.world = World::Main;
     env.assert_rejected(bad_world, |e| matches!(e, FundingError::Invalid)).await;
 
     // 4) 篡改 mode（RecordOnly 必须无 cash，过入口校验后在事务内由模式核对拒绝）：必须 Conflict。

@@ -2,9 +2,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use auction_domain::{
-    AuctionId, CommandId, LotId, ProxyAuthorizationId, SettlementId, SettlementWorld,
-};
+use auction_domain::{AuctionId, CommandId, LotId, ProxyAuthorizationId, SettlementId, World};
 use uuid::Uuid;
 
 mod projection;
@@ -52,7 +50,7 @@ pub struct DiagnosticContext<'a> {
     pub lot_id: Option<Uuid>,
     pub action_id: Option<Uuid>,
     pub command_id: Option<Uuid>,
-    pub world: Option<SettlementWorld>,
+    pub world: Option<World>,
     pub defer_reason: Option<&'static str>,
     pub write_started: Option<bool>,
     pub disposition: Option<DiagnosticDisposition>,
@@ -104,7 +102,7 @@ pub fn record_error(
 /// 输出经过安全投影的事件；供日志门在窗口首条或未启用去重时调用。
 pub fn emit_safe_diagnostic(diagnostic: &SafeDiagnostic<'_>) {
     let SafeDiagnostic { level, safe_kind, kind, phase, context } = diagnostic;
-    let world = context.world.map(SettlementWorld::as_str);
+    let world = context.world.map(World::as_str);
     let disposition = context.disposition.map(DiagnosticDisposition::label);
     macro_rules! emit {
         ($level:expr) => {
@@ -144,10 +142,10 @@ pub fn emit_safe_diagnostic(diagnostic: &SafeDiagnostic<'_>) {
 }
 
 /// 只将明确的世界值转成闭集，不保存任意配置文本。
-pub fn diagnostic_world(world: &str) -> Option<SettlementWorld> {
+pub fn diagnostic_world(world: &str) -> Option<World> {
     match world {
-        "main" => Some(SettlementWorld::Main),
-        "isekai" => Some(SettlementWorld::Isekai),
+        "main" => Some(World::Main),
+        "isekai" => Some(World::Isekai),
         _ => None,
     }
 }

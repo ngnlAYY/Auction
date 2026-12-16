@@ -35,7 +35,7 @@ fn version(value: u64) -> auction_domain::consignment::ListingVersion {
 async fn postgres_deposit_issue_reservation_replays_and_conflicts() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let repository = repository(&database).await;
     let command_id = client_command(1);
@@ -95,7 +95,7 @@ async fn postgres_deposit_issue_reservation_replays_and_conflicts() {
 async fn postgres_deposit_issue_reservation_replays_after_soft_close() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let repository = repository(&database).await;
     let service = command_service(&repository);
@@ -150,7 +150,7 @@ async fn postgres_deposit_reservation_ttl_uses_configured_hours_and_clamps_to_de
     seed_listing_eid_at(
         pool,
         first_listing,
-        auction_domain::SettlementWorld::Main,
+        auction_domain::World::Main,
         created,
         far_deadline,
         "42",
@@ -159,7 +159,7 @@ async fn postgres_deposit_reservation_ttl_uses_configured_hours_and_clamps_to_de
     seed_listing_eid_at(
         pool,
         second_listing,
-        auction_domain::SettlementWorld::Main,
+        auction_domain::World::Main,
         created,
         deposit_deadline,
         "43",
@@ -206,7 +206,7 @@ async fn postgres_deposit_reservation_ttl_uses_configured_hours_and_clamps_to_de
 async fn postgres_deposit_expire_reservation_retires_and_releases_claim() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
         sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
@@ -241,7 +241,7 @@ async fn postgres_deposit_expire_reservation_retires_and_releases_claim() {
 async fn postgres_deposit_expire_cannot_declare_cancelled() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
         sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
@@ -279,7 +279,7 @@ async fn postgres_deposit_expire_cannot_declare_cancelled() {
 async fn postgres_deposit_expire_cannot_declare_identity_lost_without_a_fact() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
         sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
@@ -318,7 +318,7 @@ async fn postgres_deposit_expire_cannot_declare_identity_lost_without_a_fact() {
 async fn postgres_deposit_issue_rejects_expired_listing_and_unready_mail() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     sqlx::query(
         "UPDATE public.consignment_lookup_control
          SET admitting=true, worker_ready_until=clock_timestamp() + interval '1 hour'
@@ -347,7 +347,7 @@ async fn postgres_deposit_issue_rejects_expired_listing_and_unready_mail() {
 async fn postgres_issue_reservation_replay_after_listing_closed_returns_first_receipt() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let repository = repository(&database).await;
     let command = issue_command(client_command(120), listing_id(), 2, 0xf1);
@@ -377,7 +377,7 @@ async fn postgres_issue_reservation_replay_after_listing_closed_returns_first_re
 async fn postgres_deposit_reprice_keeps_code_and_reissue_retires_old_secret() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let repository = repository(&database).await;
     let first = repository
@@ -449,8 +449,7 @@ async fn postgres_deposit_expire_skips_expired_listing_and_issue_checks_blacklis
         sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
     let issued = now.checked_add_signed(auction_time::Duration::hours(-2)).expect("两小时前");
     let expired = now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前");
-    seed_listing_at(pool, listing_id(), auction_domain::SettlementWorld::Main, issued, expired)
-        .await;
+    seed_listing_at(pool, listing_id(), auction_domain::World::Main, issued, expired).await;
     seed_mail_ready(pool).await;
     let reservation_id = Uuid::new_v4();
     seed_active_reservation(pool, listing_id(), reservation_id, 1, issued, expired).await;
@@ -475,15 +474,7 @@ async fn postgres_deposit_expire_skips_expired_listing_and_issue_checks_blacklis
     // blacklist_count_at_register 并拒绝为 ListingNotActive。
     let fresh_listing = Uuid::new_v4();
     let future = now.checked_add_signed(auction_time::Duration::days(1)).expect("一天后");
-    seed_listing_eid_at(
-        pool,
-        fresh_listing,
-        auction_domain::SettlementWorld::Main,
-        now,
-        future,
-        "43",
-    )
-    .await;
+    seed_listing_eid_at(pool, fresh_listing, auction_domain::World::Main, now, future, "43").await;
     sqlx::query(
         "INSERT INTO public.user_blacklist_history
             (id, user_id, public_reason, actor, blacklisted_at)

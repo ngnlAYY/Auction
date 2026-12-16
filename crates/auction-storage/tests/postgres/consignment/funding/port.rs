@@ -6,7 +6,7 @@ use std::time::Duration;
 use auction_application::settlement::{
     CashPhase, ConsignmentFundingStore, ConvertRefund, FundingError,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::ListingQuote;
 use auction_domain::consignment::funding::{FundingMode, PrincipalConclusion};
 use sqlx::{Connection, PgPool};
@@ -83,7 +83,7 @@ async fn postgres_consignment_funding_port_certify_keeps_quote_and_leg_checks_an
     forged_quote.quote = ListingQuote { fee: 6, seller_amount: 96 };
     assert!(matches!(port.certify_cod(forged_quote).await, Err(FundingError::Invalid)));
     let mut crossed = certify(2, None);
-    crossed.world = SettlementWorld::Main;
+    crossed.world = World::Main;
     assert!(matches!(port.certify_cod(crossed).await, Err(FundingError::Invalid)));
     assert_eq!(ledger(pool).await, before);
     assert_eq!(order_events(pool).await, 0);

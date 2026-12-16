@@ -19,8 +19,7 @@ use auction_domain::consignment::dispatch::{
 };
 use auction_domain::consignment::{ConsignmentObligation, ListingPrice};
 use auction_domain::{
-    ConsignmentContractId, SettlementAmount, SettlementId, SettlementObligationKind,
-    SettlementWorld,
+    ConsignmentContractId, SettlementAmount, SettlementId, SettlementObligationKind, World,
 };
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -30,7 +29,7 @@ use super::render_consignment_send;
 /// 冻结一轮付款邮件所需的合同事实；不含装备 key、URL 或任何凭据。
 #[derive(Debug, Clone, Copy)]
 pub struct FirstDispatchFacts<'a> {
-    pub world: SettlementWorld,
+    pub world: World,
     pub price: ListingPrice,
     /// 轮引用，即轮 ID 的小写带连字符 UUID。
     pub round_ref: &'a str,
@@ -47,7 +46,7 @@ pub struct FirstDispatchFacts<'a> {
 #[derive(Debug, Clone, Copy)]
 pub struct WithdrawalDispatchFacts<'a> {
     /// 派发世界（原件所在世界）。
-    pub world: SettlementWorld,
+    pub world: World,
     /// 轮引用，即轮 ID 的小写带连字符 UUID。
     pub round_ref: &'a str,
     /// 装备显示名（挂单登记时的安全快照）。
@@ -101,18 +100,16 @@ pub fn render_first_dispatch(
     // main：原件 COD，标的就是挂单的规范装备；isekai：main 世界 1 Credit 付款载体，无装备。
     // 世界与义务种类不配对说明合同图异常，失败关闭。
     let (kind, equipment_ids) = match (facts.world, payment.world, payment.kind) {
-        (
-            SettlementWorld::Main,
-            SettlementWorld::Main,
-            SettlementObligationKind::WinnerEquipmentCod,
-        ) if payment.carrier_credit == 0 => {
+        (World::Main, World::Main, SettlementObligationKind::WinnerEquipmentCod)
+            if payment.carrier_credit == 0 =>
+        {
             (ConsignmentSubjectKind::EquipmentCod, vec![facts.canonical_eid.to_owned()])
         }
-        (
-            SettlementWorld::Isekai,
-            SettlementWorld::Isekai,
-            SettlementObligationKind::WinnerPaymentCarrierCod,
-        ) if payment.carrier_credit == 1 => (ConsignmentSubjectKind::PaymentCarrier, Vec::new()),
+        (World::Isekai, World::Isekai, SettlementObligationKind::WinnerPaymentCarrierCod)
+            if payment.carrier_credit == 1 =>
+        {
+            (ConsignmentSubjectKind::PaymentCarrier, Vec::new())
+        }
         _ => return Err(ConsignmentError::Unavailable),
     };
     // 付款义务的本金必须就是成交价 P，否则合同与挂单不一致（不变量 6）。
@@ -184,7 +181,7 @@ pub fn render_downstream_dispatch(
     let cash = obligation.amount.value() > 0 && obligation.carrier_credit == 0;
     let (kind, amount, equipment_ids) = match obligation.kind {
         SettlementObligationKind::WinnerEquipmentHandoff
-            if obligation.world == SettlementWorld::Isekai
+            if obligation.world == World::Isekai
                 && obligation.amount.value() == 0
                 && obligation.carrier_credit == 0 =>
         {
@@ -281,7 +278,7 @@ mod tests {
     use auction_domain::consignment::{ConsignmentObligation, ListingPrice};
     use auction_domain::{
         ConsignmentContractId, ConsignmentContractKind, SettlementAmount, SettlementId,
-        SettlementObligationKind, SettlementObligationState, SettlementWorld,
+        SettlementObligationKind, SettlementObligationState, World,
     };
     use auction_time::Timestamp;
     use uuid::Uuid;
@@ -298,10 +295,10 @@ mod tests {
         DispatchRoundKey { contract_id: CONTRACT, obligation_id: OBLIGATION, round: 1 }
     }
 
-    fn obligation(world: SettlementWorld) -> ConsignmentObligation {
+    fn obligation(world: World) -> ConsignmentObligation {
         let (kind, carrier_credit) = match world {
-            SettlementWorld::Main => (SettlementObligationKind::WinnerEquipmentCod, 0),
-            SettlementWorld::Isekai => (SettlementObligationKind::WinnerPaymentCarrierCod, 1),
+            World::Main => (SettlementObligationKind::WinnerEquipmentCod, 0),
+            World::Isekai => (SettlementObligationKind::WinnerPaymentCarrierCod, 1),
         };
         ConsignmentObligation {
             id: SettlementId::from_uuid(OBLIGATION),
@@ -322,7 +319,7 @@ mod tests {
     }
 
     fn facts<'a>(
-        world: SettlementWorld,
+        world: World,
         payment: &'a ConsignmentObligation,
         round_ref: &'a str,
     ) -> FirstDispatchFacts<'a> {
@@ -342,16 +339,15 @@ mod tests {
     #[test]
     fn first_mail_amount_is_the_frozen_cod_for_each_world() {
         let round_ref = dispatch_ref(&key());
-        let main = obligation(SettlementWorld::Main);
-        let mail =
-            render_first_dispatch(&facts(SettlementWorld::Main, &main, &round_ref)).expect("main");
+        let main = obligation(World::Main);
+        let mail = render_first_dispatch(&facts(World::Main, &main, &round_ref)).expect("main");
         assert_eq!(mail.template, "consignment_equipment_cod");
         assert!(mail.body.contains("Amount due (CoD): 100 Credits"), "{}", mail.body);
         assert_eq!(mail.equipment_ids, ["123456"]);
 
-        let isekai = obligation(SettlementWorld::Isekai);
-        let mail = render_first_dispatch(&facts(SettlementWorld::Isekai, &isekai, &round_ref))
-            .expect("isekai");
+        let isekai = obligation(World::Isekai);
+        let mail =
+            render_first_dispatch(&facts(World::Isekai, &isekai, &round_ref)).expect("isekai");
         assert_eq!(mail.template, "consignment_payment_carrier");
         assert!(mail.body.contains("CoD: 101 Credits"), "{}", mail.body);
         assert!(mail.equipment_ids.is_empty());
@@ -361,10 +357,10 @@ mod tests {
     #[test]
     fn principal_that_differs_from_the_price_is_unavailable() {
         let round_ref = dispatch_ref(&key());
-        let mut main = obligation(SettlementWorld::Main);
+        let mut main = obligation(World::Main);
         main.amount = SettlementAmount::new(99).expect("金额");
         assert!(matches!(
-            render_first_dispatch(&facts(SettlementWorld::Main, &main, &round_ref)),
+            render_first_dispatch(&facts(World::Main, &main, &round_ref)),
             Err(ConsignmentError::Unavailable)
         ));
     }
@@ -373,13 +369,12 @@ mod tests {
     #[test]
     fn frozen_identity_rerenders_the_same_body_and_rejects_a_digest_mismatch() {
         let round_ref = dispatch_ref(&key());
-        let main = obligation(SettlementWorld::Main);
-        let mail =
-            render_first_dispatch(&facts(SettlementWorld::Main, &main, &round_ref)).expect("main");
+        let main = obligation(World::Main);
+        let mail = render_first_dispatch(&facts(World::Main, &main, &round_ref)).expect("main");
         let mut frozen = FrozenDispatchIdentity {
             rights_holder_identity: "FakeBuyer".to_owned(),
             bot_uid: "12345".to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             subject: mail.subject.clone(),
             template: mail.template.to_owned(),
             body_digest: mail.body_digest(),
@@ -401,12 +396,12 @@ mod tests {
     #[test]
     fn withdrawal_round_renders_without_amount_and_rejects_money() {
         let round_ref = dispatch_ref(&key());
-        let mut withdrawn = obligation(SettlementWorld::Main);
+        let mut withdrawn = obligation(World::Main);
         withdrawn.contract_kind = ConsignmentContractKind::Withdrawal;
         withdrawn.kind = SettlementObligationKind::WithdrawnReturn;
         withdrawn.amount = SettlementAmount::zero();
         let facts = WithdrawalDispatchFacts {
-            world: SettlementWorld::Main,
+            world: World::Main,
             round_ref: &round_ref,
             item_name: "Fixture Phase Shoes",
             canonical_eid: "123456",
@@ -418,7 +413,7 @@ mod tests {
         let mut frozen = FrozenDispatchIdentity {
             rights_holder_identity: "FakeSeller".to_owned(),
             bot_uid: "12345".to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             subject: mail.subject.clone(),
             template: mail.template.to_owned(),
             body_digest: mail.body_digest(),

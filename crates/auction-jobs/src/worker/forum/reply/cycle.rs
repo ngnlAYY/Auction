@@ -154,13 +154,10 @@ where
         && !worker.control.is_draining()
         && !worker.external_access_paused()
     {
-        let available_worlds =
-            [auction_domain::SettlementWorld::Main, auction_domain::SettlementWorld::Isekai]
-                .into_iter()
-                .filter(|world| {
-                    runtime.credential_availability.has_available_forum_credential(*world)
-                })
-                .collect::<Vec<_>>();
+        let available_worlds = [auction_domain::World::Main, auction_domain::World::Isekai]
+            .into_iter()
+            .filter(|world| runtime.credential_availability.has_available_forum_credential(*world))
+            .collect::<Vec<_>>();
         if available_worlds.is_empty() {
             diagnostics::unpersisted_error(
                 "forum_reply",

@@ -2,7 +2,7 @@
 
 use auction_domain::consignment::purchase::{PurchaseRejection, RepriceRejection};
 use auction_domain::consignment::{ListingPrice, ListingVersion, OrderState};
-use auction_domain::{CommandId, ConsignmentContractId, SettlementWorld};
+use auction_domain::{CommandId, ConsignmentContractId, World};
 use uuid::Uuid;
 
 use crate::ports::consignment::ListingPriceDisposition;
@@ -17,7 +17,7 @@ pub struct PurchaseReceipt {
     pub contract_id: ConsignmentContractId,
     pub contract_version: u64,
     pub equipment_id: Uuid,
-    pub world: SettlementWorld,
+    pub world: World,
     pub price: ListingPrice,
     /// 购买后恒为 `awaiting_payment`。
     pub order_state: OrderState,

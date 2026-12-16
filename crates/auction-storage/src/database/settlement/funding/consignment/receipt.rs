@@ -6,7 +6,7 @@
 use auction_application::settlement::{
     CertifyCod, CodLeg, FundingError, FundingMutation, ReceiptKey,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::dispatch::EvidenceCategory;
 use auction_domain::consignment::funding::{CodReceiptSplit, FundingMode};
 use auction_domain::consignment::{ListingPrice, ListingQuote, parse_settlement_world};
@@ -362,7 +362,7 @@ pub(super) struct ExistingReceipt {
     receipt_key_id: Uuid,
     gross: i64,
     pub(super) opening_included: i64,
-    pub(super) world: SettlementWorld,
+    pub(super) world: World,
     pub(super) mode: FundingMode,
     pub(super) price: ListingPrice,
     pub(super) quote: ListingQuote,

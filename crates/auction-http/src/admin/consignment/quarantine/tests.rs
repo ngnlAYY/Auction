@@ -28,7 +28,7 @@ use auction_domain::consignment::deposit::ReleaseKind;
 use auction_domain::consignment::{
     HeldOffMarketReason, ListingError, ListingState, ListingVersion as DomainVersion,
 };
-use auction_domain::{CommandId, SettlementWorld, UserId};
+use auction_domain::{CommandId, UserId, World};
 use auction_time::Timestamp;
 use axum::Router;
 use axum::body::Body;
@@ -101,7 +101,7 @@ fn active_detail() -> AdminDepositDetail {
         quarantine_id: QUARANTINE,
         version: 3,
         state: QuarantineState::Active,
-        world: SettlementWorld::Main,
+        world: World::Main,
         external_mid: "12345".to_owned(),
         first_decision_id: fixture_uuid(0x90),
         reason: QuarantineReason::DuplicateRawEid,

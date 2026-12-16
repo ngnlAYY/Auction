@@ -3,7 +3,7 @@
 //! ID 与摘要向量由独立实现（Python 的 SHA-256 / SHA-1 长度前缀算法）核算；namespace、字节序或
 //! 参数顺序变化必须让本文件失败。v5 字节一旦冻结不得再改。
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
     EnvelopeCapabilities, EnvelopeDecision, EnvelopeObservation, EnvelopeRoute, LegacyAuctionOwner,
@@ -69,8 +69,8 @@ fn round_and_attempt_ids_match_frozen_vectors() {
 
 #[test]
 fn return_intake_id_and_take_command_id_match_frozen_vectors() {
-    let main = OriginalMailKey::new("42", SettlementWorld::Main, "100").unwrap();
-    let isekai = OriginalMailKey::new("42", SettlementWorld::Isekai, "9007199254740993").unwrap();
+    let main = OriginalMailKey::new("42", World::Main, "100").unwrap();
+    let isekai = OriginalMailKey::new("42", World::Isekai, "9007199254740993").unwrap();
     assert_eq!(return_intake_id(&main), uuid("e65ce243-f16e-5b82-8c3c-9ecc0937cb8e"));
     assert_eq!(return_intake_id(&isekai), uuid("fab5c23d-87c2-50f8-b387-816c4928f1a0"));
     let intake = uuid("44444444-4444-4444-8444-444444444444");
@@ -95,7 +95,7 @@ fn frozen() -> FrozenDispatchIdentity {
     FrozenDispatchIdentity {
         rights_holder_identity: "buyer-1".to_owned(),
         bot_uid: "42".to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         subject: "[consign] x".to_owned(),
         template: "original".to_owned(),
         body_digest: [7; 32],
@@ -154,7 +154,7 @@ fn round_numbers_advance_only_from_a_closed_prior_round() {
 }
 
 fn key(mid: &str) -> OriginalMailKey {
-    OriginalMailKey::new("42", SettlementWorld::Main, mid).unwrap()
+    OriginalMailKey::new("42", World::Main, mid).unwrap()
 }
 
 fn origin() -> RtsOrigin {
@@ -164,7 +164,7 @@ fn origin() -> RtsOrigin {
         original_round: 1,
         original_attempt: AttemptKey { delivery_id: Uuid::from_u128(3), fence: 1 },
         bot_uid: "42".to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         sent_mid: "100".to_owned(),
         sent_at: at(1),
         leg: ReturnLeg::Original,
@@ -210,11 +210,11 @@ fn acquire_return_fails_closed_on_every_contradiction() {
     // RTS 自身就是“原信”、世界或 Bot 不符、RTS 早于原发送、轮次为零：来源自相矛盾。
     quarantined(|f| f.k = key("100"), AcquireQuarantine::OriginContradiction);
     quarantined(
-        |f| f.k = OriginalMailKey::new("42", SettlementWorld::Isekai, "200").unwrap(),
+        |f| f.k = OriginalMailKey::new("42", World::Isekai, "200").unwrap(),
         AcquireQuarantine::OriginContradiction,
     );
     quarantined(
-        |f| f.k = OriginalMailKey::new("43", SettlementWorld::Main, "200").unwrap(),
+        |f| f.k = OriginalMailKey::new("43", World::Main, "200").unwrap(),
         AcquireQuarantine::OriginContradiction,
     );
     quarantined(

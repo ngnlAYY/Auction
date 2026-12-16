@@ -361,7 +361,7 @@ mod tests {
     use auction_application::admin::AdminCredentialRuntimeWriter;
     use auction_application::core::ApplicationFuture;
     use auction_application::mail::QuarantineMailLocator;
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_test_support::mooglemail::{Fault, MailDouble};
     use auction_time::Timestamp;
     use uuid::Uuid;
@@ -418,7 +418,7 @@ mod tests {
 
     fn locator() -> QuarantineMailLocator {
         QuarantineMailLocator {
-            world: SettlementWorld::Main,
+            world: World::Main,
             external_mail_id: "3125305".to_owned(),
             sender: String::new(),
             subject: String::new(),

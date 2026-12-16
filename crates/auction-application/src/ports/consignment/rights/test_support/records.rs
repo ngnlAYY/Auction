@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 
 use auction_domain::CommandId;
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::rights::{
     ChallengeState, LocatorDigest, RightAction, RightActionFacts, RightKind, RightTarget,
     SessionDigest,
@@ -29,7 +29,7 @@ pub(super) struct RightRecord {
     pub(super) right_id: Uuid,
     pub(super) version: u64,
     pub(super) kind: RightKind,
-    pub(super) world: SettlementWorld,
+    pub(super) world: World,
     pub(super) identity_digest: [u8; 32],
     pub(super) locator: LocatorDigest,
     pub(super) target: RightTarget,

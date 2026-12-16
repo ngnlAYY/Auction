@@ -9,7 +9,7 @@ use super::{
     isekai_window, qualify_return,
 };
 use crate::delivery::OriginalMailKey;
-use crate::{SettlementWorld, UserId};
+use crate::{UserId, World};
 
 fn ts(day: u32, hour: u32, minute: u32) -> Timestamp {
     Timestamp::from_ymd_hms(2026, 11, day, hour, minute, 0).expect("测试时刻")
@@ -28,7 +28,7 @@ const CYCLE: u128 = 900;
 fn isekai_fact(returned_at: Timestamp, close: Timestamp) -> ReturnFactInput {
     ReturnFactInput {
         return_fact_id: id(1),
-        k: OriginalMailKey::new("42", SettlementWorld::Isekai, "100").expect("测试原信键"),
+        k: OriginalMailKey::new("42", World::Isekai, "100").expect("测试原信键"),
         contract_id: id(10),
         obligation_id: id(20),
         original_round: 1,

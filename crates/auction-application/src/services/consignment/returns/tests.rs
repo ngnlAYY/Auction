@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use auction_domain::CommandId;
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::dispatch::AttemptKey;
 use auction_domain::consignment::returns::{ReturnIntakeFacts, ReturnLeg};
@@ -82,7 +82,7 @@ fn input(fence: u64) -> StartTakeInput {
 
 fn facts(mid: &str) -> ReturnIntakeFacts {
     ReturnIntakeFacts {
-        k: OriginalMailKey::new("12345", SettlementWorld::Main, mid).expect("规范原信键"),
+        k: OriginalMailKey::new("12345", World::Main, mid).expect("规范原信键"),
         contract_id: Uuid::from_u128(20),
         obligation_id: Uuid::from_u128(21),
         original_round: 1,

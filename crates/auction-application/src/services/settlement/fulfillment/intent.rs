@@ -398,8 +398,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use auction_domain::{
-        AuctionId, EquipmentId, LotId, SettlementAmount, SettlementLine, SettlementMode,
-        SettlementWorld,
+        AuctionId, EquipmentId, LotId, SettlementAmount, SettlementLine, SettlementMode, World,
     };
     use auction_time::Timestamp;
     use uuid::Uuid;
@@ -429,7 +428,7 @@ mod tests {
             auction_id: AuctionId::from_uuid(Uuid::from_u128(2)),
             lot_id: LotId::from_uuid(Uuid::from_u128(3)),
             origin_command_id: CommandId::from_uuid(Uuid::from_u128(4)),
-            world: SettlementWorld::Main,
+            world: World::Main,
             kind,
             state: SettlementFulfillmentState::Pending,
             operation: SettlementFulfillmentOperation::Send,
@@ -438,7 +437,7 @@ mod tests {
             amount: 1_000,
             carrier_credit: 1,
             equipment_id: EquipmentId::from_uuid(Uuid::from_u128(6)),
-            equipment_world: SettlementWorld::Isekai,
+            equipment_world: World::Isekai,
             external_equipment_id: "317632875".to_owned(),
             equipment_name: "Radiant Phase Shoes".to_owned(),
             settlement_line: None,
@@ -534,7 +533,7 @@ mod tests {
             let mut first_send = claim(kind);
             if kind == SettlementObligationKind::WinnerEquipmentCod {
                 first_send.carrier_credit = 0;
-                first_send.equipment_world = SettlementWorld::Main;
+                first_send.equipment_world = World::Main;
                 first_send.settlement_line = Some(SettlementLine {
                     lot_id: first_send.lot_id,
                     end_price: SettlementAmount::new(1_000).unwrap(),
@@ -765,7 +764,7 @@ mod tests {
             let (obligation_kind, template) =
                 if kind == SettlementObligationKind::WinnerEquipmentCod {
                     claim.carrier_credit = 0;
-                    claim.equipment_world = SettlementWorld::Main;
+                    claim.equipment_world = World::Main;
                     claim.settlement_line = Some(SettlementLine {
                         lot_id: claim.lot_id,
                         end_price: amount(1_000),

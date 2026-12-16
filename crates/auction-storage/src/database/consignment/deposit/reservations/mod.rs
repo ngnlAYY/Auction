@@ -16,7 +16,7 @@ use auction_application::consignment::{
 };
 use auction_application::core::RequestHash;
 use auction_domain::consignment::ListingEquipmentIdentity;
-use auction_domain::{CommandId, ConsignmentListingId, SettlementWorld, UserId};
+use auction_domain::{CommandId, ConsignmentListingId, UserId, World};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -139,7 +139,7 @@ pub(super) async fn pre_read_reservation(
     )))
 }
 
-fn parse_world(value: &str) -> Result<SettlementWorld, WriteError> {
+fn parse_world(value: &str) -> Result<World, WriteError> {
     auction_domain::consignment::parse_settlement_world(value)
         .ok_or_else(|| WriteError::invariant("consignment_reservation_world"))
 }

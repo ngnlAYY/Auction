@@ -8,7 +8,7 @@ use auction_application::settlement::{
     ConsignmentFundingPreflight, FundingError, FundingFuture, FundingPreflightFact,
     FundingUnavailable,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::funding::FundingMode;
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
@@ -170,7 +170,7 @@ impl ActiveBotFundingPreflight {
 }
 
 impl ConsignmentFundingPreflight for ActiveBotFundingPreflight {
-    fn preflight(&self, _world: SettlementWorld) -> FundingFuture<'_, FundingPreflightFact> {
+    fn preflight(&self, _world: World) -> FundingFuture<'_, FundingPreflightFact> {
         Box::pin(self.read())
     }
 }

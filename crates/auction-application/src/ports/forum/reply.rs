@@ -2,7 +2,7 @@
 //! 论坛帖子只是外部输入。Worker 必须先通过身份和 lot 投影解析，再使用现有竞价命令端口；
 //! 本模块不允许论坛适配器直接写拍卖状态。
 
-use auction_domain::{AuctionId, AuctionStatus, BidAmount, LotId, SettlementWorld, UserId};
+use auction_domain::{AuctionId, AuctionStatus, BidAmount, LotId, UserId, World};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -184,7 +184,7 @@ impl ForumReplyIntake {
 #[derive(Clone, PartialEq, Eq)]
 pub struct ForumReplyTopic {
     pub auction_id: AuctionId,
-    pub world: SettlementWorld,
+    pub world: World,
     /// 领取时观察到的拍卖阶段；只用于指标分桶，不参与命令裁决。
     pub reply_phase: ForumReplyPhase,
     pub thread_id: String,
@@ -308,7 +308,7 @@ pub struct ForumBidderIdentity {
 pub struct ForumBidCommandRecord {
     pub command_id: Uuid,
     pub auction_id: AuctionId,
-    pub world: SettlementWorld,
+    pub world: World,
     pub thread_id: String,
     pub post_id: String,
     /// 完整主题读取时观察到的真实楼层号；不得由 post ID 推算。
@@ -360,7 +360,7 @@ pub trait ForumReplyStore: Send + Sync {
         worker_id: String,
         now: Timestamp,
         lease_until: Timestamp,
-        available_worlds: Vec<SettlementWorld>,
+        available_worlds: Vec<World>,
         limit: u16,
     ) -> ApplicationFuture<'_, Vec<ForumReplyTopic>>;
 
@@ -372,7 +372,7 @@ pub trait ForumReplyStore: Send + Sync {
 
     fn resolve_bidder(
         &self,
-        world: SettlementWorld,
+        world: World,
         external_account_id: String,
         player_name: String,
     ) -> ApplicationFuture<'_, ForumBidderIdentity>;
@@ -516,7 +516,7 @@ pub trait ForumReplyStore: Send + Sync {
 pub trait ForumTopicReader: Send + Sync {
     fn fetch_topic(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: String,
     ) -> ApplicationFuture<'_, AdminForumPreviewResult>;
 
@@ -525,7 +525,7 @@ pub trait ForumTopicReader: Send + Sync {
     /// 实现必须先核对游标页仍包含游标帖子；删帖使楼层前移或帖子缺失时回退完整读取。
     fn fetch_topic_since(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: String,
         cursor: Option<ForumTopicCursor>,
         fixed_through_post_number: u32,

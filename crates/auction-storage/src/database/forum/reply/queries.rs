@@ -21,14 +21,11 @@ pub(super) async fn claim_published_topics_postgres(
     worker_id: &str,
     now: auction_time::Timestamp,
     lease_until: auction_time::Timestamp,
-    available_worlds: &[auction_domain::SettlementWorld],
+    available_worlds: &[auction_domain::World],
     limit: u16,
 ) -> Result<Vec<ForumReplyTopic>, ApplicationError> {
-    let available_worlds = available_worlds
-        .iter()
-        .copied()
-        .map(auction_domain::SettlementWorld::as_str)
-        .collect::<Vec<_>>();
+    let available_worlds =
+        available_worlds.iter().copied().map(auction_domain::World::as_str).collect::<Vec<_>>();
     let mut transaction = store.pool().begin().await.sql_context("开启论坛回帖领取事务失败")?;
     let rows = sqlx::query(
         "SELECT sync.auction_id, auction.world_id, auction.status, sync.thread_id,

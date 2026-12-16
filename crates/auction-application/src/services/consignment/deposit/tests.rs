@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use auction_domain::CommandId;
-use auction_domain::SettlementWorld;
 use auction_domain::UserId;
+use auction_domain::World;
 use auction_domain::consignment::deposit::ReservationState;
 use auction_domain::consignment::{
     CalendarVersion, FrozenSeason, ListingState, ListingVersion, OriginalMailKey,
@@ -51,7 +51,7 @@ fn seed_awaiting(fake: &FakeDepositStore, listing_id: Uuid) {
 
 fn season(clock: Timestamp) -> FrozenSeason {
     FrozenSeason {
-        world: SettlementWorld::Isekai,
+        world: World::Isekai,
         season_id: "2026-11-01".to_owned(),
         start_utc: clock - auction_time::Duration::hours(1),
         end_utc: clock + auction_time::Duration::hours(1),
@@ -82,9 +82,9 @@ fn original_mail_key_uid_uses_the_same_rule_as_external_ids() {
     ];
     for input in inputs {
         let application = crate::ports::settlement::valid_external_positive_id(input);
-        let domain = OriginalMailKey::new(input, SettlementWorld::Main, "1").is_ok();
+        let domain = OriginalMailKey::new(input, World::Main, "1").is_ok();
         assert_eq!(domain, application, "uid {input:?}");
-        let domain_mid = OriginalMailKey::new("1", SettlementWorld::Main, input).is_ok();
+        let domain_mid = OriginalMailKey::new("1", World::Main, input).is_ok();
         assert_eq!(domain_mid, application, "mid {input:?}");
     }
 }
@@ -200,7 +200,7 @@ fn identity_allowlist_and_two_seasons_are_replaceable() {
     let (fake, service) = setup();
     let listing_id = Uuid::from_u128(LISTING);
     seed_awaiting(&fake, listing_id);
-    fake.set_authenticated(Some("43"), SettlementWorld::Isekai, 2);
+    fake.set_authenticated(Some("43"), World::Isekai, 2);
     let clock = Timestamp::from_ymd_hms(2026, 11, 1, 12, 0, 0).expect("时钟");
     fake.set_clock(clock);
     fake.set_seasons(Some(season(clock)), Some(season(clock)));
@@ -267,7 +267,7 @@ fn season_close_derives_one_command_per_season_and_target() {
         DepositCommandService::new(fake.clone(), fake.clone(), fake.clone(), fake, seasons.clone());
     let current = season(Timestamp::UNIX_EPOCH + auction_time::Duration::hours(2));
     let next = FrozenSeason { season_id: "2026-12-01".to_owned(), ..current };
-    let world = SeasonCloseTarget::World(SettlementWorld::Isekai);
+    let world = SeasonCloseTarget::World(World::Isekai);
     for (season, target) in [
         (&current, world),
         (&current, world),

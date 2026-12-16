@@ -5,7 +5,7 @@ use auction_application::consignment::{
     ReservationSecretAad, SealedReservationSecret,
 };
 use auction_domain::consignment::{ListingEquipmentIdentity, ListingState, check_listing_history};
-use auction_domain::{ConsignmentListingId, SettlementWorld};
+use auction_domain::{ConsignmentListingId, World};
 use auction_time::Duration;
 use uuid::Uuid;
 
@@ -29,7 +29,7 @@ pub(crate) struct IssueChildren {
     seller_user_id: Uuid,
     verified_sender: String,
     bot_uid: String,
-    world: SettlementWorld,
+    world: World,
     canonical_eid: String,
     season_window_id: Option<Uuid>,
     generation: u64,
@@ -96,8 +96,8 @@ pub(crate) async fn issue_stage(
         return reject(writer, DepositBusinessRejection::BotParty, now).await;
     }
     let season = match world {
-        SettlementWorld::Main => None,
-        SettlementWorld::Isekai => {
+        World::Main => None,
+        World::Isekai => {
             let window = super::super::primitives::current_season(writer.connection(), now).await?;
             if season_state(world, window.as_ref(), now)
                 != auction_domain::consignment::SeasonState::Open

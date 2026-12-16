@@ -2,7 +2,7 @@
 
 use auction_application::consignment::DepositActor;
 use auction_domain::consignment::{ListingEquipmentIdentity, OriginalMailKey};
-use auction_domain::{SettlementWorld, UserId};
+use auction_domain::{UserId, World};
 use auction_storage::TestDepositLocks;
 use uuid::Uuid;
 
@@ -21,7 +21,7 @@ pub fn public_user() -> DepositActor {
 }
 
 pub fn mail_key() -> OriginalMailKey {
-    OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键")
+    OriginalMailKey::new("12345", World::Main, "555").expect("原信键")
 }
 
 /// 固定卖家、`main` 世界 42 号装备与固定原信键的存入锁集合。

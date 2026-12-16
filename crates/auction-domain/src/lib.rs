@@ -63,7 +63,7 @@ pub use settlement::{
     PaymentDefaultFacts, RecoveryAdvance, RecoveryAdvanceError, RecoveryAdvanceFacts, RecoveryMode,
     RecoveryPolicy, RecoveryStage, SETTLEMENT_PPM, SettlementAmount, SettlementFact,
     SettlementLine, SettlementMode, SettlementObligation, SettlementObligationKind,
-    SettlementObligationState, SettlementOrigin, SettlementPlan, SettlementPolicy, SettlementWorld,
+    SettlementObligationState, SettlementOrigin, SettlementPlan, SettlementPolicy,
     equipment_loss_funding, floor_ppm, funding_reconciliation_capacity, next_recovery_advance,
     payment_default_due_at, proportional_floor, validate_settlement_price_breakdown_for_mode,
 };

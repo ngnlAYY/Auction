@@ -133,14 +133,12 @@ impl ForumReplyRuntime {
     /// 记录论坛单项预算耗尽；只读同步计数，不改变截止点。
     pub(crate) fn observe_budget(
         &self,
-        world: auction_domain::SettlementWorld,
+        world: auction_domain::World,
         phase: auction_application::external_metrics::ForumBudgetPhase,
     ) {
         let world = match world {
-            auction_domain::SettlementWorld::Main => {
-                auction_application::external_metrics::ForumWorld::Main
-            }
-            auction_domain::SettlementWorld::Isekai => {
+            auction_domain::World::Main => auction_application::external_metrics::ForumWorld::Main,
+            auction_domain::World::Isekai => {
                 auction_application::external_metrics::ForumWorld::Isekai
             }
         };

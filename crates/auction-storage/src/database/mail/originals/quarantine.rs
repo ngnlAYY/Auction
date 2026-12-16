@@ -20,7 +20,7 @@ use auction_domain::consignment::deposit::{
 use auction_domain::consignment::{
     ListingEquipmentIdentity, ListingVersion, OriginalMailKey, check_listing_history,
 };
-use auction_domain::{CommandId, EnvelopeObservationId, SettlementWorld};
+use auction_domain::{CommandId, EnvelopeObservationId, World};
 use auction_time::Timestamp;
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
@@ -268,7 +268,7 @@ pub(crate) fn envelope_equipment(facts: &LockedEnvelopeFacts) -> Vec<ListingEqui
             reservation.equipment.external_equipment_id().to_owned(),
         ));
     }
-    let world = facts.mail_key.as_ref().map_or(SettlementWorld::Main, OriginalMailKey::world);
+    let world = facts.mail_key.as_ref().map_or(World::Main, OriginalMailKey::world);
     for item in &facts.observation.items {
         if let Some(eid) = item.canonical_eid.as_deref() {
             equipment.insert((

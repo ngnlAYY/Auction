@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::errors::DispatchRuleError;
-use crate::{SettlementWorld, legacy_natural_key_uuid};
+use crate::{World, legacy_natural_key_uuid};
 
 const DISPATCH_ATTEMPT_NAMESPACE: &str = "consignment.dispatch-attempt.v1";
 const COLLECTION_ATTEMPT_NAMESPACE: &str = "consignment.collection-attempt.v1";
@@ -42,7 +42,7 @@ pub struct FrozenDispatchIdentity {
     pub rights_holder_identity: String,
     /// 认证 Bot UID。
     pub bot_uid: String,
-    pub world: SettlementWorld,
+    pub world: World,
     pub subject: String,
     pub template: String,
     pub body_digest: [u8; 32],
@@ -126,14 +126,14 @@ mod tests {
     use auction_time::Timestamp;
 
     use super::FrozenDispatchIdentity;
-    use crate::SettlementWorld;
+    use crate::World;
 
     #[test]
     fn debug_redacts_rights_holder_and_bot_uid() {
         let identity = FrozenDispatchIdentity {
             rights_holder_identity: "SecretHolderName".to_owned(),
             bot_uid: "987654321".to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             subject: "[consign] ref".to_owned(),
             template: "consignment_dispatch".to_owned(),
             body_digest: [3; 32],

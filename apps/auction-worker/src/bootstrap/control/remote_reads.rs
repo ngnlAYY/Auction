@@ -9,7 +9,7 @@ use auction_application::operations::{
     WorkerRemoteReadFuture, WorkerRemoteReadPort, WorkerSentLookupCandidate,
     WorkerSentLookupRequest, WorkerSentLookupResponse,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_integrations::mooglemail::{
     MoogleMailError, MoogleMailErrorCategory, MoogleMailGateway, MoogleMailSentLookupRequest,
     MoogleMailWorld,
@@ -322,7 +322,7 @@ impl WorkerRemoteReadPort for WorkerRemoteReads {
                             response.errors.push("external_access_resumed".to_owned());
                             break;
                         }
-                        let Some(world) = SettlementWorld::from_name(&target.world) else {
+                        let Some(world) = World::from_name(&target.world) else {
                             response.errors.push("forum_world_invalid".to_owned());
                             continue;
                         };

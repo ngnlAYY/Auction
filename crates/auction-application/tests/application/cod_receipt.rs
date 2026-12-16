@@ -7,8 +7,7 @@ use auction_application::settlement::{
     VerifiedMainCashObservation, canonical_settlement_fulfillment_subject,
 };
 use auction_domain::{
-    LotId, SettlementAmount, SettlementId, SettlementLine, SettlementObligationKind,
-    SettlementWorld,
+    LotId, SettlementAmount, SettlementId, SettlementLine, SettlementObligationKind, World,
 };
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -427,7 +426,7 @@ fn binding() -> MailAccountEvidenceBinding {
         runtime: MailRuntimeBinding { generation: 1 },
         authenticated_uid: "12345".to_owned(),
         player_name: "Bot".to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         observed_at: at(0),
         protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
         digest: [0; 32],

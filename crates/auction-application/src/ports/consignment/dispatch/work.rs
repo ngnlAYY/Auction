@@ -135,7 +135,7 @@ pub trait DispatchWorkStore: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_domain::consignment::dispatch::{
         DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref,
     };
@@ -154,7 +154,7 @@ mod tests {
         let identity = FrozenDispatchIdentity {
             rights_holder_identity: "SecretSellerName".to_owned(),
             bot_uid: "777888999".to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             subject: "[consign] x".to_owned(),
             template: "original".to_owned(),
             body_digest: [7; 32],

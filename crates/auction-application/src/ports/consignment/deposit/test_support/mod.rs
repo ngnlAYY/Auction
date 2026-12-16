@@ -13,8 +13,8 @@ mod replay;
 use std::sync::{Mutex, MutexGuard};
 
 use auction_domain::CommandId;
-use auction_domain::SettlementWorld;
 use auction_domain::UserId;
+use auction_domain::World;
 use auction_domain::consignment::deposit::QuarantineReason;
 use auction_domain::consignment::{
     ListingState, ListingVersion, OriginalMailKey, SeasonState, season_state,
@@ -66,7 +66,7 @@ impl FakeDepositStore {
     pub(crate) fn set_authenticated(
         &self,
         uid: Option<&str>,
-        world: auction_domain::SettlementWorld,
+        world: auction_domain::World,
         credential_generation: u64,
     ) {
         let mut state = self.lock();
@@ -266,7 +266,7 @@ impl FakeDepositStore {
 
     pub(super) fn season_for(state: &FakeState) -> SeasonState {
         season_state(
-            SettlementWorld::Isekai,
+            World::Isekai,
             state.frozen_season.as_ref(),
             state.current_season.as_ref(),
             state.clock,

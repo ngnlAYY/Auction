@@ -2,7 +2,7 @@
 
 use auction_domain::{
     AuctionId, CommandId, EquipmentId, EquipmentKeyEnvelope, LotId, SettlementId, SettlementLine,
-    SettlementMode, SettlementObligationKind, SettlementWorld, SubmissionId,
+    SettlementMode, SettlementObligationKind, SubmissionId, World,
 };
 use auction_time::{Duration, Timestamp};
 use serde_json::Value;
@@ -108,7 +108,7 @@ pub struct SettlementFulfillmentClaim {
     pub lot_id: LotId,
     pub origin_command_id: CommandId,
     /// delivery/MoogleMail 外部操作使用的派发世界。
-    pub world: SettlementWorld,
+    pub world: World,
     pub kind: SettlementObligationKind,
     pub state: SettlementFulfillmentState,
     pub operation: SettlementFulfillmentOperation,
@@ -119,7 +119,7 @@ pub struct SettlementFulfillmentClaim {
     pub carrier_credit: u32,
     pub equipment_id: EquipmentId,
     /// custody 读取使用的装备来源世界；异世界退款与 `world` 不同。
-    pub equipment_world: SettlementWorld,
+    pub equipment_world: World,
     /// 远端 MoogleMail/装备协议使用的外部装备 ID；不含装备 key。
     pub external_equipment_id: String,
     /// 结算通知正文使用的装备名称；只允许来自同一数据库快照。
@@ -201,7 +201,7 @@ pub struct SettlementFulfillmentEquipmentSecret {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettlementFulfillmentSentLookupTarget {
     pub obligation_id: SettlementId,
-    pub world: SettlementWorld,
+    pub world: World,
     pub recipient: String,
     pub external_equipment_id: String,
     pub credits: i64,
@@ -250,7 +250,7 @@ pub trait SettlementFulfillmentSentLookupReader: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettlementFulfillmentSentEvidence {
     pub external_mail_id: String,
-    pub world: SettlementWorld,
+    pub world: World,
     pub recipient: String,
     pub subject: String,
     pub remaining_credits: i64,
@@ -263,7 +263,7 @@ pub struct SettlementFulfillmentSentEvidence {
 /// Balance 页面返回的、可用于发送前资金检查的安全快照。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SettlementFulfillmentBalanceEvidence {
-    pub world: SettlementWorld,
+    pub world: World,
     pub credits: i64,
     pub observed_at: Timestamp,
 }
@@ -272,14 +272,14 @@ pub struct SettlementFulfillmentBalanceEvidence {
 pub trait SettlementFulfillmentEvidenceReader: Send + Sync {
     fn read_sent(
         &self,
-        world: SettlementWorld,
+        world: World,
         external_mail_id: String,
     ) -> ApplicationFuture<'_, SettlementFulfillmentSentEvidence>;
 
     /// 使用应用层冻结的观测时间读取余额，避免外部适配器把未来时间写入健康投影。
     fn read_balance(
         &self,
-        world: SettlementWorld,
+        world: World,
         observed_at: Timestamp,
     ) -> ApplicationFuture<'_, SettlementFulfillmentBalanceEvidence>;
 }

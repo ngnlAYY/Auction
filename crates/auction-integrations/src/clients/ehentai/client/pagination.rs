@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use auction_application::external_metrics::{ForumTopicScanOutcome, ForumWorld};
 use auction_application::forum::ForumTopicCursor;
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use url::Url;
 
 use super::scan::read_topic_page;
@@ -225,8 +225,8 @@ impl EhentaiClient {
             };
             if query_identity(&["qpid"])?.is_some() {
                 let board = match metrics_world {
-                    ForumWorld::Main => self.board_for_world(SettlementWorld::Main),
-                    ForumWorld::Isekai => self.board_for_world(SettlementWorld::Isekai),
+                    ForumWorld::Main => self.board_for_world(World::Main),
+                    ForumWorld::Isekai => self.board_for_world(World::Isekai),
                     ForumWorld::Shared => return Err(EhentaiError::protocol(operation, false)),
                 };
                 let expected_board = board.to_string();

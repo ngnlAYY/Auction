@@ -307,7 +307,7 @@ impl SettlementFulfillmentService {
 
 fn fulfillment_reference_suffix(
     reference: &str,
-    world: auction_domain::SettlementWorld,
+    world: auction_domain::World,
     operation: SettlementFulfillmentOperation,
 ) -> Option<&str> {
     let prefix = format!("mooglemail:{}:{}:", world.as_str(), operation.as_str());
@@ -319,8 +319,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use auction_domain::{
-        AuctionId, CommandId, EquipmentId, LotId, SettlementId, SettlementObligationKind,
-        SettlementWorld,
+        AuctionId, CommandId, EquipmentId, LotId, SettlementId, SettlementObligationKind, World,
     };
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
@@ -501,7 +500,7 @@ mod tests {
     impl SettlementFulfillmentEvidenceReader for ScriptedSent {
         fn read_sent(
             &self,
-            _world: SettlementWorld,
+            _world: World,
             _external_mail_id: String,
         ) -> ApplicationFuture<'_, SettlementFulfillmentSentEvidence> {
             let result = match self.read {
@@ -518,7 +517,7 @@ mod tests {
 
         fn read_balance(
             &self,
-            _world: SettlementWorld,
+            _world: World,
             _observed_at: Timestamp,
         ) -> ApplicationFuture<'_, SettlementFulfillmentBalanceEvidence> {
             unavailable()
@@ -542,7 +541,7 @@ mod tests {
             auction_id: AuctionId::from_uuid(Uuid::from_u128(2)),
             lot_id: LotId::from_uuid(Uuid::from_u128(3)),
             origin_command_id: CommandId::from_uuid(Uuid::from_u128(4)),
-            world: SettlementWorld::Main,
+            world: World::Main,
             kind: SettlementObligationKind::SellerPayout,
             state: SettlementFulfillmentState::Enqueued,
             operation: SettlementFulfillmentOperation::Send,
@@ -551,7 +550,7 @@ mod tests {
             amount: 900,
             carrier_credit: 0,
             equipment_id: EquipmentId::from_uuid(Uuid::from_u128(6)),
-            equipment_world: SettlementWorld::Main,
+            equipment_world: World::Main,
             external_equipment_id: "317632875".to_owned(),
             equipment_name: "Radiant Phase Shoes".to_owned(),
             settlement_line: None,
@@ -605,7 +604,7 @@ mod tests {
         let claim = sent_payout(sent_at);
         let evidence = SettlementFulfillmentSentEvidence {
             external_mail_id: MAIL_ID.to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             recipient: claim.recipient.clone(),
             subject: canonical_settlement_fulfillment_subject(claim.kind, claim.obligation_id)
                 .expect("货款主题"),
@@ -738,7 +737,7 @@ mod tests {
         };
         let evidence = SettlementFulfillmentSentEvidence {
             external_mail_id: MAIL_ID.to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             recipient: claim.recipient.clone(),
             subject: canonical_settlement_fulfillment_subject(claim.kind, claim.obligation_id)
                 .expect("付款主题"),

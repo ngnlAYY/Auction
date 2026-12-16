@@ -5,7 +5,7 @@ use auction_application::settlement::{
     FundingCommitOutcome, FundingError, FundingMutation, FundingReconciliationResult,
     FundingRecordOnlyCommand, SettlementInternalEvidenceSnapshot,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use serde_json::json;
 use sqlx::{Postgres, Row};
 
@@ -118,7 +118,7 @@ async fn apply(
     if !evidence.valid_at(auction_time::Timestamp::now())
         || evidence.operation_id != command.command_id
         || evidence.identity.authenticated_uid != command.expected_uid
-        || evidence.identity.world != SettlementWorld::Main
+        || evidence.identity.world != World::Main
         || evidence.main_cash.is_some()
         || evidence.equipment.is_some()
         || evidence.sent_collection.is_some()

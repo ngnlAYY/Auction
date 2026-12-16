@@ -13,7 +13,7 @@ use auction_application::operations::{
     OperationsAlertSnapshot, OperationsAlertSourceReader,
 };
 use auction_application::sli::SliSnapshotReader;
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
 use sqlx::PgPool;
@@ -33,10 +33,10 @@ struct Seeded {
 }
 
 impl Seeded {
-    async fn sale(world: SettlementWorld) -> Self {
+    async fn sale(world: World) -> Self {
         let (database, owner, runtime) = TestDatabase::owner_runtime().await;
         let pool = owner.postgres_pool();
-        if world == SettlementWorld::Isekai {
+        if world == World::Isekai {
             seed_isekai_custody(pool, "transaction_timestamp() + interval '10 days'").await;
         } else {
             seed_main_custody(pool).await;
@@ -84,7 +84,7 @@ fn waterline(snapshot: OperationsAlertSnapshot) -> (i64, i64, i64, i64, i64, i64
 
 #[tokio::test]
 async fn postgres_consignment_graph_is_not_counted_as_auction_fulfillment_backlog() {
-    let seeded = Seeded::sale(SettlementWorld::Main).await;
+    let seeded = Seeded::sale(World::Main).await;
     // 付款腿 ready/pending、卖款 blocked 且前置未满足：按拍卖口径会是 1 积压、1 阻塞。
     assert_eq!(waterline(seeded.alerts().await), (0, 0, 0, 0, 0, 0, 0));
 
@@ -104,7 +104,7 @@ async fn postgres_consignment_graph_is_not_counted_as_auction_fulfillment_backlo
 
 #[tokio::test]
 async fn postgres_consignment_obligations_are_not_season_pending_auction_obligations() {
-    let seeded = Seeded::sale(SettlementWorld::Isekai).await;
+    let seeded = Seeded::sale(World::Isekai).await;
     // 前提：冻结 isekai 换季边界前七天内存在未结算的非或有义务；按拍卖口径它们会被计入。
     let now = Timestamp::now();
     sqlx::query(
@@ -136,7 +136,7 @@ async fn postgres_consignment_obligations_are_not_season_pending_auction_obligat
 
 #[tokio::test]
 async fn postgres_consignment_graph_passes_consistency_inspection_and_sli() {
-    let seeded = Seeded::sale(SettlementWorld::Main).await;
+    let seeded = Seeded::sale(World::Main).await;
     let database_name: String = sqlx::query_scalar("SELECT current_database()")
         .fetch_one(seeded.pool())
         .await
@@ -166,7 +166,7 @@ async fn postgres_consignment_graph_passes_consistency_inspection_and_sli() {
 
 #[tokio::test]
 async fn postgres_consignment_obligations_stay_out_of_auction_admin_views() {
-    let seeded = Seeded::sale(SettlementWorld::Main).await;
+    let seeded = Seeded::sale(World::Main).await;
 
     // 玩家支持汇总：买家（付款腿收款人）名下的寄售义务不出现，也不能让解码失败。
     let bundle = DeliveryAdminPort::player_support(

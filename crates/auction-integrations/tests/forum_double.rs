@@ -5,7 +5,7 @@
 use std::{sync::Arc, time::Duration};
 
 use auction_application::forum::{ForumPmMessage, ForumPmSender, ForumRenderedPost};
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_integrations::{
     ehentai::{
         EhentaiClient, EhentaiClientConfig, EhentaiCookie, EhentaiCredentialSet,
@@ -64,8 +64,7 @@ fn message() -> ForumPmMessage {
 #[tokio::test]
 async fn fetches_captured_topic_and_explicit_page_zero() {
     let server = ForumDouble::start().await.unwrap();
-    let result =
-        client(&server).fetch_topic(SettlementWorld::Main, "302133", &cookie()).await.unwrap();
+    let result = client(&server).fetch_topic(World::Main, "302133", &cookie()).await.unwrap();
     assert_eq!(result.catalog_post_id, "6987908");
     assert!(!result.catalog.lots.is_empty());
     // `rustls-no-provider` 需要进程级默认 provider；并行测试不能假设生产客户端已先安装。
@@ -144,7 +143,7 @@ async fn real_client_follows_st_pagination_and_rejects_deleted_tail_post() {
         .replace("6987908", "6987928");
     server.set_topic_page(20, tail.clone());
     let result = client(&server)
-        .fetch_topic_incremental(SettlementWorld::Main, "302133", &cookie(), None, 2)
+        .fetch_topic_incremental(World::Main, "302133", &cookie(), None, 2)
         .await
         .unwrap();
     assert_eq!(result.preview.catalog_post_id, "6987908");
@@ -155,7 +154,7 @@ async fn real_client_follows_st_pagination_and_rejects_deleted_tail_post() {
     server.set_topic_page(20, tail.replace("class=\"postcolor\"", "class=\"deleted\""));
     assert_eq!(
         client(&server)
-            .fetch_topic_incremental(SettlementWorld::Main, "302133", &cookie(), None, 2)
+            .fetch_topic_incremental(World::Main, "302133", &cookie(), None, 2)
             .await
             .unwrap_err()
             .category(),
@@ -168,7 +167,7 @@ async fn reconciles_real_pm_list_and_detail_structure_with_frozen_test_payload()
     let server = ForumDouble::start().await.unwrap();
     let message = message();
     server.set_pm_payload(&message.title, &message.body);
-    let result = gateway(&server).reconcile(SettlementWorld::Main, &message, "1000001").await;
+    let result = gateway(&server).reconcile(World::Main, &message, "1000001").await;
     assert!(result.is_ok(), "{result:?}; requests={:?}", server.requests());
     let receipt = result.unwrap().unwrap();
     assert_eq!(receipt.sent_message_id, "1558026");
@@ -189,8 +188,7 @@ async fn pm_reconciliation_follows_real_pagination_and_ignores_sort_links() {
     server.set_pm_payload(&message.title, &message.body);
     mount_second_pm_sent_page(&server);
 
-    let receipt =
-        gateway(&server).reconcile(SettlementWorld::Main, &message, "1000001").await.unwrap();
+    let receipt = gateway(&server).reconcile(World::Main, &message, "1000001").await.unwrap();
     assert_eq!(receipt.unwrap().sent_message_id, "1558026");
     let requests = server.requests();
     assert_eq!(requests.iter().filter(|path| path.contains("CODE=01")).count(), 2, "{requests:?}");
@@ -203,25 +201,14 @@ async fn pm_reconciliation_preserves_sender_recipient_body_and_missing_proof_bou
     let server = ForumDouble::start().await.unwrap();
     let message = message();
     server.set_pm_payload(&message.title, &message.body);
-    assert!(gateway(&server).reconcile(SettlementWorld::Main, &message, "1000002").await.is_err());
+    assert!(gateway(&server).reconcile(World::Main, &message, "1000002").await.is_err());
     let mut wrong_recipient = message.clone();
     wrong_recipient.recipient_forum_account_id = "999".into();
-    assert!(
-        gateway(&server)
-            .reconcile(SettlementWorld::Main, &wrong_recipient, "1000001")
-            .await
-            .is_err()
-    );
+    assert!(gateway(&server).reconcile(World::Main, &wrong_recipient, "1000001").await.is_err());
     server.set_pm_payload(&message.title, "different frozen body");
-    assert!(gateway(&server).reconcile(SettlementWorld::Main, &message, "1000001").await.is_err());
+    assert!(gateway(&server).reconcile(World::Main, &message, "1000001").await.is_err());
     server.set_pm_payload("different subject", &message.body);
-    assert!(
-        gateway(&server)
-            .reconcile(SettlementWorld::Main, &message, "1000001")
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(gateway(&server).reconcile(World::Main, &message, "1000001").await.unwrap().is_none());
     assert_eq!(server.write_requests(), 0);
 }
 
@@ -235,15 +222,13 @@ async fn topic_reads_classify_login_timeout_drift_and_deleted_post() {
         (Fault::DeletedPost, EhentaiErrorCategory::ProtocolDrift),
     ] {
         server.set_fault(Some(fault));
-        let error = client(&server)
-            .fetch_topic(SettlementWorld::Main, "302133", &cookie())
-            .await
-            .unwrap_err();
+        let error =
+            client(&server).fetch_topic(World::Main, "302133", &cookie()).await.unwrap_err();
         assert_eq!(error.category(), expected);
         assert!(!error.write_started());
     }
     server.set_fault(None);
-    assert!(client(&server).fetch_topic(SettlementWorld::Main, "302133", &cookie()).await.is_ok());
+    assert!(client(&server).fetch_topic(World::Main, "302133", &cookie()).await.is_ok());
 }
 
 #[tokio::test]
@@ -283,7 +268,7 @@ async fn unsupported_write_forms_fail_and_unknown_posts_are_never_success() {
         server.set_fault(None);
     }
     assert_eq!(server.write_requests(), 4);
-    assert!(gateway(&server).prepare(SettlementWorld::Main, &message()).await.is_err());
+    assert!(gateway(&server).prepare(World::Main, &message()).await.is_err());
     assert_eq!(server.write_requests(), 4);
     assert_eq!(
         transport
@@ -350,7 +335,7 @@ async fn reply_publication_requires_consistent_proof_and_is_never_resent() {
         server.set_fault(fault);
         let result = client(&server)
             .reply_topic(
-                SettlementWorld::Main,
+                World::Main,
                 "302133",
                 ForumRenderedPost { body: "reply body".to_owned() },
                 &cookie(),

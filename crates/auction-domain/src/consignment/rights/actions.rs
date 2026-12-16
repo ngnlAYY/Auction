@@ -4,7 +4,7 @@
 
 use uuid::Uuid;
 
-use crate::SettlementWorld;
+use crate::World;
 
 crate::closed_enum! {
     /// 权利种类。
@@ -96,7 +96,7 @@ pub struct RightView {
     pub right_id: Uuid,
     pub right_version: u64,
     pub kind: RightKind,
-    pub world: SettlementWorld,
+    pub world: World,
     /// 指向的合同或 position。
     pub contract_or_position: RightTarget,
     pub allowed_actions: Vec<RightAction>,

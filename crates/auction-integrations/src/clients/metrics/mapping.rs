@@ -87,10 +87,10 @@ pub(crate) fn forum_result<T>(result: &Result<T, EhentaiError>) -> ForumRequestC
     }
 }
 
-pub(crate) fn forum_world(world: auction_domain::SettlementWorld) -> ForumWorld {
+pub(crate) fn forum_world(world: auction_domain::World) -> ForumWorld {
     match world {
-        auction_domain::SettlementWorld::Main => ForumWorld::Main,
-        auction_domain::SettlementWorld::Isekai => ForumWorld::Isekai,
+        auction_domain::World::Main => ForumWorld::Main,
+        auction_domain::World::Isekai => ForumWorld::Isekai,
     }
 }
 

@@ -1,6 +1,6 @@
 //! COD 付款认证命令与回执。
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::funding::{CodReceiptSplit, FundingMode, TransitPlan};
 use auction_domain::consignment::{ListingPrice, ListingQuote};
 use auction_time::Timestamp;
@@ -17,16 +17,16 @@ pub enum CodLeg {
 
 impl CodLeg {
     /// 世界决定的腿：main 付款是原件腿，isekai 付款是载体腿。
-    pub const fn for_world(world: SettlementWorld) -> Self {
+    pub const fn for_world(world: World) -> Self {
         match world {
-            SettlementWorld::Main => Self::Original,
-            SettlementWorld::Isekai => Self::Carrier,
+            World::Main => Self::Original,
+            World::Isekai => Self::Carrier,
         }
     }
 
     /// 本腿必须正是该世界的收款腿，否则载体金额可能记到原件收据上（不变量 6，失败关闭）。
     /// 真实存储实现读到义务的世界与种类后复用这一条规则，不另写判断。
-    pub fn check_world(self, world: SettlementWorld) -> Result<(), FundingError> {
+    pub fn check_world(self, world: World) -> Result<(), FundingError> {
         if self != Self::for_world(world) {
             return Err(FundingError::Invalid);
         }
@@ -85,7 +85,7 @@ pub struct CertifyCod {
     pub payment_obligation_id: Uuid,
     pub original_delivery_id: Uuid,
     pub receipt: ReceiptKey,
-    pub world: SettlementWorld,
+    pub world: World,
     pub mode: FundingMode,
     pub price: ListingPrice,
     pub quote: ListingQuote,
@@ -126,7 +126,7 @@ pub struct CertifyReceipt {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_domain::consignment::funding::FundingMode;
     use auction_domain::consignment::{FeeBps, ListingPrice, quote_v1};
     use auction_time::Timestamp;
@@ -135,12 +135,7 @@ mod tests {
     use super::{CertifyCod, CodLeg, DispatchFreeze, FreshCashObservation, ReceiptKey};
     use crate::ports::settlement::{FundingError, FundingMutation};
 
-    fn certify(
-        world: SettlementWorld,
-        leg: CodLeg,
-        mode: FundingMode,
-        cash_uid: Option<&str>,
-    ) -> CertifyCod {
+    fn certify(world: World, leg: CodLeg, mode: FundingMode, cash_uid: Option<&str>) -> CertifyCod {
         let price = ListingPrice::new(101).unwrap();
         CertifyCod {
             mutation: FundingMutation {
@@ -181,10 +176,10 @@ mod tests {
     #[test]
     fn leg_must_be_the_receiving_leg_of_its_world() {
         for (world, leg, accepted) in [
-            (SettlementWorld::Main, CodLeg::Original, true),
-            (SettlementWorld::Isekai, CodLeg::Carrier, true),
-            (SettlementWorld::Main, CodLeg::Carrier, false),
-            (SettlementWorld::Isekai, CodLeg::Original, false),
+            (World::Main, CodLeg::Original, true),
+            (World::Isekai, CodLeg::Carrier, true),
+            (World::Main, CodLeg::Carrier, false),
+            (World::Isekai, CodLeg::Original, false),
         ] {
             let result = certify(world, leg, FundingMode::StrictCash, Some("uid-a")).check_leg();
             assert_eq!(matches!(result, Ok(())), accepted, "{world:?} + {leg:?}：{result:?}");
@@ -205,8 +200,7 @@ mod tests {
             (FundingMode::StrictCash, Some("uid-b"), false),
             (FundingMode::RecordOnly, Some("uid-a"), false),
         ] {
-            let result =
-                certify(SettlementWorld::Main, CodLeg::Original, mode, cash_uid).check_cash();
+            let result = certify(World::Main, CodLeg::Original, mode, cash_uid).check_cash();
             assert_eq!(matches!(result, Ok(())), accepted, "{mode:?} + {cash_uid:?}：{result:?}");
             assert!(
                 accepted || matches!(result, Err(FundingError::Invalid)),

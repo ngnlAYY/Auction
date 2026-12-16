@@ -129,7 +129,7 @@ pub struct EnvelopeItemObservation {
     /// Credits/COD 附件的金额；装备附件为空。
     pub amount: Option<u64>,
     /// Bot 在原世界读到的来源世界。
-    pub world: Option<crate::SettlementWorld>,
+    pub world: Option<crate::World>,
     /// 发件人对应的本站卖家；无法唯一解析时为空。
     pub seller_user_id: Option<UserId>,
     /// Bot 在原世界确认可交易。

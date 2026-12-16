@@ -18,7 +18,7 @@ use auction_domain::consignment::recovery::{
 };
 use auction_domain::consignment::returns::ReturnLeg;
 use auction_domain::consignment::{ListingEquipmentIdentity, parse_settlement_world};
-use auction_domain::{CommandId, ConsignmentContractId, ConsignmentListingId, SettlementWorld};
+use auction_domain::{CommandId, ConsignmentContractId, ConsignmentListingId, World};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
@@ -387,12 +387,12 @@ impl DatabaseStore {
     }
 }
 
-fn returned_leg(kind: &str, world: SettlementWorld, leg: ReturnLeg) -> ReturnedLeg {
+fn returned_leg(kind: &str, world: World, leg: ReturnLeg) -> ReturnedLeg {
     if kind == "withdrawal" {
         return ReturnedLeg::WithdrawalReturn;
     }
     match leg {
-        ReturnLeg::Original if world == SettlementWorld::Main => ReturnedLeg::MainUnpaidOriginal,
+        ReturnLeg::Original if world == World::Main => ReturnedLeg::MainUnpaidOriginal,
         ReturnLeg::Original => ReturnedLeg::IsekaiPaidHandoff,
         ReturnLeg::Carrier | ReturnLeg::CashPrincipal => ReturnedLeg::IsekaiUnpaidCarrier,
         ReturnLeg::CashRefund => ReturnedLeg::BuyerRefund,

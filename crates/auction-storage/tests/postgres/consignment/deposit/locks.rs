@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::{ListingEquipmentIdentity, OriginalMailKey};
 use auction_storage::{
     DatabaseStore, TestDepositLocks, test_deposit_command_exists, test_deposit_event_count,
@@ -36,7 +36,7 @@ fn locks(command_id: Uuid) -> TestDepositLocks {
 }
 
 fn mail_key(bot_uid: &str, mid: &str) -> OriginalMailKey {
-    OriginalMailKey::new(bot_uid, SettlementWorld::Main, mid).expect("原信键")
+    OriginalMailKey::new(bot_uid, World::Main, mid).expect("原信键")
 }
 
 async fn seed() -> TestDatabase {

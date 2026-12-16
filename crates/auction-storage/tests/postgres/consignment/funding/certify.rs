@@ -1,7 +1,7 @@
 //! COD 实收认证：同一经济实收的单一结果（G = A + U）、整笔回滚、世界与收款腿互校、重放与并发。
 
 use auction_application::settlement::{CertifyCod, CodLeg, FundingError};
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_storage::DatabaseStore;
 use uuid::Uuid;
 
@@ -208,11 +208,11 @@ async fn postgres_consignment_funding_certify_cod_rejects_world_and_leg_mismatch
     let env = Env::new(Shape::STRICT).await;
     // 世界与收款腿互校：载体腿记到 main 世界在进入事务前就被拒绝。
     let mut crossed = certify(2, None);
-    crossed.world = SettlementWorld::Main;
+    crossed.world = World::Main;
     assert!(matches!(env.store.test_certify_cod(crossed).await, Err(FundingError::Invalid)));
     // 存储层同样互校冻结事实：把 isekai 合同的载体义务按 main 原件腿认证，腿与世界自洽但与合同不符。
     let mut forged = certify(3, None);
-    forged.world = SettlementWorld::Main;
+    forged.world = World::Main;
     forged.receipt.leg = CodLeg::Original;
     forged.gross = 101;
     env.assert_rejected(forged, |e| matches!(e, FundingError::Conflict)).await;

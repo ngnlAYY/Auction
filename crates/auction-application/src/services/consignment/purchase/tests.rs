@@ -6,7 +6,7 @@ use auction_domain::consignment::purchase::{PurchaseFunding, PurchaseInput, Repr
 use auction_domain::consignment::{
     FundingAccountingMode, ListingPrice, ListingVersion, OrderState, funding::FundingMode,
 };
-use auction_domain::{CommandId, ConsignmentContractId, SettlementWorld, UserId};
+use auction_domain::{CommandId, ConsignmentContractId, UserId, World};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -109,7 +109,7 @@ impl PurchaseStore for Recorder {
                 contract_id: ConsignmentContractId::from_uuid(Uuid::from_u128(9)),
                 contract_version: 1,
                 equipment_id: Uuid::from_u128(8),
-                world: SettlementWorld::Main,
+                world: World::Main,
                 price: command.input.expected_price,
                 order_state: OrderState::AwaitingPayment,
                 replayed: false,

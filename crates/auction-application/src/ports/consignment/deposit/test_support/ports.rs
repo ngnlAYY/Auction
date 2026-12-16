@@ -5,7 +5,7 @@ use std::future;
 use auction_domain::consignment::deposit::{ReleaseKind, ReservationState, format_token};
 use auction_domain::consignment::{ListingState, SeasonState};
 use auction_domain::{CommandId, UserId};
-use auction_domain::{EnvelopeObservationId, SettlementWorld};
+use auction_domain::{EnvelopeObservationId, World};
 use auction_time::Duration;
 use uuid::Uuid;
 
@@ -49,7 +49,7 @@ impl ReservationStore for FakeDepositStore {
                 if !state.allowlisted {
                     return Err(DepositBusinessRejection::MailUnavailable.into());
                 }
-                if state.authenticated_world == SettlementWorld::Isekai {
+                if state.authenticated_world == World::Isekai {
                     match Self::season_for(state) {
                         SeasonState::Open | SeasonState::NotSeasonal => {}
                         _ => return Err(DepositBusinessRejection::SeasonClosed.into()),
@@ -98,7 +98,7 @@ impl ReservationStore for FakeDepositStore {
                     .clock
                     .checked_add_signed(Duration::hours(24))
                     .ok_or(ConsignmentError::Unavailable)?;
-                if state.authenticated_world == SettlementWorld::Isekai
+                if state.authenticated_world == World::Isekai
                     && let Some(window) = state.frozen_season.as_ref()
                 {
                     expires_at = expires_at.min(window.end_utc);

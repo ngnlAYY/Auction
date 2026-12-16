@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{EnvelopeObservation, LegacyAuctionOwner, ReleaseKind};
-use auction_domain::{EnvelopeObservationId, SettlementWorld};
+use auction_domain::{EnvelopeObservationId, World};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -23,7 +23,7 @@ use crate::services::consignment::DepositCommandService;
 /// 隔离重检需要重读的原信定位；由隔离写端从原始观察持久化。
 #[derive(Clone, PartialEq, Eq)]
 pub struct QuarantineMailLocator {
-    pub world: SettlementWorld,
+    pub world: World,
     pub external_mail_id: String,
     pub sender: String,
     pub subject: String,

@@ -4,7 +4,7 @@ use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, ReservationStore, SeasonCloseCommand,
     SeasonCloseTarget, SeasonStore,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::{CalendarVersion, FrozenSeason};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -78,7 +78,7 @@ fn close_command(seed: u128, window: &Window) -> SeasonCloseCommand {
     SeasonCloseCommand {
         command_id: worker_command(seed),
         season: FrozenSeason {
-            world: SettlementWorld::Isekai,
+            world: World::Isekai,
             season_id: SEASON.to_owned(),
             start_utc: window.start,
             end_utc: window.end,
@@ -86,7 +86,7 @@ fn close_command(seed: u128, window: &Window) -> SeasonCloseCommand {
             calendar_version: CalendarVersion::from_bytes(window.calendar),
             preclose_days: 3,
         },
-        target: SeasonCloseTarget::World(SettlementWorld::Isekai),
+        target: SeasonCloseTarget::World(World::Isekai),
         request_hash: hash(0x7a),
     }
 }
@@ -221,7 +221,7 @@ async fn postgres_season_end_releases_the_claim_for_a_new_season_and_clears_work
         .run(pool, "让出当前重放钥")
         .await;
     let listing = Uuid::new_v4();
-    seed_listing(pool, listing, SettlementWorld::Isekai).await;
+    seed_listing(pool, listing, World::Isekai).await;
     // 夹具信封已带 isekai 的邮件会话；只补就绪行与闸门。
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "INSERT INTO public.consignment_mail_readiness

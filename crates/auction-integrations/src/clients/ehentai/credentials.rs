@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 
 use auction_application::admin::AdminCredentialWorld;
 use auction_application::admin::{AdminCredentialRuntimeOwnership, AdminCredentialRuntimeWriter};
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -217,7 +217,7 @@ impl EhentaiCredentialSet {
     }
 
     /// 只有实际 scope 覆盖目标世界且 owner 有效时，调度和网关才允许使用此 Cookie。
-    pub(crate) fn available(&self, world: SettlementWorld) -> bool {
+    pub(crate) fn available(&self, world: World) -> bool {
         self.ownership_valid()
             && self.candidates.lock().is_ok_and(|candidates| {
                 candidates.iter().any(|candidate| {
@@ -228,7 +228,7 @@ impl EhentaiCredentialSet {
 
     pub(super) fn begin(
         &self,
-        world: Option<SettlementWorld>,
+        world: Option<World>,
     ) -> Result<EhentaiCredentialSession, EhentaiError> {
         if !self.ownership_valid() {
             return Err(EhentaiError::credential(EhentaiOperation::FetchTopic));
@@ -305,11 +305,11 @@ fn credential_world(scope: &str) -> Result<AdminCredentialWorld, EhentaiError> {
         .ok_or_else(|| EhentaiError::credential(EhentaiOperation::FetchTopic))
 }
 
-fn permits_world(scope: AdminCredentialWorld, world: SettlementWorld) -> bool {
+fn permits_world(scope: AdminCredentialWorld, world: World) -> bool {
     matches!(
         (scope, world),
         (AdminCredentialWorld::Shared, _)
-            | (AdminCredentialWorld::Main, SettlementWorld::Main)
-            | (AdminCredentialWorld::Isekai, SettlementWorld::Isekai)
+            | (AdminCredentialWorld::Main, World::Main)
+            | (AdminCredentialWorld::Isekai, World::Isekai)
     )
 }

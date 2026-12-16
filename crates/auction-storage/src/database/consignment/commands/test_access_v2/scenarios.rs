@@ -38,7 +38,7 @@ impl DatabaseStore {
             .ok_or_else(|| "second listing missing".to_owned())?;
         let sellers = vec![first_identity.seller_user_id, second_identity.seller_user_id];
         let equipment = vec![first_identity.equipment.clone(), second_identity.equipment.clone()];
-        let mail_key = OriginalMailKey::new("12345", auction_domain::SettlementWorld::Main, "555")
+        let mail_key = OriginalMailKey::new("12345", auction_domain::World::Main, "555")
             .map_err(|error| format!("fixture mail key: {error}"))?;
         let keys = LockKeys { command_id, sellers: &sellers, equipment: &equipment };
         let input = (first, second, first_expected, second_expected, mail_key);

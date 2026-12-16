@@ -99,7 +99,7 @@ mod tests {
     use auction_application::mail::{
         MailDeliveryOrigin, MailNotificationField, MailNotificationTemplate,
     };
-    use auction_domain::{LotId, SettlementId, SettlementObligationKind, SettlementWorld};
+    use auction_domain::{LotId, SettlementId, SettlementObligationKind, World};
     use serde_json::json;
     use uuid::Uuid;
 
@@ -115,7 +115,7 @@ mod tests {
             obligation_id: SettlementId::from_uuid(Uuid::new_v4()),
             lot_id: LotId::from_uuid(Uuid::new_v4()),
             external_equipment_id: "424242",
-            equipment_world: SettlementWorld::Main,
+            equipment_world: World::Main,
         }
     }
 

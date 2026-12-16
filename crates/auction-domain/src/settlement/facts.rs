@@ -6,14 +6,11 @@ use serde::{Deserialize, Serialize};
 use super::{SETTLEMENT_PPM, SettlementAmount, SettlementMode};
 use crate::{DomainError, EquipmentId, LotId, SubmissionId, UserId, World};
 
-/// 结算、投递与寄售代码沿用的世界类型名；与 [`World`] 是同一个类型。
-pub type SettlementWorld = World;
-
 /// 结算计算时从锁内读取的不可变 lot 事实。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettlementFact {
     pub lot_id: LotId,
-    pub world: SettlementWorld,
+    pub world: World,
     pub end_price: Option<SettlementAmount>,
     pub leader_id: Option<UserId>,
     pub leader_since: Option<Timestamp>,

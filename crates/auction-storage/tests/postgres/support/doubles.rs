@@ -17,7 +17,7 @@ use auction_application::settlement::{
 };
 use auction_domain::consignment::deposit::{TokenText, format_token, parse_token};
 use auction_domain::consignment::funding::FundingMode;
-use auction_domain::{EquipmentId, EquipmentKey, EquipmentKeyEnvelope, SettlementWorld};
+use auction_domain::{EquipmentId, EquipmentKey, EquipmentKeyEnvelope, World};
 use auction_storage::{
     FirstDispatchContent, FirstDispatchContentSource, FirstDispatchRequest, TestAfterLock,
     WithdrawalDispatchRequest,
@@ -147,7 +147,7 @@ impl FirstDispatchContentSource for FakeContent {
 pub struct ReadyPreflight(pub &'static str);
 
 impl ConsignmentFundingPreflight for ReadyPreflight {
-    fn preflight(&self, _world: SettlementWorld) -> FundingFuture<'_, FundingPreflightFact> {
+    fn preflight(&self, _world: World) -> FundingFuture<'_, FundingPreflightFact> {
         let ready = FundingPreflightFact::Ready {
             uid: "7001".to_owned(),
             mode: FundingMode::StrictCash,

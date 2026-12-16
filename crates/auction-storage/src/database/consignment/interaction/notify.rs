@@ -2,7 +2,7 @@
 
 use auction_application::consignment::{ConsignmentError, interaction_notice_delivery_command};
 use auction_domain::consignment::settlement_world_code;
-use auction_domain::{SettlementWorld, UserId};
+use auction_domain::{UserId, World};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -31,7 +31,7 @@ pub(in crate::database::consignment) async fn maybe_enqueue_interaction_notice_i
     store: &DatabaseStore,
     tx: &mut DepositTransaction<'_, '_>,
     notice_id: Uuid,
-    world: SettlementWorld,
+    world: World,
     recipient_user_id: UserId,
     category: ConsignmentNoticeCategory,
     result_code: &str,

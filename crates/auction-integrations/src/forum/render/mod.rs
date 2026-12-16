@@ -15,7 +15,7 @@ use auction_application::forum::{
     MAX_FORUM_CATALOG_LOTS, MAX_FORUM_RECONCILIATION_TITLES, forum_catalog_page_marker,
 };
 use auction_application::public::PublicEquipmentGameLink;
-use auction_domain::{AuctionId, AuctionStatus, SettlementWorld};
+use auction_domain::{AuctionId, AuctionStatus, World};
 use sha2::{Digest, Sha256};
 
 use crate::clients::ehentai::{
@@ -61,8 +61,8 @@ fn render_auction_thread_with_colors(
     });
 
     let world_title = match snapshot.world {
-        SettlementWorld::Main => "Main",
-        SettlementWorld::Isekai => "Isekai",
+        World::Main => "Main",
+        World::Isekai => "Isekai",
     };
     let title = topic_title(world_title, snapshot.sequence, snapshot.state);
     let mut reconciliation_titles = Vec::with_capacity(MAX_FORUM_RECONCILIATION_TITLES);

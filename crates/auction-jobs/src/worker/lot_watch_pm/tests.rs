@@ -56,7 +56,7 @@ impl LotWatchPmWorkStore for CountingStore {
 struct UnreachableForum;
 
 impl ForumCredentialAvailability for UnreachableForum {
-    fn has_available_forum_credential(&self, _world: auction_domain::SettlementWorld) -> bool {
+    fn has_available_forum_credential(&self, _world: auction_domain::World) -> bool {
         true
     }
 }
@@ -64,7 +64,7 @@ impl ForumCredentialAvailability for UnreachableForum {
 impl ForumPmSender for UnreachableForum {
     fn prepare<'a>(
         &'a self,
-        _world: auction_domain::SettlementWorld,
+        _world: auction_domain::World,
         _message: &'a ForumPmMessage,
     ) -> ForumPmFuture<'a, Box<dyn PreparedForumPm>> {
         Box::pin(async { Err(ForumPmError::Unavailable) })
@@ -72,7 +72,7 @@ impl ForumPmSender for UnreachableForum {
 
     fn reconcile<'a>(
         &'a self,
-        _world: auction_domain::SettlementWorld,
+        _world: auction_domain::World,
         _message: &'a ForumPmMessage,
         _sender_forum_account_id: &'a str,
     ) -> ForumPmFuture<'a, Option<ForumPmReceipt>> {
@@ -201,7 +201,7 @@ struct PreparedConfirmedFencePm {
 }
 
 impl ForumCredentialAvailability for ConfirmedFenceForum {
-    fn has_available_forum_credential(&self, _world: auction_domain::SettlementWorld) -> bool {
+    fn has_available_forum_credential(&self, _world: auction_domain::World) -> bool {
         true
     }
 }
@@ -209,7 +209,7 @@ impl ForumCredentialAvailability for ConfirmedFenceForum {
 impl ForumPmSender for ConfirmedFenceForum {
     fn prepare<'a>(
         &'a self,
-        _world: auction_domain::SettlementWorld,
+        _world: auction_domain::World,
         message: &'a ForumPmMessage,
     ) -> ForumPmFuture<'a, Box<dyn PreparedForumPm>> {
         let prepared =
@@ -219,7 +219,7 @@ impl ForumPmSender for ConfirmedFenceForum {
 
     fn reconcile<'a>(
         &'a self,
-        _world: auction_domain::SettlementWorld,
+        _world: auction_domain::World,
         _message: &'a ForumPmMessage,
         _sender_forum_account_id: &'a str,
     ) -> ForumPmFuture<'a, Option<ForumPmReceipt>> {
@@ -257,7 +257,7 @@ async fn confirmed_fence_sends_and_persists_receipt_after_deadline_and_drain() {
         claim: LotWatchPmClaim {
             message: message.clone(),
             lot_id: Uuid::new_v4(),
-            world: auction_domain::SettlementWorld::Main,
+            world: auction_domain::World::Main,
             digest: vec![1],
             token: Uuid::new_v4(),
             fence: 1,
@@ -289,7 +289,7 @@ async fn confirmed_fence_sends_and_persists_receipt_after_deadline_and_drain() {
                 worker_id: "worker-test".to_owned(),
                 lease_seconds: 30,
                 reconcile: false,
-                available_worlds: vec![auction_domain::SettlementWorld::Main],
+                available_worlds: vec![auction_domain::World::Main],
             },
             &drain,
             deadline,
@@ -319,7 +319,7 @@ struct ReconcileForum {
 }
 
 impl ForumCredentialAvailability for ReconcileForum {
-    fn has_available_forum_credential(&self, _world: auction_domain::SettlementWorld) -> bool {
+    fn has_available_forum_credential(&self, _world: auction_domain::World) -> bool {
         true
     }
 }
@@ -327,7 +327,7 @@ impl ForumCredentialAvailability for ReconcileForum {
 impl ForumPmSender for ReconcileForum {
     fn prepare<'a>(
         &'a self,
-        _world: auction_domain::SettlementWorld,
+        _world: auction_domain::World,
         _message: &'a ForumPmMessage,
     ) -> ForumPmFuture<'a, Box<dyn PreparedForumPm>> {
         Box::pin(async { Err(ForumPmError::Unavailable) })
@@ -335,7 +335,7 @@ impl ForumPmSender for ReconcileForum {
 
     fn reconcile<'a>(
         &'a self,
-        _world: auction_domain::SettlementWorld,
+        _world: auction_domain::World,
         _message: &'a ForumPmMessage,
         _sender_forum_account_id: &'a str,
     ) -> ForumPmFuture<'a, Option<ForumPmReceipt>> {
@@ -357,7 +357,7 @@ async fn reconcile_finish_record(read_fails: bool) -> Option<Option<ForumPmRecei
         claim: LotWatchPmClaim {
             message,
             lot_id: Uuid::new_v4(),
-            world: auction_domain::SettlementWorld::Main,
+            world: auction_domain::World::Main,
             digest: vec![1],
             token: Uuid::new_v4(),
             fence: 1,
@@ -387,7 +387,7 @@ async fn reconcile_finish_record(read_fails: bool) -> Option<Option<ForumPmRecei
                 worker_id: "worker-test".to_owned(),
                 lease_seconds: 30,
                 reconcile: true,
-                available_worlds: vec![auction_domain::SettlementWorld::Main],
+                available_worlds: vec![auction_domain::World::Main],
             },
             &drain,
             deadline,

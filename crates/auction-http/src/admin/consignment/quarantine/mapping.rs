@@ -17,7 +17,7 @@ use auction_domain::consignment::ListingState;
 use auction_domain::consignment::deposit::EnvelopeItemKind;
 use auction_domain::consignment::deposit::QuarantineReason as DomainQuarantineReason;
 use auction_domain::consignment::deposit::ReleaseKind;
-use auction_domain::{CommandId, SettlementWorld};
+use auction_domain::{CommandId, World};
 use uuid::Uuid;
 
 use crate::errors::consignment::{invalid_deposit, unavailable};
@@ -505,10 +505,10 @@ pub(super) fn quarantine_version(value: i64) -> Result<u64, ConsignmentError> {
     u64::try_from(value).map_err(invalid_deposit)
 }
 
-fn wire_world(world: SettlementWorld) -> ListingWorld {
+fn wire_world(world: World) -> ListingWorld {
     match world {
-        SettlementWorld::Main => ListingWorld::Main,
-        SettlementWorld::Isekai => ListingWorld::Isekai,
+        World::Main => ListingWorld::Main,
+        World::Isekai => ListingWorld::Isekai,
     }
 }
 

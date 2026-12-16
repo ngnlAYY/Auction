@@ -9,7 +9,6 @@ use auction_application::consignment::{
     ListingReadPage, PublicCatalogDetailV2, PublicCatalogEntryV2, PublicCatalogReadV2,
     PublicListingQuery, PublicListingSort,
 };
-use auction_domain::SettlementWorld;
 use auction_domain::World;
 use auction_domain::consignment::{
     ListingEquipmentIdentity, ListingMode, ListingPrice, ListingState, ListingVersion, SeasonState,
@@ -73,16 +72,16 @@ async fn world_gates(
     now: Timestamp,
 ) -> Result<(bool, bool), ConsignmentError> {
     let funding = funding_ready(&mut *conn).await.map_err(storage_error)?;
-    let main = mail_readiness(&mut *conn, SettlementWorld::Main)
+    let main = mail_readiness(&mut *conn, World::Main)
         .await
         .map_err(WriteError::into_application)?
         .is_some_and(|row| row.fully_ready(now));
-    let isekai = mail_readiness(&mut *conn, SettlementWorld::Isekai)
+    let isekai = mail_readiness(&mut *conn, World::Isekai)
         .await
         .map_err(WriteError::into_application)?
         .is_some_and(|row| row.fully_ready(now));
     let window = current_season(&mut *conn, now).await.map_err(WriteError::into_application)?;
-    let state = season_state(SettlementWorld::Isekai, window.as_ref(), now);
+    let state = season_state(World::Isekai, window.as_ref(), now);
     Ok((
         purchase_ready(World::Main, main, SeasonState::NotSeasonal, funding),
         purchase_ready(World::Isekai, isekai, state, funding),

@@ -355,7 +355,7 @@ mod tests {
     use auction_domain::consignment::{HeldOffMarketReason, ListingVersion};
     use auction_domain::{
         CommandId, ConsignmentContractId, ConsignmentListingId, ConsignmentPositionId,
-        EnvelopeObservationId, EquipmentId, SettlementWorld, UserId,
+        EnvelopeObservationId, EquipmentId, UserId, World,
     };
 
     use super::DepositReceipt;
@@ -585,7 +585,7 @@ mod tests {
         assert_roundtrip(SeasonCloseReceipt::closed(
             command(59),
             "2026-11".into(),
-            SeasonCloseTarget::World(SettlementWorld::Main),
+            SeasonCloseTarget::World(World::Main),
             vec![id(60)],
         ));
     }

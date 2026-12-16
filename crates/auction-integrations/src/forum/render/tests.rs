@@ -8,7 +8,7 @@ use auction_application::forum::{
 };
 use auction_application::public::{PublicEquipmentGameLink, PublicEquipmentLinkTarget};
 use auction_domain::equipment::taxonomy::EquipmentCategory;
-use auction_domain::{AuctionId, AuctionStatus, EquipmentId, SettlementWorld};
+use auction_domain::{AuctionId, AuctionStatus, EquipmentId, World};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -67,7 +67,7 @@ fn snapshot(
     ForumAuctionSnapshot {
         auction_id: auction_id(),
         catalog_layout: layout,
-        world: SettlementWorld::Main,
+        world: World::Main,
         sequence: 7,
         state_version: 3,
         state,

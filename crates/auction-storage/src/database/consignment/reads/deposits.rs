@@ -5,7 +5,6 @@ use auction_application::consignment::{
     DepositWorldStatus, DepositWorlds, OwnedDepositInstructions, ReservationSecretAad,
     SealedReservationSecret,
 };
-use auction_domain::SettlementWorld;
 use auction_domain::World;
 use auction_domain::consignment::ListingState;
 use sqlx::Row;
@@ -30,10 +29,9 @@ impl DepositRead for DepositRepository {
             let (admitting, worker_ready) = control.as_ref().map_or((false, false), |control| {
                 (control.admitting, control.worker_ready_until.is_some_and(|ready| ready > now))
             });
-            let main = mail_readiness(&mut tx, SettlementWorld::Main)
-                .await
-                .map_err(WriteError::into_application)?;
-            let isekai = mail_readiness(&mut tx, SettlementWorld::Isekai)
+            let main =
+                mail_readiness(&mut tx, World::Main).await.map_err(WriteError::into_application)?;
+            let isekai = mail_readiness(&mut tx, World::Isekai)
                 .await
                 .map_err(WriteError::into_application)?;
             let window =
@@ -42,7 +40,7 @@ impl DepositRead for DepositRepository {
             tx.commit().await.map_err(storage)?;
             let main_ready = main.as_ref().is_some_and(|row| row.fully_ready(now));
             let isekai_ready = isekai.as_ref().is_some_and(|row| row.fully_ready(now));
-            let isekai_state = season_state(SettlementWorld::Isekai, window.as_ref(), now);
+            let isekai_state = season_state(World::Isekai, window.as_ref(), now);
             // 购买能力可计算；验证器签收清单全为 false 时恒为 false。
             let main_purchase = purchase_ready(
                 World::Main,
@@ -61,11 +59,8 @@ impl DepositRead for DepositRepository {
             } else {
                 Vec::new()
             };
-            let registration_worlds = if registration_ready {
-                vec![SettlementWorld::Main, SettlementWorld::Isekai]
-            } else {
-                Vec::new()
-            };
+            let registration_worlds =
+                if registration_ready { vec![World::Main, World::Isekai] } else { Vec::new() };
             let settings = self.settings();
             Ok(DepositStatus {
                 enabled: admitting,

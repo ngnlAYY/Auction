@@ -17,7 +17,7 @@ use thiserror::Error;
 use super::early_bird::AuctionEarlyBirdConfig;
 use super::source::resolve_local;
 use super::wall_clock::parse_timezone;
-use crate::SettlementWorld;
+use crate::World;
 use crate::delivery::settlement_world_code;
 
 /// 预停下限：最多提前 90 个本地日历日。
@@ -70,7 +70,7 @@ impl fmt::Debug for CalendarVersion {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrozenSeason {
     /// 世界；main 不会产生冻结季窗。
-    pub world: SettlementWorld,
+    pub world: World,
     /// 赛季本地开始日期 `YYYY-MM-DD`，作为稳定季身份。
     pub season_id: String,
     /// 赛季开始 UTC。
@@ -111,7 +111,7 @@ pub enum SeasonError {
 /// 由现有日历 owner 的时区与换季日期构造的寄售日历。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConsignmentCalendar {
-    world: SettlementWorld,
+    world: World,
     timezone_name: String,
     timezone: TimeZone,
     season_starts: Vec<(i8, i8)>,
@@ -120,12 +120,12 @@ pub struct ConsignmentCalendar {
 impl ConsignmentCalendar {
     /// 从世界、IANA 时区与规范 `MM-DD` 列表构造；日期排序去重后冻结。
     pub fn new(
-        world: SettlementWorld,
+        world: World,
         timezone: &str,
         season_starts: &[String],
     ) -> Result<Self, SeasonError> {
         let timezone = parse_timezone(timezone).ok_or(SeasonError::InvalidTimezone)?;
-        if world == SettlementWorld::Main {
+        if world == World::Main {
             return Err(SeasonError::NotSeasonal);
         }
         let season_starts = parse_season_starts(season_starts)?;
@@ -135,11 +135,11 @@ impl ConsignmentCalendar {
 
     /// 复用既有早鸟日历配置的时区与换季日期；不读取早鸟开场钟点或窗口天数。
     pub fn from_early_bird_config(config: &AuctionEarlyBirdConfig) -> Result<Self, SeasonError> {
-        Self::new(SettlementWorld::Isekai, &config.timezone, &config.season_starts)
+        Self::new(World::Isekai, &config.timezone, &config.season_starts)
     }
 
     /// 返回该日历对应的世界。
-    pub const fn world(&self) -> SettlementWorld {
+    pub const fn world(&self) -> World {
         self.world
     }
 
@@ -174,7 +174,7 @@ impl ConsignmentCalendar {
         at: Timestamp,
         preclose_days: u8,
     ) -> Result<FrozenSeason, SeasonError> {
-        if self.world == SettlementWorld::Main {
+        if self.world == World::Main {
             return Err(SeasonError::NotSeasonal);
         }
         if !(1..=MAX_PRECLOSE_DAYS).contains(&preclose_days) {
@@ -232,12 +232,12 @@ impl ConsignmentCalendar {
 /// 季前（`at < start`）同样返回 `unknown`，不自动关闭或处置；调用方不得据此授权，
 /// 挂单保持 `held_off_market/review`。这是 2026-11-21 裁定的合同。
 pub fn season_state(
-    world: SettlementWorld,
+    world: World,
     frozen: Option<&FrozenSeason>,
     current: Option<&FrozenSeason>,
     at: Timestamp,
 ) -> SeasonState {
-    if world == SettlementWorld::Main {
+    if world == World::Main {
         return SeasonState::NotSeasonal;
     }
     // 冻结窗是已授权季的边界；当前日历只允许在同一季内收窄。换季后若把两季区间相交，
@@ -249,7 +249,7 @@ pub fn season_state(
     let windows = [frozen, current]
         .into_iter()
         .flatten()
-        .filter(|window| window.world == SettlementWorld::Isekai)
+        .filter(|window| window.world == World::Isekai)
         .collect::<Vec<_>>();
     if windows.is_empty() {
         return SeasonState::Unknown;
@@ -316,11 +316,11 @@ mod tests {
     use auction_time::{Duration, Timestamp};
 
     use super::{ConsignmentCalendar, SeasonError, SeasonState, season_state};
-    use crate::SettlementWorld;
+    use crate::World;
 
     fn calendar(starts: &[&str]) -> ConsignmentCalendar {
         ConsignmentCalendar::new(
-            SettlementWorld::Isekai,
+            World::Isekai,
             "America/Los_Angeles",
             &starts.iter().map(|value| (*value).to_owned()).collect::<Vec<_>>(),
         )
@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn main_has_no_season_state() {
         assert_eq!(
-            season_state(SettlementWorld::Main, None, None, Timestamp::UNIX_EPOCH),
+            season_state(World::Main, None, None, Timestamp::UNIX_EPOCH),
             SeasonState::NotSeasonal
         );
     }
@@ -359,20 +359,15 @@ mod tests {
             .expect("季窗");
         let before = window.admission_cutoff_utc - Duration::nanoseconds(1);
         assert_eq!(
-            season_state(SettlementWorld::Isekai, Some(&window), Some(&window), before),
+            season_state(World::Isekai, Some(&window), Some(&window), before),
             SeasonState::Open
         );
         assert_eq!(
-            season_state(
-                SettlementWorld::Isekai,
-                Some(&window),
-                Some(&window),
-                window.admission_cutoff_utc
-            ),
+            season_state(World::Isekai, Some(&window), Some(&window), window.admission_cutoff_utc),
             SeasonState::Preclose
         );
         assert_eq!(
-            season_state(SettlementWorld::Isekai, Some(&window), Some(&window), window.end_utc),
+            season_state(World::Isekai, Some(&window), Some(&window), window.end_utc),
             SeasonState::Closed
         );
     }
@@ -387,7 +382,7 @@ mod tests {
         delayed.end_utc = frozen.end_utc + Duration::days(1);
         delayed.admission_cutoff_utc = frozen.admission_cutoff_utc + Duration::days(1);
         assert_eq!(
-            season_state(SettlementWorld::Isekai, Some(&frozen), Some(&delayed), frozen.end_utc),
+            season_state(World::Isekai, Some(&frozen), Some(&delayed), frozen.end_utc),
             SeasonState::Closed
         );
     }
@@ -405,7 +400,7 @@ mod tests {
         assert_eq!(frozen.end_utc, next.start_utc);
         assert_eq!(
             season_state(
-                SettlementWorld::Isekai,
+                World::Isekai,
                 Some(&frozen),
                 Some(&next),
                 frozen.start_utc + Duration::days(1)
@@ -413,7 +408,7 @@ mod tests {
             SeasonState::Open
         );
         assert_eq!(
-            season_state(SettlementWorld::Isekai, Some(&frozen), Some(&next), frozen.end_utc),
+            season_state(World::Isekai, Some(&frozen), Some(&next), frozen.end_utc),
             SeasonState::Closed
         );
     }
@@ -421,7 +416,7 @@ mod tests {
     #[test]
     fn missing_windows_are_unknown() {
         assert_eq!(
-            season_state(SettlementWorld::Isekai, None, None, Timestamp::UNIX_EPOCH),
+            season_state(World::Isekai, None, None, Timestamp::UNIX_EPOCH),
             SeasonState::Unknown
         );
     }
@@ -434,7 +429,7 @@ mod tests {
             .expect("季窗");
         assert_eq!(
             season_state(
-                SettlementWorld::Isekai,
+                World::Isekai,
                 Some(&window),
                 Some(&window),
                 window.start_utc - Duration::nanoseconds(1)
@@ -465,11 +460,7 @@ mod tests {
     #[test]
     fn main_calendar_and_invalid_inputs_are_rejected() {
         assert_eq!(
-            ConsignmentCalendar::new(
-                SettlementWorld::Main,
-                "America/Los_Angeles",
-                &["05-01".to_owned()]
-            ),
+            ConsignmentCalendar::new(World::Main, "America/Los_Angeles", &["05-01".to_owned()]),
             Err(SeasonError::NotSeasonal)
         );
         for starts in [
@@ -480,7 +471,7 @@ mod tests {
             vec!["02-29".to_owned()],
         ] {
             assert_eq!(
-                ConsignmentCalendar::new(SettlementWorld::Isekai, "America/Los_Angeles", &starts),
+                ConsignmentCalendar::new(World::Isekai, "America/Los_Angeles", &starts),
                 Err(SeasonError::InvalidSeasonStarts)
             );
         }

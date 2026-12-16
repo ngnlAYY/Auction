@@ -3,7 +3,7 @@
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::rights::{
     ChallengeCode, RightAction, RightActionFacts, RightKind, format_challenge_code, format_locator,
     format_session_token,
@@ -123,8 +123,7 @@ fn wrong_code() -> ChallengeCode {
 #[test]
 fn locate_and_challenge_answer_real_virtual_and_unmatched_with_same_shape() {
     let h = harness();
-    let (_, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    let (_, locator) = h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let locate = |seed: u8, name: &str, world| {
         block_on(h.service.locate(LocateRightInput {
             command_id: cmd(seed),
@@ -137,9 +136,9 @@ fn locate_and_challenge_answer_real_virtual_and_unmatched_with_same_shape() {
     };
     let now = h.store.now();
     let expected_expiry = now.checked_add_signed(auction_domain_ttl()).expect("截止");
-    let real = locate(1, "Alice", SettlementWorld::Main);
-    let virtual_name = locate(2, "Nobody", SettlementWorld::Main);
-    let other_world = locate(3, "Alice", SettlementWorld::Isekai);
+    let real = locate(1, "Alice", World::Main);
+    let virtual_name = locate(2, "Nobody", World::Main);
+    let other_world = locate(3, "Alice", World::Isekai);
     for issued in [real, virtual_name, other_world] {
         assert_eq!(issued.expires_at, expected_expiry);
         assert_eq!(issued.challenge_id.get_version_num(), 4);
@@ -165,7 +164,7 @@ fn auction_domain_ttl() -> auction_time::Duration {
 fn verify_rejects_wrong_virtual_and_expired_with_one_error_and_accepts_correct_code() {
     let h = harness();
     let (right_id, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+        h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let issued = h.challenge(1, locator.as_str()).expect("发码");
     let code = h.store.open_notice_code(&h.store.notices()[0]).expect("解封");
     let virtual_issued = h.challenge(2, &random_locator(7)).expect("虚拟发码");
@@ -208,8 +207,7 @@ fn verify_rejects_wrong_virtual_and_expired_with_one_error_and_accepts_correct_c
 #[test]
 fn fifth_wrong_attempt_closes_challenge_but_four_do_not() {
     let h = harness();
-    let (_, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    let (_, locator) = h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let issued = h.challenge(1, locator.as_str()).expect("发码");
     let code = h.store.open_notice_code(&h.store.notices()[0]).expect("解封");
     for seed in 10..14 {
@@ -234,8 +232,7 @@ fn fifth_wrong_attempt_closes_challenge_but_four_do_not() {
 #[test]
 fn at_most_one_notice_per_right_per_ten_minutes() {
     let h = harness();
-    let (_, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    let (_, locator) = h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let first = h.challenge(1, locator.as_str()).expect("第一次");
     let second = h.challenge(2, locator.as_str()).expect("第二次");
     assert_eq!(h.store.notices().len(), 1);
@@ -252,8 +249,7 @@ fn at_most_one_notice_per_right_per_ten_minutes() {
 #[test]
 fn budgets_limit_per_browser_and_per_ip_independent_of_target() {
     let h = harness();
-    let (_, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    let (_, locator) = h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let call = |seed: u8, browser_seed: u8, ip_seed: u8, text: &str| {
         block_on(h.service.challenge(ChallengeRightInput {
             command_id: cmd(seed),
@@ -288,8 +284,7 @@ fn budgets_limit_per_browser_and_per_ip_independent_of_target() {
 fn missing_crypto_fails_closed_for_challenge_and_verify() {
     let store = Arc::new(FakeRightsStore::new(None));
     let service = RightsService::new(store.clone(), None);
-    let (_, locator) =
-        store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    let (_, locator) = store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let challenge = |seed: u8, text: &str| {
         block_on(service.challenge(ChallengeRightInput {
             command_id: cmd(seed),
@@ -314,8 +309,7 @@ fn missing_crypto_fails_closed_for_challenge_and_verify() {
 #[test]
 fn verify_replay_rotates_token_without_extending_and_rejects_changed_code() {
     let h = harness();
-    let (_, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    let (_, locator) = h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let issued = h.challenge(1, locator.as_str()).expect("发码");
     let code = h.store.open_notice_code(&h.store.notices()[0]).expect("解封");
     let first = h.verify(2, issued.challenge_id, &code).expect("核验");
@@ -345,8 +339,7 @@ fn verify_replay_rotates_token_without_extending_and_rejects_changed_code() {
 #[test]
 fn browser_binding_is_enforced_for_verify_current_and_claim() {
     let h = harness();
-    let (_, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    let (_, locator) = h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let issued = h.challenge(1, locator.as_str()).expect("发码");
     let code = h.store.open_notice_code(&h.store.notices()[0]).expect("解封");
     let stolen = block_on(h.service.verify(VerifyRightInput {
@@ -375,7 +368,7 @@ fn browser_binding_is_enforced_for_verify_current_and_claim() {
 fn claim_enforces_version_scope_and_command_idempotency() {
     let h = harness();
     let (right_id, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+        h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let (token, verified) = h.login(1, locator.as_str());
     let view = block_on(h.service.current(&token, browser(1))).expect("读").expect("视图");
     assert_eq!(view.allowed_actions, vec![RightAction::ClaimEquipment]);
@@ -410,8 +403,7 @@ fn claim_enforces_version_scope_and_command_idempotency() {
     let done = h.claim(15, &token, verified.right_version, "claim_equipment").expect("已完成");
     assert_eq!(done.disposition, ClaimDisposition::AlreadyCompleted);
 
-    let (_, loss_locator) =
-        h.store.seed_right("Bob", SettlementWorld::Main, RightKind::LossCase, facts());
+    let (_, loss_locator) = h.store.seed_right("Bob", World::Main, RightKind::LossCase, facts());
     h.store.advance(600);
     let (loss_token, loss) = h.login(40, loss_locator.as_str());
     for action in ["continue_order", "claim_equipment", "claim_payment", "withdraw_held"] {
@@ -426,8 +418,7 @@ fn claim_enforces_version_scope_and_command_idempotency() {
 #[test]
 fn expired_session_cannot_claim_and_new_session_reads_old_receipt() {
     let h = harness();
-    let (_, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimPayment, facts());
+    let (_, locator) = h.store.seed_right("Alice", World::Main, RightKind::ClaimPayment, facts());
     let (token, verified) = h.login(1, locator.as_str());
     h.claim(10, &token, verified.right_version, "claim_payment").expect("受理");
     h.store.advance(600);
@@ -450,8 +441,7 @@ fn expired_session_cannot_claim_and_new_session_reads_old_receipt() {
 #[test]
 fn malformed_inputs_fail_closed() {
     let h = harness();
-    let (_, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    let (_, locator) = h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let v1 = Uuid::from_u128(1);
     let bad_command = block_on(h.service.challenge(ChallengeRightInput {
         command_id: v1,
@@ -466,7 +456,7 @@ fn malformed_inputs_fail_closed() {
         browser: browser(1),
         client_ip: ip(1),
         game_identity: " Alice".to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
     }));
     assert_eq!(padded.map(|_| ()), Err(RightsStoreError::InvalidRequest));
     assert!(h.store.notices().is_empty());
@@ -484,8 +474,7 @@ struct LeakyInput {
 #[test]
 fn secrets_never_appear_in_debug_output() {
     let h = harness();
-    let (_, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    let (_, locator) = h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let issued = h.challenge(1, locator.as_str()).expect("发码");
     let notice = h.store.notices().remove(0);
     let code = h.store.open_notice_code(&notice).expect("解封");
@@ -541,8 +530,7 @@ fn secrets_never_appear_in_debug_output() {
 #[test]
 fn verify_replay_after_key_rotation_fails_closed_as_invalid_not_conflict() {
     let h = harness();
-    let (_, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    let (_, locator) = h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let issued = h.challenge(1, locator.as_str()).expect("发码");
     let code = h.store.open_notice_code(&h.store.notices()[0]).expect("解封");
     let first = h.verify(2, issued.challenge_id, &code).expect("首次核验");

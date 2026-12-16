@@ -4,8 +4,8 @@
 //! 任何字段。首次决定、观察、命令回执、待读前缀与轮询游标必须由同一顶层事务提交。
 
 use auction_domain::CommandId;
-use auction_domain::SettlementWorld;
 use auction_domain::UserId;
+use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
     EnvelopeCapabilities, EnvelopeObservation, LegacyReturnEvidence, ReservationBinding,
@@ -125,6 +125,5 @@ pub trait PollEnvelopeStore: Send + Sync {
 /// 候选门控的只读端口：世界就绪有效且引用会话仍存在时才允许 寄售候选分流。
 pub trait MailReadinessGate: Send + Sync {
     /// 读取数据库实时有效期；查询失败由调用方按关闭处理。
-    fn consignment_candidates_enabled(&self, world: SettlementWorld)
-    -> ApplicationFuture<'_, bool>;
+    fn consignment_candidates_enabled(&self, world: World) -> ApplicationFuture<'_, bool>;
 }

@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use reqwest::{Response, StatusCode, header};
 use url::{Url, form_urlencoded};
 
@@ -248,13 +248,13 @@ impl EhentaiClient {
         Ok(target)
     }
 
-    pub(super) fn board_for_world(&self, world: SettlementWorld) -> i32 {
+    pub(super) fn board_for_world(&self, world: World) -> i32 {
         if self.test_board_mode {
             return TEST_BOARD_ID;
         }
         match world {
-            SettlementWorld::Main => self.main_board_id,
-            SettlementWorld::Isekai => self.isekai_board_id,
+            World::Main => self.main_board_id,
+            World::Isekai => self.isekai_board_id,
         }
     }
 

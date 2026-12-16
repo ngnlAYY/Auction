@@ -6,7 +6,7 @@
 use auction_domain::consignment::{
     ListingReason, ListingSnapshot, ListingState, ListingVersion, settlement_world_code,
 };
-use auction_domain::{SettlementWorld, UserId};
+use auction_domain::{UserId, World};
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -98,7 +98,7 @@ impl MailReadiness {
 /// 读取世界收件就绪行。
 pub(crate) async fn mail_readiness(
     connection: &mut PgConnection,
-    world: SettlementWorld,
+    world: World,
 ) -> Result<Option<MailReadiness>, WriteError> {
     let Some(row) = sqlx::query(
         "SELECT r.session_id, r.allowlist_mode, r.allowed_senders,
@@ -293,12 +293,12 @@ pub(crate) async fn frozen_season_window(
 
 /// 由冻结界计算季态；界点无法判定时返回 `Unknown`。
 pub(crate) fn season_state(
-    world: SettlementWorld,
+    world: World,
     window: Option<&SeasonWindow>,
     now: Timestamp,
 ) -> auction_domain::consignment::SeasonState {
     use auction_domain::consignment::SeasonState;
-    if world == SettlementWorld::Main {
+    if world == World::Main {
         return SeasonState::NotSeasonal;
     }
     let Some(window) = window else { return SeasonState::Unknown };

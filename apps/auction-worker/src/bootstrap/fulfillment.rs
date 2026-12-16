@@ -14,7 +14,7 @@ use auction_application::settlement::{
     SettlementFulfillmentEvidenceReader, SettlementFulfillmentSentEvidence,
     SettlementReturnMailReader, SettlementReturnRecheckOutcome,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_integrations::mooglemail::{
     MoogleMailError, MoogleMailErrorCategory, MoogleMailGateway, MoogleMailInventoryCategory,
     MoogleMailWorld,
@@ -41,7 +41,7 @@ pub(super) struct MoogleMailFulfillmentEvidenceReader {
 
 fn fulfillment_gateway(
     gateways: &HashMap<MoogleMailWorld, Arc<MoogleMailGateway>>,
-    world: SettlementWorld,
+    world: World,
     unavailable_detail: &'static str,
 ) -> Result<(MoogleMailWorld, Arc<MoogleMailGateway>), ApplicationError> {
     let world = MoogleMailWorld::from(world);
@@ -56,7 +56,7 @@ fn fulfillment_gateway(
 impl SettlementFulfillmentEvidenceReader for MoogleMailFulfillmentEvidenceReader {
     fn read_sent(
         &self,
-        world: SettlementWorld,
+        world: World,
         external_mail_id: String,
     ) -> ApplicationFuture<'_, SettlementFulfillmentSentEvidence> {
         let (world, gateway) = match fulfillment_gateway(
@@ -88,7 +88,7 @@ impl SettlementFulfillmentEvidenceReader for MoogleMailFulfillmentEvidenceReader
 
     fn read_balance(
         &self,
-        world: SettlementWorld,
+        world: World,
         observed_at: Timestamp,
     ) -> ApplicationFuture<'_, SettlementFulfillmentBalanceEvidence> {
         let (world, gateway) = match fulfillment_gateway(
@@ -159,7 +159,7 @@ impl SettlementFulfillmentCustodyReader for UnavailableFulfillmentCustodyReader 
 impl SettlementFulfillmentEvidenceReader for UnavailableFulfillmentEvidenceReader {
     fn read_sent(
         &self,
-        _world: SettlementWorld,
+        _world: World,
         _external_mail_id: String,
     ) -> ApplicationFuture<'_, SettlementFulfillmentSentEvidence> {
         Box::pin(async {
@@ -171,7 +171,7 @@ impl SettlementFulfillmentEvidenceReader for UnavailableFulfillmentEvidenceReade
 
     fn read_balance(
         &self,
-        _world: SettlementWorld,
+        _world: World,
         _observed_at: Timestamp,
     ) -> ApplicationFuture<'_, SettlementFulfillmentBalanceEvidence> {
         Box::pin(async {
@@ -208,7 +208,7 @@ pub(super) struct MoogleMailAssetInventoryReader {
 impl auction_application::reconciliation::AssetInventoryReader for MoogleMailAssetInventoryReader {
     fn read_inventory(
         &self,
-        world: SettlementWorld,
+        world: World,
         observed_at: Timestamp,
     ) -> ApplicationFuture<'_, auction_application::reconciliation::AssetArmoryObservation> {
         Box::pin(async move {

@@ -12,7 +12,7 @@ use auction_domain::consignment::funding::{
     resolve_principal_conclusion, reverse_fee,
 };
 use auction_domain::consignment::{FeeBps, ListingPrice, ListingQuote, quote_v1};
-use auction_domain::{ConsignmentContractId, DeliveryId, SettlementObligationId, SettlementWorld};
+use auction_domain::{ConsignmentContractId, DeliveryId, SettlementObligationId, World};
 use uuid::Uuid;
 
 fn price(credits: i64) -> ListingPrice {
@@ -25,7 +25,7 @@ fn id(byte: u8) -> Uuid {
 
 #[test]
 fn split_conserves_credits_for_every_price_and_fee() {
-    for world in [SettlementWorld::Main, SettlementWorld::Isekai] {
+    for world in [World::Main, World::Isekai] {
         for credits in [1, 19, 101, 999_999_999, 1_000_000_000] {
             for bps in [0, 1, 500, 9_999] {
                 let price = price(credits);
@@ -56,14 +56,14 @@ fn split_rejects_out_of_range_and_unbalanced_inputs() {
     // isekai 毛额必须是 P+1；只收到 P 不是同一笔经济实收。
     let short = CodReceiptSplit::new(101, 0).unwrap();
     assert_eq!(
-        plan_cod_funding(SettlementWorld::Isekai, FundingMode::StrictCash, p, quote, short),
+        plan_cod_funding(World::Isekai, FundingMode::StrictCash, p, quote, short),
         Err(FundingRuleError::GrossMismatch)
     );
     // 被篡改的报价（S+F 不等于 P）不得进入计划。
     let forged = auction_domain::consignment::ListingQuote { fee: 5, seller_amount: 97 };
     let split = CodReceiptSplit::new(102, 0).unwrap();
     assert_eq!(
-        plan_cod_funding(SettlementWorld::Isekai, FundingMode::StrictCash, p, forged, split),
+        plan_cod_funding(World::Isekai, FundingMode::StrictCash, p, forged, split),
         Err(FundingRuleError::QuoteMismatch)
     );
 }
@@ -73,13 +73,12 @@ fn cod_opening_share_golden_102_60_0() {
     let p = price(101);
     let quote = quote_v1(p, FeeBps::DEFAULT_CONSIGNED);
     assert_eq!((quote.fee, quote.seller_amount), (5, 96));
-    assert_eq!(expected_gross(SettlementWorld::Isekai, 101), 102);
+    assert_eq!(expected_gross(World::Isekai, 101), 102);
     for (included, issue) in [(102, 0), (60, 42), (0, 102)] {
         let split = CodReceiptSplit::new(102, included).unwrap();
         assert_eq!(split.new_issue(), issue);
         let plan =
-            plan_cod_funding(SettlementWorld::Isekai, FundingMode::StrictCash, p, quote, split)
-                .unwrap();
+            plan_cod_funding(World::Isekai, FundingMode::StrictCash, p, quote, split).unwrap();
         assert_eq!((plan.opening_borrow, plan.new_issue), (included, issue));
         assert_eq!(
             plan.outputs,
@@ -97,7 +96,7 @@ fn strict_cash_balance_chain_10_9_111_10() {
     let p = price(101);
     let quote = quote_v1(p, FeeBps::DEFAULT_CONSIGNED);
     let plan = plan_cod_funding(
-        SettlementWorld::Isekai,
+        World::Isekai,
         FundingMode::StrictCash,
         p,
         quote,
@@ -123,7 +122,7 @@ fn zero_fee_has_no_fee_output_or_rows() {
     let p = price(19);
     let quote = quote_v1(p, FeeBps::new(0).unwrap());
     let plan = plan_cod_funding(
-        SettlementWorld::Main,
+        World::Main,
         FundingMode::RecordOnly,
         p,
         quote,

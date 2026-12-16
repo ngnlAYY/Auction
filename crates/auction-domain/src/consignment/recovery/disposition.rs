@@ -4,7 +4,7 @@
 //! 不变量 6、10：矛盾、证据冲突、可交付性不明、相反付款可能已发，一律 `HoldForCase`，
 //! 不自动取消、不退款、不再售；本函数只读事实，不修正输入。
 
-use crate::SettlementWorld;
+use crate::World;
 use crate::consignment::recovery::errors::RecoveryDomainError;
 
 /// 被退回的是哪一条腿。
@@ -36,7 +36,7 @@ pub enum DeliveryClosure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReturnDispositionFacts {
     pub leg: ReturnedLeg,
-    pub world: SettlementWorld,
+    pub world: World,
     /// RTS 发生时的可交付性。
     pub closure: DeliveryClosure,
     /// 原件已精确 Take 消费。
@@ -161,9 +161,9 @@ fn validate_shape(facts: &ReturnDispositionFacts) -> Result<(), RecoveryDomainEr
         matches!(facts.leg, ReturnedLeg::IsekaiUnpaidCarrier | ReturnedLeg::IsekaiPaidHandoff);
     let main_leg = facts.leg == ReturnedLeg::MainUnpaidOriginal;
     match facts.world {
-        SettlementWorld::Main if isekai_leg => Err(RecoveryDomainError::LegWorldMismatch),
-        SettlementWorld::Isekai if main_leg => Err(RecoveryDomainError::LegWorldMismatch),
-        SettlementWorld::Main if facts.season_ended => Err(RecoveryDomainError::SeasonEndedOnMain),
+        World::Main if isekai_leg => Err(RecoveryDomainError::LegWorldMismatch),
+        World::Isekai if main_leg => Err(RecoveryDomainError::LegWorldMismatch),
+        World::Main if facts.season_ended => Err(RecoveryDomainError::SeasonEndedOnMain),
         _ => Ok(()),
     }
 }

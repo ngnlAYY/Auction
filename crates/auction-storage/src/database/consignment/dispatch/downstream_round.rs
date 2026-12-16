@@ -22,7 +22,7 @@ use auction_application::consignment::{ConsignmentError, ScanCursor, ScanPage};
 pub use auction_application::consignment::{
     DownstreamDispatchContentSource, DownstreamDispatchRequest,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::dispatch::{
     DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref, dispatch_round_id,
 };
@@ -227,7 +227,7 @@ struct Basis {
     key: DispatchRoundKey,
     rights_holder_identity: String,
     bot_uid: String,
-    world: SettlementWorld,
+    world: World,
     canonical_eid: String,
     item_name: String,
     d0: Timestamp,

@@ -796,7 +796,7 @@ mod tests {
         };
         use auction_contracts::PUBLIC_EXPECTED_USER_ID_HEADER;
         use auction_domain::consignment::{ListingVersion, OrderState};
-        use auction_domain::{ConsignmentContractId, SettlementWorld};
+        use auction_domain::{ConsignmentContractId, World};
 
         const LISTING: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
         const ACCEPTED: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0a01);
@@ -829,7 +829,7 @@ mod tests {
                         contract_id: ConsignmentContractId::from_uuid(Uuid::from_u128(0x50)),
                         contract_version: 1,
                         equipment_id: Uuid::from_u128(0x60),
-                        world: SettlementWorld::Main,
+                        world: World::Main,
                         price: command.input.expected_price,
                         order_state: OrderState::AwaitingPayment,
                         replayed: true,

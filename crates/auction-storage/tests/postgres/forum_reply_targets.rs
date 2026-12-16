@@ -112,7 +112,7 @@ async fn postgres_forum_lot_targets_carry_authoritative_start_prices() {
 #[tokio::test]
 async fn postgres_forum_notify_allows_eight_per_post_and_rejects_ninth() {
     use auction_application::forum::{ForumBidCommandRecord, NotifySubscription};
-    use auction_domain::{SettlementWorld, UserId};
+    use auction_domain::{UserId, World};
     use uuid::Uuid;
 
     let (database, store) = support::TestDatabase::runtime().await;
@@ -174,7 +174,7 @@ async fn postgres_forum_notify_allows_eight_per_post_and_rejects_ninth() {
             .begin_command(ForumBidCommandRecord {
                 command_id,
                 auction_id: AuctionId::from_uuid(auction_id),
-                world: SettlementWorld::Main,
+                world: World::Main,
                 thread_id: "301".to_owned(),
                 post_id: post_id.clone(),
                 post_number: 3,

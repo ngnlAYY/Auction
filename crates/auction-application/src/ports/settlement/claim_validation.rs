@@ -4,7 +4,7 @@
 //! 两类结论必须分开：execution 与 delivery 快照损坏时整批失败关闭并回滚领取事务；
 //! 只有 auction-owned 上下文不满足时，才把该义务隔离为 `invalid_fulfillment_fact`。
 
-use auction_domain::{SettlementObligationKind, SettlementWorld};
+use auction_domain::{SettlementObligationKind, World};
 use uuid::Uuid;
 
 use super::fulfillment::SettlementFulfillmentOperation;
@@ -54,7 +54,7 @@ impl SettlementClaimExecutionSnapshot {
         if self.state_version <= 0 || self.claim_fencing < 0 || self.retry_count < 0 {
             return Err(SettlementClaimExecutionBlocker::InvalidVersionOrCounters);
         }
-        if SettlementWorld::from_name(&self.dispatch_world).is_none() {
+        if World::from_name(&self.dispatch_world).is_none() {
             return Err(SettlementClaimExecutionBlocker::UnknownDispatchWorld);
         }
         if SettlementFulfillmentOperation::from_name(&self.delivery_operation).is_none() {
@@ -153,7 +153,7 @@ impl SettlementClaimContextSnapshot {
             (None, None) => {}
             _ => return Err(SettlementClaimContextBlocker::MissingPrerequisiteRow),
         }
-        if SettlementWorld::from_name(&self.obligation_world).is_none()
+        if World::from_name(&self.obligation_world).is_none()
             || self.equipment_world.as_deref() != Some(self.obligation_world.as_str())
         {
             return Err(SettlementClaimContextBlocker::WorldMismatch);

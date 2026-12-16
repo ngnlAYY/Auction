@@ -20,9 +20,7 @@ mod returns;
 mod reversal;
 
 pub use amount::SettlementAmount;
-pub use facts::{
-    SettlementFact, SettlementLine, SettlementWorld, validate_settlement_price_breakdown_for_mode,
-};
+pub use facts::{SettlementFact, SettlementLine, validate_settlement_price_breakdown_for_mode};
 pub(crate) use obligations::{ObligationShape, validate_obligation_shape};
 pub use obligations::{SettlementObligation, SettlementObligationKind, SettlementObligationState};
 pub use origin::{ConsignmentContractKind, SettlementOrigin};

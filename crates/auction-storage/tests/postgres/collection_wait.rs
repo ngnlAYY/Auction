@@ -23,7 +23,7 @@ use auction_application::reconciliation::{
 use auction_application::settlement::{
     SettlementFulfillmentDeliveryStatus, SettlementFulfillmentState, SettlementFulfillmentStore,
 };
-use auction_domain::{SettlementObligationKind, SettlementWorld};
+use auction_domain::{SettlementObligationKind, World};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use sqlx::PgPool;
@@ -646,10 +646,7 @@ async fn postgres_collection_wait_reports_sent_assets_in_transit() {
         failure_code: None,
     };
     let custody = store
-        .reconcile_custody(vec![
-            observation(SettlementWorld::Isekai),
-            observation(SettlementWorld::Main),
-        ])
+        .reconcile_custody(vec![observation(World::Isekai), observation(World::Main)])
         .await
         .expect("生成装备持有报告");
     assert_eq!(custody.format, "auction-custody-reconciliation.v2");
@@ -888,10 +885,7 @@ async fn postgres_collection_wait_queued_canonical_delivery_keeps_equipment_expe
         failure_code: None,
     };
     let custody = store
-        .reconcile_custody(vec![
-            observation(SettlementWorld::Isekai),
-            observation(SettlementWorld::Main),
-        ])
+        .reconcile_custody(vec![observation(World::Isekai), observation(World::Main)])
         .await
         .expect("生成装备持有报告");
     assert_eq!(custody.failure_code, None);

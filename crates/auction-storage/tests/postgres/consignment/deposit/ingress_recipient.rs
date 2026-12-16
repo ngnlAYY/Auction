@@ -18,7 +18,7 @@ use auction_domain::consignment::deposit::{
     EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation, LegacyReturnEvidence,
     MAX_OBSERVED_AMOUNT, SenderIdentity,
 };
-use auction_domain::{SettlementWorld, UserId};
+use auction_domain::{UserId, World};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
@@ -43,7 +43,7 @@ fn binding() -> MailAccountEvidenceBinding {
         runtime: MailRuntimeBinding { generation: 1 },
         authenticated_uid: "12345".to_owned(),
         player_name: RECIPIENT.to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         observed_at: LATER.parse().expect("固定时刻"),
         protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
         digest: [0; 32],
@@ -79,7 +79,7 @@ fn observation(binding: &MailAccountEvidenceBinding) -> EnvelopeObservation {
             raw_eid: Some("42".to_owned()),
             canonical_eid: Some("42".to_owned()),
             amount: None,
-            world: Some(SettlementWorld::Main),
+            world: Some(World::Main),
             seller_user_id: Some(seller),
             tradeable: true,
             history_ok: true,

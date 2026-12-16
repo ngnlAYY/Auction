@@ -5,7 +5,7 @@
 //! 冻结身份；金额、Credits、COD、轮引用与期限由存储按合同图推出并在写入事务里再核，内容来源只供文本与
 //! 摘要。
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::{ConsignmentObligation, ListingPrice};
 use auction_time::Timestamp;
 
@@ -14,7 +14,7 @@ use crate::ports::consignment::errors::ConsignmentError;
 /// 冻结首轮内容所需的合同事实；不含装备 key、URL 或任何凭据。
 #[derive(Debug, Clone, Copy)]
 pub struct FirstDispatchRequest<'a> {
-    pub world: SettlementWorld,
+    pub world: World,
     pub price: ListingPrice,
     /// 轮引用，即轮 ID 的小写带连字符 UUID。
     pub round_ref: &'a str,
@@ -40,7 +40,7 @@ pub struct FirstDispatchContent {
 /// 冻结撤回件首轮内容所需的合同事实；不含装备 key、URL 或任何凭据。
 #[derive(Debug, Clone, Copy)]
 pub struct WithdrawalDispatchRequest<'a> {
-    pub world: SettlementWorld,
+    pub world: World,
     /// 轮引用，即轮 ID 的小写带连字符 UUID。
     pub round_ref: &'a str,
     /// 装备显示名，来自登记时的安全快照。
@@ -54,7 +54,7 @@ pub struct WithdrawalDispatchRequest<'a> {
 #[derive(Debug, Clone, Copy)]
 pub struct DownstreamDispatchRequest<'a> {
     /// 派发世界（交割腿为原件所在世界，卖款与退款为 main）。
-    pub world: SettlementWorld,
+    pub world: World,
     /// 轮引用，即首轮 ID 的小写带连字符 UUID。
     pub round_ref: &'a str,
     /// 装备显示名，来自登记时的安全快照。

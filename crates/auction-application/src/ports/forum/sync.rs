@@ -7,7 +7,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use auction_domain::{AuctionId, AuctionStatus, SettlementWorld};
+use auction_domain::{AuctionId, AuctionStatus, World};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -255,7 +255,7 @@ impl ForumCatalogLayout {
 pub struct ForumAuctionSnapshot {
     pub auction_id: AuctionId,
     pub catalog_layout: ForumCatalogLayout,
-    pub world: SettlementWorld,
+    pub world: World,
     pub sequence: i64,
     pub state_version: i64,
     /// 与拍品来自同一权威快照，不由墙钟推断；Settled 仍须具备完整结算证明。
@@ -408,7 +408,7 @@ pub trait ForumSyncStore: Send + Sync {
         now: Timestamp,
         lease_until: Timestamp,
         startup_recovery_before: Option<Timestamp>,
-        available_worlds: Vec<SettlementWorld>,
+        available_worlds: Vec<World>,
         limit: u16,
     ) -> ApplicationFuture<'_, Vec<ForumSyncClaim>>;
 
@@ -434,7 +434,7 @@ pub trait ForumSyncStore: Send + Sync {
 
 /// 当前 Worker 单 Cookie 对目标世界的只读可用性；不暴露 Cookie、scope 或数据库记录。
 pub trait ForumCredentialAvailability: Send + Sync {
-    fn has_available_forum_credential(&self, world: SettlementWorld) -> bool;
+    fn has_available_forum_credential(&self, world: World) -> bool;
 }
 
 pub trait ForumSyncRecoveryPort: Send + Sync {
@@ -452,14 +452,14 @@ pub trait ForumPublisher: Send + Sync {
     /// 未知写入恢复只能调用该只读方法，不能隐式创建主题或逐标题重复请求。
     fn find_topic_by_titles(
         &self,
-        world: SettlementWorld,
+        world: World,
         titles: Vec<String>,
     ) -> ApplicationFuture<'_, Option<ForumPublishedThread>>;
 
     /// 创建或找到既有主题；必须在实际 POST 前标记进度，GET/限速等待不得标记。
     fn create_topic(
         &self,
-        world: SettlementWorld,
+        world: World,
         rendered: ForumRenderedThread,
         progress: ForumWriteProgress,
     ) -> ApplicationFuture<'_, ForumTopicPublication>;
@@ -470,7 +470,7 @@ pub trait ForumPostWriter: Send + Sync {
     /// 在指定主题追加一条回复；仅用于按顺序建立固定楼层，并报告实际 POST 边界。
     fn reply_topic(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: String,
         body: ForumRenderedPost,
         progress: ForumWriteProgress,
@@ -480,7 +480,7 @@ pub trait ForumPostWriter: Send + Sync {
     /// `title`/`description` 仅在编辑 #1 时写入主题元数据。
     fn edit_post(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: String,
         post_id: String,
         metadata: Option<ForumTopicMetadata>,
@@ -493,7 +493,7 @@ pub trait ForumPostWriter: Send + Sync {
     /// 未知写入不得用布局标记、本地版本或本地标题替代远端证明。
     fn read_post(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: String,
         post_id: String,
     ) -> ApplicationFuture<'_, ForumReadPost>;

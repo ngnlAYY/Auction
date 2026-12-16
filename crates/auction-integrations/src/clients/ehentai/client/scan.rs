@@ -5,7 +5,7 @@ use std::{collections::VecDeque, sync::Arc, sync::atomic::AtomicUsize};
 use auction_application::admin::AdminForumPreviewResult;
 use auction_application::external_metrics::ForumTopicScanMode;
 use auction_application::forum::{ForumTopicCursor, ForumTopicScan};
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use url::Url;
 
 use super::super::forms::{valid_cookie, valid_topic_id};
@@ -22,7 +22,7 @@ impl EhentaiClient {
     /// 读取一个已发布主题，并复用论坛预览适配器解析帖子命令。
     pub async fn fetch_topic(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: &str,
         cookie: &EhentaiCookie,
     ) -> Result<AdminForumPreviewResult, EhentaiError> {
@@ -42,7 +42,7 @@ impl EhentaiClient {
     /// 因此增量只是减少分页请求，不改变任何帖子、命令或固定楼层的解释结果。
     pub async fn fetch_topic_incremental(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: &str,
         cookie: &EhentaiCookie,
         cursor: Option<&ForumTopicCursor>,
@@ -73,7 +73,7 @@ impl EhentaiClient {
 
     async fn fetch_topic_inner(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: &str,
         cookie: &EhentaiCookie,
         scan: &mut ForumTopicScanGuard,
@@ -85,7 +85,7 @@ impl EhentaiClient {
 
     async fn fetch_topic_scan(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: &str,
         cookie: &EhentaiCookie,
         scan: &mut ForumTopicScanGuard,

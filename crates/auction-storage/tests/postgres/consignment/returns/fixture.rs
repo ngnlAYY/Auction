@@ -10,7 +10,7 @@ use auction_application::consignment::{
     StartTakeInput, WriteStart,
 };
 use auction_application::settlement::{CashLeg, CashPhase, SettleCash};
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::dispatch::AttemptKey;
 use auction_domain::consignment::returns::{ReturnIntakeFacts, ReturnLeg};
@@ -54,7 +54,7 @@ impl Rts {
     }
 
     pub fn key(&self) -> OriginalMailKey {
-        OriginalMailKey::new("12345", SettlementWorld::Main, &self.mid()).expect("规范原信键")
+        OriginalMailKey::new("12345", World::Main, &self.mid()).expect("规范原信键")
     }
 
     /// 系统 RTS 的原信与观察行；Credits、COD 取与首派冻结身份一致的值，装备为空。

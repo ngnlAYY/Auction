@@ -21,7 +21,7 @@ use auction_domain::consignment::deposit::{
     EnvelopeCapabilities, EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation,
     EnvelopeRoute, LegacyReturnEvidence, LockedEnvelopeFacts, SenderIdentity, decide_envelope,
 };
-use auction_domain::{CommandId, EquipmentKey, SettlementWorld, UserId};
+use auction_domain::{CommandId, EquipmentKey, UserId, World};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use sqlx::{AssertSqlSafe, PgPool};
@@ -267,7 +267,7 @@ fn observation(observation_id: Uuid, mid: &str) -> EnvelopeObservation {
             raw_eid: Some("42".to_owned()),
             canonical_eid: Some("42".to_owned()),
             amount: None,
-            world: Some(SettlementWorld::Main),
+            world: Some(World::Main),
             seller_user_id: Some(seller),
             tradeable: true,
             history_ok: true,
@@ -312,8 +312,7 @@ fn poll_write(
         command_id,
         command: Some(command),
         raw: Some(PollRawObservation {
-            mail_key: OriginalMailKey::new("12345", SettlementWorld::Main, cursor_mid)
-                .expect("原信键"),
+            mail_key: OriginalMailKey::new("12345", World::Main, cursor_mid).expect("原信键"),
             session_id: parse_uuid(SESSION),
             mailbox_key: claim.mailbox_key.clone(),
             remote_observation_id: format!("obs-{cursor_mid}"),
@@ -358,7 +357,7 @@ async fn postgres_quarantine_prefix_advances_once() {
     .await;
     let token = Uuid::new_v4();
     seed_poll_state(pool, "i2b2-mailbox", token, "10").await;
-    let key = OriginalMailKey::new("12345", SettlementWorld::Main, "20").expect("原信键");
+    let key = OriginalMailKey::new("12345", World::Main, "20").expect("原信键");
     let write = poll_write(
         key,
         observation(Uuid::new_v4(), "20"),
@@ -412,8 +411,7 @@ async fn postgres_quarantine_prefix_advances_once() {
     // 窗口选择凭首次决定认出它已处理，不再读取（不变量 5）。
     let returned_token = Uuid::new_v4();
     seed_poll_state(pool, "mooglemail:main", returned_token, "30").await;
-    let returned_key =
-        OriginalMailKey::new("12345", SettlementWorld::Main, "22").expect("退件原信键");
+    let returned_key = OriginalMailKey::new("12345", World::Main, "22").expect("退件原信键");
     let returned_claim = claim("mooglemail:main", returned_token, 1, "30");
     let returned_write =
         poll_write(returned_key, observation(Uuid::new_v4(), "22"), returned_claim.clone(), "22");
@@ -447,8 +445,7 @@ async fn postgres_quarantine_prefix_advances_once() {
     // 故障注入：游标 CAS 必须与决定同事务；使用陈旧 state_version 时决定整体回滚。
     let rollback_token = Uuid::new_v4();
     seed_poll_state(pool, "i2b2-rollback-mailbox", rollback_token, "10").await;
-    let rollback_key =
-        OriginalMailKey::new("12345", SettlementWorld::Main, "21").expect("回滚原信键");
+    let rollback_key = OriginalMailKey::new("12345", World::Main, "21").expect("回滚原信键");
     let mut rollback_claim = claim("i2b2-rollback-mailbox", rollback_token, 1, "10");
     rollback_claim.state_version = 99;
     let rollback_write =
@@ -474,12 +471,12 @@ async fn postgres_poll_gate_and_preflight_require_live_readiness() {
     let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     succeeds(pool, &(users_and_key() + &listing_awaiting_deposit() + &mail_session())).await;
-    let key = OriginalMailKey::new("12345", SettlementWorld::Main, "301").expect("原信键");
+    let key = OriginalMailKey::new("12345", World::Main, "301").expect("原信键");
     let observation = observation(Uuid::new_v4(), "301");
     let sender = Some("FakeSellerOne".to_owned());
 
     assert!(
-        !store.consignment_candidates_enabled(SettlementWorld::Main).await.expect("读取门控"),
+        !store.consignment_candidates_enabled(World::Main).await.expect("读取门控"),
         "没有就绪投影时必须关闭寄售候选"
     );
     assert!(matches!(
@@ -490,7 +487,7 @@ async fn postgres_poll_gate_and_preflight_require_live_readiness() {
     // 已过期就绪必须失败关闭；插入过去时刻后由新版本推进到有效，避免 checked_at 回退。
     seed_readiness(pool, false).await;
     assert!(
-        !store.consignment_candidates_enabled(SettlementWorld::Main).await.expect("读取门控"),
+        !store.consignment_candidates_enabled(World::Main).await.expect("读取门控"),
         "valid_until 已过时必须关闭寄售候选"
     );
     assert!(matches!(
@@ -508,7 +505,7 @@ async fn postgres_poll_gate_and_preflight_require_live_readiness() {
     .run(pool, "续期就绪")
     .await;
     assert!(
-        store.consignment_candidates_enabled(SettlementWorld::Main).await.expect("读取门控"),
+        store.consignment_candidates_enabled(World::Main).await.expect("读取门控"),
         "就绪有效时必须允许寄售候选"
     );
     let preflight = store
@@ -525,7 +522,7 @@ async fn postgres_poll_decision_replans_when_reservation_appears_after_preflight
     succeeds(pool, &(users_and_key() + &listing_awaiting_deposit() + &mail_session())).await;
     seed_readiness(pool, true).await;
 
-    let key = OriginalMailKey::new("12345", SettlementWorld::Main, "20").expect("原信键");
+    let key = OriginalMailKey::new("12345", World::Main, "20").expect("原信键");
     let observed = observation(Uuid::new_v4(), "20");
     let sender = Some("FakeSellerOne".to_owned());
     let preflight = store
@@ -563,8 +560,7 @@ async fn postgres_poll_decision_replans_when_reservation_appears_after_preflight
     succeeds(control_pool, &(users_and_key() + &listing_awaiting_deposit() + &mail_session()))
         .await;
     seed_readiness(control_pool, true).await;
-    let control_key =
-        OriginalMailKey::new("12345", SettlementWorld::Main, "21").expect("对照原信键");
+    let control_key = OriginalMailKey::new("12345", World::Main, "21").expect("对照原信键");
     let control_observed = observation(Uuid::new_v4(), "21");
     let control_preflight = control_store
         .load_envelope_preflight(control_key.clone(), control_observed.clone(), sender, None)

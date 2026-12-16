@@ -3,7 +3,7 @@
 
 use auction_application::consignment::ConsignmentGraphStore;
 use auction_application::reconciliation::AssetReconciliationStore;
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 
 use super::fixture::seed_main_custody;
 use super::graph_write::{sale_graph, seed_funding};
@@ -16,7 +16,7 @@ async fn postgres_consignment_obligations_do_not_enter_auction_solvency_report()
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     seed_funding(pool).await;
-    runtime.write_graph(sale_graph(SettlementWorld::Main, 1000)).await.expect("写入合同图");
+    runtime.write_graph(sale_graph(World::Main, 1000)).await.expect("写入合同图");
     // 卖款 blocked 未满足；把退款从 contingent 激活为 ready，使两者都满足拍卖口径的“待付”条件。
     // 或有义务激活要先清除履约的休眠标记（触发器要求两者一致）。
     sqlx::query(

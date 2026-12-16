@@ -4,7 +4,7 @@
 //! 保护不变量 6：载体本金只属于 isekai 的载体付款义务，main 的原件付款没有载体本金；世界与腿不符失败关闭。
 
 use auction_application::settlement::{CodLeg, FundingError};
-use auction_domain::{ConsignmentContractId, SettlementObligationId, SettlementWorld};
+use auction_domain::{ConsignmentContractId, SettlementObligationId, World};
 use sqlx::{Postgres, Row};
 
 use crate::database::TrackedTransaction as Transaction;
@@ -33,8 +33,8 @@ pub(super) async fn checked_payment_leg(
         _ => return Err(FundingError::Invalid),
     };
     let world = match row.try_get::<String, _>("world_id").map_err(storage)?.as_str() {
-        "main" => SettlementWorld::Main,
-        "isekai" => SettlementWorld::Isekai,
+        "main" => World::Main,
+        "isekai" => World::Isekai,
         _ => return Err(FundingError::Unproven),
     };
     leg.check_world(world)?;

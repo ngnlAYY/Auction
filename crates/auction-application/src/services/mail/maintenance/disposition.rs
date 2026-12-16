@@ -428,7 +428,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration as StdDuration, Instant};
 
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_domain::consignment::deposit::ReleaseKind;
     use auction_domain::consignment::deposit::{
         EnvelopeItemObservation, EnvelopeObservation, QuarantineReason, SenderIdentity,
@@ -474,7 +474,7 @@ mod tests {
 
     fn manifest() -> DispositionManifest {
         DispositionManifest {
-            world: SettlementWorld::Main,
+            world: World::Main,
             external_mail_id: "100".to_owned(),
             sender: "Sender".to_owned(),
             recipient: "Bot".to_owned(),
@@ -1201,7 +1201,7 @@ mod tests {
     }
 
     fn quarantine_key() -> OriginalMailKey {
-        OriginalMailKey::new("42", SettlementWorld::Main, "100").expect("原信键")
+        OriginalMailKey::new("42", World::Main, "100").expect("原信键")
     }
 
     fn observation() -> EnvelopeObservation {
@@ -1239,7 +1239,7 @@ mod tests {
             quarantine_version: version,
             mail_key: quarantine_key(),
             locator: QuarantineMailLocator {
-                world: SettlementWorld::Main,
+                world: World::Main,
                 external_mail_id: "100".to_owned(),
                 sender: "Sender".to_owned(),
                 subject: "consign".to_owned(),

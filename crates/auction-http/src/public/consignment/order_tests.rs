@@ -18,13 +18,12 @@ use auction_application::consignment::{
 };
 use auction_application::core::RequestHash;
 use auction_contracts::PUBLIC_EXPECTED_USER_ID_HEADER;
-use auction_domain::World;
 use auction_domain::consignment::purchase::PurchaseRejection;
 use auction_domain::consignment::{
     ListingMode, ListingPrice, ListingVersion, OrderDeliveryStage, OrderKind, OrderLegStage,
     OrderPaymentStage, OrderStages, OrderState,
 };
-use auction_domain::{ConsignmentContractId, SettlementWorld, UserId};
+use auction_domain::{ConsignmentContractId, UserId, World};
 use auction_time::Timestamp;
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -190,7 +189,7 @@ impl PurchaseStore for Purchases {
                 contract_id: ConsignmentContractId::from_uuid(CONTRACT),
                 contract_version: 1,
                 equipment_id: EQUIPMENT,
-                world: SettlementWorld::Main,
+                world: World::Main,
                 price: command.input.expected_price,
                 order_state: OrderState::AwaitingPayment,
                 replayed: false,

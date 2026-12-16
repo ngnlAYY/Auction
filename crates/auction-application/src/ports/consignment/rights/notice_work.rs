@@ -7,7 +7,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -57,7 +57,7 @@ pub struct ClaimedRightNotice {
     pub lease: RightNoticeLease,
     /// 种类（只会是携带挑战码的 `LocatorGuidance` 与 `Challenge`）。
     pub kind: RightNoticeKind,
-    pub world: SettlementWorld,
+    pub world: World,
     /// 收件人：入 outbox 时冻结的游戏身份，不随之后的改名变化。
     pub recipient: String,
     pub secret: RightNoticeSecret,

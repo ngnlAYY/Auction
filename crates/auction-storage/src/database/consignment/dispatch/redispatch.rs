@@ -22,7 +22,7 @@ use auction_domain::consignment::dispatch::{
     DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref, dispatch_round_id,
 };
 use auction_domain::consignment::{ConsignmentObligation, ListingPrice, parse_settlement_world};
-use auction_domain::{ConsignmentContractId, SettlementObligationId, SettlementWorld};
+use auction_domain::{ConsignmentContractId, SettlementObligationId, World};
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::{PgConnection, Row};
@@ -58,7 +58,7 @@ struct Basis {
     key: DispatchRoundKey,
     rights_holder_identity: String,
     bot_uid: String,
-    world: SettlementWorld,
+    world: World,
     subject: String,
     template: String,
     round_ref: String,

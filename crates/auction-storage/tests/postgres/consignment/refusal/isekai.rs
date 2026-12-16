@@ -11,7 +11,7 @@ use auction_domain::consignment::{
     FundingAccountingMode, ListingPrice, ListingVersion, SaleFundingFreeze, SaleTerms,
     SaleTermsInput, build_consignment_obligations,
 };
-use auction_domain::{CommandId, ConsignmentContractId, SettlementWorld, UserId};
+use auction_domain::{CommandId, ConsignmentContractId, UserId, World};
 use auction_storage::{
     DatabaseStore, RefusalOutcome, ReturnEvidence, ReturnFactSubmission, test_write_graph_in_conn,
 };
@@ -157,7 +157,7 @@ fn sale_contract(k: u32, refusal_limit: u8) -> ConsignmentContract {
         position_id: id(POSITION),
         generation: 1,
         custody_equipment_id: id(ASSET),
-        world: SettlementWorld::Isekai,
+        world: World::Isekai,
         canonical_eid: (42 + k).to_string(),
         season_window_id: Some(uuid(WINDOW)),
         seller_user_id: UserId::from_uuid(uuid(USER_1)),

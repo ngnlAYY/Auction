@@ -1,7 +1,7 @@
 //! 只从类型、闭集变体和非敏感控制标志投影，绝不格式化原错误。
 
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 
 use super::ErrorProjection;
 use crate::clients::{
@@ -118,8 +118,8 @@ impl IntegrationDiagnostic for MoogleMailError {
             kind,
             context: DiagnosticContext {
                 world: Some(match self.world {
-                    MoogleMailWorld::Main => SettlementWorld::Main,
-                    MoogleMailWorld::Isekai => SettlementWorld::Isekai,
+                    MoogleMailWorld::Main => World::Main,
+                    MoogleMailWorld::Isekai => World::Isekai,
                 }),
                 write_started: Some(self.write_started()),
                 evidence_id: self.evidence_id,

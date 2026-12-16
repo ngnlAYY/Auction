@@ -19,7 +19,7 @@ use auction_application::settlement::{
     SettlementInternalEvidenceReader, SettlementInternalEvidenceSnapshot,
     internal_evidence_deadline,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::dispatch::{EvidenceCategory, collection_attempt_id};
 use auction_integrations::mooglemail::{
     CONSIGNMENT_DISPATCH_COLLECTED_VALIDATOR_VERSION, ConsignmentCollection,
@@ -197,7 +197,7 @@ async fn read_fresh_main_cash(
     let request = InternalEvidenceRequest {
         operation_id: identity.operation_id,
         purpose: identity.purpose.clone(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         equipment: None,
         observe_main_cash: true,
         deadline: internal_evidence_deadline(Instant::now() + CASH_EVIDENCE_BUDGET),
@@ -240,7 +240,7 @@ mod tests {
         SettlementInternalEvidenceReader, SettlementInternalEvidenceSnapshot,
         VerifiedMainCashObservation,
     };
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_domain::consignment::dispatch::{
         AttemptKey, DispatchRoundKey, collection_attempt_id,
     };
@@ -290,7 +290,7 @@ mod tests {
             runtime: MailRuntimeBinding { generation: 1 },
             authenticated_uid: uid.to_owned(),
             player_name: "Fake Bot".to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             observed_at: observed,
             protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
             digest: [0; 32],
@@ -440,7 +440,7 @@ mod tests {
             },
             attempt: AttemptKey { delivery_id: Uuid::from_u128(0xd1), fence: 3 },
             leg: CollectionLeg::MainOriginalCod,
-            send_world: SettlementWorld::Main,
+            send_world: World::Main,
             sent_mid: "9001".to_owned(),
             sending_at: Timestamp::now(),
             expectation: DeliverySendExpectation {
@@ -472,7 +472,7 @@ mod tests {
 
         let requests = evidence.requests.lock().expect("读取请求");
         let [request] = requests.as_slice() else { panic!("应恰好发出一次请求") };
-        assert_eq!(request.world, SettlementWorld::Main);
+        assert_eq!(request.world, World::Main);
         assert!(request.observe_main_cash);
         assert!(request.equipment.is_none());
         assert_eq!(request.operation_id, collection_attempt_id(&item.attempt));

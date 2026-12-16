@@ -22,8 +22,7 @@ use auction_domain::consignment::{
     SaleFundingFreeze, SaleTerms, SaleTermsInput, build_consignment_obligations,
 };
 use auction_domain::{
-    CommandId, ConsignmentContractId, SettlementId, SettlementObligationKind, SettlementWorld,
-    UserId,
+    CommandId, ConsignmentContractId, SettlementId, SettlementObligationKind, UserId, World,
 };
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
@@ -75,7 +74,7 @@ pub(in crate::consignment) async fn cash_evidence(
         runtime: MailRuntimeBinding { generation: credential.runtime_generation },
         authenticated_uid: uid.to_owned(),
         player_name: "Fake Bot".to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         observed_at: observed,
         protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
         digest: [0; 32],
@@ -134,7 +133,7 @@ pub(super) fn carrier_frozen() -> FrozenDispatchIdentity {
     FrozenDispatchIdentity {
         rights_holder_identity: "FakeSellerTwo".to_owned(),
         bot_uid: BOT_UID.to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         subject: "fake subject".to_owned(),
         template: "consignment_payment_carrier".to_owned(),
         body_digest: [0xd1; 32],
@@ -155,7 +154,7 @@ fn isekai_graph(mode: Mode) -> ConsignmentObligationGraph {
         position_id: uuid(POSITION),
         generation: 1,
         custody_equipment_id: uuid(ASSET),
-        world: SettlementWorld::Isekai,
+        world: World::Isekai,
         canonical_eid: "42".to_owned(),
         season_window_id: Some(uuid(WINDOW)),
         seller_user_id: UserId::from_uuid(uuid(USER_1)),

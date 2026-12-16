@@ -9,7 +9,7 @@ use auction_application::consignment::{
     AcquireReceipt, ConsignmentError, ReturnService, StartTakeInput, WriteStart,
 };
 use auction_application::delivery::DeliverySendCredentialBinding;
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::dispatch::{
     AttemptKey, DispatchRoundKey, EvidenceCategory, FrozenDispatchIdentity, dispatch_ref,
     dispatch_round_id,
@@ -49,7 +49,7 @@ pub(in crate::consignment) fn frozen(
     FrozenDispatchIdentity {
         rights_holder_identity: "FakeSellerTwo".to_owned(),
         bot_uid: BOT_UID.to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         subject: "fake subject".to_owned(),
         template: template.to_owned(),
         body_digest: [0xd2; 32],

@@ -1,6 +1,6 @@
 //! 受限权利四个命令的 v2 规范编码黄金向量；字节流逐段手工拼出，摘要冻结。
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::rights::{RightAction, RightLocator, locator_digest};
 use uuid::Uuid;
 
@@ -54,11 +54,7 @@ fn rights_commands_have_frozen_v2_golden_vectors() {
     let mut expected = browser_head("locate_right");
     expected.extend(text("Alice"));
     expected.extend(text("main"));
-    assert_vector(
-        &canonical_locate(browser(1), &identity, SettlementWorld::Main),
-        &expected,
-        LOCATE_SHA,
-    );
+    assert_vector(&canonical_locate(browser(1), &identity, World::Main), &expected, LOCATE_SHA);
 
     let locator = locator_digest(&RightLocator::from_entropy([0x22; 32]));
     let mut expected = browser_head("challenge_right");

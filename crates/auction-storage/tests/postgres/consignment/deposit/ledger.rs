@@ -7,8 +7,8 @@ use auction_application::consignment::{
     ReservationReceipt, ReservationRetired, SeasonCloseReceipt, SeasonCloseTarget,
     SeasonNoticeReceipt, StartReceipt, WithdrawDepositReceipt, WithdrawDisposition,
 };
-use auction_domain::SettlementWorld;
 use auction_domain::UserId;
+use auction_domain::World;
 use auction_domain::consignment::deposit::{PositionState, ReleaseKind};
 use auction_domain::consignment::{
     HeldOffMarketReason, ListingEquipmentIdentity, ListingState, ListingVersion,
@@ -284,7 +284,7 @@ async fn postgres_deposit_v2_ledger_replays_each_typed_target() {
             TestDepositReceipt::SeasonClose(SeasonCloseReceipt::closed(
                 CommandId::from_uuid(worker_command(7)),
                 "2026-11".into(),
-                SeasonCloseTarget::World(SettlementWorld::Main),
+                SeasonCloseTarget::World(World::Main),
                 vec![listing_id()],
             )),
         ),

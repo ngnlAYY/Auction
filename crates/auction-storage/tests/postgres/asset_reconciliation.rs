@@ -7,7 +7,7 @@
 use auction_application::reconciliation::{
     AssetArmoryObservation, AssetReconciliationStore, CustodyMissingSample,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_time::{Duration, Timestamp};
 
 use crate::support;
@@ -83,7 +83,7 @@ async fn seed(pool: &sqlx::PgPool) {
     .await;
 }
 
-fn observation(world: SettlementWorld, equipment_ids: &[&str]) -> AssetArmoryObservation {
+fn observation(world: World, equipment_ids: &[&str]) -> AssetArmoryObservation {
     AssetArmoryObservation {
         world,
         observed_at: Timestamp::now(),
@@ -101,8 +101,8 @@ async fn postgres_asset_reports_run_on_migrated_schema_as_runtime_account() {
     // 两个世界都给出完整观察，计数与样本查询才会真正执行。
     let custody = store
         .reconcile_custody(vec![
-            observation(SettlementWorld::Isekai, &[]),
-            observation(SettlementWorld::Main, &[STOCK_EQUIPMENT, PERSONAL_EQUIPMENT]),
+            observation(World::Isekai, &[]),
+            observation(World::Main, &[STOCK_EQUIPMENT, PERSONAL_EQUIPMENT]),
         ])
         .await
         .expect("生成装备持有报告");

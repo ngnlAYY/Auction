@@ -22,7 +22,7 @@ use auction_application::settlement::{
 };
 use auction_domain::{
     CommandId, SettlementDispatchReference, SettlementReturnAction, SettlementReturnCaseStatus,
-    SettlementWorld, resend_delivery_id, resend_prepare_command_id,
+    World, resend_delivery_id, resend_prepare_command_id,
 };
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
@@ -993,14 +993,14 @@ async fn postgres_return_reconciliation_tracks_asset_location() {
     let observe = |ids: Vec<String>| {
         vec![
             AssetArmoryObservation {
-                world: SettlementWorld::Main,
+                world: World::Main,
                 observed_at: Timestamp::now(),
                 equipment_ids: ids,
                 complete: true,
                 failure_code: None,
             },
             AssetArmoryObservation {
-                world: SettlementWorld::Isekai,
+                world: World::Isekai,
                 observed_at: Timestamp::now(),
                 equipment_ids: Vec::new(),
                 complete: true,

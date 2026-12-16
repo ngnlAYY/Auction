@@ -13,7 +13,7 @@ pub(super) async fn process(
     drain: &watch::Receiver<bool>,
     deadline: tokio::time::Instant,
     activity: &auction_application::operations::ExternalWriteActivity,
-    claimed_world: &std::sync::Mutex<Option<auction_domain::SettlementWorld>>,
+    claimed_world: &std::sync::Mutex<Option<auction_domain::World>>,
     fence_started: &std::sync::atomic::AtomicBool,
 ) -> Result<(), LotWatchError> {
     check_deadline(deadline)?;
@@ -151,7 +151,7 @@ fn check_deadline(deadline: tokio::time::Instant) -> Result<(), LotWatchError> {
 
 fn check_claim_deadline(
     runtime: &LotWatchPmRuntime,
-    world: auction_domain::SettlementWorld,
+    world: auction_domain::World,
     deadline: tokio::time::Instant,
 ) -> Result<(), LotWatchError> {
     if tokio::time::Instant::now() >= deadline {
@@ -164,8 +164,8 @@ fn check_claim_deadline(
 }
 
 fn set_claimed_world(
-    claimed_world: &std::sync::Mutex<Option<auction_domain::SettlementWorld>>,
-    world: auction_domain::SettlementWorld,
+    claimed_world: &std::sync::Mutex<Option<auction_domain::World>>,
+    world: auction_domain::World,
 ) {
     match claimed_world.lock() {
         Ok(mut guard) => *guard = Some(world),

@@ -5,7 +5,7 @@ use auction_application::forum::{
     ForumPublishedThread, ForumRenderedPost, ForumRenderedThread, ForumReplyIntake,
     ForumReplyPhase, ForumReplyStore, ForumSyncStore,
 };
-use auction_domain::{AuctionId, AuctionStatus, SettlementWorld};
+use auction_domain::{AuctionId, AuctionStatus, World};
 use auction_time::{Duration, Timestamp};
 use sqlx::Row;
 use uuid::Uuid;
@@ -200,7 +200,7 @@ async fn postgres_visible_preview_seeds_claims_publishes_and_transitions() {
         claim_now,
         claim_now + Duration::minutes(5),
         None,
-        vec![SettlementWorld::Main, SettlementWorld::Isekai],
+        vec![World::Main, World::Isekai],
         10,
     )
     .await
@@ -283,7 +283,7 @@ async fn postgres_visible_preview_seeds_claims_publishes_and_transitions() {
         "worker-preview-reply".to_owned(),
         now + Duration::seconds(2),
         now + Duration::minutes(5),
-        vec![SettlementWorld::Main],
+        vec![World::Main],
         10,
     )
     .await
@@ -329,7 +329,7 @@ async fn postgres_visible_preview_seeds_claims_publishes_and_transitions() {
         "worker-preview-cancel".to_owned(),
         now + Duration::seconds(3),
         now + Duration::minutes(5),
-        vec![SettlementWorld::Main],
+        vec![World::Main],
         10,
     )
     .await
@@ -347,7 +347,7 @@ fn reply_record(auction_id: AuctionId, post_id: &str, post_number: i32) -> Forum
     ForumBidCommandRecord {
         command_id: stable_id(SEED, &format!("reply-command-{post_id}")),
         auction_id,
-        world: SettlementWorld::Main,
+        world: World::Main,
         thread_id: "305002".to_owned(),
         post_id: post_id.to_owned(),
         post_number,
@@ -533,7 +533,7 @@ async fn postgres_unopened_preview_final_and_prepublish_cancelled_are_never_clai
         claim_now,
         claim_now + Duration::minutes(5),
         None,
-        vec![SettlementWorld::Main, SettlementWorld::Isekai],
+        vec![World::Main, World::Isekai],
         10,
     )
     .await

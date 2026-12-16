@@ -26,7 +26,7 @@ use auction_domain::consignment::purchase::PurchaseInput;
 use auction_domain::consignment::{
     ConsignmentSalePolicy, ListingPrice, ListingQuote, ListingVersion,
 };
-use auction_domain::{CommandId, SettlementWorld, UserId};
+use auction_domain::{CommandId, UserId};
 use auction_jobs::consignment::{
     ConsignmentDispatchRuntime, DispatchExecution, DispatchRound, DispatchTransport, DispatchWork,
     PreparedDispatch, SentObservation,
@@ -72,10 +72,10 @@ impl World {
         }
     }
 
-    const fn settlement(self) -> SettlementWorld {
+    const fn settlement(self) -> auction_domain::World {
         match self {
-            Self::Main => SettlementWorld::Main,
-            Self::Isekai => SettlementWorld::Isekai,
+            Self::Main => auction_domain::World::Main,
+            Self::Isekai => auction_domain::World::Isekai,
         }
     }
 

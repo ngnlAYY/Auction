@@ -3,7 +3,7 @@
 //! 会话只绑定当前 active 的 mail_cookie 凭据与世界；就绪投影只保存能力布尔值、allowlist、
 //! 验证器版本与数据库时间，不保存 Cookie、正文或任何秘密。
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -14,7 +14,7 @@ use crate::ports::consignment::errors::ConsignmentFuture;
 pub struct MailEvidenceSessionDraft {
     /// 会话 UUID；同一凭据绑定重放时必须保持同一值。
     pub session_id: Uuid,
-    pub world: SettlementWorld,
+    pub world: World,
     /// 认证 Bot 的游戏 UID。
     pub bot_uid: String,
     /// Bot 显示的玩家名。

@@ -11,7 +11,7 @@ use std::assert_matches;
 use auction_domain::{
     AdjustmentAnchor, COMPENSATION_REVERSAL_RULE_VERSION, CompensationReversal, DomainError,
     EquipmentId, LotId, SETTLEMENT_PPM, SettlementAmount, SettlementFact, SettlementMode,
-    SettlementPlan, SettlementPolicy, SettlementWorld, UserId, floor_ppm, proportional_floor,
+    SettlementPlan, SettlementPolicy, UserId, World, floor_ppm, proportional_floor,
 };
 use auction_time::Timestamp;
 
@@ -41,7 +41,7 @@ const PLANNED_NANOS: i128 = 10 * 24 * 60 * 60 * 1_000_000_000;
 fn winning_fact(price: i64, held_ppm: i64) -> SettlementFact {
     SettlementFact {
         lot_id: LotId::new(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         end_price: Some(must(SettlementAmount::new(price))),
         leader_id: Some(UserId::new()),
         leader_since: Some(window_open()),
@@ -58,7 +58,7 @@ fn winning_fact(price: i64, held_ppm: i64) -> SettlementFact {
 fn unsold_fact() -> SettlementFact {
     SettlementFact {
         lot_id: LotId::new(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         end_price: None,
         leader_id: None,
         leader_since: None,
@@ -184,7 +184,7 @@ fn hold_curve_interpolates_with_half_away_from_zero_rounding() {
     let adjusted = |held_nanos: i64| {
         let fact = SettlementFact {
             lot_id: LotId::new(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             end_price: Some(SettlementAmount::new(1_000_000).unwrap()),
             leader_id: Some(UserId::new()),
             leader_since: Some(open),

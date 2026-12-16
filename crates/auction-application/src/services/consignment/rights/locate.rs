@@ -2,7 +2,7 @@
 
 use std::net::IpAddr;
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::settlement_world_code;
 use uuid::Uuid;
 
@@ -20,7 +20,7 @@ pub struct LocateRightInput {
     pub browser: BrowserBinding,
     pub client_ip: IpAddr,
     pub game_identity: String,
-    pub world: SettlementWorld,
+    pub world: World,
 }
 
 auction_domain::redacted_debug!(LocateRightInput {
@@ -59,7 +59,7 @@ impl RightsService {
 pub(super) fn canonical_locate(
     browser: BrowserBinding,
     game_identity: &GameIdentity,
-    world: SettlementWorld,
+    world: World,
 ) -> CommandEncoding {
     let mut encoding = rights_encoding(RightOperation::Locate, browser);
     encoding.text(game_identity.as_str());
@@ -71,7 +71,7 @@ pub(super) fn canonical_locate(
 mod tests {
     use std::net::{IpAddr, Ipv4Addr};
 
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use uuid::Uuid;
 
     use super::LocateRightInput;
@@ -84,7 +84,7 @@ mod tests {
             browser: BrowserBinding([9; 32]),
             client_ip: IpAddr::V4(Ipv4Addr::new(203, 0, 113, 42)),
             game_identity: "SecretPlayerName".to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
         };
         let text = format!("{input:?}");
         assert!(!text.contains("203.0.113.42"));

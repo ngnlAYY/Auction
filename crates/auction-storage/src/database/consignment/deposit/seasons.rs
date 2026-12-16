@@ -8,7 +8,7 @@ use auction_application::consignment::{
     SeasonNoticeReceipt, SeasonStore,
 };
 use auction_domain::consignment::{ListingReason, ListingState};
-use auction_domain::{ConsignmentPositionId, SettlementWorld};
+use auction_domain::{ConsignmentPositionId, World};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -348,14 +348,14 @@ async fn window_for_close(
 #[allow(clippy::too_many_arguments, reason = "冻结季窗逐项相等")]
 async fn window_matching(
     connection: &mut sqlx::PgConnection,
-    world: SettlementWorld,
+    world: World,
     season_id: &str,
     calendar_version: [u8; 32],
     start_utc: auction_time::Timestamp,
     end_utc: auction_time::Timestamp,
     admission_cutoff_utc: auction_time::Timestamp,
 ) -> Result<Option<SeasonWindow>, WriteError> {
-    if world != SettlementWorld::Isekai {
+    if world != World::Isekai {
         return Ok(None);
     }
     let row = sqlx::query(
@@ -381,7 +381,7 @@ async fn close_targets(
 ) -> Result<Vec<Uuid>, WriteError> {
     let ids: Vec<Uuid> = match command.target {
         SeasonCloseTarget::World(world) => {
-            if world != SettlementWorld::Isekai {
+            if world != World::Isekai {
                 return Err(conflict(DepositBusinessRejection::SourceMismatch));
             }
             // 裁定：关上该 isekai 世界里登记时刻早于冻结季末的全部非终态挂单，并同步纳入

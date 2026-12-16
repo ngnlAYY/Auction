@@ -1,6 +1,6 @@
 //! 寄售处置的冻结清单、工作 claim、证据与写前结果闭集。
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -31,7 +31,7 @@ pub struct DispositionManifestAttachment {
 /// 冻结清单的应用层副本；由隔离写端持久化、处置适配器转换成其严格请求。
 #[derive(Clone, PartialEq, Eq)]
 pub struct DispositionManifest {
-    pub world: SettlementWorld,
+    pub world: World,
     pub external_mail_id: String,
     pub sender: String,
     pub recipient: String,

@@ -147,7 +147,7 @@ mod tests {
         INTERNAL_EVIDENCE_PROTOCOL, InternalEvidencePurpose, MailAccountEvidenceBinding,
         MailRuntimeBinding, SettlementInternalEvidenceSnapshot, VerifiedMainCashObservation,
     };
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
 
@@ -187,7 +187,7 @@ mod tests {
             runtime: MailRuntimeBinding { generation: 1 },
             authenticated_uid: uid.to_owned(),
             player_name: "Fake Bot".to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             observed_at: observed,
             protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
             digest: [0; 32],

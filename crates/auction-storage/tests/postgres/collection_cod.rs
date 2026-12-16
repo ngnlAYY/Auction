@@ -33,7 +33,7 @@ use auction_application::settlement::{
     VerifiedMailSentCollectionObservation, canonical_settlement_fulfillment_subject,
 };
 use auction_domain::{
-    RecoveryPolicy, SettlementId, SettlementMode, SettlementObligationKind, SettlementWorld,
+    RecoveryPolicy, SettlementId, SettlementMode, SettlementObligationKind, World,
 };
 use auction_storage::{DatabaseStore, postgres_migrate_to};
 use auction_time::{Duration, Timestamp};
@@ -485,7 +485,7 @@ impl Funding {
             runtime: MailRuntimeBinding { generation },
             authenticated_uid: FUNDING_UID.to_owned(),
             player_name: BOT_NAME.to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             observed_at: observed,
             protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
             digest: [0; 32],

@@ -186,7 +186,7 @@ fn render_failure(reconciliation_only: bool, error: ForumRenderError) -> ClaimFa
 
 async fn find_reconciliation_topic(
     publisher: &dyn ForumPublisher,
-    world: auction_domain::SettlementWorld,
+    world: auction_domain::World,
     rendered: &ForumRenderedThread,
 ) -> Result<Option<ForumPublishedThread>, ApplicationError> {
     // 一次版面读取同时检查当前及全部旧标题，不能按候选数放大读取与限速预算。

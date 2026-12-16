@@ -4,7 +4,7 @@ use auction_application::consignment::{
     AdminDepositAction, AdminDepositDetail, AdminDepositQuery, AdminObservationItem,
     AdminQuarantineObservation, ConsignmentError, QuarantineState,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::Row;
@@ -119,7 +119,7 @@ pub(crate) async fn read_quarantine(
 
 fn admin_observation(
     row: &sqlx::postgres::PgRow,
-    world: SettlementWorld,
+    world: World,
 ) -> Result<AdminQuarantineObservation, WriteError> {
     let digest: &[u8] = row.try_get("manifest_digest")?;
     let manifest: Value = row.try_get("manifest")?;

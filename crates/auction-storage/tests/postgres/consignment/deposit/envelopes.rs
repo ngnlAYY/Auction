@@ -15,7 +15,7 @@ use auction_domain::consignment::deposit::{
     ReservationState, SenderIdentity,
 };
 use auction_domain::consignment::{ListingVersion, OriginalMailKey};
-use auction_domain::{CommandId, EnvelopeObservationId, SettlementWorld, UserId};
+use auction_domain::{CommandId, EnvelopeObservationId, UserId, World};
 use auction_storage::{DepositRepository, DepositSettings};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -173,7 +173,7 @@ pub(in crate::consignment) async fn seed_base(pool: &PgPool) {
 }
 
 fn key() -> OriginalMailKey {
-    OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键")
+    OriginalMailKey::new("12345", World::Main, "555").expect("原信键")
 }
 
 pub(super) fn observation(duplicate: bool) -> EnvelopeObservation {
@@ -202,7 +202,7 @@ pub(super) fn observation(duplicate: bool) -> EnvelopeObservation {
             raw_eid: Some("42".to_owned()),
             canonical_eid: Some("42".to_owned()),
             amount: None,
-            world: Some(SettlementWorld::Main),
+            world: Some(World::Main),
             seller_user_id: Some(UserId::from_uuid(parse_uuid(USER_1))),
             tradeable: true,
             history_ok: true,

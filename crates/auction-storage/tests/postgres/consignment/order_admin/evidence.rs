@@ -13,7 +13,7 @@ use auction_application::consignment::{
 };
 use auction_application::core::RequestHash;
 use auction_domain::consignment::{CalendarVersion, FeeBps, FrozenSeason, ListingPrice};
-use auction_domain::{CommandId, SettlementWorld};
+use auction_domain::{CommandId, World};
 use auction_storage::{DepositRepository, DepositSettings};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -511,7 +511,7 @@ async fn load_frozen_season(pool: &PgPool) -> FrozenSeason {
     .one(pool, "读取季窗")
     .await;
     FrozenSeason {
-        world: SettlementWorld::Isekai,
+        world: World::Isekai,
         season_id,
         start_utc,
         end_utc,
@@ -552,13 +552,9 @@ async fn postgres_isekai_season_close_ends_committed_and_in_transit_keeps_sale_p
         "关季前应为 pending"
     );
 
-    repo.close_season(season_close_cmd(
-        1,
-        season.clone(),
-        SeasonCloseTarget::World(SettlementWorld::Isekai),
-    ))
-    .await
-    .expect("World 关季必须终结 committed 仓位且不撞 sale_pending 503");
+    repo.close_season(season_close_cmd(1, season.clone(), SeasonCloseTarget::World(World::Isekai)))
+        .await
+        .expect("World 关季必须终结 committed 仓位且不撞 sale_pending 503");
     let pos_state: String = sqlx::query_scalar(
         "SELECT state FROM public.consignment_custody_positions WHERE id = $1::uuid",
     )

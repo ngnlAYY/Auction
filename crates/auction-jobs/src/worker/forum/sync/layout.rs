@@ -10,7 +10,7 @@ use auction_application::forum::{
 };
 
 pub(super) struct FixedLayoutRequest {
-    pub world: auction_domain::SettlementWorld,
+    pub world: auction_domain::World,
     pub auction_id: auction_domain::AuctionId,
     pub published: ForumPublishedThread,
     pub catalog: ForumRenderedThread,
@@ -201,7 +201,7 @@ struct FixedPostPolicy<'a> {
 /// 续页与日志先借用正文；只有确需编辑才取得所有权，已匹配或拒绝写入时不复制整页。
 async fn reconcile_or_update_fixed_post(
     writer: &dyn ForumPostWriter,
-    world: auction_domain::SettlementWorld,
+    world: auction_domain::World,
     thread_id: &str,
     post_id: &str,
     metadata: Option<ForumTopicMetadata>,
@@ -265,7 +265,7 @@ mod tests {
         ForumTopicReader, ForumTopicScan, ForumWriteProgress, forum_catalog_marker,
         forum_catalog_page_marker, forum_system_log_marker,
     };
-    use auction_domain::{AuctionId, SettlementWorld};
+    use auction_domain::{AuctionId, World};
     use uuid::Uuid;
 
     use super::{FixedLayoutRequest, ensure_fixed_layout};
@@ -299,7 +299,7 @@ mod tests {
     impl ForumTopicReader for Remote {
         fn fetch_topic(
             &self,
-            _world: SettlementWorld,
+            _world: World,
             _thread_id: String,
         ) -> ApplicationFuture<'_, AdminForumPreviewResult> {
             let state = self.state.lock().unwrap();
@@ -334,7 +334,7 @@ mod tests {
 
         fn fetch_topic_since(
             &self,
-            _world: SettlementWorld,
+            _world: World,
             _thread_id: String,
             _cursor: Option<ForumTopicCursor>,
             _fixed_through_post_number: u32,
@@ -346,7 +346,7 @@ mod tests {
     impl ForumPostWriter for Remote {
         fn reply_topic(
             &self,
-            _world: SettlementWorld,
+            _world: World,
             thread_id: String,
             body: ForumRenderedPost,
             _progress: ForumWriteProgress,
@@ -363,7 +363,7 @@ mod tests {
 
         fn edit_post(
             &self,
-            _world: SettlementWorld,
+            _world: World,
             thread_id: String,
             post_id: String,
             _metadata: Option<ForumTopicMetadata>,
@@ -386,7 +386,7 @@ mod tests {
 
         fn read_post(
             &self,
-            _world: SettlementWorld,
+            _world: World,
             _thread_id: String,
             post_id: String,
         ) -> ApplicationFuture<'_, ForumReadPost> {
@@ -437,7 +437,7 @@ mod tests {
 
     fn request(with_page: bool) -> FixedLayoutRequest {
         FixedLayoutRequest {
-            world: SettlementWorld::Main,
+            world: World::Main,
             auction_id: auction(),
             published: ForumPublishedThread {
                 board_id: 1,

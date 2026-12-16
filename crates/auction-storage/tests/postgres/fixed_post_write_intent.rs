@@ -7,7 +7,7 @@ use auction_application::forum::{
     ForumFixedPostContents, ForumRenderedPost, ForumRenderedThread, ForumReplyStore,
     ForumReplyTopic,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_storage::postgres_migrate_to;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
@@ -82,7 +82,7 @@ async fn claim(store: &impl ForumReplyStore, offset_seconds: i64) -> ForumReplyT
             "worker-new".to_owned(),
             now,
             now + Duration::minutes(5),
-            vec![SettlementWorld::Main, SettlementWorld::Isekai],
+            vec![World::Main, World::Isekai],
             1,
         )
         .await

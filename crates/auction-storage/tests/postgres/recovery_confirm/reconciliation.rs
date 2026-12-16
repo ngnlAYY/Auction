@@ -13,7 +13,7 @@ use auction_application::reconciliation::{
 use auction_application::recovery::{
     RecoveryCommandRepository, RecoveryConfirmationAction, RecoveryResolutionStore,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_time::Timestamp;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -24,7 +24,7 @@ use super::recovered::fixture::{insert_recovered_sale, insert_relist_target};
 use crate::support;
 use crate::support::query_ext::{FetchExt, RunExt};
 
-fn observation(world: SettlementWorld) -> AssetArmoryObservation {
+fn observation(world: World) -> AssetArmoryObservation {
     AssetArmoryObservation {
         world,
         observed_at: Timestamp::now(),
@@ -111,10 +111,7 @@ async fn postgres_reconciliation_counts_recovered_equipment_where_recovery_place
         .expect("确认 equipment_recovered");
 
     let custody = store
-        .reconcile_custody(vec![
-            observation(SettlementWorld::Isekai),
-            observation(SettlementWorld::Main),
-        ])
+        .reconcile_custody(vec![observation(World::Isekai), observation(World::Main)])
         .await
         .expect("生成装备持有报告");
     assert_eq!(custody.failure_code, None, "报告 SQL 必须在真实 schema 上执行成功");

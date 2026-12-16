@@ -4,7 +4,7 @@ use auction_application::consignment::{
     ConsignmentError, MailEvidenceReadinessRecord, MailEvidenceReadinessStore,
     MailEvidenceSessionDraft, MailReadinessPolicy,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -48,7 +48,7 @@ fn readiness_record(service_epoch: u64) -> MailEvidenceReadinessRecord {
     MailEvidenceReadinessRecord {
         session: MailEvidenceSessionDraft {
             session_id: SESSION,
-            world: SettlementWorld::Main,
+            world: World::Main,
             bot_uid: "12345".to_owned(),
             player_name: "FakeBot".to_owned(),
             credential_id: CREDENTIAL,

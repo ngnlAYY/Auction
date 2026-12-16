@@ -132,7 +132,7 @@ pub(crate) struct WriteRecord {
 pub(crate) struct FakeState {
     pub clock: Timestamp,
     pub authenticated_uid: Option<String>,
-    pub authenticated_world: auction_domain::SettlementWorld,
+    pub authenticated_world: auction_domain::World,
     pub credential_generation: u64,
     pub allowlisted: bool,
     pub bot_party: bool,
@@ -160,7 +160,7 @@ impl Default for FakeState {
         Self {
             clock: Timestamp::UNIX_EPOCH,
             authenticated_uid: Some("42".to_owned()),
-            authenticated_world: auction_domain::SettlementWorld::Main,
+            authenticated_world: auction_domain::World::Main,
             credential_generation: 1,
             allowlisted: true,
             bot_party: false,

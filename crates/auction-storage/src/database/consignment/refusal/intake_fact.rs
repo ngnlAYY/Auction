@@ -7,7 +7,7 @@
 //! - isekai 的交割关闭界点取合同冻结季窗的季末（库约束要求必填）；“可信 RTS 发生时原合同仍可交付”没有可读的
 //!   持久事实：取“有争议”，事实只待判、不凑数、不处罚，留给之后的补证以同一入口重裁（合同未写清，取最保守值）。
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::parse_settlement_world;
 use auction_domain::consignment::refusal::{Deliverability, RefusalKind};
 use auction_time::Timestamp;
@@ -58,10 +58,8 @@ pub(crate) async fn submit_acquired_return_fact(
     let world = parse_settlement_world(&world)
         .ok_or_else(|| WriteError::invariant("consignment_refusal_world"))?;
     let kind = match (world, leg.as_str()) {
-        (SettlementWorld::Main, "original") => RefusalKind::MainCodReturn,
-        (SettlementWorld::Isekai, "carrier" | "cash_principal") => {
-            RefusalKind::IsekaiUnpaidCarrierReturn
-        }
+        (World::Main, "original") => RefusalKind::MainCodReturn,
+        (World::Isekai, "carrier" | "cash_principal") => RefusalKind::IsekaiUnpaidCarrierReturn,
         _ => return Ok(None),
     };
     let buyer = buyer.ok_or_else(|| WriteError::invariant("consignment_refusal_sale_buyer"))?;

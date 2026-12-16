@@ -34,7 +34,7 @@ use auction_application::public::{
 use auction_application::runtime_switches::RuntimeSwitches;
 use auction_domain::{
     AuctionId, AuctionRules, AuctionStatus, BidAmount, BidId, CompetitionPlan, CompetitionTrigger,
-    LotBidState, LotId, SettlementWorld, UserId,
+    LotBidState, LotId, UserId, World,
 };
 use auction_time::{SecondsFormat, Timestamp};
 use uuid::Uuid;
@@ -66,7 +66,7 @@ fn before(offset: Duration) -> Timestamp {
 fn topic(auction_id: AuctionId, reply_phase: ForumReplyPhase) -> ForumReplyTopic {
     ForumReplyTopic {
         auction_id,
-        world: SettlementWorld::Main,
+        world: World::Main,
         reply_phase,
         thread_id: auction_id.to_string(),
         catalog_post_id: CATALOG_POST_ID.to_owned(),
@@ -207,7 +207,7 @@ impl ForumReplyStore for FakeReplyStore {
         _worker_id: String,
         now: Timestamp,
         _lease_until: Timestamp,
-        available_worlds: Vec<SettlementWorld>,
+        available_worlds: Vec<World>,
         limit: u16,
     ) -> ApplicationFuture<'_, Vec<ForumReplyTopic>> {
         self.attempts.lock().unwrap().push(now);
@@ -255,7 +255,7 @@ impl ForumReplyStore for FakeReplyStore {
 
     fn resolve_bidder(
         &self,
-        _world: SettlementWorld,
+        _world: World,
         _external_account_id: String,
         _player_name: String,
     ) -> ApplicationFuture<'_, ForumBidderIdentity> {
@@ -369,7 +369,7 @@ impl ForumReplyStore for FakeReplyStore {
             Ok(ForumAuctionSnapshot {
                 auction_id,
                 catalog_layout: ForumCatalogLayout::PagedV1,
-                world: SettlementWorld::Main,
+                world: World::Main,
                 sequence: 1,
                 state_version: 1,
                 state: AuctionStatus::Final,
@@ -495,7 +495,7 @@ struct FakeTopicReader {
 impl ForumTopicReader for FakeTopicReader {
     fn fetch_topic(
         &self,
-        _world: SettlementWorld,
+        _world: World,
         thread_id: String,
     ) -> ApplicationFuture<'_, AdminForumPreviewResult> {
         let behavior = self
@@ -519,7 +519,7 @@ impl ForumTopicReader for FakeTopicReader {
     /// 替身不做增量：忽略游标完整读取，楼层号从 #2 起连续编号。
     fn fetch_topic_since(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: String,
         _cursor: Option<ForumTopicCursor>,
         _fixed_through_post_number: u32,
@@ -608,7 +608,7 @@ struct InertForumPorts;
 impl ForumPostWriter for InertForumPorts {
     fn reply_topic(
         &self,
-        _world: SettlementWorld,
+        _world: World,
         _thread_id: String,
         _body: ForumRenderedPost,
         _progress: ForumWriteProgress,
@@ -618,7 +618,7 @@ impl ForumPostWriter for InertForumPorts {
 
     fn edit_post(
         &self,
-        _world: SettlementWorld,
+        _world: World,
         _thread_id: String,
         _post_id: String,
         _metadata: Option<ForumTopicMetadata>,
@@ -630,7 +630,7 @@ impl ForumPostWriter for InertForumPorts {
 
     fn read_post(
         &self,
-        _world: SettlementWorld,
+        _world: World,
         _thread_id: String,
         _post_id: String,
     ) -> ApplicationFuture<'_, ForumReadPost> {
@@ -671,7 +671,7 @@ impl CompetitionCommandPort for InertForumPorts {
 }
 
 impl ForumCredentialAvailability for InertForumPorts {
-    fn has_available_forum_credential(&self, _world: SettlementWorld) -> bool {
+    fn has_available_forum_credential(&self, _world: World) -> bool {
         true
     }
 }
@@ -1168,7 +1168,7 @@ impl ScriptedWriter {
 impl ForumPostWriter for ScriptedWriter {
     fn reply_topic(
         &self,
-        _world: SettlementWorld,
+        _world: World,
         _thread_id: String,
         _body: ForumRenderedPost,
         _progress: ForumWriteProgress,
@@ -1178,7 +1178,7 @@ impl ForumPostWriter for ScriptedWriter {
 
     fn edit_post(
         &self,
-        _world: SettlementWorld,
+        _world: World,
         thread_id: String,
         post_id: String,
         metadata: Option<ForumTopicMetadata>,
@@ -1198,7 +1198,7 @@ impl ForumPostWriter for ScriptedWriter {
 
     fn read_post(
         &self,
-        _world: SettlementWorld,
+        _world: World,
         _thread_id: String,
         post_id: String,
     ) -> ApplicationFuture<'_, ForumReadPost> {

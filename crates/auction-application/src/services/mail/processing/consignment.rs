@@ -172,8 +172,8 @@ impl ConsignmentMailService {
 #[cfg(test)]
 mod tests {
 
-    use auction_domain::SettlementWorld;
     use auction_domain::UserId;
+    use auction_domain::World;
     use auction_domain::consignment::deposit::{
         EnvelopeCapabilities, EnvelopeDecision, EnvelopeItemKind, EnvelopeItemObservation,
         EnvelopeObservation, PendingReason, QuarantineReason, ReservationBinding, ReservationState,
@@ -202,7 +202,7 @@ mod tests {
         UserId::from_uuid(Uuid::from_u128(SELLER_UUID))
     }
 
-    fn message(world: SettlementWorld, subject: &str, sender: &str) -> MailMessage {
+    fn message(world: World, subject: &str, sender: &str) -> MailMessage {
         MailMessage {
             mailbox_key: format!("{}-mailbox", world.as_str()),
             external_mail_id: "100".to_owned(),
@@ -220,7 +220,7 @@ mod tests {
         }
     }
 
-    fn key(world: SettlementWorld, mid: &str) -> OriginalMailKey {
+    fn key(world: World, mid: &str) -> OriginalMailKey {
         OriginalMailKey::new("42", world, mid).expect("测试原信键")
     }
 
@@ -248,7 +248,7 @@ mod tests {
     }
 
     /// 一件装备的整封观察。
-    fn holding(world: SettlementWorld, eid: &str) -> EnvelopeObservation {
+    fn holding(world: World, eid: &str) -> EnvelopeObservation {
         EnvelopeObservation {
             asset_count: Some(1),
             items: vec![EnvelopeItemObservation {
@@ -268,7 +268,7 @@ mod tests {
         }
     }
 
-    fn binding(world: SettlementWorld, eid: &str) -> ReservationBinding {
+    fn binding(world: World, eid: &str) -> ReservationBinding {
         ReservationBinding {
             reservation_id: Uuid::from_u128(500),
             generation: 7,
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn two_world_observations_plan_accept_return_archive_quarantine_and_pending() {
-        for world in [SettlementWorld::Main, SettlementWorld::Isekai] {
+        for world in [World::Main, World::Isekai] {
             let mail = message(world, "consign", "Seller");
             let accepted = first(plan(ConsignmentMailInput {
                 reservations: vec![binding(world, "42")],
@@ -362,7 +362,7 @@ mod tests {
     /// 寄售命令；原 owner 先于“可识别旧退款”。
     #[test]
     fn legacy_direct_mail_is_not_applicable_and_creates_no_command() {
-        let world = SettlementWorld::Main;
+        let world = World::Main;
         let refund = format!("[RTS] Auction buyer refund [{}]", Uuid::from_u128(77));
         let buyer_refund = EnvelopeObservation {
             legacy_auction_owner: Some(LegacyAuctionOwner::BuyerRefund),
@@ -415,7 +415,7 @@ mod tests {
     /// 不变量 6：疑似系统 RTS 只进共享隔离；预读定位到寄售原轮时才改交退件接管。
     #[test]
     fn suspected_rts_quarantines_and_a_located_origin_hands_over_to_return_acquisition() {
-        let world = SettlementWorld::Main;
+        let world = World::Main;
         for (subject, observation_system_rts) in [
             ("[RTS] unknown system subject", false),
             ("[rts] unknown system subject", false),
@@ -448,7 +448,7 @@ mod tests {
 
     #[test]
     fn accept_requires_signed_take_readiness() {
-        let world = SettlementWorld::Main;
+        let world = World::Main;
         let mail = message(world, "consign", "Seller");
         for (takeable, take_ready) in [(Some(true), false), (Some(false), true), (None, true)] {
             let command = first(plan(ConsignmentMailInput {
@@ -472,7 +472,7 @@ mod tests {
     /// 摘要（同 ID 冲突，不写第二份终局）；已有决定只恢复，不另定处置。
     #[test]
     fn same_key_keeps_one_command_id_and_an_existing_decision_only_recovers() {
-        let world = SettlementWorld::Main;
+        let world = World::Main;
         let mail = message(world, "consign", "Seller");
         let quarantined = EnvelopeObservation { unknown_attachment: true, ..holding(world, "42") };
         let original = first(plan(input(&mail, Some(key(world, "109")), quarantined.clone())));

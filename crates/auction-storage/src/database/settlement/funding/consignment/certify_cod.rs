@@ -5,7 +5,7 @@
 //! 或半笔收入。同一经济实收的重放与并发只读原结果，新增发行、转移、费用与下游工作全为零。
 
 use auction_application::settlement::{CertifyCod, CertifyReceipt, FundingError};
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::funding::{CodReceiptSplit, plan_cod_funding};
 use serde_json::json;
 use sqlx::Postgres;
@@ -283,7 +283,7 @@ async fn release_downstream(
     facts: &ReceiptFacts,
     obligations: &ContractObligations,
 ) -> Result<(), FundingError> {
-    let (SettlementWorld::Isekai, Some(true), Some(handoff)) =
+    let (World::Isekai, Some(true), Some(handoff)) =
         (command.world, facts.before_season_end, obligations.handoff)
     else {
         return Ok(());

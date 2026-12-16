@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_time::Timestamp;
 
 use crate::ports::core::ApplicationFuture;
@@ -40,7 +40,7 @@ auction_domain::closed_enum! {
 /// 数据库中的最后成功值，不能把失败读取伪装成零余额。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryHealthUpdate {
-    pub world: SettlementWorld,
+    pub world: World,
     pub balance_credits: Option<i64>,
     pub balance_observed_at: Option<Timestamp>,
     pub balance_status: RecoveryBalanceStatus,
@@ -119,7 +119,7 @@ pub trait RecoveryHealthStore: Send + Sync {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryHealthConfig {
-    pub worlds: Vec<SettlementWorld>,
+    pub worlds: Vec<World>,
     pub low_balance_threshold: i64,
     pub evidence_stale_after: Duration,
 }

@@ -107,14 +107,12 @@ impl LotWatchPmRuntime {
     /// 记录 PM 单项总预算耗尽；只读同步计数，不改变持久 fence。
     pub(crate) fn observe_budget(
         &self,
-        world: auction_domain::SettlementWorld,
+        world: auction_domain::World,
         phase: auction_application::external_metrics::ForumBudgetPhase,
     ) {
         let world = match world {
-            auction_domain::SettlementWorld::Main => {
-                auction_application::external_metrics::ForumWorld::Main
-            }
-            auction_domain::SettlementWorld::Isekai => {
+            auction_domain::World::Main => auction_application::external_metrics::ForumWorld::Main,
+            auction_domain::World::Isekai => {
                 auction_application::external_metrics::ForumWorld::Isekai
             }
         };
@@ -158,13 +156,11 @@ impl LotWatchPmRuntime {
                     if self.switches.external_access_paused() {
                         break;
                     }
-                    let available_worlds = [
-                        auction_domain::SettlementWorld::Main,
-                        auction_domain::SettlementWorld::Isekai,
-                    ]
-                    .into_iter()
-                    .filter(|world| self.sender.has_available_forum_credential(*world))
-                    .collect();
+                    let available_worlds =
+                        [auction_domain::World::Main, auction_domain::World::Isekai]
+                            .into_iter()
+                            .filter(|world| self.sender.has_available_forum_credential(*world))
+                            .collect();
                     let request = LotWatchPmClaimRequest {
                         worker_id: worker_id.clone(),
                         lease_seconds: self.lease_seconds,
@@ -240,7 +236,7 @@ async fn process_with_item_deadline(
     drain: &watch::Receiver<bool>,
     deadline: tokio::time::Instant,
     activity: &auction_application::operations::ExternalWriteActivity,
-    claimed_world: &std::sync::Mutex<Option<auction_domain::SettlementWorld>>,
+    claimed_world: &std::sync::Mutex<Option<auction_domain::World>>,
 ) -> Option<Result<(), auction_application::public::LotWatchError>> {
     let fence_started = std::sync::atomic::AtomicBool::new(false);
     let process = delivery::process(

@@ -7,7 +7,7 @@ use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, DispatchService,
 };
 use auction_application::settlement::{FundingCommitOutcome, FundingReconciliationReader};
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::dispatch::{
     AttemptKey, DispatchRoundKey, FrozenDispatchIdentity, dispatch_attempt_id, dispatch_round_id,
 };
@@ -98,7 +98,7 @@ async fn postgres_consignment_funding_check_cash_shortfall_writes_command_and_au
     let frozen_identity = FrozenDispatchIdentity {
         rights_holder_identity: "FakeSellerOne".to_owned(),
         bot_uid: "12345".to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         subject: "fake subject".to_owned(),
         template: "consignment_seller_payout".to_owned(),
         body_digest: [0xd1; 32],

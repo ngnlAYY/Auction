@@ -10,7 +10,7 @@ use auction_contracts::{
     RightClaimReceipt, RightKindV2, RightTargetV2, RightVerifiedGrant, RightViewV2,
 };
 use auction_domain::consignment::rights::{RightAction, RightKind, RightTarget, RightView};
-use auction_domain::{CommandId, SettlementWorld};
+use auction_domain::{CommandId, World};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
@@ -206,18 +206,18 @@ fn wire_version(version: u64) -> Result<i64, RightsRouteError> {
     Ok(version)
 }
 
-fn wire_world(world: SettlementWorld) -> ListingWorld {
+fn wire_world(world: World) -> ListingWorld {
     match world {
-        SettlementWorld::Main => ListingWorld::Main,
-        SettlementWorld::Isekai => ListingWorld::Isekai,
+        World::Main => ListingWorld::Main,
+        World::Isekai => ListingWorld::Isekai,
     }
 }
 
 /// 请求里的世界到领域世界。
-pub(super) fn domain_world(world: ListingWorld) -> SettlementWorld {
+pub(super) fn domain_world(world: ListingWorld) -> World {
     match world {
-        ListingWorld::Main => SettlementWorld::Main,
-        ListingWorld::Isekai => SettlementWorld::Isekai,
+        ListingWorld::Main => World::Main,
+        ListingWorld::Isekai => World::Isekai,
     }
 }
 

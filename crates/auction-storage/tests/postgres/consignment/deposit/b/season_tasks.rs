@@ -4,7 +4,7 @@ use auction_application::consignment::{
     SeasonNoticeKind, SeasonTaskStore, season_notice_delivery_command, season_notice_delivery_id,
     season_notice_work_id,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::{CalendarVersion, FrozenSeason};
 use auction_time::{SecondsFormat, Timestamp};
 use sqlx::AssertSqlSafe;
@@ -50,7 +50,7 @@ async fn seed_season(pool: &PgPool, season_id: &str, preclose: bool) -> SeasonFi
     SeasonFixture {
         id,
         season: FrozenSeason {
-            world: SettlementWorld::Isekai,
+            world: World::Isekai,
             season_id: season_id.to_owned(),
             start_utc: start,
             end_utc: end,
@@ -243,7 +243,7 @@ async fn postgres_consignment_season_window_freezes_once() {
     let end = Timestamp::parse_from_rfc3339("2026-11-01T07:00:00Z").expect("结束");
     let cutoff = Timestamp::parse_from_rfc3339("2026-10-29T07:00:00Z").expect("预停");
     let first = FrozenSeason {
-        world: SettlementWorld::Isekai,
+        world: World::Isekai,
         season_id: "2026-05-01".to_owned(),
         start_utc: start,
         end_utc: end,

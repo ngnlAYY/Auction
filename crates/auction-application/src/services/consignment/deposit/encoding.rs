@@ -587,8 +587,8 @@ fn write_text(output: &mut Vec<u8>, value: &str) {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::SettlementWorld;
     use auction_domain::UserId;
+    use auction_domain::World;
     use auction_domain::consignment::deposit::{
         EnvelopeCapabilities, EnvelopeDecision, EnvelopeItemKind, EnvelopeItemObservation,
         EnvelopeObservation, LockedEnvelopeFacts, MatchedDepositItem, QuarantineReason,
@@ -672,7 +672,7 @@ mod tests {
     }
 
     fn mail_key() -> OriginalMailKey {
-        OriginalMailKey::new("42", SettlementWorld::Main, "100").expect("测试原信键")
+        OriginalMailKey::new("42", World::Main, "100").expect("测试原信键")
     }
 
     fn equipment(eid: &str) -> ListingEquipmentIdentity {
@@ -687,7 +687,7 @@ mod tests {
             raw_eid: Some(eid.to_owned()),
             canonical_eid: Some(eid.to_owned()),
             amount: None,
-            world: Some(SettlementWorld::Main),
+            world: Some(World::Main),
             seller_user_id: Some(user(7)),
             tradeable: true,
             history_ok: true,
@@ -783,7 +783,7 @@ mod tests {
 
     fn season() -> FrozenSeason {
         FrozenSeason {
-            world: SettlementWorld::Isekai,
+            world: World::Isekai,
             season_id: "2026-11-01".to_owned(),
             start_utc: Timestamp::from_ymd_hms(2026, 11, 1, 7, 0, 0).expect("开始"),
             end_utc: Timestamp::from_ymd_hms(2027, 5, 1, 7, 0, 0).expect("结束"),

@@ -185,7 +185,7 @@ mod tests {
     };
     use auction_application::core::Clock;
     use auction_application::delivery::{DeliverySendCredentialBinding, DeliverySendExpectation};
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_time::Timestamp;
     use uuid::Uuid;
 
@@ -284,7 +284,7 @@ mod tests {
             delivery_id: Uuid::from_u128(0x100 + index),
             fence: 1,
             bot_uid: "100".to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             expectation: DeliverySendExpectation {
                 world_id: "main".to_owned(),
                 recipient: "Buyer".to_owned(),

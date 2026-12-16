@@ -6,7 +6,7 @@ use auction_application::forum::{
     ForumPublishedLayout, ForumPublishedThread, ForumRenderedPost, ForumRenderedThread,
     ForumSyncClaim,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::equipment::taxonomy::EquipmentCategory;
 pub(super) use auction_domain::valid_text;
 
@@ -91,8 +91,8 @@ pub(in crate::database::forum) fn valid_decimal_id(value: &str, maximum: usize) 
     auction_domain::valid_positive_decimal(value, maximum)
 }
 
-pub(super) fn parse_world(value: &str) -> Result<SettlementWorld, ApplicationError> {
-    SettlementWorld::from_name(value).ok_or_else(|| storage_error("论坛快照世界不在闭集内"))
+pub(super) fn parse_world(value: &str) -> Result<World, ApplicationError> {
+    World::from_name(value).ok_or_else(|| storage_error("论坛快照世界不在闭集内"))
 }
 
 /// 论坛可竞价代码与网站、邮件显示的代码共用领域前缀；论坛按代码定位竞价目标，

@@ -545,7 +545,7 @@ mod tests {
         let equipment = ListingEquipmentIdentity::new("main", "42").expect("已知装备身份");
         let mail_key = auction_domain::consignment::OriginalMailKey::new(
             "12345",
-            auction_domain::SettlementWorld::Main,
+            auction_domain::World::Main,
             "678",
         )
         .expect("规范原信键");

@@ -6,7 +6,7 @@
 //! recovery 的阶段名。阻断码只在撤销与退件阶段公开为“处理中”：付款提醒失败也会写它，但不影响
 //! 付款收口。任何未知原值都让判定失败关闭，不猜成相邻的正常阶段。
 
-use auction_domain::{SettlementObligationKind, SettlementObligationState, SettlementWorld};
+use auction_domain::{SettlementObligationKind, SettlementObligationState, World};
 use auction_time::Timestamp;
 
 use super::facts::{PublicFulfillmentLot, PublicFulfillmentObligation, PublicFulfillmentRecovery};
@@ -119,7 +119,7 @@ pub fn public_fulfillment_view(
     read_at: Timestamp,
 ) -> Result<PublicFulfillmentView, &'static str> {
     lot.validate()?;
-    let world = SettlementWorld::from_name(world_id).ok_or("公开履约场次世界不在闭集内")?;
+    let world = World::from_name(world_id).ok_or("公开履约场次世界不在闭集内")?;
     let sold = match lot.lot_status.as_str() {
         "sold" => true,
         "unsold" => false,
@@ -185,7 +185,7 @@ fn unsold_status(lot: &PublicFulfillmentLot, steps: &Steps) -> PublicFulfillment
 /// 成交 lot 依次判定：结算明细 → 装备损失 → 成交撤销 → 退件 → 付款 → 异世界交付 → 货款。
 fn sold_status(
     lot: &PublicFulfillmentLot,
-    world: SettlementWorld,
+    world: World,
     steps: &Steps,
     recovery: Option<&Recovery<'_>>,
     read_at: Timestamp,
@@ -221,7 +221,7 @@ fn sold_status(
         Phase::Pending => return PublicFulfillmentStatus::PaymentMailPending,
         Phase::Done => {}
     }
-    if world == SettlementWorld::Isekai {
+    if world == World::Isekai {
         match steps.handoff.map(|step| step.phase) {
             None => return PublicFulfillmentStatus::Unknown,
             Some(Phase::Hold) => return PublicFulfillmentStatus::HandoffOnHold,
@@ -245,7 +245,7 @@ fn sold_status(
 /// 成交撤销与退件阶段的状态；不在这两类时返回 `None`，交给付款与货款判定。
 fn recovery_status(
     recovery: &Recovery<'_>,
-    world: SettlementWorld,
+    world: World,
     steps: &Steps,
 ) -> Option<PublicFulfillmentStatus> {
     if let Some(resolution) = recovery.resolution {
@@ -256,14 +256,14 @@ fn recovery_status(
         Stage::RelistPending | Stage::Refunding => Some(PublicFulfillmentStatus::Unknown),
         Stage::Reclaiming => Some(if recovery.blocked() {
             PublicFulfillmentStatus::ReturnedOnHold
-        } else if world == SettlementWorld::Isekai
+        } else if world == World::Isekai
             && steps.payment(world).is_some_and(|payment| payment.phase == Phase::Done)
         {
             PublicFulfillmentStatus::HandoffReturnedByBuyer
         } else if recovery.facts.payment_defaulted {
             // 违约后收回的是 Bot 召回的付款邮件，不是买家退回，也不会重寄。
             PublicFulfillmentStatus::PaymentDefaulted
-        } else if world == SettlementWorld::Main
+        } else if world == World::Main
             && recovery.facts.cod_return_count >= recovery.facts.cod_return_limit
         {
             PublicFulfillmentStatus::CodReturnLimitReached
@@ -406,10 +406,10 @@ impl Steps {
     }
 
     /// 付款义务：主世界是装备 COD，异世界是主世界派发的载体 COD。
-    fn payment(&self, world: SettlementWorld) -> Option<Step> {
+    fn payment(&self, world: World) -> Option<Step> {
         match world {
-            SettlementWorld::Main => self.equipment_cod,
-            SettlementWorld::Isekai => self.payment_carrier,
+            World::Main => self.equipment_cod,
+            World::Isekai => self.payment_carrier,
         }
     }
 }

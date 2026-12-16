@@ -6,7 +6,7 @@ use auction_application::reconciliation::{
     AssetArmoryObservation, AssetReconciliationStore, CustodyMissingSample,
     CustodyReconciliationReport,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
 
@@ -17,7 +17,7 @@ use crate::support::TestDatabase;
 
 const FUTURE: &str = "transaction_timestamp() + interval '10 days'";
 
-fn observation(world: SettlementWorld, equipment_ids: &[&str]) -> AssetArmoryObservation {
+fn observation(world: World, equipment_ids: &[&str]) -> AssetArmoryObservation {
     AssetArmoryObservation {
         world,
         observed_at: Timestamp::now(),
@@ -34,10 +34,7 @@ async fn report(
     main: &[&str],
 ) -> CustodyReconciliationReport {
     let report = store
-        .reconcile_custody(vec![
-            observation(SettlementWorld::Isekai, isekai),
-            observation(SettlementWorld::Main, main),
-        ])
+        .reconcile_custody(vec![observation(World::Isekai, isekai), observation(World::Main, main)])
         .await
         .expect("生成装备持有报告");
     assert!(report.complete && report.failure_code.is_none(), "报告 SQL 必须执行成功");
@@ -123,7 +120,7 @@ async fn postgres_consignment_contract_graph_does_not_double_count_custody() {
 
     // 写入 Sale 图后义务带 custody_equipment_id、equipment_id 为空，义务分支不会再计一次，
     // 也不会因寄售义务（付款腿 ready）改变应持与原因。
-    runtime.write_graph(sale_graph(SettlementWorld::Main, 1000)).await.expect("写入合同图");
+    runtime.write_graph(sale_graph(World::Main, 1000)).await.expect("写入合同图");
     let after = report(&runtime, &[], &[]).await;
     assert_eq!(world(&after, "main"), (1, 1, sample("consignment_in_custody")));
 }

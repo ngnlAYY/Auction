@@ -74,7 +74,7 @@ pub(super) fn proof_digest(
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_time::Timestamp;
     use uuid::Uuid;
 
@@ -97,7 +97,7 @@ mod tests {
     fn proof_digest_matches_frozen_vectors() {
         let full = SettlementFulfillmentSentEvidence {
             external_mail_id: "9000001".to_owned(),
-            world: SettlementWorld::Isekai,
+            world: World::Isekai,
             recipient: "Sample".to_owned(),
             subject: "Auction delivery".to_owned(),
             remaining_credits: 1_250_000,
@@ -108,7 +108,7 @@ mod tests {
         };
         let minimal = SettlementFulfillmentSentEvidence {
             external_mail_id: String::new(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             subject: String::new(),
             remaining_credits: 0,
             cod_pending: 0,

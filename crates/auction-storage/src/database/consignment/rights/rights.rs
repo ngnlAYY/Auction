@@ -13,7 +13,7 @@ use auction_domain::consignment::rights::{
     RightAction, RightKind, RightTarget, RightView, SessionDigest,
 };
 use auction_domain::consignment::{parse_settlement_world, settlement_world_code};
-use auction_domain::{CommandId, SettlementWorld};
+use auction_domain::{CommandId, World};
 use auction_time::Timestamp;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -30,7 +30,7 @@ use super::{PgRightsStore, TxError, lock_key};
 pub(super) struct RightRow {
     pub(super) right_id: Uuid,
     pub(super) kind: RightKind,
-    pub(super) world: SettlementWorld,
+    pub(super) world: World,
     pub(super) frozen_identity: String,
     pub(super) target: RightTarget,
     pub(super) version: u64,

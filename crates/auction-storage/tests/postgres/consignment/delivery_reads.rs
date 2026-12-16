@@ -15,7 +15,7 @@ use auction_application::mail::{
     DispositionManifest, DispositionManifestAttachment, DispositionRetryReason,
     DispositionWorkClaim, DispositionWorkStore,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_storage::{DepositRepository, DepositSettings};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
@@ -109,7 +109,7 @@ async fn insert_prepared_via_release(
         attempt_count: 1,
         lease_until,
         manifest: DispositionManifest {
-            world: SettlementWorld::Main,
+            world: World::Main,
             external_mail_id: "555".to_owned(),
             sender: "FakeSender".to_owned(),
             recipient: "FakeBot".to_owned(),

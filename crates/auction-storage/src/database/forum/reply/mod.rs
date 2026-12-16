@@ -6,7 +6,7 @@ use auction_application::forum::{
     ForumCommandStart, ForumFixedPostContents, ForumLotTarget, ForumRenderedPost,
     ForumRenderedThread, ForumReplyIntake, ForumReplyStore, ForumReplyTopic, NotifySubscription,
 };
-use auction_domain::{AuctionId, LotId, SettlementWorld, UserId};
+use auction_domain::{AuctionId, LotId, UserId, World};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -50,7 +50,7 @@ impl ForumReplyStore for DatabaseStore {
         worker_id: String,
         now: Timestamp,
         lease_until: Timestamp,
-        available_worlds: Vec<SettlementWorld>,
+        available_worlds: Vec<World>,
         limit: u16,
     ) -> ApplicationFuture<'_, Vec<ForumReplyTopic>> {
         Box::pin(async move {
@@ -99,7 +99,7 @@ impl ForumReplyStore for DatabaseStore {
 
     fn resolve_bidder(
         &self,
-        world: SettlementWorld,
+        world: World,
         external_account_id: String,
         player_name: String,
     ) -> ApplicationFuture<'_, ForumBidderIdentity> {

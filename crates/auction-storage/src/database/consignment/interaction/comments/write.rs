@@ -439,7 +439,7 @@ async fn maybe_notify_recipient(
     tx: &mut DepositTransaction<'_, '_>,
     binding: &ThreadBinding,
     listing_id: Uuid,
-    world: auction_domain::SettlementWorld,
+    world: auction_domain::World,
     world_code: &str,
     external_equipment_id: &str,
     body: &str,

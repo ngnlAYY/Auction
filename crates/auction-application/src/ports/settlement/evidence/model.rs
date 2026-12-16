@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use auction_domain::{EquipmentId, SettlementWorld};
+use auction_domain::{EquipmentId, World};
 use auction_time::Timestamp;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -117,7 +117,7 @@ impl InternalEvidencePurpose {
 pub struct InternalEquipmentTarget {
     pub equipment_id: EquipmentId,
     pub external_equipment_id: String,
-    pub world: SettlementWorld,
+    pub world: World,
 }
 
 /// 只接受可信业务投影，不接受 URL、Cookie、声明姓名或声明现金。
@@ -125,7 +125,7 @@ pub struct InternalEquipmentTarget {
 pub struct InternalEvidenceRequest {
     pub operation_id: Uuid,
     pub purpose: InternalEvidencePurpose,
-    pub world: SettlementWorld,
+    pub world: World,
     pub equipment: Option<InternalEquipmentTarget>,
     pub observe_main_cash: bool,
     pub deadline: Instant,
@@ -154,7 +154,7 @@ pub struct MailAccountEvidenceBinding {
     pub runtime: MailRuntimeBinding,
     pub authenticated_uid: String,
     pub player_name: String,
-    pub world: SettlementWorld,
+    pub world: World,
     pub observed_at: Timestamp,
     pub protocol_version: &'static str,
     pub digest: [u8; 32],
@@ -303,7 +303,7 @@ impl SettlementInternalEvidenceSnapshot {
             && self.main_cash.as_ref().is_none_or(|value| {
                 value.binding.validate()
                     && self.identity.same_account(&value.binding)
-                    && value.binding.world == SettlementWorld::Main
+                    && value.binding.world == World::Main
                     && value.credits >= 0
                     && value.digest == value.compute_digest()
             })

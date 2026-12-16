@@ -5,7 +5,7 @@
 use auction_time::Timestamp;
 
 use crate::RecoveryPolicy;
-use crate::SettlementWorld;
+use crate::World;
 
 /// 恢复阶段闭集；与 `settlement_recoveries.stage` 的持久化取值一一对应，名称表由
 /// `stable_names!` 统一生成，未知阶段失败关闭、不做别名映射。完成态只由本模块的推进结果写入。
@@ -20,7 +20,7 @@ pub enum RecoveryStage {
 /// 一次推进所需的锁定事实；时间均已由调用方在同一事务内读取。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecoveryAdvanceFacts {
-    pub world: SettlementWorld,
+    pub world: World,
     pub stage: RecoveryStage,
     pub payment_satisfied: bool,
     pub payment_completed_at: Option<Timestamp>,
@@ -96,7 +96,7 @@ pub fn next_recovery_advance(
     if facts.stage == RecoveryStage::Completed {
         return Err(RecoveryAdvanceError::UnsupportedStage);
     }
-    if facts.world == SettlementWorld::Main && facts.stage == RecoveryStage::DeliveringEquipment {
+    if facts.world == World::Main && facts.stage == RecoveryStage::DeliveringEquipment {
         return Err(RecoveryAdvanceError::UnsupportedStage);
     }
     let completed = |at: Option<Timestamp>| {
@@ -107,17 +107,14 @@ pub fn next_recovery_advance(
         Ok(RecoveryAdvance::Completed { completed_at })
     };
     // 完成优先于阶段：付款履约已满足时，即便还停留在提醒阶段也直接结束。
-    if facts.world == SettlementWorld::Main && facts.payment_satisfied {
+    if facts.world == World::Main && facts.payment_satisfied {
         return completed(facts.payment_completed_at);
     }
-    if facts.world == SettlementWorld::Isekai
-        && facts.payment_satisfied
-        && facts.equipment_satisfied
-    {
+    if facts.world == World::Isekai && facts.payment_satisfied && facts.equipment_satisfied {
         return completed(facts.equipment_completed_at);
     }
     // 异世界付款已收但装备未交付：进入交付阶段，等待装备履约完成后结束。
-    if facts.world == SettlementWorld::Isekai && facts.payment_satisfied {
+    if facts.world == World::Isekai && facts.payment_satisfied {
         return Ok(RecoveryAdvance::DeliverEquipment);
     }
     if facts.stage != RecoveryStage::AwaitingPayment {
@@ -148,7 +145,7 @@ mod tests {
 
     fn facts() -> RecoveryAdvanceFacts {
         RecoveryAdvanceFacts {
-            world: SettlementWorld::Main,
+            world: World::Main,
             stage: RecoveryStage::AwaitingPayment,
             payment_satisfied: false,
             payment_completed_at: None,
@@ -196,7 +193,7 @@ mod tests {
     #[test]
     fn isekai_waits_for_equipment_and_completes_on_it() {
         let paid = RecoveryAdvanceFacts {
-            world: SettlementWorld::Isekai,
+            world: World::Isekai,
             payment_satisfied: true,
             payment_completed_at: Some(at(4)),
             ..facts()
@@ -300,7 +297,7 @@ mod tests {
         }
         // 异世界装备已交付但付款未到不能跳过付款。
         let isekai = RecoveryAdvanceFacts {
-            world: SettlementWorld::Isekai,
+            world: World::Isekai,
             stage: RecoveryStage::DeliveringEquipment,
             ..facts()
         };

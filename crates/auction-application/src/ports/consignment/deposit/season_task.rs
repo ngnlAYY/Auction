@@ -5,8 +5,8 @@
 //! 也在这里定义一次，存储适配器与测试共用。
 
 use auction_domain::CommandId;
-use auction_domain::SettlementWorld;
 use auction_domain::UserId;
+use auction_domain::World;
 use auction_domain::consignment::FrozenSeason;
 use auction_time::SecondsFormat;
 use uuid::Uuid;
@@ -133,7 +133,7 @@ pub fn season_notice_delivery_command(
     notice_id: Uuid,
     seller_name: &str,
 ) -> Result<SeasonNoticeDeliveryCommand, ConsignmentError> {
-    if season.world != SettlementWorld::Isekai
+    if season.world != World::Isekai
         || notice_id.is_nil()
         || !auction_domain::valid_text(seller_name, 256)
     {
@@ -181,7 +181,7 @@ pub fn season_notice_delivery_command(
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_domain::consignment::{CalendarVersion, FrozenSeason};
     use auction_time::Timestamp;
 
@@ -192,7 +192,7 @@ mod tests {
 
     fn season() -> FrozenSeason {
         FrozenSeason {
-            world: SettlementWorld::Isekai,
+            world: World::Isekai,
             season_id: "2026-11-01".to_owned(),
             start_utc: Timestamp::parse_from_rfc3339("2026-05-01T09:00:00Z").expect("开始"),
             end_utc: Timestamp::parse_from_rfc3339("2026-11-01T09:00:00Z").expect("结束"),

@@ -5,7 +5,7 @@
 //! Take 的证明与消费），本端口既不写证据，也不产生任何起写或外写许可（不变量 4）。工作、租约 / fence、
 //! 领取快照、完成时刻与结果都持久（不变量 5）。
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::returns::ReturnLeg;
 use auction_time::Timestamp;
@@ -52,7 +52,7 @@ pub struct RecheckDispatchAttempt {
     /// 起写时的 fence。
     pub fence: u64,
     pub bot_uid: String,
-    pub world: SettlementWorld,
+    pub world: World,
     /// 起写时冻结的 Send 身份（收件人、主题、正文摘要、金额、装备与凭据绑定）。
     pub expectation: DeliverySendExpectation,
     /// Sent 核对基线：起写事务冻结的 `sending_at`，Sent 列表只在它之后查找。

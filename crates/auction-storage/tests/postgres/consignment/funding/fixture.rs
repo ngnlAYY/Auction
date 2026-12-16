@@ -12,7 +12,7 @@ use auction_application::settlement::{
 };
 use auction_domain::consignment::dispatch::AttemptKey;
 use auction_domain::consignment::funding::{BlockedLeg, FundingMode, OpeningBlock};
-use auction_domain::{DeliveryId, SettlementWorld};
+use auction_domain::{DeliveryId, World};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
@@ -233,7 +233,7 @@ pub async fn reconcile_with_cash(
         runtime: MailRuntimeBinding { generation },
         authenticated_uid: uid.to_owned(),
         player_name: "Fake Bot".to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         observed_at: observed,
         protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
         digest: [0; 32],
@@ -307,7 +307,7 @@ pub async fn make_cash_evidence(
         runtime: MailRuntimeBinding { generation },
         authenticated_uid: UID.to_owned(),
         player_name: "Fake Bot".to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         observed_at: observed,
         protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
         digest: [0; 32],

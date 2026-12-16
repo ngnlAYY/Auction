@@ -316,7 +316,7 @@ mod tests {
         PreparedMailEvidence,
     };
     use auction_application::settlement::{MailAccountEvidenceBinding, MailRuntimeBinding};
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_domain::consignment::OriginalMailKey;
     use auction_domain::consignment::deposit::{
         EnvelopeCapabilities, EnvelopeObservation, LegacyReturnEvidence, SenderIdentity,
@@ -563,7 +563,7 @@ mod tests {
                 runtime: MailRuntimeBinding { generation: 1 },
                 authenticated_uid: "12345".to_owned(),
                 player_name: "FakeBot".to_owned(),
-                world: SettlementWorld::Main,
+                world: World::Main,
                 observed_at: Timestamp::UNIX_EPOCH,
                 protocol_version: "",
                 digest: [1; 32],

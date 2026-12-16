@@ -8,7 +8,7 @@ use auction_domain::consignment::deposit::{
     ReservationState, SenderIdentity,
 };
 use auction_domain::consignment::{ListingVersion, OriginalMailKey};
-use auction_domain::{CommandId, SettlementWorld, UserId};
+use auction_domain::{CommandId, UserId, World};
 use auction_storage::{DepositRepository, DepositSettings};
 use auction_time::{SecondsFormat, Timestamp};
 use sqlx::PgPool;
@@ -49,7 +49,7 @@ pub(super) fn repository(store: auction_storage::DatabaseStore) -> DepositReposi
 }
 
 fn key() -> OriginalMailKey {
-    OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键")
+    OriginalMailKey::new("12345", World::Main, "555").expect("原信键")
 }
 
 pub(super) fn accepted_command(
@@ -98,7 +98,7 @@ pub(super) fn accepted_command(
                     raw_eid: Some("42".to_owned()),
                     canonical_eid: Some("42".to_owned()),
                     amount: None,
-                    world: Some(SettlementWorld::Main),
+                    world: Some(World::Main),
                     seller_user_id: Some(UserId::from_uuid(Uuid::parse_str(USER_1).expect("卖家"))),
                     tradeable: true,
                     history_ok: true,

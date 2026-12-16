@@ -1,7 +1,7 @@
 //! 结算履约行映射、枚举转换和错误校验。
 
 use auction_application::settlement::SettlementFulfillmentClaim;
-use auction_domain::{SettlementObligationKind, SettlementWorld};
+use auction_domain::{SettlementObligationKind, World};
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
@@ -125,8 +125,8 @@ pub(super) fn request_hash_from_optional(
 
 pub(super) fn settlement_world(
     value: String,
-) -> Result<SettlementWorld, auction_application::core::RepositoryError> {
-    SettlementWorld::from_name(&value).ok_or_else(|| repository_error("结算履约世界标识无效"))
+) -> Result<World, auction_application::core::RepositoryError> {
+    World::from_name(&value).ok_or_else(|| repository_error("结算履约世界标识无效"))
 }
 
 pub(super) fn fulfillment_delivery_status(

@@ -9,7 +9,7 @@
 //! 余额观察的货款与退款不再计入应付；寄出后履约转人工核对或失败的另列为“在途待核对”，不重新
 //! 计入待付或应在 Armory。v1 报告没有这些字段，读取时按 0/空列表补齐，不重算历史报告。
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -19,7 +19,7 @@ use crate::ports::core::ApplicationFuture;
 /// 一次 Armory 只读观察；`complete` 为 false 时不参与差异结论。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssetArmoryObservation {
-    pub world: SettlementWorld,
+    pub world: World,
     pub observed_at: Timestamp,
     /// 七个 organize 分类中观察到的外部装备 ID 并集；由观察方去重。
     pub equipment_ids: Vec<String>,
@@ -230,7 +230,7 @@ pub trait AssetReconciliationStore: Send + Sync {
 pub trait AssetInventoryReader: Send + Sync {
     fn read_inventory(
         &self,
-        world: SettlementWorld,
+        world: World,
         observed_at: Timestamp,
     ) -> ApplicationFuture<'_, AssetArmoryObservation>;
 }
@@ -238,7 +238,7 @@ pub trait AssetInventoryReader: Send + Sync {
 /// 对账观察的 world 闭集；顺序参与报告字段顺序，必须稳定。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssetReconciliationConfig {
-    pub worlds: Vec<SettlementWorld>,
+    pub worlds: Vec<World>,
     /// 余额证据在报告时的最大可信年龄；必须与 Worker recovery 的有效配置一致。
     pub balance_evidence_max_age_seconds: u64,
 }
@@ -248,10 +248,7 @@ impl AssetReconciliationConfig {
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.worlds.is_empty()
             || self.worlds.len() > 2
-            || self
-                .worlds
-                .iter()
-                .any(|world| !matches!(world, SettlementWorld::Main | SettlementWorld::Isekai))
+            || self.worlds.iter().any(|world| !matches!(world, World::Main | World::Isekai))
             || self.worlds.windows(2).any(|pair| pair[0].as_str() >= pair[1].as_str())
         {
             return Err("资产对账 world 配置无效");
@@ -276,13 +273,13 @@ pub struct AssetReconciliationOutcome {
 mod tests {
     use auction_time::Timestamp;
 
-    use super::{AssetArmoryObservation, SettlementWorld};
+    use super::{AssetArmoryObservation, World};
 
     // 不变量 6：不合法观察（乱序/重复 ID、超限、完整性与失败码矛盾）不得进入报告。
     #[test]
     fn armory_observation_validation_fails_closed() {
         let ok = AssetArmoryObservation {
-            world: SettlementWorld::Main,
+            world: World::Main,
             observed_at: Timestamp::from_ymd_hms(2026, 11, 1, 0, 0, 0).expect("time"),
             equipment_ids: vec!["10".to_owned(), "11".to_owned()],
             complete: true,

@@ -9,21 +9,21 @@ use auction_application::reconciliation::{
 use auction_application::recovery::{RecoveryHealthConfig, RecoveryHealthService};
 use auction_application::settlement::SettlementFulfillmentEvidenceReader;
 use auction_config::AppConfig;
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_jobs::{AssetReconciliationRuntime, RecoveryHealthRuntime};
 use auction_storage::DatabaseStore;
 
 /// 启用 MoogleMail 时只观察已配置邮箱的世界；未启用时两个结算世界都参与健康投影。
-pub(super) fn recovery_worlds(config: &AppConfig) -> Vec<SettlementWorld> {
+pub(super) fn recovery_worlds(config: &AppConfig) -> Vec<World> {
     if config.worker.mooglemail.enabled {
         config
             .worker
             .mooglemail
             .configured_mailboxes()
-            .filter_map(|(world_id, _)| SettlementWorld::from_name(world_id))
+            .filter_map(|(world_id, _)| World::from_name(world_id))
             .collect()
     } else {
-        vec![SettlementWorld::Main, SettlementWorld::Isekai]
+        vec![World::Main, World::Isekai]
     }
 }
 
@@ -32,7 +32,7 @@ pub(super) fn recovery_health_runtime(
     config: &AppConfig,
     store: &Arc<DatabaseStore>,
     balance_reader: Option<Arc<dyn SettlementFulfillmentEvidenceReader>>,
-    worlds: &[SettlementWorld],
+    worlds: &[World],
 ) -> anyhow::Result<RecoveryHealthRuntime> {
     let Some(balance_reader) = balance_reader else {
         anyhow::bail!("PostgreSQL recovery health 缺少 Balance 读取端口")
@@ -61,7 +61,7 @@ pub(super) fn asset_reconciliation_runtime(
     config: &AppConfig,
     store: &Arc<DatabaseStore>,
     inventory_reader: Option<Arc<dyn AssetInventoryReader>>,
-    worlds: &[SettlementWorld],
+    worlds: &[World],
 ) -> anyhow::Result<Option<AssetReconciliationRuntime>> {
     let Some(inventory_reader) = inventory_reader else {
         return Ok(None);

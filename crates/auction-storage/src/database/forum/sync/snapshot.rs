@@ -6,7 +6,7 @@ use auction_application::forum::{
     ForumAuctionSnapshot, ForumCurrentBidSource, ForumLotSnapshot, ForumSyncClaim,
 };
 use auction_application::public::PublicEquipmentLinkTarget;
-use auction_domain::{AuctionId, AuctionStatus, EquipmentId, SettlementWorld};
+use auction_domain::{AuctionId, AuctionStatus, EquipmentId, World};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -314,7 +314,7 @@ async fn read_snapshot(
     Ok(snapshot)
 }
 
-fn public_auction_path(world: SettlementWorld, auction_id: Uuid) -> String {
+fn public_auction_path(world: World, auction_id: Uuid) -> String {
     let world_name = world.as_str();
     if world_name == "main" {
         format!("/?auction={auction_id}")
@@ -323,10 +323,10 @@ fn public_auction_path(world: SettlementWorld, auction_id: Uuid) -> String {
     }
 }
 
-fn projected_game_equipment_url(world: SettlementWorld, external_equipment_id: &str) -> String {
+fn projected_game_equipment_url(world: World, external_equipment_id: &str) -> String {
     let prefix = match world {
-        SettlementWorld::Main => "https://hentaiverse.org/equip/",
-        SettlementWorld::Isekai => "https://hentaiverse.org/isekai/equip/",
+        World::Main => "https://hentaiverse.org/equip/",
+        World::Isekai => "https://hentaiverse.org/isekai/equip/",
     };
     format!("{prefix}{external_equipment_id}")
 }

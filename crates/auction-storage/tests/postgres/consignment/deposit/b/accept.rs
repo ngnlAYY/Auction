@@ -3,7 +3,7 @@
 use auction_application::consignment::{ConsignmentError, DepositBusinessRejection};
 use auction_domain::consignment::deposit::MatchedDepositItem;
 use auction_domain::consignment::{ListingEquipmentIdentity, ListingVersion, OriginalMailKey};
-use auction_domain::{SettlementWorld, UserId};
+use auction_domain::{UserId, World};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -157,7 +157,7 @@ async fn postgres_accept_items_transitions_real_awaiting_deposit_and_returns_wri
         .test_accept_items_at(
             parse_uuid(DECIDE),
             parse_uuid(DECISION),
-            OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键"),
+            OriginalMailKey::new("12345", World::Main, "555").expect("原信键"),
             vec![item(1, parse_uuid(LISTING), "42", parse_uuid(RESERVATION))],
             at("2026-01-01T03:00:00Z"),
         )
@@ -207,7 +207,7 @@ async fn postgres_accept_items_rejects_exact_reservation_expiry_with_zero_facts(
         .test_accept_items_at(
             parse_uuid(DECIDE),
             parse_uuid(DECISION),
-            OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键"),
+            OriginalMailKey::new("12345", World::Main, "555").expect("原信键"),
             vec![item(1, parse_uuid(LISTING), "42", parse_uuid(RESERVATION))],
             at("2026-01-01T12:00:00Z"),
         )
@@ -252,7 +252,7 @@ async fn postgres_accept_items_accepts_one_microsecond_before_reservation_expiry
         .test_accept_items_at(
             parse_uuid(DECIDE),
             parse_uuid(DECISION),
-            OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键"),
+            OriginalMailKey::new("12345", World::Main, "555").expect("原信键"),
             vec![item(1, parse_uuid(LISTING), "42", parse_uuid(RESERVATION))],
             at("2026-01-01T12:00:00Z")
                 .checked_add_signed(auction_time::Duration::microseconds(-1))
@@ -274,7 +274,7 @@ async fn postgres_accept_items_rolls_back_first_item_when_late_item_fails() {
         .test_accept_items_at(
             parse_uuid(DECIDE),
             parse_uuid(DECISION),
-            OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键"),
+            OriginalMailKey::new("12345", World::Main, "555").expect("原信键"),
             vec![
                 item(1, parse_uuid(LISTING), "42", parse_uuid(RESERVATION)),
                 MatchedDepositItem {

@@ -18,7 +18,7 @@ use auction_domain::consignment::{
     ConsignmentSalePolicy, FeeBps, FundingAccountingMode, ListingPrice, ListingVersion,
     SaleFundingFreeze, SaleTerms, SaleTermsInput, build_consignment_obligations,
 };
-use auction_domain::{CommandId, ConsignmentContractId, SettlementId, SettlementWorld, UserId};
+use auction_domain::{CommandId, ConsignmentContractId, SettlementId, UserId, World};
 use auction_jobs::consignment::{
     DispatchExecution, DispatchLease, DispatchTransport, DispatchWork, PreparedDispatch,
     SentObservation,
@@ -158,7 +158,7 @@ pub(super) fn frozen(cod: i64) -> FrozenDispatchIdentity {
         // 首轮 COD 的权利人是受益买方：起写授权核对轮上冻结的权利人与合同冻结买方一致。
         rights_holder_identity: "FakeSellerTwo".to_owned(),
         bot_uid: BOT_UID.to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         subject: "fake subject".to_owned(),
         template: "consignment_cod".to_owned(),
         body_digest: [0xd1; 32],
@@ -179,7 +179,7 @@ pub(super) fn sale_graph() -> ConsignmentObligationGraph {
         position_id: uuid(POSITION),
         generation: 1,
         custody_equipment_id: uuid(ASSET),
-        world: SettlementWorld::Main,
+        world: World::Main,
         canonical_eid: "42".to_owned(),
         season_window_id: None,
         seller_user_id: UserId::from_uuid(uuid(USER_1)),

@@ -12,7 +12,7 @@ use auction_application::consignment::{
 };
 use auction_domain::consignment::deposit::{AdminAction, PositionState, SellerAction};
 use auction_domain::consignment::{ListingPrice, ListingState};
-use auction_domain::{SettlementWorld, UserId};
+use auction_domain::{UserId, World};
 use auction_storage::{DepositRepository, DepositSettings};
 use uuid::Uuid;
 
@@ -142,8 +142,7 @@ async fn fixture(shape: Shape) -> Fixture {
         Shape::AwaitingDeposit | Shape::Closed => {
             let listing = Uuid::parse_str(helpers::LISTING).expect("固定挂单");
             let maintenance = database.maintenance_store().await.expect("维护连接");
-            helpers::seed_listing(maintenance.postgres_pool(), listing, SettlementWorld::Main)
-                .await;
+            helpers::seed_listing(maintenance.postgres_pool(), listing, World::Main).await;
             seed_mail_ready(maintenance.postgres_pool()).await;
             listing
         }

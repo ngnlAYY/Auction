@@ -18,7 +18,7 @@ use auction_contracts::{
 };
 use auction_domain::consignment::ListingMode;
 use auction_domain::consignment::ListingState;
-use auction_domain::{CommandId, SettlementWorld, UserId};
+use auction_domain::{CommandId, UserId, World};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::rejection::PathRejection;
@@ -364,10 +364,10 @@ fn wire_mode(mode: ListingMode) -> Result<auction_contracts::ListingMode, Consig
     })
 }
 
-fn wire_world(world: SettlementWorld) -> ListingWorld {
+fn wire_world(world: World) -> ListingWorld {
     match world {
-        SettlementWorld::Main => ListingWorld::Main,
-        SettlementWorld::Isekai => ListingWorld::Isekai,
+        World::Main => ListingWorld::Main,
+        World::Isekai => ListingWorld::Isekai,
     }
 }
 

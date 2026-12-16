@@ -14,7 +14,7 @@ use super::deposit::PositionState;
 use super::errors::ListingError;
 use super::purchase::{PurchaseFacts, PurchaseFunding, PurchaseGrant, PurchaseParty};
 use super::{ListingMode, ListingPrice, ListingState, PRICING_VERSION, SeasonState, quote_v1};
-use crate::SettlementWorld;
+use crate::World;
 
 /// 默认砍价有效时长（72 小时）。
 pub const OFFER_TTL: Duration = Duration::hours(72);
@@ -372,11 +372,10 @@ fn party_may_trade(party: &PurchaseParty) -> bool {
     party.active && party.eligible
 }
 
-fn season_allows_sale(world: SettlementWorld, season: SeasonState) -> bool {
+fn season_allows_sale(world: World, season: SeasonState) -> bool {
     matches!(
         (world, season),
-        (SettlementWorld::Main, SeasonState::NotSeasonal)
-            | (SettlementWorld::Isekai, SeasonState::Open)
+        (World::Main, SeasonState::NotSeasonal) | (World::Isekai, SeasonState::Open)
     )
 }
 
@@ -398,7 +397,7 @@ mod tests {
         FeeBps, FundingAccountingMode, ListingMode, ListingPrice, ListingState, ListingVersion,
         PRICING_VERSION, SaleFundingFreeze, SeasonState,
     };
-    use crate::{SettlementWorld, UserId};
+    use crate::{UserId, World};
 
     fn party(id: u128, eligible: bool) -> PurchaseParty {
         PurchaseParty {
@@ -467,7 +466,7 @@ mod tests {
                 state: ListingState::Available,
                 version: ListingVersion::new(3).unwrap(),
                 price: ListingPrice::new(1_000).unwrap(),
-                world: SettlementWorld::Main,
+                world: World::Main,
                 mode: ListingMode::Consigned,
                 fee_bps: FeeBps::new(500).unwrap(),
                 pricing_version: PRICING_VERSION,

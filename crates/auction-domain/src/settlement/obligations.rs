@@ -2,8 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{SettlementAmount, SettlementWorld};
-use crate::{AuctionId, DomainError, EquipmentId, LotId, SettlementId, SubmissionId, UserId};
+use super::SettlementAmount;
+use crate::{
+    AuctionId, DomainError, EquipmentId, LotId, SettlementId, SubmissionId, UserId, World,
+};
 
 /// 拍卖 owner 保存的后续业务责任种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,7 +35,7 @@ pub struct SettlementObligation {
     pub lot_id: LotId,
     pub origin_command_id: crate::CommandId,
     pub policy_version: u32,
-    pub world: SettlementWorld,
+    pub world: World,
     pub kind: SettlementObligationKind,
     pub state: SettlementObligationState,
     pub state_version: u64,
@@ -86,7 +88,7 @@ impl SettlementObligation {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ObligationShape {
     pub kind: SettlementObligationKind,
-    pub world: SettlementWorld,
+    pub world: World,
     pub state: SettlementObligationState,
     pub has_user: bool,
     pub has_identity: bool,
@@ -104,7 +106,7 @@ pub(crate) fn validate_obligation_shape(shape: ObligationShape) -> Result<(), Do
     let ObligationShape { has_user, has_identity, prerequisite_present, .. } = shape;
     match shape.kind {
         SettlementObligationKind::WinnerEquipmentCod => {
-            if shape.world != SettlementWorld::Main
+            if shape.world != World::Main
                 || shape.state != SettlementObligationState::Ready
                 || !has_user
                 || shape.amount.value() == 0
@@ -115,7 +117,7 @@ pub(crate) fn validate_obligation_shape(shape: ObligationShape) -> Result<(), Do
             }
         }
         SettlementObligationKind::WinnerPaymentCarrierCod => {
-            if shape.world != SettlementWorld::Isekai
+            if shape.world != World::Isekai
                 || shape.state != SettlementObligationState::Ready
                 || !has_user
                 || shape.amount.value() == 0
@@ -128,7 +130,7 @@ pub(crate) fn validate_obligation_shape(shape: ObligationShape) -> Result<(), Do
             }
         }
         SettlementObligationKind::WinnerEquipmentHandoff => {
-            if shape.world != SettlementWorld::Isekai
+            if shape.world != World::Isekai
                 || !matches!(
                     shape.state,
                     SettlementObligationState::Ready | SettlementObligationState::Blocked

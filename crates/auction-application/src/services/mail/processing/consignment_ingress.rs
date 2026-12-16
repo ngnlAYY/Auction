@@ -283,7 +283,7 @@ impl ConsignmentIngressService {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_domain::consignment::OriginalMailKey;
     use auction_domain::consignment::deposit::{
         EnvelopeCapabilities, EnvelopeObservation, LegacyReturnEvidence, SenderIdentity,
@@ -356,7 +356,7 @@ mod tests {
             runtime: MailRuntimeBinding { generation: 1 },
             authenticated_uid: "99887766".to_owned(),
             player_name: "FakeBot".to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             observed_at: now,
             protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
             digest: [0; 32],
@@ -479,7 +479,7 @@ mod tests {
                 runtime: MailRuntimeBinding { generation: 1 },
                 authenticated_uid: "99887766".to_owned(),
                 player_name: "BotPlayerSecret".to_owned(),
-                world: SettlementWorld::Main,
+                world: World::Main,
                 observed_at: now,
                 protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
                 digest: [3; 32],

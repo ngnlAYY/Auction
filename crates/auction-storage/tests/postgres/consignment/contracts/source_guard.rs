@@ -7,7 +7,7 @@ use std::sync::Arc;
 use auction_application::consignment::LegacyAuctionOwnerResolver;
 use auction_application::recovery::RecoveryWorkStore;
 use auction_application::settlement::SettlementFulfillmentStore;
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{EnvelopeObservation, SenderIdentity};
 use auction_storage::{DepositRepository, DepositSettings};
@@ -95,7 +95,7 @@ pub(in crate::consignment) async fn insert_system_return(
     }))
     .run(pool, "写入系统退件观察")
     .await;
-    (OriginalMailKey::new(BOT_UID, SettlementWorld::Main, &mid).unwrap(), observation)
+    (OriginalMailKey::new(BOT_UID, World::Main, &mid).unwrap(), observation)
 }
 
 /// 寄售义务 ID 不会被拍卖 owner 判定接收：寄售规范主题、以及套着拍卖主题的寄售义务 ID

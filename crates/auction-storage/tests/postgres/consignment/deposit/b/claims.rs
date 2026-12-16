@@ -3,7 +3,7 @@
 use auction_application::consignment::ReservationStore;
 use auction_domain::consignment::deposit::MatchedDepositItem;
 use auction_domain::consignment::{ListingEquipmentIdentity, ListingVersion, OriginalMailKey};
-use auction_domain::{SettlementWorld, UserId};
+use auction_domain::{UserId, World};
 use uuid::Uuid;
 
 use super::super::lot_guard::{insert_equipment, seed_auction};
@@ -59,7 +59,7 @@ async fn postgres_reservation_transfers_claim_to_position_without_gap() {
         .test_accept_items_at(
             parse_uuid(DECIDE),
             parse_uuid(DECISION),
-            OriginalMailKey::new("12345", SettlementWorld::Main, "555").expect("原信键"),
+            OriginalMailKey::new("12345", World::Main, "555").expect("原信键"),
             vec![item()],
             auction_time::Timestamp::parse_from_rfc3339(ACCEPTED).expect("接受时刻"),
         )

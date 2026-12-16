@@ -13,7 +13,7 @@ use auction_application::consignment::{
     season_notice_delivery_command,
 };
 use auction_application::core::Clock;
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::{ConsignmentCalendar, FrozenSeason};
 use auction_observability::WorkerResult;
 use tokio::sync::watch;
@@ -232,9 +232,7 @@ impl SeasonTaskRuntime {
             }
             return Ok(false);
         }
-        self.commands
-            .close_season(season.clone(), SeasonCloseTarget::World(SettlementWorld::Isekai))
-            .await?;
+        self.commands.close_season(season.clone(), SeasonCloseTarget::World(World::Isekai)).await?;
         log.lock().unwrap_or_else(PoisonError::into_inner).mark_closed(season_id);
         Ok(true)
     }

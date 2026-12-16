@@ -9,7 +9,7 @@ use auction_domain::consignment::rights::{
     ChallengeCode, LocatorDigest, RightAction, RightSessionToken, RightView, RightsError,
     SessionDigest,
 };
-use auction_domain::{CommandId, SettlementWorld};
+use auction_domain::{CommandId, World};
 use auction_time::Timestamp;
 use thiserror::Error;
 use uuid::Uuid;
@@ -129,7 +129,7 @@ pub struct LocateRightCommand {
     pub browser: BrowserBinding,
     pub client_ip: IpAddr,
     pub game_identity: GameIdentity,
-    pub world: SettlementWorld,
+    pub world: World,
     /// 规范摘要，绑定浏览器与全部输入。
     pub request_hash: RequestHash,
 }

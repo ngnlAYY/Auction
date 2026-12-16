@@ -133,8 +133,8 @@ async fn advance_postgres_once(
     // 阶段推进只在领域层判定；这里只负责把锁定行投影成事实并执行结果分支。
     let facts = auction_domain::RecoveryAdvanceFacts {
         world: match row.world_id.as_str() {
-            "main" => auction_domain::SettlementWorld::Main,
-            "isekai" => auction_domain::SettlementWorld::Isekai,
+            "main" => auction_domain::World::Main,
+            "isekai" => auction_domain::World::Isekai,
             _ => return Err(repository_error("recovery world 不受支持").into()),
         },
         stage: auction_domain::RecoveryStage::from_name(&row.stage)

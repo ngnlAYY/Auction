@@ -5,7 +5,7 @@ use auction_application::settlement::{
     CertifyCod, CodLeg, DispatchFreeze, FreshCashObservation, FundingMutation, ReceiptKey,
     RegisterOpeningAttribution,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::funding::{FundingMode, OpeningSlice};
 use auction_domain::consignment::{ListingPrice, ListingQuote};
 use auction_time::{Duration, Timestamp};
@@ -212,7 +212,7 @@ pub fn certify(byte: u8, attribution: Option<Uuid>) -> CertifyCod {
         payment_obligation_id: id(OBLIGATION_1),
         original_delivery_id: id(PAY_DELIVERY),
         receipt: receipt_key(),
-        world: SettlementWorld::Isekai,
+        world: World::Isekai,
         mode: FundingMode::StrictCash,
         price: ListingPrice::new(PRICE).expect("夹具价格"),
         quote: ListingQuote { fee: 5, seller_amount: 96 },

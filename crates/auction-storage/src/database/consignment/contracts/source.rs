@@ -9,7 +9,7 @@ use auction_domain::consignment::{
 };
 use auction_domain::{
     CommandId, ConsignmentContractId, SettlementAmount, SettlementId, SettlementObligationKind,
-    SettlementObligationState, SettlementWorld, UserId,
+    SettlementObligationState, UserId, World,
 };
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
@@ -39,14 +39,11 @@ fn corrupt_with<E: std::fmt::Display>(reason: &'static str) -> impl FnOnce(E) ->
 }
 
 /// carrier、卖款与退款在 main 派发，其余在义务世界；与图写入的初始履约行同一规则。
-pub(super) const fn dispatch_world_for(
-    kind: SettlementObligationKind,
-    world: SettlementWorld,
-) -> SettlementWorld {
+pub(super) const fn dispatch_world_for(kind: SettlementObligationKind, world: World) -> World {
     match kind {
         SettlementObligationKind::WinnerPaymentCarrierCod
         | SettlementObligationKind::SellerPayout
-        | SettlementObligationKind::BuyerRefund => SettlementWorld::Main,
+        | SettlementObligationKind::BuyerRefund => World::Main,
         _ => world,
     }
 }
@@ -75,7 +72,7 @@ fn obligation_from_row(row: &PgRow) -> Result<ConsignmentObligation, SourceLoadE
     let state: String = row.try_get("business_state")?;
     let recipient_identity: Option<String> = row.try_get("recipient_game_identity")?;
     let (Some(world), Some(kind), Some(state), Some(contract_kind)) = (
-        SettlementWorld::from_name(&world),
+        World::from_name(&world),
         SettlementObligationKind::from_name(&kind),
         SettlementObligationState::from_name(&state),
         ConsignmentContractKind::parse(&contract_kind),
@@ -150,7 +147,7 @@ pub(super) async fn load_contract(
     let generation: i64 = head.try_get("generation")?;
     let (Some(kind), Some(world), Ok(generation)) = (
         ConsignmentContractKind::parse(&kind),
-        SettlementWorld::from_name(&world),
+        World::from_name(&world),
         u64::try_from(generation),
     ) else {
         return Err(SourceLoadError::Corrupt);

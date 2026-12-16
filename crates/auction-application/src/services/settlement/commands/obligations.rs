@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use auction_domain::{
     AuctionId, CommandId, SettlementId, SettlementObligation, SettlementObligationKind,
-    SettlementObligationState, SettlementPlan, SettlementWorld, legacy_natural_key_uuid,
+    SettlementObligationState, SettlementPlan, World, legacy_natural_key_uuid,
 };
 
 use crate::ports::settlement::SettlementSnapshot;
@@ -81,8 +81,8 @@ fn for_each_obligation(
         };
 
         let payment_kind = match fact.world {
-            SettlementWorld::Main => SettlementObligationKind::WinnerEquipmentCod,
-            SettlementWorld::Isekai => SettlementObligationKind::WinnerPaymentCarrierCod,
+            World::Main => SettlementObligationKind::WinnerEquipmentCod,
+            World::Isekai => SettlementObligationKind::WinnerPaymentCarrierCod,
         };
         let payment_id = obligation_id(snapshot.auction_id, fact.lot_id, payment_kind.as_str());
         consume(SettlementObligation {
@@ -99,7 +99,7 @@ fn for_each_obligation(
             recipient_user_id: Some(winner_id),
             recipient_game_identity: String::new(),
             amount: line.buyer_amount,
-            carrier_credit: if fact.world == SettlementWorld::Isekai {
+            carrier_credit: if fact.world == World::Isekai {
                 snapshot.policy.isekai_carrier_credit
             } else {
                 0
@@ -109,7 +109,7 @@ fn for_each_obligation(
             prerequisite_id: None,
         });
 
-        let seller_prerequisite = if fact.world == SettlementWorld::Isekai {
+        let seller_prerequisite = if fact.world == World::Isekai {
             let handoff_id =
                 obligation_id(snapshot.auction_id, fact.lot_id, "winner_equipment_handoff");
             consume(SettlementObligation {

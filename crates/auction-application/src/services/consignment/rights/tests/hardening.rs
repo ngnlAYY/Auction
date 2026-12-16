@@ -1,6 +1,6 @@
 //! 受限权利返工回归：一次性消费、找回预算、找回与发码的命令幂等。
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::rights::{RightKind, format_session_token};
 
 use super::{LocateRightInput, block_on, browser, cmd, facts, harness, ip, random_locator};
@@ -10,8 +10,7 @@ use crate::ports::consignment::RightsStoreError;
 #[test]
 fn challenge_code_is_consumed_by_a_successful_verify() {
     let h = harness();
-    let (_, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    let (_, locator) = h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let issued = h.challenge(1, locator.as_str()).expect("发码");
     let code = h.store.open_notice_code(&h.store.notices()[0]).expect("解封");
     let first = h.verify(2, issued.challenge_id, &code).expect("首次核验");
@@ -36,7 +35,7 @@ fn locate(
         browser: browser(browser_seed),
         client_ip: ip(ip_seed),
         game_identity: name.to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
     }))
 }
 
@@ -44,7 +43,7 @@ fn locate(
 #[test]
 fn locate_is_limited_per_browser_and_per_ip() {
     let h = harness();
-    h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     for seed in 1..=10 {
         locate(&h, seed, 1, 1, "Alice").expect("预算内");
     }
@@ -64,8 +63,7 @@ fn locate_is_limited_per_browser_and_per_ip() {
 #[test]
 fn challenge_and_locate_replay_return_the_original_result() {
     let h = harness();
-    let (_, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    let (_, locator) = h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let first = h.challenge(1, locator.as_str()).expect("发码");
     let notices = h.store.notices().len();
     assert_eq!(h.challenge(1, locator.as_str()), Ok(first));
@@ -88,8 +86,7 @@ fn challenge_and_locate_replay_return_the_original_result() {
 #[test]
 fn claim_digest_ignores_the_session_token_and_missing_session_is_unauthenticated() {
     let h = harness();
-    let (_, locator) =
-        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    let (_, locator) = h.store.seed_right("Alice", World::Main, RightKind::ClaimEquipment, facts());
     let issued = h.challenge(1, locator.as_str()).expect("发码");
     let code = h.store.open_notice_code(&h.store.notices()[0]).expect("解封");
     let first = h.verify(2, issued.challenge_id, &code).expect("核验");

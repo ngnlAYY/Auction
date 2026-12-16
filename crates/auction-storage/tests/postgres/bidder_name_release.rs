@@ -12,7 +12,7 @@ use auction_application::forum::ForumReplyStore;
 use auction_application::recovery::{
     RecoveryCommandRepository, RecoveryConfirmationAction, RecoveryConfirmationCommand,
 };
-use auction_domain::{CommandId, SettlementId, SettlementWorld};
+use auction_domain::{CommandId, SettlementId, World};
 use auction_time::Timestamp;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -78,7 +78,7 @@ async fn postgres_release_name_then_forum_identity_registers() {
         .run(pool, "绑定论坛账号")
         .await;
     let rejected =
-        store.resolve_bidder(SettlementWorld::Main, "222".to_owned(), "takenname".to_owned()).await;
+        store.resolve_bidder(World::Main, "222".to_owned(), "takenname".to_owned()).await;
     assert!(matches!(rejected, Err(ApplicationError::ForumIdentityRejected(_))), "{rejected:?}");
 
     let command = rename_command(owner, "TakenNameOld", version(pool, owner).await, 1, true);
@@ -101,7 +101,7 @@ async fn postgres_release_name_then_forum_identity_registers() {
     assert_eq!(footprint(pool, owner).await, after_rename);
 
     let registered = store
-        .resolve_bidder(SettlementWorld::Main, "222".to_owned(), "takenname".to_owned())
+        .resolve_bidder(World::Main, "222".to_owned(), "takenname".to_owned())
         .await
         .expect("旧名释放后登记成功");
     let (new_name, forum_account_id): (String, Option<String>) =

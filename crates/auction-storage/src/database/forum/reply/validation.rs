@@ -2,7 +2,7 @@
 
 use auction_application::core::ApplicationError;
 use auction_application::forum::{ForumBidCommandRecord, ForumReplyTopic};
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 pub(super) use auction_domain::valid_text;
 use auction_time::Timestamp;
 
@@ -69,7 +69,7 @@ pub(super) fn valid_optional_text(value: &str, maximum: usize) -> bool {
 
 pub(super) use super::super::sync::validation::valid_decimal_id;
 
-pub(super) fn parse_world(value: &str) -> Result<SettlementWorld, ApplicationError> {
+pub(super) fn parse_world(value: &str) -> Result<World, ApplicationError> {
     super::super::sync::parse_world(value)
 }
 
@@ -78,7 +78,7 @@ mod tests {
     use auction_application::forum::{
         ForumCatalogLayout, ForumCatalogPage, ForumReplyPhase, ForumReplyTopic,
     };
-    use auction_domain::{AuctionId, SettlementWorld};
+    use auction_domain::{AuctionId, World};
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
 
@@ -87,7 +87,7 @@ mod tests {
     fn topic(now: Timestamp) -> ForumReplyTopic {
         ForumReplyTopic {
             auction_id: AuctionId::from_uuid(Uuid::from_u128(1)),
-            world: SettlementWorld::Main,
+            world: World::Main,
             reply_phase: ForumReplyPhase::Normal,
             thread_id: "1001".to_owned(),
             catalog_post_id: "2001".to_owned(),

@@ -4,8 +4,8 @@ use auction_application::consignment::{
     AdminFinalDecision, ConsignmentError, DepositBusinessRejection, ListingStateChange,
     ReleaseQuarantineCommand,
 };
-use auction_domain::SettlementWorld;
 use auction_domain::UserId;
+use auction_domain::World;
 use auction_domain::consignment::deposit::{
     AuctionRecoveryEvidence, AuctionRecoveryKind, AuctionReturnEvidence, AuctionReturnKind,
     EnvelopeItemKind, LegacyAuctionOwner, LockedReleaseFacts, MatchedDepositItem, ReleaseKind,
@@ -261,7 +261,7 @@ async fn sender_allowlisted(
 
 async fn readiness_row(
     connection: &mut PgConnection,
-    world: SettlementWorld,
+    world: World,
     now: Timestamp,
 ) -> Result<Option<(Uuid, bool)>, WriteError> {
     let row = sqlx::query(
@@ -278,10 +278,10 @@ async fn readiness_row(
 
 async fn season_acceptance_open(
     connection: &mut PgConnection,
-    world: SettlementWorld,
+    world: World,
     now: Timestamp,
 ) -> Result<bool, WriteError> {
-    if world == SettlementWorld::Main {
+    if world == World::Main {
         return Ok(true);
     }
     sqlx::query_scalar(

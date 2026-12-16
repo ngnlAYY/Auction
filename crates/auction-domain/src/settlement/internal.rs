@@ -1,6 +1,6 @@
 //! Bot 内部履约只选择原义务的执行方式，不重算冻结金额或创建新的责任。
 
-use crate::{SettlementObligationKind, SettlementWorld};
+use crate::{SettlementObligationKind, World};
 
 /// 同账号收件义务允许的内部动作；资金授权和当前持有证明由应用/存储边界提供。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,38 +30,37 @@ impl InternalSettlementAction {
     /// 核验原义务的派发/装备世界与冻结金额形状，不计算价格、税或补偿。
     pub const fn matches_frozen_shape(
         kind: SettlementObligationKind,
-        dispatch: SettlementWorld,
-        equipment: SettlementWorld,
+        dispatch: World,
+        equipment: World,
         amount: i64,
         carrier: u32,
     ) -> bool {
         match kind {
             SettlementObligationKind::WinnerEquipmentCod => {
-                matches!(dispatch, SettlementWorld::Main)
-                    && matches!(equipment, SettlementWorld::Main)
+                matches!(dispatch, World::Main)
+                    && matches!(equipment, World::Main)
                     && amount > 0
                     && carrier == 0
             }
             SettlementObligationKind::WinnerPaymentCarrierCod => {
-                matches!(dispatch, SettlementWorld::Main)
-                    && matches!(equipment, SettlementWorld::Isekai)
+                matches!(dispatch, World::Main)
+                    && matches!(equipment, World::Isekai)
                     && amount > 0
                     && carrier == 1
             }
             SettlementObligationKind::WinnerEquipmentHandoff => {
-                matches!(dispatch, SettlementWorld::Isekai)
-                    && matches!(equipment, SettlementWorld::Isekai)
+                matches!(dispatch, World::Isekai)
+                    && matches!(equipment, World::Isekai)
                     && amount == 0
                     && carrier == 0
             }
             SettlementObligationKind::SellerPayout | SettlementObligationKind::BuyerRefund => {
-                matches!(dispatch, SettlementWorld::Main) && amount > 0 && carrier == 0
+                matches!(dispatch, World::Main) && amount > 0 && carrier == 0
             }
             SettlementObligationKind::UnsoldReturn | SettlementObligationKind::WithdrawnReturn => {
                 matches!(
                     (dispatch, equipment),
-                    (SettlementWorld::Main, SettlementWorld::Main)
-                        | (SettlementWorld::Isekai, SettlementWorld::Isekai)
+                    (World::Main, World::Main) | (World::Isekai, World::Isekai)
                 ) && amount == 0
                     && carrier == 0
             }

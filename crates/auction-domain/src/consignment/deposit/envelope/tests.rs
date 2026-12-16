@@ -9,8 +9,8 @@ use super::{
     QuarantineReason, ReservationBinding, ReservationState, ReturnItemReason, SenderIdentity,
     decide_envelope,
 };
-use crate::SettlementWorld;
 use crate::UserId;
+use crate::World;
 use crate::consignment::ListingEquipmentIdentity;
 use crate::consignment::ListingVersion;
 use crate::delivery::OriginalMailKey;
@@ -33,7 +33,7 @@ fn item(ordinal: u32, eid: &str) -> EnvelopeItemObservation {
         raw_eid: Some(eid.to_owned()),
         canonical_eid: Some(eid.to_owned()),
         amount: None,
-        world: Some(SettlementWorld::Main),
+        world: Some(World::Main),
         seller_user_id: Some(user(7)),
         tradeable: true,
         history_ok: true,
@@ -82,9 +82,7 @@ fn facts(
     reservations: Vec<ReservationBinding>,
 ) -> LockedEnvelopeFacts {
     LockedEnvelopeFacts {
-        mail_key: Some(
-            OriginalMailKey::new("42", SettlementWorld::Main, "100").expect("测试原信键"),
-        ),
+        mail_key: Some(OriginalMailKey::new("42", World::Main, "100").expect("测试原信键")),
         observation,
         reservations,
         envelope_seller_user_id: Some(user(7)),

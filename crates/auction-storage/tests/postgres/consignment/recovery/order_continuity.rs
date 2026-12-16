@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use auction_application::consignment::{SanctionWorkOutcome, SanctionWorkRef, SanctionWorkStore};
 use auction_application::settlement::{CertifyCod, CodLeg, FundingError};
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -116,7 +116,7 @@ async fn seed_due_and_payable(pool: &PgPool) {
 /// 付款认证命令：main 世界原件腿，毛额等于成交价；证据与冻结事实由 [`seed_due_and_payable`] 备齐。
 fn payment_command(byte: u8) -> CertifyCod {
     let mut command = certify(byte, None);
-    command.world = SettlementWorld::Main;
+    command.world = World::Main;
     command.receipt.leg = CodLeg::Original;
     command.gross = PRICE;
     command

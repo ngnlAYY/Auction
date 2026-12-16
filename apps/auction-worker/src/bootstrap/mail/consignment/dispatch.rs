@@ -162,7 +162,7 @@ mod tests {
     use auction_domain::consignment::{ConsignmentObligation, ListingPrice};
     use auction_domain::{
         ConsignmentContractId, ConsignmentContractKind, SettlementAmount, SettlementId,
-        SettlementObligationKind, SettlementObligationState, SettlementWorld,
+        SettlementObligationKind, SettlementObligationState, World,
     };
     use auction_integrations::mooglemail::{
         FirstDispatchFacts, MoogleMailClient, MoogleMailClientConfig, MoogleMailCredentialSet,
@@ -243,7 +243,7 @@ mod tests {
             id: SettlementId::from_uuid(OBLIGATION),
             contract_id: ConsignmentContractId::from_uuid(CONTRACT),
             contract_kind: ConsignmentContractKind::Sale,
-            world: SettlementWorld::Main,
+            world: World::Main,
             kind: SettlementObligationKind::WinnerEquipmentCod,
             state: SettlementObligationState::Ready,
             state_version: 1,
@@ -258,7 +258,7 @@ mod tests {
         let round_ref = dispatch_ref(&key());
         let d0 = Timestamp::parse_from_rfc3339("2026-12-08T00:00:00Z").expect("期限");
         let mail = render_first_dispatch(&FirstDispatchFacts {
-            world: SettlementWorld::Main,
+            world: World::Main,
             price: ListingPrice::new(100).expect("价格"),
             round_ref: &round_ref,
             payment_deadline_at: d0,
@@ -270,7 +270,7 @@ mod tests {
         FrozenDispatchIdentity {
             rights_holder_identity: "FakeBuyer".to_owned(),
             bot_uid: "12345".to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             subject: mail.subject.clone(),
             template: mail.template.to_owned(),
             body_digest: mail.body_digest(),

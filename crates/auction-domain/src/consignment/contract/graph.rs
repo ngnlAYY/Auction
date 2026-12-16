@@ -9,7 +9,7 @@ use super::{
 use crate::settlement::{ObligationShape, validate_obligation_shape};
 use crate::{
     ConsignmentContractId, SettlementAmount, SettlementId, SettlementObligationKind,
-    SettlementObligationState, SettlementWorld, UserId, legacy_natural_key_uuid,
+    SettlementObligationState, UserId, World, legacy_natural_key_uuid,
 };
 
 /// 寄售义务 ID 的派生 namespace；已发布后不可修改，由黄金向量固定。
@@ -22,7 +22,7 @@ pub struct ConsignmentObligation {
     pub contract_id: ConsignmentContractId,
     pub contract_kind: ConsignmentContractKind,
     /// 合同世界；carrier 义务也记 isekai，派发世界由履约行表达。
-    pub world: SettlementWorld,
+    pub world: World,
     pub kind: SettlementObligationKind,
     pub state: SettlementObligationState,
     pub state_version: u64,
@@ -147,8 +147,8 @@ pub fn build_consignment_obligations(
             let price = terms.price.value();
             let buyer = || Recipient::Buyer(terms.buyer_user_id);
             let (payment_kind, carrier_credit) = match core.world {
-                SettlementWorld::Main => (SettlementObligationKind::WinnerEquipmentCod, 0),
-                SettlementWorld::Isekai => (SettlementObligationKind::WinnerPaymentCarrierCod, 1),
+                World::Main => (SettlementObligationKind::WinnerEquipmentCod, 0),
+                World::Isekai => (SettlementObligationKind::WinnerPaymentCarrierCod, 1),
             };
             let payment = obligation(
                 contract,
@@ -165,7 +165,7 @@ pub fn build_consignment_obligations(
             obligations.push(payment);
             // 卖款的前置：main 是付款腿，isekai 是交接腿。
             let mut payout_prerequisite = payment_id;
-            if core.world == SettlementWorld::Isekai {
+            if core.world == World::Isekai {
                 let handoff = obligation(
                     contract,
                     Leg {

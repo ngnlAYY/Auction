@@ -2,7 +2,7 @@
 
 use super::facts::{PurchaseFacts, PurchaseFunding, PurchaseInput, PurchaseParty};
 use super::rejection::PurchaseRejection;
-use crate::SettlementWorld;
+use crate::World;
 use crate::consignment::deposit::PositionState;
 use crate::consignment::{
     FeeBps, ListingMode, ListingPrice, ListingQuote, ListingState, ListingVersion, PRICING_VERSION,
@@ -108,10 +108,9 @@ fn party_may_trade(party: &PurchaseParty) -> bool {
 }
 
 /// 只有 main（无季界）与 isekai 的开放季允许新成交；预停、关闭、未知与世界和季态不符一律拒绝。
-fn season_allows_purchase(world: SettlementWorld, season: SeasonState) -> bool {
+fn season_allows_purchase(world: World, season: SeasonState) -> bool {
     matches!(
         (world, season),
-        (SettlementWorld::Main, SeasonState::NotSeasonal)
-            | (SettlementWorld::Isekai, SeasonState::Open)
+        (World::Main, SeasonState::NotSeasonal) | (World::Isekai, SeasonState::Open)
     )
 }

@@ -1,7 +1,7 @@
 //! 巡检的前置身份比较对寄售行失败关闭：NULL 安全并包含合同标识。
 
 use auction_application::consignment::ConsignmentGraphStore;
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 
 use super::super::deposit::support::succeeds;
 use super::fixture::seed_main_custody;
@@ -21,7 +21,7 @@ async fn postgres_consignment_prerequisite_pointing_to_auction_obligation_is_rep
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     seed_funding(pool).await;
-    runtime.write_graph(sale_graph(SettlementWorld::Main, 1000)).await.expect("写入合同图");
+    runtime.write_graph(sale_graph(World::Main, 1000)).await.expect("写入合同图");
     let database_name: String =
         sqlx::query_scalar("SELECT current_database()").fetch_one(pool).await.expect("数据库名");
 

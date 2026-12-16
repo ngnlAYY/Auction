@@ -205,7 +205,7 @@ mod tests {
         RightNoticeKind, RightNoticeLease, RightNoticeSecret, RightNoticeWorkStore,
         SealedChallengeSecret,
     };
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use uuid::Uuid;
 
     use super::{
@@ -229,7 +229,7 @@ mod tests {
                 claim_fence: 1,
             },
             kind: RightNoticeKind::Challenge,
-            world: SettlementWorld::Main,
+            world: World::Main,
             recipient: "FakeRecipient".to_owned(),
             secret: RightNoticeSecret {
                 aad: ChallengeAad {

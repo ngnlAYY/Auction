@@ -4,7 +4,7 @@ use auction_application::consignment::{
     ConsignmentError, ConsignmentFuture, SeasonNoticeDelivery, SeasonNoticeDeliveryCommand,
     SeasonNoticeTarget, SeasonTaskStore,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::{CalendarVersion, FrozenSeason};
 use auction_observability::DatabaseTransactionOwner;
 use sqlx::Row;
@@ -27,7 +27,7 @@ impl SeasonTaskStore for DepositRepository {
         Box::pin(async move {
             // 不变量 10：同一 (world, season_id) 以首次提交为准；已有行原样返回，不因
             // calendar_version 或预停天数变化改写界值。
-            if season.world != SettlementWorld::Isekai
+            if season.world != World::Isekai
                 || !auction_domain::valid_text(&season.season_id, 128)
                 || !auction_domain::valid_text(timezone, 64)
             {
@@ -90,7 +90,7 @@ impl SeasonTaskStore for DepositRepository {
         season: &'a FrozenSeason,
     ) -> ConsignmentFuture<'a, Vec<SeasonNoticeTarget>> {
         Box::pin(async move {
-            if season.world != SettlementWorld::Isekai {
+            if season.world != World::Isekai {
                 return Ok(Vec::new());
             }
             // 不变量 10：到期判定读数据库墙钟与冻结行，内存定时器只负责唤醒。
@@ -137,7 +137,7 @@ impl SeasonTaskStore for DepositRepository {
         season: &'a FrozenSeason,
     ) -> ConsignmentFuture<'a, Vec<SeasonNoticeDelivery>> {
         Box::pin(async move {
-            if season.world != SettlementWorld::Isekai {
+            if season.world != World::Isekai {
                 return Ok(Vec::new());
             }
             let rows = sqlx::query(
@@ -245,7 +245,7 @@ impl SeasonTaskStore for DepositRepository {
 
     fn season_close_pending<'a>(&'a self, season: &'a FrozenSeason) -> ConsignmentFuture<'a, bool> {
         Box::pin(async move {
-            if season.world != SettlementWorld::Isekai {
+            if season.world != World::Isekai {
                 return Ok(false);
             }
             let pending: bool = sqlx::query_scalar(
@@ -310,7 +310,7 @@ fn season_from_row(row: sqlx::postgres::PgRow) -> Result<FrozenSeason, WriteErro
     let preclose_days: i16 = row.try_get("preclose_days")?;
     let preclose_days = u8::try_from(preclose_days)?;
     Ok(FrozenSeason {
-        world: SettlementWorld::Isekai,
+        world: World::Isekai,
         season_id: row.try_get("season_id")?,
         start_utc: row.try_get("start_utc")?,
         end_utc: row.try_get("end_utc")?,

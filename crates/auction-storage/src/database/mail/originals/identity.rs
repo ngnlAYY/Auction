@@ -5,7 +5,7 @@ use auction_application::consignment::{
 };
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{QuarantineReason, ReleaseKind};
-use auction_domain::{EnvelopeObservationId, SettlementWorld};
+use auction_domain::{EnvelopeObservationId, World};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
@@ -110,7 +110,7 @@ impl<'a> MailKeyColumns<'a> {
 }
 
 /// 解析世界码；未知值失败关闭。
-pub(crate) fn parse_world(value: &str) -> Result<SettlementWorld, WriteError> {
+pub(crate) fn parse_world(value: &str) -> Result<World, WriteError> {
     auction_domain::consignment::parse_settlement_world(value)
         .ok_or_else(|| super::invariant("consignment_mail_world"))
 }
@@ -249,7 +249,7 @@ pub(crate) fn quarantine_reason(value: &str) -> Option<QuarantineReason> {
 /// 读取世界收件能力；没有有效就绪行时不授权。
 pub(crate) async fn readiness_capabilities(
     connection: &mut PgConnection,
-    world: SettlementWorld,
+    world: World,
     now: Timestamp,
 ) -> Result<auction_domain::consignment::deposit::EnvelopeCapabilities, WriteError> {
     let row = sqlx::query(

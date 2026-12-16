@@ -29,7 +29,7 @@ use auction_domain::consignment::{
     EnvelopeItemKind, EnvelopeObservation, MAX_OBSERVED_AMOUNT, MAX_OBSERVED_ITEMS,
     MAX_OBSERVED_NAME_BYTES, MAX_OBSERVED_RAW_EID_BYTES, SenderIdentity, valid_observation_text,
 };
-use auction_domain::{CommandId, DeliveryId, SettlementWorld, UserId};
+use auction_domain::{CommandId, DeliveryId, UserId, World};
 use auction_integrations::mooglemail::{
     CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, CONSIGNMENT_PARSER_VERSION,
     ConsignmentDetailObservation, ConsignmentListRow, ConsignmentReadOutcome,
@@ -130,11 +130,7 @@ fn gateway(
 }
 
 /// 隔离重读的生产入口：先在 Read Mail 列表定位原信，再在独占会话内读详情并绑定认证身份。
-async fn reread(
-    gateway: &MoogleMailGateway,
-    world: SettlementWorld,
-    mid: &str,
-) -> ConsignmentReadOutcome {
+async fn reread(gateway: &MoogleMailGateway, world: World, mid: &str) -> ConsignmentReadOutcome {
     let locator = QuarantineMailLocator {
         world,
         external_mail_id: mid.to_owned(),
@@ -148,7 +144,7 @@ async fn reread(
 
 async fn observe(
     gateway: &MoogleMailGateway,
-    world: SettlementWorld,
+    world: World,
     mid: &str,
 ) -> auction_integrations::mooglemail::BoundConsignmentObservation {
     match reread(gateway, world, mid).await {
@@ -381,10 +377,10 @@ async fn authenticated_read_binds_uid_and_full_player_name() {
     let server = listed_server().await;
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let observation = observe(&gateway, SettlementWorld::Main, "900001").await;
+    let observation = observe(&gateway, World::Main, "900001").await;
     assert_eq!(observation.binding().authenticated_uid, BOT_UID);
     assert_eq!(observation.binding().player_name, BOT_NAME);
-    assert_eq!(observation.binding().world, SettlementWorld::Main);
+    assert_eq!(observation.binding().world, World::Main);
     assert_eq!(observation.binding().credential_id, Uuid::from_u128(101));
     assert_eq!(observation.binding().credential_version, 1);
     assert_eq!(observation.binding().runtime.generation, 1);
@@ -400,7 +396,7 @@ async fn allowlist_and_transient_failures_stay_pending() {
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let denied = gateway(&server, MoogleMailWorld::Main, &["OtherSender"], Arc::clone(&profile));
     assert!(matches!(
-        reread(&denied, SettlementWorld::Main, "900001").await,
+        reread(&denied, World::Main, "900001").await,
         ConsignmentReadOutcome::Pending(ConsignmentReadPending::AllowlistDenied)
     ));
 
@@ -417,7 +413,7 @@ async fn allowlist_and_transient_failures_stay_pending() {
             &["FixtureSeller"],
             Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME)),
         );
-        let outcome = reread(&gateway, SettlementWorld::Main, "900001").await;
+        let outcome = reread(&gateway, World::Main, "900001").await;
         assert!(
             matches!(outcome, ConsignmentReadOutcome::Pending(reason) if reason == expected),
             "{fault:?}: {outcome:?}"
@@ -431,7 +427,7 @@ async fn authenticated_but_unclear_manifest_is_observed_not_empty() {
     server.set_fault(Some(Fault::DetailProtocolDrift));
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
-    let observation = observe(&gateway, SettlementWorld::Main, "900001").await;
+    let observation = observe(&gateway, World::Main, "900001").await;
     assert!(observation.observation().unknown_attachment);
     assert!(observation.observation().asset_count_unknown);
     assert!(observation.observation().items.is_empty());
@@ -444,7 +440,7 @@ async fn missing_authenticated_uid_stays_pending() {
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     profile.set("9999999", BOT_NAME);
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let outcome = reread(&gateway, SettlementWorld::Main, "900001").await;
+    let outcome = reread(&gateway, World::Main, "900001").await;
     assert!(
         matches!(
             outcome,
@@ -459,7 +455,7 @@ async fn renamed_uid_is_verified_but_same_name_new_uid_is_quarantined() {
     let server = listed_server().await;
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
-    let observation = observe(&gateway, SettlementWorld::Main, "900001").await;
+    let observation = observe(&gateway, World::Main, "900001").await;
     let mut renamed = observation.binding().clone();
     renamed.player_name = "OldBot".to_owned();
     renamed.digest = renamed.compute_digest();
@@ -493,13 +489,13 @@ async fn wrong_recipient_and_world_are_observed_with_unproven_flags() {
     let server = listed_server().await;
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
-    let recipient = observe(&gateway, SettlementWorld::Main, "900010").await;
+    let recipient = observe(&gateway, World::Main, "900010").await;
     assert_eq!(recipient.observation().recipient, "OtherBot");
     assert_eq!(
         recipient.mailbox_identity(None),
         auction_domain::consignment::SenderIdentity::Unverified
     );
-    let world = observe(&gateway, SettlementWorld::Main, "900011").await;
+    let world = observe(&gateway, World::Main, "900011").await;
     assert_eq!(world.observation().world_marker, Some(MoogleMailWorld::Isekai));
     assert!(!world.observation().list_detail_consistent);
 }
@@ -527,12 +523,12 @@ async fn duplicate_alias_and_same_minute_reads_are_distinct_observations() {
     let server = listed_server().await;
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let duplicate = observe(&gateway, SettlementWorld::Main, "900004").await;
+    let duplicate = observe(&gateway, World::Main, "900004").await;
     assert!(duplicate.observation().duplicate_raw_eid);
-    let alias = observe(&gateway, SettlementWorld::Main, "900005").await;
+    let alias = observe(&gateway, World::Main, "900005").await;
     assert!(alias.observation().canonical_alias_ambiguous);
-    let first = observe(&gateway, SettlementWorld::Main, "900001").await;
-    let second = observe(&gateway, SettlementWorld::Main, "900002").await;
+    let first = observe(&gateway, World::Main, "900001").await;
+    let second = observe(&gateway, World::Main, "900002").await;
     assert_eq!(first.observation().received_minute_raw, second.observation().received_minute_raw);
     assert_ne!(first.remote_observation_id(), second.remote_observation_id());
 }
@@ -863,7 +859,7 @@ fn main_single_observation_preserves_order_identity_and_marker_inputs() {
         None,
     );
     assert_eq!(envelope.asset_count, Some(1));
-    assert_eq!(envelope.items[0].world, Some(SettlementWorld::Main));
+    assert_eq!(envelope.items[0].world, Some(World::Main));
 }
 
 #[test]
@@ -1183,8 +1179,8 @@ fn decide_observed(
         observation.sender_identity = SenderIdentity::Unverified;
     }
     let world_code = match world {
-        SettlementWorld::Main => "main",
-        SettlementWorld::Isekai => "isekai",
+        World::Main => "main",
+        World::Isekai => "isekai",
     };
     let mut reservations = Vec::new();
     for item in &mut observation.items {
@@ -1235,11 +1231,11 @@ async fn isekai_and_main_raw_html_decide_accept_return_quarantine() {
     let main_gateway =
         gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
     let isekai_gateway = gateway(&server, MoogleMailWorld::Isekai, &["FixtureSeller"], profile);
-    let main_single = observe(&main_gateway, SettlementWorld::Main, "900001").await;
-    let main_unknown = observe(&main_gateway, SettlementWorld::Main, "900006").await;
-    let isekai_multi = observe(&isekai_gateway, SettlementWorld::Isekai, "910001").await;
-    assert_eq!(main_single.binding().world, SettlementWorld::Main);
-    assert_eq!(isekai_multi.binding().world, SettlementWorld::Isekai);
+    let main_single = observe(&main_gateway, World::Main, "900001").await;
+    let main_unknown = observe(&main_gateway, World::Main, "900006").await;
+    let isekai_multi = observe(&isekai_gateway, World::Isekai, "910001").await;
+    assert_eq!(main_single.binding().world, World::Main);
+    assert_eq!(isekai_multi.binding().world, World::Isekai);
 
     // 主世界：整封可交易且签收后就绪 -> 接受；一件不可交易 -> 整封拒退；未知附件 -> 隔离。
     let EnvelopeRoute::Consignment(EnvelopeDecision::Accept(items)) =
@@ -1303,7 +1299,7 @@ async fn isekai_and_main_raw_html_decide_accept_return_quarantine() {
         server.script_take_mail("900001", detail, detail_take_after().to_owned());
         let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
         let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-        let observed = observe(&gateway, SettlementWorld::Main, "900001").await;
+        let observed = observe(&gateway, World::Main, "900001").await;
         // 观察层直接断言“不可证明可取得”，而不是“可证明不可取得”（Some(false)）。
         assert_eq!(observed.to_envelope_observation(Uuid::new_v4(), None, None).takeable, None);
         assert_eq!(

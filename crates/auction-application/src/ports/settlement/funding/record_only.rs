@@ -60,7 +60,7 @@ impl FundingRecordOnlyCommand {
                     command_id: self.command_id,
                     expected_account_version: 0,
                 },
-            world: auction_domain::SettlementWorld::Main,
+            world: auction_domain::World::Main,
             equipment: None,
             observe_main_cash: false,
             deadline,

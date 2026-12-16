@@ -28,7 +28,7 @@ fn seller() -> UserId {
 async fn postgres_deposit_reads_status_and_owner_instructions() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     let repository = repository(&database).await;
     let not_ready = repository.status().await.expect("读取未就绪状态");
     assert!(!not_ready.enabled);
@@ -75,7 +75,7 @@ async fn postgres_deposit_reads_status_and_owner_instructions() {
     let OwnedDepositInstructions::Active(active) = instructions else {
         panic!("有效预约必须是 active");
     };
-    assert_eq!(active.world, auction_domain::SettlementWorld::Main);
+    assert_eq!(active.world, auction_domain::World::Main);
     assert_eq!(active.subject, "consign");
     assert_eq!(active.bot, "FakeBot");
     assert_eq!(active.reservation_id, issued.reservation_id);

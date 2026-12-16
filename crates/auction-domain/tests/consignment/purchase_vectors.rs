@@ -17,7 +17,7 @@ use auction_domain::consignment::{
     ListingMode, ListingPrice, ListingState, ListingVersion, PRICING_VERSION, SaleFundingFreeze,
     SeasonState, season_state,
 };
-use auction_domain::{SettlementWorld, UserId};
+use auction_domain::{UserId, World};
 use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
@@ -33,7 +33,7 @@ fn input(price: i64) -> PurchaseInput {
     }
 }
 
-fn facts(world: SettlementWorld, price: i64, bps: i64) -> PurchaseFacts {
+fn facts(world: World, price: i64, bps: i64) -> PurchaseFacts {
     let party = |n: u128| PurchaseParty {
         user_id: UserId::from_uuid(Uuid::from_u128(n)),
         active: true,
@@ -64,8 +64,8 @@ fn facts(world: SettlementWorld, price: i64, bps: i64) -> PurchaseFacts {
         buyer: party(10),
         seller: party(20),
         season: match world {
-            SettlementWorld::Main => SeasonState::NotSeasonal,
-            SettlementWorld::Isekai => SeasonState::Open,
+            World::Main => SeasonState::NotSeasonal,
+            World::Isekai => SeasonState::Open,
         },
         active_hold: false,
         buyer_sanction_pending: false,
@@ -118,8 +118,7 @@ fn grant_amounts_match_frozen_vectors_and_conserve_credits() {
         (1_000_000_000, 0, 0, 1_000_000_000),
     ];
     for (price, bps, fee, seller) in vectors {
-        let grant =
-            decide_purchase(&input(price), &facts(SettlementWorld::Main, price, bps)).unwrap();
+        let grant = decide_purchase(&input(price), &facts(World::Main, price, bps)).unwrap();
         assert_eq!((grant.quote.fee, grant.quote.seller_amount), (fee, seller), "{price}/{bps}");
         assert_eq!(grant.quote.fee + grant.quote.seller_amount, price);
     }
@@ -132,7 +131,7 @@ fn grant_amounts_match_frozen_vectors_and_conserve_credits() {
 
 fn isekai_season() -> FrozenSeason {
     FrozenSeason {
-        world: SettlementWorld::Isekai,
+        world: World::Isekai,
         season_id: "2026-09-01".to_owned(),
         start_utc: at(1, 0),
         end_utc: at(28, 0),
@@ -144,9 +143,9 @@ fn isekai_season() -> FrozenSeason {
 
 fn purchase_at(now: Timestamp) -> Result<(), PurchaseRejection> {
     let season = isekai_season();
-    let mut facts = facts(SettlementWorld::Isekai, 101, 500);
+    let mut facts = facts(World::Isekai, 101, 500);
     facts.now = now;
-    facts.season = season_state(SettlementWorld::Isekai, Some(&season), None, now);
+    facts.season = season_state(World::Isekai, Some(&season), None, now);
     decide_purchase(&input(101), &facts).map(|_| ())
 }
 
@@ -178,7 +177,7 @@ fn sale_input(committed_at: Timestamp, days: u16) -> PurchaseSaleInput {
         buyer_user_id: UserId::from_uuid(Uuid::from_u128(10)),
         frozen_buyer_identity: "Buyer".to_owned(),
         listing_version: ListingVersion::new(4).unwrap(),
-        grant: decide_purchase(&input(101), &facts(SettlementWorld::Main, 101, 500)).unwrap(),
+        grant: decide_purchase(&input(101), &facts(World::Main, 101, 500)).unwrap(),
         policy: ConsignmentSalePolicy::new(days, 3, 5).unwrap(),
     }
 }

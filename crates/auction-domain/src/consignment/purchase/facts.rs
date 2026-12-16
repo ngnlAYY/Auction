@@ -7,7 +7,7 @@ use crate::consignment::deposit::PositionState;
 use crate::consignment::{
     FeeBps, ListingMode, ListingPrice, ListingState, ListingVersion, SaleFundingFreeze, SeasonState,
 };
-use crate::{SettlementWorld, UserId};
+use crate::{UserId, World};
 
 /// 购买命令携带的预期；版本与价格都必须与锁内事实逐项相等。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +24,7 @@ pub struct PurchaseListing {
     pub state: ListingState,
     pub version: ListingVersion,
     pub price: ListingPrice,
-    pub world: SettlementWorld,
+    pub world: World,
     pub mode: ListingMode,
     /// 登记时冻结的费率。
     pub fee_bps: FeeBps,

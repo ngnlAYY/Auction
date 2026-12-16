@@ -11,7 +11,7 @@ use auction_application::mail::{
 };
 use auction_domain::consignment::ListingEquipmentIdentity;
 use auction_domain::consignment::{FeeBps, ListingPrice};
-use auction_domain::{CommandId, EquipmentKey, SettlementWorld};
+use auction_domain::{CommandId, EquipmentKey, World};
 use auction_storage::{DatabaseStore, DepositRepository, DepositSettings, TestDepositLocks};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
@@ -296,12 +296,8 @@ pub(super) async fn seed_position_claim(database: &crate::support::TestDatabase)
         .test_accept_items_at(
             parse_uuid(DECIDE),
             parse_uuid(DECISION),
-            auction_domain::consignment::OriginalMailKey::new(
-                "12345",
-                SettlementWorld::Main,
-                "555",
-            )
-            .expect("原信键"),
+            auction_domain::consignment::OriginalMailKey::new("12345", World::Main, "555")
+                .expect("原信键"),
             vec![item],
             Timestamp::parse_from_rfc3339(ACCEPTED).expect("接受时刻"),
         )

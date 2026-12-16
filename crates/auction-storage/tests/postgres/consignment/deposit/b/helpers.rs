@@ -8,7 +8,7 @@ use auction_application::consignment::{
 };
 use auction_application::core::RequestHash;
 use auction_domain::consignment::{FeeBps, ListingPrice, ListingVersion};
-use auction_domain::{CommandId, SettlementWorld, UserId};
+use auction_domain::{CommandId, UserId, World};
 use auction_storage::{
     DepositRepository, DepositSettings, FirstDispatchContent, FirstDispatchContentSource,
     FirstDispatchRequest, WithdrawalDispatchRequest,
@@ -119,7 +119,7 @@ pub fn worker_command(seed: u128) -> CommandId {
 }
 
 /// 插入用户、登记重放钥与 main 的未来待寄挂单。
-pub async fn seed_listing(pool: &PgPool, listing_id: Uuid, world: SettlementWorld) -> String {
+pub async fn seed_listing(pool: &PgPool, listing_id: Uuid, world: World) -> String {
     seed_listing_window(pool, listing_id, world, None, None, "consigned", "awaiting_deposit", "42")
         .await
 }
@@ -128,7 +128,7 @@ pub async fn seed_listing(pool: &PgPool, listing_id: Uuid, world: SettlementWorl
 pub async fn seed_listing_at(
     pool: &PgPool,
     listing_id: Uuid,
-    world: SettlementWorld,
+    world: World,
     created_at: auction_time::Timestamp,
     expires_at: auction_time::Timestamp,
 ) -> String {
@@ -149,7 +149,7 @@ pub async fn seed_listing_at(
 pub async fn seed_listing_eid_at(
     pool: &PgPool,
     listing_id: Uuid,
-    world: SettlementWorld,
+    world: World,
     created_at: auction_time::Timestamp,
     expires_at: auction_time::Timestamp,
     eid: &str,
@@ -171,7 +171,7 @@ pub async fn seed_listing_eid_at(
 pub async fn seed_displayed_listing_eid_at(
     pool: &PgPool,
     listing_id: Uuid,
-    world: SettlementWorld,
+    world: World,
     created_at: auction_time::Timestamp,
     expires_at: auction_time::Timestamp,
     eid: &str,
@@ -193,7 +193,7 @@ pub async fn seed_displayed_listing_eid_at(
 async fn seed_listing_window(
     pool: &PgPool,
     listing_id: Uuid,
-    world: SettlementWorld,
+    world: World,
     created_at: Option<auction_time::Timestamp>,
     expires_at: Option<auction_time::Timestamp>,
     mode: &str,

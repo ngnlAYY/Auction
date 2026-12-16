@@ -23,7 +23,7 @@ pub use sale::{
 pub use withdrawal::WithdrawalTerms;
 
 pub use crate::settlement::ConsignmentContractKind;
-use crate::{CommandId, ConsignmentContractId, SettlementWorld, UserId, valid_text};
+use crate::{CommandId, ConsignmentContractId, UserId, World, valid_text};
 
 /// 世代编号的安全上限，与数据库、DTO 的共同整数范围一致。
 const MAX_GENERATION: u64 = 9_007_199_254_740_991;
@@ -42,7 +42,7 @@ pub struct ConsignmentContractCore {
     pub generation: u64,
     /// 寄售实物身份（`consignment_custody_assets.equipment_id`）。
     pub custody_equipment_id: Uuid,
-    pub world: SettlementWorld,
+    pub world: World,
     pub canonical_eid: String,
     pub season_window_id: Option<Uuid>,
     pub seller_user_id: UserId,
@@ -66,7 +66,7 @@ impl ConsignmentContractCore {
             return Err(ConsignmentContractError::Core("处分代越界"));
         }
         // 季窗只属于异世界合同。
-        if self.world == SettlementWorld::Main && self.season_window_id.is_some() {
+        if self.world == World::Main && self.season_window_id.is_some() {
             return Err(ConsignmentContractError::Core("main 合同不得带季窗"));
         }
         if !valid_text(&self.canonical_eid, MAX_CANONICAL_EID_BYTES)

@@ -14,7 +14,7 @@ use crate::consignment::{
     ConsignmentSalePolicy, FeeBps, FundingAccountingMode, ListingMode, ListingPrice, ListingState,
     ListingVersion, PRICING_VERSION, SaleFundingFreeze, SeasonState,
 };
-use crate::{SettlementWorld, UserId};
+use crate::{UserId, World};
 
 fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
@@ -52,7 +52,7 @@ fn facts() -> PurchaseFacts {
             state: ListingState::Available,
             version: ListingVersion::new(4).expect("测试版本"),
             price: ListingPrice::new(101).expect("测试价格"),
-            world: SettlementWorld::Main,
+            world: World::Main,
             mode: ListingMode::Consigned,
             fee_bps: FeeBps::DEFAULT_CONSIGNED,
             pricing_version: PRICING_VERSION,
@@ -178,7 +178,7 @@ fn custody_must_be_strictly_proven_and_continuous() {
 fn season_must_be_open_for_isekai_and_absent_for_main() {
     let isekai = |state: SeasonState| {
         let mut f = facts();
-        f.listing.world = SettlementWorld::Isekai;
+        f.listing.world = World::Isekai;
         f.season = state;
         decide_purchase(&input(), &f)
     };

@@ -10,7 +10,7 @@ use auction_application::settlement::{
     MailRuntimeBinding, SettlementFulfillmentClaim, SettlementInternalEvidenceSnapshot,
     VerifiedMailEquipmentPresence,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use sqlx::PgPool;
@@ -302,14 +302,14 @@ pub(crate) fn evidence(
         runtime: MailRuntimeBinding { generation: 1 },
         authenticated_uid: FUNDING_UID.to_owned(),
         player_name: "Recovery Bot".to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         observed_at: observed,
         protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
         digest: [0; 32],
     };
     identity.digest = identity.compute_digest();
     let mut binding = identity.clone();
-    binding.world = SettlementWorld::Isekai;
+    binding.world = World::Isekai;
     binding.digest = binding.compute_digest();
     let mut equipment = VerifiedMailEquipmentPresence {
         binding,

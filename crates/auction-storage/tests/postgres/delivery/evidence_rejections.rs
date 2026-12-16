@@ -21,7 +21,7 @@ use auction_application::settlement::{
     INTERNAL_EVIDENCE_PROTOCOL, InternalEvidencePurpose, MailAccountEvidenceBinding,
     MailRuntimeBinding, SettlementInternalEvidenceSnapshot, VerifiedMainCashObservation,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_storage::{DatabaseStore, MailEvidenceRejection, MailEvidenceTransactionError};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
@@ -122,7 +122,7 @@ pub(crate) struct EvidenceShape {
     pub(crate) credential_version: i64,
     pub(crate) generation: i64,
     pub(crate) player_name: &'static str,
-    pub(crate) world: SettlementWorld,
+    pub(crate) world: World,
     /// 观察时刻相对现在的秒数：正值是未来观测，负值越过 60 秒证据时窗即已过期。
     pub(crate) observed_offset_seconds: i64,
     /// 是否附带 Main 现金观察；未开户的现金 Send 只凭它进入 sending。
@@ -136,7 +136,7 @@ impl EvidenceShape {
             credential_version: CREDENTIAL_VERSION,
             generation: GENERATION,
             player_name: BOT_NAME,
-            world: SettlementWorld::Main,
+            world: World::Main,
             observed_offset_seconds: 0,
             main_cash: false,
         }
@@ -396,7 +396,7 @@ async fn postgres_mail_evidence_owner_types_normal_invalidation_apart_from_fault
         ),
         (
             "凭据作用域不含证据世界",
-            snapshot(EvidenceShape { world: SettlementWorld::Isekai, ..current }),
+            snapshot(EvidenceShape { world: World::Isekai, ..current }),
             Some(MailEvidenceRejection::BindingMismatch),
         ),
         (

@@ -5,7 +5,7 @@ use auction_application::settlement::{
     FundingReconciliationCommand, FundingReconciliationResult, FundingReconciliationWriter,
     InternalEvidencePurpose, SettlementInternalEvidenceSnapshot,
 };
-use auction_domain::{SettlementAmount, SettlementWorld, funding_reconciliation_capacity};
+use auction_domain::{SettlementAmount, World, funding_reconciliation_capacity};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row};
 
@@ -116,7 +116,7 @@ async fn apply(
     let expected = u64::try_from(command.expected_version).map_err(invalid)?;
     if evidence.operation_id != command.command_id
         || evidence.identity.authenticated_uid != command.expected_uid
-        || evidence.identity.world != SettlementWorld::Main
+        || evidence.identity.world != World::Main
         || !matches!(
             &evidence.purpose,
             InternalEvidencePurpose::FundingReconciliation { command_id, expected_account_version }

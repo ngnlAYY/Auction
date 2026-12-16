@@ -15,7 +15,7 @@ use auction_application::consignment::{
 };
 use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_application::operations::ExternalWriteLifecycle;
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::dispatch::{
     AttemptKey, DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref, dispatch_round_id,
 };
@@ -222,7 +222,7 @@ fn frozen(key: &DispatchRoundKey) -> FrozenDispatchIdentity {
     FrozenDispatchIdentity {
         rights_holder_identity: "FakeBuyer".to_owned(),
         bot_uid: "12345".to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         subject: "fake subject".to_owned(),
         template: "consignment_cod".to_owned(),
         body_digest: [1; 32],

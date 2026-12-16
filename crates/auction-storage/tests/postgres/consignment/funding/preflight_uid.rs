@@ -5,7 +5,7 @@
 use auction_application::settlement::{
     ConsignmentFundingPreflight, FundingError, FundingPreflightFact,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::funding::FundingMode;
 use auction_storage::ActiveBotFundingPreflight;
 use sqlx::PgPool;
@@ -58,7 +58,7 @@ async fn postgres_consignment_preflight_uid_comes_from_the_active_main_mail_cred
     let preflight = ActiveBotFundingPreflight::new(database.store().await.expect("运行账号"));
 
     // 正例：isekai 购买同样以 main 认证 Bot 的 UID 预检（资金一律在 main）。
-    let fact = preflight.preflight(SettlementWorld::Isekai).await.expect("预检");
+    let fact = preflight.preflight(World::Isekai).await.expect("预检");
     let FundingPreflightFact::Ready { uid, mode, .. } = fact else {
         panic!("预检应就绪：{fact:?}");
     };
@@ -72,6 +72,6 @@ async fn postgres_consignment_preflight_uid_comes_from_the_active_main_mail_cred
     .bind(CREDENTIAL)
     .run(pool, "停用凭据")
     .await;
-    let error = preflight.preflight(SettlementWorld::Main).await.expect_err("凭据失效必须失败");
+    let error = preflight.preflight(World::Main).await.expect_err("凭据失效必须失败");
     assert!(matches!(error, FundingError::Unavailable), "{error:?}");
 }

@@ -16,7 +16,7 @@ use auction_domain::consignment::rights::{
     ChallengeCode, RightKind, RightSessionToken, RightTarget, RightView, SessionDigest,
     format_locator, format_session_token, parse_session_token, session_digest,
 };
-use auction_domain::{CommandId, SettlementWorld};
+use auction_domain::{CommandId, World};
 use auction_time::Timestamp;
 use axum::body::{Body, to_bytes};
 use axum::extract::ConnectInfo;
@@ -121,7 +121,7 @@ impl FakeRights {
             right_id: RIGHT_ID,
             right_version: 2,
             kind: RightKind::ClaimPayment,
-            world: SettlementWorld::Main,
+            world: World::Main,
             contract_or_position: RightTarget::Contract(Uuid::from_u128(0x531)),
             allowed_actions: vec![auction_domain::consignment::rights::RightAction::ClaimPayment],
         }

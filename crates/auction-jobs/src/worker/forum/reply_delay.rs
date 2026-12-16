@@ -16,7 +16,7 @@ use auction_application::external_metrics::{
     ReplyDelaySampleOutcome,
 };
 use auction_application::forum::ForumReplyPhase;
-use auction_domain::{AuctionId, SettlementWorld};
+use auction_domain::{AuctionId, World};
 
 const MAX_TOPICS: usize = 512;
 const MAX_POST_IDS_PER_SCAN: usize = 4096;
@@ -85,7 +85,7 @@ impl ReplyDelayEstimator {
     pub(super) fn begin_scan(
         &self,
         auction_id: AuctionId,
-        world: SettlementWorld,
+        world: World,
         phase: ForumReplyPhase,
         started: Instant,
         completed: Instant,
@@ -134,7 +134,7 @@ impl ReplyDelayEstimator {
     pub(super) fn observe_import(
         &self,
         auction_id: AuctionId,
-        world: SettlementWorld,
+        world: World,
         phase: ForumReplyPhase,
         post_id: &str,
         confirmed_at: Instant,
@@ -192,7 +192,7 @@ impl ReplyDelayEstimator {
 }
 fn observe_active_import(
     active: Option<&mut ActiveScan>,
-    world: SettlementWorld,
+    world: World,
     phase: ForumReplyPhase,
     post_id: &str,
     confirmed_at: Instant,
@@ -438,10 +438,10 @@ fn remember_evicted(state: &mut EstimatorState, auction_id: AuctionId) {
     }
 }
 
-fn forum_world(world: SettlementWorld) -> ForumWorld {
+fn forum_world(world: World) -> ForumWorld {
     match world {
-        SettlementWorld::Main => ForumWorld::Main,
-        SettlementWorld::Isekai => ForumWorld::Isekai,
+        World::Main => ForumWorld::Main,
+        World::Isekai => ForumWorld::Isekai,
     }
 }
 
@@ -461,7 +461,7 @@ mod tests {
 
     use auction_application::external_metrics::{ExternalMetricsEvent, ExternalMetricsObserver};
     use auction_application::forum::ForumReplyPhase;
-    use auction_domain::{AuctionId, SettlementWorld};
+    use auction_domain::{AuctionId, World};
     use uuid::Uuid;
 
     use super::ReplyDelayEstimator;
@@ -540,7 +540,7 @@ mod tests {
         ) {
             let guard = self.estimator.begin_scan(
                 auction_id,
-                SettlementWorld::Main,
+                World::Main,
                 ForumReplyPhase::Normal,
                 self.at(window.0),
                 self.at(window.1),
@@ -549,7 +549,7 @@ mod tests {
             for (post, confirmed) in imports {
                 self.estimator.observe_import(
                     auction_id,
-                    SettlementWorld::Main,
+                    World::Main,
                     ForumReplyPhase::Normal,
                     post,
                     self.at(*confirmed),
@@ -576,38 +576,20 @@ mod tests {
     fn imports_outside_the_scan_or_without_a_scan_are_coverage_gaps() {
         let f = fixture();
         let a = auction(2);
-        f.estimator.observe_import(
-            a,
-            SettlementWorld::Isekai,
-            ForumReplyPhase::Final,
-            "p1",
-            f.at(1),
-        );
+        f.estimator.observe_import(a, World::Isekai, ForumReplyPhase::Final, "p1", f.at(1));
         assert_eq!(f.recorder.take(), ["Isekai/Final/MissingBaseline"]);
         let guard = f.estimator.begin_scan(
             a,
-            SettlementWorld::Isekai,
+            World::Isekai,
             ForumReplyPhase::Unknown,
             f.at(0),
             f.at(5),
             ids(&["p1"]),
         );
         // 扫描窗口外的帖子；同一帖在同窗口内只记录第一次确认。
-        f.estimator.observe_import(
-            a,
-            SettlementWorld::Isekai,
-            ForumReplyPhase::Unknown,
-            "zz",
-            f.at(6),
-        );
+        f.estimator.observe_import(a, World::Isekai, ForumReplyPhase::Unknown, "zz", f.at(6));
         for _ in 0..2 {
-            f.estimator.observe_import(
-                a,
-                SettlementWorld::Isekai,
-                ForumReplyPhase::Unknown,
-                "p1",
-                f.at(7),
-            );
+            f.estimator.observe_import(a, World::Isekai, ForumReplyPhase::Unknown, "p1", f.at(7));
         }
         guard.finish(true);
         assert_eq!(
@@ -623,7 +605,7 @@ mod tests {
         let begin = |window: (u64, u64)| {
             f.estimator.begin_scan(
                 a,
-                SettlementWorld::Main,
+                World::Main,
                 ForumReplyPhase::Normal,
                 f.at(window.0),
                 f.at(window.1),
@@ -631,13 +613,7 @@ mod tests {
             )
         };
         let import = |ms| {
-            f.estimator.observe_import(
-                a,
-                SettlementWorld::Main,
-                ForumReplyPhase::Normal,
-                "p1",
-                f.at(ms),
-            );
+            f.estimator.observe_import(a, World::Main, ForumReplyPhase::Normal, "p1", f.at(ms));
         };
         // 以 false 收口与守卫提前释放（取消）等价：不是零延迟样本。
         let guard = begin((0, 1));
@@ -676,29 +652,17 @@ mod tests {
         f.scan(a, (0, 1), &[], &[]);
         let guard = f.estimator.begin_scan(
             a,
-            SettlementWorld::Main,
+            World::Main,
             ForumReplyPhase::Normal,
             f.at(10),
             f.at(11),
             many.clone(),
         );
         for post in &refs {
-            f.estimator.observe_import(
-                a,
-                SettlementWorld::Main,
-                ForumReplyPhase::Normal,
-                post,
-                f.at(20),
-            );
+            f.estimator.observe_import(a, World::Main, ForumReplyPhase::Normal, post, f.at(20));
         }
         // 超过 256 个候选的部分各只告警一次。
-        f.estimator.observe_import(
-            a,
-            SettlementWorld::Main,
-            ForumReplyPhase::Normal,
-            "p299",
-            f.at(21),
-        );
+        f.estimator.observe_import(a, World::Main, ForumReplyPhase::Normal, "p299", f.at(21));
         guard.finish(true);
         let events = f.recorder.take();
         assert_eq!(events.iter().filter(|e| *e == "Main/Normal/Observed").count(), 256);
@@ -708,21 +672,9 @@ mod tests {
         // 并且它作为下一次扫描的基线时整轮不采样。
         let b = auction(6);
         let huge: Vec<String> = (0..4097).map(|n| format!("h{n}")).collect();
-        let guard = f.estimator.begin_scan(
-            b,
-            SettlementWorld::Main,
-            ForumReplyPhase::Normal,
-            f.at(0),
-            f.at(1),
-            huge,
-        );
-        f.estimator.observe_import(
-            b,
-            SettlementWorld::Main,
-            ForumReplyPhase::Normal,
-            "h4096",
-            f.at(2),
-        );
+        let guard =
+            f.estimator.begin_scan(b, World::Main, ForumReplyPhase::Normal, f.at(0), f.at(1), huge);
+        f.estimator.observe_import(b, World::Main, ForumReplyPhase::Normal, "h4096", f.at(2));
         guard.finish(true);
         f.scan(b, (10, 11), &["h5000"], &[("h5000", 20)]);
         assert_eq!(f.recorder.take(), ["Main/Normal/StateEvicted", "Main/Normal/StateEvicted"]);
@@ -752,13 +704,7 @@ mod tests {
             f.scan(c, (round * 10, round * 10 + 1), &posts, &imports);
         }
         f.recorder.take();
-        f.estimator.observe_import(
-            c,
-            SettlementWorld::Main,
-            ForumReplyPhase::Normal,
-            "late",
-            f.at(999),
-        );
+        f.estimator.observe_import(c, World::Main, ForumReplyPhase::Normal, "late", f.at(999));
         assert_eq!(f.recorder.take(), ["Main/Normal/StateEvicted"]);
     }
 }

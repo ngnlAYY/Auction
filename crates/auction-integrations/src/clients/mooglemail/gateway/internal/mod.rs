@@ -12,7 +12,7 @@ use auction_application::settlement::{
     PreparedSettlementInternalEvidence, SettlementInternalEvidenceReader,
     SettlementInternalEvidenceSnapshot, VerifiedMailEquipmentPresence, VerifiedMainCashObservation,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_time::Timestamp;
 
 use super::super::protocol::MoogleMailInventoryCategory;
@@ -159,7 +159,7 @@ impl MoogleMailGateway {
                 let binding = if world == MoogleMailWorld::Main {
                     identity.clone()
                 } else if let Some(presence) = &equipment {
-                    if presence.binding.world == SettlementWorld::Main {
+                    if presence.binding.world == World::Main {
                         presence.binding.clone()
                     } else {
                         self.read_identity_in_session(session, MoogleMailWorld::Main, read_deadline)

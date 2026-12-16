@@ -12,7 +12,7 @@ use auction_application::consignment::{
 };
 use auction_application::core::RequestHash;
 use auction_domain::consignment::rights::{ChallengeCode, RightLocator, locator_digest};
-use auction_domain::{CommandId, SettlementWorld};
+use auction_domain::{CommandId, World};
 use auction_storage::{DatabaseStore, PgRightNoticeStore, PgRightsStore};
 use auction_time::Timestamp;
 use sha2::{Digest, Sha256};
@@ -286,7 +286,7 @@ pub(super) fn locate_command(id: Uuid, byte: u8, ip: &str, identity: &str) -> Lo
         browser: browser(byte),
         client_ip: ip.parse::<IpAddr>().expect("IP"),
         game_identity: GameIdentity::parse(identity).expect("身份"),
-        world: SettlementWorld::Main,
+        world: World::Main,
         request_hash: request_hash(id),
     }
 }

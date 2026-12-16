@@ -4,7 +4,7 @@
 // 集成测试目标只含测试代码，断言直接解包。
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::recovery::{
     BuyerRightEffect, DeliveryClosure, ListingEffect, PrincipalEffect, RecoveryDomainError,
     RefundEffect, RelistDecision, RelistEligibility, RelistFacts, RelistMode, ReminderDecision,
@@ -13,7 +13,7 @@ use auction_domain::consignment::recovery::{
 };
 use auction_domain::consignment::{DepositError, HeldOffMarketReason, ListingState, SeasonState};
 
-fn facts(leg: ReturnedLeg, world: SettlementWorld) -> ReturnDispositionFacts {
+fn facts(leg: ReturnedLeg, world: World) -> ReturnDispositionFacts {
     ReturnDispositionFacts {
         leg,
         world,
@@ -40,8 +40,7 @@ fn is_hold(f: &ReturnDispositionFacts) -> bool {
 #[test]
 fn main_unpaid_below_limit_retains_contract_and_forbids_relist() {
     let d =
-        decide_return_disposition(&facts(ReturnedLeg::MainUnpaidOriginal, SettlementWorld::Main))
-            .unwrap();
+        decide_return_disposition(&facts(ReturnedLeg::MainUnpaidOriginal, World::Main)).unwrap();
     assert_eq!(d.buyer_right, BuyerRightEffect::Retain);
     assert_eq!(d.relist, RelistEligibility::Forbidden);
     assert_eq!(d.refund, RefundEffect::None);
@@ -49,7 +48,7 @@ fn main_unpaid_below_limit_retains_contract_and_forbids_relist() {
 
 #[test]
 fn main_unpaid_at_limit_relists_only_after_exact_take() {
-    let mut f = facts(ReturnedLeg::MainUnpaidOriginal, SettlementWorld::Main);
+    let mut f = facts(ReturnedLeg::MainUnpaidOriginal, World::Main);
     f.unpaid_returns_reached_limit = true;
     let d = decide_return_disposition(&f).unwrap();
     assert_eq!(d.buyer_right, BuyerRightEffect::CloseAtLimit);
@@ -64,7 +63,7 @@ fn main_unpaid_at_limit_relists_only_after_exact_take() {
 
 #[test]
 fn isekai_unpaid_carrier_needs_both_takes_for_relist() {
-    let mut f = facts(ReturnedLeg::IsekaiUnpaidCarrier, SettlementWorld::Isekai);
+    let mut f = facts(ReturnedLeg::IsekaiUnpaidCarrier, World::Isekai);
     let d = decide_return_disposition(&f).unwrap();
     assert_eq!(d.buyer_right, BuyerRightEffect::TerminateUnpaid);
     assert_eq!(d.principal, PrincipalEffect::RestoreOriginalCarrier);
@@ -78,7 +77,7 @@ fn isekai_unpaid_carrier_needs_both_takes_for_relist() {
 
 #[test]
 fn isekai_carrier_after_close_writes_off_only_and_forbids_relist() {
-    let mut f = facts(ReturnedLeg::IsekaiUnpaidCarrier, SettlementWorld::Isekai);
+    let mut f = facts(ReturnedLeg::IsekaiUnpaidCarrier, World::Isekai);
     f.closure = DeliveryClosure::ClosedBeforeRts;
     let d = decide_return_disposition(&f).unwrap();
     assert_eq!(d.buyer_right, BuyerRightEffect::TerminateCarrierLegOnly);
@@ -91,7 +90,7 @@ fn isekai_carrier_after_close_writes_off_only_and_forbids_relist() {
 
 #[test]
 fn paid_handoff_refunds_p_only_after_exact_take_and_never_auto_relists() {
-    let mut f = facts(ReturnedLeg::IsekaiPaidHandoff, SettlementWorld::Isekai);
+    let mut f = facts(ReturnedLeg::IsekaiPaidHandoff, World::Isekai);
     let d = decide_return_disposition(&f).unwrap();
     assert_eq!(d.buyer_right, BuyerRightEffect::ConvertToRefund);
     assert_eq!(d.refund, RefundEffect::RefundP);
@@ -106,7 +105,7 @@ fn paid_handoff_refunds_p_only_after_exact_take_and_never_auto_relists() {
 
 #[test]
 fn paid_handoff_refund_requires_original_payment_in_account() {
-    let mut f = facts(ReturnedLeg::IsekaiPaidHandoff, SettlementWorld::Isekai);
+    let mut f = facts(ReturnedLeg::IsekaiPaidHandoff, World::Isekai);
     f.original_payment_in_account = false;
     assert!(is_hold(&f));
     f.season_ended = true;
@@ -117,7 +116,7 @@ fn paid_handoff_refund_requires_original_payment_in_account() {
 
 #[test]
 fn paid_handoff_unclear_delivery_holds_before_refund() {
-    let mut f = facts(ReturnedLeg::IsekaiPaidHandoff, SettlementWorld::Isekai);
+    let mut f = facts(ReturnedLeg::IsekaiPaidHandoff, World::Isekai);
     f.closure = DeliveryClosure::Unclear;
     assert!(is_hold(&f));
     f.season_ended = true;
@@ -126,7 +125,7 @@ fn paid_handoff_unclear_delivery_holds_before_refund() {
 
 #[test]
 fn main_unclear_closure_never_relists_even_at_limit() {
-    let mut f = facts(ReturnedLeg::MainUnpaidOriginal, SettlementWorld::Main);
+    let mut f = facts(ReturnedLeg::MainUnpaidOriginal, World::Main);
     f.unpaid_returns_reached_limit = true;
     f.closure = DeliveryClosure::Unclear;
     assert!(is_hold(&f));
@@ -136,7 +135,7 @@ fn main_unclear_closure_never_relists_even_at_limit() {
 
 #[test]
 fn carrier_still_deliverable_with_season_ended_holds_for_case() {
-    let mut f = facts(ReturnedLeg::IsekaiUnpaidCarrier, SettlementWorld::Isekai);
+    let mut f = facts(ReturnedLeg::IsekaiUnpaidCarrier, World::Isekai);
     f.season_ended = true;
     assert!(is_hold(&f));
 }
@@ -156,9 +155,9 @@ fn stale_epoch_rejects_manual_and_keeps_auto() {
 #[test]
 fn opposite_payment_open_blocks_every_money_move() {
     for (leg, world) in [
-        (ReturnedLeg::MainUnpaidOriginal, SettlementWorld::Main),
-        (ReturnedLeg::IsekaiUnpaidCarrier, SettlementWorld::Isekai),
-        (ReturnedLeg::IsekaiPaidHandoff, SettlementWorld::Isekai),
+        (ReturnedLeg::MainUnpaidOriginal, World::Main),
+        (ReturnedLeg::IsekaiUnpaidCarrier, World::Isekai),
+        (ReturnedLeg::IsekaiPaidHandoff, World::Isekai),
     ] {
         let mut f = facts(leg, world);
         f.opposite_payment_open = true;
@@ -168,13 +167,13 @@ fn opposite_payment_open_blocks_every_money_move() {
 
 #[test]
 fn season_ended_refunds_p_without_relist_and_main_rejects_it() {
-    let mut f = facts(ReturnedLeg::IsekaiPaidHandoff, SettlementWorld::Isekai);
+    let mut f = facts(ReturnedLeg::IsekaiPaidHandoff, World::Isekai);
     f.season_ended = true;
     f.original_exactly_taken = false;
     let d = decide_return_disposition(&f).unwrap();
     assert_eq!(d.refund, RefundEffect::RefundP);
     assert_eq!(d.relist, RelistEligibility::Forbidden);
-    let mut m = facts(ReturnedLeg::MainUnpaidOriginal, SettlementWorld::Main);
+    let mut m = facts(ReturnedLeg::MainUnpaidOriginal, World::Main);
     m.season_ended = true;
     assert_eq!(decide_return_disposition(&m), Err(RecoveryDomainError::SeasonEndedOnMain));
 }
@@ -186,7 +185,7 @@ fn passive_legs_never_relist_and_only_refund_restores_purpose() {
         (ReturnedLeg::SellerPayout, RefundEffect::None),
         (ReturnedLeg::WithdrawalReturn, RefundEffect::None),
     ] {
-        let d = decide_return_disposition(&facts(leg, SettlementWorld::Isekai)).unwrap();
+        let d = decide_return_disposition(&facts(leg, World::Isekai)).unwrap();
         assert_eq!(d.buyer_right, BuyerRightEffect::NotApplicable);
         assert_eq!(d.refund, refund);
         assert_eq!(d.relist, RelistEligibility::Forbidden);
@@ -195,14 +194,14 @@ fn passive_legs_never_relist_and_only_refund_restores_purpose() {
 
 #[test]
 fn unclear_or_conflicting_evidence_holds_for_case() {
-    let mut f = facts(ReturnedLeg::IsekaiUnpaidCarrier, SettlementWorld::Isekai);
+    let mut f = facts(ReturnedLeg::IsekaiUnpaidCarrier, World::Isekai);
     f.closure = DeliveryClosure::Unclear;
     assert!(is_hold(&f));
-    let mut g = facts(ReturnedLeg::BuyerRefund, SettlementWorld::Main);
+    let mut g = facts(ReturnedLeg::BuyerRefund, World::Main);
     g.evidence_conflict = true;
     assert!(is_hold(&g));
     // 腿与世界不符是装配错误，不猜测。
-    let bad = facts(ReturnedLeg::IsekaiUnpaidCarrier, SettlementWorld::Main);
+    let bad = facts(ReturnedLeg::IsekaiUnpaidCarrier, World::Main);
     assert_eq!(decide_return_disposition(&bad), Err(RecoveryDomainError::LegWorldMismatch));
 }
 

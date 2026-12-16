@@ -10,7 +10,7 @@ use auction_domain::consignment::deposit::{
     ListingDecision, ListingDecisionFacts, PositionState, decide_listing_after_custody,
 };
 use auction_domain::consignment::{HeldOffMarketReason, ListingState};
-use auction_domain::{CommandId, ConsignmentPositionId, SettlementWorld};
+use auction_domain::{CommandId, ConsignmentPositionId, World};
 use auction_time::Timestamp;
 use sqlx::Row;
 use uuid::Uuid;
@@ -422,7 +422,7 @@ async fn listing_projection(
     }
 }
 
-fn parse_world(value: &str) -> Result<SettlementWorld, WriteError> {
+fn parse_world(value: &str) -> Result<World, WriteError> {
     auction_domain::consignment::parse_settlement_world(value)
         .ok_or_else(|| WriteError::invariant("consignment_custody_world"))
 }

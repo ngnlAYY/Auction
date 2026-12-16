@@ -30,7 +30,7 @@ use auction_application::settlement::{
 };
 use auction_domain::{
     CommandId, SettlementDispatchReference, SettlementReturnAction, SettlementReturnCaseStatus,
-    SettlementWorld, resend_activate_command_id, resend_delivery_id, resend_prepare_command_id,
+    World, resend_activate_command_id, resend_delivery_id, resend_prepare_command_id,
 };
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
@@ -200,7 +200,7 @@ fn delivery_evidence(
         runtime: MailRuntimeBinding { generation: session.generation },
         authenticated_uid: UID.to_owned(),
         player_name: BOT.to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         observed_at: observed,
         protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
         digest: [0; 32],

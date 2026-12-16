@@ -24,7 +24,7 @@ fn listing_id() -> Uuid {
 async fn postgres_deposit_admin_delist_replays_after_soft_close() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let repository = repository(&database).await;
     let service = command_service(&repository);
@@ -93,7 +93,7 @@ async fn postgres_deposit_admin_delist_replays_after_soft_close() {
 async fn postgres_deposit_withdraw_unmanaged_closes_and_retires_reservation() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let repository = repository(&database).await;
     let issued = repository
@@ -282,7 +282,7 @@ async fn postgres_operations_hold_rejects_second_active_hold_without_new_fact() 
 async fn postgres_v1_withdraw_retires_reservation_and_secret() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let repository = repository(&database).await;
     let issued = repository
@@ -374,7 +374,7 @@ async fn postgres_deposit_pending_intent_new_command_replays_without_new_event()
 async fn postgres_v1_admin_delist_retires_reservation() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let repository = repository(&database).await;
     let issued = repository
@@ -452,7 +452,7 @@ async fn postgres_withdraw_held_keeps_operations_reason() {
 async fn postgres_deposit_without_reservation_crypto_still_withdraws_but_cannot_issue() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let settings = auction_storage::DepositSettings::new(
         auction_domain::consignment::FeeBps::new(500).expect("测试费率"),
@@ -507,8 +507,7 @@ async fn postgres_deposit_expired_pre_custody_withdrawal_and_hold_reject_cleanly
         sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
     let created = now.checked_add_signed(auction_time::Duration::hours(-2)).expect("两小时前");
     let expired = now.checked_add_signed(auction_time::Duration::minutes(-1)).expect("一分钟前");
-    seed_listing_at(pool, listing_id(), auction_domain::SettlementWorld::Main, created, expired)
-        .await;
+    seed_listing_at(pool, listing_id(), auction_domain::World::Main, created, expired).await;
     seed_mail_ready(pool).await;
 
     let repository = repository(&database).await;

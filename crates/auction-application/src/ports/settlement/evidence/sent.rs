@@ -1,6 +1,6 @@
 //! 同认证会话的精确 Sent 领取观察；原 COD 金额只能由持久成功 payload/义务证明。
 
-use auction_domain::{SettlementWorld, valid_text};
+use auction_domain::{World, valid_text};
 use auction_time::Timestamp;
 
 use super::model::facts_digest;
@@ -12,7 +12,7 @@ use crate::ports::settlement::MailAccountEvidenceBinding;
 #[derive(Debug)]
 pub struct InternalSentCollectionTarget {
     pub external_mail_id: String,
-    pub world: SettlementWorld,
+    pub world: World,
     pub recipient: String,
     pub subject: String,
     pub expected_sent_at: Option<Timestamp>,

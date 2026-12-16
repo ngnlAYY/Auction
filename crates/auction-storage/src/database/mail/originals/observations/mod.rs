@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
     EnvelopeItemObservation, EnvelopeObservation, LegacyAuctionOwner, LegacyReturnEvidence,
@@ -59,7 +59,7 @@ pub(crate) struct RawObservation<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StoredObservation {
     pub(crate) observation_id: Uuid,
-    pub(crate) world: SettlementWorld,
+    pub(crate) world: World,
     /// 邮箱键；仅用于重读定位。
     pub(crate) mailbox_key: String,
     pub(crate) session_id: Uuid,

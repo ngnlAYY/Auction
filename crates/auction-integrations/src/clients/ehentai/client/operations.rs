@@ -3,7 +3,7 @@
 use auction_application::forum::{
     ForumPublishedPost, ForumReadPost, ForumRenderedPost, ForumRenderedThread, ForumTopicMetadata,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use url::Url;
 
 use super::super::forms::{
@@ -18,7 +18,7 @@ impl EhentaiClient {
     /// 创建或按精确标题查找一个论坛主题。
     pub async fn create_topic(
         &self,
-        world: SettlementWorld,
+        world: World,
         cookie: &EhentaiCookie,
         rendered: ForumRenderedThread,
     ) -> Result<auction_application::forum::ForumTopicPublication, EhentaiError> {
@@ -81,7 +81,7 @@ impl EhentaiClient {
     /// 一次版面读取核对全部精确标题及唯一主题身份；永远不加载发帖表单或发送 POST。
     pub async fn find_topic_by_titles(
         &self,
-        world: SettlementWorld,
+        world: World,
         cookie: &EhentaiCookie,
         titles: &[String],
     ) -> Result<Option<auction_application::forum::ForumPublishedThread>, EhentaiError> {
@@ -102,7 +102,7 @@ impl EhentaiClient {
 
     async fn find_topic_by_titles_with_operation(
         &self,
-        world: SettlementWorld,
+        world: World,
         cookie: &EhentaiCookie,
         title: &str,
         reconciliation_titles: &[String],
@@ -135,7 +135,7 @@ impl EhentaiClient {
     /// 建立目录续页或系统日志回复；POST 后必须返回 exact thread/post proof。
     pub async fn reply_topic(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: &str,
         body: ForumRenderedPost,
         cookie: &EhentaiCookie,
@@ -164,7 +164,7 @@ impl EhentaiClient {
     /// 编辑已持久化的固定目录页或系统日志；目标 post ID 必须由调用方提供，不能从正文猜测。
     pub async fn edit_post(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: &str,
         post_id: &str,
         metadata: Option<&ForumTopicMetadata>,
@@ -223,7 +223,7 @@ impl EhentaiClient {
     /// 读取已校验编辑表单的原始 BBCode 与首帖元数据，不能以正文代替标题证明。
     pub async fn read_post(
         &self,
-        world: SettlementWorld,
+        world: World,
         thread_id: &str,
         post_id: &str,
         cookie: &EhentaiCookie,

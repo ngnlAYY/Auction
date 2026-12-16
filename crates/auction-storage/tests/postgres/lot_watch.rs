@@ -339,10 +339,7 @@ async fn pm_claim(
             worker_id: WORKER.to_owned(),
             lease_seconds: 120,
             reconcile: false,
-            available_worlds: vec![
-                auction_domain::SettlementWorld::Main,
-                auction_domain::SettlementWorld::Isekai,
-            ],
+            available_worlds: vec![auction_domain::World::Main, auction_domain::World::Isekai],
         })
         .await
         .expect("领取 PM 提醒")

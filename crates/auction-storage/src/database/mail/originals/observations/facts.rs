@@ -1,6 +1,6 @@
 //! 观察清单与派生事实的 JSON 编解码；键集合与类型在数据库侧同样受 CHECK 约束。
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::deposit::{
     EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation, LegacyAuctionOwner,
     LegacyReturnEvidence, SenderIdentity,
@@ -32,7 +32,7 @@ pub(super) struct DerivedFacts {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct DerivedItem {
     pub(super) ordinal: u32,
-    pub(super) world: SettlementWorld,
+    pub(super) world: World,
     pub(super) tradeable: bool,
     /// 观察时历史门结果；仅供审计与排障，决定和解除必须在锁内重算，不读取本值。
     pub(super) history_ok: bool,
@@ -62,7 +62,7 @@ pub(crate) fn manifest_json(observation: &EnvelopeObservation) -> Value {
 /// 解析清单 JSON；未知种类或越界值失败关闭。
 pub(crate) fn parse_manifest(
     value: &Value,
-    _world: SettlementWorld,
+    _world: World,
 ) -> Result<Vec<EnvelopeItemObservation>, WriteError> {
     let Some(items) = value.as_array() else {
         return Err(invariant("consignment_manifest_array"));
@@ -111,7 +111,7 @@ pub(crate) fn parse_manifest(
 /// 生成派生事实 JSON；调用方只传观察时已经确定的事实。
 pub(super) fn derived_facts_json(
     observation: &EnvelopeObservation,
-    world: SettlementWorld,
+    world: World,
     received_minute_raw: &str,
     legacy_return_evidence: &LegacyReturnEvidence,
 ) -> Value {

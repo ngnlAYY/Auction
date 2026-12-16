@@ -34,7 +34,7 @@ pub(super) fn lot_code(
 
 pub(super) fn parse_world(
     value: &str,
-) -> Result<auction_domain::SettlementWorld, auction_application::core::ApplicationError> {
+) -> Result<auction_domain::World, auction_application::core::ApplicationError> {
     validation::parse_world(value)
 }
 
@@ -59,7 +59,7 @@ impl ForumSyncStore for DatabaseStore {
         now: Timestamp,
         lease_until: Timestamp,
         startup_recovery_before: Option<Timestamp>,
-        available_worlds: Vec<auction_domain::SettlementWorld>,
+        available_worlds: Vec<auction_domain::World>,
         limit: u16,
     ) -> ApplicationFuture<'_, Vec<ForumSyncClaim>> {
         Box::pin(async move {

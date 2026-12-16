@@ -1,7 +1,7 @@
 //! v2 status、本人寄件指引与 Admin 隔离详情读取端口。
 
-use auction_domain::SettlementWorld;
 use auction_domain::UserId;
+use auction_domain::World;
 use auction_domain::consignment::deposit::{
     EnvelopeItemKind, LegacyAuctionOwner, QuarantineReason, ReleaseKind, TokenText,
 };
@@ -39,7 +39,7 @@ pub struct DepositStatus {
     pub enabled: bool,
     pub registration_ready: bool,
     pub registration_modes: Vec<ListingMode>,
-    pub registration_worlds: Vec<SettlementWorld>,
+    pub registration_worlds: Vec<World>,
     pub fee_bps: FeeBps,
     /// 标价下限。
     pub min_price: ListingPrice,
@@ -55,7 +55,7 @@ pub struct DepositStatus {
 /// 本人当前有效的寄件指引。
 #[derive(Clone, PartialEq, Eq)]
 pub struct ActiveDepositInstructions {
-    pub world: SettlementWorld,
+    pub world: World,
     /// 认证 Bot 的显示名；不是认证 UID。
     pub bot: String,
     /// 主题，固定 `consign`。
@@ -174,7 +174,7 @@ pub struct AdminDepositDetail {
     /// 隔离版本。
     pub version: u64,
     pub state: QuarantineState,
-    pub world: SettlementWorld,
+    pub world: World,
     pub external_mid: String,
     pub first_decision_id: Uuid,
     pub reason: QuarantineReason,
@@ -211,7 +211,7 @@ pub trait DepositRead: OwnedListingReadV2 + AdminListingReadV2 + Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_domain::consignment::deposit::format_token;
     use uuid::Uuid;
 
@@ -221,7 +221,7 @@ mod tests {
     fn active_instructions_debug_redacts_the_reservation_body() {
         let token = format_token([0x5a; 32]);
         let instructions = ActiveDepositInstructions {
-            world: SettlementWorld::Main,
+            world: World::Main,
             bot: "FakeBot".to_owned(),
             subject: "consign".to_owned(),
             body: token.clone(),

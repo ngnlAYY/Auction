@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Instant};
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 
 use crate::errors::diagnostics::{
     DiagnosticContext, DiagnosticError, DiagnosticLevel, SafeErrorKind, diagnostic_id, record_error,
@@ -57,7 +57,7 @@ impl FundingReconciliationService {
                     expected_account_version: u64::try_from(command.expected_version)
                         .map_err(|_| FundingError::Invalid)?,
                 },
-                world: SettlementWorld::Main,
+                world: World::Main,
                 equipment: None,
                 observe_main_cash: true,
                 deadline,

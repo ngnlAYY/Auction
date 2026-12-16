@@ -8,7 +8,7 @@ use auction_domain::consignment::{
     ConsignmentSalePolicy, FeeBps, FundingAccountingMode, ListingPrice, ListingVersion,
     SaleFundingFreeze, SaleTerms, SaleTermsInput, WithdrawalTerms, build_consignment_obligations,
 };
-use auction_domain::{CommandId, ConsignmentContractId, SettlementWorld, UserId};
+use auction_domain::{CommandId, ConsignmentContractId, UserId, World};
 use auction_time::Timestamp;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -27,7 +27,7 @@ fn at(text: &str) -> Timestamp {
 }
 
 /// 与 5M 夹具同一份代管 position 上的合同核心；创建时刻带纳秒，用来证明重放按数据库微秒精度比较。
-pub(super) fn core(world: SettlementWorld, origin_command: &str) -> ConsignmentContractCore {
+pub(super) fn core(world: World, origin_command: &str) -> ConsignmentContractCore {
     ConsignmentContractCore {
         contract_id: ConsignmentContractId::from_uuid(uuid(CONTRACT)),
         origin_command_id: CommandId::from_uuid(uuid(origin_command)),
@@ -37,7 +37,7 @@ pub(super) fn core(world: SettlementWorld, origin_command: &str) -> ConsignmentC
         custody_equipment_id: uuid(ASSET),
         world,
         canonical_eid: "42".to_owned(),
-        season_window_id: (world == SettlementWorld::Isekai).then(|| uuid(WINDOW)),
+        season_window_id: (world == World::Isekai).then(|| uuid(WINDOW)),
         seller_user_id: UserId::from_uuid(uuid(USER_1)),
         frozen_seller_identity: "FakeSellerOne".to_owned(),
         created_at: at("2026-01-02T00:00:00.123456789Z"),
@@ -65,7 +65,7 @@ pub(super) fn sale_terms(price: i64) -> SaleTerms {
     .expect("成交条款")
 }
 
-pub(super) fn sale_graph(world: SettlementWorld, price: i64) -> ConsignmentObligationGraph {
+pub(super) fn sale_graph(world: World, price: i64) -> ConsignmentObligationGraph {
     let contract =
         ConsignmentContract::Sale { core: core(world, DECIDE), terms: sale_terms(price) };
     build_consignment_obligations(&contract).expect("义务图")
@@ -73,7 +73,7 @@ pub(super) fn sale_graph(world: SettlementWorld, price: i64) -> ConsignmentOblig
 
 pub(super) fn withdrawal_graph() -> ConsignmentObligationGraph {
     let contract = ConsignmentContract::Withdrawal {
-        core: core(SettlementWorld::Main, DECIDE),
+        core: core(World::Main, DECIDE),
         terms: WithdrawalTerms { intent_id: None, predecessor_contract_id: None },
     };
     build_consignment_obligations(&contract).expect("义务图")
@@ -109,8 +109,8 @@ pub(super) async fn graph_rows(pool: &PgPool) -> (i64, i64, i64, i64) {
 async fn postgres_consignment_graph_write_commits_whole_graph_then_replays() {
     // 正例：三种固定形状都由运行账号一次写入，重放返回同一图且不增行。
     for (graph, isekai, expected) in [
-        (sale_graph(SettlementWorld::Main, 1000), false, (1, 1, 3, 3)),
-        (sale_graph(SettlementWorld::Isekai, 1000), true, (1, 1, 4, 4)),
+        (sale_graph(World::Main, 1000), false, (1, 1, 3, 3)),
+        (sale_graph(World::Isekai, 1000), true, (1, 1, 4, 4)),
         (withdrawal_graph(), false, (1, 1, 1, 1)),
     ] {
         let (_database, owner, runtime) = TestDatabase::owner_runtime().await;
@@ -144,18 +144,16 @@ async fn postgres_consignment_graph_write_rejects_same_contract_with_different_t
     let pool = owner.postgres_pool();
     seed_main_custody(pool).await;
     seed_funding(pool).await;
-    runtime.write_graph(sale_graph(SettlementWorld::Main, 1000)).await.expect("首次写入");
+    runtime.write_graph(sale_graph(World::Main, 1000)).await.expect("首次写入");
     let before = graph_rows(pool).await;
 
     // 反例：同合同 ID、同来源命令、不同价格（图本身合法）返回冲突且不改任何行。
-    let error = runtime
-        .write_graph(sale_graph(SettlementWorld::Main, 2000))
-        .await
-        .expect_err("异条款必须冲突");
+    let error =
+        runtime.write_graph(sale_graph(World::Main, 2000)).await.expect_err("异条款必须冲突");
     assert_eq!(error, ConsignmentError::CommandIdConflict);
 
     // 反例：另一个合同 ID 复用同一来源命令，同样冲突。
-    let mut other = sale_graph(SettlementWorld::Main, 1000);
+    let mut other = sale_graph(World::Main, 1000);
     let other_contract = ConsignmentContract::Sale {
         core: ConsignmentContractCore {
             contract_id: ConsignmentContractId::from_uuid(Uuid::new_v4()),
@@ -180,16 +178,13 @@ async fn postgres_consignment_graph_write_rolls_back_every_row_on_failure() {
     seed_main_custody(pool).await;
 
     // 反例一：资金账户不存在，合同头已写入后子项失败，合同头必须随事务回滚。
-    runtime
-        .write_graph(sale_graph(SettlementWorld::Main, 1000))
-        .await
-        .expect_err("缺资金账户必须失败");
+    runtime.write_graph(sale_graph(World::Main, 1000)).await.expect_err("缺资金账户必须失败");
     assert_eq!(graph_rows(pool).await, (0, 0, 0, 0));
 
     // 反例二：来源命令不在账本，所有行都已写入后由延迟外键在 COMMIT 失败，整图回滚。
     seed_funding(pool).await;
     let contract = ConsignmentContract::Sale {
-        core: core(SettlementWorld::Main, "41000000-0000-5000-8000-0000000000ee"),
+        core: core(World::Main, "41000000-0000-5000-8000-0000000000ee"),
         terms: sale_terms(1000),
     };
     let dangling = build_consignment_obligations(&contract).expect("来源命令缺失的图");
@@ -205,7 +200,7 @@ async fn postgres_consignment_graph_write_rejects_tampered_graph_before_any_row(
     seed_funding(pool).await;
 
     // 反例：卖款金额被篡改为 S + 1，写前重算即拒绝，不进入事务。
-    let mut tampered = sale_graph(SettlementWorld::Main, 1000);
+    let mut tampered = sale_graph(World::Main, 1000);
     let payout = tampered
         .obligations
         .iter_mut()

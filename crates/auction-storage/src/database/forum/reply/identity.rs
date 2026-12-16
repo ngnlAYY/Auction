@@ -3,7 +3,7 @@
 use auction_application::core::ApplicationError;
 use auction_application::forum::ForumBidderIdentity;
 use auction_domain::valid_text;
-use auction_domain::{SettlementWorld, UserId};
+use auction_domain::{UserId, World};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 use uuid::Uuid;
@@ -100,7 +100,7 @@ struct LockedUserRow {
 /// 按论坛 `showuser` 数字键解析用户；名称变化只更新 MM/展示名，不改变稳定账号归属。
 pub(super) async fn resolve_bidder_postgres(
     store: &DatabaseStore,
-    world: SettlementWorld,
+    world: World,
     external_account_id: &str,
     player_name: &str,
 ) -> Result<ForumBidderIdentity, ApplicationError> {

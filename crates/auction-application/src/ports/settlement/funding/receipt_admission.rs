@@ -6,8 +6,7 @@
 //! 日志保持同一拒绝码，便于按 `safe_kind`/`stage` 直接定位“投递早于资金初始化/对账”的原因。
 
 use auction_domain::{
-    SETTLEMENT_PPM, SettlementId, SettlementLine, SettlementMode, SettlementObligationKind,
-    SettlementWorld,
+    SETTLEMENT_PPM, SettlementId, SettlementLine, SettlementMode, SettlementObligationKind, World,
 };
 use auction_time::Timestamp;
 use serde::Deserialize;
@@ -167,7 +166,7 @@ pub fn evaluate_cod_receipt_evidence(
     if sent.binding.authenticated_uid != account_uid {
         return Err(CodReceiptBlocker::SentUidMismatch);
     }
-    if sent.binding.world != SettlementWorld::Main {
+    if sent.binding.world != World::Main {
         return Err(CodReceiptBlocker::SentWorldMismatch);
     }
     let cash = evidence.main_cash.as_ref();
@@ -177,7 +176,7 @@ pub fn evaluate_cod_receipt_evidence(
         }
     } else {
         let cash = cash.ok_or(CodReceiptBlocker::CashMissing)?;
-        if cash.binding.world != SettlementWorld::Main {
+        if cash.binding.world != World::Main {
             return Err(CodReceiptBlocker::CashWorldMismatch);
         }
         if cash.binding.authenticated_uid != account_uid {

@@ -1,7 +1,7 @@
 //! 季前撤回通知与旧季关闭的端口命令与回执。
 
-use auction_domain::SettlementWorld;
 use auction_domain::UserId;
+use auction_domain::World;
 use auction_domain::consignment::FrozenSeason;
 use auction_domain::{CommandId, ConsignmentPositionId};
 use uuid::Uuid;
@@ -78,7 +78,7 @@ impl SeasonNoticeReceipt {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeasonCloseTarget {
     /// 关闭该世界的旧季市场。
-    World(SettlementWorld),
+    World(World),
     Listing(Uuid),
     /// 关闭指定 position 对应的挂单。
     Position(Uuid),

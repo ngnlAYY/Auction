@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -108,7 +108,7 @@ impl PublicFulfillmentPage {
             "公开履约进度页大小溢出"
         })?;
         if self.auction.auction_id.is_nil()
-            || SettlementWorld::from_name(&self.auction.world_id).is_none()
+            || World::from_name(&self.auction.world_id).is_none()
             || self.auction.sequence <= 0
             || self.read_at.timestamp_micros() == 0
             || !(1..=MAX_PUBLIC_FULFILLMENT_PAGE_SIZE).contains(&self.limit)

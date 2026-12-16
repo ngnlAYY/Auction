@@ -15,7 +15,7 @@ use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
     EnvelopeCapabilities, EnvelopeObservation, ReservationBinding,
 };
-use auction_domain::{SettlementWorld, UserId};
+use auction_domain::{UserId, World};
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -175,10 +175,7 @@ pub(crate) async fn advance_prefix_in_tx(
 }
 
 impl MailReadinessGate for DatabaseStore {
-    fn consignment_candidates_enabled(
-        &self,
-        world: SettlementWorld,
-    ) -> ApplicationFuture<'_, bool> {
+    fn consignment_candidates_enabled(&self, world: World) -> ApplicationFuture<'_, bool> {
         Box::pin(async move {
             let ready: bool = sqlx::query_scalar(
                 "SELECT EXISTS (
@@ -219,7 +216,7 @@ fn canonical_eids(observation: &EnvelopeObservation) -> BTreeSet<String> {
 /// 按发件人读取唯一卖家，并读取该卖家在本世界、本封 EID 集合上的 active 预约。
 async fn read_envelope_binding(
     connection: &mut PgConnection,
-    world: SettlementWorld,
+    world: World,
     sender: Option<&str>,
     eids: &BTreeSet<String>,
 ) -> Result<EnvelopeBinding, WriteError> {

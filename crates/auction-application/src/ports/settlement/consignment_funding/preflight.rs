@@ -1,6 +1,6 @@
 //! 购前与首次派发前的只读资金预检。
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::funding::FundingMode;
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -34,5 +34,5 @@ pub enum FundingUnavailable {
 
 /// 只读预检：不取资金锁；认证 Bot UID 由装配注入，不由调用方传入。
 pub trait ConsignmentFundingPreflight: Send + Sync {
-    fn preflight(&self, world: SettlementWorld) -> FundingFuture<'_, FundingPreflightFact>;
+    fn preflight(&self, world: World) -> FundingFuture<'_, FundingPreflightFact>;
 }

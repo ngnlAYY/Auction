@@ -6,7 +6,7 @@ use auction_application::consignment::DispositionAction;
 use auction_application::mail::{
     DispositionManifest, DispositionManifestAttachment, DispositionWorkClaim,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::FeeBps;
 use auction_storage::{DatabaseStore, DepositRepository, DepositSettings};
 use auction_time::Timestamp;
@@ -100,7 +100,7 @@ pub fn make_claim(
         attempt_count: 1,
         lease_until,
         manifest: DispositionManifest {
-            world: SettlementWorld::Main,
+            world: World::Main,
             external_mail_id: "555".to_owned(),
             sender: "FakeSellerOne".to_owned(),
             recipient: "FakeBot".to_owned(),

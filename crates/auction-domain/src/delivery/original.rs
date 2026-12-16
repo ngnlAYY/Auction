@@ -7,16 +7,16 @@ use std::cmp::Ordering;
 
 use thiserror::Error;
 
-use crate::SettlementWorld;
+use crate::World;
 
 /// 返回数据库、HTTP 与规范编码共用的世界代码。
-pub const fn settlement_world_code(world: SettlementWorld) -> &'static str {
+pub const fn settlement_world_code(world: World) -> &'static str {
     world.as_str()
 }
 
 /// 只接受闭集内的世界代码；未知值失败关闭。
-pub fn parse_settlement_world(value: &str) -> Option<SettlementWorld> {
-    SettlementWorld::from_name(value)
+pub fn parse_settlement_world(value: &str) -> Option<World> {
+    World::from_name(value)
 }
 
 /// 原信键构造失败的安全分类，不回显原输入。
@@ -36,7 +36,7 @@ pub enum OriginalMailKeyError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OriginalMailKey {
     authenticated_bot_uid: String,
-    world: SettlementWorld,
+    world: World,
     external_mid: String,
 }
 
@@ -47,7 +47,7 @@ impl OriginalMailKey {
     /// 解析为正 `i64`。MID 保留规范文本，不从整数反写。
     pub fn new(
         authenticated_bot_uid: &str,
-        world: SettlementWorld,
+        world: World,
         external_mid: &str,
     ) -> Result<Self, OriginalMailKeyError> {
         if !valid_positive_i64_decimal(authenticated_bot_uid) {
@@ -69,7 +69,7 @@ impl OriginalMailKey {
     }
 
     /// 返回来源世界。
-    pub const fn world(&self) -> SettlementWorld {
+    pub const fn world(&self) -> World {
         self.world
     }
 
@@ -104,20 +104,20 @@ fn valid_positive_i64_decimal(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::SettlementWorld;
+    use crate::World;
     use crate::delivery::original::{
         OriginalMailKey, OriginalMailKeyError, parse_settlement_world, settlement_world_code,
     };
 
     #[test]
     fn canonical_key_preserves_uid_world_and_mid() -> Result<(), OriginalMailKeyError> {
-        let key = OriginalMailKey::new("42", SettlementWorld::Main, "9007199254740993")?;
+        let key = OriginalMailKey::new("42", World::Main, "9007199254740993")?;
         assert_eq!(key.authenticated_bot_uid(), "42");
-        assert_eq!(key.world(), SettlementWorld::Main);
+        assert_eq!(key.world(), World::Main);
         assert_eq!(key.external_mid(), "9007199254740993");
         assert_eq!(settlement_world_code(key.world()), "main");
-        assert_eq!(parse_settlement_world("main"), Some(SettlementWorld::Main));
-        assert_eq!(parse_settlement_world("isekai"), Some(SettlementWorld::Isekai));
+        assert_eq!(parse_settlement_world("main"), Some(World::Main));
+        assert_eq!(parse_settlement_world("isekai"), Some(World::Isekai));
         assert_eq!(parse_settlement_world("Main"), None);
         Ok(())
     }
@@ -126,19 +126,19 @@ mod tests {
     fn uid_and_mid_require_canonical_positive_i64_decimal() {
         let maximum = i64::MAX.to_string();
         for value in ["1", "42", maximum.as_str()] {
-            assert!(OriginalMailKey::new(value, SettlementWorld::Main, "42").is_ok());
-            assert!(OriginalMailKey::new("42", SettlementWorld::Main, value).is_ok());
+            assert!(OriginalMailKey::new(value, World::Main, "42").is_ok());
+            assert!(OriginalMailKey::new("42", World::Main, value).is_ok());
         }
         for value in
             ["", "0", "00", "042", "+42", "-42", " 42", "42 ", "4.2", "４２", "9223372036854775808"]
         {
             assert_eq!(
-                OriginalMailKey::new(value, SettlementWorld::Isekai, "42"),
+                OriginalMailKey::new(value, World::Isekai, "42"),
                 Err(OriginalMailKeyError::InvalidBotUid),
                 "uid {value:?}"
             );
             assert_eq!(
-                OriginalMailKey::new("42", SettlementWorld::Isekai, value),
+                OriginalMailKey::new("42", World::Isekai, value),
                 Err(OriginalMailKeyError::InvalidMid),
                 "mid {value:?}"
             );
@@ -147,22 +147,22 @@ mod tests {
 
     #[test]
     fn same_uid_and_mid_but_other_world_is_a_different_key() -> Result<(), OriginalMailKeyError> {
-        let main = OriginalMailKey::new("42", SettlementWorld::Main, "7")?;
-        let isekai = OriginalMailKey::new("42", SettlementWorld::Isekai, "7")?;
+        let main = OriginalMailKey::new("42", World::Main, "7")?;
+        let isekai = OriginalMailKey::new("42", World::Isekai, "7")?;
         assert_ne!(main, isekai);
-        let other_uid = OriginalMailKey::new("43", SettlementWorld::Main, "7")?;
+        let other_uid = OriginalMailKey::new("43", World::Main, "7")?;
         assert_ne!(main, other_uid);
-        assert_eq!(OriginalMailKey::new("42", SettlementWorld::Main, "7")?, main);
+        assert_eq!(OriginalMailKey::new("42", World::Main, "7")?, main);
         Ok(())
     }
 
     #[test]
     fn ordering_uses_canonical_text_not_enum_variant_order() -> Result<(), OriginalMailKeyError> {
-        let isekai = OriginalMailKey::new("42", SettlementWorld::Isekai, "9")?;
-        let main = OriginalMailKey::new("42", SettlementWorld::Main, "1")?;
+        let isekai = OriginalMailKey::new("42", World::Isekai, "9")?;
+        let main = OriginalMailKey::new("42", World::Main, "1")?;
         assert!(isekai < main);
         // 同 UID 同世界的两封信靠 MID 分出先后，放进有序集合才不会被并成一封。
-        assert!(main < OriginalMailKey::new("42", SettlementWorld::Main, "2")?);
+        assert!(main < OriginalMailKey::new("42", World::Main, "2")?);
         Ok(())
     }
 }

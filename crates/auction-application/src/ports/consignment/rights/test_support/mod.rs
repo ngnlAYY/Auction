@@ -13,7 +13,7 @@ use auction_domain::consignment::rights::{
     RightView, RightsError, SESSION_TTL, SessionDigest, allowed_actions, format_locator,
     locator_digest, notice_allowed, request_within_budget, rotated_session_expiry, session_digest,
 };
-use auction_domain::{CommandId, SettlementWorld};
+use auction_domain::{CommandId, World};
 use auction_time::Timestamp;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -40,10 +40,10 @@ pub(crate) struct FakeRightsStore {
 }
 
 /// 冻结身份摘要：世界码与角色名。
-pub(crate) fn identity_digest(name: &str, world: SettlementWorld) -> [u8; 32] {
+pub(crate) fn identity_digest(name: &str, world: World) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(b"identity");
-    hash.update([u8::from(matches!(world, SettlementWorld::Isekai))]);
+    hash.update([u8::from(matches!(world, World::Isekai))]);
     hash.update(name.as_bytes());
     hash.finalize().into()
 }
@@ -89,7 +89,7 @@ impl FakeRightsStore {
     pub(crate) fn seed_right(
         &self,
         identity: &str,
-        world: SettlementWorld,
+        world: World,
         kind: RightKind,
         facts: RightActionFacts,
     ) -> (Uuid, LocatorText) {

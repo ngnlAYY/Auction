@@ -3,7 +3,7 @@
 //! 待办只描述“哪一轮还差哪一步”；是否已领取由只读 Sent 观察决定，推进只经既有写口（`record_evidence`、
 //! `certify_cod`、`prove_handoff`）。冻结 Send 身份含收件人与主题，只用于本次比对，不进日志。
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::dispatch::{AttemptKey, DispatchRoundKey, EvidenceCategory};
 use auction_domain::consignment::funding::FundingMode;
 use auction_domain::consignment::{ListingPrice, ListingQuote};
@@ -55,7 +55,7 @@ pub struct CertifyCodFacts {
     /// 实收业务键：成交冻结的资金 UID、原付款 Sent MID 与收款腿。
     pub receipt: ReceiptKey,
     /// 合同世界（决定收款腿）。
-    pub world: SettlementWorld,
+    pub world: World,
     /// 成交冻结的资金模式。
     pub mode: FundingMode,
     pub price: ListingPrice,
@@ -73,7 +73,7 @@ pub struct PendingCollection {
     pub attempt: AttemptKey,
     pub leg: CollectionLeg,
     /// 发信世界（isekai 载体与现金轮在 main 发出）。
-    pub send_world: SettlementWorld,
+    pub send_world: World,
     /// 已绑定的 Sent MID。
     pub sent_mid: String,
     /// 起写事务冻结的 `sending_at`。

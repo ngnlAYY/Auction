@@ -241,7 +241,7 @@ async fn dispatch_and_return_take_enforce_critical_gate_and_lease_deadline() {
         CriticalWriteKind, ExternalWriteActivity, ExternalWriteActivityFactory,
         ExternalWriteActivityPort, ExternalWriteLifecycle,
     };
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_domain::consignment::dispatch::{DispatchRoundKey, FrozenDispatchIdentity};
     use auction_domain::consignment::returns::ReturnLeg;
 
@@ -294,7 +294,7 @@ async fn dispatch_and_return_take_enforce_critical_gate_and_lease_deadline() {
                     frozen: FrozenDispatchIdentity {
                         rights_holder_identity: "Buyer".to_owned(),
                         bot_uid: "100".to_owned(),
-                        world: SettlementWorld::Main,
+                        world: World::Main,
                         subject: "S".to_owned(),
                         template: "t".to_owned(),
                         body_digest: [1; 32],

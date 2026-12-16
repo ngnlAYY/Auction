@@ -3,7 +3,7 @@
 use auction_application::settlement::SettlementTransactionError;
 use auction_domain::{
     RecoveryPolicy, SettlementAmount, SettlementMode, SettlementObligationKind, SettlementPolicy,
-    SettlementWorld,
+    World,
 };
 use serde_json::Value;
 
@@ -39,10 +39,8 @@ pub(super) fn parse_settlement_policy(
     Ok((policy, recovery_policy))
 }
 
-pub(super) fn settlement_world(
-    value: String,
-) -> Result<SettlementWorld, SettlementTransactionError> {
-    SettlementWorld::from_name(&value).ok_or_else(|| invalid("世界标识不支持结算"))
+pub(super) fn settlement_world(value: String) -> Result<World, SettlementTransactionError> {
+    World::from_name(&value).ok_or_else(|| invalid("世界标识不支持结算"))
 }
 
 pub(super) fn parse_settlement_mode(

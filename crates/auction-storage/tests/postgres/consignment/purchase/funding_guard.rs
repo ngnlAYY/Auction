@@ -5,7 +5,7 @@ use auction_application::settlement::{
     InternalEvidencePurpose, MailAccountEvidenceBinding, MailRuntimeBinding,
     SettlementInternalEvidenceSnapshot, VerifiedMailSentCollectionObservation,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -42,7 +42,7 @@ fn collected_evidence(command: &FundingMutation) -> SettlementInternalEvidenceSn
         runtime: MailRuntimeBinding { generation: 1 },
         authenticated_uid: UID.to_owned(),
         player_name: "Fake Bot".to_owned(),
-        world: SettlementWorld::Main,
+        world: World::Main,
         observed_at: observed,
         protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
         digest: [0; 32],

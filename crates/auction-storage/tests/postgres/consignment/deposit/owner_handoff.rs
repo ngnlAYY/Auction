@@ -7,7 +7,7 @@ use auction_application::consignment::{
 use auction_application::core::{ApplicationError, RepositoryError, RequestHash};
 use auction_application::recovery::RecoveryWorkStore;
 use auction_application::settlement::SettlementReturnReason;
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
     EnvelopeCapabilities, EnvelopeDecision, LegacyAuctionOwner, LockedEnvelopeFacts,
@@ -437,8 +437,7 @@ async fn seed_isekai_observation(pool: &PgPool) {
 }
 
 fn isekai_quarantine_command() -> DecideEnvelopeCommand {
-    let key =
-        OriginalMailKey::new("12345", SettlementWorld::Isekai, ISEKAI_MID).expect("isekai 原信键");
+    let key = OriginalMailKey::new("12345", World::Isekai, ISEKAI_MID).expect("isekai 原信键");
     let mut observed = observation(true);
     observed.observation_id =
         Uuid::parse_str("8f000000-0000-0000-0000-000000000001").expect("观察");

@@ -9,7 +9,7 @@ use auction_domain::SettlementObligationKind::{
 use auction_domain::consignment::{
     ConsignmentContract, ConsignmentObligationGraph, validate_consignment_graph,
 };
-use auction_domain::{SettlementAmount, SettlementObligationState, SettlementWorld};
+use auction_domain::{SettlementAmount, SettlementObligationState, World};
 
 use super::contract_vectors::{graph, must, sale, withdrawal};
 
@@ -55,8 +55,8 @@ fn domain_graph_verdicts_match_the_shared_fixture() {
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let world = match case["world"].as_str().unwrap() {
-            "main" => SettlementWorld::Main,
-            _ => SettlementWorld::Isekai,
+            "main" => World::Main,
+            _ => World::Isekai,
         };
         let contract: ConsignmentContract = match case["kind"].as_str().unwrap() {
             "sale" => sale(world, 1000, 500),

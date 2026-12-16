@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_time::Timestamp;
 
 use crate::errors::ApplicationError;
@@ -72,7 +72,7 @@ impl AssetReconciliationService {
 }
 
 fn unavailable(
-    world: SettlementWorld,
+    world: World,
     observed_at: Timestamp,
     failure_code: &'static str,
 ) -> AssetArmoryObservation {

@@ -403,7 +403,7 @@ mod tests {
         MailRuntimeBinding, PreparedSettlementInternalEvidence, ReceiptKey, RefundReceipt,
         RegisterOpeningAttribution, SettleCash, SettlementInternalEvidenceSnapshot,
     };
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_domain::consignment::dispatch::{AttemptKey, DispatchRoundKey, EvidenceCategory};
     use auction_domain::consignment::funding::FundingMode;
     use auction_domain::consignment::{ListingPrice, ListingQuote};
@@ -493,7 +493,7 @@ mod tests {
                 runtime: MailRuntimeBinding { generation: 1 },
                 authenticated_uid: uid.to_owned(),
                 player_name: "FakeBot".to_owned(),
-                world: SettlementWorld::Main,
+                world: World::Main,
                 observed_at: now - Duration::seconds(1),
                 protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
                 digest: [0; 32],
@@ -566,7 +566,7 @@ mod tests {
             },
             attempt: AttemptKey { delivery_id: Uuid::from_u128(3), fence: 1 },
             leg: CollectionLeg::MainOriginalCod,
-            send_world: SettlementWorld::Main,
+            send_world: World::Main,
             sent_mid: "123".to_owned(),
             sending_at: now - Duration::minutes(1),
             expectation: DeliverySendExpectation {
@@ -592,7 +592,7 @@ mod tests {
                     payment_mail_id: "123".to_owned(),
                     leg: CodLeg::Original,
                 },
-                world: SettlementWorld::Main,
+                world: World::Main,
                 mode: FundingMode::StrictCash,
                 price,
                 quote: ListingQuote { fee: 5, seller_amount: 95 },

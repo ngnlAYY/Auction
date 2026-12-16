@@ -26,7 +26,7 @@ pub(super) async fn claim(
         .available_worlds
         .iter()
         .copied()
-        .map(auction_domain::SettlementWorld::as_str)
+        .map(auction_domain::World::as_str)
         .collect::<Vec<_>>();
     let mut tx = store.pool().begin().await.map_err(sql_error)?;
     // 每轮最多恢复一项；不把未知写入误当成可再次发送。
@@ -100,8 +100,8 @@ pub(super) async fn claim(
                 message: message(row)?,
                 lot_id: row.try_get("lot_id").map_err(sql_error)?,
                 world: match row.try_get::<&str, _>("world_id").map_err(sql_error)? {
-                    "main" => auction_domain::SettlementWorld::Main,
-                    "isekai" => auction_domain::SettlementWorld::Isekai,
+                    "main" => auction_domain::World::Main,
+                    "isekai" => auction_domain::World::Isekai,
                     _ => return Err(LotWatchError::Unavailable),
                 },
                 digest: row.try_get("request_digest").map_err(sql_error)?,

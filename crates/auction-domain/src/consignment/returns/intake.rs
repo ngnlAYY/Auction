@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::leg::ReturnLeg;
 use crate::consignment::dispatch::AttemptKey;
 use crate::delivery::{OriginalMailKey, settlement_world_code};
-use crate::{SettlementWorld, legacy_natural_key_uuid};
+use crate::{World, legacy_natural_key_uuid};
 
 const RETURN_INTAKE_NAMESPACE: &str = "consignment.return-intake.v1";
 
@@ -54,7 +54,7 @@ pub struct RtsOrigin {
     pub original_attempt: AttemptKey,
     /// 原发送的认证 Bot UID。
     pub bot_uid: String,
-    pub world: SettlementWorld,
+    pub world: World,
     /// 原发送的 Sent MID。
     pub sent_mid: String,
     pub sent_at: Timestamp,
@@ -247,12 +247,12 @@ mod tests {
 
     use super::{
         AcquireConflict, AcquirePlan, AcquireQuarantine, AttemptKey, ExistingIntake,
-        KFinalDisposition, LockedAcquireFacts, OriginalMailKey, ReturnLeg, SettlementWorld,
+        KFinalDisposition, LockedAcquireFacts, OriginalMailKey, ReturnLeg, World,
         decide_acquire_return,
     };
 
     fn key(mid: &str) -> OriginalMailKey {
-        OriginalMailKey::new("12345", SettlementWorld::Main, mid).expect("规范原信键")
+        OriginalMailKey::new("12345", World::Main, mid).expect("规范原信键")
     }
 
     fn locked(k_final: KFinalDisposition, existing: Option<ExistingIntake>) -> LockedAcquireFacts {
@@ -317,7 +317,7 @@ mod tests {
             original_round: 1,
             original_attempt: AttemptKey { delivery_id: Uuid::from_u128(12), fence: 1 },
             bot_uid: "12345".to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             sent_mid: "599".to_owned(),
             sent_at,
             leg: ReturnLeg::CashRefund,

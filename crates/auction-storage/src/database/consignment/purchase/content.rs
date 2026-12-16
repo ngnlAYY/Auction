@@ -10,7 +10,7 @@ pub use auction_application::consignment::{
     WithdrawalDispatchRequest,
 };
 use auction_domain::consignment::dispatch::FrozenDispatchIdentity;
-use auction_domain::{SettlementObligationKind, SettlementWorld};
+use auction_domain::{SettlementObligationKind, World};
 
 /// 组装冻结身份：数字与轮引用由合同推出，文本与摘要来自内容来源。
 ///
@@ -21,7 +21,7 @@ pub(super) fn frozen_identity(
     rights_holder_identity: &str,
     bot_uid: &str,
 ) -> Result<FrozenDispatchIdentity, ConsignmentError> {
-    if request.world == SettlementWorld::Main
+    if request.world == World::Main
         && content.equipment_ids.as_slice() != [request.canonical_eid.to_owned()]
     {
         return Err(ConsignmentError::Unavailable);
@@ -30,7 +30,7 @@ pub(super) fn frozen_identity(
     // `dispatch_world` 同一规则，`contracts::source::dispatch_world_for`）。取合同世界会让首轮写入
     // 核对派发世界时失败关闭，isekai 购买整笔回滚（不变量 6）。内容渲染仍按合同世界选模板。
     let world = match request.payment.kind {
-        SettlementObligationKind::WinnerPaymentCarrierCod => SettlementWorld::Main,
+        SettlementObligationKind::WinnerPaymentCarrierCod => World::Main,
         _ => request.world,
     };
     let credits = i64::from(request.payment.carrier_credit);

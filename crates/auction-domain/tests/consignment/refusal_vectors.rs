@@ -8,7 +8,7 @@
 
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::refusal::{cycle_id, return_fact_id, sanction_id};
-use auction_domain::{SettlementWorld, UserId};
+use auction_domain::{UserId, World};
 use uuid::Uuid;
 
 fn uuid(value: &str) -> Uuid {
@@ -21,8 +21,8 @@ fn buyer() -> UserId {
 
 #[test]
 fn return_fact_ids_match_frozen_vectors() {
-    let main = OriginalMailKey::new("42", SettlementWorld::Main, "100").unwrap();
-    let isekai = OriginalMailKey::new("42", SettlementWorld::Isekai, "9007199254740993").unwrap();
+    let main = OriginalMailKey::new("42", World::Main, "100").unwrap();
+    let isekai = OriginalMailKey::new("42", World::Isekai, "9007199254740993").unwrap();
     assert_eq!(return_fact_id(&main, 1, "original"), uuid("272e224d-02fb-5442-b73d-e4bef4712189"));
     assert_eq!(return_fact_id(&isekai, 2, "carrier"), uuid("be54c386-55c9-5a12-895e-8698552c0b80"));
     // 反例：轮次、腿或 K 任一不同，事实 ID 必变（重复 RTS 才会落到同一事实）。

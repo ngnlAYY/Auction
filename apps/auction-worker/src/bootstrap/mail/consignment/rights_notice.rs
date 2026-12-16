@@ -9,7 +9,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use auction_application::consignment::{ClaimedRightNotice, RightChallengeCrypto};
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_domain::consignment::rights::format_challenge_code;
 use auction_integrations::mooglemail::{
     MoogleMailDeliveryTransport, MoogleMailWorld, PlainNoticeMail, PlainNoticeOutcome,
@@ -18,7 +18,7 @@ use auction_jobs::consignment::{NoticeDelivery, RightNoticeDeliverer};
 
 /// 一封待发的权利通知邮件；`Debug` 不输出收件人与正文。
 pub struct RightNoticeMail {
-    pub world: SettlementWorld,
+    pub world: World,
     /// 收件人：冻结身份。
     pub recipient: String,
     pub subject: String,
@@ -129,7 +129,7 @@ mod tests {
         ChallengeAad, ClaimedRightNotice, RightChallengeCrypto, RightCryptoError, RightNoticeKind,
         RightNoticeLease, RightNoticeSecret, SealedChallengeSecret,
     };
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_domain::consignment::rights::{ChallengeCode, format_challenge_code};
     use auction_jobs::consignment::{NoticeDelivery, RightNoticeDeliverer};
     use uuid::Uuid;
@@ -193,7 +193,7 @@ mod tests {
                 claim_fence: 1,
             },
             kind: RightNoticeKind::Challenge,
-            world: SettlementWorld::Main,
+            world: World::Main,
             recipient: "FrozenFakeName".to_owned(),
             secret: RightNoticeSecret {
                 aad: ChallengeAad {

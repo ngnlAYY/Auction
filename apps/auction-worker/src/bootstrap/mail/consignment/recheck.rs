@@ -84,7 +84,7 @@ mod tests {
     use auction_application::delivery::{DeliverySendCredentialBinding, DeliverySendExpectation};
     use auction_application::mail::{MailLoginKey, MailLoginKeyReader};
     use auction_application::settlement::MailRuntimeBinding;
-    use auction_domain::SettlementWorld;
+    use auction_domain::World;
     use auction_integrations::mooglemail::{
         MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailCredentialSet,
         MoogleMailDeliveryTransport,
@@ -198,7 +198,7 @@ mod tests {
             delivery_id: Uuid::from_u128(4),
             fence: 1,
             bot_uid: "7001".to_owned(),
-            world: SettlementWorld::Main,
+            world: World::Main,
             expectation: base_expectation.clone(),
             sending_at: Timestamp::parse_from_rfc3339("2000-01-01T00:00:00Z").expect("时刻"),
             started_at: Timestamp::parse_from_rfc3339("2000-01-01T00:00:00Z").expect("时刻"),

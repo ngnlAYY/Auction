@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use auction_application::settlement::SettlementTransactionError;
 use auction_domain::{
     AuctionId, CommandId, RecoveryPolicy, SettlementObligation, SettlementObligationKind,
-    SettlementObligationState, SettlementPlan, SettlementWorld, deterministic_uuid,
+    SettlementObligationState, SettlementPlan, World, deterministic_uuid,
 };
 use auction_time::Timestamp;
 use serde_json::json;
@@ -104,11 +104,11 @@ pub(super) async fn insert_obligations(
 }
 
 /// 主世界承担付款、卖方结款与买方退款；其余义务沿用冻结计划中的世界。
-fn dispatch_world(obligation: &SettlementObligation) -> SettlementWorld {
+fn dispatch_world(obligation: &SettlementObligation) -> World {
     match obligation.kind {
         SettlementObligationKind::WinnerPaymentCarrierCod
         | SettlementObligationKind::SellerPayout
-        | SettlementObligationKind::BuyerRefund => SettlementWorld::Main,
+        | SettlementObligationKind::BuyerRefund => World::Main,
         _ => obligation.world,
     }
 }
@@ -118,7 +118,7 @@ struct RecoveryRow<'a> {
     id: auction_domain::SettlementId,
     payment: &'a SettlementObligation,
     winner_user_id: auction_domain::UserId,
-    world: SettlementWorld,
+    world: World,
     equipment_obligation_id: Option<auction_domain::SettlementId>,
     seller_payout_obligation_id: auction_domain::SettlementId,
     buyer_refund_obligation_id: auction_domain::SettlementId,
@@ -208,9 +208,9 @@ fn recovery_rows(
             find_obligation(&obligations, payment.lot_id, SettlementObligationKind::BuyerRefund)
                 .ok_or_else(|| invalid("结算恢复缺少买方退款义务"))?;
         let (world, equipment_obligation_id) = match payment.kind {
-            SettlementObligationKind::WinnerEquipmentCod => (SettlementWorld::Main, None),
+            SettlementObligationKind::WinnerEquipmentCod => (World::Main, None),
             SettlementObligationKind::WinnerPaymentCarrierCod => (
-                SettlementWorld::Isekai,
+                World::Isekai,
                 Some(
                     find_obligation(
                         &obligations,

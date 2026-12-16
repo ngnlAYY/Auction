@@ -17,14 +17,11 @@ pub(super) async fn claim_due_postgres(
     now: Timestamp,
     lease_until: Timestamp,
     startup_recovery_before: Option<Timestamp>,
-    available_worlds: &[auction_domain::SettlementWorld],
+    available_worlds: &[auction_domain::World],
     limit: u16,
 ) -> Result<Vec<ForumSyncClaim>, ApplicationError> {
-    let available_worlds = available_worlds
-        .iter()
-        .copied()
-        .map(auction_domain::SettlementWorld::as_str)
-        .collect::<Vec<_>>();
+    let available_worlds =
+        available_worlds.iter().copied().map(auction_domain::World::as_str).collect::<Vec<_>>();
     let mut transaction = store.pool().begin().await.sql_context("开启论坛同步领取事务失败")?;
     // 在拍卖进入可见 preview（同世界无进行中场次）或 live 时建立一次主题任务；
     // 不能在 Worker 重启后为历史 final/终态拍卖或 draft/cancelled 补帖。

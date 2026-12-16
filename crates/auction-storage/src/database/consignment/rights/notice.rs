@@ -18,7 +18,7 @@ use auction_application::consignment::{
     RightNoticeLease, RightNoticeSecret, RightNoticeStoreError, RightNoticeWorkStore,
     SealedChallengeSecret,
 };
-use auction_domain::SettlementWorld;
+use auction_domain::World;
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -148,10 +148,10 @@ impl PgRightNoticeStore {
     }
 }
 
-fn world_from_code(code: &str) -> Option<SettlementWorld> {
+fn world_from_code(code: &str) -> Option<World> {
     match code {
-        "main" => Some(SettlementWorld::Main),
-        "isekai" => Some(SettlementWorld::Isekai),
+        "main" => Some(World::Main),
+        "isekai" => Some(World::Isekai),
         _ => None,
     }
 }

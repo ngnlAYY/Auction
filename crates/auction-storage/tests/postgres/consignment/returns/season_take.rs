@@ -18,7 +18,7 @@ use auction_application::operations::{
 };
 use auction_application::runtime_switches::{RuntimeSwitchRole, RuntimeSwitches};
 use auction_domain::consignment::{CalendarVersion, FeeBps, FrozenSeason, ListingPrice};
-use auction_domain::{CommandId, SettlementWorld};
+use auction_domain::{CommandId, World};
 use auction_storage::{DatabaseStore, DepositRepository, DepositSettings};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -159,7 +159,7 @@ fn close_command(seed: u128, window: &Window) -> SeasonCloseCommand {
             0x0000_0000_0000_5000_8000_0000_0000_0000 + seed,
         )),
         season: FrozenSeason {
-            world: SettlementWorld::Isekai,
+            world: World::Isekai,
             season_id: SEASON.to_owned(),
             start_utc: window.start,
             end_utc: window.end,
@@ -167,7 +167,7 @@ fn close_command(seed: u128, window: &Window) -> SeasonCloseCommand {
             calendar_version: CalendarVersion::from_bytes([0x79; 32]),
             preclose_days: 3,
         },
-        target: SeasonCloseTarget::World(SettlementWorld::Isekai),
+        target: SeasonCloseTarget::World(World::Isekai),
         request_hash: RequestHash::new([0x7a; 32]),
     }
 }
