@@ -34,8 +34,8 @@ pub(in crate::worker::forum::reply) async fn process_topic(
     let scan_started = std::time::Instant::now();
     // 游标只是已导入的最高楼层；固定楼层页仍必须重读，游标页再核对一次帖子身份。
     let cursor = runtime.store.reply_cursor(topic.auction_id, topic.thread_id.clone()).await?;
-    let fixed_through_post_number =
-        u32::try_from(topic.system_log_post_number()).unwrap_or(u32::MAX);
+    let fixed_floor = topic.system_log_post_number();
+    let fixed_through_post_number = u32::try_from(fixed_floor).unwrap_or(u32::MAX);
     let scan = match runtime
         .reader
         .fetch_topic_since(topic.world, topic.thread_id.clone(), cursor, fixed_through_post_number)
@@ -109,7 +109,6 @@ pub(in crate::worker::forum::reply) async fn process_topic(
             (post.post.id.as_str(), usize::try_from(post_number).unwrap_or(usize::MAX))
         })
         .collect::<HashMap<_, _>>();
-    let fixed_floor = topic.system_log_post_number();
     let mut system_entries = warning_entries(&topic, &preview, &post_numbers);
     // 预览期同样逐楼读取并登记命令：是否生效由 begin_command 在拍卖锁内裁决，预览期登记的
     // 命令直接以拒绝收口（只收录不生效），本循环无需另设分支。
