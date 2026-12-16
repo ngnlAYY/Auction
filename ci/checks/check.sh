@@ -898,6 +898,7 @@ run_checks() {
 		equipment-contract) bash ci/checks/equipment-contract.sh ;;
 		ratchet) check_source_ratchet ;;
 		ratchet-counts) check_source_ratchet --counts ;;
+		ratchet-functions) check_source_ratchet --long-functions ;;
 		audit-writes) check_audit_writes ;;
 		sql-clock) check_sql_clock ;;
 		web-css) check_web_css ;;

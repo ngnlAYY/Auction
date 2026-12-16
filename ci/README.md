@@ -31,6 +31,7 @@ bash ci/checks/check.sh <检查项>...
 | `equipment-contract` | 核对装备解析诊断原因闭集、Admin 页面中逐原因对应的文案键与五种语言译文，见[装备诊断闭集](checks/README.md#装备诊断闭集) |
 | `ratchet` | 源码计数不得超过仓库基线；下降时提示更新，口径与更新方式见[ci/checks/README.md#源码计数棘轮](checks/README.md#源码计数棘轮) |
 | `ratchet-counts` | 仅输出全部计数项的当前值，不修改基线；供人工审阅下调 |
+| `ratchet-functions` | 仅列出代码行数超过上限的函数（行数、位置、函数名），即 `all:fn_lines_over_200` 的明细；不比较基线 |
 | `audit-writes` | `crates/auction-storage/src` 中写入 `audit_records` 的 SQL 须接入审计失败分类，口径见[ci/checks/README.md#审计写入失败分类](checks/README.md#审计写入失败分类) |
 | `sql-clock` | 每个 SQL 字面量最多调用一次 `clock_timestamp()`，口径见[ci/checks/README.md#sql-时钟](checks/README.md#sql-时钟) |
 | `web-css` | `web/` 下的 CSS 规则都写在 `@layer` 内（只有顶层 `@media print` 例外），媒体查询只用约定断点，`z-index`、圆角与字重取共享变量，十六进制颜色只出现在 `web/shared/style/base.css` 的变量定义中；口径见[ci/checks/README.md#web-样式](checks/README.md#web-样式) |
@@ -43,7 +44,7 @@ bash ci/checks/check.sh <检查项>...
 | `migration-compatibility` | 075 起每个迁移末尾恰好登记自身一次，闭集等级、版本及事务规范见[ci/checks/README.md#迁移兼容登记](checks/README.md#迁移兼容登记) |
 | `published-migrations` | 每个发布 tag（`v<版本>`）中存在的 `migrations/postgres/*.up.sql` 必须在当前工作树逐字节不变；禁止修改、重命名或删除已发布文件，只允许追加新编号 |
 | `web` | 在 `web/` 下并发运行各 `typecheck:*`、`lint` 与包边界检查；`web/node_modules` 缺失或不完整时立即失败并提示 `mise run web-prepare`，门禁不安装依赖、不联网。不在 `all` 组内，由 `mise run verify` 末尾显式运行，见[ci/checks/README.md#web-包边界](checks/README.md#web-包边界) |
-| `all` | 上表中除 `ratchet-counts`、`port-coverage`、`web` 与其后的 cargo、审计和自测项之外的策略门禁（成员以 `check.sh` 的 `all` 分支为准）；各项互不依赖，并发执行后按固定顺序输出，失败项不中止其余各项 |
+| `all` | 上表中除 `ratchet-counts`、`ratchet-functions`、`port-coverage`、`web` 与其后的 cargo、审计和自测项之外的策略门禁（成员以 `check.sh` 的 `all` 分支为准）；各项互不依赖，并发执行后按固定顺序输出，失败项不中止其余各项 |
 | `fmt` | `cargo fmt --all -- --check` |
 | `check` | `cargo check --locked --workspace --all-targets` |
 | `lint` | `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` |

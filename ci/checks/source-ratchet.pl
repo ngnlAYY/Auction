@@ -1,17 +1,21 @@
 #!/usr/bin/env perl
-# Rust 源码模式计数与只降不升的基线比较；口径与更新步骤见本目录 README。
+# Rust 源码模式计数、函数长度超出量与只降不升的基线比较；口径与更新步骤见本目录 README。
 use strict;
 use warnings;
 use utf8;
 use open qw(:std :encoding(UTF-8));
 use FindBin qw($Bin);
 use lib $Bin;
-use RustSource qw($BLOCK_COMMENT $CHAR_LITERAL $INLINE_TEST $NON_CODE blank_out read_nul_paths map_files_in_parallel slurp);
+use RustSource qw($BLOCK_COMMENT $CHAR_LITERAL $INLINE_TEST $NON_CODE blank_out line_number read_nul_paths map_files_in_parallel slurp);
 
-my $counts_only = @ARGV == 1 && $ARGV[0] eq '--counts';
-die "用法：source-ratchet.pl [--counts]\n" if @ARGV && !$counts_only;
+my $mode = @ARGV ? $ARGV[0] : '';
+die "用法：source-ratchet.pl [--counts|--long-functions]\n"
+    if @ARGV > 1 || $mode !~ /^(?:|--counts|--long-functions)$/;
 my @layers = qw(jobs application http storage integrations apps);
-my @keys = ('all:#[path]', 'all:use_super::*', 'all:let_=_error',
+# 单个函数的代码行数上限；超出部分的合计由下面的函数长度项记录。
+my $fn_line_limit = 200;
+my $fn_key = "all:fn_lines_over_$fn_line_limit";
+my @keys = ('all:#[path]', 'all:use_super::*', 'all:let_=_error', $fn_key,
     (map { ("$_:Err(_)", "$_:map_err(|_|)") } @layers), 'service-apps:english_message');
 my %counts = map { $_ => 0 } @keys;
 my %files_per_layer;
@@ -112,13 +116,42 @@ sub english_messages {
     return $count;
 }
 
+# 带函数体的 `fn`：签名里的圆括号与方括号成组跳过，之后首个 `;` 是没有函数体的声明，首个 `{` 起是
+# 函数体。须在掩码文本上匹配，注释与字面量里的括号已换成空白。
+my $fn_item = qr{
+    \bfn \s+ (?:r\#)? (?<name>\w+)
+    (?: [^;{}()\[\]]++ | \( (?&nested) \) | \[ (?&nested) \] )*+
+    (?: ; | (?<body> \{ (?&nested) \} ) )
+    (?(DEFINE)
+        (?<group> \( (?&nested) \) | \[ (?&nested) \] | \{ (?&nested) \} )
+        (?<nested> (?: [^()\[\]{}]++ | (?&group) )* )
+    )
+}x;
+
+# 生产范围内代码行数超过上限的函数，逐个返回 [代码行数, 起始行号, 函数名]。代码行是从 `fn` 关键字到
+# 函数体闭合花括号之间、掩码后仍有非空白字符的行：纯注释行、空行与多行字符串（如 SQL）的正文行不计。
+# 生产范围与英文消息项相同（截止于内联测试模块）；函数体内再定义的 fn 随外层计入，不单独统计。
+sub long_functions {
+    my ($code) = @_;
+    my $masked = blank_out($code, $NON_CODE);
+    $masked = substr($masked, 0, $-[0]) if $masked =~ $INLINE_TEST;
+    my @long;
+    while ($masked =~ /$fn_item/g) {
+        next unless defined $+{body};
+        my ($start, $name) = ($-[0], $+{name});
+        my $lines = () = substr($masked, $start, $+[0] - $start) =~ /^[^\n]*\S/mg;
+        push @long, [$lines, line_number($masked, $start), $name] if $lines > $fn_line_limit;
+    }
+    return @long;
+}
+
 my @files = read_nul_paths();
 die "计数棘轮：未找到 Rust 源码\n" unless @files;
 
 # 各文件的计数互不依赖：每段连续区间在子进程里统计，再逐项相加。
 sub count_files {
     my %counts = map { $_ => 0 } @keys;
-    my (%files_per_layer, %service_files);
+    my (%files_per_layer, %service_files, @long_functions);
     for my $file (@_) {
         my $code = slurp($file);
         # 与 source-layout.pl 同一读入口径：CRLF 先归一，内联测试截止与计数都不受行尾影响。
@@ -126,6 +159,12 @@ sub count_files {
         if ($file =~ $service_app && $file !~ /tests\.rs$/) {
             $service_files{$1}++;
             $counts{'service-apps:english_message'} += english_messages($code);
+        }
+        if ($file !~ /tests\.rs$/) {
+            for my $long (long_functions($code)) {
+                $counts{$fn_key} += $long->[0] - $fn_line_limit;
+                push @long_functions, [$long->[0], "$file:$long->[1]", $long->[2]];
+            }
         }
         $code =~ s/$NON_CODE/ /g;
         $counts{'all:#[path]'} += () = $code =~ /\#\s*!?\s*\[\s*path\s*=/g;
@@ -150,11 +189,18 @@ sub count_files {
         $counts{"$layer:map_err(|_|)"} += () =
             $code =~ /\bmap_err\s*\(\s*(?:move\s+)?\|\s*(?:mut\s+)?_\w*\s*\|/g;
     }
-    return { counts => \%counts, layers => \%files_per_layer, service => \%service_files };
+    return {
+        counts => \%counts,
+        layers => \%files_per_layer,
+        service => \%service_files,
+        long_functions => \@long_functions,
+    };
 }
 
+my @long_functions;
 for my $part (map_files_in_parallel(\&count_files, @files)) {
     $counts{$_} += $part->{counts}{$_} for @keys;
+    push @long_functions, @{$part->{long_functions}};
     $files_per_layer{$_} += $part->{layers}{$_} for keys %{$part->{layers}};
     $service_files{$_} += $part->{service}{$_} for keys %{$part->{service}};
 }
@@ -165,8 +211,14 @@ for my $layer (@layers) {
 for my $app (@service_apps) {
     die "计数棘轮：服务装配根 auction-$app 未找到源码\n" unless $service_files{$app};
 }
-if ($counts_only) {
+if ($mode eq '--counts') {
     print "$_ $counts{$_}\n" for @keys;
+    exit 0;
+}
+if ($mode eq '--long-functions') {
+    # 代码行数从多到少；同行数按位置排序，输出与并发分段无关。
+    printf "%d\t%s\t%s\n", @$_
+        for sort { $b->[0] <=> $a->[0] || $a->[1] cmp $b->[1] } @long_functions;
     exit 0;
 }
 
@@ -187,6 +239,8 @@ for my $key (@keys) {
     if ($counts{$key} > $limits{$key}) {
         printf STDERR "计数棘轮超出基线：%s 当前 %d > 基线 %d（+%d）\n",
             $key, $counts{$key}, $limits{$key}, $counts{$key} - $limits{$key};
+        print STDERR "  函数代码行数上限为 $fn_line_limit；用 bash ci/checks/check.sh ratchet-functions 列出超出上限的函数\n"
+            if $key eq $fn_key;
         $failures++;
     } elsif ($counts{$key} < $limits{$key}) {
         # 余量会被之后的新代码回填，使“只减不增”退化为“不超过历史最高”，因此低于基线同样失败。

@@ -75,6 +75,7 @@
 - 目录与文件使用明确的职责名（如 `ports/`、`services/`、`errors.rs`、`labels.rs`），不用 `common`、`helpers`、`shared`、`misc`、`utils` 兜底；一律 snake_case。
 - 有子模块的模块以 `name/mod.rs` 为入口，叶子模块是单个 `name.rs`，两者不得并存。同一目录出现 3 个及以上同前缀的源码文件，说明缺少子目录。模块树由目录层级表达，不用 `#[path]`；每个源文件都必须经 `mod` 声明挂到某个 crate 根的模块树上，不留孤儿文件。
 - 生产源码单文件不超过 600 行，`mod.rs` 不超过 500 行，从文件开头数到首个后接内联 `mod 名 {` 的行首 `#[cfg(test)]`（中间可隔属性或注释行；`#[cfg(test)] use …;`、`#[cfg(test)] mod tests;` 等外置声明不截止）；超过时按职责拆成子模块。
+- 生产代码的单个函数不超过 200 行代码（从 `fn` 到函数体闭合花括号，空行、纯注释行与多行字符串正文不计）；已超出的函数由源码计数棘轮的 `all:fn_lines_over_200` 记录超出行数，只能缩短，不得再变长。
 - 生产代码只用显式导入，从定义处或门面导入所需名字：不写私有 glob（`use super::*`、`use super::{a::*, *}`、`use mapping::*`、`use self::别名::*` 等）；父模块不为子模块囤积导入，子模块不经 `super::`、`crate::` 路径借用祖先模块的私有 `use` 导入（`layout` 门禁按模块树检查）。只放行外部 `prelude::*`、单段枚举变体 glob（`use Enum::*;`）与 `pub use x::*` 门面；测试模块可用 `use super::*`。
 - 每个 `use` 单独成句，不写 `use { … };`。模块级私有 `use` 只写在模块开头的导入区（首个非 use/mod 条目之前），整个导入区按 std → 外部 crate（含工作区其他 crate）→ 本 crate 三组排列，组间空一行；`pub use` 门面不参与排序。
 - 吞掉错误的写法（`Err(_)`、`map_err(|_| …)`、`let _ = error;`）和测试模块的 `use super::*` 受源码计数棘轮约束，只能减少；清理后按[ci/checks/README.md#源码计数棘轮](ci/checks/README.md#源码计数棘轮)下调基线，不得为放行新代码上调。
