@@ -22,7 +22,7 @@ mod world;
 
 pub use watch::{LotLeadership, LotWatchChannel, LotWatchChannels};
 
-pub use auction::{Auction, AuctionStatus};
+pub use auction::{Auction, AuctionStatus, LotStatus};
 pub use bidding::{
     AcceptedBid, AuctionRules, BidAmount, BidMechanism, CREDIT_GRID, CompetitionPlan,
     CompetitionTrigger, CompetitionTriggerKind, DEFAULT_BID_INCREMENT_PPM, DEFAULT_CANCEL_CUTOFF,

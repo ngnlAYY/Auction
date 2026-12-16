@@ -4,7 +4,9 @@ use auction_application::admin::AdminLotSummary;
 use auction_application::admin::{AdminLotListRequest, AdminLotPage, AdminLotReader};
 use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
-use auction_domain::{AuctionId, EquipmentId, LotId, ProxyAuthorizationId, SubmissionId, UserId};
+use auction_domain::{
+    AuctionId, EquipmentId, LotId, LotStatus, ProxyAuthorizationId, SubmissionId, UserId,
+};
 
 use crate::database::DatabaseStore;
 use crate::database::RowField;
@@ -106,7 +108,7 @@ async fn list_postgres(
                     .map_err(|error| storage_error_from(error, "读取 Admin lot 投稿归属失败"))?
                     .map(SubmissionId::from_uuid),
                 lot_number: row.field("lot_number", "读取 Admin lot 序号失败")?,
-                status: row.field("status", "读取 Admin lot 状态失败")?,
+                status: row.named("status", LotStatus::from_name, "读取 Admin lot 状态失败")?,
                 start_price: row.field("start_price", "读取 Admin lot 起始价失败")?,
                 current_price: row.field("current_price", "读取 Admin lot 当前价失败")?,
                 leader_user_id: row

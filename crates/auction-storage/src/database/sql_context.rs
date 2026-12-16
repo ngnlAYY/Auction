@@ -13,6 +13,20 @@ pub(crate) trait RowField {
     fn field<'r, T>(&'r self, name: &str, context: &'static str) -> Result<T, ApplicationError>
     where
         T: Decode<'r, Postgres> + Type<Postgres>;
+
+    /// 读取文本列并按闭集名称表（如 `LotStatus::from_name`）解析。列值不在闭集内时按列解码
+    /// 错误失败关闭（不变量 6），不原样透传给内层；错误里不带列值。
+    fn try_named<T>(&self, name: &str, parse: fn(&str) -> Option<T>) -> Result<T, sqlx::Error>;
+
+    /// [`RowField::try_named`] 加固定上下文，对应 [`RowField::field`] 的调用形状。
+    fn named<T>(
+        &self,
+        name: &str,
+        parse: fn(&str) -> Option<T>,
+        context: &'static str,
+    ) -> Result<T, ApplicationError> {
+        self.try_named(name, parse).map_err(|error| storage_error_from(error, context))
+    }
 }
 
 impl RowField for PgRow {
@@ -21,6 +35,14 @@ impl RowField for PgRow {
         T: Decode<'r, Postgres> + Type<Postgres>,
     {
         self.try_get(name).map_err(|error| storage_error_from(error, context))
+    }
+
+    fn try_named<T>(&self, name: &str, parse: fn(&str) -> Option<T>) -> Result<T, sqlx::Error> {
+        let value: &str = self.try_get(name)?;
+        parse(value).ok_or_else(|| sqlx::Error::ColumnDecode {
+            index: name.to_owned(),
+            source: "列值不在闭集内".into(),
+        })
     }
 }
 

@@ -6,7 +6,7 @@
 //! recovery 的阶段名。阻断码只在撤销与退件阶段公开为“处理中”：付款提醒失败也会写它，但不影响
 //! 付款收口。任何未知原值都让判定失败关闭，不猜成相邻的正常阶段。
 
-use auction_domain::{SettlementObligationKind, SettlementObligationState, World};
+use auction_domain::{LotStatus, SettlementObligationKind, SettlementObligationState, World};
 use auction_time::Timestamp;
 
 use super::facts::{PublicFulfillmentLot, PublicFulfillmentObligation, PublicFulfillmentRecovery};
@@ -120,10 +120,13 @@ pub fn public_fulfillment_view(
 ) -> Result<PublicFulfillmentView, &'static str> {
     lot.validate()?;
     let world = World::from_name(world_id).ok_or("公开履约场次世界不在闭集内")?;
-    let sold = match lot.lot_status.as_str() {
-        "sold" => true,
-        "unsold" => false,
-        _ => return Err("公开履约 lot 状态不在闭集内"),
+    let sold = match lot.lot_status {
+        LotStatus::Sold => true,
+        LotStatus::Unsold => false,
+        // 读取范围只含成交与流拍；出现其他状态说明读取条件有误，整页失败关闭。
+        LotStatus::Pending | LotStatus::Live | LotStatus::Withdrawn => {
+            return Err("公开履约 lot 状态不在闭集内");
+        }
     };
     // 成交 lot 必有买家且成交价为正；流拍 lot 没有买家且结算金额全为零。
     let consistent = if sold {
@@ -474,6 +477,7 @@ impl<'a> Recovery<'a> {
 
 #[cfg(test)]
 mod tests {
+    use auction_domain::LotStatus;
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
 
@@ -528,7 +532,7 @@ mod tests {
             equipment_name: "Legendary Ethereal Staff".to_owned(),
             equipment_category: "Staff".to_owned(),
             seller_name: "seller".to_owned(),
-            lot_status: lot_status.to_owned(),
+            lot_status: LotStatus::from_name(lot_status).expect("lot 状态"),
             buyer_name: sold.then(|| "buyer".to_owned()),
             final_price: Some(if sold { 1_500_000 } else { 0 }),
             equipment_lost: false,
@@ -1029,7 +1033,7 @@ mod tests {
             |lot| lot.obligations.push(obligation("seller_payout", "ready", None, None)),
             |lot| recovery_mut(lot).stage = "relisting".to_owned(),
             |lot| recovery_mut(lot).resolution = Some("refunded".to_owned()),
-            |lot| lot.lot_status = "withdrawn".to_owned(),
+            |lot| lot.lot_status = LotStatus::Withdrawn,
             |lot| set(lot, "seller_payout", "blocked", None, Some("pending")),
         ];
         for (index, change) in cases.into_iter().enumerate() {

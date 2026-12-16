@@ -4,6 +4,8 @@
 
 use std::sync::Arc;
 
+use auction_domain::LotStatus;
+
 use crate::errors::ApplicationError;
 use crate::ports::admin::{
     AdminLotAction, AdminLotSummary, AdminLotUpdateCommand, AdminLotUpdatePort,
@@ -87,7 +89,9 @@ where
                     if snapshot.lot.state_version != command.expected_state_version {
                         return Err(CompetitionTransactionError::StaleState.into());
                     }
-                    if snapshot.lot.status != "pending" || snapshot.auction_status != "draft" {
+                    if snapshot.lot.status != LotStatus::Pending
+                        || snapshot.auction_status != "draft"
+                    {
                         return Err(CompetitionTransactionError::InvalidState.into());
                     }
                     if command.action == AdminLotAction::Withdraw && snapshot.lot.seller.is_none() {
@@ -116,9 +120,9 @@ where
                         || result.auction_id != snapshot.lot.auction_id
                         || result.state_version != expected_version
                         || match command.action {
-                            AdminLotAction::Withdraw => result.status != "withdrawn",
+                            AdminLotAction::Withdraw => result.status != LotStatus::Withdrawn,
                             AdminLotAction::SetStartPrice => {
-                                result.status != "pending"
+                                result.status != LotStatus::Pending
                                     || result.start_price != command.start_price.unwrap_or_default()
                                     || result.current_price
                                         != command.start_price.unwrap_or_default()

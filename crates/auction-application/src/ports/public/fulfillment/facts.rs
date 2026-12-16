@@ -3,6 +3,7 @@
 //! 状态原值（义务种类与业务状态、履约执行状态、投递状态、recovery 阶段与撤销结论）保持数据库
 //! 闭集字符串，由 `status` 模块解析，遇到未知值时失败关闭；这里只校验标识、文本与数值形状。
 
+use auction_domain::LotStatus;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -70,7 +71,7 @@ pub struct PublicFulfillmentLot {
     /// 投稿卖家名；没有投稿记录的历史 lot 为 `—`，与补偿池明细同一口径。
     pub seller_name: String,
     /// `lots.status` 原值；读取范围只含 `sold` 与 `unsold`。
-    pub lot_status: String,
+    pub lot_status: LotStatus,
     /// 成交 lot 的买家当前用户名；流拍为 `None`。
     pub buyer_name: Option<String>,
     /// lot 结算明细的成交价；缺结算事实时为 `None`，流拍为 0。
@@ -92,9 +93,9 @@ impl PublicFulfillmentLot {
             || !auction_domain::valid_text(&self.seller_name, 256)
             || self.buyer_name.as_deref().is_some_and(|name| !auction_domain::valid_text(name, 256))
             || self.final_price.is_some_and(|price| price < 0)
-            || self.lot_status == "sold"
+            || self.lot_status == LotStatus::Sold
                 && (self.buyer_name.is_none() || self.final_price.is_some_and(|price| price <= 0))
-            || self.lot_status == "unsold"
+            || self.lot_status == LotStatus::Unsold
                 && (self.buyer_name.is_some() || self.final_price.is_some_and(|price| price != 0))
             || self.obligations.iter().any(|obligation| {
                 obligation.execution_state.is_none() && obligation.delivery_status.is_some()

@@ -3,8 +3,8 @@
 //! SQL、后端时间表示与一致性事务留在 `auction-storage`。
 
 use auction_domain::{
-    AuctionId, EquipmentId, LotId, ProxyAuthorizationId, SubmissionId, UserId, valid_optional_text,
-    valid_text,
+    AuctionId, EquipmentId, LotId, LotStatus, ProxyAuthorizationId, SubmissionId, UserId,
+    valid_optional_text, valid_text,
 };
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -48,7 +48,7 @@ pub struct AdminLotSummary {
     pub equipment_id: EquipmentId,
     pub submission_id: Option<SubmissionId>,
     pub lot_number: i32,
-    pub status: String,
+    pub status: LotStatus,
     pub start_price: i64,
     pub current_price: i64,
     pub leader_user_id: Option<UserId>,
@@ -82,7 +82,6 @@ impl AdminLotSummary {
             || self.submission_id.is_some_and(SubmissionId::is_nil)
             || self.leader_user_id.is_some_and(UserId::is_nil)
             || self.slow_authorization_id.is_some_and(ProxyAuthorizationId::is_nil)
-            || !matches!(self.status.as_str(), "pending" | "live" | "sold" | "unsold" | "withdrawn")
             || self.lot_number <= 0
             || self.start_price <= 0
             || self.current_price < self.start_price
@@ -102,11 +101,15 @@ impl AdminLotSummary {
         {
             return false;
         }
-        if matches!(self.status.as_str(), "live" | "sold") && self.effective_end_at.is_none() {
+        if matches!(self.status, LotStatus::Live | LotStatus::Sold)
+            && self.effective_end_at.is_none()
+        {
             return false;
         }
         if self.slow_due_at.is_some() != self.slow_authorization_id.is_some()
-            || self.slow_due_at.is_some_and(|_| self.status != "live" || self.slow_generation <= 0)
+            || self
+                .slow_due_at
+                .is_some_and(|_| self.status != LotStatus::Live || self.slow_generation <= 0)
         {
             return false;
         }

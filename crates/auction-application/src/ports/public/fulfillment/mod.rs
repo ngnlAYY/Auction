@@ -148,6 +148,7 @@ pub trait PublicFulfillmentReader: Send + Sync {
 
 #[cfg(test)]
 mod tests {
+    use auction_domain::LotStatus;
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
 
@@ -177,7 +178,7 @@ mod tests {
             equipment_name: "Average Cotton Cap".to_owned(),
             equipment_category: "Cloth".to_owned(),
             seller_name: "seller".to_owned(),
-            lot_status: "unsold".to_owned(),
+            lot_status: LotStatus::Unsold,
             buyer_name: None,
             final_price: Some(0),
             equipment_lost: false,
@@ -290,7 +291,7 @@ mod tests {
     #[test]
     fn recovery_shape_is_checked_before_classification() {
         let mut lot = unsold_lot(1);
-        lot.lot_status = "sold".to_owned();
+        lot.lot_status = LotStatus::Sold;
         lot.buyer_name = Some("buyer".to_owned());
         lot.final_price = Some(10);
         lot.recovery = Some(PublicFulfillmentRecovery {

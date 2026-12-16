@@ -8,7 +8,7 @@ use auction_application::forum::{
 };
 use auction_application::public::{PublicEquipmentGameLink, PublicEquipmentLinkTarget};
 use auction_domain::equipment::taxonomy::EquipmentCategory;
-use auction_domain::{AuctionId, AuctionStatus, EquipmentId, World};
+use auction_domain::{AuctionId, AuctionStatus, EquipmentId, LotStatus, World};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -40,7 +40,7 @@ fn lot(index: usize) -> (ForumLotSnapshot, PublicEquipmentGameLink) {
         seller: "Seller [A]".to_owned(),
         start_price: 100_000,
         current_price: 100_000,
-        status: "live".to_owned(),
+        status: LotStatus::Live,
         current_bidder: None,
         current_bid_source: None,
         effective_end_at: None,
@@ -93,7 +93,7 @@ fn paged_fixture() -> (ForumAuctionSnapshot, Vec<PublicEquipmentGameLink>) {
     lots[1].current_price = 1_250_000;
     lots[1].current_bidder = Some("Proxy Bidder".to_owned());
     lots[1].current_bid_source = Some(ForumCurrentBidSource::Proxy);
-    lots[1].status = "withdrawn".to_owned();
+    lots[1].status = LotStatus::Withdrawn;
     (snapshot(ForumCatalogLayout::PagedV1, AuctionStatus::Live, lots), links)
 }
 
@@ -105,13 +105,13 @@ fn settled_fixture() -> (ForumAuctionSnapshot, Vec<PublicEquipmentGameLink>, Vec
     sold.equipment_quality = "Peerless".to_owned();
     sold.current_price = 300_000;
     sold.current_bidder = Some("Winner".to_owned());
-    sold.status = "sold".to_owned();
+    sold.status = LotStatus::Sold;
     sold.settlement = Some(ForumLotSettlement {
         leader_held_nanos: 3 * 3_600_000_000_000,
         adjustment_ppm: 15_000,
     });
     let (mut unsold, unsold_link) = lot(1);
-    unsold.status = "unsold".to_owned();
+    unsold.status = LotStatus::Unsold;
     let rules = vec![EquipmentColorRule {
         category: String::new(),
         equipment_type: String::new(),
@@ -268,7 +268,7 @@ fn catalog_categories_follow_the_domain_order_and_forum_labels() {
 fn preview_catalog_renders_pending_lots_and_parses_cleanly() {
     let (mut lots, links): (Vec<_>, Vec<_>) = (0..2).map(lot).unzip();
     for item in &mut lots {
-        item.status = "pending".to_owned();
+        item.status = LotStatus::Pending;
     }
     let mut preview = snapshot(ForumCatalogLayout::PagedV1, AuctionStatus::Preview, lots);
     preview.opened_at = None;

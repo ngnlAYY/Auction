@@ -7,7 +7,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use auction_domain::{AuctionId, AuctionStatus, World};
+use auction_domain::{AuctionId, AuctionStatus, LotStatus, World};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -222,7 +222,7 @@ pub struct ForumLotSnapshot {
     pub seller: String,
     pub start_price: i64,
     pub current_price: i64,
-    pub status: String,
+    pub status: LotStatus,
     pub current_bidder: Option<String>,
     pub current_bid_source: Option<ForumCurrentBidSource>,
     pub effective_end_at: Option<Timestamp>,

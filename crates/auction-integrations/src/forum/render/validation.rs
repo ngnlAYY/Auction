@@ -22,7 +22,6 @@ pub(super) fn valid_lot(lot: &ForumLotSnapshot) -> bool {
         && valid_text(&lot.seller, 256)
         && lot.start_price > 0
         && lot.current_price >= lot.start_price
-        && valid_text(&lot.status, 64)
         && lot.current_bidder.as_deref().is_none_or(|value| valid_text(value, 256))
         && lot.current_bid_source.as_ref().is_none_or(valid_current_bid_source)
         && (lot.current_bid_source.is_none() || lot.current_bidder.is_some())

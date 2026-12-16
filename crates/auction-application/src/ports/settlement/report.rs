@@ -1,6 +1,6 @@
 //! Admin 结算报告的投影与读取端口。
 
-use auction_domain::AuctionId;
+use auction_domain::{AuctionId, LotStatus};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -55,7 +55,7 @@ pub struct SettlementSummary {
 pub struct SettlementLotReport {
     pub id: auction_domain::LotId,
     pub lot_number: i32,
-    pub status: String,
+    pub status: LotStatus,
     pub equipment_name: String,
     pub equipment_category: String,
     /// 只用于 Admin 生成游戏装备链接；不进入 Public DTO。

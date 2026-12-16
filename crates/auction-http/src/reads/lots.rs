@@ -245,7 +245,7 @@ mod tests {
     use auction_application::public::{
         PublicEquipmentGameLink, PublicEquipmentLinkResolver, PublicEquipmentLinkTarget,
     };
-    use auction_domain::{AuctionStatus, EquipmentId};
+    use auction_domain::{AuctionStatus, EquipmentId, LotStatus};
     use auction_time::{Duration, Timestamp};
     use axum::Router;
     use axum::body::{Body, to_bytes};
@@ -398,7 +398,7 @@ mod tests {
             equipment_id: EquipmentId::from_uuid(EQUIPMENT_ID),
             auction_id: AUCTION_ID,
             lot_number: 1,
-            status: "live".to_owned(),
+            status: LotStatus::Live,
             seller_name: "seller".to_owned(),
             start_price: 1_000,
             current_price: 1_500,
@@ -441,7 +441,7 @@ mod tests {
             equipment_id: EquipmentId::from_uuid(equipment_id),
             auction_id: AUCTION_ID,
             lot_number,
-            status: "live".to_owned(),
+            status: LotStatus::Live,
             seller_name: "seller".to_owned(),
             start_price: 1_000,
             current_price: 1_500,
@@ -471,7 +471,7 @@ mod tests {
             equipment_id: EquipmentId::from_uuid(EQUIPMENT_ID),
             auction_id: AUCTION_ID,
             code: "Clo01".to_owned(),
-            status: "pending".to_owned(),
+            status: LotStatus::Pending,
             seller_name: "seller".to_owned(),
             start_price: 1_000,
             equipment_name: "Legendary Cotton Robe of Heimdall".to_owned(),

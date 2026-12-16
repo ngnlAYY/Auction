@@ -13,7 +13,9 @@ use auction_application::forum::{
     EquipmentColorFacts, EquipmentColorRule, EquipmentGroup, equipment_color_decision,
 };
 use auction_application::public::lot_code;
-use auction_domain::{AuctionId, AuctionRules, AuctionStatus, BidAmount, EquipmentId, World};
+use auction_domain::{
+    AuctionId, AuctionRules, AuctionStatus, BidAmount, EquipmentId, LotStatus, World,
+};
 use auction_time::Timestamp;
 use serde::Deserialize;
 use serde_json::Value;
@@ -71,7 +73,7 @@ pub(super) fn map_preview_fields(
     equipment_id: EquipmentId,
     auction_id: AuctionId,
     lot_number: i64,
-    status: String,
+    status: LotStatus,
     start_price: i64,
     seller_name: Option<String>,
     external_id: String,
@@ -123,7 +125,7 @@ pub(super) fn map_live_fields(
     equipment_id: EquipmentId,
     auction_id: AuctionId,
     lot_number: i64,
-    status: String,
+    status: LotStatus,
     start_price: i64,
     current_price: Option<i64>,
     has_leader: bool,

@@ -15,7 +15,7 @@ use auction_application::forum::{
     MAX_FORUM_CATALOG_LOTS, MAX_FORUM_RECONCILIATION_TITLES, forum_catalog_page_marker,
 };
 use auction_application::public::PublicEquipmentGameLink;
-use auction_domain::{AuctionId, AuctionStatus, World};
+use auction_domain::{AuctionId, AuctionStatus, LotStatus, World};
 use sha2::{Digest, Sha256};
 
 use crate::clients::ehentai::{
@@ -337,8 +337,9 @@ fn render_auction_thread_with_colors(
         {
             push_fmt(&mut body, format_args!(" | Ends: {}", format_forum_time(effective_end_at)));
         }
-        if lot.status != "live" {
-            push_fmt(&mut body, format_args!(" | [b]Status:[/b] {}", bbcode_text(&lot.status)));
+        if lot.status != LotStatus::Live {
+            // 状态的稳定名称只含小写字母与下划线，不需要 BBCode 转义。
+            push_fmt(&mut body, format_args!(" | [b]Status:[/b] {}", lot.status.as_str()));
         }
         body.push('\n');
         if body.len() > MAXIMUM_FORUM_BODY_BYTES {

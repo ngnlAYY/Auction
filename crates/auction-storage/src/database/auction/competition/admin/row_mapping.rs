@@ -2,12 +2,13 @@
 
 use auction_application::admin::AdminLotSummary;
 use auction_application::core::CompetitionTransactionError;
-use auction_domain::{AuctionId, LotId, ProxyAuthorizationId, UserId};
+use auction_domain::{AuctionId, LotId, LotStatus, ProxyAuthorizationId, UserId};
 use serde_json::Value;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
+use crate::database::RowField;
 use crate::database::auction::competition::mapping::map_sql_error;
 
 pub(super) fn map_admin_lot_row(
@@ -26,7 +27,7 @@ pub(super) fn map_admin_lot_row(
             .map_err(map_sql_error)?
             .map(auction_domain::SubmissionId::from_uuid),
         lot_number: row.try_get("lot_number").map_err(map_sql_error)?,
-        status: row.try_get("status").map_err(map_sql_error)?,
+        status: row.try_named("status", LotStatus::from_name).map_err(map_sql_error)?,
         start_price: row.try_get("start_price").map_err(map_sql_error)?,
         current_price: row.try_get("current_price").map_err(map_sql_error)?,
         leader_user_id: row

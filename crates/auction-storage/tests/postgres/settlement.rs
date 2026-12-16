@@ -35,7 +35,7 @@ use auction_application::settlement::{
     settlement_complete_request_hash,
 };
 use auction_domain::{
-    AuctionId, BidAmount, CommandId, LotId, ProxyMode, SettlementObligationKind,
+    AuctionId, BidAmount, CommandId, LotId, LotStatus, ProxyMode, SettlementObligationKind,
     SettlementObligationState, SettlementPlan, UserId,
 };
 use auction_storage::{
@@ -577,7 +577,7 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
         .iter()
         .find(|lot| lot.id.as_uuid() == seeded.lots[SOLD])
         .expect("报告包含成交 lot");
-    assert_eq!(sold.status, "sold");
+    assert_eq!(sold.status, LotStatus::Sold);
     assert_eq!(sold.final_price, START_PRICE + 2 * BID_STEP);
     assert_eq!(sold.winner.as_deref(), Some("settlement-e2e-bidder-1"));
     assert_eq!(sold.seller.as_deref(), Some(SELLER));
@@ -650,7 +650,7 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
         .iter()
         .find(|lot| lot.id.as_uuid() == seeded.lots[UNSOLD])
         .expect("报告包含流拍 lot");
-    assert_eq!(unsold.status, "unsold");
+    assert_eq!(unsold.status, LotStatus::Unsold);
     assert_eq!(unsold.winner, None);
     assert_eq!(unsold.leader_held_nanos, 0);
 }

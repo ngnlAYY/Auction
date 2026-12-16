@@ -172,6 +172,7 @@ mod tests {
         PublicFulfillmentPage, PublicFulfillmentReader, PublicFulfillmentRecovery,
         PublicFulfillmentRequest,
     };
+    use auction_domain::LotStatus;
     use auction_time::{Duration, Timestamp};
     use axum::Router;
     use axum::body::{Body, to_bytes};
@@ -234,7 +235,7 @@ mod tests {
             equipment_name: format!("Equipment {id}"),
             equipment_category: "Cloth".to_owned(),
             seller_name: "seller".to_owned(),
-            lot_status: lot_status.to_owned(),
+            lot_status: LotStatus::from_name(lot_status).expect("lot 状态"),
             buyer_name: sold.then(|| "buyer".to_owned()),
             final_price: Some(if sold { 1_250_000 } else { 0 }),
             equipment_lost: false,

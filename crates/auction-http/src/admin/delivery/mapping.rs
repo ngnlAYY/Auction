@@ -235,7 +235,7 @@ pub(crate) fn map_player_support(
                 world_id: bid.world_id,
                 amount: bid.amount,
                 mechanism: bid.mechanism,
-                lot_status: bid.lot_status,
+                lot_status: bid.lot_status.as_str().to_owned(),
                 created_at: timestamp(bid.created_at),
             })
             .collect(),
@@ -346,6 +346,7 @@ mod tests {
     use auction_contracts::{
         AdminDeliverySentEvidenceRequest, AdminDeliverySentProofPreviewRequest,
     };
+    use auction_domain::LotStatus;
     use auction_time::Timestamp;
     use axum::extract::{Path, State};
     use axum::http::StatusCode;
@@ -1297,7 +1298,7 @@ mod tests {
                         world_id: "main".to_owned(),
                         amount: if extended { 3_000 } else { 2_000 },
                         mechanism: if extended { "proxy" } else { "ordinary" }.to_owned(),
-                        lot_status: if extended { "sold" } else { "live" }.to_owned(),
+                        lot_status: if extended { LotStatus::Sold } else { LotStatus::Live },
                         created_at: time(),
                     }],
                     deliveries,

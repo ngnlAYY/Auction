@@ -11,7 +11,7 @@ use auction_contracts::{
     AdminSettlementAdjustmentResponse, AdminSettlementAuctionResponse, AdminSettlementLotResponse,
     AdminSettlementReportResponse, AdminSettlementSummaryResponse,
 };
-use auction_domain::AuctionStatus;
+use auction_domain::{AuctionStatus, LotStatus};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -59,7 +59,7 @@ pub(super) fn map_settlement_report(report: SettlementReport) -> AdminSettlement
             .map(|lot| AdminSettlementLotResponse {
                 id: lot.id.to_string(),
                 lot_number: lot.lot_number,
-                status: lot.status,
+                status: lot.status.as_str().to_owned(),
                 equipment_name: lot.equipment_name,
                 equipment_category: lot.equipment_category,
                 game_equipment_url: format!("{equipment_prefix}{}", lot.external_equipment_id),
@@ -253,8 +253,8 @@ fn valid_settlement_lot(lot: &SettlementLotReport) -> bool {
     {
         return false;
     }
-    match lot.status.as_str() {
-        "sold" => {
+    match lot.status {
+        LotStatus::Sold => {
             let Some(winner) = lot.winner.as_deref() else {
                 return false;
             };
@@ -278,7 +278,7 @@ fn valid_settlement_lot(lot: &SettlementLotReport) -> bool {
             };
             settlement_report_line(lot).is_some_and(|line| line.validate_for_mode(mode).is_ok())
         }
-        "unsold" => {
+        LotStatus::Unsold => {
             lot.winner.is_none()
                 && lot.final_price == 0
                 && lot.listed_price == 0
@@ -289,7 +289,8 @@ fn valid_settlement_lot(lot: &SettlementLotReport) -> bool {
                 && lot.hold_ppm == 0
                 && lot.adjustment_ppm == 0
         }
-        _ => false,
+        // 结算报告只列成交与流拍的 lot。
+        LotStatus::Pending | LotStatus::Live | LotStatus::Withdrawn => false,
     }
 }
 
@@ -340,7 +341,7 @@ mod tests {
         SettlementAdjustment, SettlementAuctionSnapshot, SettlementLotReport, SettlementReport,
         SettlementReportReader, SettlementSummary,
     };
-    use auction_domain::{AuctionId, LotId};
+    use auction_domain::{AuctionId, LotId, LotStatus};
     use auction_time::Duration;
     use axum::http::StatusCode;
     use uuid::Uuid;
@@ -367,7 +368,7 @@ mod tests {
         let sold = SettlementLotReport {
             id: LotId::from_uuid(Uuid::from_u128(0x4000_8000_0000_0000_0023)),
             lot_number: 1,
-            status: "sold".to_owned(),
+            status: LotStatus::Sold,
             equipment_name: "Legendary Staff".to_owned(),
             equipment_category: "Staff".to_owned(),
             external_equipment_id: "123".to_owned(),
@@ -429,7 +430,7 @@ mod tests {
         long_hold_report.settlement.as_mut().expect("结算摘要").settled_at = long_settled;
         long_hold_report.lots[0].leader_held_nanos = 9_072_000_000_000_000;
         report.lots = vec![SettlementLotReport {
-            status: "unsold".to_owned(),
+            status: LotStatus::Unsold,
             winner: None,
             final_price: 0,
             listed_price: 0,

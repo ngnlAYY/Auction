@@ -5,7 +5,7 @@ use auction_application::forum::{
     ForumPublishedThread, ForumRenderedPost, ForumRenderedThread, ForumReplyIntake,
     ForumReplyPhase, ForumReplyStore, ForumSyncStore,
 };
-use auction_domain::{AuctionId, AuctionStatus, World};
+use auction_domain::{AuctionId, AuctionStatus, LotStatus, World};
 use auction_time::{Duration, Timestamp};
 use sqlx::Row;
 use uuid::Uuid;
@@ -230,7 +230,7 @@ async fn postgres_visible_preview_seeds_claims_publishes_and_transitions() {
     assert_eq!(snapshot.state, AuctionStatus::Preview);
     assert_eq!(snapshot.opened_at, None);
     assert_eq!(snapshot.lots.len(), 1);
-    assert_eq!(snapshot.lots[0].status, "pending");
+    assert_eq!(snapshot.lots[0].status, LotStatus::Pending);
 
     let rendered = ForumRenderedThread {
         title: "[Auction] Main Equipment Auction - Session 101 (Preview)".to_owned(),
@@ -340,7 +340,7 @@ async fn postgres_visible_preview_seeds_claims_publishes_and_transitions() {
         .expect("读取已取消主题快照");
     assert_eq!(cancelled_snapshot.state, AuctionStatus::Cancelled);
     assert_eq!(cancelled_snapshot.lots.len(), 1);
-    assert_eq!(cancelled_snapshot.lots[0].status, "withdrawn");
+    assert_eq!(cancelled_snapshot.lots[0].status, LotStatus::Withdrawn);
 }
 
 fn reply_record(auction_id: AuctionId, post_id: &str, post_number: i32) -> ForumBidCommandRecord {

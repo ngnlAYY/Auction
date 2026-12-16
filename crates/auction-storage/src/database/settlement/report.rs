@@ -7,7 +7,7 @@ use auction_application::settlement::{
     SettlementAdjustment, SettlementLotReport, SettlementSummary,
 };
 use auction_application::settlement::{SettlementReport, SettlementReportReader};
-use auction_domain::AuctionId;
+use auction_domain::{AuctionId, LotStatus};
 
 use crate::database::DatabaseStore;
 use crate::database::RowField;
@@ -198,7 +198,7 @@ async fn postgres_report(
                 Ok(SettlementLotReport {
                     id: auction_domain::LotId::from_uuid(lot_id),
                     lot_number: row.field("lot_number", "读取结算 lot 序号失败")?,
-                    status: row.field("status", "读取结算 lot 状态失败")?,
+                    status: row.named("status", LotStatus::from_name, "读取结算 lot 状态失败")?,
                     equipment_name: row.field("equipment_name", "读取结算装备名称失败")?,
                     equipment_category: row.field("equipment_category", "读取结算装备分类失败")?,
                     external_equipment_id: row

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use auction_domain::equipment::taxonomy::EquipmentCategory;
 use auction_domain::valid_text as public_text;
-use auction_domain::{AuctionStatus, EquipmentId};
+use auction_domain::{AuctionStatus, EquipmentId, LotStatus};
 use auction_time::Timestamp;
 use serde_json::Value;
 use uuid::Uuid;
@@ -268,7 +268,7 @@ pub struct PublicLiveLotSummary {
     pub equipment_id: EquipmentId,
     pub auction_id: Uuid,
     pub lot_number: i64,
-    pub status: String,
+    pub status: LotStatus,
     pub seller_name: String,
     pub start_price: i64,
     pub current_price: i64,
@@ -287,7 +287,7 @@ impl PublicLiveLotSummary {
             || self.equipment_id.is_nil()
             || self.auction_id.is_nil()
             || self.lot_number <= 0
-            || !matches!(self.status.as_str(), "live" | "sold" | "unsold")
+            || !matches!(self.status, LotStatus::Live | LotStatus::Sold | LotStatus::Unsold)
             || !public_text(&self.seller_name, 256)
             || self.start_price <= 0
             || self.current_price <= 0
@@ -297,10 +297,10 @@ impl PublicLiveLotSummary {
             || self.has_leader != self.leader_name.is_some()
             || self.leader_name.as_deref().is_some_and(|value| !public_text(value, 256))
             || self.effective_end_at.is_some_and(|value| value < opens_at)
-            || self.status != "unsold" && self.effective_end_at.is_none()
-            || self.status == "sold" && !self.has_leader
-            || self.status == "unsold" && self.has_leader
-            || auction_status == AuctionStatus::Settled.as_str() && self.status == "live"
+            || self.status != LotStatus::Unsold && self.effective_end_at.is_none()
+            || self.status == LotStatus::Sold && !self.has_leader
+            || self.status == LotStatus::Unsold && self.has_leader
+            || auction_status == AuctionStatus::Settled.as_str() && self.status == LotStatus::Live
         {
             return Err("公开正式 lot 无效");
         }
@@ -340,7 +340,7 @@ pub struct PublicPreviewLotSummary {
     pub equipment_id: EquipmentId,
     pub auction_id: Uuid,
     pub code: String,
-    pub status: String,
+    pub status: LotStatus,
     pub seller_name: String,
     pub start_price: i64,
     pub equipment_name: String,
@@ -359,7 +359,7 @@ impl PublicPreviewLotSummary {
             || self.equipment_id.is_nil()
             || self.auction_id.is_nil()
             || !public_text(&self.code, 64)
-            || self.status != "pending"
+            || self.status != LotStatus::Pending
             || !public_text(&self.seller_name, 256)
             || self.start_price <= 0
             || !public_text(&self.equipment_name, 512)
@@ -602,7 +602,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use auction_domain::equipment::taxonomy::EquipmentCategory;
-    use auction_domain::{AuctionStatus, EquipmentId};
+    use auction_domain::{AuctionStatus, EquipmentId, LotStatus};
     use auction_time::Timestamp;
     use uuid::Uuid;
 
@@ -735,7 +735,7 @@ mod tests {
             equipment_id: EquipmentId::from_uuid(EQUIPMENT_ID),
             auction_id: AUCTION_ID,
             code: "Lot01".to_owned(),
-            status: "pending".to_owned(),
+            status: LotStatus::Pending,
             seller_name: "seller".to_owned(),
             start_price: 1_000,
             equipment_name: "fixture equipment".to_owned(),
@@ -754,7 +754,7 @@ mod tests {
             equipment_id: EquipmentId::from_uuid(EQUIPMENT_ID),
             auction_id: AUCTION_ID,
             lot_number: 1,
-            status: "live".to_owned(),
+            status: LotStatus::Live,
             seller_name: "seller".to_owned(),
             start_price: 1_000,
             current_price: 1_000,

@@ -6,7 +6,7 @@ use auction_application::forum::{
     ForumAuctionSnapshot, ForumCurrentBidSource, ForumLotSnapshot, ForumSyncClaim,
 };
 use auction_application::public::PublicEquipmentLinkTarget;
-use auction_domain::{AuctionId, AuctionStatus, EquipmentId, World};
+use auction_domain::{AuctionId, AuctionStatus, EquipmentId, LotStatus, World};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -224,7 +224,7 @@ async fn read_snapshot(
         let name: String = row.field("equipment_name", "读取论坛快照装备名称失败")?;
         let attributes: sqlx::types::Json<serde_json::Value> =
             row.field("equipment_attributes", "读取论坛快照装备属性失败")?;
-        let status: String = row.field("status", "读取论坛快照 lot 状态失败")?;
+        let status = row.named("status", LotStatus::from_name, "读取论坛快照 lot 状态失败")?;
         let effective_end_at: Option<Timestamp> =
             row.field("effective_end_at", "读取论坛快照 lot 结束时间失败")?;
         let leader_name: Option<String> = row.field("leader_name", "读取论坛快照竞价者失败")?;

@@ -104,7 +104,7 @@ pub(crate) fn map_lot(lot: AdminLotSummary) -> AdminLotResponse {
         equipment_id: lot.equipment_id.to_string(),
         submission_id: lot.submission_id.map(|id| id.to_string()),
         lot_number: lot.lot_number,
-        status: lot.status,
+        status: lot.status.as_str().to_owned(),
         start_price: lot.start_price,
         current_price: lot.current_price,
         leader_user_id: lot.leader_user_id.map(|id| id.to_string()),
@@ -149,6 +149,7 @@ mod tests {
 
     use auction_application::admin::{AdminLotReader, AdminLotUpdateCommand, AdminLotUpdatePort};
     use auction_application::core::ApplicationFuture;
+    use auction_domain::LotStatus;
     use axum::http::Method;
     use serde_json::json;
     use uuid::Uuid;
@@ -168,7 +169,7 @@ mod tests {
             equipment_id: Uuid::from_u128(0x4000_8000_0000_0000_0004).into(),
             submission_id: Some(Uuid::from_u128(0x4000_8000_0000_0000_0006).into()),
             lot_number: 1,
-            status: "pending".to_owned(),
+            status: LotStatus::Pending,
             start_price: 1000,
             current_price: 1000,
             leader_user_id: None,

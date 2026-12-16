@@ -11,6 +11,7 @@ use auction_application::public::{
     PublicFulfillmentAuction, PublicFulfillmentLot, PublicFulfillmentObligation,
     PublicFulfillmentPage, PublicFulfillmentRecovery, PublicFulfillmentRequest,
 };
+use auction_domain::LotStatus;
 use auction_time::Timestamp;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
@@ -210,7 +211,7 @@ fn map_lot(
         equipment_name: row.field("equipment_name", "读取公开履约装备名称失败")?,
         equipment_category: row.field("equipment_category", "读取公开履约装备分类失败")?,
         seller_name: row.field("seller_name", "读取公开履约卖家失败")?,
-        lot_status: row.field("lot_status", "读取公开履约 lot 状态失败")?,
+        lot_status: row.named("lot_status", LotStatus::from_name, "读取公开履约 lot 状态失败")?,
         buyer_name: row.field("buyer_name", "读取公开履约买家失败")?,
         final_price: row.field("final_price", "读取公开履约成交价失败")?,
         equipment_lost: row.field("equipment_lost", "读取公开履约装备损失标记失败")?,

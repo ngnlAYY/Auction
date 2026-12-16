@@ -4,7 +4,7 @@
 //! 玩家咨询与核对冒充 Bot 的邮件。所有分区都有固定行数上限，且只返回安全投影：不含投递
 //! payload、正文、Cookie、登录 key、会话凭据或代理上限。
 
-use auction_domain::valid_text;
+use auction_domain::{LotStatus, valid_text};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -86,7 +86,7 @@ pub struct PlayerSupportBid {
     pub world_id: String,
     pub amount: i64,
     pub mechanism: String,
-    pub lot_status: String,
+    pub lot_status: LotStatus,
     pub created_at: Timestamp,
 }
 

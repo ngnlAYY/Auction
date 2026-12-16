@@ -5,6 +5,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{AuctionId, DomainError};
 
+mod lot_status;
+
+pub use lot_status::LotStatus;
+
 /// 拍卖状态闭集。
 ///
 /// 聚合只负责结算前的迁移；`Settling` 与 `Settled` 只由存储结算事务在 SQL 守卫下推进

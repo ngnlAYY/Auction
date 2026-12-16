@@ -13,12 +13,14 @@ use auction_application::delivery::{
     PlayerSupportDeal, PlayerSupportNotification, PlayerSupportObligation, PlayerSupportReference,
     PlayerSupportRequest, PlayerSupportSelector, PlayerSupportUser,
 };
+use auction_domain::LotStatus;
 use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use super::map_storage_error;
 use super::mapping::snapshot;
+use crate::database::RowField;
 use crate::database::TrackedPool;
 
 /// 只读汇总；未知用户或参考编号返回空分区而不是 404，便于 Admin 直接展示“无记录”。
@@ -239,7 +241,7 @@ async fn bids(
             world_id: row.try_get("world_id")?,
             amount: row.try_get("amount")?,
             mechanism: row.try_get("mechanism")?,
-            lot_status: row.try_get("lot_status")?,
+            lot_status: row.try_named("lot_status", LotStatus::from_name)?,
             created_at: row.try_get("created_at")?,
         })
     })

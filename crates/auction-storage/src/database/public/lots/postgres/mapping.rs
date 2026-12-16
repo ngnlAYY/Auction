@@ -9,7 +9,7 @@ use auction_application::auction::{
 use auction_application::core::ApplicationError;
 use auction_application::forum::EquipmentColorRule;
 use auction_application::public::lot_code;
-use auction_domain::{AuctionId, EquipmentId};
+use auction_domain::{AuctionId, EquipmentId, LotStatus};
 use serde_json::Value;
 use sqlx::Row;
 use uuid::Uuid;
@@ -52,7 +52,7 @@ pub(super) fn map_postgres_preview(
         EquipmentId::from_uuid(row.field("equipment_id", "读取 PostgreSQL 预览装备 owner 失败")?),
         AuctionId::from_uuid(row.field("auction_id", "读取 PostgreSQL 预览拍卖标识失败")?),
         i64::from(row.field::<i32>("lot_number", "读取 PostgreSQL 预览 lot 序号失败")?),
-        row.field("status", "读取 PostgreSQL 预览 lot 状态失败")?,
+        row.named("status", LotStatus::from_name, "读取 PostgreSQL 预览 lot 状态失败")?,
         row.field("start_price", "读取 PostgreSQL 预览起始价失败")?,
         row.field("seller_name", "读取 PostgreSQL 预览卖家失败")?,
         row.field("external_equipment_id", "读取 PostgreSQL 预览装备编号失败")?,
@@ -74,7 +74,8 @@ pub(super) fn map_postgres_preview_detail(
     let auction_id: Uuid = row.field("auction_id", "读取 PostgreSQL 预览详情拍卖标识失败")?;
     let lot_number =
         i64::from(row.field::<i32>("lot_number", "读取 PostgreSQL 预览详情 lot 序号失败")?);
-    let status: String = row.field("status", "读取 PostgreSQL 预览详情 lot 状态失败")?;
+    let status =
+        row.named("status", LotStatus::from_name, "读取 PostgreSQL 预览详情 lot 状态失败")?;
     let start_price: i64 = row.field("start_price", "读取 PostgreSQL 预览详情起始价失败")?;
     let seller: String = row.field("seller_name", "读取 PostgreSQL 预览详情卖家失败")?;
     let external_id: String =
@@ -119,7 +120,7 @@ pub(super) fn map_postgres_live(
         EquipmentId::from_uuid(row.field("equipment_id", "读取 PostgreSQL 正式装备 owner 失败")?),
         AuctionId::from_uuid(row.field("auction_id", "读取 PostgreSQL 正式拍卖标识失败")?),
         i64::from(row.field::<i32>("lot_number", "读取 PostgreSQL 正式 lot 序号失败")?),
-        row.field("status", "读取 PostgreSQL 正式 lot 状态失败")?,
+        row.named("status", LotStatus::from_name, "读取 PostgreSQL 正式 lot 状态失败")?,
         row.field("start_price", "读取 PostgreSQL 正式起始价失败")?,
         row.field("current_price", "读取 PostgreSQL 正式当前价失败")?,
         row.field("has_leader", "读取 PostgreSQL 正式领先状态失败")?,
