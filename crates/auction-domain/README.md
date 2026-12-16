@@ -28,6 +28,12 @@
 
 `World`（`main`、`isekai`）是系统服务的游戏世界闭集。世界代码由 `stable_name` 的名称表给出；判断或解析字符串一律用 `World::is_code`、`World::from_name` 或 `str::parse`，不手写代码清单。新增世界必须同步扩展迁移里的 `world_id` CHECK 约束、`worlds` 表与配置校验，不能只在本枚举里追加成员。
 
+## 状态闭集
+
+`AuctionStatus`、`LotStatus`、`ProxyStatus`、`DeliveryStatus`、`SettlementObligationState`、`FulfillmentExecutionState`、`RecoveryStage`、`MailIntakeStatus`、`ForumSyncStatus` 的稳定名称就是数据库对应状态列 CHECK 约束里的取值：存储在行映射处按名称表解析，闭集外的值读取即失败，不归入任何默认状态。新增取值先追加迁移扩展该列的 CHECK 约束，再扩展枚举；两边的取值集合由[crates/auction-storage/tests/postgres/status_closed_sets.rs](../auction-storage/tests/postgres/status_closed_sets.rs)在真实数据库上逐列比对。
+
+`AuctionStatus`、`ProxyStatus`、`SettlementObligationState` 的 serde 形式是变体名，与稳定名称不同；带 serde 的已持久化结构（账本结果、准入快照）里的状态字段不能直接换成这三个类型，否则已写入的 JSON 读不回来。其余几个枚举的 serde 形式与稳定名称相同。
+
 ## 维护约定
 
 - 新增闭集值时同步更新 `stable_name` 与持久化映射，并为历史快照保留读取路径。
