@@ -153,7 +153,7 @@ fn map_summary(summary: AdminMailIntakeSummary) -> AdminMailIntakeSummaryRespons
         external_mail_id: summary.external_mail_id,
         world_id: summary.world_id,
         kind: summary.kind,
-        status: summary.status,
+        status: summary.status.as_str().to_owned(),
         decision_code: summary.decision_code,
         received_at: timestamp(summary.received_at),
         processed_at: timestamp(summary.processed_at),
@@ -256,6 +256,7 @@ mod tests {
     use auction_application::core::ApplicationFuture;
     use auction_application::mail::MailDisplaySnapshot;
     use auction_contracts::{AdminMailIntakeDetailResponse, AdminMailIntakeSummaryResponse};
+    use auction_domain::MailIntakeStatus;
     use auction_time::Timestamp;
     use axum::http::StatusCode;
     use uuid::Uuid;
@@ -302,7 +303,7 @@ mod tests {
                 external_mail_id: "9001".to_owned(),
                 world_id: "main".to_owned(),
                 kind: "unknown".to_owned(),
-                status: "accepted".to_owned(),
+                status: MailIntakeStatus::Accepted,
                 decision_code: "ignored".to_owned(),
                 received_at: now,
                 processed_at: now,
@@ -432,7 +433,7 @@ mod tests {
             external_mail_id: "9001".to_owned(),
             world_id: "main".to_owned(),
             kind: "registration".to_owned(),
-            status: "accepted".to_owned(),
+            status: MailIntakeStatus::Accepted,
             decision_code: "registration_accepted".to_owned(),
             received_at: time(),
             processed_at: time(),
@@ -497,7 +498,7 @@ mod tests {
             external_mail_id: mid.to_owned(),
             world_id: "main".to_owned(),
             kind: "unknown".to_owned(),
-            status: "rejected".to_owned(),
+            status: MailIntakeStatus::Rejected,
             decision_code: "unknown_subject".to_owned(),
             received_at: time(),
             processed_at: time(),

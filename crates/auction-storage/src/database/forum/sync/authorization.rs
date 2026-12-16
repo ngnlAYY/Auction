@@ -5,6 +5,7 @@ use auction_application::core::ApplicationError;
 use auction_application::forum::{
     ForumSyncRecoveryItem, ForumWriteRetryAuthorizationCommand, ForumWriteRetryAuthorizationResult,
 };
+use auction_domain::ForumSyncStatus;
 use auction_time::Timestamp;
 use serde_json::Value;
 use uuid::Uuid;
@@ -201,7 +202,7 @@ fn map_item(row: sqlx::postgres::PgRow) -> Result<ForumSyncRecoveryItem, Applica
     let attempt_count: i32 = row.field("attempt_count", "读取论坛恢复尝试次数失败")?;
     let item = ForumSyncRecoveryItem {
         auction_id: row.field("auction_id", "读取论坛恢复拍卖标识失败")?,
-        status: row.field("status", "读取论坛恢复状态失败")?,
+        status: row.named("status", ForumSyncStatus::from_name, "读取论坛恢复状态失败")?,
         source_revision: row.field("source_revision", "读取论坛恢复源版本失败")?,
         attempt_count: u32::try_from(attempt_count)
             .map_err(|_| storage_error("论坛恢复尝试次数无效"))?,

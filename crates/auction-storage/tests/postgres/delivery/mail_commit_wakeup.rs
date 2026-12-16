@@ -10,6 +10,7 @@ use auction_application::mail::{
     MailPollReadSummary, MailPollStore,
 };
 use auction_application::settlement::SYSTEM_RETURN_SENDER;
+use auction_domain::MailIntakeStatus;
 use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -119,7 +120,7 @@ fn batch(
             subject: None,
             world_id: "main".to_owned(),
             mail_kind: "unknown".to_owned(),
-            status: "rejected".to_owned(),
+            status: MailIntakeStatus::Rejected,
             content_digest: [7; 32],
             received_at: now,
             decision_code: "unknown_subject".to_owned(),
@@ -407,7 +408,7 @@ async fn postgres_admin_mail_reads_replace_invalid_legacy_display_fields() {
     assert_eq!(summary.world_id, "[REDACTED]");
     assert_eq!(summary.decision_code, "[REDACTED]");
     assert_eq!(summary.kind, "unknown");
-    assert_eq!(summary.status, "rejected");
+    assert_eq!(summary.status, MailIntakeStatus::Rejected);
     assert_eq!(summary.sender, None);
     assert_eq!(summary.subject, None);
     let detail = store.intake_detail(intake_id).await.unwrap().unwrap();

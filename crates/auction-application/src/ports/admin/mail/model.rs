@@ -1,6 +1,6 @@
 //! Admin Mail owner 的轮询状态和入站邮件安全投影。
 
-use auction_domain::{DeliveryStatus, valid_optional_text, valid_text};
+use auction_domain::{DeliveryStatus, MailIntakeStatus, valid_optional_text, valid_text};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -170,7 +170,7 @@ pub struct AdminMailIntakeSummary {
     pub external_mail_id: String,
     pub world_id: String,
     pub kind: String,
-    pub status: String,
+    pub status: MailIntakeStatus,
     pub decision_code: String,
     pub received_at: Timestamp,
     pub processed_at: Timestamp,
@@ -188,7 +188,6 @@ impl AdminMailIntakeSummary {
             && valid_text(&self.external_mail_id, 512)
             && valid_text(&self.world_id, 256)
             && valid_kind(Some(&self.kind))
-            && valid_status(Some(&self.status))
             && valid_text(&self.decision_code, MAX_ADMIN_MAIL_DECISION_BYTES)
             && !self.received_at.timestamp_nanos_opt().is_none()
             && !self.processed_at.timestamp_nanos_opt().is_none()

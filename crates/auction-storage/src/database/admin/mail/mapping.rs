@@ -8,7 +8,7 @@ use auction_application::admin::{
 use auction_application::core::ApplicationError;
 use auction_application::mail::MailDisplaySnapshot;
 use auction_application::settlement::SYSTEM_RETURN_SENDER;
-use auction_domain::{DeliveryStatus, valid_text};
+use auction_domain::{DeliveryStatus, MailIntakeStatus, valid_text};
 use serde::Deserialize;
 use serde_json::Value;
 use sqlx::Row;
@@ -86,7 +86,7 @@ pub(super) fn map_intake_summary(
         ),
         world_id: display_intake_text(row.field("world_id", "读取邮件世界标识失败")?, 256),
         kind: row.field("mail_kind", "读取邮件类型失败")?,
-        status: row.field("status", "读取邮件状态失败")?,
+        status: row.named("status", MailIntakeStatus::from_name, "读取邮件状态失败")?,
         decision_code: display_intake_text(
             row.field("decision_code", "读取邮件决定码失败")?,
             MAX_ADMIN_MAIL_DECISION_BYTES,

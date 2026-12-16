@@ -7,8 +7,8 @@
 use std::collections::BTreeSet;
 
 use auction_domain::{
-    AuctionStatus, DeliveryStatus, FulfillmentExecutionState, LotStatus, ProxyStatus,
-    RecoveryStage, SettlementObligationState,
+    AuctionStatus, DeliveryStatus, ForumSyncStatus, FulfillmentExecutionState, LotStatus,
+    MailIntakeStatus, ProxyStatus, RecoveryStage, SettlementObligationState,
 };
 use sqlx::PgPool;
 
@@ -60,6 +60,16 @@ async fn postgres_status_enums_match_check_constraints() {
         allowed_values(pool, "deliveries", "status").await,
         names(DeliveryStatus::ALL.map(DeliveryStatus::as_str)),
         "deliveries.status"
+    );
+    assert_eq!(
+        allowed_values(pool, "inbound_mail", "status").await,
+        names(MailIntakeStatus::ALL.map(MailIntakeStatus::as_str)),
+        "inbound_mail.status"
+    );
+    assert_eq!(
+        allowed_values(pool, "auction_forum_sync", "status").await,
+        names(ForumSyncStatus::ALL.map(ForumSyncStatus::as_str)),
+        "auction_forum_sync.status"
     );
     let execution = names(FulfillmentExecutionState::ALL.map(FulfillmentExecutionState::as_str));
     for table in ["settlement_obligation_fulfillments", "settlement_recovery_actions"] {

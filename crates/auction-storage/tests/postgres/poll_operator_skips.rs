@@ -7,6 +7,7 @@ use auction_application::mail::{
     MailPollBatch, MailPollClaim, MailPollIntake, MailPollReadJournal, MailPollReadSummary,
     MailPollSkipCommand, MailPollSkipOutcome, MailPollSkipReason, MailPollSkipStore, MailPollStore,
 };
+use auction_domain::MailIntakeStatus;
 use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -82,7 +83,7 @@ fn completion_batch(claim: &MailPollClaim, external_mail_id: &str) -> MailPollBa
             subject: None,
             world_id: "main".to_owned(),
             mail_kind: "unknown".to_owned(),
-            status: "rejected".to_owned(),
+            status: MailIntakeStatus::Rejected,
             content_digest: [7; 32],
             received_at: now,
             decision_code: "unknown_subject".to_owned(),

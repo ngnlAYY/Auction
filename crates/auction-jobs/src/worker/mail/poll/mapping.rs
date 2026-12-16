@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use auction_application::mail::{
     MailDisplaySnapshot, MailPollClaim, MailPollIntake, MailProcessingDecision,
 };
+use auction_domain::MailIntakeStatus;
 use auction_time::Timestamp;
 use serde_json::json;
 use uuid::Uuid;
@@ -112,8 +113,9 @@ pub(super) fn intake_from_message(
     let headers_present = message.sender.is_some();
     // 非权威诊断损坏时丢弃旁路投影，不能让日志数据阻断原业务提交或游标推进。
     let equipment_diagnostic = decision.equipment_diagnostic.filter(|diagnostic| {
-        let valid =
-            mail_kind == "equipment" && decision.status == "rejected" && diagnostic.validate();
+        let valid = mail_kind == "equipment"
+            && decision.status == MailIntakeStatus::Rejected
+            && diagnostic.validate();
         if !valid {
             tracing::warn!(
                 world_id = %message.world_id,
@@ -148,7 +150,7 @@ pub(super) fn quarantine_decision(
 ) -> MailProcessingDecision {
     MailProcessingDecision {
         mail_kind: "unknown".to_owned(),
-        status: "rejected".to_owned(),
+        status: MailIntakeStatus::Rejected,
         decision_code: match reason {
             MailPollQuarantine::EnvelopeProtocolDrift => QUARANTINE_DECISION_CODE,
             MailPollQuarantine::OperatorSkipped => OPERATOR_SKIP_DECISION_CODE,
@@ -174,7 +176,7 @@ pub(super) fn quarantine_decision(
 pub(super) fn pending_decision(message: &MailPollFetchedMessage) -> MailProcessingDecision {
     MailProcessingDecision {
         mail_kind: classify_kind(&message.subject).to_owned(),
-        status: "accepted".to_owned(),
+        status: MailIntakeStatus::Accepted,
         decision_code: "parsed_pending_processing".to_owned(),
         equipment_diagnostic: None,
         metadata: json!({

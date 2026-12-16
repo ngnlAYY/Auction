@@ -7,7 +7,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use auction_domain::{AuctionId, AuctionStatus, LotStatus, World};
+use auction_domain::{AuctionId, AuctionStatus, ForumSyncStatus, LotStatus, World};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -370,7 +370,7 @@ pub struct ForumPublishedLayout {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForumSyncRecoveryItem {
     pub auction_id: Uuid,
-    pub status: String,
+    pub status: ForumSyncStatus,
     pub source_revision: i64,
     pub attempt_count: u32,
     pub failure_code: String,

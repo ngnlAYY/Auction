@@ -112,7 +112,7 @@ pub(crate) async fn insert_or_verify_intake(
     .bind(&item.mail_kind)
     .bind(item.content_digest.as_slice())
     .bind(item.received_at)
-    .bind(&item.status)
+    .bind(item.status.as_str())
     .bind(&item.decision_code)
     .bind(Json(&item.decision_metadata))
     .bind(item.processed_at)
@@ -152,7 +152,7 @@ pub(crate) async fn insert_or_verify_intake(
         || stored_kind != item.mail_kind
         || stored_digest != item.content_digest
         || stored_received.timestamp_micros() != item.received_at.timestamp_micros()
-        || stored_status != item.status
+        || stored_status != item.status.as_str()
         || stored_code != item.decision_code
         || stored_metadata.0 != item.decision_metadata
     {

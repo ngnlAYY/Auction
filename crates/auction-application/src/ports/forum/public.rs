@@ -2,14 +2,12 @@
 //! 该端口只读取本地已经持久化的论坛同步投影，不直接调用论坛网关，也不把远程发布成功
 //! 推断为本地状态。未接入的后端必须显式报告能力缺失。
 
+use auction_domain::ForumSyncStatus;
 use auction_time::Timestamp;
 use url::Url;
 use uuid::Uuid;
 
 use crate::ports::core::ApplicationFuture;
-
-/// Public 论坛同步状态的闭集。
-pub const PUBLIC_FORUM_STATUSES: [&str; 4] = ["pending", "publishing", "published", "failed"];
 
 /// 通过已发布内容证明与地址校验的窄投影；私有字段阻止裸 URL 绕过校验进入公开 DTO。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,7 +40,7 @@ impl PublicForumLink {
 #[derive(Clone, PartialEq, Eq)]
 pub struct PublicForumThread {
     pub auction_id: Uuid,
-    pub status: String,
+    pub status: ForumSyncStatus,
     pub source_revision: i64,
     pub thread_url: Option<String>,
     pub title: Option<String>,
@@ -81,9 +79,6 @@ impl PublicForumThread {
     /// 校验同步状态及已发布内容的完整性。
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.auction_id.is_nil()
-            || !PUBLIC_FORUM_STATUSES.contains(&self.status.as_str())
-            || self.status != self.status.trim()
-            || self.status.chars().any(char::is_control)
             || self.source_revision < 0
             || self.content_revision < 0
             || self.processed_through_post_number < 2
@@ -100,7 +95,7 @@ impl PublicForumThread {
         if self.content_last_error_at.is_some() != self.content_last_error_code.is_some() {
             return Err("公开论坛同步错误投影不完整");
         }
-        if self.status == "published" {
+        if self.status == ForumSyncStatus::Published {
             let url = self.thread_url.as_deref().ok_or("已发布论坛投影缺少内容")?;
             if !valid_forum_url(url) {
                 return Err("公开论坛主题地址无效");

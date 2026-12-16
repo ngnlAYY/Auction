@@ -3,7 +3,7 @@
 //! mmtoken、装备 key 和邮件正文不进入持久化对象；业务分类或外部发送必须在更窄的应用端口中
 //! 另行完成。
 
-use auction_domain::valid_text;
+use auction_domain::{MailIntakeStatus, valid_text};
 use auction_time::Timestamp;
 use serde_json::Value;
 use uuid::Uuid;
@@ -80,7 +80,7 @@ pub struct MailPollIntake {
     pub subject: Option<String>,
     pub world_id: String,
     pub mail_kind: String,
-    pub status: String,
+    pub status: MailIntakeStatus,
     pub content_digest: [u8; 32],
     pub received_at: Timestamp,
     pub decision_code: String,
@@ -111,14 +111,15 @@ impl MailPollIntake {
                 self.mail_kind.as_str(),
                 "equipment" | "bid" | "delivery" | "registration" | "rebind" | "rekey" | "unknown"
             )
-            && matches!(self.status.as_str(), "accepted" | "rejected" | "failed")
             && self.content_digest != [0; 32]
             && valid_text(&self.decision_code, MAX_MAIL_POLL_DECISION_BYTES)
             && self.decision_metadata.is_object()
             && (self.message_display.is_none() || self.sender.is_some() && self.subject.is_some())
             && self.message_display.as_ref().is_none_or(MailDisplaySnapshot::validate)
             && self.equipment_diagnostic.as_ref().is_none_or(|diagnostic| {
-                self.mail_kind == "equipment" && self.status == "rejected" && diagnostic.validate()
+                self.mail_kind == "equipment"
+                    && self.status == MailIntakeStatus::Rejected
+                    && diagnostic.validate()
             })
             && self.received_at.timestamp_nanos_opt().is_some()
             && self.processed_at.timestamp_nanos_opt().is_some()

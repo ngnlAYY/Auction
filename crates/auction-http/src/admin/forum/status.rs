@@ -89,7 +89,7 @@ pub(crate) async fn get(
     }
     let response = PublicForumResponse {
         auction_id: thread.auction_id.to_string(),
-        status: thread.status,
+        status: thread.status.as_str().to_owned(),
         source_revision: thread.source_revision,
         thread_url: thread.thread_url,
         title: thread.title,

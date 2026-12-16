@@ -1,5 +1,6 @@
 //! MoogleMail 装备读取、过滤和拍卖入站编排。
 
+use auction_domain::MailIntakeStatus;
 use auction_time::Timestamp;
 use serde_json::json;
 
@@ -85,7 +86,7 @@ where
             delivery_ids.extend(notice_id);
             return decision(
                 "equipment",
-                "rejected",
+                MailIntakeStatus::Rejected,
                 "auction_no_attachments",
                 json!({
                     "attachment_count": 0,
@@ -338,7 +339,7 @@ where
         delivery_ids.extend(receipt_id);
         decision(
             "equipment",
-            "accepted",
+            MailIntakeStatus::Accepted,
             "auction_accepted",
             json!({
                 "auction_id": result.auction_id,

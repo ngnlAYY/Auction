@@ -7,6 +7,7 @@ use auction_application::mail::{
     MailDiagnosticContext, MailDiagnosticOutcome, MailDiagnosticReceipt, MailDiagnosticRecorder,
     MailDiagnosticStage, MailMessage, MailProcessingDecision, PreparedMailEvidence,
 };
+use auction_domain::MailIntakeStatus;
 
 use super::business::MailProcessFailure;
 use crate::worker::diagnostics;
@@ -73,7 +74,7 @@ impl MailMessageDiagnostic {
         self,
         decision: MailProcessingDecision,
     ) -> MailProcessingDecision {
-        if decision.status == "accepted" {
+        if decision.status == MailIntakeStatus::Accepted {
             return decision;
         }
         // 只读取固定诊断字段，禁止将整个业务 metadata 或正文写入普通日志。
@@ -172,7 +173,7 @@ pub(super) async fn finalize_legacy_result(
         if decision_diagnostic == Some(index)
             && let Ok(decision) = &mut result
             && decision.mail_kind == "equipment"
-            && decision.status == "rejected"
+            && decision.status == MailIntakeStatus::Rejected
             && resolved.validate()
         {
             decision.equipment_diagnostic = Some(resolved);

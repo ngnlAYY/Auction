@@ -9,9 +9,11 @@ pub mod consignment;
 mod delivery;
 pub mod equipment;
 mod errors;
+mod forum;
 mod identity;
 mod keys;
 mod macros;
+mod mail;
 mod proxy;
 mod scheduling;
 mod settlement;
@@ -40,6 +42,7 @@ pub use equipment::{
     EquipmentKey, EquipmentKeyEnvelope, EquipmentKeyEnvelopeError, EquipmentKeyError, valid_key_id,
 };
 pub use errors::DomainError;
+pub use forum::ForumSyncStatus;
 pub use identity::{
     AuctionId, BidId, CommandId, ConsignmentContractId, ConsignmentListingId,
     ConsignmentPositionId, DeliveryId, EnvelopeObservationId, EquipmentId, InboundMailId, LotId,
@@ -47,6 +50,7 @@ pub use identity::{
     UserId, deterministic_uuid, legacy_natural_key_uuid, legacy_worker_uuid,
 };
 pub use keys::DataKeyDomain;
+pub use mail::MailIntakeStatus;
 pub use proxy::{
     ProxyAuthorization, ProxyMode, ProxyStatus, ProxyTerminalReason, ProxyTransition,
     ProxyTransitionKind,

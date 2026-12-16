@@ -316,11 +316,11 @@ mod tests {
         PreparedMailEvidence,
     };
     use auction_application::settlement::{MailAccountEvidenceBinding, MailRuntimeBinding};
-    use auction_domain::World;
     use auction_domain::consignment::OriginalMailKey;
     use auction_domain::consignment::deposit::{
         EnvelopeCapabilities, EnvelopeObservation, LegacyReturnEvidence, SenderIdentity,
     };
+    use auction_domain::{MailIntakeStatus, World};
     use auction_observability::{WorkerLoop, noop_worker_recorder};
     use auction_time::Timestamp;
     use serde_json::json;
@@ -337,7 +337,7 @@ mod tests {
     fn invalid_decision() -> MailProcessingDecision {
         MailProcessingDecision {
             mail_kind: "not-a-mail-kind".to_owned(),
-            status: "accepted".to_owned(),
+            status: MailIntakeStatus::Accepted,
             decision_code: "invalid".to_owned(),
             metadata: json!({}),
             equipment_diagnostic: None,

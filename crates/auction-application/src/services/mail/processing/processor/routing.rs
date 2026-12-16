@@ -1,5 +1,6 @@
 //! MoogleMail subject 路由、注册/换绑命令和未知邮件处理。
 
+use auction_domain::MailIntakeStatus;
 use auction_time::Timestamp;
 use serde_json::json;
 use uuid::Uuid;
@@ -159,7 +160,7 @@ where
                 evidence["dispatch_reference"] = json!(reference);
             }
         }
-        decision("delivery", "accepted", "settlement_recovery_returned", evidence)
+        decision("delivery", MailIntakeStatus::Accepted, "settlement_recovery_returned", evidence)
     }
 
     async fn process_register(
@@ -184,10 +185,10 @@ where
         let result = result.validate(MailUserCommandKind::Register)?;
         let (status, template, user_key_user_id) = match result.code {
             MailUserResultCode::Registered | MailUserResultCode::Recovered => {
-                ("accepted", MailNotificationTemplate::RegisterKey, result.user_id)
+                (MailIntakeStatus::Accepted, MailNotificationTemplate::RegisterKey, result.user_id)
             }
             MailUserResultCode::Blacklisted | MailUserResultCode::IdentityConflict => {
-                ("rejected", MailNotificationTemplate::RegisterResult, None)
+                (MailIntakeStatus::Rejected, MailNotificationTemplate::RegisterResult, None)
             }
             _ => return Err(MailProcessingError::InvalidUserResult.into()),
         };
@@ -206,7 +207,11 @@ where
         decision(
             "registration",
             status,
-            if status == "accepted" { "registration_accepted" } else { "registration_rejected" },
+            if status == MailIntakeStatus::Accepted {
+                "registration_accepted"
+            } else {
+                "registration_rejected"
+            },
             json!({
                 "user_id": result.user_id,
                 "owner_result_code": result.code.as_str(),
@@ -239,12 +244,12 @@ where
         let result = result.validate(MailUserCommandKind::Rekey)?;
         let (status, template, user_key_user_id) = match result.code {
             MailUserResultCode::Rekeyed => {
-                ("accepted", MailNotificationTemplate::RekeyKey, result.user_id)
+                (MailIntakeStatus::Accepted, MailNotificationTemplate::RekeyKey, result.user_id)
             }
             MailUserResultCode::Blacklisted
             | MailUserResultCode::IdentityConflict
             | MailUserResultCode::NotRegistered => {
-                ("rejected", MailNotificationTemplate::RekeyResult, None)
+                (MailIntakeStatus::Rejected, MailNotificationTemplate::RekeyResult, None)
             }
             _ => return Err(MailProcessingError::InvalidUserResult.into()),
         };
@@ -262,7 +267,7 @@ where
         decision(
             "rekey",
             status,
-            if status == "accepted" { "rekey_accepted" } else { "rekey_rejected" },
+            if status == MailIntakeStatus::Accepted { "rekey_accepted" } else { "rekey_rejected" },
             json!({
                 "user_id": result.user_id,
                 "owner_result_code": result.code.as_str(),
@@ -294,7 +299,7 @@ where
                 delivery_ids.extend(notice_id);
                 return decision(
                     "rebind",
-                    "rejected",
+                    MailIntakeStatus::Rejected,
                     "rebind_rejected",
                     json!({
                         "owner_result_code": result_code,
@@ -320,10 +325,12 @@ where
             .await?;
         let result = result.validate(MailUserCommandKind::Rebind)?;
         let status = match result.code {
-            MailUserResultCode::Rebound | MailUserResultCode::Unchanged => "accepted",
+            MailUserResultCode::Rebound | MailUserResultCode::Unchanged => {
+                MailIntakeStatus::Accepted
+            }
             MailUserResultCode::Blacklisted
             | MailUserResultCode::IdentityConflict
-            | MailUserResultCode::InvalidKey => "rejected",
+            | MailUserResultCode::InvalidKey => MailIntakeStatus::Rejected,
             _ => return Err(MailProcessingError::InvalidUserResult.into()),
         };
         let notice_id = self
@@ -338,7 +345,11 @@ where
         decision(
             "rebind",
             status,
-            if status == "accepted" { "rebind_accepted" } else { "rebind_rejected" },
+            if status == MailIntakeStatus::Accepted {
+                "rebind_accepted"
+            } else {
+                "rebind_rejected"
+            },
             json!({
                 "user_id": result.user_id,
                 "owner_result_code": result.code.as_str(),
@@ -353,7 +364,7 @@ where
         message: MailMessage,
     ) -> Result<MailProcessingDecision, ApplicationError> {
         if !has_user_assets(&message) {
-            return decision("unknown", "accepted", "archived", json!({}));
+            return decision("unknown", MailIntakeStatus::Accepted, "archived", json!({}));
         }
         if !message.returnable {
             return Err(MailProcessingError::UnsafeDisposition.into());
@@ -363,7 +374,7 @@ where
         let delivery_id = self.enqueue_return(&message, attachment_ids).await?;
         decision(
             "unknown",
-            "rejected",
+            MailIntakeStatus::Rejected,
             "unknown_assets_rejected",
             json!({ "attachment_count": attachment_count, "delivery_ids": [delivery_id] }),
         )
@@ -392,7 +403,7 @@ where
         delivery_ids.extend(notice_id);
         decision(
             mail_kind,
-            "rejected",
+            MailIntakeStatus::Rejected,
             "user_assets_rejected",
             json!({
                 "attachment_count": attachment_count,

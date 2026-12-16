@@ -1,6 +1,6 @@
 //! MoogleMail delivery outbox 的无密文编排。
 
-use auction_domain::World;
+use auction_domain::{MailIntakeStatus, World};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -51,7 +51,7 @@ where
         delivery_ids.extend(notice_id);
         decision(
             "equipment",
-            "rejected",
+            MailIntakeStatus::Rejected,
             decision_code,
             json!({
                 "attachment_count": attachment_count,

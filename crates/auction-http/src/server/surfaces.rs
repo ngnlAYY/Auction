@@ -546,7 +546,9 @@ mod tests {
     };
     use auction_contracts::ApiErrorResponse;
     use auction_domain::consignment::FeeBps;
-    use auction_domain::{AuctionId, AuctionStatus, EquipmentId, LotId, LotStatus, UserId};
+    use auction_domain::{
+        AuctionId, AuctionStatus, EquipmentId, ForumSyncStatus, LotId, LotStatus, UserId,
+    };
     use auction_time::{Duration, Timestamp};
     use axum::{
         Router,
@@ -1934,7 +1936,11 @@ mod tests {
                 let at = contract_time();
                 Ok(Some(PublicForumThread {
                     auction_id,
-                    status: if published { "published" } else { "pending" }.to_owned(),
+                    status: if published {
+                        ForumSyncStatus::Published
+                    } else {
+                        ForumSyncStatus::Pending
+                    },
                     source_revision: 4,
                     thread_url: published
                         .then(|| "https://forums.e-hentai.org/index.php?showtopic=123".to_owned()),

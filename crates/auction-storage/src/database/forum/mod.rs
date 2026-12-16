@@ -8,6 +8,7 @@ mod sync;
 use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
 use auction_application::forum::{PublicForumReader, PublicForumThread};
+use auction_domain::ForumSyncStatus;
 use uuid::Uuid;
 
 use super::DatabaseStore;
@@ -81,7 +82,7 @@ async fn forum_postgres(
 
     let thread = PublicForumThread {
         auction_id: row.field("auction_id", "读取公开论坛拍卖标识失败")?,
-        status: row.field("status", "读取公开论坛同步状态失败")?,
+        status: row.named("status", ForumSyncStatus::from_name, "读取公开论坛同步状态失败")?,
         source_revision: row.field("source_revision", "读取公开论坛源版本失败")?,
         thread_url: row.field("thread_url", "读取公开论坛链接失败")?,
         title: row.field("title", "读取公开论坛标题失败")?,

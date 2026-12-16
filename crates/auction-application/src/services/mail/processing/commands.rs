@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use auction_domain::{CommandId, MAX_BID_AMOUNT, World, valid_text};
+use auction_domain::{CommandId, MAX_BID_AMOUNT, MailIntakeStatus, World, valid_text};
 use auction_time::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
@@ -81,13 +81,13 @@ pub(super) fn replay_result(
 
 pub(super) fn decision(
     mail_kind: &str,
-    status: &str,
+    status: MailIntakeStatus,
     decision_code: &str,
     metadata: Value,
 ) -> Result<MailProcessingDecision, ApplicationError> {
     let result = MailProcessingDecision {
         mail_kind: mail_kind.to_owned(),
-        status: status.to_owned(),
+        status,
         decision_code: decision_code.to_owned(),
         metadata,
         equipment_diagnostic: None,

@@ -18,7 +18,7 @@ use auction_application::mail::{
     MailPollBatch, MailPollIntake, MailPollStore, MailUserRebindCommand, MailUserRekeyCommand,
     MailUserRekeyWrite, MailUserResultCode, MailUserStore,
 };
-use auction_domain::{CommandId, DeliveryStatus};
+use auction_domain::{CommandId, DeliveryStatus, MailIntakeStatus};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
@@ -190,7 +190,7 @@ async fn claim_login_key_reply(
                 subject: Some(subject.to_owned()),
                 world_id: "main".to_owned(),
                 mail_kind: mail_kind.to_owned(),
-                status: "accepted".to_owned(),
+                status: MailIntakeStatus::Accepted,
                 content_digest: [0x55; 32],
                 received_at: now,
                 decision_code: decision_code.to_owned(),

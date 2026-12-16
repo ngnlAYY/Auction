@@ -17,6 +17,7 @@ use auction_application::core::{ApplicationError, RepositoryError};
 use auction_application::mail::{MailPollBatch, MailPollClaim, MailPollCompletion, MailPollStore};
 use auction_application::runtime_switches::RuntimeSwitches;
 use auction_application::scheduling::RecurringSchedule;
+use auction_domain::MailIntakeStatus;
 use auction_observability::{WorkerLoop, WorkerResult};
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -515,7 +516,7 @@ async fn quarantined_middle_message_persists_rejection_and_advances_cursor() {
     assert_eq!(intake_ids(&commits[0]), vec!["1001", "1002", "1003"]);
     let quarantined = &commits[0].items[1];
     assert_eq!(quarantined.mail_kind, "unknown");
-    assert_eq!(quarantined.status, "rejected");
+    assert_eq!(quarantined.status, MailIntakeStatus::Rejected);
     assert_eq!(quarantined.decision_code, "mail_envelope_unmappable");
     assert_eq!(quarantined.decision_metadata["quarantine"], "mooglemail_envelope_protocol_drift");
     assert!(quarantined.sender.is_none() && quarantined.subject.is_none());
@@ -541,7 +542,7 @@ async fn operator_skipped_message_persists_distinct_rejection_and_advances_curso
     assert_eq!(commits.len(), 1);
     assert_eq!(commits[0].next_cursor.as_deref(), Some("1002"));
     let skipped = &commits[0].items[1];
-    assert_eq!(skipped.status, "rejected");
+    assert_eq!(skipped.status, MailIntakeStatus::Rejected);
     assert_eq!(skipped.decision_code, "mail_operator_skipped");
     assert_eq!(skipped.decision_metadata["quarantine"], "operator_skipped");
     // 详情从未读取：不得把未知的附件数量记成 0。

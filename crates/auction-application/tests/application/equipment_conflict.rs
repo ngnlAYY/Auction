@@ -11,7 +11,7 @@ use auction_application::mail::{
     MailNotificationTemplate, MailProcessingDecision, MailProcessingError, MailProcessor,
     SubmissionReceiptFacts,
 };
-use auction_domain::EquipmentKey;
+use auction_domain::{EquipmentKey, MailIntakeStatus};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -195,7 +195,7 @@ fn assert_rejected_with(
     commands: &[MailDeliveryCommand],
     reason: EquipmentRejectionReason,
 ) {
-    assert_eq!(decision.status, "rejected");
+    assert_eq!(decision.status, MailIntakeStatus::Rejected);
     assert_eq!(decision.decision_code, "auction_equipment_rejected");
     assert_eq!(decision.metadata["reason_code"], reason.as_str());
     assert_eq!(commands.len(), 2, "必须同时安排退回和说明信");

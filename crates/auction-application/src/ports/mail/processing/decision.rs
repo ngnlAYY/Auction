@@ -2,7 +2,7 @@
 
 use std::{future::Future, pin::Pin};
 
-use auction_domain::valid_text;
+use auction_domain::{MailIntakeStatus, valid_text};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -12,7 +12,7 @@ use super::{errors::MailProcessingError, message::MailMessage};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MailProcessingDecision {
     pub mail_kind: String,
-    pub status: String,
+    pub status: MailIntakeStatus,
     pub decision_code: String,
     pub metadata: Value,
     /// 首次观察到的诊断旁路数据；不进入决定序列化、业务摘要或幂等账本。
@@ -26,8 +26,7 @@ impl MailProcessingDecision {
         if !matches!(
             self.mail_kind.as_str(),
             "equipment" | "bid" | "delivery" | "registration" | "rebind" | "rekey" | "unknown"
-        ) || !matches!(self.status.as_str(), "accepted" | "rejected" | "failed")
-            || !valid_text(&self.decision_code, 256)
+        ) || !valid_text(&self.decision_code, 256)
             || !self.metadata.is_object()
         {
             return Err(MailProcessingError::InvalidDecision);

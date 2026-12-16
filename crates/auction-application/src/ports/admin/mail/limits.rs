@@ -64,6 +64,7 @@ pub(super) fn valid_delivery_ids(values: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use auction_domain::MailIntakeStatus;
     use auction_time::Timestamp;
     use uuid::Uuid;
 
@@ -78,7 +79,7 @@ mod tests {
             external_mail_id: "1234".to_owned(),
             world_id: "main".to_owned(),
             kind: "rekey".to_owned(),
-            status: "accepted".to_owned(),
+            status: MailIntakeStatus::Accepted,
             decision_code: "rekeyed".to_owned(),
             received_at,
             processed_at: received_at,

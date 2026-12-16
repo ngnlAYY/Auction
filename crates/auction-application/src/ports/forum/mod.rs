@@ -13,7 +13,7 @@ pub use colors::{
 };
 pub use pm::*;
 pub use profile::*;
-pub use public::{PUBLIC_FORUM_STATUSES, PublicForumLink, PublicForumReader, PublicForumThread};
+pub use public::{PublicForumLink, PublicForumReader, PublicForumThread};
 pub use reply::{
     FORUM_POSTS_PER_PAGE, FORUM_PRE_OPEN_REJECTION_CODE, ForumBidCommandRecord,
     ForumBidderIdentity, ForumCatalogPage, ForumCommandOutcome, ForumCommandStart,
