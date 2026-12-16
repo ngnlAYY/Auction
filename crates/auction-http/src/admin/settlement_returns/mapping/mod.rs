@@ -20,8 +20,8 @@ use auction_contracts::{
     AdminSettlementReturnTakeResponse, AdminStrictPaginationResponse,
 };
 use auction_domain::{
-    DeliveryStatus, SettlementReturnAction, SettlementReturnBlocker, SettlementReturnCaseStatus,
-    SettlementReturnPlan, World, valid_text,
+    DeliveryStatus, FulfillmentExecutionState, SettlementReturnAction, SettlementReturnBlocker,
+    SettlementReturnCaseStatus, SettlementReturnPlan, World, valid_text,
 };
 use uuid::Uuid;
 
@@ -340,27 +340,27 @@ fn valid_take(take: &SettlementReturnTake) -> bool {
     let proof_valid = take.proven_at.is_none_or(|time| time.timestamp_micros() != 0);
     failure_valid
         && proof_valid
-        && match take.execution_state.as_str() {
-            "pending" => {
+        && match take.execution_state {
+            FulfillmentExecutionState::Pending => {
                 take.delivery_id.is_none()
                     && take.delivery_status.is_none()
                     && take.failure_code.is_none()
                     && take.proven_at.is_none()
             }
-            "enqueued" => {
+            FulfillmentExecutionState::Enqueued => {
                 // 投递与案件由不同事务推进；终态投递可以等待 Worker 收口动作。
                 delivery_id
                     && take.delivery_status.is_some()
                     && take.failure_code.is_none()
                     && take.proven_at.is_none()
             }
-            "satisfied" => {
+            FulfillmentExecutionState::Satisfied => {
                 delivery_id
                     && take.delivery_status == Some(DeliveryStatus::Succeeded)
                     && take.failure_code.is_none()
                     && take.proven_at.is_some()
             }
-            "manual_reconcile" => {
+            FulfillmentExecutionState::ManualReconcile => {
                 delivery_id
                     && take.delivery_status.is_some_and(|status| {
                         matches!(
@@ -373,7 +373,8 @@ fn valid_take(take: &SettlementReturnTake) -> bool {
                     && take.failure_code.is_some()
                     && take.proven_at.is_none()
             }
-            _ => false,
+            // 结算退件 Take 的执行状态不含 prepared 与 failed。
+            FulfillmentExecutionState::Prepared | FulfillmentExecutionState::Failed => false,
         }
 }
 fn valid_custody(custody: &SettlementReturnCustody) -> bool {
@@ -400,7 +401,7 @@ fn map_dispatch(dispatch: SettlementReturnDispatch) -> AdminSettlementReturnDisp
 
 fn map_take(take: SettlementReturnTake) -> AdminSettlementReturnTakeResponse {
     AdminSettlementReturnTakeResponse {
-        execution_state: take.execution_state,
+        execution_state: take.execution_state.as_str().to_owned(),
         delivery_id: take.delivery_id.map(|value| value.to_string()),
         delivery_status: take.delivery_status.map(|value| value.as_str().to_owned()),
         failure_code: take.failure_code,
@@ -472,8 +473,9 @@ mod tests {
         ADMIN_SETTLEMENT_RETURN_TAKE_UNKNOWN_REASONS,
     };
     use auction_domain::{
-        DeliveryStatus, SettlementObligationKind, SettlementReturnAction, SettlementReturnBlocker,
-        SettlementReturnCaseStatus, SettlementReturnPlan, SettlementReturnTakeUnknownReason,
+        DeliveryStatus, FulfillmentExecutionState, SettlementObligationKind,
+        SettlementReturnAction, SettlementReturnBlocker, SettlementReturnCaseStatus,
+        SettlementReturnPlan, SettlementReturnTakeUnknownReason,
     };
     use auction_time::Timestamp;
     use serde_json::json;
@@ -875,7 +877,7 @@ mod tests {
         let take_delivery = Uuid::from_u128(6);
         for status in ["succeeded", "failed", "manual_reconcile"] {
             waiting.take = Some(SettlementReturnTake {
-                execution_state: "enqueued".to_owned(),
+                execution_state: FulfillmentExecutionState::Enqueued,
                 delivery_id: Some(take_delivery),
                 delivery_status: Some(DeliveryStatus::from_name(status).expect("测试用状态代码")),
                 failure_code: None,

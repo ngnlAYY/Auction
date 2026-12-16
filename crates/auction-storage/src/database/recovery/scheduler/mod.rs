@@ -7,7 +7,7 @@ use auction_application::recovery::{
     RecoveryActionClaim, RecoveryActionOutcome, RecoveryCaseAdvance, RecoveryPaymentDefault,
     RecoveryReturnAdvance, RecoveryWorkStore,
 };
-use auction_domain::CommandId;
+use auction_domain::{CommandId, FulfillmentExecutionState};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -113,7 +113,7 @@ impl RecoveryWorkStore for DatabaseStore {
         Box::pin(async move {
             if claim.action_id.is_nil()
                 || claim.recovery_id.is_nil()
-                || claim.execution_state != "pending"
+                || claim.execution_state != FulfillmentExecutionState::Pending
                 || claim.claim_token.is_nil()
                 || delivery_id.is_nil()
                 || command_id.is_nil()
@@ -136,7 +136,7 @@ impl RecoveryWorkStore for DatabaseStore {
         Box::pin(async move {
             if claim.action_id.is_nil()
                 || claim.recovery_id.is_nil()
-                || claim.execution_state != "prepared"
+                || claim.execution_state != FulfillmentExecutionState::Prepared
                 || claim.claim_token.is_nil()
                 || claim.delivery_id.is_none_or(|value| value.is_nil())
                 || claim.prepare_command_id.is_none_or(CommandId::is_nil)
@@ -170,7 +170,7 @@ impl RecoveryWorkStore for DatabaseStore {
                 || claim.recovery_id.is_nil()
                 || claim.buyer_user_id.is_nil()
                 || claim.kind != "buyer_blacklist"
-                || claim.execution_state != "pending"
+                || claim.execution_state != FulfillmentExecutionState::Pending
                 || claim.delivery_id.is_some()
                 || claim.claim_token.is_nil()
                 || observed_at < claim.claimed_at
@@ -203,7 +203,7 @@ impl RecoveryWorkStore for DatabaseStore {
         Box::pin(async move {
             if claim.action_id.is_nil()
                 || claim.recovery_id.is_nil()
-                || claim.execution_state != "enqueued"
+                || claim.execution_state != FulfillmentExecutionState::Enqueued
                 || claim.claim_token.is_nil()
                 || claim.delivery_id.is_none_or(|value| value.is_nil())
                 || observed_at < claim.claimed_at

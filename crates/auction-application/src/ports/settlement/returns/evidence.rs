@@ -7,7 +7,8 @@
 //! 纯判定，不访问数据库、不写日志。
 
 use auction_domain::{
-    FIRST_DISPATCH_NO, SettlementDispatchReference, SettlementObligationKind, valid_text,
+    FIRST_DISPATCH_NO, FulfillmentExecutionState, SettlementDispatchReference,
+    SettlementObligationKind, valid_text,
 };
 use auction_time::{TimeDelta, Timestamp};
 use serde::Deserialize;
@@ -192,7 +193,7 @@ pub struct SettlementReturnObligation {
     pub carrier_credit: i64,
     pub external_equipment_id: Option<String>,
     /// 当前履约执行状态；尚未建立履约行时为空。
-    pub execution_state: Option<String>,
+    pub execution_state: Option<FulfillmentExecutionState>,
     /// 按证据请求解析出的原派发投递；解析不唯一或不存在时为空。
     pub delivery: Option<SettlementReturnDelivery>,
     pub dispatch_lookup: SettlementReturnDispatchLookup,
@@ -345,7 +346,7 @@ impl SettlementReturnFacts {
             return decided(M::Unbound, reason);
         }
         let (Some(state), Some(delivery)) =
-            (obligation.execution_state.as_deref(), obligation.delivery.as_ref())
+            (obligation.execution_state, obligation.delivery.as_ref())
         else {
             return decided(M::Unbound, R::DeliveryUnsent);
         };
@@ -366,9 +367,12 @@ impl SettlementReturnFacts {
             return decided(M::Unbound, R::DispatchSuperseded);
         }
         let matched = match state {
-            "pending" | "prepared" | "enqueued" => M::ManualReconcile,
-            "satisfied" | "failed" | "manual_reconcile" => M::FulfillmentTerminal,
-            _ => return decided(M::Unbound, R::DeliveryUnsent),
+            FulfillmentExecutionState::Pending
+            | FulfillmentExecutionState::Prepared
+            | FulfillmentExecutionState::Enqueued => M::ManualReconcile,
+            FulfillmentExecutionState::Satisfied
+            | FulfillmentExecutionState::Failed
+            | FulfillmentExecutionState::ManualReconcile => M::FulfillmentTerminal,
         };
         let earliest = sending_at
             .with_second(0)

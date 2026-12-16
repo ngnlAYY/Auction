@@ -4,7 +4,7 @@
 //! 存储层按固定锁序读取并投影成本结构；本模块只做纯判定，不访问数据库、不写日志。
 //! 阻断项文案是 CLI 与运维契约，不能被静默改写。
 
-use auction_domain::DeliveryStatus;
+use auction_domain::{DeliveryStatus, FulfillmentExecutionState};
 use auction_time::Timestamp;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -125,7 +125,7 @@ auction_domain::redacted_debug!(SentObligation |v| {
 /// 原义务的履约状态；两种准入只接受各自的状态组合。
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct SentFulfillment {
-    pub execution_state: String,
+    pub execution_state: FulfillmentExecutionState,
     pub last_error_code: Option<String>,
     pub delivery_id: Option<Uuid>,
     pub delivery_operation: String,
@@ -562,7 +562,7 @@ impl SentAdmissionSnapshot {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::DeliveryStatus;
+    use auction_domain::{DeliveryStatus, FulfillmentExecutionState};
     use uuid::Uuid;
 
     use super::{
@@ -613,7 +613,7 @@ mod tests {
                 prerequisite_obligation_id: None,
             }),
             fulfillment: Some(SentFulfillment {
-                execution_state: "enqueued".to_owned(),
+                execution_state: FulfillmentExecutionState::Enqueued,
                 last_error_code: None,
                 delivery_id: Some(Uuid::from_u128(1)),
                 delivery_operation: "send".to_owned(),

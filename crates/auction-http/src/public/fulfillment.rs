@@ -172,7 +172,9 @@ mod tests {
         PublicFulfillmentPage, PublicFulfillmentReader, PublicFulfillmentRecovery,
         PublicFulfillmentRequest,
     };
-    use auction_domain::{DeliveryStatus, LotStatus};
+    use auction_domain::{
+        DeliveryStatus, FulfillmentExecutionState, LotStatus, SettlementObligationState,
+    };
     use auction_time::{Duration, Timestamp};
     use axum::Router;
     use axum::body::{Body, to_bytes};
@@ -197,8 +199,11 @@ mod tests {
     ) -> PublicFulfillmentObligation {
         PublicFulfillmentObligation {
             kind: kind.to_owned(),
-            business_state: business_state.to_owned(),
-            execution_state: Some(execution_state.to_owned()),
+            business_state: SettlementObligationState::from_name(business_state)
+                .expect("测试用状态代码"),
+            execution_state: Some(
+                FulfillmentExecutionState::from_name(execution_state).expect("测试用状态代码"),
+            ),
             delivery_status: delivery_status
                 .map(|status| DeliveryStatus::from_name(status).expect("投递状态")),
         }
@@ -477,7 +482,7 @@ mod tests {
     #[tokio::test]
     async fn unknown_facts_fail_the_whole_page_closed() {
         let mut facts = entries();
-        facts[1].obligations[0].execution_state = Some("archived".to_owned());
+        facts[1].obligations[0].kind = "archived".to_owned();
         let (status, _, body) = call(Some(FakeReader::new(Ok(Some(facts)))), "").await;
         assert_eq!(
             (status, body["code"].as_str()),

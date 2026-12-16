@@ -2,11 +2,12 @@
 
 use auction_application::recovery::RecoveryActionClaim;
 use auction_domain::valid_text as valid_recovery_text;
-use auction_domain::{CommandId, World};
+use auction_domain::{CommandId, FulfillmentExecutionState, World};
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
+use crate::database::RowField;
 use crate::database::recovery::scheduler::actions::{
     RecoveryActionTransactionError, run_serializable_action_transaction,
 };
@@ -156,7 +157,9 @@ async fn claim_action_in_transaction(
     let action_id: Uuid = row.try_get("id").map_err(map_storage_error)?;
     let recovery_id: Uuid = row.try_get("recovery_id").map_err(map_storage_error)?;
     let kind: String = row.try_get("kind").map_err(map_storage_error)?;
-    let execution_state: String = row.try_get("execution_state").map_err(map_storage_error)?;
+    let execution_state = row
+        .try_named("execution_state", FulfillmentExecutionState::from_name)
+        .map_err(map_storage_error)?;
     let delivery_id: Option<Uuid> = row.try_get("delivery_id").map_err(map_storage_error)?;
     let prepare_command_id: Option<Uuid> =
         row.try_get("prepare_command_id").map_err(map_storage_error)?;
@@ -192,25 +195,14 @@ async fn claim_action_in_transaction(
                 | "buyer_blacklist"
                 | "payment_recall"
         )
-        || !matches!(execution_state.as_str(), "pending" | "prepared" | "enqueued")
-        || (execution_state == "enqueued" && delivery_id.is_none_or(|value| value.is_nil()))
-        || (execution_state == "pending"
-            && (delivery_id.is_some()
-                || prepare_command_id.is_some()
-                || prepare_request_digest.is_some()
-                || activate_command_id.is_some()
-                || activate_request_digest.is_some()))
-        || (execution_state == "prepared"
-            && (delivery_id.is_none_or(|value| value.is_nil())
-                || prepare_command_id.is_none_or(|value| value.is_nil())
-                || prepare_request_digest.as_deref().is_none_or(|value| value.len() != 32)
-                || activate_command_id.is_some()
-                || activate_request_digest.is_some()))
-        || (execution_state == "enqueued"
-            && (prepare_command_id.is_none_or(|value| value.is_nil())
-                || prepare_request_digest.as_deref().is_none_or(|value| value.len() != 32)
-                || activate_command_id.is_none_or(|value| value.is_nil())
-                || activate_request_digest.as_deref().is_none_or(|value| value.len() != 32)))
+        || !claimable_execution_shape(
+            execution_state,
+            delivery_id,
+            prepare_command_id,
+            prepare_request_digest.as_deref(),
+            activate_command_id,
+            activate_request_digest.as_deref(),
+        )
         || !World::is_code(&recovery_world_id)
         || expected_credits < 0
         || expected_cod < 0
@@ -311,7 +303,7 @@ async fn claim_action_in_transaction(
     .bind(lease_microseconds)
     .bind(fencing_version)
     .bind(action_id)
-    .bind(&execution_state)
+    .bind(execution_state.as_str())
     .bind(state_version)
     .bind(previous_fencing)
     .fetch_optional(&mut **transaction)
@@ -366,4 +358,46 @@ async fn claim_action_in_transaction(
         claimed_at,
         created_at,
     }))
+}
+
+/// 可领取动作的执行状态与投递、准备 / 激活命令字段的组合是否自洽。
+///
+/// 按变体穷尽匹配：新增执行状态时必须在这里决定它能否被领取（不变量 6）。
+fn claimable_execution_shape(
+    execution_state: FulfillmentExecutionState,
+    delivery_id: Option<Uuid>,
+    prepare_command_id: Option<Uuid>,
+    prepare_request_digest: Option<&[u8]>,
+    activate_command_id: Option<Uuid>,
+    activate_request_digest: Option<&[u8]>,
+) -> bool {
+    let present = |id: Option<Uuid>| id.is_some_and(|value| !value.is_nil());
+    let digest = |value: Option<&[u8]>| value.is_some_and(|value| value.len() == 32);
+    match execution_state {
+        FulfillmentExecutionState::Pending => {
+            delivery_id.is_none()
+                && prepare_command_id.is_none()
+                && prepare_request_digest.is_none()
+                && activate_command_id.is_none()
+                && activate_request_digest.is_none()
+        }
+        FulfillmentExecutionState::Prepared => {
+            present(delivery_id)
+                && present(prepare_command_id)
+                && digest(prepare_request_digest)
+                && activate_command_id.is_none()
+                && activate_request_digest.is_none()
+        }
+        FulfillmentExecutionState::Enqueued => {
+            present(delivery_id)
+                && present(prepare_command_id)
+                && digest(prepare_request_digest)
+                && present(activate_command_id)
+                && digest(activate_request_digest)
+        }
+        // 终态动作不会被领取。
+        FulfillmentExecutionState::Satisfied
+        | FulfillmentExecutionState::Failed
+        | FulfillmentExecutionState::ManualReconcile => false,
+    }
 }

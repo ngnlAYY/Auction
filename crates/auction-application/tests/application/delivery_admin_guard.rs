@@ -4,7 +4,7 @@ use auction_application::delivery::{
     DeliveryAdminAction, DeliveryAdminError, DeliveryAdminGuardBlocker, DeliveryAdminGuardSnapshot,
     DeliveryAdminTransition,
 };
-use auction_domain::DeliveryStatus;
+use auction_domain::{DeliveryStatus, FulfillmentExecutionState};
 
 fn snapshot(action: DeliveryAdminAction) -> DeliveryAdminGuardSnapshot {
     let status = action.transition().expected_status;
@@ -154,18 +154,18 @@ fn linked_fulfillment_must_allow_the_action_before_delivery_is_changed() {
     for action in [Release, RetryFailed, ReconcileRetry, ReconcileSucceeded, ReconcileFailed] {
         let mut guard = snapshot(action);
         guard.payload_operation = Some("return".to_owned());
-        guard.settlement_fulfillment_state = Some("enqueued".to_owned());
+        guard.settlement_fulfillment_state = Some(FulfillmentExecutionState::Enqueued);
         assert_eq!(
             guard.projected_blocker(action),
             (action != Release).then_some(DeliveryAdminGuardBlocker::SettlementFulfillmentState)
         );
-        guard.settlement_fulfillment_state = Some("failed".to_owned());
+        guard.settlement_fulfillment_state = Some(FulfillmentExecutionState::Failed);
         assert_eq!(
             guard.projected_blocker(action),
             matches!(action, ReconcileSucceeded | ReconcileFailed)
                 .then_some(DeliveryAdminGuardBlocker::SettlementFulfillmentState)
         );
-        guard.settlement_fulfillment_state = Some("manual_reconcile".to_owned());
+        guard.settlement_fulfillment_state = Some(FulfillmentExecutionState::ManualReconcile);
         assert_eq!(guard.projected_blocker(action), None);
         guard.settlement_fulfillment_state = None;
         assert_eq!(guard.projected_blocker(action), None);

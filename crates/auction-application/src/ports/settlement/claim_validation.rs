@@ -4,7 +4,7 @@
 //! 两类结论必须分开：execution 与 delivery 快照损坏时整批失败关闭并回滚领取事务；
 //! 只有 auction-owned 上下文不满足时，才把该义务隔离为 `invalid_fulfillment_fact`。
 
-use auction_domain::{SettlementObligationKind, World};
+use auction_domain::{FulfillmentExecutionState, SettlementObligationKind, World};
 use uuid::Uuid;
 
 use super::fulfillment::SettlementFulfillmentOperation;
@@ -13,7 +13,7 @@ use super::fulfillment::SettlementFulfillmentOperation;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettlementClaimExecutionSnapshot {
     pub obligation_id: Uuid,
-    pub execution_state: String,
+    pub execution_state: FulfillmentExecutionState,
     pub state_version: i64,
     pub claim_fencing: i64,
     pub retry_count: i32,
@@ -43,12 +43,17 @@ auction_domain::closed_enum! {
 }
 
 impl SettlementClaimExecutionSnapshot {
-    /// 校验 execution 身份与阶段形状；`settled` 阶段不允许出现在领取集合中。
+    /// 校验 execution 身份与阶段形状；终态不允许出现在领取集合中。
     pub fn evaluate(&self) -> Result<(), SettlementClaimExecutionBlocker> {
         if self.obligation_id.is_nil() {
             return Err(SettlementClaimExecutionBlocker::MissingObligationIdentity);
         }
-        if !matches!(self.execution_state.as_str(), "pending" | "prepared" | "enqueued") {
+        if !matches!(
+            self.execution_state,
+            FulfillmentExecutionState::Pending
+                | FulfillmentExecutionState::Prepared
+                | FulfillmentExecutionState::Enqueued
+        ) {
             return Err(SettlementClaimExecutionBlocker::UnknownExecutionState);
         }
         if self.state_version <= 0 || self.claim_fencing < 0 || self.retry_count < 0 {
@@ -88,11 +93,20 @@ impl SettlementClaimExecutionSnapshot {
         {
             return Err(SettlementClaimExecutionBlocker::IncompleteActivationIdentity);
         }
-        let expected_shape = match self.execution_state.as_str() {
-            "pending" => !has_prepare && !has_activation && self.delivery_snapshot_id.is_none(),
-            "prepared" => has_prepare && !has_activation && self.delivery_snapshot_id.is_some(),
-            "enqueued" => has_prepare && has_activation && self.delivery_snapshot_id.is_some(),
-            _ => false,
+        let expected_shape = match self.execution_state {
+            FulfillmentExecutionState::Pending => {
+                !has_prepare && !has_activation && self.delivery_snapshot_id.is_none()
+            }
+            FulfillmentExecutionState::Prepared => {
+                has_prepare && !has_activation && self.delivery_snapshot_id.is_some()
+            }
+            FulfillmentExecutionState::Enqueued => {
+                has_prepare && has_activation && self.delivery_snapshot_id.is_some()
+            }
+            // 终态已在上面按“不在领取集合内”拒绝。
+            FulfillmentExecutionState::Satisfied
+            | FulfillmentExecutionState::Failed
+            | FulfillmentExecutionState::ManualReconcile => false,
         };
         if !expected_shape {
             return Err(SettlementClaimExecutionBlocker::ExecutionShapeMismatch);

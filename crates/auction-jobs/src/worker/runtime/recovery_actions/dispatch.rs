@@ -13,7 +13,7 @@ use auction_application::mail::{
 };
 use auction_application::recovery::{RecoveryActionClaim, RecoveryWorkStore};
 use auction_application::settlement::SYSTEM_RETURN_SENDER;
-use auction_domain::{CommandId, deterministic_uuid};
+use auction_domain::{CommandId, FulfillmentExecutionState, deterministic_uuid};
 use auction_observability::WorkerResult;
 use auction_time::TimeDelta;
 use serde::Serialize;
@@ -163,7 +163,7 @@ where
         .await;
     };
 
-    if claim.execution_state == "pending" {
+    if claim.execution_state == FulfillmentExecutionState::Pending {
         let recipient = match mail_action.counterparty(&claim) {
             Some(recipient) => recipient,
             None => {
@@ -346,7 +346,7 @@ where
         return activate_recovery_action(store, delivery, clock, retry_delay, linked).await;
     }
 
-    if claim.execution_state == "prepared" {
+    if claim.execution_state == FulfillmentExecutionState::Prepared {
         if mail_action.blocked_by_recipient(&claim) {
             return release_recovery_action(
                 store,
@@ -360,11 +360,11 @@ where
         return activate_recovery_action(store, delivery, clock, retry_delay, claim).await;
     }
 
-    if claim.execution_state == "enqueued" {
+    if claim.execution_state == FulfillmentExecutionState::Enqueued {
         return observe_recovery_action(store, clock, retry_delay, claim).await;
     }
 
-    tracing::error!(state = %claim.execution_state, "recovery action state is not executable");
+    tracing::error!(state = claim.execution_state.as_str(), "恢复动作状态不可执行");
     WorkerResult::Error
 }
 
@@ -432,7 +432,7 @@ mod tests {
     use auction_application::mail::MailDeliveryOperation;
     use auction_application::recovery::RecoveryActionClaim;
     use auction_application::settlement::SYSTEM_RETURN_SENDER;
-    use auction_domain::{CommandId, SettlementId};
+    use auction_domain::{CommandId, FulfillmentExecutionState, SettlementId};
     use auction_time::Timestamp;
     use uuid::Uuid;
 
@@ -459,7 +459,7 @@ mod tests {
             expected_cod: 0,
             expected_attachment_ids: attachments.iter().map(|value| (*value).to_owned()).collect(),
             reason: None,
-            execution_state: "pending".to_owned(),
+            execution_state: FulfillmentExecutionState::Pending,
             delivery_id: None,
             prepare_command_id: None,
             prepare_request_hash: None,

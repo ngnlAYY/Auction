@@ -3,7 +3,7 @@
 use auction_application::core::RequestHash;
 use auction_application::delivery::DeliveryAdminError;
 use auction_application::settlement::FundingError;
-use auction_domain::{ConsignmentContractId, DeliveryId};
+use auction_domain::{ConsignmentContractId, DeliveryId, FulfillmentExecutionState};
 use auction_time::Timestamp;
 use serde::Serialize;
 use uuid::Uuid;
@@ -21,7 +21,7 @@ use crate::database::consignment::reads::orders::record_order_stage_change_in_tx
 pub(super) async fn reset_settlement_fulfillment(
     transaction: &mut PostgresDeliveryAdminTransaction,
     delivery_id: Uuid,
-    locked_state: Option<&str>,
+    locked_state: Option<FulfillmentExecutionState>,
 ) -> Result<(), DeliveryAdminTransactionError> {
     let Some(locked_state) = locked_state else { return Ok(()) };
     // 准入用守卫判定的已锁状态；更新仍匹配该状态，失败时整条投递重排回滚。
@@ -39,7 +39,7 @@ pub(super) async fn reset_settlement_fulfillment(
              AND execution_state = $2"#,
     )
     .bind(delivery_id)
-    .bind(locked_state)
+    .bind(locked_state.as_str())
     .execute(transaction.connection())
     .await
     .map_err(DeliveryAdminTransactionError::Sqlx)?;
@@ -91,7 +91,7 @@ fn order_stage_error(
 pub(super) async fn update_settlement_fulfillment(
     transaction: &mut PostgresDeliveryAdminTransaction,
     delivery_id: Uuid,
-    locked_state: Option<&str>,
+    locked_state: Option<FulfillmentExecutionState>,
     next_state: &str,
     failure_code: Option<&str>,
     proof_reference: Option<&str>,
@@ -123,7 +123,7 @@ pub(super) async fn update_settlement_fulfillment(
     .bind(proof_reference)
     .bind(proof_digest.as_ref().map(<[u8; 32]>::as_slice))
     .bind(completed_at)
-    .bind(locked_state)
+    .bind(locked_state.as_str())
     .execute(transaction.connection())
     .await
     .map_err(DeliveryAdminTransactionError::Sqlx)?;

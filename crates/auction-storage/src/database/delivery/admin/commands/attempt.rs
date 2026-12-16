@@ -221,7 +221,7 @@ pub(super) async fn execute_transaction(
     }
     let next_status = decision.transition.next_status;
     apply_delivery_action(&mut transaction, command, &current, &decision).await?;
-    let fulfillment_state = guard.settlement_fulfillment_state.as_deref();
+    let fulfillment_state = guard.settlement_fulfillment_state;
     if let Some(retry) = recovery_retry {
         reset_settlement_fulfillment(&mut transaction, command.delivery_id, fulfillment_state)
             .await?;

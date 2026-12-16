@@ -12,7 +12,7 @@ use auction_application::core::diagnostics::{
 };
 use auction_application::core::{Clock, RequestHash};
 use auction_application::recovery::RecoveryWorkStore;
-use auction_domain::{CommandId, deterministic_uuid};
+use auction_domain::{CommandId, FulfillmentExecutionState, deterministic_uuid};
 use auction_observability::WorkerResult;
 use auction_time::TimeDelta;
 use serde::Serialize;
@@ -30,9 +30,9 @@ pub(in crate::worker::runtime) async fn process_recovery_buyer_blacklist<C>(
 where
     C: Clock + 'static,
 {
-    if claim.execution_state != "pending" {
+    if claim.execution_state != FulfillmentExecutionState::Pending {
         tracing::error!(
-            state = %claim.execution_state,
+            state = claim.execution_state.as_str(),
             "recovery buyer blacklist action state is not executable"
         );
         return WorkerResult::Error;

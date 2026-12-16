@@ -4,6 +4,7 @@ use auction_application::settlement::{
     SettlementClaimContextBlocker, SettlementClaimContextSnapshot, SettlementClaimExecutionBlocker,
     SettlementClaimExecutionSnapshot,
 };
+use auction_domain::FulfillmentExecutionState;
 use uuid::Uuid;
 
 use crate::support::values::uuid;
@@ -11,7 +12,7 @@ use crate::support::values::uuid;
 fn pending() -> SettlementClaimExecutionSnapshot {
     SettlementClaimExecutionSnapshot {
         obligation_id: uuid(1),
-        execution_state: "pending".to_owned(),
+        execution_state: FulfillmentExecutionState::Pending,
         state_version: 1,
         claim_fencing: 0,
         retry_count: 0,
@@ -28,7 +29,7 @@ fn pending() -> SettlementClaimExecutionSnapshot {
 
 fn prepared() -> SettlementClaimExecutionSnapshot {
     SettlementClaimExecutionSnapshot {
-        execution_state: "prepared".to_owned(),
+        execution_state: FulfillmentExecutionState::Prepared,
         delivery_id: Some(uuid(2)),
         prepare_command_id: Some(uuid(3)),
         prepare_request_digest: Some(vec![1; 32]),
@@ -39,7 +40,7 @@ fn prepared() -> SettlementClaimExecutionSnapshot {
 
 fn enqueued() -> SettlementClaimExecutionSnapshot {
     SettlementClaimExecutionSnapshot {
-        execution_state: "enqueued".to_owned(),
+        execution_state: FulfillmentExecutionState::Enqueued,
         activate_command_id: Some(uuid(4)),
         activate_request_digest: Some(vec![2; 32]),
         ..prepared()
@@ -57,7 +58,7 @@ fn execution_accepts_exactly_the_three_claim_stages() {
     assert_eq!(guard.evaluate(), Err(SettlementClaimExecutionBlocker::MissingObligationIdentity));
 
     let mut guard = pending();
-    guard.execution_state = "settled".to_owned();
+    guard.execution_state = FulfillmentExecutionState::Satisfied;
     assert_eq!(guard.evaluate(), Err(SettlementClaimExecutionBlocker::UnknownExecutionState));
 }
 

@@ -7,13 +7,14 @@ use auction_application::settlement::{
     SettlementReturnMatch, SettlementReturnObligation, SettlementReturnReason,
     settlement_return_dispatch_request,
 };
-use auction_domain::FIRST_DISPATCH_NO;
+use auction_domain::{FIRST_DISPATCH_NO, FulfillmentExecutionState};
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use super::mapping::map_storage_error;
 use super::returns::{recovery_owned_settlement_return, system_settlement_return_source};
+use crate::database::RowField;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::repository_error;
@@ -152,7 +153,7 @@ pub(crate) async fn consume_return_for_mail_in_tx(
     let previous_state = locked
         .as_ref()
         .filter(|_| decision.matched.bound())
-        .and_then(|locked| locked.facts.execution_state.clone());
+        .and_then(|locked| locked.facts.execution_state);
     // 消费唯一事实先于任何状态迁移写入：主键冲突时整事务回滚，不会出现两次转人工。
     sqlx::query(
         r#"INSERT INTO public.settlement_return_evidence
@@ -165,7 +166,7 @@ pub(crate) async fn consume_return_for_mail_in_tx(
     .bind(decision.reason.as_str())
     .bind(obligation_id)
     .bind(delivery_id)
-    .bind(previous_state.as_deref())
+    .bind(previous_state.map(FulfillmentExecutionState::as_str))
     .bind(now)
     .execute(&mut **transaction)
     .await?;
@@ -314,7 +315,7 @@ pub(crate) async fn lock_obligation(
             external_equipment_id: obligation.try_get("external_equipment_id")?,
             execution_state: fulfillment
                 .as_ref()
-                .map(|row| row.try_get("execution_state"))
+                .map(|row| row.try_named("execution_state", FulfillmentExecutionState::from_name))
                 .transpose()?,
             delivery,
             dispatch_lookup,
@@ -430,7 +431,7 @@ pub(crate) async fn hold_for_manual_reconcile(
     decision: SettlementReturnDecision,
     now: Timestamp,
 ) -> Result<(), ReturnCaseIntakeError> {
-    let state = locked.facts.execution_state.as_deref();
+    let state = locked.facts.execution_state.map(FulfillmentExecutionState::as_str);
     let updated = sqlx::query(
         r#"UPDATE public.settlement_obligation_fulfillments
            SET execution_state = 'manual_reconcile',

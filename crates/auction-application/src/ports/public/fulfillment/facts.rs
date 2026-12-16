@@ -3,7 +3,9 @@
 //! 状态原值（义务种类与业务状态、履约执行状态、投递状态、recovery 阶段与撤销结论）保持数据库
 //! 闭集字符串，由 `status` 模块解析，遇到未知值时失败关闭；这里只校验标识、文本与数值形状。
 
-use auction_domain::{DeliveryStatus, LotStatus};
+use auction_domain::{
+    DeliveryStatus, FulfillmentExecutionState, LotStatus, SettlementObligationState,
+};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -13,9 +15,9 @@ pub struct PublicFulfillmentObligation {
     /// `settlement_obligations.obligation_kind` 原值。
     pub kind: String,
     /// `settlement_obligations.business_state` 原值。
-    pub business_state: String,
+    pub business_state: SettlementObligationState,
     /// 履约行的 `execution_state` 原值；尚未建立履约行时为 `None`。
-    pub execution_state: Option<String>,
+    pub execution_state: Option<FulfillmentExecutionState>,
     /// 履约行关联投递的 `status` 原值；尚未关联投递时为 `None`。
     pub delivery_status: Option<DeliveryStatus>,
 }

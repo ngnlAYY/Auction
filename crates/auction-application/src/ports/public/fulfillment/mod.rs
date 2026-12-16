@@ -148,7 +148,7 @@ pub trait PublicFulfillmentReader: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::LotStatus;
+    use auction_domain::{FulfillmentExecutionState, LotStatus, SettlementObligationState};
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
 
@@ -185,8 +185,8 @@ mod tests {
             recovery: None,
             obligations: vec![PublicFulfillmentObligation {
                 kind: "unsold_return".to_owned(),
-                business_state: "ready".to_owned(),
-                execution_state: Some("pending".to_owned()),
+                business_state: SettlementObligationState::Ready,
+                execution_state: Some(FulfillmentExecutionState::Pending),
                 delivery_status: None,
             }],
         }
@@ -266,7 +266,7 @@ mod tests {
         empty_tail.offset = 50;
         assert_eq!(empty_tail.validate(), Ok(()), "越过末页的空页仍有效");
         let mut unknown = unsold_lot(1);
-        unknown.obligations[0].execution_state = Some("archived".to_owned());
+        unknown.obligations[0].kind = "archived".to_owned();
         assert!(page(vec![unknown], 1).validate().is_err(), "未知原值整页失败关闭");
         let mut unknown_world = page(vec![unsold_lot(1)], 1);
         unknown_world.auction.world_id = "persistent".to_owned();

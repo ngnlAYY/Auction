@@ -5,9 +5,9 @@
 //! 冲突；陈旧的案件版本失败关闭。资产、金额与收件人只来自服务端冻结事实，请求不携带任意载荷。
 
 use auction_domain::{
-    CommandId, DeliveryStatus, SettlementObligationKind, SettlementReturnAction,
-    SettlementReturnBlocker, SettlementReturnCaseStatus, SettlementReturnPlan,
-    SettlementReturnTakeUnknownReason, World,
+    CommandId, DeliveryStatus, FulfillmentExecutionState, SettlementObligationKind,
+    SettlementReturnAction, SettlementReturnBlocker, SettlementReturnCaseStatus,
+    SettlementReturnPlan, SettlementReturnTakeUnknownReason, World,
 };
 use auction_time::Timestamp;
 use serde::Serialize;
@@ -173,7 +173,7 @@ pub struct SettlementReturnDispatch {
 /// 本案的持久 Take。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettlementReturnTake {
-    pub execution_state: String,
+    pub execution_state: FulfillmentExecutionState,
     pub delivery_id: Option<Uuid>,
     pub delivery_status: Option<DeliveryStatus>,
     pub failure_code: Option<String>,

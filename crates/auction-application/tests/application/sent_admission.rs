@@ -7,7 +7,7 @@ use auction_application::delivery::{
     SentObligation, SentObservedAttachments, SentPayload, SentPayloadVariables, SentResultMetadata,
     SentSecretRef, SentSettlement,
 };
-use auction_domain::DeliveryStatus;
+use auction_domain::{DeliveryStatus, FulfillmentExecutionState};
 use auction_time::Timestamp;
 
 use crate::support::values::uuid;
@@ -80,7 +80,7 @@ fn obligation() -> SentObligation {
 
 fn fulfillment() -> SentFulfillment {
     SentFulfillment {
-        execution_state: "manual_reconcile".to_owned(),
+        execution_state: FulfillmentExecutionState::ManualReconcile,
         last_error_code: Some("write_unknown".to_owned()),
         delivery_id: Some(uuid(30)),
         delivery_operation: "send".to_owned(),
@@ -218,7 +218,7 @@ fn mark_admin_failed(snapshot: &mut SentAdmissionSnapshot) {
     snapshot.delivery.completed_at = Some(at(5));
     snapshot.delivery.activated_at = Some(at(0));
     snapshot.fulfillment = Some(SentFulfillment {
-        execution_state: "failed".to_owned(),
+        execution_state: FulfillmentExecutionState::Failed,
         last_error_code: Some("not_observed".to_owned()),
         ..fulfillment()
     });

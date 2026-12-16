@@ -221,9 +221,9 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
         return false;
     }
 
-    match snapshot.status.as_str() {
+    match snapshot.status {
         // prepared/pending 可保留非负 fencing/attempt 计数，但不携带执行中或已完成状态的字段。
-        "prepared" | "pending" => {
+        DeliveryStatus::Prepared | DeliveryStatus::Pending => {
             snapshot.lease_expires_at.is_none()
                 && snapshot.claimed_at.is_none()
                 && snapshot.sending_at.is_none()
@@ -231,7 +231,7 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
                 && snapshot.external_reference.is_none()
                 && snapshot.failure_code.is_none()
         }
-        "claimed" => {
+        DeliveryStatus::Claimed => {
             snapshot.lease_expires_at.is_some()
                 && snapshot.claimed_at.is_some()
                 && snapshot.sending_at.is_none()
@@ -241,7 +241,7 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
                 && snapshot.fencing_version > 0
                 && snapshot.attempt_count > 0
         }
-        "sending" => {
+        DeliveryStatus::Sending => {
             snapshot.lease_expires_at.is_some()
                 && snapshot.claimed_at.is_some()
                 && snapshot.sending_at.is_some()
@@ -251,7 +251,7 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
                 && snapshot.fencing_version > 0
                 && snapshot.attempt_count > 0
         }
-        "succeeded" => {
+        DeliveryStatus::Succeeded => {
             snapshot.lease_expires_at.is_none()
                 && snapshot.claimed_at.is_some()
                 && snapshot.sending_at.is_some()
@@ -261,7 +261,7 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
                 && snapshot.fencing_version > 0
                 && snapshot.attempt_count > 0
         }
-        "failed" | "manual_reconcile" => {
+        DeliveryStatus::Failed | DeliveryStatus::ManualReconcile => {
             snapshot.lease_expires_at.is_none()
                 && snapshot.claimed_at.is_some()
                 && snapshot.sending_at.is_some()
@@ -271,7 +271,6 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
                 && snapshot.fencing_version > 0
                 && snapshot.attempt_count > 0
         }
-        _ => false,
     }
 }
 
@@ -322,15 +321,15 @@ fn valid_consignment_disposition_snapshot(snapshot: &DeliveryAdminSnapshot) -> b
             && completed <= snapshot.updated_at
     });
     let no_lease = snapshot.lease_expires_at.is_none();
-    match snapshot.status.as_str() {
-        "prepared" => {
+    match snapshot.status {
+        DeliveryStatus::Prepared => {
             no_lease
                 && snapshot.claimed_at.is_none()
                 && snapshot.completed_at.is_none()
                 && snapshot.external_reference.is_none()
                 && snapshot.failure_code.is_none()
         }
-        "claimed" => {
+        DeliveryStatus::Claimed => {
             snapshot.lease_expires_at.is_some_and(|lease| !is_zero_time(lease))
                 && claimed_valid
                 && snapshot.completed_at.is_none()
@@ -339,7 +338,7 @@ fn valid_consignment_disposition_snapshot(snapshot: &DeliveryAdminSnapshot) -> b
                 && snapshot.fencing_version > 0
                 && snapshot.attempt_count > 0
         }
-        "succeeded" => {
+        DeliveryStatus::Succeeded => {
             no_lease
                 && claimed_valid
                 && completed_after_claim
@@ -348,7 +347,7 @@ fn valid_consignment_disposition_snapshot(snapshot: &DeliveryAdminSnapshot) -> b
                 && snapshot.fencing_version > 0
                 && snapshot.attempt_count > 0
         }
-        "manual_reconcile" => {
+        DeliveryStatus::ManualReconcile => {
             no_lease
                 && claimed_valid
                 && completed_after_claim
@@ -359,7 +358,7 @@ fn valid_consignment_disposition_snapshot(snapshot: &DeliveryAdminSnapshot) -> b
         }
         // 与 000137 `season_closed` 守卫同一形状：季末取消从未进入发送围栏、围栏已推进，可能从未被领取；
         // 其余 failed 仍不是处置链写出的形状，失败关闭。
-        "failed" => {
+        DeliveryStatus::Failed => {
             no_lease
                 && snapshot.claimed_at.is_none_or(|claimed| {
                     !is_zero_time(claimed)
@@ -376,7 +375,8 @@ fn valid_consignment_disposition_snapshot(snapshot: &DeliveryAdminSnapshot) -> b
                 && snapshot.failure_code.as_deref() == Some("season_ended")
                 && snapshot.fencing_version > 0
         }
-        _ => false,
+        // 处置链不会写出仍在排队或发送中的投递。
+        DeliveryStatus::Pending | DeliveryStatus::Sending => false,
     }
 }
 

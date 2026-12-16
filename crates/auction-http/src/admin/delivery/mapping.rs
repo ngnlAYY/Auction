@@ -187,9 +187,9 @@ pub(crate) fn map_detail(
                 lot_id: item.lot_id.to_string(),
                 world_id: item.world_id,
                 obligation_kind: item.obligation_kind,
-                business_state: item.business_state,
+                business_state: item.business_state.as_str().to_owned(),
                 amount: item.amount,
-                fulfillment_state: item.fulfillment_state,
+                fulfillment_state: item.fulfillment_state.map(|value| value.as_str().to_owned()),
                 fulfillment_error_code: item.fulfillment_error_code,
             }
         }),
@@ -261,9 +261,11 @@ pub(crate) fn map_player_support(
                 lot_id: obligation.lot_id.to_string(),
                 world_id: obligation.world_id,
                 obligation_kind: obligation.obligation_kind,
-                business_state: obligation.business_state,
+                business_state: obligation.business_state.as_str().to_owned(),
                 amount: obligation.amount,
-                fulfillment_state: obligation.fulfillment_state,
+                fulfillment_state: obligation
+                    .fulfillment_state
+                    .map(|value| value.as_str().to_owned()),
                 fulfillment_error_code: obligation.fulfillment_error_code,
                 delivery_id: obligation.delivery_id.map(|id| id.to_string()),
             })
@@ -346,7 +348,9 @@ mod tests {
     use auction_contracts::{
         AdminDeliverySentEvidenceRequest, AdminDeliverySentProofPreviewRequest,
     };
-    use auction_domain::{DeliveryStatus, LotStatus};
+    use auction_domain::{
+        DeliveryStatus, FulfillmentExecutionState, LotStatus, SettlementObligationState,
+    };
     use auction_time::Timestamp;
     use axum::extract::{Path, State};
     use axum::http::StatusCode;
@@ -454,9 +458,9 @@ mod tests {
                 lot_id: uuid::Uuid::from_u128(6),
                 world_id: "main".to_owned(),
                 obligation_kind: "seller_payout".to_owned(),
-                business_state: "ready".to_owned(),
+                business_state: SettlementObligationState::Ready,
                 amount: 300_000,
-                fulfillment_state: Some("enqueued".to_owned()),
+                fulfillment_state: Some(FulfillmentExecutionState::Enqueued),
                 fulfillment_error_code: None,
             }),
             recovery: Some(DeliveryAdminRecovery {
@@ -634,7 +638,7 @@ mod tests {
             retired: false,
             lot_eligible: None,
             settlement_eligible: Some(true),
-            settlement_fulfillment_state: Some("manual_reconcile".to_owned()),
+            settlement_fulfillment_state: Some(FulfillmentExecutionState::ManualReconcile),
             has_reconcile_reference: false,
             mail_handed_over: false,
             recipient_renamed: false,
@@ -732,7 +736,7 @@ mod tests {
                     "obligation": {
                         "id": obligation.obligation_id, "lot_id": obligation.lot_id, "auction_id": obligation.auction_id,
                         "equipment_id": equipment_id, "world_id": "main", "obligation_kind": obligation.obligation_kind,
-                        "business_state": obligation.business_state, "amount": 0, "carrier_credit": 0,
+                        "business_state": obligation.business_state.as_str(), "amount": 0, "carrier_credit": 0,
                         "recipient_game_identity": delivery.recipient,
                     },
                     "fulfillment": {
@@ -871,9 +875,9 @@ mod tests {
             lot_id: Uuid::from_u128(0x4000_8000_0000_0000_0037),
             world_id: "main".to_owned(),
             obligation_kind: "unsold_return".to_owned(),
-            business_state: "ready".to_owned(),
+            business_state: SettlementObligationState::Ready,
             amount: 0,
-            fulfillment_state: Some("failed".to_owned()),
+            fulfillment_state: Some(FulfillmentExecutionState::Failed),
             fulfillment_error_code: detail.delivery.failure_code.clone(),
         });
         detail.dispositions.push(DeliveryAdminDisposition {

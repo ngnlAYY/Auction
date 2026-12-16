@@ -7,7 +7,8 @@
 //! 付款收口。任何未知原值都让判定失败关闭，不猜成相邻的正常阶段。
 
 use auction_domain::{
-    DeliveryStatus, LotStatus, SettlementObligationKind, SettlementObligationState, World,
+    DeliveryStatus, FulfillmentExecutionState, LotStatus, SettlementObligationKind,
+    SettlementObligationState, World,
 };
 use auction_time::Timestamp;
 
@@ -338,22 +339,24 @@ struct Step {
 }
 
 impl Step {
-    fn parse(obligation: &PublicFulfillmentObligation) -> Result<Self, &'static str> {
-        let state = SettlementObligationState::from_name(&obligation.business_state)
-            .ok_or("公开履约义务业务状态不在闭集内")?;
+    fn of(obligation: &PublicFulfillmentObligation) -> Self {
         let delivery = obligation.delivery_status.map(Delivery::of);
-        let phase = match obligation.execution_state.as_deref() {
-            None | Some("pending" | "prepared") => Phase::Pending,
-            Some("satisfied") => Phase::Done,
-            Some("failed" | "manual_reconcile") => Phase::Hold,
-            Some("enqueued") => match delivery {
+        let phase = match obligation.execution_state {
+            None
+            | Some(FulfillmentExecutionState::Pending | FulfillmentExecutionState::Prepared) => {
+                Phase::Pending
+            }
+            Some(FulfillmentExecutionState::Satisfied) => Phase::Done,
+            Some(
+                FulfillmentExecutionState::Failed | FulfillmentExecutionState::ManualReconcile,
+            ) => Phase::Hold,
+            Some(FulfillmentExecutionState::Enqueued) => match delivery {
                 Some(Delivery::Succeeded) => Phase::Sent,
                 Some(Delivery::Failed) => Phase::Hold,
                 Some(Delivery::InFlight) | None => Phase::Pending,
             },
-            Some(_) => return Err("公开履约执行状态不在闭集内"),
         };
-        Ok(Self { phase, state })
+        Self { phase, state: obligation.business_state }
     }
 }
 
@@ -405,7 +408,7 @@ impl Steps {
                 SettlementObligationKind::UnsoldReturn => &mut steps.unsold_return,
                 SettlementObligationKind::WithdrawnReturn => &mut steps.withdrawn_return,
             };
-            if slot.replace(Step::parse(obligation)?).is_some() {
+            if slot.replace(Step::of(obligation)).is_some() {
                 return Err("公开履约同一 lot 的义务种类重复");
             }
         }
@@ -481,7 +484,9 @@ impl<'a> Recovery<'a> {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::{DeliveryStatus, LotStatus};
+    use auction_domain::{
+        DeliveryStatus, FulfillmentExecutionState, LotStatus, SettlementObligationState,
+    };
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
 
@@ -505,8 +510,10 @@ mod tests {
     ) -> PublicFulfillmentObligation {
         PublicFulfillmentObligation {
             kind: kind.to_owned(),
-            business_state: business_state.to_owned(),
-            execution_state: execution_state.map(str::to_owned),
+            business_state: SettlementObligationState::from_name(business_state)
+                .expect("义务业务状态"),
+            execution_state: execution_state
+                .map(|state| FulfillmentExecutionState::from_name(state).expect("履约执行状态")),
             delivery_status: delivery_status
                 .map(|status| DeliveryStatus::from_name(status).expect("投递状态")),
         }
@@ -1030,9 +1037,7 @@ mod tests {
 
     #[test]
     fn unknown_raw_values_fail_closed() {
-        let cases: [fn(&mut PublicFulfillmentLot); 8] = [
-            |lot| set(lot, "winner_equipment_cod", "ready", Some("cancelled"), None),
-            |lot| set(lot, "winner_equipment_cod", "paused", Some("pending"), None),
+        let cases: [fn(&mut PublicFulfillmentLot); 6] = [
             |lot| lot.obligations.push(obligation("seller_bonus", "ready", None, None)),
             |lot| lot.obligations.push(obligation("seller_payout", "ready", None, None)),
             |lot| recovery_mut(lot).stage = "relisting".to_owned(),

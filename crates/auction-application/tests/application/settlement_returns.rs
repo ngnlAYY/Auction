@@ -9,7 +9,9 @@ use auction_application::settlement::{
     settlement_return_dispatch_request, system_return_matches_obligation,
     system_returned_settlement_obligation_id,
 };
-use auction_domain::{SettlementDispatchReference, SettlementObligationKind};
+use auction_domain::{
+    FulfillmentExecutionState, SettlementDispatchReference, SettlementObligationKind,
+};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use uuid::Uuid;
@@ -140,7 +142,7 @@ fn payout_facts() -> SettlementReturnFacts {
             amount: 250_000,
             carrier_credit: 0,
             external_equipment_id: Some(EQUIPMENT_ID.to_owned()),
-            execution_state: Some("enqueued".to_owned()),
+            execution_state: Some(FulfillmentExecutionState::Enqueued),
             delivery: Some(SettlementReturnDelivery {
                 id: Uuid::from_u128(9),
                 world: Some("main".to_owned()),
@@ -170,7 +172,8 @@ fn bound_return_with_live_fulfillment_goes_to_manual_reconcile() {
     for state in ["pending", "prepared"] {
         let mut facts = payout_facts();
         if let Some(obligation) = facts.obligation.as_mut() {
-            obligation.execution_state = Some(state.to_owned());
+            obligation.execution_state =
+                Some(FulfillmentExecutionState::from_name(state).expect("测试用状态代码"));
         }
         assert_eq!(decision(&facts).0, SettlementReturnMatch::ManualReconcile, "{state}");
     }
@@ -213,7 +216,8 @@ fn terminal_fulfillment_is_only_recorded() {
     for state in ["satisfied", "failed", "manual_reconcile"] {
         let mut facts = payout_facts();
         if let Some(obligation) = facts.obligation.as_mut() {
-            obligation.execution_state = Some(state.to_owned());
+            obligation.execution_state =
+                Some(FulfillmentExecutionState::from_name(state).expect("测试用状态代码"));
         }
         assert_eq!(
             decision(&facts),
@@ -294,11 +298,7 @@ fn unbindable_system_returns_are_isolated() {
     {
         delivery.operation = Some("return".to_owned());
     }
-    let mut unknown_state = payout_facts();
-    if let Some(obligation) = unknown_state.obligation.as_mut() {
-        obligation.execution_state = Some("archived".to_owned());
-    }
-    for facts in [no_fulfillment, no_delivery, never_sent, legacy_return, unknown_state] {
+    for facts in [no_fulfillment, no_delivery, never_sent, legacy_return] {
         assert_eq!(
             decision(&facts),
             (SettlementReturnMatch::Unbound, SettlementReturnReason::DeliveryUnsent)

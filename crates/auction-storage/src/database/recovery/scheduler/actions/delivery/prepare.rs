@@ -2,7 +2,7 @@
 
 use auction_application::core::RequestHash;
 use auction_application::recovery::RecoveryActionClaim;
-use auction_domain::CommandId;
+use auction_domain::{CommandId, FulfillmentExecutionState};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
@@ -117,7 +117,7 @@ pub(crate) async fn link_action_postgres(
     })
     .await?;
     Ok(RecoveryActionClaim {
-        execution_state: "prepared".to_owned(),
+        execution_state: FulfillmentExecutionState::Prepared,
         delivery_id: Some(delivery_id),
         prepare_command_id: Some(command_id),
         prepare_request_hash: Some(request_hash),

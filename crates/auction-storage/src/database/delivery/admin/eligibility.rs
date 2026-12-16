@@ -4,11 +4,14 @@ use auction_application::delivery::{
     DeliveryAdminAction, DeliveryAdminGuardBlocker, DeliveryAdminGuardSnapshot,
     DeliveryAdminSnapshot,
 };
-use auction_domain::{DeliveryAcknowledgementFacts, validate_acknowledgement};
+use auction_domain::{
+    DeliveryAcknowledgementFacts, FulfillmentExecutionState, validate_acknowledgement,
+};
 use serde_json::Value;
 use sqlx::Postgres;
 use uuid::Uuid;
 
+use crate::database::RowField;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::delivery::scheduler::recipient::{binding_matches, key_reply_user};
 use crate::database::mail::delivery::disposition::mail_handed_over;
@@ -50,14 +53,16 @@ pub(super) async fn settlement_fulfillment_state(
     transaction: &mut Transaction<'_, Postgres>,
     delivery_id: Uuid,
     lock: bool,
-) -> Result<Option<String>, sqlx::Error> {
+) -> Result<Option<FulfillmentExecutionState>, sqlx::Error> {
     // 命令持有投递锁后才锁履约，和履约、退件及恢复写入方使用同一锁序。
     let query = if lock {
         "SELECT execution_state FROM public.settlement_obligation_fulfillments WHERE delivery_id = $1 FOR UPDATE"
     } else {
         "SELECT execution_state FROM public.settlement_obligation_fulfillments WHERE delivery_id = $1"
     };
-    sqlx::query_scalar(query).bind(delivery_id).fetch_optional(&mut **transaction).await
+    let row = sqlx::query(query).bind(delivery_id).fetch_optional(&mut **transaction).await?;
+    row.map(|row| row.try_named("execution_state", FulfillmentExecutionState::from_name))
+        .transpose()
 }
 
 pub(super) async fn read_guard(

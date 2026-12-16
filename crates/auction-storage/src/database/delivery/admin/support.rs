@@ -13,7 +13,7 @@ use auction_application::delivery::{
     PlayerSupportDeal, PlayerSupportNotification, PlayerSupportObligation, PlayerSupportReference,
     PlayerSupportRequest, PlayerSupportSelector, PlayerSupportUser,
 };
-use auction_domain::LotStatus;
+use auction_domain::{FulfillmentExecutionState, LotStatus, SettlementObligationState};
 use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -316,9 +316,11 @@ async fn obligations(
             lot_id: row.try_get("lot_id")?,
             world_id: row.try_get("world_id")?,
             obligation_kind: row.try_get("obligation_kind")?,
-            business_state: row.try_get("business_state")?,
+            business_state: row
+                .try_named("business_state", SettlementObligationState::from_name)?,
             amount: row.try_get("amount")?,
-            fulfillment_state: row.try_get("execution_state")?,
+            fulfillment_state: row
+                .try_named_optional("execution_state", FulfillmentExecutionState::from_name)?,
             fulfillment_error_code: row.try_get("last_error_code")?,
             delivery_id: row.try_get("delivery_id")?,
         })

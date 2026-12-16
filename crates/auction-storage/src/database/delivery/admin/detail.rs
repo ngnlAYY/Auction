@@ -12,6 +12,7 @@ use auction_application::delivery::{
     DeliveryAdminObligation, DeliveryAdminRecovery, DeliveryAdminSentEvidence,
     DeliverySendExpectation, DeliveryTakeExpectation, SentObservedAttachments,
 };
+use auction_domain::{FulfillmentExecutionState, SettlementObligationState};
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::{Postgres, Row};
@@ -20,6 +21,7 @@ use uuid::Uuid;
 use super::eligibility::read_guard;
 use super::map_storage_error;
 use super::mapping::{decode_result_payload, snapshot, stored_snapshot};
+use crate::database::RowField;
 use crate::database::delivery::sent_confirmation::{
     SENT_OBSERVATION_KINDS, decode_sent_observation,
 };
@@ -538,9 +540,13 @@ async fn origin_chain(
             lot_id: row.try_get("lot_id").map_err(map_storage_error)?,
             world_id: row.try_get("world_id").map_err(map_storage_error)?,
             obligation_kind: row.try_get("obligation_kind").map_err(map_storage_error)?,
-            business_state: row.try_get("business_state").map_err(map_storage_error)?,
+            business_state: row
+                .try_named("business_state", SettlementObligationState::from_name)
+                .map_err(map_storage_error)?,
             amount: row.try_get("amount").map_err(map_storage_error)?,
-            fulfillment_state: row.try_get("fulfillment_state").map_err(map_storage_error)?,
+            fulfillment_state: row
+                .try_named_optional("fulfillment_state", FulfillmentExecutionState::from_name)
+                .map_err(map_storage_error)?,
             fulfillment_error_code: row
                 .try_get("fulfillment_error_code")
                 .map_err(map_storage_error)?,

@@ -1,6 +1,6 @@
 //! Worker 推进 recovery 的工作项、结果与存储端口。
 
-use auction_domain::{CommandId, SettlementId};
+use auction_domain::{CommandId, FulfillmentExecutionState, SettlementId};
 use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
@@ -83,7 +83,7 @@ pub struct RecoveryActionClaim {
     pub expected_attachment_ids: Vec<String>,
     /// buyer_blacklist 创建时冻结的公开理由；历史 action 为空。
     pub reason: Option<String>,
-    pub execution_state: String,
+    pub execution_state: FulfillmentExecutionState,
     pub delivery_id: Option<Uuid>,
     pub prepare_command_id: Option<CommandId>,
     pub prepare_request_hash: Option<RequestHash>,
@@ -258,7 +258,7 @@ pub trait RecoveryResolutionStore: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::SettlementId;
+    use auction_domain::{FulfillmentExecutionState, SettlementId};
     use auction_time::Timestamp;
     use uuid::Uuid;
 
@@ -283,7 +283,7 @@ mod tests {
             expected_cod: 0,
             expected_attachment_ids: Vec::new(),
             reason: None,
-            execution_state: "pending".to_owned(),
+            execution_state: FulfillmentExecutionState::Pending,
             delivery_id: None,
             prepare_command_id: None,
             prepare_request_hash: None,

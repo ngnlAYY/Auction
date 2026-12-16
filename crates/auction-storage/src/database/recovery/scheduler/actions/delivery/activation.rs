@@ -2,7 +2,7 @@
 
 use auction_application::core::RequestHash;
 use auction_application::recovery::RecoveryActionClaim;
-use auction_domain::CommandId;
+use auction_domain::{CommandId, FulfillmentExecutionState};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
@@ -141,7 +141,7 @@ pub(crate) async fn mark_action_enqueued_postgres(
     })
     .await?;
     Ok(RecoveryActionClaim {
-        execution_state: "enqueued".to_owned(),
+        execution_state: FulfillmentExecutionState::Enqueued,
         activate_command_id: Some(activate_command_id),
         activate_request_hash: Some(activate_request_hash),
         state_version,

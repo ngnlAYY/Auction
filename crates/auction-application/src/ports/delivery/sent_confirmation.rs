@@ -3,7 +3,7 @@
 //! 两种准入：结果未知（`manual_reconcile`/`write_unknown`）的发送，以及被 Admin 对账为失败、
 //! 但原生 Sent 证明实际已寄出的发送。后者只追加更正事实，原失败命令与审计保持不变。
 
-use auction_domain::DeliveryStatus;
+use auction_domain::{DeliveryStatus, FulfillmentExecutionState};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -84,10 +84,10 @@ impl SentAdmissionSnapshot {
         );
         let fulfillment_state_matches = self.fulfillment.as_ref().is_some_and(|fulfillment| {
             if admin_failed {
-                fulfillment.execution_state == "failed"
+                fulfillment.execution_state == FulfillmentExecutionState::Failed
                     && fulfillment.last_error_code == delivery.failure_code
             } else {
-                fulfillment.execution_state == "manual_reconcile"
+                fulfillment.execution_state == FulfillmentExecutionState::ManualReconcile
             }
         });
         check(

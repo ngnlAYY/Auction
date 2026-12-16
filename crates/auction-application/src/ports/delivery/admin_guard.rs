@@ -13,7 +13,7 @@
 //!   意图不能被普通重试或释放复活，否则两个 owner 会对同一封邮件各执行一次；
 //! - 每个动作只有一组允许的起止状态，账本回放复用同一映射。
 
-use auction_domain::DeliveryStatus;
+use auction_domain::{DeliveryStatus, FulfillmentExecutionState};
 
 use crate::ports::delivery::admin::{DeliveryAdminAction, DeliveryAdminError};
 
@@ -69,7 +69,7 @@ pub struct DeliveryAdminGuardSnapshot {
     /// 或其余动作为 `None`。
     pub settlement_eligible: Option<bool>,
     /// 该投递占用的履约行状态；`None` 表示没有绑定的履约行。
-    pub settlement_fulfillment_state: Option<String>,
+    pub settlement_fulfillment_state: Option<FulfillmentExecutionState>,
     /// `ReconcileSucceeded` 是否提供了外部引用（`Some`，空串与旧版一致仍交给后续校验）。
     pub has_reconcile_reference: bool,
     /// 本投递是入站或恢复对某封邮件的领取/退回意图，而同一邮件已有结算退件 Take（交接之后）。
@@ -255,13 +255,14 @@ impl DeliveryAdminGuardSnapshot {
         {
             blockers.push(DeliveryAdminGuardBlocker::RecoveryRetryIneligible);
         }
-        if self.settlement_fulfillment_state.as_deref().is_some_and(|state| match self.action {
+        if self.settlement_fulfillment_state.is_some_and(|state| match self.action {
             DeliveryAdminAction::Release => false,
-            DeliveryAdminAction::RetryFailed | DeliveryAdminAction::ReconcileRetry => {
-                !matches!(state, "failed" | "manual_reconcile")
-            }
+            DeliveryAdminAction::RetryFailed | DeliveryAdminAction::ReconcileRetry => !matches!(
+                state,
+                FulfillmentExecutionState::Failed | FulfillmentExecutionState::ManualReconcile
+            ),
             DeliveryAdminAction::ReconcileSucceeded | DeliveryAdminAction::ReconcileFailed => {
-                state != "manual_reconcile"
+                state != FulfillmentExecutionState::ManualReconcile
             }
         }) {
             blockers.push(DeliveryAdminGuardBlocker::SettlementFulfillmentState);

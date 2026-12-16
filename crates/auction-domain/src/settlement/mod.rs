@@ -6,6 +6,8 @@ mod equipment_loss;
 pub use equipment_loss::equipment_loss_funding;
 mod equipment_loss_admission;
 pub use equipment_loss_admission::{EquipmentLossAdmission, EquipmentLossBlocker};
+mod execution_state;
+pub use execution_state::FulfillmentExecutionState;
 mod facts;
 mod funding;
 pub use funding::{FundingAccountKey, FundingSplit, funding_reconciliation_capacity};

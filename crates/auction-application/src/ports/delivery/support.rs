@@ -4,7 +4,7 @@
 //! 玩家咨询与核对冒充 Bot 的邮件。所有分区都有固定行数上限，且只返回安全投影：不含投递
 //! payload、正文、Cookie、登录 key、会话凭据或代理上限。
 
-use auction_domain::{LotStatus, valid_text};
+use auction_domain::{FulfillmentExecutionState, LotStatus, SettlementObligationState, valid_text};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -108,9 +108,9 @@ pub struct PlayerSupportObligation {
     pub lot_id: Uuid,
     pub world_id: String,
     pub obligation_kind: String,
-    pub business_state: String,
+    pub business_state: SettlementObligationState,
     pub amount: i64,
-    pub fulfillment_state: Option<String>,
+    pub fulfillment_state: Option<FulfillmentExecutionState>,
     pub fulfillment_error_code: Option<String>,
     pub delivery_id: Option<Uuid>,
 }

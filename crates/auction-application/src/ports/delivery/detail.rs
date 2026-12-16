@@ -4,7 +4,7 @@
 //! 不携带正文、Cookie、登录 key、页面令牌或投递 payload 原文。`credential` 只保留
 //! owner 身份版本，`body_digest` 只保留规范摘要，避免管理端成为第二份秘密存储。
 
-use auction_domain::DeliveryStatus;
+use auction_domain::{DeliveryStatus, FulfillmentExecutionState, SettlementObligationState};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -99,9 +99,9 @@ pub struct DeliveryAdminObligation {
     pub lot_id: Uuid,
     pub world_id: String,
     pub obligation_kind: String,
-    pub business_state: String,
+    pub business_state: SettlementObligationState,
     pub amount: i64,
-    pub fulfillment_state: Option<String>,
+    pub fulfillment_state: Option<FulfillmentExecutionState>,
     pub fulfillment_error_code: Option<String>,
 }
 

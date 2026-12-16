@@ -1,10 +1,12 @@
 //! 结算履约行映射、枚举转换和错误校验。
 
 use auction_application::settlement::SettlementFulfillmentClaim;
-use auction_domain::{DeliveryStatus, SettlementObligationKind, World};
+use auction_domain::{DeliveryStatus, FulfillmentExecutionState, SettlementObligationKind, World};
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
+
+use crate::database::RowField;
 
 pub(super) enum ClaimMappingError {
     /// execution 或其 delivery 快照损坏时必须失败关闭并回滚领取事务。
@@ -24,7 +26,9 @@ pub(super) fn map_claim_execution_identity(
 ) -> Result<ClaimExecutionIdentity, auction_application::core::RepositoryError> {
     let snapshot = auction_application::settlement::SettlementClaimExecutionSnapshot {
         obligation_id: uuid_column(row, "obligation_id")?,
-        execution_state: string_column(row, "execution_state")?,
+        execution_state: row
+            .try_named("execution_state", FulfillmentExecutionState::from_name)
+            .map_err(map_storage_error)?,
         state_version: row.try_get("state_version").map_err(map_storage_error)?,
         claim_fencing: row.try_get("claim_fencing").map_err(map_storage_error)?,
         retry_count: row.try_get("retry_count").map_err(map_storage_error)?,
@@ -42,7 +46,7 @@ pub(super) fn map_claim_execution_identity(
     snapshot.evaluate().map_err(|blocker| repository_error(blocker.as_str()))?;
     Ok(ClaimExecutionIdentity {
         obligation_id: snapshot.obligation_id,
-        execution_state: snapshot.execution_state,
+        execution_state: snapshot.execution_state.as_str().to_owned(),
     })
 }
 

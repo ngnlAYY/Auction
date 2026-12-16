@@ -10,8 +10,8 @@ use auction_application::settlement::{
     SettlementReturnReason, SettlementReturnTake, settlement_return_assets,
 };
 use auction_domain::{
-    CommandId, DeliveryStatus, SettlementObligationKind, SettlementReturnAction,
-    SettlementReturnCaseStatus, SettlementReturnPlan,
+    CommandId, DeliveryStatus, FulfillmentExecutionState, SettlementObligationKind,
+    SettlementReturnAction, SettlementReturnCaseStatus, SettlementReturnPlan,
 };
 use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row};
@@ -189,7 +189,8 @@ async fn detail_once(
     // 待领回的 Take 尚未执行（动作未激活，或已激活但投递仍待领取），而没有 Worker 能以持久凭据
     // 身份执行该世界的 Take：说明案件为何停在待领回。
     let take_waiting = take.as_ref().is_none_or(|take| {
-        take.execution_state == "pending" || take.delivery_status == Some(DeliveryStatus::Pending)
+        take.execution_state == FulfillmentExecutionState::Pending
+            || take.delivery_status == Some(DeliveryStatus::Pending)
     });
     let take_unavailable = case.status == SettlementReturnCaseStatus::TakePending
         && take_waiting
@@ -404,7 +405,8 @@ async fn read_take(
     .await?;
     row.map(|row| {
         Ok(SettlementReturnTake {
-            execution_state: row.try_get("execution_state")?,
+            execution_state: row
+                .try_named("execution_state", FulfillmentExecutionState::from_name)?,
             delivery_id: row.try_get("delivery_id")?,
             delivery_status: row
                 .try_named_optional("delivery_status", DeliveryStatus::from_name)?,
