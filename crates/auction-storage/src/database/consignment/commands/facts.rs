@@ -6,6 +6,7 @@ use auction_application::consignment::{
 use auction_domain::consignment::{
     ListingChange, ListingPrice, ListingReason, ListingSnapshot, ListingState, ListingVersion,
 };
+use auction_domain::{CommandId, ConsignmentListingId};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
@@ -445,8 +446,8 @@ async fn append_event(
 ) -> Result<(), WriteError> {
     append_event_row(
         connection,
-        command_id,
-        event.listing_id,
+        CommandId::from_uuid(command_id),
+        ConsignmentListingId::from_uuid(event.listing_id),
         event.projection.state_version.value(),
         event.actor,
         event.change.as_str(),
@@ -463,8 +464,8 @@ async fn append_event(
 #[allow(clippy::too_many_arguments, reason = "事件列与 v1/v2 共用绑定一一对应")]
 pub(super) async fn append_event_row(
     connection: &mut PgConnection,
-    command_id: Uuid,
-    listing_id: Uuid,
+    command_id: CommandId,
+    listing_id: ConsignmentListingId,
     state_version: u64,
     actor: &str,
     event_kind: &str,
@@ -480,9 +481,9 @@ pub(super) async fn append_event_row(
              to_state, reason_code, price, occurred_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
-    .bind(listing_id)
+    .bind(listing_id.as_uuid())
     .bind(state_version.cast_signed())
-    .bind(command_id)
+    .bind(command_id.as_uuid())
     .bind(actor)
     .bind(event_kind)
     .bind(from_state.map(ListingState::as_str))

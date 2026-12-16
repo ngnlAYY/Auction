@@ -10,7 +10,7 @@ use auction_domain::consignment::{
     ListingChange, ListingError, ListingReason, ListingSnapshot, ListingState, ListingTransition,
     ListingTrigger, check_anonymous_listing_history, check_listing_history, transition_listing,
 };
-use auction_domain::{LotId, UserId};
+use auction_domain::{ConsignmentListingId, LotId, UserId};
 use auction_time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -173,7 +173,7 @@ async fn execute(
         snapshot::insert(
             writer.connection(),
             snapshot_id,
-            listing_id,
+            ConsignmentListingId::from_uuid(listing_id),
             cmd.fence.generation(),
             observation,
         )

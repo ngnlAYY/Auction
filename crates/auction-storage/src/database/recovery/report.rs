@@ -7,7 +7,7 @@ use auction_application::recovery::{
     RecoveryActionReport, RecoveryReportEntry, allowed_recovery_commands,
 };
 use auction_application::recovery::{RecoveryReport, RecoveryReportReader};
-use auction_domain::AuctionId;
+use auction_domain::{AuctionId, SettlementObligationId, SettlementRecoveryId};
 use auction_domain::{LotId, SettlementId};
 
 use crate::database::DatabaseStore;
@@ -232,8 +232,12 @@ async fn attribution_blocker(
     if stage != "reclaiming" || custody.is_none() {
         return Ok(None);
     }
-    let blocker = send_attribution_blocker(transaction, obligation_id, recovery_id)
-        .await
-        .sql_context("读取 recovery 发送归属失败")?;
+    let blocker = send_attribution_blocker(
+        transaction,
+        SettlementObligationId::from_uuid(obligation_id),
+        SettlementRecoveryId::from_uuid(recovery_id),
+    )
+    .await
+    .sql_context("读取 recovery 发送归属失败")?;
     Ok(blocker.map(|blocker| blocker.as_str().to_owned()))
 }

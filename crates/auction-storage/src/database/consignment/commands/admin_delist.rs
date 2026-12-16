@@ -4,6 +4,7 @@ use auction_application::consignment::{
     AdminDelistListingCommand, ConsignmentError, ListingClosed, ListingCommandOutcome,
     ListingOperation,
 };
+use auction_domain::ConsignmentListingId;
 use auction_domain::consignment::ListingTrigger;
 
 use super::facts::ChangedOperation;
@@ -41,8 +42,8 @@ pub(super) async fn admin_delist(
                 let now = super::target::now(tx.connection()).await?;
                 cancel_active_reservations(
                     tx.connection(),
-                    cmd.listing_id,
-                    cmd.command_id.as_uuid(),
+                    ConsignmentListingId::from_uuid(cmd.listing_id),
+                    cmd.command_id,
                     now,
                 )
                 .await?;

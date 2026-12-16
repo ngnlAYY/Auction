@@ -1,5 +1,6 @@
 //! 接管、Take 起写与消费：组装端口命令，并在起写首次提交时铸造一次性 POST 许可。
 
+use auction_domain::DeliveryId;
 use auction_domain::consignment::returns::ReturnIntakeFacts;
 use uuid::Uuid;
 
@@ -73,7 +74,11 @@ impl ReturnService {
                 if receipt.work_id != input.work_id || receipt.fence != input.fence {
                     return Err(ConsignmentError::Unavailable);
                 }
-                let permit = PostPermit::new(input.work_id, input.delivery_id, input.fence);
+                let permit = PostPermit::new(
+                    input.work_id,
+                    DeliveryId::from_uuid(input.delivery_id),
+                    input.fence,
+                );
                 WriteStart::FirstCommitted { receipt, permit }
             }
             WriteStartOutcome::AlreadyCommitted(receipt) => WriteStart::AlreadyCommitted(receipt),

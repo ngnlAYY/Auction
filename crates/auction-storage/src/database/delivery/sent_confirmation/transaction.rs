@@ -4,6 +4,7 @@
 use auction_application::delivery::{
     DeliveryAdminError, SentConfirmationCommand, SentConfirmationResult,
 };
+use auction_domain::{DeliveryId, SettlementObligationId};
 use serde_json::json;
 use sqlx::{Postgres, Row};
 
@@ -173,8 +174,8 @@ pub(super) async fn apply(
     }
     resume_settlement_send(
         tx,
-        obligation_id,
-        command.delivery_id,
+        SettlementObligationId::from_uuid(obligation_id),
+        DeliveryId::from_uuid(command.delivery_id),
         if corrects_admin_failure { "failed" } else { "manual_reconcile" },
     )
     .await?;

@@ -11,7 +11,9 @@ use std::time::Duration;
 
 use auction_application::consignment::ConsignmentError;
 use auction_domain::consignment::ListingEquipmentIdentity;
-use auction_domain::legacy_natural_key_uuid;
+use auction_domain::{
+    CommandId, ConsignmentContractId, DeliveryId, SettlementObligationId, legacy_natural_key_uuid,
+};
 use sqlx::{PgConnection, Row};
 use tokio::time::error::Elapsed;
 use tokio::time::timeout;
@@ -157,14 +159,18 @@ async fn lease_in_tx(
     if !lock_listing_and_position(&mut *connection, round.key.contract_id).await?
         || !obligation_dispatch_active(
             &mut *connection,
-            round.key.contract_id,
-            round.key.obligation_id,
+            ConsignmentContractId::from_uuid(round.key.contract_id),
+            SettlementObligationId::from_uuid(round.key.obligation_id),
         )
         .await?
         || !downstream_ready(&mut *connection, round.key.obligation_id).await?
-        || authorize_round_recipient(&mut *connection, request.obligation_id, round.delivery_id)
-            .await?
-            .is_some()
+        || authorize_round_recipient(
+            &mut *connection,
+            SettlementObligationId::from_uuid(request.obligation_id),
+            DeliveryId::from_uuid(round.delivery_id),
+        )
+        .await?
+        .is_some()
     {
         return Ok(RoundLease::Rejected);
     }
@@ -192,8 +198,13 @@ async fn lease_in_tx(
     let advanced =
         link_fulfillment(&mut *connection, request, &fulfillment, &delivery, &link).await?;
     if delivery.status == "prepared" {
-        activate_delivery(&mut *connection, round.delivery_id, &delivery, activate_command_id)
-            .await?;
+        activate_delivery(
+            &mut *connection,
+            DeliveryId::from_uuid(round.delivery_id),
+            &delivery,
+            CommandId::from_uuid(activate_command_id),
+        )
+        .await?;
     }
     let lease = claim_delivery(&mut *connection, round.delivery_id).await?;
     if advanced {
@@ -322,9 +333,9 @@ async fn link_fulfillment(
 /// 投递 `prepared → pending`：激活命令与摘要和履约行的激活一致。
 async fn activate_delivery(
     connection: &mut PgConnection,
-    delivery_id: Uuid,
+    delivery_id: DeliveryId,
     delivery: &Delivery,
-    activate_command_id: Uuid,
+    activate_command_id: CommandId,
 ) -> Result<(), WriteError> {
     let activated = sqlx::query(
         "UPDATE public.deliveries
@@ -332,8 +343,8 @@ async fn activate_delivery(
              activated_at = statement_timestamp(), updated_at = statement_timestamp()
          WHERE id = $1 AND status = 'prepared'",
     )
-    .bind(delivery_id)
-    .bind(activate_command_id)
+    .bind(delivery_id.as_uuid())
+    .bind(activate_command_id.as_uuid())
     .bind(delivery.request_digest.as_slice())
     .execute(connection)
     .await?;

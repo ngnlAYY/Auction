@@ -2,7 +2,7 @@
 
 use auction_application::core::RequestHash;
 use auction_application::recovery::{RecoveryActionClaim, RecoveryActionOutcome};
-use auction_domain::CommandId;
+use auction_domain::{CommandId, DeliveryId};
 use auction_time::Timestamp;
 use serde::Serialize;
 use sqlx::{Postgres, Row};
@@ -32,8 +32,14 @@ pub(crate) async fn observe_action_postgres(
     run_serializable_action_transaction(pool, move |transaction| {
         let claim = claim_snapshot.clone();
         Box::pin(async move {
-            observe_action_in_transaction(transaction, &claim, delivery_id, observed_at, audit_id)
-                .await
+            observe_action_in_transaction(
+                transaction,
+                &claim,
+                DeliveryId::from_uuid(delivery_id),
+                observed_at,
+                audit_id,
+            )
+            .await
         })
     })
     .await
@@ -42,7 +48,7 @@ pub(crate) async fn observe_action_postgres(
 async fn observe_action_in_transaction(
     transaction: &mut sqlx::Transaction<'_, Postgres>,
     claim: &RecoveryActionClaim,
-    delivery_id: Uuid,
+    delivery_id: DeliveryId,
     observed_at: Timestamp,
     audit_id: Uuid,
 ) -> Result<RecoveryActionOutcome, RecoveryActionTransactionError> {
@@ -53,7 +59,7 @@ async fn observe_action_in_transaction(
                 public.delivery_has_frozen_sent_proof(id,result_metadata,external_reference) AS frozen_sent_proven
          FROM public.deliveries WHERE id = $1",
     )
-    .bind(delivery_id)
+    .bind(delivery_id.as_uuid())
     .fetch_optional(&mut **transaction)
     .await
     .map_err(RecoveryActionTransactionError::from)?
@@ -75,7 +81,7 @@ async fn observe_action_in_transaction(
         }
         "succeeded" => succeeded_outcome(
             claim,
-            delivery_id,
+            delivery_id.as_uuid(),
             observed_at,
             external_reference,
             &result_metadata,

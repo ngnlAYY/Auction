@@ -11,6 +11,7 @@ use auction_application::mail::{
     ConsignmentDispositionTransport, ConsignmentNotSent, ConsignmentNotSentReason,
     ConsignmentSentUnprovenReason, PreparedDisposition,
 };
+use auction_domain::DeliveryId;
 use auction_integrations::mooglemail::{
     DispositionAction as IntegrationAction, DispositionOutcome, DispositionRequest,
     DispositionTarget, FrozenMailAttachment, FrozenMailManifest, MoogleMailGateway,
@@ -167,7 +168,7 @@ fn integration_request(request: &ConsignmentDispositionRequest) -> Option<Dispos
     let target = DispositionTarget::new(
         request.final_decision_id,
         request.work_id,
-        request.delivery_id,
+        DeliveryId::from_uuid(request.delivery_id),
         request.attempt_id,
         request.fence,
         frozen,

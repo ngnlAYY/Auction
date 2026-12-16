@@ -1,5 +1,6 @@
 //! 代管控制的逐 position 子事实写入。
 
+use auction_domain::{CommandId, ConsignmentListingId};
 use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::WriteError;
@@ -39,13 +40,13 @@ pub(super) async fn listing_positions(
 
 pub(super) async fn insert_intent_controls(
     connection: &mut sqlx::PgConnection,
-    listing_id: Uuid,
+    listing_id: ConsignmentListingId,
     primary_intent_id: Option<Uuid>,
-    command_id: Uuid,
+    command_id: CommandId,
     actor_ref: &str,
     now: auction_time::Timestamp,
 ) -> Result<(), WriteError> {
-    let positions = listing_positions(connection, listing_id).await?;
+    let positions = listing_positions(connection, listing_id.as_uuid()).await?;
     let mut primary_available = primary_intent_id;
     for position_id in positions {
         let existing: Option<Uuid> = sqlx::query_scalar(
@@ -68,7 +69,7 @@ pub(super) async fn insert_intent_controls(
         )
         .bind(id)
         .bind(position_id)
-        .bind(command_id)
+        .bind(command_id.as_uuid())
         .bind(actor_ref)
         .bind(version)
         .bind(now)
@@ -82,7 +83,7 @@ pub(super) async fn insert_hold_controls(
     connection: &mut sqlx::PgConnection,
     positions: &[Uuid],
     hold_id: Uuid,
-    command_id: Uuid,
+    command_id: CommandId,
     actor_ref: &str,
     now: auction_time::Timestamp,
 ) -> Result<(), WriteError> {
@@ -97,7 +98,7 @@ pub(super) async fn insert_hold_controls(
         )
         .bind(id)
         .bind(position_id)
-        .bind(command_id)
+        .bind(command_id.as_uuid())
         .bind(actor_ref)
         .bind(version)
         .bind(now)
@@ -109,9 +110,9 @@ pub(super) async fn insert_hold_controls(
 
 pub(super) async fn release_hold_group(
     connection: &mut sqlx::PgConnection,
-    listing_id: Uuid,
-    hold_command_id: Uuid,
-    command_id: Uuid,
+    listing_id: ConsignmentListingId,
+    hold_command_id: CommandId,
+    command_id: CommandId,
     actor_ref: &str,
     now: auction_time::Timestamp,
 ) -> Result<(), WriteError> {
@@ -125,8 +126,8 @@ pub(super) async fn release_hold_group(
                SELECT 1 FROM public.consignment_custody_controls release
                WHERE release.predecessor_id = hold.id)",
     )
-    .bind(listing_id)
-    .bind(hold_command_id)
+    .bind(listing_id.as_uuid())
+    .bind(hold_command_id.as_uuid())
     .fetch_all(&mut *connection)
     .await?;
     for (hold_id, position_id) in holds {
@@ -140,7 +141,7 @@ pub(super) async fn release_hold_group(
         .bind(Uuid::new_v4())
         .bind(position_id)
         .bind(hold_id)
-        .bind(command_id)
+        .bind(command_id.as_uuid())
         .bind(actor_ref)
         .bind(version)
         .bind(now)

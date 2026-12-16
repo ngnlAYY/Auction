@@ -7,8 +7,8 @@ use auction_application::consignment::{
     SeasonCloseCommand, SeasonCloseReceipt, SeasonCloseTarget, SeasonNoticeCommand,
     SeasonNoticeReceipt, SeasonStore,
 };
-use auction_domain::SettlementWorld;
 use auction_domain::consignment::{ListingReason, ListingState};
+use auction_domain::{ConsignmentPositionId, SettlementWorld};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -135,7 +135,7 @@ async fn notice_stage(
     let receipt = SeasonNoticeReceipt::queued(
         command.command_id,
         command.season.season_id.clone(),
-        command.position_id,
+        ConsignmentPositionId::from_uuid(command.position_id),
         command.seller_user_id,
         notice_id,
     );

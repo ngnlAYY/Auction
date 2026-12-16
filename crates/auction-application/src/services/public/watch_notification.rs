@@ -1,4 +1,5 @@
 //! PM 公开通知内容与缺收件人事实；不包含代理上限、装备密钥或凭据。
+use auction_domain::{LotId, UserId};
 use uuid::Uuid;
 
 use crate::errors::diagnostics::{
@@ -28,8 +29,8 @@ pub struct LotWatchPmNotification {
 /// 论坛私信的线格式比投递正文更严；模板或装备名不合规时回落到默认正文，仍不合规则抑制本次
 /// 渠道，绝不让通知内容阻断竞价事务。
 pub fn lot_watch_pm_notification(
-    lot_id: Uuid,
-    user_id: Uuid,
+    lot_id: LotId,
+    user_id: UserId,
     cycle: u64,
     amount: i64,
     notice: OutbidNotice<'_>,

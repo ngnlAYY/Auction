@@ -5,8 +5,8 @@ use auction_application::consignment::{
     CreateCommentReceipt, CreateCommentRejection, INTERACTION_RESULT_COMMENT_RECEIVED,
     format_comment_received_body,
 };
-use auction_domain::UserId;
 use auction_domain::consignment::{CommentGuestName, ListingState, parse_settlement_world};
+use auction_domain::{ConsignmentListingId, UserId};
 use auction_time::Timestamp;
 use serde_json::json;
 use sqlx::Row;
@@ -157,9 +157,9 @@ pub(super) async fn create_comment_in_tx(
         .await;
     }
 
-    let Some(binding) =
-        resolve_thread_binding(tx.connection(), command, current.listing_id, seller_user_id)
-            .await?
+    let listing = ConsignmentListingId::from_uuid(current.listing_id);
+    let seller = UserId::from_uuid(seller_user_id);
+    let Some(binding) = resolve_thread_binding(tx.connection(), command, listing, seller).await?
     else {
         return reject_comment(
             tx.connection(),
@@ -273,16 +273,16 @@ pub(super) async fn create_comment_in_tx(
 async fn resolve_thread_binding(
     connection: &mut sqlx::PgConnection,
     command: &CreateCommentCommand,
-    listing_id: Uuid,
-    seller_user_id: Uuid,
+    listing_id: ConsignmentListingId,
+    seller_user_id: UserId,
 ) -> Result<Option<ThreadBinding>, WriteError> {
     let comment_id = Uuid::new_v4();
     match &command.actor {
-        CommentActor::Authenticated(actor) if actor.as_uuid() == seller_user_id => {
+        CommentActor::Authenticated(actor) if actor.as_uuid() == seller_user_id.as_uuid() => {
             let Some(target_thread_id) = command.target_thread_id else {
                 return Ok(None);
             };
-            if target_thread_id == seller_user_id {
+            if target_thread_id == seller_user_id.as_uuid() {
                 return Ok(None);
             }
             let existing = sqlx::query(
@@ -292,7 +292,7 @@ async fn resolve_thread_binding(
                  ORDER BY created_at ASC, id ASC
                  LIMIT 1",
             )
-            .bind(listing_id)
+            .bind(listing_id.as_uuid())
             .bind(target_thread_id)
             .fetch_optional(&mut *connection)
             .await?;
@@ -305,7 +305,7 @@ async fn resolve_thread_binding(
                          WHERE listing_id = $1 AND buyer_user_id = $2
                      )",
                 )
-                .bind(listing_id)
+                .bind(listing_id.as_uuid())
                 .bind(target_thread_id)
                 .fetch_one(&mut *connection)
                 .await?;
@@ -319,7 +319,7 @@ async fn resolve_thread_binding(
                 thread_id: target_thread_id,
                 buyer_user_id,
                 buyer_guest_name,
-                author_user_id: Some(seller_user_id),
+                author_user_id: Some(seller_user_id.as_uuid()),
                 author_guest_name: None,
                 author_role: CommentAuthorRole::Seller,
                 recipient_user_id: buyer_user_id,
@@ -338,7 +338,7 @@ async fn resolve_thread_binding(
                 author_user_id: Some(actor_uuid),
                 author_guest_name: None,
                 author_role: CommentAuthorRole::Buyer,
-                recipient_user_id: Some(seller_user_id),
+                recipient_user_id: Some(seller_user_id.as_uuid()),
             }))
         }
         CommentActor::Anonymous { guest_name } => {
@@ -354,7 +354,7 @@ async fn resolve_thread_binding(
                 author_user_id: None,
                 author_guest_name: name,
                 author_role: CommentAuthorRole::Buyer,
-                recipient_user_id: Some(seller_user_id),
+                recipient_user_id: Some(seller_user_id.as_uuid()),
             }))
         }
     }
@@ -473,7 +473,7 @@ async fn maybe_notify_recipient(
         tx,
         binding.comment_id,
         world,
-        recipient_uuid,
+        UserId::from_uuid(recipient_uuid),
         ConsignmentNoticeCategory::Comment,
         INTERACTION_RESULT_COMMENT_RECEIVED,
         notice_body,

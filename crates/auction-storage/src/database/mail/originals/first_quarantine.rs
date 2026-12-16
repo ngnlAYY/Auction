@@ -10,6 +10,7 @@ use auction_application::consignment::{
     canonical_system_recheck_request_hash, system_command_id, system_recheck_business_key,
 };
 use auction_domain::consignment::deposit::QuarantineReason;
+use auction_domain::{CommandId, EnvelopeObservationId};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -38,8 +39,8 @@ pub(crate) async fn quarantine_envelope_in_tx(
         writer.connection(),
         key,
         decision_id,
-        stored.observation_id,
-        command_id,
+        EnvelopeObservationId::from_uuid(stored.observation_id),
+        CommandId::from_uuid(command_id),
         "quarantined",
         Some(quarantine_id),
         now,
@@ -51,7 +52,7 @@ pub(crate) async fn quarantine_envelope_in_tx(
         key,
         quarantine_id,
         decision_id,
-        stored.observation_id,
+        EnvelopeObservationId::from_uuid(stored.observation_id),
         reason,
         &metadata,
         now,

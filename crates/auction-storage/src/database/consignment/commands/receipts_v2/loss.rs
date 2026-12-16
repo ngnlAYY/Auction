@@ -8,8 +8,8 @@ use auction_application::consignment::{
     PositionLossReceipt, ReceiptDisposition,
 };
 use auction_application::core::lower_hex;
-use auction_domain::CommandId;
 use auction_domain::consignment::{ListingState, ListingVersion};
+use auction_domain::{CommandId, ConsignmentListingId, ConsignmentPositionId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -55,7 +55,7 @@ impl DepositReceipt for LossProofReceipt {
             &common,
             Self::new(
                 CommandId::from_uuid(common.command_id),
-                body.position_id,
+                ConsignmentPositionId::from_uuid(body.position_id),
                 body.proof_id,
                 parse_digest(body.proof_digest)?,
             ),
@@ -122,9 +122,9 @@ impl DepositReceipt for PositionLossReceipt {
             &common,
             Self::new(
                 CommandId::from_uuid(common.command_id),
-                body.listing_id,
+                ConsignmentListingId::from_uuid(body.listing_id),
                 ListingVersion::new(body.listing_version).map_err(corrupt_from)?,
-                body.position_id,
+                ConsignmentPositionId::from_uuid(body.position_id),
                 body.position_version,
                 body.loss_fact_id,
                 body.loss_case_id,

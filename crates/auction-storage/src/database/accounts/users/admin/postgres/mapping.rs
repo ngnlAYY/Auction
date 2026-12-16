@@ -4,6 +4,7 @@ use auction_application::admin::{
     AdminUser, AdminUserCommandKind, AdminUserCommandResult, AdminUserError, AdminUserStatus,
 };
 use auction_application::core::{ApplicationError, RequestHash};
+use auction_domain::{CommandId, UserId};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::Row;
@@ -56,11 +57,11 @@ pub(super) fn parse_postgres_command(
 
 pub(super) async fn insert_command_postgres(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
-    command_id: Uuid,
+    command_id: CommandId,
     kind: AdminUserCommandKind,
     request_hash: RequestHash,
     result: &AdminUserCommandResult,
-    user_id: Uuid,
+    user_id: UserId,
     now: Timestamp,
 ) -> Result<(), ApplicationError> {
     let response = result.response_envelope.as_ref();
@@ -71,10 +72,10 @@ pub(super) async fn insert_command_postgres(
              response_fingerprint, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
-    .bind(command_id)
+    .bind(command_id.as_uuid())
     .bind(kind.as_str())
     .bind(request_hash.as_bytes().as_slice())
-    .bind(user_id)
+    .bind(user_id.as_uuid())
     .bind(Json(json!({ "user": &result.user })))
     .bind(response.map(auction_application::mail::MailLoginKeyEnvelope::ciphertext))
     .bind(response.map(auction_application::mail::MailLoginKeyEnvelope::nonce))
@@ -109,9 +110,9 @@ impl AuditActorKind {
 )]
 pub(super) async fn insert_audit_postgres(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
-    command_id: Uuid,
+    command_id: CommandId,
     kind: AdminUserCommandKind,
-    user_id: Uuid,
+    user_id: UserId,
     actor_kind: AuditActorKind,
     actor_id: &str,
     request_id: Option<&str>,

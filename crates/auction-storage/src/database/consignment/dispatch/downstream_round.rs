@@ -22,12 +22,12 @@ use auction_application::consignment::{ConsignmentError, ScanCursor, ScanPage};
 pub use auction_application::consignment::{
     DownstreamDispatchContentSource, DownstreamDispatchRequest,
 };
-use auction_domain::SettlementObligationKind;
 use auction_domain::SettlementWorld;
 use auction_domain::consignment::dispatch::{
     DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref, dispatch_round_id,
 };
 use auction_domain::consignment::{ConsignmentObligation, parse_settlement_world};
+use auction_domain::{ConsignmentContractId, SettlementObligationId, SettlementObligationKind};
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::postgres::PgRow;
@@ -108,7 +108,13 @@ impl DownstreamRoundRepository {
             self.pending(after, limit).await.map_err(WriteError::into_application)?;
         let mut prepared = Vec::with_capacity(pending.len());
         for (contract_id, obligation_id) in pending {
-            match self.prepare(contract_id, obligation_id).await {
+            match self
+                .prepare(
+                    ConsignmentContractId::from_uuid(contract_id),
+                    SettlementObligationId::from_uuid(obligation_id),
+                )
+                .await
+            {
                 Ok(Some(round)) => prepared.push(round),
                 Ok(None) => {
                     tracing::warn!(
@@ -144,13 +150,16 @@ impl DownstreamRoundRepository {
     /// 命令锁键取首轮 ID（与补寄备好同口径）：同一义务的并发备好者在会话锁上排队；一个顶层 Serializable 事务。
     async fn prepare(
         &self,
-        contract_id: Uuid,
-        obligation_id: Uuid,
+        contract_id: ConsignmentContractId,
+        obligation_id: SettlementObligationId,
     ) -> Result<Option<PreparedDownstreamRound>, WriteError> {
-        let round_id =
-            dispatch_round_id(&DispatchRoundKey { contract_id, obligation_id, round: 1 });
+        let round_id = dispatch_round_id(&DispatchRoundKey {
+            contract_id: contract_id.as_uuid(),
+            obligation_id: obligation_id.as_uuid(),
+            round: 1,
+        });
         let keys = LockKeys::command_only(round_id);
-        let input = (obligation_id, Arc::clone(&self.content));
+        let input = (obligation_id.as_uuid(), Arc::clone(&self.content));
         with_deposit_transaction(&self.store, keys, &[], &input, |input, tx| {
             Box::pin(prepare_in_tx(input, tx))
         })

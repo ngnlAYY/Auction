@@ -10,6 +10,7 @@
 use auction_application::recovery::{
     RecoveryCommandError, RecoveryConfirmationAction, RecoveryConfirmationCommand,
 };
+use auction_domain::{SettlementObligationId, SettlementRecoveryId};
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -89,8 +90,12 @@ pub(in crate::database::recovery::commands) async fn close_voided_fulfillments(
     // 退件与 Take 只证明某一次发送被收回：原付款义务每一次可能已到达远端的发送都必须由本恢复
     // 记录已消费的系统退件逐一归属，且当前退件之后没有任何发送。否则收口会与仍可能在买家手里的
     // 邮件冲突，处置也不能落在原投递的 fence 上；返回明确的阻断原因交人工（不变量 2、4、6）。
-    if !return_attributable_to_sends(transaction, recovery.payment_obligation_id, recovery.id)
-        .await?
+    if !return_attributable_to_sends(
+        transaction,
+        SettlementObligationId::from_uuid(recovery.payment_obligation_id),
+        SettlementRecoveryId::from_uuid(recovery.id),
+    )
+    .await?
     {
         return Err(RecoveryCommandError::SendUnattributed);
     }
@@ -102,8 +107,8 @@ pub(in crate::database::recovery::commands) async fn close_voided_fulfillments(
         };
         retire_superseded_dispatch(
             transaction,
-            recovery.payment_obligation_id,
-            recovery.id,
+            SettlementObligationId::from_uuid(recovery.payment_obligation_id),
+            SettlementRecoveryId::from_uuid(recovery.id),
             &actor,
             now,
         )

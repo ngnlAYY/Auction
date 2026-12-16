@@ -8,6 +8,7 @@ use auction_application::settlement::{FundingError, FundingMutation};
 use auction_domain::consignment::funding::{
     BlockClearanceEvidence, BlockedLeg, FundingMode, PrincipalConclusion, may_clear_block,
 };
+use auction_domain::{DeliveryId, SettlementObligationId};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
@@ -156,7 +157,13 @@ pub(crate) async fn return_cash_in_tx(
     .map_err(storage)?
     .ok_or(FundingError::Unproven)?;
     // 旧派发换代前登记历史绑定，返还后旧 delivery 仍能定位原账户。
-    record_delivery_binding(tx, &account, facts.original_delivery_id, original.id).await?;
+    record_delivery_binding(
+        tx,
+        &account,
+        DeliveryId::from_uuid(facts.original_delivery_id),
+        original.id,
+    )
+    .await?;
     let source_id = source(
         tx,
         &uid,
@@ -215,7 +222,16 @@ pub(crate) async fn return_cash_in_tx(
     .await
     .map_err(storage)?;
     let principal_settled = if facts.leg == BlockedLeg::CarrierPrincipal {
-        settle_principal(tx, facts, &uid, mode, original.id, obligation_id, original_round).await?;
+        settle_principal(
+            tx,
+            facts,
+            &uid,
+            mode,
+            original.id,
+            SettlementObligationId::from_uuid(obligation_id),
+            original_round,
+        )
+        .await?;
         true
     } else {
         false
@@ -255,7 +271,7 @@ async fn settle_principal(
     uid: &str,
     mode: FundingMode,
     carrier_allocation: Uuid,
-    carrier_obligation_id: Uuid,
+    carrier_obligation_id: SettlementObligationId,
     original_round: i32,
 ) -> Result<(), FundingError> {
     // 载体本金固定 1 Credit；其他金额不是本金腿。
@@ -273,7 +289,7 @@ async fn settle_principal(
         tx,
         &PrincipalFact {
             contract_id: facts.contract_id,
-            carrier_obligation_id,
+            carrier_obligation_id: carrier_obligation_id.as_uuid(),
             original_delivery_id: facts.original_delivery_id,
             round: original_round,
             conclusion: PrincipalConclusion::RtsPrincipal,

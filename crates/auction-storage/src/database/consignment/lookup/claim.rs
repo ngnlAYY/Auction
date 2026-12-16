@@ -5,7 +5,9 @@ use auction_application::consignment::{
     LookupFence,
 };
 use auction_domain::consignment::ListingEquipmentIdentity;
-use auction_domain::{EquipmentId, EquipmentKeyEnvelope, EquipmentKeyEnvelopeError};
+use auction_domain::{
+    ConsignmentListingId, EquipmentId, EquipmentKeyEnvelope, EquipmentKeyEnvelopeError,
+};
 use auction_time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -87,8 +89,13 @@ pub(super) async fn claim(
     let Some((attempt, fence, deadline, lease_until)) = grant else {
         return Ok(None);
     };
-    let fence =
-        LookupFence::new(work_id, listing_id, generation.cast_unsigned(), fence, request.token())?;
+    let fence = LookupFence::new(
+        work_id,
+        ConsignmentListingId::from_uuid(listing_id),
+        generation.cast_unsigned(),
+        fence,
+        request.token(),
+    )?;
     let attempt = u8::try_from(attempt).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
     Ok(Some(ListingLookupClaim::new(
         fence,

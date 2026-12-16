@@ -4,6 +4,7 @@
 //! 都零 POST。POST 后只有完整且逐项可配对的证明才返回已证明；HTTP 结果不清时保留未知待证。
 
 use auction_application::consignment::{DispositionProofSignature, PostPermit};
+use auction_domain::DeliveryId;
 use auction_domain::consignment::{
     ExpectedAttachment, OriginalMailKey, ProofValidatorStatus, RemovedMarker, ValidatedMailProof,
 };
@@ -48,7 +49,7 @@ impl DispositionTarget {
     pub fn new(
         final_decision_id: Uuid,
         work_id: Uuid,
-        delivery_id: Uuid,
+        delivery_id: DeliveryId,
         attempt_id: Uuid,
         fence: u64,
         frozen: FrozenMailManifest,
@@ -59,7 +60,14 @@ impl DispositionTarget {
             && !attempt_id.is_nil()
             && fence > 0
             && !frozen.external_mail_id.is_empty())
-        .then_some(Self { final_decision_id, work_id, delivery_id, attempt_id, fence, frozen })
+        .then_some(Self {
+            final_decision_id,
+            work_id,
+            delivery_id: delivery_id.as_uuid(),
+            attempt_id,
+            fence,
+            frozen,
+        })
     }
 }
 

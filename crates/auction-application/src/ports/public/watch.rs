@@ -2,7 +2,7 @@
 
 use std::{future::Future, pin::Pin};
 
-use auction_domain::CommandId;
+use auction_domain::{AuctionId, CommandId, UserId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
@@ -78,7 +78,7 @@ pub type LotWatchFuture<'a, T> =
 
 /// Public 标记用例入口；只读取指定用户，不枚举其他用户。
 pub trait LotWatchPort: Send + Sync {
-    fn list(&self, user_id: Uuid, auction_id: Uuid) -> LotWatchFuture<'_, Vec<LotWatch>>;
+    fn list(&self, user_id: UserId, auction_id: AuctionId) -> LotWatchFuture<'_, Vec<LotWatch>>;
     fn set(&self, command: SetLotWatchCommand) -> LotWatchFuture<'_, SetLotWatchResult>;
 }
 

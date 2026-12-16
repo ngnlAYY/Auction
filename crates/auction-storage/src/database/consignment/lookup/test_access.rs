@@ -3,6 +3,7 @@
 use auction_application::consignment::{
     LookupFence, LookupLeaseUpdate, LookupPermitStatus, LookupRetryAfter, LookupTransientReason,
 };
+use auction_domain::ConsignmentListingId;
 use auction_time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -35,7 +36,8 @@ impl DatabaseStore {
         work_id: Uuid,
         registered_at: Timestamp,
     ) -> Result<(), sqlx::Error> {
-        enqueue_lookup(conn, listing_id, work_id, registered_at).await
+        enqueue_lookup(conn, ConsignmentListingId::from_uuid(listing_id), work_id, registered_at)
+            .await
     }
 
     /// 在测试事务内调用撤销原语。

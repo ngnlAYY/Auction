@@ -15,7 +15,9 @@ use auction_application::settlement::{
     settlement_claim_command_id, settlement_complete_command_id, settlement_complete_request_hash,
     settlement_workflow_id,
 };
-use auction_domain::{BidAmount, CommandId, LotId, ProxyAuthorizationId, ProxyMode, UserId};
+use auction_domain::{
+    AuctionId, BidAmount, CommandId, LotId, ProxyAuthorizationId, ProxyMode, UserId,
+};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -66,8 +68,12 @@ fn settlement_worker_identities_match_frozen_vectors() {
             Some(uuid(complete)),
             "{due_at}"
         );
-        let hash = settlement_complete_request_hash(auction_id, uuid(WORKFLOW_ID), due)
-            .unwrap_or_else(|error| panic!("完成命令摘要必须可编码: {error}"));
+        let hash = settlement_complete_request_hash(
+            AuctionId::from_uuid(auction_id),
+            uuid(WORKFLOW_ID),
+            due,
+        )
+        .unwrap_or_else(|error| panic!("完成命令摘要必须可编码: {error}"));
         assert_eq!(hex(hash.as_bytes()), complete_hash, "{due_at}");
     }
 }

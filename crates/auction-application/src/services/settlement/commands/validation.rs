@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use auction_domain::{
-    CommandId, CompetitionPlan, CompetitionTrigger, SettlementAmount, SettlementPlan,
+    AuctionId, CommandId, CompetitionPlan, CompetitionTrigger, SettlementAmount, SettlementPlan,
 };
 
 use super::obligations::{build_obligations, validate_obligations};
@@ -55,8 +55,11 @@ pub(super) fn validate_current_settlement_identity(
     {
         return Err(SettlementTransactionError::Conflict.into());
     }
-    if settlement_complete_request_hash(auction_id, command.workflow_id, command.due_at)?
-        != command.request_hash
+    if settlement_complete_request_hash(
+        AuctionId::from_uuid(auction_id),
+        command.workflow_id,
+        command.due_at,
+    )? != command.request_hash
     {
         return Err(CommandLedgerError::Conflict.into());
     }

@@ -8,6 +8,7 @@ use auction_application::consignment::{
     LookupObservation, LookupPermanentReason, LookupRetryAfter, LookupTransientReason,
     StoredListingDecision,
 };
+use auction_domain::ConsignmentListingId;
 use auction_domain::consignment::{
     ListingMode, ListingPublicationTtls, ListingReason, ListingState,
 };
@@ -184,7 +185,8 @@ async fn postgres_apply_lookup_first_qualified_publication_wins_equipment() {
     assert_eq!(f.state(second).await.0, "resolving");
     // 全局只能有一条活许可。让第一条提交的发布和第二条原始观察跨提交边界竞争。
     let f1 = f.grant(first, first_work, 1, 30).await;
-    let f2 = LookupFence::new(second_work, second, 1, 1, new_id()).unwrap();
+    let f2 = LookupFence::new(second_work, ConsignmentListingId::from_uuid(second), 1, 1, new_id())
+        .unwrap();
     let command = new_internal_command_id();
     let blocker = f.block_control().await;
     let (a, b, ()) = tokio::join!(
@@ -237,10 +239,38 @@ async fn postgres_apply_lookup_lost_fence_leaves_all_rows_and_next_permit_untouc
     };
     let before = f.persisted().await;
     for fence in [
-        LookupFence::new(work_id, listing_id, 2, good.fence(), good.token()).unwrap(),
-        LookupFence::new(work_id, listing_id, 1, good.fence() + 1, good.token()).unwrap(),
-        LookupFence::new(work_id, listing_id, 1, good.fence(), new_id()).unwrap(),
-        LookupFence::new(work_id, new_id(), 1, good.fence(), good.token()).unwrap(),
+        LookupFence::new(
+            work_id,
+            ConsignmentListingId::from_uuid(listing_id),
+            2,
+            good.fence(),
+            good.token(),
+        )
+        .unwrap(),
+        LookupFence::new(
+            work_id,
+            ConsignmentListingId::from_uuid(listing_id),
+            1,
+            good.fence() + 1,
+            good.token(),
+        )
+        .unwrap(),
+        LookupFence::new(
+            work_id,
+            ConsignmentListingId::from_uuid(listing_id),
+            1,
+            good.fence(),
+            new_id(),
+        )
+        .unwrap(),
+        LookupFence::new(
+            work_id,
+            ConsignmentListingId::from_uuid(new_id()),
+            1,
+            good.fence(),
+            good.token(),
+        )
+        .unwrap(),
     ] {
         assert_eq!(
             f.store.apply_lookup(apply(cmd_id, fence, observe(), 1)).await.unwrap().into_result(),

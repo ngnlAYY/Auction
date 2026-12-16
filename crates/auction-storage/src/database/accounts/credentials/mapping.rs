@@ -7,6 +7,7 @@ use auction_application::admin::{
     AdminCredentialStatus, AdminCredentialWorld,
 };
 use auction_application::core::{ApplicationError, RequestHash};
+use auction_domain::CommandId;
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::Row;
@@ -104,7 +105,7 @@ pub(super) fn deleted_result(
 
 pub(super) async fn insert_command(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
-    command_id: Uuid,
+    command_id: CommandId,
     kind: AdminCredentialCommandKind,
     request_hash: RequestHash,
     credential_id: Uuid,
@@ -120,7 +121,7 @@ pub(super) async fn insert_command(
             (command_id, command_kind, request_digest, credential_id, result_payload, created_at)
          VALUES ($1, $2, $3, $4, $5, $6)",
     )
-    .bind(command_id)
+    .bind(command_id.as_uuid())
     .bind(kind.as_str())
     .bind(request_hash.as_bytes().as_slice())
     .bind(credential_id)
@@ -141,7 +142,7 @@ pub(super) struct CredentialAuditContext<'a> {
 
 pub(super) async fn insert_audit(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
-    command_id: Uuid,
+    command_id: CommandId,
     kind: AdminCredentialCommandKind,
     credential_id: Uuid,
     context: CredentialAuditContext<'_>,

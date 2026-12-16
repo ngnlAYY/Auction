@@ -6,21 +6,21 @@ use auction_contracts::{
     ListingVersion,
 };
 use auction_domain::consignment::ListingVersion as DomainVersion;
-use uuid::Uuid;
+use auction_domain::{CommandId, ConsignmentListingId};
 
 /// 不变量 1、6、7：原回执只返回本次目标、原版本及可空标价，私有说明留在查询投影。
 pub(super) fn closed(
     result: ListingClosed,
-    command_id: Uuid,
-    listing_id: Uuid,
+    command_id: CommandId,
+    listing_id: ConsignmentListingId,
     expected_version: ListingVersion,
 ) -> Result<CommandReceipt, ConsignmentError> {
     let version = wire_version(result.version)?;
-    if result.listing_id() != listing_id || version.get() != expected_version.get() + 1 {
+    if result.listing_id() != listing_id.as_uuid() || version.get() != expected_version.get() + 1 {
         return Err(ConsignmentError::OutcomeUnknown);
     }
     Ok(CommandReceipt {
-        command_id,
+        command_id: command_id.as_uuid(),
         operation: ListingOperation::AdminDelist,
         listing_id: Some(result.listing_id()),
         listing_version: Some(version),

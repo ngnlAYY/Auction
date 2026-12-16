@@ -6,6 +6,7 @@ use auction_application::operations::{
     OperationsAlertError, OperationsAlertKind, OperationsAlertSeverity, body_digest,
     canonical_summary_prefix, fit_first_summary, request_hash,
 };
+use auction_domain::CommandId;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -349,7 +350,13 @@ async fn create_batch(
         &Uuid::NAMESPACE_URL,
         format!("auction/mail-delivery-v1/{command_id}").as_bytes(),
     );
-    let request_hash = request_hash(batch_id, delivery_id, command_id, &request.target, &summary)?;
+    let request_hash = request_hash(
+        batch_id,
+        delivery_id,
+        CommandId::from_uuid(command_id),
+        &request.target,
+        &summary,
+    )?;
     let claim_token = Uuid::new_v4();
     let body_digest = body_digest(&summary);
     let external_mail_id = format!("operations-alert:{batch_id}");

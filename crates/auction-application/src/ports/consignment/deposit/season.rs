@@ -1,9 +1,9 @@
 //! 季前撤回通知与旧季关闭的端口命令与回执。
 
-use auction_domain::CommandId;
 use auction_domain::SettlementWorld;
 use auction_domain::UserId;
 use auction_domain::consignment::FrozenSeason;
+use auction_domain::{CommandId, ConsignmentPositionId};
 use uuid::Uuid;
 
 use crate::ports::consignment::deposit::commands::{
@@ -57,7 +57,7 @@ impl SeasonNoticeReceipt {
     pub fn queued(
         command_id: CommandId,
         season_id: String,
-        position_id: Uuid,
+        position_id: ConsignmentPositionId,
         seller_user_id: UserId,
         work_id: Uuid,
     ) -> Self {
@@ -67,7 +67,7 @@ impl SeasonNoticeReceipt {
             disposition: ReceiptDisposition::NoticeQueued,
             command_id,
             season_id,
-            position_id,
+            position_id: position_id.as_uuid(),
             seller_user_id,
             work_id,
         }

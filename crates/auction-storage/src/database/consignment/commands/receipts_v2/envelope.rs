@@ -4,8 +4,8 @@ use auction_application::consignment::{
     DEPOSIT_SCHEMA_VERSION, DepositOperation, EnvelopeReceipt, ListingStateChange,
     ObservationReceipt, ReceiptDisposition, RecheckReceipt, ReleaseReceipt, ReturnIntakeReference,
 };
-use auction_domain::CommandId;
 use auction_domain::consignment::deposit::ReleaseKind;
+use auction_domain::{CommandId, EnvelopeObservationId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -157,7 +157,7 @@ impl DepositReceipt for ObservationReceipt {
                 CommandId::from_uuid(common.command_id),
                 body.quarantine_id,
                 body.quarantine_version,
-                body.observation_id,
+                EnvelopeObservationId::from_uuid(body.observation_id),
                 parse_digest(body.digest)?,
             ),
         )

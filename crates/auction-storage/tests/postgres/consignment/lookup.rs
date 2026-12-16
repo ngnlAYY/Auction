@@ -5,6 +5,7 @@ use std::time::Duration;
 use auction_application::consignment::{
     LookupFence, LookupLeaseUpdate, LookupRetryAfter, LookupTransientReason,
 };
+use auction_domain::ConsignmentListingId;
 use auction_storage::DatabaseStore;
 use auction_time::{Duration as TimeDelta, Timestamp};
 use serde_json::Value;
@@ -238,7 +239,14 @@ fn fence(
     sequence: i64,
     token: Uuid,
 ) -> LookupFence {
-    LookupFence::new(work_id, listing_id, generation, sequence, token).unwrap()
+    LookupFence::new(
+        work_id,
+        ConsignmentListingId::from_uuid(listing_id),
+        generation,
+        sequence,
+        token,
+    )
+    .unwrap()
 }
 
 fn current_fence() -> LookupFence {

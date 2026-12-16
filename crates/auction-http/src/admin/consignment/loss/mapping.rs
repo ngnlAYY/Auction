@@ -14,6 +14,7 @@ use auction_contracts::{
     RecordLossCaseOutcomeRequest,
 };
 use auction_domain::consignment::ListingState;
+use auction_domain::{CommandId, ConsignmentPositionId};
 use uuid::Uuid;
 
 use crate::errors::consignment::{invalid_deposit, outcome_unknown, unavailable};
@@ -154,14 +155,14 @@ pub(super) fn confirm_receipt_dto(
 /// 只能原样重试。私有说明与证据原文不进回执。
 pub(super) fn proof_receipt_dto(
     receipt: LossProofReceipt,
-    command_id: Uuid,
-    position_id: Uuid,
+    command_id: CommandId,
+    position_id: ConsignmentPositionId,
 ) -> Result<ProofReceiptDto, ConsignmentError> {
     if receipt.schema_version != 2
         || receipt.operation != DepositOperation::RecordPositionLossProof
         || receipt.disposition != ReceiptDisposition::LossProofRecorded
-        || receipt.command_id.as_uuid() != command_id
-        || receipt.position_id != position_id
+        || receipt.command_id.as_uuid() != command_id.as_uuid()
+        || receipt.position_id != position_id.as_uuid()
     {
         return Err(ConsignmentError::OutcomeUnknown);
     }
@@ -169,8 +170,8 @@ pub(super) fn proof_receipt_dto(
         schema_version: receipt.schema_version,
         operation: LossProofOperation::RecordPositionLossProof,
         disposition: LossProofDisposition::LossProofRecorded,
-        command_id,
-        position_id,
+        command_id: command_id.as_uuid(),
+        position_id: position_id.as_uuid(),
         proof_id: receipt.proof_id,
         proof_digest: hex_digest(&receipt.proof_digest),
     };

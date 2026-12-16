@@ -2,6 +2,7 @@
 
 use std::time::Instant;
 
+use auction_domain::DeliveryId;
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -133,7 +134,7 @@ impl MailboxMaintenanceService {
                 .store
                 .record_sweep_attempt_from(
                     world_id,
-                    slot.delivery_id,
+                    DeliveryId::from_uuid(slot.delivery_id),
                     start,
                     sweep_id,
                     None,
@@ -254,7 +255,7 @@ impl MailboxMaintenanceService {
             if !self
                 .store
                 .begin_failed_sent_detail_from(
-                    slot.delivery_id,
+                    DeliveryId::from_uuid(slot.delivery_id),
                     slot.fencing_version,
                     entry,
                     start,

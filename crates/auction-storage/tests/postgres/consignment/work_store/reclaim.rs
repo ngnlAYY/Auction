@@ -8,7 +8,7 @@ use auction_application::consignment::{
     LookupWorkStore,
 };
 use auction_application::core::RequestHash;
-use auction_domain::CommandId;
+use auction_domain::{CommandId, ConsignmentListingId};
 use auction_time::{Duration, Timestamp};
 use tokio::sync::Barrier;
 use uuid::Uuid;
@@ -224,7 +224,14 @@ async fn postgres_consignment_work_stale_fences_are_read_only() {
         (LISTING, 2, active.fence(), active.token()),
         (Uuid::from_u128(0x2f10), 1, active.fence(), active.token()),
     ] {
-        let stale = LookupFence::new(WORK, listing_id, generation, fence, token).unwrap();
+        let stale = LookupFence::new(
+            WORK,
+            ConsignmentListingId::from_uuid(listing_id),
+            generation,
+            fence,
+            token,
+        )
+        .unwrap();
         let stale_claim = ListingLookupClaim::new(
             stale,
             current.identity().clone(),

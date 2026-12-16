@@ -5,7 +5,7 @@
 
 use auction_application::admin::AdminRuntimeMailTemplatesConfig;
 use auction_application::core::CompetitionTransactionError;
-use auction_domain::{AcceptedBid, LotLeadership, UserId};
+use auction_domain::{AcceptedBid, LotId, LotLeadership, UserId};
 use auction_time::Timestamp;
 use sqlx::Postgres;
 use sqlx::Row;
@@ -24,8 +24,8 @@ pub(crate) use pending::resolve_pending;
 /// 事件发生之后用户已经显式修改过标记时保留用户意图，不推进版本也不覆盖取消。
 pub(crate) async fn auto_watch(
     transaction: &mut Transaction<'_, Postgres>,
-    user_id: Uuid,
-    lot_id: Uuid,
+    user_id: UserId,
+    lot_id: LotId,
     action: &str,
     occurred_at: Timestamp,
 ) -> Result<bool, CompetitionTransactionError> {
@@ -37,8 +37,8 @@ pub(crate) async fn auto_watch(
         WHERE lot_watches.updated_at <= $3
         RETURNING version",
     )
-    .bind(user_id)
-    .bind(lot_id)
+    .bind(user_id.as_uuid())
+    .bind(lot_id.as_uuid())
     .bind(occurred_at)
     .fetch_optional(&mut **transaction)
     .await
@@ -88,7 +88,7 @@ pub(crate) async fn apply_bid(
         return Ok(false);
     }
     let displaced = leadership.accept(bid.bidder_id, bid.state_version);
-    invalidate(transaction, bid.bidder_id.as_uuid(), lot_id, "leading_again").await?;
+    invalidate(transaction, bid.bidder_id, LotId::from_uuid(lot_id), "leading_again").await?;
     sqlx::query(
         "UPDATE public.lot_watch_leadership SET leader_user_id = $2, cycle = $3 WHERE lot_id = $1",
     )

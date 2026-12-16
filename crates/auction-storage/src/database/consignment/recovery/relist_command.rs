@@ -17,7 +17,7 @@ use auction_domain::consignment::recovery::{
 use auction_domain::consignment::{
     HeldOffMarketReason, ListingPrice, ListingState, ListingVersion, parse_settlement_world,
 };
-use auction_domain::{CommandId, UserId};
+use auction_domain::{CommandId, ConsignmentContractId, ConsignmentListingId, UserId};
 use auction_time::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -135,8 +135,8 @@ impl CustodyRelistStore for DepositRepository {
             replay_relist(
                 self.store(),
                 command.seller_user_id,
-                command.command_id.as_uuid(),
-                command.listing_id,
+                command.command_id,
+                ConsignmentListingId::from_uuid(command.listing_id),
                 command.request_hash,
             )
             .await
@@ -465,8 +465,8 @@ async fn relist_stage(
         version = recall_to_custody(
             writer.connection(),
             &position,
-            sale_contract_id,
-            command_id,
+            ConsignmentContractId::from_uuid(sale_contract_id),
+            CommandId::from_uuid(command_id),
             (current.listing_id, current.snapshot.state_version.value()),
             now,
         )

@@ -3,7 +3,10 @@
 //! 旧恢复消费者在下一事务按原分类消费同一封退件。
 
 use auction_application::settlement::{recovery_return_evidence, system_return_matches_obligation};
-use auction_domain::SettlementObligationKind;
+use auction_domain::{
+    EnvelopeObservationId, InboundMailId, SettlementObligationId, SettlementObligationKind,
+    SettlementRecoveryId,
+};
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -30,7 +33,7 @@ pub(crate) struct RecoveryHandoff {
     /// 按原恢复腿确定的义务 UUID。
     pub(crate) obligation_id: Uuid,
     /// 接管事实所属的恢复记录。
-    pub(crate) recovery_id: Uuid,
+    pub(crate) recovery_id: SettlementRecoveryId,
 }
 
 /// 在调用方事务内记录一封系统 RTS 退件属于指定恢复记录。
@@ -39,10 +42,10 @@ pub(crate) struct RecoveryHandoff {
 /// 不产生 Take、Return、补寄或资金动作。相容重放返回原接管 UUID。
 pub(crate) async fn handoff_recovery_return_in_tx(
     transaction: &mut Transaction<'_, Postgres>,
-    return_mail_id: Uuid,
-    recovery_id: Uuid,
-    obligation_id: Uuid,
-    observation_id: Uuid,
+    return_mail_id: InboundMailId,
+    recovery_id: SettlementRecoveryId,
+    obligation_id: SettlementObligationId,
+    observation_id: EnvelopeObservationId,
     now: Timestamp,
 ) -> Result<RecoveryHandoff, RecoveryHandoffError> {
     if return_mail_id.is_nil() || recovery_id.is_nil() || obligation_id.is_nil() {
@@ -54,7 +57,7 @@ pub(crate) async fn handoff_recovery_return_in_tx(
          FROM public.mail_envelope_observations
          WHERE id = $1 AND quarantine_id IS NOT NULL",
     )
-    .bind(observation_id)
+    .bind(observation_id.as_uuid())
     .fetch_optional(&mut **transaction)
     .await?
     .ok_or_else(|| repository_error("恢复接管引用的隔离观察不存在"))?;
@@ -71,7 +74,7 @@ pub(crate) async fn handoff_recovery_return_in_tx(
          WHERE id = $1
          FOR UPDATE",
     )
-    .bind(recovery_id)
+    .bind(recovery_id.as_uuid())
     .fetch_optional(&mut **transaction)
     .await?
     .ok_or_else(|| repository_error("恢复接管引用的恢复记录不存在"))?;
@@ -83,7 +86,7 @@ pub(crate) async fn handoff_recovery_return_in_tx(
     if stage == "completed" {
         return Err(repository_error("恢复记录已终结，不能接管退件").into());
     }
-    if existing_return_mail.is_some_and(|existing| existing != return_mail_id) {
+    if existing_return_mail.is_some_and(|existing| existing != return_mail_id.as_uuid()) {
         return Err(repository_error("恢复记录已绑定另一封退件").into());
     }
     // 不变量 6：入参义务必须与观察冻结的旧 owner 对应的腿一致；不一致失败关闭，不得改用另一条
@@ -95,7 +98,7 @@ pub(crate) async fn handoff_recovery_return_in_tx(
         }
         _ => return Err(repository_error("恢复接管缺少明确的原恢复腿").into()),
     };
-    if obligation_id != expected_obligation_id {
+    if obligation_id.as_uuid() != expected_obligation_id {
         return Err(repository_error("恢复接管义务与原恢复腿不一致").into());
     }
 
@@ -104,7 +107,7 @@ pub(crate) async fn handoff_recovery_return_in_tx(
                 sender, subject
          FROM public.inbound_mail WHERE id = $1",
     )
-    .bind(return_mail_id)
+    .bind(return_mail_id.as_uuid())
     .fetch_optional(&mut **transaction)
     .await?
     .ok_or_else(|| repository_error("恢复接管的入站邮件不存在"))?;
@@ -126,7 +129,7 @@ pub(crate) async fn handoff_recovery_return_in_tx(
              SELECT 1 FROM public.settlement_return_evidence WHERE return_mail_id = $1
          )",
     )
-    .bind(return_mail_id)
+    .bind(return_mail_id.as_uuid())
     .fetch_one(&mut **transaction)
     .await?;
     if case_consumed {
@@ -134,7 +137,7 @@ pub(crate) async fn handoff_recovery_return_in_tx(
     }
     let linked_bot_uid: Option<String> =
         sqlx::query_scalar("SELECT bot_uid FROM public.mail_original_links WHERE inbound_id = $1")
-            .bind(return_mail_id)
+            .bind(return_mail_id.as_uuid())
             .fetch_optional(&mut **transaction)
             .await?;
     if linked_bot_uid.is_some_and(|bot_uid| bot_uid != observation_bot_uid) {
@@ -177,8 +180,8 @@ pub(crate) async fn handoff_recovery_return_in_tx(
     }
 
     let row = RecoveryReturnRow {
-        recovery_id,
-        return_mail_id,
+        recovery_id: recovery_id.as_uuid(),
+        return_mail_id: return_mail_id.as_uuid(),
         return_external_mail_id: external_mail_id,
         return_world_id: return_world,
         return_metadata,
@@ -211,7 +214,7 @@ pub(crate) async fn handoff_recovery_return_in_tx(
          FROM public.settlement_recovery_return_handoffs
          WHERE return_mail_id = $1",
     )
-    .bind(return_mail_id)
+    .bind(return_mail_id.as_uuid())
     .fetch_optional(&mut **transaction)
     .await?
     {
@@ -223,7 +226,7 @@ pub(crate) async fn handoff_recovery_return_in_tx(
         if existing_bot_uid != observation_bot_uid
             || existing_world != observation_world
             || existing_mid != observation_mid
-            || existing_recovery != recovery_id
+            || existing_recovery != recovery_id.as_uuid()
             || existing_obligation != expected_obligation_id
         {
             return Err(repository_error("恢复接管重放与首次事实冲突").into());
@@ -252,8 +255,8 @@ pub(crate) async fn handoff_recovery_return_in_tx(
            )
          LIMIT 1",
     )
-    .bind(recovery_id)
-    .bind(return_mail_id)
+    .bind(recovery_id.as_uuid())
+    .bind(return_mail_id.as_uuid())
     .fetch_optional(&mut **transaction)
     .await?;
     if competing.is_some() {
@@ -283,10 +286,10 @@ pub(crate) async fn handoff_recovery_return_in_tx(
     .bind(&observation_bot_uid)
     .bind(&observation_world)
     .bind(&observation_mid)
-    .bind(return_mail_id)
-    .bind(recovery_id)
+    .bind(return_mail_id.as_uuid())
+    .bind(recovery_id.as_uuid())
     .bind(expected_obligation_id)
-    .bind(observation_id)
+    .bind(observation_id.as_uuid())
     .bind(now)
     .execute(&mut **transaction)
     .await?;

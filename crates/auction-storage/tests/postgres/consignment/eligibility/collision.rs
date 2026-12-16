@@ -1,6 +1,6 @@
 //! 基线冻结、快照可见性与批量或单点碰撞关联。
 
-use auction_domain::UserId;
+use auction_domain::{ConsignmentListingId, LotId, UserId};
 use sqlx::Connection;
 use uuid::Uuid;
 
@@ -168,9 +168,13 @@ async fn postgres_collision_tracks_committed_lots_and_associates_only_observed_f
         [mail_lot, admin_lot]
     );
     assert!(
-        !observed_collision_is_unassociated(&mut closing, listing_id, relist_lot)
-            .await
-            .expect("未见的 lot")
+        !observed_collision_is_unassociated(
+            &mut closing,
+            ConsignmentListingId::from_uuid(listing_id),
+            LotId::from_uuid(relist_lot)
+        )
+        .await
+        .expect("未见的 lot")
     );
     let close_command = Uuid::new_v5(&listing_id, b"fixture-auto-close");
     batch(&mut closing, &format!(r#"
@@ -222,14 +226,22 @@ async fn postgres_collision_tracks_committed_lots_and_associates_only_observed_f
     commit(writer).await;
     let mut observed = service.begin().await.expect("指定事实追加事务");
     assert!(
-        observed_collision_is_unassociated(&mut observed, listing_id, relist_lot)
-            .await
-            .expect("重列复用投稿仍碰撞")
+        observed_collision_is_unassociated(
+            &mut observed,
+            ConsignmentListingId::from_uuid(listing_id),
+            LotId::from_uuid(relist_lot)
+        )
+        .await
+        .expect("重列复用投稿仍碰撞")
     );
     assert!(
-        !observed_collision_is_unassociated(&mut observed, listing_id, mail_lot)
-            .await
-            .expect("重复观察")
+        !observed_collision_is_unassociated(
+            &mut observed,
+            ConsignmentListingId::from_uuid(listing_id),
+            LotId::from_uuid(mail_lot)
+        )
+        .await
+        .expect("重复观察")
     );
     for (candidate, expected) in [(Uuid::nil(), 0), (mail_lot, 0), (relist_lot, 1), (relist_lot, 0)]
     {

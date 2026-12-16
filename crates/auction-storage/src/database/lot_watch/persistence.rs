@@ -1,6 +1,7 @@
 //! 标记持久错误分类、追加审计和通知资格失效；不修改 delivery 历史结果。
 
 use auction_application::core::CompetitionTransactionError;
+use auction_domain::{LotId, UserId};
 use sqlx::Postgres;
 use uuid::Uuid;
 
@@ -20,8 +21,8 @@ pub(super) fn sql_error(error: sqlx::Error) -> CompetitionTransactionError {
 /// 只追加安全状态，不保存代理上限、装备链接或邮件正文。
 pub(super) async fn audit(
     transaction: &mut Transaction<'_, Postgres>,
-    user_id: Uuid,
-    lot_id: Uuid,
+    user_id: UserId,
+    lot_id: LotId,
     action: &str,
     metadata: serde_json::Value,
 ) -> Result<(), CompetitionTransactionError> {
@@ -46,8 +47,8 @@ pub(super) async fn audit(
 /// 取消和重新领先永久撤销旧资格；已经 sending 的结果仍由 delivery owner 追加保留。
 pub(super) async fn invalidate(
     transaction: &mut Transaction<'_, Postgres>,
-    user_id: Uuid,
-    lot_id: Uuid,
+    user_id: UserId,
+    lot_id: LotId,
     reason: &str,
 ) -> Result<(), CompetitionTransactionError> {
     let count = sqlx::query(
@@ -55,8 +56,8 @@ pub(super) async fn invalidate(
         SET invalidated_at = clock_timestamp(), invalidation_reason = $3
         WHERE user_id = $1 AND lot_id = $2 AND invalidated_at IS NULL",
     )
-    .bind(user_id)
-    .bind(lot_id)
+    .bind(user_id.as_uuid())
+    .bind(lot_id.as_uuid())
     .bind(reason)
     .execute(&mut **transaction)
     .await
@@ -70,8 +71,8 @@ pub(super) async fn invalidate(
          SET status = 'retired', resolution_reason = $3, resolved_at = clock_timestamp()
          WHERE user_id = $1 AND lot_id = $2 AND status = 'pending'",
     )
-    .bind(user_id)
-    .bind(lot_id)
+    .bind(user_id.as_uuid())
+    .bind(lot_id.as_uuid())
     .bind(pending_reason)
     .execute(&mut **transaction)
     .await

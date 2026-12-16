@@ -9,6 +9,7 @@ use auction_domain::consignment::{
     ForcedTerminationFacts, ListingChange, ListingReason, ListingSnapshot, ListingTransition,
     ListingTrigger, OfferCancelReason, transition_listing,
 };
+use auction_domain::{CommandId, ConsignmentListingId};
 use auction_time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -87,8 +88,8 @@ pub(super) async fn finish_forced_rejection<T>(
     let command_id = writer.tx.command_id;
     crate::database::consignment::eligibility::claims::cancel_active_reservations(
         writer.connection(),
-        current.listing_id,
-        command_id,
+        ConsignmentListingId::from_uuid(current.listing_id),
+        CommandId::from_uuid(command_id),
         now,
     )
     .await?;
@@ -154,8 +155,8 @@ pub(super) async fn retire_occupants(
         cancel_lookup(writer.connection(), current.listing_id).await?;
         crate::database::consignment::eligibility::claims::cancel_active_reservations(
             writer.connection(),
-            current.listing_id,
-            command_id,
+            ConsignmentListingId::from_uuid(current.listing_id),
+            CommandId::from_uuid(command_id),
             now,
         )
         .await?;

@@ -12,8 +12,8 @@ use auction_application::mail::{
     QuarantineRecheckReader, QuarantineRecheckRound, QuarantineRecheckService,
     QuarantineRecheckStore, QuarantineReobservation,
 };
-use auction_domain::CommandId;
 use auction_domain::consignment::deposit::ReleaseKind;
+use auction_domain::{CommandId, EnvelopeObservationId};
 use sqlx::Acquire;
 use sqlx::Row;
 use uuid::Uuid;
@@ -355,7 +355,7 @@ async fn drain_queued_recheck(
         CommandId::from_uuid(Uuid::new_v4()),
         quarantine_id,
         claim.quarantine_version,
-        claim.previous_observation_id,
+        EnvelopeObservationId::from_uuid(claim.previous_observation_id),
         [0x5d; 32],
     );
     repository.complete(&claim, &receipt).await.expect("收口自动重检");

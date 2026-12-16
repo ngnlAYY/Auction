@@ -19,6 +19,7 @@ use auction_application::consignment::{
 use auction_domain::consignment::deposit::PositionState;
 use auction_domain::consignment::recovery::{LossRoute, LossRoutingError, route_position_loss};
 use auction_domain::consignment::{ListingReason, ListingState};
+use auction_domain::{CommandId, ConsignmentListingId, ConsignmentPositionId};
 use auction_time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -103,7 +104,13 @@ pub(super) async fn confirm_stage(
         // （含私有说明），同事务写一条运维告警信号作为核对案；补证后由 Admin 以新命令重试（裁定）。
         Ok(LossRoute::KeepOccupancy) => {
             let command_id = writer.command_id();
-            record_reconcile(writer.connection(), position.position_id, command_id, now).await?;
+            record_reconcile(
+                writer.connection(),
+                ConsignmentPositionId::from_uuid(position.position_id),
+                CommandId::from_uuid(command_id),
+                now,
+            )
+            .await?;
             raise_reconcile_signal(writer.connection(), now).await?;
             return reject(writer, DepositBusinessRejection::EvidenceConflict, now).await;
         }
@@ -165,9 +172,9 @@ pub(super) async fn confirm_stage(
     enqueue_loss_notice(writer.connection(), &position, opened.case_id, now).await?;
     let receipt = PositionLossReceipt::new(
         command.command_id,
-        current.listing_id,
+        ConsignmentListingId::from_uuid(current.listing_id),
         projection.state_version,
-        position.position_id,
+        ConsignmentPositionId::from_uuid(position.position_id),
         position_version.cast_unsigned(),
         loss_fact_id,
         opened.case_id,

@@ -13,7 +13,7 @@ mod resend;
 mod seller;
 
 use auction_application::recovery::{RecoveryCommandError, RecoveryResolutionAdvance};
-use auction_domain::RecoveryPolicy;
+use auction_domain::{RecoveryPolicy, SettlementObligationId, SettlementRecoveryId};
 use auction_time::{Duration, Timestamp};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -203,7 +203,15 @@ async fn advance_cod_return_postgres_once(
     // 重寄与退回卖家都以当前退件与 Take 为依据：原 COD 每一次可能已到达远端的发送都必须由已消费的
     // 系统退件逐一归属；与 Admin 确认同一谓词。不成立时不重寄、不撤销成交，以阻断码停下并提交；
     // 已阻断的记录归属成立时同事务解除阻断后继续，仍不成立时只推迟复核（不变量 2、4、6）。
-    match (send_attribution(&mut transaction, payment_obligation_id, recovery_id).await?, blocked) {
+    match (
+        send_attribution(
+            &mut transaction,
+            SettlementObligationId::from_uuid(payment_obligation_id),
+            SettlementRecoveryId::from_uuid(recovery_id),
+        )
+        .await?,
+        blocked,
+    ) {
         (SendAttribution::Attributed(_), false) => {}
         (SendAttribution::Attributed(rule), true) => {
             state_version = release_attributed_recovery(
@@ -242,8 +250,8 @@ async fn advance_cod_return_postgres_once(
         resend_cod(
             &mut transaction,
             now,
-            recovery_id,
-            payment_obligation_id,
+            SettlementRecoveryId::from_uuid(recovery_id),
+            SettlementObligationId::from_uuid(payment_obligation_id),
             state_version,
             payment_deadline_at,
         )

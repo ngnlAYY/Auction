@@ -13,6 +13,7 @@
 mod predicate;
 
 use auction_application::recovery::RecoveryCommandError;
+use auction_domain::{SettlementObligationId, SettlementRecoveryId};
 use auction_time::{Duration, Timestamp};
 use sqlx::{PgConnection, Postgres};
 use uuid::Uuid;
@@ -86,12 +87,12 @@ pub(super) enum SendAttribution {
 /// 结果行形状不符时返回 `None`，由调用方按持久事实无效失败关闭。
 async fn evaluate(
     connection: &mut PgConnection,
-    obligation_id: Uuid,
-    recovery_id: Uuid,
+    obligation_id: SettlementObligationId,
+    recovery_id: SettlementRecoveryId,
 ) -> Result<Option<SendAttribution>, sqlx::Error> {
     let (blocker, rule): (Option<String>, Option<String>) = sqlx::query_as(SEND_ATTRIBUTION_SQL)
-        .bind(obligation_id)
-        .bind(recovery_id)
+        .bind(obligation_id.as_uuid())
+        .bind(recovery_id.as_uuid())
         .fetch_one(connection)
         .await?;
     Ok(match (blocker.as_deref(), rule.as_deref()) {
@@ -108,8 +109,8 @@ async fn evaluate(
 /// 付款或交付、追加处置或重列装备（不变量 2、4、6）。
 pub(super) async fn send_attribution(
     transaction: &mut Transaction<'_, Postgres>,
-    obligation_id: Uuid,
-    recovery_id: Uuid,
+    obligation_id: SettlementObligationId,
+    recovery_id: SettlementRecoveryId,
 ) -> Result<SendAttribution, RecoveryCommandError> {
     evaluate(transaction, obligation_id, recovery_id)
         .await
@@ -120,8 +121,8 @@ pub(super) async fn send_attribution(
 /// 归属成立时返回真；见 [`send_attribution`]。
 pub(super) async fn return_attributable_to_sends(
     transaction: &mut Transaction<'_, Postgres>,
-    obligation_id: Uuid,
-    recovery_id: Uuid,
+    obligation_id: SettlementObligationId,
+    recovery_id: SettlementRecoveryId,
 ) -> Result<bool, RecoveryCommandError> {
     Ok(matches!(
         send_attribution(transaction, obligation_id, recovery_id).await?,
@@ -133,8 +134,8 @@ pub(super) async fn return_attributable_to_sends(
 /// 协议错误，由报告读取方按读取失败处理。
 pub(crate) async fn send_attribution_blocker(
     connection: &mut PgConnection,
-    obligation_id: Uuid,
-    recovery_id: Uuid,
+    obligation_id: SettlementObligationId,
+    recovery_id: SettlementRecoveryId,
 ) -> Result<Option<SendAttributionBlocker>, sqlx::Error> {
     match evaluate(connection, obligation_id, recovery_id).await? {
         Some(SendAttribution::Attributed(_)) => Ok(None),

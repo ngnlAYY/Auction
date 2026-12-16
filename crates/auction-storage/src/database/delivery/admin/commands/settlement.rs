@@ -3,6 +3,7 @@
 use auction_application::core::RequestHash;
 use auction_application::delivery::DeliveryAdminError;
 use auction_application::settlement::FundingError;
+use auction_domain::{ConsignmentContractId, DeliveryId};
 use auction_time::Timestamp;
 use serde::Serialize;
 use uuid::Uuid;
@@ -55,9 +56,13 @@ pub(super) async fn reset_settlement_fulfillment(
     .await
     .map_err(DeliveryAdminTransactionError::Sqlx)?;
     let Some(contract_id) = contract_id else { return Ok(()) };
-    record_order_stage(transaction, contract_id)
-        .await
-        .map_err(|error| order_stage_error(error, contract_id, delivery_id))
+    record_order_stage(transaction, contract_id).await.map_err(|error| {
+        order_stage_error(
+            error,
+            ConsignmentContractId::from_uuid(contract_id),
+            DeliveryId::from_uuid(delivery_id),
+        )
+    })
 }
 
 /// 以数据库时钟记一个寄售合同的订单阶段变更。
@@ -73,8 +78,8 @@ async fn record_order_stage(
 /// 交外层有界重试；其余一律按服务不可用失败关闭。
 fn order_stage_error(
     error: WriteError,
-    contract_id: Uuid,
-    delivery_id: Uuid,
+    contract_id: ConsignmentContractId,
+    delivery_id: DeliveryId,
 ) -> DeliveryAdminTransactionError {
     if matches!(error, WriteError::RetryConflict) {
         return DeliveryAdminTransactionError::Funding(FundingError::SerializationConflict);

@@ -4,7 +4,7 @@ use auction_application::delivery::{DeliveryTransportError, DeliveryWorkClaim};
 use auction_application::mail::{
     MailDeliveryOperation, MailDeliveryOrigin, MailDeliveryShape, MailNotificationTemplate,
 };
-use auction_domain::valid_positive_decimal;
+use auction_domain::{DeliveryId, valid_positive_decimal};
 use auction_time::Timestamp;
 use serde::Deserialize;
 
@@ -134,7 +134,7 @@ pub fn decode_consignment_disposition_request(
     let target = DispositionTarget::new(
         payload.decision_id.ok_or_else(invalid_payload)?,
         payload.work_id.ok_or_else(invalid_payload)?,
-        claim.delivery_id,
+        DeliveryId::from_uuid(claim.delivery_id),
         payload.attempt_id.ok_or_else(invalid_payload)?,
         fence,
         frozen,

@@ -14,6 +14,7 @@ use auction_domain::consignment::returns::{
     AcquireConflict, AcquirePlan, AcquireQuarantine, LockedAcquireFacts, ReturnIntakeFacts,
     decide_acquire_return, return_intake_id,
 };
+use auction_domain::{CommandId, EnvelopeObservationId};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -125,7 +126,7 @@ pub(crate) async fn acquire_in_tx(
                     connection,
                     key,
                     *holder,
-                    observation.observation_id,
+                    EnvelopeObservationId::from_uuid(observation.observation_id),
                 )
                 .await?;
             }
@@ -165,8 +166,8 @@ async fn write_intake(
             connection,
             key,
             decision_id,
-            observation.observation_id,
-            request.command_id,
+            EnvelopeObservationId::from_uuid(observation.observation_id),
+            CommandId::from_uuid(request.command_id),
             "acquire_return",
             None,
             now,
@@ -178,8 +179,8 @@ async fn write_intake(
         key,
         decision_id,
         "acquire_return",
-        observation.observation_id,
-        request.command_id,
+        EnvelopeObservationId::from_uuid(observation.observation_id),
+        CommandId::from_uuid(request.command_id),
         now,
     )
     .await?;

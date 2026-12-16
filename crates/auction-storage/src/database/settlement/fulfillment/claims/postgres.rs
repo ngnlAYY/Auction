@@ -1,6 +1,7 @@
 //! 履约义务的 PostgreSQL 领取：有界候选、锁序与领取 fence；行映射见 `row`。
 
 use auction_application::settlement::SettlementFulfillmentClaim;
+use auction_domain::SettlementObligationId;
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -251,7 +252,7 @@ pub(crate) async fn claim_postgres(
         if validate_claim_context(&row).is_err() {
             manual_reconcile_in_transaction(
                 &mut transaction,
-                execution_identity.obligation_id,
+                SettlementObligationId::from_uuid(execution_identity.obligation_id),
                 &execution_identity.execution_state,
                 next_state_version,
                 claim_token,
@@ -277,7 +278,7 @@ pub(crate) async fn claim_postgres(
             Err(ClaimMappingError::Context(_error)) => {
                 manual_reconcile_in_transaction(
                     &mut transaction,
-                    execution_identity.obligation_id,
+                    SettlementObligationId::from_uuid(execution_identity.obligation_id),
                     &execution_identity.execution_state,
                     next_state_version,
                     claim_token,

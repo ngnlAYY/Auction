@@ -4,10 +4,10 @@ use auction_application::consignment::{
     ConsignmentError, INTERACTION_RESULT_OFFER_REJECTED, OfferDecisionOutcome,
     OfferTransitionReceipt, RejectOfferCommand, WithdrawOfferCommand, format_offer_rejected_body,
 };
-use auction_domain::CommandId;
 use auction_domain::consignment::{
     OfferDecisionNote, OfferRejection, OfferState, parse_settlement_world,
 };
+use auction_domain::{CommandId, UserId};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -288,7 +288,7 @@ async fn reject_in_tx(
         tx,
         command.command_id.as_uuid(),
         world,
-        offer.buyer_user_id,
+        UserId::from_uuid(offer.buyer_user_id),
         ConsignmentNoticeCategory::Offer,
         INTERACTION_RESULT_OFFER_REJECTED,
         notice_body,

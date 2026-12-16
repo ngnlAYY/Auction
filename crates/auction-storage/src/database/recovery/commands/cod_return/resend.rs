@@ -1,6 +1,7 @@
 //! 未达冻结上限的 COD 退回：恢复 owner 重寄原 COD 投递。
 
 use auction_application::recovery::RecoveryCommandError;
+use auction_domain::{SettlementObligationId, SettlementRecoveryId};
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::{Postgres, Row};
@@ -18,8 +19,8 @@ use crate::database::recovery::commands::mapping::map_sql_error;
 pub(super) async fn resend_cod(
     transaction: &mut Transaction<'_, Postgres>,
     now: Timestamp,
-    recovery_id: Uuid,
-    payment_obligation_id: Uuid,
+    recovery_id: SettlementRecoveryId,
+    payment_obligation_id: SettlementObligationId,
     state_version: i64,
     payment_deadline_at: Timestamp,
 ) -> Result<(String, Option<String>, i64), RecoveryCommandError> {
@@ -102,8 +103,8 @@ pub(super) async fn resend_cod(
              AND recovery.return_external_mail_id ~ '^[0-9]{1,32}$'
            FOR UPDATE OF delivery"#,
     )
-    .bind(payment_obligation_id)
-    .bind(recovery_id)
+    .bind(payment_obligation_id.as_uuid())
+    .bind(recovery_id.as_uuid())
     .bind(state_version)
     .fetch_optional(&mut **transaction)
     .await
@@ -143,7 +144,7 @@ pub(super) async fn resend_cod(
     .bind(delivery_id)
     .bind(now)
     .bind(previous_fencing)
-    .bind(payment_obligation_id)
+    .bind(payment_obligation_id.as_uuid())
     .fetch_optional(&mut **transaction)
     .await
     .map_err(map_sql_error)?
@@ -187,7 +188,7 @@ pub(super) async fn resend_cod(
              AND execution_state IN ('enqueued', 'manual_reconcile')
            RETURNING obligation_id"#,
     )
-    .bind(payment_obligation_id)
+    .bind(payment_obligation_id.as_uuid())
     .bind(now)
     .fetch_optional(&mut **transaction)
     .await
@@ -216,7 +217,7 @@ pub(super) async fn resend_cod(
              AND state_version = $3
            RETURNING state_version"#,
     )
-    .bind(recovery_id)
+    .bind(recovery_id.as_uuid())
     .bind(now)
     .bind(state_version)
     .bind(payment_deadline_at)

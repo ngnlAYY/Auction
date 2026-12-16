@@ -151,7 +151,7 @@ async fn postgres_consignment_recovery_sanction_reset_cycle_is_idempotent_and_co
  {
     let env = Env::new().await;
     let unban_fact = uuid::Uuid::from_u128(0x7b30_0000_0000_4000_8000_0000_0000_0001);
-    let (command_id, hash) = reset_cycle_command(buyer().as_uuid(), unban_fact);
+    let (command_id, hash) = reset_cycle_command(buyer(), unban_fact);
     let first =
         env.store.test_reset_cycle(command_id, hash, buyer(), None).await.expect("解禁重置");
     assert_eq!(first.closed_cycle_id, Some(env.stock.cycle_id));
@@ -159,7 +159,7 @@ async fn postgres_consignment_recovery_sanction_reset_cycle_is_idempotent_and_co
     let cycles_after = count(env.pool(), "consignment_refusal_cycles").await;
 
     // 同 ID 同请求：回放原结果，不再关闭或开启周期。
-    let (_, same_hash) = reset_cycle_command(buyer().as_uuid(), unban_fact);
+    let (_, same_hash) = reset_cycle_command(buyer(), unban_fact);
     let replay =
         env.store.test_reset_cycle(command_id, same_hash, buyer(), None).await.expect("回放");
     assert_eq!(replay, first);
@@ -174,7 +174,7 @@ async fn postgres_consignment_recovery_sanction_reset_cycle_is_idempotent_and_co
 
     // 同 ID 异请求（摘要不同）：冲突，不写第二行、不动周期。
     let (_, other_hash) = reset_cycle_command(
-        buyer().as_uuid(),
+        buyer(),
         uuid::Uuid::from_u128(0x7b30_0000_0000_4000_8000_0000_0000_0002),
     );
     assert!(env.store.test_reset_cycle(command_id, other_hash, buyer(), None).await.is_err());

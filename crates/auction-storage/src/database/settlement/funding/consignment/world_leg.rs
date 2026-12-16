@@ -4,9 +4,8 @@
 //! 保护不变量 6：载体本金只属于 isekai 的载体付款义务，main 的原件付款没有载体本金；世界与腿不符失败关闭。
 
 use auction_application::settlement::{CodLeg, FundingError};
-use auction_domain::SettlementWorld;
+use auction_domain::{ConsignmentContractId, SettlementObligationId, SettlementWorld};
 use sqlx::{Postgres, Row};
-use uuid::Uuid;
 
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::storage;
@@ -14,16 +13,16 @@ use crate::database::settlement::funding::storage;
 /// 义务的收款腿，并校验它与义务所在世界对应；非付款义务或未知世界失败关闭。
 pub(super) async fn checked_payment_leg(
     tx: &mut Transaction<'_, Postgres>,
-    obligation_id: Uuid,
-    contract_id: Uuid,
+    obligation_id: SettlementObligationId,
+    contract_id: ConsignmentContractId,
 ) -> Result<CodLeg, FundingError> {
     let row = sqlx::query(
         r#"SELECT obligation_kind, world_id
            FROM public.settlement_obligations
            WHERE id=$1 AND contract_id=$2"#,
     )
-    .bind(obligation_id)
-    .bind(contract_id)
+    .bind(obligation_id.as_uuid())
+    .bind(contract_id.as_uuid())
     .fetch_optional(&mut **tx)
     .await
     .map_err(storage)?

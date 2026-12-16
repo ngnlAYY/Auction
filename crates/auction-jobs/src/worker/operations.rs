@@ -189,7 +189,7 @@ impl OperationsAlertRuntime {
         let expected_request_hash = request_hash(
             claim.batch_id,
             claim.delivery_id,
-            claim.command_id,
+            CommandId::from_uuid(claim.command_id),
             target,
             &claim.summary,
         )?;

@@ -8,6 +8,7 @@ use auction_application::mail::{
     MoogleMailboxFailedSend, MoogleMailboxFailedSendSlot, MoogleMailboxSentEntry,
     MoogleMailboxSweepPosition,
 };
+use auction_domain::DeliveryId;
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::Postgres;
@@ -154,7 +155,14 @@ pub(super) async fn begin_detail_from(
     let reserved = if advanced && !attempted {
         match has_observation(&metadata, &entry.external_mail_id) {
             Ok(false) => {
-                reserve_detail(&mut tx, delivery_id, fencing_version, entry, attempt_id).await?
+                reserve_detail(
+                    &mut tx,
+                    DeliveryId::from_uuid(delivery_id),
+                    fencing_version,
+                    entry,
+                    attempt_id,
+                )
+                .await?
             }
             Ok(true) => false,
             Err(error) => {
@@ -190,15 +198,16 @@ fn has_observation(metadata: &Value, mid: &str) -> Result<bool, serde_json::Erro
 
 async fn reserve_detail(
     tx: &mut Transaction<'_, Postgres>,
-    delivery_id: Uuid,
+    delivery_id: DeliveryId,
     fencing_version: i64,
     entry: &MoogleMailboxSentEntry,
     attempt_id: Uuid,
 ) -> Result<bool, ApplicationError> {
-    let Some(row) = admission_rows(&[delivery_id], "main", Some(&entry.external_mail_id), None)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(detail_storage_error)?
+    let Some(row) =
+        admission_rows(&[delivery_id.as_uuid()], "main", Some(&entry.external_mail_id), None)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(detail_storage_error)?
     else {
         return Ok(false);
     };

@@ -5,7 +5,6 @@
 // 集成测试目标只含测试代码，断言直接解包。
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use auction_domain::SettlementWorld;
 use auction_domain::consignment::funding::{
     BlockClearanceEvidence, BlockedLeg, CodReceiptSplit, FeeEarned, FundingMode, FundingRuleError,
     OpeningBlock, OpeningSlice, PrincipalConclusion, TransitOutput, check_opening_gate,
@@ -13,6 +12,7 @@ use auction_domain::consignment::funding::{
     resolve_principal_conclusion, reverse_fee,
 };
 use auction_domain::consignment::{FeeBps, ListingPrice, ListingQuote, quote_v1};
+use auction_domain::{ConsignmentContractId, DeliveryId, SettlementObligationId, SettlementWorld};
 use uuid::Uuid;
 
 fn price(credits: i64) -> ListingPrice {
@@ -132,7 +132,16 @@ fn zero_fee_has_no_fee_output_or_rows() {
     .unwrap();
     assert_eq!(plan.outputs, vec![TransitOutput::Seller(19)]);
     // F = 0 不落 earned，全额退款也没有可冲回的手续费。
-    assert!(matches!(reverse_fee(Uuid::nil(), quote, None, false, Uuid::nil()), Ok(None)));
+    assert!(matches!(
+        reverse_fee(
+            ConsignmentContractId::from_uuid(Uuid::nil()),
+            quote,
+            None,
+            false,
+            SettlementObligationId::from_uuid(Uuid::nil())
+        ),
+        Ok(None)
+    ));
     let conversion = refund_conversion(p, quote).unwrap();
     assert_eq!((conversion.from_seller, conversion.from_fee, conversion.to_refund), (19, 0, 19));
 }
@@ -173,7 +182,15 @@ fn principal_conclusions_are_mutually_exclusive() {
 }
 
 fn block(uid: &str, leg: BlockedLeg) -> OpeningBlock {
-    OpeningBlock::new(uid.to_owned(), id(7), leg, id(8), 1, FundingMode::StrictCash).unwrap()
+    OpeningBlock::new(
+        uid.to_owned(),
+        id(7),
+        leg,
+        DeliveryId::from_uuid(id(8)),
+        1,
+        FundingMode::StrictCash,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -190,7 +207,7 @@ fn cash_return_blocks_opening_of_same_uid_only() {
             String::new(),
             id(7),
             BlockedLeg::Refund,
-            id(8),
+            DeliveryId::from_uuid(id(8)),
             1,
             FundingMode::StrictCash
         ),
@@ -242,7 +259,15 @@ fn fee_reversal_reverses_only_this_contract_once() {
     let (contract, other, receipt, refund) = (id(1), id(2), id(3), id(4));
     let earned = FeeEarned { contract_id: contract, receipt_source_id: receipt, amount: 5 };
 
-    let reversal = reverse_fee(contract, quote, Some(earned), false, refund).unwrap().unwrap();
+    let reversal = reverse_fee(
+        ConsignmentContractId::from_uuid(contract),
+        quote,
+        Some(earned),
+        false,
+        SettlementObligationId::from_uuid(refund),
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(
         (
             reversal.contract_id,
@@ -255,29 +280,68 @@ fn fee_reversal_reverses_only_this_contract_once() {
     // 同额、同价位的另一合同 earned 不能被借用。
     let foreign = FeeEarned { contract_id: other, ..earned };
     assert_eq!(
-        reverse_fee(contract, quote, Some(foreign), false, refund),
+        reverse_fee(
+            ConsignmentContractId::from_uuid(contract),
+            quote,
+            Some(foreign),
+            false,
+            SettlementObligationId::from_uuid(refund)
+        ),
         Err(FundingRuleError::FeeBinding)
     );
     // 金额与冻结 F 不符不得冲回。
     let wrong_amount = FeeEarned { amount: 4, ..earned };
     assert_eq!(
-        reverse_fee(contract, quote, Some(wrong_amount), false, refund),
+        reverse_fee(
+            ConsignmentContractId::from_uuid(contract),
+            quote,
+            Some(wrong_amount),
+            false,
+            SettlementObligationId::from_uuid(refund)
+        ),
         Err(FundingRuleError::FeeBinding)
     );
     // 已冲回不得二次冲回；缺 earned 不得凭空冲回。
     assert_eq!(
-        reverse_fee(contract, quote, Some(earned), true, refund),
+        reverse_fee(
+            ConsignmentContractId::from_uuid(contract),
+            quote,
+            Some(earned),
+            true,
+            SettlementObligationId::from_uuid(refund)
+        ),
         Err(FundingRuleError::FeeAlreadyReversed)
     );
     assert_eq!(
-        reverse_fee(contract, quote, None, false, refund),
+        reverse_fee(
+            ConsignmentContractId::from_uuid(contract),
+            quote,
+            None,
+            false,
+            SettlementObligationId::from_uuid(refund)
+        ),
         Err(FundingRuleError::FeeBinding)
     );
     // F=0：无 earned、无 reversed；有残留 earned 属账实不符。
     let free = quote_v1(price(19), FeeBps::new(0).unwrap());
-    assert_eq!(reverse_fee(contract, free, None, false, refund), Ok(None));
     assert_eq!(
-        reverse_fee(contract, free, Some(earned), false, refund),
+        reverse_fee(
+            ConsignmentContractId::from_uuid(contract),
+            free,
+            None,
+            false,
+            SettlementObligationId::from_uuid(refund)
+        ),
+        Ok(None)
+    );
+    assert_eq!(
+        reverse_fee(
+            ConsignmentContractId::from_uuid(contract),
+            free,
+            Some(earned),
+            false,
+            SettlementObligationId::from_uuid(refund)
+        ),
         Err(FundingRuleError::FeeBinding)
     );
 }

@@ -8,6 +8,7 @@ use auction_application::admin::{
 };
 use auction_application::core::ApplicationError;
 use auction_application::core::TransactionFailure;
+use auction_domain::{CommandId, UserId};
 use uuid::Uuid;
 
 use super::super::reads::{load_command_postgres_tx, load_user_postgres_tx};
@@ -83,8 +84,8 @@ pub(super) async fn mutate_in_transaction(
     if write.action == AdminUserMutationAction::Blacklist {
         freeze_blacklist_proxies_postgres(
             &mut transaction,
-            write.command_id,
-            write.user_id,
+            CommandId::from_uuid(write.command_id),
+            UserId::from_uuid(write.user_id),
             write.now,
         )
         .await?;
@@ -111,19 +112,19 @@ pub(super) async fn mutate_in_transaction(
     };
     insert_command_postgres(
         &mut transaction,
-        write.command_id,
+        CommandId::from_uuid(write.command_id),
         write.action.kind(),
         write.request_hash,
         &result,
-        write.user_id,
+        UserId::from_uuid(write.user_id),
         write.now,
     )
     .await?;
     insert_audit_postgres(
         &mut transaction,
-        write.command_id,
+        CommandId::from_uuid(write.command_id),
         write.action.kind(),
-        write.user_id,
+        UserId::from_uuid(write.user_id),
         AuditActorKind::Admin,
         &write.actor_id,
         write.request_id.as_deref(),
@@ -293,7 +294,7 @@ async fn apply_mutation_postgres(
             .map_err(map_storage_error)?;
             if reset_cycle {
                 // 不变量 2、3：寄售拒收周期边界与解禁同事务提交（买家锁已由调用方取得）。
-                reset_buyer_cycle(transaction, id, write.command_id).await?;
+                reset_buyer_cycle(transaction, UserId::from_uuid(id), write.command_id).await?;
             } else {
                 // 未取寄售锁的原路径：快照内若已有周期（预读之后才出现），按序列化冲突重试，改走持锁路径。
                 ensure_no_refusal_cycle(transaction, id).await?;

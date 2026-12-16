@@ -16,6 +16,7 @@ use auction_application::consignment::{
     apply_sanction_command, consignment_sanction_blacklist_command,
 };
 use auction_application::core::TransactionFailure;
+use auction_domain::UserId;
 use auction_domain::consignment::recovery::{
     SanctionExecution, SanctionExecutionFacts, SanctionWorkState, UserStatusFact,
     decide_sanction_execution,
@@ -45,7 +46,7 @@ type FactsRow = (Uuid, Uuid, String, String, String, Timestamp, bool, Option<Uui
 
 /// 锁内读到的账号工作事实。
 struct WorkFacts {
-    buyer_user_id: Uuid,
+    buyer_user_id: UserId,
     sanction_id: Uuid,
     work_state: String,
     sanction_state: String,
@@ -108,7 +109,7 @@ impl WorkFacts {
         let account_work = ConsignmentSanctionAccountWork {
             sanction_id: self.sanction_id,
             work_id: work.work_id,
-            buyer_user_id: self.buyer_user_id,
+            buyer_user_id: self.buyer_user_id.as_uuid(),
             rule: self.rule()?,
             occurred_at: self.t0,
         };
@@ -153,11 +154,11 @@ async fn load_facts(
     else {
         return Err(WriteError::invariant("consignment_sanction_work_missing"));
     };
-    if buyer_user_id != work.buyer_user_id || sanction_id != work.sanction_id {
+    if buyer_user_id != work.buyer_user_id.as_uuid() || sanction_id != work.sanction_id {
         return Err(WriteError::invariant("consignment_sanction_work_identity"));
     }
     Ok(WorkFacts {
-        buyer_user_id,
+        buyer_user_id: UserId::from_uuid(buyer_user_id),
         sanction_id,
         work_state,
         sanction_state,
@@ -227,7 +228,7 @@ async fn append_effect(
          VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(facts.sanction_id)
-    .bind(facts.buyer_user_id)
+    .bind(facts.buyer_user_id.as_uuid())
     .bind(state)
     .bind(account_command_id)
     .bind(now)
@@ -298,7 +299,7 @@ async fn complete_cycle_closed(
 async fn blacklist_command_exists(
     conn: &mut PgConnection,
     command_id: Uuid,
-    buyer_user_id: Uuid,
+    buyer_user_id: UserId,
 ) -> Result<bool, WriteError> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (
@@ -306,7 +307,7 @@ async fn blacklist_command_exists(
              WHERE command_id = $1 AND command_kind = 'blacklist' AND user_id = $2)",
     )
     .bind(command_id)
-    .bind(buyer_user_id)
+    .bind(buyer_user_id.as_uuid())
     .fetch_one(&mut *conn)
     .await?)
 }
@@ -490,7 +491,7 @@ impl DatabaseStore {
         work: SanctionWorkRef,
         at: Option<Timestamp>,
     ) -> Result<SanctionWorkOutcome, ConsignmentError> {
-        let mut locked = BuyerLocked::acquire(self, work.buyer_user_id)
+        let mut locked = BuyerLocked::acquire(self, work.buyer_user_id.as_uuid())
             .await
             .map_err(WriteError::into_application)?;
         let outcome = run_sanction_phases(&mut locked, work, at).await;
@@ -526,7 +527,9 @@ async fn run_sanction_phases(
             })
         })
         .await?;
-    if result.command_id != expected_command_id || result.buyer_user_id != work.buyer_user_id {
+    if result.command_id != expected_command_id
+        || result.buyer_user_id != work.buyer_user_id.as_uuid()
+    {
         return Ok(SanctionWorkOutcome::Inconsistent);
     }
     locked.phase(|tx| Box::pin(finish_apply(tx, work, user_status, expected_command_id, at))).await
@@ -581,7 +584,7 @@ impl SanctionWorkStore for DatabaseStore {
                 Ok(SanctionWorkRef {
                     work_id: row.try_get("id")?,
                     sanction_id: row.try_get("sanction_id")?,
-                    buyer_user_id: row.try_get("buyer_user_id")?,
+                    buyer_user_id: UserId::from_uuid(row.try_get("buyer_user_id")?),
                 })
             })
             .map_err(|error| WriteError::from(error).into_application())

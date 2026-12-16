@@ -29,7 +29,7 @@ use auction_domain::consignment::{
     EnvelopeItemKind, EnvelopeObservation, MAX_OBSERVED_AMOUNT, MAX_OBSERVED_ITEMS,
     MAX_OBSERVED_NAME_BYTES, MAX_OBSERVED_RAW_EID_BYTES, SenderIdentity, valid_observation_text,
 };
-use auction_domain::{CommandId, SettlementWorld, UserId};
+use auction_domain::{CommandId, DeliveryId, SettlementWorld, UserId};
 use auction_integrations::mooglemail::{
     CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, CONSIGNMENT_PARSER_VERSION,
     ConsignmentDetailObservation, ConsignmentListRow, ConsignmentReadOutcome,
@@ -299,7 +299,7 @@ fn target_for(frozen: FrozenMailManifest, fence: u64) -> DispositionTarget {
     DispositionTarget::new(
         Uuid::new_v4(),
         Uuid::new_v4(),
-        Uuid::new_v4(),
+        DeliveryId::from_uuid(Uuid::new_v4()),
         Uuid::new_v4(),
         fence,
         frozen,

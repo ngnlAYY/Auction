@@ -2,6 +2,7 @@
 //!
 //! 维护读取远端页面并记录观察；只有可证明的恢复才同事务迁移投递、资金、履约与审计。
 
+use auction_domain::DeliveryId;
 use auction_time::{TimeDelta, Timestamp};
 use serde_json::Value;
 use uuid::Uuid;
@@ -381,14 +382,14 @@ pub trait MoogleMailboxEvidenceStore: Send + Sync {
     fn record_sweep_attempt_from<'a>(
         &'a self,
         world_id: &'a str,
-        delivery_id: Uuid,
+        delivery_id: DeliveryId,
         start: Option<MoogleMailboxSweepPosition>,
         sweep_id: Uuid,
         failed_fence: Option<i64>,
         oldest_visible: Option<Timestamp>,
     ) -> ApplicationFuture<'a, bool> {
         let _ = (start, sweep_id, failed_fence, oldest_visible);
-        self.record_sweep_attempt(world_id, delivery_id)
+        self.record_sweep_attempt(world_id, delivery_id.as_uuid())
     }
 
     /// 主世界中可能命中本轮可见 Sent 的失败投递，使用同一个持久游标。
@@ -413,7 +414,7 @@ pub trait MoogleMailboxEvidenceStore: Send + Sync {
     /// 在同一轮游标快照下登记失败投递的详情读取机会；兼容旧实现保留原端口回退。
     fn begin_failed_sent_detail_from<'a>(
         &'a self,
-        delivery_id: Uuid,
+        delivery_id: DeliveryId,
         fencing_version: i64,
         entry: Option<&'a MoogleMailboxSentEntry>,
         start: Option<MoogleMailboxSweepPosition>,
@@ -421,7 +422,7 @@ pub trait MoogleMailboxEvidenceStore: Send + Sync {
         oldest_visible: Timestamp,
     ) -> ApplicationFuture<'a, bool> {
         let _ = (start, sweep_id, oldest_visible);
-        self.begin_failed_sent_detail(delivery_id, fencing_version, entry)
+        self.begin_failed_sent_detail(delivery_id.as_uuid(), fencing_version, entry)
     }
 
     /// 记录最近一次完整 Sent 枚举的页数观察；失败只影响告警观察，不阻断恢复。

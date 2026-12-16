@@ -5,6 +5,7 @@ use auction_application::consignment::{
 };
 use auction_application::core::RequestHash;
 use auction_domain::consignment::{ListingSnapshot, ListingState};
+use auction_domain::{CommandId, ConsignmentListingId};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
@@ -353,8 +354,8 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
         for event in &self.events {
             append_event_row(
                 self.tx.connection(),
-                command_id,
-                event.listing_id,
+                CommandId::from_uuid(command_id),
+                ConsignmentListingId::from_uuid(event.listing_id),
                 event.projection.state_version.value(),
                 event.actor,
                 event.event_kind,

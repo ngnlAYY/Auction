@@ -9,7 +9,7 @@ use auction_application::consignment::{
     ReservationReceipt,
 };
 use auction_application::core::RequestHash;
-use auction_domain::UserId;
+use auction_domain::{CommandId, ConsignmentListingId, UserId};
 use sqlx::Row;
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
@@ -26,8 +26,8 @@ use crate::database::consignment::commands::ledger::{
 pub(super) async fn replay_issue_reservation(
     store: &DatabaseStore,
     seller_user_id: UserId,
-    command_id: Uuid,
-    listing_id: Uuid,
+    command_id: CommandId,
+    listing_id: ConsignmentListingId,
     request_hash: RequestHash,
 ) -> Result<Option<ReservationReceipt>, ConsignmentError> {
     if command_id.is_nil() {
@@ -38,10 +38,10 @@ pub(super) async fn replay_issue_reservation(
     }
     replay(
         store,
-        command_id,
+        command_id.as_uuid(),
         DepositActor::PublicUser(seller_user_id),
         DepositOperation::IssueReservation,
-        DepositTarget::Listing(listing_id),
+        DepositTarget::Listing(listing_id.as_uuid()),
         request_hash,
     )
     .await
@@ -51,16 +51,16 @@ pub(super) async fn replay_issue_reservation(
 pub(super) async fn replay_set_operations_hold(
     store: &DatabaseStore,
     admin_actor: &str,
-    command_id: Uuid,
-    listing_id: Uuid,
+    command_id: CommandId,
+    listing_id: ConsignmentListingId,
     request_hash: RequestHash,
 ) -> Result<Option<OperationsHoldReceipt>, ConsignmentError> {
     replay(
         store,
-        command_id,
+        command_id.as_uuid(),
         DepositActor::Admin(admin_actor.to_owned()),
         DepositOperation::AdminDelist,
-        DepositTarget::Listing(listing_id),
+        DepositTarget::Listing(listing_id.as_uuid()),
         request_hash,
     )
     .await
@@ -70,8 +70,8 @@ pub(super) async fn replay_set_operations_hold(
 pub(crate) async fn replay_relist(
     store: &DatabaseStore,
     seller_user_id: UserId,
-    command_id: Uuid,
-    listing_id: Uuid,
+    command_id: CommandId,
+    listing_id: ConsignmentListingId,
     request_hash: RequestHash,
 ) -> Result<Option<RelistReceipt>, ConsignmentError> {
     if command_id.is_nil() {
@@ -82,10 +82,10 @@ pub(crate) async fn replay_relist(
     }
     replay(
         store,
-        command_id,
+        command_id.as_uuid(),
         DepositActor::PublicUser(seller_user_id),
         DepositOperation::Relist,
-        DepositTarget::Listing(listing_id),
+        DepositTarget::Listing(listing_id.as_uuid()),
         request_hash,
     )
     .await

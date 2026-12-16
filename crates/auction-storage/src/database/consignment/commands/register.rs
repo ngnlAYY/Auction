@@ -6,12 +6,12 @@ use auction_application::consignment::{
     ListingCredentialError, ListingOperation, ListingRegistered, RegisterListingCommand,
     RegistrationReplayCrypto, RegistrationSeller,
 };
-use auction_domain::UserId;
 use auction_domain::consignment::{
     FeeBps, ForcedTerminationFacts, ListingEquipmentIdentity, ListingError, ListingNote,
     ListingTransition, ListingTrigger, check_anonymous_listing_history, check_listing_history,
     transition_listing,
 };
+use auction_domain::{ConsignmentListingId, UserId};
 use sqlx::PgConnection;
 
 use super::credentials::{insert_secret, registration_proof};
@@ -222,7 +222,13 @@ async fn execute(
         now,
     )
     .await?;
-    enqueue_lookup(writer.connection(), command.listing_id, command.work_id, now).await?;
+    enqueue_lookup(
+        writer.connection(),
+        ConsignmentListingId::from_uuid(command.listing_id),
+        command.work_id,
+        now,
+    )
+    .await?;
     writer
         .finish_registration_with_collisions(
             proof,

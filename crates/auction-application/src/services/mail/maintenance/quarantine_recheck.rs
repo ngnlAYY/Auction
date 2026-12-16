@@ -3,9 +3,9 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use auction_domain::SettlementWorld;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{EnvelopeObservation, LegacyAuctionOwner, ReleaseKind};
+use auction_domain::{EnvelopeObservationId, SettlementWorld};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -306,7 +306,7 @@ impl QuarantineRecheckService {
                 .release_quarantine_auto(
                     claim.quarantine_id,
                     receipt.quarantine_version,
-                    receipt.observation_id,
+                    EnvelopeObservationId::from_uuid(receipt.observation_id),
                     kind,
                     binding,
                     recheck_fence(&claim),

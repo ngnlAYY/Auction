@@ -351,7 +351,10 @@ async fn postgres_proxy_history_partitions_same_timestamp_bids_by_creation_fact(
         assert_eq!(first_bid.amount, START_PRICE);
         assert_eq!(second.bid.as_ref().map(|bid| bid.amount), second_bid);
 
-        let latest = service.public_user_proxy(lot_id, slow_a).await.expect("读取 A 的最新授权");
+        let latest = service
+            .public_user_proxy(LotId::from_uuid(lot_id), UserId::from_uuid(slow_a))
+            .await
+            .expect("读取 A 的最新授权");
         assert_eq!(latest.as_ref(), Some(second));
 
         service.postgres_pool().close().await;

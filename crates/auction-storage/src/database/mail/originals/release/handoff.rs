@@ -1,6 +1,7 @@
 //! 隔离解除后的原 owner 交接：退件案件与恢复流程都在同一顶层事务内交给旧消费者。
 
 use auction_application::consignment::ConsignmentError;
+use auction_domain::{EnvelopeObservationId, InboundMailId};
 use auction_time::Timestamp;
 use sqlx::Postgres;
 use uuid::Uuid;
@@ -17,17 +18,18 @@ use crate::database::settlement::fulfillment::{
 /// 交还原拍卖退件案件：复用旧消费者的事务内写入链，返回可空义务与原证据引用。
 pub(crate) async fn handoff_return_case_in_tx(
     transaction: &mut TrackedTransaction<'_, Postgres>,
-    return_mail_id: Uuid,
-    observation_id: Uuid,
+    return_mail_id: InboundMailId,
+    observation_id: EnvelopeObservationId,
     now: Timestamp,
 ) -> Result<ReturnCaseHandoff, WriteError> {
     if !observation_matches_inbound(transaction, observation_id, return_mail_id).await? {
         return Err(WriteError::Application(ConsignmentError::Unavailable));
     }
-    let consumption = consume_return_for_mail_in_tx(transaction, return_mail_id, now).await?;
+    let consumption =
+        consume_return_for_mail_in_tx(transaction, return_mail_id.as_uuid(), now).await?;
     Ok(ReturnCaseHandoff {
         obligation_id: consumption.obligation_id,
-        return_evidence_id: return_mail_id,
+        return_evidence_id: return_mail_id.as_uuid(),
     })
 }
 
@@ -55,8 +57,8 @@ impl From<RecoveryHandoffError> for WriteError {
 /// 一致。没有映射时沿用旧直达兼容，不以 Bot UID 缺失拒绝。
 async fn observation_matches_inbound(
     transaction: &mut TrackedTransaction<'_, Postgres>,
-    observation_id: Uuid,
-    return_mail_id: Uuid,
+    observation_id: EnvelopeObservationId,
+    return_mail_id: InboundMailId,
 ) -> Result<bool, WriteError> {
     sqlx::query_scalar(
         "SELECT EXISTS (
@@ -71,8 +73,8 @@ async fn observation_matches_inbound(
                AND (link.bot_uid IS NULL OR link.bot_uid = observation.bot_uid)
          )",
     )
-    .bind(observation_id)
-    .bind(return_mail_id)
+    .bind(observation_id.as_uuid())
+    .bind(return_mail_id.as_uuid())
     .fetch_one(&mut **transaction)
     .await
     .map_err(WriteError::from)
@@ -102,8 +104,8 @@ impl DepositRepository {
         let mut tracked = TrackedTransaction::borrowed(transaction);
         match handoff_return_case_in_tx(
             &mut tracked,
-            return_mail_id,
-            observation_id,
+            InboundMailId::from_uuid(return_mail_id),
+            EnvelopeObservationId::from_uuid(observation_id),
             Timestamp::now(),
         )
         .await

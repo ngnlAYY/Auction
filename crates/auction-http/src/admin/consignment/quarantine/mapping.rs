@@ -13,11 +13,11 @@ use auction_contracts::{
     QuarantineRecheckReceipt, QuarantineReleaseOutcome, QuarantineReleaseReceipt,
     QuarantineReleaseRecord, QuarantineState, QuarantineVersion,
 };
-use auction_domain::SettlementWorld;
 use auction_domain::consignment::ListingState;
 use auction_domain::consignment::deposit::EnvelopeItemKind;
 use auction_domain::consignment::deposit::QuarantineReason as DomainQuarantineReason;
 use auction_domain::consignment::deposit::ReleaseKind;
+use auction_domain::{CommandId, SettlementWorld};
 use uuid::Uuid;
 
 use crate::errors::consignment::{invalid_deposit, unavailable};
@@ -303,12 +303,12 @@ pub(super) fn recheck_dto(
 pub(super) fn release_receipt_dto(
     receipt: ReleaseReceipt,
     quarantine_id: Uuid,
-    command_id: Uuid,
+    command_id: CommandId,
     proposed: QuarantineDecisionKind,
 ) -> Result<QuarantineReleaseReceipt, ConsignmentError> {
     if receipt.quarantine_id != quarantine_id
         || receipt.schema_version != 2
-        || receipt.command_id.as_uuid() != command_id
+        || receipt.command_id.as_uuid() != command_id.as_uuid()
         || release_kind_dto(receipt.decision_kind) != proposed
     {
         return Err(ConsignmentError::OutcomeUnknown);

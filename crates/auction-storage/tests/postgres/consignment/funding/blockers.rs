@@ -1,6 +1,7 @@
 //! 现金退件的 UID 级 opening 阻断：Take 起写同事务建立、只随原资金消费解除、两种锁序下 opening 都看得见。
 
 use auction_application::settlement::{FundingCommitOutcome, FundingError};
+use auction_domain::DeliveryId;
 use auction_domain::consignment::funding::BlockedLeg;
 use auction_domain::consignment::funding::{FundingMode, OpeningBlock};
 use sqlx::PgPool;
@@ -160,7 +161,7 @@ async fn postgres_consignment_funding_block_requires_same_transaction_write_star
         UID.to_owned(),
         id(&intake.intake()),
         BlockedLeg::Refund,
-        id(REFUND_DELIVERY),
+        DeliveryId::from_uuid(id(REFUND_DELIVERY)),
         PRICE,
         FundingMode::RecordOnly,
     )

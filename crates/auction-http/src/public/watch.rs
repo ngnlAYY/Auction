@@ -9,7 +9,7 @@ use auction_contracts::{
     PublicLotWatchResponse, PublicLotWatchesResponse, PublicSetLotWatchRequest,
     PublicSetLotWatchResponse,
 };
-use auction_domain::CommandId;
+use auction_domain::{AuctionId, CommandId, UserId};
 use axum::Json;
 use axum::extract::{ConnectInfo, Path, Request, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
@@ -43,7 +43,10 @@ pub(crate) async fn list_lot_watches(
     let Some(port) = state.watches() else {
         return watch_error(LotWatchError::Unavailable);
     };
-    let watches = match port.list(identity.user_id, auction_id).await {
+    let watches = match port
+        .list(UserId::from_uuid(identity.user_id), AuctionId::from_uuid(auction_id))
+        .await
+    {
         Ok(watches) => watches,
         Err(LotWatchError::Invalid) => return query_rejection().into_response(),
         Err(error) => return watch_error(error),

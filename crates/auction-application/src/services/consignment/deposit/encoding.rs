@@ -4,11 +4,11 @@
 //! UUID 用原 16 字节；非负整数与长度 u64 大端；文本是 u64 字节长度加 UTF-8；可空值单字节
 //! 0/1；时间沿原秒 i64 大端加纳秒 u32 大端。`request_id`、处理时刻与租约 owner 名不入摘要。
 
-use auction_domain::CommandId;
 use auction_domain::consignment::deposit::{
     EnvelopeDecision, EnvelopeItemObservation, ReservationBinding,
 };
 use auction_domain::consignment::{CalendarVersion, OriginalMailKey};
+use auction_domain::{CommandId, DeliveryId};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -239,12 +239,12 @@ pub(super) fn observation_business_key(
 pub(super) fn start_write_business_key(
     decision_id: Uuid,
     action: crate::ports::consignment::DispositionAction,
-    delivery_id: Uuid,
+    delivery_id: DeliveryId,
     fence: u64,
 ) -> Vec<u8> {
     let mut output = decision_id.as_bytes().to_vec();
     write_text(&mut output, action.as_str());
-    output.extend_from_slice(delivery_id.as_bytes());
+    output.extend_from_slice(delivery_id.as_uuid().as_bytes());
     output.extend_from_slice(&fence.to_be_bytes());
     output
 }
@@ -587,7 +587,6 @@ fn write_text(output: &mut Vec<u8>, value: &str) {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::CommandId;
     use auction_domain::SettlementWorld;
     use auction_domain::UserId;
     use auction_domain::consignment::deposit::{
@@ -599,6 +598,7 @@ mod tests {
     use auction_domain::consignment::{
         CalendarVersion, FrozenSeason, ListingEquipmentIdentity, ListingVersion, OriginalMailKey,
     };
+    use auction_domain::{CommandId, DeliveryId};
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
 
@@ -1020,7 +1020,12 @@ mod tests {
         assert_eq!(
             system_command_id(
                 crate::ports::consignment::DepositOperation::StartDispositionWrite,
-                &start_write_business_key(uuid(8), DispositionAction::Take, uuid(9), 7),
+                &start_write_business_key(
+                    uuid(8),
+                    DispositionAction::Take,
+                    DeliveryId::from_uuid(uuid(9)),
+                    7
+                ),
             )
             .as_uuid()
             .to_string(),

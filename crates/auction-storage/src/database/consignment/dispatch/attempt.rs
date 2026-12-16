@@ -12,11 +12,11 @@ use auction_application::consignment::{
 };
 use auction_application::core::lower_hex;
 use auction_application::settlement::MailRuntimeBinding;
-use auction_domain::CommandId;
 use auction_domain::consignment::dispatch::{
     DispatchClaimFacts, WriteStartDecision, WriteStartFacts, WriteStartRejection,
     decide_write_start, dispatch_attempt_id,
 };
+use auction_domain::{CommandId, ConsignmentContractId, DeliveryId, SettlementObligationId};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -172,8 +172,12 @@ pub(super) async fn start_attempt_in_tx(
     if !claim.lease_live {
         return insert_rejection(connection, &ledger, Rejection::LeaseLost).await;
     }
-    if !obligation_dispatch_active(connection, round.key.contract_id, round.key.obligation_id)
-        .await?
+    if !obligation_dispatch_active(
+        connection,
+        ConsignmentContractId::from_uuid(round.key.contract_id),
+        SettlementObligationId::from_uuid(round.key.obligation_id),
+    )
+    .await?
     {
         return insert_rejection(connection, &ledger, Rejection::ActionNotAllowed).await;
     }
@@ -181,8 +185,12 @@ pub(super) async fn start_attempt_in_tx(
         return insert_rejection(connection, &ledger, Rejection::ActionNotAllowed).await;
     }
     // activate 等价点：与起写同一授权规则，保留权利时不登记尝试。
-    if let Some(rejection) =
-        authorize_round_recipient(connection, round.key.obligation_id, delivery_id).await?
+    if let Some(rejection) = authorize_round_recipient(
+        connection,
+        SettlementObligationId::from_uuid(round.key.obligation_id),
+        DeliveryId::from_uuid(delivery_id),
+    )
+    .await?
     {
         return insert_rejection(connection, &ledger, rejection).await;
     }
@@ -262,8 +270,12 @@ pub(super) async fn mark_write_started_in_tx(
     if !lock_listing_and_position(tx.connection(), round.key.contract_id).await? {
         return insert_rejection(tx.connection(), &ledger, Rejection::SourceMismatch).await;
     }
-    if !obligation_dispatch_active(tx.connection(), round.key.contract_id, round.key.obligation_id)
-        .await?
+    if !obligation_dispatch_active(
+        tx.connection(),
+        ConsignmentContractId::from_uuid(round.key.contract_id),
+        SettlementObligationId::from_uuid(round.key.obligation_id),
+    )
+    .await?
     {
         return insert_rejection(tx.connection(), &ledger, Rejection::ActionNotAllowed).await;
     }
@@ -282,9 +294,12 @@ pub(super) async fn mark_write_started_in_tx(
         return insert_rejection(tx.connection(), &ledger, Rejection::ActionNotAllowed).await;
     }
     // 最终 Send 授权点：保留权利（改名、权利非 active、受益人不符）时不发许可、不写起写事实。
-    if let Some(rejection) =
-        authorize_round_recipient(tx.connection(), round.key.obligation_id, round.delivery_id)
-            .await?
+    if let Some(rejection) = authorize_round_recipient(
+        tx.connection(),
+        SettlementObligationId::from_uuid(round.key.obligation_id),
+        DeliveryId::from_uuid(round.delivery_id),
+    )
+    .await?
     {
         return insert_rejection(tx.connection(), &ledger, rejection).await;
     }
@@ -392,13 +407,13 @@ pub(super) async fn mark_write_started_in_tx(
 /// 合同或投递缺失按来源不符失败关闭。起写、登记尝试与首轮衔接共用。
 pub(super) async fn authorize_round_recipient(
     connection: &mut PgConnection,
-    obligation_id: Uuid,
-    delivery_id: Uuid,
+    obligation_id: SettlementObligationId,
+    delivery_id: DeliveryId,
 ) -> Result<Option<Rejection>, WriteError> {
-    lock_send_beneficiary(&mut *connection, obligation_id).await?;
+    lock_send_beneficiary(&mut *connection, obligation_id.as_uuid()).await?;
     let recipient: Option<String> =
         sqlx::query_scalar("SELECT recipient FROM public.deliveries WHERE id = $1 FOR UPDATE")
-            .bind(delivery_id)
+            .bind(delivery_id.as_uuid())
             .fetch_optional(&mut *connection)
             .await?;
     let Some(recipient) = recipient else {
@@ -408,10 +423,10 @@ pub(super) async fn authorize_round_recipient(
         "SELECT 1 FROM public.settlement_obligation_fulfillments
          WHERE obligation_id = $1 FOR UPDATE",
     )
-    .bind(obligation_id)
+    .bind(obligation_id.as_uuid())
     .fetch_optional(&mut *connection)
     .await?;
-    Ok(match authorize_consignment_send(connection, obligation_id, &recipient).await? {
+    Ok(match authorize_consignment_send(connection, obligation_id.as_uuid(), &recipient).await? {
         EntitlementDecision::Authorized => None,
         EntitlementDecision::Retain(_reason) => Some(Rejection::EvidenceUnproven),
         EntitlementDecision::NotConsignment => Some(Rejection::SourceMismatch),
@@ -529,8 +544,12 @@ async fn write_first_start(
     .execute(tx.connection())
     .await?;
     if leg == "original" {
-        advance_position_in_transit(tx.connection(), round.key.contract_id, ledger.command_id)
-            .await?;
+        advance_position_in_transit(
+            tx.connection(),
+            ConsignmentContractId::from_uuid(round.key.contract_id),
+            CommandId::from_uuid(ledger.command_id),
+        )
+        .await?;
     }
     let occurred_at =
         crate::database::consignment::deposit::primitives::database_now(tx.connection()).await?;

@@ -483,7 +483,7 @@ mod tests {
     };
     use auction_config::{AppConfig, DataKeyDomain, Role};
     use auction_domain::consignment::ListingEquipmentIdentity;
-    use auction_domain::{EquipmentId, EquipmentKey};
+    use auction_domain::{ConsignmentListingId, EquipmentId, EquipmentKey};
     use auction_integrations::{EquipmentKeySealer, HvDataConfigurationError, Keyring};
     use auction_jobs::consignment::{ConsignmentLoop, ConsignmentWorker};
     use auction_observability::WorkerResult;
@@ -938,7 +938,7 @@ mod tests {
                     + auction_time::Duration::from_std(request.budget().timeout()).unwrap();
                 let fence = LookupFence::new(
                     Uuid::from_u128(21),
-                    Uuid::from_u128(22),
+                    ConsignmentListingId::from_uuid(Uuid::from_u128(22)),
                     1,
                     1,
                     request.token(),

@@ -6,6 +6,7 @@
 use auction_application::settlement::FundingError;
 use auction_domain::consignment::ListingQuote;
 use auction_domain::consignment::funding::{FeeEarned, FeeReversal, FundingRuleError, reverse_fee};
+use auction_domain::{ConsignmentContractId, SettlementObligationId};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
@@ -20,9 +21,9 @@ use crate::database::settlement::funding::{invalid, storage};
 /// F=0 返回 `None`（无 earned 也无 reversed）；已冲回过返回冲突。调用方已持 UID 账户锁。
 pub(super) async fn write_fee_reversed_in_tx(
     tx: &mut Transaction<'_, Postgres>,
-    contract_id: Uuid,
+    contract_id: ConsignmentContractId,
     quote: ListingQuote,
-    refund_obligation_id: Uuid,
+    refund_obligation_id: SettlementObligationId,
     fee_to_refund_entry: Option<Uuid>,
 ) -> Result<Option<FeeReversal>, FundingError> {
     let rows = sqlx::query(
@@ -30,7 +31,7 @@ pub(super) async fn write_fee_reversed_in_tx(
            FROM public.consignment_fee_facts
            WHERE contract_id=$1"#,
     )
-    .bind(contract_id)
+    .bind(contract_id.as_uuid())
     .fetch_all(&mut **tx)
     .await
     .map_err(storage)?;
@@ -45,7 +46,7 @@ pub(super) async fn write_fee_reversed_in_tx(
             earned = Some((
                 id,
                 FeeEarned {
-                    contract_id,
+                    contract_id: contract_id.as_uuid(),
                     receipt_source_id: row.try_get("receipt_source_id").map_err(storage)?,
                     amount: row.try_get("amount").map_err(storage)?,
                 },
@@ -74,12 +75,12 @@ pub(super) async fn write_fee_reversed_in_tx(
            VALUES ($1, $2, 'reversed', $3, $4, $5, $6, $7)"#,
     )
     .bind(Uuid::new_v4())
-    .bind(contract_id)
+    .bind(contract_id.as_uuid())
     .bind(reversal.amount)
     .bind(reversal.receipt_source_id)
     .bind(fee_entry_id)
     .bind(earned_id)
-    .bind(refund_obligation_id)
+    .bind(refund_obligation_id.as_uuid())
     .execute(&mut **tx)
     .await
     .map_err(storage)?;

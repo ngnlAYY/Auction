@@ -13,7 +13,7 @@ use auction_application::consignment::{
 use auction_application::core::lower_hex;
 use auction_application::mail::zeroize_bytes;
 use auction_domain::consignment::{DepositError, TokenText, format_token, parse_token};
-use auction_domain::{DataKeyDomain, valid_text};
+use auction_domain::{DataKeyDomain, UserId, valid_text};
 use ring::aead;
 use ring::hmac;
 use ring::rand::{SecureRandom, SystemRandom};
@@ -156,7 +156,7 @@ impl ConsignmentSecretSealer {
         &self,
         reservation_id: Uuid,
         generation: u64,
-        seller_user_id: Uuid,
+        seller_user_id: UserId,
         token: &TokenText,
     ) -> Result<ConsignmentSecretEnvelope, ConsignmentSecretError> {
         if reservation_id.is_nil() || generation == 0 || seller_user_id.is_nil() {
@@ -236,7 +236,7 @@ impl ConsignmentSecretOpener {
         &self,
         reservation_id: Uuid,
         generation: u64,
-        seller_user_id: Uuid,
+        seller_user_id: UserId,
         envelope: &ConsignmentSecretEnvelope,
     ) -> Result<TokenText, ConsignmentSecretError> {
         if reservation_id.is_nil() || generation == 0 || seller_user_id.is_nil() {
@@ -324,7 +324,7 @@ impl ReservationSecretCrypto for ConsignmentReservationCrypto {
         let envelope = self.sealer.seal_reservation(
             aad.reservation_id,
             aad.generation,
-            aad.seller_user_id,
+            UserId::from_uuid(aad.seller_user_id),
             token,
         )?;
         SealedReservationSecret::new(
@@ -349,7 +349,7 @@ impl ReservationSecretCrypto for ConsignmentReservationCrypto {
         Ok(self.opener.open_reservation(
             aad.reservation_id,
             aad.generation,
-            aad.seller_user_id,
+            UserId::from_uuid(aad.seller_user_id),
             &envelope,
         )?)
     }
@@ -417,12 +417,12 @@ impl Drop for SensitiveBytes {
     }
 }
 
-fn reservation_aad(reservation_id: Uuid, generation: u64, seller_user_id: Uuid) -> Vec<u8> {
+fn reservation_aad(reservation_id: Uuid, generation: u64, seller_user_id: UserId) -> Vec<u8> {
     let mut aad = Vec::with_capacity(RESERVATION_AAD.len() + 32);
     aad.extend_from_slice(RESERVATION_AAD);
     aad.extend_from_slice(reservation_id.as_bytes());
     aad.extend_from_slice(&generation.to_be_bytes());
-    aad.extend_from_slice(seller_user_id.as_bytes());
+    aad.extend_from_slice(seller_user_id.as_uuid().as_bytes());
     aad
 }
 
@@ -484,7 +484,7 @@ mod tests {
     use std::sync::Arc;
 
     use auction_application::consignment::{ReservationSecretAad, ReservationSecretCrypto};
-    use auction_domain::DataKeyDomain;
+    use auction_domain::{DataKeyDomain, UserId};
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
     use uuid::Uuid;
 
@@ -555,23 +555,29 @@ mod tests {
         let token = auction_domain::consignment::format_token([7_u8; 32]);
         let reservation_id = Uuid::from_u128(11);
         let seller_id = Uuid::from_u128(12);
-        let envelope =
-            sealer.seal_reservation(reservation_id, 3, seller_id, &token).expect("封装备预约");
+        let envelope = sealer
+            .seal_reservation(reservation_id, 3, UserId::from_uuid(seller_id), &token)
+            .expect("封装备预约");
         assert_eq!(envelope.nonce().len(), 12);
         assert_eq!(envelope.encryption_key_id(), "fixture-consign-key");
         assert_eq!(
             opener
-                .open_reservation(reservation_id, 3, seller_id, &envelope)
+                .open_reservation(reservation_id, 3, UserId::from_uuid(seller_id), &envelope)
                 .expect("打开预约")
                 .as_str(),
             token.as_str()
         );
         assert_eq!(
-            opener.open_reservation(reservation_id, 4, seller_id, &envelope),
+            opener.open_reservation(reservation_id, 4, UserId::from_uuid(seller_id), &envelope),
             Err(ConsignmentSecretError::Decryption)
         );
         assert_eq!(
-            opener.open_reservation(reservation_id, 3, Uuid::from_u128(13), &envelope),
+            opener.open_reservation(
+                reservation_id,
+                3,
+                UserId::from_uuid(Uuid::from_u128(13)),
+                &envelope
+            ),
             Err(ConsignmentSecretError::Decryption)
         );
         let wrong_domain = ConsignmentSecretOpener::new(Arc::new(Keyring::single(
@@ -579,7 +585,12 @@ mod tests {
             Arc::clone(&key),
         )));
         assert_eq!(
-            wrong_domain.open_reservation(reservation_id, 3, seller_id, &envelope),
+            wrong_domain.open_reservation(
+                reservation_id,
+                3,
+                UserId::from_uuid(seller_id),
+                &envelope
+            ),
             Err(ConsignmentSecretError::WrongDomain)
         );
 
@@ -714,7 +725,12 @@ mod tests {
             let keyring = Arc::new(Keyring::single(wrong_domain, Arc::clone(&key)));
             let sealer = ConsignmentSecretSealer::from_keyring(&keyring);
             assert_eq!(
-                sealer.seal_reservation(Uuid::from_u128(1), 1, Uuid::from_u128(2), &token),
+                sealer.seal_reservation(
+                    Uuid::from_u128(1),
+                    1,
+                    UserId::from_uuid(Uuid::from_u128(2)),
+                    &token
+                ),
                 Err(ConsignmentSecretError::WrongDomain)
             );
             assert_eq!(

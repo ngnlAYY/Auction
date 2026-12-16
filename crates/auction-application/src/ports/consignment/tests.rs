@@ -6,7 +6,9 @@ use auction_domain::consignment::{
     FeeBps, ListingEquipmentIdentity, ListingError, ListingMode, ListingPrice, ListingReason,
     ListingState, ListingVersion,
 };
-use auction_domain::{CommandId, EquipmentId, EquipmentKey, EquipmentKeyEnvelope, UserId};
+use auction_domain::{
+    CommandId, ConsignmentListingId, EquipmentId, EquipmentKey, EquipmentKeyEnvelope, UserId,
+};
 use auction_time::Timestamp;
 use uuid::{Uuid, uuid};
 
@@ -612,7 +614,9 @@ fn wrapped_credentials_check_shape_compare_and_redact() {
 
 #[test]
 fn lookup_fence_and_claim_budget_reject_invalid_shapes() {
-    let fence = LookupFence::new(WORK_ID, LISTING_ID, 1, 7, FAKE_TOKEN).fixture();
+    let fence =
+        LookupFence::new(WORK_ID, ConsignmentListingId::from_uuid(LISTING_ID), 1, 7, FAKE_TOKEN)
+            .fixture();
     assert_eq!(
         (fence.work_id(), fence.listing_id(), fence.generation(), fence.fence(), fence.token()),
         (WORK_ID, LISTING_ID, 1, 7, FAKE_TOKEN)
@@ -628,7 +632,13 @@ fn lookup_fence_and_claim_budget_reject_invalid_shapes() {
         (WORK_ID, LISTING_ID, 1, 1, Uuid::nil()),
     ] {
         assert_eq!(
-            LookupFence::new(work_id, listing_id, generation, fence, token),
+            LookupFence::new(
+                work_id,
+                ConsignmentListingId::from_uuid(listing_id),
+                generation,
+                fence,
+                token
+            ),
             Err(ConsignmentError::Unavailable)
         );
     }
@@ -679,7 +689,8 @@ fn lookup_claim_and_progress_enforce_attempt_boundaries() {
 
 fn lookup_claim(epoch: u64, attempt: u8) -> Result<ListingLookupClaim, ConsignmentError> {
     ListingLookupClaim::new(
-        LookupFence::new(WORK_ID, LISTING_ID, 1, 7, FAKE_TOKEN).fixture(),
+        LookupFence::new(WORK_ID, ConsignmentListingId::from_uuid(LISTING_ID), 1, 7, FAKE_TOKEN)
+            .fixture(),
         identity(),
         epoch,
         attempt,

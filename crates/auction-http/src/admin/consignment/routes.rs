@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use auction_application::consignment::ConsignmentError;
-use auction_domain::CommandId;
+use auction_domain::{CommandId, ConsignmentListingId};
 use axum::body::Body;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{ConnectInfo, Path, State};
@@ -47,11 +47,14 @@ pub(super) async fn delist<S: AdminConsignmentState>(
     // 默认由处理器先到期并返回 503 outcome_unknown。若外层 HTTP 边界先到期，则返回 504 timeout。
     // 两种响应对写请求都表示结果未知，只能以原命令 ID 和原参数重试。
     let result = match tokio::time::timeout(DELIST_TIMEOUT, command).await {
-        Ok(Ok(closed)) => {
-            mapping::closed(closed, input.command_id, listing_id, input.expected_version)
-                .and_then(|receipt| ok("挂单已下架", receipt))
-                .or(Err(ConsignmentError::OutcomeUnknown))
-        }
+        Ok(Ok(closed)) => mapping::closed(
+            closed,
+            CommandId::from_uuid(input.command_id),
+            ConsignmentListingId::from_uuid(listing_id),
+            input.expected_version,
+        )
+        .and_then(|receipt| ok("挂单已下架", receipt))
+        .or(Err(ConsignmentError::OutcomeUnknown)),
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => {
             diagnostics::warn_plain(

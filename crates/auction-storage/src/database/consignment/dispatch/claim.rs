@@ -16,6 +16,7 @@
 use std::collections::BTreeSet;
 
 use auction_application::consignment::{ConsignmentError, DispatchWorkClaim};
+use auction_domain::SettlementObligationId;
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::Row;
@@ -211,7 +212,7 @@ impl DatabaseStore {
                 // 不变量 6：轮与投递载荷不是同一封，不能派发；转人工对账、不自动重试。
                 manual_reconcile_in_transaction(
                     &mut transaction,
-                    obligation_id,
+                    SettlementObligationId::from_uuid(obligation_id),
                     &execution_state,
                     next_state_version,
                     claim_token,

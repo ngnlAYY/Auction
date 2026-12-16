@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use auction_application::consignment::{WithdrawDepositCommand, WithdrawDepositReceipt};
 use auction_domain::consignment::ListingState;
+use auction_domain::{CommandId, ConsignmentContractId, ConsignmentListingId, EquipmentId};
 use auction_time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -46,8 +47,8 @@ pub(super) struct SaleWithdrawal<'a> {
 pub(super) async fn recall_to_custody(
     connection: &mut PgConnection,
     position: &WithdrawalPosition,
-    sale_contract_id: Uuid,
-    command_id: Uuid,
+    sale_contract_id: ConsignmentContractId,
+    command_id: CommandId,
     listing: (Uuid, u64),
     now: Timestamp,
 ) -> Result<i64, WriteError> {
@@ -60,11 +61,11 @@ pub(super) async fn recall_to_custody(
     )
     .bind(position.position_id)
     .bind(version)
-    .bind(command_id)
+    .bind(command_id.as_uuid())
     .bind(listing.0)
     .bind(i64::try_from(listing.1)?)
     .bind(now)
-    .bind(sale_contract_id)
+    .bind(sale_contract_id.as_uuid())
     .execute(&mut *connection)
     .await?;
     let moved = sqlx::query(
@@ -154,8 +155,8 @@ pub(super) async fn withdraw_after_sale(
         version = recall_to_custody(
             writer.connection(),
             position,
-            request.sale_contract_id,
-            command_id,
+            ConsignmentContractId::from_uuid(request.sale_contract_id),
+            CommandId::from_uuid(command_id),
             (current.listing_id, current.snapshot.state_version.value()),
             now,
         )
@@ -209,10 +210,10 @@ pub(super) async fn withdraw_after_sale(
     .await?;
     let receipt = WithdrawDepositReceipt::withdrawal_accepted(
         command.command_id,
-        current.listing_id,
+        ConsignmentListingId::from_uuid(current.listing_id),
         projection.state_version,
-        contract_id,
-        position.equipment_id,
+        ConsignmentContractId::from_uuid(contract_id),
+        EquipmentId::from_uuid(position.equipment_id),
     );
     writer.finish(receipt.clone(), now).await?;
     Ok(receipt)

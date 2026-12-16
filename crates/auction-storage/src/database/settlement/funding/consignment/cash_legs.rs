@@ -8,6 +8,7 @@ use auction_application::settlement::{
     CashLeg, CashPhase, CashReceipt, FundingError, FundingMutation, SettleCash,
     SettlementInternalEvidenceSnapshot,
 };
+use auction_domain::{ConsignmentContractId, DeliveryId, SettlementObligationId};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
@@ -333,7 +334,12 @@ async fn bind_round(
     }
     // 世界与收款腿互校：载体本金腿的义务必须是其世界对应的载体付款腿（与 `CertifyCod::check_leg` 同源）。
     if command.leg == CashLeg::CarrierPrincipal {
-        checked_payment_leg(tx, command.obligation_id, command.contract_id).await?;
+        checked_payment_leg(
+            tx,
+            SettlementObligationId::from_uuid(command.obligation_id),
+            ConsignmentContractId::from_uuid(command.contract_id),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -412,7 +418,8 @@ async fn reserve(
     if reserved.rows_affected() != 1 {
         return Err(FundingError::Unavailable);
     }
-    record_delivery_binding(tx, account, command.delivery_id, row.id).await?;
+    record_delivery_binding(tx, account, DeliveryId::from_uuid(command.delivery_id), row.id)
+        .await?;
     state_entry(tx, uid, moved, row.id, command.amount, "reserve").await?;
     Ok(true)
 }

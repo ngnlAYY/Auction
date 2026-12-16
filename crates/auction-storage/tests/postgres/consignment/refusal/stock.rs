@@ -5,6 +5,7 @@
 //! 合同经合同图写端、返回事实经获证写端、载体本金经资金端口的测试入口造出，不卸触发器、不放宽约束。
 
 use auction_application::settlement::{CashLeg, CashPhase, FundingError, SettleCash};
+use auction_domain::DeliveryId;
 use auction_domain::consignment::funding::{BlockedLeg, FundingMode, OpeningBlock};
 use auction_domain::consignment::refusal::{
     Deliverability, PendingReason, Qualification, RefusalKind,
@@ -166,7 +167,7 @@ pub async fn seed_isekai_sanction(
         UID.to_owned(),
         third_intake_id,
         BlockedLeg::CarrierPrincipal,
-        Uuid::parse_str(&delivery).expect("原载体投递"),
+        DeliveryId::from_uuid(Uuid::parse_str(&delivery).expect("原载体投递")),
         1,
         FundingMode::StrictCash,
     )

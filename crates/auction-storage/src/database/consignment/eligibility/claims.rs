@@ -4,6 +4,7 @@
 //! 投影触发器会再核对预约/position/事件是否来自同一顶层事务。
 
 use auction_domain::consignment::ListingEquipmentIdentity;
+use auction_domain::{CommandId, ConsignmentListingId, ConsignmentPositionId};
 use auction_time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -81,7 +82,7 @@ pub(crate) async fn transfer_to_position(
     connection: &mut PgConnection,
     identity: &ListingEquipmentIdentity,
     reservation_id: Uuid,
-    position_id: Uuid,
+    position_id: ConsignmentPositionId,
     now: Timestamp,
 ) -> Result<(), WriteError> {
     let result = sqlx::query(
@@ -94,7 +95,7 @@ pub(crate) async fn transfer_to_position(
     .bind(identity.world_id())
     .bind(identity.external_equipment_id())
     .bind(reservation_id)
-    .bind(position_id)
+    .bind(position_id.as_uuid())
     .bind(now)
     .execute(connection)
     .await?;
@@ -113,8 +114,8 @@ pub(crate) async fn transfer_to_position(
 /// 预约、令牌密文与实物强占用同事务释放，任何一步失败都由外层回滚。
 pub(crate) async fn cancel_active_reservations(
     conn: &mut PgConnection,
-    listing_id: Uuid,
-    command_id: Uuid,
+    listing_id: ConsignmentListingId,
+    command_id: CommandId,
     now: Timestamp,
 ) -> Result<(), WriteError> {
     // 只取实物身份；卖家列自 000138 起可空（匿名非寄售挂单没有账户），此处从未使用它。
@@ -122,14 +123,14 @@ pub(crate) async fn cancel_active_reservations(
         "SELECT world_id, external_equipment_id
          FROM public.consignment_listings WHERE id = $1",
     )
-    .bind(listing_id)
+    .bind(listing_id.as_uuid())
     .fetch_one(&mut *conn)
     .await?;
     let reservation_ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM public.consignment_deposit_reservations
          WHERE listing_id = $1 AND state = 'active' ORDER BY id FOR UPDATE",
     )
-    .bind(listing_id)
+    .bind(listing_id.as_uuid())
     .fetch_all(&mut *conn)
     .await?;
     if reservation_ids.is_empty() {
@@ -145,7 +146,7 @@ pub(crate) async fn cancel_active_reservations(
         )
         .bind(reservation_id)
         .bind(now)
-        .bind(command_id)
+        .bind(command_id.as_uuid())
         .execute(&mut *conn)
         .await?;
         // 不变量 7：取消后的预约码不能继续被读取或重放为寄件指引。

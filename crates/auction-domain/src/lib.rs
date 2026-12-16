@@ -40,9 +40,10 @@ pub use equipment::{
 };
 pub use errors::DomainError;
 pub use identity::{
-    AuctionId, BidId, CommandId, ConsignmentContractId, EquipmentId, LotId, ProxyAuthorizationId,
-    SettlementId, SubmissionId, UserId, deterministic_uuid, legacy_natural_key_uuid,
-    legacy_worker_uuid,
+    AuctionId, BidId, CommandId, ConsignmentContractId, ConsignmentListingId,
+    ConsignmentPositionId, DeliveryId, EnvelopeObservationId, EquipmentId, InboundMailId, LotId,
+    ProxyAuthorizationId, SettlementId, SettlementObligationId, SettlementRecoveryId, SubmissionId,
+    UserId, deterministic_uuid, legacy_natural_key_uuid, legacy_worker_uuid,
 };
 pub use keys::DataKeyDomain;
 pub use proxy::{

@@ -6,6 +6,7 @@ use auction_application::admin::{
     AdminCredentialImportWrite, AdminCredentialMutationWrite, AdminCredentialStatus,
 };
 use auction_application::core::{ApplicationError, RequestHash, TransactionFailure};
+use auction_domain::CommandId;
 use uuid::Uuid;
 
 use super::errors::admin_error;
@@ -79,7 +80,7 @@ pub(super) async fn import_postgres(
             let result = credential_result(credential)?;
             insert_command(
                 &mut transaction,
-                write.command_id,
+                CommandId::from_uuid(write.command_id),
                 AdminCredentialCommandKind::Import,
                 write.request_hash,
                 write.credential_id,
@@ -89,7 +90,7 @@ pub(super) async fn import_postgres(
             .await?;
             insert_audit(
                 &mut transaction,
-                write.command_id,
+                CommandId::from_uuid(write.command_id),
                 AdminCredentialCommandKind::Import,
                 write.credential_id,
                 CredentialAuditContext {
@@ -180,7 +181,7 @@ pub(super) async fn mutate_postgres(
             let result = credential_result(credential)?;
             insert_command(
                 &mut transaction,
-                write.command_id,
+                CommandId::from_uuid(write.command_id),
                 write.action,
                 write.request_hash,
                 write.credential_id,
@@ -190,7 +191,7 @@ pub(super) async fn mutate_postgres(
             .await?;
             insert_audit(
                 &mut transaction,
-                write.command_id,
+                CommandId::from_uuid(write.command_id),
                 write.action,
                 write.credential_id,
                 CredentialAuditContext {
@@ -251,7 +252,7 @@ pub(super) async fn delete_postgres(
             let result = deleted_result(deleted)?;
             insert_command(
                 &mut transaction,
-                write.command_id,
+                CommandId::from_uuid(write.command_id),
                 AdminCredentialCommandKind::Delete,
                 write.request_hash,
                 write.credential_id,
@@ -261,7 +262,7 @@ pub(super) async fn delete_postgres(
             .await?;
             insert_audit(
                 &mut transaction,
-                write.command_id,
+                CommandId::from_uuid(write.command_id),
                 AdminCredentialCommandKind::Delete,
                 write.credential_id,
                 CredentialAuditContext {

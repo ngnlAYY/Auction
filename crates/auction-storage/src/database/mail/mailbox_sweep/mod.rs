@@ -13,7 +13,7 @@ use auction_application::mail::{
     MailScanPageObservation, MoogleMailboxEvidenceStore, MoogleMailboxFailedSendSlot,
     MoogleMailboxSentEntry, MoogleMailboxSweepBatch, MoogleMailboxSweepPosition,
 };
-use auction_domain::SettlementReturnTakeUnknownReason;
+use auction_domain::{DeliveryId, SettlementReturnTakeUnknownReason};
 use auction_time::Timestamp;
 use serde_json::Value;
 use uuid::Uuid;
@@ -61,7 +61,7 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
     fn record_sweep_attempt_from<'a>(
         &'a self,
         world_id: &'a str,
-        delivery_id: Uuid,
+        delivery_id: DeliveryId,
         start: Option<MoogleMailboxSweepPosition>,
         sweep_id: Uuid,
         failed_fence: Option<i64>,
@@ -79,7 +79,7 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
             record_sweep_attempt(
                 self.pool(),
                 world_id,
-                delivery_id,
+                delivery_id.as_uuid(),
                 start,
                 Some(sweep_id),
                 failed_fence,
@@ -123,7 +123,7 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
     }
     fn begin_failed_sent_detail_from<'a>(
         &'a self,
-        delivery_id: Uuid,
+        delivery_id: DeliveryId,
         fencing_version: i64,
         entry: Option<&'a MoogleMailboxSentEntry>,
         start: Option<MoogleMailboxSweepPosition>,
@@ -142,7 +142,7 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
             }
             failed_sent::begin_detail_from(
                 self.pool(),
-                delivery_id,
+                delivery_id.as_uuid(),
                 fencing_version,
                 entry,
                 start,

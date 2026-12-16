@@ -12,7 +12,6 @@ use auction_application::consignment::{
     ReleaseQuarantineCommand, ReleaseReceipt,
 };
 use auction_application::core::lower_hex;
-use auction_domain::SettlementWorld;
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{
     EnvelopeDecision, EnvelopeItemKind, EnvelopeObservation, EnvelopeRoute, LockedEnvelopeFacts,
@@ -21,6 +20,7 @@ use auction_domain::consignment::deposit::{
 use auction_domain::consignment::{
     ListingEquipmentIdentity, ListingVersion, OriginalMailKey, check_listing_history,
 };
+use auction_domain::{CommandId, EnvelopeObservationId, SettlementWorld};
 use auction_time::Timestamp;
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
@@ -174,8 +174,8 @@ pub(crate) async fn decide_envelope_in_tx(
                 writer.connection(),
                 key,
                 decision_id,
-                stored.observation_id,
-                command_id,
+                EnvelopeObservationId::from_uuid(stored.observation_id),
+                CommandId::from_uuid(command_id),
                 kind,
                 None,
                 now,
@@ -186,8 +186,8 @@ pub(crate) async fn decide_envelope_in_tx(
                 key,
                 decision_id,
                 kind,
-                stored.observation_id,
-                command_id,
+                EnvelopeObservationId::from_uuid(stored.observation_id),
+                CommandId::from_uuid(command_id),
                 now,
             )
             .await?;
@@ -463,7 +463,7 @@ pub(super) async fn persist_quarantine(
     key: &OriginalMailKey,
     quarantine_id: Uuid,
     decision_id: Uuid,
-    initial_observation_id: Uuid,
+    initial_observation_id: EnvelopeObservationId,
     reason: QuarantineReason,
     metadata: &QuarantineMetadata,
     now: Timestamp,
@@ -485,11 +485,12 @@ pub(super) async fn persist_quarantine(
     .bind(now)
     .execute(&mut *connection)
     .await?;
-    let linked_remote = linked_remote_id(quarantine_id, initial_observation_id.as_bytes());
+    let linked_remote =
+        linked_remote_id(quarantine_id, initial_observation_id.as_uuid().as_bytes());
     observations::write_observation_in_tx(
         connection,
         observations::ObservationWrite::Copy {
-            source_id: initial_observation_id,
+            source_id: initial_observation_id.as_uuid(),
             observation_id: Uuid::new_v4(),
             remote_observation_id: &linked_remote,
             quarantine_id,

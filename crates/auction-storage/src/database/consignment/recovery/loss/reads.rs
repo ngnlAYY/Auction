@@ -3,6 +3,7 @@
 //! 只读原语不写任何表；卖家视图按卖家过滤，非本人与不存在不可区分（调用方统一 404）。
 //! 视图不含装备 key、URL、证据原文或任何金额字段（不变量 6、7）。
 
+use auction_domain::{ConsignmentPositionId, UserId};
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -76,8 +77,8 @@ pub struct AdminLossCaseView {
 /// 卖家按 position 查本人的损失案件；非本人或没有案件返回 `None`。
 pub(crate) async fn seller_loss_case(
     pool: &TrackedPool<Postgres>,
-    seller_user_id: Uuid,
-    position_id: Uuid,
+    seller_user_id: UserId,
+    position_id: ConsignmentPositionId,
 ) -> Result<Option<SellerLossCaseView>, WriteError> {
     let row = sqlx::query(
         "SELECT c.position_id, c.case_id, o.outcome, r.recorded_at, r.receipt_id
@@ -89,8 +90,8 @@ pub(crate) async fn seller_loss_case(
          JOIN public.consignment_loss_receipts AS r ON r.outcome_id = o.outcome_id
          WHERE c.position_id = $1 AND c.seller_user_id = $2",
     )
-    .bind(position_id)
-    .bind(seller_user_id)
+    .bind(position_id.as_uuid())
+    .bind(seller_user_id.as_uuid())
     .fetch_optional(pool)
     .await?;
     row.map(|row| {

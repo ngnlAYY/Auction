@@ -11,6 +11,7 @@ use auction_application::consignment::{
 use auction_application::mail::{DispositionManifest, DispositionManifestAttachment};
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{EnvelopeDecision, ReturnManifest};
+use auction_domain::{CommandId, EnvelopeObservationId};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
@@ -260,8 +261,8 @@ pub(crate) async fn insert_initial_decision(
     connection: &mut PgConnection,
     key: &OriginalMailKey,
     decision_id: Uuid,
-    observation_id: Uuid,
-    command_id: Uuid,
+    observation_id: EnvelopeObservationId,
+    command_id: CommandId,
     kind: &str,
     quarantine_id: Option<Uuid>,
     now: Timestamp,
@@ -277,8 +278,8 @@ pub(crate) async fn insert_initial_decision(
     .bind(columns.world_id)
     .bind(columns.external_mid)
     .bind(decision_id)
-    .bind(observation_id)
-    .bind(command_id)
+    .bind(observation_id.as_uuid())
+    .bind(command_id.as_uuid())
     .bind(kind)
     .bind(quarantine_id)
     .bind(now)
@@ -293,8 +294,8 @@ pub(crate) async fn insert_final_decision(
     key: &OriginalMailKey,
     decision_id: Uuid,
     kind: &str,
-    observation_id: Uuid,
-    command_id: Uuid,
+    observation_id: EnvelopeObservationId,
+    command_id: CommandId,
     now: Timestamp,
 ) -> Result<(), WriteError> {
     let columns = MailKeyColumns::from_key(key);
@@ -309,8 +310,8 @@ pub(crate) async fn insert_final_decision(
     .bind(columns.external_mid)
     .bind(decision_id)
     .bind(kind)
-    .bind(observation_id)
-    .bind(command_id)
+    .bind(observation_id.as_uuid())
+    .bind(command_id.as_uuid())
     .bind(now)
     .execute(&mut *connection)
     .await?;
@@ -460,7 +461,7 @@ pub(crate) async fn append_observation_port(
                         input.command_id,
                         input.quarantine_id,
                         first_version,
-                        row.try_get("id")?,
+                        EnvelopeObservationId::from_uuid(row.try_get("id")?),
                         digest,
                     );
                     let _ = writer.finish(receipt.clone(), now).await?;
@@ -484,7 +485,7 @@ pub(crate) async fn append_observation_port(
                         input.command_id,
                         input.quarantine_id,
                         version,
-                        row.try_get("id")?,
+                        EnvelopeObservationId::from_uuid(row.try_get("id")?),
                         digest,
                     );
                     let _ = writer.finish(receipt.clone(), now).await?;
@@ -537,7 +538,7 @@ pub(crate) async fn append_observation_port(
                     input.command_id,
                     input.quarantine_id,
                     next_version,
-                    linked_observation,
+                    EnvelopeObservationId::from_uuid(linked_observation),
                     stored.manifest_digest,
                 );
                 let _ = writer.finish(receipt.clone(), now).await?;

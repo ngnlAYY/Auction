@@ -5,8 +5,8 @@
 use auction_application::core::{RepositoryError, RequestHash};
 use auction_application::recovery::RecoveryPaymentDefault;
 use auction_domain::{
-    CommandId, PaymentDefaultFacts, RecoveryPolicy, SettlementId, deterministic_uuid,
-    payment_default_due_at,
+    CommandId, PaymentDefaultFacts, RecoveryPolicy, SettlementId, SettlementRecoveryId,
+    deterministic_uuid, payment_default_due_at,
 };
 use auction_time::Timestamp;
 use serde::Serialize;
@@ -350,7 +350,7 @@ where
     if let RecallClosure::ReturnRecorded { return_external_mail_id } = closure {
         settle_unknown_recall_delivery(
             transaction,
-            recovery_id,
+            SettlementRecoveryId::from_uuid(recovery_id),
             action_id,
             return_external_mail_id,
             observed_at,
@@ -382,7 +382,7 @@ where
 /// 领取失效，并追加 `delivery.succeed` 审计，原先的未知结论保留在既有审计里（不变量 8）。
 async fn settle_unknown_recall_delivery(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
-    recovery_id: Uuid,
+    recovery_id: SettlementRecoveryId,
     action_id: Uuid,
     return_external_mail_id: &str,
     observed_at: Timestamp,
@@ -416,7 +416,7 @@ async fn settle_unknown_recall_delivery(
                      delivery.attempt_count"#,
     )
     .bind(action_id)
-    .bind(recovery_id)
+    .bind(recovery_id.as_uuid())
     .bind(return_external_mail_id)
     .bind(observed_at)
     .bind(RETURN_RECORDED_DELIVERY_PROOF)

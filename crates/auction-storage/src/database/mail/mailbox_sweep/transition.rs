@@ -6,6 +6,7 @@
 use auction_application::delivery::{
     DeliverySendCredentialBinding, DeliverySendExpectation, DeliveryTakeExpectation,
 };
+use auction_domain::{DeliveryId, SettlementObligationId};
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::Postgres;
@@ -14,6 +15,7 @@ use uuid::Uuid;
 use super::error::RecoveryError;
 use super::recovery;
 use crate::database::TrackedPool;
+use crate::database::TrackedTransaction;
 use crate::database::delivery::audit::{
     DeliveryAudit, RELEASE, SUCCEED, append as append_delivery_audit,
 };
@@ -276,10 +278,7 @@ async fn persist_transition_once(
         .await?;
     }
     if origin_kind == "settlement" && matches!(update, RecoveryUpdate::Send(..)) {
-        let obligation_id =
-            Uuid::parse_str(&origin_id).map_err(|_: uuid::Error| RecoveryError::Rejected)?;
-        recovery::resume_settlement_send(&mut tx, obligation_id, delivery_id, "manual_reconcile")
-            .await?;
+        resume_settlement_origin(&mut tx, &origin_id, DeliveryId::from_uuid(delivery_id)).await?;
     }
     let resumed_action = if recovery_send {
         crate::database::recovery::commands::resume_after_delivery_proof(&mut tx, delivery_id)
@@ -335,4 +334,17 @@ async fn persist_transition_once(
     .await?;
     tx.commit().await?;
     Ok(true)
+}
+
+/// 人工对账确认已寄出的结算投递：来源标识必须是义务 UUID，否则拒绝（不变量 6），再续上结算寄送。
+async fn resume_settlement_origin(
+    tx: &mut TrackedTransaction<'_, Postgres>,
+    origin_id: &str,
+    delivery_id: DeliveryId,
+) -> Result<(), RecoveryError> {
+    let obligation_id =
+        Uuid::parse_str(origin_id).map_err(|_: uuid::Error| RecoveryError::Rejected)?;
+    let obligation_id = SettlementObligationId::from_uuid(obligation_id);
+    recovery::resume_settlement_send(tx, obligation_id, delivery_id, "manual_reconcile").await?;
+    Ok(())
 }

@@ -24,6 +24,7 @@ use auction_application::settlement::{
     SettleAuctionCommand, SettlementCommandPort, SettlementWorkStore,
     settlement_complete_request_hash,
 };
+use auction_domain::AuctionId;
 use auction_storage::{
     DatabaseAuctionLifecycleCommands, DatabaseCompetitionCommands, DatabaseSettlementCommands,
     DatabaseStore,
@@ -91,7 +92,7 @@ async fn settle_through_ports(service: &DatabaseStore, seeded: &LiveAuction) -> 
         due_at: claim.due_at,
         now: claim.due_at,
         request_hash: settlement_complete_request_hash(
-            seeded.auction_id,
+            AuctionId::from_uuid(seeded.auction_id),
             claim.workflow_id,
             claim.due_at,
         )

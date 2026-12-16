@@ -6,6 +6,7 @@ use auction_application::settlement::{CodLeg, FundingError};
 use auction_domain::consignment::funding::{
     FundingMode, FundingRuleError, PrincipalConclusion, resolve_principal_conclusion,
 };
+use auction_domain::{ConsignmentContractId, SettlementObligationId};
 use sqlx::Postgres;
 use uuid::Uuid;
 
@@ -51,7 +52,12 @@ pub(crate) async fn record_principal_fact_in_tx(
     fact: &PrincipalFact,
 ) -> Result<bool, FundingError> {
     // 世界与收款腿互校走 `check_leg` 同源规则；本金只属于载体腿，原件腿的付款没有载体本金。
-    let leg = checked_payment_leg(tx, fact.carrier_obligation_id, fact.contract_id).await?;
+    let leg = checked_payment_leg(
+        tx,
+        SettlementObligationId::from_uuid(fact.carrier_obligation_id),
+        ConsignmentContractId::from_uuid(fact.contract_id),
+    )
+    .await?;
     if leg != CodLeg::Carrier {
         return Err(FundingError::Invalid);
     }

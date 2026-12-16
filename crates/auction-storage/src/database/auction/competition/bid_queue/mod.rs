@@ -26,6 +26,7 @@ use std::{
 };
 
 use auction_application::core::CompetitionTransactionError;
+use auction_domain::{AuctionId, LotId};
 use auction_observability::{BidQueueOutcome, BidQueueWaitStage};
 use sqlx::{Postgres, Row};
 use tokio::sync::Mutex as AsyncMutex;
@@ -239,7 +240,7 @@ impl AuctionBidQueue {
                 .await
                 .map_err(map_sql_error)?;
         if let Some(auction_id) = auction_id {
-            self.remember_auction(lot_id, auction_id);
+            self.remember_auction(LotId::from_uuid(lot_id), AuctionId::from_uuid(auction_id));
         }
         Ok(auction_id)
     }
@@ -252,12 +253,12 @@ impl AuctionBidQueue {
             .copied()
     }
 
-    fn remember_auction(&self, lot_id: Uuid, auction_id: Uuid) {
+    fn remember_auction(&self, lot_id: LotId, auction_id: AuctionId) {
         let mut cache = self.lot_auctions.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if cache.len() >= LOT_AUCTION_HINT_CAPACITY {
             cache.clear();
         }
-        cache.insert(lot_id, auction_id);
+        cache.insert(lot_id.as_uuid(), auction_id.as_uuid());
     }
 
     fn gate(&self, auction_id: Uuid) -> Arc<AsyncMutex<()>> {

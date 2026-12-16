@@ -15,7 +15,7 @@ use auction_domain::consignment::deposit::{
     ReservationState, SenderIdentity,
 };
 use auction_domain::consignment::{ListingVersion, OriginalMailKey};
-use auction_domain::{CommandId, SettlementWorld, UserId};
+use auction_domain::{CommandId, EnvelopeObservationId, SettlementWorld, UserId};
 use auction_storage::{DepositRepository, DepositSettings};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -672,7 +672,7 @@ async fn postgres_quarantine_admin_recheck_is_idempotent() {
                 CommandId::from_uuid(Uuid::new_v4()),
                 quarantine.quarantine_id,
                 1,
-                linked_initial,
+                EnvelopeObservationId::from_uuid(linked_initial),
                 [0x7c; 32],
             ),
         )

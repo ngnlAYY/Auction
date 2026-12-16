@@ -4,6 +4,7 @@ use auction_application::core::CompetitionTransactionError;
 use auction_application::recovery::{
     RecoveryCommandError, RecoveryConfirmationAction, RecoveryResolutionAdvance,
 };
+use auction_domain::{AuctionId, EquipmentId, LotId};
 use auction_time::{TimeDelta, Timestamp};
 use serde_json::json;
 use sqlx::{Postgres, Row};
@@ -218,9 +219,9 @@ async fn advance_relist_postgres_once_locked(
     }
     let lot = lock_original_lot(
         &mut transaction,
-        recovery.auction_id,
-        recovery.lot_id,
-        recovery.equipment_id,
+        AuctionId::from_uuid(recovery.auction_id),
+        LotId::from_uuid(recovery.lot_id),
+        EquipmentId::from_uuid(recovery.equipment_id),
     )
     .await?;
     if lot.status != "sold"
@@ -323,8 +324,8 @@ async fn advance_relist_postgres_once_locked(
         &mut transaction,
         &recovery,
         &relist,
-        relisted_auction_id,
-        relisted_lot_id,
+        AuctionId::from_uuid(relisted_auction_id),
+        LotId::from_uuid(relisted_lot_id),
         next_state_version,
         now,
     )

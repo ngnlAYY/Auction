@@ -5,7 +5,7 @@ use auction_application::recovery::{
     RecoveryConfirmationResult,
 };
 use auction_domain::consignment::ListingEquipmentIdentity;
-use auction_domain::legacy_natural_key_uuid;
+use auction_domain::{AuctionId, legacy_natural_key_uuid};
 use auction_time::{TimeDelta, Timestamp};
 use serde_json::json;
 use sqlx::postgres::PgRow;
@@ -217,7 +217,7 @@ pub(super) async fn relist_recovery(
 
     insert_preview_event(
         transaction,
-        target_id,
+        AuctionId::from_uuid(target_id),
         &recovery.world_id,
         next_revision,
         target_next_state_version,
@@ -372,7 +372,7 @@ async fn consignment_claim_schema_available(
 
 pub(super) async fn insert_preview_event(
     transaction: &mut Transaction<'_, Postgres>,
-    auction_id: Uuid,
+    auction_id: AuctionId,
     world_id: &str,
     preview_revision: i64,
     state_version: i64,
@@ -386,7 +386,11 @@ pub(super) async fn insert_preview_event(
             stream_key: &stream_key,
             kind: "preview_catalog_changed",
             schema_version: 1,
-            payload: preview_catalog_changed_payload(world_id, auction_id, preview_revision),
+            payload: preview_catalog_changed_payload(
+                world_id,
+                auction_id.as_uuid(),
+                preview_revision,
+            ),
             state_version,
             origin_command_id: None,
             created_at: None,

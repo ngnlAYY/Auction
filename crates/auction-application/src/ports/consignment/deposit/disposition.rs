@@ -1,7 +1,7 @@
 //! 资产外写起写许可与邮件证明应用的端口。
 
-use auction_domain::CommandId;
 use auction_domain::consignment::{HeldOffMarketReason, ListingState};
+use auction_domain::{CommandId, DeliveryId};
 use uuid::Uuid;
 
 use crate::ports::consignment::deposit::commands::{
@@ -114,18 +114,18 @@ impl PostPermit {
     ///
     /// `pub(crate)` 保证存储适配器无法构造许可：端口实现只能返回纯数据
     /// [`WriteStartOutcome`]，由应用服务转换成携带许可的 [`WriteStart`]。
-    pub(crate) const fn new(work_id: Uuid, delivery_id: Uuid, fence: u64) -> Self {
-        Self { work_id, delivery_id, fence, credential: None }
+    pub(crate) const fn new(work_id: Uuid, delivery_id: DeliveryId, fence: u64) -> Self {
+        Self { work_id, delivery_id: delivery_id.as_uuid(), fence, credential: None }
     }
 
     /// 派发起写许可同时绑定本次使用的持久凭据；执行端据此拒绝与准备会话不符的许可。
     pub(crate) const fn new_with_credential(
         work_id: Uuid,
-        delivery_id: Uuid,
+        delivery_id: DeliveryId,
         fence: u64,
         credential: Option<crate::ports::delivery::DeliverySendCredentialBinding>,
     ) -> Self {
-        Self { work_id, delivery_id, fence, credential }
+        Self { work_id, delivery_id: delivery_id.as_uuid(), fence, credential }
     }
 
     /// 许可绑定的工作。

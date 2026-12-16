@@ -1,8 +1,8 @@
 //! 卖家用撤回意愿与 Admin 运营止售的代管控制端口。
 
-use auction_domain::CommandId;
 use auction_domain::UserId;
 use auction_domain::consignment::{HeldOffMarketReason, ListingState, ListingVersion};
+use auction_domain::{CommandId, ConsignmentContractId, ConsignmentListingId, EquipmentId};
 use uuid::Uuid;
 
 use crate::ports::consignment::ListingDelistReason;
@@ -85,22 +85,22 @@ impl WithdrawDepositReceipt {
     /// 直接撤回已被接受：合同与装备已绑定，挂单进入 `withdrawal_pending`，无意愿 ID。
     pub const fn withdrawal_accepted(
         command_id: CommandId,
-        listing_id: Uuid,
+        listing_id: ConsignmentListingId,
         listing_version: ListingVersion,
-        contract_id: Uuid,
-        equipment_id: Uuid,
+        contract_id: ConsignmentContractId,
+        equipment_id: EquipmentId,
     ) -> Self {
         Self {
             schema_version: DEPOSIT_SCHEMA_VERSION,
             operation: DepositOperation::Withdraw,
             disposition: ReceiptDisposition::WithdrawalAccepted,
             command_id,
-            listing_id,
+            listing_id: listing_id.as_uuid(),
             listing_version,
             state: ListingState::WithdrawalPending,
             intent_id: None,
-            contract_id: Some(contract_id),
-            equipment_id: Some(equipment_id),
+            contract_id: Some(contract_id.as_uuid()),
+            equipment_id: Some(equipment_id.as_uuid()),
         }
     }
 
@@ -306,8 +306,8 @@ pub trait CustodyControlStore: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::CommandId;
     use auction_domain::consignment::{ListingState, ListingVersion};
+    use auction_domain::{CommandId, ConsignmentContractId, ConsignmentListingId, EquipmentId};
     use uuid::Uuid;
 
     use super::{WithdrawDepositReceipt, WithdrawDisposition};
@@ -320,10 +320,10 @@ mod tests {
     fn accepted() -> WithdrawDepositReceipt {
         WithdrawDepositReceipt::withdrawal_accepted(
             CommandId::from_uuid(id(1)),
-            id(2),
+            ConsignmentListingId::from_uuid(id(2)),
             ListingVersion::new(3).unwrap(),
-            id(4),
-            id(5),
+            ConsignmentContractId::from_uuid(id(4)),
+            EquipmentId::from_uuid(id(5)),
         )
     }
 

@@ -2,7 +2,7 @@
 
 use auction_application::admin::AdminRuntimeMailTemplatesConfig;
 use auction_application::core::CompetitionTransactionError;
-use auction_domain::{AcceptedBid, LotWatchChannel, LotWatchChannels};
+use auction_domain::{AcceptedBid, BidId, LotId, LotWatchChannel, LotWatchChannels, UserId};
 use auction_time::Timestamp;
 use sqlx::Postgres;
 use sqlx::Row;
@@ -54,8 +54,8 @@ pub(super) fn target_from_row(
 
 pub(super) async fn load_target(
     transaction: &mut Transaction<'_, Postgres>,
-    user_id: Uuid,
-    lot_id: Uuid,
+    user_id: UserId,
+    lot_id: LotId,
 ) -> Result<Option<OutbidTarget>, CompetitionTransactionError> {
     let row = sqlx::query(
         "SELECT watch.version, u.username, a.world_id,
@@ -74,8 +74,8 @@ pub(super) async fn load_target(
          JOIN public.equipment e ON e.id = lot.equipment_id
          WHERE watch.user_id = $1 AND watch.lot_id = $2 AND watch.watched",
     )
-    .bind(user_id)
-    .bind(lot_id)
+    .bind(user_id.as_uuid())
+    .bind(lot_id.as_uuid())
     .fetch_optional(&mut **transaction)
     .await
     .map_err(sql_error)?;
@@ -97,7 +97,9 @@ pub(super) async fn notify(
     mail_templates: &AdminRuntimeMailTemplatesConfig,
 ) -> Result<bool, CompetitionTransactionError> {
     let lot_id = bid.lot_id.as_uuid();
-    let Some(target) = load_target(transaction, user_id, lot_id).await? else {
+    let Some(target) =
+        load_target(transaction, UserId::from_uuid(user_id), LotId::from_uuid(lot_id)).await?
+    else {
         return Ok(false);
     };
     let amount = bid.amount.value();
@@ -113,9 +115,9 @@ pub(super) async fn notify(
         }
         wakeup |= enqueue(
             transaction,
-            bid.id.as_uuid(),
-            user_id,
-            lot_id,
+            bid.id,
+            UserId::from_uuid(user_id),
+            LotId::from_uuid(lot_id),
             cycle,
             amount,
             &target,
@@ -166,7 +168,7 @@ pub(super) async fn defer(
     if target.preference_version <= 0 {
         return Err(corrupt());
     }
-    let id = pending_id(lot_id, user_id, cycle, channel);
+    let id = pending_id(LotId::from_uuid(lot_id), UserId::from_uuid(user_id), cycle, channel);
     sqlx::query(
         "INSERT INTO public.lot_watch_pending_notifications
         (id, user_id, lot_id, leadership_cycle, displaced_bid_id, watch_version,
@@ -190,8 +192,8 @@ pub(super) async fn defer(
     .map_err(sql_error)?;
     audit(
         transaction,
-        user_id,
-        lot_id,
+        UserId::from_uuid(user_id),
+        LotId::from_uuid(lot_id),
         "lot_watch.pending_created",
         serde_json::json!({"cycle": cycle, "channel": preference_channel}),
     )
@@ -210,9 +212,9 @@ pub(super) fn recipient_for(target: &OutbidTarget, channel: LotWatchChannel) -> 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn enqueue(
     transaction: &mut Transaction<'_, Postgres>,
-    bid_id: Uuid,
-    user_id: Uuid,
-    lot_id: Uuid,
+    bid_id: BidId,
+    user_id: UserId,
+    lot_id: LotId,
     cycle: u64,
     amount: i64,
     target: &OutbidTarget,
@@ -255,10 +257,10 @@ pub(super) async fn enqueue(
                 VALUES ($1,$2,$3,$4,$5,$6,$7,$1,$8,$9,$10,$11,$12)",
             )
             .bind(command.command_id.as_uuid())
-            .bind(user_id)
-            .bind(lot_id)
+            .bind(user_id.as_uuid())
+            .bind(lot_id.as_uuid())
             .bind(i64::try_from(cycle).map_err(corrupt_value)?)
-            .bind(bid_id)
+            .bind(bid_id.as_uuid())
             .bind(target.watch_version)
             .bind(delivery.delivery_id)
             .bind(command.request_hash.as_bytes().as_slice())
@@ -297,10 +299,10 @@ pub(super) async fn enqueue(
                 VALUES ($1,$2,$3,$4,$5,$6,$1,$7,$8,$9,$10,'pm',$11)",
             )
             .bind(notification.notification_id)
-            .bind(user_id)
-            .bind(lot_id)
+            .bind(user_id.as_uuid())
+            .bind(lot_id.as_uuid())
             .bind(i64::try_from(cycle).map_err(corrupt_value)?)
-            .bind(bid_id)
+            .bind(bid_id.as_uuid())
             .bind(target.watch_version)
             .bind(notification.digest.as_bytes().as_slice())
             .bind(&notification.recipient)
@@ -342,8 +344,8 @@ pub(super) async fn enqueue(
 /// 待定事实身份：每个 lot × 用户 × 领先周期 × 渠道一条。MM 沿用引入渠道集合之前的身份，
 /// PM 追加渠道后缀，账号同时启用两个渠道时两条待定事实互不冲突。
 pub(super) fn pending_id(
-    lot_id: Uuid,
-    user_id: Uuid,
+    lot_id: LotId,
+    user_id: UserId,
     cycle: u64,
     channel: LotWatchChannel,
 ) -> Uuid {

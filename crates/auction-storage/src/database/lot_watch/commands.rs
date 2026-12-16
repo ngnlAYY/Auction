@@ -7,7 +7,7 @@ use auction_application::public::{
     LotWatch, LotWatchFuture, LotWatchPort, LotWatchTransaction, MAX_LOT_WATCHES,
     SetLotWatchCommand, SetLotWatchResult,
 };
-use auction_domain::CommandId;
+use auction_domain::{AuctionId, CommandId, LotId, UserId};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -15,7 +15,7 @@ use crate::database::lot_watch::persistence::{audit, invalidate, sql_error};
 use crate::database::{DatabaseStore, PostgresCompetitionTransaction};
 
 impl LotWatchPort for DatabaseStore {
-    fn list(&self, user_id: Uuid, auction_id: Uuid) -> LotWatchFuture<'_, Vec<LotWatch>> {
+    fn list(&self, user_id: UserId, auction_id: AuctionId) -> LotWatchFuture<'_, Vec<LotWatch>> {
         Box::pin(async move {
             if user_id.is_nil() || auction_id.is_nil() {
                 return Err(LotWatchError::Invalid);
@@ -31,7 +31,7 @@ impl LotWatchPort for DatabaseStore {
                     SELECT 1 FROM public.auctions active WHERE active.world_id = a.world_id
                     AND active.status IN ('live', 'final', 'settling'))))",
             )
-            .bind(auction_id)
+            .bind(auction_id.as_uuid())
             .fetch_one(&mut *transaction)
             .await
             .map_err(sql_error)?;
@@ -43,8 +43,8 @@ impl LotWatchPort for DatabaseStore {
                 FROM public.lot_watches watch JOIN public.lots lot ON lot.id = watch.lot_id
                 WHERE watch.user_id = $1 AND lot.auction_id = $2 ORDER BY watch.lot_id LIMIT $3",
             )
-            .bind(user_id)
-            .bind(auction_id)
+            .bind(user_id.as_uuid())
+            .bind(auction_id.as_uuid())
             .bind((MAX_LOT_WATCHES + 1) as i64)
             .fetch_all(&mut *transaction)
             .await
@@ -137,9 +137,15 @@ impl LotWatchTransaction for PostgresCompetitionTransaction {
             .bind(command.user_id).bind(command.lot_id).bind(command.watched).bind(next)
             .execute(&mut **transaction).await.map_err(sql_error)?;
         if !command.watched {
-            invalidate(transaction, command.user_id, command.lot_id, "unwatched").await?;
+            invalidate(
+                transaction,
+                UserId::from_uuid(command.user_id),
+                LotId::from_uuid(command.lot_id),
+                "unwatched",
+            )
+            .await?;
         }
-        audit(transaction, command.user_id, command.lot_id, "lot_watch.set",
+        audit(transaction, UserId::from_uuid(command.user_id), LotId::from_uuid(command.lot_id), "lot_watch.set",
             serde_json::json!({"command_id": command.command_id, "watched": command.watched, "version": next})).await?;
         Ok(LotWatch {
             lot_id: command.lot_id,

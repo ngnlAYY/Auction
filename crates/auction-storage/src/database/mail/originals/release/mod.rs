@@ -4,8 +4,10 @@ use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, DepositOperation, DispositionAction,
     ReleaseQuarantineCommand, ReleaseReceipt,
 };
-use auction_domain::CommandId;
 use auction_domain::consignment::deposit::{ReleaseKind, ReleasePlan};
+use auction_domain::{
+    CommandId, EnvelopeObservationId, InboundMailId, SettlementObligationId, SettlementRecoveryId,
+};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -235,8 +237,8 @@ async fn release_normal(
         &quarantine.mail_key,
         decision_id,
         kind,
-        observation.observation_id,
-        command_id,
+        EnvelopeObservationId::from_uuid(observation.observation_id),
+        CommandId::from_uuid(command_id),
         now,
     )
     .await?;
@@ -332,9 +334,13 @@ async fn release_to_return_case(
 ) -> Result<Outcome<ReleaseReceipt>, WriteError> {
     let return_mail_id =
         plan.return_mail_id.ok_or_else(|| conflict(DepositBusinessRejection::EvidenceUnproven))?;
-    let handoff =
-        handoff_return_case_in_tx(writer.tracked(), return_mail_id, command.observation_id, now)
-            .await?;
+    let handoff = handoff_return_case_in_tx(
+        writer.tracked(),
+        InboundMailId::from_uuid(return_mail_id),
+        EnvelopeObservationId::from_uuid(command.observation_id),
+        now,
+    )
+    .await?;
     let quarantine = load_quarantine(writer.connection(), command.quarantine_id)
         .await?
         .ok_or_else(|| conflict(DepositBusinessRejection::ListingNotActive))?;
@@ -345,7 +351,7 @@ async fn release_to_return_case(
         &quarantine,
         decision_id,
         release_id,
-        command.observation_id,
+        EnvelopeObservationId::from_uuid(command.observation_id),
         "auction_return_case",
         Some(return_mail_id),
         Some(handoff.return_evidence_id),
@@ -381,10 +387,10 @@ async fn release_to_recovery(
         plan.obligation_id.ok_or_else(|| conflict(DepositBusinessRejection::EvidenceUnproven))?;
     let handoff = handoff_recovery_return_in_tx(
         writer.tracked(),
-        return_mail_id,
-        recovery_id,
-        obligation_id,
-        command.observation_id,
+        InboundMailId::from_uuid(return_mail_id),
+        SettlementRecoveryId::from_uuid(recovery_id),
+        SettlementObligationId::from_uuid(obligation_id),
+        EnvelopeObservationId::from_uuid(command.observation_id),
         now,
     )
     .await?;
@@ -398,7 +404,7 @@ async fn release_to_recovery(
         &quarantine,
         decision_id,
         release_id,
-        command.observation_id,
+        EnvelopeObservationId::from_uuid(command.observation_id),
         "auction_recovery_return",
         None,
         None,
@@ -427,7 +433,7 @@ async fn persist_owner_release(
     quarantine: &StoredQuarantine,
     decision_id: Uuid,
     release_id: Uuid,
-    observation_id: Uuid,
+    observation_id: EnvelopeObservationId,
     kind: &'static str,
     case_return_mail_id: Option<Uuid>,
     case_evidence_id: Option<Uuid>,
@@ -441,7 +447,7 @@ async fn persist_owner_release(
         decision_id,
         kind,
         observation_id,
-        command_id,
+        CommandId::from_uuid(command_id),
         now,
     )
     .await?;
@@ -458,7 +464,7 @@ async fn persist_owner_release(
     .bind(quarantine.mail_key.external_mid())
     .bind(quarantine.quarantine_id)
     .bind(i64::try_from(quarantine.version)?)
-    .bind(observation_id)
+    .bind(observation_id.as_uuid())
     .bind(decision_id)
     .bind(kind)
     .bind(command_id)

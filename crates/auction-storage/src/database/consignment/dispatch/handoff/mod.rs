@@ -16,6 +16,7 @@ use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, DispatchOperation, HandoffReceipt, ProveHandoff,
 };
 use auction_domain::consignment::dispatch::dispatch_attempt_id;
+use auction_domain::{ConsignmentContractId, SettlementObligationId};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
@@ -149,7 +150,12 @@ pub(super) async fn prove_handoff_in_tx(
     if kind == ISEKAI_HANDOFF {
         satisfy_handoff(tx.connection(), command, &round, &evidence).await?;
     }
-    release_payout(tx.connection(), contract_id, command.key.obligation_id).await?;
+    release_payout(
+        tx.connection(),
+        ConsignmentContractId::from_uuid(contract_id),
+        SettlementObligationId::from_uuid(command.key.obligation_id),
+    )
+    .await?;
     // 不变量 3：确领、成交关闭、卖款放行与订单阶段事件、权利刷新同事务。
     record_order_stage_change_in_tx(tx.connection(), contract_id, now).await?;
     Ok(Step::Done(receipt))

@@ -5,6 +5,7 @@
 
 use auction_domain::consignment::dispatch::{DispatchRoundKey, FrozenDispatchIdentity};
 use auction_domain::consignment::{parse_settlement_world, settlement_world_code};
+use auction_domain::{ConsignmentContractId, DeliveryId, SettlementObligationId};
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -152,15 +153,15 @@ pub(super) async fn load_by_key(
 /// 同义务已有的最大轮次号。
 pub(super) async fn latest_round(
     connection: &mut PgConnection,
-    contract_id: Uuid,
-    obligation_id: Uuid,
+    contract_id: ConsignmentContractId,
+    obligation_id: SettlementObligationId,
 ) -> Result<Option<u32>, WriteError> {
     let latest: Option<i32> = sqlx::query_scalar(
         "SELECT max(round) FROM public.consignment_dispatch_rounds
          WHERE contract_id = $1 AND obligation_id = $2",
     )
-    .bind(contract_id)
-    .bind(obligation_id)
+    .bind(contract_id.as_uuid())
+    .bind(obligation_id.as_uuid())
     .fetch_one(connection)
     .await?;
     latest.map(u32::try_from).transpose().map_err(WriteError::from)
@@ -186,7 +187,7 @@ pub(super) async fn insert_round(
     connection: &mut PgConnection,
     key: &DispatchRoundKey,
     round_id: Uuid,
-    delivery_id: Uuid,
+    delivery_id: DeliveryId,
     frozen: &FrozenDispatchIdentity,
     authorization: Authorization,
 ) -> Result<(), WriteError> {
@@ -201,7 +202,7 @@ pub(super) async fn insert_round(
     .bind(key.obligation_id)
     .bind(i32::try_from(key.round)?)
     .bind(round_id)
-    .bind(delivery_id)
+    .bind(delivery_id.as_uuid())
     .bind(&frozen.rights_holder_identity)
     .bind(&frozen.bot_uid)
     .bind(settlement_world_code(frozen.world))

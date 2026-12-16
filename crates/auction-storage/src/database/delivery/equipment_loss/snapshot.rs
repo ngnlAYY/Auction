@@ -1,7 +1,7 @@
 //! 损失处置快照；资格判定由领域 `EquipmentLossAdmission` 完成，原始快照仅供事实表留档。
 
 use auction_application::settlement::{EquipmentLossPreview, FundingError};
-use auction_domain::{EquipmentLossAdmission, FundingSplit};
+use auction_domain::{DeliveryId, EquipmentLossAdmission, FundingSplit, LotId};
 use serde::Deserialize;
 use serde_json::Value;
 use sqlx::Postgres;
@@ -108,10 +108,10 @@ pub(super) async fn load(
         let admission = snapshot.admission()?;
         match crate::database::settlement::fulfillment::exclude_equipment_loss_conflicts(
             tx,
-            lot_id,
+            LotId::from_uuid(lot_id),
             admission.payment.id,
             &admission.equipment.external_equipment_id,
-            admission.delivery.id,
+            DeliveryId::from_uuid(admission.delivery.id),
         )
         .await
         {

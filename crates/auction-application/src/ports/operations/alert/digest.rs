@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use auction_domain::CommandId;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -147,7 +148,7 @@ pub fn body_digest(summary: &str) -> [u8; 32] {
 pub fn request_hash(
     batch_id: Uuid,
     delivery_id: Uuid,
-    command_id: Uuid,
+    command_id: CommandId,
     target: &OperationsAlertTarget,
     summary: &str,
 ) -> Result<RequestHash, ApplicationError> {
@@ -170,7 +171,7 @@ pub fn request_hash(
         &Request {
             batch_id,
             delivery_id,
-            command_id,
+            command_id: command_id.as_uuid(),
             world_id: &target.world_id,
             recipient: &target.recipient,
             summary,

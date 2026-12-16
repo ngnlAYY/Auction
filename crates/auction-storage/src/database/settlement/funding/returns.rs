@@ -6,6 +6,7 @@
 //! 仍可记录已发生的真实回收，但不因此解冻或获准补寄。
 
 use auction_application::settlement::{FundingError, FundingMutation};
+use auction_domain::DeliveryId;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
@@ -95,7 +96,13 @@ pub async fn return_funded_delivery(
         return Err(FundingError::Conflict);
     }
     // 旧派发换代前先登记历史绑定（reserve 时通常已登记），返还后旧投递仍能定位原账户。
-    record_delivery_binding(tx, account, original_delivery_id, allocation_id).await?;
+    record_delivery_binding(
+        tx,
+        account,
+        DeliveryId::from_uuid(original_delivery_id),
+        allocation_id,
+    )
+    .await?;
     let source_id = source(
         tx,
         account.uid(),
@@ -165,7 +172,7 @@ pub async fn return_funded_delivery(
 pub(super) async fn record_delivery_binding(
     tx: &mut Transaction<'_, Postgres>,
     account: &LockedFundingAccount,
-    delivery_id: Uuid,
+    delivery_id: DeliveryId,
     allocation_id: Uuid,
 ) -> Result<(), FundingError> {
     sqlx::query(
@@ -173,7 +180,7 @@ pub(super) async fn record_delivery_binding(
            VALUES ($1, $2, $3)
            ON CONFLICT (delivery_id) DO NOTHING"#,
     )
-    .bind(delivery_id)
+    .bind(delivery_id.as_uuid())
     .bind(allocation_id)
     .bind(account.uid())
     .execute(&mut **tx)
@@ -183,7 +190,7 @@ pub(super) async fn record_delivery_binding(
         r#"SELECT allocation_id, uid FROM public.settlement_funding_delivery_bindings
            WHERE delivery_id=$1"#,
     )
-    .bind(delivery_id)
+    .bind(delivery_id.as_uuid())
     .fetch_one(&mut **tx)
     .await
     .map_err(storage)?;

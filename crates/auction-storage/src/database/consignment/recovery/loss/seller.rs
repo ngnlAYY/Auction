@@ -6,7 +6,7 @@
 use auction_application::consignment::{
     ConsignmentError, ConsignmentFuture, LossCaseState, SellerLossCaseRead, SellerLossCaseRecord,
 };
-use auction_domain::UserId;
+use auction_domain::{ConsignmentPositionId, UserId};
 use uuid::Uuid;
 
 use super::reads::seller_loss_case;
@@ -20,9 +20,13 @@ impl SellerLossCaseRead for DatabaseStore {
         position_id: Uuid,
     ) -> ConsignmentFuture<'_, Option<SellerLossCaseRecord>> {
         Box::pin(async move {
-            let view = seller_loss_case(self.pool(), seller_user_id.as_uuid(), position_id)
-                .await
-                .map_err(WriteError::into_application)?;
+            let view = seller_loss_case(
+                self.pool(),
+                seller_user_id,
+                ConsignmentPositionId::from_uuid(position_id),
+            )
+            .await
+            .map_err(WriteError::into_application)?;
             view.map(|view| {
                 Ok(SellerLossCaseRecord {
                     position_id: view.position_id,

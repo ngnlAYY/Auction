@@ -97,6 +97,7 @@ mod tests {
         ConsignmentFuture, SanctionWorkOutcome, SanctionWorkRef, SanctionWorkStore, ScanCursor,
         ScanPage,
     };
+    use auction_domain::UserId;
     use auction_time::Timestamp;
     use uuid::Uuid;
 
@@ -112,7 +113,7 @@ mod tests {
         SanctionWorkRef {
             work_id: Uuid::from_u128(n),
             sanction_id: Uuid::from_u128(n + 100),
-            buyer_user_id: Uuid::from_u128(n + 200),
+            buyer_user_id: UserId::from_uuid(Uuid::from_u128(n + 200)),
         }
     }
 

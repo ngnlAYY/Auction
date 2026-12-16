@@ -9,6 +9,7 @@ use auction_application::consignment::{
     DepositBusinessRejection, OrderAdminOperation, OrderResolveAction, OrderResolveReceipt,
     ResolveOrderCommand,
 };
+use auction_domain::ConsignmentContractId;
 use auction_domain::consignment::dispatch::{DispatchRoundKey, dispatch_round_id};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -38,7 +39,7 @@ struct ClosedRound {
 /// 证据是同合同、原件腿、已消费（精确 Take 已证）的退件接管；返回它封闭的那一轮。
 async fn closed_round(
     connection: &mut PgConnection,
-    contract_id: Uuid,
+    contract_id: ConsignmentContractId,
     intake_id: Uuid,
 ) -> Result<Option<ClosedRound>, WriteError> {
     let row: Option<(Uuid, String, i32)> = sqlx::query_as(
@@ -48,7 +49,7 @@ async fn closed_round(
          WHERE consumption.intake_id = $2 AND consumption.contract_id = $1
            AND consumption.leg = 'original'",
     )
-    .bind(contract_id)
+    .bind(contract_id.as_uuid())
     .bind(intake_id)
     .fetch_optional(connection)
     .await?;
@@ -82,7 +83,12 @@ pub(super) async fn redispatch_in_tx(
         }
         Flow::Done(Admission::Fresh(version)) => version,
     };
-    let Some(closed) = closed_round(connection, command.contract_id, command.evidence_id).await?
+    let Some(closed) = closed_round(
+        connection,
+        ConsignmentContractId::from_uuid(command.contract_id),
+        command.evidence_id,
+    )
+    .await?
     else {
         return insert_rejection(connection, &ledger, DepositBusinessRejection::EvidenceUnproven)
             .await;

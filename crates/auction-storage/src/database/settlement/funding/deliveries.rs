@@ -1,6 +1,7 @@
 //! 全部现金Send统一资金门；准备/租约/外部first-poll仍由delivery owner拥有。
 
 use auction_application::settlement::{FundingDeliveryOutcome, FundingError, FundingMutation};
+use auction_domain::DeliveryId;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
@@ -168,7 +169,13 @@ pub async fn reserve_funded_delivery(
         return Err(FundingError::Unavailable);
     }
     // 分配指针在退件返还后会换代到补寄投递；先只追加登记本投递的历史绑定，旧派发始终受保护。
-    super::returns::record_delivery_binding(tx, account, delivery_id, allocation_id).await?;
+    super::returns::record_delivery_binding(
+        tx,
+        account,
+        DeliveryId::from_uuid(delivery_id),
+        allocation_id,
+    )
+    .await?;
     entry(
         tx,
         account.uid(),

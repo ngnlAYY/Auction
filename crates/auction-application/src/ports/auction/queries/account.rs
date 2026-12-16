@@ -1,5 +1,6 @@
 //! Public 当前账户的竞价、代理授权和历史投影端口。
 
+use auction_domain::{LotId, UserId};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -149,7 +150,7 @@ pub trait PublicAccountReader: Send + Sync {
 
     fn public_user_proxy(
         &self,
-        lot_id: Uuid,
-        user_id: Uuid,
+        lot_id: LotId,
+        user_id: UserId,
     ) -> ApplicationFuture<'_, Option<PublicOwnedProxy>>;
 }

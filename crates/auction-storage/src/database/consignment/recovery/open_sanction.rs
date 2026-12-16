@@ -4,6 +4,7 @@
 //! 只追加；同 ID 已有回执只回放、不写第二行，同 ID 异请求按账本冲突失败关闭（`open_sanction`）。
 
 use auction_application::consignment::{RecoveryOperation, open_sanction_command};
+use auction_domain::UserId;
 use serde_json::json;
 use sqlx::PgConnection;
 
@@ -17,7 +18,7 @@ pub(crate) async fn record_open_sanction(
     opened: &OpenedSanction,
 ) -> Result<(), WriteError> {
     let (command_id, digest) = open_sanction_command(
-        opened.buyer_user_id,
+        UserId::from_uuid(opened.buyer_user_id),
         opened.record.cycle_id,
         opened.record.sanction_id,
     );

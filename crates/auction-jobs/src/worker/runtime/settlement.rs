@@ -435,7 +435,7 @@ where
     }
 
     let request_hash = match auction_application::settlement::settlement_complete_request_hash(
-        claim.auction_id.as_uuid(),
+        claim.auction_id,
         claim.workflow_id,
         claim.due_at,
     ) {

@@ -5,6 +5,7 @@ use std::time::Duration;
 use auction_application::consignment::{
     LookupAbandonment, LookupFence, LookupLeaseUpdate, LookupTransientReason,
 };
+use auction_domain::ConsignmentListingId;
 use auction_time::Timestamp;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
@@ -79,7 +80,7 @@ pub(super) async fn reap_expired(
             remaining -= 1;
             let fence = LookupFence::new(
                 row.work_id,
-                row.listing_id,
+                ConsignmentListingId::from_uuid(row.listing_id),
                 row.generation.cast_unsigned(),
                 row.fence,
                 row.token,

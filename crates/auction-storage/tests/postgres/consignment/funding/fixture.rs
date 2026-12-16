@@ -10,9 +10,9 @@ use auction_application::settlement::{
     InternalEvidencePurpose, MailAccountEvidenceBinding, MailRuntimeBinding, SettleCash,
     SettlementInternalEvidenceSnapshot, VerifiedMainCashObservation,
 };
-use auction_domain::SettlementWorld;
 use auction_domain::consignment::dispatch::AttemptKey;
 use auction_domain::consignment::funding::{BlockedLeg, FundingMode, OpeningBlock};
+use auction_domain::{DeliveryId, SettlementWorld};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
@@ -105,7 +105,7 @@ pub fn refund_block(intake: &Intake) -> OpeningBlock {
         UID.to_owned(),
         id(&intake.intake()),
         BlockedLeg::Refund,
-        id(REFUND_DELIVERY),
+        DeliveryId::from_uuid(id(REFUND_DELIVERY)),
         PRICE,
         FundingMode::StrictCash,
     )

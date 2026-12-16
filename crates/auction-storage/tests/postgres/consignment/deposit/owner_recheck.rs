@@ -13,13 +13,13 @@ use auction_application::mail::{
     DispositionRoundRequest, QuarantineRecheckReadError, QuarantineRecheckReader,
     QuarantineRecheckRound, QuarantineRecheckService, QuarantineRecheckStore,
 };
-use auction_domain::SettlementWorld;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
     EnvelopeCapabilities, EnvelopeDecision, EnvelopeItemKind, EnvelopeItemObservation,
     EnvelopeObservation, LegacyAuctionOwner, LockedEnvelopeFacts, QuarantineReason, ReleaseKind,
     SenderIdentity,
 };
+use auction_domain::{EnvelopeObservationId, SettlementWorld};
 use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
 use serde_json::{Value, json};
@@ -487,7 +487,7 @@ async fn postgres_recheck_reuses_same_system_release_after_lost_completion() {
         .release_quarantine_auto(
             quarantine.quarantine_id,
             appended.quarantine_version,
-            appended.observation_id,
+            EnvelopeObservationId::from_uuid(appended.observation_id),
             ReleaseKind::AuctionReturnCase,
             AutoReleaseBinding {
                 observation_digest: appended.digest,

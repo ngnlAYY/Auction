@@ -9,10 +9,10 @@ use auction_application::consignment::{
     AutoRelist, AutoRelistOutcome, AutoRelistReceipt, ConsignmentError, DepositBusinessRejection,
     PendingAutoRelist, RecoveryOperation, ScanCursor, ScanPage,
 };
-use auction_domain::CommandId;
 use auction_domain::consignment::deposit::PositionState;
 use auction_domain::consignment::recovery::{RelistDecision, RelistEligibility, decide_relist};
 use auction_domain::consignment::{ListingEquipmentIdentity, ListingState};
+use auction_domain::{CommandId, ConsignmentContractId};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
@@ -356,8 +356,8 @@ async fn write_relist(
         position_version = recall_to_custody(
             connection,
             position,
-            disposition.contract_id,
-            command.command_id.as_uuid(),
+            ConsignmentContractId::from_uuid(disposition.contract_id),
+            command.command_id,
             (command.listing_id, listing.snapshot.state_version.value()),
             now,
         )

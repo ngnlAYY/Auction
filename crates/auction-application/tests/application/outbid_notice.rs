@@ -6,6 +6,7 @@ use auction_application::admin::AdminRuntimeMailTemplatesConfig;
 use auction_application::public::{
     OutbidNotice, lot_watch_notification, lot_watch_pm_notification,
 };
+use auction_domain::{LotId, UserId};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -32,8 +33,8 @@ fn templates() -> AdminRuntimeMailTemplatesConfig {
 
 fn mail_body(custom: &AdminRuntimeMailTemplatesConfig) -> String {
     lot_watch_notification(
-        lot(),
-        Uuid::max(),
+        LotId::from_uuid(lot()),
+        UserId::from_uuid(Uuid::max()),
         3,
         5_252_000,
         notice(),
@@ -93,8 +94,8 @@ fn custom_template_changes_appear_in_newly_frozen_mail_and_pm_bodies() {
     assert!(!body.contains("Your leading bid has been outbid."));
 
     let notification = lot_watch_pm_notification(
-        lot(),
-        Uuid::max(),
+        LotId::from_uuid(lot()),
+        UserId::from_uuid(Uuid::max()),
         3,
         120_000,
         notice(),
@@ -121,8 +122,8 @@ fn frozen_hash_binds_the_rendered_body() {
         ..AdminRuntimeMailTemplatesConfig::default()
     };
     let default_command = lot_watch_notification(
-        lot(),
-        Uuid::max(),
+        LotId::from_uuid(lot()),
+        UserId::from_uuid(Uuid::max()),
         3,
         5_252_000,
         notice(),
@@ -132,8 +133,8 @@ fn frozen_hash_binds_the_rendered_body() {
     )
     .expect("默认模板");
     let custom_command = lot_watch_notification(
-        lot(),
-        Uuid::max(),
+        LotId::from_uuid(lot()),
+        UserId::from_uuid(Uuid::max()),
         3,
         5_252_000,
         notice(),
@@ -149,8 +150,8 @@ fn frozen_hash_binds_the_rendered_body() {
 #[test]
 fn pm_outbid_notice_uses_same_public_fields() {
     let notification = lot_watch_pm_notification(
-        lot(),
-        Uuid::max(),
+        LotId::from_uuid(lot()),
+        UserId::from_uuid(Uuid::max()),
         3,
         120_000,
         notice(),
@@ -183,8 +184,8 @@ fn pm_outbid_notice_uses_same_public_fields() {
 #[test]
 fn mail_and_pm_notices_of_the_same_cycle_have_distinct_identities() {
     let mail = lot_watch_notification(
-        lot(),
-        Uuid::max(),
+        LotId::from_uuid(lot()),
+        UserId::from_uuid(Uuid::max()),
         3,
         120_000,
         notice(),
@@ -194,8 +195,8 @@ fn mail_and_pm_notices_of_the_same_cycle_have_distinct_identities() {
     )
     .expect("构造 MoogleMail 被超提醒");
     let pm = lot_watch_pm_notification(
-        lot(),
-        Uuid::max(),
+        LotId::from_uuid(lot()),
+        UserId::from_uuid(Uuid::max()),
         3,
         120_000,
         notice(),
@@ -206,8 +207,8 @@ fn mail_and_pm_notices_of_the_same_cycle_have_distinct_identities() {
     assert_ne!(mail.command_id.as_uuid(), pm.notification_id);
     // 同一渠道、同一周期的身份仍然稳定。
     let pm_again = lot_watch_pm_notification(
-        lot(),
-        Uuid::max(),
+        LotId::from_uuid(lot()),
+        UserId::from_uuid(Uuid::max()),
         3,
         120_000,
         notice(),
@@ -222,8 +223,8 @@ fn mail_and_pm_notices_of_the_same_cycle_have_distinct_identities() {
 #[test]
 fn notice_omits_link_and_deadline_when_not_configured() {
     let command = lot_watch_notification(
-        lot(),
-        Uuid::max(),
+        LotId::from_uuid(lot()),
+        UserId::from_uuid(Uuid::max()),
         1,
         1_000,
         OutbidNotice {
@@ -248,8 +249,8 @@ fn notice_omits_link_and_deadline_when_not_configured() {
 fn empty_lot_identity_is_rejected() {
     assert!(
         lot_watch_notification(
-            lot(),
-            Uuid::max(),
+            LotId::from_uuid(lot()),
+            UserId::from_uuid(Uuid::max()),
             1,
             1_000,
             OutbidNotice { lot_code: "", item_name: "x", deadline: None, site_url: None },
@@ -266,8 +267,8 @@ fn empty_lot_identity_is_rejected() {
 fn moogle_mail_outbid_command_passes_the_unified_delivery_judgement() {
     for world_id in ["main", "isekai"] {
         let command = lot_watch_notification(
-            lot(),
-            Uuid::max(),
+            LotId::from_uuid(lot()),
+            UserId::from_uuid(Uuid::max()),
             3,
             5_252_000,
             notice(),

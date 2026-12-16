@@ -4,6 +4,7 @@ use auction_application::consignment::{
     LISTING_EQUIPMENT_SOURCE, ListingEquipmentLevel, ListingLookupSnapshot,
 };
 use auction_application::core::RequestHash;
+use auction_domain::ConsignmentListingId;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -14,7 +15,7 @@ use super::errors::WriteError;
 pub(super) async fn insert(
     conn: &mut PgConnection,
     snapshot_id: Uuid,
-    listing_id: Uuid,
+    listing_id: ConsignmentListingId,
     generation: u64,
     snapshot: &ListingLookupSnapshot,
 ) -> Result<(), WriteError> {
@@ -58,7 +59,7 @@ pub(super) async fn insert(
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
     )
     .bind(snapshot_id)
-    .bind(listing_id)
+    .bind(listing_id.as_uuid())
     .bind(generation.cast_signed())
     .bind(LISTING_EQUIPMENT_SOURCE)
     .bind(details.observed_at())

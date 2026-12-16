@@ -5,6 +5,7 @@
 //! 不受原件封闭阻断。原件腿首次起写推进 `position` 时同步校验代次与 Sale 未封闭，禁止跨代或
 //! 已封闭合同借 `in_transit` / `reconcile` 跳过状态核验。
 
+use auction_domain::{CommandId, ConsignmentContractId, SettlementObligationId};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
@@ -110,15 +111,15 @@ pub(in crate::database::consignment) async fn sale_redispatch_eligible(
 /// （未付原件 COD 腿另要求无 funded 与关闭型处置）；Withdrawal 原件腿要求同代且未确领/灭失。
 pub(super) async fn obligation_dispatch_active(
     connection: &mut PgConnection,
-    contract_id: Uuid,
-    obligation_id: Uuid,
+    contract_id: ConsignmentContractId,
+    obligation_id: SettlementObligationId,
 ) -> Result<bool, WriteError> {
     let Some(obligation_kind): Option<String> = sqlx::query_scalar(
         "SELECT obligation_kind FROM public.settlement_obligations
          WHERE id = $1 AND contract_id = $2",
     )
-    .bind(obligation_id)
-    .bind(contract_id)
+    .bind(obligation_id.as_uuid())
+    .bind(contract_id.as_uuid())
     .fetch_optional(&mut *connection)
     .await?
     else {
@@ -148,7 +149,7 @@ pub(super) async fn obligation_dispatch_active(
                 "))
                 )",
             ))
-            .bind(contract_id)
+            .bind(contract_id.as_uuid())
             .bind(is_cod_original)
             .fetch_one(connection)
             .await?;
@@ -169,7 +170,7 @@ pub(super) async fn obligation_dispatch_active(
                 "
                 )",
             ))
-            .bind(contract_id)
+            .bind(contract_id.as_uuid())
             .fetch_one(connection)
             .await?;
             Ok(active)
@@ -187,8 +188,8 @@ pub(super) async fn obligation_dispatch_active(
 /// 不改；其他前态说明合同与实物不符，失败关闭，整笔起写回滚、不发 POST 许可。
 pub(super) async fn advance_position_in_transit(
     connection: &mut PgConnection,
-    contract_id: Uuid,
-    command_id: Uuid,
+    contract_id: ConsignmentContractId,
+    command_id: CommandId,
 ) -> Result<(), WriteError> {
     let row = sqlx::query(
         "SELECT position.id, position.listing_id, position.state, position.current_generation,
@@ -201,7 +202,7 @@ pub(super) async fn advance_position_in_transit(
          JOIN public.consignment_custody_positions AS position ON position.id = contract.position_id
          WHERE contract.contract_id = $1 FOR UPDATE OF position",
     )
-    .bind(contract_id)
+    .bind(contract_id.as_uuid())
     .fetch_optional(&mut *connection)
     .await?;
     let Some(row) = row else {
@@ -241,7 +242,7 @@ pub(super) async fn advance_position_in_transit(
     )
     .bind(position_id)
     .bind(version)
-    .bind(command_id)
+    .bind(command_id.as_uuid())
     .bind(listing_id)
     .bind(&from_state)
     .execute(&mut *connection)

@@ -1,8 +1,8 @@
 //! 旧版 `ProxyResult` wire 的编解码与转换历史校验。
 
 use auction_domain::{
-    BidAmount, CompetitionPlan, LotBidState, LotId, ProxyAuthorization, ProxyAuthorizationId,
-    ProxyStatus, UserId,
+    BidAmount, CommandId, CompetitionPlan, LotBidState, LotId, ProxyAuthorization,
+    ProxyAuthorizationId, ProxyStatus, UserId,
 };
 use auction_time::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -151,13 +151,13 @@ impl LegacyProxyResult {
         })
     }
 
-    fn validate(&self, lot_id: Uuid, user_id: Uuid, command_id: Uuid) -> bool {
+    fn validate(&self, lot_id: LotId, user_id: UserId, command_id: CommandId) -> bool {
         if lot_id.is_nil()
             || user_id.is_nil()
             || command_id.is_nil()
             || Uuid::from_bytes(self.authorization_id).is_nil()
-            || Uuid::from_bytes(self.lot_id) != lot_id
-            || Uuid::from_bytes(self.user_id) != user_id
+            || Uuid::from_bytes(self.lot_id) != lot_id.as_uuid()
+            || Uuid::from_bytes(self.user_id) != user_id.as_uuid()
             || self.authorization_sequence <= 0
             || self.usage_number <= 0
             || self.maximum_amount <= 0
@@ -183,12 +183,9 @@ impl LegacyProxyResult {
         &self,
         command: &crate::services::auction::CreateProxyCommand,
     ) -> bool {
-        self.validate(
-            command.lot_id.as_uuid(),
-            command.bidder_id.as_uuid(),
-            command.command_id.as_uuid(),
-        ) && Uuid::from_bytes(self.authorization_id)
-            == deterministic_id(command.command_id, "auction-proxy-authorization", 1)
+        self.validate(command.lot_id, command.bidder_id, command.command_id)
+            && Uuid::from_bytes(self.authorization_id)
+                == deterministic_id(command.command_id, "auction-proxy-authorization", 1)
             && self.mode == LegacyProxyMode::from_domain(command.mode)
             && self.maximum_amount == command.maximum_amount.value()
             && self.quota_used == self.usage_number
@@ -204,11 +201,8 @@ impl LegacyProxyResult {
         &self,
         command: &crate::services::auction::LowerProxyCommand,
     ) -> bool {
-        self.validate(
-            command.lot_id.as_uuid(),
-            command.bidder_id.as_uuid(),
-            command.command_id.as_uuid(),
-        ) && Uuid::from_bytes(self.authorization_id) == command.authorization_id.as_uuid()
+        self.validate(command.lot_id, command.bidder_id, command.command_id)
+            && Uuid::from_bytes(self.authorization_id) == command.authorization_id.as_uuid()
             && self.maximum_amount == command.new_maximum.value()
             && self.status == LegacyProxyStatus::Active
             && self.terminal_reason.is_none()

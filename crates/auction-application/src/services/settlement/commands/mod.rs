@@ -56,7 +56,7 @@ pub fn settlement_complete_command_id(auction_id: Uuid, due_at: Timestamp) -> Op
 
 /// 按旧 Worker 的 `{workflow_id,due_at}` 字段顺序生成完成命令摘要。
 pub fn settlement_complete_request_hash(
-    auction_id: Uuid,
+    auction_id: AuctionId,
     workflow_id: Uuid,
     due_at: Timestamp,
 ) -> Result<RequestHash, serde_json::Error> {
@@ -68,7 +68,7 @@ pub fn settlement_complete_request_hash(
 
     RequestHash::from_request(
         "settle_auction",
-        auction_id,
+        auction_id.as_uuid(),
         &SettlementWorkflowRequest { workflow_id, due_at },
     )
 }

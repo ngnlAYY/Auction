@@ -13,6 +13,7 @@ use auction_application::settlement::{
     ConvertRefund, FundingError, FundingMutation, RefundReceipt,
 };
 use auction_domain::consignment::funding::{FeeReversal, RefundConversion, refund_conversion};
+use auction_domain::{CommandId, ConsignmentContractId, SettlementObligationId};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
@@ -199,15 +200,24 @@ async fn convert_in_tx(
     let fee_entry = match &fee {
         Some(fee) => {
             transfer(tx, &uid, &command.mutation, fee.id, refund, conversion.from_fee).await?;
-            Some(fee_to_refund_entry(tx, &uid, command.mutation.command_id, fee.id, refund).await?)
+            Some(
+                fee_to_refund_entry(
+                    tx,
+                    &uid,
+                    CommandId::from_uuid(command.mutation.command_id),
+                    fee.id,
+                    refund,
+                )
+                .await?,
+            )
         }
         None => None,
     };
     let fee_reversal = write_fee_reversed_in_tx(
         tx,
-        command.contract_id,
+        ConsignmentContractId::from_uuid(command.contract_id),
         command.quote,
-        command.refund_obligation_id,
+        SettlementObligationId::from_uuid(command.refund_obligation_id),
         fee_entry,
     )
     .await?;
@@ -368,7 +378,7 @@ async fn returned_cash(
 async fn fee_to_refund_entry(
     tx: &mut Transaction<'_, Postgres>,
     uid: &str,
-    command_id: Uuid,
+    command_id: CommandId,
     fee_allocation: Uuid,
     refund_allocation: Uuid,
 ) -> Result<Uuid, FundingError> {
@@ -377,7 +387,7 @@ async fn fee_to_refund_entry(
            WHERE uid=$1 AND command_id=$2 AND debit_id=$3 AND credit_id=$4 AND kind='transfer'"#,
     )
     .bind(uid)
-    .bind(command_id)
+    .bind(command_id.as_uuid())
     .bind(fee_allocation)
     .bind(refund_allocation)
     .fetch_one(&mut **tx)

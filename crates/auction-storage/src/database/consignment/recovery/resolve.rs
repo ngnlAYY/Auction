@@ -18,7 +18,7 @@ use auction_domain::consignment::recovery::{
 };
 use auction_domain::consignment::returns::ReturnLeg;
 use auction_domain::consignment::{ListingEquipmentIdentity, parse_settlement_world};
-use auction_domain::{CommandId, SettlementWorld};
+use auction_domain::{CommandId, ConsignmentContractId, ConsignmentListingId, SettlementWorld};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
@@ -203,8 +203,14 @@ async fn resolve_in_tx(
         }
     };
     // 效果的前置事实先全部核对（零写入）：不成立时是确定拒绝，不留下半份处置。
-    let Some(effects) =
-        plan(tx.connection(), command, loaded.contract_id, loaded.listing_id, decision).await?
+    let Some(effects) = plan(
+        tx.connection(),
+        command,
+        ConsignmentContractId::from_uuid(loaded.contract_id),
+        ConsignmentListingId::from_uuid(loaded.listing_id),
+        decision,
+    )
+    .await?
     else {
         return Ok(Step::Rejected(Rejection::EvidenceConflict));
     };
@@ -230,8 +236,15 @@ async fn resolve_in_tx(
     }
     // 回执先于挂单事件入账（事件对命令的外键不可延迟）；随后写效果。
     insert_success(tx.connection(), &ledger, "disposition_recorded", body).await?;
-    apply(tx, command.command_id.as_uuid(), loaded.contract_id, disposition_id, effects, now)
-        .await?;
+    apply(
+        tx,
+        command.command_id,
+        ConsignmentContractId::from_uuid(loaded.contract_id),
+        disposition_id,
+        effects,
+        now,
+    )
+    .await?;
     Ok(Step::Done(ResolveReceipt {
         command_id: command.command_id,
         contract_id: loaded.contract_id,

@@ -4,6 +4,7 @@ use auction_application::consignment::{
     AutoCloseEvidence, AutoCloseListingCommand, ConsignmentError, ListingAutoCloseEffect,
     ListingCommandOutcome, ListingOperation,
 };
+use auction_domain::ConsignmentListingId;
 use auction_domain::consignment::{
     ListingError, ListingReason, ListingState, ListingTransition, ListingTrigger,
     transition_listing,
@@ -83,8 +84,8 @@ async fn execute(
             if current.snapshot.state == ListingState::AwaitingDeposit {
                 cancel_active_reservations(
                     writer.connection(),
-                    listing_id,
-                    cmd.command_id.as_uuid(),
+                    ConsignmentListingId::from_uuid(listing_id),
+                    cmd.command_id,
                     now,
                 )
                 .await?;
@@ -156,8 +157,12 @@ async fn observe(
 ) -> Result<Observation, WriteError> {
     let confirmed = match evidence {
         AutoCloseEvidence::AuctionLotCreated(lot_id) => {
-            if observed_collision_is_unassociated(conn, listing.listing_id, lot_id.as_uuid())
-                .await?
+            if observed_collision_is_unassociated(
+                conn,
+                ConsignmentListingId::from_uuid(listing.listing_id),
+                lot_id,
+            )
+            .await?
             {
                 return Ok(Observation::UnassociatedLot);
             }

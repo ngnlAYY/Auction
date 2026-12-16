@@ -473,7 +473,7 @@ async fn postgres_consignment_sanction_orders_takeover_keeps_existing_orders_in_
     let work = SanctionWorkRef {
         work_id: sanction.account_work_id,
         sanction_id: sanction.sanction_id,
-        buyer_user_id: buyer().as_uuid(),
+        buyer_user_id: buyer(),
     };
 
     // 前置：夹具确实造出了要保护的三种订单。

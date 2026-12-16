@@ -2,7 +2,7 @@
 
 use auction_application::auction::{AuctionLifecycleCommand, AuctionPreviewSuccessorPlan};
 use auction_application::core::CompetitionTransactionError;
-use auction_domain::{Auction, deterministic_uuid};
+use auction_domain::{Auction, EquipmentId, LotId, deterministic_uuid};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -134,8 +134,8 @@ pub(super) async fn apply_cancel_plan_postgres(
             transaction,
             command,
             auction,
-            lot_id,
-            equipment_id,
+            LotId::from_uuid(lot_id),
+            EquipmentId::from_uuid(equipment_id),
             submission_id,
             &world_id,
             &seller,
@@ -254,8 +254,8 @@ async fn insert_cancellation_return_obligation_postgres(
     transaction: &mut PostgresCompetitionTransaction,
     command: &AuctionLifecycleCommand,
     auction: &Auction,
-    lot_id: Uuid,
-    equipment_id: Uuid,
+    lot_id: LotId,
+    equipment_id: EquipmentId,
     submission_id: Option<Uuid>,
     world_id: &str,
     seller: &str,
@@ -278,12 +278,12 @@ async fn insert_cancellation_return_obligation_postgres(
     )
     .bind(obligation_id)
     .bind(auction.id.as_uuid())
-    .bind(lot_id)
+    .bind(lot_id.as_uuid())
     .bind(world_id)
     .bind(command.command_id.as_uuid())
     .bind(policy_version)
     .bind(seller)
-    .bind(equipment_id)
+    .bind(equipment_id.as_uuid())
     .bind(submission_id)
     .bind(auction.updated_at)
     .execute(&mut **transaction)

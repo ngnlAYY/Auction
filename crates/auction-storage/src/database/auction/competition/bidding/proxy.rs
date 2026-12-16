@@ -72,8 +72,7 @@ pub(in crate::database::auction::competition) async fn apply_proxy_changes(
             continue;
         }
         let reason = terminal_reasons.get(&state.id).copied().flatten();
-        let event_id =
-            crate::database::lot_watch::proxy_event(state.id.as_uuid(), state.lot_id.as_uuid());
+        let event_id = crate::database::lot_watch::proxy_event(state.id, state.lot_id);
         {
             let transaction = transaction.transaction_mut();
             sqlx::query(
@@ -102,9 +101,9 @@ pub(in crate::database::auction::competition) async fn apply_proxy_changes(
             crate::database::lot_watch::record_proxy_event(
                 transaction,
                 event_id,
-                state.id.as_uuid(),
-                state.user_id.as_uuid(),
-                state.lot_id.as_uuid(),
+                state.id,
+                state.user_id,
+                state.lot_id,
                 state.state_version,
                 occurred_at,
             )

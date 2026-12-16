@@ -325,7 +325,7 @@ async fn accept_direct_in_tx(
         tx,
         call.command.command_id.as_uuid(),
         listing_row.listing.world,
-        offer.buyer_user_id,
+        UserId::from_uuid(offer.buyer_user_id),
         ConsignmentNoticeCategory::Offer,
         INTERACTION_RESULT_OFFER_ACCEPTED,
         notice_body,

@@ -24,12 +24,12 @@ macro_rules! typed_id {
             }
 
             /// 从已有 UUID 建立领域标识。
-            pub fn from_uuid(value: Uuid) -> Self {
+            pub const fn from_uuid(value: Uuid) -> Self {
                 Self(value)
             }
 
             /// 取出底层 UUID，供边界适配器转换。
-            pub fn as_uuid(self) -> Uuid {
+            pub const fn as_uuid(self) -> Uuid {
                 self.0
             }
 
@@ -110,13 +110,24 @@ fn legacy_v5_uuid(hash: Sha256) -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
+// 每个类型对应一类实体的主键：同为 UUID 的不同实体不能在参数位置上互换。
+// 寄售与结算一侧按主键所在的表命名：`consignment_listings`、`consignment_custody_positions`、
+// `deliveries`、`mail_envelope_observations`、`inbound_mail`、`settlement_obligations`、
+// `settlement_recoveries`。
 typed_id!(AuctionId);
 typed_id!(BidId);
 typed_id!(CommandId);
 typed_id!(ConsignmentContractId);
+typed_id!(ConsignmentListingId);
+typed_id!(ConsignmentPositionId);
+typed_id!(DeliveryId);
+typed_id!(EnvelopeObservationId);
 typed_id!(EquipmentId);
+typed_id!(InboundMailId);
 typed_id!(LotId);
 typed_id!(ProxyAuthorizationId);
 typed_id!(SettlementId);
+typed_id!(SettlementObligationId);
+typed_id!(SettlementRecoveryId);
 typed_id!(SubmissionId);
 typed_id!(UserId);

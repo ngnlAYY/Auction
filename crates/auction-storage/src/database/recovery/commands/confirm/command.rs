@@ -5,6 +5,7 @@ use auction_application::recovery::{
     RecoveryCommandError, RecoveryConfirmationAction, RecoveryConfirmationCommand,
     RecoveryConfirmationResult,
 };
+use auction_domain::{AuctionId, EquipmentId, LotId};
 use sqlx::Postgres;
 use uuid::Uuid;
 
@@ -146,9 +147,9 @@ async fn confirm_postgres_once_locked(
 
     let lot = lock_original_lot(
         &mut transaction,
-        recovery.auction_id,
-        recovery.lot_id,
-        recovery.equipment_id,
+        AuctionId::from_uuid(recovery.auction_id),
+        LotId::from_uuid(recovery.lot_id),
+        EquipmentId::from_uuid(recovery.equipment_id),
     )
     .await?;
     if lot.status != "sold"

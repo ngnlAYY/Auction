@@ -1,10 +1,10 @@
 //! 整封决定、隔离观察、重检与解除的端口命令与回执。
 
-use auction_domain::CommandId;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
     EnvelopeDecision, EnvelopeObservation, LockedEnvelopeFacts, ReleaseKind,
 };
+use auction_domain::{CommandId, EnvelopeObservationId};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -195,7 +195,7 @@ impl ObservationReceipt {
         command_id: CommandId,
         quarantine_id: Uuid,
         quarantine_version: u64,
-        observation_id: Uuid,
+        observation_id: EnvelopeObservationId,
         digest: [u8; 32],
     ) -> Self {
         Self {
@@ -205,7 +205,7 @@ impl ObservationReceipt {
             command_id,
             quarantine_id,
             quarantine_version,
-            observation_id,
+            observation_id: observation_id.as_uuid(),
             digest,
         }
     }

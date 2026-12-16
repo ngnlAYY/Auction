@@ -19,6 +19,7 @@ use auction_domain::consignment::ListingState;
 use auction_domain::consignment::recovery::{
     BuyerRightEffect, ListingEffect, RefundEffect, ReturnDispositionDecision,
 };
+use auction_domain::{CommandId, ConsignmentContractId, ConsignmentListingId};
 use auction_time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -69,8 +70,8 @@ impl EffectPlan {
 pub(super) async fn plan(
     connection: &mut PgConnection,
     command: &ResolveReturn,
-    contract_id: Uuid,
-    listing_id: Uuid,
+    contract_id: ConsignmentContractId,
+    listing_id: ConsignmentListingId,
     decision: ReturnDispositionDecision,
 ) -> Result<Option<EffectPlan>, WriteError> {
     if decision.listing == ListingEffect::HeldPaidReturned {
@@ -82,7 +83,7 @@ pub(super) async fn plan(
             request_digest: command.request_hash.as_bytes(),
         };
         // 只有 Sale 有买家退款义务；没有时前提不成立，确定拒绝。
-        match refund_command(connection, contract_id, mutation).await? {
+        match refund_command(connection, contract_id.as_uuid(), mutation).await? {
             Some(convert) => Some(convert),
             None => return Ok(None),
         }
@@ -94,7 +95,7 @@ pub(super) async fn plan(
         BuyerRightEffect::CloseAtLimit | BuyerRightEffect::TerminateUnpaid
     );
     let hold = if decision.listing == ListingEffect::HeldUnpaidRecovered {
-        let listing = lock_listings(connection, &[listing_id]).await?.into_iter().next();
+        let listing = lock_listings(connection, &[listing_id.as_uuid()]).await?.into_iter().next();
         // 下架只发生在仍在等待履约的 `sale_pending` 挂单上；其他状态（季末关闭、已成交……）
         // 说明这份处置的前提已不存在，不能把挂单改成下架。
         match listing {
@@ -114,26 +115,29 @@ pub(super) async fn plan(
 /// 写入效果；调用方已写入成功回执（挂单事件的命令外键要求命令行先于事件）。
 pub(super) async fn apply(
     tx: &mut DepositTransaction<'_, '_>,
-    command_id: Uuid,
-    contract_id: Uuid,
+    command_id: CommandId,
+    contract_id: ConsignmentContractId,
     disposition_id: Uuid,
     plan: EffectPlan,
     now: Timestamp,
 ) -> Result<(), WriteError> {
     if plan.cancel_unpaid {
-        cancel_unpaid_in_tx(tx.tracked(), &CancelUnpaid { contract_id, disposition_id })
-            .await
-            .map_err(funding_error)?;
+        cancel_unpaid_in_tx(
+            tx.tracked(),
+            &CancelUnpaid { contract_id: contract_id.as_uuid(), disposition_id },
+        )
+        .await
+        .map_err(funding_error)?;
     }
     if let Some(listing) = &plan.hold {
-        hold_listing(tx.connection(), command_id, listing, now).await?;
+        hold_listing(tx.connection(), command_id.as_uuid(), listing, now).await?;
     }
     if let Some(convert) = &plan.refund {
         // 不变量 4：相反付款（卖款可能已发）在 UID 账户锁内复验；未决时整笔回滚，禁止双派。
         match convert_refund_in_tx(tx.tracked(), convert).await.map_err(funding_error)? {
             RefundInTx::Converted(_) => {
                 let basis = format!("refund-conversion:{}", convert.mutation.command_id);
-                record_refund_closure(tx.tracked(), contract_id, &basis)
+                record_refund_closure(tx.tracked(), contract_id.as_uuid(), &basis)
                     .await
                     .map_err(funding_error)?;
             }
@@ -146,7 +150,7 @@ pub(super) async fn apply(
     }
     if plan.cancel_unpaid || plan.refund.is_some() {
         // 订单阶段事件、权利刷新与封闭事实同事务（不变量 3）。
-        record_order_stage_change_in_tx(tx.connection(), contract_id, now).await?;
+        record_order_stage_change_in_tx(tx.connection(), contract_id.as_uuid(), now).await?;
     }
     Ok(())
 }

@@ -6,7 +6,7 @@ use auction_application::admin::{
 };
 use auction_application::core::TransactionFailure;
 use auction_application::core::{ApplicationError, RequestHash};
-use auction_domain::{CommandId, deterministic_uuid};
+use auction_domain::{CommandId, UserId, deterministic_uuid};
 use auction_time::Timestamp;
 use serde_json::json;
 use sqlx::Row;
@@ -77,8 +77,8 @@ pub(crate) async fn ensure_recovery_blacklist_in_tx(
     // 代理授权和公开会话，再为 recovery 命令保存独立 proof。
     freeze_blacklist_proxies_postgres(
         transaction,
-        command.command_id,
-        command.buyer_user_id,
+        CommandId::from_uuid(command.command_id),
+        UserId::from_uuid(command.buyer_user_id),
         command.occurred_at,
     )
     .await?;
@@ -127,19 +127,19 @@ pub(crate) async fn ensure_recovery_blacklist_in_tx(
     let command_result = AdminUserCommandResult { user: user.clone(), response_envelope: None };
     insert_command_postgres(
         transaction,
-        command.command_id,
+        CommandId::from_uuid(command.command_id),
         AdminUserCommandKind::Blacklist,
         command.request_hash,
         &command_result,
-        command.buyer_user_id,
+        UserId::from_uuid(command.buyer_user_id),
         command.occurred_at,
     )
     .await?;
     insert_audit_postgres(
         transaction,
-        command.command_id,
+        CommandId::from_uuid(command.command_id),
         AdminUserCommandKind::Blacklist,
-        command.buyer_user_id,
+        UserId::from_uuid(command.buyer_user_id),
         AuditActorKind::Worker,
         &command.actor_id,
         None,
@@ -154,8 +154,8 @@ pub(crate) async fn ensure_recovery_blacklist_in_tx(
 /// 每个代理转换写入确定性拍卖子命令，使追加式转换的 `origin_command_id` 始终有账本证据。
 pub(super) async fn freeze_blacklist_proxies_postgres(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
-    source_command_id: Uuid,
-    user_id: Uuid,
+    source_command_id: CommandId,
+    user_id: UserId,
     now: Timestamp,
 ) -> Result<(), ApplicationError> {
     let locked_lots = sqlx::query(
@@ -171,7 +171,7 @@ pub(super) async fn freeze_blacklist_proxies_postgres(
          ORDER BY lot.id
          FOR UPDATE OF lot",
     )
-    .bind(user_id)
+    .bind(user_id.as_uuid())
     .fetch_all(&mut **transaction)
     .await
     .map_err(map_storage_error)?;
@@ -189,7 +189,7 @@ pub(super) async fn freeze_blacklist_proxies_postgres(
          ORDER BY proxy.lot_id, proxy.user_id, proxy.authorization_id
          FOR UPDATE OF proxy",
     )
-    .bind(user_id)
+    .bind(user_id.as_uuid())
     .fetch_all(&mut **transaction)
     .await
     .map_err(map_storage_error)?;
@@ -227,7 +227,7 @@ pub(super) async fn freeze_blacklist_proxies_postgres(
         }
 
         let child_command_id = deterministic_uuid(
-            CommandId::from_uuid(source_command_id),
+            CommandId::from_uuid(source_command_id.as_uuid()),
             &format!("users-freeze-proxy-authorization:{authorization_id}"),
             1,
         );

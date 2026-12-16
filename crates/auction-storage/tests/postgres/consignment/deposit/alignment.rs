@@ -8,10 +8,10 @@ use auction_contracts::{
     ConsignmentDispositionV2, ConsignmentOperationV2, DepositReservationReceipt, ListingStateV2,
     QuarantineReleaseReceipt, WithdrawReceiptV2,
 };
-use auction_domain::CommandId;
 use auction_domain::consignment::ListingState;
 use auction_domain::consignment::ListingVersion;
 use auction_domain::consignment::deposit::ReleaseKind;
+use auction_domain::{CommandId, ConsignmentListingId};
 use auction_integrations::mooglemail::{
     DispositionAction, ExpectedAttachmentPayload, ExpectedMailManifestPayload, MailDeliveryPayload,
     MailKeyPayload,
@@ -55,7 +55,7 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
     let expires_at = Timestamp::parse_from_rfc3339("2026-01-01T12:00:00Z").expect("固定截止");
     let reservation = ReservationReceipt::issued(
         CommandId::from_uuid(parse_uuid(RECEIPT_COMMAND)),
-        parse_uuid(LISTING),
+        ConsignmentListingId::from_uuid(parse_uuid(LISTING)),
         ListingVersion::new(3).expect("正版本"),
         ListingState::AwaitingDeposit,
         parse_uuid(RECEIPT_RESERVATION),

@@ -2,10 +2,10 @@
 
 use std::future;
 
-use auction_domain::SettlementWorld;
 use auction_domain::consignment::deposit::{ReleaseKind, ReservationState, format_token};
 use auction_domain::consignment::{ListingState, SeasonState};
 use auction_domain::{CommandId, UserId};
+use auction_domain::{EnvelopeObservationId, SettlementWorld};
 use auction_time::Duration;
 use uuid::Uuid;
 
@@ -238,7 +238,7 @@ impl EnvelopeStore for FakeDepositStore {
                         command.command_id,
                         command.quarantine_id,
                         quarantine.version,
-                        existing.observation_id,
+                        EnvelopeObservationId::from_uuid(existing.observation_id),
                         existing.digest,
                     );
                     return Ok((LedgerReceipt::Observation(receipt.clone()), receipt));
@@ -261,7 +261,7 @@ impl EnvelopeStore for FakeDepositStore {
                     command.command_id,
                     command.quarantine_id,
                     quarantine.version,
-                    command.observation.observation_id,
+                    EnvelopeObservationId::from_uuid(command.observation.observation_id),
                     command.observation.manifest_digest,
                 );
                 Ok((LedgerReceipt::Observation(receipt.clone()), receipt))

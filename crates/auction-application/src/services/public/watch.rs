@@ -1,6 +1,6 @@
 //! 装备标记命令的验证、摘要、CAS 与持久重放；不访问 SQL 或外部邮件。
 
-use auction_domain::LotWatchChannel;
+use auction_domain::{LotId, LotWatchChannel, UserId};
 
 use crate::errors::diagnostics::{
     DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
@@ -127,7 +127,7 @@ impl OutbidNotice<'_> {
     /// 渲染结果必须满足投递正文上限，避免创建出永远无法发送的载荷。
     fn render_body(
         &self,
-        lot_id: uuid::Uuid,
+        lot_id: LotId,
         amount: i64,
         templates: &AdminRuntimeMailTemplatesConfig,
         key: &str,
@@ -138,7 +138,7 @@ impl OutbidNotice<'_> {
             format!("Bidding closes: {}\n", crate::services::public::format_deadline(deadline))
         });
         let lot_url_line =
-            self.lot_url(lot_id).map_or_default(|url| format!("View the lot: {url}\n"));
+            self.lot_url(lot_id.as_uuid()).map_or_default(|url| format!("View the lot: {url}\n"));
         let notification_id = notification_id.to_string();
         let variables = [
             ("item_name", self.item_name),
@@ -158,7 +158,7 @@ impl OutbidNotice<'_> {
     /// 自定义模板不可用（缺键、缺变量或展开越界）时回落到默认正文，避免模板问题阻断竞价事务。
     pub(super) fn frozen_body(
         &self,
-        lot_id: uuid::Uuid,
+        lot_id: LotId,
         amount: i64,
         templates: &AdminRuntimeMailTemplatesConfig,
         key: &str,
@@ -180,8 +180,8 @@ impl OutbidNotice<'_> {
 // 参数逐项承载稳定身份、冻结渠道与模板快照；拆成临时结构会掩盖同事务冻结边界。
 #[allow(clippy::too_many_arguments)]
 pub fn lot_watch_notification(
-    lot_id: uuid::Uuid,
-    user_id: uuid::Uuid,
+    lot_id: LotId,
+    user_id: UserId,
     cycle: u64,
     amount: i64,
     notice: OutbidNotice<'_>,
@@ -243,6 +243,8 @@ pub fn lot_watch_notification(
 
 #[cfg(test)]
 mod tests {
+    use auction_domain::LotId;
+
     use super::{AdminRuntimeMailTemplatesConfig, OutbidNotice};
 
     /// 以可选整行占位符结尾的合法模板不能因展开出的尾部换行被替换成默认正文。
@@ -263,7 +265,7 @@ mod tests {
         };
         let body = notice
             .frozen_body(
-                uuid::Uuid::from_u128(7),
+                LotId::from_uuid(uuid::Uuid::from_u128(7)),
                 1_000,
                 &templates,
                 "lot_watch",

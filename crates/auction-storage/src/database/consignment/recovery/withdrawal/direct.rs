@@ -16,6 +16,7 @@ use auction_domain::consignment::recovery::{
     decide_direct_withdrawal,
 };
 use auction_domain::consignment::{ListingState, SeasonState, parse_settlement_world};
+use auction_domain::{ConsignmentContractId, ConsignmentListingId, EquipmentId};
 use auction_time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -167,10 +168,10 @@ pub(crate) async fn direct_withdrawal(
             .await?;
             let receipt = WithdrawDepositReceipt::withdrawal_accepted(
                 command.command_id,
-                listing_id,
+                ConsignmentListingId::from_uuid(listing_id),
                 projection.state_version,
-                contract_id,
-                position.equipment_id,
+                ConsignmentContractId::from_uuid(contract_id),
+                EquipmentId::from_uuid(position.equipment_id),
             );
             writer.finish(receipt.clone(), now).await?;
             Ok(DirectWithdrawal::Accepted(receipt))

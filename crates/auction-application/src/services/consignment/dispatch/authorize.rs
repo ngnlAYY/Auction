@@ -1,5 +1,6 @@
 //! 授权轮、登记尝试与提交起写：组装端口命令，并在首次提交时铸造一次性 POST 许可。
 
+use auction_domain::DeliveryId;
 use auction_domain::consignment::dispatch::{
     AttemptKey, DispatchRoundKey, FrozenDispatchIdentity, RoundOrigin, dispatch_round_id,
 };
@@ -105,7 +106,7 @@ impl DispatchService {
                 }
                 let permit = PostPermit::new_with_credential(
                     receipt.work_id,
-                    attempt.delivery_id,
+                    DeliveryId::from_uuid(attempt.delivery_id),
                     receipt.fence,
                     permit_credential,
                 );

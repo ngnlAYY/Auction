@@ -15,7 +15,7 @@ use auction_application::consignment::{
 use auction_contracts::{
     ConfirmPositionLossRequest, RecordLossCaseOutcomeRequest, RecordLossProofRequest,
 };
-use auction_domain::CommandId;
+use auction_domain::{CommandId, ConsignmentPositionId};
 use axum::body::Body;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{ConnectInfo, Path, State};
@@ -186,8 +186,12 @@ async fn record_proof<S: AdminLossState>(
         request_id: request_id(&headers),
     });
     let result = match tokio::time::timeout(WRITE_TIMEOUT, command).await {
-        Ok(Ok(receipt)) => mapping::proof_receipt_dto(receipt, request.command_id, position_id)
-            .and_then(|receipt| receipt_ok("灭失证据已记录", receipt)),
+        Ok(Ok(receipt)) => mapping::proof_receipt_dto(
+            receipt,
+            CommandId::from_uuid(request.command_id),
+            ConsignmentPositionId::from_uuid(position_id),
+        )
+        .and_then(|receipt| receipt_ok("灭失证据已记录", receipt)),
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(outcome_unknown(elapsed)),
     };

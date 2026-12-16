@@ -14,6 +14,7 @@ use auction_application::admin::{
 use auction_application::consignment::{ChallengeAad, RightChallengeCrypto, SealedChallengeSecret};
 use auction_application::mail::{MailLoginKey, MailLoginKeyEnvelope};
 use auction_config::DataKeyDomain;
+use auction_domain::UserId;
 use auction_integrations::{
     ConsignmentRightChallengeCrypto, ConsignmentSecretEnvelope, ConsignmentSecretOpener,
     ConsignmentSecretSealer, CredentialSealer, EquipmentKeyOpener, Keyring, MailEvidencePurpose,
@@ -394,13 +395,28 @@ fn reseal_consignment_secret(
                 .context("预约密文代超出范围")?;
             let seller_user_id = row.seller_user_id.context("预约密文缺少卖家")?;
             let token = opener
-                .open_reservation(row.entity_id, generation, seller_user_id, &row.envelope)
+                .open_reservation(
+                    row.entity_id,
+                    generation,
+                    UserId::from_uuid(seller_user_id),
+                    &row.envelope,
+                )
                 .map_err(|error| anyhow::anyhow!("预约码解密失败（{error:?}）"))?;
             let resealed = sealer
-                .seal_reservation(row.entity_id, generation, seller_user_id, &token)
+                .seal_reservation(
+                    row.entity_id,
+                    generation,
+                    UserId::from_uuid(seller_user_id),
+                    &token,
+                )
                 .map_err(|error| anyhow::anyhow!("预约码重新封装失败（{error:?}）"))?;
             let verified = opener
-                .open_reservation(row.entity_id, generation, seller_user_id, &resealed)
+                .open_reservation(
+                    row.entity_id,
+                    generation,
+                    UserId::from_uuid(seller_user_id),
+                    &resealed,
+                )
                 .map_err(|error| anyhow::anyhow!("新预约码信封验证失败（{error:?}）"))?;
             anyhow::ensure!(token.as_str() == verified.as_str(), "预约码重封前后不一致");
             Ok(auction_storage::RotatedKeyEnvelope {
@@ -476,6 +492,7 @@ mod tests {
     use auction_application::consignment::{ChallengeAad, RightChallengeCrypto};
     use auction_application::mail::MailLoginKey;
     use auction_config::DataKeyDomain;
+    use auction_domain::UserId;
     use auction_domain::consignment::rights::ChallengeCode;
     use auction_integrations::{
         ConsignmentRightChallengeCrypto, ConsignmentSecretEnvelope, ConsignmentSecretOpener,
@@ -556,8 +573,9 @@ mod tests {
         let reservation_id = Uuid::from_u128(0x910);
         let seller_id = Uuid::from_u128(0x911);
         let token = auction_domain::consignment::format_token([0x91; 32]);
-        let reservation_envelope =
-            sealer.seal_reservation(reservation_id, 4, seller_id, &token).expect("封装备预约");
+        let reservation_envelope = sealer
+            .seal_reservation(reservation_id, 4, UserId::from_uuid(seller_id), &token)
+            .expect("封装备预约");
         let rotated = reseal_consignment_secret(
             &ring,
             ConsignmentSecretRow {
@@ -581,7 +599,7 @@ mod tests {
         .expect("新预约信封");
         assert_eq!(
             opener
-                .open_reservation(reservation_id, 4, seller_id, &reopened)
+                .open_reservation(reservation_id, 4, UserId::from_uuid(seller_id), &reopened)
                 .expect("打开新预约")
                 .as_str(),
             token.as_str()

@@ -10,7 +10,7 @@ use auction_domain::consignment::deposit::{
     release_operations_hold_reason,
 };
 use auction_domain::consignment::{HeldOffMarketReason, ListingState, OfferCancelReason};
-use auction_domain::{CommandId, UserId};
+use auction_domain::{CommandId, ConsignmentListingId, UserId};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -269,11 +269,24 @@ pub(super) async fn withdrawal_children(
 ) -> Result<(), WriteError> {
     match children {
         WithdrawalChildren::Intent { listing_id, primary, command_id, actor_ref, now } => {
-            insert_intent_controls(connection, listing_id, primary, command_id, &actor_ref, now)
-                .await
+            insert_intent_controls(
+                connection,
+                ConsignmentListingId::from_uuid(listing_id),
+                primary,
+                CommandId::from_uuid(command_id),
+                &actor_ref,
+                now,
+            )
+            .await
         }
         WithdrawalChildren::Close { listing_id, command_id, now } => {
-            cancel_active_reservations(connection, listing_id, command_id, now).await?;
+            cancel_active_reservations(
+                connection,
+                ConsignmentListingId::from_uuid(listing_id),
+                CommandId::from_uuid(command_id),
+                now,
+            )
+            .await?;
             close_resources(connection, listing_id, now).await
         }
         WithdrawalChildren::Direct { listing_id, now } => {
@@ -422,10 +435,24 @@ pub(super) async fn hold_children(
                 now,
             )
             .await?;
-            insert_hold_controls(connection, &positions, hold_id, command_id, &actor_ref, now).await
+            insert_hold_controls(
+                connection,
+                &positions,
+                hold_id,
+                CommandId::from_uuid(command_id),
+                &actor_ref,
+                now,
+            )
+            .await
         }
         HoldChildren::Close { listing_id, command_id, now } => {
-            cancel_active_reservations(connection, listing_id, command_id, now).await?;
+            cancel_active_reservations(
+                connection,
+                ConsignmentListingId::from_uuid(listing_id),
+                CommandId::from_uuid(command_id),
+                now,
+            )
+            .await?;
             close_resources(connection, listing_id, now).await
         }
     }
@@ -517,9 +544,9 @@ pub(super) async fn release_children(
 ) -> Result<(), WriteError> {
     release_hold_group(
         connection,
-        children.listing_id,
-        children.hold_command_id,
-        children.command_id,
+        ConsignmentListingId::from_uuid(children.listing_id),
+        CommandId::from_uuid(children.hold_command_id),
+        CommandId::from_uuid(children.command_id),
         &children.actor_ref,
         children.now,
     )

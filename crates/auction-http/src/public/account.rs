@@ -11,6 +11,7 @@ use auction_contracts::{
     PublicOwnedEquipmentResponse, PublicOwnedProxyCapabilitiesResponse,
     PublicOwnedProxyQuotaResponse, PublicOwnedProxyResponse, PublicOwnedProxyTransitionResponse,
 };
+use auction_domain::{LotId, UserId};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
@@ -185,7 +186,10 @@ pub(crate) async fn get_my_proxy_authorization(
             "账户代理暂不可用",
         );
     };
-    let authorization = match reader.public_user_proxy(lot_uuid, identity.user_id).await {
+    let authorization = match reader
+        .public_user_proxy(LotId::from_uuid(lot_uuid), UserId::from_uuid(identity.user_id))
+        .await
+    {
         Ok(authorization) => authorization,
         Err(diagnostic_cause) => {
             diagnostics::warn(

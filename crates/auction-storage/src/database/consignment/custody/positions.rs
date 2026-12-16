@@ -6,11 +6,11 @@ use std::sync::Arc;
 use auction_application::consignment::{
     ConsignmentError, CustodyListingChange, DepositBusinessRejection,
 };
-use auction_domain::SettlementWorld;
 use auction_domain::consignment::deposit::{
     ListingDecision, ListingDecisionFacts, PositionState, decide_listing_after_custody,
 };
 use auction_domain::consignment::{HeldOffMarketReason, ListingState};
+use auction_domain::{CommandId, ConsignmentPositionId, SettlementWorld};
 use auction_time::Timestamp;
 use sqlx::Row;
 use uuid::Uuid;
@@ -189,10 +189,23 @@ pub(crate) async fn apply_take_custody_in_tx(
         });
         let (version, state, held_reason) =
             listing_projection(writer, listing, decision, now).await?;
-        advance_position(writer, &position, command_id, proof_id, version, now).await?;
+        advance_position(
+            writer,
+            &position,
+            CommandId::from_uuid(command_id),
+            proof_id,
+            version,
+            now,
+        )
+        .await?;
         // 不变量 3：卖家取回权随取得证明同事务登记；同 position 同卖家至多一行。
-        register_position_right_in_tx(writer.connection(), position.position_id, command_id, now)
-            .await?;
+        register_position_right_in_tx(
+            writer.connection(),
+            ConsignmentPositionId::from_uuid(position.position_id),
+            CommandId::from_uuid(command_id),
+            now,
+        )
+        .await?;
         // 不变量 2、3：意愿先到时，Withdrawal、返还义务与挂单 `withdrawal_pending` 同事务提交；
         // 季界先于意愿的决策不进入此分支，意愿保留。
         if withdrawal_requested && state == ListingState::WithdrawalPending {
@@ -228,7 +241,7 @@ pub(crate) async fn apply_take_custody_in_tx(
 async fn advance_position(
     writer: &mut DepositWriter<'_, '_, '_>,
     position: &CustodyPosition,
-    command_id: Uuid,
+    command_id: CommandId,
     proof_id: Uuid,
     listing_version: u64,
     now: Timestamp,
@@ -262,7 +275,7 @@ async fn advance_position(
     .bind(service_epoch)
     .bind(baseline)
     .bind(position.season_window_id)
-    .bind(command_id)
+    .bind(command_id.as_uuid())
     .bind(now)
     .execute(writer.connection())
     .await?;
@@ -310,7 +323,7 @@ async fn advance_position(
          VALUES ($1, 2, $2, 'in_custody', 'awaiting_take', 'in_custody', $3, $4, $5, $6)",
     )
     .bind(position.position_id)
-    .bind(command_id)
+    .bind(command_id.as_uuid())
     .bind(proof_id)
     .bind(position.listing_id)
     .bind(i64::try_from(listing_version)?)

@@ -11,6 +11,7 @@ use auction_application::core::lower_hex;
 use auction_domain::consignment::dispatch::{
     DispatchRoundKey, RoundOrigin, dispatch_round_id, next_round_number,
 };
+use auction_domain::{ConsignmentContractId, DeliveryId, SettlementObligationId};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -82,8 +83,12 @@ pub(super) async fn authorize_in_tx(
     if owner != Some(command.key.contract_id) {
         return insert_rejection(connection, &ledger, Rejection::SourceMismatch).await;
     }
-    if !obligation_dispatch_active(connection, command.key.contract_id, command.key.obligation_id)
-        .await?
+    if !obligation_dispatch_active(
+        connection,
+        ConsignmentContractId::from_uuid(command.key.contract_id),
+        SettlementObligationId::from_uuid(command.key.obligation_id),
+    )
+    .await?
     {
         return insert_rejection(connection, &ledger, Rejection::ActionNotAllowed).await;
     }
@@ -103,8 +108,12 @@ pub(super) async fn authorize_in_tx(
     if beneficiary.as_deref() != Some(command.frozen.rights_holder_identity.as_str()) {
         return insert_rejection(connection, &ledger, Rejection::SourceMismatch).await;
     }
-    let prior =
-        latest_round(connection, command.key.contract_id, command.key.obligation_id).await?;
+    let prior = latest_round(
+        connection,
+        ConsignmentContractId::from_uuid(command.key.contract_id),
+        SettlementObligationId::from_uuid(command.key.obligation_id),
+    )
+    .await?;
     let Ok(next) = next_round_number(prior, &command.origin) else {
         return insert_rejection(connection, &ledger, Rejection::ActionNotAllowed).await;
     };
@@ -160,7 +169,7 @@ pub(super) async fn authorize_in_tx(
         connection,
         &command.key,
         round_id,
-        command.delivery_id,
+        DeliveryId::from_uuid(command.delivery_id),
         &command.frozen,
         authorization,
     )

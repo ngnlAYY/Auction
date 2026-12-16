@@ -5,6 +5,7 @@ use auction_application::auction::{
     PublicAccountReader, PublicMyBidsPage, PublicMyBidsRequest, PublicOwnedProxy,
 };
 use auction_application::core::ApplicationFuture;
+use auction_domain::{LotId, UserId};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -30,8 +31,8 @@ impl PublicAccountReader for DatabaseStore {
 
     fn public_user_proxy(
         &self,
-        lot_id: Uuid,
-        user_id: Uuid,
+        lot_id: LotId,
+        user_id: UserId,
     ) -> ApplicationFuture<'_, Option<PublicOwnedProxy>> {
         Box::pin(async move {
             if lot_id.is_nil() || user_id.is_nil() {

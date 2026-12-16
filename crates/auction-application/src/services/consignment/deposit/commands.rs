@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use auction_domain::CommandId;
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{
     EnvelopeDecision, EnvelopeObservation, LockedEnvelopeFacts, ReleaseKind,
 };
 use auction_domain::consignment::{FrozenSeason, ListingVersion};
+use auction_domain::{CommandId, ConsignmentListingId, DeliveryId, EnvelopeObservationId};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -268,14 +268,14 @@ impl DepositCommandService {
         &self,
         quarantine_id: Uuid,
         expected_version: u64,
-        observation_id: Uuid,
+        observation_id: EnvelopeObservationId,
         proposed_kind: ReleaseKind,
         binding: AutoReleaseBinding,
         recheck: QuarantineRecheckFence,
     ) -> Result<ReleaseReceipt, ConsignmentError> {
         let command_id = system_command_id(DepositOperation::ReleaseQuarantine, &{
             let mut key = quarantine_id.as_bytes().to_vec();
-            key.extend_from_slice(observation_id.as_bytes());
+            key.extend_from_slice(observation_id.as_uuid().as_bytes());
             key
         });
         let mut command = ReleaseQuarantineCommand {
@@ -283,7 +283,7 @@ impl DepositCommandService {
             actor: DepositActor::System,
             quarantine_id,
             expected_version,
-            observation_id,
+            observation_id: observation_id.as_uuid(),
             proposed_kind,
             request_hash: RequestHash::new([0; 32]),
             request_id: None,
@@ -308,7 +308,7 @@ impl DepositCommandService {
             &start_write_business_key(
                 input.final_decision_id,
                 input.action,
-                input.delivery_id,
+                DeliveryId::from_uuid(input.delivery_id),
                 input.fence,
             ),
         );
@@ -348,7 +348,11 @@ impl DepositCommandService {
                 {
                     return Err(ConsignmentError::OutcomeUnknown);
                 }
-                let permit = PostPermit::new(receipt.work_id, delivery_id, receipt.fence);
+                let permit = PostPermit::new(
+                    receipt.work_id,
+                    DeliveryId::from_uuid(delivery_id),
+                    receipt.fence,
+                );
                 WriteStart::FirstCommitted { receipt, permit }
             }
             WriteStartOutcome::AlreadyCommitted(receipt) => WriteStart::AlreadyCommitted(receipt),
@@ -474,7 +478,7 @@ impl DepositCommandService {
         &self,
         admin_actor: String,
         command_id: CommandId,
-        listing_id: Uuid,
+        listing_id: ConsignmentListingId,
         expected_version: ListingVersion,
         hold_id: Uuid,
         request_id: Option<String>,
@@ -484,7 +488,7 @@ impl DepositCommandService {
         let mut command = ReleaseOperationsHoldCommand {
             admin_actor,
             command_id,
-            listing_id,
+            listing_id: listing_id.as_uuid(),
             expected_version,
             hold_id,
             request_hash: RequestHash::new([0; 32]),

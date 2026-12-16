@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use auction_application::recovery::RecoveryCommandError;
+use auction_domain::{AuctionId, EquipmentId, LotId};
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -85,9 +86,9 @@ pub(in crate::database::recovery::commands) async fn lock_recovery(
 
 pub(in crate::database::recovery::commands) async fn lock_original_lot(
     transaction: &mut Transaction<'_, Postgres>,
-    auction_id: Uuid,
-    lot_id: Uuid,
-    equipment_id: Uuid,
+    auction_id: AuctionId,
+    lot_id: LotId,
+    equipment_id: EquipmentId,
 ) -> Result<OriginalLot, RecoveryCommandError> {
     let row = sqlx::query_as::<_, OriginalLot>(
         r#"SELECT lot.equipment_id, lot.submission_id, lot.status, lot.start_price,
@@ -98,9 +99,9 @@ pub(in crate::database::recovery::commands) async fn lock_original_lot(
            WHERE lot.id = $1 AND lot.auction_id = $2 AND lot.equipment_id = $3
            FOR UPDATE OF lot, equipment"#,
     )
-    .bind(lot_id)
-    .bind(auction_id)
-    .bind(equipment_id)
+    .bind(lot_id.as_uuid())
+    .bind(auction_id.as_uuid())
+    .bind(equipment_id.as_uuid())
     .fetch_optional(&mut **transaction)
     .await
     .map_err(map_sql_error)?

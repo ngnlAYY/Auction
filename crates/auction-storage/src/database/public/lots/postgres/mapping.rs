@@ -9,7 +9,7 @@ use auction_application::auction::{
 use auction_application::core::ApplicationError;
 use auction_application::forum::EquipmentColorRule;
 use auction_application::public::lot_code;
-use auction_domain::EquipmentId;
+use auction_domain::{AuctionId, EquipmentId};
 use serde_json::Value;
 use sqlx::Row;
 use uuid::Uuid;
@@ -50,7 +50,7 @@ pub(super) fn map_postgres_preview(
         world_id,
         row.field("id", "读取 PostgreSQL 预览 lot 标识失败")?,
         EquipmentId::from_uuid(row.field("equipment_id", "读取 PostgreSQL 预览装备 owner 失败")?),
-        row.field("auction_id", "读取 PostgreSQL 预览拍卖标识失败")?,
+        AuctionId::from_uuid(row.field("auction_id", "读取 PostgreSQL 预览拍卖标识失败")?),
         i64::from(row.field::<i32>("lot_number", "读取 PostgreSQL 预览 lot 序号失败")?),
         row.field("status", "读取 PostgreSQL 预览 lot 状态失败")?,
         row.field("start_price", "读取 PostgreSQL 预览起始价失败")?,
@@ -117,7 +117,7 @@ pub(super) fn map_postgres_live(
         world_id,
         row.field("id", "读取 PostgreSQL 正式 lot 标识失败")?,
         EquipmentId::from_uuid(row.field("equipment_id", "读取 PostgreSQL 正式装备 owner 失败")?),
-        row.field("auction_id", "读取 PostgreSQL 正式拍卖标识失败")?,
+        AuctionId::from_uuid(row.field("auction_id", "读取 PostgreSQL 正式拍卖标识失败")?),
         i64::from(row.field::<i32>("lot_number", "读取 PostgreSQL 正式 lot 序号失败")?),
         row.field("status", "读取 PostgreSQL 正式 lot 状态失败")?,
         row.field("start_price", "读取 PostgreSQL 正式起始价失败")?,

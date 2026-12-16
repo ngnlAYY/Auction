@@ -5,7 +5,7 @@
 //! 本原语由灭失确认命令在写入唯一损失事实之后、同一事务内调用；开案同事务登记卖家的 `loss_case` 权利。
 
 use auction_application::consignment::{ConsignmentError, DepositBusinessRejection};
-use auction_domain::CommandId;
+use auction_domain::{CommandId, ConsignmentPositionId};
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -117,6 +117,12 @@ pub(crate) async fn open_loss_case(
     .execute(&mut *connection)
     .await?;
     // 卖家对该 position 的只读 `loss_case` 权利与开案同事务登记（重放走上面的既有案件分支，不再登记）。
-    register_loss_case_right_in_tx(connection, fact.position_id, command_id.as_uuid(), now).await?;
+    register_loss_case_right_in_tx(
+        connection,
+        ConsignmentPositionId::from_uuid(fact.position_id),
+        command_id,
+        now,
+    )
+    .await?;
     Ok(ids)
 }

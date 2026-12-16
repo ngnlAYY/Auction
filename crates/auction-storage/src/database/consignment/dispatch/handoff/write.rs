@@ -4,6 +4,7 @@
 //! 保护不变量 3、6、8：每个状态推进都带同版本的不可变事件；任何条件更新命中行数不符即失败关闭、整笔回滚。
 
 use auction_application::consignment::ProveHandoff;
+use auction_domain::{ConsignmentContractId, SettlementObligationId};
 use auction_time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -221,8 +222,8 @@ pub(super) async fn satisfy_handoff(
 /// 卖款 `blocked → ready`：前置恰为本原件腿义务，且前置履约已满足（同事务刚满足或已由实收认证满足）。
 pub(super) async fn release_payout(
     connection: &mut PgConnection,
-    contract_id: Uuid,
-    original_obligation_id: Uuid,
+    contract_id: ConsignmentContractId,
+    original_obligation_id: SettlementObligationId,
 ) -> Result<(), WriteError> {
     let released = sqlx::query(
         "UPDATE public.settlement_obligations AS payout
@@ -234,8 +235,8 @@ pub(super) async fn release_payout(
            AND payout.prerequisite_obligation_id = $2
            AND prerequisite.obligation_id = $2 AND prerequisite.execution_state = 'satisfied'",
     )
-    .bind(contract_id)
-    .bind(original_obligation_id)
+    .bind(contract_id.as_uuid())
+    .bind(original_obligation_id.as_uuid())
     .execute(connection)
     .await?;
     if released.rows_affected() != 1 {

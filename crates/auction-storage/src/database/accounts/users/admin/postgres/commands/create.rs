@@ -4,6 +4,7 @@ use auction_application::admin::{
     AdminUserCommandKind, AdminUserCommandResult, AdminUserCreateWrite,
 };
 use auction_application::core::{ApplicationError, TransactionFailure};
+use auction_domain::{CommandId, UserId};
 
 use super::super::reads::{load_command_postgres_tx, load_user_postgres_tx};
 use super::mutation::lock_forum_identity_ownership_postgres;
@@ -86,19 +87,19 @@ pub(crate) async fn create_postgres(
             };
             insert_command_postgres(
                 &mut transaction,
-                write.command_id,
+                CommandId::from_uuid(write.command_id),
                 AdminUserCommandKind::Create,
                 write.request_hash,
                 &result,
-                write.user_id,
+                UserId::from_uuid(write.user_id),
                 write.now,
             )
             .await?;
             insert_audit_postgres(
                 &mut transaction,
-                write.command_id,
+                CommandId::from_uuid(write.command_id),
                 AdminUserCommandKind::Create,
-                write.user_id,
+                UserId::from_uuid(write.user_id),
                 AuditActorKind::Admin,
                 &write.actor_id,
                 write.request_id.as_deref(),

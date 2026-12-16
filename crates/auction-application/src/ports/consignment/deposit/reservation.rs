@@ -1,8 +1,8 @@
 //! 预约签发、换发与退休的端口命令与回执。
 
-use auction_domain::CommandId;
 use auction_domain::UserId;
 use auction_domain::consignment::{ListingState, ListingVersion};
+use auction_domain::{CommandId, ConsignmentListingId};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -47,7 +47,7 @@ impl ReservationReceipt {
     /// 构造固定版本与处置的成功回执。
     pub fn issued(
         command_id: CommandId,
-        listing_id: Uuid,
+        listing_id: ConsignmentListingId,
         listing_version: ListingVersion,
         state: ListingState,
         reservation_id: Uuid,
@@ -58,7 +58,7 @@ impl ReservationReceipt {
             operation: DepositOperation::IssueReservation,
             disposition: ReceiptDisposition::ReservationIssued,
             command_id,
-            listing_id,
+            listing_id: listing_id.as_uuid(),
             listing_version,
             state,
             reservation_id,

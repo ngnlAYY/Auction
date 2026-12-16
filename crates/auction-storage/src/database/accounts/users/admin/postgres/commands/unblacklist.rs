@@ -100,14 +100,14 @@ pub(super) async fn unblacklist_postgres_once(
 /// 调用方必须是 [`unblacklist_postgres_once`] 开启的事务（已持买家锁），否则周期原语失败关闭。
 pub(super) async fn reset_buyer_cycle(
     transaction: &mut TrackedTransaction<'_, sqlx::Postgres>,
-    buyer_user_id: Uuid,
+    buyer_user_id: UserId,
     unban_fact_id: Uuid,
 ) -> Result<(), ApplicationError> {
     let (command_id, request_hash) = reset_cycle_command(buyer_user_id, unban_fact_id);
     let reset = ResetCycle {
         command_id: command_id.as_uuid(),
         request_hash: &request_hash,
-        buyer: UserId::from_uuid(buyer_user_id),
+        buyer: UserId::from_uuid(buyer_user_id.as_uuid()),
     };
     reset_cycle_in_conn(transaction, &reset).await.map(drop).map_err(cycle_error)
 }

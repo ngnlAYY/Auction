@@ -70,7 +70,7 @@ impl Env {
         SanctionWorkRef {
             work_id: self.stock.account_work_id,
             sanction_id: self.stock.sanction_id,
-            buyer_user_id: buyer().as_uuid(),
+            buyer_user_id: buyer(),
         }
     }
 
@@ -280,7 +280,7 @@ async fn postgres_consignment_recovery_sanction_handoff_resumes_after_account_co
 #[tokio::test]
 async fn postgres_consignment_recovery_sanction_handoff_rejects_mismatched_buyer() {
     let env = Env::isekai().await;
-    let forged = SanctionWorkRef { buyer_user_id: seller().as_uuid(), ..env.work() };
+    let forged = SanctionWorkRef { buyer_user_id: seller(), ..env.work() };
     assert!(env.store.execute_sanction_work(forged).await.is_err());
     assert_eq!(count(env.pool(), "consignment_sanction_effects").await, 0);
     assert_eq!(env.buyer_status().await, "active");

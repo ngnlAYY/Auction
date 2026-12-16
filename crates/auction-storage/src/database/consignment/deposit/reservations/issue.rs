@@ -4,8 +4,8 @@ use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, IssueReservationCommand, ReservationReceipt,
     ReservationSecretAad, SealedReservationSecret,
 };
-use auction_domain::SettlementWorld;
 use auction_domain::consignment::{ListingEquipmentIdentity, ListingState, check_listing_history};
+use auction_domain::{ConsignmentListingId, SettlementWorld};
 use auction_time::Duration;
 use uuid::Uuid;
 
@@ -182,7 +182,7 @@ pub(crate) async fn issue_stage(
         .await?;
     let receipt = ReservationReceipt::issued(
         command.command_id,
-        command.listing_id,
+        ConsignmentListingId::from_uuid(command.listing_id),
         projection.state_version,
         projection.state,
         reservation_id,

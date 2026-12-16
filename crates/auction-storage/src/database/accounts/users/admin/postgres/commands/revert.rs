@@ -4,6 +4,7 @@ use auction_application::admin::{
     AdminRenameRevertWrite, AdminUserCommandKind, AdminUserCommandResult, AdminUserError,
 };
 use auction_application::core::{ApplicationError, TransactionFailure};
+use auction_domain::{CommandId, UserId};
 use auction_time::Timestamp;
 use sqlx::Row;
 use uuid::Uuid;
@@ -102,19 +103,19 @@ pub(crate) async fn revert_postgres(
             };
             insert_command_postgres(
                 &mut transaction,
-                write.command_id,
+                CommandId::from_uuid(write.command_id),
                 AdminUserCommandKind::RenameRevert,
                 write.request_hash,
                 &result,
-                user_id,
+                UserId::from_uuid(user_id),
                 write.now,
             )
             .await?;
             insert_audit_postgres(
                 &mut transaction,
-                write.command_id,
+                CommandId::from_uuid(write.command_id),
                 AdminUserCommandKind::RenameRevert,
-                user_id,
+                UserId::from_uuid(user_id),
                 AuditActorKind::Admin,
                 &write.actor_id,
                 write.request_id.as_deref(),

@@ -13,7 +13,7 @@ use auction_domain::consignment::dispatch::{
 use auction_domain::consignment::{
     ConsignmentContract, ConsignmentObligationGraph, settlement_world_code,
 };
-use auction_domain::{SettlementObligationKind, legacy_natural_key_uuid};
+use auction_domain::{DeliveryId, SettlementObligationKind, legacy_natural_key_uuid};
 use serde_json::{Value, json};
 use sqlx::Postgres;
 use uuid::Uuid;
@@ -164,7 +164,15 @@ pub(super) async fn insert_first_round(
 
     // 履约行保持初始 pending 且不指向投递：`c5_contract_graph` 在提交时要求图内每条履约行仍是 pending。
     // 投递与履约行的衔接（既有 prepare 对同 ID、同摘要、同载荷的投递按 ON CONFLICT 采纳）归 executor 集成。
-    insert_round(tx, &key, round_id, delivery_id, frozen, Authorization::first()).await?;
+    insert_round(
+        tx,
+        &key,
+        round_id,
+        DeliveryId::from_uuid(delivery_id),
+        frozen,
+        Authorization::first(),
+    )
+    .await?;
 
     append_prepare_audit(tx, delivery_id).await?;
     Ok(FirstRound { round_id, delivery_id, obligation_id: key.obligation_id })

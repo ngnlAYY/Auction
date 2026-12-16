@@ -18,7 +18,9 @@ use auction_domain::consignment::{
     FeeBps, ListingEquipmentIdentity, ListingMode, ListingPrice, ListingPublicationTtls,
     ListingVersion,
 };
-use auction_domain::{CommandId, EquipmentId, EquipmentKey, EquipmentKeyEnvelope, UserId};
+use auction_domain::{
+    CommandId, ConsignmentListingId, EquipmentId, EquipmentKey, EquipmentKeyEnvelope, UserId,
+};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration as TimeDelta, Timestamp};
 use serde_json::Value;
@@ -218,7 +220,14 @@ impl Fixture {
         .await
         .unwrap();
         tx.commit().await.unwrap();
-        LookupFence::new(work_id, listing_id, 1, i64::from(attempt), token).unwrap()
+        LookupFence::new(
+            work_id,
+            ConsignmentListingId::from_uuid(listing_id),
+            1,
+            i64::from(attempt),
+            token,
+        )
+        .unwrap()
     }
 
     pub(super) async fn state(&self, listing_id: Uuid) -> (String, i64, Option<String>, bool) {

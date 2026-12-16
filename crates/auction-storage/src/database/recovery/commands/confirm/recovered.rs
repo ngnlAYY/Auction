@@ -10,6 +10,7 @@
 //! 整个确认事务回滚，交给人工核对。
 
 use auction_application::recovery::{RecoveryCommandError, RecoveryConfirmationCommand};
+use auction_domain::{SettlementObligationId, SettlementRecoveryId};
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -167,7 +168,13 @@ pub(in crate::database::recovery::commands) async fn close_recovered_dependents(
     // 要由本恢复记录已消费的系统退件逐一归属，且本轮退件之后没有任何发送。退件之前另有可能外达
     // 的发送、或退件之后又寄出时，装备可能正在买家手里，不能与旧退件和 Take 证明拼接成收回确认；
     // 返回明确的阻断原因交人工（不变量 2、4、6）。
-    if !return_attributable_to_sends(transaction, handoff, recovery.id).await? {
+    if !return_attributable_to_sends(
+        transaction,
+        SettlementObligationId::from_uuid(handoff),
+        SettlementRecoveryId::from_uuid(recovery.id),
+    )
+    .await?
+    {
         return Err(RecoveryCommandError::SendUnattributed);
     }
 

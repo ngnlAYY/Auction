@@ -10,8 +10,8 @@ use auction_application::consignment::{
     DispositionStore, MailProofKind, ProofDisposition, ProofReceipt, StartReceipt,
     WriteStartOutcome,
 };
-use auction_domain::CommandId;
 use auction_domain::consignment::OriginalMailKey;
+use auction_domain::{CommandId, DeliveryId};
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -159,10 +159,10 @@ async fn start_port(
                     writer.connection(),
                     input.work_id,
                     input.final_decision_id,
-                    input.delivery_id,
+                    DeliveryId::from_uuid(input.delivery_id),
                     input.attempt_id,
                     input.fence,
-                    command_id,
+                    CommandId::from_uuid(command_id),
                     now,
                 )
                 .await?;

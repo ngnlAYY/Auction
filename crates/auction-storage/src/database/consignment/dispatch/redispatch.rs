@@ -18,11 +18,11 @@ use std::sync::Arc;
 use auction_application::consignment::{
     PreparedRedispatch, QueuedRedispatch, RedispatchPrepared, ScanCursor, ScanPage,
 };
-use auction_domain::SettlementWorld;
 use auction_domain::consignment::dispatch::{
     DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref, dispatch_round_id,
 };
 use auction_domain::consignment::{ConsignmentObligation, ListingPrice, parse_settlement_world};
+use auction_domain::{ConsignmentContractId, SettlementObligationId, SettlementWorld};
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::{PgConnection, Row};
@@ -187,7 +187,14 @@ async fn basis_of(
     if row.obligation_kind != UNPAID_ORIGINAL_KIND || dispatch_round_id(&key) != row.dispatch_id {
         return Ok(None);
     }
-    if latest_round(&mut *connection, row.contract_id, row.obligation_id).await? != Some(original) {
+    if latest_round(
+        &mut *connection,
+        ConsignmentContractId::from_uuid(row.contract_id),
+        SettlementObligationId::from_uuid(row.obligation_id),
+    )
+    .await?
+        != Some(original)
+    {
         return Ok(None);
     }
     if !sale_redispatch_eligible(&mut *connection, row.contract_id).await? {

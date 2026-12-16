@@ -3,9 +3,9 @@
 use auction_application::consignment::{
     AppendQuarantineObservationCommand, DepositOperation, ObservationReceipt, system_command_id,
 };
-use auction_domain::SettlementWorld;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{QuarantineReason, ReleaseKind};
+use auction_domain::{EnvelopeObservationId, SettlementWorld};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
@@ -83,7 +83,7 @@ pub(crate) async fn completed_by_same_system_release(
         input.command_id,
         input.quarantine_id,
         version,
-        row.try_get("id")?,
+        EnvelopeObservationId::from_uuid(row.try_get("id")?),
         digest,
     )))
 }
@@ -365,10 +365,10 @@ impl crate::database::consignment::deposit::repository::DepositRepository {
         let mut tracked = crate::database::TrackedTransaction::borrowed(transaction);
         match crate::database::recovery::scheduler::handoff_recovery_return_in_tx(
             &mut tracked,
-            return_mail_id,
-            recovery_id,
-            obligation_id,
-            observation_id,
+            auction_domain::InboundMailId::from_uuid(return_mail_id),
+            auction_domain::SettlementRecoveryId::from_uuid(recovery_id),
+            auction_domain::SettlementObligationId::from_uuid(obligation_id),
+            EnvelopeObservationId::from_uuid(observation_id),
             Timestamp::now(),
         )
         .await

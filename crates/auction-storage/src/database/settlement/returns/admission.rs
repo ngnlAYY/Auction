@@ -3,9 +3,9 @@
 
 use auction_application::settlement::SettlementReturnMatch;
 use auction_domain::{
-    SettlementObligationKind, SettlementReturnAdmission, SettlementReturnBinding,
-    SettlementReturnCaseStatus, SettlementReturnFunding, SettlementReturnObligationPosition,
-    cash_return,
+    DeliveryId, InboundMailId, SettlementObligationKind, SettlementReturnAdmission,
+    SettlementReturnBinding, SettlementReturnCaseStatus, SettlementReturnFunding,
+    SettlementReturnObligationPosition, cash_return,
 };
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -79,7 +79,12 @@ pub(super) async fn admission_facts(
     let position = position(case, fulfillment.as_ref(), executable);
     let funding = match (obligation_kind, case.delivery_id) {
         (Some(kind), Some(delivery_id)) if cash_return(kind) => {
-            cash_funding(tx, delivery_id, case.return_mail_id).await?
+            cash_funding(
+                tx,
+                DeliveryId::from_uuid(delivery_id),
+                InboundMailId::from_uuid(case.return_mail_id),
+            )
+            .await?
         }
         _ => SettlementReturnFunding::NotCash,
     };
@@ -129,8 +134,8 @@ pub(super) async fn admission_facts(
 /// 阻断同账户发送）；从未占用分配才是 `Unfunded`。
 async fn cash_funding(
     tx: &mut Transaction<'_, Postgres>,
-    delivery_id: Uuid,
-    return_mail_id: Uuid,
+    delivery_id: DeliveryId,
+    return_mail_id: InboundMailId,
 ) -> Result<SettlementReturnFunding, ReturnTransactionError> {
     let (funded, allocated): (bool, bool) = sqlx::query_as(
         r#"SELECT EXISTS(
@@ -148,8 +153,8 @@ async fn cash_funding(
                       WHERE delivery_id = $1
                   )"#,
     )
-    .bind(delivery_id)
-    .bind(return_mail_id)
+    .bind(delivery_id.as_uuid())
+    .bind(return_mail_id.as_uuid())
     .fetch_one(&mut **tx)
     .await?;
     Ok(match (funded, allocated) {

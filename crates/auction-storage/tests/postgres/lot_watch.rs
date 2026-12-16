@@ -20,7 +20,7 @@ use auction_application::public::{
     LotWatchError, LotWatchPort, OutbidNotice, SetLotWatchCommand, SetLotWatchPreferenceCommand,
     lot_watch_notification, lot_watch_pm_notification,
 };
-use auction_domain::CommandId;
+use auction_domain::{CommandId, LotId, UserId};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use sqlx::{Acquire, Row};
@@ -176,8 +176,8 @@ async fn seed_watch(
 
     if channel == "pm" {
         let notification = lot_watch_pm_notification(
-            lot_id,
-            watcher_id,
+            LotId::from_uuid(lot_id),
+            UserId::from_uuid(watcher_id),
             1,
             120000,
             OutbidNotice {
@@ -221,8 +221,8 @@ async fn seed_watch(
     }
 
     let command = lot_watch_notification(
-        lot_id,
-        watcher_id,
+        LotId::from_uuid(lot_id),
+        UserId::from_uuid(watcher_id),
         1,
         120000,
         OutbidNotice {

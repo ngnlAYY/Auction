@@ -2,7 +2,7 @@
 //! 原 COD 投递同事务终结。
 
 use auction_application::recovery::RecoveryCommandError;
-use auction_domain::legacy_natural_key_uuid;
+use auction_domain::{SettlementObligationId, SettlementRecoveryId, legacy_natural_key_uuid};
 use auction_time::Timestamp;
 use serde_json::json;
 use sqlx::Postgres;
@@ -113,8 +113,8 @@ pub(super) async fn return_to_seller(
     // 同事务终结为 `failed/recovery_superseded`；随后的 `cod_returned` 处置落在终结后的 fence 上。
     retire_superseded_dispatch(
         transaction,
-        payment_obligation_id,
-        recovery_id,
+        SettlementObligationId::from_uuid(payment_obligation_id),
+        SettlementRecoveryId::from_uuid(recovery_id),
         &SupersedingActor { actor_type: "system", actor_id: "recovery-service", source: "system" },
         now,
     )

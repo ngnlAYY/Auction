@@ -1,5 +1,6 @@
 //! 登记基线与拍卖碰撞的集合读取和追加 SQL。
 
+use auction_domain::{ConsignmentListingId, LotId};
 use sqlx::{PgConnection, Postgres};
 use uuid::Uuid;
 
@@ -59,8 +60,8 @@ pub(crate) async fn unassociated_collision_lots(
 /// 复核已观察的指定 lot 是否适合追加；允许已终结挂单，不枚举后来出现的其他 lot。
 pub(crate) async fn observed_collision_is_unassociated(
     tx: &mut PgConnection,
-    listing_id: Uuid,
-    observed_lot_id: Uuid,
+    listing_id: ConsignmentListingId,
+    observed_lot_id: LotId,
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(concat!(
         "SELECT EXISTS (
@@ -70,8 +71,8 @@ pub(crate) async fn observed_collision_is_unassociated(
         " AND a.id = $2)
          )"
     ))
-    .bind(listing_id)
-    .bind(observed_lot_id)
+    .bind(listing_id.as_uuid())
+    .bind(observed_lot_id.as_uuid())
     .fetch_one(tx)
     .await
 }

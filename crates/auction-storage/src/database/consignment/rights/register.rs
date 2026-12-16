@@ -8,6 +8,7 @@
 //! 冻结邮箱走找回流程取得挑战码，定位符本身不在登记时发放。
 
 use auction_domain::consignment::rights::{RightKind, RightRole, right_id};
+use auction_domain::{CommandId, ConsignmentPositionId};
 use auction_time::Timestamp;
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
@@ -121,8 +122,8 @@ fn seller_right(kind: RightKind, seller: (Uuid, String)) -> PlannedRight {
 /// 位置权利没有合同可派生 ID，使用随机 UUID；冻结身份取接受时卖家的当前游戏身份。
 pub(crate) async fn register_position_right_in_tx(
     connection: &mut PgConnection,
-    position_id: Uuid,
-    command_id: Uuid,
+    position_id: ConsignmentPositionId,
+    command_id: CommandId,
     now: Timestamp,
 ) -> Result<(), WriteError> {
     register_seller_position_right(
@@ -140,8 +141,8 @@ pub(crate) async fn register_position_right_in_tx(
 /// 不变量 1、3：与开案同事务，同卖家同 position 只有一行（`c7_right_identity_uq`），重放不增行。
 pub(crate) async fn register_loss_case_right_in_tx(
     connection: &mut PgConnection,
-    position_id: Uuid,
-    command_id: Uuid,
+    position_id: ConsignmentPositionId,
+    command_id: CommandId,
     now: Timestamp,
 ) -> Result<(), WriteError> {
     register_seller_position_right(connection, position_id, RightKind::LossCase, command_id, now)
@@ -151,9 +152,9 @@ pub(crate) async fn register_loss_case_right_in_tx(
 /// 以 position 为目标登记卖家权利的共同写法。
 async fn register_seller_position_right(
     connection: &mut PgConnection,
-    position_id: Uuid,
+    position_id: ConsignmentPositionId,
     kind: RightKind,
-    command_id: Uuid,
+    command_id: CommandId,
     now: Timestamp,
 ) -> Result<(), WriteError> {
     let row = sqlx::query(
@@ -162,7 +163,7 @@ async fn register_seller_position_right(
          JOIN public.users AS seller ON seller.id = position.seller_user_id
          WHERE position.id = $1",
     )
-    .bind(position_id)
+    .bind(position_id.as_uuid())
     .fetch_optional(&mut *connection)
     .await?
     .ok_or_else(|| WriteError::invariant("consignment_right_position_missing"))?;
@@ -180,8 +181,8 @@ async fn register_seller_position_right(
     .bind(seller_user_id)
     .bind(row.try_get::<String, _>("username")?)
     .bind(row.try_get::<String, _>("world_id")?)
-    .bind(position_id)
-    .bind(command_id)
+    .bind(position_id.as_uuid())
+    .bind(command_id.as_uuid())
     .bind(now)
     .bind(kind.as_str())
     .execute(&mut *connection)
@@ -192,7 +193,7 @@ async fn register_seller_position_right(
            AND contract_id IS NULL AND position_id = $2",
     )
     .bind(seller_user_id)
-    .bind(position_id)
+    .bind(position_id.as_uuid())
     .bind(kind.as_str())
     .fetch_one(&mut *connection)
     .await?;

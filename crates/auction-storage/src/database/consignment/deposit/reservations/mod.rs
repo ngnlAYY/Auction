@@ -16,7 +16,7 @@ use auction_application::consignment::{
 };
 use auction_application::core::RequestHash;
 use auction_domain::consignment::ListingEquipmentIdentity;
-use auction_domain::{CommandId, SettlementWorld, UserId};
+use auction_domain::{CommandId, ConsignmentListingId, SettlementWorld, UserId};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -104,8 +104,8 @@ impl ReservationStore for DepositRepository {
         Box::pin(super::replay::replay_issue_reservation(
             self.store(),
             seller_user_id,
-            command_id.as_uuid(),
-            listing_id,
+            command_id,
+            ConsignmentListingId::from_uuid(listing_id),
             request_hash,
         ))
     }

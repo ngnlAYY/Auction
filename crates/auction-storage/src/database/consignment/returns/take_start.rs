@@ -8,12 +8,12 @@
 use auction_application::consignment::{
     ConsignmentError, ReturnOperation, StartReceipt, StartReturnTake, WriteStartOutcome,
 };
-use auction_domain::CommandId;
 use auction_domain::consignment::funding::{FundingMode, OpeningBlock};
 use auction_domain::consignment::returns::{
     ClaimFacts, StartedRef, TakeStartDecision, TakeStartFacts, TakeStartRejection,
     TakeStartRequest, decide_take_start,
 };
+use auction_domain::{CommandId, DeliveryId};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -174,10 +174,10 @@ async fn start_in_tx(
                 tx.connection(),
                 work.work_id,
                 intake.decision_id,
-                work.delivery_id,
+                DeliveryId::from_uuid(work.delivery_id),
                 command.attempt_id,
                 command.fence,
-                command.command_id.as_uuid(),
+                command.command_id,
                 now,
             )
             .await?;
@@ -326,7 +326,7 @@ async fn cash_block(
         uid,
         intake.intake_id,
         leg,
-        intake.facts.original_attempt.delivery_id,
+        DeliveryId::from_uuid(intake.facts.original_attempt.delivery_id),
         credits,
         mode,
     )

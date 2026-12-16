@@ -157,7 +157,8 @@ async fn claim_transaction(
 
     let mut claims = Vec::with_capacity(rows.len());
     for row in rows {
-        let auction_uuid: Uuid = row.try_get("id").map_err(claim_sqlx_error)?;
+        let auction_id = AuctionId::from_uuid(row.try_get("id").map_err(claim_sqlx_error)?);
+        let auction_uuid = auction_id.as_uuid();
         let status: String = row.try_get("status").map_err(claim_sqlx_error)?;
         let due_at: Timestamp = row.try_get("due_at").map_err(claim_sqlx_error)?;
         let previous_state_version: i64 = row.try_get("state_version").map_err(claim_sqlx_error)?;
@@ -188,7 +189,7 @@ async fn claim_transaction(
                     .checked_add(1)
                     .and_then(|value| u32::try_from(value).ok())
                     .ok_or_else(|| claim_failure("结算尝试次数超出安全范围"))?;
-                let expected_hash = request_hash(auction_uuid, workflow, due_at)
+                let expected_hash = request_hash(auction_id, workflow, due_at)
                     .map_err(|_| claim_failure("无法生成结算领取命令摘要"))?;
                 let command_row = sqlx::query(
                     r#"INSERT INTO public.auction_commands
@@ -214,7 +215,7 @@ async fn claim_transaction(
                 .map_err(claim_sqlx_error)?;
                 validate_claim_ledger(
                     claim_ledger_record(&command_row)?,
-                    auction_uuid,
+                    auction_id,
                     workflow,
                     claim_command,
                     due_at,
@@ -253,7 +254,7 @@ async fn claim_transaction(
                 .ok_or_else(|| claim_failure("结算领取命令账本缺失"))?;
                 validate_claim_ledger(
                     claim_ledger_record(&command_row)?,
-                    auction_uuid,
+                    auction_id,
                     workflow,
                     expected_claim_command,
                     due_at,
@@ -366,7 +367,7 @@ async fn claim_transaction(
             .map_err(claim_sqlx_error)?;
         }
         claims.push(SettlementWorkClaim {
-            auction_id: AuctionId::from_uuid(auction_uuid),
+            auction_id,
             workflow_id: workflow,
             claim_command_id: claim_command,
             settlement_command_id,

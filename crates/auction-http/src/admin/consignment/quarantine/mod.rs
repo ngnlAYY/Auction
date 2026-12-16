@@ -14,7 +14,7 @@ use auction_application::consignment::{
 use auction_contracts::{
     AdminDelistListing, ConsignmentDelistReceiptV2, ReleaseConsignmentHoldRequest,
 };
-use auction_domain::CommandId;
+use auction_domain::{CommandId, ConsignmentListingId};
 use axum::body::Body;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{ConnectInfo, Path, State};
@@ -186,7 +186,7 @@ async fn release<S: AdminDepositState>(
         Ok(Ok(receipt)) => mapping::release_receipt_dto(
             receipt,
             quarantine_id,
-            input.command_id,
+            CommandId::from_uuid(input.command_id),
             input.proposed_kind,
         )
         .and_then(|receipt| receipt_ok("隔离已解除", receipt)),
@@ -292,7 +292,7 @@ async fn release_hold<S: AdminDepositState>(
     let chain = service.release_operations_hold(
         identity.actor,
         CommandId::from_uuid(input.command_id),
-        listing_id,
+        ConsignmentListingId::from_uuid(listing_id),
         expected_version,
         input.hold_id,
         request_id(&headers),

@@ -5,7 +5,7 @@ use auction_application::consignment::{
     LookupClaimRequest, LookupFence, LookupWorkStore,
 };
 use auction_application::core::RequestHash;
-use auction_domain::CommandId;
+use auction_domain::{CommandId, ConsignmentListingId};
 use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -140,7 +140,14 @@ impl Fixture {
         .execute(self.pool())
         .await
         .unwrap();
-        LookupFence::new(WORK, LISTING, 1, i64::from(attempt), TEST_TOKEN).unwrap()
+        LookupFence::new(
+            WORK,
+            ConsignmentListingId::from_uuid(LISTING),
+            1,
+            i64::from(attempt),
+            TEST_TOKEN,
+        )
+        .unwrap()
     }
 
     pub(super) async fn expire_other_lease(&self) {

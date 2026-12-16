@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use super::distribution::FundingMode;
 use super::errors::FundingRuleError;
+use crate::DeliveryId;
 
 /// 被阻断的现金退件腿：退款 P、卖款 S、未付载体本金 1。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,14 +31,21 @@ impl OpeningBlock {
         uid: String,
         intake_id: Uuid,
         leg: BlockedLeg,
-        original_delivery_id: Uuid,
+        original_delivery_id: DeliveryId,
         amount: i64,
         original_mode: FundingMode,
     ) -> Result<Self, FundingRuleError> {
         if uid.trim().is_empty() || uid != uid.trim() || amount <= 0 || intake_id.is_nil() {
             return Err(FundingRuleError::InvalidBlock);
         }
-        Ok(Self { uid, intake_id, leg, original_delivery_id, amount, original_mode })
+        Ok(Self {
+            uid,
+            intake_id,
+            leg,
+            original_delivery_id: original_delivery_id.as_uuid(),
+            amount,
+            original_mode,
+        })
     }
 }
 

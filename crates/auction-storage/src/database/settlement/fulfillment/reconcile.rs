@@ -5,7 +5,7 @@ use auction_application::settlement::{
     SettlementFulfillmentReconcileResult, SettlementFulfillmentReconcileStatus,
     SettlementFulfillmentState,
 };
-use auction_domain::SettlementObligationKind;
+use auction_domain::{SettlementObligationId, SettlementObligationKind};
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -206,7 +206,7 @@ pub(super) async fn satisfy_postgres(
 
 pub(crate) async fn manual_reconcile_in_transaction(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
-    obligation_id: Uuid,
+    obligation_id: SettlementObligationId,
     execution_state: &str,
     state_version: u64,
     claim_token: Uuid,
@@ -236,7 +236,7 @@ pub(crate) async fn manual_reconcile_in_transaction(
                RETURNING updated_at"#,
     )
     .bind(failure_code)
-    .bind(obligation_id)
+    .bind(obligation_id.as_uuid())
     .bind(execution_state)
     .bind(state_version)
     .bind(claim_token)
@@ -348,7 +348,7 @@ pub(super) async fn manual_reconcile_postgres(
 async fn append_manual_reconcile_audit(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     audit_id: Uuid,
-    obligation_id: Uuid,
+    obligation_id: SettlementObligationId,
     claim_fencing: i64,
     failure_code: &str,
     occurred_at: Timestamp,

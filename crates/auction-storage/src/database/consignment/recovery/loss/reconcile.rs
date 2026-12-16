@@ -9,25 +9,25 @@
 use auction_application::operations::{
     OperationsAlertKind, OperationsAlertSignal, OperationsAlertSource,
 };
+use auction_domain::{CommandId, ConsignmentPositionId};
 use auction_time::Timestamp;
 use sqlx::PgConnection;
-use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::WriteError;
 
 /// 记录一次“无法查清”：核对记录以被拒的确认命令为主键，同命令重放不会走到这里（账本回放原拒绝）。
 pub(super) async fn record_reconcile(
     connection: &mut PgConnection,
-    position_id: Uuid,
-    command_id: Uuid,
+    position_id: ConsignmentPositionId,
+    command_id: CommandId,
     now: Timestamp,
 ) -> Result<(), WriteError> {
     sqlx::query(
         "INSERT INTO public.consignment_loss_reconciles (command_id, position_id, recorded_at)
          VALUES ($1, $2, $3)",
     )
-    .bind(command_id)
-    .bind(position_id)
+    .bind(command_id.as_uuid())
+    .bind(position_id.as_uuid())
     .bind(now)
     .execute(connection)
     .await?;

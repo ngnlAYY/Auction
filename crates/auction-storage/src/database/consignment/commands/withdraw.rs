@@ -4,6 +4,7 @@ use auction_application::consignment::{
     ConsignmentError, ListingClosed, ListingCommandOutcome, ListingOperation,
     WithdrawListingCommand,
 };
+use auction_domain::ConsignmentListingId;
 use auction_domain::consignment::ListingTrigger;
 
 use super::facts::ChangedOperation;
@@ -43,8 +44,8 @@ pub(super) async fn withdraw(
                 let now = super::target::now(tx.connection()).await?;
                 cancel_active_reservations(
                     tx.connection(),
-                    cmd.target.listing_id,
-                    cmd.target.command_id.as_uuid(),
+                    ConsignmentListingId::from_uuid(cmd.target.listing_id),
+                    cmd.target.command_id,
                     now,
                 )
                 .await?;

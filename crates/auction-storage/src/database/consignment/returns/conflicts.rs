@@ -1,6 +1,7 @@
 //! 同轮同腿第二个不同 MID 的冲突案与资金错误的边界映射。
 
 use auction_application::settlement::FundingError;
+use auction_domain::EnvelopeObservationId;
 use auction_domain::consignment::OriginalMailKey;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -15,7 +16,7 @@ pub(super) async fn record_second_mid(
     connection: &mut PgConnection,
     key: &OriginalMailKey,
     existing_intake_id: Uuid,
-    observation_id: Uuid,
+    observation_id: EnvelopeObservationId,
 ) -> Result<(), WriteError> {
     let columns = MailKeyColumns::from_key(key);
     sqlx::query(
@@ -28,7 +29,7 @@ pub(super) async fn record_second_mid(
     .bind(columns.world_id)
     .bind(columns.external_mid)
     .bind(existing_intake_id)
-    .bind(observation_id)
+    .bind(observation_id.as_uuid())
     .execute(&mut *connection)
     .await?;
     Ok(())

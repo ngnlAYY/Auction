@@ -1,6 +1,6 @@
 //! 旧版 `settlement_claim` 与新版领取账本的局部兼容校验。
 
-use auction_domain::CommandId;
+use auction_domain::{AuctionId, CommandId};
 use auction_time::{SecondsFormat, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -63,7 +63,7 @@ struct LegacySettlementClaimResult {
 /// 校验领取命令账本；旧格式只允许在已进入 settling/settled 的接管路径重放。
 pub(super) fn validate_claim_ledger(
     record: ClaimLedgerRecord,
-    auction_id: Uuid,
+    auction_id: AuctionId,
     workflow_id: Uuid,
     claim_command_id: CommandId,
     due_at: Timestamp,
@@ -72,7 +72,7 @@ pub(super) fn validate_claim_ledger(
     let current_hash = request_hash(auction_id, workflow_id, due_at)
         .map_err(|_| ClaimLedgerValidationError::Corrupt)?;
     let current_request = record.command_kind == "claim_settlement"
-        && record.aggregate_id == auction_id
+        && record.aggregate_id == auction_id.as_uuid()
         && record.request_hash == current_hash;
     if current_request {
         if record.result_code != "accepted" {
@@ -80,7 +80,7 @@ pub(super) fn validate_claim_ledger(
         }
         let result: CurrentSettlementClaimResult = serde_json::from_value(record.result_payload)
             .map_err(|_| ClaimLedgerValidationError::Corrupt)?;
-        if result.auction_id != auction_id
+        if result.auction_id != auction_id.as_uuid()
             || result.workflow_id != workflow_id
             || result.due_at != due_at
         {
@@ -92,7 +92,7 @@ pub(super) fn validate_claim_ledger(
     let legacy_hash = legacy_claim_hash(auction_id, workflow_id, claim_command_id, due_at)
         .map_err(|_| ClaimLedgerValidationError::Corrupt)?;
     let legacy_request = record.command_kind == "settlement_claim"
-        && record.aggregate_id == auction_id
+        && record.aggregate_id == auction_id.as_uuid()
         && record.request_hash == legacy_hash;
     if !legacy_request || !allow_legacy {
         return Err(ClaimLedgerValidationError::Conflict);
@@ -102,7 +102,7 @@ pub(super) fn validate_claim_ledger(
     }
     let result: LegacySettlementClaimResult = serde_json::from_value(record.result_payload)
         .map_err(|_| ClaimLedgerValidationError::Corrupt)?;
-    if result.auction_id != uuid_bytes(auction_id)
+    if result.auction_id != uuid_bytes(auction_id.as_uuid())
         || result.workflow_id != uuid_bytes(workflow_id)
         || result.command_id != uuid_bytes(claim_command_id.as_uuid())
         || result.due_at != due_at
@@ -117,7 +117,7 @@ pub(super) fn validate_claim_ledger(
 }
 
 fn legacy_claim_hash(
-    auction_id: Uuid,
+    auction_id: AuctionId,
     workflow_id: Uuid,
     claim_command_id: CommandId,
     due_at: Timestamp,
@@ -126,7 +126,7 @@ fn legacy_claim_hash(
     let encoded = serde_json::to_vec(&LegacySettlementClaimHash {
         command_id: uuid_bytes(claim_command_id.as_uuid()),
         workflow_id: uuid_bytes(workflow_id),
-        auction_id: uuid_bytes(auction_id),
+        auction_id: uuid_bytes(auction_id.as_uuid()),
         due_at: &due_at,
         actor: LEGACY_SETTLEMENT_ACTOR,
         now: &due_at,

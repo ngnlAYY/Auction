@@ -1,7 +1,7 @@
 //! 代管件灭失的命令、回执、写端口与卖家本人回执读端口；回执不含任何合同、付款、退款或发行字段。
 
 use auction_domain::consignment::{ListingState, ListingVersion};
-use auction_domain::{CommandId, UserId};
+use auction_domain::{CommandId, ConsignmentListingId, ConsignmentPositionId, UserId};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -130,7 +130,7 @@ impl LossProofReceipt {
     /// 构造固定版本、操作与处置的回执。
     pub const fn new(
         command_id: CommandId,
-        position_id: Uuid,
+        position_id: ConsignmentPositionId,
         proof_id: Uuid,
         proof_digest: [u8; 32],
     ) -> Self {
@@ -139,7 +139,7 @@ impl LossProofReceipt {
             operation: DepositOperation::RecordPositionLossProof,
             disposition: ReceiptDisposition::LossProofRecorded,
             command_id,
-            position_id,
+            position_id: position_id.as_uuid(),
             proof_id,
             proof_digest,
         }
@@ -176,9 +176,9 @@ impl PositionLossReceipt {
     #[allow(clippy::too_many_arguments, reason = "回执字段逐项冻结，拆分只会增加中间类型")]
     pub const fn new(
         command_id: CommandId,
-        listing_id: Uuid,
+        listing_id: ConsignmentListingId,
         listing_version: ListingVersion,
-        position_id: Uuid,
+        position_id: ConsignmentPositionId,
         position_version: u64,
         loss_fact_id: Uuid,
         loss_case_id: Uuid,
@@ -189,10 +189,10 @@ impl PositionLossReceipt {
             operation: DepositOperation::ConfirmPositionLoss,
             disposition: ReceiptDisposition::PositionLossRecorded,
             command_id,
-            listing_id,
+            listing_id: listing_id.as_uuid(),
             listing_version,
             state: ListingState::Closed,
-            position_id,
+            position_id: position_id.as_uuid(),
             position_version,
             loss_fact_id,
             loss_case_id,

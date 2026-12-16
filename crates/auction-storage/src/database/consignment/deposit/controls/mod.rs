@@ -9,7 +9,7 @@ use auction_application::consignment::{
     WithdrawDepositCommand, WithdrawDepositReceipt,
 };
 use auction_application::core::RequestHash;
-use auction_domain::CommandId;
+use auction_domain::{CommandId, ConsignmentListingId};
 use uuid::Uuid;
 
 use super::primitives::pre_read_identity;
@@ -115,8 +115,8 @@ impl CustodyControlStore for DepositRepository {
             super::replay::replay_set_operations_hold(
                 self.store(),
                 &admin_actor,
-                command_id.as_uuid(),
-                listing_id,
+                command_id,
+                ConsignmentListingId::from_uuid(listing_id),
                 request_hash,
             )
             .await

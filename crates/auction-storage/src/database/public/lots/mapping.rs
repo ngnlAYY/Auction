@@ -13,7 +13,7 @@ use auction_application::forum::{
     EquipmentColorFacts, EquipmentColorRule, EquipmentGroup, equipment_color_decision,
 };
 use auction_application::public::lot_code;
-use auction_domain::{AuctionRules, BidAmount, EquipmentId};
+use auction_domain::{AuctionId, AuctionRules, BidAmount, EquipmentId};
 use auction_time::Timestamp;
 use serde::Deserialize;
 use serde_json::Value;
@@ -63,7 +63,7 @@ pub(super) fn map_preview_fields(
     world_id: &str,
     id: Uuid,
     equipment_id: EquipmentId,
-    auction_id: Uuid,
+    auction_id: AuctionId,
     lot_number: i64,
     status: String,
     start_price: i64,
@@ -90,7 +90,7 @@ pub(super) fn map_preview_fields(
     let summary = PublicPreviewLotSummary {
         id,
         equipment_id,
-        auction_id,
+        auction_id: auction_id.as_uuid(),
         code: lot_code(&equipment_category, lot_number),
         status,
         seller_name: seller_name.ok_or_else(|| storage_error("公开预览 lot 缺少卖家"))?,
@@ -115,7 +115,7 @@ pub(super) fn map_live_fields(
     world_id: &str,
     id: Uuid,
     equipment_id: EquipmentId,
-    auction_id: Uuid,
+    auction_id: AuctionId,
     lot_number: i64,
     status: String,
     start_price: i64,
@@ -179,7 +179,7 @@ pub(super) fn map_live_fields(
     let summary = PublicLiveLotSummary {
         id,
         equipment_id,
-        auction_id,
+        auction_id: auction_id.as_uuid(),
         lot_number,
         status,
         seller_name: seller_name.ok_or_else(|| storage_error("公开正式 lot 缺少卖家"))?,

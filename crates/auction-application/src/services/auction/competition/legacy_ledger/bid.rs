@@ -67,13 +67,13 @@ impl LegacyAcceptedBidTransition {
     }
 
     #[must_use]
-    pub(super) fn validate(&self, lot_id: Uuid, command_id: Uuid) -> bool {
+    pub(super) fn validate(&self, lot_id: LotId, command_id: CommandId) -> bool {
         let bid_id = Uuid::from_bytes(self.bid_id);
         let leader_id = Uuid::from_bytes(self.leader_id);
         !bid_id.is_nil()
-            && Uuid::from_bytes(self.origin_command_id) == command_id
+            && Uuid::from_bytes(self.origin_command_id) == command_id.as_uuid()
             && self.fact_index > 0
-            && Uuid::from_bytes(self.lot_id) == lot_id
+            && Uuid::from_bytes(self.lot_id) == lot_id.as_uuid()
             && self.amount > 0
             && !leader_id.is_nil()
             && self.effective_end.instant().timestamp_nanos_opt().is_some()
@@ -130,10 +130,10 @@ impl LegacyBidResult {
     }
 
     #[must_use]
-    pub(super) fn validate(&self, lot_id: Uuid, command_id: Uuid) -> bool {
+    pub(super) fn validate(&self, lot_id: LotId, command_id: CommandId) -> bool {
         if lot_id.is_nil()
             || command_id.is_nil()
-            || Uuid::from_bytes(self.lot_id) != lot_id
+            || Uuid::from_bytes(self.lot_id) != lot_id.as_uuid()
             || self.amount <= 0
             || Uuid::from_bytes(self.leader_id).is_nil()
             || self.effective_end.instant().timestamp_nanos_opt().is_none()
@@ -165,7 +165,7 @@ impl LegacyBidResult {
         &self,
         command: &crate::services::auction::PlaceBidCommand,
     ) -> bool {
-        if !self.validate(command.lot_id.as_uuid(), command.command_id.as_uuid()) {
+        if !self.validate(command.lot_id, command.command_id) {
             return false;
         }
         let first = &self.facts[0];

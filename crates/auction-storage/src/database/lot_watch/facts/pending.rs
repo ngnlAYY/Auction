@@ -2,7 +2,7 @@
 
 use auction_application::admin::AdminRuntimeMailTemplatesConfig;
 use auction_application::core::CompetitionTransactionError;
-use auction_domain::LotWatchChannel;
+use auction_domain::{BidId, LotId, LotWatchChannel, UserId};
 use auction_time::Timestamp;
 use sqlx::Postgres;
 use sqlx::Row;
@@ -62,8 +62,8 @@ pub(crate) async fn resolve_pending(
             resolve(
                 transaction,
                 id,
-                user_id,
-                lot_id,
+                UserId::from_uuid(user_id),
+                LotId::from_uuid(lot_id),
                 cycle,
                 "retired",
                 "leading_again",
@@ -77,20 +77,31 @@ pub(crate) async fn resolve_pending(
         let closed = deadline.is_none_or(|deadline| deadline <= occurred_at)
             || !matches!(auction_status.as_str(), "live" | "final");
         if closed {
-            resolve(transaction, id, user_id, lot_id, cycle, "retired", "lot_closed", occurred_at)
-                .await?;
+            resolve(
+                transaction,
+                id,
+                UserId::from_uuid(user_id),
+                LotId::from_uuid(lot_id),
+                cycle,
+                "retired",
+                "lot_closed",
+                occurred_at,
+            )
+            .await?;
             continue;
         }
         if slow_active {
             // 持有人仍可能在等待反击，继续待定；不重复写事实。
             continue;
         }
-        let Some(target) = load_target(transaction, user_id, lot_id).await? else {
+        let Some(target) =
+            load_target(transaction, UserId::from_uuid(user_id), LotId::from_uuid(lot_id)).await?
+        else {
             resolve(
                 transaction,
                 id,
-                user_id,
-                lot_id,
+                UserId::from_uuid(user_id),
+                LotId::from_uuid(lot_id),
                 cycle,
                 "retired",
                 "watch_removed",
@@ -117,9 +128,9 @@ pub(crate) async fn resolve_pending(
         };
         wakeup |= enqueue(
             transaction,
-            bid_id,
-            user_id,
-            lot_id,
+            BidId::from_uuid(bid_id),
+            UserId::from_uuid(user_id),
+            LotId::from_uuid(lot_id),
             cycle,
             amount,
             &target,
@@ -133,8 +144,8 @@ pub(crate) async fn resolve_pending(
         resolve(
             transaction,
             id,
-            user_id,
-            lot_id,
+            UserId::from_uuid(user_id),
+            LotId::from_uuid(lot_id),
             cycle,
             "enqueued",
             "slow_proxy_exhausted",
@@ -150,8 +161,8 @@ pub(crate) async fn resolve_pending(
 pub(super) async fn resolve(
     transaction: &mut Transaction<'_, Postgres>,
     id: Uuid,
-    user_id: Uuid,
-    lot_id: Uuid,
+    user_id: UserId,
+    lot_id: LotId,
     cycle: u64,
     status: &str,
     reason: &str,

@@ -9,7 +9,9 @@
 use auction_application::core::ApplicationFuture;
 use auction_application::core::CompetitionTransactionError;
 use auction_application::lot_watch_reminders::{LotWatchReminderBatch, LotWatchReminderStore};
-use auction_domain::{AcceptedBid, BidAmount, BidId, BidMechanism, CommandId, LotId, UserId};
+use auction_domain::{
+    AcceptedBid, BidAmount, BidId, BidMechanism, CommandId, LotId, ProxyAuthorizationId, UserId,
+};
 use auction_time::Timestamp;
 use sqlx::Postgres;
 use sqlx::Row;
@@ -26,14 +28,14 @@ pub(crate) const MAX_LEASE_SECONDS: u32 = 600;
 /// 单次处理的硬上限；调用方按自身批量预算收缩。
 const MAX_BATCH: u16 = 1_000;
 
-fn bid_event_id(bid_id: Uuid, lot_id: Uuid) -> Uuid {
+fn bid_event_id(bid_id: BidId, lot_id: LotId) -> Uuid {
     Uuid::new_v5(
         &Uuid::NAMESPACE_URL,
         format!("auction/lot-watch-event-v1/bid/{lot_id}/{bid_id}").as_bytes(),
     )
 }
 
-fn proxy_event_id(authorization_id: Uuid, lot_id: Uuid) -> Uuid {
+fn proxy_event_id(authorization_id: ProxyAuthorizationId, lot_id: LotId) -> Uuid {
     Uuid::new_v5(
         &Uuid::NAMESPACE_URL,
         format!("auction/lot-watch-event-v1/proxy/{lot_id}/{authorization_id}").as_bytes(),
@@ -42,11 +44,11 @@ fn proxy_event_id(authorization_id: Uuid, lot_id: Uuid) -> Uuid {
 
 /// 返回竞价事实对应的事件 ID；调用方在同一事务内用它插入事件行并登记提交后处理。
 pub(crate) fn bid_event(bid: &AcceptedBid) -> Uuid {
-    bid_event_id(bid.id.as_uuid(), bid.lot_id.as_uuid())
+    bid_event_id(bid.id, bid.lot_id)
 }
 
 /// 返回新建代理对应的事件 ID；同一授权重复创建不会产生第二条事件。
-pub(crate) fn proxy_event(authorization_id: Uuid, lot_id: Uuid) -> Uuid {
+pub(crate) fn proxy_event(authorization_id: ProxyAuthorizationId, lot_id: LotId) -> Uuid {
     proxy_event_id(authorization_id, lot_id)
 }
 
@@ -80,9 +82,9 @@ pub(crate) async fn insert_bid_event(
 pub(crate) async fn insert_proxy_event(
     transaction: &mut Transaction<'_, Postgres>,
     event_id: Uuid,
-    authorization_id: Uuid,
-    user_id: Uuid,
-    lot_id: Uuid,
+    authorization_id: ProxyAuthorizationId,
+    user_id: UserId,
+    lot_id: LotId,
     state_version: u64,
     occurred_at: Timestamp,
 ) -> Result<(), CompetitionTransactionError> {
@@ -94,9 +96,9 @@ pub(crate) async fn insert_proxy_event(
          ON CONFLICT (event_id) DO NOTHING",
     )
     .bind(event_id)
-    .bind(lot_id)
-    .bind(user_id)
-    .bind(authorization_id)
+    .bind(lot_id.as_uuid())
+    .bind(user_id.as_uuid())
+    .bind(authorization_id.as_uuid())
     .bind(i64::try_from(state_version).map_err(state_version_out_of_range)?)
     .bind(occurred_at)
     .execute(&mut **transaction)
@@ -380,12 +382,17 @@ async fn process_claimed(
     let queued_delivery = match event.event_kind.as_str() {
         "bid_accepted" => {
             let bid_id = event.bid_id.ok_or("missing_bid_identity")?;
-            let bid = load_bid(&mut transaction, bid_id, event.lot_id).await?;
+            let bid = load_bid(
+                &mut transaction,
+                BidId::from_uuid(bid_id),
+                LotId::from_uuid(event.lot_id),
+            )
+            .await?;
             if bid.mechanism == BidMechanism::Ordinary {
                 super::facts::auto_watch(
                     &mut transaction,
-                    bid.bidder_id.as_uuid(),
-                    bid.lot_id.as_uuid(),
+                    bid.bidder_id,
+                    bid.lot_id,
                     "lot_watch.bid_created",
                     event.occurred_at,
                 )
@@ -406,8 +413,8 @@ async fn process_claimed(
         "proxy_created" => {
             super::facts::auto_watch(
                 &mut transaction,
-                event.user_id,
-                event.lot_id,
+                UserId::from_uuid(event.user_id),
+                LotId::from_uuid(event.lot_id),
                 "lot_watch.proxy_created",
                 event.occurred_at,
             )
@@ -450,16 +457,16 @@ async fn process_claimed(
 
 async fn load_bid(
     transaction: &mut Transaction<'_, Postgres>,
-    bid_id: Uuid,
-    lot_id: Uuid,
+    bid_id: BidId,
+    lot_id: LotId,
 ) -> Result<AcceptedBid, &'static str> {
     let row = sqlx::query(
         "SELECT id, command_id, fact_index, lot_id, bidder_user_id, amount, mechanism,
                 effective_end_at, accepted_state_version
          FROM public.bids WHERE id = $1 AND lot_id = $2",
     )
-    .bind(bid_id)
-    .bind(lot_id)
+    .bind(bid_id.as_uuid())
+    .bind(lot_id.as_uuid())
     .fetch_optional(&mut **transaction)
     .await
     .map_err(sql_failure("load_bid_failed"))?

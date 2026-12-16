@@ -30,10 +30,10 @@ pub async fn asset_conflict_gate_passes(
     let mut tx = store.pool().begin().await.map_err(sql_error)?;
     let outcome = exclude_equipment_loss_conflicts(
         &mut tx,
-        uuid::Uuid::new_v4(),
+        auction_domain::LotId::from_uuid(uuid::Uuid::new_v4()),
         uuid::Uuid::new_v4(),
         external_equipment_id,
-        uuid::Uuid::new_v4(),
+        auction_domain::DeliveryId::from_uuid(uuid::Uuid::new_v4()),
     )
     .await;
     tx.rollback().await.map_err(sql_error)?;

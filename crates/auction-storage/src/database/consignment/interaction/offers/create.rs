@@ -300,7 +300,7 @@ async fn create_offer_in_tx(
         tx,
         offer_id,
         world,
-        seller_uuid,
+        UserId::from_uuid(seller_uuid),
         ConsignmentNoticeCategory::Offer,
         INTERACTION_RESULT_OFFER_RECEIVED,
         notice_body,

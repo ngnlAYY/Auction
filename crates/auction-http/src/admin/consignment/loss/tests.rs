@@ -11,8 +11,8 @@ use auction_application::consignment::{
     PositionLossReceipt, PositionLossStore, RecordLossCaseOutcomeCommand, RecordLossProofCommand,
 };
 use auction_application::core::RequestHash;
-use auction_domain::CommandId;
 use auction_domain::consignment::ListingVersion;
+use auction_domain::{CommandId, ConsignmentListingId, ConsignmentPositionId};
 use auction_time::Timestamp;
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -391,7 +391,7 @@ impl PositionLossStore for FakeConfirms {
             None => {
                 let receipt = LossProofReceipt::new(
                     command.command_id,
-                    command.position_id,
+                    ConsignmentPositionId::from_uuid(command.position_id),
                     fixture_uuid(0x35),
                     [0xcd; 32],
                 );
@@ -415,9 +415,9 @@ impl PositionLossStore for FakeConfirms {
             None => {
                 let receipt = PositionLossReceipt::new(
                     command.command_id,
-                    fixture_uuid(0x36),
+                    ConsignmentListingId::from_uuid(fixture_uuid(0x36)),
                     ListingVersion::new(8).expect("版本"),
-                    command.position_id,
+                    ConsignmentPositionId::from_uuid(command.position_id),
                     command.expected_version + 1,
                     fixture_uuid(0x34),
                     CASE,

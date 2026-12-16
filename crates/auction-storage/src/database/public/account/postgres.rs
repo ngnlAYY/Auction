@@ -6,6 +6,7 @@ use auction_application::auction::{
     PublicMyBidsPage, PublicMyBidsRequest, PublicOwnedProxy, PublicProxyBid, PublicProxyTransition,
 };
 use auction_application::core::ApplicationError;
+use auction_domain::{LotId, UserId};
 use futures_util::TryStreamExt;
 use uuid::Uuid;
 
@@ -183,8 +184,8 @@ pub(super) async fn list_postgres(
 
 pub(super) async fn proxy_postgres(
     store: &DatabaseStore,
-    lot_id: Uuid,
-    user_id: Uuid,
+    lot_id: LotId,
+    user_id: UserId,
 ) -> Result<Option<PublicOwnedProxy>, ApplicationError> {
     let mut transaction = store
         .pool()
@@ -196,8 +197,8 @@ pub(super) async fn proxy_postgres(
          ORDER BY p.usage_number DESC
          LIMIT 1"
     ))
-    .bind(lot_id)
-    .bind(user_id)
+    .bind(lot_id.as_uuid())
+    .bind(user_id.as_uuid())
     .fetch_optional(&mut *transaction)
     .await
     .sql_context("读取 PostgreSQL 用户代理失败")?;

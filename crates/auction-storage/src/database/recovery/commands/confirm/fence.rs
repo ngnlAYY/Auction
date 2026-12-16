@@ -1,7 +1,7 @@
 //! Recovery relist/refund 共用的稳定命令、状态 fence 和审计写入辅助。
 
 use auction_application::recovery::RecoveryCommandError;
-use auction_domain::{CommandId, legacy_natural_key_uuid};
+use auction_domain::{AuctionId, CommandId, LotId, legacy_natural_key_uuid};
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::{Postgres, Row};
@@ -100,8 +100,8 @@ pub(in crate::database::recovery::commands) async fn complete_recovery_relist(
     transaction: &mut Transaction<'_, Postgres>,
     recovery: &RecoveryRow,
     relist: &RelistResult,
-    relisted_auction_id: Uuid,
-    relisted_lot_id: Uuid,
+    relisted_auction_id: AuctionId,
+    relisted_lot_id: LotId,
     next_state_version: i64,
     now: Timestamp,
 ) -> Result<i64, RecoveryCommandError> {
@@ -130,8 +130,8 @@ pub(in crate::database::recovery::commands) async fn complete_recovery_relist(
            RETURNING state_version"#,
     )
     .bind(relist.stage)
-    .bind(relisted_auction_id)
-    .bind(relisted_lot_id)
+    .bind(relisted_auction_id.as_uuid())
+    .bind(relisted_lot_id.as_uuid())
     .bind(completed_at)
     .bind(next_state_version)
     .bind(now)

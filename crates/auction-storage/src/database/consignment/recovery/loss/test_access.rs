@@ -4,7 +4,7 @@ use auction_application::consignment::{
     ConsignmentError, ListingDelistReason, LossCaseOutcome, LossCaseOutcomeReceipt,
     LossProofReceipt,
 };
-use auction_domain::CommandId;
+use auction_domain::{CommandId, ConsignmentPositionId, UserId};
 use uuid::Uuid;
 
 use super::case::{LossFactRef, OpenedLossCase, open_loss_case};
@@ -155,9 +155,13 @@ impl DatabaseStore {
         position_id: Uuid,
     ) -> Result<Option<SellerLossCaseView>, ConsignmentError> {
         let pool: &TrackedPool<sqlx::Postgres> = self.pool();
-        seller_loss_case(pool, seller_user_id, position_id)
-            .await
-            .map_err(WriteError::into_application)
+        seller_loss_case(
+            pool,
+            UserId::from_uuid(seller_user_id),
+            ConsignmentPositionId::from_uuid(position_id),
+        )
+        .await
+        .map_err(WriteError::into_application)
     }
 
     /// Admin 按 position 读损失案件。

@@ -17,7 +17,7 @@ use auction_application::consignment::{
     SeasonNoticeReceipt,
 };
 use auction_application::core::lower_hex;
-use auction_domain::CommandId;
+use auction_domain::{CommandId, ConsignmentPositionId};
 use auction_time::Timestamp;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -260,7 +260,7 @@ impl DepositReceipt for SeasonNoticeReceipt {
             Self::queued(
                 CommandId::from_uuid(common.command_id),
                 body.season_id,
-                body.position_id,
+                ConsignmentPositionId::from_uuid(body.position_id),
                 auction_domain::UserId::from_uuid(body.seller_user_id),
                 body.work_id,
             ),
@@ -353,7 +353,10 @@ mod tests {
     };
     use auction_domain::consignment::deposit::{PositionState, ReleaseKind};
     use auction_domain::consignment::{HeldOffMarketReason, ListingVersion};
-    use auction_domain::{CommandId, SettlementWorld, UserId};
+    use auction_domain::{
+        CommandId, ConsignmentContractId, ConsignmentListingId, ConsignmentPositionId,
+        EnvelopeObservationId, EquipmentId, SettlementWorld, UserId,
+    };
 
     use super::DepositReceipt;
     use super::ReservationReceipt;
@@ -388,7 +391,7 @@ mod tests {
     fn reservation_and_control_receipts_roundtrip() {
         assert_roundtrip(ReservationReceipt::issued(
             command(1),
-            id(2),
+            ConsignmentListingId::from_uuid(id(2)),
             ListingVersion::new(3).expect("版本"),
             auction_domain::consignment::ListingState::AwaitingDeposit,
             id(4),
@@ -405,10 +408,10 @@ mod tests {
         ));
         assert_roundtrip(WithdrawDepositReceipt::withdrawal_accepted(
             command(70),
-            id(71),
+            ConsignmentListingId::from_uuid(id(71)),
             ListingVersion::new(5).expect("版本"),
-            id(72),
-            id(73),
+            ConsignmentContractId::from_uuid(id(72)),
+            EquipmentId::from_uuid(id(73)),
         ));
         assert_roundtrip(WithdrawDepositReceipt::new(
             command(10),
@@ -523,7 +526,13 @@ mod tests {
             EnvelopeReceipt::new(command(23), EnvelopeDisposition::Quarantined, id(24));
         quarantine.quarantine = Some(QuarantineReference { quarantine_id: id(25), version: 1 });
         assert_roundtrip(quarantine);
-        assert_roundtrip(ObservationReceipt::appended(command(26), id(27), 2, id(28), [0x29; 32]));
+        assert_roundtrip(ObservationReceipt::appended(
+            command(26),
+            id(27),
+            2,
+            EnvelopeObservationId::from_uuid(id(28)),
+            [0x29; 32],
+        ));
         assert_roundtrip(RecheckReceipt::queued(command(30), id(31), id(32)));
         let mut proof =
             ProofReceipt::new(command(33), ProofDisposition::TakeProven, id(34), id(35));
@@ -569,7 +578,7 @@ mod tests {
         assert_roundtrip(SeasonNoticeReceipt::queued(
             command(55),
             "2026-11".into(),
-            id(56),
+            ConsignmentPositionId::from_uuid(id(56)),
             UserId::from_uuid(id(57)),
             id(58),
         ));

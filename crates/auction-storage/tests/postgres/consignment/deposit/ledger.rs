@@ -7,12 +7,14 @@ use auction_application::consignment::{
     ReservationReceipt, ReservationRetired, SeasonCloseReceipt, SeasonCloseTarget,
     SeasonNoticeReceipt, StartReceipt, WithdrawDepositReceipt, WithdrawDisposition,
 };
-use auction_domain::CommandId;
 use auction_domain::SettlementWorld;
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{PositionState, ReleaseKind};
 use auction_domain::consignment::{
     HeldOffMarketReason, ListingEquipmentIdentity, ListingState, ListingVersion,
+};
+use auction_domain::{
+    CommandId, ConsignmentListingId, ConsignmentPositionId, EnvelopeObservationId,
 };
 use auction_storage::{
     TestDepositLocks, TestDepositOutcome, TestDepositReceipt, TestDepositTarget,
@@ -211,7 +213,7 @@ async fn postgres_deposit_v2_ledger_replays_each_typed_target() {
             TestDepositTarget::Listing(listing_id()),
             TestDepositReceipt::Reservation(ReservationReceipt::issued(
                 CommandId::from_uuid(command(1)),
-                listing_id(),
+                ConsignmentListingId::from_uuid(listing_id()),
                 ListingVersion::new(3).expect("版本"),
                 ListingState::AwaitingDeposit,
                 uuid(0x100),
@@ -355,7 +357,7 @@ async fn postgres_deposit_v2_ledger_conflicts_on_every_identity_axis() {
     let digest = [0x20; 32];
     let receipt = ReservationReceipt::issued(
         CommandId::from_uuid(command_id),
-        listing_id(),
+        ConsignmentListingId::from_uuid(listing_id()),
         ListingVersion::new(3).expect("版本"),
         ListingState::AwaitingDeposit,
         uuid(0x201),
@@ -578,7 +580,7 @@ fn receipt_cases() -> Vec<(TestDepositLocks, DepositActor, TestDepositTarget, Te
         TestDepositTarget::Listing(listing_id()),
         TestDepositReceipt::Reservation(ReservationReceipt::issued(
             CommandId::from_uuid(command(0x30)),
-            listing_id(),
+            ConsignmentListingId::from_uuid(listing_id()),
             ListingVersion::new(3).expect("版本"),
             ListingState::AwaitingDeposit,
             uuid(0x301),
@@ -620,7 +622,7 @@ fn receipt_cases() -> Vec<(TestDepositLocks, DepositActor, TestDepositTarget, Te
             CommandId::from_uuid(worker_command(0x33)),
             uuid(0x330),
             2,
-            uuid(0x331),
+            EnvelopeObservationId::from_uuid(uuid(0x331)),
             [0x33; 32],
         )),
     );
@@ -747,7 +749,7 @@ fn receipt_cases() -> Vec<(TestDepositLocks, DepositActor, TestDepositTarget, Te
         TestDepositReceipt::SeasonNotice(SeasonNoticeReceipt::queued(
             CommandId::from_uuid(worker_command(0x3b)),
             "2026-11".into(),
-            uuid(0x3b0),
+            ConsignmentPositionId::from_uuid(uuid(0x3b0)),
             UserId::from_uuid(seller_id()),
             uuid(0x3b1),
         )),

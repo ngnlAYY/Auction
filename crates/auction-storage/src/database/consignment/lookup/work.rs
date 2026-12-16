@@ -3,6 +3,7 @@
 use auction_application::consignment::{
     LookupFence, LookupLeaseUpdate, LookupRetryAfter, LookupTransientReason,
 };
+use auction_domain::ConsignmentListingId;
 use auction_time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -13,7 +14,7 @@ use super::protocol::{LEASE_GRACE, MAX_LISTING_LOOKUP_ATTEMPTS, rate_limit_delay
 /// 使用登记事实的数据库时刻，首次工作立即可领。
 pub(crate) async fn enqueue_lookup(
     conn: &mut PgConnection,
-    listing_id: Uuid,
+    listing_id: ConsignmentListingId,
     work_id: Uuid,
     registered_at: Timestamp,
 ) -> Result<(), sqlx::Error> {
@@ -25,7 +26,7 @@ pub(crate) async fn enqueue_lookup(
          ) VALUES ($1, $2, 1, 'queued', 0, 0, $3, NULL, NULL, NULL, NULL, NULL, NULL, $3, $3)",
     )
     .bind(work_id)
-    .bind(listing_id)
+    .bind(listing_id.as_uuid())
     .bind(registered_at)
     .execute(conn)
     .await?;

@@ -21,7 +21,9 @@ use auction_application::consignment::{
 };
 use auction_application::core::Clock;
 use auction_domain::consignment::{ListingEquipmentIdentity, ListingPublicationTtls};
-use auction_domain::{EquipmentId, EquipmentKey, EquipmentKeyEnvelope, LotId};
+use auction_domain::{
+    ConsignmentListingId, EquipmentId, EquipmentKey, EquipmentKeyEnvelope, LotId,
+};
 use auction_observability::WorkerResult;
 use auction_time::{TimeDelta, Timestamp};
 use tokio::sync::{Notify, watch};
@@ -222,7 +224,7 @@ impl LookupWorkStore for Work {
                 ClaimStep::Claim => {
                     let fence = LookupFence::new(
                         Uuid::from_u128(43),
-                        Uuid::from_u128(42),
+                        ConsignmentListingId::from_uuid(Uuid::from_u128(42)),
                         1,
                         1,
                         request.token(),

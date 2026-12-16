@@ -3,7 +3,7 @@
 use auction_application::consignment::{
     DepositBusinessRejection, DispositionAction, MailProofKind, ProofDisposition, ProofReceipt,
 };
-use auction_domain::CommandId;
+use auction_domain::{CommandId, DeliveryId};
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -98,10 +98,10 @@ pub(crate) async fn insert_start(
     connection: &mut PgConnection,
     work_id: Uuid,
     decision_id: Uuid,
-    delivery_id: Uuid,
+    delivery_id: DeliveryId,
     attempt_id: Uuid,
     fence: u64,
-    command_id: Uuid,
+    command_id: CommandId,
     now: Timestamp,
 ) -> Result<(), WriteError> {
     sqlx::query(
@@ -111,11 +111,11 @@ pub(crate) async fn insert_start(
     )
     .bind(work_id)
     .bind(decision_id)
-    .bind(delivery_id)
+    .bind(delivery_id.as_uuid())
     .bind(attempt_id)
     .bind(i64::try_from(fence)?)
     .bind(now)
-    .bind(command_id)
+    .bind(command_id.as_uuid())
     .execute(connection)
     .await?;
     Ok(())

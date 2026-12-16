@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use auction_application::consignment::DepositBusinessRejection;
+use auction_domain::ConsignmentPositionId;
 use auction_domain::consignment::deposit::MatchedDepositItem;
 use auction_domain::consignment::{ListingState, OriginalMailKey};
 use auction_time::Timestamp;
@@ -291,7 +292,7 @@ pub(crate) async fn accept_items_in_tx(
             writer.connection(),
             &item.equipment,
             item.reservation_id,
-            position_id,
+            ConsignmentPositionId::from_uuid(position_id),
             now,
         )
         .await?;

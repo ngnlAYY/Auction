@@ -5,6 +5,7 @@
 //! 缺消费行、未知旧退件、起写后结果未知都不能证明安全。opening 的最终写在 UID 账户锁内重验。
 
 use auction_application::settlement::FundingError;
+use auction_domain::DeliveryId;
 use auction_domain::consignment::funding::{
     BlockedLeg, FundingMode, FundingRuleError, OpeningBlock, check_opening_gate,
 };
@@ -169,7 +170,7 @@ pub(crate) async fn ensure_opening_allowed(
                 uid.to_owned(),
                 row.try_get("intake_id").map_err(storage)?,
                 parse_leg(&leg)?,
-                row.try_get("original_delivery_id").map_err(storage)?,
+                DeliveryId::from_uuid(row.try_get("original_delivery_id").map_err(storage)?),
                 row.try_get("amount").map_err(storage)?,
                 parse_mode(&mode)?,
             )

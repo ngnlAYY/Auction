@@ -27,7 +27,9 @@ use auction_domain::consignment::deposit::format_token;
 use auction_domain::consignment::{
     FeeBps, ListingPrice, ListingState, ListingVersion, SeasonState,
 };
-use auction_domain::{CommandId, SettlementWorld, UserId};
+use auction_domain::{
+    CommandId, ConsignmentContractId, ConsignmentListingId, EquipmentId, SettlementWorld, UserId,
+};
 use auction_time::Timestamp;
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -195,7 +197,7 @@ impl Backend {
             .unwrap_or(ListingState::AwaitingDeposit);
         let receipt = ReservationReceipt::issued(
             command.command_id,
-            receipt_listing,
+            ConsignmentListingId::from_uuid(receipt_listing),
             ListingVersion::new(command.expected_version.value() + 1).expect("版本"),
             receipt_state,
             fixture_uuid(0x30),
@@ -858,10 +860,10 @@ async fn withdraw_accepted_is_202_with_contract_and_a_malformed_receipt_stays_un
     let app = router(setup(&backend, true));
     let accepted = WithdrawDepositReceipt::withdrawal_accepted(
         auction_domain::CommandId::from_uuid(COMMAND),
-        LISTING,
+        ConsignmentListingId::from_uuid(LISTING),
         ListingVersion::new(4).expect("版本"),
-        fixture_uuid(0x50),
-        fixture_uuid(0x60),
+        ConsignmentContractId::from_uuid(fixture_uuid(0x50)),
+        EquipmentId::from_uuid(fixture_uuid(0x60)),
     );
     *backend.withdrawal_receipt.lock().expect("撤回回执") = Some(accepted.clone());
     let body = json!({"command_id": COMMAND, "expected_version": 3});

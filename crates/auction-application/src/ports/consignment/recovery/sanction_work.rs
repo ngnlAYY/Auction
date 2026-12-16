@@ -3,6 +3,7 @@
 //! 获证事务里固定处罚、构成项与唯一账号工作；本端口只执行其账号效果，入参不含窗口、阈值与计数。
 //! 执行必须幂等：重放、重启与并发领取对同一处罚至多产生一次账号效果（不变量 1、5）。
 
+use auction_domain::UserId;
 use uuid::Uuid;
 
 use crate::ports::consignment::errors::ConsignmentFuture;
@@ -15,7 +16,7 @@ pub struct SanctionWorkRef {
     pub work_id: Uuid,
     pub sanction_id: Uuid,
     /// 被处罚买家；执行时与工作行核对，不符失败关闭。
-    pub buyer_user_id: Uuid,
+    pub buyer_user_id: UserId,
 }
 
 /// 一项账号工作的执行结论。

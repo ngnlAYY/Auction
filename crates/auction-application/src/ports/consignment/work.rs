@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use auction_domain::consignment::{ListingEquipmentIdentity, ListingVersion};
-use auction_domain::valid_text;
+use auction_domain::{ConsignmentListingId, valid_text};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -28,7 +28,7 @@ impl LookupFence {
     /// 校验领取凭证的非零身份、代次及正围栏。损坏的持久形状视为依赖不可用。
     pub fn new(
         work_id: Uuid,
-        listing_id: Uuid,
+        listing_id: ConsignmentListingId,
         generation: u64,
         fence: i64,
         token: Uuid,
@@ -41,7 +41,7 @@ impl LookupFence {
         {
             return Err(ConsignmentError::Unavailable);
         }
-        Ok(Self { work_id, listing_id, generation, fence, token })
+        Ok(Self { work_id, listing_id: listing_id.as_uuid(), generation, fence, token })
     }
 
     /// 工作 UUID。

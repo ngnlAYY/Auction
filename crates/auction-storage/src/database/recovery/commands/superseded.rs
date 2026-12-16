@@ -9,6 +9,7 @@
 //! 记录）就是它的终结事实。既有发送尝试、Sent 绑定与审计都不改写（不变量 2、4、8）。
 
 use auction_application::recovery::RecoveryCommandError;
+use auction_domain::{SettlementObligationId, SettlementRecoveryId};
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -31,8 +32,8 @@ pub(super) struct SupersedingActor<'a> {
 /// 既有锁序锁定恢复记录与义务（确认事务另已锁定该投递行），并在同一事务内随后追加收口处置。
 pub(super) async fn retire_superseded_dispatch(
     transaction: &mut Transaction<'_, Postgres>,
-    obligation_id: Uuid,
-    recovery_id: Uuid,
+    obligation_id: SettlementObligationId,
+    recovery_id: SettlementRecoveryId,
     actor: &SupersedingActor<'_>,
     now: Timestamp,
 ) -> Result<Option<Uuid>, RecoveryCommandError> {
@@ -58,8 +59,8 @@ pub(super) async fn retire_superseded_dispatch(
            RETURNING delivery.id, delivery.command_id, delivery.fencing_version,
                      delivery.attempt_count"#,
     )
-    .bind(obligation_id)
-    .bind(recovery_id)
+    .bind(obligation_id.as_uuid())
+    .bind(recovery_id.as_uuid())
     .bind(now)
     .bind(RECOVERY_SUPERSEDED_CODE)
     .fetch_optional(&mut **transaction)

@@ -4,6 +4,7 @@ use auction_application::delivery::{
     DeliverySendCredentialBinding, DeliverySendExpectation, DeliveryTakeExpectation,
 };
 use auction_application::mail::sent_list_minute_start;
+use auction_domain::{DeliveryId, SettlementObligationId};
 use auction_time::{TimeDelta, Timestamp};
 use serde_json::Value;
 use sqlx::Postgres;
@@ -287,11 +288,11 @@ async fn ambiguous_attempt(
 /// 领取，也不因履约已被案件推进而整体回滚——否则案件接管后原发送的未知占用再也无法收口。
 pub(in crate::database) async fn resume_settlement_send(
     tx: &mut Transaction<'_, Postgres>,
-    obligation_id: Uuid,
-    delivery_id: Uuid,
+    obligation_id: SettlementObligationId,
+    delivery_id: DeliveryId,
     from_state: &'static str,
 ) -> Result<(), sqlx::Error> {
-    if crate::database::settlement::returns::return_case_bound(tx, delivery_id).await? {
+    if crate::database::settlement::returns::return_case_bound(tx, delivery_id.as_uuid()).await? {
         return Ok(());
     }
     let enqueued = sqlx::query(
@@ -304,8 +305,8 @@ pub(in crate::database) async fn resume_settlement_send(
          WHERE obligation_id=$1 AND execution_state=$3
            AND delivery_operation='send' AND delivery_id=$2",
     )
-    .bind(obligation_id)
-    .bind(delivery_id)
+    .bind(obligation_id.as_uuid())
+    .bind(delivery_id.as_uuid())
     .bind(from_state)
     .execute(&mut **tx)
     .await?;

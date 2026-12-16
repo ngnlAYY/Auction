@@ -545,8 +545,8 @@ mod tests {
         PublicRealtimeEvent, PublicRealtimePage, PublicRealtimeReader, PublicRealtimeRequest,
     };
     use auction_contracts::ApiErrorResponse;
-    use auction_domain::EquipmentId;
     use auction_domain::consignment::FeeBps;
+    use auction_domain::{AuctionId, EquipmentId, LotId, UserId};
     use auction_time::{Duration, Timestamp};
     use axum::{
         Router,
@@ -1953,7 +1953,11 @@ mod tests {
     }
 
     impl LotWatchPort for PublicContent {
-        fn list(&self, _user_id: Uuid, _auction_id: Uuid) -> LotWatchFuture<'_, Vec<LotWatch>> {
+        fn list(
+            &self,
+            _user_id: UserId,
+            _auction_id: AuctionId,
+        ) -> LotWatchFuture<'_, Vec<LotWatch>> {
             Box::pin(async {
                 Ok(vec![LotWatch {
                     lot_id: CONTRACT_LOT,
@@ -2123,7 +2127,9 @@ mod tests {
             _request: PublicMyBidsRequest,
         ) -> ApplicationFuture<'_, PublicMyBidsPage> {
             Box::pin(async move {
-                let proxy = self.public_user_proxy(CONTRACT_LOT, user_id).await?;
+                let proxy = self
+                    .public_user_proxy(LotId::from_uuid(CONTRACT_LOT), UserId::from_uuid(user_id))
+                    .await?;
                 Ok(PublicMyBidsPage {
                     bids: vec![PublicMyBid {
                         id: Uuid::from_u128(0x4000_8000_0000_0000_0011),
@@ -2148,11 +2154,11 @@ mod tests {
 
         fn public_user_proxy(
             &self,
-            lot_id: Uuid,
-            user_id: Uuid,
+            lot_id: LotId,
+            user_id: UserId,
         ) -> ApplicationFuture<'_, Option<PublicOwnedProxy>> {
             Box::pin(async move {
-                if lot_id != CONTRACT_LOT {
+                if lot_id.as_uuid() != CONTRACT_LOT {
                     return Ok(None);
                 }
                 let auction_id = CONTRACT_AUCTION.parse().expect("场次 ID");
@@ -2188,8 +2194,8 @@ mod tests {
                 Ok(Some(PublicOwnedProxy {
                     authorization_id: Uuid::from_u128(0x4000_8000_0000_0000_0012),
                     auction_id,
-                    lot_id,
-                    user_id,
+                    lot_id: lot_id.as_uuid(),
+                    user_id: user_id.as_uuid(),
                     lot_number: 1,
                     authorization_sequence: 1,
                     usage_number: 1,
@@ -2208,7 +2214,7 @@ mod tests {
                     bid: Some(PublicProxyBid {
                         id: Uuid::from_u128(0x4000_8000_0000_0000_0013),
                         auction_id,
-                        lot_id,
+                        lot_id: lot_id.as_uuid(),
                         lot_number: 1,
                         amount: 3_000,
                         accepted_state_version: 13,
