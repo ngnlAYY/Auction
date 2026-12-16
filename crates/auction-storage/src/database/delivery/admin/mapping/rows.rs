@@ -4,6 +4,7 @@ use auction_application::delivery::{
     DELIVERY_ADMIN_RETIREMENT_REASONS, DeliveryAdminError, DeliveryAdminResult,
     DeliveryAdminSnapshot,
 };
+use auction_domain::DeliveryStatus;
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -21,6 +22,7 @@ use super::status::{
     template_from_payload, world_from_payload,
 };
 use super::validation::{is_zero_time, valid_live_lease, valid_snapshot};
+use crate::database::RowField;
 use crate::database::delivery::admin::map_storage_error;
 
 pub(crate) fn snapshot(row: &PgRow) -> Result<DeliveryAdminSnapshot, DeliveryAdminError> {
@@ -31,13 +33,13 @@ pub(crate) fn snapshot(row: &PgRow) -> Result<DeliveryAdminSnapshot, DeliveryAdm
         row.try_get::<Option<uuid::Uuid>, _>("lease_token").map_err(map_storage_error)?;
     let payload: Value = row.try_get("payload").map_err(map_storage_error)?;
     let result_metadata: Value = row.try_get("result_metadata").map_err(map_storage_error)?;
-    let status: String = row.try_get("status").map_err(map_storage_error)?;
+    let status = row.try_named("status", DeliveryStatus::from_name).map_err(map_storage_error)?;
     let origin_kind: String = row.try_get("origin_kind").map_err(map_storage_error)?;
     let sending_at: Option<Timestamp> = row.try_get("sending_at").map_err(map_storage_error)?;
     let failure_code: Option<String> = row.try_get("failure_code").map_err(map_storage_error)?;
     let reason_code = reason_code_from_metadata(&result_metadata);
     // 只有确定未开始外部写入的终态才能显示退役或抑制原因；进入围栏后的未知结果不改写语义。
-    let pre_send_terminal = status == "failed" && sending_at.is_none();
+    let pre_send_terminal = status == DeliveryStatus::Failed && sending_at.is_none();
     let retirement_reason = pre_send_terminal
         .then(|| reason_code_filtered(reason_code.as_deref(), &DELIVERY_ADMIN_RETIREMENT_REASONS))
         .flatten();
@@ -50,7 +52,7 @@ pub(crate) fn snapshot(row: &PgRow) -> Result<DeliveryAdminSnapshot, DeliveryAdm
     if !payload.is_object()
         || !result_metadata.is_object()
         || !valid_terminal_alert_metadata(&result_metadata)
-        || !valid_quarantined_mail_metadata(&result_metadata, &status)
+        || !valid_quarantined_mail_metadata(&result_metadata, status.as_str())
         || !valid_preflight_retirement_metadata(&result_metadata)
     {
         return Err(DeliveryAdminError::StoredResultCorrupt);
@@ -81,7 +83,7 @@ pub(crate) fn snapshot(row: &PgRow) -> Result<DeliveryAdminSnapshot, DeliveryAdm
         created_at: row.try_get("created_at").map_err(map_storage_error)?,
         updated_at: row.try_get("updated_at").map_err(map_storage_error)?,
     };
-    if !valid_live_lease(&snapshot.status, lease_token.as_ref(), snapshot.lease_expires_at.as_ref())
+    if !valid_live_lease(snapshot.status, lease_token.as_ref(), snapshot.lease_expires_at.as_ref())
         || !valid_snapshot(&snapshot)
         || !valid_failed_reference_metadata(&snapshot, &payload, &result_metadata)
         || !valid_preparation_rejection_metadata(&snapshot, &result_metadata)
@@ -249,7 +251,9 @@ impl LegacyDeliveryPayload {
             origin_id: self.origin_id.clone(),
             recipient: self.recipient.clone(),
             cod: cod_from_payload(&self.payload),
-            status: self.status.clone(),
+            // 账本里的旧格式状态仍是文本；闭集外的值按已存结果损坏处理。
+            status: DeliveryStatus::from_name(&self.status)
+                .ok_or(DeliveryAdminError::StoredResultCorrupt)?,
             template: template_from_payload(&self.payload),
             category: send_category(&self.origin_kind, &self.payload),
             world: world_from_payload(&self.payload),
@@ -270,7 +274,7 @@ impl LegacyDeliveryPayload {
             updated_at: self.updated_at,
         };
         if !valid_live_lease(
-            &snapshot.status,
+            snapshot.status,
             lease_token.as_ref(),
             snapshot.lease_expires_at.as_ref(),
         ) || !valid_snapshot(&snapshot)

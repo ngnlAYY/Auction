@@ -6,6 +6,7 @@
 use auction_application::core::diagnostics::{DiagnosticError, SafeErrorKind};
 use auction_application::delivery::DeliveryAdminListRequest;
 use auction_contracts::{AdminDeliveryListResponse, AdminDeliveryPaginationResponse, ApiResponse};
+use auction_domain::DeliveryStatus;
 use axum::{
     Json,
     extract::State,
@@ -82,7 +83,10 @@ fn list_request(uri: &Uri) -> Result<(i64, DeliveryAdminListRequest), Box<Respon
     .map_err(|()| rejection())?;
     let filters = delivery_filters(&query).map_err(|()| rejection())?;
     let request = DeliveryAdminListRequest {
-        status: query.get("status").cloned(),
+        status: query
+            .get("status")
+            .map(|status| DeliveryStatus::from_name(status).ok_or_else(rejection))
+            .transpose()?,
         include_settlement_return_actions: projection.includes_settlement_return_actions(),
         limit: page_size,
         offset,

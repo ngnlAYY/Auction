@@ -15,7 +15,7 @@ use auction_application::mail::{
     DispositionManifest, DispositionManifestAttachment, DispositionRetryReason,
     DispositionWorkClaim, DispositionWorkStore,
 };
-use auction_domain::World;
+use auction_domain::{DeliveryStatus, World};
 use auction_storage::{DepositRepository, DepositSettings};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
@@ -239,7 +239,10 @@ async fn postgres_admin_delivery_reads_consignment_disposition_rows() {
         (manual.delivery_id, "manual_reconcile"),
     ] {
         let detail = store.detail(delivery_id).await.expect("Admin 详情读出合法形状");
-        assert_eq!(detail.delivery.status, expected);
+        assert_eq!(
+            detail.delivery.status,
+            DeliveryStatus::from_name(expected).expect("测试用状态代码")
+        );
         assert_eq!(detail.delivery.sending_at, None);
     }
 

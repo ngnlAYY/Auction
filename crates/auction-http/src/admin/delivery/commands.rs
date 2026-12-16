@@ -365,7 +365,7 @@ mod contract_tests {
     use auction_application::delivery::{
         DeliveryAcknowledgementCommand, DeliveryAcknowledgementResult, DeliveryDispositionPort,
     };
-    use auction_domain::{DeliveryAcknowledgementFacts, validate_acknowledgement};
+    use auction_domain::{DeliveryAcknowledgementFacts, DeliveryStatus, validate_acknowledgement};
     use axum::http::{Method, StatusCode};
     use serde_json::json;
 
@@ -387,7 +387,7 @@ mod contract_tests {
                 assert_eq!(command.expected_fencing_version, DELIVERY_FENCE);
                 // 确认只追加处置事实，既有失败状态和 fence 保持原值。
                 validate_acknowledgement(DeliveryAcknowledgementFacts {
-                    status: "failed",
+                    status: DeliveryStatus::Failed,
                     origin_kind: "mail_intake",
                     operation: Some("send"),
                     credits: Some(0),

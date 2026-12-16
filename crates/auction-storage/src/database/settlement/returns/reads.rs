@@ -10,8 +10,8 @@ use auction_application::settlement::{
     SettlementReturnReason, SettlementReturnTake, settlement_return_assets,
 };
 use auction_domain::{
-    CommandId, SettlementObligationKind, SettlementReturnAction, SettlementReturnCaseStatus,
-    SettlementReturnPlan,
+    CommandId, DeliveryStatus, SettlementObligationKind, SettlementReturnAction,
+    SettlementReturnCaseStatus, SettlementReturnPlan,
 };
 use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row};
@@ -21,6 +21,7 @@ use super::admission::admission_facts;
 use super::cases::{current_return_evidence_sql, load_case};
 use super::errors::ReturnTransactionError;
 use super::observed::take_unknown_reason;
+use crate::database::RowField;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::repository_error;
 use crate::database::settlement::fulfillment::recovery_allows_execution_now;
@@ -188,7 +189,7 @@ async fn detail_once(
     // 待领回的 Take 尚未执行（动作未激活，或已激活但投递仍待领取），而没有 Worker 能以持久凭据
     // 身份执行该世界的 Take：说明案件为何停在待领回。
     let take_waiting = take.as_ref().is_none_or(|take| {
-        take.execution_state == "pending" || take.delivery_status.as_deref() == Some("pending")
+        take.execution_state == "pending" || take.delivery_status == Some(DeliveryStatus::Pending)
     });
     let take_unavailable = case.status == SettlementReturnCaseStatus::TakePending
         && take_waiting
@@ -376,7 +377,7 @@ async fn read_dispatches(
                     .ok()
                     .ok_or_else(|| repository_error("结算派发编号无效"))?,
                 delivery_id: row.try_get("delivery_id")?,
-                delivery_status: row.try_get("status")?,
+                delivery_status: row.try_named_optional("status", DeliveryStatus::from_name)?,
                 sending_at: row.try_get("sending_at")?,
                 completed_at: row.try_get("completed_at")?,
                 authorized_by: row.try_get("authorized_by")?,
@@ -405,7 +406,8 @@ async fn read_take(
         Ok(SettlementReturnTake {
             execution_state: row.try_get("execution_state")?,
             delivery_id: row.try_get("delivery_id")?,
-            delivery_status: row.try_get("delivery_status")?,
+            delivery_status: row
+                .try_named_optional("delivery_status", DeliveryStatus::from_name)?,
             failure_code: row.try_get("failure_code")?,
             proven_at: row.try_get("proven_at")?,
         })

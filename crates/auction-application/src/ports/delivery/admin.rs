@@ -1,5 +1,6 @@
 //! Admin 交付台的查询、命令边界与读写端口。
 
+use auction_domain::DeliveryStatus;
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -75,7 +76,7 @@ pub enum DeliveryAdminError {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DeliveryAdminListRequest {
-    pub status: Option<String>,
+    pub status: Option<DeliveryStatus>,
     /// 收件人精确匹配（ASCII 大小写不敏感）；不含通配符。
     pub recipient: Option<String>,
     /// 参考编号：投递 ID、来源义务 ID 或玩家通知 ID 的规范 UUID 文本。
@@ -109,8 +110,7 @@ impl DeliveryAdminListRequest {
             self.offset,
             MAX_DELIVERY_ADMIN_PAGE_SIZE,
             MAX_DELIVERY_ADMIN_OFFSET,
-        ) && self.status.as_ref().is_none_or(|status| valid_delivery_status(status))
-            && self.reference.is_none_or(|reference| !reference.is_nil())
+        ) && self.reference.is_none_or(|reference| !reference.is_nil())
             && self.recipient.as_deref().is_none_or(valid_recipient_filter)
             && self.template.as_deref().is_none_or(valid_template_filter)
             && self
@@ -197,7 +197,7 @@ pub struct DeliveryAdminSnapshot {
     pub recipient: String,
     /// 仅从版本化 `send` payload 提取的金额，不跨端口传递 payload 原文。
     pub cod: Option<i64>,
-    pub status: String,
+    pub status: DeliveryStatus,
     /// 冻结的模板键；Return/Take 与无模板投递为 `None`。
     pub template: Option<String>,
     /// 发送类别；非 `send` 操作或旧载荷无法归类时为 `None`。
@@ -285,19 +285,6 @@ pub trait DeliveryAdminPort: Send + Sync {
     ) -> ApplicationFuture<'_, crate::ports::delivery::PlayerSupportBundle>;
 }
 
-fn valid_delivery_status(value: &str) -> bool {
-    matches!(
-        value,
-        "prepared"
-            | "pending"
-            | "claimed"
-            | "sending"
-            | "succeeded"
-            | "failed"
-            | "manual_reconcile"
-    )
-}
-
 /// 收件人筛选只接受已裁剪、无控制字符且不超过上限的单个值；不做通配符展开。
 fn valid_recipient_filter(value: &str) -> bool {
     !value.is_empty()
@@ -350,6 +337,8 @@ fn push_go_json_string(output: &mut Vec<u8>, value: &str) {
 #[cfg(test)]
 mod tests {
 
+    use auction_domain::DeliveryStatus;
+
     use super::*;
     use crate::ports::delivery::{
         MAX_PLAYER_SUPPORT_USER_LEN, PlayerSupportRequest, PlayerSupportSelector,
@@ -362,7 +351,7 @@ mod tests {
     #[test]
     fn filters_accept_closed_sets_and_bounded_text() {
         let request = DeliveryAdminListRequest {
-            status: Some("failed".to_owned()),
+            status: Some(DeliveryStatus::Failed),
             recipient: Some("Sample".to_owned()),
             reference: Some(Uuid::from_u128(7)),
             template: Some("settlement_seller_payout".to_owned()),
@@ -383,7 +372,6 @@ mod tests {
             DeliveryAdminListRequest { recipient: Some(" Sample".to_owned()), ..base() },
             DeliveryAdminListRequest { recipient: Some("Sample\n".to_owned()), ..base() },
             DeliveryAdminListRequest { template: Some("Bad Template".to_owned()), ..base() },
-            DeliveryAdminListRequest { status: Some("unknown".to_owned()), ..base() },
             DeliveryAdminListRequest { reference: Some(Uuid::nil()), ..base() },
         ] {
             assert!(!request.validate(), "应当拒绝非法筛选: {request:?}");

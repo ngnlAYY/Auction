@@ -3,6 +3,7 @@
 use auction_application::delivery::{
     DeliveryAdminError, DeliveryAdminListRequest, DeliveryAdminPage,
 };
+use auction_domain::DeliveryStatus;
 use sqlx::Postgres;
 
 use super::map_storage_error;
@@ -83,7 +84,7 @@ pub(crate) async fn list(
     let template = request.template.as_deref();
     let category = request.category.as_deref();
     let world = request.world.as_deref();
-    let status = request.status.as_deref();
+    let status = request.status.map(DeliveryStatus::as_str);
     let created_from = request.created_from;
     let created_to = request.created_to;
     let include_returns = request.include_settlement_return_actions;

@@ -9,7 +9,7 @@ use auction_application::delivery::{
 };
 use auction_domain::{
     DeliveryAcknowledgementFacts, DeliveryDispositionKind, DeliveryDispositionSource,
-    validate_acknowledgement,
+    DeliveryStatus, validate_acknowledgement,
 };
 use serde_json::json;
 use sqlx::{Postgres, Row};
@@ -17,8 +17,8 @@ use uuid::Uuid;
 
 use crate::database::delivery::audit::{self as delivery_audit, DeliveryAudit};
 use crate::database::{
-    TrackedPool, TrackedTransaction, log_discarded_sql_error, observed_serialization_conflict,
-    retry_serializable,
+    RowField, TrackedPool, TrackedTransaction, log_discarded_sql_error,
+    observed_serialization_conflict, retry_serializable,
 };
 
 pub(super) async fn acknowledge(
@@ -130,7 +130,7 @@ async fn acknowledge_transaction(
         return Err(DeliveryDispositionCommandError::Stale.into());
     }
     let origin_kind: String = row.try_get("origin_kind")?;
-    let status: String = row.try_get("status")?;
+    let status = row.try_named("status", DeliveryStatus::from_name)?;
     let operation: Option<String> = row.try_get("operation")?;
     let acknowledged = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (
@@ -146,7 +146,7 @@ async fn acknowledge_transaction(
         return Err(DeliveryDispositionCommandError::AlreadyDisposed.into());
     }
     validate_acknowledgement(DeliveryAcknowledgementFacts {
-        status: &status,
+        status,
         origin_kind: &origin_kind,
         operation: operation.as_deref(),
         credits: row.try_get("credits")?,
@@ -175,7 +175,7 @@ async fn acknowledge_transaction(
                     "command_id": command.command_id,
                     "kind": DeliveryDispositionKind::OperatorAcknowledged.as_str(),
                     "fencing_version": fencing_version,
-                    "status": status,
+                    "status": status.as_str(),
                     "fund_impact": false,
                     "asset_impact": false,
                     "executor": "auction-cli",
@@ -198,7 +198,7 @@ async fn acknowledge_transaction(
             reason: Some(&command.reason),
             reason_code: None,
             detail: Some(&json!({
-                "status": status,
+                "status": status.as_str(),
                 "fund_impact": false,
                 "asset_impact": false,
                 "origin_kind": origin_kind,

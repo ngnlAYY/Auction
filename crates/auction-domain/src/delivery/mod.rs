@@ -12,10 +12,12 @@ use crate::World;
 use crate::text::{valid_positive_decimal, valid_text};
 
 mod original;
+mod status;
 
 pub use original::{
     OriginalMailKey, OriginalMailKeyError, parse_settlement_world, settlement_world_code,
 };
+pub use status::DeliveryStatus;
 
 /// 预检退役中解除失败计数的失败码之一：关注提醒失去资格。
 pub const PREFLIGHT_LOT_WATCH_INVALIDATED: &str = "lot_watch_invalidated";
@@ -270,7 +272,7 @@ pub fn validate_disposition_reason(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeliveryAcknowledgementFacts<'a> {
     /// 投递当前状态；只有 `failed` 可确认。
-    pub status: &'a str,
+    pub status: DeliveryStatus,
     /// 投递来源种类；结算、恢复、结算退件 Take 与寄售处置来源不允许。
     pub origin_kind: &'a str,
     /// 冻结载荷中的操作类型；只有 `"send"` 可确认，排除入站退件与 Take 等资产动作。
@@ -292,7 +294,7 @@ pub struct DeliveryAcknowledgementFacts<'a> {
 pub fn validate_acknowledgement(
     facts: DeliveryAcknowledgementFacts<'_>,
 ) -> Result<(), DeliveryDispositionError> {
-    if facts.status != "failed"
+    if facts.status != DeliveryStatus::Failed
         || facts.operation != Some("send")
         || matches!(
             facts.origin_kind,

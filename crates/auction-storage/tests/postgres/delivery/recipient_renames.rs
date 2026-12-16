@@ -8,6 +8,7 @@ use auction_application::delivery::{
     DeliveryAdminAction, DeliveryAdminCommand, DeliveryAdminError, DeliveryAdminGuardBlocker,
     DeliveryAdminPort, DeliveryWorkStore,
 };
+use auction_domain::DeliveryStatus;
 use auction_time::Timestamp;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -233,7 +234,7 @@ async fn postgres_admin_retry_cannot_revive_retired_player_notices_after_name_re
             );
             assert_eq!(store.detail(delivery_id).await.unwrap(), detail);
         } else {
-            assert_eq!(result.unwrap().snapshot.status, "pending");
+            assert_eq!(result.unwrap().snapshot.status, DeliveryStatus::Pending);
         }
     }
 }

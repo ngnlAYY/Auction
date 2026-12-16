@@ -18,7 +18,7 @@ use auction_application::mail::{
     MailPollBatch, MailPollIntake, MailPollStore, MailUserRebindCommand, MailUserRekeyCommand,
     MailUserRekeyWrite, MailUserResultCode, MailUserStore,
 };
-use auction_domain::CommandId;
+use auction_domain::{CommandId, DeliveryStatus};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
@@ -275,7 +275,10 @@ async fn assert_key_reply_can_send(store: &DatabaseStore, claim: DeliveryWorkCla
     };
     let proof = sent_result(&claim, &expectation, "9090");
     store.succeed(claim.clone(), proof, Timestamp::now()).await.unwrap();
-    assert_eq!(store.detail(claim.delivery_id).await.unwrap().delivery.status, "succeeded");
+    assert_eq!(
+        store.detail(claim.delivery_id).await.unwrap().delivery.status,
+        DeliveryStatus::Succeeded
+    );
 }
 
 #[tokio::test]
@@ -331,7 +334,7 @@ async fn assert_compatible_failure(
     sending: bool,
 ) {
     let (detail, guard, acknowledge) = store.detail_with_guard(claim.delivery_id).await.unwrap();
-    assert_eq!(detail.delivery.status, "failed");
+    assert_eq!(detail.delivery.status, DeliveryStatus::Failed);
     assert!(detail.delivery.retirement_reason.is_none());
     assert!(detail.delivery.reason_code.is_none());
     assert_eq!(detail.delivery.fencing_version, claim.fencing_version);
@@ -383,7 +386,11 @@ async fn assert_binding_rejected(store: &DatabaseStore, claim: &DeliveryWorkClai
         .unwrap_err();
     assert_matches!(error, ApplicationError::DeliveryAdmin(DeliveryAdminError::RecipientRenamed));
     let current = store.detail(claim.delivery_id).await.unwrap();
-    assert_eq!(current.delivery.status, status, "续租只返回拒绝，终态由 Worker 结果路径写入");
+    assert_eq!(
+        current.delivery.status,
+        DeliveryStatus::from_name(status).expect("测试用状态代码"),
+        "续租只返回拒绝，终态由 Worker 结果路径写入"
+    );
     assert_eq!(current.delivery.fencing_version, claim.fencing_version);
     DeliveryWorkStore::fail(
         store,

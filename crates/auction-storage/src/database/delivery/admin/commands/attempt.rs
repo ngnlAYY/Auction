@@ -195,7 +195,7 @@ pub(super) async fn execute_transaction(
         action: command.action,
         expected_fencing_version: command.expected_fencing_version,
         fencing_version: current.fencing_version,
-        status: current.status.clone(),
+        status: current.status,
         reason_code: current.reason_code.clone(),
         has_sending_fence: current.sending_at.is_some(),
         origin_kind: current.origin_kind.clone(),

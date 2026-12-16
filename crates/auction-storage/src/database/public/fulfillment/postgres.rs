@@ -11,7 +11,7 @@ use auction_application::public::{
     PublicFulfillmentAuction, PublicFulfillmentLot, PublicFulfillmentObligation,
     PublicFulfillmentPage, PublicFulfillmentRecovery, PublicFulfillmentRequest,
 };
-use auction_domain::LotStatus;
+use auction_domain::{DeliveryStatus, LotStatus};
 use auction_time::Timestamp;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
@@ -195,7 +195,11 @@ fn map_obligation(row: &PgRow) -> Result<(Uuid, PublicFulfillmentObligation), Ap
             kind: row.field("obligation_kind", "读取公开履约义务种类失败")?,
             business_state: row.field("business_state", "读取公开履约义务业务状态失败")?,
             execution_state: row.field("execution_state", "读取公开履约执行状态失败")?,
-            delivery_status: row.field("delivery_status", "读取公开履约投递状态失败")?,
+            delivery_status: row.named_optional(
+                "delivery_status",
+                DeliveryStatus::from_name,
+                "读取公开履约投递状态失败",
+            )?,
         },
     ))
 }

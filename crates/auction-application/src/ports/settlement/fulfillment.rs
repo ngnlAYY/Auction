@@ -1,8 +1,8 @@
 //! 结算履约的阶段、操作、领取与存储端口。
 
 use auction_domain::{
-    AuctionId, CommandId, EquipmentId, EquipmentKeyEnvelope, LotId, SettlementId, SettlementLine,
-    SettlementMode, SettlementObligationKind, SubmissionId, World,
+    AuctionId, CommandId, DeliveryStatus, EquipmentId, EquipmentKeyEnvelope, LotId, SettlementId,
+    SettlementLine, SettlementMode, SettlementObligationKind, SubmissionId, World,
 };
 use auction_time::{Duration, Timestamp};
 use serde_json::Value;
@@ -43,25 +43,11 @@ auction_domain::closed_enum! {
     }
 }
 
-/// fulfillment owner 允许观察的 delivery 持久状态闭集。
-/// delivery 只拥有传输状态；fulfillment 必须读取这份安全快照后，才能决定延期、失败、
-/// 人工复核或写入外部证明，不能由 delivery 事务跨 owner 直接改写义务状态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettlementFulfillmentDeliveryStatus {
-    Prepared,
-    Pending,
-    Claimed,
-    Sending,
-    Succeeded,
-    Failed,
-    ManualReconcile,
-}
-
 /// fulfillment reconcile 使用的 delivery 安全快照。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettlementFulfillmentDeliverySnapshot {
     pub id: Uuid,
-    pub status: SettlementFulfillmentDeliveryStatus,
+    pub status: DeliveryStatus,
     pub prepare_command_id: CommandId,
     pub prepare_request_hash: RequestHash,
     pub activate_command_id: Option<CommandId>,

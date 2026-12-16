@@ -1,6 +1,6 @@
 //! Admin Mail owner 的轮询状态和入站邮件安全投影。
 
-use auction_domain::{valid_optional_text, valid_text};
+use auction_domain::{DeliveryStatus, valid_optional_text, valid_text};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -240,7 +240,7 @@ pub struct AdminMailIntakeDelivery {
     pub id: Uuid,
     pub operation: String,
     pub recipient: String,
-    pub status: String,
+    pub status: DeliveryStatus,
     pub fencing_version: i64,
     pub attempt_count: u32,
     pub failure_code: Option<String>,

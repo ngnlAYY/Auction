@@ -3,6 +3,7 @@
 //! 两种准入：结果未知（`manual_reconcile`/`write_unknown`）的发送，以及被 Admin 对账为失败、
 //! 但原生 Sent 证明实际已寄出的发送。后者只追加更正事实，原失败命令与审计保持不变。
 
+use auction_domain::DeliveryStatus;
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -34,7 +35,7 @@ impl SentAdmissionSnapshot {
         let delivery = &self.delivery;
         let metadata = &delivery.result_metadata;
         // 准入二：Admin 已把该投递对账为失败，且失败命令的结果 fence 仍等于当前投递行。
-        delivery.status == "failed"
+        delivery.status == DeliveryStatus::Failed
             && metadata.resolution.as_deref() == Some("admin_reconciled_failed")
             && delivery.failure_code.is_some()
             && self.admin_failure.as_ref().is_some_and(|failure| {
@@ -49,7 +50,7 @@ impl SentAdmissionSnapshot {
         let delivery = &self.delivery;
         let metadata = &delivery.result_metadata;
         // 准入一：发送结果未知且已开始写出。
-        let write_unknown = delivery.status == "manual_reconcile"
+        let write_unknown = delivery.status == DeliveryStatus::ManualReconcile
             && delivery.failure_code.as_deref() == Some("write_unknown")
             && metadata.write_started == Some(true);
         let mut blockers = Vec::new();

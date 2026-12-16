@@ -398,7 +398,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use auction_domain::{
-        AuctionId, EquipmentId, LotId, SettlementAmount, SettlementLine, SettlementMode, World,
+        AuctionId, DeliveryStatus, EquipmentId, LotId, SettlementAmount, SettlementLine,
+        SettlementMode, World,
     };
     use auction_time::Timestamp;
     use uuid::Uuid;
@@ -415,8 +416,7 @@ mod tests {
         CodReceiptResultMetadata, CodReceiptSnapshot, canonical_settlement_fulfillment_subject,
     };
     use crate::ports::settlement::{
-        SettlementFulfillmentDeliverySnapshot, SettlementFulfillmentDeliveryStatus,
-        SettlementFulfillmentState,
+        SettlementFulfillmentDeliverySnapshot, SettlementFulfillmentState,
     };
 
     const OBLIGATION: &str = "3d7e3f2a-4c1e-4a4c-9a02-1c9a5f0d3b21";
@@ -589,7 +589,7 @@ mod tests {
     ) -> SettlementFulfillmentDeliverySnapshot {
         SettlementFulfillmentDeliverySnapshot {
             id: stable_delivery_id(claim.obligation_id),
-            status: SettlementFulfillmentDeliveryStatus::Prepared,
+            status: DeliveryStatus::Prepared,
             prepare_command_id: stable_prepare_command_id(claim.obligation_id),
             prepare_request_hash: RequestHash::new([9; 32]),
             activate_command_id: None,

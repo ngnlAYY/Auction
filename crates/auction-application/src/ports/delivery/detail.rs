@@ -4,6 +4,7 @@
 //! 不携带正文、Cookie、登录 key、页面令牌或投递 payload 原文。`credential` 只保留
 //! owner 身份版本，`body_digest` 只保留规范摘要，避免管理端成为第二份秘密存储。
 
+use auction_domain::DeliveryStatus;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
@@ -81,7 +82,7 @@ pub struct DeliveryAdminDisposition {
     /// 历史自寄、预检退役、操作者确认等）。
     pub kind: String,
     pub occurred_at: Timestamp,
-    pub status: Option<String>,
+    pub status: Option<DeliveryStatus>,
     pub fencing_version: Option<i64>,
     pub failure_code: Option<String>,
     pub external_reference: Option<String>,

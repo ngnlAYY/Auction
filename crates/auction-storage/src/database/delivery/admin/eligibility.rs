@@ -84,7 +84,7 @@ pub(super) async fn read_guard(
         action: DeliveryAdminAction::Release,
         expected_fencing_version: delivery.fencing_version,
         fencing_version: delivery.fencing_version,
-        status: delivery.status.clone(),
+        status: delivery.status,
         reason_code: delivery.reason_code.clone(),
         has_sending_fence: delivery.sending_at.is_some(),
         origin_kind: delivery.origin_kind.clone(),
@@ -156,7 +156,7 @@ fn acknowledge_blocker(
         Some(_) => return Some(DeliveryAdminGuardBlocker::NotAcknowledgeable),
     };
     validate_acknowledgement(DeliveryAcknowledgementFacts {
-        status: &delivery.status,
+        status: delivery.status,
         origin_kind: &delivery.origin_kind,
         operation: payload.get("operation").and_then(Value::as_str),
         credits: amount(payload.get("credits")),

@@ -1,13 +1,11 @@
 //! 结算履约 claim 校验与诊断上下文、外部标识和金额边界校验。
 
-use auction_domain::SettlementObligationKind;
+use auction_domain::{DeliveryStatus, SettlementObligationKind};
 
 use crate::errors::ApplicationError;
 use crate::errors::diagnostics::{DiagnosticContext, diagnostic_id};
 use crate::ports::core::RepositoryError;
-use crate::ports::settlement::{
-    SettlementFulfillmentClaim, SettlementFulfillmentDeliveryStatus, SettlementFulfillmentState,
-};
+use crate::ports::settlement::{SettlementFulfillmentClaim, SettlementFulfillmentState};
 
 /// 校验数据库 claim 的 identity、租约和阶段字段保持一致。
 pub(super) fn validate_claim(claim: &SettlementFulfillmentClaim) -> Result<(), ApplicationError> {
@@ -56,18 +54,20 @@ pub(super) fn validate_claim(claim: &SettlementFulfillmentClaim) -> Result<(), A
                 && claim.prepare_request_hash.is_some_and(|hash| hash.as_bytes() != [0; 32])
                 && claim.activate_command_id.is_none()
                 && claim.activate_request_hash.is_none()
-                && claim.delivery_snapshot.as_ref().is_some_and(|snapshot| {
-                    snapshot.status == SettlementFulfillmentDeliveryStatus::Prepared
-                }) => {}
+                && claim
+                    .delivery_snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.status == DeliveryStatus::Prepared) => {}
         SettlementFulfillmentState::Enqueued
             if claim.delivery_id.is_some()
                 && claim.prepare_command_id.is_some()
                 && claim.prepare_request_hash.is_some_and(|hash| hash.as_bytes() != [0; 32])
                 && claim.activate_command_id.is_some()
                 && claim.activate_request_hash.is_some_and(|hash| hash.as_bytes() != [0; 32])
-                && claim.delivery_snapshot.as_ref().is_some_and(|snapshot| {
-                    snapshot.status != SettlementFulfillmentDeliveryStatus::Prepared
-                }) => {}
+                && claim
+                    .delivery_snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.status != DeliveryStatus::Prepared) => {}
         _ => return Err(repository_error("数据库返回的履约阶段 identity 不一致")),
     }
     if let Some(snapshot) = claim.delivery_snapshot.as_ref() {
@@ -92,29 +92,26 @@ pub(super) fn validate_claim(claim: &SettlementFulfillmentClaim) -> Result<(), A
             return Err(repository_error("数据库返回的 delivery 快照不满足不变量"));
         }
         match snapshot.status {
-            SettlementFulfillmentDeliveryStatus::Prepared
+            DeliveryStatus::Prepared
                 if snapshot.activate_command_id.is_none()
                     && snapshot.activate_request_hash.is_none()
                     && snapshot.external_reference.is_none()
                     && snapshot.failure_code.is_none() => {}
-            SettlementFulfillmentDeliveryStatus::Pending
-            | SettlementFulfillmentDeliveryStatus::Claimed
-            | SettlementFulfillmentDeliveryStatus::Sending
+            DeliveryStatus::Pending | DeliveryStatus::Claimed | DeliveryStatus::Sending
                 if snapshot.activate_command_id.is_some()
                     && snapshot
                         .activate_request_hash
                         .is_some_and(|hash| hash.as_bytes() != [0; 32])
                     && snapshot.external_reference.is_none()
                     && snapshot.failure_code.is_none() => {}
-            SettlementFulfillmentDeliveryStatus::Succeeded
+            DeliveryStatus::Succeeded
                 if snapshot.activate_command_id.is_some()
                     && snapshot
                         .activate_request_hash
                         .is_some_and(|hash| hash.as_bytes() != [0; 32])
                     && snapshot.external_reference.is_some()
                     && snapshot.failure_code.is_none() => {}
-            SettlementFulfillmentDeliveryStatus::Failed
-            | SettlementFulfillmentDeliveryStatus::ManualReconcile
+            DeliveryStatus::Failed | DeliveryStatus::ManualReconcile
                 if snapshot.activate_command_id.is_some()
                     && snapshot
                         .activate_request_hash

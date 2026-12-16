@@ -10,6 +10,7 @@ use auction_application::delivery::{
     DeliveryAdminAction, DeliveryAdminCommand, DeliveryAdminError, DeliveryAdminPort,
     DeliveryClaimExclusions, DeliveryWorkClaim, DeliveryWorkStore,
 };
+use auction_domain::DeliveryStatus;
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use serde_json::{Value, json};
@@ -219,7 +220,7 @@ async fn postgres_consignment_admin_cannot_requeue_disposition() {
         .execute(admin_command(generic, DeliveryAdminAction::ReconcileRetry, None))
         .await
         .expect("普通投递可以重排");
-    assert_eq!(result.snapshot.status, "pending");
+    assert_eq!(result.snapshot.status, DeliveryStatus::Pending);
     assert_eq!(state(pool, generic).await.0, "pending");
 }
 

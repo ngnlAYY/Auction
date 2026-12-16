@@ -6,7 +6,9 @@
 //! recovery 的阶段名。阻断码只在撤销与退件阶段公开为“处理中”：付款提醒失败也会写它，但不影响
 //! 付款收口。任何未知原值都让判定失败关闭，不猜成相邻的正常阶段。
 
-use auction_domain::{LotStatus, SettlementObligationKind, SettlementObligationState, World};
+use auction_domain::{
+    DeliveryStatus, LotStatus, SettlementObligationKind, SettlementObligationState, World,
+};
 use auction_time::Timestamp;
 
 use super::facts::{PublicFulfillmentLot, PublicFulfillmentObligation, PublicFulfillmentRecovery};
@@ -339,7 +341,7 @@ impl Step {
     fn parse(obligation: &PublicFulfillmentObligation) -> Result<Self, &'static str> {
         let state = SettlementObligationState::from_name(&obligation.business_state)
             .ok_or("公开履约义务业务状态不在闭集内")?;
-        let delivery = obligation.delivery_status.as_deref().map(Delivery::parse).transpose()?;
+        let delivery = obligation.delivery_status.map(Delivery::of);
         let phase = match obligation.execution_state.as_deref() {
             None | Some("pending" | "prepared") => Phase::Pending,
             Some("satisfied") => Phase::Done,
@@ -364,12 +366,14 @@ enum Delivery {
 }
 
 impl Delivery {
-    fn parse(value: &str) -> Result<Self, &'static str> {
-        match value {
-            "prepared" | "pending" | "claimed" | "sending" => Ok(Self::InFlight),
-            "succeeded" => Ok(Self::Succeeded),
-            "failed" | "manual_reconcile" => Ok(Self::Failed),
-            _ => Err("公开履约投递状态不在闭集内"),
+    fn of(status: DeliveryStatus) -> Self {
+        match status {
+            DeliveryStatus::Prepared
+            | DeliveryStatus::Pending
+            | DeliveryStatus::Claimed
+            | DeliveryStatus::Sending => Self::InFlight,
+            DeliveryStatus::Succeeded => Self::Succeeded,
+            DeliveryStatus::Failed | DeliveryStatus::ManualReconcile => Self::Failed,
         }
     }
 }
@@ -477,7 +481,7 @@ impl<'a> Recovery<'a> {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::LotStatus;
+    use auction_domain::{DeliveryStatus, LotStatus};
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
 
@@ -503,7 +507,8 @@ mod tests {
             kind: kind.to_owned(),
             business_state: business_state.to_owned(),
             execution_state: execution_state.map(str::to_owned),
-            delivery_status: delivery_status.map(str::to_owned),
+            delivery_status: delivery_status
+                .map(|status| DeliveryStatus::from_name(status).expect("投递状态")),
         }
     }
 
@@ -1025,9 +1030,8 @@ mod tests {
 
     #[test]
     fn unknown_raw_values_fail_closed() {
-        let cases: [fn(&mut PublicFulfillmentLot); 9] = [
+        let cases: [fn(&mut PublicFulfillmentLot); 8] = [
             |lot| set(lot, "winner_equipment_cod", "ready", Some("cancelled"), None),
-            |lot| set(lot, "winner_equipment_cod", "ready", Some("enqueued"), Some("returned")),
             |lot| set(lot, "winner_equipment_cod", "paused", Some("pending"), None),
             |lot| lot.obligations.push(obligation("seller_bonus", "ready", None, None)),
             |lot| lot.obligations.push(obligation("seller_payout", "ready", None, None)),

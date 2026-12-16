@@ -4,6 +4,7 @@
 //! 存储层按固定锁序读取并投影成本结构；本模块只做纯判定，不访问数据库、不写日志。
 //! 阻断项文案是 CLI 与运维契约，不能被静默改写。
 
+use auction_domain::DeliveryStatus;
 use auction_time::Timestamp;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -55,7 +56,7 @@ pub struct SentResultMetadata {
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct SentDelivery {
     pub id: Uuid,
-    pub status: String,
+    pub status: DeliveryStatus,
     pub failure_code: Option<String>,
     pub fencing_version: i64,
     pub origin_kind: String,
@@ -561,6 +562,7 @@ impl SentAdmissionSnapshot {
 
 #[cfg(test)]
 mod tests {
+    use auction_domain::DeliveryStatus;
     use uuid::Uuid;
 
     use super::{
@@ -574,7 +576,7 @@ mod tests {
         let snapshot = SentAdmissionSnapshot {
             delivery: SentDelivery {
                 id: Uuid::from_u128(1),
-                status: "failed".to_owned(),
+                status: DeliveryStatus::Failed,
                 failure_code: None,
                 fencing_version: 1,
                 origin_kind: "settlement".to_owned(),

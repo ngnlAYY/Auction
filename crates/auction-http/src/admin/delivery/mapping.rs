@@ -75,7 +75,7 @@ pub(crate) fn map_snapshot(snapshot: DeliveryAdminSnapshot) -> AdminDeliveryResp
         origin_id: snapshot.origin_id,
         recipient: snapshot.recipient,
         cod: snapshot.cod,
-        status: snapshot.status,
+        status: snapshot.status.as_str().to_owned(),
         template: snapshot.template,
         category: snapshot.category,
         world: snapshot.world,
@@ -172,7 +172,7 @@ pub(crate) fn map_detail(
                 command_id: item.command_id.to_string(),
                 kind: item.kind,
                 occurred_at: timestamp(item.occurred_at),
-                status: item.status,
+                status: item.status.map(|value| value.as_str().to_owned()),
                 fencing_version: item.fencing_version,
                 failure_code: item.failure_code,
                 external_reference: item.external_reference,
@@ -346,7 +346,7 @@ mod tests {
     use auction_contracts::{
         AdminDeliverySentEvidenceRequest, AdminDeliverySentProofPreviewRequest,
     };
-    use auction_domain::LotStatus;
+    use auction_domain::{DeliveryStatus, LotStatus};
     use auction_time::Timestamp;
     use axum::extract::{Path, State};
     use axum::http::StatusCode;
@@ -377,7 +377,7 @@ mod tests {
                 origin_id: uuid::Uuid::from_u128(2).to_string(),
                 recipient: "Sample".to_owned(),
                 cod: Some(0),
-                status: "manual_reconcile".to_owned(),
+                status: DeliveryStatus::ManualReconcile,
                 template: Some("settlement_seller_payout".to_owned()),
                 category: Some("settlement".to_owned()),
                 world: Some("main".to_owned()),
@@ -441,7 +441,7 @@ mod tests {
                 command_id: uuid::Uuid::from_u128(3),
                 kind: "reconcile".to_owned(),
                 occurred_at: time(),
-                status: Some("manual_reconcile".to_owned()),
+                status: Some(DeliveryStatus::ManualReconcile),
                 fencing_version: Some(4),
                 failure_code: Some("write_unknown".to_owned()),
                 external_reference: None,
@@ -525,7 +525,7 @@ mod tests {
         delivery.id = uuid::Uuid::parse_str("0f8fad5b-d9cb-469f-a165-70867728950e").expect("uuid");
         delivery.origin_kind = "mail_intake".to_owned();
         delivery.origin_id = "main:4242:send".to_owned();
-        delivery.status = "failed".to_owned();
+        delivery.status = DeliveryStatus::Failed;
         delivery.template = Some("register_key".to_owned());
         delivery.category = Some("account".to_owned());
         delivery.claimed_at = Some(time());
@@ -534,7 +534,7 @@ mod tests {
             action: DeliveryAdminAction::Release,
             expected_fencing_version: delivery.fencing_version,
             fencing_version: delivery.fencing_version,
-            status: delivery.status.clone(),
+            status: delivery.status,
             reason_code: delivery.reason_code.clone(),
             has_sending_fence: true,
             origin_kind: delivery.origin_kind.clone(),
@@ -623,7 +623,7 @@ mod tests {
             action: DeliveryAdminAction::Release,
             expected_fencing_version: 4,
             fencing_version: 4,
-            status: "manual_reconcile".to_owned(),
+            status: DeliveryStatus::ManualReconcile,
             reason_code: None,
             has_sending_fence: true,
             origin_kind: "settlement".to_owned(),
@@ -838,7 +838,7 @@ mod tests {
         let at = time();
         let later = at + auction_time::Duration::minutes(2);
         let observed_at = later + auction_time::Duration::minutes(2);
-        detail.delivery.status = "failed".to_owned();
+        detail.delivery.status = DeliveryStatus::Failed;
         detail.delivery.failure_code = Some("verified_not_sent".to_owned());
         detail.delivery.claimed_at = Some(later);
         detail.delivery.sending_at = Some(later);
@@ -880,7 +880,7 @@ mod tests {
             command_id: Uuid::from_u128(0x4000_8000_0000_0000_0038),
             kind: "reconcile".to_owned(),
             occurred_at: later,
-            status: Some("failed".to_owned()),
+            status: Some(DeliveryStatus::Failed),
             fencing_version: Some(4),
             failure_code: detail.delivery.failure_code.clone(),
             external_reference: None,
@@ -995,7 +995,7 @@ mod tests {
         delivery.origin_kind = "mail_intake".to_owned();
         delivery.origin_id =
             if before_fence { "main:4243:send" } else { "main:4242:send" }.to_owned();
-        delivery.status = "failed".to_owned();
+        delivery.status = DeliveryStatus::Failed;
         delivery.template = Some("register_key".to_owned());
         delivery.category = Some("account".to_owned());
         delivery.claimed_at = Some(time());
@@ -1049,7 +1049,7 @@ mod tests {
         delivery.origin_id =
             format!("settlement_return:{}", Uuid::from_u128(0x4000_8000_0000_0000_0032));
         delivery.recipient = SYSTEM_RETURN_SENDER.to_owned();
-        delivery.status = "pending".to_owned();
+        delivery.status = DeliveryStatus::Pending;
         delivery.template = None;
         delivery.fencing_version = 0;
         delivery.attempt_count = 0;
@@ -1085,7 +1085,11 @@ mod tests {
                 origin_id: if claimed { "main:4243:send" } else { "main:4244:take" }.to_owned(),
                 recipient: "Sample".to_owned(),
                 cod: claimed.then_some(0),
-                status: if claimed { "claimed" } else { "manual_reconcile" }.to_owned(),
+                status: if claimed {
+                    DeliveryStatus::Claimed
+                } else {
+                    DeliveryStatus::ManualReconcile
+                },
                 template: claimed.then(|| "register_key".to_owned()),
                 category: claimed.then(|| "account".to_owned()),
                 world: Some("main".to_owned()),
@@ -1188,7 +1192,7 @@ mod tests {
                     action: DeliveryAdminAction::Release,
                     expected_fencing_version: delivery.fencing_version,
                     fencing_version: delivery.fencing_version,
-                    status: delivery.status.clone(),
+                    status: delivery.status,
                     reason_code: None,
                     has_sending_fence: delivery.sending_at.is_some(),
                     origin_kind: delivery.origin_kind.clone(),
@@ -1222,7 +1226,7 @@ mod tests {
                     action: command.action,
                     expected_fencing_version: command.expected_fencing_version,
                     fencing_version: snapshot.fencing_version,
-                    status: snapshot.status.clone(),
+                    status: snapshot.status,
                     reason_code: snapshot.reason_code.clone(),
                     has_sending_fence: snapshot.sending_at.is_some(),
                     origin_kind: snapshot.origin_kind.clone(),
@@ -1246,17 +1250,18 @@ mod tests {
                 }
                 let next = decision.transition.next_status;
                 let updated_at = snapshot.updated_at + auction_time::Duration::minutes(1);
-                snapshot.status = next.to_owned();
+                snapshot.status = next;
                 snapshot.fencing_version += 1;
                 snapshot.lease_expires_at = None;
                 snapshot.failure_code = command.failure_code;
                 snapshot.external_reference = command.external_reference;
-                if next == "pending" {
+                if next == DeliveryStatus::Pending {
                     snapshot.claimed_at = None;
                     snapshot.sending_at = None;
                 }
                 snapshot.completed_at =
-                    matches!(next, "succeeded" | "failed").then_some(updated_at);
+                    matches!(next, DeliveryStatus::Succeeded | DeliveryStatus::Failed)
+                        .then_some(updated_at);
                 snapshot.updated_at = updated_at;
                 Ok(auction_application::delivery::DeliveryAdminResult {
                     command_id: command.command_id,

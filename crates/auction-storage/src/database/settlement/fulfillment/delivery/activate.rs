@@ -1,7 +1,7 @@
 //! 结算履约 prepared delivery 的 activation：确认投递已激活并推进义务状态。
 
 use auction_application::settlement::{SettlementFulfillmentClaim, SettlementFulfillmentState};
-use auction_domain::CommandId;
+use auction_domain::{CommandId, DeliveryStatus};
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -47,8 +47,7 @@ pub(in crate::database) async fn activate_postgres(
         .delivery_snapshot
         .clone()
         .ok_or_else(|| repository_error("prepared 履约缺少 delivery 快照"))?;
-    next_delivery_snapshot.status =
-        auction_application::settlement::SettlementFulfillmentDeliveryStatus::Pending;
+    next_delivery_snapshot.status = DeliveryStatus::Pending;
     next_delivery_snapshot.activate_command_id = Some(activate_command_id);
     next_delivery_snapshot.activate_request_hash = Some(activate_request_hash);
     let request_id = activate_command_id.to_string();

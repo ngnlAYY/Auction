@@ -20,7 +20,7 @@ use auction_contracts::{
     AdminSettlementReturnTakeResponse, AdminStrictPaginationResponse,
 };
 use auction_domain::{
-    SettlementReturnAction, SettlementReturnBlocker, SettlementReturnCaseStatus,
+    DeliveryStatus, SettlementReturnAction, SettlementReturnBlocker, SettlementReturnCaseStatus,
     SettlementReturnPlan, World, valid_text,
 };
 use uuid::Uuid;
@@ -300,14 +300,14 @@ fn valid_dispatch(dispatch: &SettlementReturnDispatch) -> bool {
     authorized
         && !dispatch.delivery_id.is_nil()
         && valid_delivery_timeline(
-            dispatch.delivery_status.as_deref(),
+            dispatch.delivery_status,
             dispatch.sending_at,
             dispatch.completed_at,
         )
 }
 
 fn valid_delivery_timeline(
-    status: Option<&str>,
+    status: Option<DeliveryStatus>,
     sending_at: Option<auction_time::Timestamp>,
     completed_at: Option<auction_time::Timestamp>,
 ) -> bool {
@@ -319,28 +319,17 @@ fn valid_delivery_timeline(
     }
     match status {
         None => sending_at.is_none() && completed_at.is_none(),
-        Some("prepared" | "pending" | "claimed") => sending_at.is_none() && completed_at.is_none(),
-        Some("sending") => sending_at.is_some() && completed_at.is_none(),
-        Some("succeeded") => sending_at.is_some() && completed_at.is_some(),
-        Some("failed" | "manual_reconcile") => completed_at.is_some(),
-        Some(_) => false,
+        Some(DeliveryStatus::Prepared | DeliveryStatus::Pending | DeliveryStatus::Claimed) => {
+            sending_at.is_none() && completed_at.is_none()
+        }
+        Some(DeliveryStatus::Sending) => sending_at.is_some() && completed_at.is_none(),
+        Some(DeliveryStatus::Succeeded) => sending_at.is_some() && completed_at.is_some(),
+        Some(DeliveryStatus::Failed | DeliveryStatus::ManualReconcile) => completed_at.is_some(),
     }
 }
 
 fn valid_take(take: &SettlementReturnTake) -> bool {
     let delivery_id = take.delivery_id.is_some_and(|id| !id.is_nil());
-    let status_valid = take.delivery_status.as_deref().is_none_or(|status| {
-        matches!(
-            status,
-            "prepared"
-                | "pending"
-                | "claimed"
-                | "sending"
-                | "succeeded"
-                | "failed"
-                | "manual_reconcile"
-        )
-    });
     let failure_valid = take.failure_code.as_deref().is_none_or(|code| {
         valid_text(code, 128)
             && !code.is_empty()
@@ -349,8 +338,7 @@ fn valid_take(take: &SettlementReturnTake) -> bool {
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
     });
     let proof_valid = take.proven_at.is_none_or(|time| time.timestamp_micros() != 0);
-    status_valid
-        && failure_valid
+    failure_valid
         && proof_valid
         && match take.execution_state.as_str() {
             "pending" => {
@@ -368,14 +356,19 @@ fn valid_take(take: &SettlementReturnTake) -> bool {
             }
             "satisfied" => {
                 delivery_id
-                    && take.delivery_status.as_deref() == Some("succeeded")
+                    && take.delivery_status == Some(DeliveryStatus::Succeeded)
                     && take.failure_code.is_none()
                     && take.proven_at.is_some()
             }
             "manual_reconcile" => {
                 delivery_id
-                    && take.delivery_status.as_deref().is_some_and(|status| {
-                        matches!(status, "succeeded" | "failed" | "manual_reconcile")
+                    && take.delivery_status.is_some_and(|status| {
+                        matches!(
+                            status,
+                            DeliveryStatus::Succeeded
+                                | DeliveryStatus::Failed
+                                | DeliveryStatus::ManualReconcile
+                        )
                     })
                     && take.failure_code.is_some()
                     && take.proven_at.is_none()
@@ -398,7 +391,7 @@ fn map_dispatch(dispatch: SettlementReturnDispatch) -> AdminSettlementReturnDisp
     AdminSettlementReturnDispatchResponse {
         dispatch_no: dispatch.dispatch_no,
         delivery_id: dispatch.delivery_id.to_string(),
-        delivery_status: dispatch.delivery_status,
+        delivery_status: dispatch.delivery_status.map(|value| value.as_str().to_owned()),
         sending_at: dispatch.sending_at.map(timestamp),
         completed_at: dispatch.completed_at.map(timestamp),
         authorized_by: dispatch.authorized_by.map(|value| value.to_string()),
@@ -409,7 +402,7 @@ fn map_take(take: SettlementReturnTake) -> AdminSettlementReturnTakeResponse {
     AdminSettlementReturnTakeResponse {
         execution_state: take.execution_state,
         delivery_id: take.delivery_id.map(|value| value.to_string()),
-        delivery_status: take.delivery_status,
+        delivery_status: take.delivery_status.map(|value| value.as_str().to_owned()),
         failure_code: take.failure_code,
         proven_at: take.proven_at.map(timestamp),
     }
@@ -479,7 +472,7 @@ mod tests {
         ADMIN_SETTLEMENT_RETURN_TAKE_UNKNOWN_REASONS,
     };
     use auction_domain::{
-        SettlementObligationKind, SettlementReturnAction, SettlementReturnBlocker,
+        DeliveryStatus, SettlementObligationKind, SettlementReturnAction, SettlementReturnBlocker,
         SettlementReturnCaseStatus, SettlementReturnPlan, SettlementReturnTakeUnknownReason,
     };
     use auction_time::Timestamp;
@@ -556,7 +549,7 @@ mod tests {
             dispatches: vec![SettlementReturnDispatch {
                 dispatch_no: 1,
                 delivery_id: Uuid::from_u128(5),
-                delivery_status: Some("succeeded".to_owned()),
+                delivery_status: Some(DeliveryStatus::Succeeded),
                 sending_at: Some(at),
                 completed_at: Some(at),
                 authorized_by: None,
@@ -884,7 +877,7 @@ mod tests {
             waiting.take = Some(SettlementReturnTake {
                 execution_state: "enqueued".to_owned(),
                 delivery_id: Some(take_delivery),
-                delivery_status: Some(status.to_owned()),
+                delivery_status: Some(DeliveryStatus::from_name(status).expect("测试用状态代码")),
                 failure_code: None,
                 proven_at: None,
             });

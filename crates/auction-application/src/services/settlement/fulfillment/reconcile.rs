@@ -1,5 +1,6 @@
 //! 结算履约 `enqueued` 阶段：读取 MoogleMail Sent 证据并推进对账终态。
 
+use auction_domain::DeliveryStatus;
 use auction_time::Timestamp;
 
 use super::authorization::{AuthorizationResult, authorize_enqueued_recipient};
@@ -17,8 +18,7 @@ use crate::errors::diagnostics::{
     DiagnosticContext, DiagnosticError, DiagnosticLevel, SafeErrorKind, record_error,
 };
 use crate::ports::settlement::{
-    SettlementFulfillmentClaim, SettlementFulfillmentDeliveryStatus,
-    SettlementFulfillmentOperation, SettlementFulfillmentProof,
+    SettlementFulfillmentClaim, SettlementFulfillmentOperation, SettlementFulfillmentProof,
     SettlementFulfillmentReconcileResult, SettlementFulfillmentReconcileStatus,
     SettlementFulfillmentState,
 };
@@ -145,9 +145,7 @@ impl SettlementFulfillmentService {
             )
         };
         match delivery_status {
-            SettlementFulfillmentDeliveryStatus::Pending
-            | SettlementFulfillmentDeliveryStatus::Claimed
-            | SettlementFulfillmentDeliveryStatus::Sending => {
+            DeliveryStatus::Pending | DeliveryStatus::Claimed | DeliveryStatus::Sending => {
                 // 发送与履约是独立循环；先释放本阶段 claim，再以同一事务写入追踪时间。
                 let poll_delay = collection_poll_delay(
                     self.collection_next_poll(&claim, observed_at),
@@ -169,16 +167,16 @@ impl SettlementFulfillmentService {
                     .defer_now(claim, delivery_id, poll_delay, "evidence_not_observed")
                     .await;
             }
-            SettlementFulfillmentDeliveryStatus::Failed => {
+            DeliveryStatus::Failed => {
                 return self.failed_now(claim, delivery_id, "delivery_failed").await;
             }
-            SettlementFulfillmentDeliveryStatus::ManualReconcile => {
+            DeliveryStatus::ManualReconcile => {
                 return self
                     .manual_reconcile_now(claim, delivery_id, "fulfillment_outcome_unknown")
                     .await;
             }
-            SettlementFulfillmentDeliveryStatus::Succeeded => {}
-            SettlementFulfillmentDeliveryStatus::Prepared => {
+            DeliveryStatus::Succeeded => {}
+            DeliveryStatus::Prepared => {
                 return self.manual_reconcile_now(claim, delivery_id, "delivery_conflict").await;
             }
         }
@@ -319,7 +317,8 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use auction_domain::{
-        AuctionId, CommandId, EquipmentId, LotId, SettlementId, SettlementObligationKind, World,
+        AuctionId, CommandId, DeliveryStatus, EquipmentId, LotId, SettlementId,
+        SettlementObligationKind, World,
     };
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
@@ -336,13 +335,13 @@ mod tests {
         PreparedSettlementInternalEvidence, SettlementDeliveryPreparation,
         SettlementFulfillmentActivationResult, SettlementFulfillmentBalanceEvidence,
         SettlementFulfillmentClaim, SettlementFulfillmentCustodyReader,
-        SettlementFulfillmentDeliverySnapshot, SettlementFulfillmentDeliveryStatus,
-        SettlementFulfillmentEvidenceReader, SettlementFulfillmentOperation,
-        SettlementFulfillmentProof, SettlementFulfillmentRecipientReader,
-        SettlementFulfillmentRecipientSnapshot, SettlementFulfillmentReconcileResult,
-        SettlementFulfillmentReconcileStatus, SettlementFulfillmentResult,
-        SettlementFulfillmentSentEvidence, SettlementFulfillmentState, SettlementFulfillmentStore,
-        SettlementInternalEvidenceSnapshot, canonical_settlement_fulfillment_subject,
+        SettlementFulfillmentDeliverySnapshot, SettlementFulfillmentEvidenceReader,
+        SettlementFulfillmentOperation, SettlementFulfillmentProof,
+        SettlementFulfillmentRecipientReader, SettlementFulfillmentRecipientSnapshot,
+        SettlementFulfillmentReconcileResult, SettlementFulfillmentReconcileStatus,
+        SettlementFulfillmentResult, SettlementFulfillmentSentEvidence, SettlementFulfillmentState,
+        SettlementFulfillmentStore, SettlementInternalEvidenceSnapshot,
+        canonical_settlement_fulfillment_subject,
     };
     use crate::ports::test_support::block_on;
     use crate::services::settlement::SettlementFulfillmentService;
@@ -582,7 +581,7 @@ mod tests {
         claim.prepare_request_hash = Some(canonical.request_hash);
         claim.delivery_snapshot = Some(SettlementFulfillmentDeliverySnapshot {
             id: stable_delivery_id(obligation_id),
-            status: SettlementFulfillmentDeliveryStatus::Succeeded,
+            status: DeliveryStatus::Succeeded,
             prepare_command_id: stable_prepare_command_id(obligation_id),
             prepare_request_hash: canonical.request_hash,
             activate_command_id: claim.activate_command_id,

@@ -1,7 +1,7 @@
 //! result metadata 证据校验：失败引用、准备拒绝、watch 失效、告警终止与隔离处置。
 
 use auction_application::delivery::DeliveryAdminSnapshot;
-use auction_domain::World;
+use auction_domain::{DeliveryStatus, World};
 use serde_json::Value;
 
 pub(super) fn reason_code_from_metadata(metadata: &Value) -> Option<String> {
@@ -28,7 +28,7 @@ pub(super) fn valid_returned_mail_id(value: &str) -> bool {
 
 /// 唯一可带引用的未知失败是已识别收件人不存在、仍待回收资产的退信；MID 不是 Sent 证明。
 pub(super) fn valid_returned_reference(snapshot: &DeliveryAdminSnapshot) -> bool {
-    snapshot.status == "manual_reconcile"
+    snapshot.status == DeliveryStatus::ManualReconcile
         && snapshot.failure_code.as_deref() == Some("recipient_not_found")
         && snapshot.reason_code.as_deref() == Some("recipient_not_found")
         && snapshot.cod.is_some()
@@ -44,7 +44,7 @@ pub(super) fn valid_failed_reference_metadata(
     payload: &Value,
     metadata: &Value,
 ) -> bool {
-    if snapshot.external_reference.is_none() || snapshot.status == "succeeded" {
+    if snapshot.external_reference.is_none() || snapshot.status == DeliveryStatus::Succeeded {
         return true;
     }
     valid_returned_reference(snapshot)
@@ -64,7 +64,7 @@ pub(super) fn valid_failed_reference_metadata(
 }
 
 pub(super) fn preparation_rejected(snapshot: &DeliveryAdminSnapshot) -> bool {
-    snapshot.status == "failed"
+    snapshot.status == DeliveryStatus::Failed
         && matches!(snapshot.failure_code.as_deref(), Some("invalid_payload" | "task_panic"))
         && snapshot.sending_at.is_none()
 }

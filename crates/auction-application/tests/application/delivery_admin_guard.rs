@@ -4,9 +4,10 @@ use auction_application::delivery::{
     DeliveryAdminAction, DeliveryAdminError, DeliveryAdminGuardBlocker, DeliveryAdminGuardSnapshot,
     DeliveryAdminTransition,
 };
+use auction_domain::DeliveryStatus;
 
 fn snapshot(action: DeliveryAdminAction) -> DeliveryAdminGuardSnapshot {
-    let status = action.transition().expected_status.to_owned();
+    let status = action.transition().expected_status;
     DeliveryAdminGuardSnapshot {
         action,
         expected_fencing_version: 7,
@@ -35,26 +36,38 @@ fn transition_table_is_the_only_state_mapping() {
     let cases = [
         (
             DeliveryAdminAction::Release,
-            DeliveryAdminTransition { expected_status: "claimed", next_status: "pending" },
+            DeliveryAdminTransition {
+                expected_status: DeliveryStatus::Claimed,
+                next_status: DeliveryStatus::Pending,
+            },
         ),
         (
             DeliveryAdminAction::RetryFailed,
-            DeliveryAdminTransition { expected_status: "failed", next_status: "pending" },
+            DeliveryAdminTransition {
+                expected_status: DeliveryStatus::Failed,
+                next_status: DeliveryStatus::Pending,
+            },
         ),
         (
             DeliveryAdminAction::ReconcileRetry,
-            DeliveryAdminTransition { expected_status: "manual_reconcile", next_status: "pending" },
+            DeliveryAdminTransition {
+                expected_status: DeliveryStatus::ManualReconcile,
+                next_status: DeliveryStatus::Pending,
+            },
         ),
         (
             DeliveryAdminAction::ReconcileSucceeded,
             DeliveryAdminTransition {
-                expected_status: "manual_reconcile",
-                next_status: "succeeded",
+                expected_status: DeliveryStatus::ManualReconcile,
+                next_status: DeliveryStatus::Succeeded,
             },
         ),
         (
             DeliveryAdminAction::ReconcileFailed,
-            DeliveryAdminTransition { expected_status: "manual_reconcile", next_status: "failed" },
+            DeliveryAdminTransition {
+                expected_status: DeliveryStatus::ManualReconcile,
+                next_status: DeliveryStatus::Failed,
+            },
         ),
     ];
     for (action, transition) in cases {
@@ -66,7 +79,7 @@ fn transition_table_is_the_only_state_mapping() {
 fn release_allows_only_claimed_and_clears_outcome_metadata() {
     let decision = snapshot(DeliveryAdminAction::Release).evaluate();
     assert!(decision.blockers.is_empty());
-    assert_eq!(decision.transition.next_status, "pending");
+    assert_eq!(decision.transition.next_status, DeliveryStatus::Pending);
     assert_eq!(decision.result_metadata, serde_json::json!({}));
 }
 
@@ -107,7 +120,7 @@ fn renamed_key_recipient_blocks_requeue_but_keeps_unknown_outcome_resolution() {
         guard.projected_blocker(DeliveryAdminAction::RetryFailed),
         Some(DeliveryAdminGuardBlocker::RecipientRenamed)
     );
-    guard.status = "manual_reconcile".to_owned();
+    guard.status = DeliveryStatus::ManualReconcile;
     assert_eq!(
         guard.projected_blocker(DeliveryAdminAction::ReconcileRetry),
         Some(DeliveryAdminGuardBlocker::RecipientRenamed)
@@ -266,7 +279,7 @@ fn admin_cannot_reconcile_a_send_as_succeeded() {
 fn lot_eligibility_precedes_status_mismatch() {
     let mut guard = snapshot(DeliveryAdminAction::RetryFailed);
     guard.lot_eligible = Some(false);
-    guard.status = "manual_reconcile".to_owned();
+    guard.status = DeliveryStatus::ManualReconcile;
     let decision = guard.evaluate();
     assert_eq!(
         decision.blockers,
@@ -354,7 +367,7 @@ fn quarantined_mail_can_only_be_terminated_as_failed() {
 #[test]
 fn status_mismatch_is_stale_and_blocks_every_action() {
     let mut guard = snapshot(DeliveryAdminAction::Release);
-    guard.status = "pending".to_owned();
+    guard.status = DeliveryStatus::Pending;
     let decision = guard.evaluate();
     assert_eq!(decision.blockers.first(), Some(&DeliveryAdminGuardBlocker::StatusMismatch));
     assert_eq!(DeliveryAdminGuardBlocker::StatusMismatch.error(), DeliveryAdminError::Stale);

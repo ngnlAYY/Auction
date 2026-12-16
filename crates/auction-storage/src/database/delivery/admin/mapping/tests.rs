@@ -1,4 +1,5 @@
 use auction_application::delivery::{DELIVERY_ADMIN_RETIREMENT_REASONS, DeliveryAdminSnapshot};
+use auction_domain::DeliveryStatus;
 use auction_time::Timestamp;
 use serde_json::json;
 use uuid::Uuid;
@@ -105,7 +106,7 @@ fn retired_player_notification(
         origin_id: format!("{origin_kind}:1:alice"),
         recipient: "alice".to_owned(),
         cod: Some(0),
-        status: "failed".to_owned(),
+        status: DeliveryStatus::Failed,
         template: Some("auction_seller_summary".to_owned()),
         category: Some("settlement".to_owned()),
         world: Some("main".to_owned()),
@@ -208,7 +209,7 @@ fn player_notification_retirements_still_reject_malformed_rows() {
 fn recovery_quarantine_from_pending_delivery_validates() {
     let mut snapshot =
         retired_player_notification("settlement", "recipient_renamed", "recipient_renamed");
-    snapshot.status = "manual_reconcile".to_owned();
+    snapshot.status = DeliveryStatus::ManualReconcile;
     snapshot.reason_code = None;
     snapshot.retirement_reason = None;
     snapshot.failure_code = Some("external_recovery_sent_match".to_owned());

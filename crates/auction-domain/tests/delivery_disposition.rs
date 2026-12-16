@@ -7,9 +7,9 @@ use std::collections::BTreeSet;
 
 use auction_domain::{
     DeliveryAcknowledgementFacts, DeliveryDispositionActorSource, DeliveryDispositionError,
-    DeliveryDispositionKind, DeliveryDispositionSource, PREFLIGHT_LOT_WATCH_INVALIDATED,
-    PREFLIGHT_RETIREMENT_CODES, validate_acknowledgement, validate_disposition_actor,
-    validate_disposition_reason, validate_disposition_reason_code,
+    DeliveryDispositionKind, DeliveryDispositionSource, DeliveryStatus,
+    PREFLIGHT_LOT_WATCH_INVALIDATED, PREFLIGHT_RETIREMENT_CODES, validate_acknowledgement,
+    validate_disposition_actor, validate_disposition_reason, validate_disposition_reason_code,
 };
 use uuid::Uuid;
 
@@ -19,7 +19,7 @@ fn source_with_admin() -> DeliveryDispositionSource {
 
 fn facts() -> DeliveryAcknowledgementFacts<'static> {
     DeliveryAcknowledgementFacts {
-        status: "failed",
+        status: DeliveryStatus::Failed,
         origin_kind: "lot_watch",
         operation: Some("send"),
         credits: Some(0),
@@ -245,9 +245,9 @@ fn acknowledgement_accepts_only_history_without_fund_or_asset_impact() {
     assert_eq!(validate_acknowledgement(facts()), Ok(()));
 
     let cases = [
-        DeliveryAcknowledgementFacts { status: "manual_reconcile", ..facts() },
-        DeliveryAcknowledgementFacts { status: "succeeded", ..facts() },
-        DeliveryAcknowledgementFacts { status: "pending", ..facts() },
+        DeliveryAcknowledgementFacts { status: DeliveryStatus::ManualReconcile, ..facts() },
+        DeliveryAcknowledgementFacts { status: DeliveryStatus::Succeeded, ..facts() },
+        DeliveryAcknowledgementFacts { status: DeliveryStatus::Pending, ..facts() },
         DeliveryAcknowledgementFacts { origin_kind: "settlement", ..facts() },
         DeliveryAcknowledgementFacts { origin_kind: "settlement_recovery_action", ..facts() },
         DeliveryAcknowledgementFacts { origin_kind: "settlement_return_action", ..facts() },

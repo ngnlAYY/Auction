@@ -7,6 +7,7 @@ use auction_application::delivery::{
     SentObligation, SentObservedAttachments, SentPayload, SentPayloadVariables, SentResultMetadata,
     SentSecretRef, SentSettlement,
 };
+use auction_domain::DeliveryStatus;
 use auction_time::Timestamp;
 
 use crate::support::values::uuid;
@@ -23,7 +24,7 @@ const EQUIPMENT_NAME: &str = "Legendary Ethereal Shortsword of Slaughter";
 fn delivery() -> SentDelivery {
     SentDelivery {
         id: uuid(30),
-        status: "manual_reconcile".to_owned(),
+        status: DeliveryStatus::ManualReconcile,
         failure_code: Some("write_unknown".to_owned()),
         fencing_version: 4,
         origin_kind: "settlement".to_owned(),
@@ -206,7 +207,7 @@ fn write_unknown_seller_payout_admits() {
 }
 
 fn mark_admin_failed(snapshot: &mut SentAdmissionSnapshot) {
-    snapshot.delivery.status = "failed".to_owned();
+    snapshot.delivery.status = DeliveryStatus::Failed;
     snapshot.delivery.failure_code = Some("not_observed".to_owned());
     snapshot.delivery.result_metadata = SentResultMetadata {
         write_started: None,

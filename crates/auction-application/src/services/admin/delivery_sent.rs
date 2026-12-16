@@ -99,6 +99,7 @@ mod tests {
     use std::assert_matches;
     use std::sync::Mutex;
 
+    use auction_domain::DeliveryStatus;
     use auction_time::Timestamp;
 
     use super::*;
@@ -214,7 +215,7 @@ mod tests {
             origin_id: Uuid::nil().to_string(),
             recipient: "Sample".to_owned(),
             cod: Some(0),
-            status: "manual_reconcile".to_owned(),
+            status: DeliveryStatus::ManualReconcile,
             template: Some("settlement_seller_payout".to_owned()),
             category: Some("settlement".to_owned()),
             world: Some("main".to_owned()),

@@ -8,7 +8,7 @@ use auction_application::admin::{
 use auction_application::core::ApplicationError;
 use auction_application::mail::MailDisplaySnapshot;
 use auction_application::settlement::SYSTEM_RETURN_SENDER;
-use auction_domain::valid_text;
+use auction_domain::{DeliveryStatus, valid_text};
 use serde::Deserialize;
 use serde_json::Value;
 use sqlx::Row;
@@ -121,7 +121,7 @@ pub(super) fn map_intake_delivery(
         id: row.field("id", "读取邮件 delivery 标识失败")?,
         operation: row.field("operation", "读取邮件 delivery 操作失败")?,
         recipient: row.field("recipient", "读取邮件 delivery 收件人失败")?,
-        status: row.field("status", "读取邮件 delivery 状态失败")?,
+        status: row.named("status", DeliveryStatus::from_name, "读取邮件 delivery 状态失败")?,
         fencing_version: row.field("fencing_version", "读取邮件 delivery fencing 版本失败")?,
         attempt_count: u32::try_from(attempt_count)
             .map_err(|_| storage_error("读取邮件 delivery 尝试次数无效"))?,

@@ -18,6 +18,13 @@ pub(crate) trait RowField {
     /// 错误失败关闭（不变量 6），不原样透传给内层；错误里不带列值。
     fn try_named<T>(&self, name: &str, parse: fn(&str) -> Option<T>) -> Result<T, sqlx::Error>;
 
+    /// 可空列的 [`RowField::try_named`]：NULL 保持为 `None`。
+    fn try_named_optional<T>(
+        &self,
+        name: &str,
+        parse: fn(&str) -> Option<T>,
+    ) -> Result<Option<T>, sqlx::Error>;
+
     /// [`RowField::try_named`] 加固定上下文，对应 [`RowField::field`] 的调用形状。
     fn named<T>(
         &self,
@@ -26,6 +33,16 @@ pub(crate) trait RowField {
         context: &'static str,
     ) -> Result<T, ApplicationError> {
         self.try_named(name, parse).map_err(|error| storage_error_from(error, context))
+    }
+
+    /// 可空列的 [`RowField::named`]。
+    fn named_optional<T>(
+        &self,
+        name: &str,
+        parse: fn(&str) -> Option<T>,
+        context: &'static str,
+    ) -> Result<Option<T>, ApplicationError> {
+        self.try_named_optional(name, parse).map_err(|error| storage_error_from(error, context))
     }
 }
 
@@ -39,11 +56,21 @@ impl RowField for PgRow {
 
     fn try_named<T>(&self, name: &str, parse: fn(&str) -> Option<T>) -> Result<T, sqlx::Error> {
         let value: &str = self.try_get(name)?;
-        parse(value).ok_or_else(|| sqlx::Error::ColumnDecode {
-            index: name.to_owned(),
-            source: "列值不在闭集内".into(),
-        })
+        parse(value).ok_or_else(|| outside_closed_set(name))
     }
+
+    fn try_named_optional<T>(
+        &self,
+        name: &str,
+        parse: fn(&str) -> Option<T>,
+    ) -> Result<Option<T>, sqlx::Error> {
+        let value: Option<&str> = self.try_get(name)?;
+        value.map(|value| parse(value).ok_or_else(|| outside_closed_set(name))).transpose()
+    }
+}
+
+fn outside_closed_set(name: &str) -> sqlx::Error {
+    sqlx::Error::ColumnDecode { index: name.to_owned(), source: "列值不在闭集内".into() }
 }
 
 /// `Result<_, sqlx::Error>` 的错误映射：只适用于错误类型为 `ApplicationError` 的调用点。

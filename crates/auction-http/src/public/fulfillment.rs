@@ -172,7 +172,7 @@ mod tests {
         PublicFulfillmentPage, PublicFulfillmentReader, PublicFulfillmentRecovery,
         PublicFulfillmentRequest,
     };
-    use auction_domain::LotStatus;
+    use auction_domain::{DeliveryStatus, LotStatus};
     use auction_time::{Duration, Timestamp};
     use axum::Router;
     use axum::body::{Body, to_bytes};
@@ -199,7 +199,8 @@ mod tests {
             kind: kind.to_owned(),
             business_state: business_state.to_owned(),
             execution_state: Some(execution_state.to_owned()),
-            delivery_status: delivery_status.map(str::to_owned),
+            delivery_status: delivery_status
+                .map(|status| DeliveryStatus::from_name(status).expect("投递状态")),
         }
     }
 

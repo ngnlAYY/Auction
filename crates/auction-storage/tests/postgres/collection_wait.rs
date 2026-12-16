@@ -20,10 +20,8 @@ use auction_application::reconciliation::{
     AssetArmoryObservation, AssetReconciliationStore, CustodyInTransitReason, CustodyMissingSample,
     SolvencyInTransitReason,
 };
-use auction_application::settlement::{
-    SettlementFulfillmentDeliveryStatus, SettlementFulfillmentState, SettlementFulfillmentStore,
-};
-use auction_domain::{SettlementObligationKind, World};
+use auction_application::settlement::{SettlementFulfillmentState, SettlementFulfillmentStore};
+use auction_domain::{DeliveryStatus, SettlementObligationKind, World};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use sqlx::PgPool;
@@ -932,7 +930,7 @@ async fn postgres_collection_wait_claim_carries_sent_time() {
         .expect("领取已寄出的货款");
     assert_eq!(claim.state, SettlementFulfillmentState::Enqueued);
     let snapshot = claim.delivery_snapshot.as_ref().expect("投递快照");
-    assert_eq!(snapshot.status, SettlementFulfillmentDeliveryStatus::Succeeded);
+    assert_eq!(snapshot.status, DeliveryStatus::Succeeded);
     assert_eq!(snapshot.completed_at, Some(sent_at));
 
     pool.close().await;

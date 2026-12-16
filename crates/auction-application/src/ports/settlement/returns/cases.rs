@@ -5,8 +5,9 @@
 //! 冲突；陈旧的案件版本失败关闭。资产、金额与收件人只来自服务端冻结事实，请求不携带任意载荷。
 
 use auction_domain::{
-    CommandId, SettlementObligationKind, SettlementReturnAction, SettlementReturnBlocker,
-    SettlementReturnCaseStatus, SettlementReturnPlan, SettlementReturnTakeUnknownReason, World,
+    CommandId, DeliveryStatus, SettlementObligationKind, SettlementReturnAction,
+    SettlementReturnBlocker, SettlementReturnCaseStatus, SettlementReturnPlan,
+    SettlementReturnTakeUnknownReason, World,
 };
 use auction_time::Timestamp;
 use serde::Serialize;
@@ -162,7 +163,7 @@ pub struct SettlementReturnDispatch {
     pub dispatch_no: u32,
     pub delivery_id: Uuid,
     /// 投递当前状态；补寄已授权但尚未准备时为空。
-    pub delivery_status: Option<String>,
+    pub delivery_status: Option<DeliveryStatus>,
     pub sending_at: Option<Timestamp>,
     pub completed_at: Option<Timestamp>,
     /// 授权这次补寄的退件案件；首寄为空。
@@ -174,7 +175,7 @@ pub struct SettlementReturnDispatch {
 pub struct SettlementReturnTake {
     pub execution_state: String,
     pub delivery_id: Option<Uuid>,
-    pub delivery_status: Option<String>,
+    pub delivery_status: Option<DeliveryStatus>,
     pub failure_code: Option<String>,
     /// 领回证明成立的时刻。
     pub proven_at: Option<Timestamp>,

@@ -30,7 +30,8 @@ use auction_application::settlement::{
     SettlementReturnCommand, SettlementReturnError, SettlementReturnWorkStore,
 };
 use auction_domain::{
-    CommandId, SettlementReturnAction, SettlementReturnBlocker, SettlementReturnCaseStatus,
+    CommandId, DeliveryStatus, SettlementReturnAction, SettlementReturnBlocker,
+    SettlementReturnCaseStatus,
 };
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
@@ -625,14 +626,14 @@ async fn postgres_manual_sent_confirmation_after_admin_failed_reports_stale_fenc
         ))
         .await
         .expect("另一位管理员判失败");
-    assert_eq!(failure.snapshot.status, "failed");
+    assert_eq!(failure.snapshot.status, DeliveryStatus::Failed);
     assert_eq!(failure.snapshot.fencing_version, preview.expected_fencing_version + 1);
     assert_matches!(
         store.confirm_sent(command, Some(&reference)).await,
         Err(ApplicationError::DeliveryAdmin(DeliveryAdminError::Stale))
     );
     let current = store.detail(delivery_id).await.expect("读取判失败后的详情");
-    assert_eq!(current.delivery.status, "failed");
+    assert_eq!(current.delivery.status, DeliveryStatus::Failed);
     assert_eq!(current.delivery.fencing_version, failure.snapshot.fencing_version);
     assert!(current.delivery.external_reference.is_none());
     assert!(current.evidence.iter().all(|item| item.reference != reference));
@@ -964,7 +965,7 @@ async fn reconcile_equipment_failed(store: &DatabaseStore, command: &mut SentCon
         ))
         .await
         .expect("Admin 判失败");
-    assert_eq!(failure.snapshot.status, "failed");
+    assert_eq!(failure.snapshot.status, DeliveryStatus::Failed);
     command.expected_fencing_version = failure.snapshot.fencing_version;
     command.evidence.observed_at = Timestamp::now();
 }

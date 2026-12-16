@@ -13,24 +13,28 @@
 //!   意图不能被普通重试或释放复活，否则两个 owner 会对同一封邮件各执行一次；
 //! - 每个动作只有一组允许的起止状态，账本回放复用同一映射。
 
+use auction_domain::DeliveryStatus;
+
 use crate::ports::delivery::admin::{DeliveryAdminAction, DeliveryAdminError};
 
 /// 单一动作唯一允许的起止状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeliveryAdminTransition {
-    pub expected_status: &'static str,
-    pub next_status: &'static str,
+    pub expected_status: DeliveryStatus,
+    pub next_status: DeliveryStatus,
 }
 
 impl DeliveryAdminAction {
     /// 返回动作唯一的起止状态；账本回放与提交事务必须共用该映射。
     pub const fn transition(self) -> DeliveryAdminTransition {
         let (expected_status, next_status) = match self {
-            Self::Release => ("claimed", "pending"),
-            Self::RetryFailed => ("failed", "pending"),
-            Self::ReconcileRetry => ("manual_reconcile", "pending"),
-            Self::ReconcileSucceeded => ("manual_reconcile", "succeeded"),
-            Self::ReconcileFailed => ("manual_reconcile", "failed"),
+            Self::Release => (DeliveryStatus::Claimed, DeliveryStatus::Pending),
+            Self::RetryFailed => (DeliveryStatus::Failed, DeliveryStatus::Pending),
+            Self::ReconcileRetry => (DeliveryStatus::ManualReconcile, DeliveryStatus::Pending),
+            Self::ReconcileSucceeded => {
+                (DeliveryStatus::ManualReconcile, DeliveryStatus::Succeeded)
+            }
+            Self::ReconcileFailed => (DeliveryStatus::ManualReconcile, DeliveryStatus::Failed),
         };
         DeliveryAdminTransition { expected_status, next_status }
     }
@@ -42,7 +46,7 @@ pub struct DeliveryAdminGuardSnapshot {
     pub action: DeliveryAdminAction,
     pub expected_fencing_version: i64,
     pub fencing_version: i64,
-    pub status: String,
+    pub status: DeliveryStatus,
     /// 冻结载荷的发送原因；`mail_disposition_conflict` 表示发送前已被隔离。
     pub reason_code: Option<String>,
     /// 当前 fence 已进入 sending；普通对账终态需要真实 sending 时间。
@@ -165,10 +169,10 @@ const fn checks_lot_eligibility(action: DeliveryAdminAction) -> bool {
 }
 
 /// 是否需要在 Sent 目击时失败关闭的动作。
-fn checks_sent_sighting(action: DeliveryAdminAction, status: &str) -> bool {
+fn checks_sent_sighting(action: DeliveryAdminAction, status: DeliveryStatus) -> bool {
     matches!(
         (action, status),
-        (DeliveryAdminAction::RetryFailed, "failed")
+        (DeliveryAdminAction::RetryFailed, DeliveryStatus::Failed)
             | (DeliveryAdminAction::ReconcileRetry | DeliveryAdminAction::ReconcileFailed, _)
     )
 }
@@ -222,7 +226,7 @@ impl DeliveryAdminGuardSnapshot {
         if self.fencing_version <= 0 || self.fencing_version != self.expected_fencing_version {
             blockers.push(DeliveryAdminGuardBlocker::StaleFencingVersion);
         }
-        if checks_sent_sighting(self.action, &self.status)
+        if checks_sent_sighting(self.action, self.status)
             && self.origin_kind == "settlement"
             && self.payload_operation.as_deref() == Some("send")
             && self.sent_reference_sighted
@@ -317,7 +321,7 @@ mod tests {
             action,
             expected_fencing_version: 1,
             fencing_version: 1,
-            status: action.transition().expected_status.to_owned(),
+            status: action.transition().expected_status,
             reason_code: None,
             has_sending_fence: true,
             origin_kind: "consignment_disposition".to_owned(),

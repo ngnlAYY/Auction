@@ -3,6 +3,7 @@
 use auction_application::delivery::{
     DELIVERY_ADMIN_RETIREMENT_REASONS, DELIVERY_ADMIN_SUPPRESSION_REASONS, DeliveryAdminSnapshot,
 };
+use auction_domain::DeliveryStatus;
 use auction_time::Timestamp;
 
 use super::evidence::{preparation_rejected, valid_returned_reference};
@@ -11,18 +12,19 @@ use super::evidence::{preparation_rejected, valid_returned_reference};
 const RECOVERY_SUPERSEDED_CODE: &str = "recovery_superseded";
 
 pub(super) fn valid_live_lease(
-    status: &str,
+    status: DeliveryStatus,
     lease_token: Option<&uuid::Uuid>,
     lease_expires_at: Option<&Timestamp>,
 ) -> bool {
     let has_lease = lease_token.is_some() && lease_expires_at.is_some();
     let valid_token = lease_token.is_none_or(|value| !value.is_nil());
     match status {
-        "claimed" | "sending" => has_lease && valid_token,
-        "prepared" | "pending" | "succeeded" | "failed" | "manual_reconcile" => {
-            lease_token.is_none() && lease_expires_at.is_none()
-        }
-        _ => false,
+        DeliveryStatus::Claimed | DeliveryStatus::Sending => has_lease && valid_token,
+        DeliveryStatus::Prepared
+        | DeliveryStatus::Pending
+        | DeliveryStatus::Succeeded
+        | DeliveryStatus::Failed
+        | DeliveryStatus::ManualReconcile => lease_token.is_none() && lease_expires_at.is_none(),
     }
 }
 
@@ -41,7 +43,7 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
         // 退役/抑制原因只允许出现在从未开始外部写入的失败终态，且二者互斥。
         || (snapshot.retirement_reason.is_some() && snapshot.suppression_reason.is_some())
         || ((snapshot.retirement_reason.is_some() || snapshot.suppression_reason.is_some())
-            && !(snapshot.status == "failed" && snapshot.sending_at.is_none()))
+            && !(snapshot.status == DeliveryStatus::Failed && snapshot.sending_at.is_none()))
         || snapshot
             .retirement_reason
             .as_deref()
@@ -86,7 +88,7 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
     if snapshot.reason_code.as_deref() == Some("mail_disposition_conflict") {
         return matches!(snapshot.status.as_str(), "manual_reconcile" | "failed")
             && snapshot.origin_kind == "mail_intake"
-            && if snapshot.status == "manual_reconcile" {
+            && if snapshot.status == DeliveryStatus::ManualReconcile {
                 snapshot.failure_code.as_deref() == Some("mail_disposition_conflict")
             } else {
                 snapshot.failure_code.as_deref().is_some_and(valid_stored_text)
@@ -137,7 +139,7 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
     }
 
     // 告警在激活前确定终止没有 claimed/sending 事实，不能套用已发送投递的时间链。
-    if snapshot.status == "failed"
+    if snapshot.status == DeliveryStatus::Failed
         && snapshot.origin_kind == "operations_alert"
         && snapshot.reason_code.as_deref() == Some("operations_alert_batch_terminal")
     {
@@ -166,7 +168,7 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
     // 恢复隔离/阻塞发生在本地，可能从从未 claim 的 pending 行直接进入
     // `manual_reconcile`：没有 sending 事实，也没有 attempt；冻结/重建证据的失败码是闭集。
     // 这些行不是外部写入结果，不能套用“completed 必须有 sending”的发送时间链。
-    if snapshot.status == "manual_reconcile"
+    if snapshot.status == DeliveryStatus::ManualReconcile
         && matches!(
             snapshot.failure_code.as_deref(),
             Some(
@@ -198,7 +200,7 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
 
     // 恢复接管退件后由恢复 owner 在收口时终结的原结算投递：当前 fence 从未进入发送围栏，只有
     // created（可选 claimed）与 completed 事实，不能套用已发送投递的时间链。
-    if snapshot.status == "failed"
+    if snapshot.status == DeliveryStatus::Failed
         && snapshot.failure_code.as_deref() == Some(RECOVERY_SUPERSEDED_CODE)
     {
         return snapshot.origin_kind == "settlement"
@@ -276,7 +278,9 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
 /// 预检退役的公共形状：确定未写入外部系统，只有 created（可选 claimed）与 completed 事实，
 /// 退役只推进 fencing version 而不产生 attempt 增加；调用方各自约束来源与失败码。
 fn valid_preflight_retirement(snapshot: &DeliveryAdminSnapshot) -> bool {
-    snapshot.status == "failed" && snapshot.cod == Some(0) && unsent_terminal(snapshot)
+    snapshot.status == DeliveryStatus::Failed
+        && snapshot.cod == Some(0)
+        && unsent_terminal(snapshot)
 }
 
 /// 从未进入发送围栏的终态：没有租约、发送时间、外部引用与退件，fence 已推进；只有 created

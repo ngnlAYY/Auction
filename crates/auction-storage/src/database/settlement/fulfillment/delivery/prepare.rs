@@ -4,6 +4,7 @@ use auction_application::settlement::{
     SettlementDeliveryPreparation, SettlementFulfillmentClaim,
     SettlementFulfillmentDeliverySnapshot, SettlementFulfillmentResult, SettlementFulfillmentState,
 };
+use auction_domain::DeliveryStatus;
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -256,7 +257,7 @@ pub(in crate::database) async fn prepare_postgres(
     next_claim.prepare_request_hash = Some(preparation.request_hash);
     next_claim.delivery_snapshot = Some(SettlementFulfillmentDeliverySnapshot {
         id: preparation.delivery_id,
-        status: auction_application::settlement::SettlementFulfillmentDeliveryStatus::Prepared,
+        status: DeliveryStatus::Prepared,
         prepare_command_id: preparation.prepare_command_id,
         prepare_request_hash: preparation.request_hash,
         activate_command_id: None,

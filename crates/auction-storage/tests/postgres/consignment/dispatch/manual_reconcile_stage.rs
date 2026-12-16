@@ -8,6 +8,7 @@ use auction_application::recovery::{
     EXTERNAL_RECOVERY_AMBIGUOUS_REASON, ExternalRecoveryQuarantineMatch, ExternalRecoveryStore,
     ExternalRecoveryUnresolvedBlock,
 };
+use auction_domain::DeliveryStatus;
 use auction_domain::consignment::dispatch::dispatch_round_id;
 use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
@@ -242,7 +243,7 @@ async fn postgres_consignment_admin_reconcile_retry_records_order_stage_and_righ
         .execute(reconcile_retry(seeded.delivery_id, fence + 1))
         .await
         .expect("Admin 对账重试");
-    assert_eq!(result.snapshot.status, "pending");
+    assert_eq!(result.snapshot.status, DeliveryStatus::Pending);
     assert_eq!(payment_execution_state(pool).await, "enqueued");
     let state = assert_stage_recorded(pool, &seeded.runtime, contract, head).await;
     assert_eq!(state, "awaiting_payment");

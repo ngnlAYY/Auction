@@ -44,11 +44,11 @@ pub(super) async fn apply_delivery_action(
              AND fencing_version = $7"#,
     )
     .bind(command.delivery_id)
-    .bind(next_status)
+    .bind(next_status.as_str())
     .bind(external_reference)
     .bind(failure_code)
     .bind(&decision.result_metadata)
-    .bind(decision.transition.expected_status)
+    .bind(decision.transition.expected_status.as_str())
     .bind(current.fencing_version)
     .execute(transaction.connection())
     .await
@@ -56,5 +56,5 @@ pub(super) async fn apply_delivery_action(
     if result.rows_affected() != 1 {
         return Err(DeliveryAdminTransactionError::Business(DeliveryAdminError::Stale));
     }
-    Ok(next_status)
+    Ok(next_status.as_str())
 }

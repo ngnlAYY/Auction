@@ -18,7 +18,7 @@ use auction_application::operations::{
 };
 use auction_application::runtime_switches::{RuntimeSwitchRole, RuntimeSwitches};
 use auction_domain::consignment::{CalendarVersion, FeeBps, FrozenSeason, ListingPrice};
-use auction_domain::{CommandId, World};
+use auction_domain::{CommandId, DeliveryStatus, World};
 use auction_storage::{DatabaseStore, DepositRepository, DepositSettings};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -432,7 +432,12 @@ async fn admin_list_status(
         })
         .await?;
     let take = Uuid::parse_str(DELIVERY).expect("取得投递");
-    Ok(page.entries.iter().find(|row| row.id == take).map(|row| row.status.clone()))
+    Ok(page
+        .entries
+        .iter()
+        .find(|row| row.id == take)
+        .map(|row| row.status)
+        .map(|value| value.as_str().to_owned()))
 }
 
 fn corrupt(result: Result<impl std::fmt::Debug, ApplicationError>) -> bool {
@@ -458,7 +463,7 @@ async fn postgres_consignment_season_take_close_delivery_stays_readable_by_admin
         );
     }
     let detail = store.detail(take).await.expect("Admin 详情");
-    assert_eq!(detail.delivery.status, "failed");
+    assert_eq!(detail.delivery.status, DeliveryStatus::Failed);
     assert_eq!(detail.delivery.failure_code.as_deref(), Some("season_ended"));
     assert!(detail.dispositions.iter().any(|item| item.kind == "season_closed"));
 

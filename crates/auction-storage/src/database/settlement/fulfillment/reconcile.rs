@@ -5,7 +5,7 @@ use auction_application::settlement::{
     SettlementFulfillmentReconcileResult, SettlementFulfillmentReconcileStatus,
     SettlementFulfillmentState,
 };
-use auction_domain::{SettlementObligationId, SettlementObligationKind};
+use auction_domain::{DeliveryStatus, SettlementObligationId, SettlementObligationKind};
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -88,8 +88,7 @@ pub(super) async fn satisfy_postgres(
     if claim.state != SettlementFulfillmentState::Enqueued
         || claim.operation != SettlementFulfillmentOperation::Send
         || delivery.id != delivery_id
-        || delivery.status
-            != auction_application::settlement::SettlementFulfillmentDeliveryStatus::Succeeded
+        || delivery.status != DeliveryStatus::Succeeded
         || !delivery.external_reference_proven
         || proof.kind != "mooglemail_sent_collected"
         || proof.reference.is_empty()

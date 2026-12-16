@@ -189,7 +189,7 @@ fn map_delivery(delivery: AdminMailIntakeDelivery) -> AdminMailIntakeDeliveryRes
         id: delivery.id.to_string(),
         operation: delivery.operation,
         recipient: delivery.recipient,
-        status: delivery.status,
+        status: delivery.status.as_str().to_owned(),
         fencing_version: delivery.fencing_version,
         attempt_count: delivery.attempt_count,
         failure_code: delivery.failure_code,

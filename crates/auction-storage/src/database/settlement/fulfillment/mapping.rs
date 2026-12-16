@@ -1,7 +1,7 @@
 //! 结算履约行映射、枚举转换和错误校验。
 
 use auction_application::settlement::SettlementFulfillmentClaim;
-use auction_domain::{SettlementObligationKind, World};
+use auction_domain::{DeliveryStatus, SettlementObligationKind, World};
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
@@ -131,22 +131,8 @@ pub(super) fn settlement_world(
 
 pub(super) fn fulfillment_delivery_status(
     value: String,
-) -> Result<
-    auction_application::settlement::SettlementFulfillmentDeliveryStatus,
-    auction_application::core::RepositoryError,
-> {
-    use auction_application::settlement::SettlementFulfillmentDeliveryStatus;
-
-    match value.as_str() {
-        "prepared" => Ok(SettlementFulfillmentDeliveryStatus::Prepared),
-        "pending" => Ok(SettlementFulfillmentDeliveryStatus::Pending),
-        "claimed" => Ok(SettlementFulfillmentDeliveryStatus::Claimed),
-        "sending" => Ok(SettlementFulfillmentDeliveryStatus::Sending),
-        "succeeded" => Ok(SettlementFulfillmentDeliveryStatus::Succeeded),
-        "failed" => Ok(SettlementFulfillmentDeliveryStatus::Failed),
-        "manual_reconcile" => Ok(SettlementFulfillmentDeliveryStatus::ManualReconcile),
-        _ => Err(repository_error("结算履约 delivery 状态无效")),
-    }
+) -> Result<DeliveryStatus, auction_application::core::RepositoryError> {
+    DeliveryStatus::from_name(&value).ok_or_else(|| repository_error("结算履约 delivery 状态无效"))
 }
 
 pub(super) fn obligation_kind(

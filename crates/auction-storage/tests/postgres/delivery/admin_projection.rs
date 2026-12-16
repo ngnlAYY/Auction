@@ -13,7 +13,7 @@ use auction_application::delivery::{
     DeliveryDispositionPort, DeliveryFenceOutcome, DeliveryTransportError, DeliveryWorkStore,
     MAX_PLAYER_SUPPORT_ROWS, PlayerSupportBundle, PlayerSupportRequest, PlayerSupportSelector,
 };
-use auction_domain::DeliveryDispositionActorSource;
+use auction_domain::{DeliveryDispositionActorSource, DeliveryStatus};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
@@ -241,7 +241,7 @@ async fn postgres_admin_reconcile_projects_missing_sending_fence_before_transiti
             );
             assert_eq!(store.detail(delivery_id).await.unwrap(), before);
         } else {
-            assert_eq!(result.unwrap().snapshot.status, "failed");
+            assert_eq!(result.unwrap().snapshot.status, DeliveryStatus::Failed);
         }
     }
 }
@@ -281,7 +281,7 @@ async fn postgres_delivery_action_preview_checks_command_snapshot_shape() {
     }, completed_at).await.unwrap();
 
     let (before, guard, acknowledge) = store.detail_with_guard(delivery_id).await.unwrap();
-    assert_eq!(before.delivery.status, "failed");
+    assert_eq!(before.delivery.status, DeliveryStatus::Failed);
     assert_eq!(before.attempts.len(), 1);
     assert_eq!(before.attempts[0].fencing_version, fence);
     assert_eq!(before.evidence[0].reference, "mailbox_sweep:9090");

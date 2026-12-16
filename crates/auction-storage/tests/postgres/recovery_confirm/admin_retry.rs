@@ -15,6 +15,7 @@ use auction_application::delivery::{
     DeliveryAdminPort,
 };
 use auction_application::recovery::{RecoveryCommandRepository, RecoveryConfirmationAction};
+use auction_domain::DeliveryStatus;
 use auction_storage::DatabaseStore;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -237,7 +238,7 @@ async fn postgres_admin_retry_projection_matches_recovery_owner_at_same_fence() 
         .execute(admin_command(delivery_id, fence, action))
         .await
         .expect("实际提交应重排同一投递");
-    assert_eq!(result.snapshot.status, "pending");
+    assert_eq!(result.snapshot.status, DeliveryStatus::Pending);
     assert_eq!(result.snapshot.fencing_version, fence + 1);
     let state: (String, Option<String>) = sqlx::query_as(
         "SELECT action.execution_state, recovery.blocking_code
@@ -347,7 +348,7 @@ async fn postgres_admin_retry_rejects_voided_settlement() {
         .execute(admin_command(refund_delivery, fence, DeliveryAdminAction::RetryFailed))
         .await
         .expect("equipment_recovered 后的退款投递照常重试");
-    assert_eq!(retried.snapshot.status, "pending");
+    assert_eq!(retried.snapshot.status, DeliveryStatus::Pending);
     assert_eq!(fulfillment(pool, recovered.refund).await.0, "enqueued");
 
     // 未撤销正例：恢复流程已按 owner 重寄过、当前没有退件时，同一类原付款投递照常重试；撤销之后
@@ -365,7 +366,7 @@ async fn postgres_admin_retry_rejects_voided_settlement() {
     let fence = stage_delivery(pool, open.payment_delivery, DeliveryAdminAction::RetryFailed).await;
     let command = admin_command(open.payment_delivery, fence, DeliveryAdminAction::RetryFailed);
     let original = store.execute(command.clone()).await.expect("未撤销的投递照常重试");
-    assert_eq!(original.snapshot.status, "pending");
+    assert_eq!(original.snapshot.status, DeliveryStatus::Pending);
     assert_eq!(fulfillment(pool, open.payment).await.0, "enqueued");
     sqlx::query(
         "UPDATE public.settlement_recoveries
@@ -599,7 +600,7 @@ async fn postgres_confirmation_and_reconcile_failed_lock_the_delivery_first() {
 
     blocker.commit().await.expect("放行排队的两个事务");
     let failed = failed_task.await.expect("判失败任务结束").expect("先排队的判失败提交");
-    assert_eq!(failed.snapshot.status, "failed");
+    assert_eq!(failed.snapshot.status, DeliveryStatus::Failed);
     confirm_task.await.expect("确认任务结束").expect("确认冲突重试后照常提交");
     assert_eq!(recovery_resolution(pool, sale.recovery_id).await.as_deref(), Some("reclaimed"));
     assert_eq!(

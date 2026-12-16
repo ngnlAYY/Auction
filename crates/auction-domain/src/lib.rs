@@ -32,9 +32,9 @@ pub use bidding::{
 };
 pub use delivery::{
     DeliveryAcknowledgementFacts, DeliveryDispositionActorSource, DeliveryDispositionError,
-    DeliveryDispositionKind, DeliveryDispositionSource, PREFLIGHT_LOT_WATCH_INVALIDATED,
-    PREFLIGHT_RETIREMENT_CODES, validate_acknowledgement, validate_disposition_actor,
-    validate_disposition_reason, validate_disposition_reason_code,
+    DeliveryDispositionKind, DeliveryDispositionSource, DeliveryStatus,
+    PREFLIGHT_LOT_WATCH_INVALIDATED, PREFLIGHT_RETIREMENT_CODES, validate_acknowledgement,
+    validate_disposition_actor, validate_disposition_reason, validate_disposition_reason_code,
 };
 pub use equipment::{
     EquipmentKey, EquipmentKeyEnvelope, EquipmentKeyEnvelopeError, EquipmentKeyError, valid_key_id,
