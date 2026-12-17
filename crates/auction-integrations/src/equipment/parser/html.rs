@@ -145,7 +145,7 @@ fn parse_stats(
                 return Err(EquipmentParseError::InvalidAttributes);
             }
             let name = element_text(name_element);
-            let value = normalize_stat_value(&element_text(value_element))
+            let value = normalize_stat_value(&stat_value_text(value_element))
                 .ok_or(EquipmentParseError::InvalidAttributes)?;
             if let Some(unit_element) = unit_element {
                 let unit = element_text(unit_element);
@@ -182,6 +182,12 @@ fn element_text(element: ElementRef<'_>) -> String {
         joined.push_str(text);
     }
     normalize_text(joined)
+}
+
+/// 数值单元格可能把符号与数字拆成相邻文本节点（如 `+<span>43.16</span>`）；按原顺序直接拼接，
+/// 不插入合成空格，否则合法数值会变成 `+ 43.16` 被拒绝。标签字段仍由 [`element_text`] 分隔节点。
+fn stat_value_text(element: ElementRef<'_>) -> String {
+    normalize_text(element.text().collect::<String>())
 }
 
 fn declares_base(title: Option<&str>) -> bool {
@@ -269,6 +275,34 @@ mod tests {
         assert_eq!(fields.stats["Mitigation / Fire"].value, "+2.5");
         assert_eq!(fields.stats["Mitigation / Fire"].base, Some(3.0));
         assert_eq!(fields.stats.len(), 3);
+    }
+
+    #[test]
+    fn extracts_values_split_across_nested_text_nodes() {
+        let body = page(
+            r#"<div>Legendary Radiant Phase Robe of Niflheim</div><div><div class="eqt">Cloth Armor &nbsp; &nbsp; Level 405 &nbsp; &nbsp; <span>Tradeable</span></div><div class="eq">
+            <div class="ex">
+              <div title="Base: 197"><div>Attack Accuracy</div><div>+<span>43.16</span></div></div>
+              <div title="Base: 180"><div>Physical Mitigation</div><div>+<span>4.23</span></div><div> %</div></div>
+              <div><div>Magic Damage</div><div>+<span>73.88</span></div></div>
+            </div>
+            <div class="ep ep1"><div>Spell Damage</div><div><div>Cold</div><div>+<span>59.82</span></div></div></div>
+            <div class="ep ep3"><div>Primary Attributes</div><div title="Base: 177"><div>Agility</div><div>+<span>77.25</span></div></div></div>
+            </div></div>"#,
+        );
+        let fields = extract_equipment_page(&body).expect("解析");
+        assert_eq!(fields.name, "Legendary Radiant Phase Robe of Niflheim");
+        assert_eq!(fields.header, "Cloth Armor Level 405 Tradeable");
+        assert_eq!(fields.stats["Attack Accuracy"].value, "+43.16");
+        assert_eq!(fields.stats["Attack Accuracy"].base, Some(197.0));
+        assert_eq!(fields.stats["Physical Mitigation"].value, "+4.23");
+        assert_eq!(fields.stats["Physical Mitigation"].base, Some(180.0));
+        assert_eq!(fields.stats["Magic Damage"].value, "+73.88");
+        assert_eq!(fields.stats["Magic Damage"].base, None);
+        assert_eq!(fields.stats["Spell Damage / Cold"].value, "+59.82");
+        assert_eq!(fields.stats["Primary Attributes / Agility"].value, "+77.25");
+        assert_eq!(fields.stats["Primary Attributes / Agility"].base, Some(177.0));
+        assert_eq!(fields.stats.len(), 5);
     }
 
     #[test]
