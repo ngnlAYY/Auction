@@ -166,9 +166,10 @@ pub(super) fn entry_from_row(
     Ok(entry)
 }
 
-/// 导航待办计数：投递人工对账、待确认恢复、活动告警与未结案结算退件。退件按案件计数，与退件
-/// 告警同一口径（`closed_at` 为空，含隔离与 Take 结果未知），不要求存在义务。结算退件 Take 投递
-/// （`settlement_return_action`）归所属案件，不计入投递人工对账，避免同一事项在两处待办重复。
+/// 导航待办计数：投递人工对账、待确认恢复、活动告警、未结案结算退件与未处置的用户反馈。退件按
+/// 案件计数，与退件告警同一口径（`closed_at` 为空，含隔离与 Take 结果未知），不要求存在义务。
+/// 结算退件 Take 投递（`settlement_return_action`）归所属案件，不计入投递人工对账，避免同一事项
+/// 在两处待办重复。反馈按“尚无处置事实”计数，与反馈台的未处置筛选同一口径。
 pub(super) async fn pending_counts_postgres(
     pool: &TrackedPool<sqlx::Postgres>,
 ) -> Result<AdminPendingCounts, ApplicationError> {
@@ -181,7 +182,12 @@ pub(super) async fn pending_counts_postgres(
             (SELECT COUNT(*) FROM public.operations_alert_signals WHERE active)
                 AS active_alerts,
             (SELECT COUNT(*) FROM public.settlement_return_cases WHERE closed_at IS NULL)
-                AS settlement_returns",
+                AS settlement_returns,
+            (SELECT COUNT(*) FROM public.feedback_submissions AS submission
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM public.feedback_dispositions AS disposition
+                 WHERE disposition.feedback_id = submission.id))
+                AS feedback_open",
     )
     .fetch_one(pool)
     .await
@@ -190,12 +196,14 @@ pub(super) async fn pending_counts_postgres(
         row.field("delivery_manual_reconcile", "读取投递人工对账计数失败")?;
     let active_alerts: i64 = row.field("active_alerts", "读取活动告警计数失败")?;
     let settlement_returns: i64 = row.field("settlement_returns", "读取结算退件待办计数失败")?;
+    let feedback_open: i64 = row.field("feedback_open", "读取未处置反馈计数失败")?;
     let recovery_confirmation = recovery_confirmation_count(pool).await?;
     let counts = AdminPendingCounts {
         delivery_manual_reconcile,
         recovery_confirmation,
         active_alerts,
         settlement_returns,
+        feedback_open,
     };
     counts.validate().map_err(ApplicationError::from)?;
     Ok(counts)

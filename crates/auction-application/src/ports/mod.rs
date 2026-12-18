@@ -6,6 +6,7 @@ pub mod consignment;
 pub mod core;
 pub mod delivery;
 pub mod external_accounts;
+pub mod feedback;
 pub mod forum;
 pub mod lot_watch;
 pub mod mail;

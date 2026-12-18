@@ -107,7 +107,7 @@ pub struct AdminAlertCommandResponse {
     pub alert: AdminAlertCommandResultResponse,
 }
 
-/// 导航待办计数：人工对账、待确认恢复、活动告警，以及按需输出的未结案结算退件。
+/// 导航待办计数：人工对账、待确认恢复、活动告警，以及按需输出的未结案结算退件与未处置反馈。
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdminPendingCountsResponse {
@@ -118,4 +118,7 @@ pub struct AdminPendingCountsResponse {
     /// 已发布的三字段闭集，按闭集解码的旧页面照常读取。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settlement_returns: Option<i64>,
+    /// 尚未处置的用户反馈数；只在请求带 `include=settlement_returns,feedback` 时输出。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback_open: Option<i64>,
 }

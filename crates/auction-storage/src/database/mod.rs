@@ -5,6 +5,7 @@ mod admin;
 mod auction;
 mod consignment;
 mod delivery;
+mod feedback;
 mod like_patterns;
 mod mail;
 mod maintenance;

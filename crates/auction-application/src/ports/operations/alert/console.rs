@@ -186,7 +186,7 @@ impl OperationsAlertConsolePage {
     }
 }
 
-/// 导航待办计数：人工对账、待确认恢复、活动告警与未结案结算退件。
+/// 导航待办计数：人工对账、待确认恢复、活动告警、未结案结算退件与未处置用户反馈。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct AdminPendingCounts {
     pub delivery_manual_reconcile: i64,
@@ -194,6 +194,8 @@ pub struct AdminPendingCounts {
     pub active_alerts: i64,
     /// 未结案（`closed_at` 为空）的结算退件案件数；含隔离与 Take 结果未知的案件。
     pub settlement_returns: i64,
+    /// 尚无处置事实的用户反馈数。
+    pub feedback_open: i64,
 }
 
 impl AdminPendingCounts {
@@ -202,6 +204,7 @@ impl AdminPendingCounts {
             || self.recovery_confirmation < 0
             || self.active_alerts < 0
             || self.settlement_returns < 0
+            || self.feedback_open < 0
         {
             return Err(OperationsAlertError::StoredResultCorrupt);
         }

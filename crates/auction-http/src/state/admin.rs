@@ -15,6 +15,7 @@ use auction_application::consignment::{
     OrderAdminService, PositionLossConfirmService,
 };
 use auction_application::delivery::DeliveryAdminPort;
+use auction_application::feedback::FeedbackConsole;
 use auction_application::forum::PublicForumReader;
 use auction_application::operations::{
     OperationsAlertConsole, OperationsAlertPolicy, OperationsAlertSourceReader,
@@ -89,6 +90,7 @@ pub struct AdminApiState {
     delivery_disposition: Option<Arc<dyn auction_application::delivery::DeliveryDispositionPort>>,
     delivery_sent_proof: Option<Arc<auction_application::admin::DeliverySentProofService>>,
     operations_alert_console: Option<Arc<dyn OperationsAlertConsole>>,
+    feedback_console: Option<Arc<dyn FeedbackConsole>>,
     operations_alert_policy: Option<OperationsAlertPolicy>,
     // 启动配置投影只读共享，避免每次提取 State 都复制列表及邮箱标识。
     dashboard_worlds: Arc<[AdminCredentialWorld]>,
@@ -212,6 +214,8 @@ impl AdminApiState {
         with_settlement_returns => settlement_returns: dyn SettlementReturnAdminPort;
         /// 注入人工 Sent 证明服务；未注入时相关路由明确返回能力不可用。
         with_delivery_sent_proof => delivery_sent_proof: auction_application::admin::DeliverySentProofService;
+        /// 注入反馈台读写端口；未注入时反馈台明确报告存储不可用。
+        with_feedback_console => feedback_console: dyn FeedbackConsole;
     }
 
     port_accessors! {
@@ -248,6 +252,7 @@ impl AdminApiState {
         operations_alert: ports.operations_alert => dyn OperationsAlertStore;
         operations_alert_source: ports.operations_alert_source => dyn OperationsAlertSourceReader;
         operations_alert_console: operations_alert_console => dyn OperationsAlertConsole;
+        feedback_console: feedback_console => dyn FeedbackConsole;
         credential_health: ports.credential_health => dyn AdminCredentialHealthReader;
         realtime_admin: ports.realtime_admin => dyn RealtimeAdminPort;
         worker_control: ports.worker_control => dyn WorkerControlPort;

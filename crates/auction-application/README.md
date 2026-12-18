@@ -34,7 +34,7 @@ COD 实收的 reconcile 位置分类以 `crates/auction-application/src/services
 
 ### 上下文公开面
 
-`crates/auction-application/src/ports/` 与 `crates/auction-application/src/services/` 都按限界上下文分目录，`crates/auction-application/src/lib.rs` 把两者合并成与上下文同名的公开模块（如 `admin`、`auction`、`consignment`、`core`、`mail`、`mail_templates`、`player_notifications`、`public`、`realtime`、`reconciliation`、`recovery`、`runtime_switches`、`settlement`）：只有端口或只有用例的上下文直接导出原模块，两侧都有的由 `merged_contexts!` 合并。公开项只在各上下文 `mod.rs` 的 `pub use` 清单登记一次。装配根和适配器必须以 `<上下文>::<类型>` 路径引用，不得走 `ports::`/`services::` 扁平路径。只有端口的上下文（`lot_watch`、`observability` 等）在 `crates/auction-application/src/ports/` 内按需再归组子模块，`crates/auction-application/src/lib.rs` 仍以原名字导出（`lot_watch_pm`、`sli`、`notification_metrics` 等），对外路径不变。
+`crates/auction-application/src/ports/` 与 `crates/auction-application/src/services/` 都按限界上下文分目录，`crates/auction-application/src/lib.rs` 把两者合并成与上下文同名的公开模块（如 `admin`、`auction`、`consignment`、`core`、`feedback`、`mail`、`mail_templates`、`player_notifications`、`public`、`realtime`、`reconciliation`、`recovery`、`runtime_switches`、`settlement`）：只有端口或只有用例的上下文直接导出原模块，两侧都有的由 `merged_contexts!` 合并。公开项只在各上下文 `mod.rs` 的 `pub use` 清单登记一次。装配根和适配器必须以 `<上下文>::<类型>` 路径引用，不得走 `ports::`/`services::` 扁平路径。只有端口的上下文（`lot_watch`、`observability` 等）在 `crates/auction-application/src/ports/` 内按需再归组子模块，`crates/auction-application/src/lib.rs` 仍以原名字导出（`lot_watch_pm`、`sli`、`notification_metrics` 等），对外路径不变。
 
 ### 端口分组
 

@@ -9,6 +9,7 @@ pub mod consignment;
 mod delivery;
 pub mod equipment;
 mod errors;
+mod feedback;
 mod forum;
 mod identity;
 mod keys;
@@ -42,6 +43,10 @@ pub use equipment::{
     EquipmentKey, EquipmentKeyEnvelope, EquipmentKeyEnvelopeError, EquipmentKeyError, valid_key_id,
 };
 pub use errors::DomainError;
+pub use feedback::{
+    FeedbackCategory, FeedbackDisposition, FeedbackSubmitterKind, MAX_FEEDBACK_BODY_CHARS,
+    MAX_FEEDBACK_GUEST_NAME_BYTES, MAX_FEEDBACK_NOTE_BYTES, valid_feedback_body,
+};
 pub use forum::ForumSyncStatus;
 pub use identity::{
     AuctionId, BidId, CommandId, ConsignmentContractId, ConsignmentListingId,

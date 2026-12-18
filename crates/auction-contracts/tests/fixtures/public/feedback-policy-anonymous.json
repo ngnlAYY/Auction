@@ -1,0 +1,9 @@
+{
+  "code": "ok",
+  "data": {
+    "anonymous_enabled": true,
+    "max_body_chars": 2000,
+    "max_guest_name_bytes": 64
+  },
+  "message": "反馈受理说明已加载"
+}

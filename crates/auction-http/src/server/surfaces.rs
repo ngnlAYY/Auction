@@ -170,6 +170,7 @@ fn public_feature_routes(
     let public_catalog_routes = Router::<PublicApiState>::new()
         .route("/api/v1/worlds", get(list_worlds))
         .route("/api/v1/registration-info", get(public_handlers::registration::get))
+        .route("/api/v1/feedback/policy", get(public_handlers::feedback::policy))
         .route("/api/v1/rules", get(public_handlers::rules::get))
         .route("/api/v1/about", get(public_handlers::rules::get_about))
         .route("/api/v1/blacklist", get(public_handlers::blacklist::list))
@@ -229,6 +230,12 @@ fn public_feature_routes(
                 .delete(logout_session)
                 .strict_body(strict_json::post(4 << 10))
                 .strict_methods("DELETE, GET, POST, PUT"),
+        )
+        // 会话可选的写入：正文在守卫与身份解析之后由 handler 读取，这里只给出同一上限。
+        .route(
+            "/api/v1/feedback",
+            post(public_handlers::feedback::submit)
+                .layer(DefaultBodyLimit::max(public_handlers::feedback::MAX_SUBMIT_BYTES)),
         )
         .route("/api/v1/me/bids", get(list_my_bids))
         .route("/api/v1/me/lot-watches", get(list_lot_watches))
@@ -512,7 +519,8 @@ fn admin_feature_routes(router: Router<AdminApiState>) -> Router<AdminApiState> 
     let router = admin_handlers::consignment::quarantine::mount(router);
     let router = admin_handlers::consignment::orders::mount(router);
     let router = admin_handlers::consignment::orders::mount_writes(router);
-    admin_handlers::consignment::loss::mount(router)
+    // 反馈台路由由其 HTTP owner 挂载，沿用同一无缓存与拒绝归一边界。
+    admin_handlers::feedback::mount(admin_handlers::consignment::loss::mount(router))
 }
 
 #[cfg(test)]
