@@ -45,7 +45,8 @@ text {
   from { visibility: hidden; }
   to { visibility: visible; }
 }
-/* 数字变化承载剩余时间，steps 不产生滑动或闪烁；减少动态效果时也不能隐藏计时信息。 */
+/* 数字变化承载剩余时间，steps 整格跳变，不产生滑动或闪烁，等同逐秒换字；因此不随
+   prefers-reduced-motion 停用：停掉转盘会让计时器冻结在加载时刻，且没有任何提示。 */
 @supports (animation: countdown-roll 1s steps(2, end) infinite) {
   .countdown-running {
     animation: countdown-expire var(--remaining) step-end forwards;
@@ -54,11 +55,5 @@ text {
     display: inline;
     visibility: hidden;
     animation: countdown-complete var(--remaining) step-end forwards;
-  }
-}
-/* 减少动态效果时停掉转盘滚动，仍显示加载时的数字；到期切换只改可见性，不产生位移。 */
-@media (prefers-reduced-motion: reduce) {
-  .countdown-reel {
-    animation: none !important;
   }
 }
