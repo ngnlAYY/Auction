@@ -262,6 +262,7 @@ pub struct ForumAuctionSnapshot {
     pub state: AuctionStatus,
     pub scheduled_open_at: Timestamp,
     pub opened_at: Option<Timestamp>,
+    /// 本场计划截止：预览期取冻结策略的计划截止，开拍后取名义截止（开拍时两者相同）。
     pub scheduled_end_at: Option<Timestamp>,
     pub public_url: Option<String>,
     pub lots: Vec<ForumLotSnapshot>,

@@ -122,9 +122,10 @@ mod tests {
         assert!(!timer_finished(TimerKind::Auction, &live));
         // 截止时刻本身即结束态。
         assert!(timer_finished(TimerKind::Auction, &snapshot(Some(0), -60)));
-        // 预览期尚未排期的拍卖计时器随时可能排期，保持秒级缓存。
-        let preview = snapshot(None, 600);
+        // 预览期两个计时器都在倒数；缺少计划截止的拍卖计时器随时可能排期，同样保持秒级缓存。
+        let preview = snapshot(Some(90_000), 600);
         assert!(!timer_finished(TimerKind::Auction, &preview));
         assert!(!timer_finished(TimerKind::List, &preview));
+        assert!(!timer_finished(TimerKind::Auction, &snapshot(None, 600)));
     }
 }

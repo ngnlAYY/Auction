@@ -15,7 +15,9 @@ mod mapping;
 mod postgres;
 mod visibility;
 
-pub(crate) use visibility::{preview_visibility_sql, public_auction_projection_sql};
+pub(crate) use visibility::{
+    planned_end_at_sql, preview_visibility_sql, public_auction_projection_sql,
+};
 
 impl AuctionReader for DatabaseStore {
     fn list_public_auctions(

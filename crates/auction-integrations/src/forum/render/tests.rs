@@ -277,8 +277,12 @@ fn preview_catalog_renders_pending_lots_and_parses_cleanly() {
     assert!(thread.title.ends_with("(Preview)"));
     assert!(thread.reconciliation_titles.iter().any(|title| title.ends_with("(Live)")));
     assert!(thread.reconciliation_titles.iter().any(|title| title.ends_with("(Cancelled)")));
-    assert!(thread.body.contains("/countdown/list.svg#.png[/img]"));
+    // 预览期快照带冻结策略的计划截止：首帖与开拍后一样有两张计时图和截止时间。
+    assert!(thread.body.contains("/countdown/list.svg#.png[/img] [img]"));
+    assert!(thread.body.contains("/countdown/auction.svg#.png[/img]\n"));
+    assert!(!thread.description.contains("Not scheduled"));
     assert!(thread.body.contains("[b]Bidding opens:[/b]"));
+    assert!(thread.body.contains("[b]Bidding deadline:[/b]"));
     assert!(!thread.body.contains("[b]Opened:[/b]"));
     assert!(thread.body.contains("| [b]Status:[/b] pending\n"));
 

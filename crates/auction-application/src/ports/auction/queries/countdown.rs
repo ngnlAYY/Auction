@@ -9,7 +9,7 @@ pub struct PublicAuctionCountdown {
     pub auction_id: Uuid,
     /// 已实际开拍时取 opened_at，否则取 scheduled_open_at。
     pub intake_closes_at: Timestamp,
-    /// 只表示本场计划截止，不合并单件 soft-close；预览态不提前公开截止。
+    /// 只表示本场计划截止，不合并单件 soft-close；预览态取冻结策略的计划截止，开拍时原样成为名义截止。
     pub scheduled_end_at: Option<Timestamp>,
     pub observed_at: Timestamp,
 }
