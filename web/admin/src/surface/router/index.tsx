@@ -283,6 +283,7 @@ export const ADMIN_PAGES: Readonly<Record<string, RoutePage>> = {
     return () => page("about");
   }),
   Alerts: lazyPage(() => import("../alerts").then(({ page }) => page)),
+  Feedback: lazyPage(() => import("../feedback").then(({ page }) => page)),
   Audit: lazyPage(() => import("../audit").then(({ page }) => page)),
   Status: lazyPage(() => import("../status").then(({ page }) => page)),
 };

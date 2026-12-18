@@ -29,6 +29,7 @@ export const PUBLIC_ROUTES: readonly RouteDefinition[] = [
   { name: "Account", pattern: "/account" },
   { name: "Rules", pattern: "/rules" },
   { name: "About", pattern: "/about" },
+  { name: "Feedback", pattern: "/feedback" },
   { name: "Blacklist", pattern: "/blacklist" },
   { name: "CompensationPool", pattern: "/compensation-pool" },
   { name: "Compensation", pattern: "/compensation" },
@@ -80,6 +81,7 @@ const loadRules: RoutePageLoader = () =>
   import("../rules").then((module) => () => module.page("rules"));
 const loadAbout: RoutePageLoader = () =>
   import("../rules").then((module) => () => module.page("about"));
+const loadFeedback: RoutePageLoader = () => import("../feedback").then((module) => module.page);
 const loadBlacklist: RoutePageLoader = () => import("../blacklist").then((module) => module.page);
 const loadCompensationPool: RoutePageLoader = () =>
   import("../compensation").then((module) => module.poolPage);
@@ -125,6 +127,7 @@ export const PUBLIC_PAGES: Readonly<Record<string, RoutePage>> = {
   Account: lazyPage(loadAccount),
   Rules: lazyPage(loadRules),
   About: lazyPage(loadAbout),
+  Feedback: lazyPage(loadFeedback),
   Blacklist: lazyPage(loadBlacklist),
   CompensationPool: lazyPage(loadCompensationPool),
   Compensation: lazyPage(loadCompensation),

@@ -111,6 +111,12 @@ export function NavigationLinks(props: {
           current={isCurrent("About")}
           label={t("page-about-title")}
         />
+        <MenuLink
+          icon="message"
+          href={props.scopedHref("/feedback")}
+          current={isCurrent("Feedback")}
+          label={t("nav-feedback")}
+        />
       </div>
       {/* 末组不带标题：登录入口在顶栏已有，匿名时这里不重复“登录”，只有已登录的“我的信息”与外壳追加的设置。 */}
       <div class="console-nav__group">

@@ -2608,6 +2608,55 @@
   margin-block-start: var(--space-3);
 }
 
+.admin-feedback-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.admin-feedback__filters {
+  align-items: flex-end;
+}
+
+.admin-feedback__table td {
+  vertical-align: top;
+}
+
+/* 玩家原文只按纯文本展示：保留换行，长文与超长无空格串都在列内换行。 */
+.admin-feedback__body {
+  max-inline-size: var(--measure-prose);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.admin-feedback__body--preview {
+  max-block-size: 12rem;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.admin-feedback__user-id {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
+.admin-feedback__hint,
+.admin-feedback__note {
+  margin-block-start: var(--space-1-5);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
+.admin-feedback__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
 /* 高密度表格在内容区滚动时保留列标题；偏移避开吸顶控制台顶栏。 */
 :is(.admin-audit-table)
   thead

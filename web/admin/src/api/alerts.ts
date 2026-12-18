@@ -258,14 +258,14 @@ function decodeWebhookPage(
   return ok(page.entries);
 }
 
-/** 导航待办计数（显式请求未结案结算退件数）；失败时导航不显示徽标而不是猜测数量。 */
+/** 导航待办计数（显式请求未结案结算退件数与未处置反馈数）；失败时导航不显示徽标而不是猜测数量。 */
 export async function fetchAdminPendingCounts(
   host: AdminSessionHost,
   signal: AbortSignal,
 ): Promise<Result<AdminPendingCounts, string>> {
   const response = await sendGet(
     host,
-    "/api/v1/admin/pending-counts?include=settlement_returns",
+    "/api/v1/admin/pending-counts?include=settlement_returns,feedback",
     signal,
   );
   if (!response.ok) {
@@ -289,14 +289,16 @@ export async function fetchAdminPendingCounts(
   return ok(counts);
 }
 
-/** 请求了退件计数时它必须出现；全部计数是非负安全整数。 */
+/** 请求了退件与反馈计数时二者必须出现；全部计数是非负安全整数。 */
 function validPendingCounts(counts: AdminPendingCounts): boolean {
   return (
     validCount(counts.delivery_manual_reconcile) &&
     validCount(counts.recovery_confirmation) &&
     validCount(counts.active_alerts) &&
     counts.settlement_returns !== null &&
-    validCount(counts.settlement_returns)
+    validCount(counts.settlement_returns) &&
+    counts.feedback_open !== null &&
+    validCount(counts.feedback_open)
   );
 }
 

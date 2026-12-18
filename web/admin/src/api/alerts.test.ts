@@ -32,7 +32,7 @@ import {
 import type { AdminSessionHost } from "./session";
 import { adminFixtureBody, adminFixtureText } from "./t11-contract-fixture.test";
 
-const PENDING_URL = "/api/v1/admin/pending-counts?include=settlement_returns";
+const PENDING_URL = "/api/v1/admin/pending-counts?include=settlement_returns,feedback";
 const WEBHOOK_URL = "/api/v1/admin/alerts/webhooks?limit=1";
 const ALERT_ID = "1796d9b615cd5b873fa150780021903075f6a01c1a16cdfff4ac5976c86e7b1c";
 const SESSION_URL = "/api/v1/admin/session?include=server_time";
@@ -126,25 +126,34 @@ function alertPage(
   };
 }
 
-test("pending_counts_require_the_requested_settlement_returns_field", async () => {
+test("pending_counts_require_the_requested_settlement_returns_and_feedback_fields", async () => {
   const counts = { delivery_manual_reconcile: 1, recovery_confirmation: 0, active_alerts: 2 };
-  const valid = { ...counts, settlement_returns: 3 };
+  const valid = { ...counts, settlement_returns: 3, feedback_open: 4 };
   const validBody = envelope(valid);
   const schema = apiResponseSchema(AdminPendingCountsResponseSchema);
   expect(decode(schema, decodedValue(parseJson(validBody))).ok).toBe(true);
   expect((await readCounts(validBody)).ok).toBe(true);
   for (const invalid of [
     counts,
-    { ...counts, settlement_returns: -1 },
-    { ...counts, active_alerts: -1, settlement_returns: 0 },
+    // 只带退件计数（旧服务端的投影）按解码失败处理。
+    { ...counts, settlement_returns: 3 },
+    { ...counts, feedback_open: 4 },
+    { ...valid, settlement_returns: -1 },
+    { ...valid, feedback_open: -1 },
+    { ...valid, active_alerts: -1 },
   ]) {
     expect(await readCounts(envelope(invalid))).toEqual(err("invalid_response"));
   }
 
   // Rust 在计数谓词拒绝该值；TypeScript 在进入谓词之前由 DTO 拒绝。
-  const unsafeReturns = envelope({ ...valid, settlement_returns: 9_007_199_254_740_992 });
-  expect(decode(schema, decodedValue(parseJson(unsafeReturns))).ok).toBe(false);
-  expect(await readCounts(unsafeReturns)).toEqual(err("invalid_response"));
+  for (const unsafe of [
+    { ...valid, settlement_returns: 9_007_199_254_740_992 },
+    { ...valid, feedback_open: 9_007_199_254_740_992 },
+  ]) {
+    const unsafeBody = envelope(unsafe);
+    expect(decode(schema, decodedValue(parseJson(unsafeBody))).ok).toBe(false);
+    expect(await readCounts(unsafeBody)).toEqual(err("invalid_response"));
+  }
 });
 
 test("filtered_alert_page_total_counts_only_the_selected_category", async () => {
@@ -318,16 +327,18 @@ test("alert_and_pending_counts_fixtures_preserve_opt_in_projections", async () =
     expect(entry.incident_generation).toBeNull();
   }
   expect(await readAlerts(adminFixtureText(name), "active")).toEqual(err("invalid_response"));
-  for (const [sample, count] of [
-    ["pending-counts", null],
-    ["pending-counts-settlement-returns", 3],
+  for (const [sample, count, feedback] of [
+    ["pending-counts", null, null],
+    ["pending-counts-settlement-returns", 3, null],
+    ["pending-counts-feedback", 3, 4],
   ] as const) {
     const wire = decodedValue(
       decode(apiResponseSchema(AdminPendingCountsResponseSchema), adminFixtureBody(sample)),
     );
     expect(wire.data.settlement_returns).toBe(count);
+    expect(wire.data.feedback_open).toBe(feedback);
     const result = await readCounts(adminFixtureText(sample));
-    if (count === null) {
+    if (feedback === null) {
       expect(result).toEqual(err("invalid_response"));
     } else {
       expect(result.ok).toBe(true);

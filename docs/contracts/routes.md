@@ -614,6 +614,7 @@ Public/Admin/Worker 可在业务 listener、control socket 之外启用独立出
 | `/me`、`/account` | 我的 |
 | `/rules` | 规则 |
 | `/about` | 关于 |
+| `/feedback` | 反馈：提交问题或建议。未登录且本部署未开放访客提交时显示登录引导；访客表单另有选填的称呼。结果未知时锁定表单，只允许原样重试或放弃后重新填写 |
 | `/blacklist` | 黑名单 |
 | `/compensation-pool`、`/compensation` | 补偿池 |
 | `/forum` | 论坛同步 |
@@ -640,6 +641,7 @@ Public/Admin/Worker 可在业务 listener、control socket 之外启用独立出
 | `/rules-content`（别名 `/rules`） | 规则内容 |
 | `/about-content` | 关于内容 |
 | `/alerts` | 告警台：活动/历史告警（状态与页码同步到 `status`/`page` query，每页数量同步到 `page_size`）、确认与静默、处置手册锚点；侧栏显示活动告警待办数 |
+| `/feedback` | 用户反馈：按状态分页列出玩家提交的问题与建议（状态与页码同步到 `status`/`page` query，每页数量同步到 `page_size`），可标记已处理或不采纳并留内部备注；侧栏显示未处置反馈待办数 |
 | `/audit` | 审计日志。新生成的链接用含偏移的 RFC 3339 时刻保存 `from`、`to`，输入框按浏览器时区显示；旧链接中不带偏移的值沿用打开链接时的浏览器时区 |
 | `/status` | 服务说明 |
 

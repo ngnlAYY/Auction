@@ -75,7 +75,8 @@
         "mail_template_not_found",
         "world_not_found",
         "delivery_not_found",
-        "settlement_return_not_found"
+        "settlement_return_not_found",
+        "feedback_not_found"
       ],
       "responses": [
         {"http_status": 404, "ruling": "this_attempt", "display_code": null},
@@ -123,7 +124,8 @@
         "recovery_evidence_unresolved",
         "external_access_paused",
         "poll_rejected",
-        "poll_in_progress"
+        "poll_in_progress",
+        "feedback_conflict"
       ],
       "responses": [
         {"http_status": 409, "ruling": "this_attempt", "display_code": null},
@@ -153,7 +155,8 @@
         "invalid_runtime_switch",
         "not_acknowledgeable",
         "credential_login_rejected",
-        "credential_login_challenge"
+        "credential_login_challenge",
+        "invalid_feedback"
       ],
       "responses": [
         {"http_status": 422, "ruling": "this_attempt", "display_code": null},
