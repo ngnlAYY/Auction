@@ -97,7 +97,7 @@ fn parse_stats(
         if element.value().classes().any(|class| matches!(class, "ex" | "ep")) {
             continue;
         }
-        let text = element_text(element);
+        let text = stat_value_text(element);
         let title = element.value().attr("title");
         // 普通说明或锻造提示可有自己的 title；只有 Base 声明或值在前的文本才是主属性。
         // 已识别主属性缺失/损坏 Base 不能被当成可选说明静默丢弃。
@@ -184,8 +184,9 @@ fn element_text(element: ElementRef<'_>) -> String {
     normalize_text(joined)
 }
 
-/// 数值单元格可能把符号与数字拆成相邻文本节点（如 `+<span>43.16</span>`）；按原顺序直接拼接，
-/// 不插入合成空格，否则合法数值会变成 `+ 43.16` 被拒绝。标签字段仍由 [`element_text`] 分隔节点。
+/// 数值字段可能把符号与数值拆成相邻文本节点（如 `+<span>43.16</span>` 或主属性
+/// `+<span>885 Void Damage</span>`）；按原顺序直接拼接，不插入合成空格，否则合法数值会变成
+/// `+ 43.16` / `+ 885 Void Damage` 被拒绝。标签字段仍由 [`element_text`] 分隔节点。
 fn stat_value_text(element: ElementRef<'_>) -> String {
     normalize_text(element.text().collect::<String>())
 }
@@ -303,6 +304,54 @@ mod tests {
         assert_eq!(fields.stats["Primary Attributes / Agility"].value, "+77.25");
         assert_eq!(fields.stats["Primary Attributes / Agility"].base, Some(177.0));
         assert_eq!(fields.stats.len(), 5);
+    }
+
+    #[test]
+    fn extracts_split_main_stat_from_weapon_page() {
+        let body = page(
+            r#"<div>Legendary Ethereal Willow Staff of the Curse-weaver</div><div>
+            <div class="eq">
+              <div class="eqt">Staff &nbsp; &nbsp; Level 427 &nbsp; &nbsp; <span>Tradeable</span></div>
+              <div class="eqr"><span>Condition: 100%</span> &nbsp; &nbsp; <span>Energy: N/A</span></div>
+              <div class="eqc">Burden: None &nbsp; &nbsp; Interference: None</div>
+              <div><span>Ether Tap</span>: <span>39% chance (5 turns)</span></div>
+              <div title="Base: 195">+<span>885 Void Damage</span></div>
+              <div><span>Void Strike (50%)</span></div>
+              <div class="ex">
+                <div title="Base: 183"><div>Magic Damage</div><div>+<span>584.0</span></div></div>
+                <div title="Base: 197"><div>Magic Accuracy</div><div>+<span>173.3</span></div></div>
+                <div title="Base: 176"><div>Magic Crit Damage</div><div>+<span>0.22</span></div><div> x</div></div>
+                <div title="Base: 180"><div>Counter-resist</div><div>+<span>11.10</span></div><div> %</div></div>
+              </div>
+              <div class="ep ep3"><div>Spell Damage</div>
+                <div title="Base: 179"><div>Elec</div><div>+<span>21.83</span></div></div>
+                <div title="Base: 189"><div>Wind</div><div>+<span>23.12</span></div></div>
+                <div title="Base: 182"><div>Dark</div><div>+<span>46.14</span></div></div>
+              </div>
+              <div class="ep ep3"><div>Proficiency</div>
+                <div title="Base: 196"><div>Elemental</div><div>+<span>79.69</span></div></div>
+                <div title="Base: 194"><div>Forbidden</div><div>+<span>78.92</span></div></div>
+                <div title="Base: 184"><div>Deprecating</div><div>+<span>242.5</span></div></div>
+              </div>
+              <div class="ep ep2"><div>Primary Attributes</div>
+                <div title="Base: 172"><div>Intelligence</div><div>+<span>52.72</span></div></div>
+                <div title="Base: 182"><div>Wisdom</div><div>+<span>84.47</span></div></div>
+              </div>
+            </div></div>"#,
+        );
+        let fields = extract_equipment_page(&body).expect("解析");
+        assert_eq!(fields.name, "Legendary Ethereal Willow Staff of the Curse-weaver");
+        assert_eq!(fields.header, "Staff Level 427 Tradeable");
+        assert_eq!(fields.stats["Void Damage"].value, "+885");
+        assert_eq!(fields.stats["Void Damage"].base, Some(195.0));
+        assert_eq!(fields.stats["Magic Damage"].value, "+584.0");
+        assert_eq!(fields.stats["Magic Crit Damage"].value, "+0.22");
+        assert_eq!(fields.stats["Magic Crit Damage"].base, Some(176.0));
+        assert_eq!(fields.stats["Counter-resist"].value, "+11.10");
+        assert_eq!(fields.stats["Spell Damage / Elec"].value, "+21.83");
+        assert_eq!(fields.stats["Proficiency / Deprecating"].value, "+242.5");
+        assert_eq!(fields.stats["Primary Attributes / Wisdom"].value, "+84.47");
+        assert_eq!(fields.stats.len(), 13);
     }
 
     #[test]
