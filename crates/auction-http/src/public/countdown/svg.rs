@@ -106,3 +106,30 @@ pub(super) fn render(
     }
     Ok(body)
 }
+
+#[cfg(test)]
+mod tests {
+    use auction_application::auction::PublicAuctionCountdown;
+    use auction_time::{Duration, Timestamp};
+    use uuid::Uuid;
+
+    use super::{TimerKind, render};
+
+    #[test]
+    fn running_timers_keep_stepping_under_reduced_motion() {
+        let observed_at = Timestamp::from_timestamp(1_800_000_000, 0).expect("valid time");
+        let snapshot = PublicAuctionCountdown {
+            auction_id: Uuid::from_u128(7),
+            intake_closes_at: observed_at + Duration::seconds(600),
+            scheduled_end_at: Some(observed_at + Duration::seconds(90_000)),
+            observed_at,
+        };
+        for kind in [TimerKind::List, TimerKind::Auction] {
+            let svg = render(kind, &snapshot).expect("render running timer");
+            assert!(svg.contains("class=\"countdown-reel\""));
+            // 浏览器处于“减少动态效果”时（Windows 关闭动画效果、远程桌面等）曾把转盘停住，
+            // 图片冻结在加载时刻；数字靠 steps 整格跳变，不属于需要停用的位移动画。
+            assert!(!svg.contains("@media (prefers-reduced-motion"));
+        }
+    }
+}
