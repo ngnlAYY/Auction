@@ -16,6 +16,7 @@ pub(crate) mod consignment;
 pub(crate) mod credentials;
 pub(crate) mod dashboard;
 pub(crate) mod delivery;
+pub(crate) mod feedback;
 pub(crate) mod forum;
 pub(crate) mod intake;
 pub(crate) mod lot_update;

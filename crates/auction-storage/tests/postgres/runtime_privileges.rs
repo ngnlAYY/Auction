@@ -13,7 +13,7 @@ use crate::support;
 
 /// 迁移以触发器保护的只追加表（抽样覆盖竞价、审计、结算、资金、投递证明、开关事实、通知模板修订、
 /// 结算退件证据以及 000155 收口的 12 张只追加命令/资金分录与收据表）。
-const APPEND_ONLY_TABLES: [&str; 23] = [
+const APPEND_ONLY_TABLES: [&str; 25] = [
     "audit_records",
     "bids",
     "auction_settlements",
@@ -37,12 +37,14 @@ const APPEND_ONLY_TABLES: [&str; 23] = [
     "user_mail_commands",
     "settlement_funding_entries",
     "settlement_funding_receipts",
+    "feedback_submissions",
+    "feedback_dispositions",
 ];
 
 const INSUFFICIENT_PRIVILEGE: &str = "42501";
 
 /// 授权链上的全部入口：公开入口与逐版改名得到的前驱；都必须只允许 owner 执行。
-const RUNTIME_PRIVILEGE_FUNCTIONS: [&str; 14] = [
+const RUNTIME_PRIVILEGE_FUNCTIONS: [&str; 15] = [
     "public.apply_auction_runtime_privileges()",
     "public.apply_auction_runtime_privileges_000117()",
     "public.apply_auction_runtime_privileges_000122()",
@@ -57,6 +59,7 @@ const RUNTIME_PRIVILEGE_FUNCTIONS: [&str; 14] = [
     "public.apply_auction_runtime_privileges_000156()",
     "public.apply_auction_runtime_privileges_000157()",
     "public.apply_auction_runtime_privileges_000161()",
+    "public.apply_auction_runtime_privileges_000163()",
 ];
 
 /// 执行一条语句并返回数据库错误码；成功返回 `None`。
@@ -436,7 +439,7 @@ async fn postgres_000155_append_only_triggers_reject_owner_mutation_and_allow_cr
     let (_database, maintenance) = support::TestDatabase::owner().await;
 
     // 即使作为表 owner，12 张新增只追加表的 TRUNCATE（含 CASCADE）也会被语句级触发器（55000）拒绝。
-    for table in &APPEND_ONLY_TABLES[11..] {
+    for table in &APPEND_ONLY_TABLES[11..23] {
         let statement = format!("TRUNCATE public.{table} CASCADE");
         assert_eq!(
             sqlstate(&maintenance, &statement).await.as_deref(),

@@ -36,6 +36,9 @@ pub struct HttpSecurityConfig {
     /// 免登录非寄售登记每来源每小时的最大请求数；省略时为 3 次。按可信代理解析的来源计数，
     /// IPv6 按 /64 聚合。位于三角色共用的区块：Admin 同样解析并校验范围，但不使用该值。
     pub anonymous_listing_rate_limit: u32,
+    /// 是否接受未登录访客提交用户反馈；省略时关闭，只有已登录账号可以提交。位于三角色共用的
+    /// 区块：Admin 同样解析，但不使用该值。
+    pub anonymous_feedback_enabled: bool,
     /// 速率限制窗口秒数；省略时为 60 秒。
     pub rate_limit_window_seconds: u64,
     /// 是否为浏览器 Cookie 设置 Secure；省略时关闭，生产环境应开启。
@@ -68,6 +71,7 @@ impl From<&AdminRuntimeSecurityConfig> for HttpSecurityConfig {
             anonymous_read_rate_limit: DEFAULT_ANONYMOUS_READ_RATE_LIMIT,
             anonymous_read_concurrency: None,
             anonymous_listing_rate_limit: DEFAULT_ANONYMOUS_LISTING_RATE_LIMIT,
+            anonymous_feedback_enabled: false,
             rate_limit_window_seconds: security.rate_limit_window_seconds,
             cookie_secure: security.cookie_secure,
             request_timeout_seconds: security.request_timeout_seconds,
@@ -78,6 +82,16 @@ impl From<&AdminRuntimeSecurityConfig> for HttpSecurityConfig {
 }
 
 impl HttpSecurityConfig {
+    /// 把不在 runtime 文档模型中的五个字段从部署配置带回：套用 runtime 投影后，部署值不能被
+    /// 静默重置为默认值。
+    pub(crate) fn keep_deployment_only_fields(&mut self, deployment: &Self) {
+        self.anonymous_read_concurrency = deployment.anonymous_read_concurrency;
+        self.anonymous_read_rate_limit = deployment.anonymous_read_rate_limit;
+        self.anonymous_listing_rate_limit = deployment.anonymous_listing_rate_limit;
+        self.anonymous_feedback_enabled = deployment.anonymous_feedback_enabled;
+        self.session_failure_rate_limit = deployment.session_failure_rate_limit;
+    }
+
     /// 返回角色对应的旧版安全默认值；Worker 没有浏览器 HTTP 表面，因此不启用 origin 校验。
     pub(crate) fn for_role(role: Role) -> Self {
         let mut config = Self::default();

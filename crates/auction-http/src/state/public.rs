@@ -11,6 +11,7 @@ use auction_application::consignment::{
     OwnedCommandReadV2, OwnedOrderRead, PublicCatalogReadV2, PurchaseCommandService, RightsService,
     SellerLossCaseRead,
 };
+use auction_application::feedback::FeedbackIntakeService;
 use auction_application::forum::PublicForumReader;
 use auction_application::operations::ProcessReadinessPort;
 use auction_application::public::{
@@ -67,6 +68,7 @@ pub struct PublicApiState {
     security: PublicHttpSecurity,
     watches: Option<Arc<dyn auction_application::public::LotWatchPort>>,
     watch_preference: Option<Arc<dyn auction_application::public::LotWatchPreferencePort>>,
+    feedback: Option<Arc<FeedbackIntakeService>>,
     consignment: ConsignmentCapabilities,
     deposit: DepositCapabilities,
     purchase: PurchaseCapabilities,
@@ -196,6 +198,8 @@ impl PublicApiState {
         with_lot_watches => watches: dyn auction_application::public::LotWatchPort;
         /// 注入账号级警告渠道；不影响旧标记兼容字段。
         with_lot_watch_preference => watch_preference: dyn auction_application::public::LotWatchPreferencePort;
+        /// 注入用户反馈受理用例（含是否接受未登录访客的部署策略）；缺失时接口返回 503。
+        with_feedback => feedback: FeedbackIntakeService;
         /// 注入进程本地 Prometheus 指标注册表；指标不属于任何业务端口。
         with_metrics => metrics: ProcessMetrics;
         /// 注入只读 readiness 检查；未注入时 `/health/ready` 明确返回未就绪。
@@ -208,6 +212,7 @@ impl PublicApiState {
         registration_info: registration_info => PublicRegistrationInfoResponse;
         watch_preference: watch_preference => dyn auction_application::public::LotWatchPreferencePort;
         watches: watches => dyn auction_application::public::LotWatchPort;
+        feedback: feedback => FeedbackIntakeService;
         worlds: ports.worlds => dyn WorldReader;
         auctions: ports.auctions => dyn AuctionReader;
         auction_summary: auction_summary => dyn PublicAuctionSummaryReader;

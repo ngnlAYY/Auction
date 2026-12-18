@@ -113,6 +113,8 @@ delivery_sent_confirmations INSERT
 delivery_take_attempts INSERT
 equipment INSERT,UPDATE,DELETE
 equipment_secrets INSERT,UPDATE,DELETE
+feedback_dispositions INSERT
+feedback_submissions INSERT
 forum_bidder_identities INSERT,UPDATE,DELETE
 forum_identity_history INSERT
 forum_sync_admin_commands INSERT

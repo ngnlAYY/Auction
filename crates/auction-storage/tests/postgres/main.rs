@@ -26,6 +26,7 @@ mod collection_wait;
 mod credential_commands;
 mod delivery;
 mod disposition_reads;
+mod feedback;
 mod fixed_post_write_intent;
 mod forum_reply_targets;
 mod forum_sync_preview;

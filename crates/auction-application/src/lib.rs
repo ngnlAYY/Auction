@@ -40,6 +40,7 @@ merged_contexts!(
     admin,
     auction,
     consignment,
+    feedback,
     mail,
     mail_templates,
     player_notifications,

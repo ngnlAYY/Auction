@@ -78,6 +78,8 @@ anonymous_read_rate_limit = 300
 anonymous_read_concurrency = 7
 # 可选：免登录非寄售登记每来源每小时最多新命令数，默认 3，范围 1–1000；原样重试不计入，IPv6 按 /64 聚合，与 mutation 限流独立计数。
 anonymous_listing_rate_limit = 3
+# 可选：是否接受未登录访客提交用户反馈，默认 false（只有已登录账号可以提交）；开启后访客每来源每小时最多 5 条新反馈、全站访客合计每小时 60 条。
+anonymous_feedback_enabled = false
 # 可选：限流窗口秒数，默认 60。
 rate_limit_window_seconds = 60
 # 可选：是否给浏览器 Cookie 设置 Secure；生产环境应为 true。

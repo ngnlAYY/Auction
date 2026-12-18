@@ -100,7 +100,7 @@ COD 实收路径的 `stage` 集合（`transaction_*`、`runtime_generation`、`w
 
 ## 源码结构
 
-`crates/auction-storage/src/database/` 按限界上下文分目录，每个模块的 `//!` 说明边界，根目录只保留装配入口与跨分组基础：`store.rs`、`pool`、`backend.rs`、`migrations`（含 `evidence.rs` 的迁移历史与 schema 身份读取）、`profiles`；`commands`（命令组合器）；`auction`、`public`、`admin`、`accounts`、`settlement`、`delivery`、`recovery`、`mail`、`forum`、`lot_watch`、`consignment`（表族见[docs/contracts/database.md#寄售市场](../../docs/contracts/database.md#寄售市场)）、`realtime`、`operations`、`maintenance`（初始化、最小权限、重建、恢复预检、密钥轮换、部署证据、停机窗口与保留清理）。约定：`auction/snapshot.rs` 是 `SettlementAuctionSnapshot` 的唯一行投影；`public/lot_code.rs` 是竞价日志与履约进度共用的 lot 代码 SQL 片段；`like_patterns.rs` 的 `contains_patterns` 是 `ILIKE` 字面包含转义；非竞价事件的同事务取号、写入与共用负载只经 `realtime/append.rs`（Admin 重放副本除外）。`crates/auction-storage/src/deployment_identity` 拥有连接参数规范化与部署目标比较。
+`crates/auction-storage/src/database/` 按限界上下文分目录，每个模块的 `//!` 说明边界，根目录只保留装配入口与跨分组基础：`store.rs`、`pool`、`backend.rs`、`migrations`（含 `evidence.rs` 的迁移历史与 schema 身份读取）、`profiles`；`commands`（命令组合器）；`auction`、`public`、`admin`、`accounts`、`settlement`、`delivery`、`recovery`、`mail`、`forum`、`lot_watch`、`feedback`、`consignment`（表族见[docs/contracts/database.md#寄售市场](../../docs/contracts/database.md#寄售市场)）、`realtime`、`operations`、`maintenance`（初始化、最小权限、重建、恢复预检、密钥轮换、部署证据、停机窗口与保留清理）。约定：`auction/snapshot.rs` 是 `SettlementAuctionSnapshot` 的唯一行投影；`public/lot_code.rs` 是竞价日志与履约进度共用的 lot 代码 SQL 片段；`like_patterns.rs` 的 `contains_patterns` 是 `ILIKE` 字面包含转义；非竞价事件的同事务取号、写入与共用负载只经 `realtime/append.rs`（Admin 重放副本除外）。`crates/auction-storage/src/deployment_identity` 拥有连接参数规范化与部署目标比较。
 
 ## 维护约定
 

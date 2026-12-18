@@ -48,6 +48,20 @@ impl DiagnosticError for crate::ports::public::LotWatchError {
     }
 }
 
+impl DiagnosticError for crate::ports::feedback::FeedbackError {
+    fn diagnostic_kind(&self) -> SafeErrorKind {
+        match self {
+            Self::Unavailable | Self::OutcomeUnknown => SafeErrorKind::DEPENDENCY_UNAVAILABLE,
+            Self::CommandConflict | Self::AlreadyHandled => SafeErrorKind::REPOSITORY_CONFLICT,
+            // 损坏的存储行按仓储侧失败归类，与输入被拒区分开。
+            Self::Corrupt => SafeErrorKind::REPOSITORY_FAILED,
+            Self::Invalid | Self::AnonymousDisabled | Self::RateLimited { .. } | Self::NotFound => {
+                SafeErrorKind::DOMAIN_REJECTED
+            }
+        }
+    }
+}
+
 impl DiagnosticError for crate::ports::forum::ForumPmError {
     fn diagnostic_kind(&self) -> SafeErrorKind {
         match self {

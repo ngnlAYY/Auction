@@ -49,3 +49,6 @@ pub use runtime_switches::*;
 
 mod mail_templates;
 pub use mail_templates::*;
+
+mod feedback;
+pub use feedback::*;

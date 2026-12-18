@@ -1011,9 +1011,9 @@ user_login_data_key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE="
         );
     }
 
-    /// runtime 投影不含会话失败上限；部署值不能被静默重置为 None（不变量 6）。
+    /// runtime 投影不含会话失败上限与访客反馈开关；部署值不能被静默重置为默认值（不变量 6）。
     #[test]
-    fn runtime_override_keeps_the_deployed_session_failure_limit() {
+    fn runtime_override_keeps_deployment_only_security_fields() {
         let fixture = AlertFixture::new();
         fixture.write_runtime(&AdminRuntimeDocument::default());
         let admin_path = fixture.directory.join("admin.toml");
@@ -1021,11 +1021,13 @@ user_login_data_key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE="
             &admin_path,
             "common_file = \"common.toml\"\nsecrets_file = \"secrets.toml\"\n\
              runtime_config_file = \"runtime.toml\"\n\
-             [http_security]\nallowed_origins_enabled = false\nsession_failure_rate_limit = 5\n",
+             [http_security]\nallowed_origins_enabled = false\nsession_failure_rate_limit = 5\n\
+             anonymous_feedback_enabled = true\n",
         )
         .unwrap();
         let config = AppConfig::load_from_path(Role::Admin, &admin_path).unwrap();
         assert_eq!(config.http_security.session_failure_rate_limit, Some(5));
+        assert!(config.http_security.anonymous_feedback_enabled);
     }
 
     #[test]

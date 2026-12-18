@@ -16,6 +16,7 @@ use auction_application::consignment::{
 };
 use auction_application::core::ApplicationFuture;
 use auction_application::core::{ApplicationError, RepositoryError};
+use auction_application::feedback::{FeedbackIntakePolicy, FeedbackIntakeService};
 use auction_application::operations::ProcessReadinessPort;
 use auction_application::public::{
     PublicEquipmentLinkResolver, PublicEquipmentLinkSecretReader, PublicFulfillmentReader,
@@ -263,6 +264,21 @@ fn configure_consignment<
     })
 }
 
+/// Public 会话用例：登录认证与会话存储共用同一个存储适配器，并发会话上限取自角色配置。
+fn public_session_port(
+    config: &AppConfig,
+    store: &Arc<DatabaseStore>,
+) -> anyhow::Result<Arc<dyn PublicSessionPort>> {
+    let authenticator: Arc<dyn PublicLoginAuthenticator> = store.clone();
+    let session_store: Arc<dyn PublicSessionStore> = store.clone();
+    let auction_config::RoleSessionConfig::Public(session_settings) = config.session else {
+        anyhow::bail!("Public 会话配置不可用");
+    };
+    let session_config =
+        PublicSessionConfig { max_public_sessions: session_settings.max_public_sessions };
+    Ok(Arc::new(PublicSessionService::new(authenticator, session_store, session_config)?))
+}
+
 pub(super) async fn configure_state(
     config: &AppConfig,
     activation: ConsignmentActivation,
@@ -381,15 +397,7 @@ pub(super) async fn configure_state(
     let realtime: Arc<dyn PublicRealtimeReader> = store.clone();
     let commands: Arc<dyn CompetitionCommandPort> =
         Arc::new(DatabaseCompetitionCommands::new(store.clone()));
-    let authenticator: Arc<dyn PublicLoginAuthenticator> = store.clone();
-    let session_store: Arc<dyn PublicSessionStore> = store.clone();
-    let auction_config::RoleSessionConfig::Public(session_settings) = config.session else {
-        anyhow::bail!("Public 会话配置不可用");
-    };
-    let session_config =
-        PublicSessionConfig { max_public_sessions: session_settings.max_public_sessions };
-    let session: Arc<dyn PublicSessionPort> =
-        Arc::new(PublicSessionService::new(authenticator, session_store, session_config)?);
+    let session = public_session_port(config, &store)?;
     let realtime_metrics = auction_observability::RealtimeRecorder::register(&metrics)
         .context("注册 Public 实时延迟指标失败")?;
     let hub = RealtimeHub::new(config.realtime.client_buffer)
@@ -460,6 +468,10 @@ pub(super) async fn configure_state(
     .with_auction_summary(store.clone())
     .with_lot_watches(store.clone())
     .with_lot_watch_preference(store.clone())
+    .with_feedback(Arc::new(FeedbackIntakeService::new(
+        store.clone(),
+        FeedbackIntakePolicy { anonymous_enabled: config.http_security.anonymous_feedback_enabled },
+    )))
     .with_realtime_hub(hub)
     .with_runtime_switch_snapshot(switches)
     .with_readiness(readiness);

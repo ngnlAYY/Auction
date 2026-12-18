@@ -1,0 +1,40 @@
+{
+  "code": "ok",
+  "message": "ok",
+  "data": {
+    "entries": [
+      {
+        "id": "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f2002",
+        "category": "suggestion",
+        "body": "希望出价记录可以按装备名筛选",
+        "submitter_kind": "anonymous",
+        "user_id": null,
+        "username": null,
+        "guest_name": "Visitor",
+        "created_at": "2026-12-18T09:30:00.000000Z",
+        "disposition": null
+      },
+      {
+        "id": "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f2001",
+        "category": "problem",
+        "body": "出价按钮点了没反应\n\n浏览器：Firefox",
+        "submitter_kind": "user",
+        "user_id": "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1001",
+        "username": "FixtureUser",
+        "guest_name": null,
+        "created_at": "2026-12-18T08:00:00.110000Z",
+        "disposition": {
+          "disposition": "resolved",
+          "note": "0.1.15 已修复",
+          "actor_id": "admin",
+          "handled_at": "2026-12-18T10:00:00.000000Z"
+        }
+      }
+    ],
+    "page": 1,
+    "page_size": 50,
+    "total": 2,
+    "open_total": 1,
+    "handled_total": 1
+  }
+}

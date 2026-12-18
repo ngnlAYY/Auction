@@ -132,15 +132,15 @@ pub(crate) async fn webhooks(
     })
 }
 
-/// 读取导航待办计数：人工对账、待确认恢复、活动告警；带 `include=settlement_returns` 时追加
-/// 未结案结算退件数。
+/// 读取导航待办计数：人工对账、待确认恢复、活动告警；`include` 按需追加未结案结算退件数与
+/// 未处置的用户反馈数。
 pub(crate) async fn pending_counts(
     State(state): State<AdminApiState>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Result<Response, Reject> {
     authenticated_admin_session(&state, &headers).await?;
-    let include_returns = pending_counts_projection(&uri)?;
+    let projection = pending_counts_projection(&uri)?;
     let console = state
         .operations_alert_console()
         .ok_or_else(|| storage_unavailable("待办计数需要已配置的数据库"))?;
@@ -151,7 +151,10 @@ pub(crate) async fn pending_counts(
                 delivery_manual_reconcile: counts.delivery_manual_reconcile,
                 recovery_confirmation: counts.recovery_confirmation,
                 active_alerts: counts.active_alerts,
-                settlement_returns: include_returns.then_some(counts.settlement_returns),
+                settlement_returns: projection
+                    .settlement_returns
+                    .then_some(counts.settlement_returns),
+                feedback_open: projection.feedback.then_some(counts.feedback_open),
             },
         ))
         .into_response(),
@@ -159,15 +162,29 @@ pub(crate) async fn pending_counts(
     })
 }
 
-/// 待办计数的响应投影：缺省是已发布的三字段闭集；只接受可选的 `include=settlement_returns`
-/// 追加退件计数。未登记的键或重复出现为“告警查询参数无效”，`include` 的其他取值（含空值、
-/// 大小写不同与逗号列表）为“附加字段无效”，都不静默退回缺省投影。
-fn pending_counts_projection(uri: &Uri) -> Result<bool, Box<Response>> {
+/// 待办计数在已发布三字段之外按需追加的字段。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct PendingCountsProjection {
+    settlement_returns: bool,
+    feedback: bool,
+}
+
+/// 待办计数的响应投影：缺省是已发布的三字段闭集。`include` 只接受两个精确取值——
+/// `settlement_returns` 追加退件计数，`settlement_returns,feedback` 再追加未处置反馈数；已发布页面
+/// 按严格字段集解码前一种响应，所以新字段用新的取值表达，不改变旧取值的输出。未登记的键或重复
+/// 出现为“告警查询参数无效”，`include` 的其他取值（含空值、大小写不同与其他列表）为“附加字段
+/// 无效”，都不静默退回缺省投影。
+fn pending_counts_projection(uri: &Uri) -> Result<PendingCountsProjection, Box<Response>> {
     let mut query =
         parse_query(uri, &["include"]).map_err(|()| Box::new(invalid_query("告警查询参数无效")))?;
     match query.remove("include").as_deref() {
-        None => Ok(false),
-        Some("settlement_returns") => Ok(true),
+        None => Ok(PendingCountsProjection::default()),
+        Some("settlement_returns") => {
+            Ok(PendingCountsProjection { settlement_returns: true, feedback: false })
+        }
+        Some("settlement_returns,feedback") => {
+            Ok(PendingCountsProjection { settlement_returns: true, feedback: true })
+        }
         Some(_) => Err(Box::new(invalid_query("附加字段无效"))),
     }
 }
@@ -366,7 +383,9 @@ mod tests {
     use axum::response::Response;
     use serde_json::{Value, json};
 
-    use super::{acknowledge_command, pending_counts_projection, silence_command};
+    use super::{
+        PendingCountsProjection, acknowledge_command, pending_counts_projection, silence_command,
+    };
     use crate::AdminApiState;
     use crate::server::contract_fixtures::{admin_request, admin_state};
 
@@ -439,6 +458,7 @@ mod tests {
                 recovery_confirmation: 0,
                 active_alerts: 2,
                 settlement_returns: 3,
+                feedback_open: 4,
             })))
         }
 
@@ -705,7 +725,7 @@ mod tests {
         }
     }
 
-    async fn parse(query: &str) -> Result<bool, (StatusCode, Value)> {
+    async fn parse(query: &str) -> Result<PendingCountsProjection, (StatusCode, Value)> {
         let uri: Uri = format!("/api/v1/admin/pending-counts{query}").parse().expect("测试 URI");
         match pending_counts_projection(&uri) {
             Ok(include) => Ok(include),
@@ -718,12 +738,21 @@ mod tests {
         }
     }
 
-    /// 缺省响应保持已发布的三字段闭集；只有显式 `include=settlement_returns` 追加退件计数。
+    /// 缺省响应保持已发布的三字段闭集；退件计数与反馈计数都只在显式 `include` 时追加，且反馈
+    /// 计数不改变 `include=settlement_returns` 的已发布输出。
     #[tokio::test]
-    async fn settlement_returns_count_is_opt_in() {
-        assert_eq!(parse("").await, Ok(false));
-        assert_eq!(parse("?").await, Ok(false));
-        assert_eq!(parse("?include=settlement_returns").await, Ok(true));
+    async fn settlement_returns_and_feedback_counts_are_opt_in() {
+        let none = PendingCountsProjection::default();
+        assert_eq!(parse("").await, Ok(none));
+        assert_eq!(parse("?").await, Ok(none));
+        assert_eq!(
+            parse("?include=settlement_returns").await,
+            Ok(PendingCountsProjection { settlement_returns: true, feedback: false })
+        );
+        assert_eq!(
+            parse("?include=settlement_returns,feedback").await,
+            Ok(PendingCountsProjection { settlement_returns: true, feedback: true })
+        );
     }
 
     /// 未知取值、空值、大小写不同与逗号列表为“附加字段无效”；重复出现或未登记的键为“告警查询
@@ -734,6 +763,8 @@ mod tests {
             ("?include=", "附加字段无效"),
             ("?include=SETTLEMENT_RETURNS", "附加字段无效"),
             ("?include=settlement_returns,alerts", "附加字段无效"),
+            ("?include=feedback", "附加字段无效"),
+            ("?include=feedback,settlement_returns", "附加字段无效"),
             ("?include=settlement_returns&include=settlement_returns", "告警查询参数无效"),
             ("?status=active", "告警查询参数无效"),
         ] {
@@ -772,6 +803,10 @@ mod tests {
             (
                 "admin/pending-counts-settlement-returns",
                 "/api/v1/admin/pending-counts?include=settlement_returns",
+            ),
+            (
+                "admin/pending-counts-feedback",
+                "/api/v1/admin/pending-counts?include=settlement_returns,feedback",
             ),
         ] {
             let (status, body) = request(&app, Method::GET, uri, vec![]).await;

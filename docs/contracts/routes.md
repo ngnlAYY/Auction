@@ -34,7 +34,7 @@
 | 429 | `rate_limited`（带 `Retry-After`）、`read_busy`（带 `Retry-After`）、`realtime_busy` | 速率或连接数超限；Public 的 `/api/` 请求带会话 Cookie 却认证失败（401，或 `GET /api/v1/session` 的 `data: null`）的次数超过每来源窗口上限（上限为 `[http_security] session_failure_rate_limit`，省略时等于 `mutation_rate_limit`，窗口同 `rate_limit_window_seconds`，见[ops/config/README.md](../../ops/config/README.md)；独立账本，IPv6 按 /64）后，该来源后续带会话 Cookie 的 `/api/` 请求（含被封来源携带过期 Cookie 的匿名读）在查库之前返回 `rate_limited`（带 `Retry-After`）；认证成功、不带 Cookie 的请求与 `POST /api/v1/session` 登录不受影响，会话失败 429 计入 `auction_http_rate_limit_rejections_total{kind="session_failure"}`；匿名读的来源窗口或进程内并发已达上限（两类拒绝分别计入 `auction_http_rate_limit_rejections_total{kind="anonymous_read"}` 与 `auction_http_read_gate_busy_total`，口径见[crates/auction-observability/README.md#http-与连接口径](../../crates/auction-observability/README.md#http-与连接口径)） |
 | 501 | `feature_not_supported` | 部分可选端口未装配（如 Admin 缺少数据密钥）；无数据库的 Public 读取/会话常用 503 |
 | 503 | `storage_unavailable`、`temporarily_unavailable`、`realtime_unavailable` | 依赖或实时 Hub 暂不可用 |
-| 422 | `invalid_watch`、`invalid_watch_preference`、`invalid_session_preference`、`pm_channel_unavailable`、`not_acknowledgeable` | 标记或账号偏好输入不满足约束；PM 渠道不可用；投递没有确认处置资格 |
+| 422 | `invalid_watch`、`invalid_watch_preference`、`invalid_session_preference`、`pm_channel_unavailable`、`not_acknowledgeable`、`invalid_feedback` | 标记或账号偏好输入不满足约束；PM 渠道不可用；投递没有确认处置资格；反馈内容或处置参数不满足约束 |
 | 500 / 504 | `internal_error` / `timeout` | 内部处理失败 / 普通 HTTP 请求或 WebSocket 握手超时 |
 
 带过滤器的读取按各路由白名单解析查询参数，未声明的参数返回 `invalid_query`；不接受查询参数的业务命令由对应 handler 拒绝。JSON 写接口拒绝未知字段；登录、退出、会话 Cookie 同步与校验类接口按各自协议处理。Public/Admin 业务路由严格匹配方法，除倒计时明确支持 HEAD 外，JSON GET 不隐式接受 HEAD；健康、指标、静态资源与首次设置由各自 owner 定义方法边界。
@@ -53,7 +53,7 @@
 
 | 档位 | `Cache-Control` | 内容 | 何时变化 |
 | --- | --- | --- | --- |
-| 低频 | `public, max-age=300, s-maxage=300, stale-while-revalidate=3600` | 世界目录、规则、关于、黑名单、注册说明；已结算拍卖列表、价格历史、补偿池流水与逐件明细 | 运营在管理端修改或重启生效；场次结算、成交撤销冲正时追加 |
+| 低频 | `public, max-age=300, s-maxage=300, stale-while-revalidate=3600` | 世界目录、规则、关于、黑名单、注册说明、反馈受理说明；已结算拍卖列表、价格历史、补偿池流水与逐件明细 | 运营在管理端修改或重启生效；场次结算、成交撤销冲正时追加 |
 | 已结算 | `public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800` | 已结算场次摘要（`/api/v1/auctions/{auction_id}/summary`）、已结算批次的 lots、lot 详情与竞价日志 | 状态、金额与来源事实不再变化；领先者与出价人显示账号当前用户名，随改名更新 |
 
 低频档 5 分钟内直接使用缓存；之后一小时内缓存先回旧副本并在后台刷新，下一次请求拿到新内容；超过一小时无人访问则同步回源。运营修改或新结算最迟在“5 分钟后的第二次访问”可见，单次访问看到的内容最多旧约 65 分钟；需要立即生效时清除对应 URL 的 CDN 缓存（见[ops/README.md#cdncloudflare](../../ops/README.md#cdncloudflare)）。已结算档 1 天内直接使用缓存，之后 7 天内先回旧副本并在后台刷新：账号改名（管理端改名或回滚、`rebind` 换绑、论坛身份同步）后，这三类响应最迟在“1 天后的第二次访问”显示新名字，单次访问看到的名字最多旧约 8 天；需要立即生效时按前缀清除 `/api/v1/auctions/` 与 `/api/v1/lots/` 的 CDN 缓存，浏览器已保存的副本不受清除影响，仍按 1 天到期。准入与金额从不读取这些缓存：世界停用、黑名单与规则的效力都由服务端在命令事务内即时判定。论坛同步开关取自 Worker 的最新观测，心跳缺失时要立刻反映，保持 `no-store`。两档响应都附带内容 ETag；进行中场次继续使用 2 秒目录缓存。
@@ -201,6 +201,28 @@ Public/Admin 的 `/metrics` 默认拒绝任意来源携带 `Forwarded`、任何 
 
 写请求可附带 `x-auction-expected-user-id` 头：与当前 Cookie 身份不一致时拒绝，防止旧标签页在切换账号后误操作。
 
+### 用户反馈
+
+玩家提交实际使用中的问题与建议，规则见[docs/business-rules.md#用户反馈](../business-rules.md#用户反馈)。会话可选：带会话 Cookie 或 `x-auction-expected-user-id` 头的请求必须认证成功，失效会话返回 401，不降级为访客提交。
+
+| 方法 | 路径 | 会话 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/v1/feedback/policy` | — | 受理说明：`anonymous_enabled`（本部署是否接受未登录访客，取自 `[http_security] anonymous_feedback_enabled`）、`max_body_chars`（2000）、`max_guest_name_bytes`（64）。无查询参数；使用[缓存头](#缓存头)的低频档，开关在重启后生效，页面看到的说明最多旧约一小时，是否受理始终以 POST 的判定为准 |
+| POST | `/api/v1/feedback` | 可选 | `{"command_id","category":"problem"\|"suggestion","body","guest_name"?}`，请求体上限 32 KiB，无查询参数。已登录时提交者取自会话，不得携带 `guest_name`；未登录时只有部署开放访客提交才受理，`guest_name` 是访客自填、未经核实的单行称呼。受理返回 201 `created` 与 `{"feedback_id","created_at"}`；同一 `command_id` 原样重试返回同一份回执，不追加事实、不占任何额度 |
+
+正文 1–2000 个字符（Unicode 标量值），换行只接受 `\n`，不含其他控制字符与 U+2028/U+2029，无首尾空白；称呼是不超过 64 个 UTF-8 字节的规范单行文本。服务端不修剪、不替换输入，不满足时失败关闭；Public 页面在发送前把 `\r\n` 与制表符规整为换行与空格并去掉首尾空白。
+
+| HTTP | code | 场景 |
+| --- | --- | --- |
+| 400 | `invalid_json`、`invalid_command_id`、`invalid_query` | 正文不是合法 JSON 或含未知字段；`command_id` 不是 UUID；带了查询参数 |
+| 401 | `unauthenticated` | 未登录且本部署未开放访客提交（在读取正文前返回，不计入会话失败账本）；或出示的会话无效 |
+| 409 | `command_conflict` | 同一 `command_id` 携带不同请求（换账号、换称呼、换类别或换正文） |
+| 422 | `invalid_feedback` | 类别不在闭集；正文或称呼不满足上述约束；已登录请求携带 `guest_name` |
+| 429 | `rate_limited`、`feedback_rate_limited`（均带 `Retry-After`） | `rate_limited`：写请求限流，或访客每来源每小时 5 条新命令的额度（独立内存账本，IPv6 按 /64，按可信代理解析的来源计数）。`feedback_rate_limited`：持久额度，按数据库时刻的一小时滑动窗口计数——单个账号 10 条、全部访客合计 60 条 |
+| 503 | `outcome_unknown`、`storage_unavailable` | `outcome_unknown`：提交回执丢失，事实可能已落库，只能以原 `command_id` 与原请求体重试；`storage_unavailable`：未配置数据库或存储暂不可用 |
+
+Public 页面把任何 5xx、无法解码的响应与网络失败都按结果未知处理：锁定表单，只允许原样重试原命令，或由玩家显式放弃后换新 `command_id`。
+
 ### 竞价与代理
 
 | 方法 | 路径 | 会话 | 请求体 |
@@ -253,7 +275,9 @@ Public/Admin 的 `/metrics` 默认拒绝任意来源携带 `Forwarded`、任何 
 | GET | `/api/v1/admin/alerts/webhooks` | 最近 webhook 投递安全投影（`limit` 1–100，默认 50）。返回状态、kind/source/scope、尝试次数、下次尝试/发送/完成时间与失败码。`manual_reconcile` 条目在发送租约到期后保留 `sending_at`，显式记录未知结果时该字段为 `null`。两种情况均返回 `completed_at` 与 `failure_code: "outcome_unknown"`，且 `next_attempt_at` 为 `null`。响应不含冻结 JSON、收件人或凭据 |
 | POST | `/api/v1/admin/alerts/{alert_id}/acknowledge` | 确认告警并追加操作者事实，详见[告警处置](#告警处置) |
 | POST | `/api/v1/admin/alerts/{alert_id}/silence` | 在 `silence_seconds`（60–604800）内抑制重复通知，详见[告警处置](#告警处置) |
-| GET | `/api/v1/admin/pending-counts` | 导航待办数：`delivery_manual_reconcile`（不含运维告警投递与结算退件 Take 投递 `settlement_return_action`，后者归所属案件，计入 `settlement_returns`）、`recovery_confirmation`（reclaiming 且证据齐全、恰好一个候选结果；需要拉黑的确认须已完成拉黑——main `reclaimed` 始终需要，isekai `cancelled` 只在退回次数达到冻结上限时需要）、`active_alerts`。查询参数只有可选的 `include`，且只接受 `settlement_returns`：带它时追加未结案结算退件案件数 `settlement_returns`（`closed_at` 为空的案件，含隔离、待重新核验与 Take 结果未知，与三类退件告警合计同一口径，不要求存在义务），Admin 页面始终携带；不带时保持已发布的三字段集合，已打开的旧页面照常解码。其他取值（含空值、大小写不同与逗号列表）为 400 `invalid_query`（附加字段无效），重复出现或其他查询键为 400 `invalid_query`（告警查询参数无效）；回滚到不认识该参数的服务端后，新页面的导航待办数这次读取失败、不显示徽标，按构建号提示刷新后恢复 |
+| GET | `/api/v1/admin/feedback` | 反馈台列表（`status` 为 `open`、`handled` 或 `all`，默认 `open`；`page`、`page_size` ≤100，默认 50，偏移上限 100000），按受理时间从新到旧，详见[反馈台](#反馈台) |
+| POST | `/api/v1/admin/feedback/{feedback_id}/disposition` | 把一条反馈标记为已处理或不采纳并留内部备注；只追加、不可撤销，详见[反馈台](#反馈台) |
+| GET | `/api/v1/admin/pending-counts` | 导航待办数：`delivery_manual_reconcile`（不含运维告警投递与结算退件 Take 投递 `settlement_return_action`，后者归所属案件，计入 `settlement_returns`）、`recovery_confirmation`（reclaiming 且证据齐全、恰好一个候选结果；需要拉黑的确认须已完成拉黑——main `reclaimed` 始终需要，isekai `cancelled` 只在退回次数达到冻结上限时需要）、`active_alerts`。查询参数只有可选的 `include`，且只接受 `settlement_returns` 与 `settlement_returns,feedback` 两个精确取值：前者追加未结案结算退件案件数 `settlement_returns`（`closed_at` 为空的案件，含隔离、待重新核验与 Take 结果未知，与三类退件告警合计同一口径，不要求存在义务）；后者在此之上再追加未处置的用户反馈数 `feedback_open`（尚无处置事实的反馈，与[反馈台](#反馈台)的 `open_total` 同一口径），Admin 页面始终携带后者。不带 `include` 时保持已发布的三字段集合，只带 `settlement_returns` 时保持已发布的四字段集合，已打开的旧页面照常解码。其他取值（含空值、大小写不同、单独的 `feedback`、调换顺序与其他逗号列表）为 400 `invalid_query`（附加字段无效），重复出现或其他查询键为 400 `invalid_query`（告警查询参数无效）；回滚到不认识该参数的服务端后，新页面的导航待办数这次读取失败、不显示徽标，按构建号提示刷新后恢复 |
 | GET | `/api/v1/admin/worlds` | 业务世界及启用状态 |
 | PATCH | `/api/v1/admin/worlds/{world_id}` | 启用/停用业务世界（即时生效） |
 | GET / POST | `/api/v1/admin/auctions` | 场次列表（`world_id`、`status`、`page`、`page_size`）/ 新建场次。新建的 `auction_id` 须为规范小写、RFC 4122 变体的 v1–v5 UUID，`sequence` 须为 1–9,007,199,254,740,991；不合规为 `400 invalid_auction_command` |
@@ -364,6 +388,22 @@ GET 的既有 `restart_required` 仍为 `false`；PUT 和预校验沿用既有�
 同一 `command_id` 原样重试返回已提交结果，即使告警已经恢复或复发。同 ID 更换事件代数或其他参数返回 `409 command_conflict`。新命令在锁定告警行后核对代数与活动状态。代数不符返回 `409 alert_stale`，不追加事实或更新投影，页面重读列表。代数缺失、为 null 或类型不是整数返回 `400 invalid_json`，负数、告警不存在或同代数的告警已恢复返回 `400 invalid_alert_command`。
 
 确认只记录操作者知悉该事件。静默只抑制该事件的重复通知，到期后仍活动的告警按原阈值继续通知。
+
+### 反馈台
+
+列表每条返回 `id`、`category`（`problem`/`suggestion`）、`body`（玩家原文，可含换行，只能按纯文本展示）、`submitter_kind`（`user`/`anonymous`）、`user_id` 与 `username`（账号反馈；`username` 是账号当前用户名）、`guest_name`（访客自填称呼，未经核实）、`created_at` 与 `disposition`（未处置为 `null`，否则为 `{"disposition","note","actor_id","handled_at"}`）。`total` 只计所选状态，`open_total`/`handled_total` 是不随筛选变化的两类计数；计数与页面取自同一个只读快照。查询参数不在白名单、取值非法或偏移超限返回 400 `invalid_query`。
+
+处置的 JSON 请求体为 `{"command_id","disposition":"resolved"\|"declined","note"}`，上限 8 KiB。`note` 必填、可为空串，非空时是不超过 1024 个 UTF-8 字节的规范单行文本；操作者取自 Admin 会话。成功返回 `{"feedback":{"id","disposition","handled_at","replayed"}}`。一条反馈至多一条处置事实，处置不修改反馈原文，也不向玩家发送任何通知；被接受的处置同事务追加一条 Admin 审计（`action` 为 `feedback.resolve` 或 `feedback.decline`，`entity_type` 为 `feedback`，不复制正文与备注）。
+
+| HTTP | code | 场景 |
+| --- | --- | --- |
+| 400 | `invalid_json`、`invalid_command_id`、`invalid_query` | 正文不是合法 JSON 或含未知字段；`command_id` 不是规范 UUID；带了查询参数 |
+| 404 | `feedback_not_found` | 反馈不存在，或路径不是规范 UUID |
+| 409 | `command_conflict`、`feedback_conflict` | 同一 `command_id` 用于不同请求（换目标、换处置、换备注或换操作者）；该反馈已被另一条命令处置（页面重读列表与待办数） |
+| 422 | `invalid_feedback` | `disposition` 不在闭集，或备注不满足约束 |
+| 503 | `outcome_unknown`、`storage_unavailable` | 提交回执丢失，只能以原 `command_id` 与原请求体重试；未配置数据库或存储暂不可用 |
+
+同一 `command_id` 原样重试返回已提交的结果（`replayed: true`），不追加第二条事实或审计。
 
 ### 运行时开关只读接口
 
