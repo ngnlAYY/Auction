@@ -23,7 +23,8 @@ impl TimerKind {
         }
     }
 
-    /// 本计时器数到的时刻；清单计时器数到收件截止，拍卖计时器数到计划截止（预览期可能未排期）。
+    /// 本计时器数到的时刻；清单计时器数到收件截止，拍卖计时器数到计划截止（冻结策略缺少计划截止的
+    /// 预览场没有可数的时刻）。
     pub(super) fn deadline(self, snapshot: &PublicAuctionCountdown) -> Option<Timestamp> {
         match self {
             Self::List => Some(snapshot.intake_closes_at),

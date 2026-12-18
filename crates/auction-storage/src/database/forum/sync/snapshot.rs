@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::validation::{lot_code, parse_world};
 use crate::database::RowField;
 use crate::database::SqlContext;
+use crate::database::public::auctions::planned_end_at_sql;
 use crate::database::settlement::holding::leader_held_nanos;
 use crate::database::storage_error;
 use crate::database::{
@@ -113,9 +114,12 @@ async fn read_snapshot(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     requested_auction_id: AuctionId,
 ) -> Result<ForumAuctionSnapshot, ApplicationError> {
-    let auction_row = sqlx::query(
+    // 预览期首帖的第二张计时图与截止时间行都依赖计划截止，与倒计时图片接口同口径。
+    let auction_row = sqlx::query(concat!(
         "SELECT auction.id, auction.world_id, auction.sequence, auction.state_version,
-                auction.scheduled_open_at, auction.opened_at, auction.scheduled_end_at,
+                auction.scheduled_open_at, auction.opened_at, ",
+        planned_end_at_sql!("auction"),
+        " AS scheduled_end_at,
                 sync.catalog_layout, auction.status AS auction_status,
                 settlement.auction_id AS settled_auction_id
          FROM public.auctions AS auction
@@ -127,8 +131,8 @@ async fn read_snapshot(
                 OR (sync.status = 'published'
                     AND sync.thread_id IS NOT NULL
                     AND sync.catalog_post_id IS NOT NULL
-                    AND sync.system_log_post_id IS NOT NULL))",
-    )
+                    AND sync.system_log_post_id IS NOT NULL))"
+    ))
     .bind(requested_auction_id.as_uuid())
     .fetch_optional(&mut **transaction)
     .await

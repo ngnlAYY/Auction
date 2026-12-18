@@ -14,12 +14,13 @@ pub(super) async fn read(
     auction_id: Uuid,
 ) -> Result<Option<PublicAuctionCountdown>, ApplicationError> {
     // 与公开目录一致：隐藏草稿/取消场次，禁用世界只留 settled 历史，不读 lot、正文或装备 key。
-    // 后继预览不能借图片绕过当前活动场次的门禁。
+    // 后继预览不能借图片绕过当前活动场次的门禁。计划截止与论坛首帖快照同口径。
     let row = sqlx::query(concat!(
         "SELECT a.id,
                 COALESCE(a.opened_at, a.scheduled_open_at) AS intake_closes_at,
-                CASE WHEN a.status = 'preview' THEN NULL ELSE a.scheduled_end_at END
-                    AS scheduled_end_at,
+                ",
+        super::planned_end_at_sql!("a"),
+        " AS scheduled_end_at,
                 clock_timestamp() AS observed_at
          FROM public.auctions AS a
          JOIN public.worlds AS w ON w.id = a.world_id

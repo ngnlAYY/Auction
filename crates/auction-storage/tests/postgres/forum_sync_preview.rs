@@ -1,5 +1,6 @@
 //! 论坛同步在拍卖进入可见 Preview 阶段时提前建帖与状态转换的 PostgreSQL 18 用例。
 
+use auction_application::auction::AuctionReader;
 use auction_application::forum::{
     FORUM_PRE_OPEN_REJECTION_CODE, ForumBidCommandRecord, ForumCommandStatus, ForumPublishedLayout,
     ForumPublishedThread, ForumRenderedPost, ForumRenderedThread, ForumReplyIntake,
@@ -341,6 +342,65 @@ async fn postgres_visible_preview_seeds_claims_publishes_and_transitions() {
     assert_eq!(cancelled_snapshot.state, AuctionStatus::Cancelled);
     assert_eq!(cancelled_snapshot.lots.len(), 1);
     assert_eq!(cancelled_snapshot.lots[0].status, LotStatus::Withdrawn);
+}
+
+#[tokio::test]
+async fn postgres_preview_reads_take_the_planned_end_from_the_frozen_policy() {
+    let (database, store) = support::TestDatabase::runtime().await;
+    let admin = database.maintenance_store().await.expect("以维护账号连接");
+    let pool = admin.postgres_pool();
+    seed_user(pool, stable_id(SEED, "seller"), "PreviewSeller").await;
+    let preview_id = seed_auction_with_lot(
+        pool,
+        AuctionSeed {
+            suffix: "planned-end",
+            world: "main",
+            sequence: 111,
+            status: "preview",
+            preview_opened_at: Some(Timestamp::now() - Duration::minutes(10)),
+            opened_at: None,
+            lot_status: "pending",
+        },
+    )
+    .await;
+    // 真实预览场的名义截止列要到开拍事务才写入；按线上形状清空后，计划截止只剩冻结策略一处。
+    let planned_end_at: Timestamp = scalar(
+        pool,
+        "UPDATE public.auctions
+         SET scheduled_end_at = NULL, effective_end_at = NULL
+         WHERE id = $1
+         RETURNING (policy_snapshot ->> 'scheduled_end_at')::timestamptz",
+        preview_id,
+        "清空预览场名义截止",
+    )
+    .await;
+
+    let claim_now = Timestamp::now() + Duration::seconds(1);
+    let claim = ForumSyncStore::claim_due(
+        &store,
+        "worker-planned-end-test".to_owned(),
+        claim_now,
+        claim_now + Duration::minutes(5),
+        None,
+        vec![World::Main],
+        10,
+    )
+    .await
+    .expect("领取论坛同步任务")
+    .into_iter()
+    .find(|claim| claim.auction_id.as_uuid() == preview_id)
+    .expect("存在 preview claim");
+    let snapshot = ForumSyncStore::load_snapshot(&store, claim).await.expect("读取 Preview 快照");
+    assert_eq!(snapshot.state, AuctionStatus::Preview);
+    assert_eq!(snapshot.scheduled_end_at, Some(planned_end_at));
+
+    // 首帖引用的第二张计时图由本读取供数，必须与快照数到同一时刻。
+    let countdown = AuctionReader::public_auction_countdown(&store, preview_id)
+        .await
+        .expect("读取公开倒计时")
+        .expect("可见预览场公开倒计时");
+    assert_eq!(countdown.scheduled_end_at, Some(planned_end_at));
+    assert_eq!(countdown.intake_closes_at, snapshot.scheduled_open_at);
 }
 
 fn reply_record(auction_id: AuctionId, post_id: &str, post_number: i32) -> ForumBidCommandRecord {
