@@ -137,6 +137,12 @@ export function adminApiErrorMessage(code: string): string {
       return t("admin-error-settlement-return-send-unresolved");
     case "settlement_return_observation_required":
       return t("admin-error-settlement-return-observation-required");
+    case "feedback_conflict":
+      return t("admin-error-feedback-conflict");
+    case "feedback_not_found":
+      return t("admin-error-feedback-not-found");
+    case "invalid_feedback":
+      return t("admin-error-invalid-feedback");
     case "delivery_failed":
       return t("admin-error-delivery-failed");
     case "delivery_backlog":

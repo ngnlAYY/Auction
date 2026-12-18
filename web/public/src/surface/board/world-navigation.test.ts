@@ -30,6 +30,7 @@ const SHARED_PATHS = [
   "/history",
   "/rules",
   "/about",
+  "/feedback",
   "/blacklist",
   "/compensation-pool",
   "/forum",

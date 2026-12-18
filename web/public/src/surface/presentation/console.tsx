@@ -197,6 +197,13 @@ export function ConsoleSidebar(props: {
             active={is("About")}
             onNavigate={() => props.onNavigate()}
           />
+          <ConsoleNavLink
+            href={props.scopedHref("/feedback")}
+            icon="message"
+            label={t("nav-feedback")}
+            active={is("Feedback")}
+            onNavigate={() => props.onNavigate()}
+          />
         </div>
       </nav>
       <div class="console-sidebar__foot">

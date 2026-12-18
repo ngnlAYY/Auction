@@ -154,6 +154,7 @@ function pendingCountsResponse(): Response {
         recovery_confirmation: 0,
         active_alerts: 0,
         settlement_returns: 0,
+        feedback_open: 0,
       },
     }),
   );
@@ -257,7 +258,7 @@ export function installFetch(stubs: Transport): () => void {
             stubs.businessWrites.push({ method, path, body: init?.body ?? null });
             stub = stubs.businessWrite;
             break;
-          case "GET /api/v1/admin/pending-counts?include=settlement_returns":
+          case "GET /api/v1/admin/pending-counts?include=settlement_returns,feedback":
             stubs.pendingCountsCalls += 1;
             return pendingCountsResponse();
           case "GET /health/ready":

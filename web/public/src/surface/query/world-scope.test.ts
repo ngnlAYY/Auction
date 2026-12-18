@@ -62,6 +62,7 @@ test("world_scope_uses_single_world_only_for_content_routes：只有依赖世界
     "Fulfillment",
     "Rules",
     "About",
+    "Feedback",
     "Blacklist",
     "CompensationPool",
     "Settings",

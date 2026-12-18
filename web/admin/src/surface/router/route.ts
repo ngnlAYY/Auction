@@ -38,6 +38,7 @@ export type AdminRouteName =
   | "Rules"
   | "AboutContent"
   | "Alerts"
+  | "Feedback"
   | "Audit"
   | "Status";
 
@@ -85,6 +86,8 @@ export const ADMIN_ROUTES: readonly RouteDefinition[] = [
   { name: "AboutContent", pattern: "/about-content" },
   // 告警台：活动/历史告警、确认、静默与处置手册锚点。
   { name: "Alerts", pattern: "/alerts" },
+  // 用户反馈：Public 玩家提交的问题与建议，运营标记已处理或不采纳并留内部备注。
+  { name: "Feedback", pattern: "/feedback" },
   { name: "Audit", pattern: "/audit" },
   { name: "Status", pattern: "/status" },
 ];
