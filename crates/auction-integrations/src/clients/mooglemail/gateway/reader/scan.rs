@@ -14,8 +14,8 @@ use auction_time::Timestamp;
 use super::super::super::client::MoogleMailReadRound;
 use super::error::read_journal_unavailable;
 use super::window::{
-    RecoveryRows, incoming_window_rows, incoming_window_with_returns, new_mail_ids,
-    returned_rows_behind_cursor,
+    RecoveryRows, admissible_rows_behind_cursor, incoming_window_rows,
+    incoming_window_with_behind_cursor, new_mail_ids,
 };
 use super::{MoogleMailGateway, ReadJournalContext};
 use crate::clients::mooglemail::error::MoogleMailError;
@@ -27,9 +27,9 @@ use crate::clients::mooglemail::protocol::{
 use crate::clients::mooglemail::scan_checkpoint::advance_scan_checkpoint;
 use crate::safe_diagnostics;
 
-/// 游标之前的系统退件能否并入窗口所需的上下文。
+/// 游标之前的行（晚到的玩家来信、系统退件）能否并入窗口所需的上下文。
 #[derive(Clone, Copy)]
-pub(super) struct ReturnedAdmission<'a> {
+pub(super) struct BehindCursorAdmission<'a> {
     /// 读取日志；没有时无法判断是否已入站，不放行。
     pub(super) journal: Option<ReadJournalContext<'a>>,
     /// 寄售收件门控是否打开：打开时寄售退件由候选路径处理，一并放行。
@@ -152,7 +152,7 @@ impl MoogleMailGateway {
         round: &MoogleMailReadRound,
         cursor: Option<&str>,
         limit: usize,
-        admission: ReturnedAdmission<'_>,
+        admission: BehindCursorAdmission<'_>,
     ) -> Result<VecDeque<MoogleMailSummary>, MoogleMailError> {
         let plan = self.scan_plan(world, MailScanStream::Inbox);
         self.observe_scan(
@@ -303,23 +303,24 @@ impl MoogleMailGateway {
         self.incoming_window(world, admission, &full.summaries, cursor, limit).await
     }
 
-    /// 游标之后的新邮件窗口，并入被游标挡住、本地尚无入站事实的系统退件行（结算退件；寄售收件
-    /// 门控打开时也包括寄售退件）。
+    /// 游标之后的新邮件窗口，并入被游标挡住、本地尚无入站事实的行：玩家来信与系统结算退件；
+    /// 寄售收件门控打开时也包括寄售退件。
     ///
-    /// 退件沿用原邮件的 MID，可能不大于游标；买家退回或付款违约召回的邮件只有这样才能入站
-    /// （不变量 5：是否处理过以持久入站事实为准，不靠游标推断）。没有读取日志的入口无法判断是否
-    /// 已入站，不放行；入站事实查询失败整页失败关闭（不变量 6）。前缀只观察到游标行为止，比
-    /// 游标行更旧的退件行由启动后首轮与每日的完整枚举覆盖。
+    /// MID 不随到达时间单调：玩家来信可能带着小于游标的 MID 晚到，退件沿用原邮件的 MID；晚到的
+    /// 注册或投稿、买家退回或付款违约召回的邮件只有这样才能入站（不变量 5：是否处理过以持久
+    /// 入站事实为准，不靠游标推断）。没有读取日志的入口无法判断是否已入站，不放行；入站事实
+    /// 查询失败整页失败关闭（不变量 6）。前缀只观察到游标行为止，列表时间比游标行更旧的行由
+    /// 启动后首轮与每日的完整枚举覆盖。
     async fn incoming_window(
         &self,
         world: MoogleMailWorld,
-        admission: ReturnedAdmission<'_>,
+        admission: BehindCursorAdmission<'_>,
         rows: &[MoogleMailSummary],
         cursor: Option<&str>,
         limit: usize,
     ) -> Result<VecDeque<MoogleMailSummary>, MoogleMailError> {
         let candidates =
-            returned_rows_behind_cursor(rows, cursor, admission.consignment_candidates);
+            admissible_rows_behind_cursor(rows, cursor, admission.consignment_candidates);
         let Some((store, claim)) = admission.journal.filter(|_| !candidates.is_empty()) else {
             return Ok(incoming_window_rows(rows, cursor, limit));
         };
@@ -333,19 +334,19 @@ impl MoogleMailGateway {
                 }),
             )?);
         }
-        let returned: Vec<MoogleMailSummary> = candidates
+        let behind: Vec<MoogleMailSummary> = candidates
             .into_iter()
             .filter(|summary| !recorded.contains(&summary.external_mail_id))
             .cloned()
             .collect();
-        if !returned.is_empty() {
+        if !behind.is_empty() {
             tracing::info!(
                 world_id = world.as_str(),
-                returned = returned.len(),
-                "MoogleMail 收件窗口放行游标之前尚未入站的系统退件"
+                behind_cursor = behind.len(),
+                "MoogleMail 收件窗口放行游标之前尚未入站的邮件"
             );
         }
-        Ok(incoming_window_with_returns(rows, cursor, limit, returned))
+        Ok(incoming_window_with_behind_cursor(rows, cursor, limit, behind))
     }
 
     fn compare_incoming_shadow(
