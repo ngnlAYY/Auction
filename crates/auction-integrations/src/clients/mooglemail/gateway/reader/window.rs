@@ -6,6 +6,7 @@ use std::{
 };
 
 use auction_application::mail::MailScanAnchor;
+use auction_application::settlement::SYSTEM_RETURN_SENDER;
 use auction_application::settlement::system_returned_consignment_list_row;
 use auction_application::settlement::system_returned_settlement_list_row;
 
@@ -51,16 +52,21 @@ pub(super) fn incoming_window_rows(
     window
 }
 
-/// 被游标挡在窗口外的系统退件行：MID 不大于游标，列表投影是结算退件；寄售收件门控打开
-/// （`consignment_candidates`）时也包括寄售退件。
+/// 被游标挡在窗口外、仍可能尚未处理的行：MID 不大于游标的玩家来信，以及列表投影是结算退件的
+/// 系统退件；寄售收件门控打开（`consignment_candidates`）时也包括寄售退件。
 ///
-/// 退件沿用原邮件的 MID、只刷新列表时间：原邮件寄出后只要处理过更新的来信，退件就落在游标
-/// 之前，[`incoming_window_rows`] 永远不会选中它。这里不受游标行时间的截断限制；调用方须按入站
-/// 事实去掉已经处理过的行。没有十进制游标时所有行都归普通窗口，返回空。
+/// MID 不随到达时间单调，[`incoming_window_rows`] 永远不会选中这两类行：
+/// - 玩家来信：线上有来信到达时 MID 已远小于游标（比早它数周到达的邮件还小），只按游标取舍
+///   会让它永久留在未读列表里、不处理也不告警。
+/// - 系统退件：沿用原邮件的 MID、只刷新列表时间，原邮件寄出后只要处理过更新的来信就落在游标
+///   之前。
 ///
-/// 门控关闭时寄售退件没有 owner：旧路径会把带资产的未知系统退件判为不安全处置并停住整个
-/// 收件，所以不放行，留在游标之前等门控打开。
-pub(super) fn returned_rows_behind_cursor<'a>(
+/// 这里不受游标行时间的截断限制；调用方须按入站事实去掉已经处理过的行（人工跳过后仍留在未读
+/// 列表的邮件也会被挑出）。没有十进制游标时所有行都归普通窗口，返回空。
+///
+/// 其余系统发件人的行不放行：旧路径会把带资产的未知系统退件判为不安全处置并停住整个收件；
+/// 门控关闭时寄售退件没有 owner，同样留在游标之前等门控打开。
+pub(super) fn admissible_rows_behind_cursor<'a>(
     rows: &'a [MoogleMailSummary],
     cursor: Option<&str>,
     consignment_candidates: bool,
@@ -72,26 +78,27 @@ pub(super) fn returned_rows_behind_cursor<'a>(
         .filter(|summary| {
             auction_application::mail::numeric_mail_scan_id(&summary.external_mail_id)
                 .is_some_and(|value| value <= anchor)
-                && (system_returned_settlement_list_row(&summary.sender, &summary.subject)
+                && (summary.sender != SYSTEM_RETURN_SENDER
+                    || system_returned_settlement_list_row(&summary.sender, &summary.subject)
                     || (consignment_candidates
                         && system_returned_consignment_list_row(&summary.sender, &summary.subject)))
         })
         .collect()
 }
 
-/// 把尚无入站事实的退件行并入窗口。退件排在窗口末尾（处理时反向遍历，即最先处理）并优先占用
-/// 上限：完成前缀的末项仍是最新的普通邮件，提交时游标照常前进；只完成退件时游标保持不变。
-/// 超过上限时与普通窗口一样保留最旧的行。
-pub(super) fn incoming_window_with_returns(
+/// 把游标之前尚无入站事实的行并入窗口。它们排在窗口末尾（处理时反向遍历，即最先处理）并优先
+/// 占用上限：完成前缀的末项仍是最新的普通邮件，提交时游标照常前进；只完成游标之前的行时游标
+/// 保持不变。超过上限时与普通窗口一样保留最旧的行。
+pub(super) fn incoming_window_with_behind_cursor(
     rows: &[MoogleMailSummary],
     cursor: Option<&str>,
     limit: usize,
-    mut returned: Vec<MoogleMailSummary>,
+    mut behind: Vec<MoogleMailSummary>,
 ) -> VecDeque<MoogleMailSummary> {
-    let excess = returned.len().saturating_sub(limit);
-    returned.drain(..excess);
-    let mut window = incoming_window_rows(rows, cursor, limit - returned.len());
-    window.extend(returned);
+    let excess = behind.len().saturating_sub(limit);
+    behind.drain(..excess);
+    let mut window = incoming_window_rows(rows, cursor, limit - behind.len());
+    window.extend(behind);
     window
 }
 
@@ -218,47 +225,53 @@ mod tests {
         window.iter().map(|summary| summary.external_mail_id.as_str()).collect()
     }
 
-    /// 退件沿用原 MID：游标之前的结算退件行不进普通窗口，也不受游标行时间截断；并入后排在窗口
-    /// 末尾（最先处理）并优先占用上限。
+    /// MID 不随到达时间单调：游标之前的玩家来信与结算退件行不进普通窗口，也不受游标行时间截断；
+    /// 并入后排在窗口末尾（最先处理）并优先占用上限。
     #[test]
-    fn returned_rows_behind_cursor_join_the_window_and_are_processed_first() {
+    fn rows_behind_cursor_join_the_window_and_are_processed_first() {
         let rows = vec![
             returned("90", 10),
+            // 晚到的玩家来信：列表时间最新之一，MID 却小于游标。
+            summary("93", 10),
             summary("105", 9),
             returned("98", 9),
             summary("104", 8),
             summary("100", 6),
             returned("95", 3),
-            summary("94", 2),
         ];
         assert_eq!(ids(&incoming_window_rows(&rows, Some("100"), 10)), vec!["105", "104"]);
-        let behind = returned_rows_behind_cursor(&rows, Some("100"), false);
+        let behind = admissible_rows_behind_cursor(&rows, Some("100"), false);
         assert_eq!(
             behind.iter().map(|summary| summary.external_mail_id.as_str()).collect::<Vec<_>>(),
-            vec!["90", "98", "95"],
-            "只挑系统结算退件行；比游标行更旧的退件行同样挑出"
+            vec!["90", "93", "98", "100", "95"],
+            "玩家来信与结算退件都挑出，含比游标行更旧的行；游标行自身由入站事实过滤"
         );
         assert!(
-            returned_rows_behind_cursor(&rows, None, true).is_empty(),
+            admissible_rows_behind_cursor(&rows, None, true).is_empty(),
             "没有游标时都归普通窗口"
         );
         assert!(
-            returned_rows_behind_cursor(&rows, Some("80"), true).is_empty(),
-            "MID 大于游标的退件行归普通窗口"
+            admissible_rows_behind_cursor(&rows, Some("80"), true).is_empty(),
+            "MID 大于游标的行归普通窗口"
         );
 
-        let unrecorded = vec![returned("90", 10), returned("95", 3)];
-        let window = incoming_window_with_returns(&rows, Some("100"), 10, unrecorded.clone());
-        assert_eq!(ids(&window), vec!["105", "104", "90", "95"]);
-        let window = incoming_window_with_returns(&rows, Some("100"), 3, unrecorded.clone());
-        assert_eq!(ids(&window), vec!["104", "90", "95"], "退件优先占用上限，其余留给最旧的新邮件");
-        let window = incoming_window_with_returns(&rows, Some("100"), 1, unrecorded);
+        let unrecorded = vec![returned("90", 10), summary("93", 10), returned("95", 3)];
+        let window = incoming_window_with_behind_cursor(&rows, Some("100"), 10, unrecorded.clone());
+        assert_eq!(ids(&window), vec!["105", "104", "90", "93", "95"]);
+        let window = incoming_window_with_behind_cursor(&rows, Some("100"), 4, unrecorded.clone());
+        assert_eq!(
+            ids(&window),
+            vec!["104", "90", "93", "95"],
+            "游标之前的行优先占用上限，其余留给最旧的新邮件"
+        );
+        let window = incoming_window_with_behind_cursor(&rows, Some("100"), 1, unrecorded);
         assert_eq!(ids(&window), vec!["95"]);
     }
 
-    /// 寄售退件只在寄售收件门控打开时放行；其他系统退信与玩家来信任何时候都不放行。
+    /// 系统发件人的行只放行来源可认的退件：寄售退件跟随寄售收件门控，其他系统退信任何时候都
+    /// 不放行；玩家来信不受门控影响。
     #[test]
-    fn consignment_returns_behind_cursor_follow_the_gate() {
+    fn system_rows_behind_cursor_follow_the_gate() {
         let consignment = MoogleMailSummary {
             subject: "[RTS] Consignment equipment withdra".to_owned(),
             ..returned("96", 9)
@@ -269,13 +282,13 @@ mod tests {
         };
         let rows = vec![consignment, reminder, returned("98", 8), summary("95", 7)];
         let picked = |gate| {
-            returned_rows_behind_cursor(&rows, Some("100"), gate)
+            admissible_rows_behind_cursor(&rows, Some("100"), gate)
                 .iter()
                 .map(|summary| summary.external_mail_id.clone())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(picked(false), vec!["98"], "门控关闭时寄售退件没有 owner，不放行");
-        assert_eq!(picked(true), vec!["96", "98"]);
+        assert_eq!(picked(false), vec!["98", "95"], "门控关闭时寄售退件没有 owner，不放行");
+        assert_eq!(picked(true), vec!["96", "98", "95"]);
     }
 
     #[test]

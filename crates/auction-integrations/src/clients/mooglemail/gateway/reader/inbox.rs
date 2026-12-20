@@ -19,7 +19,7 @@ use super::consignment_candidate::{
 };
 use super::error::{fetch_budget_exhausted, read_journal_unavailable};
 use super::operator_skip::{LiveListIdentities, skipped_mail_ids, warn_page_aborted};
-use super::scan::ReturnedAdmission;
+use super::scan::BehindCursorAdmission;
 use super::window::pending_anchor;
 use super::{MoogleMailGateway, ReadJournalContext};
 use crate::clients::mooglemail::error::{MoogleMailError, MoogleMailErrorCategory};
@@ -345,7 +345,7 @@ impl MoogleMailGateway {
             // 历史列表只定位既有账本 MID；两表都缺失仍按原 MID 读取，不删除或新增 pending。
         } else {
             // 列表显示名不代表完整身份；窗口只是候选，白名单与内容证明在详情解析后判断。
-            let admission = ReturnedAdmission { journal, consignment_candidates };
+            let admission = BehindCursorAdmission { journal, consignment_candidates };
             window = self
                 .select_incoming_window(world, cookie, &round, cursor, limit, admission)
                 .await?;
@@ -1345,6 +1345,46 @@ mod tests {
         assert!(page.messages.is_empty());
         assert_eq!(page.next_cursor.as_deref(), Some("900010"));
         assert_eq!(detail_gets(&server.requests), 0, "已有入站事实的退件不得再读详情");
+    }
+
+    /// MID 不随到达时间单调：玩家来信的 MID 可能不大于游标。本地没有入站事实时照常登记并读取
+    /// 详情，已有入站事实时不再读取（不变量 5）；只按游标取舍会让晚到的注册或投稿永久留在未读
+    /// 列表里，不处理也不告警。
+    #[tokio::test]
+    async fn late_player_mail_behind_cursor_is_read_until_recorded() {
+        let claim = MailPollClaim { cursor_value: Some("900010".to_owned()), ..poll_claim() };
+        let fetch = async |journal: &RecordingJournal, gateway: &MoogleMailGateway| {
+            gateway
+                .fetch_claimed(
+                    MoogleMailWorld::Main,
+                    10,
+                    Some(Instant::now() + Duration::from_secs(3)),
+                    journal,
+                    &claim,
+                    false,
+                )
+                .await
+        };
+
+        let server = fixture_server(SINGLE_DETAIL).await;
+        let gateway = fixture_gateway(&server).await;
+        let journal = RecordingJournal::new(&server, Vec::new(), false);
+        let page = fetch(&journal, &gateway).await.expect("游标之前的玩家来信应被读取");
+        assert_eq!(page.messages.len(), 1);
+        assert!(matches!(page.messages[0], MoogleMailPageMessage::Legacy(_)));
+        // 交出的完成末项是来信自己的 MID；提交时游标只前进，不会被它拉回去。
+        assert_eq!(page.next_cursor.as_deref(), Some("900004"));
+        assert_eq!(*journal.detail_gets_at_stage.lock().expect("登记记录"), Some(0));
+        assert_eq!(detail_gets(&server.requests), 1);
+
+        let server = fixture_server(SINGLE_DETAIL).await;
+        let gateway = fixture_gateway(&server).await;
+        let mut journal = RecordingJournal::new(&server, Vec::new(), false);
+        journal.recorded = vec!["900004".to_owned()];
+        let page = fetch(&journal, &gateway).await.expect("已入站的来信不构成窗口");
+        assert!(page.messages.is_empty());
+        assert_eq!(page.next_cursor.as_deref(), Some("900010"));
+        assert_eq!(detail_gets(&server.requests), 0, "已有入站事实的来信不得再读详情");
     }
 
     fn error(category: MoogleMailErrorCategory) -> MoogleMailError {
