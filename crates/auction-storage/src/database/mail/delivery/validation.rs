@@ -261,6 +261,7 @@ mod tests {
             (MailNotificationTemplate::AuctionAssetsRejected, "auction_no_attachments"),
             (MailNotificationTemplate::AuctionNoAttachments, "auction_assets_rejected"),
             (MailNotificationTemplate::UserAssetsRejected, "registered"),
+            (MailNotificationTemplate::UnknownAssetsRejected, "user_assets_rejected"),
             (MailNotificationTemplate::AuctionEquipmentRejected, "unknown_reason"),
         ] {
             let command = table_command(template, MailDeliveryOrigin::MailIntake, code);

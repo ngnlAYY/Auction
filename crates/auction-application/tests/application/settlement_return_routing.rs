@@ -158,12 +158,15 @@ fn player_rts_subject_is_not_settlement_return_evidence() {
     let subject = format!("[RTS] Auction payment request [{OBLIGATION_ID}]");
     let decision =
         process(&service, returned_mail("BuyerPlayer", &subject)).expect("未知邮件按原路径收口");
-    // 玩家不能冒充系统发件人：带资产的同名主题按未知邮件整封退回，不形成退件证据。
+    // 玩家不能冒充系统发件人：带资产的同名主题按未知邮件整封退回并回信说明，不形成退件证据。
     assert_eq!(
         (decision.mail_kind.as_str(), decision.decision_code.as_str()),
         ("unknown", "unknown_assets_rejected")
     );
-    assert_eq!(service.deliveries.operations(), [MailDeliveryOperation::Return]);
+    assert_eq!(
+        service.deliveries.operations(),
+        [MailDeliveryOperation::Return, MailDeliveryOperation::Send]
+    );
 }
 
 #[test]
@@ -256,8 +259,9 @@ fn prefixless_settlement_subject_is_never_return_evidence() {
             "{sender}"
         );
     }
+    // 玩家来信退回并回信说明；系统发件人不是玩家，只退回、不回信。
     assert_eq!(
         service.deliveries.operations(),
-        [MailDeliveryOperation::Return, MailDeliveryOperation::Return]
+        [MailDeliveryOperation::Return, MailDeliveryOperation::Send, MailDeliveryOperation::Return,]
     );
 }

@@ -63,6 +63,7 @@ impl MailSendClass {
                 ("mail_intake", "auction_assets_rejected"),
                 ("mail_intake", "auction_no_attachments"),
                 ("mail_intake", "auction_equipment_rejected"),
+                ("mail_intake", "unknown_assets_rejected"),
                 ("mail_intake", "auction_submission_receipt"),
             ],
             // 只匹配付款提醒这一条纯通知；COD、交付、货款与退款等结算履约动作不在开关范围内，
@@ -191,11 +192,12 @@ mod tests {
 
     #[test]
     fn delivery_projection_covers_every_registered_template() {
-        let cases: [(&str, Option<&str>, Option<MailSendClass>); 12] = [
+        let cases: [(&str, Option<&str>, Option<MailSendClass>); 13] = [
             ("mail_intake", Some("register_key"), Some(MailSendClass::AccountReply)),
             ("mail_intake", Some("rebind_result"), Some(MailSendClass::AccountReply)),
             ("mail_intake", Some("user_assets_rejected"), Some(MailSendClass::AccountReply)),
             ("mail_intake", Some("auction_equipment_rejected"), Some(MailSendClass::IntakeReply)),
+            ("mail_intake", Some("unknown_assets_rejected"), Some(MailSendClass::IntakeReply)),
             ("mail_intake", Some("auction_submission_receipt"), Some(MailSendClass::IntakeReply)),
             (
                 "settlement_recovery_action",

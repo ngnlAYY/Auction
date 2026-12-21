@@ -29,7 +29,9 @@ Bot 通过 HentaiVerse 的 MoogleMail 与玩家交互：玩家寄来投稿、注
 | `rebind` | 改名后换绑账号 |
 | `rekey` | 轮换登录 key 并注销全部会话 |
 | 发件人恰为系统 `MoogleMail`，主题为 `[RTS] ` + `auction equipment delivery [<UUID>]`、`auction payment request [<UUID>]`、`auction seller payout [<UUID>]` 或 `auction buyer refund [<UUID>]` | 结算邮件被退回（退件），见[结算退件](#结算退件) |
-| 其他（含无前缀的结算主题与玩家自拟的 `[RTS] …` 主题） | 不含附件/Credits/COD：归档；含资产：整封退回 |
+| 其他（含无前缀的结算主题与玩家自拟的 `[RTS] …` 主题） | 不含附件/Credits/COD：归档；含资产：整封退回并回信说明（`unknown_assets_rejected`） |
+
+主题留空时游戏会把它自动填成附件名（多件时为“首件名称 and N item(s)”），这样的来信同样不是 `auction` 主题，按“其他”处理。说明信提示投稿主题必须写 `auction`，计入发件人的说明信上限；发件人是系统 `MoogleMail` 时只退回、不回信。
 
 ## 拍卖投稿
 
@@ -84,7 +86,7 @@ Bot 通过 HentaiVerse 的 MoogleMail 与玩家交互：玩家寄来投稿、注
 | `rekey` | 任意（不能带附件、Credits 或 COD） | 以发件人游戏名找到账号，在同一事务内轮换登录 key、注销该账号全部有效会话并回信新 key；未注册、被拉黑或身份冲突时回信说明。可在 Worker 配置中关闭该主题 |
 
 - `register` 与 `rekey` 各自按账号 24 小时只回信一次（窗口可配置）；同一窗口内更早的旧 key 仍无法登录，因为轮换命令本身已经提交。超出的请求照常记录命令与审计，但不再寄出 key 或说明信。
-- 说明信（`auction` 拒收/无附件说明、`rebind` 结果、`user_assets_rejected`）按发件人每 24 小时最多 10 封（窗口与上限可配置）；超出时只记录命令与审计，不寄说明信，但邮件附带的资产仍照常退回。
+- 说明信（`auction` 拒收/无附件说明、`rebind` 结果、`user_assets_rejected`、`unknown_assets_rejected`）按发件人每 24 小时最多 10 封（窗口与上限可配置）；超出时只记录命令与审计，不寄说明信，但邮件附带的资产仍照常退回。
 
 账户类邮件带资产时整封退回并回信说明（`user_assets_rejected`）。登录 key 只出现在回信中，系统只保存其摘要与加密信封；回信需要 `user_login_data_key`。
 
@@ -164,6 +166,7 @@ Admin “结算退件”页（`/settlement-returns`）按案件列出全部退�
 | `auction_assets_rejected` | 投稿邮件含 Credits、CoD 或非装备资产，整封退回 | 发件人游戏名 | MM | intake | `deliveries` outbox / delivery 循环 | 发件人 24 小时说明信上限（抑制）；退回动作独立执行 | 收件人、主题、退回邮件身份；正文无占位符 |
 | `auction_no_attachments` | `auction` 邮件事务内没有任何装备附件 | 发件人游戏名 | MM | intake | `deliveries` outbox / delivery 循环 | 发件人 24 小时说明信上限（抑制） | 收件人、主题；正文无占位符 |
 | `auction_equipment_rejected` | 装备校验失败（筛选规则、结构漂移、重复、已投递等） | 发件人游戏名 | MM | intake | `deliveries` outbox / delivery 循环 | 发件人 24 小时说明信上限（抑制）；退回动作独立执行 | 收件人、主题、原因码、退回邮件身份；占位符 `{reason_code}`/`{reason_text}`、`{next_steps}`、`{mail_reference}` |
+| `unknown_assets_rejected` | 主题不属于任何命令的来信携带附件、Credits 或 COD，整封退回（主题留空、被游戏自动填成附件名的投稿也在此列） | 发件人游戏名；系统发件人 `MoogleMail` 不回信 | MM | intake | `deliveries` outbox / delivery 循环 | 发件人 24 小时说明信上限（抑制）；退回动作独立执行 | 收件人、主题、退回邮件身份；正文无占位符 |
 | `auction_submission_receipt` | 拍卖投稿被接受（`accepted`）；整封投稿按原邮件合并为一封 | 发件人游戏名 | MM | intake | `deliveries` outbox / delivery 循环 | 原场次已开拍或撤场（auction 状态离开 `draft`/`preview`）时在 sending 围栏前退役（`auction_notice_invalidated`，原因 `auction_opened`）；正文超出 16 KiB 或投稿事实缺失时不创建 | 收件人、场次序号、每个 lot 的代码、装备名与起拍价；正文在创建时冻结 |
 | `auction_seller_summary` | 场次结算完成后，按卖方汇总该场全部成交与流拍 lot；每场每卖方一封 | 投稿时冻结的卖方游戏名 | MM（固定 main） | settlement | `deliveries` outbox / delivery 循环 | 冻结收件人已改名时在 sending 围栏前退役（`recipient_renamed`）；正文超出 16 KiB 时不创建；历史场次不回填 | 收件人、场次世界与期号、每个 lot 的代码、装备名与最终成交价、成交/流拍计数与合计；正文在创建时冻结 |
 | `isekai_season_reminder` | 已冻结赛季边界前 7 天内，收件人仍有未完成的 isekai 结算义务（`pending`/`prepared`/`enqueued`） | 义务收件人（游戏名或已登记用户名） | MM | settlement | `deliveries` outbox / delivery 循环 | 到达冻结赛季边界（`season_notice_invalidated`，原因 `season_boundary_passed`）、义务全部满足（原因 `season_reminder_resolved`）或收件人已改名时在 sending 围栏前退役；没有冻结边界时不创建 | 收件人、冻结赛季边界、未完成义务的 lot 代码、装备名、金额与种类；正文在创建时冻结 |

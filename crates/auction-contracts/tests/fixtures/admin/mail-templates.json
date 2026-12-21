@@ -45,6 +45,18 @@
       },
       {
         "allowed_placeholders": [],
+        "body": "Your message could not be processed.\n\nIts subject was not recognized, so a return has been\nrequested for everything attached to it.\n\nTo submit equipment for auction, attach it to a new\nmessage and set the subject to \"auction\".",
+        "customized": false,
+        "default_body": "Your message could not be processed.\n\nIts subject was not recognized, so a return has been\nrequested for everything attached to it.\n\nTo submit equipment for auction, attach it to a new\nmessage and set the subject to \"auction\".",
+        "key": "unknown_assets_rejected",
+        "required_placeholders": [],
+        "revision": 0,
+        "updated_at": null,
+        "updated_by": null,
+        "usable": true
+      },
+      {
+        "allowed_placeholders": [],
         "body": "Your account request was not accepted.\n\nAccount requests must not include equipment,\nCredits, other items or CoD.\n\nPlease resend your request without these assets.",
         "customized": false,
         "default_body": "Your account request was not accepted.\n\nAccount requests must not include equipment,\nCredits, other items or CoD.\n\nPlease resend your request without these assets.",

@@ -1175,6 +1175,7 @@ admin-error-invalid-mail-template = 템플릿 본문이 검증을 통과하지 �
 admin-runtime-template-auction-assets = 경매 메일: 자산 거부
 admin-runtime-template-no-attachments = 경매 메일: 첨부 없음
 admin-runtime-template-equipment-rejected = 경매 메일: 장비 거부
+admin-runtime-template-unknown-assets = 알 수 없는 메일: 자산 거부
 admin-runtime-template-user-assets = 사용자 메일: 자산 거부
 admin-runtime-template-register-key = 등록: Key 수신
 admin-runtime-template-register-result = 등록: 처리 결과

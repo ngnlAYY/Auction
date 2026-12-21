@@ -1175,6 +1175,7 @@ admin-error-invalid-mail-template = 範本正文未通過驗證。請檢查必�
 admin-runtime-template-auction-assets = 拍賣郵件：資產遭拒
 admin-runtime-template-no-attachments = 拍賣郵件：沒有附件
 admin-runtime-template-equipment-rejected = 拍賣郵件：裝備遭拒
+admin-runtime-template-unknown-assets = 未知郵件：資產遭拒
 admin-runtime-template-user-assets = 使用者郵件：資產遭拒
 admin-runtime-template-register-key = 註冊：收到 Key
 admin-runtime-template-register-result = 註冊：處理結果

@@ -19,7 +19,7 @@ use crate::ports::mail::{
     MailUserRegisterCommand, MailUserRekeyCommand, MailUserResultCode,
 };
 use crate::ports::settlement::{
-    parse_returned_settlement_body, system_returned_settlement_obligation_id,
+    SYSTEM_RETURN_SENDER, parse_returned_settlement_body, system_returned_settlement_obligation_id,
 };
 
 /// 旧路由的中间结果；未知邮件由调用方决定继续 `process_unknown` 还是交给寄售候选。
@@ -371,12 +371,31 @@ where
         }
         let attachment_ids = message.sorted_attachment_ids();
         let attachment_count = attachment_ids.len();
-        let delivery_id = self.enqueue_return(&message, attachment_ids).await?;
+        let return_id = self.enqueue_return(&message, attachment_ids).await?;
+        // 主题留空时游戏会把它自动填成附件名，发件人并不知道投稿主题必须是 `auction`；只退不
+        // 说明，同一封信会被原样重寄。说明信受发件人预算限制，资产照常退回。系统发件人不是
+        // 玩家，不向它回信。
+        let notice_id = if message.sender == SYSTEM_RETURN_SENDER {
+            None
+        } else {
+            self.enqueue_explanation(
+                &message,
+                MailNotificationTemplate::UnknownAssetsRejected,
+                "unknown_assets_rejected",
+            )
+            .await?
+        };
+        let mut delivery_ids = vec![return_id];
+        delivery_ids.extend(notice_id);
         decision(
             "unknown",
             MailIntakeStatus::Rejected,
             "unknown_assets_rejected",
-            json!({ "attachment_count": attachment_count, "delivery_ids": [delivery_id] }),
+            json!({
+                "attachment_count": attachment_count,
+                "delivery_ids": delivery_ids,
+                "notice_suppressed": notice_id.is_none(),
+            }),
         )
     }
 

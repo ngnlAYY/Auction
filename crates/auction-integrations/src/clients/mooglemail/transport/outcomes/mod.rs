@@ -208,6 +208,10 @@ pub(crate) fn render_notification(
                 )?,
             ))
         }
+        ("unknown_assets_rejected", "unknown_assets_rejected") => Some((
+            "Auction mail returned".to_owned(),
+            templates.render("unknown_assets_rejected", &[])?,
+        )),
         ("user_assets_rejected", "user_assets_rejected") => Some((
             "Account mail rejected".to_owned(),
             templates.render("user_assets_rejected", &[])?,
@@ -427,6 +431,23 @@ mod tests {
         assert_eq!(subject, "Auction mail rejected");
         assert!(body.contains("already registered"), "{body}");
         assert!(body.contains("main:7000002"), "{body}");
+    }
+
+    #[test]
+    fn unknown_assets_rejection_renders_with_the_real_template() {
+        let templates = MoogleMailNotificationTemplates::default();
+        let (subject, body) = render_notification(
+            &templates,
+            "unknown_assets_rejected",
+            "unknown_assets_rejected",
+            None,
+            "seller01",
+            "main",
+            "7000003",
+        )
+        .expect("未知主题退回说明必须能渲染");
+        assert_eq!(subject, "Auction mail returned");
+        assert!(body.contains("subject to \"auction\""), "{body}");
     }
 
     #[test]

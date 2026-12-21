@@ -1116,6 +1116,7 @@ admin-error-invalid-mail-template = The template body was rejected. Check the re
 admin-runtime-template-auction-assets = Auction mail: assets rejected
 admin-runtime-template-no-attachments = Auction mail: no attachments
 admin-runtime-template-equipment-rejected = Auction mail: equipment rejected
+admin-runtime-template-unknown-assets = Unrecognized mail: assets rejected
 admin-runtime-template-user-assets = User mail: assets rejected
 admin-runtime-template-register-key = Registration: key received
 admin-runtime-template-register-result = Registration: result
