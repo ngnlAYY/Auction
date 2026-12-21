@@ -25,6 +25,13 @@ pub struct AdminRuntimeMailTemplatesConfig {
     pub auction_no_attachments: String,
     /// 原因至少保留 `{reason_code}` 或 `{reason_text}`；另支持 `{next_steps}`、`{mail_reference}`。
     pub auction_equipment_rejected: String,
+    /// 未知主题来信带资产被整封退回时的说明；正文不接受占位符。
+    ///
+    /// 不参与序列化：本类型同时是 runtime 文档里不再生效的历史模板区块，回退到的旧程序以
+    /// `deny_unknown_fields` 读取该区块，写入新键会让旧程序拒绝加载整份文件。跳过后区块形状、
+    /// 文档指纹与 durable 命令摘要都不变；反序列化时取容器默认值，即内置默认正文。
+    #[serde(skip)]
+    pub unknown_assets_rejected: String,
     pub user_assets_rejected: String,
     /// 注册成功或恢复成功时发送登录 key；要求 `{login_key}`、`{username}`。
     pub register_key: String,
@@ -93,10 +100,11 @@ impl MailTemplateError {
 
 impl AdminRuntimeMailTemplatesConfig {
     /// 闭集内的全部模板键，顺序与 [`Self::entries`] 一致；键名即渲染入口与数据库修订的身份。
-    pub const KEYS: [&'static str; 18] = [
+    pub const KEYS: [&'static str; 19] = [
         "auction_assets_rejected",
         "auction_no_attachments",
         "auction_equipment_rejected",
+        "unknown_assets_rejected",
         "user_assets_rejected",
         "register_key",
         "register_result",
@@ -115,11 +123,12 @@ impl AdminRuntimeMailTemplatesConfig {
     ];
 
     /// 按固定闭集顺序返回 `(模板键, 正文)`；键名即 Worker 渲染入口。
-    pub fn entries(&self) -> [(&'static str, &str); 18] {
+    pub fn entries(&self) -> [(&'static str, &str); 19] {
         [
             ("auction_assets_rejected", &self.auction_assets_rejected),
             ("auction_no_attachments", &self.auction_no_attachments),
             ("auction_equipment_rejected", &self.auction_equipment_rejected),
+            ("unknown_assets_rejected", &self.unknown_assets_rejected),
             ("user_assets_rejected", &self.user_assets_rejected),
             ("register_key", &self.register_key),
             ("register_result", &self.register_result),
@@ -149,6 +158,7 @@ impl AdminRuntimeMailTemplatesConfig {
             "auction_assets_rejected" => &mut self.auction_assets_rejected,
             "auction_no_attachments" => &mut self.auction_no_attachments,
             "auction_equipment_rejected" => &mut self.auction_equipment_rejected,
+            "unknown_assets_rejected" => &mut self.unknown_assets_rejected,
             "user_assets_rejected" => &mut self.user_assets_rejected,
             "register_key" => &mut self.register_key,
             "register_result" => &mut self.register_result,

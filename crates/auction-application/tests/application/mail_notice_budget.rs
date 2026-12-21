@@ -6,12 +6,13 @@ use std::sync::{Arc, Mutex};
 
 use auction_application::core::{ApplicationError, ApplicationFuture, RequestHash};
 use auction_application::mail::{
-    MailLoginKeyEnvelope, MailLoginKeyIssue, MailLoginKeyIssuer, MailMessage,
-    MailNotificationTemplate, MailProcessor, MailProcessorService, MailReplyPolicy,
-    MailReplyPolicySource, MailUserCommandKind, MailUserPort, MailUserRebindCommand,
-    MailUserRegisterCommand, MailUserRekeyCommand, MailUserRekeyWrite, MailUserResult,
-    MailUserResultCode, MailUserStore,
+    MailDeliveryOperation, MailEquipmentAttachment, MailLoginKeyEnvelope, MailLoginKeyIssue,
+    MailLoginKeyIssuer, MailMessage, MailNotificationTemplate, MailProcessor, MailProcessorService,
+    MailReplyPolicy, MailReplyPolicySource, MailUserCommandKind, MailUserPort,
+    MailUserRebindCommand, MailUserRegisterCommand, MailUserRekeyCommand, MailUserRekeyWrite,
+    MailUserResult, MailUserResultCode, MailUserStore,
 };
+use auction_domain::EquipmentKey;
 use uuid::Uuid;
 
 use crate::support::mail_doubles::{
@@ -175,9 +176,68 @@ fn suppressed_explanation_keeps_the_asset_return_without_the_notice() {
     assert_eq!(decision.decision_code, "user_assets_rejected");
     let commands = service.deliveries.recorded();
     assert_eq!(commands.len(), 1, "退回操作必须仍然入队");
-    assert_eq!(commands[0].operation, auction_application::mail::MailDeliveryOperation::Return);
+    assert_eq!(commands[0].operation, MailDeliveryOperation::Return);
     assert_eq!(decision.metadata["notice_suppressed"], true);
     assert_eq!(decision.metadata["delivery_ids"].as_array().map(Vec::len), Some(1));
+}
+
+/// 主题留空时游戏把它自动填成附件名，这类投稿按未知邮件整封退回。
+fn blank_subject_submission(sender: &str) -> MailMessage {
+    let mut mail = message("Legendary Ethereal Rapier of Slaughter", sender, 0);
+    mail.attachments = vec![MailEquipmentAttachment {
+        external_equipment_id: "424242".to_owned(),
+        key: EquipmentKey::new("0123456789").unwrap(),
+    }];
+    mail.returnable = true;
+    mail
+}
+
+/// 回归：未知主题带资产的来信只退回、不说明，发件人不知道投稿主题必须是 `auction`，只会
+/// 原样重寄。退回与说明各自入队，说明信计入发件人的说明信预算。
+#[test]
+fn unknown_subject_with_assets_is_returned_with_an_explanation() {
+    let service = service(false);
+    let decision = run(&service, blank_subject_submission("BlankSubjectSeller"));
+
+    assert_eq!(decision.mail_kind, "unknown");
+    assert_eq!(decision.decision_code, "unknown_assets_rejected");
+    let commands = service.deliveries.recorded();
+    assert_eq!(commands.len(), 2);
+    assert_eq!(commands[0].operation, MailDeliveryOperation::Return);
+    assert_eq!(commands[0].attachment_ids, ["424242"]);
+    assert_eq!(commands[1].operation, MailDeliveryOperation::Send);
+    assert_eq!(commands[1].template, Some(MailNotificationTemplate::UnknownAssetsRejected));
+    assert_eq!(commands[1].result_code.as_deref(), Some("unknown_assets_rejected"));
+    assert_eq!(commands[1].recipient, "BlankSubjectSeller");
+    assert!(commands[1].attachment_ids.is_empty());
+    let limit = service.deliveries.limits().last().copied().expect("说明信预算");
+    assert!(limit.templates.contains(&"unknown_assets_rejected"));
+    assert_eq!(decision.metadata["attachment_count"], 1);
+    assert_eq!(decision.metadata["notice_suppressed"], false);
+    assert_eq!(decision.metadata["delivery_ids"].as_array().map(Vec::len), Some(2));
+}
+
+#[test]
+fn suppressed_unknown_explanation_keeps_the_asset_return() {
+    let service = service(true);
+    let decision = run(&service, blank_subject_submission("BlankSubjectSeller"));
+
+    assert_eq!(decision.decision_code, "unknown_assets_rejected");
+    assert_eq!(service.deliveries.operations(), [MailDeliveryOperation::Return]);
+    assert_eq!(decision.metadata["notice_suppressed"], true);
+    assert_eq!(decision.metadata["delivery_ids"].as_array().map(Vec::len), Some(1));
+}
+
+/// 系统发件人不是玩家：带资产的未知系统来信只退回，不向它寄说明信，也不占用预算。
+#[test]
+fn unknown_system_mail_with_assets_gets_no_explanation() {
+    let service = service(false);
+    let decision = run(&service, blank_subject_submission("MoogleMail"));
+
+    assert_eq!(decision.decision_code, "unknown_assets_rejected");
+    assert_eq!(service.deliveries.operations(), [MailDeliveryOperation::Return]);
+    assert!(service.deliveries.limits().is_empty());
+    assert_eq!(decision.metadata["notice_suppressed"], true);
 }
 
 #[test]

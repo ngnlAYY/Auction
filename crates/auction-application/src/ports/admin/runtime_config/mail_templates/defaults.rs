@@ -2,6 +2,27 @@
 
 use super::AdminRuntimeMailTemplatesConfig;
 
+/// 未知主题来信带资产被整封退回时的说明：退回动作独立入队，说明信可能先到。
+const UNKNOWN_ASSETS_REJECTED: &str = concat!(
+    "Your message could not be processed.\n",
+    "\n",
+    "Its subject was not recognized, so a return has been\n",
+    "requested for everything attached to it.\n",
+    "\n",
+    "To submit equipment for auction, attach it to a new\n",
+    "message and set the subject to \"auction\".",
+);
+
+/// 账号类来信带资产被整封退回时的说明。
+const USER_ASSETS_REJECTED: &str = concat!(
+    "Your account request was not accepted.\n",
+    "\n",
+    "Account requests must not include equipment,\n",
+    "Credits, other items or CoD.\n",
+    "\n",
+    "Please resend your request without these assets.",
+);
+
 impl Default for AdminRuntimeMailTemplatesConfig {
     fn default() -> Self {
         Self {
@@ -39,15 +60,8 @@ impl Default for AdminRuntimeMailTemplatesConfig {
                 "Original mail reference: {mail_reference}",
             )
             .to_owned(),
-            user_assets_rejected: concat!(
-                "Your account request was not accepted.\n",
-                "\n",
-                "Account requests must not include equipment,\n",
-                "Credits, other items or CoD.\n",
-                "\n",
-                "Please resend your request without these assets.",
-            )
-            .to_owned(),
+            unknown_assets_rejected: UNKNOWN_ASSETS_REJECTED.to_owned(),
+            user_assets_rejected: USER_ASSETS_REJECTED.to_owned(),
             register_key: concat!(
                 "Your HV-Auction login key is ready.\n",
                 "\n",

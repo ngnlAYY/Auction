@@ -188,6 +188,21 @@ fn oversized_lot_watch_template_body_is_rejected() {
     );
 }
 
+/// runtime 文档的历史模板区块由回退到的旧程序以 `deny_unknown_fields` 读取，区块里不能出现
+/// 模板迁入数据库之后才新增的键；读回时这些键取内置默认正文。
+#[test]
+fn legacy_runtime_block_omits_keys_added_after_templates_moved_to_the_database() {
+    let templates = AdminRuntimeMailTemplatesConfig::default();
+    let block = serde_json::to_value(&templates).expect("序列化历史区块");
+    let fields = block.as_object().expect("历史区块是对象");
+    assert!(!fields.contains_key("unknown_assets_rejected"));
+    assert_eq!(fields.len(), AdminRuntimeMailTemplatesConfig::KEYS.len() - 1);
+    let restored: AdminRuntimeMailTemplatesConfig =
+        serde_json::from_value(block).expect("读回历史区块");
+    assert_eq!(restored, templates);
+    assert!(!restored.unknown_assets_rejected.is_empty());
+}
+
 #[test]
 fn key_list_matches_the_entries_and_setter_covers_every_key() {
     let mut templates = AdminRuntimeMailTemplatesConfig::default();

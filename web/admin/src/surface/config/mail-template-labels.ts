@@ -54,6 +54,8 @@ export function templateLabel(key: string): string {
       return t("admin-runtime-template-no-attachments");
     case "auction_equipment_rejected":
       return t("admin-runtime-template-equipment-rejected");
+    case "unknown_assets_rejected":
+      return t("admin-runtime-template-unknown-assets");
     case "user_assets_rejected":
       return t("admin-runtime-template-user-assets");
     case "register_key":

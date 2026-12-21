@@ -1175,6 +1175,7 @@ admin-error-invalid-mail-template = テンプレート本文が検証を通過�
 admin-runtime-template-auction-assets = オークションメール：資産拒否
 admin-runtime-template-no-attachments = オークションメール：添付なし
 admin-runtime-template-equipment-rejected = オークションメール：装備拒否
+admin-runtime-template-unknown-assets = 不明なメール：資産拒否
 admin-runtime-template-user-assets = ユーザーメール：資産拒否
 admin-runtime-template-register-key = 登録：Key 受領
 admin-runtime-template-register-result = 登録：処理結果

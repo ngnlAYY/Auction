@@ -1116,6 +1116,7 @@ admin-error-invalid-mail-template = 模板正文未通过校验。请检查必�
 admin-runtime-template-auction-assets = 拍卖邮件：资产被拒绝
 admin-runtime-template-no-attachments = 拍卖邮件：没有附件
 admin-runtime-template-equipment-rejected = 拍卖邮件：装备被拒绝
+admin-runtime-template-unknown-assets = 未知邮件：资产被拒绝
 admin-runtime-template-user-assets = 用户邮件：资产被拒绝
 admin-runtime-template-register-key = 注册：收到 Key
 admin-runtime-template-register-result = 注册：处理结果

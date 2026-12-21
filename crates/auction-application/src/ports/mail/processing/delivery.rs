@@ -57,6 +57,8 @@ auction_domain::closed_enum! {
         AuctionAssetsRejected => "auction_assets_rejected",
         AuctionNoAttachments => "auction_no_attachments",
         AuctionEquipmentRejected => "auction_equipment_rejected",
+        /// 未知主题来信带资产被整封退回时的说明；退回动作独立入队。
+        UnknownAssetsRejected => "unknown_assets_rejected",
         /// 投稿接收回执：整封投稿按原邮件合并，正文在录入事务完成后冻结。
         AuctionSubmissionReceipt => "auction_submission_receipt",
         /// 卖方成交与流拍汇总：正文在结算事实确定后冻结，每场每卖方一封。
@@ -98,6 +100,10 @@ impl MailNotificationTemplate {
             Self::AuctionEquipmentRejected => MailNotificationBinding::plain(
                 MailDeliveryOrigin::MailIntake,
                 EQUIPMENT_REJECTION_RESULT_CODES,
+            ),
+            Self::UnknownAssetsRejected => MailNotificationBinding::plain(
+                MailDeliveryOrigin::MailIntake,
+                &["unknown_assets_rejected"],
             ),
             Self::AuctionSubmissionReceipt => MailNotificationBinding {
                 body: MailNotificationField::Required,
@@ -359,6 +365,7 @@ pub const EXPLANATION_NOTICE_TEMPLATES: &[&str] = &[
     "auction_assets_rejected",
     "auction_no_attachments",
     "auction_equipment_rejected",
+    "unknown_assets_rejected",
     "user_assets_rejected",
     "rebind_result",
 ];

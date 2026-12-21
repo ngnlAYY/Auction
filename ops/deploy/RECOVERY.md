@@ -274,6 +274,16 @@ df -h /var/lib/auction/wal-staging
 
 手工换回旧程序同样只换三个角色：显式设置 `[readiness] migration_compatibility_mode = "compatible"` 并保留能识别当前数据库的新版 CLI；默认 shadow 不放宽。
 
+兼容登记只描述表结构，不覆盖新程序写入的、旧程序闭集之外的取值：`deliveries` 里模板键旧程序不认识的行，会让旧程序的资产冲突门无法证明它与目标装备无关，对所有装备一律判冲突（`Unproven`），成交后的内部履约与装备损失处置全部停住，直到换回认识它的程序；`rollback` 的门禁查不出这种情况。0.1.16 及更早的程序不认识 `unknown_assets_rejected`（未知主题带资产来信的退回说明，见[docs/guide/mail-flows.md](../../docs/guide/mail-flows.md)），换回这些版本前先在只读事务里确认下面的计数为 0，非零时不要换回，改为修复后前进：
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout = '5s';
+SET LOCAL lock_timeout = '1s';
+SELECT count(*) FROM public.deliveries WHERE payload_template = 'unknown_assets_rejected';
+ROLLBACK;
+```
+
 迁移只向前，不执行 down。令 `E` 为目标旧程序内嵌最高版本、`D` 为当前库最高版本，只核对跨越的 `(E,D]`：
 
 | 区间事实 | 可用路径 |
