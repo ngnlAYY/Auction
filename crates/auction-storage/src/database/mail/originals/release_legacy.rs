@@ -4,7 +4,6 @@ use auction_application::consignment::DepositBusinessRejection;
 use auction_application::core::lower_hex;
 use auction_application::settlement::SYSTEM_RETURN_SENDER;
 use auction_domain::consignment::deposit::{EnvelopeItemKind, LegacyReturnEvidence};
-use auction_domain::consignment::settlement_world_code;
 use auction_domain::valid_text;
 use auction_time::Timestamp;
 use serde_json::{Value, json};
@@ -29,7 +28,7 @@ pub(super) async fn ensure_legacy_inbound(
 ) -> Result<Uuid, WriteError> {
     let key = &quarantine.mail_key;
     let external_mid = key.external_mid();
-    let world_id = settlement_world_code(key.world());
+    let world_id = key.world().as_str();
     // 物理邮件身份是 (world, external_mid)，与 mailbox_key 无关；先取 advisory 锁，
     // 避免两个不同邮箱键在缺少既有行时同时插入。
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")

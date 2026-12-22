@@ -431,7 +431,7 @@ async fn persist_release(
     )
     .bind(release_id)
     .bind(quarantine.mail_key.authenticated_bot_uid())
-    .bind(auction_domain::consignment::settlement_world_code(quarantine.mail_key.world()))
+    .bind(quarantine.mail_key.world().as_str())
     .bind(quarantine.mail_key.external_mid())
     .bind(quarantine.quarantine_id)
     .bind(i64::try_from(quarantine.version)?)

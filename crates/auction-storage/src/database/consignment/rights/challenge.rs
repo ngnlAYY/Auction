@@ -18,7 +18,6 @@ use auction_application::consignment::{
 use auction_domain::consignment::rights::{
     CHALLENGE_CODE_ENTROPY_BYTES, CHALLENGE_TTL, ChallengeCode, ChallengeState, MAX_FAILED_ATTEMPTS,
 };
-use auction_domain::consignment::settlement_world_code;
 use auction_time::Timestamp;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -57,7 +56,7 @@ impl PgRightsStore {
         &self,
         command: &LocateRightCommand,
     ) -> Result<ChallengeIssued, RightsStoreError> {
-        let world = settlement_world_code(command.world);
+        let world = command.world.as_str();
         let request = IssueRequest {
             key: browser_key(
                 command.command_id.as_uuid(),
@@ -192,7 +191,7 @@ async fn issue(
     let mac = crypto.mac(aad, &code)?;
     let sealed = crypto.seal(&code, aad)?;
     let (world, name) = match (&target, request.lookup) {
-        (Some(right), _) => (settlement_world_code(right.world), right.frozen_identity.as_str()),
+        (Some(right), _) => (right.world.as_str(), right.frozen_identity.as_str()),
         (None, Lookup::Identity { world, name }) => (world, name),
         (None, Lookup::Locator(_)) => ("main", ""),
     };
@@ -214,7 +213,7 @@ async fn issue(
         kind: request.notice_kind,
         challenge_id,
         right_id: right.right_id,
-        world_id: settlement_world_code(right.world),
+        world_id: right.world.as_str(),
         frozen_identity: right.frozen_identity.clone(),
         sealed,
     });

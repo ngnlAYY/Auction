@@ -5,7 +5,8 @@ use auction_application::consignment::{
     CreateCommentReceipt, CreateCommentRejection, INTERACTION_RESULT_COMMENT_RECEIVED,
     format_comment_received_body,
 };
-use auction_domain::consignment::{CommentGuestName, ListingState, parse_settlement_world};
+use auction_domain::World;
+use auction_domain::consignment::{CommentGuestName, ListingState};
 use auction_domain::{ConsignmentListingId, UserId};
 use auction_time::Timestamp;
 use serde_json::json;
@@ -183,7 +184,7 @@ pub(super) async fn create_comment_in_tx(
         .await;
     }
 
-    let world = parse_settlement_world(current.identity.equipment.world_id())
+    let world = World::from_name(current.identity.equipment.world_id())
         .ok_or_else(|| WriteError::invariant("consignment_comment_world"))?;
     let readiness = mail_readiness(tx.connection(), world).await?;
     if let Some(readiness) = readiness

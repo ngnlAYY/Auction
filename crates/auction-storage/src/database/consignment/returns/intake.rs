@@ -8,7 +8,6 @@ use auction_domain::consignment::dispatch::AttemptKey;
 use auction_domain::consignment::returns::{
     ExistingIntake, KFinalDisposition, ReturnIntakeFacts, ReturnLeg, RtsOrigin,
 };
-use auction_domain::consignment::settlement_world_code;
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::{PgConnection, Row};
@@ -264,7 +263,7 @@ pub(super) async fn read_origin(
          WHERE binding.delivery_id = $1 AND binding.world_id = $2",
     )
     .bind(delivery_id)
-    .bind(settlement_world_code(key.world()))
+    .bind(key.world().as_str())
     .fetch_all(&mut *connection)
     .await?;
     // 同一轮投递在该世界恰有一个已绑定的 Sent MID，才能指认“被退回的是哪一封”。

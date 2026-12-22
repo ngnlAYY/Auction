@@ -17,9 +17,10 @@ use auction_application::consignment::{
 };
 use auction_application::delivery::DeliverySendExpectation;
 use auction_application::settlement::{CodLeg, DispatchFreeze, ReceiptKey};
+use auction_domain::World;
 use auction_domain::consignment::dispatch::{AttemptKey, DispatchRoundKey, EvidenceCategory};
 use auction_domain::consignment::funding::FundingMode;
-use auction_domain::consignment::{ListingPrice, ListingQuote, parse_settlement_world};
+use auction_domain::consignment::{ListingPrice, ListingQuote};
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -176,7 +177,7 @@ async fn collection(
         "seller_payout" | "buyer_refund" => CollectionLeg::Cash,
         _ => return Ok(None),
     };
-    let Some(send_world) = parse_settlement_world(row.try_get::<&str, _>("send_world")?) else {
+    let Some(send_world) = World::from_name(row.try_get::<&str, _>("send_world")?) else {
         return Ok(None);
     };
     // 冻结 Send 身份由起写事务写入；形状不符说明事实被改坏，失败关闭而不是猜测观察目标。
@@ -275,7 +276,7 @@ async fn certify_facts(
     let Some(activation) = row.try_get::<Option<&[u8]>, _>("activation_request_digest")? else {
         return Ok(None);
     };
-    let Some(world) = parse_settlement_world(row.try_get::<&str, _>("world_id")?) else {
+    let Some(world) = World::from_name(row.try_get::<&str, _>("world_id")?) else {
         return Ok(None);
     };
     let Some(mode) = FundingMode::from_name(row.try_get::<&str, _>("funding_mode")?) else {

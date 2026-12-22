@@ -22,7 +22,8 @@ use auction_application::consignment::{
     RepriceV2Command, RepriceV2Outcome, RepriceV2Store,
 };
 use auction_application::settlement::ConsignmentFundingPreflight;
-use auction_domain::consignment::{ConsignmentSalePolicy, parse_settlement_world};
+use auction_domain::World;
+use auction_domain::consignment::ConsignmentSalePolicy;
 
 pub use self::content::{
     FirstDispatchContent, FirstDispatchContentSource, FirstDispatchRequest,
@@ -103,7 +104,7 @@ impl PurchaseRepository {
         // 读取失败留到锁内真正需要事实时才失败，使同命令 ID 的重放与命令冲突不受预检可用性影响。
         let funding = match identity
             .as_ref()
-            .and_then(|identity| parse_settlement_world(identity.equipment.world_id()))
+            .and_then(|identity| World::from_name(identity.equipment.world_id()))
         {
             Some(world) => Some(self.preflight.preflight(world).await),
             None => None,

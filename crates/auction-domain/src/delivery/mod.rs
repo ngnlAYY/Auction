@@ -14,9 +14,7 @@ use crate::text::{valid_positive_decimal, valid_text};
 mod original;
 mod status;
 
-pub use original::{
-    OriginalMailKey, OriginalMailKeyError, parse_settlement_world, settlement_world_code,
-};
+pub use original::{OriginalMailKey, OriginalMailKeyError};
 pub use status::DeliveryStatus;
 
 /// 预检退役中解除失败计数的失败码之一：关注提醒失去资格。

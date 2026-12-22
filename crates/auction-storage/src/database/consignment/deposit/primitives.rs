@@ -3,9 +3,7 @@
 //! 这里只放不携带业务决定的读取和纯投影构造；预约、整封接受、代管控制与季任务的
 //! 具体事务分别留在自己的叶子。
 
-use auction_domain::consignment::{
-    ListingReason, ListingSnapshot, ListingState, ListingVersion, settlement_world_code,
-};
+use auction_domain::consignment::{ListingReason, ListingSnapshot, ListingState, ListingVersion};
 use auction_domain::{UserId, World};
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
@@ -96,7 +94,7 @@ pub(crate) async fn mail_readiness(
          JOIN public.mail_evidence_sessions s ON s.id = r.session_id
          WHERE r.world_id = $1",
     )
-    .bind(settlement_world_code(world))
+    .bind(world.as_str())
     .fetch_optional(connection)
     .await?
     else {

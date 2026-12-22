@@ -12,7 +12,6 @@ use auction_application::consignment::{
 use auction_domain::consignment::rights::{
     RightAction, RightKind, RightTarget, RightView, SessionDigest,
 };
-use auction_domain::consignment::{parse_settlement_world, settlement_world_code};
 use auction_domain::{CommandId, World};
 use auction_time::Timestamp;
 use serde_json::json;
@@ -46,7 +45,7 @@ impl RightRow {
 
     /// 冻结身份摘要：世界与身份文本的域分隔 SHA-256，参与挑战 AAD。
     pub(super) fn identity_digest(&self) -> [u8; 32] {
-        identity_digest(settlement_world_code(self.world), &self.frozen_identity)
+        identity_digest(self.world.as_str(), &self.frozen_identity)
     }
 }
 
@@ -92,7 +91,7 @@ pub(super) fn parse_kind(text: &str) -> Option<RightKind> {
 
 fn map_row(row: &PgRow) -> Result<RightRow, TxError> {
     let kind = parse_kind(row.try_get("kind")?).ok_or_else(corrupt)?;
-    let world = parse_settlement_world(row.try_get("world_id")?).ok_or_else(corrupt)?;
+    let world = World::from_name(row.try_get("world_id")?).ok_or_else(corrupt)?;
     let contract: Option<Uuid> = row.try_get("contract_id")?;
     let position: Option<Uuid> = row.try_get("position_id")?;
     let target = match (contract, position) {

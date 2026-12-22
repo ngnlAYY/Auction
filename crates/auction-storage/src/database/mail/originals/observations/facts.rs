@@ -129,8 +129,7 @@ pub(super) fn derived_facts_json(
         "asset_count": observation.asset_count,
         "items": observation.items.iter().map(|item| json!({
             "ordinal": item.ordinal,
-            "world": auction_domain::consignment::settlement_world_code(
-                item.world.unwrap_or(world)),
+            "world": item.world.unwrap_or(world).as_str(),
             "tradeable": item.tradeable,
             "history_ok": item.history_ok,
         })).collect::<Vec<_>>(),
@@ -256,7 +255,7 @@ pub(super) fn parse_derived_facts(value: &Value) -> Result<DerivedFacts, WriteEr
                 world: item
                     .get("world")
                     .and_then(Value::as_str)
-                    .and_then(auction_domain::consignment::parse_settlement_world)
+                    .and_then(World::from_name)
                     .ok_or_else(|| WriteError::invariant("consignment_derived_item_world"))?,
                 tradeable: item
                     .get("tradeable")

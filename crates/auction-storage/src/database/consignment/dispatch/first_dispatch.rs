@@ -10,9 +10,7 @@ use auction_application::core::lower_hex;
 use auction_domain::consignment::dispatch::{
     DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref, dispatch_round_id,
 };
-use auction_domain::consignment::{
-    ConsignmentContract, ConsignmentObligationGraph, settlement_world_code,
-};
+use auction_domain::consignment::{ConsignmentContract, ConsignmentObligationGraph};
 use auction_domain::{DeliveryId, SettlementObligationKind, legacy_natural_key_uuid};
 use serde_json::{Value, json};
 use sqlx::Postgres;
@@ -51,7 +49,7 @@ pub(super) fn round_delivery_ids(round_id: Uuid) -> (Uuid, Uuid) {
 pub(super) fn send_payload(frozen: &FrozenDispatchIdentity) -> Value {
     json!({
         "operation": "send",
-        "world": settlement_world_code(frozen.world),
+        "world": frozen.world.as_str(),
         "template": frozen.template,
         "subject": frozen.subject,
         "credits": frozen.credits,
@@ -142,7 +140,7 @@ pub(super) async fn insert_first_round(
     .fetch_optional(&mut **tx)
     .await?
     .ok_or_else(|| WriteError::invariant("consignment_dispatch_fulfillment_missing"))?;
-    if dispatch_world != settlement_world_code(frozen.world) {
+    if dispatch_world != frozen.world.as_str() {
         return Err(ConsignmentError::InvalidDepositRequest.into());
     }
 

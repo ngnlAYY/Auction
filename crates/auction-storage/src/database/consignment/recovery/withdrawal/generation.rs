@@ -7,11 +7,11 @@
 
 use std::sync::Arc;
 
+use auction_domain::World;
 use auction_domain::consignment::deposit::PositionState;
 use auction_domain::consignment::recovery::CurrentGeneration;
 use auction_domain::consignment::{
     ConsignmentContract, ConsignmentContractCore, WithdrawalTerms, build_consignment_obligations,
-    parse_settlement_world,
 };
 use auction_domain::{CommandId, ConsignmentContractId, UserId, legacy_natural_key_uuid};
 use auction_time::Timestamp;
@@ -247,7 +247,7 @@ async fn bind_withdrawal_inner(
     let Some(frozen_seller_identity) = seller_identity else {
         return Err(WriteError::invariant("consignment_withdrawal_seller_missing"));
     };
-    let world = parse_settlement_world(input.world_id)
+    let world = World::from_name(input.world_id)
         .ok_or_else(|| WriteError::invariant("consignment_withdrawal_world"))?;
     let contract_id = ConsignmentContractId::from_uuid(legacy_natural_key_uuid(
         WITHDRAWAL_CONTRACT_ID_NAMESPACE,

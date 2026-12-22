@@ -111,9 +111,7 @@ impl ReservationStore for FakeDepositStore {
                         listing_id: command.listing_id,
                         seller_user_id: command.seller_user_id,
                         canonical_eid: listing.canonical_eid.clone(),
-                        world_id: auction_domain::consignment::settlement_world_code(
-                            state.authenticated_world,
-                        ),
+                        world_id: state.authenticated_world.as_str(),
                         token,
                         expires_at,
                         state: ReservationState::Active,

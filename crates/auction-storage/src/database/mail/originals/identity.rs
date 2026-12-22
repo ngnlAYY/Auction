@@ -104,7 +104,7 @@ impl<'a> MailKeyColumns<'a> {
     pub(crate) fn from_key(key: &'a OriginalMailKey) -> Self {
         Self {
             bot_uid: key.authenticated_bot_uid(),
-            world_id: auction_domain::consignment::settlement_world_code(key.world()),
+            world_id: key.world().as_str(),
             external_mid: key.external_mid(),
         }
     }
@@ -112,8 +112,7 @@ impl<'a> MailKeyColumns<'a> {
 
 /// 解析世界码；未知值失败关闭。
 pub(crate) fn parse_world(value: &str) -> Result<World, WriteError> {
-    auction_domain::consignment::parse_settlement_world(value)
-        .ok_or_else(|| super::invariant("consignment_mail_world"))
+    World::from_name(value).ok_or_else(|| super::invariant("consignment_mail_world"))
 }
 
 /// 隔离重读定位。存入 `mail_quarantines.reread_locator`，只描述到哪里重读这封信。
@@ -236,7 +235,7 @@ pub(crate) async fn readiness_capabilities(
          FROM public.consignment_mail_readiness
          WHERE world_id = $1 AND valid_until > $2",
     )
-    .bind(auction_domain::consignment::settlement_world_code(world))
+    .bind(world.as_str())
     .bind(now)
     .fetch_optional(connection)
     .await?;

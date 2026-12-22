@@ -295,7 +295,7 @@ fn season_target(target: SeasonCloseTarget) -> Value {
     match target {
         SeasonCloseTarget::World(world) => json!({
             "kind": "world",
-            "world": auction_domain::consignment::settlement_world_code(world),
+            "world": world.as_str(),
         }),
         SeasonCloseTarget::Listing(listing_id) => {
             json!({"kind": "listing", "id": listing_id.to_string()})
@@ -317,11 +317,7 @@ fn decode_season_target(value: Value) -> Result<SeasonCloseTarget, WriteError> {
     let body: SeasonTargetBody = serde_json::from_value(value).map_err(corrupt_from)?;
     match body.kind.as_str() {
         "world" => {
-            let world = body
-                .world
-                .as_deref()
-                .and_then(auction_domain::consignment::parse_settlement_world)
-                .ok_or_else(corrupt)?;
+            let world = body.world.as_deref().and_then(World::from_name).ok_or_else(corrupt)?;
             Ok(SeasonCloseTarget::World(world))
         }
         "listing" => Ok(SeasonCloseTarget::Listing(body.id.ok_or_else(corrupt)?)),

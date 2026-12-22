@@ -10,12 +10,13 @@ use std::sync::Arc;
 use auction_application::consignment::{
     DepositBusinessRejection, WithdrawDepositCommand, WithdrawDepositReceipt,
 };
+use auction_domain::World;
 use auction_domain::consignment::deposit::PositionState;
 use auction_domain::consignment::recovery::{
     CurrentGeneration, DirectWithdrawalDecision, DirectWithdrawalFacts, DirectWithdrawalRejection,
     decide_direct_withdrawal,
 };
-use auction_domain::consignment::{ListingState, SeasonState, parse_settlement_world};
+use auction_domain::consignment::{ListingState, SeasonState};
 use auction_domain::{ConsignmentContractId, ConsignmentListingId, EquipmentId};
 use auction_time::Timestamp;
 use sqlx::PgConnection;
@@ -85,7 +86,7 @@ pub(crate) async fn direct_withdrawal(
         return reject(writer, DepositBusinessRejection::CustodyUnproven, now).await;
     };
     let seller = command.seller_user_id.as_uuid();
-    let world = parse_settlement_world(&position.world_id)
+    let world = World::from_name(&position.world_id)
         .ok_or_else(|| WriteError::invariant("consignment_withdrawal_world"))?;
     let window = frozen_season_window(writer.connection(), position.season_window_id).await?;
     let season = season_state(world, window.as_ref(), now);

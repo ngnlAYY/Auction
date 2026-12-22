@@ -11,13 +11,13 @@ use auction_application::consignment::{
     ConsignmentError, PendingResolution, RecoveryOperation, ResolveReceipt, ResolveReturn,
     ScanCursor, ScanPage,
 };
+use auction_domain::consignment::ListingEquipmentIdentity;
 use auction_domain::consignment::recovery::{
     BuyerRightEffect, DeliveryClosure, ListingEffect, PrincipalEffect, RecoveryDomainError,
     RefundEffect, RelistEligibility, ReturnDispositionDecision, ReturnDispositionFacts,
     ReturnedLeg, decide_return_disposition,
 };
 use auction_domain::consignment::returns::ReturnLeg;
-use auction_domain::consignment::{ListingEquipmentIdentity, parse_settlement_world};
 use auction_domain::{CommandId, ConsignmentContractId, ConsignmentListingId, World};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
@@ -236,7 +236,7 @@ async fn load(
     let contract_id: Uuid = row.try_get("contract_id")?;
     let leg = ReturnLeg::parse(&row.try_get::<String, _>("leg")?)
         .map_err(invariant_decoding("consignment_disposition_leg"))?;
-    let world = parse_settlement_world(&row.try_get::<String, _>("world_id")?)
+    let world = World::from_name(&row.try_get::<String, _>("world_id")?)
         .ok_or_else(|| WriteError::invariant("consignment_disposition_world"))?;
     let kind: String = row.try_get("contract_kind")?;
     let season_window_id: Option<Uuid> = row.try_get("season_window_id")?;

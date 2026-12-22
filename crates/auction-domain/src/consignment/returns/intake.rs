@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::leg::ReturnLeg;
 use crate::consignment::dispatch::AttemptKey;
-use crate::delivery::{OriginalMailKey, settlement_world_code};
+use crate::delivery::OriginalMailKey;
 use crate::{World, legacy_natural_key_uuid};
 
 const RETURN_INTAKE_NAMESPACE: &str = "consignment.return-intake.v1";
@@ -16,7 +16,7 @@ pub fn return_intake_id(k: &OriginalMailKey) -> Uuid {
         RETURN_INTAKE_NAMESPACE,
         &[
             k.authenticated_bot_uid().as_bytes(),
-            settlement_world_code(k.world()).as_bytes(),
+            k.world().as_str().as_bytes(),
             k.external_mid().as_bytes(),
         ],
     )

@@ -272,11 +272,7 @@ pub(crate) fn envelope_equipment(facts: &LockedEnvelopeFacts) -> Vec<ListingEqui
     let world = facts.mail_key.as_ref().map_or(World::Main, OriginalMailKey::world);
     for item in &facts.observation.items {
         if let Some(eid) = item.canonical_eid.as_deref() {
-            equipment.insert((
-                auction_domain::consignment::settlement_world_code(item.world.unwrap_or(world))
-                    .to_owned(),
-                eid.to_owned(),
-            ));
+            equipment.insert((item.world.unwrap_or(world).as_str().to_owned(), eid.to_owned()));
         }
     }
     equipment
@@ -359,7 +355,7 @@ async fn lock_envelope_facts(
          )",
     )
     .bind(key.authenticated_bot_uid())
-    .bind(auction_domain::consignment::settlement_world_code(key.world()))
+    .bind(key.world().as_str())
     .bind(key.external_mid())
     .fetch_one(&mut *connection)
     .await?;
@@ -398,10 +394,7 @@ pub(super) async fn observation_with_locked_history(
             continue;
         };
         let world = item.world.unwrap_or_else(|| key.world());
-        let Ok(identity) = ListingEquipmentIdentity::new(
-            auction_domain::consignment::settlement_world_code(world),
-            canonical_eid,
-        ) else {
+        let Ok(identity) = ListingEquipmentIdentity::new(world.as_str(), canonical_eid) else {
             return Err(WriteError::invariant("consignment_envelope_history_identity"));
         };
         let history = read_listing_history(connection, &identity).await?;

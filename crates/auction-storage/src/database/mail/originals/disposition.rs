@@ -9,6 +9,7 @@ use auction_application::consignment::{
     DepositOperation, ObservationReceipt,
 };
 use auction_application::mail::{DispositionManifest, DispositionManifestAttachment};
+use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{EnvelopeDecision, ReturnManifest};
 use auction_domain::{CommandId, EnvelopeObservationId};
@@ -151,7 +152,7 @@ fn manifest_payload(seed: &WorkSeed<'_>) -> Value {
         })
         .collect::<Vec<_>>();
     json!({
-        "world": auction_domain::consignment::settlement_world_code(seed.mail_key.world()),
+        "world": seed.mail_key.world().as_str(),
         "external_mail_id": seed.mail_key.external_mid(),
         "sender": seed.observation.sender.clone().unwrap_or_default(),
         "recipient": seed.observation.recipient.clone().unwrap_or_default(),
@@ -187,7 +188,7 @@ pub(crate) fn manifest_from_payload(
     let world = frozen
         .get("world")
         .and_then(Value::as_str)
-        .and_then(auction_domain::consignment::parse_settlement_world)
+        .and_then(World::from_name)
         .ok_or_else(|| WriteError::invariant("consignment_work_manifest_world"))?;
     let attachments = frozen
         .get("attachments")
