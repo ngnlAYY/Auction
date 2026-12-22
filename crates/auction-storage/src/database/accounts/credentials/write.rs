@@ -29,7 +29,7 @@ pub(super) async fn import_postgres(
             validate_import_write(&write)?;
             let mut transaction = store
                 .pool()
-                .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
+                .begin_serializable()
                 .await
                 .retryable_context("开启凭据导入事务失败")?;
             lock_command(&mut transaction, write.command_id).await?;
@@ -120,7 +120,7 @@ pub(super) async fn mutate_postgres(
             validate_mutation_write(&write)?;
             let mut transaction = store
                 .pool()
-                .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
+                .begin_serializable()
                 .await
                 .retryable_context("开启凭据修改事务失败")?;
             lock_command(&mut transaction, write.command_id).await?;
@@ -221,7 +221,7 @@ pub(super) async fn delete_postgres(
             validate_delete_write(&write)?;
             let mut transaction = store
                 .pool()
-                .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
+                .begin_serializable()
                 .await
                 .retryable_context("开启凭据删除事务失败")?;
             lock_command(&mut transaction, write.command_id).await?;

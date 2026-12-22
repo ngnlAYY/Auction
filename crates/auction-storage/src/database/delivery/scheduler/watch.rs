@@ -7,8 +7,8 @@ use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use super::mapping::map_storage_error;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::delivery::audit::{DeliveryAudit, FAIL, append as append_delivery_audit};
-use crate::database::operations::audit_health::AuditWriteResult as _;
 
 /// 预检退役 UPDATE 的固定尾巴：状态、租约、完成时间、围栏与 RETURNING 列完全一致，
 /// 只有 `failure_code` 与 `reason_code` 由调用点区分。用 `concat!` 展开，保持编译期常量
@@ -336,25 +336,28 @@ async fn retire_pending(
             auction_application::notification_metrics::NotificationKind::LotWatchMail,
             auction_application::notification_metrics::NotificationStage::Retired,
         );
-        sqlx::query(
-            "INSERT INTO public.audit_records
-             (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-              result, source, metadata)
-             VALUES ($1, $2, 'worker', 'delivery-worker', 'lot_watch.pending_retired',
-                     'lot', $3, 'success', 'worker', $4)",
+        insert_audit(
+            &mut **transaction,
+            AuditRow {
+                id: Uuid::new_v4(),
+                occurred_at: AuditTime::At(now),
+                actor_type: "worker",
+                actor_id: "delivery-worker",
+                action: "lot_watch.pending_retired",
+                entity_type: "lot",
+                entity_id: &lot_id.to_string(),
+                result: "success",
+                request_id: None,
+                source: "worker",
+                metadata: serde_json::json!({
+                    "status": "retired",
+                    "reason": "lot_closed",
+                    "user_id": user_id,
+                    "cycle": cycle,
+                }),
+            },
         )
-        .bind(Uuid::new_v4())
-        .bind(now)
-        .bind(lot_id.to_string())
-        .bind(serde_json::json!({
-            "status": "retired",
-            "reason": "lot_closed",
-            "user_id": user_id,
-            "cycle": cycle,
-        }))
-        .execute(&mut **transaction)
         .await
-        .record_audit_failure()
         .map_err(map_storage_error)?;
     }
     Ok(())

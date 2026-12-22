@@ -187,8 +187,7 @@ impl DeliverySentConfirmationPort for DatabaseStore {
                 auction_observability::DatabaseTransactionOwner::SentConfirmation,
                 Error::retryable,
                 || async move {
-                    let mut tx =
-                        self.pool().begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+                    let mut tx = self.pool().begin_serializable().await?;
                     sqlx::query("SET LOCAL transaction_timeout='30s'").execute(&mut *tx).await?;
                     crate::database::lock_command_id(&mut tx, command.command_id).await?;
                     if let Some(result) = transaction::replay(&mut tx, command).await? {

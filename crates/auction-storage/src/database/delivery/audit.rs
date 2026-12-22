@@ -7,7 +7,7 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use crate::database::TrackedTransaction as Transaction;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 pub(in crate::database) const ACTIVATE: &str = "delivery.activate";
 pub(in crate::database) const ADMIN_RECONCILE: &str = "delivery.admin_reconcile";
@@ -48,24 +48,23 @@ pub(in crate::database) async fn append(
     audit: DeliveryAudit<'_>,
 ) -> Result<Uuid, sqlx::Error> {
     let id = Uuid::new_v4();
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-                result, request_id, source, metadata)
-           VALUES ($1, $2, $3, $4, $5, 'delivery', $6, 'success', $7, $8, $9)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id,
+            occurred_at: AuditTime::At(audit.occurred_at),
+            actor_type: audit.actor_type,
+            actor_id: audit.actor_id,
+            action: audit.action,
+            entity_type: "delivery",
+            entity_id: &audit.delivery_id.to_string(),
+            result: "success",
+            request_id: audit.request_id,
+            source: audit.source,
+            metadata: audit.metadata,
+        },
     )
-    .bind(id)
-    .bind(audit.occurred_at)
-    .bind(audit.actor_type)
-    .bind(audit.actor_id)
-    .bind(audit.action)
-    .bind(audit.delivery_id.to_string())
-    .bind(audit.request_id)
-    .bind(audit.source)
-    .bind(audit.metadata)
-    .execute(&mut **transaction)
-    .await
-    .record_audit_failure()?;
+    .await?;
     Ok(id)
 }
 

@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::mapping::map_storage_error;
 use crate::database::TrackedPool;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::repository_error;
 
 pub(super) async fn database_now_postgres(
@@ -57,10 +57,8 @@ async fn ensure_postgres_once(
     pool: &TrackedPool<Postgres>,
     request: &ScheduledRoundBootstrap,
 ) -> Result<ScheduledRoundSnapshot, PostgresBootstrapError> {
-    let mut transaction = pool
-        .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
-        .await
-        .map_err(PostgresBootstrapError::Storage)?;
+    let mut transaction =
+        pool.begin_serializable().await.map_err(PostgresBootstrapError::Storage)?;
     let enabled: Option<bool> =
         sqlx::query_scalar("SELECT enabled FROM public.worlds WHERE id = $1 FOR UPDATE")
             .bind(&request.world_id)
@@ -286,22 +284,30 @@ async fn append_audit_postgres(
     missed: bool,
     now: Timestamp,
 ) -> Result<(), PostgresBootstrapError> {
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result, source, metadata)
-         VALUES ($1, $2, 'worker', 'auction-worker', 'auction.schedule_round',
-                 'scheduled_round', $3, 'success', 'worker', $4)",
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(now),
+            actor_type: "worker",
+            actor_id: "auction-worker",
+            action: "auction.schedule_round",
+            entity_type: "scheduled_round",
+            entity_id: &request.round_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata: with_slot_key(
+                json!({
+                    "world_id": request.world_id,
+                    "local_week": request.local_week,
+                    "missed": missed,
+                }),
+                request.slot_key.as_deref(),
+            ),
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(now)
-    .bind(request.round_id.to_string())
-    .bind(with_slot_key(
-        json!({"world_id": request.world_id, "local_week": request.local_week, "missed": missed}),
-        request.slot_key.as_deref(),
-    ))
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(PostgresBootstrapError::Storage)?;
     Ok(())
 }

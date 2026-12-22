@@ -13,7 +13,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::database::accounts::users::admin::{admin_error, load_response_envelope, parse_payload};
-use crate::database::operations::audit_health::AuditWriteResult;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 pub(super) fn map_postgres_user(row: &PgRow) -> Result<AdminUser, ApplicationError> {
     let status: String = row.try_get("status").map_err(map_storage_error)?;
@@ -121,24 +121,23 @@ pub(super) async fn insert_audit_postgres(
     // actor_type/source 由命令自带归属决定，存储层不得把 worker/system 动作改写成 admin 动作
     // （不变量 8：审计归属只随命令追加）。
     let (actor_type, source) = actor_kind.columns();
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-             result, request_id, source, metadata)
-         VALUES ($1, $2, $3, $4, $5, 'user', $6, 'success', $7, $8, $9)",
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(now),
+            actor_type,
+            actor_id,
+            action: &format!("user.{}", kind.audit_str()),
+            entity_type: "user",
+            entity_id: &user_id.to_string(),
+            result: "success",
+            request_id,
+            source,
+            metadata: json!({ "command_id": command_id, "command_kind": kind.audit_str() }),
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(now)
-    .bind(actor_type)
-    .bind(actor_id)
-    .bind(format!("user.{}", kind.audit_str()))
-    .bind(user_id.to_string())
-    .bind(request_id)
-    .bind(source)
-    .bind(Json(json!({ "command_id": command_id, "command_kind": kind.audit_str() })))
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(map_storage_error)?;
     Ok(())
 }

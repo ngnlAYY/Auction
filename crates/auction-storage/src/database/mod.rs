@@ -3,6 +3,7 @@
 mod accounts;
 mod admin;
 mod auction;
+mod audit_record;
 mod consignment;
 mod delivery;
 mod feedback;

@@ -121,8 +121,7 @@ async fn confirm_postgres_once_locked(
     preview_event_id: Uuid,
     preloaded: Option<&crate::database::recovery::commands::relist::PreloadedRecoveryEquipment>,
 ) -> Result<RecoveryConfirmationResult, RecoveryCommandError> {
-    let mut transaction =
-        pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await.map_err(map_sql_error)?;
+    let mut transaction = pool.begin_serializable().await.map_err(map_sql_error)?;
 
     if let Some(result) = load_replayed_command(&mut transaction, &command).await? {
         transaction.commit().await.map_err(map_sql_error)?;

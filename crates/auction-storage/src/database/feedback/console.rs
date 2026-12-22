@@ -16,8 +16,8 @@ use super::commit_fact;
 use crate::database::DatabaseStore;
 use crate::database::RowField;
 use crate::database::TrackedPool;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::lock_command_id;
-use crate::database::operations::audit_health::AuditWriteResult as _;
 
 impl FeedbackConsole for DatabaseStore {
     fn list_feedback(
@@ -203,22 +203,23 @@ async fn dispose(
         "disposition": command.disposition.as_str(),
         "note_bytes": command.note.len(),
     });
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-             request_id, source, metadata)
-         VALUES ($1, $2, 'admin', $3, $4, 'feedback', $5, 'success', $6, 'admin', $7)",
+    insert_audit(
+        &mut *transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(handled_at),
+            actor_type: "admin",
+            actor_id: command.actor_id.as_str(),
+            action,
+            entity_type: "feedback",
+            entity_id: &command.feedback_id.to_string(),
+            result: "success",
+            request_id: command.request_id.as_deref(),
+            source: "admin",
+            metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(handled_at)
-    .bind(command.actor_id.as_str())
-    .bind(action)
-    .bind(command.feedback_id.to_string())
-    .bind(command.request_id.as_deref())
-    .bind(metadata)
-    .execute(&mut *transaction)
-    .await
-    .record_audit_failure()?;
+    .await?;
     commit_fact(transaction, "反馈处置提交结果未知").await?;
     Ok(FeedbackDispositionResult {
         feedback_id: command.feedback_id,

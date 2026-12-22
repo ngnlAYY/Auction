@@ -48,7 +48,7 @@ async fn declare_payment_default_once(
         .num_microseconds()
         .filter(|value| *value > 0)
         .ok_or_else(|| repository_error("recovery 付款违约宽限期无效"))?;
-    let mut transaction = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut transaction = pool.begin_serializable().await?;
 
     // 候选条件与领域判定同一口径（生效时刻由 `payment_default_due_at` 复核）；无法执行召回的记录
     // （付款邮件没有发送证明或 Sent MID、义务形状与世界不符）不进入候选而不是报错，否则 LIMIT 1

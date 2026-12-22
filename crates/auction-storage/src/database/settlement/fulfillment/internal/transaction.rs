@@ -34,13 +34,9 @@ pub(super) async fn run(
     pool.observe_transaction(auction_observability::DatabaseTransactionOwner::Fulfillment, async {
         let rejected = |kind, stage, error| diagnose_collected(proof.is_some(), kind, stage, error);
         for attempt in 0..3 {
-            let mut tx = pool
-                .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
-                .await
-                .map_err(sql_error)
-                .map_err(|error| {
-                    rejected("collected_transaction_begin_failed", "transaction_begin", error)
-                })?;
+            let mut tx = pool.begin_serializable().await.map_err(sql_error).map_err(|error| {
+                rejected("collected_transaction_begin_failed", "transaction_begin", error)
+            })?;
             let operation = async {
                 persistence::validate_command(
                     command,

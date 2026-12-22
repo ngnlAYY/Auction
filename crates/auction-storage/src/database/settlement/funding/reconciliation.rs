@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row};
 
 use crate::database::TrackedTransaction as Transaction;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::settlement::funding::account::{LockedFundingAccount, lock_funding_account};
 use crate::database::settlement::funding::consignment::blockers::ensure_opening_allowed;
 use crate::database::settlement::funding::ledger::{allocation, issue, source};
@@ -60,11 +60,7 @@ impl FundingReconciliationWriter for crate::DatabaseStore {
             async move {
                 command.validate()?;
                 for attempt in 0..3 {
-                    let mut tx = self
-                        .pool()
-                        .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
-                        .await
-                        .map_err(storage)?;
+                    let mut tx = self.pool().begin_serializable().await.map_err(storage)?;
                     match apply(&mut tx, command, evidence).await {
                         Ok(result) => match tx.commit().await {
                             Ok(()) => return Ok(FundingCommitOutcome::Committed(result)),
@@ -368,22 +364,23 @@ async fn append_audit(
 ) -> Result<(), FundingError> {
     let metadata =
         auction_application::core::cli_audit_metadata(command.operator_identity.as_ref(), metadata);
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-                source, metadata)
-           VALUES ($1, clock_timestamp(), 'admin', $2, $3, 'funding_account', $4, 'success',
-                   $6, $5)"#,
+    insert_audit(
+        &mut **tx,
+        AuditRow {
+            id: command.command_id,
+            occurred_at: AuditTime::Clock,
+            actor_type: "admin",
+            actor_id: &command.actor,
+            action,
+            entity_type: "funding_account",
+            entity_id: &command.expected_uid,
+            result: "success",
+            request_id: None,
+            source: if command.operator_identity.is_some() { "cli" } else { "admin" },
+            metadata,
+        },
     )
-    .bind(command.command_id)
-    .bind(&command.actor)
-    .bind(action)
-    .bind(&command.expected_uid)
-    .bind(metadata)
-    .bind(if command.operator_identity.is_some() { "cli" } else { "admin" })
-    .execute(&mut **tx)
     .await
-    .record_audit_failure()
     .map_err(storage)?;
     Ok(())
 }

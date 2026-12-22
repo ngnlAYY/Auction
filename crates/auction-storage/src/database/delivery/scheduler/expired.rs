@@ -56,7 +56,7 @@ async fn expire_one(
     grace_micros: i64,
     notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
 ) -> Result<(), OutcomeError> {
-    let mut tx = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut tx = pool.begin_serializable().await?;
     let account = funding::lock_funded_delivery_account(&mut tx, id).await?;
     sqlx::query("SELECT id FROM public.deliveries WHERE id=$1 FOR UPDATE")
         .bind(id)

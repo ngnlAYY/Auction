@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::database::auction::competition::PostgresCompetitionTransaction;
 use crate::database::auction::competition::mapping::invalid_state;
 use crate::database::auction::competition::mapping::map_sql_error;
-use crate::database::operations::audit_health::AuditWriteResult;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 #[expect(
     clippy::manual_async_fn,
@@ -146,19 +146,23 @@ async fn append_admin_world_record_inner(
         "changed": changed,
     });
     let transaction = transaction.transaction_mut();
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-            (id, actor_type, actor_id, action, entity_type, entity_id, result, request_id, source, metadata)
-         VALUES ($1, 'admin', $2, 'world.set_enabled', 'world', $3, 'success', $4, 'admin', $5)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::TransactionDefault,
+            actor_type: "admin",
+            actor_id: &command.actor_id,
+            action: "world.set_enabled",
+            entity_type: "world",
+            entity_id: &result.id,
+            result: "success",
+            request_id: command.request_id.as_deref(),
+            source: "admin",
+            metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(&command.actor_id)
-    .bind(&result.id)
-    .bind(command.request_id.as_deref())
-    .bind(metadata)
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(map_sql_error)?;
     Ok(())
 }

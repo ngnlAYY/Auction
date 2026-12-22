@@ -6,18 +6,18 @@
 //! 资金命令账本先以 `FundingError::Conflict` 拒绝，本表主键冲突同样映射为冲突，不写任何事实。
 //! 审计只记命令、操作与处置码，不含 UID 以外的外部标识、装备 key 或凭据。
 
+use auction_application::consignment::DepositActor;
 use auction_application::settlement::{FundingError, FundingMutation};
-use serde_json::{Value, json};
+use serde_json::Value;
 use sqlx::Postgres;
 use uuid::Uuid;
 
 use super::receipt::funding_sql_error;
 use crate::database::TrackedTransaction as Transaction;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::consignment::commands::journal::{
+    JournalIdentity, JournalReceipt, JournalTarget, audit_disposition, insert_command, receipt_body,
+};
 use crate::database::settlement::funding::storage;
-
-/// 账本 `actor_ref`：与派发命令共用固定服务身份。
-const ACTOR_REF: &str = "consignment";
 
 /// 一条待追加的成功回执。
 pub(super) struct SuccessReceipt<'a> {
@@ -38,52 +38,32 @@ pub(super) async fn append_success(
     tx: &mut Transaction<'_, Postgres>,
     receipt: SuccessReceipt<'_>,
 ) -> Result<(), FundingError> {
-    let mut body = json!({
-        "schema_version": 2,
-        "operation": receipt.operation,
-        "disposition": receipt.disposition,
-        "command_id": receipt.mutation.command_id.to_string(),
-    });
-    if let (Some(body), Value::Object(fields)) = (body.as_object_mut(), receipt.fields) {
-        body.extend(fields);
-    }
-    sqlx::query(
-        "INSERT INTO public.consignment_commands
-            (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-             request_digest, target_kind, target_id, listing_id, result_status, result_code,
-             result_body, created_at)
-         VALUES ($1, 2, 'worker', $2, $3, $4, $5, $6, $7, NULL, 200, 'ok', $8,
-                 transaction_timestamp())",
-    )
-    .bind(receipt.mutation.command_id)
-    .bind(ACTOR_REF)
-    .bind(receipt.operation)
-    .bind(receipt.target_id.to_string())
-    .bind(receipt.mutation.request_digest.as_slice())
-    .bind(receipt.target_kind)
-    .bind(receipt.target_id)
-    .bind(&body)
-    .execute(&mut **tx)
-    .await
-    .map_err(funding_sql_error)?;
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-             request_id, source, metadata)
-         VALUES ($1, transaction_timestamp(), 'worker', $2, $3, 'consignment_command', $4,
-                 'success', NULL, 'worker', $5)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(ACTOR_REF)
-    .bind(format!("consignment.{}", receipt.operation))
-    .bind(receipt.mutation.command_id.to_string())
-    .bind(json!({
-        "command_id": receipt.mutation.command_id,
-        "disposition": receipt.disposition,
-    }))
-    .execute(&mut **tx)
-    .await
-    .record_audit_failure()
-    .map_err(storage)?;
+    let body = receipt_body(
+        receipt.operation,
+        receipt.mutation.command_id,
+        receipt.disposition,
+        receipt.fields,
+    );
+    let identity = JournalIdentity {
+        command_id: receipt.mutation.command_id,
+        actor_kind: "worker",
+        actor_ref: DepositActor::DEPOSIT_SERVICE_REF.into(),
+        operation: receipt.operation,
+        target: JournalTarget::by_id(receipt.target_kind, receipt.target_id),
+        digest: receipt.mutation.request_digest,
+    };
+    let columns = JournalReceipt {
+        schema_version: 2,
+        replay_key_id: None,
+        listing_id: None,
+        status: 200,
+        code: "ok",
+        body: &body,
+        created_at: None,
+    };
+    insert_command(tx, &identity, columns).await.map_err(funding_sql_error)?;
+    audit_disposition(tx, &identity, "worker", None, 200, receipt.disposition)
+        .await
+        .map_err(storage)?;
     Ok(())
 }

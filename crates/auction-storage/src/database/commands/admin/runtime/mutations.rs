@@ -14,7 +14,7 @@ use super::{
     mapping::map_command_row,
     queries::{SELECT_COMMAND_FOR_UPDATE, runtime_command_columns},
 };
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 pub(super) async fn insert_pending_postgres(
     store: &crate::DatabaseStore,
@@ -29,27 +29,29 @@ pub(super) async fn insert_pending_postgres(
         .await
         .map_err(|error| command_sql_failed(&error, "开启 runtime 配置命令事务失败"))?;
 
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-             request_id, source, metadata)
-         VALUES ($1, $2, 'admin', $3, 'config.runtime_update', 'runtime_config', 'current',
-                 'success', $4, 'admin', $5)",
+    insert_audit(
+        &mut *transaction,
+        AuditRow {
+            id: command.audit_id,
+            occurred_at: AuditTime::At(command.occurred_at),
+            actor_type: "admin",
+            actor_id: &command.actor_id,
+            action: "config.runtime_update",
+            entity_type: "runtime_config",
+            entity_id: "current",
+            result: "success",
+            request_id: command.request_id.as_deref(),
+            source: "admin",
+            metadata: serde_json::json!({
+                "command_id": command.command_id.as_uuid(),
+                "expected_fingerprint": command.expected_fingerprint,
+                "old_fingerprint": command.old_fingerprint,
+                "new_fingerprint": command.new_fingerprint,
+                "state": "pending",
+            }),
+        },
     )
-    .bind(command.audit_id)
-    .bind(command.occurred_at)
-    .bind(&command.actor_id)
-    .bind(&command.request_id)
-    .bind(sqlx::types::Json(serde_json::json!({
-        "command_id": command.command_id.as_uuid(),
-        "expected_fingerprint": command.expected_fingerprint,
-        "old_fingerprint": command.old_fingerprint,
-        "new_fingerprint": command.new_fingerprint,
-        "state": "pending",
-    })))
-    .execute(&mut *transaction)
     .await
-    .record_audit_failure()
     .map_err(map_command_sql_error)?;
 
     sqlx::query(
@@ -120,30 +122,32 @@ pub(super) async fn apply_postgres(
         return Ok(current);
     }
 
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-             request_id, source, metadata)
-         VALUES ($1, $2, 'admin', $3, 'config.runtime_update', 'runtime_config', 'current',
-                 'success', $4, 'admin', $5)",
+    insert_audit(
+        &mut *transaction,
+        AuditRow {
+            // 审计只追加：意图行（insert_pending_postgres 的 audit.id）已存在且被命令行引用，
+            // 用同一 id 的 INSERT 只会命中 ON CONFLICT 而永不落盘，应用态必须作为新事实追加。
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(audit.occurred_at),
+            actor_type: "admin",
+            actor_id: &audit.actor_id,
+            action: "config.runtime_update",
+            entity_type: "runtime_config",
+            entity_id: "current",
+            result: "success",
+            request_id: audit.request_id.as_deref(),
+            source: "admin",
+            metadata: serde_json::json!({
+                "command_id": audit.command_id.as_uuid(),
+                "intent_audit_id": audit.id,
+                "old_fingerprint": audit.old_fingerprint,
+                "new_fingerprint": audit.new_fingerprint,
+                "state": "applied",
+                "applied_at": applied_at,
+            }),
+        },
     )
-    // 审计只追加：意图行（insert_pending_postgres 的 audit.id）已存在且被命令行引用，
-    // 用同一 id 的 INSERT 只会命中 ON CONFLICT 而永不落盘，应用态必须作为新事实追加。
-    .bind(Uuid::new_v4())
-    .bind(audit.occurred_at)
-    .bind(&audit.actor_id)
-    .bind(&audit.request_id)
-    .bind(sqlx::types::Json(serde_json::json!({
-        "command_id": audit.command_id.as_uuid(),
-        "intent_audit_id": audit.id,
-        "old_fingerprint": audit.old_fingerprint,
-        "new_fingerprint": audit.new_fingerprint,
-        "state": "applied",
-        "applied_at": applied_at,
-    })))
-    .execute(&mut *transaction)
     .await
-    .record_audit_failure()
     .map_err(map_command_sql_error)?;
 
     let row = sqlx::query(UPDATE_APPLY)

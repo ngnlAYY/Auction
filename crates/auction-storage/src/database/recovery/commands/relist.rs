@@ -19,7 +19,7 @@ use super::scope::OriginalLot;
 use super::scope::RecoveryRow;
 use super::scope::RelistResult;
 use crate::database::TrackedTransaction as Transaction;
-use crate::database::operations::audit_health::AuditWriteResult;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::pool::TrackedPool;
 use crate::database::realtime::SequencedEvent;
 use crate::database::realtime::append_sequenced_event;
@@ -497,23 +497,23 @@ pub(super) async fn insert_recovery_audit(
         };
         object.insert("request_id".to_owned(), json!(request_id));
     }
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, actor_type, actor_id, action, entity_type, entity_id, result,
-                request_id, source, metadata)
-           VALUES ($1, $2, $3, $4, 'auction', $5, 'success', $6, $7, $8)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::TransactionDefault,
+            actor_type: command.actor.actor_type.database_name(),
+            actor_id: &command.actor.actor_id,
+            action: &format!("auction.recovery.{}", command.action.as_str()),
+            entity_type: "auction",
+            entity_id: &recovery.id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "admin",
+            metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(command.actor.actor_type.database_name())
-    .bind(&command.actor.actor_id)
-    .bind(format!("auction.recovery.{}", command.action.as_str()))
-    .bind(recovery.id.to_string())
-    .bind(None::<String>)
-    .bind("admin")
-    .bind(metadata)
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(map_sql_error)?;
     Ok(())
 }

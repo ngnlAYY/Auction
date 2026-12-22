@@ -1,20 +1,21 @@
 //! 恢复处置与处罚、权利通知等系统操作的账本仲裁：同命令 ID 同请求回放原回执，异请求冲突；确定拒绝不占命令 ID。
 //!
 //! 保护不变量 1、3、6、8：回执、类型化目标与审计同事务追加；`command_id_conflict` 不入账。
-//! 恢复操作（7 项）不在 `DepositOperation` 闭集内，本模块直接对 `consignment_commands` 做同形的仲裁与追加，
+//! 恢复操作（7 项）不在 `DepositOperation` 闭集内，账本读写经 `commands::journal`，
 //! 列与 CHECK 由 000137 定义。
 
-use auction_application::consignment::{
-    ConsignmentError, DepositActor, DepositBusinessRejection, RecoveryOperation,
-};
+use auction_application::consignment::{DepositActor, RecoveryOperation};
 use auction_application::core::RequestHash;
-use serde_json::{Value, json};
-use sqlx::{PgConnection, Row};
-use subtle::ConstantTimeEq;
+use serde_json::Value;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+pub(super) use crate::database::consignment::commands::journal::{Arbitration, Rejection, Step};
+use crate::database::consignment::commands::journal::{
+    JournalIdentity, JournalTarget, ServiceOutcome, append_service_outcome, arbitrate_service,
+    receipt_body,
+};
 
 /// 账本目标：处置按 intake，自动重列按挂单，提醒按合同。
 #[derive(Debug, Clone, Copy)]
@@ -66,87 +67,28 @@ pub(super) struct LedgerCommand<'a> {
     pub(super) digest: &'a RequestHash,
 }
 
-/// 确定拒绝：只在提交后报告给调用方，不写账本、不占命令 ID（事实补齐后同一业务键仍可重试）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Rejection {
-    SourceMismatch,
-    /// 证据互相矛盾或事实无法成立。
-    EvidenceConflict,
-    /// 同一业务对象已有另一份处置。
-    DispositionConflict,
-}
-
-impl Rejection {
-    /// 提交之后给调用方的应用错误。
-    pub(super) const fn into_error(self) -> ConsignmentError {
-        ConsignmentError::Deposit(match self {
-            Self::SourceMismatch => DepositBusinessRejection::SourceMismatch,
-            Self::EvidenceConflict => DepositBusinessRejection::EvidenceConflict,
-            Self::DispositionConflict => DepositBusinessRejection::DispositionConflict,
-        })
-    }
-}
-
-/// 事务内一步的结果：完成，或确定拒绝（不写账本，待提交后报告）。
-pub(super) enum Step<T> {
-    /// 业务事实与成功回执已写入。
-    Done(T),
-    /// 确定拒绝，待提交后报告。
-    Rejected(Rejection),
-}
-
-impl<T> Step<T> {
-    /// 提交之后把确定拒绝转成应用错误。
-    pub(super) fn into_result(self) -> Result<T, ConsignmentError> {
-        match self {
-            Self::Done(value) => Ok(value),
-            Self::Rejected(rejection) => Err(rejection.into_error()),
+impl LedgerCommand<'_> {
+    fn identity(&self) -> JournalIdentity<'static> {
+        JournalIdentity {
+            command_id: self.command_id,
+            actor_kind: self.operation.actor_kind(),
+            actor_ref: DepositActor::DEPOSIT_SERVICE_REF.into(),
+            operation: self.operation.as_str(),
+            target: JournalTarget::by_id(self.target.kind(), self.target.id()),
+            digest: self.digest.as_bytes(),
         }
     }
 }
 
-/// 仲裁结果：已有成功回执原样回放，或本事务首次写入。
-pub(super) enum Arbitration {
-    /// 同 ID 同请求的原成功回执正文。
-    Replay(Value),
-    /// 首次出现的命令 ID。
-    First,
-}
-
-/// 不变量 1：先核身份与摘要。同 ID 异请求冲突且不写账本；已存确定拒绝按原样重放为错误。
+/// 不变量 1：先核身份与摘要。同 ID 异请求冲突且不写账本。
+///
+/// 本模块的确定拒绝只在提交后报告、不占命令 ID（事实补齐后同一业务键仍可重试），账本里只会有成功回执。
 pub(super) async fn arbitrate(
     connection: &mut PgConnection,
     command: &LedgerCommand<'_>,
 ) -> Result<Step<Arbitration>, WriteError> {
-    let row = sqlx::query(
-        "SELECT schema_version, actor_kind, actor_ref, operation, request_target, request_digest,
-                target_kind, result_status, result_code, result_body
-         FROM public.consignment_commands WHERE command_id = $1",
-    )
-    .bind(command.command_id)
-    .fetch_optional(&mut *connection)
-    .await?;
-    let Some(row) = row else {
-        return Ok(Step::Done(Arbitration::First));
-    };
-    let digest: &[u8] = row.try_get("request_digest")?;
-    let same_identity = row.try_get::<i16, _>("schema_version")? == 2
-        && row.try_get::<&str, _>("actor_kind")? == command.operation.actor_kind()
-        && row.try_get::<&str, _>("actor_ref")? == DepositActor::DEPOSIT_SERVICE_REF
-        && row.try_get::<&str, _>("operation")? == command.operation.as_str()
-        && row.try_get::<&str, _>("request_target")? == command.target.id().to_string()
-        && row.try_get::<Option<&str>, _>("target_kind")? == Some(command.target.kind())
-        && digest.len() == 32
-        && bool::from(digest.ct_eq(command.digest.as_bytes().as_slice()));
-    if !same_identity {
-        return Err(ConsignmentError::CommandIdConflict.into());
-    }
-    // 本模块的确定拒绝不占命令 ID（事实补齐后同一业务键仍可重试），账本里只会有成功回执。
-    let status: i16 = row.try_get("result_status")?;
-    if status >= 400 {
-        return Err(WriteError::invariant("consignment_recovery_stored_rejection"));
-    }
-    Ok(Step::Done(Arbitration::Replay(row.try_get("result_body")?)))
+    let identity = command.identity();
+    arbitrate_service(connection, &identity, &[], "consignment_recovery_stored_rejection").await
 }
 
 /// 写入成功回执；`fields` 是该操作的必有字段，公共头由本函数补齐。
@@ -156,27 +98,7 @@ pub(super) async fn insert_success(
     disposition: &str,
     fields: Value,
 ) -> Result<(), WriteError> {
-    let mut body = json!({
-        "schema_version": 2,
-        "operation": command.operation.as_str(),
-        "disposition": disposition,
-        "command_id": command.command_id.to_string(),
-    });
-    if let (Some(target), Value::Object(extra)) = (body.as_object_mut(), fields) {
-        target.extend(extra);
-    }
-    insert(connection, command, 200, "ok", &body, disposition).await
-}
-
-/// 账本行与审计行同事务追加；审计只记命令与处置码，不含装备、预约码或凭据。
-async fn insert(
-    connection: &mut PgConnection,
-    command: &LedgerCommand<'_>,
-    status: i16,
-    code: &str,
-    body: &Value,
-    disposition: &str,
-) -> Result<(), WriteError> {
+    let body = receipt_body(command.operation.as_str(), command.command_id, disposition, fields);
     let listing_id = match command.target {
         Target::Listing(id) => Some(id),
         Target::Intake(_)
@@ -185,44 +107,15 @@ async fn insert(
         | Target::BuyerCycle(_)
         | Target::NoticeWork(_) => None,
     };
-    sqlx::query(
-        "INSERT INTO public.consignment_commands
-            (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-             request_digest, target_kind, target_id, target_bot_uid, target_world_id,
-             target_external_mid, listing_id, result_status, result_code, result_body, created_at)
-         VALUES ($1, 2, $12, $2, $3, $4, $5, $6, $7, NULL, NULL, NULL, $8, $9, $10, $11,
-                 transaction_timestamp())",
-    )
-    .bind(command.command_id)
-    .bind(DepositActor::DEPOSIT_SERVICE_REF)
-    .bind(command.operation.as_str())
-    .bind(command.target.id().to_string())
-    .bind(command.digest.as_bytes().as_slice())
-    .bind(command.target.kind())
-    .bind(command.target.id())
-    .bind(listing_id)
-    .bind(status)
-    .bind(code)
-    .bind(body)
-    .bind(command.operation.actor_kind())
-    .execute(&mut *connection)
-    .await?;
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-             request_id, source, metadata)
-         VALUES ($1, transaction_timestamp(), $7, $2, $3, 'consignment_command', $4, $5,
-                 NULL, 'worker', $6)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(DepositActor::DEPOSIT_SERVICE_REF)
-    .bind(format!("consignment.{}", command.operation.as_str()))
-    .bind(command.command_id.to_string())
-    .bind(if status < 400 { "success" } else { "rejected" })
-    .bind(json!({ "command_id": command.command_id, "disposition": disposition }))
-    .bind(command.operation.actor_kind())
-    .execute(&mut *connection)
-    .await
-    .record_audit_failure()?;
-    Ok(())
+    // 账本行与审计行同事务追加；审计只记命令与处置码，不含装备、预约码或凭据。
+    let outcome = ServiceOutcome {
+        status: 200,
+        code: "ok",
+        body: &body,
+        disposition,
+        listing_id,
+        source: "worker",
+        request_id: None,
+    };
+    append_service_outcome(connection, &command.identity(), outcome).await
 }

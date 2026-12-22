@@ -72,10 +72,8 @@ impl PostgresDeliveryAdminTransaction {
     pub(super) async fn begin(
         pool: &TrackedPool<Postgres>,
     ) -> Result<Self, DeliveryAdminTransactionError> {
-        let transaction = pool
-            .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
-            .await
-            .map_err(DeliveryAdminTransactionError::Sqlx)?;
+        let transaction =
+            pool.begin_serializable().await.map_err(DeliveryAdminTransactionError::Sqlx)?;
         Ok(Self { transaction })
     }
 

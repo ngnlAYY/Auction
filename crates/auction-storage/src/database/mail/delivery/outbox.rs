@@ -78,7 +78,7 @@ async fn insert_postgres_once(
         MailDeliveryOrigin::MailIntake | MailDeliveryOrigin::SettlementRecoveryAction
     ) && command.operation != MailDeliveryOperation::Send
     {
-        pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
+        pool.begin_serializable()
     } else {
         pool.begin()
     };
@@ -309,7 +309,7 @@ async fn enqueue_within_limit_once(
     use auction_application::mail::MailNoticeEnqueue;
     use auction_application::notification_metrics::NotificationStage;
 
-    let mut transaction = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut transaction = pool.begin_serializable().await?;
     let exists: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM public.deliveries WHERE command_id = $1)")
             .bind(command.command_id.as_uuid())

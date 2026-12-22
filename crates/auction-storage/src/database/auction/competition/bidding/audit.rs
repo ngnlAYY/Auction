@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::database::auction::competition::PostgresCompetitionTransaction;
 use crate::database::auction::competition::mapping::map_sql_error;
-use crate::database::operations::audit_health::AuditWriteResult;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 /// 为每个外部 Public 竞价命令写入唯一的一条审计。
 pub(in crate::database::auction::competition) async fn insert_audit_for_public_command(
@@ -22,24 +22,23 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_public_c
         plan, context,
     )?;
     let database = transaction.transaction_mut();
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-             request_id, source, metadata)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'success', NULL, $8, $9)"#,
+    insert_audit(
+        &mut **database,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(record.occurred_at),
+            actor_type: record.actor_type,
+            actor_id: &record.actor_id,
+            action: record.action,
+            entity_type: record.entity_type,
+            entity_id: &record.entity_id,
+            result: "success",
+            request_id: None,
+            source: record.source,
+            metadata: record.metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(record.occurred_at)
-    .bind(record.actor_type)
-    .bind(record.actor_id)
-    .bind(record.action)
-    .bind(record.entity_type)
-    .bind(record.entity_id)
-    .bind(record.source)
-    .bind(record.metadata)
-    .execute(&mut **database)
     .await
-    .record_audit_failure()
     .map_err(map_sql_error)?;
     Ok(())
 }
@@ -65,22 +64,25 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_bid(
         "state_version": bid.state_version,
     });
     let transaction = transaction.transaction_mut();
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result, request_id, source, metadata)
-         VALUES ($1, $2, 'public_user', $3, 'place_bid', 'lot', $4, 'success', $5, 'public', $6)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            // 审计发生时刻取锁后取得的命令时间，而不是事务开始时刻：长事务里的迟到出价不能
+            // 排在自己先写入的竞价事实之前。
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(occurred_at),
+            actor_type: "public_user",
+            actor_id: &bid.bidder_id.as_uuid().to_string(),
+            action: "place_bid",
+            entity_type: "lot",
+            entity_id: &bid.lot_id.as_uuid().to_string(),
+            result: "success",
+            request_id,
+            source: "public",
+            metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    // 审计发生时刻取锁后取得的命令时间，而不是事务开始时刻：长事务里的迟到出价不能
-    // 排在自己先写入的竞价事实之前。
-    .bind(occurred_at)
-    .bind(bid.bidder_id.as_uuid().to_string())
-    .bind(bid.lot_id.as_uuid().to_string())
-    .bind(request_id)
-    .bind(metadata)
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(map_sql_error)?;
     Ok(())
 }
@@ -99,19 +101,23 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_proxy_ch
             "state_version": transition.state_version,
         });
         let transaction = transaction.transaction_mut();
-        sqlx::query(
-            r#"INSERT INTO public.audit_records
-                (id, actor_type, actor_id, action, entity_type, entity_id, result, request_id, source, metadata)
-             VALUES ($1, 'system', 'auction-application', 'proxy_transition',
-                     'proxy_authorization', $2, 'success', $3, 'system', $4)"#,
+        insert_audit(
+            &mut **transaction,
+            AuditRow {
+                id: Uuid::new_v4(),
+                occurred_at: AuditTime::TransactionDefault,
+                actor_type: "system",
+                actor_id: "auction-application",
+                action: "proxy_transition",
+                entity_type: "proxy_authorization",
+                entity_id: &transition.authorization_id.as_uuid().to_string(),
+                result: "success",
+                request_id,
+                source: "system",
+                metadata,
+            },
         )
-        .bind(Uuid::new_v4())
-        .bind(transition.authorization_id.as_uuid().to_string())
-        .bind(request_id)
-        .bind(metadata)
-        .execute(&mut **transaction)
         .await
-        .record_audit_failure()
         .map_err(map_sql_error)?;
     }
     Ok(())
@@ -135,20 +141,23 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_slow_pro
         metadata["next_due_at"] = json!(next_due_at);
     }
     let transaction = transaction.transaction_mut();
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-             request_id, source, metadata)
-         VALUES ($1, $2, 'system', 'auction-worker', 'lot.slow_proxy_tick', 'lot', $3,
-                 'success', NULL, 'worker', $4)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(context.executed_at),
+            actor_type: "system",
+            actor_id: "auction-worker",
+            action: "lot.slow_proxy_tick",
+            entity_type: "lot",
+            entity_id: &plan.final_lot.lot_id.as_uuid().to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(context.executed_at)
-    .bind(plan.final_lot.lot_id.as_uuid().to_string())
-    .bind(metadata)
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(map_sql_error)?;
     Ok(())
 }

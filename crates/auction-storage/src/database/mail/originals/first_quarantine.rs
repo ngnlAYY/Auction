@@ -19,6 +19,9 @@ use super::identity::QuarantineMetadata;
 use super::observations::StoredObservation;
 use super::quarantine::persist_quarantine;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::commands::journal::{
+    JournalIdentity, JournalReceipt, JournalTarget, insert_command,
+};
 use crate::database::consignment::commands::{DepositReceipt, DepositWriter};
 
 /// 整封首次隔离：首次决定、隔离事实与同事务的系统重检一起写入，返回隔离回执。
@@ -81,25 +84,24 @@ async fn enqueue_first_recheck(
     let work_id = Uuid::new_v4();
     let receipt = RecheckReceipt::queued(command_id, quarantine_id, work_id);
     let body = receipt.body();
-    sqlx::query(
-        "INSERT INTO public.consignment_commands
-            (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-             request_digest, replay_key_id, listing_id, result_status, result_code,
-             result_body, created_at, target_kind, target_id, target_bot_uid,
-             target_world_id, target_external_mid, target_season_id, target_calendar_version)
-         VALUES ($1, 2, 'system', $7, 'recheck_quarantine', $2,
-                 $3, NULL, NULL, 202, 'ok', $4, $5, 'quarantine', $6, NULL, NULL, NULL,
-                 NULL, NULL)",
-    )
-    .bind(command_id.as_uuid())
-    .bind(quarantine_id.to_string())
-    .bind(request_hash.as_bytes())
-    .bind(&body)
-    .bind(now)
-    .bind(quarantine_id)
-    .bind(DepositActor::DEPOSIT_SERVICE_REF)
-    .execute(&mut *connection)
-    .await?;
+    let identity = JournalIdentity {
+        command_id: command_id.as_uuid(),
+        actor_kind: "system",
+        actor_ref: DepositActor::DEPOSIT_SERVICE_REF.into(),
+        operation: DepositOperation::RecheckQuarantine.as_str(),
+        target: JournalTarget::by_id("quarantine", quarantine_id),
+        digest: request_hash.as_bytes(),
+    };
+    let columns = JournalReceipt {
+        schema_version: 2,
+        replay_key_id: None,
+        listing_id: None,
+        status: 202,
+        code: "ok",
+        body: &body,
+        created_at: Some(now),
+    };
+    insert_command(&mut *connection, &identity, columns).await?;
     sqlx::query(
         "INSERT INTO public.mail_quarantine_rechecks
             (id, quarantine_id, requested_version, command_id, state, available_at,

@@ -46,6 +46,7 @@ use crate::database::consignment::interaction::{
 };
 use crate::database::consignment::reads::orders::record_order_stage_change_in_tx;
 use crate::database::consignment::rights::register_contract_rights_in_tx;
+use crate::database::consignment::trail::{ListingEvent, append_listing_event};
 
 /// 合同 ID 的派生 namespace；合同与来源命令一一对应，重放同一购买必得同一合同。字节冻结。
 const CONTRACT_ID_NAMESPACE: &str = "consignment.sale-contract.v1";
@@ -446,19 +447,21 @@ async fn stage_sale_pending(
     now: Timestamp,
 ) -> Result<(), WriteError> {
     let version = i64::try_from(grant.listing_version_after.value())?;
-    sqlx::query(
-        "INSERT INTO public.consignment_events
-            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-             to_state, reason_code, price, occurred_at)
-         VALUES ($1, $2, $3, 'public_user', $4, 'available', 'sale_pending', NULL, $5, $6)",
+    append_listing_event(
+        tx.connection(),
+        ListingEvent {
+            listing_id: listing.listing_id,
+            state_version: version,
+            command_id: command_id.as_uuid(),
+            actor_kind: "public_user",
+            event_kind,
+            from_state: Some("available"),
+            to_state: "sale_pending",
+            reason_code: None,
+            price: listing.price.value(),
+            occurred_at: now,
+        },
     )
-    .bind(listing.listing_id)
-    .bind(version)
-    .bind(command_id.as_uuid())
-    .bind(event_kind)
-    .bind(listing.price.value())
-    .bind(now)
-    .execute(tx.connection())
     .await?;
     let moved = sqlx::query(
         "UPDATE public.consignment_listings

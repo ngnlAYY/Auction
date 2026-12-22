@@ -59,8 +59,7 @@ where
 {
     pool.observe_transaction(auction_observability::DatabaseTransactionOwner::Recovery, async {
         for attempt in 0..3 {
-            let mut transaction = match pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await
-            {
+            let mut transaction = match pool.begin_serializable().await {
                 Ok(transaction) => transaction,
                 Err(error) => {
                     let error = RecoveryActionTransactionError::from(error);

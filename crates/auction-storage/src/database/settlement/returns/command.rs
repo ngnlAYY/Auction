@@ -49,7 +49,7 @@ async fn handle_once(
     pool: &crate::database::TrackedPool<Postgres>,
     command: &SettlementReturnCommand,
 ) -> Result<SettlementReturnCommandResult, ReturnTransactionError> {
-    let mut tx = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut tx = pool.begin_serializable().await?;
     crate::database::lock_command_id(&mut tx, command.command_id().as_uuid()).await?;
     // 同命令先重放，再检查当前版本：同 ID 同请求返回原结果，同 ID 不同请求冲突。
     if let Some(result) = replay(&mut tx, command).await? {

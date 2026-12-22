@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::mapping::{map_poll_state, map_sql_error};
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::auction::competition::begin_statement;
-use crate::database::operations::audit_health::AuditWriteResult;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 /// 围栏 UPDATE 命中 0 行后的归类。保护不变量：围栏不放行、失败关闭。
 ///
@@ -316,21 +316,23 @@ impl AdminMailTransaction for PostgresMailTransaction {
                 "paused": result.paused,
                 "state_version": result.state_version,
             });
-            sqlx::query(
-                "INSERT INTO public.audit_records
-                    (id, actor_type, actor_id, action, entity_type, entity_id, result,
-                     request_id, source, metadata)
-                 VALUES ($1, 'admin', $2, 'mail.set_polling_paused', 'mail_poll_state', $3,
-                         'success', $4, 'admin', $5)",
+            insert_audit(
+                &mut **self.transaction_mut(),
+                AuditRow {
+                    id: Uuid::new_v4(),
+                    occurred_at: AuditTime::TransactionDefault,
+                    actor_type: "admin",
+                    actor_id: &command.actor_id,
+                    action: "mail.set_polling_paused",
+                    entity_type: "mail_poll_state",
+                    entity_id: &command.mailbox_key,
+                    result: "success",
+                    request_id: command.request_id.as_deref(),
+                    source: "admin",
+                    metadata,
+                },
             )
-            .bind(Uuid::new_v4())
-            .bind(command.actor_id)
-            .bind(command.mailbox_key)
-            .bind(command.request_id)
-            .bind(Json(metadata))
-            .execute(&mut **self.transaction_mut())
             .await
-            .record_audit_failure()
             .map_err(map_sql_error)?;
             Ok(())
         }
@@ -348,21 +350,23 @@ impl AdminMailTransaction for PostgresMailTransaction {
                 "next_poll_at": result.next_poll_at,
                 "state_version": result.state_version,
             });
-            sqlx::query(
-                "INSERT INTO public.audit_records
-                    (id, actor_type, actor_id, action, entity_type, entity_id, result,
-                     request_id, source, metadata)
-                 VALUES ($1, 'admin', $2, 'mail.trigger_poll', 'mail_poll_state', $3,
-                         'success', $4, 'admin', $5)",
+            insert_audit(
+                &mut **self.transaction_mut(),
+                AuditRow {
+                    id: Uuid::new_v4(),
+                    occurred_at: AuditTime::TransactionDefault,
+                    actor_type: "admin",
+                    actor_id: &command.actor_id,
+                    action: "mail.trigger_poll",
+                    entity_type: "mail_poll_state",
+                    entity_id: &command.mailbox_key,
+                    result: "success",
+                    request_id: command.request_id.as_deref(),
+                    source: "admin",
+                    metadata,
+                },
             )
-            .bind(Uuid::new_v4())
-            .bind(command.actor_id)
-            .bind(command.mailbox_key)
-            .bind(command.request_id)
-            .bind(Json(metadata))
-            .execute(&mut **self.transaction_mut())
             .await
-            .record_audit_failure()
             .map_err(map_sql_error)?;
             Ok(())
         }

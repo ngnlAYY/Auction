@@ -8,7 +8,7 @@ use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use crate::database::TrackedTransaction as Transaction;
-use crate::database::operations::audit_health::AuditWriteResult;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::recovery::commands::mapping::map_sql_error;
 use crate::database::recovery::commands::scope::RecoveryRow;
 use crate::database::recovery::commands::scope::RelistResult;
@@ -152,22 +152,23 @@ pub(in crate::database::recovery::commands) async fn insert_worker_recovery_audi
     occurred_at: Timestamp,
     metadata: Value,
 ) -> Result<(), RecoveryCommandError> {
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-                result, request_id, source, metadata)
-           VALUES ($1, $2, 'system', 'recovery-worker', $3, 'settlement_recovery',
-                   $4, 'success', $5, 'worker', $6)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(occurred_at),
+            actor_type: "system",
+            actor_id: "recovery-worker",
+            action,
+            entity_type: "settlement_recovery",
+            entity_id: &recovery_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(occurred_at)
-    .bind(action)
-    .bind(recovery_id.to_string())
-    .bind(None::<String>)
-    .bind(metadata)
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(map_sql_error)?;
     Ok(())
 }

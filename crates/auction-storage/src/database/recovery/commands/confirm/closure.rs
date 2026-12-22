@@ -16,8 +16,8 @@ use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use crate::database::TrackedTransaction as Transaction;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::delivery::disposition::{DeliveryDispositionFact, append};
-use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::recovery::commands::binding::return_attributable_to_sends;
 use crate::database::recovery::commands::mapping::map_sql_error;
 use crate::database::recovery::commands::scope::RecoveryRow;
@@ -269,29 +269,30 @@ pub(super) async fn append_closure_audit(
     command: &RecoveryConfirmationCommand,
     now: Timestamp,
 ) -> Result<(), RecoveryCommandError> {
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-                result, source, metadata)
-           VALUES ($1, $2, $3, $4, 'auction.fulfillment.failed', 'settlement_obligation', $5,
-                   'success', 'admin', $6)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(now),
+            actor_type: command.actor.actor_type.database_name(),
+            actor_id: &command.actor.actor_id,
+            action: "auction.fulfillment.failed",
+            entity_type: "settlement_obligation",
+            entity_id: &audit.obligation_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "admin",
+            metadata: serde_json::json!({
+                "state": "failed",
+                "previous_state": audit.previous_state,
+                "error_code": audit.failure_code,
+                "recovery_id": audit.recovery_id,
+                "command_id": command.command_id.as_uuid(),
+                "resolution": command.action.as_str(),
+            }),
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(now)
-    .bind(command.actor.actor_type.database_name())
-    .bind(&command.actor.actor_id)
-    .bind(audit.obligation_id.to_string())
-    .bind(serde_json::json!({
-        "state": "failed",
-        "previous_state": audit.previous_state,
-        "error_code": audit.failure_code,
-        "recovery_id": audit.recovery_id,
-        "command_id": command.command_id.as_uuid(),
-        "resolution": command.action.as_str(),
-    }))
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(map_sql_error)?;
     Ok(())
 }

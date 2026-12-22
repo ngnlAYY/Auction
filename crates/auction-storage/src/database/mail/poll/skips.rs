@@ -65,11 +65,8 @@ async fn record(
     command: &MailPollSkipCommand,
     request_hash: [u8; 32],
 ) -> Result<MailPollSkipOutcome, ApplicationError> {
-    let mut transaction = store
-        .pool()
-        .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
-        .await
-        .retryable_context("开启人工跳过事务失败")?;
+    let mut transaction =
+        store.pool().begin_serializable().await.retryable_context("开启人工跳过事务失败")?;
     crate::database::lock_command_id(&mut transaction, command.command_id)
         .await
         .retryable_context("锁定人工跳过命令失败")?;

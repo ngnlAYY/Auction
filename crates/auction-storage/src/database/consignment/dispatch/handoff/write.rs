@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::{Evidence, Facts};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::dispatch::round::StoredRound;
+use crate::database::consignment::trail::{ListingEvent, append_listing_event};
 
 /// 履约证明标签：与 COD 实收认证满足付款腿时同一标签（Sent 详情的领取结论）。
 const PROOF_KIND: &str = "mooglemail_sent_collected";
@@ -92,18 +93,21 @@ pub(super) async fn write_handoff(
         return Err(WriteError::invariant("consignment_handoff_claim_release"));
     }
     insert_delivered_edge(connection, facts, proof_id, now).await?;
-    sqlx::query(
-        "INSERT INTO public.consignment_events
-            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-             to_state, reason_code, price, occurred_at)
-         VALUES ($1, $2, $3, 'worker', 'closed', 'sale_pending', 'closed', 'sold', $4, $5)",
+    append_listing_event(
+        connection,
+        ListingEvent {
+            listing_id: facts.listing_id,
+            state_version: listing_version,
+            command_id,
+            actor_kind: "worker",
+            event_kind: "closed",
+            from_state: Some("sale_pending"),
+            to_state: "closed",
+            reason_code: Some("sold"),
+            price: facts.price,
+            occurred_at: now,
+        },
     )
-    .bind(facts.listing_id)
-    .bind(listing_version)
-    .bind(command_id)
-    .bind(facts.price)
-    .bind(now)
-    .execute(&mut *connection)
     .await?;
     let closed = sqlx::query(
         "UPDATE public.consignment_listings

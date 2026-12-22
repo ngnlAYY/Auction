@@ -75,23 +75,22 @@ where
         let custody = custody.map(|(snapshot, _)| snapshot);
         let run = async {
             for attempt in 0..3 {
-                let mut transaction =
-                    match pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await {
-                        Ok(transaction) => transaction,
-                        Err(error) => {
-                            let error = DeliveryTransactionError::from(error);
-                            if error.is_retryable() && attempt < 2 {
-                                crate::database::serializable_retry_backoff(attempt + 1).await;
-                                continue;
-                            }
-                            crate::database::observe_retry_exhaustion(
-                                attempt + 1,
-                                3,
-                                error.is_retryable(),
-                            );
-                            return Err(error.into_repository_error());
+                let mut transaction = match pool.begin_serializable().await {
+                    Ok(transaction) => transaction,
+                    Err(error) => {
+                        let error = DeliveryTransactionError::from(error);
+                        if error.is_retryable() && attempt < 2 {
+                            crate::database::serializable_retry_backoff(attempt + 1).await;
+                            continue;
                         }
-                    };
+                        crate::database::observe_retry_exhaustion(
+                            attempt + 1,
+                            3,
+                            error.is_retryable(),
+                        );
+                        return Err(error.into_repository_error());
+                    }
+                };
 
                 let operation_result = async {
                     if let Some(custody) = custody {

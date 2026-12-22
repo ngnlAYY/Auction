@@ -5,18 +5,19 @@ use auction_application::consignment::{
 };
 use auction_application::core::RequestHash;
 use auction_domain::consignment::{ListingSnapshot, ListingState};
-use auction_domain::{CommandId, ConsignmentListingId};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::errors::WriteError;
-use super::facts::{Audit, append_event_row, audit};
-use super::ledger::{Actor, DepositTarget, StoredReceipt};
+use super::facts::{Audit, audit};
+use super::journal::{JournalIdentity, JournalReceipt, insert_command, rejected_body};
+use super::ledger::{DepositTarget, StoredReceipt, actor_reference, audit_actor};
 use super::receipts_v2::DepositReceipt;
 use super::session::DepositTransaction;
 use crate::database::consignment::listings::projection::{LockedListing, update};
+use crate::database::consignment::trail::{ListingEvent, append_listing_event};
 use crate::database::pool::TrackedTransaction;
 
 /// 一条 v2 命令暂存到内存、待账本行写入后统一追加的事件。
@@ -249,13 +250,7 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
         let result = StoredReceipt {
             status: rejection.status() as i16,
             code: rejection.code().into(),
-            body: json!({
-                "schema_version": 2,
-                "operation": self.operation.as_str(),
-                "disposition": "rejected",
-                "command_id": self.tx.command_id.to_string(),
-                "code": rejection.code(),
-            }),
+            body: rejected_body(self.operation.as_str(), self.tx.command_id, rejection.code()),
         };
         self.insert(rejection.code(), &result, now).await?;
         let command_id = self.tx.command_id;
@@ -294,43 +289,29 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
         result: &StoredReceipt,
         now: Timestamp,
     ) -> Result<(), WriteError> {
-        let (target_kind, target_id, bot_uid, world, mid, season, calendar) = self.target.columns();
         let listing_id = match &self.target {
             DepositTarget::Listing(listing_id) => Some(*listing_id),
             _ => None,
         };
         // 不变量 1、3、7、8：回执、类型化目标与命令身份同一条插入；目标列不复制正文。
-        sqlx::query(
-            "INSERT INTO public.consignment_commands
-                (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-                 request_digest, replay_key_id, listing_id, result_status, result_code,
-                 result_body, created_at, target_kind, target_id, target_bot_uid,
-                 target_world_id, target_external_mid, target_season_id,
-                 target_calendar_version)
-             VALUES ($1, 2, $2, $3, $4, $5, $6, NULL, $7, $8, $9, $10, $11, $12, $13, $14,
-                     $15, $16, $17, $18)",
-        )
-        .bind(self.tx.command_id)
-        .bind(self.actor.kind())
-        .bind(super::ledger::actor_reference(&self.actor))
-        .bind(self.operation.as_str())
-        .bind(self.target.request_target())
-        .bind(self.request_hash.as_bytes())
-        .bind(listing_id)
-        .bind(result.status)
-        .bind(code)
-        .bind(&result.body)
-        .bind(now)
-        .bind(target_kind)
-        .bind(target_id)
-        .bind(bot_uid)
-        .bind(world)
-        .bind(mid)
-        .bind(season)
-        .bind(calendar)
-        .execute(self.tx.connection())
-        .await
-        .map_err(WriteError::from)?;
+        let identity = JournalIdentity {
+            command_id: self.tx.command_id,
+            actor_kind: self.actor.kind(),
+            actor_ref: actor_reference(&self.actor).into(),
+            operation: self.operation.as_str(),
+            target: self.target.journal(),
+            digest: self.request_hash.as_bytes(),
+        };
+        let receipt = JournalReceipt {
+            schema_version: 2,
+            replay_key_id: None,
+            listing_id,
+            status: result.status,
+            code,
+            body: &result.body,
+            created_at: Some(now),
+        };
+        insert_command(self.tx.connection(), &identity, receipt).await?;
         Ok(())
     }
 
@@ -352,18 +333,20 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
     async fn append_events(&mut self) -> Result<(), WriteError> {
         let command_id = self.tx.command_id;
         for event in &self.events {
-            append_event_row(
+            append_listing_event(
                 self.tx.connection(),
-                CommandId::from_uuid(command_id),
-                ConsignmentListingId::from_uuid(event.listing_id),
-                event.projection.state_version.value(),
-                event.actor,
-                event.event_kind,
-                event.from_state,
-                event.projection.state,
-                event.reason_code,
-                event.projection.price.value(),
-                event.now,
+                ListingEvent {
+                    listing_id: event.listing_id,
+                    state_version: event.projection.state_version.value().cast_signed(),
+                    command_id,
+                    actor_kind: event.actor,
+                    event_kind: event.event_kind,
+                    from_state: event.from_state.map(ListingState::as_str),
+                    to_state: event.projection.state.as_str(),
+                    reason_code: event.reason_code,
+                    price: event.projection.price.value(),
+                    occurred_at: event.now,
+                },
             )
             .await?;
         }
@@ -394,16 +377,5 @@ const fn operation_action(operation: DepositOperation) -> &'static str {
         DepositOperation::RecordLossCaseOutcome => "consignment.record_loss_case_outcome",
         DepositOperation::RecordPositionLossProof => "consignment.record_position_loss_proof",
         DepositOperation::FulfillWithdrawIntent => "consignment.fulfill_withdraw_intent",
-    }
-}
-
-fn audit_actor(actor: &DepositActor) -> Actor<'_> {
-    match actor {
-        DepositActor::PublicUser(user_id) => Actor::PublicUser(user_id.as_uuid()),
-        DepositActor::Admin(actor) => Actor::Admin(actor),
-        DepositActor::Worker => Actor::Worker,
-        DepositActor::System => Actor::System,
-        DepositActor::Browser { binding_digest } => Actor::Browser(binding_digest),
-        DepositActor::RightHolder { right_id } => Actor::RightHolder(*right_id),
     }
 }
