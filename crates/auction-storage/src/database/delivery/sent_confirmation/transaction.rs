@@ -181,7 +181,7 @@ pub(super) async fn apply(
     )
     .await?;
     insert_audit(
-        &mut **tx,
+        tx,
         AuditRow {
             id: command.command_id,
             occurred_at: AuditTime::Clock,

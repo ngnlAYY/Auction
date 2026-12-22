@@ -168,7 +168,7 @@ async fn append_report(
         sqlx::query("SET LOCAL statement_timeout = '5s'").execute(&mut *transaction).await?;
         sqlx::query("SET LOCAL lock_timeout = '1s'").execute(&mut *transaction).await?;
         insert_audit(
-            &mut *transaction,
+            &mut transaction,
             AuditRow {
                 id: report.report_id,
                 occurred_at: AuditTime::TransactionDefault,

@@ -113,7 +113,7 @@ pub(super) async fn delete_batch(
     // 独立、可对账的批次回执。批次 id 也用于识别“提交成功但响应丢失”的提交错误。
     let batch_id = Uuid::new_v4();
     insert_audit(
-        &mut *transaction,
+        &mut transaction,
         AuditRow {
             id: batch_id,
             occurred_at: AuditTime::TransactionDefault,
@@ -218,7 +218,7 @@ pub(super) async fn append_audit(
     .await
     .map_err(|source| RetentionPurgeError::Query { stage: "audit_timeout", source })?;
     insert_audit(
-        &mut *transaction,
+        &mut transaction,
         AuditRow {
             id,
             occurred_at: AuditTime::TransactionDefault,

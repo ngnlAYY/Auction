@@ -68,7 +68,12 @@ where
         deadline: None,
     };
     let observe_time_budget = || {
-        observe_budget(&world_id, external_metrics.as_ref(), MailPhase::PollBatch, MailBudget::Time)
+        observe_budget(
+            &world_id,
+            external_metrics.as_ref(),
+            MailPhase::PollBatch,
+            MailBudget::Time,
+        );
     };
     // 返回的 future 只持有自己的克隆，不借用调用处的失败码与详情。
     let fail = |claim: MailPollClaim, code: &str, detail: &str| {

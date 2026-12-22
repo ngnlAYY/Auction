@@ -285,7 +285,7 @@ async fn append_audit_postgres(
     now: Timestamp,
 ) -> Result<(), PostgresBootstrapError> {
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(now),

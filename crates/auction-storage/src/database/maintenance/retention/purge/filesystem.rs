@@ -228,7 +228,7 @@ pub(super) async fn consume_filesystem_artifact(
         }),
     );
     insert_audit(
-        &mut *transaction,
+        &mut transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::TransactionDefault,

@@ -148,7 +148,7 @@ async fn fulfillment_audit(
     now: Timestamp,
 ) -> Result<(), ReturnTransactionError> {
     insert_audit(
-        &mut **tx,
+        tx,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(now),

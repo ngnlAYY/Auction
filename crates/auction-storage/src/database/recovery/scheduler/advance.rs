@@ -318,7 +318,7 @@ pub(super) async fn insert_advance_audit(
     metadata: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(occurred_at),

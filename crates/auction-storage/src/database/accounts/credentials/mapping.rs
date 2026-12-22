@@ -159,7 +159,7 @@ pub(super) async fn insert_audit(
     context: CredentialAuditContext<'_>,
 ) -> Result<(), ApplicationError> {
     audit_record::insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(context.now),

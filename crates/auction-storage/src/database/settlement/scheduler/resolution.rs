@@ -149,7 +149,7 @@ async fn fail_transaction(
     }
 
     insert_audit(
-        &mut *transaction,
+        &mut transaction,
         AuditRow {
             id: deterministic_uuid(
                 claim.settlement_command_id,
