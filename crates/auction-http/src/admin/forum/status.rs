@@ -16,7 +16,7 @@ use crate::errors::{
     query_rejection, storage_unavailable,
 };
 use crate::mapping::timestamp;
-use crate::query::{parse_canonical_uuid, parse_query};
+use crate::query::parse_query;
 use crate::session::authenticated_admin_session;
 use crate::state::AdminApiState;
 
@@ -66,8 +66,9 @@ pub(crate) async fn get(
     if let Err(response) = authorize(&state, &headers, &uri).await {
         return *response;
     }
-    let Some(auction_id) = parse_canonical_uuid(&auction_id) else {
-        return api_response(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效");
+    let auction_id = match response::auction_id(&auction_id) {
+        Ok(auction_id) => auction_id,
+        Err(reject) => return reject.into_response(),
     };
     let Some(reader) = state.forum_reader() else {
         return feature_unavailable(DATABASE_NOT_CONFIGURED);

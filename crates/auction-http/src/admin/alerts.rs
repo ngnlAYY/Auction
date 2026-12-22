@@ -202,24 +202,7 @@ pub(crate) async fn acknowledge(
     require_empty_query(&uri, "告警查询参数无效")?;
     let fingerprint = parse_alert_id(&alert_id).ok_or_else(invalid_alert)?;
     let command = acknowledge_command(&body, fingerprint, identity.actor)?;
-    let console = state
-        .operations_alert_console()
-        .ok_or_else(|| storage_unavailable("告警台需要已配置的数据库"))?;
-    Ok(match console.record_operator_fact(command).await {
-        Ok(result) => Json(ApiResponse::ok(
-            "ok",
-            AdminAlertCommandResponse {
-                alert: AdminAlertCommandResultResponse {
-                    id: alert_id,
-                    action: result.action,
-                    replayed: result.replayed,
-                    silenced_until: result.silenced_until.map(timestamp),
-                },
-            },
-        ))
-        .into_response(),
-        Err(error) => map_error("acknowledge_alert", error),
-    })
+    record_operator_fact(&state, alert_id, command, "acknowledge_alert").await
 }
 
 /// 静默一条活动告警到指定时间；只抑制重复通知。
@@ -235,6 +218,16 @@ pub(crate) async fn silence(
     require_empty_query(&uri, "告警查询参数无效")?;
     let fingerprint = parse_alert_id(&alert_id).ok_or_else(invalid_alert)?;
     let command = silence_command(&body, fingerprint, identity.actor)?;
+    record_operator_fact(&state, alert_id, command, "silence_alert").await
+}
+
+/// 写入一条操作者事实；确认与静默共用回执投影，失败时按各自的操作名记录诊断。
+async fn record_operator_fact(
+    state: &AdminApiState,
+    alert_id: String,
+    command: OperationsAlertOperatorCommand,
+    operation: &'static str,
+) -> Result<Response, Reject> {
     let console = state
         .operations_alert_console()
         .ok_or_else(|| storage_unavailable("告警台需要已配置的数据库"))?;
@@ -251,7 +244,7 @@ pub(crate) async fn silence(
             },
         ))
         .into_response(),
-        Err(error) => map_error("silence_alert", error),
+        Err(error) => map_error(operation, error),
     })
 }
 
@@ -263,20 +256,8 @@ fn acknowledge_command(
     let Ok(request) = serde_json::from_slice::<AdminAlertAcknowledgeRequest>(body) else {
         return Err(Box::new(invalid_json()));
     };
-    let Ok(command_id) = Uuid::parse_str(&request.command_id) else {
-        return Err(Box::new(invalid_alert()));
-    };
-    let Ok(command) = OperationsAlertOperatorCommand::new(
-        command_id,
-        fingerprint,
-        request.incident_generation,
-        None,
-        actor,
-        request.reason,
-    ) else {
-        return Err(Box::new(invalid_alert()));
-    };
-    Ok(command)
+    let generation = request.incident_generation;
+    operator_command(&request.command_id, fingerprint, generation, None, actor, request.reason)
 }
 
 fn silence_command(
@@ -287,16 +268,30 @@ fn silence_command(
     let Ok(request) = serde_json::from_slice::<AdminAlertSilenceRequest>(body) else {
         return Err(Box::new(invalid_json()));
     };
-    let Ok(command_id) = Uuid::parse_str(&request.command_id) else {
+    let generation = request.incident_generation;
+    let seconds = Some(request.silence_seconds);
+    operator_command(&request.command_id, fingerprint, generation, seconds, actor, request.reason)
+}
+
+/// 命令 ID、事件代数与备注任一不合法都按同一固定拒绝处理。
+fn operator_command(
+    command_id: &str,
+    fingerprint: [u8; 32],
+    incident_generation: i64,
+    silence_seconds: Option<i64>,
+    actor: String,
+    reason: String,
+) -> Result<OperationsAlertOperatorCommand, Box<Response>> {
+    let Ok(command_id) = Uuid::parse_str(command_id) else {
         return Err(Box::new(invalid_alert()));
     };
     let Ok(command) = OperationsAlertOperatorCommand::new(
         command_id,
         fingerprint,
-        request.incident_generation,
-        Some(request.silence_seconds),
+        incident_generation,
+        silence_seconds,
         actor,
-        request.reason,
+        reason,
     ) else {
         return Err(Box::new(invalid_alert()));
     };

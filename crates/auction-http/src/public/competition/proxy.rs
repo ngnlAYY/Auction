@@ -59,23 +59,16 @@ pub(crate) async fn create_proxy_authorization(
         }
     };
     // 旧 v1 在正数网格校验前先确认 lot 对当前 Public projection 可见。
-    if let Some(response) = require_visible_proxy_lot(&state, lot_uuid).await {
-        return response;
-    }
-    let maximum_amount = match BidAmount::new(input.maximum_amount) {
+    let maximum_amount = match visible_lot_maximum(
+        &state,
+        lot_uuid,
+        input.maximum_amount,
+        "read_create_lot",
+    )
+    .await
+    {
         Ok(amount) => amount,
-        // 兼容旧 v1 的两阶段分类：正数网格错误失败关闭为依赖不可用，不进入竞价事务。
-        Err(DomainError::InvalidAmount { .. }) => {
-            return competition_unavailable();
-        }
-        Err(diagnostic_cause) => {
-            diagnostics::warn_plain(
-                "public_proxy",
-                "read_create_lot",
-                diagnostic_cause.diagnostic_kind(),
-            );
-            return internal_error();
-        }
+        Err(response) => return *response,
     };
     let Some(commands) = state.commands() else {
         return competition_unavailable();
@@ -164,24 +157,11 @@ pub(crate) async fn lower_proxy_authorization(
         return api_response(StatusCode::BAD_REQUEST, "invalid_maximum_amount", "代理上限无效");
     }
     // lower 与创建代理保持相同的旧边界：隐藏 lot 优先于正数但非信用网格的金额。
-    if let Some(response) = require_visible_proxy_lot(&state, lot_uuid).await {
-        return response;
-    }
-    let new_maximum = match BidAmount::new(input.maximum_amount) {
-        Ok(amount) => amount,
-        // 降低上限沿用代理创建的旧 wire 分类，且不因兼容外壳放宽领域网格。
-        Err(DomainError::InvalidAmount { .. }) => {
-            return competition_unavailable();
-        }
-        Err(diagnostic_cause) => {
-            diagnostics::warn_plain(
-                "public_proxy",
-                "read_lower_lot",
-                diagnostic_cause.diagnostic_kind(),
-            );
-            return internal_error();
-        }
-    };
+    let new_maximum =
+        match visible_lot_maximum(&state, lot_uuid, input.maximum_amount, "read_lower_lot").await {
+            Ok(amount) => amount,
+            Err(response) => return *response,
+        };
     let Some(commands) = state.commands() else {
         return competition_unavailable();
     };
@@ -245,21 +225,36 @@ pub(crate) async fn lower_proxy_authorization(
         .into_response()
 }
 
-/// 旧 v1 只允许对当前公开 projection 中可见的 lot 创建或降低代理授权。
-async fn require_visible_proxy_lot(state: &PublicApiState, lot_id: Uuid) -> Option<Response> {
+/// 旧 v1 只允许对当前公开 projection 中可见的 lot 创建或降低代理授权；可见性确认后才核对信用网格。
+/// `operation` 只进入诊断。
+async fn visible_lot_maximum(
+    state: &PublicApiState,
+    lot_id: Uuid,
+    maximum_amount: i64,
+    operation: &'static str,
+) -> Result<BidAmount, Box<Response>> {
     let Some(reader) = state.lots() else {
-        return Some(competition_unavailable());
+        return Err(Box::new(competition_unavailable()));
     };
     match reader.public_lot(lot_id).await {
-        Ok(Some(_)) => None,
-        Ok(None) => Some(not_found_error().into_response()),
+        Ok(Some(_)) => {}
+        Ok(None) => return Err(Box::new(not_found_error().into_response())),
         Err(diagnostic_cause) => {
             diagnostics::warn_plain(
                 "public_proxy",
                 "read_visible_lot",
                 diagnostic_cause.diagnostic_kind(),
             );
-            Some(competition_unavailable())
+            return Err(Box::new(competition_unavailable()));
+        }
+    }
+    match BidAmount::new(maximum_amount) {
+        Ok(amount) => Ok(amount),
+        // 兼容旧 v1 的两阶段分类：正数网格错误失败关闭为依赖不可用，不进入竞价事务，也不放宽领域网格。
+        Err(DomainError::InvalidAmount { .. }) => Err(Box::new(competition_unavailable())),
+        Err(diagnostic_cause) => {
+            diagnostics::warn_plain("public_proxy", operation, diagnostic_cause.diagnostic_kind());
+            Err(Box::new(internal_error()))
         }
     }
 }

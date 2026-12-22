@@ -96,11 +96,7 @@ pub(crate) async fn execute_admin_lifecycle(
     let uri = parts.uri;
     let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
     require_empty_query(&uri, "生命周期命令不接受查询参数")?;
-    let Some(auction_uuid) = parse_canonical_uuid(&auction_id) else {
-        return Err(
-            api_response(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效").into()
-        );
-    };
+    let auction_uuid = response::auction_id(&auction_id)?;
     let input: AdminAuctionLifecycleRequest =
         strict_json::decode_after_guard(&headers, body, 4 << 10).await?;
     let command_uuid =

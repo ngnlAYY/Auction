@@ -17,13 +17,14 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{
     CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, api_response, feature_unavailable,
     query_rejection,
 };
 use crate::mapping::timestamp;
-use crate::query::{parse_canonical_uuid, parse_page, parse_query};
+use crate::query::{parse_page, parse_query};
 use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
@@ -45,11 +46,7 @@ pub(crate) async fn list(
         Some(auction_application::admin::MAX_ADMIN_LOT_OFFSET),
     )
     .map_err(|()| query_rejection())?;
-    let Some(auction_id) = parse_canonical_uuid(&auction_id) else {
-        return Err(
-            api_response(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效").into()
-        );
-    };
+    let auction_id = response::auction_id(&auction_id)?;
     let request = AdminLotListRequest { auction_id: auction_id.into(), limit: page_size, offset };
     let port = state.admin_lots().ok_or_else(|| feature_unavailable(DATABASE_NOT_CONFIGURED))?;
     let result = (match port.list_admin_lots(request).await {
