@@ -197,7 +197,8 @@ impl MoogleMailGateway {
             return Err(ConsignmentReadPending::TransientReadUnavailable);
         }
         let tokio_deadline = tokio::time::Instant::from_std(deadline);
-        // 详情 GET 已把原信标为已读；先读 Read Mail，再读 Inbox 覆盖尚未移出收件箱的旧状态。
+        // 无附件原信经详情 GET 即已读，在 Read Mail；带附件（或 COD 未付）的领取前仍在 Inbox。
+        // 两个列表都读：先 Read Mail，再 Inbox。
         for read_mail in [true, false] {
             if deadline <= Instant::now() {
                 return Err(ConsignmentReadPending::TransientReadUnavailable);

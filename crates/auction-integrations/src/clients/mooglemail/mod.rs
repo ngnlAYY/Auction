@@ -66,11 +66,10 @@ pub use transport::{
 };
 pub use transport::{
     CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, DispositionAction, DispositionOutcome,
-    DispositionProof, DispositionRequest, DispositionTarget, ExpectedAttachmentPayload,
-    ExpectedMailManifestPayload, MailDeliveryPayload, MailKeyPayload, MoogleMailDeliveryTransport,
+    DispositionProof, DispositionRequest, DispositionTarget, MoogleMailDeliveryTransport,
     MoogleMailNotificationTemplates, NotSentReason, PlainNoticeMail, PlainNoticeOutcome,
-    SentUnprovenReason, SignedProof, decode_consignment_disposition_request,
-    execute_prepared_consignment_disposition, render_consignment_send,
+    SentUnprovenReason, SignedProof, execute_prepared_consignment_disposition,
+    render_consignment_send,
 };
 pub use writer::{MoogleMailComposeState, MoogleMailSendResponseFailure};
 

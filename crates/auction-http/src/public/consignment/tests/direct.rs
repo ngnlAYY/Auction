@@ -183,21 +183,21 @@ async fn direct_registration_rejects_foreign_origin_and_limits_each_source() {
 }
 
 #[tokio::test]
-async fn disabled_direct_command_returns_consignment_disabled_before_reading_store() {
-    let backend = Arc::new(Backend::default());
-    let disabled_app = router(setup(false, &backend));
-    let command_id = fixture_uuid(0x71);
+async fn disabled_service_still_returns_direct_command_receipts() {
+    // 不变量 1：停用前结果未知的登记，停用后凭原命令 ID 仍查到首次决定；新登记照旧被写端拒绝。
+    let recorded = CommandId::from_uuid(fixture_uuid(0x71));
+    let backend =
+        Arc::new(Backend { anonymous: Some(accepted_receipt(recorded)), ..Backend::default() });
+    let app = router(setup(false, &backend));
 
-    let disabled = send(&disabled_app, get(&format!("{DIRECT_COMMANDS}/{command_id}"))).await;
-    disabled.assert(404, "consignment_disabled");
-    assert!(backend.take_calls().is_empty(), "寄售停用期不得查询匿名命令账本");
+    let receipt = send(&app, get(&format!("{DIRECT_COMMANDS}/{}", fixture_uuid(0x71)))).await;
+    receipt.assert(200, "ok");
+    assert_eq!(receipt.body["data"]["result"]["http_status"], 202);
+    assert_eq!(receipt.body["data"]["result"]["code"], "accepted");
+    assert_eq!(backend.take_calls(), vec![Call::AnonymousCommand(recorded)]);
 
-    // 正例对照：启用时同一路由照常查询读端口。
-    let enabled_app = router(setup(true, &backend));
-    let missing = send(&enabled_app, get(&format!("{DIRECT_COMMANDS}/{command_id}"))).await;
+    let missing_id = fixture_uuid(0x72);
+    let missing_app = router(setup(false, &Arc::new(Backend::default())));
+    let missing = send(&missing_app, get(&format!("{DIRECT_COMMANDS}/{missing_id}"))).await;
     missing.assert(404, "command_not_found");
-    assert_eq!(
-        backend.take_calls(),
-        vec![Call::AnonymousCommand(CommandId::from_uuid(command_id))]
-    );
 }

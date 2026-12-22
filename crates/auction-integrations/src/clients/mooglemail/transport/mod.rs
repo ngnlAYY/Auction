@@ -20,12 +20,8 @@ pub(crate) use outcomes::*;
 pub(crate) use payload::*;
 pub use payload::{
     DownstreamDispatchFacts, FirstDispatchFacts, FrozenFirstDispatchContent, RenderedDispatchMail,
-    WithdrawalDispatchFacts, decode_consignment_disposition_request, render_consignment_send,
-    render_downstream_dispatch, render_first_dispatch, render_frozen_dispatch,
-    render_withdrawal_dispatch,
+    WithdrawalDispatchFacts, render_consignment_send, render_downstream_dispatch,
+    render_first_dispatch, render_frozen_dispatch, render_withdrawal_dispatch,
 };
 pub(crate) use types::*;
-pub use types::{
-    ExpectedAttachmentPayload, ExpectedMailManifestPayload, MailDeliveryPayload, MailKeyPayload,
-    MoogleMailDeliveryTransport, MoogleMailNotificationTemplates,
-};
+pub use types::{MoogleMailDeliveryTransport, MoogleMailNotificationTemplates};

@@ -14,14 +14,14 @@ use auction_application::public::{
     PUBLIC_RULES_LOCALES, PublicRulesReader, PublicRulesRequest, SiteDocumentKind,
 };
 use auction_domain::CommandId;
-use auction_storage::{DatabaseAdminRulesCommands, DatabaseStore};
+use auction_storage::{DatabaseAdminRulesCommands, DatabaseStore, postgres_migrate_to};
 use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
 use crate::support;
 use crate::support::doubles::SystemClock;
-use crate::support::query_ext::FetchExt;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 fn port(store: &DatabaseStore) -> DatabaseAdminRulesCommands<SystemClock> {
     DatabaseAdminRulesCommands::new(Arc::new(store.clone()), Arc::new(SystemClock))
@@ -67,6 +67,22 @@ async fn public_markdown(store: &DatabaseStore, kind: SiteDocumentKind) -> Optio
         .map(|document| (document.revision, document.markdown))
 }
 
+/// 各语言预置规则更正后应有的累计领先与停收期说法，以及不应再出现的“连续领先”说法。
+fn corrected_wording(locale: &str) -> (&'static str, &'static str, &'static str) {
+    match locale {
+        "en" => ("total time the winner held the lead", "returned in full", "continuously"),
+        "zh-CN" => ("按胜者累计领先的时长", "期间寄达的会整封退回", "连续保持领先"),
+        "zh-TW" => ("依勝者累計領先的時長", "期間寄達的會整封退回", "連續保持領先"),
+        "ja" => (
+            "リードを保持した累計時間の割合",
+            "その期間に届いたメールは全体が返送されます",
+            "連続してリード",
+        ),
+        "ko" => ("선두를 유지한 누적 시간의 비율", "통째로 반송되고", "연속으로"),
+        other => panic!("未预期的语言：{other}"),
+    }
+}
+
 #[tokio::test]
 async fn postgres_fresh_database_has_preset_rules_in_every_public_locale() {
     let (_database, store) = support::TestDatabase::runtime().await;
@@ -79,11 +95,17 @@ async fn postgres_fresh_database_has_preset_rules_in_every_public_locale() {
             .await
             .expect("公开读取")
             .unwrap_or_else(|| panic!("{locale} 应有预置规则"));
-        // 预置文档就是该语言自己的文档（不是英文回退），从版本 1 开始，正文以一级标题开头。
+        // 预置文档就是该语言自己的文档（不是英文回退），经措辞更正后为版本 2，正文以一级标题开头。
         assert_eq!(document.locale, *locale);
-        assert_eq!(document.revision, 1, "locale={locale}");
+        assert_eq!(document.revision, 2, "locale={locale}");
         document.validate().expect("预置文档应通过应用层校验");
         assert!(document.markdown.starts_with("# "), "locale={locale}");
+        // 迁移 169 的 replace() 找不到片段时会静默保留原文而版本照升，所以逐语言核对两处更正。
+        let (cumulative, intake_pause, stale) = corrected_wording(locale);
+        for corrected in [cumulative, intake_pause] {
+            assert!(document.markdown.contains(corrected), "{locale} 缺少“{corrected}”");
+        }
+        assert!(!document.markdown.contains(stale), "{locale} 仍含“{stale}”");
         let admin = store
             .get_admin_rules(AdminRulesRequest {
                 kind: SiteDocumentKind::Rules,
@@ -104,23 +126,23 @@ async fn postgres_site_documents_are_independent_per_kind() {
     let (_database, store) = support::TestDatabase::runtime().await;
     let port = port(&store);
 
-    // 新库自带预置规则（版本 1），“关于”不存在；两者互不影响。
+    // 新库自带预置规则（版本 2），“关于”不存在；两者互不影响。
     assert_eq!(public_markdown(&store, SiteDocumentKind::About).await, None);
 
-    // 从预置版本接续：必须带上版本 1，带 0 会被当成“新建已存在的文档”而拒绝。
+    // 从预置版本接续：必须带上版本 2，带 0 会被当成“新建已存在的文档”而拒绝。
     let created_again = port
         .publish(command(SiteDocumentKind::Rules, Uuid::new_v4(), 0, "Rules", "bid fairly"))
         .await
         .expect_err("预置规则已存在，不能从版本 0 新建");
     assert!(
-        format!("{created_again:?}").contains("current_revision: 1"),
+        format!("{created_again:?}").contains("current_revision: 2"),
         "应报告预置规则的当前版本，实际：{created_again:?}"
     );
     let rules = port
-        .publish(command(SiteDocumentKind::Rules, Uuid::new_v4(), 1, "Rules", "bid fairly"))
+        .publish(command(SiteDocumentKind::Rules, Uuid::new_v4(), 2, "Rules", "bid fairly"))
         .await
         .expect("更新规则");
-    assert_eq!(rules.revision, 2);
+    assert_eq!(rules.revision, 3);
     assert_eq!(public_markdown(&store, SiteDocumentKind::About).await, None);
 
     // 同一语言的“关于”从自己的版本 0 开始，不受规则已有版本影响。
@@ -137,7 +159,7 @@ async fn postgres_site_documents_are_independent_per_kind() {
 
     assert_eq!(
         public_markdown(&store, SiteDocumentKind::Rules).await,
-        Some((2, "bid fairly".to_owned()))
+        Some((3, "bid fairly".to_owned()))
     );
     assert_eq!(
         public_markdown(&store, SiteDocumentKind::About).await,
@@ -195,9 +217,9 @@ async fn postgres_site_document_command_replays_only_within_its_kind() {
         ApplicationError::AdminRules(AdminRulesError::CommandConflict),
         "实际：{crossed:?}"
     );
-    // 规则仍是预置的版本 1，没有被这次冲突的命令改写。
+    // 规则仍是预置的版本 2，没有被这次冲突的命令改写。
     let rules = public_markdown(&store, SiteDocumentKind::Rules).await.expect("预置规则");
-    assert_eq!(rules.0, 1);
+    assert_eq!(rules.0, 2);
     assert_ne!(rules.1, "hello");
 }
 
@@ -205,7 +227,7 @@ async fn postgres_site_document_command_replays_only_within_its_kind() {
 async fn postgres_site_document_publish_audits_by_kind() {
     let (_database, store) = support::TestDatabase::runtime().await;
     let port = port(&store);
-    port.publish(command(SiteDocumentKind::Rules, Uuid::new_v4(), 1, "Rules", "r"))
+    port.publish(command(SiteDocumentKind::Rules, Uuid::new_v4(), 2, "Rules", "r"))
         .await
         .expect("发布规则");
     port.publish(command(SiteDocumentKind::About, Uuid::new_v4(), 0, "About", "a"))
@@ -235,4 +257,42 @@ async fn postgres_site_document_publish_audits_by_kind() {
             ("rules.publish".to_owned(), "rules_document".to_owned(), "en".to_owned()),
         ]
     );
+}
+
+/// 迁移 169 只更正从未编辑过的预置规则；在 Admin 发布过的文档逐字节不变。五种语言的更正文本
+/// 由新库用例逐一核对。
+#[tokio::test]
+async fn postgres_preset_rules_wording_is_corrected_only_for_unedited_documents() {
+    let database = support::TestDatabase::create_empty().await.expect("创建未迁移测试库");
+    let owner = database.maintenance_store().await.expect("连接测试库 owner");
+    let pool = owner.postgres_pool();
+    postgres_migrate_to(pool, 167).await.expect("迁移到 167");
+    // zh-CN 改过正文；ja 由运营者发布过，正文恰好与预置原文相同。
+    sqlx::query(
+        "UPDATE public.rules_documents
+         SET revision = 2, published_by = 'ops',
+             markdown = CASE locale WHEN 'zh-CN' THEN markdown || '补充' ELSE markdown END
+         WHERE locale IN ('zh-CN', 'ja')",
+    )
+    .run(pool, "写入运营者发布过的规则")
+    .await;
+    let snapshot = "SELECT locale, revision, markdown, published_by FROM public.rules_documents
+                    WHERE kind = 'rules' ORDER BY locale";
+    let before: Vec<(String, i64, String, String)> =
+        sqlx::query_as(snapshot).all(pool, "读取更正前规则").await;
+    postgres_migrate_to(pool, 169).await.expect("迁移 169");
+    let after: Vec<(String, i64, String, String)> =
+        sqlx::query_as(snapshot).all(pool, "读取更正后规则").await;
+
+    assert_eq!(after.len(), PUBLIC_RULES_LOCALES.len());
+    for (old, new) in before.iter().zip(&after) {
+        if old.3 == "ops" {
+            assert_eq!(new, old, "运营者发布过的文档不得改动");
+            continue;
+        }
+        let (cumulative, intake_pause, stale) = corrected_wording(&new.0);
+        assert_eq!((new.1, new.3.as_str()), (2, "system"));
+        assert!(new.2.contains(cumulative) && new.2.contains(intake_pause), "{}", new.0);
+        assert!(!new.2.contains(stale), "{} 仍含 {stale}", new.0);
+    }
 }

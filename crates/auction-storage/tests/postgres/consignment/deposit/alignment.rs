@@ -1,4 +1,4 @@
-//! 四层对齐回归：应用层构造回执、数据库约束落库、集成层解码处置载荷、合同 DTO 严格解码同一份事实。
+//! 跨层对齐回归：应用层构造回执、数据库约束落库、合同 DTO 严格解码同一份事实。
 
 use auction_application::consignment::{
     ListingStateChange, ReleaseReceipt, ReservationReceipt, WithdrawDepositReceipt,
@@ -12,20 +12,16 @@ use auction_domain::consignment::ListingState;
 use auction_domain::consignment::ListingVersion;
 use auction_domain::consignment::deposit::ReleaseKind;
 use auction_domain::{CommandId, ConsignmentListingId};
-use auction_integrations::mooglemail::{
-    DispositionAction, ExpectedAttachmentPayload, ExpectedMailManifestPayload, MailDeliveryPayload,
-    MailKeyPayload,
-};
 use auction_storage::TestDepositReceipt;
 use auction_time::Timestamp;
 use serde_json::Value;
-use uuid::Uuid;
 
 use super::support::{
     ACCEPTED, ISSUED, LISTING, START, USER_1, execute, listing_awaiting_deposit, mail_session,
     parse_uuid, users_and_key,
 };
 use crate::support::TestDatabase;
+use crate::support::disposition::consignment_payload;
 
 const RECEIPT_COMMAND: &str = "d0000000-0000-4000-8000-000000000001";
 const RECEIPT_RESERVATION: &str = "d0000000-0000-4000-8000-000000000002";
@@ -33,7 +29,6 @@ const DECISION: &str = "d0000000-0000-4000-8000-000000000003";
 const WORK: &str = "d0000000-0000-4000-8000-000000000004";
 const DELIVERY: &str = "d0000000-0000-4000-8000-000000000005";
 const DELIVERY_COMMAND: &str = "d0000000-0000-4000-8000-000000000006";
-const ATTEMPT: &str = "d0000000-0000-4000-8000-000000000007";
 const WITHDRAW_REQUESTED_COMMAND: &str = "d0000000-0000-4000-8000-00000000000b";
 const WITHDRAW_CLOSED_COMMAND: &str = "d0000000-0000-4000-8000-00000000000c";
 const INTENT: &str = "d0000000-0000-4000-8000-00000000000d";
@@ -42,8 +37,8 @@ const QUARANTINE: &str = "d0000000-0000-4000-8000-00000000000f";
 const RELEASE: &str = "d0000000-0000-4000-8000-000000000010";
 const RELEASE_DECISION: &str = "d0000000-0000-4000-8000-000000000011";
 
-/// 应用层的回执必须同时通过数据库的 `c4_valid_v2_receipt` 与合同 DTO 的严格解码；集成层的寄售
-/// 处置载荷必须同时通过数据库的 `c4_delivery_consignment_payload_ck` 与集成层的解码。
+/// 应用层的回执必须同时通过数据库的 `c4_valid_v2_receipt` 与合同 DTO 的严格解码；寄售处置载荷的
+/// 外壳由数据库的 `c4_delivery_consignment_payload_ck` 约束。
 #[tokio::test]
 async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_layers() {
     let (_database, runtime) = TestDatabase::runtime().await;
@@ -231,44 +226,7 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
     .await
     .expect("数据库接受应用层解除隔离回执");
 
-    let payload = serde_json::to_value(MailDeliveryPayload {
-        schema_version: 2,
-        operation: DispositionAction::Take.as_str().to_owned(),
-        world: "main".to_owned(),
-        external_mail_id: "555".to_owned(),
-        template: None,
-        result_code: None,
-        body: None,
-        user_key_user_id: None,
-        credits: 0,
-        cod: 0,
-        attachment_ids: vec!["42".to_owned()],
-        mail_key: Some(MailKeyPayload {
-            bot_uid: "12345".to_owned(),
-            world_id: "main".to_owned(),
-            external_mid: "555".to_owned(),
-        }),
-        decision_id: Some(parse_uuid(DECISION)),
-        work_id: Some(parse_uuid(WORK)),
-        attempt_id: Some(parse_uuid(ATTEMPT)),
-        expected_manifest: Some(ExpectedMailManifestPayload {
-            sender: "FakeSellerOne".to_owned(),
-            recipient: "FakeBot".to_owned(),
-            subject: "consign".to_owned(),
-            body_digest: "66".repeat(32),
-            manifest_digest: "68".repeat(32),
-            credits: 0,
-            cod: 0,
-            received_minute_raw: "2026-01-01 03:00".to_owned(),
-            attachments: vec![ExpectedAttachmentPayload {
-                ordinal: 1,
-                name: "Fixture Blade".to_owned(),
-                canonical_eid: Some("42".to_owned()),
-            }],
-        }),
-        expected_return: None,
-    })
-    .expect("序列化寄售处置载荷");
+    let payload = consignment_payload(parse_uuid(DECISION), parse_uuid(WORK), "take");
     execute(
         pool,
         &format!(
@@ -282,26 +240,6 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
     )
     .await
     .expect("数据库接受处置载荷");
-
-    let claim = auction_application::delivery::DeliveryWorkClaim {
-        delivery_id: parse_uuid(DELIVERY),
-        command_id: parse_uuid(DELIVERY_COMMAND),
-        request_hash: auction_application::core::RequestHash::new([0xd3; 32]),
-        origin_kind: "consignment_disposition".to_owned(),
-        origin_id: format!("consignment:{DECISION}:{WORK}"),
-        recipient: "FakeBot".to_owned(),
-        payload: payload.clone(),
-        lease_token: Uuid::parse_str("d0000000-0000-4000-8000-000000000008").expect("租约 UUID"),
-        lease_until: Timestamp::parse_from_rfc3339("2026-01-01T03:00:00Z").expect("租约截止"),
-        fencing_version: 1,
-        attempt_count: 0,
-        worker_id: "fixture-worker".to_owned(),
-        claimed_at: Timestamp::parse_from_rfc3339("2026-01-01T03:00:00Z").expect("领取时刻"),
-        created_at: Timestamp::parse_from_rfc3339("2026-01-01T03:00:00Z").expect("创建时刻"),
-    };
-    let request = auction_integrations::mooglemail::decode_consignment_disposition_request(&claim)
-        .expect("集成层解码同一份载荷");
-    assert_eq!(request.action(), DispositionAction::Take);
 
     let mut broken = payload;
     broken["decision_id"] = Value::String("not-a-uuid".to_owned());
