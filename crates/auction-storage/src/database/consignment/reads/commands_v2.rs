@@ -117,57 +117,27 @@ async fn owned_command_v2(
             target,
             |receipt: &ReservationReceipt| receipt.listing_id,
         )?),
-        "update_details" => {
-            match decode_owned_update_details(
-                stored.status,
-                stored.code,
-                stored.body,
-                command_id,
-                target,
-            )? {
-                UpdateListingDetailsOutcome::Accepted(receipt) => {
-                    OwnedCommandV2::UpdateDetails(Ok(receipt))
-                }
-                UpdateListingDetailsOutcome::Rejected(rejection) => {
-                    OwnedCommandV2::UpdateDetails(Err(rejection))
-                }
-            }
+        "update_details" => OwnedCommandV2::UpdateDetails(
+            match decode_owned_update_details(&stored, command_id, target)? {
+                UpdateListingDetailsOutcome::Accepted(receipt) => Ok(receipt),
+                UpdateListingDetailsOutcome::Rejected(rejection) => Err(rejection),
+            },
+        ),
+        "create_comment" => {
+            OwnedCommandV2::CreateComment(decode_owned_create_comment(&stored, command_id, target)?)
         }
-        "create_comment" => OwnedCommandV2::CreateComment(decode_owned_create_comment(
-            stored.status,
-            stored.code,
-            stored.body,
-            command_id,
-            target,
-        )?),
-        "create_offer" => OwnedCommandV2::CreateOffer(decode_owned_create_offer(
-            stored.status,
-            stored.code,
-            stored.body,
-            command_id,
-            target,
-        )?),
-        "withdraw_offer" => OwnedCommandV2::WithdrawOffer(decode_owned_withdraw_offer(
-            stored.status,
-            stored.code,
-            stored.body,
-            command_id,
-            target,
-        )?),
-        "accept_offer" => OwnedCommandV2::AcceptOffer(decode_owned_accept_offer(
-            stored.status,
-            stored.code,
-            stored.body,
-            command_id,
-            target,
-        )?),
-        "reject_offer" => OwnedCommandV2::RejectOffer(decode_owned_reject_offer(
-            stored.status,
-            stored.code,
-            stored.body,
-            command_id,
-            target,
-        )?),
+        "create_offer" => {
+            OwnedCommandV2::CreateOffer(decode_owned_create_offer(&stored, command_id, target)?)
+        }
+        "withdraw_offer" => {
+            OwnedCommandV2::WithdrawOffer(decode_owned_withdraw_offer(&stored, command_id, target)?)
+        }
+        "accept_offer" => {
+            OwnedCommandV2::AcceptOffer(decode_owned_accept_offer(&stored, command_id, target)?)
+        }
+        "reject_offer" => {
+            OwnedCommandV2::RejectOffer(decode_owned_reject_offer(&stored, command_id, target)?)
+        }
         _ => return Err(corrupt()),
     };
     Ok(Some(command))

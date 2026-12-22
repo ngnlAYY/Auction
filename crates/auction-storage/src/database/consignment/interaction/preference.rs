@@ -13,7 +13,9 @@ use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
-use crate::database::{DatabaseStore, observed_serialization_conflict, retry_serializable};
+use crate::database::{
+    DatabaseStore, log_discarded_sql_error, observed_serialization_conflict, retry_serializable,
+};
 
 const COMMAND_KIND: &str = "set_consignment_notification_preference";
 
@@ -258,6 +260,6 @@ async fn set_once(
 }
 
 fn pref_read_unavailable(error: sqlx::Error) -> auction_application::consignment::ConsignmentError {
-    tracing::warn!(%error, "读取寄售通知偏好失败");
+    log_discarded_sql_error(&error, "consignment_preference_read", "读取寄售通知偏好失败");
     auction_application::consignment::ConsignmentError::Unavailable
 }

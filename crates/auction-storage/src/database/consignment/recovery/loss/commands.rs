@@ -9,57 +9,21 @@ use auction_application::consignment::{
     DepositBusinessRejection, DepositOperation, LossCaseOutcomeReceipt, LossProofReceipt,
     PositionLossReceipt, PositionLossStore, RecordLossCaseOutcomeCommand, RecordLossProofCommand,
 };
-use auction_time::Timestamp;
 use uuid::Uuid;
 
-use super::confirm::{ConfirmOutcome, confirm_stage};
+use super::confirm::confirm_stage;
 use super::outcome::{LossOutcomeInput, append_loss_case_outcome};
 use super::proof::{LossProofInput, append_loss_proof};
 use super::routing::pre_read_listing;
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::consignment::commands::ledger::{
-    DepositArbitration, DepositTarget, StoredReceipt,
-};
-use crate::database::consignment::commands::{
-    DepositReceipt, DepositWriter, LockKeys, split_rejection, with_deposit_transaction,
-};
+use crate::database::consignment::commands::journal::Step;
+use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
+use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
 use crate::database::consignment::listings::projection::pre_read_listing_identity;
-
-/// 同一事务内已落库的成功回执或确定拒绝。
-enum Outcome<T> {
-    Accepted(T),
-    Rejected(DepositBusinessRejection),
-}
-
-impl<T> Outcome<T> {
-    /// 提交后才把拒绝变成错误，保证拒绝回执不会随回滚丢失。
-    fn into_result(self) -> Result<T, ConsignmentError> {
-        match self {
-            Self::Accepted(receipt) => Ok(receipt),
-            Self::Rejected(rejection) => Err(ConsignmentError::Deposit(rejection)),
-        }
-    }
-}
-
-/// 解码已有账本行：拒绝只恢复安全码，成功还原回执。
-fn replay<T: DepositReceipt>(stored: &StoredReceipt) -> Result<Outcome<T>, WriteError> {
-    if let Some(rejection) = split_rejection(stored, "consignment_deposit_rejection_code")? {
-        return Ok(Outcome::Rejected(rejection));
-    }
-    Ok(Outcome::Accepted(T::decode(stored)?))
-}
-
-async fn reject<T>(
-    writer: DepositWriter<'_, '_, '_>,
-    rejection: DepositBusinessRejection,
-    now: Timestamp,
-) -> Result<Outcome<T>, WriteError> {
-    writer.finish_rejection(rejection, now).await?;
-    Ok(Outcome::Rejected(rejection))
-}
+use crate::database::consignment::recovery::deposit_step::{reject, replay};
 
 /// 原语的确定业务拒绝；其余错误（含并发冲突）原样上抛，由事务 owner 回滚或重试。
 fn business(error: WriteError) -> Result<DepositBusinessRejection, WriteError> {
@@ -112,7 +76,7 @@ impl PositionLossStore for DepositRepository {
                             match append_loss_proof(writer.connection(), &input).await {
                                 Ok(receipt) => {
                                     writer.finish(receipt.clone(), now).await?;
-                                    Ok(Outcome::Accepted(receipt))
+                                    Ok(Step::Done(receipt))
                                 }
                                 Err(error) => reject(writer, business(error)?, now).await,
                             }
@@ -172,12 +136,7 @@ impl PositionLossStore for DepositRepository {
                         {
                             DepositArbitration::Replay(stored) => replay(&stored),
                             DepositArbitration::First(writer) => {
-                                Ok(match confirm_stage(command, *listing_id, writer).await? {
-                                    ConfirmOutcome::Accepted(receipt) => Outcome::Accepted(receipt),
-                                    ConfirmOutcome::Rejected(rejection) => {
-                                        Outcome::Rejected(rejection)
-                                    }
-                                })
+                                confirm_stage(command, *listing_id, writer).await
                             }
                         }
                     })
@@ -246,7 +205,7 @@ pub(super) async fn record_outcome(
                     match append_loss_case_outcome(writer.connection(), &input).await {
                         Ok(receipt) => {
                             writer.finish(receipt.clone(), now).await?;
-                            Ok(Outcome::Accepted(receipt))
+                            Ok(Step::Done(receipt))
                         }
                         Err(error) => reject(writer, business(error)?, now).await,
                     }

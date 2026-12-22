@@ -103,14 +103,6 @@ pub(super) struct StoredFact {
     pub(super) delivery_close_at: Option<Timestamp>,
 }
 
-/// 拒收种类的持久文本。
-pub(super) const fn kind_text(kind: RefusalKind) -> &'static str {
-    match kind {
-        RefusalKind::MainCodReturn => "main_cod_return",
-        RefusalKind::IsekaiUnpaidCarrierReturn => "isekai_unpaid_carrier_return",
-    }
-}
-
 /// 事实身份：(K, 原轮, 腿) 派生的事实 ID。
 pub(super) fn fact_id_of(context: &IntakeContext) -> Uuid {
     return_fact_id(&context.key, context.original_round, &context.leg)
@@ -152,7 +144,7 @@ pub(super) async fn load_stored_fact(
         || contract_id != context.contract_id
         || obligation_id != context.obligation_id
         || buyer != context.buyer.as_uuid()
-        || stored_kind != kind_text(kind)
+        || stored_kind != kind.as_str()
     {
         return Err(WriteError::invariant("consignment_refusal_fact_conflict"));
     }
@@ -195,7 +187,7 @@ pub(super) async fn insert_fact(
     .bind(context.obligation_id)
     .bind(i32::try_from(context.original_round)?)
     .bind(&context.leg)
-    .bind(kind_text(kind))
+    .bind(kind.as_str())
     .bind(context.buyer.as_uuid())
     .bind(cycle_id)
     .bind(context.returned_at)

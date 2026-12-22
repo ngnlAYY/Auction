@@ -25,6 +25,7 @@ use crate::database::consignment::deposit::primitives::{
 };
 use crate::database::consignment::eligibility::predicates::listing_sql;
 use crate::database::consignment::reads::catalog::name_filter;
+use crate::database::consignment::reads::catalog::publicly_listed;
 use crate::database::consignment::reads::projection::equipment;
 use crate::database::consignment::reads::{snapshot, storage_error, unavailable};
 
@@ -99,19 +100,9 @@ fn visible(query: &mut QueryBuilder<Postgres>, as_of: Timestamp) {
               CROSS JOIN (SELECT ",
         )
         .push_bind(as_of)
-        .push("::timestamptz AS at) db_clock WHERE ")
-        .push(
-            "(l.state IN ('displayed', 'awaiting_deposit', 'available')
-              AND (l.state <> 'available'
-                   OR (l.mode = 'consigned' AND pos.state = 'in_custody'
-                       AND pos.current_generation IS NOT NULL))
-              AND ",
-        )
-        .push(listing_sql!(effective_active, "db_clock.at"))
-        .push(
-            " AND EXISTS (SELECT 1 FROM public.consignment_snapshots snapshot
-                          WHERE snapshot.listing_id = l.id AND snapshot.id = l.current_snapshot_id))",
-        );
+        .push("::timestamptz AS at) db_clock WHERE (")
+        .push(publicly_listed!("db_clock.at"))
+        .push(")");
 }
 
 fn filters(sql: &mut QueryBuilder<Postgres>, query: &PublicListingQuery) {

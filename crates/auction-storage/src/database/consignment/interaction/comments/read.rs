@@ -8,17 +8,14 @@ use uuid::Uuid;
 
 use crate::database::DatabaseStore;
 use crate::database::consignment::eligibility::predicates::listing_sql;
+use crate::database::consignment::reads::publicly_listed;
 use crate::database::consignment::reads::snapshot;
+use crate::database::log_discarded_sql_error;
 
 const PUBLIC_META_SQL: &str = concat!(
     "SELECT l.seller_user_id, ",
-    "(l.seller_user_id IS NOT NULL
-      AND l.state IN ('displayed', 'awaiting_deposit', 'available')
-      AND (l.state <> 'available'
-           OR (l.mode = 'consigned' AND pos.state = 'in_custody'
-               AND pos.current_generation IS NOT NULL))
-      AND ",
-    listing_sql!(effective_active, "$2"),
+    "(l.seller_user_id IS NOT NULL AND ",
+    publicly_listed!("$2"),
     " AND EXISTS (SELECT 1 FROM public.consignment_snapshots snapshot
                   WHERE snapshot.listing_id = l.id AND snapshot.id = l.current_snapshot_id)) AS publicly_visible
      FROM public.consignment_listings l",
@@ -155,6 +152,6 @@ fn map_comment_row(row: PgRow) -> Result<ListingComment, ConsignmentError> {
 }
 
 fn comment_unavailable(error: sqlx::Error) -> ConsignmentError {
-    tracing::warn!(%error, "读取寄售留言失败");
+    log_discarded_sql_error(&error, "consignment_comment_read", "读取寄售留言失败");
     ConsignmentError::Unavailable
 }

@@ -5,7 +5,6 @@
 //! `events` 子模块，与资金事实同事务调用同一份投影，所以事件、持久行里的订单态与读到的订单态同源。
 
 mod admin;
-pub(crate) mod catalog_v2;
 mod events;
 mod evidence;
 mod private;

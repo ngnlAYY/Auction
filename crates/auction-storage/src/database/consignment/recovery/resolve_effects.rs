@@ -137,8 +137,8 @@ pub(super) async fn apply(
         // 不变量 4：相反付款（卖款可能已发）在 UID 账户锁内复验；未决时整笔回滚，禁止双派。
         match convert_refund_in_tx(tx.tracked(), convert).await.map_err(funding_error)? {
             RefundInTx::Converted(_) => {
-                let basis = format!("refund-conversion:{}", convert.mutation.command_id);
-                record_refund_closure(tx.tracked(), contract_id.as_uuid(), &basis)
+                let funding_command = convert.mutation.command_id;
+                record_refund_closure(tx.tracked(), contract_id.as_uuid(), funding_command)
                     .await
                     .map_err(funding_error)?;
             }

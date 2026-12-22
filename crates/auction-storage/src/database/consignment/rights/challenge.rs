@@ -26,9 +26,10 @@ use sqlx::{PgConnection, Row};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
+use super::claim;
 use super::ledger::{self, LedgerKey, StoredReceipt, Subject};
 use super::outbox::{self, NoticeRow};
-use super::rights::{self, RightRow, identity_digest};
+use super::record::{self, RightRow, identity_digest};
 use super::session;
 use super::{Persisted, PgRightsStore, budget, lock_key, random_bytes};
 
@@ -82,7 +83,7 @@ impl PgRightsStore {
         // 权利身份与定位符摘要不可变，事务外预读只用来决定要取哪把身份锁；事务内重新读取。
         let throttle = self
             .read(&digest, |digest, connection, _now| {
-                Box::pin(async move { rights::by_locator(connection, *digest).await })
+                Box::pin(async move { record::by_locator(connection, *digest).await })
             })
             .await?
             .map_or(digest, |row| row.identity_digest());
@@ -172,8 +173,8 @@ async fn issue(
     budget::spend(connection, request.key.command_id, request.browser, request.ip, now).await?;
     let crypto = store.crypto()?;
     let target = match request.lookup {
-        Lookup::Identity { world, name } => rights::by_identity(connection, world, name).await?,
-        Lookup::Locator(digest) => rights::by_locator(connection, digest).await?,
+        Lookup::Identity { world, name } => record::by_identity(connection, world, name).await?,
+        Lookup::Locator(digest) => record::by_locator(connection, digest).await?,
     };
     let challenge_id = Uuid::new_v4();
     let expires_at = now.checked_add_signed(CHALLENGE_TTL).ok_or(RightsStoreError::Unavailable)?;
@@ -388,13 +389,10 @@ async fn verify_in_tx(
             .is_ok()
     });
     if let Some(right_id) = challenge.as_ref().and_then(|row| row.right_id) {
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-            .bind(lock_key("right", right_id.as_bytes()))
-            .execute(&mut *connection)
-            .await?;
+        claim::lock_right(connection, right_id).await?;
     }
     let right = match challenge.as_ref().and_then(|row| row.right_id) {
-        Some(right_id) => rights::by_id(connection, right_id).await?,
+        Some(right_id) => record::by_id(connection, right_id).await?,
         None => None,
     };
     let version_ok = matches!((&right, &challenge), (Some(right), Some(row)) if right.version == row.right_version);

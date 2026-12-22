@@ -13,8 +13,8 @@ use uuid::Uuid;
 use super::cancel::cancel_pending_offers_in_tx;
 use super::ledger::{
     InteractionActor, InteractionArbitration, InteractionCommandIdentity, InteractionOperation,
-    arbitrate_interaction, insert_interaction_receipt, interaction_rejection_receipt, receipt_str,
-    receipt_uuid,
+    arbitrate_interaction, insert_interaction_receipt, interaction_rejection_receipt,
+    owned_outcome, receipt_str, receipt_uuid,
 };
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::{WriteError, invalid_projection};
@@ -360,21 +360,16 @@ fn decode_replay(
 
 /// 本人命令查询按原回执解码 `update_details`。
 pub(in crate::database::consignment) fn decode_owned_update_details(
-    status: i16,
-    code: String,
-    body: Value,
+    stored: &StoredReceipt,
     command_id: CommandId,
     target_listing_id: Uuid,
 ) -> Result<UpdateListingDetailsOutcome, WriteError> {
-    let outcome = decode_replay(&StoredReceipt { status, code, body }, command_id)?;
-    let ok = match &outcome {
+    let outcome = decode_replay(stored, command_id)?;
+    let accepted = match &outcome {
         UpdateListingDetailsOutcome::Accepted(receipt) => {
-            receipt.listing_id == target_listing_id && status == 200
+            Some(receipt.listing_id == target_listing_id && stored.status == 200)
         }
-        UpdateListingDetailsOutcome::Rejected(_) => status >= 400,
+        UpdateListingDetailsOutcome::Rejected(_) => None,
     };
-    if !ok {
-        return Err(WriteError::invariant("consignment_owned_command_v2"));
-    }
-    Ok(outcome)
+    owned_outcome(outcome, stored.status, accepted)
 }

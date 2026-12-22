@@ -18,9 +18,12 @@ use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::deposit::primitives::{
-    active_hold, database_now, mail_readiness, seller_name, service_control,
+    bot_party, database_now, mail_readiness, seller_name, service_control,
 };
 use crate::database::consignment::eligibility::accounts::lock_seller_eligibility;
+use crate::database::consignment::interaction::facts::{
+    item_label_for_listing, listing_has_active_hold,
+};
 use crate::database::consignment::interaction::ledger::{
     InteractionActor, InteractionArbitration, InteractionCommandIdentity, InteractionOperation,
     arbitrate_interaction, insert_interaction_receipt, interaction_rejection_receipt,
@@ -114,16 +117,7 @@ pub(super) async fn create_comment_in_tx(
         _ => false,
     };
     let (has_active_hold, has_collision) = if epoch_ok && state_ok {
-        let position_id: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM public.consignment_custody_positions WHERE listing_id = $1 LIMIT 1",
-        )
-        .bind(current.listing_id)
-        .fetch_optional(tx.connection())
-        .await?;
-        let held = match position_id {
-            Some(pos_id) => active_hold(tx.connection(), pos_id).await?.is_some(),
-            None => false,
-        };
+        let held = listing_has_active_hold(tx.connection(), current.listing_id).await?;
         let collision: bool = sqlx::query_scalar(
             "SELECT EXISTS (
                  SELECT 1
@@ -405,29 +399,15 @@ async fn is_bot_party(
     seller_user_id: Uuid,
     bot_uid: &str,
 ) -> Result<bool, WriteError> {
-    let seller_gp: Option<String> =
-        sqlx::query_scalar("SELECT game_player_id FROM public.users WHERE id = $1")
-            .bind(seller_user_id)
-            .fetch_optional(&mut *connection)
-            .await?
-            .flatten();
-    if seller_gp.as_deref() == Some(bot_uid) {
+    if bot_party(connection, UserId::from_uuid(seller_user_id), bot_uid).await? {
         return Ok(true);
     }
-    if let Some(actor_uuid) = author_user_id
-        && actor_uuid != seller_user_id
-    {
-        let actor_gp: Option<String> =
-            sqlx::query_scalar("SELECT game_player_id FROM public.users WHERE id = $1")
-                .bind(actor_uuid)
-                .fetch_optional(&mut *connection)
-                .await?
-                .flatten();
-        if actor_gp.as_deref() == Some(bot_uid) {
-            return Ok(true);
+    match author_user_id {
+        Some(actor_uuid) if actor_uuid != seller_user_id => {
+            bot_party(connection, UserId::from_uuid(actor_uuid), bot_uid).await
         }
+        _ => Ok(false),
     }
-    Ok(false)
 }
 
 #[allow(
@@ -447,17 +427,8 @@ async fn maybe_notify_recipient(
     let Some(recipient_uuid) = binding.recipient_user_id else {
         return Ok(false);
     };
-    let item_label: String = sqlx::query_scalar(
-        "SELECT COALESCE(
-             (SELECT name FROM public.consignment_snapshots
-              WHERE listing_id = $1 ORDER BY generation DESC LIMIT 1),
-             $2
-         )",
-    )
-    .bind(listing_id)
-    .bind(external_equipment_id)
-    .fetch_one(tx.connection())
-    .await?;
+    let item_label =
+        item_label_for_listing(tx.connection(), listing_id, external_equipment_id).await?;
     let sender_label = match binding.author_user_id {
         Some(author_uid) => seller_name(tx.connection(), UserId::from_uuid(author_uid))
             .await?

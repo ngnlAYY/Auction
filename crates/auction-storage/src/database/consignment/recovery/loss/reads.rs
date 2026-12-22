@@ -1,77 +1,22 @@
 //! 损失案件的只读视图：卖家本人按 position 查回执，Admin 按 position 查案件与全部人工结果。
 //!
 //! 只读原语不写任何表；卖家视图按卖家过滤，非本人与不存在不可区分（调用方统一 404）。
-//! 视图不含装备 key、URL、证据原文或任何金额字段（不变量 6、7）。
+//! 视图不含装备 key、URL、证据原文或任何金额字段（不变量 6、7）。记录类型即应用端口类型；
+//! 未知状态码说明库内数据损坏，失败关闭为不可用。
 
+use auction_application::consignment::{
+    AdminLossCaseRecord, AdminLossOutcomeRecord, ConsignmentError, LossCaseState,
+    SellerLossCaseRecord,
+};
 use auction_domain::{ConsignmentPositionId, UserId};
-use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::pool::TrackedPool;
 
-/// 卖家可查的损失回执：当前案件状态与最近一份回执。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SellerLossCaseView {
-    /// position UUID。
-    pub position_id: Uuid,
-    pub loss_case_id: Uuid,
-    /// 当前状态：`opened`、`reviewing` 或 `closed`。
-    pub state: String,
-    /// 最近一次回执的记录时刻。
-    pub recorded_at: Timestamp,
-    /// 最近一份卖家回执 UUID。
-    pub receipt_id: Uuid,
-}
-
-/// 案件的一条追加记录（开案或人工结果）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(
-    not(feature = "test-db"),
-    allow(dead_code, reason = "只供 test-db 测试入口读全量记录；生产 Admin 读口在 loss::admin")
-)]
-pub struct LossCaseOutcomeView {
-    pub outcome_id: Uuid,
-    /// 该记录对应的案件版本。
-    pub case_version: u64,
-    /// `opened`、`reviewing` 或 `closed`。
-    pub outcome: String,
-    /// 依据 UUID；开案记录为空。
-    pub basis_id: Option<Uuid>,
-    /// 私有说明；开案记录为空。
-    pub private_note: Option<String>,
-    pub occurred_at: Timestamp,
-    /// 随该记录写下的卖家回执 UUID。
-    pub seller_receipt_id: Uuid,
-}
-
-/// Admin 的损失案件视图；证据只给来源与摘要，不给原文。
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(
-    not(feature = "test-db"),
-    allow(dead_code, reason = "只供 test-db 测试入口读全量记录；生产 Admin 读口在 loss::admin")
-)]
-pub struct AdminLossCaseView {
-    /// position UUID。
-    pub position_id: Uuid,
-    pub case_id: Uuid,
-    /// 唯一损失事实 UUID。
-    pub loss_fact_id: Uuid,
-    /// 支撑损失事实的证据 UUID。
-    pub proof_id: Uuid,
-    pub proof_source_kind: String,
-    pub proof_digest: [u8; 32],
-    pub listing_id: Uuid,
-    /// 卖家本地用户 UUID。
-    pub seller_user_id: Uuid,
-    /// 确认灭失时的处分代；指针不因损失改变。
-    pub generation: u64,
-    /// 最新案件版本。
-    pub case_version: u64,
-    pub state: String,
-    /// 按版本升序的全部记录。
-    pub outcomes: Vec<LossCaseOutcomeView>,
+fn case_state(text: &str) -> Result<LossCaseState, WriteError> {
+    Ok(LossCaseState::parse(text).ok_or(ConsignmentError::Unavailable)?)
 }
 
 /// 卖家按 position 查本人的损失案件；非本人或没有案件返回 `None`。
@@ -79,7 +24,7 @@ pub(crate) async fn seller_loss_case(
     pool: &TrackedPool<Postgres>,
     seller_user_id: UserId,
     position_id: ConsignmentPositionId,
-) -> Result<Option<SellerLossCaseView>, WriteError> {
+) -> Result<Option<SellerLossCaseRecord>, WriteError> {
     let row = sqlx::query(
         "SELECT c.position_id, c.case_id, o.outcome, r.recorded_at, r.receipt_id
          FROM public.consignment_loss_cases AS c
@@ -95,10 +40,10 @@ pub(crate) async fn seller_loss_case(
     .fetch_optional(pool)
     .await?;
     row.map(|row| {
-        Ok(SellerLossCaseView {
+        Ok(SellerLossCaseRecord {
             position_id: row.try_get("position_id")?,
             loss_case_id: row.try_get("case_id")?,
-            state: row.try_get("outcome")?,
+            state: case_state(row.try_get("outcome")?)?,
             recorded_at: row.try_get("recorded_at")?,
             receipt_id: row.try_get("receipt_id")?,
         })
@@ -107,14 +52,10 @@ pub(crate) async fn seller_loss_case(
 }
 
 /// Admin 按 position 查损失案件与全部追加记录；没有案件返回 `None`。
-#[cfg_attr(
-    not(feature = "test-db"),
-    allow(dead_code, reason = "只供 test-db 测试入口读全量记录；生产 Admin 读口在 loss::admin")
-)]
 pub(crate) async fn admin_loss_case(
     pool: &TrackedPool<Postgres>,
     position_id: Uuid,
-) -> Result<Option<AdminLossCaseView>, WriteError> {
+) -> Result<Option<AdminLossCaseRecord>, WriteError> {
     let header = sqlx::query(
         "SELECT c.case_id, c.loss_fact_id, c.seller_user_id, f.proof_id, f.listing_id, f.generation,
                 p.source_kind, p.digest
@@ -143,22 +84,22 @@ pub(crate) async fn admin_loss_case(
     let outcomes = rows
         .iter()
         .map(|row| {
-            Ok(LossCaseOutcomeView {
+            Ok(AdminLossOutcomeRecord {
                 outcome_id: row.try_get("outcome_id")?,
                 case_version: row.try_get::<i64, _>("case_version")?.cast_unsigned(),
-                outcome: row.try_get("outcome")?,
+                state: case_state(row.try_get("outcome")?)?,
                 basis_id: row.try_get("basis_id")?,
                 private_note: row.try_get("private_note")?,
                 occurred_at: row.try_get("occurred_at")?,
                 seller_receipt_id: row.try_get("receipt_id")?,
             })
         })
-        .collect::<Result<Vec<_>, sqlx::Error>>()?;
+        .collect::<Result<Vec<_>, WriteError>>()?;
     let latest = outcomes
         .last()
         .ok_or_else(|| WriteError::invariant("consignment_loss_case_without_outcome"))?;
     let proof_digest: Vec<u8> = header.try_get("digest")?;
-    Ok(Some(AdminLossCaseView {
+    Ok(Some(AdminLossCaseRecord {
         position_id,
         case_id,
         loss_fact_id: header.try_get("loss_fact_id")?,
@@ -171,7 +112,7 @@ pub(crate) async fn admin_loss_case(
         seller_user_id: header.try_get("seller_user_id")?,
         generation: header.try_get::<i64, _>("generation")?.cast_unsigned(),
         case_version: latest.case_version,
-        state: latest.outcome.clone(),
+        state: latest.state,
         outcomes,
     }))
 }

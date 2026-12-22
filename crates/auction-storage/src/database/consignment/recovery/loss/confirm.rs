@@ -29,23 +29,10 @@ use super::reconcile::{raise_reconcile_signal, record_reconcile};
 use super::routing::{LossPosition, lock_loss_position, proof_complete, routing_facts};
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::commands::journal::Step;
 use crate::database::consignment::deposit::primitives::{database_now, lock_listing, transition};
 use crate::database::consignment::eligibility::claims::release_position_claim;
-
-/// 同一事务内已落库的成功回执或确定拒绝。
-pub(super) enum ConfirmOutcome {
-    Accepted(PositionLossReceipt),
-    Rejected(DepositBusinessRejection),
-}
-
-async fn reject(
-    writer: DepositWriter<'_, '_, '_>,
-    rejection: DepositBusinessRejection,
-    now: Timestamp,
-) -> Result<ConfirmOutcome, WriteError> {
-    writer.finish_rejection(rejection, now).await?;
-    Ok(ConfirmOutcome::Rejected(rejection))
-}
+use crate::database::consignment::recovery::deposit_step::{DepositStep, reject};
 
 /// 仍占用实物、可以确认灭失的四个 position 状态（与 000137 的 `lost` 来源态一致）。
 const fn loss_allowed(state: PositionState) -> bool {
@@ -63,7 +50,7 @@ pub(super) async fn confirm_stage(
     command: &ConfirmPositionLossCommand,
     listing_id: Option<Uuid>,
     mut writer: DepositWriter<'_, '_, '_>,
-) -> Result<ConfirmOutcome, WriteError> {
+) -> Result<DepositStep<PositionLossReceipt>, WriteError> {
     let now = database_now(writer.connection()).await?;
     // 不变量 7、8：管理员的私有说明只进追加审计（成功与确定拒绝都带），不进回执与 DTO。
     writer.set_private_audit_note("loss_reason", command.reason.as_str());
@@ -190,7 +177,7 @@ pub(super) async fn confirm_stage(
         opened.seller_receipt_id,
     );
     writer.finish(receipt.clone(), now).await?;
-    Ok(ConfirmOutcome::Accepted(receipt))
+    Ok(Step::Done(receipt))
 }
 
 /// 唯一损失事实：记录确认时的当前代，不新增代（`position_id` 唯一约束兜底“至多一次终局”）。

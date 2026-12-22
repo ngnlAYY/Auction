@@ -12,7 +12,7 @@ use auction_application::settlement::FundingMutation;
 use uuid::Uuid;
 
 use super::ledger::{Flow, OrderLedger, insert_rejection};
-use super::{already_resolved, finish, rejection_of, rollback_to_savepoint, savepoint};
+use super::{already_resolved, finish, funding_failed, savepoint};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::recovery::refund_closure::{
@@ -111,11 +111,10 @@ pub(super) async fn refund_in_tx(
         return insert_rejection(connection, ledger, DepositBusinessRejection::DispositionConflict)
             .await;
     }
-    let basis = format!("refund-conversion:{}", convert.mutation.command_id);
     savepoint(tx.connection()).await?;
     match convert_refund_in_tx(tx.tracked(), &convert).await {
         Ok(RefundInTx::Converted(_)) => {
-            record_refund_closure(tx.tracked(), command.contract_id, &basis)
+            record_refund_closure(tx.tracked(), command.contract_id, convert.mutation.command_id)
                 .await
                 .map_err(funding_error)?;
             finish(tx.connection(), ledger, command).await
@@ -124,12 +123,6 @@ pub(super) async fn refund_in_tx(
             insert_rejection(tx.connection(), ledger, DepositBusinessRejection::OppositePaymentOpen)
                 .await
         }
-        Err(error) => match rejection_of(&error) {
-            Some(rejection) => {
-                rollback_to_savepoint(tx.connection()).await?;
-                insert_rejection(tx.connection(), ledger, rejection).await
-            }
-            None => Err(funding_error(error)),
-        },
+        Err(error) => funding_failed(tx, ledger, error).await,
     }
 }

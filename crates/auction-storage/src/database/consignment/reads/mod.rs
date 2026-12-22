@@ -14,6 +14,8 @@ mod v2;
 #[cfg(feature = "test-db")]
 mod test_access;
 
+pub(in crate::database::consignment) use catalog::publicly_listed;
+
 use auction_application::consignment::{ConsignmentError, ListingPageWindow};
 use auction_time::Timestamp;
 use sqlx::{Postgres, QueryBuilder};

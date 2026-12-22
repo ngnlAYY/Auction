@@ -28,6 +28,7 @@ use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::deposit::primitives::database_now;
+use crate::database::consignment::dispatch::lock_order::ContractLockIdentity;
 use crate::database::consignment::scan::{cursor_binds, page_of};
 use crate::database::mail::delivery::{MailDeliveryTransactionError, enqueue_in_transaction};
 use crate::database::mail::originals::invariant_decoding;
@@ -93,7 +94,7 @@ async fn contract_facts(
 async fn pre_read(
     connection: &mut PgConnection,
     contract_id: Uuid,
-) -> Result<Option<(Uuid, ListingEquipmentIdentity)>, WriteError> {
+) -> Result<Option<ContractLockIdentity>, WriteError> {
     let row = sqlx::query(
         "SELECT sale.buyer_user_id, contract.world_id, contract.canonical_eid
          FROM public.consignment_sales AS sale
@@ -109,7 +110,10 @@ async fn pre_read(
         &row.try_get::<String, _>("canonical_eid")?,
     )
     .map_err(invariant_decoding("consignment_reminder_equipment"))?;
-    Ok(Some((row.try_get("buyer_user_id")?, equipment)))
+    Ok(Some(ContractLockIdentity {
+        sellers: vec![row.try_get("buyer_user_id")?],
+        equipment: vec![equipment],
+    }))
 }
 
 /// 付款提醒端口实现：预读锁集合后在一个顶层 Serializable 事务内完成。
@@ -123,25 +127,19 @@ pub(super) async fn remind(
         pre_read(&mut pre, command.contract_id).await.map_err(WriteError::into_application)?;
     drop(pre);
     // 预读为空仍以空业务锁集入事务，先经 `arbitrate()` 仲裁命令账本（[ST-P1-21]）。
-    let (sellers, equipment) = plan.map_or_else(
-        || (Vec::new(), Vec::new()),
-        |(buyer, equipment)| (vec![buyer], vec![equipment]),
-    );
+    let locks = plan.unwrap_or_default();
     let keys = LockKeys {
         command_id: command.command_id.as_uuid(),
-        sellers: &sellers,
-        equipment: &equipment,
+        sellers: &locks.sellers,
+        equipment: &locks.equipment,
     };
     let notifications = std::sync::Arc::clone(&store.notification_metrics);
     let step = with_deposit_transaction(store, keys, &[], &command, |command, tx| {
         let notifications = std::sync::Arc::clone(&notifications);
         Box::pin(async move {
             let current = pre_read(tx.connection(), command.contract_id).await?;
-            let (current_sellers, current_equipment) = current.map_or_else(
-                || (Vec::new(), Vec::new()),
-                |(buyer, equipment)| (vec![buyer], vec![equipment]),
-            );
-            tx.ensure_lock_set(&current_sellers, &current_equipment, &[])?;
+            let current = current.unwrap_or_default();
+            tx.ensure_lock_set(&current.sellers, &current.equipment, &[])?;
             remind_in_tx(tx, command, notifications.as_ref()).await
         })
     })

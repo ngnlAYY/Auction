@@ -17,7 +17,7 @@ import {
   validConsignmentUuid,
 } from "./consignment-private";
 
-// 与服务端 `SellerLossCaseView`（recovery/loss/reads.rs）一致的五字段；严格闭集，
+// 与服务端 `SellerLossCaseRecord`（auction-application 的 recovery/loss.rs）一致的五字段；严格闭集，
 // 服务端多给任何字段（尤其金额）即整体失败。共享夹具 consignment-loss-case-seller.json。
 /** 卖家可见的损失案件：编号、状态与最近一份回执。 */
 const LossCaseSchema = strictStruct({

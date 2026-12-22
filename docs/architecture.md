@@ -103,6 +103,7 @@ Worker 另接入五条寄售循环。恢复循环（退回处置、自动重列�
 | `fenced_transaction` | `auction-storage`（storage 内部） | 带 claim fence 的 owner 事务壳：Serializable 整事务重试、证据事务预算与事务内错误分类；固定错误文案与指标归属由调用方给出 |
 | `commands::journal`、`consignment::trail`、`audit_record`、`runner::run_policy_attempts`、`TrackedPool::begin_serializable` | `auction-storage`（storage 内部） | 命令账本 `consignment_commands` 的读写与回执形状、挂单版本事件的追加、审计行的追加、事务端口 runner 的有界尝试循环与 Serializable 事务开启；操作者、目标、取值与锁序仍由各功能 owner 决定。口径见[crates/auction-storage/README.md#实现约定](../crates/auction-storage/README.md#实现约定) |
 | `consignment::eligibility::claims`、`commands::split_rejection` | `auction-storage`（storage 内部） | 实物强占用与单条预约退休的写步骤、v2 账本拒绝回执解码；锁序与不变量代码由各功能 owner 决定。口径见[crates/auction-storage/README.md#实现约定](../crates/auction-storage/README.md#实现约定) |
+| `publicly_listed!` | `auction-storage`（`consignment::reads::catalog`，storage 内部） | v2 目录与留言公开判定共用的挂单状态与有效态 SQL 谓词；当前快照确属本挂单由调用方另行保证 |
 | `worker/loop_control.rs`（`run_wake_loop`、`round_outcome`） | `auction-jobs` | 寄售与隔离维护 Worker 共用的内存唤醒、有界退避与排空循环原语；到期时间、租约与围栏仍由数据库持久化决定 |
 | `process_build_id`、`is_valid_build_id` | `auction-observability` | 构建号算法的唯一实现：`auction-http` 的 `build_identity` 只转发它；Public、Admin、Worker、`auction-server` 与 CLI 的装配根把本进程构建号传给寄售启用校验 `process_consignment_activation`，`auction-config` 不保存算法 |
 | `shutdown_tracing` | `auction-observability` | 三个装配根须先完成业务排空再调用；第二个终止信号直接结束进程，避免可选 exporter 拖延 systemd 停止 |
