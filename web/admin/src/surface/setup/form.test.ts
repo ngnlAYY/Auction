@@ -4,11 +4,10 @@ import { afterEach, expect, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createRoot, For, flush, Show, untrack } from "solid-js";
-import { installBrowserRequest } from "../../api/api-request-fixture";
+import { installBrowserRequest, spyOnBrowserFetch } from "../../api/api-request-fixture";
 
+import { adminFixtureText } from "../../api/contract-text-fixture";
 import { jsonObject } from "../../api/json-fixture";
-import { spyOnBrowserFetch } from "../../api/t1-request-fixture.test";
-import { adminFixtureText } from "../../api/t11-contract-fixture.test";
 import { installAdminTranslation } from "../admin-locale-fixture.test";
 import { createSetupDraft, type SetupDraft, setupDraftSet } from "./draft";
 import { ConfigurationForm } from "./form";

@@ -13,11 +13,11 @@ import { type Accessor, createRoot, Errored, flush } from "solid-js";
 import {
   createAdminRequestHarness,
   installFixtureFetch,
-  jsonObject,
   recordRequest,
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
 import { success } from "../../api/auction-contract-fixture.test";
+import { jsonObject } from "../../api/json-fixture";
 import type { AdminSessionHost } from "../../api/session";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { preserveProperty } from "../../test-scope-fixture";

@@ -1,16 +1,16 @@
 // Admin 会话读取的时间投影、401 判定与重试等待回归。
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { AdminSessionResponseSchema } from "@auction/contracts/dto/admin/session";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
 
 import { createAdminRequestHarness } from "./api-request-fixture";
+import { adminFixtureText } from "./contract-text-fixture";
 import { jsonObject } from "./json-fixture";
 import { type AdminSession, type AdminSessionHostRegistration, fetchAdminSession } from "./session";
 import { retryAfterMillis } from "./session-time";
-import { adminFixtureText } from "./t11-contract-fixture.test";
 
 const harness = createAdminRequestHarness();
 
@@ -38,8 +38,6 @@ async function readSession(
   installBody(status, body);
   return fetchAdminSession(host().host, signal());
 }
-
-afterEach(harness.cleanup);
 
 describe("Admin 会话接口", () => {
   test("only_a_complete_utf8_401_with_unauthenticated_confirms_session_end", async () => {

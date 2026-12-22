@@ -2,14 +2,15 @@
 
 import { expect, spyOn, test } from "bun:test";
 import { err } from "@auction/web-shared/result";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { createAdminRequestHarness } from "./api-request-fixture";
+import { adminFixtureText, mustSucceed, withoutFixtureField } from "./contract-text-fixture";
 import {
   adminApiFailureDefiniteRejection,
   adminWriteFailureDisplayCode,
   classifyAdminWriteFailure,
 } from "./failure";
 import { fetchAdminRenames, prepareAdminRenameRevert } from "./renames";
-import { adminFixtureText, mustSucceed, withoutFixtureField } from "./t10-contract-fixture.test";
 
 const RENAME = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -25,11 +26,7 @@ const COMMAND_ID = "00000000-0000-4000-8000-000000000003";
 const PREPARE_PATH = `/api/v1/admin/renames?page=1&page_size=10&user_id=${RENAME.user_id}`;
 
 function list(renames: readonly unknown[], total = 1): string {
-  return JSON.stringify({
-    code: "ok",
-    message: "",
-    data: { pagination: { page: 1, page_size: 10, total }, renames },
-  });
+  return envelopeText({ pagination: { page: 1, page_size: 10, total }, renames });
 }
 
 // 观察实际读取用到的 schema，区分反序列化失败与后续跨字段校验失败。
@@ -87,21 +84,18 @@ test("missing_reverted_at_fails_closed", async () => {
 
 async function prepareWithBody(body: string) {
   const harness = createAdminRequestHarness();
-  try {
-    harness.installBrowserRequest();
-    const requests = harness.installFetch([{ body }]);
-    const { host } = harness.registerHost();
-    const result = await prepareAdminRenameRevert(
-      host,
-      COMMAND_ID,
-      RENAME,
-      new AbortController().signal,
-    );
-    expect(requests).toEqual([{ method: "GET", url: PREPARE_PATH, body: "" }]);
-    return result;
-  } finally {
-    harness.cleanup();
-  }
+  harness.installBrowserRequest();
+  const requests = harness.installFetch([{ body }]);
+  const { host } = harness.registerHost();
+  const result = await prepareAdminRenameRevert(
+    host,
+    COMMAND_ID,
+    RENAME,
+    new AbortController().signal,
+  );
+  expect(requests).toEqual([{ method: "GET", url: PREPARE_PATH, body: "" }]);
+  harness.cleanup();
+  return result;
 }
 
 function expectUnsent(result: Awaited<ReturnType<typeof prepareAdminRenameRevert>>, code: string) {

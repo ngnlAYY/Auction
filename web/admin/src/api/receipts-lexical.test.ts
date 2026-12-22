@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err, type Result } from "@auction/web-shared/result";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import {
   createAdminRequestHarness,
   jsonObjectAt,
@@ -12,6 +13,7 @@ import {
   valueAt,
 } from "./api-request-fixture";
 import { adminAuditFilterDefault, fetchAdminAudit } from "./audit";
+import { adminFixtureText } from "./contract-text-fixture";
 import { fetchDashboard } from "./dashboard";
 import { adminWriteFailureDisplayCode, classifyAdminWriteFailure } from "./failure";
 import { addAdminIntake, prepareAdminIntakeOnce } from "./intake";
@@ -35,7 +37,6 @@ import {
 } from "./runtime-switches";
 import type { AdminSessionHost } from "./session";
 import { fetchAdminSettlement } from "./settlement";
-import { adminFixtureText } from "./t11-contract-fixture.test";
 
 const COMMAND_ID = "00000000-0000-4000-8000-000000000007";
 const LOT_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2c";
@@ -454,12 +455,8 @@ test("实时重放回执拒绝事件序号的小数词法", async () => {
   ) {
     throw new Error("失败列表样本缺少原事件 ID、失败记录 ID 或流键");
   }
-  const body = JSON.stringify({
-    code: "ok",
-    message: "",
-    data: {
-      replay: { ...event, event_id: COMMAND_ID, replay_of_event_id: originalEventId },
-    },
+  const body = envelopeText({
+    replay: { ...event, event_id: COMMAND_ID, replay_of_event_id: originalEventId },
   });
   const prepare = prepareRealtimeReplay(2, "{}");
   await verifyLexical(

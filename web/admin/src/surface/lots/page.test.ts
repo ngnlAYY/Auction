@@ -6,8 +6,8 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok } from "@auction/web-shared/result";
 import type { Accessor } from "solid-js";
 import { For, untrack } from "solid-js";
-import { jsonObject } from "../../api/api-request-fixture";
 import { AUCTION_ID, fixtureText, success } from "../../api/auction-contract-fixture.test";
+import { jsonObject } from "../../api/json-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import {
   commandId,

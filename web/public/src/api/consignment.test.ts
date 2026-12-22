@@ -2,6 +2,8 @@
 
 import { expect, test } from "bun:test";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 
 import {
   failure,
@@ -15,23 +17,20 @@ import { clearConsignmentReadCacheForTests, fetchConsignmentStatus } from "./con
 test("公开状态读取匿名、启用目录缓存与 ETag 再验证且成功严格解码", async () => {
   clearConsignmentReadCacheForTests();
   const transport = fakeFetch(() => response(status(true)));
-  try {
-    expect(await fetchConsignmentStatus(new AbortController().signal)).toEqual({
-      ok: true,
-      value: status(true),
+  cleanupAfterTest(clearConsignmentReadCacheForTests);
+  expect(await fetchConsignmentStatus(new AbortController().signal)).toEqual({
+    ok: true,
+    value: status(true),
+  });
+  expect(transport.requests.map(({ url }) => url.pathname + url.search)).toEqual([STATUS_PATH]);
+  for (const { init } of transport.requests) {
+    expect(init).toMatchObject({
+      method: "GET",
+      cache: "default",
+      credentials: "omit",
+      redirect: "error",
     });
-    expect(transport.requests.map(({ url }) => url.pathname + url.search)).toEqual([STATUS_PATH]);
-    for (const { init } of transport.requests) {
-      expect(init).toMatchObject({
-        method: "GET",
-        cache: "default",
-        credentials: "omit",
-        redirect: "error",
-      });
-      expect(new Headers(init?.headers).get("Accept")).toBe("application/json");
-    }
-  } finally {
-    clearConsignmentReadCacheForTests();
+    expect(new Headers(init?.headers).get("Accept")).toBe("application/json");
   }
 });
 
@@ -41,7 +40,7 @@ test("公开状态携带强 ETag 时后续请求发 If-None-Match 并复用 304 
   fakeFetch((request) => {
     calls += 1;
     if (calls === 1) {
-      return new Response(JSON.stringify({ code: "ok", message: "ok", data: status(true) }), {
+      return new Response(envelopeText(status(true), "ok", "ok"), {
         status: 200,
         headers: { "Content-Type": "application/json", ETag: '"status-v1"' },
       });
@@ -49,19 +48,16 @@ test("公开状态携带强 ETag 时后续请求发 If-None-Match 并复用 304 
     expect(new Headers(request.init?.headers).get("If-None-Match")).toBe('"status-v1"');
     return new Response(null, { status: 304, headers: { ETag: '"status-v1"' } });
   });
-  try {
-    expect(await fetchConsignmentStatus(new AbortController().signal)).toEqual({
-      ok: true,
-      value: status(true),
-    });
-    expect(await fetchConsignmentStatus(new AbortController().signal)).toEqual({
-      ok: true,
-      value: status(true),
-    });
-    expect(calls).toBe(2);
-  } finally {
-    clearConsignmentReadCacheForTests();
-  }
+  cleanupAfterTest(clearConsignmentReadCacheForTests);
+  expect(await fetchConsignmentStatus(new AbortController().signal)).toEqual({
+    ok: true,
+    value: status(true),
+  });
+  expect(await fetchConsignmentStatus(new AbortController().signal)).toEqual({
+    ok: true,
+    value: status(true),
+  });
+  expect(calls).toBe(2);
 });
 
 test.each([
@@ -96,7 +92,7 @@ test.each([
 });
 
 function rawSuccess(data: unknown): string {
-  return JSON.stringify({ code: "ok", message: "ok", data });
+  return envelopeText(data, "ok", "ok");
 }
 
 const rawStatus = rawSuccess(status(true));

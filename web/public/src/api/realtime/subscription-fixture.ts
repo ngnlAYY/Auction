@@ -3,6 +3,7 @@
 import { createPromiseResolvers } from "@auction/web-shared/platform/promise";
 import { createPageVisibility } from "@auction/web-shared/platform/visibility";
 import { createCell, createMutableState } from "@auction/web-shared/reactive/cell";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { children, createEffect, createRoot, flush } from "solid-js";
 
 import { PublicRealtimeOwner, type PublicRealtimeTarget } from "../../surface/board/realtime";
@@ -20,17 +21,16 @@ export function replayPage(
   cursor: number,
   hasMore = false,
 ): Response {
-  return Response.json({
-    code: "ok",
-    message: "ok",
-    data: {
+  return okResponse(
+    {
       auction_id: AUCTION_ID,
       events,
       next_after: cursor,
       has_more: hasMore,
       refetch_required: false,
     },
-  });
+    { message: "ok" },
+  );
 }
 
 /** 套接字替身的就绪状态由测试推进。 */

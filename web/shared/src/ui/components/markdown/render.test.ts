@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { createRoot, For, flush, Match, Switch } from "solid-js";
 
+import { cleanupAfterTest, stubGlobal } from "../../../testing/cleanup-fixture";
 import { parseBlocks } from "./blocks";
 import { MarkdownBlockView } from "./render";
 
@@ -45,11 +46,8 @@ test("只有正在横向滚动的 Markdown 表格容器可聚焦并拥有名称"
       return null;
     },
   };
-  const previousGlobals = Object.keys(globals).map(
-    (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
-  );
   for (const [key, value] of Object.entries(globals)) {
-    Object.defineProperty(globalThis, key, { configurable: true, value });
+    stubGlobal(key, value);
   }
   const block = parseBlocks("| **Item** | Amount |\n| --- | --- |\n| Long plain text | 10 |")[0];
   if (block?.kind !== "table") throw new Error("缺少 Markdown 表格");
@@ -57,26 +55,19 @@ test("只有正在横向滚动的 Markdown 表格容器可聚焦并拥有名称"
     MarkdownBlockView({ block });
     return dispose;
   });
-  try {
-    flush();
-    expect(attributes.size).toBe(0);
+  cleanupAfterTest(dispose);
+  flush();
+  expect(attributes.size).toBe(0);
 
-    wrapper.scrollWidth = 340;
-    window.dispatchEvent(new Event("resize"));
-    flush();
-    expect(attributes.get("tabindex")).toBe("0");
-    expect(attributes.get("role")).toBe("region");
-    expect(attributes.get("aria-label")).toBe("Item, Amount");
+  wrapper.scrollWidth = 340;
+  window.dispatchEvent(new Event("resize"));
+  flush();
+  expect(attributes.get("tabindex")).toBe("0");
+  expect(attributes.get("role")).toBe("region");
+  expect(attributes.get("aria-label")).toBe("Item, Amount");
 
-    overflowX = "clip";
-    window.dispatchEvent(new Event("resize"));
-    flush();
-    expect(attributes.size).toBe(0);
-  } finally {
-    dispose();
-    for (const [name, descriptor] of previousGlobals) {
-      if (descriptor === undefined) Reflect.deleteProperty(globalThis, name);
-      else Object.defineProperty(globalThis, name, descriptor);
-    }
-  }
+  overflowX = "clip";
+  window.dispatchEvent(new Event("resize"));
+  flush();
+  expect(attributes.size).toBe(0);
 });

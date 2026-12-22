@@ -9,7 +9,8 @@ import {
 } from "@auction/contracts/dto/admin/delivery";
 import { decode } from "@auction/contracts/wire";
 
-import { adminFixtureText } from "../t11-contract-fixture.test";
+import { adminFixtureText } from "../contract-text-fixture";
+import { jsonObject } from "../json-fixture";
 import {
   decodeDelivery,
   decodeDeliveryCommand,
@@ -24,7 +25,6 @@ import {
   decodeDetailFixture,
   delivery,
   detail,
-  jsonObject,
   OTHER_ID,
   parseFixture,
   preparationFailure,

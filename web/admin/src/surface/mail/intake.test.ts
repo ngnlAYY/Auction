@@ -3,8 +3,8 @@
 import { expect, spyOn, test } from "bun:test";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { setAt } from "../../api/api-request-fixture";
+import { adminFixtureText } from "../../api/contract-text-fixture";
 import { parseFixture } from "../../api/delivery/delivery-fixture.test";
-import { adminFixtureText } from "../../api/t11-contract-fixture.test";
 import {
   DELIVERY_RENDER,
   type DeliveryDocument,

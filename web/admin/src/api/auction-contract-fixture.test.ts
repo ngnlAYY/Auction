@@ -14,7 +14,7 @@ import {
 } from "./api-request-fixture";
 import type { AdminSessionHost } from "./session";
 
-export { adminFixtureText as fixtureText } from "./t11-contract-fixture.test";
+export { adminFixtureText as fixtureText } from "./contract-text-fixture";
 
 /** Rust 契约测试用的场次 ID。 */
 export const AUCTION_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b";

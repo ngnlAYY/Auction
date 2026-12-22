@@ -3,7 +3,8 @@
 import { expect, test } from "bun:test";
 import type { JsonObject } from "@auction/web-shared/net/wire";
 import { err } from "@auction/web-shared/result";
-import { stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
+import { cleanupAfterTest, stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 
 import { resetStoreForTest } from "../swr-cache";
 import { fetchBidLogAuctionStatus, fetchBidLogAuctions, fetchBidLogPage } from "./bid-log";
@@ -32,16 +33,16 @@ function auction(
 }
 
 function envelope(auctions: readonly JsonObject[]): string {
-  return JSON.stringify({
-    code: "ok",
-    message: "ok",
-    data: {
+  return envelopeText(
+    {
       auctions,
       page: 1,
       page_size: 200,
       total: auctions.length,
     },
-  });
+    "ok",
+    "ok",
+  );
 }
 
 function requestedStatus(url: string): string | null {
@@ -68,50 +69,47 @@ test("all_world_bid_log_directory_omits_world_and_groups_by_world：全部世界
   };
   const requestedUrls: string[] = [];
   resetStoreForTest();
-  try {
-    stubFetch(async (input: URL | RequestInfo) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      requestedUrls.push(url);
-      const status = requestedStatus(url);
-      const auctions = status === null ? undefined : byStatus[status];
-      if (auctions === undefined) {
-        return new Response("{}", { status: 500 });
-      }
-      return new Response(envelope(auctions), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+  cleanupAfterTest(resetStoreForTest);
+  stubFetch(async (input: URL | RequestInfo) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    requestedUrls.push(url);
+    const status = requestedStatus(url);
+    const auctions = status === null ? undefined : byStatus[status];
+    if (auctions === undefined) {
+      return new Response("{}", { status: 500 });
+    }
+    return new Response(envelope(auctions), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
     });
+  });
 
-    const result = await fetchBidLogAuctions(null, new AbortController().signal);
-    if (!result.ok) {
-      throw new Error(result.error);
-    }
-
-    expect(requestedUrls.map((url) => requestedStatus(url)).sort()).toEqual([
-      "final",
-      "live",
-      "settled",
-    ]);
-    for (const url of requestedUrls) {
-      expect(new URL(url, "http://localhost").searchParams.has("world"), url).toBe(false);
-    }
-    expect(result.value.map((entry) => [entry.world_id, entry.sequence])).toEqual([
-      ["main", 5],
-      ["main", 4],
-      ["main", 3],
-      ["isekai", 9],
-      ["isekai", 8],
-      ["isekai", 7],
-    ]);
-    expect(
-      result.value
-        .filter((entry) => entry.id === MAIN_LIVE_ID)
-        .map((entry) => [entry.status, entry.state_version]),
-    ).toEqual([["settled", 5]]);
-  } finally {
-    resetStoreForTest();
+  const result = await fetchBidLogAuctions(null, new AbortController().signal);
+  if (!result.ok) {
+    throw new Error(result.error);
   }
+
+  expect(requestedUrls.map((url) => requestedStatus(url)).sort()).toEqual([
+    "final",
+    "live",
+    "settled",
+  ]);
+  for (const url of requestedUrls) {
+    expect(new URL(url, "http://localhost").searchParams.has("world"), url).toBe(false);
+  }
+  expect(result.value.map((entry) => [entry.world_id, entry.sequence])).toEqual([
+    ["main", 5],
+    ["main", 4],
+    ["main", 3],
+    ["isekai", 9],
+    ["isekai", 8],
+    ["isekai", 7],
+  ]);
+  expect(
+    result.value
+      .filter((entry) => entry.id === MAIN_LIVE_ID)
+      .map((entry) => [entry.status, entry.state_version]),
+  ).toEqual([["settled", 5]]);
 });
 
 test.each([
@@ -121,73 +119,61 @@ test.each([
   "duplicate_bid_log_auctions_keep_the_highest_version：输入版本 %i、%i",
   async (first, second) => {
     resetStoreForTest();
-    try {
-      stubFetch(async (input: URL | RequestInfo) => {
-        const url =
-          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-        const auctions =
-          requestedStatus(url) === "live"
-            ? [
-                auction(MAIN_LIVE_ID, "main", 5, "live", first),
-                auction(MAIN_LIVE_ID, "main", 5, "live", second),
-              ]
-            : [];
-        return new Response(envelope(auctions));
-      });
-      const result = await fetchBidLogAuctions(null, new AbortController().signal);
-      expect(result.ok && result.value.map((entry) => entry.state_version)).toEqual([3]);
-    } finally {
-      resetStoreForTest();
-    }
+    cleanupAfterTest(resetStoreForTest);
+    stubFetch(async (input: URL | RequestInfo) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const auctions =
+        requestedStatus(url) === "live"
+          ? [
+              auction(MAIN_LIVE_ID, "main", 5, "live", first),
+              auction(MAIN_LIVE_ID, "main", 5, "live", second),
+            ]
+          : [];
+      return new Response(envelope(auctions));
+    });
+    const result = await fetchBidLogAuctions(null, new AbortController().signal);
+    expect(result.ok && result.value.map((entry) => entry.state_version)).toEqual([3]);
   },
 );
 
 test("all_world_bid_log_directory_rejects_unknown_world：不限世界目录出现未知世界时整体失败", async () => {
   resetStoreForTest();
-  try {
-    stubFetch(async (input: URL | RequestInfo) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const status = requestedStatus(url);
-      const auctions = status === null ? [] : [auction(MAIN_LIVE_ID, "other", 5, status)];
-      return new Response(envelope(auctions), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+  cleanupAfterTest(resetStoreForTest);
+  stubFetch(async (input: URL | RequestInfo) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const status = requestedStatus(url);
+    const auctions = status === null ? [] : [auction(MAIN_LIVE_ID, "other", 5, status)];
+    return new Response(envelope(auctions), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
     });
+  });
 
-    const result = await fetchBidLogAuctions(null, new AbortController().signal);
-    expect(result).toEqual(err("invalid_response"));
-  } finally {
-    resetStoreForTest();
-  }
+  const result = await fetchBidLogAuctions(null, new AbortController().signal);
+  expect(result).toEqual(err("invalid_response"));
 });
 
 test("specified_world_bid_log_directory_rejects_another_world：指定世界目录出现其他世界时整体失败", async () => {
   resetStoreForTest();
-  try {
-    stubFetch(
-      async () =>
-        new Response(envelope([auction(MAIN_LIVE_ID, "isekai", 5, "live")]), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }),
-    );
+  cleanupAfterTest(resetStoreForTest);
+  stubFetch(
+    async () =>
+      new Response(envelope([auction(MAIN_LIVE_ID, "isekai", 5, "live")]), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+  );
 
-    const result = await fetchBidLogAuctionStatus("main", "live", new AbortController().signal);
-    expect(result).toEqual(err("invalid_response"));
-  } finally {
-    resetStoreForTest();
-  }
+  const result = await fetchBidLogAuctionStatus("main", "live", new AbortController().signal);
+  expect(result).toEqual(err("invalid_response"));
 });
 
 const LOT_ID = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_LOT_ID = "00000000-0000-4000-8000-0000000000a2";
 
 function bidLogEnvelope(): string {
-  return JSON.stringify({
-    code: "ok",
-    message: "ok",
-    data: {
+  return envelopeText(
+    {
       bids: [
         {
           id: "00000000-0000-4000-8000-0000000000b1",
@@ -209,7 +195,9 @@ function bidLogEnvelope(): string {
       page_size: 10,
       total: 1,
     },
-  });
+    "ok",
+    "ok",
+  );
 }
 
 test.each([
@@ -220,30 +208,27 @@ test.each([
   "bid_log_lot_filter_binds_rows_only_for_uuid：lot=%s 时页面接受结果为 %p",
   async (lot, accepted) => {
     resetStoreForTest();
-    try {
-      stubFetch(
-        async () =>
-          new Response(bidLogEnvelope(), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          }),
-      );
+    cleanupAfterTest(resetStoreForTest);
+    stubFetch(
+      async () =>
+        new Response(bidLogEnvelope(), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
 
-      // 编号筛选无从与行里的 lot_id 比对，只绑定场次与页码；UUID 筛选仍逐行绑定该 lot。
-      const result = await fetchBidLogPage(
-        MAIN_LIVE_ID,
-        1,
-        "main",
-        lot,
-        10,
-        new AbortController().signal,
-      );
-      expect(result.ok).toBe(accepted);
-      if (!accepted) {
-        expect(result).toEqual(err("invalid_response"));
-      }
-    } finally {
-      resetStoreForTest();
+    // 编号筛选无从与行里的 lot_id 比对，只绑定场次与页码；UUID 筛选仍逐行绑定该 lot。
+    const result = await fetchBidLogPage(
+      MAIN_LIVE_ID,
+      1,
+      "main",
+      lot,
+      10,
+      new AbortController().signal,
+    );
+    expect(result.ok).toBe(accepted);
+    if (!accepted) {
+      expect(result).toEqual(err("invalid_response"));
     }
   },
 );

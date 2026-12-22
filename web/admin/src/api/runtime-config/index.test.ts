@@ -1,21 +1,22 @@
 // Admin 运行配置读取入口、投影回退与 Worker 重启状态的回归。
 
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { AdminRuntimeConfigResponseWithWorkerRestartStateSchema } from "@auction/contracts/dto/admin/rules";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { err } from "@auction/web-shared/result";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 
 import {
   asAdminJsonValue,
   createAdminRequestHarness,
-  jsonObject,
   type RecordedRequest,
   type Reply,
   setAt,
   TEST_SESSION_BODY,
 } from "../api-request-fixture";
-import { adminFixtureText } from "../t11-contract-fixture.test";
+import { adminFixtureText } from "../contract-text-fixture";
+import { jsonObject } from "../json-fixture";
 import {
   fetchAdminRuntimeConfig,
   prepareAdminRuntimeConfigUpdateOnce,
@@ -50,10 +51,6 @@ const INVALID_RESPONSE = {
 } as const;
 
 const requests = createAdminRequestHarness();
-afterEach(() => {
-  requests.cleanup();
-});
-
 function requestLines(recorded: readonly RecordedRequest[]): (readonly [string, string])[] {
   return recorded.map((request) => [request.method, request.url] as const);
 }
@@ -285,16 +282,13 @@ test("编辑器只在 HTTP 400 invalid_query 时回退一次", async () => {
     requestedUrls.push(url);
     return err("invalid_query");
   });
-  try {
-    const actual = await fetchAdminRuntimeConfig(registration.host, new AbortController().signal);
-    expect(actual).toEqual({
-      ok: false,
-      error: { status: null, code: "invalid_query" },
-    });
-    expect(requestedUrls).toEqual([EXTENDED_URL]);
-  } finally {
-    spy.mockRestore();
-  }
+  cleanupAfterTest(() => spy.mockRestore());
+  const actual = await fetchAdminRuntimeConfig(registration.host, new AbortController().signal);
+  expect(actual).toEqual({
+    ok: false,
+    error: { status: null, code: "invalid_query" },
+  });
+  expect(requestedUrls).toEqual([EXTENDED_URL]);
 });
 
 test("保存回执必须匹配冻结候选的规范化投影", async () => {

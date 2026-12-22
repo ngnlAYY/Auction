@@ -1,6 +1,6 @@
 // 运行配置读取投影与预校验契约样本；负例从同一份样本删除必填字段派生。
 
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
   type AdminRuntimeConfigResponse,
   AdminRuntimeConfigResponseSchema,
@@ -18,7 +18,7 @@ import {
   type Reply,
   TEST_SESSION_BODY,
 } from "../api-request-fixture";
-import { adminFixtureText } from "../t11-contract-fixture.test";
+import { adminFixtureText } from "../contract-text-fixture";
 import { fetchAdminRuntimeConfig, validateAdminRuntimeConfig } from "./index";
 import {
   createRuntimeConfigFixtures,
@@ -63,10 +63,6 @@ function projectionText(name: string): string {
 }
 
 const requests = createAdminRequestHarness();
-afterEach(() => {
-  requests.cleanup();
-});
-
 async function readWithReplies(replies: readonly Reply[]): Promise<{
   readonly result: Awaited<ReturnType<typeof fetchAdminRuntimeConfig>>;
   readonly requests: readonly RecordedRequest[];

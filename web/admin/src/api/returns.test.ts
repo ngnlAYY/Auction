@@ -9,6 +9,7 @@ import {
   AdminSettlementReturnSummaryResponseSchema,
 } from "@auction/contracts/dto/admin/returns";
 import { decode } from "@auction/contracts/wire";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 
 import { createAdminRequestHarness, TEST_SESSION_BODY } from "./api-request-fixture";
 import {
@@ -244,11 +245,7 @@ test("migrated_return_detail_decodes_event_provenance", async () => {
     event_kind: "recheck_rebound" as const,
     details: { migration: 123, backfill_orphan_ordering_repaired: true },
   };
-  const body = JSON.stringify({
-    code: "ok",
-    message: "ok",
-    data: { ...data, events: [opened, rebound] },
-  });
+  const body = envelopeText({ ...data, events: [opened, rebound] }, "ok", "ok");
   const detail = requireOk(
     await readAdminFixture(body, `${LIST_PATH}/${CASE}`, (host, signal) =>
       fetchSettlementReturn(host, CASE, signal),
@@ -313,7 +310,7 @@ test("take_history_decodes_persisted_failure_codes_and_zero_sweep_retries", asyn
     },
     take_unknown_reason: "mail_missing",
   };
-  const body = (payload: unknown) => JSON.stringify({ code: "ok", message: "ok", data: payload });
+  const body = (payload: unknown) => envelopeText(payload, "ok", "ok");
   const read = (wireBody: string) =>
     readAdminFixture(wireBody, `${LIST_PATH}/${CASE}`, (host, signal) =>
       fetchSettlementReturn(host, CASE, signal),

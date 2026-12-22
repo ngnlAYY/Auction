@@ -7,8 +7,8 @@ import { parseJson } from "@auction/web-shared/net/wire";
 import type { GenericSchema, InferOutput } from "valibot";
 
 import { createAdminRequestHarness, parseJsonObject, removeAt } from "./api-request-fixture";
+import { adminFixtureText as adminContract } from "./contract-text-fixture";
 import type { AdminSessionHost } from "./session";
-import { adminFixtureText as adminContract } from "./t11-contract-fixture.test";
 
 export { adminContract };
 
@@ -54,13 +54,10 @@ export async function readAdminFixture<T>(
   read: (host: AdminSessionHost, signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const fixture = createAdminRequestHarness();
-  try {
-    const { host } = fixture.registerHost();
-    const requests = fixture.installFetch([{ body }]);
-    const result = await read(host, new AbortController().signal);
-    expect(requests).toEqual([{ url: path, method: "GET", body: "" }]);
-    return result;
-  } finally {
-    fixture.cleanup();
-  }
+  const { host } = fixture.registerHost();
+  const requests = fixture.installFetch([{ body }]);
+  const result = await read(host, new AbortController().signal);
+  expect(requests).toEqual([{ url: path, method: "GET", body: "" }]);
+  fixture.cleanup();
+  return result;
 }

@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import type { AdminUserResponse } from "@auction/contracts/dto/admin/users";
 import type { Result } from "@auction/web-shared/result";
+import { envelopeText, errorResponse } from "@auction/web-shared/testing/envelope-fixture";
 import {
   createPendingHarness,
   waitForAttempt,
@@ -211,11 +212,10 @@ const cases: readonly WriteCase[] = [
 ];
 
 function receipt(method: string, user: AdminUserResponse, key: string | null) {
-  return JSON.stringify({
-    code: method === "POST" ? "created" : "ok",
-    message: "",
-    data: key === null ? { user } : { user, generated_key: key },
-  });
+  return envelopeText(
+    key === null ? { user } : { user, generated_key: key },
+    method === "POST" ? "created" : "ok",
+  );
 }
 
 for (const row of cases) {
@@ -350,10 +350,7 @@ test("用户 PATCH 和黑名单 PUT DELETE 只有真实 409 才能以 state_conf
       requestHarness.installBrowserRequest();
       const network = installWriteFetch((_, _init, index) =>
         index === 0
-          ? Response.json(
-              { code: "storage_unavailable", message: "暂不可用", data: null, request_id: null },
-              { status: 503 },
-            )
+          ? errorResponse(503, "storage_unavailable", "暂不可用")
           : Response.json(
               {
                 code: "state_conflict",
@@ -364,46 +361,43 @@ test("用户 PATCH 和黑名单 PUT DELETE 只有真实 409 才能以 state_conf
               { status },
             ),
       );
-      try {
-        const rejected: string[] = [];
-        const attempt = makeAttempt();
-        const { commands } = pending.origin;
-        expect(
-          commands.submit(
-            "user:fixture",
-            "用户写入",
-            (id, signal) => attempt(pending.host.sessionHost, id, signal),
-            () => {
-              throw new Error("拒绝回执不能交付成功");
-            },
-            (code) => {
-              rejected.push(code);
-            },
-          ),
-        ).toBe(true);
-        await waitForAttempt(() => commands.anyBusy());
-        expect(pending.host.entries.peek()[0]?.unknown).toBe(true);
-        const id = pending.host.entries.peek()[0]?.identity.commandId;
-        if (id === undefined) throw new Error("缺少未决用户命令");
-        pending.host.retry(id);
-        await waitForAttempt(() => commands.anyBusy());
-        expect(network.writes.map(({ method, path }) => ({ method, path }))).toEqual([
-          { method, path },
-          { method, path },
-        ]);
-        expect(network.writes[1]?.body).toBe(network.writes[0]?.body);
-        const clears = method !== "POST" && status === 409;
-        expect(commands.contains("user:fixture")).toBe(!clears);
-        if (clears) {
-          expect(rejected).toEqual(["storage_unavailable", "state_conflict"]);
-        } else {
-          const display = method === "POST" || status === 409 ? "state_conflict" : "http_422";
-          expect(rejected).toEqual(["storage_unavailable", display]);
-          expect(pending.host.entries.peek()[0]?.error).toBe(display);
-        }
-      } finally {
-        network.restore();
+      const rejected: string[] = [];
+      const attempt = makeAttempt();
+      const { commands } = pending.origin;
+      expect(
+        commands.submit(
+          "user:fixture",
+          "用户写入",
+          (id, signal) => attempt(pending.host.sessionHost, id, signal),
+          () => {
+            throw new Error("拒绝回执不能交付成功");
+          },
+          (code) => {
+            rejected.push(code);
+          },
+        ),
+      ).toBe(true);
+      await waitForAttempt(() => commands.anyBusy());
+      expect(pending.host.entries.peek()[0]?.unknown).toBe(true);
+      const id = pending.host.entries.peek()[0]?.identity.commandId;
+      if (id === undefined) throw new Error("缺少未决用户命令");
+      pending.host.retry(id);
+      await waitForAttempt(() => commands.anyBusy());
+      expect(network.writes.map(({ method, path }) => ({ method, path }))).toEqual([
+        { method, path },
+        { method, path },
+      ]);
+      expect(network.writes[1]?.body).toBe(network.writes[0]?.body);
+      const clears = method !== "POST" && status === 409;
+      expect(commands.contains("user:fixture")).toBe(!clears);
+      if (clears) {
+        expect(rejected).toEqual(["storage_unavailable", "state_conflict"]);
+      } else {
+        const display = method === "POST" || status === 409 ? "state_conflict" : "http_422";
+        expect(rejected).toEqual(["storage_unavailable", display]);
+        expect(pending.host.entries.peek()[0]?.error).toBe(display);
       }
+      network.restore();
       pending.dispose();
       requestHarness.cleanup();
     }

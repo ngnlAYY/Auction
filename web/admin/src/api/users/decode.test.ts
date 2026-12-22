@@ -9,13 +9,13 @@ import {
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { err } from "@auction/web-shared/result";
 import { createAdminRequestHarness, parseJsonObject, setAt } from "../api-request-fixture";
-import { decodeAdminReceipt } from "../failure";
 import {
   adminFixtureText,
   bufferedAdminResponse,
   mustSucceed,
   withoutFixtureField,
-} from "../t10-contract-fixture.test";
+} from "../contract-text-fixture";
+import { decodeAdminReceipt } from "../failure";
 import { decodeUserList, decodeUserMutation } from "./decode";
 
 test("users_decode_backend_contract_fixtures", () => {

@@ -2,13 +2,12 @@
 
 import { expect, test } from "bun:test";
 import { err, ok, type Result } from "@auction/web-shared/result";
+
 import { failureOutcome } from "./queries/cached-get";
 import {
   CATALOG_TTL_MILLIS,
   type CacheRead,
   entryCountForTest,
-  type FetchOutcome,
-  getOrFetch,
   hasEntryForTest,
   invalidateAfterCommand,
   invalidateAll,
@@ -18,60 +17,20 @@ import {
   readOrFetch,
   resetStoreForTest,
 } from "./swr-cache";
-
-type Value = string;
-type Failure = string;
-type Outcome = FetchOutcome<Value, Failure>;
-
-interface Cell<T> {
-  value: T;
-}
-
-const TYPE_ID = "swr-cache-test";
-const ABORT_ERROR = "aborted";
-
-const passiveSignal = (): AbortSignal => new AbortController().signal;
-
-function changed(value: Value, etag: string | null = null): Outcome {
-  return { kind: "changed", value, etag };
-}
-
-function notModified(): Outcome {
-  return { kind: "not_modified" };
-}
-
-function transport(error: Failure): Outcome {
-  return { kind: "transport", error };
-}
-
-function busy(error: Failure): Outcome {
-  return { kind: "busy", error };
-}
-
-function rejected(error: Failure): Outcome {
-  return { kind: "rejected", error };
-}
-
-async function call(
-  url: string,
-  now: Cell<number>,
-  ttlMillis: number,
-  calls: Cell<number>,
-  outcome: (etag: string | null) => Outcome,
-): Promise<Result<Value, Failure>> {
-  return getOrFetch(
-    url,
-    ttlMillis,
-    TYPE_ID,
-    async (etag) => {
-      calls.value += 1;
-      return outcome(etag);
-    },
-    ABORT_ERROR,
-    passiveSignal(),
-    () => now.value,
-  );
-}
+import {
+  ABORT_ERROR,
+  busy,
+  call,
+  changed,
+  type Failure,
+  notModified,
+  type Outcome,
+  passiveSignal,
+  rejected,
+  TYPE_ID,
+  transport,
+  type Value,
+} from "./swr-cache-fixture";
 
 async function read(
   url: string,
