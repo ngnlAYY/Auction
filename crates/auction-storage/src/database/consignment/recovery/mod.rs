@@ -3,6 +3,7 @@
 mod admin_resolve;
 mod auto_relist_facts;
 mod cycle_reset;
+mod deposit_step;
 mod ledger;
 pub(crate) mod loss;
 mod notice_receipt;

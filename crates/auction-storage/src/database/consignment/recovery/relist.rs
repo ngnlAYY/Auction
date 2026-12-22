@@ -29,6 +29,7 @@ use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::deposit::primitives::{database_now, service_control};
+use crate::database::consignment::dispatch::lock_order::ContractLockIdentity;
 use crate::database::consignment::listings::projection::lock_listings;
 use crate::database::consignment::scan::{cursor_binds, page_of};
 use crate::database::consignment::trail::{ListingEvent, append_listing_event};
@@ -68,11 +69,9 @@ async fn load_disposition(
     .fetch_optional(connection)
     .await?;
     row.map(|row| {
-        let relist = match row.try_get::<&str, _>("relist")? {
-            "manual_only" => RelistEligibility::ManualOnly,
-            "manual_or_auto" => RelistEligibility::ManualOrAuto,
-            _ => RelistEligibility::Forbidden,
-        };
+        // 未知资格按禁止重列处理（失败关闭）。
+        let relist = RelistEligibility::parse(row.try_get("relist")?)
+            .unwrap_or(RelistEligibility::Forbidden);
         Ok(DispositionRow {
             consumption_id: row.try_get("consumption_id")?,
             contract_id: row.try_get("contract_id")?,
@@ -97,7 +96,7 @@ async fn load_disposition(
 async fn pre_read(
     connection: &mut PgConnection,
     disposition_id: Uuid,
-) -> Result<Option<(Uuid, Uuid, ListingEquipmentIdentity)>, WriteError> {
+) -> Result<Option<(Uuid, ContractLockIdentity)>, WriteError> {
     let row = sqlx::query(
         "SELECT contract.listing_id, contract.seller_user_id, contract.world_id,
                 contract.canonical_eid
@@ -115,7 +114,12 @@ async fn pre_read(
         &row.try_get::<String, _>("canonical_eid")?,
     )
     .map_err(invariant_decoding("consignment_relist_equipment"))?;
-    Ok(Some((row.try_get("listing_id")?, row.try_get("seller_user_id")?, equipment)))
+    let listing_id = row.try_get("listing_id")?;
+    let locks = ContractLockIdentity {
+        sellers: vec![row.try_get("seller_user_id")?],
+        equipment: vec![equipment],
+    };
+    Ok(Some((listing_id, locks)))
 }
 
 /// 自动重列端口实现：预读锁集合后在一个顶层 Serializable 事务内完成。
@@ -131,23 +135,18 @@ pub(super) async fn auto_relist(
     let plan =
         pre_read(&mut pre, command.disposition_id).await.map_err(WriteError::into_application)?;
     drop(pre);
-    let Some((listing_id, seller, equipment)) = plan else {
+    let Some((listing_id, locks)) = plan else {
         return Err(ConsignmentError::Deposit(DepositBusinessRejection::SourceMismatch));
     };
     if listing_id != command.listing_id {
         return Err(ConsignmentError::Deposit(DepositBusinessRejection::SourceMismatch));
     }
-    let (sellers, equipment) = (vec![seller], vec![equipment]);
-    let keys = LockKeys {
-        command_id: command.command_id.as_uuid(),
-        sellers: &sellers,
-        equipment: &equipment,
-    };
-    let (locked_sellers, locked_equipment) = (sellers.clone(), equipment.clone());
-    let step = with_deposit_transaction(store, keys, &[], &command, |command, tx| {
-        let (sellers, equipment) = (locked_sellers.clone(), locked_equipment.clone());
+    let command_id = command.command_id.as_uuid();
+    let input = (command, locks);
+    let keys = LockKeys { command_id, sellers: &input.1.sellers, equipment: &input.1.equipment };
+    let step = with_deposit_transaction(store, keys, &[], &input, |(command, locks), tx| {
         Box::pin(async move {
-            tx.ensure_lock_set(&sellers, &equipment, &[])?;
+            tx.ensure_lock_set(&locks.sellers, &locks.equipment, &[])?;
             relist_in_tx(tx, command).await
         })
     })

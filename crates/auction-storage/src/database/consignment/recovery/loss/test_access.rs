@@ -4,18 +4,16 @@ use auction_application::consignment::{
     ConsignmentError, ListingDelistReason, LossCaseOutcome, LossCaseOutcomeReceipt,
     LossProofReceipt,
 };
-use auction_domain::{CommandId, ConsignmentPositionId, UserId};
+use auction_domain::CommandId;
 use uuid::Uuid;
 
 use super::case::{LossFactRef, OpenedLossCase, open_loss_case};
 use super::outcome::{LossOutcomeInput, append_loss_case_outcome};
 use super::proof::{LossProofInput, append_loss_proof};
-use super::reads::{AdminLossCaseView, SellerLossCaseView, admin_loss_case, seller_loss_case};
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::deposit::primitives::database_now;
-use crate::database::pool::TrackedPool;
 
 /// 测试入口的证据输入，字段与存储内部的 `LossProofInput` 一一对应；三个摘要由存储在锁内推导。
 pub struct TestLossProof<'a> {
@@ -146,30 +144,5 @@ impl DatabaseStore {
         )
         .await
         .map_err(WriteError::into_application)
-    }
-
-    /// 卖家按 position 读本人的损失回执。
-    pub async fn test_seller_loss_case(
-        &self,
-        seller_user_id: Uuid,
-        position_id: Uuid,
-    ) -> Result<Option<SellerLossCaseView>, ConsignmentError> {
-        let pool: &TrackedPool<sqlx::Postgres> = self.pool();
-        seller_loss_case(
-            pool,
-            UserId::from_uuid(seller_user_id),
-            ConsignmentPositionId::from_uuid(position_id),
-        )
-        .await
-        .map_err(WriteError::into_application)
-    }
-
-    /// Admin 按 position 读损失案件。
-    pub async fn test_admin_loss_case(
-        &self,
-        position_id: Uuid,
-    ) -> Result<Option<AdminLossCaseView>, ConsignmentError> {
-        let pool: &TrackedPool<sqlx::Postgres> = self.pool();
-        admin_loss_case(pool, position_id).await.map_err(WriteError::into_application)
     }
 }

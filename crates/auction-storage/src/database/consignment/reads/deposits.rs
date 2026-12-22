@@ -14,17 +14,18 @@ use crate::database::consignment::deposit::primitives::{
     current_season, mail_readiness, season_state, service_control,
 };
 use crate::database::consignment::deposit::repository::DepositRepository;
-use crate::database::consignment::reads::orders::catalog_v2::{funding_ready, purchase_ready};
+use crate::database::consignment::reads::catalog::v2::{funding_ready, purchase_ready};
+use crate::database::consignment::reads::storage_error;
 
 impl DepositRead for DepositRepository {
     fn status(&self) -> ConsignmentFuture<'_, DepositStatus> {
         Box::pin(async move {
             let pool = self.store().pool();
-            let mut tx = pool.begin_read_snapshot().await.map_err(storage)?;
+            let mut tx = pool.begin_read_snapshot().await.map_err(storage_error)?;
             let now: auction_time::Timestamp = sqlx::query_scalar("SELECT clock_timestamp()")
                 .fetch_one(&mut *tx)
                 .await
-                .map_err(storage)?;
+                .map_err(storage_error)?;
             let control = service_control(&mut tx).await.map_err(WriteError::into_application)?;
             let (admitting, worker_ready) = control.as_ref().map_or((false, false), |control| {
                 (control.admitting, control.worker_ready_until.is_some_and(|ready| ready > now))
@@ -36,8 +37,8 @@ impl DepositRead for DepositRepository {
                 .map_err(WriteError::into_application)?;
             let window =
                 current_season(&mut tx, now).await.map_err(WriteError::into_application)?;
-            let funding = funding_ready(&mut tx).await.map_err(storage)?;
-            tx.commit().await.map_err(storage)?;
+            let funding = funding_ready(&mut tx).await.map_err(storage_error)?;
+            tx.commit().await.map_err(storage_error)?;
             let main_ready = main.as_ref().is_some_and(|row| row.fully_ready(now));
             let isekai_ready = isekai.as_ref().is_some_and(|row| row.fully_ready(now));
             let isekai_state = season_state(World::Isekai, window.as_ref(), now);
@@ -117,33 +118,34 @@ pub(crate) async fn read_instructions(
     at: Option<auction_time::Timestamp>,
 ) -> Result<Option<OwnedDepositInstructions>, ConsignmentError> {
     let pool = repository.store().pool();
-    let mut tx = pool.begin_read_snapshot().await.map_err(storage)?;
+    let mut tx = pool.begin_read_snapshot().await.map_err(storage_error)?;
     let now = match at {
         Some(at) => at,
         None => sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await
-            .map_err(storage)?,
+            .map_err(storage_error)?,
     };
     let listing =
         sqlx::query("SELECT seller_user_id, state FROM public.consignment_listings WHERE id = $1")
             .bind(listing_id)
             .fetch_optional(&mut *tx)
             .await
-            .map_err(storage)?;
+            .map_err(storage_error)?;
     let Some(listing) = listing else {
-        tx.commit().await.map_err(storage)?;
+        tx.commit().await.map_err(storage_error)?;
         return Ok(None);
     };
     // 000138 匿名非寄售挂单没有账户卖家：本人寄件指引只属于账户挂单，其余按“非本人”返回空。
-    let listing_seller: Option<uuid::Uuid> = listing.try_get("seller_user_id").map_err(storage)?;
-    let listing_state: String = listing.try_get("state").map_err(storage)?;
+    let listing_seller: Option<uuid::Uuid> =
+        listing.try_get("seller_user_id").map_err(storage_error)?;
+    let listing_state: String = listing.try_get("state").map_err(storage_error)?;
     if listing_seller != Some(seller.as_uuid()) {
-        tx.commit().await.map_err(storage)?;
+        tx.commit().await.map_err(storage_error)?;
         return Ok(None);
     }
     if listing_state != ListingState::AwaitingDeposit.as_str() {
-        tx.commit().await.map_err(storage)?;
+        tx.commit().await.map_err(storage_error)?;
         return Ok(Some(OwnedDepositInstructions::None));
     }
     let reservation = sqlx::query(
@@ -161,22 +163,25 @@ pub(crate) async fn read_instructions(
     .bind(now)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(storage)?;
+    .map_err(storage_error)?;
     let Some(reservation) = reservation else {
-        tx.commit().await.map_err(storage)?;
+        tx.commit().await.map_err(storage_error)?;
         return Ok(Some(OwnedDepositInstructions::None));
     };
-    let reservation_id: uuid::Uuid = reservation.try_get("id").map_err(storage)?;
-    let generation: i64 = reservation.try_get("generation").map_err(storage)?;
-    let seller_user_id: uuid::Uuid = reservation.try_get("seller_user_id").map_err(storage)?;
-    let expires_at: auction_time::Timestamp = reservation.try_get("expires_at").map_err(storage)?;
-    let world_id: String = reservation.try_get("world_id").map_err(storage)?;
-    let bot: String = reservation.try_get("player_name").map_err(storage)?;
-    let ciphertext: &[u8] = reservation.try_get("ciphertext").map_err(storage)?;
-    let nonce: &[u8] = reservation.try_get("nonce").map_err(storage)?;
-    let encryption_key_id: String = reservation.try_get("encryption_key_id").map_err(storage)?;
-    let fingerprint: String = reservation.try_get("fingerprint").map_err(storage)?;
-    tx.commit().await.map_err(storage)?;
+    let reservation_id: uuid::Uuid = reservation.try_get("id").map_err(storage_error)?;
+    let generation: i64 = reservation.try_get("generation").map_err(storage_error)?;
+    let seller_user_id: uuid::Uuid =
+        reservation.try_get("seller_user_id").map_err(storage_error)?;
+    let expires_at: auction_time::Timestamp =
+        reservation.try_get("expires_at").map_err(storage_error)?;
+    let world_id: String = reservation.try_get("world_id").map_err(storage_error)?;
+    let bot: String = reservation.try_get("player_name").map_err(storage_error)?;
+    let ciphertext: &[u8] = reservation.try_get("ciphertext").map_err(storage_error)?;
+    let nonce: &[u8] = reservation.try_get("nonce").map_err(storage_error)?;
+    let encryption_key_id: String =
+        reservation.try_get("encryption_key_id").map_err(storage_error)?;
+    let fingerprint: String = reservation.try_get("fingerprint").map_err(storage_error)?;
+    tx.commit().await.map_err(storage_error)?;
     let Ok(nonce) = <[u8; 12]>::try_from(nonce) else {
         return Err(ConsignmentError::Unavailable);
     };
@@ -211,8 +216,4 @@ impl DepositRepository {
     ) -> Result<Option<OwnedDepositInstructions>, ConsignmentError> {
         read_instructions(self, seller, listing_id, Some(at)).await
     }
-}
-
-fn storage(error: sqlx::Error) -> ConsignmentError {
-    crate::database::consignment::commands::errors::WriteError::from(error).into_application()
 }

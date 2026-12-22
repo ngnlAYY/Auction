@@ -3,6 +3,7 @@
 mod cancel;
 mod comments;
 mod details;
+mod facts;
 mod ledger;
 mod notify;
 pub(crate) mod offers;

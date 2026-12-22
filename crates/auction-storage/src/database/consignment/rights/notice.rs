@@ -10,6 +10,7 @@
 //!   任何不符、挑战过期或密文形状错误都失败关闭，直接记 `suppressed`，不发给任何别的名字。
 //! - 本模块只读取密文并原样交给调用方，日志与错误不含密文、挑战码或身份文本。
 
+#[cfg(feature = "test-db")]
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,11 +24,10 @@ use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use super::rights::identity_digest;
+use super::record::identity_digest;
+use super::tx;
 use crate::database::DatabaseStore;
-use crate::database::backend::{
-    is_serialization_conflict, observe_transaction_error, retry_serializable, sql_error_sqlstate,
-};
+use crate::database::backend::retry_serializable;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::recovery::record_notice_receipt;
 
@@ -44,13 +44,9 @@ enum NoticeTxError {
 
 impl From<sqlx::Error> for NoticeTxError {
     fn from(error: sqlx::Error) -> Self {
-        observe_transaction_error(&error);
-        if is_serialization_conflict(&error) {
+        if tx::observe(&error, "权利通知事务失败") {
             return Self::Conflict;
         }
-        // 只记录 SQLSTATE 与显式约束名，不读 MESSAGE 或错误链（不变量 7）。
-        let constraint = error.as_database_error().and_then(sqlx::error::DatabaseError::constraint);
-        tracing::warn!(sqlstate = %sql_error_sqlstate(&error), constraint, "权利通知事务失败");
         Self::Store(RightNoticeStoreError::Unavailable)
     }
 }
@@ -65,7 +61,7 @@ enum Step {
 /// 权利通知 outbox 的 PostgreSQL 工作存储。
 pub struct PgRightNoticeStore {
     database: DatabaseStore,
-    clock: Option<Arc<dyn Fn() -> Timestamp + Send + Sync>>,
+    clock: tx::Clock,
 }
 
 impl PgRightNoticeStore {
@@ -83,10 +79,7 @@ impl PgRightNoticeStore {
     }
 
     async fn now(&self, connection: &mut PgConnection) -> Result<Timestamp, sqlx::Error> {
-        match &self.clock {
-            Some(clock) => Ok(clock()),
-            None => sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(connection).await,
-        }
+        tx::now(&self.clock, connection).await
     }
 
     /// 顶层 READ COMMITTED 事务：工作行 `FOR UPDATE SKIP LOCKED` 或 `FOR UPDATE` 串行化同一工作的竞争。
@@ -122,29 +115,20 @@ impl PgRightNoticeStore {
             ) -> futures_util::future::BoxFuture<'t, Result<T, NoticeTxError>>
             + Sync,
     {
-        let mut tx =
+        let mut transaction =
             self.database.pool().begin_with("BEGIN ISOLATION LEVEL READ COMMITTED").await?;
         let body = async {
-            let now = self.now(&mut tx).await?;
-            operation(self, &mut tx, now).await
+            let now = self.now(&mut transaction).await?;
+            operation(self, &mut transaction, now).await
         }
         .await;
-        match body {
-            Ok(value) => {
-                tx.commit().await?;
-                Ok(value)
-            }
-            Err(error) => {
-                if let Err(rollback) = tx.rollback().await {
-                    crate::database::log_discarded_sql_error(
-                        &rollback,
-                        "consignment_right_notice_rollback",
-                        "无法确认权利通知事务已回滚，连接将关闭",
-                    );
-                }
-                Err(error)
-            }
-        }
+        tx::finish(
+            transaction,
+            body,
+            "consignment_right_notice_rollback",
+            "无法确认权利通知事务已回滚，连接将关闭",
+        )
+        .await
     }
 }
 

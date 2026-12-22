@@ -17,7 +17,8 @@ use crate::database::DatabaseStore;
 use crate::database::consignment::commands::LockKeys;
 use crate::database::consignment::commands::errors::WriteError;
 
-/// 合同的卖家与规范实物身份；与购买事务的会话锁键同源。
+/// 一次事务要取会话锁的用户与规范实物身份；与购买事务的会话锁键同源。默认值为空锁集。
+#[derive(Default)]
 pub(in crate::database::consignment) struct ContractLockIdentity {
     pub(in crate::database::consignment) sellers: Vec<Uuid>,
     pub(in crate::database::consignment) equipment: Vec<ListingEquipmentIdentity>,

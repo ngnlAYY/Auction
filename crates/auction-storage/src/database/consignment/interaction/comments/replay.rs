@@ -4,13 +4,13 @@ use auction_application::consignment::{
     CommentAuthorRole, CreateCommentOutcome, CreateCommentReceipt, CreateCommentRejection,
 };
 use auction_domain::{CommandId, UserId};
-use auction_time::Timestamp;
-use serde_json::Value;
 use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
-use crate::database::consignment::interaction::ledger::{receipt_str, receipt_uuid};
+use crate::database::consignment::interaction::ledger::{
+    owned_outcome, receipt_str, receipt_timestamp, receipt_uuid,
+};
 
 pub(super) fn decode_replay(
     stored: &StoredReceipt,
@@ -39,16 +39,12 @@ pub(super) fn decode_replay(
         "seller" => CommentAuthorRole::Seller,
         _ => return Err(WriteError::invariant("consignment_comment_receipt_role")),
     };
-    let created_at: Timestamp = body
-        .get("created_at")
-        .cloned()
-        .ok_or_else(|| WriteError::invariant("consignment_comment_receipt_created_at"))
-        .and_then(|value| {
-            serde_json::from_value(value).map_err(|error| {
-                tracing::warn!(%error, "寄售留言回执创建时间解码失败");
-                WriteError::invariant("consignment_comment_receipt_created_at")
-            })
-        })?;
+    let created_at = receipt_timestamp(
+        body,
+        "created_at",
+        "consignment_comment_receipt_created_at",
+        "寄售留言回执创建时间解码失败",
+    )?;
     let buyer_user_id = match body.get("buyer_user_id") {
         Some(value) if value.is_null() => None,
         Some(_) => Some(UserId::from_uuid(receipt_uuid(body, "buyer_user_id")?)),
@@ -74,21 +70,16 @@ pub(super) fn decode_replay(
 
 /// 本人命令查询按原回执解码 `create_comment`。
 pub(in crate::database::consignment) fn decode_owned_create_comment(
-    status: i16,
-    code: String,
-    body: Value,
+    stored: &StoredReceipt,
     command_id: CommandId,
     target_listing_id: Uuid,
 ) -> Result<CreateCommentOutcome, WriteError> {
-    let outcome = decode_replay(&StoredReceipt { status, code, body }, command_id)?;
-    let ok = match &outcome {
+    let outcome = decode_replay(stored, command_id)?;
+    let accepted = match &outcome {
         CreateCommentOutcome::Accepted(receipt) => {
-            receipt.listing_id == target_listing_id && status == 201
+            Some(receipt.listing_id == target_listing_id && stored.status == 201)
         }
-        CreateCommentOutcome::Rejected(_) => status >= 400,
+        CreateCommentOutcome::Rejected(_) => None,
     };
-    if !ok {
-        return Err(WriteError::invariant("consignment_owned_command_v2"));
-    }
-    Ok(outcome)
+    owned_outcome(outcome, stored.status, accepted)
 }

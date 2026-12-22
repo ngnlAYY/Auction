@@ -15,8 +15,6 @@ use auction_time::Timestamp;
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::generations::{FIRST_GENERATION, FIRST_GENERATION_PURPOSE};
-use super::history::custody_acquired_proof_ref;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::primitives::{
@@ -28,6 +26,17 @@ use crate::database::consignment::listings::projection::{LockedListing, lock_lis
 use crate::database::consignment::purchase::FirstDispatchContentSource;
 use crate::database::consignment::recovery::withdrawal::{TakenPosition, fulfill_intent_at_take};
 use crate::database::consignment::rights::register_position_right_in_tx;
+
+/// 目前只允许首次处分代。
+const FIRST_GENERATION: u64 = 1;
+
+/// 首次处分代的用途码。
+const FIRST_GENERATION_PURPOSE: &str = "first_sale";
+
+/// 取得证明在 handoff 历史中的稳定、无可猜内容的引用。
+fn custody_acquired_proof_ref(proof_id: Uuid) -> String {
+    format!("consignment-take:{proof_id}")
+}
 
 struct CustodyPosition {
     position_id: Uuid,

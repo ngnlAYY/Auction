@@ -18,12 +18,8 @@ use crate::database::consignment::deposit::primitives::database_now;
 /// 解禁关闭周期时记录的原因（`close_reason`，至多 64 字符）。
 const CLOSE_REASON_UNBLOCKED: &str = "account_unblocked";
 
-/// 事实所属周期；是否已关闭由提交入口在需要时另行读取。
-pub(super) struct OccurrenceCycle {
-    pub(super) cycle_id: Uuid,
-}
-
-/// 按事实发生时刻取买家的归属周期；买家还没有任何周期时以 `now` 开启第 1 个。
+/// 按事实发生时刻取买家的归属周期 ID；买家还没有任何周期时以 `now` 开启第 1 个。
+/// 周期是否已关闭由提交入口在需要时另行读取。
 ///
 /// 归属规则：`opened_at <= returned_at` 中开启最晚者；早于全部周期开启时刻的事实归最早周期
 /// （首个周期按需创建，开启时刻晚于它此前已发生的退回）。调用方必须已持有买家锁。
@@ -32,9 +28,9 @@ pub(super) async fn cycle_for_occurrence(
     buyer: UserId,
     returned_at: Timestamp,
     now: Timestamp,
-) -> Result<OccurrenceCycle, WriteError> {
-    let at_or_before: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, state FROM public.consignment_refusal_cycles
+) -> Result<Uuid, WriteError> {
+    let at_or_before: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM public.consignment_refusal_cycles
          WHERE buyer_user_id = $1 AND opened_at <= $2
          ORDER BY opened_at DESC, ordinal DESC LIMIT 1",
     )
@@ -45,8 +41,8 @@ pub(super) async fn cycle_for_occurrence(
     let found = match at_or_before {
         Some(found) => Some(found),
         None => {
-            sqlx::query_as(
-                "SELECT id, state FROM public.consignment_refusal_cycles
+            sqlx::query_scalar(
+                "SELECT id FROM public.consignment_refusal_cycles
                  WHERE buyer_user_id = $1 ORDER BY ordinal ASC LIMIT 1",
             )
             .bind(buyer.as_uuid())
@@ -54,11 +50,10 @@ pub(super) async fn cycle_for_occurrence(
             .await?
         }
     };
-    if let Some((cycle_id, _state)) = found {
-        return Ok(OccurrenceCycle { cycle_id });
+    match found {
+        Some(cycle_id) => Ok(cycle_id),
+        None => open_cycle(conn, buyer, now).await,
     }
-    let opened = open_cycle(conn, buyer, now).await?;
-    Ok(OccurrenceCycle { cycle_id: opened })
 }
 
 /// 开启买家的下一个周期（序号为已有最大序号加一）；周期 ID 由买家与序号确定性派生。
@@ -102,14 +97,14 @@ pub(crate) async fn close_cycle_and_open_next(
 ) -> Result<CycleTransition, WriteError> {
     ensure_buyer_lock_held(conn, buyer).await?;
     let now = database_now(conn).await?;
-    let open: Option<(Uuid, i64)> = sqlx::query_as(
-        "SELECT id, ordinal FROM public.consignment_refusal_cycles
+    let open: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM public.consignment_refusal_cycles
          WHERE buyer_user_id = $1 AND state = 'open' FOR UPDATE",
     )
     .bind(buyer.as_uuid())
     .fetch_optional(&mut *conn)
     .await?;
-    let Some((closed_cycle_id, _ordinal)) = open else {
+    let Some(closed_cycle_id) = open else {
         let opened_cycle_id = open_cycle(conn, buyer, now).await?;
         return Ok(CycleTransition {
             closed_cycle_id: None,

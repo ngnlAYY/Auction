@@ -82,11 +82,8 @@ impl WorkFacts {
     }
 
     fn rule(&self) -> Result<SanctionRule, WriteError> {
-        match self.rule.as_str() {
-            "main_cod_returns" => Ok(SanctionRule::MainCodReturns),
-            "isekai_unpaid_carrier_returns" => Ok(SanctionRule::IsekaiUnpaidCarrierReturns),
-            _ => Err(WriteError::invariant("consignment_sanction_rule")),
-        }
+        SanctionRule::parse(&self.rule)
+            .ok_or_else(|| WriteError::invariant("consignment_sanction_rule"))
     }
 
     fn execution_facts(
