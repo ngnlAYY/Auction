@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use super::super::contracts::fixture::OBLIGATION_1;
 use super::fixture::{PRICE, Remote, Seeded, frozen, lease_round, round_key, uuid};
+use crate::support::query_ext::FetchExt;
 
 /// 已领取的那一项寄售义务；衔接经生产的 `lease_dispatch_round`。
 struct Claimed {
@@ -55,9 +56,8 @@ async fn facts(seeded: &Seeded) -> (i64, i64, String) {
                 (SELECT status FROM public.deliveries WHERE id = $1)",
     )
     .bind(seeded.delivery_id)
-    .fetch_one(seeded.pool())
+    .one(seeded.pool(), "读取起写与证据")
     .await
-    .expect("读取起写与证据")
 }
 
 #[tokio::test]
@@ -73,9 +73,8 @@ async fn postgres_consignment_dispatch_two_executors_write_start_one_round_once(
     )
     .bind(uuid(OBLIGATION_1))
     .bind(claim_token)
-    .fetch_one(seeded.pool())
-    .await
-    .expect("模拟寄售义务领取");
+    .one(seeded.pool(), "模拟寄售义务领取")
+    .await;
     let work = DispatchWork {
         obligation_id: uuid(OBLIGATION_1),
         claim_token,

@@ -5,6 +5,7 @@ use auction_domain::consignment::rights::{RightRole, right_id};
 use uuid::Uuid;
 
 use super::fixture::{BUYER, Fixture, purchase};
+use crate::support::query_ext::FetchExt;
 
 type RightRow = (Uuid, String, Uuid, String, Vec<String>);
 
@@ -15,9 +16,8 @@ async fn rights(fixture: &Fixture) -> Vec<RightRow> {
          JOIN public.consignment_right_states AS s ON s.right_id = r.right_id AND s.version = 1
          ORDER BY r.kind",
     )
-    .fetch_all(fixture.pool())
+    .all(fixture.pool(), "读取权利")
     .await
-    .expect("读取权利")
 }
 
 /// 购买同事务登记买方 `continue_order` 与卖方 `claim_payment`：每合同每角色一行，ID 与 SQL
@@ -36,9 +36,8 @@ async fn postgres_consignment_rights_purchase_registers_one_right_per_contract_a
          FROM public.consignment_contracts AS contract
          JOIN public.consignment_sales AS sale USING (contract_id)",
     )
-    .fetch_one(fixture.pool())
-    .await
-    .expect("合同双方");
+    .one(fixture.pool(), "合同双方")
+    .await;
     let first = rights(&fixture).await;
     assert_eq!(first.len(), 2);
     let buyer = right_id(contract, RightRole::Buyer);
@@ -59,9 +58,8 @@ async fn postgres_consignment_rights_purchase_registers_one_right_per_contract_a
         let derived: Uuid = sqlx::query_scalar("SELECT public.c7_right_id($1, $2)")
             .bind(contract)
             .bind(role)
-            .fetch_one(fixture.pool())
-            .await
-            .expect("SQL 派生");
+            .one(fixture.pool(), "SQL 派生")
+            .await;
         assert_eq!(derived, expected, "领域派生必须与 SQL c7_right_id 逐字节一致");
     }
     // 反例：同命令重放不增行。

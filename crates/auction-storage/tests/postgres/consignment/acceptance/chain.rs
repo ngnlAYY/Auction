@@ -48,6 +48,7 @@ use super::super::ledger136::fixture::{PRICE, available_sql};
 use super::super::returns::fixture::SIGNED_VALIDATOR;
 use crate::support::TestDatabase;
 use crate::support::doubles::ReadyPreflight;
+use crate::support::query_ext::FetchExt;
 
 /// 严格现金账户开户边界来源（最近一次现金 opening）。
 const BOUNDARY_SOURCE: &str = "c6a00000-0000-4000-8000-000000000001";
@@ -274,7 +275,7 @@ impl Order {
     where
         T: Send + Unpin + for<'r> sqlx::Decode<'r, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
     {
-        sqlx::query_scalar(AssertSqlSafe(sql)).fetch_one(self.pool()).await.expect("读取标量")
+        sqlx::query_scalar(AssertSqlSafe(sql)).one(self.pool(), "读取标量").await
     }
 
     pub(in crate::consignment) async fn contract_id(&self) -> Uuid {
@@ -301,9 +302,8 @@ impl Order {
              WHERE round.obligation_id = $1 AND round.round = 1",
         )
         .bind(obligation)
-        .fetch_one(self.pool())
-        .await
-        .expect("首轮尝试");
+        .one(self.pool(), "首轮尝试")
+        .await;
         AttemptKey { delivery_id, fence: u64::try_from(fence).expect("fence") }
     }
 
@@ -344,9 +344,8 @@ impl Order {
                  WHERE round.delivery_id = $1",
             )
             .bind(attempt.delivery_id)
-            .fetch_one(self.pool())
-            .await
-            .expect("原派发的冻结事实");
+            .one(self.pool(), "原派发的冻结事实")
+            .await;
         let digest = |bytes: Vec<u8>| <[u8; 32]>::try_from(bytes.as_slice()).expect("32 字节摘要");
         let command = CertifyCod {
             mutation: mutation(0x71),
@@ -446,9 +445,8 @@ impl Order {
     ) -> Result<RefundReceipt, FundingError> {
         let (fee, seller_amount): (i64, i64) =
             sqlx::query_as("SELECT fee, seller_amount FROM public.consignment_sales")
-                .fetch_one(self.pool())
-                .await
-                .expect("成交金额");
+                .one(self.pool(), "成交金额")
+                .await;
         self.runtime
             .convert_refund(ConvertRefund {
                 mutation: mutation(0x73),
@@ -521,9 +519,8 @@ impl Order {
         )
         .bind(UID)
         .bind(purpose)
-        .fetch_optional(self.pool())
+        .opt(self.pool(), "用途分配")
         .await
-        .expect("用途分配")
     }
 
     /// 某类资金分录的 (条数, 金额合计)。
@@ -534,9 +531,8 @@ impl Order {
         )
         .bind(UID)
         .bind(kind)
-        .fetch_one(self.pool())
+        .one(self.pool(), "资金分录")
         .await
-        .expect("资金分录")
     }
 
     /// 订单阶段事件数（每个确有事实变化的写入同事务追加一条）。

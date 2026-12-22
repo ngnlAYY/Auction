@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::super::deposit::support::CREDENTIAL;
 use super::fixture::{BUYER, Fixture, purchase};
-use crate::support::query_ext::FetchExt;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 起写必带的凭据绑定（夹具凭据版本 1、运行时 generation 1）。
 fn binding() -> DeliverySendCredentialBinding {
@@ -39,24 +39,21 @@ pub(super) async fn purchased_and_leased(fixture: &Fixture) -> (AttemptKey, Uuid
              WHERE round.contract_id = $1 AND round.round = 1",
         )
         .bind(receipt.contract_id.as_uuid())
-        .fetch_one(fixture.pool())
-        .await
-        .expect("首轮");
+        .one(fixture.pool(), "首轮")
+        .await;
     // 首轮行使买方交割权：冻结的权利人就是收件的买方。
     assert_eq!(holder, recipient);
     // 起写锁验认 Worker 侧的凭据命名空间，并要求运行时 generation 已提交。
     sqlx::query("UPDATE public.credential_keys SET scope = 'mooglemail:main' WHERE id = $1::uuid")
         .bind(CREDENTIAL)
-        .execute(fixture.pool())
-        .await
-        .expect("凭据 scope");
+        .run(fixture.pool(), "凭据 scope")
+        .await;
     sqlx::query(
         "INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
          VALUES ('mail_cookie', 1, clock_timestamp()) ON CONFLICT (scope) DO NOTHING",
     )
-    .execute(fixture.pool())
-    .await
-    .expect("运行时 generation");
+    .run(fixture.pool(), "运行时 generation")
+    .await;
     let claim_token = Uuid::new_v4();
     let fencing: i64 = sqlx::query_scalar(
         "UPDATE public.settlement_obligation_fulfillments
@@ -67,9 +64,8 @@ pub(super) async fn purchased_and_leased(fixture: &Fixture) -> (AttemptKey, Uuid
     )
     .bind(obligation_id)
     .bind(claim_token)
-    .fetch_one(fixture.pool())
-    .await
-    .expect("模拟寄售义务领取");
+    .one(fixture.pool(), "模拟寄售义务领取")
+    .await;
     let (delivery_id, token, fence) = fixture
         .runtime
         .test_lease_dispatch_round(obligation_id, claim_token, fencing, round_id)
@@ -110,9 +106,8 @@ async fn postgres_consignment_purchase_first_round_retains_a_renamed_buyer_with_
     let (attempt, token) = purchased_and_leased(&fixture).await;
     sqlx::query("UPDATE public.users SET username = 'FakeRenamedBuyer' WHERE id = $1::uuid")
         .bind(BUYER)
-        .execute(fixture.pool())
-        .await
-        .expect("买方改名");
+        .run(fixture.pool(), "买方改名")
+        .await;
     let service = DispatchService::new(Arc::new(fixture.runtime.clone()));
     let error = service
         .mark_write_started(attempt, token, Some(binding()))

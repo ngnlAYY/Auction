@@ -2,6 +2,8 @@
 
 // 镜像 postgres 目标的同名夹具（符号链接）；其余条目只由原目标的测试使用。
 #[allow(dead_code)]
+pub(super) mod envelope_command;
+#[allow(dead_code)]
 pub(super) mod support;
 
 use auction_application::consignment::{ConsignmentError, EnvelopeStore, ReceiptDisposition};
@@ -13,9 +15,11 @@ use auction_storage::{
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
+use self::envelope_command::accepted_command;
 use super::audit_fault::{accept_audits, reject_audits};
-use super::deposit_fixture::{accepted_command, repository, seed};
+use super::deposit_fixture::{repository, seed};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const FIRST: Uuid = Uuid::from_u128(0x7a00_0000_0000_0000_0000_0000_0000_0001);
 const SECOND: Uuid = Uuid::from_u128(0x7a00_0000_0000_0000_0000_0000_0000_0002);
@@ -166,9 +170,8 @@ async fn fact_counts(pool: &sqlx::PgPool, command: Uuid) -> (i64, i64, i64, i64,
             (SELECT count(*) FROM public.mail_disposition_work)",
     )
     .bind(command)
-    .fetch_one(pool)
+    .one(pool, "读取整封事实数")
     .await
-    .expect("读取整封事实数")
 }
 
 #[tokio::test]
@@ -182,9 +185,8 @@ async fn postgres_deposit_audit_failure_rolls_back_all_facts() {
         CommandId::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_URL, b"audit-deposit-decide"));
     let observation_before: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.mail_envelope_observations")
-            .fetch_one(owner.postgres_pool())
-            .await
-            .expect("读取初始观察数");
+            .one(owner.postgres_pool(), "读取初始观察数")
+            .await;
     reject_audits(owner.postgres_pool()).await;
 
     let error = store
@@ -203,15 +205,13 @@ async fn postgres_deposit_audit_failure_rolls_back_all_facts() {
     let delivery: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.deliveries WHERE origin_kind='consignment_disposition'",
     )
-    .fetch_one(owner.postgres_pool())
-    .await
-    .expect("读取投递数");
+    .one(owner.postgres_pool(), "读取投递数")
+    .await;
     assert_eq!(delivery, 0);
     let observation_after: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.mail_envelope_observations")
-            .fetch_one(owner.postgres_pool())
-            .await
-            .expect("读取失败后观察数");
+            .one(owner.postgres_pool(), "读取失败后观察数")
+            .await;
     assert_eq!(observation_after, observation_before, "决定失败不得追加观察");
 
     accept_audits(owner.postgres_pool()).await;
@@ -235,8 +235,7 @@ async fn postgres_deposit_audit_failure_rolls_back_all_facts() {
     );
     let observations: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.mail_envelope_observations")
-            .fetch_one(owner.postgres_pool())
-            .await
-            .expect("读取成功后观察数");
+            .one(owner.postgres_pool(), "读取成功后观察数")
+            .await;
     assert_eq!(observations, observation_before);
 }

@@ -12,6 +12,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::consignment::registration_fixture::ResolvingRegistration;
+use crate::support::query_ext::{FetchExt, RunExt};
 use crate::support::{TestDatabase, fixtures};
 
 pub(super) const SELLER: Uuid = Uuid::from_u128(0x2f01);
@@ -47,9 +48,8 @@ impl Fixture {
                     statement_timestamp() + make_interval(secs => $1)",
         )
         .bind(seconds)
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+        .one(&mut *tx, "读取查询结果")
+        .await;
         sqlx::query(
             "INSERT INTO public.consignment_replay_keys
              (id, write_current, wrapped_key, nonce, encryption_key_id, created_at, updated_at)
@@ -58,9 +58,8 @@ impl Fixture {
         )
         .bind(REPLAY_KEY)
         .bind(created)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+        .run(&mut *tx, "执行测试语句")
+        .await;
         for (listing, work, eid, aad) in
             [(LISTING, WORK, "941", REGISTERED_AAD), (OTHER_LISTING, OTHER_WORK, "942", OTHER_AAD)]
         {
@@ -85,19 +84,19 @@ impl Fixture {
     pub(super) async fn expires(&self) -> Timestamp {
         sqlx::query_scalar("SELECT expires_at FROM public.consignment_listings WHERE id = $1")
             .bind(LISTING)
-            .fetch_one(self.pool())
+            .one(self.pool(), "读取查询结果")
             .await
-            .unwrap()
     }
 
     pub(super) async fn allow_now(&self) {
         sqlx::query("UPDATE public.consignment_lookup_control SET next_allowed_at = statement_timestamp() WHERE id = 1")
-            .execute(self.pool()).await.unwrap();
+            .run(self.pool(), "执行测试语句")
+            .await;
     }
 
     pub(super) async fn due_now(&self) {
         sqlx::query("UPDATE public.consignment_lookup_work SET next_attempt_at = created_at - interval '1 second' WHERE id = $1")
-            .bind(WORK).execute(self.pool()).await.unwrap();
+            .bind(WORK).run(self.pool(), "执行测试语句").await;
         self.allow_now().await;
     }
 
@@ -114,9 +113,8 @@ impl Fixture {
              FROM changed WHERE holder_work_id = $1",
         )
         .bind(fence.work_id())
-        .execute(self.pool())
-        .await
-        .unwrap();
+        .run(self.pool(), "执行测试语句")
+        .await;
     }
 
     pub(super) async fn seed_lease(&self, attempt: i16, expired: bool) -> LookupFence {
@@ -137,9 +135,8 @@ impl Fixture {
         .bind(attempt)
         .bind(if expired { -6.0f64 } else { 20.0 })
         .bind(if expired { -1.0f64 } else { 25.0 })
-        .execute(self.pool())
-        .await
-        .unwrap();
+        .run(self.pool(), "执行测试语句")
+        .await;
         LookupFence::new(
             WORK,
             ConsignmentListingId::from_uuid(LISTING),
@@ -159,9 +156,8 @@ impl Fixture {
         )
         .bind(OTHER_WORK)
         .bind(TEST_TOKEN)
-        .execute(self.pool())
-        .await
-        .unwrap();
+        .run(self.pool(), "执行测试语句")
+        .await;
     }
 
     pub(super) async fn seed_exhausted_backlog(&self, count: u128) {
@@ -170,9 +166,8 @@ impl Fixture {
             "SELECT created_at, expires_at FROM public.consignment_listings WHERE id = $1",
         )
         .bind(LISTING)
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+        .one(&mut *tx, "读取查询结果")
+        .await;
         for offset in 1..count {
             seed_listing(
                 &mut tx,
@@ -194,24 +189,21 @@ impl Fixture {
         )
         .bind(OTHER_WORK)
         .bind(TEST_TOKEN)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+        .run(&mut *tx, "执行测试语句")
+        .await;
         tx.commit().await.unwrap();
     }
 
     pub(super) async fn attempts(&self) -> i64 {
         sqlx::query_scalar("SELECT sum(attempt_count)::bigint FROM public.consignment_lookup_work")
-            .fetch_one(self.pool())
+            .one(self.pool(), "读取查询结果")
             .await
-            .unwrap()
     }
 
     pub(super) async fn heartbeat(&self) -> Option<Timestamp> {
         sqlx::query_scalar("SELECT worker_ready_until FROM public.consignment_lookup_control")
-            .fetch_one(self.pool())
+            .one(self.pool(), "读取查询结果")
             .await
-            .unwrap()
     }
 
     pub(super) async fn work_snapshot(&self) -> String {
@@ -222,9 +214,8 @@ impl Fixture {
                         (SELECT (to_jsonb(c) || jsonb_build_object('xmin', xmin::text))::text
                          FROM public.consignment_lookup_control c WHERE id = 1))",
         )
-        .fetch_one(self.pool())
+        .one(self.pool(), "读取查询结果")
         .await
-        .unwrap()
     }
 }
 
@@ -282,13 +273,13 @@ async fn seed_listing(
          VALUES ($1, $2, decode(repeat($4, 32), 'hex'), decode(repeat('44', 12), 'hex'),
                  'fake-data-key', repeat('ab', 32), $3, $3)",
     )
-    .bind(listing_id).bind(aad_equipment_id).bind(created).bind(ciphertext_byte).execute(&mut **tx).await.unwrap();
+    .bind(listing_id).bind(aad_equipment_id).bind(created).bind(ciphertext_byte).run(&mut **tx, "执行测试语句").await;
     sqlx::query(
         "INSERT INTO public.consignment_lookup_work
          (id, listing_id, generation, state, attempt_count, fence, next_attempt_at, created_at, updated_at)
          VALUES ($1, $2, 1, 'queued', 0, 0, $3, $3, $3)",
     )
-    .bind(work_id).bind(listing_id).bind(created).execute(&mut **tx).await.unwrap();
+    .bind(work_id).bind(listing_id).bind(created).run(&mut **tx, "执行测试语句").await;
 }
 
 /// 验证失败的首条工作仍被租用，后续工作按首次退避重新排队。
@@ -302,9 +293,8 @@ pub(super) async fn assert_requeued_after_failure(fixture: &Fixture) {
         )
         .bind(WORK)
         .bind(OTHER_WORK)
-        .fetch_one(fixture.pool())
-        .await
-        .unwrap();
+        .one(fixture.pool(), "读取查询结果")
+        .await;
     assert_eq!(
         (first_state.as_str(), second_state.as_str(), second_attempt, second_delay),
         ("leased", "queued", 1, true)

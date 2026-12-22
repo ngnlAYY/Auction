@@ -15,6 +15,7 @@ use super::super::dispatch::cash_rounds::{claim_delivery, frozen, insert_round};
 use super::super::dispatch::fixture::binding;
 use super::super::ledger136::fixture::{Intake, REFUND_DELIVERY, REFUND_MID};
 use super::super::returns::fixture::UNSIGNED_VALIDATOR;
+use crate::support::query_ext::FetchExt;
 
 /// 已购、首派已寄出、付款证据已记录（尚未实收认证）的 main 订单。
 async fn main_paid_but_uncertified() -> Order {
@@ -167,9 +168,8 @@ async fn postgres_consignment_refund_round_is_created_once_after_conversion() {
     )
     .bind(refund)
     .bind(handoff)
-    .fetch_one(order.pool())
-    .await
-    .expect("轮数");
+    .one(order.pool(), "轮数")
+    .await;
     assert_eq!(rounds, (1, 0));
 }
 

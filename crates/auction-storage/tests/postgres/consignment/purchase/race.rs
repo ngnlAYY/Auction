@@ -19,6 +19,7 @@ use super::fixture::{
 };
 use crate::support::doubles::pause_hook;
 use crate::support::lock_waiters::lock_wait_observed;
+use crate::support::query_ext::FetchExt;
 
 /// 两买家并发购买同一挂单：恰一个成交，另一个得 `listing_not_active`，只有一份合同与首轮。
 #[tokio::test]
@@ -81,9 +82,8 @@ async fn postgres_consignment_purchase_and_reprice_swap_commit_order() {
     );
     assert_eq!(fixture.listing().await, ("sale_pending".to_owned(), 6, PRICE));
     let sale_price: i64 = sqlx::query_scalar("SELECT price FROM public.consignment_sales")
-        .fetch_one(fixture.pool())
-        .await
-        .expect("Sale 价");
+        .one(fixture.pool(), "Sale 价")
+        .await;
     assert_eq!(sale_price, PRICE, "已成交合同的价格不随改价变化");
 
     // 顺序二：改价先提交。
@@ -105,9 +105,8 @@ async fn postgres_consignment_purchase_and_reprice_swap_commit_order() {
     assert!(matches!(fresh, PurchaseOutcome::Purchased(_)), "{fresh:?}");
     let (price, fee, seller_amount): (i64, i64, i64) =
         sqlx::query_as("SELECT price, fee, seller_amount FROM public.consignment_sales")
-            .fetch_one(fixture.pool())
-            .await
-            .expect("Sale");
+            .one(fixture.pool(), "Sale")
+            .await;
     assert_eq!((price, fee, seller_amount), (150, 7, 143));
 }
 
@@ -167,9 +166,8 @@ async fn postgres_consignment_purchase_and_operations_hold_swap_commit_order() {
     let hold_events: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_events WHERE to_state = 'held_off_market'",
     )
-    .fetch_one(fixture.pool())
-    .await
-    .expect("止售事件");
+    .one(fixture.pool(), "止售事件")
+    .await;
     assert_eq!(hold_events, 0);
     assert_eq!(fixture.listing().await, ("sale_pending".to_owned(), 6, PRICE));
 }

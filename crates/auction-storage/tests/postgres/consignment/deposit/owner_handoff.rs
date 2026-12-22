@@ -74,7 +74,7 @@ fn owner_name(owner: LegacyAuctionOwner) -> &'static str {
 }
 
 pub(in crate::consignment) async fn count(pool: &PgPool, query: &'static str) -> i64 {
-    sqlx::query_scalar(AssertSqlSafe(query.to_owned())).fetch_one(pool).await.expect("读取计数")
+    sqlx::query_scalar(AssertSqlSafe(query.to_owned())).one(pool, "读取计数").await
 }
 
 async fn insert_mail(

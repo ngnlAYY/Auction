@@ -41,6 +41,7 @@ use super::super::deposit::support::{
 pub(super) use super::super::ledger136::fixture::{PRICE, PURCHASE_COMMAND};
 use super::super::ledger136::fixture::{PURCHASED_AT, available_sql};
 use crate::support::TestDatabase;
+use crate::support::query_ext::RunExt;
 
 /// 首轮 Send 的 Bot UID 与冻结文本；均为明显的假值。
 pub(super) const BOT_UID: &str = "12345";
@@ -324,9 +325,8 @@ impl Seeded {
              WHERE id = $1 AND status = 'prepared'",
         )
         .bind(delivery)
-        .execute(self.pool())
-        .await
-        .expect("激活投递");
+        .run(self.pool(), "激活投递")
+        .await;
         self.reclaim(token, fence).await;
     }
 
@@ -343,9 +343,8 @@ impl Seeded {
         .bind(self.delivery_id)
         .bind(token)
         .bind(fence)
-        .execute(self.pool())
-        .await
-        .expect("领取投递");
+        .run(self.pool(), "领取投递")
+        .await;
         assert_eq!(moved.rows_affected(), 1);
     }
 }

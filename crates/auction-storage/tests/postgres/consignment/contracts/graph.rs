@@ -1,26 +1,9 @@
 //! 合同图完整性：合同、子项、义务与履约行在提交前必须整体成形，缺一即整体回滚（不变量 3、6）。
 
-use sqlx::PgPool;
-
 use super::super::deposit::support::{DECIDE, fails, succeeds};
 use super::fixture::{Graph, seed_isekai_custody, seed_main_custody};
+use super::graph_write::graph_rows;
 use crate::support::TestDatabase;
-use crate::support::query_ext::FetchExt;
-
-async fn graph_rows(pool: &PgPool) -> (i64, i64, i64, i64) {
-    sqlx::query_as(
-        "SELECT (SELECT count(*) FROM public.consignment_contracts),
-                (SELECT count(*) FROM public.consignment_sales)
-                    + (SELECT count(*) FROM public.consignment_withdrawals),
-                (SELECT count(*) FROM public.settlement_obligations WHERE contract_id IS NOT NULL),
-                (SELECT count(*) FROM public.settlement_obligation_fulfillments AS fulfillment
-                 JOIN public.settlement_obligations AS obligation
-                   ON obligation.id = fulfillment.obligation_id
-                 WHERE obligation.contract_id IS NOT NULL)",
-    )
-    .one(pool, "读取合同图行数")
-    .await
-}
 
 #[tokio::test]
 async fn postgres_consignment_contract_graph_commits_each_fixed_shape() {

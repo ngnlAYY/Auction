@@ -28,7 +28,7 @@ async fn advance(conn: &mut PgConnection, payment: bool) {
          WHERE obligation_id = $1::uuid"
     };
     let obligation = if payment { OBLIGATION_1 } else { OBLIGATION_2 };
-    let updated = sqlx::query(sql).bind(obligation).execute(conn).await.expect("推进一条腿");
+    let updated = sqlx::query(sql).bind(obligation).run(conn, "推进一条腿").await;
     assert_eq!(updated.rows_affected(), 1);
 }
 

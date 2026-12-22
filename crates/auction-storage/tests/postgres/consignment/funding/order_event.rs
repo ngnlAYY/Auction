@@ -12,15 +12,15 @@ use super::super::contracts::fixture::CONTRACT;
 use super::super::order_stage::order_head;
 use super::certify::Env;
 use super::cod_fixture::{Shape, certify, id, ledger};
+use crate::support::query_ext::FetchExt;
 
 async fn events(env: &Env) -> Vec<serde_json::Value> {
     sqlx::query_scalar(
         "SELECT public_payload FROM public.realtime_events
          WHERE stream_key LIKE 'consignment_order:%' ORDER BY stream_key, stream_sequence",
     )
-    .fetch_all(env.pool())
+    .all(env.pool(), "读取订单阶段事件")
     .await
-    .expect("读取订单阶段事件")
 }
 
 /// 注入事件写入失败：认证失败，资金账本、收据与履约状态逐字不变且零事件，订单持久行也随之回滚；
@@ -108,9 +108,8 @@ async fn right_history(env: &Env, role: RightRole) -> RightHistory {
          WHERE right_id = $1 ORDER BY version",
     )
     .bind(right_id(id(CONTRACT), role))
-    .fetch_all(env.pool())
+    .all(env.pool(), "读取权利状态")
     .await
-    .expect("读取权利状态")
 }
 
 /// 注入权利状态写入失败（事件已在同事务里追加之后）：认证失败，零事件、资金账本与两项权利的状态
@@ -166,9 +165,8 @@ async fn postgres_consignment_orders_stage_change_refreshes_both_rights_to_the_n
 /// 未授予的 advisory 锁等待数；权利刷新事务在等待阶段变更事务释放权利锁时为 1。
 async fn advisory_waiters(env: &Env) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
-        .fetch_one(env.pool())
+        .one(env.pool(), "读取锁等待")
         .await
-        .expect("读取锁等待")
 }
 
 /// 确定性交错：阶段变更事务 A 写完事件与权利新版本后保持未提交，此时并发的

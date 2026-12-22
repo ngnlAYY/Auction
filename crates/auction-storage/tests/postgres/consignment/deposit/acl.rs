@@ -6,6 +6,8 @@ use std::collections::BTreeSet;
 use auction_storage::postgres_migrate_to;
 use sqlx::PgPool;
 
+use super::super::acl_matrix::assert_append_only_matrix;
+use super::schema::TABLES;
 use super::support::{fails_message, succeeds};
 use crate::support::TestDatabase;
 use crate::support::fixtures::{runtime_table_privileges, runtime_updatable_columns};
@@ -58,65 +60,11 @@ const PROJECTIONS: &[(&str, &[&str])] = &[
     ("consignment_custody_positions", &["state", "version", "current_generation", "updated_at"]),
 ];
 
-const TABLES: [&str; 29] = [
-    "consignment_season_windows",
-    "mail_evidence_sessions",
-    "consignment_mail_readiness",
-    "mail_originals",
-    "mail_original_links",
-    "mail_evidence_envelopes",
-    "mail_envelope_observations",
-    "mail_observation_conflicts",
-    "mail_initial_decisions",
-    "mail_quarantines",
-    "mail_quarantine_rechecks",
-    "mail_final_dispositions",
-    "mail_quarantine_releases",
-    "settlement_recovery_return_handoffs",
-    "consignment_deposit_reservations",
-    "consignment_reservation_secrets",
-    "consignment_equipment_claims",
-    "consignment_custody_assets",
-    "consignment_deposit_items",
-    "consignment_custody_positions",
-    "consignment_disposition_generations",
-    "consignment_custody_events",
-    "consignment_custody_controls",
-    "consignment_equipment_handoffs",
-    "consignment_season_notices",
-    "mail_disposition_work",
-    "mail_disposition_attempts",
-    "mail_disposition_write_starts",
-    "mail_disposition_proofs",
-];
-
 async fn assert_matrix(pool: &PgPool) {
-    for table in TABLES {
-        let privileges: (bool, bool, bool, bool, bool, bool, bool) = sqlx::query_as(
-            "SELECT has_table_privilege($1, 'SELECT'), has_table_privilege($1, 'INSERT'),
-                    has_table_privilege($1, 'UPDATE'), has_table_privilege($1, 'DELETE'),
-                    has_table_privilege($1, 'TRUNCATE'), has_table_privilege($1, 'REFERENCES'),
-                    has_table_privilege($1, 'TRIGGER')",
-        )
-        .bind(format!("public.{table}"))
-        .one(pool, "读取新表权限")
-        .await;
-        assert_eq!(privileges, (true, true, false, false, false, false, false), "{table}");
-    }
-    for (table, expected) in PROJECTIONS {
-        let mut actual: Vec<String> = sqlx::query_scalar(
-            "SELECT attname::text FROM pg_attribute
-             WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped
-               AND has_column_privilege(attrelid, attname, 'UPDATE')",
-        )
-        .bind(format!("public.{table}"))
-        .all(pool, "读取投影列权限")
-        .await;
-        let mut expected = expected.to_vec();
-        actual.sort_unstable();
-        expected.sort_unstable();
-        assert_eq!(actual, expected, "{table}");
-    }
+    let projected: BTreeSet<&str> = PROJECTIONS.iter().map(|(table, _)| *table).collect();
+    let facts: Vec<&str> =
+        TABLES.iter().copied().filter(|table| !projected.contains(table)).collect();
+    assert_append_only_matrix(pool, &facts, PROJECTIONS).await;
     for (table, _) in PROJECTIONS {
         let all_columns: Vec<String> = sqlx::query_scalar(
             "SELECT attname::text FROM pg_attribute

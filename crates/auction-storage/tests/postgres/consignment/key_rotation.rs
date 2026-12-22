@@ -281,7 +281,7 @@ async fn postgres_equipment_rotation_cas_binds_source_and_primary_key() {
         sealer.seal(EquipmentId::from_uuid(SECOND), &fake_key()).expect("封装假凭证");
     seed_auction(pool, SECOND, "75", &copied_fields).await;
     sqlx::query("UPDATE public.equipment_secrets SET nonce = (SELECT nonce FROM public.equipment_secrets WHERE equipment_id = $1) WHERE equipment_id = $2")
-        .bind(SHARED).bind(SECOND).execute(pool).await.expect("两个测试主键使用相同 CAS 字段");
+        .bind(SHARED).bind(SECOND).run(pool, "两个测试主键使用相同 CAS 字段").await;
 
     let page = scan(pool).await;
     let current = ring(CURRENT, false);
@@ -592,7 +592,7 @@ async fn postgres_equipment_rotation_rewrap_preserves_the_retired_logical_key_an
          FROM public.consignment_commands c JOIN public.consignment_replay_keys k ON k.id = c.replay_key_id
          WHERE c.command_id = $1",
     )
-    .bind(COMMAND).fetch_one(pool).await.expect("读取旧登记终局");
+    .bind(COMMAND).one(pool, "读取旧登记终局").await;
     assert_eq!(ledger.get::<Uuid, _>("replay_key_id"), SHARED);
     assert!(!ledger.get::<bool, _>("write_current"));
     let stored: Vec<u8> = ledger.get("request_digest");
@@ -751,7 +751,7 @@ async fn cli_table_snapshots<const N: usize>(
     let mut snapshots = table_keys.map(|(table, _)| (table, Vec::new()));
     for ((table, rows), (_, pk)) in snapshots.iter_mut().zip(table_keys) {
         let query = format!("SELECT to_jsonb(t) FROM public.{table} t ORDER BY {pk}");
-        *rows = sqlx::query_scalar(sqlx::AssertSqlSafe(query)).fetch_all(pool).await.expect(table);
+        *rows = sqlx::query_scalar(sqlx::AssertSqlSafe(query)).all(pool, table).await;
     }
     snapshots
 }

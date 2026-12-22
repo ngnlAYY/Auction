@@ -13,6 +13,7 @@ use auction_time::Duration;
 use uuid::Uuid;
 
 use super::fixture::{Fixture, Listing, SELLER, public_query, seller, window};
+use crate::support::query_ext::FetchExt;
 
 async fn assert_hidden(
     fixture: &Fixture,
@@ -450,9 +451,8 @@ async fn postgres_registration_requires_every_dependency_and_never_initializes_r
         "SELECT count(*), count(*) FILTER (WHERE write_current)
          FROM public.consignment_replay_keys",
     )
-    .fetch_one(fixture.pool())
-    .await
-    .unwrap();
+    .one(fixture.pool(), "读取查询结果")
+    .await;
     assert_eq!(counts, (1, 0));
 }
 

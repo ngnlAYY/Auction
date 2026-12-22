@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::support::TestDatabase;
 use crate::support::lock_waiters::lock_wait_observed;
-use crate::support::query_ext::FetchExt;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 async fn insert_claim(
     connection: &mut PgConnection,
@@ -83,8 +83,7 @@ async fn postgres_claim_uniqueness_normalizes_eid_and_isolates_worlds_under_cont
                 .await;
         assert_eq!(claims, if conflicts { 1 } else { 2 }, "{first:?} 与 {second:?}");
         sqlx::query("DELETE FROM public.consignment_equipment_claims")
-            .execute(owner.postgres_pool())
-            .await
-            .expect("清理本轮占用");
+            .run(owner.postgres_pool(), "清理本轮占用")
+            .await;
     }
 }

@@ -147,7 +147,7 @@ impl World {
     }
 
     async fn count(&self, sql: &'static str) -> i64 {
-        sqlx::query_scalar(sql).fetch_one(&self.owner).await.expect("计数")
+        sqlx::query_scalar(sql).one(&self.owner, "计数").await
     }
 
     async fn position_state(&self) -> String {

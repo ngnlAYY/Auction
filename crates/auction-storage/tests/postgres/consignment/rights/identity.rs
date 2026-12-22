@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use super::super::contracts::fixture::CONTRACT;
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 #[tokio::test]
 async fn postgres_consignment_right_id_derivation_matches_the_sql_function() {
@@ -14,9 +15,8 @@ async fn postgres_consignment_right_id_derivation_matches_the_sql_function() {
         let from_sql: Uuid = sqlx::query_scalar("SELECT public.c7_right_id($1, $2)")
             .bind(contract)
             .bind(role.as_str())
-            .fetch_one(owner.postgres_pool())
-            .await
-            .expect("SQL 派生");
+            .one(owner.postgres_pool(), "SQL 派生")
+            .await;
         assert_eq!(right_id(contract, role), from_sql, "{role:?}");
     }
 }

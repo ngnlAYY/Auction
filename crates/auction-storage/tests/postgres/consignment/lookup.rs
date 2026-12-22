@@ -12,6 +12,7 @@ use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::support::query_ext::{FetchExt, RunExt};
 use crate::support::{TestDatabase, fixtures};
 
 const SELLER: Uuid = Uuid::from_u128(0x100);
@@ -43,9 +44,8 @@ impl Fixture {
             )
             .bind(Uuid::from_u128(0x500))
             .bind(registered_at())
-            .execute(&mut *tx)
-            .await
-            .unwrap();
+            .run(&mut *tx, "执行测试语句")
+            .await;
             seed_listing(&mut tx, LISTING, "1001").await;
             seed_listing(&mut tx, OTHER_LISTING, "1002").await;
             tx.commit().await.unwrap();
@@ -64,9 +64,8 @@ impl Fixture {
         .bind(registered_at())
         .bind(OTHER_WORK)
         .bind(OTHER_LISTING)
-        .execute(fixture.pool())
-        .await
-        .unwrap();
+        .run(fixture.pool(), "执行测试语句")
+        .await;
         fixture
     }
 
@@ -104,9 +103,8 @@ impl Fixture {
         .bind(token)
         .bind(attempt)
         .bind(lease_seconds)
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+        .one(&mut *tx, "读取查询结果")
+        .await;
         sqlx::query(
             "UPDATE public.consignment_lookup_control
              SET holder_work_id = $1, holder_fence = 7, holder_token = $2, permit_until = $3
@@ -115,9 +113,8 @@ impl Fixture {
         .bind(work_id)
         .bind(token)
         .bind(times.0)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+        .run(&mut *tx, "执行测试语句")
+        .await;
         tx.commit().await.unwrap();
         times
     }
@@ -128,9 +125,8 @@ impl Fixture {
              FROM public.consignment_lookup_work w WHERE id = $1",
         )
         .bind(work_id)
-        .fetch_one(self.pool())
+        .one(self.pool(), "读取查询结果")
         .await
-        .unwrap()
     }
 
     async fn control(&self) -> Value {
@@ -138,9 +134,8 @@ impl Fixture {
             "SELECT to_jsonb(c) || jsonb_build_object('xmin', xmin::text)
              FROM public.consignment_lookup_control c WHERE id = 1",
         )
-        .fetch_one(self.pool())
+        .one(self.pool(), "读取查询结果")
         .await
-        .unwrap()
     }
 
     async fn snapshot(&self) -> (Value, Value) {
@@ -197,9 +192,8 @@ async fn seed_listing(tx: &mut Transaction<'_, Postgres>, listing_id: Uuid, eid:
     .bind(eid)
     .bind(at)
     .bind(at + TimeDelta::days(1))
-    .execute(&mut **tx)
-    .await
-    .unwrap();
+    .run(&mut **tx, "执行测试语句")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_commands
             (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
@@ -215,9 +209,8 @@ async fn seed_listing(tx: &mut Transaction<'_, Postgres>, listing_id: Uuid, eid:
     .bind(Uuid::from_u128(0x500))
     .bind(listing_id)
     .bind(at)
-    .execute(&mut **tx)
-    .await
-    .unwrap();
+    .run(&mut **tx, "执行测试语句")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_events
             (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
@@ -227,9 +220,8 @@ async fn seed_listing(tx: &mut Transaction<'_, Postgres>, listing_id: Uuid, eid:
     .bind(listing_id)
     .bind(command_id)
     .bind(at)
-    .execute(&mut **tx)
-    .await
-    .unwrap();
+    .run(&mut **tx, "执行测试语句")
+    .await;
 }
 
 fn fence(
@@ -265,9 +257,8 @@ async fn assert_deadline_crossed(
         "SELECT transaction_timestamp(), transaction_timestamp() < $1 AND $1 < clock_timestamp()",
     )
     .bind(deadline)
-    .fetch_one(&mut **tx)
-    .await
-    .unwrap();
+    .one(&mut **tx, "读取查询结果")
+    .await;
     assert!(crossed, "截止须严格晚于事务开始、早于数据库墙钟");
     started_at
 }
@@ -371,9 +362,8 @@ async fn postgres_cancel_expired_releases_only_matching_holder() {
 
     fixture.grant(OTHER_WORK, OTHER_FAKE_TOKEN, 2, -120.0).await;
     sqlx::query("UPDATE public.consignment_lookup_control SET holder_fence = 8 WHERE id = 1")
-        .execute(fixture.pool())
-        .await
-        .unwrap();
+        .run(fixture.pool(), "执行测试语句")
+        .await;
     let before = fixture.control().await;
     assert_eq!(fixture.cancel(OTHER_LISTING).await, 1);
     assert_work_shape(&fixture.work(OTHER_WORK).await, "cancelled");
@@ -386,9 +376,8 @@ async fn postgres_cancel_keeps_holder_with_same_work_and_fence_but_different_tok
     fixture.grant(WORK, FAKE_TOKEN, 2, -120.0).await;
     sqlx::query("UPDATE public.consignment_lookup_control SET holder_token = $1 WHERE id = 1")
         .bind(OTHER_FAKE_TOKEN)
-        .execute(fixture.pool())
-        .await
-        .unwrap();
+        .run(fixture.pool(), "执行测试语句")
+        .await;
     let before = fixture.control().await;
     assert_eq!(fixture.cancel(LISTING).await, 1);
     assert_work_shape(&fixture.work(WORK).await, "cancelled");
@@ -428,9 +417,8 @@ async fn postgres_fence_expires_at_equality_and_wall_clock_cas() {
         "UPDATE public.consignment_lookup_control
          SET permit_until = statement_timestamp() + interval '5 minutes' WHERE id = 1",
     )
-    .execute(fixture.pool())
-    .await
-    .unwrap();
+    .run(fixture.pool(), "执行测试语句")
+    .await;
     let before = fixture.snapshot().await;
     let before_expiry = lease_until - TimeDelta::microseconds(1);
     assert_eq!(
@@ -460,9 +448,8 @@ async fn postgres_fence_check_rejects_work_lease_expired_during_transaction() {
          WHERE id = $1 RETURNING lease_until",
     )
     .bind(WORK)
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
+    .one(&mut *tx, "读取查询结果")
+    .await;
     assert_deadline_crossed(&mut tx, lease_until).await;
     assert_eq!(
         DatabaseStore::test_lookup_fence(&mut tx, current_fence(), None).await.unwrap(),
@@ -481,9 +468,8 @@ async fn postgres_finish_cas_rejects_permit_expired_during_transaction() {
          SET permit_until = transaction_timestamp() + interval '1 microsecond'
          WHERE id = 1 RETURNING permit_until",
     )
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
+    .one(&mut *tx, "读取查询结果")
+    .await;
     // 以尚未到期的事务开始时刻核验初检，单独检验最终 CAS 采样墙钟。
     let started_at = assert_deadline_crossed(&mut tx, permit_until).await;
     assert_eq!(
@@ -623,9 +609,8 @@ async fn postgres_cooldown_preserves_later_persisted_deadline() {
          SET cooldown_until = statement_timestamp() + interval '7 hours' WHERE id = 1
          RETURNING cooldown_until",
     )
-    .fetch_one(fixture.pool())
-    .await
-    .unwrap();
+    .one(fixture.pool(), "读取查询结果")
+    .await;
     let (_, permit) = finish_rate_limit(&fixture, 1, Some(Duration::from_secs(86_400))).await;
     assert_eq!(timestamp(&permit, "cooldown_until"), later);
 }
@@ -653,9 +638,8 @@ async fn postgres_admission_rejects_heartbeat_expired_during_transaction() {
          SET admitting = true, worker_ready_until = transaction_timestamp() + interval '1 microsecond'
          WHERE id = 1 RETURNING worker_ready_until",
     )
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
+    .one(&mut *tx, "读取查询结果")
+    .await;
     assert_deadline_crossed(&mut tx, worker_ready_until).await;
     let (permit, ready) = DatabaseStore::test_lookup_admission(&mut tx).await.unwrap();
     assert!(permit.admitting);
@@ -668,7 +652,7 @@ async fn postgres_admission_is_unlocked_and_requires_fresh_enabled_heartbeat() {
     let fixture = Fixture::new().await;
     let mut holder = fixture.lock().await;
     let mut reader = fixture.pool().begin().await.unwrap();
-    sqlx::query("SET LOCAL lock_timeout TO '200ms'").execute(&mut *reader).await.unwrap();
+    sqlx::query("SET LOCAL lock_timeout TO '200ms'").run(&mut *reader, "执行测试语句").await;
     let (permit, ready) = DatabaseStore::test_lookup_admission(&mut reader).await.unwrap();
     assert_eq!(permit.service_epoch, 1);
     assert!(!permit.admitting);
@@ -689,9 +673,8 @@ async fn postgres_admission_is_unlocked_and_requires_fresh_enabled_heartbeat() {
         )
         .bind(admitting)
         .bind(interval)
-        .execute(&mut *holder)
-        .await
-        .unwrap();
+        .run(&mut *holder, "执行测试语句")
+        .await;
         let (permit, is_ready) = DatabaseStore::test_lookup_admission(&mut holder).await.unwrap();
         assert_eq!(permit.service_epoch, 3);
         assert_eq!(permit.admitting, admitting);
@@ -706,12 +689,12 @@ async fn postgres_control_lock_orders_two_transactions_before_work() {
     fixture.grant(WORK, FAKE_TOKEN, 1, 120.0).await;
     let mut owner = fixture.lock().await;
     let owner_pid: i32 =
-        sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *owner).await.unwrap();
+        sqlx::query_scalar("SELECT pg_backend_pid()").one(&mut *owner, "读取查询结果").await;
 
     let mut contender = fixture.pool().begin().await.unwrap();
     let contender_pid: i32 =
-        sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *contender).await.unwrap();
-    sqlx::query("SET LOCAL lock_timeout TO '10s'").execute(&mut *contender).await.unwrap();
+        sqlx::query_scalar("SELECT pg_backend_pid()").one(&mut *contender, "读取查询结果").await;
+    sqlx::query("SET LOCAL lock_timeout TO '10s'").run(&mut *contender, "执行测试语句").await;
     let contender_task = tokio::spawn(async move {
         DatabaseStore::test_lookup_lock(&mut contender).await.unwrap();
         let cancelled = DatabaseStore::test_lookup_cancel(&mut contender, LISTING).await.unwrap();
@@ -724,9 +707,8 @@ async fn postgres_control_lock_orders_two_transactions_before_work() {
             let blocked: bool = sqlx::query_scalar("SELECT $1 = ANY(pg_blocking_pids($2))")
                 .bind(owner_pid)
                 .bind(contender_pid)
-                .fetch_one(&mut *observer)
-                .await
-                .unwrap();
+                .one(&mut *observer, "读取查询结果")
+                .await;
             if blocked {
                 break;
             }
@@ -759,9 +741,9 @@ async fn postgres_fence_checks_work_and_permit_credentials_independently() {
         fixture.grant(WORK, FAKE_TOKEN, 1, 120.0).await;
         let query = sqlx::query(change).bind(WORK);
         if change.contains("$2") {
-            query.bind(OTHER_FAKE_TOKEN).execute(fixture.pool()).await.unwrap();
+            query.bind(OTHER_FAKE_TOKEN).run(fixture.pool(), "按错误凭据改写围栏").await;
         } else {
-            query.execute(fixture.pool()).await.unwrap();
+            query.run(fixture.pool(), "改写围栏字段").await;
         }
         let before = fixture.snapshot().await;
         assert_eq!(
@@ -783,9 +765,8 @@ async fn postgres_permit_deadline_is_independent_of_work_deadline() {
          SET permit_until = statement_timestamp() - interval '1 minute' WHERE id = 1
          RETURNING permit_until",
     )
-    .fetch_one(fixture.pool())
-    .await
-    .unwrap();
+    .one(fixture.pool(), "读取查询结果")
+    .await;
     let before = fixture.snapshot().await;
     let before_expiry = permit_until - TimeDelta::microseconds(1);
     assert_eq!(

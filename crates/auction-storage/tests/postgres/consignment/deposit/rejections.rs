@@ -12,15 +12,8 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::actors::{listing_id, locks, public_user};
-use super::support::{execute, listing_awaiting_deposit, users_and_key};
-use crate::support::TestDatabase;
-
-async fn seed() -> TestDatabase {
-    let (database, store) = TestDatabase::runtime().await;
-    execute(store.postgres_pool(), &users_and_key()).await.expect("写入用户");
-    execute(store.postgres_pool(), &listing_awaiting_deposit()).await.expect("写入挂单");
-    database
-}
+use super::support::listing_database;
+use crate::support::query_ext::FetchExt;
 
 fn cases() -> Vec<(&'static str, i16, DepositBusinessRejection)> {
     use DepositBusinessRejection as Business;
@@ -48,7 +41,7 @@ fn cases() -> Vec<(&'static str, i16, DepositBusinessRejection)> {
 
 #[tokio::test]
 async fn postgres_deposit_rejections_persist_audit_and_replay_without_business_events() {
-    let database = seed().await;
+    let database = listing_database().await;
     let store = database.store().await.expect("连接运行账号");
     for (index, (code, status, rejection)) in cases().into_iter().enumerate() {
         let command_id = Uuid::from_u128(0x4a00_0000_0000_4000_8000_0000_0000_c000 + index as u128);
@@ -79,9 +72,8 @@ async fn postgres_deposit_rejections_persist_audit_and_replay_without_business_e
              FROM public.consignment_commands WHERE command_id = $1",
         )
         .bind(command_id)
-        .fetch_one(store.postgres_pool())
-        .await
-        .expect("读回拒绝账本");
+        .one(store.postgres_pool(), "读回拒绝账本")
+        .await;
         let persisted_status: i16 = row.try_get("result_status").expect("状态码");
         let persisted_code: String = row.try_get("result_code").expect("结果码");
         let persisted_body: Value = row.try_get("result_body").expect("回执");

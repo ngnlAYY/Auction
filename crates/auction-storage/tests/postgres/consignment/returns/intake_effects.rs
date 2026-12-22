@@ -28,7 +28,7 @@ use crate::support::query_ext::FetchExt;
 /// (intake 数, 返回事实数, 处罚数, open_sanction 回执数, open_sanction 审计数, 订单阶段事件数)。
 async fn footprint(pool: &PgPool) -> (i64, i64, i64, i64, i64, i64) {
     async fn one(pool: &PgPool, sql: &'static str) -> i64 {
-        sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取计数")
+        sqlx::query_scalar(sql).one(pool, "读取计数").await
     }
     (
         one(pool, "SELECT count(*) FROM public.consignment_return_intakes").await,

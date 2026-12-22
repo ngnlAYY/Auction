@@ -33,7 +33,7 @@ fn position_id() -> Uuid {
 /// 季末在一小时前的旧季窗；挂单登记于 2026-01-01，早于季末。
 async fn seed_ended_window(pool: &PgPool) -> Window {
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let start = now.checked_add_signed(auction_time::Duration::days(-10)).expect("十日前");
     let end = now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前");
     let cutoff = now.checked_add_signed(auction_time::Duration::days(-2)).expect("两日前");

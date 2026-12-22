@@ -19,6 +19,7 @@ use super::fixture::{
     Fixture, OTHER, SELLER, apply, gear, new_id, new_internal_command_id, observation, reprice,
     time_delta, withdraw,
 };
+use crate::support::query_ext::{FetchExt, RunExt};
 
 #[tokio::test]
 async fn postgres_apply_lookup_replays_after_reprice_withdraw_and_lease_changes() {
@@ -124,9 +125,8 @@ async fn postgres_apply_lookup_permanent_and_private_safe_snapshot_branches() {
             "SELECT state,next_attempt_at FROM public.consignment_lookup_work WHERE id=$1",
         )
         .bind(work_id)
-        .fetch_one(f.pool())
-        .await
-        .unwrap();
+        .one(f.pool(), "读取查询结果")
+        .await;
         assert_eq!(done, ("done".into(), None));
     }
     for (n, (mode, owner, tradeable, expected)) in [
@@ -336,7 +336,7 @@ async fn postgres_apply_lookup_retries_six_times_and_caps_429_cooldown() {
             sqlx::query_as(
                 "SELECT w.state,w.last_reason,w.next_attempt_at,w.updated_at,c.holder_work_id,c.cooldown_until
                  FROM public.consignment_lookup_work w CROSS JOIN public.consignment_lookup_control c WHERE w.id=$1",
-            ).bind(work_id).fetch_one(f.pool()).await.unwrap();
+            ).bind(work_id).one(f.pool(), "读取查询结果").await;
         let reason = error.transient_reason().unwrap();
         assert_eq!(last, reason.as_str());
         assert!(holder.is_none());
@@ -406,9 +406,8 @@ async fn postgres_apply_lookup_final_cas_rolls_back_snapshot_when_lease_expires_
     assert_eq!(f.command_count(cmd_id).await, 0);
 
     sqlx::query("DROP TRIGGER fake_consignment_expire_lease ON public.consignment_snapshots")
-        .execute(f.owner.postgres_pool())
-        .await
-        .unwrap();
+        .run(f.owner.postgres_pool(), "执行测试语句")
+        .await;
     let fresh = f.grant(listing_id, work_id, 2, 30).await;
     let applied = f
         .store
@@ -451,7 +450,7 @@ async fn postgres_apply_lookup_uses_publication_time_and_mode_specific_configure
             "SELECT l.updated_at,l.expires_at,e.occurred_at FROM public.consignment_listings l
              JOIN public.consignment_events e ON e.listing_id=l.id AND e.state_version=l.state_version
              WHERE l.id=$1 AND e.event_kind='published'",
-        ).bind(listing_id).fetch_one(pool).await.unwrap();
+        ).bind(listing_id).one(pool, "读取查询结果").await;
         assert_eq!(event_at, published_at);
         assert_eq!(expires_at, published_at + TimeDelta::days(days), "{mode:?}");
         assert!(matches!(published, ListingLookupEffect::ListingChanged(listing)
@@ -483,11 +482,10 @@ async fn postgres_apply_lookup_cannot_publish_when_snapshot_write_crosses_listin
     let cutoff: Timestamp = sqlx::query_scalar(
         "UPDATE public.consignment_listings SET expires_at=statement_timestamp() + interval '2 seconds'
          WHERE id=$1 RETURNING expires_at",
-    ).bind(listing_id).fetch_one(&mut *tx).await.unwrap();
+    ).bind(listing_id).one(&mut *tx, "读取查询结果").await;
     sqlx::query("ALTER TABLE public.consignment_listings ENABLE TRIGGER USER")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+        .run(&mut *tx, "执行测试语句")
+        .await;
     tx.commit().await.unwrap();
 
     let cmd_id = new_internal_command_id();
@@ -510,7 +508,7 @@ async fn postgres_apply_lookup_cannot_publish_when_snapshot_write_crosses_listin
     let (written_at, completed_at): (Timestamp, Timestamp) = sqlx::query_as(
         "SELECT l.updated_at,w.completed_at FROM public.consignment_listings l
          JOIN public.consignment_lookup_work w ON w.listing_id=l.id WHERE l.id=$1 AND w.state='done'"
-    ).bind(listing_id).fetch_one(pool).await.unwrap();
+    ).bind(listing_id).one(pool, "读取查询结果").await;
     assert!(written_at >= cutoff && completed_at >= cutoff);
     assert!(f.retired(listing_id).await);
 }

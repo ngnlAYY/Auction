@@ -18,6 +18,7 @@ use super::fixture::{
     Fixture, OTHER, SELLER, apply, auto, digest, expire_listing, gear, new_id,
     new_internal_command_id, observation, reprice, withdraw,
 };
+use crate::support::query_ext::{FetchExt, RunExt};
 
 #[tokio::test]
 async fn postgres_auto_close_rechecks_evidence_then_records_collision_set_and_one_version() {
@@ -52,9 +53,8 @@ async fn postgres_auto_close_rechecks_evidence_then_records_collision_set_and_on
              WHERE listing_id=$1 ORDER BY lot_id",
         )
         .bind(listing_id)
-        .fetch_all(f.pool())
+        .all(f.pool(), "读取查询结果")
         .await
-        .unwrap()
     };
     let mut expected = [(first_lot, first_id), (second_lot, first_id)];
     expected.sort_unstable();
@@ -131,9 +131,8 @@ async fn postgres_forced_closure_reason_precedence_and_ownership_are_atomic() {
     // 解禁后的新增历史仍关闭旧挂单。
     sqlx::query("UPDATE public.users SET status='active' WHERE id=$1")
         .bind(SELLER)
-        .execute(f.owner.postgres_pool())
-        .await
-        .unwrap();
+        .run(f.owner.postgres_pool(), "执行测试语句")
+        .await;
     for ((listing_id, seller, reason, state), stop) in [
         ((listings[0], SELLER, "auction_lot_created", "closed"), true),
         ((listings[1], SELLER, "seller_ineligible", "closed"), true),
@@ -142,7 +141,7 @@ async fn postgres_forced_closure_reason_precedence_and_ownership_are_atomic() {
     ] {
         sqlx::query(
             "UPDATE public.consignment_lookup_control SET admitting=NOT $1, enabled_epoch=CASE WHEN $1 THEN 2 ELSE 1 END",
-        ).bind(stop).execute(f.pool()).await.unwrap();
+        ).bind(stop).run(f.pool(), "执行测试语句").await;
         let cmd_id = new_id();
         let wrong_seller = if seller == SELLER { OTHER } else { SELLER };
         assert_eq!(
@@ -180,9 +179,8 @@ async fn postgres_forced_closure_reason_precedence_and_ownership_are_atomic() {
         "SELECT lot_id FROM public.consignment_listing_auction_conflicts WHERE listing_id=$1",
     )
     .bind(listings[0])
-    .fetch_one(f.pool())
-    .await
-    .unwrap();
+    .one(f.pool(), "读取查询结果")
+    .await;
     assert_eq!(coupled, collision);
     let terminal =
         auto(new_internal_command_id(), listings[1], AutoCloseEvidence::SellerIneligible(fact));
@@ -249,9 +247,8 @@ async fn postgres_lookup_cannot_publish_over_collision_or_disabled_epoch() {
             sqlx::query(
                 "UPDATE public.consignment_lookup_control SET admitting=false, enabled_epoch=2",
             )
-            .execute(f.pool())
-            .await
-            .unwrap();
+            .run(f.pool(), "执行测试语句")
+            .await;
             (AutoCloseEvidence::ServiceDisabled(2), None)
         };
         let cmd = new_internal_command_id();
@@ -288,7 +285,7 @@ async fn postgres_lookup_cannot_publish_over_collision_or_disabled_epoch() {
             "SELECT e.command_id, e.actor_kind, c.actor_kind, c.operation, c.result_status, c.result_code
              FROM public.consignment_events e JOIN public.consignment_commands c USING (command_id)
              WHERE e.listing_id=$1 AND e.state_version=2",
-        ).bind(listing_id).fetch_one(&mut *reader).await.unwrap();
+        ).bind(listing_id).one(&mut *reader, "读取查询结果").await;
         assert_eq!(
             persisted,
             (
@@ -305,9 +302,8 @@ async fn postgres_lookup_cannot_publish_over_collision_or_disabled_epoch() {
              FROM public.consignment_commands WHERE command_id=$1",
         )
         .bind(cmd)
-        .fetch_one(&mut *reader)
-        .await
-        .unwrap();
+        .one(&mut *reader, "读取查询结果")
+        .await;
         assert_eq!(
             (worker.0.as_str(), worker.1, worker.2.as_str()),
             ("worker", 409, "listing_not_active")
@@ -323,17 +319,17 @@ async fn postgres_lookup_cannot_publish_over_collision_or_disabled_epoch() {
             "SELECT w.state='done' AND w.completed_at IS NOT NULL
                 AND num_nonnulls(w.token,w.lease_until,w.next_attempt_at,c.holder_work_id)=0
              FROM public.consignment_lookup_work w CROSS JOIN public.consignment_lookup_control c WHERE w.id=$1",
-        ).bind(work_id).fetch_one(&mut *reader).await.unwrap();
+        ).bind(work_id).one(&mut *reader, "读取查询结果").await;
         assert!(work_released);
         let conflicts: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "SELECT lot_id, command_id FROM public.consignment_listing_auction_conflicts WHERE listing_id=$1",
-        ).bind(listing_id).fetch_all(&mut *reader).await.unwrap();
+        ).bind(listing_id).all(&mut *reader, "读取查询结果").await;
         assert_eq!(conflicts, lot_id.map(|lot_id| (lot_id, system_id.as_uuid())).as_slice());
         let audit: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
             "SELECT actor_type, action, result, request_id FROM public.audit_records
              WHERE entity_type='consignment_listing' AND entity_id=$1 AND action IN ('consignment.auto_close','consignment.apply_lookup')
              ORDER BY action"
-        ).bind(listing_id.to_string()).fetch_all(&mut *reader).await.unwrap();
+        ).bind(listing_id.to_string()).all(&mut *reader, "读取查询结果").await;
         assert_eq!(
             audit,
             [
@@ -363,7 +359,7 @@ async fn postgres_forced_close_commits_after_many_player_v4_commands() {
     let player_commands: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_commands
          WHERE listing_id=$1 AND actor_kind='public_user' AND pg_catalog.uuid_extract_version(command_id)=4",
-    ).bind(listing_id).fetch_one(f.pool()).await.unwrap();
+    ).bind(listing_id).one(f.pool(), "读取查询结果").await;
     assert_eq!(player_commands, 65);
 
     let fence = f.grant(listing_id, work_id, 1, 30).await;
@@ -393,9 +389,8 @@ async fn postgres_forced_close_commits_after_many_player_v4_commands() {
            AND e.event_kind='closed'",
     )
     .bind(listing_id)
-    .fetch_one(f.pool())
-    .await
-    .unwrap();
+    .one(f.pool(), "读取查询结果")
+    .await;
     assert_eq!(system_fact, (5, lot_id));
 }
 
@@ -409,9 +404,8 @@ async fn postgres_auto_close_revalidates_stale_epoch_and_seller_history_evidence
     let fact = f.set_blacklist(SELLER).await;
     sqlx::query("UPDATE public.users SET status='active' WHERE id=$1")
         .bind(SELLER)
-        .execute(f.owner.postgres_pool())
-        .await
-        .unwrap();
+        .run(f.owner.postgres_pool(), "执行测试语句")
+        .await;
     let unknown_id = new_internal_command_id();
     let wrong_fact =
         auto(unknown_id, seller_listing, AutoCloseEvidence::SellerIneligible(new_id()));
@@ -428,9 +422,8 @@ async fn postgres_auto_close_revalidates_stale_epoch_and_seller_history_evidence
 
     // 夹具直接推进单例到重开后的代次，仅验证写侧仍能识别上一代挂单。
     sqlx::query("UPDATE public.consignment_lookup_control SET admitting=true, enabled_epoch=2")
-        .execute(f.pool())
-        .await
-        .unwrap();
+        .run(f.pool(), "执行测试语句")
+        .await;
     let wrong_epoch =
         auto(new_internal_command_id(), old_epoch_listing, AutoCloseEvidence::ServiceDisabled(1));
     assert_eq!(
@@ -465,7 +458,7 @@ async fn postgres_auto_close_uses_registration_blacklist_baseline_not_business_t
             "INSERT INTO public.user_blacklist_history (id,user_id,public_reason,actor,blacklisted_at)
              VALUES ($1,$2,'测试历史','fake-audit',statement_timestamp() + interval '1 day')",
         )
-        .bind(fact).bind(seller).execute(pool).await.unwrap();
+        .bind(fact).bind(seller).run(pool, "执行测试语句").await;
     }
     let listing_id = new_id();
     let work_id =
@@ -475,17 +468,15 @@ async fn postgres_auto_close_uses_registration_blacklist_baseline_not_business_t
          FROM public.consignment_listings WHERE id=$1",
     )
     .bind(listing_id)
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    .one(pool, "读取查询结果")
+    .await;
     assert_eq!((count, ids), (1, vec![old_fact]));
 
     let occurred_at: Timestamp =
         sqlx::query_scalar("SELECT updated_at FROM public.users WHERE id=$1")
             .bind(SELLER)
-            .fetch_one(pool)
-            .await
-            .unwrap();
+            .one(pool, "读取查询结果")
+            .await;
     assert!(occurred_at < registered_at);
     let recovery_id = new_id();
     f.store
@@ -506,9 +497,8 @@ async fn postgres_auto_close_uses_registration_blacklist_baseline_not_business_t
     )
     .bind(SELLER)
     .bind(old_fact)
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    .one(pool, "读取查询结果")
+    .await;
     assert_eq!(stored_time, occurred_at);
 
     let before = f.persisted().await;
@@ -534,9 +524,8 @@ async fn postgres_auto_close_uses_registration_blacklist_baseline_not_business_t
     let work_state: String =
         sqlx::query_scalar("SELECT state FROM public.consignment_lookup_work WHERE id=$1")
             .bind(work_id)
-            .fetch_one(pool)
-            .await
-            .unwrap();
+            .one(pool, "读取查询结果")
+            .await;
     assert_eq!(work_state, "cancelled");
 }
 
@@ -567,7 +556,7 @@ async fn postgres_auto_close_awaiting_deposit_cancels_active_reservations_and_re
     let sess_id = new_id();
     let mut tx = f.pool().begin().await.unwrap();
     let now: Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(&mut *tx).await.unwrap();
+        sqlx::query_scalar("SELECT clock_timestamp()").one(&mut *tx, "读取查询结果").await;
     let expires = now + auction_time::Duration::hours(24);
     sqlx::query(
         "INSERT INTO public.credential_keys
@@ -579,9 +568,8 @@ async fn postgres_auto_close_awaiting_deposit_cancels_active_reservations_and_re
     )
     .bind(cred_id)
     .bind(now)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    .run(&mut *tx, "执行测试语句")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_evidence_sessions
             (id, bot_uid, world_id, player_name, credential_id, credential_version,
@@ -592,9 +580,8 @@ async fn postgres_auto_close_awaiting_deposit_cancels_active_reservations_and_re
     .bind(sess_id)
     .bind(cred_id)
     .bind(now)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    .run(&mut *tx, "执行测试语句")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_commands
             (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
@@ -621,9 +608,8 @@ async fn postgres_auto_close_awaiting_deposit_cancels_active_reservations_and_re
     .bind(listing_id)
     .bind(now)
     .bind(reservation_id)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    .run(&mut *tx, "执行测试语句")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_events
             (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
@@ -635,17 +621,15 @@ async fn postgres_auto_close_awaiting_deposit_cancels_active_reservations_and_re
     .bind(listing_id)
     .bind(issue_cmd)
     .bind(now)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    .run(&mut *tx, "执行测试语句")
+    .await;
     sqlx::query(
         "UPDATE public.consignment_listings SET state_version = 3, updated_at = $2 WHERE id = $1",
     )
     .bind(listing_id)
     .bind(now)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    .run(&mut *tx, "执行测试语句")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_deposit_reservations
             (id, listing_id, seller_user_id, verified_sender, bot_uid, world_id, canonical_eid,
@@ -661,9 +645,8 @@ async fn postgres_auto_close_awaiting_deposit_cancels_active_reservations_and_re
     .bind(expires)
     .bind(issue_cmd)
     .bind(sess_id)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    .run(&mut *tx, "执行测试语句")
+    .await;
     sqlx::query(
         "INSERT INTO public.consignment_equipment_claims
             (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
@@ -672,9 +655,8 @@ async fn postgres_auto_close_awaiting_deposit_cancels_active_reservations_and_re
     )
     .bind(reservation_id)
     .bind(now)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    .run(&mut *tx, "执行测试语句")
+    .await;
     tx.commit().await.unwrap();
 
     let fact_id = new_id();
@@ -685,9 +667,8 @@ async fn postgres_auto_close_awaiting_deposit_cancels_active_reservations_and_re
     )
     .bind(fact_id)
     .bind(SELLER)
-    .execute(f.pool())
-    .await
-    .unwrap();
+    .run(f.pool(), "执行测试语句")
+    .await;
     let cmd =
         auto(new_internal_command_id(), listing_id, AutoCloseEvidence::SellerIneligible(fact_id));
     let outcome = f.store.auto_close(cmd).await.unwrap().into_result().unwrap();
@@ -697,17 +678,15 @@ async fn postgres_auto_close_awaiting_deposit_cancels_active_reservations_and_re
         "SELECT state FROM public.consignment_deposit_reservations WHERE id = $1",
     )
     .bind(reservation_id)
-    .fetch_one(f.pool())
-    .await
-    .unwrap();
+    .one(f.pool(), "读取查询结果")
+    .await;
     assert_eq!(res_state, "retired");
 
     let claim_holder: Option<Uuid> = sqlx::query_scalar(
         "SELECT reservation_id FROM public.consignment_equipment_claims
          WHERE world_id = 'main' AND canonical_eid = '479'",
     )
-    .fetch_one(f.pool())
-    .await
-    .unwrap();
+    .one(f.pool(), "读取查询结果")
+    .await;
     assert_eq!(claim_holder, None);
 }

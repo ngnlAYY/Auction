@@ -10,19 +10,22 @@ use auction_application::settlement::{
     InternalEvidencePurpose, MailAccountEvidenceBinding, MailRuntimeBinding, SettleCash,
     SettlementInternalEvidenceSnapshot, VerifiedMainCashObservation,
 };
-use auction_domain::consignment::dispatch::AttemptKey;
+use auction_domain::consignment::dispatch::{
+    AttemptKey, DispatchRoundKey, FrozenDispatchIdentity, dispatch_attempt_id, dispatch_round_id,
+};
 use auction_domain::consignment::funding::{BlockedLeg, FundingMode, OpeningBlock};
+use auction_domain::consignment::rights::{RightRole, right_id};
 use auction_domain::{DeliveryId, World};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::super::contracts::fixture::{CONTRACT, OBLIGATION_3};
-use super::super::deposit::support::succeeds;
+use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1, OBLIGATION_2, OBLIGATION_3};
+use super::super::deposit::support::{USER_1, succeeds};
 use super::super::ledger136::fixture::{
-    Intake, PRICE, PURCHASED_AT, REFUND_ATTEMPT, REFUND_DELIVERY, REFUND_MID, REFUND_ROUND,
-    seed_purchased, send_sql,
+    Intake, PAY_DELIVERY, PRICE, PURCHASE_COMMAND, PURCHASED_AT, REFUND_ATTEMPT, REFUND_DELIVERY,
+    REFUND_MID, REFUND_ROUND, original_dispatch_sql, seed_purchased, send_sql,
 };
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
@@ -180,16 +183,9 @@ pub async fn reconcile_with(
     reconcile_with_cash(store, pool, uid, version, preview_digest, 0xe1, 1_000_000).await
 }
 
-/// 同 [`reconcile_with`]，另由调用方给出命令 ID 的填充字节与读到的主世界现金。
-pub async fn reconcile_with_cash(
-    store: &DatabaseStore,
-    pool: &PgPool,
-    uid: &str,
-    version: i64,
-    preview_digest: [u8; 32],
-    command_byte: u8,
-    credits: i64,
-) -> Result<FundingCommitOutcome, FundingError> {
+/// 对齐现金证据的前置投影：写入邮件运行代际、把活动邮件凭据作用域改为 `mooglemail:main`，
+/// 返回凭据 ID、版本与运行代际。
+async fn active_mail_credential(pool: &PgPool) -> (Uuid, i64, i64) {
     sqlx::query(
         "INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
          VALUES ('mail_cookie', 11, now()) ON CONFLICT (scope) DO NOTHING",
@@ -213,6 +209,20 @@ pub async fn reconcile_with_cash(
     )
     .one(pool, "读取运行代际")
     .await;
+    (credential_id, credential_version, generation)
+}
+
+/// 同 [`reconcile_with`]，另由调用方给出命令 ID 的填充字节与读到的主世界现金。
+pub async fn reconcile_with_cash(
+    store: &DatabaseStore,
+    pool: &PgPool,
+    uid: &str,
+    version: i64,
+    preview_digest: [u8; 32],
+    command_byte: u8,
+    credits: i64,
+) -> Result<FundingCommitOutcome, FundingError> {
+    let (credential_id, credential_version, generation) = active_mail_credential(pool).await;
     let mut command = FundingReconciliationCommand {
         command_id: Uuid::from_bytes([command_byte; 16]),
         actor: "fake-operator".to_owned(),
@@ -272,27 +282,7 @@ pub async fn make_cash_evidence(
     credits: i64,
     operation_id: Uuid,
 ) -> (DeliverySendCredentialBinding, SettlementInternalEvidenceSnapshot) {
-    sqlx::query(
-        "INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
-         VALUES ('mail_cookie', 11, now()) ON CONFLICT (scope) DO NOTHING",
-    )
-    .run(pool, "写入邮件运行代际")
-    .await;
-    let (credential_id, credential_version): (Uuid, i64) = sqlx::query_as(
-        "SELECT id, state_version FROM public.credential_keys
-         WHERE credential_kind = 'mail_cookie' AND status = 'active'",
-    )
-    .one(pool, "读取活动邮件凭据")
-    .await;
-    sqlx::query("UPDATE public.credential_keys SET scope = 'mooglemail:main' WHERE id = $1")
-        .bind(credential_id)
-        .run(pool, "对齐凭据作用域")
-        .await;
-    let generation: i64 = sqlx::query_scalar(
-        "SELECT generation FROM public.mail_runtime_generation WHERE scope = 'mail_cookie'",
-    )
-    .one(pool, "读取运行代际")
-    .await;
+    let (credential_id, credential_version, generation) = active_mail_credential(pool).await;
     let digest: Vec<u8> = scalar(
         pool,
         "SELECT request_digest FROM public.deliveries WHERE id = $1",
@@ -368,4 +358,136 @@ pub async fn entries_of(pool: &PgPool, uid: &str, kind: &str) -> (i64, i64) {
     .bind(kind)
     .one(pool, "读取分录")
     .await
+}
+
+/// [`seed_payout_start_ready`] 播下的可起写卖款派发：轮次键、尝试键、租约令牌、冻结身份与现金证据。
+pub struct PayoutStart {
+    pub round_key: DispatchRoundKey,
+    pub attempt: AttemptKey,
+    pub token: Uuid,
+    pub identity: FrozenDispatchIdentity,
+    pub binding: DeliverySendCredentialBinding,
+    pub evidence: SettlementInternalEvidenceSnapshot,
+}
+
+/// 在退款就绪夹具上满足前置付款履约，排定一笔已领取、尚未起写的卖款派发，附现金 10 的证据。
+pub async fn seed_payout_start_ready(pool: &PgPool) -> PayoutStart {
+    let payout_delivery = Uuid::from_u128(0xc7d9_0000_0000_4000_8000_0000_0000_0001);
+    let round_key =
+        DispatchRoundKey { contract_id: id(CONTRACT), obligation_id: id(OBLIGATION_2), round: 1 };
+    let payout_round = dispatch_round_id(&round_key);
+    let payout_cmd = Uuid::from_u128(0xc7d9_0000_0000_4000_8000_0000_0000_0004);
+    let identity = FrozenDispatchIdentity {
+        rights_holder_identity: "FakeSellerOne".to_owned(),
+        bot_uid: "12345".to_owned(),
+        world: World::Main,
+        subject: "fake subject".to_owned(),
+        template: "consignment_seller_payout".to_owned(),
+        body_digest: [0xd1; 32],
+        round_ref: payout_round.to_string(),
+        d0: Timestamp::parse_from_rfc3339(PURCHASED_AT).expect("夹具时间"),
+        credits: 96,
+        cod: 0,
+        equipment_ids: Vec::new(),
+    };
+    let identity_hex: String =
+        identity.identity_digest().iter().map(|b| format!("{b:02x}")).collect();
+    let payload_json = serde_json::json!({
+        "credits": 96,
+        "cod": 0,
+        "identity_digest": identity_hex,
+    })
+    .to_string();
+    let token = Uuid::new_v4();
+    succeeds(pool, &original_dispatch_sql()).await;
+    sqlx::query(
+        "UPDATE public.settlement_obligation_fulfillments
+         SET execution_state = 'satisfied', delivery_id = $2, delivery_operation = 'send',
+             proof_kind = 'mooglemail_sent_collected', proof_reference = '556',
+             proof_digest = decode(repeat('a1', 32), 'hex'),
+             proof_observed_at = clock_timestamp(), completed_at = clock_timestamp(),
+             state_version = state_version + 1
+         WHERE obligation_id = $1",
+    )
+    .bind(id(OBLIGATION_1))
+    .bind(id(PAY_DELIVERY))
+    .run(pool, "满足前置付款履约")
+    .await;
+    sqlx::query("UPDATE public.settlement_obligations SET business_state = 'ready' WHERE id = $1")
+        .bind(id(OBLIGATION_2))
+        .run(pool, "就绪卖款义务")
+        .await;
+    sqlx::query(
+        "INSERT INTO public.deliveries
+            (id, command_id, request_digest, origin_kind, origin_id, recipient, payload,
+             status, fencing_version, attempt_count, lease_token, lease_expires_at,
+             claimed_at, created_at, updated_at)
+         VALUES ($1, $2, decode(repeat('c3', 32), 'hex'), 'settlement', $3, 'FakeSellerOne',
+                 $4::jsonb, 'claimed', 1, 1, $5,
+                 clock_timestamp() + interval '5 minutes', clock_timestamp(),
+                 clock_timestamp(), clock_timestamp())",
+    )
+    .bind(payout_delivery)
+    .bind(payout_cmd)
+    .bind(OBLIGATION_2)
+    .bind(payload_json)
+    .bind(token)
+    .run(pool, "插入可起写卖款投递")
+    .await;
+    sqlx::query(
+        "UPDATE public.settlement_obligation_fulfillments
+         SET execution_state = 'enqueued', delivery_id = $2, delivery_operation = 'send'
+         WHERE obligation_id = $1",
+    )
+    .bind(id(OBLIGATION_2))
+    .bind(payout_delivery)
+    .run(pool, "激活卖款履约")
+    .await;
+    sqlx::query(
+        "INSERT INTO public.consignment_dispatch_rounds
+            (contract_id, obligation_id, round, round_id, delivery_id, rights_holder_identity,
+             bot_uid, world_id, subject, template, body_digest, round_ref, d0, credits, cod,
+             prior_round, authorized_by_intake, authorized_by_consumption)
+         VALUES ($1, $2, 1, $3, $4, 'FakeSellerOne', '12345', 'main', 'fake subject',
+                 'consignment_seller_payout', decode(repeat('d1', 32), 'hex'), $3::text,
+                 $5::timestamptz, 96, 0, NULL, NULL, NULL)",
+    )
+    .bind(id(CONTRACT))
+    .bind(id(OBLIGATION_2))
+    .bind(payout_round)
+    .bind(payout_delivery)
+    .bind(PURCHASED_AT)
+    .run(pool, "插入卖款派发轮")
+    .await;
+
+    let attempt = AttemptKey { delivery_id: payout_delivery, fence: 1 };
+    let seller_right = right_id(id(CONTRACT), RightRole::Seller);
+    sqlx::query(
+        "INSERT INTO public.consignment_rights
+            (right_id, locator_digest, beneficiary_user_id, frozen_identity, world_id, kind,
+             contract_id, position_id, created_command_id, created_at)
+         VALUES ($1, decode(repeat('91', 32), 'hex'), $2, 'FakeSellerOne', 'main',
+                 'claim_payment', $3, NULL, $4, $5::timestamptz)
+         ON CONFLICT (right_id) DO NOTHING",
+    )
+    .bind(seller_right)
+    .bind(id(USER_1))
+    .bind(id(CONTRACT))
+    .bind(id(PURCHASE_COMMAND))
+    .bind(PURCHASED_AT)
+    .run(pool, "写入卖方权利")
+    .await;
+    sqlx::query(
+        "INSERT INTO public.consignment_right_states
+            (right_id, version, state, allowed_actions, occurred_at)
+         VALUES ($1, COALESCE((SELECT max(version) + 1 FROM public.consignment_right_states
+                               WHERE right_id = $1), 1),
+                 'active', ARRAY['claim_payment']::text[], clock_timestamp())",
+    )
+    .bind(seller_right)
+    .run(pool, "激活卖方权利")
+    .await;
+    let (binding, evidence) =
+        make_cash_evidence(pool, attempt, token, 10, dispatch_attempt_id(&attempt)).await;
+    PayoutStart { round_key, attempt, token, identity, binding, evidence }
 }

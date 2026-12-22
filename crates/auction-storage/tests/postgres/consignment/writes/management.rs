@@ -9,6 +9,7 @@ use auction_domain::consignment::ListingMode;
 use super::fixture::{
     Fixture, OTHER, SELLER, delist, gear, new_id, price, register, reprice, withdraw,
 };
+use crate::support::query_ext::{FetchExt, RunExt};
 
 #[tokio::test]
 async fn postgres_reprice_same_price_no_event_and_parallel_versions() {
@@ -59,16 +60,14 @@ async fn postgres_reprice_same_price_no_event_and_parallel_versions() {
     let event_count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.consignment_events WHERE listing_id=$1")
             .bind(listing_id)
-            .fetch_one(f.pool())
-            .await
-            .unwrap();
+            .one(f.pool(), "读取查询结果")
+            .await;
     assert_eq!(event_count, 2);
     let persisted_price: i64 =
         sqlx::query_scalar("SELECT price FROM public.consignment_listings WHERE id=$1")
             .bind(listing_id)
-            .fetch_one(f.pool())
-            .await
-            .unwrap();
+            .one(f.pool(), "读取查询结果")
+            .await;
     assert_eq!(price(persisted_price), receipt.price);
 }
 
@@ -141,9 +140,8 @@ async fn postgres_withdraw_and_admin_delist_preserve_first_terminal_fact_and_rep
     let work_state: String =
         sqlx::query_scalar("SELECT state FROM public.consignment_lookup_work WHERE listing_id=$1")
             .bind(listing_id)
-            .fetch_one(f.pool())
-            .await
-            .unwrap();
+            .one(f.pool(), "读取查询结果")
+            .await;
     assert_eq!(work_state, "cancelled");
 
     assert_eq!(
@@ -183,9 +181,8 @@ async fn postgres_withdraw_and_admin_delist_preserve_first_terminal_fact_and_rep
          FROM public.consignment_commands WHERE command_id=$1",
     )
     .bind(hidden.target.command_id.as_uuid())
-    .fetch_one(f.pool())
-    .await
-    .unwrap();
+    .one(f.pool(), "读取查询结果")
+    .await;
     assert!(no_target);
 
     // 无竞争用不同挂单验证两条正常关闭和私有审计，避免竞争胜者影响覆盖。
@@ -211,9 +208,8 @@ async fn postgres_withdraw_and_admin_delist_preserve_first_terminal_fact_and_rep
            ON a.metadata->>'command_id'=c.command_id::text WHERE c.command_id=$1",
     )
     .bind(admin.command_id.as_uuid())
-    .fetch_one(f.pool())
-    .await
-    .unwrap();
+    .one(f.pool(), "读取查询结果")
+    .await;
     assert_eq!(reason, "通过私有审计确认");
     assert!(!leaked);
     assert_eq!(
@@ -232,9 +228,8 @@ async fn postgres_reprice_local_disable_arbitrates_then_checks_owner_without_wri
     let listing_id = new_id();
     f.registered(listing_id, &gear("main", "437"), SELLER, ListingMode::Direct).await;
     sqlx::query("UPDATE public.consignment_lookup_control SET admitting=false, enabled_epoch=2")
-        .execute(f.pool())
-        .await
-        .unwrap();
+        .run(f.pool(), "执行测试语句")
+        .await;
 
     let mut blocked = reprice(new_id(), listing_id, SELLER, 1, 801);
     blocked.enabled = false;
@@ -362,7 +357,7 @@ async fn postgres_write_request_id_is_audited_once_and_does_not_change_replay() 
         let persisted: Vec<AuditRow> = sqlx::query_as(
             "SELECT action,actor_type,actor_id,entity_id,result,request_id,metadata->>'disposition'
              FROM public.audit_records WHERE metadata->>'command_id'=$1 AND entity_type='consignment_listing'"
-        ).bind(command_id.to_string()).fetch_all(&mut *reader).await.unwrap();
+        ).bind(command_id.to_string()).all(&mut *reader, "读取查询结果").await;
         assert_eq!(
             persisted,
             [(

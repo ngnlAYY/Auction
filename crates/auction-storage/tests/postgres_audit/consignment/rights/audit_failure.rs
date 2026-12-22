@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use super::fixture::{Rig, challenge_command, verify_command};
 use crate::consignment::audit_fault::{accept_audits, audit_rows, facts, reject_audits};
+use crate::support::query_ext::FetchExt;
 
 const IP: &str = "198.51.100.7";
 
@@ -51,9 +52,8 @@ async fn postgres_consignment_rights_audit_failure_rolls_back_challenge_and_veri
         "SELECT action, actor_id, metadata FROM public.audit_records
          WHERE action LIKE 'consignment.right.%' ORDER BY occurred_at, action",
     )
-    .fetch_all(pool)
-    .await
-    .expect("读取权利审计");
+    .all(pool, "读取权利审计")
+    .await;
     assert_eq!(
         rows.iter().map(|(action, _, _)| action.as_str()).collect::<Vec<_>>(),
         ["consignment.right.challenge", "consignment.right.verify"]

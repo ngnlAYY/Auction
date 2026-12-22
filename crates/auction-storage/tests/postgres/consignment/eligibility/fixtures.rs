@@ -209,7 +209,8 @@ pub(super) async fn auction(
     )
     .bind(auction_id).bind(world).bind(sequence).bind(status).bind(deadline)
     .bind(support::fixtures::policy_snapshot(deadline, 50_000, 30_000))
-    .execute(&mut *tx).await.expect("写入测试场次");
+    .run(&mut *tx, "写入测试场次")
+    .await;
     if status == "draft" {
         sqlx::query(
             "INSERT INTO public.auction_intake_targets (world_id,auction_id,target_status)
