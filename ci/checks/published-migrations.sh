@@ -52,6 +52,8 @@ checked=0
 # 已发布迁移的编号上界与路径集合：新增文件只能追加在最大编号之后。
 max_published=0
 declare -A published_paths=()
+# 工作树文件在一次运行内不变：各 tag 比对同一路径时只计算一次对象名。
+declare -A current_hashes=()
 for tag in "${release_tags[@]}"; do
 	if ! git rev-parse --verify --quiet "$tag^{commit}" >/dev/null; then
 		printf '发布 tag 无法解析为提交：%s\n' "$tag" >&2
@@ -102,8 +104,8 @@ for tag in "${release_tags[@]}"; do
 			failures=1
 			continue
 		fi
-		current=$(git hash-object -- "$path")
-		if [[ $current != "$object" ]]; then
+		[[ -n ${current_hashes[$path]-} ]] || current_hashes[$path]=$(git hash-object -- "$path")
+		if [[ ${current_hashes[$path]} != "$object" ]]; then
 			printf '%s: 已发布迁移被修改：%s\n' "$tag" "$path" >&2
 			failures=1
 			continue

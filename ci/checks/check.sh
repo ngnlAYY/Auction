@@ -610,9 +610,19 @@ check_i18n() {
 		return 1
 	fi
 
+	# 三项源码检查读取同一批文件：先解析一次供各检查取用。预解析失败时不用缓存，由各检查
+	# 自行解析并报告。local -x 同时屏蔽环境里继承的同名变量。
+	local parse_cache status=0
+	parse_cache=$(mktemp) || return 1
+	local -x AUCTION_I18N_PARSE_CACHE=$parse_cache
+	printf '%s\0' "${public_surface[@]}" "${admin_surface[@]}" "${shared_sources[@]}" |
+		perl ci/checks/i18n-parse-cache.pl "$parse_cache" >/dev/null 2>&1 || AUCTION_I18N_PARSE_CACHE=
+
 	# 缺键、未用键、变量一致与平铺子集五组检查互不依赖，并发运行（函数见 i18n_perl_check）。
 	run_concurrently i18n_perl_check refs-public refs-public-shared refs-admin refs-admin-shared \
-		unused-public unused-admin placeholders-public placeholders-admin flat-subset || return 1
+		unused-public unused-admin placeholders-public placeholders-admin flat-subset || status=1
+	rm -f -- "$parse_cache"
+	return "$status"
 }
 
 # MSRV 等于固定工具链：项目不为更旧的 Rust 保留兼容，升级工具链时 rust-version 一起提高。
@@ -960,7 +970,10 @@ run_selected_checks() {
 	output=$(mktemp -d)
 	run_concurrently run_checks "${other_gates[@]}" >"$output/out" 2>"$output/err" &
 	pid=$!
-	run_checks "${cargo_gates[@]}" || status=1
+	# `||` 上下文会关闭 errexit，一次传多项时只剩最后一项的状态；逐项调用才不吞掉前面的失败。
+	for gate in "${cargo_gates[@]}"; do
+		run_checks "$gate" || status=1
+	done
 	wait "$pid" || other_status=1
 	cat "$output/out"
 	cat "$output/err" >&2

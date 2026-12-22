@@ -12,6 +12,7 @@ Rust 源码类 Perl 门禁共用[ci/checks/RustSource.pm](RustSource.pm)：注�
 
 没有对应 `check.sh` 门禁子命令、只经门禁自测运行的脚本（用例清单见各脚本头注释）：
 
+- `check-exit-code-test.sh`：用替身 `cargo` 验证混合选择门禁时 cargo 门禁的失败不会被后续项掩盖。
 - `release-formal-test.sh`：正式发行的四类调用身份、已移除的 `AUCTION_WEB_STACK` 守卫，以及 `docs/WEB-STACK.v1` 与页面导出树的装包、核对与拒绝；除只读 `source-fingerprint` 需要已运行 `mise install` 外均在临时目录运行，不联网、不构建。
 - `require-tests-test.sh`：用假的 libtest 输出验证 `require-tests.sh`（`mise run test-db` 的每个过滤调用都经它包装）。
 - `consignment-release-features-test.sh`：发布配方拒绝寄售预览 feature。
@@ -141,7 +142,7 @@ bash ci/checks/i18n-test.sh
 
 逐个 surface 读取 `web/<surface>/i18n` 的五个 `.ftl`，再对 `web/` 运行下列检查。Public、Admin 与共享层的源码目录都必须存在，任一缺失、读取失败或没有受支持的源文件都以带目录名的诊断终止。三项源码检查共用一份先枚举、逐条核对 `rg` 退出码的清单，`web/shared/src` 始终参与。
 
-三个脚本各自调用同一个 TypeScript 解析入口。解析器用锚定的正则分段前进，建立注释、引号、模板插值与括号的跳转索引。重叠调用共用已分词的源码片段，实参保留各自的相对字符偏移。
+三个脚本调用同一个 TypeScript 解析入口；[ci/checks/i18n-parse-cache.pl](i18n-parse-cache.pl)先把三处源码各解析一次，脚本从缓存取结果，缓存缺项时现场解析。解析器用锚定的正则分段前进，建立注释、引号、模板插值与括号的跳转索引。重叠调用共用已分词的源码片段，实参保留各自的相对字符偏移。
 
 - 缺键：[ci/checks/i18n-referenced-keys.pl](i18n-referenced-keys.pl)要求字面量键调用 `t("…")`（单引号、双引号或无插值模板字面量）指向当前 surface 的键。TypeScript 先从词法上去掉注释，跳过字符串与模板字面量的正文；模板插值 `${…}` 里的代码仍继续扫描，再提取调用。`t` 可以来自导入、解构或函数参数。非字面量键跳过，由闭集映射与字符串字面量可达性兜底。共享层的测试夹具含有不属于任何 surface 的假键，因此共享层以 `--skip-tests` 调用：跳过 `*.test.ts(x)`；surface 自身的测试源码仍全部扫描。
 - 未引用键：[ci/checks/i18n-unused-keys.pl](i18n-unused-keys.pl)要求 `en.ftl` 的每个键在同一 surface 的 TypeScript 源码字符串字面量中可达，设置表单的 `{id}-help` 拼接规则照旧，且由此派生的每个 `{id}-help` 键都必须存在于 `en.ftl`。

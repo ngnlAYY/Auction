@@ -200,4 +200,4 @@ mise run test-db-compat  # 只验证迁移 compatible 声明（真实 PG18，沿
 
 ## 文档
 
-文档使用中文，Markdown 链接目标按当前文档所在目录计算相对路径，必要时使用 `../`；正文及链接显示文字中的仓库路径仍以仓库根为起点（如 `docs/contracts/routes.md`、`crates/auction-http/src/assets/routes.rs`）。每项事实只在一个 owner 文档中详细维护，其他页面摘要并链接。修改代码时同步相关 README 与契约文档；默认静态门禁离线检查文档相对链接与锚点，移动或重命名时须同步引用。
+文档语言、链接路径与单一 owner 的约定见[AGENTS.md#注释与文档](../AGENTS.md#注释与文档)；默认静态门禁离线检查文档相对链接与锚点。
