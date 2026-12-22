@@ -12,6 +12,8 @@ User=auction
 Group=auction
 WorkingDirectory=/var/lib/auction
 # 配置目录 /var/lib/auction/config 与同级运行目录 /var/lib/auction/.config.server 都在这里。
+# 0700 使其他账号（含 postgres）无法进入，因此 WAL 暂存目录不能放在这里，
+# 见 RECOVERY.md 的“合并部署的 WAL 路径”；不要为此放宽权限。
 StateDirectory=auction
 StateDirectoryMode=0700
 UMask=0077

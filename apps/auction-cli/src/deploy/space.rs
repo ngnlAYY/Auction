@@ -1,9 +1,10 @@
-//! 停机前的磁盘空间门禁：估算停机之后才写入的停机备份（只有 deploy）、旧程序保留与安装临时
-//! 文件，按文件系统合并后与非特权可用空间比较；不足就在停机前拒绝。deploy 与 rollback 共用估算，
+//! 停机前的磁盘空间门禁：估算停机之后才写入的停机备份及其校验快照（只有 deploy）、旧程序
+//! 保留与安装临时文件，按文件系统合并后与非特权可用空间比较；不足就在停机前拒绝。deploy 与 rollback 共用估算，
 //! 余量策略由调用方给出：deploy 沿用 Worker 配置 `[backup]` 的字节与比例下限；rollback 按实际
 //! 写入/替换字节加固定 64 MiB 余量。
 //!
-//! 估算依据：停机备份取 `pg_database_size`（偏保守上界）；旧程序保留取将被替换程序的字节合计；
+//! 估算依据：停机备份取 `pg_database_size`（偏保守上界）；新旧 CLI 先后校验备份时各复制一份 archive
+//! 快照到备份目录，上一份在进程退出时释放，因此再计一份同样大小；旧程序保留取将被替换程序的字节合计；
 //! 安装取最大的单个新或旧程序加各程序新旧大小的正增量合计。估算只是检查时刻的快照，不预留空间；
 //! Btrfs 多个设备号无法安全合并时在停机前失败关闭。
 
@@ -116,10 +117,15 @@ pub(super) fn require_space(
         .try_fold(0_u64, |total, (_, old)| total.checked_add(*old))
         .context("保留程序空间估算溢出")?;
     let install_bytes = install_bytes(&sizes).context("安装临时空间估算溢出")?;
-    let mut demands = Vec::with_capacity(3);
+    let mut demands = Vec::with_capacity(4);
     if let Some((backup_dir, database_size_bytes)) = backup {
         demands.push(Demand {
             purpose: "shutdown_backup",
+            path: backup_dir.to_path_buf(),
+            bytes: database_size_bytes,
+        });
+        demands.push(Demand {
+            purpose: "backup_verify_snapshot",
             path: backup_dir.to_path_buf(),
             bytes: database_size_bytes,
         });
@@ -185,10 +191,12 @@ pub(super) fn require_space(
     Ok(serde_json::json!({
         "estimate": {
             "shutdown_backup_bytes": backup.map(|(_, bytes)| bytes),
+            "backup_verify_snapshot_bytes": backup.map(|(_, bytes)| bytes),
             "retained_binaries_bytes": retain_bytes,
             "install_temporary_bytes": install_bytes,
             "basis": {
                 "shutdown_backup": "pg_database_size，custom 格式备份的保守上界",
+                "backup_verify_snapshot": "新旧 CLI 校验停机备份时在备份目录复制的一份 archive，与停机备份同一上界",
                 "retained_binaries": "安装目录中将被替换的程序（deploy 四个，rollback 三个角色）的字节合计",
                 "install_temporary": "最大单个新或旧程序（失败换回时临时文件是旧程序）加各程序新旧大小的正增量合计",
             },
@@ -315,7 +323,7 @@ mod tests {
             .collect()
     }
 
-    /// 同一临时文件系统上的三类需求合并为一项；需求超过可用空间或安装程序缺失时在停机前拒绝。
+    /// 同一临时文件系统上的四类需求合并为一项；需求超过可用空间或安装程序缺失时在停机前拒绝。
     #[test]
     fn require_space_measures_real_directories() {
         let root = TempRoot::new("deploy-space", 0o755);
@@ -326,15 +334,27 @@ mod tests {
         let policy = SpacePolicy::Backup(&config);
         let incoming = incoming();
 
-        let report = require_space(Some((&backup, 1)), &state, &install, &incoming, policy)
+        let report = require_space(Some((&backup, 4096)), &state, &install, &incoming, policy)
             .expect("小需求通过");
         let filesystems = report["filesystems"].as_array().expect("文件系统列表");
         assert_eq!(filesystems.len(), 1, "同一文件系统的需求合并");
         let retained: u64 =
             REQUIRED_BINARIES.iter().map(|name| format!("old-{name}").len() as u64).sum();
         assert_eq!(report["estimate"]["retained_binaries_bytes"], retained);
-        assert_eq!(report["estimate"]["shutdown_backup_bytes"], 1);
-        assert_eq!(filesystems[0]["purposes"].as_array().expect("用途").len(), 3);
+        assert_eq!(report["estimate"]["shutdown_backup_bytes"], 4096);
+        assert_eq!(
+            filesystems[0]["purposes"],
+            serde_json::json!([
+                "shutdown_backup",
+                "backup_verify_snapshot",
+                "retained_binaries",
+                "install_temporary"
+            ])
+        );
+        // 备份与校验快照同时存在：备份目录所在文件系统必须容得下两份 dump。
+        let install_temporary =
+            report["estimate"]["install_temporary_bytes"].as_u64().expect("安装估算");
+        assert_eq!(filesystems[0]["required_bytes"], 2 * 4096 + retained + install_temporary);
         assert_eq!(report["policy"], "backup_config");
 
         let error =

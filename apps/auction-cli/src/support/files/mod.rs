@@ -240,6 +240,17 @@ pub(crate) fn lock_file(path: &Path, busy: &str) -> anyhow::Result<FileLock> {
     acquire(file, busy)
 }
 
+/// 以非阻塞方式独占锁定已存在的目录自身，不留下锁文件；不跟随符号链接。同一目录的其他用途若也要
+/// 互斥，必须使用各自的锁文件，不能共用这把锁。
+pub(crate) fn lock_directory(path: &Path, busy: &str) -> anyhow::Result<FileLock> {
+    let directory = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)
+        .with_context(|| format!("打开待锁定目录失败：{}", path.display()))?;
+    acquire(directory, busy)
+}
+
 /// 打开已存在的锁文件并取得独占锁；文件缺失时返回 None，不创建新锁。
 pub(crate) fn lock_existing(path: &Path, busy: &str) -> anyhow::Result<Option<FileLock>> {
     let file = match OpenOptions::new()

@@ -38,7 +38,7 @@ groupadd --system auction-worker-control
 usermod -aG auction-worker-control auction
 ```
 
-以上是分体部署的布局。合并部署的 `auction-server` 以运行账号在 `/var/lib/auction` 下自行建立配置目录与同级运行目录（见[合并部署](#合并部署)），该形态下 `/var/lib/auction` 归运行账号；它不使用 `auction-cli` 的部署状态目录，同一主机不要混用两种形态。
+以上是分体部署的布局。合并部署的 `auction-server` 以运行账号在 `/var/lib/auction` 下自行建立配置目录与同级运行目录（见[合并部署](#合并部署)），该形态下 `/var/lib/auction` 归运行账号；它不使用 `auction-cli` 的部署状态目录，同一主机不要混用两种形态。它的 WAL 暂存目录须放在 `/var/lib/auction` 之外，见[合并部署的 WAL 路径](deploy/RECOVERY.md#合并部署的-wal-路径)。
 
 `auction-cli config check --strict` 检查配置目录与普通配置文件不能被 group/other 写入、敏感文件只能 owner 访问，common 与敏感文件所在目录必须是非符号链接目录且不被 group/other 写入；runtime 文件在 loader 阶段就必须恰好 0640 且父目录禁止他人写入。`service start/restart` 还会核对 runtime 文件与父目录归 Admin unit 的固定 `User` 所有。
 

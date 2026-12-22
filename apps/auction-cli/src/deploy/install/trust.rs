@@ -617,7 +617,7 @@ mod tests {
         }
         let mode = fs::metadata(&cli).expect("元数据").permissions().mode() & 0o777;
         assert_eq!(mode, 0o644, "门禁不修补权限");
-        let spawn = verify_backup_with_cli(&cli, &root.0, &manifest, "auction")
+        let spawn = verify_backup_with_cli(&cli, &root.0, &manifest, "auction", &root.0)
             .await
             .expect_err("0644 的旧 CLI 无法启动");
         let denied = spawn
@@ -628,7 +628,7 @@ mod tests {
 
         fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).expect("恢复标准权限");
         require_install_dir(&install, &accounts(Some(SERVICE_UID))).expect("补回 0755 后放行");
-        verify_backup_with_cli(&cli, &root.0, &manifest, "auction")
+        verify_backup_with_cli(&cli, &root.0, &manifest, "auction", &root.0)
             .await
             .expect("门禁放行时停机后能执行旧 CLI");
     }

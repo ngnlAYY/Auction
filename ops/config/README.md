@@ -129,7 +129,7 @@
 两个水位字段不只约束定时备份，还被另外两处复用：
 
 - `alert report` 用它判定备份输出目录的 `disk_capacity_low`，见[apps/auction-cli/README.md#主机侧运维告警报告](../../apps/auction-cli/README.md#主机侧运维告警报告)。
-- `deploy` 的停机前磁盘空间门禁把它作为余量：扣除停机备份、保留旧程序与安装临时文件需求之后，`--backup-dir`、`--state-dir` 与安装目录所在的每个文件系统仍须满足，任一不足即在停机前拒绝，见[apps/auction-cli/README.md#制品部署与回退](../../apps/auction-cli/README.md#制品部署与回退)第 5 步。`rollback` 不使用这两个字段：它只写反向回滚记录与安装临时文件，扣除实际写入/替换字节后每个文件系统留 64 MiB 即可，见[回退](../../apps/auction-cli/README.md#回退)。
+- `deploy` 的停机前磁盘空间门禁把它作为余量：扣除停机备份、备份校验快照、保留旧程序与安装临时文件需求之后，`--backup-dir`、`--state-dir` 与安装目录所在的每个文件系统仍须满足，任一不足即在停机前拒绝，见[apps/auction-cli/README.md#制品部署与回退](../../apps/auction-cli/README.md#制品部署与回退)第 5 步。`rollback` 不使用这两个字段：它只写反向回滚记录与安装临时文件，扣除实际写入/替换字节后每个文件系统留 64 MiB 即可，见[回退](../../apps/auction-cli/README.md#回退)。
 
 因此为备份卷调高水位前，须确认状态目录与安装目录所在的文件系统（例如共用的根分区）同样留得出这份余量。
 

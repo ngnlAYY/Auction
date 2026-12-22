@@ -66,8 +66,9 @@ pub(super) async fn run(request: &Request) -> anyhow::Result<Outcome> {
     if source_name != request.name {
         anyhow::bail!("WAL 段名必须等于源文件名：{} != {}", request.name, source_name);
     }
-    let lock_path = request.staging_dir.join(format!(".wal-archive-{}.lock", request.name));
-    let _lock = files::lock_file(&lock_path, "同一 WAL 段正在归档")?;
+    // 归档互斥锁在暂存目录自身的 inode 上，不为每段建锁文件：archiver 逐段串行调用，按段名建锁会让
+    // 目录随段数无限增长。目录被占用时非零退出，由 PostgreSQL 重试同一段。
+    let _lock = files::lock_directory(&request.staging_dir, "暂存目录中另一个 WAL 归档正在进行")?;
     let source = source_identity(&request.source)?;
     if let Some(outcome) = resolve_duplicate(&request.staging_dir, &request.name, &source)? {
         return Ok(outcome);
@@ -305,6 +306,7 @@ mod tests {
         ArchiveStatus, CIPHER_SUFFIX, Duplicate, Request, Tool, archive_with, cipher_path,
         classify, manifest_path, resolve_duplicate, run, source_identity, temp_path,
     };
+    use crate::support::files;
     use crate::support::temp_root::TempRoot;
 
     struct Fixture {
@@ -387,6 +389,38 @@ mod tests {
         let again = run(&fixture.request(&source, SEGMENT)).await.expect("重复归档成功退出");
         assert_matches!(again.status, ArchiveStatus::AlreadyArchived);
         assert_eq!(again.cipher_bytes, first.cipher_bytes);
+    }
+
+    /// 逐段归档不留下锁文件；另一个归档持有目录锁时拒绝，释放后可重试。
+    #[tokio::test]
+    async fn archiving_leaves_no_lock_files_and_rejects_a_concurrent_archiver() {
+        let fixture = Fixture::new();
+        for segment in [SEGMENT, "000000010000000000000002"] {
+            let source = fixture.source(segment, segment.as_bytes());
+            let identity = source_identity(&source).expect("读取源身份");
+            archive_with(
+                &source_copy_tool(&source),
+                &copy_tool(),
+                &source,
+                &fixture.staging(),
+                segment,
+                &identity,
+            )
+            .await
+            .expect("归档成功");
+            let request = fixture.request(&source, segment);
+            let held = files::lock_directory(&fixture.staging(), "占用").expect("持有归档锁");
+            let error = run(&request).await.expect_err("另一个归档进行中必须拒绝");
+            assert!(error.to_string().contains("正在进行"), "{error:#}");
+            drop(held);
+            run(&request).await.expect("释放后重试成功");
+        }
+        let locks = fs::read_dir(fixture.staging())
+            .expect("枚举暂存目录")
+            .map(|entry| entry.expect("目录项").file_name().into_string().expect("UTF-8"))
+            .filter(|name| name.ends_with(".lock"))
+            .collect::<Vec<_>>();
+        assert!(locks.is_empty(), "{locks:?}");
     }
 
     #[tokio::test]
