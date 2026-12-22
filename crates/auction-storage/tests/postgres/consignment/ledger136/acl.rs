@@ -3,9 +3,9 @@
 use auction_storage::apply_runtime_privileges;
 use sqlx::PgPool;
 
+use super::super::acl_matrix::assert_append_only_matrix;
 use super::super::deposit::support::{fails_message, succeeds};
 use crate::support::TestDatabase;
-use crate::support::fixtures::{runtime_table_privileges, runtime_updatable_columns};
 use crate::support::query_ext::FetchExt;
 
 const FACT_TABLES: [&str; 18] = [
@@ -46,37 +46,11 @@ async fn first_column(pool: &PgPool, table: &str) -> String {
     .await
 }
 
-async fn assert_matrix(pool: &PgPool) {
-    for table in FACT_TABLES.iter() {
-        assert_eq!(
-            runtime_table_privileges(pool, table).await,
-            (true, true, false, false, false, false, false),
-            "{table}"
-        );
-        assert!(
-            runtime_updatable_columns(pool, table).await.is_empty(),
-            "{table} 不得有列级 UPDATE"
-        );
-    }
-    for (table, columns) in PROJECTIONS {
-        assert_eq!(
-            runtime_table_privileges(pool, table).await,
-            (true, true, false, false, false, false, false),
-            "{table}"
-        );
-        assert_eq!(
-            runtime_updatable_columns(pool, table).await,
-            columns,
-            "{table} 只有状态列可更新"
-        );
-    }
-}
-
 #[tokio::test]
 async fn postgres_consignment_ledger136_runtime_acl_is_append_only_plus_projection_columns() {
     let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
-    assert_matrix(pool).await;
+    assert_append_only_matrix(pool, &FACT_TABLES, &PROJECTIONS).await;
     // 反例：运行账号对事实表的改写在权限层（42501）被拒；投影表的非状态列同样被拒。
     for table in FACT_TABLES.iter() {
         let column = first_column(pool, table).await;
@@ -116,8 +90,8 @@ async fn postgres_consignment_ledger136_acl_replays_after_restore() {
     )
     .await;
     apply_runtime_privileges(owner.postgres_pool()).await.expect("重放运行账号授权");
-    assert_matrix(runtime.postgres_pool()).await;
+    assert_append_only_matrix(runtime.postgres_pool(), &FACT_TABLES, &PROJECTIONS).await;
     // 重放幂等。
     succeeds(owner.postgres_pool(), "SELECT public.apply_auction_runtime_privileges();").await;
-    assert_matrix(runtime.postgres_pool()).await;
+    assert_append_only_matrix(runtime.postgres_pool(), &FACT_TABLES, &PROJECTIONS).await;
 }

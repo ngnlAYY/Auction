@@ -217,7 +217,7 @@ impl Rig {
     }
 
     pub(super) async fn count(&self, sql: &str) -> i64 {
-        sqlx::query_scalar(AssertSqlSafe(sql.to_owned())).fetch_one(&self.pool).await.expect("计数")
+        sqlx::query_scalar(AssertSqlSafe(sql.to_owned())).one(&self.pool, "计数").await
     }
 
     /// 从专用 outbox 解封某挑战的码（测试替代投递）。

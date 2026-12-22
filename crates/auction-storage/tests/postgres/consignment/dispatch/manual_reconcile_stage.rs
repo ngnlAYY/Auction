@@ -36,9 +36,8 @@ async fn leased(seeded: &Seeded) -> i64 {
     )
     .bind(OBLIGATION_1)
     .bind(token)
-    .fetch_one(seeded.pool())
-    .await
-    .expect("领取寄售义务");
+    .one(seeded.pool(), "领取寄售义务")
+    .await;
     let (_, _, fence) = seeded
         .runtime
         .test_lease_dispatch_round(

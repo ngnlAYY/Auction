@@ -14,27 +14,25 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use super::fixture::{Fixture, SELLER, digest, new_id};
+use crate::support::query_ext::FetchExt;
 
 async fn actors(f: &Fixture, command_id: Uuid) -> (Vec<String>, Vec<String>, Vec<String>) {
     let pool = f.owner.postgres_pool();
     let current = sqlx::query_scalar("SELECT actor FROM public.user_blacklist WHERE user_id=$1")
         .bind(SELLER)
-        .fetch_all(pool)
-        .await
-        .unwrap();
+        .all(pool, "读取查询结果")
+        .await;
     let history = sqlx::query_scalar("SELECT actor FROM public.user_blacklist_history WHERE id=$1")
         .bind(command_id)
-        .fetch_all(pool)
-        .await
-        .unwrap();
+        .all(pool, "读取查询结果")
+        .await;
     let audit = sqlx::query_scalar(
         "SELECT actor_id FROM public.audit_records
          WHERE action='user.blacklist' AND metadata->>'command_id'=$1",
     )
     .bind(command_id.to_string())
-    .fetch_all(pool)
-    .await
-    .unwrap();
+    .all(pool, "读取查询结果")
+    .await;
     (current, history, audit)
 }
 
@@ -44,9 +42,8 @@ async fn postgres_consignment_sanction_blacklist_is_attributed_to_its_own_actor(
     let occurred_at: Timestamp =
         sqlx::query_scalar("SELECT updated_at FROM public.users WHERE id=$1")
             .bind(SELLER)
-            .fetch_one(f.owner.postgres_pool())
-            .await
-            .unwrap();
+            .one(f.owner.postgres_pool(), "读取查询结果")
+            .await;
     let sanction_id = new_id();
     let work = ConsignmentSanctionAccountWork {
         sanction_id,

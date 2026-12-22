@@ -504,7 +504,7 @@ async fn postgres_deposit_expired_pre_custody_withdrawal_and_hold_reject_cleanly
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let created = now.checked_add_signed(auction_time::Duration::hours(-2)).expect("两小时前");
     let expired = now.checked_add_signed(auction_time::Duration::minutes(-1)).expect("一分钟前");
     seed_listing_at(pool, listing_id(), auction_domain::World::Main, created, expired).await;

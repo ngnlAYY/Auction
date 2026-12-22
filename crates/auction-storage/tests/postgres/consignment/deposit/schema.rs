@@ -12,7 +12,7 @@ use super::support::{
 use crate::support::TestDatabase;
 use crate::support::query_ext::FetchExt;
 
-const TABLES: [&str; 29] = [
+pub(super) const TABLES: [&str; 29] = [
     "consignment_season_windows",
     "mail_evidence_sessions",
     "consignment_mail_readiness",

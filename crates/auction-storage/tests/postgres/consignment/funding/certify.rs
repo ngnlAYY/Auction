@@ -10,7 +10,7 @@ use super::cod_fixture::{
     certify, ledger, quarantine_amount, register, seed,
 };
 use crate::support::TestDatabase;
-use crate::support::query_ext::FetchExt;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 一个独立数据库：维护账号池做夹具与断言，运行账号 store 执行被测入口。
 pub(super) struct Env {
@@ -171,9 +171,8 @@ async fn postgres_consignment_funding_certify_cod_rolls_back_whole_receipt_on_an
     .bind(super::cod_fixture::OPENING_SOURCE)
     .bind(COMPENSATION_ENTRY)
     .bind(super::cod_fixture::COMPENSATION)
-    .execute(comp_env.pool())
-    .await
-    .expect("直接写入历史补偿份额");
+    .run(comp_env.pool(), "直接写入历史补偿份额")
+    .await;
     comp_env
         .assert_rejected(certify(2, Some(key_id)), |e| matches!(e, FundingError::Unproven))
         .await;
@@ -184,9 +183,8 @@ async fn postgres_consignment_funding_certify_cod_rolls_back_whole_receipt_on_an
     let sealed = env.seal(OPENING_ENTRY, 60).await;
     sqlx::query("UPDATE public.settlement_funding_allocations SET amount = 10 WHERE id = $1::uuid")
         .bind(QUARANTINE)
-        .execute(env.pool())
-        .await
-        .expect("花掉隔离余额");
+        .run(env.pool(), "花掉隔离余额")
+        .await;
     env.assert_rejected(certify(2, Some(sealed)), |e| matches!(e, FundingError::Unavailable)).await;
 
     // 无法逐笔解释：声明了归属却没有封存份额；封存了份额却声称全部未含。

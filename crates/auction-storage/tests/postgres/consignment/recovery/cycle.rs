@@ -16,6 +16,7 @@ use auction_domain::consignment::refusal::Qualification;
 
 use super::super::refusal::fixture::{buyer, command, count, intake, seed_intake_at, submit};
 use super::sanction_handoff::Env;
+use crate::support::query_ext::FetchExt;
 
 /// 解禁先于执行：旧工作收口为 cycle_closed，不禁人；重放不新增写入，新周期不阻断。
 #[tokio::test]
@@ -100,9 +101,8 @@ async fn postgres_consignment_recovery_sanction_unban_opens_new_cycle_and_keeps_
         "SELECT cycle_id FROM public.consignment_return_facts WHERE intake_id = $1::uuid",
     )
     .bind(intake(4).intake())
-    .fetch_one(env.pool())
-    .await
-    .expect("事实周期");
+    .one(env.pool(), "事实周期")
+    .await;
     assert_eq!(cycle, transition.opened_cycle_id);
 }
 

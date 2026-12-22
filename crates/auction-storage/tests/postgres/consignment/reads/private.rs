@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use super::fixture::{Fixture, Listing, OTHER, SELLER, batch, private_query, seller, window};
 use crate::support::lock_waiters::blocked_by_observed;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 本组夹具都是旧状态集内的挂单，v2 读侧以旧视图返回。
 fn legacy_kind(listing: &PrivateListingV2) -> &PrivateListingViewKind {
@@ -205,9 +206,8 @@ async fn seed_lookup_retry(
     .bind(reason.as_str())
     .bind(next_attempt_at)
     .bind(fixture.now)
-    .execute(fixture.pool())
-    .await
-    .unwrap();
+    .run(fixture.pool(), "执行测试语句")
+    .await;
     next_attempt_at
 }
 
@@ -234,9 +234,8 @@ async fn finish_rejected_lookup(
     .bind(reason)
     .bind(now)
     .bind(snapshot_id)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    .run(&mut *tx, "执行测试语句")
+    .await;
     batch(&mut tx, &format!(r#"
         UPDATE public.consignment_lookup_work SET state = 'done', attempt_count = {attempts},
             fence = {attempts}, next_attempt_at = NULL, completed_at = '{now}', updated_at = '{now}'
@@ -461,7 +460,7 @@ async fn postgres_private_and_admin_count_and_page_share_snapshot() {
     let mut lock = fixture.pool().begin().await.unwrap();
     batch(&mut lock, "LOCK public.consignment_snapshots IN ACCESS EXCLUSIVE MODE").await;
     let blocker: i32 =
-        sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *lock).await.unwrap();
+        sqlx::query_scalar("SELECT pg_backend_pid()").one(&mut *lock, "读取查询结果").await;
     let query = PrivateListingQuery { state: Some(ListingState::Displayed), ..private_query() };
     let admin_query = AdminListingQuery { listings: query, seller_user_id: None };
     let owned = fixture.store.clone();

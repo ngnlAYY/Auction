@@ -3,12 +3,11 @@
 //! restore 后重放授权恢复同一矩阵（不变量 7、8）。
 
 use auction_storage::apply_runtime_privileges;
-use sqlx::PgPool;
 
+use super::super::acl_matrix::assert_append_only_matrix;
 use super::super::deposit::support::{fails, fails_message, succeeds};
 use super::{PROOF, T0, WORK, command_ids, loss_chain_sql, seed_notice};
 use crate::support::TestDatabase;
-use crate::support::fixtures::{runtime_table_privileges, runtime_updatable_columns};
 use crate::support::query_ext::FetchExt;
 
 const FACT_TABLES: [&str; 20] = [
@@ -37,50 +36,37 @@ const OUTBOX: &str = "consignment_right_notice_outbox";
 /// 订单复核工作（⑳）：只有租约列与领取快照可更新。
 const RECHECK_WORK: &str = "consignment_order_rechecks";
 
-async fn assert_matrix(pool: &PgPool) {
-    for table in FACT_TABLES.iter().chain([&OUTBOX, &RECHECK_WORK]) {
-        assert_eq!(
-            runtime_table_privileges(pool, table).await,
-            (true, true, false, false, false, false, false),
-            "{table}"
-        );
-    }
-    for table in FACT_TABLES {
-        assert!(
-            runtime_updatable_columns(pool, table).await.is_empty(),
-            "{table} 不得有列级 UPDATE"
-        );
-    }
-    assert_eq!(
-        runtime_updatable_columns(pool, OUTBOX).await,
-        [
+const PROJECTIONS: [(&str, &[&str]); 2] = [
+    // outbox 只有租约列与密文三列可更新。
+    (
+        OUTBOX,
+        &[
             "claim_fence",
             "claim_token",
             "encryption_key_id",
             "lease_expires_at",
             "nonce",
-            "sealed_payload"
+            "sealed_payload",
         ],
-        "outbox 只有租约列与密文三列可更新"
-    );
-    assert_eq!(
-        runtime_updatable_columns(pool, RECHECK_WORK).await,
-        [
+    ),
+    // 订单复核工作只有租约列与领取快照可更新。
+    (
+        RECHECK_WORK,
+        &[
             "claim_fence",
             "claim_token",
             "lease_expires_at",
             "pending_dispatch_attempts",
-            "pending_take_works"
+            "pending_take_works",
         ],
-        "订单复核工作只有租约列与领取快照可更新"
-    );
-}
+    ),
+];
 
 #[tokio::test]
 async fn postgres_consignment_recovery_tables_runtime_acl_is_select_insert_only() {
     let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
-    assert_matrix(pool).await;
+    assert_append_only_matrix(pool, &FACT_TABLES, &PROJECTIONS).await;
     // 反例：运行账号的改写在权限层（42501）被拒；outbox 的非租约列同样不可改。
     for table in FACT_TABLES.iter().chain([&OUTBOX, &RECHECK_WORK]) {
         for sql in
@@ -202,8 +188,8 @@ async fn postgres_consignment_recovery_acl_replays_after_restore() {
     )
     .await;
     apply_runtime_privileges(owner.postgres_pool()).await.expect("重放运行账号授权");
-    assert_matrix(runtime.postgres_pool()).await;
+    assert_append_only_matrix(runtime.postgres_pool(), &FACT_TABLES, &PROJECTIONS).await;
     // 重放幂等：再执行一次结果不变。
     succeeds(owner.postgres_pool(), "SELECT public.apply_auction_runtime_privileges();").await;
-    assert_matrix(runtime.postgres_pool()).await;
+    assert_append_only_matrix(runtime.postgres_pool(), &FACT_TABLES, &PROJECTIONS).await;
 }

@@ -76,7 +76,7 @@ async fn accepted_preclose_database() -> (TestDatabase, PgPool) {
     let pool = runtime.postgres_pool();
     let season = Uuid::new_v4();
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let accepted = support::accepted_envelope()
         .replace("'main'", "'isekai'")
         .replace("|main|", "|isekai|")

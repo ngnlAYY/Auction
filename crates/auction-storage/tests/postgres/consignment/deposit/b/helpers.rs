@@ -16,7 +16,10 @@ use auction_storage::{
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
-use super::super::support::parse_uuid;
+use super::super::support::{
+    listing_awaiting_deposit, mail_session, observation_and_asset, parse_uuid, reservation_claim,
+    reservation_issued, users_and_key,
+};
 use crate::support::TestDatabase;
 use crate::support::doubles::PlainCrypto;
 use crate::support::query_ext::RunExt;
@@ -430,4 +433,19 @@ pub async fn seed_active_reservation(
     .run(&mut *transaction, "写入活动强占用")
     .await;
     transaction.commit().await.expect("提交活动预约");
+}
+
+/// 挂单有效期改到远期的待收件挂单。
+pub fn listing_awaiting_future() -> String {
+    listing_awaiting_deposit().replace("2026-01-02T00:00:00Z", "2099-01-01T00:00:00Z")
+}
+
+/// 只有有效预约与实物占用、尚无收件决定的种子。
+pub fn reservation_only() -> String {
+    users_and_key()
+        + &listing_awaiting_future()
+        + &mail_session()
+        + &reservation_issued()
+        + &observation_and_asset()
+        + &reservation_claim()
 }

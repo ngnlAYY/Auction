@@ -221,7 +221,7 @@ async fn postgres_consignment_funding_principal_slot_race_loser_gets_conflict() 
 
     let mut winner = pool.acquire().await.expect("取得先者连接");
     let winner_pid: i32 =
-        sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *winner).await.expect("pid");
+        sqlx::query_scalar("SELECT pg_backend_pid()").one(&mut *winner, "pid").await;
     let mut tx = winner.begin().await.expect("先者开启事务");
     sqlx::query(
         "INSERT INTO public.consignment_principal_facts

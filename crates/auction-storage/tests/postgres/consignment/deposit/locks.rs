@@ -272,9 +272,8 @@ async fn postgres_deposit_multi_listing_command_is_atomic() {
          FROM public.consignment_events WHERE command_id = $1 ORDER BY listing_id",
     )
     .bind(success)
-    .fetch_all(store.postgres_pool())
-    .await
-    .expect("读取事件");
+    .all(store.postgres_pool(), "读取事件")
+    .await;
     assert_eq!(events.len(), 2);
     for (row, expected_listing) in events.iter().zip([first, second]) {
         assert_eq!(row.get::<Uuid, _>("listing_id"), expected_listing);
@@ -285,9 +284,8 @@ async fn postgres_deposit_multi_listing_command_is_atomic() {
         "SELECT result_body FROM public.consignment_commands WHERE command_id = $1",
     )
     .bind(success)
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取回执");
+    .one(store.postgres_pool(), "读取回执")
+    .await;
     let changes = receipt["listing_changes"].as_array().expect("逐件 L");
     assert_eq!(changes.len(), 2);
     for (change, expected_listing) in changes.iter().zip([first, second]) {
@@ -393,9 +391,8 @@ async fn postgres_deposit_command_connection_leaves_pg_stat_activity() {
         let active: i64 =
             sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE pid = $1")
                 .bind(pid)
-                .fetch_one(store.postgres_pool())
-                .await
-                .expect("查询 pg_stat_activity");
+                .one(store.postgres_pool(), "查询 pg_stat_activity")
+                .await;
         if active == 0 {
             break;
         }

@@ -4,6 +4,7 @@ use auction_time::Timestamp;
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
+use crate::support::TestDatabase;
 use crate::support::fixtures;
 use crate::support::query_ext::RunExt;
 
@@ -710,4 +711,12 @@ pub fn reservation_claim() -> String {
              last_fact_id)
          VALUES ('main', '42', 1, '{RESERVATION}', NULL, '{ISSUED}', '{RESERVATION}');"
     )
+}
+
+/// 只含用户与一笔待收件挂单的库。
+pub async fn listing_database() -> TestDatabase {
+    let (database, store) = TestDatabase::runtime().await;
+    execute(store.postgres_pool(), &users_and_key()).await.expect("写入用户");
+    execute(store.postgres_pool(), &listing_awaiting_deposit()).await.expect("写入挂单");
+    database
 }

@@ -31,6 +31,7 @@ use super::super::refusal::stock::{
     IsekaiStock, OWN, ThirdReturn, own, principal_effects, seed_isekai_sanction,
 };
 use crate::support::TestDatabase;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 一个克隆库、维护账号、运行账号与拒收写端造好的存量。
 pub(super) struct Env {
@@ -75,23 +76,21 @@ impl Env {
     }
 
     pub(super) async fn scalar(&self, sql: &'static str) -> String {
-        sqlx::query_scalar(sql).fetch_one(self.pool()).await.expect("读取标量")
+        sqlx::query_scalar(sql).one(self.pool(), "读取标量").await
     }
 
     pub(super) async fn buyer_status(&self) -> String {
         sqlx::query_scalar("SELECT status FROM public.users WHERE id = $1")
             .bind(buyer().as_uuid())
-            .fetch_one(self.pool())
+            .one(self.pool(), "买家状态")
             .await
-            .expect("买家状态")
     }
 
     pub(super) async fn blacklist_history(&self) -> i64 {
         sqlx::query_scalar("SELECT count(*) FROM public.user_blacklist_history WHERE user_id = $1")
             .bind(buyer().as_uuid())
-            .fetch_one(self.pool())
+            .one(self.pool(), "黑名单历史数")
             .await
-            .expect("黑名单历史数")
     }
 
     /// 买家是否被新购阻断：有待执行处罚，或账号已不是 active。
@@ -112,9 +111,8 @@ async fn members(env: &Env) -> String {
          FROM public.consignment_sanction_members WHERE sanction_id = $1",
     )
     .bind(env.stock.sanction_id)
-    .fetch_one(env.pool())
+    .one(env.pool(), "构成项")
     .await
-    .expect("构成项")
 }
 
 /// 处罚前已成立的订单与挂单、代管事实的整行快照。
@@ -138,9 +136,8 @@ async fn insert_buyer_session(env: &Env) {
                  now() - interval '1 hour', now() + interval '1 day', now() + interval '2 days')",
     )
     .bind(buyer().as_uuid())
-    .execute(env.pool())
-    .await
-    .expect("买家会话");
+    .run(env.pool(), "买家会话")
+    .await;
 }
 
 fn applied_command(outcome: SanctionWorkOutcome) -> Option<Uuid> {
@@ -198,9 +195,8 @@ async fn postgres_consignment_recovery_sanction_handoff_applies_original_sanctio
     assert_eq!(count(env.pool(), "consignment_sanction_work_results").await, 1);
     let effect_command: Uuid =
         sqlx::query_scalar("SELECT account_command_id FROM public.consignment_sanction_effects")
-            .fetch_one(env.pool())
-            .await
-            .expect("效果的账号命令");
+            .one(env.pool(), "效果的账号命令")
+            .await;
     assert_eq!(effect_command, applied[0]);
     assert_eq!(env.blacklist_history().await, 1, "黑名单历史恰一条");
     // 账本里恰一条 apply_sanction 回执，与效果同源；重放 / 重启 / 并发没有多写。
@@ -218,18 +214,16 @@ async fn postgres_consignment_recovery_sanction_handoff_applies_original_sanctio
          WHERE action = 'user.blacklist' AND metadata->>'command_id' = $1",
     )
     .bind(effect_command.to_string())
-    .fetch_one(env.pool())
-    .await
-    .expect("审计数");
+    .one(env.pool(), "审计数")
+    .await;
     assert_eq!(audits, 1);
     // 账号副作用复用 Users 的既有路径：公开会话被撤销。
     let live_sessions: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.public_sessions WHERE user_id = $1 AND revoked_at IS NULL",
     )
     .bind(buyer().as_uuid())
-    .fetch_one(env.pool())
-    .await
-    .expect("有效会话数");
+    .one(env.pool(), "有效会话数")
+    .await;
     assert_eq!(live_sessions, 0);
 
     assert!(env.purchase_blocked(901).await, "执行后仍受阻（账号已拉黑）");
@@ -245,9 +239,8 @@ async fn postgres_consignment_recovery_sanction_handoff_applies_original_sanctio
 async fn postgres_consignment_recovery_sanction_handoff_resumes_after_account_command_committed() {
     let env = Env::isekai().await;
     let t0: Timestamp = sqlx::query_scalar("SELECT t0 FROM public.consignment_sanctions")
-        .fetch_one(env.pool())
-        .await
-        .expect("处罚判定时刻");
+        .one(env.pool(), "处罚判定时刻")
+        .await;
     let account_command = consignment_sanction_blacklist_command(&ConsignmentSanctionAccountWork {
         sanction_id: env.stock.sanction_id,
         work_id: env.stock.account_work_id,
@@ -263,9 +256,8 @@ async fn postgres_consignment_recovery_sanction_handoff_resumes_after_account_co
          WHERE id = $1",
     )
     .bind(env.stock.account_work_id)
-    .execute(env.pool())
-    .await
-    .expect("工作停在 claimed");
+    .run(env.pool(), "工作停在 claimed")
+    .await;
 
     assert_eq!(
         env.store.execute_sanction_work(env.work()).await.expect("重入"),
@@ -320,9 +312,8 @@ async fn postgres_consignment_recovery_sanction_handoff_two_days_after_t0_keeps_
     let members_before = members(&env).await;
     let (t0, takeover): (Timestamp, Timestamp) =
         sqlx::query_as("SELECT t0, t0 + interval '2 days' FROM public.consignment_sanctions")
-            .fetch_one(env.pool())
-            .await
-            .expect("t0 与接管时刻");
+            .one(env.pool(), "t0 与接管时刻")
+            .await;
     assert!(env.purchase_blocked(910).await, "接管前新购受阻");
     // 按接管当天的 (takeover−90 天, takeover] 窗口，最早一份已出窗，只剩两份。
     let in_takeover_window: i64 = sqlx::query_scalar(
@@ -333,9 +324,8 @@ async fn postgres_consignment_recovery_sanction_handoff_two_days_after_t0_keeps_
     )
     .bind(env.stock.sanction_id)
     .bind(takeover)
-    .fetch_one(env.pool())
-    .await
-    .expect("接管当天窗内构成项");
+    .one(env.pool(), "接管当天窗内构成项")
+    .await;
     assert_eq!(in_takeover_window, 2);
 
     let outcome =
@@ -343,9 +333,8 @@ async fn postgres_consignment_recovery_sanction_handoff_two_days_after_t0_keeps_
     assert!(matches!(outcome, SanctionWorkOutcome::Applied { .. }));
     let applied_at: Timestamp =
         sqlx::query_scalar("SELECT applied_at FROM public.consignment_sanction_effects")
-            .fetch_one(env.pool())
-            .await
-            .expect("效果时刻");
+            .one(env.pool(), "效果时刻")
+            .await;
     assert_eq!(applied_at, takeover, "效果落在接管时刻，且晚于 t0 两天：{t0:?}");
     assert_eq!(count(env.pool(), "consignment_sanctions").await, 1);
     assert_eq!(members(&env).await, members_before, "构成项仍为原三份");
@@ -378,9 +367,8 @@ async fn postgres_consignment_recovery_sanction_handoff_records_already_blacklis
  {
     let env = Env::isekai().await;
     let t0: Timestamp = sqlx::query_scalar("SELECT t0 FROM public.consignment_sanctions")
-        .fetch_one(env.pool())
-        .await
-        .expect("处罚判定时刻");
+        .one(env.pool(), "处罚判定时刻")
+        .await;
     let unrelated = consignment_sanction_blacklist_command(&ConsignmentSanctionAccountWork {
         sanction_id: Uuid::from_u128(0x7b20_0000_0000_4000_8000_0000_0000_0001),
         work_id: Uuid::from_u128(0x7b20_0000_0000_4000_8000_0000_0000_0002),
@@ -430,9 +418,8 @@ async fn postgres_consignment_recovery_sanction_handoff_completed_work_without_e
         .bind(env.stock.account_work_id)
         .bind(from)
         .bind(to)
-        .execute(env.pool())
-        .await
-        .expect("造不可能的存量");
+        .run(env.pool(), "造不可能的存量")
+        .await;
     }
     assert_eq!(
         env.store.open_sanction_work(None, 10).await.expect("待执行工作").items,
@@ -457,9 +444,8 @@ async fn postgres_consignment_recovery_sanction_handoff_loop_closes_claimed_work
          WHERE id = $1",
     )
     .bind(env.stock.account_work_id)
-    .execute(env.pool())
-    .await
-    .expect("工作停在 claimed");
+    .run(env.pool(), "工作停在 claimed")
+    .await;
     assert_eq!(
         env.store.open_sanction_work(None, 10).await.expect("待执行工作").items,
         vec![env.work()]

@@ -6,6 +6,7 @@ use auction_application::consignment::{ConsignmentError, PurchaseOutcome, Purcha
 use auction_domain::consignment::purchase::PurchaseRejection;
 
 use super::fixture::{BUYER, Fixture, Funding, PRICE, command_id, purchase};
+use crate::support::query_ext::FetchExt;
 
 /// 注入图写入的最后一项（休眠的退款履约行）失败：整笔回滚，挂单仍 available，零合同零义务零首轮，
 /// 命令 ID 未被占用；撤掉注入后同命令 ID 原样重试成功。
@@ -45,9 +46,8 @@ async fn postgres_consignment_purchase_failing_last_graph_row_rolls_everything_b
         "SELECT count(*) FROM public.consignment_commands WHERE command_id = $1",
     )
     .bind(command_id(1).as_uuid())
-    .fetch_one(fixture.pool())
-    .await
-    .expect("命令行");
+    .one(fixture.pool(), "命令行")
+    .await;
     assert_eq!(leaked, 0, "回滚后命令 ID 不被占用");
 
     sqlx::raw_sql(sqlx::AssertSqlSafe(
@@ -77,9 +77,8 @@ async fn postgres_consignment_purchase_funding_preflight_rejects_only_when_deter
         "SELECT result_status, result_code FROM public.consignment_commands WHERE command_id = $1",
     )
     .bind(command_id(1).as_uuid())
-    .fetch_one(fixture.pool())
-    .await
-    .expect("拒绝回执");
+    .one(fixture.pool(), "拒绝回执")
+    .await;
     assert_eq!((status, code.as_str()), (503, "funding_unavailable"));
     assert_eq!(fixture.count("consignment_contracts").await, 0);
     assert_eq!(fixture.listing().await, ("available".to_owned(), 5, PRICE));
@@ -101,9 +100,8 @@ async fn postgres_consignment_purchase_funding_preflight_rejects_only_when_deter
         "SELECT count(*) FROM public.consignment_commands WHERE command_id = $1",
     )
     .bind(command_id(2).as_uuid())
-    .fetch_one(fixture.pool())
-    .await
-    .expect("命令行");
+    .one(fixture.pool(), "命令行")
+    .await;
     assert_eq!(recorded, 0);
     fixture.preflight.set(Funding::Ready);
     let bought = fixture.repository.purchase(purchase(BUYER, 2, 0x12)).await.expect("成交");

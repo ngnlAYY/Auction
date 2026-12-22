@@ -24,6 +24,7 @@ use super::fixture::{seed_isekai_custody, seed_main_custody};
 use super::graph_write::{graph_rows, sale_graph, seed_funding};
 use crate::support::TestDatabase;
 use crate::support::fixtures::{policy_snapshot, stable_id};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 写入合同图后的测试库：owner 做夹具与破坏，runtime 执行被测端口。
 struct Seeded {
@@ -118,16 +119,14 @@ async fn postgres_consignment_obligations_are_not_season_pending_auction_obligat
     .bind(now - auction_time::Duration::days(10))
     .bind(now + auction_time::Duration::days(3))
     .bind(policy_snapshot(now - auction_time::Duration::days(10), 50_000, 30_000))
-    .execute(seeded.pool())
-    .await
-    .expect("写入换季边界场次");
+    .run(seeded.pool(), "写入换季边界场次")
+    .await;
     let unfiltered: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.settlement_obligations
          WHERE world_id = 'isekai' AND business_state <> 'contingent'",
     )
-    .fetch_one(seeded.pool())
-    .await
-    .expect("寄售义务数");
+    .one(seeded.pool(), "寄售义务数")
+    .await;
     assert_eq!(unfiltered, 3);
 
     let lifecycle = seeded.alerts().await.lifecycle.expect("生命周期水位");
@@ -137,10 +136,8 @@ async fn postgres_consignment_obligations_are_not_season_pending_auction_obligat
 #[tokio::test]
 async fn postgres_consignment_graph_passes_consistency_inspection_and_sli() {
     let seeded = Seeded::sale(World::Main).await;
-    let database_name: String = sqlx::query_scalar("SELECT current_database()")
-        .fetch_one(seeded.pool())
-        .await
-        .expect("数据库名");
+    let database_name: String =
+        sqlx::query_scalar("SELECT current_database()").one(seeded.pool(), "数据库名").await;
 
     let report = seeded.runtime.inspect_consistency(&database_name).await.expect("巡检");
     let violations: Vec<_> = report
@@ -153,7 +150,7 @@ async fn postgres_consignment_graph_passes_consistency_inspection_and_sli() {
     // SLI 只借空闲连接，空闲池空时按设计返回 Busy。sqlx 在连接 drop 后由后台任务做 ping 再归还，
     // 查询返回并不意味着连接已空闲；因此预热后等到池里确有空闲连接，再读快照。
     let pool = seeded.runtime.postgres_pool();
-    sqlx::query("SELECT 1").execute(pool).await.expect("预热连接");
+    sqlx::query("SELECT 1").run(pool, "预热连接").await;
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         while pool.num_idle() == 0 {
             tokio::task::yield_now().await;
@@ -185,9 +182,8 @@ async fn postgres_consignment_obligations_stay_out_of_auction_admin_views() {
     let payment: Uuid = sqlx::query_scalar(
         "SELECT id FROM public.settlement_obligations WHERE obligation_kind = 'winner_equipment_cod'",
     )
-    .fetch_one(seeded.pool())
-    .await
-    .expect("付款腿义务 ID");
+    .one(seeded.pool(), "付款腿义务 ID")
+    .await;
     succeeds(
         seeded.pool(),
         &format!(

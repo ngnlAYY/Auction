@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use super::super::deposit::support::USER_1;
 use super::fixture::{BUYER, Fixture, PRICE, USER_3, purchase, user};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 完成一次购买并返回合同 ID。
 async fn purchased(fixture: &Fixture) -> Uuid {
@@ -78,9 +79,8 @@ async fn order_events(fixture: &Fixture, contract: Option<Uuid>) -> Vec<serde_js
          WHERE stream_key LIKE $1 ORDER BY stream_key, stream_sequence",
     )
     .bind(pattern)
-    .fetch_all(fixture.pool())
+    .all(fixture.pool(), "读取订单阶段事件")
     .await
-    .expect("读取订单阶段事件")
 }
 
 /// 成交提交的同时恰有一条订单阶段事件，负载只有合同与阶段码，不含金额与任何对方信息；
@@ -192,9 +192,8 @@ async fn postgres_consignment_orders_catalog_v2_tracks_mail_readiness_and_hides_
          SET status = 'disabled', updated_at = clock_timestamp()
          WHERE credential_kind = 'mail_cookie' AND status = 'active'",
     )
-    .execute(fixture.pool())
-    .await
-    .expect("停用夹具既有活动凭据");
+    .run(fixture.pool(), "停用夹具既有活动凭据")
+    .await;
     for statement in [
         "INSERT INTO public.credential_keys
             (id, credential_kind, scope, label, ciphertext, nonce, encryption_key_id,
@@ -219,9 +218,8 @@ async fn postgres_consignment_orders_catalog_v2_tracks_mail_readiness_and_hides_
         sqlx::query(statement)
             .bind(credential)
             .bind(session)
-            .execute(fixture.pool())
-            .await
-            .expect("写入收件就绪");
+            .run(fixture.pool(), "写入收件就绪")
+            .await;
     }
 
     let page = fixture.runtime.list_public_v2(query.clone()).await.expect("就绪后目录");
@@ -249,9 +247,8 @@ async fn postgres_consignment_purchase_replay_after_close_returns_the_original_r
     let first = fixture.repository.purchase(purchase(BUYER, 1, 0x11)).await.expect("购买");
     let PurchaseOutcome::Purchased(first) = first else { panic!("夹具购买必须成交") };
     sqlx::query("UPDATE public.consignment_lookup_control SET admitting = false WHERE id = 1")
-        .execute(fixture.pool())
-        .await
-        .expect("关闭寄售");
+        .run(fixture.pool(), "关闭寄售")
+        .await;
     let commands = fixture.count("consignment_commands").await;
 
     let replayed = fixture

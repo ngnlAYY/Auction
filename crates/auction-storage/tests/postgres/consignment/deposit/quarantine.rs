@@ -312,7 +312,7 @@ fn recheck_service(
 
 async fn round_request(pool: &sqlx::PgPool) -> DispositionRoundRequest {
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时刻");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时刻").await;
     DispositionRoundRequest {
         worker_id: "recheck-identity".to_owned(),
         now,
@@ -1283,7 +1283,7 @@ async fn postgres_recheck_claim_retry_and_expired_lease_takeover() {
     assert!(first.quarantine.is_some());
     // 首次隔离自动排队，无需再排一条 Admin 重检。
     let db_now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时刻");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时刻").await;
     let first_claim = repository
         .claim_due("recheck-a".to_owned(), db_now, db_now + auction_time::Duration::hours(1))
         .await
@@ -1469,9 +1469,8 @@ async fn postgres_quarantine_read_missing_release_fails_closed() {
          WHERE id = $1",
     )
     .bind(quarantine.quarantine_id)
-    .execute(owner.postgres_pool())
-    .await
-    .expect("构造缺少解除行的已解除隔离");
+    .run(owner.postgres_pool(), "构造缺少解除行的已解除隔离")
+    .await;
     let error = repository
         .quarantine(AdminDepositQuery {
             quarantine_id: quarantine.quarantine_id,

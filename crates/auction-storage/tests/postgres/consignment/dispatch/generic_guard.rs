@@ -13,6 +13,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::fixture::{PRICE, Seeded};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 购买事务建立的首轮投递一直是 `prepared`；通用路径只看 `pending`，这里与激活后的状态一致。
 async fn activate(seeded: &Seeded) {
@@ -24,17 +25,15 @@ async fn activate(seeded: &Seeded) {
          WHERE id = $1 AND status = 'prepared'",
     )
     .bind(seeded.delivery_id)
-    .execute(seeded.pool())
-    .await
-    .expect("激活投递");
+    .run(seeded.pool(), "激活投递")
+    .await;
 }
 
 async fn status(seeded: &Seeded) -> String {
     sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
         .bind(seeded.delivery_id)
-        .fetch_one(seeded.pool())
+        .one(seeded.pool(), "投递状态")
         .await
-        .expect("投递状态")
 }
 
 #[tokio::test]
@@ -61,9 +60,8 @@ async fn postgres_consignment_dispatch_generic_claim_skips_a_pending_round_deliv
          JOIN public.deliveries AS delivery ON delivery.id = round.delivery_id
          WHERE delivery.payload ->> 'identity_digest' IS NULL",
     )
-    .fetch_one(seeded.pool())
-    .await
-    .expect("读取轮投递载荷");
+    .one(seeded.pool(), "读取轮投递载荷")
+    .await;
     assert_eq!(without_digest, 0);
     assert!(
         claims.iter().all(|claim| claim.delivery_id != seeded.delivery_id),
@@ -96,9 +94,8 @@ async fn postgres_consignment_dispatch_generic_fence_cannot_start_a_round_delive
              FROM public.deliveries WHERE id = $1",
     )
     .bind(seeded.delivery_id)
-    .fetch_one(seeded.pool())
-    .await
-    .expect("读取投递行");
+    .one(seeded.pool(), "读取投递行")
+    .await;
     let digest: [u8; 32] = row.1.try_into().expect("请求摘要 32 字节");
     let claim = DeliveryWorkClaim {
         delivery_id: seeded.delivery_id,
@@ -136,8 +133,7 @@ async fn postgres_consignment_dispatch_generic_fence_cannot_start_a_round_delive
         "SELECT count(*) FROM public.delivery_send_attempts WHERE delivery_id = $1",
     )
     .bind(seeded.delivery_id)
-    .fetch_one(seeded.pool())
-    .await
-    .expect("尝试数");
+    .one(seeded.pool(), "尝试数")
+    .await;
     assert_eq!(attempts, 0);
 }

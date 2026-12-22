@@ -213,9 +213,8 @@ async fn postgres_order_candidates_use_indexes_and_match_the_or_form() {
     let expected: Vec<Uuid> = sqlx::query_scalar(
         "SELECT contract_id FROM public.consignment_contracts ORDER BY contract_id",
     )
-    .fetch_all(owner.postgres_pool())
-    .await
-    .expect("全部合同");
+    .all(owner.postgres_pool(), "全部合同")
+    .await;
     assert_eq!(seen, expected, "键集遍历应恰为全部合同的升序 ID");
 }
 

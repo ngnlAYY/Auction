@@ -43,7 +43,7 @@ struct Window {
 /// 季末在一小时前的 isekai 季窗，并接受一件尚未取得（awaiting_take）的代管件，取得工作未起写。
 async fn seed_awaiting(pool: &PgPool) -> Window {
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let window = Window {
         start: now.checked_add_signed(auction_time::Duration::days(-10)).expect("十日前"),
         end: now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前"),
@@ -191,7 +191,7 @@ async fn delivery(pool: &PgPool) -> (String, i64) {
 }
 
 async fn count(pool: &PgPool, sql: &'static str, id: &str) -> i64 {
-    sqlx::query_scalar(sql).bind(id).fetch_one(pool).await.expect("计数")
+    sqlx::query_scalar(sql).bind(id).one(pool, "计数").await
 }
 
 const CLOSURES: &str =
@@ -505,7 +505,7 @@ async fn postgres_consignment_season_take_close_closes_multi_item_envelope_and_r
     let pool = maintenance.postgres_pool();
 
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let window = Window {
         start: now.checked_add_signed(auction_time::Duration::days(-10)).expect("十日前"),
         end: now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前"),

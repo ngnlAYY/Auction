@@ -3,6 +3,7 @@
 //! 会写入进程级审计健康计数的场景在独立的 `postgres_audit` 测试目标运行。
 
 mod acceptance;
+mod acl_matrix;
 mod collection;
 mod commands;
 mod contracts;

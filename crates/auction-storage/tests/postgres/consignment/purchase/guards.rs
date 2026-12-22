@@ -12,13 +12,12 @@ use auction_application::consignment::{
 };
 use auction_domain::consignment::purchase::PurchaseRejection;
 use auction_storage::{ActiveBotFundingPreflight, TestAfterLock};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::super::refusal::fixture::{buyer as refusal_buyer, command as refusal_command};
 use super::fixture::{BUYER, Fixture, Funding, PRICE, USER_3, command_id, purchase};
 use crate::support::fixtures::advisory_lock_count;
-use crate::support::query_ext::RunExt;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 只读：一条回执的 (状态码, 稳定码)。
 async fn receipt_of(fixture: &Fixture, seed: u128) -> (i16, String) {
@@ -26,9 +25,8 @@ async fn receipt_of(fixture: &Fixture, seed: u128) -> (i16, String) {
         "SELECT result_status, result_code FROM public.consignment_commands WHERE command_id = $1",
     )
     .bind(command_id(seed).as_uuid())
-    .fetch_one(fixture.pool())
+    .one(fixture.pool(), "回执")
     .await
-    .expect("回执")
 }
 
 /// 被测挂单的购买命令（夹具命令默认指向存量里已购的那件）。
@@ -126,29 +124,25 @@ async fn postgres_consignment_purchase_strict_cash_needs_a_boundary_source() {
 
     // 切换真实账户到无 opening 的 record_only：购买事务会在 SERIALIZABLE 内同连接重读账户事实。
     sqlx::query("DELETE FROM public.settlement_funding_sources WHERE uid = '7001'")
-        .execute(fixture.pool())
-        .await
-        .expect("删除严格来源");
+        .run(fixture.pool(), "删除严格来源")
+        .await;
     sqlx::query("DELETE FROM public.settlement_funding_accounts WHERE uid = '7001'")
-        .execute(fixture.pool())
-        .await
-        .expect("删除严格账户");
+        .run(fixture.pool(), "删除严格账户")
+        .await;
     sqlx::query(
         "INSERT INTO public.settlement_funding_accounts (uid, status, accounting_mode)
          VALUES ('7001', 'ready', 'record_only')",
     )
-    .execute(fixture.pool())
-    .await
-    .expect("写入 record_only 账户");
+    .run(fixture.pool(), "写入 record_only 账户")
+    .await;
     fixture.preflight.set(Funding::RecordOnlyNoBoundary);
     let bought = fixture.repository.purchase(purchase(BUYER, 2, 0x12)).await.expect("成交");
     assert!(matches!(bought, PurchaseOutcome::Purchased(_)), "{bought:?}");
     let (mode, source): (String, Option<uuid::Uuid>) = sqlx::query_as(
         "SELECT funding_mode, funding_boundary_source_id FROM public.consignment_sales",
     )
-    .fetch_one(fixture.pool())
-    .await
-    .expect("Sale 资金冻结");
+    .one(fixture.pool(), "Sale 资金冻结")
+    .await;
     assert_eq!((mode.as_str(), source), ("record_only", None));
 }
 
@@ -178,39 +172,6 @@ async fn postgres_consignment_purchase_preflight_runs_before_any_lock_is_held() 
     assert!(matches!(bought, PurchaseOutcome::Purchased(_)), "{bought:?}");
     assert!(held.load(Ordering::SeqCst) > 0, "取锁之后探针应看到会话咨询锁");
     assert_eq!(fixture.preflight.advisory_locks_seen(), vec![0]);
-}
-
-/// 写入 main 邮件凭据、证据会话与收件就绪窗口，指向账户 `7001`。
-async fn seed_main_readiness(pool: &PgPool, credential: Uuid, session: Uuid) {
-    sqlx::query(
-        "UPDATE public.credential_keys
-         SET status = 'disabled', updated_at = clock_timestamp()
-         WHERE credential_kind = 'mail_cookie' AND status = 'active'",
-    )
-    .run(pool, "停用夹具既有活动凭据")
-    .await;
-    for statement in [
-        "INSERT INTO public.credential_keys
-            (id, credential_kind, scope, label, ciphertext, nonce, encryption_key_id,
-             fingerprint, status, state_version, created_at, updated_at)
-         VALUES ($1, 'mail_cookie', 'main', 'fake', decode('11', 'hex'),
-                 decode(repeat('22', 12), 'hex'), 'fake-data-key', repeat('e', 64),
-                 'active', 1, clock_timestamp(), clock_timestamp())",
-        "INSERT INTO public.mail_evidence_sessions
-            (id, bot_uid, world_id, player_name, credential_id, credential_version,
-             runtime_generation, observed_at, protocol_version, binding_digest)
-         VALUES ($2, '7001', 'main', 'FakeBot', $1, 1, 1,
-                 clock_timestamp(), 'v1', decode(repeat('37', 32), 'hex'))",
-        "INSERT INTO public.consignment_mail_readiness
-            (world_id, session_id, service_epoch, policy_digest, allowlist_mode,
-             allowed_senders, validator_versions, detail_ready, take_ready, return_ready,
-             checked_at, valid_until, version)
-         VALUES ('main', $2, 1, decode(repeat('47', 32), 'hex'), 'disabled',
-                 ARRAY[]::text[], ARRAY[]::text[], true, false, false,
-                 clock_timestamp(), clock_timestamp() + interval '30 seconds', 1)",
-    ] {
-        sqlx::query(statement).bind(credential).bind(session).execute(pool).await.expect("就绪");
-    }
 }
 
 struct TestContent;
@@ -251,9 +212,8 @@ async fn postgres_consignment_purchase_preflight_revalidates_inside_serializable
     sqlx::query(
         "UPDATE public.settlement_funding_accounts SET status = 'frozen' WHERE uid = '7001'",
     )
-    .execute(frozen_fixture.pool())
-    .await
-    .expect("冻结账户");
+    .run(frozen_fixture.pool(), "冻结账户")
+    .await;
     let frozen_out = frozen_fixture
         .repository
         .purchase(buy(&frozen_fixture, BUYER, 21, 0x21))
@@ -269,9 +229,8 @@ async fn postgres_consignment_purchase_preflight_revalidates_inside_serializable
     let blocked_fixture = Fixture::available().await;
     let before = sale_rows(&blocked_fixture).await;
     sqlx::query("DELETE FROM public.settlement_funding_sources WHERE uid = '7001'")
-        .execute(blocked_fixture.pool())
-        .await
-        .expect("移除开户边界来源");
+        .run(blocked_fixture.pool(), "移除开户边界来源")
+        .await;
     let blocked_out = blocked_fixture
         .repository
         .purchase(buy(&blocked_fixture, BUYER, 22, 0x22))
@@ -293,9 +252,8 @@ async fn postgres_consignment_purchase_preflight_revalidates_inside_serializable
                  clock_timestamp() + interval '1 second')",
     )
     .bind(newer_source)
-    .execute(updated_fixture.pool())
-    .await
-    .expect("提交更新的开户边界");
+    .run(updated_fixture.pool(), "提交更新的开户边界")
+    .await;
     let updated_bought = updated_fixture
         .repository
         .purchase(buy(&updated_fixture, BUYER, 25, 0x25))
@@ -304,9 +262,8 @@ async fn postgres_consignment_purchase_preflight_revalidates_inside_serializable
     assert!(matches!(updated_bought, PurchaseOutcome::Purchased(_)), "{updated_bought:?}");
     let recorded_source: Option<Uuid> =
         sqlx::query_scalar("SELECT funding_boundary_source_id FROM public.consignment_sales")
-            .fetch_one(updated_fixture.pool())
-            .await
-            .expect("读取成交冻结边界来源");
+            .one(updated_fixture.pool(), "读取成交冻结边界来源")
+            .await;
     assert_eq!(recorded_source, Some(newer_source), "必须写入事务内重读的最新边界来源");
 
     // 4) 有 main 就绪会话时：预检后凭据被停用，事务内重读 active 凭据失败，必须报错且零成交；
@@ -318,9 +275,8 @@ async fn postgres_consignment_purchase_preflight_revalidates_inside_serializable
 
     sqlx::query("UPDATE public.credential_keys SET status = 'disabled' WHERE id = $1")
         .bind(credential)
-        .execute(live_fixture.pool())
-        .await
-        .expect("停用凭据");
+        .run(live_fixture.pool(), "停用凭据")
+        .await;
     let err = live_fixture
         .repository
         .purchase(buy(&live_fixture, BUYER, 23, 0x23))
@@ -331,9 +287,8 @@ async fn postgres_consignment_purchase_preflight_revalidates_inside_serializable
 
     sqlx::query("UPDATE public.credential_keys SET status = 'active' WHERE id = $1")
         .bind(credential)
-        .execute(live_fixture.pool())
-        .await
-        .expect("恢复凭据");
+        .run(live_fixture.pool(), "恢复凭据")
+        .await;
     let real_repo = auction_storage::PurchaseRepository::new(
         live_fixture.runtime.clone(),
         Arc::new(ActiveBotFundingPreflight::new(live_fixture.runtime.clone())),

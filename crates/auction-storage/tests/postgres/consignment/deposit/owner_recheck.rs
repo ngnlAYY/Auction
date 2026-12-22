@@ -303,7 +303,7 @@ pub(in crate::consignment) fn resolver_service(
 
 pub(in crate::consignment) async fn round_request(pool: &PgPool) -> DispositionRoundRequest {
     let now: Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时刻");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时刻").await;
     DispositionRoundRequest {
         worker_id: "recheck-worker".to_owned(),
         now,
@@ -316,6 +316,61 @@ async fn quarantine_state(pool: &PgPool) -> (String, i64) {
     sqlx::query_as("SELECT state, version FROM public.mail_quarantines")
         .one(pool, "读取隔离状态")
         .await
+}
+
+/// 删除活动占用与预约（维护账号），再按 admin_delist 的写入形状关闭挂单。
+async fn close_listing_without_reservation(database: &TestDatabase, pool: &PgPool) {
+    let maintenance = database.maintenance_store().await.expect("维护账号");
+    sqlx::query(
+        "DELETE FROM public.consignment_equipment_claims
+         WHERE reservation_id = $1",
+    )
+    .bind(Uuid::parse_str(super::support::RESERVATION).expect("预约"))
+    .run(maintenance.postgres_pool(), "删除测试占用")
+    .await;
+    sqlx::query("DELETE FROM public.consignment_deposit_reservations WHERE id = $1")
+        .bind(Uuid::parse_str(super::support::RESERVATION).expect("预约"))
+        .run(maintenance.postgres_pool(), "删除测试预约")
+        .await;
+    sqlx::query(
+        "WITH wall_clock AS MATERIALIZED (SELECT clock_timestamp() AS at),
+              command_row AS (
+                  INSERT INTO public.consignment_commands
+                      (command_id, actor_kind, actor_ref, operation, request_target,
+                       request_digest, replay_key_id, listing_id, result_status, result_code,
+                       result_body, created_at)
+                  SELECT $2, 'admin', 'fake-admin', 'admin_delist', $1,
+                         decode(repeat('c1', 32), 'hex'), NULL, $1, 200, 'ok',
+                         jsonb_build_object(
+                             'command_id', $2,
+                             'operation', 'admin_delist',
+                             'listing_id', $1,
+                             'listing_version', 4,
+                             'state', 'closed',
+                             'disposition', 'closed',
+                             'price', 101),
+                         at
+                  FROM wall_clock
+                  RETURNING command_id
+              ),
+              event_row AS (
+                  INSERT INTO public.consignment_events
+                      (listing_id, state_version, command_id, actor_kind, event_kind,
+                       from_state, to_state, reason_code, price, occurred_at)
+                  SELECT $1, 4, command_id, 'admin', 'closed', 'awaiting_deposit', 'closed',
+                         'admin_delisted', 101, at
+                  FROM command_row, wall_clock
+              )
+         UPDATE public.consignment_listings
+         SET state = 'closed', reason_code = 'admin_delisted', state_version = 4,
+             updated_at = at
+         FROM wall_clock
+         WHERE id = $1 AND state = 'awaiting_deposit' AND state_version = 3",
+    )
+    .bind(Uuid::parse_str(super::support::LISTING).expect("挂单"))
+    .bind(Uuid::new_v4())
+    .run(pool, "关闭挂单")
+    .await;
 }
 
 #[tokio::test]
@@ -754,59 +809,7 @@ async fn postgres_closed_consignment_work_continues() {
         .await;
 
     // 删除活动挂单与预约，只留下一条已起写未收口的处置工作。
-    let maintenance = database.maintenance_store().await.expect("维护账号");
-    sqlx::query(
-        "DELETE FROM public.consignment_equipment_claims
-         WHERE reservation_id = $1",
-    )
-    .bind(Uuid::parse_str(super::support::RESERVATION).expect("预约"))
-    .execute(maintenance.postgres_pool())
-    .await
-    .expect("删除测试占用");
-    sqlx::query("DELETE FROM public.consignment_deposit_reservations WHERE id = $1")
-        .bind(Uuid::parse_str(super::support::RESERVATION).expect("预约"))
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("删除测试预约");
-    sqlx::query(
-        "WITH wall_clock AS MATERIALIZED (SELECT clock_timestamp() AS at),
-              command_row AS (
-                  INSERT INTO public.consignment_commands
-                      (command_id, actor_kind, actor_ref, operation, request_target,
-                       request_digest, replay_key_id, listing_id, result_status, result_code,
-                       result_body, created_at)
-                  SELECT $2, 'admin', 'fake-admin', 'admin_delist', $1,
-                         decode(repeat('c1', 32), 'hex'), NULL, $1, 200, 'ok',
-                         jsonb_build_object(
-                             'command_id', $2,
-                             'operation', 'admin_delist',
-                             'listing_id', $1,
-                             'listing_version', 4,
-                             'state', 'closed',
-                             'disposition', 'closed',
-                             'price', 101),
-                         at
-                  FROM wall_clock
-                  RETURNING command_id
-              ),
-              event_row AS (
-                  INSERT INTO public.consignment_events
-                      (listing_id, state_version, command_id, actor_kind, event_kind,
-                       from_state, to_state, reason_code, price, occurred_at)
-                  SELECT $1, 4, command_id, 'admin', 'closed', 'awaiting_deposit', 'closed',
-                         'admin_delisted', 101, at
-                  FROM command_row, wall_clock
-              )
-         UPDATE public.consignment_listings
-         SET state = 'closed', reason_code = 'admin_delisted', state_version = 4,
-             updated_at = at
-         FROM wall_clock
-         WHERE id = $1 AND state = 'awaiting_deposit' AND state_version = 3",
-    )
-    .bind(Uuid::parse_str(super::support::LISTING).expect("挂单"))
-    .bind(Uuid::new_v4())
-    .run(pool, "关闭挂单")
-    .await;
+    close_listing_without_reservation(&database, pool).await;
 
     // 投递本身已收口，存量只能来自“已起写但尚无证明”。
     sqlx::query(
@@ -891,59 +894,7 @@ async fn postgres_closed_consignment_queued_recheck_is_work() {
         .expect("首次隔离");
     // 测试只保留 queued 重检作为存量，避免活动预约本身让启动条件假阳性；删除投影由维护账号
     // 在夹具中完成，不改变生产路径。
-    let maintenance = database.maintenance_store().await.expect("维护账号");
-    sqlx::query(
-        "DELETE FROM public.consignment_equipment_claims
-         WHERE reservation_id = $1",
-    )
-    .bind(Uuid::parse_str(super::support::RESERVATION).expect("预约"))
-    .execute(maintenance.postgres_pool())
-    .await
-    .expect("删除测试占用");
-    sqlx::query("DELETE FROM public.consignment_deposit_reservations WHERE id = $1")
-        .bind(Uuid::parse_str(super::support::RESERVATION).expect("预约"))
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("删除测试预约");
-    sqlx::query(
-        "WITH wall_clock AS MATERIALIZED (SELECT clock_timestamp() AS at),
-              command_row AS (
-                  INSERT INTO public.consignment_commands
-                      (command_id, actor_kind, actor_ref, operation, request_target,
-                       request_digest, replay_key_id, listing_id, result_status, result_code,
-                       result_body, created_at)
-                  SELECT $2, 'admin', 'fake-admin', 'admin_delist', $1,
-                         decode(repeat('c1', 32), 'hex'), NULL, $1, 200, 'ok',
-                         jsonb_build_object(
-                             'command_id', $2,
-                             'operation', 'admin_delist',
-                             'listing_id', $1,
-                             'listing_version', 4,
-                             'state', 'closed',
-                             'disposition', 'closed',
-                             'price', 101),
-                         at
-                  FROM wall_clock
-                  RETURNING command_id
-              ),
-              event_row AS (
-                  INSERT INTO public.consignment_events
-                      (listing_id, state_version, command_id, actor_kind, event_kind,
-                       from_state, to_state, reason_code, price, occurred_at)
-                  SELECT $1, 4, command_id, 'admin', 'closed', 'awaiting_deposit', 'closed',
-                         'admin_delisted', 101, at
-                  FROM command_row, wall_clock
-              )
-         UPDATE public.consignment_listings
-         SET state = 'closed', reason_code = 'admin_delisted', state_version = 4,
-             updated_at = at
-         FROM wall_clock
-         WHERE id = $1 AND state = 'awaiting_deposit' AND state_version = 3",
-    )
-    .bind(Uuid::parse_str(super::support::LISTING).expect("挂单"))
-    .bind(Uuid::new_v4())
-    .run(pool, "关闭挂单")
-    .await;
+    close_listing_without_reservation(&database, pool).await;
     assert!(store.has_consignment_work().await.expect("关闭后的存量"));
     let queued: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.mail_quarantine_rechecks WHERE state = 'queued'",

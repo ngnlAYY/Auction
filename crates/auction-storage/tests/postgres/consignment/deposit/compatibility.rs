@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::support::{LISTING, REGISTER, REPLAY, START, USER_1, parse_uuid, succeeds};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const V1_DIGEST: [u8; 32] = [0x15; 32];
 
@@ -145,9 +146,8 @@ async fn postgres_deposit_v1_count_detail_and_replay_are_compatible() {
         "SELECT result_body FROM public.consignment_commands WHERE command_id=$1",
     )
     .bind(parse_uuid(REGISTER))
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取原回执");
+    .one(store.postgres_pool(), "读取原回执")
+    .await;
 
     let seller = UserId::from_uuid(parse_uuid(USER_1));
     let query = PrivateListingQuery {
@@ -195,9 +195,8 @@ async fn postgres_deposit_v1_count_detail_and_replay_are_compatible() {
         "SELECT result_body FROM public.consignment_commands WHERE command_id=$1",
     )
     .bind(parse_uuid(REGISTER))
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取重放后的回执");
+    .one(store.postgres_pool(), "读取重放后的回执")
+    .await;
     assert_eq!(before_body, after_body, "v1 回执字节不得被重放改写");
     assert!(after_body.get("schema_version").is_none(), "v1 回执不得出现 v2 形状");
 
@@ -211,21 +210,18 @@ async fn postgres_deposit_v1_count_detail_and_replay_are_compatible() {
             (SELECT count(*) FROM public.mail_initial_decisions),
             (SELECT count(*) FROM public.mail_final_dispositions)",
     )
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取事实数");
+    .one(store.postgres_pool(), "读取事实数")
+    .await;
     assert_eq!(facts, (1, 0, 0, 0, 0, 0, 0), "重放不得写出任何 v2 事实");
     let v2_deliveries: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.deliveries WHERE origin_kind='consignment_disposition'",
     )
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取寄售投递");
+    .one(store.postgres_pool(), "读取寄售投递")
+    .await;
     assert_eq!(v2_deliveries, 0);
     let lookup_work: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.consignment_lookup_work")
-            .fetch_one(store.postgres_pool())
-            .await
-            .expect("读取解析工作");
+            .one(store.postgres_pool(), "读取解析工作")
+            .await;
     assert_eq!(lookup_work, 1, "重放不得重新排队 v1 解析工作");
 }

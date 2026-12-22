@@ -9,28 +9,11 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::super::support::{
-    self, LISTING, SESSION, USER_1, USER_2, parse_uuid, reservation_claim,
+    self, LISTING, SESSION, USER_1, USER_2, listing_awaiting_deposit, parse_uuid, succeeds,
 };
-use super::super::support::{
-    listing_awaiting_deposit, mail_session, observation_and_asset, reservation_issued, succeeds,
-    users_and_key,
-};
-use super::helpers::{client_command, hash, repository};
+use super::helpers::{client_command, hash, repository, reservation_only};
 use crate::support::TestDatabase;
 use crate::support::query_ext::RunExt;
-
-fn listing_awaiting_future() -> String {
-    listing_awaiting_deposit().replace("2026-01-02T00:00:00Z", "2099-01-01T00:00:00Z")
-}
-
-fn reservation_only() -> String {
-    users_and_key()
-        + &listing_awaiting_future()
-        + &mail_session()
-        + &reservation_issued()
-        + &observation_and_asset()
-        + &reservation_claim()
-}
 
 async fn seed_readiness(pool: &PgPool) {
     sqlx::query(

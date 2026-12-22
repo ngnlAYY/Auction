@@ -36,7 +36,7 @@ struct SeasonFixture {
 async fn seed_season(pool: &PgPool) -> SeasonFixture {
     let id = Uuid::new_v4();
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let start = now.checked_add_signed(auction_time::Duration::days(-10)).expect("十日前");
     let end = now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前");
     let cutoff = now.checked_add_signed(auction_time::Duration::days(-2)).expect("两日前");
@@ -61,7 +61,7 @@ async fn seed_season(pool: &PgPool) -> SeasonFixture {
 async fn seed_open_season(pool: &PgPool) -> SeasonFixture {
     let id = Uuid::new_v4();
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let start = now.checked_add_signed(auction_time::Duration::days(-10)).expect("十日前");
     let end = now.checked_add_signed(auction_time::Duration::days(10)).expect("十日后");
     let cutoff = now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前");
@@ -83,20 +83,24 @@ async fn seed_open_season(pool: &PgPool) -> SeasonFixture {
     SeasonFixture { id, start, end, cutoff, calendar }
 }
 
-async fn seed_open_season_reservation(pool: &PgPool, season: &SeasonFixture) {
-    let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+/// 按给定时钟读数签发一笔季内预约及其实物占用；签发时刻固定为五日前。
+async fn seed_reservation(
+    pool: &PgPool,
+    season: &SeasonFixture,
+    now: auction_time::Timestamp,
+    expires: auction_time::Timestamp,
+    token_byte: u8,
+) {
     let issued = now.checked_add_signed(auction_time::Duration::days(-5)).expect("五日前");
-    let expires = now.checked_add_signed(auction_time::Duration::hours(1)).expect("一小时后");
     let reservation = Uuid::new_v4();
-    let mut transaction = pool.begin().await.expect("开启开放季预约事务");
+    let mut transaction = pool.begin().await.expect("开启季预约事务");
     sqlx::query(
         "INSERT INTO public.consignment_deposit_reservations
             (id, listing_id, seller_user_id, verified_sender, bot_uid, world_id, canonical_eid,
              season_window_id, generation, service_epoch, session_id, token_digest, issued_at,
              expires_at, state, last_command_id, retired_at, reason)
          VALUES ($1, $2, $3, 'FakeSellerOne', '12346', 'isekai', '42', $4, 1, 1,
-                 $5, decode(repeat('59', 32), 'hex'), $6, $7, 'active',
+                 $5, $8, $6, $7, 'active',
                  (SELECT command_id FROM public.consignment_commands
                   WHERE listing_id=$2::uuid AND operation='register'
                   ORDER BY created_at DESC LIMIT 1), NULL, NULL)",
@@ -108,7 +112,8 @@ async fn seed_open_season_reservation(pool: &PgPool, season: &SeasonFixture) {
     .bind(parse_uuid(ISEKAI_SESSION))
     .bind(issued)
     .bind(expires)
-    .run(&mut *transaction, "写入开放季预约")
+    .bind([token_byte; 32].as_slice())
+    .run(&mut *transaction, "写入季预约")
     .await;
     sqlx::query(
         "INSERT INTO public.consignment_equipment_claims
@@ -118,9 +123,19 @@ async fn seed_open_season_reservation(pool: &PgPool, season: &SeasonFixture) {
     )
     .bind(reservation)
     .bind(issued)
-    .run(&mut *transaction, "写入开放季占用")
+    .run(&mut *transaction, "写入季占用")
     .await;
-    transaction.commit().await.expect("提交开放季预约");
+    transaction.commit().await.expect("提交季预约");
+}
+
+async fn database_clock(pool: &PgPool) -> auction_time::Timestamp {
+    sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await
+}
+
+async fn seed_open_season_reservation(pool: &PgPool, season: &SeasonFixture) {
+    let now = database_clock(pool).await;
+    let expires = now.checked_add_signed(auction_time::Duration::hours(1)).expect("一小时后");
+    seed_reservation(pool, season, now, expires, 0x59).await;
 }
 
 async fn seed_accepted_in_season(pool: &PgPool, season: &SeasonFixture) {
@@ -140,43 +155,8 @@ async fn seed_accepted_in_season(pool: &PgPool, season: &SeasonFixture) {
 }
 
 async fn seed_season_reservation(pool: &PgPool, season: &SeasonFixture) {
-    let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
-    let issued = now.checked_add_signed(auction_time::Duration::days(-5)).expect("五日前");
-    let expires = season.end;
-    let reservation = Uuid::new_v4();
-    let mut transaction = pool.begin().await.expect("开启季预约事务");
-    sqlx::query(
-        "INSERT INTO public.consignment_deposit_reservations
-            (id, listing_id, seller_user_id, verified_sender, bot_uid, world_id, canonical_eid,
-             season_window_id, generation, service_epoch, session_id, token_digest, issued_at,
-             expires_at, state, last_command_id, retired_at, reason)
-         VALUES ($1, $2, $3, 'FakeSellerOne', '12346', 'isekai', '42', $4, 1, 1,
-                 $5, decode(repeat('58', 32), 'hex'), $6, $7, 'active',
-                 (SELECT command_id FROM public.consignment_commands
-                  WHERE listing_id=$2::uuid AND operation='register'
-                  ORDER BY created_at DESC LIMIT 1), NULL, NULL)",
-    )
-    .bind(reservation)
-    .bind(listing_id())
-    .bind(Uuid::parse_str(super::helpers::USER).expect("固定卖家"))
-    .bind(season.id)
-    .bind(parse_uuid(ISEKAI_SESSION))
-    .bind(issued)
-    .bind(expires)
-    .run(&mut *transaction, "写入季预约")
-    .await;
-    sqlx::query(
-        "INSERT INTO public.consignment_equipment_claims
-            (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
-             last_fact_id)
-         VALUES ('isekai', '42', 1, $1, NULL, $2, $1)",
-    )
-    .bind(reservation)
-    .bind(issued)
-    .run(&mut *transaction, "写入季占用")
-    .await;
-    transaction.commit().await.expect("提交季预约");
+    let now = database_clock(pool).await;
+    seed_reservation(pool, season, now, season.end, 0x58).await;
 }
 
 fn season_command(

@@ -7,21 +7,14 @@ use auction_domain::{UserId, World};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::super::support::reservation_claim;
 use super::super::support::{
-    DECIDE, DECISION, ENVELOPE, ISSUED, LISTING, RESERVATION, SESSION, USER_1, parse_uuid,
+    DECIDE, DECISION, ENVELOPE, ISSUED, LISTING, RESERVATION, SESSION, USER_1,
+    listing_awaiting_deposit, mail_session, observation_and_asset, parse_uuid, reservation_claim,
+    reservation_issued, succeeds, users_and_key,
 };
-use super::super::support::{
-    listing_awaiting_deposit, mail_session, observation_and_asset, reservation_issued, succeeds,
-    users_and_key,
-};
-use super::helpers::repository;
+use super::helpers::{listing_awaiting_future, repository};
 use crate::support::TestDatabase;
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
-
-fn listing_awaiting_future() -> String {
-    listing_awaiting_deposit().replace("2026-01-02T00:00:00Z", "2099-01-01T00:00:00Z")
-}
 
 async fn seed_first_item(pool: &PgPool) {
     succeeds(

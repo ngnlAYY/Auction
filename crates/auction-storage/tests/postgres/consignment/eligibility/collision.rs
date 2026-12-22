@@ -81,7 +81,7 @@ async fn postgres_alias_baseline_and_snapshot() {
     for listing_id in [Uuid::from_u128(101), Uuid::from_u128(102)] {
         let baseline = sqlx::query_scalar::<_, Uuid>(
             "SELECT lot_id FROM public.consignment_listing_lot_baselines WHERE listing_id=$1 ORDER BY lot_id"
-        ).bind(listing_id).fetch_all(&mut *reading).await.expect("登记集合");
+        ).bind(listing_id).all(&mut *reading, "登记集合").await;
         assert_eq!(baseline, [old_ids[2], old_ids[1], old_ids[0]]);
         assert_eq!(
             listing_collision(&mut reading, listing_id).await.expect("提交后碰撞"),

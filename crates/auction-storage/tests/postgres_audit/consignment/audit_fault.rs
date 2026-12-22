@@ -6,6 +6,8 @@
 
 use sqlx::{AssertSqlSafe, PgPool};
 
+use crate::support::query_ext::FetchExt;
+
 /// 一次写口调用前后要求不变的持久事实。
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Facts {
@@ -95,7 +97,7 @@ pub(crate) async fn facts(owner: &PgPool) -> Facts {
 }
 
 async fn scalar(owner: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(owner).await.expect("读取计数")
+    sqlx::query_scalar(sql).one(owner, "读取计数").await
 }
 
 /// 单表内容摘要的标量子查询；表名只来自 `pg_tables`。
@@ -107,9 +109,8 @@ fn digest_sql(table: &str) -> String {
 
 async fn digest(owner: &PgPool, table: &str) -> String {
     sqlx::query_scalar(AssertSqlSafe(format!("SELECT {}", digest_sql(table))))
-        .fetch_one(owner)
+        .one(owner, "读取内容摘要")
         .await
-        .expect("读取内容摘要")
 }
 
 async fn digests(owner: &PgPool, tables: &[&str]) -> String {
@@ -126,9 +127,8 @@ async fn all_tables(owner: &PgPool) -> Vec<(String, String)> {
         "SELECT tablename::text FROM pg_catalog.pg_tables
          WHERE schemaname = 'public' AND tablename <> 'audit_records' ORDER BY tablename",
     )
-    .fetch_all(owner)
-    .await
-    .expect("读取表名");
+    .all(owner, "读取表名")
+    .await;
     // 一条语句取回全部表的摘要，避免逐表往返；结果按表名排序。
     let union = names
         .iter()
@@ -136,7 +136,7 @@ async fn all_tables(owner: &PgPool) -> Vec<(String, String)> {
         .collect::<Vec<_>>()
         .join(" UNION ALL ");
     let mut tables: Vec<(String, String)> =
-        sqlx::query_as(AssertSqlSafe(union)).fetch_all(owner).await.expect("读取全部表内容摘要");
+        sqlx::query_as(AssertSqlSafe(union)).all(owner, "读取全部表内容摘要").await;
     tables.sort();
     tables
 }

@@ -22,7 +22,7 @@ use crate::settlement_returns::{evidence, insert_inbound};
 use crate::support::TestDatabase;
 use crate::support::doubles::NoCrypto;
 use crate::support::fixtures::count;
-use crate::support::query_ext::RunExt;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const BOT_UID: &str = "12345";
 
@@ -204,9 +204,8 @@ async fn postgres_consignment_obligation_is_not_bound_by_an_auction_return_case(
          WHERE obligation_id IN (SELECT id FROM public.settlement_obligations
                                  WHERE contract_id IS NOT NULL)",
     )
-    .fetch_all(pool)
-    .await
-    .unwrap();
+    .all(pool, "读取查询结果")
+    .await;
     assert!(states.iter().all(|state| state == "pending"), "{states:?}");
 }
 
@@ -224,9 +223,8 @@ async fn postgres_generic_fulfillment_claim_ignores_consignment_obligations() {
         "SELECT business_state FROM public.settlement_obligations WHERE id = $1",
     )
     .bind(Uuid::parse_str(OBLIGATION_1).unwrap())
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    .one(pool, "读取查询结果")
+    .await;
     assert_eq!(ready, "ready", "夹具必须含就绪的寄售义务，否则本例不证明任何事");
     let store = database.store().await.expect("运行账号");
 

@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use auction_storage::postgres_migrate_to;
 use sqlx::{AssertSqlSafe, PgPool};
 
+use super::deposit::support::succeeds;
 use crate::support::query_ext::{FetchExt, scalar};
 use crate::support::{TestDatabase, fixtures};
 
@@ -44,17 +45,6 @@ async fn execute(pool: &PgPool, sql: &str) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     sqlx::raw_sql(AssertSqlSafe(sql.to_owned())).execute(&mut *tx).await?;
     tx.commit().await
-}
-
-async fn succeeds(pool: &PgPool, sql: &str) {
-    if let Err(error) = execute(pool, sql).await {
-        let db_error = error.as_database_error();
-        panic!(
-            "应提交成功，SQLSTATE={:?}，约束={:?}",
-            db_error.and_then(sqlx::error::DatabaseError::code),
-            db_error.and_then(sqlx::error::DatabaseError::constraint),
-        );
-    }
 }
 
 /// 语句必须以给定 SQLSTATE（及约束名）失败；返回服务端消息，供没有约束名的拒绝继续核对。
@@ -447,7 +437,7 @@ async fn postgres_consignment_activity_and_publication_have_distinct_unique_slot
     .await;
     let active: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_listings WHERE state IN ('displayed', 'awaiting_deposit')",
-    ).fetch_one(pool).await.expect("读取公开占用");
+    ).one(pool, "读取公开占用").await;
     assert_eq!(active, 1);
 }
 
@@ -801,7 +791,7 @@ async fn postgres_consignment_work_and_global_permit_enforce_complete_durable_sh
                 holder_work_id IS NULL AND cooldown_until IS NULL AND worker_ready_until IS NULL AND scan_after IS NULL,
                 (SELECT count(*) FROM public.consignment_lookup_control)
          FROM public.consignment_lookup_control WHERE id=1",
-    ).fetch_one(pool).await.expect("读取许可初始化结果");
+    ).one(pool, "读取许可初始化结果").await;
     assert_eq!(initial, (1, false, true, 1));
     check(
         owner.postgres_pool(),

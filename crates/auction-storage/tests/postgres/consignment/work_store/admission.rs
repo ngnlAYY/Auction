@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use tokio::sync::Barrier;
 
 use super::fixture::{Fixture, WORK};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 #[tokio::test]
 async fn postgres_consignment_work_admission_transitions() {
@@ -81,7 +82,7 @@ async fn postgres_consignment_work_readiness_rejects_stale_epoch() {
     let fixed: Timestamp = sqlx::query_scalar(
         "UPDATE public.consignment_lookup_control SET worker_ready_until = statement_timestamp() WHERE id = 1
          RETURNING worker_ready_until",
-    ).fetch_one(fixture.pool()).await.unwrap();
+    ).one(fixture.pool(), "读取查询结果").await;
     work.record_worker_readiness(1, ListingWorkerReadiness::Ready).await.unwrap();
     assert_eq!(fixture.heartbeat().await, Some(fixed));
     work.record_worker_readiness(2, ListingWorkerReadiness::Unavailable).await.unwrap();
@@ -103,7 +104,8 @@ async fn postgres_consignment_work_shutdown_preserves_original_grace() {
          UPDATE public.consignment_lookup_control c SET permit_until = changed.lease_until FROM changed WHERE c.id = 1",
     )
     .bind(WORK)
-    .execute(fixture.pool()).await.unwrap();
+    .run(fixture.pool(), "执行测试语句")
+    .await;
     assert_eq!(fixture.db.sync_admission(false).await.unwrap(), admission(2, false));
     let observed = fixture.work().permit_status().await.unwrap();
     assert_eq!(observed.permit_until, Some(claim.deadline() + Duration::seconds(5)));
@@ -114,5 +116,5 @@ fn admission(service_epoch: u64, admitting: bool) -> ListingAdmission {
 }
 
 async fn now(pool: &PgPool) -> Timestamp {
-    sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.unwrap()
+    sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "读取查询结果").await
 }

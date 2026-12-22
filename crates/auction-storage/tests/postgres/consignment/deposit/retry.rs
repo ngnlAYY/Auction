@@ -15,20 +15,12 @@ use auction_storage::{
 use uuid::Uuid;
 
 use super::actors::{listing_id, locks, public_user};
-use super::support::{REPLAY, execute, listing_awaiting_deposit, parse_uuid, users_and_key};
-use crate::support::TestDatabase;
-
-async fn seed() -> TestDatabase {
-    let (database, store) = TestDatabase::runtime().await;
-    execute(store.postgres_pool(), &users_and_key()).await.expect("写入用户");
-    execute(store.postgres_pool(), &listing_awaiting_deposit()).await.expect("写入挂单");
-    database
-}
+use super::support::{REPLAY, listing_database, parse_uuid};
 
 /// 第一次尝试确定序列化失败，第二次以同一输入成功，且事实与回执只写一份。
 #[tokio::test]
 async fn postgres_deposit_v2_serialization_conflict_retries_once_with_the_same_input() {
-    let database = seed().await;
+    let database = listing_database().await;
     let store = database.store().await.expect("连接运行账号");
     let command_id = Uuid::from_u128(0x4800_0000_0000_4000_8000_0000_0000_9001);
     let attempts = Arc::new(AtomicUsize::new(0));
@@ -70,7 +62,7 @@ async fn postgres_deposit_v2_serialization_conflict_retries_once_with_the_same_i
 /// 非 40001/40P01 的错误不得重试。
 #[tokio::test]
 async fn postgres_deposit_v2_non_retryable_errors_run_the_closure_once() {
-    let database = seed().await;
+    let database = listing_database().await;
     let store = database.store().await.expect("连接运行账号");
     let cases = [
         ConsignmentError::OutcomeUnknown,

@@ -84,9 +84,8 @@ async fn postgres_consignment_dispatch_first_round_with_a_wrong_cod_rolls_back_t
     let settlement_deliveries: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.deliveries WHERE origin_kind = 'settlement'",
     )
-    .fetch_one(seeded.pool())
-    .await
-    .expect("投递数");
+    .one(seeded.pool(), "投递数")
+    .await;
     assert_eq!(settlement_deliveries, 0);
 }
 

@@ -55,7 +55,7 @@ pub(in crate::consignment) fn rejection(
 }
 
 pub(in crate::consignment) async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取计数")
+    sqlx::query_scalar(sql).one(pool, "读取计数").await
 }
 
 /// 账本里 resolve / recheck 行的 (结果状态, 结果码)；没有则为空。
