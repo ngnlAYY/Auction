@@ -1,5 +1,6 @@
 //! Worker control socket、后台任务回收与 heartbeat 辅助装配。
 
+mod recovery_scan;
 mod remote_reads;
 pub(super) use remote_reads::WorkerRemoteReads;
 

@@ -49,7 +49,7 @@ impl ConsignmentDispositionTransport for MoogleMailConsignmentTransport {
             let prepared =
                 match gateway.prepare_consignment_disposition(integration, deadline).await {
                     Ok(prepared) => prepared,
-                    Err(reason) => return Ok(Err(map_not_sent(reason))),
+                    Err(reason) => return Ok(Err(not_sent(map_not_sent_reason(reason)))),
                 };
             let prepared: Box<dyn PreparedDisposition> = Box::new(WorkerPreparedDisposition {
                 observed_manifest_digest: prepared.observed_manifest_digest(),
@@ -181,22 +181,6 @@ fn integration_request(request: &ConsignmentDispositionRequest) -> Option<Dispos
             DispositionRequest::Return(target)
         }
     })
-}
-
-fn map_not_sent(reason: auction_integrations::mooglemail::NotSentReason) -> ConsignmentNotSent {
-    use auction_integrations::mooglemail::NotSentReason;
-
-    let reason = match reason {
-        NotSentReason::ManifestChanged => ConsignmentNotSentReason::ManifestChanged,
-        NotSentReason::IdentityChanged => ConsignmentNotSentReason::IdentityChanged,
-        NotSentReason::ActionUnavailable => ConsignmentNotSentReason::ActionUnavailable,
-        NotSentReason::DeadlineExpired => ConsignmentNotSentReason::DeadlineExpired,
-        NotSentReason::PermitMismatch => ConsignmentNotSentReason::PermitMismatch,
-        NotSentReason::WriteNotStarted => ConsignmentNotSentReason::WriteNotStarted,
-        NotSentReason::RequestInvalid => ConsignmentNotSentReason::RequestInvalid,
-        NotSentReason::TemporaryUnavailable => ConsignmentNotSentReason::TemporaryUnavailable,
-    };
-    not_sent(reason)
 }
 
 fn not_sent(reason: ConsignmentNotSentReason) -> ConsignmentNotSent {

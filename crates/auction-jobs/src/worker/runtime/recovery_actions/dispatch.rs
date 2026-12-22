@@ -69,7 +69,7 @@ pub(crate) async fn process_recovery_action<C: Clock + 'static>(
     blacklister: Option<Arc<dyn RecoveryBuyerBlacklister>>,
     clock: Arc<C>,
     retry_delay: TimeDelta,
-    claim: auction_application::recovery::RecoveryActionClaim,
+    claim: RecoveryActionClaim,
 ) -> WorkerResult {
     match diagnostics::catch_item_panic(
         "recovery_dispatch",
@@ -112,7 +112,7 @@ async fn process_recovery_action_inner<C>(
     blacklister: Option<Arc<dyn RecoveryBuyerBlacklister>>,
     clock: Arc<C>,
     retry_delay: TimeDelta,
-    claim: auction_application::recovery::RecoveryActionClaim,
+    claim: RecoveryActionClaim,
 ) -> WorkerResult
 where
     C: Clock + 'static,
@@ -131,15 +131,15 @@ where
         return process_recovery_buyer_blacklist(store, blacklister, clock, retry_delay, claim)
             .await;
     }
+    // 两个收口入口只固定本次分派的存储、时钟与退避；返回的 future 由各调用点立即等待。
+    let release = |claim: RecoveryActionClaim, code: &'static str| {
+        release_recovery_action(Arc::clone(&store), Arc::clone(&clock), claim, retry_delay, code)
+    };
+    let manual = |claim: RecoveryActionClaim, code: &'static str, phase: &'static str| {
+        mark_manual_reconcile(store.as_ref(), claim, code, "recovery_dispatch", phase)
+    };
     let Some(mail_action) = MailAction::of(&claim.kind) else {
-        return mark_manual_reconcile(
-            store.as_ref(),
-            claim,
-            "unsupported_recovery_action",
-            "recovery_dispatch",
-            "persist_unsupported_action",
-        )
-        .await;
+        return manual(claim, "unsupported_recovery_action", "persist_unsupported_action").await;
     };
 
     let Some(delivery) = delivery else {
@@ -153,39 +153,19 @@ where
                 ..Default::default()
             },
         );
-        return release_recovery_action(
-            store,
-            clock,
-            claim,
-            retry_delay,
-            "recovery_delivery_unavailable",
-        )
-        .await;
+        return release(claim, "recovery_delivery_unavailable").await;
     };
 
     if claim.execution_state == FulfillmentExecutionState::Pending {
         let recipient = match mail_action.counterparty(&claim) {
             Some(recipient) => recipient,
             None => {
-                return mark_manual_reconcile(
-                    store.as_ref(),
-                    claim,
-                    "recovery_recipient_missing",
-                    "recovery_dispatch",
-                    "persist_missing_recipient",
-                )
-                .await;
+                return manual(claim, "recovery_recipient_missing", "persist_missing_recipient")
+                    .await;
             }
         };
         if mail_action.blocked_by_recipient(&claim) {
-            return release_recovery_action(
-                store,
-                clock,
-                claim,
-                retry_delay,
-                "recovery_recipient_ineligible",
-            )
-            .await;
+            return release(claim, "recovery_recipient_ineligible").await;
         }
         let action_id = claim.action_id.as_uuid();
         let is_payment_reminder = mail_action == MailAction::PaymentReminder;
@@ -193,11 +173,9 @@ where
             claim.payment_reference.clone()
         } else {
             let Some(source_external_mail_id) = claim.source_external_mail_id.clone() else {
-                return mark_manual_reconcile(
-                    store.as_ref(),
+                return manual(
                     claim,
                     "recovery_source_mail_missing",
-                    "recovery_dispatch",
                     "persist_missing_source_mail",
                 )
                 .await;
@@ -257,14 +235,7 @@ where
             Ok(hash) => hash,
             Err(error) => {
                 diagnostics::error("recovery_dispatch", "hash_command", error.diagnostic_kind());
-                return release_recovery_action(
-                    store,
-                    clock,
-                    claim,
-                    retry_delay,
-                    "recovery_request_hash_failed",
-                )
-                .await;
+                return release(claim, "recovery_request_hash_failed").await;
             }
         };
         let mut command = recovery_delivery_command(
@@ -291,39 +262,18 @@ where
                         "read_legacy_delivery",
                         error.diagnostic_kind(),
                     );
-                    return release_recovery_action(
-                        store,
-                        clock,
-                        claim,
-                        retry_delay,
-                        "recovery_prepare_identity_unproven",
-                    )
-                    .await;
+                    return release(claim, "recovery_prepare_identity_unproven").await;
                 }
             }
         }
         let delivery_id = match delivery.prepare_recovery(command).await {
             Ok(result) if !result.delivery_id.is_nil() => result.delivery_id,
             Ok(_) => {
-                return release_recovery_action(
-                    store,
-                    clock,
-                    claim,
-                    retry_delay,
-                    "recovery_delivery_result_invalid",
-                )
-                .await;
+                return release(claim, "recovery_delivery_result_invalid").await;
             }
             Err(error) => {
                 diagnostics::warn("recovery_dispatch", "prepare_delivery", error.diagnostic_kind());
-                return release_recovery_action(
-                    store,
-                    clock,
-                    claim,
-                    retry_delay,
-                    "recovery_delivery_unavailable",
-                )
-                .await;
+                return release(claim, "recovery_delivery_unavailable").await;
             }
         };
         let linked = match store
@@ -333,14 +283,7 @@ where
             Ok(claim) => claim,
             Err(error) => {
                 diagnostics::error("recovery_dispatch", "link_delivery", error.diagnostic_kind());
-                return release_recovery_action(
-                    store,
-                    clock,
-                    claim,
-                    retry_delay,
-                    "recovery_delivery_link_failed",
-                )
-                .await;
+                return release(claim, "recovery_delivery_link_failed").await;
             }
         };
         return activate_recovery_action(store, delivery, clock, retry_delay, linked).await;
@@ -348,14 +291,7 @@ where
 
     if claim.execution_state == FulfillmentExecutionState::Prepared {
         if mail_action.blocked_by_recipient(&claim) {
-            return release_recovery_action(
-                store,
-                clock,
-                claim,
-                retry_delay,
-                "recovery_recipient_ineligible",
-            )
-            .await;
+            return release(claim, "recovery_recipient_ineligible").await;
         }
         return activate_recovery_action(store, delivery, clock, retry_delay, claim).await;
     }
