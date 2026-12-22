@@ -14,17 +14,14 @@ use crate::database::storage_error;
 /// 投递水位只统计投递台自己负责的投递：运维告警投递与结算退件 Take 投递各有 owner。
 const DELIVERY_OWNED: &str = "origin_kind NOT IN ('operations_alert', 'settlement_return_action')";
 
-pub(super) async fn delivery_snapshot(
-    pool: &crate::database::TrackedPool<sqlx::Postgres>,
-    now: Timestamp,
-) -> Result<OperationsAlertDeliverySnapshot, ApplicationError> {
-    // 仅完整匹配追加修复事实及原投递身份的 failed 才已解决；不能仅凭 metadata 消除告警。
-    // 计数与最早时间都只看未收口（非 succeeded）的行，走部分索引；最近更新时间需要全部行，
-    // 因此单独用标量子查询（同一语句快照）。
-    // 替换内容只有已审核的编译期 SQL 常量，不插入任何运行时业务值；仅缓存 SQL 文本，不缓存水位。
-    // 结算退件 Take 投递（`settlement_return_action`）归所属案件：积压、失败与人工对账都由退件
-    // 告警（`settlement_return_pending`/`settlement_return_quarantined`）承担，这里不重复计数。
-    static QUERY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+/// 仅完整匹配追加修复事实及原投递身份的 failed 才已解决；不能仅凭 metadata 消除告警。
+/// 计数与最早时间都只看未收口（非 succeeded）的行，走部分索引 `deliveries_unsettled_idx`；
+/// 不读只增不减的已成功历史。
+/// 替换内容只有已审核的编译期 SQL 常量，不插入任何运行时业务值；仅缓存 SQL 文本，不缓存水位。
+/// 结算退件 Take 投递（`settlement_return_action`）归所属案件：积压、失败与人工对账都由退件
+/// 告警（`settlement_return_pending`/`settlement_return_quarantined`）承担，这里不重复计数。
+pub(in super::super) static DELIVERY_SNAPSHOT: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| {
         r#"SELECT
             COUNT(*) FILTER (WHERE /* owned */
                 AND status IN ('prepared', 'pending', 'claimed', 'sending')) AS pending,
@@ -55,15 +52,18 @@ pub(super) async fn delivery_snapshot(
                 AND failure_code = 'recipient_not_found'
                 AND result_metadata @>
                     '{"reason_code":"recipient_not_found","take_required":true}'::jsonb)
-                AS oldest_returned_mail,
-            (SELECT MAX(updated_at) FROM public.deliveries
-              WHERE origin_kind <> 'operations_alert') AS last_update
+                AS oldest_returned_mail
          FROM public.deliveries d
          WHERE d.status <> 'succeeded'"#
             .replace("/* undisposed */", UNDISPOSED)
             .replace("/* owned */", DELIVERY_OWNED)
     });
-    let row = sqlx::query(sqlx::AssertSqlSafe(QUERY.as_str()))
+
+pub(super) async fn delivery_snapshot(
+    pool: &crate::database::TrackedPool<sqlx::Postgres>,
+    now: Timestamp,
+) -> Result<OperationsAlertDeliverySnapshot, ApplicationError> {
+    let row = sqlx::query(sqlx::AssertSqlSafe(DELIVERY_SNAPSHOT.as_str()))
         .fetch_one(pool)
         .await
         .sql_context("读取 operations alert delivery 水位失败")?;
@@ -94,7 +94,6 @@ pub(super) async fn delivery_snapshot(
             now,
             row.field("oldest_returned_mail", "读取 MoogleMail 退信人工对账时间失败")?,
         ),
-        last_update_at: row.field("last_update", "读取 delivery 更新时间失败")?,
     })
 }
 

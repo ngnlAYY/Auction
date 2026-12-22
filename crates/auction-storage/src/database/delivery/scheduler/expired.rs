@@ -14,7 +14,9 @@ use crate::database::settlement::funding;
 pub(super) async fn reconcile(
     pool: &crate::database::TrackedPool<Postgres>,
     grace_micros: i64,
-    notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
+    notifications: &std::sync::Arc<
+        dyn auction_application::notification_metrics::NotificationRecorder,
+    >,
 ) -> Result<(), auction_application::core::RepositoryError> {
     // 候选读取不持业务锁；每条短事务内重新锁定并核验有效期。
     // 寄售处置投递与寄售轮投递的过期由寄售专用链按原起写事实核对，不能被通用回收加 fence、
@@ -54,7 +56,9 @@ async fn expire_one(
     pool: &crate::database::TrackedPool<Postgres>,
     id: Uuid,
     grace_micros: i64,
-    notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
+    notifications: &std::sync::Arc<
+        dyn auction_application::notification_metrics::NotificationRecorder,
+    >,
 ) -> Result<(), OutcomeError> {
     let mut tx = pool.begin_serializable().await?;
     let account = funding::lock_funded_delivery_account(&mut tx, id).await?;
@@ -94,6 +98,7 @@ async fn expire_one(
         }
         let command_id: Uuid = row.try_get("command_id")?;
         // 过期 sending 的远端结果未知：按通知种类记一次失败与延迟，不改变人工对账语义。
+        // 只在本事务确认提交后计，40001 重跑与提交失败都不重复计数。
         let payload: serde_json::Value = row.try_get("payload")?;
         let origin_kind: String = row.try_get("origin_kind")?;
         let created_at: Timestamp = row.try_get("created_at")?;
@@ -105,17 +110,20 @@ async fn expire_one(
                 payload.get("template").and_then(serde_json::Value::as_str),
             )
         {
-            notifications.observe_stage(
-                kind,
-                auction_application::notification_metrics::NotificationStage::Failed,
-            );
-            notifications.observe_failure(
-                kind,
-                auction_application::notification_metrics::NotificationFailure::LeaseExpiredOutcomeUnknown,
-            );
-            if let Ok(latency) = (completed_at - created_at).to_std() {
-                notifications.observe_delivery_latency(kind, latency);
-            }
+            let notifications = std::sync::Arc::clone(notifications);
+            tx.observe_after_commit(move || {
+                notifications.observe_stage(
+                    kind,
+                    auction_application::notification_metrics::NotificationStage::Failed,
+                );
+                notifications.observe_failure(
+                    kind,
+                    auction_application::notification_metrics::NotificationFailure::LeaseExpiredOutcomeUnknown,
+                );
+                if let Ok(latency) = (completed_at - created_at).to_std() {
+                    notifications.observe_delivery_latency(kind, latency);
+                }
+            });
         }
         let request_id = command_id.to_string();
         append_delivery_audit(&mut tx,DeliveryAudit {

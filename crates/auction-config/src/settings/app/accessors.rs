@@ -120,6 +120,21 @@ impl AppConfig {
         warnings
     }
 
+    /// Public 部署检查与启动时的静态警告；仅返回固定文案，不暴露监听路径。
+    ///
+    /// Unix 入口没有对端地址，不信任上游时全部请求落到同一个来源，所有按来源的额度都成了全站总量。
+    /// 只告警不拒绝：限流仍然生效，既有部署不因此无法启动。
+    pub fn public_security_warnings(&self) -> Vec<&'static str> {
+        let unix_listener = self.role == Role::Public
+            && self.listener.as_ref().is_some_and(|listener| listener.mode == HttpListenMode::Unix);
+        if unix_listener && !self.http_security.trusted_unix_proxy {
+            return vec![
+                "Public 使用 Unix listener 但 trusted_unix_proxy=false；无法识别来源地址，全部访客共用同一份按来源计算的限流额度，请确认上游代理写入 X-Forwarded-For 后启用",
+            ];
+        }
+        Vec::new()
+    }
+
     /// 返回指定域当前写入密钥的标识与材料；未配置时返回 `None`。
     pub fn data_key_current(&self, domain: DataKeyDomain) -> Option<(&str, &str)> {
         let (id, material) = match domain {

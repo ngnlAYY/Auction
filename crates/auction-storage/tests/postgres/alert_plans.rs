@@ -309,8 +309,13 @@ async fn perf_alert_fulfillment_entry_and_paired_terminal_plans() {
             "修复前水位入口应使用同形索引：{:?}",
             measured.snapshot_legacy.node_types()
         );
+        // 夹具不执行 VACUUM，可见性位图取决于 autovacuum 时机：遍历全部义务可以是顺序扫描，
+        // 也可以是整个主键的 Index Only Scan，两者都证明修复前没有收窄入口。
         assert!(
-            seq_scans(&measured.paired_legacy, "settlement_obligations"),
+            seq_scans(&measured.paired_legacy, "settlement_obligations")
+                || measured
+                    .paired_legacy
+                    .uses_index("Index Only Scan(settlement_obligations_pkey)"),
             "修复前配对口径应从全部义务出发：{:?}",
             measured.paired_legacy.node_types()
         );

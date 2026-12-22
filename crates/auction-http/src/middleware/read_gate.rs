@@ -55,7 +55,9 @@ pub(crate) fn acquire(gate: &AnonymousReadGate) -> Result<OwnedSemaphorePermit, 
 }
 
 fn over_source_limit(gate: &AnonymousReadGate, request: &Request) -> Option<Response> {
-    // TCP 对端按受信任、已规范化的地址计来源额度；Unix 入口没有对端地址，只受进程级并发上限约束。
+    // 来源地址由边界层解析并写入。Unix 入口未启用 `trusted_unix_proxy`、或受信代理没有带可用的
+    // X-Forwarded-For 时没有可信来源，边界层统一回退到 0.0.0.0：全部请求共用一个来源额度，限流仍然生效。
+    // 不能因此跳过额度；配置检查与 Public 启动会对这种组合告警。
     let address = request.extensions().get::<ConnectInfo<SocketAddr>>()?.0.ip();
     let retry_after = gate.allow(address)?;
     gate.metrics().observe_rate_limit_rejection(HttpRateLimitKind::AnonymousRead);
@@ -98,6 +100,7 @@ mod tests {
     use serde_json::Value;
     use tower::ServiceExt;
 
+    use crate::middleware::boundary::{self, HttpBoundary};
     use crate::middleware::security::{AnonymousReadGate, HttpSecurityOptions, PublicHttpSecurity};
     use crate::state::PublicApiState;
 
@@ -185,6 +188,24 @@ mod tests {
         Router::new()
             .route("/read", get(ok))
             .route_layer(middleware::from_fn_with_state(gate, super::enforce))
+    }
+
+    /// 未受信的 Unix 入口没有对端地址：客户端自带的 X-Forwarded-For 不能换取新额度，
+    /// 全部请求共用同一份来源额度，限流不得因此失效。
+    #[tokio::test]
+    async fn untrusted_unix_requests_share_one_source_limit() {
+        let app = gated(security(2, 4).anonymous_read_gate())
+            .layer(middleware::from_fn_with_state(HttpBoundary::default(), boundary::enforce));
+        let mut statuses = Vec::new();
+        for forwarded in ["198.51.100.1", "198.51.100.2", "198.51.100.3"] {
+            let request = Request::builder()
+                .uri("/read")
+                .header("x-forwarded-for", forwarded)
+                .body(Body::empty())
+                .expect("request");
+            statuses.push(app.clone().oneshot(request).await.expect("response").status());
+        }
+        assert_eq!(statuses, [StatusCode::OK, StatusCode::OK, StatusCode::TOO_MANY_REQUESTS]);
     }
 
     /// 一次读取的可观察结果：状态码、Retry-After 与正文。

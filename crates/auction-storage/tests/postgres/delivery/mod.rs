@@ -10,6 +10,7 @@ mod category_projection;
 mod disposition;
 mod disposition_work;
 mod evidence_rejections;
+mod expired_metrics;
 mod fence;
 mod intake_closure;
 mod mail_commit_wakeup;

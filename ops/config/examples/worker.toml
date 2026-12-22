@@ -165,7 +165,7 @@ lease_duration_seconds = 300
 [worker.mooglemail]
 # 可选：是否启用 MoogleMail Worker；默认 false，避免配置不完整时触发外部请求。
 enabled = false
-# 可选：持久化邮箱标识；默认 mooglemail:main。
+# 可选：持久化邮箱标识；默认 mooglemail:main。启用邮件时必须等于 mooglemail:<world_id>，其他值拒绝启动。
 mailbox_key = "mooglemail:main"
 # 可选：游戏世界，只能是 main 或 isekai；默认 main。
 world_id = "main"
@@ -301,7 +301,7 @@ level_max = 0
 # [[worker.mooglemail.additional_worlds]]
 # 可选：额外邮箱的游戏世界，只能是 main 或 isekai。
 # world_id = "isekai"
-# 可选：额外世界的持久化邮箱标识，必须在全部 world 中唯一。
+# 可选：额外世界的持久化邮箱标识；启用邮件时必须等于 mooglemail:<world_id>。
 # mailbox_key = "mooglemail:isekai"
 # 可选：额外世界允许读取详情的发件人列表；空数组表示不允许读取任何详情。
 # sender_allowlist = []

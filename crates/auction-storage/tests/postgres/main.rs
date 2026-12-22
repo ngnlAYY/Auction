@@ -14,6 +14,7 @@ mod admin_auctions;
 mod admin_runtime_commands;
 mod alert_entry_equivalence;
 mod alert_plans;
+mod asset_locks;
 mod asset_reconciliation;
 mod auction_write_queue;
 mod audit_list_plans;

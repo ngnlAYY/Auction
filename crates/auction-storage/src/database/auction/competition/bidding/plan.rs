@@ -94,7 +94,7 @@ impl PostgresCompetitionTransaction {
             &mut self.transaction,
             plan.final_lot.lot_id.as_uuid(),
             occurred_at,
-            self.notifications.as_ref(),
+            &self.notifications,
             self.public_base_url.as_deref(),
             self.mail_templates.as_ref(),
         )

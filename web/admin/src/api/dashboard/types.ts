@@ -187,7 +187,6 @@ const AdminDeliveryWaterSchema = strictStruct({
   manual_reconcile: integer,
   oldest_pending_age_seconds: integer,
   oldest_manual_reconcile_age_seconds: integer,
-  last_update_at: requiredNullable(v.string()),
 });
 
 export const AdminDeliveryDataSchema = strictStruct({

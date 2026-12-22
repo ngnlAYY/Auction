@@ -123,7 +123,6 @@ pub struct OperationsAlertDeliverySnapshot {
     /// 已领取（claimed/sending）的投递数量；用于识别领取后没有推进的队列延迟。
     pub claimed: i64,
     pub oldest_claimed_age_seconds: i64,
-    pub last_update_at: Option<Timestamp>,
 }
 
 /// Settlement fulfillment source 快照。

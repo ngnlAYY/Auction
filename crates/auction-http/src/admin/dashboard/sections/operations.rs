@@ -160,7 +160,6 @@ pub(crate) fn map_delivery(
                 "manual_reconcile": snapshot.manual_reconcile,
                 "oldest_pending_age_seconds": snapshot.oldest_pending_age_seconds,
                 "oldest_manual_reconcile_age_seconds": snapshot.oldest_manual_reconcile_age_seconds,
-                "last_update_at": snapshot.last_update_at.map(timestamp),
             },
         })),
     }
@@ -554,7 +553,6 @@ mod tests {
                 oldest_returned_mail_age_seconds: 0,
                 claimed: 0,
                 oldest_claimed_age_seconds: 0,
-                last_update_at: None,
             },
             Some(&policy),
         );
@@ -570,7 +568,6 @@ mod tests {
                 oldest_returned_mail_age_seconds: 0,
                 claimed: 0,
                 oldest_claimed_age_seconds: 0,
-                last_update_at: None,
             },
             Some(&policy),
         );

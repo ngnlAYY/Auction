@@ -107,6 +107,9 @@ async fn run_service(
             switches.clone(),
         ))
     });
+    for warning in config.public_security_warnings() {
+        tracing::warn!("{warning}");
+    }
     // 订阅信号后也必须轮询启动等待；取消时 listener 与未完成装配一起释放，已建后台任务由 TaskGuard 回收。
     let (listener, state, heartbeat, realtime_relay, refresh_tasks) = tokio::select! {
         biased;

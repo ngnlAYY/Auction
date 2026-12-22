@@ -273,7 +273,6 @@ fn quiet_snapshot() -> OperationsAlertSnapshot {
             oldest_claimed_age_seconds: 0,
             oldest_manual_reconcile_age_seconds: 0,
             oldest_returned_mail_age_seconds: 0,
-            last_update_at: None,
         }),
         ..OperationsAlertSnapshot::default()
     }
@@ -399,7 +398,6 @@ fn new_sources_alert_only_after_their_threshold() {
             oldest_claimed_age_seconds: age,
             oldest_manual_reconcile_age_seconds: 0,
             oldest_returned_mail_age_seconds: 0,
-            last_update_at: None,
         });
         evaluate_snapshot(&candidate, &policy())
             .expect("可评估")

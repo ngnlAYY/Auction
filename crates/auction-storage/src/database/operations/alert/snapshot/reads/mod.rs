@@ -11,7 +11,7 @@ use crate::database::DatabaseStore;
 mod accounts;
 pub(super) mod fulfillment;
 mod operations;
-mod settlement;
+pub(super) mod settlement;
 
 use self::accounts::{credential_snapshot, forum_snapshot, mail_snapshot, notification_snapshot};
 use self::fulfillment::fulfillment_snapshot;

@@ -326,6 +326,14 @@ pub(crate) fn validate_mooglemail_world(
     if !World::is_code(world_id) {
         return Err(ConfigError::InvalidMoogleMailConfig("world_id 只能是 main 或 isekai"));
     }
+    // 退件来源校验、内部履约冲突门、轮询读取与 SLI 快照都按 `mooglemail:<world_id>` 关联入站邮件；
+    // 其他键会让寄回履约被阻断、SLI 快照整体报错，因此在启动前拒绝（不变量 6）。
+    // 邮件关闭时不轮询也不写入站邮件，沿用原校验，避免未装配 gateway 的旧部署升级后无法启动。
+    if gateway_enabled && mailbox_key.strip_prefix("mooglemail:") != Some(world_id) {
+        return Err(ConfigError::InvalidMoogleMailConfig(
+            "mailbox_key 必须等于 mooglemail:<world_id>（mooglemail:main 或 mooglemail:isekai）",
+        ));
+    }
     if sender_allowlist.len() > 1000 {
         return Err(ConfigError::InvalidMoogleMailConfig("sender_allowlist 最多 1000 项"));
     }
@@ -367,6 +375,38 @@ mod tests {
             Err(ConfigError::InvalidMoogleMailConfig(reason))
                 if reason.contains("diagnostics.directory")
         );
+    }
+
+    /// 入站邮件按 `mooglemail:<world_id>` 关联，启用邮件时顶层与额外世界都不接受其他键。
+    #[test]
+    fn enabled_mail_requires_the_canonical_mailbox_key_of_its_world() {
+        let config = |enabled, main: &str, isekai: &str| MoogleMailWorkerConfig {
+            enabled,
+            world_id: "main".to_owned(),
+            mailbox_key: main.to_owned(),
+            additional_worlds: vec![crate::settings::MoogleMailWorldConfig {
+                world_id: "isekai".to_owned(),
+                mailbox_key: isekai.to_owned(),
+                sender_allowlist: Vec::new(),
+                sender_allowlist_disabled: false,
+            }],
+            ..MoogleMailWorkerConfig::default()
+        };
+        let canonical = config(true, "mooglemail:main", "mooglemail:isekai");
+        assert!(validate_mooglemail_worker(&canonical).is_ok());
+        for (main, isekai) in [
+            ("custom-main", "mooglemail:isekai"),
+            ("mooglemail:main", "custom-isekai"),
+            ("mooglemail:isekai", "mooglemail:main"),
+        ] {
+            assert_matches!(
+                validate_mooglemail_worker(&config(true, main, isekai)),
+                Err(ConfigError::InvalidMoogleMailConfig(message))
+                    if message.contains("mooglemail:<world_id>")
+            );
+        }
+        // 邮件关闭时不写入站邮件，旧部署的自定义键不阻止启动。
+        assert!(validate_mooglemail_worker(&config(false, "custom", "other")).is_ok());
     }
 
     #[test]

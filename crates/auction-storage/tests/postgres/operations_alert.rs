@@ -10,8 +10,8 @@ use auction_application::admin::AdminMailReader;
 use auction_application::forum::ForumReplyStore;
 use auction_application::operations::{
     OperationsAlertClaimRequest, OperationsAlertCollectionOverdueRead, OperationsAlertConsole,
-    OperationsAlertKind, OperationsAlertSource, OperationsAlertSourceReader, OperationsAlertStore,
-    OperationsAlertTarget, evaluate_snapshot,
+    OperationsAlertDispatchErrorCode, OperationsAlertKind, OperationsAlertSource,
+    OperationsAlertSourceReader, OperationsAlertStore, OperationsAlertTarget, evaluate_snapshot,
 };
 use auction_storage::postgres_expected_migration_version;
 use auction_time::Timestamp;
@@ -1657,6 +1657,65 @@ async fn postgres_operations_alert_new_batch_counts_created_once_and_reclaim_doe
         .expect("租约到期的批次必须可重新领取");
     assert_eq!(reclaimed.delivery_id, first.delivery_id);
     assert_eq!(counter.created.lock().expect("计数锁").len(), 1);
+}
+
+/// 摘要批次待重试期间收件人变更：旧批次确定未发出而终结，其中的已恢复项必须归还，
+/// 由紧接着生成的新摘要重新包含。以运行账号执行。
+#[tokio::test]
+async fn postgres_operations_alert_recipient_change_returns_resolved_items_to_the_next_digest() {
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
+    let pool = admin.postgres_pool();
+    sqlx::query(
+        "INSERT INTO public.operations_alert_signals
+            (fingerprint, kind, scope, source, active, first_seen_at, last_seen_at, resolved_at,
+             count_value, age_seconds, state_version)
+         VALUES (decode(repeat('2b', 32), 'hex'), 'queue_latency', 'delivery', 'delivery', false,
+                 now() - interval '1 hour', now() - interval '1 minute',
+                 now() - interval '1 minute', 1, 5, 2)",
+    )
+    .run(pool, "写入已恢复的摘要 signal")
+    .await;
+    let request = |recipient: &str, now: Timestamp| OperationsAlertClaimRequest {
+        target: OperationsAlertTarget {
+            world_id: "main".to_owned(),
+            recipient: recipient.to_owned(),
+        },
+        now,
+        lease_until: now + auction_time::Duration::seconds(120),
+        max_items: 20,
+        max_body_bytes: 4_096,
+    };
+    let now = Timestamp::now();
+    let first = service
+        .claim_due_batch(request("operator", now))
+        .await
+        .expect("领取摘要")
+        .expect("已恢复项应生成摘要");
+    assert!(first.summary.contains("已恢复：queue_latency"), "{}", first.summary);
+    let first_batch = first.batch_id;
+    service
+        .mark_claim_failed(
+            first,
+            OperationsAlertDispatchErrorCode::Persistence,
+            Duration::from_secs(1),
+        )
+        .await
+        .expect("记录可重试失败");
+
+    let second = service
+        .claim_due_batch(request("operator-next", now + auction_time::Duration::seconds(120)))
+        .await
+        .expect("收件人变更后领取")
+        .expect("归还的已恢复项应进入新摘要");
+    assert_ne!(second.batch_id, first_batch);
+    assert!(second.summary.contains("已恢复：queue_latency"), "{}", second.summary);
+    let (status, error_code): (String, String) = sqlx::query_as(
+        "SELECT status, delivery_error_code FROM public.operations_alert_batches WHERE id = $1",
+    )
+    .bind(first_batch)
+    .one(pool, "读取旧批次")
+    .await;
+    assert_eq!((status.as_str(), error_code.as_str()), ("failed", "dependency_mismatch"));
 }
 
 /// 写入一条到期的 Take 结果未知信号（session_changed 原因，摘要约 325 字节，超过 256 的正文下限）

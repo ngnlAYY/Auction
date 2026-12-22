@@ -31,7 +31,7 @@ impl MailDeliveryEnqueuer for DatabaseStore {
     ) -> auction_application::core::ApplicationFuture<'_, MailDeliveryResult> {
         Box::pin(async move {
             validate_command(&command)?;
-            enqueue_postgres(self.pool(), &command, self.notification_metrics())
+            enqueue_postgres(self.pool(), &command, self.notification_metrics().as_ref())
                 .await
                 .map_err(ApplicationError::from)
         })
@@ -59,9 +59,14 @@ impl MailDeliveryEnqueuer for DatabaseStore {
                 )
                 .into());
             }
-            enqueue_within_limit_postgres(self.pool(), &command, limit, self.notification_metrics())
-                .await
-                .map_err(ApplicationError::from)
+            enqueue_within_limit_postgres(
+                self.pool(),
+                &command,
+                limit,
+                self.notification_metrics().as_ref(),
+            )
+            .await
+            .map_err(ApplicationError::from)
         })
     }
 
@@ -94,7 +99,7 @@ impl MailDeliveryEnqueuer for DatabaseStore {
                 )
                 .into());
             }
-            prepare_postgres(self.pool(), &command, self.notification_metrics())
+            prepare_postgres(self.pool(), &command, self.notification_metrics().as_ref())
                 .await
                 .map_err(ApplicationError::from)
         })
