@@ -58,6 +58,7 @@ fn returned_mail(sender: &str, subject: &str) -> MailMessage {
             external_equipment_id: EQUIPMENT_ID.to_owned(),
             key: EquipmentKey::new("0123456789").unwrap(),
         }],
+        other_asset_count: 0,
         returnable: true,
         claimable: true,
         content_digest: [9; 32],

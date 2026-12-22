@@ -38,6 +38,10 @@ auction_domain::closed_enum! {
         /// 收件目标在新赛季开始前拒收装备。
         SeasonIntakeClosed => "season_intake_closed",
         TradeableRequired => "tradeable_required",
+        /// 发件账号在录入事务内处于黑名单。
+        SellerBlacklisted => "seller_blacklisted",
+        /// 世界当前没有接收投稿的场次（如唯一的 Draft 已取消且未建立后继）。
+        IntakeUnavailable => "auction_intake_unavailable",
     }
 }
 
@@ -70,6 +74,8 @@ mod tests {
                 "attributes_invalid",
                 "season_intake_closed",
                 "tradeable_required",
+                "seller_blacklisted",
+                "auction_intake_unavailable",
             ]
         );
     }

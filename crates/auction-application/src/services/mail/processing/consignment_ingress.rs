@@ -98,6 +98,7 @@ fn unparsed_candidate_message(
         credits: 0,
         cod: 0,
         attachments: Vec::new(),
+        other_asset_count: 0,
         returnable: false,
         claimable: false,
         content_digest: candidate.body_digest,

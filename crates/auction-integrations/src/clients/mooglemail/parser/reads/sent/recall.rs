@@ -109,6 +109,10 @@ impl MoogleMailParser {
             });
         }
         let assets = parse_detail_asset_manifest(&document, world)?;
+        // Bot 只寄出装备与 Credits；已发邮件出现其他资产时不得召回。
+        if !assets.other_assets.is_empty() {
+            return Err(drift());
+        }
         Ok(MoogleMailSentRecallState {
             token,
             recipient: fields.recipient,

@@ -12,7 +12,7 @@ use crate::database::auction::competition::{
     PostgresCompetitionTransaction, is_equipment_busy_error, map_sql_error,
 };
 use crate::database::auction::intake_target;
-use crate::database::mail::delivery::disposition::has_return_intent;
+use crate::database::mail::delivery::disposition::refuse_scheduled_return;
 use crate::database::mail::intake::failed;
 
 pub(super) async fn add_mail_auction_intake_inner(
@@ -51,17 +51,13 @@ pub(super) async fn add_mail_auction_intake_inner(
         return Err(CompetitionTransactionError::Conflict);
     }
     // 退回与录入共享 world 锁；已安排退回的邮件不能在重试中重新成为可拍卖资产。
-    if has_return_intent(transaction, &write.world_id, &write.external_mail_id)
-        .await
-        .map_err(map_sql_error)?
-    {
-        return Err(CompetitionTransactionError::Conflict);
-    }
+    refuse_scheduled_return(transaction, &write.world_id, &write.external_mail_id).await?;
 
+    // 世界存在但没有收件目标是确定性业务状态（如 Draft 被取消），不与世界缺失的 NotFound 混用。
     let target = intake_target::lock(transaction, &write.world_id)
         .await
         .map_err(map_sql_error)?
-        .ok_or(CompetitionTransactionError::NotFound)?;
+        .ok_or(CompetitionTransactionError::AdminIntakeUnavailable)?;
     if !target.is_consistent(&write.world_id) || write.now < write.received_at {
         return Err(CompetitionTransactionError::Conflict);
     }
@@ -86,7 +82,7 @@ pub(super) async fn add_mail_auction_intake_inner(
     .await
     .map_err(map_sql_error)?;
     if player_status.as_deref() == Some("blacklisted") {
-        return Err(CompetitionTransactionError::Conflict);
+        return Err(CompetitionTransactionError::AdminIntakeSellerBlacklisted);
     }
 
     let existing_submission = sqlx::query_scalar::<_, Uuid>(

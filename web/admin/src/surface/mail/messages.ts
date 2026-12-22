@@ -26,6 +26,8 @@ const PROCESSING_CODE_MESSAGES: Readonly<Record<string, () => string>> = {
   start_price_attachment_not_found: () => t("admin-mail-reason-price-attachment"),
   season_intake_closed: () => t("admin-mail-reason-season-intake-closed"),
   auction_equipment_conflict: () => t("admin-mail-reason-equipment-conflict"),
+  seller_blacklisted: () => t("admin-mail-reason-seller-blacklisted"),
+  auction_intake_unavailable: () => t("admin-mail-reason-intake-unavailable"),
 };
 
 /** 显示已有处理决定与业务原因；未知代码保留原值，不推测失败原因。 */

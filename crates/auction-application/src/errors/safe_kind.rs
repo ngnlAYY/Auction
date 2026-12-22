@@ -66,6 +66,7 @@ impl DiagnosticError for ApplicationError {
                 | CompetitionTransactionError::IntakeClosed
                 | CompetitionTransactionError::AdminIntakeSellerBlacklisted
                 | CompetitionTransactionError::AdminIntakeEquipmentConflict
+                | CompetitionTransactionError::MailReturnScheduled { .. }
                 | CompetitionTransactionError::EquipmentHeld
                 | CompetitionTransactionError::StaleState
                 | CompetitionTransactionError::InvalidState

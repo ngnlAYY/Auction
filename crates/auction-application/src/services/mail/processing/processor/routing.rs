@@ -587,6 +587,7 @@ mod tests {
             credits: 0,
             cod: 0,
             attachments: Vec::new(),
+            other_asset_count: 0,
             returnable: true,
             claimable: true,
             content_digest: [7; 32],

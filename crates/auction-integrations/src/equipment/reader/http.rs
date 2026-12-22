@@ -315,7 +315,9 @@ async fn exchange(
             body: Some(std::mem::take(&mut body.0)),
         });
     }
-    if status.is_server_error() {
+    // 403 可能来自前置防护或账号临时受限，不能证明装备无效；与服务端错误同归暂时不可用，避免把
+    // 临时状态变成不可逆的退件。真正永久的 403 由操作员以 `mail skip-message` 收口。
+    if status.is_server_error() || status == reqwest::StatusCode::FORBIDDEN {
         return Err(EquipmentFetchFailure {
             category: MailEquipmentDiagnosticCategory::ServerError,
             status: Some(status.as_u16()),

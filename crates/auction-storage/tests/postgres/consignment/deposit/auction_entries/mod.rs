@@ -5,3 +5,4 @@ mod entries;
 mod fixtures;
 mod locks;
 mod recovery;
+mod refusals;

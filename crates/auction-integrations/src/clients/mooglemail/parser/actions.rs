@@ -4,15 +4,17 @@ use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world
 use auction_application::mail::{
     MoogleMailboxInboxAssets, MoogleMailboxReturnTake, MoogleMailboxReturnTakeIdentity,
 };
+use auction_application::settlement::SYSTEM_RETURN_SENDER;
 use scraper::Html;
 
 use super::{
-    MoogleMailActionState, MoogleMailMessage, MoogleMailParser, MoogleMailSummary,
-    RETURNED_SUFFIX_END, RETURNED_SUFFIX_PREFIX, action_proof_error, canonical_mail_body,
-    detail_error, has_result_message, mail_frame, parse_detail_actions,
+    MAX_MESSAGE_TEXT_BYTES, MoogleMailActionState, MoogleMailMessage, MoogleMailParser,
+    MoogleMailSummary, RETURNED_SUFFIX_END, RETURNED_SUFFIX_PREFIX, action_proof_error,
+    canonical_mail_body, detail_error, has_result_message, mail_frame, parse_detail_actions,
     parse_detail_asset_manifest, parse_detail_assets, parse_detail_fields,
     parse_terminal_empty_detail, parse_token, prove_returned_take_receipts,
-    prove_take_identity_and_receipts, read_selector, unique_element, valid_message_body,
+    prove_take_identity_and_receipts, read_detail_fields, read_selector, unique_element,
+    valid_message_body,
 };
 use crate::clients::mooglemail::protocol::valid_opaque_id;
 use crate::clients::mooglemail::{
@@ -27,6 +29,26 @@ impl MoogleMailParser {
         &self,
         document: &[u8],
         summary: &MoogleMailSummary,
+    ) -> Result<MoogleMailMessage, MoogleMailError> {
+        self.parse_detail_with(document, summary, false)
+    }
+
+    /// 解析非寄售形状的收件详情：玩家来信的其他资产与不合规文本保留在 envelope 中，交业务层整封
+    /// 退回或单封隔离，不让一封信停住整页。页面结构与系统发件人（结算退件）仍按严格规则失败关闭
+    /// （不变量 6）。
+    pub(crate) fn parse_player_detail(
+        &self,
+        document: &[u8],
+        summary: &MoogleMailSummary,
+    ) -> Result<MoogleMailMessage, MoogleMailError> {
+        self.parse_detail_with(document, summary, true)
+    }
+
+    fn parse_detail_with(
+        &self,
+        document: &[u8],
+        summary: &MoogleMailSummary,
+        player_content_allowed: bool,
     ) -> Result<MoogleMailMessage, MoogleMailError> {
         if !summary.validate() {
             return Err(detail_error(summary.world, MoogleMailErrorCategory::Configuration));
@@ -49,17 +71,18 @@ impl MoogleMailParser {
         let operation = MoogleMailOperation::Detail;
         let (envelope, form, _) = mail_frame(&document, operation, summary.world)?;
         // 列表显示名可能被服务端截断，不能据此拒绝详情中的完整发件人或重建业务身份。
-        let fields = parse_detail_fields(form, summary.world)?;
+        let fields = read_detail_fields(form, summary.world, operation)?;
         let textarea_selector =
             read_selector!("textarea", MoogleMailOperation::Detail, summary.world)?;
         let textarea = unique_element(form.select(textarea_selector), operation, summary.world)?;
         let body = textarea.text().collect::<String>();
-        if !valid_message_body(&body) {
+        if body.len() > MAX_MESSAGE_TEXT_BYTES {
             return Err(detail_error(summary.world, MoogleMailErrorCategory::ProtocolDrift));
         }
         let assets = parse_detail_assets(&document, &body, summary.world)?;
         let (returnable, claimable) = parse_detail_actions(envelope, summary.world)?;
-        let has_assets = !assets.attachments.is_empty() || assets.credits > 0;
+        let has_assets =
+            !assets.attachments.is_empty() || assets.credits > 0 || !assets.other_assets.is_empty();
         if claimable != has_assets {
             return Err(detail_error(summary.world, MoogleMailErrorCategory::ProtocolDrift));
         }
@@ -73,10 +96,16 @@ impl MoogleMailParser {
             credits: assets.credits,
             cod: assets.cod,
             attachments: assets.attachments,
+            other_assets: assets.other_assets,
             returnable,
             claimable,
         };
-        if !message.validate() {
+        let accepted = if player_content_allowed && message.sender != SYSTEM_RETURN_SENDER {
+            message.validate_structure()
+        } else {
+            message.validate() && message.other_assets.is_empty()
+        };
+        if !accepted {
             return Err(detail_error(summary.world, MoogleMailErrorCategory::ProtocolDrift));
         }
         Ok(message)
@@ -113,7 +142,13 @@ impl MoogleMailParser {
         }
         let assets = parse_detail_asset_manifest(&document, world)?;
         let (returnable, claimable) = parse_detail_actions(envelope, world)?;
-        let has_assets = !assets.equipment_ids.is_empty() || assets.credits > 0;
+        // 系统退件只会带回本系统寄出的装备与 Credits；出现其他资产时不能当作可处置的退件。
+        if !assets.other_assets.is_empty() && fields.sender == SYSTEM_RETURN_SENDER {
+            return Err(detail_error(world, MoogleMailErrorCategory::ProtocolDrift));
+        }
+        let has_assets = !assets.equipment_ids.is_empty()
+            || assets.credits > 0
+            || !assets.other_assets.is_empty();
         if claimable != has_assets {
             return Err(detail_error(world, MoogleMailErrorCategory::ProtocolDrift));
         }
@@ -126,6 +161,7 @@ impl MoogleMailParser {
             equipment_ids: assets.equipment_ids,
             credits: assets.credits,
             cod: assets.cod,
+            other_assets: assets.other_assets,
             attachment_count: assets.entry_count,
             returnable,
             claimable,
@@ -312,6 +348,11 @@ fn returned_receipt_matches(
     let mut expected_equipment_ids = before.equipment_ids.iter().collect::<Vec<_>>();
     actual_equipment_ids.sort_unstable();
     expected_equipment_ids.sort_unstable();
+    // 其他资产没有稳定 ID，按规范化文本逐条比较；条目数仍与原清单一起核对。
+    let mut actual_other_assets = assets.other_assets.iter().collect::<Vec<_>>();
+    let mut expected_other_assets = before.other_assets.iter().collect::<Vec<_>>();
+    actual_other_assets.sort_unstable();
+    expected_other_assets.sort_unstable();
     // 与 `prove_returned_take_receipts` 同口径：退件正文是原正文（含其自身尾部换行）后接系统
     // 后缀，所以先剥掉末尾后缀，再把原正文部分去尾部空白后与规范化的原正文比较；CRLF 与
     // textarea 尾部空白都不改变结论。
@@ -329,7 +370,8 @@ fn returned_receipt_matches(
         && assets.credits == before.credits
         && assets.cod == before.cod
         && assets.entry_count == before.attachment_count
-        && actual_equipment_ids == expected_equipment_ids)
+        && actual_equipment_ids == expected_equipment_ids
+        && actual_other_assets == expected_other_assets)
 }
 
 #[cfg(test)]
@@ -481,5 +523,46 @@ mod tests {
             MoogleMailboxReturnTake::Present { claimable: false, .. },
             "仍挂资产但没有领取入口时如实报告不可领取"
         );
+    }
+
+    /// 整封退回的回执要逐条带回其他资产：条目文本相同才算证明，数量相同但内容不同不算。
+    #[test]
+    fn return_receipt_requires_the_same_other_assets() {
+        const DETAIL: &str =
+            include_str!("../../../../tests/fixtures/mooglemail/consign-detail-main-single.html");
+        let with_asset = |asset: &str| {
+            let entry = "onmouseout=\"equips.unset()\">Fixture Blade</div></div><div></div></div>";
+            DETAIL
+                .replacen(entry, &format!("{entry}<div><div>{asset}</div><div></div></div>"), 1)
+                .replacen("var attach_count = 1;", "var attach_count = 2;", 1)
+        };
+        let before = MoogleMailParser
+            .parse_action_state(with_asset("3 Hath").as_bytes(), MoogleMailWorld::Main)
+            .expect("写前详情");
+        assert_eq!((before.attachment_count, before.other_assets.len()), (2, 1));
+        let receipt = |asset: &str| {
+            with_asset(asset)
+                .replacen("value=\"FixtureBot\"", "value=\"RECIPIENT\"", 1)
+                .replacen("value=\"FixtureSeller\"", "value=\"MoogleMail\"", 1)
+                .replacen("value=\"RECIPIENT\"", "value=\"FixtureSeller\"", 1)
+                .replacen("value=\"consign\"", "value=\"[RTS] consign\"", 1)
+                .replacen(
+                    "</textarea>",
+                    "\n\nThis message was returned from FixtureBot, kupo!</textarea>",
+                    1,
+                )
+                .replacen("onclick=\"mooglemail.return_mail()\"", "", 1)
+                .replacen("onclick=\"mooglemail.remove_attachment(0)\"", "", 1)
+        };
+        let prove = |asset: &str| {
+            MoogleMailParser.prove_return_completed(
+                &before,
+                receipt(asset).as_bytes(),
+                MoogleMailWorld::Main,
+                "900004",
+            )
+        };
+        assert!(prove("3 Hath").is_ok());
+        assert!(prove("2 Hath").is_err());
     }
 }

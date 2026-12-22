@@ -1,6 +1,7 @@
 //! MoogleMail 远端消息到 Worker poll envelope 的安全字段映射。
 
 use auction_application::mail::MailDisplaySnapshot;
+use auction_application::settlement::SYSTEM_RETURN_SENDER;
 use auction_domain::World;
 use auction_integrations::mooglemail::{
     MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation, MoogleMailPageMessage,
@@ -56,6 +57,8 @@ pub(super) fn map_mooglemail_message(
     let cod = message.cod;
     let returnable = message.returnable;
     let claimable = message.claimable;
+    // 系统发件人的来信可能是结算退件，隔离会静默吞掉资产事实；转换失败仍整页失败关闭（不变量 6）。
+    let system_sender = message.sender == SYSTEM_RETURN_SENDER;
     // 转换失败前冻结身份摘要；正文、发件人与附件 key 不进入隔离记录。
     let summary = EnvelopeSummary {
         external_mail_id: external_mail_id.clone(),
@@ -69,7 +72,8 @@ pub(super) fn map_mooglemail_message(
         Err(error)
             if !error.temporary
                 && error.category == MoogleMailErrorCategory::ProtocolDrift
-                && consignment_candidate.is_none() =>
+                && consignment_candidate.is_none()
+                && !system_sender =>
         {
             return summary.quarantine();
         }
@@ -238,6 +242,7 @@ mod tests {
             credits: 0,
             cod: 0,
             attachments: Vec::new(),
+            other_assets: Vec::new(),
             returnable: true,
             claimable: true,
         }
@@ -273,6 +278,35 @@ mod tests {
             .is_err(),
             "不可持久化的身份不能被隔离越过"
         );
+    }
+
+    /// 空主题、超过 64 KiB 的正文、首尾空白主题与控制字符都只隔离这一封；系统发件人的同样来信可能是
+    /// 结算退件，仍整页失败关闭（不变量 6）。
+    #[test]
+    fn irregular_player_text_is_quarantined_but_system_mail_fails_closed() {
+        for (subject, body) in [
+            ("", "body".to_owned()),
+            ("auction", "a".repeat(64 * 1024 + 1)),
+            ("\u{3000}auction\u{a0}", "body".to_owned()),
+            ("auction", "bo\u{1}dy".to_owned()),
+        ] {
+            let map = |sender: &str| {
+                let message = MoogleMailMessage {
+                    sender: sender.to_owned(),
+                    subject: subject.to_owned(),
+                    body: body.clone(),
+                    ..envelope("1004")
+                };
+                map_mooglemail_message(
+                    MoogleMailPageMessage::Legacy(message),
+                    "mailbox-main".to_owned(),
+                )
+            };
+            let mapped = map("Player").expect("不合规玩家文本只隔离单封");
+            assert_eq!(mapped.quarantine, Some(MailPollQuarantine::EnvelopeProtocolDrift));
+            assert!(mapped.business.is_none() && mapped.subject.is_empty());
+            assert!(map("MoogleMail").is_err(), "{subject:?}");
+        }
     }
 
     /// 不变量 4：人工跳过只产生隔离消息，没有业务 envelope、候选或发件人，摘要非零且确定。

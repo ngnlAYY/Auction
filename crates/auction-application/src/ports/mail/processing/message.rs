@@ -50,6 +50,8 @@ pub struct MailMessage {
     pub credits: i64,
     pub cod: i64,
     pub attachments: Vec<MailEquipmentAttachment>,
+    /// 道具、材料、Hath 等既非装备也非 Credits 的附件条目数；只用于整封退回，不进入录入或领取。
+    pub other_asset_count: usize,
     pub returnable: bool,
     pub claimable: bool,
     pub content_digest: [u8; 32],
@@ -66,6 +68,7 @@ auction_domain::redacted_debug!(MailMessage |v| {
     credits,
     cod,
     "attachment_count" => v.attachments.len(),
+    other_asset_count,
     returnable,
     claimable,
     content_digest,
@@ -97,7 +100,10 @@ impl MailMessage {
             || self.credits < 0
             || self.cod < 0
             || self.content_digest == [0; 32]
-            || self.attachments.is_empty() && self.cod > 0 && self.credits == 0
+            || self.attachments.is_empty()
+                && self.other_asset_count == 0
+                && self.cod > 0
+                && self.credits == 0
             || self.attachments.len() > 1000
         {
             return Err(MailProcessingError::InvalidMessage);
@@ -145,6 +151,7 @@ impl MailMessage {
                 .iter()
                 .map(MailEquipmentAttachment::duplicate_for_retry)
                 .collect(),
+            other_asset_count: self.other_asset_count,
             returnable: self.returnable,
             claimable: self.claimable,
             content_digest: self.content_digest,
@@ -276,6 +283,7 @@ mod tests {
                     key: EquipmentKey::new("0123456789").expect("固定装备 key"),
                 })
                 .collect(),
+            other_asset_count: 0,
             returnable: true,
             claimable: true,
             content_digest: [7; 32],

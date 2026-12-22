@@ -67,6 +67,9 @@ enum IntakeRefusal {
     IntakeClosed,
     EquipmentHeld,
     EquipmentLockUnavailable,
+    SellerBlacklisted,
+    IntakeUnavailable,
+    ReturnScheduled(Option<EquipmentRejectionReason>),
 }
 
 struct RefusingAuctions(IntakeRefusal);
@@ -91,6 +94,13 @@ impl MailAuctionIntakePort for RefusingAuctions {
             IntakeRefusal::EquipmentHeld => CompetitionTransactionError::EquipmentHeld,
             IntakeRefusal::EquipmentLockUnavailable => {
                 CompetitionTransactionError::EquipmentLockUnavailable
+            }
+            IntakeRefusal::SellerBlacklisted => {
+                CompetitionTransactionError::AdminIntakeSellerBlacklisted
+            }
+            IntakeRefusal::IntakeUnavailable => CompetitionTransactionError::AdminIntakeUnavailable,
+            IntakeRefusal::ReturnScheduled(reason) => {
+                CompetitionTransactionError::MailReturnScheduled { reason }
             }
         };
         Box::pin(async move { Err(ApplicationError::CompetitionTransaction(error)) })
@@ -180,6 +190,7 @@ fn process_result<A: MailAuctionIntakePort + 'static>(
             external_equipment_id: "900000001".to_owned(),
             key: EquipmentKey::new("34c20d12dc").unwrap(),
         }],
+        other_asset_count: 0,
         returnable: true,
         claimable: true,
         content_digest: [9; 32],
@@ -222,6 +233,24 @@ fn closed_season_intake_is_rejected_and_returned_instead_of_retried_forever() {
         process(Equipment { invalid_source: false }, RefusingAuctions(IntakeRefusal::IntakeClosed));
     assert_eq!(decision.metadata["reason_code"], "season_intake_closed");
     assert_rejected_with(&decision, &commands, EquipmentRejectionReason::SeasonIntakeClosed);
+}
+
+/// 黑名单与没有收件场次都整封退回并说明；已安排退回的重放沿用冻结原因，没有说明信时只给通用原因。
+#[test]
+fn deterministic_intake_refusals_are_returned_instead_of_stopping_the_cursor() {
+    for (refusal, reason) in [
+        (IntakeRefusal::SellerBlacklisted, EquipmentRejectionReason::SellerBlacklisted),
+        (IntakeRefusal::IntakeUnavailable, EquipmentRejectionReason::IntakeUnavailable),
+        (
+            IntakeRefusal::ReturnScheduled(Some(EquipmentRejectionReason::SeasonIntakeClosed)),
+            EquipmentRejectionReason::SeasonIntakeClosed,
+        ),
+        (IntakeRefusal::ReturnScheduled(None), EquipmentRejectionReason::Unverified),
+    ] {
+        let (decision, commands) =
+            process(Equipment { invalid_source: false }, RefusingAuctions(refusal));
+        assert_rejected_with(&decision, &commands, reason);
+    }
 }
 
 #[test]

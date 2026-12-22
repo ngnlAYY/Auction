@@ -123,7 +123,8 @@ pub fn into_application_message(
             key,
         });
     }
-    Ok(auction_application::mail::MailMessage {
+    let world = message.world;
+    let business = auction_application::mail::MailMessage {
         mailbox_key,
         external_mail_id: message.external_mail_id,
         world_id,
@@ -134,8 +135,26 @@ pub fn into_application_message(
         credits: message.credits,
         cod: message.cod,
         attachments: application_attachments,
+        other_asset_count: message.other_assets.len(),
         returnable: message.returnable,
         claimable: message.claimable,
         content_digest,
-    })
+    };
+    // 应用边界更窄（主题非空、正文不超过 64 KiB）：在转换处就判为无法映射，由 Worker 单封隔离；
+    // 留到批次校验才发现会让整页失败。
+    business.validate().map_err(auction_application::core::ApplicationError::from).map_err(
+        safe_diagnostics::warn_map_world(
+            "mooglemail_read",
+            "validate_application_message",
+            world.as_str(),
+            || {
+                MoogleMailError::terminal(
+                    MoogleMailOperation::Detail,
+                    world,
+                    MoogleMailErrorCategory::ProtocolDrift,
+                )
+            },
+        ),
+    )?;
+    Ok(business)
 }

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use auction_time::Timestamp;
 use sha2::{Digest, Sha256};
 
-use super::MAX_SUMMARY_SUBJECT_BYTES;
+use super::{MAX_MESSAGE_TEXT_BYTES, MAX_SUMMARY_SUBJECT_BYTES};
 use crate::clients::mooglemail::MoogleMailWorld;
 use crate::clients::mooglemail::parser::{valid_message_body, write_digest_string};
 use crate::clients::mooglemail::protocol::{
@@ -73,6 +73,8 @@ pub struct MoogleMailMessage {
     pub credits: i64,
     pub cod: i64,
     pub attachments: Vec<MoogleMailAttachment>,
+    /// 道具、材料、Hath 等既非装备也非 Credits 的附件文本；业务只据此整封退回。
+    pub other_assets: Vec<String>,
     pub returnable: bool,
     pub claimable: bool,
 }
@@ -89,6 +91,7 @@ pub struct MoogleMailActionState {
     pub(crate) equipment_ids: Vec<String>,
     pub(crate) credits: i64,
     pub(crate) cod: i64,
+    pub(crate) other_assets: Vec<String>,
     pub(crate) attachment_count: usize,
     pub returnable: bool,
     pub claimable: bool,
@@ -103,6 +106,7 @@ auction_domain::redacted_debug!(MoogleMailActionState |v| {
     "equipment_count" => v.equipment_ids.len(),
     credits,
     cod,
+    "other_asset_count" => v.other_assets.len(),
     attachment_count,
     returnable,
     claimable,
@@ -144,6 +148,7 @@ auction_domain::redacted_debug!(MoogleMailMessage |v| {
     credits,
     cod,
     "attachment_count" => v.attachments.len(),
+    "other_asset_count" => v.other_assets.len(),
     returnable,
     claimable,
 });
@@ -152,14 +157,25 @@ impl MoogleMailMessage {
     /// 校验 envelope 的稳定字段、不变量和附件唯一性。
     #[must_use]
     pub fn validate(&self) -> bool {
+        valid_line(&self.subject, MAX_SUMMARY_SUBJECT_BYTES, true)
+            && valid_message_body(&self.body)
+            && self.validate_structure()
+    }
+
+    /// 校验除玩家可控文本字符集以外的全部字段：主题与正文只限长度，字符不合规由
+    /// `into_application_message` 判为无法映射，单封隔离而不停住整页。
+    pub(crate) fn validate_structure(&self) -> bool {
         if !valid_opaque_id(&self.external_mail_id)
             || self.received_at.timestamp_nanos_opt().is_none()
             || !valid_line(&self.sender, 256, false)
-            || !valid_line(&self.subject, MAX_SUMMARY_SUBJECT_BYTES, true)
-            || !valid_message_body(&self.body)
+            || self.subject.len() > MAX_SUMMARY_SUBJECT_BYTES
+            || self.body.len() > MAX_MESSAGE_TEXT_BYTES
             || self.credits < 0
             || self.cod < 0
-            || (self.cod > 0 && self.credits == 0 && self.attachments.is_empty())
+            || (self.cod > 0
+                && self.credits == 0
+                && self.attachments.is_empty()
+                && self.other_assets.is_empty())
         {
             return false;
         }
@@ -196,6 +212,15 @@ impl MoogleMailMessage {
         for attachment in attachments {
             write_digest_string(&mut digest, &attachment.equipment_id);
             digest.update(attachment.key.expose().as_bytes());
+        }
+        // 只在存在其他资产时追加，既有邮件的摘要不变，重放仍命中原命令。
+        if !self.other_assets.is_empty() {
+            write_digest_string(&mut digest, "other-assets");
+            let mut other_assets = self.other_assets.iter().collect::<Vec<_>>();
+            other_assets.sort_unstable();
+            for asset in other_assets {
+                write_digest_string(&mut digest, asset);
+            }
         }
         let bytes = digest.finalize();
         let mut result = [0_u8; 32];

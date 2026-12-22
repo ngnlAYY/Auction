@@ -89,7 +89,10 @@ pub(super) fn decision(
 }
 
 pub(super) fn has_user_assets(message: &MailMessage) -> bool {
-    !message.attachments.is_empty() || message.credits > 0 || message.cod > 0
+    !message.attachments.is_empty()
+        || message.credits > 0
+        || message.cod > 0
+        || message.other_asset_count > 0
 }
 
 pub(super) fn extract_login_key(body: &str) -> Result<MailLoginKey, &'static str> {
