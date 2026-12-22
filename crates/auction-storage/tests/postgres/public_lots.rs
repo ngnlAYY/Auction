@@ -139,7 +139,7 @@ async fn seed_auction_with_levels(
         LotRow {
             current_price: Some(50_000),
             effective_end_at: Some(deadline),
-            submission_id: Some(submission_id),
+            submission_id,
             ..LotRow::new(
                 stable_id(seed, &format!("lot-{index}")),
                 auction_id,

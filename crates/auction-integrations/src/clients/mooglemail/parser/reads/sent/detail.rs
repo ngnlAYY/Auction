@@ -52,7 +52,7 @@ impl MoogleMailParser {
         let document = Html::parse_document(source);
         let operation = MoogleMailOperation::SentDetail;
         parse_token_for_operation(&document, summary.world, operation)?;
-        let (envelope, form, pane) = mail_frame(&document, operation, summary.world)?;
+        let (_, form, pane) = mail_frame(&document, operation, summary.world)?;
         let fields = parse_detail_fields_for(form, summary.world, operation)?;
         // 列表收件人和标题都可能截断；仅用于绑定候选，详情必须保留完整身份。
         if !mail_recipient_is_list_projection(&summary.recipient, &fields.recipient)

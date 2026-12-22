@@ -128,7 +128,9 @@ test("conflicting_color_selections_and_extra_mailboxes_open_with_repair_controls
 });
 
 test("frozen_form_disables_the_weekly_time_controls", async () => {
-  const editor = renderEditor(await readEditorForm(defaultProjection()), true);
+  const projection = defaultProjection();
+  objectAt(projection.data.document, "operations.schedule").managed = true;
+  const editor = renderEditor(await readEditorForm(projection), true);
   for (const path of [
     "operations.schedule.preview_time",
     "operations.schedule.open_time",

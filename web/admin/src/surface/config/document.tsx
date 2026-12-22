@@ -173,9 +173,7 @@ export function RuntimeConfigDocument(): JSX.Element {
   });
   const enabledWorlds = createMemo(
     () =>
-      WORLDS.filter((world) =>
-        runtimeConfigFormBoolean(form(), `worlds.${world}.enabled`),
-      ).length,
+      WORLDS.filter((world) => runtimeConfigFormBoolean(form(), `worlds.${world}.enabled`)).length,
   );
   const equipmentFilterEnabled = createMemo(() =>
     runtimeConfigFormBoolean(form(), "equipment_filter.enabled"),
@@ -495,9 +493,7 @@ export function RuntimeConfigDocument(): JSX.Element {
                       />
                       <ConfirmActions
                         cancelLabel={t("common-cancel")}
-                        confirmLabel={
-                          busy() ? t("admin-action-working") : t("common-confirm")
-                        }
+                        confirmLabel={busy() ? t("admin-action-working") : t("common-confirm")}
                         onCancel={() => updateConfirmOpen.set(false)}
                         onConfirm={() => onConfirmUpdate()}
                         cancelDisabled={busy()}

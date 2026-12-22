@@ -7,12 +7,7 @@ import { completePayload } from "../../api/dashboard/dashboard-fixture";
 import { loadRenderModule } from "../../solid-render-fixture";
 import { findAll, fireEvent, settle, type TestElement } from "../solid-dom-fixture";
 import { onlyNode } from "../view-fixture";
-import {
-  buttonsNamed,
-  installPageFetch,
-  pageReply,
-  withAdminPage,
-} from "./admin-page-fixture";
+import { buttonsNamed, installPageFetch, pageReply, withAdminPage } from "./admin-page-fixture";
 
 const DASHBOARD = "/api/v1/admin/dashboard?include=collection_wait";
 const SESSION = "/api/v1/admin/session?include=server_time";

@@ -36,7 +36,9 @@ export function IdLookupForm(props: {
   return (
     <form class="ui-toolbar" onSubmit={openLookup}>
       <div class="ui-field admin-lookup-field">
-        <label class="ui-field__label" for={`${props.id}-id`}>{props.label}</label>
+        <label class="ui-field__label" for={`${props.id}-id`}>
+          {props.label}
+        </label>
         <input
           class="ui-input admin-lookup-input"
           id={`${props.id}-id`}
@@ -55,7 +57,9 @@ export function IdLookupForm(props: {
           </p>
         </Show>
       </div>
-      <button class="ui-button" type="submit">{props.submitLabel}</button>
+      <button class="ui-button" type="submit">
+        {props.submitLabel}
+      </button>
     </form>
   );
 }

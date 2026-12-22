@@ -67,8 +67,12 @@ export function ListingDetailSections(props: {
             </Show>
             <Show when={progress()}>{(ready) => <ListingProgress progress={ready()} />}</Show>
           </KvRow>
-          <KvRow term={t("delivery-detail-updated")}><Time value={listing().updated_at} /></KvRow>
-          <KvRow term={t("consignment-expires")}><Time value={listing().expires_at} /></KvRow>
+          <KvRow term={t("delivery-detail-updated")}>
+            <Time value={listing().updated_at} />
+          </KvRow>
+          <KvRow term={t("consignment-expires")}>
+            <Time value={listing().expires_at} />
+          </KvRow>
           <Show when={record().hold}>
             {(hold) => (
               <>
@@ -77,7 +81,9 @@ export function ListingDetailSections(props: {
                 >
                   <KvRow term={t("consignment-hold-id")}>{hold().hold_id}</KvRow>
                 </div>
-                <KvRow term={t("consignment-hold-since")}><Time value={hold().set_at} /></KvRow>
+                <KvRow term={t("consignment-hold-since")}>
+                  <Time value={hold().set_at} />
+                </KvRow>
               </>
             )}
           </Show>
@@ -156,9 +162,7 @@ function Equipment(props: { readonly equipment: EquipmentView }): JSX.Element {
           </Show>
         </div>
         <div class="admin-consignment-equipment__observed">
-          <span class="admin-consignment-equipment__observed-label">
-            {t("common-observed-at")}
-          </span>
+          <span class="admin-consignment-equipment__observed-label">{t("common-observed-at")}</span>
           <span class="admin-consignment-equipment__observed-time">
             <Time value={props.equipment.observed_at} />
           </span>

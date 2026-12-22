@@ -146,8 +146,9 @@ export function runtimeConfigFormFromResponse(
   if (!rawMailboxes.ok || !Array.isArray(rawMailboxes.value)) {
     return err(null);
   }
+  const entries: readonly AdminJsonValue[] = rawMailboxes.value;
   const mailboxes: RuntimeMailboxForm[] = [];
-  for (const raw of rawMailboxes.value) {
+  for (const raw of entries) {
     if (!isJsonObject(raw)) {
       return err(null);
     }

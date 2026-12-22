@@ -16,12 +16,7 @@ import { type InferOutput, is } from "valibot";
 
 import { type AdminWriteFailure, invalidResponseError, writeOutcomeUnknown } from "../failure";
 import type { AdminSessionHost } from "../session";
-import {
-  type CommandOperation,
-  consignmentCommand,
-  matchedReceipt,
-  receiptData,
-} from "./command";
+import { type CommandOperation, consignmentCommand, matchedReceipt, receiptData } from "./command";
 
 const ORDERS = "/api/v2/admin/consignment/orders";
 

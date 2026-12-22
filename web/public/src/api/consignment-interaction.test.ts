@@ -4,12 +4,7 @@ import { expect, test } from "bun:test";
 import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 
 import { ALICE, expectedUser } from "../surface/consignment/private-fixture";
-import {
-  fakeFetch,
-  LISTING_A,
-  LISTING_B,
-  response,
-} from "../surface/consignment/read-fixture";
+import { fakeFetch, LISTING_A, LISTING_B, response } from "../surface/consignment/read-fixture";
 import {
   acceptListingOffer,
   createListingComment,

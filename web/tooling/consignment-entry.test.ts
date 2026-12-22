@@ -24,6 +24,7 @@ const capabilityDeclarationsAndExports = {
   [`${publicContract}/listing-options.ts`]: [
     'import { maxValue, picklist, pipe, type InferOutput } from "valibot"',
     'import { unsignedInteger } from "../../../wire"',
+    'import { WORLDS } from "../../world"',
     "export const LISTING_PRICE_MAX",
     "export const ListingFeeBpsSchema",
     "export const ListingModeSchema",

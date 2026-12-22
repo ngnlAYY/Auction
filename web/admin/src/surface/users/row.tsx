@@ -11,6 +11,7 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch, untrack, useContext } from "solid-js";
 
+import type { AdminWriteFailure } from "../../api/failure";
 import {
   type AdminUser,
   blacklistAdminUser,
@@ -334,9 +335,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                     cancelDisabled={props.busy()}
                     autofocusCancel={true}
                     onCancel={() => dialog.set(null)}
-                    confirmLabel={
-                      props.busy() ? t("admin-action-working") : t("common-confirm")
-                    }
+                    confirmLabel={props.busy() ? t("admin-action-working") : t("common-confirm")}
                     tone={dialog() === "revoke_key" ? "danger" : "primary"}
                     confirmDisabled={props.busy() || blocked()}
                     onConfirm={() => {
@@ -390,7 +389,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
 }
 
 /** 操作类写命令不回传一次性 Key，只保留成败与错误码。 */
-function withoutKey(result: Result<unknown, string>): Result<null, string> {
+function withoutKey(result: Result<unknown, AdminWriteFailure>): Result<null, AdminWriteFailure> {
   return result.ok ? ok(null) : err(result.error);
 }
 

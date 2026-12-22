@@ -169,8 +169,7 @@ export function prepareAdminLossProof(
           policy: PROOF_POLICY,
           what: "admin loss proof",
         },
-        (receipt) =>
-          receipt.command_id === commandId && receipt.position_id === positionId,
+        (receipt) => receipt.command_id === commandId && receipt.position_id === positionId,
       ),
   );
 }

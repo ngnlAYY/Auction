@@ -483,7 +483,6 @@ test("credential_secret_draft_releases_each_field_when_its_owner_is_disposed", (
     secret.peek() === COOKIE && username.peek() === USERNAME && password.peek() === PASSWORD,
   ).toBe(true);
   draft.dispose();
-  const { secret, username, password } = draft.fields;
   expect(secret.peek() === "").toBe(true);
   expect(username.peek() === "").toBe(true);
   expect(password.peek() === "").toBe(true);

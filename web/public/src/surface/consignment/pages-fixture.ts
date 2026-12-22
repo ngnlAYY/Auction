@@ -7,7 +7,7 @@ import { solidRenderer } from "../../../../tooling/test-solid-render";
 import { ALICE } from "../shell/session-fixture";
 import { mountPublicPage, nativeIntervals, settle, withSecondTicker } from "./page-mount-fixture";
 
-export { createEffect as effect, createMemo as memo } from "solid-js";
+export { createEffect as effect, createMemo as memo, merge as mergeProps } from "solid-js";
 export {
   createComponent,
   insert,

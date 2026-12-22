@@ -280,9 +280,7 @@ export function CustodySection(props: CustodySectionProps): JSX.Element {
         </KvRow>
         <KvRow term={t("common-observed-at")}>{observed()}</KvRow>
         <KvRow term={t("delivery-detail-custody-confirmed")}>
-          {custody().operator_confirmed_collected
-            ? t("common-yes")
-            : t("common-no")}
+          {custody().operator_confirmed_collected ? t("common-yes") : t("common-no")}
         </KvRow>
         <KvRow term={t("delivery-detail-custody-receipt")}>
           <Show when={custody().receipt !== null} fallback={t("value-empty")}>
@@ -384,9 +382,7 @@ export function ObligationSection(props: ObligationSectionProps): JSX.Element {
               <KvRow term={t("delivery-detail-obligation-lot")}>
                 <TruncatedText value={obligation().lot_id} portal />
               </KvRow>
-              <KvRow term={t("common-world")}>
-                {adminWorldLabel(obligation().world_id)}
-              </KvRow>
+              <KvRow term={t("common-world")}>{adminWorldLabel(obligation().world_id)}</KvRow>
               <KvRow term={t("delivery-detail-obligation-kind")}>
                 {obligation().obligation_kind}
               </KvRow>
