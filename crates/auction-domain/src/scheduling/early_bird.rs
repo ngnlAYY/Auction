@@ -477,7 +477,7 @@ fn clock_minute(value: civil::Time) -> i64 {
 }
 
 /// 解析 MM-DD；以平年校验日期，使每个配置日期在任意年份都存在。
-fn parse_season_starts(values: &[String]) -> Option<Vec<(i8, i8)>> {
+pub(super) fn parse_season_starts(values: &[String]) -> Option<Vec<(i8, i8)>> {
     if values.is_empty() || values.len() > 12 {
         return None;
     }

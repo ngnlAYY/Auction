@@ -111,33 +111,48 @@ impl<'de> Deserialize<'de> for BidAmount {
     where
         D: Deserializer<'de>,
     {
-        struct BidAmountVisitor;
+        deserialize_amount(deserializer, "a positive integer aligned to the credit grid", Self::new)
+    }
+}
 
-        impl Visitor<'_> for BidAmountVisitor {
-            type Value = BidAmount;
+/// 金额值对象共用的整数反序列化：`expecting` 进入类型不符时的错误文字，取值由 `new` 校验。
+pub(crate) fn deserialize_amount<'de, D, T>(
+    deserializer: D,
+    expecting: &'static str,
+    new: fn(i64) -> Result<T, DomainError>,
+) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct AmountVisitor<T> {
+        expecting: &'static str,
+        new: fn(i64) -> Result<T, DomainError>,
+    }
 
-            fn expecting(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-                formatter.write_str("a positive integer aligned to the credit grid")
-            }
+    impl<T> Visitor<'_> for AmountVisitor<T> {
+        type Value = T;
 
-            fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                BidAmount::new(value).map_err(E::custom)
-            }
-
-            fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                let value = i64::try_from(value).map_err(E::custom)?;
-                BidAmount::new(value).map_err(E::custom)
-            }
+        fn expecting(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str(self.expecting)
         }
 
-        deserializer.deserialize_i64(BidAmountVisitor)
+        fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E>
+        where
+            E: de::Error,
+        {
+            (self.new)(value).map_err(E::custom)
+        }
+
+        fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
+        where
+            E: de::Error,
+        {
+            let value = i64::try_from(value).map_err(E::custom)?;
+            (self.new)(value).map_err(E::custom)
+        }
     }
+
+    deserializer.deserialize_i64(AmountVisitor { expecting, new })
 }
 
 /// 仅供领域持久化 DTO 精确恢复旧版正金额，不放宽通用 [`BidAmount`] 反序列化。

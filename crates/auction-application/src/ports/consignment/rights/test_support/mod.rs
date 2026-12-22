@@ -22,10 +22,12 @@ use uuid::Uuid;
 use super::{
     BrowserBinding, ChallengeAad, ChallengeIssued, ChallengeRightCommand, ClaimDisposition,
     ClaimOutcome, ClaimRightCommand, LocateRightCommand, RightChallengeCrypto, RightNoticeKind,
-    RightNoticeRequest, RightReceipt, RightVerified, RightsStoreError, VerifyRightCommand,
+    RightReceipt, RightVerified, RightsStoreError, VerifyRightCommand,
 };
 use crate::ports::core::RequestHash;
-use records::{ChallengeRecord, RightRecord, SessionRecord, Stage, State, Stored, uuid_from};
+use records::{
+    ChallengeRecord, NoticeRecord, RightRecord, SessionRecord, Stage, State, Stored, uuid_from,
+};
 
 mod crypto;
 mod records;
@@ -124,12 +126,12 @@ impl FakeRightsStore {
         self.lock().sessions.len()
     }
 
-    pub(crate) fn notices(&self) -> Vec<RightNoticeRequest> {
+    pub(crate) fn notices(&self) -> Vec<NoticeRecord> {
         self.lock().notices.clone()
     }
 
     /// 在传输边界解封最近一封挑战通知里的码。
-    pub(crate) fn open_notice_code(&self, notice: &RightNoticeRequest) -> Option<ChallengeCode> {
+    pub(crate) fn open_notice_code(&self, notice: &NoticeRecord) -> Option<ChallengeCode> {
         let crypto = self.crypto.as_ref()?;
         let state = self.lock();
         let aad = state.challenges.get(&notice.challenge_id?)?.aad;
@@ -221,14 +223,8 @@ impl FakeRightsStore {
         if real.is_some() && notice_allowed(last, now) {
             verifiable =
                 matches!(kind, RightNoticeKind::LocatorGuidance | RightNoticeKind::Challenge);
-            let work_id = uuid_from(state.entropy(b"work"));
-            state.notices.push(RightNoticeRequest {
-                work_id,
-                kind,
-                identity_digest,
+            state.notices.push(NoticeRecord {
                 challenge_id: Some(challenge_id),
-                right_id: aad.right_id,
-                loss_case_id: None,
                 sealed: verifiable.then_some(sealed),
             });
             if let Some(key) = throttle_key {

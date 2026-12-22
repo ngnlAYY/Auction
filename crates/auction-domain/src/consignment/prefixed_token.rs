@@ -1,14 +1,14 @@
 //! 带前缀的 32 字节随机量文本编码：`<前缀>` + 43 字符无填充 base64url。
 //!
-//! 定位符与会话令牌共用；解析后重新编码逐字比较，拒绝一切非唯一编码。
+//! 定位符、会话令牌与寄件预约令牌共用；解析后重新编码逐字比较，拒绝一切非唯一编码。
 
-use super::errors::TextFault;
+use crate::consignment::rights::TextFault;
 
 /// 随机量字节数。
 pub(super) const RANDOM_BYTES: usize = 32;
 /// 正文字符数。
 const BODY_LEN: usize = 43;
-/// 前缀字符数；两种前缀等长。
+/// 前缀字符数；各前缀等长。
 pub(super) const PREFIX_LEN: usize = 3;
 /// 完整文本字节数。
 pub(super) const TEXT_LEN: usize = PREFIX_LEN + BODY_LEN;

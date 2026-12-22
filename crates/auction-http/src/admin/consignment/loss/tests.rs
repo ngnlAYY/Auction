@@ -429,13 +429,6 @@ impl PositionLossStore for FakeConfirms {
         };
         Box::pin(async move { result })
     }
-
-    fn record_loss_case_outcome(
-        &self,
-        _command: RecordLossCaseOutcomeCommand,
-    ) -> ConsignmentFuture<'_, LossCaseOutcomeReceipt> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
-    }
 }
 
 fn confirm_path(position: Uuid) -> String {

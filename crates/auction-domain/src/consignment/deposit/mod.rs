@@ -31,7 +31,7 @@ pub use release::{
     LockedReleaseFacts, ReleaseKind, ReleasePlan, ReleaseSource, classify_release,
 };
 pub use token::{
-    DEPOSIT_BYTE_LIMIT, DEPOSIT_ITEM_LIMIT, ReservationToken, TOKEN_BODY_LEN, TOKEN_PREFIX,
-    TOKEN_RANDOM_BYTES, TOKEN_TEXT_LEN, TokenDigest, TokenText, format_token, is_consign_subject,
-    is_system_rts, parse_deposit_body, parse_token, token_digest,
+    DEPOSIT_BYTE_LIMIT, DEPOSIT_ITEM_LIMIT, ReservationToken, TOKEN_PREFIX, TOKEN_RANDOM_BYTES,
+    TOKEN_TEXT_LEN, TokenDigest, TokenText, format_token, is_consign_subject, is_system_rts,
+    parse_deposit_body, parse_token, token_digest,
 };

@@ -101,7 +101,9 @@ impl ReservationInvalidation {
     }
 }
 
-/// Worker 或命令子事实退休预约。
+/// 按失效事实退休单个预约的命令。
+///
+/// 生产链路目前没有签发方：到期预约只在换发、挂单关闭与换季关闭时随之退休。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExpireReservationCommand {
     /// 应用层派生的 UUIDv5。
@@ -148,7 +150,7 @@ pub trait ReservationStore: Send + Sync {
         command: IssueReservationCommand,
     ) -> ConsignmentFuture<'_, ReservationReceipt>;
 
-    /// 按预约、代与失效事实退休；不能退休后继。
+    /// 按预约、代与失效事实退休；不能退休后继。目前没有生产调用方。
     fn expire_reservation(
         &self,
         command: ExpireReservationCommand,

@@ -22,7 +22,7 @@ use crate::ports::consignment::{
     ListingDetailsStore, ListingOffer, ListingOfferStore, MyOffersSummary, OfferDecisionOutcome,
     OfferTransitionReceipt, RejectOfferCommand, SetConsignmentNotificationPreferenceCommand,
     UpdateListingDetailsCommand, UpdateListingDetailsOutcome, WithdrawOfferCommand,
-    validate_listing_client_command_id, validate_listing_request_id,
+    validate_listing_client_command_id, validate_listing_command,
 };
 
 /// 发送挂单留言的操作者输入（已登录账户或未登录访客）。
@@ -87,8 +87,7 @@ impl ConsignmentInteractionService {
         input: UpdateListingDetailsInput<'_>,
         request_id: Option<String>,
     ) -> Result<UpdateListingDetailsOutcome, ConsignmentError> {
-        validate_listing_client_command_id(input.command_id)?;
-        validate_listing_request_id(request_id.as_deref())?;
+        validate_listing_command(input.command_id, request_id.as_deref())?;
         if input.seller_user_id.is_nil() || input.listing_id.is_nil() {
             return Err(ConsignmentError::InvalidListingRequest);
         }
@@ -133,8 +132,7 @@ impl ConsignmentInteractionService {
         input: CreateCommentInput<'_>,
         request_id: Option<String>,
     ) -> Result<CreateCommentOutcome, ConsignmentError> {
-        validate_listing_client_command_id(input.command_id)?;
-        validate_listing_request_id(request_id.as_deref())?;
+        validate_listing_command(input.command_id, request_id.as_deref())?;
         if input.listing_id.is_nil() || input.target_thread_id.is_some_and(|id| id.is_nil()) {
             return Err(ConsignmentError::InvalidListingRequest);
         }
@@ -198,8 +196,7 @@ impl ConsignmentInteractionService {
         note: Option<&str>,
         request_id: Option<String>,
     ) -> Result<OfferDecisionOutcome<CreateOfferReceipt>, ConsignmentError> {
-        validate_listing_client_command_id(command_id)?;
-        validate_listing_request_id(request_id.as_deref())?;
+        validate_listing_command(command_id, request_id.as_deref())?;
         if buyer_user_id.is_nil() || listing_id.is_nil() {
             return Err(ConsignmentError::InvalidListingRequest);
         }
@@ -228,8 +225,7 @@ impl ConsignmentInteractionService {
         offer_id: Uuid,
         request_id: Option<String>,
     ) -> Result<OfferDecisionOutcome<OfferTransitionReceipt>, ConsignmentError> {
-        validate_listing_client_command_id(command_id)?;
-        validate_listing_request_id(request_id.as_deref())?;
+        validate_listing_command(command_id, request_id.as_deref())?;
         if buyer_user_id.is_nil() || offer_id.is_nil() {
             return Err(ConsignmentError::InvalidListingRequest);
         }
@@ -254,8 +250,7 @@ impl ConsignmentInteractionService {
         decision_note: Option<&str>,
         request_id: Option<String>,
     ) -> Result<OfferDecisionOutcome<OfferTransitionReceipt>, ConsignmentError> {
-        validate_listing_client_command_id(command_id)?;
-        validate_listing_request_id(request_id.as_deref())?;
+        validate_listing_command(command_id, request_id.as_deref())?;
         if seller_user_id.is_nil() || offer_id.is_nil() {
             return Err(ConsignmentError::InvalidListingRequest);
         }
@@ -282,8 +277,7 @@ impl ConsignmentInteractionService {
         offer_id: Uuid,
         request_id: Option<String>,
     ) -> Result<OfferDecisionOutcome<AcceptOfferReceipt>, ConsignmentError> {
-        validate_listing_client_command_id(command_id)?;
-        validate_listing_request_id(request_id.as_deref())?;
+        validate_listing_command(command_id, request_id.as_deref())?;
         if seller_user_id.is_nil() || offer_id.is_nil() {
             return Err(ConsignmentError::InvalidListingRequest);
         }

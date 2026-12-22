@@ -14,9 +14,18 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::ports::consignment::{
-    BrowserBinding, ChallengeAad, ChallengeIssued, ClaimOutcome, RightNoticeRequest, RightReceipt,
+    BrowserBinding, ChallengeAad, ChallengeIssued, ClaimOutcome, RightReceipt,
+    SealedChallengeSecret,
 };
 use crate::ports::core::RequestHash;
+
+/// 假 outbox 里的一封通知，只留测试会取用的字段。
+#[derive(Debug, Clone)]
+pub(crate) struct NoticeRecord {
+    pub(crate) challenge_id: Option<Uuid>,
+    /// 挑战码密文；只有携带可核验码的种类才有。
+    pub(super) sealed: Option<SealedChallengeSecret>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Stage {
@@ -64,7 +73,7 @@ pub(super) struct State {
     pub(super) counter: u64,
     pub(super) rights: Vec<RightRecord>,
     pub(super) challenges: HashMap<Uuid, ChallengeRecord>,
-    pub(super) notices: Vec<RightNoticeRequest>,
+    pub(super) notices: Vec<NoticeRecord>,
     pub(super) last_notice: HashMap<[u8; 32], Timestamp>,
     pub(super) browser_hits: HashMap<[u8; 32], Vec<Timestamp>>,
     pub(super) ip_hits: HashMap<IpAddr, Vec<Timestamp>>,

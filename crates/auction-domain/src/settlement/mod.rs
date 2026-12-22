@@ -25,7 +25,7 @@ pub use amount::SettlementAmount;
 pub use facts::{SettlementFact, SettlementLine, validate_settlement_price_breakdown_for_mode};
 pub(crate) use obligations::{ObligationShape, validate_obligation_shape};
 pub use obligations::{SettlementObligation, SettlementObligationKind, SettlementObligationState};
-pub use origin::{ConsignmentContractKind, SettlementOrigin};
+pub use origin::ConsignmentContractKind;
 pub use plan::{SettlementPlan, floor_ppm, proportional_floor};
 pub(crate) use policy::RECOVERY_V2_PAYMENT_TIMEOUT;
 pub use policy::{

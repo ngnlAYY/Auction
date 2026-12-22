@@ -110,19 +110,7 @@ pub fn validate_safe_note(value: &str, maximum: usize) -> Option<&str> {
 }
 
 fn contains_reservation_token(value: &str) -> bool {
-    let mut rest = value;
-    while let Some(pos) = rest.find("C1-") {
-        let after = &rest[pos + 3..];
-        let token_len = after
-            .bytes()
-            .take_while(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-            .count();
-        if token_len >= 20 {
-            return true;
-        }
-        rest = &rest[pos + 3..];
-    }
-    // 兼容小写 c1-（对应 SQL 的不区分大小写正则 ~*）。
+    // 不区分大小写（对应 SQL 的正则 ~*）；ASCII 小写不改变字节位置与字母数字类别。
     let lowered = value.to_ascii_lowercase();
     let mut rest = lowered.as_str();
     while let Some(pos) = rest.find("c1-") {

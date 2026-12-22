@@ -17,7 +17,9 @@ use crate::ports::consignment::{
 };
 use crate::ports::core::RequestHash;
 use crate::ports::delivery::DeliverySendCredentialBinding;
-use crate::services::consignment::deposit::encoding::{CommandEncoding, named_system_command_id};
+use crate::services::consignment::deposit::encoding::CommandEncoding;
+use crate::services::consignment::deposit::encoding::named_system_command_id;
+use crate::services::consignment::deposit::encoding::write_text;
 
 /// Worker 服务身份的头部，目标为派发闭集内的操作。
 fn worker_encoding(operation: DispatchOperation, target: Uuid) -> CommandEncoding {
@@ -132,10 +134,8 @@ pub(super) fn record_evidence(facts: &EvidenceFacts<'_>) -> (CommandId, RequestH
     encoding.text(facts.validator_version);
     encoding.bytes(facts.evidence_digest);
     let mut key = attempt_id.as_bytes().to_vec();
-    key.extend_from_slice(&(facts.category.as_str().len() as u64).to_be_bytes());
-    key.extend_from_slice(facts.category.as_str().as_bytes());
-    key.extend_from_slice(&(facts.remote_observation_id.len() as u64).to_be_bytes());
-    key.extend_from_slice(facts.remote_observation_id.as_bytes());
+    write_text(&mut key, facts.category.as_str());
+    write_text(&mut key, facts.remote_observation_id);
     (command_id(DispatchOperation::RecordEvidence, &key), encoding.request_hash())
 }
 

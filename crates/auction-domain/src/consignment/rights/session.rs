@@ -5,8 +5,8 @@
 use auction_time::{Duration, Timestamp};
 use sha2::{Digest, Sha256};
 
-use super::encoding::{RANDOM_BYTES, format_prefixed, parse_prefixed};
 use super::errors::RightsError;
+use crate::consignment::prefixed_token::{RANDOM_BYTES, format_prefixed, parse_prefixed};
 
 /// 会话令牌前缀。
 pub const SESSION_TOKEN_PREFIX: &str = "S1-";
