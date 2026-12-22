@@ -1,6 +1,7 @@
 // 寄售备注、留言、砍价与个人 MM 通知偏好 API 客户端的边界与回执核对测试。
 
 import { expect, test } from "bun:test";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 
 import { ALICE, expectedUser } from "../surface/consignment/private-fixture.test";
 import {
@@ -79,10 +80,8 @@ test("详情编辑、留言与通知偏好读写验证路径与回执身份", as
     if (url.pathname === `/api/v2/consignment/listings/${LISTING_A}/comments`) {
       if (init?.method === "POST") {
         return new Response(
-          JSON.stringify({
-            code: "created",
-            message: "ok",
-            data: {
+          envelopeText(
+            {
               schema_version: 2,
               operation: "create_comment",
               disposition: "comment_created",
@@ -94,7 +93,9 @@ test("详情编辑、留言与通知偏好读写验证路径与回执身份", as
               author_role: "buyer",
               created_at: TS,
             },
-          }),
+            "created",
+            "ok",
+          ),
           { status: 201, headers: { "content-type": "application/json" } },
         );
       }
@@ -161,10 +162,8 @@ test("未登录访客留言读写使用 credentials: omit 且校验可选称呼"
     if (url.pathname === `/api/v2/consignment/listings/${LISTING_A}/comments`) {
       if (init?.method === "POST") {
         return new Response(
-          JSON.stringify({
-            code: "created",
-            message: "ok",
-            data: {
+          envelopeText(
+            {
               schema_version: 2,
               operation: "create_comment",
               disposition: "comment_created",
@@ -176,7 +175,9 @@ test("未登录访客留言读写使用 credentials: omit 且校验可选称呼"
               author_role: "buyer",
               created_at: TS,
             },
-          }),
+            "created",
+            "ok",
+          ),
           { status: 201, headers: { "content-type": "application/json" } },
         );
       }
@@ -237,10 +238,8 @@ test("砍价读取与创建/撤回/拒绝/同意回执校验 integerPaths 与拒
     if (url.pathname === `/api/v2/consignment/listings/${LISTING_A}/offers`) {
       if (init?.method === "POST") {
         return new Response(
-          JSON.stringify({
-            code: "created",
-            message: "ok",
-            data: {
+          envelopeText(
+            {
               schema_version: 2,
               operation: "create_offer",
               disposition: "offer_created",
@@ -250,7 +249,9 @@ test("砍价读取与创建/撤回/拒绝/同意回执校验 integerPaths 与拒
               offered_price: 900,
               expires_at: TS,
             },
-          }),
+            "created",
+            "ok",
+          ),
           { status: 201, headers: { "content-type": "application/json" } },
         );
       }

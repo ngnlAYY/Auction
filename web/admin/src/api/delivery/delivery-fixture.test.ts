@@ -16,6 +16,7 @@ import { utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import { boolean, integer, maxValue, minValue, number, optional, pipe, string } from "valibot";
 
+import { jsonObject } from "../json-fixture";
 import { parseStrictRfc3339 } from "../session-time";
 import { validOptionalText, validTrimmedText } from "../validation";
 import {
@@ -190,15 +191,6 @@ export function requireDecoded<T>(result: Decoded<T>, label: string): T {
     throw new Error(`${label} 应通过`);
   }
   return result.value;
-}
-
-/** 逐层确认原始 JSON 的对象形状，供单字段修改使用。 */
-export function jsonObject(value: unknown, label: string): JsonRecord {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(`${label} 必须是 JSON 对象`);
-  }
-  // 输入来自 JSON 或手写夹具，且已确认是非 null 的非数组对象。
-  return value as JsonRecord;
 }
 
 /** 按 Rust 的下标访问要求夹具中存在该元素。 */

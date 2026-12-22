@@ -8,8 +8,8 @@ import {
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
+import { adminFixtureText } from "../../api/contract-text-fixture";
 import { parseAdminRuntimeConfigDocumentText } from "../../api/runtime-config";
-import { adminFixtureText } from "../../api/t11-contract-fixture.test";
 
 /** Rust 和 Solid 读取配置用的查询投影。 */
 export const CONFIG_PROJECTION_QUERY =

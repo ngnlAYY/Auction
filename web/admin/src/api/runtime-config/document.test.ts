@@ -1,7 +1,7 @@
 // 运行配置文档必需键的回归：样本直接读取 Admin 契约夹具。
 
 import { expect, test } from "bun:test";
-import { adminFixtureText } from "../t11-contract-fixture.test";
+import { adminFixtureText } from "../contract-text-fixture";
 import { validRuntimeDocument } from "./document";
 import { createRuntimeConfigFixtures } from "./runtime-config-fixture";
 

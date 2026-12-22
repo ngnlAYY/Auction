@@ -2,6 +2,7 @@
 
 import { describe, expect, mock, test } from "bun:test";
 
+import { stubGlobal } from "../../testing/cleanup-fixture";
 import { pageLoadReloadDecision, reloadAfterPageLoadError } from "./page-load-recovery";
 
 const ROUTE_PATH = "/bidlog";
@@ -96,16 +97,11 @@ function recoveryTab(path: string, localStorage: ReturnType<typeof memoryStorage
 }
 
 function recoverIn(tab: ReturnType<typeof recoveryTab>): boolean {
-  const original = Object.getOwnPropertyDescriptor(globalThis, "window");
-  Object.defineProperty(globalThis, "window", { configurable: true, value: tab });
+  const restore = stubGlobal("window", tab);
   try {
     return reloadAfterPageLoadError();
   } finally {
-    if (original === undefined) {
-      Reflect.deleteProperty(globalThis, "window");
-    } else {
-      Object.defineProperty(globalThis, "window", original);
-    }
+    restore();
   }
 }
 

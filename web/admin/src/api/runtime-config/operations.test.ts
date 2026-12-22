@@ -1,7 +1,7 @@
 // 运行参数区块的闭集、选填赛季前字段与扩展投影回归。
 
 import { expect, test } from "bun:test";
-import { adminFixtureText } from "../t11-contract-fixture.test";
+import { adminFixtureText } from "../contract-text-fixture";
 import { validOperations } from "./operations";
 import {
   createRuntimeConfigFixtures,

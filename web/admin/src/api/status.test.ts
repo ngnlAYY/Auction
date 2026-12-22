@@ -1,13 +1,13 @@
 // Admin 就绪探针的公开布尔投影与闭集字段回归。
 
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { createAdminRequestHarness } from "./api-request-fixture";
+import { adminFixtureText } from "./contract-text-fixture";
 import { jsonObject } from "./json-fixture";
 import type { AdminSessionHostRegistration } from "./session";
 import { fetchAdminReadiness } from "./status";
-import { adminFixtureText } from "./t11-contract-fixture.test";
 
 const harness = createAdminRequestHarness();
 
@@ -22,8 +22,6 @@ function installBody(status: number, body: string): void {
 function signal(): AbortSignal {
   return new AbortController().signal;
 }
-
-afterEach(harness.cleanup);
 
 describe("Admin 就绪探针", () => {
   test("admin_readiness_contract_fixtures", async () => {

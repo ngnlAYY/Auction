@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
 
 import { adminFailureFromBody, writeFailureFromReply as failureAt } from "./api-request-fixture";
+import { adminFixtureText } from "./contract-text-fixture";
 import {
   type AdminApiFailure,
   type AdminWriteEndpoint,
@@ -22,7 +23,6 @@ import {
 import { runHistoryCase, runMailTemplateHistory } from "./failure-history-fixture.test";
 import { jsonObject } from "./json-fixture";
 import { rejectionScope } from "./rejection";
-import { adminFixtureText } from "./t11-contract-fixture.test";
 
 type AssertNever<T extends never> = T;
 

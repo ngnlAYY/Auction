@@ -1,62 +1,27 @@
 // SWR 缓存的并发读取、取消和修订号回归断言。
 
 import { expect, test } from "bun:test";
-import { err, ok, type Result } from "@auction/web-shared/result";
+import { err, ok } from "@auction/web-shared/result";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+
 import {
-  type FetchOutcome,
-  getOrFetch,
   invalidateAfterCommand,
   invalidateAll,
   LIVE_TTL_MILLIS,
   readOrFetch,
   resetStoreForTest,
 } from "./swr-cache";
-
-type Value = string;
-type Failure = string;
-type Outcome = FetchOutcome<Value, Failure>;
-
-interface Cell<T> {
-  value: T;
-}
-
-const TYPE_ID = "swr-cache-test";
-const ABORT_ERROR = "aborted";
-
-const passiveSignal = (): AbortSignal => new AbortController().signal;
-
-function changed(value: Value, etag: string | null = null): Outcome {
-  return { kind: "changed", value, etag };
-}
-
-function transport(error: Failure): Outcome {
-  return { kind: "transport", error };
-}
-
-function busy(error: Failure): Outcome {
-  return { kind: "busy", error };
-}
-
-async function call(
-  url: string,
-  now: Cell<number>,
-  ttlMillis: number,
-  calls: Cell<number>,
-  outcome: (etag: string | null) => Outcome,
-): Promise<Result<Value, Failure>> {
-  return getOrFetch(
-    url,
-    ttlMillis,
-    TYPE_ID,
-    async (etag) => {
-      calls.value += 1;
-      return outcome(etag);
-    },
-    ABORT_ERROR,
-    passiveSignal(),
-    () => now.value,
-  );
-}
+import {
+  ABORT_ERROR,
+  busy,
+  call,
+  changed,
+  type Outcome,
+  passiveSignal,
+  startRead,
+  TYPE_ID,
+  transport,
+} from "./swr-cache-fixture";
 
 test("invalidation_during_request_keeps_the_inflight_response_stale：请求在途失效后响应只保留为过期条目", async () => {
   resetStoreForTest();
@@ -106,37 +71,18 @@ test("concurrent_reads_share_one_inflight_request：同一 URL 的并发读取�
   resetStoreForTest();
   const url = "/api/v1/auctions/00000000-0000-0000-0000-00000000000a/lots?page=1&page_size=20";
   const calls = { value: 0 };
-  let release = (_outcome: Outcome): void => {};
-  const gate = new Promise<Outcome>((resolve) => {
-    release = resolve;
+  const gate = Promise.withResolvers<Outcome>();
+  const first = startRead(url, { value: 1_000 }, () => {
+    calls.value += 1;
+    return gate.promise;
   });
-  const first = getOrFetch(
-    url,
-    LIVE_TTL_MILLIS,
-    TYPE_ID,
-    () => {
-      calls.value += 1;
-      return gate;
-    },
-    ABORT_ERROR,
-    passiveSignal(),
-    () => 1_000,
-  );
-  const second = getOrFetch(
-    url,
-    LIVE_TTL_MILLIS,
-    TYPE_ID,
-    async () => {
-      calls.value += 1;
-      return changed("second");
-    },
-    ABORT_ERROR,
-    passiveSignal(),
-    () => 1_000,
-  );
+  const second = startRead(url, { value: 1_000 }, async () => {
+    calls.value += 1;
+    return changed("second");
+  });
   // 第二个读取只等待，不发出第二个相同请求。
   expect(calls.value).toBe(1);
-  release(changed("v1"));
+  gate.resolve(changed("v1"));
   expect(await first).toEqual(ok("v1"));
   expect(await second).toEqual(ok("v1"));
   expect(calls.value).toBe(1);
@@ -146,39 +92,20 @@ test("waiter_requests_again_when_the_inflight_response_was_invalidated：在途�
   resetStoreForTest();
   const url = "/api/v1/auctions/current?world=isekai";
   const calls = { value: 0 };
-  let release = (_outcome: Outcome): void => {};
-  const gate = new Promise<Outcome>((resolve) => {
-    release = resolve;
+  const gate = Promise.withResolvers<Outcome>();
+  const first = startRead(url, { value: 1_000 }, () => {
+    calls.value += 1;
+    return gate.promise;
   });
-  const first = getOrFetch(
-    url,
-    LIVE_TTL_MILLIS,
-    TYPE_ID,
-    () => {
-      calls.value += 1;
-      return gate;
-    },
-    ABORT_ERROR,
-    passiveSignal(),
-    () => 1_000,
-  );
-  const second = getOrFetch(
-    url,
-    LIVE_TTL_MILLIS,
-    TYPE_ID,
-    async (etag) => {
-      // 等待方不把首个响应当作新鲜命中，而是带它的 ETag 自行再验证。
-      expect(etag).toBe("etag-stale");
-      calls.value += 1;
-      return changed("fresh");
-    },
-    ABORT_ERROR,
-    passiveSignal(),
-    () => 1_000,
-  );
+  const second = startRead(url, { value: 1_000 }, async (etag) => {
+    // 等待方不把首个响应当作新鲜命中，而是带它的 ETag 自行再验证。
+    expect(etag).toBe("etag-stale");
+    calls.value += 1;
+    return changed("fresh");
+  });
   // 在途期间失效：首个响应照常交给其调用方，只作为过期条目保留，等待方必须自己读取新快照。
   invalidateAll();
-  release(changed("stale", "etag-stale"));
+  gate.resolve(changed("stale", "etag-stale"));
   expect(await first).toEqual(ok("stale"));
   expect(await second).toEqual(ok("fresh"));
   expect(calls.value).toBe(2);
@@ -189,39 +116,25 @@ test("dropped_inflight_request_releases_waiters：发起方取消后等待方不
   const url = "/api/v1/lots/00000000-0000-0000-0000-00000000000b";
   const calls = { value: 0 };
   const controller = new AbortController();
-  let release = (_outcome: Outcome): void => {};
-  const gate = new Promise<Outcome>((resolve) => {
-    release = resolve;
-  });
-  const first = getOrFetch(
+  const gate = Promise.withResolvers<Outcome>();
+  const first = startRead(
     url,
-    LIVE_TTL_MILLIS,
-    TYPE_ID,
+    { value: 1_000 },
     () => {
       calls.value += 1;
-      return gate;
+      return gate.promise;
     },
-    ABORT_ERROR,
-    controller.signal,
-    () => 1_000,
+    { signal: controller.signal },
   );
-  const second = getOrFetch(
-    url,
-    LIVE_TTL_MILLIS,
-    TYPE_ID,
-    async () => {
-      calls.value += 1;
-      return changed("own");
-    },
-    ABORT_ERROR,
-    passiveSignal(),
-    () => 1_000,
-  );
+  const second = startRead(url, { value: 1_000 }, async () => {
+    calls.value += 1;
+    return changed("own");
+  });
   // 发起方随组件卸载被取消：登记撤销，等待方不能永远挂起。
   controller.abort();
   expect(await second).toEqual(ok("own"));
   expect(calls.value).toBe(2);
-  release(changed("unused"));
+  gate.resolve(changed("unused"));
   expect(await first).toEqual(err(ABORT_ERROR));
   // 已取消请求的迟到响应不得回写缓存：仍读到等待方取得的 own，也不会再发请求。
   expect(
@@ -246,17 +159,14 @@ test("command_reply_during_an_inflight_reread_forbids_the_pre_command_fallback�
     ).toEqual(ok("v-before"));
     // 他人竞价等普通失效：重读开始时这份快照仍允许作为回退值。
     invalidateAll();
-    let release = (_outcome: Outcome): void => {};
-    const gate = new Promise<Outcome>((resolve) => {
-      release = resolve;
-    });
+    const gate = Promise.withResolvers<Outcome>();
     const reread = readOrFetch(
       url,
       LIVE_TTL_MILLIS,
       TYPE_ID,
       (etag) => {
         expect(etag).toBe("etag-1");
-        return gate;
+        return gate.promise;
       },
       ABORT_ERROR,
       passiveSignal(),
@@ -268,7 +178,7 @@ test("command_reply_during_an_inflight_reread_forbids_the_pre_command_fallback�
     } else {
       invalidateAll();
     }
-    release(isBusy ? busy("read_busy") : transport("network_error"));
+    gate.resolve(isBusy ? busy("read_busy") : transport("network_error"));
     const result = await reread;
     if (commandReply) {
       expect(result).toEqual(err(isBusy ? "read_busy" : "network_error"));
@@ -313,39 +223,30 @@ test.each([
     );
     invalidateAll();
     const delayed = Promise.withResolvers<Outcome>();
-    const oldRead = getOrFetch(
-      url,
-      LIVE_TTL_MILLIS,
-      TYPE_ID,
-      (etag) => {
-        expect(etag).toBe("etag-1");
-        calls.value += 1;
-        return delayed.promise;
-      },
-      ABORT_ERROR,
-      passiveSignal(),
-      () => now.value,
-    );
+    const oldRead = startRead(url, now, (etag) => {
+      expect(etag).toBe("etag-1");
+      calls.value += 1;
+      return delayed.promise;
+    });
 
     invalidateAfterCommand();
     const newRead = call(url, now, LIVE_TTL_MILLIS, calls, (etag) => {
       expect(etag).toBe("etag-1");
       return changed("命令后", "etag-after");
     });
-    try {
-      // 新请求必须在旧响应到达前发出，同一 URL 也不能等待命令前的请求。
-      expect(calls.value).toBe(3);
-      expect(await newRead).toEqual(ok("命令后"));
-      delayed.resolve(oldOutcome);
-      expect(await oldRead).toEqual(ok(status === 200 ? "旧请求" : "原快照"));
-      expect(await call(url, now, LIVE_TTL_MILLIS, calls, () => changed("多余请求"))).toEqual(
-        ok("命令后"),
-      );
-      expect(calls.value).toBe(3);
-    } finally {
+    cleanupAfterTest(async () => {
       delayed.resolve(oldOutcome);
       await Promise.allSettled([oldRead, newRead]);
-    }
+    });
+    // 新请求必须在旧响应到达前发出，同一 URL 也不能等待命令前的请求。
+    expect(calls.value).toBe(3);
+    expect(await newRead).toEqual(ok("命令后"));
+    delayed.resolve(oldOutcome);
+    expect(await oldRead).toEqual(ok(status === 200 ? "旧请求" : "原快照"));
+    expect(await call(url, now, LIVE_TTL_MILLIS, calls, () => changed("多余请求"))).toEqual(
+      ok("命令后"),
+    );
+    expect(calls.value).toBe(3);
   },
 );
 
@@ -359,19 +260,11 @@ test("late_304_cannot_mark_a_pre_command_snapshot_fresh：迟到的 304 不能�
   );
   invalidateAll();
   const delayed = Promise.withResolvers<Outcome>();
-  const oldRead = getOrFetch(
-    url,
-    LIVE_TTL_MILLIS,
-    TYPE_ID,
-    (etag) => {
-      expect(etag).toBe("etag-1");
-      calls.value += 1;
-      return delayed.promise;
-    },
-    ABORT_ERROR,
-    passiveSignal(),
-    () => now.value,
-  );
+  const oldRead = startRead(url, now, (etag) => {
+    expect(etag).toBe("etag-1");
+    calls.value += 1;
+    return delayed.promise;
+  });
   invalidateAfterCommand();
   delayed.resolve({ kind: "not_modified" });
   expect(await oldRead).toEqual(ok("原快照"));
@@ -411,18 +304,15 @@ test("late_missing_response_cannot_evict_a_newer_request_or_snapshot：旧 404 �
   invalidateAfterCommand();
 
   const newOutcome = Promise.withResolvers<Outcome>();
-  const newRead = getOrFetch(
+  const newRead = startRead(
     url,
-    ttlMillis,
-    TYPE_ID,
+    now,
     async (etag) => {
       expect(etag).toBe("etag-old");
       calls.value += 1;
       return newOutcome.promise;
     },
-    ABORT_ERROR,
-    passiveSignal(),
-    () => now.value,
+    { ttlMillis },
   );
   expect(calls.value).toBe(3);
 

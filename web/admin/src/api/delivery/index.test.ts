@@ -14,8 +14,8 @@ import {
   SESSION_PATH as SESSION_URL,
   TEST_SESSION_BODY,
 } from "../api-request-fixture";
+import { adminFixtureText } from "../contract-text-fixture";
 import type { AdminSessionHost } from "../session";
-import { adminFixtureText } from "../t11-contract-fixture.test";
 import { strictDeliveryEnvelopeSchema } from "./decode";
 import {
   DELIVERY_ID,
@@ -59,13 +59,11 @@ async function withDeliveryTransport<T>(
     const reply = requireElement(replies, requests.length - 1, "内存 HTTP 回执");
     return new Response(reply.body, { status: reply.status });
   });
-  try {
-    // Bun 没有文档基址，但 Admin 的写传输仍要先构造相对路径的 Request。
-    harness.installBrowserRequest();
-    return await run(harness.registerHost().host, requests);
-  } finally {
-    harness.cleanup();
-  }
+  // Bun 没有文档基址，但 Admin 的写传输仍要先构造相对路径的 Request。
+  harness.installBrowserRequest();
+  const result = await run(harness.registerHost().host, requests);
+  harness.cleanup();
+  return result;
 }
 
 async function postAcknowledgement(body: string, deliveryId: string, fencingVersion: number) {

@@ -11,6 +11,7 @@ import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { utf8ByteLength } from "@auction/web-shared/text";
 import { removeAt } from "./api-request-fixture";
+import { adminFixtureText } from "./contract-text-fixture";
 import { ADMIN_MAIL_INTAKE_KIND_VALUES } from "./mail";
 import {
   acceptedPollers,
@@ -20,7 +21,6 @@ import {
   StrictMailStateSchema,
   validMailIntake,
 } from "./mail-response";
-import { adminFixtureText } from "./t11-contract-fixture.test";
 
 /** 三个筛选维度都为空的查询。 */
 const NO_FILTERS = { worldId: "", kind: "", status: "" };

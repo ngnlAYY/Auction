@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { createAdminRequestHarness } from "../api-request-fixture";
-import { adminFixtureText } from "../t11-contract-fixture.test";
+import { adminFixtureText } from "../contract-text-fixture";
 import { fetchDashboard } from "./index";
 
 test("dashboard_url_requests_the_collection_wait_projection", async () => {

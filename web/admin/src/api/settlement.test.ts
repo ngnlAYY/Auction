@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { AdminStrictSettlementReportResponseSchema } from "@auction/contracts/dto/admin/settlement";
 import { decode } from "@auction/contracts/wire";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { formatHeldDuration } from "@auction/web-shared/ui/format";
 
 import { removeAt } from "./api-request-fixture";
@@ -78,9 +79,7 @@ function readReport(body: string, auctionId: string) {
 test("explicit_null_settlement_and_parties_decode_as_none", async () => {
   const data = report([lot()]);
   expect(decode(AdminStrictSettlementReportResponseSchema, data).ok).toBe(true);
-  const decoded = requireOk(
-    await readReport(JSON.stringify({ code: "ok", message: "", data }), AUCTION_ID),
-  );
+  const decoded = requireOk(await readReport(envelopeText(data), AUCTION_ID));
   expect(decoded.settlement).toBeNull();
   expect(decoded.lots[0]?.seller).toBeNull();
   expect(decoded.lots[0]?.winner).toBeNull();

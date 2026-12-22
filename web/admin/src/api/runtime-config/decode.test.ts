@@ -1,6 +1,6 @@
 // 运行配置文档的公开解码入口：投影、长值、负数边界与错误形状。
 
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { utf8ByteLength } from "@auction/web-shared/text";
 
 import {
@@ -8,7 +8,7 @@ import {
   createAdminRequestHarness,
   TEST_SESSION_BODY,
 } from "../api-request-fixture";
-import { adminFixtureText } from "../t11-contract-fixture.test";
+import { adminFixtureText } from "../contract-text-fixture";
 import { fetchAdminRuntimeConfig, validateAdminRuntimeConfig } from "./index";
 import {
   createRuntimeConfigFixtures,
@@ -36,10 +36,6 @@ const INVALID_RESPONSE = {
 } as const;
 
 const requests = createAdminRequestHarness();
-afterEach(() => {
-  requests.cleanup();
-});
-
 async function validateWithBody(
   responseBody: string,
 ): Promise<Awaited<ReturnType<typeof validateAdminRuntimeConfig>>> {

@@ -2,6 +2,8 @@
 
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 
 import { ALICE } from "../surface/consignment/private-fixture.test";
 import {
@@ -129,15 +131,12 @@ test("只有契约配对的确定拒绝可结案；outcome_unknown、504、断�
 test("本人订单列表与详情解码；筛选或合同身份与请求不符判响应无效", async () => {
   const body = fixture("consignment-orders-v2.json");
   const transport = fakeFetch(() => json(body));
-  try {
-    const page = await fetchOwnedOrders(ALICE.user_id, QUERY, SIGNAL());
-    expect(page.ok).toBe(true);
-    // 夹具含买卖两种角色；只请求 buyer 时回显 seller 订单必须被拒绝。
-    const filtered = await fetchOwnedOrders(ALICE.user_id, { ...QUERY, role: "buyer" }, SIGNAL());
-    expect(filtered).toEqual({ ok: false, error: { status: 200, code: "invalid_response" } });
-  } finally {
-    transport.restore();
-  }
+  const page = await fetchOwnedOrders(ALICE.user_id, QUERY, SIGNAL());
+  expect(page.ok).toBe(true);
+  // 夹具含买卖两种角色；只请求 buyer 时回显 seller 订单必须被拒绝。
+  const filtered = await fetchOwnedOrders(ALICE.user_id, { ...QUERY, role: "buyer" }, SIGNAL());
+  expect(filtered).toEqual({ ok: false, error: { status: 200, code: "invalid_response" } });
+  transport.restore();
   fakeFetch(() => json(fixture("consignment-order-v2-buyer.json")));
   const other = await fetchOwnedOrder(
     ALICE.user_id,
@@ -174,11 +173,7 @@ test.each([
       ),
     200,
   ],
-  [
-    "错误外壳缺少 request_id",
-    () => json(JSON.stringify({ code: "listing_not_found", message: "", data: null }), 404),
-    404,
-  ],
+  ["错误外壳缺少 request_id", () => json(envelopeText(null, "listing_not_found"), 404), 404],
 ] as const)(
   "本人订单读取与写入同样要求外壳顶层键精确：%s 判响应无效",
   async (_label, reply, status) => {
@@ -198,7 +193,7 @@ test("下单收到 401 响应头后在读正文期间中止，仍补发延迟的
     observed.push(reason);
   });
   const controller = new AbortController();
-  const transport = fakeFetch(
+  fakeFetch(
     () =>
       new Response(
         new ReadableStream({
@@ -213,20 +208,16 @@ test("下单收到 401 响应头后在读正文期间中止，仍补发延迟的
         { status: 401, headers: { "content-type": "application/json" } },
       ),
   );
-  try {
-    const result = await purchaseConsignmentListing(
-      ALICE.user_id,
-      LISTING,
-      request(),
-      controller.signal,
-      () => {},
-    );
-    expect(result).toEqual({ ok: false, error: { status: 0, code: "network_error" } });
-    expect(observed).toEqual(["authentication_failed"]);
-  } finally {
-    stop();
-    transport.restore();
-  }
+  cleanupAfterTest(stop);
+  const result = await purchaseConsignmentListing(
+    ALICE.user_id,
+    LISTING,
+    request(),
+    controller.signal,
+    () => {},
+  );
+  expect(result).toEqual({ ok: false, error: { status: 0, code: "network_error" } });
+  expect(observed).toEqual(["authentication_failed"]);
 });
 
 const DEFAULT_CATALOG_QUERY: ConsignmentCatalogQuery = {
@@ -308,19 +299,16 @@ test("fetchConsignmentCatalogV2 校验响应的 state、allow_offers 与 level �
       }),
     ),
   );
-  try {
-    const query: ConsignmentCatalogQuery = {
-      ...DEFAULT_CATALOG_QUERY,
-      state: "available",
-      allowOffers: true,
-      maxLevel: 100,
-      includeUnleveled: false,
-    };
-    const okResult = await fetchConsignmentCatalogV2(query, SIGNAL());
-    expect(okResult.ok).toBe(true);
-  } finally {
-    matching.restore();
-  }
+  const query: ConsignmentCatalogQuery = {
+    ...DEFAULT_CATALOG_QUERY,
+    state: "available",
+    allowOffers: true,
+    maxLevel: 100,
+    includeUnleveled: false,
+  };
+  const okResult = await fetchConsignmentCatalogV2(query, SIGNAL());
+  expect(okResult.ok).toBe(true);
+  matching.restore();
 
   // state / allow_offers / level 任一项不满足请求筛选时，失败关闭判为 invalid-response。
   const mismatchCases: readonly [string, ConsignmentCatalogQuery, Record<string, unknown>][] = [
@@ -353,11 +341,8 @@ test("fetchConsignmentCatalogV2 校验响应的 state、allow_offers 与 level �
   ];
   for (const [label, query, overrides] of mismatchCases) {
     const mismatch = fakeFetch(() => json(makePage(overrides)));
-    try {
-      const result = await fetchConsignmentCatalogV2(query, SIGNAL());
-      expect(result, label).toEqual({ ok: false, error: { kind: "invalid-response" } });
-    } finally {
-      mismatch.restore();
-    }
+    const result = await fetchConsignmentCatalogV2(query, SIGNAL());
+    expect(result, label).toEqual({ ok: false, error: { kind: "invalid-response" } });
+    mismatch.restore();
   }
 });

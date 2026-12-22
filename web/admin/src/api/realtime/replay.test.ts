@@ -1,6 +1,7 @@
 // 重放命令的线上回执、原事件核对和发送前拒绝。
 
 import { expect, test } from "bun:test";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { createAdminRequestHarness, type Reply, TEST_SESSION_BODY } from "../api-request-fixture";
 import { classifyAdminWriteFailure, writeOutcomeUnknown } from "../failure";
 import { prepareRealtimeReplay, replayRealtimeFailure } from "./replay";
@@ -22,7 +23,7 @@ const REPLAY = {
 };
 
 function receipt(fields: object): string {
-  return JSON.stringify({ code: "ok", message: "已重放", data: { replay: fields } });
+  return envelopeText({ replay: fields }, "ok", "已重放");
 }
 
 async function exchange(reply: Reply | null, draft = '{"checked":true}') {

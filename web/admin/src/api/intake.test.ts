@@ -2,6 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { AdminIntakeResponseSchema } from "@auction/contracts/dto/admin/auction";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import {
   COMMAND_ID,
   checkedFixture,
@@ -131,33 +132,30 @@ test.each([
     INTAKE_PATH,
     intakeBody(equipmentJsonWithBase(expectedBase)),
   ] as const;
-  try {
-    if (!available) {
-      expect(Reflect.deleteProperty(JSON, "rawJSON")).toBe(true);
-    }
-    await requestFixture(
-      [
-        SESSION_REPLY,
-        { body: "", status: 503 },
-        SESSION_REPLY,
-        { body: fixtureText("lot-intake-command"), status: 201 },
-      ],
-      [SESSION_REQUEST, expectedWrite, SESSION_REQUEST, expectedWrite],
-      async (host, signal) => {
-        expect(await send(host, signal)).toEqual<unknown>({
-          ok: false,
-          error: { kind: "outcome-unknown", code: "http_503", responseStatus: 503 },
-        });
-        // 首发后切换能力，重新生成正文会改变 base 的词法。
-        if (available) {
-          expect(Reflect.deleteProperty(JSON, "rawJSON")).toBe(true);
-        } else {
-          Object.defineProperty(JSON, "rawJSON", rawJson);
-        }
-        expect(success(await send(host, signal)).lot_number).toBe(1);
-      },
-    );
-  } finally {
-    Object.defineProperty(JSON, "rawJSON", rawJson);
+  cleanupAfterTest(() => Object.defineProperty(JSON, "rawJSON", rawJson));
+  if (!available) {
+    expect(Reflect.deleteProperty(JSON, "rawJSON")).toBe(true);
   }
+  await requestFixture(
+    [
+      SESSION_REPLY,
+      { body: "", status: 503 },
+      SESSION_REPLY,
+      { body: fixtureText("lot-intake-command"), status: 201 },
+    ],
+    [SESSION_REQUEST, expectedWrite, SESSION_REQUEST, expectedWrite],
+    async (host, signal) => {
+      expect(await send(host, signal)).toEqual<unknown>({
+        ok: false,
+        error: { kind: "outcome-unknown", code: "http_503", responseStatus: 503 },
+      });
+      // 首发后切换能力，重新生成正文会改变 base 的词法。
+      if (available) {
+        expect(Reflect.deleteProperty(JSON, "rawJSON")).toBe(true);
+      } else {
+        Object.defineProperty(JSON, "rawJSON", rawJson);
+      }
+      expect(success(await send(host, signal)).lot_number).toBe(1);
+    },
+  );
 });

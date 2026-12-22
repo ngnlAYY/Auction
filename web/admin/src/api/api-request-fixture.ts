@@ -1,5 +1,6 @@
 // Admin 接口测试的内存请求、认证宿主及契约样本读写入口。
 
+import { spyOn } from "bun:test";
 import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err } from "@auction/web-shared/result";
@@ -13,6 +14,7 @@ import {
   observedResponseStatus,
   readResponseFailure,
 } from "./failure";
+import { jsonObject } from "./json-fixture";
 import {
   type AdminSession,
   type AdminSessionHostCapabilities,
@@ -118,7 +120,19 @@ export function installFixtureFetch(handler: FetchHandler): () => void {
   return restoreAfterTest(restore);
 }
 
-/** 每个测试文件自己的替身生命周期；用例结束后由 afterEach 统一恢复。 */
+/** 局部替换 fetch，并提供 Bun 类型要求的预连接入口以捕获意外调用。 */
+export function spyOnBrowserFetch() {
+  const spy = spyOn(globalThis, "fetch");
+  const restore = restoreAfterTest(() => spy.mockRestore());
+  return {
+    respondWith(handler: FetchHandler): void {
+      spy.mockImplementation(fixtureFetch(handler));
+    },
+    restore,
+  };
+}
+
+/** 每个测试文件自己的替身生命周期；用例结束时自动恢复。 */
 export interface AdminRequestHarness {
   /** 让测试里的相对 URL 能构造出浏览器 Request；写请求与会话 GET 都经过它。 */
   installBrowserRequest(): void;
@@ -217,19 +231,6 @@ export function hangUntilAbort(init: RequestInit | undefined): Promise<Response>
   });
 }
 
-const WRITE_SESSION_BODY = {
-  code: "ok",
-  message: "",
-  data: {
-    authenticated: true,
-    actor: TEST_SESSION.actor,
-    csrf_token: TEST_SESSION.csrfToken,
-    expires_at: "2026-11-19T01:00:00Z",
-    absolute_expires_at: "2026-11-20T00:00:00Z",
-    server_time: "2026-11-19T00:00:00Z",
-  },
-};
-
 /** 一次实际发出的写请求；正文按字符串原样保留，供测试核对冻结字节。 */
 export interface CapturedWrite {
   readonly method: string;
@@ -255,7 +256,7 @@ export function installWriteFetch(reply: WriteReply): {
     const recorded = recordRequest(input, init);
     const url = new URL(recorded.url, BROWSER_BASE);
     if (url.pathname === "/api/v1/admin/session") {
-      return Response.json(WRITE_SESSION_BODY);
+      return Response.json(TEST_SESSION_BODY);
     }
     const request = { ...recorded, path: url.pathname, url: url.href };
     writes.push(request);
@@ -271,14 +272,6 @@ export function parseJsonObject(text: string, label: string): Record<string, unk
     throw new Error(`${label} 不是合法 JSON`);
   }
   return jsonObject(parsed.value, label);
-}
-
-/** 普通 JSON 对象：非 null、非数组的 `typeof "object"`；作为后续收窄的运行期依据。 */
-export function jsonObject(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(`${label} 必须是对象`);
-  }
-  return value as Record<string, unknown>;
 }
 
 /** 按 `/a/b/0` 路径读取；路径不存在时返回 `undefined`。 */
@@ -438,23 +431,20 @@ export async function writeFailureFromReply(
   endpoint: AdminWriteEndpoint = "general",
 ): Promise<AdminWriteFailure> {
   const harness = createAdminRequestHarness();
-  try {
-    harness.installBrowserRequest();
-    harness.installFetch([{ body: JSON.stringify(TEST_SESSION_BODY) }, { status, body }]);
-    const { host } = harness.registerHost();
-    const prepared = prepareJsonCommand({});
-    if (!prepared.ok) throw new Error("测试命令准备失败");
-    const result = await sendPreparedJsonWrite(
-      host,
-      { url: "/api/v1/admin/test-write", method: "POST", endpoint },
-      prepared.value,
-      new AbortController().signal,
-    );
-    if (result.ok || observedResponseStatus(result.error) !== status) {
-      throw new Error("测试写入未收到预期的 HTTP 失败");
-    }
-    return result.error;
-  } finally {
-    harness.cleanup();
+  harness.installBrowserRequest();
+  harness.installFetch([{ body: JSON.stringify(TEST_SESSION_BODY) }, { status, body }]);
+  const { host } = harness.registerHost();
+  const prepared = prepareJsonCommand({});
+  if (!prepared.ok) throw new Error("测试命令准备失败");
+  const result = await sendPreparedJsonWrite(
+    host,
+    { url: "/api/v1/admin/test-write", method: "POST", endpoint },
+    prepared.value,
+    new AbortController().signal,
+  );
+  if (result.ok || observedResponseStatus(result.error) !== status) {
+    throw new Error("测试写入未收到预期的 HTTP 失败");
   }
+  harness.cleanup();
+  return result.error;
 }

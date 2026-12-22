@@ -2,6 +2,7 @@
 
 import { expect, spyOn, test, vi } from "bun:test";
 import type { FluentBundle } from "@fluent/bundle";
+import { cleanupAfterTest } from "../../testing/cleanup-fixture";
 import { buildBundle, fetchCatalogLocale } from "./resource";
 
 const DEFAULT_FTL = "greeting = Hello\nfallback-only = Default fallback\n";
@@ -44,19 +45,18 @@ test("译文请求超时后中止 fetch 并返回失败", async () => {
   const { promise, resolve } = Promise.withResolvers<Response>();
   const fetchSpy = spyOn(globalThis, "fetch").mockReturnValue(promise);
   const controller = new AbortController();
-  try {
-    const result = fetchCatalogLocale(
-      { defaultLocale: "en", defaultFtl: DEFAULT_FTL, sources: [{ id: "ja", url: "/ja.ftl" }] },
-      "ja",
-      { alive: () => !controller.signal.aborted, signal: controller.signal },
-    );
-    const signal = fetchSpy.mock.calls[0]?.[1]?.signal;
-    vi.advanceTimersByTime(3000);
-    expect(await result).toEqual({ ok: false, error: "locale fetch timeout" });
-    expect(signal?.aborted).toBe(true);
-  } finally {
+  cleanupAfterTest(() => {
     resolve(new Response(null, { status: 503 }));
     fetchSpy.mockRestore();
     vi.useRealTimers();
-  }
+  });
+  const result = fetchCatalogLocale(
+    { defaultLocale: "en", defaultFtl: DEFAULT_FTL, sources: [{ id: "ja", url: "/ja.ftl" }] },
+    "ja",
+    { alive: () => !controller.signal.aborted, signal: controller.signal },
+  );
+  const signal = fetchSpy.mock.calls[0]?.[1]?.signal;
+  vi.advanceTimersByTime(3000);
+  expect(await result).toEqual({ ok: false, error: "locale fetch timeout" });
+  expect(signal?.aborted).toBe(true);
 });

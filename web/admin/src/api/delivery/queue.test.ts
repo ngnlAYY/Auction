@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err } from "@auction/web-shared/result";
+import { errorResponse } from "@auction/web-shared/testing/envelope-fixture";
 
 import {
   createAdminRequestHarness,
@@ -12,10 +13,10 @@ import {
   setAt,
   TEST_SESSION_BODY,
 } from "../api-request-fixture";
+import { adminFixtureText } from "../contract-text-fixture";
+import { jsonObject } from "../json-fixture";
 import type { AdminSessionHost } from "../session";
-import { adminFixtureText } from "../t11-contract-fixture.test";
 import {
-  jsonObject,
   parseFixture,
   DELIVERY_ID as RUST_DELIVERY_ID,
   requireDecoded,
@@ -41,11 +42,7 @@ interface MockAdminFetch {
 /** 内存 fetch 替身：会话复核成功，写请求记录正文并返回用例指定的回执。 */
 async function withAdminFetch(
   run: (host: AdminSessionHost, mock: MockAdminFetch) => Promise<void>,
-  writeReply = () =>
-    Response.json(
-      { code: "stale_delivery_state", message: "stale", data: null, request_id: null },
-      { status: 409 },
-    ),
+  writeReply = () => errorResponse(409, "stale_delivery_state", "stale"),
 ): Promise<void> {
   const calls: string[] = [];
   const requests: RecordedRequest[] = [];
@@ -59,12 +56,9 @@ async function withAdminFetch(
     requests.push(request);
     return writeReply();
   });
-  try {
-    harness.installBrowserRequest();
-    await run(harness.registerHost().host, { calls, requests });
-  } finally {
-    harness.cleanup();
-  }
+  harness.installBrowserRequest();
+  await run(harness.registerHost().host, { calls, requests });
+  harness.cleanup();
 }
 
 function parseCommandBody(body: string) {

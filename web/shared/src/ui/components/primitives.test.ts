@@ -4,6 +4,7 @@
 import { expect, test } from "bun:test";
 import { Show } from "solid-js";
 import { Link } from "../../router/link";
+import { stubGlobal } from "../../testing/cleanup-fixture";
 import { AsyncState, type AsyncStateKind, asyncStateBusy, asyncStateRole } from "./async-state";
 import { badgeClass } from "./badge";
 import { Banner, bannerRole } from "./banner";
@@ -24,20 +25,12 @@ interface Captured {
 /** 截获一次渲染里的全部 jsx 调用（组件本身不会被展开）。 */
 function capture(render: () => unknown): Captured[] {
   const calls: Captured[] = [];
-  const previous = Object.getOwnPropertyDescriptor(globalThis, "jsx");
-  Object.defineProperty(globalThis, "jsx", {
-    configurable: true,
-    value(tag: unknown, props: Props | null, ...rest: unknown[]) {
-      calls.push({ tag, props: props ?? {}, rest });
-      return null;
-    },
+  const restoreJsx = stubGlobal("jsx", (tag: unknown, props: Props | null, ...rest: unknown[]) => {
+    calls.push({ tag, props: props ?? {}, rest });
+    return null;
   });
-  try {
-    render();
-  } finally {
-    if (previous === undefined) Reflect.deleteProperty(globalThis, "jsx");
-    else Object.defineProperty(globalThis, "jsx", previous);
-  }
+  render();
+  restoreJsx();
   return calls;
 }
 

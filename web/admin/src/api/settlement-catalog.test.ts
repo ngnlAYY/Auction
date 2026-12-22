@@ -2,6 +2,7 @@
 
 import { expect, spyOn, test } from "bun:test";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 
 import { jsonObjectAt, parseJsonObject } from "./api-request-fixture";
 import { fetchAdminSettlementCatalog } from "./settlement-catalog";
@@ -28,7 +29,7 @@ function catalogWithinSameMillisecond() {
 }
 
 function body(data: ReturnType<typeof catalogWithinSameMillisecond>): string {
-  return JSON.stringify({ code: "ok", message: "ok", data });
+  return envelopeText(data, "ok", "ok");
 }
 
 function readCatalog(json: string, world: string, size: number) {

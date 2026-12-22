@@ -6,6 +6,7 @@ import { parseJson } from "@auction/web-shared/net/wire";
 import * as v from "valibot";
 
 import { writeFailureFromReply } from "./api-request-fixture";
+import { adminFixtureText } from "./contract-text-fixture";
 import {
   type AdminWriteEndpoint,
   adminWriteFailureDisplayCode,
@@ -14,7 +15,6 @@ import {
 } from "./failure";
 import { runHistoryCase } from "./failure-history-fixture.test";
 import { writeRejectionCatalog } from "./rejection";
-import { adminFixtureText } from "./t11-contract-fixture.test";
 
 // 普通码表中，14 个账本重放码另用后端契约样本测试。
 const THIS_ATTEMPT_CASES = [

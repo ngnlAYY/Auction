@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { AdminPlayerSupportBundleResponseSchema } from "@auction/contracts/dto/admin/delivery";
 import { decode } from "@auction/contracts/wire";
 
-import { adminFixtureText } from "../t11-contract-fixture.test";
+import { adminFixtureText } from "../contract-text-fixture";
 import { strictDeliveryEnvelopeSchema } from "./decode";
 import { DELIVERY_ID, parseFixture, requireDecoded, requireElement } from "./delivery-fixture.test";
 import { decodePlayerSupport, playerSupportUrl } from "./player-support";

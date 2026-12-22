@@ -8,10 +8,15 @@ import {
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
-import { installBrowserRequest, registerTestHost, TEST_SESSION_BODY } from "./api-request-fixture";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
+import {
+  installBrowserRequest,
+  registerTestHost,
+  spyOnBrowserFetch,
+  TEST_SESSION_BODY,
+} from "./api-request-fixture";
+import { adminFixtureText } from "./contract-text-fixture";
 import { jsonArray, jsonObject } from "./json-fixture";
-import { spyOnBrowserFetch } from "./t1-request-fixture.test";
-import { adminFixtureText } from "./t11-contract-fixture.test";
 import {
   type AdminBusinessWorld,
   fetchAdminBusinessWorlds,
@@ -93,17 +98,13 @@ describe("Admin 业务世界接口", () => {
       ["policy_revision", 4],
       ["enabled", true],
     ] as const) {
-      commandResponseBody = JSON.stringify({
-        code: "ok",
-        message: "",
-        data: {
-          world: {
-            id: "isekai",
-            enabled: false,
-            availability: "available",
-            policy_revision: 2,
-            [field]: wrong,
-          },
+      commandResponseBody = envelopeText({
+        world: {
+          id: "isekai",
+          enabled: false,
+          availability: "available",
+          policy_revision: 2,
+          [field]: wrong,
         },
       });
       const start = requests.length;

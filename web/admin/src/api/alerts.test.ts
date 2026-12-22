@@ -11,6 +11,7 @@ import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err } from "@auction/web-shared/result";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import {
   type AdminAlertCommandAction,
   acknowledgeAdminAlert,
@@ -29,17 +30,13 @@ import {
   setAt,
   TEST_SESSION_BODY,
 } from "./api-request-fixture";
+import { adminFixtureBody, adminFixtureText } from "./contract-text-fixture";
 import type { AdminSessionHost } from "./session";
-import { adminFixtureBody, adminFixtureText } from "./t11-contract-fixture.test";
 
 const PENDING_URL = "/api/v1/admin/pending-counts?include=settlement_returns,feedback";
 const WEBHOOK_URL = "/api/v1/admin/alerts/webhooks?limit=1";
 const ALERT_ID = "1796d9b615cd5b873fa150780021903075f6a01c1a16cdfff4ac5976c86e7b1c";
 const SESSION_URL = "/api/v1/admin/session?include=server_time";
-
-function envelope(data: unknown): string {
-  return JSON.stringify({ code: "ok", message: "", data });
-}
 
 function decodedValue<T>(
   result: { readonly ok: true; readonly value: T } | { readonly ok: false },
@@ -129,7 +126,7 @@ function alertPage(
 test("pending_counts_require_the_requested_settlement_returns_and_feedback_fields", async () => {
   const counts = { delivery_manual_reconcile: 1, recovery_confirmation: 0, active_alerts: 2 };
   const valid = { ...counts, settlement_returns: 3, feedback_open: 4 };
-  const validBody = envelope(valid);
+  const validBody = envelopeText(valid);
   const schema = apiResponseSchema(AdminPendingCountsResponseSchema);
   expect(decode(schema, decodedValue(parseJson(validBody))).ok).toBe(true);
   expect((await readCounts(validBody)).ok).toBe(true);
@@ -142,7 +139,7 @@ test("pending_counts_require_the_requested_settlement_returns_and_feedback_field
     { ...valid, feedback_open: -1 },
     { ...valid, active_alerts: -1 },
   ]) {
-    expect(await readCounts(envelope(invalid))).toEqual(err("invalid_response"));
+    expect(await readCounts(envelopeText(invalid))).toEqual(err("invalid_response"));
   }
 
   // Rust 在计数谓词拒绝该值；TypeScript 在进入谓词之前由 DTO 拒绝。
@@ -150,7 +147,7 @@ test("pending_counts_require_the_requested_settlement_returns_and_feedback_field
     { ...valid, settlement_returns: 9_007_199_254_740_992 },
     { ...valid, feedback_open: 9_007_199_254_740_992 },
   ]) {
-    const unsafeBody = envelope(unsafe);
+    const unsafeBody = envelopeText(unsafe);
     expect(decode(schema, decodedValue(parseJson(unsafeBody))).ok).toBe(false);
     expect(await readCounts(unsafeBody)).toEqual(err("invalid_response"));
   }
@@ -165,7 +162,7 @@ test("filtered_alert_page_total_counts_only_the_selected_category", async () => 
     ["resolved", alertPage([resolvedAlert("backup")], 4, 1, 3), false],
     ["all", alertPage([alert("backup")], 3, 1, 3), false],
   ] as const) {
-    const result = await readAlerts(envelope(payload), status);
+    const result = await readAlerts(envelopeText(payload), status);
     if (accepted) {
       expect(result.ok).toBe(true);
     } else {
@@ -176,17 +173,17 @@ test("filtered_alert_page_total_counts_only_the_selected_category", async () => 
 
 test("alert_page_entries_must_match_the_selected_filter", async () => {
   const mixed = [alert("backup"), resolvedAlert("wal")];
-  expect(await readAlerts(envelope(alertPage(mixed, 2, 2, 1)), "active")).toEqual(
+  expect(await readAlerts(envelopeText(alertPage(mixed, 2, 2, 1)), "active")).toEqual(
     err("invalid_response"),
   );
-  expect(await readAlerts(envelope(alertPage(mixed, 2, 1, 2)), "resolved")).toEqual(
+  expect(await readAlerts(envelopeText(alertPage(mixed, 2, 1, 2)), "resolved")).toEqual(
     err("invalid_response"),
   );
-  expect((await readAlerts(envelope(alertPage(mixed, 3, 2, 1)), "all")).ok).toBe(true);
+  expect((await readAlerts(envelopeText(alertPage(mixed, 3, 2, 1)), "all")).ok).toBe(true);
 });
 
 test("alert_page_counts_and_bounds_fail_closed", async () => {
-  const page = envelope(alertPage([alert("backup")], 1, 1, 0));
+  const page = envelopeText(alertPage([alert("backup")], 1, 1, 0));
   expect((await readAlerts(page, "active")).ok).toBe(true);
   expect(await readAlerts(page, "active", 2, 50)).toEqual(err("invalid_response"));
   expect(await readAlerts(page, "active", 1, 20)).toEqual(err("invalid_response"));
@@ -196,18 +193,18 @@ test("alert_page_counts_and_bounds_fail_closed", async () => {
   expect(invalidFilter.result).toEqual(err("invalid_request"));
   expect(invalidFilter.requests).toEqual([]);
   const overfull = { ...alertPage([alert("backup"), alert("wal")], 2, 2, 0), page_size: 1 };
-  expect(await readAlerts(envelope(overfull), "active", 1, 1)).toEqual(err("invalid_response"));
+  expect(await readAlerts(envelopeText(overfull), "active", 1, 1)).toEqual(err("invalid_response"));
   const empty = alertPage([], 0, 0, 0);
   for (const invalid of [alertPage([alert("backup")], 0, 0, 0), { ...empty, resolved_total: -1 }]) {
-    expect(await readAlerts(envelope(invalid), "active")).toEqual(err("invalid_response"));
+    expect(await readAlerts(envelopeText(invalid), "active")).toEqual(err("invalid_response"));
   }
 
   const schema = apiResponseSchema(AdminAlertListResponseSchema);
-  const emptyBody = envelope(empty);
+  const emptyBody = envelopeText(empty);
   expect(decode(schema, decodedValue(parseJson(emptyBody))).ok).toBe(true);
   expect((await readAlerts(emptyBody, "active")).ok).toBe(true);
   // 分类计数超出安全整数范围时，TypeScript 的 DTO 先于分页谓词拒绝。
-  const unsafeResolved = envelope({ ...empty, resolved_total: 9_007_199_254_740_992 });
+  const unsafeResolved = envelopeText({ ...empty, resolved_total: 9_007_199_254_740_992 });
   expect(decode(schema, decodedValue(parseJson(unsafeResolved))).ok).toBe(false);
   expect(await readAlerts(unsafeResolved, "active")).toEqual(err("invalid_response"));
 
@@ -220,25 +217,25 @@ test("alert_page_counts_and_bounds_fail_closed", async () => {
   // Rust 的 i64 样本会先被安全整数 schema 拒绝；两项各自安全、但合计超界时才会到分页校验。
   const unsafeSum = alertPage([], 9_007_199_254_740_991, 9_007_199_254_740_991, 1);
   const safeSum = { ...unsafeSum, resolved_total: 0 };
-  expect((await readAlerts(envelope(safeSum), "all")).ok).toBe(true);
-  expect(decode(schema, decodedValue(parseJson(envelope(unsafeSum)))).ok).toBe(true);
-  expect(await readAlerts(envelope(unsafeSum), "all")).toEqual(err("invalid_response"));
+  expect((await readAlerts(envelopeText(safeSum), "all")).ok).toBe(true);
+  expect(decode(schema, decodedValue(parseJson(envelopeText(unsafeSum)))).ok).toBe(true);
+  expect(await readAlerts(envelopeText(unsafeSum), "all")).toEqual(err("invalid_response"));
 });
 
 test("host_side_alert_sources_are_accepted_by_the_console", async () => {
   for (const source of ["backup", "wal", "reconciliation"]) {
     expect(
-      (await readAlerts(envelope(alertPage([alert(source)], 1, 1, 0)), "active")).ok,
+      (await readAlerts(envelopeText(alertPage([alert(source)], 1, 1, 0)), "active")).ok,
       source,
     ).toBe(true);
   }
   expect(
-    await readAlerts(envelope(alertPage([alert("unknown_source")], 1, 1, 0)), "active"),
+    await readAlerts(envelopeText(alertPage([alert("unknown_source")], 1, 1, 0)), "active"),
   ).toEqual(err("invalid_response"));
 });
 
 test("alert_list_always_requests_the_incident_generation", async () => {
-  const body = envelope({ ...alertPage([], 0, 0, 0), page: 2 });
+  const body = envelopeText({ ...alertPage([], 0, 0, 0), page: 2 });
   const valid = await exchange([{ body }], (host, signal) =>
     fetchAdminAlerts(host, "all", 2, 50, signal),
   );

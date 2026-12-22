@@ -3,7 +3,7 @@
 import { expect, jest, test } from "bun:test";
 import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
+import { cleanupAfterTest, stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
 
 import {
   COMMAND_NOT_SENT,
@@ -202,26 +202,23 @@ test.each([200, 503])(
 
 test("dispatched_command_timeout_blocks_fallback：写请求超时后禁止回退", async () => {
   jest.useFakeTimers();
-  try {
-    await withCachedSnapshot(
-      (init) =>
-        new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener("abort", () => reject(new Error("写请求已中止")), {
-            once: true,
-          });
-          jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MILLIS);
-        }),
-      async (read, requests) => {
-        expect(await bid(new AbortController().signal)).toEqual(
-          err({ code: "request_timeout", status: 0 }),
-        );
-        expect(await read()).toEqual(err("network_error"));
-        expect(requests).toEqual(["GET", "POST", "GET"]);
-      },
-    );
-  } finally {
-    jest.useRealTimers();
-  }
+  cleanupAfterTest(() => jest.useRealTimers());
+  await withCachedSnapshot(
+    (init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("写请求已中止")), {
+          once: true,
+        });
+        jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MILLIS);
+      }),
+    async (read, requests) => {
+      expect(await bid(new AbortController().signal)).toEqual(
+        err({ code: "request_timeout", status: 0 }),
+      );
+      expect(await read()).toEqual(err("network_error"));
+      expect(requests).toEqual(["GET", "POST", "GET"]);
+    },
+  );
 });
 
 test.each([false, true])(

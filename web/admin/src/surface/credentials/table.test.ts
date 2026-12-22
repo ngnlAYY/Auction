@@ -11,8 +11,8 @@ import {
   parseJsonObject,
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
+import { mustSucceed } from "../../api/contract-text-fixture";
 import type { AdminCredential, AdminCredentialPage } from "../../api/credentials";
-import { mustSucceed } from "../../api/t10-contract-fixture.test";
 import { spyOnAfterTest } from "../../test-scope-fixture";
 import { adminLocaleSession } from "../admin-locale-fixture.test";
 import type { TestDocument } from "../solid-dom-fixture";

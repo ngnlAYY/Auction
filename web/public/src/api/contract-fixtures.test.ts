@@ -8,7 +8,11 @@ import type { TransportResponse } from "@auction/web-shared/net/transport";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { stubFetch, stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
+import {
+  cleanupAfterTest,
+  stubFetch,
+  stubGlobal,
+} from "@auction/web-shared/testing/cleanup-fixture";
 import { createRoot, flush } from "solid-js";
 import { PublicCommandOwnerContext, PublicSessionResourceContext } from "../surface";
 import { useWatchCommandOwner } from "../surface/watches/commands";
@@ -492,27 +496,24 @@ test("标记重试保留冻结命令，直到收到结构合法的冲突信封",
     expected_version: 7,
   };
   const replacement = { ...original, watched: false, expected_version: 8 };
-  try {
-    for (const [attempt, payload] of [original, replacement, replacement].entries()) {
-      mounted.owner.submit(AUCTION_ID, LOT_ID, "Sta12", payload);
-      // 测试运行器可能在任一 await 之间交还执行权，等待宿主完成本次提交。
-      for (let turn = 0; turn < 20 && mounted.owner.commands.peek().get(LOT_ID)?.busy; turn += 1) {
-        await Bun.sleep(1);
-        flush();
-      }
-      const pending = mounted.owner.commands.peek().get(LOT_ID);
-      expect(pending?.payload).toEqual(original);
-      expect(pending?.busy).toBe(false);
-      expect(pending?.uncertain).toBe(attempt < 2);
-      expect(pending?.error).toEqual({
-        code: attempt < 2 ? "invalid_response" : "watch_conflict",
-        status: 409,
-      });
+  cleanupAfterTest(() => mounted.dispose());
+  for (const [attempt, payload] of [original, replacement, replacement].entries()) {
+    mounted.owner.submit(AUCTION_ID, LOT_ID, "Sta12", payload);
+    // 测试运行器可能在任一 await 之间交还执行权，等待宿主完成本次提交。
+    for (let turn = 0; turn < 20 && mounted.owner.commands.peek().get(LOT_ID)?.busy; turn += 1) {
+      await Bun.sleep(1);
+      flush();
     }
-    expect(requests).toEqual(Array.from({ length: 3 }, () => JSON.stringify(original)));
-  } finally {
-    mounted.dispose();
+    const pending = mounted.owner.commands.peek().get(LOT_ID);
+    expect(pending?.payload).toEqual(original);
+    expect(pending?.busy).toBe(false);
+    expect(pending?.uncertain).toBe(attempt < 2);
+    expect(pending?.error).toEqual({
+      code: attempt < 2 ? "invalid_response" : "watch_conflict",
+      status: 409,
+    });
   }
+  expect(requests).toEqual(Array.from({ length: 3 }, () => JSON.stringify(original)));
 });
 
 test("会话错误保留后端明确拒绝码与公开封禁原因", async () => {

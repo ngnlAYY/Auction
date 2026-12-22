@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/catalog/auction";
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
 import { err, ok } from "@auction/web-shared/result";
-import { stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
+import { cleanupAfterTest, stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelope, okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { resetStoreForTest } from "../swr-cache";
 
 const { currentAuctionUrl, fetchHistoricalAuction, isTargetCurrent } = await import("./current");
@@ -81,9 +82,8 @@ test.each([true, false])(
     const otherWorld = Promise.withResolvers<Response>();
     const otherStarted = Promise.withResolvers<void>();
     const reads: string[] = [];
-    const success = (data: unknown) => Response.json({ code: "ok", message: "", data });
-    const refusal = () =>
-      Response.json({ code: "internal_error", message: "", data: null }, { status: 500 });
+    const success = (data: unknown) => okResponse(data);
+    const refusal = () => Response.json(envelope(null, "internal_error"), { status: 500 });
     stubFetch(async (input: URL | RequestInfo) => {
       const path = String(input);
       reads.push(path);
@@ -117,36 +117,35 @@ test.each([true, false])(
     });
     const controller = new AbortController();
     const result = fetchHistoricalAuction(AUCTION_ID, controller.signal);
-    try {
-      const unresolved = Symbol("等待无关查询");
-      const within = <T>(promise: Promise<T>) =>
-        Promise.race([promise, Bun.sleep(150).then(() => unresolved)]);
-      expect(await within(otherStarted.promise)).not.toBe(unresolved);
-      expect(reads.filter((path) => path.endsWith("status=settled"))).toHaveLength(1);
-      if (matched) {
-        expect(await within(result)).toEqual(ok(target));
-      } else {
-        expect(await within(result)).toBe(unresolved);
-        otherWorld.resolve(refusal());
-        expect(await within(result)).toEqual(err("internal_error"));
-      }
-      expect(reads.filter((path) => path === SUMMARY_PATH)).toHaveLength(0);
-    } finally {
+    cleanupAfterTest(async () => {
       controller.abort();
       otherWorld.resolve(refusal());
       settled.resolve(refusal());
       await result;
       resetStoreForTest();
+    });
+    const unresolved = Symbol("等待无关查询");
+    const within = <T>(promise: Promise<T>) =>
+      Promise.race([promise, Bun.sleep(150).then(() => unresolved)]);
+    expect(await within(otherStarted.promise)).not.toBe(unresolved);
+    expect(reads.filter((path) => path.endsWith("status=settled"))).toHaveLength(1);
+    if (matched) {
+      expect(await within(result)).toEqual(ok(target));
+    } else {
+      expect(await within(result)).toBe(unresolved);
+      otherWorld.resolve(refusal());
+      expect(await within(result)).toEqual(err("internal_error"));
     }
+    expect(reads.filter((path) => path === SUMMARY_PATH)).toHaveLength(0);
   },
 );
 
 function success(data: unknown): Response {
-  return Response.json({ code: "ok", message: "", data });
+  return okResponse(data);
 }
 
 function failure(status: number, code: string): Response {
-  return Response.json({ code, message: "", data: null }, { status });
+  return Response.json(envelope(null, code), { status });
 }
 
 function settledLots(): Response {
@@ -216,12 +215,11 @@ async function withHistoricalReads(
     return serve(path);
   });
   const controller = new AbortController();
-  try {
-    await verify(() => fetchHistoricalAuction(AUCTION_ID, controller.signal), paths);
-  } finally {
+  cleanupAfterTest(() => {
     controller.abort();
     resetStoreForTest();
-  }
+  });
+  await verify(() => fetchHistoricalAuction(AUCTION_ID, controller.signal), paths);
 }
 
 test("已结算深链并行读取 lots 与目录，第一页命中时直接使用目录", async () => {
