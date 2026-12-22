@@ -1,5 +1,5 @@
 // 记录详情页的读取骨架：按路由参数重挂载、按读取世代取数，再呈现加载、失败与内容三态。
-// 页头、未决命令面板与回执提示留在各页面；浮层或动作区卸载后的还焦也在此共用。
+// 带刷新入口的页头在此共用，未决命令面板与回执提示留在各页面；浮层或动作区卸载后的还焦也在此共用。
 
 import { focusElementById } from "@auction/web-shared/platform/a11y";
 import { topModal } from "@auction/web-shared/platform/a11y/escape";
@@ -10,9 +10,12 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { TaskScope } from "@auction/web-shared/reactive/tasks";
 import type { Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
+import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { type Accessor, For, Match, Switch, untrack } from "solid-js";
+import { type Accessor, For, Match, Show, Switch, untrack } from "solid-js";
 
+import { advanceCommandReload } from "./pending/sources";
 import { RecordLoadFailure } from "./record-load-failure";
 
 /** 路由复用同一组件实例时按记录身份重挂载，上一记录的资源、草稿与对话框随之卸载。 */
@@ -62,6 +65,35 @@ export function useRecordRead<T>(
     return result !== null && !result.ok ? result.error : null;
   });
   return { value, error };
+}
+
+/** 记录详情页的页头：读到记录后才给出刷新入口。 */
+export function RecordHeader<T>(props: {
+  readonly title: string;
+  readonly headingId: string;
+  readonly back: { readonly label: string; readonly href: string };
+  readonly read: RecordRead<T>;
+  readonly refresh: Cell<number>;
+}): JSX.Element {
+  return (
+    <PageHeader
+      title={props.title}
+      headingId={props.headingId}
+      focusable={true}
+      back={props.back}
+      actions={
+        <Show when={props.read.value()}>
+          <button
+            type="button"
+            class="ui-button"
+            onClick={() => advanceCommandReload(props.refresh)}
+          >
+            {t("admin-record-refresh")}
+          </button>
+        </Show>
+      }
+    />
+  );
 }
 
 /** 记录主体的三态：标识无效或读取失败、加载中、内容。 */

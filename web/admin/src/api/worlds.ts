@@ -13,18 +13,14 @@ import { err, ok, type Result } from "@auction/web-shared/result";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
-  decodeAdminReceipt,
   getAdminReceipt,
   invalidResponseError,
+  writeAdminReceipt,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
 import type { AdminSessionHost } from "./session";
-import {
-  type PreparedJsonCommand,
-  prepareJsonCommandOnce,
-  sendPreparedJsonWrite,
-} from "./transport";
+import { type PreparedJsonCommand, prepareJsonCommandOnce } from "./transport";
 import { parseRustUuid, rustUuidIsNil } from "./uuid";
 import { MAX_JSON_SAFE_INTEGER } from "./validation";
 
@@ -127,22 +123,16 @@ export async function setAdminBusinessWorldEnabled(
     return err(writeNotSent("invalid_request"));
   }
   const expected = prepared.expectedPolicyRevision;
-  const response = await sendPreparedJsonWrite(
+  const payload = await writeAdminReceipt(
     host,
     { url: `/api/v1/admin/worlds/${prepared.worldId}`, method: "PATCH", endpoint: "general" },
     prepared.body,
-    signal,
-  );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
     apiResponseSchema(AdminWorldSetEnabledResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
-    return err(writeOutcomeUnknown(payload.error));
+    return err(payload.error);
   }
   const decoded = decodeWorld(payload.value.data.world);
   if (!decoded.ok) {

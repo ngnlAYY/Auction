@@ -19,6 +19,7 @@ import { fetchMailIntakeDetail, fetchMailIntakes, fetchMailState } from "../../a
 import { useAdminSessionHost } from "../auth/shell";
 import { actionFeedbackMessage } from "../deliveries/labels";
 import { SelectField, SelectFilter } from "../fields";
+import { PageStates } from "../page-states";
 import { useAdminPage, useAdminPagination } from "../pagination";
 import { PendingCommandsContext } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
@@ -309,47 +310,42 @@ export function page(): JSX.Element {
             }}
           />
         </div>
-        <Switch fallback={<AsyncState kind="loading" title={t("admin-mail-loading")} />}>
-          <Match when={intakeError()}>
-            {(error) => (
-              <AsyncState
-                kind="error"
-                title={adminApiErrorMessage(error().code)}
-                retry={{ label: t("admin-retry"), onRetry: () => advanceCommandReload(refresh) }}
-              />
-            )}
-          </Match>
-          <Match when={intakePage()}>
-            {(page) => (
-              <MailIntakeTable
-                page={page()}
-                pagination={pagination}
-                sort={queryState().sort}
-                direction={queryState().direction}
-                onPageChange={(nextPage) => {
-                  const next: MailQuery = { ...queryState(), page: BigInt(nextPage) };
-                  query.push(next);
-                }}
-                onSortChange={(value) => {
-                  const next: MailQuery = {
-                    ...queryState(),
-                    sort: value[0],
-                    direction: value[1],
-                  };
-                  query.push(next);
-                }}
-                filtered={mailQueryFiltered(queryState())}
-                onClearFilters={() => query.push(mailQueryCleared(queryState()))}
-                onSelect={(intakeId) => {
-                  selectedIntake.set({
-                    intakeId,
-                    filters: mailQueryToIntakeQuery(queryState.peek()),
-                  });
-                }}
-              />
-            )}
-          </Match>
-        </Switch>
+        <PageStates
+          loading={t("admin-mail-loading")}
+          error={intakeError()}
+          message={adminApiErrorMessage}
+          onRetry={() => advanceCommandReload(refresh)}
+          ready={intakePage()}
+        >
+          {(page) => (
+            <MailIntakeTable
+              page={page()}
+              pagination={pagination}
+              sort={queryState().sort}
+              direction={queryState().direction}
+              onPageChange={(nextPage) => {
+                const next: MailQuery = { ...queryState(), page: BigInt(nextPage) };
+                query.push(next);
+              }}
+              onSortChange={(value) => {
+                const next: MailQuery = {
+                  ...queryState(),
+                  sort: value[0],
+                  direction: value[1],
+                };
+                query.push(next);
+              }}
+              filtered={mailQueryFiltered(queryState())}
+              onClearFilters={() => query.push(mailQueryCleared(queryState()))}
+              onSelect={(intakeId) => {
+                selectedIntake.set({
+                  intakeId,
+                  filters: mailQueryToIntakeQuery(queryState.peek()),
+                });
+              }}
+            />
+          )}
+        </PageStates>
         <MailIntakeDetailPanel
           visible={activeIntake() !== null}
           detail={detailView().detail}

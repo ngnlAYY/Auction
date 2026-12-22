@@ -11,12 +11,12 @@ import type {
 } from "@auction/contracts/dto/admin/delivery";
 import { Link } from "@auction/web-shared/router";
 import { KvRow } from "@auction/web-shared/ui/components/kv";
-import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Show } from "solid-js";
+import { Show } from "solid-js";
 
+import { type Column, DataTable } from "../../data-table";
 import { adminWorldLabel, formatAdminTime } from "../../presentation";
 import { settlementReturnCase } from "../../returns/labels";
 import { deliveryDisplayType, deliveryStatusBadgeClass, deliveryStatusLabel } from "../labels";
@@ -116,67 +116,14 @@ export function AttemptSection(props: AttemptSectionProps): JSX.Element {
       <Show
         when={props.attempts.length === 0}
         fallback={
-          <div class="ui-table-wrap">
-            <table class="ui-table ui-card-table" aria-label={t("delivery-detail-attempts")}>
-              <TableColumns
-                layout="admin-delivery-attempts"
-                widths={[9, 12, 9, 8, 12, 16, 12, 10, 12]}
-              />
-              <thead>
-                <tr>
-                  <th scope="col">{t("delivery-detail-attempt-operation")}</th>
-                  <th scope="col">{t("delivery-detail-attempt-time")}</th>
-                  <th scope="col">{t("delivery-detail-attempt-fence")}</th>
-                  <th scope="col">{t("delivery-detail-attempt-world")}</th>
-                  <th scope="col">{t("delivery-detail-attempt-recipient")}</th>
-                  <th scope="col">{t("delivery-detail-attempt-subject")}</th>
-                  <th scope="col">{t("delivery-detail-attempt-digest")}</th>
-                  <th scope="col">{t("delivery-detail-attempt-amounts")}</th>
-                  <th scope="col">{t("delivery-detail-attempt-mid")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <For
-                  each={props.attempts}
-                  keyed={(attempt) => `${attempt.fencing_version}-${attempt.operation}`}
-                >
-                  {(attempt) => (
-                    <tr>
-                      <td data-label={t("delivery-detail-attempt-operation")}>
-                        {attempt().operation === "send"
-                          ? t("delivery-detail-attempt-send")
-                          : t("delivery-detail-attempt-take")}
-                      </td>
-                      <td data-label={t("delivery-detail-attempt-time")}>
-                        {formatAdminTime(attempt().sending_at)}
-                      </td>
-                      <td data-label={t("delivery-detail-attempt-fence")}>
-                        {attempt().fencing_version}
-                      </td>
-                      <td data-label={t("delivery-detail-attempt-world")}>
-                        {adminWorldLabel(attempt().world_id)}
-                      </td>
-                      <td data-label={t("delivery-detail-attempt-recipient")}>
-                        <TruncatedText value={optionalText(attempt().recipient)} portal />
-                      </td>
-                      <td data-label={t("delivery-detail-attempt-subject")}>
-                        <TruncatedText value={optionalText(attempt().subject)} portal />
-                      </td>
-                      <td data-label={t("delivery-detail-attempt-digest")}>
-                        <TruncatedText value={optionalText(attempt().body_digest)} portal />
-                      </td>
-                      <td data-label={t("delivery-detail-attempt-amounts")}>
-                        {attemptAmounts(attempt())}
-                      </td>
-                      <td data-label={t("delivery-detail-attempt-mid")}>
-                        <TruncatedText value={attemptMailId(attempt())} portal />
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            label={t("delivery-detail-attempts")}
+            layout="admin-delivery-attempts"
+            widths={[9, 12, 9, 8, 12, 16, 12, 10, 12]}
+            columns={ATTEMPT_COLUMNS}
+            rows={props.attempts}
+            rowKey={(attempt) => `${attempt.fencing_version}-${attempt.operation}`}
+          />
         }
       >
         <p class="ui-panel__note">{t("delivery-detail-attempts-empty")}</p>
@@ -184,6 +131,51 @@ export function AttemptSection(props: AttemptSectionProps): JSX.Element {
     </section>
   );
 }
+
+const ATTEMPT_COLUMNS: readonly Column<DeliveryAttempt>[] = [
+  {
+    label: () => t("delivery-detail-attempt-operation"),
+    cell: (attempt) => (
+      <>
+        {attempt().operation === "send"
+          ? t("delivery-detail-attempt-send")
+          : t("delivery-detail-attempt-take")}
+      </>
+    ),
+  },
+  {
+    label: () => t("delivery-detail-attempt-time"),
+    cell: (attempt) => <>{formatAdminTime(attempt().sending_at)}</>,
+  },
+  {
+    label: () => t("delivery-detail-attempt-fence"),
+    cell: (attempt) => <>{attempt().fencing_version}</>,
+  },
+  {
+    label: () => t("delivery-detail-attempt-world"),
+    cell: (attempt) => <>{adminWorldLabel(attempt().world_id)}</>,
+  },
+  {
+    label: () => t("delivery-detail-attempt-recipient"),
+    cell: (attempt) => <TruncatedText value={optionalText(attempt().recipient)} portal />,
+  },
+  {
+    label: () => t("delivery-detail-attempt-subject"),
+    cell: (attempt) => <TruncatedText value={optionalText(attempt().subject)} portal />,
+  },
+  {
+    label: () => t("delivery-detail-attempt-digest"),
+    cell: (attempt) => <TruncatedText value={optionalText(attempt().body_digest)} portal />,
+  },
+  {
+    label: () => t("delivery-detail-attempt-amounts"),
+    cell: (attempt) => <>{attemptAmounts(attempt())}</>,
+  },
+  {
+    label: () => t("delivery-detail-attempt-mid"),
+    cell: (attempt) => <TruncatedText value={attemptMailId(attempt())} portal />,
+  },
+];
 
 export interface EvidenceSectionProps {
   readonly evidence: readonly DeliveryEvidence[];
@@ -199,59 +191,14 @@ export function EvidenceSection(props: EvidenceSectionProps): JSX.Element {
       <Show
         when={props.evidence.length === 0}
         fallback={
-          <div class="ui-table-wrap">
-            <table class="ui-table ui-card-table" aria-label={t("delivery-detail-evidence")}>
-              <TableColumns
-                layout="admin-delivery-evidence"
-                widths={[10, 14, 12, 20, 14, 14, 16]}
-              />
-              <thead>
-                <tr>
-                  <th scope="col">{t("delivery-detail-evidence-kind")}</th>
-                  <th scope="col">{t("delivery-detail-evidence-reference")}</th>
-                  <th scope="col">{t("delivery-detail-evidence-observed")}</th>
-                  <th scope="col">{t("delivery-detail-evidence-subject")}</th>
-                  <th scope="col">{t("delivery-detail-evidence-digest")}</th>
-                  <th scope="col">{t("delivery-detail-evidence-custody")}</th>
-                  <th scope="col">{t("delivery-detail-evidence-receipt")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={props.evidence} keyed={(item) => item.reference}>
-                  {(item) => (
-                    <tr>
-                      <td data-label={t("delivery-detail-evidence-kind")}>
-                        {evidenceKindLabel(item().kind)}
-                      </td>
-                      <td data-label={t("delivery-detail-evidence-reference")}>
-                        <TruncatedText value={item().reference} portal />
-                      </td>
-                      <td data-label={t("delivery-detail-evidence-observed")}>
-                        {formatAdminTime(item().observed_at ?? "")}
-                        <Show when={item().sent_at !== null}>
-                          <div class="admin-delivery-detail__sub">
-                            {formatAdminTime(item().sent_at ?? "")}
-                          </div>
-                        </Show>
-                      </td>
-                      <td data-label={t("delivery-detail-evidence-subject")}>
-                        <TruncatedText value={optionalText(item().subject)} portal />
-                      </td>
-                      <td data-label={t("delivery-detail-evidence-digest")}>
-                        <TruncatedText value={optionalText(item().body_digest)} portal />
-                      </td>
-                      <td data-label={t("delivery-detail-evidence-custody")}>
-                        {evidenceCustody(item())}
-                      </td>
-                      <td data-label={t("delivery-detail-evidence-receipt")}>
-                        <TruncatedText value={optionalText(item().receipt)} portal />
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            label={t("delivery-detail-evidence")}
+            layout="admin-delivery-evidence"
+            widths={[10, 14, 12, 20, 14, 14, 16]}
+            columns={EVIDENCE_COLUMNS}
+            rows={props.evidence}
+            rowKey={(item) => item.reference}
+          />
         }
       >
         <p class="ui-panel__note">{t("delivery-detail-evidence-empty")}</p>
@@ -259,6 +206,44 @@ export function EvidenceSection(props: EvidenceSectionProps): JSX.Element {
     </section>
   );
 }
+
+const EVIDENCE_COLUMNS: readonly Column<DeliveryEvidence>[] = [
+  {
+    label: () => t("delivery-detail-evidence-kind"),
+    cell: (item) => <>{evidenceKindLabel(item().kind)}</>,
+  },
+  {
+    label: () => t("delivery-detail-evidence-reference"),
+    cell: (item) => <TruncatedText value={item().reference} portal />,
+  },
+  {
+    label: () => t("delivery-detail-evidence-observed"),
+    cell: (item) => (
+      <>
+        {formatAdminTime(item().observed_at ?? "")}
+        <Show when={item().sent_at !== null}>
+          <div class="admin-delivery-detail__sub">{formatAdminTime(item().sent_at ?? "")}</div>
+        </Show>
+      </>
+    ),
+  },
+  {
+    label: () => t("delivery-detail-evidence-subject"),
+    cell: (item) => <TruncatedText value={optionalText(item().subject)} portal />,
+  },
+  {
+    label: () => t("delivery-detail-evidence-digest"),
+    cell: (item) => <TruncatedText value={optionalText(item().body_digest)} portal />,
+  },
+  {
+    label: () => t("delivery-detail-evidence-custody"),
+    cell: (item) => <>{evidenceCustody(item())}</>,
+  },
+  {
+    label: () => t("delivery-detail-evidence-receipt"),
+    cell: (item) => <TruncatedText value={optionalText(item().receipt)} portal />,
+  },
+];
 
 export interface CustodySectionProps {
   readonly custody: DeliveryCustody;
@@ -323,55 +308,14 @@ export function DispositionSection(props: DispositionSectionProps): JSX.Element 
       <Show
         when={props.dispositions.length === 0}
         fallback={
-          <div class="ui-table-wrap">
-            <table class="ui-table ui-card-table" aria-label={t("delivery-detail-dispositions")}>
-              <TableColumns
-                layout="admin-delivery-dispositions"
-                widths={[16, 16, 22, 14, 16, 16]}
-              />
-              <thead>
-                <tr>
-                  <th scope="col">{t("delivery-detail-disposition-kind")}</th>
-                  <th scope="col">{t("delivery-detail-disposition-time")}</th>
-                  <th scope="col">{t("delivery-detail-disposition-command")}</th>
-                  <th scope="col">{t("delivery-detail-disposition-status")}</th>
-                  <th scope="col">{t("delivery-detail-disposition-failure")}</th>
-                  <th scope="col">{t("delivery-detail-disposition-actor")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={props.dispositions} keyed={(item) => item.command_id}>
-                  {(item) => (
-                    <tr>
-                      <td data-label={t("delivery-detail-disposition-kind")}>
-                        {dispositionKindLabel(item().kind)}
-                      </td>
-                      <td data-label={t("delivery-detail-disposition-time")}>
-                        {formatAdminTime(item().occurred_at)}
-                      </td>
-                      <td data-label={t("delivery-detail-disposition-command")}>
-                        <TruncatedText value={item().command_id} portal />
-                      </td>
-                      <td data-label={t("delivery-detail-disposition-status")}>
-                        {dispositionStatus(item())}
-                      </td>
-                      <td data-label={t("delivery-detail-disposition-failure")}>
-                        <TruncatedText
-                          value={
-                            item().failure_code ?? item().external_reference ?? t("value-empty")
-                          }
-                          portal
-                        />
-                      </td>
-                      <td data-label={t("delivery-detail-disposition-actor")}>
-                        <TruncatedText value={dispositionActor(item())} portal />
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            label={t("delivery-detail-dispositions")}
+            layout="admin-delivery-dispositions"
+            widths={[16, 16, 22, 14, 16, 16]}
+            columns={DISPOSITION_COLUMNS}
+            rows={props.dispositions}
+            rowKey={(item) => item.command_id}
+          />
         }
       >
         <p class="ui-panel__note">{t("delivery-detail-dispositions-empty")}</p>
@@ -379,6 +323,38 @@ export function DispositionSection(props: DispositionSectionProps): JSX.Element 
     </section>
   );
 }
+
+const DISPOSITION_COLUMNS: readonly Column<DeliveryDisposition>[] = [
+  {
+    label: () => t("delivery-detail-disposition-kind"),
+    cell: (item) => <>{dispositionKindLabel(item().kind)}</>,
+  },
+  {
+    label: () => t("delivery-detail-disposition-time"),
+    cell: (item) => <>{formatAdminTime(item().occurred_at)}</>,
+  },
+  {
+    label: () => t("delivery-detail-disposition-command"),
+    cell: (item) => <TruncatedText value={item().command_id} portal />,
+  },
+  {
+    label: () => t("delivery-detail-disposition-status"),
+    cell: (item) => <>{dispositionStatus(item())}</>,
+  },
+  {
+    label: () => t("delivery-detail-disposition-failure"),
+    cell: (item) => (
+      <TruncatedText
+        value={item().failure_code ?? item().external_reference ?? t("value-empty")}
+        portal
+      />
+    ),
+  },
+  {
+    label: () => t("delivery-detail-disposition-actor"),
+    cell: (item) => <TruncatedText value={dispositionActor(item())} portal />,
+  },
+];
 
 export interface ObligationSectionProps {
   readonly obligation: DeliveryObligation | null;

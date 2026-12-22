@@ -21,7 +21,7 @@ import { adminWorldLabel } from "../../presentation";
 import { useFocusField } from "../../validation";
 import { deliveryReasonError } from "../labels";
 import { latestSendAttempt, selectableEvidence } from "./evidence";
-import { PreviewPanel, runPreview, submitProof } from "./preview";
+import { AcceptanceCheck, PreviewPanel, runPreview, submitProof } from "./preview";
 import {
   reviewedSentProofCanConfirm,
   type SentProofDraft,
@@ -159,6 +159,12 @@ export function SentProofDialog(props: {
     );
   });
 
+  // 改动进入预览的字段即作废已审阅的预览。
+  const editDraft = (patch: Partial<SentProofDraft>): void => {
+    draft.update((next) => ({ ...next, ...patch }));
+    review.set(sentProofReviewClear(review.peek()));
+  };
+
   const triggerPreview = (): void => {
     runPreview(host, tasks, detail(), disabled(), draft, review, focusField, props.onStale);
   };
@@ -278,10 +284,7 @@ export function SentProofDialog(props: {
           error={fieldMessage(localIssue(), "delivery-sent-sender-name")}
           errorAlert={false}
           value={current().senderName}
-          onInput={(value) => {
-            draft.update((next) => ({ ...next, senderName: value }));
-            review.set(sentProofReviewClear(review.peek()));
-          }}
+          onInput={(value) => editDraft({ senderName: value })}
         />
         <TextField
           id="delivery-sent-sender-uid"
@@ -294,10 +297,7 @@ export function SentProofDialog(props: {
           error={fieldMessage(localIssue(), "delivery-sent-sender-uid")}
           errorAlert={false}
           value={current().senderUid}
-          onInput={(value) => {
-            draft.update((next) => ({ ...next, senderUid: value }));
-            review.set(sentProofReviewClear(review.peek()));
-          }}
+          onInput={(value) => editDraft({ senderUid: value })}
         />
         <TextField
           id="delivery-sent-minute"
@@ -329,10 +329,7 @@ export function SentProofDialog(props: {
           error={fieldMessage(localIssue(), "delivery-sent-remaining-credits")}
           errorAlert={false}
           value={current().remainingCredits}
-          onInput={(value) => {
-            draft.update((next) => ({ ...next, remainingCredits: value }));
-            review.set(sentProofReviewClear(review.peek()));
-          }}
+          onInput={(value) => editDraft({ remainingCredits: value })}
         />
         <TextField
           id="delivery-sent-cod-pending"
@@ -345,28 +342,16 @@ export function SentProofDialog(props: {
           error={fieldMessage(localIssue(), "delivery-sent-cod-pending")}
           errorAlert={false}
           value={current().codPending}
-          onInput={(value) => {
-            draft.update((next) => ({ ...next, codPending: value }));
-            review.set(sentProofReviewClear(review.peek()));
-          }}
+          onInput={(value) => editDraft({ codPending: value })}
         />
-        <label class="admin-delivery-sent-proof__check" for="delivery-sent-collected">
-          <input
-            id="delivery-sent-collected"
-            type="checkbox"
-            name="collected"
-            disabled={disabled()}
-            checked={current().collected}
-            onChange={(event) => {
-              draft.update((next) => ({
-                ...next,
-                collected: event.currentTarget.checked,
-              }));
-              review.set(sentProofReviewClear(review.peek()));
-            }}
-          />
-          {t("delivery-sent-proof-collected")}
-        </label>
+        <AcceptanceCheck
+          id="delivery-sent-collected"
+          name="collected"
+          label={t("delivery-sent-proof-collected")}
+          disabled={disabled()}
+          checked={current().collected}
+          onChange={(collected) => editDraft({ collected })}
+        />
         <Show when={current().collected}>
           <TextField
             id="delivery-sent-receipt"
@@ -377,10 +362,7 @@ export function SentProofDialog(props: {
             error={fieldMessage(localIssue(), "delivery-sent-receipt")}
             errorAlert={false}
             value={current().receipt}
-            onInput={(value) => {
-              draft.update((next) => ({ ...next, receipt: value }));
-              review.set(sentProofReviewClear(review.peek()));
-            }}
+            onInput={(value) => editDraft({ receipt: value })}
           />
         </Show>
         <TextField

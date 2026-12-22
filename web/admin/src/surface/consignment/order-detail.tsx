@@ -11,7 +11,6 @@ import { unreachable } from "@auction/web-shared/result";
 import type { RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { KvRow } from "@auction/web-shared/ui/components/kv";
-import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -23,7 +22,7 @@ import { useAdminSessionHost } from "../auth/shell";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminWorldLabel } from "../presentation";
-import { byRouteParam, RecordBody, useRecordRead } from "../record";
+import { byRouteParam, RecordBody, RecordHeader, useRecordRead } from "../record";
 import { Field, isRecoveryEvidence, RecoveryEvidenceFields } from "./evidence-recovery";
 import {
   evidenceKeys,
@@ -57,18 +56,12 @@ function Detail(props: { readonly contractId: string }): JSX.Element {
 
   return (
     <section class="ui-page" aria-labelledby="consignment-order-title">
-      <PageHeader
+      <RecordHeader
         title={t("consignment-order-detail-title")}
         headingId="consignment-order-title"
-        focusable={true}
         back={{ label: t("consignment-orders-title"), href: "/consignment/orders" }}
-        actions={
-          <Show when={record.value()}>
-            <button type="button" class="ui-button" onClick={() => advanceCommandReload(refresh)}>
-              {t("admin-record-refresh")}
-            </button>
-          </Show>
-        }
+        read={record}
+        refresh={refresh}
       />
       <Show when={feedback()}>{(notice) => <ResolveFeedbackPanel feedback={notice()} />}</Show>
       <PendingCommandPanel owner={commands} />
@@ -106,14 +99,10 @@ function OrderFacts(props: { readonly order: AdminOrderV2 }): JSX.Element {
       <KvRow term={t("consignment-world")}>{adminWorldLabel(props.order.world)}</KvRow>
       <KvRow term={t("consignment-seller")}>{props.order.seller_name}</KvRow>
       <Show when={props.order.buyer_name}>
-        {(name) => (
-          <KvRow term={t("consignment-buyer")}>{name()}</KvRow>
-        )}
+        {(name) => <KvRow term={t("consignment-buyer")}>{name()}</KvRow>}
       </Show>
       <Show when={props.order.price}>
-        {(price) => (
-          <KvRow term={t("consignment-price")}>{formatCreditAmountFull(price())}</KvRow>
-        )}
+        {(price) => <KvRow term={t("consignment-price")}>{formatCreditAmountFull(price())}</KvRow>}
       </Show>
       <Show when={props.order.fee !== null}>
         <KvRow term={t("consignment-order-fee")}>
@@ -129,7 +118,9 @@ function OrderFacts(props: { readonly order: AdminOrderV2 }): JSX.Element {
       </Show>
       <Show when={props.order.deadline_at}>
         {(deadline) => (
-          <KvRow term={t("consignment-order-deadline")}><Time value={deadline()} /></KvRow>
+          <KvRow term={t("consignment-order-deadline")}>
+            <Time value={deadline()} />
+          </KvRow>
         )}
       </Show>
       <KvRow term={t("consignment-order-stage-delivery")}>
@@ -144,7 +135,9 @@ function OrderFacts(props: { readonly order: AdminOrderV2 }): JSX.Element {
       <KvRow term={t("consignment-order-stage-refund")}>
         {t(stageKey(props.order.refund_stage))}
       </KvRow>
-      <KvRow term={t("delivery-detail-updated")}><Time value={props.order.updated_at} /></KvRow>
+      <KvRow term={t("delivery-detail-updated")}>
+        <Time value={props.order.updated_at} />
+      </KvRow>
     </dl>
   );
 }

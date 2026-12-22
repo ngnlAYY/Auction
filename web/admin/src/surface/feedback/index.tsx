@@ -6,17 +6,17 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err } from "@auction/web-shared/result";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Match, Show, Switch, useContext } from "solid-js";
+import { Show, useContext } from "solid-js";
 
 import { fetchAdminFeedback } from "../../api/feedback";
 import { ActionFeedbackNotice } from "../action-feedback";
 import { AdminPendingCountsContext } from "../auth/navigation";
 import { useAdminSessionHost } from "../auth/shell";
 import { SelectField } from "../fields";
+import { PageStates } from "../page-states";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { PendingCommandsContext } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
@@ -104,42 +104,37 @@ export function page(): JSX.Element {
             <ActionFeedbackNotice feedback={feedbackNotice()} success={t("feedback-action-ok")} />
           )}
         </Show>
-        <Switch fallback={<AsyncState kind="loading" title={t("feedback-loading")} />}>
-          <Match when={error()}>
-            {(failure) => (
-              <AsyncState
-                kind="error"
-                title={adminApiErrorMessage(failure().code)}
-                retry={{ label: t("admin-retry"), onRetry: () => advanceCommandReload(refresh) }}
+        <PageStates
+          loading={t("feedback-loading")}
+          error={error()}
+          message={adminApiErrorMessage}
+          onRetry={() => advanceCommandReload(refresh)}
+          ready={ready()}
+        >
+          {(current) => (
+            <>
+              <FeedbackTable
+                page={current()}
+                notice={notice}
+                refresh={refresh}
+                pageAlive={alive}
+                refreshCounts={() => counts?.restart()}
+                filtered={feedbackQueryFiltered(queryState())}
+                onClearFilters={() => query.push(feedbackQueryCleared())}
               />
-            )}
-          </Match>
-          <Match when={ready()}>
-            {(current) => (
-              <>
-                <FeedbackTable
-                  page={current()}
-                  notice={notice}
-                  refresh={refresh}
-                  pageAlive={alive}
-                  refreshCounts={() => counts?.restart()}
-                  filtered={feedbackQueryFiltered(queryState())}
-                  onClearFilters={() => query.push(feedbackQueryCleared())}
-                />
-                <AdminPager
-                  pagination={pagination}
-                  page={current().page}
-                  pageSize={current().page_size}
-                  total={current().total}
-                  label={t("page-feedback-title")}
-                  onPageChange={(nextPage) => {
-                    query.push({ ...queryState(), page: BigInt(nextPage) });
-                  }}
-                />
-              </>
-            )}
-          </Match>
-        </Switch>
+              <AdminPager
+                pagination={pagination}
+                page={current().page}
+                pageSize={current().page_size}
+                total={current().total}
+                label={t("page-feedback-title")}
+                onPageChange={(nextPage) => {
+                  query.push({ ...queryState(), page: BigInt(nextPage) });
+                }}
+              />
+            </>
+          )}
+        </PageStates>
       </section>
     </PendingCommandsContext>
   );

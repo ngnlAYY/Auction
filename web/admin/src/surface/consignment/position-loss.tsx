@@ -67,7 +67,9 @@ export function PositionLossEntry(props: {
     <section class="admin-consignment-position" aria-labelledby="consignment-position-title">
       <h2 id="consignment-position-title">{t("consignment-position-title")}</h2>
       <dl class="ui-kv">
-        <KvRow term={t("consignment-position-id")}><code>{props.position.position_id}</code></KvRow>
+        <KvRow term={t("consignment-position-id")}>
+          <code>{props.position.position_id}</code>
+        </KvRow>
         <KvRow term={t("consignment-position-state")}>
           {t(POSITION_STATE_KEYS[props.position.state])}
         </KvRow>
@@ -110,6 +112,15 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
     !props.commands.contains(entity()) &&
     !props.commands.anyBusy() &&
     !preparing();
+
+  // 改动任一字段即撤下旧的字段错误。
+  const edit =
+    (field: Cell<string>) =>
+    (event: { readonly currentTarget: { readonly value: string } }): void => {
+      field.set(event.currentTarget.value);
+      problem.set(null);
+      invalidField.set(null);
+    };
 
   const submitProof = (event: SubmitEvent): void => {
     event.preventDefault();
@@ -234,11 +245,7 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
               aria-describedby={
                 invalidField() === "loss-proof-source" ? "loss-proof-error" : undefined
               }
-              onInput={(event) => {
-                sourceKind.set(event.currentTarget.value);
-                problem.set(null);
-                invalidField.set(null);
-              }}
+              onInput={edit(sourceKind)}
             />
             <label for="loss-proof-observation">{t("consignment-loss-proof-observation")}</label>
             <input
@@ -251,11 +258,7 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
               aria-describedby={
                 invalidField() === "loss-proof-observation" ? "loss-proof-error" : undefined
               }
-              onInput={(event) => {
-                observationRef.set(event.currentTarget.value);
-                problem.set(null);
-                invalidField.set(null);
-              }}
+              onInput={edit(observationRef)}
             />
             <label for="loss-proof-last-known">{t("consignment-loss-proof-last-known")}</label>
             <input
@@ -268,11 +271,7 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
               aria-describedby={
                 invalidField() === "loss-proof-last-known" ? "loss-proof-error" : undefined
               }
-              onInput={(event) => {
-                lastKnownRef.set(event.currentTarget.value);
-                problem.set(null);
-                invalidField.set(null);
-              }}
+              onInput={edit(lastKnownRef)}
             />
             <label for="loss-proof-note">{t("consignment-loss-note-field")}</label>
             <textarea
@@ -286,11 +285,7 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
               aria-describedby={
                 invalidField() === "loss-proof-note" ? "loss-proof-error" : undefined
               }
-              onInput={(event) => {
-                note.set(event.currentTarget.value);
-                problem.set(null);
-                invalidField.set(null);
-              }}
+              onInput={edit(note)}
             />
             <Problem id="loss-proof-error" problem={problem()} />
             <button class="ui-button ui-button--primary" type="submit" disabled={!canSubmit()}>
@@ -331,11 +326,7 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
               aria-describedby={
                 invalidField() === "loss-confirm-reason" ? "loss-confirm-error" : undefined
               }
-              onInput={(event) => {
-                reason.set(event.currentTarget.value);
-                problem.set(null);
-                invalidField.set(null);
-              }}
+              onInput={edit(reason)}
             />
             <Problem id="loss-confirm-error" problem={problem()} />
             <button class="ui-button ui-button--danger" type="submit" disabled={!canSubmit()}>

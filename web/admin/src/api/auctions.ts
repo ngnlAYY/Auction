@@ -17,17 +17,15 @@ import {
   type AdminAuctionResponse,
 } from "@auction/contracts/dto/admin/settlement";
 import { type ApiResponse, apiResponseSchema } from "@auction/contracts/dto/response";
-import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
-import type * as v from "valibot";
 
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
-  decodeAdminReceipt,
   getAdminReceipt,
   invalidResponseError,
+  writeAdminReceipt,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
@@ -37,7 +35,6 @@ import {
   type PreparedJsonCommand,
   preparedCommandFields,
   prepareJsonCommandOnce,
-  sendPreparedJsonWrite,
 } from "./transport";
 import {
   MAX_JSON_SAFE_INTEGER,
@@ -169,22 +166,16 @@ export async function createAdminAuction(
   if (preparedCommandFields(prepared.value)?.auction_id !== auctionId) {
     return err(writeNotSent("invalid_request"));
   }
-  const response = await sendPreparedJsonWrite(
+  const payload = await writeAdminReceipt(
     host,
     { url: "/api/v1/admin/auctions", method: "POST", endpoint: "general" },
     prepared.value,
-    signal,
-  );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
     apiResponseSchema(AdminAuctionLifecycleResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
-    return err(writeOutcomeUnknown(payload.error));
+    return err(payload.error);
   }
   const decoded = decodeAuctionCommandResponse(payload.value);
   if (!decoded.ok) {
@@ -263,10 +254,9 @@ export async function updateAdminAuctionSchedule(
     return err(writeNotSent("invalid_request"));
   }
   const url = `/api/v1/admin/auctions/${auctionId}/schedule`;
-  const payload = await sendAuctionEdit(
+  const payload = await writeAdminReceipt(
     host,
-    "PATCH",
-    url,
+    { url, method: "PATCH", endpoint: "general" },
     prepared.value,
     apiResponseSchema(AdminUpdateAuctionScheduleResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,
@@ -303,29 +293,6 @@ export function decodeAuctionCommandResponse(
   return decoded.ok
     ? ok(auctionIntoCommand(decoded.value))
     : err(invalidResponseError(decoded.error));
-}
-
-/** 场次与拍品的可变命令共用写入边界；成功回执按调用方给出的闭集与字段策略解析。 */
-export async function sendAuctionEdit<const TSchema extends v.GenericSchema>(
-  host: AdminSessionHost,
-  method: "PATCH" | "POST",
-  url: string,
-  prepared: PreparedJsonCommand,
-  responseSchema: TSchema,
-  responsePolicy: JsonFieldPolicy,
-  signal: AbortSignal,
-): Promise<Result<v.InferOutput<TSchema>, AdminWriteFailure>> {
-  const response = await sendPreparedJsonWrite(
-    host,
-    { url, method, endpoint: "general" },
-    prepared,
-    signal,
-  );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const decoded = decodeAdminReceipt(response.value, responseSchema, responsePolicy);
-  return decoded.ok ? decoded : err(writeOutcomeUnknown(decoded.error));
 }
 
 function decodeAuctionList(data: AdminAuctionPage): Result<AdminAuctionPage, string> {

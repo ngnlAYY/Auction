@@ -11,20 +11,13 @@ import {
   AdminStrictSettlementReportResponseSchema,
 } from "@auction/contracts/dto/admin/settlement";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { type AdminAuction, decodeAuction } from "./auctions";
-import {
-  decodeAdminReceipt,
-  invalidRequestError,
-  invalidResponseError,
-  responseError,
-} from "./failure";
-import { type AdminSessionHost, adminSessionHostLive } from "./session";
-import { sendGet } from "./transport";
+import { getLiveAdminReceipt, invalidRequestError, invalidResponseError } from "./failure";
+import type { AdminSessionHost } from "./session";
 import { validAdminTime, validCount, validOptionalText, validTrimmedText } from "./validation";
 
 /** 本地短名；DTO 仍以 contracts 的类型为准。 */
@@ -84,22 +77,12 @@ export async function fetchAdminSettlement(
     return err(invalidRequestError(auctionId));
   }
   const url = `/api/v1/admin/auctions/${auctionId}/settlement-report`;
-  const response = await sendGet(host, url, signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  // 传输层最后一次存活检查与本次恢复之间仍可能取消或注销；不再消费缓冲的成功响应。
-  if (signal.aborted || !adminSessionHostLive(host)) {
-    return err("network_error");
-  }
-  const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
-  const payload = decodeAdminReceipt(
-    received,
+  const payload = await getLiveAdminReceipt(
+    host,
+    url,
     apiResponseSchema(AdminStrictSettlementReportResponseSchema),
     ADMIN_SETTLEMENT_REPORT_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
     return err(payload.error);

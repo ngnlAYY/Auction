@@ -79,6 +79,14 @@ export function Badge(props: { readonly state: string; readonly value: string })
   return <span class={badgeClass(badgeTone(props.state))}>{props.value}</span>;
 }
 
+/** 计数徽标：计数大于零时用给定状态色，否则视为正常。 */
+export function CountBadge(props: {
+  readonly count: number;
+  readonly alert: "warn" | "error";
+}): JSX.Element {
+  return <Badge state={props.count > 0 ? props.alert : "ok"} value={props.count.toString()} />;
+}
+
 /** 可空计数：缺失时显示旧版统一的“无数据”文案。 */
 export function countText(value: number | null): string {
   return value === null ? t("dashboard-legacy-no-data") : value.toString();

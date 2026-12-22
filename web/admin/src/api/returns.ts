@@ -44,19 +44,15 @@ import { validStatus } from "./delivery/decode";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
-  decodeAdminReceipt,
   getOkResponse,
   invalidResponseError,
+  writeAdminReceipt,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
 import { validate, validPageEcho } from "./pagination";
 import type { AdminSessionHost } from "./session";
-import {
-  type PreparedJsonCommand,
-  prepareJsonCommandOnce,
-  sendPreparedJsonWrite,
-} from "./transport";
+import { type PreparedJsonCommand, prepareJsonCommandOnce } from "./transport";
 import {
   isJsonObject,
   MAX_JSON_SAFE_INTEGER,
@@ -307,22 +303,16 @@ async function postCommand(
   prepared: PreparedJsonCommand,
   signal: AbortSignal,
 ): Promise<Result<AdminSettlementReturnCommandResponse, AdminWriteFailure>> {
-  const response = await sendPreparedJsonWrite(
+  const payload = await writeAdminReceipt(
     host,
     { url, method: "POST", endpoint: "general" },
     prepared,
-    signal,
-  );
-  if (!response.ok) {
-    return response;
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
     apiResponseSchema(AdminSettlementReturnCommandResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
-    return err(writeOutcomeUnknown(payload.error));
+    return err(payload.error);
   }
   if (!validSuccessCode(payload.value.code)) {
     return err(writeOutcomeUnknown(invalidResponseError("settlement return command")));
