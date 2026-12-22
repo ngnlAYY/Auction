@@ -1,16 +1,21 @@
 //! retention 盘点的行映射、标识校验和摘要辅助。
 
 use sha2::{Digest, Sha256};
-use sqlx::{Row, postgres::PgRow};
+use sqlx::postgres::PgRow;
+use sqlx::{Decode, Postgres, Row, Type};
 
 use crate::database::maintenance::retention::inventory::RetentionInventoryError;
 
-pub(super) fn identity_string(
-    row: &PgRow,
-    column: &'static str,
+/// 读取一列；失败归到盘点阶段 `stage`。
+pub(super) fn column<'r, T>(
+    row: &'r PgRow,
+    name: &'static str,
     stage: &'static str,
-) -> Result<String, RetentionInventoryError> {
-    row.try_get(column).map_err(|source| query_error(stage, source))
+) -> Result<T, RetentionInventoryError>
+where
+    T: Decode<'r, Postgres> + Type<Postgres>,
+{
+    row.try_get(name).map_err(|source| query_error(stage, source))
 }
 
 pub(super) fn query_error(stage: &'static str, source: sqlx::Error) -> RetentionInventoryError {

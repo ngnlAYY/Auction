@@ -8,6 +8,7 @@ use auction_time::Timestamp;
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::database::auction::command_audit::insert_auction_audit;
 use crate::database::auction::competition::PostgresCompetitionTransaction;
 use crate::database::auction::competition::mapping::map_sql_error;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
@@ -21,26 +22,7 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_public_c
     let record = crate::database::auction::competition_audit::competition_command_audit_record(
         plan, context,
     )?;
-    let database = transaction.transaction_mut();
-    insert_audit(
-        &mut **database,
-        AuditRow {
-            id: Uuid::new_v4(),
-            occurred_at: AuditTime::At(record.occurred_at),
-            actor_type: record.actor_type,
-            actor_id: &record.actor_id,
-            action: record.action,
-            entity_type: record.entity_type,
-            entity_id: &record.entity_id,
-            result: "success",
-            request_id: None,
-            source: record.source,
-            metadata: record.metadata,
-        },
-    )
-    .await
-    .map_err(map_sql_error)?;
-    Ok(())
+    insert_auction_audit(transaction, record).await
 }
 
 pub(in crate::database::auction::competition) async fn insert_audit_for_bid(

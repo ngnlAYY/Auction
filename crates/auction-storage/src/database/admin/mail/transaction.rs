@@ -49,6 +49,19 @@ impl PostgresMailTransaction {
     fn transaction_mut(&mut self) -> &mut Transaction<'static, Postgres> {
         &mut self.transaction
     }
+
+    async fn poll_state_version(
+        &mut self,
+        mailbox_key: &str,
+    ) -> Result<Option<i64>, AdminMailTransactionError> {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT state_version FROM public.mail_poll_state WHERE mailbox_key = $1",
+        )
+        .bind(mailbox_key)
+        .fetch_optional(&mut **self.transaction_mut())
+        .await
+        .map_err(map_sql_error)
+    }
 }
 
 impl AdminMailTransactionRunner for crate::database::DatabaseStore {
@@ -180,13 +193,7 @@ impl AdminMailTransaction for PostgresMailTransaction {
             .await
             .map_err(map_sql_error)?;
             let Some(row) = row else {
-                let current = sqlx::query_scalar::<_, i64>(
-                    "SELECT state_version FROM public.mail_poll_state WHERE mailbox_key = $1",
-                )
-                .bind(&command.mailbox_key)
-                .fetch_optional(&mut **self.transaction_mut())
-                .await
-                .map_err(map_sql_error)?;
+                let current = self.poll_state_version(&command.mailbox_key).await?;
                 return Err(classify_fenced_update(current, command.expected_state_version));
             };
             map_poll_state(row)
@@ -238,13 +245,7 @@ impl AdminMailTransaction for PostgresMailTransaction {
                 .map_err(map_sql_error)?
             };
             let Some(row) = row else {
-                let current = sqlx::query_scalar::<_, i64>(
-                    "SELECT state_version FROM public.mail_poll_state WHERE mailbox_key = $1",
-                )
-                .bind(&command.mailbox_key)
-                .fetch_optional(&mut **self.transaction_mut())
-                .await
-                .map_err(map_sql_error)?;
+                let current = self.poll_state_version(&command.mailbox_key).await?;
                 // expected==0 是 INSERT 分支，0 行表示行已存在，不是租约围栏，不得归为占用。
                 if command.expected_state_version != 0 {
                     return Err(classify_fenced_update(current, command.expected_state_version));

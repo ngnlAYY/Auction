@@ -2,7 +2,7 @@
 
 use sqlx::{Row, postgres::PgRow};
 
-use super::mapping::query_error;
+use super::mapping::{column, query_error};
 use crate::database::maintenance::retention::inventory::{
     FOREIGN_KEY_QUERY_LIMIT, MAX_FOREIGN_KEYS, MAX_RELATIONS, PostgresForeignKeyCoverage,
     PostgresForeignKeyInventory, PostgresForeignKeyInventoryReport, PostgresMigrationInventory,
@@ -42,8 +42,7 @@ pub(super) async fn read_foreign_key_inventory(
     .await
     .map_err(|source| query_error("foreign_key_inventory", source))?;
     let foreign_key_count = if let Some(row) = rows.first() {
-        row.try_get("foreign_key_count")
-            .map_err(|source| query_error("foreign_key_inventory", source))?
+        column(row, "foreign_key_count", "foreign_key_inventory")?
     } else {
         0
     };
@@ -70,18 +69,10 @@ pub(super) fn map_foreign_key(
     row: PgRow,
 ) -> Result<PostgresForeignKeyInventory, RetentionInventoryError> {
     Ok(PostgresForeignKeyInventory {
-        source_table: row
-            .try_get("source_table")
-            .map_err(|source| query_error("foreign_key_inventory", source))?,
-        referenced_table: row
-            .try_get("referenced_table")
-            .map_err(|source| query_error("foreign_key_inventory", source))?,
-        constraint_name: row
-            .try_get("constraint_name")
-            .map_err(|source| query_error("foreign_key_inventory", source))?,
-        delete_action: row
-            .try_get("delete_action")
-            .map_err(|source| query_error("foreign_key_inventory", source))?,
+        source_table: column(&row, "source_table", "foreign_key_inventory")?,
+        referenced_table: column(&row, "referenced_table", "foreign_key_inventory")?,
+        constraint_name: column(&row, "constraint_name", "foreign_key_inventory")?,
+        delete_action: column(&row, "delete_action", "foreign_key_inventory")?,
         dependency_is_eligibility_blocker_until_policy_defined: true,
         eligibility_assessed: false,
         eligibility_authorized: false,
@@ -166,38 +157,16 @@ pub(super) fn map_relation(
     row: PgRow,
 ) -> Result<PostgresRelationInventory, RetentionInventoryError> {
     Ok(PostgresRelationInventory {
-        schema_name: row
-            .try_get("schema_name")
-            .map_err(|source| query_error("relation_inventory", source))?,
-        relation_name: row
-            .try_get("relation_name")
-            .map_err(|source| query_error("relation_inventory", source))?,
-        relation_kind: row
-            .try_get("relation_kind")
-            .map_err(|source| query_error("relation_inventory", source))?,
-        estimated_rows: row
-            .try_get("estimated_rows")
-            .map_err(|source| query_error("relation_inventory", source))?,
-        estimated_dead_rows: row
-            .try_get("estimated_dead_rows")
-            .map_err(|source| query_error("relation_inventory", source))?,
-        catalog_rows_estimate: row
-            .try_get("catalog_rows_estimate")
-            .map_err(|source| query_error("relation_inventory", source))?,
-        last_analyze: row
-            .try_get("last_analyze")
-            .map_err(|source| query_error("relation_inventory", source))?,
-        last_autoanalyze: row
-            .try_get("last_autoanalyze")
-            .map_err(|source| query_error("relation_inventory", source))?,
-        table_bytes: row
-            .try_get("table_bytes")
-            .map_err(|source| query_error("relation_inventory", source))?,
-        index_bytes: row
-            .try_get("index_bytes")
-            .map_err(|source| query_error("relation_inventory", source))?,
-        total_bytes: row
-            .try_get("total_bytes")
-            .map_err(|source| query_error("relation_inventory", source))?,
+        schema_name: column(&row, "schema_name", "relation_inventory")?,
+        relation_name: column(&row, "relation_name", "relation_inventory")?,
+        relation_kind: column(&row, "relation_kind", "relation_inventory")?,
+        estimated_rows: column(&row, "estimated_rows", "relation_inventory")?,
+        estimated_dead_rows: column(&row, "estimated_dead_rows", "relation_inventory")?,
+        catalog_rows_estimate: column(&row, "catalog_rows_estimate", "relation_inventory")?,
+        last_analyze: column(&row, "last_analyze", "relation_inventory")?,
+        last_autoanalyze: column(&row, "last_autoanalyze", "relation_inventory")?,
+        table_bytes: column(&row, "table_bytes", "relation_inventory")?,
+        index_bytes: column(&row, "index_bytes", "relation_inventory")?,
+        total_bytes: column(&row, "total_bytes", "relation_inventory")?,
     })
 }

@@ -311,6 +311,33 @@ pub(super) async fn entry(
     Ok(())
 }
 
+/// 向本账户的可用分配贷记金额；分配缺失或已离开可用状态即冲突。
+async fn credit_available(
+    tx: &mut Transaction<'_, Postgres>,
+    uid: &str,
+    allocation_id: Uuid,
+    amount: i64,
+) -> Result<(), FundingError> {
+    let changed = sqlx::query(
+        r#"UPDATE public.settlement_funding_allocations
+           SET amount=amount+$1,
+               state_version=state_version+1
+           WHERE id=$2
+             AND uid=$3
+             AND state='available'"#,
+    )
+    .bind(amount)
+    .bind(allocation_id)
+    .bind(uid)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if changed.rows_affected() != 1 {
+        return Err(FundingError::Conflict);
+    }
+    Ok(())
+}
+
 pub(super) async fn issue(
     tx: &mut Transaction<'_, Postgres>,
     uid: &str,
@@ -343,23 +370,7 @@ pub(super) async fn issue(
     }
     let source_command =
         FundingMutation { command_id: command.command_id, request_digest: proof_digest };
-    let changed = sqlx::query(
-        r#"UPDATE public.settlement_funding_allocations
-           SET amount=amount+$1,
-               state_version=state_version+1
-           WHERE id=$2
-             AND uid=$3
-             AND state='available'"#,
-    )
-    .bind(amount)
-    .bind(credit)
-    .bind(uid)
-    .execute(&mut **tx)
-    .await
-    .map_err(storage)?;
-    if changed.rows_affected() != 1 {
-        return Err(FundingError::Conflict);
-    }
+    credit_available(tx, uid, credit, amount).await?;
     entry(
         tx,
         uid,
@@ -407,23 +418,7 @@ pub(super) async fn transfer(
     if changed.rows_affected() != 1 {
         return Err(FundingError::Unavailable);
     }
-    let changed = sqlx::query(
-        r#"UPDATE public.settlement_funding_allocations
-           SET amount=amount+$1,
-               state_version=state_version+1
-           WHERE id=$2
-             AND uid=$3
-             AND state='available'"#,
-    )
-    .bind(amount)
-    .bind(credit)
-    .bind(uid)
-    .execute(&mut **tx)
-    .await
-    .map_err(storage)?;
-    if changed.rows_affected() != 1 {
-        return Err(FundingError::Conflict);
-    }
+    credit_available(tx, uid, credit, amount).await?;
     entry(
         tx,
         uid,

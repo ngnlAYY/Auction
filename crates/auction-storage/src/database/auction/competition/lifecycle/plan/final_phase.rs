@@ -5,7 +5,8 @@ use auction_application::core::{CommandInsert, CompetitionTransactionError};
 use auction_domain::{Auction, AuctionId};
 use auction_time::Timestamp;
 
-use super::super::record::{insert_lifecycle_audit, previous_lifecycle_version};
+use super::super::record::previous_lifecycle_version;
+use crate::database::auction::command_audit::insert_auction_audit;
 use crate::database::auction::competition::PostgresCompetitionTransaction;
 use crate::database::auction::competition::map_sql_error;
 use crate::database::auction::competition::mapping::i64_version;
@@ -83,7 +84,7 @@ pub(super) async fn apply_final_proxy_plans_postgres(
         transaction
             .apply_public_command_plan_inner(&proxy_plan.competition, None, auction.updated_at)
             .await?;
-        insert_lifecycle_audit(transaction, audit).await?;
+        insert_auction_audit(transaction, audit).await?;
     }
     Ok(())
 }
