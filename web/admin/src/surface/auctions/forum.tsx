@@ -1,7 +1,7 @@
 // 拍卖管理中的论坛状态与正文诊断；只读 GET，不代替人工写入恢复授权。
 
 import type { PublicForumResponse } from "@auction/contracts/dto/public/catalog/forum";
-import { createCell } from "@auction/web-shared/reactive/cell";
+import { createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
@@ -110,7 +110,7 @@ function ForumStatusReadout(props: { readonly auctionId: string }): JSX.Element 
         class="ui-button"
         disabled={busy()}
         onClick={() => {
-          generation.update((value) => (value < Number.MAX_SAFE_INTEGER ? value + 1 : value));
+          generation.update(nextGeneration);
         }}
       >
         {t("admin-forum-refresh")}

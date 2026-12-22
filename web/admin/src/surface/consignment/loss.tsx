@@ -15,6 +15,7 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { RoutePageProps } from "@auction/web-shared/router";
 import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -291,10 +292,9 @@ function Fact(props: {
   readonly code?: boolean;
 }): JSX.Element {
   return (
-    <div class="ui-kv__row">
-      <dt class="ui-kv__term">{t(props.label)}</dt>
-      <dd class="ui-kv__value">{props.code === true ? <code>{props.value}</code> : props.value}</dd>
-    </div>
+    <KvRow term={t(props.label)}>
+      {props.code === true ? <code>{props.value}</code> : props.value}
+    </KvRow>
   );
 }
 

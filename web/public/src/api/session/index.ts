@@ -20,7 +20,7 @@ import {
 import { type JsonFieldPolicy, jsonHasExactKeys } from "@auction/web-shared/net/wire";
 import type { Result } from "@auction/web-shared/result";
 import { err, ok } from "@auction/web-shared/result";
-import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { reportBrowserError } from "@auction/web-shared/ui/bootstrap";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import * as v from "valibot";
@@ -89,10 +89,6 @@ export interface PublicSessionApiError {
 /** 构造浏览器本地校验错误，不把用户输入或底层网络错误带入页面。 */
 export function publicSessionApiErrorLocal(code: string): PublicSessionApiError {
   return { status: null, code, publicReason: null };
-}
-
-function hasControlCharacter(value: string): boolean {
-  return /\p{Cc}/u.test(value);
 }
 
 /** 永久会话必须同时为空；有限会话只接受完整 RFC3339 且截止不得晚于绝对截止。 */

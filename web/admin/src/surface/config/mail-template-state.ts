@@ -3,9 +3,9 @@
 import type { AdminMailTemplateDto } from "@auction/contracts/dto/admin/mail-templates";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import type { TaskResource } from "@auction/web-shared/reactive/resource";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err, type Result } from "@auction/web-shared/result";
 import { t } from "@auction/web-shared/ui/i18n";
-import { onCleanup } from "solid-js";
 import { writeOutcomeUnknown } from "../../api/failure";
 import {
   type MailTemplateAttempt,
@@ -63,19 +63,6 @@ export interface TemplateEditState {
   discard(key: string, conflicted: boolean): void;
 }
 
-interface LifetimeToken {
-  active(): boolean;
-}
-
-/** 组件卸载后仍可能收到命令回执；写局部反馈前检查自身 owner 是否仍存活。 */
-function createLifetimeToken(): LifetimeToken {
-  let active = true;
-  onCleanup(() => {
-    active = false;
-  });
-  return { active: () => active };
-}
-
 function saveRevision(draft: TemplateDraft, published: number, rejected: boolean): number | null {
   return !rejected && draft.revision === published ? draft.revision : null;
 }
@@ -95,7 +82,7 @@ export function useTemplateEditState(
   snapshot: TaskResource<TemplateListRead>,
   refresh: Cell<number>,
 ): TemplateEditState {
-  const alive = createLifetimeToken().active;
+  const alive = createAliveFlag();
   const pending = usePendingCommands(refresh, (entity) =>
     entity.startsWith(TEMPLATE_ENTITY_PREFIX),
   );

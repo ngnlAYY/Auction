@@ -3,11 +3,12 @@
 import { useSecondTick } from "@auction/web-shared/platform/clock";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { Link } from "@auction/web-shared/router";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, For, onCleanup, Show } from "solid-js";
+import { createEffect, For, Show } from "solid-js";
 
 import type { AdminAuction, AdminAuctionCapabilities } from "../../../api/auctions";
 import {
@@ -247,11 +248,7 @@ export function AdminAuctionActionDialog(props: AdminAuctionActionDialogProps): 
     issue.set(null);
     feedback.set(null);
   });
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
-  const failureAlive = () => alive;
+  const failureAlive = createAliveFlag();
 
   return (
     <Show when={props.pending()}>

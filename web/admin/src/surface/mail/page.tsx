@@ -355,8 +355,7 @@ export function page(): JSX.Element {
               <AsyncState
                 kind="error"
                 title={adminApiErrorMessage(error().code)}
-                retryLabel={t("admin-retry")}
-                onRetry={() => advanceCommandReload(refresh)}
+                retry={{ label: t("admin-retry"), onRetry: () => advanceCommandReload(refresh) }}
               />
             )}
           </Match>
@@ -462,8 +461,10 @@ export function page(): JSX.Element {
                   <AsyncState
                     kind="error"
                     title={adminApiErrorMessage(error().code)}
-                    retryLabel={t("admin-retry")}
-                    onRetry={() => advanceCommandReload(pollingRefresh)}
+                    retry={{
+                      label: t("admin-retry"),
+                      onRetry: () => advanceCommandReload(pollingRefresh),
+                    }}
                   />
                 )}
               </Match>

@@ -273,17 +273,19 @@ function LotDetailFailure(props: { readonly lookup: LotDetailLookup }): JSX.Elem
             kind="error"
             title={t("catalog-view-lot", { code: failed().target.lotCode })}
             detail={t("data-error")}
-            retryLabel={t("data-retry")}
-            onRetry={() => {
-              const current = state.peek();
-              if (
-                current.kind === "failed" &&
-                current.error.kind === "lot_detail_fetch_error" &&
-                belongsToEntry(current.target, untrack(currentEntry)) &&
-                current === failed()
-              ) {
-                openTarget(props.lookup, current.target);
-              }
+            retry={{
+              label: t("data-retry"),
+              onRetry: () => {
+                const current = state.peek();
+                if (
+                  current.kind === "failed" &&
+                  current.error.kind === "lot_detail_fetch_error" &&
+                  belongsToEntry(current.target, untrack(currentEntry)) &&
+                  current === failed()
+                ) {
+                  openTarget(props.lookup, current.target);
+                }
+              },
             }}
           />
         )}

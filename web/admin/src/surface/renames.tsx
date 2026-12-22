@@ -4,6 +4,7 @@
 
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err } from "@auction/web-shared/result";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -14,7 +15,7 @@ import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Match, onCleanup, Show, Switch } from "solid-js";
+import { For, Match, Show, Switch } from "solid-js";
 import { writeNotSent } from "../api/failure";
 import type { AdminRename, AdminRenamePage, AdminRenameRevertCommand } from "../api/renames";
 import { fetchAdminRenames, prepareAdminRenameRevert, revertAdminRename } from "../api/renames";
@@ -51,7 +52,7 @@ export function page(): JSX.Element {
   });
   const reload = createCommandReload();
   const notice = createCell<AdminActionFeedback | null>(null);
-  const lifetime = createLifetimeToken();
+  const alive = createAliveFlag();
   const commandGate = usePendingCommandGate();
   const pending = usePendingCommandsWithGate(reload, commandGate, (entity) =>
     entity.startsWith("user:"),
@@ -106,12 +107,12 @@ export function page(): JSX.Element {
         }
         return revertAdminRename(host, frozen, signal);
       },
-      () => setIfAlive(notice, { kind: "success" }, lifetime.active),
+      () => setIfAlive(notice, { kind: "success" }, alive),
       (code) => {
         if (code === "stale_user_state" || code === "rename_not_revertable") {
           advanceCommandReload(reload);
         }
-        setIfAlive(notice, { kind: "error", code }, lifetime.active);
+        setIfAlive(notice, { kind: "error", code }, alive);
       },
     );
     if (submitted) {
@@ -168,8 +169,7 @@ export function page(): JSX.Element {
               <AsyncState
                 kind="error"
                 title={adminApiErrorMessage(error().code)}
-                retryLabel={t("admin-retry")}
-                onRetry={() => advanceCommandReload(reload)}
+                retry={{ label: t("admin-retry"), onRetry: () => advanceCommandReload(reload) }}
               />
             )}
           </Match>
@@ -410,17 +410,4 @@ function sortRenames(renames: AdminRename[], column: string, direction: SortDire
         return 0;
     }
   });
-}
-
-interface LifetimeToken {
-  active(): boolean;
-}
-
-/** 组件卸载后仍可能收到命令回执；写页面反馈前检查自身 owner 是否仍存活。 */
-function createLifetimeToken(): LifetimeToken {
-  let active = true;
-  onCleanup(() => {
-    active = false;
-  });
-  return { active: () => active };
 }

@@ -106,3 +106,45 @@ export function formatOneDecimal(value: number): string {
   }
   return value.toFixed(1);
 }
+
+/** Unicode 类别 Cc；不带 `g` 标志，`test` 无状态。 */
+const CONTROL_CHARACTER = /\p{Cc}/u;
+
+/** 是否含控制字符，对应后端 `char::is_control`。 */
+export function hasControlCharacter(value: string): boolean {
+  return CONTROL_CHARACTER.test(value);
+}
+
+/** 与 Rust `str::eq_ignore_ascii_case` 一致：只折叠 A-Z，非 ASCII 字符必须完全相同。 */
+export function asciiEqualsIgnoreCase(left: string, right: string): boolean {
+  if (left.length !== right.length) {
+    return false;
+  }
+  for (let index = 0; index < left.length; index += 1) {
+    if (asciiLowerCode(left.charCodeAt(index)) !== asciiLowerCode(right.charCodeAt(index))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function asciiLowerCode(code: number): number {
+  return code >= 0x41 && code <= 0x5a ? code + 0x20 : code;
+}
+
+/** 按 Rust `str::lines` 切行：以 `\n` 分行并去掉该行的 `\r\n` 结尾，末尾换行不产生空行；
+ * 没有换行结尾的最后一行保留行尾 `\r`。 */
+export function rustLines(value: string): string[] {
+  if (value.length === 0) {
+    return [];
+  }
+  const pieces = value.split("\n");
+  const endsWithNewline = value.endsWith("\n");
+  if (endsWithNewline) {
+    pieces.pop();
+  }
+  return pieces.map((line, index) => {
+    const terminated = index < pieces.length - 1 || endsWithNewline;
+    return terminated && line.endsWith("\r") ? line.slice(0, -1) : line;
+  });
+}

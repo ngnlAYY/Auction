@@ -4,11 +4,12 @@
 
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { Notice } from "@auction/web-shared/ui/components/notice";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { onCleanup, Show } from "solid-js";
+import { Show } from "solid-js";
 
 import { type AdminIntakeResult, addAdminIntake, prepareAdminIntakeOnce } from "../../api/intake";
 import { useAdminSessionHost } from "../auth/shell";
@@ -42,11 +43,7 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
   // 服务端返回的错误码；输入层校验错误由各字段状态承担，不走整页提示。
   const failure = createCell<string | null>(null);
   const fieldErrors = createCell<IntakeFieldErrors>(emptyIntakeFieldErrors());
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
-  const failureAlive = () => alive;
+  const failureAlive = createAliveFlag();
   const clearFieldFeedback = (field: keyof IntakeFieldErrors) => {
     if (failure.peek() !== null) {
       failure.set(null);

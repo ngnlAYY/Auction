@@ -339,8 +339,7 @@ export function CapabilityNotice(props: {
           kind="error"
           title={t("consignment-unavailable")}
           detail=""
-          retryLabel={t("data-retry")}
-          onRetry={props.refresh}
+          retry={{ label: t("data-retry"), onRetry: props.refresh }}
         />
       </Match>
     </Switch>

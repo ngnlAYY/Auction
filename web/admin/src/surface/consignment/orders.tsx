@@ -136,14 +136,16 @@ export function page(): JSX.Element {
             <AsyncState
               kind="error"
               title={consignmentErrorMessage(error())}
-              retryLabel={t("admin-retry")}
-              onRetry={() => {
-                // 重复筛选键由地址本身决定，重取同一地址只会再次失败；改写为规范地址。
-                if (loadError() === "invalid_query") {
-                  query.push({ ...query.state.peek(), page: 1n, duplicate: false });
-                  return;
-                }
-                advanceCommandReload(refresh);
+              retry={{
+                label: t("admin-retry"),
+                onRetry: () => {
+                  // 重复筛选键由地址本身决定，重取同一地址只会再次失败；改写为规范地址。
+                  if (loadError() === "invalid_query") {
+                    query.push({ ...query.state.peek(), page: 1n, duplicate: false });
+                    return;
+                  }
+                  advanceCommandReload(refresh);
+                },
               }}
             />
           )}

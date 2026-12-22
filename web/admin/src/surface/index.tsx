@@ -9,6 +9,7 @@
 import { ThemeStateContext, useThemeEffects } from "@auction/web-shared/platform/theme";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import type { TaskResource } from "@auction/web-shared/reactive/resource";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import type { Result } from "@auction/web-shared/result";
 import {
   createRouter,
@@ -30,7 +31,7 @@ import {
 import type { FluentBundle } from "@fluent/bundle";
 import type { JSX } from "@solidjs/web";
 import { render } from "@solidjs/web";
-import { createEffect, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, Show, untrack } from "solid-js";
 import enUrl from "../../i18n/en.ftl?url";
 import jaUrl from "../../i18n/ja.ftl?url";
 import koUrl from "../../i18n/ko.ftl?url";
@@ -150,10 +151,7 @@ function RouterHost(): JSX.Element {
     coldStartAdminLocationInitialized = true;
     normalizeColdStartAdminLocation();
   }
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
+  const alive = createAliveFlag();
   const router = createRouter({ routes: ADMIN_ROUTES });
   const failedSetup = createCell<RouteMatch | null>(null);
   const setupRoute = (): boolean => {
@@ -171,7 +169,7 @@ function RouterHost(): JSX.Element {
           {(failure) => (
             <main class="admin-setup">
               <AdminPageLoadFailure
-                isCurrent={() => alive && currentSetupFailure() === failure}
+                isCurrent={() => alive() && currentSetupFailure() === failure}
                 canAutoReload={() => true}
                 confirmManualReload={() => false}
               />

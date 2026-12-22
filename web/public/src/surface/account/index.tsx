@@ -2,7 +2,7 @@
 // 页面只展示服务端已经完成权限过滤的账户 projection。普通竞价与代理授权分别使用旧版的
 // 独立页码，查询状态保留在 URL 中，登录后由服务端快照重新读取。
 
-import { createCell } from "@auction/web-shared/reactive/cell";
+import { createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link } from "@auction/web-shared/router";
@@ -218,9 +218,7 @@ function AuthenticatedAccountData(props: { readonly userId: string }): JSX.Eleme
       bounds.retry();
       return;
     }
-    accountReloadGeneration.set(
-      Math.min(accountReloadGeneration.peek() + 1, Number.MAX_SAFE_INTEGER),
-    );
+    accountReloadGeneration.set(nextGeneration(accountReloadGeneration.peek()));
   };
   return (
     <Switch>

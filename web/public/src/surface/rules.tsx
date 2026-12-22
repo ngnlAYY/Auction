@@ -1,5 +1,6 @@
 // Public 站点文档页面：规则与关于共用同一套读取、语言跟随与 Markdown 排版。
 
+import { nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { TaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
@@ -86,7 +87,7 @@ export function page(kind: SiteDocument): JSX.Element {
                     label: t("data-retry"),
                     onRetry: () => {
                       const generation = refreshGeneration.peek();
-                      refreshGeneration.set(Math.min(generation + 1, Number.MAX_SAFE_INTEGER));
+                      refreshGeneration.set(nextGeneration(generation));
                     },
                   }}
                 />

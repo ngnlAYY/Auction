@@ -1,5 +1,7 @@
 // 公开端路由、目录与查询共用的 RFC 4122 UUID 规范化辅助。
 
+import { asciiEqualsIgnoreCase } from "@auction/web-shared/text";
+
 /** 全零 UUID；用于未指定或哨兵态比对。 */
 export const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 
@@ -25,19 +27,4 @@ export function canonicalUuid(value: string | null): string | null {
     return null;
   }
   return hyphenated.toLowerCase();
-}
-
-/** 只折叠 ASCII 字母大小写，避免 Unicode 大小写映射把非 ASCII 前缀误当成 `urn:uuid:`。 */
-function asciiEqualsIgnoreCase(value: string, expected: string): boolean {
-  if (value.length !== expected.length) {
-    return false;
-  }
-  for (let index = 0; index < expected.length; index += 1) {
-    const code = value.charCodeAt(index);
-    const folded = code >= 65 && code <= 90 ? code + 32 : code;
-    if (folded !== expected.charCodeAt(index)) {
-      return false;
-    }
-  }
-  return true;
 }

@@ -3,6 +3,7 @@
 import { focusClosestControl } from "../../../platform/a11y";
 import { sleep } from "../../../platform/timer";
 import type { Cell, MutableState } from "../../../reactive/cell";
+import { nextGeneration } from "../../../reactive/cell";
 import type { TaskScope } from "../../../reactive/tasks";
 import type { TooltipPosition } from ".";
 import { hideTooltip } from "./tooltip";
@@ -62,7 +63,7 @@ export function createTooltipInteraction(
     return true;
   };
   const deferClose = (): void => {
-    const revision = Math.min(state.closeRevision.peek() + 1, Number.MAX_SAFE_INTEGER);
+    const revision = nextGeneration(state.closeRevision.peek());
     state.closeRevision.set(revision);
     tasks.spawn(async (context) => {
       if (!(await sleep(180, context.signal)) || !context.alive()) {

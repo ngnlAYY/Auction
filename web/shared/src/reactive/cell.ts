@@ -31,6 +31,11 @@ export function createMutableState<T>(initial: T): MutableState<T> {
   };
 }
 
+/** 读取代次与修订号的饱和自增：到 `Number.MAX_SAFE_INTEGER` 后停住，不丢精度。 */
+export function nextGeneration(value: number): number {
+  return Math.min(value + 1, Number.MAX_SAFE_INTEGER);
+}
+
 /** 创建一份本地状态；在组件体、状态对象的构造函数或模块作用域调用。 */
 export function createCell<T>(initial: T): Cell<T> {
   let current = initial;

@@ -3,7 +3,11 @@
 import { createUuidV4 } from "@auction/web-shared/platform/uuid";
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { createTaskScope, type TaskScope } from "@auction/web-shared/reactive/tasks";
+import {
+  createAliveFlag,
+  createTaskScope,
+  type TaskScope,
+} from "@auction/web-shared/reactive/tasks";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { createContext, onCleanup, useContext } from "solid-js";
 
@@ -220,13 +224,13 @@ export function usePendingCommandHost(sessionHost: AdminSessionHost): PendingCom
   const notices = createCell<readonly CommandNotice[]>(EMPTY_COMMAND_NOTICES);
   const sources = createCell<readonly WeakRef<CommandSource>[]>(EMPTY_COMMAND_SOURCES);
   const tasks = createTaskScope();
-  let alive = true;
+  const alive = createAliveFlag();
   const host: PendingCommandHost = {
     entries,
     notices,
     sources,
     sessionHost,
-    alive: () => alive,
+    alive,
     tasks,
     retry: (commandId) => {
       retryPendingCommand(host, commandId);
@@ -236,7 +240,6 @@ export function usePendingCommandHost(sessionHost: AdminSessionHost): PendingCom
   };
   onCleanup(() => {
     // 认证作用域销毁时，旧句柄立即失去负载与回执，之后的命令入口也不再写入。
-    alive = false;
     entries.set(EMPTY_PENDING_COMMANDS);
     notices.set(EMPTY_COMMAND_NOTICES);
     sources.set(EMPTY_COMMAND_SOURCES);

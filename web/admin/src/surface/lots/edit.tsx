@@ -3,10 +3,11 @@
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { onCleanup, Show } from "solid-js";
+import { Show } from "solid-js";
 
 import {
   type AdminLot,
@@ -100,11 +101,7 @@ export function AdminLotEditDialog(props: AdminLotEditDialogProps): JSX.Element 
   const writeFeedback = createCell<DraftWriteFeedback | null>(null);
   const invalidPrice = createCell(false);
   const focusField = useFocusField();
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
-  const failureAlive = () => alive;
+  const failureAlive = createAliveFlag();
 
   return (
     <Show when={props.draft()}>

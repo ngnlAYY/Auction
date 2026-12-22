@@ -11,7 +11,7 @@ import {
   AdminDeliveryListResponseSchema,
 } from "@auction/contracts/dto/admin/delivery";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
-import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import {
@@ -176,17 +176,9 @@ function validFilterText(value: string, maximum: number): boolean {
   if (value === "") {
     return true;
   }
-  return utf8ByteLength(value) <= maximum && value === rustTrim(value) && !hasControl(value);
-}
-
-function hasControl(value: string): boolean {
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f)) {
-      return true;
-    }
-  }
-  return false;
+  return (
+    utf8ByteLength(value) <= maximum && value === rustTrim(value) && !hasControlCharacter(value)
+  );
 }
 
 function validFilterTime(value: string): boolean {

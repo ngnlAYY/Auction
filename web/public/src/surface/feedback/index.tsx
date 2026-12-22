@@ -7,7 +7,7 @@ import type {
   PublicSubmitFeedbackRequest,
 } from "@auction/contracts/dto/public/feedback";
 import { createUuidV4 } from "@auction/web-shared/platform/uuid";
-import { createCell } from "@auction/web-shared/reactive/cell";
+import { createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
@@ -75,7 +75,7 @@ export function page(): JSX.Element {
   });
   useContentLoading(() => policy() === undefined || viewer().kind === "pending");
   const retry = (): void => {
-    generation.set(Math.min(generation.peek() + 1, Number.MAX_SAFE_INTEGER));
+    generation.set(nextGeneration(generation.peek()));
     if (viewer().kind === "error") {
       session.restart();
     }

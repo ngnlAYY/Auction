@@ -4,7 +4,7 @@
 
 import { type Accessor, createContext, createEffect, onCleanup, useContext } from "solid-js";
 
-import { createCell } from "../../reactive/cell";
+import { createCell, nextGeneration } from "../../reactive/cell";
 
 const TICKER_INTERNALS = Symbol("second-ticker-internals");
 
@@ -85,7 +85,7 @@ export function useSecondTicker(): SecondTicker {
   const tick: Accessor<number> = () => tickCell();
   const advanceTick = (): void => {
     // 修订号只用于通知；安全整数上限之后保持最大值并继续通知。
-    tickCell.set(Math.min(tickCell.peek() + 1, Number.MAX_SAFE_INTEGER));
+    tickCell.set(nextGeneration(tickCell.peek()));
   };
   const internals: TickerInternals = {
     subscribe() {

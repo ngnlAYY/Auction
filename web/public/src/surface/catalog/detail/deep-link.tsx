@@ -89,10 +89,12 @@ export function LotDeepLink(props: { readonly lotId: string }): JSX.Element {
           kind="error"
           title={t("catalog-detail")}
           detail={t("data-error")}
-          retryLabel={t("data-retry")}
-          onRetry={() => {
-            navigationFailed.set(false);
-            details.restart();
+          retry={{
+            label: t("data-retry"),
+            onRetry: () => {
+              navigationFailed.set(false);
+              details.restart();
+            },
           }}
         />
       </Match>

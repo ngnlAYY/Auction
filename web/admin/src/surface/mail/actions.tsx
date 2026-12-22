@@ -3,10 +3,11 @@
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { onCleanup, Show } from "solid-js";
+import { Show } from "solid-js";
 import type { AdminMailPolling } from "../../api/mail";
 import {
   prepareMailPauseCommand,
@@ -63,7 +64,7 @@ export function MailTriggerButton(): JSX.Element {
   const host = useAdminSessionHost();
   const busy = (): boolean => owner.isBusy("mail-poll-trigger");
   const blocked = (): boolean => owner.contains("mail-poll-trigger");
-  const lifetime = createLifetimeToken();
+  const alive = createAliveFlag();
   const notice = createCell<MailNotice | null>(null);
   const accepted = createValueMemo(() => {
     const current = notice();
@@ -97,14 +98,14 @@ export function MailTriggerButton(): JSX.Element {
               return result;
             },
             (pollers, sourceAlive) => {
-              const delivered = sourceAlive && trySetIfAlive(notice, ok(pollers), lifetime.active);
+              const delivered = sourceAlive && trySetIfAlive(notice, ok(pollers), alive);
               return commandDeliveryReported(delivered, () => ({
                 kind: "text",
                 text: t("admin-mail-trigger-accepted", { pollers }),
               }));
             },
             (code) => {
-              setIfAlive(notice, err(code), lifetime.active);
+              setIfAlive(notice, err(code), alive);
             },
           );
         }}
@@ -141,7 +142,7 @@ interface MailPollingCardProps {
 export function MailPollingCard(props: MailPollingCardProps): JSX.Element {
   const owner = requirePendingCommands();
   const host = useAdminSessionHost();
-  const lifetime = createLifetimeToken();
+  const alive = createAliveFlag();
   const errorCode = createCell<string | null>(null);
   const entity = createValueMemo(() => mailboxCommandEntity(props.polling.mailbox_key));
   const busy = (): boolean => owner.isBusy(entity());
@@ -206,7 +207,7 @@ export function MailPollingCard(props: MailPollingCardProps): JSX.Element {
             },
             (_updated, sourceAlive) => {
               if (sourceAlive) {
-                trySetIfAlive(errorCode, null, lifetime.active);
+                trySetIfAlive(errorCode, null, alive);
               }
               // 成功与邮箱绑定，由会话交付，卡片读取失败或切换邮箱都可以卸载卡片。
               return commandDeliveryReported(false, () => ({
@@ -215,7 +216,7 @@ export function MailPollingCard(props: MailPollingCardProps): JSX.Element {
               }));
             },
             (code) => {
-              setIfAlive(errorCode, code, lifetime.active);
+              setIfAlive(errorCode, code, alive);
             },
           );
         }}
@@ -231,17 +232,4 @@ export function MailPollingCard(props: MailPollingCardProps): JSX.Element {
       </Show>
     </article>
   );
-}
-
-interface LifetimeToken {
-  active(): boolean;
-}
-
-/** 组件卸载后仍可能收到命令回执；写局部反馈前检查自身 owner 是否仍存活。 */
-function createLifetimeToken(): LifetimeToken {
-  let active = true;
-  onCleanup(() => {
-    active = false;
-  });
-  return { active: () => active };
 }

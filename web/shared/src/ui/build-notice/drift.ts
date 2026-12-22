@@ -2,7 +2,7 @@
 // 纯逻辑与组件分离，避免测试运行器需要编译 Solid JSX。
 
 import { createPromiseResolvers } from "../../platform/promise";
-import { rustTrim } from "../../text";
+import { asciiEqualsIgnoreCase, rustTrim } from "../../text";
 import { buildId } from "../bootstrap";
 
 /** 服务端报告构建号的响应头；与 auction-http 的契约保持一致。 */
@@ -105,24 +105,4 @@ export function waitForBuildDrift(): BuildDriftWait {
       driftWaiters.delete(waiter);
     },
   };
-}
-
-function asciiEqualsIgnoreCase(left: string, right: string): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
-    let leftCode = left.charCodeAt(index);
-    let rightCode = right.charCodeAt(index);
-    if (leftCode >= 65 && leftCode <= 90) {
-      leftCode += 32;
-    }
-    if (rightCode >= 65 && rightCode <= 90) {
-      rightCode += 32;
-    }
-    if (leftCode !== rightCode) {
-      return false;
-    }
-  }
-  return true;
 }

@@ -11,7 +11,7 @@ import type {
 } from "@auction/web-shared/net/transport";
 import { sendGetObserved, sendRequestObserved } from "@auction/web-shared/net/transport";
 import type { Result } from "@auction/web-shared/result";
-import { rustTrim } from "@auction/web-shared/text";
+import { asciiEqualsIgnoreCase, rustTrim } from "@auction/web-shared/text";
 import { responseReportsCurrentBuild } from "@auction/web-shared/ui/build-notice";
 
 // 旧版以响应 Date 头估算服务端时钟，避免客户端本地时钟偏移导致竞价窗口显示错误。
@@ -368,24 +368,4 @@ function utcBoundMillis(
   date.setUTCFullYear(year, month - 1, day);
   date.setUTCHours(hour, minute, second, millisecond);
   return date.getTime();
-}
-
-function asciiEqualsIgnoreCase(left: string, right: string): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
-    let leftCode = left.charCodeAt(index);
-    let rightCode = right.charCodeAt(index);
-    if (leftCode >= 65 && leftCode <= 90) {
-      leftCode += 32;
-    }
-    if (rightCode >= 65 && rightCode <= 90) {
-      rightCode += 32;
-    }
-    if (leftCode !== rightCode) {
-      return false;
-    }
-  }
-  return true;
 }

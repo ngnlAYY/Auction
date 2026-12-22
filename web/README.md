@@ -94,11 +94,15 @@ Public 与 Admin 都按路由分块，并在 `rolldownOptions.output.codeSplitti
 | `createCell(initial)` | 本地状态。`cell()` 响应式读取，`cell.peek()` 不订阅并立即看到最近一次写入，`cell.set(value)` 写入，`cell.update(fn)` 以当前值计算新值 |
 | `createMutableState(initial)` / `MutableState<T>` | 无订阅的本地可变状态，仅提供 `{ peek, set }`；用于组件内部或跨回调游标，避免无消费者时的信号分发开销 |
 | `createValueMemo(compute)` | 按结构相等去重的派生值；结果与上次按值相等时不通知下游 |
+| `nextGeneration(value)`（`reactive/cell`） | 读取代次与修订号的饱和自增，到安全整数上限后停住；页面不手写 `Math.min` |
 | `createRefMemo(compute)` | 按引用相等（`Object.is`）去重的派生值；用于已稳定对象引用或大列表快照，避免全树深比较 |
 | `@auction/web-shared/reactive/selector`（`createKeySelector`、`createKeyedMapReader`、`createKeyedRecordReader`、`createKeyedSetReader`） | 按键细粒度订阅选择器，分别对应单值相等、`ReadonlyMap`、`Record<string, V>` 与 `ReadonlySet` 成员关系，把整表或整组更新从 `O(N)` 广播降为 `O(ΔK)` 精准唤醒 |
 | `createTaskScope()` | 与组件同生命周期的任务集合；`scope.spawn(async (context) => …)` |
+| `createAliveFlag()`（`reactive/tasks`） | 当前作用域的存活判定，清理后返回 `false`；回执回调与 `await` 之后写状态前先判它，不手写 `let alive` |
 | `createTaskResource(dependencies, task)` | 随依赖重跑的异步读取，`resource()` 取结果，`resource.state()` 取阶段。`restart()` 与本轮依赖变化合并，另有 `cancel()`、`clear()` |
 | `structuralEquals(a, b)` | 按值比较 JSON 形状的数据 |
+
+与后端字符串语义对齐的文本原语在 `@auction/web-shared/text`（排序、UTF-8 长度、`str::trim`、`str::lines`（`rustLines`）、`hasControlCharacter`、`asciiEqualsIgnoreCase`），两端不另写副本。
 
 必须遵守的语义：
 
@@ -286,7 +290,7 @@ Admin 的写回执测试使用[写回执裁定样本](../crates/auction-contract
 | `ui-page`、`ui-page-header` | 页面根（`--narrow`、`--form`、`--prose`、`--tight`）与页头（`__row`、`__title`、`__back`、`__lede`、`__actions`、`__badges`、`--hidden`）；组件 `PageHeader` 的返回链接走路由内导航，`hidden` 时视觉隐藏只留给辅助技术 |
 | `ui-panel` | 有框面板（`--raised`、`--flush`、`--status-ok`/`--status-warn`/`--status-error`；`__header`、`__title`、`__note`、`__footer`）；含表单、键值与表格的分区用它 |
 | `ui-section` | 无框分区（`--divided`、`__header`），用于纯文档与说明 |
-| `ui-kv`、`ui-stat` | 键值（`--aligned`、`--stat`；`__row`、`__term`、`__value`）与指标（`--card`、`--ok`/`--warn`/`--error`；`__label`、`__value`、`__hint`） |
+| `ui-kv`、`ui-stat` | 键值（`--aligned`、`--stat`；`__row`、`__term`、`__value`）与指标（`--card`、`--ok`/`--warn`/`--error`；`__label`、`__value`、`__hint`）；键值行用组件 `KvRow`（`kv.tsx`，外层 `dl` 由调用方书写） |
 | `ui-toolbar`、`ui-tabs` | 工具条（`--card` 套面板外观，筛选项不少于 3 个或带高级折叠时使用；`__actions`）与页内标签页（`__tab`，选中带 `aria-current`） |
 | `ui-disclosure` | 折叠块（`--panel`、`--link`；`__summary`、`__body`、`__meta`），触控布局内摘要不低于 `--size-target` |
 | `ui-table`、`ui-table-wrap` | 表格与外框：`--roomy`（多行表）、`--sticky-head`、`--fit`；单元格类 `__num`、`__actions`、`__wrap`、`__empty`、`__sort`，行标记 `__row--mark` |
@@ -295,10 +299,11 @@ Admin 的写回执测试使用[写回执裁定样本](../crates/auction-contract
 | `ui-async-state`（`AsyncState`） | 数据读取状态块，`kind` 为 `loading`、`empty`、`idle`、`error`、`unavailable`、`not-found`，形态 `variant` 为独立卡片（默认）或 `embedded`；角色由组件按 `kind` 决定，`retry` 与 `action` 渲染为 `ui-button`；外观是实线、左对齐、按语气着色的左强调条卡片，`embedded` 无边无底，用于卡片、抽屉、弹窗与分区内部；不用虚线、不居中、不加图标 |
 | `ui-notice`（`Notice`） | 区块内语气提示：`--info`、`--success`、`--warning`、`--danger`，带 `__title`、`__actions`；危险与警告为 `role="alert"`，其余为 `status` |
 | `ui-banner`（`Banner`） | 页面级横幅，语气同上，带 `__message`、`__actions`，`onDismiss` 与 `dismissLabel` 同时提供才显示关闭键 |
-| `ui-field-message` | 单行字段消息（`--error`、`--success`、`--hint`） |
+| `ui-field-message` | 单行字段消息（`--error`、`--success`、`--hint`）；Admin 用 `surface/fields.tsx` 的 `FieldMessage` |
+| `ui-sr-only` | 只给辅助技术的内容；只用于无条件隐藏的元素 |
 | `ui-toast-region`、`ui-toast` | 浮动反馈，`--success`、`--warning`、`--danger` |
 | `ui-popover`、`ui-columns-menu`、`ui-tooltip` | 弹出层、列设置菜单（`TableColumns`）与提示 |
-| `ui-dialog`（`Dialog`） | 模态弹窗：`__panel`（`--wide` 对应 `size="wide"`）、`__header`、`__title`、`__body`、`__actions`（`DialogActions`，取消在前）；桌面居中，触控布局贴底 |
+| `ui-dialog`（`Dialog`） | 模态弹窗：`__panel`（`--wide` 对应 `size="wide"`）、`__header`、`__title`、`__body`、`__actions`（`DialogActions`，取消在前；只有取消与确认两个按钮时用 `ConfirmActions`）；桌面居中，触控布局贴底 |
 | `ui-drawer`（`Drawer`） | 抽屉与底部面板：`--end`（右侧，宽度经 `--drawer-inline-size` 设置）、`--bottom`；`__scrim`、`__head`、`__title`、`__body`、`__foot`；经 `Portal` 渲染，暴露 `[role="dialog"][aria-modal="true"]` 接入根壳层的焦点陷阱 |
 | `ui-overlay-close` | 弹窗、抽屉与横幅共用的关闭键（`--sm`）；`ui-dialog__close` 暂作别名 |
 | `ui-pager`、`ui-truncated-text` | 分页器（`Pager`）与截断文本（只有一套 DOM） |

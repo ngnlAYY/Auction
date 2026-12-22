@@ -9,12 +9,13 @@ import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, onCleanup, Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { fetchDeliveryDetail } from "../../api/delivery";
 import type { Delivery } from "../../api/delivery/decode";
 import {
@@ -73,7 +74,7 @@ export function MailDeliveriesPanel(props: MailDeliveriesPanelProps): JSX.Elemen
   );
   const busy = (): boolean => commands.anyBusy();
   const pending = createCell<AdminMailIntakeDelivery | null>(null);
-  const lifetime = createLifetimeToken();
+  const alive = createAliveFlag();
   const total = (): number => props.deliveries.length;
   const currentPage = (): number => {
     const count = total();
@@ -129,7 +130,7 @@ export function MailDeliveriesPanel(props: MailDeliveriesPanelProps): JSX.Elemen
         if (pageActive) {
           notice.set([intakeId, { kind: "success" }], deliveryId);
         }
-        const delivered = pageActive && lifetime.active();
+        const delivered = pageActive && alive();
         return commandDeliveryReported(delivered, () => ({
           kind: "text",
           text: t("admin-mail-delivery-requeued"),
@@ -440,17 +441,4 @@ function retryLabel(operation: string): string {
     default:
       return t("value-empty");
   }
-}
-
-interface LifetimeToken {
-  active(): boolean;
-}
-
-/** 组件卸载后仍可能收到命令回执；写局部反馈前检查自身 owner 是否仍存活。 */
-function createLifetimeToken(): LifetimeToken {
-  let active = true;
-  onCleanup(() => {
-    active = false;
-  });
-  return { active: () => active };
 }

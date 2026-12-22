@@ -5,6 +5,7 @@ import type {
   EquipmentKindOptionDto,
   EquipmentTaxonomyDto,
 } from "@auction/contracts/dto/admin/equipment";
+import { asciiEqualsIgnoreCase } from "@auction/web-shared/text";
 
 import { validText } from "./fields";
 
@@ -35,7 +36,7 @@ function validKind(taxonomy: EquipmentTaxonomyDto, option: EquipmentKindOptionDt
   const armor = isArmorCategory(option.category);
   return (
     taxonomy.categories.includes(option.category) &&
-    taxonomy.materials.every((candidate) => !asciiEqIgnoreCase(candidate.name, option.name)) &&
+    taxonomy.materials.every((candidate) => !asciiEqualsIgnoreCase(candidate.name, option.name)) &&
     // 只有三类护甲有独立种类与部位，武器、法杖及盾牌均不携带这两个字段。
     (material !== null) === armor &&
     (slot !== null) === armor &&
@@ -45,7 +46,8 @@ function validKind(taxonomy: EquipmentTaxonomyDto, option: EquipmentKindOptionDt
       // 旧完整种类的材质不一定提供族选项；若提供，所属大类必须一致。
       taxonomy.materials.every(
         (candidate) =>
-          !asciiEqIgnoreCase(candidate.name, material) || candidate.category === option.category,
+          !asciiEqualsIgnoreCase(candidate.name, material) ||
+          candidate.category === option.category,
       )) &&
     validAffixes(option.prefixes) &&
     validAffixes(option.suffixes)
@@ -59,11 +61,12 @@ function validResolvedKind(
   return (
     taxonomy.categories.includes(option.category) &&
     isArmorCategory(option.category) &&
-    taxonomy.kinds.every((kind) => !asciiEqIgnoreCase(kind.name, option.name)) &&
-    taxonomy.materials.every((material) => !asciiEqIgnoreCase(material.name, option.name)) &&
+    taxonomy.kinds.every((kind) => !asciiEqualsIgnoreCase(kind.name, option.name)) &&
+    taxonomy.materials.every((material) => !asciiEqualsIgnoreCase(material.name, option.name)) &&
     taxonomy.materials.some(
       (material) =>
-        asciiEqIgnoreCase(material.name, option.material) && material.category === option.category,
+        asciiEqualsIgnoreCase(material.name, option.material) &&
+        material.category === option.category,
     ) &&
     isArmorSlot(option.slot) &&
     validAffixes(option.prefixes) &&
@@ -123,24 +126,15 @@ function validNames(
   for (let index = 1; index < seen.length; index += 1) {
     const previous = seen[index - 1];
     const current = seen[index];
-    if (previous !== undefined && current !== undefined && asciiEqIgnoreCase(previous, current)) {
+    if (
+      previous !== undefined &&
+      current !== undefined &&
+      asciiEqualsIgnoreCase(previous, current)
+    ) {
       return false;
     }
   }
   return allowEmpty || seen.length > 0;
-}
-
-/** Rust `eq_ignore_ascii_case`：只折叠 ASCII 字母，非 ASCII 字符按原样比较。 */
-function asciiEqIgnoreCase(left: string, right: string): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
-    if (asciiLower(left.charCodeAt(index)) !== asciiLower(right.charCodeAt(index))) {
-      return false;
-    }
-  }
-  return true;
 }
 
 function asciiLower(code: number): number {

@@ -4,12 +4,13 @@
 
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Match, onCleanup, Show, Switch, useContext } from "solid-js";
+import { Match, Show, Switch, useContext } from "solid-js";
 
 import { type AdminFeedbackPage, fetchAdminFeedback } from "../../api/feedback";
 import { AdminPendingCountsContext } from "../auth/navigation";
@@ -46,10 +47,7 @@ export function page(): JSX.Element {
   const refresh = createCommandReload();
   const notice = createCell<AdminActionFeedback | null>(null);
   const counts = useContext(AdminPendingCountsContext);
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
+  const alive = createAliveFlag();
   // 命令成功后宿主递增 refresh，列表随之重读。
   const pending = usePendingCommands(refresh, (entity) => entity.startsWith("feedback:"));
   const pagination = useAdminPagination("feedback", ["page_size"], 100, 100_000);
@@ -158,7 +156,7 @@ export function page(): JSX.Element {
                   page={current().page}
                   notice={notice}
                   refresh={refresh}
-                  pageAlive={() => alive}
+                  pageAlive={alive}
                   refreshCounts={() => counts?.restart()}
                   filtered={feedbackQueryFiltered(queryState())}
                   onClearFilters={() => query.push(feedbackQueryCleared())}

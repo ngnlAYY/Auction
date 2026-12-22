@@ -1,9 +1,7 @@
 // 只从服务端统一装备词典投影计算展示候选；历史已选值由复选框组保留。
 
 import type { EquipmentTaxonomyDto } from "@auction/contracts/dto/admin/equipment";
-import { rustTrim } from "@auction/web-shared/text";
-
-import { eqIgnoreAsciiCase } from "../../model/nested";
+import { asciiEqualsIgnoreCase, rustLines, rustTrim } from "@auction/web-shared/text";
 
 /** 列出当前分类可选的装备种类与材质族。 */
 export function equipmentKindsFor(
@@ -64,11 +62,14 @@ function affixesFor(
       continue;
     }
     // 具体部位完整名只保留为已有规则的精确选中值。
-    if (kinds.length > 0 && !kinds.some((selected) => eqIgnoreAsciiCase(selected, option.name))) {
+    if (
+      kinds.length > 0 &&
+      !kinds.some((selected) => asciiEqualsIgnoreCase(selected, option.name))
+    ) {
       continue;
     }
     for (const affix of prefixes ? option.prefixes : option.suffixes) {
-      if (!result.some((previous) => eqIgnoreAsciiCase(previous, affix))) {
+      if (!result.some((previous) => asciiEqualsIgnoreCase(previous, affix))) {
         result.push(affix);
       }
     }
@@ -76,27 +77,11 @@ function affixesFor(
   return result;
 }
 
-/** 按 Rust `str::lines` 的换行与行尾 `\r` 语义拆行。 */
-function rustLines(value: string): string[] {
-  const result: string[] = [];
-  let start = 0;
-  while (start < value.length) {
-    const end = value.indexOf("\n", start);
-    if (end < 0) {
-      result.push(value.slice(start));
-      break;
-    }
-    const line = value.slice(start, end);
-    result.push(line.endsWith("\r") ? line.slice(0, -1) : line);
-    start = end + 1;
-  }
-  return result;
-}
-
 /** 空白的多选维度表示任意；否则按显示词忽略 ASCII 大小写匹配。 */
 function selectedCategory(categories: readonly string[], category: string): boolean {
   return (
-    categories.length === 0 || categories.some((selected) => eqIgnoreAsciiCase(selected, category))
+    categories.length === 0 ||
+    categories.some((selected) => asciiEqualsIgnoreCase(selected, category))
   );
 }
 

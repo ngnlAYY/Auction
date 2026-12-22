@@ -148,13 +148,14 @@ function OwnedOrders(props: {
           kind="error"
           title={t("history-filter-settings")}
           detail=""
-          retryLabel={t("filter-clear")}
-          onRetry={() =>
-            location.replace({
-              ...DEFAULT_QUERY,
-              pageSize: storedPublicPageSize("consignment-orders"),
-            })
-          }
+          retry={{
+            label: t("filter-clear"),
+            onRetry: () =>
+              location.replace({
+                ...DEFAULT_QUERY,
+                pageSize: storedPublicPageSize("consignment-orders"),
+              }),
+          }}
         />
       </Match>
       <Match when={query()}>

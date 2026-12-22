@@ -74,20 +74,26 @@ export interface TruncatedTextProps {
 export function TruncatedText(props: TruncatedTextProps): JSX.Element {
   // 在组件宿主内缓存事件处理器或延迟读取会消费的 props：Solid 2.0 会将动态 JSX 属性
   // 编译为惰性 getter，事件回调脱离宿主读取 `props.*` 会触发 `NoOwnerError`。
-  const value = createValueMemo(() => props.value);
-  const displayProp = createValueMemo(() => props.display);
-  const displayDiffers = createValueMemo(() => displayProp() != null && displayProp() !== value());
-  const display = createValueMemo(() => displayProp() ?? value());
-  const size = createValueMemo(() =>
-    props.size === "compact" ? "compact" : props.size === "wide" ? "wide" : "medium",
-  );
-  const className = createValueMemo(() => props.className ?? "");
-  const focusable = createValueMemo(() => props.focusable ?? true);
-  const portal = createValueMemo(() => props.portal ?? false);
-  const baseTriggerClass = createValueMemo(() => [
-    "ui-truncated-text",
-    `ui-truncated-text--${size()}`,
-  ]);
+  // 全部静态展示 props 合成一份快照：每个实例只多一个计算节点，事件处理器经下面的访问器读它。
+  const view = createValueMemo(() => {
+    const current = props.value;
+    const displayed = props.display;
+    const size = props.size;
+    return {
+      value: current,
+      display: displayed ?? current,
+      displayDiffers: displayed != null && displayed !== current,
+      size: size === "compact" || size === "wide" ? size : "medium",
+      className: props.className ?? "",
+      focusable: props.focusable ?? true,
+      portal: props.portal ?? false,
+    };
+  });
+  const value = (): string => view().value;
+  const display = (): string => view().display;
+  const displayDiffers = (): boolean => view().displayDiffers;
+  const focusable = (): boolean => view().focusable;
+  const portal = (): boolean => view().portal;
   const tooltipClassName = "ui-tooltip ui-truncated-text__tooltip";
 
   const truncated = createCell(false);
@@ -193,8 +199,12 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
     }
     mountedElement.set(element);
     const staticTruncated = untrack(displayDiffers);
-    updateTruncatedState(element, staticTruncated, truncated, interaction);
     syncResizeObserver(element, staticTruncated);
+    // 尺寸观察登记后自会回调一次；只有静态截断或没有观察可用时才同步读几何，
+    // 免得挂载时逐个强制布局。
+    if (measureSubscription === null) {
+      updateTruncatedState(element, staticTruncated, truncated, interaction);
+    }
     return stopResizeObservation;
   });
   // 原生 DOM 回调没有 Solid 上下文；组件创建的任务作用域让延迟任务随组件卸载取消。
@@ -320,7 +330,7 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-expanded 只在可聚焦的 button 角色下输出。 */}
       <span
         id={`${tooltipId}-trigger`}
-        class={[baseTriggerClass(), className()]}
+        class={["ui-truncated-text", `ui-truncated-text--${view().size}`, view().className]}
         title={title()}
         tabindex={tabindex()}
         aria-describedby={describedBy()}

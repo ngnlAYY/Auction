@@ -4,6 +4,7 @@ import type {
   PublicBlacklistEntryResponse,
   PublicBlacklistResponse,
 } from "@auction/contracts/dto/public/account";
+import { nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
@@ -98,7 +99,7 @@ export function page(): JSX.Element {
   });
   const retry = (): void => {
     const generation = refreshGeneration.peek();
-    refreshGeneration.set(Math.min(generation + 1, Number.MAX_SAFE_INTEGER));
+    refreshGeneration.set(nextGeneration(generation));
   };
 
   return (

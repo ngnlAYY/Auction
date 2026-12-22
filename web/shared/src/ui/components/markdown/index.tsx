@@ -5,7 +5,8 @@ import { For } from "solid-js";
 
 import { structuralEquals } from "../../../reactive/equality";
 import { createRefMemo, createValueMemo } from "../../../reactive/memo";
-import { parseBlocks, rustLines } from "./blocks";
+import { rustLines } from "../../../text";
+import { parseBlocks } from "./blocks";
 import type { MarkdownBlock } from "./model";
 import { MarkdownBlockView } from "./render";
 

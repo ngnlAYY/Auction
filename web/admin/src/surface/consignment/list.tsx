@@ -191,8 +191,7 @@ export function page(): JSX.Element {
             <AsyncState
               kind="error"
               title={consignmentErrorMessage(error())}
-              retryLabel={t("admin-retry")}
-              onRetry={() => advanceCommandReload(refresh)}
+              retry={{ label: t("admin-retry"), onRetry: () => advanceCommandReload(refresh) }}
             />
           )}
         </Match>
