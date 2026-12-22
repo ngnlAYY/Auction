@@ -932,6 +932,7 @@ consignment-offer-withdraw = 撤回議價
 consignment-offer-accept = 同意議價
 consignment-offer-reject = 拒絕
 consignment-offer-reject-confirm = 確認拒絕
+consignment-offer-reject-note-label = 拒絕理由（選填）
 consignment-offer-reject-reason-prefix = 拒絕理由：
 consignment-offer-view-order = 查看已建立訂單
 consignment-offers-received = 收到的議價

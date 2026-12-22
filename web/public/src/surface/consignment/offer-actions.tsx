@@ -206,6 +206,7 @@ export function OfferTail(props: {
           <div class="public-consignment-offers__reject-box">
             <NoteField
               id={`${props.noteIdPrefix}-${props.offer.offer_id}`}
+              label={t("consignment-offer-reject-note-label")}
               value={props.decision.rejectNote()}
               maxBytes={CONSIGNMENT_REJECT_NOTE_MAX_BYTES}
               onInput={props.decision.setRejectNote}

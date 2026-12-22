@@ -14,8 +14,14 @@
   .admin-consignment-progress,
   .admin-consignment-actions__form {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     min-inline-size: 0;
+  }
+
+  /* 观察选项是“编号 · 时间”长串：下拉不超过表单宽度，避免撑出手机视口。 */
+  .admin-consignment-actions__form > label > select {
+    max-inline-size: 100%;
   }
 
   .admin-consignment-progress {

@@ -24,7 +24,7 @@ import { useAdminSessionHost } from "../auth/shell";
 import { FieldMessage } from "../fields";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
-import { adminWorldLabel } from "../presentation";
+import { adminWorldLabel, formatAdminTime } from "../presentation";
 import { byRouteParam, RecordBody, RecordHeader, useRecordRead } from "../record";
 import { consignmentErrorMessage } from "./presentation";
 import {
@@ -292,7 +292,7 @@ function QuarantineActions(props: {
               <For each={props.detail.observations} keyed={(item) => item.observation_id}>
                 {(item) => (
                   <option value={item().observation_id}>
-                    {item().observation_id} · {item().observed_at}
+                    {item().observation_id} · {formatAdminTime(item().observed_at)}
                   </option>
                 )}
               </For>

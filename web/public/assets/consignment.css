@@ -299,7 +299,7 @@
 
   .public-consignment-catalog__row-actions {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: var(--space-1);
@@ -1037,6 +1037,16 @@
     .public-consignment-catalog .public-auction-live .public-auction-filter .ui-chip,
     .public-consignment-catalog .public-auction-live .public-auction-filter .ui-segmented__item {
       white-space: nowrap;
+    }
+
+    /* 字号放大后分段组可能比容器还宽：按钮在组内折行，不裁文字；折出的行之间用同色阴影补一条分隔线。 */
+    .public-consignment-catalog .public-auction-live .public-auction-filter .ui-segmented {
+      flex-wrap: wrap;
+    }
+
+    .public-consignment-catalog .public-auction-live .public-auction-filter .ui-segmented__item {
+      min-inline-size: max-content;
+      box-shadow: 0 calc(-1 * var(--border-width)) 0 0 var(--color-field-border);
     }
 
     .public-consignment-catalog .public-auction-live .public-consignment-level-filter {

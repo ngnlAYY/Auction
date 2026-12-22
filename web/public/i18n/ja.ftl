@@ -932,6 +932,7 @@ consignment-offer-withdraw = 交渉を取り消す
 consignment-offer-accept = 承諾する
 consignment-offer-reject = 拒否
 consignment-offer-reject-confirm = 拒否を確定
+consignment-offer-reject-note-label = 拒否理由（任意）
 consignment-offer-reject-reason-prefix = 拒否理由：
 consignment-offer-view-order = 作成された注文を見る
 consignment-offers-received = 受け取った交渉
