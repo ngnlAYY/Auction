@@ -1,6 +1,7 @@
 // 寄售备注、允许砍价开关、详情砍价/留言面板、`/consignment/offers` 与个人通知偏好的交互测试。
 
 import { expect, test } from "bun:test";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent } from "solid-js";
 
 import { detail } from "./order-fixture.test";
@@ -148,24 +149,20 @@ test("本人详情可编辑备注与砍价开关，并展开砍价与留言区�
       if (request.init?.method === "POST") {
         const body = requestBody(request);
         expect(body.target_thread_id).toBe(BUYER_ID);
-        return new Response(
-          JSON.stringify({
-            code: "created",
-            message: "ok",
-            data: {
-              schema_version: 2,
-              operation: "create_comment",
-              disposition: "comment_created",
-              command_id: body.command_id,
-              listing_id: LISTING_A,
-              comment_id: COMMENT_ID,
-              thread_id: BUYER_ID,
-              buyer_user_id: BUYER_ID,
-              author_role: "seller",
-              created_at: TS,
-            },
-          }),
-          { status: 201, headers: { "content-type": "application/json" } },
+        return okResponse(
+          {
+            schema_version: 2,
+            operation: "create_comment",
+            disposition: "comment_created",
+            command_id: body.command_id,
+            listing_id: LISTING_A,
+            comment_id: COMMENT_ID,
+            thread_id: BUYER_ID,
+            buyer_user_id: BUYER_ID,
+            author_role: "seller",
+            created_at: TS,
+          },
+          { status: 201, code: "created", message: "ok" },
         );
       }
       return response({
@@ -347,24 +344,20 @@ test("未登录访客可在公开详情页查看全部问答并发送匿名或�
           body: String(body.body),
           created_at: TS,
         });
-        return new Response(
-          JSON.stringify({
-            code: "created",
-            message: "ok",
-            data: {
-              schema_version: 2,
-              operation: "create_comment",
-              disposition: "comment_created",
-              command_id: body.command_id,
-              listing_id: LISTING_A,
-              comment_id: guestId,
-              thread_id: guestId,
-              buyer_user_id: null,
-              author_role: "buyer",
-              created_at: TS,
-            },
-          }),
-          { status: 201, headers: { "content-type": "application/json" } },
+        return okResponse(
+          {
+            schema_version: 2,
+            operation: "create_comment",
+            disposition: "comment_created",
+            command_id: body.command_id,
+            listing_id: LISTING_A,
+            comment_id: guestId,
+            thread_id: guestId,
+            buyer_user_id: null,
+            author_role: "buyer",
+            created_at: TS,
+          },
+          { status: 201, code: "created", message: "ok" },
         );
       }
       return response({ listing_id: LISTING_A, comments });

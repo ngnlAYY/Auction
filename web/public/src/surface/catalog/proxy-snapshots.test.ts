@@ -46,64 +46,60 @@ test.each(["lower", "create"] as const)(
         page.need((element) => hasClass(element, "public-auction-bid-form")),
       );
     const lower = kind === "lower";
-    try {
-      page.server.activeProxy = lower;
-      page.server.waitingProxy = lower;
-      await openBid(page);
-      dispatch(page.need(proxyTab), "Click");
-      await waitFor(() => page.find(submit)?.attributes.disabled === false);
-      expect(countProxy()).toBe(1);
-      dispatch(
-        page.need((element) => hasClass(element, "ui-dialog__close")),
-        "Click",
-      );
-      await settle();
+    cleanupAfterTest(() => retryRead.resolve(reject("internal_error", 500)));
+    page.server.activeProxy = lower;
+    page.server.waitingProxy = lower;
+    await openBid(page);
+    dispatch(page.need(proxyTab), "Click");
+    await waitFor(() => page.find(submit)?.attributes.disabled === false);
+    expect(countProxy()).toBe(1);
+    dispatch(
+      page.need((element) => hasClass(element, "ui-dialog__close")),
+      "Click",
+    );
+    await settle();
 
-      page.server.readProxy = () => reject("internal_error", 500);
-      dispatch(
-        page.need(
-          (element) =>
-            element.getAttribute("aria-label") === t("catalog-view-lot", { code: "Clo01" }),
-        ),
-        "Click",
-      );
-      await waitFor(() => countProxy() === 3);
-      await settle();
-      dispatch(
-        page.need((element) => hasClass(element, "public-catalog-detail__bid")),
-        "Click",
-      );
-      if (!lower) dispatch(page.need(proxyTab), "Click");
-      expect(page.need(submit).attributes.disabled).toBe(true);
+    page.server.readProxy = () => reject("internal_error", 500);
+    dispatch(
+      page.need(
+        (element) =>
+          element.getAttribute("aria-label") === t("catalog-view-lot", { code: "Clo01" }),
+      ),
+      "Click",
+    );
+    await waitFor(() => countProxy() === 3);
+    await settle();
+    dispatch(
+      page.need((element) => hasClass(element, "public-catalog-detail__bid")),
+      "Click",
+    );
+    if (!lower) dispatch(page.need(proxyTab), "Click");
+    expect(page.need(submit).attributes.disabled).toBe(true);
 
-      page.server.readProxy = () => retryRead.promise;
-      // 抽屉里的历史读取失败也会渲染重试按钮，只点代理弹窗内的那一个。
-      dispatch(
-        page.need(
-          retry,
-          page.need((element) => hasClass(element, "ui-dialog__panel")),
-        ),
-        "Click",
-      );
-      await waitFor(() => countProxy() === 4);
-      dispatch(form(), "Submit");
-      dispatch(form(), "Submit");
-      await settle();
-      expect(page.commands).toHaveLength(0);
-      expect(page.need(submit).attributes.disabled).toBe(true);
+    page.server.readProxy = () => retryRead.promise;
+    // 抽屉里的历史读取失败也会渲染重试按钮，只点代理弹窗内的那一个。
+    dispatch(
+      page.need(
+        retry,
+        page.need((element) => hasClass(element, "ui-dialog__panel")),
+      ),
+      "Click",
+    );
+    await waitFor(() => countProxy() === 4);
+    dispatch(form(), "Submit");
+    dispatch(form(), "Submit");
+    await settle();
+    expect(page.commands).toHaveLength(0);
+    expect(page.need(submit).attributes.disabled).toBe(true);
 
-      retryRead.resolve(success({ authorization: lower ? ownedProxy(true) : null }));
-      await waitFor(() => page.find(submit)?.attributes.disabled === false);
-      const sent = await confirm(page, form());
-      expect(page.commands).toHaveLength(1);
-      expect(sent.path).toBe(
-        `/api/v1/lots/${LOT_ID}/proxy-authorizations${lower ? `/${AUTHORIZATION_ID}/lower` : ""}`,
-      );
-      sent.respond(reject("command_conflict", 409));
-    } finally {
-      retryRead.resolve(reject("internal_error", 500));
-      page.dispose();
-    }
+    retryRead.resolve(success({ authorization: lower ? ownedProxy(true) : null }));
+    await waitFor(() => page.find(submit)?.attributes.disabled === false);
+    const sent = await confirm(page, form());
+    expect(page.commands).toHaveLength(1);
+    expect(sent.path).toBe(
+      `/api/v1/lots/${LOT_ID}/proxy-authorizations${lower ? `/${AUTHORIZATION_ID}/lower` : ""}`,
+    );
+    sent.respond(reject("command_conflict", 409));
   },
 );
 

@@ -5,6 +5,7 @@ import type {
   ListingActionV2,
   ListingViewV2,
 } from "@auction/contracts/dto/public/consignment/listing-v2";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 
 import {
   ALICE,
@@ -350,23 +351,19 @@ test("代管件撤回走 v2 路由登记意愿，回执后重读为撤回处理�
 
 /** 已在库件直接建撤回代的 202 回执；合同与装备 ID 是固定假值。 */
 function acceptedWithdrawal(commandId: string): Response {
-  return Response.json(
+  return okResponse(
     {
-      code: "accepted",
-      message: "",
-      data: {
-        schema_version: 2,
-        operation: "withdraw",
-        disposition: "withdrawal_accepted",
-        command_id: commandId,
-        listing_id: LISTING_A,
-        listing_version: 4,
-        state: "withdrawal_pending",
-        contract_id: "00000000-0000-4000-8000-0000000000c4",
-        equipment_id: "00000000-0000-4000-8000-0000000000c5",
-      },
+      schema_version: 2,
+      operation: "withdraw",
+      disposition: "withdrawal_accepted",
+      command_id: commandId,
+      listing_id: LISTING_A,
+      listing_version: 4,
+      state: "withdrawal_pending",
+      contract_id: "00000000-0000-4000-8000-0000000000c4",
+      equipment_id: "00000000-0000-4000-8000-0000000000c5",
     },
-    { status: 202 },
+    { status: 202, code: "accepted" },
   );
 }
 

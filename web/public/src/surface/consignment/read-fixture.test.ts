@@ -3,6 +3,7 @@
 import { spyOn } from "bun:test";
 import type { ConsignmentStatus } from "@auction/contracts/dto/public/consignment/catalog";
 import { stubFetch, stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
+import { errorResponse, okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent, type Element, flush } from "solid-js";
 
 import type { TestElement } from "../catalog/command-scope-fixture.test";
@@ -31,14 +32,11 @@ export function status(enabled: boolean, ready = enabled): ConsignmentStatus {
 }
 
 export function response(data: unknown): Response {
-  return Response.json({ code: "ok", message: "ok", data });
+  return okResponse(data, { message: "ok" });
 }
 
 export function failure(http: number, code: string): Response {
-  return Response.json(
-    { code, message: "fake server message", data: null, request_id: null },
-    { status: http },
-  );
+  return errorResponse(http, code, "fake server message");
 }
 
 export interface RequestRecord {

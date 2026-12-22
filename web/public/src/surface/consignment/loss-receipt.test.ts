@@ -4,9 +4,9 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createComponent } from "solid-js";
 
+import { loadPages, mountPage } from "./pages-fixture";
 import { ALICE } from "./private-fixture.test";
 import { failure, fakeFetch, response, settle } from "./read-fixture.test";
-import { loadPages, mountPage } from "./rights-fixture.test";
 
 const CASE = (
   JSON.parse(

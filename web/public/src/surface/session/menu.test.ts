@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
-import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { cleanupAfterTest, stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
 import { children, createRoot, Match, untrack } from "solid-js";
 
 import type { PublicSession } from "../../api/session";
@@ -26,15 +26,14 @@ const IDENTITY: PublicSession = {
 };
 
 function accountMenuLinks(world: NormalizedWorldQuery, identity: PublicSession | null): unknown[] {
-  const originalJsx = Object.getOwnPropertyDescriptor(globalThis, "jsx");
-  if (originalJsx === undefined) {
+  if (!("jsx" in globalThis)) {
     throw new Error("测试 JSX 转译未装配");
   }
   const links: unknown[] = [];
   // 捕获实际 Link 组件收到的 href，按 Match 条件求值账号槽位。
-  Object.defineProperty(globalThis, "jsx", {
-    ...originalJsx,
-    value(tag: unknown, attributes: Record<string, unknown> | null, child: unknown) {
+  const restoreJsx = stubGlobal(
+    "jsx",
+    (tag: unknown, attributes: Record<string, unknown> | null, child: unknown) => {
       if (tag === Match && attributes?.when && typeof child === "function") {
         child(() => attributes.when);
       }
@@ -43,29 +42,26 @@ function accountMenuLinks(world: NormalizedWorldQuery, identity: PublicSession |
       }
       return null;
     },
-  });
-  try {
-    createRoot((dispose) => {
-      cleanupAfterTest(dispose);
-      const snapshot = createCell<PublicSessionResult | undefined>(ok(identity));
-      const session: PublicSessionResource = Object.assign(snapshot, {
-        state: (): "ready" => "ready",
-        restart() {},
-        cancel() {},
-        clear: () => snapshot.set(undefined),
-      });
-      const fixture = PublicSessionResourceContext({
-        value: session,
-        get children() {
-          return untrack(() => SessionMenu({ scopedHref: (path) => worldScopeHref(path, world) }));
-        },
-      });
-      children(() => fixture)();
+  );
+  createRoot((dispose) => {
+    cleanupAfterTest(dispose);
+    const snapshot = createCell<PublicSessionResult | undefined>(ok(identity));
+    const session: PublicSessionResource = Object.assign(snapshot, {
+      state: (): "ready" => "ready",
+      restart() {},
+      cancel() {},
+      clear: () => snapshot.set(undefined),
     });
-    return links;
-  } finally {
-    Object.defineProperty(globalThis, "jsx", originalJsx);
-  }
+    const fixture = PublicSessionResourceContext({
+      value: session,
+      get children() {
+        return untrack(() => SessionMenu({ scopedHref: (path) => worldScopeHref(path, world) }));
+      },
+    });
+    children(() => fixture)();
+  });
+  restoreJsx();
+  return links;
 }
 
 test("顶栏登录身份的我的链接继承显式世界，缺省值仍可省略", () => {

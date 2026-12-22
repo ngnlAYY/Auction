@@ -4,6 +4,7 @@ import { expect, spyOn, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok } from "@auction/web-shared/result";
 import { cleanupAfterTest, overrideContext } from "@auction/web-shared/testing/cleanup-fixture";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createRoot, For, flush, mapArray } from "solid-js";
 
 import {
@@ -70,10 +71,8 @@ test.each([
   const fetcher = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async () =>
-        Response.json({
-          code: "ok",
-          message: "ok",
-          data: {
+        okResponse(
+          {
             bids: [],
             proxies: [],
             bid_total: 10_010,
@@ -83,7 +82,8 @@ test.each([
             proxy_page: proxy,
             page_size: 10,
           },
-        }),
+          { message: "ok" },
+        ),
       { preconnect() {} },
     ),
   );

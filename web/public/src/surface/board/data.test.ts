@@ -2,6 +2,7 @@
 
 import { expect, jest, onTestFinished, test } from "bun:test";
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import { flush } from "solid-js";
 import { catalogLevelFilterDefault } from "../../api/model";
@@ -327,56 +328,53 @@ test.each(["visible", "hidden", "revoked"] as const)(
       );
     const paths = () => lotReads(page.reads).map((url) => url.pathname + url.search);
     const path = `/api/v1/auctions/${AUCTION_ID}/lots?page=1&page_size=10&fields=summary`;
-    try {
-      dom.attach(page.find);
-      await waitFor(() => table() !== null);
-      page.server.readDirectory = () => {
-        if (paths().length === 2) return reject("rate_limited", 429);
-        if (paths().length === 3) return pending.promise;
-        return null;
-      };
-      jest.useFakeTimers();
-      onTestFinished(() => jest.useRealTimers());
-      dispatch(
-        page.need((element) => hasClass(element, "public-connection-refresh")),
-        "Click",
-      );
-      jest.advanceTimersByTime(80);
-      await settleTimedReads();
-      expect(paths()).toEqual([path, path]);
-      const prefetch = prefetchCurrentLots(
-        AUCTION_ID,
-        null,
-        null,
-        catalogLevelFilterDefault(),
-        1,
-        10,
-        controller.signal,
-      );
-      await settleTimedReads();
-      expect(paths()).toEqual([path, path, path]);
-      jest.advanceTimersByTime(1_000);
-      await settleTimedReads();
-      expect(paths()).toEqual([path, path, path]);
-      expect(error()).toBeNull();
-
-      if (state === "revoked") invalidateAfterCommand();
-      if (state !== "visible") {
-        Object.assign(document, { hidden: true });
-        document.dispatchEvent(new Event("visibilitychange"));
-      }
-      pending.resolve(reject("internal", 500));
-      await prefetch;
-      await settleTimedReads();
-      expect(paths()).toEqual(Array(state === "visible" ? 4 : 3).fill(path));
-      expect(error() !== null).toBe(state === "revoked");
-      expect(table() !== null).toBe(state !== "revoked");
-    } finally {
+    cleanupAfterTest(() => {
       controller.abort();
       pending.resolve(reject("internal", 500));
-      page.dispose();
-      dom.restore();
+    });
+    dom.attach(page.find);
+    await waitFor(() => table() !== null);
+    page.server.readDirectory = () => {
+      if (paths().length === 2) return reject("rate_limited", 429);
+      if (paths().length === 3) return pending.promise;
+      return null;
+    };
+    jest.useFakeTimers();
+    onTestFinished(() => jest.useRealTimers());
+    dispatch(
+      page.need((element) => hasClass(element, "public-connection-refresh")),
+      "Click",
+    );
+    jest.advanceTimersByTime(80);
+    await settleTimedReads();
+    expect(paths()).toEqual([path, path]);
+    const prefetch = prefetchCurrentLots(
+      AUCTION_ID,
+      null,
+      null,
+      catalogLevelFilterDefault(),
+      1,
+      10,
+      controller.signal,
+    );
+    await settleTimedReads();
+    expect(paths()).toEqual([path, path, path]);
+    jest.advanceTimersByTime(1_000);
+    await settleTimedReads();
+    expect(paths()).toEqual([path, path, path]);
+    expect(error()).toBeNull();
+
+    if (state === "revoked") invalidateAfterCommand();
+    if (state !== "visible") {
+      Object.assign(document, { hidden: true });
+      document.dispatchEvent(new Event("visibilitychange"));
     }
+    pending.resolve(reject("internal", 500));
+    await prefetch;
+    await settleTimedReads();
+    expect(paths()).toEqual(Array(state === "visible" ? 4 : 3).fill(path));
+    expect(error() !== null).toBe(state === "revoked");
+    expect(table() !== null).toBe(state !== "revoked");
   },
 );
 

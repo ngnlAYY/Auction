@@ -233,14 +233,11 @@ test("本人挂单与订单在空列表不渲染分页器、单页时保持页�
     node.tag === "nav" && String(node.attributes.class).split(" ").includes("ui-pager--page");
   const ownedTransport = fakeFetch(({ url }) => response(pageData(url, [], 0)));
   const ownedPage = await mountPrivate(MINE);
-  try {
-    await settle();
-    // 空列表不渲染分页器，也不残留包裹 div。
-    expect(ownedPage.find(isPagePager)).toBeNull();
-  } finally {
-    ownedPage.dispose();
-    ownedTransport.restore();
-  }
+  await settle();
+  // 空列表不渲染分页器，也不残留包裹 div。
+  expect(ownedPage.find(isPagePager)).toBeNull();
+  ownedPage.dispose();
+  ownedTransport.restore();
 
   fakeFetch(({ url }) => {
     const requestedPage = Number(url.searchParams.get("page"));
@@ -279,36 +276,33 @@ test("本人挂单与订单筛选栏支持一键清空并回到第 1 页，列�
   const ownedPage = await mountPrivate(
     `${MINE}?consignment_world=main&consignment_mode=direct&consignment_page=2`,
   );
-  try {
-    await settle();
-    expect(
-      ownedPage.find((node) => node.attributes.class === "ui-badge ui-badge--ok"),
-    ).not.toBeNull();
-    expect(
-      ownedPage.find((node) => node.attributes.class === "ui-badge ui-badge--danger"),
-    ).not.toBeNull();
-    const clearBtn = ownedPage.find(
+  await settle();
+  expect(
+    ownedPage.find((node) => node.attributes.class === "ui-badge ui-badge--ok"),
+  ).not.toBeNull();
+  expect(
+    ownedPage.find((node) => node.attributes.class === "ui-badge ui-badge--danger"),
+  ).not.toBeNull();
+  const clearBtn = ownedPage.find(
+    (node) =>
+      node.tag === "button" &&
+      typeof node.attributes.class === "string" &&
+      node.attributes.class.includes("public-consignment-account__filters-clear"),
+  );
+  expect(clearBtn).not.toBeNull();
+  controlEvent(clearBtn, "onClick");
+  await settle();
+  expect(ownedPage.location.search).toBe("");
+  expect(
+    ownedPage.find(
       (node) =>
         node.tag === "button" &&
         typeof node.attributes.class === "string" &&
         node.attributes.class.includes("public-consignment-account__filters-clear"),
-    );
-    expect(clearBtn).not.toBeNull();
-    controlEvent(clearBtn, "onClick");
-    await settle();
-    expect(ownedPage.location.search).toBe("");
-    expect(
-      ownedPage.find(
-        (node) =>
-          node.tag === "button" &&
-          typeof node.attributes.class === "string" &&
-          node.attributes.class.includes("public-consignment-account__filters-clear"),
-      ),
-    ).toBeNull();
-  } finally {
-    ownedPage.dispose();
-    ownedTransport.restore();
-  }
+    ),
+  ).toBeNull();
+  ownedPage.dispose();
+  ownedTransport.restore();
 
   fakeFetch(({ url }) =>
     response({
@@ -326,14 +320,14 @@ test("本人挂单与订单筛选栏支持一键清空并回到第 1 页，列�
   expect(
     ordersPage.find((node) => node.attributes.class === "ui-badge ui-badge--warn"),
   ).not.toBeNull();
-  const clearBtn = ordersPage.find(
+  const orderClearBtn = ordersPage.find(
     (node) =>
       node.tag === "button" &&
       typeof node.attributes.class === "string" &&
       node.attributes.class.includes("public-consignment-account__filters-clear"),
   );
-  expect(clearBtn).not.toBeNull();
-  controlEvent(clearBtn, "onClick");
+  expect(orderClearBtn).not.toBeNull();
+  controlEvent(orderClearBtn, "onClick");
   await settle();
   expect(ordersPage.location.search).toBe("");
 });
@@ -344,27 +338,21 @@ test("本人挂单与本人订单页长偏好各自缓存到本地，重进恢�
     response(pageData(url, [listing("displayed")], 80)),
   );
   const ownedFirst = await mountPrivate(MINE, ALICE, ownedStorage);
-  try {
-    await settle();
-    expect(ownedTransport.requests.at(-1)?.url.searchParams.get("page_size")).toBe("10");
-    controlEvent(
-      ownedFirst.find((element) => element.attributes.name === "page_size"),
-      "onChange",
-      "50",
-    );
-    await settle();
-    expect(ownedStorage.local.get("hv.public.consignment-owned-page-size")).toBe("50");
-  } finally {
-    ownedFirst.dispose();
-  }
+  await settle();
+  expect(ownedTransport.requests.at(-1)?.url.searchParams.get("page_size")).toBe("10");
+  controlEvent(
+    ownedFirst.find((element) => element.attributes.name === "page_size"),
+    "onChange",
+    "50",
+  );
+  await settle();
+  expect(ownedStorage.local.get("hv.public.consignment-owned-page-size")).toBe("50");
+  ownedFirst.dispose();
   const ownedReloaded = await mountPrivate(MINE, ALICE, ownedStorage);
-  try {
-    await settle();
-    expect(ownedTransport.requests.at(-1)?.url.searchParams.get("page_size")).toBe("50");
-  } finally {
-    ownedReloaded.dispose();
-    ownedTransport.restore();
-  }
+  await settle();
+  expect(ownedTransport.requests.at(-1)?.url.searchParams.get("page_size")).toBe("50");
+  ownedReloaded.dispose();
+  ownedTransport.restore();
 
   const orderStorage = { local: new Map<string, string>(), session: new Map<string, string>() };
   const orderTransport = fakeFetch(({ url }) =>
@@ -376,26 +364,20 @@ test("本人挂单与本人订单页长偏好各自缓存到本地，重进恢�
     }),
   );
   const orderFirst = await mountPrivate("/consignment/orders", ALICE, orderStorage);
-  try {
-    await settle();
-    expect(orderTransport.requests.at(-1)?.url.searchParams.get("page_size")).toBe("10");
-    controlEvent(
-      orderFirst.find((element) => element.attributes.name === "page_size"),
-      "onChange",
-      "20",
-    );
-    await settle();
-    expect(orderStorage.local.get("hv.public.consignment-orders-page-size")).toBe("20");
-  } finally {
-    orderFirst.dispose();
-  }
+  await settle();
+  expect(orderTransport.requests.at(-1)?.url.searchParams.get("page_size")).toBe("10");
+  controlEvent(
+    orderFirst.find((element) => element.attributes.name === "page_size"),
+    "onChange",
+    "20",
+  );
+  await settle();
+  expect(orderStorage.local.get("hv.public.consignment-orders-page-size")).toBe("20");
+  orderFirst.dispose();
   const orderReloaded = await mountPrivate("/consignment/orders", ALICE, orderStorage);
-  try {
-    await settle();
-    expect(orderTransport.requests.at(-1)?.url.searchParams.get("page_size")).toBe("20");
-  } finally {
-    orderReloaded.dispose();
-  }
+  await settle();
+  expect(orderTransport.requests.at(-1)?.url.searchParams.get("page_size")).toBe("20");
+  orderReloaded.dispose();
   orderStorage.local.set("hv.public.consignment-orders-page-size", "bad");
   await mountPrivate("/consignment/orders", ALICE, orderStorage);
   await settle();

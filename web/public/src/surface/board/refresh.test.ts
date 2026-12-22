@@ -10,7 +10,8 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource, type ResourceState } from "@auction/web-shared/reactive/resource";
 import { ok } from "@auction/web-shared/result";
 import { RouterContext } from "@auction/web-shared/router";
-import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { cleanupAfterTest, stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import {
   type Context,
   children,
@@ -162,10 +163,8 @@ function interceptLots(): LotRequest[] {
           complete() {
             signal.removeEventListener("abort", abort);
             resolve(
-              Response.json({
-                code: "ok",
-                message: "ok",
-                data: {
+              okResponse(
+                {
                   auction_id: auction.id,
                   auction_status: auction.status,
                   projection_kind: "live",
@@ -181,7 +180,8 @@ function interceptLots(): LotRequest[] {
                     ? { ...EMPTY_CATEGORY_COUNTS, all: 1, clo: 1 }
                     : EMPTY_CATEGORY_COUNTS,
                 },
-              }),
+                { message: "ok" },
+              ),
             );
           },
         });
@@ -422,38 +422,31 @@ test("看板目录换场时取消旧窗口，并等新场目录就绪后再排�
 
 test("隐藏看板不因待处理或新到的竞价通知重读，恢复可见后权威刷新一次", async () => {
   jest.useFakeTimers();
-  const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+  cleanupAfterTest(() => jest.useRealTimers());
   const visibility = { hidden: false };
-  Object.defineProperty(globalThis, "document", { configurable: true, value: visibility });
+  stubGlobal("document", visibility);
   const board = mountCatalog();
-  try {
-    await settleCatalog();
-    board.requests[0]?.complete();
-    await settleCatalog();
-    board.notify();
-    flush();
-    visibility.hidden = true;
-    jest.advanceTimersByTime(250);
-    await settleCatalog();
-    board.notify();
-    flush();
-    jest.advanceTimersByTime(250);
-    await settleCatalog();
-    expect(board.requests).toHaveLength(1);
-    visibility.hidden = false;
-    refreshPublicReads(board.refresh);
-    await settleCatalog();
-    expect(board.requests).toHaveLength(2);
-    board.requests[1]?.complete();
-    jest.advanceTimersByTime(250);
-    await settleCatalog();
-    expect(board.requests).toHaveLength(2);
-  } finally {
-    board.dispose();
-    jest.useRealTimers();
-    if (original === undefined) Reflect.deleteProperty(globalThis, "document");
-    else Object.defineProperty(globalThis, "document", original);
-  }
+  await settleCatalog();
+  board.requests[0]?.complete();
+  await settleCatalog();
+  board.notify();
+  flush();
+  visibility.hidden = true;
+  jest.advanceTimersByTime(250);
+  await settleCatalog();
+  board.notify();
+  flush();
+  jest.advanceTimersByTime(250);
+  await settleCatalog();
+  expect(board.requests).toHaveLength(1);
+  visibility.hidden = false;
+  refreshPublicReads(board.refresh);
+  await settleCatalog();
+  expect(board.requests).toHaveLength(2);
+  board.requests[1]?.complete();
+  jest.advanceTimersByTime(250);
+  await settleCatalog();
+  expect(board.requests).toHaveLength(2);
 });
 
 /** 只装配补读钩子与一个手动完成的资源。 */

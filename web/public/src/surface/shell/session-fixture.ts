@@ -2,7 +2,8 @@
 
 import { PUBLIC_EXPECTED_USER_ID_HEADER } from "@auction/contracts/dto/public/commands";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { cleanupAfterTest, stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelope, okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createEffect, createRoot, flush } from "solid-js";
 
 import { PUBLIC_SESSION_CHANGE_STORAGE_KEY, type PublicSession } from "../../api/session";
@@ -28,7 +29,7 @@ export const BOB: PublicSession = {
 
 /** 构造可经真实 API 解码的成功回执。 */
 export function success(data: unknown): Response {
-  return Response.json({ code: "ok", message: "", data });
+  return okResponse(data);
 }
 
 /** 将会话身份转换为登录接口的回执。 */
@@ -42,7 +43,7 @@ export function loginReceipt({
 }
 
 export function reject(code: string, status: number): Response {
-  return Response.json({ code, message: "", data: null }, { status });
+  return Response.json(envelope(null, code), { status });
 }
 
 /** 构造已有响应头、正文读取失败的请求结果。 */
@@ -55,18 +56,6 @@ export function brokenBody(status = 200): Response {
     }),
     { status, headers: { "content-type": "application/json" } },
   );
-}
-
-function replaceGlobal(name: "window" | "navigator" | "fetch", value: unknown) {
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
-  Object.defineProperty(globalThis, name, { configurable: true, value });
-  return () => {
-    if (descriptor === undefined) {
-      Reflect.deleteProperty(globalThis, name);
-    } else {
-      Object.defineProperty(globalThis, name, descriptor);
-    }
-  };
 }
 
 function fakeBrowser(locksAvailable: boolean) {
@@ -114,7 +103,7 @@ function fakeBrowser(locksAvailable: boolean) {
       signal.removeEventListener("abort", onAbort),
     );
   };
-  const restoreWindow = replaceGlobal(
+  const restoreWindow = stubGlobal(
     "window",
     Object.assign(events, {
       isSecureContext: true,
@@ -134,7 +123,7 @@ function fakeBrowser(locksAvailable: boolean) {
   );
   let restoreNavigator: () => void;
   try {
-    restoreNavigator = replaceGlobal("navigator", locksAvailable ? { locks: { request } } : {});
+    restoreNavigator = stubGlobal("navigator", locksAvailable ? { locks: { request } } : {});
   } catch (failure) {
     restoreWindow();
     throw failure;
@@ -190,7 +179,7 @@ export function fixture(
         throw new Error(`意外写请求 ${method}`);
       },
     };
-    restoreFetch = replaceGlobal(
+    restoreFetch = stubGlobal(
       "fetch",
       Object.assign(
         async (url: URL | RequestInfo, init?: RequestInit): Promise<Response> => {

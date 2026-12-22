@@ -18,43 +18,38 @@ test.each(["账户入口", "列设置面板", "面板外"] as const)(
   async (position) => {
     const dom = installDialogFocus();
     const page = await mountCompetition();
-    try {
-      dom.attach(page.find);
-      const columnsId = "public-catalog-columns-toggle";
-      const accountId = "public-account-session-trigger";
-      await waitFor(() =>
-        [columnsId, accountId].every((id) => page.find((node) => node.getAttribute("id") === id)),
-      );
-      const byId = (id: string) => page.need((node) => node.getAttribute("id") === id);
-      const columns = byId(columnsId);
-      const account = byId(accountId);
-      dispatch(columns, "Click");
-      dom.focus(account);
-      dispatch(account, "Click");
-      expect(columns.getAttribute("aria-expanded")).toBe("true");
-      expect(account.getAttribute("aria-expanded")).toBe("true");
+    dom.attach(page.find);
+    const columnsId = "public-catalog-columns-toggle";
+    const accountId = "public-account-session-trigger";
+    await waitFor(() =>
+      [columnsId, accountId].every((id) => page.find((node) => node.getAttribute("id") === id)),
+    );
+    const byId = (id: string) => page.need((node) => node.getAttribute("id") === id);
+    const columns = byId(columnsId);
+    const account = byId(accountId);
+    dispatch(columns, "Click");
+    dom.focus(account);
+    dispatch(account, "Click");
+    expect(columns.getAttribute("aria-expanded")).toBe("true");
+    expect(account.getAttribute("aria-expanded")).toBe("true");
 
-      const focus =
-        position === "账户入口"
-          ? account
-          : position === "列设置面板"
-            ? byId("public-catalog-column-all")
-            : page.need((node) => hasClass(node, "public-connection-refresh"));
-      dom.focus(focus);
-      expect(dom.keydown(focus, "Escape")).toBe(true);
-      flush();
-      const closesColumns = position === "列设置面板";
-      const [closed, remaining] = closesColumns ? [columns, account] : [account, columns];
-      expect(closed.getAttribute("aria-expanded")).toBe("false");
-      expect(remaining.getAttribute("aria-expanded")).toBe("true");
-      expect(dom.activeElement()).toBe(closed);
-      expect(dom.keydown(closed, "Escape")).toBe(true);
-      flush();
-      expect(remaining.getAttribute("aria-expanded")).toBe("false");
-      expect(dom.activeElement()).toBe(remaining);
-    } finally {
-      page.dispose();
-      dom.restore();
-    }
+    const focus =
+      position === "账户入口"
+        ? account
+        : position === "列设置面板"
+          ? byId("public-catalog-column-all")
+          : page.need((node) => hasClass(node, "public-connection-refresh"));
+    dom.focus(focus);
+    expect(dom.keydown(focus, "Escape")).toBe(true);
+    flush();
+    const closesColumns = position === "列设置面板";
+    const [closed, remaining] = closesColumns ? [columns, account] : [account, columns];
+    expect(closed.getAttribute("aria-expanded")).toBe("false");
+    expect(remaining.getAttribute("aria-expanded")).toBe("true");
+    expect(dom.activeElement()).toBe(closed);
+    expect(dom.keydown(closed, "Escape")).toBe(true);
+    flush();
+    expect(remaining.getAttribute("aria-expanded")).toBe("false");
+    expect(dom.activeElement()).toBe(remaining);
   },
 );

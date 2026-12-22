@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { useConfirmCommand } from "@auction/web-shared/net/commands";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { cleanupAfterTest, stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
 import { children, createRoot, Show, untrack } from "solid-js";
 
 import { PublicRefreshGenerationContext } from "../board/refresh";
@@ -90,31 +90,27 @@ function renderedElements(node: unknown): CapturedElement[] {
 }
 
 function renderForm(input: BidFormInput): CapturedElement[] {
-  const original = Object.getOwnPropertyDescriptor(globalThis, "jsx");
-  if (original === undefined) {
+  if (!("jsx" in globalThis)) {
     throw new Error("测试 JSX 转译未装配");
   }
   // 收集实际 JSX 的当帧节点及属性，按 Show 的条件选择这一帧可见的分支。
-  Object.defineProperty(globalThis, "jsx", { ...original, value: captureJsx });
-  try {
-    let elements: CapturedElement[] = [];
-    const fixture = PublicRefreshGenerationContext({
-      value: createCell(0),
-      get children() {
-        return PublicCommandIdentityContext({
-          value: { userId: "viewer" },
-          get children() {
-            elements = untrack(() => renderedElements(BidForm({ input })));
-            return null;
-          },
-        });
-      },
-    });
-    children(() => fixture)();
-    return elements;
-  } finally {
-    Object.defineProperty(globalThis, "jsx", original);
-  }
+  const restoreJsx = stubGlobal("jsx", captureJsx);
+  let elements: CapturedElement[] = [];
+  const fixture = PublicRefreshGenerationContext({
+    value: createCell(0),
+    get children() {
+      return PublicCommandIdentityContext({
+        value: { userId: "viewer" },
+        get children() {
+          elements = untrack(() => renderedElements(BidForm({ input })));
+          return null;
+        },
+      });
+    },
+  });
+  children(() => fixture)();
+  restoreJsx();
+  return elements;
 }
 
 test("二次确认时晚到的活动授权禁用确认按钮，并关联两个实际提示节点", () => {

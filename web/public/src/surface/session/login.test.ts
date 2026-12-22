@@ -2,6 +2,7 @@
 
 import { expect, spyOn, test } from "bun:test";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import { createRoot, flush } from "solid-js";
@@ -16,7 +17,7 @@ import { reject } from "../shell/session-fixture";
 import { useRegistrationAccounts } from "./login";
 
 function registrationInfo(players: readonly string[]): Response {
-  return Response.json({ code: "ok", message: "ok", data: { bot_players: players } });
+  return okResponse({ bot_players: players }, { message: "ok" });
 }
 
 function mountRegistration(initialResponse: Response) {

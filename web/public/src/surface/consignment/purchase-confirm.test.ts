@@ -1,9 +1,9 @@
 // 购买确认页与订单详情页：金额口径、结果未知只原样重放、金额按角色显示、非本人 404。
 
 import { expect, test } from "bun:test";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent, type Element } from "solid-js";
 
-import { solidRenderer } from "../../../../tooling/test-solid-render";
 import type { TestElement } from "../catalog/command-scope-fixture.test";
 import { ALICE } from "../shell/session-fixture";
 import {
@@ -16,6 +16,7 @@ import {
   sellerOrder,
 } from "./order-fixture.test";
 import { mountPublicPage } from "./page-mount-fixture";
+import { loadPages } from "./pages-fixture";
 import {
   controlEvent,
   failure,
@@ -29,39 +30,6 @@ import {
 
 const PURCHASE = `${LISTINGS_PATH}/${LISTING_A}/purchase`;
 const RECEIPTS = "/api/v2/me/consignment/commands/";
-const load = solidRenderer({
-  namespace: "public-consignment-purchase-render",
-  root: import.meta.dir,
-  runtime: import.meta.path,
-  sources: [
-    "./filter-controls.tsx",
-    "./purchase-confirm.tsx",
-    "./order-detail.tsx",
-    "./detail.tsx",
-    "./private-page.tsx",
-    "./read-view.tsx",
-    "./filters.tsx",
-    "../../../../shared/src/router/index.tsx",
-    "../../../../shared/src/router/link.tsx",
-    "../../../../shared/src/ui/components/async-state.tsx",
-    "../../../../shared/src/ui/components/notice.tsx",
-    "../../../../shared/src/ui/components/page-header.tsx",
-    "../../../../shared/src/ui/components/drawer.tsx",
-    "../../../../shared/src/ui/components/dialog.tsx",
-    "../../../../shared/src/ui/components/kv.tsx",
-    "../../../../shared/src/ui/components/time.tsx",
-  ],
-});
-
-export { createEffect as effect, createMemo as memo } from "solid-js";
-export {
-  createComponent,
-  insert,
-  insertNode,
-  setProp,
-} from "../catalog/command-scope-fixture.test";
-export { createElement, createTextNode, ref, spread } from "../shell/navigation-fixture.test";
-
 interface Harness {
   readonly text: () => string;
   readonly button: (text: string) => TestElement | null;
@@ -70,74 +38,58 @@ interface Harness {
   dispose(): void;
 }
 
+type Pages = Awaited<ReturnType<typeof loadPages>>;
+
 async function mount(
   path: string,
-  page: (module: unknown) => Element,
-  file: string,
+  page: (pages: Pages) => Element,
   storage = new Map<string, string>(),
 ): Promise<Harness> {
-  const module = await load(file);
+  const pages = await loadPages();
   const mounted = await mountPublicPage({
     url: path,
     user: ALICE,
     localStorage: storage,
     sessionStorage: storage,
     window: { isSecureContext: true },
-    render: () => page(module),
+    render: () => page(pages),
   });
   return { ...mounted, storage };
 }
 
-type PurchaseModule = typeof import("./purchase-confirm");
-type OrderModule = typeof import("./order-detail");
-
 function purchasePage(storage?: Map<string, string>) {
   return mount(
     `/consignment/listings/${LISTING_A}/purchase`,
-    (module) =>
-      createComponent((module as PurchaseModule).PurchaseConfirm, {
-        params: { listing_id: LISTING_A },
-        query: {},
-      }),
-    "./purchase-confirm.tsx",
+    ({ PurchaseConfirm }) =>
+      createComponent(PurchaseConfirm, { params: { listing_id: LISTING_A }, query: {} }),
     storage,
   );
 }
 
 function orderPage() {
-  return mount(
-    `/consignment/orders/${CONTRACT_A}`,
-    (module) =>
-      createComponent((module as OrderModule).OrderDetail, {
-        params: { contract_id: CONTRACT_A },
-        query: {},
-      }),
-    "./order-detail.tsx",
+  return mount(`/consignment/orders/${CONTRACT_A}`, ({ OrderDetail }) =>
+    createComponent(OrderDetail, { params: { contract_id: CONTRACT_A }, query: {} }),
   );
 }
 
 function receipt(commandId: string, price: number, world: "main" | "isekai") {
-  return Response.json(
+  return okResponse(
     {
-      code: "created",
-      message: "",
-      data: {
-        schema_version: 2,
-        operation: "purchase",
-        disposition: "purchased",
-        command_id: commandId,
-        listing_id: LISTING_A,
-        listing_version: 6,
-        state: "sale_pending",
-        contract_id: CONTRACT_A,
-        contract_version: 1,
-        equipment_id: "00000000-0000-4000-8000-000000000502",
-        world,
-        price,
-        order_state: "awaiting_payment",
-      },
+      schema_version: 2,
+      operation: "purchase",
+      disposition: "purchased",
+      command_id: commandId,
+      listing_id: LISTING_A,
+      listing_version: 6,
+      state: "sale_pending",
+      contract_id: CONTRACT_A,
+      contract_version: 1,
+      equipment_id: "00000000-0000-4000-8000-000000000502",
+      world,
+      price,
+      order_state: "awaiting_payment",
     },
-    { status: 201 },
+    { status: 201, code: "created" },
   );
 }
 

@@ -1,7 +1,7 @@
 // 生产入口在语言就绪前保留静态错误提示，随后同步实际生效的译文。
 
 import { expect, test } from "bun:test";
-import { stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
+import { cleanupAfterTest, stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
 import { LANGUAGE_STORAGE_KEY } from "@auction/web-shared/ui/i18n";
 import { dispatch, waitFor } from "../commands/competition-fixture.test";
 import { installDialogFocus } from "../shell/dialog-focus-fixture.test";
@@ -42,37 +42,32 @@ test("启动错误使用已加载的语言，等待或切换失败时保留现�
     if (path.startsWith("/api/v1/auctions/current")) return success({ auction: null });
     return reject("not_found", 404);
   });
-  let page: Awaited<ReturnType<typeof mountPublicApp>> | null = null;
-  try {
-    const app = await mountPublicApp("/", new Map([[LANGUAGE_STORAGE_KEY, "zh-CN"]]));
-    page = app;
-    dom.attach(app.find);
-    await waitFor(() => localeRequests.length === 1);
-    expect(banner.textContent).toBe(staticText);
+  const app = await mountPublicApp("/", new Map([[LANGUAGE_STORAGE_KEY, "zh-CN"]]));
+  cleanupAfterTest(() => {
     savedLanguage.resolve(new Response(zh));
-    await waitFor(() => documentLanguage.at(-1) === "zh-CN");
-    expect(banner.textContent).toBe("页面运行出现异常，请刷新页面重试。");
+    missingLanguage.resolve(new Response(null, { status: 503 }));
+  });
+  dom.attach(app.find);
+  await waitFor(() => localeRequests.length === 1);
+  expect(banner.textContent).toBe(staticText);
+  savedLanguage.resolve(new Response(zh));
+  await waitFor(() => documentLanguage.at(-1) === "zh-CN");
+  expect(banner.textContent).toBe("页面运行出现异常，请刷新页面重试。");
 
-    const select = app.find((node) => node.getAttribute("id") === "language");
-    if (select === null) throw new Error("缺少语言选择器");
-    const input = Object.assign(select, { value: "ja" });
-    dispatch(input, "Change");
-    await waitFor(() => localeRequests.length === 2);
-    expect(banner.textContent).toBe("页面运行出现异常，请刷新页面重试。");
-    missingLanguage.resolve(new Response(null, { status: 503 }));
-    await waitFor(
-      () => app.find((node) => node.getAttribute("class") === "ui-picker__error") !== null,
-    );
-    expect(banner.textContent).toBe("页面运行出现异常，请刷新页面重试。");
-    input.value = "en";
-    dispatch(input, "Change");
-    await waitFor(() => documentLanguage.at(-1) === "en");
-    expect(banner.textContent).toBe(staticText);
-    expect(localeRequests).toEqual(["zh-CN", "ja"]);
-  } finally {
-    savedLanguage.resolve(new Response(zh));
-    missingLanguage.resolve(new Response(null, { status: 503 }));
-    page?.dispose();
-    dom.restore();
-  }
+  const select = app.find((node) => node.getAttribute("id") === "language");
+  if (select === null) throw new Error("缺少语言选择器");
+  const input = Object.assign(select, { value: "ja" });
+  dispatch(input, "Change");
+  await waitFor(() => localeRequests.length === 2);
+  expect(banner.textContent).toBe("页面运行出现异常，请刷新页面重试。");
+  missingLanguage.resolve(new Response(null, { status: 503 }));
+  await waitFor(
+    () => app.find((node) => node.getAttribute("class") === "ui-picker__error") !== null,
+  );
+  expect(banner.textContent).toBe("页面运行出现异常，请刷新页面重试。");
+  input.value = "en";
+  dispatch(input, "Change");
+  await waitFor(() => documentLanguage.at(-1) === "en");
+  expect(banner.textContent).toBe(staticText);
+  expect(localeRequests).toEqual(["zh-CN", "ja"]);
 });

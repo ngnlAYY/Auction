@@ -2,6 +2,7 @@
 
 import { expect, jest, onTestFinished, test } from "bun:test";
 import { cleanupAfterTest, stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import { flush } from "solid-js";
@@ -67,11 +68,7 @@ function directoryPage(
   page: number,
   total: number,
 ) {
-  return Response.json({
-    code: "ok",
-    message: "ok",
-    data: { auctions, page, page_size: 200, total },
-  });
+  return okResponse({ auctions, page, page_size: 200, total }, { message: "ok" });
 }
 
 test("履约进度页在目录确认为空时不渲染场次下拉框，有场次时渲染", async () => {
@@ -81,15 +78,12 @@ test("履约进度页在目录确认为空时不渲染场次下拉框，有场�
   ] as const) {
     const _reads = mockReadRequests(auctions, undefined, auctions.length);
     const page = await mountRoundPage("/fulfillment", false);
-    try {
-      await settleTurns(3);
-      const select = page.find(
-        (element) => element.tag === "select" && element.attributes.name === "auction",
-      );
-      expect(select !== null).toBe(rendered);
-    } finally {
-      page.dispose();
-    }
+    await settleTurns(3);
+    const select = page.find(
+      (element) => element.tag === "select" && element.attributes.name === "auction",
+    );
+    expect(select !== null).toBe(rendered);
+    page.dispose();
   }
 });
 
@@ -363,54 +357,49 @@ test.each(pages)(
   async (path, api, render) => {
     const reads = mockReadRequests([LATEST], undefined, 1);
     const mounted = mountReadPage(`${path}?auction=${LATEST.id}&lot=One%0A12`, render);
-    try {
-      await settleTurns(3);
-      const input = mounted.elements.find(
-        ({ tag, props }) => tag === "input" && props.name === "lot",
-      );
-      const error = mounted.elements.find(
-        ({ props }) => props.id === input?.props["aria-describedby"],
-      );
-      expect(error?.props.role).toBe("status");
-      expect(
-        mounted.elements.some(
-          ({ tag, children }) => tag === "bdi" && children.includes('"One\\n12"'),
-        ),
-      ).toBe(true);
-      const body = () => reads.urls.filter((url) => url.pathname.endsWith(`/${api}`));
-      expect(body()).toHaveLength(0);
-      const onInput = input?.props.onInput;
-      if (typeof onInput !== "function") throw new Error("未挂载 lot 输入");
-      jest.useFakeTimers();
-      onTestFinished(() => jest.useRealTimers());
-      const inputCorrection = () => onInput({ currentTarget: { value: "One12" } });
-      const debounce = async (milliseconds: number) => {
-        jest.advanceTimersByTime(milliseconds);
-        for (let turn = 0; turn < 10; turn += 1) {
-          await Promise.resolve();
-          flush();
-        }
-      };
-      mounted.rejectWrites(true);
-      inputCorrection();
-      await debounce(300);
-      expect(mounted.location.searchParams.get("lot")).toBe("One\n12");
-      expect(body()).toHaveLength(0);
+    await settleTurns(3);
+    const input = mounted.elements.find(
+      ({ tag, props }) => tag === "input" && props.name === "lot",
+    );
+    const error = mounted.elements.find(
+      ({ props }) => props.id === input?.props["aria-describedby"],
+    );
+    expect(error?.props.role).toBe("status");
+    expect(
+      mounted.elements.some(
+        ({ tag, children }) => tag === "bdi" && children.includes('"One\\n12"'),
+      ),
+    ).toBe(true);
+    const body = () => reads.urls.filter((url) => url.pathname.endsWith(`/${api}`));
+    expect(body()).toHaveLength(0);
+    const onInput = input?.props.onInput;
+    if (typeof onInput !== "function") throw new Error("未挂载 lot 输入");
+    jest.useFakeTimers();
+    onTestFinished(() => jest.useRealTimers());
+    const inputCorrection = () => onInput({ currentTarget: { value: "One12" } });
+    const debounce = async (milliseconds: number) => {
+      jest.advanceTimersByTime(milliseconds);
+      for (let turn = 0; turn < 10; turn += 1) {
+        await Promise.resolve();
+        flush();
+      }
+    };
+    mounted.rejectWrites(true);
+    inputCorrection();
+    await debounce(300);
+    expect(mounted.location.searchParams.get("lot")).toBe("One\n12");
+    expect(body()).toHaveLength(0);
 
-      mounted.rejectWrites(false);
-      inputCorrection();
-      await debounce(299);
-      expect(mounted.location.searchParams.get("lot")).toBe("One\n12");
-      expect(body()).toHaveLength(0);
-      await debounce(1);
-      expect(mounted.location.searchParams.get("lot")).toBe("One12");
-      expect(body().map((url) => [url.pathname, url.searchParams.get("lot")])).toEqual([
-        [`/api/v1/auctions/${LATEST.id}/${api}`, "One12"],
-      ]);
-    } finally {
-      mounted.dispose();
-      jest.useRealTimers();
-    }
+    mounted.rejectWrites(false);
+    inputCorrection();
+    await debounce(299);
+    expect(mounted.location.searchParams.get("lot")).toBe("One\n12");
+    expect(body()).toHaveLength(0);
+    await debounce(1);
+    expect(mounted.location.searchParams.get("lot")).toBe("One12");
+    expect(body().map((url) => [url.pathname, url.searchParams.get("lot")])).toEqual([
+      [`/api/v1/auctions/${LATEST.id}/${api}`, "One12"],
+    ]);
   },
 );
 
