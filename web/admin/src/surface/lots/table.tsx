@@ -97,12 +97,12 @@ export function AdminLotTable(props: AdminLotTableProps): JSX.Element {
                   onSort={props.onSortChange}
                   omitInactiveAriaSort={true}
                 />
-                <th scope="col">{t("admin-lots-equipment")}</th>
+                <th scope="col">{t("common-equipment")}</th>
                 <th scope="col">{t("admin-lots-seller")}</th>
                 <th scope="col">{t("admin-lots-submission")}</th>
                 <SortableTh
                   column="status"
-                  label={t("admin-lots-status")}
+                  label={t("common-status")}
                   active={props.sort}
                   direction={props.direction}
                   onSort={props.onSortChange}
@@ -127,7 +127,7 @@ export function AdminLotTable(props: AdminLotTableProps): JSX.Element {
                   class="admin-auction-lot-current"
                 />
                 <th scope="col" class="admin-auction-lot-actions">
-                  {t("admin-lots-actions")}
+                  {t("common-actions")}
                 </th>
               </tr>
             </thead>
@@ -199,7 +199,7 @@ function AdminLotMobileSort(props: {
 }): JSX.Element {
   const columns = createValueMemo<readonly (readonly [string, string])[]>(() => [
     ["code", t("admin-lots-code")],
-    ["status", t("admin-lots-status")],
+    ["status", t("common-status")],
     ["start_price", t("admin-lots-start-price")],
     ["current_price", t("admin-lots-price")],
   ]);

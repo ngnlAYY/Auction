@@ -159,10 +159,10 @@ function DraftRefreshButton(props: {
       return t("admin-record-close-and-refresh");
     }
     if (props.conflict) {
-      return t("admin-record-close");
+      return t("common-close");
     }
     if (props.read.kind === "failed") {
-      return t("admin-retry");
+      return t("common-retry");
     }
     return t("admin-record-refresh");
   });

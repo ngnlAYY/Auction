@@ -150,7 +150,7 @@ export function MailPollingCard(props: MailPollingCardProps): JSX.Element {
   const readIsCurrent = (): boolean => props.refresh() === props.loadedGeneration;
   const blocked = (): boolean => owner.contains(entity());
   const stateLabel = createValueMemo(() =>
-    props.polling.paused ? t("admin-mail-paused") : t("admin-mail-running"),
+    props.polling.paused ? t("admin-mail-paused") : t("common-running"),
   );
   const actionLabel = createValueMemo(() =>
     props.polling.paused ? t("admin-mail-resume") : t("admin-mail-pause"),

@@ -258,9 +258,9 @@ function BidHistoryTable(props: { readonly page: PublicBidLogListResponse }): JS
           <tr>
             <th scope="col">{t("bidlog-bidder")}</th>
             <th scope="col" class="public-auction-lot__number">
-              {t("bidlog-amount")}
+              {t("common-amount")}
             </th>
-            <th scope="col">{t("bidlog-time")}</th>
+            <th scope="col">{t("common-time")}</th>
           </tr>
         </thead>
         <tbody>
@@ -280,11 +280,11 @@ function BidHistoryTable(props: { readonly page: PublicBidLogListResponse }): JS
                 </td>
                 <td
                   class="public-auction-lot__amount public-auction-lot__number"
-                  data-label={t("bidlog-amount")}
+                  data-label={t("common-amount")}
                 >
                   {formatCreditAmount(bid().amount)}
                 </td>
-                <td data-label={t("bidlog-time")}>
+                <td data-label={t("common-time")}>
                   <Time value={bid().created_at} />
                 </td>
               </tr>

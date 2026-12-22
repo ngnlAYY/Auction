@@ -71,7 +71,7 @@ export function FulfillmentPanel(props: FulfillmentPanelProps): JSX.Element {
                 value={<CountBadge count={current().failed} alert="error" />}
               />
               <Card
-                label={t("dashboard-legacy-fulfillment-manual-reconcile")}
+                label={t("common-manual-reconcile")}
                 value={<CountBadge count={current().manual_reconcile} alert="error" />}
               />
               <Card
@@ -173,7 +173,7 @@ function OverdueList(props: OverdueListProps): JSX.Element {
           <thead>
             <tr>
               <th scope="col">{t("dashboard-fulfillment-overdue-lot")}</th>
-              <th scope="col">{t("dashboard-fulfillment-overdue-equipment")}</th>
+              <th scope="col">{t("common-equipment")}</th>
               <th scope="col">{t("dashboard-fulfillment-overdue-kind")}</th>
               <th scope="col">{t("dashboard-fulfillment-overdue-recipient")}</th>
               <th scope="col">{t("dashboard-fulfillment-overdue-sent-at")}</th>
@@ -194,7 +194,7 @@ function OverdueList(props: OverdueListProps): JSX.Element {
                   </td>
                   <td
                     class="ui-card-table__full"
-                    data-label={t("dashboard-fulfillment-overdue-equipment")}
+                    data-label={t("common-equipment")}
                   >
                     {item().equipment_name}
                   </td>
@@ -254,9 +254,9 @@ function overdueKindLabel(kind: string): string {
 function fulfillmentStatus(state: string): string {
   switch (state) {
     case "ok":
-      return t("dashboard-legacy-fulfillment-status-ok");
+      return t("common-healthy");
     case "error":
-      return t("dashboard-legacy-fulfillment-status-degraded");
+      return t("common-needs-attention");
     default:
       return t("dashboard-legacy-fulfillment-status-unavailable");
   }

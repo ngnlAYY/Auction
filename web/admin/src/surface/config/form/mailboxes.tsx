@@ -49,7 +49,7 @@ export function MailboxesSection(props: {
           {(mailbox, index) => (
             <div class="admin-runtime-mailbox">
               <label class="ui-field">
-                <span class="ui-field__label">{t("admin-runtime-mailbox-world")}</span>
+                <span class="ui-field__label">{t("common-world")}</span>
                 <select
                   class="ui-input ui-input--select"
                   name={`mailboxes-${index}-world`}

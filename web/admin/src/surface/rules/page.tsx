@@ -219,7 +219,7 @@ function AdminRulesLoadError(props: {
       kind="error"
       title={props.detail}
       retry={{
-        label: t("admin-rules-retry"),
+        label: t("common-retry"),
         onRetry: () => advanceCommandReload(props.reloadGeneration),
       }}
     />

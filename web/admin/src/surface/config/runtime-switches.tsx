@@ -253,7 +253,7 @@ export function RuntimeSwitchCard(): JSX.Element {
                         </Show>
                         <Show when={intent().reason !== null}>
                           <div>
-                            <dt>{t("admin-switches-reason")}</dt>
+                            <dt>{t("common-reason")}</dt>
                             <dd>{intent().reason}</dd>
                           </div>
                         </Show>

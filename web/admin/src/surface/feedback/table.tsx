@@ -68,7 +68,7 @@ export function FeedbackTable(props: {
               <th scope="col">{t("feedback-column-submitter")}</th>
               <th scope="col">{t("feedback-column-body")}</th>
               <th scope="col">{t("feedback-column-disposition")}</th>
-              <th scope="col">{t("feedback-column-actions")}</th>
+              <th scope="col">{t("common-actions")}</th>
             </tr>
           </thead>
           <tbody>
@@ -142,7 +142,7 @@ function FeedbackRow(props: {
       <td data-label={t("feedback-column-disposition")}>
         <DispositionCell entry={props.entry} />
       </td>
-      <td data-label={t("feedback-column-actions")}>
+      <td data-label={t("common-actions")}>
         <Show when={props.entry.disposition === null}>
           <div class="admin-feedback__actions">
             <button

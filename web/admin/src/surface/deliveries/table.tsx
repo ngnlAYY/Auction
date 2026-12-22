@@ -197,13 +197,13 @@ function deliveryColumns(
       cell: (delivery) => <CategoryText category={delivery().category} />,
     },
     {
-      label: () => t("delivery-cod"),
+      label: () => t("common-cod"),
       cellClass: "ui-table__num",
       sort: { key: "cod", compare: (left, right) => compareOptionalInteger(left.cod, right.cod) },
       cell: (delivery) => <CodText cod={delivery().cod} />,
     },
     {
-      label: () => t("delivery-status"),
+      label: () => t("common-status"),
       sort: { key: "status", compare: (left, right) => compareText(left.status, right.status) },
       cell: (delivery) => (
         <span class={deliveryStatusBadgeClass(delivery().status)}>
@@ -229,7 +229,7 @@ function deliveryColumns(
       ),
     },
     {
-      label: () => t("catalog-actions"),
+      label: () => t("common-actions"),
       cellClass: "ui-table__actions ui-card-table__actions",
       cell: (delivery) => <DeliveryActions delivery={delivery()} onOpen={onOpen} />,
     },

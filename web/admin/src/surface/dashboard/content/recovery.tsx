@@ -53,7 +53,7 @@ export function RecoveryPanel(props: RecoveryPanelProps): JSX.Element {
                 value={data().failed_action_count.toString()}
               />
               <Card
-                label={t("dashboard-legacy-recovery-manual-reconcile")}
+                label={t("common-manual-reconcile")}
                 value={data().manual_reconcile_count.toString()}
               />
               <Card

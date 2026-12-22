@@ -97,7 +97,7 @@ export function AdminBusinessWorlds(): JSX.Element {
                 title={adminApiErrorMessage(failed().code)}
                 // 共享面板没有 disabled 态；繁忙时重试点击在回调里直接忽略。
                 retry={{
-                  label: t("admin-retry"),
+                  label: t("common-retry"),
                   onRetry: () => {
                     if (!pending.anyBusy()) {
                       advanceRefresh(refresh);
@@ -286,7 +286,7 @@ function BusinessWorldCard(props: {
               ? t("admin-business-world-disable-confirm-title")
               : t("admin-business-world-enable-confirm-title")
           }
-          closeLabel={t("admin-users-action-cancel")}
+          closeLabel={t("common-cancel")}
           busy={actionBusy()}
           onClose={() => confirmOpen.set(false)}
         >
@@ -303,9 +303,9 @@ function BusinessWorldCard(props: {
             </Show>
           </p>
           <ConfirmActions
-            cancelLabel={t("admin-users-action-cancel")}
+            cancelLabel={t("common-cancel")}
             confirmLabel={
-              actionBusy() ? t("admin-action-working") : t("admin-users-action-confirm")
+              actionBusy() ? t("admin-action-working") : t("common-confirm")
             }
             onCancel={() => confirmOpen.set(false)}
             onConfirm={() => submit()}

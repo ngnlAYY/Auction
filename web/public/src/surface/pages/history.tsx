@@ -261,7 +261,7 @@ function AuctionHistoryTable(props: {
         <thead>
           <tr>
             <th scope="col">{t("auction-history-number")}</th>
-            <th scope="col">{t("auction-history-world")}</th>
+            <th scope="col">{t("common-world")}</th>
             <th scope="col">{t("auction-history-ended")}</th>
             <th scope="col" class="public-auction-rounds__number">
               {t("auction-history-lots")}
@@ -306,7 +306,7 @@ function AuctionHistoryTable(props: {
                       {statusLabel()}
                     </span>
                   </td>
-                  <td data-label={t("auction-history-world")}>{worldLabel(row().world_id)}</td>
+                  <td data-label={t("common-world")}>{worldLabel(row().world_id)}</td>
                   <td data-label={t("auction-history-ended")}>
                     <Time value={ended()} />
                   </td>

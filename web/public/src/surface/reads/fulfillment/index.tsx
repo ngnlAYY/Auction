@@ -220,13 +220,13 @@ export function Fulfillment(): JSX.Element {
               <RoundSelect
                 id="public-fulfillment-round"
                 class="ui-input ui-input--select ui-input--sm public-fulfillment__round-select"
-                label={t("fulfillment-round")}
+                label={t("common-round")}
                 selectedId={selectedAuctionId()}
                 options={auctionOptions()}
                 groups={auctionGroups()}
                 grouped={worldScope() === "all"}
                 invalid={rounds.invalidAuction()}
-                optionLabel={(number) => t("fulfillment-round-option", { number })}
+                optionLabel={(number) => t("common-round-short", { number })}
                 onLoad={rounds.loadOptions}
                 onChoose={rounds.choose}
               />
@@ -240,7 +240,7 @@ export function Fulfillment(): JSX.Element {
               {(auction) => (
                 <>
                   <span class="public-fulfillment__round-detail">
-                    {t("fulfillment-world", { world: worldLabel(auction().world_id) })}
+                    {t("common-world-value", { world: worldLabel(auction().world_id) })}
                   </span>
                   <Show when={auction().settled_at !== null && auction().settled_at !== undefined}>
                     <span class="public-fulfillment__round-detail">
@@ -260,10 +260,10 @@ export function Fulfillment(): JSX.Element {
             errorClass="public-fulfillment__toolbar-error"
             lot={lot}
             disabled={worldScope() === null}
-            label={t("fulfillment-filter-label")}
-            placeholder={t("fulfillment-filter-placeholder")}
-            clearLabel={t("fulfillment-filter-clear")}
-            invalidLabel={t("fulfillment-filter-invalid")}
+            label={t("lot-filter-label")}
+            placeholder={t("lot-filter-placeholder")}
+            clearLabel={t("lot-filter-clear")}
+            invalidLabel={t("lot-filter-invalid")}
             onClear={clearLotFilter}
           />
         </div>

@@ -56,7 +56,7 @@ export function AdminLotRow(props: AdminLotRowProps): JSX.Element {
       <td data-label={t("admin-lots-code")}>
         <span class="ui-code">{lotCode()}</span>
       </td>
-      <td class="ui-card-table__title" data-label={t("admin-lots-equipment")}>
+      <td class="ui-card-table__title" data-label={t("common-equipment")}>
         <TruncatedText
           value={equipmentDetails(props.lot.equipment_name, props.lot.equipment_attributes)}
           display={props.lot.equipment_name}
@@ -79,7 +79,7 @@ export function AdminLotRow(props: AdminLotRowProps): JSX.Element {
           )}
         </Show>
       </td>
-      <td class="admin-lots__status-cell" data-label={t("admin-lots-status")}>
+      <td class="admin-lots__status-cell" data-label={t("common-status")}>
         <span class={lotStatusBadgeClass(props.lot.status)}>
           {lotStatusLabel(props.lot.status)}
         </span>
@@ -104,7 +104,7 @@ export function AdminLotRow(props: AdminLotRowProps): JSX.Element {
       </td>
       <td
         class="admin-lots__actions-cell ui-card-table__actions"
-        data-label={t("admin-lots-actions")}
+        data-label={t("common-actions")}
       >
         <div class="admin-auction-actions">
           <Show when={canUpdate()}>

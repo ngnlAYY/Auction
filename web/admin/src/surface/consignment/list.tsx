@@ -121,15 +121,15 @@ export function page(): JSX.Element {
       <ConsignmentListHeader active="listings" titleId="consignment-list-title" />
       <div class="ui-toolbar ui-toolbar--card admin-consignment-filters">
         <SelectFilter
-          allLabel={t("admin-audit-all")}
-          label={t("consignment-world")}
+          allLabel={t("common-all")}
+          label={t("common-world")}
           value={query.state().world}
           options={ListingWorldSchema.options}
           optionLabel={adminWorldLabel}
           onChange={(world) => applyFilter({ world })}
         />
         <SelectFilter
-          allLabel={t("admin-audit-all")}
+          allLabel={t("common-all")}
           label={t("consignment-mode")}
           value={query.state().mode}
           options={ListingModeSchema.options}
@@ -137,7 +137,7 @@ export function page(): JSX.Element {
           onChange={(mode) => applyFilter({ mode })}
         />
         <SelectFilter
-          allLabel={t("admin-audit-all")}
+          allLabel={t("common-all")}
           label={t("consignment-effective-state")}
           value={query.state().state}
           options={ListingStateV2Schema.options}
@@ -260,7 +260,7 @@ const LISTING_COLUMNS: readonly Column<AdminListingV2>[] = [
     cell: (row) => <EquipmentCell row={row()} />,
   },
   {
-    label: () => t("consignment-world"),
+    label: () => t("common-world"),
     cell: (row) => <>{adminWorldLabel(row().listing.world_id)}</>,
   },
   {

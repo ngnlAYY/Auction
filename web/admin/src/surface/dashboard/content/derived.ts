@@ -50,7 +50,7 @@ export function deriveDashboard(snapshot: AdminDashboardSnapshot): DashboardDeri
     pollStatus = t("dashboard-legacy-poll-paused");
   } else if (snapshot.mail.status === "ok") {
     pollState = "ok";
-    pollStatus = t("dashboard-legacy-poll-running");
+    pollStatus = t("common-running");
   } else {
     pollState = "warn";
     pollStatus = t("dashboard-legacy-poll-degraded");
@@ -78,7 +78,7 @@ export function deriveDashboard(snapshot: AdminDashboardSnapshot): DashboardDeri
     outboxStatus = t("dashboard-legacy-outbox-status-lagging");
   } else {
     outboxState = "ok";
-    outboxStatus = t("dashboard-legacy-outbox-status-ok");
+    outboxStatus = t("common-healthy");
   }
 
   const reconciliation = snapshot.reconciliation.data;
@@ -113,7 +113,7 @@ export function deriveDashboard(snapshot: AdminDashboardSnapshot): DashboardDeri
     auditStatus = t("dashboard-legacy-audit-status-unknown");
   } else {
     auditState = "ok";
-    auditStatus = t("dashboard-legacy-audit-status-ok");
+    auditStatus = t("common-healthy");
   }
 
   // 状态由服务端按同一告警策略阈值裁决；页面不再用“计数 > 0”建立第二套口径。
@@ -165,9 +165,9 @@ export function deriveDashboard(snapshot: AdminDashboardSnapshot): DashboardDeri
   if (recovery === null || recoveryEvidenceUnavailable) {
     recoveryStatus = t("dashboard-legacy-recovery-status-unavailable");
   } else if (recoveryState === "ok") {
-    recoveryStatus = t("dashboard-legacy-recovery-status-ok");
+    recoveryStatus = t("common-healthy");
   } else {
-    recoveryStatus = t("dashboard-legacy-recovery-status-degraded");
+    recoveryStatus = t("common-needs-attention");
   }
 
   return {

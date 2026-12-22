@@ -47,9 +47,9 @@ export function attemptMailId(attempt: DeliveryAttempt): string {
 export function evidenceCustody(item: DeliveryEvidence): string {
   let collected: string;
   if (item.collected === true) {
-    collected = t("delivery-detail-yes");
+    collected = t("common-yes");
   } else if (item.collected === false) {
-    collected = t("delivery-detail-no");
+    collected = t("common-no");
   } else {
     collected = t("delivery-detail-custody-unobserved");
   }
@@ -64,7 +64,7 @@ export function dispositionKindLabel(kind: DeliveryDisposition["kind"]): string 
     case "release":
       return t("delivery-detail-disposition-kind-release");
     case "retry_failed":
-      return t("delivery-detail-disposition-kind-retry");
+      return t("common-retry");
     case "reconcile":
       return t("delivery-detail-disposition-kind-reconcile");
     case "sent_operator_confirmed":

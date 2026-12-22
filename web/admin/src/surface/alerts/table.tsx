@@ -80,7 +80,7 @@ export function AlertTable(props: {
               <th scope="col">{t("alert-console-last-seen")}</th>
               <th scope="col">{t("alert-console-state")}</th>
               <th scope="col">{t("alert-console-runbook")}</th>
-              <th scope="col">{t("alert-console-actions")}</th>
+              <th scope="col">{t("common-actions")}</th>
             </tr>
           </thead>
           <tbody>
@@ -177,7 +177,7 @@ function AlertRow(props: {
           {props.alert.runbook_anchor}
         </a>
       </td>
-      <td data-label={t("alert-console-actions")}>
+      <td data-label={t("common-actions")}>
         <Show when={incident()}>
           {(generation) => (
             <div class="admin-alert-console__action-group">

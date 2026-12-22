@@ -262,7 +262,7 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
                       </h2>
                       <p class="ui-panel__note">{t("delivery-detail-acknowledge-intro")}</p>
                       <label class="ui-field">
-                        <span>{t("delivery-detail-acknowledge-reason")}</span>
+                        <span>{t("common-reason")}</span>
                         <textarea
                           class="ui-input"
                           rows="3"

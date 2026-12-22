@@ -91,7 +91,7 @@ export function page(): JSX.Element {
           <AsyncState kind="idle" title={t("account-login-required")}>
             <div class="ui-async-state__actions">
               <Link class="ui-button ui-button--primary" href={loginHrefForCurrentLocation()}>
-                {t("account-login-cta")}
+                {t("common-login")}
               </Link>
             </div>
           </AsyncState>
@@ -340,11 +340,11 @@ function BidSection(props: BidSectionProps): JSX.Element {
             <thead>
               <tr>
                 <th scope="col">{t("account-lot")}</th>
-                <th scope="col">{t("account-watches-equipment")}</th>
+                <th scope="col">{t("common-equipment")}</th>
                 <th scope="col" class="numeric-column public-account-number">
-                  {t("account-amount")}
+                  {t("common-amount")}
                 </th>
-                <th scope="col">{t("account-time")}</th>
+                <th scope="col">{t("common-time")}</th>
                 <th scope="col" class="public-lot-view-cell">
                   {t("catalog-actions")}
                 </th>
@@ -391,16 +391,16 @@ function BidRow(props: { readonly bid: OwnedBid }): JSX.Element {
         {lotCode()}
       </td>
       {/* 名称外没有链接承接焦点，截断时由文本自身进入 Tab 顺序以查看完整名称。 */}
-      <td class="public-account-equipment" data-label={t("account-watches-equipment")}>
+      <td class="public-account-equipment" data-label={t("common-equipment")}>
         <TruncatedText value={props.bid.equipment.name} size="wide" portal={true} />
       </td>
       <td
         class="public-account-amount public-account-number numeric-column"
-        data-label={t("account-amount")}
+        data-label={t("common-amount")}
       >
         {formatCreditAmount(props.bid.amount)}
       </td>
-      <td class="public-account-time" data-label={t("account-time")}>
+      <td class="public-account-time" data-label={t("common-time")}>
         <Time value={props.bid.created_at} />
       </td>
       <td class="public-lot-view-cell" data-label={t("catalog-actions")}>
@@ -453,7 +453,7 @@ function ProxySection(props: ProxySectionProps): JSX.Element {
                 <th scope="col">{t("account-transition-history")}</th>
                 <th scope="col">{t("account-mode")}</th>
                 <th scope="col">{t("account-proxy-uses")}</th>
-                <th scope="col">{t("account-status")}</th>
+                <th scope="col">{t("common-status")}</th>
                 <th scope="col" class="public-lot-view-cell">
                   {t("catalog-actions")}
                 </th>
@@ -523,7 +523,7 @@ function ProxyRow(props: { readonly proxy: OwnedProxy }): JSX.Element {
       <td class="public-account-uses" data-label={t("account-proxy-uses")}>
         {quota()}
       </td>
-      <td class="public-account-status" data-label={t("account-status")}>
+      <td class="public-account-status" data-label={t("common-status")}>
         {proxyStatusLabel(props.proxy.status)}
       </td>
       <td class="public-lot-view-cell" data-label={t("catalog-actions")}>

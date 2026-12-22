@@ -223,7 +223,7 @@ export function ListingFacts(props: {
         <dt class="ui-kv__term">{t("consignment-seller")}</dt>
         <SellerName listing={props.listing} />
       </div>
-      <KvRow term={t("consignment-world")}>{consignmentWorldLabel(props.listing.world_id)}</KvRow>
+      <KvRow term={t("common-world")}>{consignmentWorldLabel(props.listing.world_id)}</KvRow>
       <KvRow term={t("consignment-mode")}>{t(listingModeKey(props.listing.mode))}</KvRow>
     </dl>
   );

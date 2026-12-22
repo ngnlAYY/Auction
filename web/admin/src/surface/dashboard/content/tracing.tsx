@@ -77,9 +77,9 @@ function tracingStatus(status: string): string {
     case "disabled":
       return t("dashboard-legacy-tracing-status-disabled");
     case "ok":
-      return t("dashboard-legacy-tracing-status-ok");
+      return t("common-healthy");
     case "degraded":
-      return t("dashboard-legacy-tracing-status-degraded");
+      return t("common-needs-attention");
     default:
       return t("dashboard-legacy-tracing-status-unavailable");
   }

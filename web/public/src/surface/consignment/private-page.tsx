@@ -238,7 +238,7 @@ export function LoginPrompt(props: { readonly message: string }): JSX.Element {
     <AsyncState
       kind="idle"
       title={props.message}
-      action={{ label: t("account-login-cta"), href: loginHrefForCurrentLocation() }}
+      action={{ label: t("common-login"), href: loginHrefForCurrentLocation() }}
     />
   );
 }

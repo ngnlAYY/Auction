@@ -104,7 +104,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
         <td data-label={t("admin-users-forum-account-id")}>
           <TruncatedText value={props.user.forum_account_id ?? t("admin-users-empty")} />
         </td>
-        <td data-label={t("admin-users-status")}>
+        <td data-label={t("common-status")}>
           <span class={badgeClass(userStatusTone(props.user.status))}>{statusLabel()}</span>
         </td>
         <td class="admin-users-history-cell" data-label={t("admin-users-blacklist-history")}>
@@ -114,7 +114,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
         <td data-label={t("admin-users-created-at")}>
           <Time value={props.user.created_at} />
         </td>
-        <td class="ui-table__actions ui-card-table__actions" data-label={t("admin-users-actions")}>
+        <td class="ui-table__actions ui-card-table__actions" data-label={t("common-actions")}>
           <div class="admin-users-actions">
             <RowActionButton
               label={t("admin-users-action-set-forum-account-id")}
@@ -177,7 +177,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
           <td colspan="7">
             <Dialog
               title={dialogTitle() ?? ""}
-              closeLabel={t("admin-users-action-cancel")}
+              closeLabel={t("common-cancel")}
               busy={props.busy()}
               onClose={() => dialog.set(null)}
             >
@@ -330,12 +330,12 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                     <p>{t("admin-users-revoke-warning")}</p>
                   </Show>
                   <ConfirmActions
-                    cancelLabel={t("admin-users-action-cancel")}
+                    cancelLabel={t("common-cancel")}
                     cancelDisabled={props.busy()}
                     autofocusCancel={true}
                     onCancel={() => dialog.set(null)}
                     confirmLabel={
-                      props.busy() ? t("admin-action-working") : t("admin-users-action-confirm")
+                      props.busy() ? t("admin-action-working") : t("common-confirm")
                     }
                     tone={dialog() === "revoke_key" ? "danger" : "primary"}
                     confirmDisabled={props.busy() || blocked()}
@@ -493,7 +493,7 @@ function BlacklistHistoryCell(props: { user: AdminUser }): JSX.Element {
               title={t("admin-users-blacklist-history-title", {
                 count: props.user.blacklist_count,
               })}
-              closeLabel={t("admin-users-blacklist-history-close")}
+              closeLabel={t("common-close")}
               onClose={() => historyOpen.set(false)}
             >
               <div class="admin-users-history-details">

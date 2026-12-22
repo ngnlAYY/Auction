@@ -93,7 +93,7 @@ function intakeColumns(onSelect: (intakeId: string) => void): readonly Column<Ad
       cell: (intake) => <DetailTrigger intake={intake()} onSelect={onSelect} />,
     },
     {
-      label: () => t("admin-mail-intake-world"),
+      label: () => t("common-world"),
       sort: { key: "world", compare: (left, right) => compareText(left.world_id, right.world_id) },
       cell: (intake) => (
         <TruncatedText value={adminWorldLabel(intake().world_id)} size="compact" />
@@ -104,7 +104,7 @@ function intakeColumns(onSelect: (intakeId: string) => void): readonly Column<Ad
       cell: (intake) => <TruncatedText value={intake().sender ?? notRetained()} size="compact" />,
     },
     {
-      label: () => t("admin-mail-intake-subject"),
+      label: () => t("common-subject"),
       cellClass: "ui-card-table__full",
       cell: (intake) => <TruncatedText value={intake().subject ?? notRetained()} size="wide" />,
     },
@@ -114,7 +114,7 @@ function intakeColumns(onSelect: (intakeId: string) => void): readonly Column<Ad
       cell: (intake) => <TruncatedText value={mailKindLabel(intake().kind)} />,
     },
     {
-      label: () => t("admin-mail-intake-status"),
+      label: () => t("common-status"),
       sort: { key: "status", compare: (left, right) => compareText(left.status, right.status) },
       cell: (intake) => (
         <span class={mailStatusClass(intake().status)}>{mailStatusLabel(intake().status)}</span>

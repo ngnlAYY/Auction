@@ -79,13 +79,13 @@ export const SETUP_FIELD_SCHEDULE: readonly SetupField[] = [
 
 /** 星期选项的线上值与对应译文键；顺序即渲染顺序。 */
 export const SETUP_FIELD_WEEKDAYS: readonly (readonly [string, string])[] = [
-  ["Monday", "setup-day-monday"],
-  ["Tuesday", "setup-day-tuesday"],
-  ["Wednesday", "setup-day-wednesday"],
-  ["Thursday", "setup-day-thursday"],
-  ["Friday", "setup-day-friday"],
-  ["Saturday", "setup-day-saturday"],
-  ["Sunday", "setup-day-sunday"],
+  ["Monday", "common-day-monday"],
+  ["Tuesday", "common-day-tuesday"],
+  ["Wednesday", "common-day-wednesday"],
+  ["Thursday", "common-day-thursday"],
+  ["Friday", "common-day-friday"],
+  ["Saturday", "common-day-saturday"],
+  ["Sunday", "common-day-sunday"],
 ];
 
 /** 默认折叠的性能与日志字段。 */

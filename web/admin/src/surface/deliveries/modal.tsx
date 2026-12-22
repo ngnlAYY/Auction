@@ -34,7 +34,7 @@ export function DeliveryModal(props: DeliveryModalProps): JSX.Element {
       fallback={
         <Dialog
           title={props.title}
-          closeLabel={t("delivery-cancel")}
+          closeLabel={t("common-cancel")}
           busy={props.busy}
           onClose={() => props.onCancel()}
         >
@@ -74,7 +74,7 @@ export function DeliveryModal(props: DeliveryModalProps): JSX.Element {
               props.onCancel();
             }}
           >
-            {t("delivery-cancel")}
+            {t("common-cancel")}
           </button>
         </div>
         {props.children}

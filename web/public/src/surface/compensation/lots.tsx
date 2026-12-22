@@ -91,7 +91,7 @@ export function CompensationLotDetails(props: {
                       <thead>
                         <tr>
                           <th scope="col">{t("compensation-lot")}</th>
-                          <th scope="col">{t("compensation-equipment")}</th>
+                          <th scope="col">{t("common-equipment")}</th>
                           <th scope="col">{t("compensation-world")}</th>
                           <th scope="col" class="public-compensation-number">
                             {t("compensation-hold")}
@@ -106,7 +106,7 @@ export function CompensationLotDetails(props: {
                             {t("compensation-kind")}
                           </th>
                           <th scope="col" class="public-compensation-number">
-                            {t("compensation-amount")}
+                            {t("common-amount")}
                           </th>
                           <th scope="col" class="public-compensation-number">
                             {t("compensation-end-price")}
@@ -251,7 +251,7 @@ function CompensationLotRow(props: {
       <td class="public-compensation-code ui-code" data-label={t("compensation-lot")}>
         {lotCode()}
       </td>
-      <td data-label={t("compensation-equipment")}>
+      <td data-label={t("common-equipment")}>
         <a
           class="public-compensation-equipment-link"
           href={props.lot.game_equipment_url}
@@ -282,7 +282,7 @@ function CompensationLotRow(props: {
           )}
         </Show>
       </td>
-      <td class="public-compensation-number" data-label={t("compensation-amount")}>
+      <td class="public-compensation-number" data-label={t("common-amount")}>
         <span class={presentation().amountClass} title={presentation().amountTitle ?? undefined}>
           {presentation().amount}
         </span>

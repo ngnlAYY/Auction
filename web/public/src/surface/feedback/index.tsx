@@ -106,7 +106,7 @@ export function page(): JSX.Element {
             <AsyncState kind="idle" title={t("feedback-login-required")}>
               <div class="ui-async-state__actions">
                 <Link class="ui-button ui-button--primary" href={loginHrefForCurrentLocation()}>
-                  {t("account-login-cta")}
+                  {t("common-login")}
                 </Link>
               </div>
             </AsyncState>
@@ -352,7 +352,7 @@ function FeedbackForm(props: {
                 actions={
                   current().kind === "unauthenticated" ? (
                     <Link class="ui-button" href={loginHrefForCurrentLocation()}>
-                      {t("account-login-cta")}
+                      {t("common-login")}
                     </Link>
                   ) : undefined
                 }

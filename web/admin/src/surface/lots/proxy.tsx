@@ -52,7 +52,7 @@ export function AdminProxyHistory(props: AdminProxyHistoryProps): JSX.Element {
     // 样式挂在面板内的包装 div 上。
     <Dialog
       title={t("admin-lots-proxy-title", { lot: props.lotCode })}
-      closeLabel={t("admin-lots-proxy-close")}
+      closeLabel={t("common-close")}
       onClose={() => props.selectedLot.set(null)}
     >
       <div class="admin-auction-proxy">
@@ -66,7 +66,7 @@ export function AdminProxyHistory(props: AdminProxyHistoryProps): JSX.Element {
                 kind="error"
                 title={adminApiErrorMessage(error().code)}
                 retry={{
-                  label: t("admin-lots-retry"),
+                  label: t("common-retry"),
                   onRetry: () => advanceCommandReload(props.reloadGeneration),
                 }}
               />
@@ -89,7 +89,7 @@ export function AdminProxyHistory(props: AdminProxyHistoryProps): JSX.Element {
             autofocus
             onClick={() => props.selectedLot.set(null)}
           >
-            {t("admin-lots-proxy-close")}
+            {t("common-close")}
           </button>
         </div>
       </div>
@@ -128,7 +128,7 @@ function AdminProxyHistoryTable(props: AdminProxyHistoryTableProps): JSX.Element
                 <th scope="col">{t("admin-lots-proxy-user")}</th>
                 <th scope="col">{t("admin-lots-proxy-maximum")}</th>
                 <th scope="col">{t("admin-lots-proxy-mode")}</th>
-                <th scope="col">{t("admin-lots-proxy-status")}</th>
+                <th scope="col">{t("common-status")}</th>
                 <th scope="col">{t("admin-lots-proxy-usage")}</th>
                 <th scope="col">{t("admin-lots-proxy-created")}</th>
               </tr>
@@ -169,7 +169,7 @@ function AdminProxyHistoryRow(props: { readonly event: AdminProxyEvent }): JSX.E
         })}
       </td>
       <td data-label={t("admin-lots-proxy-mode")}>{proxyModeLabel(props.event.mode)}</td>
-      <td data-label={t("admin-lots-proxy-status")}>{proxyStatusLabel(props.event.status)}</td>
+      <td data-label={t("common-status")}>{proxyStatusLabel(props.event.status)}</td>
       <td data-label={t("admin-lots-proxy-usage")} title={props.event.authorization_id}>
         {t("admin-lots-proxy-identity", {
           authorization_sequence: props.event.authorization_sequence,

@@ -38,7 +38,7 @@ export function FeedbackDispositionDialog(props: {
   return (
     <Dialog
       title={title()}
-      closeLabel={t("feedback-cancel")}
+      closeLabel={t("common-cancel")}
       busy={props.blocked}
       onClose={() => props.onClose()}
     >
@@ -70,7 +70,7 @@ export function FeedbackDispositionDialog(props: {
         </p>
       </Show>
       <ConfirmActions
-        cancelLabel={t("feedback-cancel")}
+        cancelLabel={t("common-cancel")}
         cancelDisabled={props.blocked}
         autofocusCancel={true}
         onCancel={() => props.onClose()}

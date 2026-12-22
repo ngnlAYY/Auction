@@ -112,7 +112,7 @@ function OrderFilter(props: {
         onSelect={(role) => props.onChange({ ...props.query, role, page: 1 })}
       />
       <FilterSelect
-        label={t("consignment-world")}
+        label={t("common-world")}
         name="world"
         value={props.query.world}
         options={ListingWorldSchema.options}

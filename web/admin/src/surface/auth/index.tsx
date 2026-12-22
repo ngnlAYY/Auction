@@ -124,7 +124,7 @@ export function AdminShell() {
                   variant="embedded"
                   kind="error"
                   title={adminApiErrorMessage(snapshot().error ?? "")}
-                  retry={{ label: t("admin-retry"), onRetry: () => recheck() }}
+                  retry={{ label: t("common-retry"), onRetry: () => recheck() }}
                 />
               </div>
             </AdminAuthFrame>

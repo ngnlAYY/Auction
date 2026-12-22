@@ -165,10 +165,10 @@ export function MailDeliveriesPanel(props: MailDeliveriesPanelProps): JSX.Elemen
               <th scope="col">{t("admin-mail-delivery-operation")}</th>
               <th scope="col">{t("delivery-to")}</th>
               <th scope="col">{t("admin-mail-delivery-id")}</th>
-              <th scope="col">{t("delivery-status")}</th>
+              <th scope="col">{t("common-status")}</th>
               <th scope="col">{t("delivery-attempts")}</th>
               <th scope="col">{t("delivery-failure-code")}</th>
-              <th scope="col">{t("catalog-actions")}</th>
+              <th scope="col">{t("common-actions")}</th>
             </tr>
           </thead>
           <tbody>
@@ -298,7 +298,7 @@ function MailRetryDialog(props: MailRetryDialogProps): JSX.Element {
             disabled={props.busy}
             onClick={() => resource.restart()}
           >
-            {t("admin-retry")}
+            {t("common-retry")}
           </button>
         </Show>
         <Show when={projected()}>
@@ -336,7 +336,7 @@ function MailRetryDialog(props: MailRetryDialogProps): JSX.Element {
                         ])
                       }
                     >
-                      {t("delivery-confirm")}
+                      {t("common-confirm")}
                     </button>
                   </>
                 )}
