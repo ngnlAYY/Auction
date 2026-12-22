@@ -113,6 +113,9 @@ test.each([
   expect(page.text()).toContain("Asking price (Credits)101");
   expect(page.text()).toContain(cod);
   expect(page.text().includes("Carrier Credits included1")).toBe(carrier);
+  // 载体寄到主世界，装备在异世界交付。
+  expect(page.text().includes("your mailbox in the Main world")).toBe(carrier);
+  expect(page.text().includes("mailed to you in Isekai")).toBe(carrier);
   expect(page.button("Buy now")?.attributes.disabled).toBe(false);
 });
 

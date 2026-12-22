@@ -81,7 +81,7 @@ export function ListingCommentsPanel(props: {
   readonly userId: string | null;
   readonly listingId: string;
   readonly canPost: boolean;
-  readonly isSeller?: boolean;
+  readonly isSeller?: boolean | undefined;
   readonly canUse: () => boolean;
 }): JSX.Element {
   const version = createCell(0);
@@ -127,6 +127,7 @@ export function ListingCommentsPanel(props: {
   const send = (targetThreadId: string | null, draftKey: string) => {
     if (!props.canUse() || busy.peek() || !tasks.alive()) return;
     let frozen = pending.peek();
+    const replay = frozen !== null;
     if (frozen === null) {
       const normalized = normalizeSafeNote(draftFor(draftKey), CONSIGNMENT_NOTE_MAX_BYTES);
       if (!normalized.ok || normalized.value === null) return;
@@ -169,7 +170,7 @@ export function ListingCommentsPanel(props: {
         version.set(version.peek() + 1);
       } else {
         feedback.set(res.error);
-        if (interactionWriteRejected(res.error)) pending.set(null);
+        if (interactionWriteRejected(res.error, replay)) pending.set(null);
       }
     });
   };

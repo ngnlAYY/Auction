@@ -54,7 +54,8 @@ export function useOfferDecision(
   const act = (offerId: string, action: OfferDecisionDraft["action"]) => {
     if (!host.canUse() || busy.peek() || !tasks.alive()) return;
     let draft = pending.peek();
-    if (draft === null || draft.offerId !== offerId || draft.action !== action) {
+    const replay = draft !== null && draft.offerId === offerId && draft.action === action;
+    if (draft === null || !replay) {
       const note = parsedRejectNote();
       if (action === "reject" && !note.ok) return;
       draft = {
@@ -104,7 +105,7 @@ export function useOfferDecision(
         events.onDone("contract_id" in res.value ? res.value.contract_id : null);
       } else {
         feedback.set(res.error);
-        if (interactionWriteRejected(res.error)) {
+        if (interactionWriteRejected(res.error, replay)) {
           pending.set(null);
           events.onRejected();
         }

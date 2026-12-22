@@ -6,6 +6,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createKeySelector } from "@auction/web-shared/reactive/selector";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -128,6 +129,7 @@ function ListingTable(props: {
               scope="col"
               hidden={!consignmentColumnVisible(props.visibility, "price")}
               aria-sort={ariaSortValue(priceDirection())}
+              title={t("consignment-price")}
               class="ui-table__num public-consignment-catalog__number"
             >
               <button
@@ -135,7 +137,7 @@ function ListingTable(props: {
                 class="ui-table__sort"
                 onClick={() => props.onSort(nextCatalogSort(props.sort, "price"))}
               >
-                <span title={t("consignment-price")}>{t("consignment-price")}</span>
+                <span>{t("consignment-price-column")}</span>
               </button>
             </th>
             <th
@@ -417,6 +419,7 @@ export function ConsignmentCatalog(): JSX.Element {
 
   return (
     <section class="public-consignment-catalog" aria-label={t("consignment-catalog")}>
+      <PageHeader hidden={true} title={t("consignment-nav")} />
       <ConsignmentCapabilityGate capability={capability()} onRetry={() => capability.refresh()}>
         <Filters
           query={query()}

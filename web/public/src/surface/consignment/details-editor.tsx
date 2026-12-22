@@ -41,7 +41,7 @@ export function DetailsEditorDialog(props: {
 
   const parsedNote = () => normalizeSafeNote(noteDraft(), CONSIGNMENT_NOTE_MAX_BYTES);
 
-  const transmit = (attempt: DetailsAttempt) => {
+  const transmit = (attempt: DetailsAttempt, replay: boolean) => {
     if (!props.canUse() || busy.peek() || !tasks.alive()) return;
     busy.set(true);
     feedback.set(null);
@@ -64,7 +64,7 @@ export function DetailsEditorDialog(props: {
         props.onUpdated();
       } else {
         feedback.set(res.error);
-        if (interactionWriteRejected(res.error)) {
+        if (interactionWriteRejected(res.error, replay)) {
           pending.set(null);
           if (res.error.code === "stale_version" || res.error.code === "listing_not_active") {
             props.onUpdated();
@@ -77,7 +77,7 @@ export function DetailsEditorDialog(props: {
   const submit = () => {
     const existing = pending.peek();
     if (existing !== null) {
-      transmit(existing);
+      transmit(existing, true);
       return;
     }
     const safeNote = parsedNote();
@@ -89,7 +89,7 @@ export function DetailsEditorDialog(props: {
       note: safeNote.value,
     };
     pending.set(attempt);
-    transmit(attempt);
+    transmit(attempt, false);
   };
 
   return (

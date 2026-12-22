@@ -4,8 +4,10 @@ import type {
   EquipmentStat,
   EquipmentView,
 } from "@auction/contracts/dto/public/consignment/catalog";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { Link, type RoutePageProps } from "@auction/web-shared/router";
+import type { ListingSummaryV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
+import { createCell } from "@auction/web-shared/reactive/cell";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
+import { Link, type RoutePageProps, useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { KvRow } from "@auction/web-shared/ui/components/kv";
@@ -14,18 +16,24 @@ import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Match, Show, Switch, useContext } from "solid-js";
+import { createEffect, For, Show, useContext } from "solid-js";
 
 import { fetchConsignmentDetailV2 } from "../../api/consignment-orders";
+import { fetchOwnedConsignmentListingV2 } from "../../api/consignment-owned-v2";
 import { statValueLabel } from "../catalog/detail/stat-format";
 import { catalogCategoryKey, catalogCategoryLabel } from "../catalog/presentation";
 import { PublicCommandOwnerContext, PublicSessionResourceContext } from "../index";
 import { currentSessionConfirmation } from "../shell/session-authority";
-import { consignmentEnabled, useConsignmentCapability } from "./capability";
+import {
+  type ConsignmentCapability,
+  consignmentEnabled,
+  useConsignmentCapability,
+} from "./capability";
 import { OFFERS_BADGE_CLASS, stateBadgeClass, UNTRADEABLE_BADGE_CLASS } from "./catalog-model";
 import { ListingCommentsPanel } from "./comments-panel";
+import { createConfirmedIdentity } from "./confirmed-identity";
 import { ListingOffersPanel } from "./offer-panel";
-import { purchaseHref } from "./order-labels";
+import { orderHref, purchaseHref } from "./order-labels";
 import { LoginPrompt } from "./private-page";
 import {
   ConsignmentCapabilityGate,
@@ -38,7 +46,7 @@ import {
   publicListingStateLabel,
 } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
-import { createResultResource } from "./result-resource";
+import { createResultResource, createRetainedValue } from "./result-resource";
 
 /** 寄售属性只有来源值和可空 base；不合成拍卖 roll。 */
 export function consignmentStatLabel(stat: EquipmentStat): string {
@@ -132,7 +140,14 @@ function optionalOwner() {
 /** 公开详情；路由目标改变后旧请求与旧挂单内容立即失去展示资格。 */
 export function PublicDetail(props: RoutePageProps): JSX.Element {
   const capability = useConsignmentCapability();
-  const enabled = createValueMemo(() => consignmentEnabled(capability()));
+  // 能力暂时读不到时沿用最近一次开启的结论，面板不随之卸载；明确关闭仍立即撤下。
+  let enabledCapability: ConsignmentCapability | undefined;
+  const gate = createRefMemo(() => {
+    const current = capability();
+    if (current?.kind !== "failed") enabledCapability = current;
+    return consignmentEnabled(enabledCapability) ? enabledCapability : current;
+  });
+  const enabled = createValueMemo(() => consignmentEnabled(gate()));
   const request = createValueMemo(() =>
     enabled() ? { listingId: props.params.listing_id ?? "" } : null,
   );
@@ -142,6 +157,19 @@ export function PublicDetail(props: RoutePageProps): JSX.Element {
       requested === null ? null : fetchConsignmentDetailV2(requested.listingId, signal),
     (requested) => requested === request(),
   );
+  // 不变量 1：留言与砍价的未决命令只在内存中，后台重读失败时保留同一挂单的快照与面板；
+  // 服务端确认不存在或服务关闭才撤下。接受报价可能已提交而回执丢失，挂单随之退出公开目录：
+  // 报价决定未决期间 404 不撤面板，卖家仍能以原命令 ID 取回结果，结案后再撤下。
+  const decisionPending = createCell(false);
+  const retained = createRetainedValue(
+    read,
+    () => props.params.listing_id ?? "",
+    (error) => (error.kind === "not-found" && !decisionPending()) || error.kind === "disabled",
+  );
+  const failure = () => {
+    const status = capability();
+    return read.error() ?? (status?.kind === "failed" ? status.error : null);
+  };
   const refresh = () => {
     capability.refresh();
     if (enabled()) read.restart();
@@ -164,6 +192,11 @@ export function PublicDetail(props: RoutePageProps): JSX.Element {
     const snapshot = session?.();
     return snapshot?.ok === true && (snapshot.value === null || !snapshot.value.authenticated);
   };
+  // 面板按最近确认的身份挂载；会话待复核时只由 `canUse` 停止发包。
+  const identity = createConfirmedIdentity(
+    () => session?.(),
+    () => owner?.() ?? null,
+  );
 
   return (
     <section class="ui-page public-consignment-detail" aria-label={t("consignment-detail")}>
@@ -171,103 +204,157 @@ export function PublicDetail(props: RoutePageProps): JSX.Element {
         title={t("consignment-detail")}
         back={{ label: t("consignment-back-catalog"), href: "/consignment" }}
       />
-      <ConsignmentCapabilityGate capability={capability()} onRetry={() => capability.refresh()}>
-        <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
-          <Match when={read.error()}>
-            {(error) => <ConsignmentReadNotice error={error()} onRetry={refresh} />}
-          </Match>
-          <Match when={read.value()}>
-            {(value) => (
-              <article class="ui-panel public-consignment-listing">
-                <header class="public-consignment-listing__header">
-                  <div class="public-consignment-catalog__status-badges">
-                    <span class={stateBadgeClass(value().summary.state)}>
-                      {publicListingStateLabel(value().summary.state)}
-                    </span>
-                    <Show when={value().summary.allow_offers}>
-                      <span class={OFFERS_BADGE_CLASS}>
-                        {t("consignment-offers-enabled-badge")}
-                      </span>
-                    </Show>
-                  </div>
-                </header>
-                <EquipmentPanel equipment={value().equipment} />
-                <section
-                  class="ui-panel ui-panel--raised public-consignment-detail__listing-panel"
-                  aria-label={t("consignment-detail")}
+      <ConsignmentCapabilityGate capability={gate()} onRetry={() => capability.refresh()}>
+        <Show when={failure()}>
+          {(error) => <ConsignmentReadNotice error={error()} onRetry={refresh} />}
+        </Show>
+        <Show
+          when={retained()}
+          fallback={
+            <Show when={failure() === null}>
+              <AsyncState kind="loading" title={t("data-loading")} detail="" />
+            </Show>
+          }
+        >
+          {(value) => (
+            <article class="ui-panel public-consignment-listing">
+              <header class="public-consignment-listing__header">
+                <div class="public-consignment-catalog__status-badges">
+                  <span class={stateBadgeClass(value().summary.state)}>
+                    {publicListingStateLabel(value().summary.state)}
+                  </span>
+                  <Show when={value().summary.allow_offers}>
+                    <span class={OFFERS_BADGE_CLASS}>{t("consignment-offers-enabled-badge")}</span>
+                  </Show>
+                </div>
+              </header>
+              <EquipmentPanel equipment={value().equipment} />
+              <section
+                class="ui-panel ui-panel--raised public-consignment-detail__listing-panel"
+                aria-label={t("consignment-detail")}
+              >
+                <ListingFacts listing={value().summary} />
+                <ListingMeta listing={value().summary} />
+              </section>
+              <ListingNote note={value().summary.note} />
+              <ModeNotice listing={value().summary} />
+              <Show when={value().summary.purchasable}>
+                <Link
+                  class="ui-button ui-button--primary public-consignment-detail__cta"
+                  href={purchaseHref(value().summary.listing_id)}
                 >
-                  <ListingFacts listing={value().summary} />
-                  <ListingMeta listing={value().summary} />
-                </section>
-                <ListingNote note={value().summary.note} />
-                <ModeNotice listing={value().summary} />
-                <Show when={value().summary.purchasable}>
-                  <Link
-                    class="ui-button ui-button--primary public-consignment-detail__cta"
-                    href={purchaseHref(value().summary.listing_id)}
+                  {t("consignment-purchase-action")}
+                </Link>
+              </Show>
+              <Show when={!value().summary.seller_verified}>
+                <Notice tone="warning">{t("consignment-anonymous-unsupported")}</Notice>
+              </Show>
+              <Show
+                when={
+                  value().summary.seller_verified &&
+                  (value().summary.state === "available" ||
+                    value().summary.state === "displayed" ||
+                    value().summary.state === "awaiting_deposit") &&
+                  identity() !== undefined
+                }
+              >
+                <div class="public-consignment-detail__interactions">
+                  <Show
+                    when={identity()}
+                    keyed
+                    fallback={
+                      <>
+                        <Show when={offersOpen(value().summary)}>
+                          <LoginPrompt message={t("consignment-interaction-login-required")} />
+                        </Show>
+                        <ListingCommentsPanel
+                          userId={null}
+                          listingId={value().summary.listing_id}
+                          canPost={true}
+                          canUse={showAnonymousHint}
+                        />
+                      </>
+                    }
                   >
-                    {t("consignment-purchase-action")}
-                  </Link>
-                </Show>
-                <Show when={!value().summary.seller_verified}>
-                  <Notice tone="warning">{t("consignment-anonymous-unsupported")}</Notice>
-                </Show>
-                <Show
-                  when={
-                    value().summary.seller_verified &&
-                    (value().summary.state === "available" ||
-                      value().summary.state === "displayed" ||
-                      value().summary.state === "awaiting_deposit") &&
-                    (signedInUserId() !== null || showAnonymousHint())
-                  }
-                >
-                  <div class="public-consignment-detail__interactions">
-                    <Show
-                      when={signedInUserId()}
-                      keyed
-                      fallback={
-                        <>
-                          <Show when={value().summary.allow_offers}>
-                            <LoginPrompt message={t("consignment-interaction-login-required")} />
-                          </Show>
-                          <ListingCommentsPanel
-                            userId={null}
-                            listingId={value().summary.listing_id}
-                            canPost={true}
-                            canUse={showAnonymousHint}
-                          />
-                        </>
-                      }
-                    >
-                      {(userId) => (
-                        <>
-                          <Show when={value().summary.allow_offers}>
-                            <ListingOffersPanel
-                              userId={userId}
-                              listingId={value().summary.listing_id}
-                              listingPrice={value().summary.price}
-                              allowOffers={value().summary.allow_offers}
-                              canCreateOffer={true}
-                              canUse={() => signedInUserId() === userId}
-                              onMutated={refresh}
-                            />
-                          </Show>
-                          <ListingCommentsPanel
-                            userId={userId}
-                            listingId={value().summary.listing_id}
-                            canPost={true}
-                            canUse={() => signedInUserId() === userId}
-                          />
-                        </>
-                      )}
-                    </Show>
-                  </div>
-                </Show>
-              </article>
-            )}
-          </Match>
-        </Switch>
+                    {(userId) => (
+                      <SignedInInteractions
+                        userId={userId}
+                        listing={value().summary}
+                        canUse={() => signedInUserId() === userId}
+                        onMutated={refresh}
+                        onDecisionPending={decisionPending.set}
+                      />
+                    )}
+                  </Show>
+                </div>
+              </Show>
+            </article>
+          )}
+        </Show>
       </ConsignmentCapabilityGate>
     </section>
+  );
+}
+
+/** 待寄挂单公开可见但不接受砍价；服务端只对在售寄售与已展示的非寄售受理。 */
+function offersOpen(listing: ListingSummaryV2): boolean {
+  return listing.allow_offers && (listing.state === "available" || listing.state === "displayed");
+}
+
+/**
+ * 已登录用户的砍价与问答。公开投影不含卖家 ID，借本人挂单读取判定：200 即本人挂单，404 即他人挂单。
+ * 判定前不给出买家表单；其他读取失败时按买家显示，由服务端裁定。
+ */
+function SignedInInteractions(props: {
+  readonly userId: string;
+  readonly listing: ListingSummaryV2;
+  readonly canUse: () => boolean;
+  readonly onMutated: () => void;
+  readonly onDecisionPending: (pending: boolean) => void;
+}): JSX.Element {
+  const router = useRouter();
+  const ownership = createCell<"seller" | "other" | null>(null);
+  const read = createResultResource(
+    () => ownership() === null && props.canUse(),
+    async (needed, signal) =>
+      needed
+        ? fetchOwnedConsignmentListingV2(props.userId, props.listing.listing_id, signal)
+        : null,
+  );
+  // 挂单的卖家不变，结论在本面板内只判定一次。
+  createEffect(
+    () => (read.value() !== null ? "seller" : read.error()?.status === 404 ? "other" : null),
+    (settled) => {
+      if (settled !== null) ownership.set(settled);
+    },
+  );
+  const settled = () => ownership() !== null || read.error() !== null;
+  // 未判定为本人时留给面板按返回记录推断。
+  const isSeller = () => (ownership() === "seller" ? true : undefined);
+  return (
+    <>
+      <Show when={offersOpen(props.listing)}>
+        <ListingOffersPanel
+          userId={props.userId}
+          listingId={props.listing.listing_id}
+          listingPrice={props.listing.price}
+          allowOffers={props.listing.allow_offers}
+          canCreateOffer={settled()}
+          isSeller={isSeller()}
+          canUse={props.canUse}
+          onMutated={props.onMutated}
+          // 寄售成交后挂单退出公开目录，本页重读必为 404；直接转到订单页。
+          onAccepted={(contractId) => router.push(orderHref(contractId))}
+          onDecisionPending={props.onDecisionPending}
+        />
+      </Show>
+      <ListingCommentsPanel
+        userId={props.userId}
+        listingId={props.listing.listing_id}
+        canPost={settled()}
+        isSeller={isSeller()}
+        canUse={props.canUse}
+      />
+    </>
   );
 }

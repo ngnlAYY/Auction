@@ -309,18 +309,24 @@ test("预约重放遇 429 rate_limited 或 409 session_changed 时保留原 comm
   expect(page.text()).toContain(CODE);
 });
 
-test("allowed_actions 不含 issue_reservation 时不渲染签发或重签按钮", async () => {
-  let current: unknown = { state: "none" };
-  serve(() => response(current), { actions: [] });
-  const page = await mount();
-  await settle();
-  expect(page.button("Create delivery instructions")).toBeNull();
-  current = active();
-  window.dispatchEvent(new Event("focus"));
-  await settle();
-  expect(page.text()).toContain(CODE);
-  expect(page.button("Issue a new reservation")).toBeNull();
-});
+test.each([
+  [["issue_reservation"], true],
+  [[], false],
+] as const)(
+  "签发与重签按钮只在 allowed_actions 含 issue_reservation 时渲染：%j",
+  async (actions, shown) => {
+    let current: unknown = { state: "none" };
+    serve(() => response(current), { actions: [...actions] });
+    const page = await mount();
+    await settle();
+    expect(page.button("Create delivery instructions") !== null).toBe(shown);
+    current = active();
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(page.text()).toContain(CODE);
+    expect(page.button("Replace delivery instructions") !== null).toBe(shown);
+  },
+);
 
 test("活跃指引订阅 SecondTickerContext 与 estimatedNow：到点后无需刷新即切换为已过期", async () => {
   jest.useFakeTimers();

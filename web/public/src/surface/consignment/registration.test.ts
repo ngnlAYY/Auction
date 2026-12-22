@@ -293,7 +293,7 @@ test.each([
   };
   await clock.advance(30_000);
   expect(page.text()).toContain(mode === "direct" ? "Listed" : "Awaiting equipment delivery");
-  expect(page.text().includes("Do not send equipment")).toBe(mode === "consigned");
+  expect(page.text().includes("Delivery instructions")).toBe(mode === "consigned");
   expect(page.text()).toContain(`World${worldLabel}`);
   expect(page.text()).toContain(`Listing mode${modeLabel}`);
   expect(page.text()).toContain("101c");
@@ -313,7 +313,7 @@ test.each([
   expect(page.text()).toContain(`Estimated seller proceeds${fee === 0 ? 203 : 193}c`);
   expect(page.text()).toContain(`World${worldLabel}`);
   expect(page.text()).toContain(`Listing mode${modeLabel}`);
-  expect(page.text().includes("Do not send equipment")).toBe(mode === "consigned");
+  expect(page.text().includes("Delivery instructions")).toBe(mode === "consigned");
 
   controlEvent(page.button(WITHDRAW), "onClick");
   expect(page.text()).toContain("Cancel this listing?");

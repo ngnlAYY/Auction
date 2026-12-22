@@ -16,7 +16,7 @@ import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Match, Show, Switch } from "solid-js";
+import { createEffect, Show } from "solid-js";
 
 import { fetchOwnedConsignmentListingV2 } from "../../api/consignment-owned-v2";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
@@ -47,7 +47,7 @@ import {
 import { ListingNote } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
 import { listingPrice } from "./registration-input";
-import { createResultResource } from "./result-resource";
+import { createResultResource, createRetainedValue } from "./result-resource";
 
 /** 本人详情根据规范挂单 ID 重建读取及确认宿主，路由参数变化立即移除旧投影。 */
 export function OwnedDetail(props: RoutePageProps): JSX.Element {
@@ -72,6 +72,23 @@ function Detail(props: {
       authorized ? fetchOwnedConsignmentListingV2(props.userId, props.listingId, signal) : null,
     () => props.canUse(),
   );
+  // 不变量 1：问答、砍价与资料弹窗的未决命令只在内存中，重读失败或会话待复核时不能随面板卸载；
+  // 写入仍按 `canUse` 与本轮读取结果停用。
+  const retained = createRetainedValue(
+    read,
+    () => props.listingId,
+    (error) => error.status === 404,
+  );
+  // 状态已被命令改变或证明过期：撤下旧投影与动作，直到读回新快照。
+  const revoked = createCell(false);
+  const reload = () => {
+    revoked.set(true);
+    read.reload();
+  };
+  createEffect(read.value, (fresh) => {
+    if (fresh !== null) revoked.set(false);
+  });
+  const projection = () => (revoked() ? null : retained());
   const feedback = createCell<ConsignmentPrivateError | null>(null);
   const showInteractions = createCell(false);
   // 已在库件的撤回由服务端直接建撤回代（202 withdrawal_accepted），挂单重读后只显示撤回处理中，
@@ -95,7 +112,7 @@ function Detail(props: {
       result.error.code === "stale_version" ||
       result.error.code === "listing_not_active"
     ) {
-      read.reload();
+      reload();
     }
   });
   const relevantPending = () => {
@@ -105,7 +122,7 @@ function Detail(props: {
     );
   };
   useConsignmentRefresh(
-    () => props.canUse() && (read.value()?.view.kind === "resolving" || relevantPending()),
+    () => props.canUse() && (retained()?.view.kind === "resolving" || relevantPending()),
     () => {
       if (!props.canUse()) return;
       read.restart();
@@ -122,52 +139,68 @@ function Detail(props: {
       <Show when={accepted()}>
         <Notice tone="success">{t("consignment-withdrawal-accepted")}</Notice>
       </Show>
-      <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
-        <Match when={read.value()}>
-          {(listing) => (
-            <>
-              <ListingProjection listing={listing()} />
-              <SellerActions
-                userId={props.userId}
-                canUse={props.canUse}
-                listing={listing()}
-                disabled={!props.canUse() || pending.blocked() || read.state() !== "ready"}
-                submit={(input) => {
-                  const submitted = pending.submit(input);
-                  if (submitted) {
-                    feedback.set(null);
-                    accepted.set(false);
-                  }
-                  return submitted;
-                }}
-                refresh={() => {
-                  feedback.set({ code: "stale_version", status: 409 });
-                  read.reload();
-                }}
-                onDetailsUpdated={read.reload}
-              />
-              <Show
-                when={
-                  listing().view.kind === "available" ||
-                  listing().view.kind === "displayed" ||
-                  listing().view.kind === "sale_pending"
+      <Show when={read.error()}>
+        {(error) => (
+          <PrivateReadError
+            error={error()}
+            retry={read.restart}
+            notFound={listingNotFoundTarget()}
+          />
+        )}
+      </Show>
+      <Show when={projection()}>{(listing) => <ListingProjection listing={listing()} />}</Show>
+      <Show when={projection() === null && read.error() === null}>
+        <AsyncState kind="loading" title={t("data-loading")} detail="" />
+      </Show>
+      <Show when={retained()}>
+        {(listing) => (
+          <>
+            <SellerActions
+              userId={props.userId}
+              canUse={props.canUse}
+              listing={listing()}
+              revoked={revoked()}
+              disabled={
+                !props.canUse() ||
+                pending.blocked() ||
+                read.state() !== "ready" ||
+                read.value() === null
+              }
+              submit={(input) => {
+                const submitted = pending.submit(input);
+                if (submitted) {
+                  feedback.set(null);
+                  accepted.set(false);
                 }
-              >
-                <div class="public-consignment-account__interactions">
-                  <button
-                    type="button"
-                    class="public-consignment-account__disclosure"
-                    aria-controls="consignment-owned-interactions"
-                    aria-expanded={showInteractions() ? "true" : "false"}
-                    onClick={() => showInteractions.set(!showInteractions.peek())}
+                return submitted;
+              }}
+              refresh={() => {
+                feedback.set({ code: "stale_version", status: 409 });
+                reload();
+              }}
+              onDetailsUpdated={reload}
+            />
+            <Show when={offersOpen(listing()) || depositPending(listing())}>
+              <div class="public-consignment-account__interactions">
+                <button
+                  type="button"
+                  class="public-consignment-account__disclosure"
+                  aria-controls="consignment-owned-interactions"
+                  aria-expanded={showInteractions() ? "true" : "false"}
+                  onClick={() => showInteractions.set(!showInteractions.peek())}
+                >
+                  {t(
+                    offersOpen(listing())
+                      ? "consignment-interactions-toggle"
+                      : "consignment-comments-section",
+                  )}
+                </button>
+                <Show when={showInteractions()}>
+                  <div
+                    id="consignment-owned-interactions"
+                    class="public-consignment-account__interactions-body"
                   >
-                    {t("consignment-interactions-toggle")}
-                  </button>
-                  <Show when={showInteractions()}>
-                    <div
-                      id="consignment-owned-interactions"
-                      class="public-consignment-account__interactions-body"
-                    >
+                    <Show when={offersOpen(listing())}>
                       <ListingOffersPanel
                         userId={props.userId}
                         listingId={listing().listing_id}
@@ -176,34 +209,37 @@ function Detail(props: {
                         canCreateOffer={false}
                         isSeller={true}
                         canUse={props.canUse}
-                        onMutated={read.reload}
+                        onMutated={reload}
                       />
-                      <ListingCommentsPanel
-                        userId={props.userId}
-                        listingId={listing().listing_id}
-                        canPost={listing().view.kind !== "sale_pending"}
-                        isSeller={true}
-                        canUse={props.canUse}
-                      />
-                    </div>
-                  </Show>
-                </div>
-              </Show>
-            </>
-          )}
-        </Match>
-        <Match when={read.error()}>
-          {(error) => (
-            <PrivateReadError
-              error={error()}
-              retry={read.restart}
-              notFound={listingNotFoundTarget()}
-            />
-          )}
-        </Match>
-      </Switch>
+                    </Show>
+                    <ListingCommentsPanel
+                      userId={props.userId}
+                      listingId={listing().listing_id}
+                      canPost={listing().view.kind !== "sale_pending"}
+                      isSeller={true}
+                      canUse={props.canUse}
+                    />
+                  </div>
+                </Show>
+              </div>
+            </Show>
+          </>
+        )}
+      </Show>
     </>
   );
+}
+
+/** 砍价只存在于在售挂单；成交待履约时仍可查看已有砍价。 */
+function offersOpen(listing: OwnedListingV2): boolean {
+  const { kind } = listing.view;
+  return kind === "available" || kind === "displayed" || kind === "sale_pending";
+}
+
+/** 尚未上架但公开问答已开放的寄售阶段：卖家只能在本页回复提问。 */
+function depositPending(listing: OwnedListingV2): boolean {
+  const { kind } = listing.view;
+  return kind === "awaiting_deposit" || kind === "deposit_accepted";
 }
 
 function ListingProjection(props: { readonly listing: OwnedListingV2 }): JSX.Element {
@@ -253,11 +289,8 @@ function ListingProjection(props: { readonly listing: OwnedListingV2 }): JSX.Ele
           class="ui-button"
           href={`/consignment/me/${props.listing.listing_id}/deposit-instructions`}
         >
-          {t("consignment-deposit-notice")}
+          {t("consignment-deposit-instructions")}
         </Link>
-      </Show>
-      <Show when={props.listing.view.kind === "awaiting_deposit"}>
-        <p>{t("consignment-mail-unavailable")}</p>
       </Show>
       <Show when={props.listing.view.kind === "closed" || props.listing.view.kind === "expired"}>
         <Link class="ui-button" href="/consignment/new">
@@ -309,6 +342,8 @@ function SellerActions(props: {
   readonly userId: string;
   readonly canUse: () => boolean;
   readonly listing: OwnedListingV2;
+  /** 旧快照已作废，等待重读；不给出任何动作入口。 */
+  readonly revoked: boolean;
   readonly disabled: boolean;
   readonly submit: (input: ConsignmentIntent) => boolean;
   readonly refresh: () => void;
@@ -317,7 +352,8 @@ function SellerActions(props: {
   const draft = createCell<ActionDraft | null>(null);
   const price = createCell("");
   const editingDetails = createCell(false);
-  const allowed = (action: ListingActionV2) => props.listing.allowed_actions.includes(action);
+  const allowed = (action: ListingActionV2) =>
+    !props.revoked && props.listing.allowed_actions.includes(action);
   const begin = (action: ListingActionV2) => {
     if (props.disabled || !allowed(action)) return;
     price.set(String(props.listing.price));

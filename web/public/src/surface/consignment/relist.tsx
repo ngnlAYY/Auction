@@ -38,7 +38,7 @@ import {
   relistReceiptMatches,
   relistRejected,
 } from "../../api/consignment-relist";
-import { listingViewKey, relistErrorKey } from "./labels";
+import { listingViewKey, relistConsignmentHref, relistErrorKey } from "./labels";
 import { PendingSection } from "./pending-view";
 import {
   consignmentErrorMessage,
@@ -99,7 +99,8 @@ function Relist(props: {
   const done = createCell(false);
   const tasks = createTaskScope();
   // 他处的未决记录或损坏记录同样占用本账号的提交入口。
-  const blocked = () => !restored.ok || (stored !== null && stored.listing_id !== props.listingId);
+  const elsewhere = stored !== null && stored.listing_id !== props.listingId ? stored : null;
+  const blocked = () => !restored.ok || elsewhere !== null;
 
   const clear = (): boolean => {
     if (!store.clear()) {
@@ -230,6 +231,16 @@ function Relist(props: {
             {t("session-duration-retry")}
           </button>
         </PendingSection>
+      </Show>
+      {/* 他处记录只能在它自己的重列页核对或重送；那一页挂载时会先查回执。 */}
+      <Show when={elsewhere}>
+        {(record) => (
+          <PendingSection>
+            <Link class="ui-button" href={relistConsignmentHref(record().listing_id)}>
+              {t("consignment-detail")}
+            </Link>
+          </PendingSection>
+        )}
       </Show>
       <Show when={error()}>
         {(current) => <Notice tone="danger">{relistMessage(current())}</Notice>}

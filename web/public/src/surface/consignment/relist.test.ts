@@ -23,6 +23,7 @@ import {
   failure,
   fakeFetch,
   LISTING_A,
+  LISTING_B,
   type RequestRecord,
   response,
   settle,
@@ -280,4 +281,27 @@ test("重放遇写前 400 invalid_listing_request 保留原未决命令，首次
   await settle();
   expect(firstPage.storage.get(PENDING_KEY)).toBe("null");
   expect(firstPage.button(RETRY)).toBeNull();
+});
+
+test("未决记录属于另一挂单时，本页给出那张挂单的重列页入口且不发写请求", async () => {
+  const transport = fakeFetch((request) => {
+    if (request.url.pathname.startsWith(RECEIPTS)) return failure(404, "command_not_found");
+    return isWrite(request) ? failure(503, "outcome_unknown") : response(recovered(["relist"]));
+  });
+  const first = await openRelist();
+  await settle();
+  controlEvent(first.button(RELIST), "onClick");
+  await settle();
+  const record = JSON.parse(first.storage.get(PENDING_KEY) ?? "null");
+  first.dispose();
+
+  const page = await openRelist(
+    new Map([[PENDING_KEY, JSON.stringify({ ...record, listing_id: LISTING_B })]]),
+  );
+  await settle();
+  expect(page.button(RELIST)?.attributes.disabled).toBe(true);
+  expect(
+    page.find((node) => node.attributes.href === `/consignment/me/${LISTING_B}/relist`),
+  ).not.toBeNull();
+  expect(transport.requests.filter(isWrite)).toHaveLength(1);
 });
