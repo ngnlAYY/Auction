@@ -97,12 +97,7 @@ export function DetailLatestBids(props: {
       <Switch>
         <Match when={bids() === undefined}>{null}</Match>
         <Match when={failed()}>
-          <AsyncState
-            kind="error"
-            variant="embedded"
-            title={t("data-error")}
-            retry={{ label: t("data-retry"), onRetry: () => bids.restart() }}
-          />
+          <HistoryReadError onRetry={() => bids.restart()} />
         </Match>
         <Match when={emptyPage()}>
           <p class="public-catalog-detail__empty">{t("lot-no-bids")}</p>
@@ -206,12 +201,7 @@ export function DetailBidHistoryDialog(props: {
         <Switch>
           <Match when={loaded() === undefined}>{null}</Match>
           <Match when={failed()}>
-            <AsyncState
-              kind="error"
-              variant="embedded"
-              title={t("data-error")}
-              retry={{ label: t("data-retry"), onRetry: () => bidLog.restart() }}
-            />
+            <HistoryReadError onRetry={() => bidLog.restart()} />
           </Match>
           <Match when={loadedPage()}>
             {(current) => (
@@ -240,6 +230,18 @@ export function DetailBidHistoryDialog(props: {
         </Switch>
       </div>
     </Dialog>
+  );
+}
+
+/** 抽屉里两类历史读取共用的失败提示与重试入口。 */
+export function HistoryReadError(props: { readonly onRetry: () => void }): JSX.Element {
+  return (
+    <AsyncState
+      kind="error"
+      variant="embedded"
+      title={t("data-error")}
+      retry={{ label: t("data-retry"), onRetry: () => props.onRetry() }}
+    />
   );
 }
 

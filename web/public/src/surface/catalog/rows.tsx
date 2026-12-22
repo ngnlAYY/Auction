@@ -169,8 +169,44 @@ export function BidHistoryParticipant(props: {
   );
 }
 
+/** 预览行与正式行共用的编号与装备名单元格。 */
+export function CatalogIdentityCells(props: { readonly row: CatalogRow }): JSX.Element {
+  const hiddenColumns = useCatalogHiddenColumns();
+  return (
+    <>
+      <td hidden={hiddenColumns.code()} data-label={t("catalog-code")}>
+        {/* 编号只作标识；进入详情走整行点击或操作栏的查看入口。 */}
+        <span class="public-auction-catalog__code ui-code">{props.row.code}</span>
+      </td>
+      <td
+        class="public-auction-catalog__name"
+        hidden={hiddenColumns.item()}
+        data-label={t("catalog-item")}
+      >
+        <CatalogEquipmentName name={props.row.name} gameEquipmentUrl={props.row.gameEquipmentUrl} />
+      </td>
+    </>
+  );
+}
+
+/** 预览行与正式行共用的状态单元格。 */
+export function CatalogStatusCell(props: { readonly status: string }): JSX.Element {
+  const hiddenColumns = useCatalogHiddenColumns();
+  const statusLabel = createValueMemo(() => lotStatusLabel(props.status));
+  const statusTone = createValueMemo(() => lotStatusTone(props.status));
+  return (
+    <td
+      class="public-auction-catalog__status"
+      hidden={hiddenColumns.status()}
+      data-label={t("catalog-status")}
+    >
+      <span class={badgeClass(statusTone())}>{statusLabel()}</span>
+    </td>
+  );
+}
+
 /** 装备列仅展示名称，保持单行截断并直接导航真实装备 URL。 */
-export function CatalogEquipmentName(props: {
+function CatalogEquipmentName(props: {
   readonly name: string;
   readonly gameEquipmentUrl: string;
 }): JSX.Element {
@@ -259,8 +295,6 @@ export function PreviewCatalogRow(props: { readonly row: CatalogRow }): JSX.Elem
     () => props.row,
     () => false,
   );
-  const statusLabel = createValueMemo(() => lotStatusLabel(props.row.status));
-  const statusTone = createValueMemo(() => lotStatusTone(props.row.status));
   return (
     <tr
       data-detail-open={detail.active() ? "true" : undefined}
@@ -269,17 +303,7 @@ export function PreviewCatalogRow(props: { readonly row: CatalogRow }): JSX.Elem
       onClick={(event) => detail.click(event)}
       onKeyDown={(event) => detail.keydown(event)}
     >
-      <td hidden={hiddenColumns.code()} data-label={t("catalog-code")}>
-        {/* 编号只作标识；进入详情走整行点击或操作栏的查看入口。 */}
-        <span class="public-auction-catalog__code ui-code">{props.row.code}</span>
-      </td>
-      <td
-        class="public-auction-catalog__name"
-        hidden={hiddenColumns.item()}
-        data-label={t("catalog-item")}
-      >
-        <CatalogEquipmentName name={props.row.name} gameEquipmentUrl={props.row.gameEquipmentUrl} />
-      </td>
+      <CatalogIdentityCells row={props.row} />
       <CatalogEquipmentCells row={props.row} />
       <td
         class="public-auction-catalog__amount public-auction-catalog__number"
@@ -302,13 +326,7 @@ export function PreviewCatalogRow(props: { readonly row: CatalogRow }): JSX.Elem
       >
         <span class="public-auction-countdown--none">{t("value-empty")}</span>
       </td>
-      <td
-        class="public-auction-catalog__status"
-        hidden={hiddenColumns.status()}
-        data-label={t("catalog-status")}
-      >
-        <span class={badgeClass(statusTone())}>{statusLabel()}</span>
-      </td>
+      <CatalogStatusCell status={props.row.status} />
       <td
         class="public-auction-catalog__actions"
         hidden={hiddenColumns.actions()}

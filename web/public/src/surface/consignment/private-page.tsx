@@ -4,7 +4,7 @@ import "../../../assets/consignment.css";
 import "../../../assets/consignment-account.css";
 
 import type { ListingViewV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
-import { Link } from "@auction/web-shared/router";
+import { Link, type RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { PageHeader, type PageHeaderBack } from "@auction/web-shared/ui/components/page-header";
@@ -13,7 +13,7 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch, useContext } from "solid-js";
 
-import type { ConsignmentPrivateError } from "../../api/consignment-private";
+import { type ConsignmentPrivateError, validConsignmentUuid } from "../../api/consignment-private";
 import { PublicCommandIdentityContext } from "../commands/pending";
 import { PublicCommandOwnerContext, PublicSessionResourceContext } from "../index";
 import { loginHrefForCurrentLocation } from "../session";
@@ -66,6 +66,60 @@ export function PrivateNotFound(props: {
       title={props.title}
       action={{ label: props.label, href: props.href }}
     />
+  );
+}
+
+/** 本人挂单读取 404 时的不存在态去处。 */
+export function listingNotFoundTarget() {
+  return {
+    title: t("consignment-not-found"),
+    href: "/consignment/me",
+    label: t("consignment-mine"),
+  };
+}
+
+/** 子页（寄件指引、重新上架）返回所属挂单详情；地址非法时退回本人列表。 */
+export function listingSubpageBack(listingId: string | null): PageHeaderBack {
+  return listingId === null
+    ? listingListBack()
+    : { label: t("consignment-detail"), href: ownedConsignmentHref(listingId) };
+}
+
+function listingListBack(): PageHeaderBack {
+  return { label: t("consignment-mine"), href: "/consignment/me" };
+}
+
+/**
+ * 按地址中的挂单 ID 装配本人单挂单页：ID 先经规范 UUID 校验，非法值不发起请求；
+ * 路由参数变化即重建内容。
+ */
+export function OwnedListingPage(props: {
+  readonly params: RoutePageProps["params"];
+  readonly title: string;
+  /** 页头返回链接；缺省返回本人列表。 */
+  readonly back?: (listingId: string | null) => PageHeaderBack;
+  readonly children: (userId: string, listingId: string, canUse: () => boolean) => JSX.Element;
+}): JSX.Element {
+  const listingId = () => {
+    const value = props.params.listing_id ?? "";
+    return validConsignmentUuid(value) ? value : null;
+  };
+  return (
+    <PrivateConsignmentPage
+      title={props.title}
+      heading
+      back={props.back?.(listingId()) ?? listingListBack()}
+    >
+      {(userId, canUse) => (
+        <Show
+          when={listingId()}
+          keyed
+          fallback={<PrivateNotFound {...listingNotFoundTarget()} />}
+        >
+          {(id) => props.children(userId, id, canUse)}
+        </Show>
+      )}
+    </PrivateConsignmentPage>
   );
 }
 

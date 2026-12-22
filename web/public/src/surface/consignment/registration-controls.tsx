@@ -1,6 +1,7 @@
 // 登记页的页头、模式选择卡、共用表单字段与能力提示，账户登记与免登录登记共用。
 
 import type { ConsignmentStatus, ListingMode } from "@auction/contracts/dto/public/consignment";
+import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link } from "@auction/web-shared/router";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
@@ -11,7 +12,7 @@ import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Match, Show, Switch } from "solid-js";
+import { For, Match, onCleanup, Show, Switch } from "solid-js";
 
 import { CONSIGNMENT_NOTE_MAX_BYTES, normalizeSafeNote } from "../../api/consignment-note";
 import type { ConsignmentCapability } from "./capability";
@@ -19,7 +20,12 @@ import { consignmentWorldLabel } from "./filters";
 import { listingModeKey } from "./labels";
 import { FeeQuote, LoginPrompt } from "./private-page";
 import { ConsignmentEmpty } from "./read-view";
-import { formatFeeRatePercent, type RegistrationEquipment } from "./registration-input";
+import {
+  formatFeeRatePercent,
+  listingPrice,
+  type RegistrationEquipment,
+  registrationEquipment,
+} from "./registration-input";
 
 /** 登记页顶部导航与开放世界说明。 */
 export function RegistrationHeader(props: {
@@ -308,6 +314,96 @@ export function AllowOffersField(props: {
         <span>{t("consignment-allow-offers-label")}</span>
       </label>
       <p class="ui-field__hint">{t("consignment-allow-offers-hint")}</p>
+    </div>
+  );
+}
+
+/**
+ * 一次登记的链接、标价与备注草稿及其解析结果。链接含读取 key：清除时连原生输入框一起清空，
+ * 卸载时必清。在组件体内调用。
+ */
+export function createListingDraft(status: () => ConsignmentStatus | null) {
+  const url = createCell("");
+  const price = createCell("");
+  const note = createCell("");
+  let input: HTMLInputElement | null = null;
+  const clearUrl = () => {
+    url.set("");
+    if (input !== null) input.value = "";
+  };
+  onCleanup(clearUrl);
+  const equipment = createValueMemo(() => registrationEquipment(url()));
+  const amount = createValueMemo(() =>
+    listingPrice(price(), status()?.min_price, status()?.max_price),
+  );
+  const availableWorld = createValueMemo(() => {
+    const world = equipment()?.world_id;
+    return world !== undefined && status()?.registration_worlds.includes(world) === true;
+  });
+  const parsedNote = createValueMemo(() => normalizeSafeNote(note(), CONSIGNMENT_NOTE_MAX_BYTES));
+  return {
+    url,
+    price,
+    note,
+    equipment,
+    amount,
+    availableWorld,
+    parsedNote,
+    inputRef(element: HTMLInputElement): void {
+      input = element;
+    },
+    /** 提交已受理：链接与备注不再保留。 */
+    clearSubmitted(): void {
+      clearUrl();
+      note.set("");
+    },
+  };
+}
+
+/** 草稿对应的链接、标价与备注三个字段；`idPrefix` 区分账户登记与免登录登记的控件 ID。 */
+export function ListingDraftFields(props: {
+  readonly idPrefix: "owned" | "direct";
+  readonly draft: ReturnType<typeof createListingDraft>;
+  readonly quote: { readonly fee: number; readonly net: number } | null;
+}): JSX.Element {
+  return (
+    <>
+      <EquipmentUrlField
+        id={`${props.idPrefix}-equipment-url`}
+        value={props.draft.url()}
+        equipment={props.draft.equipment()}
+        availableWorld={props.draft.availableWorld()}
+        onInput={props.draft.url.set}
+        inputRef={props.draft.inputRef}
+      />
+      <PriceField
+        id={`${props.idPrefix}-asking-price`}
+        value={props.draft.price()}
+        amount={props.draft.amount()}
+        quote={props.quote}
+        onInput={props.draft.price.set}
+      />
+      <NoteField
+        id={`${props.idPrefix}-listing-note`}
+        value={props.draft.note()}
+        onInput={props.draft.note.set}
+      />
+    </>
+  );
+}
+
+/** 表单末尾的来源说明与提交按钮。 */
+export function RegistrationFooter(props: { readonly disabled: boolean }): JSX.Element {
+  return (
+    <div class="public-consignment-register__footer">
+      <p class="public-consignment-register__disclosure">{t("consignment-source-disclosure")}</p>
+      <button
+        class="ui-button ui-button--primary ui-button--block public-consignment-register__submit"
+        type="submit"
+        disabled={props.disabled}
+      >
+        {t("consignment-submit")}
+      </button>
     </div>
   );
 }

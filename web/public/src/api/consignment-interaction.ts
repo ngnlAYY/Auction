@@ -44,6 +44,7 @@ import {
 } from "./consignment-note";
 import {
   type ConsignmentPrivateError,
+  rejectUnbound,
   requestPrivateConsignment,
   requestSessionlessConsignment,
   validConsignmentUuid,
@@ -113,6 +114,14 @@ const INTERACTION_REJECTIONS: Readonly<Record<string, number>> = {
   equipment_committed: 409,
 };
 
+/** 正文解码失败的本地拒绝：命令 ID 本身不合法时报 ID，否则报调用方指定的正文错误码。 */
+function invalidRequest(
+  commandId: string,
+  code = "invalid_listing_request",
+): ConsignmentPrivateError {
+  return { status: 400, code: validConsignmentUuid(commandId) ? code : "invalid_command_id" };
+}
+
 /** 不变量 1、6：本地未派发或完整错误信封中的已知互动拒绝才允许结束一次写尝试；503 仅当 funding_unavailable 可结案。 */
 export function interactionWriteRejected(error: ConsignmentPrivateError): boolean {
   return (
@@ -132,14 +141,7 @@ export async function updateListingDetails(
 ): Promise<Result<UpdateListingDetailsResponse, ConsignmentPrivateError>> {
   if (!validConsignmentUuid(listingId)) return err({ status: 400, code: "invalid_listing_id" });
   const decoded = decode(UpdateListingDetailsRequestSchema, command);
-  if (!decoded.ok) {
-    return err({
-      status: 400,
-      code: validConsignmentUuid(command.command_id)
-        ? "invalid_listing_request"
-        : "invalid_command_id",
-    });
-  }
+  if (!decoded.ok) return err(invalidRequest(command.command_id));
   if (
     typeof decoded.value.note === "string" &&
     !normalizeSafeNote(decoded.value.note, CONSIGNMENT_NOTE_MAX_BYTES).ok
@@ -155,10 +157,11 @@ export async function updateListingDetails(
     signal,
     DETAILS_RECEIPT_INTEGERS,
   );
-  return result.ok &&
-    (result.value.command_id !== decoded.value.command_id || result.value.listing_id !== listingId)
-    ? err({ status: 200, code: "invalid_response" })
-    : result;
+  return rejectUnbound(
+    result,
+    200,
+    (value) => value.command_id !== decoded.value.command_id || value.listing_id !== listingId,
+  );
 }
 
 /** 读取指定挂单下对当前查看方（匿名访客或已登录账号）可见的留言线程。 */
@@ -189,9 +192,7 @@ export async function fetchListingComments(
           signal,
           [],
         );
-  return result.ok && result.value.listing_id !== listingId
-    ? err({ status: 200, code: "invalid_response" })
-    : result;
+  return rejectUnbound(result, 200, (value) => value.listing_id !== listingId);
 }
 
 /** 实名买家或匿名访客留言，或卖家回复指定线程。 */
@@ -204,14 +205,7 @@ export async function createListingComment(
 ): Promise<Result<CreateCommentResponse, ConsignmentPrivateError>> {
   if (!validConsignmentUuid(listingId)) return err({ status: 400, code: "invalid_listing_id" });
   const decoded = decode(CreateCommentRequestSchema, command);
-  if (!decoded.ok) {
-    return err({
-      status: 400,
-      code: validConsignmentUuid(command.command_id)
-        ? "invalid_listing_request"
-        : "invalid_command_id",
-    });
-  }
+  if (!decoded.ok) return err(invalidRequest(command.command_id));
   const normalized = normalizeSafeNote(decoded.value.body, CONSIGNMENT_NOTE_MAX_BYTES);
   if (!normalized.ok || normalized.value === null) {
     return err({ status: 400, code: "invalid_listing_request" });
@@ -261,10 +255,11 @@ export async function createListingComment(
           signal,
           SCHEMA_VERSION_INTEGERS,
         );
-  return result.ok &&
-    (result.value.command_id !== decoded.value.command_id || result.value.listing_id !== listingId)
-    ? err({ status: 201, code: "invalid_response" })
-    : result;
+  return rejectUnbound(
+    result,
+    201,
+    (value) => value.command_id !== decoded.value.command_id || value.listing_id !== listingId,
+  );
 }
 
 /** 读取指定挂单下对当前用户可见的砍价列表。 */
@@ -283,9 +278,7 @@ export async function fetchListingOffers(
     signal,
     OFFER_INTEGERS.map((path) => ["data", "offers", null, ...path]),
   );
-  return result.ok && result.value.listing_id !== listingId
-    ? err({ status: 200, code: "invalid_response" })
-    : result;
+  return rejectUnbound(result, 200, (value) => value.listing_id !== listingId);
 }
 
 /** 读取本人收到与发出的全部砍价记录。 */
@@ -317,12 +310,7 @@ export async function createListingOffer(
 ): Promise<Result<CreateOfferResponse, ConsignmentPrivateError>> {
   if (!validConsignmentUuid(listingId)) return err({ status: 400, code: "invalid_listing_id" });
   const decoded = decode(CreateOfferRequestSchema, command);
-  if (!decoded.ok) {
-    return err({
-      status: 400,
-      code: validConsignmentUuid(command.command_id) ? "invalid_price" : "invalid_command_id",
-    });
-  }
+  if (!decoded.ok) return err(invalidRequest(command.command_id, "invalid_price"));
   if (typeof decoded.value.note === "string") {
     const normalized = normalizeSafeNote(decoded.value.note, CONSIGNMENT_NOTE_MAX_BYTES);
     if (!normalized.ok) return err({ status: 400, code: "invalid_listing_request" });
@@ -336,12 +324,42 @@ export async function createListingOffer(
     signal,
     CREATE_OFFER_RECEIPT_INTEGERS,
   );
-  return result.ok &&
-    (result.value.command_id !== decoded.value.command_id ||
-      result.value.listing_id !== listingId ||
-      result.value.offered_price !== decoded.value.offered_price)
-    ? err({ status: 201, code: "invalid_response" })
-    : result;
+  return rejectUnbound(
+    result,
+    201,
+    (value) =>
+      value.command_id !== decoded.value.command_id ||
+      value.listing_id !== listingId ||
+      value.offered_price !== decoded.value.offered_price,
+  );
+}
+
+/** 撤回与拒绝同形：回执须绑定本次动作、命令与砍价记录。 */
+async function requestOfferTransition(
+  userId: string,
+  offerId: string,
+  action: "withdraw" | "reject",
+  body: OfferActionRequest | RejectOfferRequest,
+  signal: AbortSignal,
+  onSessionGuardRejected: (() => void) | undefined,
+): Promise<Result<OfferTransitionResponse, ConsignmentPrivateError>> {
+  const result = await requestPrivateConsignment(
+    userId,
+    `${OFFERS_V2}/${offerId}/${action}`,
+    { method: "POST", body, onSessionGuardRejected },
+    200,
+    OfferTransitionResponseSchema,
+    signal,
+    SCHEMA_VERSION_INTEGERS,
+  );
+  return rejectUnbound(
+    result,
+    200,
+    (value) =>
+      value.operation !== `${action}_offer` ||
+      value.command_id !== body.command_id ||
+      value.offer_id !== offerId,
+  );
 }
 
 export async function withdrawListingOffer(
@@ -354,21 +372,14 @@ export async function withdrawListingOffer(
   if (!validConsignmentUuid(offerId)) return err({ status: 400, code: "invalid_listing_id" });
   const decoded = decode(OfferActionRequestSchema, command);
   if (!decoded.ok) return err({ status: 400, code: "invalid_command_id" });
-  const result = await requestPrivateConsignment(
+  return requestOfferTransition(
     userId,
-    `${OFFERS_V2}/${offerId}/withdraw`,
-    { method: "POST", body: decoded.value, onSessionGuardRejected },
-    200,
-    OfferTransitionResponseSchema,
+    offerId,
+    "withdraw",
+    decoded.value,
     signal,
-    SCHEMA_VERSION_INTEGERS,
+    onSessionGuardRejected,
   );
-  return result.ok &&
-    (result.value.operation !== "withdraw_offer" ||
-      result.value.command_id !== decoded.value.command_id ||
-      result.value.offer_id !== offerId)
-    ? err({ status: 200, code: "invalid_response" })
-    : result;
 }
 
 /** 卖家拒绝待决砍价（可选附带拒绝理由）。 */
@@ -381,14 +392,7 @@ export async function rejectListingOffer(
 ): Promise<Result<OfferTransitionResponse, ConsignmentPrivateError>> {
   if (!validConsignmentUuid(offerId)) return err({ status: 400, code: "invalid_listing_id" });
   const decoded = decode(RejectOfferRequestSchema, command);
-  if (!decoded.ok) {
-    return err({
-      status: 400,
-      code: validConsignmentUuid(command.command_id)
-        ? "invalid_listing_request"
-        : "invalid_command_id",
-    });
-  }
+  if (!decoded.ok) return err(invalidRequest(command.command_id));
   if (typeof decoded.value.decision_note === "string") {
     const normalized = normalizeSafeNote(
       decoded.value.decision_note,
@@ -396,21 +400,14 @@ export async function rejectListingOffer(
     );
     if (!normalized.ok) return err({ status: 400, code: "invalid_listing_request" });
   }
-  const result = await requestPrivateConsignment(
+  return requestOfferTransition(
     userId,
-    `${OFFERS_V2}/${offerId}/reject`,
-    { method: "POST", body: decoded.value, onSessionGuardRejected },
-    200,
-    OfferTransitionResponseSchema,
+    offerId,
+    "reject",
+    decoded.value,
     signal,
-    SCHEMA_VERSION_INTEGERS,
+    onSessionGuardRejected,
   );
-  return result.ok &&
-    (result.value.operation !== "reject_offer" ||
-      result.value.command_id !== decoded.value.command_id ||
-      result.value.offer_id !== offerId)
-    ? err({ status: 200, code: "invalid_response" })
-    : result;
 }
 
 /** 卖家同意待决砍价（寄售生成 Sale 合同，非寄售转已接受）。 */
@@ -433,10 +430,11 @@ export async function acceptListingOffer(
     signal,
     ACCEPT_OFFER_RECEIPT_INTEGERS,
   );
-  return result.ok &&
-    (result.value.command_id !== decoded.value.command_id || result.value.offer_id !== offerId)
-    ? err({ status: 200, code: "invalid_response" })
-    : result;
+  return rejectUnbound(
+    result,
+    200,
+    (value) => value.command_id !== decoded.value.command_id || value.offer_id !== offerId,
+  );
 }
 
 /** 读取本人寄售 MM 互动通知偏好与管理员全局总开关状态。 */
@@ -463,14 +461,7 @@ export async function updateConsignmentNotificationPreference(
   onSessionGuardRejected?: () => void,
 ): Promise<Result<ConsignmentNotificationPreferenceResponse, ConsignmentPrivateError>> {
   const decoded = decode(UpdateConsignmentNotificationPreferenceRequestSchema, command);
-  if (!decoded.ok) {
-    return err({
-      status: 400,
-      code: validConsignmentUuid(command.command_id)
-        ? "invalid_listing_request"
-        : "invalid_command_id",
-    });
-  }
+  if (!decoded.ok) return err(invalidRequest(command.command_id));
   return requestPrivateConsignment(
     userId,
     NOTIFICATION_PREF_V2,

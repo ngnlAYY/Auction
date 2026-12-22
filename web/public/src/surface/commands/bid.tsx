@@ -5,8 +5,9 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { onSettled, Show, useContext } from "solid-js";
+import { Show, useContext } from "solid-js";
 
+import { BidFormActions, createSettledFocus, FormError } from "./form";
 import {
   AmountHint,
   type BidConfirmCommand,
@@ -121,17 +122,7 @@ function bidForm(input: () => BidFormInput): JSX.Element {
   };
   // 说明文字为空（如已有代理授权）时不渲染说明节点，按钮也不引用它。
   const showBlockedReason = () => blocked() && blockedReason() !== "";
-  let amountInput: HTMLInputElement | undefined;
-  // ref 回调按渲染 effect 运行，不能在其中创建 onSettled；聚焦放在组件体内，晚于 ref 赋值执行。
-  const saveAmountInput = (element: HTMLInputElement) => {
-    amountInput = element;
-  };
-  onSettled(() => {
-    amountInput?.focus();
-  });
-  const refocusAmount = () => {
-    amountInput?.focus();
-  };
+  const amountFocus = createSettledFocus();
 
   return (
     <form
@@ -162,12 +153,12 @@ function bidForm(input: () => BidFormInput): JSX.Element {
           const value = parseBidUnits(amount());
           if (value === null) {
             validation.set(t("bid-invalid-amount"));
-            refocusAmount();
+            amountFocus.focus();
             return;
           }
           if (value < current.nextBid) {
             validation.set(t("bid-below-minimum", { price: formatCreditAmount(current.nextBid) }));
-            refocusAmount();
+            amountFocus.focus();
             return;
           }
           currentCommand.begin(value.toString(), (commandId) => ({
@@ -208,7 +199,7 @@ function bidForm(input: () => BidFormInput): JSX.Element {
                 }
                 disabled={blocked()}
                 value={amount()}
-                ref={saveAmountInput}
+                ref={amountFocus.ref}
                 onInput={(event) => {
                   amount.set(event.currentTarget.value);
                   if (validation.peek() !== null) {
@@ -266,37 +257,16 @@ function bidForm(input: () => BidFormInput): JSX.Element {
           {blockedReason()}
         </p>
       </Show>
-      <Show when={validation() !== null}>
-        <p id="public-bid-error" class="ui-field-message ui-field-message--error" role="alert">
-          {validation()}
-        </p>
-      </Show>
-      <div class="ui-dialog__actions">
-        <button
-          class="ui-button"
-          type="button"
-          onClick={() => {
-            if (command().confirmation() !== null) {
-              command().cancelConfirmation();
-            } else {
-              input().onClose();
-            }
-          }}
-        >
-          {confirming() ? t("bid-confirm-back") : t("dialog-cancel")}
-        </button>
-        <button
-          class="ui-button ui-button--primary"
-          type="submit"
-          // 用 Enter 提交金额后输入框被确认面板替换；确认视图的首选焦点是确认按钮，
-          // 而不是弹窗右上角的关闭按钮。编辑态的首选焦点仍是金额框。
-          autofocus={confirming()}
-          disabled={submitDisabled()}
-          aria-describedby={bidSubmitDescriptionIds(confirming(), showBlockedReason())}
-        >
-          {confirming() ? t("bid-confirm-submit") : t("bid-submit")}
-        </button>
-      </div>
+      <FormError id="public-bid-error" message={validation()} />
+      <BidFormActions
+        command={command()}
+        confirming={confirming()}
+        backLabel={confirming() ? t("bid-confirm-back") : t("dialog-cancel")}
+        submitLabel={confirming() ? t("bid-confirm-submit") : t("bid-submit")}
+        disabled={submitDisabled()}
+        describedBy={bidSubmitDescriptionIds(confirming(), showBlockedReason())}
+        onClose={() => input().onClose()}
+      />
     </form>
   );
 }

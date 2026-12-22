@@ -8,16 +8,15 @@ import {
 import { ListingWorldSchema } from "@auction/contracts/dto/public/consignment/states";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link } from "@auction/web-shared/router";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Match, Show, Switch } from "solid-js";
+import { Show } from "solid-js";
 
 import { fetchOwnedOrders, type OwnedOrderQuery } from "../../api/consignment-orders";
 import { useClearFiltersWithFocus } from "../filter-focus";
-import { commitScopedPublicPageSize } from "../pagination/preferences";
+import { AccountList } from "./account-list";
 import { AccountFilterBar, FilterSelect } from "./filter-controls";
 import { consignmentWorldLabel } from "./filters";
 import {
@@ -28,9 +27,7 @@ import {
   orderStateKey,
 } from "./order-labels";
 import { useOwnedOrderQuery } from "./order-query";
-import { ConsignmentPager } from "./pager";
-import { PrivateConsignmentPage, PrivateReadError } from "./private-page";
-import { ConsignmentListEmpty } from "./read-view";
+import { PrivateConsignmentPage } from "./private-page";
 import { useConsignmentRefresh } from "./refresh";
 import { createResultResource } from "./result-resource";
 
@@ -66,70 +63,22 @@ function OwnedOrders(props: {
   });
 
   return (
-    <Switch>
-      <Match when={query() === null}>
-        <AsyncState
-          kind="error"
-          title={t("history-filter-settings")}
-          detail=""
-          retry={{ label: t("filter-clear"), onRetry: location.clear }}
-        />
-      </Match>
-      <Match when={query()}>
-        {(filter) => (
-          <>
-            <OrderFilter query={filter()} onChange={location.push} onClear={clearFilters} />
-            <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
-              <Match when={read.error()}>
-                {(error) => <PrivateReadError error={error()} retry={read.restart} />}
-              </Match>
-              <Match when={read.value()}>
-                {(page) => (
-                  <>
-                    <Show
-                      when={page().items.length > 0}
-                      fallback={
-                        <ConsignmentListEmpty
-                          noneTitle={t("consignment-order-empty-unfiltered")}
-                          filteredTitle={t("consignment-order-empty")}
-                          onClearFilters={hasOrderFilters(filter()) ? clearFilters : null}
-                        />
-                      }
-                    >
-                      {/* 共享样式对行列表用 list-style: none 去掉标记，Safari 会因此丢掉列表语义，
-                          必须显式补 role="list"（Biome 的 redundant-role 规则不覆盖该场景）。 */}
-                      {/* biome-ignore lint/a11y/noRedundantRoles: list-style:none 使 Safari 丢失列表语义，显式 role 是必要的 */}
-                      <ul class="public-consignment-account__rows" role="list">
-                        <For each={page().items} keyed={(item) => item.contract_id}>
-                          {(order) => <OrderRow order={order()} />}
-                        </For>
-                      </ul>
-                    </Show>
-                    <ConsignmentPager
-                      label={t("consignment-orders")}
-                      page={filter().page}
-                      pageSize={filter().pageSize}
-                      total={page().total}
-                      onPage={(page) => location.push({ ...filter(), page })}
-                      onClamp={(page) => location.replace({ ...filter(), page })}
-                      onSize={(pageSize) =>
-                        commitScopedPublicPageSize(
-                          pageSize,
-                          filter().pageSize,
-                          "order_page_size",
-                          "consignment-orders",
-                          (size) => location.push({ ...filter(), page: 1, pageSize: size }),
-                        )
-                      }
-                    />
-                  </>
-                )}
-              </Match>
-            </Switch>
-          </>
-        )}
-      </Match>
-    </Switch>
+    <AccountList
+      location={location}
+      read={read}
+      label={t("consignment-orders")}
+      pageSizeKey="order_page_size"
+      pageSizeScope="consignment-orders"
+      noneTitle={t("consignment-order-empty-unfiltered")}
+      filteredTitle={t("consignment-order-empty")}
+      filtered={hasOrderFilters}
+      onClearFilters={clearFilters}
+      filterBar={(filter) => (
+        <OrderFilter query={filter()} onChange={location.push} onClear={clearFilters} />
+      )}
+      itemKey={(item) => item.contract_id}
+      row={(order) => <OrderRow order={order()} />}
+    />
   );
 }
 

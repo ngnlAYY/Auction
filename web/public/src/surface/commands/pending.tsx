@@ -133,38 +133,16 @@ export function AmountHint(props: {
   );
 }
 
-/** 竞价命令失败的本地化文案：先匹配竞价/代理业务码与 401 会话过期规则，未命中走共享
- * 基础层（`baseApiErrorMessage` 的传输/通用码），最后落到竞价通用兜底。 */
+/** 竞价命令失败的本地化文案：先匹配竞价业务码，其余走两类命令共用的映射。 */
 export function bidErrorMessage(error: CommandError, minimum: number): string {
   switch (error.code) {
     case "invalid_amount":
       return t("bid-invalid-amount");
     case "bid_too_low":
       return t("bid-below-minimum", { price: formatCreditAmount(minimum) });
-    case "unauthenticated":
-      return t("command-login-required");
-    case "not_found":
-      return t("command-not-found");
-    case "bidder_ineligible":
-      return t("bid-ineligible");
-    case "already_leading":
-      return t("bid-already-leading");
-    case "active_proxy_exists":
-      return t("proxy-active-exists");
-    case "invalid_policy":
-      return t("proxy-invalid-policy");
-    case "auction_not_open":
-      return t("bid-unavailable");
-    case "command_conflict":
-      return t("command-conflict");
     default:
-      if (error.status === 401) {
-        return t("command-session-expired");
-      }
+      return commandErrorMessage(error, "bid-error");
   }
-  return (
-    baseApiErrorMessage(error.code, (kind) => baseErrorMessage(kind, "bid-error")) ?? t("bid-error")
-  );
 }
 
 /** 代理授权命令失败的本地化文案；映射顺序与 `bidErrorMessage` 相同。 */
@@ -175,16 +153,6 @@ export function proxyErrorMessage(error: CommandError, minimum: number): string 
       return t("proxy-invalid-amount");
     case "bid_too_low":
       return t("proxy-below-minimum", { price: formatCreditAmount(minimum) });
-    case "unauthenticated":
-      return t("command-login-required");
-    case "not_found":
-      return t("command-not-found");
-    case "bidder_ineligible":
-      return t("bid-ineligible");
-    case "already_leading":
-      return t("bid-already-leading");
-    case "active_proxy_exists":
-      return t("proxy-active-exists");
     case "proxy_authorization_not_active":
       return t("proxy-authorization-not-active");
     case "proxy_maximum_not_lower":
@@ -199,6 +167,25 @@ export function proxyErrorMessage(error: CommandError, minimum: number): string 
       return t("proxy-disabled-error");
     case "proxy_slow_final":
       return t("proxy-slow-final-error");
+    default:
+      return commandErrorMessage(error, "proxy-command-error");
+  }
+}
+
+/** 竞价与代理共用的业务码与 401 会话过期规则，未命中走共享基础层
+ * （`baseApiErrorMessage` 的传输/通用码），最后落到调用方的通用兜底。 */
+function commandErrorMessage(error: CommandError, fallbackKey: string): string {
+  switch (error.code) {
+    case "unauthenticated":
+      return t("command-login-required");
+    case "not_found":
+      return t("command-not-found");
+    case "bidder_ineligible":
+      return t("bid-ineligible");
+    case "already_leading":
+      return t("bid-already-leading");
+    case "active_proxy_exists":
+      return t("proxy-active-exists");
     case "invalid_policy":
       return t("proxy-invalid-policy");
     case "auction_not_open":
@@ -211,8 +198,7 @@ export function proxyErrorMessage(error: CommandError, minimum: number): string 
       }
   }
   return (
-    baseApiErrorMessage(error.code, (kind) => baseErrorMessage(kind, "proxy-command-error")) ??
-    t("proxy-command-error")
+    baseApiErrorMessage(error.code, (kind) => baseErrorMessage(kind, fallbackKey)) ?? t(fallbackKey)
   );
 }
 
