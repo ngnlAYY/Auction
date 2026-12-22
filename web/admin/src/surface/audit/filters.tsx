@@ -10,14 +10,19 @@ import type { JSX } from "@solidjs/web";
 import { type Accessor, createEffect, For, Show, untrack } from "solid-js";
 
 import { type AdminAuditFilter, adminAuditFilterDefault } from "../../api/audit";
-import { QueryFilterInput, QueryFilterSelect } from "../realtime/filters";
+import {
+  filterValueErrorValues,
+  filterValueFromText,
+  filterValueInputValue,
+  filterValueText,
+} from "../realtime/filter-field";
+import { QueryFilterInput, QueryFilterSelect } from "../realtime/filters/fields";
 import {
   AUDIT_ADVANCED_FIELDS,
   AUDIT_PRIMARY_FIELDS,
   type AuditField,
   type AuditFilterState,
   auditFieldChoices,
-  auditFieldIndex,
   auditFieldNames,
   auditFieldNormalize,
   auditFilterStateDefault,
@@ -25,10 +30,6 @@ import {
   auditFilterStateFromFilter,
   auditFilterStatePrepare,
   auditFilterStateWithValue,
-  auditFilterValueErrorValues,
-  auditFilterValueInput,
-  auditFilterValueText,
-  auditTextFilter,
   auditTimeInput,
 } from "./filter-state";
 import { auditActorTypeLabel, auditResultLabel, auditSourceLabel } from "./labels";
@@ -42,14 +43,13 @@ export function AuditFilters(props: {
   const [draft, submitted] = useAuditFilterDraft(applied);
   const focusField = useFocusElementByIdAfterRender();
 
-  const advancedActive = createValueMemo(() =>
-    draft()
-      .values.slice(AUDIT_PRIMARY_FIELDS.length)
-      .some((value) => {
-        const text = auditFilterValueText(value);
-        return text === null || text !== "";
-      }),
-  );
+  const advancedActive = createValueMemo(() => {
+    const { values } = draft();
+    return AUDIT_ADVANCED_FIELDS.some((field) => {
+      const text = filterValueText(values[field]);
+      return text === null || text !== "";
+    });
+  });
 
   return (
     <form
@@ -127,11 +127,8 @@ function AuditFilterControl(props: {
   readonly draft: Cell<AuditFilterState>;
   readonly showErrors: boolean;
 }): JSX.Element {
-  // 字段与草稿下标在同一次响应式读取中计算；在组件体顶层读取 props 会冻结下标。
-  const value = createValueMemo(() => {
-    const index = auditFieldIndex(props.field);
-    return props.draft().values[index] ?? auditTextFilter("");
-  });
+  // 字段与草稿在同一次响应式读取中取值；在组件体顶层读取 props 会冻结字段。
+  const value = createValueMemo(() => props.draft().values[props.field]);
   const name = createValueMemo(() => auditFieldNames(props.field)[0]);
   const id = createValueMemo(() => auditFieldNames(props.field)[1]);
   const label = createValueMemo(() => auditFieldLabel(props.field));
@@ -147,17 +144,17 @@ function AuditFilterControl(props: {
     return values;
   });
   const inputValue = createValueMemo(() => {
-    const raw = auditFilterValueInput(value());
+    const raw = filterValueInputValue(value());
     return props.field === "from" || props.field === "to" ? auditTimeInput(raw) : raw;
   });
   const invalidDraft = createValueMemo(() => {
-    const text = auditFilterValueText(value());
+    const text = filterValueText(value());
     return props.showErrors && text !== null && auditFieldNormalize(props.field, text) === null;
   });
-  const errorValues = createValueMemo(() => auditFilterValueErrorValues(value(), invalidDraft()));
+  const errorValues = createValueMemo(() => filterValueErrorValues(value(), invalidDraft()));
   const onInput = (next: string): void => {
     props.draft.set(
-      auditFilterStateWithValue(props.draft.peek(), props.field, auditTextFilter(next)),
+      auditFilterStateWithValue(props.draft.peek(), props.field, filterValueFromText(next)),
     );
   };
 

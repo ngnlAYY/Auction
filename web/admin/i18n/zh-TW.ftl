@@ -558,7 +558,6 @@ admin-lots-proxy-maximum = 上限
 admin-lots-proxy-amount = 代理上限：{ $amount }
 admin-lots-proxy-status = 狀態
 admin-lots-proxy-status-active = 活躍
-admin-lots-proxy-status-final-fast = 快速收尾
 admin-lots-proxy-status-exhausted = 代理已耗盡
 admin-lots-proxy-status-frozen = 已凍結
 admin-lots-proxy-status-closed = 已關閉

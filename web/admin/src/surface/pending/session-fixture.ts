@@ -9,7 +9,6 @@ import { type PendingCommandHost, usePendingCommandHost } from ".";
 const SESSION: AdminSession = Object.freeze({
   actor: "fixture",
   csrfToken: "csrf-fixture",
-  csrf_token: "csrf-fixture",
   expiresAt: 4_000_000_000n,
   absoluteExpiresAt: 4_000_000_000n,
   serverTime: 1_800_000_000n,

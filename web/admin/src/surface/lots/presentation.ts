@@ -5,7 +5,7 @@ import { unreachable } from "@auction/web-shared/result";
 import { compareText, rustTrim } from "@auction/web-shared/text";
 import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 import { t } from "@auction/web-shared/ui/i18n";
-import { equipmentAttributesSource } from "../../api/lots";
+import { equipmentAttributesSource, jsonStringEnd } from "../../api/lots";
 import { tableValue } from "../label-table";
 import type { LotUpdateNotice } from "./state";
 
@@ -86,7 +86,6 @@ export function proxyModeLabel(mode: string): string {
 
 const PROXY_STATUS_LABELS: Readonly<Record<string, () => string>> = {
   active: () => t("admin-lots-proxy-status-active"),
-  final_fast: () => t("admin-lots-proxy-status-final-fast"),
   exhausted: () => t("admin-lots-proxy-status-exhausted"),
   frozen: () => t("admin-lots-proxy-status-frozen"),
   closed: () => t("admin-lots-proxy-status-closed"),
@@ -150,7 +149,8 @@ function prettyPrintedJson(text: string): string {
   while (index < text.length) {
     const character = text[index];
     if (character === '"') {
-      const end = jsonStringEnd(text, index);
+      const closed = jsonStringEnd(text, index);
+      const end = closed < 0 ? text.length : closed;
       output += text.slice(index, end);
       index = end;
       continue;
@@ -206,22 +206,6 @@ function nextNonWhitespace(text: string, start: number): number {
     index += 1;
   }
   return index;
-}
-
-function jsonStringEnd(text: string, start: number): number {
-  let index = start + 1;
-  while (index < text.length) {
-    const character = text[index];
-    if (character === "\\") {
-      index += 2;
-      continue;
-    }
-    if (character === '"') {
-      return index + 1;
-    }
-    index += 1;
-  }
-  return text.length;
 }
 
 // 拍品状态的语气：待开拍 warn，竞拍中与已成交 ok，流拍与撤拍中性。

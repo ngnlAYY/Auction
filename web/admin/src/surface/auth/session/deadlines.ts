@@ -49,8 +49,8 @@ export function sessionCheckDelay(
   return bounded;
 }
 
-/** Rust `f64::max`：任一参数为 NaN 时取另一个。 */
-function f64Max(left: number, right: number): number {
+/** Rust `f64::max`：任一参数为 NaN 时取另一个；`Math.max` 会把另一方也变成 NaN。 */
+export function f64Max(left: number, right: number): number {
   if (Number.isNaN(left)) {
     return right;
   }

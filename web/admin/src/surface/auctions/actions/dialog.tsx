@@ -25,14 +25,11 @@ import { FieldError, useFocusField } from "../../validation";
 import {
   closeEditDraft,
   closeMatchingDraft,
-  DraftFeedback,
+  DraftDialogFooter,
   type DraftRead,
-  DraftRefreshButton,
   type DraftWriteFeedback,
-  draftReadIsReady,
-  draftReadRetryAfterClose,
-  draftReadVersionChanged,
   observeDraftWrite,
+  useDraftWriteState,
 } from "../editor";
 import { currentTimeMillis } from "../presentation";
 import { type AuctionDrafts, requireAuctionDrafts } from ".";
@@ -259,28 +256,15 @@ export function AdminAuctionActionDialog(props: AdminAuctionActionDialogProps): 
         const target = createValueMemo(() => draft().target);
         const auctionId = createValueMemo(() => target().auctionId);
         const entity = createValueMemo(() => `auction:${auctionId()}`);
-        const busy = createValueMemo(() => owner.isBusy(entity()));
-        const blocked = createValueMemo(() => owner.contains(entity()));
-        const failure = createValueMemo(() => feedback());
-        const conflict = createValueMemo(() => {
-          if (blocked()) {
-            return false;
-          }
-          return (
-            failure()?.staleWrite === true ||
-            draftReadVersionChanged(props.read, target().stateVersion, props.latestVersion)
-          );
+        const state = useDraftWriteState({
+          owner,
+          entity,
+          read: () => props.read,
+          openedVersion: () => target().stateVersion,
+          latestVersion: () => props.latestVersion,
+          feedback,
         });
-        const canSubmit = createValueMemo(
-          () =>
-            draftReadIsReady(props.read) &&
-            !blocked() &&
-            !conflict() &&
-            props.latestVersion === target().stateVersion,
-        );
-        const retryAfterClose = createValueMemo(() =>
-          draftReadRetryAfterClose(props.read, conflict()),
-        );
+        const { busy, blocked, conflict, canSubmit, retryAfterClose } = state;
         const reasonId = createValueMemo(() => `action-reason-${auctionId()}`);
         const hintId = createValueMemo(() => `${reasonId()}-hint`);
         const errorId = createValueMemo(() => `${reasonId()}-error`);
@@ -385,43 +369,16 @@ export function AdminAuctionActionDialog(props: AdminAuctionActionDialogProps): 
                 </p>
                 <FieldError id={errorId()} message={issueMessage()} />
               </Show>
-              <Show when={!blocked()}>
-                <DraftFeedback
-                  conflict={conflict()}
-                  read={props.read}
-                  failure={failure()?.displayCode ?? null}
-                />
-              </Show>
-              <div class="ui-dialog__actions">
-                <Show when={!conflict()}>
-                  <button
-                    class="ui-button"
-                    type="button"
-                    disabled={busy()}
-                    autofocus={!requiresReason()}
-                    onClick={onClose}
-                  >
-                    {t("admin-auctions-action-close")}
-                  </button>
-                </Show>
-                <Show when={!blocked()}>
-                  <DraftRefreshButton
-                    read={props.read}
-                    conflict={conflict()}
-                    reload={props.reloadGeneration}
-                    onClose={onClose}
-                  />
-                </Show>
-                <Show when={!conflict() && (!blocked() || busy())}>
-                  <button
-                    class={lifecycleActionButtonClass(action())}
-                    type="submit"
-                    disabled={!canSubmit()}
-                  >
-                    {busy() ? t("admin-action-working") : lifecycleActionSubmitLabel(action())}
-                  </button>
-                </Show>
-              </div>
+              <DraftDialogFooter
+                state={state}
+                read={props.read}
+                reload={props.reloadGeneration}
+                closeLabel={t("admin-auctions-action-close")}
+                closeAutofocus={!requiresReason()}
+                onClose={onClose}
+                submitClass={lifecycleActionButtonClass(action())}
+                submitLabel={lifecycleActionSubmitLabel(action())}
+              />
             </form>
             <Show when={blocked() && !busy()}>
               <PendingCommandPanel owner={owner} />

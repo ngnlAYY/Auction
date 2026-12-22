@@ -12,9 +12,15 @@ import type { AdminUser, AdminUserPage, AdminUserStatusFilter } from "../../api/
 import { FilterEmptyState } from "../filter-empty";
 import { AdminPager, type AdminPagination } from "../pagination";
 import type { AdminActionFeedback } from "../presentation";
-import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "../sort";
+import { parseUsersStatus } from "../query/users";
+import {
+  compareNumber,
+  MobileSortControl,
+  SortableTh,
+  type SortDirection,
+  sortRows,
+} from "../sort";
 import { useFocusField } from "../validation";
-import { parseStatusFilter, statusFilterValue } from "./dialogs";
 import {
   searchNameIssue,
   UserFieldError,
@@ -91,9 +97,9 @@ export function AdminUserFilters(props: AdminUserFiltersProps): JSX.Element {
             id="user-status-filter"
             class="ui-input ui-input--select"
             name="status"
-            value={statusFilterValue(status())}
+            value={status()}
             onChange={(event) => {
-              props.onStatusChange(parseStatusFilter(event.currentTarget.value));
+              props.onStatusChange(parseUsersStatus(event.currentTarget.value));
             }}
           >
             <option value="all">{t("admin-users-status-all")}</option>
@@ -318,11 +324,7 @@ function sortUsers(users: AdminUser[], column: string, direction: SortDirection)
       case "status":
         return compareText(left.status, right.status);
       case "blacklist_count":
-        return left.blacklist_count === right.blacklist_count
-          ? 0
-          : left.blacklist_count < right.blacklist_count
-            ? -1
-            : 1;
+        return compareNumber(left.blacklist_count, right.blacklist_count);
       case "created_at":
         return compareText(left.created_at, right.created_at);
       default:

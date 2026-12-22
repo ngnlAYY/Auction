@@ -19,18 +19,14 @@ import {
   type RealtimeFailure,
   type RealtimeFailurePage,
 } from "../../api/realtime";
+import { ActionFeedbackNotice } from "../action-feedback";
 import { useAdminSessionHost } from "../auth/shell";
 import { AdminPager, useAdminPageWithState, useAdminPagination } from "../pagination";
 import { PendingCommandsContext } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
 import { createCommandReload, usePendingCommands } from "../pending/sources";
 import { AutoPollControls, useAutoPoll } from "../poll";
-import {
-  type AdminActionFeedback,
-  adminActionFeedbackIsSuccess,
-  adminActionFeedbackMessage,
-  adminApiErrorMessage,
-} from "../presentation";
+import { type AdminActionFeedback, adminApiErrorMessage } from "../presentation";
 import {
   realtimeQueryEventFiltered,
   realtimeQueryEventPageRequest,
@@ -490,16 +486,7 @@ function pageWithCopy(): JSX.Element {
           </Show>
           <Show when={notice()}>
             {(feedback) => (
-              <p
-                class={
-                  adminActionFeedbackIsSuccess(feedback())
-                    ? "ui-field-message ui-field-message--success"
-                    : "ui-field-message ui-field-message--error"
-                }
-                role={adminActionFeedbackIsSuccess(feedback()) ? "status" : "alert"}
-              >
-                {adminActionFeedbackMessage(feedback(), t("realtime-replay-success"))}
-              </p>
+              <ActionFeedbackNotice feedback={feedback()} success={t("realtime-replay-success")} />
             )}
           </Show>
           <Show when={failureAllowed()}>

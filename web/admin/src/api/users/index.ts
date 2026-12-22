@@ -47,7 +47,7 @@ export type {
 } from "./types";
 
 /** 状态筛选的线上取值；`all` 返回 null。 */
-function adminUserStatusFilterAsQuery(
+export function adminUserStatusFilterAsQuery(
   status: AdminUserStatusFilter,
 ): "active" | "blacklisted" | null {
   switch (status) {

@@ -499,7 +499,6 @@ admin-lots-proxy-maximum = Maximum
 admin-lots-proxy-amount = Proxy max: { $amount }
 admin-lots-proxy-status = Status
 admin-lots-proxy-status-active = Active
-admin-lots-proxy-status-final-fast = Final fast
 admin-lots-proxy-status-exhausted = Proxy exhausted
 admin-lots-proxy-status-frozen = Frozen
 admin-lots-proxy-status-closed = Closed

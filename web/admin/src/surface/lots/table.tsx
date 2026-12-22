@@ -14,7 +14,13 @@ import { For, Show } from "solid-js";
 import type { AdminLot, AdminLotPage } from "../../api/lots";
 import { AdminIntakeForm } from "../intake";
 import { AdminPager, type AdminPagination } from "../pagination";
-import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "../sort";
+import {
+  compareNumber,
+  MobileSortControl,
+  SortableTh,
+  type SortDirection,
+  sortRows,
+} from "../sort";
 import type { LotEdit } from "./edit";
 import { AdminProxyHistory } from "./proxy";
 import { AdminLotRow } from "./row";
@@ -173,27 +179,17 @@ function sortLots(lots: AdminLot[], column: string, direction: SortDirection): v
   sortRows(lots, column, direction, (left, right, sortColumn) => {
     switch (sortColumn) {
       case "code":
-        return compareInteger(left.lot_number, right.lot_number);
+        return compareNumber(left.lot_number, right.lot_number);
       case "status":
         return compareText(left.status, right.status);
       case "start_price":
-        return compareInteger(left.start_price, right.start_price);
+        return compareNumber(left.start_price, right.start_price);
       case "current_price":
-        return compareInteger(left.current_price, right.current_price);
+        return compareNumber(left.current_price, right.current_price);
       default:
         return 0;
     }
   });
-}
-
-function compareInteger(left: number, right: number): number {
-  if (left < right) {
-    return -1;
-  }
-  if (left > right) {
-    return 1;
-  }
-  return 0;
 }
 
 function AdminLotMobileSort(props: {

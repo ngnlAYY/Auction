@@ -31,6 +31,7 @@ import type { AdminSessionHost } from "./session";
 import { type PreparedJsonCommand, prepareJsonCommandOnce } from "./transport";
 import { parseRustUuid, rustUuidIsNil } from "./uuid";
 import {
+  isJsonObject,
   MAX_JSON_SAFE_INTEGER,
   validAdminTime,
   validOptionalText,
@@ -244,7 +245,8 @@ function skipJsonWhitespace(text: string, start: number): number {
   return index;
 }
 
-function jsonStringEnd(text: string, start: number): number {
+/** `start` 处字符串字面量的结束下标（不含）；起点不是引号或未闭合时返回 -1。 */
+export function jsonStringEnd(text: string, start: number): number {
   if (text[start] !== '"') {
     return -1;
   }
@@ -265,11 +267,6 @@ function jsonStringEnd(text: string, start: number): number {
 
 /** 修改动作的固定字符串；命令重试必须沿用第一次提交时的值。 */
 export type AdminLotUpdateAction = "withdraw" | "set_start_price";
-
-/** `AdminLotUpdateAction::as_str` 的线上取值；写命令直接复用该字符串。 */
-function adminLotUpdateActionAsStr(action: AdminLotUpdateAction): string {
-  return action;
-}
 
 /** 拉取 auction 下的 lot 安全投影；拍卖与 lot 必须来自同一数据库快照。 */
 export async function fetchAdminLots(
@@ -465,10 +462,6 @@ function validOptionalUuid(value: string | null): boolean {
   return value === null || validUuid(value);
 }
 
-function isJsonObject(value: unknown): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** 构造并固定一次写命令；同一 `command_id` 的所有重试发送同一份正文。 */
 function prepareAdminLotUpdate(
   commandId: string,
@@ -479,7 +472,7 @@ function prepareAdminLotUpdate(
   const command: AdminLotUpdateRequest = {
     command_id: commandId,
     expected_state_version: expectedStateVersion,
-    action: adminLotUpdateActionAsStr(action),
+    action,
   };
   // Rust 在 `start_price = None` 时省略该键；不能发送显式 undefined。
   if (startPrice !== null) {

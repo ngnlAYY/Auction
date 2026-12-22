@@ -558,7 +558,6 @@ admin-lots-proxy-maximum = 최대 금액
 admin-lots-proxy-amount = 자동 입찰 상한: { $amount }
 admin-lots-proxy-status = 상태
 admin-lots-proxy-status-active = 활성
-admin-lots-proxy-status-final-fast = 빠른 마감
 admin-lots-proxy-status-exhausted = 자동 입찰 소진
 admin-lots-proxy-status-frozen = 동결됨
 admin-lots-proxy-status-closed = 종료됨

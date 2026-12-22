@@ -2,14 +2,14 @@
 // 两端共用分组导航骨架（概览 / 拍卖运营 / 系统），桌面外壳负责品牌与收起。
 
 import type { AdminPendingCountsResponse } from "@auction/contracts/dto/admin/alerts";
-import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo } from "@auction/web-shared/reactive/memo";
 import type { TaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
 import type { RouteMatch } from "@auction/web-shared/router/pattern";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createContext, Show, useContext } from "solid-js";
+import { createContext, For, Show, useContext } from "solid-js";
 
 import { ADMIN_ROUTES } from "../../router/route";
 
@@ -92,6 +92,90 @@ type AdminNavName =
   | "AboutContent"
   | "Audit";
 
+/** 带待办徽标的计数字段。 */
+type PendingCountField =
+  | "active_alerts"
+  | "delivery_manual_reconcile"
+  | "recovery_confirmation"
+  | "settlement_returns"
+  | "feedback_open";
+
+interface NavigationEntry {
+  readonly to: AdminNavName;
+  readonly icon: string;
+  readonly label: () => string;
+  readonly pending?: PendingCountField;
+}
+
+/** 分组与组内顺序即显示顺序。 */
+const NAV_GROUPS: readonly {
+  readonly title: () => string;
+  readonly links: readonly NavigationEntry[];
+}[] = [
+  {
+    title: () => t("console-nav-overview"),
+    links: [
+      { to: "Dashboard", icon: "grid", label: () => t("nav-dashboard") },
+      { to: "Alerts", icon: "bell", label: () => t("nav-alerts"), pending: "active_alerts" },
+    ],
+  },
+  {
+    title: () => t("console-nav-auction-ops"),
+    links: [
+      { to: "Auctions", icon: "gavel", label: () => t("nav-auctions") },
+      // Admin 会话和当前状态读取未提供寄售开关，认证后的历史入口保持可用。
+      { to: "Consignment", icon: "file", label: () => t("consignment-admin-title") },
+      {
+        to: "Deliveries",
+        icon: "send",
+        label: () => t("nav-deliveries"),
+        pending: "delivery_manual_reconcile",
+      },
+      {
+        to: "Settlement",
+        icon: "check",
+        label: () => t("nav-settlement"),
+        pending: "recovery_confirmation",
+      },
+      {
+        to: "SettlementReturns",
+        icon: "return",
+        label: () => t("nav-settlement-returns"),
+        pending: "settlement_returns",
+      },
+      { to: "Mails", icon: "inbox", label: () => t("nav-mails") },
+      { to: "Users", icon: "users", label: () => t("nav-users") },
+      { to: "Cookies", icon: "cookie", label: () => t("nav-cookies") },
+      { to: "Renames", icon: "edit", label: () => t("nav-renames") },
+      { to: "PlayerSupport", icon: "message", label: () => t("nav-support") },
+      {
+        to: "Feedback",
+        icon: "feedback",
+        label: () => t("nav-feedback"),
+        pending: "feedback_open",
+      },
+    ],
+  },
+  {
+    title: () => t("console-nav-system"),
+    links: [
+      { to: "Outbox", icon: "send", label: () => t("page-outbox-title") },
+      { to: "Config", icon: "settings", label: () => t("nav-config") },
+      { to: "RulesContent", icon: "file", label: () => t("page-rules-content-title") },
+      { to: "AboutContent", icon: "file", label: () => t("page-about-title") },
+      { to: "Audit", icon: "shield", label: () => t("nav-audit") },
+    ],
+  },
+];
+
+/** 没有徽标字段或计数尚未取得时为 0，不显示徽标。 */
+function pendingCount(
+  counts: AdminPendingCountsResponse | null,
+  field: PendingCountField | undefined,
+): number {
+  return field === undefined ? 0 : (counts?.[field] ?? 0);
+}
+
 /** 子页面归属的侧栏分区：lot 列表属于拍卖场次，寄售子页面归属寄售市场，投递详情属于投递队列，退件案件属于结算退件。 */
 function navTarget(route: RouteMatch): string | null {
   if (route.kind === "not-found") {
@@ -163,150 +247,26 @@ export function NavigationLinks(props: { readonly currentRoute: RouteMatch }): J
     }
     return result.value;
   });
-  const alertsCount = createValueMemo(() => counts()?.active_alerts ?? 0);
-  const deliveriesCount = createValueMemo(() => counts()?.delivery_manual_reconcile ?? 0);
-  const settlementCount = createValueMemo(() => counts()?.recovery_confirmation ?? 0);
-  const returnsCount = createValueMemo(() => counts()?.settlement_returns ?? 0);
-  const feedbackCount = createValueMemo(() => counts()?.feedback_open ?? 0);
-
   return (
     <div class="console-nav">
-      <div class="console-nav__group">
-        <div class="console-nav__head">{t("console-nav-overview")}</div>
-        <NavigationLink
-          to="Dashboard"
-          icon="grid"
-          label={t("nav-dashboard")}
-          currentRoute={props.currentRoute}
-          count={0}
-        />
-        <NavigationLink
-          to="Alerts"
-          icon="bell"
-          label={t("nav-alerts")}
-          currentRoute={props.currentRoute}
-          count={alertsCount()}
-        />
-      </div>
-      <div class="console-nav__group">
-        <div class="console-nav__head">{t("console-nav-auction-ops")}</div>
-        <NavigationLink
-          to="Auctions"
-          icon="gavel"
-          label={t("nav-auctions")}
-          currentRoute={props.currentRoute}
-          count={0}
-        />
-        {/* Admin 会话和当前状态读取未提供寄售开关，认证后的历史入口保持可用。 */}
-        <NavigationLink
-          to="Consignment"
-          icon="file"
-          label={t("consignment-admin-title")}
-          currentRoute={props.currentRoute}
-          count={0}
-        />
-        <NavigationLink
-          to="Deliveries"
-          icon="send"
-          label={t("nav-deliveries")}
-          currentRoute={props.currentRoute}
-          count={deliveriesCount()}
-        />
-        <NavigationLink
-          to="Settlement"
-          icon="check"
-          label={t("nav-settlement")}
-          currentRoute={props.currentRoute}
-          count={settlementCount()}
-        />
-        <NavigationLink
-          to="SettlementReturns"
-          icon="return"
-          label={t("nav-settlement-returns")}
-          currentRoute={props.currentRoute}
-          count={returnsCount()}
-        />
-        <NavigationLink
-          to="Mails"
-          icon="inbox"
-          label={t("nav-mails")}
-          currentRoute={props.currentRoute}
-          count={0}
-        />
-        <NavigationLink
-          to="Users"
-          icon="users"
-          label={t("nav-users")}
-          currentRoute={props.currentRoute}
-          count={0}
-        />
-        <NavigationLink
-          to="Cookies"
-          icon="cookie"
-          label={t("nav-cookies")}
-          currentRoute={props.currentRoute}
-          count={0}
-        />
-        <NavigationLink
-          to="Renames"
-          icon="edit"
-          label={t("nav-renames")}
-          currentRoute={props.currentRoute}
-          count={0}
-        />
-        <NavigationLink
-          to="PlayerSupport"
-          icon="message"
-          label={t("nav-support")}
-          currentRoute={props.currentRoute}
-          count={0}
-        />
-        <NavigationLink
-          to="Feedback"
-          icon="feedback"
-          label={t("nav-feedback")}
-          currentRoute={props.currentRoute}
-          count={feedbackCount()}
-        />
-      </div>
-      <div class="console-nav__group">
-        <div class="console-nav__head">{t("console-nav-system")}</div>
-        <NavigationLink
-          to="Outbox"
-          icon="send"
-          label={t("page-outbox-title")}
-          currentRoute={props.currentRoute}
-          count={0}
-        />
-        <NavigationLink
-          to="Config"
-          icon="settings"
-          label={t("nav-config")}
-          currentRoute={props.currentRoute}
-          count={0}
-        />
-        <NavigationLink
-          to="RulesContent"
-          icon="file"
-          label={t("page-rules-content-title")}
-          currentRoute={props.currentRoute}
-          count={0}
-        />
-        <NavigationLink
-          to="AboutContent"
-          icon="file"
-          label={t("page-about-title")}
-          currentRoute={props.currentRoute}
-          count={0}
-        />
-        <NavigationLink
-          to="Audit"
-          icon="shield"
-          label={t("nav-audit")}
-          currentRoute={props.currentRoute}
-          count={0}
-        />
-      </div>
+      <For each={NAV_GROUPS} keyed={false}>
+        {(group) => (
+          <div class="console-nav__group">
+            <div class="console-nav__head">{group().title()}</div>
+            <For each={group().links} keyed={false}>
+              {(entry) => (
+                <NavigationLink
+                  to={entry().to}
+                  icon={entry().icon}
+                  label={entry().label()}
+                  currentRoute={props.currentRoute}
+                  count={pendingCount(counts(), entry().pending)}
+                />
+              )}
+            </For>
+          </div>
+        )}
+      </For>
     </div>
   );
 }

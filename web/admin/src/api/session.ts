@@ -39,13 +39,10 @@ export interface AdminSessionWriteReview {
 
 /**
  * Admin 会话的进程内快照；服务端时刻保留完整纳秒，接收时间用单调时钟。
- * 内部字段用小驼峰；`csrf_token` 是照搬回执字段名的兼容别名，两处取值相同。
  */
 export interface AdminSession {
   readonly actor: string;
   readonly csrfToken: string;
-  /** @deprecated 兼容按回执字段名书写的调用方；新代码使用 `csrfToken`。 */
-  readonly csrf_token: string;
   readonly expiresAt: bigint;
   readonly absoluteExpiresAt: bigint;
   readonly serverTime: bigint;
@@ -487,7 +484,6 @@ function decodeAdminSessionResponse(body: string): Result<AdminSession, string> 
   return ok({
     actor: data.actor,
     csrfToken: data.csrf_token,
-    csrf_token: data.csrf_token,
     expiresAt,
     absoluteExpiresAt,
     serverTime,

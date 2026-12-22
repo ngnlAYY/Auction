@@ -12,7 +12,6 @@ function activitySession(idleSeconds: number, absoluteSeconds: number) {
   return {
     actor: "operator",
     csrfToken: "test-csrf",
-    csrf_token: "test-csrf",
     expiresAt: SERVER_TIME + BigInt(idleSeconds) * SECOND_NANOS,
     absoluteExpiresAt: SERVER_TIME + BigInt(absoluteSeconds) * SECOND_NANOS,
     serverTime: SERVER_TIME,

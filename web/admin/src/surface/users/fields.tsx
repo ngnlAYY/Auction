@@ -1,6 +1,6 @@
 // Admin 用户字段校验与字段级错误展示。
 
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { hasControlCharacter, utf8ByteLength } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
@@ -66,7 +66,7 @@ export function manualKeyIssue(value: string): UserFieldIssue | null {
     return "required";
   }
   const bytes = utf8ByteLength(value);
-  return bytes < 32 || bytes > 256 || /\p{Cc}/u.test(value) ? "manual_key" : null;
+  return bytes < 32 || bytes > 256 || hasControlCharacter(value) ? "manual_key" : null;
 }
 
 /** 拉黑理由与用户名使用同一套必填安全文本规则，上限为 1024 字节。 */

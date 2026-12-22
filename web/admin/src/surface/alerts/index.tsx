@@ -12,18 +12,15 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch } from "solid-js";
 
-import { type AdminAlertPage, fetchAdminAlerts } from "../../api/alerts";
+import { fetchAdminAlerts } from "../../api/alerts";
+import { ActionFeedbackNotice } from "../action-feedback";
 import { useAdminSessionHost } from "../auth/shell";
+import { SelectField } from "../fields";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { PendingCommandsContext } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
-import {
-  type AdminActionFeedback,
-  adminActionFeedbackIsSuccess,
-  adminActionFeedbackMessage,
-  adminApiErrorMessage,
-} from "../presentation";
+import { type AdminActionFeedback, adminApiErrorMessage } from "../presentation";
 import {
   type AlertsQuery,
   alertStatusChoice,
@@ -31,14 +28,10 @@ import {
   alertsQueryFiltered,
   useAlertsQueryState,
 } from "../query/alerts";
+import { useSectionReads } from "../section-reads";
 import { useAlertReasonDraft } from "./reason";
 import { AlertTable } from "./table";
 import { WebhookTable } from "./webhooks";
-
-type AlertsView =
-  | { readonly kind: "loading" }
-  | { readonly kind: "error"; readonly code: string }
-  | { readonly kind: "ready"; readonly page: AdminAlertPage };
 
 export function page(): JSX.Element {
   const host = useAdminSessionHost();
@@ -67,24 +60,7 @@ export function page(): JSX.Element {
       }
     },
   );
-  const view = createValueMemo((): AlertsView => {
-    const current = alerts();
-    if (current === null) {
-      return { kind: "loading" };
-    }
-    if (!current.ok) {
-      return { kind: "error", code: current.error };
-    }
-    return { kind: "ready", page: current.value };
-  });
-  const errorView = createValueMemo((): { readonly code: string } | null => {
-    const current = view();
-    return current.kind === "error" ? current : null;
-  });
-  const readyView = createValueMemo((): { readonly page: AdminAlertPage } | null => {
-    const current = view();
-    return current.kind === "ready" ? current : null;
-  });
+  const { page: ready, error } = useSectionReads(alerts, createValueMemo);
   const statusQuery = query;
 
   return (
@@ -97,42 +73,31 @@ export function page(): JSX.Element {
         />
         <PendingCommandPanel owner={pending} />
         <div class="ui-toolbar admin-alert-console__filters">
-          <label class="ui-field">
-            <span class="ui-field__label">{t("alert-console-status")}</span>
-            <select
-              id="alert-console-status"
-              class="ui-input ui-input--select"
-              value={queryState().status}
-              onChange={(event) => {
-                // 未知值不改变筛选；切换筛选回到第一页，避免落在不存在的深页。
-                const status = alertStatusChoice(event.currentTarget.value);
-                if (status !== null) {
-                  statusQuery.push({ status, page: 1n });
-                }
-              }}
-            >
-              <option value="active">{t("alert-console-status-active")}</option>
-              <option value="resolved">{t("alert-console-status-resolved")}</option>
-              <option value="all">{t("alert-console-status-all")}</option>
-            </select>
-          </label>
+          <SelectField
+            id="alert-console-status"
+            label={t("alert-console-status")}
+            value={queryState().status}
+            options={[
+              ["active", t("alert-console-status-active")],
+              ["resolved", t("alert-console-status-resolved")],
+              ["all", t("alert-console-status-all")],
+            ]}
+            onChange={(value) => {
+              // 未知值不改变筛选；切换筛选回到第一页，避免落在不存在的深页。
+              const status = alertStatusChoice(value);
+              if (status !== null) {
+                statusQuery.push({ status, page: 1n });
+              }
+            }}
+          />
         </div>
         <Show when={notice()}>
           {(feedback) => (
-            <p
-              class={
-                adminActionFeedbackIsSuccess(feedback())
-                  ? "ui-field-message ui-field-message--success"
-                  : "ui-field-message ui-field-message--error"
-              }
-              role={adminActionFeedbackIsSuccess(feedback()) ? "status" : "alert"}
-            >
-              {adminActionFeedbackMessage(feedback(), t("alert-console-action-ok"))}
-            </p>
+            <ActionFeedbackNotice feedback={feedback()} success={t("alert-console-action-ok")} />
           )}
         </Show>
         <Switch fallback={<AsyncState kind="loading" title={t("alert-console-loading")} />}>
-          <Match when={errorView()}>
+          <Match when={error()}>
             {(failure) => (
               <AsyncState
                 kind="error"
@@ -141,11 +106,11 @@ export function page(): JSX.Element {
               />
             )}
           </Match>
-          <Match when={readyView()}>
+          <Match when={ready()}>
             {(current) => (
               <>
                 <AlertTable
-                  page={current().page}
+                  page={current()}
                   reason={reason}
                   notice={notice}
                   refresh={refresh}
@@ -155,9 +120,9 @@ export function page(): JSX.Element {
                 />
                 <AdminPager
                   pagination={pagination}
-                  page={current().page.page}
-                  pageSize={current().page.page_size}
-                  total={current().page.total}
+                  page={current().page}
+                  pageSize={current().page_size}
+                  total={current().total}
                   label={t("page-alerts-title")}
                   onPageChange={(nextPage) => {
                     const next = { ...queryState(), page: BigInt(nextPage) };

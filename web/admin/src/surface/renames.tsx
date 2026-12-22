@@ -8,7 +8,7 @@ import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err } from "@auction/web-shared/result";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { ConfirmActions, Dialog } from "@auction/web-shared/ui/components/dialog";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
@@ -37,7 +37,7 @@ import {
 import { type AdminActionFeedback, adminApiErrorMessage } from "./presentation";
 import { renamesQueryFiltered, useRenamesQueryState } from "./query/renames";
 import { useSectionReads } from "./section-reads";
-import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "./sort";
+import { MobileSortControl, SortableHeaders, type SortDirection, sortRows } from "./sort";
 import { userCommandEntity } from "./users";
 
 /** 加载并展示改名历史安全投影；名称筛选与排序跟地址栏双向同步。 */
@@ -235,27 +235,18 @@ export function page(): JSX.Element {
                   to: rename().previous_username,
                 })}
               </p>
-              <div class="ui-dialog__actions">
-                <button
-                  class="ui-button"
-                  type="button"
-                  disabled={
-                    pending.anyBusy() || pending.contains(userCommandEntity(rename().user_id))
-                  }
-                  onClick={confirmRevert}
-                >
-                  {t("admin-users-action-confirm")}
-                </button>
-                <button
-                  class="ui-button"
-                  type="button"
-                  autofocus={true}
-                  disabled={pending.anyBusy()}
-                  onClick={() => selected.set(null)}
-                >
-                  {t("admin-renames-cancel")}
-                </button>
-              </div>
+              <ConfirmActions
+                cancelLabel={t("admin-renames-cancel")}
+                cancelDisabled={pending.anyBusy()}
+                autofocusCancel={true}
+                onCancel={() => selected.set(null)}
+                confirmLabel={t("admin-users-action-confirm")}
+                tone="default"
+                confirmDisabled={
+                  pending.anyBusy() || pending.contains(userCommandEntity(rename().user_id))
+                }
+                onConfirm={confirmRevert}
+              />
             </Dialog>
           )}
         </Show>
@@ -303,31 +294,9 @@ function RenameTable(props: {
           <TableColumns layout="admin-renames" widths={[21, 21, 9, 20, 20, 9]} />
           <thead>
             <tr>
-              <SortableTh
-                column="previous"
-                label={t("admin-renames-previous")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="next"
-                label={t("admin-renames-next")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="actor"
-                label={t("admin-renames-actor")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="created"
-                label={t("admin-renames-created")}
-                active={props.sort}
+              <SortableHeaders
+                columns={sortColumns()}
+                sort={props.sort}
                 direction={props.direction}
                 onSort={props.onSortChange}
               />
