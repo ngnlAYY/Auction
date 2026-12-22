@@ -7,13 +7,17 @@ use std::{
 };
 
 use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
+use auction_application::external_metrics::{MailBudget, MailPhase};
 use auction_application::mail::{
     MailScanCheckpoint, MailScanCheckpointKey, MailScanCheckpointStore, MailScanEvent,
-    MailScanObserver, MailScanStream, MailScanWatermark,
+    MailScanObserver, MailScanOutcome, MailScanReason, MailScanShadow, MailScanStream,
+    MailScanWatermark, compare_mail_scan_mids, numeric_mail_scan_id,
 };
 use auction_time::Timestamp;
 
-use super::{CachedReadScan, CachedSentBaseline, CachedSentScan, MoogleMailSender};
+use super::proof::check_deadline;
+use super::{CachedScan, CachedSentBaseline, MoogleMailSender};
+use crate::clients::mooglemail::parser::{MoogleMailSentSummary, MoogleMailSummary};
 use crate::clients::mooglemail::scan_checkpoint::advance_scan_checkpoint;
 use crate::clients::mooglemail::{
     MoogleMailCookie, MoogleMailError, MoogleMailErrorCategory, MoogleMailWorld,
@@ -28,8 +32,8 @@ impl MoogleMailSender {
     pub(super) fn observe_budget(
         &self,
         world: MoogleMailWorld,
-        phase: auction_application::external_metrics::MailPhase,
-        budget: auction_application::external_metrics::MailBudget,
+        phase: MailPhase,
+        budget: MailBudget,
     ) {
         self.client.external_metrics().observe(
             auction_application::external_metrics::ExternalMetricsEvent::MailBudgetExhausted {
@@ -44,23 +48,15 @@ impl MoogleMailSender {
     pub(super) fn observe_budget_error(
         &self,
         world: MoogleMailWorld,
-        phase: auction_application::external_metrics::MailPhase,
+        phase: MailPhase,
         error: &MoogleMailError,
     ) {
         match error.category {
             MoogleMailErrorCategory::SentScanTimeout => {
-                self.observe_budget(
-                    world,
-                    phase,
-                    auction_application::external_metrics::MailBudget::Time,
-                );
+                self.observe_budget(world, phase, MailBudget::Time);
             }
             MoogleMailErrorCategory::SentScanPageLimit => {
-                self.observe_budget(
-                    world,
-                    phase,
-                    auction_application::external_metrics::MailBudget::Pages,
-                );
+                self.observe_budget(world, phase, MailBudget::Pages);
             }
             _ => {}
         }
@@ -169,6 +165,66 @@ impl MoogleMailSender {
         self.scan_observer.observe(world.as_str(), event);
     }
 
+    /// 扫描途中的截止检查；耗尽时先记预算指标，再返回原错误。
+    pub(super) fn check_scan_deadline(
+        &self,
+        deadline: tokio::time::Instant,
+        world: MoogleMailWorld,
+        phase: MailPhase,
+    ) -> Result<(), MoogleMailError> {
+        check_deadline(deadline, world)
+            .inspect_err(|error| self.observe_budget_error(world, phase, error))
+    }
+
+    pub(super) fn observe_prefix(
+        &self,
+        world: MoogleMailWorld,
+        stream: MailScanStream,
+        outcome: MailScanOutcome,
+        reason: Option<MailScanReason>,
+    ) {
+        self.observe_scan(world, MailScanEvent::Prefix { stream, outcome, reason });
+    }
+
+    pub(super) fn observe_verification(
+        &self,
+        world: MoogleMailWorld,
+        stream: MailScanStream,
+        outcome: MailScanOutcome,
+        reason: MailScanReason,
+    ) {
+        self.observe_scan(world, MailScanEvent::Verification { stream, outcome, reason });
+    }
+
+    /// 影子比较完整枚举与前缀在锚点之后的新增 MID；差异告警由调用方按流记录。
+    pub(super) fn observe_shadow<'a>(
+        &self,
+        world: MoogleMailWorld,
+        stream: MailScanStream,
+        anchor_mail_id: &str,
+        legacy: impl Iterator<Item = &'a str>,
+        candidate: impl Iterator<Item = &'a str>,
+    ) -> MailScanShadow {
+        let anchor = numeric_mail_scan_id(anchor_mail_id);
+        let newer = |mail_id: &str| {
+            anchor.is_none_or(|anchor| {
+                numeric_mail_scan_id(mail_id).is_some_and(|value| value > anchor)
+            })
+        };
+        let legacy = legacy.filter(|mail_id| newer(mail_id)).map(str::to_owned).collect();
+        let candidate = candidate.filter(|mail_id| newer(mail_id)).map(str::to_owned).collect();
+        let shadow = compare_mail_scan_mids(&legacy, &candidate);
+        self.observe_scan(
+            world,
+            MailScanEvent::Shadow {
+                stream,
+                outcome: MailScanOutcome::Complete,
+                mid_sets_equal: shadow.is_match(),
+            },
+        );
+        shadow
+    }
+
     /// 注入持久检查点；未注入时行为与只有进程内水位一致。
     pub fn with_mail_scan_checkpoint_store(
         mut self,
@@ -228,57 +284,45 @@ impl MoogleMailSender {
         }
     }
 
-    /// 重启后的首次 Sent 发送前加载持久检查点；已有有效内存条目时不覆盖。
-    pub(super) async fn ensure_sent_scan_checkpoint(
-        &self,
-        cookie: &MoogleMailCookie,
-        world: MoogleMailWorld,
-    ) {
-        if self.sent_scan_checkpoint(cookie, world).is_some() {
-            return;
-        }
-        let Some(checkpoint) = self.load_scan_checkpoint(cookie, world, MailScanStream::Sent).await
-        else {
-            return;
-        };
-        let Ok(scope) = self.client.current_sent_scope(cookie, world) else {
-            return;
-        };
-        let Ok(mut cache) = self.sent_scans.lock() else {
-            return;
-        };
-        let reuse_existing = cache.get(&world).is_some_and(|entry| {
-            entry.credential == cookie.observation_key()
-                && self.client.check_sent_scope(cookie, &entry.scope).is_ok()
-        });
-        if !reuse_existing {
-            cache.insert(
-                world,
-                CachedSentScan { credential: cookie.observation_key(), scope, checkpoint },
-            );
-        }
+    /// 缓存条目只在凭据一致、且（Sent）读取作用域仍有效时可沿用。
+    fn reusable_scan(&self, cookie: &MoogleMailCookie, entry: &CachedScan) -> bool {
+        entry.credential == cookie.observation_key()
+            && entry
+                .scope
+                .as_ref()
+                .is_none_or(|scope| self.client.check_sent_scope(cookie, scope).is_ok())
     }
 
-    /// Read Mail 维护轮加载持久检查点；它与投递游标完全独立。
-    pub(super) async fn ensure_read_scan_checkpoint(
+    /// 重启后的首次 Sent 发送前或 Read Mail 维护轮加载持久检查点；已有有效内存条目时不覆盖。
+    /// 两条流的水位彼此独立，Read Mail 水位也独立于投递游标。
+    pub(super) async fn ensure_scan_checkpoint(
         &self,
         cookie: &MoogleMailCookie,
         world: MoogleMailWorld,
+        stream: MailScanStream,
     ) {
-        if self.read_scan_checkpoint(cookie, world).is_some() {
+        if self.scan_checkpoint(cookie, world, stream).is_some() {
             return;
         }
-        let Some(checkpoint) =
-            self.load_scan_checkpoint(cookie, world, MailScanStream::ReadMail).await
-        else {
+        let Some(checkpoint) = self.load_scan_checkpoint(cookie, world, stream).await else {
             return;
         };
-        let Ok(mut cache) = self.read_scans.lock() else {
+        let scope = if stream == MailScanStream::Sent {
+            let Ok(scope) = self.client.current_sent_scope(cookie, world) else {
+                return;
+            };
+            Some(scope)
+        } else {
+            None
+        };
+        let Ok(mut cache) = self.scans.lock() else {
             return;
         };
-        if cache.get(&world).is_none_or(|entry| entry.credential != cookie.observation_key()) {
-            cache
-                .insert(world, CachedReadScan { credential: cookie.observation_key(), checkpoint });
+        if !cache.get(&(world, stream)).is_some_and(|entry| self.reusable_scan(cookie, entry)) {
+            cache.insert(
+                (world, stream),
+                CachedScan { credential: cookie.observation_key(), scope, checkpoint },
+            );
         }
     }
 
@@ -298,24 +342,12 @@ impl MoogleMailSender {
         };
         let writes = Arc::clone(&self.scan_checkpoint_writes);
         let _write = writes.lock().await;
-        let latest = match stream {
-            MailScanStream::Sent => self.sent_scans.lock().ok().and_then(|cache| {
-                cache
-                    .get(&world)
-                    .filter(|entry| {
-                        entry.credential == cookie.observation_key()
-                            && self.client.check_sent_scope(cookie, &entry.scope).is_ok()
-                    })
-                    .map(|entry| entry.checkpoint.clone())
-            }),
-            MailScanStream::ReadMail => self.read_scans.lock().ok().and_then(|cache| {
-                cache
-                    .get(&world)
-                    .filter(|entry| entry.credential == cookie.observation_key())
-                    .map(|entry| entry.checkpoint.clone())
-            }),
-            _ => None,
-        };
+        let latest = self.scans.lock().ok().and_then(|cache| {
+            cache
+                .get(&(world, stream))
+                .filter(|entry| self.reusable_scan(cookie, entry))
+                .map(|entry| entry.checkpoint.clone())
+        });
         let checkpoint = latest.as_ref().unwrap_or(checkpoint);
         if store.save(&key, checkpoint).await.is_err() {
             tracing::debug!(
@@ -326,92 +358,92 @@ impl MoogleMailSender {
         }
     }
 
-    /// 只有凭据与读取代次仍一致的水位才可用于下一轮前缀。
-    pub(crate) fn sent_scan_checkpoint(
+    /// 只有凭据与读取代次仍一致的水位才可用于下一轮前缀；Read Mail 水位只绑定凭据，
+    /// 维护观察轮次不携带 Sent 作用域。
+    pub(crate) fn scan_checkpoint(
         &self,
         cookie: &MoogleMailCookie,
         world: MoogleMailWorld,
+        stream: MailScanStream,
     ) -> Option<MailScanCheckpoint> {
+        let phase =
+            if stream == MailScanStream::Sent { "lock_sent_scan" } else { "lock_read_scan" };
         let cache = self
-            .sent_scans
+            .scans
             .lock()
             .inspect_err(|cause| {
                 safe_diagnostics::warn(
                     "mooglemail_scan",
-                    "lock_sent_scan",
+                    phase,
                     safe_diagnostics::project(cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
+                    scan_context(world),
                 );
             })
             .ok()?;
-        let entry = cache.get(&world)?;
+        let entry = cache.get(&(world, stream))?;
         (entry.credential == cookie.observation_key()
-            && self
-                .client
-                .check_sent_scope(cookie, &entry.scope)
-                .inspect_err(|cause| {
-                    safe_diagnostics::debug(
-                        "mooglemail_scan",
-                        "check_sent_scan_scope",
-                        safe_diagnostics::project(cause),
-                        DiagnosticContext {
-                            world: diagnostic_world(world.as_str()),
-                            ..Default::default()
-                        },
-                    );
-                })
-                .is_ok())
+            && entry.scope.as_ref().is_none_or(|scope| {
+                self.client
+                    .check_sent_scope(cookie, scope)
+                    .inspect_err(|cause| {
+                        safe_diagnostics::debug(
+                            "mooglemail_scan",
+                            "check_sent_scan_scope",
+                            safe_diagnostics::project(cause),
+                            scan_context(world),
+                        );
+                    })
+                    .is_ok()
+            }))
         .then(|| entry.checkpoint.clone())
     }
 
-    /// 记录 Sent 水位；`full` 才推进每日校验时间。水位缺失或作用域变化时只会回退完整扫描。
-    pub(crate) async fn remember_sent_scan(
+    /// 记录一条流的水位；`full` 才推进每日校验时间。水位缺失或作用域变化时只会回退完整扫描。
+    pub(crate) async fn remember_scan(
         &self,
         cookie: &MoogleMailCookie,
         world: MoogleMailWorld,
+        stream: MailScanStream,
         newest: Option<MailScanWatermark>,
         full: bool,
     ) {
-        let Ok(scope) = self.client.current_sent_scope(cookie, world).inspect_err(|cause| {
-            safe_diagnostics::debug(
-                "mooglemail_scan",
-                "read_sent_scan_scope",
-                safe_diagnostics::project(cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-        }) else {
-            return;
-        };
-        // 锁只覆盖内存水位更新；持久化必须在释放 guard 后执行。
-        let checkpoint = {
-            let Ok(mut cache) = self.sent_scans.lock().inspect_err(|cause| {
-                safe_diagnostics::warn(
+        let (scope, phase) = if stream == MailScanStream::Sent {
+            let Ok(scope) = self.client.current_sent_scope(cookie, world).inspect_err(|cause| {
+                safe_diagnostics::debug(
                     "mooglemail_scan",
-                    "lock_sent_scan_store",
+                    "read_sent_scan_scope",
                     safe_diagnostics::project(cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
+                    scan_context(world),
                 );
             }) else {
                 return;
             };
-            let previous = cache.get(&world).filter(|entry| {
-                entry.credential == cookie.observation_key()
-                    && self.client.check_sent_scope(cookie, &entry.scope).is_ok()
-            });
+            (Some(scope), "lock_sent_scan_store")
+        } else {
+            (None, "lock_read_scan_store")
+        };
+        // 锁只覆盖内存水位更新；持久化必须在释放 guard 后执行。
+        let checkpoint = {
+            let Ok(mut cache) = self.scans.lock().inspect_err(|cause| {
+                safe_diagnostics::warn(
+                    "mooglemail_scan",
+                    phase,
+                    safe_diagnostics::project(cause),
+                    scan_context(world),
+                );
+            }) else {
+                return;
+            };
+            let previous =
+                cache.get(&(world, stream)).filter(|entry| self.reusable_scan(cookie, entry));
             let checkpoint = advance_scan_checkpoint(
                 previous.map(|entry| &entry.checkpoint),
                 newest,
                 full.then(Timestamp::now),
             );
             cache.insert(
-                world,
-                CachedSentScan {
+                (world, stream),
+                CachedScan {
                     credential: cookie.observation_key(),
                     scope,
                     checkpoint: checkpoint.clone(),
@@ -419,73 +451,26 @@ impl MoogleMailSender {
             );
             checkpoint
         };
-        self.persist_scan_checkpoint(cookie, world, MailScanStream::Sent, &checkpoint).await;
+        self.persist_scan_checkpoint(cookie, world, stream, &checkpoint).await;
     }
+}
 
-    /// Read Mail 水位只绑定凭据；维护观察轮次不携带 Sent 作用域。
-    pub(crate) fn read_scan_checkpoint(
-        &self,
-        cookie: &MoogleMailCookie,
-        world: MoogleMailWorld,
-    ) -> Option<MailScanCheckpoint> {
-        let cache = self
-            .read_scans
-            .lock()
-            .inspect_err(|cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_scan",
-                    "lock_read_scan",
-                    safe_diagnostics::project(cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
-                );
-            })
-            .ok()?;
-        cache
-            .get(&world)
-            .filter(|entry| entry.credential == cookie.observation_key())
-            .map(|entry| entry.checkpoint.clone())
-    }
+/// Sent 列表首行即下一轮前缀起点；空列表不伪造水位。
+pub(super) fn sent_watermark(summaries: &[MoogleMailSentSummary]) -> Option<MailScanWatermark> {
+    summaries.first().map(|summary| MailScanWatermark {
+        mail_id: summary.external_mail_id.clone(),
+        observed_at: summary.sent_at,
+    })
+}
 
-    pub(crate) async fn remember_read_scan(
-        &self,
-        cookie: &MoogleMailCookie,
-        world: MoogleMailWorld,
-        newest: Option<MailScanWatermark>,
-        full: bool,
-    ) {
-        let checkpoint = {
-            let Ok(mut cache) = self.read_scans.lock().inspect_err(|cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_scan",
-                    "lock_read_scan_store",
-                    safe_diagnostics::project(cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
-                );
-            }) else {
-                return;
-            };
-            let previous =
-                cache.get(&world).filter(|entry| entry.credential == cookie.observation_key());
-            let checkpoint = advance_scan_checkpoint(
-                previous.map(|entry| &entry.checkpoint),
-                newest,
-                full.then(Timestamp::now),
-            );
-            cache.insert(
-                world,
-                CachedReadScan {
-                    credential: cookie.observation_key(),
-                    checkpoint: checkpoint.clone(),
-                },
-            );
-            checkpoint
-        };
-        self.persist_scan_checkpoint(cookie, world, MailScanStream::ReadMail, &checkpoint).await;
-    }
+/// Read Mail 列表首行即下一轮前缀起点；空列表不伪造水位。
+pub(super) fn read_watermark(summaries: &[MoogleMailSummary]) -> Option<MailScanWatermark> {
+    summaries.first().map(|summary| MailScanWatermark {
+        mail_id: summary.external_mail_id.clone(),
+        observed_at: summary.received_at,
+    })
+}
+
+fn scan_context(world: MoogleMailWorld) -> DiagnosticContext<'static> {
+    DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() }
 }

@@ -2,6 +2,7 @@
 //! 证明（原身份、原正文前缀与领取回执）也在这里按同一次详情读取判定，不把“附件为空”交给上层
 //! 自行推断。
 
+use auction_application::external_metrics::{MailBudget, MailPhase};
 use auction_application::mail::{MoogleMailboxReturnTake, MoogleMailboxReturnTakeIdentity};
 use tokio::time::{Instant, timeout_at};
 
@@ -83,11 +84,7 @@ impl MoogleMailSender {
                 .await?;
             proof::check_deadline(deadline, world)?;
             if !inbox.complete {
-                self.observe_budget(
-                    world,
-                    auction_application::external_metrics::MailPhase::SharedRead,
-                    auction_application::external_metrics::MailBudget::Pages,
-                );
+                self.observe_budget(world, MailPhase::SharedRead, MailBudget::Pages);
                 return Err(MoogleMailError::protocol_drift(MoogleMailOperation::Inbox, world));
             }
             let summary =
@@ -109,11 +106,7 @@ impl MoogleMailSender {
                 .await?;
             proof::check_deadline(deadline, world)?;
             if !read.complete {
-                self.observe_budget(
-                    world,
-                    auction_application::external_metrics::MailPhase::SharedRead,
-                    auction_application::external_metrics::MailBudget::Pages,
-                );
+                self.observe_budget(world, MailPhase::SharedRead, MailBudget::Pages);
                 return Err(MoogleMailError::protocol_drift(MoogleMailOperation::ReadMail, world));
             }
             let summary =
@@ -129,21 +122,10 @@ impl MoogleMailSender {
                 &diagnostic_cause,
                 world.as_str(),
             );
-            self.observe_budget(
-                world,
-                auction_application::external_metrics::MailPhase::SharedRead,
-                auction_application::external_metrics::MailBudget::Time,
-            );
+            self.observe_budget(world, MailPhase::SharedRead, MailBudget::Time);
             proof::scan_timeout(world)
         })?;
-        if let Err(error) = proof::check_deadline(deadline, world) {
-            self.observe_budget_error(
-                world,
-                auction_application::external_metrics::MailPhase::SharedRead,
-                &error,
-            );
-            return Err(error);
-        }
+        self.check_scan_deadline(deadline, world, MailPhase::SharedRead)?;
         result
     }
 

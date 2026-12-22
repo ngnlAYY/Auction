@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use auction_application::mail::MailScanWatermark;
+use auction_application::mail::{MailScanStream, MailScanWatermark};
 use auction_application::sent_baseline::{
     SentBaselineEvent, SentBaselineMode, SentBaselineObserver, SentBaselinePhase,
     SentBaselineReason,
@@ -113,7 +113,8 @@ async fn watermark_baseline_takes_boundary_from_first_page_beyond_page_limit() {
     assert_eq!(sent_requests(&server), ["GET /?s=Bazaar&ss=mm&filter=sent"]);
     // 边界只成为下一轮前缀起点，不是完整排除集。
     assert!(baseline.full_seen().is_none());
-    let checkpoint = sender.sent_scan_checkpoint(&cookie, WORLD).expect("边界写入内存检查点");
+    let checkpoint =
+        sender.scan_checkpoint(&cookie, WORLD, MailScanStream::Sent).expect("边界写入内存检查点");
     assert_eq!(checkpoint.watermark.expect("watermark").mail_id, NEWEST);
 }
 
@@ -127,7 +128,7 @@ async fn watermark_baseline_survives_stale_anchor_and_due_daily_verification() {
         mail_id: SECOND.to_owned(),
         observed_at: Timestamp::from_ymd_hms(2026, 11, 1, 0, 0, 0).expect("time"),
     };
-    sender.remember_sent_scan(&cookie, WORLD, Some(stale.clone()), true).await;
+    sender.remember_scan(&cookie, WORLD, MailScanStream::Sent, Some(stale.clone()), true).await;
     let baseline = sender.prepare_sent_baseline(&cookie, WORLD).await.expect("锚点失效不阻断发送");
     assert_eq!(boundary_mid(&baseline.kind), NEWEST);
     assert!(!server.requests().iter().any(|request| request.contains("page=1")));
@@ -135,14 +136,15 @@ async fn watermark_baseline_survives_stale_anchor_and_due_daily_verification() {
     // 从未完整校验：每日完整校验先尝试并超限，只告警、不阻断，随后照常取得边界。
     let server = MailDouble::start().await.expect("mail double");
     let sender = make_sender(&server, SentBaselineMode::Watermark, Arc::default());
-    sender.remember_sent_scan(&cookie, WORLD, Some(stale), false).await;
+    sender.remember_scan(&cookie, WORLD, MailScanStream::Sent, Some(stale), false).await;
     let baseline =
         sender.prepare_sent_baseline(&cookie, WORLD).await.expect("每日校验超限不阻断发送");
     assert_eq!(boundary_mid(&baseline.kind), NEWEST);
     // 同一读取轮次内第 0 页只请求一次，完整校验与边界共用；只读第 0 页即完成。
     assert_eq!(sent_requests(&server), ["GET /?s=Bazaar&ss=mm&filter=sent"]);
     assert!(!server.requests().iter().any(|request| request.contains("page=1")));
-    let checkpoint = sender.sent_scan_checkpoint(&cookie, WORLD).expect("checkpoint");
+    let checkpoint =
+        sender.scan_checkpoint(&cookie, WORLD, MailScanStream::Sent).expect("checkpoint");
     // 原检查点从未完整校验；时间被推进说明每日校验确实尝试过（超限后记录本次尝试）。
     assert!(checkpoint.last_full_scan_at.is_some(), "失败的每日校验也推进下一次校验时间");
 }

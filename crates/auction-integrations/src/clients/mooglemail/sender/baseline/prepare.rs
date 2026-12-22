@@ -16,6 +16,7 @@ use crate::clients::mooglemail::{
     MoogleMailCookie, MoogleMailError, MoogleMailSender, MoogleMailWorld,
     client::{MoogleMailReadRound, SentBoundary},
     sender::proof::{check_deadline, scan_timeout, within_deadline},
+    sender::scan::sent_watermark,
 };
 use crate::safe_diagnostics;
 
@@ -58,7 +59,7 @@ impl MoogleMailSender {
         world: MoogleMailWorld,
     ) -> Result<MoogleMailSentBaseline, MoogleMailError> {
         // 重启后先恢复持久检查点；没有或作用域不匹配时保持完整扫描。
-        self.ensure_sent_scan_checkpoint(cookie, world).await;
+        self.ensure_scan_checkpoint(cookie, world, MailScanStream::Sent).await;
         let deadline = Instant::now()
             .checked_add(self.verification_budget)
             .ok_or_else(|| scan_timeout(world))?;
@@ -107,7 +108,7 @@ impl MoogleMailSender {
         world: MoogleMailWorld,
         round: &MoogleMailReadRound,
     ) -> Option<HashSet<String>> {
-        let checkpoint = self.sent_scan_checkpoint(cookie, world)?;
+        let checkpoint = self.scan_checkpoint(cookie, world, MailScanStream::Sent)?;
         let plan = auction_application::mail::plan_mail_scan(
             Some(&checkpoint),
             Timestamp::now(),
@@ -164,7 +165,7 @@ impl MoogleMailSender {
                     "MoogleMail 每日完整校验未完成；继续水位前缀，不阻断发送"
                 );
                 // 记录本次尝试，下一次每日校验在 24 小时后；水位保持不变。
-                self.remember_sent_scan(cookie, world, None, true).await;
+                self.remember_scan(cookie, world, MailScanStream::Sent, None, true).await;
                 None
             }
         }
@@ -226,7 +227,7 @@ impl MoogleMailSender {
     ) -> Result<SentBoundary, SentBaselineReason> {
         // 上一轮完整扫描或边界捕获留下的水位只缩短前缀起点；边界仍按本轮最新行重算。
         let preferred = self
-            .sent_scan_checkpoint(cookie, world)
+            .scan_checkpoint(cookie, world, MailScanStream::Sent)
             .and_then(|checkpoint| checkpoint.watermark)
             .and_then(|watermark| {
                 let numeric_mid =
@@ -311,9 +312,10 @@ impl MoogleMailSender {
         let SentBoundary::Mail { mail_id, sent_at, .. } = boundary else {
             return;
         };
-        self.remember_sent_scan(
+        self.remember_scan(
             cookie,
             world,
+            MailScanStream::Sent,
             Some(auction_application::mail::MailScanWatermark {
                 mail_id: mail_id.clone(),
                 observed_at: *sent_at,
@@ -350,13 +352,11 @@ impl MoogleMailSender {
         // 完整枚举即具备排除集资格；fence 中止不会把它变成任务完成事实。
         self.remember_sent_baseline(cookie, world, seen.clone());
         // 水位只服务后续前缀；完整枚举成功才更新每日校验时间。
-        self.remember_sent_scan(
+        self.remember_scan(
             cookie,
             world,
-            list.summaries.first().map(|summary| auction_application::mail::MailScanWatermark {
-                mail_id: summary.external_mail_id.clone(),
-                observed_at: summary.sent_at,
-            }),
+            MailScanStream::Sent,
+            sent_watermark(&list.summaries),
             true,
         )
         .await;

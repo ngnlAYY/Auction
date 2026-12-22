@@ -7,9 +7,9 @@ use auction_application::settlement::{
 use auction_time::Timestamp;
 
 use super::MoogleMailGateway;
-use super::error::fetch_budget_exhausted;
+use super::error::within_budget;
 use crate::clients::mooglemail::error::{MoogleMailError, MoogleMailErrorCategory};
-use crate::clients::mooglemail::gateway::{configuration, operation_error};
+use crate::clients::mooglemail::gateway::operation_error;
 use crate::clients::mooglemail::protocol::{MoogleMailOperation, MoogleMailWorld, valid_opaque_id};
 use crate::safe_diagnostics;
 
@@ -29,11 +29,10 @@ impl MoogleMailGateway {
                 MoogleMailErrorCategory::Configuration,
             ));
         }
-        let deadline = tokio::time::Instant::now()
-            .checked_add(self.config.fetch_budget)
-            .ok_or_else(|| configuration(world, MoogleMailOperation::Detail))?;
-        let result = tokio::time::timeout_at(deadline, async {
-            let session = self.credentials.begin_read(world, MoogleMailOperation::Detail).await?;
+        let operation = MoogleMailOperation::Detail;
+        let deadline = self.fetch_deadline(world, operation)?;
+        within_budget(deadline, world, operation, "read_returned_mail_timeout", async {
+            let session = self.credentials.begin_read(world, operation).await?;
             let target = self.client.detail(world, external_mail_id)?;
             let document = match self.client.get(&target, session.cookie()).await {
                 Ok(document) => document,
@@ -79,15 +78,5 @@ impl MoogleMailGateway {
             })
         })
         .await
-        .map_err(safe_diagnostics::warn_map_world(
-            "mooglemail_read",
-            "read_returned_mail_timeout",
-            world.as_str(),
-            || fetch_budget_exhausted(world, MoogleMailOperation::Detail),
-        ))?;
-        if tokio::time::Instant::now() >= deadline {
-            return Err(fetch_budget_exhausted(world, MoogleMailOperation::Detail));
-        }
-        result
     }
 }

@@ -1,13 +1,13 @@
 //! Inbox 与 Read Mail 的完整扫描和增量前缀；成员关系读锁按段释放，详情读取得以推进。
 
+use std::collections::HashSet;
 use std::sync::{Arc, atomic::Ordering};
-use std::{collections::HashSet, mem::size_of};
 
 use super::super::scope::{lock_incoming_segment, read_unavailable};
 use super::segments::SegmentPlan;
 use super::{
     INCOMING_SCAN_SEGMENT_PAGES, ListBytes, MoogleMailIncomingList, MoogleMailIncomingPrefix,
-    validate_pages,
+    payload_bytes, validate_pages,
 };
 use crate::clients::metrics::MailLockWaitGuard;
 use crate::clients::mooglemail::client::{MoogleMailClient, MoogleMailReadRound};
@@ -85,21 +85,12 @@ impl MoogleMailClient {
                         };
                         let parsed = self.diagnose_parse(&target, &document, parsed).await?;
                         let previous_capacity = summaries.capacity();
-                        let payload_bytes = parsed
-                            .summaries
-                            .iter()
-                            .map(|summary| {
-                                summary.external_mail_id.capacity()
-                                    + summary.sender.capacity()
-                                    + summary.subject.capacity()
-                            })
-                            .sum::<usize>();
+                        let payload = payload_bytes(&parsed.summaries);
                         summaries.extend(parsed.summaries);
-                        bytes.reserve(
+                        bytes.reserve_rows::<MoogleMailSummary>(
                             self,
-                            payload_bytes
-                                + (summaries.capacity() - previous_capacity)
-                                    * size_of::<MoogleMailSummary>(),
+                            payload,
+                            summaries.capacity() - previous_capacity,
                             world,
                         )?;
                         if !parsed.has_next_page {
@@ -213,21 +204,13 @@ impl MoogleMailClient {
                 }
                 // 只计实际保留的行：锚点之后的页行被截断丢弃，不能为它们在整个扫描期占用
                 // 共享字节额度，否则大页会把干净的页数上限回退变成可重试读取错误。
-                let retained_bytes = parsed_summaries
-                    .iter()
-                    .map(|summary| {
-                        summary.external_mail_id.capacity()
-                            + summary.sender.capacity()
-                            + summary.subject.capacity()
-                    })
-                    .sum::<usize>();
+                let retained_bytes = payload_bytes(&parsed_summaries);
                 let previous_capacity = summaries.capacity();
                 summaries.extend(parsed_summaries);
-                bytes.reserve(
+                bytes.reserve_rows::<MoogleMailSummary>(
                     self,
-                    retained_bytes
-                        + (summaries.capacity() - previous_capacity)
-                            * size_of::<MoogleMailSummary>(),
+                    retained_bytes,
+                    summaries.capacity() - previous_capacity,
                     world,
                 )?;
                 pages_scanned += 1;

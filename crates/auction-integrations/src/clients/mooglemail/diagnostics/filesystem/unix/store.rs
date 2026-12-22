@@ -14,7 +14,10 @@ use uuid::Uuid;
 use super::super::{MAX_FILE_BYTES, RecordEntry, eviction_order, eviction_plan};
 use super::{
     lock::locked_directory,
-    path::{linkat, normalized_target, open_directory_chain, openat_file, same_file, unlinkat},
+    path::{
+        READ_FLAGS, linkat, normalized_target, open_directory_chain, openat_file, same_file,
+        unlinkat,
+    },
     records::{HARD_MAX_FILES, collect_records, remove_file, write_unknown_evidence},
 };
 use crate::clients::mooglemail::diagnostics::MoogleMailDiagnosticArchiveConfig;
@@ -27,12 +30,7 @@ pub(in super::super) fn persist(
 ) -> Result<(), MailDiagnosticError> {
     let directory = locked_directory(&config.directory, true)?;
     let destination_name = format!("{id}.evidence");
-    match openat_file(
-        &directory.directory,
-        &destination_name,
-        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        0,
-    ) {
+    match openat_file(&directory.directory, &destination_name, READ_FLAGS, 0) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         _ => return Err(MailDiagnosticError::Io),
     }
@@ -83,12 +81,7 @@ pub(in super::super) fn read(
 ) -> Result<Vec<u8>, MailDiagnosticError> {
     let directory = locked_directory(&config.directory, false)?;
     let name = format!("{id}.evidence");
-    let file = match openat_file(
-        &directory.directory,
-        &name,
-        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        0,
-    ) {
+    let file = match openat_file(&directory.directory, &name, READ_FLAGS, 0) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(MailDiagnosticError::NotFound);
@@ -151,13 +144,8 @@ fn publish_private(
         linkat(directory, temporary, destination)
             .map_err(diagnostic_failure("publish_record", MailDiagnosticError::Io))?;
         published = true;
-        let published_file = openat_file(
-            directory,
-            destination,
-            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            0,
-        )
-        .map_err(diagnostic_failure("verify_record_link", MailDiagnosticError::Io))?;
+        let published_file = openat_file(directory, destination, READ_FLAGS, 0)
+            .map_err(diagnostic_failure("verify_record_link", MailDiagnosticError::Io))?;
         let published_metadata = published_file
             .metadata()
             .map_err(diagnostic_failure("inspect_published_record", MailDiagnosticError::Io))?;
@@ -178,8 +166,7 @@ fn publish_private(
     })();
     if result.is_err() {
         for name in [Some(temporary), published.then_some(destination)].into_iter().flatten() {
-            if let Ok(current) =
-                openat_file(directory, name, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0)
+            if let Ok(current) = openat_file(directory, name, READ_FLAGS, 0)
                 && current.metadata().is_ok_and(|current| same_file(&current, &metadata))
             {
                 drop(current);

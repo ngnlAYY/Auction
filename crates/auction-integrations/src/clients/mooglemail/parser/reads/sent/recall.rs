@@ -3,9 +3,8 @@
 use scraper::Html;
 
 use crate::clients::mooglemail::parser::{
-    MoogleMailParser, detail_error_for, has_result_message, parse_detail_actions,
-    parse_detail_asset_manifest, parse_detail_fields_for, parse_token_for_operation, read_selector,
-    unique_element,
+    MoogleMailParser, detail_error_for, has_result_message, mail_frame, parse_detail_actions,
+    parse_detail_asset_manifest, parse_detail_fields_for, parse_token_for_operation,
 };
 use crate::clients::mooglemail::protocol::MoogleMailToken;
 use crate::clients::mooglemail::{
@@ -92,17 +91,7 @@ impl MoogleMailParser {
             return Err(drift());
         }
         let token = parse_token_for_operation(&document, world, operation)?;
-        let envelope_selector = read_selector!("#mmail_outer", operation, world)?;
-        let form_selector = read_selector!("form#mailform", operation, world)?;
-        let panes_selector = read_selector!("#mmail_attachpanes", operation, world)?;
-        let envelope = unique_element(document.select(envelope_selector), operation, world)?;
-        let form = unique_element(document.select(form_selector), operation, world)?;
-        unique_element(document.select(panes_selector), operation, world)?;
-        if envelope.select(form_selector).take(2).count() != 1
-            || envelope.select(panes_selector).take(2).count() != 1
-        {
-            return Err(drift());
-        }
+        let (envelope, form, _) = mail_frame(&document, operation, world)?;
         let fields = parse_detail_fields_for(form, world, operation)?;
         let (recallable, claimable) = parse_detail_actions(envelope, world)?;
         if claimable {
