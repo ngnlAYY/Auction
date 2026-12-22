@@ -224,6 +224,7 @@ const load = solidRenderer({
     "./direct-registration.tsx",
     "./owned.tsx",
     "./orders.tsx",
+    "./account-list.tsx",
     "./owned-detail.tsx",
     "./offer-panel.tsx",
     "./comments-panel.tsx",

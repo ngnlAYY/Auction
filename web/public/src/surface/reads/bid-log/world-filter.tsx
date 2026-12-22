@@ -5,7 +5,7 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Show, useContext } from "solid-js";
 
-import { WorldTabs, worldLabel } from "../../board/world";
+import { WorldTabs, worldOptionLabel } from "../../board/world";
 import type { PublicBoardQuery } from "../../query";
 import {
   publicQueryPage,
@@ -54,9 +54,7 @@ export function RoundWorldFilter(props: {
                     aria-describedby={WORLD_ERROR_ID}
                     onClick={() => recover(option().value)}
                   >
-                    {option().value === "all"
-                      ? t("auction-history-world-all")
-                      : worldLabel(option().value)}
+                    {worldOptionLabel(option().value)}
                   </button>
                 )}
               </For>

@@ -12,13 +12,12 @@ import {
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link, useRouter } from "@auction/web-shared/router";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Notice } from "@auction/web-shared/ui/components/notice";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Match, Show, Switch } from "solid-js";
+import { Show } from "solid-js";
 
 import {
   fetchOwnedConsignmentListingsV2,
@@ -26,7 +25,7 @@ import {
 } from "../../api/consignment-owned-v2";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { useClearFiltersWithFocus } from "../filter-focus";
-import { commitScopedPublicPageSize } from "../pagination/preferences";
+import { AccountList } from "./account-list";
 import { AccountFilterBar, FilterSelect } from "./filter-controls";
 import { consignmentWorldLabel } from "./filters";
 import {
@@ -39,7 +38,6 @@ import {
 } from "./labels";
 import { NotificationPreferencePanel } from "./notification-preference";
 import { useOwnedConsignmentQuery } from "./owned-query";
-import { ConsignmentPager } from "./pager";
 import { useConsignmentPending } from "./pending";
 import { PendingCommand } from "./pending-view";
 import {
@@ -47,9 +45,7 @@ import {
   ownedConsignmentHref,
   ownedEquipment,
   PrivateConsignmentPage,
-  PrivateReadError,
 } from "./private-page";
-import { ConsignmentListEmpty } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
 import { createResultResource } from "./result-resource";
 
@@ -108,68 +104,22 @@ function OwnedListings(props: {
       <Show when={recoveryError()}>
         {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
       </Show>
-      <Switch>
-        <Match when={query() === null}>
-          <AsyncState
-            kind="error"
-            title={t("history-filter-settings")}
-            detail=""
-            retry={{ label: t("filter-clear"), onRetry: location.clear }}
-          />
-        </Match>
-        <Match when={query()}>
-          {(filter) => (
-            <>
-              <StateFilter query={filter()} onChange={location.push} onClear={clearFilters} />
-              <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
-                <Match when={read.error()}>
-                  {(error) => <PrivateReadError error={error()} retry={read.restart} />}
-                </Match>
-                <Match when={read.value()}>
-                  {(page) => (
-                    <>
-                      <Show
-                        when={page().items.length > 0}
-                        fallback={
-                          <ConsignmentListEmpty
-                            noneTitle={t("consignment-empty-unfiltered")}
-                            filteredTitle={t("consignment-empty")}
-                            onClearFilters={hasOwnedFilters(filter()) ? clearFilters : null}
-                          />
-                        }
-                      >
-                        {/* biome-ignore lint/a11y/noRedundantRoles: list-style:none 使 Safari 丢失列表语义，显式 role 是必要的 */}
-                        <ul class="public-consignment-account__rows" role="list">
-                          <For each={page().items} keyed={(item) => item.listing_id}>
-                            {(listing) => <OwnedRow listing={listing()} />}
-                          </For>
-                        </ul>
-                      </Show>
-                      <ConsignmentPager
-                        label={t("consignment-mine")}
-                        page={filter().page}
-                        pageSize={filter().pageSize}
-                        total={page().total}
-                        onPage={(page) => location.push({ ...filter(), page })}
-                        onClamp={(page) => location.replace({ ...filter(), page })}
-                        onSize={(pageSize) =>
-                          commitScopedPublicPageSize(
-                            pageSize,
-                            filter().pageSize,
-                            "consignment_page_size",
-                            "consignment-owned",
-                            (size) => location.push({ ...filter(), page: 1, pageSize: size }),
-                          )
-                        }
-                      />
-                    </>
-                  )}
-                </Match>
-              </Switch>
-            </>
-          )}
-        </Match>
-      </Switch>
+      <AccountList
+        location={location}
+        read={read}
+        label={t("consignment-mine")}
+        pageSizeKey="consignment_page_size"
+        pageSizeScope="consignment-owned"
+        noneTitle={t("consignment-empty-unfiltered")}
+        filteredTitle={t("consignment-empty")}
+        filtered={hasOwnedFilters}
+        onClearFilters={clearFilters}
+        filterBar={(filter) => (
+          <StateFilter query={filter()} onChange={location.push} onClear={clearFilters} />
+        )}
+        itemKey={(item) => item.listing_id}
+        row={(listing) => <OwnedRow listing={listing()} />}
+      />
       {/* 通知设置是低频动作，放在页尾，不占首屏；桌面由 CSS order 排到吸底分页条之前，DOM 与手机顺序不变。 */}
       <div class="public-consignment-account__notify">
         <div class="public-consignment-account__actions">

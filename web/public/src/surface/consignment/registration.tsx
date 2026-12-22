@@ -8,8 +8,7 @@ import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Notice } from "@auction/web-shared/ui/components/notice";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, onCleanup, Show } from "solid-js";
-import { CONSIGNMENT_NOTE_MAX_BYTES, normalizeSafeNote } from "../../api/consignment-note";
+import { createEffect, Show } from "solid-js";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { type ConsignmentCapability, useConsignmentCapability } from "./capability";
 import { DirectRegistration } from "./direct-registration";
@@ -24,18 +23,13 @@ import { useConsignmentRefresh } from "./refresh";
 import {
   AllowOffersField,
   CapabilityNotice,
-  EquipmentUrlField,
+  createListingDraft,
+  ListingDraftFields,
   ModeChoice,
-  NoteField,
-  PriceField,
+  RegistrationFooter,
   RegistrationHeader,
 } from "./registration-controls";
-import {
-  estimatedQuote,
-  listingPrice,
-  registrationEquipment,
-  registrationFee,
-} from "./registration-input";
+import { estimatedQuote, registrationFee } from "./registration-input";
 
 /** 登记页入口，链接草稿由当前表单独占；未登录访客只可做非寄售登记。 */
 export function RegistrationForm(): JSX.Element {
@@ -56,18 +50,9 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
     return value?.kind === "ready" && !checkingFee() ? value.status : null;
   };
   const mode = createCell<ListingMode | null>(null);
-  const url = createCell("");
-  const price = createCell("");
-  const note = createCell("");
+  const draft = createListingDraft(status);
   const allowOffers = createCell(true);
   const error = createCell<ConsignmentPrivateError | null>(null);
-  let input: HTMLInputElement | null = null;
-  const clearUrl = () => {
-    url.set("");
-    if (input !== null) input.value = "";
-  };
-  onCleanup(clearUrl);
-
   const pending = useConsignmentPending(props.canUse, (result, record) => {
     if (record.operation !== "register") return;
     if (result.ok) {
@@ -87,10 +72,6 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
   });
   useConsignmentRefresh(() => false, capability.refresh);
 
-  const equipment = createValueMemo(() => registrationEquipment(url()));
-  const amount = createValueMemo(() =>
-    listingPrice(price(), status()?.min_price, status()?.max_price),
-  );
   const readyMode = createValueMemo(() => {
     const selected = mode();
     return selected !== null && status()?.registration_modes.includes(selected) ? selected : null;
@@ -98,23 +79,18 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
   const quote = createValueMemo(() => {
     const current = status();
     const selected = readyMode();
-    const value = amount();
+    const value = draft.amount();
     return current === null || selected === null || value === null
       ? null
       : estimatedQuote(value, registrationFee(selected, current));
   });
-  const availableWorld = createValueMemo(() => {
-    const world = equipment()?.world_id;
-    return world !== undefined && status()?.registration_worlds.includes(world) === true;
-  });
-  const parsedNote = createValueMemo(() => normalizeSafeNote(note(), CONSIGNMENT_NOTE_MAX_BYTES));
   const canSubmit = () =>
     props.canUse() &&
     !pending.blocked() &&
     readyMode() !== null &&
-    availableWorld() &&
-    amount() !== null &&
-    parsedNote().ok;
+    draft.availableWorld() &&
+    draft.amount() !== null &&
+    draft.parsedNote().ok;
 
   return (
     <div class="ui-page ui-page--form public-consignment-register-page">
@@ -138,9 +114,9 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
               event.preventDefault();
               const snapshot = status();
               const selected = readyMode();
-              const identity = equipment();
-              const value = amount();
-              const safeNote = parsedNote();
+              const identity = draft.equipment();
+              const value = draft.amount();
+              const safeNote = draft.parsedNote();
               if (
                 !canSubmit() ||
                 snapshot === null ||
@@ -163,11 +139,10 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
                     allow_offers: allowOffers.peek(),
                     ...(safeNote.value !== null ? { note: safeNote.value } : {}),
                   },
-                  url.peek(),
+                  draft.url.peek(),
                 )
               ) {
-                clearUrl();
-                note.set("");
+                draft.clearSubmitted();
               }
             }}
           >
@@ -179,41 +154,13 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
               <Show when={readyMode() === null}>
                 <p class="ui-field__hint">{t("consignment-mode-select-hint")}</p>
               </Show>
-              <EquipmentUrlField
-                id="owned-equipment-url"
-                value={url()}
-                equipment={equipment()}
-                availableWorld={availableWorld()}
-                onInput={url.set}
-                inputRef={(element) => {
-                  input = element;
-                }}
-              />
-              <PriceField
-                id="owned-asking-price"
-                value={price()}
-                amount={amount()}
-                quote={quote()}
-                onInput={price.set}
-              />
-              <NoteField id="owned-listing-note" value={note()} onInput={note.set} />
+              <ListingDraftFields idPrefix="owned" draft={draft} quote={quote()} />
               <AllowOffersField
                 id="owned-allow-offers"
                 checked={allowOffers()}
                 onChange={allowOffers.set}
               />
-              <div class="public-consignment-register__footer">
-                <p class="public-consignment-register__disclosure">
-                  {t("consignment-source-disclosure")}
-                </p>
-                <button
-                  class="ui-button ui-button--primary ui-button--block public-consignment-register__submit"
-                  type="submit"
-                  disabled={!canSubmit()}
-                >
-                  {t("consignment-submit")}
-                </button>
-              </div>
+              <RegistrationFooter disabled={!canSubmit()} />
             </fieldset>
           </form>
         )}

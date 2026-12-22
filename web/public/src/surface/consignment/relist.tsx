@@ -28,7 +28,7 @@ import type * as v from "valibot";
 
 import { commandErrorOutcomeUncertain } from "../../api/commands";
 import { fetchOwnedConsignmentListingV2 } from "../../api/consignment-owned-v2";
-import { type ConsignmentPrivateError, validConsignmentUuid } from "../../api/consignment-private";
+import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import {
   commandReceiptMissing,
   fetchOwnedCommandReceiptV2,
@@ -39,11 +39,13 @@ import {
   relistRejected,
 } from "../../api/consignment-relist";
 import { listingViewKey, relistErrorKey } from "./labels";
+import { PendingSection } from "./pending-view";
 import {
   consignmentErrorMessage,
+  listingNotFoundTarget,
+  listingSubpageBack,
+  OwnedListingPage,
   ownedConsignmentHref,
-  PrivateConsignmentPage,
-  PrivateNotFound,
   PrivateReadError,
 } from "./private-page";
 import { createResultResource } from "./result-resource";
@@ -58,37 +60,18 @@ const PENDING = strictStruct({
 });
 type Pending = v.InferOutput<typeof PENDING>;
 
-/** 地址中的挂单 ID 先经规范 UUID 校验；非法值不发起请求。 */
+/** 路由 `/consignment/me/{listing_id}/relist`：本人重新上架。 */
 export function RelistPage(props: RoutePageProps): JSX.Element {
-  const listingId = () => {
-    const value = props.params.listing_id ?? "";
-    return validConsignmentUuid(value) ? value : null;
-  };
   return (
-    <PrivateConsignmentPage
+    <OwnedListingPage
+      params={props.params}
       title={t("consignment-relist")}
-      heading
-      back={{
-        label: listingId() === null ? t("consignment-mine") : t("consignment-detail"),
-        href: listingId() === null ? "/consignment/me" : ownedConsignmentHref(listingId() ?? ""),
-      }}
+      back={listingSubpageBack}
     >
-      {(userId, canUse) => (
-        <Show
-          when={listingId()}
-          keyed
-          fallback={
-            <PrivateNotFound
-              title={t("consignment-not-found")}
-              href="/consignment/me"
-              label={t("consignment-mine")}
-            />
-          }
-        >
-          {(id) => <Relist userId={userId} listingId={id} canUse={canUse} />}
-        </Show>
+      {(userId, listingId, canUse) => (
+        <Relist userId={userId} listingId={listingId} canUse={canUse} />
       )}
-    </PrivateConsignmentPage>
+    </OwnedListingPage>
   );
 }
 
@@ -237,11 +220,7 @@ function Relist(props: {
   return (
     <>
       <Show when={pending()}>
-        <section
-          class="ui-panel ui-panel--status-warn public-consignment-account__pending"
-          aria-label={t("consignment-pending")}
-        >
-          <p role="status">{t("consignment-pending")}</p>
+        <PendingSection>
           <button
             class="ui-button"
             type="button"
@@ -250,7 +229,7 @@ function Relist(props: {
           >
             {t("session-duration-retry")}
           </button>
-        </section>
+        </PendingSection>
       </Show>
       <Show when={error()}>
         {(current) => <Notice tone="danger">{relistMessage(current())}</Notice>}
@@ -264,11 +243,7 @@ function Relist(props: {
             <PrivateReadError
               error={current()}
               retry={read.restart}
-              notFound={{
-                title: t("consignment-not-found"),
-                href: "/consignment/me",
-                label: t("consignment-mine"),
-              }}
+              notFound={listingNotFoundTarget()}
             />
           )}
         </Match>

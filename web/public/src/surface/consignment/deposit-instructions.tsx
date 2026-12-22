@@ -16,14 +16,15 @@ import { createEffect, Match, Show, Switch } from "solid-js";
 import { estimatedNow } from "../../api/clock";
 import { fetchDepositInstructions } from "../../api/consignment-deposit";
 import { fetchOwnedConsignmentListingV2 } from "../../api/consignment-owned-v2";
-import { type ConsignmentPrivateError, validConsignmentUuid } from "../../api/consignment-private";
+import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { consignmentWorldLabel } from "./filters";
 import { type ConsignmentIntent, useConsignmentPending } from "./pending";
 import { PendingCommand } from "./pending-view";
 import {
   consignmentErrorMessage,
-  PrivateConsignmentPage,
-  PrivateNotFound,
+  listingNotFoundTarget,
+  listingSubpageBack,
+  OwnedListingPage,
   PrivateReadError,
 } from "./private-page";
 import { useConsignmentRefresh } from "./refresh";
@@ -36,37 +37,18 @@ interface Loaded {
   readonly instructions: DepositInstructions;
 }
 
-/** 地址中的挂单 ID 先经规范 UUID 校验；非法值不发起请求。 */
+/** 路由 `/consignment/me/{listing_id}/deposit-instructions`：本人寄件指引。 */
 export function DepositInstructionsPage(props: RoutePageProps): JSX.Element {
-  const listingId = () => {
-    const value = props.params.listing_id ?? "";
-    return validConsignmentUuid(value) ? value : null;
-  };
   return (
-    <PrivateConsignmentPage
+    <OwnedListingPage
+      params={props.params}
       title={t("consignment-deposit-instructions")}
-      heading
-      back={{
-        label: listingId() === null ? t("consignment-mine") : t("consignment-detail"),
-        href: listingId() === null ? "/consignment/me" : `/consignment/me/${listingId()}`,
-      }}
+      back={listingSubpageBack}
     >
-      {(userId, canUse) => (
-        <Show
-          when={listingId()}
-          keyed
-          fallback={
-            <PrivateNotFound
-              title={t("consignment-not-found")}
-              href="/consignment/me"
-              label={t("consignment-mine")}
-            />
-          }
-        >
-          {(id) => <Instructions userId={userId} listingId={id} canUse={canUse} />}
-        </Show>
+      {(userId, listingId, canUse) => (
+        <Instructions userId={userId} listingId={listingId} canUse={canUse} />
       )}
-    </PrivateConsignmentPage>
+    </OwnedListingPage>
   );
 }
 
@@ -146,11 +128,7 @@ function Instructions(props: {
             <PrivateReadError
               error={error()}
               retry={read.restart}
-              notFound={{
-                title: t("consignment-not-found"),
-                href: "/consignment/me",
-                label: t("consignment-mine"),
-              }}
+              notFound={listingNotFoundTarget()}
             />
           )}
         </Match>

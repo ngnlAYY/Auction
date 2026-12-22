@@ -220,6 +220,30 @@ function AuthenticatedAccountData(props: { readonly userId: string }): JSX.Eleme
     }
     accountReloadGeneration.set(nextGeneration(accountReloadGeneration.peek()));
   };
+  // 翻页压入历史；越界纠偏只在仍停留于本页时改写对应的那一个地址参数。
+  const changePage = (key: "bidPage" | "proxyPage") => (nextPage: number) =>
+    updatePublicQueryState(
+      queryStateSignal,
+      (query) => {
+        query[key] = nextPage;
+      },
+      "push",
+    );
+  const clampPage = (param: "bid_page" | "proxy_page") => (nextPage: number) => {
+    if (!routeStillOnPage()) {
+      return false;
+    }
+    return updatePublicQueryPairs(
+      queryStateSignal,
+      [param],
+      nextPage > 1 ? [[param, String(nextPage)]] : [],
+      "replace",
+    );
+  };
+  const changeBidPage = changePage("bidPage");
+  const clampBidPage = clampPage("bid_page");
+  const changeProxyPage = changePage("proxyPage");
+  const clampProxyPage = clampPage("proxy_page");
   return (
     <Switch>
       <Match when={currentFailed()}>
@@ -237,46 +261,10 @@ function AuthenticatedAccountData(props: { readonly userId: string }): JSX.Eleme
             page={pageData()}
             bidPage={bidPage()}
             proxyPage={proxyPage()}
-            onBidPageChange={(nextPage) => {
-              return updatePublicQueryState(
-                queryStateSignal,
-                (query) => {
-                  query.bidPage = nextPage;
-                },
-                "push",
-              );
-            }}
-            onBidPageClamp={(nextPage) => {
-              if (!routeStillOnPage()) {
-                return false;
-              }
-              return updatePublicQueryPairs(
-                queryStateSignal,
-                ["bid_page"],
-                nextPage > 1 ? [["bid_page", String(nextPage)]] : [],
-                "replace",
-              );
-            }}
-            onProxyPageChange={(nextPage) => {
-              return updatePublicQueryState(
-                queryStateSignal,
-                (query) => {
-                  query.proxyPage = nextPage;
-                },
-                "push",
-              );
-            }}
-            onProxyPageClamp={(nextPage) => {
-              if (!routeStillOnPage()) {
-                return false;
-              }
-              return updatePublicQueryPairs(
-                queryStateSignal,
-                ["proxy_page"],
-                nextPage > 1 ? [["proxy_page", String(nextPage)]] : [],
-                "replace",
-              );
-            }}
+            onBidPageChange={changeBidPage}
+            onBidPageClamp={clampBidPage}
+            onProxyPageChange={changeProxyPage}
+            onProxyPageClamp={clampProxyPage}
           />
         )}
       </Match>

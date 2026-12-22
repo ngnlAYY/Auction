@@ -41,11 +41,7 @@ export function PendingCommand(
     <>
       <Show when={props.pending.record()}>
         {(record) => (
-          <section
-            class="ui-panel ui-panel--status-warn public-consignment-account__pending"
-            aria-label={t("consignment-pending")}
-          >
-            <p role="status">{t("consignment-pending")}</p>
+          <PendingSection>
             <button
               class="ui-button"
               type="button"
@@ -87,13 +83,26 @@ export function PendingCommand(
                 </Show>
               </Show>
             </Show>
-          </section>
+          </PendingSection>
         )}
       </Show>
       <Show when={props.pending.error()}>
         {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
       </Show>
     </>
+  );
+}
+
+/** 页级未决命令区块：提示结果未知，恢复控件由调用方给出。 */
+export function PendingSection(props: { readonly children: JSX.Element }): JSX.Element {
+  return (
+    <section
+      class="ui-panel ui-panel--status-warn public-consignment-account__pending"
+      aria-label={t("consignment-pending")}
+    >
+      <p role="status">{t("consignment-pending")}</p>
+      {props.children}
+    </section>
   );
 }
 

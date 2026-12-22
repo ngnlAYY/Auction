@@ -13,6 +13,7 @@ import * as v from "valibot";
 
 import {
   type ConsignmentPrivateError,
+  rejectUnbound,
   requestPrivateConsignment,
   validConsignmentUuid,
 } from "./consignment-private";
@@ -45,7 +46,5 @@ export async function fetchLossCase(
     signal,
     [],
   );
-  return result.ok && result.value.position_id !== positionId
-    ? err({ status: 200, code: "invalid_response" })
-    : result;
+  return rejectUnbound(result, 200, (value) => value.position_id !== positionId);
 }
