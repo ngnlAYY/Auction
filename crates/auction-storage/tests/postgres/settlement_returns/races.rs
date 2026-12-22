@@ -111,7 +111,7 @@ async fn race(
     );
 
     let mut holder = pool.acquire().await.expect("取得持锁连接");
-    sqlx::query("BEGIN").execute(&mut *holder).await.expect("开启持锁事务");
+    sqlx::query("BEGIN").run(&mut *holder, "开启持锁事务").await;
     sqlx::query("SELECT id FROM public.worlds WHERE id = 'main' FOR UPDATE")
         .run(&mut *holder, "持有 world 行锁")
         .await;
@@ -145,7 +145,7 @@ async fn race(
         assert!(blocked_by_observed(pool, blocker_pid, 2).await, "没有等到被目标事务阻塞的会话");
         (activation, competition)
     };
-    sqlx::query("COMMIT").execute(&mut *holder).await.expect("释放 world 行锁");
+    sqlx::query("COMMIT").run(&mut *holder, "释放 world 行锁").await;
     drop(holder);
     let activation: Option<SettlementReturnProgress> =
         activation.await.expect("激活任务不得 panic").expect("激活事务必须确定提交");

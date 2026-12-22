@@ -1001,7 +1001,7 @@ pub(crate) async fn record_equipment_cod_inventory_failure(
              payment_deadline_at = payment_deadline_at - interval '3 hours'
          WHERE lot_id = $1",
     ] {
-        sqlx::query(statement).bind(lot_id).execute(pool).await.expect("平移结算时刻");
+        sqlx::query(statement).bind(lot_id).run(pool, "平移结算时刻").await;
     }
     let now = Timestamp::now();
     let claim = SettlementFulfillmentStore::claim_due(

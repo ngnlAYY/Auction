@@ -7,40 +7,40 @@ use sqlx::PgPool;
 use tokio::sync::Barrier;
 
 use super::support::{
-    ISSUED, REISSUE_COMMAND, RESERVATION, START, USER_1, fails, reissue_reservation_command,
-    seed_accepted, succeeds,
+    ISSUED, REISSUE_COMMAND, RESERVATION, START, USER_1, fails, parse_uuid,
+    reissue_reservation_command, seed_accepted, succeeds,
 };
-use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::query_ext::FetchExt;
+use crate::support::rows::{AuctionRow, EquipmentRow};
 use crate::support::{TestDatabase, fixtures};
 
 pub(super) async fn seed_auction(pool: &PgPool, sequence: i64) -> String {
     let deadline = Timestamp::now() + Duration::hours(6);
     let auction_id = format!("60000000-0000-0000-0000-{:012}", sequence);
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1::uuid, 'main', $2, 'Fake lot guard', 'live', $3, $3, $3, $3, $4)",
+    AuctionRow::new(
+        parse_uuid(&auction_id),
+        "main",
+        sequence,
+        "Fake lot guard",
+        "live",
+        (deadline, deadline),
+        &fixtures::policy_snapshot(deadline, 50_000, 30_000),
     )
-    .bind(&auction_id)
-    .bind(sequence)
-    .bind(deadline)
-    .bind(fixtures::policy_snapshot(deadline, 50_000, 30_000))
-    .run(pool, "写入测试场次")
+    .insert(pool, "写入测试场次")
     .await;
     auction_id
 }
 
 pub(super) async fn insert_equipment(pool: &PgPool, id: &str, eid: &str) {
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-         VALUES ($1::uuid, 'main', $2, 'Fake lot guard', 'Weapon', '{}'::jsonb, $3)",
+    EquipmentRow::new(
+        parse_uuid(id),
+        "main",
+        eid,
+        "Fake lot guard",
+        "Weapon",
+        START.parse::<Timestamp>().expect("测试时刻"),
     )
-    .bind(id)
-    .bind(eid)
-    .bind(START.parse::<Timestamp>().expect("测试时刻"))
-    .run(pool, "写入测试装备")
+    .insert(pool, "写入测试装备")
     .await;
 }
 

@@ -3,11 +3,12 @@
 use auction_application::consignment::ConsignmentGraphStore;
 use auction_domain::World;
 
-use super::super::deposit::support::succeeds;
+use super::super::deposit::support::{parse_uuid, succeeds};
 use super::fixture::seed_main_custody;
 use super::graph_write::{sale_graph, seed_funding};
 use crate::support::TestDatabase;
-use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::query_ext::FetchExt;
+use crate::support::rows::AuctionRow;
 
 const AUCTION: &str = "c5e00000-0000-4000-8000-000000000001";
 const LOT: &str = "c5e00000-0000-4000-8000-000000000002";
@@ -38,16 +39,16 @@ async fn postgres_consignment_prerequisite_pointing_to_auction_obligation_is_rep
 
     // 一条拍卖义务（四个身份列非空、合同为空）；寄售卖款的前置改指向它。
     let now = auction_time::Timestamp::now();
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1::uuid, 'main', 1, 'prerequisite identity', 'live', $2, $2, $2, $2, $3)",
+    AuctionRow::new(
+        parse_uuid(AUCTION),
+        "main",
+        1,
+        "prerequisite identity",
+        "live",
+        (now, now),
+        &crate::support::fixtures::policy_snapshot(now, 50_000, 30_000),
     )
-    .bind(AUCTION)
-    .bind(now)
-    .bind(crate::support::fixtures::policy_snapshot(now, 50_000, 30_000))
-    .run(pool, "写入场次")
+    .insert(pool, "写入场次")
     .await;
     // 迁移 000147 起数据库层拒绝跨身份前置；这里临时禁用触发器来模拟历史遗留违规行，
     // 巡检仍必须能报告存量问题。

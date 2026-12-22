@@ -183,9 +183,8 @@ async fn postgres_admin_retry_cannot_revive_retired_player_notices_after_name_re
          WHERE id = $1",
     )
     .bind(reminder)
-    .execute(pool)
-    .await
-    .unwrap();
+    .run(pool, "更新 deliveries")
+    .await;
     store.begin_claim_cycle(Timestamp::now(), std::time::Duration::from_secs(60)).await.unwrap();
 
     let other = seed_user(pool, "OldPlayer").await;
@@ -197,9 +196,8 @@ async fn postgres_admin_retry_cannot_revive_retired_player_notices_after_name_re
          completed_at=clock_timestamp(), updated_at=clock_timestamp() WHERE id=$1",
     )
     .bind(ordinary_failure)
-    .execute(pool)
-    .await
-    .unwrap();
+    .run(pool, "更新 deliveries")
+    .await;
 
     for delivery_id in [summary, reminder, ordinary_failure] {
         let (detail, guard, _) = store.detail_with_guard(delivery_id).await.unwrap();

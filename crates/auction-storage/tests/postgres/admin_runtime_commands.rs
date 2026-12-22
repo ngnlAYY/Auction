@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::doubles::SystemClock;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 fn pending_command(now: Timestamp) -> AdminRuntimeStoredCommand {
     let mut document = AdminRuntimeDocument::default();
@@ -414,9 +415,8 @@ async fn postgres_admin_worker_cold_config_reads_live_instances_and_fences_old_h
 
     let (_database, store) = support::TestDatabase::runtime().await;
     let now: Timestamp = sqlx::query_scalar("SELECT clock_timestamp()")
-        .fetch_one(store.postgres_pool())
-        .await
-        .unwrap();
+        .one(store.postgres_pool(), "读取数据库时间")
+        .await;
     let older = WorkerColdConfigDigest::from_projection(1, &"old").unwrap();
     let newer = WorkerColdConfigDigest::from_projection(1, &"new").unwrap();
     let command = |instance_id: &str, sequence, details| HeartbeatCommand {
@@ -510,8 +510,7 @@ async fn postgres_admin_worker_cold_config_reads_live_instances_and_fences_old_h
     )
     .bind(now)
     .bind(old_details)
-    .execute(store.postgres_pool())
-    .await
-    .unwrap();
+    .run(store.postgres_pool(), "写入 service_heartbeats")
+    .await;
     assert_eq!(store.live_worker_cold_configs().await.unwrap(), vec![Some(newer), None, None]);
 }

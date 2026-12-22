@@ -11,6 +11,7 @@ use auction_time::{Duration, Timestamp};
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
 use crate::support::query_ext::RunExt;
+use crate::support::rows::{AuctionRow, EquipmentRow, LotRow};
 
 const SEED: &str = "forum-reply-targets";
 
@@ -22,17 +23,19 @@ async fn postgres_forum_lot_targets_carry_authoritative_start_prices() {
     let now = Timestamp::now();
     let deadline = now + Duration::hours(6);
     let auction_id = stable_id(SEED, "auction");
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1, 'main', 1, 'forum targets', 'live', $2, $2 - interval '1 hour', $3, $3, $4)",
-    )
-    .bind(auction_id)
-    .bind(now - Duration::hours(1))
-    .bind(deadline)
-    .bind(policy_snapshot(deadline, 50_000, 30_000))
-    .run(pool, "写入 live 场次")
+    AuctionRow {
+        preview_scheduled_at: now - Duration::hours(2),
+        ..AuctionRow::new(
+            auction_id,
+            "main",
+            1,
+            "forum targets",
+            "live",
+            (now - Duration::hours(1), deadline),
+            &policy_snapshot(deadline, 50_000, 30_000),
+        )
+    }
+    .insert(pool, "写入 live 场次")
     .await;
     sqlx::query(
         "INSERT INTO public.auction_forum_sync (auction_id, status, thread_id, thread_url, title, body)
@@ -55,37 +58,32 @@ async fn postgres_forum_lot_targets_carry_authoritative_start_prices() {
     let mut lot_ids = Vec::new();
     for (index, (category, category_number, start_price, bid, status)) in lots.iter().enumerate() {
         let equipment_id = stable_id(SEED, &format!("equipment-{index}"));
-        sqlx::query(
-            "INSERT INTO public.equipment
-                (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-             VALUES ($1, 'main', $2, $3, $4, '{}', $5)",
+        EquipmentRow::new(
+            equipment_id,
+            "main",
+            &format!("{}", 31_000 + index),
+            &format!("{SEED} equipment {index}"),
+            *category,
+            now - Duration::days(1),
         )
-        .bind(equipment_id)
-        .bind(format!("{}", 31_000 + index))
-        .bind(format!("{SEED} equipment {index}"))
-        .bind(*category)
-        .bind(now - Duration::days(1))
-        .run(pool, "写入测试装备")
+        .insert(pool, "写入测试装备")
         .await;
         let lot_id = stable_id(SEED, &format!("lot-{index}"));
-        sqlx::query(
-            "INSERT INTO public.lots
-                (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-                 leader_user_id, effective_end_at, category_key, category_number)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
-        )
-        .bind(lot_id)
-        .bind(auction_id)
-        .bind(equipment_id)
-        .bind(i32::try_from(index + 1).unwrap())
-        .bind(*status)
-        .bind(*start_price)
-        .bind(bid.map_or(*start_price, |(price, _)| price))
-        .bind(bid.map(|(_, user_id)| user_id))
-        .bind(deadline)
-        .bind(*category)
-        .bind(*category_number)
-        .run(pool, "写入测试 lot")
+        LotRow {
+            current_price: Some(bid.map_or(*start_price, |(price, _)| price)),
+            leader_user_id: bid.map(|(_, user_id)| user_id),
+            effective_end_at: Some(deadline),
+            ..LotRow::new(
+                lot_id,
+                auction_id,
+                equipment_id,
+                i32::try_from(index + 1).unwrap(),
+                *status,
+                *start_price,
+                (*category, *category_number),
+            )
+        }
+        .insert(pool, "写入测试 lot")
         .await;
         lot_ids.push(LotId::from_uuid(lot_id));
     }
@@ -121,17 +119,19 @@ async fn postgres_forum_notify_allows_eight_per_post_and_rejects_ninth() {
     let now = Timestamp::now();
     let deadline = now + Duration::hours(6);
     let auction_id = stable_id("forum-notify-limit", "auction");
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1, 'main', 1, 'forum notify cap', 'live', $2, $2 - interval '1 hour', $3, $3, $4)",
-    )
-    .bind(auction_id)
-    .bind(now - Duration::hours(1))
-    .bind(deadline)
-    .bind(policy_snapshot(deadline, 50_000, 30_000))
-    .run(pool, "写入 live 场次")
+    AuctionRow {
+        preview_scheduled_at: now - Duration::hours(2),
+        ..AuctionRow::new(
+            auction_id,
+            "main",
+            1,
+            "forum notify cap",
+            "live",
+            (now - Duration::hours(1), deadline),
+            &policy_snapshot(deadline, 50_000, 30_000),
+        )
+    }
+    .insert(pool, "写入 live 场次")
     .await;
 
     let watcher = stable_id("forum-notify-limit", "watcher");
@@ -139,30 +139,32 @@ async fn postgres_forum_notify_allows_eight_per_post_and_rejects_ninth() {
     let mut lots = Vec::with_capacity(9);
     for index in 0..9_usize {
         let equipment_id = stable_id("forum-notify-limit", &format!("eq-{index}"));
-        sqlx::query(
-            "INSERT INTO public.equipment
-                (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-             VALUES ($1, 'main', $2, $3, 'One-Handed', '{}', $4)",
+        EquipmentRow::new(
+            equipment_id,
+            "main",
+            &format!("{}", 42_000 + index),
+            &format!("Notify Equipment {index}"),
+            "One-Handed",
+            now - Duration::days(1),
         )
-        .bind(equipment_id)
-        .bind(format!("{}", 42_000 + index))
-        .bind(format!("Notify Equipment {index}"))
-        .bind(now - Duration::days(1))
-        .run(pool, "写入装备")
+        .insert(pool, "写入装备")
         .await;
         let lot_id = stable_id("forum-notify-limit", &format!("lot-{index}"));
-        sqlx::query(
-            "INSERT INTO public.lots
-                (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-                 effective_end_at, category_key, category_number)
-             VALUES ($1, $2, $3, $4, 'live', 50000, 50000, $5, 'One-Handed', $4)",
-        )
-        .bind(lot_id)
-        .bind(auction_id)
-        .bind(equipment_id)
-        .bind(i32::try_from(index + 1).unwrap())
-        .bind(deadline)
-        .run(pool, "写入 lot")
+        let number = i32::try_from(index + 1).unwrap();
+        LotRow {
+            current_price: Some(50_000),
+            effective_end_at: Some(deadline),
+            ..LotRow::new(
+                lot_id,
+                auction_id,
+                equipment_id,
+                number,
+                "live",
+                50_000,
+                ("One-Handed", number),
+            )
+        }
+        .insert(pool, "写入 lot")
         .await;
         lots.push((LotId::from_uuid(lot_id), format!("One0{}", index + 1)));
     }

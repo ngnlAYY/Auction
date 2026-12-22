@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::support::TestDatabase;
 use crate::support::fixtures;
 use crate::support::query_ext::RunExt;
+use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow, LotRow};
 
 /// 解析本模块的固定 UUID 常量；常量写错时带调用点 panic。
 #[track_caller]
@@ -545,48 +546,49 @@ pub async fn seed_settlement_recovery_handoff(pool: &PgPool) {
     let return_mail = "b7000000-0000-4000-8000-000000000001";
     let recovery = "b8000000-0000-4000-8000-000000000001";
     let handoff = "b9000000-0000-4000-8000-000000000001";
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-         VALUES ($1::uuid, 'main', '777', 'Fake recovery handoff', 'Weapon',
-                 '{}'::jsonb, $2)",
+    EquipmentRow::new(
+        parse_uuid(equipment_id),
+        "main",
+        "777",
+        "Fake recovery handoff",
+        "Weapon",
+        at,
     )
-    .bind(equipment_id)
-    .bind(at)
-    .run(pool, "写入恢复交接装备")
+    .insert(pool, "写入恢复交接装备")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1::uuid, 'main', 9901, 'Fake recovery handoff', 'live', $2, $2, $2, $2, $3)",
+    AuctionRow::new(
+        parse_uuid(auction_id),
+        "main",
+        9901,
+        "Fake recovery handoff",
+        "live",
+        (deadline, deadline),
+        &fixtures::policy_snapshot(deadline, 50_000, 30_000),
     )
-    .bind(auction_id)
-    .bind(deadline)
-    .bind(fixtures::policy_snapshot(deadline, 50_000, 30_000))
-    .run(pool, "写入恢复交接场次")
+    .insert(pool, "写入恢复交接场次")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1::uuid, 'fake_recovery_handoff', $2::uuid, $3, 'accepted')",
-    )
-    .bind(origin_command)
-    .bind(auction_id)
-    .bind([0x31_u8; 32].as_slice())
-    .run(pool, "写入恢复交接命令")
+    CommandRow {
+        command_id: parse_uuid(origin_command),
+        kind: "fake_recovery_handoff",
+        aggregate_id: parse_uuid(auction_id),
+        request_hash: &[0x31_u8; 32],
+    }
+    .insert(pool, "写入恢复交接命令")
     .await;
-    sqlx::query(
-        "INSERT INTO public.lots
-            (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-             effective_end_at, category_key, category_number)
-         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, 'sold', 100, 100, $4, 'Weapon', 1)",
-    )
-    .bind(lot_id)
-    .bind(auction_id)
-    .bind(equipment_id)
-    .bind(deadline)
-    .run(pool, "写入恢复交接 lot")
+    LotRow {
+        current_price: Some(100),
+        effective_end_at: Some(deadline),
+        ..LotRow::new(
+            parse_uuid(lot_id),
+            parse_uuid(auction_id),
+            parse_uuid(equipment_id),
+            1,
+            "sold",
+            100,
+            ("Weapon", 1),
+        )
+    }
+    .insert(pool, "写入恢复交接 lot")
     .await;
     for (id, kind, state, recipient, identity, amount, prerequisite) in [
         (payment, "winner_equipment_cod", "ready", Some(USER_2), None, 100_i64, None),

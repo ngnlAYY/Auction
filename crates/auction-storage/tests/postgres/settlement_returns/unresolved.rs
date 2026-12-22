@@ -45,7 +45,7 @@ use super::funding::{
     send_through_cash_gate,
 };
 use super::sweep::{MailSession, seed_mail_session, take_into_sending};
-use super::{evidence, insert_inbound};
+use super::{clean_compose, evidence, insert_inbound};
 use crate::recovery_returns::{CodSale, insert_sale};
 use crate::support;
 use crate::support::doubles::SystemClock;
@@ -215,14 +215,11 @@ async fn assert_blocked_until_send_proven(store: &DatabaseStore, returned: &Unre
     );
     assert_eq!(delivery_status(pool, returned.original).await, "manual_reconcile");
     assert_eq!(
-        count_rows(pool, "SELECT count(*) FROM public.settlement_return_actions").await,
+        support::fixtures::count(pool, "SELECT count(*) FROM public.settlement_return_actions")
+            .await,
         0,
         "拒绝不建立 Take"
     );
-}
-
-async fn count_rows(pool: &PgPool, sql: &str) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_owned())).fetch_one(pool).await.expect("计数")
 }
 
 /// Sent 收口后：领回代管照常返还资金一次（金额仍为 M），再从代管补寄到第 2 次派发。
@@ -839,20 +836,7 @@ impl FailedSentMailbox {
 
 impl MoogleMailboxMaintenance for FailedSentMailbox {
     fn compose<'a>(&'a self, _: &'a str) -> ApplicationFuture<'a, MoogleMailboxComposeState> {
-        Box::pin(async {
-            Ok(MoogleMailboxComposeState {
-                clean: true,
-                recipient: String::new(),
-                subject: String::new(),
-                body: String::new(),
-                credits: 0,
-                cod: None,
-                attachment_count: 0,
-                equipment_ids: Vec::new(),
-                body_digest: [0; 32],
-                observation_credential: None,
-            })
-        })
+        Box::pin(async { Ok(clean_compose()) })
     }
 
     fn discard_compose<'a>(

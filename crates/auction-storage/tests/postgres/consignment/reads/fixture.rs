@@ -9,7 +9,8 @@ use auction_time::{Duration, Timestamp};
 use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::query_ext::FetchExt;
+use crate::support::rows::AuctionRow;
 use crate::support::{TestDatabase, fixtures};
 
 pub(super) const SELLER: Uuid = Uuid::from_u128(100);
@@ -75,18 +76,19 @@ impl Fixture {
              RETURNING id"
         ).bind(world).bind(eid).bind(self.now).one(&mut *tx, "测试装备").await;
         let auction_id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO public.auctions
-                (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-                 scheduled_end_at, policy_snapshot)
-             VALUES ($1, $2, $3, 'Fake Auction', 'settled', $4, $4, $4, $5)",
-        )
-        .bind(auction_id)
-        .bind(world)
-        .bind(sequence)
-        .bind(self.now)
-        .bind(fixtures::policy_snapshot(self.now, 50_000, 30_000))
-        .run(&mut *tx, "测试场次")
+        AuctionRow {
+            effective_end_at: None,
+            ..AuctionRow::new(
+                auction_id,
+                world,
+                sequence,
+                "Fake Auction",
+                "settled",
+                (self.now, self.now),
+                &fixtures::policy_snapshot(self.now, 50_000, 30_000),
+            )
+        }
+        .insert(&mut *tx, "测试场次")
         .await;
         let lot_id = Uuid::from_u128(90_000 + sequence as u128);
         batch(

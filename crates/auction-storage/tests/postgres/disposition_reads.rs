@@ -17,8 +17,10 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures::historic_policy;
 use crate::support::fixtures::seed_user;
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow, LotRow};
 
 /// 捕获影子样本的测试记录器；记录器只累加，不改变调用点控制流。
 #[derive(Default)]
@@ -237,66 +239,58 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
         matches!(kind, TerminalKind::LossWithDisposition | TerminalKind::LossWithoutDisposition);
 
     seed_user(pool, user_id, &format!("w2-6-user-{user_id}")).await;
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-         VALUES ($1, 'main', $2, 'test equipment', 'weapon', '{}'::jsonb, $3)",
+    EquipmentRow::new(
+        equipment_id,
+        "main",
+        &format!("w2-6-eid-{equipment_id}"),
+        "test equipment",
+        "weapon",
+        now,
     )
-    .bind(equipment_id)
-    .bind(format!("w2-6-eid-{equipment_id}"))
-    .bind(now)
-    .run(pool, "写入测试装备")
+    .insert(pool, "写入测试装备")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, 'main', $2, 'test auction', 'settled', $3, $3, $3, $3, $3, $3, $4)",
+    AuctionRow::new(
+        auction_id,
+        "main",
+        i64::try_from(Uuid::new_v4().as_u128() % 1_000_000).expect("sequence"),
+        "test auction",
+        "settled",
+        (now, now),
+        &historic_policy(
+            now,
+            100,
+            100_000,
+            100,
+            serde_json::json!({
+                "version": 2,
+                "mode": "hold_curve_v2",
+                "compensation_pool_enabled": true,
+                "anchors": []
+            }),
+            serde_json::json!({
+                "version": 2,
+                "payment_timeout_seconds": 86_400,
+                "mode": "remind_v1"
+            }),
+        ),
     )
-    .bind(auction_id)
-    .bind(i32::try_from(Uuid::new_v4().as_u128() % 1_000_000).expect("sequence"))
-    .bind(now)
-    .bind(serde_json::json!({
-        "schema_version": 5,
-        "start_price": 100,
-        "bid_increment_ppm": 100_000,
-        "minimum_increment": 100,
-        "soft_close_window_seconds": 900,
-        "soft_close_extension_seconds": 900,
-        "proxy_enabled": true,
-        "proxy_default_mode": "fast",
-        "proxy_slow_interval_seconds": 600,
-        "proxy_max_outbid_uses": 3,
-        "final_phase_lead_seconds": 900,
-        "scheduled_end_at": now,
-        "settlement": {"version": 2, "mode": "hold_curve_v2",
-                       "compensation_pool_enabled": true, "anchors": []},
-        "recovery": {"version": 2, "payment_timeout_seconds": 86400, "mode": "remind_v1"},
-        "bidding_version": 2
-    }))
-    .run(pool, "写入测试场次")
+    .opened()
+    .insert(pool, "写入测试场次")
     .await;
-    sqlx::query(
-        "INSERT INTO public.lots
-            (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-             effective_end_at, category_key, category_number)
-         VALUES ($1, $2, $3, 1, 'sold', 100, 100, $4, 'weapon', 1)",
-    )
-    .bind(lot_id)
-    .bind(auction_id)
-    .bind(equipment_id)
-    .bind(now)
-    .run(pool, "写入测试 lot")
+    LotRow {
+        current_price: Some(100),
+        effective_end_at: Some(now),
+        ..LotRow::new(lot_id, auction_id, equipment_id, 1, "sold", 100, ("weapon", 1))
+    }
+    .insert(pool, "写入测试 lot")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'w2-6-test', $2, $3, 'accepted')",
-    )
-    .bind(command_id)
-    .bind(auction_id)
-    .bind([6_u8; 32].as_slice())
-    .run(pool, "写入测试命令")
+    CommandRow {
+        command_id,
+        kind: "w2-6-test",
+        aggregate_id: auction_id,
+        request_hash: &[6_u8; 32],
+    }
+    .insert(pool, "写入测试命令")
     .await;
     if is_loss {
         sqlx::query(
@@ -557,9 +551,8 @@ async fn postgres_classified_fulfillment_failure_keeps_delivery_only() {
         "ALTER TABLE public.delivery_dispositions
          RENAME COLUMN equipment_loss_id TO removed_equipment_loss_id",
     )
-    .execute(maintenance.postgres_pool())
-    .await
-    .expect("移除分类口径履约依赖");
+    .run(maintenance.postgres_pool(), "移除分类口径履约依赖")
+    .await;
     maintenance.postgres_pool().close().await;
 
     let classified = snapshot(&store_with_mode(&store, DispositionReadMode::Classified)).await;
@@ -578,9 +571,8 @@ async fn postgres_disposition_reads_paired_failure_never_shows_classified_author
     // DDL 夹具须由维护账号执行；被测读侧仍经运行账号。
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
     sqlx::query("DROP TABLE public.settlement_legacy_self_reconciliations CASCADE")
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("移除旧口径依赖");
+        .run(maintenance.postgres_pool(), "移除旧口径依赖")
+        .await;
     maintenance.postgres_pool().close().await;
 
     let classified = snapshot(&store_with_mode(&store, DispositionReadMode::Classified)).await;
@@ -630,74 +622,58 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
     let return_mail_id = Uuid::new_v4();
 
     seed_user(pool, user_id, &format!("cod-reclaim-{user_id}")).await;
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-         VALUES ($1, 'main', $2, 'COD reclaim equipment', 'weapon', '{}'::jsonb, $3)",
+    EquipmentRow::new(
+        equipment_id,
+        "main",
+        &format!("cod-reclaim-eid-{equipment_id}"),
+        "COD reclaim equipment",
+        "weapon",
+        now,
     )
-    .bind(equipment_id)
-    .bind(format!("cod-reclaim-eid-{equipment_id}"))
-    .bind(now)
-    .run(pool, "写入 COD 装备")
+    .insert(pool, "写入 COD 装备")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, 'main', $2, 'COD reclaim auction', 'settled', $3, $3, $3, $3, $3, $3, $4)",
+    AuctionRow::new(
+        auction_id,
+        "main",
+        now.timestamp() % 1_000_000,
+        "COD reclaim auction",
+        "settled",
+        (now, now),
+        &historic_policy(
+            now,
+            100,
+            100_000,
+            100,
+            serde_json::json!({
+                "version": 1,
+                "mode": "hold_curve_v1",
+                "anchors": []
+            }),
+            serde_json::json!({
+                "version": 2,
+                "payment_timeout_seconds": 86_400,
+                "mode": "remind_v1"
+            }),
+        ),
     )
-    .bind(auction_id)
-    .bind(i32::try_from(now.timestamp() % 1_000_000).expect("sequence"))
-    .bind(now)
-    .bind(serde_json::json!({
-        "schema_version": 5,
-        "start_price": 100,
-        "bid_increment_ppm": 100_000,
-        "minimum_increment": 100,
-        "soft_close_window_seconds": 900,
-        "soft_close_extension_seconds": 900,
-        "proxy_enabled": true,
-        "proxy_default_mode": "fast",
-        "proxy_slow_interval_seconds": 600,
-        "proxy_max_outbid_uses": 3,
-        "final_phase_lead_seconds": 900,
-        "scheduled_end_at": now,
-        "settlement": {
-            "version": 1,
-            "mode": "hold_curve_v1",
-            "anchors": []
-        },
-        "recovery": {
-            "version": 2,
-            "payment_timeout_seconds": 86400,
-            "mode": "remind_v1"
-        },
-        "bidding_version": 2
-    }))
-    .run(pool, "写入 COD 场次")
+    .opened()
+    .insert(pool, "写入 COD 场次")
     .await;
-    sqlx::query(
-        "INSERT INTO public.lots
-            (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-             effective_end_at, category_key, category_number)
-         VALUES ($1, $2, $3, 1, 'sold', 100, 100, $4, 'weapon', 1)",
-    )
-    .bind(lot_id)
-    .bind(auction_id)
-    .bind(equipment_id)
-    .bind(now)
-    .run(pool, "写入 COD lot")
+    LotRow {
+        current_price: Some(100),
+        effective_end_at: Some(now),
+        ..LotRow::new(lot_id, auction_id, equipment_id, 1, "sold", 100, ("weapon", 1))
+    }
+    .insert(pool, "写入 COD lot")
     .await;
     for id in [command_id, settlement_command_id] {
-        sqlx::query(
-            "INSERT INTO public.auction_commands
-                (command_id, command_kind, aggregate_id, request_hash, result_code)
-             VALUES ($1, 'cod-test', $2, $3, 'accepted')",
-        )
-        .bind(id)
-        .bind(auction_id)
-        .bind([3_u8; 32].as_slice())
-        .run(pool, "写入 COD 命令")
+        CommandRow {
+            command_id: id,
+            kind: "cod-test",
+            aggregate_id: auction_id,
+            request_hash: &[3_u8; 32],
+        }
+        .insert(pool, "写入 COD 命令")
         .await;
     }
     for (id, kind, state, recipient_user, recipient_name, amount, prerequisite) in [

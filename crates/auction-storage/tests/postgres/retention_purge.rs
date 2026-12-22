@@ -57,10 +57,7 @@ impl Drop for ArtifactDirectory {
 }
 
 async fn database_name(store: &DatabaseStore) -> String {
-    sqlx::query_scalar("SELECT current_database()")
-        .fetch_one(store.postgres_pool())
-        .await
-        .expect("读取数据库名")
+    sqlx::query_scalar("SELECT current_database()").one(store.postgres_pool(), "读取数据库名").await
 }
 
 async fn collect_report(
@@ -137,7 +134,7 @@ fn all_runtime_approvals(
 }
 
 async fn count(store: &DatabaseStore, statement: &'static str) -> i64 {
-    sqlx::query_scalar(statement).fetch_one(store.postgres_pool()).await.expect("统计行数")
+    sqlx::query_scalar(statement).one(store.postgres_pool(), "统计行数").await
 }
 
 async fn purge_audits(store: &DatabaseStore) -> Vec<(String, serde_json::Value)> {
@@ -146,9 +143,8 @@ async fn purge_audits(store: &DatabaseStore) -> Vec<(String, serde_json::Value)>
          WHERE action = 'auction.retention.purge'
          ORDER BY occurred_at, id",
     )
-    .fetch_all(store.postgres_pool())
-    .await
-    .expect("读取清理审计");
+    .all(store.postgres_pool(), "读取清理审计")
+    .await;
     rows.into_iter()
         .map(|row| {
             (row.try_get("result").expect("result"), row.try_get("metadata").expect("metadata"))
@@ -260,9 +256,8 @@ async fn postgres_retention_purge_deletes_only_candidates_and_is_idempotent() {
             "SELECT EXISTS (SELECT 1 FROM public.realtime_events WHERE event_id = $1)"
         )
         .bind(deletable)
-        .fetch_one(store.postgres_pool())
-        .await
-        .expect("查询事件"),
+        .one(store.postgres_pool(), "查询事件")
+        .await,
         "无引用候选事件必须删除"
     );
     // 失败：只有 90 天前已解决的一条被删除，未解决的仍在。
@@ -324,9 +319,8 @@ async fn postgres_retention_purge_deletes_only_candidates_and_is_idempotent() {
         "SELECT actor_type, actor_id, source FROM public.audit_records
          WHERE action = 'auction.retention.purge'",
     )
-    .fetch_all(store.postgres_pool())
-    .await
-    .expect("读取审计来源");
+    .all(store.postgres_pool(), "读取审计来源")
+    .await;
     assert_eq!(origins.len(), 2);
     for origin in origins {
         assert_eq!(origin, ("system".to_owned(), "auction-cli".to_owned(), "system".to_owned()));
@@ -411,9 +405,8 @@ async fn postgres_retention_purge_counts_rows_exactly_at_the_cutoff() {
     assert_eq!(table.remaining_candidate_rows, 1, "恰好等于边界的行仍是候选");
     let remaining: Vec<String> =
         sqlx::query_scalar("SELECT instance_id FROM public.service_heartbeats")
-            .fetch_all(store.postgres_pool())
-            .await
-            .expect("读取剩余心跳");
+            .all(store.postgres_pool(), "读取剩余心跳")
+            .await;
     assert_eq!(remaining, ["boundary"]);
 }
 
@@ -438,16 +431,14 @@ async fn postgres_retention_purge_keeps_committed_batches_when_a_later_batch_fai
              RETURN OLD;
          END $$",
     )
-    .execute(maintenance.postgres_pool())
-    .await
-    .expect("创建失败触发器");
+    .run(maintenance.postgres_pool(), "创建失败触发器")
+    .await;
     sqlx::query(
         "CREATE TRIGGER test_purge_poison BEFORE DELETE ON public.service_heartbeats
          FOR EACH ROW EXECUTE FUNCTION public.test_purge_poison()",
     )
-    .execute(maintenance.postgres_pool())
-    .await
-    .expect("挂载失败触发器");
+    .run(maintenance.postgres_pool(), "挂载失败触发器")
+    .await;
     maintenance.postgres_pool().close().await;
 
     let database_name = database_name(&store).await;
@@ -472,13 +463,11 @@ async fn postgres_retention_purge_keeps_committed_batches_when_a_later_batch_fai
     // 故障注入只用于本测试；移除（DDL，维护账号）后剩余两行仍可按新批准删除。
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
     sqlx::query("DROP TRIGGER test_purge_poison ON public.service_heartbeats")
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("移除触发器");
+        .run(maintenance.postgres_pool(), "移除触发器")
+        .await;
     sqlx::query("DROP FUNCTION public.test_purge_poison()")
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("移除函数");
+        .run(maintenance.postgres_pool(), "移除函数")
+        .await;
     maintenance.postgres_pool().close().await;
     let refreshed = collect_report(postgres, &database_name).await;
     let second = postgres
@@ -577,9 +566,8 @@ async fn postgres_retention_purge_unblocks_referenced_events_in_the_same_run() {
     let now = Timestamp::now();
 
     sqlx::query("INSERT INTO public.realtime_streams (stream_key) VALUES ('events:main')")
-        .execute(store.postgres_pool())
-        .await
-        .expect("插入流");
+        .run(store.postgres_pool(), "插入流")
+        .await;
     let event =
         insert_event(store.postgres_pool(), "events:main", 1, now - TimeDelta::days(100), None)
             .await;
@@ -836,9 +824,8 @@ async fn postgres_retention_purge_keeps_consistency_inspection_passing() {
     // 反例：保留窗口内缺号仍是损坏。
     sqlx::query("DELETE FROM public.realtime_events WHERE event_id = $1")
         .bind(window_events[1])
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("删除窗口内事件");
+        .run(maintenance.postgres_pool(), "删除窗口内事件")
+        .await;
     let corrupted = store.inspect_consistency(&database_name).await.expect("损坏后巡检");
     assert!(corrupted.complete && !corrupted.consistent);
     assert_eq!(
@@ -859,9 +846,8 @@ async fn postgres_retention_purge_keeps_first_failure_when_remaining_count_fails
     sqlx::query(
         "INSERT INTO public.realtime_streams (stream_key, next_sequence) VALUES ('events:main', 2)",
     )
-    .execute(store.postgres_pool())
-    .await
-    .expect("插入流");
+    .run(store.postgres_pool(), "插入流")
+    .await;
     insert_event(store.postgres_pool(), "events:main", 1, now - TimeDelta::days(40), None).await;
     let database_name = database_name(&store).await;
     let report = collect_report(&store, &database_name).await;
@@ -870,9 +856,8 @@ async fn postgres_retention_purge_keeps_first_failure_when_remaining_count_fails
     // 都引用该表，二者都以 42501 失败。
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
     sqlx::query("REVOKE SELECT ON public.realtime_failures FROM auction_runtime")
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("收回失败表读取");
+        .run(maintenance.postgres_pool(), "收回失败表读取")
+        .await;
     maintenance.postgres_pool().close().await;
 
     let purge = store

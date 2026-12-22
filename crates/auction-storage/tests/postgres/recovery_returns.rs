@@ -19,17 +19,18 @@ use auction_application::delivery::{
 };
 use auction_application::recovery::{RecoveryResolutionStore, RecoveryWorkStore};
 use auction_domain::RecoveryStage;
-use auction_domain::consignment::FeeBps;
-use auction_storage::{DatabaseStore, DepositRepository, DepositSettings};
+use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support;
-use crate::support::doubles::NoCrypto;
+use crate::support::disposition::deposit_repo;
+use crate::support::fixtures::historic_policy;
 use crate::support::fixtures::seed_user;
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow, LotRow};
 
 /// 一笔主世界 COD 成交：买家、装备、已结算场次、lot 与三条结算义务。
 pub(crate) struct CodSale {
@@ -63,70 +64,61 @@ pub(crate) async fn insert_sale(
     };
     let command_id = Uuid::new_v4();
     seed_user(pool, sale.winner_user_id, &format!("recovery-return-{}", sale.winner_user_id)).await;
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-         VALUES ($1, 'main', $2, 'Recovery return equipment', 'weapon', '{}'::jsonb, $3)",
+    EquipmentRow::new(
+        sale.equipment_id,
+        "main",
+        &sale.external_equipment_id,
+        "Recovery return equipment",
+        "weapon",
+        at,
     )
-    .bind(sale.equipment_id)
-    .bind(&sale.external_equipment_id)
-    .bind(at)
-    .run(pool, "写入装备")
+    .insert(pool, "写入装备")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, 'main', $2, 'Recovery return auction', 'settled', $3, $3, $3, $3, $3, $3,
-                 $4)",
+    AuctionRow::new(
+        sale.auction_id,
+        "main",
+        sequence,
+        "Recovery return auction",
+        "settled",
+        (at, at),
+        &historic_policy(
+            at,
+            100,
+            100_000,
+            100,
+            json!({"version": 1, "mode": "hold_curve_v1", "anchors": []}),
+            json!({
+                "version": recovery_version,
+                "payment_timeout_seconds": payment_timeout_seconds,
+                "mode": "remind_v1"
+            }),
+        ),
     )
-    .bind(sale.auction_id)
-    .bind(sequence)
-    .bind(at)
-    .bind(json!({
-        "schema_version": 5,
-        "bidding_version": 2,
-        "start_price": 100,
-        "bid_increment_ppm": 100_000,
-        "minimum_increment": 100,
-        "soft_close_window_seconds": 900,
-        "soft_close_extension_seconds": 900,
-        "proxy_enabled": true,
-        "proxy_default_mode": "fast",
-        "proxy_slow_interval_seconds": 600,
-        "proxy_max_outbid_uses": 3,
-        "final_phase_lead_seconds": 900,
-        "scheduled_end_at": at,
-        "settlement": {"version": 1, "mode": "hold_curve_v1", "anchors": []},
-        "recovery": {
-            "version": recovery_version,
-            "payment_timeout_seconds": payment_timeout_seconds,
-            "mode": "remind_v1"
-        },
-    }))
-    .run(pool, "写入场次")
+    .opened()
+    .insert(pool, "写入场次")
     .await;
-    sqlx::query(
-        "INSERT INTO public.lots
-            (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-             effective_end_at, category_key, category_number)
-         VALUES ($1, $2, $3, 1, 'sold', 100, 100, $4, 'weapon', 1)",
-    )
-    .bind(sale.lot_id)
-    .bind(sale.auction_id)
-    .bind(sale.equipment_id)
-    .bind(at)
-    .run(pool, "写入 lot")
+    LotRow {
+        current_price: Some(100),
+        effective_end_at: Some(at),
+        ..LotRow::new(
+            sale.lot_id,
+            sale.auction_id,
+            sale.equipment_id,
+            1,
+            "sold",
+            100,
+            ("weapon", 1),
+        )
+    }
+    .insert(pool, "写入 lot")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'recovery-return-test', $2, $3, 'accepted')",
-    )
-    .bind(command_id)
-    .bind(sale.auction_id)
-    .bind([3_u8; 32].as_slice())
-    .run(pool, "写入结算命令")
+    CommandRow {
+        command_id,
+        kind: "recovery-return-test",
+        aggregate_id: sale.auction_id,
+        request_hash: &[3_u8; 32],
+    }
+    .insert(pool, "写入结算命令")
     .await;
     for (id, kind, state, recipient_user, recipient_name, amount, prerequisite) in [
         (
@@ -1251,15 +1243,6 @@ async fn postgres_recovery_action_observe_rejects_expired_lease_with_error() {
     assert_eq!(state, "enqueued", "过期观察不得改写为 manual_reconcile");
 }
 
-fn handoff_repo(store: DatabaseStore) -> DepositRepository {
-    DepositRepository::new(
-        store,
-        Arc::new(NoCrypto),
-        DepositSettings::with_standard_price_bounds(FeeBps::new(500).expect("费率"), 24, 100)
-            .expect("价格上下界"),
-    )
-}
-
 async fn seed_quarantined_rts_observation(
     pool: &PgPool,
     session_id: Uuid,
@@ -1404,7 +1387,7 @@ async fn postgres_handoff_allows_round_two_and_three_after_consumption_and_rejec
  {
     let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
-    let repo = handoff_repo(store.clone());
+    let repo = deposit_repo(store.clone());
 
     let (minute, settled_at) = settlement_minute();
     let sale = insert_sale(pool, 7_210_001, settled_at, 1).await;
@@ -1543,14 +1526,13 @@ pub(crate) async fn seed_seller_return_facts(pool: &PgPool, recovery_id: Uuid) {
     .run(pool, "写入卖家义务待发履约")
     .await;
     let settle_cmd = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'recovery-return-settlement', $2, decode(repeat('55', 32), 'hex'), 'accepted')",
-    )
-    .bind(settle_cmd)
-    .bind(auction_id)
-    .run(pool, "写入结算命令")
+    CommandRow {
+        command_id: settle_cmd,
+        kind: "recovery-return-settlement",
+        aggregate_id: auction_id,
+        request_hash: &[0x55; 32],
+    }
+    .insert(pool, "写入结算命令")
     .await;
     sqlx::query(
         "INSERT INTO public.auction_settlements

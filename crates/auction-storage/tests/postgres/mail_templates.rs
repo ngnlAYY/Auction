@@ -14,6 +14,7 @@ use auction_storage::DatabaseStore;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::FetchExt;
 
 const PAYOUT_KEY: &str = "settlement_seller_payout";
 const PAYOUT: &str = "Sold {item_name}.\nPayout: {amount} Credits\nReference: {reference}";
@@ -36,9 +37,8 @@ fn command(id: u128, key: &str, expected_revision: i64, body: Option<&str>) -> M
 
 async fn count(store: &DatabaseStore, sql: &str) -> i64 {
     sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_owned()))
-        .fetch_one(store.postgres_pool())
+        .one(store.postgres_pool(), "读取计数")
         .await
-        .expect("读取计数")
 }
 
 #[tokio::test]

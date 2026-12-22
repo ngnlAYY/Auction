@@ -15,6 +15,7 @@ use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::FetchExt;
 
 fn now() -> Timestamp {
     Timestamp::now().duration_trunc(Duration::seconds(1)).expect("截断到秒")
@@ -71,9 +72,8 @@ async fn assert_runtime_append_only(store: &DatabaseStore) {
                 has_table_privilege(current_user, 'public.credential_admin_commands', 'INSERT'),
                 has_table_privilege(current_user, 'public.credential_admin_commands', 'SELECT')",
     )
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取命令账本权限");
+    .one(store.postgres_pool(), "读取命令账本权限")
+    .await;
     assert!(!update && insert && select, "被测连接对命令账本必须只有追加权限");
 }
 

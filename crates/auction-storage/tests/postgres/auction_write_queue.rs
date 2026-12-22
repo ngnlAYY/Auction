@@ -35,6 +35,7 @@ use crate::support::fixtures::{
     advisory_lock_count, policy_snapshot, seed_user, stable_id, wait_for_condition,
 };
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
+use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow, LotRow};
 
 const START_PRICE: i64 = 50_000;
 const BID_STEP: i64 = 1_000;
@@ -66,22 +67,20 @@ async fn seed_auction(
     // 因此场次与 target 必须在同一事务里写入。
     let mut transaction = pool.begin().await.expect("开启场次写入事务");
     let opened_live = if status == "draft" { None } else { Some(opened) };
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $7, $8, $8, $9)",
-    )
-    .bind(auction_id)
-    .bind(world_id)
-    .bind(sequence)
-    .bind(format!("{seed} auction"))
-    .bind(status)
-    .bind(opened)
-    .bind(deadline)
-    .bind(opened_live)
-    .bind(policy_snapshot(deadline, START_PRICE, BID_STEP))
-    .run(&mut *transaction, "写入测试场次")
+    AuctionRow {
+        preview_opened_at: opened_live,
+        opened_at: opened_live,
+        ..AuctionRow::new(
+            auction_id,
+            world_id,
+            i64::from(sequence),
+            &format!("{seed} auction"),
+            status,
+            (opened, deadline),
+            &policy_snapshot(deadline, START_PRICE, BID_STEP),
+        )
+    }
+    .insert(&mut *transaction, "写入测试场次")
     .await;
 
     if status == "draft" {
@@ -109,17 +108,15 @@ async fn seed_auction(
         let lot_id = stable_id(seed, &format!("lot-{index}"));
         seed_user(pool, bidder, &format!("{seed}-bidder-{index}")).await;
 
-        sqlx::query(
-            "INSERT INTO public.equipment
-                (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-             VALUES ($1, $2, $3, $4, 'weapon', '{}'::jsonb, $5)",
+        EquipmentRow::new(
+            equipment_id,
+            world_id,
+            &format!("{seed}-eid-{index}"),
+            &format!("{seed} equipment {index}"),
+            "weapon",
+            opened,
         )
-        .bind(equipment_id)
-        .bind(world_id)
-        .bind(format!("{seed}-eid-{index}"))
-        .bind(format!("{seed} equipment {index}"))
-        .bind(opened)
-        .run(pool, "写入测试装备")
+        .insert(pool, "写入测试装备")
         .await;
 
         // `pending` lot 必须挂在一条 submission 上；Admin 来源需要命令、来源引用与指纹。
@@ -129,15 +126,13 @@ async fn seed_auction(
             let mut fingerprint = [0_u8; 32];
             fingerprint[..16].copy_from_slice(submission_id.as_bytes());
             fingerprint[16..].copy_from_slice(command_id.as_bytes());
-            sqlx::query(
-                "INSERT INTO public.auction_commands
-                    (command_id, command_kind, aggregate_id, request_hash, result_code)
-                 VALUES ($1, 'admin_intake_item', $2, $3, 'accepted')",
-            )
-            .bind(command_id)
-            .bind(auction_id)
-            .bind(fingerprint.as_slice())
-            .run(pool, "写入 submission 来源命令")
+            CommandRow {
+                command_id,
+                kind: "admin_intake_item",
+                aggregate_id: auction_id,
+                request_hash: &fingerprint,
+            }
+            .insert(pool, "写入 submission 来源命令")
             .await;
             sqlx::query(
                 "INSERT INTO public.auction_submissions
@@ -158,21 +153,22 @@ async fn seed_auction(
             None
         };
 
-        sqlx::query(
-            "INSERT INTO public.lots
-                (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-                 effective_end_at, category_key, category_number, submission_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $6, $7, 'weapon', $4, $8)",
-        )
-        .bind(lot_id)
-        .bind(auction_id)
-        .bind(equipment_id)
-        .bind(i32::try_from(index + 1).expect("lot number"))
-        .bind(lot_status)
-        .bind(START_PRICE)
-        .bind(deadline)
-        .bind(submission_id)
-        .run(pool, "写入测试 lot")
+        let number = i32::try_from(index + 1).expect("lot number");
+        LotRow {
+            current_price: Some(START_PRICE),
+            effective_end_at: Some(deadline),
+            submission_id: Some(submission_id),
+            ..LotRow::new(
+                lot_id,
+                auction_id,
+                equipment_id,
+                number,
+                lot_status,
+                START_PRICE,
+                ("weapon", number),
+            )
+        }
+        .insert(pool, "写入测试 lot")
         .await;
 
         seeded_lots.push(lot_id);
@@ -349,7 +345,7 @@ async fn postgres_admin_lot_queue_serializes_same_auction_and_leaves_others_free
 
     // 阻塞第一个修改：事务已经持有场次门，只是卡在 lot0 的行锁上。
     let mut blocker = pool.acquire().await.expect("取得阻塞连接");
-    sqlx::query("BEGIN").execute(&mut *blocker).await.expect("开启阻塞事务");
+    sqlx::query("BEGIN").run(&mut *blocker, "开启阻塞事务").await;
     sqlx::query("SELECT id FROM public.lots WHERE id = $1 FOR UPDATE")
         .bind(busy.lots[0])
         .run(&mut *blocker, "锁定 lot0")
@@ -391,7 +387,7 @@ async fn postgres_admin_lot_queue_serializes_same_auction_and_leaves_others_free
         .expect("无关场次任务不得 panic")
         .expect("无关场次的修改不得被 main 的场次门阻塞");
 
-    sqlx::query("ROLLBACK").execute(&mut *blocker).await.expect("释放阻塞事务");
+    sqlx::query("ROLLBACK").run(&mut *blocker, "释放阻塞事务").await;
     drop(blocker);
     first.await.expect("第一个任务不得 panic").expect("第一个 Admin 修改必须成功");
     second.await.expect("第二个任务不得 panic").expect("门释放后第二个 Admin 修改必须成功");
@@ -429,7 +425,7 @@ async fn postgres_auction_queue_releases_lifecycle_when_canceled() {
     let lifecycle = Arc::new(lifecycle_commands(&store));
 
     let mut blocker = pool.acquire().await.expect("取得阻塞连接");
-    sqlx::query("BEGIN").execute(&mut *blocker).await.expect("开启阻塞事务");
+    sqlx::query("BEGIN").run(&mut *blocker, "开启阻塞事务").await;
     sqlx::query("SELECT id FROM public.auctions WHERE id = $1 FOR UPDATE")
         .bind(seeded.auction_id)
         .run(&mut *blocker, "锁定场次行")
@@ -450,7 +446,7 @@ async fn postgres_auction_queue_releases_lifecycle_when_canceled() {
 
     task.abort();
     assert!(task.await.expect_err("任务必须被取消").is_cancelled());
-    sqlx::query("ROLLBACK").execute(&mut *blocker).await.expect("释放阻塞事务");
+    sqlx::query("ROLLBACK").run(&mut *blocker, "释放阻塞事务").await;
     drop(blocker);
     assert!(
         wait_for_condition(StdDuration::from_secs(5), || async {
@@ -540,7 +536,7 @@ async fn postgres_admin_lot_queue_shares_auction_key_with_bids() {
     let bids = DatabaseCompetitionCommands::new(Arc::new(store.clone()));
 
     let mut blocker = pool.acquire().await.expect("取得阻塞连接");
-    sqlx::query("BEGIN").execute(&mut *blocker).await.expect("开启阻塞事务");
+    sqlx::query("BEGIN").run(&mut *blocker, "开启阻塞事务").await;
     sqlx::query("SELECT id FROM public.lots WHERE id = $1 FOR UPDATE")
         .bind(seeded.lots[0])
         .run(&mut *blocker, "锁定 lot")
@@ -572,7 +568,7 @@ async fn postgres_admin_lot_queue_shares_auction_key_with_bids() {
         "同场次 Admin 修改不得在出价持门期间进入事务"
     );
 
-    sqlx::query("ROLLBACK").execute(&mut *blocker).await.expect("释放阻塞事务");
+    sqlx::query("ROLLBACK").run(&mut *blocker, "释放阻塞事务").await;
     drop(blocker);
     bid.await.expect("出价任务不得 panic").expect("出价必须成功");
     // 门释放后 Admin 修改进入事务，并按状态门禁以 InvalidState 结束；关键是它不再等待。
@@ -612,15 +608,13 @@ async fn seed_slow_proxy_contest(
     let bid_command = Uuid::new_v4();
     let proxy_command = Uuid::new_v4();
     for command in [bid_command, proxy_command] {
-        sqlx::query(
-            "INSERT INTO public.auction_commands
-                (command_id, command_kind, aggregate_id, request_hash, result_code)
-             VALUES ($1, 'seed', $2, $3, 'accepted')",
-        )
-        .bind(command)
-        .bind(lot_id)
-        .bind(vec![0_u8; 32])
-        .run(pool, "写入测试命令")
+        CommandRow {
+            command_id: command,
+            kind: "seed",
+            aggregate_id: lot_id,
+            request_hash: &[0_u8; 32],
+        }
+        .insert(pool, "写入测试命令")
         .await;
     }
 
@@ -805,9 +799,8 @@ async fn postgres_ordinary_bid_exhausts_slow_proxy_and_enqueues_pending_in_trans
     // DDL 夹具须由维护账号执行；被测竞价仍经运行账号。
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
     sqlx::query("DROP TABLE public.lot_watch_leadership CASCADE")
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("移除 outbox 领先周期表");
+        .run(maintenance.postgres_pool(), "移除 outbox 领先周期表")
+        .await;
     maintenance.postgres_pool().close().await;
 
     let commands = DatabaseCompetitionCommands::new(Arc::new(store.clone()));

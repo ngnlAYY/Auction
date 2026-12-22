@@ -28,6 +28,7 @@ use crate::support::fixtures::{
     advisory_lock_count, policy_snapshot, seed_user, stable_id, wait_for_condition,
 };
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
+use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow, LotRow};
 
 /// 并发出价数量默认值；受测试夹具 16 连接池限制，环境变量只允许 2..=12。
 const DEFAULT_CONCURRENT_BIDS: usize = 8;
@@ -74,18 +75,16 @@ async fn seed_round_with_filler(
         bidders.push(bidder);
     }
 
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1, 'main', 1, $2, 'final', $3, $3, $4, $4, $5)",
+    AuctionRow::new(
+        auction_id,
+        "main",
+        1,
+        &format!("{seed} auction"),
+        "final",
+        (opened, deadline),
+        &policy_snapshot(deadline, 50_000, BID_STEP),
     )
-    .bind(auction_id)
-    .bind(format!("{seed} auction"))
-    .bind(opened)
-    .bind(deadline)
-    .bind(policy_snapshot(deadline, 50_000, BID_STEP))
-    .run(pool, "写入测试场次")
+    .insert(pool, "写入测试场次")
     .await;
 
     // 场次创建事务会写入 `auction.created` 并建立序号计数行；竞价事件外键依赖它。
@@ -98,32 +97,33 @@ async fn seed_round_with_filler(
     for (index, leader) in leaders.iter().copied().enumerate().take(lots) {
         let equipment_id = stable_id(seed, &format!("equipment-{index}"));
         let lot_id = stable_id(seed, &format!("lot-{index}"));
-        sqlx::query(
-            "INSERT INTO public.equipment
-                (id, world_id, external_equipment_id, name, category, collected_at)
-             VALUES ($1, 'main', $2, $3, 'weapon', $4)",
+        EquipmentRow::new(
+            equipment_id,
+            "main",
+            &format!("{seed}-eid-{index}"),
+            &format!("{seed} equipment {index}"),
+            "weapon",
+            opened,
         )
-        .bind(equipment_id)
-        .bind(format!("{seed}-eid-{index}"))
-        .bind(format!("{seed} equipment {index}"))
-        .bind(opened)
-        .run(pool, "写入测试装备")
+        .insert(pool, "写入测试装备")
         .await;
 
-        sqlx::query(
-            "INSERT INTO public.lots
-                (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-                 leader_user_id, effective_end_at, category_key, category_number)
-             VALUES ($1, $2, $3, $4, 'live', 50000, $5, $6, $7, 'weapon', $4)",
-        )
-        .bind(lot_id)
-        .bind(auction_id)
-        .bind(equipment_id)
-        .bind(i32::try_from(index + 1).expect("lot number"))
-        .bind(BASE_PRICE)
-        .bind(leader)
-        .bind(deadline)
-        .run(pool, "写入测试 lot")
+        let number = i32::try_from(index + 1).expect("lot number");
+        LotRow {
+            current_price: Some(BASE_PRICE),
+            leader_user_id: Some(leader),
+            effective_end_at: Some(deadline),
+            ..LotRow::new(
+                lot_id,
+                auction_id,
+                equipment_id,
+                number,
+                "live",
+                50_000,
+                ("weapon", number),
+            )
+        }
+        .insert(pool, "写入测试 lot")
         .await;
 
         // 领先者关注 lot：被超越时走提醒入队与审计，覆盖 Final 阶段最重的写入形状。
@@ -734,15 +734,13 @@ async fn postgres_lot_watch_outbox_reclaims_lease_and_preserves_state_version_or
         [(first_bidder, 2_i64), (second_bidder, 3_i64)].into_iter().enumerate()
     {
         let command_id = stable_id("outbox-order", &format!("command-{index}"));
-        sqlx::query(
-            "INSERT INTO public.auction_commands
-                (command_id, command_kind, aggregate_id, request_hash, result_code)
-             VALUES ($1, 'place_bid', $2, $3, 'accepted')",
-        )
-        .bind(command_id)
-        .bind(stable_id("outbox-order", "auction"))
-        .bind(vec![u8::try_from(index + 1).expect("fixture index"); 32])
-        .run(pool, "写入测试命令")
+        CommandRow {
+            command_id,
+            kind: "place_bid",
+            aggregate_id: stable_id("outbox-order", "auction"),
+            request_hash: &[u8::try_from(index + 1).expect("fixture index"); 32],
+        }
+        .insert(pool, "写入测试命令")
         .await;
         let bid_id = stable_id("outbox-order", &format!("bid-{index}"));
         sqlx::query(
@@ -969,15 +967,13 @@ async fn postgres_lot_watch_outbox_does_not_override_newer_proxy_unwatch() {
     let authorization_id = stable_id("outbox-proxy", "authorization");
     let event_id = stable_id("outbox-proxy", "event");
 
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'place_proxy', $2, $3, 'accepted')",
-    )
-    .bind(command_id)
-    .bind(stable_id("outbox-proxy", "auction"))
-    .bind([7_u8; 32].as_slice())
-    .run(pool, "写入测试命令")
+    CommandRow {
+        command_id,
+        kind: "place_proxy",
+        aggregate_id: stable_id("outbox-proxy", "auction"),
+        request_hash: &[7_u8; 32],
+    }
+    .insert(pool, "写入测试命令")
     .await;
     let mut proxy_transaction = pool.begin().await.expect("开启代理 fixture 事务");
     sqlx::query(
@@ -1071,7 +1067,7 @@ async fn postgres_bid_queue_serializes_cross_lot_across_instances() {
 
     // 阻塞实例一出价的事务内进度：事务已经持有队列凭证，只是卡在 lot 行锁上。
     let mut blocker = pool.acquire().await.expect("取得阻塞连接");
-    sqlx::query("BEGIN").execute(&mut *blocker).await.expect("开启阻塞事务");
+    sqlx::query("BEGIN").run(&mut *blocker, "开启阻塞事务").await;
     sqlx::query("SELECT id FROM public.lots WHERE id = $1 FOR UPDATE")
         .bind(seeded.lots[0])
         .run(&mut *blocker, "锁定 lot0")
@@ -1103,7 +1099,7 @@ async fn postgres_bid_queue_serializes_cross_lot_across_instances() {
         "实例二在实例一持锁期间不得进入同一场次的事务"
     );
 
-    sqlx::query("ROLLBACK").execute(&mut *blocker).await.expect("释放阻塞事务");
+    sqlx::query("ROLLBACK").run(&mut *blocker, "释放阻塞事务").await;
     // 阻塞连接必须先归还：`PgPool::close` 会等待所有借出连接结束。
     drop(blocker);
     first.await.expect("实例一出价任务不得 panic").expect("实例一出价必须成功");
@@ -1173,7 +1169,7 @@ async fn postgres_bid_queue_releases_when_command_is_canceled() {
     let pool = store.postgres_pool();
 
     let mut blocker = pool.acquire().await.expect("取得阻塞连接");
-    sqlx::query("BEGIN").execute(&mut *blocker).await.expect("开启阻塞事务");
+    sqlx::query("BEGIN").run(&mut *blocker, "开启阻塞事务").await;
     sqlx::query("SELECT id FROM public.lots WHERE id = $1 FOR UPDATE")
         .bind(seeded.lots[0])
         .run(&mut *blocker, "锁定 lot0")
@@ -1194,7 +1190,7 @@ async fn postgres_bid_queue_releases_when_command_is_canceled() {
 
     task.abort();
     assert!(task.await.expect_err("任务必须被取消").is_cancelled());
-    sqlx::query("ROLLBACK").execute(&mut *blocker).await.expect("释放阻塞事务");
+    sqlx::query("ROLLBACK").run(&mut *blocker, "释放阻塞事务").await;
     drop(blocker);
     assert!(
         wait_for_condition(StdDuration::from_secs(5), || async {

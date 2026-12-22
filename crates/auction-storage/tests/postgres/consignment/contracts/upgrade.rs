@@ -4,8 +4,9 @@ use auction_storage::postgres_migrate_to;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
 
-use super::super::deposit::support::{fails, succeeds};
-use crate::support::query_ext::{FetchExt, RunExt};
+use super::super::deposit::support::{fails, parse_uuid, succeeds};
+use crate::support::query_ext::FetchExt;
+use crate::support::rows::{AuctionRow, CommandRow};
 use crate::support::{TestDatabase, fixtures};
 
 const AUCTION: &str = "c6000000-0000-4000-8000-000000000001";
@@ -18,25 +19,24 @@ const DELIVERY_COMMAND: &str = "c6000000-0000-4000-8000-000000000007";
 
 pub(crate) async fn seed_legacy_settlement(pool: &PgPool) {
     let deadline = Timestamp::now() + Duration::hours(6);
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1::uuid, 'main', 1, 'Legacy settlement', 'live', $2, $2, $2, $2, $3)",
+    AuctionRow::new(
+        parse_uuid(AUCTION),
+        "main",
+        1,
+        "Legacy settlement",
+        "live",
+        (deadline, deadline),
+        &fixtures::policy_snapshot(deadline, 50_000, 30_000),
     )
-    .bind(AUCTION)
-    .bind(deadline)
-    .bind(fixtures::policy_snapshot(deadline, 50_000, 30_000))
-    .run(pool, "写入旧场次")
+    .insert(pool, "写入旧场次")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1::uuid, 'settlement-test', $2::uuid, decode(repeat('01', 32), 'hex'), 'accepted')",
-    )
-    .bind(COMMAND)
-    .bind(AUCTION)
-    .run(pool, "写入旧命令")
+    CommandRow {
+        command_id: parse_uuid(COMMAND),
+        kind: "settlement-test",
+        aggregate_id: parse_uuid(AUCTION),
+        request_hash: &[0x01; 32],
+    }
+    .insert(pool, "写入旧命令")
     .await;
     succeeds(
         pool,

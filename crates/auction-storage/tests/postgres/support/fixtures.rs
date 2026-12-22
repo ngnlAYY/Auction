@@ -1,14 +1,19 @@
-//! 多个用例共用的种子与观测夹具：冻结策略快照、运维告警策略、稳定标识、测试用户、场次回收、
-//! advisory 锁计数、运行账号表权限、单值计数查询、服务端拒绝断言与条件等待。
+//! 多个用例共用的种子与观测夹具：冻结策略快照、历史形状的冻结策略、运维告警策略、稳定标识、
+//! 邮箱轮询租约领取、测试用户、场次回收、advisory 锁计数、运行账号表权限、单值计数查询、
+//! 服务端拒绝断言与条件等待。
 //!
-//! 冻结策略经生产模板 `AuctionPolicyTemplate::snapshot` 生成，随生产快照形状演进。
+//! `policy_snapshot` 经生产模板 `AuctionPolicyTemplate::snapshot` 生成，随生产快照形状演进；
+//! `historic_policy` 固定 v5 历史形状，不随模板演进。
 
 use std::future::Future;
 use std::time::{Duration, Instant};
 
 use auction_application::auction::AuctionPolicyTemplate;
+use auction_application::mail::{MailPollClaim, MailPollStore};
 use auction_application::operations::OperationsAlertPolicy;
+use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
+use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -26,6 +31,34 @@ pub fn policy_snapshot(deadline: Timestamp, start_price: i64, minimum_increment:
     let mut snapshot = template.snapshot(deadline);
     snapshot["minimum_increment"] = json!(minimum_increment);
     snapshot
+}
+
+/// 冻结历史形状的场次策略：用例有意不随生产模板演进。代理超价次数为 3，个别差异就地改键。
+pub fn historic_policy(
+    scheduled_end_at: impl Serialize,
+    start_price: i64,
+    bid_increment_ppm: i64,
+    minimum_increment: i64,
+    settlement: Value,
+    recovery: Value,
+) -> Value {
+    json!({
+        "schema_version": 5,
+        "bidding_version": 2,
+        "start_price": start_price,
+        "bid_increment_ppm": bid_increment_ppm,
+        "minimum_increment": minimum_increment,
+        "soft_close_window_seconds": 900,
+        "soft_close_extension_seconds": 900,
+        "proxy_enabled": true,
+        "proxy_default_mode": "fast",
+        "proxy_slow_interval_seconds": 600,
+        "proxy_max_outbid_uses": 3,
+        "final_phase_lead_seconds": 900,
+        "scheduled_end_at": scheduled_end_at,
+        "settlement": settlement,
+        "recovery": recovery,
+    })
 }
 
 /// 运维告警用例共用的策略：各计数阈值为 1，积压与超期阈值 15 分钟，催收超期 3 天。
@@ -53,6 +86,33 @@ pub fn alert_policy() -> OperationsAlertPolicy {
 /// 由命名空间与后缀派生的稳定 UUID；同一用例重跑得到同一组标识。
 pub fn stable_id(namespace: &str, suffix: &str) -> Uuid {
     Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{namespace}-{suffix}").as_bytes())
+}
+
+/// 初始化邮箱状态后以 `worker` 身份强制领取一份两分钟的轮询租约。
+pub async fn claim_mail_lease(store: &DatabaseStore, mailbox: &str, worker: &str) -> MailPollClaim {
+    let now = Timestamp::now();
+    store
+        .ensure_state(
+            mailbox.to_owned(),
+            now,
+            now + auction_time::Duration::minutes(1),
+            Duration::from_secs(3600),
+        )
+        .await
+        .expect("初始化邮箱状态");
+    MailPollStore::claim_due(
+        store,
+        mailbox.to_owned(),
+        worker.to_owned(),
+        now,
+        now + auction_time::Duration::minutes(2),
+        1,
+        true,
+    )
+    .await
+    .expect("领取邮箱")
+    .pop()
+    .expect("强制领取必须返回邮箱租约")
 }
 
 /// 写入一名测试用户；公钥摘要由用户名派生，同库内互不相同。
@@ -113,7 +173,7 @@ pub async fn runtime_updatable_columns(pool: &PgPool, table: &str) -> Vec<String
 
 /// 执行一条返回单个计数的只读查询。
 pub async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取计数")
+    sqlx::query_scalar(sql).one(pool, "读取计数").await
 }
 
 /// 断言写入被服务端拒绝：核对 SQLSTATE，并要求报错原文含 `detail`（约束名、权限对象或触发器消息），

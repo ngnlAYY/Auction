@@ -19,6 +19,7 @@ pub mod live_auction;
 pub mod lock_waiters;
 pub mod query_ext;
 pub mod retention;
+pub mod rows;
 
 use std::{
     env,

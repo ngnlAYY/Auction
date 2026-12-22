@@ -347,7 +347,7 @@ pub(crate) async fn seed_returns(owner: &PgPool) -> Result<(), String> {
 
 /// 偿付查询（main）的两项结论：代管负债计数与“余额早于领回证明”。
 async fn solvency_main(pool: &PgPool, sql: &'static str) -> (i64, bool) {
-    let row = sqlx::query(sql).bind("main").fetch_one(pool).await.expect("执行偿付查询");
+    let row = sqlx::query(sql).bind("main").one(pool, "执行偿付查询").await;
     (
         row.try_get("custody_count").expect("代管计数"),
         row.try_get("balance_before_take").expect("余额早于领回"),

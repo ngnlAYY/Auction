@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use auction_storage::{DatabaseStore, apply_runtime_privileges};
 
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 迁移以触发器保护的只追加表（抽样覆盖竞价、审计、结算、资金、投递证明、开关事实、通知模板修订、
 /// 结算退件证据以及 000155 收口的 12 张只追加命令/资金分录与收据表）。
@@ -82,9 +83,8 @@ async fn first_column(store: &DatabaseStore, table: &str) -> String {
          ORDER BY ordinal_position LIMIT 1",
     )
     .bind(table)
-    .fetch_one(store.postgres_pool())
+    .one(store.postgres_pool(), "读取表的首列")
     .await
-    .expect("读取表的首列")
 }
 
 /// 指定角色是否持有函数的 EXECUTE 权限。
@@ -94,9 +94,8 @@ async fn function_executable(store: &DatabaseStore, role: &str, function: &str) 
     )
     .bind(role)
     .bind(function)
-    .fetch_one(store.postgres_pool())
+    .one(store.postgres_pool(), "读取角色函数执行授权")
     .await
-    .expect("读取角色函数执行授权")
 }
 
 /// PUBLIC 是否直接持有函数的 EXECUTE 权限；默认 ACL 也按 `acldefault` 展开后判断。
@@ -115,9 +114,8 @@ async fn public_executable(store: &DatabaseStore, function: &str) -> bool {
          )",
     )
     .bind(function)
-    .fetch_one(store.postgres_pool())
+    .one(store.postgres_pool(), "读取 PUBLIC 函数执行授权")
     .await
-    .expect("读取 PUBLIC 函数执行授权")
 }
 
 /// 把授权链全部函数的 ACL 置回 `--no-privileges` 恢复后的默认状态，并显式授给运行账号。
@@ -125,9 +123,8 @@ async fn restore_default_function_acls(store: &DatabaseStore) {
     for function in RUNTIME_PRIVILEGE_FUNCTIONS {
         let statement = format!("GRANT EXECUTE ON FUNCTION {function} TO PUBLIC, auction_runtime");
         sqlx::query(sqlx::AssertSqlSafe(statement))
-            .execute(store.postgres_pool())
-            .await
-            .expect("恢复默认函数 ACL");
+            .run(store.postgres_pool(), "恢复默认函数 ACL")
+            .await;
     }
 }
 
@@ -178,9 +175,8 @@ async fn acl_snapshot(store: &DatabaseStore) -> BTreeSet<String> {
                AND attribute.attnum > 0 AND NOT attribute.attisdropped
          ) AS acl_entry",
     )
-    .fetch_all(store.postgres_pool())
+    .all(store.postgres_pool(), "读取 public 对象 ACL")
     .await
-    .expect("读取 public 对象 ACL")
     .into_iter()
     .collect()
 }
@@ -274,9 +270,8 @@ async fn postgres_runtime_account_cannot_run_ddl_truncate_or_rewrite_append_only
                         WHERE schemaname = 'public' AND tableowner = current_user)
          FROM pg_roles r WHERE r.rolname = current_user",
     )
-    .fetch_one(runtime.postgres_pool())
-    .await
-    .expect("读取当前角色");
+    .one(runtime.postgres_pool(), "读取当前角色")
+    .await;
     assert!(!superuser && member && !owns_tables, "被测连接必须是非 owner 的运行账号成员");
 
     // DDL：建表、改表、建索引、删表都在权限层被拒绝。
@@ -340,9 +335,8 @@ async fn postgres_runtime_privileges_replay_closes_entire_function_chain() {
                    ELSE pg_catalog.has_table_privilege('auction_runtime', c.oid, 'SELECT') END
          ORDER BY c.relname",
     )
-    .fetch_all(maintenance.postgres_pool())
-    .await
-    .expect("读取运行账号不可读的表与序列");
+    .all(maintenance.postgres_pool(), "读取运行账号不可读的表与序列")
+    .await;
     assert!(unreadable.is_empty(), "运行账号读不到：{unreadable:?}");
 
     for function in RUNTIME_PRIVILEGE_FUNCTIONS {
@@ -373,9 +367,8 @@ async fn postgres_runtime_privileges_replay_keeps_funding_source_write_limits() 
              'auction_runtime', 'public.settlement_funding_sources', 'UPDATE'
          )",
     )
-    .fetch_one(maintenance.postgres_pool())
-    .await
-    .expect("读取来源表 UPDATE 授权");
+    .one(maintenance.postgres_pool(), "读取来源表 UPDATE 授权")
+    .await;
     assert!(!table_update, "运行账号不得拥有 settlement_funding_sources 整表 UPDATE");
 
     let issued_amount_update: bool = sqlx::query_scalar(
@@ -383,9 +376,8 @@ async fn postgres_runtime_privileges_replay_keeps_funding_source_write_limits() 
              'auction_runtime', 'public.settlement_funding_sources', 'issued_amount', 'UPDATE'
          )",
     )
-    .fetch_one(maintenance.postgres_pool())
-    .await
-    .expect("读取 issued_amount 列 UPDATE 授权");
+    .one(maintenance.postgres_pool(), "读取 issued_amount 列 UPDATE 授权")
+    .await;
     assert!(!issued_amount_update, "运行账号不得改写 issued_amount");
 
     assert_eq!(
@@ -461,9 +453,8 @@ async fn postgres_000155_append_only_triggers_reject_owner_mutation_and_allow_cr
     .bind(key_id)
     .bind(&[1u8, 2, 3][..])
     .bind(&[4u8; 12][..])
-    .execute(maintenance.postgres_pool())
-    .await
-    .expect("插入测试 credential_keys");
+    .run(maintenance.postgres_pool(), "插入测试 credential_keys")
+    .await;
 
     sqlx::query(
         "INSERT INTO public.credential_admin_commands (
@@ -473,9 +464,8 @@ async fn postgres_000155_append_only_triggers_reject_owner_mutation_and_allow_cr
     .bind(command_id)
     .bind(&digest)
     .bind(key_id)
-    .execute(maintenance.postgres_pool())
-    .await
-    .expect("插入测试 credential_admin_commands");
+    .run(maintenance.postgres_pool(), "插入测试 credential_admin_commands")
+    .await;
 
     assert_eq!(
         sqlstate(
@@ -501,17 +491,18 @@ async fn postgres_000155_append_only_triggers_reject_owner_mutation_and_allow_cr
     // 删除父 credential_keys，验证 ON DELETE SET NULL 合法通过且子行 credential_id 置为 NULL。
     sqlx::query("DELETE FROM public.credential_keys WHERE id = $1")
         .bind(key_id)
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("删除父 credential_keys 应触发 ON DELETE SET NULL 并被放行");
+        .run(
+            maintenance.postgres_pool(),
+            "删除父 credential_keys 应触发 ON DELETE SET NULL 并被放行",
+        )
+        .await;
 
     let after_credential_id: Option<uuid::Uuid> = sqlx::query_scalar(
         "SELECT credential_id FROM public.credential_admin_commands WHERE command_id = $1",
     )
     .bind(command_id)
-    .fetch_one(maintenance.postgres_pool())
-    .await
-    .expect("查询置空后的 credential_id");
+    .one(maintenance.postgres_pool(), "查询置空后的 credential_id")
+    .await;
     assert_eq!(after_credential_id, None);
 
     // 置空后的子行依然禁止直接 UPDATE/DELETE。
@@ -618,9 +609,8 @@ async fn postgres_runtime_privilege_manifest_matches_catalog() {
          WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
          ORDER BY c.relname",
     )
-    .fetch_all(store.postgres_pool())
-    .await
-    .expect("读取运行账号写权限目录");
+    .all(store.postgres_pool(), "读取运行账号写权限目录")
+    .await;
     let actual: Vec<String> = rows.iter().map(render_row).collect();
     let expected = manifest_lines();
     assert!(

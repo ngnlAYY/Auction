@@ -6,12 +6,15 @@
 //! - 迁移 000086 只允许把 `stream_sequence` 从 NULL 分配一次，事件内容不可改写。
 
 use auction_application::realtime::RealtimeSequenceAllocator;
+use auction_time::Timestamp;
 use sqlx::{Connection, Row};
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures::historic_policy;
 use crate::support::fixtures::{assert_rejected, seed_user};
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow, LotRow};
 
 async fn seed_stream(pool: &sqlx::PgPool, stream_key: &str) {
     sqlx::query("INSERT INTO public.realtime_streams (stream_key, next_sequence) VALUES ($1, 1)")
@@ -254,75 +257,60 @@ async fn seed_bid_facts(pool: &sqlx::PgPool) -> BidFacts {
     let auction_id = Uuid::new_v4();
     let equipment_id = Uuid::new_v4();
     let lot_id = Uuid::new_v4();
-    let policy = serde_json::json!({
-        "schema_version": 5,
-        "bidding_version": 2,
-        "start_price": 50000,
-        "bid_increment_ppm": 0,
-        "minimum_increment": 1000,
-        "soft_close_window_seconds": 900,
-        "soft_close_extension_seconds": 900,
-        "proxy_enabled": true,
-        "proxy_default_mode": "fast",
-        "proxy_slow_interval_seconds": 600,
-        "proxy_max_outbid_uses": 0,
-        "final_phase_lead_seconds": 900,
-        "scheduled_end_at": "2026-01-01T02:00:00Z",
-        "settlement": {
+    let mut policy = historic_policy(
+        "2026-01-01T02:00:00Z",
+        50_000,
+        0,
+        1_000,
+        serde_json::json!({
             "version": 1,
             "mode": "hold_curve_v1",
             "compensation_pool_enabled": true,
             "anchors": []
-        },
-        "recovery": {"version": 1, "mode": "remind_v1"}
-    });
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1, 'main', 1, $2, 'live', '2026-01-01T00:00:00+00',
-                 '2026-01-01T00:00:00+00', '2026-01-01T02:00:00+00',
-                 '2026-01-01T02:00:00+00', $3)",
+        }),
+        serde_json::json!({"version": 1, "mode": "remind_v1"}),
+    );
+    policy["proxy_max_outbid_uses"] = serde_json::json!(0);
+    let opened: Timestamp = "2026-01-01T00:00:00Z".parse().expect("测试时刻");
+    let deadline: Timestamp = "2026-01-01T02:00:00Z".parse().expect("测试时刻");
+    AuctionRow::new(
+        auction_id,
+        "main",
+        1,
+        &format!("{seed} auction"),
+        "live",
+        (opened, deadline),
+        &policy,
     )
-    .bind(auction_id)
-    .bind(format!("{seed} auction"))
-    .bind(&policy)
-    .run(pool, "写入测试场次")
+    .insert(pool, "写入测试场次")
     .await;
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, collected_at)
-         VALUES ($1, 'main', $2, $3, 'weapon', '2026-01-01T00:00:00+00')",
+    EquipmentRow::new(
+        equipment_id,
+        "main",
+        &format!("{seed}-eid"),
+        &format!("{seed} equipment"),
+        "weapon",
+        opened,
     )
-    .bind(equipment_id)
-    .bind(format!("{seed}-eid"))
-    .bind(format!("{seed} equipment"))
-    .run(pool, "写入测试装备")
+    .insert(pool, "写入测试装备")
     .await;
-    sqlx::query(
-        "INSERT INTO public.lots
-            (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-             leader_user_id, effective_end_at, category_key, category_number)
-         VALUES ($1, $2, $3, 1, 'live', 50000, 120000, $4,
-                 '2026-01-01T02:00:00+00', 'weapon', 1)",
-    )
-    .bind(lot_id)
-    .bind(auction_id)
-    .bind(equipment_id)
-    .bind(user_id)
-    .run(pool, "写入测试 lot")
+    LotRow {
+        current_price: Some(120_000),
+        leader_user_id: Some(user_id),
+        effective_end_at: Some(deadline),
+        ..LotRow::new(lot_id, auction_id, equipment_id, 1, "live", 50_000, ("weapon", 1))
+    }
+    .insert(pool, "写入测试 lot")
     .await;
 
     let command_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'place_bid', $2, $3, 'accepted')",
-    )
-    .bind(command_id)
-    .bind(auction_id)
-    .bind([7_u8; 32].as_slice())
-    .run(pool, "写入测试命令")
+    CommandRow {
+        command_id,
+        kind: "place_bid",
+        aggregate_id: auction_id,
+        request_hash: &[7_u8; 32],
+    }
+    .insert(pool, "写入测试命令")
     .await;
 
     let first_bid = Uuid::new_v4();

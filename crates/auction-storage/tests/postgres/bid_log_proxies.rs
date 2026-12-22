@@ -22,6 +22,7 @@ use uuid::Uuid;
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::{AuctionRow, EquipmentRow, LotRow};
 
 const SEED: &str = "bid-log-proxies";
 const START_PRICE: i64 = 50_000;
@@ -41,17 +42,17 @@ async fn seed(admin: &DatabaseStore) -> Seeded {
     let deadline = Timestamp::now() + Duration::hours(2);
     let opened = deadline - Duration::hours(4);
     let auction_id = stable_id(SEED, "auction");
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, 'main', 1, 'bid log proxies', 'live', $2, $2, $3, $3, $2, $2, $4)",
+    AuctionRow::new(
+        auction_id,
+        "main",
+        1,
+        "bid log proxies",
+        "live",
+        (opened, deadline),
+        &policy_snapshot(deadline, START_PRICE, BID_STEP),
     )
-    .bind(auction_id)
-    .bind(opened)
-    .bind(deadline)
-    .bind(policy_snapshot(deadline, START_PRICE, BID_STEP))
-    .run(pool, "写入测试场次")
+    .opened()
+    .insert(pool, "写入测试场次")
     .await;
     sqlx::query("INSERT INTO public.realtime_streams (stream_key, next_sequence) VALUES ($1, 1)")
         .bind(format!("auction:{auction_id}"))
@@ -62,28 +63,16 @@ async fn seed(admin: &DatabaseStore) -> Seeded {
         seed_user(pool, user_id, &player_name(player)).await;
     }
     let equipment_id = stable_id(SEED, "equipment");
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-         VALUES ($1, 'main', '9200000', 'bid log proxies staff', 'Staff', '{}'::jsonb, $2)",
-    )
-    .bind(equipment_id)
-    .bind(opened)
-    .run(pool, "写入测试装备")
-    .await;
+    EquipmentRow::new(equipment_id, "main", "9200000", "bid log proxies staff", "Staff", opened)
+        .insert(pool, "写入测试装备")
+        .await;
     let lot_id = stable_id(SEED, "lot");
-    sqlx::query(
-        "INSERT INTO public.lots
-            (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-             effective_end_at, category_key, category_number)
-         VALUES ($1, $2, $3, 1, 'live', $4, $4, $5, 'Staff', 1)",
-    )
-    .bind(lot_id)
-    .bind(auction_id)
-    .bind(equipment_id)
-    .bind(START_PRICE)
-    .bind(deadline)
-    .run(pool, "写入测试 lot")
+    LotRow {
+        current_price: Some(START_PRICE),
+        effective_end_at: Some(deadline),
+        ..LotRow::new(lot_id, auction_id, equipment_id, 1, "live", START_PRICE, ("Staff", 1))
+    }
+    .insert(pool, "写入测试 lot")
     .await;
     Seeded { auction_id, lot_id, players }
 }

@@ -306,9 +306,8 @@ async fn postgres_snapshot_normalization_covers_every_timestamptz_column() {
            AND data_type = 'timestamp with time zone'
          ORDER BY table_name, column_name",
     )
-    .fetch_all(store.postgres_pool())
-    .await
-    .expect("读取时间列清单");
+    .all(store.postgres_pool(), "读取时间列清单")
+    .await;
 
     let delivery_sql = trusted_delivery_predicate_sql();
     let loss_sql = delivery_snapshot_equality_sql();
@@ -364,9 +363,8 @@ async fn postgres_snapshot_normalization_covers_every_timestamptz_column() {
         "SELECT column_name::text FROM information_schema.columns
          WHERE table_schema = 'public' AND table_name = 'deliveries'",
     )
-    .fetch_all(store.postgres_pool())
-    .await
-    .expect("读取 deliveries 列清单");
+    .all(store.postgres_pool(), "读取 deliveries 列清单")
+    .await;
     columns.sort();
     assert_eq!(
         columns, DELIVERY_COLUMNS,

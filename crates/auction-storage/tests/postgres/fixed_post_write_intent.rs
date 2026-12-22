@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, stable_id};
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::AuctionRow;
 
 const SEED: &str = "forum-content-write-intent";
 
@@ -23,20 +24,20 @@ async fn seed_published_topic(pool: &PgPool, name: &str, sequence: i32) -> Uuid 
     let now = Timestamp::now();
     let deadline = now + Duration::hours(6);
     let auction_id = stable_id(SEED, name);
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1, $6, $5, 'forum intent', 'live', $2, $2 - interval '1 hour', $3, $3, $4)",
-    )
-    .bind(auction_id)
-    .bind(now - Duration::hours(1))
-    .bind(deadline)
-    .bind(policy_snapshot(deadline, 50_000, 30_000))
-    .bind(sequence)
     // 每个世界同时只允许一场活跃拍卖，奇偶序号分别落在两个世界。
-    .bind(if sequence % 2 == 1 { "main" } else { "isekai" })
-    .run(pool, "写入 live 场次")
+    AuctionRow {
+        preview_scheduled_at: now - Duration::hours(2),
+        ..AuctionRow::new(
+            auction_id,
+            if sequence % 2 == 1 { "main" } else { "isekai" },
+            i64::from(sequence),
+            "forum intent",
+            "live",
+            (now - Duration::hours(1), deadline),
+            &policy_snapshot(deadline, 50_000, 30_000),
+        )
+    }
+    .insert(pool, "写入 live 场次")
     .await;
     sqlx::query(
         "INSERT INTO public.auction_forum_sync

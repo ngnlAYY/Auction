@@ -1,46 +1,18 @@
 //! 邮件轮询人工单封跳过清单的真实 PostgreSQL 语义：命令幂等、窗口与完成态复核、只追加与最小权限。
 
-use std::time::Duration;
-
 use auction_application::core::CliOperatorIdentity;
 use auction_application::mail::{
     MailPollBatch, MailPollClaim, MailPollIntake, MailPollReadJournal, MailPollReadSummary,
     MailPollSkipCommand, MailPollSkipOutcome, MailPollSkipReason, MailPollSkipStore, MailPollStore,
 };
 use auction_domain::MailIntakeStatus;
-use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures::claim_mail_lease;
 
 const MAILBOX: &str = "skip-mailbox";
-
-async fn claim(store: &DatabaseStore) -> MailPollClaim {
-    let now = Timestamp::now();
-    store
-        .ensure_state(
-            MAILBOX.to_owned(),
-            now,
-            now + auction_time::Duration::minutes(1),
-            Duration::from_secs(3600),
-        )
-        .await
-        .expect("初始化邮箱状态");
-    MailPollStore::claim_due(
-        store,
-        MAILBOX.to_owned(),
-        "skip-worker".to_owned(),
-        now,
-        now + auction_time::Duration::minutes(2),
-        1,
-        true,
-    )
-    .await
-    .expect("领取邮箱")
-    .pop()
-    .expect("强制领取必须返回租约")
-}
 
 fn summary(external_mail_id: &str) -> MailPollReadSummary {
     MailPollReadSummary {
@@ -98,7 +70,7 @@ fn completion_batch(claim: &MailPollClaim, external_mail_id: &str) -> MailPollBa
 #[tokio::test]
 async fn postgres_mail_operator_skip_is_idempotent_and_requires_a_staged_window() {
     let (_database, store) = support::TestDatabase::runtime().await;
-    let claim = claim(&store).await;
+    let claim = claim_mail_lease(&store, MAILBOX, "skip-worker").await;
     store
         .stage_reads(claim.clone(), "main".to_owned(), vec![summary("900001"), summary("900002")])
         .await
@@ -153,7 +125,7 @@ async fn postgres_mail_operator_skip_is_idempotent_and_requires_a_staged_window(
 #[tokio::test]
 async fn postgres_mail_operator_skips_are_append_only_for_runtime_and_owner() {
     let (database, store) = support::TestDatabase::runtime().await;
-    let claim = claim(&store).await;
+    let claim = claim_mail_lease(&store, MAILBOX, "skip-worker").await;
     store
         .stage_reads(claim, "main".to_owned(), vec![summary("900001")])
         .await
