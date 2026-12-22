@@ -4,11 +4,10 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err } from "@auction/web-shared/result";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, Match, Show, Switch } from "solid-js";
+import { createEffect, Show } from "solid-js";
 
 import {
   type AdminCredential,
@@ -19,6 +18,7 @@ import {
 } from "../../api/credentials";
 import { copyCredential } from "../../api/credentials/prepare";
 import { useAdminSessionHost } from "../auth/shell";
+import { PageStates } from "../page-states";
 import { AdminPager, useAdminPagination, useVersionedAdminPage } from "../pagination";
 import {
   commandDeliveryReported,
@@ -183,51 +183,43 @@ export function page(): JSX.Element {
         <PageHeader title={t("page-credentials-title")} headingId="credentials-title" />
         <CredentialCreateForm reloadGeneration={reloadGeneration} />
         <PendingCommandPanel owner={pendingCommands} />
-        <Switch fallback={<AsyncState kind="loading" title={t("admin-credentials-loading")} />}>
-          <Match when={errorView()}>
-            {(error) => (
-              <AsyncState
-                kind="error"
-                title={adminApiErrorMessage(error().code)}
-                retry={{
-                  label: t("admin-retry"),
-                  onRetry: () => advanceCommandReload(reloadGeneration),
+        <PageStates
+          loading={t("admin-credentials-loading")}
+          error={errorView()}
+          message={adminApiErrorMessage}
+          onRetry={() => advanceCommandReload(reloadGeneration)}
+          ready={readyView()}
+        >
+          {(ready) => (
+            <>
+              <CredentialTable
+                page={ready().page}
+                reloadGeneration={reloadGeneration}
+                loadedGeneration={ready().generation}
+                sort={queryState().sort}
+                direction={queryState().direction}
+                onSortChange={(value: readonly [string, SortDirection]) => {
+                  const next = { ...queryState(), sort: value[0], direction: value[1] };
+                  query.push(next);
                 }}
+                onDelete={openDelete}
               />
-            )}
-          </Match>
-          <Match when={readyView()}>
-            {(ready) => (
-              <>
-                <CredentialTable
-                  page={ready().page}
-                  reloadGeneration={reloadGeneration}
-                  loadedGeneration={ready().generation}
-                  sort={queryState().sort}
-                  direction={queryState().direction}
-                  onSortChange={(value: readonly [string, SortDirection]) => {
-                    const next = { ...queryState(), sort: value[0], direction: value[1] };
+              <Show when={pageCorrection() === null}>
+                <AdminPager
+                  pagination={pagination}
+                  page={ready().page.page}
+                  pageSize={ready().page.page_size}
+                  total={ready().page.total}
+                  label={t("page-credentials-title")}
+                  onPageChange={(nextPage) => {
+                    const next = { ...queryState(), page: BigInt(nextPage) };
                     query.push(next);
                   }}
-                  onDelete={openDelete}
                 />
-                <Show when={pageCorrection() === null}>
-                  <AdminPager
-                    pagination={pagination}
-                    page={ready().page.page}
-                    pageSize={ready().page.page_size}
-                    total={ready().page.total}
-                    label={t("page-credentials-title")}
-                    onPageChange={(nextPage) => {
-                      const next = { ...queryState(), page: BigInt(nextPage) };
-                      query.push(next);
-                    }}
-                  />
-                </Show>
-              </>
-            )}
-          </Match>
-        </Switch>
+              </Show>
+            </>
+          )}
+        </PageStates>
         <Show when={deleteFeedback()}>
           {(feedback) => (
             <p

@@ -14,7 +14,6 @@ import {
 } from "@auction/contracts/dto/admin/recovery";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { isWorld } from "@auction/contracts/dto/world";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -23,9 +22,9 @@ import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
   decodeAdminReceipt,
+  getLiveAdminReceipt,
   invalidRequestError,
   invalidResponseError,
-  responseError,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
@@ -33,7 +32,6 @@ import { type AdminSessionHost, adminSessionHostLive } from "./session";
 import {
   type PreparedJsonCommand,
   prepareJsonCommandOnce,
-  sendGet,
   sendPreparedJsonWrite,
 } from "./transport";
 import { parseRustUuid, rustUuidIsNil } from "./uuid";
@@ -55,22 +53,12 @@ export async function fetchAdminRecovery(
     return err(invalidRequestError(auctionId));
   }
   const url = recoveryReportUrl(auctionId);
-  const response = await sendGet(host, url, signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  // 传输层最后一次存活检查与本次恢复之间仍可能取消或注销；不再消费缓冲的成功响应。
-  if (signal.aborted || !adminSessionHostLive(host)) {
-    return err("network_error");
-  }
-  const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
-  const payload = decodeAdminReceipt(
-    received,
+  const payload = await getLiveAdminReceipt(
+    host,
+    url,
     apiResponseSchema(AdminRecoveryReportResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
     return err(payload.error);

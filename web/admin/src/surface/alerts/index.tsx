@@ -6,16 +6,16 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err } from "@auction/web-shared/result";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Match, Show, Switch } from "solid-js";
+import { Show } from "solid-js";
 
 import { fetchAdminAlerts } from "../../api/alerts";
 import { ActionFeedbackNotice } from "../action-feedback";
 import { useAdminSessionHost } from "../auth/shell";
 import { SelectField } from "../fields";
+import { PageStates } from "../page-states";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { PendingCommandsContext } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
@@ -96,43 +96,38 @@ export function page(): JSX.Element {
             <ActionFeedbackNotice feedback={feedback()} success={t("alert-console-action-ok")} />
           )}
         </Show>
-        <Switch fallback={<AsyncState kind="loading" title={t("alert-console-loading")} />}>
-          <Match when={error()}>
-            {(failure) => (
-              <AsyncState
-                kind="error"
-                title={adminApiErrorMessage(failure().code)}
-                retry={{ label: t("admin-retry"), onRetry: () => advanceCommandReload(refresh) }}
+        <PageStates
+          loading={t("alert-console-loading")}
+          error={error()}
+          message={adminApiErrorMessage}
+          onRetry={() => advanceCommandReload(refresh)}
+          ready={ready()}
+        >
+          {(current) => (
+            <>
+              <AlertTable
+                page={current()}
+                reason={reason}
+                notice={notice}
+                refresh={refresh}
+                pageAlive={alive}
+                filtered={alertsQueryFiltered(queryState())}
+                onClearFilters={() => query.push(alertsQueryCleared())}
               />
-            )}
-          </Match>
-          <Match when={ready()}>
-            {(current) => (
-              <>
-                <AlertTable
-                  page={current()}
-                  reason={reason}
-                  notice={notice}
-                  refresh={refresh}
-                  pageAlive={alive}
-                  filtered={alertsQueryFiltered(queryState())}
-                  onClearFilters={() => query.push(alertsQueryCleared())}
-                />
-                <AdminPager
-                  pagination={pagination}
-                  page={current().page}
-                  pageSize={current().page_size}
-                  total={current().total}
-                  label={t("page-alerts-title")}
-                  onPageChange={(nextPage) => {
-                    const next = { ...queryState(), page: BigInt(nextPage) };
-                    query.push(next);
-                  }}
-                />
-              </>
-            )}
-          </Match>
-        </Switch>
+              <AdminPager
+                pagination={pagination}
+                page={current().page}
+                pageSize={current().page_size}
+                total={current().total}
+                label={t("page-alerts-title")}
+                onPageChange={(nextPage) => {
+                  const next = { ...queryState(), page: BigInt(nextPage) };
+                  query.push(next);
+                }}
+              />
+            </>
+          )}
+        </PageStates>
         <WebhookTable refresh={refresh} />
       </section>
     </PendingCommandsContext>

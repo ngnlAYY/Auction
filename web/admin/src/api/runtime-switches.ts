@@ -20,18 +20,14 @@ import type * as v from "valibot";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
-  decodeAdminReceipt,
   getAdminReceipt,
   invalidResponseError,
+  writeAdminReceipt,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
 import type { AdminSessionHost } from "./session";
-import {
-  type PreparedJsonCommand,
-  prepareJsonCommandOnce,
-  sendPreparedJsonWrite,
-} from "./transport";
+import { type PreparedJsonCommand, prepareJsonCommandOnce } from "./transport";
 import { parseRustUuid, rustUuidIsNil } from "./uuid";
 import { validSafeText } from "./validation";
 
@@ -188,18 +184,16 @@ async function submitSwitch(
   label: string,
   signal: AbortSignal,
 ): Promise<Result<RuntimeSwitchIntentDto, AdminWriteFailure>> {
-  const response = await sendPreparedJsonWrite(
+  const payload = await writeAdminReceipt(
     host,
     { url, method: "POST", endpoint: "general" },
     body,
+    schema,
+    SWITCH_RECEIPT_FIELD_POLICY,
     signal,
   );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const payload = decodeAdminReceipt(response.value, schema, SWITCH_RECEIPT_FIELD_POLICY);
   if (!payload.ok) {
-    return err(writeOutcomeUnknown(payload.error));
+    return err(payload.error);
   }
   const accepted = payload.value.data.accepted;
   if (

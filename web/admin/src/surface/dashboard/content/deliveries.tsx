@@ -7,8 +7,8 @@ import { Show } from "solid-js";
 
 import type { AdminDashboardSnapshot } from "../../../api/dashboard";
 import {
-  Badge,
   Card,
+  CountBadge,
   DashboardNote,
   DurationValue,
   sectionEmptyKind,
@@ -43,21 +43,11 @@ export function DeliveriesPanel(props: DeliveriesPanelProps): JSX.Element {
             />
             <Card
               label={t("dashboard-legacy-delivery-failed")}
-              value={
-                <Badge
-                  state={current().water.failed > 0 ? "error" : "ok"}
-                  value={current().water.failed.toString()}
-                />
-              }
+              value={<CountBadge count={current().water.failed} alert="error" />}
             />
             <Card
               label={t("dashboard-legacy-delivery-manual-reconcile")}
-              value={
-                <Badge
-                  state={current().water.manual_reconcile > 0 ? "error" : "ok"}
-                  value={current().water.manual_reconcile.toString()}
-                />
-              }
+              value={<CountBadge count={current().water.manual_reconcile} alert="error" />}
             />
             <Card
               label={t("dashboard-legacy-delivery-oldest-pending")}

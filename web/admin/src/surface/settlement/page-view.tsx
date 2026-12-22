@@ -16,30 +16,20 @@ import type { AdminPagination } from "../pagination";
 import { type PendingCommands, PendingCommandsContext } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
 import {
-  type AdminActionFeedback,
   adminActionFeedbackIsSuccess,
   adminActionFeedbackMessage,
   adminApiErrorMessage,
 } from "../presentation";
 import { restoreFocusIfLost } from "../record";
+import type { SettlementSelectionCells } from "./page-model";
 import { AdminSettlementCatalogPager, AdminSettlementPicker } from "./picker";
 import { type SettlementRead, type SettlementReadError, SettlementReadRetry } from "./read-retry";
 import { AdminRecoveryDialog, type RecoveryConfirmationDraft, type RecoveryRead } from "./recovery";
 import { AdminSettlementReportView } from "./report";
 
 /** 结算页面交给视图的全部状态与派生读取。 */
-export interface AdminSettlementViewState {
-  readonly worldFilter: Cell<string>;
-  readonly selectedAuctionId: Cell<string>;
-  readonly requestedSequence: Cell<number | null>;
-  readonly catalogPage: Cell<number>;
+export interface AdminSettlementViewState extends SettlementSelectionCells {
   readonly catalogPagination: AdminPagination;
-  readonly lotPage: Cell<number>;
-  readonly recoveryPage: Cell<number>;
-  readonly confirmation: Cell<RecoveryConfirmationDraft | null>;
-  readonly reason: Cell<string>;
-  readonly actionFeedback: Cell<AdminActionFeedback | null>;
-  readonly selectionGeneration: Cell<number>;
   readonly recoveryReloadGeneration: Cell<number>;
   readonly pickerCatalog: Accessor<AdminSettlementCatalogPage | null>;
   readonly catalogLoading: Accessor<boolean>;
@@ -93,16 +83,7 @@ export function AdminSettlementPageView(props: {
             <AdminSettlementPicker
               catalog={state.pickerCatalog()}
               isCurrent={state.locationIsCurrent}
-              worldFilter={state.worldFilter}
-              requestedSequence={state.requestedSequence}
-              selectedAuctionId={state.selectedAuctionId}
-              catalogPage={state.catalogPage}
-              lotPage={state.lotPage}
-              recoveryPage={state.recoveryPage}
-              confirmation={state.confirmation}
-              reason={state.reason}
-              actionFeedback={state.actionFeedback}
-              selectionGeneration={state.selectionGeneration}
+              cells={state}
             />
             <Show when={state.catalogLoading()}>
               <AsyncState kind="loading" title={t("admin-settlement-catalog-loading")} />
@@ -120,16 +101,7 @@ export function AdminSettlementPageView(props: {
                   total={current().total}
                   pagination={state.catalogPagination}
                   isCurrent={state.catalogPagerIsCurrent}
-                  worldFilter={state.worldFilter}
-                  requestedSequence={state.requestedSequence}
-                  selectedAuctionId={state.selectedAuctionId}
-                  catalogPage={state.catalogPage}
-                  lotPage={state.lotPage}
-                  recoveryPage={state.recoveryPage}
-                  confirmation={state.confirmation}
-                  reason={state.reason}
-                  actionFeedback={state.actionFeedback}
-                  selectionGeneration={state.selectionGeneration}
+                  cells={state}
                 />
               )}
             </Show>

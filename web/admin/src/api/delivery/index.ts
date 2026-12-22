@@ -34,17 +34,13 @@ import {
   decodeAdminReceipt,
   getAdminReceipt,
   invalidResponseError,
+  writeAdminReceipt,
   writeNotSent,
   writeOutcomeUnknown,
 } from "../failure";
 import type { AdminSessionHost } from "../session";
 import { parseStrictRfc3339 } from "../session-time";
-import {
-  type PreparedJsonCommand,
-  prepareJsonCommandOnce,
-  sendJsonPreview,
-  sendPreparedJsonWrite,
-} from "../transport";
+import { type PreparedJsonCommand, prepareJsonCommandOnce, sendJsonPreview } from "../transport";
 import { MAX_JSON_SAFE_INTEGER, validCount, validSafeText, validSuccessCode } from "../validation";
 import { strictDeliveryEnvelopeSchema } from "./decode";
 import { decodePlayerSupport, playerSupportUrl } from "./player-support";
@@ -267,22 +263,16 @@ export async function acknowledgeDelivery(
   }
   const { deliveryId, expectedFencingVersion } = prepared.command;
   const url = `/api/v1/admin/deliveries/${deliveryId}/acknowledge`;
-  const response = await sendPreparedJsonWrite(
+  const payload = await writeAdminReceipt(
     host,
     { url, method: "POST", endpoint: "general" },
     prepared.body,
-    signal,
-  );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
     strictDeliveryEnvelopeSchema(AdminDeliveryAcknowledgeResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
-    return err(writeOutcomeUnknown(payload.error));
+    return err(payload.error);
   }
   return decodeAcknowledgement(payload.value, deliveryId, expectedFencingVersion);
 }
@@ -320,22 +310,16 @@ export async function confirmDeliverySentProof(
   const { deliveryId } = prepared.command;
   const { commandId } = prepared;
   const url = `/api/v1/admin/deliveries/${deliveryId}/sent-proof/confirm`;
-  const response = await sendPreparedJsonWrite(
+  const payload = await writeAdminReceipt(
     host,
     { url, method: "POST", endpoint: "general" },
     prepared.body,
-    signal,
-  );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
     strictDeliveryEnvelopeSchema(AdminDeliverySentProofResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
-    return err(writeOutcomeUnknown(payload.error));
+    return err(payload.error);
   }
   const confirmation = decodeConfirmation(payload.value, commandId, deliveryId);
   if (!confirmation.ok) {

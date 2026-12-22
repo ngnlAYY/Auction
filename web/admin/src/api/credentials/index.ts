@@ -23,11 +23,12 @@ import {
   decodeAdminReceipt,
   getAdminReceipt,
   invalidResponseError,
+  writeAdminReceipt,
   writeOutcomeUnknown,
 } from "../failure";
 import { validate as validatePagination } from "../pagination";
 import type { AdminSessionHost } from "../session";
-import { prepareJsonCommand, sendPreparedJsonPreview, sendPreparedJsonWrite } from "../transport";
+import { prepareJsonCommand, sendPreparedJsonPreview } from "../transport";
 import { MAX_JSON_SAFE_INTEGER } from "../validation";
 import {
   type AdminCredential,
@@ -181,23 +182,17 @@ export async function createAdminCredential(
     return err(prepared.error);
   }
   const command = prepared.value;
-  const response = await sendPreparedJsonWrite(
+  const payload = await writeAdminReceipt(
     host,
     { url: "/api/v1/admin/credentials", method: "POST", endpoint: "general" },
     command.prepared,
+    apiResponseSchema(AdminCredentialMutationResponseSchema),
+    ADMIN_INTEGER_FIELD_POLICY,
     signal,
     CREDENTIAL_IMPORT_TIMEOUT_MILLIS,
   );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
-    apiResponseSchema(AdminCredentialMutationResponseSchema),
-    ADMIN_INTEGER_FIELD_POLICY,
-  );
   if (!payload.ok) {
-    return err(writeOutcomeUnknown(payload.error));
+    return err(payload.error);
   }
   const decoded = decodeCredentialData(payload.value.data);
   if (!decoded.ok) {
@@ -225,22 +220,16 @@ export async function mutateAdminCredential(
     return err(prepared.error);
   }
   const command = prepared.value;
-  const response = await sendPreparedJsonWrite(
+  const payload = await writeAdminReceipt(
     host,
     { url: "/api/v1/admin/credentials", method: "PATCH", endpoint: "general" },
     command.prepared,
-    signal,
-  );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
     apiResponseSchema(AdminCredentialMutationResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
-    return err(writeOutcomeUnknown(payload.error));
+    return err(payload.error);
   }
   const decoded = decodeCredentialData(payload.value.data);
   if (!decoded.ok) {
@@ -290,22 +279,16 @@ export async function deleteAdminCredential(
     return err(prepared.error);
   }
   const command = prepared.value;
-  const response = await sendPreparedJsonWrite(
+  const payload = await writeAdminReceipt(
     host,
     { url: "/api/v1/admin/credentials", method: "DELETE", endpoint: "general" },
     command.prepared,
-    signal,
-  );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
     apiResponseSchema(AdminCredentialDeleteResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
-    return err(writeOutcomeUnknown(payload.error));
+    return err(payload.error);
   }
   const decoded = decodeCredentialDelete(
     payload.value.data,

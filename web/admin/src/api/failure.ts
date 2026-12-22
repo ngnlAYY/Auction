@@ -20,7 +20,14 @@ import {
   adminSessionHostLive,
   reportAdminSessionInvalidation,
 } from "./session";
-import { readVerifiedWriteReceipt, sendGet, type VerifiedWriteReceipt } from "./transport";
+import {
+  type AdminWriteOperation,
+  type PreparedJsonCommand,
+  readVerifiedWriteReceipt,
+  sendGet,
+  sendPreparedJsonWrite,
+  type VerifiedWriteReceipt,
+} from "./transport";
 import { isJsonObject, serdeJsonNumbersFitF64 } from "./validation";
 
 // 仅浏览器构造，供仍使用 String 的调用方区分「业务请求未发送」和发送后的传输故障。
@@ -477,6 +484,51 @@ export async function getAdminReceipt<TSchema extends v.GenericSchema>(
     return err(await responseError(response.value, signal, host));
   }
   return decodeAdminReceipt(response.value, schema, policy);
+}
+
+/**
+ * 与 `getAdminReceipt` 相同，但在恢复执行后复查取消与宿主存活：传输层最后一次存活检查与
+ * 本次恢复之间仍可能取消或注销，此时不再消费缓冲的成功响应。
+ */
+export async function getLiveAdminReceipt<TSchema extends v.GenericSchema>(
+  host: AdminSessionHost,
+  url: string,
+  schema: TSchema,
+  policy: JsonFieldPolicy,
+  signal: AbortSignal,
+): Promise<Result<v.InferOutput<TSchema>, string>> {
+  const response = await sendGet(host, url, signal);
+  if (!response.ok) {
+    return response;
+  }
+  if (signal.aborted || !adminSessionHostLive(host)) {
+    return err("network_error");
+  }
+  if (!isResponseOk(response.value.status)) {
+    return err(await responseError(response.value, signal, host));
+  }
+  return decodeAdminReceipt(response.value, schema, policy);
+}
+
+/**
+ * 发送已固定的写命令并解码成功回执。请求发出后回执无法解码时结果未知，只能原样重试
+ * （不变量 1、4）；回执与命令的语义核对仍由调用方完成。
+ */
+export async function writeAdminReceipt<TSchema extends v.GenericSchema>(
+  host: AdminSessionHost,
+  operation: AdminWriteOperation,
+  prepared: PreparedJsonCommand,
+  schema: TSchema,
+  policy: JsonFieldPolicy,
+  signal: AbortSignal,
+  timeoutMillis?: number,
+): Promise<Result<v.InferOutput<TSchema>, AdminWriteFailure>> {
+  const response = await sendPreparedJsonWrite(host, operation, prepared, signal, timeoutMillis);
+  if (!response.ok) {
+    return err(response.error);
+  }
+  const decoded = decodeAdminReceipt(response.value, schema, policy);
+  return decoded.ok ? decoded : err(writeOutcomeUnknown(decoded.error));
 }
 
 /** 请求构造失败只暴露稳定业务 code；底层构建错误不进入页面。 */

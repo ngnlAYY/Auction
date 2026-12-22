@@ -475,16 +475,18 @@ test("有效目录页长修改只复位目录页，保留场次与两个报告�
         total: 100,
         pagination,
         isCurrent: () => true,
-        worldFilter: createCell("main"),
-        requestedSequence,
-        selectedAuctionId,
-        catalogPage,
-        lotPage,
-        recoveryPage,
-        confirmation: createCell<RecoveryConfirmationDraft | null>(null),
-        reason: createCell(""),
-        actionFeedback: createCell<AdminActionFeedback | null>(null),
-        selectionGeneration: createCell(0),
+        cells: {
+          worldFilter: createCell("main"),
+          requestedSequence,
+          selectedAuctionId,
+          catalogPage,
+          lotPage,
+          recoveryPage,
+          confirmation: createCell<RecoveryConfirmationDraft | null>(null),
+          reason: createCell(""),
+          actionFeedback: createCell<AdminActionFeedback | null>(null),
+          selectionGeneration: createCell(0),
+        },
       });
     });
     await settle();

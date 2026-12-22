@@ -17,19 +17,15 @@ import { validUuid } from "@auction/web-shared/ui/validation";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
-  decodeAdminReceipt,
   getAdminReceipt,
   invalidResponseError,
+  writeAdminReceipt,
   writeNotSent,
   writeOutcomeUnknown,
 } from "../failure";
 import { validate as validatePagination } from "../pagination";
 import type { AdminSessionHost } from "../session";
-import {
-  type PreparedJsonCommand,
-  prepareJsonCommandOnce,
-  sendPreparedJsonWrite,
-} from "../transport";
+import { type PreparedJsonCommand, prepareJsonCommandOnce } from "../transport";
 import { MAX_JSON_SAFE_INTEGER, validTrimmedText } from "../validation";
 import { DELIVERY_PROJECTION_INCLUDE } from "./constants";
 import {
@@ -324,22 +320,16 @@ export async function executeDelivery(
     return err(prepared.error);
   }
   const url = `/api/v1/admin/deliveries/${deliveryId}/${deliveryActionPath(action)}`;
-  const response = await sendPreparedJsonWrite(
+  const payload = await writeAdminReceipt(
     host,
     { url, method: "POST", endpoint: "general" },
     prepared.value,
-    signal,
-  );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
     strictDeliveryEnvelopeSchema(AdminDeliveryCommandResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
-    return err(writeOutcomeUnknown(payload.error));
+    return err(payload.error);
   }
   const decoded = decodeDeliveryCommand(payload.value, deliveryId, action, expectedFencingVersion);
   if (!decoded.ok) {

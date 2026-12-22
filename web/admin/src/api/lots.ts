@@ -16,13 +16,14 @@ import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
-import { decodeAuction, sendAuctionEdit } from "./auctions";
+import { decodeAuction } from "./auctions";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
   decodeAdminReceipt,
   getOkResponse,
   invalidResponseError,
+  writeAdminReceipt,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
@@ -354,10 +355,9 @@ export async function updateAdminLot(
   if (!prepared.ok) {
     return err(prepared.error);
   }
-  const receipt = await sendAuctionEdit(
+  const receipt = await writeAdminReceipt(
     host,
-    "PATCH",
-    `/api/v1/admin/lots/${lotId}`,
+    { url: `/api/v1/admin/lots/${lotId}`, method: "PATCH", endpoint: "general" },
     prepared.value,
     apiResponseSchema(AdminLotUpdateResponseSchema),
     ADMIN_LOT_UPDATE_FIELD_POLICY,

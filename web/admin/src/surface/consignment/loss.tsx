@@ -13,7 +13,6 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import type { RoutePageProps } from "@auction/web-shared/router";
 import { rustTrim } from "@auction/web-shared/text";
 import { KvRow } from "@auction/web-shared/ui/components/kv";
-import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -27,7 +26,7 @@ import { useAdminSessionHost } from "../auth/shell";
 import { FieldMessage } from "../fields";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
-import { byRouteParam, RecordBody, useRecordRead } from "../record";
+import { byRouteParam, RecordBody, RecordHeader, useRecordRead } from "../record";
 import { useFocusField } from "../validation";
 import { consignmentErrorMessage } from "./presentation";
 
@@ -124,18 +123,12 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
 
   return (
     <section class="ui-page" aria-labelledby="admin-loss-title">
-      <PageHeader
+      <RecordHeader
         title={t("consignment-loss-title")}
         headingId="admin-loss-title"
-        focusable={true}
         back={{ label: t("consignment-admin-title"), href: "/consignment" }}
-        actions={
-          <Show when={record.value()}>
-            <button type="button" class="ui-button" onClick={() => advanceCommandReload(refresh)}>
-              {t("admin-record-refresh")}
-            </button>
-          </Show>
-        }
+        read={record}
+        refresh={refresh}
       />
       <p>{t("consignment-loss-no-money")}</p>
       <Show when={feedback()}>{(notice) => <FeedbackPanel feedback={notice()} />}</Show>
@@ -274,8 +267,7 @@ function OutcomeList(props: { readonly current: AdminLossCase }): JSX.Element {
 function OutcomeRow(props: { readonly item: AdminLossOutcome }): JSX.Element {
   return (
     <li>
-      <span>{String(props.item.case_version)}</span>{" "}
-      <span>{t(STATE_KEYS[props.item.state])}</span>{" "}
+      <span>{String(props.item.case_version)}</span> <span>{t(STATE_KEYS[props.item.state])}</span>{" "}
       <Time value={props.item.occurred_at} />
       <Show when={props.item.basis_id}>
         {(basis) => (

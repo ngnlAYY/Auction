@@ -165,6 +165,30 @@ function blockerLabel(code: string): string {
   }
 }
 
+/** 证明表单里的一项确认勾选。 */
+export function AcceptanceCheck(props: {
+  readonly id: string;
+  readonly name: string;
+  readonly label: string;
+  readonly disabled: boolean;
+  readonly checked: boolean;
+  readonly onChange: (checked: boolean) => void;
+}): JSX.Element {
+  return (
+    <label class="admin-delivery-sent-proof__check" for={props.id}>
+      <input
+        id={props.id}
+        type="checkbox"
+        name={props.name}
+        disabled={props.disabled}
+        checked={props.checked}
+        onChange={(event) => props.onChange(event.currentTarget.checked)}
+      />
+      {props.label}
+    </label>
+  );
+}
+
 /** 预览结果面板：只展示服务端闭集判定，勾选项由服务端要求驱动。 */
 export function PreviewPanel(props: {
   readonly reviewState: SentProofReview;
@@ -230,70 +254,40 @@ export function PreviewPanel(props: {
                   return (
                     <>
                       <Show when={preview().requires_collected_asset_acceptance}>
-                        <label
-                          class="admin-delivery-sent-proof__check"
-                          for="delivery-sent-accept-collected"
-                        >
-                          <input
-                            id="delivery-sent-accept-collected"
-                            type="checkbox"
-                            name="accept_collected_assets"
-                            disabled={props.busy}
-                            checked={accepted().collectedAssets}
-                            onChange={(event) => {
-                              const checked = event.currentTarget.checked;
-                              setAcceptance((value) => ({
-                                ...value,
-                                collectedAssets: checked,
-                              }));
-                            }}
-                          />
-                          {t("delivery-sent-proof-accept-collected")}
-                        </label>
+                        <AcceptanceCheck
+                          id="delivery-sent-accept-collected"
+                          name="accept_collected_assets"
+                          label={t("delivery-sent-proof-accept-collected")}
+                          disabled={props.busy}
+                          checked={accepted().collectedAssets}
+                          onChange={(collectedAssets) =>
+                            setAcceptance((value) => ({ ...value, collectedAssets }))
+                          }
+                        />
                       </Show>
                       <Show when={preview().prior_unbound_attempts === true}>
-                        <label
-                          class="admin-delivery-sent-proof__check"
-                          for="delivery-sent-accept-prior-unbound"
-                        >
-                          <input
-                            id="delivery-sent-accept-prior-unbound"
-                            type="checkbox"
-                            name="accept_prior_unbound_attempts"
-                            disabled={props.busy}
-                            checked={accepted().priorUnboundAttempts}
-                            onChange={(event) => {
-                              const checked = event.currentTarget.checked;
-                              setAcceptance((value) => ({
-                                ...value,
-                                priorUnboundAttempts: checked,
-                              }));
-                            }}
-                          />
-                          {t("delivery-sent-proof-accept-attempts")}
-                        </label>
+                        <AcceptanceCheck
+                          id="delivery-sent-accept-prior-unbound"
+                          name="accept_prior_unbound_attempts"
+                          label={t("delivery-sent-proof-accept-attempts")}
+                          disabled={props.busy}
+                          checked={accepted().priorUnboundAttempts}
+                          onChange={(priorUnboundAttempts) =>
+                            setAcceptance((value) => ({ ...value, priorUnboundAttempts }))
+                          }
+                        />
                       </Show>
                       <Show when={preview().sent_before_current_attempt === true}>
-                        <label
-                          class="admin-delivery-sent-proof__check"
-                          for="delivery-sent-accept-before-current"
-                        >
-                          <input
-                            id="delivery-sent-accept-before-current"
-                            type="checkbox"
-                            name="accept_sent_before_current_attempt"
-                            disabled={props.busy}
-                            checked={accepted().sentBeforeCurrentAttempt}
-                            onChange={(event) => {
-                              const checked = event.currentTarget.checked;
-                              setAcceptance((value) => ({
-                                ...value,
-                                sentBeforeCurrentAttempt: checked,
-                              }));
-                            }}
-                          />
-                          {t("delivery-sent-proof-accept-before-current")}
-                        </label>
+                        <AcceptanceCheck
+                          id="delivery-sent-accept-before-current"
+                          name="accept_sent_before_current_attempt"
+                          label={t("delivery-sent-proof-accept-before-current")}
+                          disabled={props.busy}
+                          checked={accepted().sentBeforeCurrentAttempt}
+                          onChange={(sentBeforeCurrentAttempt) =>
+                            setAcceptance((value) => ({ ...value, sentBeforeCurrentAttempt }))
+                          }
+                        />
                       </Show>
                     </>
                   );

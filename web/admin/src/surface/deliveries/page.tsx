@@ -4,14 +4,10 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err, unreachable } from "@auction/web-shared/result";
-import { useRouter } from "@auction/web-shared/router";
-import { rustTrim } from "@auction/web-shared/text";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
-import { validUuid } from "@auction/web-shared/ui/validation";
 import type { JSX } from "@solidjs/web";
-import { Match, Show, Switch } from "solid-js";
+import { Show } from "solid-js";
 
 import type { Delivery } from "../../api/delivery/decode";
 import {
@@ -22,6 +18,8 @@ import {
 } from "../../api/delivery/queue";
 import { useAdminSessionHost } from "../auth/shell";
 import { FieldMessage } from "../fields";
+import { IdLookupForm } from "../id-lookup";
+import { PageStates } from "../page-states";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { PendingCommandsContext, setIfAlive } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
@@ -34,7 +32,6 @@ import {
   useDeliveriesQueryState,
 } from "../query/deliveries";
 import { useSectionReads } from "../section-reads";
-import { useFocusField } from "../validation";
 import { deliveryCommandEntity } from ".";
 import { DeliveryDialog, DIALOG_ID } from "./dialog";
 import { DeliveryFilters, type DeliveryFiltersDraft } from "./filters";
@@ -66,23 +63,7 @@ export function page(): JSX.Element {
   });
   const pendingDialog = createCell<DeliveryDialogState | null>(null);
   const reconcileDraft = createCell<DeliveryReconcileDraft | null>(null);
-  // 玩家报出的投递 Reference 可直接定位详情；只接受规范 UUID，不猜测其他编号。
-  const lookup = createCell("");
-  const lookupInvalid = createCell(false);
-  const focusField = useFocusField();
-  const router = useRouter();
   const alive = createAliveFlag();
-  const openLookup = (event: SubmitEvent): void => {
-    event.preventDefault();
-    const target = rustTrim(lookup());
-    if (!validUuid(target)) {
-      lookupInvalid.set(true);
-      focusField("delivery-lookup-id");
-      return;
-    }
-    lookupInvalid.set(false);
-    router.push(`/deliveries/${target}`);
-  };
   const pagination = useAdminPagination(
     "deliveries",
     ["page_size"],
@@ -202,33 +183,13 @@ export function page(): JSX.Element {
       <section class="ui-page" aria-labelledby="delivery-title">
         <PageHeader title={t("page-deliveries-title")} headingId="delivery-title" />
         <PendingCommandPanel owner={commands} />
-        <form class="ui-toolbar" onSubmit={openLookup}>
-          <div class="ui-field admin-lookup-field">
-            <label class="ui-field__label" for="delivery-lookup-id">
-              {t("delivery-detail-lookup-label")}
-            </label>
-            <input
-              class="ui-input admin-lookup-input"
-              id="delivery-lookup-id"
-              type="text"
-              value={lookup()}
-              aria-invalid={lookupInvalid() ? "true" : "false"}
-              aria-describedby={lookupInvalid() ? "delivery-lookup-error" : undefined}
-              onInput={(event) => {
-                lookup.set(event.currentTarget.value);
-                lookupInvalid.set(false);
-              }}
-            />
-            <Show when={lookupInvalid()}>
-              <p id="delivery-lookup-error" class="ui-field__error" role="alert">
-                {t("delivery-detail-lookup-invalid")}
-              </p>
-            </Show>
-          </div>
-          <button class="ui-button" type="submit">
-            {t("delivery-detail-lookup-open")}
-          </button>
-        </form>
+        <IdLookupForm
+          id="delivery-lookup"
+          label={t("delivery-detail-lookup-label")}
+          invalidMessage={t("delivery-detail-lookup-invalid")}
+          submitLabel={t("delivery-detail-lookup-open")}
+          base="/deliveries"
+        />
         <DeliveryFilters
           status={queryState().status}
           recipient={queryState().recipient}
@@ -260,43 +221,38 @@ export function page(): JSX.Element {
           }}
           onClear={() => query.push(deliveriesQueryCleared(queryState()))}
         />
-        <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} />}>
-          <Match when={readyPage()}>
-            {(current) => (
-              <>
-                <DeliveryTable
-                  page={current()}
-                  sort={queryState().sort}
-                  direction={queryState().direction}
-                  onSortChange={([sort, direction]) => {
-                    const next = { ...queryState(), sort, direction };
-                    query.push(next);
-                  }}
-                  onOpen={openDialog}
-                  pendingDialog={rowDialog()}
-                  draft={reconcileDraft}
-                  onDraftChange={updateReconcileDraft}
-                  onConfirm={confirmAction}
-                  onCancel={() => {
-                    pendingDialog.set(null);
-                    reconcileDraft.set(null);
-                  }}
-                  filtered={deliveriesQueryFiltered(queryState())}
-                  onClearFilters={() => query.push(deliveriesQueryCleared(queryState()))}
-                />
-              </>
-            )}
-          </Match>
-          <Match when={loadError()}>
-            {(error) => (
-              <AsyncState
-                kind="error"
-                title={adminApiErrorMessage(error().code)}
-                retry={{ label: t("admin-retry"), onRetry: () => advanceCommandReload(refresh) }}
+        <PageStates
+          loading={t("data-loading")}
+          error={loadError()}
+          message={adminApiErrorMessage}
+          onRetry={() => advanceCommandReload(refresh)}
+          ready={readyPage()}
+        >
+          {(current) => (
+            <>
+              <DeliveryTable
+                page={current()}
+                sort={queryState().sort}
+                direction={queryState().direction}
+                onSortChange={([sort, direction]) => {
+                  const next = { ...queryState(), sort, direction };
+                  query.push(next);
+                }}
+                onOpen={openDialog}
+                pendingDialog={rowDialog()}
+                draft={reconcileDraft}
+                onDraftChange={updateReconcileDraft}
+                onConfirm={confirmAction}
+                onCancel={() => {
+                  pendingDialog.set(null);
+                  reconcileDraft.set(null);
+                }}
+                filtered={deliveriesQueryFiltered(queryState())}
+                onClearFilters={() => query.push(deliveriesQueryCleared(queryState()))}
               />
-            )}
-          </Match>
-        </Switch>
+            </>
+          )}
+        </PageStates>
         <Show when={notice()}>
           {(feedback) => (
             <FieldMessage

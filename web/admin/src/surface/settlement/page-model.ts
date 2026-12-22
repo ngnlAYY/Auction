@@ -90,21 +90,32 @@ export function resolveCatalogSelection(
   return found === undefined ? { kind: "contradictory" } : { kind: "matched", entry: found };
 }
 
+/** 旧场次的操作上下文：两个报告分页、确认草稿、原因、反馈与选择世代。 */
+export interface DetailStateCells {
+  readonly lotPage: Cell<number>;
+  readonly recoveryPage: Cell<number>;
+  readonly confirmation: Cell<RecoveryConfirmationDraft | null>;
+  readonly reason: Cell<string>;
+  readonly actionFeedback: Cell<AdminActionFeedback | null>;
+  readonly selectionGeneration: Cell<number>;
+}
+
+/** 目录筛选、场次选择与随之复位的操作上下文。 */
+export interface SettlementSelectionCells extends DetailStateCells {
+  readonly worldFilter: Cell<string>;
+  readonly requestedSequence: Cell<number | null>;
+  readonly selectedAuctionId: Cell<string>;
+  readonly catalogPage: Cell<number>;
+}
+
 /** 关闭旧场次的操作上下文：两个报告分页、确认草稿、原因与反馈，并推进选择世代。 */
-export function resetDetailState(
-  lotPage: Cell<number>,
-  recoveryPage: Cell<number>,
-  confirmation: Cell<RecoveryConfirmationDraft | null>,
-  reason: Cell<string>,
-  actionFeedback: Cell<AdminActionFeedback | null>,
-  selectionGeneration: Cell<number>,
-): void {
-  lotPage.set(1);
-  recoveryPage.set(1);
-  confirmation.set(null);
-  reason.set("");
-  actionFeedback.set(null);
-  selectionGeneration.update((current) => current + 1);
+export function resetDetailState(cells: DetailStateCells): void {
+  cells.lotPage.set(1);
+  cells.recoveryPage.set(1);
+  cells.confirmation.set(null);
+  cells.reason.set("");
+  cells.actionFeedback.set(null);
+  cells.selectionGeneration.update((current) => current + 1);
 }
 
 /** 核对详情报告与目录命中的是同一场次；不一致时返回 `invalid_response`。 */
@@ -128,7 +139,7 @@ export function reportForSelection(
 }
 
 /** 目录归并需要的响应身份、地址版本与全部选择状态。 */
-export interface CatalogReconcileState {
+export interface CatalogReconcileState extends SettlementSelectionCells {
   readonly load: CatalogLoad;
   /** 归并计算时已恢复到本地筛选的位置版本。 */
   readonly appliedLocationRevision: number;
@@ -140,17 +151,7 @@ export interface CatalogReconcileState {
   readonly currentId: string;
   readonly desiredSequence: number | null;
   readonly lookup: CatalogLookupLoad | null;
-  readonly worldFilter: Cell<string>;
-  readonly catalogPage: Cell<number>;
   readonly catalogPageSize: Cell<number>;
-  readonly selectedAuctionId: Cell<string>;
-  readonly requestedSequence: Cell<number | null>;
-  readonly lotPage: Cell<number>;
-  readonly recoveryPage: Cell<number>;
-  readonly confirmation: Cell<RecoveryConfirmationDraft | null>;
-  readonly reason: Cell<string>;
-  readonly actionFeedback: Cell<AdminActionFeedback | null>;
-  readonly selectionGeneration: Cell<number>;
 }
 
 function reconciliationIsCurrent(state: CatalogReconcileState): boolean {
@@ -219,14 +220,7 @@ export function reconcileSettlementCatalog(state: CatalogReconcileState): void {
   const selected = resolution.entry;
   if (selected.auctionId !== state.currentId) {
     state.selectedAuctionId.set(selected.auctionId);
-    resetDetailState(
-      state.lotPage,
-      state.recoveryPage,
-      state.confirmation,
-      state.reason,
-      state.actionFeedback,
-      state.selectionGeneration,
-    );
+    resetDetailState(state);
   }
   if (state.desiredSequence !== selected.sequence) {
     state.requestedSequence.set(selected.sequence);
