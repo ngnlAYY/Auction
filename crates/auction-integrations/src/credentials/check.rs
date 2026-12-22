@@ -16,7 +16,7 @@ use auction_application::operations::{
 };
 use tokio::sync::Semaphore;
 
-use super::DecryptedCookie;
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::ehentai::{EhentaiClient, EhentaiClientConfig, EhentaiCookie, EhentaiErrorCategory};
 use crate::safe_diagnostics;
 
@@ -100,7 +100,7 @@ impl AdminCredentialVerifier for CredentialVerifier {
                     })
                     .await;
             }
-            let secret = DecryptedCookie(self.opener.open(
+            let secret = SensitiveBytes(self.opener.open(
                 credential.kind,
                 credential.id,
                 &credential.world.scope(credential.kind),

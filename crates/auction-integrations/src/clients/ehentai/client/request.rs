@@ -16,6 +16,7 @@ use crate::clients::ehentai::{
 };
 use crate::clients::gate::GateClass;
 use crate::clients::metrics::{ForumGateWaitGuard, ForumRequestGuard, forum_result, forum_signal};
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::safe_diagnostics;
 
 impl EhentaiClient {
@@ -80,7 +81,7 @@ impl EhentaiClient {
                 })?;
             let status = response.status();
             let location = response.headers().get(header::LOCATION).cloned();
-            let mut body = SensitiveResponseBody(
+            let mut body = SensitiveBytes(
                 self.read_response_with_budget(
                     response,
                     operation,
@@ -172,7 +173,7 @@ impl EhentaiClient {
             .and_then(|length| usize::try_from(length).ok())
             .unwrap_or_default()
             .min(self.maximum_response_bytes);
-        let mut body = SensitiveResponseBody(Vec::with_capacity(capacity));
+        let mut body = SensitiveBytes(Vec::with_capacity(capacity));
         while let Some(chunk) = response.chunk().await.map_err(|diagnostic_cause| {
             if diagnostic_cause.is_timeout() {
                 forum_signal(
@@ -297,16 +298,6 @@ impl EhentaiClient {
         });
         // 拒绝发生在请求发出之前：这不是写入未知，调用方仍按临时错误退避。
         gate_result.map_err(|()| EhentaiError::remote_temporary(operation, false))
-    }
-}
-
-// 超限、网络失败和取消都清理已收取的部分正文；完整响应才移交协议解析器。
-pub(super) struct SensitiveResponseBody(pub(super) Vec<u8>);
-
-impl Drop for SensitiveResponseBody {
-    fn drop(&mut self) {
-        // 普通 fill(0) 在释放前可能被优化成死存储；用 volatile 清零保证执行。
-        crate::clients::mooglemail::wipe_bytes(&mut self.0);
     }
 }
 

@@ -1,6 +1,7 @@
 //! 有界响应正文读取与敏感缓冲：逐块计量字节上限，失败、取消或超时都清零半截正文。
 
 use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
+use auction_application::mail::zeroize_bytes;
 use tokio::time;
 
 use super::super::MoogleMailClient;
@@ -8,6 +9,7 @@ use crate::clients::metrics::mail_signal;
 use crate::clients::mooglemail::{
     MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation, MoogleMailWorld,
 };
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::safe_diagnostics;
 
 impl MoogleMailClient {
@@ -110,18 +112,7 @@ pub(in crate::clients::mooglemail::client) struct DiagnosticResponse {
 impl Drop for DiagnosticResponse {
     fn drop(&mut self) {
         if let Some(body) = &mut self.body {
-            crate::clients::mooglemail::wipe_bytes(body);
+            zeroize_bytes(body);
         }
-    }
-}
-
-/// 敏感正文缓冲；失败、取消或超时时随 Drop 清零。
-pub(in crate::clients::mooglemail::client) struct SensitiveBytes(
-    pub(in crate::clients::mooglemail::client) Vec<u8>,
-);
-
-impl Drop for SensitiveBytes {
-    fn drop(&mut self) {
-        crate::clients::mooglemail::wipe_bytes(&mut self.0);
     }
 }

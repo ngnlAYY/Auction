@@ -37,133 +37,6 @@ impl EhentaiGateway {
         let client = Arc::new(client.as_ref().clone().with_ownership(credentials.ownership()));
         Ok(Self { client, credentials })
     }
-
-    /// 创建主题；读侧会话失效返回凭据不可用，写后失效保留原写入未知标记。
-    pub async fn create_topic(
-        &self,
-        world: World,
-        rendered: ForumRenderedThread,
-        progress: auction_application::forum::ForumWriteProgress,
-    ) -> Result<auction_application::forum::ForumTopicPublication, EhentaiError> {
-        let mut session = self.credentials.begin(Some(world))?;
-        let metrics_world = forum_world(world);
-        let write_unknown = ForumWriteUnknownGuard::start(
-            self.client.external_metrics(),
-            metrics_world,
-            auction_application::external_metrics::ForumOperation::CreateTopic,
-            progress.clone(),
-        );
-        let client = self.client.as_ref().clone().with_write_progress(progress);
-        let result = client.create_topic(world, session.cookie(), rendered).await;
-        let result = settle_session(&mut session, EhentaiOperation::CreateTopic, result).await;
-        write_unknown.finish(&result);
-        result
-    }
-
-    /// 只读按有界精确标题集合查找唯一主题；会话失效后停止，不切换 Cookie。
-    pub async fn find_topic_by_titles(
-        &self,
-        world: World,
-        titles: &[String],
-    ) -> Result<Option<auction_application::forum::ForumPublishedThread>, EhentaiError> {
-        let mut session = self.credentials.begin(Some(world))?;
-        let result = self.client.find_topic_by_titles(world, session.cookie(), titles).await;
-        settle_session(&mut session, EhentaiOperation::ReconcileTopic, result).await
-    }
-
-    /// 读取主题；明确会话失效时回写并返回，不重试当前逻辑操作。
-    pub async fn fetch_topic(
-        &self,
-        world: World,
-        thread_id: &str,
-    ) -> Result<AdminForumPreviewResult, EhentaiError> {
-        let mut session = self.credentials.begin(Some(world))?;
-        let result = self.client.fetch_topic(world, thread_id, session.cookie()).await;
-        settle_session(&mut session, EhentaiOperation::FetchTopic, result).await
-    }
-
-    /// 按游标读取主题；游标页不再包含该帖子时客户端自行回退完整读取。
-    pub async fn fetch_topic_incremental(
-        &self,
-        world: World,
-        thread_id: &str,
-        cursor: Option<&auction_application::forum::ForumTopicCursor>,
-        fixed_through_post_number: u32,
-    ) -> Result<auction_application::forum::ForumTopicScan, EhentaiError> {
-        let mut session = self.credentials.begin(Some(world))?;
-        let result = self
-            .client
-            .fetch_topic_incremental(
-                world,
-                thread_id,
-                session.cookie(),
-                cursor,
-                fixed_through_post_number,
-            )
-            .await;
-        settle_session(&mut session, EhentaiOperation::FetchTopic, result).await
-    }
-
-    /// 建立目录续页或系统日志；正文只移交一次，POST 开始后保持写入未知边界。
-    pub async fn reply_topic(
-        &self,
-        world: World,
-        thread_id: &str,
-        body: ForumRenderedPost,
-        progress: auction_application::forum::ForumWriteProgress,
-    ) -> Result<ForumPublishedPost, EhentaiError> {
-        let mut session = self.credentials.begin(Some(world))?;
-        let metrics_world = forum_world(world);
-        let write_unknown = ForumWriteUnknownGuard::start(
-            self.client.external_metrics(),
-            metrics_world,
-            auction_application::external_metrics::ForumOperation::ReplyTopic,
-            progress.clone(),
-        );
-        let client = self.client.as_ref().clone().with_write_progress(progress);
-        let result = client.reply_topic(world, thread_id, body, session.cookie()).await;
-        let result = settle_session(&mut session, EhentaiOperation::ReplyTopic, result).await;
-        write_unknown.finish(&result);
-        result
-    }
-
-    /// 编辑固定目录页或系统日志；POST 开始后绝不切换 Cookie 重发。
-    pub async fn edit_post(
-        &self,
-        world: World,
-        thread_id: &str,
-        post_id: &str,
-        metadata: Option<&ForumTopicMetadata>,
-        body: ForumRenderedPost,
-        progress: auction_application::forum::ForumWriteProgress,
-    ) -> Result<ForumPublishedPost, EhentaiError> {
-        let mut session = self.credentials.begin(Some(world))?;
-        let metrics_world = forum_world(world);
-        let write_unknown = ForumWriteUnknownGuard::start(
-            self.client.external_metrics(),
-            metrics_world,
-            auction_application::external_metrics::ForumOperation::EditPost,
-            progress.clone(),
-        );
-        let client = self.client.as_ref().clone().with_write_progress(progress);
-        let result =
-            client.edit_post(world, thread_id, post_id, metadata, body, session.cookie()).await;
-        let result = settle_session(&mut session, EhentaiOperation::EditPost, result).await;
-        write_unknown.finish(&result);
-        result
-    }
-
-    /// 只读回读固定楼层原始 BBCode 与首帖元数据；明确失效后返回凭据不可用。
-    pub async fn read_post(
-        &self,
-        world: World,
-        thread_id: &str,
-        post_id: &str,
-    ) -> Result<ForumReadPost, EhentaiError> {
-        let mut session = self.credentials.begin(Some(world))?;
-        let result = self.client.read_post(world, thread_id, post_id, session.cookie()).await;
-        settle_session(&mut session, EhentaiOperation::ReadPost, result).await
-    }
 }
 
 /// 收口一次逻辑操作的会话失效：明确失效都撤销并回写当前 Cookie，不换号重试。
@@ -341,18 +214,23 @@ impl ForumCredentialAvailability for EhentaiGateway {
 auction_domain::redacted_debug!(EhentaiGateway { client, credentials });
 
 impl ForumPublisher for EhentaiGateway {
+    /// 只读按有界精确标题集合查找唯一主题；会话失效后停止，不切换 Cookie。
     fn find_topic_by_titles(
         &self,
         world: World,
         titles: Vec<String>,
     ) -> ApplicationFuture<'_, Option<ForumPublishedThread>> {
         Box::pin(async move {
-            EhentaiGateway::find_topic_by_titles(self, world, &titles)
+            let mut session =
+                self.credentials.begin(Some(world)).map_err(observed_application_error)?;
+            let result = self.client.find_topic_by_titles(world, session.cookie(), &titles).await;
+            settle_session(&mut session, EhentaiOperation::ReconcileTopic, result)
                 .await
                 .map_err(observed_application_error)
         })
     }
 
+    /// 创建主题；读侧会话失效返回凭据不可用，写后失效保留原写入未知标记。
     fn create_topic(
         &self,
         world: World,
@@ -360,14 +238,25 @@ impl ForumPublisher for EhentaiGateway {
         progress: auction_application::forum::ForumWriteProgress,
     ) -> ApplicationFuture<'_, auction_application::forum::ForumTopicPublication> {
         Box::pin(async move {
-            EhentaiGateway::create_topic(self, world, rendered, progress)
-                .await
-                .map_err(observed_application_error)
+            let mut session =
+                self.credentials.begin(Some(world)).map_err(observed_application_error)?;
+            let write_unknown = ForumWriteUnknownGuard::start(
+                self.client.external_metrics(),
+                forum_world(world),
+                auction_application::external_metrics::ForumOperation::CreateTopic,
+                progress.clone(),
+            );
+            let client = self.client.as_ref().clone().with_write_progress(progress);
+            let result = client.create_topic(world, session.cookie(), rendered).await;
+            let result = settle_session(&mut session, EhentaiOperation::CreateTopic, result).await;
+            write_unknown.finish(&result);
+            result.map_err(observed_application_error)
         })
     }
 }
 
 impl ForumPostWriter for EhentaiGateway {
+    /// 建立目录续页或系统日志；正文只移交一次，POST 开始后保持写入未知边界。
     fn reply_topic(
         &self,
         world: World,
@@ -376,12 +265,23 @@ impl ForumPostWriter for EhentaiGateway {
         progress: auction_application::forum::ForumWriteProgress,
     ) -> ApplicationFuture<'_, ForumPublishedPost> {
         Box::pin(async move {
-            EhentaiGateway::reply_topic(self, world, &thread_id, body, progress)
-                .await
-                .map_err(observed_application_error)
+            let mut session =
+                self.credentials.begin(Some(world)).map_err(observed_application_error)?;
+            let write_unknown = ForumWriteUnknownGuard::start(
+                self.client.external_metrics(),
+                forum_world(world),
+                auction_application::external_metrics::ForumOperation::ReplyTopic,
+                progress.clone(),
+            );
+            let client = self.client.as_ref().clone().with_write_progress(progress);
+            let result = client.reply_topic(world, &thread_id, body, session.cookie()).await;
+            let result = settle_session(&mut session, EhentaiOperation::ReplyTopic, result).await;
+            write_unknown.finish(&result);
+            result.map_err(observed_application_error)
         })
     }
 
+    /// 编辑固定目录页或系统日志；POST 开始后绝不切换 Cookie 重发。
     fn edit_post(
         &self,
         world: World,
@@ -392,20 +292,25 @@ impl ForumPostWriter for EhentaiGateway {
         progress: auction_application::forum::ForumWriteProgress,
     ) -> ApplicationFuture<'_, ForumPublishedPost> {
         Box::pin(async move {
-            EhentaiGateway::edit_post(
-                self,
-                world,
-                &thread_id,
-                &post_id,
-                metadata.as_ref(),
-                body,
-                progress,
-            )
-            .await
-            .map_err(observed_application_error)
+            let mut session =
+                self.credentials.begin(Some(world)).map_err(observed_application_error)?;
+            let write_unknown = ForumWriteUnknownGuard::start(
+                self.client.external_metrics(),
+                forum_world(world),
+                auction_application::external_metrics::ForumOperation::EditPost,
+                progress.clone(),
+            );
+            let client = self.client.as_ref().clone().with_write_progress(progress);
+            let result = client
+                .edit_post(world, &thread_id, &post_id, metadata.as_ref(), body, session.cookie())
+                .await;
+            let result = settle_session(&mut session, EhentaiOperation::EditPost, result).await;
+            write_unknown.finish(&result);
+            result.map_err(observed_application_error)
         })
     }
 
+    /// 只读回读固定楼层原始 BBCode 与首帖元数据；明确失效后返回凭据不可用。
     fn read_post(
         &self,
         world: World,
@@ -413,7 +318,10 @@ impl ForumPostWriter for EhentaiGateway {
         post_id: String,
     ) -> ApplicationFuture<'_, ForumReadPost> {
         Box::pin(async move {
-            EhentaiGateway::read_post(self, world, &thread_id, &post_id)
+            let mut session =
+                self.credentials.begin(Some(world)).map_err(observed_application_error)?;
+            let result = self.client.read_post(world, &thread_id, &post_id, session.cookie()).await;
+            settle_session(&mut session, EhentaiOperation::ReadPost, result)
                 .await
                 .map_err(observed_application_error)
         })
@@ -421,18 +329,23 @@ impl ForumPostWriter for EhentaiGateway {
 }
 
 impl ForumTopicReader for EhentaiGateway {
+    /// 读取主题；明确会话失效时回写并返回，不重试当前逻辑操作。
     fn fetch_topic(
         &self,
         world: World,
         thread_id: String,
     ) -> ApplicationFuture<'_, AdminForumPreviewResult> {
         Box::pin(async move {
-            EhentaiGateway::fetch_topic(self, world, &thread_id)
+            let mut session =
+                self.credentials.begin(Some(world)).map_err(observed_application_error)?;
+            let result = self.client.fetch_topic(world, &thread_id, session.cookie()).await;
+            settle_session(&mut session, EhentaiOperation::FetchTopic, result)
                 .await
                 .map_err(observed_application_error)
         })
     }
 
+    /// 按游标读取主题；游标页不再包含该帖子时客户端自行回退完整读取。
     fn fetch_topic_since(
         &self,
         world: World,
@@ -441,15 +354,21 @@ impl ForumTopicReader for EhentaiGateway {
         fixed_through_post_number: u32,
     ) -> ApplicationFuture<'_, auction_application::forum::ForumTopicScan> {
         Box::pin(async move {
-            EhentaiGateway::fetch_topic_incremental(
-                self,
-                world,
-                &thread_id,
-                cursor.as_ref(),
-                fixed_through_post_number,
-            )
-            .await
-            .map_err(observed_application_error)
+            let mut session =
+                self.credentials.begin(Some(world)).map_err(observed_application_error)?;
+            let result = self
+                .client
+                .fetch_topic_incremental(
+                    world,
+                    &thread_id,
+                    session.cookie(),
+                    cursor.as_ref(),
+                    fixed_through_post_number,
+                )
+                .await;
+            settle_session(&mut session, EhentaiOperation::FetchTopic, result)
+                .await
+                .map_err(observed_application_error)
         })
     }
 }

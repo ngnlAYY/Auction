@@ -5,11 +5,12 @@ use auction_application::core::ApplicationError;
 use reqwest::{Response, StatusCode, header};
 use url::Url;
 
-use super::{MAXIMUM_RESPONSE_BYTES, SecretBuffer, cookies::LoginCookies, form, unavailable};
+use super::{MAXIMUM_RESPONSE_BYTES, cookies::LoginCookies, form, unavailable};
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::safe_diagnostics;
 
 pub(super) struct LoginPage {
-    pub(super) body: SecretBuffer,
+    pub(super) body: SensitiveBytes,
     pub(super) cookies: LoginCookies,
 }
 
@@ -54,7 +55,7 @@ pub(super) async fn read(
         .and_then(|length| usize::try_from(length).ok())
         .unwrap_or_default()
         .min(MAXIMUM_RESPONSE_BYTES);
-    let mut body = SecretBuffer(Vec::with_capacity(capacity));
+    let mut body = SensitiveBytes(Vec::with_capacity(capacity));
     while let Some(chunk) = response.chunk().await.map_err(safe_diagnostics::warn_map(
         "credential_login",
         "read_response_chunk",

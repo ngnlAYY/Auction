@@ -18,6 +18,7 @@ use crate::clients::mooglemail::{
 };
 use crate::clients::operation_lock::OperationLockGuard;
 use crate::clients::sent_request::SentRequest;
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::safe_diagnostics;
 
 mod body;
@@ -28,7 +29,6 @@ mod post;
 mod tests;
 
 use body::DiagnosticResponse;
-pub(super) use body::SensitiveBytes;
 pub(crate) use equipment::{EquipmentReadPermit, equipment_read_hold};
 pub(crate) use pending::PendingRead;
 

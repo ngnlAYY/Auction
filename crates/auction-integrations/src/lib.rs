@@ -49,5 +49,5 @@ pub use login_key::{MoogleMailLoginKeyIssuer, MoogleMailLoginKeyReader};
 pub use operations_alert::{OperationsAlertWebhook, OperationsAlertWebhookConfigError};
 pub use worker_control::{
     WorkerControlClient, WorkerControlClientBuildError, WorkerControlClientError,
-    WorkerRemoteReadClient, WorkerRemoteReadClientError,
+    WorkerRemoteReadClient,
 };

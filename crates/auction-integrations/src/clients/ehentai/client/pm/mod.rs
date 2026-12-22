@@ -9,7 +9,7 @@ use reqwest::{StatusCode, header};
 use url::Url;
 
 use super::super::credentials::EhentaiCredentialSession;
-use super::{EhentaiClient, request};
+use super::EhentaiClient;
 use crate::clients::ehentai::credentials::EhentaiCookie;
 use crate::clients::ehentai::error::{EhentaiError, EhentaiErrorCategory, EhentaiOperation};
 use crate::clients::ehentai::forms::{
@@ -19,6 +19,7 @@ use crate::clients::ehentai::{PRODUCTION_ENDPOINT, USER_AGENT};
 use crate::clients::metrics::{
     ForumRequestGuard, forum_pm_category, forum_pm_request_result, forum_signal,
 };
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::safe_diagnostics;
 
 mod form;
@@ -268,7 +269,7 @@ impl EhentaiClient {
                 .is_some_and(|v| {
                     v.split(';').next().is_some_and(|v| v.trim().eq_ignore_ascii_case("text/html"))
                 });
-            let mut body = request::SensitiveResponseBody(
+            let mut body = SensitiveBytes(
                 self.read_response(
                     response,
                     EhentaiOperation::CheckSession,

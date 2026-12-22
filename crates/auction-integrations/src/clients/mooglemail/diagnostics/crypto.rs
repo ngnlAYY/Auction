@@ -6,9 +6,9 @@ use ring::{
     rand::{SecureRandom, SystemRandom},
 };
 
-use super::payload::SensitiveBytes;
 use crate::DataKey;
 use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
+use crate::cryptobox::secret::SensitiveBytes;
 
 pub const MAGIC: &[u8] = b"auction/mooglemail-diagnostic/v2\0";
 const NONCE: usize = 12;

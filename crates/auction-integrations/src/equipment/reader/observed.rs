@@ -1,4 +1,5 @@
-//! 诊断（观测）读取路径：保留状态码、耗时和失败正文，供脱敏证据归档使用。
+//! 装备页抓取编排：节流、单次请求超时、凭据会话交接；保留状态码、耗时和失败正文，
+//! 供脱敏证据归档使用，普通读取复用同一路径。
 
 use std::sync::{Arc, atomic::AtomicU16};
 
@@ -6,12 +7,12 @@ use auction_application::mail::MailEquipmentDiagnosticCategory;
 use tokio::time::timeout;
 use url::Url;
 
+use super::EquipmentSourceAdapter;
 use super::http::{
     EquipmentFetchFailure, EquipmentFetchSuccess, document_once, elapsed_millis, nonzero_status,
 };
-use super::{EquipmentFetchError, EquipmentSourceAdapter};
 use crate::{
-    mooglemail::{MoogleMailCookie, MoogleMailOperation, MoogleMailWorld},
+    mooglemail::{MoogleMailOperation, MoogleMailWorld},
     safe_diagnostics,
 };
 
@@ -27,12 +28,7 @@ impl EquipmentSourceAdapter {
             let started = std::time::Instant::now();
             return timeout(
                 self.policy.request_timeout,
-                self.fetch_document_once_observed(
-                    world,
-                    target,
-                    None,
-                    Some(Arc::clone(&status_slot)),
-                ),
+                document_once(self, world, target, None, Some(Arc::clone(&status_slot))),
             )
             .await
             .map_err(safe_diagnostics::warn_map(
@@ -44,22 +40,7 @@ impl EquipmentSourceAdapter {
                     elapsed_millis: elapsed_millis(started),
                     body: None,
                 },
-            ))?
-            .map_err(|error| match error {
-                EquipmentFetchError::Observed(failure) => failure,
-                EquipmentFetchError::SessionExpired => EquipmentFetchFailure {
-                    category: MailEquipmentDiagnosticCategory::SessionExpired,
-                    status: None,
-                    elapsed_millis: None,
-                    body: None,
-                },
-                EquipmentFetchError::Intake(_) => EquipmentFetchFailure {
-                    category: MailEquipmentDiagnosticCategory::Network,
-                    status: None,
-                    elapsed_millis: None,
-                    body: None,
-                },
-            });
+            ))?;
         };
         let session = credentials.begin_read(world, MoogleMailOperation::Equipment).await.map_err(
             safe_diagnostics::warn_map_world(
@@ -79,7 +60,8 @@ impl EquipmentSourceAdapter {
         let started = std::time::Instant::now();
         let result = timeout(
             self.policy.request_timeout,
-            self.fetch_document_once_observed(
+            document_once(
+                self,
                 world,
                 target,
                 Some(session.cookie()),
@@ -113,35 +95,13 @@ impl EquipmentSourceAdapter {
                 ))?;
                 Ok(body)
             }
-            Err(EquipmentFetchError::Observed(failure)) => {
+            Err(failure) => {
                 if failure.category == MailEquipmentDiagnosticCategory::SessionExpired {
                     // 单 Cookie 失效后停止；即使回写失败，也保留本次登录页和状态码证据。
                     let _ = session.invalidate_current().await;
                 }
                 Err(failure)
             }
-            Err(EquipmentFetchError::SessionExpired) => Err(EquipmentFetchFailure {
-                category: MailEquipmentDiagnosticCategory::SessionExpired,
-                status: None,
-                elapsed_millis: None,
-                body: None,
-            }),
-            Err(EquipmentFetchError::Intake(_)) => Err(EquipmentFetchFailure {
-                category: MailEquipmentDiagnosticCategory::Network,
-                status: None,
-                elapsed_millis: None,
-                body: None,
-            }),
         }
-    }
-
-    pub(super) async fn fetch_document_once_observed(
-        &self,
-        world: MoogleMailWorld,
-        target: Url,
-        cookie: Option<&MoogleMailCookie>,
-        status_slot: Option<Arc<AtomicU16>>,
-    ) -> Result<EquipmentFetchSuccess, EquipmentFetchError> {
-        document_once(self, world, target, cookie, status_slot).await
     }
 }

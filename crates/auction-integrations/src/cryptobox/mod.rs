@@ -16,6 +16,7 @@ use envelope::{OpenError, SealError, SecretPurpose, open_secret, seal_secret};
 
 mod consignment;
 pub(crate) mod envelope;
+pub(crate) mod secret;
 
 pub use consignment::{
     ConsignmentReservationCrypto, ConsignmentReservationCryptoConfigError,

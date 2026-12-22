@@ -22,7 +22,7 @@ use auction_application::runtime_switches::RuntimeSwitches;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::MissedTickBehavior;
 
-use super::DecryptedCookie;
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::mooglemail::{
     MoogleMailCookie, MoogleMailError, MoogleMailErrorCategory, MoogleMailGateway, MoogleMailWorld,
 };
@@ -213,7 +213,7 @@ impl AdminCredentialVerifier for WorkerMailCredentialVerifier {
                     .ok()
                     .ok_or(AdminCredentialError::CheckBusy)?,
             );
-            let secret = DecryptedCookie(self.opener.open(
+            let secret = SensitiveBytes(self.opener.open(
                 credential.kind,
                 credential.id,
                 &credential.world.scope(credential.kind),

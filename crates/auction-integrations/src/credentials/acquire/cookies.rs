@@ -11,7 +11,8 @@ use auction_application::mail::zeroize_bytes;
 use reqwest::header::{self, HeaderMap, HeaderValue};
 use url::Url;
 
-use super::{SecretBuffer, unavailable};
+use super::unavailable;
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::safe_diagnostics;
 
 const MAXIMUM_COOKIE_FIELDS: usize = 64;
@@ -66,7 +67,7 @@ pub(super) fn normalize(
 /// 只保留服务器发出的四个已知 Cookie；每次更新立即释放并清零被替换的值。
 #[derive(Default)]
 pub(super) struct LoginCookies {
-    values: [Option<SecretBuffer>; 4],
+    values: [Option<SensitiveBytes>; 4],
     updated: u8,
 }
 
@@ -109,7 +110,7 @@ impl LoginCookies {
                 return Err(unavailable());
             }
             // 真实论坛可重复设置 session；Set-Cookie 按顺序更新，不套用 Cookie header 的重复拒绝规则。
-            result.values[index] = Some(SecretBuffer(value.as_bytes().to_vec()));
+            result.values[index] = Some(SensitiveBytes(value.as_bytes().to_vec()));
         }
         Ok(result)
     }
@@ -166,14 +167,14 @@ impl LoginCookies {
         ))
     }
 
-    fn render(&self, field_count: usize) -> SecretBuffer {
+    fn render(&self, field_count: usize) -> SensitiveBytes {
         let capacity = self.values.iter().zip(COOKIE_NAMES).take(field_count).fold(
             0,
             |length, (value, name)| {
                 length + value.as_ref().map_or(0, |value| name.len() + value.0.len() + 3)
             },
         );
-        let mut result = SecretBuffer(Vec::with_capacity(capacity));
+        let mut result = SensitiveBytes(Vec::with_capacity(capacity));
         for (name, value) in COOKIE_NAMES.iter().zip(&self.values).take(field_count) {
             if let Some(value) = value {
                 if !result.0.is_empty() {

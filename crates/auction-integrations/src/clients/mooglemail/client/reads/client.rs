@@ -16,12 +16,13 @@ use super::{
     lists,
 };
 use crate::clients::metrics::MailLockWaitGuard;
-use crate::clients::mooglemail::client::{MoogleMailClient, request};
+use crate::clients::mooglemail::client::MoogleMailClient;
 use crate::clients::mooglemail::protocol::MoogleMailCookie;
 use crate::clients::mooglemail::{
     MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation, MoogleMailTarget,
     MoogleMailWorld,
 };
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::safe_diagnostics;
 
 impl MoogleMailClient {
@@ -219,7 +220,7 @@ impl MoogleMailClient {
                     let lifetime = MAX_ROUND_LIFETIME.saturating_sub(round.epoch.started.elapsed());
                     let result = time::timeout(client.request_timeout.min(lifetime), async {
                         round.check(&cookie, target.world)?;
-                        let mut body = request::SensitiveBytes(client.get(&target, &cookie).await?);
+                        let mut body = SensitiveBytes(client.get(&target, &cookie).await?);
                         client.check_read_round(&cookie, &round).await?;
                         // 按实际持有容量计费：容量可能高于长度，但上限受 8 MiB 配置约束，
                         // 收缩或复制会多一次分配且把未清零旧缓冲留给分配器。

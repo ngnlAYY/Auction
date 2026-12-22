@@ -12,9 +12,8 @@ use auction_domain::DataKeyDomain;
 use ring::rand::SystemRandom;
 use uuid::Uuid;
 
-use crate::cryptobox::envelope::{
-    OpenError, OpenedSecret, SealError, SecretPurpose, open_secret, seal_secret,
-};
+use crate::cryptobox::envelope::{OpenError, SealError, SecretPurpose, open_secret, seal_secret};
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::keyring::Keyring;
 
 mod acquire;
@@ -110,7 +109,7 @@ impl CredentialSealer {
             envelope.nonce(),
             envelope.fingerprint(),
         )
-        .map(OpenedSecret::into_bytes)
+        .map(SensitiveBytes::into_bytes)
         .map_err(opening_error)
     }
 }
@@ -179,16 +178,6 @@ fn opening_error(failure: OpenError) -> ApplicationError {
 
 fn crypto_error() -> ApplicationError {
     ApplicationError::AdminCredential(AdminCredentialError::CryptoUnavailable)
-}
-
-/// 在线检查期间解密出的 Cookie 明文；取消或错误退出也清空缓冲，不实现 Debug/Serialize。
-struct DecryptedCookie(Vec<u8>);
-
-impl Drop for DecryptedCookie {
-    fn drop(&mut self) {
-        // 普通 fill(0) 可能在释放前被优化掉；与邮件客户端的敏感缓冲共用同一 volatile 清零。
-        crate::clients::mooglemail::wipe_bytes(&mut self.0);
-    }
 }
 
 #[cfg(test)]
