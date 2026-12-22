@@ -15,11 +15,9 @@ use super::proxy::{
     LegacyProxyMode, LegacyProxyStatus, LegacyProxyTerminalReason, LegacyProxyTransitionKind,
     LegacyProxyTransitionRecord,
 };
-use super::{ledger_error, legacy_payload_error};
+use super::{ledger_error, ledger_error_in, legacy_payload_error};
 use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, diagnostic_id, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticContext, diagnostic_id};
 use crate::ports::auction::{CompetitionProxyCommandOutcome, CompetitionWireTimestamp};
 use crate::ports::core::CompetitionProxyTransitionRecord;
 
@@ -227,16 +225,11 @@ impl LegacyProxyResult {
             .find(|state| state.id == authorization_id)
             .copied()
             .ok_or_else(legacy_payload_error)?;
-        authorization.validate().map_err(|error| {
-            record_error(
-                DiagnosticLevel::Error,
-                error.diagnostic_kind(),
-                "competition_ledger",
-                "validate_replayed_authorization",
-                DiagnosticContext { lot_id: diagnostic_id(&self.lot_id), ..Default::default() },
-            );
-            legacy_payload_error()
-        })?;
+        let context =
+            DiagnosticContext { lot_id: diagnostic_id(&self.lot_id), ..Default::default() };
+        authorization
+            .validate()
+            .map_err(ledger_error_in("validate_replayed_authorization", context))?;
 
         if authorization.lot_id.as_uuid() != Uuid::from_bytes(self.lot_id)
             || authorization.user_id.as_uuid() != Uuid::from_bytes(self.user_id)
@@ -255,26 +248,10 @@ impl LegacyProxyResult {
 
         Ok(CompetitionProxyCommandOutcome {
             authorization,
-            quota_used: u64::try_from(self.quota_used).map_err(|error| {
-                record_error(
-                    DiagnosticLevel::Error,
-                    error.diagnostic_kind(),
-                    "competition_ledger",
-                    "decode_quota_used",
-                    DiagnosticContext { lot_id: diagnostic_id(&self.lot_id), ..Default::default() },
-                );
-                legacy_payload_error()
-            })?,
-            quota_limit: u32::try_from(self.quota_limit).map_err(|error| {
-                record_error(
-                    DiagnosticLevel::Error,
-                    error.diagnostic_kind(),
-                    "competition_ledger",
-                    "decode_quota_limit",
-                    DiagnosticContext { lot_id: diagnostic_id(&self.lot_id), ..Default::default() },
-                );
-                legacy_payload_error()
-            })?,
+            quota_used: u64::try_from(self.quota_used)
+                .map_err(ledger_error_in("decode_quota_used", context))?,
+            quota_limit: u32::try_from(self.quota_limit)
+                .map_err(ledger_error_in("decode_quota_limit", context))?,
             transitions: self
                 .transitions
                 .iter()

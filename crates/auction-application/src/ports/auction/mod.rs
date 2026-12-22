@@ -20,7 +20,8 @@ pub use lifecycle::{
 pub use policy::{AuctionPolicyTemplate, POLICY_MINIMUM_INCREMENT};
 pub use queries::{
     AuctionReader, CurrentAuctionSnapshot, DEFAULT_PUBLIC_ACCOUNT_PAGE_SIZE,
-    MAX_PUBLIC_ACCOUNT_OFFSET, MAX_PUBLIC_ACCOUNT_PAGE_SIZE, MAX_PUBLIC_BID_LOG_OFFSET,
+    MAX_PUBLIC_ACCOUNT_OFFSET, MAX_PUBLIC_ACCOUNT_PAGE_SIZE, MAX_PUBLIC_BID_LOG_LOT_FILTER_BYTES,
+    MAX_PUBLIC_BID_LOG_OFFSET, MAX_PUBLIC_BID_LOG_WORLD_FILTER_BYTES,
     MAX_PUBLIC_HISTORY_NAME_TERMS, MAX_PUBLIC_LOT_OFFSET, MAX_PUBLIC_PRICE_HISTORY_OFFSET,
     PUBLIC_LOT_CATEGORIES, PublicAccountPageRequest, PublicAccountReader, PublicAuctionCountdown,
     PublicAuctionCursor, PublicAuctionListRequest, PublicAuctionPage, PublicAuctionProjection,

@@ -6,12 +6,9 @@ use auction_time::Timestamp;
 use super::super::commands::CompetitionCommand;
 use super::EncodedCommandResult;
 use super::bid::LegacyBidResult;
-use super::legacy_payload_error;
 use super::proxy_result::LegacyProxyResult;
+use super::{command_context, ledger_error_in, legacy_payload_error};
 use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, diagnostic_id, record_error,
-};
 use crate::ports::core::CompetitionProxyTransitionRecord;
 
 /// 把新计算出的计划编码为旧实例能够严格重放的成功结果。
@@ -29,20 +26,7 @@ pub(in crate::services::auction::competition) fn encode(
     quota_limit: u32,
     created_at: Timestamp,
 ) -> Result<EncodedCommandResult, ApplicationError> {
-    plan.validate().map_err(|error| {
-        record_error(
-            DiagnosticLevel::Error,
-            error.diagnostic_kind(),
-            "competition_ledger",
-            "validate_encoded_plan",
-            DiagnosticContext {
-                lot_id: diagnostic_id(&command.lot_id()),
-                command_id: diagnostic_id(&command.command_id()),
-                ..Default::default()
-            },
-        );
-        legacy_payload_error()
-    })?;
+    plan.validate().map_err(ledger_error_in("validate_encoded_plan", command_context(command)))?;
     match command {
         CompetitionCommand::PlaceBid(place) => {
             let result = LegacyBidResult::from_plan(plan)?;

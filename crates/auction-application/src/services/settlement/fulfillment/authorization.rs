@@ -8,11 +8,9 @@ use auction_time::Duration;
 use super::evidence::validate_balance_evidence;
 use super::intent::build_delivery_intent;
 use super::model::SettlementDeliveryIntent;
-use super::validation::{claim_context, repository_error};
+use super::validation::{claim_context, repository_error, warn_claim};
 use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, SafeErrorKind, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticContext, DiagnosticLevel, SafeErrorKind, record_error};
 use crate::ports::core::Clock;
 use crate::ports::settlement::{
     FundingPolicy, InternalEquipmentTarget, InternalEvidencePurpose, InternalEvidenceRequest,
@@ -146,14 +144,7 @@ pub(super) async fn authorize_pending_or_prepared(
         let prepared = match custody.read_custody(request).await {
             Ok(prepared) => prepared,
             Err(error) => {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment_authorization",
-                    "read_custody",
-                    claim_context(&claim),
-                );
-
+                warn_claim(&claim, "fulfillment_authorization", "read_custody", &error);
                 return defer(store, claim, retry_delay, "evidence_unavailable").await;
             }
         };
@@ -179,12 +170,11 @@ pub(super) async fn authorize_pending_or_prepared(
                 .check_current()
                 .await
                 .inspect_err(|error| {
-                    record_error(
-                        DiagnosticLevel::Warn,
-                        error.diagnostic_kind(),
+                    warn_claim(
+                        &claim,
                         "fulfillment_authorization",
                         "validate_custody_freshness",
-                        claim_context(&claim),
+                        error,
                     );
                 })
                 .is_err()
@@ -217,14 +207,7 @@ pub(super) async fn authorize_pending_or_prepared(
         let balance = match evidence.read_balance(claim.world, observed_at).await {
             Ok(balance) => balance,
             Err(error) => {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment_authorization",
-                    "read_balance",
-                    claim_context(&claim),
-                );
-
+                warn_claim(&claim, "fulfillment_authorization", "read_balance", &error);
                 return defer(store, claim, retry_delay, "balance_unavailable").await;
             }
         };
@@ -293,14 +276,7 @@ async fn resolve_recipient(
             return defer(store, claim, retry_delay, unavailable_code).await;
         }
         Err(error) => {
-            record_error(
-                DiagnosticLevel::Warn,
-                error.diagnostic_kind(),
-                "fulfillment_recipient",
-                "read_identity",
-                claim_context(&claim),
-            );
-
+            warn_claim(&claim, "fulfillment_recipient", "read_identity", &error);
             return defer(store, claim, retry_delay, unavailable_code).await;
         }
     };

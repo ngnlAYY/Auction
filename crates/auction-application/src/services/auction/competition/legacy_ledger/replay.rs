@@ -5,13 +5,10 @@ use auction_domain::{CompetitionPlan, ProxyAuthorizationId};
 use super::super::commands::CompetitionCommand;
 use super::bid::LegacyBidResult;
 use super::ids::deterministic_id;
-use super::legacy_payload_error;
 use super::proxy::LegacyProxyTransitionRecord;
 use super::proxy_result::LegacyProxyResult;
+use super::{command_context, ledger_error_in, legacy_payload_error};
 use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, diagnostic_id, record_error,
-};
 use crate::ports::auction::{CompetitionCommandOutcome, CompetitionWireTimestamp};
 use crate::ports::core::CompetitionProxyTransitionRecord;
 
@@ -29,20 +26,8 @@ pub(in crate::services::auction::competition) fn replay_accepted(
     persisted_transitions: &[CompetitionProxyTransitionRecord],
     quota_limit: u32,
 ) -> Result<CompetitionCommandOutcome, ApplicationError> {
-    plan.validate_for_replay().map_err(|error| {
-        record_error(
-            DiagnosticLevel::Error,
-            error.diagnostic_kind(),
-            "competition_ledger",
-            "validate_accepted_plan",
-            DiagnosticContext {
-                lot_id: diagnostic_id(&command.lot_id()),
-                command_id: diagnostic_id(&command.command_id()),
-                ..Default::default()
-            },
-        );
-        legacy_payload_error()
-    })?;
+    plan.validate_for_replay()
+        .map_err(ledger_error_in("validate_accepted_plan", command_context(command)))?;
     // 内部自洽不等于属于当前请求；局部计划仍须绑定命令、lot 与请求金额/身份。
     if plan.final_lot.lot_id != command.lot_id()
         || plan.public_bids.iter().any(|bid| bid.command_id != command.command_id())
@@ -72,20 +57,8 @@ pub(in crate::services::auction::competition) fn replay_accepted(
         .iter()
         .find(|state| state.id == expected_id)
         .ok_or_else(legacy_payload_error)?;
-    let state_version = usize::try_from(state.state_version).map_err(|error| {
-        record_error(
-            DiagnosticLevel::Error,
-            error.diagnostic_kind(),
-            "competition_ledger",
-            "convert_replay_state_version",
-            DiagnosticContext {
-                lot_id: diagnostic_id(&command.lot_id()),
-                command_id: diagnostic_id(&command.command_id()),
-                ..Default::default()
-            },
-        );
-        legacy_payload_error()
-    })?;
+    let state_version = usize::try_from(state.state_version)
+        .map_err(ledger_error_in("convert_replay_state_version", command_context(command)))?;
     let current_count = plan
         .proxy_transitions
         .iter()

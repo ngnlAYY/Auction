@@ -34,14 +34,6 @@ impl LegacyProxyMode {
             Self::Slow => ProxyMode::Slow,
         }
     }
-
-    pub(super) fn from_storage(value: &str) -> Option<Self> {
-        match value {
-            "fast" => Some(Self::Fast),
-            "slow" => Some(Self::Slow),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,16 +63,6 @@ impl LegacyProxyStatus {
             Self::Closed => ProxyStatus::Closed,
         }
     }
-
-    pub(super) fn from_storage(value: &str) -> Option<Self> {
-        match value {
-            "active" | "final_fast" => Some(Self::Active),
-            "exhausted" => Some(Self::Exhausted),
-            "frozen" => Some(Self::Frozen),
-            "closed" => Some(Self::Closed),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,16 +90,6 @@ impl LegacyProxyTerminalReason {
             Self::RankedBelow => ProxyTerminalReason::RankedBelow,
             Self::EligibilityLost => ProxyTerminalReason::EligibilityLost,
             Self::CompetitionClosed => ProxyTerminalReason::CompetitionClosed,
-        }
-    }
-
-    pub(super) fn from_storage(value: &str) -> Option<Self> {
-        match value {
-            "strictly_defeated" => Some(Self::StrictlyDefeated),
-            "ranked_below" => Some(Self::RankedBelow),
-            "eligibility_lost" => Some(Self::EligibilityLost),
-            "competition_closed" => Some(Self::CompetitionClosed),
-            _ => None,
         }
     }
 }
@@ -155,18 +127,15 @@ impl LegacyProxyTransitionKind {
             Self::Closed => ProxyTransitionKind::Closed,
         }
     }
+}
 
-    pub(super) fn from_storage(value: &str) -> Option<Self> {
-        match value {
-            "created" => Some(Self::Created),
-            "lowered" => Some(Self::Lowered),
-            "final_fast" => Some(Self::FinalFast),
-            "exhausted" => Some(Self::Exhausted),
-            "frozen" => Some(Self::Frozen),
-            "closed" => Some(Self::Closed),
-            _ => None,
-        }
-    }
+/// 持久化稳定名称先按领域名称表解析再投影到旧 wire；未知值失败关闭为账本损坏。
+fn stored<D, W>(
+    value: &str,
+    parse: fn(&str) -> Option<D>,
+    wire: fn(D) -> W,
+) -> Result<W, ApplicationError> {
+    parse(value).map(wire).ok_or_else(legacy_payload_error)
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,33 +160,42 @@ impl LegacyProxyTransitionRecord {
     ) -> Result<Self, ApplicationError> {
         Ok(Self {
             transition_number: value.transition_number,
-            kind: LegacyProxyTransitionKind::from_storage(&value.kind)
-                .ok_or_else(legacy_payload_error)?,
+            kind: stored(
+                &value.kind,
+                ProxyTransitionKind::from_name,
+                LegacyProxyTransitionKind::from_domain,
+            )?,
             old_maximum_amount: value.old_maximum_amount,
             new_maximum_amount: value.new_maximum_amount,
-            old_mode: match value.old_mode.as_deref() {
-                Some(mode) => {
-                    Some(LegacyProxyMode::from_storage(mode).ok_or_else(legacy_payload_error)?)
-                }
-                None => None,
-            },
-            new_mode: LegacyProxyMode::from_storage(&value.new_mode)
-                .ok_or_else(legacy_payload_error)?,
-            old_status: match value.old_status.as_deref() {
-                Some(status) => {
-                    Some(LegacyProxyStatus::from_storage(status).ok_or_else(legacy_payload_error)?)
-                }
-                None => None,
-            },
-            new_status: LegacyProxyStatus::from_storage(&value.new_status)
-                .ok_or_else(legacy_payload_error)?,
-            reason: match value.reason.as_deref() {
-                Some(reason) => Some(
-                    LegacyProxyTerminalReason::from_storage(reason)
-                        .ok_or_else(legacy_payload_error)?,
-                ),
-                None => None,
-            },
+            old_mode: value
+                .old_mode
+                .as_deref()
+                .map(|mode| stored(mode, ProxyMode::from_name, LegacyProxyMode::from_domain))
+                .transpose()?,
+            new_mode: stored(&value.new_mode, ProxyMode::from_name, LegacyProxyMode::from_domain)?,
+            old_status: value
+                .old_status
+                .as_deref()
+                .map(|status| {
+                    stored(status, ProxyStatus::from_name, LegacyProxyStatus::from_domain)
+                })
+                .transpose()?,
+            new_status: stored(
+                &value.new_status,
+                ProxyStatus::from_name,
+                LegacyProxyStatus::from_domain,
+            )?,
+            reason: value
+                .reason
+                .as_deref()
+                .map(|reason| {
+                    stored(
+                        reason,
+                        ProxyTerminalReason::from_name,
+                        LegacyProxyTerminalReason::from_domain,
+                    )
+                })
+                .transpose()?,
             resulting_state_version: value.resulting_state_version,
             created_at: CompetitionWireTimestamp::from_utc(value.created_at),
         })
