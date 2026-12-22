@@ -111,11 +111,7 @@ export function OwnedListingPage(props: {
       back={props.back?.(listingId()) ?? listingListBack()}
     >
       {(userId, canUse) => (
-        <Show
-          when={listingId()}
-          keyed
-          fallback={<PrivateNotFound {...listingNotFoundTarget()} />}
-        >
+        <Show when={listingId()} keyed fallback={<PrivateNotFound {...listingNotFoundTarget()} />}>
           {(id) => props.children(userId, id, canUse)}
         </Show>
       )}

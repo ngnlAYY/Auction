@@ -157,7 +157,7 @@ async fn seed_auction(
         LotRow {
             current_price: Some(START_PRICE),
             effective_end_at: Some(deadline),
-            submission_id: Some(submission_id),
+            submission_id,
             ..LotRow::new(
                 lot_id,
                 auction_id,

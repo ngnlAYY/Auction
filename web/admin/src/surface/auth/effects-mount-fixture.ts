@@ -136,7 +136,7 @@ export async function verifyBroadcastLogin(
   if (failureKind !== null) {
     const code = failureKind === "timeout" ? "request_timeout" : "invalid_credentials";
     const message =
-      failureKind === "timeout" ? "操作结果尚不确定，人工核对前请勿重试。" : "用户名或密码无效。";
+      failureKind === "timeout" ? "操作结果尚不确定，人工对账前请勿重试。" : "用户名或密码无效。";
     expect(session.view.peek().loginError).toBe(code);
     expect(document.getElementById("admin-login-error")?.textContent).toBe(message);
     const remounted = required(document.getElementById("admin-actor"), "重挂表单的用户名输入框");

@@ -8,11 +8,7 @@ import {
 import { decode } from "@auction/contracts/wire";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { fetchAdminSettlement } from "../../api/settlement";
-import {
-  readAdminFixture,
-  requireOk,
-  settlementLongHoldBody,
-} from "../../api/settlement-fixture";
+import { readAdminFixture, requireOk, settlementLongHoldBody } from "../../api/settlement-fixture";
 import { loadRenderModule } from "../../solid-render-fixture";
 import type { AdminActionFeedback } from "../presentation";
 import { createComponent, settle } from "../solid-dom-fixture";

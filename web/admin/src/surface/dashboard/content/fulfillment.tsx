@@ -192,10 +192,7 @@ function OverdueList(props: OverdueListProps): JSX.Element {
                     })}{" "}
                     {overdueLotCode(item())}
                   </td>
-                  <td
-                    class="ui-card-table__full"
-                    data-label={t("common-equipment")}
-                  >
+                  <td class="ui-card-table__full" data-label={t("common-equipment")}>
                     {item().equipment_name}
                   </td>
                   <td data-label={t("dashboard-fulfillment-overdue-kind")}>

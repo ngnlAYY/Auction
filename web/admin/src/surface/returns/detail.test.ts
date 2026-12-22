@@ -251,9 +251,9 @@ for (const valid of [true, false]) {
       tree.router.push("/settlement-returns");
       await settle();
       expect(title()).toBeNull();
-      expect(host.entries.peek().map(({ identity, busy }) => [identity.commandId, busy])).toEqual(
-        [[commandId, true]],
-      );
+      expect(host.entries.peek().map(({ identity, busy }) => [identity.commandId, busy])).toEqual([
+        [commandId, true],
+      ]);
       posted.resolve(receipt(commandId, valid ? CASE : DELIVERY));
       await settle();
       expect(title()).toBeNull();
@@ -269,9 +269,9 @@ for (const valid of [true, false]) {
       tree.router.goBack();
       await settle();
       expect(requireElement(title(), "重新进入的详情标题")).not.toBe(originalTitle);
-      expect(
-        requests.filter(({ url, method }) => url === DETAIL && method === "GET"),
-      ).toHaveLength(2);
+      expect(requests.filter(({ url, method }) => url === DETAIL && method === "GET")).toHaveLength(
+        2,
+      );
       expect(posts()).toEqual([first]);
       if (valid) {
         expect(

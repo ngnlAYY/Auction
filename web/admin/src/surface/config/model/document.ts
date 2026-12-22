@@ -163,7 +163,9 @@ export function runtimeConfigFormToDocument(form: RuntimeConfigForm): Result<Adm
   }
   if (form.hadEquipmentColors || form.equipmentColors.length > 0) {
     const sourceRulesValue = nestedValue(form.document, "equipment_colors.rules");
-    const sourceRules = Array.isArray(sourceRulesValue) ? sourceRulesValue : null;
+    const sourceRules: readonly AdminJsonValue[] | null = Array.isArray(sourceRulesValue)
+      ? sourceRulesValue
+      : null;
     const rules: AdminJsonValue[] = [];
     for (const rule of form.equipmentColors) {
       let source: JsonObject | null = null;

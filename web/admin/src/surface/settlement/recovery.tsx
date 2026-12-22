@@ -336,11 +336,7 @@ export function AdminRecoveryDialog(props: {
               if (signal.aborted) {
                 return result;
               }
-              if (
-                !result.ok &&
-                observedResponseStatus(result.error) === 409 &&
-                stillSelected()
-              ) {
+              if (!result.ok && observedResponseStatus(result.error) === 409 && stillSelected()) {
                 recoveryReloadGeneration.set(nextGeneration(recoveryReloadGeneration.peek()));
               }
               return result;

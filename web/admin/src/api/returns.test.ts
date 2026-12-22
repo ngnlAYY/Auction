@@ -24,12 +24,7 @@ import {
   validSummary,
 } from "./returns";
 import { CASE, DELIVERY, returnDetail, returnPage, returnSummary } from "./returns-fixture";
-import {
-  adminContract,
-  checkedContract,
-  readAdminFixture,
-  requireOk,
-} from "./settlement-fixture";
+import { adminContract, checkedContract, readAdminFixture, requireOk } from "./settlement-fixture";
 
 const DEFAULT_FILTERS = {
   openOnly: false,

@@ -193,7 +193,6 @@ const SHARED_KEY_SUFFIXES = [
   "mode",
   "direct",
   "consigned",
-  "world",
   "eid",
   "price",
   "seller",

@@ -18,8 +18,19 @@ import {
 import { mountReadPage } from "../../pagination/browser-fixture";
 import { success } from "../../shell/session-fixture";
 import { Fulfillment } from "../fulfillment";
+import { LotFilterToolbar } from "../lot-filter";
+import { RoundSelect } from "../round-select";
 import { BidLog } from ".";
 import { mountRoundPage } from "./page-tree-fixture";
+
+type MountedElement = Parameters<NonNullable<Parameters<typeof mountReadPage>[2]>>[0];
+
+/** 读取页替身只记录组件而不执行；两页共用的场次下拉与拍品筛选在此展开，以便直接触发其控件。 */
+function expandControls({ tag, props }: MountedElement): void {
+  if (tag === RoundSelect || tag === LotFilterToolbar) {
+    (tag as (props: MountedElement["props"]) => unknown)(props);
+  }
+}
 
 function settledAuction(sequence: number) {
   return {
@@ -356,7 +367,11 @@ test.each(pages)(
   "%s 显示搜索框隐藏的换行，修正并写址后只读取一次正文",
   async (path, api, render) => {
     const reads = mockReadRequests([LATEST], undefined, 1);
-    const mounted = mountReadPage(`${path}?auction=${LATEST.id}&lot=One%0A12`, render);
+    const mounted = mountReadPage(
+      `${path}?auction=${LATEST.id}&lot=One%0A12`,
+      render,
+      expandControls,
+    );
     await settleTurns(3);
     const input = mounted.elements.find(
       ({ tag, props }) => tag === "input" && props.name === "lot",
@@ -408,7 +423,7 @@ test.each(pages)(
   async (path, api, render) => {
     const continuation = Promise.withResolvers<Response>();
     const reads = mockReadRequests(FIRST_PAGE, () => continuation.promise);
-    const mounted = mountReadPage(`${path}?world=main`, render);
+    const mounted = mountReadPage(`${path}?world=main`, render, expandControls);
     cleanupAfterTest(() => continuation.resolve(directoryPage([OLDER], 2, 201)));
     const body = `/api/v1/auctions/${LATEST.id}/${api}`;
     await settleTurns(3);
@@ -507,7 +522,7 @@ test.each(pages)(
 
 test.each(pages)("%s 单场自动替换被拒后结束加载，手动选择可恢复", async (path, api, render) => {
   const reads = mockReadRequests([LATEST], undefined, 1);
-  const mounted = mountReadPage(path, render);
+  const mounted = mountReadPage(path, render, expandControls);
   mounted.rejectWrites(true);
   await settleTurns(3);
   expect(mounted.location.searchParams.has("auction")).toBe(false);

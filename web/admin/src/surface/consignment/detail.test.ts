@@ -830,7 +830,7 @@ test("装备卡片展示多属性分组、无 base 值属性、空属性组与�
       "装备观察时间容器",
     );
     expect(observed.querySelector("time")?.getAttribute("datetime")).toBe(equipment.observed_at);
-    expect(present(tree, "观察时间")).toBe(true);
+    expect(present(tree, "观测时间")).toBe(true);
     expect(present(tree, "Mythic Blade")).toBe(true);
     expect(present(tree, "Peerless Edge")).toBe(true);
     expect(present(tree, "Katana · 450")).toBe(true);

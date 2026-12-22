@@ -308,9 +308,7 @@ function EvidenceFields(props: { readonly item: OrderEvidenceItemV2 }): JSX.Elem
           <>
             <Field label={t("consignment-evidence-field-fence")}>{attempt().fence}</Field>
             <Field label={t("consignment-evidence-field-write-started")}>
-              {attempt().write_started
-                ? t("common-yes")
-                : t("common-no")}
+              {attempt().write_started ? t("common-yes") : t("common-no")}
             </Field>
             <Field label={t("consignment-order-stage-delivery")}>
               {t(stageKey(attempt().delivery_stage))}

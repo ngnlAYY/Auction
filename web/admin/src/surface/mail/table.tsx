@@ -95,9 +95,7 @@ function intakeColumns(onSelect: (intakeId: string) => void): readonly Column<Ad
     {
       label: () => t("common-world"),
       sort: { key: "world", compare: (left, right) => compareText(left.world_id, right.world_id) },
-      cell: (intake) => (
-        <TruncatedText value={adminWorldLabel(intake().world_id)} size="compact" />
-      ),
+      cell: (intake) => <TruncatedText value={adminWorldLabel(intake().world_id)} size="compact" />,
     },
     {
       label: () => t("admin-mail-intake-from"),

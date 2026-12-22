@@ -102,10 +102,7 @@ export function AdminLotRow(props: AdminLotRowProps): JSX.Element {
           {formatCreditAmount(props.lot.current_price)}
         </strong>
       </td>
-      <td
-        class="admin-lots__actions-cell ui-card-table__actions"
-        data-label={t("common-actions")}
-      >
+      <td class="admin-lots__actions-cell ui-card-table__actions" data-label={t("common-actions")}>
         <div class="admin-auction-actions">
           <Show when={canUpdate()}>
             <button

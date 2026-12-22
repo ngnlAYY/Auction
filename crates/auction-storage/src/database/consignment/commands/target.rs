@@ -26,7 +26,8 @@ pub(super) async fn existing<T, C: Sync>(
         &'tx C,
         Option<&'tx ListingLockIdentity>,
         &'tx mut CommandTransaction<'_>,
-    ) -> BoxFuture<'tx, Result<ListingCommandOutcome<T>, WriteError>>,
+    ) -> BoxFuture<'tx, Result<ListingCommandOutcome<T>, WriteError>>
+    + Sync,
 ) -> Result<ListingCommandOutcome<T>, ConsignmentError> {
     if listing_id.is_nil() {
         return Err(ConsignmentError::InvalidListingId);

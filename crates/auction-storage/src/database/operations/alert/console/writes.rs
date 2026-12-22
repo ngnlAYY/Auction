@@ -5,7 +5,6 @@ use auction_application::operations::{
     OperationsAlertCommandResult, OperationsAlertError, OperationsAlertOperatorCommand,
 };
 use auction_time::Timestamp;
-use uuid::Uuid;
 
 use crate::database::RowField;
 use crate::database::SqlContext;
@@ -26,18 +25,22 @@ pub(super) async fn write_operator_fact_postgres(
     pool: &TrackedPool<sqlx::Postgres>,
     command: &OperationsAlertOperatorCommand,
 ) -> Result<OperationsAlertCommandResult, ApplicationError> {
-    let mut transaction = pool
-        .begin()
-        .await
-        .sql_context(context(command, "开启告警确认事务失败", "开启告警静默事务失败"))?;
-    lock_command_id(&mut transaction, command.command_id)
-        .await
-        .sql_context(context(command, "锁定告警确认命令失败", "锁定告警静默命令失败"))?;
+    let mut transaction = pool.begin().await.sql_context(context(
+        command,
+        "开启告警确认事务失败",
+        "开启告警静默事务失败",
+    ))?;
+    lock_command_id(&mut transaction, command.command_id).await.sql_context(context(
+        command,
+        "锁定告警确认命令失败",
+        "锁定告警静默命令失败",
+    ))?;
     if let Some(result) = replay_postgres(&mut transaction, command).await? {
-        transaction
-            .commit()
-            .await
-            .sql_context(context(command, "提交告警确认重放事务失败", "提交告警静默重放事务失败"))?;
+        transaction.commit().await.sql_context(context(
+            command,
+            "提交告警确认重放事务失败",
+            "提交告警静默重放事务失败",
+        ))?;
         return Ok(result);
     }
     let signal = sqlx::query(
@@ -88,14 +91,16 @@ pub(super) async fn write_operator_fact_postgres(
         .bind(command.fingerprint.as_slice())
         .bind(silenced_until),
     };
-    projection
-        .execute(&mut *transaction)
-        .await
-        .sql_context(context(command, "写入告警确认投影失败", "写入告警静默投影失败"))?;
-    transaction
-        .commit()
-        .await
-        .sql_context(context(command, "提交告警确认事务失败", "提交告警静默事务失败"))?;
+    projection.execute(&mut *transaction).await.sql_context(context(
+        command,
+        "写入告警确认投影失败",
+        "写入告警静默投影失败",
+    ))?;
+    transaction.commit().await.sql_context(context(
+        command,
+        "提交告警确认事务失败",
+        "提交告警静默事务失败",
+    ))?;
     let result = OperationsAlertCommandResult {
         command_id: command.command_id,
         fingerprint: command.fingerprint,

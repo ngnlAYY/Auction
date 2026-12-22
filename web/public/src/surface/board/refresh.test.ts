@@ -490,6 +490,8 @@ test("竞价补读跳过快照外的拍品，在途期间与读取失败时照�
   });
   let visible: readonly string[] | null = ["lot-a"];
   const hook = mountBidRefresh(() => visible);
+  // 首次挂载以当时的修订号为基线；落定后到达的通知才算在途通知。
+  await settleCatalog();
   const elapse = async () => {
     await settleCatalog();
     jest.advanceTimersByTime(BID_REFRESH_COALESCE_MILLIS + BID_REFRESH_JITTER_MILLIS);

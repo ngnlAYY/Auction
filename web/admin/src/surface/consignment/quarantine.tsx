@@ -227,9 +227,7 @@ function Observation(props: { readonly observation: QuarantineObservation }): JS
         <KvRow term={t("consignment-quarantine-credits")}>
           {props.observation.credits ?? t("value-empty")}
         </KvRow>
-        <KvRow term={t("common-cod")}>
-          {props.observation.cod ?? t("value-empty")}
-        </KvRow>
+        <KvRow term={t("common-cod")}>{props.observation.cod ?? t("value-empty")}</KvRow>
       </dl>
       <ul>
         <For each={props.observation.items} keyed={(item) => item.ordinal}>

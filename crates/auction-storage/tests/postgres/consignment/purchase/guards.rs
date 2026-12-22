@@ -15,7 +15,9 @@ use auction_storage::{ActiveBotFundingPreflight, TestAfterLock};
 use uuid::Uuid;
 
 use super::super::refusal::fixture::{buyer as refusal_buyer, command as refusal_command};
-use super::fixture::{BUYER, Fixture, Funding, PRICE, USER_3, command_id, purchase};
+use super::fixture::{
+    BUYER, Fixture, Funding, PRICE, USER_3, command_id, purchase, seed_main_readiness,
+};
 use crate::support::fixtures::advisory_lock_count;
 use crate::support::query_ext::{FetchExt, RunExt};
 

@@ -18,9 +18,7 @@ export function KvRow(props: KvRowProps): JSX.Element {
     <div class={props.class === undefined ? "ui-kv__row" : `ui-kv__row ${props.class}`}>
       <dt class="ui-kv__term">{props.term}</dt>
       <dd
-        class={
-          props.valueClass === undefined ? "ui-kv__value" : `ui-kv__value ${props.valueClass}`
-        }
+        class={props.valueClass === undefined ? "ui-kv__value" : `ui-kv__value ${props.valueClass}`}
       >
         {props.children}
       </dd>
