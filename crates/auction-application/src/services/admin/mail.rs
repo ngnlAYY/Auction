@@ -45,14 +45,11 @@ where
                         stored.validate().map_err(ApplicationError::from)?;
                         let result: AdminMailPollState =
                             serde_json::from_slice(&stored.result_payload)?;
-                        let expected_version = command
-                            .expected_state_version
-                            .checked_add(1)
-                            .ok_or(AdminMailError::InvalidCommand)?;
-                        if !result.validate()
-                            || result.mailbox_key != command.mailbox_key
-                            || result.paused != command.paused
-                            || result.state_version != expected_version
+                        if !advanced_once(
+                            &result,
+                            &command.mailbox_key,
+                            command.expected_state_version,
+                        )? || result.paused != command.paused
                         {
                             return Err(AdminMailError::StoredResultCorrupt.into());
                         }
@@ -61,14 +58,11 @@ where
 
                     let result =
                         transaction.set_polling_paused(command.clone(), updated_at).await?;
-                    let expected_version = command
-                        .expected_state_version
-                        .checked_add(1)
-                        .ok_or(AdminMailError::InvalidCommand)?;
-                    if !result.validate()
-                        || result.mailbox_key != command.mailbox_key
-                        || result.paused != command.paused
-                        || result.state_version != expected_version
+                    if !advanced_once(
+                        &result,
+                        &command.mailbox_key,
+                        command.expected_state_version,
+                    )? || result.paused != command.paused
                     {
                         return Err(AdminMailError::InvalidProjection.into());
                     }
@@ -106,28 +100,22 @@ where
                         stored.validate().map_err(ApplicationError::from)?;
                         let result: AdminMailPollState =
                             serde_json::from_slice(&stored.result_payload)?;
-                        let expected_version = command
-                            .expected_state_version
-                            .checked_add(1)
-                            .ok_or(AdminMailError::InvalidCommand)?;
-                        if !result.validate()
-                            || result.mailbox_key != command.mailbox_key
-                            || result.state_version != expected_version
-                        {
+                        if !advanced_once(
+                            &result,
+                            &command.mailbox_key,
+                            command.expected_state_version,
+                        )? {
                             return Err(AdminMailError::StoredResultCorrupt.into());
                         }
                         return Ok(result);
                     }
 
                     let result = transaction.trigger_poll(command.clone(), triggered_at).await?;
-                    let expected_version = command
-                        .expected_state_version
-                        .checked_add(1)
-                        .ok_or(AdminMailError::InvalidCommand)?;
-                    if !result.validate()
-                        || result.mailbox_key != command.mailbox_key
-                        || result.state_version != expected_version
-                    {
+                    if !advanced_once(
+                        &result,
+                        &command.mailbox_key,
+                        command.expected_state_version,
+                    )? {
                         return Err(AdminMailError::InvalidProjection.into());
                     }
                     transaction
@@ -145,4 +133,14 @@ where
             })
             .await
     }
+}
+
+/// 轮询命令的结果须有效、指回同一邮箱且状态版本恰好前进一步；首次执行与回放同一判据。
+fn advanced_once(
+    result: &AdminMailPollState,
+    mailbox_key: &str,
+    expected_state_version: i64,
+) -> Result<bool, AdminMailError> {
+    let next = expected_state_version.checked_add(1).ok_or(AdminMailError::InvalidCommand)?;
+    Ok(result.validate() && result.mailbox_key == mailbox_key && result.state_version == next)
 }

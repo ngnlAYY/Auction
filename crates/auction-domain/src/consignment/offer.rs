@@ -195,15 +195,7 @@ pub fn decide_create_offer(facts: &CreateOfferFacts) -> Result<Timestamp, OfferR
     if !facts.allow_offers {
         return Err(OfferRejection::OffersDisabled);
     }
-    if facts.buyer.is_authenticated_bot || seller.is_authenticated_bot {
-        return Err(OfferRejection::BotParty);
-    }
-    if facts.buyer.user_id == seller.user_id {
-        return Err(OfferRejection::SelfOffer);
-    }
-    if !party_may_trade(&facts.buyer) || !party_may_trade(&seller) || facts.buyer_sanction_pending {
-        return Err(OfferRejection::ParticipantIneligible);
-    }
+    check_parties(&facts.buyer, &seller, facts.buyer_sanction_pending)?;
     if facts.offered_price >= facts.listing_price {
         return Err(OfferRejection::PriceNotLower);
     }
@@ -267,18 +259,7 @@ pub fn decide_accept_offer_consigned(
     if !season_allows_purchase(listing.world, facts.season) {
         return Err(OfferRejection::SeasonClosed);
     }
-    if facts.buyer.is_authenticated_bot || facts.seller.is_authenticated_bot {
-        return Err(OfferRejection::BotParty);
-    }
-    if facts.buyer.user_id == facts.seller.user_id {
-        return Err(OfferRejection::SelfOffer);
-    }
-    if !party_may_trade(&facts.buyer)
-        || !party_may_trade(&facts.seller)
-        || facts.buyer_sanction_pending
-    {
-        return Err(OfferRejection::ParticipantIneligible);
-    }
+    check_parties(&facts.buyer, &facts.seller, facts.buyer_sanction_pending)?;
     let PurchaseFunding::Ready(funding) = &facts.funding else {
         return Err(OfferRejection::FundingUnavailable);
     };
@@ -345,16 +326,23 @@ pub fn decide_accept_offer_direct(
     if facts.offered_price >= facts.listing_price {
         return Err(OfferRejection::PriceNotLower);
     }
-    if facts.buyer.is_authenticated_bot || facts.seller.is_authenticated_bot {
+    check_parties(facts.buyer, facts.seller, facts.buyer_sanction_pending)
+}
+
+/// 三条判定路径共用的当事人门，拒绝优先序固定：认证 bot、自买自卖、交易资格（含买家未了结
+/// 处罚）。
+fn check_parties(
+    buyer: &PurchaseParty,
+    seller: &PurchaseParty,
+    buyer_sanction_pending: bool,
+) -> Result<(), OfferRejection> {
+    if buyer.is_authenticated_bot || seller.is_authenticated_bot {
         return Err(OfferRejection::BotParty);
     }
-    if facts.buyer.user_id == facts.seller.user_id {
+    if buyer.user_id == seller.user_id {
         return Err(OfferRejection::SelfOffer);
     }
-    if !party_may_trade(facts.buyer)
-        || !party_may_trade(facts.seller)
-        || facts.buyer_sanction_pending
-    {
+    if !party_may_trade(buyer) || !party_may_trade(seller) || buyer_sanction_pending {
         return Err(OfferRejection::ParticipantIneligible);
     }
     Ok(())

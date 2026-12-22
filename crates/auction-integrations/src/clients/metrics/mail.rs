@@ -8,8 +8,7 @@ use auction_application::external_metrics::{
 };
 use auction_domain::World;
 
-use super::super::mooglemail::{MoogleMailOperation, MoogleMailWorld};
-use super::mapping::mail_operation;
+use super::super::mooglemail::MoogleMailWorld;
 use super::observation::{Pending, observe_dyn_safely, observe_safely};
 
 /// MoogleMail 请求守卫：建立时发开始事件，完成或丢弃时发结束事件。
@@ -19,10 +18,9 @@ impl Pending<(World, MailOperation), MailRequestCategory> {
     pub(crate) fn start(
         observer: Arc<dyn ExternalMetricsObserver>,
         world: MoogleMailWorld,
-        operation: MoogleMailOperation,
+        operation: MailOperation,
     ) -> Self {
         let world = World::from(world);
-        let operation = mail_operation(operation);
         observe_safely(&observer, ExternalMetricsEvent::MailRequestStarted { world, operation });
         Self::new(
             observer,
@@ -44,11 +42,11 @@ impl Pending<(World, MailOperation), WaitOutcome> {
     pub(crate) fn start(
         observer: Arc<dyn ExternalMetricsObserver>,
         world: MoogleMailWorld,
-        operation: MoogleMailOperation,
+        operation: MailOperation,
     ) -> Self {
         Self::new(
             observer,
-            (World::from(world), mail_operation(operation)),
+            (World::from(world), operation),
             WaitOutcome::Canceled,
             |(world, operation), outcome, waited| ExternalMetricsEvent::MailGateWait {
                 world,
@@ -67,12 +65,12 @@ impl Pending<(World, MailOperation, MailLock), MailLockOutcome> {
     pub(crate) fn start(
         observer: Arc<dyn ExternalMetricsObserver>,
         world: MoogleMailWorld,
-        operation: MoogleMailOperation,
+        operation: MailOperation,
         lock: MailLock,
     ) -> Self {
         Self::new(
             observer,
-            (World::from(world), mail_operation(operation), lock),
+            (World::from(world), operation, lock),
             MailLockOutcome::Canceled,
             |(world, operation, lock), outcome, waited| ExternalMetricsEvent::MailLockWait {
                 world,
@@ -92,15 +90,11 @@ impl Pending<(World, MailOperation, MailLock), MailLockOutcome> {
 pub(crate) fn mail_signal(
     observer: &dyn ExternalMetricsObserver,
     world: MoogleMailWorld,
-    operation: MoogleMailOperation,
+    operation: MailOperation,
     signal: MailSignal,
 ) {
     observe_dyn_safely(
         observer,
-        ExternalMetricsEvent::MailRequestSignal {
-            world: World::from(world),
-            operation: mail_operation(operation),
-            signal,
-        },
+        ExternalMetricsEvent::MailRequestSignal { world: World::from(world), operation, signal },
     );
 }

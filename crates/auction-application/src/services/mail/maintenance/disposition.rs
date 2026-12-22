@@ -128,13 +128,8 @@ impl DispositionMaintenanceService {
         if !claim.validate() || request.now >= claim.lease_until {
             return Ok(DispositionRound::LeaseLost);
         }
-        match self.work.check_current(&claim).await {
-            Ok(()) => {}
-            Err(ConsignmentError::LeaseLost) => {
-                return Ok(DispositionRound::LeaseLost);
-            }
-            // 存储暂时不可用不是租约丢失；向上传播交给 Worker 按退避重试。
-            Err(error) => return Err(error),
+        if !lease_held(self.work.check_current(&claim).await)? {
+            return Ok(DispositionRound::LeaseLost);
         }
         let prepared =
             match self.transport.prepare(disposition_request(&claim), request.deadline).await? {
@@ -148,13 +143,9 @@ impl DispositionMaintenanceService {
             let reason = DispositionReconcileReason::ManifestChanged;
             return self.reconciled(&claim, reason, Some(observed)).await;
         }
-        match self.work.check_current(&claim).await {
-            Ok(()) => {}
-            Err(ConsignmentError::LeaseLost) => {
-                return Ok(DispositionRound::LeaseLost);
-            }
-            // 写前再核对一次租约；只有明确的 LeaseLost 才结束本轮。
-            Err(error) => return Err(error),
+        // 写前再核对一次租约；只有明确的 LeaseLost 才结束本轮。
+        if !lease_held(self.work.check_current(&claim).await)? {
+            return Ok(DispositionRound::LeaseLost);
         }
         let session_binding_digest = observed.session_binding_digest;
         let start = self
@@ -317,6 +308,16 @@ impl DispositionMaintenanceService {
             }
         });
         self.reconciled(claim, not_sent.reason.reconcile_reason(), evidence).await
+    }
+}
+
+/// 归一租约核对结果：只有明确的 `LeaseLost` 表示本轮应结束；存储暂时不可用不是租约丢失，向上传播
+/// 交给 Worker 按退避重试，避免在同一租约内空转直到自然过期。
+pub(super) fn lease_held(checked: Result<(), ConsignmentError>) -> Result<bool, ConsignmentError> {
+    match checked {
+        Ok(()) => Ok(true),
+        Err(ConsignmentError::LeaseLost) => Ok(false),
+        Err(error) => Err(error),
     }
 }
 

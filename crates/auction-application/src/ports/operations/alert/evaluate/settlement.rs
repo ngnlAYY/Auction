@@ -14,6 +14,7 @@ use super::super::signals::thresholds::reached;
 use super::super::signals::{
     OPERATIONS_ALERT_ACCOUNT_BUSY_AGE, OperationsAlertKind, OperationsAlertSource, SignalSet,
 };
+use super::inconsistent_watermark;
 
 pub(super) fn evaluate_delivery(
     snapshot: Option<OperationsAlertDeliverySnapshot>,
@@ -22,21 +23,18 @@ pub(super) fn evaluate_delivery(
     let Some(snapshot) = snapshot else {
         return OperationsAlertSourceObservation::unavailable(OperationsAlertSource::Delivery);
     };
-    if snapshot.pending < 0
+    if inconsistent_watermark(snapshot.pending, snapshot.oldest_pending_age_seconds)
+        || inconsistent_watermark(snapshot.claimed, snapshot.oldest_claimed_age_seconds)
+        || inconsistent_watermark(
+            snapshot.manual_reconcile,
+            snapshot.oldest_manual_reconcile_age_seconds,
+        )
+        || inconsistent_watermark(
+            snapshot.returned_mail_manual_reconcile,
+            snapshot.oldest_returned_mail_age_seconds,
+        )
         || snapshot.failed < 0
-        || snapshot.manual_reconcile < 0
-        || snapshot.returned_mail_manual_reconcile < 0
         || snapshot.returned_mail_manual_reconcile > snapshot.manual_reconcile
-        || snapshot.claimed < 0
-        || snapshot.oldest_pending_age_seconds < 0
-        || snapshot.oldest_manual_reconcile_age_seconds < 0
-        || snapshot.oldest_returned_mail_age_seconds < 0
-        || snapshot.oldest_claimed_age_seconds < 0
-        || (snapshot.pending == 0 && snapshot.oldest_pending_age_seconds != 0)
-        || (snapshot.claimed == 0 && snapshot.oldest_claimed_age_seconds != 0)
-        || (snapshot.manual_reconcile == 0 && snapshot.oldest_manual_reconcile_age_seconds != 0)
-        || (snapshot.returned_mail_manual_reconcile == 0
-            && snapshot.oldest_returned_mail_age_seconds != 0)
         || snapshot.last_update_at.is_some_and(|value| value.timestamp_nanos_opt().is_none())
     {
         return Err(OperationsAlertError::Invalid);
@@ -91,21 +89,22 @@ pub(super) fn evaluate_fulfillment(
         || snapshot.manual_reconcile < 0
         || snapshot.waiting_payment < 0
         || snapshot.waiting_prerequisite < 0
-        || snapshot.oldest_backlog_age_seconds < 0
-        || snapshot.oldest_prerequisite_wait_age_seconds < 0
-        || (actionable == 0 && snapshot.oldest_backlog_age_seconds != 0)
-        || (snapshot.waiting_prerequisite == 0
-            && snapshot.oldest_prerequisite_wait_age_seconds != 0)
+        || inconsistent_watermark(actionable, snapshot.oldest_backlog_age_seconds)
+        || inconsistent_watermark(
+            snapshot.waiting_prerequisite,
+            snapshot.oldest_prerequisite_wait_age_seconds,
+        )
         // 读取失败只是等待领取的子集；没有等待领取时也不能有等待年龄。
-        || snapshot.awaiting_collection < 0
         || snapshot.awaiting_collection_unreadable < 0
         || snapshot.awaiting_collection_unreadable > snapshot.awaiting_collection
-        || snapshot.oldest_awaiting_collection_age_seconds < 0
-        || (snapshot.awaiting_collection == 0
-            && snapshot.oldest_awaiting_collection_age_seconds != 0)
-        || snapshot.oldest_awaiting_collection_backlog_age_seconds < 0
-        || (snapshot.awaiting_collection == 0
-            && snapshot.oldest_awaiting_collection_backlog_age_seconds != 0)
+        || inconsistent_watermark(
+            snapshot.awaiting_collection,
+            snapshot.oldest_awaiting_collection_age_seconds,
+        )
+        || inconsistent_watermark(
+            snapshot.awaiting_collection,
+            snapshot.oldest_awaiting_collection_backlog_age_seconds,
+        )
         // 超期件数是等待领取的子集；有超期件时最久一笔必然达到本策略阈值，否则说明快照按
         // 别的阈值读取，失败关闭。
         || snapshot.collection_overdue < 0
@@ -113,19 +112,18 @@ pub(super) fn evaluate_fulfillment(
         || (snapshot.collection_overdue > 0
             && snapshot.oldest_awaiting_collection_age_seconds
                 < policy.fulfillment_collection_overdue_age_threshold.as_secs() as i64)
-        || snapshot.settlement_return_pending < 0
-        || snapshot.oldest_settlement_return_pending_age_seconds < 0
-        || (snapshot.settlement_return_pending == 0
-            && snapshot.oldest_settlement_return_pending_age_seconds != 0)
-        || snapshot.settlement_return_quarantined < 0
-        || snapshot.oldest_settlement_return_quarantined_age_seconds < 0
-        || (snapshot.settlement_return_quarantined == 0
-            && snapshot.oldest_settlement_return_quarantined_age_seconds != 0)
-        || snapshot.settlement_return_take_unknown.iter().any(|reason| {
-            reason.count < 0
-                || reason.oldest_age_seconds < 0
-                || (reason.count == 0 && reason.oldest_age_seconds != 0)
-        })
+        || inconsistent_watermark(
+            snapshot.settlement_return_pending,
+            snapshot.oldest_settlement_return_pending_age_seconds,
+        )
+        || inconsistent_watermark(
+            snapshot.settlement_return_quarantined,
+            snapshot.oldest_settlement_return_quarantined_age_seconds,
+        )
+        || snapshot
+            .settlement_return_take_unknown
+            .iter()
+            .any(|reason| inconsistent_watermark(reason.count, reason.oldest_age_seconds))
     {
         return Err(OperationsAlertError::Invalid);
     }
@@ -200,16 +198,14 @@ pub(super) fn evaluate_recovery(
     let Some(snapshot) = snapshot else {
         return OperationsAlertSourceObservation::unavailable(OperationsAlertSource::Recovery);
     };
-    if snapshot.payment_overdue_count < 0
-        || snapshot.payment_mail_unsent_count < 0
+    if inconsistent_watermark(snapshot.payment_overdue_count, snapshot.oldest_overdue_age_seconds)
+        || inconsistent_watermark(
+            snapshot.payment_mail_unsent_count,
+            snapshot.oldest_payment_mail_unsent_age_seconds,
+        )
         || snapshot.relist_pending_count < 0
         || snapshot.failed_action_count < 0
         || snapshot.manual_reconcile_count < 0
-        || snapshot.oldest_overdue_age_seconds < 0
-        || snapshot.oldest_payment_mail_unsent_age_seconds < 0
-        || (snapshot.payment_overdue_count == 0 && snapshot.oldest_overdue_age_seconds != 0)
-        || (snapshot.payment_mail_unsent_count == 0
-            && snapshot.oldest_payment_mail_unsent_age_seconds != 0)
         || snapshot.worlds.is_empty()
         || snapshot.worlds.len() > 2
     {

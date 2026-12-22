@@ -12,6 +12,7 @@ use super::super::signals::{
     OPERATIONS_ALERT_LIFECYCLE_GRACE, OPERATIONS_ALERT_RECONCILIATION_STALE_AGE,
     OperationsAlertKind, OperationsAlertSource, SignalSet,
 };
+use super::inconsistent_watermark;
 
 pub(super) fn evaluate_process(
     snapshot: Option<&OperationsAlertProcessSnapshot>,
@@ -64,14 +65,13 @@ pub(super) fn evaluate_lifecycle(
     let Some(snapshot) = snapshot else {
         return OperationsAlertSourceObservation::unavailable(OperationsAlertSource::Lifecycle);
     };
-    if snapshot.phase_overdue_count < 0
-        || snapshot.oldest_phase_overdue_age_seconds < 0
-        || snapshot.proxy_expiry_overdue_count < 0
-        || snapshot.oldest_proxy_overdue_age_seconds < 0
-        || (snapshot.phase_overdue_count == 0 && snapshot.oldest_phase_overdue_age_seconds != 0)
-        || (snapshot.proxy_expiry_overdue_count == 0
-            && snapshot.oldest_proxy_overdue_age_seconds != 0)
-        || snapshot.season_obligations_pending < 0
+    if inconsistent_watermark(
+        snapshot.phase_overdue_count,
+        snapshot.oldest_phase_overdue_age_seconds,
+    ) || inconsistent_watermark(
+        snapshot.proxy_expiry_overdue_count,
+        snapshot.oldest_proxy_overdue_age_seconds,
+    ) || snapshot.season_obligations_pending < 0
     {
         return Err(OperationsAlertError::Invalid);
     }
