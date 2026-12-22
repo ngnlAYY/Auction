@@ -78,7 +78,8 @@ const ACCEPT_OFFER_RECEIPT_INTEGERS = [
 const SCHEMA_VERSION_INTEGERS = [["data", "schema_version"]] as const;
 const NOTIFICATION_INTEGERS = [["data", "version"]] as const;
 
-const INTERACTION_REJECTIONS: Readonly<Record<string, number>> = {
+/** 会话守卫、来源限流与路径正文解码的拒绝：都先于命令账本，不能说明原命令是否已生效。 */
+const GUARD_REJECTIONS: Readonly<Record<string, number>> = {
   invalid_expected_user_id: 400,
   unauthenticated: 401,
   origin_forbidden: 403,
@@ -90,6 +91,11 @@ const INTERACTION_REJECTIONS: Readonly<Record<string, number>> = {
   invalid_listing_id: 400,
   invalid_listing_request: 400,
   invalid_price: 400,
+};
+
+// `consignment_disabled` 在后端先查账本回执、已入账的命令照常重放，因此重放时也证明原命令未生效。
+const INTERACTION_REJECTIONS: Readonly<Record<string, number>> = {
+  ...GUARD_REJECTIONS,
   consignment_disabled: 404,
   listing_not_found: 404,
   offer_not_found: 404,
@@ -122,10 +128,14 @@ function invalidRequest(
   return { status: 400, code: validConsignmentUuid(commandId) ? code : "invalid_command_id" };
 }
 
-/** 不变量 1、6：本地未派发或完整错误信封中的已知互动拒绝才允许结束一次写尝试；503 仅当 funding_unavailable 可结案。 */
-export function interactionWriteRejected(error: ConsignmentPrivateError): boolean {
+/**
+ * 不变量 1、6：本地未派发或完整错误信封中的已知互动拒绝才允许结束一次写尝试；503 仅当 funding_unavailable 可结案。
+ * `replay` 表示重送结果未知的原命令：未派发与守卫拒绝只说明本次被拦截，仍须保留原命令 ID。
+ */
+export function interactionWriteRejected(error: ConsignmentPrivateError, replay: boolean): boolean {
+  if (commandNotSent(error)) return !replay;
+  if (replay && GUARD_REJECTIONS[error.code] === error.status) return false;
   return (
-    commandNotSent(error) ||
     INTERACTION_REJECTIONS[error.code] === error.status ||
     (error.status === 503 && error.code === "funding_unavailable")
   );

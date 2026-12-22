@@ -326,12 +326,18 @@ test("非寄售、待寄与可购列表行按状态展示告知和购买入口",
     "World",
     "Listing mode",
     "Seller",
-    "Asking price (Credits)",
+    "Asking price",
     "Status",
     "Actions",
   ]) {
     expect(DOMText(table)).toContain(header);
   }
+
+  // 表头只写短名，单位留在提示里；页面名称由视觉隐藏的 h1 给出。
+  expect(
+    page.find((node) => node.tag === "th" && DOMText(node) === "Asking price")?.attributes.title,
+  ).toBe("Asking price (Credits)");
+  expect(DOMText(page.find((node) => node.tag === "h1"))).toBe("Consignment market");
 
   const direct = page.find((node) => node.tag === "tr" && DOMText(node).includes("Fake Oak Staff"));
   const deposit = page.find(
@@ -789,30 +795,30 @@ test("表头点击等级与标价支持排序切换，写入地址栏并更新 a
     );
   await settle();
   expect(thByText("Level")?.attributes["aria-sort"]).toBe("none");
-  expect(thByText("Asking price (Credits)")?.attributes["aria-sort"]).toBe("none");
+  expect(thByText("Asking price")?.attributes["aria-sort"]).toBe("none");
 
   controlEvent(sortButton("Level"), "onClick");
   await settle();
   expect(page.location.searchParams.get("sort")).toBe("level_desc");
   expect(transport.requests.at(-1)?.url.search).toBe("?sort=level_desc&page=1&page_size=10");
   expect(thByText("Level")?.attributes["aria-sort"]).toBe("descending");
-  expect(thByText("Asking price (Credits)")?.attributes["aria-sort"]).toBe("none");
+  expect(thByText("Asking price")?.attributes["aria-sort"]).toBe("none");
 
   controlEvent(sortButton("Level"), "onClick");
   await settle();
   expect(page.location.searchParams.get("sort")).toBe("level_asc");
   expect(thByText("Level")?.attributes["aria-sort"]).toBe("ascending");
 
-  controlEvent(sortButton("Asking price (Credits)"), "onClick");
+  controlEvent(sortButton("Asking price"), "onClick");
   await settle();
   expect(page.location.searchParams.get("sort")).toBe("price_asc");
-  expect(thByText("Asking price (Credits)")?.attributes["aria-sort"]).toBe("ascending");
+  expect(thByText("Asking price")?.attributes["aria-sort"]).toBe("ascending");
   expect(thByText("Level")?.attributes["aria-sort"]).toBe("none");
 
-  controlEvent(sortButton("Asking price (Credits)"), "onClick");
+  controlEvent(sortButton("Asking price"), "onClick");
   await settle();
   expect(page.location.searchParams.get("sort")).toBe("price_desc");
-  expect(thByText("Asking price (Credits)")?.attributes["aria-sort"]).toBe("descending");
+  expect(thByText("Asking price")?.attributes["aria-sort"]).toBe("descending");
 });
 
 test("列设置支持逐列显隐、全选与仅保留装备列，并同步 colgroup 宽度与隐藏单元格", async () => {

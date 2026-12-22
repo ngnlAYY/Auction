@@ -330,7 +330,29 @@ test("砍价读取与创建/撤回/拒绝/同意回执校验 integerPaths 与拒
     SIGNAL(),
   );
   expect(accepted.ok && accepted.value.disposition === "offer_accepted").toBe(true);
-  expect(interactionWriteRejected({ status: 409, code: "offers_disabled" })).toBe(true);
-  expect(interactionWriteRejected({ status: 503, code: "funding_unavailable" })).toBe(true);
-  expect(interactionWriteRejected({ status: 503, code: "consignment_unavailable" })).toBe(false);
+});
+
+test("重放互动命令时，只有账本给出的拒绝能结案，守卫与限流拒绝保留原命令", () => {
+  for (const replay of [false, true]) {
+    for (const error of [
+      { status: 409, code: "offers_disabled" },
+      { status: 404, code: "consignment_disabled" },
+      { status: 503, code: "funding_unavailable" },
+    ]) {
+      expect(interactionWriteRejected(error, replay)).toBe(true);
+    }
+    expect(interactionWriteRejected({ status: 503, code: "consignment_unavailable" }, replay)).toBe(
+      false,
+    );
+  }
+  for (const error of [
+    { status: 429, code: "rate_limited" },
+    { status: 401, code: "unauthenticated" },
+    { status: 403, code: "origin_forbidden" },
+    { status: 409, code: "session_changed" },
+    { status: 400, code: "invalid_listing_request" },
+  ]) {
+    expect(interactionWriteRejected(error, false)).toBe(true);
+    expect(interactionWriteRejected(error, true)).toBe(false);
+  }
 });

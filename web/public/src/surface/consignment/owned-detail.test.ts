@@ -38,6 +38,7 @@ const DETAIL = `/consignment/me/${LISTING_A}`;
 // 明显的假标识，不对应任何真实 position 或损失案件。
 const POSITION = "00000000-0000-4000-8000-0000000000c3";
 const LOSS_CASE = "00000000-0000-4000-8000-0000000000d4";
+const HOLD = "00000000-0000-4000-8000-0000000000e5";
 const REPRICE = "Change asking price";
 const WITHDRAW = "Cancel listing";
 
@@ -65,7 +66,7 @@ const CASES = [
     "awaiting_deposit",
     [
       "Awaiting equipment delivery",
-      "Do not send equipment",
+      "Delivery instructions",
       "Estimated fee50c",
       "Estimated seller proceeds51c",
     ],
@@ -90,7 +91,8 @@ test.each(CASES)("本人详情 %s 只展示本视图的数据与原因", async (
   for (const label of labels) expect(page.text()).toContain(label);
   expect(page.text().includes("Fake Oak Staff")).toBe(hasEquipment);
   expect(page.text().includes("Register again")).toBe(view === "closed" || view === "expired");
-  expect(page.text().includes("Do not send equipment")).toBe(view === "awaiting_deposit");
+  // 待寄挂单只引导到寄件指引页，不再同时叫卖家不要寄出。
+  expect(page.text()).not.toContain("Do not send equipment");
   expect(page.button(REPRICE)).toBeNull();
   expect(page.button(WITHDRAW)).toBeNull();
   expect(page.find((node) => node.attributes.href === "/consignment/new") !== null).toBe(
@@ -425,11 +427,16 @@ test("202 回执与命令不符按结果未知：不提示受理，只开放原�
 });
 
 test("本人视图不展示止售 hold_id", async () => {
-  fakeFetch(() => response(listing("held_off_market", { allowed_actions: ["withdraw"] })));
+  const row = listing("held_off_market", { allowed_actions: ["withdraw"] });
+  if (row.view.kind !== "held_off_market") throw new Error("夹具不是止售视图");
+  fakeFetch(() => response({ ...row, view: { ...row.view, hold_id: HOLD } }));
   const page = await mountPrivate(DETAIL);
   await settle();
   expect(page.text()).toContain("Held off market");
-  expect(page.text().toLowerCase()).not.toContain("hold id");
+  expect(page.text()).not.toContain(HOLD);
+  expect(
+    page.find((node) => Object.values(node.attributes).some((value) => value === HOLD)),
+  ).toBeNull();
 });
 
 test.each([

@@ -71,6 +71,7 @@ export function NotificationPreferencePanel(props: {
     const loaded = current();
     if (!props.canUse() || loaded === null || busy.peek() || !tasks.alive()) return;
     let frozen = pending.peek();
+    const replay = frozen !== null;
     if (frozen === null) {
       frozen = {
         commandId: createUuidV4(),
@@ -106,7 +107,7 @@ export function NotificationPreferencePanel(props: {
         refreshCounter.set(refreshCounter.peek() + 1);
       } else {
         feedback.set(res.error);
-        if (interactionWriteRejected(res.error)) {
+        if (interactionWriteRejected(res.error, replay)) {
           pending.set(null);
           if (res.error.code === "version_conflict" || res.error.code === "stale_version") {
             syncedVersion.set(null);

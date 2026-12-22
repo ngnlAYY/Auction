@@ -72,7 +72,7 @@ test("未登录选寄售只提示登录；非寄售填角色名后不带会话�
   });
   const page = await mountPrivate(NEW, null, storage);
   await settle();
-  expect(page.text()).not.toContain("Sign in with your bidding key first");
+  expect(page.text()).not.toContain("Consigned listings require signing in.");
   expect(
     page.find(
       (node) =>

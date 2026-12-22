@@ -11,7 +11,7 @@ import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Match, Show, Switch } from "solid-js";
+import { createEffect, For, Match, Show, Switch } from "solid-js";
 
 import {
   createListingOffer,
@@ -40,9 +40,13 @@ export function ListingOffersPanel(props: {
   readonly listingPrice: number;
   readonly allowOffers: boolean;
   readonly canCreateOffer: boolean;
-  readonly isSeller?: boolean;
+  readonly isSeller?: boolean | undefined;
   readonly canUse: () => boolean;
   readonly onMutated: () => void;
+  /** 接受报价生成订单后的去处；给出时由调用页接管，不再显示订单链接，也不触发重读。 */
+  readonly onAccepted?: (contractId: string) => void;
+  /** 报价决定是否仍在发送或结果未知；面板卸载时回到 false。 */
+  readonly onDecisionPending?: (pending: boolean) => void;
 }): JSX.Element {
   const version = createCell(0);
   const offers = createTaskResource(
@@ -83,17 +87,31 @@ export function ListingOffersPanel(props: {
   };
   const decision = useOfferDecision(props, {
     onDone: (contractId) => {
+      if (contractId !== null && props.onAccepted !== undefined) {
+        props.onAccepted(contractId);
+        return;
+      }
       if (contractId !== null) acceptedContractId.set(contractId);
       reloadAll();
     },
     onRejected: () => version.set(version.peek() + 1),
   });
+  createEffect(
+    () => decision.hasPending(),
+    (pending) => {
+      if (!pending) return;
+      const report = props.onDecisionPending;
+      report?.(true);
+      return () => report?.(false);
+    },
+  );
   // 发起报价与决定报价共用同一组发送状态。
   const { tasks, busy, feedback, statusBanner } = decision;
 
   const submitCreate = () => {
     if (!props.canUse() || busy.peek() || !tasks.alive()) return;
     let draft = createDraft.peek();
+    const replay = draft !== null;
     if (draft === null) {
       const amount = parsedPrice();
       const note = parsedCreateNote();
@@ -126,7 +144,7 @@ export function ListingOffersPanel(props: {
         reloadAll();
       } else {
         feedback.set(res.error);
-        if (interactionWriteRejected(res.error)) createDraft.set(null);
+        if (interactionWriteRejected(res.error, replay)) createDraft.set(null);
       }
     });
   };
