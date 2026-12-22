@@ -20,8 +20,6 @@ import {
   ListingWorldSchema,
 } from "@auction/contracts/dto/public/consignment/states";
 import { decode, strictStruct } from "@auction/contracts/wire";
-import { parseJson } from "@auction/web-shared/net/wire";
-import { getSessionItem, setSessionItem } from "@auction/web-shared/platform/storage";
 import { createUuidV4 } from "@auction/web-shared/platform/uuid";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
@@ -49,6 +47,7 @@ import {
 } from "../../api/consignment-write";
 import { PublicCommandIdentityContext } from "../commands/pending";
 import { registrationEquipment } from "./registration-input";
+import { INVALID_RECEIPT, STORAGE_FAILURE, sessionRecord } from "./session-record";
 
 const STORAGE_KEY = "hv.consignment.pending.";
 const IDENTITY = { command_id: ConsignmentUuidSchema, expected_user_id: ConsignmentUuidSchema };
@@ -92,22 +91,6 @@ export type ConsignmentOutcome = Result<
   CommandReceipt | DepositReservationReceipt | WithdrawReceiptV2,
   ConsignmentPrivateError
 >;
-
-const STORAGE_FAILURE = { status: 0, code: "pending_storage_unavailable" };
-const INVALID_RECEIPT = { status: 200, code: "invalid_response" };
-
-function load(key: string, userId: string): Result<Pending | null, ConsignmentPrivateError> {
-  const raw = getSessionItem(key);
-  if (raw === null || raw === "null") return ok(null);
-  if (raw.length > 4096) return err(STORAGE_FAILURE);
-  const json = parseJson(raw, { uniqueKeys: "all" });
-  if (!json.ok) return err(STORAGE_FAILURE);
-  const record = decode(PENDING, json.value);
-  // 无法证明损坏记录已结案，保留原值并阻止分配新 ID。
-  return record.ok && record.value.expected_user_id === userId
-    ? ok(record.value)
-    : err(STORAGE_FAILURE);
-}
 
 function matchesEquipment(record: Pending, url: string | null): boolean {
   if (record.operation !== "register") return url === null;
@@ -243,8 +226,13 @@ export function useConsignmentPending(
 ) {
   const identity = useContext(PublicCommandIdentityContext);
   const userId = identity?.userId ?? "";
-  const key = STORAGE_KEY + userId;
-  const restored = load(key, userId);
+  const store = sessionRecord(
+    STORAGE_KEY + userId,
+    PENDING,
+    4096,
+    (record) => record.expected_user_id === userId,
+  );
+  const restored = store.load();
   const pending = createCell(restored.ok ? restored.value : null);
   const busy = createCell(false);
   const missing = createCell(false);
@@ -254,7 +242,7 @@ export function useConsignmentPending(
   function clearPending(): boolean {
     if (pending.peek() === null) return true;
     // 不变量 1：清除标记失败时保留恢复入口，避免刷新后把旧标记误作可继续的新命令。
-    if (!setSessionItem(key, "null")) {
+    if (!store.clear()) {
       error.set(STORAGE_FAILURE);
       return false;
     }
@@ -357,7 +345,7 @@ export function useConsignmentPending(
     check,
     submit(input: ConsignmentIntent, url: string | null = null): boolean {
       if (pending.peek() !== null || !tasks.alive() || !untrack(canUse)) return false;
-      const existing = load(key, userId);
+      const existing = store.load();
       if (!existing.ok || existing.value !== null) {
         if (!existing.ok) error.set(existing.error);
         return false;
@@ -369,7 +357,7 @@ export function useConsignmentPending(
       });
       if (!record.ok || !matchesEquipment(record.value, url)) return false;
       // 不变量 1、7：发送前写入严格白名单。无法记录时不发送不可恢复的写操作。
-      if (!setSessionItem(key, JSON.stringify(record.value))) {
+      if (!store.save(record.value)) {
         error.set(STORAGE_FAILURE);
         return false;
       }

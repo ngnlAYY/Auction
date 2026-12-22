@@ -25,6 +25,7 @@ import {
   normalizeSafeNote,
 } from "../../api/consignment-note";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
+import { PendingRetryPanel } from "./pending-view";
 import { consignmentErrorMessage, PrivateReadError } from "./private-page";
 import { NoteField } from "./registration-controls";
 
@@ -189,20 +190,12 @@ export function ListingCommentsPanel(props: {
       </Show>
       <Show when={pending()}>
         {(frozen) => (
-          <div
-            class="ui-panel ui-panel--status-warn public-consignment-account__pending"
-            role="status"
-          >
-            <p>{t("consignment-pending")}</p>
-            <button
-              class="ui-button"
-              type="button"
-              disabled={busy()}
-              onClick={() => send(frozen().targetThreadId, frozen().targetThreadId ?? "buyer")}
-            >
-              {t("data-retry")}
-            </button>
-          </div>
+          <PendingRetryPanel
+            busy={busy()}
+            label={t("data-retry")}
+            buttonClass="ui-button"
+            onRetry={() => send(frozen().targetThreadId, frozen().targetThreadId ?? "buyer")}
+          />
         )}
       </Show>
       <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>

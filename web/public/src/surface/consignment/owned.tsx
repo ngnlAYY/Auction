@@ -1,6 +1,7 @@
 // 本人挂单列表，按有效态查询并呈现各类挂单的摘要。
 
 import {
+  type ListingStateV2,
   ListingStateV2Schema,
   type OwnedListingV2,
 } from "@auction/contracts/dto/public/consignment/listing-v2";
@@ -8,14 +9,11 @@ import {
   ListingModeSchema,
   ListingWorldSchema,
 } from "@auction/contracts/dto/public/consignment/states";
-import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link, useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Notice } from "@auction/web-shared/ui/components/notice";
-import { Pager } from "@auction/web-shared/ui/components/pager";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -28,9 +26,8 @@ import {
 } from "../../api/consignment-owned-v2";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { useClearFiltersWithFocus } from "../filter-focus";
-import { PUBLIC_PAGE_SIZES } from "../pagination";
-import { publicOffsetLastPage } from "../pagination/parameters";
 import { commitScopedPublicPageSize } from "../pagination/preferences";
+import { AccountFilterBar, FilterSelect } from "./filter-controls";
 import { consignmentWorldLabel } from "./filters";
 import {
   listingModeKey,
@@ -42,6 +39,7 @@ import {
 } from "./labels";
 import { NotificationPreferencePanel } from "./notification-preference";
 import { useOwnedConsignmentQuery } from "./owned-query";
+import { ConsignmentPager } from "./pager";
 import { useConsignmentPending } from "./pending";
 import { PendingCommand } from "./pending-view";
 import {
@@ -53,6 +51,7 @@ import {
 } from "./private-page";
 import { ConsignmentListEmpty } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
+import { createResultResource } from "./result-resource";
 
 /** 认证的本人列表；服务开关不参与历史读取。 */
 export function MyListings(): JSX.Element {
@@ -75,13 +74,11 @@ function OwnedListings(props: {
     if (current !== null) location.push(clearedOwnedQuery(current));
   });
   const request = createValueMemo(() => (props.canUse() ? query() : null));
-  const read = createTaskResource(request, async (requested, context) =>
-    requested === null
-      ? null
-      : {
-          requested,
-          result: await fetchOwnedConsignmentListingsV2(props.userId, requested, context.signal),
-        },
+  const read = createResultResource(
+    request,
+    async (requested, signal) =>
+      requested === null ? null : fetchOwnedConsignmentListingsV2(props.userId, requested, signal),
+    (requested) => props.canUse() && requested === request(),
   );
   const recoveryError = createCell<ConsignmentPrivateError | null>(null);
   const showNotifications = createCell(false);
@@ -98,27 +95,12 @@ function OwnedListings(props: {
       read.restart();
     }
   });
-  const current = () => {
-    const loaded = read();
-    return loaded != null && props.canUse() && loaded.requested === request()
-      ? loaded.result
-      : null;
-  };
   useConsignmentRefresh(
     () => false,
     () => {
       if (props.canUse()) read.restart();
     },
   );
-
-  const pageData = () => {
-    const result = current();
-    return result?.ok ? result.value : null;
-  };
-  const readError = () => {
-    const result = current();
-    return result?.ok === false ? result.error : null;
-  };
 
   return (
     <>
@@ -140,10 +122,10 @@ function OwnedListings(props: {
             <>
               <StateFilter query={filter()} onChange={location.push} onClear={clearFilters} />
               <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
-                <Match when={readError()}>
+                <Match when={read.error()}>
                   {(error) => <PrivateReadError error={error()} retry={read.restart} />}
                 </Match>
-                <Match when={pageData()}>
+                <Match when={read.value()}>
                   {(page) => (
                     <>
                       <Show
@@ -163,11 +145,22 @@ function OwnedListings(props: {
                           </For>
                         </ul>
                       </Show>
-                      <OwnedPager
-                        query={filter()}
+                      <ConsignmentPager
+                        label={t("consignment-mine")}
+                        page={filter().page}
+                        pageSize={filter().pageSize}
                         total={page().total}
-                        onChange={location.push}
-                        onClamp={location.replace}
+                        onPage={(page) => location.push({ ...filter(), page })}
+                        onClamp={(page) => location.replace({ ...filter(), page })}
+                        onSize={(pageSize) =>
+                          commitScopedPublicPageSize(
+                            pageSize,
+                            filter().pageSize,
+                            "consignment_page_size",
+                            "consignment-owned",
+                            (size) => location.push({ ...filter(), page: 1, pageSize: size }),
+                          )
+                        }
                       />
                     </>
                   )}
@@ -210,93 +203,47 @@ function clearedOwnedQuery(query: OwnedConsignmentQueryV2): OwnedConsignmentQuer
 /** 筛选条第一个控件（世界）的元素 ID；清除筛选后焦点交给它。 */
 const FIRST_FILTER_ID = "public-consignment-listings-filter";
 
+/** 聚合拒绝态包含两个服务端视图，合同未定义独立的 Public 文案。 */
+function ownedStateLabel(state: ListingStateV2): string {
+  const key = listingStateKey(state);
+  return key === null
+    ? `${t("consignment-lookup-failed")} / ${t("consignment-ineligible")}`
+    : t(key);
+}
+
 function StateFilter(props: {
   readonly query: OwnedConsignmentQueryV2;
   readonly onChange: (query: OwnedConsignmentQueryV2) => void;
   readonly onClear: () => void;
 }): JSX.Element {
   return (
-    <div class="ui-toolbar ui-toolbar--card public-consignment-account__filters">
-      <label class="ui-field">
-        {t("consignment-world")}
-        <select
-          id={FIRST_FILTER_ID}
-          class="ui-input ui-input--select"
-          name="world"
-          value={props.query.world ?? ""}
-          onChange={(event) => {
-            const world =
-              ListingWorldSchema.options.find((world) => world === event.currentTarget.value) ??
-              null;
-            props.onChange({ ...props.query, world, page: 1 });
-          }}
-        >
-          <option value="">{t("filter-all")}</option>
-          <For each={ListingWorldSchema.options} keyed={(world) => world}>
-            {(world) => <option value={world()}>{consignmentWorldLabel(world())}</option>}
-          </For>
-        </select>
-      </label>
-      <label class="ui-field">
-        {t("consignment-mode")}
-        <select
-          class="ui-input ui-input--select"
-          name="mode"
-          value={props.query.mode ?? ""}
-          onChange={(event) => {
-            const mode =
-              ListingModeSchema.options.find((mode) => mode === event.currentTarget.value) ?? null;
-            props.onChange({ ...props.query, mode, page: 1 });
-          }}
-        >
-          <option value="">{t("filter-all")}</option>
-          <For each={ListingModeSchema.options} keyed={(mode) => mode}>
-            {(mode) => <option value={mode()}>{t(listingModeKey(mode()))}</option>}
-          </For>
-        </select>
-      </label>
-      <label class="ui-field">
-        {t("consignment-state-filter")}
-        <select
-          class="ui-input ui-input--select"
-          name="state"
-          value={props.query.state ?? ""}
-          onChange={(event) => {
-            const state =
-              ListingStateV2Schema.options.find((state) => state === event.currentTarget.value) ??
-              null;
-            props.onChange({ ...props.query, state, page: 1 });
-          }}
-        >
-          <option value="">{t("filter-all")}</option>
-          <For each={ListingStateV2Schema.options} keyed={(state) => state}>
-            {(state) => {
-              const key = () => listingStateKey(state());
-              // 聚合拒绝态包含两个服务端视图，合同未定义独立的 Public 文案。
-              return (
-                <option value={state()}>
-                  {(() => {
-                    const resolved = key();
-                    return resolved === null
-                      ? `${t("consignment-lookup-failed")} / ${t("consignment-ineligible")}`
-                      : t(resolved);
-                  })()}
-                </option>
-              );
-            }}
-          </For>
-        </select>
-      </label>
-      <Show when={hasOwnedFilters(props.query)}>
-        <button
-          type="button"
-          class="ui-button ui-button--sm public-consignment-account__filters-clear"
-          onClick={props.onClear}
-        >
-          {t("filter-clear")}
-        </button>
-      </Show>
-    </div>
+    <AccountFilterBar active={hasOwnedFilters(props.query)} onClear={props.onClear}>
+      <FilterSelect
+        id={FIRST_FILTER_ID}
+        label={t("consignment-world")}
+        name="world"
+        value={props.query.world}
+        options={ListingWorldSchema.options}
+        optionLabel={consignmentWorldLabel}
+        onSelect={(world) => props.onChange({ ...props.query, world, page: 1 })}
+      />
+      <FilterSelect
+        label={t("consignment-mode")}
+        name="mode"
+        value={props.query.mode}
+        options={ListingModeSchema.options}
+        optionLabel={(mode) => t(listingModeKey(mode))}
+        onSelect={(mode) => props.onChange({ ...props.query, mode, page: 1 })}
+      />
+      <FilterSelect
+        label={t("consignment-state-filter")}
+        name="state"
+        value={props.query.state}
+        options={ListingStateV2Schema.options}
+        optionLabel={ownedStateLabel}
+        onSelect={(state) => props.onChange({ ...props.query, state, page: 1 })}
+      />
+    </AccountFilterBar>
   );
 }
 
@@ -345,55 +292,5 @@ function OwnedRow(props: { readonly listing: OwnedListingV2 }): JSX.Element {
         </Show>
       </div>
     </li>
-  );
-}
-
-function OwnedPager(props: {
-  readonly query: OwnedConsignmentQueryV2;
-  readonly total: number;
-  readonly onChange: (query: OwnedConsignmentQueryV2) => void;
-  readonly onClamp: (query: OwnedConsignmentQueryV2) => void;
-}): JSX.Element {
-  // 与 PublicPager 复用底层控件；PublicPager 自身会写拍卖 URL 与偏好。
-  return (
-    <Pager
-      pageLevel
-      page={props.query.page}
-      pageSize={props.query.pageSize}
-      total={props.total}
-      maxPage={publicOffsetLastPage(props.query.pageSize)}
-      label={t("consignment-mine")}
-      previousLabel={t("catalog-previous")}
-      status={(value) => t("catalog-page", { page: value[0], pages: value[1] })}
-      nextLabel={t("catalog-next")}
-      jumpLabel={t("pagination-jump")}
-      jumpButtonLabel={t("catalog-page-go")}
-      rangeSummary={(value) =>
-        t("pagination-range", {
-          start: String(value[0]),
-          end: String(value[1]),
-          total: String(value[2]),
-        })
-      }
-      pageSizeOptions={PUBLIC_PAGE_SIZES}
-      pageSizeLabel={t("pagination-size")}
-      pageSizeOptionLabel={(count) => t("pagination-size-option", { count: String(count) })}
-      maxPageSize={MAX_PUBLIC_PAGE_SIZE}
-      allowCustomPageSize
-      pageSizeCustomLabel={t("pagination-custom")}
-      pageSizeApplyLabel={t("pagination-apply")}
-      pageSizeInvalidLabel={t("pagination-size-limit", { maximum: String(MAX_PUBLIC_PAGE_SIZE) })}
-      onPageChange={(page) => props.onChange({ ...props.query, page })}
-      onPageClamp={(page) => props.onClamp({ ...props.query, page })}
-      onPageSizeChange={(pageSize) =>
-        commitScopedPublicPageSize(
-          pageSize,
-          props.query.pageSize,
-          "consignment_page_size",
-          "consignment-owned",
-          (size) => props.onChange({ ...props.query, page: 1, pageSize: size }),
-        )
-      }
-    />
   );
 }

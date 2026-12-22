@@ -1,33 +1,24 @@
 // 本人订单列表：按角色、世界与订单态筛选，只展示本人作为买家或卖家的订单。
 
-import type { OrderStateV2, OrderV2 } from "@auction/contracts/dto/public/consignment/order-v2";
+import type { OrderV2 } from "@auction/contracts/dto/public/consignment/order-v2";
 import {
   OrderRoleV2Schema,
   OrderStateV2Schema,
 } from "@auction/contracts/dto/public/consignment/order-v2";
 import { ListingWorldSchema } from "@auction/contracts/dto/public/consignment/states";
-import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
-import { type QueryPair, useQueryState } from "@auction/web-shared/net/query";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
-import { Pager } from "@auction/web-shared/ui/components/pager";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch } from "solid-js";
 
-import {
-  fetchOwnedOrders,
-  type OwnedOrderQuery,
-  validOwnedOrderQuery,
-} from "../../api/consignment-orders";
+import { fetchOwnedOrders, type OwnedOrderQuery } from "../../api/consignment-orders";
 import { useClearFiltersWithFocus } from "../filter-focus";
-import { DEFAULT_PAGE_SIZE, PUBLIC_PAGE_SIZES } from "../pagination";
-import { publicOffsetLastPage } from "../pagination/parameters";
-import { commitScopedPublicPageSize, storedPublicPageSize } from "../pagination/preferences";
+import { commitScopedPublicPageSize } from "../pagination/preferences";
+import { AccountFilterBar, FilterSelect } from "./filter-controls";
 import { consignmentWorldLabel } from "./filters";
 import {
   orderHref,
@@ -36,66 +27,12 @@ import {
   orderStateBadgeClass,
   orderStateKey,
 } from "./order-labels";
+import { useOwnedOrderQuery } from "./order-query";
+import { ConsignmentPager } from "./pager";
 import { PrivateConsignmentPage, PrivateReadError } from "./private-page";
 import { ConsignmentListEmpty } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
-
-const KEYS = ["order_role", "order_world", "order_state", "order_page", "order_page_size"];
-const DEFAULT_QUERY: OwnedOrderQuery = {
-  role: null,
-  world: null,
-  state: null,
-  page: 1,
-  pageSize: DEFAULT_PAGE_SIZE,
-};
-
-function queryNumber(text: string): number {
-  return text !== "" && !/[^0-9]/u.test(text) ? Number(text) : 0;
-}
-
-function parse(pairs: readonly QueryPair[]): OwnedOrderQuery | null {
-  const relevant = pairs.filter(([key]) => KEYS.includes(key));
-  const values = new Map(relevant);
-  if (values.size !== relevant.length) return null;
-  const role = values.get("order_role");
-  const world = values.get("order_world");
-  const state = values.get("order_state");
-  const query = {
-    role: OrderRoleV2Schema.options.find((value) => value === role) ?? null,
-    world: ListingWorldSchema.options.find((value) => value === world) ?? null,
-    state: OrderStateV2Schema.options.find((value) => value === state) ?? null,
-    page: queryNumber(values.get("order_page") ?? "1"),
-    pageSize:
-      values.get("order_page_size") === undefined
-        ? storedPublicPageSize("consignment-orders")
-        : queryNumber(values.get("order_page_size") ?? ""),
-  };
-  if (
-    (role !== undefined && query.role === null) ||
-    (world !== undefined && query.world === null) ||
-    (state !== undefined && query.state === null) ||
-    !validOwnedOrderQuery(query)
-  ) {
-    return null;
-  }
-  return query;
-}
-
-function serialize(query: OwnedOrderQuery | null): readonly QueryPair[] {
-  if (query === null) return [];
-  const pairs: QueryPair[] = [];
-  if (query.role !== null) pairs.push(["order_role", query.role]);
-  if (query.world !== null) pairs.push(["order_world", query.world]);
-  if (query.state !== null) pairs.push(["order_state", query.state]);
-  if (query.page !== 1) pairs.push(["order_page", String(query.page)]);
-  if (
-    query.pageSize !== DEFAULT_PAGE_SIZE ||
-    query.pageSize !== storedPublicPageSize("consignment-orders")
-  ) {
-    pairs.push(["order_page_size", String(query.pageSize)]);
-  }
-  return pairs;
-}
+import { createResultResource } from "./result-resource";
 
 /** 路由 `/consignment/orders`：认证的本人订单列表；寄售开关不参与历史读取。 */
 export function MyOrders(): JSX.Element {
@@ -110,36 +47,23 @@ function OwnedOrders(props: {
   readonly userId: string;
   readonly canUse: () => boolean;
 }): JSX.Element {
-  const location = useQueryState(KEYS, parse, serialize);
+  const location = useOwnedOrderQuery();
   const query = location.state;
   const clearFilters = useClearFiltersWithFocus([FIRST_FILTER_ID], () => {
     const current = query();
     if (current !== null) location.push(clearedOrderQuery(current));
   });
   const request = createValueMemo(() => (props.canUse() ? query() : null));
-  const read = createTaskResource(request, async (requested, context) =>
-    requested === null
-      ? null
-      : { requested, result: await fetchOwnedOrders(props.userId, requested, context.signal) },
+  const read = createResultResource(
+    request,
+    async (requested, signal) =>
+      requested === null ? null : fetchOwnedOrders(props.userId, requested, signal),
+    (requested) => props.canUse() && requested === request(),
   );
-  const current = () => {
-    const loaded = read();
-    return loaded != null && props.canUse() && loaded.requested === request()
-      ? loaded.result
-      : null;
-  };
   // 订单阶段事件没有公开订阅，页面可见与恢复焦点时按固定间隔重读权威接口。
   useConsignmentRefresh(props.canUse, () => {
     if (props.canUse()) read.restart();
   });
-  const pageData = () => {
-    const result = current();
-    return result?.ok ? result.value : null;
-  };
-  const readError = () => {
-    const result = current();
-    return result?.ok === false ? result.error : null;
-  };
 
   return (
     <Switch>
@@ -148,14 +72,7 @@ function OwnedOrders(props: {
           kind="error"
           title={t("history-filter-settings")}
           detail=""
-          retry={{
-            label: t("filter-clear"),
-            onRetry: () =>
-              location.replace({
-                ...DEFAULT_QUERY,
-                pageSize: storedPublicPageSize("consignment-orders"),
-              }),
-          }}
+          retry={{ label: t("filter-clear"), onRetry: location.clear }}
         />
       </Match>
       <Match when={query()}>
@@ -163,10 +80,10 @@ function OwnedOrders(props: {
           <>
             <OrderFilter query={filter()} onChange={location.push} onClear={clearFilters} />
             <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
-              <Match when={readError()}>
+              <Match when={read.error()}>
                 {(error) => <PrivateReadError error={error()} retry={read.restart} />}
               </Match>
-              <Match when={pageData()}>
+              <Match when={read.value()}>
                 {(page) => (
                   <>
                     <Show
@@ -188,11 +105,22 @@ function OwnedOrders(props: {
                         </For>
                       </ul>
                     </Show>
-                    <OrderPager
-                      query={filter()}
+                    <ConsignmentPager
+                      label={t("consignment-orders")}
+                      page={filter().page}
+                      pageSize={filter().pageSize}
                       total={page().total}
-                      onChange={location.push}
-                      onClamp={location.replace}
+                      onPage={(page) => location.push({ ...filter(), page })}
+                      onClamp={(page) => location.replace({ ...filter(), page })}
+                      onSize={(pageSize) =>
+                        commitScopedPublicPageSize(
+                          pageSize,
+                          filter().pageSize,
+                          "order_page_size",
+                          "consignment-orders",
+                          (size) => location.push({ ...filter(), page: 1, pageSize: size }),
+                        )
+                      }
                     />
                   </>
                 )}
@@ -224,75 +152,33 @@ function OrderFilter(props: {
   readonly onClear: () => void;
 }): JSX.Element {
   return (
-    <div class="ui-toolbar ui-toolbar--card public-consignment-account__filters">
-      <label class="ui-field">
-        {t("consignment-order-role")}
-        <select
-          id={FIRST_FILTER_ID}
-          class="ui-input ui-input--select"
-          name="role"
-          value={props.query.role ?? ""}
-          onChange={(event) => {
-            const role =
-              OrderRoleV2Schema.options.find((value) => value === event.currentTarget.value) ??
-              null;
-            props.onChange({ ...props.query, role, page: 1 });
-          }}
-        >
-          <option value="">{t("filter-all")}</option>
-          <For each={OrderRoleV2Schema.options} keyed={(role) => role}>
-            {(role) => <option value={role()}>{t(orderRoleKey(role()))}</option>}
-          </For>
-        </select>
-      </label>
-      <label class="ui-field">
-        {t("consignment-world")}
-        <select
-          class="ui-input ui-input--select"
-          name="world"
-          value={props.query.world ?? ""}
-          onChange={(event) => {
-            const world =
-              ListingWorldSchema.options.find((value) => value === event.currentTarget.value) ??
-              null;
-            props.onChange({ ...props.query, world, page: 1 });
-          }}
-        >
-          <option value="">{t("filter-all")}</option>
-          <For each={ListingWorldSchema.options} keyed={(world) => world}>
-            {(world) => <option value={world()}>{consignmentWorldLabel(world())}</option>}
-          </For>
-        </select>
-      </label>
-      <label class="ui-field">
-        {t("consignment-order-state-filter")}
-        <select
-          class="ui-input ui-input--select"
-          name="state"
-          value={props.query.state ?? ""}
-          onChange={(event) => {
-            const state: OrderStateV2 | null =
-              OrderStateV2Schema.options.find((value) => value === event.currentTarget.value) ??
-              null;
-            props.onChange({ ...props.query, state, page: 1 });
-          }}
-        >
-          <option value="">{t("filter-all")}</option>
-          <For each={OrderStateV2Schema.options} keyed={(state) => state}>
-            {(state) => <option value={state()}>{t(orderStateKey(state()))}</option>}
-          </For>
-        </select>
-      </label>
-      <Show when={hasOrderFilters(props.query)}>
-        <button
-          type="button"
-          class="ui-button ui-button--sm public-consignment-account__filters-clear"
-          onClick={props.onClear}
-        >
-          {t("filter-clear")}
-        </button>
-      </Show>
-    </div>
+    <AccountFilterBar active={hasOrderFilters(props.query)} onClear={props.onClear}>
+      <FilterSelect
+        id={FIRST_FILTER_ID}
+        label={t("consignment-order-role")}
+        name="role"
+        value={props.query.role}
+        options={OrderRoleV2Schema.options}
+        optionLabel={(role) => t(orderRoleKey(role))}
+        onSelect={(role) => props.onChange({ ...props.query, role, page: 1 })}
+      />
+      <FilterSelect
+        label={t("consignment-world")}
+        name="world"
+        value={props.query.world}
+        options={ListingWorldSchema.options}
+        optionLabel={consignmentWorldLabel}
+        onSelect={(world) => props.onChange({ ...props.query, world, page: 1 })}
+      />
+      <FilterSelect
+        label={t("consignment-order-state-filter")}
+        name="state"
+        value={props.query.state}
+        options={OrderStateV2Schema.options}
+        optionLabel={(state) => t(orderStateKey(state))}
+        onSelect={(state) => props.onChange({ ...props.query, state, page: 1 })}
+      />
+    </AccountFilterBar>
   );
 }
 
@@ -333,55 +219,5 @@ function OrderRow(props: { readonly order: OrderV2 }): JSX.Element {
         )}
       </Show>
     </li>
-  );
-}
-
-function OrderPager(props: {
-  readonly query: OwnedOrderQuery;
-  readonly total: number;
-  readonly onChange: (query: OwnedOrderQuery) => void;
-  readonly onClamp: (query: OwnedOrderQuery) => void;
-}): JSX.Element {
-  // 与挂单列表同样复用底层控件，不写拍卖 URL 与页长偏好。
-  return (
-    <Pager
-      pageLevel
-      page={props.query.page}
-      pageSize={props.query.pageSize}
-      total={props.total}
-      maxPage={publicOffsetLastPage(props.query.pageSize)}
-      label={t("consignment-orders")}
-      previousLabel={t("catalog-previous")}
-      status={(value) => t("catalog-page", { page: value[0], pages: value[1] })}
-      nextLabel={t("catalog-next")}
-      jumpLabel={t("pagination-jump")}
-      jumpButtonLabel={t("catalog-page-go")}
-      rangeSummary={(value) =>
-        t("pagination-range", {
-          start: String(value[0]),
-          end: String(value[1]),
-          total: String(value[2]),
-        })
-      }
-      pageSizeOptions={PUBLIC_PAGE_SIZES}
-      pageSizeLabel={t("pagination-size")}
-      pageSizeOptionLabel={(count) => t("pagination-size-option", { count: String(count) })}
-      maxPageSize={MAX_PUBLIC_PAGE_SIZE}
-      allowCustomPageSize
-      pageSizeCustomLabel={t("pagination-custom")}
-      pageSizeApplyLabel={t("pagination-apply")}
-      pageSizeInvalidLabel={t("pagination-size-limit", { maximum: String(MAX_PUBLIC_PAGE_SIZE) })}
-      onPageChange={(page) => props.onChange({ ...props.query, page })}
-      onPageClamp={(page) => props.onClamp({ ...props.query, page })}
-      onPageSizeChange={(pageSize) =>
-        commitScopedPublicPageSize(
-          pageSize,
-          props.query.pageSize,
-          "order_page_size",
-          "consignment-orders",
-          (size) => props.onChange({ ...props.query, page: 1, pageSize: size }),
-        )
-      }
-    />
   );
 }

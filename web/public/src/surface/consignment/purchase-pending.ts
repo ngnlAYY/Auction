@@ -11,12 +11,9 @@ import {
   ListingVersionSchema,
 } from "@auction/contracts/dto/public/consignment/scalar";
 import { decode, strictStruct } from "@auction/contracts/wire";
-import { parseJson } from "@auction/web-shared/net/wire";
-import { getSessionItem, setSessionItem } from "@auction/web-shared/platform/storage";
 import { createUuidV4 } from "@auction/web-shared/platform/uuid";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
-import { err, ok, type Result } from "@auction/web-shared/result";
 import { createEffect, untrack, useContext } from "solid-js";
 import type * as v from "valibot";
 
@@ -31,6 +28,7 @@ import {
   fetchOwnedCommandReceiptV2,
 } from "../../api/consignment-receipt-v2";
 import { PublicCommandIdentityContext } from "../commands/pending";
+import { INVALID_RECEIPT, STORAGE_FAILURE, sessionRecord } from "./session-record";
 
 const STORAGE_KEY = "hv.consignment.purchase.pending.";
 const PENDING = strictStruct({
@@ -40,8 +38,6 @@ const PENDING = strictStruct({
   expected_version: ListingVersionSchema,
   expected_price: ListingPriceSchema,
 });
-const STORAGE_FAILURE = { status: 0, code: "pending_storage_unavailable" };
-const INVALID_RECEIPT = { status: 200, code: "invalid_response" };
 
 type Pending = v.InferOutput<typeof PENDING>;
 /** 购买的业务输入；命令 ID 由宿主在发送前分配并随记录冻结。 */
@@ -49,19 +45,6 @@ export interface PurchaseIntent {
   readonly listing_id: string;
   readonly expected_version: number;
   readonly expected_price: number;
-}
-
-function load(key: string, userId: string): Result<Pending | null, ConsignmentOrderError> {
-  const raw = getSessionItem(key);
-  if (raw === null || raw === "null") return ok(null);
-  if (raw.length > 512) return err(STORAGE_FAILURE);
-  const json = parseJson(raw, { uniqueKeys: "all" });
-  if (!json.ok) return err(STORAGE_FAILURE);
-  const record = decode(PENDING, json.value);
-  // 无法证明损坏记录已结案，保留原值并阻止分配新 ID。
-  return record.ok && record.value.expected_user_id === userId
-    ? ok(record.value)
-    : err(STORAGE_FAILURE);
 }
 
 /**
@@ -75,8 +58,13 @@ export function usePurchasePending(
 ) {
   const identity = useContext(PublicCommandIdentityContext);
   const userId = identity?.userId ?? "";
-  const key = STORAGE_KEY + userId;
-  const restored = load(key, userId);
+  const store = sessionRecord(
+    STORAGE_KEY + userId,
+    PENDING,
+    512,
+    (record) => record.expected_user_id === userId,
+  );
+  const restored = store.load();
   const pending = createCell(restored.ok ? restored.value : null);
   const busy = createCell(false);
   const error = createCell<ConsignmentOrderError | null>(restored.ok ? null : restored.error);
@@ -85,7 +73,7 @@ export function usePurchasePending(
   function clearPending(): boolean {
     if (pending.peek() === null) return true;
     // 清除标记失败时保留恢复入口，避免刷新后把旧标记误作可继续的新命令。
-    if (!setSessionItem(key, "null")) {
+    if (!store.clear()) {
       error.set(STORAGE_FAILURE);
       return false;
     }
@@ -176,7 +164,7 @@ export function usePurchasePending(
     error: () => error(),
     submit(input: PurchaseIntent): boolean {
       if (pending.peek() !== null || !tasks.alive() || !untrack(canUse)) return false;
-      const existing = load(key, userId);
+      const existing = store.load();
       if (!existing.ok) {
         error.set(existing.error);
         return false;
@@ -195,7 +183,7 @@ export function usePurchasePending(
       });
       if (!record.ok) return false;
       // 发送前写入严格白名单；无法记录时不发送不可恢复的写操作。
-      if (!setSessionItem(key, JSON.stringify(record.value))) {
+      if (!store.save(record.value)) {
         error.set(STORAGE_FAILURE);
         return false;
       }

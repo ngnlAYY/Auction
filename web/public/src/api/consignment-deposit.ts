@@ -1,11 +1,18 @@
-// 本人 v2 寄件指引、预约签发与代管件撤回意愿；v2 decoder 只经动态导入加载。
+// 本人 v2 寄件指引、预约签发与代管件撤回意愿。
 
-import type {
-  DepositInstructions,
-  DepositReservationReceipt,
-  IssueDepositReservation,
+import {
+  type DepositInstructions,
+  DepositInstructionsSchema,
+  type DepositReservationReceipt,
+  DepositReservationReceiptSchema,
+  type IssueDepositReservation,
+  IssueDepositReservationSchema,
 } from "@auction/contracts/dto/public/consignment/deposit";
-import type { WithdrawReceiptV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
+import {
+  WithdrawListingV2Schema,
+  type WithdrawReceiptV2,
+  WithdrawReceiptV2Schema,
+} from "@auction/contracts/dto/public/consignment/listing-v2";
 import { decode } from "@auction/contracts/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
@@ -67,26 +74,6 @@ const ERROR_CODES = new Set([
   "unknown_error",
 ]);
 
-type DepositSchemas = typeof import("@auction/contracts/dto/public/consignment/deposit");
-type ListingSchemas = typeof import("@auction/contracts/dto/public/consignment/listing-v2");
-let depositSchemas: Promise<DepositSchemas> | undefined;
-let listingSchemas: Promise<ListingSchemas> | undefined;
-
-/** 分块加载失败不缓存：下一次进入寄售页可重新拉取同一批契约。 */
-async function schemas(): Promise<
-  Result<[DepositSchemas, ListingSchemas], ConsignmentDepositError>
-> {
-  depositSchemas ??= import("@auction/contracts/dto/public/consignment/deposit");
-  listingSchemas ??= import("@auction/contracts/dto/public/consignment/listing-v2");
-  try {
-    return ok(await Promise.all([depositSchemas, listingSchemas]));
-  } catch {
-    depositSchemas = undefined;
-    listingSchemas = undefined;
-    return err({ status: 0, code: "consignment_unavailable" });
-  }
-}
-
 /** 只暴露 HTTP 状态及安全分类；未知协议码保留为 unknown_error。 */
 export type ConsignmentDepositError = CommandError;
 
@@ -97,9 +84,6 @@ export async function fetchDepositInstructions(
   signal: AbortSignal,
 ): Promise<Result<DepositInstructions, ConsignmentDepositError>> {
   if (!validConsignmentUuid(listingId)) return err({ status: 400, code: "invalid_request" });
-  const loaded = await schemas();
-  if (!loaded.ok) return loaded;
-  const [{ DepositInstructionsSchema }] = loaded.value;
   const result = await requestConsignment({
     userId,
     url: `${INSTRUCTIONS}/${listingId}/deposit-instructions`,
@@ -122,9 +106,6 @@ export async function issueDepositReservation(
   onSessionGuardRejected?: () => void,
 ): Promise<Result<DepositReservationReceipt, ConsignmentDepositError>> {
   if (!validConsignmentUuid(listingId)) return err({ status: 400, code: "invalid_request" });
-  const loaded = await schemas();
-  if (!loaded.ok) return loaded;
-  const [{ IssueDepositReservationSchema, DepositReservationReceiptSchema }] = loaded.value;
   const decoded = decode(IssueDepositReservationSchema, command);
   if (!decoded.ok) return err({ status: 400, code: "invalid_request" });
   const result = await requestConsignment({
@@ -155,9 +136,6 @@ export async function withdrawDepositListing(
   onSessionGuardRejected?: () => void,
 ): Promise<Result<WithdrawReceiptV2, ConsignmentDepositError>> {
   if (!validConsignmentUuid(listingId)) return err({ status: 400, code: "invalid_request" });
-  const loaded = await schemas();
-  if (!loaded.ok) return loaded;
-  const [, { WithdrawListingV2Schema, WithdrawReceiptV2Schema }] = loaded.value;
   const decoded = decode(WithdrawListingV2Schema, command);
   if (!decoded.ok) return err({ status: 400, code: "invalid_request" });
   const result = await requestConsignment({

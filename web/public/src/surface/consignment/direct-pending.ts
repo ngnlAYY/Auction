@@ -12,8 +12,6 @@ import {
 } from "@auction/contracts/dto/public/consignment/scalar";
 import { ListingWorldSchema } from "@auction/contracts/dto/public/consignment/states";
 import { decode, strictStruct } from "@auction/contracts/wire";
-import { parseJson } from "@auction/web-shared/net/wire";
-import { getSessionItem, setSessionItem } from "@auction/web-shared/platform/storage";
 import { createUuidV4 } from "@auction/web-shared/platform/uuid";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
@@ -28,11 +26,10 @@ import {
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { commandReceiptMissing } from "../../api/consignment-receipt-v2";
 import { registrationEquipment } from "./registration-input";
+import { INVALID_RECEIPT, STORAGE_FAILURE, sessionRecord } from "./session-record";
 
 const STORAGE_KEY = "hv.consignment.direct.pending";
 const OUTCOME_KEY = "hv.consignment.direct.outcome";
-const STORAGE_FAILURE = { status: 0, code: "pending_storage_unavailable" };
-const INVALID_RECEIPT = { status: 200, code: "invalid_response" };
 
 // 不变量 7：只记安全的装备标识，读取 key 与完整链接从不落盘。
 const PENDING = strictStruct({
@@ -59,6 +56,9 @@ const OUTCOME = v.union([
   }),
 ]);
 
+const PENDING_RECORD = sessionRecord(STORAGE_KEY, PENDING, 4096);
+const OUTCOME_RECORD = sessionRecord(OUTCOME_KEY, OUTCOME, 1024);
+
 /** 表单冻结的语义字段；链接经单独参数传入。 */
 export type DirectIntent = Omit<Pending, "command_id">;
 /** 已结案的结果：受理回执的命令 ID 与挂单，或首次决定的拒绝。 */
@@ -67,34 +67,17 @@ export type DirectOutcome = Result<
   ConsignmentPrivateError
 >;
 
-function load(): Result<Pending | null, ConsignmentPrivateError> {
-  const raw = getSessionItem(STORAGE_KEY);
-  if (raw === null || raw === "null") return ok(null);
-  if (raw.length > 4096) return err(STORAGE_FAILURE);
-  const json = parseJson(raw, { uniqueKeys: "all" });
-  if (!json.ok) return err(STORAGE_FAILURE);
-  const record = decode(PENDING, json.value);
-  // 无法证明损坏记录已结案，保留原值并阻止分配新 ID。
-  return record.ok ? ok(record.value) : err(STORAGE_FAILURE);
-}
-
-function storedOutcome(result: DirectOutcome): string {
-  return JSON.stringify(
-    result.ok
-      ? { kind: "accepted", ...result.value }
-      : { kind: "rejected", status: result.error.status, code: result.error.code },
-  );
+function storedOutcome(result: DirectOutcome): v.InferOutput<typeof OUTCOME> {
+  return result.ok
+    ? { kind: "accepted", ...result.value }
+    : { kind: "rejected", status: result.error.status, code: result.error.code };
 }
 
 function loadOutcome(): Result<DirectOutcome | null, ConsignmentPrivateError> {
-  const raw = getSessionItem(OUTCOME_KEY);
-  if (raw === null || raw === "null") return ok(null);
-  if (raw.length > 1024) return err(STORAGE_FAILURE);
-  const json = parseJson(raw, { uniqueKeys: "all" });
-  if (!json.ok) return err(STORAGE_FAILURE);
-  const record = decode(OUTCOME, json.value);
-  if (!record.ok) return err(STORAGE_FAILURE);
+  const record = OUTCOME_RECORD.load();
+  if (!record.ok) return record;
   const value = record.value;
+  if (value === null) return ok(null);
   return ok(
     value.kind === "accepted"
       ? ok({ command_id: value.command_id, listing_id: value.listing_id })
@@ -125,7 +108,7 @@ function stored(record: Pending, found: DirectCommandResult): DirectOutcome | nu
 
 /** 页内宿主，离页时取消任务；新页先查安全记录的原决定。 */
 export function useDirectPending(onOutcome: (result: DirectOutcome) => void) {
-  const restored = load();
+  const restored = PENDING_RECORD.load();
   const pending = createCell(restored.ok ? restored.value : null);
   const busy = createCell(false);
   const missing = createCell(false);
@@ -135,10 +118,7 @@ export function useDirectPending(onOutcome: (result: DirectOutcome) => void) {
   function finish(result: DirectOutcome) {
     // 不变量 1：先存结案结果再清除未决标记；任一步失败都保留未决记录，刷新后重查原决定，
     // 不会把旧标记误作可继续的新命令。
-    if (
-      !setSessionItem(OUTCOME_KEY, storedOutcome(result)) ||
-      !setSessionItem(STORAGE_KEY, "null")
-    ) {
+    if (!OUTCOME_RECORD.save(storedOutcome(result)) || !PENDING_RECORD.clear()) {
       error.set(STORAGE_FAILURE);
       return;
     }
@@ -218,7 +198,7 @@ export function useDirectPending(onOutcome: (result: DirectOutcome) => void) {
     check,
     /** 开始新登记前清除已结案结果；清除失败时不离开结果视图。 */
     dismiss(): boolean {
-      if (!setSessionItem(OUTCOME_KEY, "null")) {
+      if (!OUTCOME_RECORD.clear()) {
         error.set(STORAGE_FAILURE);
         return false;
       }
@@ -227,7 +207,7 @@ export function useDirectPending(onOutcome: (result: DirectOutcome) => void) {
     },
     submit(input: DirectIntent, url: string): boolean {
       if (pending.peek() !== null || !tasks.alive()) return false;
-      const existing = load();
+      const existing = PENDING_RECORD.load();
       if (!existing.ok || existing.value !== null) {
         if (!existing.ok) error.set(existing.error);
         return false;
@@ -235,12 +215,12 @@ export function useDirectPending(onOutcome: (result: DirectOutcome) => void) {
       const record = decode(PENDING, { ...input, command_id: createUuidV4() });
       if (!record.ok || !matchesEquipment(record.value, url)) return false;
       // 不变量 1、7：先写发送前严格白名单，避免清掉旧结果后未决记录写入失败而两条都丢失。
-      if (!setSessionItem(STORAGE_KEY, JSON.stringify(record.value))) {
+      if (!PENDING_RECORD.save(record.value)) {
         error.set(STORAGE_FAILURE);
         return false;
       }
       // 新登记取代上一次的结案结果；清不掉就不发送，避免刷新后显示过期结果。
-      if (!setSessionItem(OUTCOME_KEY, "null")) {
+      if (!OUTCOME_RECORD.clear()) {
         error.set(STORAGE_FAILURE);
         return false;
       }

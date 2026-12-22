@@ -13,6 +13,7 @@ import {
 } from "../../api/consignment-owned-v2";
 import { DEFAULT_PAGE_SIZE } from "../pagination";
 import { storedPublicPageSize } from "../pagination/preferences";
+import { positiveInteger } from "./filter-query";
 
 const KEYS = [
   "consignment_world",
@@ -29,10 +30,6 @@ const DEFAULT_QUERY: OwnedConsignmentQueryV2 = {
   pageSize: DEFAULT_PAGE_SIZE,
 };
 
-function positiveQueryNumber(text: string): number {
-  return text !== "" && !/[^0-9]/u.test(text) ? Number(text) : 0;
-}
-
 function parse(pairs: readonly QueryPair[]): OwnedConsignmentQueryV2 | null {
   const relevant = pairs.filter(([key]) => KEYS.includes(key));
   const values = new Map(relevant);
@@ -45,12 +42,12 @@ function parse(pairs: readonly QueryPair[]): OwnedConsignmentQueryV2 | null {
   const pageSize =
     rawPageSize === undefined
       ? storedPublicPageSize("consignment-owned")
-      : positiveQueryNumber(rawPageSize);
+      : positiveInteger(rawPageSize, 0);
   const query = {
     world: ListingWorldSchema.options.find((value) => value === world) ?? null,
     mode: ListingModeSchema.options.find((value) => value === mode) ?? null,
     state: ListingStateV2Schema.options.find((value) => value === state) ?? null,
-    page: positiveQueryNumber(page),
+    page: positiveInteger(page, 0),
     pageSize,
   };
   if (
