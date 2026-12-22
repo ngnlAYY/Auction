@@ -3,8 +3,8 @@
 use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::forum::{
-    ForumRenderedPost, ForumSystemLogEntry, ForumTopicMetadata, ForumWriteProgress,
-    forum_post_bodies_match,
+    ForumRenderedPost, ForumRenderedThread, ForumSystemLogEntry, ForumTopicMetadata,
+    ForumWriteProgress, forum_post_bodies_match,
 };
 
 use super::super::ForumReplyRuntime;
@@ -18,6 +18,8 @@ pub(super) struct TopicScanProgress {
     pub(super) processed_through_post_number: usize,
     pub(super) system_entries: Vec<ForumSystemLogEntry>,
     pub(super) scan_completed: bool,
+    /// 本轮读到了全部分页；增量读取的系统日志缺少被跳过页的解析告警，不能据此确认终态。
+    pub(super) full_read: bool,
 }
 
 /// 固定楼层刷新结果；`revision_advanced` 表示暂存进度已提交、claim 的内容版本已推进。
@@ -48,7 +50,12 @@ pub(super) async fn refresh_fixed_posts(
     poll_interval: auction_time::Duration,
     write_progress: &ForumWriteProgress,
 ) -> Result<RefreshOutcome, ApplicationError> {
-    let TopicScanProgress { processed_through_post_number, system_entries, scan_completed } = scan;
+    let TopicScanProgress {
+        processed_through_post_number,
+        system_entries,
+        scan_completed,
+        full_read,
+    } = scan;
     let processed_through_post_number_i32 =
         i32::try_from(processed_through_post_number).map_err(|error| {
             diagnostics::warn("forum_reply", "convert_post_number", error.diagnostic_kind());
@@ -61,7 +68,8 @@ pub(super) async fn refresh_fixed_posts(
     let confirmed_terminal_version = (matches!(
         snapshot.state,
         auction_domain::AuctionStatus::Settled | auction_domain::AuctionStatus::Cancelled
-    ) && scan_completed)
+    ) && scan_completed
+        && full_read)
         .then_some(snapshot.state_version);
     snapshot.public_url =
         resolve_public_url(runtime.public_base_url.as_deref(), snapshot.public_url.as_deref())?;
@@ -71,7 +79,7 @@ pub(super) async fn refresh_fixed_posts(
         runtime.equipment_links.resolve_public_equipment_links(&link_targets).await?;
     let catalog = runtime
         .renderer
-        .render(snapshot, equipment_links)
+        .render(snapshot, equipment_links, Some(topic.catalog_continuation.len() + 1))
         .map_err(|error| repository_error(&error.to_string()))?;
     if catalog.catalog_continuation.len() != topic.catalog_continuation.len() {
         return Err(repository_error("论坛已发布目录页数不能在刷新时改变"));
@@ -105,17 +113,7 @@ pub(super) async fn refresh_fixed_posts(
                 clock.now(),
             )
             .await?;
-        // 持久化成功之后才同步内存副本，使后续“渲染 ≠ 镜像”直接反映远端真实内容。
-        topic.title = proven_catalog.title;
-        topic.catalog_body = proven_catalog.body;
-        topic.system_log_body = proven_system_log.body;
-        for (previous, page) in
-            topic.catalog_continuation.iter_mut().zip(proven_catalog.catalog_continuation)
-        {
-            previous.body = page.body;
-        }
-        topic.content_last_error_code = None;
-        topic.content_write_intent = None;
+        adopt_proven_contents(&mut topic, proven_catalog, proven_system_log);
     }
     let intent = WriteIntentGuard::new(&catalog, &system_log, clock);
     let catalog_changed = catalog.title != topic.title
@@ -257,6 +255,23 @@ pub(super) async fn refresh_fixed_posts(
         .await?;
     write_progress.confirm_write();
     Ok(RefreshOutcome::completed(next_scan_at))
+}
+
+/// 持久化成功之后才同步内存副本，使后续“渲染 ≠ 镜像”直接反映远端真实内容。
+fn adopt_proven_contents(
+    topic: &mut auction_application::forum::ForumReplyTopic,
+    catalog: ForumRenderedThread,
+    system_log: ForumRenderedPost,
+) {
+    topic.title = catalog.title;
+    topic.catalog_body = catalog.body;
+    topic.system_log_body = system_log.body;
+    for (previous, page) in topic.catalog_continuation.iter_mut().zip(catalog.catalog_continuation)
+    {
+        previous.body = page.body;
+    }
+    topic.content_last_error_code = None;
+    topic.content_write_intent = None;
 }
 
 async fn reconcile_or_edit_fixed_post(

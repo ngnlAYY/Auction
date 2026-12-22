@@ -2,8 +2,8 @@
 
 use auction_application::core::ApplicationError;
 use auction_application::forum::{
-    FORUM_PRE_OPEN_REJECTION_CODE, ForumBidCommandRecord, ForumCommandStart, ForumCommandStatus,
-    ForumReplyIntake,
+    FORUM_IDENTITY_REJECTION_CODE, FORUM_LOT_MISSING_REJECTION_CODE, FORUM_PRE_OPEN_REJECTION_CODE,
+    ForumBidCommandRecord, ForumCommandStart, ForumCommandStatus, ForumReplyIntake,
 };
 use uuid::Uuid;
 
@@ -114,10 +114,18 @@ pub(super) async fn begin_command_postgres(
     let stored_status: String = row.field("status", "读取论坛命令状态失败")?;
     let stored_error_code: Option<String> =
         row.field("last_error_code", "读取论坛命令错误码失败")?;
-    // 预览期收录的行从未生效；`start` 的金额由当时的起拍价推出，而预览期的起拍价仍可调整，
-    // 推导金额变化不能把整个主题的后续导入卡在负载冲突上。其余负载照常逐项核对。
-    let recorded_pre_open = stored_status == "rejected"
-        && stored_error_code.as_deref() == Some(FORUM_PRE_OPEN_REJECTION_CODE);
+    // 预览期收录与执行前跳过的行从未生效；`start` 的金额由起拍价推出，预览期的起拍价仍可调整，
+    // 跳过时则没有可用金额，推导金额变化不能把整个主题的后续导入卡在负载冲突上。其余负载照常
+    // 逐项核对。
+    let never_ran = stored_status == "rejected"
+        && matches!(
+            stored_error_code.as_deref(),
+            Some(
+                FORUM_PRE_OPEN_REJECTION_CODE
+                    | FORUM_IDENTITY_REJECTION_CODE
+                    | FORUM_LOT_MISSING_REJECTION_CODE
+            )
+        );
     // post_id 与原业务负载决定身份；全主题重新编号不是负载变化，不能阻断已完成命令。
     let same = existing_auction_id == record.auction_id.as_uuid()
         && existing_world == record.world.as_str()
@@ -127,7 +135,7 @@ pub(super) async fn begin_command_postgres(
         && existing_lot_code == record.lot_code
         && existing_actor == record.actor
         && existing_kind == record.command_kind
-        && (existing_amount == record.amount || recorded_pre_open);
+        && (existing_amount == record.amount || never_ran);
     if !same {
         return Err(storage_error("论坛命令标识与既有负载冲突"));
     }

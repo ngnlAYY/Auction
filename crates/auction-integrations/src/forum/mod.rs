@@ -3,6 +3,8 @@
 
 mod parser;
 mod render;
+#[cfg(test)]
+mod tests;
 
 pub use auction_application::forum::ForumRenderError;
 pub use render::ForumThreadRenderer;

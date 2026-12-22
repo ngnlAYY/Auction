@@ -93,7 +93,7 @@ where
         )?;
     let rendered = runtime
         .renderer
-        .render(snapshot, equipment_links)
+        .render(snapshot, equipment_links, None)
         .map_err(|error| render_failure(reconciliation_only, error))?;
     let catalog_page_count = rendered.catalog_continuation.len() + 1;
     let system_log = runtime

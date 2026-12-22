@@ -102,13 +102,13 @@ fn malformed_previews_fail_closed() {
         ("单帖命令过多", |p| p.posts[0].commands = vec![command(); 1_001]),
         ("单帖警告过多", |p| p.posts[0].warnings = vec![warning(); 1_001]),
         ("命令总数过多", |p| {
-            p.posts = vec![post(); 21];
+            p.posts = vec![post(); 401];
             for item in &mut p.posts {
                 item.commands = vec![command(); 1_000];
             }
         }),
         ("文本总量过大", |p| {
-            p.posts = vec![post(); 9];
+            p.posts = vec![post(); 135];
             for item in &mut p.posts {
                 item.post.text = "x".repeat(1_000_000);
             }

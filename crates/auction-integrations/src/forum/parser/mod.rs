@@ -2,9 +2,12 @@
 
 use std::collections::HashSet;
 
-use auction_application::admin::{AdminForumBidPost, AdminForumCatalog, AdminForumPreviewResult};
+use auction_application::admin::{
+    AdminForumBidPost, AdminForumCatalog, AdminForumPreviewResult, MAX_FORUM_PREVIEW_WARNINGS,
+};
 use auction_application::forum::{
-    FORUM_CATALOG_PAGE_SIZE, MAX_FORUM_CATALOG_PAGES, forum_catalog_page_marker,
+    FORUM_CATALOG_PAGE_SIZE, FORUM_EMPTY_CATALOG_PAGE_NOTICE, MAX_FORUM_CATALOG_PAGES,
+    forum_catalog_page_marker,
 };
 use auction_domain::AuctionId;
 use uuid::Uuid;
@@ -84,6 +87,11 @@ pub(super) fn parse_thread(posts: Vec<ParsedPost>) -> Result<AdminForumPreviewRe
             {
                 return Err(());
             }
+            // 发布后件数减少时多余的续页只剩本系统写入的占位行；没有占位行的空页仍是内容漂移。
+            if post.text.lines().any(|line| line.trim() == FORUM_EMPTY_CATALOG_PAGE_NOTICE) {
+                merged_catalog_posts += 1;
+                continue;
+            }
             let (page, mut warnings) = catalog::parse_catalog(&post.text)?;
             if page.1.len() > FORUM_CATALOG_PAGE_SIZE {
                 return Err(());
@@ -132,12 +140,26 @@ pub(super) fn parse_thread(posts: Vec<ParsedPost>) -> Result<AdminForumPreviewRe
             });
             continue;
         }
-        let (parsed, warnings) = commands::parse_bid_post(post, &lot_codes);
-        result.warnings.extend(warnings);
-        result.posts.push(parsed);
+        result.posts.push(commands::parse_bid_post(post, &lot_codes));
     }
+    bound_reply_warnings(&mut result);
+    result.warnings.extend(result.posts.iter().flat_map(|post| post.warnings.iter().cloned()));
     results::sort_warnings(&mut result.warnings);
     Ok(result)
+}
+
+/// 多帖累计告警超限时按帖均分额度、各留最前的若干条：告警只用于展示，丢弃不影响命令；均分使刷屏者
+/// 不能挤掉其他玩家的提示。
+fn bound_reply_warnings(result: &mut AdminForumPreviewResult) {
+    // 每条告警在帖子（或目录）级与结果级各计一次。
+    let budget = (MAX_FORUM_PREVIEW_WARNINGS / 2).saturating_sub(result.catalog.warnings.len());
+    if result.posts.iter().map(|post| post.warnings.len()).sum::<usize>() <= budget {
+        return;
+    }
+    let share = budget / result.posts.len();
+    for post in &mut result.posts {
+        post.warnings.truncate(share);
+    }
 }
 
 #[cfg(test)]

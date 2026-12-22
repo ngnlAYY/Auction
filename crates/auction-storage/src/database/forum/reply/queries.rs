@@ -255,7 +255,7 @@ pub(super) async fn command_outcomes_postgres(
     thread_id: &str,
 ) -> Result<Vec<ForumCommandOutcome>, ApplicationError> {
     let rows = sqlx::query(
-        "SELECT post_id, post_number, line_number, lot_code, command_kind, status,
+        "SELECT command_id, post_id, post_number, line_number, lot_code, command_kind, status,
                 last_error_code, last_error_detail
          FROM public.auction_forum_bid_commands
          WHERE auction_id = $1 AND thread_id = $2
@@ -280,6 +280,7 @@ pub(super) async fn command_outcomes_postgres(
             return Err(storage_error("论坛命令楼层号不在用户回复范围内"));
         }
         outcomes.push(ForumCommandOutcome {
+            command_id: row.field("command_id", "读取论坛命令标识失败")?,
             post_id: row.field("post_id", "读取论坛命令帖子标识失败")?,
             post_number,
             line_number: row.field("line_number", "读取论坛命令行号失败")?,

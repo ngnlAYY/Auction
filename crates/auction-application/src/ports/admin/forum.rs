@@ -6,11 +6,21 @@ use auction_domain::valid_text;
 use thiserror::Error;
 
 const MAX_FORUM_CATEGORY_COUNT: usize = 256;
-const MAX_FORUM_PREVIEW_TEXT_BYTES: usize = 8 * 1024 * 1024;
-const MAX_FORUM_PREVIEW_COMMANDS: usize = 20_000;
-const MAX_FORUM_PREVIEW_WARNINGS: usize = 20_000;
-const MAX_FORUM_NESTED_ITEMS: usize = 1_000;
-const MAX_FORUM_COMMAND_LOT_CODES: usize = 64;
+// 累计命令数与文本量只是解析器的内部自检，必须容得下读取端放行的任何主题（最多 20 页 × 20 帖、
+// 累计 32 MiB），否则若干条合规回帖合起来就能让整场导入停摆：命令按每帖上限推得 400 × 1,000；
+// 同一段原文最多在帖子、命令或两份告警里各留一份，加上逐条的固定字段不超过读取总量的四倍。
+const MAX_FORUM_PREVIEW_TEXT_BYTES: usize = 128 * 1024 * 1024;
+const MAX_FORUM_PREVIEW_COMMANDS: usize = 400_000;
+/// 一次解析结果的告警总数上限；同一告警在帖子级与结果级各计一次。
+pub const MAX_FORUM_PREVIEW_WARNINGS: usize = 20_000;
+/// 单帖命令数与告警数各自的上限；解析器超过后丢弃该帖的后续项，不影响其他帖子。
+pub const MAX_FORUM_POST_ITEMS: usize = 1_000;
+/// 单行命令的 lot 代码上限；解析器把超限的行降级为告警。
+pub const MAX_FORUM_COMMAND_LOT_CODES: usize = 64;
+/// 命令或告警保留的单行原文上限（字节）。
+pub const MAX_FORUM_LINE_BYTES: usize = 16_384;
+/// 单帖正文上限（字节）。
+pub const MAX_FORUM_POST_TEXT_BYTES: usize = 1_000_000;
 const MAX_FORUM_LOTS: usize = 10_000;
 const MAX_FORUM_POSTS: usize = 10_000;
 
@@ -139,7 +149,7 @@ auction_domain::redacted_debug!(AdminForumPreviewResult |v| {
 });
 
 impl AdminForumPreviewResult {
-    /// 校验解析器返回的边界，防止异常输入生成无法安全输出的投影。
+    /// 解析器输出的内部自检：玩家回帖的超限由解析器按单行或单帖降级，不得走到这里失败。
     pub fn validate(&self) -> Result<(), AdminForumPreviewError> {
         if self.catalog.categories.len() > MAX_FORUM_CATEGORY_COUNT
             || self.catalog.lots.len() > MAX_FORUM_LOTS
@@ -147,8 +157,8 @@ impl AdminForumPreviewResult {
             || self.warnings.len() > MAX_FORUM_PREVIEW_WARNINGS
             || self.catalog.warnings.len() > MAX_FORUM_PREVIEW_WARNINGS
             || self.posts.iter().any(|post| {
-                post.commands.len() > MAX_FORUM_NESTED_ITEMS
-                    || post.warnings.len() > MAX_FORUM_NESTED_ITEMS
+                post.commands.len() > MAX_FORUM_POST_ITEMS
+                    || post.warnings.len() > MAX_FORUM_POST_ITEMS
             })
         {
             return Err(AdminForumPreviewError::ParseFailed);
@@ -221,11 +231,11 @@ impl AdminForumPreviewResult {
             || self.warnings.iter().any(|warning| !valid_forum_warning(warning))
             || self.posts.iter().any(|post| {
                 !valid_text(&post.post.id, 256)
-                    || post.post.text.len() > 1_000_000
+                    || post.post.text.len() > MAX_FORUM_POST_TEXT_BYTES
                     || post.post.author_id.as_deref().is_some_and(|value| !valid_text(value, 256))
                     || post.post.author.as_deref().is_some_and(|value| !valid_text(value, 256))
-                    || post.commands.len() > MAX_FORUM_NESTED_ITEMS
-                    || post.warnings.len() > MAX_FORUM_NESTED_ITEMS
+                    || post.commands.len() > MAX_FORUM_POST_ITEMS
+                    || post.warnings.len() > MAX_FORUM_POST_ITEMS
                     || post.commands.iter().any(|command| !valid_forum_command(command))
                     || post.warnings.iter().any(|warning| !valid_forum_warning(warning))
             })
@@ -248,7 +258,7 @@ fn valid_raw_line(value: &str, maximum: usize) -> bool {
 
 fn valid_forum_command(command: &AdminForumCommand) -> bool {
     command.line > 0
-        && valid_raw_line(&command.text, 16_384)
+        && valid_raw_line(&command.text, MAX_FORUM_LINE_BYTES)
         && command.actor.as_deref().is_none_or(|value| valid_text(value, 256))
         && command.lot_codes.len() <= MAX_FORUM_COMMAND_LOT_CODES
         && command.lot_codes.iter().all(|code| valid_text(code, 16))
@@ -261,7 +271,7 @@ fn valid_forum_warning(warning: &AdminForumWarning) -> bool {
     (warning.line > 0 || warning.code == "edited_post_ignored" && warning.post_id.is_some())
         && valid_text(&warning.code, 128)
         && valid_text(&warning.message, 1_024)
-        && warning.text.as_deref().is_none_or(|value| valid_raw_line(value, 16_384))
+        && warning.text.as_deref().is_none_or(|value| valid_raw_line(value, MAX_FORUM_LINE_BYTES))
         && warning.post_id.as_deref().is_none_or(|value| valid_text(value, 256))
 }
 

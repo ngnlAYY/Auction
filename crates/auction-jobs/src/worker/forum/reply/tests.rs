@@ -16,17 +16,18 @@ use auction_application::auction::{
     CompetitionCommandOutcome, CompetitionCommandPort, CompetitionWireTimestamp,
     CreateProxyCommand, LowerProxyCommand, PlaceBidCommand,
 };
-use auction_application::core::ApplicationFuture;
 use auction_application::core::{ApplicationError, Clock};
+use auction_application::core::{ApplicationFuture, CompetitionTransactionError};
 use auction_application::external_metrics::ForumTopicScanMode;
 use auction_application::forum::{
     ForumAuctionSnapshot, ForumBidCommandRecord, ForumBidderIdentity, ForumCatalogLayout,
-    ForumCommandOutcome, ForumCommandStart, ForumCommandStatus, ForumCredentialAvailability,
-    ForumFixedPostContents, ForumLotTarget, ForumPostWriter, ForumPublishedPost, ForumReadPost,
-    ForumRemoteError, ForumRenderError, ForumRenderedPost, ForumRenderedThread, ForumRenderer,
-    ForumReplyIntake, ForumReplyPhase, ForumReplyStore, ForumReplyTopic, ForumSystemLogEntry,
-    ForumTopicCursor, ForumTopicMetadata, ForumTopicReader, ForumTopicScan, ForumWriteProgress,
-    NotifySubscription, forum_catalog_marker, forum_system_log_marker,
+    ForumCatalogPage, ForumCommandOutcome, ForumCommandStart, ForumCommandStatus,
+    ForumCredentialAvailability, ForumFixedPostContents, ForumLotTarget, ForumPostWriter,
+    ForumPublishedPost, ForumReadPost, ForumRemoteError, ForumRenderError, ForumRenderedPost,
+    ForumRenderedThread, ForumRenderer, ForumReplyIntake, ForumReplyPhase, ForumReplyStore,
+    ForumReplyTopic, ForumSystemLogEntry, ForumTopicCursor, ForumTopicMetadata, ForumTopicReader,
+    ForumTopicScan, ForumWriteProgress, NotifySubscription, forum_catalog_marker,
+    forum_catalog_page_marker, forum_system_log_marker,
 };
 use auction_application::public::{
     PublicEquipmentGameLink, PublicEquipmentLinkResolver, PublicEquipmentLinkTarget,
@@ -116,7 +117,17 @@ struct FakeReplyStore {
     /// lot A01 的权威起拍价。
     start_price: BidAmount,
     /// 拍卖状态对应的导入阶段；预览期登记的命令按存储语义直接以拒绝收口。
-    intake: ForumReplyIntake,
+    intake: Mutex<ForumReplyIntake>,
+    /// 可竞价映射里的 lot 代码。
+    lot_codes: Mutex<Vec<String>>,
+    /// 为 true 时回帖者身份被权威拒绝（占名或拉黑）。
+    identity_rejected: Mutex<bool>,
+    /// 为 true 时关注订阅成功；否则返回可重试的序列化冲突。
+    notify_available: Mutex<bool>,
+    /// 已导入的最高楼层；配置后扫描会带着它做增量读取。
+    cursor: Mutex<Option<ForumTopicCursor>>,
+    /// 按存储语义维护的命令账本，跨轮回读。
+    ledger: Mutex<Vec<ForumCommandOutcome>>,
     begun: Mutex<Vec<ForumBidCommandRecord>>,
     /// 收口的命令状态与错误码。
     finished: Mutex<Vec<(String, String)>>,
@@ -138,7 +149,12 @@ impl FakeReplyStore {
             earliest_deadline: at(DEADLINE_AFTER),
             bidder: None,
             start_price: BidAmount::new(50_000).unwrap(),
-            intake: ForumReplyIntake::Open,
+            intake: Mutex::new(ForumReplyIntake::Open),
+            lot_codes: Mutex::new(vec!["A01".to_owned()]),
+            identity_rejected: Mutex::new(false),
+            notify_available: Mutex::new(false),
+            cursor: Mutex::new(None),
+            ledger: Mutex::new(Vec::new()),
             begun: Mutex::new(Vec::new()),
             finished: Mutex::new(Vec::new()),
             events: Arc::new(Mutex::new(Vec::new())),
@@ -158,8 +174,8 @@ impl FakeReplyStore {
     }
 
     /// 拍卖仍在预览期：回帖只收录不生效。
-    fn in_preview(mut self) -> Self {
-        self.intake = ForumReplyIntake::PreOpen;
+    fn in_preview(self) -> Self {
+        *self.intake.lock().unwrap() = ForumReplyIntake::PreOpen;
         self
     }
 
@@ -191,6 +207,17 @@ impl FakeReplyStore {
         change(rows.iter_mut().find(|row| row.topic.auction_id == auction_id).unwrap());
     }
 
+    /// 与存储一致：只有 pending 行能被收口。
+    fn close(&self, command_id: Uuid, status: ForumCommandStatus, error_code: &str) {
+        let mut ledger = self.ledger.lock().unwrap();
+        if let Some(entry) = ledger.iter_mut().find(|entry| {
+            entry.command_id == command_id && entry.status == ForumCommandStatus::Pending
+        }) {
+            entry.status = status;
+            entry.error_code = (!error_code.is_empty()).then(|| error_code.to_owned());
+        }
+    }
+
     fn release(&self, auction_id: AuctionId, next_scan_at: Timestamp, last_error: Option<String>) {
         let mut rows = self.rows.lock().unwrap();
         let row = rows.iter_mut().find(|row| row.topic.auction_id == auction_id).unwrap();
@@ -198,6 +225,24 @@ impl FakeReplyStore {
         row.leased = false;
         row.next_scan_at = next_scan_at;
         row.last_error = last_error;
+    }
+}
+
+fn ledger_row(
+    record: &ForumBidCommandRecord,
+    status: ForumCommandStatus,
+    error_code: Option<&str>,
+) -> ForumCommandOutcome {
+    ForumCommandOutcome {
+        command_id: record.command_id,
+        post_id: record.post_id.clone(),
+        post_number: Some(record.post_number),
+        line_number: record.line_number,
+        lot_code: record.lot_code.clone(),
+        command_kind: record.command_kind.clone(),
+        status,
+        error_code: error_code.map(str::to_owned),
+        safe_detail: None,
     }
 }
 
@@ -242,15 +287,20 @@ impl ForumReplyStore for FakeReplyStore {
     }
 
     fn reply_intake(&self, _auction_id: AuctionId) -> ApplicationFuture<'_, ForumReplyIntake> {
-        let intake = self.intake;
+        let intake = *self.intake.lock().unwrap();
         Box::pin(async move { Ok(intake) })
     }
 
     fn lot_targets(&self, _auction_id: AuctionId) -> ApplicationFuture<'_, Vec<ForumLotTarget>> {
         let start_price = self.start_price;
-        Box::pin(async move {
-            Ok(vec![ForumLotTarget { code: "A01".to_owned(), lot_id: LotId::new(), start_price }])
-        })
+        let targets = self
+            .lot_codes
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|code| ForumLotTarget { code: code.clone(), lot_id: LotId::new(), start_price })
+            .collect::<Vec<_>>();
+        Box::pin(async move { Ok(targets) })
     }
 
     fn resolve_bidder(
@@ -259,6 +309,11 @@ impl ForumReplyStore for FakeReplyStore {
         _external_account_id: String,
         _player_name: String,
     ) -> ApplicationFuture<'_, ForumBidderIdentity> {
+        if *self.identity_rejected.lock().unwrap() {
+            return Box::pin(async {
+                Err(ApplicationError::ForumIdentityRejected("论坛账号名称已被占用"))
+            });
+        }
         match self.bidder.clone() {
             Some(bidder) => Box::pin(async move { Ok(bidder) }),
             None => unavailable(),
@@ -272,17 +327,26 @@ impl ForumReplyStore for FakeReplyStore {
         if self.bidder.is_none() {
             return unavailable();
         }
-        let pre_open = self.intake == ForumReplyIntake::PreOpen;
+        let mut ledger = self.ledger.lock().unwrap();
+        let existing = ledger
+            .iter()
+            .find(|entry| entry.command_id == record.command_id)
+            .map(|entry| entry.status);
+        let pre_open = *self.intake.lock().unwrap() == ForumReplyIntake::PreOpen;
+        let status = existing.unwrap_or(if pre_open {
+            ForumCommandStatus::Rejected
+        } else {
+            ForumCommandStatus::Pending
+        });
         let start = ForumCommandStart {
             command_id: record.command_id,
-            status: if pre_open {
-                ForumCommandStatus::Rejected
-            } else {
-                ForumCommandStatus::Pending
-            },
-            should_run: !pre_open,
-            is_new: true,
+            status,
+            should_run: status == ForumCommandStatus::Pending,
+            is_new: existing.is_none(),
         };
+        if existing.is_none() {
+            ledger.push(ledger_row(&record, status, None));
+        }
         self.begun.lock().unwrap().push(record);
         Box::pin(async move { Ok(start) })
     }
@@ -296,12 +360,17 @@ impl ForumReplyStore for FakeReplyStore {
         _post_id: String,
         _lot_code: String,
     ) -> ApplicationFuture<'_, NotifySubscription> {
-        unavailable()
+        if *self.notify_available.lock().unwrap() {
+            return Box::pin(async { Ok(NotifySubscription::Subscribed) });
+        }
+        Box::pin(async {
+            Err(ApplicationError::from(CompetitionTransactionError::SerializationConflict))
+        })
     }
 
     fn finish_command(
         &self,
-        _command_id: Uuid,
+        command_id: Uuid,
         status: String,
         error_code: String,
         _safe_detail: String,
@@ -309,7 +378,39 @@ impl ForumReplyStore for FakeReplyStore {
         if self.bidder.is_none() {
             return unavailable();
         }
+        let final_status = if status == "applied" {
+            ForumCommandStatus::Applied
+        } else {
+            ForumCommandStatus::Rejected
+        };
+        self.close(command_id, final_status, &error_code);
         self.finished.lock().unwrap().push((status, error_code));
+        Box::pin(async { Ok(()) })
+    }
+
+    fn abandon_command(
+        &self,
+        command_id: Uuid,
+        error_code: &'static str,
+    ) -> ApplicationFuture<'_, ForumCommandStatus> {
+        if self.bidder.is_none() {
+            return unavailable();
+        }
+        self.close(command_id, ForumCommandStatus::Rejected, error_code);
+        Box::pin(async { Ok(ForumCommandStatus::Rejected) })
+    }
+
+    fn record_skipped_commands(
+        &self,
+        records: Vec<ForumBidCommandRecord>,
+        error_code: &'static str,
+    ) -> ApplicationFuture<'_, ()> {
+        let mut ledger = self.ledger.lock().unwrap();
+        for record in &records {
+            if ledger.iter().all(|entry| entry.command_id != record.command_id) {
+                ledger.push(ledger_row(record, ForumCommandStatus::Rejected, Some(error_code)));
+            }
+        }
         Box::pin(async { Ok(()) })
     }
 
@@ -321,6 +422,7 @@ impl ForumReplyStore for FakeReplyStore {
         // 原帖已不在本轮读取范围内的 pending 命令：扫描必须以“仍有待重试记录”失败收口。
         let outcomes = if self.pending.contains(&auction_id) {
             vec![ForumCommandOutcome {
+                command_id: Uuid::from_u128(9_000_001),
                 post_id: "9000001".to_owned(),
                 post_number: None,
                 line_number: 1,
@@ -331,7 +433,7 @@ impl ForumReplyStore for FakeReplyStore {
                 safe_detail: None,
             }]
         } else {
-            Vec::new()
+            self.ledger.lock().unwrap().clone()
         };
         Box::pin(async move { Ok(outcomes) })
     }
@@ -341,7 +443,8 @@ impl ForumReplyStore for FakeReplyStore {
         _auction_id: AuctionId,
         _thread_id: String,
     ) -> ApplicationFuture<'_, Option<ForumTopicCursor>> {
-        Box::pin(async { Ok(None) })
+        let cursor = self.cursor.lock().unwrap().clone();
+        Box::pin(async move { Ok(cursor) })
     }
 
     fn earliest_live_lot_deadline(
@@ -489,7 +592,14 @@ struct ReadBehavior {
 #[derive(Default)]
 struct FakeTopicReader {
     behaviors: HashMap<String, ReadBehavior>,
-    user_posts: Vec<AdminForumBidPost>,
+    /// 用例可在两轮之间修改，模拟玩家编辑或删除帖子。
+    user_posts: Arc<Mutex<Vec<AdminForumBidPost>>>,
+    /// 每次读取收到的增量游标。
+    cursors: Arc<Mutex<Vec<Option<ForumTopicCursor>>>>,
+    /// 首帖之后的目录续页数。
+    continuation_pages: usize,
+    /// 目录在 A01 之外还列出的件数。
+    extra_lots: usize,
 }
 
 impl ForumTopicReader for FakeTopicReader {
@@ -503,7 +613,8 @@ impl ForumTopicReader for FakeTopicReader {
             .get(&thread_id)
             .copied()
             .unwrap_or(ReadBehavior { delay: Duration::ZERO, fail: false });
-        let user_posts = self.user_posts.clone();
+        let user_posts = self.user_posts.lock().unwrap().clone();
+        let (continuation_pages, extra_lots) = (self.continuation_pages, self.extra_lots);
         Box::pin(async move {
             tokio::time::sleep(behavior.delay).await;
             if behavior.fail {
@@ -511,6 +622,14 @@ impl ForumTopicReader for FakeTopicReader {
             }
             let auction_id = AuctionId::from_uuid(Uuid::parse_str(&thread_id).unwrap());
             let mut preview = preview(auction_id);
+            let listed = preview.catalog.lots[0].clone();
+            preview.catalog.lots.extend(vec![listed; extra_lots]);
+            for index in 0..continuation_pages {
+                let mut page = preview.posts[index].clone();
+                page.post.id = continuation_post_id(index);
+                page.post.text = forum_catalog_page_marker(auction_id, index + 2);
+                preview.posts.insert(index, page);
+            }
             preview.posts.extend(user_posts);
             Ok(preview)
         })
@@ -521,15 +640,18 @@ impl ForumTopicReader for FakeTopicReader {
         &self,
         world: World,
         thread_id: String,
-        _cursor: Option<ForumTopicCursor>,
+        cursor: Option<ForumTopicCursor>,
         _fixed_through_post_number: u32,
     ) -> ApplicationFuture<'_, ForumTopicScan> {
+        self.cursors.lock().unwrap().push(cursor);
         Box::pin(async move {
             let preview = self.fetch_topic(world, thread_id).await?;
-            let post_numbers = (3..).take(preview.posts.len().saturating_sub(1)).collect();
+            let fixed_posts = self.continuation_pages + 1;
+            let mut numbers = (2..).take(preview.posts.len()).collect::<Vec<_>>();
+            let post_numbers = numbers.split_off(fixed_posts);
             Ok(ForumTopicScan {
                 preview,
-                fixed_post_numbers: vec![2],
+                fixed_post_numbers: numbers,
                 post_numbers,
                 mode: ForumTopicScanMode::Full,
                 page_count: None,
@@ -537,6 +659,10 @@ impl ForumTopicReader for FakeTopicReader {
             })
         })
     }
+}
+
+fn continuation_post_id(index: usize) -> String {
+    (7_100_000 + index).to_string()
 }
 
 fn preview(auction_id: AuctionId) -> AdminForumPreviewResult {
@@ -573,7 +699,7 @@ fn preview(auction_id: AuctionId) -> AdminForumPreviewResult {
     }
 }
 
-/// 渲染结果与已发布正文一致，固定楼层不产生远端写入。
+/// 渲染结果与已发布正文一致，固定楼层不产生远端写入；页数按调用方给出的已发布页数返回。
 struct UnchangedRenderer;
 
 impl ForumRenderer for UnchangedRenderer {
@@ -581,13 +707,17 @@ impl ForumRenderer for UnchangedRenderer {
         &self,
         _snapshot: ForumAuctionSnapshot,
         _equipment_links: Vec<PublicEquipmentGameLink>,
+        published_pages: Option<usize>,
     ) -> Result<ForumRenderedThread, ForumRenderError> {
         Ok(ForumRenderedThread {
             title: TITLE.to_owned(),
             description: String::new(),
             reconciliation_titles: Vec::new(),
             body: CATALOG_BODY.to_owned(),
-            catalog_continuation: Vec::new(),
+            catalog_continuation: vec![
+                ForumRenderedPost { body: CATALOG_BODY.to_owned() };
+                published_pages.unwrap_or(1) - 1
+            ],
         })
     }
 
@@ -749,7 +879,7 @@ fn failing_first_worker() -> (Arc<FakeReplyStore>, Arc<PersistentWorker<PausedCl
             failing.to_string(),
             ReadBehavior { delay: Duration::ZERO, fail: true },
         )]),
-        user_posts: Vec::new(),
+        ..FakeTopicReader::default()
     };
     let worker = reply_worker(store.clone(), reader);
     (store, worker)
@@ -788,7 +918,7 @@ async fn duplicate_claim_keeps_final_cadence_when_another_topic_runs_long() {
             slow.to_string(),
             ReadBehavior { delay: Duration::from_secs(15), fail: false },
         )]),
-        user_posts: Vec::new(),
+        ..FakeTopicReader::default()
     };
     let worker = reply_worker(store.clone(), reader);
 
@@ -854,7 +984,7 @@ async fn final_retry_uses_final_interval_but_write_unknown_keeps_poll_interval()
             unknown.to_string(),
             ReadBehavior { delay: Duration::ZERO, fail: true },
         )]),
-        user_posts: Vec::new(),
+        ..FakeTopicReader::default()
     };
     let worker = reply_worker(store.clone(), reader);
 
@@ -1068,8 +1198,10 @@ async fn forum_start_bids_the_opening_bid_only_on_lots_without_bids() {
             )
             .with_bidder(1_500),
         );
-        let reader =
-            FakeTopicReader { user_posts: vec![start_post()], ..FakeTopicReader::default() };
+        let reader = FakeTopicReader {
+            user_posts: Arc::new(Mutex::new(vec![start_post()])),
+            ..FakeTopicReader::default()
+        };
         let commands = Arc::new(PlannedCommands {
             start_price: BidAmount::from_persisted_positive(1_500).unwrap(),
             current_price: current_price
@@ -1104,7 +1236,10 @@ async fn preview_replies_are_recorded_without_reaching_the_bid_port() {
         .with_bidder(1_500)
         .in_preview(),
     );
-    let reader = FakeTopicReader { user_posts: vec![start_post()], ..FakeTopicReader::default() };
+    let reader = FakeTopicReader {
+        user_posts: Arc::new(Mutex::new(vec![start_post()])),
+        ..FakeTopicReader::default()
+    };
     let commands = Arc::new(PlannedCommands {
         start_price: BidAmount::from_persisted_positive(1_500).unwrap(),
         current_price: None,
@@ -1530,4 +1665,379 @@ async fn write_unknown_proof_via_intent_survives_read_back_failure() {
     let events = round.store.events.lock().unwrap().clone();
     assert_eq!(&events[..3], ["read:7000001", "read:7000002", "clear"]);
     assert_eq!(round.store.persisted(round.auction_id).1, None);
+}
+
+/// 首次出价返回一次序列化冲突（瞬时故障），之后按领域规划器正常裁决。
+struct FlakyCommands {
+    failed_once: Mutex<bool>,
+    healthy: PlannedCommands,
+}
+
+impl CompetitionCommandPort for FlakyCommands {
+    fn place_bid(
+        &self,
+        command: PlaceBidCommand,
+    ) -> ApplicationFuture<'_, CompetitionCommandOutcome> {
+        if !std::mem::replace(&mut *self.failed_once.lock().unwrap(), true) {
+            return Box::pin(async {
+                Err(ApplicationError::from(CompetitionTransactionError::SerializationConflict))
+            });
+        }
+        self.healthy.place_bid(command)
+    }
+
+    fn create_proxy(
+        &self,
+        command: CreateProxyCommand,
+    ) -> ApplicationFuture<'_, CompetitionCommandOutcome> {
+        self.healthy.create_proxy(command)
+    }
+
+    fn lower_proxy(
+        &self,
+        command: LowerProxyCommand,
+    ) -> ApplicationFuture<'_, CompetitionCommandOutcome> {
+        self.healthy.lower_proxy(command)
+    }
+}
+
+/// 固定楼层不变，只记录最近一次系统日志收到的条目。
+struct RecordingRenderer(Arc<Mutex<Vec<ForumSystemLogEntry>>>);
+
+impl ForumRenderer for RecordingRenderer {
+    fn render(
+        &self,
+        snapshot: ForumAuctionSnapshot,
+        equipment_links: Vec<PublicEquipmentGameLink>,
+        published_pages: Option<usize>,
+    ) -> Result<ForumRenderedThread, ForumRenderError> {
+        UnchangedRenderer.render(snapshot, equipment_links, published_pages)
+    }
+
+    fn render_system_log(
+        &self,
+        auction_id: AuctionId,
+        catalog_page_count: usize,
+        processed_through_post_number: usize,
+        entries: Vec<ForumSystemLogEntry>,
+    ) -> Result<ForumRenderedPost, ForumRenderError> {
+        self.0.lock().unwrap().clone_from(&entries);
+        UnchangedRenderer.render_system_log(
+            auction_id,
+            catalog_page_count,
+            processed_through_post_number,
+            entries,
+        )
+    }
+}
+
+const FIRST_REPLY_ID: &str = "7000003";
+const LATER_REPLY_ID: &str = "7000004";
+
+fn reply_with(post_id: &str, lot_code: &str, kind: &str) -> AdminForumBidPost {
+    let mut post = start_post();
+    post.post.id = post_id.to_owned();
+    post.post.text = format!("{lot_code} {kind}");
+    let command = &mut post.commands[0];
+    command.text = post.post.text.clone();
+    command.lot_codes = vec![lot_code.to_owned()];
+    command.kind = kind.to_owned();
+    command.amount = (kind == "bid").then_some(50_000);
+    post
+}
+
+/// 跨多轮扫描同一主题的场景：账本、玩家回帖与系统日志条目都可在两轮之间查看或修改。
+struct ReplyScene {
+    store: Arc<FakeReplyStore>,
+    user_posts: Arc<Mutex<Vec<AdminForumBidPost>>>,
+    cursors: Arc<Mutex<Vec<Option<ForumTopicCursor>>>>,
+    log: Arc<Mutex<Vec<ForumSystemLogEntry>>>,
+    commands: Arc<FlakyCommands>,
+    worker: Arc<PersistentWorker<PausedClock>>,
+}
+
+impl ReplyScene {
+    fn new(topic: ForumReplyTopic, user_posts: Vec<AdminForumBidPost>, bid_fails: bool) -> Self {
+        let store = Arc::new(
+            FakeReplyStore::new(vec![row(topic, base_time())], Vec::new()).with_bidder(50_000),
+        );
+        let reader = FakeTopicReader {
+            user_posts: Arc::new(Mutex::new(user_posts)),
+            ..FakeTopicReader::default()
+        };
+        let user_posts = Arc::clone(&reader.user_posts);
+        let cursors = Arc::clone(&reader.cursors);
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let commands = Arc::new(FlakyCommands {
+            failed_once: Mutex::new(!bid_fails),
+            healthy: PlannedCommands {
+                start_price: BidAmount::new(50_000).unwrap(),
+                current_price: None,
+                amounts: Mutex::new(Vec::new()),
+            },
+        });
+        let ports = Arc::new(InertForumPorts);
+        let runtime = ForumReplyRuntime::new(
+            ForumReplyPorts {
+                store: store.clone(),
+                credential_availability: ports.clone(),
+                reader: Arc::new(reader),
+                writer: ports.clone(),
+                renderer: Arc::new(RecordingRenderer(log.clone())),
+                equipment_links: ports,
+                commands: commands.clone(),
+            },
+            10,
+            Duration::from_secs(60),
+            None,
+        )
+        .unwrap();
+        let clock = Arc::new(PausedClock::new(base_time()));
+        let worker = Arc::new(PersistentWorker { forum_reply: Some(runtime), ..worker(clock) });
+        Self { store, user_posts, cursors, log, commands, worker }
+    }
+
+    /// 首轮扫描后 #3 的出价遇序列化冲突，留下 pending 账本行。
+    async fn with_pending_bid(later_lot: &str) -> Self {
+        let scene = Self::new(
+            topic(AuctionId::new(), ForumReplyPhase::Normal),
+            vec![
+                reply_with(FIRST_REPLY_ID, "A01", "bid"),
+                reply_with(LATER_REPLY_ID, later_lot, "bid"),
+            ],
+            true,
+        );
+        *scene.store.lot_codes.lock().unwrap() = vec!["A01".to_owned(), "B02".to_owned()];
+        assert!(!scene.scan().await, "首轮应因可重试错误失败");
+        assert_eq!(scene.outcome(FIRST_REPLY_ID), Some((ForumCommandStatus::Pending, None)));
+        assert_eq!(scene.outcome(LATER_REPLY_ID), None);
+        scene
+    }
+
+    /// 跑一轮并前进到下一次扫描；返回本轮是否成功。
+    async fn scan(&self) -> bool {
+        let succeeded = run_reply_cycle(&self.worker).await.result.is_ok();
+        tokio::time::sleep(POLL_INTERVAL).await;
+        succeeded
+    }
+
+    fn outcome(&self, post_id: &str) -> Option<(ForumCommandStatus, Option<String>)> {
+        let ledger = self.store.ledger.lock().unwrap();
+        ledger
+            .iter()
+            .find(|entry| entry.post_id == post_id)
+            .map(|entry| (entry.status, entry.error_code.clone()))
+    }
+
+    fn logged(&self) -> Vec<(usize, String)> {
+        let log = self.log.lock().unwrap();
+        log.iter().map(|entry| (entry.post_number, entry.code.clone())).collect()
+    }
+
+    fn bids(&self) -> Vec<i64> {
+        self.commands.healthy.amounts.lock().unwrap().clone()
+    }
+
+    fn assert_abandoned_and_later_reply_applied(&self) {
+        assert_eq!(
+            self.outcome(FIRST_REPLY_ID),
+            Some((ForumCommandStatus::Rejected, Some("command_abandoned".to_owned())))
+        );
+        assert_eq!(self.outcome(LATER_REPLY_ID), Some((ForumCommandStatus::Applied, None)));
+        assert_eq!(self.bids(), [50_000], "被放弃的命令不得再到达竞价端口");
+        assert!(self.logged().contains(&(3, "command_abandoned".to_owned())));
+    }
+}
+
+/// 对照：原帖仍可执行的 pending 命令按同一身份重试成功，不会被放弃。
+#[tokio::test(start_paused = true)]
+async fn pending_command_is_retried_while_its_reply_is_still_runnable() {
+    let scene = ReplyScene::with_pending_bid("B02").await;
+
+    assert!(scene.scan().await);
+
+    assert_eq!(scene.outcome(FIRST_REPLY_ID), Some((ForumCommandStatus::Applied, None)));
+    assert_eq!(scene.outcome(LATER_REPLY_ID), Some((ForumCommandStatus::Applied, None)));
+    assert_eq!(scene.bids(), [50_000, 50_000]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn pending_command_of_edited_reply_is_abandoned_and_later_replies_continue() {
+    let scene = ReplyScene::with_pending_bid("A01").await;
+    {
+        let mut posts = scene.user_posts.lock().unwrap();
+        posts[0].post.edited = true;
+        posts[0].ignored = true;
+        posts[0].commands.clear();
+    }
+
+    assert!(scene.scan().await);
+
+    scene.assert_abandoned_and_later_reply_applied();
+}
+
+#[tokio::test(start_paused = true)]
+async fn pending_command_of_deleted_reply_is_abandoned_after_a_full_read() {
+    let scene = ReplyScene::with_pending_bid("A01").await;
+    scene.user_posts.lock().unwrap().remove(0);
+    *scene.store.cursor.lock().unwrap() =
+        Some(ForumTopicCursor { post_id: FIRST_REPLY_ID.to_owned(), post_number: 3 });
+
+    assert!(scene.scan().await);
+
+    scene.assert_abandoned_and_later_reply_applied();
+    assert_eq!(*scene.cursors.lock().unwrap(), [None, None], "删帖只能由完整读取证明");
+}
+
+#[tokio::test(start_paused = true)]
+async fn pending_command_of_removed_lot_is_abandoned_and_later_replies_continue() {
+    let scene = ReplyScene::with_pending_bid("B02").await;
+    scene.store.lot_codes.lock().unwrap().retain(|code| code != "A01");
+
+    assert!(scene.scan().await);
+
+    scene.assert_abandoned_and_later_reply_applied();
+}
+
+/// 场次停止接收后 pending 不再阻断终态刷新；之后的回帖仍不得登记或出价。
+#[tokio::test(start_paused = true)]
+async fn pending_command_is_abandoned_once_the_auction_stops_accepting_replies() {
+    let scene = ReplyScene::with_pending_bid("B02").await;
+    *scene.store.intake.lock().unwrap() = ForumReplyIntake::Closed;
+
+    assert!(scene.scan().await);
+
+    assert_eq!(
+        scene.outcome(FIRST_REPLY_ID),
+        Some((ForumCommandStatus::Rejected, Some("command_abandoned".to_owned())))
+    );
+    assert_eq!(scene.outcome(LATER_REPLY_ID), None);
+    assert!(scene.bids().is_empty());
+}
+
+/// 玩家已被告知“身份不可用、已跳过”，按提示重新回帖后只有新回帖生效，旧楼层不会补执行。
+#[tokio::test(start_paused = true)]
+async fn reply_skipped_for_identity_is_never_executed_after_the_identity_recovers() {
+    let scene = ReplyScene::new(
+        topic(AuctionId::new(), ForumReplyPhase::Normal),
+        vec![reply_with(FIRST_REPLY_ID, "A01", "bid")],
+        false,
+    );
+    *scene.store.identity_rejected.lock().unwrap() = true;
+    assert!(scene.scan().await);
+    let skipped = Some((ForumCommandStatus::Rejected, Some("identity_unavailable".to_owned())));
+    assert_eq!(scene.outcome(FIRST_REPLY_ID), skipped);
+    assert_eq!(scene.logged(), [(3, "identity_unavailable".to_owned())]);
+
+    *scene.store.identity_rejected.lock().unwrap() = false;
+    scene.user_posts.lock().unwrap().push(reply_with(LATER_REPLY_ID, "A01", "bid"));
+    assert!(scene.scan().await);
+
+    assert_eq!(scene.outcome(FIRST_REPLY_ID), skipped);
+    assert_eq!(scene.outcome(LATER_REPLY_ID), Some((ForumCommandStatus::Applied, None)));
+    assert_eq!(scene.bids(), [50_000], "只有重新回帖的一口价生效");
+    assert!(scene.logged().contains(&(3, "identity_unavailable".to_owned())));
+}
+
+/// 映射之外的 lot 与 `cancel` 行也只提示一次结果：前者落账本，恢复映射后不补执行。
+/// 场次结束后的刷新完整读取全部分页，两种提示都还在，停止接收后才出现的回帖不展示。
+#[tokio::test(start_paused = true)]
+async fn skipped_reply_notices_survive_the_terminal_refresh() {
+    let mut published = topic(AuctionId::new(), ForumReplyPhase::Normal);
+    published.processed_through_post_number = 4;
+    let auction_id = published.auction_id;
+    let scene = ReplyScene::new(
+        published,
+        vec![reply_with(FIRST_REPLY_ID, "B02", "bid"), reply_with(LATER_REPLY_ID, "A01", "cancel")],
+        false,
+    );
+    let notices =
+        [(4, "admin_command_not_supported".to_owned()), (3, "lot_mapping_missing".to_owned())];
+    assert!(scene.scan().await);
+    assert_eq!(scene.logged(), notices);
+
+    *scene.store.cursor.lock().unwrap() =
+        Some(ForumTopicCursor { post_id: LATER_REPLY_ID.to_owned(), post_number: 4 });
+    scene.store.lot_codes.lock().unwrap().push("B02".to_owned());
+    assert!(scene.scan().await);
+    assert!(scene.bids().is_empty());
+
+    *scene.store.intake.lock().unwrap() = ForumReplyIntake::Closed;
+    scene.store.update(auction_id, |row| row.topic.reply_phase = ForumReplyPhase::Unknown);
+    scene.user_posts.lock().unwrap().push(reply_with("7000005", "A01", "cancel"));
+    assert!(scene.scan().await);
+
+    assert_eq!(scene.logged(), notices);
+    let cursors = scene.cursors.lock().unwrap();
+    assert!(cursors[1].is_some(), "进行中按游标增量读取");
+    assert_eq!(cursors[2], None, "结束后完整读取");
+}
+
+/// 件数变化后按已发布页数刷新：只剩一件的两页目录仍能完成一轮，件数超出两页容量时失败关闭。
+#[tokio::test(start_paused = true)]
+async fn refresh_keeps_the_published_page_count_when_the_lot_count_changes() {
+    for (extra_lots, accepted) in [(0, true), (299, true), (300, false)] {
+        let auction_id = AuctionId::new();
+        let mut published = topic(auction_id, ForumReplyPhase::Normal);
+        published.catalog_continuation = vec![ForumCatalogPage {
+            post_id: continuation_post_id(0),
+            body: CATALOG_BODY.to_owned(),
+        }];
+        published.processed_through_post_number = 3;
+        let store = Arc::new(FakeReplyStore::new(vec![row(published, base_time())], Vec::new()));
+        let reader =
+            FakeTopicReader { continuation_pages: 1, extra_lots, ..FakeTopicReader::default() };
+        let worker = reply_worker(store.clone(), reader);
+
+        let outcome = run_reply_cycle(&worker).await;
+
+        assert_eq!(outcome.result.is_ok(), accepted, "额外件数 {extra_lots}");
+        assert_eq!(store.persisted(auction_id).1.is_none(), accepted);
+    }
+}
+
+/// 已收口的命令不再逐条重放，同一行重复的 lot 代码只处理一次，刷屏回帖不会每轮耗尽处理时限。
+#[tokio::test(start_paused = true)]
+async fn closed_commands_are_not_replayed_on_later_scans() {
+    let mut repeated = reply_with(FIRST_REPLY_ID, "A01", "bid");
+    repeated.commands[0].lot_codes = vec!["A01".to_owned(); 3];
+    let mut rejected = reply_with(LATER_REPLY_ID, "A01", "bid");
+    rejected.commands[0].amount = Some(1_000);
+    let scene = ReplyScene::new(
+        topic(AuctionId::new(), ForumReplyPhase::Normal),
+        vec![repeated, rejected],
+        false,
+    );
+
+    for _ in 0..2 {
+        assert!(scene.scan().await);
+        assert_eq!(scene.bids(), [50_000, 1_000]);
+        assert_eq!(scene.store.begun.lock().unwrap().len(), 2);
+    }
+    assert_eq!(scene.outcome(FIRST_REPLY_ID), Some((ForumCommandStatus::Applied, None)));
+    assert_eq!(scene.outcome(LATER_REPLY_ID).unwrap().0, ForumCommandStatus::Rejected);
+}
+
+/// 出价已应用但附带的订阅没有收口时仍要重放，补上订阅后才不再处理。
+#[tokio::test(start_paused = true)]
+async fn applied_bid_is_replayed_until_its_notify_is_closed() {
+    let mut post = reply_with(FIRST_REPLY_ID, "A01", "bid");
+    post.commands[0].notify = Some("both".to_owned());
+    let scene =
+        ReplyScene::new(topic(AuctionId::new(), ForumReplyPhase::Normal), vec![post], false);
+    let statuses = || {
+        let ledger = scene.store.ledger.lock().unwrap();
+        ledger.iter().map(|entry| (entry.command_kind.clone(), entry.status)).collect::<Vec<_>>()
+    };
+    assert!(!scene.scan().await);
+    let bid = ("bid".to_owned(), ForumCommandStatus::Applied);
+    assert_eq!(statuses(), [bid.clone(), ("notify".to_owned(), ForumCommandStatus::Pending)]);
+
+    *scene.store.notify_available.lock().unwrap() = true;
+    assert!(scene.scan().await);
+    assert_eq!(statuses(), [bid, ("notify".to_owned(), ForumCommandStatus::Applied)]);
+
+    let begun = scene.store.begun.lock().unwrap().len();
+    assert!(scene.scan().await);
+    assert_eq!(scene.store.begun.lock().unwrap().len(), begun);
 }
