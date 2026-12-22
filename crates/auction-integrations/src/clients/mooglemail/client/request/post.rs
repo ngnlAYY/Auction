@@ -8,8 +8,8 @@ use reqwest::{StatusCode, header};
 
 use super::super::reads::WriteBarrier;
 use super::super::security::{
-    is_hentaiverse_battle_response, is_html_content_type, is_session_expired,
-    is_state_lock_limited, post_allowed,
+    exceeds_transfer_contract, is_hentaiverse_battle_response, is_hentaiverse_login_response,
+    is_html_content_type, is_state_lock_limited, post_allowed,
 };
 use super::super::{MoogleMailClient, USER_AGENT};
 use super::body::DiagnosticResponse;
@@ -254,17 +254,7 @@ impl MoogleMailClient {
             if response.url().as_str() != target.url.as_str() {
                 return Err(self.write_unknown(operation, target.world));
             }
-            if response
-                .headers()
-                .get(header::CONTENT_ENCODING)
-                .and_then(|value| value.to_str().ok())
-                .is_some_and(|value| {
-                    !value.trim().is_empty() && !value.eq_ignore_ascii_case("identity")
-                })
-                || response
-                    .content_length()
-                    .is_some_and(|length| length > self.maximum_response_bytes as u64)
-            {
+            if exceeds_transfer_contract(&response, self.maximum_response_bytes) {
                 return Err(self.write_unknown(operation, target.world));
             }
             let status = response.status();
@@ -312,7 +302,7 @@ impl MoogleMailClient {
                     },
                 );
             }
-            if is_session_expired(status, location.as_ref(), body) {
+            if is_hentaiverse_login_response(status, location.as_ref(), body) {
                 return Err(MoogleMailError::after_write(
                     operation,
                     target.world,

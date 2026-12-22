@@ -2,7 +2,7 @@
 
 use auction_application::core::diagnostics::{DiagnosticContext, SafeErrorKind, diagnostic_world};
 use auction_time::Timestamp;
-use scraper::ElementRef;
+use scraper::{ElementRef, Html};
 use sha2::{Digest, Sha256};
 
 use super::MAX_MESSAGE_TEXT_BYTES;
@@ -233,6 +233,27 @@ pub(crate) fn optional_unique_element<'a>(
         return Err(protocol(operation, world));
     }
     Ok(Some(element))
+}
+
+/// 详情页公共框架：全页唯一的邮件外壳、邮件表单与附件区，且后两者位于外壳内。
+/// 返回顺序为外壳、表单、附件区；任一缺失、重复或错位都是协议漂移。
+pub(crate) fn mail_frame(
+    document: &Html,
+    operation: MoogleMailOperation,
+    world: MoogleMailWorld,
+) -> Result<(ElementRef<'_>, ElementRef<'_>, ElementRef<'_>), MoogleMailError> {
+    let envelope_selector = read_selector!("#mmail_outer", operation, world)?;
+    let form_selector = read_selector!("form#mailform", operation, world)?;
+    let panes_selector = read_selector!("#mmail_attachpanes", operation, world)?;
+    let envelope = unique_element(document.select(envelope_selector), operation, world)?;
+    let form = unique_element(document.select(form_selector), operation, world)?;
+    let panes = unique_element(document.select(panes_selector), operation, world)?;
+    if envelope.select(form_selector).take(2).count() != 1
+        || envelope.select(panes_selector).take(2).count() != 1
+    {
+        return Err(protocol(operation, world));
+    }
+    Ok((envelope, form, panes))
 }
 
 /// 解码 HentaiVerse 固定标签使用的受限 CSS 字形结构。

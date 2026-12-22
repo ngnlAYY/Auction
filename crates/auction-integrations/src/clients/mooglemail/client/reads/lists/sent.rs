@@ -1,14 +1,14 @@
 //! Sent 列表的完整扫描、增量前缀与严格前缀；前缀按分钟降序与唯一锚点校验。
 
+use std::collections::HashSet;
 use std::sync::Arc;
-use std::{collections::HashSet, mem::size_of};
 
 use auction_application::mail::{MailScanAnchor, MailScanReason};
 use auction_time::Timestamp;
 
 use super::super::MoogleMailReadRound;
 use super::super::scope::read_unavailable;
-use super::{ListBytes, MoogleMailSentList, MoogleMailSentPrefix, validate_pages};
+use super::{ListBytes, MoogleMailSentList, MoogleMailSentPrefix, payload_bytes, validate_pages};
 use crate::clients::mooglemail::client::MoogleMailClient;
 use crate::clients::mooglemail::parser::{MoogleMailParser, MoogleMailSentSummary};
 use crate::clients::mooglemail::{
@@ -164,22 +164,13 @@ impl MoogleMailClient {
                         )
                         .await?;
                     let previous_capacity = summaries.capacity();
-                    let payload_bytes = parsed
-                        .summaries
-                        .iter()
-                        .map(|summary| {
-                            summary.external_mail_id.capacity()
-                                + summary.recipient.capacity()
-                                + summary.subject.capacity()
-                        })
-                        .sum::<usize>();
+                    let payload = payload_bytes(&parsed.summaries);
                     summaries.extend(parsed.summaries);
                     // 逐页计费，不能先积累整箱摘要后才检查内存上限。
-                    bytes.reserve(
+                    bytes.reserve_rows::<MoogleMailSentSummary>(
                         self,
-                        payload_bytes
-                            + (summaries.capacity() - previous_capacity)
-                                * size_of::<MoogleMailSentSummary>(),
+                        payload,
+                        summaries.capacity() - previous_capacity,
                         world,
                     )?;
                     pages_scanned += 1;
@@ -234,15 +225,7 @@ impl MoogleMailClient {
                 )
                 .await?;
             let previous_capacity = summaries.capacity();
-            let payload_bytes = parsed
-                .summaries
-                .iter()
-                .map(|summary| {
-                    summary.external_mail_id.capacity()
-                        + summary.recipient.capacity()
-                        + summary.subject.capacity()
-                })
-                .sum::<usize>();
+            let payload = payload_bytes(&parsed.summaries);
             let mut stopped = false;
             for summary in parsed.summaries {
                 if boundary.is_some_and(|stop_at| summary.sent_at < stop_at) {
@@ -255,11 +238,10 @@ impl MoogleMailClient {
                 }
                 summaries.push(summary);
             }
-            bytes.reserve(
+            bytes.reserve_rows::<MoogleMailSentSummary>(
                 self,
-                payload_bytes
-                    + (summaries.capacity() - previous_capacity)
-                        * size_of::<MoogleMailSentSummary>(),
+                payload,
+                summaries.capacity() - previous_capacity,
                 world,
             )?;
             if stopped {
@@ -310,15 +292,7 @@ impl MoogleMailClient {
                 )
                 .await?;
             let previous_capacity = summaries.capacity();
-            let payload_bytes = parsed
-                .summaries
-                .iter()
-                .map(|summary| {
-                    summary.external_mail_id.capacity()
-                        + summary.recipient.capacity()
-                        + summary.subject.capacity()
-                })
-                .sum::<usize>();
+            let payload = payload_bytes(&parsed.summaries);
             for summary in parsed.summaries {
                 scan.observe(&summary.external_mail_id, summary.sent_at)
                     .map_err(|reason| SentPrefixFailure::premise(world, reason))?;
@@ -327,11 +301,10 @@ impl MoogleMailClient {
                     summaries.push(summary);
                 }
             }
-            bytes.reserve(
+            bytes.reserve_rows::<MoogleMailSentSummary>(
                 self,
-                payload_bytes
-                    + (summaries.capacity() - previous_capacity)
-                        * size_of::<MoogleMailSentSummary>(),
+                payload,
+                summaries.capacity() - previous_capacity,
                 world,
             )?;
             if scan.anchor_found {

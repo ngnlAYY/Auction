@@ -1,6 +1,7 @@
 //! 三种真实邮箱列表的有界完整扫描；列表身份与页数一起缓存，缺页不会伪装为完整。
 
 use std::collections::HashMap;
+use std::mem::size_of;
 use std::sync::{Arc, Mutex as StdMutex};
 
 use auction_time::Timestamp;
@@ -24,10 +25,32 @@ const INCOMING_SCAN_SEGMENT_PAGES: usize = 4;
 
 type ListCell<T> = Arc<OnceCell<Arc<T>>>;
 
+/// 计入字节预算的列表摘要行。
+pub(super) trait ListRow {
+    /// 行内字符串实际持有的堆字节数。
+    fn heap_bytes(&self) -> usize;
+}
+
+impl ListRow for MoogleMailSummary {
+    fn heap_bytes(&self) -> usize {
+        self.external_mail_id.capacity() + self.sender.capacity() + self.subject.capacity()
+    }
+}
+
+impl ListRow for MoogleMailSentSummary {
+    fn heap_bytes(&self) -> usize {
+        self.external_mail_id.capacity() + self.recipient.capacity() + self.subject.capacity()
+    }
+}
+
+/// 一批摘要行的字符串载荷字节数。
+pub(super) fn payload_bytes<T: ListRow>(rows: &[T]) -> usize {
+    rows.iter().map(ListRow::heap_bytes).sum()
+}
+
 /// 列表扫描持有的字节预算凭证。
 ///
-/// 以 0 字节起步：Tokio 信号量把 `try_acquire_many_owned(0)` 判为 `InvalidPermits`，
-/// 空或零字节页不能直接申请配额；只有真正计入的字节才占用与合并凭证。
+/// 以 0 字节起步：0 字节不必申请配额，只有真正计入的字节才占用与合并凭证。
 #[derive(Default)]
 pub(super) struct ListBytes {
     permit: Option<OwnedSemaphorePermit>,
@@ -53,6 +76,17 @@ impl ListBytes {
             None => permit,
         });
         Ok(())
+    }
+
+    /// 计入一页保留下来的行：字符串载荷加结果数组本次新增的容量。
+    pub(super) fn reserve_rows<T: ListRow>(
+        &mut self,
+        client: &MoogleMailClient,
+        payload: usize,
+        grown: usize,
+        world: MoogleMailWorld,
+    ) -> Result<(), MoogleMailError> {
+        self.reserve(client, payload + grown * size_of::<T>(), world)
     }
 }
 

@@ -16,15 +16,7 @@ use super::{
 };
 use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
 
-#[cfg(unix)]
 mod unix;
-#[cfg(not(unix))]
-mod unsupported;
-
-#[cfg(unix)]
-use unix as platform;
-#[cfg(not(unix))]
-use unsupported as platform;
 
 const MAX_HEADER_BYTES: usize = 8 * 1024;
 const MAX_CIPHERTEXT_BYTES: usize = payload::MAX_PAYLOAD + 12 + 16;
@@ -136,7 +128,7 @@ pub fn retention_snapshot(
     now: SystemTime,
 ) -> Result<MailDiagnosticRetentionSnapshot, MailDiagnosticError> {
     validate_retention_parameters(directory, retention, hold)?;
-    platform::retention_snapshot(directory, retention, hold, now)
+    unix::retention_snapshot(directory, retention, hold, now)
 }
 
 /// 按政策 v2 删除普通过期证据文件，最多 `max_files` 个、累计不超过 `max_bytes` 字节。
@@ -154,7 +146,7 @@ pub fn purge_ordinary_expired(
     if max_files > MAX_PURGE_FILES {
         return Err(MailDiagnosticError::InvalidContext);
     }
-    platform::purge_ordinary_expired(directory, retention, hold, now, max_files, max_bytes)
+    unix::purge_ordinary_expired(directory, retention, hold, now, max_files, max_bytes)
 }
 
 /// 结果未知证据的公开失败码；与 `MailDiagnosticOutcome::failure_code` 的闭集一致。
@@ -256,7 +248,7 @@ pub(super) fn persist(
     if encoded.len() > MAX_FILE_BYTES || encoded.len() as u64 > config.maximum_total_bytes {
         return Err(MailDiagnosticError::Capacity);
     }
-    platform::persist(config, header.evidence_id, encoded.as_bytes())
+    unix::persist(config, header.evidence_id, encoded.as_bytes())
 }
 
 pub(super) fn read(
@@ -267,7 +259,7 @@ pub(super) fn read(
     if id.is_nil() {
         return Err(MailDiagnosticError::InvalidContext);
     }
-    let encoded = platform::read(config, id)?;
+    let encoded = unix::read(config, id)?;
     let split = encoded
         .iter()
         .position(|byte| *byte == b'\n')
@@ -287,7 +279,7 @@ pub(super) fn read(
 }
 
 pub(super) fn write_private_export(output: &Path, bytes: &[u8]) -> Result<(), MailDiagnosticError> {
-    platform::write_private_export(output, bytes)
+    unix::write_private_export(output, bytes)
 }
 
 #[cfg(test)]

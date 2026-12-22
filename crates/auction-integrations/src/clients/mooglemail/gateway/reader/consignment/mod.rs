@@ -13,7 +13,6 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use super::super::credentials::MoogleMailCredentialSession;
-use super::inbox::{ConsignmentReadClassification, classify_consignment_read_error};
 use crate::clients::mooglemail::MoogleMailOperation;
 use crate::clients::mooglemail::MoogleMailTarget;
 use crate::clients::mooglemail::MoogleMailWorld;
@@ -304,14 +303,28 @@ pub(super) fn pending_from_error(
     ConsignmentReadOutcome::Pending(pending_reason(error))
 }
 
+/// 把远端读取错误归入寄售闭集：读取失败一律保留 pending 重读，不得变成普通空信。
+/// 逐类列出、不设通配臂：新增错误类别必须在此显式归类。
 pub(super) fn pending_reason(
     error: crate::clients::mooglemail::MoogleMailError,
 ) -> ConsignmentReadPending {
-    match classify_consignment_read_error(error) {
-        ConsignmentReadClassification::Pending(reason) => reason,
-        ConsignmentReadClassification::ObservedUnclear => {
-            ConsignmentReadPending::TransientReadUnavailable
-        }
+    use crate::clients::mooglemail::MoogleMailErrorCategory as Category;
+    match error.category {
+        Category::RateLimited => ConsignmentReadPending::RateLimited,
+        Category::AccountBusy => ConsignmentReadPending::AccountBusy,
+        Category::SessionExpired
+        | Category::CredentialUnavailable
+        | Category::RemoteTemporary
+        | Category::SentScanPageLimit
+        | Category::SentScanTimeout
+        | Category::PersistenceUnavailable
+        | Category::Configuration
+        | Category::ResponseTooLarge
+        | Category::ProtocolDrift
+        | Category::IdentityMismatch
+        | Category::IdentityUnproven
+        | Category::NotObserved
+        | Category::WriteUnknown => ConsignmentReadPending::TransientReadUnavailable,
     }
 }
 
@@ -331,4 +344,53 @@ pub(super) fn remote_observation_id(
 fn write_text(output: &mut Vec<u8>, value: &str) {
     output.extend_from_slice(&u64::try_from(value.len()).unwrap_or(u64::MAX).to_be_bytes());
     output.extend_from_slice(value.as_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ConsignmentReadPending, pending_reason};
+    use crate::clients::mooglemail::{
+        MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation, MoogleMailWorld,
+    };
+
+    fn reason(category: MoogleMailErrorCategory) -> ConsignmentReadPending {
+        pending_reason(MoogleMailError::terminal(
+            MoogleMailOperation::Detail,
+            MoogleMailWorld::Main,
+            category,
+        ))
+    }
+
+    #[test]
+    fn consignment_read_error_classification_covers_every_category() {
+        assert_eq!(
+            reason(MoogleMailErrorCategory::RateLimited),
+            ConsignmentReadPending::RateLimited
+        );
+        assert_eq!(
+            reason(MoogleMailErrorCategory::AccountBusy),
+            ConsignmentReadPending::AccountBusy
+        );
+        for category in [
+            MoogleMailErrorCategory::SessionExpired,
+            MoogleMailErrorCategory::CredentialUnavailable,
+            MoogleMailErrorCategory::RemoteTemporary,
+            MoogleMailErrorCategory::SentScanPageLimit,
+            MoogleMailErrorCategory::SentScanTimeout,
+            MoogleMailErrorCategory::PersistenceUnavailable,
+            MoogleMailErrorCategory::Configuration,
+            MoogleMailErrorCategory::ResponseTooLarge,
+            MoogleMailErrorCategory::ProtocolDrift,
+            MoogleMailErrorCategory::IdentityMismatch,
+            MoogleMailErrorCategory::IdentityUnproven,
+            MoogleMailErrorCategory::NotObserved,
+            MoogleMailErrorCategory::WriteUnknown,
+        ] {
+            assert_eq!(
+                reason(category),
+                ConsignmentReadPending::TransientReadUnavailable,
+                "{category:?}"
+            );
+        }
+    }
 }

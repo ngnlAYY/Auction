@@ -1,7 +1,7 @@
 //! 基线之外候选的完整身份、正文与资产证明；候选枚举由 baseline owner 负责。
 
 use auction_application::core::diagnostics::{DiagnosticContext, SafeErrorKind, diagnostic_world};
-use auction_application::mail::mail_recipient_is_list_projection;
+use auction_application::mail::{MailScanStream, mail_recipient_is_list_projection};
 use tokio::time::{Instant, timeout_at};
 
 use super::baseline::MoogleMailSentBaseline;
@@ -88,9 +88,10 @@ impl MoogleMailSender {
         if let Some(summary) =
             candidates.summaries().iter().find(|summary| summary.external_mail_id == verified)
         {
-            self.remember_sent_scan(
+            self.remember_scan(
                 cookie,
                 world,
+                MailScanStream::Sent,
                 Some(auction_application::mail::MailScanWatermark {
                     mail_id: verified.clone(),
                     observed_at: summary.sent_at,

@@ -90,43 +90,10 @@ impl MoogleMailDeliveryTransport {
             );
             return PlainNoticeOutcome::NotSent { retryable: false };
         }
-        // 与 delivery 可用性闸门同口径：凭据缺失或账号忙熔断时不排队取锁、不发网络。
-        if !self.credentials.available(world) || !self.client.permits_write(world) {
+        let Some(mut prepared) =
+            self.prepare_within(world, deadline, PREPARE_BUDGET, "纯文本通知").await
+        else {
             return PlainNoticeOutcome::NotSent { retryable: true };
-        }
-        if Instant::now() >= deadline {
-            tracing::warn!(
-                world = world.as_str(),
-                code = "prepare_timeout",
-                "纯文本通知写前准备前已达租约截止，未发出"
-            );
-            return PlainNoticeOutcome::NotSent { retryable: true };
-        }
-        let prepare_deadline = deadline.min(Instant::now() + PREPARE_BUDGET);
-        let mut prepared = match tokio::time::timeout_at(
-            prepare_deadline,
-            self.prepare_credentials(world),
-        )
-        .await
-        {
-            Ok(Ok(prepared)) => prepared,
-            Ok(Err(error)) => {
-                tracing::warn!(
-                    world = world.as_str(),
-                    code = error.failure_code.as_str(),
-                    "纯文本通知写前准备失败，未发出"
-                );
-                return PlainNoticeOutcome::NotSent { retryable: true };
-            }
-            Err(elapsed) => {
-                tracing::warn!(
-                    world = world.as_str(),
-                    code = "prepare_timeout",
-                    error = %elapsed,
-                    "纯文本通知写前准备超时，未发出"
-                );
-                return PlainNoticeOutcome::NotSent { retryable: true };
-            }
         };
         if Instant::now() >= deadline {
             tracing::warn!(

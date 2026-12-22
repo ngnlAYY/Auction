@@ -6,8 +6,9 @@ use super::{
     MoogleMailSender, MoogleMailSentBaseline,
 };
 use crate::clients::mooglemail::{
-    MoogleMailCookie, MoogleMailError, MoogleMailErrorCategory, MoogleMailForm,
-    MoogleMailOperation, MoogleMailSendResponseFailure, MoogleMailWorld,
+    MoogleMailComposeState, MoogleMailCookie, MoogleMailError, MoogleMailErrorCategory,
+    MoogleMailForm, MoogleMailOperation, MoogleMailSendResponseFailure, MoogleMailTarget,
+    MoogleMailWorld,
 };
 use crate::safe_diagnostics;
 
@@ -94,6 +95,38 @@ impl MoogleMailSender {
         outcome
     }
 
+    /// 提交一次资产暂存表单，并按累计应有的装备与 COD 证明暂存结果（`cod` 非零即 COD 步骤）。
+    async fn stage_asset(
+        &self,
+        (compose, cookie): (&MoogleMailTarget, &MoogleMailCookie),
+        form: MoogleMailForm,
+        request: &MoogleMailSendRequest,
+        equipment_ids: &[String],
+        cod: i64,
+        write_started: &mut bool,
+    ) -> Result<MoogleMailComposeState, MoogleMailError> {
+        let operation =
+            if cod > 0 { MoogleMailOperation::AttachCod } else { MoogleMailOperation::AttachAdd };
+        let response = self.client.post(compose, cookie, form).await?;
+        // 后续请求即使尚未发出，已暂存的资产也不能作为未写入处理。
+        *write_started = true;
+        self.client
+            .diagnose_parse(
+                compose,
+                &response,
+                self.parser.prove_staged_compose(
+                    &response,
+                    request.world,
+                    &request.message,
+                    request.credits,
+                    equipment_ids,
+                    cod,
+                ),
+            )
+            .await
+            .map_err(|error| staged_proof_error(error, operation))
+    }
+
     /// 执行装备准备、compose 附件/COD 分步写入并证明最终发送结果。
     /// 任何一次 POST 成功但后续页面无法证明的情况都会返回 write_unknown；调用方不得把
     /// 该结果自动重试为第二次远程写入。
@@ -166,6 +199,7 @@ impl MoogleMailSender {
             state = self.client.diagnose_parse(&compose, &refreshed, parsed).await?;
         }
 
+        let page = (&compose, cookie);
         if request.credits > 0 {
             let form =
                 MoogleMailForm::attach_credits(state.token(), &request.message, request.credits)
@@ -180,25 +214,7 @@ impl MoogleMailSender {
                             )
                         },
                     ))?;
-            let response = self.client.post(&compose, cookie, form).await?;
-            // 后续请求即使尚未发出，已暂存的资产也不能作为未写入处理。
-            *write_started = true;
-            state = self
-                .client
-                .diagnose_parse(
-                    &compose,
-                    &response,
-                    self.parser.prove_staged_compose(
-                        &response,
-                        request.world,
-                        &request.message,
-                        request.credits,
-                        &[],
-                        0,
-                    ),
-                )
-                .await
-                .map_err(|error| staged_proof_error(error, MoogleMailOperation::AttachAdd))?;
+            state = self.stage_asset(page, form, request, &[], 0, write_started).await?;
         }
 
         for (index, equipment_id) in request.equipment_ids.iter().enumerate() {
@@ -210,24 +226,8 @@ impl MoogleMailSender {
                         request.world.as_str(),
                         || write_unknown(request.world, MoogleMailOperation::AttachAdd),
                     ))?;
-            let response = self.client.post(&compose, cookie, form).await?;
-            *write_started = true;
-            state = self
-                .client
-                .diagnose_parse(
-                    &compose,
-                    &response,
-                    self.parser.prove_staged_compose(
-                        &response,
-                        request.world,
-                        &request.message,
-                        request.credits,
-                        &request.equipment_ids[..=index],
-                        0,
-                    ),
-                )
-                .await
-                .map_err(|error| staged_proof_error(error, MoogleMailOperation::AttachAdd))?;
+            let staged = &request.equipment_ids[..=index];
+            state = self.stage_asset(page, form, request, staged, 0, write_started).await?;
         }
 
         if request.cod > 0 {
@@ -238,24 +238,9 @@ impl MoogleMailSender {
                     request.world.as_str(),
                     || write_unknown(request.world, MoogleMailOperation::AttachCod),
                 ))?;
-            let response = self.client.post(&compose, cookie, form).await?;
-            *write_started = true;
-            state = self
-                .client
-                .diagnose_parse(
-                    &compose,
-                    &response,
-                    self.parser.prove_staged_compose(
-                        &response,
-                        request.world,
-                        &request.message,
-                        request.credits,
-                        &request.equipment_ids,
-                        request.cod,
-                    ),
-                )
-                .await
-                .map_err(|error| staged_proof_error(error, MoogleMailOperation::AttachCod))?;
+            let staged = &request.equipment_ids;
+            state =
+                self.stage_asset(page, form, request, staged, request.cod, write_started).await?;
         }
 
         let assets_staged =

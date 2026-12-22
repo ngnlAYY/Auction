@@ -142,9 +142,7 @@ impl MoogleMailGateway {
         if !self.config.sender_allowlist_disabled && self.config.sender_allowlist.is_empty() {
             return Err(configuration(world, MoogleMailOperation::Inbox));
         }
-        let configured_deadline = tokio::time::Instant::now()
-            .checked_add(self.config.fetch_budget)
-            .ok_or_else(|| configuration(world, MoogleMailOperation::Inbox))?;
+        let configured_deadline = self.fetch_deadline(world, MoogleMailOperation::Inbox)?;
         let deadline = requested_deadline.map_or(configured_deadline, |deadline| {
             tokio::time::Instant::from_std(deadline).min(configured_deadline)
         });
@@ -281,27 +279,14 @@ impl MoogleMailGateway {
                 })
                 .collect();
             let mut resolved = HashMap::new();
-            let inbox = self.recovery_rows(world, cookie, &round, false, anchor.as_ref()).await?;
-            for summary in inbox.summaries() {
-                if pending.contains_key(&summary.external_mail_id) {
-                    live_identities.insert(
-                        summary.external_mail_id.clone(),
-                        (summary.sender.clone(), summary.subject.clone()),
-                    );
+            // 先查 Inbox；仍有未定位的 MID 才查 Read Mail。
+            for read_mail in [false, true] {
+                if read_mail && pending.is_empty() {
+                    break;
                 }
-                if let Some((expected_world, expected_at)) =
-                    pending.remove(&summary.external_mail_id)
-                    && (summary.world != expected_world || summary.received_at != expected_at)
-                {
-                    return Err(protocol_error(world, MoogleMailOperation::Inbox));
-                }
-                if missing_list_snapshot.remove(&summary.external_mail_id) {
-                    resolved.insert(summary.external_mail_id.clone(), summary.clone());
-                }
-            }
-            if !pending.is_empty() {
-                let read = self.recovery_rows(world, cookie, &round, true, anchor.as_ref()).await?;
-                for summary in read.summaries() {
+                let rows =
+                    self.recovery_rows(world, cookie, &round, read_mail, anchor.as_ref()).await?;
+                for summary in rows.summaries() {
                     if pending.contains_key(&summary.external_mail_id) {
                         live_identities.insert(
                             summary.external_mail_id.clone(),
@@ -520,45 +505,6 @@ impl MoogleMailGateway {
     }
 }
 
-/// 寄售读取失败的闭集分类；只有明确可重试或本地授权问题保留 pending。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ConsignmentReadClassification {
-    /// 保留原 pending 定位，稍后重读。
-    Pending(super::consignment::ConsignmentReadPending),
-    /// 清单或身份不明的读取失败；现有调用方都保留 pending 重读，不形成观察。
-    ObservedUnclear,
-}
-
-/// 把远端读取错误归入寄售闭集；不得把临时失败或 allowlist 问题变成普通空信。
-pub(crate) fn classify_consignment_read_error(
-    error: MoogleMailError,
-) -> ConsignmentReadClassification {
-    use super::consignment::ConsignmentReadPending;
-    match error.category {
-        MoogleMailErrorCategory::RateLimited => {
-            ConsignmentReadClassification::Pending(ConsignmentReadPending::RateLimited)
-        }
-        MoogleMailErrorCategory::AccountBusy => {
-            ConsignmentReadClassification::Pending(ConsignmentReadPending::AccountBusy)
-        }
-        MoogleMailErrorCategory::SessionExpired
-        | MoogleMailErrorCategory::CredentialUnavailable
-        | MoogleMailErrorCategory::RemoteTemporary
-        | MoogleMailErrorCategory::SentScanPageLimit
-        | MoogleMailErrorCategory::SentScanTimeout
-        | MoogleMailErrorCategory::PersistenceUnavailable
-        | MoogleMailErrorCategory::Configuration => {
-            ConsignmentReadClassification::Pending(ConsignmentReadPending::TransientReadUnavailable)
-        }
-        MoogleMailErrorCategory::ResponseTooLarge
-        | MoogleMailErrorCategory::ProtocolDrift
-        | MoogleMailErrorCategory::IdentityMismatch
-        | MoogleMailErrorCategory::IdentityUnproven
-        | MoogleMailErrorCategory::NotObserved
-        | MoogleMailErrorCategory::WriteUnknown => ConsignmentReadClassification::ObservedUnclear,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -573,10 +519,8 @@ mod tests {
     use tokio::net::TcpListener;
     use url::Url;
 
-    use super::super::consignment::ConsignmentReadPending;
     use super::super::consignment_candidate::{DetailRoute, detail_route, list_is_candidate};
     use super::{CANDIDATE_ROUTE_DECISIONS, summary_from_read_snapshot};
-    use super::{ConsignmentReadClassification, classify_consignment_read_error};
     use crate::clients::mooglemail::parser::{
         ConsignmentListRow, parse_consignment_detail, parse_consignment_list_row,
     };
@@ -1385,86 +1329,5 @@ mod tests {
         assert!(page.messages.is_empty());
         assert_eq!(page.next_cursor.as_deref(), Some("900010"));
         assert_eq!(detail_gets(&server.requests), 0, "已有入站事实的来信不得再读详情");
-    }
-
-    fn error(category: MoogleMailErrorCategory) -> MoogleMailError {
-        MoogleMailError::terminal(MoogleMailOperation::Detail, MoogleMailWorld::Main, category)
-    }
-
-    #[test]
-    fn consignment_read_error_classification_covers_every_category() {
-        let cases = [
-            (
-                MoogleMailErrorCategory::RateLimited,
-                ConsignmentReadClassification::Pending(ConsignmentReadPending::RateLimited),
-            ),
-            (
-                MoogleMailErrorCategory::AccountBusy,
-                ConsignmentReadClassification::Pending(ConsignmentReadPending::AccountBusy),
-            ),
-            (
-                MoogleMailErrorCategory::SessionExpired,
-                ConsignmentReadClassification::Pending(
-                    ConsignmentReadPending::TransientReadUnavailable,
-                ),
-            ),
-            (
-                MoogleMailErrorCategory::CredentialUnavailable,
-                ConsignmentReadClassification::Pending(
-                    ConsignmentReadPending::TransientReadUnavailable,
-                ),
-            ),
-            (
-                MoogleMailErrorCategory::RemoteTemporary,
-                ConsignmentReadClassification::Pending(
-                    ConsignmentReadPending::TransientReadUnavailable,
-                ),
-            ),
-            (
-                MoogleMailErrorCategory::SentScanPageLimit,
-                ConsignmentReadClassification::Pending(
-                    ConsignmentReadPending::TransientReadUnavailable,
-                ),
-            ),
-            (
-                MoogleMailErrorCategory::SentScanTimeout,
-                ConsignmentReadClassification::Pending(
-                    ConsignmentReadPending::TransientReadUnavailable,
-                ),
-            ),
-            (
-                MoogleMailErrorCategory::PersistenceUnavailable,
-                ConsignmentReadClassification::Pending(
-                    ConsignmentReadPending::TransientReadUnavailable,
-                ),
-            ),
-            (
-                MoogleMailErrorCategory::Configuration,
-                ConsignmentReadClassification::Pending(
-                    ConsignmentReadPending::TransientReadUnavailable,
-                ),
-            ),
-            (
-                MoogleMailErrorCategory::ResponseTooLarge,
-                ConsignmentReadClassification::ObservedUnclear,
-            ),
-            (
-                MoogleMailErrorCategory::ProtocolDrift,
-                ConsignmentReadClassification::ObservedUnclear,
-            ),
-            (
-                MoogleMailErrorCategory::IdentityMismatch,
-                ConsignmentReadClassification::ObservedUnclear,
-            ),
-            (
-                MoogleMailErrorCategory::IdentityUnproven,
-                ConsignmentReadClassification::ObservedUnclear,
-            ),
-            (MoogleMailErrorCategory::NotObserved, ConsignmentReadClassification::ObservedUnclear),
-            (MoogleMailErrorCategory::WriteUnknown, ConsignmentReadClassification::ObservedUnclear),
-        ];
-        for (category, expected) in cases {
-            assert_eq!(classify_consignment_read_error(error(category)), expected, "{category:?}");
-        }
     }
 }

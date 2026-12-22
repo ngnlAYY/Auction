@@ -1,7 +1,10 @@
 //! MoogleMail delivery 的单 Cookie 会话与写入结果未知边界。
 
+use std::time::Duration;
+
 use auction_application::delivery::DeliveryTransportError;
 use serde_json::json;
+use tokio::time::Instant;
 
 use crate::clients::mooglemail::gateway::MoogleMailCredentialSession;
 use crate::clients::mooglemail::sender::MoogleMailSentBaseline;
@@ -19,6 +22,50 @@ pub(super) struct PreparedMoogleMailCredentials {
 }
 
 impl MoogleMailDeliveryTransport {
+    /// outbox 之外的发信入口共用的写前准备：可用性闸门、租约截止与单阶段超时。返回 `None` 时尚未
+    /// 发出任何写请求；`label` 只用于日志消息。
+    pub(super) async fn prepare_within(
+        &self,
+        world: MoogleMailWorld,
+        deadline: Instant,
+        budget: Duration,
+        label: &'static str,
+    ) -> Option<PreparedMoogleMailCredentials> {
+        // 与 delivery 可用性闸门同口径：凭据缺失或账号忙熔断时不排队取锁、不发网络。
+        if !self.credentials.available(world) || !self.client.permits_write(world) {
+            return None;
+        }
+        if Instant::now() >= deadline {
+            tracing::warn!(
+                world = world.as_str(),
+                code = "prepare_timeout",
+                "{label}写前准备前已达租约截止，未发出"
+            );
+            return None;
+        }
+        let prepare_deadline = deadline.min(Instant::now() + budget);
+        match tokio::time::timeout_at(prepare_deadline, self.prepare_credentials(world)).await {
+            Ok(Ok(credentials)) => Some(credentials),
+            Ok(Err(error)) => {
+                tracing::warn!(
+                    world = world.as_str(),
+                    code = error.failure_code.as_str(),
+                    "{label}写前准备失败，未发出"
+                );
+                None
+            }
+            Err(elapsed) => {
+                tracing::warn!(
+                    world = world.as_str(),
+                    code = "prepare_timeout",
+                    error = %elapsed,
+                    "{label}写前准备超时，未发出"
+                );
+                None
+            }
+        }
+    }
+
     /// 只读检查时取得 guard，并把它交给消耗式 prepared handle，绝不在 fence 间隙释放。
     pub(super) async fn prepare_credentials(
         &self,

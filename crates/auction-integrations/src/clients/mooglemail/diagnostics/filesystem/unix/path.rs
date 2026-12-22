@@ -15,6 +15,9 @@ use auction_application::mail::MailDiagnosticError;
 
 use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
 
+/// 打开既有归档文件的只读标志：不跟随符号链接，不泄漏给子进程。
+pub(super) const READ_FLAGS: libc::c_int = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+
 /// 目录配置可相对于 Worker TOML；逐级拒绝符号链接后才规范化父目录。
 pub(super) fn normalized_target(target: &Path) -> Result<PathBuf, MailDiagnosticError> {
     let target = std::path::absolute(target)

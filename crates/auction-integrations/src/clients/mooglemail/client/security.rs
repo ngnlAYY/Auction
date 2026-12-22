@@ -124,16 +124,17 @@ fn is_login_reference(reference: &str) -> bool {
     })
 }
 
-pub(super) fn is_session_expired(
-    status: StatusCode,
-    location: Option<&header::HeaderValue>,
-    body: &[u8],
+/// 响应带非 identity 传输编码或声明长度超限：正文一律不读，调用方按读写语义各自归类。
+pub(super) fn exceeds_transfer_contract(
+    response: &reqwest::Response,
+    maximum_bytes: usize,
 ) -> bool {
-    if is_hentaiverse_login_response(status, location, body) {
-        return true;
-    }
-    status.is_redirection()
-        && location.and_then(|value| value.to_str().ok()).is_some_and(is_login_reference)
+    response
+        .headers()
+        .get(header::CONTENT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| !value.trim().is_empty() && !value.eq_ignore_ascii_case("identity"))
+        || response.content_length().is_some_and(|length| length > maximum_bytes as u64)
 }
 
 /// HV 会在角色处于战斗时用战斗页替代 Item Shop/MoogleMail 页面。

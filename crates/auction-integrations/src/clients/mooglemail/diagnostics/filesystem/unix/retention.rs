@@ -14,12 +14,70 @@ use super::super::{
     classify_evidence,
 };
 use super::{
-    lock::locked_directory,
+    lock::{LockedDirectory, locked_directory},
     path::normalized_target,
     private::private_file,
     records::{managed_name, remove_file, write_unknown_evidence},
 };
 use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
+
+/// 归档目录项按名称划分的种类；非 UTF-8 与未识别名称一律为 `Unexpected`。
+enum EntryKind {
+    Lock,
+    Evidence,
+    Temporary,
+    Unexpected,
+}
+
+/// 单个受管证据文件的占用、修改时间与保留分类。
+struct InspectedEvidence {
+    modified: SystemTime,
+    size: u64,
+    retention: EvidenceRetention,
+}
+
+/// 经固定目录描述符逐项访问归档目录；`phases` 是列目录与读目录项两步的诊断阶段名。
+fn each_entry(
+    locked: &LockedDirectory,
+    (list_phase, entry_phase): (&'static str, &'static str),
+    mut visit: impl FnMut(EntryKind, PathBuf) -> Result<(), MailDiagnosticError>,
+) -> Result<(), MailDiagnosticError> {
+    let entries = fs::read_dir(format!("/dev/fd/{}", locked.directory.as_raw_fd()))
+        .map_err(diagnostic_failure(list_phase, MailDiagnosticError::Io))?;
+    for entry in entries {
+        let entry = entry.map_err(diagnostic_failure(entry_phase, MailDiagnosticError::Io))?;
+        let kind = match entry.file_name().to_str() {
+            Some(".lock") => EntryKind::Lock,
+            Some(name) if managed_name(name, false).is_some() => EntryKind::Evidence,
+            Some(name) if managed_name(name, true).is_some() => EntryKind::Temporary,
+            _ => EntryKind::Unexpected,
+        };
+        visit(kind, entry.path())?;
+    }
+    Ok(())
+}
+
+/// 校验私有文件并分类；只有超过保留期的证据才读取公开头判定是否写入未知。
+fn inspect_evidence(
+    locked: &LockedDirectory,
+    path: &Path,
+    timestamp_phase: &'static str,
+    now: SystemTime,
+    retention: Duration,
+    hold: Duration,
+) -> Result<InspectedEvidence, MailDiagnosticError> {
+    let metadata = private_file(path, locked.owner, false)?;
+    let modified = metadata
+        .modified()
+        .map_err(diagnostic_failure(timestamp_phase, MailDiagnosticError::Io))?;
+    let age = now.duration_since(modified).unwrap_or(Duration::ZERO);
+    let write_unknown = age >= retention && write_unknown_evidence(locked, path);
+    Ok(InspectedEvidence {
+        modified,
+        size: metadata.len(),
+        retention: classify_evidence(age, retention, hold, write_unknown),
+    })
+}
 
 pub(in super::super) fn retention_snapshot(
     directory: &Path,
@@ -36,63 +94,51 @@ pub(in super::super) fn retention_snapshot(
     let owner = locked.owner;
     let mut snapshot =
         MailDiagnosticRetentionSnapshot { directory_present: true, ..Default::default() };
-    let entries = fs::read_dir(format!("/dev/fd/{}", locked.directory.as_raw_fd()))
-        .map_err(diagnostic_failure("list_retention_snapshot", MailDiagnosticError::Io))?;
-    for entry in entries {
-        let entry =
-            entry.map_err(diagnostic_failure("read_retention_entry", MailDiagnosticError::Io))?;
-        let file_name = entry.file_name();
-        let Some(name) = file_name.to_str() else {
-            snapshot.unexpected_entries = snapshot.unexpected_entries.saturating_add(1);
-            continue;
-        };
-        if name == ".lock" {
-            private_file(&entry.path(), owner, false)?;
-            continue;
-        }
-        if managed_name(name, false).is_some() {
-            let metadata = private_file(&entry.path(), owner, false)?;
-            let modified = metadata
-                .modified()
-                .map_err(diagnostic_failure("read_retention_timestamp", MailDiagnosticError::Io))?;
-            let age = now.duration_since(modified).unwrap_or(Duration::ZERO);
-            snapshot.total_files = snapshot.total_files.saturating_add(1);
-            let write_unknown = if age >= retention {
-                write_unknown_evidence(&locked, &entry.path())
-            } else {
-                false
-            };
-            match classify_evidence(age, retention, hold, write_unknown) {
-                EvidenceRetention::Retained => {
-                    snapshot.retained_files = snapshot.retained_files.saturating_add(1);
-                }
-                EvidenceRetention::OrdinaryExpired => {
-                    snapshot.ordinary_expired_files =
-                        snapshot.ordinary_expired_files.saturating_add(1);
-                    snapshot.ordinary_expired_bytes =
-                        snapshot.ordinary_expired_bytes.saturating_add(metadata.len());
-                }
-                EvidenceRetention::WriteUnknownHeld => {
-                    snapshot.write_unknown_held_files =
-                        snapshot.write_unknown_held_files.saturating_add(1);
-                    snapshot.write_unknown_held_bytes =
-                        snapshot.write_unknown_held_bytes.saturating_add(metadata.len());
-                }
-                EvidenceRetention::WriteUnknownOverHold => {
-                    snapshot.write_unknown_held_files =
-                        snapshot.write_unknown_held_files.saturating_add(1);
-                    snapshot.write_unknown_held_bytes =
-                        snapshot.write_unknown_held_bytes.saturating_add(metadata.len());
-                    snapshot.write_unknown_over_hold_window_files =
-                        snapshot.write_unknown_over_hold_window_files.saturating_add(1);
+    let phases = ("list_retention_snapshot", "read_retention_entry");
+    each_entry(&locked, phases, |kind, path| {
+        match kind {
+            EntryKind::Lock => {
+                private_file(&path, owner, false)?;
+            }
+            EntryKind::Evidence => {
+                let timestamp = "read_retention_timestamp";
+                let file = inspect_evidence(&locked, &path, timestamp, now, retention, hold)?;
+                snapshot.total_files = snapshot.total_files.saturating_add(1);
+                match file.retention {
+                    EvidenceRetention::Retained => {
+                        snapshot.retained_files = snapshot.retained_files.saturating_add(1);
+                    }
+                    EvidenceRetention::OrdinaryExpired => {
+                        snapshot.ordinary_expired_files =
+                            snapshot.ordinary_expired_files.saturating_add(1);
+                        snapshot.ordinary_expired_bytes =
+                            snapshot.ordinary_expired_bytes.saturating_add(file.size);
+                    }
+                    EvidenceRetention::WriteUnknownHeld => {
+                        snapshot.write_unknown_held_files =
+                            snapshot.write_unknown_held_files.saturating_add(1);
+                        snapshot.write_unknown_held_bytes =
+                            snapshot.write_unknown_held_bytes.saturating_add(file.size);
+                    }
+                    EvidenceRetention::WriteUnknownOverHold => {
+                        snapshot.write_unknown_held_files =
+                            snapshot.write_unknown_held_files.saturating_add(1);
+                        snapshot.write_unknown_held_bytes =
+                            snapshot.write_unknown_held_bytes.saturating_add(file.size);
+                        snapshot.write_unknown_over_hold_window_files =
+                            snapshot.write_unknown_over_hold_window_files.saturating_add(1);
+                    }
                 }
             }
-        } else if managed_name(name, true).is_some() {
-            snapshot.temporary_files = snapshot.temporary_files.saturating_add(1);
-        } else {
-            snapshot.unexpected_entries = snapshot.unexpected_entries.saturating_add(1);
+            EntryKind::Temporary => {
+                snapshot.temporary_files = snapshot.temporary_files.saturating_add(1);
+            }
+            EntryKind::Unexpected => {
+                snapshot.unexpected_entries = snapshot.unexpected_entries.saturating_add(1);
+            }
         }
-    }
+        Ok(())
+    })?;
     Ok(snapshot)
 }
 
@@ -122,57 +168,40 @@ pub(in super::super) fn purge_ordinary_expired(
         ..MailDiagnosticPurgeOutcome::default()
     };
     let mut candidates: Vec<(PathBuf, SystemTime, u64)> = Vec::new();
-    let entries = fs::read_dir(format!("/dev/fd/{}", locked.directory.as_raw_fd()))
-        .map_err(diagnostic_failure("list_purge_entries", MailDiagnosticError::Io))?;
-    for entry in entries {
-        let entry =
-            entry.map_err(diagnostic_failure("read_purge_entry", MailDiagnosticError::Io))?;
-        let file_name = entry.file_name();
-        let Some(name) = file_name.to_str() else {
-            outcome.unexpected_entries = outcome.unexpected_entries.saturating_add(1);
-            continue;
-        };
-        if name == ".lock" {
-            // 本模块自己的目录锁；不是证据文件。
-            continue;
-        }
-        if managed_name(name, false).is_some() {
-            let metadata = private_file(&entry.path(), owner, false)?;
-            let modified = metadata
-                .modified()
-                .map_err(diagnostic_failure("read_purge_timestamp", MailDiagnosticError::Io))?;
-            let age = now.duration_since(modified).unwrap_or(Duration::ZERO);
-            outcome.examined_files = outcome.examined_files.saturating_add(1);
-            let write_unknown = if age >= retention {
-                write_unknown_evidence(&locked, &entry.path())
-            } else {
-                false
-            };
-            match classify_evidence(age, retention, hold, write_unknown) {
-                EvidenceRetention::Retained => {
-                    outcome.retained_files = outcome.retained_files.saturating_add(1);
-                }
-                EvidenceRetention::OrdinaryExpired => {
-                    candidates.push((entry.path(), modified, metadata.len()));
-                }
-                EvidenceRetention::WriteUnknownHeld => {
-                    outcome.write_unknown_held_files =
-                        outcome.write_unknown_held_files.saturating_add(1);
-                }
-                EvidenceRetention::WriteUnknownOverHold => {
-                    outcome.write_unknown_held_files =
-                        outcome.write_unknown_held_files.saturating_add(1);
-                    outcome.write_unknown_over_hold_window_files =
-                        outcome.write_unknown_over_hold_window_files.saturating_add(1);
-                    outcome.needs_follow_up = true;
+    each_entry(&locked, ("list_purge_entries", "read_purge_entry"), |kind, path| {
+        match kind {
+            // 本模块自己的目录锁不是证据文件；临时文件可能属于在途写入。两者都不计数也不删除。
+            EntryKind::Lock | EntryKind::Temporary => {}
+            EntryKind::Evidence => {
+                let timestamp = "read_purge_timestamp";
+                let file = inspect_evidence(&locked, &path, timestamp, now, retention, hold)?;
+                outcome.examined_files = outcome.examined_files.saturating_add(1);
+                match file.retention {
+                    EvidenceRetention::Retained => {
+                        outcome.retained_files = outcome.retained_files.saturating_add(1);
+                    }
+                    EvidenceRetention::OrdinaryExpired => {
+                        candidates.push((path, file.modified, file.size));
+                    }
+                    EvidenceRetention::WriteUnknownHeld => {
+                        outcome.write_unknown_held_files =
+                            outcome.write_unknown_held_files.saturating_add(1);
+                    }
+                    EvidenceRetention::WriteUnknownOverHold => {
+                        outcome.write_unknown_held_files =
+                            outcome.write_unknown_held_files.saturating_add(1);
+                        outcome.write_unknown_over_hold_window_files =
+                            outcome.write_unknown_over_hold_window_files.saturating_add(1);
+                        outcome.needs_follow_up = true;
+                    }
                 }
             }
-        } else if managed_name(name, true).is_some() {
-            // 临时文件可能属于在途写入；不计数也不删除。
-        } else {
-            outcome.unexpected_entries = outcome.unexpected_entries.saturating_add(1);
+            EntryKind::Unexpected => {
+                outcome.unexpected_entries = outcome.unexpected_entries.saturating_add(1);
+            }
         }
-    }
+        Ok(())
+    })?;
     if outcome.unexpected_entries > 0 {
         outcome.needs_follow_up = true;
     }

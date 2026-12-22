@@ -141,7 +141,13 @@ async fn sent_checkpoint_survives_restart_and_keeps_incremental_plan() {
     let first = make_sender(Arc::clone(&store), "https://hentaiverse.org");
     let first_cookie = cookie(9, 2);
     first
-        .remember_sent_scan(&first_cookie, MoogleMailWorld::Main, Some(watermark("700")), true)
+        .remember_scan(
+            &first_cookie,
+            MoogleMailWorld::Main,
+            MailScanStream::Sent,
+            Some(watermark("700")),
+            true,
+        )
         .await;
 
     let saved = store.saved();
@@ -153,8 +159,12 @@ async fn sent_checkpoint_survives_restart_and_keeps_incremental_plan() {
     // 模拟新进程：新 sender 与新 Cookie 对象，只有持久凭据 ID/版本相同。
     let second = make_sender(Arc::clone(&store), "https://hentaiverse.org");
     let second_cookie = cookie(9, 2);
-    second.ensure_sent_scan_checkpoint(&second_cookie, MoogleMailWorld::Main).await;
-    let checkpoint = second.sent_scan_checkpoint(&second_cookie, MoogleMailWorld::Main).unwrap();
+    second
+        .ensure_scan_checkpoint(&second_cookie, MoogleMailWorld::Main, MailScanStream::Sent)
+        .await;
+    let checkpoint = second
+        .scan_checkpoint(&second_cookie, MoogleMailWorld::Main, MailScanStream::Sent)
+        .unwrap();
     assert_eq!(checkpoint.watermark.as_ref().unwrap().mail_id, "700");
     let plan = plan_mail_scan(Some(&checkpoint), Timestamp::now(), MAIL_SCAN_DAILY_FULL_INTERVAL);
     assert_eq!(plan.mode, MailScanMode::Incremental);
@@ -166,7 +176,15 @@ async fn read_mail_checkpoint_is_persisted_separately_from_sent() {
     let store = Arc::new(FakeStore::empty());
     let sender = make_sender(Arc::clone(&store), "https://hentaiverse.org");
     let cookie = cookie(9, 2);
-    sender.remember_read_scan(&cookie, MoogleMailWorld::Main, Some(watermark("800")), false).await;
+    sender
+        .remember_scan(
+            &cookie,
+            MoogleMailWorld::Main,
+            MailScanStream::ReadMail,
+            Some(watermark("800")),
+            false,
+        )
+        .await;
 
     let saved = store.saved();
     assert_eq!(saved.len(), 1);
@@ -175,8 +193,12 @@ async fn read_mail_checkpoint_is_persisted_separately_from_sent() {
 
     // Read Mail 只绑定凭据，不借用 Sent 作用域；相同凭据仍能恢复。
     let restarted = make_sender(Arc::clone(&store), "https://hentaiverse.org");
-    restarted.ensure_read_scan_checkpoint(&cookie, MoogleMailWorld::Main).await;
-    let checkpoint = restarted.read_scan_checkpoint(&cookie, MoogleMailWorld::Main).unwrap();
+    restarted
+        .ensure_scan_checkpoint(&cookie, MoogleMailWorld::Main, MailScanStream::ReadMail)
+        .await;
+    let checkpoint = restarted
+        .scan_checkpoint(&cookie, MoogleMailWorld::Main, MailScanStream::ReadMail)
+        .unwrap();
     assert_eq!(checkpoint.watermark.as_ref().unwrap().mail_id, "800");
 }
 
@@ -192,27 +214,57 @@ async fn checkpoint_is_isolated_by_credential_version_world_and_endpoint() {
     // 另一凭据 ID。
     let sender = make_sender(Arc::clone(&store), "https://hentaiverse.org");
     let other_credential = cookie(10, 2);
-    sender.ensure_sent_scan_checkpoint(&other_credential, MoogleMailWorld::Main).await;
-    assert!(sender.sent_scan_checkpoint(&other_credential, MoogleMailWorld::Main).is_none());
+    sender
+        .ensure_scan_checkpoint(&other_credential, MoogleMailWorld::Main, MailScanStream::Sent)
+        .await;
+    assert!(
+        sender
+            .scan_checkpoint(&other_credential, MoogleMailWorld::Main, MailScanStream::Sent)
+            .is_none()
+    );
 
     // 同一凭据的新版本（停用/改名后重新启用）。
     let bumped_version = cookie(9, 3);
-    sender.ensure_sent_scan_checkpoint(&bumped_version, MoogleMailWorld::Main).await;
-    assert!(sender.sent_scan_checkpoint(&bumped_version, MoogleMailWorld::Main).is_none());
+    sender
+        .ensure_scan_checkpoint(&bumped_version, MoogleMailWorld::Main, MailScanStream::Sent)
+        .await;
+    assert!(
+        sender
+            .scan_checkpoint(&bumped_version, MoogleMailWorld::Main, MailScanStream::Sent)
+            .is_none()
+    );
 
     // 另一世界。
     let same_credential = cookie(9, 2);
-    sender.ensure_sent_scan_checkpoint(&same_credential, MoogleMailWorld::Isekai).await;
-    assert!(sender.sent_scan_checkpoint(&same_credential, MoogleMailWorld::Isekai).is_none());
+    sender
+        .ensure_scan_checkpoint(&same_credential, MoogleMailWorld::Isekai, MailScanStream::Sent)
+        .await;
+    assert!(
+        sender
+            .scan_checkpoint(&same_credential, MoogleMailWorld::Isekai, MailScanStream::Sent)
+            .is_none()
+    );
 
     // 另一 endpoint origin。
     let other_endpoint = make_sender(Arc::clone(&store), "http://127.0.0.1:9");
-    other_endpoint.ensure_sent_scan_checkpoint(&same_credential, MoogleMailWorld::Main).await;
-    assert!(other_endpoint.sent_scan_checkpoint(&same_credential, MoogleMailWorld::Main).is_none());
+    other_endpoint
+        .ensure_scan_checkpoint(&same_credential, MoogleMailWorld::Main, MailScanStream::Sent)
+        .await;
+    assert!(
+        other_endpoint
+            .scan_checkpoint(&same_credential, MoogleMailWorld::Main, MailScanStream::Sent)
+            .is_none()
+    );
 
     // 原作用域仍可读取，证明隔离不是把存储整体禁用。
-    sender.ensure_sent_scan_checkpoint(&same_credential, MoogleMailWorld::Main).await;
-    assert!(sender.sent_scan_checkpoint(&same_credential, MoogleMailWorld::Main).is_some());
+    sender
+        .ensure_scan_checkpoint(&same_credential, MoogleMailWorld::Main, MailScanStream::Sent)
+        .await;
+    assert!(
+        sender
+            .scan_checkpoint(&same_credential, MoogleMailWorld::Main, MailScanStream::Sent)
+            .is_some()
+    );
 }
 
 #[tokio::test]
@@ -230,8 +282,8 @@ async fn invalid_persisted_checkpoint_falls_back_to_full_scan() {
     ));
     let sender = make_sender(store, "https://hentaiverse.org");
     let cookie = cookie(9, 2);
-    sender.ensure_sent_scan_checkpoint(&cookie, MoogleMailWorld::Main).await;
-    assert!(sender.sent_scan_checkpoint(&cookie, MoogleMailWorld::Main).is_none());
+    sender.ensure_scan_checkpoint(&cookie, MoogleMailWorld::Main, MailScanStream::Sent).await;
+    assert!(sender.scan_checkpoint(&cookie, MoogleMailWorld::Main, MailScanStream::Sent).is_none());
     let plan = plan_mail_scan(None, Timestamp::now(), MAIL_SCAN_DAILY_FULL_INTERVAL);
     assert_eq!(plan, MailScanPlan::full(MailScanReason::NoCheckpoint));
 }
@@ -241,14 +293,23 @@ async fn load_and_save_failures_never_block_or_lose_current_result() {
     let store = Arc::new(FakeStore::failing_load());
     let sender = make_sender(Arc::clone(&store), "https://hentaiverse.org");
     let cookie = cookie(9, 2);
-    sender.ensure_sent_scan_checkpoint(&cookie, MoogleMailWorld::Main).await;
-    assert!(sender.sent_scan_checkpoint(&cookie, MoogleMailWorld::Main).is_none());
+    sender.ensure_scan_checkpoint(&cookie, MoogleMailWorld::Main, MailScanStream::Sent).await;
+    assert!(sender.scan_checkpoint(&cookie, MoogleMailWorld::Main, MailScanStream::Sent).is_none());
 
     // 持久化失败后，本轮已确认的水位仍留在内存，发送/维护结果不受影响。
     let failing_save = Arc::new(FakeStore::failing_save());
     let sender = make_sender(Arc::clone(&failing_save), "https://hentaiverse.org");
-    sender.remember_sent_scan(&cookie, MoogleMailWorld::Main, Some(watermark("900")), true).await;
-    let checkpoint = sender.sent_scan_checkpoint(&cookie, MoogleMailWorld::Main).unwrap();
+    sender
+        .remember_scan(
+            &cookie,
+            MoogleMailWorld::Main,
+            MailScanStream::Sent,
+            Some(watermark("900")),
+            true,
+        )
+        .await;
+    let checkpoint =
+        sender.scan_checkpoint(&cookie, MoogleMailWorld::Main, MailScanStream::Sent).unwrap();
     assert_eq!(checkpoint.watermark.as_ref().unwrap().mail_id, "900");
     assert!(failing_save.saved().is_empty());
 }
@@ -258,12 +319,20 @@ async fn config_cookie_without_persistent_identity_stays_in_memory() {
     let store = Arc::new(FakeStore::empty());
     let sender = make_sender(Arc::clone(&store), "https://hentaiverse.org");
     let cookie = MoogleMailCookie::new("fixture-cookie").unwrap();
-    sender.remember_sent_scan(&cookie, MoogleMailWorld::Main, Some(watermark("950")), true).await;
+    sender
+        .remember_scan(
+            &cookie,
+            MoogleMailWorld::Main,
+            MailScanStream::Sent,
+            Some(watermark("950")),
+            true,
+        )
+        .await;
     // 内存水位仍生效，但配置 Cookie 没有稳定凭据 ID，不能写入数据库作用域。
-    assert!(sender.sent_scan_checkpoint(&cookie, MoogleMailWorld::Main).is_some());
+    assert!(sender.scan_checkpoint(&cookie, MoogleMailWorld::Main, MailScanStream::Sent).is_some());
     assert!(store.saved().is_empty());
-    sender.ensure_sent_scan_checkpoint(&cookie, MoogleMailWorld::Main).await;
-    assert!(sender.sent_scan_checkpoint(&cookie, MoogleMailWorld::Main).is_some());
+    sender.ensure_scan_checkpoint(&cookie, MoogleMailWorld::Main, MailScanStream::Sent).await;
+    assert!(sender.scan_checkpoint(&cookie, MoogleMailWorld::Main, MailScanStream::Sent).is_some());
 }
 
 /// 常规轮命中水位锚点后只读前缀，不请求下一页；这不是完整枚举。

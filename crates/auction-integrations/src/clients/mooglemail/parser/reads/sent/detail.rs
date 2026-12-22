@@ -8,9 +8,10 @@ use scraper::Html;
 use crate::clients::mooglemail::parser::{
     MAX_ATTACHMENT_ENTRIES, MoogleMailParser, MoogleMailSentContentProof, MoogleMailSentSnapshot,
     MoogleMailSentSummary, canonical_mail_body_digest, detail_error_for, executable_javascript,
-    normalize_text, parse_attachment_manifest, parse_current_cod, parse_detail_fields_for,
-    parse_token_for_operation, read_selector, required_script_value, script_text,
-    split_sent_receipt, subject_is_list_projection, unique_element, valid_message_body,
+    mail_frame, normalize_text, parse_attachment_manifest, parse_current_cod,
+    parse_detail_fields_for, parse_token_for_operation, read_selector, required_script_value,
+    script_text, split_sent_receipt, subject_is_list_projection, unique_element,
+    valid_message_body,
 };
 use crate::clients::mooglemail::{MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation};
 use crate::safe_diagnostics;
@@ -51,22 +52,7 @@ impl MoogleMailParser {
         let document = Html::parse_document(source);
         let operation = MoogleMailOperation::SentDetail;
         parse_token_for_operation(&document, summary.world, operation)?;
-        let envelope_selector = read_selector!("#mmail_outer", operation, summary.world)?;
-        let form_selector = read_selector!("form#mailform", operation, summary.world)?;
-        let panes_selector = read_selector!("#mmail_attachpanes", operation, summary.world)?;
-        let envelope =
-            unique_element(document.select(envelope_selector), operation, summary.world)?;
-        let form = unique_element(document.select(form_selector), operation, summary.world)?;
-        let pane = unique_element(document.select(panes_selector), operation, summary.world)?;
-        if envelope.select(form_selector).take(2).count() != 1
-            || envelope.select(panes_selector).take(2).count() != 1
-        {
-            return Err(detail_error_for(
-                operation,
-                summary.world,
-                MoogleMailErrorCategory::ProtocolDrift,
-            ));
-        }
+        let (envelope, form, pane) = mail_frame(&document, operation, summary.world)?;
         let fields = parse_detail_fields_for(form, summary.world, operation)?;
         // 列表收件人和标题都可能截断；仅用于绑定候选，详情必须保留完整身份。
         if !mail_recipient_is_list_projection(&summary.recipient, &fields.recipient)
