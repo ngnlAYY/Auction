@@ -16,6 +16,7 @@ import {
   updateConsignmentNotificationPreference,
 } from "../../api/consignment-interaction";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
+import { PendingRetryPanel } from "./pending-view";
 import { consignmentErrorMessage, PrivateReadError } from "./private-page";
 
 interface PendingPrefSave {
@@ -148,15 +149,12 @@ export function NotificationPreferencePanel(props: {
                 <Notice tone="info">{t("consignment-mm-notify-saved")}</Notice>
               </Show>
               <Show when={pending()}>
-                <div
-                  class="ui-panel ui-panel--status-warn public-consignment-account__pending"
-                  role="status"
-                >
-                  <p>{t("consignment-pending")}</p>
-                  <button class="ui-button" type="button" disabled={busy()} onClick={submitSave}>
-                    {t("data-retry")}
-                  </button>
-                </div>
+                <PendingRetryPanel
+                  busy={busy()}
+                  label={t("data-retry")}
+                  buttonClass="ui-button"
+                  onRetry={submitSave}
+                />
               </Show>
               <form
                 class="public-consignment-account__form"

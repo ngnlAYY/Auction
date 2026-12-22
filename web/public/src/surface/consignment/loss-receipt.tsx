@@ -3,7 +3,6 @@
 // 数据只来自服务端的案件回执；严格闭集解码保证服务端若附带金额等额外字段即整体失败，
 // 不会被照单展示。
 
-import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -15,6 +14,7 @@ import { validConsignmentUuid } from "../../api/consignment-private";
 
 import { PrivateConsignmentPage, PrivateNotFound, PrivateReadError } from "./private-page";
 import { useConsignmentRefresh } from "./refresh";
+import { createResultResource } from "./result-resource";
 
 function stateKey(state: LossCase["state"]): string {
   switch (state) {
@@ -66,29 +66,21 @@ function LossReceipt(props: {
   readonly positionId: string;
   readonly canUse: () => boolean;
 }): JSX.Element {
-  const read = createTaskResource(props.canUse, async (authorized, context) =>
-    authorized ? fetchLossCase(props.userId, props.positionId, context.signal) : null,
+  const read = createResultResource(props.canUse, async (authorized, signal) =>
+    authorized ? fetchLossCase(props.userId, props.positionId, signal) : null,
   );
   // 案件状态由后台审理推进且没有公开订阅；可见与恢复焦点时重读权威回执，避免长期显示过期阶段。
   useConsignmentRefresh(props.canUse, () => {
     if (props.canUse()) read.restart();
   });
-  const loaded = () => {
-    const result = read();
-    return result?.ok ? result.value : null;
-  };
-  const failure = () => {
-    const result = read();
-    return result?.ok === false ? result.error : null;
-  };
   return (
     <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
-      <Match when={failure()}>
+      <Match when={read.error()}>
         {(error) => (
           <PrivateReadError error={error()} retry={read.restart} notFound={LOSS_NOT_FOUND()} />
         )}
       </Match>
-      <Match when={loaded()}>
+      <Match when={read.value()}>
         {(current) => (
           <section class="ui-panel public-consignment-account__detail">
             <h2>{t(stateKey(current().state))}</h2>

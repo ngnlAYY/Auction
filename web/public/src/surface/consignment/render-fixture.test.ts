@@ -35,6 +35,9 @@ const load = solidRenderer({
   root: import.meta.dir,
   runtime: import.meta.path,
   sources: [
+    "./filter-controls.tsx",
+    "./offer-actions.tsx",
+    "./pager.tsx",
     "./capability.ts",
     "./columns.tsx",
     "../catalog/columns/index.tsx",

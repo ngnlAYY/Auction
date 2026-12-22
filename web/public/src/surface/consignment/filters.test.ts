@@ -33,6 +33,7 @@ const loadFiltersRenderer = solidRenderer({
   root: import.meta.dir,
   runtime: resolve(import.meta.dir, "./render-fixture.test.ts"),
   sources: [
+    "./filter-controls.tsx",
     "./filters.tsx",
     "../board/world.tsx",
     "../presentation/desktop.tsx",

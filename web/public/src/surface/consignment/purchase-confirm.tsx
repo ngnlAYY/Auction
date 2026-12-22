@@ -2,9 +2,9 @@
 
 import type { ListingDetailV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link, type RoutePageProps, useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { Notice } from "@auction/web-shared/ui/components/notice";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -23,6 +23,7 @@ import { consignmentErrorMessage, PrivateConsignmentPage } from "./private-page"
 import { type PurchasePending, usePurchasePending } from "./purchase-pending";
 import { ConsignmentCapabilityGate, ConsignmentReadNotice, SellerName } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
+import { createResultResource } from "./result-resource";
 
 /** 路由 `/consignment/listings/:listing_id/purchase`：认证买家的购买确认页。 */
 export function PurchaseConfirm(props: RoutePageProps): JSX.Element {
@@ -58,10 +59,11 @@ function PurchasePanel(props: {
   const capability = useConsignmentCapability();
   const enabled = createValueMemo(() => consignmentEnabled(capability()));
   const request = createValueMemo(() => (enabled() ? { listingId: props.listingId } : null));
-  const read = createTaskResource(request, async (requested, context) =>
-    requested === null
-      ? null
-      : { requested, result: await fetchConsignmentDetailV2(requested.listingId, context.signal) },
+  const read = createResultResource(
+    request,
+    async (requested, signal) =>
+      requested === null ? null : fetchConsignmentDetailV2(requested.listingId, signal),
+    (requested) => requested === request(),
   );
   const pending = usePurchasePending(props.canUse, (receipt) =>
     router.push(orderHref(receipt.contract_id)),
@@ -71,52 +73,26 @@ function PurchasePanel(props: {
     if (enabled() && !pending.busy()) read.restart();
   };
   useConsignmentRefresh(enabled, refresh);
-  const current = () => {
-    const loaded = read();
-    return loaded?.requested === request() ? loaded.result : null;
-  };
 
   return (
     <>
       <PurchaseRecovery pending={pending} canUse={props.canUse()} listingId={props.listingId} />
       <ConsignmentCapabilityGate capability={capability()} onRetry={() => capability.refresh()}>
         <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
-          <Match when={current()}>
-            {(loaded) => {
-              const detail = () => {
-                const result = loaded();
-                return result.ok ? result.value : null;
-              };
-              const failure = () => {
-                const result = loaded();
-                return result.ok ? null : result.error;
-              };
-              return (
-                <>
-                  <Show when={failure()}>
-                    {(error) => <ConsignmentReadNotice error={error()} onRetry={refresh} />}
-                  </Show>
-                  <Show when={detail()}>
-                    {(value) => (
-                      <PurchaseSummary
-                        detail={value()}
-                        disabled={
-                          !value().summary.purchasable || !props.canUse() || pending.blocked()
-                        }
-                        onConfirm={() => {
-                          const { listing_id, version, price } = value().summary;
-                          pending.submit({
-                            listing_id,
-                            expected_version: version,
-                            expected_price: price,
-                          });
-                        }}
-                      />
-                    )}
-                  </Show>
-                </>
-              );
-            }}
+          <Match when={read.error()}>
+            {(error) => <ConsignmentReadNotice error={error()} onRetry={refresh} />}
+          </Match>
+          <Match when={read.value()}>
+            {(value) => (
+              <PurchaseSummary
+                detail={value()}
+                disabled={!value().summary.purchasable || !props.canUse() || pending.blocked()}
+                onConfirm={() => {
+                  const { listing_id, version, price } = value().summary;
+                  pending.submit({ listing_id, expected_version: version, expected_price: price });
+                }}
+              />
+            )}
           </Match>
         </Switch>
       </ConsignmentCapabilityGate>
@@ -179,24 +155,14 @@ function PurchaseSummary(props: {
           <dt class="ui-kv__term">{t("consignment-seller")}</dt>
           <SellerName listing={summary()} />
         </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-world")}</dt>
-          <dd class="ui-kv__value">{consignmentWorldLabel(summary().world_id)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-price")}</dt>
-          <dd class="ui-kv__value">{formatCreditAmount(quote().price)}</dd>
-        </div>
+        <KvRow term={t("consignment-world")}>{consignmentWorldLabel(summary().world_id)}</KvRow>
+        <KvRow term={t("consignment-price")}>{formatCreditAmount(quote().price)}</KvRow>
         <Show when={quote().carrierCredit > 0}>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-purchase-carrier")}</dt>
-            <dd class="ui-kv__value">{formatCreditAmount(quote().carrierCredit)}</dd>
-          </div>
+          <KvRow term={t("consignment-purchase-carrier")}>
+            {formatCreditAmount(quote().carrierCredit)}
+          </KvRow>
         </Show>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-purchase-cod")}</dt>
-          <dd class="ui-kv__value">{formatCreditAmount(quote().codGross)}</dd>
-        </div>
+        <KvRow term={t("consignment-purchase-cod")}>{formatCreditAmount(quote().codGross)}</KvRow>
       </dl>
       <Notice tone="info">
         {summary().world_id === "isekai"

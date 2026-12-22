@@ -21,6 +21,7 @@ const load = solidRenderer({
   root: import.meta.dir,
   runtime: import.meta.path,
   sources: [
+    "./filter-controls.tsx",
     "./rights.tsx",
     "./relist.tsx",
     "./loss-receipt.tsx",

@@ -21,8 +21,6 @@ import {
   ListingVersionSchema,
 } from "@auction/contracts/dto/public/consignment/scalar";
 import { decode, strictStruct } from "@auction/contracts/wire";
-import { parseJson } from "@auction/web-shared/net/wire";
-import { getSessionItem, setSessionItem } from "@auction/web-shared/platform/storage";
 import { createUuidV4 } from "@auction/web-shared/platform/uuid";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
@@ -45,7 +43,9 @@ import {
   rightWriteRejected,
   verifyRight,
 } from "../../api/consignment-rights";
+import { consignmentWorldLabel } from "./filter-query";
 import { ConsignmentAccountNav } from "./private-page";
+import { STORAGE_FAILURE, sessionRecord } from "./session-record";
 
 const CLAIM_KEY = "hv.consignment.right.claim";
 // 续办记录只含命令 ID、权利与版本、动作；不含定位符、挑战码或会话令牌。
@@ -57,7 +57,7 @@ const CLAIM_RECORD = strictStruct({
 });
 type ClaimRecord = v.InferOutput<typeof CLAIM_RECORD>;
 // 本地存储失败与兄弟寄售页同码；本页没有专用译文键，按 `ERROR_KEYS` 的通用回退显示。
-const STORAGE_FAILURE: RightsError = { status: 0, code: "pending_storage_unavailable" };
+const CLAIM_STORE = sessionRecord(CLAIM_KEY, CLAIM_RECORD, 512);
 
 const KIND_KEYS = {
   continue_order: "consignment-right-kind-continue-order",
@@ -92,16 +92,6 @@ const ERROR_KEYS: Readonly<Record<string, string>> = {
   command_not_sent: "command-not-sent",
 };
 
-function loadClaim(): ClaimRecord | "corrupt" | null {
-  const raw = getSessionItem(CLAIM_KEY);
-  if (raw === null || raw === "null") return null;
-  if (raw.length > 512) return "corrupt";
-  const json = parseJson(raw, { uniqueKeys: "all" });
-  const record = json.ok ? decode(CLAIM_RECORD, json.value) : null;
-  // 无法证明损坏记录已结案时失败关闭，保留原存储值并阻止分配新命令 ID。
-  return record?.ok === true ? record.value : "corrupt";
-}
-
 /** 内存中冻结的一次写尝试：结果未知时只重放同一份闭包，不重新读取输入。 */
 interface Attempt {
   readonly kind: RightWrite;
@@ -112,14 +102,14 @@ interface Attempt {
 /** 受限权利页：找回、核验、当前权利与续办。 */
 export function RightsPage(): JSX.Element {
   const tasks = createTaskScope();
-  const storedClaim = loadClaim();
+  const restored = CLAIM_STORE.load();
   const challengeId = createCell<string | null>(null);
   const view = createCell<RightView | null>(null);
   const attempt = createCell<Attempt | null>(null);
-  const claim = createCell<ClaimRecord | null>(storedClaim === "corrupt" ? null : storedClaim);
-  const claimCorrupt = createCell(storedClaim === "corrupt");
+  const claim = createCell<ClaimRecord | null>(restored.ok ? restored.value : null);
+  const claimCorrupt = createCell(!restored.ok);
   const busy = createCell(false);
-  const error = createCell<RightsError | null>(storedClaim === "corrupt" ? STORAGE_FAILURE : null);
+  const error = createCell<RightsError | null>(restored.ok ? null : restored.error);
   const notice = createCell<string | null>(null);
   const locator = createCell("");
   const identity = createCell("");
@@ -171,7 +161,7 @@ export function RightsPage(): JSX.Element {
   function finishClaim(disposition: keyof typeof DISPOSITION_KEYS) {
     // 不变量 1：清除失败时保留记录，避免刷新后把旧命令误作可继续的新命令；仍须给出可见反馈，
     // 否则已成功的续办停在未决面板上、按键继续被占用却没有任何说明。
-    if (!setSessionItem(CLAIM_KEY, "null")) {
+    if (!CLAIM_STORE.clear()) {
       error.set(STORAGE_FAILURE);
       return;
     }
@@ -243,10 +233,7 @@ export function RightsPage(): JSX.Element {
       if (result.ok) finishClaim(result.value.disposition);
       else if (result.error.status === 401) backToVerify();
       else {
-        if (
-          rightWriteRejected("claim", result.error, replay) &&
-          setSessionItem(CLAIM_KEY, "null")
-        ) {
+        if (rightWriteRejected("claim", result.error, replay) && CLAIM_STORE.clear()) {
           claim.set(null);
         }
         error.set(result.error);
@@ -308,14 +295,14 @@ export function RightsPage(): JSX.Element {
     ) {
       return;
     }
-    const stored = loadClaim();
-    if (stored !== null) {
-      if (stored === "corrupt") {
-        claimCorrupt.set(true);
-        error.set(STORAGE_FAILURE);
-      } else {
-        claim.set(stored);
-      }
+    const stored = CLAIM_STORE.load();
+    if (!stored.ok) {
+      claimCorrupt.set(true);
+      error.set(STORAGE_FAILURE);
+      return;
+    }
+    if (stored.value !== null) {
+      claim.set(stored.value);
       return;
     }
     const record = decode(CLAIM_RECORD, {
@@ -326,7 +313,7 @@ export function RightsPage(): JSX.Element {
     });
     // 不变量 1：发送前写入严格白名单；无法记录时不发送不可恢复的写操作，并给出可见反馈。
     if (!record.ok) return;
-    if (!setSessionItem(CLAIM_KEY, JSON.stringify(record.value))) {
+    if (!CLAIM_STORE.save(record.value)) {
       error.set(STORAGE_FAILURE);
       return;
     }
@@ -455,9 +442,7 @@ export function RightsPage(): JSX.Element {
                 >
                   <For each={ListingWorldSchema.options} keyed={(option) => option}>
                     {(option) => (
-                      <option value={option()}>
-                        {t(option() === "main" ? "auction-world-main" : "auction-world-isekai")}
-                      </option>
+                      <option value={option()}>{consignmentWorldLabel(option())}</option>
                     )}
                   </For>
                 </select>
@@ -476,7 +461,7 @@ export function RightsPage(): JSX.Element {
         {(current) => (
           <section class="ui-panel public-consignment-account__detail">
             <h2>{t(KIND_KEYS[current().kind])}</h2>
-            <p>{t(current().world === "main" ? "auction-world-main" : "auction-world-isekai")}</p>
+            <p>{consignmentWorldLabel(current().world)}</p>
             <Show when={current().kind === "loss_case"}>
               <p>{t("consignment-right-read-only")}</p>
             </Show>

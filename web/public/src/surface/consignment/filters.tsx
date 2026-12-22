@@ -9,46 +9,32 @@ import type { ListingWorld } from "@auction/contracts/dto/public/consignment";
 import type { QueryPair } from "@auction/web-shared/net/query";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { Link, RouterContext } from "@auction/web-shared/router";
+import { Link } from "@auction/web-shared/router";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import {
-  type Context,
-  createEffect,
-  For,
-  onCleanup,
-  onSettled,
-  Show,
-  untrack,
-  useContext,
-} from "solid-js";
+import { createEffect, For, onCleanup, onSettled, Show, untrack, useContext } from "solid-js";
 
 import { WorldTabs } from "../board/world";
 import { CATEGORY_FILTER_FOCUS_IDS } from "../filter-focus";
 import { CategoryFilter as DesktopCategoryFilter } from "../presentation/desktop";
 import { CategoryFilter as MobileCategoryFilter } from "../presentation/mobile";
 import { normalizedWorldQuery, usePublicQueryState, type WorldScope } from "../query";
-import {
-  currentBrowserSearch,
-  PublicLocationRevisionContext,
-  updatePublicQueryPairs,
-  writePublicQueryPatch,
-} from "../query/location";
+import { updatePublicQueryPairs } from "../query/location";
 import { WorldSwitchContext } from "../shell/contexts";
+import { MODE_CHOICES, STATE_CHOICES, ToggleOptions } from "./filter-controls";
 import {
   buildConsignmentFilterChips,
   type ConsignmentFilterQuery,
+  consignmentWorldLabel,
   DEFAULT_CONSIGNMENT_QUERY,
   hasActiveConsignmentFilters,
   hasCredentialFragment,
-  MODES,
   parseConsignmentSort,
   parseMaxLevelDraft,
   type RejectedFilter,
   SORT_LABEL_KEYS,
   SORTS,
   STATE_FILTER_KEYS,
-  STATES,
   validSearch,
   WORLD_SCOPES,
 } from "./filter-query";
@@ -82,14 +68,6 @@ export const CONSIGNMENT_FILTER_FOCUS_IDS: readonly string[] = [
   CONSIGNMENT_FILTER_OPEN_ID,
 ];
 
-function optionalContext<T>(context: Context<T>): T | null {
-  try {
-    return useContext(context);
-  } catch {
-    return null;
-  }
-}
-
 /** 筛选栏组件属性；`total`、`toolbarEnd` 与 `onClearAll` 由目录页按需传入。 */
 export interface ConsignmentFiltersProps {
   readonly query: ConsignmentFilterQuery | null;
@@ -105,32 +83,17 @@ export interface ConsignmentFiltersProps {
 
 /** 世界、挂单模式、状态、可砍价、分类、等级、排序即点即生效，名称搜索以一次表单提交生效；都回到第一页。 */
 export function Filters(props: ConsignmentFiltersProps): JSX.Element {
-  const worldSwitch = optionalContext(WorldSwitchContext);
-  const router = optionalContext(RouterContext);
-  const shellQuery = router === null ? null : usePublicQueryState();
-  const locationRevision = useContext(PublicLocationRevisionContext);
-  const fallbackWorldRevision = createCell(0);
+  const worldSwitch = useContext(WorldSwitchContext);
+  const shellQuery = usePublicQueryState();
 
-  const activeWorld = createValueMemo((): ListingWorld | null => {
-    if (shellQuery !== null) {
-      return normalizedWorldQuery(shellQuery.state().world);
-    }
-    fallbackWorldRevision();
-    locationRevision?.revision();
-    if (typeof window === "undefined") return null;
-    return normalizedWorldQuery(new URLSearchParams(currentBrowserSearch()).get("world"));
-  });
+  const activeWorld = createValueMemo((): ListingWorld | null =>
+    normalizedWorldQuery(shellQuery.state().world),
+  );
   const fallbackWorld = (): WorldScope => activeWorld() ?? "all";
   const chooseFallbackWorld = (scope: WorldScope): void => {
     if (scope === fallbackWorld()) return;
     const pairs: readonly QueryPair[] = scope === "all" ? [] : [["world", scope]];
-    if (shellQuery !== null) {
-      updatePublicQueryPairs(shellQuery.state, ["world", "consignment_page"], pairs, "push");
-      return;
-    }
-    if (writePublicQueryPatch(["world", "consignment_page"], pairs, "push")) {
-      fallbackWorldRevision.update((value) => value + 1);
-    }
+    updatePublicQueryPairs(shellQuery.state, ["world", "consignment_page"], pairs, "push");
   };
 
   const applied = (): ConsignmentFilterQuery => props.query ?? DEFAULT_CONSIGNMENT_QUERY;
@@ -199,30 +162,21 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
       <div class="public-auction-group-toolbar">
         {/* 单拍卖世界下 WorldTabs 会自我隐藏；寄售目录仍需提供跨世界（全部/主世界/异世界）切换。 */}
         <Show
-          when={worldSwitch?.selectable()}
+          when={worldSwitch.selectable()}
           fallback={
             <nav class="public-auction-filter public-world-filter" aria-label={t("world-label")}>
               <span class="public-auction-filter__label">{t("world-label")}</span>
-              <For each={WORLD_SCOPES} keyed={false}>
-                {(scope) => {
-                  const selected = () => fallbackWorld() === scope();
-                  return (
-                    <button
-                      type="button"
-                      class="public-auction-filter__tab"
-                      aria-current={selected() ? "true" : "false"}
-                      aria-pressed={selected() ? "true" : "false"}
-                      onClick={() => chooseFallbackWorld(scope())}
-                    >
-                      {scope() === "all"
-                        ? t("auction-history-world-all")
-                        : scope() === "main"
-                          ? t("auction-world-main")
-                          : t("auction-world-isekai")}
-                    </button>
-                  );
-                }}
-              </For>
+              <div class="ui-segmented">
+                <ToggleOptions
+                  variant="segmented"
+                  options={WORLD_SCOPES}
+                  selected={fallbackWorld()}
+                  label={(scope) =>
+                    scope === "all" ? t("auction-history-world-all") : consignmentWorldLabel(scope)
+                  }
+                  onSelect={chooseFallbackWorld}
+                />
+              </div>
             </nav>
           }
         >
@@ -230,59 +184,33 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
         </Show>
         <nav class="public-auction-filter" aria-label={t("consignment-mode")}>
           <span class="public-auction-filter__label">{t("consignment-mode")}</span>
-          <button
-            type="button"
-            class="public-auction-filter__tab"
-            aria-pressed={applied().mode === null ? "true" : "false"}
-            aria-current={applied().mode === null ? "true" : "false"}
-            onClick={() => apply({ mode: null })}
-          >
-            {t("filter-all")}
-          </button>
-          <For each={MODES} keyed={false}>
-            {(mode) => (
-              <button
-                type="button"
-                class="public-auction-filter__tab"
-                aria-pressed={applied().mode === mode() ? "true" : "false"}
-                aria-current={applied().mode === mode() ? "true" : "false"}
-                onClick={() => apply({ mode: mode() })}
-              >
-                {t(listingModeKey(mode()))}
-              </button>
-            )}
-          </For>
+          <div class="ui-segmented">
+            <ToggleOptions
+              variant="segmented"
+              options={MODE_CHOICES}
+              selected={applied().mode}
+              label={(mode) => (mode === null ? t("filter-all") : t(listingModeKey(mode)))}
+              onSelect={(mode) => apply({ mode })}
+            />
+          </div>
         </nav>
         <nav
           class="public-auction-filter public-consignment-filter--state"
           aria-label={t("consignment-state-filter")}
         >
           <span class="public-auction-filter__label">{t("consignment-state-filter")}</span>
+          <div class="ui-segmented">
+            <ToggleOptions
+              variant="segmented"
+              options={STATE_CHOICES}
+              selected={applied().state}
+              label={(state) => (state === null ? t("filter-all") : t(STATE_FILTER_KEYS[state]))}
+              onSelect={(state) => apply({ state })}
+            />
+          </div>
           <button
             type="button"
-            class="public-auction-filter__tab"
-            aria-pressed={applied().state === null ? "true" : "false"}
-            aria-current={applied().state === null ? "true" : "false"}
-            onClick={() => apply({ state: null })}
-          >
-            {t("filter-all")}
-          </button>
-          <For each={STATES} keyed={false}>
-            {(state) => (
-              <button
-                type="button"
-                class="public-auction-filter__tab"
-                aria-pressed={applied().state === state() ? "true" : "false"}
-                aria-current={applied().state === state() ? "true" : "false"}
-                onClick={() => apply({ state: state() })}
-              >
-                {t(STATE_FILTER_KEYS[state()])}
-              </button>
-            )}
-          </For>
-          <button
-            type="button"
-            class="public-auction-filter__tab public-consignment-filter__toggle"
+            class="ui-chip public-consignment-filter__toggle"
             aria-pressed={applied().allowOffers ? "true" : "false"}
             onClick={() => apply({ allowOffers: !applied().allowOffers })}
           >

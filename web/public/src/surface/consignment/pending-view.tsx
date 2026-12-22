@@ -97,6 +97,28 @@ export function PendingCommand(
   );
 }
 
+/** 页内面板自持的未决写命令：提示结果未知，只给原样重送按钮。 */
+export function PendingRetryPanel(props: {
+  readonly busy: boolean;
+  readonly label: string;
+  readonly buttonClass: string;
+  readonly onRetry: () => void;
+}): JSX.Element {
+  return (
+    <div class="ui-panel ui-panel--status-warn public-consignment-account__pending" role="status">
+      <p>{t("consignment-pending")}</p>
+      <button
+        class={props.buttonClass}
+        type="button"
+        disabled={props.busy}
+        onClick={() => props.onRetry()}
+      >
+        {props.label}
+      </button>
+    </div>
+  );
+}
+
 /** 原样重送前重新输入装备链接；链接只交给这一次重送，不进入恢复记录。 */
 export function ReenterUrl(props: {
   readonly disabled: boolean;

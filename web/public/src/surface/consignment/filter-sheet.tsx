@@ -11,15 +11,14 @@ import { For, Show, untrack } from "solid-js";
 
 import { catalogCategoryLabel } from "../catalog/presentation";
 import { catalogCategoryKeys, toggleCatalogCategory } from "../query/category";
+import { MODE_CHOICES, STATE_CHOICES, ToggleOptions } from "./filter-controls";
 import {
   type ConsignmentFilterQuery,
-  MODES,
   parseConsignmentSort,
   parseMaxLevelDraft,
   SORT_LABEL_KEYS,
   SORTS,
   STATE_FILTER_KEYS,
-  STATES,
 } from "./filter-query";
 import { listingModeKey } from "./labels";
 
@@ -98,51 +97,25 @@ export function ConsignmentFilterSheet(props: ConsignmentFilterSheetProps): JSX.
         <fieldset class="ui-fieldset public-consignment-filter-sheet__group">
           <legend>{t("consignment-mode")}</legend>
           <div class="public-consignment-filter-sheet__grid">
-            <button
-              type="button"
-              class="ui-chip"
-              aria-pressed={mode() === null ? "true" : "false"}
-              onClick={() => mode.set(null)}
-            >
-              {t("filter-all")}
-            </button>
-            <For each={MODES} keyed={false}>
-              {(item) => (
-                <button
-                  type="button"
-                  class="ui-chip"
-                  aria-pressed={mode() === item() ? "true" : "false"}
-                  onClick={() => mode.set(item())}
-                >
-                  {t(listingModeKey(item()))}
-                </button>
-              )}
-            </For>
+            <ToggleOptions
+              variant="chip"
+              options={MODE_CHOICES}
+              selected={mode()}
+              label={(item) => (item === null ? t("filter-all") : t(listingModeKey(item)))}
+              onSelect={mode.set}
+            />
           </div>
         </fieldset>
         <fieldset class="ui-fieldset public-consignment-filter-sheet__group">
           <legend>{t("consignment-state-filter")}</legend>
           <div class="public-consignment-filter-sheet__grid">
-            <button
-              type="button"
-              class="ui-chip"
-              aria-pressed={state() === null ? "true" : "false"}
-              onClick={() => state.set(null)}
-            >
-              {t("filter-all")}
-            </button>
-            <For each={STATES} keyed={false}>
-              {(item) => (
-                <button
-                  type="button"
-                  class="ui-chip"
-                  aria-pressed={state() === item() ? "true" : "false"}
-                  onClick={() => state.set(item())}
-                >
-                  {t(STATE_FILTER_KEYS[item()])}
-                </button>
-              )}
-            </For>
+            <ToggleOptions
+              variant="chip"
+              options={STATE_CHOICES}
+              selected={state()}
+              label={(item) => (item === null ? t("filter-all") : t(STATE_FILTER_KEYS[item]))}
+              onSelect={state.set}
+            />
           </div>
           <button
             type="button"
