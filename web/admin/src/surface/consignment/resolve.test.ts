@@ -4,11 +4,11 @@ import { expect, test } from "bun:test";
 
 import { ResolveOrderRequestSchema } from "@auction/contracts/dto/admin/consignment/order-resolve";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { is } from "valibot";
 
-import { parseJsonObject, recordRequest, TEST_SESSION_BODY } from "../../api/api-request-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
-import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
+import { parseJsonObject } from "../../api/api-request-fixture";
+import { requireElement, type withAdminTree } from "../settlement/settlement-tree-fixture.test";
 import { settle } from "../solid-dom-fixture";
 import {
   button,
@@ -16,15 +16,14 @@ import {
   failure,
   present,
   reply,
-  requestPath,
   success,
 } from "./consignment-fixture";
+import { serveRoutes, withConsignmentPage } from "./consignment-page-fixture";
 
 type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];
 
 const CONTRACT = "30000000-0000-4000-8000-000000000001";
 const EVIDENCE = "30000000-0000-4000-8000-000000000002";
-const SESSION = "/api/v1/admin/session";
 const RESOLVE = `/api/v2/admin/consignment/orders/${CONTRACT}/resolve`;
 const RECHECK = `/api/v2/admin/consignment/orders/${CONTRACT}/recheck`;
 const QUEUED = "30000000-0000-4000-8000-000000000004";
@@ -46,39 +45,35 @@ function receipt(commandId: string) {
 function accepted(commandIdValue: string, data: Record<string, unknown>, contractVersion: number) {
   return reply({
     status: 202,
-    body: JSON.stringify({
-      code: "accepted",
-      message: "",
-      data: {
+    body: envelopeText(
+      {
         schema_version: 2,
         command_id: commandIdValue,
         contract_id: CONTRACT,
         contract_version: contractVersion,
         ...data,
       },
-    }),
+      "accepted",
+    ),
   });
 }
 
 const commandId = (body: string): string => commandIdOf(body, "订单处置命令");
 
-async function withPanel(run: (tree: Tree, mount: () => void) => Promise<void>): Promise<void> {
-  await withAdminTree(`/consignment/orders/${CONTRACT}`, async (tree) => {
-    const { OrderResolvePanel } = await loadRenderModule<typeof import("./resolve")>(
-      `${import.meta.dir}/resolve.tsx`,
-      "OrderResolvePanel",
-    );
-    await run(tree, () =>
-      tree.mount(() =>
-        OrderResolvePanel({
-          contractId: CONTRACT,
-          version: 3,
-          sale: true,
-          refresh: createCell(0),
-        }),
-      ),
-    );
-  });
+function withPanel(run: (tree: Tree, mount: () => void) => Promise<void>): Promise<void> {
+  return withConsignmentPage<typeof import("./resolve")>(
+    `/consignment/orders/${CONTRACT}`,
+    "resolve.tsx",
+    "OrderResolvePanel",
+    ({ OrderResolvePanel }) =>
+      OrderResolvePanel({
+        contractId: CONTRACT,
+        version: 3,
+        sale: true,
+        refresh: createCell(0),
+      }),
+    run,
+  );
 }
 
 function submitForm(tree: Tree, action: string): void {
@@ -100,20 +95,13 @@ function submitForm(tree: Tree, action: string): void {
 
 test("未知写：保留原命令 ID 与原正文，只能原样重试", async () => {
   await withPanel(async (tree, mount) => {
-    tree.requests.installBrowserRequest();
     const posts: string[] = [];
-    tree.requests.installFetchHandler(async (input, init) => {
-      const request = recordRequest(input, init);
-      switch (requestPath(request)) {
-        case SESSION:
-          return Response.json(TEST_SESSION_BODY);
-        case RESOLVE:
-          posts.push(request.body);
-          if (posts.length === 1) return reply(failure(503, "outcome_unknown"));
-          return reply(success(receipt(commandId(request.body))));
-        default:
-          throw new Error("未预期的内存请求");
-      }
+    serveRoutes(tree.requests, {
+      [RESOLVE]: (request) => {
+        posts.push(request.body);
+        if (posts.length === 1) return reply(failure(503, "outcome_unknown"));
+        return reply(success(receipt(commandId(request.body))));
+      },
     });
     mount();
     await settle();
@@ -142,19 +130,12 @@ test("未知写：保留原命令 ID 与原正文，只能原样重试", async (
 
 test("相反付款未了结：确定拒绝，显示专用提示且不提供重放", async () => {
   await withPanel(async (tree, mount) => {
-    tree.requests.installBrowserRequest();
     let posts = 0;
-    tree.requests.installFetchHandler(async (input, init) => {
-      const request = recordRequest(input, init);
-      switch (requestPath(request)) {
-        case SESSION:
-          return Response.json(TEST_SESSION_BODY);
-        case RESOLVE:
-          posts += 1;
-          return reply(failure(409, "opposite_payment_open"));
-        default:
-          throw new Error("未预期的内存请求");
-      }
+    serveRoutes(tree.requests, {
+      [RESOLVE]: () => {
+        posts += 1;
+        return reply(failure(409, "opposite_payment_open"));
+      },
     });
     mount();
     await settle();
@@ -168,12 +149,7 @@ test("相反付款未了结：确定拒绝，显示专用提示且不提供重�
 
 test("表单动作是 wire 闭集的子集，且每个动作都能组成合法请求", async () => {
   await withPanel(async (tree, mount) => {
-    tree.requests.installBrowserRequest();
-    tree.requests.installFetchHandler(async (input, init) => {
-      const request = recordRequest(input, init);
-      if (requestPath(request) === SESSION) return Response.json(TEST_SESSION_BODY);
-      throw new Error("未预期的内存请求");
-    });
+    serveRoutes(tree.requests, {});
     mount();
     await settle();
     const actions = tree
@@ -202,19 +178,12 @@ test("表单动作是 wire 闭集的子集，且每个动作都能组成合法�
 
 test("证据 ID 输入遵循 rustTrim：不吞 \\uFEFF 且阻止发送（WS-13）", async () => {
   await withPanel(async (tree, mount) => {
-    tree.requests.installBrowserRequest();
     const posts: string[] = [];
-    tree.requests.installFetchHandler(async (input, init) => {
-      const request = recordRequest(input, init);
-      switch (requestPath(request)) {
-        case SESSION:
-          return Response.json(TEST_SESSION_BODY);
-        case RESOLVE:
-          posts.push(request.body);
-          return reply(success(receipt(commandId(request.body))));
-        default:
-          throw new Error("未预期的内存请求");
-      }
+    serveRoutes(tree.requests, {
+      [RESOLVE]: (request) => {
+        posts.push(request.body);
+        return reply(success(receipt(commandId(request.body))));
+      },
     });
     mount();
     await settle();
@@ -244,25 +213,23 @@ test.each([
   // 不变量：排队类写入（复核、补寄原件）的 202 回执必须对应本订单、版本与命令 ID；
   // 不符即结果未知，只允许以原命令 ID 与原正文重放。
   await withPanel(async (tree, mount) => {
-    tree.requests.installBrowserRequest();
     const posts: string[] = [];
-    tree.requests.installFetchHandler(async (input, init) => {
-      const request = recordRequest(input, init);
-      if (requestPath(request) === SESSION) return Response.json(TEST_SESSION_BODY);
-      if (requestPath(request) !== target) throw new Error("未预期的内存请求");
-      posts.push(request.body);
-      const version = posts.length === 1 ? 9 : 3;
-      return kind === "recheck"
-        ? accepted(
-            commandId(request.body),
-            { operation: "recheck", disposition: "recheck_queued", work_id: QUEUED },
-            version,
-          )
-        : accepted(
-            commandId(request.body),
-            { operation: "resolve", disposition: "redispatch_queued", dispatch_id: QUEUED },
-            version,
-          );
+    serveRoutes(tree.requests, {
+      [target]: (request) => {
+        posts.push(request.body);
+        const version = posts.length === 1 ? 9 : 3;
+        return kind === "recheck"
+          ? accepted(
+              commandId(request.body),
+              { operation: "recheck", disposition: "recheck_queued", work_id: QUEUED },
+              version,
+            )
+          : accepted(
+              commandId(request.body),
+              { operation: "resolve", disposition: "redispatch_queued", dispatch_id: QUEUED },
+              version,
+            );
+      },
     });
     mount();
     await settle();

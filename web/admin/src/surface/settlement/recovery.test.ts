@@ -5,6 +5,7 @@ import { AdminRecoveryResponseSchema } from "@auction/contracts/dto/admin/recove
 import { decode } from "@auction/contracts/wire";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { errorResponse, okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { flush, createComponent as mountComponent } from "solid-js";
 import {
   installFixtureFetch,
@@ -232,21 +233,16 @@ test("refund_consequences_apply_only_to_recovered_equipment", async () => {
 const CONFIRM_PATH = `/api/v1/admin/recoveries/${RECOVERY_ID}/confirm`;
 
 function confirmationReply(stateVersion = 3) {
-  return Response.json({
-    code: "ok",
-    message: "恢复结论已确认",
-    data: {
-      recovery: {
-        id: RECOVERY_ID,
-        action: "reclaimed",
-        resolution: "reclaimed",
-        stage: "relist_pending",
-        state_version: stateVersion,
-        relisted_auction_id: null,
-        relisted_lot_id: null,
-      },
-    },
-  });
+  const recovery = {
+    id: RECOVERY_ID,
+    action: "reclaimed",
+    resolution: "reclaimed",
+    stage: "relist_pending",
+    state_version: stateVersion,
+    relisted_auction_id: null,
+    relisted_lot_id: null,
+  };
+  return okResponse({ recovery }, { message: "恢复结论已确认" });
 }
 
 for (const scenario of [
@@ -286,10 +282,7 @@ for (const scenario of [
         const url = new URL(request.url, "https://auction.test");
         if (url.pathname === "/api/v1/admin/session") {
           return scenario === "写前收到 409"
-            ? Response.json(
-                { code: "conflict", message: "冲突", data: null, request_id: null },
-                { status: 409 },
-              )
+            ? errorResponse(409, "conflict", "冲突")
             : Response.json(TEST_SESSION_BODY);
         }
         if (url.pathname === CONFIRM_PATH) return waiting.promise;
@@ -397,17 +390,7 @@ for (const scenario of [
         generation.set(1);
       }
       if (scenario === "当前选择收到完整 422") {
-        waiting.resolve(
-          Response.json(
-            {
-              code: "invalid_recovery_command",
-              message: "恢复命令无效",
-              data: null,
-              request_id: null,
-            },
-            { status: 422 },
-          ),
-        );
+        waiting.resolve(errorResponse(422, "invalid_recovery_command", "恢复命令无效"));
         await settle();
         expect(recoveryReload.peek()).toBe(0);
         expect(
@@ -475,15 +458,13 @@ test("结算页 A→B→A 后迟到的成功回执只交给认证外壳一次", 
     tree.requests.installBrowserRequest();
     const posted = Promise.withResolvers<Response>();
     const requests: ReturnType<typeof recordRequest>[] = [];
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const request = recordRequest(input, init);
       requests.push(request);
       switch (new URL(request.url, "https://auction.test").pathname) {
         case "/api/v1/admin/settlement-catalog":
-          return Response.json({
-            code: "ok",
-            message: "结算目录已加载",
-            data: {
+          return okResponse(
+            {
               auctions: [
                 {
                   auction_id: second,
@@ -500,7 +481,8 @@ test("结算页 A→B→A 后迟到的成功回执只交给认证外壳一次", 
               ],
               pagination: { page: 1, page_size: 10, total: 2 },
             },
-          });
+            { message: "结算目录已加载" },
+          );
         case `/api/v1/admin/auctions/${first}/settlement-report`:
           return new Response(adminContract("settlement-report"));
         case `/api/v1/admin/auctions/${second}/settlement-report`:
@@ -516,11 +498,7 @@ test("结算页 A→B→A 后迟到的成功回执只交给认证外壳一次", 
               .replace('"allowed_commands": []', '"allowed_commands": ["reclaimed"]'),
           );
         case `/api/v1/admin/auctions/${second}/recovery-report`:
-          return Response.json({
-            code: "ok",
-            message: "",
-            data: { auction_id: second, recoveries: [] },
-          });
+          return okResponse({ auction_id: second, recoveries: [] });
         case "/api/v1/admin/session":
           return Response.json(TEST_SESSION_BODY);
         case CONFIRM_PATH:
@@ -532,51 +510,50 @@ test("结算页 A→B→A 后迟到的成功回执只交给认证外壳一次", 
       }
     });
     const host: { current: PendingCommandHost | null } = { current: null };
-    try {
-      tree.mount(() => {
-        host.current = requirePendingCommandHost();
-        return createComponent(page, {});
-      });
-      await settle();
-      const pending = host.current;
-      if (pending === null) throw new Error("未挂载命令宿主");
-      requireElement(
-        tree.find((node) => node.tag === "button" && node.textContent === "确认已回收"),
-        "恢复操作",
-      ).click();
-      expect(
-        requireElement(
-          tree.find((node) => node.matches(".admin-auction-recovery-confirm")),
-          "恢复确认表单",
-        ).submit(),
-      ).toBe(true);
-      await settle();
-      const posts = () => requests.filter((request) => request.method === "POST");
-      const sent = posts();
-      expect(sent).toHaveLength(1);
-      const commandId = pending.entries.peek()[0]?.identity.commandId;
-      if (commandId === undefined) throw new Error("宿主未登记命令标识");
-
-      for (const [auction, sequence] of [
-        [second, 6],
-        [first, 5],
-      ] as const) {
-        tree.router.push(href(auction, sequence));
-        await settle();
-        expect(tree.find((node) => node.id === "settlement-period")?.value).toBe(auction);
-      }
-      posted.resolve(confirmationReply(5));
-      await settle();
-      expect(pending.entries.peek()).toEqual([]);
-      expect(
-        pending.notices.peek().map(({ identity, result }) => [identity.commandId, result]),
-      ).toEqual([[commandId, { ok: true, value: null }]]);
-      expect(tree.find((node) => node.matches(".ui-field-message"))).toBeNull();
-      expect(posts()).toEqual(sent);
-    } finally {
+    // 断言中途失败时也放行在途确认并让它落定。
+    cleanupAfterTest(async () => {
       posted.resolve(new Response("{", { status: 409 }));
       await settle();
-      restore();
+    });
+    tree.mount(() => {
+      host.current = requirePendingCommandHost();
+      return createComponent(page, {});
+    });
+    await settle();
+    const pending = host.current;
+    if (pending === null) throw new Error("未挂载命令宿主");
+    requireElement(
+      tree.find((node) => node.tag === "button" && node.textContent === "确认已回收"),
+      "恢复操作",
+    ).click();
+    expect(
+      requireElement(
+        tree.find((node) => node.matches(".admin-auction-recovery-confirm")),
+        "恢复确认表单",
+      ).submit(),
+    ).toBe(true);
+    await settle();
+    const posts = () => requests.filter((request) => request.method === "POST");
+    const sent = posts();
+    expect(sent).toHaveLength(1);
+    const commandId = pending.entries.peek()[0]?.identity.commandId;
+    if (commandId === undefined) throw new Error("宿主未登记命令标识");
+
+    for (const [auction, sequence] of [
+      [second, 6],
+      [first, 5],
+    ] as const) {
+      tree.router.push(href(auction, sequence));
+      await settle();
+      expect(tree.find((node) => node.id === "settlement-period")?.value).toBe(auction);
     }
+    posted.resolve(confirmationReply(5));
+    await settle();
+    expect(pending.entries.peek()).toEqual([]);
+    expect(
+      pending.notices.peek().map(({ identity, result }) => [identity.commandId, result]),
+    ).toEqual([[commandId, { ok: true, value: null }]]);
+    expect(tree.find((node) => node.matches(".ui-field-message"))).toBeNull();
+    expect(posts()).toEqual(sent);
   });
 });

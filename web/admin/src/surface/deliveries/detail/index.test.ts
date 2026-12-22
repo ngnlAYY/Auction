@@ -2,6 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { useRouter } from "@auction/web-shared/router";
+import { envelope } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent } from "solid-js";
 import { setAt } from "../../../api/api-request-fixture";
 import { spyOnAfterTest } from "../../../test-scope-fixture";
@@ -148,16 +149,18 @@ test("sent_proof_receipt_survives_the_failed_delivery_read", async () => {
           expect(body).not.toHaveProperty("accept_collected_assets");
           expect(body).not.toHaveProperty("accept_attempt_history");
           confirm.resolve(
-            jsonReply({
-              code: "ok",
-              message: "人工 Sent 证明已提交",
-              data: {
-                command_id: commandId,
-                delivery_id: DELIVERY_ID,
-                external_reference: "mooglemail:main:send:7000001",
-                replayed: false,
-              },
-            }),
+            jsonReply(
+              envelope(
+                {
+                  command_id: commandId,
+                  delivery_id: DELIVERY_ID,
+                  external_reference: "mooglemail:main:send:7000001",
+                  replayed: false,
+                },
+                "ok",
+                "人工 Sent 证明已提交",
+              ),
+            ),
           );
           await settle();
           expect(businessRequests(requests)).toEqual([...beforeReply, `GET ${DETAIL_GET}`]);
@@ -249,15 +252,17 @@ test("delivery_reason_fields_reject_invalid_input_and_acknowledgement_retries_th
         if (request.path === PREVIEW_POST)
           return previewReply(previewData(DELIVERY_ID, 4, "7000001"));
         if (request.path === acknowledge) {
-          return jsonReply({
-            code: "ok",
-            message: "已处置",
-            data: {
-              delivery_id: DELIVERY_ID,
-              fencing_version: acknowledgements++ === 0 ? 3 : 4,
-              kind: "operator_acknowledged",
-            },
-          });
+          return jsonReply(
+            envelope(
+              {
+                delivery_id: DELIVERY_ID,
+                fencing_version: acknowledgements++ === 0 ? 3 : 4,
+                kind: "operator_acknowledged",
+              },
+              "ok",
+              "已处置",
+            ),
+          );
         }
         if (request.path.startsWith("/api/v1/browser-errors?"))
           return new Response(null, { status: 204 });
@@ -343,19 +348,21 @@ test("sent_proof_preview_sends_no_confirmation_and_mismatched_echo_stays_pending
           return previewReply(previewData(DELIVERY_ID, 4, "7000001"));
         }
         if (request.path === CONFIRM_POST) {
-          return jsonReply({
-            code: "ok",
-            message: "人工 Sent 证明已提交",
-            data: {
-              command_id:
-                confirmations++ === 0
-                  ? "00000000-0000-4000-8000-000000000099"
-                  : bodyOf(request).command_id,
-              delivery_id: DELIVERY_ID,
-              external_reference: "mooglemail:main:send:7000001",
-              replayed: false,
-            },
-          });
+          return jsonReply(
+            envelope(
+              {
+                command_id:
+                  confirmations++ === 0
+                    ? "00000000-0000-4000-8000-000000000099"
+                    : bodyOf(request).command_id,
+                delivery_id: DELIVERY_ID,
+                external_reference: "mooglemail:main:send:7000001",
+                replayed: false,
+              },
+              "ok",
+              "人工 Sent 证明已提交",
+            ),
+          );
         }
         if (request.path.startsWith("/api/v1/browser-errors?"))
           return new Response(null, { status: 204 });

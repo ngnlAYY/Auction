@@ -6,6 +6,7 @@ import type {
 } from "@auction/contracts/dto/admin/consignment/listing-v2";
 import type { EquipmentView } from "@auction/contracts/dto/public/consignment";
 import type { OwnedListingV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 
 import { parseJsonObject, type RecordedRequest, type Reply } from "../../api/api-request-fixture";
 
@@ -119,7 +120,7 @@ export function delistedListing(reason: string): AdminListingV2 {
 
 /** 构造可用于现有 Admin 假传输的成功应答。 */
 export function success(data: unknown): Reply {
-  return { body: JSON.stringify({ code: "ok", message: "", data }) };
+  return { body: envelopeText(data) };
 }
 
 /** 构造完整错误信封。消息的样本内容不得显示。 */

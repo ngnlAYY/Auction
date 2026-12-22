@@ -3,9 +3,11 @@
 import { expect, spyOn, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { installFixtureFetch, recordRequest } from "../../api/api-request-fixture";
 import { adminContract } from "../../api/settlement-fixture.test";
 import { loadRenderModule } from "../../solid-render-fixture.test";
+import { spyOnAfterTest } from "../../test-scope-fixture";
 import * as pageSizePreference from "../pagination/preferences";
 import type { AdminActionFeedback } from "../presentation";
 import { createComponent, settle } from "../solid-dom-fixture";
@@ -44,13 +46,8 @@ function catalogReply(
             settled_at: "2025-11-16T09:46:40.110000Z",
           },
         ];
-  return {
-    body: JSON.stringify({
-      code: "ok",
-      message: "结算目录已加载",
-      data: { auctions, pagination: { page, page_size: 10, total } },
-    }),
-  };
+  const data = { auctions, pagination: { page, page_size: 10, total } };
+  return { body: envelopeText(data, "ok", "结算目录已加载") };
 }
 
 function detailReplies(world: "main" | "isekai") {
@@ -58,16 +55,7 @@ function detailReplies(world: "main" | "isekai") {
     '"world_id": "main"',
     `"world_id": "${world}"`,
   );
-  return [
-    { body: report },
-    {
-      body: JSON.stringify({
-        code: "ok",
-        message: "",
-        data: { auction_id: AUCTION_ID, recoveries: [] },
-      }),
-    },
-  ];
+  return [{ body: report }, { body: envelopeText({ auction_id: AUCTION_ID, recoveries: [] }) }];
 }
 
 function select(tree: SettlementTree, id: "settlement-world" | "settlement-period") {
@@ -100,17 +88,13 @@ test("拒绝 pushState 后仍选中异世界的默认场次", async () => {
     const writes = [...tree.fake.writes];
     // 模拟浏览器持续拒绝历史写入，包括目录完成后的地址规范化。
     tree.fake.rejectWrites(true);
-    const push = spyOn(tree.fake.history, "pushState");
-    try {
-      select(tree, "settlement-world").change("isekai");
-      expect(push).toHaveBeenCalledWith(
-        expect.anything(),
-        "",
-        "/settlement?page_size=10&world=isekai",
-      );
-    } finally {
-      push.mockRestore();
-    }
+    const push = spyOnAfterTest(tree.fake.history, "pushState");
+    select(tree, "settlement-world").change("isekai");
+    expect(push).toHaveBeenCalledWith(
+      expect.anything(),
+      "",
+      "/settlement?page_size=10&world=isekai",
+    );
     await settle();
 
     expect(select(tree, "settlement-world").value).toBe("isekai");
@@ -137,24 +121,19 @@ test("空尾页钳制的 replaceState 被拒绝后仍采用末页目录", async 
     const originalAddress = tree.fake.location.href;
     const writes = [...tree.fake.writes];
     tree.fake.rejectWrites(true);
-    const replace = spyOn(tree.fake.history, "replaceState");
-    const warn = spyOn(console, "warn");
-    try {
-      tree.mount(page);
-      await settle();
-      await expectReport(tree);
-      expect(
-        warn.mock.calls.filter(([message]) => String(message).includes("STRICT_READ_UNTRACKED")),
-      ).toEqual([]);
-      expect(replace).toHaveBeenCalledWith(
-        expect.anything(),
-        "",
-        "/settlement?page_size=10&world=main&page=2",
-      );
-    } finally {
-      warn.mockRestore();
-      replace.mockRestore();
-    }
+    const replace = spyOnAfterTest(tree.fake.history, "replaceState");
+    const warn = spyOnAfterTest(console, "warn");
+    tree.mount(page);
+    await settle();
+    await expectReport(tree);
+    expect(
+      warn.mock.calls.filter(([message]) => String(message).includes("STRICT_READ_UNTRACKED")),
+    ).toEqual([]);
+    expect(replace).toHaveBeenCalledWith(
+      expect.anything(),
+      "",
+      "/settlement?page_size=10&world=main&page=2",
+    );
     expect(tree.fake.location.href).toBe(originalAddress);
     expect(tree.fake.writes).toEqual(writes);
     expect(requests.map((request) => request.url)).toEqual([
@@ -372,19 +351,15 @@ test("同页重选恢复默认目录，带参重进补查，矛盾链接保留�
     expect(select(tree, "settlement-period").value).toBe(AUCTION_ID);
     const conflict = `${MAIN}&auction=${OLD_AUCTION_ID}&sequence=6`;
     const conflictRequests: ReturnType<typeof recordRequest>[] = [];
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const request = recordRequest(input, init);
       conflictRequests.push(request);
       return request.url === MAIN_CATALOG
         ? new Response(catalogReply("main", 1, 1, OLD_AUCTION_ID).body)
         : serviceFailure();
     });
-    try {
-      tree.router.push(conflict);
-      await settle();
-    } finally {
-      restore();
-    }
+    tree.router.push(conflict);
+    await settle();
     expect(conflictRequests.some(({ url }) => url.includes("sequence=6"))).toBe(false);
     expect(tree.fake.location.pathname + tree.fake.location.search).toBe(conflict);
     expect(tree.find((node) => node.getAttribute("role") === "alert")).not.toBeNull();
