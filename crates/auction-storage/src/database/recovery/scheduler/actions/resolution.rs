@@ -6,8 +6,9 @@ use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
+use crate::database::fenced_transaction::FencedTxError;
 use crate::database::recovery::scheduler::actions::{
-    RecoveryActionTransactionError, lock_action, run_serializable_action_transaction,
+    lock_action, run_serializable_action_transaction,
 };
 use crate::database::recovery::scheduler::mapping::map_storage_error;
 use crate::database::recovery::scheduler::repository_error;
@@ -127,7 +128,7 @@ pub(crate) async fn release_action_postgres(
             .bind(claim.fencing_version)
             .execute(&mut **transaction)
             .await
-            .map_err(RecoveryActionTransactionError::from)?;
+            .map_err(FencedTxError::from)?;
             if result.rows_affected() != 1 {
                 return Err(repository_error("recovery action 释放 fence 已失效").into());
             }
@@ -162,7 +163,7 @@ async fn run_terminal_action_postgres(
         let claim = claim_snapshot.clone();
         let terminal = terminal.clone();
         Box::pin(async move {
-            complete_action_in_transaction(transaction.native(), &claim, &terminal, audit_id).await
+            complete_action_in_transaction(transaction, &claim, &terminal, audit_id).await
         })
     })
     .await
@@ -170,17 +171,17 @@ async fn run_terminal_action_postgres(
 
 /// 在调用方的 Serializable 事务中原子完成 action、父 recovery 投影和审计。
 pub(super) async fn complete_action_in_transaction(
-    transaction: &mut sqlx::Transaction<'_, Postgres>,
+    transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     claim: &RecoveryActionClaim,
     terminal: &RecoveryTerminalState,
     audit_id: Uuid,
-) -> Result<(), RecoveryActionTransactionError> {
+) -> Result<(), FencedTxError> {
     // 父case必须在action之前锁定，与内部履约的 recovery→actions 前缀一致。
     sqlx::query("SELECT id FROM public.settlement_recoveries WHERE id=$1 FOR UPDATE")
         .bind(claim.recovery_id.as_uuid())
         .fetch_one(&mut **transaction)
         .await
-        .map_err(RecoveryActionTransactionError::from)?;
+        .map_err(FencedTxError::from)?;
     lock_action(transaction, claim.action_id.as_uuid()).await?;
     let (proof_kind, proof_reference, proof_digest, proof_observed_at) = terminal.proof().map_or(
         (None, None, None, None),
@@ -226,7 +227,7 @@ pub(super) async fn complete_action_in_transaction(
     .bind(claim.fencing_version)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(RecoveryActionTransactionError::from)?
+    .map_err(FencedTxError::from)?
     .ok_or_else(|| repository_error("recovery action 终态 claim 已失效"))?;
     let updated_at: Timestamp = updated.try_get("updated_at").map_err(map_storage_error)?;
 
@@ -293,7 +294,7 @@ pub(super) async fn complete_action_in_transaction(
         .bind(claim.action_id.as_uuid())
         .fetch_optional(&mut **transaction)
         .await
-        .map_err(RecoveryActionTransactionError::from)?
+        .map_err(FencedTxError::from)?
     } else {
         sqlx::query(
             r#"UPDATE public.settlement_recoveries AS recovery
@@ -320,7 +321,7 @@ pub(super) async fn complete_action_in_transaction(
         .bind(claim.action_id.as_uuid())
         .fetch_optional(&mut **transaction)
         .await
-        .map_err(RecoveryActionTransactionError::from)?
+        .map_err(FencedTxError::from)?
     }
     .ok_or_else(|| repository_error("recovery action 父 case 投影失败"))?;
     let projected_state_version: i64 =
@@ -353,6 +354,6 @@ pub(super) async fn complete_action_in_transaction(
         },
     )
     .await
-    .map_err(RecoveryActionTransactionError::from)?;
+    .map_err(FencedTxError::from)?;
     Ok(())
 }

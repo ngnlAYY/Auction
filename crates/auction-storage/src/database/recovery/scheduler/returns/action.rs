@@ -4,36 +4,14 @@ use auction_domain::{CommandId, deterministic_uuid};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::database::recovery::scheduler::mapping::map_storage_error;
+use crate::database::recovery::scheduler::advance::AdvanceError;
 use crate::database::recovery::scheduler::repository_error;
 use crate::database::recovery::scheduler::returns::model::RecoveryActionInsert;
-
-/// 退件写入恢复动作时的内部错误：保留 `sqlx::Error` 供外层 `retry_serializable` 重试序列化冲突与死锁。
-#[derive(Debug, thiserror::Error)]
-pub(super) enum RecoveryActionError {
-    #[error(transparent)]
-    Sqlx(#[from] sqlx::Error),
-    #[error(transparent)]
-    Repo(#[from] auction_application::core::RepositoryError),
-}
-
-impl RecoveryActionError {
-    pub(super) fn retryable(&self) -> bool {
-        matches!(self, Self::Sqlx(error) if crate::database::observed_serialization_conflict(error))
-    }
-
-    pub(super) fn into_repository(self) -> auction_application::core::RepositoryError {
-        match self {
-            Self::Sqlx(error) => map_storage_error(error),
-            Self::Repo(error) => error,
-        }
-    }
-}
 
 pub(super) async fn insert_recovery_action(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     spec: RecoveryActionInsert<'_>,
-) -> Result<(), RecoveryActionError> {
+) -> Result<(), AdvanceError> {
     let action_id = deterministic_uuid(
         CommandId::from_uuid(spec.recovery_id),
         &format!("recovery-action:{}", spec.kind),

@@ -31,12 +31,16 @@ const ACTION: &str = "register_opening_attribution";
 const SLICE_BASIS: &str = "opening_attribution_v1";
 
 /// 持久化的一段份额。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub(super) struct SliceRow {
     pub(super) id: Uuid,
+    #[sqlx(rename = "opening_issue_entry_id")]
     pub(super) entry_id: Uuid,
+    #[sqlx(rename = "original_allocation_id")]
     pub(super) allocation_id: Uuid,
+    #[sqlx(rename = "amount_from")]
     pub(super) start: i64,
+    #[sqlx(rename = "amount_to")]
     pub(super) end: i64,
 }
 
@@ -209,7 +213,7 @@ pub(super) async fn load_slices(
     uid: &str,
     key_id: Uuid,
 ) -> Result<Vec<SliceRow>, FundingError> {
-    let rows = sqlx::query(
+    sqlx::query_as::<_, SliceRow>(
         r#"SELECT id, opening_issue_entry_id, original_allocation_id, amount_from, amount_to
            FROM public.consignment_opening_slices
            WHERE receipt_key_id = $1 AND uid = $2
@@ -219,18 +223,7 @@ pub(super) async fn load_slices(
     .bind(uid)
     .fetch_all(&mut **tx)
     .await
-    .map_err(storage)?;
-    rows.iter()
-        .map(|row| {
-            Ok(SliceRow {
-                id: row.try_get("id").map_err(storage)?,
-                entry_id: row.try_get("opening_issue_entry_id").map_err(storage)?,
-                allocation_id: row.try_get("original_allocation_id").map_err(storage)?,
-                start: row.try_get("amount_from").map_err(storage)?,
-                end: row.try_get("amount_to").map_err(storage)?,
-            })
-        })
-        .collect()
+    .map_err(storage)
 }
 
 /// 消费前校验并汇总：份额未被任何实收消费、原 allocation 仍是未被他人占用的 opening 余额且足额。

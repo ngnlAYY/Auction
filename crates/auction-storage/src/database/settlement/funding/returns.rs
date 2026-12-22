@@ -12,7 +12,9 @@ use uuid::Uuid;
 
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::account::LockedFundingAccount;
-use crate::database::settlement::funding::ledger::{FundingEntry, complete, entry, replay, source};
+use crate::database::settlement::funding::ledger::{
+    FundingEntry, complete, entry, replay, restore_spent_allocation, source,
+};
 use crate::database::settlement::funding::storage;
 
 /// 一次返还的入站与 Take 绑定；金额与证明摘要来自已核验的领回事实。
@@ -134,23 +136,8 @@ pub async fn return_funded_delivery(
     .execute(&mut **tx)
     .await
     .map_err(storage)?;
-    let changed = sqlx::query(
-        r#"UPDATE public.settlement_funding_allocations
-           SET state='available',
-               delivery_id=NULL,
-               state_version=state_version+1
-           WHERE id=$1 AND uid=$2 AND state='spent' AND amount=$3 AND delivery_id=$4"#,
-    )
-    .bind(allocation_id)
-    .bind(account.uid())
-    .bind(amount)
-    .bind(original_delivery_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(storage)?;
-    if changed.rows_affected() != 1 {
-        return Err(FundingError::Conflict);
-    }
+    restore_spent_allocation(tx, account.uid(), allocation_id, amount, original_delivery_id)
+        .await?;
     entry(
         tx,
         account.uid(),

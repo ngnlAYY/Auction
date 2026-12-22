@@ -7,13 +7,14 @@ use auction_application::settlement::{
 };
 use auction_domain::{SettlementAmount, World, funding_reconciliation_capacity};
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row};
+use sqlx::Postgres;
 
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::settlement::funding::account::{LockedFundingAccount, lock_funding_account};
+use crate::database::settlement::funding::commit::commit_outcome;
 use crate::database::settlement::funding::consignment::blockers::ensure_opening_allowed;
-use crate::database::settlement::funding::ledger::{allocation, issue, source};
+use crate::database::settlement::funding::ledger::{allocation, find_command, issue, source};
 use crate::database::settlement::funding::{
     evidence_error, invalid, lock_funding_liabilities, lock_funding_worlds, storage,
 };
@@ -26,26 +27,14 @@ pub(super) async fn replay_command(
     tx: &mut Transaction<'_, Postgres>,
     command: &FundingReconciliationCommand,
 ) -> Result<Option<FundingReconciliationResult>, FundingError> {
-    let row = sqlx::query(
-        r#"SELECT uid,
-                  action,
-                  request_digest,
-                  result
-           FROM public.settlement_funding_commands
-           WHERE command_id=$1"#,
-    )
-    .bind(command.command_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(storage)?;
-    let Some(row) = row else { return Ok(None) };
-    if row.try_get::<String, _>("uid").map_err(storage)? != command.expected_uid
-        || row.try_get::<String, _>("action").map_err(storage)? != "reconcile"
-        || row.try_get::<Vec<u8>, _>("request_digest").map_err(storage)? != command_digest(command)?
+    let Some(row) = find_command(tx, command.command_id).await? else { return Ok(None) };
+    if row.uid != command.expected_uid
+        || row.action != "reconcile"
+        || row.request_digest != command_digest(command)?
     {
         return Err(FundingError::Conflict);
     }
-    serde_json::from_value(row.try_get("result").map_err(storage)?).map(Some).map_err(invalid)
+    serde_json::from_value(row.result).map(Some).map_err(invalid)
 }
 
 impl FundingReconciliationWriter for crate::DatabaseStore {
@@ -59,43 +48,10 @@ impl FundingReconciliationWriter for crate::DatabaseStore {
             auction_observability::DatabaseTransactionOwner::Funding,
             async move {
                 command.validate()?;
-                for attempt in 0..3 {
-                    let mut tx = self.pool().begin_serializable().await.map_err(storage)?;
-                    match apply(&mut tx, command, evidence).await {
-                        Ok(result) => match tx.commit().await {
-                            Ok(()) => return Ok(FundingCommitOutcome::Committed(result)),
-                            Err(error) => match storage(error) {
-                                FundingError::SerializationConflict if attempt < 2 => {
-                                    crate::database::serializable_retry_backoff(attempt + 1).await;
-                                    continue;
-                                }
-                                FundingError::SerializationConflict => {
-                                    auction_observability::database_transaction_exhausted();
-                                    return Ok(FundingCommitOutcome::RolledBack(
-                                        FundingError::SerializationConflict,
-                                    ));
-                                }
-                                error => return Err(error),
-                            },
-                        },
-                        Err(error) => {
-                            // 只有显式ROLLBACK已确认才允许释放而不撤销owner。
-                            tx.rollback().await.map_err(storage)?;
-                            if matches!(error, FundingError::SerializationConflict) && attempt < 2 {
-                                // 回滚已确认后按数据库契约抖动退避，避免同批冲突事务同步重撞。
-                                crate::database::serializable_retry_backoff(attempt + 1).await;
-                                continue;
-                            }
-                            crate::database::observe_retry_exhaustion(
-                                attempt + 1,
-                                3,
-                                matches!(error, FundingError::SerializationConflict),
-                            );
-                            return Ok(FundingCommitOutcome::RolledBack(error));
-                        }
-                    }
-                }
-                Ok(FundingCommitOutcome::RolledBack(FundingError::SerializationConflict))
+                commit_outcome(self.pool(), command, evidence, |tx, command, evidence| {
+                    Box::pin(apply(tx, command, evidence))
+                })
+                .await
             },
         ))
     }

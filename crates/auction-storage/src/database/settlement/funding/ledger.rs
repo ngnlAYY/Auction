@@ -1,12 +1,96 @@
 //! 来源唯一、稳定命令与用途转移；所有数量改变均追加分录。
 
 use auction_application::settlement::{FundingError, FundingMutation};
+use serde_json::Value;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::account::LockedFundingAccount;
 use crate::database::settlement::funding::storage;
+
+/// 命令账本里参与重放比对的列。
+#[derive(Debug, sqlx::FromRow)]
+pub(super) struct CommandRow {
+    pub(super) uid: String,
+    pub(super) action: String,
+    pub(super) target_id: Uuid,
+    pub(super) request_digest: Vec<u8>,
+    pub(super) result: Value,
+}
+
+/// 按命令 ID 读出账本行；`None` 为首次出现。
+pub(super) async fn find_command(
+    tx: &mut Transaction<'_, Postgres>,
+    command_id: Uuid,
+) -> Result<Option<CommandRow>, FundingError> {
+    sqlx::query_as::<_, CommandRow>(
+        r#"SELECT uid, action, target_id, request_digest, result
+           FROM public.settlement_funding_commands
+           WHERE command_id=$1"#,
+    )
+    .bind(command_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)
+}
+
+/// 不带回执正文与授权快照的账本行；SQL 错误原样返回，由调用方分类。
+pub(super) async fn insert_command(
+    tx: &mut Transaction<'_, Postgres>,
+    uid: &str,
+    command: &FundingMutation,
+    action: &str,
+    target: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        r#"INSERT INTO public.settlement_funding_commands
+               (command_id, uid, action, target_id, request_digest, result)
+           VALUES ($1, $2, $3, $4, $5, '{}')"#,
+    )
+    .bind(command.command_id)
+    .bind(uid)
+    .bind(action)
+    .bind(target)
+    .bind(command.request_digest.as_slice())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// 只登记命令账本，不改账户版本与任何分配：状态迁移已在目标状态（无变化）时使用。
+pub(super) async fn record_command(
+    tx: &mut Transaction<'_, Postgres>,
+    uid: &str,
+    command: &FundingMutation,
+    action: &str,
+    target: Uuid,
+) -> Result<(), FundingError> {
+    insert_command(tx, uid, command, action, target).await.map_err(storage)
+}
+
+/// 命令已提交且请求一致返回 `true`；同 ID 但账户、动作、目标或摘要不同为冲突（不变量 1）。
+/// 与 [`replay`] 不同，这里不要求账户 ready：冻结账户仍须能记录已发生的外发结果。
+pub(super) async fn replay_command(
+    tx: &mut Transaction<'_, Postgres>,
+    uid: &str,
+    command: &FundingMutation,
+    action: &str,
+    target: Uuid,
+) -> Result<bool, FundingError> {
+    if command.command_id.is_nil() || command.request_digest == [0; 32] {
+        return Err(FundingError::Invalid);
+    }
+    let Some(row) = find_command(tx, command.command_id).await? else { return Ok(false) };
+    if row.uid != uid
+        || row.action != action
+        || row.target_id != target
+        || row.request_digest != command.request_digest
+    {
+        return Err(FundingError::Conflict);
+    }
+    Ok(true)
+}
 
 pub(super) async fn replay(
     tx: &mut Transaction<'_, Postgres>,
@@ -16,30 +100,7 @@ pub(super) async fn replay(
     target: Uuid,
 ) -> Result<bool, FundingError> {
     super::account::verify_locked(tx, account, false).await?;
-    if command.command_id.is_nil() || command.request_digest == [0; 32] {
-        return Err(FundingError::Invalid);
-    }
-    let row = sqlx::query(
-        r#"SELECT uid,
-                  action,
-                  target_id,
-                  request_digest
-           FROM public.settlement_funding_commands
-           WHERE command_id=$1"#,
-    )
-    .bind(command.command_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(storage)?;
-    if let Some(row) = row {
-        if row.try_get::<String, _>("uid").map_err(storage)? != account.uid
-            || row.try_get::<String, _>("action").map_err(storage)? != action
-            || row.try_get::<Uuid, _>("target_id").map_err(storage)? != target
-            || row.try_get::<Vec<u8>, _>("request_digest").map_err(storage)?
-                != command.request_digest
-        {
-            return Err(FundingError::Conflict);
-        }
+    if replay_command(tx, account.uid(), command, action, target).await? {
         return Ok(true);
     }
     let ready: bool = sqlx::query_scalar(
@@ -62,29 +123,77 @@ pub(super) async fn complete(
     action: &str,
     target: Uuid,
 ) -> Result<(), FundingError> {
-    sqlx::query(
-        r#"INSERT INTO public.settlement_funding_commands
-               (command_id, uid, action, target_id, request_digest, result)
-           VALUES ($1, $2, $3, $4, $5, '{}')"#,
-    )
-    .bind(command.command_id)
-    .bind(account.uid())
-    .bind(action)
-    .bind(target)
-    .bind(command.request_digest.as_slice())
-    .execute(&mut **tx)
-    .await
-    .map_err(storage)?;
+    record_command(tx, account.uid(), command, action, target).await?;
+    bump_account_version(tx, account.uid()).await
+}
+
+/// 资金事实变化时推进账户版本，使持旧版本的预览与 CAS 作废。调用方已持账户锁。
+pub(super) async fn bump_account_version(
+    tx: &mut Transaction<'_, Postgres>,
+    uid: &str,
+) -> Result<(), FundingError> {
     sqlx::query(
         r#"UPDATE public.settlement_funding_accounts
            SET state_version=state_version+1,
                updated_at=clock_timestamp()
            WHERE uid=$1"#,
     )
-    .bind(account.uid())
+    .bind(uid)
     .execute(&mut **tx)
     .await
     .map_err(storage)?;
+    Ok(())
+}
+
+/// 只改状态不移动金额的分录：借贷同一分配。
+pub(super) async fn state_entry(
+    tx: &mut Transaction<'_, Postgres>,
+    uid: &str,
+    command: &FundingMutation,
+    allocation_id: Uuid,
+    amount: i64,
+    kind: &str,
+) -> Result<(), FundingError> {
+    entry(
+        tx,
+        uid,
+        command,
+        FundingEntry {
+            debit: Some(allocation_id),
+            credit: Some(allocation_id),
+            source: None,
+            amount,
+            kind,
+        },
+    )
+    .await
+}
+
+/// 退件返还：原投递的已支出分配恢复为可用；金额、状态或投递指针任一不符即冲突（不变量 6）。
+pub(super) async fn restore_spent_allocation(
+    tx: &mut Transaction<'_, Postgres>,
+    uid: &str,
+    allocation_id: Uuid,
+    amount: i64,
+    delivery_id: Uuid,
+) -> Result<(), FundingError> {
+    let restored = sqlx::query(
+        r#"UPDATE public.settlement_funding_allocations
+           SET state='available',
+               delivery_id=NULL,
+               state_version=state_version+1
+           WHERE id=$1 AND uid=$2 AND state='spent' AND amount=$3 AND delivery_id=$4"#,
+    )
+    .bind(allocation_id)
+    .bind(uid)
+    .bind(amount)
+    .bind(delivery_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if restored.rows_affected() != 1 {
+        return Err(FundingError::Conflict);
+    }
     Ok(())
 }
 

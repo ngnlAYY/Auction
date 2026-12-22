@@ -7,7 +7,7 @@ use auction_domain::{
     SettlementReturnBinding, SettlementReturnCaseStatus, SettlementReturnFunding,
     SettlementReturnObligationPosition, cash_return,
 };
-use sqlx::{Postgres, Row};
+use sqlx::Postgres;
 use uuid::Uuid;
 
 use super::cases::CaseRow;
@@ -23,7 +23,7 @@ pub(super) const HELD_FAILURE_CODE: &str = "settlement_return_held";
 pub(super) const INBOX_FAILURE_CODE: &str = "settlement_return_inbox";
 
 /// 原义务的当前履约行。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub(super) struct FulfillmentRow {
     pub(super) state_version: i64,
     pub(super) execution_state: String,
@@ -178,17 +178,10 @@ async fn load_fulfillment(
            FROM public.settlement_obligation_fulfillments
            WHERE obligation_id = $1"#
     };
-    let row = sqlx::query(query).bind(obligation_id).fetch_optional(&mut **tx).await?;
-    row.map(|row| {
-        Ok(FulfillmentRow {
-            state_version: row.try_get("state_version")?,
-            execution_state: row.try_get("execution_state")?,
-            delivery_id: row.try_get("delivery_id")?,
-            dispatch_no: row.try_get("dispatch_no")?,
-            last_error_code: row.try_get("last_error_code")?,
-        })
-    })
-    .transpose()
+    Ok(sqlx::query_as::<_, FulfillmentRow>(query)
+        .bind(obligation_id)
+        .fetch_optional(&mut **tx)
+        .await?)
 }
 
 /// 原义务与退件派发的关系：已满足优先；派发不再是当前派发即被取代；成交撤销或履约确定失败为

@@ -263,17 +263,11 @@ async fn record_once(
             (next, "recheck_unchanged", json!({"reason_code": "mail_not_found"}))
         }
     };
-    let status = next.status;
-    let version =
+    let progress =
         transition(&mut tx, &case, &next, CaseEvent { kind, command: None, details }, observed_at)
             .await?;
     tx.commit().await?;
-    Ok(SettlementReturnProgress {
-        return_mail_id: claim.return_mail_id,
-        status,
-        case_version: version,
-        event_kind: kind,
-    })
+    Ok(progress)
 }
 
 /// 只追加一条核验事实：读到的完整证据与判定；绑定时带唯一原派发。

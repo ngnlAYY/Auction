@@ -69,11 +69,6 @@ impl<'connection, DB: Database> TrackedTransaction<'connection, DB> {
         Self::new(inner, None, None)
     }
 
-    /// 原生 SQLx 辅助回调借用同一事务，持有守卫仍由外层 owner 保管。
-    pub(crate) fn native(&mut self) -> &mut Transaction<'connection, DB> {
-        &mut self.inner
-    }
-
     /// 原样提交；守卫覆盖 await、取消和错误映射前的 SQLSTATE 投影。
     pub async fn commit(self) -> Result<(), sqlx::Error> {
         let Self { inner, guard, permit } = self;

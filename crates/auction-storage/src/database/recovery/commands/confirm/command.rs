@@ -1,6 +1,5 @@
 //! Admin recovery 确认命令及其 Serializable 重试。
 
-use auction_application::core::CompetitionTransactionError;
 use auction_application::recovery::{
     RecoveryCommandError, RecoveryConfirmationAction, RecoveryConfirmationCommand,
     RecoveryConfirmationResult,
@@ -9,8 +8,8 @@ use auction_domain::{AuctionId, EquipmentId, LotId};
 use sqlx::Postgres;
 use uuid::Uuid;
 
-use crate::database::consignment::commands::EquipmentLease;
 use crate::database::recovery::commands::confirm::closure::close_voided_fulfillments;
+use crate::database::recovery::commands::confirm::lease::with_held_equipment_lease;
 use crate::database::recovery::commands::confirm::recovered::close_recovered_dependents;
 use crate::database::recovery::commands::mapping::is_conflict;
 use crate::database::recovery::commands::mapping::map_reversal_error;
@@ -72,29 +71,11 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
-    // 不变量 2：实物锁必须早于 Serializable 快照；预读只用于确定锁键，锁内仍重读身份。
-    // 维护者 2026-11-23 决定：只有预读时该实物已被寄售预约或 position 持有才取实物租约；
-    // 无持有时恢复重列保持既有路径（零租约、零等待）。预判之后才签发的预约由事务内强占用
-    // 检查、Serializable 与 lot 守卫兜底；预读身份仍在锁内复核，变化按可重试冲突退出。
+    // 不变量 2：实物锁早于 Serializable 快照，租约口径见 `with_held_equipment_lease`。
     let preloaded = preload_recovery_equipment(pool, command.recovery_id.as_uuid()).await?;
     between().await;
-    let equipment = preloaded
-        .as_ref()
-        .filter(|preloaded| preloaded.equipment_held)
-        .and_then(|preloaded| preloaded.identity.clone())
-        .into_iter()
-        .collect::<Vec<_>>();
-    let lease = if equipment.is_empty() {
-        None
-    } else {
-        Some(EquipmentLease::acquire(pool, &equipment).await.map_err(map_equipment_lease_error)?)
-    };
-    let result =
-        confirm_postgres_once_locked(pool, command, preview_event_id, preloaded.as_ref()).await;
-    if let Some(lease) = lease {
-        lease.release().await;
-    }
-    result
+    let locked = confirm_postgres_once_locked(pool, command, preview_event_id, preloaded.as_ref());
+    with_held_equipment_lease(pool, preloaded.as_ref(), locked).await
 }
 
 #[cfg(feature = "test-db")]
@@ -227,18 +208,6 @@ async fn confirm_postgres_once_locked(
 
     transaction.commit().await.map_err(map_sql_error)?;
     Ok(result)
-}
-
-fn map_equipment_lease_error(error: CompetitionTransactionError) -> RecoveryCommandError {
-    match error {
-        CompetitionTransactionError::EquipmentLockUnavailable => {
-            RecoveryCommandError::Failed("recovery 实物锁暂不可用".to_owned())
-        }
-        CompetitionTransactionError::CommandLedger(error) => {
-            RecoveryCommandError::Failed(format!("recovery 实物锁账本失败: {error}"))
-        }
-        _ => RecoveryCommandError::Failed("recovery 实物锁取得失败".to_owned()),
-    }
 }
 
 async fn replay_after_command_conflict(

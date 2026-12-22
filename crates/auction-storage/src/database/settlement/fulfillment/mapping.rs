@@ -1,6 +1,5 @@
 //! 结算履约行映射、枚举转换和错误校验。
 
-use auction_application::settlement::SettlementFulfillmentClaim;
 use auction_domain::{DeliveryStatus, FulfillmentExecutionState, SettlementObligationKind, World};
 use sqlx::Row;
 use sqlx::postgres::PgRow;
@@ -88,12 +87,6 @@ pub(super) fn validate_claim_context(
         prerequisite_row_id: row.try_get("prerequisite_row_id").map_err(map_storage_error)?,
     };
     snapshot.evaluate().map_err(|blocker| repository_error(blocker.as_str()))
-}
-
-pub(super) fn validate_claim_identity(
-    claim: &SettlementFulfillmentClaim,
-) -> Result<(), auction_application::core::RepositoryError> {
-    claim.validate_identity()
 }
 
 pub(super) fn uuid_column(

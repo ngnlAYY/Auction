@@ -154,7 +154,7 @@ async fn activate_once(
         return Err(crate::database::repository_error("结算退件 Take 动作状态已变化").into());
     }
     let next = CaseTransition::from_case(&case, SettlementReturnCaseStatus::TakePending);
-    let version = transition(
+    let progress = transition(
         &mut tx,
         &case,
         &next,
@@ -167,12 +167,7 @@ async fn activate_once(
     )
     .await?;
     tx.commit().await?;
-    Ok(Some(SettlementReturnProgress {
-        return_mail_id,
-        status: SettlementReturnCaseStatus::TakePending,
-        case_version: version,
-        event_kind: "take_activated",
-    }))
+    Ok(Some(progress))
 }
 
 /// Take 失败或结果未知（含确定未外写但重启次数已用满）：动作转人工核对、案件停在
@@ -210,7 +205,7 @@ async fn mark_take_unknown(
         return Err(crate::database::repository_error("结算退件 Take 动作状态已变化").into());
     }
     let next = CaseTransition::from_case(case, SettlementReturnCaseStatus::TakeUnknown);
-    let version = transition(
+    transition(
         tx,
         case,
         &next,
@@ -221,13 +216,7 @@ async fn mark_take_unknown(
         },
         now,
     )
-    .await?;
-    Ok(SettlementReturnProgress {
-        return_mail_id: case.return_mail_id,
-        status: SettlementReturnCaseStatus::TakeUnknown,
-        case_version: version,
-        event_kind: "take_unknown",
-    })
+    .await
 }
 
 /// 收口一项 Take 投递已到终态的动作；没有时返回 `None`。
@@ -471,14 +460,6 @@ async fn dispose_taken(
             )
         }
     };
-    let status = next.status;
-    let version =
-        transition(tx, case, &next, CaseEvent { kind: "take_proven", command: None, details }, now)
-            .await?;
-    Ok(SettlementReturnProgress {
-        return_mail_id: case.return_mail_id,
-        status,
-        case_version: version,
-        event_kind: "take_proven",
-    })
+    transition(tx, case, &next, CaseEvent { kind: "take_proven", command: None, details }, now)
+        .await
 }

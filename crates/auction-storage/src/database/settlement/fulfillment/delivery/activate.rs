@@ -6,10 +6,10 @@ use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
-use super::{DeliveryTransactionError, run_serializable_delivery_transaction};
+use super::{lock_fulfillment_fence, run_serializable_delivery_transaction};
 use crate::database::delivery::audit::{ACTIVATE, DeliveryAudit, append as append_delivery_audit};
+use crate::database::fenced_transaction::FencedTxError;
 use crate::database::repository_error;
-use crate::database::settlement::fulfillment::mapping::validate_claim_identity;
 
 pub(in crate::database) async fn activate_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
@@ -25,7 +25,7 @@ pub(in crate::database) async fn activate_postgres(
     auction_application::settlement::SettlementFulfillmentActivationResult,
     auction_application::core::RepositoryError,
 > {
-    validate_claim_identity(claim)?;
+    claim.validate_identity()?;
     let (Some(delivery_id), Some(prepare_command_id), Some(prepare_request_hash)) =
         (claim.delivery_id, claim.prepare_command_id, claim.prepare_request_hash)
     else {
@@ -64,7 +64,7 @@ pub(in crate::database) async fn activate_postgres(
                     custody.map(|evidence| (evidence, activate_command_id.as_uuid())),
                 )
                 .await
-                .map_err(DeliveryTransactionError::Funding)?;
+                .map_err(FencedTxError::Funding)?;
                 let delivery = sqlx::query(
                     r#"SELECT status, activation_command_id, activation_request_digest
                    FROM public.deliveries
@@ -74,22 +74,17 @@ pub(in crate::database) async fn activate_postgres(
                 .bind(delivery_id)
                 .fetch_optional(&mut **transaction)
                 .await
-                .map_err(DeliveryTransactionError::from)?
-                .ok_or_else(|| {
-                    DeliveryTransactionError::from(repository_error("prepared delivery 不存在"))
-                })?;
-                let status: String =
-                    delivery.try_get("status").map_err(DeliveryTransactionError::from)?;
-                let existing_command: Option<Uuid> = delivery
-                    .try_get("activation_command_id")
-                    .map_err(DeliveryTransactionError::from)?;
-                let existing_digest: Option<Vec<u8>> = delivery
-                    .try_get("activation_request_digest")
-                    .map_err(DeliveryTransactionError::from)?;
+                .map_err(FencedTxError::from)?
+                .ok_or_else(|| FencedTxError::from(repository_error("prepared delivery 不存在")))?;
+                let status: String = delivery.try_get("status").map_err(FencedTxError::from)?;
+                let existing_command: Option<Uuid> =
+                    delivery.try_get("activation_command_id").map_err(FencedTxError::from)?;
+                let existing_digest: Option<Vec<u8>> =
+                    delivery.try_get("activation_request_digest").map_err(FencedTxError::from)?;
                 let activated = match status.as_str() {
                     "prepared" => {
                         if existing_command.is_some() || existing_digest.is_some() {
-                            return Err(DeliveryTransactionError::from(repository_error(
+                            return Err(FencedTxError::from(repository_error(
                                 "delivery activation identity 已被占用",
                             )));
                         }
@@ -108,9 +103,9 @@ pub(in crate::database) async fn activate_postgres(
                         .bind(activated_at)
                         .execute(&mut **transaction)
                         .await
-                        .map_err(DeliveryTransactionError::from)?;
+                        .map_err(FencedTxError::from)?;
                         if updated.rows_affected() != 1 {
-                            return Err(DeliveryTransactionError::from(repository_error(
+                            return Err(FencedTxError::from(repository_error(
                                 "delivery 激活状态已变化",
                             )));
                         }
@@ -125,7 +120,7 @@ pub(in crate::database) async fn activate_postgres(
                         false
                     }
                     _ => {
-                        return Err(DeliveryTransactionError::from(repository_error(
+                        return Err(FencedTxError::from(repository_error(
                             "delivery 当前状态不允许激活",
                         )));
                     }
@@ -163,54 +158,30 @@ pub(in crate::database) async fn activate_postgres(
                 .bind(prepare_request_hash.as_bytes().as_slice())
                 .execute(&mut **transaction)
                 .await
-                .map_err(DeliveryTransactionError::from)?;
+                .map_err(FencedTxError::from)?;
                 if updated.rows_affected() == 0 {
-                    let current = sqlx::query(
-                        r#"SELECT execution_state, state_version, claim_token, claim_fencing,
-                              delivery_id, activate_command_id, activate_request_digest
-                       FROM public.settlement_obligation_fulfillments
-                       WHERE obligation_id = $1
-                       FOR UPDATE"#,
-                    )
-                    .bind(claim.obligation_id.as_uuid())
-                    .fetch_optional(&mut **transaction)
-                    .await
-                    .map_err(DeliveryTransactionError::from)?
-                    .ok_or_else(|| {
-                        DeliveryTransactionError::from(repository_error("结算履约记录不存在"))
-                    })?;
-                    let current_state: String = current
-                        .try_get("execution_state")
-                        .map_err(DeliveryTransactionError::from)?;
-                    let current_state_version: i64 =
-                        current.try_get("state_version").map_err(DeliveryTransactionError::from)?;
-                    let current_claim_token: Option<Uuid> =
-                        current.try_get("claim_token").map_err(DeliveryTransactionError::from)?;
-                    let current_claim_fencing: i64 =
-                        current.try_get("claim_fencing").map_err(DeliveryTransactionError::from)?;
-                    let current_delivery: Option<Uuid> =
-                        current.try_get("delivery_id").map_err(DeliveryTransactionError::from)?;
-                    let current_command: Option<Uuid> = current
-                        .try_get("activate_command_id")
-                        .map_err(DeliveryTransactionError::from)?;
-                    let current_digest: Option<Vec<u8>> = current
-                        .try_get("activate_request_digest")
-                        .map_err(DeliveryTransactionError::from)?;
-                    if current_state != "enqueued"
-                        || current_state_version
+                    let current =
+                        lock_fulfillment_fence(transaction, claim.obligation_id.as_uuid())
+                            .await
+                            .map_err(FencedTxError::from)?
+                            .ok_or_else(|| {
+                                FencedTxError::from(repository_error("结算履约记录不存在"))
+                            })?;
+                    if current.execution_state != "enqueued"
+                        || current.state_version
                             != i64::try_from(next_state_version).map_err(|_| {
-                                DeliveryTransactionError::from(repository_error(
+                                FencedTxError::from(repository_error(
                                     "结算履约状态版本超出数据库范围",
                                 ))
                             })?
-                        || current_claim_token != Some(claim.claim_token)
-                        || current_claim_fencing != claim.claim_fencing
-                        || current_delivery != Some(delivery_id)
-                        || current_command != Some(activate_command_id.as_uuid())
-                        || current_digest.as_deref()
+                        || current.claim_token != Some(claim.claim_token)
+                        || current.claim_fencing != claim.claim_fencing
+                        || current.delivery_id != Some(delivery_id)
+                        || current.activate_command_id != Some(activate_command_id.as_uuid())
+                        || current.activate_request_digest.as_deref()
                             != Some(activate_request_hash.as_bytes().as_slice())
                     {
-                        return Err(DeliveryTransactionError::from(repository_error(
+                        return Err(FencedTxError::from(repository_error(
                             "结算履约 activation claim 已失效或冲突",
                         )));
                     }
@@ -230,7 +201,7 @@ pub(in crate::database) async fn activate_postgres(
                         },
                     )
                     .await
-                    .map_err(DeliveryTransactionError::from)?;
+                    .map_err(FencedTxError::from)?;
                 }
                 Ok(activated)
             })

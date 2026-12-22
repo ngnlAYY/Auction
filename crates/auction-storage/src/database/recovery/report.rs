@@ -41,7 +41,6 @@ async fn postgres_report(
     use std::collections::HashMap;
 
     use futures_util::TryStreamExt;
-    use sqlx::Row;
     use uuid::Uuid;
 
     let mut transaction =
@@ -98,9 +97,8 @@ async fn postgres_report(
     .sql_context("读取 recovery case 失败")?;
     let recovery_ids = recovery_rows
         .iter()
-        .map(|row| row.try_get::<Uuid, _>("id"))
-        .collect::<Result<Vec<_>, _>>()
-        .sql_context("读取 recovery 标识失败")?;
+        .map(|row| row.field("id", "读取 recovery 标识失败"))
+        .collect::<Result<Vec<Uuid>, _>>()?;
     let mut actions_by_recovery = HashMap::<Uuid, Vec<RecoveryActionReport>>::new();
     if !recovery_ids.is_empty() {
         // 只读取报告中 case 的动作；流式分组保留各 case 原有 kind/id 顺序，避免逐 case 查询。
@@ -116,7 +114,7 @@ async fn postgres_report(
         while let Some(action_row) =
             action_rows.try_next().await.sql_context("读取 recovery action 失败")?
         {
-            let recovery_id =
+            let recovery_id: Uuid =
                 action_row.field("recovery_id", "读取 recovery action 所属 case 失败")?;
             let action = RecoveryActionReport {
                 id: SettlementId::from_uuid(

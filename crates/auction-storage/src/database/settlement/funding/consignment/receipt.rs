@@ -18,6 +18,7 @@ use super::contract_allocations::parse_mode;
 use super::opening_slice::rule;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::consignment::dispatch::claim_proof::category_signed;
+use crate::database::settlement::funding::ledger::insert_command;
 use crate::database::settlement::funding::storage;
 
 /// 实收业务键 ID 的 v5 域前缀；版本、边界与来源类型不参与。
@@ -42,31 +43,15 @@ pub(super) fn funding_sql_error(error: sqlx::Error) -> FundingError {
 /// 实收业务键的确定性 ID：字段长度前缀，避免拼接歧义。
 pub(super) fn receipt_key_id(key: &ReceiptKey) -> Uuid {
     let mut bytes = RECEIPT_KEY_DOMAIN.to_vec();
-    for field in [key.uid.as_str(), "main", key.payment_mail_id.as_str(), leg_code(key.leg)] {
+    for field in [key.uid.as_str(), "main", key.payment_mail_id.as_str(), key.leg.as_str()] {
         bytes.extend_from_slice(&u64::try_from(field.len()).unwrap_or(u64::MAX).to_be_bytes());
         bytes.extend_from_slice(field.as_bytes());
     }
     Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes)
 }
 
-/// COD 腿的持久码。
-pub(super) const fn leg_code(leg: CodLeg) -> &'static str {
-    match leg {
-        CodLeg::Original => "original",
-        CodLeg::Carrier => "carrier",
-    }
-}
-
-/// 资金模式的持久码。
-pub(super) const fn mode_code(mode: FundingMode) -> &'static str {
-    match mode {
-        FundingMode::StrictCash => "strict_cash",
-        FundingMode::RecordOnly => "record_only",
-    }
-}
-
 /// 锁内读出的冻结事实：Sale、义务、履约、派发轮、Sent 绑定与远端付款明细。
-#[derive(Debug)]
+#[derive(Debug, sqlx::FromRow)]
 pub(super) struct ReceiptFacts {
     contract_world: String,
     price: i64,
@@ -160,7 +145,7 @@ pub(super) async fn load_facts(
     tx: &mut Transaction<'_, Postgres>,
     command: &CertifyCod,
 ) -> Result<ReceiptFacts, FundingError> {
-    let row = sqlx::query(
+    sqlx::query_as::<_, ReceiptFacts>(
         r#"SELECT contract.world_id AS contract_world,
                   sale.price, sale.fee, sale.seller_amount, sale.buyer_user_id,
                   sale.funding_uid, sale.funding_mode,
@@ -204,33 +189,7 @@ pub(super) async fn load_facts(
     .fetch_optional(&mut **tx)
     .await
     .map_err(storage)?
-    .ok_or(FundingError::Unproven)?;
-    let decode = storage;
-    Ok(ReceiptFacts {
-        contract_world: row.try_get("contract_world").map_err(decode)?,
-        price: row.try_get("price").map_err(decode)?,
-        fee: row.try_get("fee").map_err(decode)?,
-        seller_amount: row.try_get("seller_amount").map_err(decode)?,
-        buyer_user_id: row.try_get("buyer_user_id").map_err(decode)?,
-        funding_uid: row.try_get("funding_uid").map_err(decode)?,
-        funding_mode: row.try_get("funding_mode").map_err(decode)?,
-        obligation_kind: row.try_get("obligation_kind").map_err(decode)?,
-        obligation_world: row.try_get("obligation_world").map_err(decode)?,
-        obligation_amount: row.try_get("obligation_amount").map_err(decode)?,
-        carrier_credit: row.try_get("carrier_credit").map_err(decode)?,
-        recipient_user_id: row.try_get("recipient_user_id").map_err(decode)?,
-        business_state: row.try_get("business_state").map_err(decode)?,
-        execution_state: row.try_get("execution_state").map_err(decode)?,
-        fulfillment_delivery: row.try_get("fulfillment_delivery").map_err(decode)?,
-        delivery_operation: row.try_get("delivery_operation").map_err(decode)?,
-        round_bot_uid: row.try_get("round_bot_uid").map_err(decode)?,
-        round_world: row.try_get("round_world").map_err(decode)?,
-        round_cod: row.try_get("round_cod").map_err(decode)?,
-        round_number: row.try_get("round_number").map_err(decode)?,
-        attempt_id: row.try_get("attempt_id").map_err(decode)?,
-        send_after_boundary: row.try_get("send_after_boundary").map_err(decode)?,
-        before_season_end: row.try_get("before_season_end").map_err(decode)?,
-    })
+    .ok_or(FundingError::Unproven)
 }
 
 impl ReceiptFacts {
@@ -266,7 +225,7 @@ impl ReceiptFacts {
         }
         if self.funding_uid != command.receipt.uid
             || self.round_bot_uid != command.receipt.uid
-            || self.funding_mode != mode_code(command.mode)
+            || self.funding_mode != command.mode.as_str()
         {
             return Err(FundingError::Conflict);
         }
@@ -495,7 +454,7 @@ pub(super) async fn insert_receipt(
     .bind(command.original_delivery_id)
     .bind(&command.receipt.payment_mail_id)
     .bind(command.contract_id.to_string())
-    .bind(leg_code(command.receipt.leg))
+    .bind(command.receipt.leg.as_str())
     .bind(remote.evidence_id.to_string())
     .execute(&mut **tx)
     .await
@@ -519,7 +478,7 @@ pub(super) async fn insert_receipt(
     .bind(command.payment_obligation_id)
     .bind(command.original_delivery_id)
     .bind(&command.receipt.payment_mail_id)
-    .bind(leg_code(command.receipt.leg))
+    .bind(command.receipt.leg.as_str())
     .bind(&remote.reference)
     .bind(key_id)
     .bind(split.gross())
@@ -543,18 +502,5 @@ pub(super) async fn record_replayed_command(
     action: &str,
     target: Uuid,
 ) -> Result<(), FundingError> {
-    sqlx::query(
-        r#"INSERT INTO public.settlement_funding_commands
-               (command_id, uid, action, target_id, request_digest, result)
-           VALUES ($1, $2, $3, $4, $5, '{}')"#,
-    )
-    .bind(mutation.command_id)
-    .bind(uid)
-    .bind(action)
-    .bind(target)
-    .bind(mutation.request_digest.as_slice())
-    .execute(&mut **tx)
-    .await
-    .map_err(funding_sql_error)?;
-    Ok(())
+    insert_command(tx, uid, mutation, action, target).await.map_err(funding_sql_error)
 }
