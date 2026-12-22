@@ -22,6 +22,11 @@ pub enum ProxyStatus {
 }
 
 impl ProxyStatus {
+    /// 授权是否仍在参与竞价（`Active` 或 `FinalFast`）。
+    pub const fn is_active(self) -> bool {
+        matches!(self, Self::Active | Self::FinalFast)
+    }
+
     pub(super) fn can_transition_to(self, next: Self) -> bool {
         matches!(
             (self, next),

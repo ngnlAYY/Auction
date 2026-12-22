@@ -61,10 +61,7 @@ pub(super) fn validate_lower_proxy_target(
     let Some(active) = active else {
         return Err(DomainError::ProxyAuthorizationNotActive);
     };
-    if actor_id != active.user_id
-        || authorization_id != active.id
-        || !matches!(active.status, ProxyStatus::Active | ProxyStatus::FinalFast)
-    {
+    if actor_id != active.user_id || authorization_id != active.id || !active.status.is_active() {
         return Err(DomainError::ProxyAuthorizationNotActive);
     }
     Ok(active)

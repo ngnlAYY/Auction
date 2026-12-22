@@ -11,135 +11,120 @@ use crate::ports::core::{RepositoryError, TransactionFuture};
 /// 寄售端口的装箱异步结果，保留本上下文的错误分类。
 pub type ConsignmentFuture<'a, T> = TransactionFuture<'a, T, ConsignmentError>;
 
-/// 可持久化和重放的确定业务拒绝，数据只包含安全分类。
-#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
-pub enum ListingBusinessRejection {
-    /// 目标不存在或不属于当前卖家。
-    #[error("挂单不存在")]
-    ListingNotFound,
-    /// 卖家不具备挂单资格。
-    #[error("卖家不具备挂单资格")]
-    ParticipantIneligible,
-    /// 同一卖家的同件装备已有活动登记。
-    #[error("同件装备已有活动登记")]
-    AlreadyOpen,
-    /// 装备已被占用或仍有拍卖责任。
-    #[error("装备已被占用或仍有拍卖责任")]
-    EquipmentBusy,
-    /// 无法证明本站最后持有人。
-    #[error("本站装备历史证据不足")]
-    HistoryUnproven,
-    /// 本站已证持有人与登记人不符。
-    #[error("本站最后已证持有人与登记人不符")]
-    HistoryOwnerMismatch,
-    /// 同件装备的本站历史证据相互矛盾。
-    #[error("本站同件装备的历史记录互相矛盾")]
-    HistoryAliasConflict,
-    /// 适用费率与登记确认时不同。
-    #[error("挂单费率已变化")]
-    FeeChanged,
-    /// 预期版本与当前版本不同。
-    #[error("挂单版本已变化")]
-    StaleVersion,
-    /// 挂单已停止接受该操作。
-    #[error("挂单已停止接受操作")]
-    ListingNotActive,
-    /// 该世界不接收新登记。
-    #[error("该世界暂不接受新登记")]
-    WorldUnavailable,
-    /// 滚动小时登记额度已满。
-    #[error("本小时登记次数已达上限")]
-    RegistrationRateLimited,
-    /// 两世界有效活动登记额度已满。
-    #[error("活动挂单数已达上限")]
-    ListingLimitReached,
+auction_domain::closed_enum! {
+    [code]
+    /// 可持久化和重放的确定业务拒绝，数据只包含安全分类。
+    ///
+    /// 稳定名称即账本和 API 使用的固定业务码。
+    #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
+    pub enum ListingBusinessRejection {
+        /// 目标不存在或不属于当前卖家。
+        #[error("挂单不存在")]
+        ListingNotFound => "listing_not_found",
+        /// 卖家不具备挂单资格。
+        #[error("卖家不具备挂单资格")]
+        ParticipantIneligible => "participant_ineligible",
+        /// 同一卖家的同件装备已有活动登记。
+        #[error("同件装备已有活动登记")]
+        AlreadyOpen => "already_open",
+        /// 装备已被占用或仍有拍卖责任。
+        #[error("装备已被占用或仍有拍卖责任")]
+        EquipmentBusy => "equipment_busy",
+        /// 无法证明本站最后持有人。
+        #[error("本站装备历史证据不足")]
+        HistoryUnproven => "history_unproven",
+        /// 本站已证持有人与登记人不符。
+        #[error("本站最后已证持有人与登记人不符")]
+        HistoryOwnerMismatch => "history_owner_mismatch",
+        /// 同件装备的本站历史证据相互矛盾。
+        #[error("本站同件装备的历史记录互相矛盾")]
+        HistoryAliasConflict => "history_alias_conflict",
+        /// 适用费率与登记确认时不同。
+        #[error("挂单费率已变化")]
+        FeeChanged => "fee_changed",
+        /// 预期版本与当前版本不同。
+        #[error("挂单版本已变化")]
+        StaleVersion => "stale_version",
+        /// 挂单已停止接受该操作。
+        #[error("挂单已停止接受操作")]
+        ListingNotActive => "listing_not_active",
+        /// 该世界不接收新登记。
+        #[error("该世界暂不接受新登记")]
+        WorldUnavailable => "world_unavailable",
+        /// 滚动小时登记额度已满。
+        #[error("本小时登记次数已达上限")]
+        RegistrationRateLimited => "registration_rate_limited",
+        /// 两世界有效活动登记额度已满。
+        #[error("活动挂单数已达上限")]
+        ListingLimitReached => "listing_limit_reached",
+    }
 }
 
-/// 寄售收件与代管写入的确定业务拒绝闭集。
-#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
-pub enum DepositBusinessRejection {
-    /// 版本已变化。
-    #[error("寄售版本已变化")]
-    StaleVersion,
-    /// 挂单已不接受该动作。
-    #[error("寄售挂单已停止接受该动作")]
-    ListingNotActive,
-    /// 装备已被占用或仍有未结清责任。
-    #[error("装备已被占用或仍有未结清责任")]
-    EquipmentBusy,
-    /// 卖家或受限权利人不具备资格。
-    #[error("参与者不具备寄售资格")]
-    ParticipantIneligible,
-    /// 认证 Bot 不能作为交易当事人。
-    #[error("认证 Bot 不能作为寄售交易当事人")]
-    BotParty,
-    /// 旧季已关闭或季界无法判定。
-    #[error("寄售季已关闭")]
-    SeasonClosed,
-    /// 邮箱或证明能力确定不可用。
-    #[error("寄售收件能力暂不可用")]
-    MailUnavailable,
-    #[error("来源与本操作不匹配")]
-    SourceMismatch,
-    /// 缺少完成动作所需的证明。
-    #[error("缺少完成动作所需的证明")]
-    EvidenceUnproven,
-    #[error("可靠证据互相矛盾")]
-    EvidenceConflict,
-    /// 已存在相反或不同的最终处置。
-    #[error("已存在相反的最终处置")]
-    DispositionConflict,
-    /// 指定止售与当前有效止售不一致。
-    #[error("运营止售不匹配")]
-    HoldMismatch,
-    /// 当前状态、角色或动作不允许。
-    #[error("当前状态或角色不允许该动作")]
-    ActionNotAllowed,
-    /// 起写 fence 已失效。
-    #[error("资产起写 fence 不匹配")]
-    FenceMismatch,
-    /// 装备已被买方权利或资金责任占用，不能取回或灭失办结。
-    #[error("装备已被买方权利占用")]
-    EquipmentCommitted,
-    /// 原件的代管状态未证明。
-    #[error("代管状态未证明")]
-    CustodyUnproven,
-    /// 独立运营止售阻止本动作。
-    #[error("运营止售阻止该动作")]
-    OperationsHold,
-    #[error("活动挂单数已达上限")]
-    ListingLimitReached,
-    /// 相反方向的付款（卖款）可能已发，退款类处置不得转换。
-    #[error("相反方向的付款仍未了结")]
-    OppositePaymentOpen,
+auction_domain::closed_enum! {
+    [all, code, parse = from_code]
+    /// 寄售收件与代管写入的确定业务拒绝闭集。
+    ///
+    /// 稳定名称即账本和 API 使用的固定业务码。
+    #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
+    pub enum DepositBusinessRejection {
+        /// 版本已变化。
+        #[error("寄售版本已变化")]
+        StaleVersion => "stale_version",
+        /// 挂单已不接受该动作。
+        #[error("寄售挂单已停止接受该动作")]
+        ListingNotActive => "listing_not_active",
+        /// 装备已被占用或仍有未结清责任。
+        #[error("装备已被占用或仍有未结清责任")]
+        EquipmentBusy => "equipment_busy",
+        /// 卖家或受限权利人不具备资格。
+        #[error("参与者不具备寄售资格")]
+        ParticipantIneligible => "participant_ineligible",
+        /// 认证 Bot 不能作为交易当事人。
+        #[error("认证 Bot 不能作为寄售交易当事人")]
+        BotParty => "bot_party",
+        /// 旧季已关闭或季界无法判定。
+        #[error("寄售季已关闭")]
+        SeasonClosed => "season_closed",
+        /// 邮箱或证明能力确定不可用。
+        #[error("寄售收件能力暂不可用")]
+        MailUnavailable => "mail_unavailable",
+        #[error("来源与本操作不匹配")]
+        SourceMismatch => "source_mismatch",
+        /// 缺少完成动作所需的证明。
+        #[error("缺少完成动作所需的证明")]
+        EvidenceUnproven => "evidence_unproven",
+        #[error("可靠证据互相矛盾")]
+        EvidenceConflict => "evidence_conflict",
+        /// 已存在相反或不同的最终处置。
+        #[error("已存在相反的最终处置")]
+        DispositionConflict => "disposition_conflict",
+        /// 指定止售与当前有效止售不一致。
+        #[error("运营止售不匹配")]
+        HoldMismatch => "hold_mismatch",
+        /// 当前状态、角色或动作不允许。
+        #[error("当前状态或角色不允许该动作")]
+        ActionNotAllowed => "action_not_allowed",
+        /// 起写 fence 已失效。
+        #[error("资产起写 fence 不匹配")]
+        FenceMismatch => "fence_mismatch",
+        /// 装备已被买方权利或资金责任占用，不能取回或灭失办结。
+        #[error("装备已被买方权利占用")]
+        EquipmentCommitted => "equipment_committed",
+        /// 原件的代管状态未证明。
+        #[error("代管状态未证明")]
+        CustodyUnproven => "custody_unproven",
+        /// 独立运营止售阻止本动作。
+        #[error("运营止售阻止该动作")]
+        OperationsHold => "operations_hold",
+        #[error("活动挂单数已达上限")]
+        ListingLimitReached => "listing_limit_reached",
+        /// 相反方向的付款（卖款）可能已发，退款类处置不得转换。
+        #[error("相反方向的付款仍未了结")]
+        OppositePaymentOpen => "opposite_payment_open",
+    }
 }
 
 impl DepositBusinessRejection {
-    /// 返回账本和 API 使用的固定业务码。
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::StaleVersion => "stale_version",
-            Self::ListingNotActive => "listing_not_active",
-            Self::EquipmentBusy => "equipment_busy",
-            Self::ParticipantIneligible => "participant_ineligible",
-            Self::BotParty => "bot_party",
-            Self::SeasonClosed => "season_closed",
-            Self::MailUnavailable => "mail_unavailable",
-            Self::SourceMismatch => "source_mismatch",
-            Self::EvidenceUnproven => "evidence_unproven",
-            Self::EvidenceConflict => "evidence_conflict",
-            Self::DispositionConflict => "disposition_conflict",
-            Self::HoldMismatch => "hold_mismatch",
-            Self::ActionNotAllowed => "action_not_allowed",
-            Self::FenceMismatch => "fence_mismatch",
-            Self::EquipmentCommitted => "equipment_committed",
-            Self::CustodyUnproven => "custody_unproven",
-            Self::OperationsHold => "operations_hold",
-            Self::ListingLimitReached => "listing_limit_reached",
-            Self::OppositePaymentOpen => "opposite_payment_open",
-        }
-    }
-
     /// 返回固定 HTTP 状态。
     pub const fn status(self) -> u16 {
         match self {
@@ -165,25 +150,6 @@ impl DepositBusinessRejection {
 }
 
 impl ListingBusinessRejection {
-    /// 返回账本和 API 使用的固定业务码。
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::ListingNotFound => "listing_not_found",
-            Self::ParticipantIneligible => "participant_ineligible",
-            Self::AlreadyOpen => "already_open",
-            Self::EquipmentBusy => "equipment_busy",
-            Self::HistoryUnproven => "history_unproven",
-            Self::HistoryOwnerMismatch => "history_owner_mismatch",
-            Self::HistoryAliasConflict => "history_alias_conflict",
-            Self::FeeChanged => "fee_changed",
-            Self::StaleVersion => "stale_version",
-            Self::ListingNotActive => "listing_not_active",
-            Self::WorldUnavailable => "world_unavailable",
-            Self::RegistrationRateLimited => "registration_rate_limited",
-            Self::ListingLimitReached => "listing_limit_reached",
-        }
-    }
-
     /// 返回初次写入决定的状态码，查账本时保留该值。
     pub const fn status(self) -> u16 {
         match self {

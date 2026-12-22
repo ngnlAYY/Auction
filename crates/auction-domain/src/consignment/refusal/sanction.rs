@@ -19,13 +19,16 @@ pub const ISEKAI_MIN_THRESHOLD: u8 = 2;
 const MAIN_THRESHOLDS: RangeInclusive<u8> = 2..=10;
 const ISEKAI_THRESHOLDS: RangeInclusive<u8> = ISEKAI_MIN_THRESHOLD..=100;
 
-/// 处罚规则；账号理由码见 [`SanctionRule::reason_code`]。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SanctionRule {
-    /// main：同一合同本周期未用的合格拒收达阈值。
-    MainCodReturns,
-    /// isekai：买家本周期、窗内不同合同的合格拒收达阈值。
-    IsekaiUnpaidCarrierReturns,
+crate::closed_enum! {
+    [parse = parse]
+    /// 处罚规则；账号理由码见 [`SanctionRule::reason_code`]。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SanctionRule {
+        /// main：同一合同本周期未用的合格拒收达阈值。
+        MainCodReturns => "main_cod_returns",
+        /// isekai：买家本周期、窗内不同合同的合格拒收达阈值。
+        IsekaiUnpaidCarrierReturns => "isekai_unpaid_carrier_returns",
+    }
 }
 
 impl SanctionRule {

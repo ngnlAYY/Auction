@@ -11,9 +11,7 @@ use auction_domain::consignment::FrozenSeason;
 use auction_time::SecondsFormat;
 use uuid::Uuid;
 
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::consignment::errors::ConsignmentError;
 use crate::ports::consignment::errors::ConsignmentFuture;
 use crate::ports::core::RequestHash;
@@ -146,16 +144,12 @@ pub fn season_notice_delivery_command(
         delivery_id,
         &(season.season_id.as_str(), season.end_utc.to_rfc3339(), body.as_str()),
     )
-    .map_err(|error| {
-        record_error(
-            DiagnosticLevel::Warn,
-            error.diagnostic_kind(),
-            "consignment_season_notice",
-            "hash_notification",
-            DiagnosticContext::default(),
-        );
-        ConsignmentError::Unavailable
-    })?;
+    .map_err(diagnosed(
+        DiagnosticLevel::Warn,
+        "consignment_season_notice",
+        "hash_notification",
+        || ConsignmentError::Unavailable,
+    ))?;
     Ok(SeasonNoticeDeliveryCommand {
         delivery: MailDeliveryCommand {
             command_id: CommandId::from_uuid(delivery_id),

@@ -6,7 +6,7 @@ use super::super::trigger::CompetitionTrigger;
 use super::CompetitionPlan;
 use crate::{
     BidMechanism, CommandId, DomainError, LotBidState, ProxyAuthorization, ProxyAuthorizationId,
-    ProxyMode, ProxyStatus, ProxyTransition, ProxyTransitionKind,
+    ProxyMode, ProxyTransition, ProxyTransitionKind,
 };
 
 impl CompetitionPlan {
@@ -146,7 +146,7 @@ impl CompetitionPlan {
             {
                 return Err(DomainError::InvalidBidState("代理快照与转换链最终状态不一致"));
             }
-            if is_active_proxy_status(state.status) != (self.active_proxy_id == Some(state.id)) {
+            if state.status.is_active() != (self.active_proxy_id == Some(state.id)) {
                 return Err(DomainError::InvalidBidState("活动代理标识与最终快照不一致"));
             }
         }
@@ -222,7 +222,7 @@ pub(super) fn validate_active_authorization(
     };
 
     active.validate()?;
-    if !is_active_proxy_status(active.status)
+    if !active.status.is_active()
         || active.lot_id != state.lot_id
         || active.authorization_sequence == 0
         || active.authorization_sequence > state.last_proxy_sequence
@@ -244,8 +244,4 @@ pub(super) fn validate_active_authorization(
         return Err(DomainError::InvalidBidState("活动代理与领先者状态不一致"));
     }
     Ok(())
-}
-
-fn is_active_proxy_status(status: ProxyStatus) -> bool {
-    matches!(status, ProxyStatus::Active | ProxyStatus::FinalFast)
 }

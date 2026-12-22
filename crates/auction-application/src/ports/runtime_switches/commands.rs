@@ -8,24 +8,18 @@ use uuid::Uuid;
 
 use crate::ports::runtime_switches::{RuntimeSwitchError, RuntimeSwitchName};
 
-/// 命令及事实动作；到期也只追加。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RuntimeSwitchOperation {
-    Set,
-    Clear,
-    /// 对已到期的最新设置追加收口事实。
-    Expire,
-}
-
-impl RuntimeSwitchOperation {
-    /// SQL 与审计共用的固定标签。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Set => "set",
-            Self::Clear => "clear",
-            Self::Expire => "expire",
-        }
+auction_domain::closed_enum! {
+    [label]
+    /// 命令及事实动作；到期也只追加。
+    ///
+    /// 稳定名称是 SQL 与审计共用的固定标签。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum RuntimeSwitchOperation {
+        Set => "set",
+        Clear => "clear",
+        /// 对已到期的最新设置追加收口事实。
+        Expire => "expire",
     }
 }
 

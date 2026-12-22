@@ -284,7 +284,7 @@ impl DatabaseStore {
             // 门禁拒绝的根因在审计类别；不得让上层日志把它误读成数据库/schema 故障。
             tracing::warn!(
                 target: "auction::storage::audit_health",
-                audit_failure_mode = auction_application::runtime_switches::audit_label(mode),
+                audit_failure_mode = mode.as_str(),
                 blocking_failures = audit_health::failure_count(mode),
                 "审计失败门禁阻断进程 readiness"
             );

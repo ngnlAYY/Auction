@@ -6,9 +6,7 @@ use uuid::Uuid;
 use super::{
     MAX_PUBLIC_COMPENSATION_OFFSET, PublicCompensationRound, valid_projected_equipment_url,
 };
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 
 auction_domain::closed_enum! {
     [parse = parse]
@@ -140,16 +138,12 @@ impl PublicCompensationMovementPage {
         self.round.validate()?;
         let request = PublicCompensationMovementRequest { limit: self.limit, offset: self.offset };
         request.validate()?;
-        let entry_count = i64::try_from(self.entries.len()).map_err(|error| {
-            record_error(
-                DiagnosticLevel::Error,
-                error.diagnostic_kind(),
-                "compensation_movement",
-                "convert_entry_count",
-                DiagnosticContext::default(),
-            );
-            "公开补偿账本页大小溢出"
-        })?;
+        let entry_count = i64::try_from(self.entries.len()).map_err(diagnosed(
+            DiagnosticLevel::Error,
+            "compensation_movement",
+            "convert_entry_count",
+            || "公开补偿账本页大小溢出",
+        ))?;
         if self.total != self.round.movement_count
             || self.total < 2
             || entry_count != self.total.saturating_sub(self.offset).clamp(0, self.limit)
@@ -160,16 +154,12 @@ impl PublicCompensationMovementPage {
         for (index, entry) in self.entries.iter().enumerate() {
             let expected_sequence = self
                 .offset
-                .checked_add(i64::try_from(index).map_err(|error| {
-                    record_error(
-                        DiagnosticLevel::Error,
-                        error.diagnostic_kind(),
-                        "compensation_movement",
-                        "convert_sequence",
-                        DiagnosticContext::default(),
-                    );
-                    "公开补偿账本序号溢出"
-                })?)
+                .checked_add(i64::try_from(index).map_err(diagnosed(
+                    DiagnosticLevel::Error,
+                    "compensation_movement",
+                    "convert_sequence",
+                    || "公开补偿账本序号溢出",
+                ))?)
                 .and_then(|value| value.checked_add(1))
                 .ok_or("公开补偿账本序号溢出")?;
             if entry.validate().is_err()

@@ -14,6 +14,7 @@ use auction_application::consignment::{
 };
 use auction_application::public::PublicSessionIdentity;
 use auction_contracts::PUBLIC_EXPECTED_USER_ID_HEADER;
+use auction_domain::contains_equipment_link;
 use axum::body::{Body, to_bytes};
 use axum::extract::Path;
 use axum::extract::rejection::PathRejection;
@@ -77,8 +78,7 @@ pub(super) fn public_query(uri: &Uri) -> Result<PublicListingQuery, ConsignmentE
     )?;
     for key in ["category", "q"] {
         if let Some(value) = query.get(key) {
-            let folded = value.to_ascii_lowercase();
-            if ["://", "/equip/", "/equip?", "key="].iter().any(|part| folded.contains(part)) {
+            if value.contains("://") || contains_equipment_link(value) {
                 return Err(ConsignmentError::InvalidQuery);
             }
         }

@@ -268,48 +268,24 @@ impl RuntimeSwitches {
 
     /// 固定一次检查所使用的策略；相同版本在到期前保持相同身份。
     pub fn readiness_policy(&self) -> RuntimeReadinessPolicy {
-        let status = self.status();
-        let mut policy = RuntimeReadinessPolicy {
-            audit_failure_mode: self.audit_baseline,
-            cache_enabled: self.cache_baseline,
-            revisions: [0; 2],
-            overrides: [false; 2],
-        };
-        for view in &status.switches {
-            // SLI 开关不改变 HTTP 就绪缓存身份，也不能进入两项策略数组。
-            let index = match view.name {
-                RuntimeSwitchName::ReadinessAuditFailureMode => 0,
-                RuntimeSwitchName::ReadinessCacheEnabled => 1,
-                RuntimeSwitchName::MetricsSliSnapshotEnabled
-                | RuntimeSwitchName::MooglemailPollIsolationEnabled
-                | RuntimeSwitchName::MetricsRejectForwardedRequests
-                | RuntimeSwitchName::ExternalAccessPaused
-                | RuntimeSwitchName::DispositionReadMode
-                | RuntimeSwitchName::ConsignmentMmNotificationsEnabled => continue,
-            };
-            policy.revisions[index] = view.applied_revision;
-            policy.overrides[index] = view.overridden;
-            match view.name {
-                RuntimeSwitchName::ReadinessAuditFailureMode => {
-                    policy.audit_failure_mode = match view.effective_value.as_str() {
-                        Some("legacy") => AuditFailureMode::Legacy,
-                        Some("classified") => AuditFailureMode::Classified,
-                        _ => AuditFailureMode::Shadow,
-                    }
-                }
-                RuntimeSwitchName::ReadinessCacheEnabled => {
-                    policy.cache_enabled =
-                        view.effective_value.as_bool().unwrap_or(self.cache_baseline);
-                }
-                RuntimeSwitchName::MetricsSliSnapshotEnabled
-                | RuntimeSwitchName::MooglemailPollIsolationEnabled
-                | RuntimeSwitchName::MetricsRejectForwardedRequests
-                | RuntimeSwitchName::ExternalAccessPaused
-                | RuntimeSwitchName::DispositionReadMode
-                | RuntimeSwitchName::ConsignmentMmNotificationsEnabled => {}
-            }
+        let snapshot = self.current();
+        let now = database_now(&snapshot, snapshot.loaded_at.map(|at| at.elapsed()));
+        // 只有这两项进入策略身份；其余开关不改变 HTTP 就绪缓存身份。两项取自同一快照与同一 now。
+        let [audit, cache] = [
+            RuntimeSwitchName::ReadinessAuditFailureMode,
+            RuntimeSwitchName::ReadinessCacheEnabled,
+        ]
+        .map(|name| self.view(&snapshot, now, name));
+        RuntimeReadinessPolicy {
+            audit_failure_mode: audit
+                .effective_value
+                .as_str()
+                .and_then(AuditFailureMode::parse)
+                .unwrap_or_default(),
+            cache_enabled: cache.effective_value.as_bool().unwrap_or(self.cache_baseline),
+            revisions: [audit.applied_revision, cache.applied_revision],
+            overrides: [audit.overridden, cache.overridden],
         }
-        policy
     }
 
     fn effective_bool(&self, name: RuntimeSwitchName, baseline: bool) -> bool {
@@ -334,7 +310,7 @@ impl RuntimeSwitches {
                     && event.expires_at.is_none_or(|until| now.is_some_and(|now| now < until))
             });
         let baseline = match name {
-            RuntimeSwitchName::ReadinessAuditFailureMode => json!(audit_label(self.audit_baseline)),
+            RuntimeSwitchName::ReadinessAuditFailureMode => json!(self.audit_baseline.as_str()),
             RuntimeSwitchName::ReadinessCacheEnabled => json!(self.cache_baseline),
             RuntimeSwitchName::MetricsSliSnapshotEnabled => json!(self.sli_baseline),
             RuntimeSwitchName::MooglemailPollIsolationEnabled => {
@@ -384,15 +360,6 @@ fn database_now(
 fn increment(counter: &AtomicU64) {
     // 饱和累计不因成功刷新清零，也不回绕。
     counter.update(Ordering::Relaxed, Ordering::Relaxed, |value| value.saturating_add(1));
-}
-
-/// 审计模式的稳定字符串，配置、指标和安全展示共用。
-pub const fn audit_label(mode: AuditFailureMode) -> &'static str {
-    match mode {
-        AuditFailureMode::Legacy => "legacy",
-        AuditFailureMode::Shadow => "shadow",
-        AuditFailureMode::Classified => "classified",
-    }
 }
 
 #[cfg(test)]

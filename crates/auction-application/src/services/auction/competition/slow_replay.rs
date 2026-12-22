@@ -8,9 +8,7 @@ use auction_domain::{
 
 use super::legacy_ledger::ids::deterministic_id;
 use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::auction::ExecuteSlowProxyCommand;
 use crate::ports::core::CompetitionTransactionError;
 
@@ -19,16 +17,12 @@ pub(super) fn validate(
     command: &ExecuteSlowProxyCommand,
     plan: &CompetitionPlan,
 ) -> Result<(), ApplicationError> {
-    plan.validate_for_replay().map_err(|error| {
-        record_error(
-            DiagnosticLevel::Warn,
-            error.diagnostic_kind(),
-            "slow_proxy",
-            "validate_replay_plan",
-            DiagnosticContext::default(),
-        );
-        invalid_result()
-    })?;
+    plan.validate_for_replay().map_err(diagnosed(
+        DiagnosticLevel::Warn,
+        "slow_proxy",
+        "validate_replay_plan",
+        invalid_result,
+    ))?;
     let next_generation = command.generation.checked_add(1).ok_or_else(invalid_result)?;
     if plan.final_lot.lot_id != command.lot_id
         || plan.final_lot.slow_generation != next_generation

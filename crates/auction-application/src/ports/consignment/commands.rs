@@ -7,13 +7,15 @@ use auction_domain::consignment::{
     ListingPublicationTtls, ListingSellerName,
 };
 use auction_domain::consignment::{ListingSnapshot, ListingState, ListingVersion};
-use auction_domain::{CommandId, EquipmentId, EquipmentKey, LotId, UserId, valid_text};
+use auction_domain::{
+    CommandId, EquipmentId, EquipmentKey, LotId, UserId, contains_equipment_link, valid_text,
+};
 use auction_time::Timestamp;
 use uuid::{Uuid, Variant, Version};
 
 use crate::ports::admin::EquipmentKeySealerPort;
 use crate::ports::consignment::equipment::{
-    LookupObservation, LookupTransientReason, RegistrationReplayCrypto, contains_equipment_link,
+    LookupObservation, LookupTransientReason, RegistrationReplayCrypto,
 };
 use crate::ports::consignment::errors::{
     ConsignmentError, ConsignmentFuture, ListingBusinessRejection, UnrecordedListingRejection,

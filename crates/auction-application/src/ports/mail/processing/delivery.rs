@@ -9,21 +9,13 @@ use crate::ports::core::ApplicationFuture;
 use crate::ports::core::RequestHash;
 
 auction_domain::closed_enum! {
+    [parse = from_name]
     /// Delivery 操作闭集。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum MailDeliveryOperation {
         Send => "send",
         Return => "return",
         Take => "take",
-    }
-}
-
-impl MailDeliveryOperation {
-    /// 解析载荷中冻结的稳定操作名；未知值返回 `None`，由调用方失败关闭。
-    pub fn from_name(value: &str) -> Option<Self> {
-        [Self::Send, Self::Return, Self::Take]
-            .into_iter()
-            .find(|operation| operation.as_str() == value)
     }
 }
 

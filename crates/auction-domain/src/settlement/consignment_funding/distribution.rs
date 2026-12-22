@@ -5,11 +5,14 @@ use super::receipt_split::CodReceiptSplit;
 use crate::World;
 use crate::consignment::{ListingPrice, ListingQuote};
 
-/// 资金账户模式；寄售只用 main Credits。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FundingMode {
-    StrictCash,
-    RecordOnly,
+crate::closed_enum! {
+    [parse = from_name]
+    /// 资金账户模式；寄售只用 main Credits。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum FundingMode {
+        StrictCash => "strict_cash",
+        RecordOnly => "record_only",
+    }
 }
 
 /// isekai 载体本金固定为 1 Credit。

@@ -10,9 +10,7 @@ use auction_domain::{
 use auction_time::{SecondsFormat, Timestamp};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::core::ApplicationFuture;
 use crate::services::auction::{CreateProxyCommand, LowerProxyCommand, PlaceBidCommand};
 
@@ -96,16 +94,12 @@ impl<'de> Deserialize<'de> for CompetitionWireTimestamp {
         D: Deserializer<'de>,
     {
         let wire = String::deserialize(deserializer)?;
-        let instant = Timestamp::parse_from_rfc3339(&wire).map_err(|error| {
-            record_error(
-                DiagnosticLevel::Error,
-                error.diagnostic_kind(),
-                "competition_timestamp",
-                "parse_legacy_time",
-                DiagnosticContext::default(),
-            );
-            de::Error::custom("旧版竞价时间不是合法 RFC3339")
-        })?;
+        let instant = Timestamp::parse_from_rfc3339(&wire).map_err(diagnosed(
+            DiagnosticLevel::Error,
+            "competition_timestamp",
+            "parse_legacy_time",
+            || <D::Error as de::Error>::custom("旧版竞价时间不是合法 RFC3339"),
+        ))?;
         Ok(Self { instant, wire })
     }
 }

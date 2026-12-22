@@ -4,7 +4,7 @@
 //! 及 000132 的 `consignment_safe_observation_text` 同口径；解析层据此把“存不进去”的内容
 //! 降级为未判，而不是让观察写入失败后卡住整个邮箱（不变量 6）。
 
-use crate::valid_text;
+use crate::{contains_equipment_link, valid_text};
 
 /// 观察清单最多保存的条目数（`c4_valid_manifest` 的数组长度与序号上限）。
 pub const MAX_OBSERVED_ITEMS: usize = 200;
@@ -22,14 +22,7 @@ pub const MAX_OBSERVED_PARTY_BYTES: usize = 256;
 pub fn valid_observation_text(value: &str, maximum: usize) -> bool {
     valid_text(value, maximum)
         && !value.contains(['\u{2028}', '\u{2029}'])
-        && ![b"/equip/".as_slice(), b"/equip?".as_slice(), b"key=".as_slice()].into_iter().any(
-            |fragment| {
-                value
-                    .as_bytes()
-                    .windows(fragment.len())
-                    .any(|part| part.eq_ignore_ascii_case(fragment))
-            },
-        )
+        && !contains_equipment_link(value)
 }
 
 #[cfg(test)]

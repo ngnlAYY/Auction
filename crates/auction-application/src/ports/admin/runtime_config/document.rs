@@ -19,9 +19,7 @@ use super::{
         validate_security, validate_session, validate_tracing, validate_unix_path,
     },
 };
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::core::RequestHash;
 use crate::ports::operations::valid_control_socket_path;
 
@@ -431,16 +429,12 @@ impl AdminRuntimeDocument {
         version: u16,
         expected_fingerprint: &str,
     ) -> Result<RequestHash, AdminRuntimeConfigError> {
-        let encoded = serde_json::to_vec(self).map_err(|error| {
-            record_error(
-                DiagnosticLevel::Error,
-                error.diagnostic_kind(),
-                "admin_runtime_config",
-                "encode_request",
-                DiagnosticContext::default(),
-            );
-            AdminRuntimeConfigError::InvalidCommand("runtime 文档编码失败".to_owned())
-        })?;
+        let encoded = serde_json::to_vec(self).map_err(diagnosed(
+            DiagnosticLevel::Error,
+            "admin_runtime_config",
+            "encode_request",
+            || AdminRuntimeConfigError::InvalidCommand("runtime 文档编码失败".to_owned()),
+        ))?;
         let mut hasher = Sha256::new();
         hasher.update(version.to_be_bytes());
         hasher.update(expected_fingerprint.as_bytes());

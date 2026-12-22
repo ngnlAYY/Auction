@@ -12,97 +12,45 @@ use crate::ports::delivery::DELIVERY_PREFLIGHT_TIMEOUT;
 /// 邮件摄取 payload 的来源），模板键也不属于 `MailNotificationTemplate`。
 const SETTLEMENT_DELIVERY_ORIGIN: &str = "settlement";
 
-/// 出站通知种类闭集；label 使用冻结的模板键或通知身份名。
-///
-/// 每个变体都必须出现在 `docs/guide/mail-flows.md` 的“通知目录”表中，
-/// 由 `notification_catalog` 测试核对，新增通知时不能只加枚举而不登记。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum NotificationKind {
-    RegisterKey,
-    RegisterResult,
-    RebindResult,
-    RekeyKey,
-    RekeyResult,
-    AuctionAssetsRejected,
-    AuctionNoAttachments,
-    AuctionEquipmentRejected,
-    AuctionSubmissionReceipt,
-    AuctionSellerSummary,
-    IsekaiSeasonReminder,
-    ConsignmentSeasonNotice,
-    ConsignmentPaymentReminder,
-    UserAssetsRejected,
-    SettlementWinnerEquipmentCod,
-    SettlementPaymentCarrier,
-    SettlementPaymentReminder,
-    SettlementEquipmentHandoff,
-    SettlementSellerPayout,
-    SettlementBuyerRefund,
-    LotWatchMail,
-    LotWatchPm,
-    OperationsAlert,
-    ConsignmentInteractionNotice,
+auction_domain::closed_enum! {
+    [all, label, parse = from_label]
+    /// 出站通知种类闭集；label 使用冻结的模板键或通知身份名。
+    ///
+    /// 每个变体都必须出现在 `docs/guide/mail-flows.md` 的“通知目录”表中，
+    /// 由 `notification_catalog` 测试核对，新增通知时不能只加枚举而不登记。
+    ///
+    /// 零初始化与闭集断言使用 `ALL` 的稳定顺序；顺序与判别值一致。
+    /// 稳定名称同时是指标与目录 label，也是 MoogleMail 冻结模板键（PM / 站内身份除外）。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum NotificationKind {
+        RegisterKey => "register_key",
+        RegisterResult => "register_result",
+        RebindResult => "rebind_result",
+        RekeyKey => "rekey_key",
+        RekeyResult => "rekey_result",
+        AuctionAssetsRejected => "auction_assets_rejected",
+        AuctionNoAttachments => "auction_no_attachments",
+        AuctionEquipmentRejected => "auction_equipment_rejected",
+        AuctionSubmissionReceipt => "auction_submission_receipt",
+        AuctionSellerSummary => "auction_seller_summary",
+        IsekaiSeasonReminder => "isekai_season_reminder",
+        ConsignmentSeasonNotice => "consignment_season_notice",
+        ConsignmentPaymentReminder => "consignment_payment_reminder",
+        UserAssetsRejected => "user_assets_rejected",
+        SettlementWinnerEquipmentCod => "settlement_winner_equipment_cod",
+        SettlementPaymentCarrier => "settlement_payment_carrier",
+        SettlementPaymentReminder => "settlement_payment_reminder",
+        SettlementEquipmentHandoff => "settlement_equipment_handoff",
+        SettlementSellerPayout => "settlement_seller_payout",
+        SettlementBuyerRefund => "settlement_buyer_refund",
+        LotWatchMail => "lot_watch",
+        LotWatchPm => "lot_watch_pm",
+        OperationsAlert => "operations_alert",
+        ConsignmentInteractionNotice => "consignment_interaction_notice",
+    }
 }
 
 impl NotificationKind {
-    /// 零初始化与闭集断言使用的稳定顺序；顺序与判别值一致。
-    pub const ALL: [Self; 24] = [
-        Self::RegisterKey,
-        Self::RegisterResult,
-        Self::RebindResult,
-        Self::RekeyKey,
-        Self::RekeyResult,
-        Self::AuctionAssetsRejected,
-        Self::AuctionNoAttachments,
-        Self::AuctionEquipmentRejected,
-        Self::AuctionSubmissionReceipt,
-        Self::AuctionSellerSummary,
-        Self::IsekaiSeasonReminder,
-        Self::ConsignmentSeasonNotice,
-        Self::ConsignmentPaymentReminder,
-        Self::UserAssetsRejected,
-        Self::SettlementWinnerEquipmentCod,
-        Self::SettlementPaymentCarrier,
-        Self::SettlementPaymentReminder,
-        Self::SettlementEquipmentHandoff,
-        Self::SettlementSellerPayout,
-        Self::SettlementBuyerRefund,
-        Self::LotWatchMail,
-        Self::LotWatchPm,
-        Self::OperationsAlert,
-        Self::ConsignmentInteractionNotice,
-    ];
-
-    /// 稳定的指标与目录 label；同时是 MoogleMail 冻结模板键（PM / 站内身份除外）。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::RegisterKey => "register_key",
-            Self::RegisterResult => "register_result",
-            Self::RebindResult => "rebind_result",
-            Self::RekeyKey => "rekey_key",
-            Self::RekeyResult => "rekey_result",
-            Self::AuctionAssetsRejected => "auction_assets_rejected",
-            Self::AuctionNoAttachments => "auction_no_attachments",
-            Self::AuctionEquipmentRejected => "auction_equipment_rejected",
-            Self::AuctionSubmissionReceipt => "auction_submission_receipt",
-            Self::AuctionSellerSummary => "auction_seller_summary",
-            Self::IsekaiSeasonReminder => "isekai_season_reminder",
-            Self::ConsignmentSeasonNotice => "consignment_season_notice",
-            Self::ConsignmentPaymentReminder => "consignment_payment_reminder",
-            Self::UserAssetsRejected => "user_assets_rejected",
-            Self::SettlementWinnerEquipmentCod => "settlement_winner_equipment_cod",
-            Self::SettlementPaymentCarrier => "settlement_payment_carrier",
-            Self::SettlementPaymentReminder => "settlement_payment_reminder",
-            Self::SettlementEquipmentHandoff => "settlement_equipment_handoff",
-            Self::SettlementSellerPayout => "settlement_seller_payout",
-            Self::SettlementBuyerRefund => "settlement_buyer_refund",
-            Self::LotWatchMail => "lot_watch",
-            Self::LotWatchPm => "lot_watch_pm",
-            Self::OperationsAlert => "operations_alert",
-            Self::ConsignmentInteractionNotice => "consignment_interaction_notice",
-        }
-    }
-
     /// 由冻结的 delivery 载荷识别通知种类；非通知动作（Return/Take）返回 `None`。
     ///
     /// 只读取 `origin_kind`、`operation` 与 `template` 三个已校验字段，不解析正文。
@@ -149,123 +97,61 @@ impl NotificationKind {
 
     /// 由 MoogleMail 冻结模板键识别通知种类。
     pub fn from_template(template: &str) -> Option<Self> {
-        Some(match template {
-            "register_key" => Self::RegisterKey,
-            "register_result" => Self::RegisterResult,
-            "rebind_result" => Self::RebindResult,
-            "rekey_key" => Self::RekeyKey,
-            "rekey_result" => Self::RekeyResult,
-            "auction_assets_rejected" => Self::AuctionAssetsRejected,
-            "auction_no_attachments" => Self::AuctionNoAttachments,
-            "auction_equipment_rejected" => Self::AuctionEquipmentRejected,
-            "auction_submission_receipt" => Self::AuctionSubmissionReceipt,
-            "auction_seller_summary" => Self::AuctionSellerSummary,
-            "isekai_season_reminder" => Self::IsekaiSeasonReminder,
-            "consignment_season_notice" => Self::ConsignmentSeasonNotice,
-            "consignment_payment_reminder" => Self::ConsignmentPaymentReminder,
-            "user_assets_rejected" => Self::UserAssetsRejected,
-            "settlement_winner_equipment_cod" => Self::SettlementWinnerEquipmentCod,
-            "settlement_payment_carrier" => Self::SettlementPaymentCarrier,
+        match template {
             // 恢复流程持久化的 payload 身份是 `recovery_payment_reminder`，
             // 正文模板键是 `settlement_payment_reminder`；两者是同一通知种类。
-            "settlement_payment_reminder" | "recovery_payment_reminder" => {
-                Self::SettlementPaymentReminder
-            }
-            "settlement_equipment_handoff" => Self::SettlementEquipmentHandoff,
-            "settlement_seller_payout" => Self::SettlementSellerPayout,
-            "settlement_buyer_refund" => Self::SettlementBuyerRefund,
-            "lot_watch" => Self::LotWatchMail,
-            "lot_watch_pm" => Self::LotWatchPm,
-            "operations_alert" => Self::OperationsAlert,
-            "consignment_interaction_notice" => Self::ConsignmentInteractionNotice,
-            _ => return None,
-        })
-    }
-}
-
-/// 通知生命周期阶段闭集；按通知种类各自累计。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum NotificationStage {
-    /// 已写入 outbox 或已建立渠道事实。
-    Created,
-    /// 在 sending 围栏前失去资格或到期，从未开始外部写入。
-    Retired,
-    /// 被回信预算、渠道不可用或偏好拒绝而未创建。
-    Suppressed,
-    /// 外部发送取得完整证明并落库。
-    Sent,
-    /// 确定失败或转人工对账。
-    Failed,
-}
-
-impl NotificationStage {
-    pub const ALL: [Self; 5] =
-        [Self::Created, Self::Retired, Self::Suppressed, Self::Sent, Self::Failed];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Created => "created",
-            Self::Retired => "retired",
-            Self::Suppressed => "suppressed",
-            Self::Sent => "sent",
-            Self::Failed => "failed",
+            "recovery_payment_reminder" => Some(Self::SettlementPaymentReminder),
+            other => Self::from_label(other),
         }
     }
 }
 
-/// 通知失败原因闭集；`send_rejected` 单独细分邮资不足。
-///
-/// 只从 delivery 的冻结 `failure_code`、`reason_code` 与 `category` 元数据映射，
-/// 不读取远端正文或错误字符串。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum NotificationFailure {
-    SendRejected,
-    /// 远端 `cannot afford the postage`；是 `send_rejected` 的子集。
-    InsufficientPostage,
-    RecipientNotFound,
-    RecipientIsSender,
-    /// 进入外部写入后结果未知，转人工对账。
-    WriteUnknown,
-    ProtocolDrift,
-    /// 发送前准备或交接失败，尚未开始外部写入。
-    PreflightBlocked,
-    /// sending 租约过期，结果未知。
-    LeaseExpiredOutcomeUnknown,
-    /// 本地载荷非法，确定失败。
-    InvalidPayload,
-    /// 其他已确认失败；不细分未知错误文本。
-    Other,
+auction_domain::closed_enum! {
+    [all, label]
+    /// 通知生命周期阶段闭集；按通知种类各自累计。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum NotificationStage {
+        /// 已写入 outbox 或已建立渠道事实。
+        Created => "created",
+        /// 在 sending 围栏前失去资格或到期，从未开始外部写入。
+        Retired => "retired",
+        /// 被回信预算、渠道不可用或偏好拒绝而未创建。
+        Suppressed => "suppressed",
+        /// 外部发送取得完整证明并落库。
+        Sent => "sent",
+        /// 确定失败或转人工对账。
+        Failed => "failed",
+    }
+}
+
+auction_domain::closed_enum! {
+    [all, label]
+    /// 通知失败原因闭集；`send_rejected` 单独细分邮资不足。
+    ///
+    /// 只从 delivery 的冻结 `failure_code`、`reason_code` 与 `category` 元数据映射，
+    /// 不读取远端正文或错误字符串。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum NotificationFailure {
+        SendRejected => "send_rejected",
+        /// 远端 `cannot afford the postage`；是 `send_rejected` 的子集。
+        InsufficientPostage => "insufficient_postage",
+        RecipientNotFound => "recipient_not_found",
+        RecipientIsSender => "recipient_is_sender",
+        /// 进入外部写入后结果未知，转人工对账。
+        WriteUnknown => "write_unknown",
+        ProtocolDrift => "protocol_drift",
+        /// 发送前准备或交接失败，尚未开始外部写入。
+        PreflightBlocked => "preflight_blocked",
+        /// sending 租约过期，结果未知。
+        LeaseExpiredOutcomeUnknown => "lease_expired_outcome_unknown",
+        /// 本地载荷非法，确定失败。
+        InvalidPayload => "invalid_payload",
+        /// 其他已确认失败；不细分未知错误文本。
+        Other => "other",
+    }
 }
 
 impl NotificationFailure {
-    pub const ALL: [Self; 10] = [
-        Self::SendRejected,
-        Self::InsufficientPostage,
-        Self::RecipientNotFound,
-        Self::RecipientIsSender,
-        Self::WriteUnknown,
-        Self::ProtocolDrift,
-        Self::PreflightBlocked,
-        Self::LeaseExpiredOutcomeUnknown,
-        Self::InvalidPayload,
-        Self::Other,
-    ];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::SendRejected => "send_rejected",
-            Self::InsufficientPostage => "insufficient_postage",
-            Self::RecipientNotFound => "recipient_not_found",
-            Self::RecipientIsSender => "recipient_is_sender",
-            Self::WriteUnknown => "write_unknown",
-            Self::ProtocolDrift => "protocol_drift",
-            Self::PreflightBlocked => "preflight_blocked",
-            Self::LeaseExpiredOutcomeUnknown => "lease_expired_outcome_unknown",
-            Self::InvalidPayload => "invalid_payload",
-            Self::Other => "other",
-        }
-    }
-
     /// 由冻结的 delivery 失败字段映射闭集原因；`stage`/`category` 只做精确比较。
     pub fn from_delivery_failure(
         failure_code: &str,

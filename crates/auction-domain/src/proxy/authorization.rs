@@ -95,7 +95,7 @@ impl ProxyAuthorization {
         new_maximum: BidAmount,
     ) -> Result<ProxyTransition, DomainError> {
         if command_id.is_nil()
-            || !matches!(self.status, ProxyStatus::Active | ProxyStatus::FinalFast)
+            || !self.status.is_active()
             || !new_maximum.is_valid_bid_input()
             || new_maximum >= self.maximum_amount
         {

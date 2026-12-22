@@ -85,5 +85,8 @@ pub use settlement::{
     SettlementReturnTakeUnknownReason, cash_return, resend_activate_command_id, resend_delivery_id,
     resend_prepare_command_id, resend_supported,
 };
-pub use text::{valid_optional_text, valid_positive_decimal, valid_text, valid_text_allow_empty};
+pub use text::{
+    contains_equipment_link, valid_optional_text, valid_positive_decimal, valid_text,
+    valid_text_allow_empty,
+};
 pub use world::{UnknownWorld, World};

@@ -6,9 +6,7 @@ use super::AdminUserService;
 use super::digest::{create_hash, mutation_hash, revert_hash};
 use super::validation::{validate_create, validate_mutation, validate_revert};
 use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::admin::{
     AdminLoginKeyIssuer, AdminLoginKeyOpener, AdminRenameRevertCommand, AdminRenameRevertWrite,
     AdminUserCommandKind, AdminUserCommandResult, AdminUserCreateCommand, AdminUserCreateWrite,
@@ -203,16 +201,12 @@ where
         }
         let generated_key = if wants_key {
             let envelope = result.response_envelope.ok_or(AdminUserError::StoredResultCorrupt)?;
-            Some(self.opener.open(result.user.id, envelope).await.map_err(|error| {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "admin_users",
-                    "open_replay_key",
-                    DiagnosticContext::default(),
-                );
-                AdminUserError::KeyUnavailable
-            })?)
+            Some(self.opener.open(result.user.id, envelope).await.map_err(diagnosed(
+                DiagnosticLevel::Warn,
+                "admin_users",
+                "open_replay_key",
+                || AdminUserError::KeyUnavailable,
+            ))?)
         } else {
             None
         };

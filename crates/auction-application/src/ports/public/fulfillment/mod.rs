@@ -11,9 +11,7 @@ use auction_domain::World;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::core::ApplicationFuture;
 
 mod facts;
@@ -97,16 +95,12 @@ impl PublicFulfillmentPage {
     /// 失败关闭，不把无法判定的事实显示成某个正常阶段。场次世界在页级按闭集校验：空页（筛选
     /// 无匹配或越过末页）不经过逐件判定，世界不在闭集内时同样失败关闭。
     pub fn validate(&self) -> Result<(), &'static str> {
-        let entry_count = i64::try_from(self.entries.len()).map_err(|error| {
-            record_error(
-                DiagnosticLevel::Error,
-                error.diagnostic_kind(),
-                "public_fulfillment",
-                "convert_entry_count",
-                DiagnosticContext::default(),
-            );
-            "公开履约进度页大小溢出"
-        })?;
+        let entry_count = i64::try_from(self.entries.len()).map_err(diagnosed(
+            DiagnosticLevel::Error,
+            "public_fulfillment",
+            "convert_entry_count",
+            || "公开履约进度页大小溢出",
+        ))?;
         if self.auction.auction_id.is_nil()
             || World::from_name(&self.auction.world_id).is_none()
             || self.auction.sequence <= 0

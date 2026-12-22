@@ -11,6 +11,13 @@ pub fn valid_text(value: &str, maximum: usize) -> bool {
             .any(|character| character.is_control() || matches!(character, '\u{2028}' | '\u{2029}'))
 }
 
+/// 是否含装备链接或密钥片段（`/equip/`、`/equip?`、`key=`，忽略 ASCII 大小写）；不分配。
+pub fn contains_equipment_link(value: &str) -> bool {
+    [b"/equip/".as_slice(), b"/equip?".as_slice(), b"key=".as_slice()].into_iter().any(|fragment| {
+        value.as_bytes().windows(fragment.len()).any(|part| part.eq_ignore_ascii_case(fragment))
+    })
+}
+
 /// 规范正十进制标识：1 至 `maximum` 个 ASCII 数字且无前导零；论坛主题、帖子、账号等外部 ID 共用。
 pub fn valid_positive_decimal(value: &str, maximum: usize) -> bool {
     let bytes = value.as_bytes();
@@ -28,4 +35,18 @@ pub fn valid_optional_text(value: Option<&str>, maximum: usize, empty_allowed: b
 /// [`valid_optional_text`] 的 `&str` 形态，语义同 `empty_allowed = true`；用于字段非选填但允许留空的边界。
 pub fn valid_text_allow_empty(value: &str, maximum: usize) -> bool {
     value.is_empty() || valid_text(value, maximum)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::contains_equipment_link;
+
+    #[test]
+    fn equipment_link_fragments_match_ignoring_ascii_case() {
+        for value in ["https://x/equip/1/a", "/EQUIP?eid=1", "a KEY=b"] {
+            assert!(contains_equipment_link(value), "{value}");
+        }
+        assert!(!contains_equipment_link("equip key /equipment"));
+        assert!(!contains_equipment_link(""));
+    }
 }

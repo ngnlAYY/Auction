@@ -18,7 +18,7 @@
 
 ## 错误诊断
 
-类型化安全错误由 jobs/application 与 integrations/HTTP 共同覆盖；诊断入口 `diagnostics::record_error` 只接收 `SafeErrorKind`、固定级别、kind/phase 与 `DiagnosticContext`，不读取 Display/Debug/source 或负载文本。500、内部不变量与持久化处置失败用 ERROR，依赖、超时与未确认结果用 WARN；未持久化处置用 `DiagnosticDisposition::Unpersisted`。完整规则见[crates/auction-observability/README.md#未持久化错误](../auction-observability/README.md#未持久化错误)、[crates/auction-integrations/README.md#安全错误记录](../auction-integrations/README.md#安全错误记录)与[ops/README.md#安全错误与未持久化指标](../../ops/README.md#安全错误与未持久化指标)。
+类型化安全错误由 jobs/application 与 integrations/HTTP 共同覆盖；诊断入口 `diagnostics::record_error` 只接收 `SafeErrorKind`、固定级别、kind/phase 与 `DiagnosticContext`，不读取 Display/Debug/source 或负载文本。只记录固定类别、不带上下文、随即以固定错误替换原因的位置用 `diagnostics::diagnosed`。500、内部不变量与持久化处置失败用 ERROR，依赖、超时与未确认结果用 WARN；未持久化处置用 `DiagnosticDisposition::Unpersisted`。完整规则见[crates/auction-observability/README.md#未持久化错误](../auction-observability/README.md#未持久化错误)、[crates/auction-integrations/README.md#安全错误记录](../auction-integrations/README.md#安全错误记录)与[ops/README.md#安全错误与未持久化指标](../../ops/README.md#安全错误与未持久化指标)。
 
 COD 实收的 reconcile 位置分类以 `crates/auction-application/src/services/settlement/fulfillment/collected.rs` 的固定 `safe_kind` 与 `stage` 为唯一事实源；收据拒绝码与前置存储阶段见[crates/auction-storage/README.md#cod-实收资金化拒绝诊断](../auction-storage/README.md#cod-实收资金化拒绝诊断)。
 

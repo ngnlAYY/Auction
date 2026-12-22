@@ -4,25 +4,16 @@ use auction_time::{Duration, Timestamp};
 
 use super::observe::numeric_mail_scan_id;
 
-/// 增量扫描所属的远端列表；同一水位不能跨列表或跨 world 复用。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MailScanStream {
-    Sent,
-    Inbox,
-    ReadMail,
-}
-
-impl MailScanStream {
-    /// 指标预置的闭集。
-    pub const ALL: [Self; 3] = [Self::Sent, Self::Inbox, Self::ReadMail];
-
-    /// 固定标签；不含远端身份。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Sent => "sent",
-            Self::Inbox => "inbox",
-            Self::ReadMail => "read_mail",
-        }
+auction_domain::closed_enum! {
+    [all, label]
+    /// 增量扫描所属的远端列表；同一水位不能跨列表或跨 world 复用。
+    ///
+    /// 固定标签不含远端身份。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum MailScanStream {
+        Sent => "sent",
+        Inbox => "inbox",
+        ReadMail => "read_mail",
     }
 }
 
@@ -92,100 +83,53 @@ impl MailScanCheckpoint {
     }
 }
 
-/// 本轮读取方式。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MailScanMode {
-    Full,
-    Incremental,
-}
-
-impl MailScanMode {
-    /// 指标预置的闭集。
-    pub const ALL: [Self; 2] = [Self::Full, Self::Incremental];
-
-    /// 固定标签。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Full => "full",
-            Self::Incremental => "incremental",
-        }
+auction_domain::closed_enum! {
+    [all, label]
+    /// 本轮读取方式。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum MailScanMode {
+        Full => "full",
+        Incremental => "incremental",
     }
 }
 
-/// 选择完整扫描或回退的闭集原因。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MailScanReason {
-    /// 首次运行或没有检查点。
-    NoCheckpoint,
-    /// 检查点存在但还没有可用水位（例如空列表）。
-    NoWatermark,
-    /// 尚无完整校验时间；本轮补做一次完整校验，超限仍只告警。
-    NoFullVerification,
-    /// 检查点水位或时间无效。
-    InvalidCheckpoint,
-    /// 到期的每日完整校验。
-    DailyVerification,
-    /// 调用方显式要求完整扫描。
-    RequestedFull,
-    /// 水位有效且未到每日校验；本轮只读前缀。
-    Incremental,
-    /// 水位在前缀扫描中缺失，必须回退完整扫描。
-    AnchorMissing,
-    /// 锚点邮件的时间与水位不一致。
-    AnchorChanged,
-    /// 分页出现重复 MID，或锚点之后出现不早于锚点的 MID：位移不能被当作连续前缀。
-    PageDiscontinuity,
-    /// 列表时间非降序，无法证明前缀连续。
-    OrderViolation,
-    /// MID 不是无前导零的十进制。
-    InvalidMid,
-    /// 未能在页数上限内到达锚点。
-    PageLimit,
-    /// 读取或预算失败；本轮不能给出前缀结论。
-    ReadUnavailable,
-    /// 调用取消或租约结束。
-    Canceled,
-}
-
-impl MailScanReason {
-    /// 指标预置的闭集。
-    pub const ALL: [Self; 15] = [
-        Self::NoCheckpoint,
-        Self::NoWatermark,
-        Self::NoFullVerification,
-        Self::InvalidCheckpoint,
-        Self::DailyVerification,
-        Self::RequestedFull,
-        Self::Incremental,
-        Self::AnchorMissing,
-        Self::AnchorChanged,
-        Self::PageDiscontinuity,
-        Self::OrderViolation,
-        Self::InvalidMid,
-        Self::PageLimit,
-        Self::ReadUnavailable,
-        Self::Canceled,
-    ];
-
-    /// 固定标签；不含错误原文或远端身份。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::NoCheckpoint => "no_checkpoint",
-            Self::NoWatermark => "no_watermark",
-            Self::NoFullVerification => "no_full_verification",
-            Self::InvalidCheckpoint => "invalid_checkpoint",
-            Self::DailyVerification => "daily_verification",
-            Self::RequestedFull => "requested_full",
-            Self::Incremental => "incremental",
-            Self::AnchorMissing => "anchor_missing",
-            Self::AnchorChanged => "anchor_changed",
-            Self::PageDiscontinuity => "page_discontinuity",
-            Self::OrderViolation => "order_violation",
-            Self::InvalidMid => "invalid_mid",
-            Self::PageLimit => "page_limit",
-            Self::ReadUnavailable => "read_unavailable",
-            Self::Canceled => "canceled",
-        }
+auction_domain::closed_enum! {
+    [all, label]
+    /// 选择完整扫描或回退的闭集原因。
+    ///
+    /// 固定标签不含错误原文或远端身份。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum MailScanReason {
+        /// 首次运行或没有检查点。
+        NoCheckpoint => "no_checkpoint",
+        /// 检查点存在但还没有可用水位（例如空列表）。
+        NoWatermark => "no_watermark",
+        /// 尚无完整校验时间；本轮补做一次完整校验，超限仍只告警。
+        NoFullVerification => "no_full_verification",
+        /// 检查点水位或时间无效。
+        InvalidCheckpoint => "invalid_checkpoint",
+        /// 到期的每日完整校验。
+        DailyVerification => "daily_verification",
+        /// 调用方显式要求完整扫描。
+        RequestedFull => "requested_full",
+        /// 水位有效且未到每日校验；本轮只读前缀。
+        Incremental => "incremental",
+        /// 水位在前缀扫描中缺失，必须回退完整扫描。
+        AnchorMissing => "anchor_missing",
+        /// 锚点邮件的时间与水位不一致。
+        AnchorChanged => "anchor_changed",
+        /// 分页出现重复 MID，或锚点之后出现不早于锚点的 MID：位移不能被当作连续前缀。
+        PageDiscontinuity => "page_discontinuity",
+        /// 列表时间非降序，无法证明前缀连续。
+        OrderViolation => "order_violation",
+        /// MID 不是无前导零的十进制。
+        InvalidMid => "invalid_mid",
+        /// 未能在页数上限内到达锚点。
+        PageLimit => "page_limit",
+        /// 读取或预算失败；本轮不能给出前缀结论。
+        ReadUnavailable => "read_unavailable",
+        /// 调用取消或租约结束。
+        Canceled => "canceled",
     }
 }
 

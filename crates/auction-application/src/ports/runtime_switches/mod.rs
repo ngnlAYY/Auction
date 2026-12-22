@@ -11,77 +11,44 @@ use std::{future::Future, pin::Pin};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-/// 使用开关的进程角色；保持指标标签闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RuntimeSwitchRole {
-    Public,
-    Admin,
-    Worker,
-}
-
-impl RuntimeSwitchRole {
-    /// 固定角色名称。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Public => "public",
-            Self::Admin => "admin",
-            Self::Worker => "worker",
-        }
+auction_domain::closed_enum! {
+    [label]
+    /// 使用开关的进程角色；保持指标标签闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum RuntimeSwitchRole {
+        Public => "public",
+        Admin => "admin",
+        Worker => "worker",
     }
 }
 
-/// 本版认识的名称；数据库只检查格式，旧程序显式忽略未来名称。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RuntimeSwitchName {
-    /// 审计失败对就绪的投影。
-    ReadinessAuditFailureMode,
-    /// HTTP 最终就绪结果的短缓存。
-    ReadinessCacheEnabled,
-    /// Worker 的附加只读 SLI 汇总。
-    MetricsSliSnapshotEnabled,
-    /// Worker 的 MoogleMail 收件与维护隔离。
-    MooglemailPollIsolationEnabled,
-    /// 指标路由拒绝携带转发痕迹的请求。
-    MetricsRejectForwardedRequests,
-    /// 主动暂停全部外部访问；到期自动恢复。
-    ExternalAccessPaused,
-    /// 告警读侧的处置口径：legacy/shadow/classified。
-    DispositionReadMode,
-    /// 寄售互动（砍价、留言、成交）的 MoogleMail 通知总开关；仍受个人偏好开关门控。
-    ConsignmentMmNotificationsEnabled,
+auction_domain::closed_enum! {
+    [all, label, parse = parse]
+    /// 本版认识的名称；数据库只检查格式，旧程序显式忽略未来名称。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum RuntimeSwitchName {
+        /// 审计失败对就绪的投影。
+        ReadinessAuditFailureMode => "readiness_audit_failure_mode",
+        /// HTTP 最终就绪结果的短缓存。
+        ReadinessCacheEnabled => "readiness_cache_enabled",
+        /// Worker 的附加只读 SLI 汇总。
+        MetricsSliSnapshotEnabled => "metrics_sli_snapshot_enabled",
+        /// Worker 的 MoogleMail 收件与维护隔离。
+        MooglemailPollIsolationEnabled => "mooglemail_poll_isolation_enabled",
+        /// 指标路由拒绝携带转发痕迹的请求。
+        MetricsRejectForwardedRequests => "metrics_reject_forwarded_requests",
+        /// 主动暂停全部外部访问；到期自动恢复。
+        ExternalAccessPaused => "external_access_paused",
+        /// 告警读侧的处置口径：legacy/shadow/classified。
+        DispositionReadMode => "disposition_read_mode",
+        /// 寄售互动（砍价、留言、成交）的 MoogleMail 通知总开关；仍受个人偏好开关门控。
+        ConsignmentMmNotificationsEnabled => "consignment_mm_notifications_enabled",
+    }
 }
 
 impl RuntimeSwitchName {
-    /// 本版完整名称集。
-    pub const ALL: [Self; 8] = [
-        Self::ReadinessAuditFailureMode,
-        Self::ReadinessCacheEnabled,
-        Self::MetricsSliSnapshotEnabled,
-        Self::MooglemailPollIsolationEnabled,
-        Self::MetricsRejectForwardedRequests,
-        Self::ExternalAccessPaused,
-        Self::DispositionReadMode,
-        Self::ConsignmentMmNotificationsEnabled,
-    ];
-    /// 稳定持久名称与指标标签。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::ReadinessAuditFailureMode => "readiness_audit_failure_mode",
-            Self::ReadinessCacheEnabled => "readiness_cache_enabled",
-            Self::MetricsSliSnapshotEnabled => "metrics_sli_snapshot_enabled",
-            Self::MooglemailPollIsolationEnabled => "mooglemail_poll_isolation_enabled",
-            Self::MetricsRejectForwardedRequests => "metrics_reject_forwarded_requests",
-            Self::ExternalAccessPaused => "external_access_paused",
-            Self::DispositionReadMode => "disposition_read_mode",
-            Self::ConsignmentMmNotificationsEnabled => "consignment_mm_notifications_enabled",
-        }
-    }
-    /// 在解码值之前识别名称；未知名称不是损坏数据。
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|name| name.label() == value)
-    }
     /// 名称与消费角色绑定；不适用的进程只展示数据库意图。
     pub fn applies_to(self, role: RuntimeSwitchRole) -> bool {
         match self {
@@ -103,9 +70,9 @@ impl RuntimeSwitchName {
     /// 闭集名称绑定值类型，拒绝已知名称下的未知枚举或类型。
     pub fn valid_value(self, value: &serde_json::Value) -> bool {
         match self {
-            Self::ReadinessAuditFailureMode => value
-                .as_str()
-                .is_some_and(|value| matches!(value, "legacy" | "shadow" | "classified")),
+            Self::ReadinessAuditFailureMode => value.as_str().is_some_and(|value| {
+                crate::ports::operations::AuditFailureMode::parse(value).is_some()
+            }),
             Self::ReadinessCacheEnabled
             | Self::MetricsSliSnapshotEnabled
             | Self::MooglemailPollIsolationEnabled

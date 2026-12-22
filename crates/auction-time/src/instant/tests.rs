@@ -271,3 +271,14 @@ fn arithmetic_and_range_checks() {
     assert!(Timestamp::from_timestamp(0, u32::MAX).is_none());
     assert_eq!(Timestamp::default(), Timestamp::UNIX_EPOCH);
 }
+
+#[test]
+fn trunc_to_minute_clears_seconds_and_nanoseconds_only() {
+    let at = Timestamp::from_str("2026-03-04T05:06:59.999999999Z").expect("时刻");
+    let floor = Timestamp::from_str("2026-03-04T05:06:00Z").expect("时刻");
+    assert_eq!(at.trunc_to_minute(), floor);
+    assert_eq!(floor.trunc_to_minute(), floor);
+    let before_epoch = Timestamp::from_str("1969-12-31T23:59:30.5Z").expect("时刻");
+    let expected = Timestamp::from_str("1969-12-31T23:59:00Z").expect("时刻");
+    assert_eq!(before_epoch.trunc_to_minute(), expected);
+}

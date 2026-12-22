@@ -50,6 +50,14 @@ impl Timestamp {
         self.checked_sub_signed(Duration::nanoseconds(i64::from(remainder))).unwrap_or(self)
     }
 
+    /// 截到所在 UTC 分钟的起点（秒与秒内纳秒清零）；超出可表示范围时原样返回。
+    #[must_use]
+    pub fn trunc_to_minute(self) -> Self {
+        let excess = Duration::seconds(i64::from(self.to_utc_datetime().second()))
+            + Duration::nanoseconds(i64::from(self.timestamp_subsec_nanos()));
+        self.checked_sub_signed(excess).unwrap_or(self)
+    }
+
     /// 按 UTC 日历推进若干个月：时分秒不变，目标月没有同一天时取该月最后一天。
     pub fn checked_add_months(self, months: u32) -> Option<Self> {
         let span = jiff::Span::new().try_months(i64::from(months)).ok()?;

@@ -1,7 +1,7 @@
 //! 匿名非寄售登记时由登记人自填的游戏角色名。
 
 use crate::consignment::ListingError;
-use crate::valid_text;
+use crate::{contains_equipment_link, valid_text};
 
 /// 自填游戏角色名的最大 UTF-8 字节数；与解析快照的持有人名同属有界安全文本。
 pub const MAX_SELLER_GAME_NAME_BYTES: usize = 128;
@@ -22,9 +22,7 @@ impl ListingSellerName {
         {
             return Err(ListingError::InvalidSellerName);
         }
-        // 只对有界文本做大小写折叠，避免超长外部输入在拒绝前产生整份副本。
-        let lowered = value.to_ascii_lowercase();
-        if ["/equip/", "/equip?", "key="].iter().any(|fragment| lowered.contains(fragment)) {
+        if contains_equipment_link(value) {
             return Err(ListingError::InvalidSellerName);
         }
         Ok(Self(value.to_owned()))

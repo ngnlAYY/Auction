@@ -42,6 +42,7 @@ impl LegacyAuctionOwner {
 }
 
 crate::closed_enum! {
+    [parse = parse]
     /// 隔离原因闭集；只携带安全分类。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum QuarantineReason {
@@ -101,6 +102,7 @@ pub enum SenderIdentity {
 }
 
 crate::closed_enum! {
+    [parse = parse]
     /// 原信附件种类。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum EnvelopeItemKind {

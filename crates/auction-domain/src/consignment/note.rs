@@ -1,6 +1,7 @@
 //! 寄售挂单备注、买卖留言与砍价决断附言的有界安全文本。
 
 use crate::consignment::ListingError;
+use crate::contains_equipment_link;
 
 /// 挂单公开备注最大 UTF-8 字节数。
 pub const MAX_LISTING_NOTE_BYTES: usize = 500;
@@ -57,10 +58,7 @@ impl CommentGuestName {
         if !crate::valid_text(value, MAX_COMMENT_GUEST_NAME_BYTES) {
             return Err(ListingError::InvalidComment);
         }
-        let lowered = value.to_ascii_lowercase();
-        if ["/equip/", "/equip?", "key="].iter().any(|fragment| lowered.contains(fragment))
-            || contains_reservation_token(value)
-        {
+        if contains_equipment_link(value) || contains_reservation_token(value) {
             return Err(ListingError::InvalidComment);
         }
         Ok(Self(value.to_owned()))
@@ -102,8 +100,7 @@ pub fn validate_safe_note(value: &str, maximum: usize) -> Option<&str> {
     }) {
         return None;
     }
-    let lowered = value.to_ascii_lowercase();
-    if ["/equip/", "/equip?", "key="].iter().any(|fragment| lowered.contains(fragment)) {
+    if contains_equipment_link(value) {
         return None;
     }
     if contains_reservation_token(value) {

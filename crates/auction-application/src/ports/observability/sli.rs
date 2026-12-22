@@ -12,24 +12,14 @@ pub const SLI_CANDIDATE_LIMIT: usize = 10_000;
 /// 慢速代理当前积压的固定 flow 标签。
 pub const SLI_SLOW_PROXY_FLOW: &str = "slow_proxy_execution";
 
-/// 容量观测按逻辑命令区分；自动反击事实不增加命令数。
-#[derive(Debug, Clone, Copy)]
-pub enum SliBidKind {
-    Ordinary,
-    ProxyCreate,
-    SlowProxy,
-}
-
-impl SliBidKind {
-    /// 固定快照槽位。
-    pub const ALL: [Self; 3] = [Self::Ordinary, Self::ProxyCreate, Self::SlowProxy];
-    /// 固定容量标签。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Ordinary => "ordinary",
-            Self::ProxyCreate => "proxy_create",
-            Self::SlowProxy => "slow_proxy",
-        }
+auction_domain::closed_enum! {
+    [all, label]
+    /// 容量观测按逻辑命令区分；自动反击事实不增加命令数。
+    #[derive(Debug, Clone, Copy)]
+    pub enum SliBidKind {
+        Ordinary => "ordinary",
+        ProxyCreate => "proxy_create",
+        SlowProxy => "slow_proxy",
     }
 }
 
@@ -55,29 +45,22 @@ pub struct SliPending {
     pub oldest_seconds: f64,
 }
 
-/// 历史窗口 SLI 的固定流程闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SliFlow {
-    RegisterKey,
-    SettlementFirstPaymentMail,
-    SettlementLastPaymentMail,
-    BuyerPaymentToSellerPayout,
-    SubmissionTake,
-    SubmissionRejectionNotice,
-    SlowProxyExecution,
+auction_domain::closed_enum! {
+    [all, label]
+    /// 历史窗口 SLI 的固定流程闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SliFlow {
+        RegisterKey => "register_key",
+        SettlementFirstPaymentMail => "settlement_first_payment_mail",
+        SettlementLastPaymentMail => "settlement_last_payment_mail",
+        BuyerPaymentToSellerPayout => "buyer_payment_to_seller_payout",
+        SubmissionTake => "submission_take",
+        SubmissionRejectionNotice => "submission_rejection_notice",
+        SlowProxyExecution => "slow_proxy_execution",
+    }
 }
 
 impl SliFlow {
-    pub const ALL: [Self; 7] = [
-        Self::RegisterKey,
-        Self::SettlementFirstPaymentMail,
-        Self::SettlementLastPaymentMail,
-        Self::BuyerPaymentToSellerPayout,
-        Self::SubmissionTake,
-        Self::SubmissionRejectionNotice,
-        Self::SlowProxyExecution,
-    ];
-
     pub const fn index(self) -> usize {
         match self {
             Self::RegisterKey => 0,
@@ -87,18 +70,6 @@ impl SliFlow {
             Self::SubmissionTake => 4,
             Self::SubmissionRejectionNotice => 5,
             Self::SlowProxyExecution => 6,
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::RegisterKey => "register_key",
-            Self::SettlementFirstPaymentMail => "settlement_first_payment_mail",
-            Self::SettlementLastPaymentMail => "settlement_last_payment_mail",
-            Self::BuyerPaymentToSellerPayout => "buyer_payment_to_seller_payout",
-            Self::SubmissionTake => "submission_take",
-            Self::SubmissionRejectionNotice => "submission_rejection_notice",
-            Self::SlowProxyExecution => "slow_proxy_execution",
         }
     }
 }
@@ -120,23 +91,17 @@ pub struct SliFlowWindow {
     pub incomplete_available: bool,
 }
 
-/// 提醒渠道闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SliOutbidChannel {
-    Mm,
-    Pm,
+auction_domain::closed_enum! {
+    [all, label]
+    /// 提醒渠道闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SliOutbidChannel {
+        Mm => "mm",
+        Pm => "pm",
+    }
 }
 
 impl SliOutbidChannel {
-    pub const ALL: [Self; 2] = [Self::Mm, Self::Pm];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Mm => "mm",
-            Self::Pm => "pm",
-        }
-    }
-
     pub const fn index(self) -> usize {
         match self {
             Self::Mm => 0,
@@ -145,23 +110,17 @@ impl SliOutbidChannel {
     }
 }
 
-/// 截止状态闭集；只有 final 用于验收。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SliDeadlineState {
-    Provisional,
-    Final,
+auction_domain::closed_enum! {
+    [all, label]
+    /// 截止状态闭集；只有 final 用于验收。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SliDeadlineState {
+        Provisional => "provisional",
+        Final => "final",
+    }
 }
 
 impl SliDeadlineState {
-    pub const ALL: [Self; 2] = [Self::Provisional, Self::Final];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Provisional => "provisional",
-            Self::Final => "final",
-        }
-    }
-
     pub const fn index(self) -> usize {
         match self {
             Self::Provisional => 0,
@@ -201,31 +160,21 @@ impl SliSnapshot {
     pub const TIMEOUT: Duration = Duration::from_secs(2);
 }
 
-/// 闭集失败原因；不能以超时或截断样本证明完整窗口。
-#[derive(Debug, Clone, Copy, thiserror::Error)]
-pub enum SliSnapshotError {
-    #[error("连接池忙，本轮跳过")]
-    Busy,
-    #[error("只读汇总超时")]
-    Timeout,
-    #[error("候选超过固定上限")]
-    Limited,
-    #[error("只读汇总存储不可用")]
-    Storage,
-    #[error("只读汇总数据无效")]
-    InvalidData,
-}
-
-impl SliSnapshotError {
-    /// 固定诊断与刷新结果标签。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Busy => "busy",
-            Self::Timeout => "timeout",
-            Self::Limited => "limited",
-            Self::Storage => "storage",
-            Self::InvalidData => "invalid_data",
-        }
+auction_domain::closed_enum! {
+    [label]
+    /// 闭集失败原因；不能以超时或截断样本证明完整窗口。
+    #[derive(Debug, Clone, Copy, thiserror::Error)]
+    pub enum SliSnapshotError {
+        #[error("连接池忙，本轮跳过")]
+        Busy => "busy",
+        #[error("只读汇总超时")]
+        Timeout => "timeout",
+        #[error("候选超过固定上限")]
+        Limited => "limited",
+        #[error("只读汇总存储不可用")]
+        Storage => "storage",
+        #[error("只读汇总数据无效")]
+        InvalidData => "invalid_data",
     }
 }
 
