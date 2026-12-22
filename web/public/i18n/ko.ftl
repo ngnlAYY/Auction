@@ -932,6 +932,7 @@ consignment-offer-withdraw = 제안 철회
 consignment-offer-accept = 제안 수락
 consignment-offer-reject = 거절
 consignment-offer-reject-confirm = 거절 확인
+consignment-offer-reject-note-label = 거절 사유 (선택)
 consignment-offer-reject-reason-prefix = 거절 사유:
 consignment-offer-view-order = 생성된 주문 보기
 consignment-offers-received = 받은 가격 제안

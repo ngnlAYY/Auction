@@ -4,6 +4,7 @@ import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { badgeClass } from "@auction/web-shared/ui/components/badge";
+import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -71,6 +72,7 @@ export function AlertTable(props: {
           class="ui-table ui-table--roomy ui-card-table admin-alert-console__table"
           aria-label={t("page-alerts-title")}
         >
+          <TableColumns layout="admin-alert-console" widths={[12, 10, 5, 17, 17, 13, 12, 14]} />
           <thead>
             <tr>
               <th scope="col">{t("alert-console-kind")}</th>
@@ -91,8 +93,8 @@ export function AlertTable(props: {
             </For>
           </tbody>
         </table>
-        <AlertReasonInput draft={props.reason} focusRequested={focusReason} />
       </div>
+      <AlertReasonInput draft={props.reason} focusRequested={focusReason} />
     </Show>
   );
 }

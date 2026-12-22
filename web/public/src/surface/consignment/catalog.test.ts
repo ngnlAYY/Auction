@@ -849,11 +849,11 @@ test("列设置支持逐列显隐、全选与仅保留装备列，并同步 colg
 
   store.set("hv.public.consignment-columns.v1", "0");
   expect(consignmentVisibleWidths(consignmentColumnsLoad())).toEqual([
-    20, 8, 7, 7, 13, 11, 12, 14, 8,
+    19, 8, 6, 7, 10, 10, 12, 12, 16,
   ]);
   store.set("hv.public.consignment-columns.v1", "9999");
   expect(consignmentVisibleWidths(consignmentColumnsLoad())).toEqual([
-    20, 8, 7, 7, 13, 11, 12, 14, 8,
+    19, 8, 6, 7, 10, 10, 12, 12, 16,
   ]);
   store.clear();
 

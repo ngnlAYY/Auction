@@ -28,15 +28,15 @@ export interface ConsignmentColumnVisibility {
 }
 
 const CONSIGNMENT_COLUMNS: readonly (readonly [ConsignmentColumn, number])[] = [
-  ["item", 21],
+  ["item", 19],
   ["category", 8],
-  ["level", 7],
+  ["level", 6],
   ["world", 7],
-  ["mode", 13],
-  ["seller", 11],
+  ["mode", 10],
+  ["seller", 10],
   ["price", 12],
-  ["status", 15],
-  ["actions", 8],
+  ["status", 12],
+  ["actions", 16],
 ];
 
 const COLUMN_IDS = CONSIGNMENT_COLUMNS.map(([column]) => column);

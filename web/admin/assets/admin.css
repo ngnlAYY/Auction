@@ -140,13 +140,18 @@
   contain: style;
 }
 
+/* 轮询浮层以页面为定位基准：停在页标题右侧，不越过顶栏盖住主题选择与退出登录。 */
+.admin-mail-page {
+  position: relative;
+}
+
 .admin-mail-polling {
   position: absolute;
   inset-block-start: 0.1rem;
   inset-inline-end: 0;
   z-index: var(--z-popover);
   max-inline-size: min(32rem, 100%);
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
@@ -2567,6 +2572,13 @@
   font-weight: var(--font-weight-semibold);
 }
 
+/* 告警键、范围与处置锚点是排查依据：放不下时折行，不截断。 */
+.admin-alert-console__table td :is(.admin-alert-console__kind, .admin-alert-console__anchor),
+.admin-alert-console__table td.admin-alert-console__scope {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .admin-alert-console__scope,
 .admin-alert-console__count {
   font-variant-numeric: tabular-nums;
@@ -2577,7 +2589,6 @@
   max-inline-size: 100%;
   font-family: var(--font-mono);
   font-size: 0.85em;
-  overflow-wrap: anywhere;
 }
 
 .admin-alert-console__action-group {
@@ -2591,6 +2602,7 @@
 .admin-alert-console__silence {
   margin-block-start: var(--space-1-5);
   font-size: 0.85em;
+  white-space: normal;
 }
 
 .admin-alert-console__reason {

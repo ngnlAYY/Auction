@@ -360,6 +360,11 @@
     border-radius: var(--radius-control);
   }
 
+  /* 为裁圆角而设的 overflow 让它在纵向弹窗里的最小高度变成 0：不许收缩，否则矮屏下会被压成一条线。 */
+  .ui-dialog__panel > .ui-segmented {
+    flex: none;
+  }
+
   .ui-segmented__item {
     flex: 1 1 auto;
     min-inline-size: 0;

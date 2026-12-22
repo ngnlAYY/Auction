@@ -1090,6 +1090,11 @@ table {
 
   /* 矮横屏（如 844x390）：弹窗头部与操作区吸附在面板滚动区的上下沿，关闭与提交始终可见。 */
   @media screen and (orientation: landscape) and (max-height: 30rem) {
+    /* 操作区吸底后，聚焦滚动要为它（最多两行按钮）让出高度，否则自动聚焦的输入框与出错字段会停在它下面。 */
+    .ui-dialog__panel {
+      scroll-padding-block-end: 8.5rem;
+    }
+
     /* 粘性定位贴在面板内容边缘（内距之内）：头部用负偏移与同量内距推到面板边框处，操作区用同色阴影补满下内距，避免内容从缝隙露出。 */
     .ui-dialog__header {
       position: sticky;
