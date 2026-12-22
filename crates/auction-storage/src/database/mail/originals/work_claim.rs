@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use super::disposition::manifest_from_payload;
 use super::identity::parse_world;
-use super::{invariant, invariant_decoding};
+use super::invariant_decoding;
 use crate::database::consignment::commands::errors::WriteError;
 
 /// 可领取判据：处置投递已备妥且没有有效租约（或租约已过期），持久退避时刻已到。
@@ -81,13 +81,13 @@ pub(crate) fn claim_lease_micros(
     lease_until: Timestamp,
 ) -> Result<i64, WriteError> {
     if worker_id.is_empty() {
-        return Err(invariant("consignment_work_claim_input"));
+        return Err(WriteError::invariant("consignment_work_claim_input"));
     }
     lease_until
         .signed_duration_since(now)
         .num_microseconds()
         .filter(|value| *value > 0)
-        .ok_or_else(|| invariant("consignment_work_claim_input"))
+        .ok_or_else(|| WriteError::invariant("consignment_work_claim_input"))
 }
 
 /// 在调用方事务内领取已选中并锁住的一行工作：推进 fence、租约与尝试次数，按当前世界就绪会话
@@ -102,7 +102,7 @@ pub(crate) async fn claim_selected_in_tx(
     let delivery_id: Uuid = row.try_get("delivery_id")?;
     let expected_observation_id: Uuid = row.try_get("expected_observation_id")?;
     let action = DispositionAction::parse(row.try_get("action")?)
-        .ok_or_else(|| invariant("consignment_work_action"))?;
+        .ok_or_else(|| WriteError::invariant("consignment_work_action"))?;
     let manifest_digest: &[u8] = row.try_get("manifest_digest")?;
     let manifest_digest = <[u8; 32]>::try_from(manifest_digest)
         .map_err(invariant_decoding("consignment_work_manifest_digest"))?;
@@ -113,11 +113,12 @@ pub(crate) async fn claim_selected_in_tx(
     let attempt_count: i32 = row.try_get("attempt_count")?;
     let claimed_at: Timestamp = row.try_get("claimed_at")?;
     let lease_until: Timestamp = row.try_get("lease_until")?;
-    let next_fence =
-        fencing.checked_add(1).ok_or_else(|| invariant("consignment_work_fence_overflow"))?;
+    let next_fence = fencing
+        .checked_add(1)
+        .ok_or_else(|| WriteError::invariant("consignment_work_fence_overflow"))?;
     let next_attempt = attempt_count
         .checked_add(1)
-        .ok_or_else(|| invariant("consignment_work_attempt_overflow"))?;
+        .ok_or_else(|| WriteError::invariant("consignment_work_attempt_overflow"))?;
     sqlx::query(
         "UPDATE public.deliveries
          SET status = 'claimed', lease_token = $2, lease_expires_at = $3,

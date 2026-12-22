@@ -11,27 +11,16 @@ use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::{WriteError, invalid_projection};
-use crate::database::consignment::eligibility::accounts::{
-    SellerEligibility, lock_seller_eligibility,
-};
+use crate::database::consignment::eligibility::accounts::SellerEligibility;
 use crate::database::consignment::eligibility::occupancy::effective_activity_count;
 use crate::database::consignment::listings::projection::{
-    ListingLockIdentity, LockedListing, lock_listings, pre_read_listing_identity,
+    ListingLockIdentity, LockedListing, lock_listings,
 };
 
 /// 当前数据库墙钟。
 pub(crate) async fn database_now(connection: &mut PgConnection) -> Result<Timestamp, WriteError> {
     Ok(sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(connection).await?)
-}
-
-/// 预读目标锁键；没有授权含义。
-pub(crate) async fn pre_read_identity(
-    store: &DatabaseStore,
-    listing_id: Uuid,
-) -> Result<Option<ListingLockIdentity>, WriteError> {
-    pre_read_listing_identity(store, listing_id).await
 }
 
 /// 锁定一条挂单。
@@ -123,14 +112,6 @@ pub(crate) async fn mail_readiness(
         return_ready: row.try_get("return_ready")?,
         valid_until: row.try_get("valid_until")?,
     }))
-}
-
-/// 锁定卖家资格行。
-pub(crate) async fn seller_eligibility(
-    connection: &mut PgConnection,
-    seller_user_id: UserId,
-) -> Result<Option<SellerEligibility>, WriteError> {
-    Ok(lock_seller_eligibility(connection, seller_user_id).await?)
 }
 
 /// 卖家当前资格是否允许新寄售业务。
@@ -322,9 +303,4 @@ pub(crate) async fn quota_available(
 ) -> Result<bool, WriteError> {
     let count = effective_activity_count(connection, seller_user_id, now).await?;
     Ok(count < max_open_per_user)
-}
-
-/// 在锁内读取挂单的当前投影。
-pub(crate) fn current_snapshot(listing: &LockedListing) -> ListingSnapshot {
-    listing.snapshot
 }

@@ -20,9 +20,10 @@ use super::facts::{ChangedOperation, Decision};
 use super::ledger::{Actor, Arbitration, CommandWriter, RequestProof, Target};
 use super::receipts::{registered, replay};
 use super::session::{CommandTransaction, LockKeys, with_command_transaction};
-use super::target::{now, result};
+use super::target::result;
 use super::termination::retire_occupants;
 use crate::database::DatabaseStore;
+use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::eligibility::accounts::{
     lock_same_name_account, lock_seller_eligibility,
 };
@@ -125,7 +126,7 @@ async fn execute(
     };
     // 先锁同件挂单，再取单例及锁内墙钟；同一快照内重读其有效占用，覆盖等待期间的到期。
     if rejection.is_none() {
-        let as_of = now(writer.connection()).await?;
+        let as_of = database_now(writer.connection()).await?;
         lock_equipment_occupants(writer.connection(), command.input.identity, as_of).await?;
     }
     let control = lock_control(writer.connection()).await?;

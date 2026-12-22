@@ -15,6 +15,7 @@ use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::primitives::transition;
 use crate::database::consignment::eligibility::claims::transfer_to_position;
+use crate::database::consignment::eligibility::claims::wipe_reservation_secret;
 use crate::database::consignment::listings::projection::LockedListing;
 
 /// 整封接受后按原件序号返回的逐件事实。
@@ -204,16 +205,7 @@ pub(crate) async fn accept_items_in_tx(
             return Err(conflict(DepositBusinessRejection::EvidenceUnproven));
         }
         // 不变量 2、7：消费后的预约码不能再被读取或外写使用。
-        sqlx::query(
-            "UPDATE public.consignment_reservation_secrets
-             SET ciphertext = NULL, nonce = NULL, encryption_key_id = NULL, fingerprint = NULL,
-                 retired_at = $2, updated_at = $2
-             WHERE reservation_id = $1 AND retired_at IS NULL",
-        )
-        .bind(item.reservation_id)
-        .bind(now)
-        .execute(writer.connection())
-        .await?;
+        wipe_reservation_secret(writer.connection(), item.reservation_id, now).await?;
         let item_id = Uuid::new_v4();
         let position_id = Uuid::new_v4();
         sqlx::query(

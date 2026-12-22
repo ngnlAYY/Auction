@@ -6,7 +6,7 @@
 mod controls;
 pub(crate) mod crypto;
 mod items;
-mod outcome;
+pub(crate) mod outcome;
 pub(crate) mod poll;
 pub(crate) mod primitives;
 pub(crate) mod replay;
@@ -26,5 +26,4 @@ pub use auction_application::consignment::{
     SealedReservationSecret,
 };
 pub(crate) use items::accept_items_in_tx;
-pub(crate) use outcome::decode_rejection;
 pub use repository::{DepositRepository, DepositSettings};

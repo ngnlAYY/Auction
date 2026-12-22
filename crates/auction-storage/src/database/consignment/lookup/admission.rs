@@ -90,7 +90,3 @@ pub(super) async fn paused_at(conn: &mut PgConnection, at: Timestamp) -> Result<
         },
     }
 }
-
-pub(super) async fn db_now(conn: &mut PgConnection) -> Result<Timestamp, WriteError> {
-    Ok(sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(conn).await?)
-}

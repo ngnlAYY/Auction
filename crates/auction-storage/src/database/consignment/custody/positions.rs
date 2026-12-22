@@ -20,9 +20,10 @@ use super::history::custody_acquired_proof_ref;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::primitives::{
-    active_hold, active_withdrawal_intent, current_snapshot, frozen_season_window, quota_available,
-    season_state, seller_eligibility, service_control, transition,
+    active_hold, active_withdrawal_intent, frozen_season_window, quota_available, season_state,
+    service_control, transition,
 };
+use crate::database::consignment::eligibility::accounts::lock_seller_eligibility;
 use crate::database::consignment::listings::projection::{LockedListing, lock_listings};
 use crate::database::consignment::purchase::FirstDispatchContentSource;
 use crate::database::consignment::recovery::withdrawal::{TakenPosition, fulfill_intent_at_take};
@@ -161,7 +162,7 @@ pub(crate) async fn apply_take_custody_in_tx(
             active_withdrawal_intent(writer.connection(), position.position_id).await?.is_some();
         let operations_hold =
             active_hold(writer.connection(), position.position_id).await?.is_some();
-        let seller = seller_eligibility(
+        let seller = lock_seller_eligibility(
             writer.connection(),
             auction_domain::UserId::from_uuid(position.seller_user_id),
         )
@@ -342,8 +343,7 @@ async fn listing_projection(
     // 已下架或撤回态没有可用的后续挂单迁移；取得只推进 position 并保留原投影。
     if listing.snapshot.state == ListingState::HeldOffMarket {
         if decision == ListingDecision::WithdrawalPending {
-            let projection =
-                transition(current_snapshot(listing), ListingState::WithdrawalPending, None)?;
+            let projection = transition(listing.snapshot, ListingState::WithdrawalPending, None)?;
             writer
                 .stage_listing_update(
                     listing,
@@ -373,7 +373,7 @@ async fn listing_projection(
     }
     match decision {
         ListingDecision::Available => {
-            let projection = transition(current_snapshot(listing), ListingState::Available, None)?;
+            let projection = transition(listing.snapshot, ListingState::Available, None)?;
             writer
                 .stage_listing_update(
                     listing,
@@ -387,8 +387,7 @@ async fn listing_projection(
             Ok((projection.state_version.value(), ListingState::Available, None))
         }
         ListingDecision::HeldOffMarket(reason) => {
-            let projection =
-                transition(current_snapshot(listing), ListingState::HeldOffMarket, None)?;
+            let projection = transition(listing.snapshot, ListingState::HeldOffMarket, None)?;
             writer
                 .stage_listing_update(
                     listing,
@@ -402,8 +401,7 @@ async fn listing_projection(
             Ok((projection.state_version.value(), ListingState::HeldOffMarket, Some(reason)))
         }
         ListingDecision::WithdrawalPending => {
-            let projection =
-                transition(current_snapshot(listing), ListingState::WithdrawalPending, None)?;
+            let projection = transition(listing.snapshot, ListingState::WithdrawalPending, None)?;
             writer
                 .stage_listing_update(
                     listing,

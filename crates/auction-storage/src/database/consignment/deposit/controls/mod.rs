@@ -12,11 +12,11 @@ use auction_application::core::RequestHash;
 use auction_domain::{CommandId, ConsignmentListingId};
 use uuid::Uuid;
 
-use super::primitives::pre_read_identity;
 use super::repository::DepositRepository;
 use super::transaction::deposit_command;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::DepositTarget;
+use crate::database::consignment::listings::projection::pre_read_listing_identity;
 use stages::{
     hold_children, hold_stage, release_children, release_stage, withdrawal_children,
     withdrawal_stage,
@@ -31,7 +31,7 @@ impl CustodyControlStore for DepositRepository {
             if command.command_id.as_uuid().is_nil() {
                 return Err(ConsignmentError::InvalidCommandId);
             }
-            let identity = pre_read_identity(self.store(), command.listing_id)
+            let identity = pre_read_listing_identity(self.store(), command.listing_id)
                 .await
                 .map_err(WriteError::into_application)?;
             let sellers: Vec<_> = identity.iter().map(|id| id.seller_user_id).collect();
@@ -56,7 +56,7 @@ impl CustodyControlStore for DepositRepository {
             if command.command_id.as_uuid().is_nil() {
                 return Err(ConsignmentError::InvalidCommandId);
             }
-            let identity = pre_read_identity(self.store(), command.listing_id)
+            let identity = pre_read_listing_identity(self.store(), command.listing_id)
                 .await
                 .map_err(WriteError::into_application)?;
             let sellers: Vec<_> = identity.iter().map(|id| id.seller_user_id).collect();
@@ -81,7 +81,7 @@ impl CustodyControlStore for DepositRepository {
             if command.command_id.as_uuid().is_nil() {
                 return Err(ConsignmentError::InvalidCommandId);
             }
-            let identity = pre_read_identity(self.store(), command.listing_id)
+            let identity = pre_read_listing_identity(self.store(), command.listing_id)
                 .await
                 .map_err(WriteError::into_application)?;
             let sellers: Vec<_> = identity.iter().map(|id| id.seller_user_id).collect();

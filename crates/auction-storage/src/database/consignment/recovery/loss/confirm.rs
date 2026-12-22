@@ -30,6 +30,7 @@ use super::routing::{LossPosition, lock_loss_position, proof_complete, routing_f
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::primitives::{database_now, lock_listing, transition};
+use crate::database::consignment::eligibility::claims::release_position_claim;
 
 /// 同一事务内已落库的成功回执或确定拒绝。
 pub(super) enum ConfirmOutcome {
@@ -144,7 +145,15 @@ pub(super) async fn confirm_stage(
         now,
     )
     .await?;
-    release_claim(writer.connection(), &position, loss_fact_id, now).await?;
+    // 释放实物占用；`last_fact_id` 是本事务的损失事实（000137 的 `lost` 分支核对）。
+    release_position_claim(
+        writer.connection(),
+        position.position_id,
+        loss_fact_id,
+        now,
+        "consignment_loss_claim",
+    )
+    .await?;
     let opened = open_loss_case(
         writer.connection(),
         &LossFactRef {
@@ -256,30 +265,6 @@ async fn mark_position_lost(
         return Err(WriteError::invariant("consignment_loss_position_version"));
     }
     Ok(version)
-}
-
-/// 释放实物占用；`last_fact_id` 是本事务的损失事实（000137 的 `lost` 分支核对）。
-async fn release_claim(
-    connection: &mut PgConnection,
-    position: &LossPosition,
-    loss_fact_id: Uuid,
-    now: Timestamp,
-) -> Result<(), WriteError> {
-    let released = sqlx::query(
-        "UPDATE public.consignment_equipment_claims
-         SET reservation_id = NULL, position_id = NULL, revision = revision + 1,
-             changed_at = $2, last_fact_id = $3
-         WHERE position_id = $1",
-    )
-    .bind(position.position_id)
-    .bind(now)
-    .bind(loss_fact_id)
-    .execute(connection)
-    .await?;
-    if released.rows_affected() != 1 {
-        return Err(WriteError::invariant("consignment_loss_claim"));
-    }
-    Ok(())
 }
 
 /// 原身份通知：只带案件引用与卖家冻结身份（取最近一份合同冻结的卖家身份，从未成交没有合同时才取卖家当前

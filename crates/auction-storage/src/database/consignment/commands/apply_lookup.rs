@@ -22,9 +22,10 @@ use super::ledger::{Actor, Arbitration, CommandWriter, RequestProof, Target};
 use super::receipts;
 use super::session::CommandTransaction;
 use super::snapshot;
-use super::target::{existing, lock_seller, lock_target, now};
+use super::target::{existing, lock_seller, lock_target};
 use super::termination::{forced_facts, retire_occupants, stage_closure};
 use crate::database::DatabaseStore;
+use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::eligibility::accounts::{
     OwnerMatch, lock_same_name_account, match_current_owner, same_game_name,
 };
@@ -71,7 +72,7 @@ async fn execute(
     let seller = lock_seller(writer.connection(), identity, listing_id).await?;
     // 发布可能清退其他旧单，因此先按 UUID 一次锁定本件全部活动投影。
     if let (Some(identity), LookupObservation::Equipment(_)) = (identity, &cmd.observation) {
-        let sampled_at = now(writer.connection()).await?;
+        let sampled_at = database_now(writer.connection()).await?;
         lock_equipment_occupants(writer.connection(), &identity.equipment, sampled_at).await?;
     }
     let Some(current) = lock_target(writer.connection(), listing_id).await? else {
@@ -87,7 +88,7 @@ async fn execute(
         return Err(ConsignmentError::LeaseLost.into());
     }
     let facts = forced_facts(writer.connection(), &current, seller.as_ref(), &control).await?;
-    let as_of = now(writer.connection()).await?;
+    let as_of = database_now(writer.connection()).await?;
     match transition_listing(Some(current.snapshot), ListingTrigger::AutoClose, as_of, facts) {
         Ok(ListingTransition::Changed { listing, change }) => {
             return finish_forced(
@@ -184,7 +185,7 @@ async fn execute(
     };
     // 不变量 2、6：快照与占用写入可能跨过解析总截止。最终迁移、更新时间与新期限
     // 使用同一个数据库墙钟；同一事务快照内的强制事实仍按领域优先序裁定。
-    let written_at = now(writer.connection()).await?;
+    let written_at = database_now(writer.connection()).await?;
     let (listing, change) =
         match transition_listing(Some(current.snapshot), trigger, written_at, facts)
             .map_err(invalid_projection)?

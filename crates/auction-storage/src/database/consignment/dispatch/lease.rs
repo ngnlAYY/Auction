@@ -7,27 +7,22 @@
 //! 租约时不抢占（并发领取者只得到 `Busy`），已起写或已终结的投递不再发出租约。租约与 fence
 //! 持久在投递行，起写仍只经 `mark_write_started`；本操作不产生任何外部写入许可。
 
-use std::time::Duration;
-
 use auction_application::consignment::ConsignmentError;
-use auction_domain::consignment::ListingEquipmentIdentity;
 use auction_domain::{
     CommandId, ConsignmentContractId, DeliveryId, SettlementObligationId, legacy_natural_key_uuid,
 };
 use sqlx::{PgConnection, Row};
-use tokio::time::error::Elapsed;
-use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::attempt::authorize_round_recipient;
 use super::downstream_round::downstream_ready;
 use super::eligibility::obligation_dispatch_active;
-use super::lock_order::{ContractLockIdentity, lock_listing_and_position, read_by_contract};
+use super::lock_order::{lock_listing_and_position, pre_read_by_round, read_by_contract};
 use super::round::load_by_round_id;
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
-use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
+use crate::database::consignment::commands::with_deposit_transaction;
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::reads::orders::record_order_stage_change_in_tx;
 
@@ -76,47 +71,13 @@ impl DatabaseStore {
         let identity = pre_read_by_round(self, request.round_id)
             .await
             .map_err(WriteError::into_application)?;
-        let keys = LockKeys {
-            command_id: request.round_id,
-            sellers: &identity.sellers,
-            equipment: &identity.equipment,
-        };
+        let keys = identity.keys(request.round_id);
         with_deposit_transaction(self, keys, &[], request, |request, tx| {
             Box::pin(lease_in_tx(request, tx))
         })
         .await
         .map_err(WriteError::into_application)
     }
-}
-
-/// 锁外预读：按派发轮 ID 取所属合同的卖家与规范实物身份（轮尚不存在时返回空锁集）。
-async fn pre_read_by_round(
-    store: &DatabaseStore,
-    round_id: Uuid,
-) -> Result<ContractLockIdentity, WriteError> {
-    let read = async {
-        let row: Option<(Uuid, String, String)> = sqlx::query_as(
-            "SELECT contract.seller_user_id, contract.world_id, contract.canonical_eid
-             FROM public.consignment_dispatch_rounds AS round
-             JOIN public.consignment_contracts AS contract ON contract.contract_id = round.contract_id
-             WHERE round.round_id = $1",
-        )
-        .bind(round_id)
-        .fetch_optional(store.pool())
-        .await?;
-        let Some((seller, world_id, canonical_eid)) = row else {
-            return Ok(ContractLockIdentity { sellers: Vec::new(), equipment: Vec::new() });
-        };
-        let equipment =
-            ListingEquipmentIdentity::new(&world_id, &canonical_eid).map_err(|error| {
-                tracing::warn!(%error, "寄售轮合同实物身份无效");
-                WriteError::invariant("consignment_dispatch_contract_identity")
-            })?;
-        Ok(ContractLockIdentity { sellers: vec![seller], equipment: vec![equipment] })
-    };
-    timeout(Duration::from_secs(5), read)
-        .await
-        .map_err(|Elapsed { .. }| ConsignmentError::Unavailable)?
 }
 
 /// 锁下读到的履约行。

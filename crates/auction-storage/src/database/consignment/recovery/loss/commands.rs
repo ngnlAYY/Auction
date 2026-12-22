@@ -10,7 +10,6 @@ use auction_application::consignment::{
     PositionLossReceipt, PositionLossStore, RecordLossCaseOutcomeCommand, RecordLossProofCommand,
 };
 use auction_time::Timestamp;
-use serde_json::Value;
 use uuid::Uuid;
 
 use super::confirm::{ConfirmOutcome, confirm_stage};
@@ -23,11 +22,11 @@ use crate::database::consignment::commands::ledger::{
     DepositArbitration, DepositTarget, StoredReceipt,
 };
 use crate::database::consignment::commands::{
-    DepositReceipt, DepositWriter, LockKeys, with_deposit_transaction,
+    DepositReceipt, DepositWriter, LockKeys, split_rejection, with_deposit_transaction,
 };
-use crate::database::consignment::deposit::decode_rejection;
-use crate::database::consignment::deposit::primitives::{database_now, pre_read_identity};
+use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
+use crate::database::consignment::listings::projection::pre_read_listing_identity;
 
 /// 同一事务内已落库的成功回执或确定拒绝。
 enum Outcome<T> {
@@ -47,10 +46,7 @@ impl<T> Outcome<T> {
 
 /// 解码已有账本行：拒绝只恢复安全码，成功还原回执。
 fn replay<T: DepositReceipt>(stored: &StoredReceipt) -> Result<Outcome<T>, WriteError> {
-    if stored.body.get("disposition").and_then(Value::as_str) == Some("rejected") {
-        let code = stored.body.get("code").and_then(Value::as_str).unwrap_or_default();
-        let rejection = decode_rejection(code)
-            .ok_or_else(|| WriteError::invariant("consignment_deposit_rejection_code"))?;
+    if let Some(rejection) = split_rejection(stored, "consignment_deposit_rejection_code")? {
         return Ok(Outcome::Rejected(rejection));
     }
     Ok(Outcome::Accepted(T::decode(stored)?))
@@ -143,7 +139,7 @@ impl PositionLossStore for DepositRepository {
                 .await
                 .map_err(WriteError::into_application)?;
             let identity = match listing_id {
-                Some(listing_id) => pre_read_identity(store, listing_id)
+                Some(listing_id) => pre_read_listing_identity(store, listing_id)
                     .await
                     .map_err(WriteError::into_application)?,
                 None => None,

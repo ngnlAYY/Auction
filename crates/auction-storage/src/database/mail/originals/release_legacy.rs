@@ -13,8 +13,8 @@ use uuid::Uuid;
 
 use super::identity::StoredQuarantine;
 use super::observations::StoredObservation;
-use super::{conflict, invariant};
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::deposit::outcome::conflict;
 
 /// 交还旧 owner 前补写旧格式 `inbound_mail` 兼容行、命令账本与 K 链接。
 ///
@@ -52,14 +52,14 @@ pub(super) async fn ensure_legacy_inbound(
     .fetch_all(&mut *connection)
     .await?;
     if existing.len() > 1 {
-        return Err(invariant("consignment_release_legacy_inbound_ambiguous"));
+        return Err(WriteError::invariant("consignment_release_legacy_inbound_ambiguous"));
     }
 
     // 观察派生事实完整时才校验旧证据；只有身份、没有旧证据键的既有行仍可复用，但新建行
     // 必须从观察事实重建完整旧格式，不能伪造旧证据。
     let strict_metadata = if evidence.obligation_id.is_some() || evidence.subject.is_some() {
         if evidence.subject.is_none() {
-            return Err(invariant("consignment_release_legacy_subject"));
+            return Err(WriteError::invariant("consignment_release_legacy_subject"));
         }
         Some(legacy_decision_metadata(observation, evidence)?)
     } else {
@@ -86,9 +86,9 @@ pub(super) async fn ensure_legacy_inbound(
     } else {
         let metadata = strict_metadata
             .as_ref()
-            .ok_or_else(|| invariant("consignment_release_legacy_evidence"))?;
-        let subject =
-            strict_subject.ok_or_else(|| invariant("consignment_release_legacy_subject"))?;
+            .ok_or_else(|| WriteError::invariant("consignment_release_legacy_evidence"))?;
+        let subject = strict_subject
+            .ok_or_else(|| WriteError::invariant("consignment_release_legacy_subject"))?;
         let mailbox_key = observation.mailbox_key.clone();
         let inbound_id = Uuid::new_v5(
             &Uuid::NAMESPACE_URL,
@@ -131,7 +131,7 @@ pub(super) async fn ensure_legacy_inbound(
         .await?;
         verify_legacy_inbound(&row, world_id, external_mid, Some(metadata), Some(subject))?;
         if sqlx::Row::try_get::<Uuid, _>(&row, "id")? != inbound_id {
-            return Err(invariant("consignment_release_legacy_inbound_identity"));
+            return Err(WriteError::invariant("consignment_release_legacy_inbound_identity"));
         }
         (
             inbound_id,
@@ -164,14 +164,14 @@ pub(super) async fn ensure_legacy_inbound(
     .bind(inbound_id)
     .fetch_optional(&mut *connection)
     .await?
-    .ok_or_else(|| invariant("consignment_release_legacy_link"))?;
+    .ok_or_else(|| WriteError::invariant("consignment_release_legacy_link"))?;
     if sqlx::Row::try_get::<Uuid, _>(&link, "inbound_id")? != inbound_id
         || sqlx::Row::try_get::<String, _>(&link, "mailbox_key")? != mailbox_key
         || sqlx::Row::try_get::<String, _>(&link, "bot_uid")? != key.authenticated_bot_uid()
         || sqlx::Row::try_get::<String, _>(&link, "world_id")? != world_id
         || sqlx::Row::try_get::<String, _>(&link, "external_mid")? != external_mid
     {
-        return Err(invariant("consignment_release_legacy_link_conflict"));
+        return Err(WriteError::invariant("consignment_release_legacy_link_conflict"));
     }
 
     // 兼容旧 `lookup_completion`：存在同键入站行时，命令账本必须给出一致的完成事实，
@@ -210,7 +210,7 @@ pub(super) async fn ensure_legacy_inbound(
         || sqlx::Row::try_get::<Uuid, _>(&command, "mail_id")? != inbound_id
         || command_payload != result_payload
     {
-        return Err(invariant("consignment_release_legacy_command_conflict"));
+        return Err(WriteError::invariant("consignment_release_legacy_command_conflict"));
     }
     Ok(inbound_id)
 }
@@ -235,7 +235,7 @@ fn verify_legacy_inbound(
         || metadata.is_some_and(|expected| stored_metadata != *expected)
         || subject.is_some_and(|expected| stored_subject.as_deref() != Some(expected))
     {
-        return Err(invariant("consignment_release_legacy_inbound_conflict"));
+        return Err(WriteError::invariant("consignment_release_legacy_inbound_conflict"));
     }
     Ok(())
 }
@@ -245,16 +245,17 @@ fn legacy_decision_metadata(
     observation: &StoredObservation,
     evidence: &LegacyReturnEvidence,
 ) -> Result<Value, WriteError> {
-    let obligation_id =
-        evidence.obligation_id.ok_or_else(|| invariant("consignment_release_legacy_obligation"))?;
+    let obligation_id = evidence
+        .obligation_id
+        .ok_or_else(|| WriteError::invariant("consignment_release_legacy_obligation"))?;
     let credits = observation
         .credits
         .filter(|value| *value >= 0)
-        .ok_or_else(|| invariant("consignment_release_legacy_credits"))?;
+        .ok_or_else(|| WriteError::invariant("consignment_release_legacy_credits"))?;
     let cod = observation
         .cod
         .filter(|value| *value >= 0)
-        .ok_or_else(|| invariant("consignment_release_legacy_cod"))?;
+        .ok_or_else(|| WriteError::invariant("consignment_release_legacy_cod"))?;
     let mut attachment_ids = observation
         .items
         .iter()
@@ -263,7 +264,7 @@ fn legacy_decision_metadata(
             item.raw_eid
                 .clone()
                 .filter(|value| valid_text(value, 128))
-                .ok_or_else(|| invariant("consignment_release_legacy_attachment"))
+                .ok_or_else(|| WriteError::invariant("consignment_release_legacy_attachment"))
         })
         .collect::<Result<Vec<_>, WriteError>>()?;
     attachment_ids.sort_unstable();

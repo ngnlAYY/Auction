@@ -4,14 +4,13 @@ use crate::database::consignment::commands::errors::WriteError;
 
 /// 生成存入类端口命令的事务体。
 ///
-/// 保护的不变量：先取锁集合并在 Serializable 事务内核对（`ensure_lock_set`），再仲裁
-/// command_id（同请求重放原回执、首次才执行阶段），确定拒绝与成功都随同一事务落库，提交后才由
-/// `into_result` 把拒绝变成错误。`stage` 闭包的参数是仓库与写入器，返回阶段 future；
-/// `extra` 把一个调用方值放进事务输入元组（如测试固定时刻），不能直接捕获进 `Fn` 闭包。
+/// 保护的不变量：先取锁集合再开 Serializable 快照，仲裁 command_id（同请求重放原回执、首次才
+/// 执行阶段），确定拒绝与成功都随同一事务落库，提交后才由 `into_result` 把拒绝变成错误。锁集合
+/// 来自锁外预读，挂单的卖家与实物身份不可变，阶段内另以锁定行校验归属。`stage` 闭包的参数是
+/// 仓库与写入器，返回阶段 future；它引用的调用方局部值只能是 `Copy` 值（如测试固定时刻）。
 macro_rules! deposit_command {
     (
-        $repo:expr, $command:ident, $sellers:expr, $equipment:expr
-        $(, extra $extra:ident = $extra_value:expr)?,
+        $repo:expr, $command:ident, $sellers:expr, $equipment:expr,
         actor: $actor:expr,
         op: $op:expr,
         target: $target:expr,
@@ -22,9 +21,11 @@ macro_rules! deposit_command {
         use crate::database::consignment::commands::errors::WriteError;
         use crate::database::consignment::commands::ledger::DepositArbitration;
         use crate::database::consignment::commands::session::{LockKeys, with_deposit_transaction};
-        use crate::database::consignment::deposit::outcome::{FirstOutcome, PortOutcome, replay};
+        use crate::database::consignment::deposit::outcome::{
+            FirstOutcome, Outcome, replay_receipt,
+        };
 
-        let input = ($repo, $command, $sellers, $equipment $(, $extra_value)?);
+        let input = ($repo, $command, $sellers, $equipment);
         let keys = LockKeys {
             command_id: input.1.command_id.as_uuid(),
             sellers: &input.2,
@@ -35,21 +36,18 @@ macro_rules! deposit_command {
             keys,
             &[],
             &input,
-            |($repository, $command, sellers, equipment $(, $extra)?), tx| {
+            |($repository, $command, _, _), tx| {
                 Box::pin(async move {
-                    tx.ensure_lock_set(sellers, equipment, &[])?;
                     match tx
                         .arbitrate($actor, $op, $target, $command.request_hash, $request_id)
                         .await?
                     {
-                        DepositArbitration::Replay(stored) => replay(&stored),
+                        DepositArbitration::Replay(stored) => replay_receipt(&stored),
                         DepositArbitration::First($writer) => match $stage.await? {
-                            FirstOutcome::Rejected(rejection) => {
-                                Ok(PortOutcome::Rejected(rejection))
-                            }
+                            FirstOutcome::Rejected(rejection) => Ok(Outcome::Rejected(rejection)),
                             FirstOutcome::Accepted { receipt, children } => {
                                 $children(tx.connection(), children).await?;
-                                Ok(PortOutcome::Accepted(receipt))
+                                Ok(Outcome::Accepted(receipt))
                             }
                         },
                     }

@@ -184,24 +184,34 @@ impl<'tx, 'conn> DepositTransaction<'tx, 'conn> {
 
 /// 只在事务内执行有界的本地数据库操作。结果未知时调用方查原命令或原样重试。
 /// 闭包只借用事务连接，不能开启保存点、提交、向外部服务发请求或发布过程内副作用。
-pub(crate) async fn with_command_transaction<T, C>(
+pub(crate) async fn with_command_transaction<T, C: Sync>(
     store: &DatabaseStore,
     keys: LockKeys<'_>,
     input: &C,
     operation: impl for<'tx> Fn(
         &'tx C,
         &'tx mut CommandTransaction<'_>,
-    ) -> BoxFuture<'tx, Result<T, WriteError>>,
+    ) -> BoxFuture<'tx, Result<T, WriteError>>
+    + Sync,
 ) -> Result<T, WriteError> {
-    if keys.command_id.is_nil() {
-        return Err(ConsignmentError::InvalidCommandId.into());
-    }
-    let ordered = keys.ordered();
-    retry_serializable(
-        store.pool(),
-        store.transaction_owner,
-        |error| matches!(error, WriteError::RetryConflict),
-        || attempt(store, &keys, &ordered, input, &operation),
+    run_locked(
+        store,
+        keys,
+        &[],
+        &(input, &operation),
+        None,
+        RollbackLog {
+            kind: "consignment_rollback", context: "无法确认寄售事务已回滚，连接将关闭"
+        },
+        |&(input, operation), tx| {
+            Box::pin(async move {
+                let keys = tx.keys;
+                let command_id = tx.command_id;
+                let mut command =
+                    CommandTransaction { connection: tx.connection(), command_id, keys };
+                operation(input, &mut command).await
+            })
+        },
     )
     .await
 }
@@ -232,6 +242,33 @@ pub(crate) async fn with_deposit_transaction_hooked<T, C>(
         &'tx mut DepositTransaction<'_, '_>,
     ) -> BoxFuture<'tx, Result<T, WriteError>>,
 ) -> Result<T, WriteError> {
+    let log = RollbackLog {
+        kind: "consignment_v2_rollback",
+        context: "无法确认寄售 v2 事务已回滚，连接将关闭",
+    };
+    run_locked(store, keys, mail_keys, input, after_locks, log, operation).await
+}
+
+/// 回滚结果不明时的日志标签；两类命令入口各用自己的取值。
+#[derive(Clone, Copy)]
+struct RollbackLog {
+    kind: &'static str,
+    context: &'static str,
+}
+
+/// 唯一的会话锁事务执行器：校验命令 ID、按锁全集重试整个尝试。
+async fn run_locked<T, C>(
+    store: &DatabaseStore,
+    keys: LockKeys<'_>,
+    mail_keys: &[OriginalMailKey],
+    input: &C,
+    after_locks: Option<&AfterLockHook>,
+    log: RollbackLog,
+    operation: impl for<'tx> Fn(
+        &'tx C,
+        &'tx mut DepositTransaction<'_, '_>,
+    ) -> BoxFuture<'tx, Result<T, WriteError>>,
+) -> Result<T, WriteError> {
     if keys.command_id.is_nil() {
         return Err(ConsignmentError::InvalidCommandId.into());
     }
@@ -240,35 +277,20 @@ pub(crate) async fn with_deposit_transaction_hooked<T, C>(
         store.pool(),
         store.transaction_owner,
         |error| matches!(error, WriteError::RetryConflict),
-        || attempt_deposit(store, &keys, mail_keys, &ordered, input, after_locks, &operation),
+        || attempt(store, &keys, mail_keys, &ordered, input, after_locks, log, &operation),
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments, reason = "单次尝试原样携带执行器的冻结入参")]
 async fn attempt<T, C>(
-    store: &DatabaseStore,
-    keys: &LockKeys<'_>,
-    ordered: &BTreeSet<(i32, i32)>,
-    input: &C,
-    operation: impl for<'tx> FnOnce(
-        &'tx C,
-        &'tx mut CommandTransaction<'_>,
-    ) -> BoxFuture<'tx, Result<T, WriteError>>,
-) -> Result<T, WriteError> {
-    let mut connection = prepare_connection(store).await?;
-    let acquired = acquire_locks(&mut connection, ordered).await?;
-    let result = transact(&mut connection, keys, input, operation).await;
-    release_locks(&mut connection, acquired).await;
-    result
-}
-
-async fn attempt_deposit<T, C>(
     store: &DatabaseStore,
     keys: &LockKeys<'_>,
     mail_keys: &[OriginalMailKey],
     ordered: &BTreeSet<(i32, i32)>,
     input: &C,
     after_locks: Option<&AfterLockHook>,
+    log: RollbackLog,
     operation: impl for<'tx> Fn(
         &'tx C,
         &'tx mut DepositTransaction<'_, '_>,
@@ -279,7 +301,7 @@ async fn attempt_deposit<T, C>(
     if let Some(after_locks) = after_locks {
         after_locks().await;
     }
-    let result = transact_deposit(&mut connection, keys, mail_keys, input, operation).await;
+    let result = transact(&mut connection, keys, mail_keys, input, log, operation).await;
     release_locks(&mut connection, acquired).await;
     result
 }
@@ -335,22 +357,27 @@ async fn take_lock(
         .map(drop)
 }
 
-async fn release_locks(connection: &mut TrackedConnection<Postgres>, acquired: Vec<(i32, i32)>) {
-    let result = timeout(STATEMENT_BUDGET, async {
-        for (namespace, key) in acquired.into_iter().rev() {
-            let released: bool = sqlx::query_scalar("SELECT pg_advisory_unlock($1, $2)")
-                .bind(namespace)
-                .bind(key)
-                .fetch_one(&mut **connection)
-                .await
-                .map_err(Some)?;
-            if !released {
-                return Err(None);
-            }
+/// 按取锁逆序逐把确认解锁；`Err(None)` 表示服务端未确认释放。超时与日志由调用方处理。
+pub(super) async fn unlock_all(
+    connection: &mut TrackedConnection<Postgres>,
+    keys: &[(i32, i32)],
+) -> Result<(), Option<sqlx::Error>> {
+    for &(namespace, key) in keys.iter().rev() {
+        let released: bool = sqlx::query_scalar("SELECT pg_advisory_unlock($1, $2)")
+            .bind(namespace)
+            .bind(key)
+            .fetch_one(&mut **connection)
+            .await
+            .map_err(Some)?;
+        if !released {
+            return Err(None);
         }
-        Ok(())
-    })
-    .await;
+    }
+    Ok(())
+}
+
+async fn release_locks(connection: &mut TrackedConnection<Postgres>, acquired: Vec<(i32, i32)>) {
+    let result = timeout(STATEMENT_BUDGET, unlock_all(connection, &acquired)).await;
     match result {
         Ok(Ok(())) => {}
         Ok(Err(Some(error))) => {
@@ -384,11 +411,12 @@ async fn log_rollback_failure(
     }
 }
 
-async fn transact_deposit<T, C>(
+async fn transact<T, C>(
     connection: &mut TrackedConnection<Postgres>,
     keys: &LockKeys<'_>,
     mail_keys: &[OriginalMailKey],
     input: &C,
+    log: RollbackLog,
     operation: impl for<'tx> Fn(
         &'tx C,
         &'tx mut DepositTransaction<'_, '_>,
@@ -396,7 +424,7 @@ async fn transact_deposit<T, C>(
 ) -> Result<T, WriteError> {
     let deadline = Instant::now() + TRANSACTION_BUDGET;
     let sqlx_transaction = bounded(STATEMENT_BUDGET, async {
-        // 不变量 2：在命令、用户、实物与 K 全部取得之后才开始 Serializable。
+        // 不变量 2：在命令、用户、实物与 K（如有）全部取得之后才开始 Serializable。
         Ok(connection.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?)
     })
     .await?;
@@ -430,64 +458,7 @@ async fn transact_deposit<T, C>(
         }
         Err(error) => {
             // 不变量 3、8：仅确认回滚后才允许重试。失败时连接已标记关闭。
-            if !log_rollback_failure(
-                tracked.rollback(),
-                "consignment_v2_rollback",
-                "无法确认寄售 v2 事务已回滚，连接将关闭",
-            )
-            .await
-            {
-                return Err(ConsignmentError::Unavailable.into());
-            }
-            Err(error)
-        }
-    }
-}
-
-async fn transact<T, C>(
-    connection: &mut PgConnection,
-    keys: &LockKeys<'_>,
-    input: &C,
-    operation: impl for<'tx> FnOnce(
-        &'tx C,
-        &'tx mut CommandTransaction<'_>,
-    ) -> BoxFuture<'tx, Result<T, WriteError>>,
-) -> Result<T, WriteError> {
-    let deadline = Instant::now() + TRANSACTION_BUDGET;
-    let mut tx = bounded(STATEMENT_BUDGET, async {
-        // 不变量 2：在三层锁全部取得之后才开始 Serializable。
-        Ok(connection.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?)
-    })
-    .await?;
-    let result = timeout_at(deadline, async {
-        set_read_only_limits(&mut tx).await.map_err(|(_setting, error)| WriteError::from(error))?;
-        sqlx::query("SET LOCAL transaction_timeout = '30s'").execute(&mut *tx).await?;
-        operation(
-            input,
-            &mut CommandTransaction { connection: &mut tx, command_id: keys.command_id, keys },
-        )
-        .await
-    })
-    .await
-    .unwrap_or_else(|_elapsed| Err(ConsignmentError::Unavailable.into()));
-
-    match result {
-        Ok(value) => {
-            timeout_at(deadline, tx.commit())
-                .await
-                .map_err(|Elapsed { .. }| WriteError::from(ConsignmentError::OutcomeUnknown))?
-                .map_err(commit_error)?;
-            Ok(value)
-        }
-        Err(error) => {
-            // 不变量 3、8：仅确认回滚后才允许重试。失败时连接已标记关闭。
-            if !log_rollback_failure(
-                tx.rollback(),
-                "consignment_rollback",
-                "无法确认寄售事务已回滚，连接将关闭",
-            )
-            .await
-            {
+            if !log_rollback_failure(tracked.rollback(), log.kind, log.context).await {
                 return Err(ConsignmentError::Unavailable.into());
             }
             Err(error)

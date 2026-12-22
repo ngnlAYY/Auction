@@ -5,14 +5,13 @@
 //! 4K 的 v2 回执解码，不写任何行。
 
 use auction_application::consignment::{
-    ConsignmentError, DepositActor, DepositOperation, OperationsHoldReceipt, RelistReceipt,
-    ReservationReceipt,
+    ConsignmentError, DepositActor, DepositBusinessRejection, DepositOperation,
+    OperationsHoldReceipt, RelistReceipt, ReservationReceipt,
 };
 use auction_application::core::RequestHash;
 use auction_domain::{CommandId, ConsignmentListingId, UserId};
 use uuid::Uuid;
 
-use super::outcome::decode_rejection;
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::DepositReceipt;
 use crate::database::consignment::commands::errors::WriteError;
@@ -135,7 +134,7 @@ async fn replay_inner<T: DepositReceipt>(
     let stored = stored_receipt(&row)?;
     if stored.body.get("disposition").and_then(serde_json::Value::as_str) == Some("rejected") {
         let code = stored.body.get("code").and_then(serde_json::Value::as_str).unwrap_or_default();
-        let rejection = decode_rejection(code)
+        let rejection = DepositBusinessRejection::from_code(code)
             .ok_or_else(|| WriteError::invariant("consignment_deposit_replay_rejection"))?;
         if i16::try_from(rejection.status()).ok() != Some(stored.status) {
             return Err(WriteError::invariant("consignment_deposit_replay_status"));

@@ -28,7 +28,7 @@ pub(crate) enum WriteError {
 
 impl WriteError {
     /// 适配器的内部校验失败。原因只允许固定机器码。
-    pub(in crate::database::consignment) fn invariant(reason: &'static str) -> Self {
+    pub(crate) fn invariant(reason: &'static str) -> Self {
         Self::Invariant { sqlstate: "none".into(), constraint: reason.into() }
     }
 

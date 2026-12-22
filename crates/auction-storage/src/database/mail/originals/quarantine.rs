@@ -31,10 +31,11 @@ use super::disposition::{
 };
 use super::identity::{MailKeyColumns, QuarantineMetadata, readiness_capabilities};
 use super::observations::{self, StoredObservation};
-use super::{Outcome, conflict, invariant, invariant_decoding, replay_receipt};
+use super::{invariant_decoding, replay_receipt};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
+use crate::database::consignment::deposit::outcome::{Outcome, conflict};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
 use crate::database::consignment::eligibility::history::read_listing_history;
@@ -104,7 +105,7 @@ async fn decide_envelope_port(
                         return match replay_receipt::<EnvelopeReceipt>(&stored)? {
                             Outcome::Accepted(receipt) => Ok(Outcome::Accepted(receipt)),
                             Outcome::Rejected(_) => {
-                                Err(invariant("consignment_envelope_replay_rejected"))
+                                Err(WriteError::invariant("consignment_envelope_replay_rejected"))
                             }
                         };
                     }
@@ -224,7 +225,7 @@ pub(crate) async fn decide_envelope_in_tx(
                 )
                 .await?;
                 if accepted.len() != items.len() {
-                    return Err(invariant("consignment_envelope_accept_count"));
+                    return Err(WriteError::invariant("consignment_envelope_accept_count"));
                 }
             }
             let disposition = match decision {
@@ -232,7 +233,7 @@ pub(crate) async fn decide_envelope_in_tx(
                 EnvelopeDecision::Return(_) => EnvelopeDisposition::ReturnDecided,
                 EnvelopeDecision::ArchiveEmpty => EnvelopeDisposition::ArchivedEmpty,
                 EnvelopeDecision::Quarantine(_) | EnvelopeDecision::AcquireReturn(_) => {
-                    return Err(invariant("consignment_envelope_quarantine_branch"));
+                    return Err(WriteError::invariant("consignment_envelope_quarantine_branch"));
                 }
             };
             let mut receipt = EnvelopeReceipt::new(command.command_id, disposition, decision_id);
@@ -342,7 +343,7 @@ async fn lock_envelope_facts(
         .ok_or_else(|| conflict(DepositBusinessRejection::EvidenceUnproven))?;
         let binding = reservation_binding(&row)?;
         if binding != *reservation {
-            return Err(invariant("consignment_envelope_reservation_changed"));
+            return Err(WriteError::invariant("consignment_envelope_reservation_changed"));
         }
         reservations.push(binding);
     }
@@ -401,7 +402,7 @@ pub(super) async fn observation_with_locked_history(
             auction_domain::consignment::settlement_world_code(world),
             canonical_eid,
         ) else {
-            return Err(invariant("consignment_envelope_history_identity"));
+            return Err(WriteError::invariant("consignment_envelope_history_identity"));
         };
         let history = read_listing_history(connection, &identity).await?;
         item.history_ok = check_listing_history(&identity, seller, &history.aliases).is_ok();
@@ -436,7 +437,7 @@ pub(crate) fn reservation_binding(
         "active" => auction_domain::consignment::deposit::ReservationState::Active,
         "retired" => auction_domain::consignment::deposit::ReservationState::Retired,
         "consumed" => auction_domain::consignment::deposit::ReservationState::Consumed,
-        _ => return Err(invariant("consignment_reservation_state")),
+        _ => return Err(WriteError::invariant("consignment_reservation_state")),
     };
     let version: i64 = row.try_get("state_version")?;
     Ok(auction_domain::consignment::deposit::ReservationBinding {

@@ -5,8 +5,9 @@
 //! 非本人、v1 命令、系统命令与不存在同为 `None`（不变量 1、7）。行与解码结果不自洽时失败关闭。
 
 use auction_application::consignment::{
-    ConsignmentFuture, OwnedCommandReadV2, OwnedCommandV2, OwnedDepositDecision, PurchaseOutcome,
-    RelistReceipt, ReservationReceipt, UpdateListingDetailsOutcome, WithdrawDepositReceipt,
+    ConsignmentFuture, DepositBusinessRejection, OwnedCommandReadV2, OwnedCommandV2,
+    OwnedDepositDecision, PurchaseOutcome, RelistReceipt, ReservationReceipt,
+    UpdateListingDetailsOutcome, WithdrawDepositReceipt,
 };
 use auction_domain::{CommandId, UserId};
 use serde_json::Value;
@@ -17,7 +18,6 @@ use crate::database::DatabaseStore;
 use crate::database::consignment::commands::DepositReceipt;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
-use crate::database::consignment::deposit::decode_rejection;
 use crate::database::consignment::interaction::{
     decode_owned_accept_offer, decode_owned_create_comment, decode_owned_create_offer,
     decode_owned_reject_offer, decode_owned_update_details, decode_owned_withdraw_offer,
@@ -202,7 +202,7 @@ fn deposit<T: DepositReceipt>(
 ) -> Result<OwnedDepositDecision<T>, WriteError> {
     if stored.body.get("disposition").and_then(Value::as_str) == Some("rejected") {
         let code = stored.body.get("code").and_then(Value::as_str).unwrap_or_default();
-        let rejection = decode_rejection(code).ok_or_else(corrupt)?;
+        let rejection = DepositBusinessRejection::from_code(code).ok_or_else(corrupt)?;
         // 账本列与正文必须指同一个闭集码；数据库只分别约束状态码，不能代替这里的一致性核对。
         if stored.code.as_str() != code
             || i16::try_from(rejection.status()).ok() != Some(stored.status)

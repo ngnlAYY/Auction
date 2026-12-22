@@ -12,9 +12,9 @@ use super::acquire::{AcquireOutcome, AcquireRequest, acquire_in_tx};
 use super::intake::RoundLocator;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::deposit::outcome::{Outcome, conflict};
 use crate::database::mail::originals::identity::StoredQuarantine;
 use crate::database::mail::originals::observations::StoredObservation;
-use crate::database::mail::originals::{Outcome, conflict};
 
 /// 在解除事务内接管：成功时写解除行、推进隔离状态并以同一回执收口。
 pub(crate) async fn release_acquire(

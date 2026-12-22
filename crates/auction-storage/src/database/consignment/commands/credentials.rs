@@ -11,8 +11,8 @@ use uuid::Uuid;
 use super::errors::WriteError;
 use super::ledger::RegistrationProof;
 use super::session::{LockKeys, with_command_transaction};
-use super::target::now;
 use crate::database::DatabaseStore;
+use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::lookup::control::lock_control;
 
 impl DatabaseStore {
@@ -35,7 +35,7 @@ impl DatabaseStore {
                     if !lock_control(conn).await?.admitting {
                         return Err(ConsignmentError::Unavailable.into());
                     }
-                    let as_of = now(conn).await?;
+                    let as_of = database_now(conn).await?;
                     let (replay_key_id, wrapped) =
                         current_replay_key(conn, crypto, candidate_id, as_of).await?;
                     crypto
@@ -146,7 +146,7 @@ pub(super) async fn insert_secret(
 }
 
 /// 解析发布、拒绝或关闭时不可逆地擦除信封，保留原 AAD 与退休时刻。不变量 3、7。
-pub(super) async fn retire_secret(
+pub(in crate::database::consignment) async fn retire_secret(
     conn: &mut PgConnection,
     listing_id: Uuid,
     now: Timestamp,

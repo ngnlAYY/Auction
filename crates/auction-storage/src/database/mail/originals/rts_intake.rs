@@ -23,7 +23,6 @@ use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use super::conflict;
 use super::first_quarantine::quarantine_envelope_in_tx;
 use super::observations::StoredObservation;
 #[cfg(feature = "test-db")]
@@ -32,6 +31,7 @@ use super::quarantine::{envelope_equipment, envelope_sellers};
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::deposit::outcome::conflict;
 use crate::database::consignment::returns::{
     AcquireOutcome, AcquireRequest, LockPlan, RoundLocator, acquire_in_tx, pre_read_by_round,
     pre_read_by_round_id,

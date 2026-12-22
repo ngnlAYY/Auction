@@ -17,7 +17,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::identity::{MailKeyColumns, parse_world};
-use super::{invariant, invariant_decoding};
+use super::invariant_decoding;
 use crate::database::consignment::commands::errors::WriteError;
 
 mod facts;
@@ -263,7 +263,7 @@ pub(crate) async fn legacy_return_evidence_for_observation(
         .map(parse_derived_facts)
         .transpose()?
         .map(|facts| facts.legacy_return_evidence)
-        .ok_or_else(|| invariant("consignment_observation_missing"))
+        .ok_or_else(|| WriteError::invariant("consignment_observation_missing"))
 }
 
 /// 把数据库清单的逐件身份补充为领域观察；卖家映射由锁内重读传入。

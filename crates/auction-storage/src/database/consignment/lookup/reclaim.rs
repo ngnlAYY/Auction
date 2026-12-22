@@ -10,7 +10,6 @@ use auction_time::Timestamp;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
-use super::admission::db_now;
 use super::control::{LookupControl, lock_control};
 use super::protocol::{LEASE_GRACE, MAX_LISTING_LOOKUP_ATTEMPTS, retry_delay};
 use super::store::{ReapCommands, transact};
@@ -19,6 +18,7 @@ use super::work::{LookupFenceCheck, check_lookup_fence};
 use crate::database::DatabaseStore;
 use crate::database::backend::set_read_only_limits;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::eligibility::predicates::listing_sql;
 
 const REAP_LIMIT: u32 = 16;
@@ -186,7 +186,7 @@ async fn reclaim_work(
     let Some(work) = lock_reclaimable(conn, fence, mode).await? else {
         return Ok(Reclaimed::Lost);
     };
-    let at = db_now(conn).await?;
+    let at = database_now(conn).await?;
     let (forced, expires_at) = read_resolution(conn, fence, at).await?;
     if let Some(evidence) = terminal_evidence(work.attempt, at, forced.as_deref(), expires_at) {
         // 不变量 2、3：释放短事务锁后，终结入口按资格、挂单、单例、工作顺序重新验证。

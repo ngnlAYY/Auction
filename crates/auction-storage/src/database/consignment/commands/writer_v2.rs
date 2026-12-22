@@ -204,7 +204,7 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
             Audit {
                 actor: audit_actor(&self.actor),
                 request_id: self.request_id,
-                action: operation_action(self.operation),
+                action: &format!("consignment.{}", self.operation.as_str()),
                 // 挂单目标的审计与 v1 同形状（entity_type=consignment_listing），
                 // Admin 读模型的 admin_delist_reason 连接依赖该实体与 listing id。
                 listing_id: match &self.target {
@@ -267,7 +267,7 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
             Audit {
                 actor: audit_actor(&self.actor),
                 request_id: self.request_id,
-                action: operation_action(self.operation),
+                action: &format!("consignment.{}", self.operation.as_str()),
                 listing_id: None,
                 accepted: false,
                 now,
@@ -351,31 +351,5 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
             .await?;
         }
         Ok(())
-    }
-}
-
-const fn operation_action(operation: DepositOperation) -> &'static str {
-    match operation {
-        DepositOperation::IssueReservation => "consignment.issue_reservation",
-        DepositOperation::ExpireReservation => "consignment.expire_reservation",
-        DepositOperation::DecideEnvelope => "consignment.decide_envelope",
-        DepositOperation::AppendQuarantineObservation => {
-            "consignment.append_quarantine_observation"
-        }
-        DepositOperation::RecheckQuarantine => "consignment.recheck_quarantine",
-        DepositOperation::ReleaseQuarantine => "consignment.release_quarantine",
-        DepositOperation::StartDispositionWrite => "consignment.start_disposition_write",
-        DepositOperation::ApplyMailProof => "consignment.apply_mail_proof",
-        DepositOperation::Withdraw => "consignment.withdraw",
-        DepositOperation::AdminDelist => "consignment.admin_delist",
-        DepositOperation::ReleaseOperationsHold => "consignment.release_hold",
-        DepositOperation::SeasonNotice => "consignment.season_notice",
-        DepositOperation::SeasonClose => "consignment.season_close",
-        // 账本 `operation` 的 CHECK 由迁移 000137 登记以下操作。
-        DepositOperation::Relist => "consignment.relist",
-        DepositOperation::ConfirmPositionLoss => "consignment.confirm_position_loss",
-        DepositOperation::RecordLossCaseOutcome => "consignment.record_loss_case_outcome",
-        DepositOperation::RecordPositionLossProof => "consignment.record_position_loss_proof",
-        DepositOperation::FulfillWithdrawIntent => "consignment.fulfill_withdraw_intent",
     }
 }
