@@ -17,7 +17,7 @@ pub use queries::{
 use auction_application::consignment::{
     DEPOSIT_SCHEMA_VERSION, DepositOperation, EnvelopeReceipt, ObservationReceipt,
     OperationsHoldReceipt, ProofReceipt, ReceiptDisposition, RecheckReceipt, ReleaseReceipt,
-    ReservationReceipt, ReservationRetired, SeasonCloseReceipt, SeasonNoticeReceipt, StartReceipt,
+    ReservationReceipt, SeasonCloseReceipt, SeasonNoticeReceipt, StartReceipt,
     WithdrawDepositReceipt,
 };
 use auction_domain::consignment::{ListingEquipmentIdentity, ListingState, OriginalMailKey};
@@ -52,7 +52,6 @@ impl TestDepositLocks {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TestDepositTarget {
     Listing(Uuid),
-    Reservation(Uuid),
     Quarantine(Uuid),
     /// 最终决定。
     FinalDecision(Uuid),
@@ -69,7 +68,6 @@ impl From<TestDepositTarget> for DepositTarget {
     fn from(target: TestDepositTarget) -> Self {
         match target {
             TestDepositTarget::Listing(id) => Self::Listing(id),
-            TestDepositTarget::Reservation(id) => Self::Reservation(id),
             TestDepositTarget::Quarantine(id) => Self::Quarantine(id),
             TestDepositTarget::FinalDecision(id) => Self::FinalDecision(id),
             TestDepositTarget::OriginalAttempt(id) => Self::OriginalAttempt(id),
@@ -107,7 +105,6 @@ pub enum TestDepositOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TestDepositReceipt {
     Reservation(ReservationReceipt),
-    ReservationRetired(ReservationRetired),
     Envelope(EnvelopeReceipt),
     Observation(ObservationReceipt),
     Recheck(RecheckReceipt),
@@ -199,9 +196,6 @@ impl TestDepositReceipt {
         match test_operation(stored)? {
             DepositOperation::IssueReservation => {
                 Ok(Self::Reservation(ReservationReceipt::decode(stored)?))
-            }
-            DepositOperation::ExpireReservation => {
-                Ok(Self::ReservationRetired(ReservationRetired::decode(stored)?))
             }
             DepositOperation::DecideEnvelope => {
                 Ok(Self::Envelope(EnvelopeReceipt::decode(stored)?))

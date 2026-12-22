@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use auction_application::consignment::{
     ConsignmentError, CustodyListingChange, DepositActor, DepositOperation, EnvelopeDisposition,
-    EnvelopeReceipt, ExpireReservationCommand, IssueReservationCommand, ListingStateChange,
-    ProofDisposition, ProofReceipt, ReservationReceipt, ReservationRetired,
+    EnvelopeReceipt, IssueReservationCommand, ListingStateChange, ProofDisposition, ProofReceipt,
+    ReservationReceipt,
 };
 use auction_application::core::RequestHash;
 use auction_domain::CommandId;
@@ -343,14 +343,5 @@ impl DepositRepository {
         at: Timestamp,
     ) -> Result<ReservationReceipt, ConsignmentError> {
         self.run_issue(command, Some(at)).await
-    }
-
-    /// 在测试事务内用固定锁后时刻退休预约，用于预约截止等号边界。
-    pub async fn test_expire_reservation_at(
-        &self,
-        command: ExpireReservationCommand,
-        at: Timestamp,
-    ) -> Result<ReservationRetired, ConsignmentError> {
-        self.run_expire(command, Some(at)).await
     }
 }

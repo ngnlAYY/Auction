@@ -13,8 +13,8 @@ pub(crate) use meta::receipt_meta;
 
 use auction_application::consignment::{
     DEPOSIT_SCHEMA_VERSION, DepositBusinessRejection, DepositOperation, ListingStateChange,
-    ReceiptDisposition, ReservationReceipt, ReservationRetired, SeasonCloseReceipt,
-    SeasonCloseTarget, SeasonNoticeReceipt,
+    ReceiptDisposition, ReservationReceipt, SeasonCloseReceipt, SeasonCloseTarget,
+    SeasonNoticeReceipt,
 };
 use auction_application::core::lower_hex;
 use auction_domain::{CommandId, ConsignmentPositionId, World};
@@ -221,35 +221,6 @@ impl DepositReceipt for ReservationReceipt {
     }
 }
 
-impl DepositReceipt for ReservationRetired {
-    receipt_meta!(DepositOperation::ExpireReservation, 200, ReceiptDisposition::ReservationRetired);
-
-    fn body(&self) -> Value {
-        versioned_body(
-            self.operation(),
-            self.disposition(),
-            self.command_id,
-            json!({
-                "reservation_id": self.reservation_id.to_string(),
-            }),
-        )
-    }
-
-    fn decode(stored: &StoredReceipt) -> Result<Self, WriteError> {
-        #[derive(Deserialize)]
-        struct Body {
-            reservation_id: Uuid,
-        }
-        let common = common_body(stored, DepositOperation::ExpireReservation)?;
-        let body: Body = serde_json::from_value(stored.body.clone()).map_err(corrupt_from)?;
-        require_status(
-            stored,
-            &common,
-            Self::new(CommandId::from_uuid(common.command_id), body.reservation_id),
-        )
-    }
-}
-
 impl DepositReceipt for SeasonNoticeReceipt {
     receipt_meta!(DepositOperation::SeasonNotice, 202, ReceiptDisposition::NoticeQueued);
 
@@ -383,7 +354,6 @@ mod tests {
 
     use super::DepositReceipt;
     use super::ReservationReceipt;
-    use super::ReservationRetired;
     use super::SeasonCloseReceipt;
     use super::SeasonNoticeReceipt;
     use super::StoredReceipt;
@@ -420,7 +390,6 @@ mod tests {
             id(4),
             Timestamp::parse_from_rfc3339("2026-01-01T12:00:00Z").expect("时刻"),
         ));
-        assert_roundtrip(ReservationRetired::new(command(5), id(6)));
         assert_roundtrip(WithdrawDepositReceipt::new(
             command(7),
             WithdrawDisposition::WithdrawalRequested,

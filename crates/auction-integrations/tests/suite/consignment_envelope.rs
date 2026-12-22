@@ -10,13 +10,13 @@ use auction_application::consignment::{
     AppendQuarantineObservationCommand, ApplyMailProofCommand, ConsignmentError, ConsignmentFuture,
     CustodyControlStore, DecideEnvelopeCommand, DepositCommandService, DispositionProofKey,
     DispositionProofKeyRing, DispositionProofTuple, DispositionStore, EnvelopeReceipt,
-    EnvelopeStore, ExpireReservationCommand, IssueReservationCommand, ObservationReceipt,
-    OperationsHoldReceipt, PostPermit, ProofDisposition, ProofReceipt, RecheckQuarantineCommand,
-    RecheckReceipt, ReleaseOperationsHoldCommand, ReleaseQuarantineCommand, ReleaseReceipt,
-    ReservationReceipt, ReservationRetired, ReservationStore, SeasonCloseCommand,
-    SeasonCloseReceipt, SeasonNoticeCommand, SeasonNoticeReceipt, SeasonStore,
-    SetOperationsHoldCommand, StartDispositionWriteCommand, StartDispositionWriteInput,
-    StartReceipt, WithdrawDepositCommand, WithdrawDepositReceipt, WriteStart, WriteStartOutcome,
+    EnvelopeStore, IssueReservationCommand, ObservationReceipt, OperationsHoldReceipt, PostPermit,
+    ProofDisposition, ProofReceipt, RecheckQuarantineCommand, RecheckReceipt,
+    ReleaseOperationsHoldCommand, ReleaseQuarantineCommand, ReleaseReceipt, ReservationReceipt,
+    ReservationStore, SeasonCloseCommand, SeasonCloseReceipt, SeasonNoticeCommand,
+    SeasonNoticeReceipt, SeasonStore, SetOperationsHoldCommand, StartDispositionWriteCommand,
+    StartDispositionWriteInput, StartReceipt, WithdrawDepositCommand, WithdrawDepositReceipt,
+    WriteStart, WriteStartOutcome,
 };
 use auction_application::core::RequestHash;
 use auction_application::forum::{ForumTargetProfileEvidence, ForumTargetProfileReader};
@@ -189,7 +189,6 @@ macro_rules! unavailable_store {
 unavailable_store! {
     ReservationStore {
         issue_reservation(IssueReservationCommand) -> ReservationReceipt;
-        expire_reservation(ExpireReservationCommand) -> ReservationRetired;
         replay_issue_reservation(UserId, CommandId, Uuid, RequestHash) -> Option<ReservationReceipt>;
     }
     EnvelopeStore {

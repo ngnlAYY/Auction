@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::ports::consignment::{
     AdminObservationItem, DepositOperation, ObservationReceipt, ProofDisposition, ProofReceipt,
-    ReleaseReceipt, ReservationReceipt, ReservationRetired, StartReceipt,
+    ReleaseReceipt, ReservationReceipt, StartReceipt,
 };
 use crate::ports::core::RequestHash;
 
@@ -32,7 +32,6 @@ pub(crate) struct FakeCounters {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LedgerReceipt {
     Reservation(ReservationReceipt),
-    Retired(ReservationRetired),
     Observation(ObservationReceipt),
     Release(ReleaseReceipt),
     Start(StartReceipt),

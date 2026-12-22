@@ -10,11 +10,11 @@ auction_domain::closed_enum! {
     [all, parse = parse]
     /// 新增操作的稳定闭集。
     ///
-    /// 全部操作；wire 与持久账本闭集必须逐项对应。
+    /// 全部操作；每一项都与 wire、持久账本的同名取值对应。数据库的已发布迁移仍保留停用的
+    /// `expire_reservation` 分支，本闭集不命名它。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum DepositOperation {
         IssueReservation => "issue_reservation",
-        ExpireReservation => "expire_reservation",
         DecideEnvelope => "decide_envelope",
         AppendQuarantineObservation => "append_quarantine_observation",
         RecheckQuarantine => "recheck_quarantine",
@@ -49,7 +49,8 @@ auction_domain::closed_enum! {
     /// 失败回执的 `rejected` 由共同错误路径表达，不在此成功处置闭集内。
     ///
     /// 全部成功处置；顺序为本闭集的稳定声明顺序，取值与 `c4_valid_v2_receipt` 的
-    /// CASE 分支逐字一致。
+    /// CASE 分支逐字一致。唯一例外：数据库的已发布迁移仍保留停用的 `expire_reservation`
+    /// 分支（处置 `reservation_retired`），本闭集不命名它。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ReceiptDisposition {
         ReservationIssued => "reservation_issued",
@@ -62,7 +63,6 @@ auction_domain::closed_enum! {
         /// 隔离已解除并交给唯一 owner。
         QuarantineReleased => "quarantine_released",
         ObservationAppended => "observation_appended",
-        ReservationRetired => "reservation_retired",
         Accepted => "accepted",
         ReturnDecided => "return_decided",
         ArchivedEmpty => "archived_empty",
@@ -129,8 +129,8 @@ impl DepositActor {
 mod tests {
     use super::{DepositOperation, ReceiptDisposition};
 
-    /// 000134 `c4_valid_v2_receipt` 的每个成功分支都必须能由应用层闭集命名；新增分支只能
-    /// 同时扩这两处，避免账本与领域再次分叉。
+    /// 000134 `c4_valid_v2_receipt` 中仍在使用的成功分支都必须能由应用层闭集命名；新增分支
+    /// 只能同时扩这两处，避免账本与领域再次分叉。停用的 `reservation_retired` 分支不在其内。
     #[test]
     fn receipt_dispositions_match_the_database_receipt_guard() {
         let expected = [
@@ -142,7 +142,6 @@ mod tests {
             "recheck_queued",
             "quarantine_released",
             "observation_appended",
-            "reservation_retired",
             "accepted",
             "return_decided",
             "archived_empty",
@@ -154,7 +153,7 @@ mod tests {
             "notice_queued",
             "season_closed",
         ];
-        let actual = ReceiptDisposition::ALL[..19].iter().map(|item| item.as_str());
+        let actual = ReceiptDisposition::ALL[..18].iter().map(|item| item.as_str());
         assert!(actual.eq(expected));
     }
 
@@ -163,7 +162,7 @@ mod tests {
     #[test]
     fn recovery_wire_codes_are_frozen() {
         let dispositions =
-            ReceiptDisposition::ALL[19..].iter().map(|item| item.as_str()).collect::<Vec<_>>();
+            ReceiptDisposition::ALL[18..].iter().map(|item| item.as_str()).collect::<Vec<_>>();
         assert_eq!(
             dispositions,
             [
@@ -176,7 +175,7 @@ mod tests {
             ]
         );
         let operations =
-            DepositOperation::ALL[13..].iter().map(|item| item.as_str()).collect::<Vec<_>>();
+            DepositOperation::ALL[12..].iter().map(|item| item.as_str()).collect::<Vec<_>>();
         assert_eq!(
             operations,
             [

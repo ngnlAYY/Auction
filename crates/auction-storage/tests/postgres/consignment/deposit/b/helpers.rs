@@ -3,8 +3,7 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    ConsignmentError, DepositCommandService, ExpireReservationCommand, IssueReservationCommand,
-    ReservationInvalidation,
+    ConsignmentError, DepositCommandService, IssueReservationCommand,
 };
 use auction_application::core::RequestHash;
 use auction_domain::consignment::{FeeBps, ListingPrice, ListingVersion};
@@ -368,23 +367,7 @@ pub fn issue_command(
     }
 }
 
-/// 过期退休命令。
-pub fn expire_command(
-    command_id: CommandId,
-    reservation_id: Uuid,
-    generation: u64,
-    expires_at: auction_time::Timestamp,
-) -> ExpireReservationCommand {
-    ExpireReservationCommand {
-        command_id,
-        reservation_id,
-        generation,
-        invalidation: ReservationInvalidation::Expired { expires_at },
-        request_hash: hash(0x74),
-    }
-}
-
-/// 直接插入一条已到期但仍 active 的预约与强占用，用于退休/过期测试。
+/// 直接插入一条 active 的预约与强占用，用于截止边界测试。
 pub async fn seed_active_reservation(
     pool: &PgPool,
     listing_id: Uuid,

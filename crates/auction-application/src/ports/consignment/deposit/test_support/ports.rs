@@ -15,13 +15,10 @@ use super::{
 };
 use crate::ports::consignment::deposit::{
     AppendQuarantineObservationCommand, DepositOperation, EnvelopeReceipt, EnvelopeStore,
-    ExpireReservationCommand, IssueReservationCommand, ObservationReceipt,
-    RecheckQuarantineCommand, RecheckReceipt, ReleaseQuarantineCommand, ReleaseReceipt,
-    ReservationReceipt, ReservationRetired, ReservationStore,
+    IssueReservationCommand, ObservationReceipt, RecheckQuarantineCommand, RecheckReceipt,
+    ReleaseQuarantineCommand, ReleaseReceipt, ReservationReceipt, ReservationStore,
 };
-use crate::ports::consignment::{
-    ConsignmentError, ConsignmentFuture, DepositBusinessRejection, ReservationInvalidation,
-};
+use crate::ports::consignment::{ConsignmentError, ConsignmentFuture, DepositBusinessRejection};
 use crate::ports::core::RequestHash;
 
 impl ReservationStore for FakeDepositStore {
@@ -131,58 +128,6 @@ impl ReservationStore for FakeDepositStore {
                     expires_at,
                 )?;
                 Ok((LedgerReceipt::Reservation(receipt.clone()), receipt))
-            },
-        );
-        Box::pin(future::ready(result))
-    }
-
-    fn expire_reservation(
-        &self,
-        command: ExpireReservationCommand,
-    ) -> ConsignmentFuture<'_, ReservationRetired> {
-        let result = self.perform(
-            command.command_id,
-            DepositOperation::ExpireReservation,
-            command.request_hash,
-            Self::replay_retired,
-            |state| {
-                let reservation = state
-                    .reservations
-                    .get(&command.reservation_id)
-                    .cloned()
-                    .ok_or(DepositBusinessRejection::ListingNotActive)?;
-                if reservation.generation != command.generation {
-                    return Err(DepositBusinessRejection::StaleVersion.into());
-                }
-                if reservation.state != ReservationState::Active {
-                    return Err(DepositBusinessRejection::ListingNotActive.into());
-                }
-                match command.invalidation {
-                    // 到期事实必须与库内截止逐字相同，等号即失效（与 `expire_stage` 一致）。
-                    ReservationInvalidation::Expired { expires_at }
-                        if expires_at == reservation.expires_at && state.clock >= expires_at => {}
-                    ReservationInvalidation::Expired { .. } => {
-                        return Err(DepositBusinessRejection::ActionNotAllowed.into());
-                    }
-                    // 假实现不建模服务控制面（停用标志与代际）：无法证明“已停用且代际相符”，失败关闭。
-                    ReservationInvalidation::ServiceDisabled { .. } => {
-                        return Err(DepositBusinessRejection::ActionNotAllowed.into());
-                    }
-                    ReservationInvalidation::IdentityLost { .. } => {}
-                    ReservationInvalidation::Cancelled { .. } => {
-                        // 裁定：取消只能作为挂单命令的随附事实，expire_reservation 不能单独声明。
-                        return Err(DepositBusinessRejection::ActionNotAllowed.into());
-                    }
-                }
-                if let Some(record) = state.reservations.get_mut(&command.reservation_id) {
-                    record.state = ReservationState::Retired;
-                }
-                state.claims.retain(|_, reservation_id| *reservation_id != command.reservation_id);
-                if let Some(listing) = state.listings.get_mut(&reservation.listing_id) {
-                    listing.version = listing.version.saturating_add(1);
-                }
-                let receipt = ReservationRetired::new(command.command_id, command.reservation_id);
-                Ok((LedgerReceipt::Retired(receipt.clone()), receipt))
             },
         );
         Box::pin(future::ready(result))
