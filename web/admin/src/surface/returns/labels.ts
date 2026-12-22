@@ -3,7 +3,10 @@
 // 每个闭集取值都有固定的 Fluent 键；解码已拒绝闭集外的值，这里只兜底原样显示。键映射与
 // 取译文分开，单元测试据此核对契约闭集逐项有译文、五种语言键集合一致。
 
-import type { ADMIN_SETTLEMENT_RETURN_STATUSES } from "@auction/contracts/dto/admin/returns";
+import type {
+  ADMIN_SETTLEMENT_RETURN_STATUSES,
+  AdminSettlementReturnSummaryResponse,
+} from "@auction/contracts/dto/admin/returns";
 import { compareText } from "@auction/web-shared/text";
 import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -266,4 +269,13 @@ export function settlementReturnCase(originKind: string, originId: string): stri
   }
   const caseId = originId.slice(prefix.length);
   return validUuid(caseId) ? caseId : null;
+}
+
+/** 退回资产摘要：Credits、COD 与附件件数，全部来自服务端冻结证据。 */
+export function assetsText(item: AdminSettlementReturnSummaryResponse): string {
+  return t("settlement-return-assets-value", {
+    credits: String(item.credits),
+    cod: String(item.cod),
+    attachments: String(item.attachment_count),
+  });
 }

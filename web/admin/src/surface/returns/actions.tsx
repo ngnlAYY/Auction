@@ -23,8 +23,7 @@ import { useAdminSessionHost } from "../auth/shell";
 import { requirePendingCommands, setIfAlive } from "../pending";
 import { advanceCommandReload } from "../pending/sources";
 import type { AdminActionFeedback } from "../presentation";
-import { actionEffectKey, actionKey, blockerKey, label } from "./labels";
-import { assetsText } from "./list";
+import { actionEffectKey, actionKey, assetsText, blockerKey, label } from "./labels";
 
 /** 一次待确认的动作：冻结读取时的案件版本，确认后原样提交。 */
 interface PendingAction {
