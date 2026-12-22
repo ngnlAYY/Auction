@@ -479,7 +479,7 @@ export function RuntimeConfigDocument(): JSX.Element {
                   {(pendingCommand) => (
                     <Dialog
                       title={t("admin-runtime-update-confirm-title")}
-                      closeLabel={t("admin-users-action-cancel")}
+                      closeLabel={t("common-cancel")}
                       busy={busy()}
                       onClose={() => updateConfirmOpen.set(false)}
                     >
@@ -494,9 +494,9 @@ export function RuntimeConfigDocument(): JSX.Element {
                         pendingRestart={restartRequired()}
                       />
                       <ConfirmActions
-                        cancelLabel={t("admin-users-action-cancel")}
+                        cancelLabel={t("common-cancel")}
                         confirmLabel={
-                          busy() ? t("admin-action-working") : t("admin-users-action-confirm")
+                          busy() ? t("admin-action-working") : t("common-confirm")
                         }
                         onCancel={() => updateConfirmOpen.set(false)}
                         onConfirm={() => onConfirmUpdate()}

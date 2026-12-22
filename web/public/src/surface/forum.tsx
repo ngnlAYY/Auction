@@ -254,7 +254,7 @@ function ForumAuctionHeading(props: { readonly auction: CurrentAuctionItemRespon
       <div>
         <h2>{t("forum-current-auction", { number: props.auction.number })}</h2>
         <p class="public-forum-card__world">
-          {t("forum-world")}
+          {t("common-world")}
           {": "}
           {worldLabel(props.auction.world)}
         </p>

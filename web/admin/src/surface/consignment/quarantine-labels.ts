@@ -45,9 +45,9 @@ export const REASON_KEYS = {
 } satisfies Record<QuarantineReason, string>;
 
 export const ITEM_KEYS = {
-  equipment: "consignment-quarantine-item-equipment",
+  equipment: "common-equipment",
   credits: "consignment-quarantine-item-credits",
-  cod: "consignment-quarantine-item-cod",
+  cod: "common-cod",
   unknown: "consignment-quarantine-item-unknown",
 } satisfies Record<QuarantineObservationItemKind, string>;
 
@@ -70,7 +70,7 @@ export interface ReleaseReceiptField {
 /** 观察记录的可空布尔字段显示文案。 */
 export function boolLabel(value: boolean | null): string {
   if (value === null) return t("value-empty");
-  return value ? t("delivery-detail-yes") : t("delivery-detail-no");
+  return value ? t("common-yes") : t("common-no");
 }
 
 /** 提取解除回执在各自决定分支下的附加事实字段（`accept` 的列表由组件单独渲染）。 */

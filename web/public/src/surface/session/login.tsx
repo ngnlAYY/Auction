@@ -204,7 +204,7 @@ export function login(props: LoginProps): JSX.Element {
           aria-busy={submitting() ? "true" : "false"}
           data-error={failed() ? "true" : "false"}
         >
-          {submitting() ? t("login-working") : t("login-submit")}
+          {submitting() ? t("login-working") : t("common-login")}
         </button>
       </form>
       <p

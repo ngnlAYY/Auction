@@ -133,13 +133,13 @@ function EarlyBirdFields(): JSX.Element {
 
 function weekdayOptions(): readonly (readonly [value: string, label: string])[] {
   return [
-    ["Monday", t("admin-runtime-op-monday")],
-    ["Tuesday", t("admin-runtime-op-tuesday")],
-    ["Wednesday", t("admin-runtime-op-wednesday")],
-    ["Thursday", t("admin-runtime-op-thursday")],
-    ["Friday", t("admin-runtime-op-friday")],
-    ["Saturday", t("admin-runtime-op-saturday")],
-    ["Sunday", t("admin-runtime-op-sunday")],
+    ["Monday", t("common-day-monday")],
+    ["Tuesday", t("common-day-tuesday")],
+    ["Wednesday", t("common-day-wednesday")],
+    ["Thursday", t("common-day-thursday")],
+    ["Friday", t("common-day-friday")],
+    ["Saturday", t("common-day-saturday")],
+    ["Sunday", t("common-day-sunday")],
   ];
 }
 

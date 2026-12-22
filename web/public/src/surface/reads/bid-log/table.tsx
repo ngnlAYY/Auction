@@ -78,12 +78,12 @@ export function BidLogTable(props: {
             <TableColumns layout="public-bid-log" widths={[23, 7, 30, 21, 13, 6]} />
             <thead>
               <tr>
-                <th scope="col">{t("bidlog-time")}</th>
-                <th scope="col">{t("bidlog-lot")}</th>
+                <th scope="col">{t("common-time")}</th>
+                <th scope="col">{t("common-lot")}</th>
                 <th scope="col">{t("catalog-item")}</th>
                 <th scope="col">{t("bidlog-bidder")}</th>
                 <th scope="col" class="public-auction-bid-log-number">
-                  {t("bidlog-amount")}
+                  {t("common-amount")}
                 </th>
                 <th scope="col" class="public-lot-view-cell">
                   {t("catalog-actions")}
@@ -133,11 +133,11 @@ export function BidLogRow(props: {
       class={props.bid.valid ? "public-auction-bid-log-leading" : ""}
       aria-description={validity()}
     >
-      <td data-label={t("bidlog-time")}>
+      <td data-label={t("common-time")}>
         <Time value={props.bid.created_at} />
       </td>
       {/* 编号只作标识；详情经操作栏的查看按钮在页内抽屉打开。 */}
-      <td class="public-auction-bid-log-code ui-code" data-label={t("bidlog-lot")}>
+      <td class="public-auction-bid-log-code ui-code" data-label={t("common-lot")}>
         {lotCode()}
       </td>
       {/* 名称外没有链接承接焦点，截断时由文本自身进入 Tab 顺序以查看完整名称。 */}
@@ -160,7 +160,7 @@ export function BidLogRow(props: {
       </td>
       <td
         class="public-auction-bid-log-amount public-auction-bid-log-number"
-        data-label={t("bidlog-amount")}
+        data-label={t("common-amount")}
       >
         {formatCreditAmount(props.bid.amount)}
       </td>

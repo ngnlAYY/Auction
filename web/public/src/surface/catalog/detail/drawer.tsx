@@ -238,7 +238,7 @@ export function CatalogDetailDrawer(props: {
           </div>
           <Show when={level() !== null}>
             <div>
-              <dt>{t("equipment-level")}</dt>
+              <dt>{t("common-level")}</dt>
               <dd>{level()}</dd>
             </div>
           </Show>
@@ -292,7 +292,7 @@ export function CatalogDetailDrawer(props: {
             </div>
           </Show>
           <div>
-            <dt>{t("catalog-status")}</dt>
+            <dt>{t("common-status")}</dt>
             <dd>
               <span class={badgeClass(statusTone())}>{status()}</span>
             </dd>

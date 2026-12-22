@@ -186,7 +186,7 @@ export function catalogColumnLabel(column: CatalogColumn, layout: CatalogLayout)
     case "average_roll":
       return t("equipment-avg-roll");
     case "level":
-      return t("catalog-level");
+      return t("common-level");
     case "attributes":
       return t("catalog-primary-attributes");
     case "seller":
@@ -200,7 +200,7 @@ export function catalogColumnLabel(column: CatalogColumn, layout: CatalogLayout)
     case "remaining":
       return t("catalog-remaining");
     case "status":
-      return t("catalog-status");
+      return t("common-status");
     case "actions":
       return t("catalog-actions");
     default:

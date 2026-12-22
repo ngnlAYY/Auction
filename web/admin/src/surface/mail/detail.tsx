@@ -58,7 +58,7 @@ export function MailIntakeDetailPanel(props: MailIntakeDetailPanelProps): JSX.El
                 title={t("admin-mail-detail-title")}
                 detail={adminApiErrorMessage(props.error ?? "")}
                 retry={{
-                  label: t("admin-retry"),
+                  label: t("common-retry"),
                   onRetry: () => advanceCommandReload(props.refresh),
                 }}
               />
@@ -198,10 +198,10 @@ function MailIntakeDetailContent(props: MailIntakeDetailContentProps): JSX.Eleme
         <KvRow term={t("admin-mail-external-id")}>{detail().external_mail_id}</KvRow>
         <KvRow term={t("admin-mail-mailbox")}>{detail().mailbox_key}</KvRow>
         <KvRow term={t("admin-mail-intake-from")}>{sender()}</KvRow>
-        <KvRow term={t("admin-mail-intake-subject")}>{subject()}</KvRow>
-        <KvRow term={t("admin-mail-intake-world")}>{adminWorldLabel(detail().world_id)}</KvRow>
+        <KvRow term={t("common-subject")}>{subject()}</KvRow>
+        <KvRow term={t("common-world")}>{adminWorldLabel(detail().world_id)}</KvRow>
         <KvRow term={t("admin-mail-intake-kind")}>{mailKindLabel(detail().kind)}</KvRow>
-        <KvRow term={t("admin-mail-intake-status")}>
+        <KvRow term={t("common-status")}>
           <span class={mailStatusClass(detail().status)}>{mailStatusLabel(detail().status)}</span>
         </KvRow>
         <KvRow term={t("admin-mail-intake-decision")}>{decisionMessage()}</KvRow>
@@ -260,7 +260,7 @@ function MailIntakeDetailContent(props: MailIntakeDetailContentProps): JSX.Eleme
                   </Show>
                 </KvRow>
                 <KvRow term={t("admin-mail-original-credits")}>{current().credits}</KvRow>
-                <KvRow term={t("admin-mail-original-cod")}>{current().cod}</KvRow>
+                <KvRow term={t("common-cod")}>{current().cod}</KvRow>
               </dl>
               <p class="admin-mail-original__note">{t("admin-mail-original-redacted")}</p>
             </>

@@ -83,10 +83,10 @@ export function observedLabel(value: string | null): string {
 /** Sent 证据的托管状态；null 表示未观察到，不等同于“未收取”。 */
 export function collectedLabel(value: boolean | null): string {
   if (value === true) {
-    return t("delivery-detail-yes");
+    return t("common-yes");
   }
   if (value === false) {
-    return t("delivery-detail-no");
+    return t("common-no");
   }
   return t("delivery-detail-custody-unobserved");
 }

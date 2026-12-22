@@ -74,7 +74,7 @@ export function DeliveryDialog(props: DeliveryDialogProps): JSX.Element {
         return t("delivery-release");
       case "retry":
       case "reconcile_retry":
-        return t("delivery-retry");
+        return t("common-retry");
       case "reconcile":
         return t("delivery-reconcile-title", { id: deliveryDisplayId(props.delivery) });
       default:
@@ -162,7 +162,7 @@ export function DeliveryDialog(props: DeliveryDialogProps): JSX.Element {
               disabled={props.busy}
               onClick={() => resource.restart()}
             >
-              {t("admin-retry")}
+              {t("common-retry")}
             </button>
           </Match>
           <Match when={view().kind === "stale"}>
@@ -204,7 +204,7 @@ export function DeliveryDialog(props: DeliveryDialogProps): JSX.Element {
           ref={cancelButton.ref}
           onClick={cancel}
         >
-          {t("delivery-cancel")}
+          {t("common-cancel")}
         </button>
         <Show when={actionBlocker() === null ? actionCurrent() : null}>
           {(current) => (
@@ -222,7 +222,7 @@ export function DeliveryDialog(props: DeliveryDialogProps): JSX.Element {
                 })
               }
             >
-              {t("delivery-confirm")}
+              {t("common-confirm")}
             </button>
           )}
         </Show>
@@ -406,7 +406,7 @@ function ReconcileForm(props: ReconcileFormProps): JSX.Element {
             </select>
           </Show>
           <button type="submit" class="ui-button ui-button--primary" disabled={props.busy}>
-            {selected() === "reconcile_retry" ? t("delivery-retry") : t("delivery-reconcile")}
+            {selected() === "reconcile_retry" ? t("common-retry") : t("delivery-reconcile")}
           </button>
         </form>
       }
@@ -443,7 +443,7 @@ export function DeliveryConfirmationFacts(props: DeliveryConfirmationFactsProps)
       <dl class="ui-kv">
         <KvRow term={t("admin-mail-delivery-id")}><code>{props.delivery.id}</code></KvRow>
         <KvRow term={t("delivery-to")}>{props.delivery.recipient}</KvRow>
-        <KvRow term={t("delivery-status")}>{deliveryStatusLabel(props.delivery.status)}</KvRow>
+        <KvRow term={t("common-status")}>{deliveryStatusLabel(props.delivery.status)}</KvRow>
         <KvRow term={t("delivery-template")}>
           <Show when={props.delivery.template !== null} fallback={t("value-empty")}>
             {props.delivery.template}

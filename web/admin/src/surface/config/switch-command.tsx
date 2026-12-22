@@ -203,7 +203,7 @@ export function SwitchCommandForm(props: {
                   }
                 }}
               >
-                {t("admin-pause-confirm")}
+                {t("common-confirm")}
               </button>
               <button
                 class="ui-button"

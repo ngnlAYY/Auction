@@ -331,7 +331,7 @@ export function AdminAuctionActionDialog(props: AdminAuctionActionDialogProps): 
         return (
           <Dialog
             title={lifecycleActionConfirmTitle(action(), sequence(), world())}
-            closeLabel={t("admin-auctions-action-close")}
+            closeLabel={t("common-cancel")}
             busy={busy()}
             onClose={onClose}
           >
@@ -373,7 +373,7 @@ export function AdminAuctionActionDialog(props: AdminAuctionActionDialogProps): 
                 state={state}
                 read={props.read}
                 reload={props.reloadGeneration}
-                closeLabel={t("admin-auctions-action-close")}
+                closeLabel={t("common-cancel")}
                 closeAutofocus={!requiresReason()}
                 onClose={onClose}
                 submitClass={lifecycleActionButtonClass(action())}

@@ -29,7 +29,7 @@ export function AdminSettlementPicker(props: AdminSettlementPickerProps): JSX.El
   return (
     <div class="ui-toolbar admin-settlement-selector__fields">
       <label class="ui-field" for="settlement-world">
-        <span class="ui-field__label">{t("admin-settlement-select-world")}</span>
+        <span class="ui-field__label">{t("common-world")}</span>
         <select
           class="ui-input ui-input--select"
           id="settlement-world"

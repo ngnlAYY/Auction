@@ -179,18 +179,18 @@ function PriceHistoryRowsTable(props: {
         <TableColumns layout="public-price-history" widths={[22, 8, 5, 7, 8, 9, 9, 9, 17, 6]} />
         <thead>
           <tr>
-            <th scope="col">{t("history-item")}</th>
+            <th scope="col">{t("common-equipment")}</th>
             <th scope="col">{t("history-category")}</th>
             <th scope="col" class="public-history-number">
-              {t("history-level")}
+              {t("common-level")}
             </th>
-            <th scope="col">{t("history-world")}</th>
+            <th scope="col">{t("common-world")}</th>
             <th scope="col">{t("history-round")}</th>
             <th scope="col" class="public-history-number">
               {t("history-price")}
             </th>
-            <th scope="col">{t("history-buyer")}</th>
-            <th scope="col">{t("history-seller")}</th>
+            <th scope="col">{t("common-buyer")}</th>
+            <th scope="col">{t("common-seller")}</th>
             <th scope="col">{t("history-closed")}</th>
             <th scope="col" class="public-lot-view-cell">
               {t("catalog-actions")}
@@ -266,7 +266,7 @@ function PriceHistoryRow(props: {
   const seller = createValueMemo(() => props.row.seller_name);
   return (
     <tr>
-      <td class="public-history-equipment" data-label={t("history-item")}>
+      <td class="public-history-equipment" data-label={t("common-equipment")}>
         {/* 名称外没有链接承接焦点，截断时由文本自身进入 Tab 顺序查看完整名称；title 也是完整文本。 */}
         <div class="public-history-equipment__cell">
           <span class="public-history-lot-code ui-code">{lotCode()}</span>
@@ -276,17 +276,17 @@ function PriceHistoryRow(props: {
         </div>
       </td>
       <td data-label={t("history-category")}>{category()}</td>
-      <td class="public-history-number" data-label={t("history-level")}>
+      <td class="public-history-number" data-label={t("common-level")}>
         {level()}
       </td>
-      <td data-label={t("history-world")}>{world()}</td>
+      <td data-label={t("common-world")}>{world()}</td>
       <td class="public-history-auction" data-label={t("history-round")}>
         <Link href={auctionHref()}>{`#${props.row.auction_sequence}`}</Link>
       </td>
       <td class="public-history-price public-history-number" data-label={t("history-price")}>
         {price()}
       </td>
-      <td data-label={t("history-buyer")}>
+      <td data-label={t("common-buyer")}>
         <button
           type="button"
           class="ui-button ui-button--sm ui-button--ghost public-history-player-filter"
@@ -302,7 +302,7 @@ function PriceHistoryRow(props: {
           />
         </button>
       </td>
-      <td data-label={t("history-seller")}>
+      <td data-label={t("common-seller")}>
         <Show
           when={seller() === "—"}
           fallback={

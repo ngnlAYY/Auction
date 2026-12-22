@@ -96,7 +96,7 @@ function OrderFacts(props: { readonly order: AdminOrderV2 }): JSX.Element {
     <dl class="ui-kv">
       <KvRow term={t("consignment-order-state")}>{t(orderStateKey(props.order.order_state))}</KvRow>
       <KvRow term={t("consignment-order-kind")}>{t(orderKindKey(props.order.kind))}</KvRow>
-      <KvRow term={t("consignment-world")}>{adminWorldLabel(props.order.world)}</KvRow>
+      <KvRow term={t("common-world")}>{adminWorldLabel(props.order.world)}</KvRow>
       <KvRow term={t("consignment-seller")}>{props.order.seller_name}</KvRow>
       <Show when={props.order.buyer_name}>
         {(name) => <KvRow term={t("consignment-buyer")}>{name()}</KvRow>}
@@ -118,7 +118,7 @@ function OrderFacts(props: { readonly order: AdminOrderV2 }): JSX.Element {
       </Show>
       <Show when={props.order.deadline_at}>
         {(deadline) => (
-          <KvRow term={t("consignment-order-deadline")}>
+          <KvRow term={t("common-payment-deadline")}>
             <Time value={deadline()} />
           </KvRow>
         )}
@@ -309,8 +309,8 @@ function EvidenceFields(props: { readonly item: OrderEvidenceItemV2 }): JSX.Elem
             <Field label={t("consignment-evidence-field-fence")}>{attempt().fence}</Field>
             <Field label={t("consignment-evidence-field-write-started")}>
               {attempt().write_started
-                ? t("consignment-evidence-yes")
-                : t("consignment-evidence-no")}
+                ? t("common-yes")
+                : t("common-no")}
             </Field>
             <Field label={t("consignment-order-stage-delivery")}>
               {t(stageKey(attempt().delivery_stage))}
@@ -368,7 +368,7 @@ function EvidenceFields(props: { readonly item: OrderEvidenceItemV2 }): JSX.Elem
               {t(evidenceKeys.blocker(blocker().blocker))}
             </Field>
             <Field label={t("consignment-evidence-field-resolved")}>
-              {blocker().resolved ? t("consignment-evidence-yes") : t("consignment-evidence-no")}
+              {blocker().resolved ? t("common-yes") : t("common-no")}
             </Field>
             <Time value={blocker().since} />
           </>

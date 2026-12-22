@@ -84,7 +84,7 @@ export function WebhookTable(props: { readonly refresh: Cell<number> }): JSX.Ele
               <table class="ui-table ui-card-table" aria-label={t("alert-webhooks-title")}>
                 <thead>
                   <tr>
-                    <th scope="col">{t("alert-webhooks-status")}</th>
+                    <th scope="col">{t("common-status")}</th>
                     <th scope="col">{t("alert-webhooks-kind")}</th>
                     <th scope="col">{t("alert-webhooks-attempts")}</th>
                     <th scope="col">{t("alert-webhooks-next")}</th>
@@ -96,7 +96,7 @@ export function WebhookTable(props: { readonly refresh: Cell<number> }): JSX.Ele
                   <For each={current().entries} keyed={(entry) => entry.id}>
                     {(entry) => (
                       <tr>
-                        <td data-label={t("alert-webhooks-status")}>
+                        <td data-label={t("common-status")}>
                           {webhookStatusLabel(entry().status)}
                         </td>
                         <td

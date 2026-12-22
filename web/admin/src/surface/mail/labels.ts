@@ -23,7 +23,7 @@ export function mailStatusClass(status: string): string {
 }
 
 const MAIL_KIND_LABELS: Readonly<Record<string, () => string>> = {
-  equipment: () => t("admin-mail-kind-equipment"),
+  equipment: () => t("common-equipment"),
   bid: () => t("admin-mail-kind-bid"),
   delivery: () => t("admin-mail-kind-delivery"),
   registration: () => t("admin-mail-kind-registration"),

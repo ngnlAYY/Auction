@@ -137,7 +137,7 @@ function AuditFilterControl(props: {
     if (options === null) {
       return null;
     }
-    const values: [string, string, boolean][] = [["", t("admin-audit-all"), false]];
+    const values: [string, string, boolean][] = [["", t("common-all"), false]];
     for (const key of options) {
       values.push([key, auditFieldChoiceLabel(props.field, key), false]);
     }

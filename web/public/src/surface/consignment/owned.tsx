@@ -170,7 +170,7 @@ function StateFilter(props: {
     <AccountFilterBar active={hasOwnedFilters(props.query)} onClear={props.onClear}>
       <FilterSelect
         id={FIRST_FILTER_ID}
-        label={t("consignment-world")}
+        label={t("common-world")}
         name="world"
         value={props.query.world}
         options={ListingWorldSchema.options}

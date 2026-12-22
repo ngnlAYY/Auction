@@ -92,7 +92,7 @@ export function SessionMenu(props: { readonly scopedHref: (path: string) => stri
             class="console-ticker__action console-ticker__action--primary public-account-session-login"
             href={props.scopedHref("/login")}
           >
-            {t("session-login")}
+            {t("common-login")}
           </Link>
         </Match>
         <Match when={authenticated()}>

@@ -164,8 +164,8 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
         <Show
           when={worldSwitch.selectable()}
           fallback={
-            <nav class="public-auction-filter public-world-filter" aria-label={t("world-label")}>
-              <span class="public-auction-filter__label">{t("world-label")}</span>
+            <nav class="public-auction-filter public-world-filter" aria-label={t("common-world")}>
+              <span class="public-auction-filter__label">{t("common-world")}</span>
               <div class="ui-segmented">
                 <ToggleOptions
                   variant="segmented"

@@ -65,8 +65,8 @@ export function DeliverySummary(props: DeliverySummaryProps): JSX.Element {
           )}
         </Show>
         <KvRow term={t("delivery-to")}>{delivery().recipient}</KvRow>
-        <KvRow term={t("delivery-cod")}>{optionalInteger(delivery().cod)}</KvRow>
-        <KvRow term={t("delivery-status")}>
+        <KvRow term={t("common-cod")}>{optionalInteger(delivery().cod)}</KvRow>
+        <KvRow term={t("common-status")}>
           <span class={deliveryStatusBadgeClass(delivery().status)}>
             {deliveryStatusLabel(delivery().status)}
           </span>
@@ -95,7 +95,7 @@ export function DeliverySummary(props: DeliverySummaryProps): JSX.Element {
           {optionalText(delivery().returned_mail_id)}
         </KvRow>
         <KvRow term={t("delivery-detail-take-required")}>
-          {delivery().take_required ? t("delivery-detail-yes") : t("delivery-detail-no")}
+          {delivery().take_required ? t("common-yes") : t("common-no")}
         </KvRow>
       </dl>
     </section>
@@ -152,7 +152,7 @@ const ATTEMPT_COLUMNS: readonly Column<DeliveryAttempt>[] = [
     cell: (attempt) => <>{attempt().fencing_version}</>,
   },
   {
-    label: () => t("delivery-detail-attempt-world"),
+    label: () => t("common-world"),
     cell: (attempt) => <>{adminWorldLabel(attempt().world_id)}</>,
   },
   {
@@ -160,7 +160,7 @@ const ATTEMPT_COLUMNS: readonly Column<DeliveryAttempt>[] = [
     cell: (attempt) => <TruncatedText value={optionalText(attempt().recipient)} portal />,
   },
   {
-    label: () => t("delivery-detail-attempt-subject"),
+    label: () => t("common-subject"),
     cell: (attempt) => <TruncatedText value={optionalText(attempt().subject)} portal />,
   },
   {
@@ -217,7 +217,7 @@ const EVIDENCE_COLUMNS: readonly Column<DeliveryEvidence>[] = [
     cell: (item) => <TruncatedText value={item().reference} portal />,
   },
   {
-    label: () => t("delivery-detail-evidence-observed"),
+    label: () => t("common-observed-at"),
     cell: (item) => (
       <>
         {formatAdminTime(item().observed_at ?? "")}
@@ -228,7 +228,7 @@ const EVIDENCE_COLUMNS: readonly Column<DeliveryEvidence>[] = [
     ),
   },
   {
-    label: () => t("delivery-detail-evidence-subject"),
+    label: () => t("common-subject"),
     cell: (item) => <TruncatedText value={optionalText(item().subject)} portal />,
   },
   {
@@ -258,10 +258,10 @@ export function CustodySection(props: CustodySectionProps): JSX.Element {
       : formatAdminTime(custody().observed_at ?? "");
   const collected = (): string => {
     if (custody().collected === true) {
-      return t("delivery-detail-yes");
+      return t("common-yes");
     }
     if (custody().collected === false) {
-      return t("delivery-detail-no");
+      return t("common-no");
     }
     return t("delivery-detail-custody-unobserved");
   };
@@ -278,11 +278,11 @@ export function CustodySection(props: CustodySectionProps): JSX.Element {
         <KvRow term={t("delivery-detail-custody-remaining-credits")}>
           {optionalInteger(custody().remaining_credits)}
         </KvRow>
-        <KvRow term={t("delivery-detail-custody-observed")}>{observed()}</KvRow>
+        <KvRow term={t("common-observed-at")}>{observed()}</KvRow>
         <KvRow term={t("delivery-detail-custody-confirmed")}>
           {custody().operator_confirmed_collected
-            ? t("delivery-detail-yes")
-            : t("delivery-detail-no")}
+            ? t("common-yes")
+            : t("common-no")}
         </KvRow>
         <KvRow term={t("delivery-detail-custody-receipt")}>
           <Show when={custody().receipt !== null} fallback={t("value-empty")}>
@@ -384,7 +384,7 @@ export function ObligationSection(props: ObligationSectionProps): JSX.Element {
               <KvRow term={t("delivery-detail-obligation-lot")}>
                 <TruncatedText value={obligation().lot_id} portal />
               </KvRow>
-              <KvRow term={t("delivery-detail-obligation-world")}>
+              <KvRow term={t("common-world")}>
                 {adminWorldLabel(obligation().world_id)}
               </KvRow>
               <KvRow term={t("delivery-detail-obligation-kind")}>
@@ -421,7 +421,7 @@ export function ObligationSection(props: ObligationSectionProps): JSX.Element {
               <KvRow term={t("delivery-detail-recovery-resolution")}>
                 {optionalText(recovery().resolution)}
               </KvRow>
-              <KvRow term={t("delivery-detail-recovery-deadline")}>
+              <KvRow term={t("common-payment-deadline")}>
                 {formatAdminTime(recovery().payment_deadline_at)}
               </KvRow>
               <KvRow term={t("delivery-detail-recovery-payment-obligation")}>

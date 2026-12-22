@@ -48,7 +48,7 @@ export function DetailOwnProxy(props: { readonly proxy: OwnedProxy }): JSX.Eleme
           <dd>{proxyModeLabel(props.proxy.mode)}</dd>
         </div>
         <div>
-          <dt>{t("account-status")}</dt>
+          <dt>{t("common-status")}</dt>
           <dd>
             <span class={badgeClass(proxyStatusTone(props.proxy.status))}>
               {proxyStatusLabel(props.proxy.status)}

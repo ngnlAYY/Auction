@@ -54,9 +54,9 @@ export function WatchedTable(props: { readonly watched: WatchedAuction }): JSX.E
             <thead>
               <tr>
                 <th scope="col">{t("account-lot")}</th>
-                <th scope="col">{t("account-watches-equipment")}</th>
+                <th scope="col">{t("common-equipment")}</th>
                 <th scope="col">{t("account-watches-auction")}</th>
-                <th scope="col">{t("account-status")}</th>
+                <th scope="col">{t("common-status")}</th>
                 <th scope="col" class="public-lot-view-cell">
                   {t("catalog-actions")}
                 </th>
@@ -70,13 +70,13 @@ export function WatchedTable(props: { readonly watched: WatchedAuction }): JSX.E
                     <td class="public-account-code ui-code" data-label={t("account-lot")}>
                       {row().code}
                     </td>
-                    <td data-label={t("account-watches-equipment")}>
+                    <td data-label={t("common-equipment")}>
                       <TruncatedText value={row().name} size="wide" portal={true} />
                     </td>
                     <td data-label={t("account-watches-auction")}>
                       <TruncatedText value={round()} size="compact" portal={true} />
                     </td>
-                    <td data-label={t("account-status")}>
+                    <td data-label={t("common-status")}>
                       <TruncatedText
                         value={lotStatusLabel(row().status)}
                         size="compact"

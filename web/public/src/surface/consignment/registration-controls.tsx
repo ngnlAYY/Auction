@@ -172,7 +172,7 @@ export function EquipmentUrlField(props: {
       <Show when={props.equipment}>
         {(identity) => (
           <Notice tone={props.availableWorld ? "success" : "danger"}>
-            {t("consignment-world")} {consignmentWorldLabel(identity().world_id)}
+            {t("common-world")} {consignmentWorldLabel(identity().world_id)}
             {" · "}
             {t("consignment-eid")} {identity().eid}
           </Notice>

@@ -21,13 +21,13 @@ export function CredentialDeleteDialog(props: CredentialDeleteDialogProps): JSX.
     // 外壳（遮罩/标题栏/关闭守卫）由共享 Dialog 接管。
     <Dialog
       title={t("admin-credentials-delete-title")}
-      closeLabel={t("admin-credentials-cancel")}
+      closeLabel={t("common-cancel")}
       busy={props.busy}
       onClose={() => props.onCancel()}
     >
       <p>{t("admin-credentials-delete-warning", { label: props.credential.label })}</p>
       <ConfirmActions
-        cancelLabel={t("admin-credentials-cancel")}
+        cancelLabel={t("common-cancel")}
         confirmLabel={props.busy ? t("admin-action-working") : t("admin-credentials-action-delete")}
         onCancel={() => props.onCancel()}
         onConfirm={() => props.onConfirm(props.credential)}

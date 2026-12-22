@@ -266,7 +266,7 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
           blocked={blocked()}
         />
         <label class="ui-field" for="import-world">
-          <span class="ui-field__label">{t("admin-credentials-world")}</span>
+          <span class="ui-field__label">{t("common-world")}</span>
           <select
             class="ui-input ui-input--select"
             id="import-world"

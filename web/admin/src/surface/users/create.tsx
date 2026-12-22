@@ -110,7 +110,7 @@ export function AdminUserCreateForm(props: AdminUserCreateFormProps): JSX.Elemen
   return (
     <Dialog
       title={t("admin-users-create-title")}
-      closeLabel={t("admin-users-create-close")}
+      closeLabel={t("common-cancel")}
       busy={pending.isBusy("create-user")}
       onClose={() => props.open.set(false)}
     >
@@ -336,7 +336,7 @@ export function AdminUserCreateForm(props: AdminUserCreateFormProps): JSX.Elemen
           disabled={pending.isBusy("create-user")}
           onClick={() => props.open.set(false)}
         >
-          {t("admin-users-create-close")}
+          {t("common-cancel")}
         </button>
         <button
           type="submit"

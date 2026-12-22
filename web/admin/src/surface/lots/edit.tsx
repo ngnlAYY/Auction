@@ -171,7 +171,7 @@ export function AdminLotEditDialog(props: AdminLotEditDialogProps): JSX.Element 
                 ? t("admin-lots-reprice-title", { code: code() })
                 : t("admin-lots-withdraw-title", { code: code() })
             }
-            closeLabel={t("admin-lots-action-cancel")}
+            closeLabel={t("common-cancel")}
             busy={busy()}
             onClose={onClose}
           >
@@ -209,7 +209,7 @@ export function AdminLotEditDialog(props: AdminLotEditDialogProps): JSX.Element 
                 state={state}
                 read={props.read}
                 reload={props.reloadGeneration}
-                closeLabel={t("admin-lots-action-cancel")}
+                closeLabel={t("common-cancel")}
                 onClose={onClose}
                 submitClass={
                   reprice() ? "ui-button ui-button--primary" : "ui-button ui-button--danger"

@@ -43,8 +43,8 @@ export function RoundWorldFilter(props: {
     <>
       <div class="public-auction-group-toolbar public-world-toolbar">
         <Show when={props.state().invalidWorld} fallback={<WorldTabs />}>
-          <nav class="public-auction-filter public-world-filter" aria-label={t("world-label")}>
-            <span class="public-auction-filter__label">{t("world-label")}</span>
+          <nav class="public-auction-filter public-world-filter" aria-label={t("common-world")}>
+            <span class="public-auction-filter__label">{t("common-world")}</span>
             <div class="ui-segmented">
               <For each={recoveryOptions()} keyed={(option) => option.value}>
                 {(option) => (

@@ -98,7 +98,7 @@ export function RealtimeReplayDialog(props: RealtimeReplayDialogProps): JSX.Elem
     // 内容样式挂在面板内的包装 div；共享组件暂不支持 aria_describedby。
     <Dialog
       title={t("realtime-replay-title", { id: props.failure.id })}
-      closeLabel={t("realtime-replay-cancel")}
+      closeLabel={t("common-cancel")}
       busy={busy()}
       onClose={props.onClose}
     >
@@ -125,7 +125,7 @@ export function RealtimeReplayDialog(props: RealtimeReplayDialogProps): JSX.Elem
             disabled={props.readPending}
             onClick={() => props.onRetryRead()}
           >
-            {t("admin-retry")}
+            {t("common-retry")}
           </button>
         </Show>
         <label class="ui-field">
@@ -178,7 +178,7 @@ export function RealtimeReplayDialog(props: RealtimeReplayDialogProps): JSX.Elem
             {t("realtime-replay-submit")}
           </button>
           <button type="button" class="ui-button" disabled={busy()} onClick={props.onClose}>
-            {t("realtime-replay-cancel")}
+            {t("common-cancel")}
           </button>
         </DialogActions>
       </div>

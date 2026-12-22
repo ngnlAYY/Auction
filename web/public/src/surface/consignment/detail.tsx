@@ -70,7 +70,7 @@ export function EquipmentPanel(props: {
       </header>
       <dl class="ui-kv public-consignment-listing__facts public-consignment-equipment__meta">
         <KvRow term={t("consignment-category")}>{categoryLabel()}</KvRow>
-        <KvRow term={t("equipment-level")}>{consignmentLevelLabel(props.equipment.level)}</KvRow>
+        <KvRow term={t("common-level")}>{consignmentLevelLabel(props.equipment.level)}</KvRow>
         <KvRow term={t("consignment-source-time")}>
           <Time value={props.equipment.observed_at} />
         </KvRow>

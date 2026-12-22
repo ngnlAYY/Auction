@@ -166,7 +166,7 @@ function PriceHistoryRows(props: {
           <tr>
             <th scope="col">{t("history-round")}</th>
             <th scope="col" class="public-auction-lot__number">
-              {t("history-level")}
+              {t("common-level")}
             </th>
             <th scope="col" class="public-auction-lot__number">
               {t("history-price")}
@@ -186,7 +186,7 @@ function PriceHistoryRows(props: {
                     <span class="public-catalog-history__variant">{row().equipment_name}</span>
                   </Show>
                 </td>
-                <td class="public-auction-lot__number" data-label={t("history-level")}>
+                <td class="public-auction-lot__number" data-label={t("common-level")}>
                   {row().equipment_level == null ? t("value-empty") : String(row().equipment_level)}
                 </td>
                 <td

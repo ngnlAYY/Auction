@@ -115,7 +115,7 @@ function AdminSettlementLots(props: {
               <th class="ui-table__num" scope="col">
                 {t("admin-settlement-lot-id")}
               </th>
-              <th scope="col">{t("admin-settlement-equipment")}</th>
+              <th scope="col">{t("common-equipment")}</th>
               <th scope="col">
                 <StackedPair
                   primary={t("admin-settlement-seller")}
@@ -190,7 +190,7 @@ function AdminSettlementLotRow(props: { readonly lot: AdminSettlementLot }): JSX
       <td class="ui-table__num" data-label={t("admin-settlement-lot-id")}>
         {lotCode()}
       </td>
-      <td data-label={t("admin-settlement-equipment")}>
+      <td data-label={t("common-equipment")}>
         {/* 装备名本身即游戏装备链接，最多两行、超出由 CSS 截断；DOM 与 title 保留全文，
             读屏名称以可见装备名为主体并说明跳转动作。API 层已拒绝无效装备 URL。 */}
         <a

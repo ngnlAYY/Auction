@@ -119,7 +119,7 @@ export function AdminAuctionScheduleDialog(props: AdminAuctionScheduleDialogProp
         return (
           <Dialog
             title={t("admin-auctions-schedule-title", { number: sequence() })}
-            closeLabel={t("admin-auctions-action-close")}
+            closeLabel={t("common-cancel")}
             busy={busy()}
             onClose={onClose}
           >
@@ -143,7 +143,7 @@ export function AdminAuctionScheduleDialog(props: AdminAuctionScheduleDialogProp
                 state={state}
                 read={props.read}
                 reload={props.reloadGeneration}
-                closeLabel={t("admin-auctions-action-close")}
+                closeLabel={t("common-cancel")}
                 onClose={onClose}
                 submitClass="ui-button ui-button--primary"
                 submitLabel={t("admin-auctions-schedule-submit")}

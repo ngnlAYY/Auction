@@ -192,7 +192,7 @@ export function deliveryCategoryLabel(category: string): string {
     case "settlement":
       return t("delivery-category-settlement");
     case "equipment":
-      return t("delivery-category-equipment");
+      return t("common-equipment");
     case "operations":
       return t("delivery-category-operations");
     case "manual":

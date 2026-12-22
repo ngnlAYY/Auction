@@ -107,13 +107,13 @@ export function PriceHistoryFilters(props: {
   };
 
   const name = field("name", () => t("history-filter-name"));
-  const world = field("world", () => t("history-filter-world"));
+  const world = field("world", () => t("common-world"));
   const from = field("from", () => t("history-filter-from"));
   const to = field("to", () => t("history-filter-to"));
   const minimum = field("minPrice", () => t("history-filter-min-price"));
   const maximum = field("maxPrice", () => t("history-filter-max-price"));
-  const buyer = field("buyer", () => t("history-filter-buyer"));
-  const seller = field("seller", () => t("history-filter-seller"));
+  const buyer = field("buyer", () => t("common-buyer"));
+  const seller = field("seller", () => t("common-seller"));
 
   let settingsToggle: HTMLButtonElement | undefined;
   const closeSettings = () => {
@@ -246,7 +246,7 @@ export function PriceHistoryFilters(props: {
           <div class="public-history-settings-grid">
             <Show when={worldFilterVisible()}>
               <fieldset class="public-history-filter-cell public-history-filter-world">
-                <legend>{t("history-filter-world")}</legend>
+                <legend>{t("common-world")}</legend>
                 <div class="ui-segmented public-history-world-options">
                   <For each={props.worldOptions} keyed={(option) => option.value}>
                     {(option) => (
@@ -311,13 +311,13 @@ export function PriceHistoryFilters(props: {
             />
             <HistoryPlayerFilter
               feedback={buyer}
-              label={t("history-filter-buyer")}
+              label={t("common-buyer")}
               value={draft().buyer}
               setValue={(value) => buyer.edit({ buyer: value })}
             />
             <HistoryPlayerFilter
               feedback={seller}
-              label={t("history-filter-seller")}
+              label={t("common-seller")}
               value={draft().seller}
               setValue={(value) => seller.edit({ seller: value })}
             />

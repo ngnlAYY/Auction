@@ -223,7 +223,7 @@ function ListingProjection(props: { readonly listing: OwnedListingV2 }): JSX.Ele
     <section class="ui-panel public-consignment-account__detail">
       <h2>{t(listingViewKey(props.listing.view.kind))}</h2>
       <dl class="ui-kv">
-        <KvRow term={t("consignment-world")}>{consignmentWorldLabel(props.listing.world_id)}</KvRow>
+        <KvRow term={t("common-world")}>{consignmentWorldLabel(props.listing.world_id)}</KvRow>
         <KvRow term={t("consignment-eid")}>{props.listing.external_equipment_id}</KvRow>
         <KvRow term={t("consignment-mode")}>{t(listingModeKey(props.listing.mode))}</KvRow>
         <KvRow term={t("consignment-price")}>{formatCreditAmount(props.listing.price)}</KvRow>

@@ -52,8 +52,8 @@ export function RealtimeFailureTable(props: {
               <th scope="col">{t("realtime-consumer")}</th>
               <th scope="col">{t("realtime-failure-event-id")}</th>
               <th scope="col">{t("realtime-failure-id")}</th>
-              <th scope="col">{t("realtime-failure-state")}</th>
-              <th scope="col">{t("catalog-actions")}</th>
+              <th scope="col">{t("common-status")}</th>
+              <th scope="col">{t("common-actions")}</th>
             </tr>
           </thead>
           <tbody>
@@ -91,14 +91,14 @@ export function RealtimeFailureTable(props: {
                       value={row().failure.id}
                     />
                   </td>
-                  <td data-label={t("realtime-failure-state")}>
+                  <td data-label={t("common-status")}>
                     <span class={row().failure.resolved ? badgeClass("ok") : badgeClass("danger")}>
                       {row().failure.resolved
                         ? t("realtime-state-completed")
                         : t("realtime-state-dead-letter")}
                     </span>
                   </td>
-                  <td class="ui-card-table__actions" data-label={t("catalog-actions")}>
+                  <td class="ui-card-table__actions" data-label={t("common-actions")}>
                     <div class="admin-realtime__actions">
                       <Show when={!row().failure.resolved}>
                         <button

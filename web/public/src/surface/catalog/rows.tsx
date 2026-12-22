@@ -198,7 +198,7 @@ export function CatalogStatusCell(props: { readonly status: string }): JSX.Eleme
     <td
       class="public-auction-catalog__status"
       hidden={hiddenColumns.status()}
-      data-label={t("catalog-status")}
+      data-label={t("common-status")}
     >
       <span class={badgeClass(statusTone())}>{statusLabel()}</span>
     </td>
@@ -266,7 +266,7 @@ export function CatalogEquipmentCells(props: { readonly row: CatalogRow }): JSX.
       <td
         class="public-auction-catalog__level public-auction-catalog__number"
         hidden={hiddenColumns.level()}
-        data-label={t("catalog-level")}
+        data-label={t("common-level")}
       >
         {level()}
       </td>

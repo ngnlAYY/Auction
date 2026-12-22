@@ -302,7 +302,7 @@ function deliveryActionLabel(action: DeliveryAction): string {
     case "release":
       return t("delivery-release");
     case "retry":
-      return t("delivery-retry");
+      return t("common-retry");
     case "reconcile_retry":
       return t("delivery-reconcile-action-retry");
     case "reconcile_succeeded":
