@@ -1,6 +1,7 @@
 //! 外部 COD 实收同 session 重核与资金化；保持原 Sent collected 证明门。
 
 use auction_time::Duration;
+use uuid::Uuid;
 
 use super::{internal::evidence_request, validation::repository_error};
 use crate::errors::ApplicationError;
@@ -117,17 +118,15 @@ impl SettlementFulfillmentService {
                         None,
                     ),
                 }
-                let deferred = result(SettlementFulfillmentReconcileStatus::Deferred);
-                self.defer_internal(claim, retry_delay, "collected_funding_evidence_wait")
-                    .await
-                    .inspect_err(|error| {
-                        diagnose_defer(
-                            error,
-                            "evidence_prepare",
-                            "collected_funding_evidence_wait",
-                        );
-                    })?;
-                return Ok(deferred);
+                return self
+                    .defer_collected(
+                        claim,
+                        delivery_id,
+                        retry_delay,
+                        "evidence_prepare",
+                        "collected_funding_evidence_wait",
+                    )
+                    .await;
             }
         };
         // 身份拒绝仍短路，不触发 check_current；只增加诊断，不改变证据与资金判定。
@@ -147,13 +146,15 @@ impl SettlementFulfillmentService {
                 true
             };
         if !evidence_current {
-            let deferred = result(SettlementFulfillmentReconcileStatus::Deferred);
-            self.defer_internal(claim, retry_delay, "collected_funding_evidence_wait")
-                .await
-                .inspect_err(|error| {
-                    diagnose_defer(error, "evidence_current", "collected_funding_evidence_wait");
-                })?;
-            return Ok(deferred);
+            return self
+                .defer_collected(
+                    claim,
+                    delivery_id,
+                    retry_delay,
+                    "evidence_current",
+                    "collected_funding_evidence_wait",
+                )
+                .await;
         }
         let guard = match prepared.begin_commit() {
             Ok(guard) => guard,
@@ -164,13 +165,15 @@ impl SettlementFulfillmentService {
                     "commit_guard",
                     None,
                 );
-                let deferred = result(SettlementFulfillmentReconcileStatus::Deferred);
-                self.defer_internal(claim, retry_delay, "collected_funding_evidence_wait")
-                    .await
-                    .inspect_err(|error| {
-                        diagnose_defer(error, "commit_guard", "collected_funding_evidence_wait");
-                    })?;
-                return Ok(deferred);
+                return self
+                    .defer_collected(
+                        claim,
+                        delivery_id,
+                        retry_delay,
+                        "commit_guard",
+                        "collected_funding_evidence_wait",
+                    )
+                    .await;
             }
         };
         match store.satisfy_collected(&command, &proof, guard.snapshot()).await {
@@ -188,13 +191,14 @@ impl SettlementFulfillmentService {
                     defer_reason = "collected_funding_wait",
                     "COD 资金门延后已确认提交"
                 );
-                let deferred = result(SettlementFulfillmentReconcileStatus::Deferred);
-                self.defer_internal(claim, retry_delay, "collected_funding_wait")
-                    .await
-                    .inspect_err(|error| {
-                        diagnose_defer(error, "funding_deferred", "collected_funding_wait");
-                    })?;
-                Ok(deferred)
+                self.defer_collected(
+                    claim,
+                    delivery_id,
+                    retry_delay,
+                    "funding_deferred",
+                    "collected_funding_wait",
+                )
+                .await
             }
             Ok(SettlementInternalCommitOutcome::RolledBack(error)) => {
                 guard.confirm_rolled_back();
@@ -207,13 +211,14 @@ impl SettlementFulfillmentService {
                     defer_reason = "collected_funding_wait",
                     "COD 资金化拒绝已确认回滚"
                 );
-                let deferred = result(SettlementFulfillmentReconcileStatus::Deferred);
-                self.defer_internal(claim, retry_delay, "collected_funding_wait")
-                    .await
-                    .inspect_err(|error| {
-                        diagnose_defer(error, "funding_rolled_back", "collected_funding_wait");
-                    })?;
-                Ok(deferred)
+                self.defer_collected(
+                    claim,
+                    delivery_id,
+                    retry_delay,
+                    "funding_rolled_back",
+                    "collected_funding_wait",
+                )
+                .await
             }
             Err(error) => {
                 // 不确认 guard：结果未知仍撤销原 owner，保留原稳定命令与人工证明事实。
@@ -228,6 +233,26 @@ impl SettlementFulfillmentService {
                 Err(repository_error("实收事务结果未知，须查询原稳定命令"))
             }
         }
+    }
+
+    /// 持久化实收延后并返回 Deferred；持久化失败只追加诊断，原错误照常上抛。
+    async fn defer_collected(
+        &self,
+        claim: SettlementFulfillmentClaim,
+        delivery_id: Uuid,
+        retry_delay: Duration,
+        stage: &'static str,
+        reason: &'static str,
+    ) -> Result<SettlementFulfillmentReconcileResult, ApplicationError> {
+        let deferred = SettlementFulfillmentReconcileResult {
+            obligation_id: claim.obligation_id,
+            delivery_id,
+            status: SettlementFulfillmentReconcileStatus::Deferred,
+        };
+        self.defer_internal(claim, retry_delay, reason)
+            .await
+            .inspect_err(|error| diagnose_defer(error, stage, reason))?;
+        Ok(deferred)
     }
 }
 

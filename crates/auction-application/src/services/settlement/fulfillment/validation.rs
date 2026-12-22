@@ -3,7 +3,9 @@
 use auction_domain::{DeliveryStatus, SettlementObligationKind};
 
 use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{DiagnosticContext, diagnostic_id};
+use crate::errors::diagnostics::{
+    DiagnosticContext, DiagnosticError, DiagnosticLevel, SafeErrorKind, diagnostic_id, record_error,
+};
 use crate::ports::core::RepositoryError;
 use crate::ports::settlement::{SettlementFulfillmentClaim, SettlementFulfillmentState};
 
@@ -130,6 +132,27 @@ pub(super) fn claim_context(claim: &SettlementFulfillmentClaim) -> DiagnosticCon
         world: Some(claim.world),
         ..Default::default()
     }
+}
+
+/// 认领级告警：kind/phase 为源码固定类别，上下文只含义务与世界。
+pub(super) fn warn_claim(
+    claim: &SettlementFulfillmentClaim,
+    kind: &'static str,
+    phase: &'static str,
+    error: &impl DiagnosticError,
+) {
+    record_error(DiagnosticLevel::Warn, error.diagnostic_kind(), kind, phase, claim_context(claim));
+}
+
+/// 尚未观察到证据的正常等待：只记 Info，不代表失败。
+pub(super) fn note_not_observed(claim: &SettlementFulfillmentClaim, phase: &'static str) {
+    record_error(
+        DiagnosticLevel::Info,
+        SafeErrorKind::EVIDENCE_NOT_OBSERVED,
+        "fulfillment",
+        phase,
+        DiagnosticContext { defer_reason: Some("evidence_not_observed"), ..claim_context(claim) },
+    );
 }
 
 /// 将应用层错误保持为仓储失败类别，避免把数据库/外部实现泄漏到端口。

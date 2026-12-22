@@ -1,7 +1,8 @@
 //! 结算履约 `enqueued` 阶段：读取 MoogleMail Sent 证据并推进对账终态。
 
 use auction_domain::DeliveryStatus;
-use auction_time::Timestamp;
+use auction_time::{Duration, Timestamp};
+use uuid::Uuid;
 
 use super::authorization::{AuthorizationResult, authorize_enqueued_recipient};
 use super::evidence::validate_sent_evidence;
@@ -12,17 +13,24 @@ use super::schedule::{
     evidence_read_failure_delay, widen_for_collection_wait,
 };
 use super::snapshot::delivery_snapshot_matches;
-use super::validation::{claim_context, repository_error, valid_external_mail_id, validate_claim};
-use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, SafeErrorKind, record_error,
+use super::validation::{
+    claim_context, note_not_observed, repository_error, valid_external_mail_id, validate_claim,
 };
+use crate::errors::ApplicationError;
+use crate::errors::diagnostics::{DiagnosticError, DiagnosticLevel, SafeErrorKind, record_error};
 use crate::ports::settlement::{
     SettlementFulfillmentClaim, SettlementFulfillmentOperation, SettlementFulfillmentProof,
     SettlementFulfillmentReconcileResult, SettlementFulfillmentReconcileStatus,
     SettlementFulfillmentState,
 };
 use crate::services::settlement::SettlementFulfillmentService;
+
+/// 本轮读取的调度时刻与两档重试间隔。
+struct PollClock {
+    observed_at: Timestamp,
+    retry_delay: Duration,
+    evidence_delay: Duration,
+}
 
 impl SettlementFulfillmentService {
     /// 读取发送回执并收口证据。`retry_at` 是调度器按配置基础间隔给出的最早重试点：
@@ -153,16 +161,7 @@ impl SettlementFulfillmentService {
                     evidence_delay,
                     claim.payment_deadline_at,
                 );
-                record_error(
-                    DiagnosticLevel::Info,
-                    SafeErrorKind::EVIDENCE_NOT_OBSERVED,
-                    "fulfillment",
-                    "wait_delivery_terminal",
-                    DiagnosticContext {
-                        defer_reason: Some("evidence_not_observed"),
-                        ..claim_context(&claim)
-                    },
-                );
+                note_not_observed(&claim, "wait_delivery_terminal");
                 return self
                     .defer_now(claim, delivery_id, poll_delay, "evidence_not_observed")
                     .await;
@@ -203,6 +202,19 @@ impl SettlementFulfillmentService {
                 .await;
         }
 
+        let clock = PollClock { observed_at, retry_delay, evidence_delay };
+        self.observe_sent(claim, delivery_id, remote_id, sent_at, clock).await
+    }
+
+    /// 读取远端 Sent 并收口领取证明；只在投递已带发送证明时进入，读取失败一律只延期。
+    async fn observe_sent(
+        &self,
+        claim: SettlementFulfillmentClaim,
+        delivery_id: Uuid,
+        remote_id: &str,
+        sent_at: Option<Timestamp>,
+        PollClock { observed_at, retry_delay, evidence_delay }: PollClock,
+    ) -> Result<SettlementFulfillmentReconcileResult, ApplicationError> {
         // 货款、退款、寄回与交付已寄出、只等收件人领取：按寄出时长放宽下一次 Sent 读取（分档只
         // 给出最小间隔，只放宽、不收紧）；COD 与载体付款等的是买家付款，不参与分档。本地依赖
         // 错误的快速重试保持不变；领取证明与状态判定不受影响。
@@ -217,16 +229,7 @@ impl SettlementFulfillmentService {
         let sent = match self.evidence_reader.read_sent(claim.world, remote_id.to_owned()).await {
             Ok(sent) => sent,
             Err(ApplicationError::FulfillmentEvidenceNotObserved) => {
-                record_error(
-                    DiagnosticLevel::Info,
-                    SafeErrorKind::EVIDENCE_NOT_OBSERVED,
-                    "fulfillment",
-                    "wait_sent_receipt",
-                    DiagnosticContext {
-                        defer_reason: Some("evidence_not_observed"),
-                        ..claim_context(&claim)
-                    },
-                );
+                note_not_observed(&claim, "wait_sent_receipt");
                 return self
                     .defer_now(claim, delivery_id, awaiting_delay, "evidence_not_observed")
                     .await;
@@ -261,16 +264,7 @@ impl SettlementFulfillmentService {
             return self.manual_reconcile_now(claim, delivery_id, "evidence_mismatch").await;
         }
         if !sent.collected {
-            record_error(
-                DiagnosticLevel::Info,
-                SafeErrorKind::EVIDENCE_NOT_OBSERVED,
-                "fulfillment",
-                "wait_asset_collection",
-                DiagnosticContext {
-                    defer_reason: Some("evidence_not_observed"),
-                    ..claim_context(&claim)
-                },
-            );
+            note_not_observed(&claim, "wait_asset_collection");
             // 买家支付 COD、卖家领取货款都只能等对方在游戏内操作，统一对到下一个追踪窗口；
             // 货款等非付款义务寄出满 24 小时后再按寄出时长分档放宽，COD 与载体付款保持窗口。
             let poll_delay = widen_for_collection_wait(

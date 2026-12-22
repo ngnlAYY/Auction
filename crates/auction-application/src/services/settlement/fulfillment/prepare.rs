@@ -4,9 +4,8 @@ use auction_time::{Duration, Timestamp};
 
 use super::authorization::authorize_pending_or_prepared;
 use super::intent::{build_canonical_delivery, dispatch_delivery_id, dispatch_prepare_command_id};
-use super::validation::{claim_context, repository_error, validate_claim};
+use super::validation::{repository_error, validate_claim, warn_claim};
 use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{DiagnosticError, DiagnosticLevel, record_error};
 use crate::ports::settlement::{
     PreparedSettlementInternalEvidence, SettlementDeliveryPreparation, SettlementFulfillmentClaim,
     SettlementFulfillmentPhaseResult, SettlementFulfillmentResult, SettlementFulfillmentState,
@@ -71,13 +70,7 @@ impl SettlementFulfillmentService {
             .map(PreparedSettlementInternalEvidence::begin_commit)
             .transpose()
             .map_err(|error| {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment",
-                    "acquire_prepare_guard",
-                    claim_context(&claim),
-                );
+                warn_claim(&claim, "fulfillment", "acquire_prepare_guard", &error);
                 ApplicationError::FulfillmentDependencyUnavailable
             })?;
         let result = self

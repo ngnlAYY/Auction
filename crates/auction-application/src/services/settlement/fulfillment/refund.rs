@@ -3,16 +3,16 @@
 use auction_time::{Duration, Timestamp};
 
 use super::internal::evidence_request;
-use super::validation::{claim_context, repository_error};
+use super::validation::{claim_context, repository_error, warn_claim};
 use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, SafeErrorKind, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticContext, DiagnosticLevel, SafeErrorKind, record_error};
 use crate::ports::settlement::{
     SettlementFulfillmentClaim, SettlementFulfillmentPreparationOutcome as Outcome,
     SettlementInternalCommand, SettlementInternalCommitOutcome,
 };
 use crate::services::settlement::SettlementFulfillmentService;
+
+const KIND: &str = "fulfillment_refund";
 
 impl SettlementFulfillmentService {
     #[tracing::instrument(
@@ -57,14 +57,7 @@ impl SettlementFulfillmentService {
             match evidence_request(&command, self.clock.now(), true, policy.observes_cash()) {
                 Ok(request) => request,
                 Err(error) => {
-                    record_error(
-                        DiagnosticLevel::Warn,
-                        error.diagnostic_kind(),
-                        "fulfillment_refund",
-                        "build_evidence_request",
-                        claim_context(&claim),
-                    );
-
+                    warn_claim(&claim, KIND, "build_evidence_request", &error);
                     return self
                         .defer_internal(claim, retry_delay, "refund_funding_evidence_wait")
                         .await;
@@ -74,14 +67,7 @@ impl SettlementFulfillmentService {
         let mut prepared = match reader.prepare_internal_evidence(request).await {
             Ok(prepared) => prepared,
             Err(error) => {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment_refund",
-                    "read_evidence",
-                    claim_context(&claim),
-                );
-
+                warn_claim(&claim, KIND, "read_evidence", &error);
                 return self
                     .defer_internal(claim, retry_delay, "refund_funding_evidence_wait")
                     .await;
@@ -92,20 +78,14 @@ impl SettlementFulfillmentService {
                 .check_current()
                 .await
                 .inspect_err(|error| {
-                    record_error(
-                        DiagnosticLevel::Warn,
-                        error.diagnostic_kind(),
-                        "fulfillment_refund",
-                        "validate_evidence_freshness",
-                        claim_context(&claim),
-                    );
+                    warn_claim(&claim, KIND, "validate_evidence_freshness", error);
                 })
                 .is_err()
         {
             record_error(
                 DiagnosticLevel::Warn,
                 SafeErrorKind::DEPENDENCY_MISMATCH,
-                "fulfillment_refund",
+                KIND,
                 "validate_evidence_binding",
                 DiagnosticContext {
                     defer_reason: Some("refund_funding_evidence_wait"),
@@ -117,14 +97,7 @@ impl SettlementFulfillmentService {
         let guard = match prepared.begin_commit() {
             Ok(guard) => guard,
             Err(error) => {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment_refund",
-                    "acquire_commit_guard",
-                    claim_context(&claim),
-                );
-
+                warn_claim(&claim, KIND, "acquire_commit_guard", &error);
                 return self
                     .defer_internal(claim, retry_delay, "refund_funding_evidence_wait")
                     .await;
@@ -139,7 +112,7 @@ impl SettlementFulfillmentService {
                 record_error(
                     DiagnosticLevel::Info,
                     SafeErrorKind::FUNDING_UNAVAILABLE,
-                    "fulfillment_refund",
+                    KIND,
                     "defer_funding",
                     DiagnosticContext {
                         defer_reason: Some("refund_funding_wait"),
@@ -150,24 +123,12 @@ impl SettlementFulfillmentService {
                 false
             }
             Ok(SettlementInternalCommitOutcome::RolledBack(error)) => {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment_refund",
-                    "rollback_funding",
-                    claim_context(&claim),
-                );
+                warn_claim(&claim, KIND, "rollback_funding", &error);
                 guard.confirm_rolled_back();
                 false
             }
             Err(error) => {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment_refund",
-                    "commit_funding",
-                    claim_context(&claim),
-                );
+                warn_claim(&claim, KIND, "commit_funding", &error);
                 return Err(repository_error("退款用途提交结果未知，须查询原稳定命令"));
             }
         };
