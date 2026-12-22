@@ -2,7 +2,7 @@
 
 import type { AdminDeliveryActionBlocker } from "@auction/contracts/dto/admin/delivery";
 import { unreachable } from "@auction/web-shared/result";
-import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { isAsciiDigits, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/badge";
 import { t } from "@auction/web-shared/ui/i18n";
 
@@ -140,28 +140,18 @@ export function deliveryStatusLabel(status: string): string {
 export function deliveryDisplayId(delivery: Delivery): string {
   const originId = delivery.origin_id;
   let numericSuffix: string | null = null;
-  if (originId !== "" && asciiDigits(originId)) {
+  if (isAsciiDigits(originId)) {
     numericSuffix = originId;
   } else {
     const separator = Math.max(originId.lastIndexOf("-"), originId.lastIndexOf("_"));
     if (separator >= 0) {
       const suffix = originId.slice(separator + 1);
-      if (suffix !== "" && asciiDigits(suffix)) {
+      if (isAsciiDigits(suffix)) {
         numericSuffix = suffix;
       }
     }
   }
   return numericSuffix ?? Array.from(delivery.id).slice(0, 8).join("");
-}
-
-function asciiDigits(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code < 0x30 || code > 0x39) {
-      return false;
-    }
-  }
-  return true;
 }
 
 /** 旧页面把 settlement 显示为 equipment；新版合法扩展使用五语言安全标签，避免泄漏内部 token。 */

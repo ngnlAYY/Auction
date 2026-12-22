@@ -13,6 +13,7 @@ import {
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
+import { isAsciiDigits } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { type AdminAuction, decodeAuction } from "./auctions";
@@ -157,19 +158,9 @@ function validEquipmentUrl(value: string): boolean {
       continue;
     }
     const externalId = value.slice(prefix.length);
-    return externalId.length > 0 && externalId.length <= 32 && asciiDigitsOnly(externalId);
+    return externalId.length <= 32 && isAsciiDigits(externalId);
   }
   return false;
-}
-
-function asciiDigitsOnly(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code < 0x30 || code > 0x39) {
-      return false;
-    }
-  }
-  return true;
 }
 
 function decodeSettlementLot(lot: StrictSettlementLot): Result<AdminSettlementLot, string> {
