@@ -3,4 +3,4 @@
 // 会话端口完成。
 
 export { loginHrefForCurrentLocation } from "./login-return";
-export { SessionMenu } from "./menu";
+export { logoutErrorMessage, SessionMenu } from "./menu";

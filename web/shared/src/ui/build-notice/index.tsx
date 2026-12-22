@@ -6,6 +6,7 @@ import type { JSX } from "@solidjs/web";
 import { type Accessor, onCleanup, Show } from "solid-js";
 import { createCell } from "../../reactive/cell";
 import { Banner } from "../components/banner";
+import { requestPageReload } from "../reload-guard";
 import { buildIsStale, waitForBuildDrift } from "./drift";
 
 export {
@@ -37,7 +38,7 @@ function useBuildDrift(): Accessor<boolean> {
   return stale;
 }
 
-/** 部署后旧页面的刷新提示；文案由调用方提供，不使用浏览器自动刷新。 */
+/** 部署后旧页面的刷新提示；文案由调用方提供，不使用浏览器自动刷新；有未决命令或未查看的回执时先确认。 */
 export function StaleBuildBanner(props: { message: string; refreshLabel: string }): JSX.Element {
   const stale = useBuildDrift();
   return (
@@ -48,7 +49,10 @@ export function StaleBuildBanner(props: { message: string; refreshLabel: string 
           <button
             type="button"
             class="ui-button ui-button--sm ui-button--primary"
-            onClick={() => reloadPage()}
+            onClick={() => {
+              // 取消或浏览器拒绝重载时保持当前页面，提示条仍在。
+              requestPageReload();
+            }}
           >
             {props.refreshLabel}
           </button>
@@ -58,15 +62,4 @@ export function StaleBuildBanner(props: { message: string; refreshLabel: string 
       </Banner>
     </Show>
   );
-}
-
-function reloadPage(): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  try {
-    window.location.reload();
-  } catch {
-    // 浏览器拒绝重载时保持当前页面；下一次成功响应仍会再次提示。
-  }
 }

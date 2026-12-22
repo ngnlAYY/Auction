@@ -21,8 +21,9 @@ import { type RouteMatch, useRouter } from "@auction/web-shared/router";
 import { useAppBootReady } from "@auction/web-shared/ui/bootstrap";
 import { reloadAfterPageLoadError } from "@auction/web-shared/ui/bootstrap/page-load-recovery";
 import { t } from "@auction/web-shared/ui/i18n";
+import { registerReloadRisk, requestPageReload } from "@auction/web-shared/ui/reload-guard";
 import type { JSX } from "@solidjs/web";
-import { createEffect, onSettled, untrack, useContext } from "solid-js";
+import { createEffect, onCleanup, onSettled, untrack, useContext } from "solid-js";
 import { fetchCurrentAuction } from "../../api/queries/current";
 import { fetchPublicReadiness } from "../../api/status";
 import { prefetchBoardLots, rememberCurrentAuction } from "../board/prefetch";
@@ -125,6 +126,7 @@ function PublicShellContent(props: { readonly locationGeneration: Cell<number> }
   const refreshGeneration = createCell(0);
   const manualRefreshBusy = createCell(false);
   const manualRefreshError = createCell(false);
+  const logoutError = createCell<string | null>(null);
   const bidRefresh = createPublicBidRefresh();
   const readinessGeneration = createCell(0);
   // 游标归整个 Public 外壳；订阅因目标或用户身份变化重启时仍保留已确认位置，无需响应式分发。
@@ -213,6 +215,10 @@ function PublicShellContent(props: { readonly locationGeneration: Cell<number> }
     if (frozen !== null && frozen.route !== untrack(currentRoute)) lotLinkLocation.set(null);
   });
   const hasCompetitionRecords = () => competition.current.peek()?.hasRecoveryRecords() === true;
+  // 页头刷新、页内刷新与外壳之外的构建漂移提示条共用这一登记。
+  onCleanup(
+    registerReloadRisk(() => (hasCompetitionRecords() ? t("command-reload-confirm") : null)),
+  );
   const onRouteLoadFailure = (): void => {
     const route = currentRoute();
     lotLinkLocation.set(null);
@@ -227,17 +233,11 @@ function PublicShellContent(props: { readonly locationGeneration: Cell<number> }
     router.restoreScrollAfterCommit();
   };
   const reloadFailedPage = (route: RouteMatch): void => {
-    if (!tasks.alive() || currentPageLoadFailure() !== route || typeof window === "undefined") {
+    if (!tasks.alive() || currentPageLoadFailure() !== route) {
       return;
     }
-    try {
-      if (hasCompetitionRecords() && !window.confirm(t("command-reload-confirm"))) {
-        return;
-      }
-      window.location.reload();
-    } catch {
-      // 浏览器拒绝确认或重载时，保留记录与页内恢复入口。
-    }
+    // 用户取消或浏览器拒绝时，保留记录与页内恢复入口。
+    requestPageReload();
   };
   const contentLoading = createCell<ReadonlySet<number>>(new Set());
   usePopstateRevision(locationGeneration);
@@ -417,24 +417,18 @@ function PublicShellContent(props: { readonly locationGeneration: Cell<number> }
       if (!context.alive()) {
         return;
       }
-      // 等待时也可能发生分块失败，重载前仍须保护宿主持有的请求与回执。
+      // 等待时也可能发生分块失败；风险同样在等待之后读取，期间到达的回执也受保护。
       const failure = untrack(currentPageLoadFailure);
       if (failure !== null) {
         manualRefreshBusy.set(false);
         reloadFailedPage(failure);
         return;
       }
-      let reloaded = false;
-      if (typeof window !== "undefined") {
-        try {
-          window.location.reload();
-          reloaded = true;
-        } catch {
-          reloaded = false;
-        }
-      }
-      if (!reloaded) {
+      const outcome = requestPageReload();
+      if (outcome !== "requested") {
         manualRefreshBusy.set(false);
+      }
+      if (outcome === "failed") {
         manualRefreshError.set(true);
         // 重新加载被拒时补读权威数据：同样先失效缓存，才是真正的重读。
         refreshPublicReads(refreshGeneration);
@@ -491,6 +485,8 @@ function PublicShellContent(props: { readonly locationGeneration: Cell<number> }
         sidebarCollapsed={sidebarCollapsed}
         manualRefreshBusy={manualRefreshBusy}
         manualRefreshError={manualRefreshError}
+        logoutError={logoutError}
+        sessionUnavailable={() => session()?.ok === false}
         sessionEndedElsewhere={sessionEndedElsewhere}
         contentLoading={contentLoading}
         refreshGeneration={refreshGeneration}

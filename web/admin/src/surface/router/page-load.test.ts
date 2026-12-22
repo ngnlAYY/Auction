@@ -2,6 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
+import { requestPageReload } from "@auction/web-shared/ui/reload-guard";
 import {
   type AuthTestDocument,
   settleAuth,
@@ -325,6 +326,24 @@ test("一次性 Key 单独阻止自动重载，离开来源页仍可领取并确
   });
 });
 
+test("构建漂移提示条的重载入口保护未查看的一次性 Key，领取后不再询问", async () => {
+  await withLayout(async (fixture) => {
+    await beginWrite(fixture, "key");
+    await fixture.go("/audit");
+    fixture.api.business.finish(writeSuccess());
+    await settleAuth();
+    // 提示条在认证外壳之外，与外壳只经重载风险登记相连。
+    expect(requestPageReload()).toBe("declined");
+    expect(fixture.browser.confirmations).toEqual([RELOAD_CONFIRM]);
+    expect(fixture.browser.attempts).toEqual([]);
+    await click(fixture.document, "查看生成的 Key");
+    await click(fixture.document, "关闭");
+    expect(requestPageReload()).toBe("requested");
+    expect(fixture.browser.confirmations).toHaveLength(1);
+    expect(fixture.browser.reloads).toHaveLength(1);
+  });
+});
+
 const CONFIG_FIELD = "server.public_base_url";
 
 function changeDraft(fixture: Fixture, kind: "config" | "rules" | "about") {
@@ -356,8 +375,8 @@ test.each(["config", "rules", "about"] as const)(
       expect(fixture.browser.reloads).toEqual([]);
       expect(fixture.browser.writes).toEqual([]);
       expect(fixture.browser.storage.get(MARK)).toBe(previous);
-      // 连续取消仍触发原生离开确认，证明第一次取消后草稿仍在。
-      await click(fixture.document, REFRESH);
+      // 连续取消仍触发原生离开确认，证明第一次取消后草稿仍在；提示条入口同样不重复询问。
+      requestPageReload();
       expect(fixture.browser.attempts).toHaveLength(2);
       expect(fixture.browser.reloads).toEqual([]);
       expect(fixture.browser.confirmations).toEqual([]);
