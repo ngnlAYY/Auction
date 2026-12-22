@@ -135,11 +135,11 @@ fn blade_store() -> String {
     store(&[("900001", "Fixture Blade", BLADE_KEY)])
 }
 
-/// 两件附件：多一行 C1-B 预约码、第二个移除按钮、附件清单与计数。
+/// 两件附件：多一行 C1-B 预约码（末位取 A 以保持规范编码）、第二个移除按钮、附件清单与计数。
 fn two_attached(items: [(&str, &str); 2], eqstore: &str) -> Page {
     let list = items.map(|(eid, name)| attach_item(eid, name)).concat();
     Page::of(DETAIL_SINGLE)
-        .sub(TEXTAREA_END, &format!("\nC1-{}{TEXTAREA_END}", "B".repeat(43)))
+        .sub(TEXTAREA_END, &format!("\nC1-{}A{TEXTAREA_END}", "B".repeat(42)))
         .sub(TAKE_BUTTON_0, &format!("{TAKE_BUTTON_0}{TAKE_BUTTON_1}"))
         .sub("1 / 10 items attached", "2 / 10 items attached")
         .sub(&blade_item(), &list)

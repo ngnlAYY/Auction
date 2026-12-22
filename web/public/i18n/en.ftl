@@ -773,6 +773,7 @@ consignment-deposit-world = Mail world
 consignment-deposit-bot = Send to
 consignment-deposit-subject = Subject
 consignment-deposit-body = Reservation code
+consignment-deposit-body-hint = Paste the reservation code into the mail body, one per line (several items can share one mail), and write nothing else, or the whole mail is returned.
 consignment-deposit-expires = Reservation expires
 consignment-deposit-copy = Copy code
 consignment-deposit-copied = Reservation code copied.

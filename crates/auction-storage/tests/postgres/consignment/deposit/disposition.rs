@@ -23,9 +23,10 @@ use uuid::Uuid;
 
 use super::envelopes::{readiness, repository};
 use super::support::{
-    ACCEPTED, ATTEMPT, CREDENTIAL, DECIDE, DECISION, DELIVERY, OBSERVATION, SESSION, WORK,
-    accepted_envelope, listing_awaiting_deposit, mail_session, observation_and_asset, parse_uuid,
-    reservation_issued, succeeds, users_and_key,
+    ACCEPTED, ATTEMPT, CODE_SEED, CREDENTIAL, DECIDE, DECISION, DELIVERY, OBSERVATION,
+    SECOND_CODE_SEED, SESSION, WORK, accepted_envelope, body_codes, code_digest,
+    listing_awaiting_deposit, mail_session, observation_and_asset, parse_uuid, reservation_issued,
+    succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
@@ -491,7 +492,7 @@ async fn postgres_take_proof_applies_all_positions_once() {
     assert_eq!(proof, 1);
 }
 
-async fn seed_second_listing(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
+pub(super) async fn seed_second_listing(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
     let listing_id = Uuid::new_v4();
     let snapshot_id = Uuid::new_v4();
     let register_id = Uuid::new_v4();
@@ -514,7 +515,7 @@ async fn seed_second_listing(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
              season_window_id, generation, service_epoch, session_id, token_digest, issued_at,
              expires_at, state, last_command_id, retired_at, reason)
          VALUES ($1, $2, $3, 'FakeSellerOne', '12345', 'main', '43', NULL, 1, 1,
-                 $4, decode(repeat('71', 32), 'hex'), $5, timestamptz '2099-01-01T00:00:00Z',
+                 $4, $7, $5, timestamptz '2099-01-01T00:00:00Z',
                  'active', $6, NULL, NULL)",
     )
     .bind(reservation_id)
@@ -523,6 +524,7 @@ async fn seed_second_listing(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
     .bind(parse_uuid(SESSION))
     .bind(at(ACCEPTED))
     .bind(register_id)
+    .bind(code_digest(SECOND_CODE_SEED).as_bytes().to_vec())
     .run(&mut *transaction, "写入第二件预约")
     .await;
     sqlx::query(
@@ -541,7 +543,7 @@ async fn seed_second_listing(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
              mailbox_key, quarantine_id, quarantine_version, observed_at, parser_version,
              evidence_ref, subject_digest, body_digest, manifest_digest, sender, recipient,
              returnable, takeable, credits, cod, raw_count, manifest, derived_facts,
-             season_window_id)
+             season_window_id, body_code_digests)
          VALUES ($1, '12345', 'main', '555', 'obs-two-items', $2, 'fake-mailbox', NULL, NULL,
                  timestamptz '2026-01-01T05:00:00Z', 'parser-v1', NULL,
                  decode(repeat('72', 32), 'hex'), decode(repeat('73', 32), 'hex'),
@@ -563,10 +565,11 @@ async fn seed_second_listing(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
                                \"history_ok\":true},
                               {\"ordinal\":2,\"world\":\"main\",\"tradeable\":true,
                                \"history_ok\":true}]}'::jsonb,
-                 NULL)",
+                 NULL, $3)",
     )
     .bind(observation_id)
     .bind(parse_uuid(SESSION))
+    .bind(body_codes(&[CODE_SEED, SECOND_CODE_SEED]).to_concat())
     .run(&mut *transaction, "写入两件观察")
     .await;
     sqlx::query(
@@ -614,7 +617,9 @@ async fn postgres_take_proof_applies_all_positions_once_for_two_listings() {
             .expect("装备"),
         expires_at: at("2099-01-01T00:00:00Z"),
         state: auction_domain::consignment::deposit::ReservationState::Active,
+        token_digest: code_digest(SECOND_CODE_SEED),
     });
+    decide.facts.observation.body_codes = Some(body_codes(&[CODE_SEED, SECOND_CODE_SEED]));
     let mut second_matched = match &decide.decision {
         auction_domain::consignment::deposit::EnvelopeDecision::Accept(items) => items[0].clone(),
         _ => panic!("夹具应为接受"),

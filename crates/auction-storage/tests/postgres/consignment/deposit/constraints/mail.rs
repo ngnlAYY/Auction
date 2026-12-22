@@ -136,6 +136,7 @@ pub fn cases() -> Vec<Case> {
 ("c4_observation_digest_ck", "subject_digest=decode('11', 'hex')"),
 ("c4_observation_quarantine_ck", "quarantine_version=0"),
 ("c4_observation_amount_ck", "raw_count=0"),
+("c4_observation_body_codes_ck", "body_code_digests=decode('11', 'hex')"),
 ("c4_observation_manifest_ck", "manifest='[{\"ordinal\":0,\"kind\":\"equipment\"}]'::jsonb"),
 ("c4_observation_derived_ck", "derived_facts='{}'::jsonb"),
 ("c4_observation_season_shape_ck", "season_window_id='8d000000-0000-0000-0000-000000000001'"),

@@ -6,9 +6,9 @@ use auction_application::settlement::{
     parse_returned_settlement_body, system_returned_settlement_obligation_id,
 };
 use auction_domain::consignment::{
-    EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation, LegacyAuctionOwner,
-    LegacyReturnEvidence, MAX_OBSERVED_NAME_BYTES, MAX_OBSERVED_RAW_EID_BYTES, SenderIdentity,
-    is_consign_subject, is_system_rts, valid_observation_text,
+    BodyTokenDigests, EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation,
+    LegacyAuctionOwner, LegacyReturnEvidence, MAX_OBSERVED_NAME_BYTES, MAX_OBSERVED_RAW_EID_BYTES,
+    SenderIdentity, is_consign_subject, is_system_rts, valid_observation_text,
 };
 use sha2::{Digest, Sha256};
 
@@ -183,6 +183,8 @@ impl ConsignmentDetailObservation {
             takeable,
             system_rts,
             legacy_auction_owner,
+            // 只携带整体通过严格解析的预约码摘要；读不出或不合规为 None。
+            body_codes: BodyTokenDigests::from_body(self.body.as_bytes()),
             items: self
                 .items
                 .iter()

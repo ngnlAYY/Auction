@@ -155,6 +155,10 @@ fn matched_items(facts: &LockedEnvelopeFacts) -> EnvelopeMatch {
     }) {
         return EnvelopeMatch::NotAcceptable;
     }
+    // 早于取得就绪门：错码信不得以“等能力就绪”的名义留在可解除接受的隔离里。
+    if !codes_match(facts) {
+        return EnvelopeMatch::NotAcceptable;
+    }
     let mut matched = Vec::with_capacity(observation.items.len());
     let mut used_reservations = std::collections::HashSet::new();
     for item in &observation.items {
@@ -199,6 +203,13 @@ fn matched_items(facts: &LockedEnvelopeFacts) -> EnvelopeMatch {
     EnvelopeMatch::Accepted(matched)
 }
 
+/// 正文预约码与本封匹配的预约恰好一一对应。
+fn codes_match(facts: &LockedEnvelopeFacts) -> bool {
+    facts.observation.body_codes.as_ref().is_some_and(|codes| {
+        codes.matches_exactly(facts.reservations.iter().map(|reservation| reservation.token_digest))
+    })
+}
+
 fn return_items(facts: &LockedEnvelopeFacts, amounts_zero: bool) -> Vec<ReturnItem> {
     let observation = &facts.observation;
     let key = facts.mail_key.as_ref();
@@ -229,6 +240,10 @@ fn return_items(facts: &LockedEnvelopeFacts, amounts_zero: bool) -> Vec<ReturnIt
                     ReturnItemReason::ReservationNotActive
                 } else if reservation.expires_at <= facts.now {
                     ReturnItemReason::ReservationExpired
+                } else if observation.body_codes.is_none() {
+                    ReturnItemReason::ReservationBodyInvalid
+                } else if !codes_match(facts) {
+                    ReturnItemReason::ReservationCodeMismatch
                 } else {
                     ReturnItemReason::ReservationCountMismatch
                 }

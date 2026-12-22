@@ -1,5 +1,8 @@
 //! 寄售收件图的最小合法夹具：固定 ID、单顶层事务、可替换的单条事实。
 
+use auction_domain::consignment::deposit::{
+    BodyTokenDigests, ReservationToken, TokenDigest, format_token, token_digest,
+};
 use auction_time::Timestamp;
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
@@ -56,6 +59,38 @@ pub const LATER: &str = "2026-01-01T01:00:00Z";
 pub const ISSUED: &str = "2026-01-01T02:00:00Z";
 pub const ACCEPTED: &str = "2026-01-01T03:00:00Z";
 pub const END: &str = "2026-01-02T00:00:00Z";
+
+/// 首个预约与收件观察共用的预约码种子；预约摘要与正文摘要都由它派生。
+pub const CODE_SEED: u8 = 0x55;
+/// 第二件预约的预约码种子。
+pub const SECOND_CODE_SEED: u8 = 0x71;
+
+pub fn code_digest(seed: u8) -> TokenDigest {
+    token_digest(&ReservationToken::from_entropy([seed; 32]))
+}
+
+/// 按种子逐行写出正文并经严格解析得到摘要集合。
+pub fn body_codes(seeds: &[u8]) -> BodyTokenDigests {
+    let lines: Vec<_> =
+        seeds.iter().map(|seed| format_token([*seed; 32]).as_str().to_owned()).collect();
+    BodyTokenDigests::from_body(lines.join("\n").as_bytes()).expect("夹具正文")
+}
+
+/// 与 [`body_codes`] 同值的 SQL 表达式：在库内由种子拼出规范预约码再取摘要。
+///
+/// 保留 `repeat('NN', 32)` 形式，复制合同图的夹具改写种子时预约与观察仍对应同一个码。
+pub fn codes_sql(seeds: &[u8]) -> String {
+    seeds
+        .iter()
+        .map(|seed| {
+            format!(
+                "sha256(convert_to('C1-' || rtrim(translate(encode(decode(\
+                 repeat('{seed:02x}', 32), 'hex'), 'base64'), '+/', '-_'), '='), 'UTF8'))"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" || ")
+}
 
 pub async fn execute(pool: &PgPool, sql: &str) -> Result<(), sqlx::Error> {
     let mut transaction = pool.begin().await?;
@@ -207,8 +242,9 @@ pub fn reservation_issued() -> String {
              season_window_id, generation, service_epoch, session_id, token_digest, issued_at,
              expires_at, state, last_command_id, retired_at, reason)
          VALUES ('{RESERVATION}', '{LISTING}', '{USER_1}', 'FakeSellerOne', '12345', 'main',
-                 '42', NULL, 1, 1, '{SESSION}', decode(repeat('55', 32), 'hex'),
-                 '{ISSUED}', '2026-01-01T12:00:00Z', 'active', '{ISSUE}', NULL, NULL);"
+                 '42', NULL, 1, 1, '{SESSION}', {codes},
+                 '{ISSUED}', '2026-01-01T12:00:00Z', 'active', '{ISSUE}', NULL, NULL);",
+        codes = codes_sql(&[CODE_SEED])
     )
 }
 
@@ -264,7 +300,7 @@ pub fn observation_and_asset() -> String {
              mailbox_key, quarantine_id, quarantine_version, observed_at, parser_version,
              evidence_ref, subject_digest, body_digest, manifest_digest, sender, recipient,
              returnable, takeable, credits, cod, raw_count, manifest, derived_facts,
-             season_window_id)
+             season_window_id, body_code_digests)
          VALUES ('{OBSERVATION}', '12345', 'main', '555', 'obs-1', '{SESSION}',
                  'fake-mailbox', NULL, NULL, '{ACCEPTED}', 'parser-v1', NULL,
                  decode(repeat('66', 32), 'hex'), decode(repeat('67', 32), 'hex'),
@@ -281,11 +317,12 @@ pub fn observation_and_asset() -> String {
                    \"asset_count\":1,
                    \"items\":[{{\"ordinal\":1,\"world\":\"main\",\"tradeable\":true,
                                \"history_ok\":true}}]}}'::jsonb,
-                 NULL);
+                 NULL, {codes});
          INSERT INTO public.consignment_custody_assets
             (equipment_id, world_id, canonical_eid, season_id, first_observation_id,
              auction_equipment_id)
-         VALUES ('{ASSET}', 'main', '42', NULL, '{OBSERVATION}', NULL);"
+         VALUES ('{ASSET}', 'main', '42', NULL, '{OBSERVATION}', NULL);",
+        codes = codes_sql(&[CODE_SEED])
     )
 }
 

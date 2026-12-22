@@ -19,8 +19,9 @@ use uuid::Uuid;
 
 use super::envelope_command::key;
 use super::support::{
-    ACCEPTED, ENVELOPE, LISTING, RESERVATION, SESSION, claim_fence, listing_awaiting_deposit,
-    mail_session, observation_and_asset, parse_uuid, reservation_issued, succeeds, users_and_key,
+    ACCEPTED, CODE_SEED, ENVELOPE, LISTING, RESERVATION, SESSION, claim_fence, codes_sql,
+    listing_awaiting_deposit, mail_session, observation_and_asset, parse_uuid, reservation_issued,
+    succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
 use crate::support::doubles::NoCrypto;
@@ -82,7 +83,7 @@ fn observation_variants() -> String {
              mailbox_key, quarantine_id, quarantine_version, observed_at, parser_version,
              evidence_ref, subject_digest, body_digest, manifest_digest, sender, recipient,
              returnable, takeable, credits, cod, raw_count, manifest, derived_facts,
-             season_window_id)
+             season_window_id, body_code_digests)
          VALUES ('{RETURN_OBSERVATION}', '12345', 'main', '555', 'obs-return', '{SESSION}',
                  'fake-mailbox', NULL, NULL, '{ACCEPTED}', 'parser-v1', NULL,
                  decode(repeat('66', 32), 'hex'), decode(repeat('67', 32), 'hex'),
@@ -99,13 +100,13 @@ fn observation_variants() -> String {
                    \"asset_count\":1,
                    \"items\":[{{\"ordinal\":1,\"world\":\"main\",\"tradeable\":false,
                                \"history_ok\":true}}]}}'::jsonb,
-                 NULL);
+                 NULL, {codes});
          INSERT INTO public.mail_envelope_observations
             (id, bot_uid, world_id, external_mid, remote_observation_id, session_id,
              mailbox_key, quarantine_id, quarantine_version, observed_at, parser_version,
              evidence_ref, subject_digest, body_digest, manifest_digest, sender, recipient,
              returnable, takeable, credits, cod, raw_count, manifest, derived_facts,
-             season_window_id)
+             season_window_id, body_code_digests)
          VALUES ('{QUARANTINE_OBSERVATION}', '12345', 'main', '555', 'obs-quarantine',
                  '{SESSION}', 'fake-mailbox', NULL, NULL, '{ACCEPTED}', 'parser-v1', NULL,
                  decode(repeat('66', 32), 'hex'), decode(repeat('67', 32), 'hex'),
@@ -122,7 +123,8 @@ fn observation_variants() -> String {
                    \"asset_count\":1,
                    \"items\":[{{\"ordinal\":1,\"world\":\"main\",\"tradeable\":true,
                                \"history_ok\":true}}]}}'::jsonb,
-                 NULL);"
+                 NULL, {codes});",
+        codes = codes_sql(&[CODE_SEED])
     )
 }
 
@@ -412,6 +414,7 @@ async fn postgres_decide_archive_empty_has_zero_work() {
     command.facts.observation.parser_version = "parser-empty".to_owned();
     command.facts.observation.asset_count = Some(0);
     command.facts.observation.items.clear();
+    command.facts.observation.body_codes = None;
     command.facts.observation.takeable = Some(false);
     command.decision = EnvelopeDecision::ArchiveEmpty;
     let repository = repository(&database).await;

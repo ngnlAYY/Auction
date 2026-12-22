@@ -419,11 +419,11 @@ async fn seed_isekai_observation(pool: &PgPool) {
              mailbox_key, quarantine_id, quarantine_version, observed_at, parser_version,
              evidence_ref, subject_digest, body_digest, manifest_digest, sender, recipient,
              returnable, takeable, credits, cod, raw_count, manifest, derived_facts,
-             season_window_id)
+             season_window_id, body_code_digests)
          SELECT $1, '12345', 'isekai', $2, 'isekai-quarantine', $3, 'isekai-mailbox',
                 NULL, NULL, observed_at, parser_version, evidence_ref, subject_digest,
                 body_digest, manifest_digest, sender, recipient, returnable, takeable,
-                credits, cod, raw_count, manifest, derived_facts, NULL
+                credits, cod, raw_count, manifest, derived_facts, NULL, body_code_digests
          FROM public.mail_envelope_observations
          WHERE id = $4",
     )

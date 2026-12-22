@@ -29,8 +29,8 @@ use uuid::Uuid;
 
 use super::support::parse_uuid;
 use crate::consignment::deposit::support::{
-    SESSION, USER_1, listing_awaiting_deposit, mail_session, reservation_issued, succeeds,
-    users_and_key,
+    CODE_SEED, SESSION, USER_1, body_codes, listing_awaiting_deposit, mail_session,
+    reservation_issued, succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
 use crate::support::doubles::{FixedClock, FixedSealer};
@@ -259,6 +259,7 @@ fn observation(observation_id: Uuid, mid: &str) -> EnvelopeObservation {
         takeable: Some(true),
         system_rts: false,
         legacy_auction_owner: None,
+        body_codes: Some(body_codes(&[CODE_SEED])),
         items: vec![EnvelopeItemObservation {
             ordinal: 1,
             kind: EnvelopeItemKind::Equipment,

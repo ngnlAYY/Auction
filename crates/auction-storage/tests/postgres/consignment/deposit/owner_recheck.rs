@@ -110,6 +110,7 @@ fn observation(
         takeable: Some(false),
         system_rts: true,
         legacy_auction_owner: None,
+        body_codes: None,
         items,
     }
 }

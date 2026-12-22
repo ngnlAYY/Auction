@@ -26,8 +26,8 @@ use uuid::Uuid;
 
 use super::support::parse_uuid;
 use crate::consignment::deposit::support::{
-    CREDENTIAL, ENVELOPE, LATER, RESERVATION, SESSION, USER_1, listing_awaiting_deposit,
-    mail_session, reservation_issued, succeeds, users_and_key,
+    CODE_SEED, CREDENTIAL, ENVELOPE, LATER, RESERVATION, SESSION, USER_1, body_codes, code_digest,
+    listing_awaiting_deposit, mail_session, reservation_issued, succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
 use crate::support::query_ext::FetchExt;
@@ -72,6 +72,7 @@ fn observation(binding: &MailAccountEvidenceBinding) -> EnvelopeObservation {
         takeable: Some(true),
         system_rts: false,
         legacy_auction_owner: None,
+        body_codes: Some(body_codes(&[CODE_SEED])),
         items: vec![EnvelopeItemObservation {
             ordinal: 1,
             kind: EnvelopeItemKind::Equipment,
@@ -284,6 +285,11 @@ async fn postgres_ingress_accept_records_observed_recipient() {
     assert_eq!(receipt.disposition, ReceiptDisposition::Accepted);
     let facts = committed_facts(pool).await;
     assert_eq!(facts, ("take".to_owned(), RECIPIENT.to_owned(), Some(MID.to_owned())));
+    let stored: Vec<u8> =
+        sqlx::query_scalar("SELECT body_code_digests FROM public.mail_envelope_observations")
+            .one(pool, "读取写入的正文摘要")
+            .await;
+    assert_eq!(stored, code_digest(CODE_SEED).as_bytes());
 }
 
 /// 反例：候选读不出收件人时 Return 仍由存储层失败关闭（不写空串、不改走别的决定）。
