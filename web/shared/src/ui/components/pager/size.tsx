@@ -60,7 +60,7 @@ export function PageSizePicker(props: PageSizePickerProps): JSX.Element {
   return (
     <>
       <label class="ui-pager__size">
-        <span class="ui-pager__sr-only">{props.label}</span>
+        <span class="ui-sr-only">{props.label}</span>
         <select
           class="ui-pager__select"
           name="page_size"
@@ -125,7 +125,7 @@ export function PageSizePicker(props: PageSizePickerProps): JSX.Element {
             }
           }}
         >
-          <span id={hintId} class="ui-pager__sr-only">
+          <span id={hintId} class="ui-sr-only">
             {props.invalidLabel}
           </span>
           <label class="ui-pager__label">

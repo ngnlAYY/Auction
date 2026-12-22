@@ -152,7 +152,7 @@ export function PendingCommandNotices(props: { readonly host: PendingCommandHost
   };
   return (
     <>
-      <p class="admin-command-notices__status" role="status" aria-atomic="true">
+      <p class="admin-command-notices__status ui-sr-only" role="status" aria-atomic="true">
         {t("admin-pending-announcement", { count: count(), retrying: retrying() })}
       </p>
       <Show when={count() > 0}>
@@ -269,7 +269,7 @@ function CommandReceipts(props: { readonly host: PendingCommandHost }): JSX.Elem
   return (
     <>
       <div
-        class="admin-command-notices__status"
+        class="admin-command-notices__status ui-sr-only"
         role="status"
         aria-atomic="false"
         aria-relevant="additions text"

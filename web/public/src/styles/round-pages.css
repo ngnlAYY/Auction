@@ -39,7 +39,7 @@
     }
   }
 
-  /* “筛选条件”里的世界：独占一行，按钮连成一组，高度与同面板的输入框一致。 */
+  /* “筛选条件”里的世界：独占一行；分段按钮外观由共享 ui-segmented 提供。 */
   .public-history-page .public-history-filter-world {
     grid-column: 1 / -1;
   }
@@ -47,46 +47,6 @@
   .public-history-page .public-history-world-options {
     display: flex;
     flex-wrap: wrap;
-  }
-
-  .public-history-page .public-history-world-options .public-auction-filter__tab {
-    min-block-size: var(--size-control-compact);
-    margin: 0 0 0 calc(-1 * var(--border-width));
-    padding: 0 var(--space-3);
-    border: var(--border-width) solid var(--color-border-control);
-    border-radius: 0;
-    background: var(--color-surface-raised);
-    color: var(--color-text);
-    font-size: var(--text-sm);
-    font-weight: initial;
-    white-space: nowrap;
-  }
-
-  .public-history-page .public-history-world-options .public-auction-filter__tab:first-of-type {
-    margin-inline-start: 0;
-    border-start-start-radius: var(--radius-control);
-    border-end-start-radius: var(--radius-control);
-  }
-
-  .public-history-page .public-history-world-options .public-auction-filter__tab:last-of-type {
-    border-start-end-radius: var(--radius-control);
-    border-end-end-radius: var(--radius-control);
-  }
-
-  .public-history-page
-    .public-history-world-options
-    .public-auction-filter__tab[aria-pressed="true"] {
-    position: relative;
-    z-index: 1;
-    border-color: var(--color-accent);
-    background-color: var(--color-accent);
-    color: var(--color-accent-contrast);
-    font-weight: var(--font-weight-semibold);
-  }
-
-  /* 已关闭的世界只在地址正指向它时出现，不可点。 */
-  .public-history-page .public-history-world-options .public-auction-filter__tab:disabled {
-    cursor: default;
   }
 
   @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
@@ -191,16 +151,6 @@
       background-size:
         0.75rem 0.75rem,
         0.375rem 0.375rem;
-    }
-  }
-
-  /* 强制颜色下选中的分段选项不能只靠字重区分：用系统高亮色填充；叠写 :root 提高优先级，压过各页面自己的强调色规则。 */
-  @media (forced-colors: active) {
-    :root:root:root .public-auction-filter__tab[aria-pressed="true"] {
-      border-color: Highlight;
-      background-color: Highlight;
-      color: HighlightText;
-      forced-color-adjust: none;
     }
   }
 }

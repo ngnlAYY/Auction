@@ -98,11 +98,6 @@
     color: var(--color-text-muted);
   }
 
-  /* 行标记：首格内侧一条强调线，forced-colors 下改用系统色边框。 */
-  .ui-table__row--mark > :first-child {
-    box-shadow: inset var(--accent-bar-width) 0 0 var(--color-accent);
-  }
-
   /* 排序按钮：aria-sort 激活时用强调色，箭头由边框三角绘制。 */
   .ui-table__sort {
     display: inline-flex;
@@ -144,13 +139,6 @@
   @media (hover: hover) {
     .ui-table > tbody > tr:hover > :is(td, th) {
       background: var(--table-row-hover);
-    }
-  }
-
-  @media (forced-colors: active) {
-    .ui-table__row--mark > :first-child {
-      border-inline-start: var(--accent-bar-width) solid Highlight;
-      box-shadow: none;
     }
   }
 
@@ -374,26 +362,6 @@
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
       gap: var(--space-2);
-    }
-
-    /* 右上角的图标按钮：命中区为 --size-target 方形，标题让出位置。 */
-    .ui-card-table > tbody > tr > .ui-card-table__corner {
-      position: absolute;
-      inset-block-start: 0;
-      inset-inline-end: 0;
-      place-items: center;
-      min-inline-size: var(--size-target);
-      min-block-size: var(--size-target);
-    }
-
-    .ui-card-table > tbody > tr > .ui-card-table__corner::before {
-      display: none;
-    }
-
-    @supports selector(:has(*)) {
-      .ui-card-table > tbody > tr:has(> .ui-card-table__corner) > .ui-card-table__title {
-        padding-inline-end: var(--size-target);
-      }
     }
 
     /* 弹窗宿主行只承载对话框：不套卡片外框，也不显示标签。 */

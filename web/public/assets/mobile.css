@@ -42,8 +42,7 @@
     min-inline-size: 0;
   }
 
-  /* 两个原生选择器与等级输入占满控件列和按钮列，外观一致。 */
-  .public-catalog-category-picker select,
+  /* 等级输入占满控件列和按钮列。 */
   .public-catalog-level-filter__maximum > input {
     grid-column: 2 / -1;
     inline-size: 100%;
@@ -56,15 +55,6 @@
     background-color: var(--color-surface-raised);
     font: inherit;
     font-size: 1rem;
-  }
-
-  .public-catalog-category-picker select {
-    padding-inline-end: 1.75rem;
-  }
-
-  .public-catalog-category-picker select:focus-visible {
-    outline: 2px solid var(--color-accent);
-    outline-offset: 2px;
   }
 
   /* 等级输入的错误提示紧跟输入行并与控件列对齐。order 只调整视觉行序：提示不可聚焦，
@@ -88,19 +78,11 @@
     justify-self: end;
   }
 
-  /* 类型栏：选择器只占控件列，列设置的图标按钮在右端同一行。 */
-  .public-auction-type-toolbar .public-catalog-category-picker select {
-    grid-column: 2;
-  }
-
+  /* 类型栏：列设置的图标按钮在右端同一行。 */
   .public-auction-type-toolbar .ui-columns-menu {
     grid-column: 3;
     margin-inline-start: 0;
   }
-
-  /* 手机详情抽屉占满整宽，保留与桌面一致的顶部关闭入口。 */
-
-  /* 抽屉占满整宽时旁边没有空位：提示条停在抽屉底部操作区（原因说明 + 两行触控按钮）上方。 */
 
   /* 账户页分区导航：单行横向滚动的标签，滚动捕捉到标签起点，命中高度 44px。 */
   .public-account-chips.public-mobile {
@@ -201,19 +183,15 @@
     grid-column: 1 / -1;
   }
 
-  /* 工具栏末尾固定是 .ui-pager__sr-only 播报区，输入框永远不是 :last-child；
-     只有没有“清除”按钮时（按钮紧跟输入框）搜索框才独占整行。包在 @supports 里，
-     不支持 :has() 的浏览器保留上面不受影响的标签与错误跨列规则。 */
+  /* 清除按钮与错误提示按需出现，不能靠 :last-child 判断；只有没有“清除”按钮时
+     （按钮紧跟输入框）搜索框才独占整行。包在 @supports 里，不支持 :has() 的浏览器
+     保留上面不受影响的标签与错误跨列规则。 */
   @supports selector(:has(*)) {
     .public-auction-bid-log-toolbar input[type="search"]:not(:has(+ button)),
     .public-fulfillment__toolbar input[type="search"]:not(:has(+ button)) {
       grid-column: 1 / -1;
     }
   }
-
-  /* 手机导航开关显示为 44px 方形图标；按钮文字保留为可访问名称，仅以字号 0 视觉隐藏。 */
-
-  /* 第一条声明是不支持替代文本语法时的回退；第二条把生成图标对读屏隐藏，避免与按钮名称重复。 */
 
   .public-shell__nav {
     display: none;
@@ -240,15 +218,6 @@
   .public-auction-filter__label {
     flex-basis: 100%;
   }
-
-  .public-auction-filter__tab {
-    min-block-size: var(--size-target);
-    max-inline-size: 100%;
-    overflow-wrap: anywhere;
-  }
-
-  /* 卡片布局里行状态画在整张卡片（行）上：单元格不各自着色，“已标记”的色条贴着卡片左缘，
-     “领先”是整张卡片的底色。 */
 
   /* 卡片操作：查看、出价、标记是三个等宽的带边框按钮，顺序与桌面的三个槽位一致；
      整表只有查看入口（预览、已结算）时它独占整行。槽位与命中尺寸分别由 public.css 和下方触控规则决定。 */
@@ -555,6 +524,15 @@
     gap: var(--space-2);
   }
 
+  /* 屏外卡片跳过布局与绘制，长列表只为可见卡片付费；auto 让渲染过的卡片沿用实测高度，
+     首次占位按常见卡片高度估计。只用于卡片布局：表格行不接受尺寸包含。 */
+  @supports (content-visibility: auto) {
+    .public-shell table.public-auction-catalog__table > tbody > tr {
+      content-visibility: auto;
+      contain-intrinsic-block-size: auto 18rem;
+    }
+  }
+
   .public-shell table.public-auction-catalog__table > tbody > tr > :is(:first-child, .public-auction-catalog__name, .public-auction-catalog__actions, .public-auction-catalog__status)::before {
     content: none;
   }
@@ -612,8 +590,6 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-
-  /* 卡片已有字段宽度，长名称、时间及金额可折行；完整值提示和原生链接保持可用。 */
 
   /* 卡头：场次号作标题居左，展开按钮居右同一行；按钮的伪元素铺满卡头，整行都是命中区。
      场次号单元格与 toggle 单元格同占第一行，场次号不接收指针以便点击落到按钮上。 */
@@ -697,8 +673,7 @@
 
 /* 触控设备沿用原生链接、选择器和表单；命中区域独立于桌面的紧凑视觉密度。 */
 @media screen and (pointer: coarse), screen and (max-width: 48rem) {
-  .public-auction-view-switch__options a,
-  .public-account-login-cta {
+  .public-auction-view-switch__options a {
     display: inline-flex;
     align-items: center;
     min-block-size: var(--size-target);
@@ -813,8 +788,6 @@
     grid-template-columns: var(--size-target);
   }
 
-  /* 手机顶栏只显示场次；没有自带标题的页面（服务状态、往期拍卖）用这个标题显示页面名。 */
-
   /* 登录页标题与设置页一致：左对齐，表单随内容区铺满。 */
   .public-account-login-page > h1 {
     text-align: start;
@@ -844,8 +817,6 @@
     min-block-size: var(--size-target);
   }
 }
-
-/* 窄屏提示条横向铺满，与内容左右留出相同边距。 */
 
 /* ===== 控制台外壳内的 Public 专属规则 ===== */
 @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
@@ -919,8 +890,6 @@
     inline-size: auto;
     max-inline-size: none;
   }
-
-  /* 第一行右端空间有限，刷新失败提示收窄，避免向左溢出视口。 */
 
   /* 手机与桌面一样把分组/等级与类型合并为一张筛选面板，只收紧左右内距；
      面板与第一张拍品卡片之间留出与卡片间距相同的空隙。 */

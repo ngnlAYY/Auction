@@ -1,5 +1,5 @@
 /*
- * layout.css —— 共享版式原语：页面根、页头、面板、分区、键值、指标、工具条、页内标签页、折叠块与文档排版。
+ * layout.css —— 共享版式原语：页面根、页头、面板、分区、键值、指标、工具条、页内标签页与折叠块。
  *
  * 层序声明与 base.css 逐字一致；规则写在 foundation 层（卡片表等手机规则写在 mobile 层），
  * 加载顺序 base → controls → layout → data-display → feedback → surface → console。
@@ -16,10 +16,6 @@
     min-inline-size: 0;
   }
 
-  .ui-page--tight {
-    gap: var(--page-gap-tight);
-  }
-
   /* 窄页左对齐，不居中；不设全局最大宽度。 */
   .ui-page--narrow {
     max-inline-size: var(--measure-narrow);
@@ -27,10 +23,6 @@
 
   .ui-page--form {
     max-inline-size: var(--measure-form);
-  }
-
-  .ui-page--prose {
-    max-inline-size: var(--measure-prose);
   }
 
   /* ===== ui-page-header：返回链接、标题行、导语 ===== */
@@ -122,23 +114,12 @@
     box-shadow: none;
   }
 
-  /* 表格容器：内边距交给表格自身，裁切圆角但不创建滚动容器。 */
-  .ui-panel--flush {
-    gap: 0;
-    padding: 0;
-    overflow: clip;
-  }
-
   .ui-panel--status-ok {
     border-inline-start: var(--accent-bar-width) solid var(--color-success);
   }
 
   .ui-panel--status-warn {
     border-inline-start: var(--accent-bar-width) solid var(--color-warning);
-  }
-
-  .ui-panel--status-error {
-    border-inline-start: var(--accent-bar-width) solid var(--color-danger);
   }
 
   .ui-panel__header {
@@ -163,25 +144,12 @@
     font-size: var(--text-sm);
   }
 
-  .ui-panel__footer {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-2);
-  }
-
   /* ===== ui-section：无框分区，纯文档与说明用 ===== */
   .ui-section {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
     min-inline-size: 0;
-  }
-
-  .ui-section--divided {
-    padding-block-start: var(--space-4);
-    border-block-start: var(--border-width) solid var(--color-border);
   }
 
   /* ===== ui-kv：键值列表（dl > div.ui-kv__row > dt + dd） ===== */
@@ -252,8 +220,7 @@
     background: var(--color-surface-raised);
   }
 
-  .ui-stat__label,
-  .ui-stat__hint {
+  .ui-stat__label {
     margin: 0;
     color: var(--color-text-muted);
     font-size: var(--text-xs);
@@ -274,18 +241,6 @@
     border: var(--border-width) solid var(--color-border);
     background: var(--color-surface);
     box-shadow: var(--shadow-1);
-  }
-
-  .ui-stat--ok {
-    border-inline-start: var(--accent-bar-width) solid var(--color-success);
-  }
-
-  .ui-stat--warn {
-    border-inline-start: var(--accent-bar-width) solid var(--color-warning);
-  }
-
-  .ui-stat--error {
-    border-inline-start: var(--accent-bar-width) solid var(--color-danger);
   }
 
   /* ===== ui-toolbar：筛选与操作条；筛选项不少于 3 个或带高级折叠时用 --card ===== */
@@ -442,32 +397,5 @@
 
   .ui-disclosure--link[open] > .ui-disclosure__summary {
     margin-block-end: var(--space-2);
-  }
-
-  /* ===== 文档排版：Public 规则页与 Admin 预览共用 ===== */
-  .shared-markdown--document {
-    max-inline-size: var(--measure-prose);
-    line-height: 1.75;
-  }
-
-  .shared-markdown--document h2 {
-    margin-block: var(--space-6) var(--space-3);
-    padding-block-start: var(--space-4);
-    border-block-start: var(--border-width) solid var(--color-border);
-    font-size: var(--text-section-title);
-    font-weight: var(--font-weight-strong);
-  }
-
-  .shared-markdown--document > h2:first-child {
-    margin-block-start: 0;
-    padding-block-start: 0;
-    border-block-start: 0;
-  }
-
-  /* 强调色 h3 只保留在文档里。 */
-  .shared-markdown--document h3 {
-    color: var(--color-accent);
-    font-size: var(--text-subsection-title);
-    font-weight: var(--font-weight-strong);
   }
 }

@@ -469,7 +469,7 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
               </button>
             </div>
           </div>
-          <p id={NAME_HINT_ID} class="public-consignment-search__hint">
+          <p id={NAME_HINT_ID} class="public-consignment-search__hint ui-sr-only">
             {t("history-filter-name-hint")}
           </p>
           <Show when={nameInvalid() || props.rejected !== null}>

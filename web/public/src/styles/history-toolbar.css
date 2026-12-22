@@ -42,16 +42,6 @@
     min-inline-size: 8rem;
   }
 
-  .public-history-page .public-history-name-hint {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    margin: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
   /* 已应用的筛选条件标签条：单行折行胶囊，支持逐项点击移除或一键清空。 */
   .public-history-page .public-history-filters > .public-history-active-filters {
     flex: 1 0 100%;

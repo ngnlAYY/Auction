@@ -31,13 +31,17 @@
       display: none;
     }
 
-    /* 连接状态只留圆点；文字仍是状态的可访问名称，视觉上收起以给场次信息让位。 */
-    .public-console .console-ticker .public-shell__connection .console-status__label {
+    /* 连接状态只留圆点；文字仍是状态的可访问名称，视觉上收起以给场次信息让位。
+       倒计时标签（“剩余”“距开始”）在桌面单独占一格；两行栅格里没有它的位置，
+       同样只做视觉隐藏，仍留在可访问树里，读屏才能区分“剩余”与“距开始”。 */
+    .public-console .console-ticker .public-shell__connection .console-status__label,
+    .public-console .console-ticker .console-ticker__label {
       position: absolute;
       inline-size: 1px;
       block-size: 1px;
       margin: -1px;
       padding: 0;
+      border: 0;
       overflow: hidden;
       clip-path: inset(50%);
       white-space: nowrap;
@@ -61,8 +65,6 @@
       inset: -0.125rem;
       content: "";
     }
-
-    /* 三条横线用背景画出，中间一条略短；展开后换成关闭符号。 */
 
     /* 品牌名不显示；场次信息的各项直接成为顶栏栅格的子项，按行列摆放。 */
     .public-console .console-ticker .console-ticker__brand {
@@ -125,20 +127,6 @@
       font-size: 0.6875rem;
       font-weight: var(--font-weight-semibold);
       line-height: 1.5;
-      white-space: nowrap;
-    }
-
-    /* 倒计时标签（“剩余”“距开始”）在桌面单独占一格；两行栅格里没有它的位置，
-       只做视觉隐藏，仍留在可访问树里，读屏才能区分“剩余”与“距开始”。 */
-    .public-console .console-ticker .console-ticker__label {
-      position: absolute;
-      inline-size: 1px;
-      block-size: 1px;
-      margin: -1px;
-      padding: 0;
-      border: 0;
-      overflow: hidden;
-      clip-path: inset(50%);
       white-space: nowrap;
     }
 
@@ -247,8 +235,6 @@
       box-shadow: none;
       gap: var(--space-1) var(--space-2);
     }
-
-    /* 菜单按桌面侧栏分组：每组一行小标题，组内两列；末组没有标题，放“我的信息”与设置。 */
   }
 
   /* 368px 以下（含 360 与 320）第一行放不下“场次名 / 世界名”：整段隐藏世界名（世界仍在页面内的世界分段里），保留“拍卖 #编号”不被省略；登录按钮收紧内边距。 */
@@ -295,6 +281,4 @@
       display: none;
     }
   }
-
-  /* 强制颜色会移除闭合图标的渐变，沿用系统按钮文字色显示三条横线。 */
 }

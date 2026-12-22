@@ -11,8 +11,6 @@
     min-width: 0;
   }
 
-  .public-consignment-catalog__actions,
-  .public-consignment-detail__header,
   .public-consignment-listing__header {
     display: flex;
     flex-wrap: wrap;
@@ -36,10 +34,6 @@
 
   .public-consignment-account__row > a:last-child:not(:first-child) {
     margin-inline-start: auto;
-  }
-
-  .public-consignment-filter__toggle {
-    border-color: var(--color-border-control);
   }
 
   .public-consignment-sort {
@@ -79,15 +73,6 @@
   .public-consignment-search__clear {
     position: absolute;
     inset-inline-end: var(--space-1);
-  }
-
-  .public-consignment-search__hint {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   /* 结果统计与已激活筛选标签条：独立于 history-toolbar.css 自包含绘制胶囊与重置按钮。 */
@@ -897,10 +882,7 @@
   }
 
   .public-consignment-offers__meta,
-  .public-consignment-offers__decision,
-  .public-consignment-offers__empty,
-  .public-consignment-comments__empty,
-  .public-consignment-notify__global {
+  .public-consignment-offers__decision {
     margin: 0;
     color: var(--color-text-muted);
     font-size: var(--text-sm);
@@ -1014,7 +996,7 @@
   }
 
   /* 非触控布局（桌面，以及 48–64rem 的缩小桌面窗口）：每个筛选组（标签加控件）是不可拆分的单元，
-     宽度不够时整组换到下一行，组间留 --space-5 的列距；单个分段组本身比容器还宽时，标签留在行首、按钮在组内折行。
+     宽度不够时整组换到下一行，组间留 --space-5 的列距。
      这里没有桌面“一行塞满”的压缩间距，也没有按宽度切换的断点：排布只随内容与容器宽度连续变化。 */
   @media screen and (width > 48rem) and (not (pointer: coarse)), screen and (width > 64rem) {
     .public-consignment-catalog .public-auction-live :is(.public-auction-group-toolbar, .public-auction-type-toolbar) {
@@ -1052,7 +1034,6 @@
       white-space: nowrap;
     }
 
-    .public-consignment-catalog .public-auction-live .public-auction-filter__tab,
     .public-consignment-catalog .public-auction-live .public-auction-filter .ui-chip,
     .public-consignment-catalog .public-auction-live .public-auction-filter .ui-segmented__item {
       white-space: nowrap;
@@ -1182,13 +1163,6 @@
 
     .public-consignment-catalog .public-auction-live .public-world-filter .public-auction-filter__label {
       display: none;
-    }
-
-    .public-consignment-catalog .public-auction-live .public-world-filter .public-auction-filter__tab {
-      min-block-size: var(--size-target);
-      min-inline-size: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
 
     /* 已选条件单行横向滚动，“重置筛选”固定在行尾。 */

@@ -3,7 +3,7 @@
  *
  * 层序声明与 base.css 逐字一致；规则写在 foundation 层（触控断点的覆盖写在 mobile 层），
  * 加载顺序 base → controls → layout → data-display → feedback → surface → console。
- * 旧的 .ui-async-state / .ui-dialog 规则仍在 base.css 里，本文件同名选择器后加载，逐项覆盖其声明。
+ * 旧的 .ui-dialog 规则仍在 base.css 里，本文件同名选择器后加载，逐项覆盖其声明。
  */
 @layer foundation, surface, desktop, mobile, page;
 
@@ -253,9 +253,8 @@
     color: var(--color-text-muted);
   }
 
-  /* ===== ui-overlay-close：Dialog、Drawer 与原生投递弹窗共用的关闭键；ui-dialog__close 暂作别名 ===== */
-  .ui-overlay-close,
-  .ui-dialog__close {
+  /* ===== ui-overlay-close：Dialog、Drawer 与原生投递弹窗共用的关闭键 ===== */
+  .ui-overlay-close {
     display: inline-grid;
     flex: none;
     place-items: center;
@@ -284,40 +283,26 @@
     min-inline-size: 1.5rem;
   }
 
-  .ui-overlay-close:focus-visible,
-  .ui-dialog__close:focus-visible {
+  .ui-overlay-close:focus-visible {
     border-color: var(--color-accent);
     color: var(--color-accent);
   }
 
-  .ui-overlay-close:disabled,
-  .ui-dialog__close:disabled {
+  .ui-overlay-close:disabled {
     cursor: not-allowed;
     opacity: var(--opacity-disabled);
   }
 
   @media (hover: hover) {
-    .ui-overlay-close:hover:not(:disabled),
-    .ui-dialog__close:hover:not(:disabled) {
+    .ui-overlay-close:hover:not(:disabled) {
       border-color: var(--color-accent);
       color: var(--color-accent);
     }
   }
 
-  /* ===== Dialog 补充：宽版、正文与操作区 ===== */
+  /* ===== Dialog 补充：宽版与操作区 ===== */
   .ui-dialog__panel--wide {
     inline-size: min(40rem, 100%);
-  }
-
-  .ui-dialog__body {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    min-inline-size: 0;
-  }
-
-  .ui-dialog__body > :is(p, h3, ul, ol) {
-    margin: 0;
   }
 
   /* 操作区右对齐，主操作放在最后。 */
@@ -583,8 +568,7 @@
 /* 触控断点：关闭键与操作区回到触控目标，底部面板有入场。 */
 @layer mobile {
   @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
-    .ui-overlay-close,
-    .ui-dialog__close {
+    .ui-overlay-close {
       min-block-size: var(--size-target);
       min-inline-size: var(--size-target);
     }
