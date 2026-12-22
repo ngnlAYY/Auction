@@ -19,14 +19,11 @@ import type { AdminSessionHost } from "../../api/session";
 import {
   closeEditDraft,
   closeMatchingDraft,
-  DraftFeedback,
+  DraftDialogFooter,
   type DraftRead,
-  DraftRefreshButton,
   type DraftWriteFeedback,
-  draftReadIsReady,
-  draftReadRetryAfterClose,
-  draftReadVersionChanged,
   observeDraftWrite,
+  useDraftWriteState,
 } from "../auctions/editor";
 import { type PendingCommands, requirePendingCommands, setIfAlive } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
@@ -107,24 +104,15 @@ export function AdminLotEditDialog(props: AdminLotEditDialogProps): JSX.Element 
     <Show when={props.draft()}>
       {(edit) => {
         const entity = createValueMemo(() => `lot:${lotEditLotId(edit())}`);
-        const frozen = createValueMemo(() => owner.contains(entity()));
-        const busy = createValueMemo(() => owner.isBusy(entity()));
-        const conflict = createValueMemo(
-          () =>
-            !frozen() &&
-            (writeFeedback()?.staleWrite === true ||
-              draftReadVersionChanged(props.read, edit().base.stateVersion, props.latestVersion)),
-        );
-        const canSubmit = createValueMemo(
-          () =>
-            draftReadIsReady(props.read) &&
-            !frozen() &&
-            !conflict() &&
-            props.latestVersion === edit().base.stateVersion,
-        );
-        const retryAfterClose = createValueMemo(() =>
-          draftReadRetryAfterClose(props.read, conflict()),
-        );
+        const state = useDraftWriteState({
+          owner,
+          entity,
+          read: () => props.read,
+          openedVersion: () => edit().base.stateVersion,
+          latestVersion: () => props.latestVersion,
+          feedback: writeFeedback,
+        });
+        const { busy, blocked: frozen, conflict, canSubmit, retryAfterClose } = state;
         const reprice = createValueMemo(() => edit().kind === "reprice");
         const code = createValueMemo(() => edit().base.code);
         const priceInputId = createValueMemo(() => `price-${lotEditLotId(edit())}`);
@@ -217,49 +205,19 @@ export function AdminLotEditDialog(props: AdminLotEditDialogProps): JSX.Element 
                   }
                 />
               </Show>
-              <Show when={!frozen()}>
-                <DraftFeedback
-                  conflict={conflict()}
-                  read={props.read}
-                  failure={writeFeedback()?.displayCode ?? null}
-                />
-              </Show>
-              <div class="ui-dialog__actions">
-                <Show when={!conflict()}>
-                  <button
-                    class="ui-button"
-                    type="button"
-                    disabled={busy()}
-                    onClick={() => onClose()}
-                  >
-                    {t("admin-lots-action-cancel")}
-                  </button>
-                </Show>
-                <Show when={!frozen()}>
-                  <DraftRefreshButton
-                    read={props.read}
-                    conflict={conflict()}
-                    reload={props.reloadGeneration}
-                    onClose={onClose}
-                  />
-                </Show>
-                <Show when={!conflict() && (!frozen() || busy())}>
-                  <button
-                    class={{
-                      "ui-button ui-button--primary": reprice(),
-                      "ui-button ui-button--danger": !reprice(),
-                    }}
-                    type="submit"
-                    disabled={!canSubmit()}
-                  >
-                    {busy()
-                      ? t("admin-action-working")
-                      : reprice()
-                        ? t("admin-lots-reprice-save")
-                        : t("admin-lots-withdraw-confirm")}
-                  </button>
-                </Show>
-              </div>
+              <DraftDialogFooter
+                state={state}
+                read={props.read}
+                reload={props.reloadGeneration}
+                closeLabel={t("admin-lots-action-cancel")}
+                onClose={onClose}
+                submitClass={
+                  reprice() ? "ui-button ui-button--primary" : "ui-button ui-button--danger"
+                }
+                submitLabel={
+                  reprice() ? t("admin-lots-reprice-save") : t("admin-lots-withdraw-confirm")
+                }
+              />
             </form>
             <Show when={frozen() && !busy()}>
               <PendingCommandPanel owner={owner} />

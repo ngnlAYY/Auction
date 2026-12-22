@@ -61,44 +61,44 @@ export function RealtimeFailureTable(props: {
               {(row) => (
                 // 按业务 ID 固定 key，避免刷新/重排后行内本地状态错位绑定到另一行。
                 <tr class="admin-realtime__row">
-                  <td>
+                  <td data-label={t("realtime-failure-time")}>
                     <Time value={row().failure.failed_at} />
                   </td>
-                  <td class="admin-realtime__error">
+                  <td class="admin-realtime__error" data-label={t("realtime-failure-error")}>
                     <TruncatedText
                       display={row().failure.code}
                       size="wide"
                       value={row().errorDetail}
                     />
                   </td>
-                  <td>
+                  <td data-label={t("realtime-stream")}>
                     <TruncatedText value={row().failure.stream_key} />
                   </td>
-                  <td>
+                  <td data-label={t("realtime-consumer")}>
                     <TruncatedText value={row().failure.consumer_key} />
                   </td>
-                  <td>
+                  <td data-label={t("realtime-failure-event-id")}>
                     <TruncatedText
                       display={compactRealtimeId(row().failure.event_id)}
                       size="compact"
                       value={row().failure.event_id}
                     />
                   </td>
-                  <td>
+                  <td data-label={t("realtime-failure-id")}>
                     <TruncatedText
                       display={compactRealtimeId(row().failure.id)}
                       size="compact"
                       value={row().failure.id}
                     />
                   </td>
-                  <td>
+                  <td data-label={t("realtime-failure-state")}>
                     <span class={row().failure.resolved ? badgeClass("ok") : badgeClass("danger")}>
                       {row().failure.resolved
                         ? t("realtime-state-completed")
                         : t("realtime-state-dead-letter")}
                     </span>
                   </td>
-                  <td>
+                  <td class="ui-card-table__actions" data-label={t("catalog-actions")}>
                     <div class="admin-realtime__actions">
                       <Show when={!row().failure.resolved}>
                         <button

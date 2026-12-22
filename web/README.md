@@ -360,7 +360,7 @@ surface 专属规则只放在下列位置，且只用共享变量；新增这类
 | `web/admin/src/api/intake.ts`、`web/admin/src/surface/intake/validation.ts` | 手工录入的装备 JSON：同名属性重复出现时只校验最后一次出现的值（发出的正文只含最后一个值）。属性的 `base` 为负零时，浏览器没有 `JSON.rawJSON` 则按 `0` 发送，有则发送 `-0.0` |
 | `web/admin/src/surface/setup/host.ts` | 首次设置对数据库主机与站点 Origin 的预检使用浏览器的 URL 与 IDNA 实现，个别国际化域名的接受范围与后端 `url` 库不同（例如预先拒绝 `xn---bcher-4ya.example`）。最终校验以后端为准 |
 | `web/admin/src/surface/index.tsx`、`web/admin/src/surface/auth/redirect.ts` | 直接打开带片段的后台地址（如 `/#dashboard-deliveries-title`），或未登录时打开后完成登录：在目标挂载后滚到片段指向的位置。登录回跳的 `return` 地址会被规范化（去掉尾斜杠与裸 `?`） |
-| `web/admin/src/surface/realtime/filters.tsx` | 无效书签的错误提示里回显原始参数时，未分配码点是否转义取决于浏览器的 Unicode 版本，同一条书签在不同浏览器的提示文字可能不同 |
+| `web/admin/src/surface/realtime/filters/debug-escape.ts` | 无效书签的错误提示里回显原始参数时，未分配码点是否转义取决于浏览器的 Unicode 版本，同一条书签在不同浏览器的提示文字可能不同 |
 | Admin 的文本输入 | 输入里未配对的代理项（畸形 UTF-16，键盘输入与正常粘贴不会产生）：原样序列化，请求可能被服务端以 400 拒绝。首次设置表单例外，提交前替换为 U+FFFD |
 | `web/public/src/styles/mobile-topbar.css` | 手机顶栏改为两行应用栏：第一行是当前场次与所在世界（放不下时先截断世界名），第二行是状态标签与倒计时（倒计时不截断）；不显示品牌名；`48rem`–`64rem` 的触屏平板同走这一布局；菜单、刷新与会话入口命中区为 `--size-target`，语言与主题移到设置页，顶栏没有任何切换器；菜单与刷新是无边框图标 |
 | `web/public/src/styles/round-pages.css` | 出价记录与履约进度的场次区：场次下拉框就是场次标题；手机上去掉卡片，下拉框与搜索框共两行。成交历史页的“筛选条件”面板里，世界筛选（分段按钮）独占一行 |

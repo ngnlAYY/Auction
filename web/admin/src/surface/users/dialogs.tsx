@@ -2,11 +2,10 @@
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { unreachable } from "@auction/web-shared/result";
-import { DialogActions } from "@auction/web-shared/ui/components/dialog";
+import { ConfirmActions } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 
-import type { AdminUserStatusFilter } from "../../api/users";
 import type { KeyVisibility } from "../auth/session";
 import { type CommandOperation, type PendingCommands, setIfAlive, trySetIfAlive } from "../pending";
 import { advanceCommandReload } from "../pending/sources";
@@ -44,22 +43,17 @@ export function AdminUserDialogActions(props: {
   readonly blocked: boolean;
   readonly onCancel: (event: MouseEvent) => void;
   readonly confirmLabel: string;
-  readonly confirmClass: string;
+  readonly tone: "primary" | "danger";
 }): JSX.Element {
   return (
-    <DialogActions>
-      <button
-        type="button"
-        class="ui-button"
-        disabled={props.busy}
-        onClick={(event) => props.onCancel(event)}
-      >
-        {t("admin-users-action-cancel")}
-      </button>
-      <button type="submit" class={props.confirmClass} disabled={props.busy || props.blocked}>
-        {props.busy ? t("admin-action-working") : props.confirmLabel}
-      </button>
-    </DialogActions>
+    <ConfirmActions
+      cancelLabel={t("admin-users-action-cancel")}
+      cancelDisabled={props.busy}
+      onCancel={(event) => props.onCancel(event)}
+      confirmLabel={props.busy ? t("admin-action-working") : props.confirmLabel}
+      tone={props.tone}
+      confirmDisabled={props.busy || props.blocked}
+    />
   );
 }
 
@@ -95,29 +89,4 @@ export function runUserAction(
       advanceCommandReload(reloadGeneration);
     },
   );
-}
-
-export function statusFilterValue(value: AdminUserStatusFilter): string {
-  switch (value) {
-    case "all":
-      return "all";
-    case "active":
-      return "active";
-    case "blacklisted":
-      return "blacklisted";
-    default:
-      return unreachable(value);
-  }
-}
-
-/** 只认两个明确取值，其余一律回到全部用户。 */
-export function parseStatusFilter(value: string): AdminUserStatusFilter {
-  switch (value) {
-    case "active":
-      return "active";
-    case "blacklisted":
-      return "blacklisted";
-    default:
-      return "all";
-  }
 }

@@ -3,7 +3,7 @@
 
 import type { AdminCanonicalEquipmentStatRequest } from "@auction/contracts/dto/admin/auction";
 import { unreachable } from "@auction/web-shared/result";
-import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 
 import { parseCanonicalEquipment } from "../../api/intake";
@@ -73,8 +73,6 @@ export function optionalIntakeFieldIssueMessage(issue: IntakeFieldIssue | null):
   return issue === null ? null : intakeFieldIssueMessage(issue);
 }
 
-const CONTROL_CHARACTER = /\p{Cc}/u;
-
 /** 在请求发送前复现旧版对 canonical JSON 的结构校验，避免把明显错误的 JSON 交给网络层。 */
 export function validCanonicalEquipmentJson(value: string): boolean {
   const parsed = parseCanonicalEquipment(value, true);
@@ -128,7 +126,7 @@ function canonicalText(value: unknown, maximum: number): boolean {
     value !== "" &&
     utf8ByteLength(value) <= maximum &&
     value === rustTrim(value) &&
-    !CONTROL_CHARACTER.test(value)
+    !hasControlCharacter(value)
   );
 }
 
@@ -137,7 +135,7 @@ function canonicalOptionalText(value: unknown, maximum: number): boolean {
     typeof value === "string" &&
     utf8ByteLength(value) <= maximum &&
     value === rustTrim(value) &&
-    !CONTROL_CHARACTER.test(value)
+    !hasControlCharacter(value)
   );
 }
 

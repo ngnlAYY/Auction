@@ -18,7 +18,14 @@ import { requirePendingCommands } from "../pending";
 import { adminWorldLabel } from "../presentation";
 import type { AuctionsQuery } from "../query/auctions";
 import { useSectionReads } from "../section-reads";
-import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "../sort";
+import {
+  compareNumber,
+  MobileSortControl,
+  SortableHeaders,
+  SortableTh,
+  type SortDirection,
+  sortRows,
+} from "../sort";
 import { type AdminAuctionNotice, auctionNoticeLabel } from "./actions/model";
 import { AdminAuctionRow } from "./actions/row";
 import { AdminAuctionCreateForm } from "./create";
@@ -195,24 +202,9 @@ function AdminAuctionTableContent(props: AdminAuctionTableContentProps): JSX.Ele
                 onSort={(value) => props.onSortChange(value)}
               />
               <th scope="col">{t("admin-auctions-world")}</th>
-              <SortableTh
-                column="status"
-                label={t("admin-auctions-status")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={(value) => props.onSortChange(value)}
-              />
-              <SortableTh
-                column="open_at"
-                label={t("admin-auctions-open-at")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={(value) => props.onSortChange(value)}
-              />
-              <SortableTh
-                column="end_at"
-                label={t("admin-auctions-end-at")}
-                active={props.sort}
+              <SortableHeaders
+                columns={columns().slice(1)}
+                sort={props.sort}
                 direction={props.direction}
                 onSort={(value) => props.onSortChange(value)}
               />
@@ -272,7 +264,7 @@ function sortAuctions(auctions: AdminAuction[], column: string, direction: SortD
   sortRows(auctions, column, direction, (left, right, current) => {
     switch (current) {
       case "sequence":
-        return compareNumbers(left.sequence, right.sequence);
+        return compareNumber(left.sequence, right.sequence);
       case "status":
         return compareText(left.status, right.status);
       case "open_at":
@@ -286,10 +278,6 @@ function sortAuctions(auctions: AdminAuction[], column: string, direction: SortD
         return 0;
     }
   });
-}
-
-function compareNumbers(left: number, right: number): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 function compareOptionalTimestamps(left: string | null, right: string | null): number {

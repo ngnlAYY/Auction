@@ -11,7 +11,6 @@ function session(actor: string, csrfToken: string): AdminSession {
   return {
     actor,
     csrfToken,
-    csrf_token: csrfToken,
     expiresAt: serverTime + 15n * 60n * second,
     absoluteExpiresAt: serverTime + 8n * 3_600n * second,
     serverTime,

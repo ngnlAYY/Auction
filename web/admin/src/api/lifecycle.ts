@@ -9,7 +9,7 @@ import {
 import type { AdminAuctionLifecycleRequest } from "@auction/contracts/dto/admin/commands";
 import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
-import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
+import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import {
   type AdminAuctionCommandPreparation,
@@ -78,7 +78,7 @@ export async function executeAdminAuctionLifecycle(
   if (expectedStateVersion === null) {
     return err(writeNotSent("invalid_request"));
   }
-  const url = `/api/v1/admin/auctions/${auctionId}/${lifecycleActionPath(action)}`;
+  const url = `/api/v1/admin/auctions/${auctionId}/${action}`;
   const payload = await sendAuctionEdit(
     host,
     "POST",
@@ -113,21 +113,4 @@ function frozenStateVersion(prepared: PreparedJsonCommand): number | null {
     value < MAX_JSON_SAFE_INTEGER
     ? value
     : null;
-}
-
-function lifecycleActionPath(action: AdminAuctionLifecycleAction): string {
-  switch (action) {
-    case "preview":
-      return "preview";
-    case "open":
-      return "open";
-    case "cancel":
-      return "cancel";
-    case "final-phase":
-      return "final-phase";
-    case "early-settlement":
-      return "early-settlement";
-    default:
-      return unreachable(action);
-  }
 }

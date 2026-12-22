@@ -31,7 +31,6 @@ export const SESSION_PATH = "/api/v1/admin/session?include=server_time";
 export const TEST_SESSION: AdminSession = Object.freeze({
   actor: "admin",
   csrfToken: CSRF_TOKEN,
-  csrf_token: CSRF_TOKEN,
   expiresAt: 1n,
   absoluteExpiresAt: 2n,
   serverTime: 0n,

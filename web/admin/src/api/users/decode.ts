@@ -15,7 +15,7 @@ import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { integer, strictStruct } from "@auction/contracts/wire";
 import type { TransportResponse } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { hasControlCharacter, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import * as v from "valibot";
 
@@ -244,7 +244,7 @@ function decodeUser(value: AdminUserResponse): Result<ValidatedAdminUser, "user"
 /** 一次性 Key 必须为 32–256 字节且不含控制字符。 */
 function validGeneratedKey(value: string): boolean {
   const length = utf8ByteLength(value);
-  return length >= 32 && length <= 256 && !/\p{Cc}/u.test(value);
+  return length >= 32 && length <= 256 && !hasControlCharacter(value);
 }
 
 /** 写回执只可确认提交时冻结的用户与紧邻版本；错配时保留命令供原样重试。 */

@@ -23,6 +23,7 @@ import {
   sendPreparedJsonWrite,
 } from "../transport";
 import { parseRustUuid, rustUuidIsNil } from "../uuid";
+import { isJsonObject } from "../validation";
 import { decodeRealtimeReplayReceipt } from "./decode";
 
 const I32_MAX = 2_147_483_647;
@@ -124,10 +125,6 @@ export async function replayRealtimeFailure(
 function canonicalCommandId(commandId: string): string | null {
   const canonical = parseRustUuid(commandId);
   return canonical === null || rustUuidIsNil(canonical) ? null : canonical;
-}
-
-function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function deepFreeze(value: unknown): unknown {

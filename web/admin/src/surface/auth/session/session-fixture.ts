@@ -37,7 +37,6 @@ export function sessionFixture(token: string, idleSeconds: number): SessionFixtu
   const session: AdminSession = {
     actor: "operator",
     csrfToken: token,
-    csrf_token: token,
     expiresAt: SERVER_TIME + BigInt(idleSeconds) * SECOND_NANOS,
     absoluteExpiresAt: SERVER_TIME + 8n * 3_600n * SECOND_NANOS,
     serverTime: SERVER_TIME,

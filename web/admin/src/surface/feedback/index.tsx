@@ -12,19 +12,16 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch, useContext } from "solid-js";
 
-import { type AdminFeedbackPage, fetchAdminFeedback } from "../../api/feedback";
+import { fetchAdminFeedback } from "../../api/feedback";
+import { ActionFeedbackNotice } from "../action-feedback";
 import { AdminPendingCountsContext } from "../auth/navigation";
 import { useAdminSessionHost } from "../auth/shell";
+import { SelectField } from "../fields";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { PendingCommandsContext } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
-import {
-  type AdminActionFeedback,
-  adminActionFeedbackIsSuccess,
-  adminActionFeedbackMessage,
-  adminApiErrorMessage,
-} from "../presentation";
+import { type AdminActionFeedback, adminApiErrorMessage } from "../presentation";
 import {
   type FeedbackQuery,
   feedbackQueryCleared,
@@ -32,12 +29,8 @@ import {
   feedbackStatusChoice,
   useFeedbackQueryState,
 } from "../query/feedback";
+import { useSectionReads } from "../section-reads";
 import { FeedbackTable } from "./table";
-
-type FeedbackView =
-  | { readonly kind: "loading" }
-  | { readonly kind: "error"; readonly code: string }
-  | { readonly kind: "ready"; readonly page: AdminFeedbackPage };
 
 export function page(): JSX.Element {
   const host = useAdminSessionHost();
@@ -66,24 +59,7 @@ export function page(): JSX.Element {
       }
     },
   );
-  const view = createValueMemo((): FeedbackView => {
-    const current = feedback();
-    if (current === null) {
-      return { kind: "loading" };
-    }
-    if (!current.ok) {
-      return { kind: "error", code: current.error };
-    }
-    return { kind: "ready", page: current.value };
-  });
-  const errorView = createValueMemo((): { readonly code: string } | null => {
-    const current = view();
-    return current.kind === "error" ? current : null;
-  });
-  const readyView = createValueMemo((): { readonly page: AdminFeedbackPage } | null => {
-    const current = view();
-    return current.kind === "ready" ? current : null;
-  });
+  const { page: ready, error } = useSectionReads(feedback, createValueMemo);
 
   return (
     <PendingCommandsContext value={pending}>
@@ -95,31 +71,29 @@ export function page(): JSX.Element {
         />
         <PendingCommandPanel owner={pending} />
         <div class="ui-toolbar admin-feedback__filters">
-          <label class="ui-field">
-            <span class="ui-field__label">{t("feedback-status")}</span>
-            <select
-              id="feedback-status"
-              class="ui-input ui-input--select"
-              value={queryState().status}
-              onChange={(event) => {
-                // 未知值不改变筛选；切换筛选回到第一页，避免落在不存在的深页。
-                const status = feedbackStatusChoice(event.currentTarget.value);
-                if (status !== null) {
-                  query.push({ status, page: 1n });
-                }
-              }}
-            >
-              <option value="open">{t("feedback-status-open")}</option>
-              <option value="handled">{t("feedback-status-handled")}</option>
-              <option value="all">{t("feedback-status-all")}</option>
-            </select>
-          </label>
-          <Show when={readyView()}>
+          <SelectField
+            id="feedback-status"
+            label={t("feedback-status")}
+            value={queryState().status}
+            options={[
+              ["open", t("feedback-status-open")],
+              ["handled", t("feedback-status-handled")],
+              ["all", t("feedback-status-all")],
+            ]}
+            onChange={(value) => {
+              // 未知值不改变筛选；切换筛选回到第一页，避免落在不存在的深页。
+              const status = feedbackStatusChoice(value);
+              if (status !== null) {
+                query.push({ status, page: 1n });
+              }
+            }}
+          />
+          <Show when={ready()}>
             {(current) => (
               <p class="ui-panel__note admin-feedback__totals">
                 {t("feedback-totals", {
-                  open: String(current().page.open_total),
-                  handled: String(current().page.handled_total),
+                  open: String(current().open_total),
+                  handled: String(current().handled_total),
                 })}
               </p>
             )}
@@ -127,20 +101,11 @@ export function page(): JSX.Element {
         </div>
         <Show when={notice()}>
           {(feedbackNotice) => (
-            <p
-              class={
-                adminActionFeedbackIsSuccess(feedbackNotice())
-                  ? "ui-field-message ui-field-message--success"
-                  : "ui-field-message ui-field-message--error"
-              }
-              role={adminActionFeedbackIsSuccess(feedbackNotice()) ? "status" : "alert"}
-            >
-              {adminActionFeedbackMessage(feedbackNotice(), t("feedback-action-ok"))}
-            </p>
+            <ActionFeedbackNotice feedback={feedbackNotice()} success={t("feedback-action-ok")} />
           )}
         </Show>
         <Switch fallback={<AsyncState kind="loading" title={t("feedback-loading")} />}>
-          <Match when={errorView()}>
+          <Match when={error()}>
             {(failure) => (
               <AsyncState
                 kind="error"
@@ -149,11 +114,11 @@ export function page(): JSX.Element {
               />
             )}
           </Match>
-          <Match when={readyView()}>
+          <Match when={ready()}>
             {(current) => (
               <>
                 <FeedbackTable
-                  page={current().page}
+                  page={current()}
                   notice={notice}
                   refresh={refresh}
                   pageAlive={alive}
@@ -163,9 +128,9 @@ export function page(): JSX.Element {
                 />
                 <AdminPager
                   pagination={pagination}
-                  page={current().page.page}
-                  pageSize={current().page.page_size}
-                  total={current().page.total}
+                  page={current().page}
+                  pageSize={current().page_size}
+                  total={current().total}
                   label={t("page-feedback-title")}
                   onPageChange={(nextPage) => {
                     query.push({ ...queryState(), page: BigInt(nextPage) });

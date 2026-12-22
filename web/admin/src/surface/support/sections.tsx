@@ -17,11 +17,214 @@ import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text"
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Show } from "solid-js";
+import { type Accessor, For, Show } from "solid-js";
 
 import type { Delivery } from "../../api/delivery/decode";
 import { deliveryCategoryLabel, deliveryStatusLabel } from "../deliveries/labels";
 import { adminWorldLabel, formatAdminTime, lotStatusLabel } from "../presentation";
+
+/** 一列的表头与单元格内容；表头文案同时作为手机卡片的 `data-label`。 */
+interface Column<R> {
+  readonly label: () => string;
+  readonly cell: (row: Accessor<R>) => JSX.Element;
+}
+
+const BID_COLUMNS: readonly Column<AdminPlayerSupportBidResponse>[] = [
+  {
+    label: () => t("support-lot"),
+    cell: (bid) => lotLink(bid().auction_id, bid().lot_id),
+  },
+  {
+    label: () => t("support-world"),
+    cell: (bid) => adminWorldLabel(bid().world_id),
+  },
+  {
+    label: () => t("support-lot-number"),
+    cell: (bid) => bid().lot_number,
+  },
+  {
+    label: () => t("support-amount"),
+    cell: (bid) => formatCreditAmount(bid().amount),
+  },
+  {
+    label: () => t("support-mechanism"),
+    cell: (bid) => <code>{bid().mechanism}</code>,
+  },
+  {
+    label: () => t("support-lot-status"),
+    cell: (bid) => lotStatusLabel(bid().lot_status),
+  },
+  {
+    label: () => t("support-created-at"),
+    cell: (bid) => formatAdminTime(bid().created_at),
+  },
+];
+
+const DEAL_COLUMNS: readonly Column<AdminPlayerSupportDealResponse>[] = [
+  {
+    label: () => t("support-lot"),
+    cell: (deal) => lotLink(deal().auction_id, deal().lot_id),
+  },
+  {
+    label: () => t("support-equipment"),
+    cell: (deal) => <TruncatedText value={deal().equipment_name} portal={true} />,
+  },
+  {
+    label: () => t("support-world"),
+    cell: (deal) => adminWorldLabel(deal().world_id),
+  },
+  {
+    label: () => t("support-lot-number"),
+    cell: (deal) => deal().lot_number,
+  },
+  {
+    label: () => t("support-final-price"),
+    cell: (deal) => formatCreditAmount(deal().final_price),
+  },
+  {
+    label: () => t("support-ended-at"),
+    cell: (deal) => (
+      <Show when={deal().effective_end_at} fallback={t("value-empty")}>
+        {(at) => <>{formatAdminTime(at())}</>}
+      </Show>
+    ),
+  },
+];
+
+const OBLIGATION_COLUMNS: readonly Column<AdminPlayerSupportObligationResponse>[] = [
+  {
+    label: () => t("support-obligation"),
+    cell: (obligation) => <TruncatedText value={obligation().obligation_id} portal={true} />,
+  },
+  {
+    label: () => t("support-kind"),
+    cell: (obligation) => <code>{obligation().obligation_kind}</code>,
+  },
+  {
+    label: () => t("support-world"),
+    cell: (obligation) => adminWorldLabel(obligation().world_id),
+  },
+  {
+    label: () => t("support-amount"),
+    cell: (obligation) => formatCreditAmount(obligation().amount),
+  },
+  {
+    label: () => t("support-business-state"),
+    cell: (obligation) => <code>{obligation().business_state}</code>,
+  },
+  {
+    label: () => t("support-fulfillment"),
+    cell: (obligation) => (
+      <>
+        <Show when={obligation().fulfillment_state} fallback={t("value-empty")}>
+          {(state) => <code>{state()}</code>}
+        </Show>
+        <Show when={obligation().fulfillment_error_code !== null}>
+          <span class="ui-panel__note"> ({obligation().fulfillment_error_code})</span>
+        </Show>
+      </>
+    ),
+  },
+  {
+    label: () => t("support-delivery"),
+    cell: (obligation) => (
+      <Show when={obligation().delivery_id} fallback={t("value-empty")}>
+        {(deliveryId) => (
+          <Link href={`/deliveries/${deliveryId()}`}>{t("support-open-delivery")}</Link>
+        )}
+      </Show>
+    ),
+  },
+];
+
+const DELIVERY_COLUMNS: readonly Column<Delivery>[] = [
+  {
+    label: () => t("delivery-id"),
+    cell: (delivery) => (
+      <Link href={`/deliveries/${delivery().id}`}>
+        {Array.from(delivery().id).slice(0, 8).join("")}
+      </Link>
+    ),
+  },
+  {
+    label: () => t("delivery-to"),
+    cell: (delivery) => <TruncatedText value={delivery().recipient} portal={true} />,
+  },
+  {
+    label: () => t("delivery-template"),
+    cell: (delivery) => delivery().template ?? t("value-empty"),
+  },
+  {
+    label: () => t("delivery-category"),
+    cell: (delivery) => (
+      <Show when={delivery().category} fallback={t("value-empty")}>
+        {(category) => <>{deliveryCategoryLabel(category())}</>}
+      </Show>
+    ),
+  },
+  {
+    label: () => t("delivery-status"),
+    cell: (delivery) => deliveryStatusLabel(delivery().status),
+  },
+  {
+    label: () => t("delivery-outcome"),
+    cell: (delivery) => (
+      <Show
+        when={delivery().retirement_reason}
+        fallback={
+          <Show when={delivery().suppression_reason} fallback={delivery().failure_code ?? ""}>
+            {(reason) => <>{t("delivery-outcome-suppressed", { reason: reason() })}</>}
+          </Show>
+        }
+      >
+        {(reason) => <>{t("delivery-outcome-retired", { reason: reason() })}</>}
+      </Show>
+    ),
+  },
+  {
+    label: () => t("support-created-at"),
+    cell: (delivery) => formatAdminTime(delivery().created_at),
+  },
+];
+
+const NOTIFICATION_COLUMNS: readonly Column<AdminPlayerSupportNotificationResponse>[] = [
+  {
+    label: () => t("support-notification"),
+    cell: (notification) => <TruncatedText value={notification().notification_id} portal={true} />,
+  },
+  {
+    label: () => t("support-channel"),
+    cell: (notification) => <code>{notification().channel}</code>,
+  },
+  {
+    label: () => t("support-kind"),
+    cell: (notification) => notification().kind ?? t("value-empty"),
+  },
+  {
+    label: () => t("delivery-status"),
+    cell: (notification) => <code>{notification().state}</code>,
+  },
+  {
+    label: () => t("delivery-outcome"),
+    cell: (notification) => notification().state_reason ?? "",
+  },
+  {
+    label: () => t("support-delivery"),
+    cell: (notification) => (
+      <Show when={notification().channel === "mm"} fallback={t("value-empty")}>
+        <Show when={notification().delivery_id} fallback={t("value-empty")}>
+          {(deliveryId) => (
+            <Link href={`/deliveries/${deliveryId()}`}>{t("support-open-delivery")}</Link>
+          )}
+        </Show>
+      </Show>
+    ),
+  },
+  {
+    label: () => t("support-created-at"),
+    cell: (notification) => formatAdminTime(notification().created_at),
+  },
+];
 
 /** 汇总头部：用户身份与截断提示。 */
 export function summary(bundle: AdminPlayerSupportBundleResponse): JSX.Element {
@@ -88,45 +291,12 @@ export function bids(bids: readonly AdminPlayerSupportBidResponse[]): JSX.Elemen
       <Show
         when={bids.length === 0}
         fallback={
-          <div class="ui-table-wrap">
-            <table class="ui-table ui-card-table admin-support-table">
-              <TableColumns layout="admin-support-bids" widths={[18, 10, 10, 12, 12, 18, 20]} />
-              <thead>
-                <tr>
-                  <th scope="col">{t("support-lot")}</th>
-                  <th scope="col">{t("support-world")}</th>
-                  <th scope="col">{t("support-lot-number")}</th>
-                  <th scope="col">{t("support-amount")}</th>
-                  <th scope="col">{t("support-mechanism")}</th>
-                  <th scope="col">{t("support-lot-status")}</th>
-                  <th scope="col">{t("support-created-at")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={bids} keyed={false}>
-                  {(bid) => (
-                    <tr>
-                      <td class="ui-card-table__full" data-label={t("support-lot")}>
-                        {lotLink(bid().auction_id, bid().lot_id)}
-                      </td>
-                      <td data-label={t("support-world")}>{adminWorldLabel(bid().world_id)}</td>
-                      <td data-label={t("support-lot-number")}>{bid().lot_number}</td>
-                      <td data-label={t("support-amount")}>{formatCreditAmount(bid().amount)}</td>
-                      <td data-label={t("support-mechanism")}>
-                        <code>{bid().mechanism}</code>
-                      </td>
-                      <td data-label={t("support-lot-status")}>
-                        {lotStatusLabel(bid().lot_status)}
-                      </td>
-                      <td data-label={t("support-created-at")}>
-                        {formatAdminTime(bid().created_at)}
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </div>
+          <ColumnTable
+            layout="admin-support-bids"
+            widths={[18, 10, 10, 12, 12, 18, 20]}
+            rows={bids}
+            columns={BID_COLUMNS}
+          />
         }
       >
         <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
@@ -146,45 +316,12 @@ export function deals(deals: readonly AdminPlayerSupportDealResponse[]): JSX.Ele
       <Show
         when={deals.length === 0}
         fallback={
-          <div class="ui-table-wrap">
-            <table class="ui-table ui-card-table admin-support-table">
-              <TableColumns layout="admin-support-deals" widths={[18, 26, 10, 10, 14, 22]} />
-              <thead>
-                <tr>
-                  <th scope="col">{t("support-lot")}</th>
-                  <th scope="col">{t("support-equipment")}</th>
-                  <th scope="col">{t("support-world")}</th>
-                  <th scope="col">{t("support-lot-number")}</th>
-                  <th scope="col">{t("support-final-price")}</th>
-                  <th scope="col">{t("support-ended-at")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={deals} keyed={false}>
-                  {(deal) => (
-                    <tr>
-                      <td class="ui-card-table__full" data-label={t("support-lot")}>
-                        {lotLink(deal().auction_id, deal().lot_id)}
-                      </td>
-                      <td data-label={t("support-equipment")}>
-                        <TruncatedText value={deal().equipment_name} portal={true} />
-                      </td>
-                      <td data-label={t("support-world")}>{adminWorldLabel(deal().world_id)}</td>
-                      <td data-label={t("support-lot-number")}>{deal().lot_number}</td>
-                      <td data-label={t("support-final-price")}>
-                        {formatCreditAmount(deal().final_price)}
-                      </td>
-                      <td data-label={t("support-ended-at")}>
-                        <Show when={deal().effective_end_at} fallback={t("value-empty")}>
-                          {(at) => <>{formatAdminTime(at())}</>}
-                        </Show>
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </div>
+          <ColumnTable
+            layout="admin-support-deals"
+            widths={[18, 26, 10, 10, 14, 22]}
+            rows={deals}
+            columns={DEAL_COLUMNS}
+          />
         }
       >
         <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
@@ -205,68 +342,12 @@ export function obligations(
       <Show
         when={obligations.length === 0}
         fallback={
-          <div class="ui-table-wrap">
-            <table class="ui-table ui-card-table admin-support-table">
-              <TableColumns
-                layout="admin-support-obligations"
-                widths={[18, 16, 10, 12, 12, 14, 18]}
-              />
-              <thead>
-                <tr>
-                  <th scope="col">{t("support-obligation")}</th>
-                  <th scope="col">{t("support-kind")}</th>
-                  <th scope="col">{t("support-world")}</th>
-                  <th scope="col">{t("support-amount")}</th>
-                  <th scope="col">{t("support-business-state")}</th>
-                  <th scope="col">{t("support-fulfillment")}</th>
-                  <th scope="col">{t("support-delivery")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={obligations} keyed={false}>
-                  {(obligation) => (
-                    <tr>
-                      <td class="ui-card-table__full" data-label={t("support-obligation")}>
-                        <TruncatedText value={obligation().obligation_id} portal={true} />
-                      </td>
-                      <td data-label={t("support-kind")}>
-                        <code>{obligation().obligation_kind}</code>
-                      </td>
-                      <td data-label={t("support-world")}>
-                        {adminWorldLabel(obligation().world_id)}
-                      </td>
-                      <td data-label={t("support-amount")}>
-                        {formatCreditAmount(obligation().amount)}
-                      </td>
-                      <td data-label={t("support-business-state")}>
-                        <code>{obligation().business_state}</code>
-                      </td>
-                      <td data-label={t("support-fulfillment")}>
-                        <Show when={obligation().fulfillment_state} fallback={t("value-empty")}>
-                          {(state) => <code>{state()}</code>}
-                        </Show>
-                        <Show when={obligation().fulfillment_error_code !== null}>
-                          <span class="ui-panel__note">
-                            {" "}
-                            ({obligation().fulfillment_error_code})
-                          </span>
-                        </Show>
-                      </td>
-                      <td data-label={t("support-delivery")}>
-                        <Show when={obligation().delivery_id} fallback={t("value-empty")}>
-                          {(deliveryId) => (
-                            <Link href={`/deliveries/${deliveryId()}`}>
-                              {t("support-open-delivery")}
-                            </Link>
-                          )}
-                        </Show>
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </div>
+          <ColumnTable
+            layout="admin-support-obligations"
+            widths={[18, 16, 10, 12, 12, 14, 18]}
+            rows={obligations}
+            columns={OBLIGATION_COLUMNS}
+          />
         }
       >
         <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
@@ -285,72 +366,12 @@ export function deliveries(deliveries: readonly Delivery[]): JSX.Element {
       <Show
         when={deliveries.length === 0}
         fallback={
-          <div class="ui-table-wrap">
-            <table class="ui-table ui-card-table admin-support-table">
-              <TableColumns
-                layout="admin-support-deliveries"
-                widths={[10, 20, 14, 12, 12, 12, 20]}
-              />
-              <thead>
-                <tr>
-                  <th scope="col">{t("delivery-id")}</th>
-                  <th scope="col">{t("delivery-to")}</th>
-                  <th scope="col">{t("delivery-template")}</th>
-                  <th scope="col">{t("delivery-category")}</th>
-                  <th scope="col">{t("delivery-status")}</th>
-                  <th scope="col">{t("delivery-outcome")}</th>
-                  <th scope="col">{t("support-created-at")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={deliveries} keyed={false}>
-                  {(delivery) => (
-                    <tr>
-                      <td class="ui-card-table__full" data-label={t("delivery-id")}>
-                        <Link href={`/deliveries/${delivery().id}`}>
-                          {Array.from(delivery().id).slice(0, 8).join("")}
-                        </Link>
-                      </td>
-                      <td data-label={t("delivery-to")}>
-                        <TruncatedText value={delivery().recipient} portal={true} />
-                      </td>
-                      <td data-label={t("delivery-template")}>
-                        {delivery().template ?? t("value-empty")}
-                      </td>
-                      <td data-label={t("delivery-category")}>
-                        <Show when={delivery().category} fallback={t("value-empty")}>
-                          {(category) => <>{deliveryCategoryLabel(category())}</>}
-                        </Show>
-                      </td>
-                      <td data-label={t("delivery-status")}>
-                        {deliveryStatusLabel(delivery().status)}
-                      </td>
-                      <td data-label={t("delivery-outcome")}>
-                        <Show
-                          when={delivery().retirement_reason}
-                          fallback={
-                            <Show
-                              when={delivery().suppression_reason}
-                              fallback={delivery().failure_code ?? ""}
-                            >
-                              {(reason) => (
-                                <>{t("delivery-outcome-suppressed", { reason: reason() })}</>
-                              )}
-                            </Show>
-                          }
-                        >
-                          {(reason) => <>{t("delivery-outcome-retired", { reason: reason() })}</>}
-                        </Show>
-                      </td>
-                      <td data-label={t("support-created-at")}>
-                        {formatAdminTime(delivery().created_at)}
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </div>
+          <ColumnTable
+            layout="admin-support-deliveries"
+            widths={[10, 20, 14, 12, 12, 12, 20]}
+            rows={deliveries}
+            columns={DELIVERY_COLUMNS}
+          />
         }
       >
         <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
@@ -371,67 +392,58 @@ export function notifications(
       <Show
         when={notifications.length === 0}
         fallback={
-          <div class="ui-table-wrap">
-            <table class="ui-table ui-card-table admin-support-table">
-              <TableColumns
-                layout="admin-support-notifications"
-                widths={[18, 10, 14, 12, 12, 18, 16]}
-              />
-              <thead>
-                <tr>
-                  <th scope="col">{t("support-notification")}</th>
-                  <th scope="col">{t("support-channel")}</th>
-                  <th scope="col">{t("support-kind")}</th>
-                  <th scope="col">{t("delivery-status")}</th>
-                  <th scope="col">{t("delivery-outcome")}</th>
-                  <th scope="col">{t("support-delivery")}</th>
-                  <th scope="col">{t("support-created-at")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={notifications} keyed={false}>
-                  {(notification) => (
-                    <tr>
-                      <td class="ui-card-table__full" data-label={t("support-notification")}>
-                        <TruncatedText value={notification().notification_id} portal={true} />
-                      </td>
-                      <td data-label={t("support-channel")}>
-                        <code>{notification().channel}</code>
-                      </td>
-                      <td data-label={t("support-kind")}>
-                        {notification().kind ?? t("value-empty")}
-                      </td>
-                      <td data-label={t("delivery-status")}>
-                        <code>{notification().state}</code>
-                      </td>
-                      <td data-label={t("delivery-outcome")}>
-                        {notification().state_reason ?? ""}
-                      </td>
-                      <td data-label={t("support-delivery")}>
-                        <Show when={notification().channel === "mm"} fallback={t("value-empty")}>
-                          <Show when={notification().delivery_id} fallback={t("value-empty")}>
-                            {(deliveryId) => (
-                              <Link href={`/deliveries/${deliveryId()}`}>
-                                {t("support-open-delivery")}
-                              </Link>
-                            )}
-                          </Show>
-                        </Show>
-                      </td>
-                      <td data-label={t("support-created-at")}>
-                        {formatAdminTime(notification().created_at)}
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </div>
+          <ColumnTable
+            layout="admin-support-notifications"
+            widths={[18, 10, 14, 12, 12, 18, 16]}
+            rows={notifications}
+            columns={NOTIFICATION_COLUMNS}
+          />
         }
       >
         <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
       </Show>
     </SupportSection>
+  );
+}
+
+/** 支持页各分区共用的卡片表；首列在手机卡片里整行展示。 */
+function ColumnTable<R>(props: {
+  readonly layout: string;
+  readonly widths: readonly number[];
+  readonly rows: readonly R[];
+  readonly columns: readonly Column<R>[];
+}): JSX.Element {
+  return (
+    <div class="ui-table-wrap">
+      <table class="ui-table ui-card-table admin-support-table">
+        <TableColumns layout={props.layout} widths={props.widths} />
+        <thead>
+          <tr>
+            <For each={props.columns} keyed={false}>
+              {(column) => <th scope="col">{column().label()}</th>}
+            </For>
+          </tr>
+        </thead>
+        <tbody>
+          <For each={props.rows} keyed={false}>
+            {(row) => (
+              <tr>
+                <For each={props.columns} keyed={false}>
+                  {(column) => (
+                    <td
+                      class={column() === props.columns[0] ? "ui-card-table__full" : undefined}
+                      data-label={column().label()}
+                    >
+                      {column().cell(row)}
+                    </td>
+                  )}
+                </For>
+              </tr>
+            )}
+          </For>
+        </tbody>
+      </table>
+    </div>
   );
 }
 

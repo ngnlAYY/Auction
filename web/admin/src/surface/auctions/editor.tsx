@@ -17,7 +17,7 @@ import {
 } from "../../api/failure";
 import { readVerifiedWriteReceipt } from "../../api/transport";
 import { type AdminPagination, useAdminPage } from "../pagination";
-import { setIfAlive } from "../pending";
+import { type PendingCommands, setIfAlive } from "../pending";
 import { advanceCommandReload } from "../pending/sources";
 import { adminApiErrorMessage } from "../presentation";
 
@@ -33,16 +33,12 @@ export function draftReadIsReady(read: DraftRead): boolean {
 }
 
 /** 冲突触发的读取已经在途或完成时，关闭只丢弃旧草稿。 */
-export function draftReadRetryAfterClose(read: DraftRead, conflict: boolean): boolean {
+function draftReadRetryAfterClose(read: DraftRead, conflict: boolean): boolean {
   return conflict && read.kind === "failed";
 }
 
 /** 冻结的版本只用于核对；列表换页而未找到实体不能证明其版本变化。 */
-export function draftReadVersionChanged(
-  read: DraftRead,
-  opened: number,
-  latest: number | null,
-): boolean {
+function draftReadVersionChanged(read: DraftRead, opened: number, latest: number | null): boolean {
   return read.kind === "ready" && latest !== null && latest !== opened;
 }
 
@@ -109,7 +105,7 @@ export function useDraftPage<Q, T>(
 }
 
 /** 对话框内分别反馈版本冲突、写入错误与读取状态。 */
-export function DraftFeedback(props: {
+function DraftFeedback(props: {
   readonly conflict: boolean;
   readonly read: DraftRead;
   readonly failure: string | null;
@@ -151,7 +147,7 @@ export function DraftFeedback(props: {
 }
 
 /** 普通读取保留草稿；明确发生版本冲突时只能关闭草稿，再从刷新的行创建新意图。 */
-export function DraftRefreshButton(props: {
+function DraftRefreshButton(props: {
   readonly read: DraftRead;
   readonly conflict: boolean;
   readonly reload: Cell<number>;
@@ -173,7 +169,7 @@ export function DraftRefreshButton(props: {
   return (
     <button
       type="button"
-      class={props.conflict ? "ui-button ui-button--primary" : ""}
+      class={props.conflict ? "ui-button ui-button--primary" : "ui-button"}
       disabled={loading()}
       onClick={() => {
         if (loading()) {
@@ -188,6 +184,103 @@ export function DraftRefreshButton(props: {
     >
       {label()}
     </button>
+  );
+}
+
+/** 草稿写弹窗共用的冲突、阻塞与可提交判定。 */
+export interface DraftWriteState {
+  /** 本实体的写命令正在途中。 */
+  readonly busy: Accessor<boolean>;
+  /** 本实体还有未决命令，草稿冻结。 */
+  readonly blocked: Accessor<boolean>;
+  readonly failure: Accessor<DraftWriteFeedback | null>;
+  /** 版本已过期：写回执明确拒绝，或权威读取给出了另一个版本。 */
+  readonly conflict: Accessor<boolean>;
+  readonly canSubmit: Accessor<boolean>;
+  readonly retryAfterClose: Accessor<boolean>;
+}
+
+/** 在弹窗草稿的渲染作用域内建立判定；提交只认打开时冻结的版本仍是权威版本。 */
+export function useDraftWriteState(options: {
+  readonly owner: PendingCommands;
+  readonly entity: Accessor<string>;
+  readonly read: Accessor<DraftRead>;
+  readonly openedVersion: Accessor<number>;
+  readonly latestVersion: Accessor<number | null>;
+  readonly feedback: Accessor<DraftWriteFeedback | null>;
+}): DraftWriteState {
+  const busy = createValueMemo(() => options.owner.isBusy(options.entity()));
+  const blocked = createValueMemo(() => options.owner.contains(options.entity()));
+  const failure = createValueMemo(() => options.feedback());
+  const conflict = createValueMemo(() => {
+    if (blocked()) {
+      return false;
+    }
+    return (
+      failure()?.staleWrite === true ||
+      draftReadVersionChanged(options.read(), options.openedVersion(), options.latestVersion())
+    );
+  });
+  const canSubmit = createValueMemo(
+    () =>
+      draftReadIsReady(options.read()) &&
+      !blocked() &&
+      !conflict() &&
+      options.latestVersion() === options.openedVersion(),
+  );
+  const retryAfterClose = createValueMemo(() =>
+    draftReadRetryAfterClose(options.read(), conflict()),
+  );
+  return { busy, blocked, failure, conflict, canSubmit, retryAfterClose };
+}
+
+/** 草稿表单末尾的反馈段落与“关闭、刷新、提交”操作区。 */
+export function DraftDialogFooter(props: {
+  readonly state: DraftWriteState;
+  readonly read: DraftRead;
+  readonly reload: Cell<number>;
+  readonly closeLabel: string;
+  readonly onClose: () => void;
+  readonly closeAutofocus?: boolean;
+  readonly submitClass: string;
+  readonly submitLabel: string;
+}): JSX.Element {
+  return (
+    <>
+      <Show when={!props.state.blocked()}>
+        <DraftFeedback
+          conflict={props.state.conflict()}
+          read={props.read}
+          failure={props.state.failure()?.displayCode ?? null}
+        />
+      </Show>
+      <div class="ui-dialog__actions">
+        <Show when={!props.state.conflict()}>
+          <button
+            class="ui-button"
+            type="button"
+            disabled={props.state.busy()}
+            autofocus={props.closeAutofocus === true}
+            onClick={() => props.onClose()}
+          >
+            {props.closeLabel}
+          </button>
+        </Show>
+        <Show when={!props.state.blocked()}>
+          <DraftRefreshButton
+            read={props.read}
+            conflict={props.state.conflict()}
+            reload={props.reload}
+            onClose={() => props.onClose()}
+          />
+        </Show>
+        <Show when={!props.state.conflict() && (!props.state.blocked() || props.state.busy())}>
+          <button class={props.submitClass} type="submit" disabled={!props.state.canSubmit()}>
+            {props.state.busy() ? t("admin-action-working") : props.submitLabel}
+          </button>
+        </Show>
+      </div>
+    </>
   );
 }
 

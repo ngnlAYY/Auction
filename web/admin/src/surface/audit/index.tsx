@@ -10,7 +10,7 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch } from "solid-js";
 
-import type { AdminAuditFilter, AdminAuditPage } from "../../api/audit";
+import type { AdminAuditFilter } from "../../api/audit";
 import { adminAuditFilterDefault, fetchAdminAudit } from "../../api/audit";
 import { useAdminSessionHost } from "../auth/shell";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
@@ -23,14 +23,10 @@ import {
   useAuditQueryState,
 } from "../query/audit";
 import { fetchFiltered } from "../realtime/filter-field";
+import { useSectionReads } from "../section-reads";
 import type { SortDirection } from "../sort";
 import { AuditFilters } from "./filters";
 import { AuditTable } from "./table";
-
-type AuditView =
-  | { readonly kind: "loading" }
-  | { readonly kind: "error"; readonly error: string }
-  | { readonly kind: "ready"; readonly page: AdminAuditPage };
 
 /** 加载并展示审计历史安全投影；筛选、排序与分页跟地址栏双向同步。 */
 export function page(): JSX.Element {
@@ -58,24 +54,7 @@ export function page(): JSX.Element {
     },
   );
 
-  const view = createValueMemo((): AuditView => {
-    const current = audit();
-    if (current === null) {
-      return { kind: "loading" };
-    }
-    if (!current.ok) {
-      return { kind: "error", error: current.error };
-    }
-    return { kind: "ready", page: current.value };
-  });
-  const failure = createValueMemo(() => {
-    const current = view();
-    return current.kind === "error" ? current : null;
-  });
-  const ready = createValueMemo(() => {
-    const current = view();
-    return current.kind === "ready" ? current.page : null;
-  });
+  const { view, page: ready, error: failure } = useSectionReads(audit, createValueMemo);
 
   const applyFilter = (nextFilter: AdminAuditFilter): void => {
     // 提交筛选回到第一页并保留排序；查询资源响应状态变化自动重新加载。
@@ -95,7 +74,7 @@ export function page(): JSX.Element {
             {(current) => (
               <AsyncState
                 kind="error"
-                title={adminApiErrorMessage(current().error)}
+                title={adminApiErrorMessage(current().code)}
                 retry={{
                   label: t("admin-audit-retry"),
                   onRetry: () => advanceCommandReload(reload),

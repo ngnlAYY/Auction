@@ -21,7 +21,7 @@ import {
   reportAdminSessionInvalidation,
 } from "./session";
 import { readVerifiedWriteReceipt, sendGet, type VerifiedWriteReceipt } from "./transport";
-import { serdeJsonNumbersFitF64 } from "./validation";
+import { isJsonObject, serdeJsonNumbersFitF64 } from "./validation";
 
 // 仅浏览器构造，供仍使用 String 的调用方区分「业务请求未发送」和发送后的传输故障。
 const NOT_SENT_PREFIX = "not_sent:";
@@ -338,11 +338,6 @@ function decodeAdminApiErrorResponse(value: unknown): AdminApiErrorResponse | nu
     return null;
   }
   return { code, message, data: evidence, request_id: requestId };
-}
-
-/** JSON 对象：非 null、非数组的 `typeof "object"`；解析产物只来自 JSON。 */
-function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** 只接受 `0..=65535` 的十进制回执状态；与 Rust `str::parse::<u16>` 一样允许前导 `+`。 */
