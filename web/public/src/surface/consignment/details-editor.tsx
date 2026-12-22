@@ -13,6 +13,7 @@ import { Show } from "solid-js";
 import { interactionWriteRejected, updateListingDetails } from "../../api/consignment-interaction";
 import { CONSIGNMENT_NOTE_MAX_BYTES, normalizeSafeNote } from "../../api/consignment-note";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
+import { PendingRetryPanel } from "./pending-view";
 import { consignmentErrorMessage } from "./private-page";
 import { AllowOffersField, NoteField } from "./registration-controls";
 
@@ -102,20 +103,12 @@ export function DetailsEditorDialog(props: {
         {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
       </Show>
       <Show when={pending()}>
-        <div
-          class="ui-panel ui-panel--status-warn public-consignment-account__pending"
-          role="status"
-        >
-          <p>{t("consignment-pending")}</p>
-          <button
-            class="ui-button ui-button--primary"
-            type="button"
-            disabled={busy()}
-            onClick={submit}
-          >
-            {t("data-retry")}
-          </button>
-        </div>
+        <PendingRetryPanel
+          busy={busy()}
+          label={t("data-retry")}
+          buttonClass="ui-button ui-button--primary"
+          onRetry={submit}
+        />
       </Show>
       <form
         class="public-consignment-account__form"

@@ -7,10 +7,10 @@ import type {
 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link, type RoutePageProps, useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { Notice } from "@auction/web-shared/ui/components/notice";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
@@ -44,8 +44,10 @@ import {
   PrivateNotFound,
   PrivateReadError,
 } from "./private-page";
+import { ListingNote } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
 import { listingPrice } from "./registration-input";
+import { createResultResource } from "./result-resource";
 
 /** 本人详情根据规范挂单 ID 重建读取及确认宿主，路由参数变化立即移除旧投影。 */
 export function OwnedDetail(props: RoutePageProps): JSX.Element {
@@ -84,10 +86,11 @@ function Detail(props: {
   readonly canUse: () => boolean;
 }): JSX.Element {
   const router = useRouter();
-  const read = createTaskResource(props.canUse, async (authorized, context) =>
-    authorized
-      ? fetchOwnedConsignmentListingV2(props.userId, props.listingId, context.signal)
-      : null,
+  const read = createResultResource(
+    props.canUse,
+    async (authorized, signal) =>
+      authorized ? fetchOwnedConsignmentListingV2(props.userId, props.listingId, signal) : null,
+    () => props.canUse(),
   );
   const feedback = createCell<ConsignmentPrivateError | null>(null);
   const showInteractions = createCell(false);
@@ -112,15 +115,9 @@ function Detail(props: {
       result.error.code === "stale_version" ||
       result.error.code === "listing_not_active"
     ) {
-      read.clear();
-      read.restart();
+      read.reload();
     }
   });
-  const current = () => (props.canUse() ? read() : null);
-  const projection = () => {
-    const result = current();
-    return result?.ok ? result.value : null;
-  };
   const relevantPending = () => {
     const record = pending.record();
     return (
@@ -128,7 +125,7 @@ function Detail(props: {
     );
   };
   useConsignmentRefresh(
-    () => props.canUse() && (projection()?.view.kind === "resolving" || relevantPending()),
+    () => props.canUse() && (read.value()?.view.kind === "resolving" || relevantPending()),
     () => {
       if (!props.canUse()) return;
       read.restart();
@@ -146,7 +143,7 @@ function Detail(props: {
         <Notice tone="success">{t("consignment-withdrawal-accepted")}</Notice>
       </Show>
       <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
-        <Match when={projection()}>
+        <Match when={read.value()}>
           {(listing) => (
             <>
               <ListingProjection listing={listing()} />
@@ -165,13 +162,9 @@ function Detail(props: {
                 }}
                 refresh={() => {
                   feedback.set({ code: "stale_version", status: 409 });
-                  read.clear();
-                  read.restart();
+                  read.reload();
                 }}
-                onDetailsUpdated={() => {
-                  read.clear();
-                  read.restart();
-                }}
+                onDetailsUpdated={read.reload}
               />
               <Show
                 when={
@@ -203,10 +196,7 @@ function Detail(props: {
                         canCreateOffer={false}
                         isSeller={true}
                         canUse={props.canUse}
-                        onMutated={() => {
-                          read.clear();
-                          read.restart();
-                        }}
+                        onMutated={read.reload}
                       />
                       <ListingCommentsPanel
                         userId={props.userId}
@@ -222,28 +212,18 @@ function Detail(props: {
             </>
           )}
         </Match>
-        <Match when={current()}>
-          {(result) => {
-            const failure = () => {
-              const value = result();
-              return value.ok ? null : value.error;
-            };
-            return (
-              <Show when={failure()}>
-                {(error) => (
-                  <PrivateReadError
-                    error={error()}
-                    retry={read.restart}
-                    notFound={{
-                      title: t("consignment-not-found"),
-                      href: "/consignment/me",
-                      label: t("consignment-mine"),
-                    }}
-                  />
-                )}
-              </Show>
-            );
-          }}
+        <Match when={read.error()}>
+          {(error) => (
+            <PrivateReadError
+              error={error()}
+              retry={read.restart}
+              notFound={{
+                title: t("consignment-not-found"),
+                href: "/consignment/me",
+                label: t("consignment-mine"),
+              }}
+            />
+          )}
         </Match>
       </Switch>
     </>
@@ -267,50 +247,22 @@ function ListingProjection(props: { readonly listing: OwnedListingV2 }): JSX.Ele
     <section class="ui-panel public-consignment-account__detail">
       <h2>{t(listingViewKey(props.listing.view.kind))}</h2>
       <dl class="ui-kv">
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-world")}</dt>
-          <dd class="ui-kv__value">{consignmentWorldLabel(props.listing.world_id)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-eid")}</dt>
-          <dd class="ui-kv__value">{props.listing.external_equipment_id}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-mode")}</dt>
-          <dd class="ui-kv__value">{t(listingModeKey(props.listing.mode))}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-price")}</dt>
-          <dd class="ui-kv__value">{formatCreditAmount(props.listing.price)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-expires")}</dt>
-          <dd class="ui-kv__value">
-            <Time value={props.listing.expires_at} />
-          </dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-allow-offers-label")}</dt>
-          <dd class="ui-kv__value">
-            {t(
-              props.listing.allow_offers
-                ? "consignment-allow-offers-yes"
-                : "consignment-allow-offers-no",
-            )}
-          </dd>
-        </div>
+        <KvRow term={t("consignment-world")}>{consignmentWorldLabel(props.listing.world_id)}</KvRow>
+        <KvRow term={t("consignment-eid")}>{props.listing.external_equipment_id}</KvRow>
+        <KvRow term={t("consignment-mode")}>{t(listingModeKey(props.listing.mode))}</KvRow>
+        <KvRow term={t("consignment-price")}>{formatCreditAmount(props.listing.price)}</KvRow>
+        <KvRow term={t("consignment-expires")}>
+          <Time value={props.listing.expires_at} />
+        </KvRow>
+        <KvRow term={t("consignment-allow-offers-label")}>
+          {t(
+            props.listing.allow_offers
+              ? "consignment-allow-offers-yes"
+              : "consignment-allow-offers-no",
+          )}
+        </KvRow>
       </dl>
-      <Show when={props.listing.note}>
-        {(note) => (
-          <section
-            class="ui-panel ui-panel--raised public-consignment-note"
-            aria-label={t("consignment-note-label")}
-          >
-            <h3>{t("consignment-note-label")}</h3>
-            <p class="public-consignment-note__body">{note()}</p>
-          </section>
-        )}
-      </Show>
+      <ListingNote note={props.listing.note} />
       <FeeQuote fee={props.listing.estimated_fee} net={props.listing.estimated_seller_amount} />
       <Show when={progress()}>{(value) => <Progress progress={value()} />}</Show>
       <Show when={equipment()}>{(value) => <EquipmentPanel equipment={value()} />}</Show>
@@ -351,18 +303,14 @@ function Progress(props: { readonly progress: LookupProgress }): JSX.Element {
   return (
     <>
       <dl class="ui-kv">
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-attempts")}</dt>
-          <dd class="ui-kv__value">{`${props.progress.attempts} / ${props.progress.max_attempts}`}</dd>
-        </div>
+        <KvRow term={t("consignment-attempts")}>
+          {`${props.progress.attempts} / ${props.progress.max_attempts}`}
+        </KvRow>
         <Show when={props.progress.next_attempt_at}>
           {(time) => (
-            <div class="ui-kv__row">
-              <dt class="ui-kv__term">{t("consignment-next-attempt")}</dt>
-              <dd class="ui-kv__value">
-                <Time value={time()} />
-              </dd>
-            </div>
+            <KvRow term={t("consignment-next-attempt")}>
+              <Time value={time()} />
+            </KvRow>
           )}
         </Show>
       </dl>

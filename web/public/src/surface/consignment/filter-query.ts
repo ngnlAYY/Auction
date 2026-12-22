@@ -117,7 +117,8 @@ export function validSearch(q: string): boolean {
   return terms.ok && terms.value !== null;
 }
 
-function positiveInteger(value: string, fallback: number): number {
+/** 十进制无符号整数；空串取 `fallback`，其他写法得 0 由调用方按越界拒绝。 */
+export function positiveInteger(value: string, fallback: number): number {
   if (value === "") return fallback;
   return /^[0-9]+$/u.test(value) ? Number(value) : 0;
 }

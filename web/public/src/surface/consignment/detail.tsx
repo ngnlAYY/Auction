@@ -5,10 +5,10 @@ import type {
   EquipmentView,
 } from "@auction/contracts/dto/public/consignment/catalog";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link, type RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { badgeClass } from "@auction/web-shared/ui/components/badge";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { Notice } from "@auction/web-shared/ui/components/notice";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
@@ -32,10 +32,13 @@ import {
   ConsignmentReadNotice,
   consignmentLevelLabel,
   ListingFacts,
+  ListingMeta,
+  ListingNote,
   ModeNotice,
   publicListingStateLabel,
 } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
+import { createResultResource } from "./result-resource";
 
 /** 寄售属性只有来源值和可空 base；不合成拍卖 roll。 */
 export function consignmentStatLabel(stat: EquipmentStat): string {
@@ -66,20 +69,11 @@ export function EquipmentPanel(props: {
         </Show>
       </header>
       <dl class="ui-kv public-consignment-listing__facts public-consignment-equipment__meta">
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-category")}</dt>
-          <dd class="ui-kv__value">{categoryLabel()}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("equipment-level")}</dt>
-          <dd class="ui-kv__value">{consignmentLevelLabel(props.equipment.level)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-source-time")}</dt>
-          <dd class="ui-kv__value">
-            <Time value={props.equipment.observed_at} />
-          </dd>
-        </div>
+        <KvRow term={t("consignment-category")}>{categoryLabel()}</KvRow>
+        <KvRow term={t("equipment-level")}>{consignmentLevelLabel(props.equipment.level)}</KvRow>
+        <KvRow term={t("consignment-source-time")}>
+          <Time value={props.equipment.observed_at} />
+        </KvRow>
       </dl>
       <Show when={props.equipment.stat_groups.length > 0}>
         <section class="public-consignment-equipment__stats" aria-label={t("equipment-stats")}>
@@ -92,20 +86,20 @@ export function EquipmentPanel(props: {
                   <dl class="ui-kv ui-kv--stat">
                     <For each={group().stats} keyed={false}>
                       {(stat) => (
-                        <div class="ui-kv__row">
-                          <dt class="ui-kv__term">{stat().name}</dt>
-                          {/* 两个 span 间不插空格文本节点，保证 DOMText 不变量与旧测试口径一致；间距由 CSS gap 控制。 */}
-                          <dd class="ui-kv__value public-consignment-equipment__stat-dd">
-                            <span class="public-consignment-equipment__stat-value">
-                              {String(stat().value)}
+                        // 两个 span 间不插空格文本节点，保证 DOMText 不变量与旧测试口径一致；间距由 CSS gap 控制。
+                        <KvRow
+                          term={stat().name}
+                          valueClass="public-consignment-equipment__stat-dd"
+                        >
+                          <span class="public-consignment-equipment__stat-value">
+                            {String(stat().value)}
+                          </span>
+                          <Show when={stat().base !== null}>
+                            <span class="public-consignment-equipment__stat-base">
+                              {statValueLabel("", stat().base, null)}
                             </span>
-                            <Show when={stat().base !== null}>
-                              <span class="public-consignment-equipment__stat-base">
-                                {statValueLabel("", stat().base, null)}
-                              </span>
-                            </Show>
-                          </dd>
-                        </div>
+                          </Show>
+                        </KvRow>
                       )}
                     </For>
                   </dl>
@@ -142,10 +136,11 @@ export function PublicDetail(props: RoutePageProps): JSX.Element {
   const request = createValueMemo(() =>
     enabled() ? { listingId: props.params.listing_id ?? "" } : null,
   );
-  const read = createTaskResource(request, async (requested, context) =>
-    requested === null
-      ? null
-      : { requested, result: await fetchConsignmentDetailV2(requested.listingId, context.signal) },
+  const read = createResultResource(
+    request,
+    async (requested, signal) =>
+      requested === null ? null : fetchConsignmentDetailV2(requested.listingId, signal),
+    (requested) => requested === request(),
   );
   const refresh = () => {
     capability.refresh();
@@ -170,11 +165,6 @@ export function PublicDetail(props: RoutePageProps): JSX.Element {
     return snapshot?.ok === true && (snapshot.value === null || !snapshot.value.authenticated);
   };
 
-  const currentResult = () => {
-    const loaded = read();
-    return loaded?.requested === request() ? loaded.result : null;
-  };
-
   return (
     <section class="ui-page public-consignment-detail" aria-label={t("consignment-detail")}>
       <PageHeader
@@ -183,137 +173,98 @@ export function PublicDetail(props: RoutePageProps): JSX.Element {
       />
       <ConsignmentCapabilityGate capability={capability()} onRetry={() => capability.refresh()}>
         <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
-          <Match when={currentResult()}>
-            {(loaded) => {
-              const detail = () => {
-                const result = loaded();
-                return result.ok ? result.value : null;
-              };
-              const failure = () => {
-                const result = loaded();
-                return result.ok ? null : result.error;
-              };
-              return (
-                <>
-                  <Show when={failure()}>
-                    {(error) => <ConsignmentReadNotice error={error()} onRetry={refresh} />}
-                  </Show>
-                  <Show when={detail()}>
-                    {(value) => (
-                      <article class="ui-panel public-consignment-listing">
-                        <header class="public-consignment-listing__header">
-                          <div class="public-consignment-catalog__status-badges">
-                            <span class={stateBadgeClass(value().summary.state)}>
-                              {publicListingStateLabel(value().summary.state)}
-                            </span>
-                            <Show when={value().summary.allow_offers}>
-                              <span class={OFFERS_BADGE_CLASS}>
-                                {t("consignment-offers-enabled-badge")}
-                              </span>
-                            </Show>
-                          </div>
-                        </header>
-                        <EquipmentPanel equipment={value().equipment} />
-                        <section
-                          class="ui-panel ui-panel--raised public-consignment-detail__listing-panel"
-                          aria-label={t("consignment-detail")}
-                        >
-                          <ListingFacts listing={value().summary} />
-                          <dl class="ui-kv public-consignment-listing__facts public-consignment-detail__meta-facts">
-                            <div class="ui-kv__row">
-                              <dt class="ui-kv__term">{t("consignment-eid")}</dt>
-                              <dd class="ui-kv__value">{value().summary.external_equipment_id}</dd>
-                            </div>
-                            <div class="ui-kv__row">
-                              <dt class="ui-kv__term">{t("consignment-expires")}</dt>
-                              <dd class="ui-kv__value">
-                                <Time value={value().summary.expires_at} />
-                              </dd>
-                            </div>
-                          </dl>
-                        </section>
-                        <Show when={value().summary.note}>
-                          {(note) => (
-                            <section
-                              class="ui-panel ui-panel--raised public-consignment-note"
-                              aria-label={t("consignment-note-label")}
-                            >
-                              <h3>{t("consignment-note-label")}</h3>
-                              <p class="public-consignment-note__body">{note()}</p>
-                            </section>
-                          )}
-                        </Show>
-                        <ModeNotice listing={value().summary} />
-                        <Show when={value().summary.purchasable}>
-                          <Link
-                            class="ui-button ui-button--primary public-consignment-detail__cta"
-                            href={purchaseHref(value().summary.listing_id)}
-                          >
-                            {t("consignment-purchase-action")}
-                          </Link>
-                        </Show>
-                        <Show when={!value().summary.seller_verified}>
-                          <Notice tone="warning">{t("consignment-anonymous-unsupported")}</Notice>
-                        </Show>
-                        <Show
-                          when={
-                            value().summary.seller_verified &&
-                            (value().summary.state === "available" ||
-                              value().summary.state === "displayed" ||
-                              value().summary.state === "awaiting_deposit") &&
-                            (signedInUserId() !== null || showAnonymousHint())
-                          }
-                        >
-                          <div class="public-consignment-detail__interactions">
-                            <Show
-                              when={signedInUserId()}
-                              keyed
-                              fallback={
-                                <>
-                                  <Show when={value().summary.allow_offers}>
-                                    <LoginPrompt
-                                      message={t("consignment-interaction-login-required")}
-                                    />
-                                  </Show>
-                                  <ListingCommentsPanel
-                                    userId={null}
-                                    listingId={value().summary.listing_id}
-                                    canPost={true}
-                                    canUse={showAnonymousHint}
-                                  />
-                                </>
-                              }
-                            >
-                              {(userId) => (
-                                <>
-                                  <Show when={value().summary.allow_offers}>
-                                    <ListingOffersPanel
-                                      userId={userId}
-                                      listingId={value().summary.listing_id}
-                                      listingPrice={value().summary.price}
-                                      allowOffers={value().summary.allow_offers}
-                                      canCreateOffer={true}
-                                      canUse={() => signedInUserId() === userId}
-                                      onMutated={refresh}
-                                    />
-                                  </Show>
-                                  <ListingCommentsPanel
-                                    userId={userId}
-                                    listingId={value().summary.listing_id}
-                                    canPost={true}
-                                    canUse={() => signedInUserId() === userId}
-                                  />
-                                </>
-                              )}
-                            </Show>
-                          </div>
-                        </Show>
-                      </article>
-                    )}
-                  </Show>
-                </>
-              );
-            }}
+          <Match when={read.error()}>
+            {(error) => <ConsignmentReadNotice error={error()} onRetry={refresh} />}
+          </Match>
+          <Match when={read.value()}>
+            {(value) => (
+              <article class="ui-panel public-consignment-listing">
+                <header class="public-consignment-listing__header">
+                  <div class="public-consignment-catalog__status-badges">
+                    <span class={stateBadgeClass(value().summary.state)}>
+                      {publicListingStateLabel(value().summary.state)}
+                    </span>
+                    <Show when={value().summary.allow_offers}>
+                      <span class={OFFERS_BADGE_CLASS}>
+                        {t("consignment-offers-enabled-badge")}
+                      </span>
+                    </Show>
+                  </div>
+                </header>
+                <EquipmentPanel equipment={value().equipment} />
+                <section
+                  class="ui-panel ui-panel--raised public-consignment-detail__listing-panel"
+                  aria-label={t("consignment-detail")}
+                >
+                  <ListingFacts listing={value().summary} />
+                  <ListingMeta listing={value().summary} />
+                </section>
+                <ListingNote note={value().summary.note} />
+                <ModeNotice listing={value().summary} />
+                <Show when={value().summary.purchasable}>
+                  <Link
+                    class="ui-button ui-button--primary public-consignment-detail__cta"
+                    href={purchaseHref(value().summary.listing_id)}
+                  >
+                    {t("consignment-purchase-action")}
+                  </Link>
+                </Show>
+                <Show when={!value().summary.seller_verified}>
+                  <Notice tone="warning">{t("consignment-anonymous-unsupported")}</Notice>
+                </Show>
+                <Show
+                  when={
+                    value().summary.seller_verified &&
+                    (value().summary.state === "available" ||
+                      value().summary.state === "displayed" ||
+                      value().summary.state === "awaiting_deposit") &&
+                    (signedInUserId() !== null || showAnonymousHint())
+                  }
+                >
+                  <div class="public-consignment-detail__interactions">
+                    <Show
+                      when={signedInUserId()}
+                      keyed
+                      fallback={
+                        <>
+                          <Show when={value().summary.allow_offers}>
+                            <LoginPrompt message={t("consignment-interaction-login-required")} />
+                          </Show>
+                          <ListingCommentsPanel
+                            userId={null}
+                            listingId={value().summary.listing_id}
+                            canPost={true}
+                            canUse={showAnonymousHint}
+                          />
+                        </>
+                      }
+                    >
+                      {(userId) => (
+                        <>
+                          <Show when={value().summary.allow_offers}>
+                            <ListingOffersPanel
+                              userId={userId}
+                              listingId={value().summary.listing_id}
+                              listingPrice={value().summary.price}
+                              allowOffers={value().summary.allow_offers}
+                              canCreateOffer={true}
+                              canUse={() => signedInUserId() === userId}
+                              onMutated={refresh}
+                            />
+                          </Show>
+                          <ListingCommentsPanel
+                            userId={userId}
+                            listingId={value().summary.listing_id}
+                            canPost={true}
+                            canUse={() => signedInUserId() === userId}
+                          />
+                        </>
+                      )}
+                    </Show>
+                  </div>
+                </Show>
+              </article>
+            )}
           </Match>
         </Switch>
       </ConsignmentCapabilityGate>

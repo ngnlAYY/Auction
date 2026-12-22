@@ -1,14 +1,11 @@
 // 寄售公开目录、自定义列、表头排序、数据列表与独立分页。
 
 import type { ListingSummaryV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
-import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createKeySelector } from "@auction/web-shared/reactive/selector";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
-import { Pager } from "@auction/web-shared/ui/components/pager";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -18,8 +15,6 @@ import { createEffect, For, Match, Show, Switch } from "solid-js";
 import type { ConsignmentCatalogSort } from "../../api/consignment-catalog";
 import { fetchConsignmentCatalogV2 } from "../../api/consignment-orders";
 import { useClearFiltersWithFocus } from "../filter-focus";
-import { PUBLIC_PAGE_SIZES } from "../pagination";
-import { publicOffsetLastPage } from "../pagination/parameters";
 import { commitScopedPublicPageSize, storedPublicPageSize } from "../pagination/preferences";
 import { normalizedWorldQuery, usePublicQueryState } from "../query";
 import { updatePublicQueryPairs } from "../query/location";
@@ -47,6 +42,7 @@ import {
   hasActiveConsignmentFilters,
   useConsignmentCatalogQuery,
 } from "./filters";
+import { ConsignmentPager } from "./pager";
 import { ConsignmentPreviewDrawer, PreviewEyeIcon } from "./preview-drawer";
 import { createPreviewFocusOrigin, findNameLink } from "./preview-focus";
 import {
@@ -55,6 +51,7 @@ import {
   ConsignmentReadNotice,
 } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
+import { createResultResource } from "./result-resource";
 
 function ListingTable(props: {
   readonly items: readonly ListingSummaryV2[];
@@ -362,10 +359,11 @@ export function ConsignmentCatalog(): JSX.Element {
     const selected = query();
     return enabled() && selected !== null ? { query: { ...selected, world: world() } } : null;
   });
-  const listings = createTaskResource(request, async (requested, context) =>
-    requested === null
-      ? null
-      : { requested, result: await fetchConsignmentCatalogV2(requested.query, context.signal) },
+  const listings = createResultResource(
+    request,
+    async (requested, signal) =>
+      requested === null ? null : fetchConsignmentCatalogV2(requested.query, signal),
+    (requested) => requested === request(),
   );
   const refresh = () => {
     capability.refresh();
@@ -392,22 +390,11 @@ export function ConsignmentCatalog(): JSX.Element {
   const clearAll = () => {
     location.replace(defaultWithStoredSize());
     if (world() !== null) {
-      try {
-        updatePublicQueryPairs(shellQuery.state, ["world", "consignment_page"], [], "replace");
-      } catch {
-        // 独立挂载测试或无完整外壳上下文时安全降级，寄售自身筛选已重置。
-      }
+      updatePublicQueryPairs(shellQuery.state, ["world", "consignment_page"], [], "replace");
     }
   };
   const clearAllWithFocus = useClearFiltersWithFocus(CONSIGNMENT_FILTER_FOCUS_IDS, clearAll);
-  const currentResult = () => {
-    const loaded = listings();
-    return loaded?.requested === request() ? loaded.result : null;
-  };
-  const currentPage = createValueMemo(() => {
-    const result = currentResult();
-    return result?.ok ? result.value : null;
-  });
+  const currentPage = createValueMemo(() => listings.value());
   const previewTarget = createCell<ListingSummaryV2 | null>(null);
   // 整卡点击打开预览时记下行内名称链接，抽屉关闭后按需还焦。
   const previewFocus = createPreviewFocusOrigin();
@@ -445,87 +432,74 @@ export function ConsignmentCatalog(): JSX.Element {
           <Match when={query() === null}>
             <ConsignmentReadNotice error={{ kind: "invalid-query" }} onRetry={clearFilters} />
           </Match>
-          <Match when={currentResult()}>
-            {(loaded) => {
-              const page = () => {
-                const result = loaded();
-                return result.ok ? result.value : null;
-              };
-              const failure = () => {
-                const result = loaded();
-                return result.ok ? null : result.error;
-              };
-              return (
-                <>
-                  <Show when={failure()}>
-                    {(error) => (
-                      <ConsignmentReadNotice
-                        error={error()}
-                        onRetry={() => {
-                          if (error().kind === "invalid-query") {
-                            clearFilters();
-                            listings.restart();
-                          } else refresh();
-                        }}
-                      />
-                    )}
-                  </Show>
-                  <Show when={page()}>
-                    {(value) => (
-                      <>
-                        <Show
-                          when={value().items.length > 0}
-                          fallback={
-                            <ConsignmentListEmpty
-                              noneTitle={t("consignment-empty-unfiltered")}
-                              filteredTitle={t("consignment-empty")}
-                              onClearFilters={hasFilterConditions() ? clearAllWithFocus : null}
-                            />
-                          }
-                        >
-                          <ListingTable
-                            items={value().items}
-                            visibility={visibility()}
-                            sort={query()?.sort ?? DEFAULT_CONSIGNMENT_QUERY.sort}
-                            activeListingId={activePreview()?.listing_id ?? null}
-                            onSort={(sort) => {
-                              const current = query();
-                              if (current !== null) location.push({ ...current, sort, page: 1 });
-                            }}
-                            onPreview={(item, origin) => {
-                              previewFocus.remember(origin);
-                              previewTarget.set(item);
-                            }}
-                          />
-                        </Show>
-                        <Show when={value().total > 0}>
-                          <CatalogPager
-                            page={value().page}
-                            pageSize={value().page_size}
-                            total={value().total}
-                            onPage={(page) => {
-                              const current = query();
-                              if (current !== null) location.push({ ...current, page });
-                            }}
-                            onSize={(pageSize) => {
-                              const current = query();
-                              if (current === null) return false;
-                              return commitScopedPublicPageSize(
-                                pageSize,
-                                current.pageSize,
-                                "consignment_page_size",
-                                "consignment-catalog",
-                                (size) => location.push({ ...current, page: 1, pageSize: size }),
-                              );
-                            }}
-                          />
-                        </Show>
-                      </>
-                    )}
-                  </Show>
-                </>
-              );
-            }}
+          <Match when={listings.error()}>
+            {(error) => (
+              <ConsignmentReadNotice
+                error={error()}
+                onRetry={() => {
+                  if (error().kind === "invalid-query") {
+                    clearFilters();
+                    listings.restart();
+                  } else refresh();
+                }}
+              />
+            )}
+          </Match>
+          <Match when={listings.value()}>
+            {(value) => (
+              <>
+                <Show
+                  when={value().items.length > 0}
+                  fallback={
+                    <ConsignmentListEmpty
+                      noneTitle={t("consignment-empty-unfiltered")}
+                      filteredTitle={t("consignment-empty")}
+                      onClearFilters={hasFilterConditions() ? clearAllWithFocus : null}
+                    />
+                  }
+                >
+                  <ListingTable
+                    items={value().items}
+                    visibility={visibility()}
+                    sort={query()?.sort ?? DEFAULT_CONSIGNMENT_QUERY.sort}
+                    activeListingId={activePreview()?.listing_id ?? null}
+                    onSort={(sort) => {
+                      const current = query();
+                      if (current !== null) location.push({ ...current, sort, page: 1 });
+                    }}
+                    onPreview={(item, origin) => {
+                      previewFocus.remember(origin);
+                      previewTarget.set(item);
+                    }}
+                  />
+                </Show>
+                <Show when={value().total > 0}>
+                  <ConsignmentPager
+                    label={t("consignment-catalog")}
+                    page={value().page}
+                    pageSize={value().page_size}
+                    total={value().total}
+                    onPage={(page) => {
+                      const current = query();
+                      if (current !== null) location.push({ ...current, page });
+                    }}
+                    // 合法空页保留原 URL 和空态，分页仍可手动跳回有条目的页。
+                    onClamp={() => true}
+                    onSize={(pageSize) => {
+                      const current = query();
+                      if (current === null) return false;
+                      return commitScopedPublicPageSize(
+                        pageSize,
+                        current.pageSize,
+                        "consignment_page_size",
+                        "consignment-catalog",
+                        (size) => location.push({ ...current, page: 1, pageSize: size }),
+                      );
+                    }}
+                  />
+                </Show>
+              </>
+            )}
           </Match>
         </Switch>
         <Show when={activePreview()}>
@@ -540,49 +514,5 @@ export function ConsignmentCatalog(): JSX.Element {
         </Show>
       </ConsignmentCapabilityGate>
     </section>
-  );
-}
-
-function CatalogPager(props: {
-  readonly page: number;
-  readonly pageSize: number;
-  readonly total: number;
-  readonly onPage: (page: number) => void;
-  readonly onSize: (size: number) => boolean;
-}): JSX.Element {
-  // PublicPager 的页长回调写入拍卖 URL 和偏好。直接复用同一底层控件，保持寄售查询独立。
-  return (
-    <Pager
-      pageLevel
-      page={props.page}
-      pageSize={props.pageSize}
-      total={props.total}
-      maxPage={publicOffsetLastPage(props.pageSize)}
-      label={t("consignment-catalog")}
-      previousLabel={t("catalog-previous")}
-      status={(value) => t("catalog-page", { page: value[0], pages: value[1] })}
-      nextLabel={t("catalog-next")}
-      jumpLabel={t("pagination-jump")}
-      jumpButtonLabel={t("catalog-page-go")}
-      rangeSummary={(value) =>
-        t("pagination-range", {
-          start: String(value[0]),
-          end: String(value[1]),
-          total: String(value[2]),
-        })
-      }
-      pageSizeOptions={PUBLIC_PAGE_SIZES}
-      pageSizeLabel={t("pagination-size")}
-      pageSizeOptionLabel={(count) => t("pagination-size-option", { count: String(count) })}
-      maxPageSize={MAX_PUBLIC_PAGE_SIZE}
-      allowCustomPageSize={true}
-      pageSizeCustomLabel={t("pagination-custom")}
-      pageSizeApplyLabel={t("pagination-apply")}
-      pageSizeInvalidLabel={t("pagination-size-limit", { maximum: String(MAX_PUBLIC_PAGE_SIZE) })}
-      onPageChange={props.onPage}
-      // 合法空页保留原 URL 和空态，分页仍可手动跳回有条目的页。
-      onPageClamp={() => true}
-      onPageSizeChange={props.onSize}
-    />
   );
 }

@@ -12,15 +12,13 @@ import {
   ListingVersionSchema,
 } from "@auction/contracts/dto/public/consignment/scalar";
 import { decode, strictStruct } from "@auction/contracts/wire";
-import { parseJson } from "@auction/web-shared/net/wire";
-import { getSessionItem, setSessionItem } from "@auction/web-shared/platform/storage";
 import { createUuidV4 } from "@auction/web-shared/platform/uuid";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { Link, type RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { badgeClass } from "@auction/web-shared/ui/components/badge";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { Notice } from "@auction/web-shared/ui/components/notice";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -48,6 +46,8 @@ import {
   PrivateNotFound,
   PrivateReadError,
 } from "./private-page";
+import { createResultResource } from "./result-resource";
+import { INVALID_RECEIPT, STORAGE_FAILURE, sessionRecord } from "./session-record";
 
 const STORAGE_KEY = "hv.consignment.relist.pending.";
 const PENDING = strictStruct({
@@ -57,17 +57,6 @@ const PENDING = strictStruct({
   expected_version: ListingVersionSchema,
 });
 type Pending = v.InferOutput<typeof PENDING>;
-const STORAGE_FAILURE = { status: 0, code: "pending_storage_unavailable" };
-const INVALID_RECEIPT = { status: 200, code: "invalid_response" };
-
-function load(key: string, userId: string): Pending | "corrupt" | null {
-  const raw = getSessionItem(key);
-  if (raw === null || raw === "null") return null;
-  const json = raw.length > 512 ? null : parseJson(raw, { uniqueKeys: "all" });
-  const record = json?.ok === true ? decode(PENDING, json.value) : null;
-  // 无法证明损坏记录已结案，保留原值并阻止分配新命令 ID。
-  return record?.ok === true && record.value.expected_user_id === userId ? record.value : "corrupt";
-}
 
 /** 地址中的挂单 ID 先经规范 UUID 校验；非法值不发起请求。 */
 export function RelistPage(props: RoutePageProps): JSX.Element {
@@ -108,27 +97,29 @@ function Relist(props: {
   readonly listingId: string;
   readonly canUse: () => boolean;
 }): JSX.Element {
-  const key = STORAGE_KEY + props.userId;
-  const stored = load(key, props.userId);
-  const read = createTaskResource(props.canUse, async (authorized, context) => {
-    if (!authorized) return null;
-    return fetchOwnedConsignmentListingV2(props.userId, props.listingId, context.signal);
-  });
+  const store = sessionRecord(
+    STORAGE_KEY + props.userId,
+    PENDING,
+    512,
+    (record) => record.expected_user_id === props.userId,
+  );
+  const restored = store.load();
+  const stored = restored.ok ? restored.value : null;
+  const read = createResultResource(props.canUse, async (authorized, signal) =>
+    authorized ? fetchOwnedConsignmentListingV2(props.userId, props.listingId, signal) : null,
+  );
   const pending = createCell<Pending | null>(
-    stored !== "corrupt" && stored?.listing_id === props.listingId ? stored : null,
+    stored?.listing_id === props.listingId ? stored : null,
   );
   const busy = createCell(false);
-  const error = createCell<ConsignmentPrivateError | null>(
-    stored === "corrupt" ? STORAGE_FAILURE : null,
-  );
+  const error = createCell<ConsignmentPrivateError | null>(restored.ok ? null : restored.error);
   const done = createCell(false);
   const tasks = createTaskScope();
   // 他处的未决记录或损坏记录同样占用本账号的提交入口。
-  const blocked = () =>
-    stored === "corrupt" || (stored !== null && stored.listing_id !== props.listingId);
+  const blocked = () => !restored.ok || (stored !== null && stored.listing_id !== props.listingId);
 
   const clear = (): boolean => {
-    if (!setSessionItem(key, "null")) {
+    if (!store.clear()) {
       // 不变量 1：清除标记失败时保留恢复入口，避免刷新后把旧记录误作可继续的新命令。
       error.set(STORAGE_FAILURE);
       return false;
@@ -152,12 +143,10 @@ function Relist(props: {
       busy.set(false);
       if (result.ok) {
         if (clear()) done.set(true);
-        read.clear();
-        read.restart();
+        read.reload();
       } else if (relistRejected(result.error, replay)) {
         if (clear()) error.set(result.error);
-        read.clear();
-        read.restart();
+        read.reload();
       } else {
         // 结果未知：只保留原记录，等待同一命令的原样重送。
         error.set(result.error);
@@ -189,8 +178,7 @@ function Relist(props: {
     } else if (clear()) {
       done.set(true);
     }
-    read.clear();
-    read.restart();
+    read.reload();
   }
 
   /** 查原命令回执；`replay` 为真时查询 404 后才原样重送同一记录。 */
@@ -218,16 +206,8 @@ function Relist(props: {
     if (ready) check(false);
   });
 
-  const loaded = () => {
-    const result = read();
-    return result?.ok ? result.value : null;
-  };
-  const failure = () => {
-    const result = read();
-    return result?.ok === false ? result.error : null;
-  };
   const submit = () => {
-    const current = loaded();
+    const current = read.value();
     if (
       current === null ||
       busy.peek() ||
@@ -245,7 +225,7 @@ function Relist(props: {
       expected_version: current.version,
     });
     // 不变量 1：发送前写入严格白名单；无法记录时不发送不可恢复的写操作。
-    if (!record.ok || !setSessionItem(key, JSON.stringify(record.value))) {
+    if (!record.ok || !store.save(record.value)) {
       error.set(STORAGE_FAILURE);
       return;
     }
@@ -279,7 +259,7 @@ function Relist(props: {
         <Notice tone="success">{t("consignment-relist-done")}</Notice>
       </Show>
       <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
-        <Match when={failure()}>
+        <Match when={read.error()}>
           {(current) => (
             <PrivateReadError
               error={current()}
@@ -292,7 +272,7 @@ function Relist(props: {
             />
           )}
         </Match>
-        <Match when={loaded()}>
+        <Match when={read.value()}>
           {(current) => (
             <RelistSummary
               listing={current()}
@@ -314,10 +294,7 @@ function RelistSummary(props: {
   return (
     <section class="ui-panel public-consignment-account__detail">
       <dl class="ui-kv">
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-price")}</dt>
-          <dd class="ui-kv__value">{formatCreditAmount(props.listing.price)}</dd>
-        </div>
+        <KvRow term={t("consignment-price")}>{formatCreditAmount(props.listing.price)}</KvRow>
       </dl>
       <Show
         when={props.listing.allowed_actions.includes("relist")}

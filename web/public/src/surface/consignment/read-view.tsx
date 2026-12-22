@@ -9,7 +9,9 @@ import type {
 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { unreachable } from "@auction/web-shared/result";
 import { AsyncState, type AsyncStateAction } from "@auction/web-shared/ui/components/async-state";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { Notice } from "@auction/web-shared/ui/components/notice";
+import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -214,25 +216,47 @@ export function ListingFacts(props: {
 }): JSX.Element {
   return (
     <dl class="ui-kv public-consignment-listing__facts">
-      <div class="ui-kv__row public-consignment-listing__fact--price">
-        <dt class="ui-kv__term">{t("consignment-price")}</dt>
-        <dd class="ui-kv__value">
-          <CreditAmountDisplay amount={props.listing.price} />
-        </dd>
-      </div>
+      <KvRow term={t("consignment-price")} class="public-consignment-listing__fact--price">
+        <CreditAmountDisplay amount={props.listing.price} />
+      </KvRow>
       <div class="ui-kv__row">
         <dt class="ui-kv__term">{t("consignment-seller")}</dt>
         <SellerName listing={props.listing} />
       </div>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-world")}</dt>
-        <dd class="ui-kv__value">{consignmentWorldLabel(props.listing.world_id)}</dd>
-      </div>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-mode")}</dt>
-        <dd class="ui-kv__value">{t(listingModeKey(props.listing.mode))}</dd>
-      </div>
+      <KvRow term={t("consignment-world")}>{consignmentWorldLabel(props.listing.world_id)}</KvRow>
+      <KvRow term={t("consignment-mode")}>{t(listingModeKey(props.listing.mode))}</KvRow>
     </dl>
+  );
+}
+
+/** 公开详情与预览抽屉的装备编号和到期时间。 */
+export function ListingMeta(props: {
+  readonly listing: Pick<ListingSummaryV2, "external_equipment_id" | "expires_at">;
+}): JSX.Element {
+  return (
+    <dl class="ui-kv public-consignment-listing__facts public-consignment-detail__meta-facts">
+      <KvRow term={t("consignment-eid")}>{props.listing.external_equipment_id}</KvRow>
+      <KvRow term={t("consignment-expires")}>
+        <Time value={props.listing.expires_at} />
+      </KvRow>
+    </dl>
+  );
+}
+
+/** 卖家公开备注区块；没有备注时不渲染。 */
+export function ListingNote(props: { readonly note: string | null | undefined }): JSX.Element {
+  return (
+    <Show when={props.note}>
+      {(note) => (
+        <section
+          class="ui-panel ui-panel--raised public-consignment-note"
+          aria-label={t("consignment-note-label")}
+        >
+          <h3>{t("consignment-note-label")}</h3>
+          <p class="public-consignment-note__body">{note()}</p>
+        </section>
+      )}
+    </Show>
   );
 }
 

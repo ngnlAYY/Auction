@@ -2,9 +2,9 @@
 
 import type { OrderV2 } from "@auction/contracts/dto/public/consignment/order-v2";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { Notice } from "@auction/web-shared/ui/components/notice";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
@@ -18,6 +18,7 @@ import { orderAmountRows } from "./order-amounts";
 import { orderKindKey, orderRoleKey, orderStateKey, stageKey } from "./order-labels";
 import { PrivateConsignmentPage, PrivateReadError } from "./private-page";
 import { useConsignmentRefresh } from "./refresh";
+import { createResultResource } from "./result-resource";
 
 /** 路由 `/consignment/orders/:contract_id`：认证的本人订单详情。 */
 export function OrderDetail(props: RoutePageProps): JSX.Element {
@@ -40,64 +41,40 @@ function OrderView(props: {
   readonly canUse: () => boolean;
 }): JSX.Element {
   const request = createValueMemo(() => (props.canUse() ? { contractId: props.contractId } : null));
-  const read = createTaskResource(request, async (requested, context) =>
-    requested === null
-      ? null
-      : {
-          requested,
-          result: await fetchOwnedOrder(props.userId, requested.contractId, context.signal),
-        },
+  const read = createResultResource(
+    request,
+    async (requested, signal) =>
+      requested === null ? null : fetchOwnedOrder(props.userId, requested.contractId, signal),
+    (requested) => props.canUse() && requested === request(),
   );
   // 订单阶段事件（consignment.order_stage_changed）没有公开订阅；页面只读权威接口，
   // 可见与恢复焦点时按固定间隔重读，不在浏览器重建订单状态机。
   useConsignmentRefresh(props.canUse, () => {
     if (props.canUse()) read.restart();
   });
-  const current = () => {
-    const loaded = read();
-    return loaded != null && props.canUse() && loaded.requested === request()
-      ? loaded.result
-      : null;
-  };
 
   return (
     <>
       <div class="ui-toolbar">
-        <button type="button" class="ui-button ui-button--sm" onClick={() => read.restart()}>
+        <button type="button" class="ui-button ui-button--sm" onClick={read.restart}>
           {t("consignment-order-refresh")}
         </button>
       </div>
       <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
-        <Match when={current()}>
-          {(loaded) => {
-            const order = () => {
-              const result = loaded();
-              return result.ok ? result.value : null;
-            };
-            const failure = () => {
-              const result = loaded();
-              return result.ok ? null : result.error;
-            };
-            return (
-              <>
-                <Show when={failure()}>
-                  {(error) => (
-                    <PrivateReadError
-                      error={error()}
-                      retry={read.restart}
-                      notFound={{
-                        title: t("consignment-order-not-found"),
-                        href: "/consignment/orders",
-                        label: t("consignment-orders"),
-                      }}
-                    />
-                  )}
-                </Show>
-                <Show when={order()}>{(value) => <OrderBody order={value()} />}</Show>
-              </>
-            );
-          }}
+        <Match when={read.error()}>
+          {(error) => (
+            <PrivateReadError
+              error={error()}
+              retry={read.restart}
+              notFound={{
+                title: t("consignment-order-not-found"),
+                href: "/consignment/orders",
+                label: t("consignment-orders"),
+              }}
+            />
+          )}
         </Match>
+        <Match when={read.value()}>{(value) => <OrderBody order={value()} />}</Match>
       </Switch>
     </>
   );
@@ -112,82 +89,56 @@ function OrderBody(props: { readonly order: OrderV2 }): JSX.Element {
         <Notice tone="info">{t("consignment-order-reconcile-note")}</Notice>
       </Show>
       <dl class="ui-kv">
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-order-kind")}</dt>
-          <dd class="ui-kv__value">{t(orderKindKey(props.order.kind))}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-order-role")}</dt>
-          <dd class="ui-kv__value">{t(orderRoleKey(props.order.role))}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-world")}</dt>
-          <dd class="ui-kv__value">{consignmentWorldLabel(props.order.world)}</dd>
-        </div>
+        <KvRow term={t("consignment-order-kind")}>{t(orderKindKey(props.order.kind))}</KvRow>
+        <KvRow term={t("consignment-order-role")}>{t(orderRoleKey(props.order.role))}</KvRow>
+        <KvRow term={t("consignment-world")}>{consignmentWorldLabel(props.order.world)}</KvRow>
         <Show when={props.order.deadline_at}>
           {(deadline) => (
-            <div class="ui-kv__row">
-              <dt class="ui-kv__term">{t("consignment-order-deadline")}</dt>
-              <dd class="ui-kv__value">
-                <Time value={deadline()} />
-              </dd>
-            </div>
+            <KvRow term={t("consignment-order-deadline")}>
+              <Time value={deadline()} />
+            </KvRow>
           )}
         </Show>
       </dl>
       <Show when={amounts()}>
         {(rows) => (
           <dl class="ui-kv">
-            <div class="ui-kv__row">
-              <dt class="ui-kv__term">{t("consignment-price")}</dt>
-              <dd class="ui-kv__value">{formatCreditAmount(rows().price)}</dd>
-            </div>
+            <KvRow term={t("consignment-price")}>{formatCreditAmount(rows().price)}</KvRow>
             <Show when={rows().codGross}>
               {(cod) => (
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("consignment-purchase-cod")}</dt>
-                  <dd class="ui-kv__value">{formatCreditAmount(cod())}</dd>
-                </div>
+                <KvRow term={t("consignment-purchase-cod")}>{formatCreditAmount(cod())}</KvRow>
               )}
             </Show>
             {/* 手续费可为 0，只以 null 表示省略。 */}
             <Show when={rows().fee !== null}>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("consignment-order-fee")}</dt>
-                <dd class="ui-kv__value">{formatCreditAmount(rows().fee ?? 0)}</dd>
-              </div>
+              <KvRow term={t("consignment-order-fee")}>{formatCreditAmount(rows().fee ?? 0)}</KvRow>
             </Show>
             <Show when={rows().sellerAmount !== null}>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("consignment-order-seller-amount")}</dt>
-                <dd class="ui-kv__value">{formatCreditAmount(rows().sellerAmount ?? 0)}</dd>
-              </div>
+              <KvRow term={t("consignment-order-seller-amount")}>
+                {formatCreditAmount(rows().sellerAmount ?? 0)}
+              </KvRow>
             </Show>
           </dl>
         )}
       </Show>
       <dl class="ui-kv">
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-order-stage-delivery")}</dt>
-          <dd class="ui-kv__value">{t(stageKey(props.order.delivery_stage))}</dd>
-        </div>
+        <KvRow term={t("consignment-order-stage-delivery")}>
+          {t(stageKey(props.order.delivery_stage))}
+        </KvRow>
         <Show when={props.order.payment_stage !== "not_applicable"}>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-order-stage-payment")}</dt>
-            <dd class="ui-kv__value">{t(stageKey(props.order.payment_stage))}</dd>
-          </div>
+          <KvRow term={t("consignment-order-stage-payment")}>
+            {t(stageKey(props.order.payment_stage))}
+          </KvRow>
         </Show>
         <Show when={props.order.payout_stage !== "not_applicable"}>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-order-stage-payout")}</dt>
-            <dd class="ui-kv__value">{t(stageKey(props.order.payout_stage))}</dd>
-          </div>
+          <KvRow term={t("consignment-order-stage-payout")}>
+            {t(stageKey(props.order.payout_stage))}
+          </KvRow>
         </Show>
         <Show when={props.order.refund_stage !== "not_applicable"}>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-order-stage-refund")}</dt>
-            <dd class="ui-kv__value">{t(stageKey(props.order.refund_stage))}</dd>
-          </div>
+          <KvRow term={t("consignment-order-stage-refund")}>
+            {t(stageKey(props.order.refund_stage))}
+          </KvRow>
         </Show>
       </dl>
     </section>

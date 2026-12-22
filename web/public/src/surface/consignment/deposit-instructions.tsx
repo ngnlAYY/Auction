@@ -4,9 +4,10 @@ import type { DepositInstructions } from "@auction/contracts/dto/public/consignm
 import type { OwnedListingV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { useConditionalSecondTick } from "@auction/web-shared/platform/clock";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
-import { createTaskResource } from "@auction/web-shared/reactive/resource";
+import { ok, type Result } from "@auction/web-shared/result";
 import type { RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { Notice } from "@auction/web-shared/ui/components/notice";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -26,6 +27,7 @@ import {
   PrivateReadError,
 } from "./private-page";
 import { useConsignmentRefresh } from "./refresh";
+import { createResultResource } from "./result-resource";
 
 type CopyStatus = "copied" | "copied-bot" | "copied-subject" | "failed" | null;
 
@@ -73,25 +75,17 @@ function Instructions(props: {
   readonly listingId: string;
   readonly canUse: () => boolean;
 }): JSX.Element {
-  const read = createTaskResource(props.canUse, async (authorized, context) => {
-    if (!authorized) return null;
-    const listing = await fetchOwnedConsignmentListingV2(
-      props.userId,
-      props.listingId,
-      context.signal,
-    );
-    if (!listing.ok) return { ok: false as const, error: listing.error };
-    const instructions = await fetchDepositInstructions(
-      props.userId,
-      props.listingId,
-      context.signal,
-    );
-    if (!instructions.ok) return { ok: false as const, error: instructions.error };
-    return {
-      ok: true as const,
-      value: { listing: listing.value, instructions: instructions.value } satisfies Loaded,
-    };
-  });
+  const read = createResultResource(
+    props.canUse,
+    async (authorized, signal): Promise<Result<Loaded, ConsignmentPrivateError> | null> => {
+      if (!authorized) return null;
+      const listing = await fetchOwnedConsignmentListingV2(props.userId, props.listingId, signal);
+      if (!listing.ok) return listing;
+      const instructions = await fetchDepositInstructions(props.userId, props.listingId, signal);
+      if (!instructions.ok) return instructions;
+      return ok({ listing: listing.value, instructions: instructions.value });
+    },
+  );
   const feedback = createCell<ConsignmentPrivateError | null>(null);
   const copy = createCell<CopyStatus>(null);
   const pending = useConsignmentPending(props.canUse, (result, record) => {
@@ -99,24 +93,14 @@ function Instructions(props: {
     if (result.ok) {
       feedback.set(null);
       copy.set(null);
-      read.clear();
-      read.restart();
+      read.reload();
       return;
     }
     feedback.set(result.error);
     if (result.error.code === "stale_version" || result.error.code === "listing_not_active") {
-      read.clear();
-      read.restart();
+      read.reload();
     }
   });
-  const loaded = () => {
-    const result = read();
-    return result?.ok ? result.value : null;
-  };
-  const failure = () => {
-    const result = read();
-    return result?.ok === false ? result.error : null;
-  };
   const relevantPending = () => {
     const record = pending.record();
     return (
@@ -124,7 +108,7 @@ function Instructions(props: {
     );
   };
   useConsignmentRefresh(
-    () => props.canUse() && (loaded() !== null || relevantPending()),
+    () => props.canUse() && (read.value() !== null || relevantPending()),
     () => {
       if (!props.canUse()) return;
       read.restart();
@@ -132,7 +116,7 @@ function Instructions(props: {
     },
   );
   const submitReservation = () => {
-    const current = loaded();
+    const current = read.value();
     if (
       current === null ||
       !current.listing.allowed_actions.includes("issue_reservation") ||
@@ -157,7 +141,7 @@ function Instructions(props: {
         {(error) => <Notice tone="danger">{depositErrorMessage(error())}</Notice>}
       </Show>
       <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
-        <Match when={failure()}>
+        <Match when={read.error()}>
           {(error) => (
             <PrivateReadError
               error={error()}
@@ -170,7 +154,7 @@ function Instructions(props: {
             />
           )}
         </Match>
-        <Match when={loaded()}>
+        <Match when={read.value()}>
           {(current) => (
             <section class="ui-panel public-consignment-account__detail">
               <InstructionBody
@@ -179,10 +163,7 @@ function Instructions(props: {
                 disabled={!props.canUse() || pending.blocked()}
                 copy={copy}
                 onIssue={submitReservation}
-                onRefresh={() => {
-                  read.clear();
-                  read.restart();
-                }}
+                onRefresh={read.reload}
               />
             </section>
           )}
@@ -292,32 +273,19 @@ function ActiveInstructions(props: {
         }
       >
         <dl class="ui-kv">
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-deposit-world")}</dt>
-            <dd class="ui-kv__value">{consignmentWorldLabel(props.instructions.world)}</dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-deposit-bot")}</dt>
-            <dd class="ui-kv__value">{props.instructions.bot}</dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-deposit-subject")}</dt>
-            <dd class="ui-kv__value">
-              <code>{props.instructions.subject}</code>
-            </dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-deposit-body")}</dt>
-            <dd class="ui-kv__value">
-              <code class="public-consignment-account__code">{props.instructions.body}</code>
-            </dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-deposit-expires")}</dt>
-            <dd class="ui-kv__value">
-              <Time value={props.instructions.expires_at} />
-            </dd>
-          </div>
+          <KvRow term={t("consignment-deposit-world")}>
+            {consignmentWorldLabel(props.instructions.world)}
+          </KvRow>
+          <KvRow term={t("consignment-deposit-bot")}>{props.instructions.bot}</KvRow>
+          <KvRow term={t("consignment-deposit-subject")}>
+            <code>{props.instructions.subject}</code>
+          </KvRow>
+          <KvRow term={t("consignment-deposit-body")}>
+            <code class="public-consignment-account__code">{props.instructions.body}</code>
+          </KvRow>
+          <KvRow term={t("consignment-deposit-expires")}>
+            <Time value={props.instructions.expires_at} />
+          </KvRow>
         </dl>
         <p>{t("consignment-deposit-not-sent")}</p>
         <div class="public-consignment-account__actions">

@@ -2,11 +2,9 @@
 
 import type { ListingSummaryV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Drawer } from "@auction/web-shared/ui/components/drawer";
-import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, Match, onSettled, Show, Switch } from "solid-js";
@@ -19,9 +17,12 @@ import { purchaseHref } from "./order-labels";
 import {
   ConsignmentReadNotice,
   ListingFacts,
+  ListingMeta,
+  ListingNote,
   ModeNotice,
   publicListingStateLabel,
 } from "./read-view";
+import { createResultResource } from "./result-resource";
 import { createTouchLayoutCell } from "./touch-layout";
 
 const PREVIEW_TITLE_ID = "public-consignment-preview-title";
@@ -91,12 +92,10 @@ export function ConsignmentPreviewDrawer(props: {
   readonly onClose: () => void;
 }): JSX.Element {
   let bodyElement: HTMLDivElement | undefined;
-  const read = createTaskResource(
+  const read = createResultResource(
     () => props.summary.listing_id,
-    async (listingId, context) => ({
-      requested: listingId,
-      result: await fetchConsignmentDetailV2(listingId, context.signal),
-    }),
+    fetchConsignmentDetailV2,
+    (listingId) => listingId === props.summary.listing_id,
   );
 
   // 切换预览条目时重置抽屉正文的滚动位置，避免沿用上一件的滚动偏移。
@@ -111,19 +110,7 @@ export function ConsignmentPreviewDrawer(props: {
     },
   );
 
-  const currentResult = () => {
-    const loaded = read();
-    return loaded?.requested === props.summary.listing_id ? loaded.result : null;
-  };
-  const detail = () => {
-    const result = currentResult();
-    return result?.ok ? result.value : null;
-  };
-  const failure = () => {
-    const result = currentResult();
-    return result !== null && !result.ok ? result.error : null;
-  };
-  const activeSummary = () => detail()?.summary ?? props.summary;
+  const activeSummary = () => read.value()?.summary ?? props.summary;
   const detailsHref = () => `/consignment/listings/${props.summary.listing_id}`;
   const close = () => props.onClose();
 
@@ -148,7 +135,7 @@ export function ConsignmentPreviewDrawer(props: {
     const target = index >= 0 && index < items().length - 1 ? items()[index + 1] : undefined;
     if (target !== undefined) props.onSelect?.(target);
   };
-  const purchasable = () => detail()?.summary.purchasable === true;
+  const purchasable = () => read.value()?.summary.purchasable === true;
   // 手机布局下步进器移到底部固定条；桌面抽屉保持顶部步进器。
   const touchLayout = createTouchLayoutCell();
 
@@ -210,7 +197,7 @@ export function ConsignmentPreviewDrawer(props: {
 
   return (
     <Drawer
-      title={detail()?.equipment.name ?? props.summary.name}
+      title={read.value()?.equipment.name ?? props.summary.name}
       closeLabel={t("catalog-close")}
       headingId={PREVIEW_TITLE_ID}
       inlineSize="28rem"
@@ -232,7 +219,7 @@ export function ConsignmentPreviewDrawer(props: {
                 {t("consignment-purchase-action")}
               </Link>
             </Show>
-            <Show when={failure()?.kind !== "not-found"}>
+            <Show when={read.error()?.kind !== "not-found"}>
               <Link
                 class={
                   purchasable()
@@ -275,16 +262,12 @@ export function ConsignmentPreviewDrawer(props: {
         <Switch
           fallback={<AsyncState kind="loading" variant="embedded" title={t("data-loading")} />}
         >
-          <Match when={failure()}>
+          <Match when={read.error()}>
             {(error) => (
-              <ConsignmentReadNotice
-                error={error()}
-                variant="embedded"
-                onRetry={() => read.restart()}
-              />
+              <ConsignmentReadNotice error={error()} variant="embedded" onRetry={read.restart} />
             )}
           </Match>
-          <Match when={detail()}>
+          <Match when={read.value()}>
             {(value) => (
               <>
                 {/* 抽屉顶栏已展示装备主名，装备面板隐藏重复的 h2 标题。 */}
@@ -294,30 +277,9 @@ export function ConsignmentPreviewDrawer(props: {
                   aria-label={t("consignment-detail")}
                 >
                   <ListingFacts listing={value().summary} />
-                  <dl class="ui-kv public-consignment-listing__facts public-consignment-detail__meta-facts">
-                    <div class="ui-kv__row">
-                      <dt class="ui-kv__term">{t("consignment-eid")}</dt>
-                      <dd class="ui-kv__value">{value().summary.external_equipment_id}</dd>
-                    </div>
-                    <div class="ui-kv__row">
-                      <dt class="ui-kv__term">{t("consignment-expires")}</dt>
-                      <dd class="ui-kv__value">
-                        <Time value={value().summary.expires_at} />
-                      </dd>
-                    </div>
-                  </dl>
+                  <ListingMeta listing={value().summary} />
                 </section>
-                <Show when={value().summary.note}>
-                  {(note) => (
-                    <section
-                      class="ui-panel ui-panel--raised public-consignment-note"
-                      aria-label={t("consignment-note-label")}
-                    >
-                      <h3>{t("consignment-note-label")}</h3>
-                      <p class="public-consignment-note__body">{note()}</p>
-                    </section>
-                  )}
-                </Show>
+                <ListingNote note={value().summary.note} />
                 <ModeNotice listing={value().summary} />
               </>
             )}

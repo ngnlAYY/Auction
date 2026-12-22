@@ -6,6 +6,7 @@ import "../../../assets/consignment-account.css";
 import type { ListingViewV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { PageHeader, type PageHeaderBack } from "@auction/web-shared/ui/components/page-header";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -192,14 +193,8 @@ export function LoginPrompt(props: { readonly message: string }): JSX.Element {
 export function FeeQuote(props: { readonly fee: number; readonly net: number }): JSX.Element {
   return (
     <dl class="ui-kv ui-kv--aligned">
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-fee")}</dt>
-        <dd class="ui-kv__value">{formatCreditAmount(props.fee)}</dd>
-      </div>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-net")}</dt>
-        <dd class="ui-kv__value">{formatCreditAmount(props.net)}</dd>
-      </div>
+      <KvRow term={t("consignment-fee")}>{formatCreditAmount(props.fee)}</KvRow>
+      <KvRow term={t("consignment-net")}>{formatCreditAmount(props.net)}</KvRow>
     </dl>
   );
 }
