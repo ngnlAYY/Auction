@@ -2,6 +2,7 @@ all:#[path] 0
 all:use_super::* 71
 all:let_=_error 0
 all:fn_lines_over_200 1807
+all:fn_lines_over_200 1791
 jobs:Err(_) 1
 jobs:map_err(|_|) 9
 application:Err(_) 5

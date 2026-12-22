@@ -24,12 +24,15 @@ pub(crate) struct DetailAssets {
     pub(crate) attachments: Vec<MoogleMailAttachment>,
     pub(crate) credits: i64,
     pub(crate) cod: i64,
+    pub(crate) other_assets: Vec<String>,
 }
 
 pub(crate) struct DetailAssetManifest {
     pub(crate) equipment_ids: Vec<String>,
     pub(crate) credits: i64,
     pub(crate) cod: i64,
+    /// 道具、材料、Hath 等其他条目的规范化文本；计入 `entry_count`。
+    pub(crate) other_assets: Vec<String>,
     pub(crate) entry_count: usize,
 }
 
@@ -511,6 +514,7 @@ mod tests {
             credits: 0,
             cod,
             attachment_count,
+            other_assets: Vec::new(),
             returnable: false,
             claimable: false,
         }

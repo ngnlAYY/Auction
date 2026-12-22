@@ -66,6 +66,19 @@ fn inbox_keeps_minute_time_subject_hex_and_skips_duplicate_mids() {
     assert!(!page.has_next_page);
 }
 
+/// 玩家主题里的控制字符只换成可见替换符；系统发件人的同样主题仍使整页失败关闭。
+#[test]
+fn inbox_masks_control_characters_only_for_player_subjects() {
+    let scan = |sender: &str| {
+        let row = row("3120869", sender, "auc\u{1}tion", "2026-11-02 01:14", "Unread", "inbox");
+        let document = list_page(["From", "Subject", "Sent", "Read"], &row, None);
+        parser().scan_inbox_page(document.as_bytes(), MoogleMailWorld::Main, 1, &mut HashSet::new())
+    };
+    let page = scan("Sender One").expect("控制字符不得停住整页");
+    assert_eq!(page.summaries[0].subject, "auc\u{FFFD}tion");
+    assert!(scan("MoogleMail").is_err());
+}
+
 #[test]
 fn empty_inbox_is_a_valid_page_but_only_with_the_empty_marker_row() {
     let document = list_page(

@@ -125,8 +125,16 @@ impl MoogleMailParser {
         }
         let (mut remaining_equipment_ids, remaining_credits, entries) =
             if let Some(list) = nested_lists.first() {
-                let (equipment_ids, credits, entries) =
+                let (equipment_ids, credits, other_assets, entries) =
                     parse_attachment_manifest(*list, summary.world)?;
+                // Bot 只寄出装备与 Credits；已发邮件出现其他资产说明不是本系统的投递。
+                if !other_assets.is_empty() {
+                    return Err(detail_error_for(
+                        operation,
+                        summary.world,
+                        MoogleMailErrorCategory::ProtocolDrift,
+                    ));
+                }
                 (equipment_ids, credits, entries)
             } else {
                 (Vec::new(), 0, 0)

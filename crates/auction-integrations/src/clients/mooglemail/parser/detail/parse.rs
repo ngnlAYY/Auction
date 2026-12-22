@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use scraper::{ElementRef, Html};
 
+use super::other_assets::is_other_asset;
 use crate::clients::mooglemail::parser::{
     DetailAssetManifest, DetailAssets, DetailFields, MAX_ATTACHMENT_ENTRIES,
     MAX_SUMMARY_SUBJECT_BYTES, MoogleMailAttachment, decode_css_glyph_label, detail_error,
@@ -302,6 +303,19 @@ pub(crate) fn parse_detail_fields_for(
     world: MoogleMailWorld,
     operation: MoogleMailOperation,
 ) -> Result<DetailFields, MoogleMailError> {
+    let fields = read_detail_fields(form, world, operation)?;
+    if !valid_line(&fields.subject, MAX_SUMMARY_SUBJECT_BYTES, true) {
+        return Err(detail_error_for(operation, world, MoogleMailErrorCategory::ProtocolDrift));
+    }
+    Ok(fields)
+}
+
+/// 读取详情三项身份字段；主题只限长度并保留原文，规范单行由调用方判定。
+pub(crate) fn read_detail_fields(
+    form: ElementRef<'_>,
+    world: MoogleMailWorld,
+    operation: MoogleMailOperation,
+) -> Result<DetailFields, MoogleMailError> {
     let left_selector = read_selector!("#mmail_left", operation, world)?;
     let row_selector = read_selector!("tr", operation, world)?;
     let div_selector = read_selector!("div", operation, world)?;
@@ -331,7 +345,7 @@ pub(crate) fn parse_detail_fields_for(
     if recipient.is_empty()
         || !valid_line(recipient, 256, false)
         || !valid_line(sender, 256, false)
-        || !valid_line(subject, MAX_SUMMARY_SUBJECT_BYTES, true)
+        || subject.len() > MAX_SUMMARY_SUBJECT_BYTES
     {
         return Err(detail_error_for(operation, world, MoogleMailErrorCategory::ProtocolDrift));
     }
@@ -368,7 +382,12 @@ pub(crate) fn parse_detail_assets(
             Ok(MoogleMailAttachment { equipment_id, key })
         })
         .collect::<Result<Vec<_>, MoogleMailError>>()?;
-    Ok(DetailAssets { attachments, credits: manifest.credits, cod: manifest.cod })
+    Ok(DetailAssets {
+        attachments,
+        credits: manifest.credits,
+        cod: manifest.cod,
+        other_assets: manifest.other_assets,
+    })
 }
 
 /// 动作前置核对只需附件 ID 与金额，不应为远端写入链路额外保留装备 key。
@@ -401,10 +420,10 @@ pub(crate) fn parse_detail_asset_manifest(
     {
         return Err(detail_error(world, MoogleMailErrorCategory::ProtocolDrift));
     }
-    let (equipment_ids, credits, entries) = if let Some(list) = nested_lists.first() {
+    let (equipment_ids, credits, other_assets, entries) = if let Some(list) = nested_lists.first() {
         parse_attachment_manifest(*list, world)?
     } else {
-        (Vec::new(), 0, 0)
+        (Vec::new(), 0, Vec::new(), 0)
     };
     if entries as i64 != count
         || (count == 0 && !nested_lists.is_empty())
@@ -413,13 +432,14 @@ pub(crate) fn parse_detail_asset_manifest(
     {
         return Err(detail_error(world, MoogleMailErrorCategory::ProtocolDrift));
     }
-    Ok(DetailAssetManifest { equipment_ids, credits, cod, entry_count: entries })
+    Ok(DetailAssetManifest { equipment_ids, credits, cod, other_assets, entry_count: entries })
 }
 
+/// 返回装备 ID、Credits、其他资产的规范化文本与条目总数；认不出的条目整体失败。
 pub(crate) fn parse_attachment_manifest(
     list: ElementRef<'_>,
     world: MoogleMailWorld,
-) -> Result<(Vec<String>, i64, usize), MoogleMailError> {
+) -> Result<(Vec<String>, i64, Vec<String>, usize), MoogleMailError> {
     let entries = direct_element_children(list);
     if entries.is_empty() || entries.len() > MAX_ATTACHMENT_ENTRIES {
         return Err(detail_error(world, MoogleMailErrorCategory::ProtocolDrift));
@@ -433,6 +453,7 @@ pub(crate) fn parse_attachment_manifest(
     let mut equipment_ids = Vec::new();
     let mut seen = HashSet::new();
     let mut credits = 0_i64;
+    let mut other_assets = Vec::new();
     for entry in &entries {
         let hooks = entry
             .value()
@@ -447,14 +468,21 @@ pub(crate) fn parse_attachment_manifest(
                 .value()
                 .attr("onmouseover")
                 .ok_or_else(|| detail_error(world, MoogleMailErrorCategory::ProtocolDrift))?;
+            if normalize_text(hook.text().collect::<String>()) != text {
+                return Err(detail_error(world, MoogleMailErrorCategory::ProtocolDrift));
+            }
+            if is_other_asset(Some(script), &text) {
+                other_assets.push(text);
+                continue;
+            }
             let equipment_id = extract_equipment_id(script)
                 .ok_or_else(|| detail_error(world, MoogleMailErrorCategory::ProtocolDrift))?;
-            if normalize_text(hook.text().collect::<String>()) != text
-                || !seen.insert(equipment_id.clone())
-            {
+            if !seen.insert(equipment_id.clone()) {
                 return Err(detail_error(world, MoogleMailErrorCategory::ProtocolDrift));
             }
             equipment_ids.push(equipment_id);
+        } else if is_other_asset(None, &text) {
+            other_assets.push(text);
         } else {
             let amount = parse_credits_text(&text)
                 .ok_or_else(|| detail_error(world, MoogleMailErrorCategory::ProtocolDrift))?;
@@ -464,7 +492,7 @@ pub(crate) fn parse_attachment_manifest(
             credits = amount;
         }
     }
-    Ok((equipment_ids, credits, entries.len()))
+    Ok((equipment_ids, credits, other_assets, entries.len()))
 }
 
 pub(crate) fn parse_credits_text(value: &str) -> Option<i64> {

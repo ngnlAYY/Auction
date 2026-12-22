@@ -88,6 +88,15 @@ pub(crate) const fn equipment_rejection_copy(
             "After the equipment is returned, remove any non-tradable items\n\
              and resubmit the remaining equipment with the subject \"auction\".",
         ),
+        EquipmentRejectionReason::SellerBlacklisted => (
+            "This account is currently not allowed to submit equipment.",
+            "The equipment will be returned. If you believe this is a mistake, \
+             contact the auction operator with the original mail reference.",
+        ),
+        EquipmentRejectionReason::IntakeUnavailable => (
+            "No auction is currently accepting submissions in this world.",
+            "After the next auction is announced, resend the equipment with the subject \"auction\".",
+        ),
     }
 }
 

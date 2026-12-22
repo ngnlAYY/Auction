@@ -22,6 +22,36 @@ use crate::ports::mail::{
     MailEquipmentEvidenceStatus, MailEquipmentObservation, MailEquipmentReadOutcome,
 };
 
+/// 录入事务给出的、应整封退回的拒收原因；`None` 表示不属于单封邮件的业务结论。
+fn intake_refusal(error: &ApplicationError) -> Option<EquipmentRejectionReason> {
+    let ApplicationError::CompetitionTransaction(error) = error else {
+        return None;
+    };
+    match error {
+        // 赛季前最后一场开拍后至新赛季开始，收件目标拒收装备。
+        CompetitionTransactionError::IntakeClosed => {
+            Some(EquipmentRejectionReason::SeasonIntakeClosed)
+        }
+        // 已登记的外部装备 ID 不再进入可重试业务错误。是否允许已售装备再次拍卖属于独立所有权
+        // 规则，不能用放宽唯一约束代替。
+        CompetitionTransactionError::AdminIntakeEquipmentConflict => {
+            Some(EquipmentRejectionReason::EquipmentConflict)
+        }
+        CompetitionTransactionError::AdminIntakeSellerBlacklisted => {
+            Some(EquipmentRejectionReason::SellerBlacklisted)
+        }
+        CompetitionTransactionError::AdminIntakeUnavailable => {
+            Some(EquipmentRejectionReason::IntakeUnavailable)
+        }
+        // 不变量 1：退回意图先于批次提交落库；重放必须沿用已冻结的原因，让稳定命令 ID 命中原退回
+        // 与说明信。没有说明信时只能给通用原因，不推测当时的拒收依据。
+        CompetitionTransactionError::MailReturnScheduled { reason } => {
+            Some(reason.unwrap_or(EquipmentRejectionReason::Unverified))
+        }
+        _ => None,
+    }
+}
+
 impl<E, A, D, U, C> MailProcessorService<E, A, D, U, C>
 where
     E: MailEquipmentReader,
@@ -63,7 +93,7 @@ where
         >,
     ) -> Result<MailProcessingDecision, ApplicationError> {
         let attachment_ids = message.sorted_attachment_ids();
-        if message.credits > 0 || message.cod > 0 {
+        if message.credits > 0 || message.cod > 0 || message.other_asset_count > 0 {
             return self
                 .reject_with_return_and_notice(
                     &message,
@@ -257,37 +287,19 @@ where
             .await
         {
             Ok(result) => result,
-            // 赛季前最后一场开拍后至新赛季开始，收件目标拒收装备；整封退回，不收取附件。
-            Err(ApplicationError::CompetitionTransaction(
-                CompetitionTransactionError::IntakeClosed,
-            )) => {
-                return self
-                    .reject_equipment(
-                        &message,
-                        attachment_ids,
-                        EquipmentRejectionReason::SeasonIntakeClosed,
-                    )
-                    .await;
-            }
-            // 已登记的外部装备 ID 不再进入可重试业务错误；整封退回并说明冲突，避免永久卡住
-            // 收件游标。是否允许已售装备再次拍卖属于独立所有权规则，不能用放宽唯一约束代替。
-            Err(ApplicationError::CompetitionTransaction(
-                CompetitionTransactionError::AdminIntakeEquipmentConflict,
-            )) => {
-                return self
-                    .reject_equipment(
-                        &message,
-                        attachment_ids,
-                        EquipmentRejectionReason::EquipmentConflict,
-                    )
-                    .await;
-            }
             // 维护者决定：寄售强占用时拍卖入站转人工核对，不建 lot、不排退回、不动寄售预约；
             // 收件游标停在这封信上，按既有 UnsafeDisposition 人工处理路径收口。
             Err(ApplicationError::CompetitionTransaction(
                 CompetitionTransactionError::EquipmentHeld,
             )) => return Err(MailProcessingError::UnsafeDisposition.into()),
-            Err(error) => return Err(error),
+            // 单封邮件的确定性业务结论：整封退回并说明，不收取附件，也不让整个世界的收件游标停在
+            // 这封信上（不变量 6 只要求不录入，不要求停住后续邮件）；其余错误照常失败关闭。
+            Err(error) => {
+                let Some(reason) = intake_refusal(&error) else {
+                    return Err(error);
+                };
+                return self.reject_equipment(&message, attachment_ids, reason).await;
+            }
         };
         self.finish_accepted_auction(&message, result, attachment_ids).await
     }

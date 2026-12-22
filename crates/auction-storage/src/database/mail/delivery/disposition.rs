@@ -7,9 +7,13 @@
 //! `write_started` 与 `outcome_unknown` 都是布尔 `false`），此时邮件未被触碰，结算退件 Take 可以
 //! 接手；该意图之后也不能再被投递台的普通重试复活（见 `delivery/admin`）。
 
-use auction_application::mail::{MailDeliveryCommand, MailDeliveryOperation, MailDeliveryOrigin};
+use auction_application::core::CompetitionTransactionError;
+use auction_application::mail::{
+    EquipmentRejectionReason, MailDeliveryCommand, MailDeliveryOperation, MailDeliveryOrigin,
+};
 
 use super::errors::MailDeliveryTransactionError;
+use crate::database::auction::competition::map_sql_error;
 use crate::database::repository_error;
 
 /// 携带邮件资产处置的来源；入站邮件的退回/领取与结算退件、恢复动作互相可见，结算退件 Take 与
@@ -72,21 +76,60 @@ pub(in crate::database) use return_take_blocked_sql;
 pub(in crate::database) use unexecuted_intent_sql;
 
 /// 调用者先持有 world 行锁；已安排的退回不能被后来的拍卖录入或领取覆盖。
-pub(in crate::database) async fn has_return_intent(
+///
+/// 不变量 1、4：退回意图先于批次提交落库，批次未提交时同一封信会重放。退回出自本信的入站拒收时
+/// 返回 `MailReturnScheduled` 与说明信冻结的原因，处理器据此重放同一决定；退回属于结算或恢复
+/// 动作时不是投稿拒收，仍以 `Conflict` 失败关闭。
+pub(in crate::database) async fn refuse_scheduled_return(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     world_id: &str,
     external_mail_id: &str,
-) -> Result<bool, sqlx::Error> {
-    has_operation(
+) -> Result<(), CompetitionTransactionError> {
+    if has_operation(
         transaction,
         world_id,
         external_mail_id,
         &["return"],
-        INTAKE_VISIBLE_ORIGINS,
+        &["settlement_recovery_action", "settlement_return_action"],
         None,
         false,
     )
     .await
+    .map_err(map_sql_error)?
+    {
+        return Err(CompetitionTransactionError::Conflict);
+    }
+    if !has_operation(
+        transaction,
+        world_id,
+        external_mail_id,
+        &["return"],
+        &["mail_intake"],
+        None,
+        false,
+    )
+    .await
+    .map_err(map_sql_error)?
+    {
+        return Ok(());
+    }
+    let reason_code = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT payload->>'result_code' FROM public.deliveries
+         WHERE origin_kind = 'mail_intake' AND payload_operation = 'send'
+           AND payload_template = 'auction_equipment_rejected'
+           AND payload_world = $1 AND payload->>'external_mail_id' = $2
+         ORDER BY created_at, id
+         LIMIT 1",
+    )
+    .bind(world_id)
+    .bind(external_mail_id)
+    .fetch_optional(&mut **transaction)
+    .await
+    .map_err(map_sql_error)?
+    .flatten();
+    Err(CompetitionTransactionError::MailReturnScheduled {
+        reason: reason_code.as_deref().and_then(EquipmentRejectionReason::from_code),
+    })
 }
 
 pub(super) async fn guard_disposition(

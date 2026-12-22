@@ -126,6 +126,7 @@ fn message(subject: &str, sender: &str, credits: i64) -> MailMessage {
         credits,
         cod: 0,
         attachments: Vec::new(),
+        other_asset_count: 0,
         returnable: credits > 0,
         claimable: false,
         content_digest: [7; 32],
@@ -238,6 +239,26 @@ fn unknown_system_mail_with_assets_gets_no_explanation() {
     assert_eq!(service.deliveries.operations(), [MailDeliveryOperation::Return]);
     assert!(service.deliveries.limits().is_empty());
     assert_eq!(decision.metadata["notice_suppressed"], true);
+/// 只带道具、材料或 Hath 的来信同样是带资产来信：投稿与账号邮件整封退回并说明，未知主题只退回，
+/// 都不得当作无资产邮件归档或执行账号命令。
+#[test]
+fn other_assets_return_the_whole_mail_on_every_route() {
+    for (subject, decision_code, notice) in [
+        ("auction", "auction_assets_rejected", Some("auction_assets_rejected")),
+        ("rebind", "user_assets_rejected", Some("user_assets_rejected")),
+        ("hello", "unknown_assets_rejected", Some("unknown_assets_rejected")),
+    ] {
+        let service = service(false);
+        let mut mail = message(subject, "AssetSender", 0);
+        mail.other_asset_count = 1;
+        mail.returnable = true;
+        mail.claimable = true;
+        assert_eq!(run(&service, mail).decision_code, decision_code, "{subject}");
+        let commands = service.deliveries.recorded();
+        assert_eq!(commands[0].operation, auction_application::mail::MailDeliveryOperation::Return);
+        assert_eq!(commands.get(1).and_then(|command| command.result_code.as_deref()), notice);
+        assert!(service.users.calls.lock().unwrap().is_empty(), "{subject}");
+    }
 }
 
 #[test]

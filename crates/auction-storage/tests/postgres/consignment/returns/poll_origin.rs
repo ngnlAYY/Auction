@@ -69,6 +69,7 @@ fn message(mailbox: &str, mid: &str) -> MailMessage {
         credits: 0,
         cod: 0,
         attachments: Vec::new(),
+        other_asset_count: 0,
         returnable: true,
         claimable: true,
         content_digest: [0x5a; 32],

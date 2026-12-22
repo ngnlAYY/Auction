@@ -405,10 +405,13 @@ impl MoogleMailGateway {
                     return Err(error);
                 }
             };
-            let parsed = self
-                .client
-                .diagnose_parse(&target, &document, self.parser.parse_detail(&document, &summary))
-                .await;
+            // 寄售形状的邮件保持严格解析，失败后走下方既有的宽容观察与隔离。
+            let parsed = if candidate_shaped {
+                self.parser.parse_detail(&document, &summary)
+            } else {
+                self.parser.parse_player_detail(&document, &summary)
+            };
+            let parsed = self.client.diagnose_parse(&target, &document, parsed).await;
             let message = match parsed {
                 Ok(message) => message,
                 Err(strict_error) if candidate_shaped => {
@@ -1329,5 +1332,116 @@ mod tests {
         assert!(page.messages.is_empty());
         assert_eq!(page.next_cursor.as_deref(), Some("900010"));
         assert_eq!(detail_gets(&server.requests), 0, "已有入站事实的来信不得再读详情");
+    }
+
+    /// 在夹具唯一的装备条目后追加一条附件，数量同步改为 2。带道具与 Hath 的真实收件详情没有夹具，
+    /// 条目内容按撰写页钩子与装备、Credits 条目的同构布局推断。
+    fn detail_with_extra(inner: &str) -> String {
+        let entry = "onmouseout=\"equips.unset()\">Fixture Blade</div></div><div></div></div>";
+        let page = SINGLE_DETAIL
+            .replacen(entry, &format!("{entry}<div><div>{inner}</div><div></div></div>"), 1)
+            .replacen("var attach_count = 1;", "var attach_count = 2;", 1);
+        assert_eq!(page.matches(inner).count(), 1, "夹具须含一处装备条目");
+        page
+    }
+
+    /// 较早的 900004 使用给定详情与发件人，较新的 900005 是普通来信；返回整页读取结果。
+    async fn fetch_followed_by_plain_mail(
+        detail: String,
+        sender: &str,
+    ) -> Result<crate::clients::mooglemail::MoogleMailPage, MoogleMailError> {
+        let list = list_page_with_following_mail().replace("consign", "hello");
+        let server = fixture_server_with_list(
+            Box::leak(detail.into_boxed_str()),
+            Box::leak(list.into_boxed_str()),
+        )
+        .await;
+        let client = loopback_client(server.endpoint.clone(), Duration::from_secs(2));
+        let credentials = MoogleMailCredentialSet::from_owned_cookie(
+            MoogleMailCookie::new("ipb_member_id=fixture; ipb_pass_hash=fixture")
+                .expect("夹具 Cookie"),
+            Arc::new(ValidOwner),
+        )
+        .expect("夹具凭据");
+        // 白名单不接受重复发件人。
+        let mut sender_allowlist = vec!["FixtureSeller".to_owned()];
+        if sender != "FixtureSeller" {
+            sender_allowlist.push(sender.to_owned());
+        }
+        let gateway = MoogleMailGateway::new(
+            Arc::new(client),
+            credentials,
+            MoogleMailGatewayConfig {
+                maximum_pages: 10,
+                sender_allowlist,
+                sender_allowlist_disabled: false,
+                fetch_budget: Duration::from_secs(3),
+            },
+        )
+        .expect("夹具 gateway");
+        fetch_with_gate(&gateway, false).await
+    }
+
+    /// 道具、材料与 Hath 附件随 envelope 交出并推进到后续来信；认不出的条目和系统发件人的退件仍是
+    /// 协议漂移，整页失败关闭（不变量 6）。
+    #[tokio::test]
+    async fn player_mail_with_other_assets_does_not_stall_the_page() {
+        let hook = concat!(
+            r#"<div onmouseover="common.show_itemc_box(10,-40,'item',this,'left',11195)" "#,
+            r#"onmouseout="common.hide_popup_box()">Health Potion</div>"#
+        );
+        let material = concat!(
+            r#"<div onmouseover="common.show_itemr_box(10,-40,'item',this,'left','High-Grade Metals',"#,
+            r#"'Some materials scavenged from fallen adventurers by a monster.','Material')" "#,
+            r#"onmouseout="common.hide_popup_box()">High-Grade Metals</div>"#
+        );
+        for (inner, text) in [
+            ("<div>5x Health Potion</div>", "5x Health Potion"),
+            (hook, "Health Potion"),
+            (material, "High-Grade Metals"),
+            ("<div>3 Hath</div>", "3 Hath"),
+        ] {
+            let page = fetch_followed_by_plain_mail(detail_with_extra(inner), "FixtureSeller")
+                .await
+                .unwrap_or_else(|error| panic!("{text}: {:?}", error.category));
+            assert_eq!(page.next_cursor.as_deref(), Some("900005"));
+            let MoogleMailPageMessage::Legacy(message) = &page.messages[0] else {
+                panic!("玩家来信必须带业务 envelope");
+            };
+            assert_eq!(message.attachments.len(), 1);
+            assert_eq!(message.other_assets, [text]);
+        }
+
+        let unknown = detail_with_extra("<div>Unmarked Thing</div>");
+        let system = detail_with_extra(hook).replace("FixtureSeller", "MoogleMail");
+        for (detail, sender) in [(unknown, "FixtureSeller"), (system, "MoogleMail")] {
+            let error = match fetch_followed_by_plain_mail(detail, sender).await {
+                Ok(page) => panic!("必须失败关闭，实际交出 {} 封", page.messages.len()),
+                Err(error) => error,
+            };
+            assert_eq!(error.category, MoogleMailErrorCategory::ProtocolDrift);
+        }
+    }
+
+    /// 玩家主题的首尾空白与正文控制字符原样交出，由应用边界隔离；同样内容来自系统发件人时整页失败。
+    #[tokio::test]
+    async fn irregular_player_text_is_handed_over_verbatim() {
+        let irregular = |sender: &str| {
+            SINGLE_DETAIL
+                .replacen("value=\"consign\"", "value=\"\u{3000}auction\u{a0}\"", 1)
+                .replacen("C1-AAAA", "\u{b}C1-AAAA", 1)
+                .replace("FixtureSeller", sender)
+        };
+        let page = fetch_followed_by_plain_mail(irregular("FixtureSeller"), "FixtureSeller")
+            .await
+            .expect("不合规文本不得停住整页");
+        assert_eq!(page.next_cursor.as_deref(), Some("900005"));
+        let MoogleMailPageMessage::Legacy(message) = &page.messages[0] else {
+            panic!("玩家来信必须带业务 envelope");
+        };
+        assert_eq!(message.subject, "\u{3000}auction\u{a0}");
+        assert!(message.body.starts_with('\u{b}'));
+
+        assert!(fetch_followed_by_plain_mail(irregular("MoogleMail"), "MoogleMail").await.is_err());
     }
 }

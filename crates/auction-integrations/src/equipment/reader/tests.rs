@@ -183,6 +183,47 @@ async fn state_lock_limiter_on_equipment_page_is_temporary_without_opening_the_b
     assert_eq!(server.read_requests(), 2);
 }
 
+/// 403 不能证明装备无效，按暂时不可用留给重试；404 仍是来源无效。两条读取入口口径一致。
+#[tokio::test]
+async fn forbidden_equipment_page_is_temporary_while_not_found_stays_invalid() {
+    let server = MailDouble::start().await.expect("loopback server");
+    let adapter = adapter(&server, None);
+    let read = async || {
+        let context = MailEquipmentDiagnosticContext {
+            mailbox_key: "fixture-mailbox".to_owned(),
+            world_id: "main".to_owned(),
+            external_mail_id: "3125357".to_owned(),
+            external_equipment_id: EQUIPMENT_ID.to_owned(),
+            attachment_position: 1,
+        };
+        let attachment = MailEquipmentAttachment {
+            external_equipment_id: EQUIPMENT_ID.to_owned(),
+            key: EquipmentKey::new(KEY).expect("fixture key"),
+        };
+        match adapter.read_diagnostic(context, attachment).await {
+            MailEquipmentReadOutcome::Failed { error, observation } => {
+                (error, observation.http_status)
+            }
+            MailEquipmentReadOutcome::Loaded { .. } => panic!("error page must not load"),
+        }
+    };
+    server.set_fault(Some(Fault::Forbidden));
+    assert_matches!(
+        read().await,
+        (ApplicationError::AdminIntake(AdminIntakeError::SourceUnavailable), Some(403))
+    );
+    let result = adapter.read_url_inner("main".to_owned(), equipment_url(&server)).await;
+    assert_matches!(result, Err(AdminIntakeError::SourceUnavailable));
+
+    server.set_fault(Some(Fault::NotFound));
+    assert_matches!(
+        read().await,
+        (ApplicationError::AdminIntake(AdminIntakeError::InvalidSource), Some(404))
+    );
+    let result = adapter.read_url_inner("main".to_owned(), equipment_url(&server)).await;
+    assert_matches!(result, Err(AdminIntakeError::InvalidSource));
+}
+
 #[tokio::test]
 async fn equipment_reads_never_overlap_mail_requests_on_the_shared_account() {
     let server = MailDouble::start().await.expect("loopback server");

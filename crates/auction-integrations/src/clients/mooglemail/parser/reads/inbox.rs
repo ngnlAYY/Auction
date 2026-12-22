@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use auction_application::settlement::SYSTEM_RETURN_SENDER;
 use scraper::Html;
 
 use crate::clients::mooglemail::parser::{
@@ -99,7 +100,12 @@ impl MoogleMailParser {
                 continue;
             }
             let sender = normalize_text(cells[0].text().collect::<String>());
-            let subject = normalize_text(cells[1].text().collect::<String>());
+            let mut subject = normalize_text(cells[1].text().collect::<String>());
+            // 列表主题只是投影，业务只采信详情原文：玩家写入的控制字符换成可见替换符，不让整页
+            // 失败；系统发件人的主题不改写，仍失败关闭。
+            if sender != SYSTEM_RETURN_SENDER && subject.contains(char::is_control) {
+                subject = subject.replace(char::is_control, "\u{FFFD}");
+            }
             let received_minute_raw = normalize_text(cells[2].text().collect::<String>());
             let received_at = parse_page_time(&received_minute_raw, operation, world)?;
             if !valid_line(&sender, 256, false)

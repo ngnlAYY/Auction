@@ -15,6 +15,7 @@ use crate::errors::diagnostics::{
 };
 use crate::ports::core::ledger::{CommandLedgerError, StoredCommand};
 use crate::ports::core::policy::{TransactionPolicy, TransactionPolicyError};
+use crate::ports::mail::EquipmentRejectionReason;
 
 /// 竞价命令在锁内读取到的最小聚合快照。
 #[derive(Debug, Clone)]
@@ -165,6 +166,10 @@ pub enum CompetitionTransactionError {
     AdminIntakeSellerBlacklisted,
     #[error("Admin 录入装备已经存在")]
     AdminIntakeEquipmentConflict,
+    /// 同一封投稿邮件此前已安排整封退回，锁内不再录入。`reason` 是已持久化拒收说明信记录的原因，
+    /// 说明信未入队（被限流抑制或写入前中断）时为空；处理器据此收敛到同一拒收决定。
+    #[error("投稿邮件已安排整封退回")]
+    MailReturnScheduled { reason: Option<EquipmentRejectionReason> },
     /// 同一世界、同一规范装备编号正被寄售活动预约或代管 position 强占用。
     #[error("装备正被寄售预约或代管持有")]
     EquipmentHeld,

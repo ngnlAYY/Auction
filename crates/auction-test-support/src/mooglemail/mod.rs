@@ -68,6 +68,10 @@ pub enum Fault {
     StateLockLimited,
     /// 同一限流正文配 429 状态码；覆盖状态码与正文同时指示限流的响应。
     StateLockLimitedTooManyRequests,
+    /// 403 与普通错误页；不带账号忙或限流标记，用于区分“拒绝访问”与“装备不存在”。
+    Forbidden,
+    /// 404 与普通错误页。
+    NotFound,
 }
 
 #[derive(Default)]
@@ -472,6 +476,12 @@ async fn account_state_fault(fault: Option<Fault>) -> Option<Response> {
         Some(Fault::StateLockLimitedTooManyRequests) => Some(
             (StatusCode::TOO_MANY_REQUESTS, Html("state lock limiter in effect")).into_response(),
         ),
+        Some(Fault::Forbidden) => {
+            Some((StatusCode::FORBIDDEN, Html("<p>Forbidden</p>")).into_response())
+        }
+        Some(Fault::NotFound) => {
+            Some((StatusCode::NOT_FOUND, Html("<p>Not Found</p>")).into_response())
+        }
         Some(Fault::CookieInvalid) => Some(
             (StatusCode::FOUND, [("location", "https://hentaiverse.org/bounce_login.php")], "")
                 .into_response(),

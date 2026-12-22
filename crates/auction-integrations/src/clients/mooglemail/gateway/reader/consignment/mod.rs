@@ -220,6 +220,10 @@ async fn read_disposition_page(
         crate::clients::mooglemail::parser::parse_consignment_detail(&document, world, &row);
     let action_state =
         gateway.parser.parse_action_state(&document, world).map_err(action_unavailable)?;
+    // 寄售清单只含装备与 Credits；页面出现其他资产时保持既有口径，按动作不可用处理。
+    if !action_state.other_assets.is_empty() {
+        return Err(NotSentReason::ActionUnavailable);
+    }
     Ok((observation, action_state, target))
 }
 

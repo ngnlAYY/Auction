@@ -123,6 +123,7 @@ fn message() -> MailMessage {
         credits: 0,
         cod: 0,
         attachments: Vec::new(),
+        other_asset_count: 0,
         returnable: true,
         claimable: false,
         content_digest: [0x22; 32],

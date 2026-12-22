@@ -38,7 +38,7 @@ use crate::support::query_ext::FetchExt;
 const MAILBOX: &str = "mooglemail:main";
 
 #[derive(Debug)]
-struct DefaultPolicy;
+pub(crate) struct DefaultPolicy;
 
 impl MailReplyPolicySource for DefaultPolicy {
     fn current(&self) -> MailReplyPolicy {
@@ -47,7 +47,7 @@ impl MailReplyPolicySource for DefaultPolicy {
 }
 
 /// 处理器的四个窄端口替身：退件路由触达任何一个都说明邮件被误判，调用即返回能力不可用。
-struct Untouched;
+pub(crate) struct Untouched;
 
 fn untouched<T>() -> ApplicationFuture<'static, T> {
     Box::pin(async { Err(ApplicationError::CapabilityUnavailable("退件路由不应触达")) })
@@ -188,6 +188,7 @@ fn returned_cod(sale: &CodSale, external_mail_id: &str, received_at: Timestamp) 
             external_equipment_id: sale.external_equipment_id.clone(),
             key: EquipmentKey::new("0123456789").expect("装备 key"),
         }],
+        other_asset_count: 0,
         returnable: true,
         claimable: true,
         content_digest: [0x5a; 32],

@@ -57,7 +57,11 @@ impl auction_application::admin::AdminIntakeSourceReader for TestSource {
     }
 }
 
-fn snapshot(world_id: &str, raw_eid: &str, observed_at: Timestamp) -> AdminIntakeSourceSnapshot {
+pub(super) fn snapshot(
+    world_id: &str,
+    raw_eid: &str,
+    observed_at: Timestamp,
+) -> AdminIntakeSourceSnapshot {
     AdminIntakeSourceSnapshot {
         adapter: "test".to_owned(),
         source_fingerprint: [7; 32],
