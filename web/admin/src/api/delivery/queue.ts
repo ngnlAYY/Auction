@@ -9,6 +9,7 @@ import {
   AdminDeliveryListResponseSchema,
 } from "@auction/contracts/dto/admin/delivery";
 import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
+import { isWorld } from "@auction/contracts/dto/world";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
 import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -39,7 +40,6 @@ import {
   parseDeliveryTime,
   strictDeliveryEnvelopeSchema,
   validStatus,
-  validWorld,
 } from "./decode";
 
 /** 五个投递动作；线上路径与 reconcile 的子动作由 `deliveryActionPath` 与
@@ -166,7 +166,7 @@ function deliverySearchFiltersValid(filters: DeliverySearchFilters): boolean {
     (filters.reference === "" || validUuid(filters.reference)) &&
     validFilterText(filters.template, 64) &&
     (filters.category === "" || DELIVERY_CATEGORIES.includes(filters.category)) &&
-    (filters.world === "" || validWorld(filters.world)) &&
+    (filters.world === "" || isWorld(filters.world)) &&
     validFilterTime(filters.createdFrom) &&
     validFilterTime(filters.createdTo)
   );

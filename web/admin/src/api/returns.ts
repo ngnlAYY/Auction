@@ -35,6 +35,7 @@ import {
   validSettlementReturnEventDetails,
 } from "@auction/contracts/dto/admin/returns";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
+import { isWorld, WORLDS } from "@auction/contracts/dto/world";
 import { decode } from "@auction/contracts/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -75,9 +76,6 @@ export interface SettlementReturnFilters {
   readonly obligationKind: string;
   readonly world: string;
 }
-
-/** 世界筛选闭集。 */
-const RETURN_WORLDS: readonly string[] = ["main", "isekai"];
 
 /** Rust 的 `Uuid::nil`；命令宿主只会生成 v4 UUID，发送前还要校验完整 UUID 词法，nil 单独拒绝。 */
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
@@ -346,7 +344,7 @@ export function listUrl(
     ["status", filters.status, ADMIN_SETTLEMENT_RETURN_STATUSES],
     ["match_state", filters.matchState, ADMIN_SETTLEMENT_RETURN_MATCH_STATES],
     ["obligation_kind", filters.obligationKind, ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS],
-    ["world", filters.world, RETURN_WORLDS],
+    ["world", filters.world, WORLDS],
   ];
   for (const [key, value, allowed] of values) {
     if (value === "") {
@@ -407,7 +405,7 @@ export function validSummary(item: AdminSettlementReturnSummaryResponse): boolea
     inClosedSet(ADMIN_SETTLEMENT_RETURN_STATUSES, item.status) &&
     inClosedSet(ADMIN_SETTLEMENT_RETURN_MATCH_STATES, item.match_state) &&
     inClosedSet(ADMIN_SETTLEMENT_RETURN_REASONS, item.reason_code) &&
-    (item.world_id === "main" || item.world_id === "isekai") &&
+    isWorld(item.world_id) &&
     validSafeText(item.external_mail_id, 256) &&
     validAdminTime(item.received_at) &&
     (item.obligation_id === null || validUuid(item.obligation_id)) &&

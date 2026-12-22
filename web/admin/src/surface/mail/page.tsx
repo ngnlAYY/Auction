@@ -1,5 +1,6 @@
 // Admin 邮件页面加载、筛选和整体布局。
 
+import { WORLDS } from "@auction/contracts/dto/world";
 import type { QueryState } from "@auction/web-shared/net/query";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
@@ -23,7 +24,6 @@ import { PendingCommandsContext } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import {
-  ADMIN_WORLDS,
   type AdminActionFeedback,
   adminActionFeedbackIsSuccess,
   adminApiErrorMessage,
@@ -259,7 +259,7 @@ export function page(): JSX.Element {
             autocomplete="off"
             label={t("admin-mail-intake-world")}
             value={queryState().world}
-            options={ADMIN_WORLDS}
+            options={WORLDS}
             optionLabel={adminWorldLabel}
             allLabel={t("admin-mail-all")}
             onChange={(value) => {

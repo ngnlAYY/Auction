@@ -8,6 +8,7 @@ import {
   type AdminSettlementReturnListResponse,
   type AdminSettlementReturnSummaryResponse,
 } from "@auction/contracts/dto/admin/returns";
+import { WORLDS } from "@auction/contracts/dto/world";
 import type { QueryState } from "@auction/web-shared/net/query";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
@@ -29,7 +30,7 @@ import { FilterEmptyState } from "../filter-empty";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { PendingCommandsContext } from "../pending";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
-import { ADMIN_WORLDS, adminApiErrorMessage, adminWorldLabel } from "../presentation";
+import { adminApiErrorMessage, adminWorldLabel } from "../presentation";
 import {
   type ReturnsQuery,
   returnsQueryCleared,
@@ -177,12 +178,12 @@ export function page(): JSX.Element {
           <SelectFilter
             label={t("settlement-return-filter-world")}
             value={current().world}
-            options={ADMIN_WORLDS}
+            options={WORLDS}
             optionLabel={adminWorldLabel}
             allLabel={t("settlement-return-filter-any")}
             onChange={(value) => {
               pushFilter(query, (next) => {
-                next.world = closedChoice(ADMIN_WORLDS, value);
+                next.world = closedChoice(WORLDS, value);
               });
             }}
           />

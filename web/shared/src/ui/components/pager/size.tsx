@@ -5,6 +5,7 @@ import { createEffect, For, onSettled, Show, untrack } from "solid-js";
 
 import { createCell } from "../../../reactive/cell";
 import { createValueMemo } from "../../../reactive/memo";
+import { isAsciiDigits } from "../../../text";
 
 // 同一页面可能同时挂载多个分页控件，各输入只能关联自己的提示。
 let nextHintId = 1;
@@ -41,7 +42,7 @@ export function PageSizePicker(props: PageSizePickerProps): JSX.Element {
   // 不用浮点转换或 type=number：科学计数法、符号、空白和小数都不能成为数量。
   const target = createValueMemo(() => {
     const value = input();
-    if (!asciiDigits(value)) {
+    if (!isAsciiDigits(value)) {
       return null;
     }
     const size = Number(value);
@@ -71,7 +72,7 @@ export function PageSizePicker(props: PageSizePickerProps): JSX.Element {
             const value = select.value;
             const size = Number(value);
             if (
-              !asciiDigits(value) ||
+              !isAsciiDigits(value) ||
               !Number.isSafeInteger(size) ||
               size <= 0 ||
               (props.maxPageSize != null && size > props.maxPageSize) ||
@@ -167,17 +168,4 @@ function optionLabel(
   size: number,
 ): string {
   return callback?.(size) ?? size.toString();
-}
-
-function asciiDigits(value: string): boolean {
-  if (value.length === 0) {
-    return false;
-  }
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code < 48 || code > 57) {
-      return false;
-    }
-  }
-  return true;
 }

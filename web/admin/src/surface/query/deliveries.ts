@@ -1,9 +1,10 @@
 // Delivery 列表的 query 状态：收件人/引用/模板/类别/世界/时间筛选，页码与排序。
 // 筛选输入框是提交前草稿，不入 URL；动作对话框与对账草稿是瞬态，不入 URL。
 
+import { WORLDS } from "@auction/contracts/dto/world";
 import { type QueryPair, type QueryState, useQueryState } from "@auction/web-shared/net/query";
 
-import type { DeliverySearchFilters } from "../../api/delivery/queue";
+import { DELIVERY_CATEGORIES, type DeliverySearchFilters } from "../../api/delivery/queue";
 import { parseStrictRfc3339 } from "../../api/session-time";
 import { DELIVERY_STATUS_VALUES } from "../deliveries/labels";
 import type { SortDirection } from "../sort";
@@ -31,16 +32,6 @@ const DELIVERIES_KEYS: readonly string[] = [
   "page",
   "sort",
   "dir",
-];
-
-const DELIVERY_CATEGORY_VALUES: readonly string[] = [
-  "outbid",
-  "account",
-  "intake",
-  "settlement",
-  "equipment",
-  "operations",
-  "manual",
 ];
 
 /** Delivery 列表可排序列：投递 ID、模板、类别、到付金额、状态、尝试次数。 */
@@ -154,8 +145,8 @@ export function useDeliveriesQueryState(): QueryState<DeliveriesQuery> {
       recipient: parseText(pairs, "recipient", 256),
       reference: parseUuidText(pairs, "reference"),
       template: parseTemplateText(pairs),
-      category: parseChoice(pairs, "category", DELIVERY_CATEGORY_VALUES),
-      world: parseChoice(pairs, "world", ["main", "isekai"]),
+      category: parseChoice(pairs, "category", DELIVERY_CATEGORIES),
+      world: parseChoice(pairs, "world", WORLDS),
       createdFrom: parseTimestampText(pairs, "from"),
       createdTo: parseTimestampText(pairs, "to"),
       page: parsePage(pairs, "page"),

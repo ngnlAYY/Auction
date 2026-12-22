@@ -1,6 +1,10 @@
 // 按显式语言把 RFC3339 时间显示为 Asia/Shanghai 时间。
 // 浏览器格式化失败时使用固定的 UTC+8 兜底，并遵守 auction_time::Timestamp 的范围。
 
+import { daysFromCivil, daysInMonth } from "@auction/contracts/wire/timestamp";
+
+import { TIMESTAMP_MAX_MILLIS, TIMESTAMP_MIN_MILLIS } from "../../net/http-date";
+
 const RUST_WHITESPACE_CLASS =
   "[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]";
 const RELAXED_TIMESTAMP = new RegExp(
@@ -12,10 +16,6 @@ const RELAXED_TIMESTAMP = new RegExp(
     `${RUST_WHITESPACE_CLASS}*$`,
 );
 
-// auction_time::Timestamp 的 UTC 边界：-9999-01-02T01:59:59Z 与
-// 9999-12-30T22:00:00.999999999Z。JS Date 的年份范围更宽，不能代替这组边界。
-const AUCTION_TIMESTAMP_MIN_MILLIS = -377_705_023_201_000;
-const AUCTION_TIMESTAMP_MAX_MILLIS = 253_402_207_200_000;
 const SHANGHAI_OFFSET_MILLIS = 8 * 3600 * 1000;
 const MAX_FORMATTED_TIME_CACHE = 256;
 
@@ -109,8 +109,8 @@ function parseTimestampInstant(value: string): number | null {
   if (utcMillis === null) return null;
   const instantMillis = utcMillis - offsetSeconds * 1000;
   if (!Number.isSafeInteger(instantMillis)) return null;
-  if (instantMillis < AUCTION_TIMESTAMP_MIN_MILLIS) return null;
-  if (instantMillis > AUCTION_TIMESTAMP_MAX_MILLIS) return null;
+  if (instantMillis < TIMESTAMP_MIN_MILLIS) return null;
+  if (instantMillis > TIMESTAMP_MAX_MILLIS) return null;
   return instantMillis;
 }
 
@@ -134,20 +134,6 @@ function shanghaiFallbackText(instantMillis: number): string | null {
   return `${localDay} ${monthName} ${localYearText}, ${localHour}:${localMinute}:${localSecond}`;
 }
 
-function isLeapYear(year: number): boolean {
-  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-}
-
-function daysInMonth(year: number, month: number): number {
-  if (month === 2) {
-    return isLeapYear(year) ? 29 : 28;
-  }
-  if (month === 4 || month === 6 || month === 9 || month === 11) {
-    return 30;
-  }
-  return 31;
-}
-
 function civilUtcMillis(
   year: number,
   month: number,
@@ -159,13 +145,5 @@ function civilUtcMillis(
   if (day > daysInMonth(year, month)) {
     return null;
   }
-  const adjustedYear = year - (month <= 2 ? 1 : 0);
-  const era = Math.floor(adjustedYear / 400);
-  const yearOfEra = adjustedYear - era * 400;
-  const adjustedMonth = month + (month > 2 ? -3 : 9);
-  const dayOfYear = Math.floor((153 * adjustedMonth + 2) / 5) + day - 1;
-  const dayOfEra =
-    yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
-  const daysSinceEpoch = era * 146_097 + dayOfEra - 719_468;
-  return (daysSinceEpoch * 86_400 + hour * 3_600 + minute * 60 + second) * 1_000;
+  return (daysFromCivil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second) * 1_000;
 }

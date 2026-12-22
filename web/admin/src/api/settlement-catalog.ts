@@ -6,6 +6,7 @@ import {
   AdminSettlementCatalogResponseSchema,
 } from "@auction/contracts/dto/admin/settlement-catalog";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
+import { isWorld } from "@auction/contracts/dto/world";
 import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { compareText, rustTrim } from "@auction/web-shared/text";
@@ -48,7 +49,7 @@ export async function fetchAdminSettlementCatalog(
     return bounds;
   }
   if (
-    (worldId !== "all" && worldId !== "main" && worldId !== "isekai") ||
+    (worldId !== "all" && !isWorld(worldId)) ||
     (sequence !== null && (!Number.isSafeInteger(sequence) || sequence < 1))
   ) {
     return err("invalid_settlement_catalog_query");
@@ -129,7 +130,7 @@ function decodeCatalog(
     const periodKey = `${entry.world_id}\u0000${entry.sequence}`;
     if (
       !validUuid(entry.auction_id) ||
-      (entry.world_id !== "main" && entry.world_id !== "isekai") ||
+      !isWorld(entry.world_id) ||
       entry.sequence <= 0 ||
       entry.sequence > MAX_JSON_SAFE_INTEGER ||
       (worldId !== "all" && entry.world_id !== worldId) ||

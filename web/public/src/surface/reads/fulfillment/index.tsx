@@ -8,6 +8,7 @@
 // 页面里没有世界下拉框，世界由页面顶部的世界按钮组（WorldTabs）切换并写入
 // 地址栏，`world` 缺省表示全部世界；期次下拉框与场次标题合并在标题区。
 
+import { WORLDS } from "@auction/contracts/dto/world";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
@@ -52,9 +53,6 @@ import type {
 import { orderFulfillmentAuctionDirectory } from "./model";
 import { FulfillmentTable } from "./table";
 
-/** 全部世界范围先主世界、后异世界；目录读取与下拉分组共用这一顺序。 */
-const WORLD_SCOPE_ORDER = ["main", "isekai"] as const;
-
 export function Fulfillment(): JSX.Element {
   // 世界/场次/页码/lot 筛选与地址栏双向同步，键与竞价日志共用。
   const queryState = usePublicQueryState();
@@ -95,7 +93,7 @@ export function Fulfillment(): JSX.Element {
     }
     const options = auctionOptions();
     const groups: RoundOptionGroup[] = [];
-    for (const world of WORLD_SCOPE_ORDER) {
+    for (const world of WORLDS) {
       const auctionsForWorld = options.filter((auction) => auction.world_id === world);
       if (auctionsForWorld.length > 0) {
         groups.push({ world, auctions: auctionsForWorld });

@@ -1,5 +1,6 @@
 // Admin 结算报表的世界、期号选择器与目录分页。
 
+import { isWorld } from "@auction/contracts/dto/world";
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -49,7 +50,7 @@ export function AdminSettlementPicker(props: AdminSettlementPickerProps): JSX.El
               return;
             }
             const nextWorld = event.currentTarget.value;
-            if (nextWorld !== "all" && nextWorld !== "main" && nextWorld !== "isekai") {
+            if (nextWorld !== "all" && !isWorld(nextWorld)) {
               return;
             }
             props.worldFilter.set(nextWorld);

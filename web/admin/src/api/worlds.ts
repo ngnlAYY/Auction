@@ -8,6 +8,7 @@ import {
   AdminWorldSetEnabledResponseSchema,
 } from "@auction/contracts/dto/admin/worlds";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
+import { isWorld, WORLDS, worldRank } from "@auction/contracts/dto/world";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import {
   type AdminWriteFailure,
@@ -26,9 +27,6 @@ import {
 } from "./transport";
 import { parseRustUuid, rustUuidIsNil } from "./uuid";
 import { MAX_JSON_SAFE_INTEGER } from "./validation";
-
-/** 业务世界闭集与展示顺序；数量、校验与排序都由这一处派生。 */
-const BUSINESS_WORLD_IDS = ["main", "isekai"] as const;
 
 export interface AdminBusinessWorld {
   readonly id: string;
@@ -96,7 +94,7 @@ export function prepareAdminBusinessWorldSetEnabledOnce(
     if (
       canonicalCommandId === null ||
       rustUuidIsNil(canonicalCommandId) ||
-      !validWorldId(worldId) ||
+      !isWorld(worldId) ||
       !Number.isSafeInteger(expectedPolicyRevision) ||
       expectedPolicyRevision <= 0 ||
       expectedPolicyRevision > MAX_JSON_SAFE_INTEGER
@@ -125,7 +123,7 @@ export async function setAdminBusinessWorldEnabled(
   signal: AbortSignal,
 ): Promise<Result<AdminBusinessWorld, AdminWriteFailure>> {
   // 与 Rust 入口一致：URL 段只接受闭集世界，伪造的 prepared 不能把请求打到别的端点。
-  if (!validWorldId(prepared.worldId)) {
+  if (!isWorld(prepared.worldId)) {
     return err(writeNotSent("invalid_request"));
   }
   const expected = prepared.expectedPolicyRevision;
@@ -168,7 +166,7 @@ export async function setAdminBusinessWorldEnabled(
 function decodeWorlds(
   values: readonly AdminWorldResponse[],
 ): Result<readonly AdminBusinessWorld[], string> {
-  if (values.length !== BUSINESS_WORLD_IDS.length) {
+  if (values.length !== WORLDS.length) {
     return err("business_world_count");
   }
   const ids = new Set<string>();
@@ -185,13 +183,13 @@ function decodeWorlds(
     ids.add(world.id);
     worlds.push(world);
   }
-  worlds.sort((left, right) => worldOrder(left.id) - worldOrder(right.id));
+  worlds.sort((left, right) => worldRank(left.id) - worldRank(right.id));
   return ok(worlds);
 }
 
 function decodeWorld(value: AdminWorldResponse): Result<AdminBusinessWorld, string> {
   if (
-    !validWorldId(value.id) ||
+    !isWorld(value.id) ||
     (value.availability !== "available" &&
       value.availability !== "degraded" &&
       value.availability !== "unavailable") ||
@@ -207,12 +205,4 @@ function decodeWorld(value: AdminWorldResponse): Result<AdminBusinessWorld, stri
     availability: value.availability,
     policyRevision: value.policy_revision,
   });
-}
-
-function validWorldId(value: string): boolean {
-  return (BUSINESS_WORLD_IDS as readonly string[]).includes(value);
-}
-
-function worldOrder(id: string): number {
-  return BUSINESS_WORLD_IDS.indexOf(id as (typeof BUSINESS_WORLD_IDS)[number]);
 }

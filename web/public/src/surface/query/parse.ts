@@ -1,6 +1,7 @@
 // 地址栏 query 的解析：按键分派、值规范化与非法值处理；未声明的键原样透传。
 // 只在浏览器中读取，宿主构建不参与这里的地址栏状态。
 
+import { isWorld } from "@auction/contracts/dto/world";
 import { parseQuerySearch } from "@auction/web-shared/net/query";
 import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 
@@ -44,7 +45,7 @@ export function parsePublicQuery(routeName: string | null, search: string): Publ
   if (roundPage) {
     const worlds = params.getAll("world");
     const [world] = worlds;
-    if (worlds.length === 1 && (world === "main" || world === "isekai")) {
+    if (worlds.length === 1 && isWorld(world)) {
       query.world = world;
     } else if (worlds.length > 0) {
       query.invalidWorld = worlds;

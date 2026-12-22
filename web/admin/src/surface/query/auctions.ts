@@ -1,5 +1,6 @@
 // 拍卖列表（场次）的 query 状态：世界筛选、页码与排序。
 
+import { WORLDS } from "@auction/contracts/dto/world";
 import { type QueryState, useQueryState } from "@auction/web-shared/net/query";
 
 import type { SortDirection } from "../sort";
@@ -33,7 +34,7 @@ export function useAuctionsQueryState(): QueryState<AuctionsQuery> {
   return useQueryState(
     AUCTIONS_KEYS,
     (pairs) => ({
-      world: parseChoice(pairs, "world", ["main", "isekai"]),
+      world: parseChoice(pairs, "world", WORLDS),
       page: parsePage(pairs, "page"),
       sort: parseSortColumn(pairs, AUCTIONS_SORT_COLUMNS),
       direction: parseSortDirection(pairs),

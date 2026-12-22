@@ -1,6 +1,7 @@
 // 公开只读 GET 的条件请求、非 2xx 响应的缓存分类与带缓存的严格解码；其余查询都经这里读写
 // 公开读缓存。
 
+import { parseImfFixdate } from "@auction/web-shared/net/http-date";
 import type {
   ResponseObserver,
   TransportError,
@@ -10,7 +11,7 @@ import type {
 import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
 import type { Result } from "@auction/web-shared/result";
 import { err, ok, unreachable } from "@auction/web-shared/result";
-import { parseImfFixdate, sendGetConditional } from "../clock";
+import { sendGetConditional } from "../clock";
 import { decodeErrorCode } from "../decoder";
 import {
   type CacheRead,

@@ -7,6 +7,7 @@ import type {
   AdminDeliveryListResponse,
   AdminDeliveryResponse,
 } from "@auction/contracts/dto/admin/delivery";
+import { isWorld } from "@auction/contracts/dto/world";
 import { strictStruct } from "@auction/contracts/wire";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
 import { utf8ByteLength } from "@auction/web-shared/text";
@@ -134,7 +135,7 @@ export function decodeDelivery(value: AdminDeliveryResponse): Result<Delivery, n
     !validOptionalText(value.template) ||
     (value.template !== null && utf8ByteLength(value.template) > 64) ||
     (value.category !== null && !validCategory(value.category)) ||
-    (value.world !== null && !validWorld(value.world))
+    (value.world !== null && !isWorld(value.world))
   ) {
     return err(null);
   }
@@ -299,9 +300,4 @@ function validCategory(value: string): boolean {
     default:
       return false;
   }
-}
-
-/** 业务世界闭集；投递、玩家支持与队列筛选共用同一判定。 */
-export function validWorld(value: string): boolean {
-  return value === "main" || value === "isekai";
 }
