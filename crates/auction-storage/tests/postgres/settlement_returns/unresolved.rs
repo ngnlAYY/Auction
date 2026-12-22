@@ -30,7 +30,7 @@ use auction_application::settlement::{
     SettlementReturnCommand, SettlementReturnError, SettlementReturnWorkStore,
 };
 use auction_domain::{
-    CommandId, DeliveryStatus, SettlementReturnAction, SettlementReturnBlocker,
+    CommandId, DeliveryId, DeliveryStatus, SettlementReturnAction, SettlementReturnBlocker,
     SettlementReturnCaseStatus,
 };
 use auction_storage::DatabaseStore;
@@ -1215,13 +1215,16 @@ async fn postgres_failed_sent_sweep_skips_corrupt_observation_and_advances_curso
     assert!(!attempted);
     assert_eq!(healthy_metadata["sent_reference_sighting"]["mid"], mailbox.entry.external_mail_id);
 
-    // 直接重试损坏行不能回退同轮已由健康行推进的游标；下一轮从健康行后回绕到坏行。
+    // 不带本轮快照的迟到重试不能回退已由健康行推进的游标；下一轮从健康行后回绕到坏行。
     assert!(
         !store
-            .begin_failed_sent_detail(
-                bad.delivery_id,
+            .begin_failed_sent_detail_from(
+                DeliveryId::from_uuid(bad.delivery_id),
                 bad.expected_fencing_version,
-                Some(&bad_entry)
+                Some(&bad_entry),
+                None,
+                Uuid::new_v4(),
+                oldest,
             )
             .await
             .expect("坏行仍拒绝详情读取")

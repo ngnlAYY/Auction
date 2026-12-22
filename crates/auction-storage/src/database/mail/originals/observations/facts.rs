@@ -1,5 +1,6 @@
 //! 观察清单与派生事实的 JSON 编解码；键集合与类型在数据库侧同样受 CHECK 约束。
 
+use auction_application::core::lower_hex;
 use auction_domain::World;
 use auction_domain::consignment::deposit::{
     EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation, LegacyAuctionOwner,
@@ -60,10 +61,7 @@ pub(crate) fn manifest_json(observation: &EnvelopeObservation) -> Value {
 }
 
 /// 解析清单 JSON；未知种类或越界值失败关闭。
-pub(crate) fn parse_manifest(
-    value: &Value,
-    _world: World,
-) -> Result<Vec<EnvelopeItemObservation>, WriteError> {
+pub(crate) fn parse_manifest(value: &Value) -> Result<Vec<EnvelopeItemObservation>, WriteError> {
     let Some(items) = value.as_array() else {
         return Err(invariant("consignment_manifest_array"));
     };
@@ -78,13 +76,11 @@ pub(crate) fn parse_manifest(
                 .and_then(Value::as_u64)
                 .and_then(|value| u32::try_from(value).ok())
                 .ok_or_else(|| invariant("consignment_manifest_ordinal"))?;
-            let kind = match item.get("kind").and_then(Value::as_str) {
-                Some("equipment") => EnvelopeItemKind::Equipment,
-                Some("credits") => EnvelopeItemKind::Credits,
-                Some("cod") => EnvelopeItemKind::Cod,
-                Some("unknown") => EnvelopeItemKind::Unknown,
-                _ => return Err(invariant("consignment_manifest_kind")),
-            };
+            let kind = item
+                .get("kind")
+                .and_then(Value::as_str)
+                .and_then(EnvelopeItemKind::parse)
+                .ok_or_else(|| invariant("consignment_manifest_kind"))?;
             let protected_ref = item
                 .get("protected_ref")
                 .and_then(Value::as_str)
@@ -127,7 +123,7 @@ pub(super) fn derived_facts_json(
         "legacy_obligation_id": legacy_return_evidence.obligation_id.map(|value| value.to_string()),
         "legacy_subject": legacy_return_evidence.subject,
         "returned_from": legacy_return_evidence.returned_from,
-        "body_digest": legacy_return_evidence.body_digest.map(hex_digest),
+        "body_digest": legacy_return_evidence.body_digest.map(|digest| lower_hex(&digest)),
         "dispatch_reference": legacy_return_evidence.dispatch_reference,
         "received_minute_raw": received_minute_raw,
         "asset_count": observation.asset_count,
@@ -298,10 +294,6 @@ fn sender_identity_code(identity: SenderIdentity) -> &'static str {
         SenderIdentity::SameNameDifferentUid => "same_name_different_uid",
         SenderIdentity::Unverified => "unverified",
     }
-}
-
-fn hex_digest(digest: [u8; 32]) -> String {
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn parse_hex_digest(value: &str) -> Option<[u8; 32]> {

@@ -153,7 +153,7 @@ pub(crate) async fn load_observation(
     let derived = parse_derived_facts(&derived_value)?;
     let derived_items: BTreeMap<u32, DerivedItem> =
         derived.items.iter().map(|item| (item.ordinal, item.clone())).collect();
-    let mut items = parse_manifest(&manifest, world)?;
+    let mut items = parse_manifest(&manifest)?;
     for item in &mut items {
         if let Some(fact) = derived_items.get(&item.ordinal) {
             item.world = Some(fact.world);

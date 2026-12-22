@@ -243,6 +243,7 @@ pub(super) async fn enqueue(
                 &command,
                 None,
                 Some(notifications),
+                None,
             )
             .await
             .map_err(|error| match error {

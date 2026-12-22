@@ -364,6 +364,7 @@ mod tests {
         time::Instant,
     };
 
+    use auction_domain::DeliveryId;
     use auction_time::Timestamp;
     use serde_json::Value;
     use uuid::Uuid;
@@ -605,25 +606,32 @@ mod tests {
             }
             Box::pin(async { Ok(self.failed_slots.clone()) })
         }
-        fn begin_failed_sent_detail<'a>(
+        fn begin_failed_sent_detail_from<'a>(
             &'a self,
-            delivery_id: Uuid,
+            delivery_id: DeliveryId,
             _fencing_version: i64,
             entry: Option<&'a MoogleMailboxSentEntry>,
+            _start: Option<MoogleMailboxSweepPosition>,
+            _sweep_id: Uuid,
+            _oldest_visible: Timestamp,
         ) -> ApplicationFuture<'a, bool> {
             Box::pin(async move {
                 Ok(entry.is_some_and(|entry| {
                     self.detail_attempts
                         .lock()
                         .expect("读取机会")
-                        .insert((delivery_id, entry.external_mail_id.clone()))
+                        .insert((delivery_id.as_uuid(), entry.external_mail_id.clone()))
                 }))
             })
         }
-        fn record_sweep_attempt<'a>(
+        fn record_sweep_attempt_from<'a>(
             &'a self,
             _world_id: &'a str,
-            _delivery_id: Uuid,
+            _delivery_id: DeliveryId,
+            _start: Option<MoogleMailboxSweepPosition>,
+            _sweep_id: Uuid,
+            _failed_fence: Option<i64>,
+            _oldest_visible: Option<Timestamp>,
         ) -> ApplicationFuture<'a, bool> {
             self.regular_attempts.fetch_add(1, Ordering::SeqCst);
             Box::pin(async { Ok(true) })

@@ -122,7 +122,7 @@ async fn activate_once(
         tx.commit().await?;
         return Ok(Some(progress));
     }
-    let prepared = enqueue_in_transaction(&mut tx, &command, Some("prepared"), None).await?;
+    let prepared = enqueue_in_transaction(&mut tx, &command, Some("prepared"), None, None).await?;
     // delivery owner 以自身时钟写入创建时刻；激活时刻不得早于它（updated_at >= created_at）。
     let now = now.max(Timestamp::now());
     let activation = take_activation(&action, prepared.delivery_id, command.request_hash, now)?;

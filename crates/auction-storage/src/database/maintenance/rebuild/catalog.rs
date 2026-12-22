@@ -7,16 +7,12 @@ use super::model::{
     CollectedState, LocaleProvider, MAINTENANCE_DATABASE_NAME, PostgresRebuildError,
     PostgresRebuildPreflight, SUPPORTED_POSTGRES_MAJOR, TargetDatabaseDefinition,
 };
+use crate::database::maintenance::SESSION_SETTINGS;
 
 pub(super) async fn configure_session(
     connection: &mut PgConnection,
 ) -> Result<(), PostgresRebuildError> {
-    for (stage, statement) in [
-        ("search_path", "SET search_path = pg_catalog"),
-        ("standard_conforming_strings", "SET standard_conforming_strings = on"),
-        ("statement_timeout", "SET statement_timeout = '30s'"),
-        ("lock_timeout", "SET lock_timeout = '5s'"),
-    ] {
+    for (stage, statement) in SESSION_SETTINGS {
         sqlx::query(statement)
             .execute(&mut *connection)
             .await

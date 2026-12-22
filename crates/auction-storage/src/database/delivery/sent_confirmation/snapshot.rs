@@ -13,8 +13,9 @@ use sqlx::query::QueryScalar;
 use uuid::Uuid;
 
 use crate::database::TrackedTransaction as Transaction;
+use crate::database::delivery::manual_command::ManualCommandError as Error;
 use crate::database::delivery::sent_confirmation::{
-    Error, SENT_OBSERVATION_KINDS, decode_sent_observation,
+    SENT_OBSERVATION_KINDS, decode_sent_observation,
 };
 
 pub(super) struct Snapshot {

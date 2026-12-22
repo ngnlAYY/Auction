@@ -65,7 +65,7 @@ fn available<T>(source: &'static str, result: Result<T, ApplicationError>) -> Op
 /// 同一事实，读侧不再按来源拼接专用排除谓词（Admin 判失败、装备损失、历史自寄、
 /// 预检退役与操作者确认各自只写一行处置）。预检退役中当前只有失去资格的关注提醒解除
 /// 失败计数，沿用迁移 `000088` 之前的口径；放开其余退役属有意改变判定，须用户批准。
-const UNDISPOSED: &str = "NOT EXISTS (
+pub(super) const UNDISPOSED: &str = "NOT EXISTS (
                     SELECT 1 FROM public.delivery_dispositions disposition
                     WHERE disposition.delivery_id = d.id
                       AND disposition.fencing_version = d.fencing_version

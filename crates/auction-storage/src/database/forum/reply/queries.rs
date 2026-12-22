@@ -8,11 +8,13 @@ use auction_application::forum::{
 use auction_domain::{AuctionId, BidAmount, LotId};
 use uuid::Uuid;
 
-use super::validation::{MAX_FIXED_POST_ID_BYTES, MAX_THREAD_ID_BYTES, parse_world};
+use super::validation::{MAX_FIXED_POST_ID_BYTES, MAX_THREAD_ID_BYTES};
 use super::write_intent::decode_intent;
 use crate::database::DatabaseStore;
 use crate::database::RowField;
 use crate::database::SqlContext;
+use crate::database::forum::sync::validation::lot_code;
+use crate::database::forum::sync::validation::parse_world;
 use crate::database::forum::sync::validation::valid_decimal_id;
 use crate::database::storage_error;
 
@@ -327,7 +329,7 @@ pub(super) async fn lot_targets_postgres(
         // 历史起拍价可以不在信用网格上，但必须为正；非正值是损坏状态，失败关闭。
         let start_price =
             BidAmount::from_persisted_positive(start_price).map_err(ApplicationError::from)?;
-        let code = super::super::sync::lot_code(&category, lot_number)?;
+        let code = lot_code(&category, lot_number)?;
         targets.push(ForumLotTarget { code, lot_id: LotId::from_uuid(lot_uuid), start_price });
     }
     if targets.is_empty() {

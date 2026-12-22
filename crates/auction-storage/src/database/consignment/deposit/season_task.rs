@@ -14,9 +14,7 @@ use super::primitives::database_now;
 use super::repository::DepositRepository;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::reads::storage_error;
-use crate::database::mail::delivery::{
-    MailDeliveryTransactionError, enqueue_in_transaction_with_id,
-};
+use crate::database::mail::delivery::{MailDeliveryTransactionError, enqueue_in_transaction};
 
 impl SeasonTaskStore for DepositRepository {
     fn freeze_season_window<'a>(
@@ -194,12 +192,12 @@ impl SeasonTaskStore for DepositRepository {
             // 派生 ID 幂等，通知已提交而投递失败时下一轮可安全重试。
             pool.observe_transaction(DatabaseTransactionOwner::DeliveryOutcome, async {
                 let mut transaction = pool.begin().await?;
-                let stored = enqueue_in_transaction_with_id(
+                let stored = enqueue_in_transaction(
                     &mut transaction,
                     &delivery,
                     None,
                     Some(self.store().notification_metrics()),
-                    delivery_id,
+                    Some(delivery_id),
                 )
                 .await
                 .map_err(delivery_error)?;

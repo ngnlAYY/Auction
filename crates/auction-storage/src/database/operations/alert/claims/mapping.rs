@@ -19,10 +19,12 @@ pub(super) fn signal_from_row(
     let source: String = row.field("source", "读取 operations alert signal 来源失败")?;
     let count: i64 = row.field("count_value", "读取 operations alert signal 计数失败")?;
     let age_seconds: i64 = row.field("age_seconds", "读取 operations alert signal 年龄失败")?;
-    let kind =
-        parse_kind(&kind).ok_or_else(|| storage_error("operations alert signal 类型未知"))?;
-    let source =
-        parse_source(&source).ok_or_else(|| storage_error("operations alert signal 来源未知"))?;
+    // 闭集由应用层 `OperationsAlertKind::ALL` 唯一拥有；此处不重复维护名单，
+    // 否则新增告警来源会在领取时被误判为“类型未知”而永久无法通知。
+    let kind = OperationsAlertKind::parse(&kind)
+        .ok_or_else(|| storage_error("operations alert signal 类型未知"))?;
+    let source = OperationsAlertSource::parse(&source)
+        .ok_or_else(|| storage_error("operations alert signal 来源未知"))?;
     let signal = OperationsAlertSignal::new(kind, scope, source, count, age_seconds)
         .map_err(ApplicationError::from)?;
     if signal.fingerprint.as_slice() != fingerprint.as_slice() {
@@ -60,14 +62,4 @@ pub(super) fn digest_from_bytes(value: Vec<u8>) -> Result<[u8; 32], ApplicationE
 
 pub(super) fn request_hash_from_bytes(value: Vec<u8>) -> Result<RequestHash, ApplicationError> {
     Ok(RequestHash::new(digest_from_bytes(value)?))
-}
-
-pub(super) fn parse_kind(value: &str) -> Option<OperationsAlertKind> {
-    // 闭集由应用层 `OperationsAlertKind::ALL` 唯一拥有；此处不重复维护名单，
-    // 否则新增告警来源会在领取时被误判为“类型未知”而永久无法通知。
-    OperationsAlertKind::parse(value)
-}
-
-pub(super) fn parse_source(value: &str) -> Option<OperationsAlertSource> {
-    OperationsAlertSource::parse(value)
 }

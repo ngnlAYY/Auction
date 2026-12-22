@@ -34,28 +34,46 @@ macro_rules! retire_tail {
     };
 }
 
+/// 有界锁定一批仍在围栏前、命中给定谓词的提醒并按预检退役收口；`concat!` 展开保持编译期常量
+/// SQL，唯一的绑定参数 `$1` 是观察时刻。`failure_code` 同时用于投递行与逐行记录。
+macro_rules! retire {
+    (
+        $transaction:ident, $now:ident, $notifications:expr,
+        $failure_code:literal, $reason_code:literal, $($predicate:expr),+
+    ) => {{
+        let rows = sqlx::query(concat!(
+            r#"WITH retired AS (
+            SELECT deliveries.id FROM public.deliveries AS deliveries
+            WHERE deliveries.status IN ('pending', 'claimed')
+              AND deliveries.sending_at IS NULL AND "#,
+            $($predicate,)+
+            r#"
+            ORDER BY deliveries.created_at, deliveries.id
+            LIMIT 100 FOR UPDATE OF deliveries SKIP LOCKED
+        )"#,
+            retire_tail!($failure_code, $reason_code)
+        ))
+        .bind($now)
+        .fetch_all(&mut **$transaction)
+        .await
+        .map_err(map_storage_error)?;
+        record_retirement($transaction, rows, $now, $notifications, $failure_code).await
+    }};
+}
+
 pub(super) async fn retire_expired(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     now: Timestamp,
     notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
 ) -> Result<(), auction_application::core::RepositoryError> {
-    let rows = sqlx::query(concat!(
-        r#"WITH retired AS (
-            SELECT deliveries.id FROM public.deliveries AS deliveries
-            WHERE deliveries.status IN ('pending', 'claimed')
-              AND deliveries.sending_at IS NULL AND "#,
-        crate::database::lot_watch::delivery_watch_expired!(),
-        r#"
-            ORDER BY deliveries.created_at, deliveries.id
-            LIMIT 100 FOR UPDATE OF deliveries SKIP LOCKED
-        )"#,
-        retire_tail!("lot_watch_invalidated", "lot_watch_invalidated")
-    ))
-    .bind(now)
-    .fetch_all(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
-    record_retirement(transaction, rows, now, notifications, "lot_watch_invalidated").await?;
+    retire!(
+        transaction,
+        now,
+        notifications,
+        "lot_watch_invalidated",
+        "lot_watch_invalidated",
+        crate::database::lot_watch::delivery_watch_expired!()
+    )?;
     retire_pending(transaction, now, notifications).await
 }
 
@@ -66,23 +84,14 @@ pub(super) async fn retire_renamed(
     now: Timestamp,
     notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
 ) -> Result<(), auction_application::core::RepositoryError> {
-    let rows = sqlx::query(concat!(
-        r#"WITH retired AS (
-            SELECT deliveries.id FROM public.deliveries AS deliveries
-            WHERE deliveries.status IN ('pending', 'claimed')
-              AND deliveries.sending_at IS NULL AND "#,
-        crate::database::lot_watch::delivery_watch_renamed!(),
-        r#"
-            ORDER BY deliveries.created_at, deliveries.id
-            LIMIT 100 FOR UPDATE OF deliveries SKIP LOCKED
-        )"#,
-        retire_tail!("recipient_renamed", "recipient_renamed")
-    ))
-    .bind(now)
-    .fetch_all(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
-    record_retirement(transaction, rows, now, notifications, "recipient_renamed").await
+    retire!(
+        transaction,
+        now,
+        notifications,
+        "recipient_renamed",
+        "recipient_renamed",
+        crate::database::lot_watch::delivery_watch_renamed!()
+    )
 }
 
 /// 投稿接收回执在 sending 围栏前复核原场次；已开拍或撤场的场次不再补寄回执。
@@ -92,12 +101,13 @@ pub(super) async fn retire_receipts(
     now: Timestamp,
     notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
 ) -> Result<(), auction_application::core::RepositoryError> {
-    let rows = sqlx::query(concat!(
-        r#"WITH retired AS (
-            SELECT deliveries.id FROM public.deliveries AS deliveries
-            WHERE deliveries.status IN ('pending', 'claimed')
-              AND deliveries.sending_at IS NULL
-              AND deliveries.origin_kind = 'mail_intake'
+    retire!(
+        transaction,
+        now,
+        notifications,
+        "auction_notice_invalidated",
+        "auction_opened",
+        r#"deliveries.origin_kind = 'mail_intake'
               AND deliveries.payload_operation = 'send'
               AND deliveries.payload_template = 'auction_submission_receipt'
               AND EXISTS (
@@ -108,17 +118,8 @@ pub(super) async fn retire_receipts(
                     AND submission.external_mail_id = deliveries.payload ->> 'external_mail_id'
                     AND auction.world_id = deliveries.payload_world
                     AND auction.status NOT IN ('draft', 'preview')
-              )
-            ORDER BY deliveries.created_at, deliveries.id
-            LIMIT 100 FOR UPDATE OF deliveries SKIP LOCKED
-        )"#,
-        retire_tail!("auction_notice_invalidated", "auction_opened")
-    ))
-    .bind(now)
-    .fetch_all(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
-    record_retirement(transaction, rows, now, notifications, "auction_notice_invalidated").await
+              )"#
+    )
 }
 
 /// 卖方汇总与换季提醒在 sending 围栏前复核冻结收件人与冻结赛季边界。
@@ -131,69 +132,43 @@ pub(super) async fn retire_player_notifications(
     notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
 ) -> Result<(), auction_application::core::RepositoryError> {
     // 冻结收件人已改名（Admin 改名、rebind 或论坛身份同步）；谓词与发送围栏共用。
-    let rows = sqlx::query(concat!(
-        r#"WITH retired AS (
-            SELECT deliveries.id FROM public.deliveries AS deliveries
-            WHERE deliveries.status IN ('pending', 'claimed')
-              AND deliveries.sending_at IS NULL
-              AND deliveries.origin_kind IN ('seller_summary', 'season_reminder', 'consignment_notice')
+    retire!(
+        transaction,
+        now,
+        notifications,
+        "recipient_renamed",
+        "recipient_renamed",
+        r#"deliveries.origin_kind IN ('seller_summary', 'season_reminder', 'consignment_notice')
               AND "#,
-        recipient_renamed_fact!(),
-        r#"
-            ORDER BY deliveries.created_at, deliveries.id
-            LIMIT 100 FOR UPDATE OF deliveries SKIP LOCKED
-        )"#,
-        retire_tail!("recipient_renamed", "recipient_renamed")
-    ))
-    .bind(now)
-    .fetch_all(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
-    record_retirement(transaction, rows, now, notifications, "recipient_renamed").await?;
+        recipient_renamed_fact!()
+    )?;
 
     // 冻结赛季边界已过：提醒不再可行动，按预检退役，不进入发送或人工对账。
     // 边界不可解析时表达式为 NULL，不退役也不发送，单行异常不能让本轮清理整体失败。
-    let rows = sqlx::query(concat!(
-        r#"WITH retired AS (
-            SELECT deliveries.id FROM public.deliveries AS deliveries
-            WHERE deliveries.status IN ('pending', 'claimed')
-              AND deliveries.sending_at IS NULL
-              AND deliveries.origin_kind = 'season_reminder'
+    retire!(
+        transaction,
+        now,
+        notifications,
+        "season_notice_invalidated",
+        "season_boundary_passed",
+        r#"deliveries.origin_kind = 'season_reminder'
               AND "#,
         season_reminder_boundary!(),
-        r#" <= $1
-            ORDER BY deliveries.created_at, deliveries.id
-            LIMIT 100 FOR UPDATE OF deliveries SKIP LOCKED
-        )"#,
-        retire_tail!("season_notice_invalidated", "season_boundary_passed")
-    ))
-    .bind(now)
-    .fetch_all(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
-    record_retirement(transaction, rows, now, notifications, "season_notice_invalidated").await?;
+        r#" <= $1"#
+    )?;
 
     // 边界尚未到达但义务已全部完成：提醒已无行动价值，退役并记录原因。
     // 义务口径与扫描、发送围栏一致：未激活的 contingent 退款不算未完成义务。
-    let rows = sqlx::query(concat!(
-        r#"WITH retired AS (
-            SELECT deliveries.id FROM public.deliveries AS deliveries
-            WHERE deliveries.status IN ('pending', 'claimed')
-              AND deliveries.sending_at IS NULL
-              AND deliveries.origin_kind = 'season_reminder'
+    retire!(
+        transaction,
+        now,
+        notifications,
+        "season_notice_invalidated",
+        "season_reminder_resolved",
+        r#"deliveries.origin_kind = 'season_reminder'
               AND NOT "#,
-        season_reminder_outstanding_gate!(),
-        r#"
-            ORDER BY deliveries.created_at, deliveries.id
-            LIMIT 100 FOR UPDATE OF deliveries SKIP LOCKED
-        )"#,
-        retire_tail!("season_notice_invalidated", "season_reminder_resolved")
-    ))
-    .bind(now)
-    .fetch_all(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
-    record_retirement(transaction, rows, now, notifications, "season_notice_invalidated").await
+        season_reminder_outstanding_gate!()
+    )
 }
 
 /// 寄售付款提醒在 sending 围栏前作废（已付、已取消或轮已变）：作废判定与投递终结在同一事务内完成，

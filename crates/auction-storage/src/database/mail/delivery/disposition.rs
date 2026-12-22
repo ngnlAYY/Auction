@@ -12,12 +12,9 @@ use auction_application::mail::{MailDeliveryCommand, MailDeliveryOperation, Mail
 use super::errors::MailDeliveryTransactionError;
 use crate::database::repository_error;
 
-/// 携带邮件资产处置的来源；入站邮件的退回/领取与结算退件、恢复动作互相可见。
+/// 携带邮件资产处置的来源；入站邮件的退回/领取与结算退件、恢复动作互相可见，结算退件 Take 与
+/// 其中任何来源对同一邮件的领取或退回互斥。
 const INTAKE_VISIBLE_ORIGINS: &[&str] =
-    &["mail_intake", "settlement_recovery_action", "settlement_return_action"];
-
-/// 结算退件 Take 与任何来源对同一邮件的领取或退回互斥。
-const RETURN_TAKE_EXCLUSIVE_ORIGINS: &[&str] =
     &["mail_intake", "settlement_recovery_action", "settlement_return_action"];
 
 /// 恢复 Take 不改变既有恢复轮次规则，只额外与结算退件 Take 互斥。
@@ -100,7 +97,7 @@ pub(super) async fn guard_disposition(
         (_, MailDeliveryOperation::Send) => Ok(()),
         (MailDeliveryOrigin::MailIntake, _) => guard_intake(transaction, command).await,
         (MailDeliveryOrigin::SettlementReturnAction, MailDeliveryOperation::Take) => {
-            guard_exclusive_take(transaction, command, RETURN_TAKE_EXCLUSIVE_ORIGINS, true).await
+            guard_exclusive_take(transaction, command, INTAKE_VISIBLE_ORIGINS, true).await
         }
         (MailDeliveryOrigin::SettlementRecoveryAction, MailDeliveryOperation::Take) => {
             guard_exclusive_take(transaction, command, RECOVERY_TAKE_EXCLUSIVE_ORIGINS, false).await
@@ -257,7 +254,7 @@ pub(in crate::database) async fn settlement_return_take_conflicts(
         world_id,
         external_mail_id,
         &["take", "return"],
-        RETURN_TAKE_EXCLUSIVE_ORIGINS,
+        INTAKE_VISIBLE_ORIGINS,
         Some(command_id),
         true,
     )

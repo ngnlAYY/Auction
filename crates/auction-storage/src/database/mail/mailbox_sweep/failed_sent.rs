@@ -92,23 +92,14 @@ pub(super) async fn read_slots(
 }
 
 /// 复核当前 fence，推进原游标并登记详情读取机会。行锁在发出请求前释放。
-pub(super) async fn begin_detail(
-    pool: &TrackedPool<Postgres>,
-    delivery_id: Uuid,
-    fencing_version: i64,
-    entry: Option<&MoogleMailboxSentEntry>,
-) -> Result<bool, ApplicationError> {
-    begin_detail_from(pool, delivery_id, fencing_version, entry, None, None, None).await
-}
-
 pub(super) async fn begin_detail_from(
     pool: &TrackedPool<Postgres>,
     delivery_id: Uuid,
     fencing_version: i64,
     entry: Option<&MoogleMailboxSentEntry>,
     start: Option<auction_application::mail::MoogleMailboxSweepPosition>,
-    sweep_id: Option<Uuid>,
-    oldest_visible: Option<Timestamp>,
+    sweep_id: Uuid,
+    oldest_visible: Timestamp,
 ) -> Result<bool, ApplicationError> {
     let Some(entry) = entry else {
         record_sweep_attempt(
@@ -118,7 +109,7 @@ pub(super) async fn begin_detail_from(
             start,
             sweep_id,
             Some(fencing_version),
-            oldest_visible,
+            Some(oldest_visible),
         )
         .await?;
         return Ok(false);
@@ -149,7 +140,7 @@ pub(super) async fn begin_detail_from(
         start,
         sweep_id,
         Some(fencing_version),
-        oldest_visible,
+        Some(oldest_visible),
     )
     .await?;
     let reserved = if advanced && !attempted {

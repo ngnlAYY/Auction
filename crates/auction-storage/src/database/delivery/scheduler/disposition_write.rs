@@ -24,7 +24,7 @@ use crate::database::consignment::deposit::repository::DepositRepository;
 use crate::database::mail::originals::identity::{MailKeyColumns, parse_world};
 use crate::database::mail::originals::proofs::{
     ProofWrite, existing_proof_receipt, insert_start, load_attempt, load_proof_identity,
-    load_start, load_work_for_update, upsert_proof,
+    load_start, load_work, upsert_proof,
 };
 use crate::database::mail::originals::{
     Outcome, conflict, invariant, invariant_decoding, replay_receipt,
@@ -87,7 +87,7 @@ async fn start_port(
                     }
                     DepositArbitration::First(writer) => writer,
                 };
-                let work = load_work_for_update(writer.connection(), input.work_id)
+                let work = load_work(writer.connection(), input.work_id)
                     .await?
                     .ok_or_else(|| conflict(DepositBusinessRejection::EvidenceUnproven))?;
                 if work.decision_id != input.final_decision_id
@@ -255,7 +255,7 @@ async fn apply_port(
                 let attempt = load_attempt(writer.connection(), input.original_attempt_id)
                     .await?
                     .ok_or_else(|| conflict(DepositBusinessRejection::FenceMismatch))?;
-                let work = load_work_for_update(writer.connection(), attempt.work_id)
+                let work = load_work(writer.connection(), attempt.work_id)
                     .await?
                     .ok_or_else(|| conflict(DepositBusinessRejection::EvidenceUnproven))?;
                 sqlx::query("SELECT id FROM public.deliveries WHERE id = $1 FOR UPDATE")

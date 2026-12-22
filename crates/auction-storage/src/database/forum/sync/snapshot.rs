@@ -93,7 +93,7 @@ pub(super) async fn load_snapshot_postgres(
 }
 
 /// 竞价命令事务完成后读取当前权威快照；只用于刷新已持久化固定楼层，不创建新主题。
-pub(super) async fn load_current_snapshot_postgres(
+pub(in crate::database::forum) async fn load_current_snapshot_postgres(
     store: &DatabaseStore,
     auction_id: AuctionId,
 ) -> Result<ForumAuctionSnapshot, ApplicationError> {
