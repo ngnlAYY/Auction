@@ -30,6 +30,7 @@ use super::super::refusal::fixture::seed_pending_sanction;
 use crate::support::TestDatabase;
 use crate::support::doubles::FakeContent;
 use crate::support::fixtures::advisory_lock_count;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 第二个买家。
 pub(in crate::consignment) const USER_3: &str = "10000000-0000-0000-0000-000000000003";
@@ -244,9 +245,8 @@ impl Fixture {
 
     pub(super) async fn count(&self, table: &str) -> i64 {
         sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM public.{table}")))
-            .fetch_one(self.pool())
+            .one(self.pool(), "计数")
             .await
-            .expect("计数")
     }
 
     /// 挂单的 (状态, 版本, 价格)。
@@ -255,9 +255,8 @@ impl Fixture {
             "SELECT state, state_version, price FROM public.consignment_listings WHERE id = $1",
         )
         .bind(self.listing)
-        .fetch_one(self.pool())
+        .one(self.pool(), "读取挂单")
         .await
-        .expect("读取挂单")
     }
 
     pub(super) async fn position_state(&self) -> String {
@@ -265,9 +264,8 @@ impl Fixture {
             "SELECT state FROM public.consignment_custody_positions WHERE listing_id = $1",
         )
         .bind(self.listing)
-        .fetch_one(self.pool())
+        .one(self.pool(), "读取 position")
         .await
-        .expect("读取 position")
     }
 }
 
@@ -353,4 +351,41 @@ fn shift_digests(sql: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// 写入 main 邮件凭据、证据会话与收件就绪窗口，指向账户 `7001`。
+pub(in crate::consignment) async fn seed_main_readiness(
+    pool: &PgPool,
+    credential: Uuid,
+    session: Uuid,
+) {
+    sqlx::query(
+        "UPDATE public.credential_keys
+         SET status = 'disabled', updated_at = clock_timestamp()
+         WHERE credential_kind = 'mail_cookie' AND status = 'active'",
+    )
+    .run(pool, "停用夹具既有活动凭据")
+    .await;
+    for statement in [
+        "INSERT INTO public.credential_keys
+            (id, credential_kind, scope, label, ciphertext, nonce, encryption_key_id,
+             fingerprint, status, state_version, created_at, updated_at)
+         VALUES ($1, 'mail_cookie', 'main', 'fake', decode('11', 'hex'),
+                 decode(repeat('22', 12), 'hex'), 'fake-data-key', repeat('e', 64),
+                 'active', 1, clock_timestamp(), clock_timestamp())",
+        "INSERT INTO public.mail_evidence_sessions
+            (id, bot_uid, world_id, player_name, credential_id, credential_version,
+             runtime_generation, observed_at, protocol_version, binding_digest)
+         VALUES ($2, '7001', 'main', 'FakeBot', $1, 1, 1,
+                 clock_timestamp(), 'v1', decode(repeat('37', 32), 'hex'))",
+        "INSERT INTO public.consignment_mail_readiness
+            (world_id, session_id, service_epoch, policy_digest, allowlist_mode,
+             allowed_senders, validator_versions, detail_ready, take_ready, return_ready,
+             checked_at, valid_until, version)
+         VALUES ('main', $2, 1, decode(repeat('47', 32), 'hex'), 'disabled',
+                 ARRAY[]::text[], ARRAY[]::text[], true, false, false,
+                 clock_timestamp(), clock_timestamp() + interval '30 seconds', 1)",
+    ] {
+        sqlx::query(statement).bind(credential).bind(session).run(pool, "就绪").await;
+    }
 }

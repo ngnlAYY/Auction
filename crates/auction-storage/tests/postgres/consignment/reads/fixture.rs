@@ -73,7 +73,7 @@ impl Fixture {
              VALUES (gen_random_uuid(), $1, $2, 'Fake Equipment', 'Weapon', $3)
              ON CONFLICT (world_id, external_equipment_id) DO UPDATE SET name = equipment.name
              RETURNING id"
-        ).bind(world).bind(eid).bind(self.now).fetch_one(&mut *tx).await.expect("测试装备");
+        ).bind(world).bind(eid).bind(self.now).one(&mut *tx, "测试装备").await;
         let auction_id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO public.auctions

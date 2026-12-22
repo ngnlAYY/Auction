@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::super::deposit::support::{CREDENTIAL, POSITION};
 use super::fixture::{PRICE, Seeded, frozen, round_key, uuid};
 use crate::support::lock_waiters::lock_wait_observed;
-use crate::support::query_ext::RunExt;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 fn binding(version: i64) -> DeliverySendCredentialBinding {
     DeliverySendCredentialBinding {
@@ -27,7 +27,7 @@ fn binding(version: i64) -> DeliverySendCredentialBinding {
 }
 
 /// 领取并登记尝试，返回尝试键与 claim token。
-async fn claimed_attempt(seeded: &Seeded) -> (AttemptKey, Uuid) {
+pub(super) async fn claimed_attempt(seeded: &Seeded) -> (AttemptKey, Uuid) {
     let token = Uuid::new_v4();
     seeded.claim(token, 1).await;
     let attempt = AttemptKey { delivery_id: seeded.delivery_id, fence: 1 };
@@ -45,16 +45,14 @@ async fn use_worker_scope(seeded: &Seeded, scope: &str) {
     sqlx::query("UPDATE public.credential_keys SET scope = $2 WHERE id = $1")
         .bind(uuid(CREDENTIAL))
         .bind(scope)
-        .execute(seeded.pool())
-        .await
-        .expect("设置凭据 scope");
+        .run(seeded.pool(), "设置凭据 scope")
+        .await;
     sqlx::query(
         "INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
          VALUES ('mail_cookie', 1, clock_timestamp()) ON CONFLICT (scope) DO NOTHING",
     )
-    .execute(seeded.pool())
-    .await
-    .expect("提交运行时 generation");
+    .run(seeded.pool(), "提交运行时 generation")
+    .await;
 }
 
 async fn started_facts(seeded: &Seeded) -> (String, i64) {
@@ -63,9 +61,8 @@ async fn started_facts(seeded: &Seeded) -> (String, i64) {
                 (SELECT count(*) FROM public.delivery_send_attempts WHERE delivery_id = $1)",
     )
     .bind(seeded.delivery_id)
-    .fetch_one(seeded.pool())
+    .one(seeded.pool(), "投递与冻结尝试")
     .await
-    .expect("投递与冻结尝试")
 }
 
 #[tokio::test]
@@ -85,9 +82,8 @@ async fn postgres_consignment_dispatch_write_start_freezes_the_active_credential
          WHERE delivery_id = $1",
     )
     .bind(seeded.delivery_id)
-    .fetch_one(seeded.pool())
-    .await
-    .expect("冻结凭据");
+    .one(seeded.pool(), "冻结凭据")
+    .await;
     assert_eq!(
         frozen_credential,
         serde_json::json!({
@@ -112,16 +108,14 @@ async fn postgres_consignment_dispatch_write_start_rejects_a_stale_credential_wi
         if case == "disabled" {
             sqlx::query("UPDATE public.credential_keys SET status = 'disabled' WHERE id = $1")
                 .bind(uuid(CREDENTIAL))
-                .execute(seeded.pool())
-                .await
-                .expect("停用凭据");
+                .run(seeded.pool(), "停用凭据")
+                .await;
         }
         if case == "generation" {
             // 新 owner 推进 generation 后，旧绑定的起写不得拿到许可。
             sqlx::query("UPDATE public.mail_runtime_generation SET generation = 2")
-                .execute(seeded.pool())
-                .await
-                .expect("推进 generation");
+                .run(seeded.pool(), "推进 generation")
+                .await;
         }
         let version = if case == "version" { 2 } else { 1 };
         let denied = seeded
@@ -182,8 +176,7 @@ async fn postgres_consignment_dispatch_write_start_waits_on_position_without_hol
                 (SELECT count(*) FROM public.consignment_dispatch_attempts WHERE delivery_id = $1)",
     )
     .bind(seeded.delivery_id)
-    .fetch_one(seeded.pool())
-    .await
-    .expect("尝试行数");
+    .one(seeded.pool(), "尝试行数")
+    .await;
     assert_eq!(attempts, (1, 1));
 }

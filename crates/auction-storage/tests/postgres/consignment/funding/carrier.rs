@@ -212,9 +212,8 @@ async fn postgres_consignment_funding_principal_fact_rejects_the_original_leg_of
         .await;
     assert!(matches!(result, Err(FundingError::Invalid)));
     let facts: i64 = sqlx::query_scalar("SELECT count(*) FROM public.consignment_principal_facts")
-        .fetch_one(owner.postgres_pool())
-        .await
-        .expect("读取本金结论数");
+        .one(owner.postgres_pool(), "读取本金结论数")
+        .await;
     assert_eq!(facts, 0);
 }
 

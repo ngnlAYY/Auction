@@ -111,9 +111,8 @@ async fn legacy_columns(pool: &PgPool, table: &str) -> Vec<String> {
          WHERE table_schema = 'public' AND table_name = $1 ORDER BY ordinal_position",
     )
     .bind(table)
-    .fetch_all(pool)
+    .all(pool, "读取列集合")
     .await
-    .expect("读取列集合")
 }
 
 /// 只投影给定列的整表快照，逐行按文本排序；升级新增的列不在投影内，故只比较升级前就有的值。
@@ -126,9 +125,8 @@ async fn snapshot(pool: &PgPool, table: &str, columns: &[String]) -> Value {
                FROM public.{table} AS t) AS rows"
     )))
     .bind(columns)
-    .fetch_one(pool)
+    .one(pool, "读取表快照")
     .await
-    .expect("读取表快照")
 }
 
 /// 从 v0.1.8 的 116 起步：种入升级前在途的旧买家退款（义务、首寄投递、履约、退件入站），

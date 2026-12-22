@@ -36,7 +36,7 @@ async fn count(pool: &PgPool, table: &str) -> i64 {
         }
         other => panic!("未知计数：{other}"),
     };
-    sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取计数")
+    sqlx::query_scalar(sql).one(pool, "读取计数").await
 }
 
 fn rejection(error: &ConsignmentError) -> Option<DepositBusinessRejection> {
@@ -120,7 +120,7 @@ async fn postgres_consignment_returns_second_mid_foreign_origin_and_unmatched_ma
 /// (终局数, 其中接管终局数, 接管 Take 投递数, 任意工作数, intake 数, 冲突案数)：接管整封的全部落点。
 async fn footprint(pool: &PgPool) -> (i64, i64, i64, i64, i64, i64) {
     async fn one(pool: &PgPool, sql: &'static str) -> i64 {
-        sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取计数")
+        sqlx::query_scalar(sql).one(pool, "读取计数").await
     }
     (
         one(pool, "SELECT count(*) FROM public.mail_final_dispositions").await,

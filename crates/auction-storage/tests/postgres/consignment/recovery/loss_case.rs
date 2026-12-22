@@ -50,7 +50,7 @@ fn proof<'a>(source_kind: &'a str, observation_ref: &'a str) -> TestLossProof<'a
 }
 
 async fn scalar(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取标量")
+    sqlx::query_scalar(sql).one(pool, "读取标量").await
 }
 
 async fn count(pool: &PgPool, table: &str) -> i64 {

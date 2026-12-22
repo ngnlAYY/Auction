@@ -262,9 +262,8 @@ async fn postgres_deposit_upgrade_preserves_inflight_auction_mail() {
     for table in NEW_TABLES {
         let count: i64 =
             sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM public.{table}")))
-                .fetch_one(store.postgres_pool())
-                .await
-                .expect("读取新增表计数");
+                .one(store.postgres_pool(), "读取新增表计数")
+                .await;
         new_facts += count;
     }
     assert_eq!(new_facts, 0, "升级与旧领取不得写入任何寄售或新邮件事实");

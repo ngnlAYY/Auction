@@ -137,9 +137,8 @@ async fn postgres_consignment_dispatch_crash_after_start_never_issues_a_second_p
         "SELECT fence FROM public.consignment_dispatch_attempts WHERE delivery_id = $1",
     )
     .bind(seeded.delivery_id)
-    .fetch_one(seeded.pool())
-    .await
-    .expect("原 fence");
+    .one(seeded.pool(), "原 fence")
+    .await;
     assert_eq!(fence, 1);
 }
 

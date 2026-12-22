@@ -14,6 +14,7 @@ use super::fixture::{
     Crypto, FAKE_KEY, Fixture, OTHER, OTHER_FAKE_KEY, SELLER, apply, expire_listing, gear, new_id,
     new_internal_command_id, observation, register, withdraw,
 };
+use crate::support::query_ext::{FetchExt, RunExt};
 
 #[tokio::test]
 async fn postgres_register_replays_before_disable_or_fee_and_uses_aad_once() {
@@ -37,9 +38,8 @@ async fn postgres_register_replays_before_disable_or_fee_and_uses_aad_once() {
         "SELECT aad_equipment_id FROM public.consignment_registration_secrets WHERE listing_id=$1",
     )
     .bind(listing_id)
-    .fetch_one(f.pool())
-    .await
-    .unwrap();
+    .one(f.pool(), "读取查询结果")
+    .await;
     assert_eq!(sealed_aad, aad.as_uuid());
     assert_ne!(sealed_aad, listing_id);
     let persisted: (String, i16, String) = sqlx::query_as(
@@ -47,9 +47,8 @@ async fn postgres_register_replays_before_disable_or_fee_and_uses_aad_once() {
          JOIN public.consignment_lookup_work w ON w.listing_id=l.id WHERE w.id=$1",
     )
     .bind(work_id)
-    .fetch_one(f.pool())
-    .await
-    .unwrap();
+    .one(f.pool(), "读取查询结果")
+    .await;
     assert_eq!(persisted, ("isekai".into(), 500, "queued".into()));
     f.store
         .withdraw(withdraw(new_id(), listing_id, SELLER, 1))
@@ -138,9 +137,8 @@ async fn postgres_register_seal_mac_and_readiness_failure_leave_no_partial_facts
     sqlx::query(
         "UPDATE public.consignment_lookup_control SET worker_ready_until=statement_timestamp()",
     )
-    .execute(f.pool())
-    .await
-    .unwrap();
+    .run(f.pool(), "执行测试语句")
+    .await;
     let unavailable = f.persisted().await;
     assert_eq!(
         f.store.register(fresh(), Some(&f.crypto), Some(&f.crypto)).await,
@@ -148,7 +146,8 @@ async fn postgres_register_seal_mac_and_readiness_failure_leave_no_partial_facts
     );
     assert!(f.persisted().await == unavailable, "相关持久事实须保持一致");
     sqlx::query("UPDATE public.consignment_lookup_control SET worker_ready_until=statement_timestamp()+interval '1 minute'")
-        .execute(f.pool()).await.unwrap();
+        .run(f.pool(), "执行测试语句")
+        .await;
     let accepted = f
         .store
         .register(fresh(), Some(&f.crypto), Some(&f.crypto))
@@ -228,9 +227,8 @@ async fn postgres_register_concurrent_replay_duplicate_and_single_current_key() 
         "SELECT (SELECT count(*) FROM public.consignment_replay_keys WHERE write_current),
                 (SELECT count(DISTINCT replay_key_id) FROM public.consignment_commands)",
     )
-    .fetch_one(f.pool())
-    .await
-    .unwrap();
+    .one(f.pool(), "读取查询结果")
+    .await;
     assert_eq!(count, (1, 1));
 }
 
@@ -287,9 +285,8 @@ async fn postgres_register_priority_and_effective_cross_world_limits() {
     );
     sqlx::query("UPDATE public.users SET status='active' WHERE id=$1")
         .bind(SELLER)
-        .execute(f.owner.postgres_pool())
-        .await
-        .unwrap();
+        .run(f.owner.postgres_pool(), "执行测试语句")
+        .await;
     assert_eq!(
         attempt(rejection_id, SELLER, &g, 1).await.unwrap(),
         ListingCommandOutcome::Replayed(StoredListingDecision::Rejected(
@@ -392,9 +389,8 @@ async fn postgres_register_published_occupancy_beats_limits_and_world_gate() {
 async fn postgres_register_public_bootstrap_initializes_once_and_disabled_writes_nothing() {
     let f = Fixture::new().await;
     sqlx::query("UPDATE public.consignment_lookup_control SET admitting=false")
-        .execute(f.pool())
-        .await
-        .unwrap();
+        .run(f.pool(), "执行测试语句")
+        .await;
     let before = f.persisted().await;
     assert_eq!(
         f.store.initialize_listing_replay_key(new_id(), &f.crypto).await,
@@ -408,9 +404,8 @@ async fn postgres_register_public_bootstrap_initializes_once_and_disabled_writes
     );
     assert!(f.persisted().await == before, "相关持久事实须保持一致");
     sqlx::query("UPDATE public.consignment_lookup_control SET admitting=true")
-        .execute(f.pool())
-        .await
-        .unwrap();
+        .run(f.pool(), "执行测试语句")
+        .await;
 
     let first_id = new_id();
     f.store.initialize_listing_replay_key(first_id, &f.crypto).await.unwrap();
@@ -419,9 +414,8 @@ async fn postgres_register_public_bootstrap_initializes_once_and_disabled_writes
     assert!(f.persisted().await == initialized, "相关持久事实须保持一致");
     let id: Uuid =
         sqlx::query_scalar("SELECT id FROM public.consignment_replay_keys WHERE write_current")
-            .fetch_one(f.pool())
-            .await
-            .unwrap();
+            .one(f.pool(), "读取查询结果")
+            .await;
     assert_eq!(id, first_id);
 }
 
@@ -477,9 +471,8 @@ async fn postgres_register_rejects_unavailable_database_world_even_when_config_a
         sqlx::query("UPDATE public.worlds SET enabled=$1, availability=$2 WHERE id='main'")
             .bind(enabled)
             .bind(availability)
-            .execute(f.owner.postgres_pool())
-            .await
-            .unwrap();
+            .run(f.owner.postgres_pool(), "执行测试语句")
+            .await;
         let cmd = register(new_id(), new_id(), &g, &f.key, SELLER, ListingMode::Direct);
         assert!(cmd.policy.worlds.main);
         let command_id = cmd.command_id.as_uuid();
@@ -508,18 +501,16 @@ async fn postgres_register_blocks_anonymous_impersonation_on_custody_and_claims(
              worker_ready_until = statement_timestamp() + interval '1 hour'
          WHERE id = 1",
     )
-    .execute(owner.postgres_pool())
-    .await
-    .unwrap();
+    .run(owner.postgres_pool(), "执行测试语句")
+    .await;
     sqlx::query(
         "UPDATE public.consignment_replay_keys
          SET wrapped_key = decode(repeat('c3', 48), 'hex'),
              nonce = decode(repeat('d4', 12), 'hex')
          WHERE write_current",
     )
-    .execute(owner.postgres_pool())
-    .await
-    .unwrap();
+    .run(owner.postgres_pool(), "执行测试语句")
+    .await;
 
     let crypto = Crypto::default();
     let bot_name = ListingSellerName::new("FakeBotName").unwrap();

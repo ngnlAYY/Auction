@@ -13,7 +13,6 @@ use auction_application::core::{ApplicationError, CompetitionTransactionError, R
 use auction_domain::consignment::ListingEquipmentIdentity;
 use auction_domain::consignment::ListingVersion;
 use auction_domain::{CommandId, UserId};
-use auction_storage::{DatabaseStore, TestDepositLocks};
 use auction_time::Timestamp;
 use sqlx::PgPool;
 use tokio::sync::Barrier;
@@ -21,8 +20,8 @@ use uuid::Uuid;
 
 use super::super::support::{LISTING, USER_1, parse_uuid};
 use super::fixtures::{
-    admin_command, admin_service, count_lots, deposit_repository, mail_command, mail_service,
-    seed_awaiting_without_reservation, seed_draft_target, seed_reservation_claim,
+    admin_command, admin_service, count_lots, deposit_repository, equipment_key, mail_command,
+    mail_service, seed_awaiting_without_reservation, seed_draft_target, seed_reservation_claim,
 };
 use crate::support::TestDatabase;
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
@@ -122,18 +121,6 @@ async fn postgres_reservation_races_mail_admin_and_recovery_relist_through_entri
             race_one(entry, reservation_first).await;
         }
     }
-}
-
-fn equipment_key(identity: &ListingEquipmentIdentity) -> (i32, i32) {
-    DatabaseStore::test_deposit_lock_keys(&TestDepositLocks {
-        command_id: Uuid::nil(),
-        sellers: Vec::new(),
-        equipment: vec![identity.clone()],
-        mail_keys: Vec::new(),
-    })
-    .last()
-    .copied()
-    .expect("命令与实物锁键至少各一把")
 }
 
 async fn equipment_lock_held(pool: &PgPool, key: (i32, i32)) -> bool {

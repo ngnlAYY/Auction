@@ -225,11 +225,10 @@ async fn postgres_consignment_rights_session_only_reaches_its_own_right_and_cann
     // 续办被受理后，订单的收件人 / 受益人列不变：会话没有任何改目的地的入口。
     let recipients = "SELECT md5(string_agg(concat_ws('|', id, recipient_user_id, recipient_game_identity), ',' ORDER BY id))
                       FROM public.settlement_obligations";
-    let fingerprint: String =
-        sqlx::query_scalar(recipients).fetch_one(&rig.pool).await.expect("指纹");
+    let fingerprint: String = sqlx::query_scalar(recipients).one(&rig.pool, "指纹").await;
     let accepted = rig.store.claim(command(&own, RightAction::ClaimPayment)).await.expect("受理");
     assert_eq!(accepted.disposition, ClaimDisposition::ClaimAccepted);
-    let after: String = sqlx::query_scalar(recipients).fetch_one(&rig.pool).await.expect("指纹");
+    let after: String = sqlx::query_scalar(recipients).one(&rig.pool, "指纹").await;
     assert_eq!(after, fingerprint);
 }
 

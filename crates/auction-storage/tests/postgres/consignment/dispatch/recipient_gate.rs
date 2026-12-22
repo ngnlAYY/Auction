@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1};
 use super::super::deposit::support::USER_2;
 use super::fixture::{PRICE, Seeded, binding, frozen, round_key};
+use super::write_start_guards::claimed_attempt;
 use crate::support::lock_waiters::lock_wait_observed;
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
@@ -38,22 +39,9 @@ async fn delivery_status(pool: &PgPool, delivery: Uuid) -> String {
     scalar(pool, "SELECT status FROM public.deliveries WHERE id = $1", delivery, "投递状态").await
 }
 
-/// 购买、领取并登记尝试，返回尝试键与领取 token。
-async fn attempt_ready(seeded: &Seeded) -> (AttemptKey, Uuid) {
-    let token = Uuid::new_v4();
-    seeded.claim(token, 1).await;
-    let attempt = AttemptKey { delivery_id: seeded.delivery_id, fence: 1 };
-    seeded
-        .service()
-        .start_attempt(round_key(), attempt, token, frozen(PRICE))
-        .await
-        .expect("登记尝试");
-    (attempt, token)
-}
-
 /// 维护账号改受益用户（改名或拉黑）；SQL 是固定文本。
 async fn set_user(pool: &PgPool, sql: &'static str) {
-    sqlx::query(sql).bind(USER_2).execute(pool).await.expect("改受益用户");
+    sqlx::query(sql).bind(USER_2).run(pool, "改受益用户").await;
 }
 
 const RENAME: &str = "UPDATE public.users SET username = 'FakeRenamedBuyer' WHERE id = $1::uuid";
@@ -64,7 +52,7 @@ async fn postgres_consignment_dispatch_write_start_retains_a_renamed_beneficiary
  {
     let seeded = Seeded::purchased().await;
     let pool = seeded.pool();
-    let (attempt, token) = attempt_ready(&seeded).await;
+    let (attempt, token) = claimed_attempt(&seeded).await;
     let events_before = order_events(pool).await;
     // 改名后冻结名可能已属他人：身份连续性未证，保留权利、不发许可。
     set_user(pool, RENAME).await;
@@ -85,7 +73,7 @@ async fn postgres_consignment_dispatch_write_start_still_serves_a_blacklisted_be
  {
     let seeded = Seeded::purchased().await;
     let pool = seeded.pool();
-    let (attempt, token) = attempt_ready(&seeded).await;
+    let (attempt, token) = claimed_attempt(&seeded).await;
     let events_before = order_events(pool).await;
     // 黑名单只阻断新购，不剥夺已成交订单的履约权利。
     set_user(pool, BLACKLIST).await;
@@ -101,7 +89,7 @@ async fn postgres_consignment_dispatch_write_start_still_serves_a_blacklisted_be
 async fn postgres_consignment_dispatch_write_start_rolls_back_with_its_order_event() {
     let seeded = Seeded::purchased().await;
     let pool = seeded.pool();
-    let (attempt, token) = attempt_ready(&seeded).await;
+    let (attempt, token) = claimed_attempt(&seeded).await;
     let events_before = order_events(pool).await;
     // 故障：订单阶段事件写入失败。起写、尝试与 position 推进必须随之整笔回滚。
     sqlx::raw_sql(
@@ -147,7 +135,7 @@ async fn postgres_consignment_dispatch_write_start_lock_order_matches_settlement
     for first_lock in ["users", "deliveries"] {
         let seeded = Seeded::purchased().await;
         let pool = seeded.pool().clone();
-        let (attempt, token) = attempt_ready(&seeded).await;
+        let (attempt, token) = claimed_attempt(&seeded).await;
         let row =
             if first_lock == "users" { USER_2.to_owned() } else { seeded.delivery_id.to_string() };
 
@@ -208,7 +196,7 @@ async fn postgres_consignment_dispatch_start_attempt_retains_a_renamed_beneficia
 async fn postgres_consignment_dispatch_write_start_without_a_credential_is_not_allowed() {
     let seeded = Seeded::purchased().await;
     let pool = seeded.pool();
-    let (attempt, token) = attempt_ready(&seeded).await;
+    let (attempt, token) = claimed_attempt(&seeded).await;
     let error = seeded
         .service()
         .mark_write_started(attempt, token, None)

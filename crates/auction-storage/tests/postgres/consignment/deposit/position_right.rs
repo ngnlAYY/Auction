@@ -8,6 +8,7 @@ use auction_domain::CommandId;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::disposition::control;
 use super::envelopes::{proof_key_ring, repository};
 use super::support::{
     ACCEPTED, ATTEMPT, CREDENTIAL, DECISION, DELIVERY, OBSERVATION, SESSION, WORK,
@@ -15,17 +16,6 @@ use super::support::{
 };
 use crate::support::TestDatabase;
 use crate::support::query_ext::FetchExt;
-
-async fn control(pool: &PgPool) {
-    succeeds(
-        pool,
-        "UPDATE public.consignment_lookup_control
-         SET admitting = true, enabled_epoch = 1,
-             worker_ready_until = clock_timestamp() + interval '1 hour'
-         WHERE id = 1;",
-    )
-    .await;
-}
 
 async fn seed_attempt_and_start(owner: &PgPool) {
     succeeds(

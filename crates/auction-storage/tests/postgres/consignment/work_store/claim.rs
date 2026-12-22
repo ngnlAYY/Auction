@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use super::fixture::{Fixture, LISTING, OTHER_WORK, REGISTERED_AAD, SELLER, WORK, request};
 use crate::support::lock_waiters::blocked_by_observed;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 #[tokio::test]
 async fn postgres_consignment_work_concurrent_claim() {
@@ -51,9 +52,8 @@ async fn postgres_consignment_work_concurrent_claim() {
          WHERE w.id = $1",
     )
     .bind(chosen.fence().work_id())
-    .fetch_one(fixture.pool())
-    .await
-    .unwrap();
+    .one(fixture.pool(), "读取查询结果")
+    .await;
     assert!(same_holder);
     assert_eq!(owner, "fake-worker");
     assert_eq!(permit.next_allowed_at, at + TimeDelta::seconds(1));
@@ -96,13 +96,14 @@ async fn postgres_consignment_work_interval_and_cooldown() {
     let cooldown: Timestamp = sqlx::query_scalar(
         "UPDATE public.consignment_lookup_control SET cooldown_until = statement_timestamp() + interval '1 minute'
          WHERE id = 1 RETURNING cooldown_until",
-    ).fetch_one(fixture.pool()).await.unwrap();
+    ).one(fixture.pool(), "读取查询结果").await;
     let before = fixture.work_snapshot().await;
     assert!(fixture.claim(1).await.is_none(), "冷却期间不可领取");
     assert!(before == fixture.work_snapshot().await);
     assert_eq!(fixture.work().permit_status().await.unwrap().cooldown_until, Some(cooldown));
     sqlx::query("UPDATE public.consignment_lookup_control SET cooldown_until = statement_timestamp() WHERE id = 1")
-        .execute(fixture.pool()).await.unwrap();
+        .run(fixture.pool(), "执行测试语句")
+        .await;
     assert_eq!(fixture.claim(1).await.unwrap().fence().work_id(), OTHER_WORK);
 }
 
@@ -145,9 +146,8 @@ async fn postgres_consignment_work_pause_and_epoch_gates() {
          FROM public.consignment_lookup_work WHERE id = $1",
     )
     .bind(claim.fence().work_id())
-    .fetch_one(fixture.pool())
-    .await
-    .unwrap();
+    .one(fixture.pool(), "读取查询结果")
+    .await;
     assert_eq!(queued, ("queued".into(), 1, true));
 }
 
@@ -156,9 +156,8 @@ async fn postgres_consignment_work_timed_pause_expires_without_a_new_event() {
     let fixture = Fixture::new().await;
     fixture.db.sync_admission(true).await.unwrap();
     let expires: Timestamp = sqlx::query_scalar("SELECT clock_timestamp() + interval '3 seconds'")
-        .fetch_one(fixture.pool())
-        .await
-        .unwrap();
+        .one(fixture.pool(), "读取查询结果")
+        .await;
     switch(&fixture, 0, true, Some(expires)).await;
     let before = fixture.work_snapshot().await;
     assert!(fixture.claim(1).await.is_none(), "暂停到期前不可领取");
@@ -166,12 +165,14 @@ async fn postgres_consignment_work_timed_pause_expires_without_a_new_event() {
     assert!(
         sqlx::query_scalar::<_, bool>("SELECT clock_timestamp() < $1")
             .bind(expires)
-            .fetch_one(fixture.pool())
+            .one(fixture.pool(), "读取查询结果")
             .await
-            .unwrap()
     );
 
-    sqlx::query("SELECT pg_sleep_until($1)").bind(expires).execute(fixture.pool()).await.unwrap();
+    sqlx::query("SELECT pg_sleep_until($1)")
+        .bind(expires)
+        .run(fixture.pool(), "执行测试语句")
+        .await;
     let claim = fixture.claim(1).await.expect("原暂停事实到期后可领取");
     assert_eq!(claim.attempt(), 1);
     assert_eq!(fixture.attempts().await, 1);
@@ -189,11 +190,10 @@ async fn postgres_consignment_work_claim_serializes_with_pause_writer() {
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended('runtime_switch:external_access_paused',0))",
     )
-    .execute(&mut *pause_writer)
-    .await
-    .unwrap();
+    .run(&mut *pause_writer, "执行测试语句")
+    .await;
     let backend: i32 =
-        sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *pause_writer).await.unwrap();
+        sqlx::query_scalar("SELECT pg_backend_pid()").one(&mut *pause_writer, "读取查询结果").await;
     let worker = fixture.work();
     let claim = tokio::spawn(async move { worker.claim(request(1, 1000)).await });
     assert!(
@@ -215,9 +215,8 @@ async fn postgres_consignment_work_claim_serializes_with_pause_writer() {
     )
     .bind(Uuid::new_v4())
     .bind(Uuid::new_v4())
-    .execute(&mut *pause_writer)
-    .await
-    .unwrap();
+    .run(&mut *pause_writer, "执行测试语句")
+    .await;
     pause_writer.commit().await.unwrap();
     assert!(claim.await.unwrap().unwrap().is_none());
     assert_eq!(fixture.attempts().await, 0);
@@ -230,9 +229,8 @@ async fn postgres_consignment_work_claim_ignores_listing_write_lock() {
     let mut listing_writer = fixture.owner.postgres_pool().begin().await.unwrap();
     sqlx::query("SELECT id FROM public.consignment_listings WHERE id = $1 FOR UPDATE")
         .bind(LISTING)
-        .fetch_one(&mut *listing_writer)
-        .await
-        .unwrap();
+        .one(&mut *listing_writer, "读取查询结果")
+        .await;
     let claimed = tokio::time::timeout(Duration::from_millis(800), fixture.claim(1))
         .await
         .expect("领取不应等待挂单写锁")
@@ -251,9 +249,8 @@ async fn postgres_consignment_work_obeys_qualification_and_listing_deadline() {
     assert_eq!(claim.lease_until(), expires_at + TimeDelta::seconds(5));
     sqlx::query("UPDATE public.users SET status = 'blacklisted' WHERE id = $1")
         .bind(SELLER)
-        .execute(fixture.owner.postgres_pool())
-        .await
-        .unwrap();
+        .run(fixture.owner.postgres_pool(), "执行测试语句")
+        .await;
     assert_eq!(fixture.work().confirm_dispatch(&claim, false).await.unwrap(), LookupDispatch::Lost);
     assert_eq!(fixture.work().renew(claim.fence()).await.unwrap(), LookupLeaseUpdate::Lost);
     assert_eq!(
@@ -275,7 +272,8 @@ async fn postgres_consignment_work_claim_requires_due_and_remaining_budget() {
              next_attempt_at = CASE WHEN id = $1 THEN created_at ELSE statement_timestamp() + interval '1 hour' END",
     )
     .bind(WORK)
-    .execute(fixture.pool()).await.unwrap();
+    .run(fixture.pool(), "执行测试语句")
+    .await;
     let before = fixture.work_snapshot().await;
     assert!(fixture.claim(1).await.is_none());
     assert!(before == fixture.work_snapshot().await);
@@ -283,9 +281,8 @@ async fn postgres_consignment_work_claim_requires_due_and_remaining_budget() {
         "UPDATE public.consignment_lookup_work SET next_attempt_at = created_at WHERE id = $1",
     )
     .bind(OTHER_WORK)
-    .execute(fixture.pool())
-    .await
-    .unwrap();
+    .run(fixture.pool(), "执行测试语句")
+    .await;
     assert_eq!(fixture.claim(1).await.unwrap().fence().work_id(), OTHER_WORK);
 }
 
@@ -300,9 +297,8 @@ async fn postgres_consignment_work_missing_credential_is_safe() {
          WHERE listing_id = $1",
     )
     .bind(LISTING)
-    .execute(fixture.pool())
-    .await
-    .unwrap();
+    .run(fixture.pool(), "执行测试语句")
+    .await;
     let claim = fixture.claim(1).await.unwrap();
     assert_eq!(claim.fence().work_id(), WORK);
     assert!(claim.credential().is_err());
@@ -317,9 +313,8 @@ async fn postgres_consignment_work_claim_increments_persisted_attempt() {
         "UPDATE public.consignment_lookup_work SET attempt_count = 4, fence = 9 WHERE id = $1",
     )
     .bind(WORK)
-    .execute(fixture.pool())
-    .await
-    .unwrap();
+    .run(fixture.pool(), "执行测试语句")
+    .await;
     let claim = fixture.claim(1).await.unwrap();
     assert_eq!(claim.fence().work_id(), WORK);
     assert_eq!(claim.fence().fence(), 10);

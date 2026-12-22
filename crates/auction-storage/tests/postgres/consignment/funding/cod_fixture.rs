@@ -323,7 +323,7 @@ async fn obligation_state(pool: &PgPool, obligation: &str, fulfillment: bool) ->
     } else {
         "SELECT business_state FROM public.settlement_obligations WHERE id = $1::uuid"
     };
-    sqlx::query_scalar(sql).bind(obligation).fetch_one(pool).await.expect("读取义务状态")
+    sqlx::query_scalar(sql).bind(obligation).one(pool, "读取义务状态").await
 }
 
 /// 某用途分配（按合同或 UID 级）的当前金额；不存在为 0。

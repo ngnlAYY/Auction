@@ -23,7 +23,7 @@ struct SeasonFixture {
 
 async fn seed_season(pool: &PgPool, season_id: &str, preclose: bool) -> SeasonFixture {
     let now: Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let start = now.checked_add_signed(auction_time::Duration::days(-10)).expect("十日前");
     let end = now.checked_add_signed(auction_time::Duration::days(10)).expect("十日后");
     let cutoff = if preclose {

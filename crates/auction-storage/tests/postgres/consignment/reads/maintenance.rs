@@ -11,6 +11,7 @@ use auction_time::Duration;
 use uuid::Uuid;
 
 use super::fixture::{Fixture, HISTORY, Listing, SELLER};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 #[tokio::test]
 async fn postgres_worker_maintenance_port_finds_a_committed_collision() {
@@ -62,9 +63,8 @@ async fn postgres_scan_idle_leaves_control_untouched() {
     // 常规补扫会读取 lot 以判断碰撞，空库的活动挂单存在性检查无需读取 lot。
     let mut blocker = fixture.pool().begin().await.unwrap();
     sqlx::query("LOCK TABLE public.lots IN ACCESS EXCLUSIVE MODE")
-        .execute(&mut *blocker)
-        .await
-        .unwrap();
+        .run(&mut *blocker, "执行测试语句")
+        .await;
     let page = tokio::time::timeout(
         std::time::Duration::from_secs(5),
         fixture.store.scan_consignment_candidates(),
@@ -95,9 +95,8 @@ async fn postgres_scan_keyset_advances_over_non_candidates_and_wraps() {
     assert!(first.candidates.is_empty());
     let persisted: Option<Uuid> =
         sqlx::query_scalar("SELECT scan_after FROM public.consignment_lookup_control")
-            .fetch_one(fixture.pool())
-            .await
-            .unwrap();
+            .one(fixture.pool(), "读取查询结果")
+            .await;
     assert_eq!(persisted, Some(after));
 
     // 在游标之前插入的候选不能让正在扫描的旧尾页饥饿。
@@ -181,9 +180,8 @@ async fn postgres_scan_uses_priority_and_exact_persisted_evidence() {
     let resolving: String =
         sqlx::query_scalar("SELECT state FROM public.consignment_listings WHERE id = $1")
             .bind(c.id)
-            .fetch_one(fixture.pool())
-            .await
-            .unwrap();
+            .one(fixture.pool(), "读取查询结果")
+            .await;
     assert_eq!(resolving, "resolving");
 }
 
@@ -217,9 +215,8 @@ async fn postgres_scan_blacklist_same_time_lower_uuid_closes_with_new_evidence()
          FROM public.consignment_listings WHERE id = $1",
     )
     .bind(listing.id)
-    .fetch_one(fixture.pool())
-    .await
-    .unwrap();
+    .one(fixture.pool(), "读取查询结果")
+    .await;
     assert_eq!(baseline, (1, vec![HISTORY]));
     let new_fact = Uuid::from_u128(399);
     fixture.history_at(SELLER, new_fact, fixture.now).await;
@@ -246,9 +243,8 @@ async fn postgres_scan_blacklist_same_time_lower_uuid_closes_with_new_evidence()
         "SELECT state, state_version, reason_code FROM public.consignment_listings WHERE id = $1",
     )
     .bind(listing.id)
-    .fetch_one(fixture.pool())
-    .await
-    .unwrap();
+    .one(fixture.pool(), "读取查询结果")
+    .await;
     assert_eq!(closed, ("closed".into(), 3, "seller_ineligible".into()));
 }
 

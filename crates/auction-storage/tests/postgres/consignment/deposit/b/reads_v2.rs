@@ -19,6 +19,7 @@ use uuid::Uuid;
 use super::super::support::{self, ATTEMPT, DECISION, PROOF, PROOF_COMMAND, parse_uuid};
 use super::helpers::{self, client_command, hash, issue_command, repository, seed_mail_ready};
 use crate::support::TestDatabase;
+use crate::support::query_ext::RunExt;
 
 /// 夹具所处的状态；每种都经真实命令或种子到达，不手改状态列。
 #[derive(Clone, Copy, Debug)]
@@ -119,9 +120,8 @@ async fn take(fixture: &Fixture) {
              worker_ready_until = clock_timestamp() + interval '1 hour'
          WHERE id = 1",
     )
-    .execute(fixture.database.store().await.expect("运行账号").postgres_pool())
-    .await
-    .expect("打开寄售闸门");
+    .run(fixture.database.store().await.expect("运行账号").postgres_pool(), "打开寄售闸门")
+    .await;
     fixture
         .repository
         .test_apply_take(
@@ -390,9 +390,8 @@ async fn postgres_v2_reads_are_owner_scoped_and_admin_sees_the_seller_and_hold()
 async fn postgres_v2_reads_survive_disable_with_the_read_only_repository() {
     let fixture = fixture(Shape::Available).await;
     sqlx::query("UPDATE public.consignment_lookup_control SET admitting = false WHERE id = 1")
-        .execute(fixture.database.store().await.expect("运行账号").postgres_pool())
-        .await
-        .expect("停用寄售");
+        .run(fixture.database.store().await.expect("运行账号").postgres_pool(), "停用寄售")
+        .await;
     let settings = DepositSettings::with_standard_price_bounds(
         auction_domain::consignment::FeeBps::new(500).expect("测试费率"),
         24,
@@ -426,9 +425,8 @@ async fn postgres_v2_state_filter_and_forced_closure_stay_readable() {
     assert_eq!((page.total, page.items.len()), (0, 0));
 
     sqlx::query("UPDATE public.consignment_lookup_control SET admitting = false WHERE id = 1")
-        .execute(fixture.database.store().await.expect("运行账号").postgres_pool())
-        .await
-        .expect("停用寄售");
+        .run(fixture.database.store().await.expect("运行账号").postgres_pool(), "停用寄售")
+        .await;
     let record = current(&fixture).await;
     assert_eq!(record.view.effective_state(), ListingState::Closed);
     assert_eq!(record.view.effective_reason_code(), Some("service_disabled"));

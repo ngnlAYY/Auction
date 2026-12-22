@@ -34,20 +34,12 @@ async fn deliveries_of(pool: &PgPool, obligation: Uuid) -> i64 {
     .await
 }
 
-#[tokio::test]
-async fn postgres_consignment_redispatch_prepares_the_new_round_delivery_once_for_the_buyer() {
-    let (database, owner) = TestDatabase::owner().await;
-    let pool = owner.postgres_pool();
-    let runtime = Arc::new(database.store().await.expect("以运行账号连接"));
-    let source = work_store(&runtime, CONTENT);
-    // 上一轮原件 RTS 已接管并精确消费，Admin 已排队补寄。
-    let rts = Rts { n: 1 };
-    let (receipt, claim) = seed_original_started(pool, &runtime, rts).await;
-    return_service(&runtime)
-        .consume(consume_input(&receipt, rts, claim, SIGNED_VALIDATOR, 0xa7))
-        .await
-        .expect("消费封闭上一轮");
-    // 上一轮经真实衔接后履约行指向它的投递（enqueued）；补寄建轮须在同一事务把它放回可领取。
+/// 上一轮经真实衔接后履约行指向它的投递（enqueued），Admin 随后排队补寄；返回补寄处置 ID。
+pub(super) async fn queue_redispatch(
+    pool: &PgPool,
+    database: &TestDatabase,
+    intake_id: Uuid,
+) -> Uuid {
     succeeds(
         pool,
         &format!(
@@ -70,13 +62,31 @@ async fn postgres_consignment_redispatch_prepares_the_new_round_delivery_once_fo
             uuid(CONTRACT),
             order_version(pool).await,
             OrderResolveAction::RedispatchOriginal,
-            receipt.intake_id,
+            intake_id,
         ))
         .await
         .expect("排队补寄");
     let OrderResolveReceipt::RedispatchQueued { dispatch_id, .. } = queued else {
         panic!("应为 redispatch_queued：{queued:?}");
     };
+    dispatch_id
+}
+
+#[tokio::test]
+async fn postgres_consignment_redispatch_prepares_the_new_round_delivery_once_for_the_buyer() {
+    let (database, owner) = TestDatabase::owner().await;
+    let pool = owner.postgres_pool();
+    let runtime = Arc::new(database.store().await.expect("以运行账号连接"));
+    let source = work_store(&runtime, CONTENT);
+    // 上一轮原件 RTS 已接管并精确消费，Admin 已排队补寄。
+    let rts = Rts { n: 1 };
+    let (receipt, claim) = seed_original_started(pool, &runtime, rts).await;
+    return_service(&runtime)
+        .consume(consume_input(&receipt, rts, claim, SIGNED_VALIDATOR, 0xa7))
+        .await
+        .expect("消费封闭上一轮");
+    // 上一轮经真实衔接后履约行指向它的投递（enqueued）；补寄建轮须在同一事务把它放回可领取。
+    let dispatch_id = queue_redispatch(pool, &database, receipt.intake_id).await;
 
     let pending = source.queued_redispatches(None, 10).await.expect("补寄待办").items;
     assert_eq!(pending.len(), 1, "{pending:?}");

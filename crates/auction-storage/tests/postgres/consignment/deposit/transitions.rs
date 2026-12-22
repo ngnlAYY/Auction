@@ -141,6 +141,7 @@ fn admin_hold_set_sql(
     command_id: &str,
     hold_id: &str,
     version: i64,
+    from_state: &str,
     body_reason: &str,
     event_reason: &str,
 ) -> String {
@@ -161,7 +162,7 @@ fn admin_hold_set_sql(
             (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
              to_state, reason_code, price, occurred_at)
          VALUES ('{LISTING}', {version}, '{command_id}', 'admin', 'hold_set',
-                 'deposit_accepted', 'held_off_market', '{event_reason}', 101, '{ACCEPTED}');
+                 '{from_state}', 'held_off_market', '{event_reason}', 101, '{ACCEPTED}');
          UPDATE public.consignment_listings
          SET state='held_off_market', reason_code='{event_reason}', state_version={version},
              updated_at='{ACCEPTED}' WHERE id='{LISTING}';"
@@ -195,6 +196,42 @@ fn release_hold_sql(
                  'held_off_market', 'held_off_market', '{event_reason}', 101, '{ACCEPTED}');
          UPDATE public.consignment_listings
          SET reason_code='{event_reason}', state_version={version}, updated_at='{ACCEPTED}'
+         WHERE id='{LISTING}';"
+    )
+}
+
+/// 卖家撤回一笔的命令回执、事件与挂单版本推进；状态不变时挂单只推进版本。
+fn withdraw_sql(
+    command_id: &str,
+    version: i64,
+    from_state: &str,
+    to_state: &str,
+    reason: Option<&str>,
+) -> String {
+    let reason_sql = reason.map_or_else(|| "NULL".to_owned(), |reason| format!("'{reason}'"));
+    let state_sql =
+        if from_state == to_state { String::new() } else { format!("state='{to_state}', ") };
+    format!(
+        "INSERT INTO public.consignment_commands
+            (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
+             request_digest, target_kind, target_id, listing_id, result_status, result_code,
+             result_body, created_at)
+         VALUES ('{command_id}', 2, 'public_user', '{USER_1}', 'withdraw',
+                 '{LISTING}', decode(repeat('dd', 32), 'hex'), 'listing', '{LISTING}',
+                 '{LISTING}', 202, 'ok',
+                 '{{\"schema_version\":2,\"operation\":\"withdraw\",
+                    \"disposition\":\"withdrawal_requested\",
+                    \"command_id\":\"{command_id}\",\"listing_id\":\"{LISTING}\",
+                    \"listing_version\":{version},\"state\":\"{to_state}\",
+                    \"intent_id\":\"{INTENT}\"}}', '{ACCEPTED}');
+         INSERT INTO public.consignment_events
+            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
+             to_state, reason_code, price, occurred_at)
+         VALUES ('{LISTING}', {version}, '{command_id}', 'public_user',
+                 'withdrawal_requested', '{from_state}', '{to_state}', {reason_sql}, 101,
+                 '{ACCEPTED}');
+         UPDATE public.consignment_listings
+         SET {state_sql}state_version={version}, updated_at='{ACCEPTED}'
          WHERE id='{LISTING}';"
     )
 }
@@ -319,33 +356,8 @@ async fn postgres_consignment_v2_listing_withdraw_transitions() {
     seed_accepted(pool).await;
     succeeds(pool, &attempt_start_proof_and_custody()).await;
     proof_listing_transition(pool, PROOF_AVAILABLE, 5, "available", None).await;
-    succeeds(
-        pool,
-        &format!(
-            "INSERT INTO public.consignment_commands
-                (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-                 request_digest, target_kind, target_id, listing_id, result_status, result_code,
-                 result_body, created_at)
-             VALUES ('{WITHDRAW_AVAILABLE}', 2, 'public_user', '{USER_1}', 'withdraw',
-                     '{LISTING}', decode(repeat('e3', 32), 'hex'), 'listing', '{LISTING}',
-                     '{LISTING}', 202, 'ok',
-                     '{{\"schema_version\":2,\"operation\":\"withdraw\",
-                        \"disposition\":\"withdrawal_requested\",
-                        \"command_id\":\"{WITHDRAW_AVAILABLE}\",\"listing_id\":\"{LISTING}\",
-                        \"listing_version\":6,\"state\":\"withdrawal_pending\",
-                        \"intent_id\":\"{INTENT}\"}}', '{ACCEPTED}');
-             INSERT INTO public.consignment_events
-                (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-                 to_state, reason_code, price, occurred_at)
-             VALUES ('{LISTING}', 6, '{WITHDRAW_AVAILABLE}', 'public_user',
-                     'withdrawal_requested', 'available', 'withdrawal_pending', NULL, 101,
-                     '{ACCEPTED}');
-             UPDATE public.consignment_listings
-             SET state='withdrawal_pending', state_version=6, updated_at='{ACCEPTED}'
-             WHERE id='{LISTING}';"
-        ),
-    )
-    .await;
+    succeeds(pool, &withdraw_sql(WITHDRAW_AVAILABLE, 6, "available", "withdrawal_pending", None))
+        .await;
     assert_eq!(listing_state(pool).await, ("withdrawal_pending".to_owned(), 6));
     assert_eq!(event_count(pool, WITHDRAW_AVAILABLE, "withdrawal_requested").await, 1);
 
@@ -354,28 +366,7 @@ async fn postgres_consignment_v2_listing_withdraw_transitions() {
     seed_accepted(pool).await;
     succeeds(
         pool,
-        &format!(
-            "INSERT INTO public.consignment_commands
-                (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-                 request_digest, target_kind, target_id, listing_id, result_status, result_code,
-                 result_body, created_at)
-             VALUES ('{WITHDRAW_DEPOSIT}', 2, 'public_user', '{USER_1}', 'withdraw',
-                     '{LISTING}', decode(repeat('e4', 32), 'hex'), 'listing', '{LISTING}',
-                     '{LISTING}', 202, 'ok',
-                     '{{\"schema_version\":2,\"operation\":\"withdraw\",
-                        \"disposition\":\"withdrawal_requested\",
-                        \"command_id\":\"{WITHDRAW_DEPOSIT}\",\"listing_id\":\"{LISTING}\",
-                        \"listing_version\":5,\"state\":\"deposit_accepted\",
-                        \"intent_id\":\"{INTENT}\"}}', '{ACCEPTED}');
-             INSERT INTO public.consignment_events
-                (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-                 to_state, reason_code, price, occurred_at)
-             VALUES ('{LISTING}', 5, '{WITHDRAW_DEPOSIT}', 'public_user',
-                     'withdrawal_requested', 'deposit_accepted', 'deposit_accepted', NULL, 101,
-                     '{ACCEPTED}');
-             UPDATE public.consignment_listings
-             SET state_version=5, updated_at='{ACCEPTED}' WHERE id='{LISTING}';"
-        ),
+        &withdraw_sql(WITHDRAW_DEPOSIT, 5, "deposit_accepted", "deposit_accepted", None),
     )
     .await;
     assert_eq!(listing_state(pool).await, ("deposit_accepted".to_owned(), 5));
@@ -383,54 +374,24 @@ async fn postgres_consignment_v2_listing_withdraw_transitions() {
 
     succeeds(
         pool,
-        &format!(
-            "INSERT INTO public.consignment_commands
-                (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-                 request_digest, target_kind, target_id, listing_id, result_status, result_code,
-                 result_body, created_at)
-             VALUES ('{ADMIN_HOLD_DEPOSIT}', 2, 'admin', 'fake-admin', 'admin_delist',
-                     '{LISTING}', decode(repeat('e5', 32), 'hex'), 'listing', '{LISTING}',
-                     '{LISTING}', 200, 'ok',
-                     '{{\"schema_version\":2,\"operation\":\"admin_delist\",
-                        \"disposition\":\"hold_set\",\"command_id\":\"{ADMIN_HOLD_DEPOSIT}\",
-                        \"listing_id\":\"{LISTING}\",\"listing_version\":6,
-                        \"state\":\"held_off_market\",\"held_reason\":\"operations_hold\",
-                        \"hold_id\":\"{HOLD_DEPOSIT}\"}}',
-                     '{ACCEPTED}');
-             INSERT INTO public.consignment_events
-                (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-                 to_state, reason_code, price, occurred_at)
-             VALUES ('{LISTING}', 6, '{ADMIN_HOLD_DEPOSIT}', 'admin', 'hold_set',
-                     'deposit_accepted', 'held_off_market', 'operations_hold', 101, '{ACCEPTED}');
-             UPDATE public.consignment_listings
-             SET state='held_off_market', reason_code='operations_hold', state_version=6,
-                 updated_at='{ACCEPTED}' WHERE id='{LISTING}';"
+        &admin_hold_set_sql(
+            ADMIN_HOLD_DEPOSIT,
+            HOLD_DEPOSIT,
+            6,
+            "deposit_accepted",
+            "operations_hold",
+            "operations_hold",
         ),
     )
     .await;
     succeeds(
         pool,
-        &format!(
-            "INSERT INTO public.consignment_commands
-                (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-                 request_digest, target_kind, target_id, listing_id, result_status, result_code,
-                 result_body, created_at)
-             VALUES ('{WITHDRAW_HELD}', 2, 'public_user', '{USER_1}', 'withdraw',
-                     '{LISTING}', decode(repeat('e6', 32), 'hex'), 'listing', '{LISTING}',
-                     '{LISTING}', 202, 'ok',
-                     '{{\"schema_version\":2,\"operation\":\"withdraw\",
-                        \"disposition\":\"withdrawal_requested\",
-                        \"command_id\":\"{WITHDRAW_HELD}\",\"listing_id\":\"{LISTING}\",
-                        \"listing_version\":7,\"state\":\"held_off_market\",
-                        \"intent_id\":\"{INTENT}\"}}', '{ACCEPTED}');
-             INSERT INTO public.consignment_events
-                (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-                 to_state, reason_code, price, occurred_at)
-             VALUES ('{LISTING}', 7, '{WITHDRAW_HELD}', 'public_user',
-                     'withdrawal_requested', 'held_off_market', 'held_off_market',
-                     'operations_hold', 101, '{ACCEPTED}');
-             UPDATE public.consignment_listings
-             SET state_version=7, updated_at='{ACCEPTED}' WHERE id='{LISTING}';"
+        &withdraw_sql(
+            WITHDRAW_HELD,
+            7,
+            "held_off_market",
+            "held_off_market",
+            Some("operations_hold"),
         ),
     )
     .await;
@@ -493,28 +454,13 @@ async fn postgres_consignment_v2_listing_admin_delist_and_release_hold_transitio
     seed_accepted(pool).await;
     succeeds(
         pool,
-        &format!(
-            "INSERT INTO public.consignment_commands
-                (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-                 request_digest, target_kind, target_id, listing_id, result_status, result_code,
-                 result_body, created_at)
-             VALUES ('{ADMIN_HOLD_DEPOSIT}', 2, 'admin', 'fake-admin', 'admin_delist',
-                     '{LISTING}', decode(repeat('e8', 32), 'hex'), 'listing', '{LISTING}',
-                     '{LISTING}', 200, 'ok',
-                     '{{\"schema_version\":2,\"operation\":\"admin_delist\",
-                        \"disposition\":\"hold_set\",\"command_id\":\"{ADMIN_HOLD_DEPOSIT}\",
-                        \"listing_id\":\"{LISTING}\",\"listing_version\":5,
-                        \"state\":\"held_off_market\",\"held_reason\":\"operations_hold\",
-                        \"hold_id\":\"{HOLD_DEPOSIT}\"}}',
-                     '{ACCEPTED}');
-             INSERT INTO public.consignment_events
-                (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-                 to_state, reason_code, price, occurred_at)
-             VALUES ('{LISTING}', 5, '{ADMIN_HOLD_DEPOSIT}', 'admin', 'hold_set',
-                     'deposit_accepted', 'held_off_market', 'operations_hold', 101, '{ACCEPTED}');
-             UPDATE public.consignment_listings
-             SET state='held_off_market', reason_code='operations_hold', state_version=5,
-                 updated_at='{ACCEPTED}' WHERE id='{LISTING}';"
+        &admin_hold_set_sql(
+            ADMIN_HOLD_DEPOSIT,
+            HOLD_DEPOSIT,
+            5,
+            "deposit_accepted",
+            "operations_hold",
+            "operations_hold",
         ),
     )
     .await;
@@ -546,33 +492,7 @@ async fn postgres_consignment_v2_listing_admin_delist_and_release_hold_transitio
     )
     .await;
     assert_eq!(listing_state(pool).await, ("held_off_market".to_owned(), 6));
-    succeeds(
-        pool,
-        &format!(
-            "INSERT INTO public.consignment_commands
-                (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-                 request_digest, target_kind, target_id, listing_id, result_status, result_code,
-                 result_body, created_at)
-             VALUES ('{RELEASE_HOLD}', 2, 'admin', 'fake-admin', 'release_hold',
-                     '{LISTING}', decode(repeat('ea', 32), 'hex'), 'listing', '{LISTING}',
-                     '{LISTING}', 200, 'ok',
-                     '{{\"schema_version\":2,\"operation\":\"release_hold\",
-                        \"disposition\":\"hold_released\",\"command_id\":\"{RELEASE_HOLD}\",
-                        \"listing_id\":\"{LISTING}\",\"listing_version\":7,
-                        \"state\":\"held_off_market\",\"held_reason\":\"review\",
-                        \"hold_id\":\"{HOLD_AGAIN}\"}}',
-                     '{ACCEPTED}');
-             INSERT INTO public.consignment_events
-                (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-                 to_state, reason_code, price, occurred_at)
-             VALUES ('{LISTING}', 7, '{RELEASE_HOLD}', 'admin', 'hold_released',
-                     'held_off_market', 'held_off_market', 'review', 101, '{ACCEPTED}');
-             UPDATE public.consignment_listings
-             SET reason_code='review', state_version=7, updated_at='{ACCEPTED}'
-             WHERE id='{LISTING}';"
-        ),
-    )
-    .await;
+    succeeds(pool, &release_hold_sql(RELEASE_HOLD, HOLD_AGAIN, 7, "review", "review")).await;
     assert_eq!(listing_state(pool).await, ("held_off_market".to_owned(), 7));
     assert_eq!(event_count(pool, RELEASE_HOLD, "hold_released").await, 1);
 
@@ -583,28 +503,13 @@ async fn postgres_consignment_v2_listing_admin_delist_and_release_hold_transitio
     proof_listing_transition(pool, PROOF_AVAILABLE, 5, "available", None).await;
     succeeds(
         pool,
-        &format!(
-            "INSERT INTO public.consignment_commands
-                (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-                 request_digest, target_kind, target_id, listing_id, result_status, result_code,
-                 result_body, created_at)
-             VALUES ('{ADMIN_HOLD_DEPOSIT}', 2, 'admin', 'fake-admin', 'admin_delist',
-                     '{LISTING}', decode(repeat('eb', 32), 'hex'), 'listing', '{LISTING}',
-                     '{LISTING}', 200, 'ok',
-                     '{{\"schema_version\":2,\"operation\":\"admin_delist\",
-                        \"disposition\":\"hold_set\",\"command_id\":\"{ADMIN_HOLD_DEPOSIT}\",
-                        \"listing_id\":\"{LISTING}\",\"listing_version\":6,
-                        \"state\":\"held_off_market\",\"held_reason\":\"operations_hold\",
-                        \"hold_id\":\"{HOLD_DEPOSIT}\"}}',
-                     '{ACCEPTED}');
-             INSERT INTO public.consignment_events
-                (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-                 to_state, reason_code, price, occurred_at)
-             VALUES ('{LISTING}', 6, '{ADMIN_HOLD_DEPOSIT}', 'admin', 'hold_set',
-                     'available', 'held_off_market', 'operations_hold', 101, '{ACCEPTED}');
-             UPDATE public.consignment_listings
-             SET state='held_off_market', reason_code='operations_hold', state_version=6,
-                 updated_at='{ACCEPTED}' WHERE id='{LISTING}';"
+        &admin_hold_set_sql(
+            ADMIN_HOLD_DEPOSIT,
+            HOLD_DEPOSIT,
+            6,
+            "available",
+            "operations_hold",
+            "operations_hold",
         ),
     )
     .await;
@@ -736,28 +641,13 @@ async fn postgres_consignment_v2_listing_season_close_transitions() {
     seed_accepted(pool).await;
     succeeds(
         pool,
-        &format!(
-            "INSERT INTO public.consignment_commands
-                (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-                 request_digest, target_kind, target_id, listing_id, result_status, result_code,
-                 result_body, created_at)
-             VALUES ('{ADMIN_HOLD_DEPOSIT}', 2, 'admin', 'fake-admin', 'admin_delist',
-                     '{LISTING}', decode(repeat('f0', 32), 'hex'), 'listing', '{LISTING}',
-                     '{LISTING}', 200, 'ok',
-                     '{{\"schema_version\":2,\"operation\":\"admin_delist\",
-                        \"disposition\":\"hold_set\",\"command_id\":\"{ADMIN_HOLD_DEPOSIT}\",
-                        \"listing_id\":\"{LISTING}\",\"listing_version\":5,
-                        \"state\":\"held_off_market\",\"held_reason\":\"operations_hold\",
-                        \"hold_id\":\"{HOLD_DEPOSIT}\"}}',
-                     '{ACCEPTED}');
-             INSERT INTO public.consignment_events
-                (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-                 to_state, reason_code, price, occurred_at)
-             VALUES ('{LISTING}', 5, '{ADMIN_HOLD_DEPOSIT}', 'admin', 'hold_set',
-                     'deposit_accepted', 'held_off_market', 'operations_hold', 101, '{ACCEPTED}');
-             UPDATE public.consignment_listings
-             SET state='held_off_market', reason_code='operations_hold', state_version=5,
-                 updated_at='{ACCEPTED}' WHERE id='{LISTING}';"
+        &admin_hold_set_sql(
+            ADMIN_HOLD_DEPOSIT,
+            HOLD_DEPOSIT,
+            5,
+            "deposit_accepted",
+            "operations_hold",
+            "operations_hold",
         ),
     )
     .await;
@@ -769,33 +659,8 @@ async fn postgres_consignment_v2_listing_season_close_transitions() {
     seed_accepted(pool).await;
     succeeds(pool, &attempt_start_proof_and_custody()).await;
     proof_listing_transition(pool, PROOF_AVAILABLE, 5, "available", None).await;
-    succeeds(
-        pool,
-        &format!(
-            "INSERT INTO public.consignment_commands
-                (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-                 request_digest, target_kind, target_id, listing_id, result_status, result_code,
-                 result_body, created_at)
-             VALUES ('{WITHDRAW_AVAILABLE}', 2, 'public_user', '{USER_1}', 'withdraw',
-                     '{LISTING}', decode(repeat('f1', 32), 'hex'), 'listing', '{LISTING}',
-                     '{LISTING}', 202, 'ok',
-                     '{{\"schema_version\":2,\"operation\":\"withdraw\",
-                        \"disposition\":\"withdrawal_requested\",
-                        \"command_id\":\"{WITHDRAW_AVAILABLE}\",\"listing_id\":\"{LISTING}\",
-                        \"listing_version\":6,\"state\":\"withdrawal_pending\",
-                        \"intent_id\":\"{INTENT}\"}}', '{ACCEPTED}');
-             INSERT INTO public.consignment_events
-                (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-                 to_state, reason_code, price, occurred_at)
-             VALUES ('{LISTING}', 6, '{WITHDRAW_AVAILABLE}', 'public_user',
-                     'withdrawal_requested', 'available', 'withdrawal_pending', NULL, 101,
-                     '{ACCEPTED}');
-             UPDATE public.consignment_listings
-             SET state='withdrawal_pending', state_version=6, updated_at='{ACCEPTED}'
-             WHERE id='{LISTING}';"
-        ),
-    )
-    .await;
+    succeeds(pool, &withdraw_sql(WITHDRAW_AVAILABLE, 6, "available", "withdrawal_pending", None))
+        .await;
     succeeds(pool, &season_close_sql(7, "withdrawal_pending")).await;
     assert_eq!(listing_state(pool).await, ("closed".to_owned(), 7));
 
@@ -999,28 +864,13 @@ async fn postgres_consignment_v2_listing_event_edge_rejects_invalid_actor_or_rea
     seed_accepted(pool).await;
     succeeds(
         pool,
-        &format!(
-            "INSERT INTO public.consignment_commands
-                (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-                 request_digest, target_kind, target_id, listing_id, result_status, result_code,
-                 result_body, created_at)
-             VALUES ('{ADMIN_HOLD_DEPOSIT}', 2, 'admin', 'fake-admin', 'admin_delist',
-                     '{LISTING}', decode(repeat('f9', 32), 'hex'), 'listing', '{LISTING}',
-                     '{LISTING}', 200, 'ok',
-                     '{{\"schema_version\":2,\"operation\":\"admin_delist\",
-                        \"disposition\":\"hold_set\",\"command_id\":\"{ADMIN_HOLD_DEPOSIT}\",
-                        \"listing_id\":\"{LISTING}\",\"listing_version\":5,
-                        \"state\":\"held_off_market\",\"held_reason\":\"operations_hold\",
-                        \"hold_id\":\"{HOLD_DEPOSIT}\"}}',
-                     '{ACCEPTED}');
-             INSERT INTO public.consignment_events
-                (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-                 to_state, reason_code, price, occurred_at)
-             VALUES ('{LISTING}', 5, '{ADMIN_HOLD_DEPOSIT}', 'admin', 'hold_set',
-                     'deposit_accepted', 'held_off_market', 'operations_hold', 101, '{ACCEPTED}');
-             UPDATE public.consignment_listings
-             SET state='held_off_market', reason_code='operations_hold', state_version=5,
-                 updated_at='{ACCEPTED}' WHERE id='{LISTING}';"
+        &admin_hold_set_sql(
+            ADMIN_HOLD_DEPOSIT,
+            HOLD_DEPOSIT,
+            5,
+            "deposit_accepted",
+            "operations_hold",
+            "operations_hold",
         ),
     )
     .await;
@@ -1128,6 +978,7 @@ async fn postgres_consignment_v2_listing_reason_binding_rejects_rewrites() {
             ADMIN_HOLD_MISMATCH,
             HOLD_MISMATCH,
             5,
+            "deposit_accepted",
             "operations_hold",
             "quota_blocked",
         ),
@@ -1141,6 +992,7 @@ async fn postgres_consignment_v2_listing_reason_binding_rejects_rewrites() {
             ADMIN_HOLD_REWRITE,
             HOLD_REWRITE,
             5,
+            "deposit_accepted",
             "operations_hold",
             "operations_hold",
         ),
@@ -1192,6 +1044,7 @@ async fn postgres_consignment_v2_listing_reason_binding_rejects_rewrites() {
             ADMIN_HOLD_MISMATCH,
             HOLD_MISMATCH,
             5,
+            "deposit_accepted",
             "operations_hold",
             "operations_hold",
         ),

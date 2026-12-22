@@ -101,9 +101,8 @@ async fn postgres_consignment_funding_collected_payment_rejects_a_consignment_ob
         "SELECT obligation_id FROM public.consignment_dispatch_rounds WHERE delivery_id = $1",
     )
     .bind(attempt.delivery_id)
-    .fetch_one(fixture.pool())
-    .await
-    .expect("付款义务");
+    .one(fixture.pool(), "付款义务")
+    .await;
     let before = money_and_send_rows(fixture.pool()).await;
     let command = mutation(0x42);
     let evidence = collected_evidence(&command);

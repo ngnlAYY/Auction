@@ -10,6 +10,7 @@ mod claim_fact;
 mod compatibility;
 mod constraints;
 mod disposition;
+pub(super) mod envelope_command;
 mod envelope_guard;
 pub(super) mod envelopes;
 mod ingress_recipient;

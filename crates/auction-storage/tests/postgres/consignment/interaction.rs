@@ -902,9 +902,8 @@ async fn postgres_accept_consigned_offer_creates_sale_at_offered_price_and_cance
          FROM public.consignment_sales WHERE contract_id = $1",
     )
     .bind(purchase.contract_id.as_uuid())
-    .fetch_one(fixture.pool())
-    .await
-    .expect("Sale 行");
+    .one(fixture.pool(), "Sale 行")
+    .await;
     assert_eq!(sale_row.try_get::<i64, _>("price").unwrap(), 80);
     assert_eq!(sale_row.try_get::<i16, _>("fee_bps").unwrap(), 500);
     assert_eq!(sale_row.try_get::<i64, _>("fee").unwrap(), 4);
@@ -1037,9 +1036,8 @@ async fn postgres_double_gated_mm_notifications_and_preference_cas() {
     let count_global_off: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.deliveries WHERE origin_kind = 'consignment_notice'",
     )
-    .fetch_one(fixture.pool())
-    .await
-    .expect("计数");
+    .one(fixture.pool(), "计数")
+    .await;
     assert_eq!(count_global_off, 0);
 
     // 3. 全局开关开启 + 买家二偏好全关闭：买家给买家留言回复不通知；买家一收到卖家拒绝，由于卖家已开/买家一未开仍为 0；
@@ -1066,9 +1064,8 @@ async fn postgres_double_gated_mm_notifications_and_preference_cas() {
     let count_buyer_off: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.deliveries WHERE origin_kind = 'consignment_notice'",
     )
-    .fetch_one(fixture.pool())
-    .await
-    .expect("计数");
+    .one(fixture.pool(), "计数")
+    .await;
     assert_eq!(count_buyer_off, 0);
 
     enabled_repo
@@ -1090,9 +1087,8 @@ async fn postgres_double_gated_mm_notifications_and_preference_cas() {
          FROM public.deliveries
          WHERE origin_kind = 'consignment_notice'",
     )
-    .fetch_all(fixture.pool())
-    .await
-    .expect("读取投递");
+    .all(fixture.pool(), "读取投递")
+    .await;
     assert_eq!(notice_row.len(), 1);
     assert_eq!(
         notice_row[0].try_get::<&str, _>("template").unwrap(),
@@ -1219,9 +1215,8 @@ async fn postgres_has_anonymous_comment_v2_and_comment_write_respects_hold_and_l
     .bind(auction_id)
     .bind(deadline)
     .bind(crate::support::fixtures::policy_snapshot(deadline, 50_000, 30_000))
-    .execute(fixture.pool())
-    .await
-    .expect("写入碰撞场次");
+    .run(fixture.pool(), "写入碰撞场次")
+    .await;
     sqlx::query(
         "INSERT INTO public.equipment
             (id, world_id, external_equipment_id, name, category, attributes, collected_at)
@@ -1229,9 +1224,8 @@ async fn postgres_has_anonymous_comment_v2_and_comment_write_respects_hold_and_l
     )
     .bind(equip_id)
     .bind(deadline)
-    .execute(fixture.pool())
-    .await
-    .expect("写入碰撞装备");
+    .run(fixture.pool(), "写入碰撞装备")
+    .await;
     sqlx::query(
         "INSERT INTO public.lots
             (id, auction_id, equipment_id, lot_number, status, start_price,
@@ -1242,9 +1236,8 @@ async fn postgres_has_anonymous_comment_v2_and_comment_write_respects_hold_and_l
     .bind(auction_id)
     .bind(equip_id)
     .bind(deadline)
-    .execute(fixture.pool())
-    .await
-    .expect("写入碰撞 lot");
+    .run(fixture.pool(), "写入碰撞 lot")
+    .await;
 
     let collision_rejected = store
         .create_comment(CreateCommentCommand {

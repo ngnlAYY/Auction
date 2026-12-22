@@ -53,13 +53,12 @@ fn mutation(action: AdminUserMutationAction, seed: u128, version: i64) -> AdminU
 async fn user_version(env: &Env) -> i64 {
     sqlx::query_scalar("SELECT state_version FROM public.users WHERE id = $1")
         .bind(buyer().as_uuid())
-        .fetch_one(env.pool())
+        .one(env.pool(), "用户版本")
         .await
-        .expect("用户版本")
 }
 
 async fn count(env: &Env, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(env.pool()).await.expect("计数")
+    sqlx::query_scalar(sql).one(env.pool(), "计数").await
 }
 
 /// 先由 Admin 以别的理由拉黑买家（存量里的处罚仍待执行），返回拉黑后的用户版本。
@@ -93,9 +92,8 @@ async fn postgres_consignment_recovery_admin_unban_resets_the_cycle_in_the_same_
     let closed: String =
         sqlx::query_scalar("SELECT state FROM public.consignment_refusal_cycles WHERE id = $1")
             .bind(env.stock.cycle_id)
-            .fetch_one(env.pool())
-            .await
-            .expect("旧周期");
+            .one(env.pool(), "旧周期")
+            .await;
     assert_eq!(closed, "closed");
     let open_cycles = "SELECT count(*) FROM public.consignment_refusal_cycles WHERE state = 'open'";
     assert_eq!(count(&env, open_cycles).await, 1, "新周期已开启");
@@ -221,14 +219,14 @@ async fn postgres_consignment_recovery_unban_without_consignment_history_touches
     store.mutate(blacklist).await.expect("拉黑");
     let consignment_rows = "SELECT (SELECT count(*) FROM public.consignment_refusal_cycles)
                                  + (SELECT count(*) FROM public.consignment_commands)";
-    let before: i64 = sqlx::query_scalar(consignment_rows).fetch_one(pool).await.expect("寄售行");
+    let before: i64 = sqlx::query_scalar(consignment_rows).one(pool, "寄售行").await;
 
     let mut unban = mutation(AdminUserMutationAction::Unblacklist, 5, version().await);
     unban.user_id = user;
     let result = store.mutate(unban).await.expect("解禁");
 
     assert_eq!(result.user.status, AdminUserStatus::Active);
-    let after: i64 = sqlx::query_scalar(consignment_rows).fetch_one(pool).await.expect("寄售行");
+    let after: i64 = sqlx::query_scalar(consignment_rows).one(pool, "寄售行").await;
     assert_eq!((before, after), (0, 0), "寄售表零写入");
     let revoked: bool = sqlx::query_scalar(
         "SELECT revoked_at IS NOT NULL FROM public.user_blacklist WHERE user_id = $1",

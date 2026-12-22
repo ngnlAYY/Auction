@@ -27,6 +27,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::support::query_ext::{FetchExt, RunExt};
 use crate::support::{TestDatabase, fixtures};
 
 pub(super) const SELLER: Uuid = Uuid::from_u128(10);
@@ -149,7 +150,7 @@ impl Fixture {
         sqlx::query(
             "UPDATE public.consignment_lookup_control
              SET admitting = true, worker_ready_until = statement_timestamp() + interval '10 minutes'",
-        ).execute(owner.postgres_pool()).await.unwrap();
+        ).run(owner.postgres_pool(), "执行测试语句").await;
         Self {
             store,
             owner,
@@ -205,9 +206,8 @@ impl Fixture {
         .bind(attempt)
         .bind(token)
         .bind(f64::from(seconds))
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+        .one(&mut *tx, "读取查询结果")
+        .await;
         sqlx::query(
             "UPDATE public.consignment_lookup_control SET holder_work_id=$1, holder_fence=$2,
                  holder_token=$3, permit_until=$4 WHERE id=1",
@@ -216,9 +216,8 @@ impl Fixture {
         .bind(i64::from(attempt))
         .bind(token)
         .bind(lease)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+        .run(&mut *tx, "执行测试语句")
+        .await;
         tx.commit().await.unwrap();
         LookupFence::new(
             work_id,
@@ -236,9 +235,8 @@ impl Fixture {
              FROM public.consignment_listings WHERE id=$1",
         )
         .bind(listing_id)
-        .fetch_one(self.pool())
+        .one(self.pool(), "读取查询结果")
         .await
-        .unwrap()
     }
 
     pub(super) async fn retired(&self, listing_id: Uuid) -> bool {
@@ -248,17 +246,15 @@ impl Fixture {
              FROM public.consignment_registration_secrets WHERE listing_id=$1",
         )
         .bind(listing_id)
-        .fetch_one(self.pool())
+        .one(self.pool(), "读取查询结果")
         .await
-        .unwrap()
     }
 
     pub(super) async fn deadline(&self, listing_id: Uuid) -> Timestamp {
         sqlx::query_scalar("SELECT expires_at FROM public.consignment_listings WHERE id=$1")
             .bind(listing_id)
-            .fetch_one(self.pool())
+            .one(self.pool(), "读取查询结果")
             .await
-            .unwrap()
     }
 
     pub(super) async fn persisted(&self) -> Value {
@@ -276,7 +272,7 @@ impl Fixture {
                (SELECT jsonb_agg(to_jsonb(r) ORDER BY listing_id, lot_id) FROM public.consignment_listing_auction_conflicts r),
                (SELECT jsonb_agg(to_jsonb(b) ORDER BY listing_id, lot_id) FROM public.consignment_listing_lot_baselines b)
              )",
-        ).fetch_one(self.pool()).await.unwrap()
+        ).one(self.pool(), "读取查询结果").await
     }
 
     pub(super) async fn audit(&self, command_id: Uuid) -> Vec<(String, String, String)> {
@@ -285,17 +281,15 @@ impl Fixture {
              WHERE metadata->>'command_id' = $1 ORDER BY action",
         )
         .bind(command_id.to_string())
-        .fetch_all(self.pool())
+        .all(self.pool(), "读取查询结果")
         .await
-        .unwrap()
     }
 
     pub(super) async fn command_count(&self, command_id: Uuid) -> i64 {
         sqlx::query_scalar("SELECT count(*) FROM public.consignment_commands WHERE command_id=$1")
             .bind(command_id)
-            .fetch_one(self.pool())
+            .one(self.pool(), "读取查询结果")
             .await
-            .unwrap()
     }
 
     pub(super) async fn block_control(&self) -> sqlx::Transaction<'static, sqlx::Postgres> {
@@ -314,9 +308,8 @@ impl Fixture {
                 "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity p USING (pid)
                  WHERE NOT l.granted AND p.datname = current_database()",
             )
-            .fetch_one(self.owner.postgres_pool())
-            .await
-            .unwrap();
+            .one(self.owner.postgres_pool(), "读取查询结果")
+            .await;
             count >= waiting
         })
         .await;
@@ -337,7 +330,7 @@ impl Fixture {
              VALUES (gen_random_uuid(),'main',$1,'Fake Equipment','Weapon',statement_timestamp())
              ON CONFLICT (world_id,external_equipment_id) DO UPDATE SET name = EXCLUDED.name
              RETURNING id",
-        ).bind(eid).fetch_one(&mut *tx).await.unwrap();
+        ).bind(eid).one(&mut *tx, "读取查询结果").await;
         let when = "2026-01-02T00:00:00Z".parse::<Timestamp>().unwrap();
         let auction_id = new_id();
         sqlx::query(
@@ -346,12 +339,13 @@ impl Fixture {
                  effective_end_at,preview_opened_at,opened_at,policy_snapshot)
              VALUES ($1,'main',$2,'Fake Auction','settled',$3,$3,$3,$3,$3,$3,$4)",
         ).bind(auction_id).bind(sequence).bind(when).bind(fixtures::policy_snapshot(when, 50_000, 30_000))
-            .execute(&mut *tx).await.unwrap();
+            .run(&mut *tx, "执行测试语句")
+            .await;
         sqlx::query(
             "INSERT INTO public.lots
                 (id,auction_id,equipment_id,lot_number,status,start_price,category_key,category_number,created_at,updated_at)
              VALUES ($1,$2,$3,1,'unsold',50000,'Weapon',1,$4,$4)",
-        ).bind(lot_id).bind(auction_id).bind(equipment_id).bind(when).execute(&mut *tx).await.unwrap();
+        ).bind(lot_id).bind(auction_id).bind(equipment_id).bind(when).run(&mut *tx, "执行测试语句").await;
         tx.commit().await.unwrap();
     }
 
@@ -359,14 +353,13 @@ impl Fixture {
         let mut tx = self.owner.postgres_pool().begin().await.unwrap();
         sqlx::query("UPDATE public.users SET status='blacklisted' WHERE id=$1")
             .bind(seller)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
+            .run(&mut *tx, "执行测试语句")
+            .await;
         let fact = new_id();
         sqlx::query(
             "INSERT INTO public.user_blacklist_history (id,user_id,public_reason,actor,blacklisted_at)
              VALUES ($1,$2,'测试资格关闭','fake-audit',statement_timestamp())",
-        ).bind(fact).bind(seller).execute(&mut *tx).await.unwrap();
+        ).bind(fact).bind(seller).run(&mut *tx, "执行测试语句").await;
         tx.commit().await.unwrap();
         fact
     }
@@ -555,18 +548,16 @@ pub(super) async fn expire_listing(fixture: &Fixture, listing_id: Uuid) -> Times
     // 只倒移测试截止；生产触发器仍会验证被测命令的预计版本、到期守卫、快照和同事务事件。
     let mut tx = fixture.owner.postgres_pool().begin().await.unwrap();
     sqlx::query("ALTER TABLE public.consignment_listings DISABLE TRIGGER USER")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+        .run(&mut *tx, "执行测试语句")
+        .await;
     let expires_at = sqlx::query_scalar(
         "WITH tick AS (SELECT statement_timestamp() - interval '1 second' AS at)
          UPDATE public.consignment_listings SET created_at=LEAST(created_at,tick.at - interval '1 millisecond'),
              expires_at=tick.at FROM tick WHERE id=$1 RETURNING expires_at",
-    ).bind(listing_id).fetch_one(&mut *tx).await.unwrap();
+    ).bind(listing_id).one(&mut *tx, "读取查询结果").await;
     sqlx::query("ALTER TABLE public.consignment_listings ENABLE TRIGGER USER")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+        .run(&mut *tx, "执行测试语句")
+        .await;
     tx.commit().await.unwrap();
     expires_at
 }

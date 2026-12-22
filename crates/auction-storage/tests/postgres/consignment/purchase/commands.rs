@@ -8,6 +8,7 @@ use auction_application::consignment::{
 use auction_domain::consignment::OrderState;
 
 use super::fixture::{BUYER, Fixture, PRICE, USER_3, purchase, purchase_at, reprice};
+use crate::support::query_ext::FetchExt;
 
 /// 购买成功一次提交 Sale、义务图、首轮、sale_pending、committed、事件与回执；同 ID 重放得原结果，
 /// 不增任何行。
@@ -35,9 +36,8 @@ async fn postgres_consignment_purchase_commits_every_fact_once_and_replays_the_o
     let prepared: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.deliveries WHERE origin_kind = 'settlement' AND status = 'prepared'",
     )
-    .fetch_one(fixture.pool())
-    .await
-    .expect("首轮投递");
+    .one(fixture.pool(), "首轮投递")
+    .await;
     assert_eq!(prepared, 1);
     // 金额与 D0 只由冻结价格、费率与策略推出：P=101、bps=500 得 F=5、S=96；D0 = 成交时刻 + 7 天。
     let (fee, seller_amount, days): (i64, i64, i64) = sqlx::query_as(
@@ -46,16 +46,14 @@ async fn postgres_consignment_purchase_commits_every_fact_once_and_replays_the_o
          FROM public.consignment_sales sale
          JOIN public.consignment_contracts contract USING (contract_id)",
     )
-    .fetch_one(fixture.pool())
-    .await
-    .expect("Sale");
+    .one(fixture.pool(), "Sale")
+    .await;
     assert_eq!((fee, seller_amount, days), (5, 96, 7));
     let purchased_events: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.consignment_events WHERE event_kind = 'purchased' AND state_version = 6",
     )
-    .fetch_one(fixture.pool())
-    .await
-    .expect("事件");
+    .one(fixture.pool(), "事件")
+    .await;
     assert_eq!(purchased_events, 1);
 
     // 同 ID 同请求重放：原 201 回执，零新增事实。

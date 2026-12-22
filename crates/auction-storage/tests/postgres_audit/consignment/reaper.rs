@@ -5,6 +5,7 @@ use auction_application::consignment::{ListingMaintenance, LookupWorkStore};
 use super::work_store_fixture::{
     Fixture, LISTING, assert_requeued_after_failure, exhausted_command,
 };
+use crate::support::query_ext::{FetchExt, RunExt};
 
 #[tokio::test]
 async fn postgres_consignment_work_reap_audit_failure_rolls_back() {
@@ -21,12 +22,11 @@ async fn postgres_consignment_work_reap_audit_failure_rolls_back() {
              AND NOT EXISTS (SELECT 1 FROM public.consignment_events WHERE listing_id = l.id AND state_version > 1)
          FROM public.consignment_listings l JOIN public.consignment_registration_secrets s ON s.listing_id = l.id
          WHERE l.id = $1",
-    ).bind(LISTING).bind(exhausted_command(fence).0.as_uuid()).fetch_one(fixture.pool()).await.unwrap();
+    ).bind(LISTING).bind(exhausted_command(fence).0.as_uuid()).one(fixture.pool(), "读取查询结果").await;
     assert!(untouched);
     sqlx::query("DROP TRIGGER fake_reaper_audit_reject ON public.audit_records")
-        .execute(fixture.owner.postgres_pool())
-        .await
-        .unwrap();
+        .run(fixture.owner.postgres_pool(), "执行测试语句")
+        .await;
     assert_eq!(fixture.work().reap_expired().await.unwrap(), 1);
 }
 

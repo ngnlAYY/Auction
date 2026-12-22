@@ -6,6 +6,7 @@ use auction_application::consignment::{
 use auction_domain::consignment::ListingMode;
 
 use super::writes_fixture::{Fixture, SELLER, gear, new_id, register, withdraw};
+use crate::support::query_ext::RunExt;
 
 #[tokio::test]
 async fn postgres_forced_close_and_user_rejection_roll_back_on_commit_or_audit_error() {
@@ -58,9 +59,8 @@ async fn postgres_forced_close_and_user_rejection_roll_back_on_commit_or_audit_e
     );
     assert!(f.persisted().await == before, "相关持久事实须保持一致");
     sqlx::query("DROP TRIGGER fake_consignment_audit_failure ON public.audit_records")
-        .execute(f.owner.postgres_pool())
-        .await
-        .unwrap();
+        .run(f.owner.postgres_pool(), "执行测试语句")
+        .await;
     assert_eq!(
         f.store.withdraw(closure).await.unwrap().into_result(),
         Err(Rejection::ListingNotActive.into())

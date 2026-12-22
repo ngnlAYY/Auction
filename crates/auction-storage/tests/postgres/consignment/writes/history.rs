@@ -16,6 +16,7 @@ use super::fixture::{
     Fixture, OTHER, SELLER, apply, gear, new_id, new_internal_command_id, observation, register,
 };
 use crate::support::fixtures::{policy_snapshot, seed_user, wait_for_condition};
+use crate::support::query_ext::{FetchExt, RunExt};
 
 #[tokio::test]
 async fn postgres_history_verified_alias_freezes_baselines_for_both_modes_and_is_rechecked() {
@@ -52,24 +53,22 @@ async fn postgres_history_verified_alias_freezes_baselines_for_both_modes_and_is
             "SELECT lot_id FROM public.consignment_listing_lot_baselines WHERE listing_id=$1",
         )
         .bind(listing_id)
-        .fetch_all(f.pool())
-        .await
-        .unwrap();
+        .all(f.pool(), "读取查询结果")
+        .await;
         assert_eq!(baseline, [lot_id]);
 
         let work_id =
             sqlx::query_scalar("SELECT id FROM public.consignment_lookup_work WHERE listing_id=$1")
                 .bind(listing_id)
-                .fetch_one(f.pool())
-                .await
-                .unwrap();
+                .one(f.pool(), "读取查询结果")
+                .await;
         let fence = f.grant(listing_id, work_id, 1, 30).await;
         if mode == ListingMode::Consigned {
             // 新孤立别名不产生 lot 碰撞，但会新增历史证据不足。发布必须重查历史门。
             sqlx::query(
                 "INSERT INTO public.equipment(id,world_id,external_equipment_id,name,category,collected_at)
                  VALUES (gen_random_uuid(),'main',$1,'Fake Equipment','Weapon',statement_timestamp())",
-            ).bind(format!("00{eid}")).execute(f.owner.postgres_pool()).await.unwrap();
+            ).bind(format!("00{eid}")).run(f.owner.postgres_pool(), "执行测试语句").await;
         }
         f.store
             .apply_lookup(apply(
@@ -98,9 +97,8 @@ async fn record_collected_return(tx: &mut PgConnection, lot_id: Uuid) {
     let (auction_id, equipment_id): (Uuid, Uuid) =
         sqlx::query_as("SELECT auction_id,equipment_id FROM public.lots WHERE id=$1")
             .bind(lot_id)
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap();
+            .one(&mut *tx, "读取查询结果")
+            .await;
     let submission_id = new_id();
     let intake_id = new_id();
     let settlement_id = new_id();
@@ -163,9 +161,8 @@ async fn hold_gate(pool: &PgPool, gate: i64) -> Transaction<'_, Postgres> {
     let mut blocker = pool.begin().await.unwrap();
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(gate)
-        .execute(&mut *blocker)
-        .await
-        .unwrap();
+        .run(&mut *blocker, "执行测试语句")
+        .await;
     blocker
 }
 
@@ -175,7 +172,7 @@ async fn wait_at_gate(pool: &PgPool, gate: i64) {
             "SELECT EXISTS(SELECT 1 FROM pg_locks
              WHERE locktype='advisory' AND NOT granted AND classid=0 AND objsubid=1
                AND objid=$1::bigint::oid AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))"
-        ).bind(gate).fetch_one(pool).await.unwrap()
+        ).bind(gate).one(pool, "读取查询结果").await
     }).await, "事务须到达显式同步点");
 }
 
@@ -201,9 +198,8 @@ async fn postgres_history_lot_committed_after_registration_snapshot_remains_outs
         "SELECT lot_id FROM public.consignment_listing_lot_baselines WHERE listing_id=$1",
     )
     .bind(listing_id)
-    .fetch_all(pool)
-    .await
-    .unwrap();
+    .all(pool, "读取查询结果")
+    .await;
     assert!(baseline.is_empty());
     let fence = f.grant(listing_id, work_id, 1, 30).await;
     let applied = f
@@ -226,9 +222,8 @@ async fn postgres_history_lot_committed_after_registration_snapshot_remains_outs
         "SELECT lot_id FROM public.consignment_listing_auction_conflicts WHERE listing_id=$1",
     )
     .bind(listing_id)
-    .fetch_all(pool)
-    .await
-    .unwrap();
+    .all(pool, "读取查询结果")
+    .await;
     assert_eq!(conflicts, [late]);
 }
 
@@ -246,22 +241,19 @@ async fn make_live_fixture(f: &Fixture, lot_id: Uuid) {
     .bind(opened)
     .bind(deadline)
     .bind(policy_snapshot(deadline, 50_000, 30_000))
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
+    .one(&mut *tx, "读取查询结果")
+    .await;
     sqlx::query(
         "UPDATE public.lots SET status='live',current_price=50000,effective_end_at=$2 WHERE id=$1",
     )
     .bind(lot_id)
     .bind(deadline)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    .run(&mut *tx, "执行测试语句")
+    .await;
     sqlx::query("INSERT INTO public.realtime_streams (stream_key,next_sequence) VALUES ($1,1)")
         .bind(format!("auction:{auction_id}"))
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+        .run(&mut *tx, "执行测试语句")
+        .await;
     tx.commit().await.unwrap();
 }
 
@@ -310,8 +302,7 @@ async fn postgres_history_registration_and_live_bid_do_not_block_each_other() {
     let committed: Vec<i64> =
         sqlx::query_scalar("SELECT amount FROM public.bids WHERE lot_id=$1 ORDER BY amount")
             .bind(lot)
-            .fetch_all(pool)
-            .await
-            .unwrap();
+            .all(pool, "读取查询结果")
+            .await;
     assert_eq!(committed, [80_000, 110_000]);
 }

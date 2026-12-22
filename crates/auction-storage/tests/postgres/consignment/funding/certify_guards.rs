@@ -10,12 +10,13 @@ use uuid::Uuid;
 
 use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1};
 use super::super::ledger136::fixture::PAY_DELIVERY;
+use super::super::purchase::fixture::seed_main_readiness;
 use super::certify::Env;
 use super::cod_fixture::{
     GROSS, OPENING_ENTRY, QUARANTINE, Shape, UID, cash, certify, id, ledger, mutation,
 };
 use crate::support::lock_waiters::lock_wait_observed;
-use crate::support::query_ext::RunExt;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 fn is_conflict(error: &FundingError) -> bool {
     matches!(error, FundingError::Conflict)
@@ -116,9 +117,8 @@ async fn postgres_consignment_funding_certify_cod_rejects_changed_boundary_chain
                  decode(repeat('02', 32), 'hex'), '2026-01-02T12:00:00Z')",
     )
     .bind(UID)
-    .execute(env.pool())
-    .await
-    .expect("边界之后的另一次 opening");
+    .run(env.pool(), "边界之后的另一次 opening")
+    .await;
     env.assert_rejected(certify(2, None), is_conflict).await;
 }
 
@@ -135,9 +135,8 @@ async fn postgres_consignment_funding_cod_receipt_insert_fails_closed_on_zero_ro
                 (SELECT count(*) FROM public.settlement_funding_sources
                  WHERE kind = 'collected_payment')",
     )
-    .fetch_one(env.pool())
-    .await
-    .expect("读取残留");
+    .one(env.pool(), "读取残留")
+    .await;
     assert_eq!(leftovers, (0, 0), "整笔回滚：没有通用收据，也没有付款来源");
 }
 
@@ -157,9 +156,9 @@ async fn postgres_consignment_funding_certify_cod_after_season_end_keeps_origina
 
 /// 另一连接上的 NOWAIT 锁探测：能锁到返回 `true`，被占用（55P03）返回 `false`。
 async fn lockable(tx: &mut sqlx::PgConnection, sql: &'static str, key: uuid::Uuid) -> bool {
-    sqlx::query("SAVEPOINT probe").execute(&mut *tx).await.expect("探测保存点");
+    sqlx::query("SAVEPOINT probe").run(&mut *tx, "探测保存点").await;
     let locked = sqlx::query(sql).bind(key).execute(&mut *tx).await.is_ok();
-    sqlx::query("ROLLBACK TO SAVEPOINT probe").execute(&mut *tx).await.expect("回滚探测");
+    sqlx::query("ROLLBACK TO SAVEPOINT probe").run(&mut *tx, "回滚探测").await;
     locked
 }
 
@@ -170,7 +169,7 @@ async fn postgres_consignment_funding_certify_cod_locks_allocations_before_deliv
     let env = Env::new(Shape::STRICT).await;
     let sealed = env.seal(OPENING_ENTRY, 60).await;
     let mut holder = env.pool().acquire().await.expect("外部连接");
-    sqlx::query("BEGIN").execute(&mut *holder).await.expect("开启外部事务");
+    sqlx::query("BEGIN").run(&mut *holder, "开启外部事务").await;
     sqlx::query("SELECT id FROM public.settlement_funding_allocations WHERE id = $1 FOR UPDATE")
         .bind(id(QUARANTINE))
         .run(&mut *holder, "占住 opening 原余额")
@@ -207,7 +206,7 @@ async fn postgres_consignment_funding_certify_cod_locks_allocations_before_deliv
         .await,
         "fulfillments 在 allocations 之后才锁"
     );
-    sqlx::query("ROLLBACK").execute(&mut *holder).await.expect("释放外部事务");
+    sqlx::query("ROLLBACK").run(&mut *holder, "释放外部事务").await;
     certifying.await.expect("认证任务").expect("放开后认证成功");
 }
 
@@ -237,9 +236,8 @@ async fn postgres_consignment_funding_certify_cod_and_principal_fact_race_has_on
         let after = ledger(env.pool()).await;
         let conclusion: String =
             sqlx::query_scalar("SELECT conclusion FROM public.consignment_principal_facts")
-                .fetch_one(env.pool())
-                .await
-                .expect("恰有一条本金结论");
+                .one(env.pool(), "恰有一条本金结论")
+                .await;
         if certify_won {
             assert_eq!((conclusion.as_str(), after.receipts), ("payment_principal", 1));
         } else {
@@ -260,11 +258,10 @@ async fn postgres_consignment_funding_certify_cod_locks_generation_and_credentia
         "INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
          VALUES ('mail_cookie', 1, clock_timestamp()) ON CONFLICT (scope) DO NOTHING",
     )
-    .execute(env.pool())
-    .await
-    .expect("写入代际行");
+    .run(env.pool(), "写入代际行")
+    .await;
     let mut holder = env.pool().acquire().await.expect("外部连接");
-    sqlx::query("BEGIN").execute(&mut *holder).await.expect("开启外部事务");
+    sqlx::query("BEGIN").run(&mut *holder, "开启外部事务").await;
     sqlx::query(
         "SELECT scope FROM public.mail_runtime_generation WHERE scope = 'mail_cookie' FOR UPDATE",
     )
@@ -282,76 +279,39 @@ async fn postgres_consignment_funding_certify_cod_locks_generation_and_credentia
         .await,
         "obligations 必须在 mail_runtime_generation 之后才锁"
     );
-    sqlx::query("ROLLBACK").execute(&mut *holder).await.expect("释放外部事务");
+    sqlx::query("ROLLBACK").run(&mut *holder, "释放外部事务").await;
     certifying.await.expect("认证任务").expect("放开后认证成功");
 
     // 2) 凭据与会话绑定校验：存在 main 就绪会话时，凭据停用或会话 bot_uid 不符都必须整笔拒绝。
     let cred_env = Env::new(Shape::STRICT).await;
     let credential = Uuid::from_u128(0xc780_0000_0000_4000_8000_0000_0000_0001);
     let session = Uuid::from_u128(0xc780_0000_0000_4000_8000_0000_0000_0002);
-    sqlx::query(
-        "UPDATE public.credential_keys
-         SET status = 'disabled', updated_at = clock_timestamp()
-         WHERE credential_kind = 'mail_cookie' AND status = 'active'",
-    )
-    .execute(cred_env.pool())
-    .await
-    .expect("停用夹具既有活动凭据");
-    for statement in [
-        "INSERT INTO public.credential_keys
-            (id, credential_kind, scope, label, ciphertext, nonce, encryption_key_id,
-             fingerprint, status, state_version, created_at, updated_at)
-         VALUES ($1, 'mail_cookie', 'main', 'fake', decode('11', 'hex'),
-                 decode(repeat('22', 12), 'hex'), 'fake-data-key', repeat('e', 64),
-                 'active', 1, clock_timestamp(), clock_timestamp())",
-        "INSERT INTO public.mail_evidence_sessions
-            (id, bot_uid, world_id, player_name, credential_id, credential_version,
-             runtime_generation, observed_at, protocol_version, binding_digest)
-         VALUES ($2, '7001', 'main', 'FakeBot', $1, 1, 1,
-                 clock_timestamp(), 'v1', decode(repeat('37', 32), 'hex'))",
-        "INSERT INTO public.consignment_mail_readiness
-            (world_id, session_id, service_epoch, policy_digest, allowlist_mode,
-             allowed_senders, validator_versions, detail_ready, take_ready, return_ready,
-             checked_at, valid_until, version)
-         VALUES ('main', $2, 1, decode(repeat('47', 32), 'hex'), 'disabled',
-                 ARRAY[]::text[], ARRAY[]::text[], true, false, false,
-                 clock_timestamp(), clock_timestamp() + interval '30 seconds', 1)",
-    ] {
-        sqlx::query(statement)
-            .bind(credential)
-            .bind(session)
-            .execute(cred_env.pool())
-            .await
-            .expect("写入凭据与就绪");
-    }
+    seed_main_readiness(cred_env.pool(), credential, session).await;
     sqlx::query("UPDATE public.credential_keys SET status = 'disabled' WHERE id = $1")
         .bind(credential)
-        .execute(cred_env.pool())
-        .await
-        .expect("停用已绑定凭据");
+        .run(cred_env.pool(), "停用已绑定凭据")
+        .await;
     cred_env
         .assert_rejected(certify(2, None), |error| matches!(error, FundingError::Unavailable))
         .await;
 
     sqlx::query("UPDATE public.credential_keys SET status = 'active' WHERE id = $1")
         .bind(credential)
-        .execute(cred_env.pool())
-        .await
-        .expect("激活凭据");
+        .run(cred_env.pool(), "激活凭据")
+        .await;
     sqlx::query(
         "INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
          VALUES ('mail_cookie', 1, clock_timestamp()) ON CONFLICT (scope) DO NOTHING",
     )
-    .execute(cred_env.pool())
-    .await
-    .expect("写入凭据测试代际行");
+    .run(cred_env.pool(), "写入凭据测试代际行")
+    .await;
     // 若持有生成锁等待期间新鲜现金过期，二次复核也必须拒绝提交。
     let mut short_window = certify(3, None);
     let mut c = cash(1_000_000);
     c.expires_at = Timestamp::now() + Duration::milliseconds(200);
     short_window.cash = Some(c);
     let mut gen_holder = cred_env.pool().acquire().await.expect("持生成锁");
-    sqlx::query("BEGIN").execute(&mut *gen_holder).await.expect("开启事务");
+    sqlx::query("BEGIN").run(&mut *gen_holder, "开启事务").await;
     sqlx::query(
         "SELECT scope FROM public.mail_runtime_generation WHERE scope = 'mail_cookie' FOR UPDATE",
     )
@@ -362,7 +322,7 @@ async fn postgres_consignment_funding_certify_cod_locks_generation_and_credentia
     let delayed = tokio::spawn(async move { store.test_certify_cod(short_window).await });
     assert!(lock_wait_observed(cred_env.pool()).await, "认证应停在生成锁上");
     tokio::time::sleep(std::time::Duration::from_millis(350)).await;
-    sqlx::query("ROLLBACK").execute(&mut *gen_holder).await.expect("放开生成锁");
+    sqlx::query("ROLLBACK").run(&mut *gen_holder, "放开生成锁").await;
     let err = delayed.await.expect("任务").expect_err("窗口过期必须拒绝");
     assert!(matches!(err, FundingError::Unproven), "{err:?}");
     assert_eq!(ledger(cred_env.pool()).await, before, "过期拒绝必须整笔回滚");
@@ -389,9 +349,8 @@ async fn postgres_consignment_funding_certify_cod_locks_generation_and_credentia
             "UPDATE public.credential_keys SET status = 'disabled', updated_at = clock_timestamp()
              WHERE credential_kind = 'mail_cookie' AND status = 'active'",
         )
-        .execute(clean.pool())
-        .await
-        .expect("停用夹具既有活动凭据");
+        .run(clean.pool(), "停用夹具既有活动凭据")
+        .await;
         for statement in [
             "INSERT INTO public.credential_keys
                 (id, credential_kind, scope, label, ciphertext, nonce, encryption_key_id,
@@ -402,11 +361,7 @@ async fn postgres_consignment_funding_certify_cod_locks_generation_and_credentia
             "INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
              VALUES ('mail_cookie', 1, clock_timestamp()) ON CONFLICT (scope) DO NOTHING",
         ] {
-            sqlx::query(statement)
-                .bind(credential)
-                .execute(clean.pool())
-                .await
-                .expect("写入凭据与代次");
+            sqlx::query(statement).bind(credential).run(clean.pool(), "写入凭据与代次").await;
         }
         let err = clean.store.test_certify_cod(wrong).await.expect_err("失配绑定不得首次认证通过");
         assert!(matches!(err, FundingError::Unavailable), "{case}: {err:?}");

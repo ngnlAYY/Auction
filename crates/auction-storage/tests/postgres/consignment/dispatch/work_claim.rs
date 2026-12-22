@@ -162,9 +162,8 @@ async fn payment_execution_state(seeded: &Seeded) -> String {
          WHERE obligation_id = $1::uuid",
     )
     .bind(OBLIGATION_1)
-    .fetch_one(seeded.pool())
+    .one(seeded.pool(), "付款腿履约行")
     .await
-    .expect("付款腿履约行")
 }
 
 /// 载荷身份与轮冻结身份不一致（C-2）：领取把付款腿转人工，同事务记订单阶段变更——流头部前进一条、事件里的

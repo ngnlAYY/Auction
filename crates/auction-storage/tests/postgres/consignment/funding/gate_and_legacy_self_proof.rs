@@ -328,6 +328,6 @@ async fn postgres_legacy_self_proof_strips_000135_columns_and_rejects_tampering(
     .run(&mut *conn, "篡改金额")
     .await;
     let tampered_amount: bool =
-        sqlx::query(AssertSqlSafe(sql)).fetch_one(&mut *conn).await.expect("求值篡改快照").get(0);
+        sqlx::query(AssertSqlSafe(sql)).one(&mut *conn, "求值篡改快照").await.get(0);
     assert!(!tampered_amount, "篡改金额必须被等值证明拒绝");
 }

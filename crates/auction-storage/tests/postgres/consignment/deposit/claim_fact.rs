@@ -6,7 +6,7 @@ use super::lot_guard::{insert_equipment, seed_auction};
 use super::support::{
     ACCEPTED, EXPIRE_COMMAND, ISSUE, ISSUED, LISTING, POSITION, PUBLISH, RESERVATION, SESSION,
     START, USER_1, expire_reservation_command, fails, listing_awaiting_deposit, mail_session,
-    reservation_issued, seed_accepted, succeeds, users_and_key,
+    reservation_claim, reservation_issued, seed_accepted, succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
 use crate::support::query_ext::FetchExt;
@@ -65,19 +65,13 @@ async fn postgres_consignment_claim_direct_release_then_lot_is_rejected() {
 async fn postgres_consignment_claim_legal_reservation_release_then_lot_succeeds() {
     let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
-    let claim = format!(
-        "INSERT INTO public.consignment_equipment_claims
-            (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
-             last_fact_id)
-         VALUES ('main', '42', 1, '{RESERVATION}', NULL, '{ISSUED}', '{RESERVATION}');"
-    );
     succeeds(
         pool,
         &(users_and_key()
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim),
+            + &reservation_claim()),
     )
     .await;
     let auction = seed_auction(pool, 11).await;
@@ -119,19 +113,13 @@ async fn postgres_consignment_claim_legal_reservation_release_then_lot_succeeds(
 async fn postgres_consignment_claim_bare_reservation_retirement_is_rejected() {
     let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
-    let claim = format!(
-        "INSERT INTO public.consignment_equipment_claims
-            (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
-             last_fact_id)
-         VALUES ('main', '42', 1, '{RESERVATION}', NULL, '{ISSUED}', '{RESERVATION}');"
-    );
     succeeds(
         pool,
         &(users_and_key()
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim),
+            + &reservation_claim()),
     )
     .await;
     let commands_before = row_count(pool, "consignment_commands").await;
@@ -219,13 +207,7 @@ async fn postgres_consignment_claim_release_rechecks_the_retirement_command() {
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &format!(
-                "INSERT INTO public.consignment_equipment_claims
-                    (world_id, canonical_eid, revision, reservation_id, position_id,
-                     changed_at, last_fact_id)
-                 VALUES ('main', '42', 1, '{RESERVATION}', NULL, '{ISSUED}',
-                         '{RESERVATION}');"
-            )),
+            + &reservation_claim()),
     )
     .await;
     let auction = seed_auction(pool, 13).await;
@@ -283,13 +265,7 @@ async fn postgres_consignment_claim_swap_rechecks_the_old_retirement_command() {
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &format!(
-                "INSERT INTO public.consignment_equipment_claims
-                    (world_id, canonical_eid, revision, reservation_id, position_id,
-                     changed_at, last_fact_id)
-                 VALUES ('main', '42', 1, '{RESERVATION}', NULL, '{ISSUED}',
-                         '{RESERVATION}');"
-            )),
+            + &reservation_claim()),
     )
     .await;
     let second = "82000000-0000-0000-0000-000000000003";
@@ -348,13 +324,7 @@ async fn postgres_consignment_claim_direct_reservation_to_reservation_swap_is_re
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &format!(
-                "INSERT INTO public.consignment_equipment_claims
-                    (world_id, canonical_eid, revision, reservation_id, position_id,
-                     changed_at, last_fact_id)
-                 VALUES ('main', '42', 1, '{RESERVATION}', NULL, '{ISSUED}',
-                         '{RESERVATION}');"
-            )),
+            + &reservation_claim()),
     )
     .await;
     let second = "82000000-0000-0000-0000-000000000002";

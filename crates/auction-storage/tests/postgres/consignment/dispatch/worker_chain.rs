@@ -10,8 +10,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use auction_application::consignment::{
-    ConsignmentError, ConsignmentFuture, DispatchService, DispatchWorkStore, OrderResolveAction,
-    OrderResolveReceipt, ScanCursor, ScanPage,
+    ConsignmentError, ConsignmentFuture, DispatchService, DispatchWorkStore, ScanCursor, ScanPage,
 };
 use auction_jobs::consignment::{
     ConsignmentDispatchRuntime, DispatchLease, DispatchRound, DispatchWork, DispatchWorkSource,
@@ -23,16 +22,14 @@ use sqlx::PgPool;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use super::super::contracts::fixture::{CONTRACT, order_version};
-use super::super::deposit::support::succeeds;
-use super::super::ledger136::fixture::PAY_DELIVERY;
-use super::super::order_admin::{resolve_input, service as order_service};
+use super::super::contracts::fixture::CONTRACT;
 use super::super::returns::fixture::{
     Rts, SIGNED_VALIDATOR, consume_input, seed_original_started, service as return_service,
 };
 use super::fixture::{
     CONTENT, Remote, Seeded, lease_round, prepare_send_credential, uuid, work_store,
 };
+use super::redispatch_source::queue_redispatch;
 use crate::support::TestDatabase;
 use crate::support::query_ext::FetchExt;
 
@@ -164,35 +161,7 @@ async fn postgres_consignment_redispatch_consumer_and_executor_send_the_new_roun
         .consume(consume_input(&receipt, rts, claim, SIGNED_VALIDATOR, 0xa7))
         .await
         .expect("消费封闭上一轮");
-    succeeds(
-        pool,
-        &format!(
-            "UPDATE public.settlement_obligation_fulfillments AS fulfillment
-             SET execution_state = 'enqueued', delivery_id = delivery.id,
-                 prepare_command_id = delivery.command_id,
-                 prepare_request_digest = delivery.request_digest,
-                 activate_command_id = gen_random_uuid(),
-                 activate_request_digest = delivery.request_digest,
-                 state_version = fulfillment.state_version + 2
-             FROM public.deliveries AS delivery
-             WHERE delivery.id = '{PAY_DELIVERY}'
-               AND fulfillment.obligation_id = delivery.origin_id::uuid;"
-        ),
-    )
-    .await;
-    let queued = order_service(database.store().await.expect("运行账号"))
-        .resolve(resolve_input(
-            1,
-            uuid(CONTRACT),
-            order_version(pool).await,
-            OrderResolveAction::RedispatchOriginal,
-            receipt.intake_id,
-        ))
-        .await
-        .expect("排队补寄");
-    let OrderResolveReceipt::RedispatchQueued { dispatch_id, .. } = queued else {
-        panic!("应为 redispatch_queued：{queued:?}");
-    };
+    let dispatch_id = queue_redispatch(pool, &database, receipt.intake_id).await;
     prepare_send_credential(pool).await;
     owner.test_register_contract_rights(uuid(CONTRACT)).await.expect("补登合同权利");
 

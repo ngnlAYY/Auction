@@ -139,7 +139,7 @@ async fn postgres_deposit_reservation_ttl_uses_configured_hours_and_clamps_to_de
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let created = now.checked_add_signed(auction_time::Duration::hours(-1)).expect("登记时刻");
     let deposit_deadline =
         now.checked_add_signed(auction_time::Duration::hours(10)).expect("较早待寄截止");
@@ -209,7 +209,7 @@ async fn postgres_deposit_expire_reservation_retires_and_releases_claim() {
     seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let issued = now.checked_add_signed(auction_time::Duration::hours(-2)).expect("两小时前");
     let expired = now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前");
     let reservation_id = Uuid::new_v4();
@@ -244,7 +244,7 @@ async fn postgres_deposit_expire_cannot_declare_cancelled() {
     seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let reservation_id = Uuid::new_v4();
     seed_active_reservation(
         pool,
@@ -282,7 +282,7 @@ async fn postgres_deposit_expire_cannot_declare_identity_lost_without_a_fact() {
     seed_listing(pool, listing_id(), auction_domain::World::Main).await;
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let reservation_id = Uuid::new_v4();
     seed_active_reservation(
         pool,
@@ -446,7 +446,7 @@ async fn postgres_deposit_expire_skips_expired_listing_and_issue_checks_blacklis
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let issued = now.checked_add_signed(auction_time::Duration::hours(-2)).expect("两小时前");
     let expired = now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前");
     seed_listing_at(pool, listing_id(), auction_domain::World::Main, issued, expired).await;

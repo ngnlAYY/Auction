@@ -93,7 +93,7 @@ async fn postgres_season_close_rejects_one_microsecond_before_and_accepts_at_end
     let pool = maintenance.postgres_pool();
     seed_isekai_ready(pool).await;
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let at = now.checked_add_signed(auction_time::Duration::hours(1)).expect("一小时后");
     let season = seed_season(
         pool,
@@ -138,7 +138,7 @@ async fn postgres_issue_reservation_uses_earliest_deadline_ttl_and_season_end() 
     let pool = maintenance.postgres_pool();
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     // 夹具的 updated_at 取真实事务时刻，而触发器拒绝早于它的迁移时刻（updated_at 不得回退）。
     // 季末段还要再克隆一个库并播种，真实耗时在重负载下可超过秒级，所以固定时刻留足余量，
     // 保证它晚于所有夹具行的真实写入时刻。
@@ -215,7 +215,7 @@ async fn postgres_issue_reservation_rejects_exact_listing_deadline_and_accepts_o
     let pool = maintenance.postgres_pool();
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     // 与上一条同理：固定时刻须晚于夹具行的真实写入时刻，重负载下半秒余量不够。
     let deadline = now.checked_add_signed(auction_time::Duration::minutes(5)).expect("五分钟后");
     let at =
@@ -268,7 +268,7 @@ async fn postgres_instructions_hide_active_but_expired_reservation() {
     super::helpers::seed_listing(pool, listing_id, World::Main).await;
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let reservation_id = Uuid::new_v4();
     seed_active_reservation(
         pool,
@@ -299,7 +299,7 @@ async fn postgres_instructions_boundary_accepts_one_microsecond_before_and_rejec
     super::helpers::seed_listing(pool, listing_id, World::Main).await;
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let at = now.checked_add_signed(auction_time::Duration::hours(1)).expect("一小时后");
     let expires_at =
         at.checked_add_signed(auction_time::Duration::microseconds(1)).expect("一微秒后");
@@ -344,7 +344,7 @@ async fn postgres_expire_reservation_rejects_one_microsecond_before_and_retires_
     super::helpers::seed_listing(pool, listing_id, World::Main).await;
     seed_mail_ready(pool).await;
     let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
     let issued = now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前");
     let expires_at = now.checked_add_signed(auction_time::Duration::hours(1)).expect("一小时后");
     let reservation_id = Uuid::new_v4();

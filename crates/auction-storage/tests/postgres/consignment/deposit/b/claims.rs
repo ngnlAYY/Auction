@@ -8,29 +8,11 @@ use uuid::Uuid;
 
 use super::super::lot_guard::{insert_equipment, seed_auction};
 use super::super::support::{
-    ACCEPTED, DECIDE, DECISION, ENVELOPE, LISTING, RESERVATION, USER_1, parse_uuid,
-    reservation_claim,
+    ACCEPTED, DECIDE, DECISION, ENVELOPE, LISTING, RESERVATION, USER_1, parse_uuid, succeeds,
 };
-use super::super::support::{
-    listing_awaiting_deposit, mail_session, observation_and_asset, reservation_issued, succeeds,
-    users_and_key,
-};
-use super::helpers::{expire_command, repository, worker_command};
+use super::helpers::{expire_command, repository, reservation_only, worker_command};
 use crate::support::TestDatabase;
 use crate::support::query_ext::{FetchExt, scalar};
-
-fn listing_awaiting_future() -> String {
-    listing_awaiting_deposit().replace("2026-01-02T00:00:00Z", "2099-01-01T00:00:00Z")
-}
-
-fn reservation_only() -> String {
-    users_and_key()
-        + &listing_awaiting_future()
-        + &mail_session()
-        + &reservation_issued()
-        + &observation_and_asset()
-        + &reservation_claim()
-}
 
 fn accepted_without_items() -> String {
     reservation_only()

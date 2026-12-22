@@ -7,7 +7,7 @@ use super::super::deposit::support::succeeds;
 use super::fixture::seed_main_custody;
 use super::graph_write::{sale_graph, seed_funding};
 use crate::support::TestDatabase;
-use crate::support::query_ext::RunExt;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 const AUCTION: &str = "c5e00000-0000-4000-8000-000000000001";
 const LOT: &str = "c5e00000-0000-4000-8000-000000000002";
@@ -23,7 +23,7 @@ async fn postgres_consignment_prerequisite_pointing_to_auction_obligation_is_rep
     seed_funding(pool).await;
     runtime.write_graph(sale_graph(World::Main, 1000)).await.expect("写入合同图");
     let database_name: String =
-        sqlx::query_scalar("SELECT current_database()").fetch_one(pool).await.expect("数据库名");
+        sqlx::query_scalar("SELECT current_database()").one(pool, "数据库名").await;
 
     let violations = |report: auction_storage::ConsistencyInspectionReport| -> Vec<String> {
         report
