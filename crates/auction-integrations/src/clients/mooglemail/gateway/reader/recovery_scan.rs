@@ -23,29 +23,14 @@ impl MoogleMailGateway {
         observed_at: Timestamp,
         maximum_pages: usize,
     ) -> Result<MoogleMailSentRecoveryScan, MoogleMailError> {
-        if cutoff_at.timestamp_nanos_opt().is_none()
-            || observed_at.timestamp_nanos_opt().is_none()
-            || maximum_pages == 0
-            || maximum_pages > self.config.maximum_pages
-        {
-            return Err(operation_error(
-                MoogleMailOperation::Sent,
+        let (deadline, session) = self
+            .begin_recovery_read(
                 world,
-                MoogleMailErrorCategory::Configuration,
-            ));
-        }
-        let deadline = self.fetch_deadline(world, MoogleMailOperation::Sent)?;
-        let session = tokio::time::timeout_at(
-            deadline,
-            self.credentials.begin_read(world, MoogleMailOperation::Sent),
-        )
-        .await
-        .map_err(safe_diagnostics::warn_map_world(
-            "mooglemail_read",
-            "acquire_sent_recovery_session_timeout",
-            world.as_str(),
-            || fetch_budget_exhausted(world, MoogleMailOperation::Sent),
-        ))??;
+                MoogleMailOperation::Sent,
+                (cutoff_at, observed_at, maximum_pages),
+                "acquire_sent_recovery_session_timeout",
+            )
+            .await?;
         let result: Result<MoogleMailSentRecoveryScan, MoogleMailError> =
             tokio::time::timeout_at(deadline, async {
                 let round = self.client.read_round(session.cookie(), world, false)?;
@@ -98,29 +83,14 @@ impl MoogleMailGateway {
         observed_at: Timestamp,
         maximum_pages: usize,
     ) -> Result<MoogleMailInboundRecoveryScan, MoogleMailError> {
-        if cutoff_at.timestamp_nanos_opt().is_none()
-            || observed_at.timestamp_nanos_opt().is_none()
-            || maximum_pages == 0
-            || maximum_pages > self.config.maximum_pages
-        {
-            return Err(operation_error(
-                MoogleMailOperation::ReadMail,
+        let (deadline, session) = self
+            .begin_recovery_read(
                 world,
-                MoogleMailErrorCategory::Configuration,
-            ));
-        }
-        let deadline = self.fetch_deadline(world, MoogleMailOperation::ReadMail)?;
-        let session = tokio::time::timeout_at(
-            deadline,
-            self.credentials.begin_read(world, MoogleMailOperation::ReadMail),
-        )
-        .await
-        .map_err(safe_diagnostics::warn_map_world(
-            "mooglemail_read",
-            "acquire_read_mail_recovery_session_timeout",
-            world.as_str(),
-            || fetch_budget_exhausted(world, MoogleMailOperation::ReadMail),
-        ))??;
+                MoogleMailOperation::ReadMail,
+                (cutoff_at, observed_at, maximum_pages),
+                "acquire_read_mail_recovery_session_timeout",
+            )
+            .await?;
         let result: Result<MoogleMailInboundRecoveryScan, MoogleMailError> =
             tokio::time::timeout_at(deadline, async {
                 let round = self.client.read_round(session.cookie(), world, false)?;
@@ -143,6 +113,35 @@ impl MoogleMailGateway {
             ))?;
         settle_recovery_session(&session, deadline, world, MoogleMailOperation::ReadMail, result)
             .await
+    }
+
+    /// 恢复核对读取的固定开场：校验扫描范围 `(cut-off, 观察时刻, 页数)`、建立绝对截止，
+    /// 并在截止内取得读取会话。
+    async fn begin_recovery_read(
+        &self,
+        world: MoogleMailWorld,
+        operation: MoogleMailOperation,
+        (cutoff_at, observed_at, maximum_pages): (Timestamp, Timestamp, usize),
+        timeout_phase: &'static str,
+    ) -> Result<(tokio::time::Instant, MoogleMailCredentialSession), MoogleMailError> {
+        if cutoff_at.timestamp_nanos_opt().is_none()
+            || observed_at.timestamp_nanos_opt().is_none()
+            || maximum_pages == 0
+            || maximum_pages > self.config.maximum_pages
+        {
+            return Err(operation_error(operation, world, MoogleMailErrorCategory::Configuration));
+        }
+        let deadline = self.fetch_deadline(world, operation)?;
+        let session =
+            tokio::time::timeout_at(deadline, self.credentials.begin_read(world, operation))
+                .await
+                .map_err(safe_diagnostics::warn_map_world(
+                    "mooglemail_read",
+                    timeout_phase,
+                    world.as_str(),
+                    || fetch_budget_exhausted(world, operation),
+                ))??;
+        Ok((deadline, session))
     }
 }
 

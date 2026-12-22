@@ -9,7 +9,7 @@ use auction_application::forum::{
 
 use super::super::ForumReplyRuntime;
 use super::super::completion::repository_error;
-use super::proof::{WriteIntentGuard, prove_write_unknown};
+use super::proof::{WriteIntentGuard, prove_write_unknown, write_unknown};
 use super::schedule::{completed_scan_times, next_scan_at};
 use crate::worker::diagnostics;
 use crate::worker::forum::sync::links::resolve_public_url;
@@ -294,12 +294,7 @@ async fn reconcile_or_edit_fixed_post(
         )
         .await?;
     if proof.thread_id != topic.thread_id || proof.post_id != post_id {
-        return Err(auction_application::forum::ForumRemoteError::new(
-            "write_unknown",
-            false,
-            true,
-        )
-        .into());
+        return Err(write_unknown());
     }
     if let Some((expected_body, metadata)) = verification {
         let observed = runtime
@@ -307,12 +302,7 @@ async fn reconcile_or_edit_fixed_post(
             .read_post(topic.world, topic.thread_id.clone(), post_id.to_owned())
             .await?;
         if !observed.matches(&expected_body, metadata.as_ref()) {
-            return Err(auction_application::forum::ForumRemoteError::new(
-                "write_unknown",
-                false,
-                true,
-            )
-            .into());
+            return Err(write_unknown());
         }
     }
     Ok(())

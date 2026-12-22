@@ -26,32 +26,18 @@ pub(crate) async fn process_claim<C: Clock + 'static>(
     clock: Arc<C>,
     claim: ScheduledRoundClaim,
 ) -> WorkerResult {
-    match diagnostics::catch_item_panic(
+    diagnostics::guard_terminal_panic(
         "lifecycle",
         process_claim_inner(Arc::clone(&schedule), lifecycle, Arc::clone(&clock), claim.clone()),
+        record_failure(
+            schedule,
+            clock,
+            claim,
+            diagnostics::TERMINAL_PANIC_CODE,
+            diagnostics::TERMINAL_PANIC_DETAIL.to_owned(),
+        ),
     )
     .await
-    {
-        Ok(result) => result,
-        Err(()) => {
-            if tokio::time::timeout(
-                std::time::Duration::from_secs(2),
-                record_failure(
-                    schedule,
-                    clock,
-                    claim,
-                    "task_panic_terminal",
-                    "工作项 panic，停止自动执行，需人工检查后恢复".to_owned(),
-                ),
-            )
-            .await
-            .is_err()
-            {
-                diagnostics::unpersisted(SafeErrorKind::TASK_PANIC);
-            }
-            WorkerResult::Error
-        }
-    }
 }
 
 #[tracing::instrument(

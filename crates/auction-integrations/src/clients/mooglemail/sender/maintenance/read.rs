@@ -4,12 +4,12 @@
 
 use auction_application::external_metrics::{MailBudget, MailPhase};
 use auction_application::mail::{
-    MailScanAnchor, MailScanEvent, MailScanMode, MailScanOutcome, MailScanReason, MailScanStream,
-    MailScanWatermark, numeric_mail_scan_id, plan_mail_scan,
+    MailScanAnchor, MailScanMode, MailScanOutcome, MailScanReason, MailScanStream,
+    numeric_mail_scan_id,
 };
 use tokio::time::{Instant, timeout_at};
 
-use super::super::scan::read_watermark;
+use super::super::scan::{MaintenanceScanPlan, read_watermark};
 use super::super::{MoogleMailSender, proof};
 use crate::clients::mooglemail::{
     MoogleMailCookie, MoogleMailError, MoogleMailWorld, client::MoogleMailReadRound,
@@ -28,25 +28,8 @@ impl MoogleMailSender {
             .checked_add(self.verification_budget)
             .ok_or_else(|| proof::scan_timeout(world))?;
         let round = self.client.read_round(cookie, world, false)?;
-        // 重启后的首个维护轮恢复持久检查点；作用域不匹配或损坏时回退完整校验。
-        self.ensure_scan_checkpoint(cookie, world, MailScanStream::ReadMail).await;
-        let checkpoint = self.scan_checkpoint(cookie, world, MailScanStream::ReadMail);
-        let plan = plan_mail_scan(
-            checkpoint.as_ref(),
-            auction_time::Timestamp::now(),
-            self.client.mail_scan_daily_full_interval(),
-        );
-        self.observe_scan(
-            world,
-            MailScanEvent::Plan {
-                stream: MailScanStream::ReadMail,
-                mode: plan.mode,
-                reason: plan.reason,
-            },
-        );
-        let shadow_anchor = checkpoint
-            .as_ref()
-            .and_then(|checkpoint| checkpoint.watermark.as_ref().map(MailScanWatermark::anchor));
+        let scan_plan = self.plan_maintenance_scan(cookie, world, MailScanStream::ReadMail).await;
+        let MaintenanceScanPlan { plan, shadow_anchor } = &scan_plan;
         let mut prefix = None;
         if plan.mode == MailScanMode::Incremental
             && let Some(anchor) = plan.after.as_ref()
@@ -59,9 +42,7 @@ impl MoogleMailSender {
             && let Some(anchor) = shadow_anchor.as_ref()
         {
             // 完整校验轮同时观察前缀，供影子比较；失败只丢弃样本，不改变完整结果。
-            let shadow_deadline = Instant::now()
-                .checked_add(self.verification_budget / 3)
-                .map_or(deadline, |limit| limit.min(deadline));
+            let shadow_deadline = self.shadow_deadline(deadline);
             if let Ok(scan) = timeout_at(
                 shadow_deadline,
                 self.client.observe_incoming_prefix(
@@ -79,12 +60,7 @@ impl MoogleMailSender {
                 prefix = Some(scan);
             }
         }
-        // 计划外的完整枚举（前缀回退）以 requested_full 记录，不冒充每日校验。
-        let verification_reason = if plan.mode == MailScanMode::Full {
-            plan.reason
-        } else {
-            MailScanReason::RequestedFull
-        };
+        let verification_reason = scan_plan.verification_reason();
         let shadow = shadow_anchor
             .as_ref()
             .map(|anchor| anchor.mail_id.as_str())

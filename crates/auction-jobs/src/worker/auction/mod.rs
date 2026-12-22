@@ -14,8 +14,8 @@ use crate::worker::diagnostics;
 use crate::worker::diagnostics::{LoopOutcomeLog, LoopOutcomeTransition};
 use crate::worker::runtime::schedule::run_schedule_bootstrap;
 use crate::worker::runtime::{
-    PersistentWorker, TaskPanicPolicy, merge_tasks, merge_worker_result, poll_delay, process_claim,
-    process_settlement_claim, record_settlement_failure,
+    PersistentWorker, TaskPanicPolicy, claim_wave, merge_tasks, merge_worker_result, poll_delay,
+    process_claim, process_settlement_claim, record_settlement_failure, wait_for_next_round,
 };
 
 mod reminders;
@@ -72,14 +72,16 @@ pub(super) async fn run_loop<C>(
             let wait = wakeup::next_due_wait(worker.as_ref())
                 .await
                 .map_or(poll_wait, |due_wait| due_wait.min(poll_wait));
-            let scheduled_wake = tokio::time::Instant::now() + wait;
-            if crate::worker::runtime::wait_until_or_shutdown(&mut shutdown, scheduled_wake).await {
+            if wait_for_next_round(
+                &mut shutdown,
+                worker.metrics.as_ref(),
+                WorkerLoop::Auction,
+                wait,
+            )
+            .await
+            {
                 return;
             }
-            worker.metrics.observe_schedule_delay(
-                WorkerLoop::Auction,
-                tokio::time::Instant::now().saturating_duration_since(scheduled_wake),
-            );
         }
     };
     diagnostics::scope(diagnostic_metrics, diagnostic_loop, body).await;
@@ -118,14 +120,16 @@ pub(super) async fn run_settlement_loop<C>(
             let wait = wakeup::settlement_due_wait(worker.as_ref())
                 .await
                 .map_or(poll_wait, |due_wait| due_wait.min(poll_wait));
-            let scheduled_wake = tokio::time::Instant::now() + wait;
-            if crate::worker::runtime::wait_until_or_shutdown(&mut shutdown, scheduled_wake).await {
+            if wait_for_next_round(
+                &mut shutdown,
+                worker.metrics.as_ref(),
+                WorkerLoop::Settlement,
+                wait,
+            )
+            .await
+            {
                 return;
             }
-            worker.metrics.observe_schedule_delay(
-                WorkerLoop::Settlement,
-                tokio::time::Instant::now().saturating_duration_since(scheduled_wake),
-            );
         }
     };
     diagnostics::scope(diagnostic_metrics, diagnostic_loop, body).await;
@@ -186,32 +190,15 @@ where
         if worker.control.is_draining() {
             break;
         }
-        let claims = match tokio::time::timeout_at(
+        let Some(claims) = claim_wave(
+            "auction_lifecycle",
             item_deadline,
             worker.schedule.claim_due(worker.worker_id.clone(), now, lease_until, wave_limit),
         )
         .await
-        {
-            Ok(Ok(claims)) => claims,
-            Ok(Err(error)) => {
-                diagnostics::unpersisted_error(
-                    "auction_lifecycle",
-                    "claim_wave",
-                    error.diagnostic_kind(),
-                );
-                phase_result = WorkerResult::Error;
-                break;
-            }
-            Err(error) => {
-                diagnostics::unpersisted_error(
-                    "auction_lifecycle",
-                    "claim_wave_timeout",
-                    diagnostics::timeout_kind(&error),
-                );
-
-                phase_result = WorkerResult::Error;
-                break;
-            }
+        else {
+            phase_result = WorkerResult::Error;
+            break;
         };
         // 领取等待可能跨过 drain；未开始的 claim 保留原租约，恢复时沿用持久命令身份。
         if claims.is_empty() || worker.control.is_draining() {
@@ -307,28 +294,15 @@ where
             break;
         };
         let item_deadline = tokio::time::Instant::now() + worker.auction.item_timeout;
-        let claims = match tokio::time::timeout_at(
+        let Some(claims) = claim_wave(
+            "settlement",
             item_deadline,
             store.claim_due(worker.worker_id.clone(), now, lease_until, wave_limit),
         )
         .await
-        {
-            Ok(Ok(claims)) => claims,
-            Ok(Err(error)) => {
-                diagnostics::unpersisted_error("settlement", "claim_wave", error.diagnostic_kind());
-                phase_result = WorkerResult::Error;
-                break;
-            }
-            Err(error) => {
-                diagnostics::unpersisted_error(
-                    "settlement",
-                    "claim_wave_timeout",
-                    diagnostics::timeout_kind(&error),
-                );
-
-                phase_result = WorkerResult::Error;
-                break;
-            }
+        else {
+            phase_result = WorkerResult::Error;
+            break;
         };
         if claims.is_empty() || worker.control.is_draining() {
             break;

@@ -49,6 +49,7 @@ pub use runner::run_until_shutdown;
 pub(crate) use lifecycle::process_claim;
 pub(crate) use recovery_actions::process_recovery_action;
 pub(crate) use scheduling::{TaskPanicPolicy, merge_tasks, merge_worker_result, poll_delay};
+pub(crate) use scheduling::{admit_bulk_round, claim_wave, wait_for_next_round};
 pub(crate) use scheduling::{wait_until_or_shutdown, wait_while_paused};
 pub(crate) use settlement::{
     process_fulfillment_claim, process_settlement_claim, record_settlement_failure,

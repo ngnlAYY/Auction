@@ -13,6 +13,11 @@ use auction_application::forum::{
 
 use super::super::ForumReplyRuntime;
 
+/// 写入可能已发出但远端内容无法证明：不重试，等只读证明或人工处理。
+pub(super) fn write_unknown() -> ApplicationError {
+    ForumRemoteError::new("write_unknown", false, true).into()
+}
+
 /// 一个固定楼层的候选内容，按优先级排列：本轮渲染、库镜像、写前意图（缺失时不参与）。
 /// 意图缺失指旧版标记、续页数不符或损坏。
 struct Floor<'a> {
@@ -110,7 +115,7 @@ pub(super) async fn prove_write_unknown(
     let mut proven = Vec::with_capacity(floors.len());
     for (current, floor) in reads.iter().zip(&floors) {
         let Some(candidate) = judge(current, floor) else {
-            return Err(ForumRemoteError::new("write_unknown", false, true).into());
+            return Err(write_unknown());
         };
         proven.push(candidate);
     }
