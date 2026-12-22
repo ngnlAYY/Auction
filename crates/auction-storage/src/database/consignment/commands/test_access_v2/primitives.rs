@@ -4,8 +4,8 @@ use auction_time::Timestamp;
 use sqlx::Postgres;
 use uuid::Uuid;
 
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::pool::TrackedTransaction;
 
 pub(super) fn error_text(error: WriteError) -> String {
@@ -23,15 +23,22 @@ pub(super) async fn tracked_marker(
     transaction: &mut TrackedTransaction<'_, Postgres>,
     marker: Uuid,
 ) -> Result<(), WriteError> {
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, actor_type, actor_id, action, entity_type, entity_id, result, source, metadata)
-         VALUES ($1, 'system', 'deposit-test', 'test.consignment_deposit_tracked',
-                 'consignment_command', $1::text, 'success', 'system', '{}'::jsonb)",
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: marker,
+            occurred_at: AuditTime::TransactionDefault,
+            actor_type: "system",
+            actor_id: "deposit-test",
+            action: "test.consignment_deposit_tracked",
+            entity_type: "consignment_command",
+            entity_id: &marker.to_string(),
+            result: "success",
+            request_id: None,
+            source: "system",
+            metadata: serde_json::json!({}),
+        },
     )
-    .bind(marker)
-    .execute(&mut **transaction)
-    .await
-    .record_audit_failure()?;
+    .await?;
     Ok(())
 }

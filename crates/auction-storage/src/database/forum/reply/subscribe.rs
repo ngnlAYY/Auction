@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::super::super::DatabaseStore;
 use crate::database::SqlContext;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::storage_error;
 use crate::database::storage_error_from;
 
@@ -117,23 +117,28 @@ pub(super) async fn subscribe_notify_postgres(
         transaction.commit().await.sql_context("提交论坛订阅重放事务失败")?;
         return Ok(NotifySubscription::AlreadySubscribed);
     };
-    sqlx::query(
-        "INSERT INTO public.audit_records
-         (id, actor_type, actor_id, action, entity_type, entity_id, result, source, metadata)
-         VALUES ($1, 'system', $2, 'lot_watch.forum_notify', 'lot', $3, 'success', 'worker', $4)",
+    insert_audit(
+        &mut *transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::TransactionDefault,
+            actor_type: "system",
+            actor_id: &user_id.as_uuid().to_string(),
+            action: "lot_watch.forum_notify",
+            entity_type: "lot",
+            entity_id: &lot_id.as_uuid().to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata: serde_json::json!({
+                "command_id": command_id,
+                "post_id": post_id,
+                "lot_code": lot_code,
+                "version": version,
+            }),
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(user_id.as_uuid().to_string())
-    .bind(lot_id.as_uuid().to_string())
-    .bind(serde_json::json!({
-        "command_id": command_id,
-        "post_id": post_id,
-        "lot_code": lot_code,
-        "version": version,
-    }))
-    .execute(&mut *transaction)
     .await
-    .record_audit_failure()
     .map_err(|error| storage_error_from(error, "写入论坛订阅审计失败"))?;
     transaction.commit().await.sql_context("提交论坛订阅事务失败")?;
     Ok(NotifySubscription::Subscribed)

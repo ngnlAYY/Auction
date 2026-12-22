@@ -5,8 +5,8 @@ use serde_json::json;
 use sqlx::{Postgres, Row};
 
 use crate::database::accounts::credentials::lock_mail_runtime_generation_row;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::delivery::equipment_loss::{Error, snapshot};
-use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::{TrackedTransaction as Transaction, settlement::funding};
 
 pub(super) async fn replay(
@@ -141,18 +141,42 @@ pub(super) async fn apply(
         .bind(recovery_id).bind(i64::try_from(command.expected_recovery_version).map_err(|_|Error::Rejected)?)
         .execute(&mut **tx).await?;
     require_one(changed.rows_affected())?;
-    sqlx::query("INSERT INTO public.audit_records(id,occurred_at,actor_type,actor_id,action,entity_type,
-        entity_id,result,source,metadata) VALUES($1,clock_timestamp(),'admin',$2,'auction.settlement.equipment_loss',
-        'lot',$3,'success',$5,$4)")
-        .bind(command.command_id).bind(&command.actor).bind(command.lot_id.to_string())
-        .bind(auction_application::core::cli_audit_metadata(command.operator_identity.as_ref(), json!({"command":command,"payment_obligation_id":payment_id,"delivery_id":delivery_id,
-            "seller_obligation_id":seller_id,"refund_obligation_id":refund_id,"recovery_id":recovery_id,
-            "buyer_amount":split.buyer.value(),"compensation_amount":split.compensation.value(),
-            "seller_amount":split.seller.value(),"tax_amount":split.tax.value(),
-            "proof_kind":"operator_equipment_loss_v1","external_compensation_completed":false,
-            "cod_collected":false,"seller_payment":"normal_queue","executor":"auction-cli"})))
-        .bind(if command.operator_identity.is_some() { "cli" } else { "admin" })
-        .execute(&mut **tx).await.record_audit_failure()?;
+    insert_audit(
+        &mut **tx,
+        AuditRow {
+            id: command.command_id,
+            occurred_at: AuditTime::Clock,
+            actor_type: "admin",
+            actor_id: &command.actor,
+            action: "auction.settlement.equipment_loss",
+            entity_type: "lot",
+            entity_id: &command.lot_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: if command.operator_identity.is_some() { "cli" } else { "admin" },
+            metadata: auction_application::core::cli_audit_metadata(
+                command.operator_identity.as_ref(),
+                json!({
+                    "command": command,
+                    "payment_obligation_id": payment_id,
+                    "delivery_id": delivery_id,
+                    "seller_obligation_id": seller_id,
+                    "refund_obligation_id": refund_id,
+                    "recovery_id": recovery_id,
+                    "buyer_amount": split.buyer.value(),
+                    "compensation_amount": split.compensation.value(),
+                    "seller_amount": split.seller.value(),
+                    "tax_amount": split.tax.value(),
+                    "proof_kind": "operator_equipment_loss_v1",
+                    "external_compensation_completed": false,
+                    "cod_collected": false,
+                    "seller_payment": "normal_queue",
+                    "executor": "auction-cli",
+                }),
+            ),
+        },
+    )
+    .await?;
     // 同一事务追加统一处置事实：投递被永久退役，读侧据此停止把它当作待发送失败。
     crate::database::delivery::disposition::append(
         tx,

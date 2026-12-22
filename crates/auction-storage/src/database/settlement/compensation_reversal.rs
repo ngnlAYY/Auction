@@ -15,7 +15,7 @@ use serde_json::json;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 /// 冲正写入失败；数据库错误保留原值，供调用方识别可重试的序列化冲突。
 #[derive(Debug)]
@@ -146,37 +146,40 @@ pub(crate) async fn reverse_voided_sale(
     .execute(&mut *connection)
     .await?;
 
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-                result, request_id, source, metadata)
-           VALUES ($1, $2, 'system', 'compensation-pool', 'auction.compensation.reverse',
-                   'settlement_recovery', $3, 'success', NULL, 'system', $4)"#,
+    insert_audit(
+        &mut *connection,
+        AuditRow {
+            id: legacy_natural_key_uuid(
+                "auction.compensation.reversal-audit.v1",
+                &[recovery_id.as_bytes()],
+            ),
+            occurred_at: AuditTime::At(occurred_at),
+            actor_type: "system",
+            actor_id: "compensation-pool",
+            action: "auction.compensation.reverse",
+            entity_type: "settlement_recovery",
+            entity_id: &recovery_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "system",
+            metadata: json!({
+                "world_id": world_id,
+                "auction_id": auction_id,
+                "lot_id": lot_id,
+                "resolution": resolution,
+                "rule_version": COMPENSATION_REVERSAL_RULE_VERSION,
+                "tax_amount": tax.value(),
+                "compensation_amount": compensation.value(),
+                "tax_reversed": reversal.tax_reversed.value(),
+                "tax_shortfall": reversal.tax_shortfall.value(),
+                "opening_balance": reversal.opening_balance.value(),
+                "closing_balance": reversal.closing_balance.value(),
+                "opening_pool_version": opening_version,
+                "closing_pool_version": closing_version,
+            }),
+        },
     )
-    .bind(legacy_natural_key_uuid(
-        "auction.compensation.reversal-audit.v1",
-        &[recovery_id.as_bytes()],
-    ))
-    .bind(occurred_at)
-    .bind(recovery_id.to_string())
-    .bind(json!({
-        "world_id": world_id,
-        "auction_id": auction_id,
-        "lot_id": lot_id,
-        "resolution": resolution,
-        "rule_version": COMPENSATION_REVERSAL_RULE_VERSION,
-        "tax_amount": tax.value(),
-        "compensation_amount": compensation.value(),
-        "tax_reversed": reversal.tax_reversed.value(),
-        "tax_shortfall": reversal.tax_shortfall.value(),
-        "opening_balance": reversal.opening_balance.value(),
-        "closing_balance": reversal.closing_balance.value(),
-        "opening_pool_version": opening_version,
-        "closing_pool_version": closing_version,
-    }))
-    .execute(&mut *connection)
-    .await
-    .record_audit_failure()?;
+    .await?;
     Ok(())
 }
 

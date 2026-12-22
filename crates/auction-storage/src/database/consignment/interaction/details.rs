@@ -24,6 +24,7 @@ use crate::database::consignment::deposit::primitives::{database_now, next_versi
 use crate::database::consignment::listings::projection::{
     LockedListing, lock_listings, pre_read_listing_identity,
 };
+use crate::database::consignment::trail::{ListingEvent, append_listing_event};
 
 impl ListingDetailsStore for DatabaseStore {
     fn update_details(
@@ -245,20 +246,21 @@ async fn stage_details_updated(
     let prev_version = i64::try_from(current.snapshot.state_version.value())?;
     let next_version_i64 = i64::try_from(next_version.value())?;
     let state = current.snapshot.state.as_str();
-    sqlx::query(
-        "INSERT INTO public.consignment_events
-            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-             to_state, reason_code, price, occurred_at)
-         VALUES ($1, $2, $3, 'public_user', 'details_updated', $4, $4, $5, $6, $7)",
+    append_listing_event(
+        connection,
+        ListingEvent {
+            listing_id: current.listing_id,
+            state_version: next_version_i64,
+            command_id,
+            actor_kind: "public_user",
+            event_kind: "details_updated",
+            from_state: Some(state),
+            to_state: state,
+            reason_code: current.raw_reason_code.as_deref(),
+            price: current.snapshot.price.value(),
+            occurred_at: now,
+        },
     )
-    .bind(current.listing_id)
-    .bind(next_version_i64)
-    .bind(command_id)
-    .bind(state)
-    .bind(current.raw_reason_code.as_deref())
-    .bind(current.snapshot.price.value())
-    .bind(now)
-    .execute(&mut *connection)
     .await?;
 
     let moved = sqlx::query(

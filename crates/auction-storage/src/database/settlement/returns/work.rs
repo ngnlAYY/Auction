@@ -65,7 +65,7 @@ async fn activate_once(
     now: Timestamp,
     take_worlds: &[String],
 ) -> Result<Option<SettlementReturnProgress>, ReturnTransactionError> {
-    let mut tx = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut tx = pool.begin_serializable().await?;
     let candidate: Option<(Uuid, String)> = sqlx::query_as(concat!(
         r#"SELECT action.return_mail_id, action.world_id
            FROM public.settlement_return_actions AS action
@@ -249,7 +249,7 @@ async fn settle_once(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<SettlementReturnProgress>, ReturnTransactionError> {
-    let mut tx = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut tx = pool.begin_serializable().await?;
     let candidate: Option<Uuid> = sqlx::query_scalar(
         r#"SELECT action.return_mail_id
            FROM public.settlement_return_actions AS action

@@ -102,7 +102,7 @@ async fn record_once(
         SettlementReturnRecheckOutcome::Observed(observation) => observation.observed_at,
         SettlementReturnRecheckOutcome::NotFound { observed_at } => *observed_at,
     };
-    let mut tx = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut tx = pool.begin_serializable().await?;
     let snapshot = load_case(&mut tx, claim.return_mail_id, false)
         .await?
         .ok_or_else(|| repository_error("结算退件案件不存在"))?;

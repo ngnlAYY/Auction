@@ -14,7 +14,7 @@ use super::admission::FulfillmentRow;
 use super::cases::{CaseEvent, CaseRow, CaseTransition, load_case, transition};
 use super::errors::ReturnTransactionError;
 use crate::database::TrackedTransaction as Transaction;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 /// 授权一次补寄并返回新派发编号。只接受本案派发仍是当前派发、且履约停在人工对账（退件消费）
 /// 或本案代管终结的履约；版本比较交换失败按状态冲突拒绝，不覆盖并发推进。
@@ -147,21 +147,23 @@ async fn fulfillment_audit(
     metadata: serde_json::Value,
     now: Timestamp,
 ) -> Result<(), ReturnTransactionError> {
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-                result, source, metadata)
-           VALUES ($1, $2, 'system', 'auction-fulfillment', $3,
-                   'settlement_obligation', $4, 'success', 'worker', $5)"#,
+    insert_audit(
+        &mut **tx,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(now),
+            actor_type: "system",
+            actor_id: "auction-fulfillment",
+            action,
+            entity_type: "settlement_obligation",
+            entity_id: &obligation_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(now)
-    .bind(action)
-    .bind(obligation_id.to_string())
-    .bind(metadata)
-    .execute(&mut **tx)
-    .await
-    .record_audit_failure()?;
+    .await?;
     Ok(())
 }
 
@@ -184,7 +186,7 @@ async fn complete_once(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<SettlementReturnProgress>, ReturnTransactionError> {
-    let mut tx = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut tx = pool.begin_serializable().await?;
     let candidate: Option<(Uuid, Uuid, i32)> = sqlx::query_as(
         r#"SELECT c.return_mail_id, dispatch.delivery_id, dispatch.dispatch_no
            FROM public.settlement_return_cases AS c

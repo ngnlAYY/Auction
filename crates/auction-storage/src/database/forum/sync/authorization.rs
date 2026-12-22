@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::super::super::DatabaseStore;
 use crate::database::RowField;
 use crate::database::SqlContext;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::storage_error;
 use crate::database::storage_error_from;
 
@@ -132,31 +132,31 @@ pub(super) async fn authorize(
     if inserted.rows_affected() != 1 {
         return Err(storage_error("论坛写入授权命令发生并发冲突"));
     }
-    sqlx::query(
-        "INSERT INTO public.audit_records
-             (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-              result, request_id, source, metadata)
-         VALUES ($1, $2, 'admin', $3, 'forum.authorize_write_retry',
-                 'auction_forum_sync', $4, 'success', $5, $7, $6)",
+    insert_audit(
+        &mut *transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(authorized_at),
+            actor_type: "admin",
+            actor_id: &command.actor_id,
+            action: "forum.authorize_write_retry",
+            entity_type: "auction_forum_sync",
+            entity_id: &command.auction_id.to_string(),
+            result: "success",
+            request_id: Some(&command.command_id.to_string()),
+            source: if command.operator_identity.is_some() { "cli" } else { "admin" },
+            metadata: auction_application::core::cli_audit_metadata(
+                command.operator_identity.as_ref(),
+                serde_json::json!({
+                    "command_id": command.command_id,
+                    "previous_failure_code": AUTHORIZATION_REQUIRED,
+                    "next_failure_code": WRITE_AUTHORIZED,
+                    "source_revision": source_revision,
+                }),
+            ),
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(authorized_at)
-    .bind(&command.actor_id)
-    .bind(command.auction_id.to_string())
-    .bind(command.command_id.to_string())
-    .bind(auction_application::core::cli_audit_metadata(
-        command.operator_identity.as_ref(),
-        serde_json::json!({
-            "command_id": command.command_id,
-            "previous_failure_code": AUTHORIZATION_REQUIRED,
-            "next_failure_code": WRITE_AUTHORIZED,
-            "source_revision": source_revision,
-        }),
-    ))
-    .bind(if command.operator_identity.is_some() { "cli" } else { "admin" })
-    .execute(&mut *transaction)
     .await
-    .record_audit_failure()
     .map_err(|error| storage_error_from(error, "追加论坛写入授权审计失败"))?;
     transaction.commit().await.sql_context("提交论坛写入授权事务失败")?;
     Ok(result)

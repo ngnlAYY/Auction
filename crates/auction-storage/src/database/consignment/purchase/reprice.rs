@@ -25,6 +25,7 @@ use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::interaction::cancel_pending_offers_above_price_in_tx;
+use crate::database::consignment::trail::{ListingEvent, append_listing_event};
 
 /// 改价事务的输入：命令与预读的挂单卖家。
 pub(super) struct RepriceCall<'a> {
@@ -130,18 +131,21 @@ async fn stage_repriced(
     now: Timestamp,
 ) -> Result<(), WriteError> {
     let version = i64::try_from(version_after.value())?;
-    sqlx::query(
-        "INSERT INTO public.consignment_events
-            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-             to_state, reason_code, price, occurred_at)
-         VALUES ($1, $2, $3, 'public_user', 'repriced', 'available', 'available', NULL, $4, $5)",
+    append_listing_event(
+        tx.connection(),
+        ListingEvent {
+            listing_id: listing.listing_id,
+            state_version: version,
+            command_id: command.command_id.as_uuid(),
+            actor_kind: "public_user",
+            event_kind: "repriced",
+            from_state: Some("available"),
+            to_state: "available",
+            reason_code: None,
+            price: price.value(),
+            occurred_at: now,
+        },
     )
-    .bind(listing.listing_id)
-    .bind(version)
-    .bind(command.command_id.as_uuid())
-    .bind(price.value())
-    .bind(now)
-    .execute(tx.connection())
     .await?;
     let moved = sqlx::query(
         "UPDATE public.consignment_listings

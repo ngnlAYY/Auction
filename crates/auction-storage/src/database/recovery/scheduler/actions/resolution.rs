@@ -5,7 +5,7 @@ use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::recovery::scheduler::actions::{
     RecoveryActionTransactionError, lock_action, run_serializable_action_transaction,
 };
@@ -336,21 +336,23 @@ pub(super) async fn complete_action_in_transaction(
         "recovery_id": claim.recovery_id.as_uuid().to_string(),
         "state": terminal.state(),
     });
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-                result, source, metadata)
-           VALUES ($1, $2, 'system', 'auction-recovery', $3,
-                   'settlement_recovery_action', $4, 'success', 'worker', $5)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: audit_id,
+            occurred_at: AuditTime::At(updated_at),
+            actor_type: "system",
+            actor_id: "auction-recovery",
+            action: terminal.audit_action(),
+            entity_type: "settlement_recovery_action",
+            entity_id: &claim.action_id.as_uuid().to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata,
+        },
     )
-    .bind(audit_id)
-    .bind(updated_at)
-    .bind(terminal.audit_action())
-    .bind(claim.action_id.as_uuid().to_string())
-    .bind(metadata)
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(RecoveryActionTransactionError::from)?;
     Ok(())
 }

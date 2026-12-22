@@ -6,7 +6,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 mod queries;
 #[cfg(test)]
@@ -167,19 +167,23 @@ async fn append_report(
         let mut transaction = store.pool().begin().await?;
         sqlx::query("SET LOCAL statement_timeout = '5s'").execute(&mut *transaction).await?;
         sqlx::query("SET LOCAL lock_timeout = '1s'").execute(&mut *transaction).await?;
-        sqlx::query(
-            "INSERT INTO public.audit_records
-                 (id, actor_type, actor_id, action, entity_type, entity_id, result, source, metadata)
-             VALUES ($1, 'system', 'auction-cli', 'auction.consistency.inspect',
-                     'consistency_report', $2, $3, 'system', $4)",
+        insert_audit(
+            &mut *transaction,
+            AuditRow {
+                id: report.report_id,
+                occurred_at: AuditTime::TransactionDefault,
+                actor_type: "system",
+                actor_id: "auction-cli",
+                action: "auction.consistency.inspect",
+                entity_type: "consistency_report",
+                entity_id: &report.report_id.to_string(),
+                result: if report.consistent { "success" } else { "failure" },
+                request_id: None,
+                source: "system",
+                metadata,
+            },
         )
-        .bind(report.report_id)
-        .bind(report.report_id.to_string())
-        .bind(if report.consistent { "success" } else { "failure" })
-        .bind(metadata)
-        .execute(&mut *transaction)
-        .await
-        .record_audit_failure()?;
+        .await?;
         transaction.commit().await
     };
     tokio::time::timeout(std::time::Duration::from_secs(10), append)

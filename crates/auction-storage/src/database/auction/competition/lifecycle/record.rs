@@ -16,7 +16,7 @@ use crate::database::auction::competition::mapping::invalid_state;
 use crate::database::auction::lifecycle_audit::{
     LifecycleAuditRecord, lifecycle_parent_audit_record,
 };
-use crate::database::operations::audit_health::AuditWriteResult;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::realtime::SequencedEvent;
 use crate::database::realtime::append_sequenced_event;
 
@@ -82,24 +82,23 @@ pub(super) async fn insert_lifecycle_audit(
     record: LifecycleAuditRecord,
 ) -> Result<(), CompetitionTransactionError> {
     let transaction = transaction.transaction_mut();
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-             request_id, source, metadata)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'success', NULL, $8, $9)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(record.occurred_at),
+            actor_type: record.actor_type,
+            actor_id: &record.actor_id,
+            action: record.action,
+            entity_type: record.entity_type,
+            entity_id: &record.entity_id,
+            result: "success",
+            request_id: None,
+            source: record.source,
+            metadata: record.metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(record.occurred_at)
-    .bind(record.actor_type)
-    .bind(record.actor_id)
-    .bind(record.action)
-    .bind(record.entity_type)
-    .bind(record.entity_id)
-    .bind(record.source)
-    .bind(record.metadata)
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(map_sql_error)?;
     Ok(())
 }

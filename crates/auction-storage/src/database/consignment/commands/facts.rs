@@ -6,12 +6,12 @@ use auction_application::consignment::{
 use auction_domain::consignment::{
     ListingChange, ListingPrice, ListingReason, ListingSnapshot, ListingState, ListingVersion,
 };
-use auction_domain::{CommandId, ConsignmentListingId};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{
     Actor, CommandWriter, RegistrationProof, StoredReceipt, Target,
@@ -20,7 +20,7 @@ use crate::database::consignment::commands::termination::append_collision_sets;
 use crate::database::consignment::listings::projection::{
     ListingLockIdentity, LockedListing, NewListing, insert, update,
 };
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::consignment::trail::{ListingEvent, append_listing_event};
 
 /// 有挂单版本变化的操作。Admin 下架处置必须携带已校验的私有说明。
 pub(crate) enum ChangedOperation<'a> {
@@ -444,54 +444,21 @@ async fn append_event(
     command_id: Uuid,
     event: &PendingEvent,
 ) -> Result<(), WriteError> {
-    append_event_row(
+    append_listing_event(
         connection,
-        CommandId::from_uuid(command_id),
-        ConsignmentListingId::from_uuid(event.listing_id),
-        event.projection.state_version.value(),
-        event.actor,
-        event.change.as_str(),
-        event.from_state,
-        event.projection.state,
-        event.projection.reason.map(ListingReason::as_str),
-        event.projection.price.value(),
-        event.now,
+        ListingEvent {
+            listing_id: event.listing_id,
+            state_version: event.projection.state_version.value().cast_signed(),
+            command_id,
+            actor_kind: event.actor,
+            event_kind: event.change.as_str(),
+            from_state: event.from_state.map(ListingState::as_str),
+            to_state: event.projection.state.as_str(),
+            reason_code: event.projection.reason.map(ListingReason::as_str),
+            price: event.projection.price.value(),
+            occurred_at: event.now,
+        },
     )
-    .await
-}
-
-/// v1/v2 共用的持久事件写入；列由调用方按同版本事实冻结。
-#[allow(clippy::too_many_arguments, reason = "事件列与 v1/v2 共用绑定一一对应")]
-pub(super) async fn append_event_row(
-    connection: &mut PgConnection,
-    command_id: CommandId,
-    listing_id: ConsignmentListingId,
-    state_version: u64,
-    actor: &str,
-    event_kind: &str,
-    from_state: Option<ListingState>,
-    to_state: ListingState,
-    reason: Option<&str>,
-    price: i64,
-    occurred_at: Timestamp,
-) -> Result<(), WriteError> {
-    sqlx::query(
-        "INSERT INTO public.consignment_events
-            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-             to_state, reason_code, price, occurred_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
-    )
-    .bind(listing_id.as_uuid())
-    .bind(state_version.cast_signed())
-    .bind(command_id.as_uuid())
-    .bind(actor)
-    .bind(event_kind)
-    .bind(from_state.map(ListingState::as_str))
-    .bind(to_state.as_str())
-    .bind(reason)
-    .bind(price)
-    .bind(occurred_at)
-    .execute(connection)
     .await?;
     Ok(())
 }
@@ -512,26 +479,25 @@ pub(super) async fn audit(
     connection: &mut PgConnection,
     audit: Audit<'_>,
 ) -> Result<(), WriteError> {
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-             request_id, source, metadata)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+    let entity_type =
+        if audit.listing_id.is_some() { "consignment_listing" } else { "consignment_command" };
+    insert_audit(
+        connection,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(audit.now),
+            actor_type: audit.actor.audit_kind(),
+            actor_id: &audit.actor.audit_reference(),
+            action: audit.action,
+            entity_type,
+            entity_id: &audit.listing_id.unwrap_or(audit.command_id).to_string(),
+            result: if audit.accepted { "success" } else { "rejected" },
+            request_id: audit.request_id,
+            source: audit.actor.audit_source(),
+            metadata: audit.metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(audit.now)
-    .bind(audit.actor.audit_kind())
-    .bind(audit.actor.audit_reference())
-    .bind(audit.action)
-    .bind(if audit.listing_id.is_some() { "consignment_listing" } else { "consignment_command" })
-    .bind(audit.listing_id.unwrap_or(audit.command_id).to_string())
-    .bind(if audit.accepted { "success" } else { "rejected" })
-    .bind(audit.request_id)
-    .bind(audit.actor.audit_source())
-    .bind(audit.metadata)
-    .execute(connection)
-    .await
-    .record_audit_failure()?;
+    .await?;
     Ok(())
 }
 

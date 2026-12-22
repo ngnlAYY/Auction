@@ -89,7 +89,7 @@ async fn acknowledge_transaction(
     pool: &TrackedPool<Postgres>,
     command: &DeliveryAcknowledgementCommand,
 ) -> Result<DeliveryAcknowledgementResult, TransactionError> {
-    let mut transaction = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut transaction = pool.begin_serializable().await?;
     // 同一命令 ID 的并发入口统一为 advisory lock；与其它命令 owner 使用同一键空间。
     crate::database::lock_command_id(&mut transaction, command.command_id).await?;
     if let Some(result) = replay(&mut transaction, command).await? {

@@ -9,10 +9,10 @@ use serde_json::json;
 use sqlx::{Postgres, Row};
 
 use crate::database::accounts::credentials::lock_mail_runtime_generation_row;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::delivery::scheduler::attempts;
 use crate::database::delivery::sent_confirmation::{Error, snapshot};
 use crate::database::mail::mailbox_sweep::recovery::resume_settlement_send;
-use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::{TrackedTransaction as Transaction, settlement::funding};
 
 pub(super) async fn replay(
@@ -179,25 +179,51 @@ pub(super) async fn apply(
         if corrects_admin_failure { "failed" } else { "manual_reconcile" },
     )
     .await?;
-    sqlx::query("INSERT INTO public.audit_records(id,occurred_at,actor_type,actor_id,action,entity_type,
-        entity_id,result,source,metadata) VALUES($1,clock_timestamp(),'admin',$2,'delivery.sent_operator_confirmed',
-        'delivery',$3,'success',$5,$4)")
-        .bind(command.command_id).bind(&command.actor).bind(command.delivery_id.to_string())
-        .bind(auction_application::core::cli_audit_metadata(command.operator_identity.as_ref(), json!({"command_id":command.command_id,"request_digest":digest,
-            "fencing_version":command.expected_fencing_version,
-            "sending_fencing_version":snapshot.sending_fencing_version,
-            "external_reference":result.external_reference,
-            "accept_collected_assets":command.accept_collected_assets,
-            "accept_attempt_history":command.accept_attempt_history,
-            "corrects_admin_failure":corrects_admin_failure,
-            "admin_failure_command_id":corrected_admin_failure_command_id,
-            "proof":"sent_operator_confirmed_v1","executor":"auction-cli",
-            "reason":command.reason,
-            "collection_funding":if expected.credits > 0 {"already_collected"} else {"normal_worker"},
-            "seller_payment":if expected.credits > 0 {"original_sent_confirmed"} else {"normal_queue"},
-            "funding_allocation_id":admission.funding_allocation.as_ref().map(|allocation| allocation.id)})))
-        .bind(if command.operator_identity.is_some() { "cli" } else { "admin" })
-        .execute(&mut **tx).await.record_audit_failure()?;
+    insert_audit(
+        &mut **tx,
+        AuditRow {
+            id: command.command_id,
+            occurred_at: AuditTime::Clock,
+            actor_type: "admin",
+            actor_id: &command.actor,
+            action: "delivery.sent_operator_confirmed",
+            entity_type: "delivery",
+            entity_id: &command.delivery_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: if command.operator_identity.is_some() { "cli" } else { "admin" },
+            metadata: auction_application::core::cli_audit_metadata(
+                command.operator_identity.as_ref(),
+                json!({
+                    "command_id": command.command_id,
+                    "request_digest": digest,
+                    "fencing_version": command.expected_fencing_version,
+                    "sending_fencing_version": snapshot.sending_fencing_version,
+                    "external_reference": result.external_reference,
+                    "accept_collected_assets": command.accept_collected_assets,
+                    "accept_attempt_history": command.accept_attempt_history,
+                    "corrects_admin_failure": corrects_admin_failure,
+                    "admin_failure_command_id": corrected_admin_failure_command_id,
+                    "proof": "sent_operator_confirmed_v1",
+                    "executor": "auction-cli",
+                    "reason": command.reason,
+                    "collection_funding": if expected.credits > 0 {
+                        "already_collected"
+                    } else {
+                        "normal_worker"
+                    },
+                    "seller_payment": if expected.credits > 0 {
+                        "original_sent_confirmed"
+                    } else {
+                        "normal_queue"
+                    },
+                    "funding_allocation_id":
+                        admission.funding_allocation.as_ref().map(|allocation| allocation.id),
+                }),
+            ),
+        },
+    )
+    .await?;
     // 同一事务追加统一处置事实：人工证明解除了原未知或已被判失败的终态。
     crate::database::delivery::disposition::append(
         tx,

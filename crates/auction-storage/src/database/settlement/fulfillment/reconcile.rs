@@ -11,7 +11,7 @@ use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use super::mapping::{map_storage_error, validate_claim_identity};
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::repository_error;
 
 enum ReconcileTransactionError {
@@ -52,7 +52,7 @@ macro_rules! run_reconcile_transaction {
             ReconcileTransactionError::retryable,
             || async {
                 let mut $transaction = $pool
-                    .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
+                    .begin_serializable()
                     .await
                     .map_err(ReconcileTransactionError::Storage)?;
                 let value = (async $body).await?;
@@ -358,22 +358,23 @@ async fn append_manual_reconcile_audit(
         "activated_dependent_count": 0,
         "error_code": failure_code,
     });
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-                result, source, metadata)
-           VALUES ($1, $2, 'system', 'auction-fulfillment',
-                   'auction.fulfillment.manual_reconcile',
-                   'settlement_obligation', $3, 'success', 'worker', $4)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: audit_id,
+            occurred_at: AuditTime::At(occurred_at),
+            actor_type: "system",
+            actor_id: "auction-fulfillment",
+            action: "auction.fulfillment.manual_reconcile",
+            entity_type: "settlement_obligation",
+            entity_id: &obligation_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata,
+        },
     )
-    .bind(audit_id)
-    .bind(occurred_at)
-    .bind(obligation_id.to_string())
-    .bind(metadata)
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
-    .map(|_| ())
 }
 
 pub(super) async fn mark_failed_postgres(
@@ -485,20 +486,22 @@ async fn append_terminal_audit(
         object.insert("proof_kind".to_owned(), proof_kind.into());
     }
     let metadata = serde_json::Value::Object(object);
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-                result, source, metadata)
-           VALUES ($1, $2, 'system', 'auction-fulfillment', $3,
-                   'settlement_obligation', $4, 'success', 'worker', $5)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: audit_id,
+            occurred_at: AuditTime::At(occurred_at),
+            actor_type: "system",
+            actor_id: "auction-fulfillment",
+            action,
+            entity_type: "settlement_obligation",
+            entity_id: &claim.obligation_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata,
+        },
     )
-    .bind(audit_id)
-    .bind(occurred_at)
-    .bind(action)
-    .bind(claim.obligation_id.to_string())
-    .bind(metadata)
-    .execute(&mut **transaction)
-    .await
-    .record_audit_failure()?;
+    .await?;
     Ok(())
 }

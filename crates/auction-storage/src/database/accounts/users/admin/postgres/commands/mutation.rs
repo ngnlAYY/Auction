@@ -52,11 +52,7 @@ async fn mutate_postgres_once(
     {
         return unblacklist_postgres_once(store, write).await;
     }
-    let transaction = store
-        .pool()
-        .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
-        .await
-        .map_err(map_storage_error)?;
+    let transaction = store.pool().begin_serializable().await.map_err(map_storage_error)?;
     mutate_in_transaction(transaction, write, false).await
 }
 

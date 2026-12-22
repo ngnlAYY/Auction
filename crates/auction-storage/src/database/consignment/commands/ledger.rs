@@ -7,13 +7,14 @@ use auction_application::consignment::{
 use auction_application::core::{RequestHash, lower_hex};
 use auction_domain::consignment::OriginalMailKey;
 use serde_json::Value;
-use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
-use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::facts::PendingEvent;
+use crate::database::consignment::commands::journal::{
+    JournalIdentity, JournalReceipt, JournalTarget, insert_command, replay_row,
+};
 use crate::database::consignment::commands::session::{CommandTransaction, DepositTransaction};
 use crate::database::consignment::commands::writer_v2::DepositWriter;
 
@@ -142,59 +143,18 @@ impl DepositTarget {
         )
     }
 
-    pub(crate) fn request_target(&self) -> String {
+    /// 账本目标列。
+    pub(crate) fn journal(&self) -> JournalTarget<'_> {
         match self {
             Self::Listing(id)
             | Self::Reservation(id)
             | Self::Quarantine(id)
             | Self::FinalDecision(id)
             | Self::OriginalAttempt(id)
-            | Self::Position(id) => id.to_string(),
-            Self::MailKey(key) => format!(
-                "{}|{}|{}",
-                key.authenticated_bot_uid(),
-                auction_domain::consignment::settlement_world_code(key.world()),
-                key.external_mid()
-            ),
-            Self::Season { season_id, .. } => season_id.clone(),
-        }
-    }
-
-    #[expect(
-        clippy::type_complexity,
-        reason = "元组逐项对应命令账本的目标列，唯一调用处立即解构成具名变量，另设类型别名没有收益"
-    )]
-    pub(super) fn columns(
-        &self,
-    ) -> (
-        &'static str,
-        Option<Uuid>,
-        Option<&str>,
-        Option<&str>,
-        Option<&str>,
-        Option<&str>,
-        Option<&[u8]>,
-    ) {
-        match self {
-            Self::Listing(id) => ("listing", Some(*id), None, None, None, None, None),
-            Self::Reservation(id) => ("reservation", Some(*id), None, None, None, None, None),
-            Self::Quarantine(id) => ("quarantine", Some(*id), None, None, None, None, None),
-            Self::FinalDecision(id) => ("final_decision", Some(*id), None, None, None, None, None),
-            Self::OriginalAttempt(id) => {
-                ("original_attempt", Some(*id), None, None, None, None, None)
-            }
-            Self::Position(id) => ("position", Some(*id), None, None, None, None, None),
-            Self::MailKey(key) => (
-                "mail_key",
-                None,
-                Some(key.authenticated_bot_uid()),
-                Some(auction_domain::consignment::settlement_world_code(key.world())),
-                Some(key.external_mid()),
-                None,
-                None,
-            ),
+            | Self::Position(id) => JournalTarget::by_id(self.kind(), *id),
+            Self::MailKey(key) => JournalTarget::mail_key(key),
             Self::Season { season_id, calendar_version } => {
-                ("season", None, None, None, None, Some(season_id), Some(calendar_version))
+                JournalTarget::season(season_id, calendar_version)
             }
         }
     }
@@ -326,44 +286,6 @@ impl<'conn> CommandTransaction<'conn> {
     }
 }
 
-/// v2 账本按命令 ID 读出身份、目标与回执；仲裁与事务外重放共用。
-pub(crate) const DEPOSIT_COMMAND_SELECT: &str =
-    "SELECT schema_version, actor_kind, actor_ref, operation, request_target,
-            request_digest, target_kind, target_id, target_bot_uid, target_world_id,
-            target_external_mid, target_season_id, target_calendar_version,
-            result_status, result_code, result_body
-     FROM public.consignment_commands WHERE command_id = $1";
-
-/// 已存账本行的目标列是否与本次目标逐项一致。
-pub(crate) fn same_target(target: &DepositTarget, row: &PgRow) -> Result<bool, WriteError> {
-    Ok(match target {
-        DepositTarget::Listing(id)
-        | DepositTarget::Reservation(id)
-        | DepositTarget::Quarantine(id)
-        | DepositTarget::FinalDecision(id)
-        | DepositTarget::OriginalAttempt(id)
-        | DepositTarget::Position(id) => {
-            row.try_get::<Option<&str>, _>("target_kind")? == Some(target.kind())
-                && row.try_get::<Option<Uuid>, _>("target_id")? == Some(*id)
-        }
-        DepositTarget::MailKey(key) => {
-            row.try_get::<Option<&str>, _>("target_kind")? == Some("mail_key")
-                && row.try_get::<Option<&str>, _>("target_bot_uid")?
-                    == Some(key.authenticated_bot_uid())
-                && row.try_get::<Option<&str>, _>("target_world_id")?
-                    == Some(auction_domain::consignment::settlement_world_code(key.world()))
-                && row.try_get::<Option<&str>, _>("target_external_mid")?
-                    == Some(key.external_mid())
-        }
-        DepositTarget::Season { season_id, calendar_version } => {
-            row.try_get::<Option<&str>, _>("target_kind")? == Some("season")
-                && row.try_get::<Option<&str>, _>("target_season_id")? == Some(season_id)
-                && row.try_get::<Option<&[u8]>, _>("target_calendar_version")?
-                    == Some(calendar_version.as_slice())
-        }
-    })
-}
-
 /// v2 账本仲裁结果：已有回执原样重放，或授予仅限本事务的首次写入能力。
 pub(crate) enum DepositArbitration<'w, 'tx, 'conn> {
     /// 同命令 ID、同请求的首次回执。
@@ -384,12 +306,20 @@ impl<'tx, 'conn> DepositTransaction<'tx, 'conn> {
         if !target.valid_for(operation) {
             return Err(WriteError::invariant("consignment_deposit_command_target"));
         }
-        let row = sqlx::query(DEPOSIT_COMMAND_SELECT)
-            .bind(self.command_id)
-            .fetch_optional(self.connection())
-            .await?;
-        let Some(row) = row else {
-            return Ok(DepositArbitration::First(DepositWriter {
+        let stored = {
+            let identity = JournalIdentity {
+                command_id: self.command_id,
+                actor_kind: actor.kind(),
+                actor_ref: actor_reference(&actor).into(),
+                operation: operation.as_str(),
+                target: target.journal(),
+                digest: request_hash.as_bytes(),
+            };
+            replay_row(self.connection(), &identity).await?
+        };
+        Ok(match stored {
+            Some(receipt) => DepositArbitration::Replay(receipt),
+            None => DepositArbitration::First(DepositWriter {
                 tx: self,
                 actor,
                 operation,
@@ -398,39 +328,25 @@ impl<'tx, 'conn> DepositTransaction<'tx, 'conn> {
                 request_hash,
                 request_id,
                 audit_note: None,
-            }));
-        };
-        let schema_version: i16 = row.try_get("schema_version")?;
-        let digest: &[u8] = row.try_get("request_digest")?;
-        let same_target = same_target(&target, &row)?;
-        let digest_matches =
-            digest.len() == 32 && bool::from(digest.ct_eq(request_hash.as_bytes().as_slice()));
-        if schema_version != 2
-            || row.try_get::<&str, _>("actor_kind")? != actor.kind()
-            || row.try_get::<&str, _>("actor_ref")? != actor_reference(&actor)
-            || row.try_get::<&str, _>("operation")? != operation.as_str()
-            || row.try_get::<&str, _>("request_target")? != target.request_target()
-            || !same_target
-            || !digest_matches
-        {
-            return Err(ConsignmentError::CommandIdConflict.into());
-        }
-        Ok(DepositArbitration::Replay(StoredReceipt {
-            status: row.try_get("result_status")?,
-            code: row.try_get("result_code")?,
-            body: row.try_get("result_body")?,
-        }))
+            }),
+        })
+    }
+}
+
+/// v2 演员与 v1 演员一一对应；账本引用与审计取值由此推得。
+pub(super) fn audit_actor(actor: &DepositActor) -> Actor<'_> {
+    match actor {
+        DepositActor::PublicUser(user_id) => Actor::PublicUser(user_id.as_uuid()),
+        DepositActor::Admin(actor) => Actor::Admin(actor),
+        DepositActor::Worker => Actor::Worker,
+        DepositActor::System => Actor::System,
+        DepositActor::Browser { binding_digest } => Actor::Browser(binding_digest),
+        DepositActor::RightHolder { right_id } => Actor::RightHolder(*right_id),
     }
 }
 
 pub(crate) fn actor_reference(actor: &DepositActor) -> String {
-    match actor {
-        DepositActor::PublicUser(user_id) => user_id.as_uuid().to_string(),
-        DepositActor::Admin(actor) => actor.clone(),
-        DepositActor::Worker | DepositActor::System => "consignment".into(),
-        DepositActor::Browser { binding_digest } => lower_hex(binding_digest),
-        DepositActor::RightHolder { right_id } => right_id.to_string(),
-    }
+    audit_actor(actor).reference()
 }
 
 impl DepositTarget {
@@ -490,27 +406,24 @@ impl CommandWriter<'_, '_> {
             _ => return Err(WriteError::invariant("consignment_command_proof_kind")),
         };
         // 不变量 1、3、7、8：只追加已仲裁的定案，键和 URL 不进入 SQL。
-        sqlx::query(
-            "INSERT INTO public.consignment_commands
-                (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
-                 replay_key_id, listing_id, result_status, result_code, result_body, created_at,
-                 schema_version)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1)",
-        )
-        .bind(self.tx.command_id)
-        .bind(self.actor.kind())
-        .bind(self.actor.reference())
-        .bind(self.operation.as_str())
-        .bind(self.target.as_text())
-        .bind(digest.as_slice())
-        .bind(replay_key_id)
-        .bind(listing_id)
-        .bind(result.status)
-        .bind(&result.code)
-        .bind(&result.body)
-        .bind(now)
-        .execute(&mut *self.tx.connection)
-        .await?;
+        let identity = JournalIdentity {
+            command_id: self.tx.command_id,
+            actor_kind: self.actor.kind(),
+            actor_ref: self.actor.reference().into(),
+            operation: self.operation.as_str(),
+            target: JournalTarget::untyped(self.target.as_text()),
+            digest,
+        };
+        let receipt = JournalReceipt {
+            schema_version: 1,
+            replay_key_id,
+            listing_id,
+            status: result.status,
+            code: &result.code,
+            body: &result.body,
+            created_at: Some(now),
+        };
+        insert_command(self.tx.connection, &identity, receipt).await?;
         Ok(())
     }
 }

@@ -46,8 +46,7 @@ pub(in crate::database::recovery::commands) async fn complete_refund_postgres_on
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<RecoveryResolutionAdvance>, RecoveryCommandError> {
-    let mut transaction =
-        pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await.map_err(map_sql_error)?;
+    let mut transaction = pool.begin_serializable().await.map_err(map_sql_error)?;
 
     let Some(candidate) = sqlx::query(
         r#"SELECT recovery.id,
@@ -192,8 +191,7 @@ async fn complete_refund_custody_once(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<RecoveryResolutionAdvance>, RecoveryCommandError> {
-    let mut transaction =
-        pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await.map_err(map_sql_error)?;
+    let mut transaction = pool.begin_serializable().await.map_err(map_sql_error)?;
     let Some(candidate) = sqlx::query(
         r#"SELECT recovery.id, c.return_mail_id, take.take_delivery_id,
                   take.original_delivery_id, take.proven_at

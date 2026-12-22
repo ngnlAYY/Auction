@@ -1,7 +1,7 @@
 //! Admin 订单命令的账本仲裁：同命令 ID 同请求回放原回执，异请求冲突，确定拒绝只占该次命令 ID。
 //!
 //! 保护不变量 1、3、6、8：回执、类型化目标与审计同事务追加；`command_id_conflict` 不入账。
-//! recheck / resolve 直接对 `consignment_commands` 做与 `DepositWriter` 同形的仲裁与追加，列与 CHECK 由
+//! recheck / resolve 的账本读写经 `commands::journal`，列与 CHECK 由
 //! 000137 的追加段定义（admin actor、`contract` 目标、回执形状）。
 
 use auction_application::consignment::{
@@ -9,14 +9,16 @@ use auction_application::consignment::{
 };
 use auction_application::core::RequestHash;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, Row};
-use subtle::ConstantTimeEq;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::commands::journal::{
+    JournalIdentity, JournalTarget, ServiceOutcome, Step, append_service_outcome, receipt_body,
+    rejected_body, replay_row,
+};
 use crate::database::consignment::dispatch::lock_order::lock_listing_and_position;
 use crate::database::consignment::reads::orders::ORDER_STREAM_PREFIX;
-use crate::database::operations::audit_health::AuditWriteResult as _;
 
 /// 本命令族可持久化的确定拒绝；码与状态必须落在 000136 / 000137 的回执白名单内。
 pub(super) const REJECTIONS: [DepositBusinessRejection; 6] = [
@@ -39,20 +41,18 @@ pub(super) struct OrderLedger<'a> {
     pub(super) request_id: Option<&'a str>,
 }
 
-/// 事务内一步的结果：完成，或已把确定拒绝写入账本、待提交后报告。
-pub(super) enum Flow<T> {
-    /// 业务事实与成功回执已写入（或原回执已回放）。
-    Done(T),
-    /// 确定拒绝已追加到账本。
-    Rejected(DepositBusinessRejection),
-}
+/// 事务内一步的结果：完成（含原回执回放），或已写入账本、待提交后报告的确定拒绝。
+pub(super) type Flow<T> = Step<T, DepositBusinessRejection>;
 
-impl<T> Flow<T> {
-    /// 提交之后把账本里的确定拒绝还原成应用错误。
-    pub(super) fn into_result(self) -> Result<T, ConsignmentError> {
-        match self {
-            Self::Done(value) => Ok(value),
-            Self::Rejected(rejection) => Err(ConsignmentError::Deposit(rejection)),
+impl<'a> OrderLedger<'a> {
+    fn identity(&self) -> JournalIdentity<'a> {
+        JournalIdentity {
+            command_id: self.command_id,
+            actor_kind: "admin",
+            actor_ref: self.actor.into(),
+            operation: self.operation.as_str(),
+            target: JournalTarget::by_id("contract", self.contract_id),
+            digest: self.digest.as_bytes(),
         }
     }
 }
@@ -72,39 +72,17 @@ pub(super) async fn prior(
     connection: &mut PgConnection,
     ledger: &OrderLedger<'_>,
 ) -> Result<Prior, WriteError> {
-    let row = sqlx::query(
-        "SELECT schema_version, actor_kind, actor_ref, operation, request_target, request_digest,
-                target_kind, target_id, result_status, result_code, result_body
-         FROM public.consignment_commands WHERE command_id = $1",
-    )
-    .bind(ledger.command_id)
-    .fetch_optional(&mut *connection)
-    .await?;
-    let Some(row) = row else {
+    let Some(receipt) = replay_row(connection, &ledger.identity()).await? else {
         return Ok(Prior::Fresh);
     };
-    let digest: &[u8] = row.try_get("request_digest")?;
-    let same_identity = row.try_get::<i16, _>("schema_version")? == 2
-        && row.try_get::<&str, _>("actor_kind")? == "admin"
-        && row.try_get::<&str, _>("actor_ref")? == ledger.actor
-        && row.try_get::<&str, _>("operation")? == ledger.operation.as_str()
-        && row.try_get::<&str, _>("request_target")? == ledger.contract_id.to_string()
-        && row.try_get::<Option<&str>, _>("target_kind")? == Some("contract")
-        && row.try_get::<Option<Uuid>, _>("target_id")? == Some(ledger.contract_id)
-        && digest.len() == 32
-        && bool::from(digest.ct_eq(ledger.digest.as_bytes().as_slice()));
-    if !same_identity {
-        return Err(ConsignmentError::CommandIdConflict.into());
-    }
-    if row.try_get::<i16, _>("result_status")? >= 400 {
-        let code: String = row.try_get("result_code")?;
+    if receipt.status >= 400 {
         let rejection = REJECTIONS
             .into_iter()
-            .find(|rejection| rejection.code() == code)
+            .find(|rejection| rejection.code() == receipt.code)
             .ok_or_else(|| WriteError::invariant("consignment_order_rejection_code"))?;
         return Ok(Prior::Rejected(rejection));
     }
-    Ok(Prior::Receipt(row.try_get("result_body")?))
+    Ok(Prior::Receipt(receipt.body))
 }
 
 /// 合同此刻的版本：订单阶段事件流的头部序号，没有事件时为 1（与订单读取同口径）。
@@ -129,16 +107,11 @@ pub(super) async fn insert_success(
     disposition: &str,
     fields: Value,
 ) -> Result<Value, WriteError> {
-    let mut body = json!({
-        "schema_version": 2,
-        "operation": ledger.operation.as_str(),
-        "disposition": disposition,
-        "command_id": ledger.command_id.to_string(),
-        "contract_id": ledger.contract_id.to_string(),
-    });
-    if let (Some(target), Value::Object(extra)) = (body.as_object_mut(), fields) {
+    let mut header = json!({ "contract_id": ledger.contract_id.to_string() });
+    if let (Some(target), Value::Object(extra)) = (header.as_object_mut(), fields) {
         target.extend(extra);
     }
+    let body = receipt_body(ledger.operation.as_str(), ledger.command_id, disposition, header);
     insert(connection, ledger, status, "ok", &body, disposition).await?;
     Ok(body)
 }
@@ -149,13 +122,7 @@ pub(super) async fn insert_rejection<T>(
     ledger: &OrderLedger<'_>,
     rejection: DepositBusinessRejection,
 ) -> Result<Flow<T>, WriteError> {
-    let body = json!({
-        "schema_version": 2,
-        "operation": ledger.operation.as_str(),
-        "disposition": "rejected",
-        "command_id": ledger.command_id.to_string(),
-        "code": rejection.code(),
-    });
+    let body = rejected_body(ledger.operation.as_str(), ledger.command_id, rejection.code());
     let status = i16::try_from(rejection.status())?;
     insert(connection, ledger, status, rejection.code(), &body, "rejected").await?;
     Ok(Flow::Rejected(rejection))
@@ -170,43 +137,16 @@ async fn insert(
     body: &Value,
     disposition: &str,
 ) -> Result<(), WriteError> {
-    sqlx::query(
-        "INSERT INTO public.consignment_commands
-            (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-             request_digest, target_kind, target_id, listing_id, result_status, result_code,
-             result_body, created_at)
-         VALUES ($1, 2, 'admin', $2, $3, $4, $5, 'contract', $6, NULL, $7, $8, $9,
-                 transaction_timestamp())",
-    )
-    .bind(ledger.command_id)
-    .bind(ledger.actor)
-    .bind(ledger.operation.as_str())
-    .bind(ledger.contract_id.to_string())
-    .bind(ledger.digest.as_bytes().as_slice())
-    .bind(ledger.contract_id)
-    .bind(status)
-    .bind(code)
-    .bind(body)
-    .execute(&mut *connection)
-    .await?;
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-             request_id, source, metadata)
-         VALUES ($1, transaction_timestamp(), 'admin', $2, $3, 'consignment_command', $4, $5, $6,
-                 'admin', $7)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(ledger.actor)
-    .bind(format!("consignment.{}", ledger.operation.as_str()))
-    .bind(ledger.command_id.to_string())
-    .bind(if status < 400 { "success" } else { "rejected" })
-    .bind(ledger.request_id)
-    .bind(json!({ "command_id": ledger.command_id, "disposition": disposition }))
-    .execute(&mut *connection)
-    .await
-    .record_audit_failure()?;
-    Ok(())
+    let outcome = ServiceOutcome {
+        status,
+        code,
+        body,
+        disposition,
+        listing_id: None,
+        source: "admin",
+        request_id: ledger.request_id,
+    };
+    append_service_outcome(connection, &ledger.identity(), outcome).await
 }
 
 /// 取得合同锁之后的准入结果。

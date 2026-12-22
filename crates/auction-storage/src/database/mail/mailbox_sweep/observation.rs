@@ -34,7 +34,7 @@ async fn record_once(
     observation: &TakeObservation<'_>,
     observed: &DeliverySendCredentialBinding,
 ) -> Result<bool, RecoveryError> {
-    let mut tx = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut tx = pool.begin_serializable().await?;
     // 锁序：观测 generation → 凭据 → 案件 → 动作 → 投递。只有原 Take 会话（同凭据 ID 与版本、
     // 当前运行代际）的观察才能留证；换账号或换版本的观察在这里拒绝。
     recovery::lock_take_observation(&mut tx, observation.expectation, observed).await?;

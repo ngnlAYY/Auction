@@ -13,10 +13,10 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::{map_identity, map_preference};
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::storage_error;
 use crate::database::{
     DatabaseStore, PostgresCompetitionTransaction, auction::competition::map_sql_error,
-    operations::audit_health::AuditWriteResult as _,
 };
 
 pub(in crate::database::accounts::sessions) async fn get_postgres(
@@ -228,30 +228,33 @@ async fn append_audit(
     result: &PublicSessionPreferenceResult,
     now: Timestamp,
 ) -> Result<(), ApplicationError> {
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-             result, source, metadata)
-         VALUES ($1, $2, 'public_user', $3, 'session.preference', 'user', $3,
-                 'success', 'public', $4)",
+    insert_audit(
+        &mut **transaction.transaction_mut(),
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(now),
+            actor_type: "public_user",
+            actor_id: &command.user_id.to_string(),
+            action: "session.preference",
+            entity_type: "user",
+            entity_id: &command.user_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "public",
+            metadata: serde_json::json!({
+                "command_id": command.command_id,
+                "previous_duration_seconds": previous.duration_seconds,
+                "duration_seconds": result.preference.duration_seconds,
+                "previous_version": previous.version,
+                "version": result.preference.version,
+                "previous_expires_at": previous_expires_at,
+                "previous_absolute_expires_at": previous_absolute_expires_at,
+                "expires_at": result.identity.expires_at,
+                "absolute_expires_at": result.identity.absolute_expires_at,
+            }),
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(now)
-    .bind(command.user_id.to_string())
-    .bind(serde_json::json!({
-        "command_id": command.command_id,
-        "previous_duration_seconds": previous.duration_seconds,
-        "duration_seconds": result.preference.duration_seconds,
-        "previous_version": previous.version,
-        "version": result.preference.version,
-        "previous_expires_at": previous_expires_at,
-        "previous_absolute_expires_at": previous_absolute_expires_at,
-        "expires_at": result.identity.expires_at,
-        "absolute_expires_at": result.identity.absolute_expires_at,
-    }))
-    .execute(&mut **transaction.transaction_mut())
     .await
-    .record_audit_failure()
     .map_err(map_sql_error)?;
     Ok(())
 }

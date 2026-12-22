@@ -80,8 +80,7 @@ async fn claim_transaction(
 ) -> Result<Vec<SettlementWorkClaim>, ClaimError> {
     // 旧版把 final→settling 领取本身视为 Serializable 业务事务，不能只依赖行锁和
     // SKIP LOCKED；隔离级别随 BEGIN 声明，先于首条业务查询确定。
-    let mut transaction =
-        pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await.map_err(claim_sqlx_error)?;
+    let mut transaction = pool.begin_serializable().await.map_err(claim_sqlx_error)?;
     // 初次领取与失败重试均只统计未撤回的 lot，且必须至少一件全部为已到期 live。
     // Settled 只补 workflow 完成证明，使用冻结 due，不再聚合历史 lot。
     let rows = sqlx::query(

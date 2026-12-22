@@ -6,6 +6,7 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use crate::database::TrackedTransaction as Transaction;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 pub(super) fn sql_error(error: sqlx::Error) -> CompetitionTransactionError {
     if crate::database::observed_serialization_conflict(&error) {
@@ -26,20 +27,23 @@ pub(super) async fn audit(
     action: &str,
     metadata: serde_json::Value,
 ) -> Result<(), CompetitionTransactionError> {
-    use crate::database::operations::audit_health::AuditWriteResult as _;
-    sqlx::query(
-        "INSERT INTO public.audit_records
-        (id, actor_type, actor_id, action, entity_type, entity_id, result, source, metadata)
-        VALUES ($1, 'system', $2, $3, 'lot', $4, 'success', 'system', $5)",
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::TransactionDefault,
+            actor_type: "system",
+            actor_id: &user_id.to_string(),
+            action,
+            entity_type: "lot",
+            entity_id: &lot_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "system",
+            metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(user_id.to_string())
-    .bind(action)
-    .bind(lot_id.to_string())
-    .bind(metadata)
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(sql_error)?;
     Ok(())
 }

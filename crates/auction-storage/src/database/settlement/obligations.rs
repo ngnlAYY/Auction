@@ -15,7 +15,7 @@ use super::mapping::i32_version;
 use super::mapping::i64_version;
 use super::mapping::invalid;
 use crate::database::PostgresCompetitionTransaction;
-use crate::database::operations::audit_health::AuditWriteResult;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::realtime::SequencedEvent;
 use crate::database::realtime::append_sequenced_event;
 use crate::database::settlement::mapping::map_sql_error;
@@ -266,36 +266,39 @@ pub(super) async fn insert_settlement_audit(
         *count = count.checked_add(1).ok_or_else(|| invalid("结算审计义务数量溢出"))?;
     }
     let transaction = transaction.transaction_mut();
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-                request_id, source, metadata)
-           VALUES ($1, $2, 'system', 'auction-worker', 'auction.settle', 'auction', $3,
-                   'success', NULL, 'worker', $4)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: deterministic_uuid(command_id, "settlement-audit", 1),
+            occurred_at: AuditTime::At(occurred_at),
+            actor_type: "system",
+            actor_id: "auction-worker",
+            action: "auction.settle",
+            entity_type: "auction",
+            entity_id: &auction_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata: json!({
+                "auction_id": auction_id.to_string(),
+                "policy_version": plan.policy_version,
+                "policy_mode": plan.policy_mode.as_str(),
+                "pool_enabled": plan.compensation_pool_enabled,
+                "opening_pool_balance": plan.opening_pool.value(),
+                "closing_pool_balance": plan.closing_pool.value(),
+                "opening_pool_version": opening_pool_version,
+                "closing_pool_version": closing_pool_version,
+                "tax_total": plan.tax_total.value(),
+                "discount_demand": plan.discount_demand.value(),
+                "compensation_total": plan.compensation_total.value(),
+                "sold_count": sold_count,
+                "unsold_count": unsold_count,
+                "obligation_count": plan.obligations.len(),
+                "obligation_kind_counts": obligation_kind_counts,
+            }),
+        },
     )
-    .bind(deterministic_uuid(command_id, "settlement-audit", 1))
-    .bind(occurred_at)
-    .bind(auction_id.to_string())
-    .bind(json!({
-        "auction_id": auction_id.to_string(),
-        "policy_version": plan.policy_version,
-        "policy_mode": plan.policy_mode.as_str(),
-        "pool_enabled": plan.compensation_pool_enabled,
-        "opening_pool_balance": plan.opening_pool.value(),
-        "closing_pool_balance": plan.closing_pool.value(),
-        "opening_pool_version": opening_pool_version,
-        "closing_pool_version": closing_pool_version,
-        "tax_total": plan.tax_total.value(),
-        "discount_demand": plan.discount_demand.value(),
-        "compensation_total": plan.compensation_total.value(),
-        "sold_count": sold_count,
-        "unsold_count": unsold_count,
-        "obligation_count": plan.obligations.len(),
-        "obligation_kind_counts": obligation_kind_counts,
-    }))
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(map_sql_error)?;
     Ok(())
 }

@@ -4,7 +4,7 @@ use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use crate::database::TrackedTransaction as Transaction;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 mod locks;
 pub(crate) use locks::{lock_recovery_delivery_retry_actions, lock_recovery_delivery_retry_scope};
@@ -199,22 +199,27 @@ pub(crate) async fn resume_after_delivery_proof(
     .bind(delivery_id)
     .execute(&mut **transaction)
     .await?;
-    sqlx::query(
-        "INSERT INTO public.audit_records
-         (id,occurred_at,actor_type,actor_id,action,entity_type,entity_id,result,source,metadata)
-         VALUES($1,clock_timestamp(),'system','auction-recovery','auction.recovery.delivery_proven',
-                'settlement_recovery_action',$2,'success','worker',$3)",
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::Clock,
+            actor_type: "system",
+            actor_id: "auction-recovery",
+            action: "auction.recovery.delivery_proven",
+            entity_type: "settlement_recovery_action",
+            entity_id: &action_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata: serde_json::json!({
+                "delivery_id": delivery_id,
+                "recovery_id": recovery_id,
+                "state": "enqueued",
+                "delivery_requeued": false,
+            }),
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(action_id.to_string())
-    .bind(serde_json::json!({
-        "delivery_id": delivery_id,
-        "recovery_id": recovery_id,
-        "state": "enqueued",
-        "delivery_requeued": false,
-    }))
-    .execute(&mut **transaction)
-    .await
-    .record_audit_failure()?;
+    .await?;
     Ok(Some(action_id))
 }

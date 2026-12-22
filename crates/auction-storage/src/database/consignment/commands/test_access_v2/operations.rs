@@ -19,7 +19,7 @@ use super::TestDepositReceipt;
 use super::TestDepositTarget;
 use super::primitives::{error_text, fixture_now, tracked_marker};
 use crate::database::DatabaseStore;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 impl DatabaseStore {
     /// 首次写入或重放一条 v2 回执；相同 ID 异请求返回 `CommandIdConflict`。
@@ -234,18 +234,23 @@ impl DatabaseStore {
         with_deposit_transaction(self, keys, &locks.mail_keys, &markers, |markers, tx| {
             Box::pin(async move {
                 tracked_marker(tx.tracked(), markers.0).await?;
-                sqlx::query(
-                    "INSERT INTO public.audit_records
-                        (id, actor_type, actor_id, action, entity_type, entity_id, result,
-                         source, metadata)
-                     VALUES ($1, 'system', 'deposit-test',
-                             'test.consignment_deposit_business', 'consignment_command',
-                             $1::text, 'success', 'system', '{}'::jsonb)",
+                insert_audit(
+                    tx.connection(),
+                    AuditRow {
+                        id: markers.1,
+                        occurred_at: AuditTime::TransactionDefault,
+                        actor_type: "system",
+                        actor_id: "deposit-test",
+                        action: "test.consignment_deposit_business",
+                        entity_type: "consignment_command",
+                        entity_id: &markers.1.to_string(),
+                        result: "success",
+                        request_id: None,
+                        source: "system",
+                        metadata: serde_json::json!({}),
+                    },
                 )
-                .bind(markers.1)
-                .execute(tx.connection())
-                .await
-                .record_audit_failure()?;
+                .await?;
                 let visible: bool = sqlx::query_scalar(
                     "SELECT count(*) = 2 FROM public.audit_records
                      WHERE id = ANY($1::uuid[])",

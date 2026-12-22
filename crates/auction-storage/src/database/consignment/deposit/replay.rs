@@ -10,17 +10,16 @@ use auction_application::consignment::{
 };
 use auction_application::core::RequestHash;
 use auction_domain::{CommandId, ConsignmentListingId, UserId};
-use sqlx::Row;
-use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 use super::outcome::decode_rejection;
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::DepositReceipt;
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::consignment::commands::ledger::{
-    DEPOSIT_COMMAND_SELECT, DepositTarget, StoredReceipt, actor_reference, same_target,
+use crate::database::consignment::commands::journal::{
+    JournalIdentity, read_row, same_request, stored_receipt,
 };
+use crate::database::consignment::commands::ledger::{DepositTarget, actor_reference};
 
 /// 按原命令重放一条预约签发回执。
 pub(super) async fn replay_issue_reservation(
@@ -115,30 +114,25 @@ async fn replay_inner<T: DepositReceipt>(
     if !target.valid_for(operation) {
         return Err(WriteError::invariant("consignment_deposit_replay_target"));
     }
-    let row =
-        sqlx::query(DEPOSIT_COMMAND_SELECT).bind(command_id).fetch_optional(store.pool()).await?;
+    let row = {
+        let mut connection = store.pool().acquire().await?;
+        read_row(&mut connection, command_id).await?
+    };
     let Some(row) = row else {
         return Ok(None);
     };
-    let schema_version: i16 = row.try_get("schema_version")?;
-    let digest: &[u8] = row.try_get("request_digest")?;
-    let digest_matches =
-        digest.len() == 32 && bool::from(digest.ct_eq(request_hash.as_bytes().as_slice()));
-    if schema_version != 2
-        || row.try_get::<&str, _>("actor_kind")? != actor.kind()
-        || row.try_get::<&str, _>("actor_ref")? != actor_reference(&actor)
-        || row.try_get::<&str, _>("operation")? != operation.as_str()
-        || row.try_get::<&str, _>("request_target")? != target.request_target()
-        || !same_target(&target, &row)?
-        || !digest_matches
-    {
+    let identity = JournalIdentity {
+        command_id,
+        actor_kind: actor.kind(),
+        actor_ref: actor_reference(&actor).into(),
+        operation: operation.as_str(),
+        target: target.journal(),
+        digest: request_hash.as_bytes(),
+    };
+    if !same_request(&row, &identity)? {
         return Err(ConsignmentError::CommandIdConflict.into());
     }
-    let stored = StoredReceipt {
-        status: row.try_get("result_status")?,
-        code: row.try_get("result_code")?,
-        body: row.try_get("result_body")?,
-    };
+    let stored = stored_receipt(&row)?;
     if stored.body.get("disposition").and_then(serde_json::Value::as_str) == Some("rejected") {
         let code = stored.body.get("code").and_then(serde_json::Value::as_str).unwrap_or_default();
         let rejection = decode_rejection(code)

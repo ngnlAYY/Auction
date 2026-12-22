@@ -7,7 +7,8 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::queries;
-use crate::database::{DatabaseStore, operations::audit_health::AuditWriteResult as _};
+use crate::database::DatabaseStore;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum WriteError {
@@ -70,15 +71,36 @@ pub(super) async fn write(
         "cli" => ("admin", "cli"),
         _ => ("system", "system"),
     };
-    sqlx::query("INSERT INTO public.audit_records
-        (id,occurred_at,actor_type,actor_id,action,entity_type,entity_id,result,source,metadata)
-        VALUES($1,$2,$3,$4,$5,'runtime_switch',$6,'success',$7,$8)")
-        .bind(audit_id).bind(now).bind(actor_type).bind(&command.actor_id)
-        .bind(format!("runtime_switch.{}", command.operation.label())).bind(command.name.label()).bind(source)
-        .bind(auction_application::core::cli_audit_metadata(command.operator_identity.as_ref(), serde_json::json!({"command_id": command.command_id, "entrypoint": command.entrypoint,
-            "executor": if command.entrypoint == "cli" { "auction-cli" } else { command.entrypoint.as_str() },
-            "previous": previous, "accepted": event})))
-        .execute(&mut *tx).await.record_audit_failure()?;
+    insert_audit(
+        &mut *tx,
+        AuditRow {
+            id: audit_id,
+            occurred_at: AuditTime::At(now),
+            actor_type,
+            actor_id: &command.actor_id,
+            action: &format!("runtime_switch.{}", command.operation.label()),
+            entity_type: "runtime_switch",
+            entity_id: command.name.label(),
+            result: "success",
+            request_id: None,
+            source,
+            metadata: auction_application::core::cli_audit_metadata(
+                command.operator_identity.as_ref(),
+                serde_json::json!({
+                    "command_id": command.command_id,
+                    "entrypoint": command.entrypoint,
+                    "executor": if command.entrypoint == "cli" {
+                        "auction-cli"
+                    } else {
+                        command.entrypoint.as_str()
+                    },
+                    "previous": previous,
+                    "accepted": event,
+                }),
+            ),
+        },
+    )
+    .await?;
     sqlx::query("INSERT INTO public.runtime_switch_events
         (command_id,digest_version,request_digest,switch_name,revision,expected_revision,operation,
          value,expires_at,expired_command_id,actor_id,entrypoint,reason,audit_id,result_payload,recorded_at)

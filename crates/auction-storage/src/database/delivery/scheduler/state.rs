@@ -133,7 +133,7 @@ async fn renew_postgres_once(
     lease_microseconds: i64,
 ) -> Result<(), RenewError> {
     // 准备和发送共享同一 token/fencing；数据库排队后也必须仍有效，不能用旧调用时间复活过期租约。
-    let mut transaction = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut transaction = pool.begin_serializable().await?;
     let key_reply_binding = if let Some(user_id) =
         key_reply_user(&claim.origin_kind, &claim.payload)
     {
